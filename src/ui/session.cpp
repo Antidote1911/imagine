@@ -1,3 +1,4 @@
+#include "core/colormode.h"
 #include "core/psd/psdmap.h"
 #include "toolstate.h"
 #include "session.h"
@@ -3141,6 +3142,7 @@ void Session::flatten()
 void Session::setLayerVisible(int i, bool visible)
 {
     if (i < 0 || i >= doc_.layerCount() || doc_.layer(i).visible == visible) return;
+    if (!visible && img::isIndexLayer(doc_, i)) return; // le calque d'index ne se masque pas (PhotoCraft #20026)
     doc_.layer(i).visible = visible;
     emit layersChanged();
     emit pixelsChanged(docRect());

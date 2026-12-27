@@ -423,6 +423,23 @@ void flattenNative(Document& doc, const std::string& background)
 
 // ---------------------------------------------------------------- mode et profil
 
+namespace {
+constexpr uint8_t kIndexLocks = LockTransparency | LockPosition | LockAutoNest;
+} // namespace
+
+bool isIndexLayer(const Document& doc, int layer)
+{
+    return doc.color.format.mode == ColorMode::Indexed && doc.color.table && doc.color.table->transparent >= 0 && layer >= 0 && layer < doc.layerCount() &&
+           (doc.layer(layer).locks & kIndexLocks) == kIndexLocks;
+}
+
+// Hors des Couleurs indexées, il redevient un calque ordinaire
+static void freeIndexLayer(Document& doc)
+{
+    for (int i = 0; i < doc.layerCount(); ++i)
+        if (isIndexLayer(doc, i)) doc.layer(i).locks &= static_cast<uint8_t>(~kIndexLocks);
+}
+
 bool convertToProfile(Document& doc, const IccProfilePtr& profile, const ConvertOptions& o)
 {
     if (!profile || !profile->isOutputCapable() || profile->space() == IccSpace::Other) return false;
@@ -438,6 +455,7 @@ bool convertToProfile(Document& doc, const IccProfilePtr& profile, const Convert
     const ColorTransformPtr t = ColorTransform::make(inks ? IccProfile::builtin("srgb") : documentProfile(from), dst, o.intent, o.blackPoint);
     if (!t) return false;
     const bool exact = from.format.sample == SampleType::F32; // sans borne : les tons au-dessus du blanc restent
+    freeIndexLayer(doc);
     const auto run = [t, exact](const float* in, float* out) { exact ? t->exact(in, out) : t->fast(in, out); };
     if (inks) {
         // La bichromie devient d'abord les couleurs sRVB de ses encres, à la profondeur du document
@@ -537,6 +555,7 @@ bool convertMode(Document& doc, ColorMode wanted, bool flatten, const std::strin
         return true;
     }
     if (from == ColorMode::Indexed && mode == ColorMode::Rgb && (!doc.color.profile || embeddedProfile(doc.color))) {
+        freeIndexLayer(doc);
         doc.color.format.mode = ColorMode::Rgb; // les pixels sont déjà en RVB : rien ne change
         doc.color.table.reset();
         doc.color.indices.reset();
@@ -702,6 +721,7 @@ bool convertToIndexed(Document& doc, const IndexedOptions& o, const std::string&
     if (o.palette == PaletteKind::Web || (o.palette == PaletteKind::Uniform && o.colors >= 8 && !clear))
         whiteFirst(std::span(pal).first(transparent >= 0 ? static_cast<size_t>(transparent) : pal.size()), entries);
     singleLayer(doc, ColorMode::Indexed, px, transparent >= 0 ? index : background, transparent < 0);
+    if (transparent >= 0 && o.palette == PaletteKind::Exact) doc.layer(0).locks = kIndexLocks;
     doc.color.table = std::make_shared<const ColorTable>(ColorTable{std::move(pal), transparent});
     doc.color.indices = std::make_shared<const Mask>(Mask::fromBytes(doc.width(), doc.height(), entries.data(), doc.width()));
     return true;

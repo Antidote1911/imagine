@@ -2,6 +2,7 @@
 #include "layerspanel.h"
 
 #include "actionrecorder.h"
+#include "core/colormode.h"
 #include "core/smartobject.h"
 #include "core/psd/psddata.h"
 #include "core/frame.h"
@@ -74,6 +75,7 @@ constexpr int kGroupRole = Qt::UserRole + 6;    // 0 : calque ; 1 : groupe ferm�
 constexpr int kSelectedRole = Qt::UserRole + 7; // sélectionné avec le calque actif
 constexpr int kShownRole = Qt::UserRole + 8;    // faux : un groupe parent est masqué (œil estompé)
 constexpr int kBackgroundRole = Qt::UserRole + 9; // calque Arrière-plan
+constexpr int kIndexRole = Qt::UserRole + 75; // calque d'index transparent (Couleurs indexées)
 constexpr int kAdjustmentRole = Qt::UserRole + 10; // calque de réglage
 constexpr int kMissingFontRole = Qt::UserRole + 40; // calque de texte dont la police manque (triangle d'alerte)
 constexpr int kRolloverRole = Qt::UserRole + 41;    // calque survolé dans la vue avec l'outil Déplacement
@@ -766,7 +768,7 @@ public:
         const QRect name = nameRect(r, index);
         // Comme dans Photoshop, le nom de l'arrière-plan est en italique
         QFont font = opt.font;
-        font.setItalic(background);
+        font.setItalic(background || index.data(kIndexRole).toBool());
         font.setUnderline(index.data(kClipRole).toInt() == 2); // base d'un masque d'écrêtage
         p->setFont(font);
         p->drawText(name, Qt::AlignVCenter | Qt::AlignLeft, QFontMetrics(font).elidedText(index.data().toString(), Qt::ElideRight, name.width()));
@@ -795,6 +797,8 @@ public:
             const bool alt = me->modifiers() & Qt::AltModifier;
             const bool dbl = e->type() == QEvent::MouseButtonDblClick;
             if (me->button() != Qt::LeftButton) {
+            } else if (dbl && index.data(kIndexRole).toBool()) {
+                return true; // ni nom, ni style de calque
             } else if (const int code = index.data(kEffectRole).toInt(); code == -3 || code <= -10) {
                 // Filtres dynamiques : vignette du masque filtrant, filtre (sa boîte), icône (options de fusion)
                 if (code == -3 && filterMaskBox(r, index).contains(pos) && e->type() == QEvent::MouseButtonPress)
@@ -2306,6 +2310,7 @@ void LayersPanel::dropped(int start, int toRow)
 
 void LayersPanel::editActiveName()
 {
+    if (session_ && img::isIndexLayer(session_->doc(), session_->doc().activeOrNone())) return; // il garde son nom
     if (!session_) return;
     // Dans des groupes fermés : ils s'ouvrent, pour que la ligne se montre (PhotoCraft #28448)
     const int active = session_->doc().activeOrNone();
@@ -2445,7 +2450,9 @@ void LayersPanel::rebuild()
     for (size_t pos = 0; pos < layers.size(); ++pos) {
         const int i = layers[pos];
         const img::Layer& l = doc.layer(i);
-        auto* item = rowItem(i, -1, QString::fromStdString(l.name));
+        // L'arrière-plan en Couleurs indexées se lit « Index », sans changer de nom (PhotoCraft #16763)
+        const bool indexed = l.background && doc.color.format.mode == img::ColorMode::Indexed;
+        auto* item = rowItem(i, -1, indexed ? tr("Index") : QString::fromStdString(l.name));
         const bool styled = l.style && !l.style->items.empty();
         const bool filtered = l.smart && !l.smart->filters.empty();
         const bool composed = l.mask && l.mask->count() > 1;
@@ -2472,6 +2479,7 @@ void LayersPanel::rebuild()
                                  .arg(qRound(l.fillOpacity * 100 / 255.0)));
         }
         item->setData(kBackgroundRole, l.background);
+        item->setData(kIndexRole, img::isIndexLayer(doc, i));
         item->setData(kAdjustmentRole, l.adjustment || l.fill || (l.filterLayer && l.filterLayer->configurable()));
         item->setData(kTextRole, l.text != nullptr);
         item->setData(kArtboardRole, l.artboard.has_value());

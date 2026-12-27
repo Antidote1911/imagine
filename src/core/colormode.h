@@ -56,6 +56,9 @@ struct IndexedOptions {
 };
 // Faux, avec error (le nombre de couleurs demandé), si la palette Exacte ne suffit pas ; le document ne change pas
 bool convertToIndexed(Document& doc, const IndexedOptions& o, const std::string& index, const std::string& background, std::string* error = nullptr);
+// Le calque « Index » d'une palette Exacte à entrée transparente : comme un arrière-plan, sa transparence, sa position et son plan
+// de travail sont verrouillés, et il ne se masque pas (PhotoCraft #20026). Déverrouillé à la main, c'est un calque ordinaire
+bool isIndexLayer(const Document& doc, int layer);
 // Forme d'historique en Couleurs indexées (PhotoCraft #17840, #22247) : la source rend l'entrée de chacun de ses pixels, et
 // sa couleur dans la table du document peint
 class IndexedSource {
