@@ -131,6 +131,16 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 - [ ] Enregistrer Sélectionner et masquer dans une action au format de Photoshop.
 - [ ] Appliquer le style dans un `.atn` : vérifier l'évènement `ASty` avec un fichier de Photoshop, et trouver la clé de « ajouter aux effets ».
 - [ ] Maximum en Équerrage : un rayon de moins de 0,5 reste sans effet dans la boîte. (reste de la ligne #31892)
+- [x] Nouveautés de PhotoCraft jusqu'à 86d9f84f55, série 303 :
+      - montage : cadence et durée en secondes (#32231), calque vidéo au-dessus d'un groupe actif (#31253) ;
+      - Remplacement de couleur, aperçu du document entier (#6281) ; Échantillonnage de couleur, mode et échelle par point (#11735) ;
+      - épreuve d'une seule encre en gris neutre (#32402) ; Contraction et Extrusion par niveaux ;
+      - texte : limites de césure par paragraphe et PSD (#29151), bascules OpenType (#32340) ;
+      - Importer grisé en Bitmap et Couleurs indexées (#30968), double-clic sur une règle (#26002), Afficher › Aucun, Pinceau mélangeur dans Informations ;
+      - Historique : « Mise à jour à partir du fichier » (#29390) ; fichiers d'image de même nom (#29971).
+- [ ] Ouvrir dans Photoshop un PSD d'Imagine avec un texte neuf qui interdit la césure des mots à majuscule (bloc Txt2, #29151).
+- [ ] Une commande pour changer la cadence d'un montage, et une boîte pour les limites de césure.
+- [ ] Césure : « INTERNATIONAL » coupé « INTER- » dans Imagine et « IN- » dans PhotoCraft, dans une police Inter différente ; cause à trouver.
 - [x] Nouveautés de PhotoCraft jusqu'à 9b152c3e2a, série 302 :
       - tracés : Couper des points et composants (#33233), Échap avec Ajout de point d'ancrage (#33102), poignées de l'outil Trait
         (#33235), Contour du tracé sans source (#29338) ; Déplacement basé sur le contenu et Pièce sur un texte (#33348) ;

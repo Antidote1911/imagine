@@ -234,6 +234,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   de 1 à 10 000 ppp. Les préréglages papier conservent leurs dimensions physiques. Les grilles en pixels
   utilisent la résolution d'impression. Les formats écran et le presse-papiers gardent leur taille en pixels
   à la résolution de l'écran.
+- Double-cliquez sur une règle pour ouvrir **Préférences › Unités et règles**.
 - **Taille d'impression** divise la partie entière de la résolution d'écran configurée par la résolution
   de l'image. **Taille réelle** utilise les dimensions physiques de l'écran annoncées par le système et
   se rabat sur la préférence si ces mesures manquent. Ces commandes modifient seulement le zoom.
@@ -271,6 +272,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Un format de pixels personnalisé peut être enregistré sans nom.
 - Affichage › Aperçu du motif (indisponible avec des plans de travail ; le document répété tout autour, les déplacements bouclent aux bords de la zone de travail, règle de PhotoCraft ; Affichage › Afficher › Limites des carreaux de l'aperçu du motif entoure le document lui-même en bleu) et Aperçu pixel art (pixels nets à tous les zooms)
 - Affichage › Format d'épreuve et Couleurs d'épreuve (`Ctrl+Y`) : CMJN de travail ou profil personnalisé, plaques CMJN, RVB Macintosh hérité, daltonisme (protanopie, deutéranopie), par fenêtre (règles de PhotoCraft)
+- La plaque d'une seule encre s'affiche en gris neutre.
 - Affichage par la carte graphique (OpenGL), image fusionnée calculée par tuiles sur plusieurs cœurs et à
   plusieurs échelles : zoom et défilement fluides sur les grandes images
 - Grands pinceaux : la peinture, le clonage, les retouches, la Forme double et le raccord du Correcteur se calculent sur plusieurs cœurs, en 8,
@@ -334,6 +336,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - La **Pipette** et l’outil **Échantillonnage de couleur** utilisent la même taille de prélèvement.
   Celle de la **Baguette magique** est indépendante. Les points suivent le recadrage en perspective.
   Annuler le recadrage rétablit aussi les points sortis du cadre, avec leur mode de lecture.
+- Dans le panneau Informations, le bouton sous le numéro d'un point d'échantillonnage choisit son mode, dont TSI, et son échelle :
+  8, 16 ou 32 bits.
 - Dans le menu du panneau **Informations**, ouvrez **Options de panneau…** pour choisir les deux lectures
   de couleur, leur échelle (8, 16 ou 32 bits) et les lignes d’état. Vous pouvez afficher ensemble les dimensions,
   le profil et le nombre de calques, par exemple. Le choix reste indépendant de la barre d’état. L’icône de
@@ -1297,6 +1301,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   un échantillon et **Alt + clic** en retire un. Le curseur indique le mode
   actif. Maintenez **Ctrl** pour alterner entre l’image et le masque dans la
   vignette. En relâchant la touche, vous retrouvez l’affichage choisi.
+- La vignette de Remplacement de couleur montre le document entier et tient compte de la sélection.
 - Dans **Image › Réglages › Virage HDR**, ouvrez le menu à côté de
   **Paramètre prédéfini** pour charger ou enregistrer un fichier Photoshop
   `.hdt`. Retirer un préréglage de la liste conserve le fichier sur le disque.
@@ -1782,6 +1787,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   paragraphe (120 % au départ). Un PSD le garde.
 - **Césure** (panneau Paragraphe) coupe les mots en fin de ligne, dans la langue du texte. Dans un cadre de texte
   vertical, elle les coupe au bas des colonnes. Dans un paragraphe de droite à gauche, seuls les mots latins se coupent.
+- Seuls les mots de plus de six lettres se coupent. Les limites d'un PSD (longueur des mots, lettres gardées, traits d'union de
+  suite, zone, mots à majuscule) sont suivies et gardées, paragraphe par paragraphe.
 
 ## Tracés et formes
 
@@ -1975,6 +1982,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Panneau Actions : ensemble « Actions par défaut » ; Planche contact II : réglages enregistrés et relus
 - Fenêtre › Montage : crée un montage (30 images à 30 i/s), le lit en boucle, déplace la tête de lecture et montre une piste par calque.
 - Calque › Calques vidéo : un calque dont chaque image se retouche, vide ou d'après une image, un GIF ou un WebP animé, ou un TIFF de plusieurs pages ; insérer, dupliquer, supprimer, restaurer et recharger une image, remplacer et interpréter le métrage. Les fichiers vidéo (mp4, mov…) ne sont pas lus. Toutes les images sont gardées dans un fichier .imagine ; un PSD garde le montage et l'image actuelle.
+- Un calque vidéo créé d'après un fichier se place au-dessus du groupe actif.
 - Fichier › Exportation › Rendu vidéo : une suite d'images PNG numérotées, posées sur du noir.
 
 ## Ligne de commande
@@ -2231,6 +2239,7 @@ assistant.
   par des virgules ; un calque `default 50% bas/` pour des variantes) sont écrits dans un dossier `<document>-assets`,
   maintenant puis à chaque enregistrement
 - Fichiers d'image : un calque qui a sa propre taille la garde dans toutes les variantes. Un « ? » dans un nom devient « _ ».
+- Si deux calques écrivent le même fichier d'image, celui du bas le garde.
 - Fichier › Exportation › Enregistrer pour le web (hérité) : aperçus Original, Optimisé, 2 et 4 vignettes avec poids et temps de téléchargement ; GIF, PNG-8, PNG-24, JPEG, WebP et WBMP ; paramètres prédéfinis, table des couleurs, cache, métadonnées, taille de l'image ; tranches avec page HTML
 - Fichier › Exportation › Préférences d'exportation (format, qualité, emplacement dans un dossier `nom-assets`, métadonnées de l'exportation rapide)
 - Image › Variables (Définir, Ensembles de données) et Image › Appliquer l'ensemble de données (avec aperçu) : la visibilité, le texte ou les pixels d'un calque (méthode, alignement, écrêtage ; un objet dynamique reçoit l'image comme contenu) liés à des ensembles de valeurs ; Fichier › Importation › Ensembles de données variables (CSV ou tabulations, codages Automatique, ISO Latin 1, Mac OS Roman, UTF-8, UTF-16) ; Fichier › Exportation › Ensembles de données sous forme de fichiers (un PSD par ensemble, nom de fichier à jetons, compatibilité Unix) (règles de PhotoCraft)

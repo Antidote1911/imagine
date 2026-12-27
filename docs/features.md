@@ -202,6 +202,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Under **Preferences › Units & Rulers**, set print and screen resolutions from 1 to 10,000 ppi.
   Paper presets retain their physical dimensions. Pixel grids use the print resolution. Screen presets
   and the clipboard keep their pixel dimensions at the screen resolution.
+- Double-click a ruler to open **Preferences › Units & Rulers**.
 - **Fit on Screen** also enlarges small images, and accounts for view rotation and non-square pixels. **Fill Screen** keeps all four
   corners of the view covered. You can also fit selected layers or the active artboard.
   In an unrotated, unflipped view, the scroll bars track the corrected width. Part of the
@@ -247,6 +248,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - A custom pixel aspect ratio can be saved without a name.
 - View › Pattern Preview (not available with artboards; the document tiled around itself, moves wrap at the canvas edges, PhotoCraft's rule; View › Show › Pattern Preview Tile Bounds outlines the document itself in blue) and Pixel Art Preview (crisp pixels at every zoom)
 - View › Proof Setup and Proof Colors (`Ctrl+Y`): working CMYK or a custom profile, CMYK plates, Legacy Macintosh RGB, colour blindness (protanopia, deuteranopia), per window (PhotoCraft's rules)
+- A single ink plate is shown in neutral gray.
 - GPU display (OpenGL), merged image computed in tiles on several cores and at several scales: smooth zoom
   and scrolling on large images
 - Large brushes: painting, cloning, retouching and the Healing Brush blend are computed on several cores, in 8, 16 and
@@ -305,6 +307,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - The **Eyedropper** and **Color Sampler** share one sample size. The **Magic Wand** remembers a separate
   size. Samplers follow a perspective crop. Undoing the crop restores points outside the frame along
   with their readout modes.
+- In the Info panel, the button under a color sampler's number sets its mode, including HSL, and its scale: 8, 16 or 32 bits.
 - Open **Panel Options** in the **Info** panel menu to choose both color readouts, their depth (8, 16 or 32 bits)
   and the status rows. For example, show dimensions, profile and layer count together. The status bar keeps its
   own setting. The ruler icon next to X and Y changes the units in the panel and on the document rulers.
@@ -1192,6 +1195,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   to sample a color. **Shift-click** adds a sample and **Alt-click** removes
   one. The cursor shows the active mode. Hold **Ctrl** to switch the thumbnail
   between the image and the mask. Release the key to restore the previous view.
+- The Replace Color thumbnail shows the whole document and follows the selection.
 - In **Image › Adjustments › HDR Toning**, use the menu next to **Preset**
   to load or save a Photoshop `.hdt` file. Removing a preset from the list
   leaves the file on disk. **Local Adaptation** and **Exposure and Gamma**
@@ -1638,6 +1642,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   % by default). A PSD keeps it.
 - **Hyphenate** (Paragraph panel) breaks words at the end of a line, in the language of the text. In a vertical text
   box, it breaks them at the bottom of the columns. In a right-to-left paragraph, only Latin words are hyphenated.
+- Only words of more than six letters break. The limits in a PSD (word length, letters kept, consecutive hyphens, zone,
+  capitalized words) are followed and kept, paragraph by paragraph.
 
 ## Paths and shapes
 
@@ -1817,6 +1823,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Actions panel: “Default Actions” set; Contact Sheet II: settings saved and loaded
 - Window › Timeline: creates a timeline (30 frames @ 30 fps), plays it in a loop, moves the playhead and shows one track per layer.
 - Layer › Video Layers: a layer whose frames can each be painted, blank or from an image, an animated GIF or WebP, or a multi-page TIFF; insert, duplicate, delete, restore and reload a frame, replace and interpret the footage. Video files (mp4, mov…) are not read. Every frame is kept in an .imagine file; a PSD keeps the timeline and the current frame.
+- A video layer made from a file goes above the active group.
 - File › Export › Render Video: a numbered sequence of PNG images over black.
 
 ## Command line
@@ -2053,6 +2060,7 @@ The `methods` method lists them all. With `--port`, the program listens on a por
   (`logo.png`, `200% logo@2x.png`, `48x48 icons/a.png8`, `photo.jpg80%`, several separated by commas; a `default 50% low/`
   layer for variants) are written into a `<document>-assets` folder, now and on every save
 - Image Assets: a layer with its own size keeps it in every variant. A "?" in a file name becomes "_".
+- If two layers write the same image asset, the lower one keeps it.
 - File › Export › Save for Web (Legacy): Original, Optimized, 2-Up and 4-Up previews with file size and download time; GIF, PNG-8, PNG-24, JPEG, WebP and WBMP; presets, colour table, matte, metadata, image size; slices with an HTML page
 - File › Export › Export Preferences (Quick Export format, quality, location in a `name-assets` folder, metadata)
 - Image › Variables (Define, Data Sets) and Image › Apply Data Set (with preview): a layer's visibility, text or pixels (method, alignment, clipping; a smart object gets the image as its contents) bound to sets of values; File › Import › Variable Data Sets (CSV or tab-separated, Automatic, ISO Latin 1, Mac OS Roman, UTF-8, UTF-16 encodings); File › Export › Data Sets as Files (one PSD per set, file naming tokens, Unix compatibility) (PhotoCraft's rules)
