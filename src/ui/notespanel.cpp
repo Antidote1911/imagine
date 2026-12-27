@@ -27,8 +27,8 @@ NotesPanel::NotesPanel(QWidget* parent) : QWidget(parent)
         row->addWidget(b);
         return b;
     };
-    previous_ = button("chevron-left", tr("Annotation précédente"));
-    next_ = button("chevron-right", tr("Annotation suivante"));
+    previous_ = button("chevron-left", tr("Sélectionner l'annotation précédente"));
+    next_ = button("chevron-right", tr("Sélectionner l'annotation suivante"));
     row->addWidget(counter_ = new QLabel);
     row->addStretch();
     delete_ = button("trash-2", tr("Supprimer l'annotation"));
