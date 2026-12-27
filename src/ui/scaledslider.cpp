@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <span>
 #include <utility>
 
 namespace {
@@ -25,8 +26,33 @@ constexpr std::array<std::pair<double, double>, 9> kSizeTrack{{
 // Pistes de l'Antipoussière (position, valeur) : droites entre les points
 constexpr std::array<std::pair<double, double>, 4> kDustRadius{{{0, 1}, {0.55, 100}, {0.8, 200}, {1, 500}}};
 constexpr std::array<std::pair<double, double>, 4> kDustThreshold{{{0, 0}, {0.7, 128}, {0.85, 160}, {1, 255}}};
+// Pistes des autres filtres, relevées par PhotoCraft
+constexpr std::array<std::pair<double, double>, 5> kLongBlur{{{0, 1}, {0.25, 46}, {0.5, 190}, {0.75, 654}, {1, 2000}}};
+constexpr std::array<std::pair<double, double>, 16> kMeasuredRadius{{{0, 0.1}, {0.05, 1}, {0.125, 2.4}, {0.25, 4.6}, {0.375, 8.9}, {0.4, 10}, {0.5, 36}, {0.625, 90},
+                                                                     {0.64, 100}, {0.75, 159}, {0.8, 187}, {0.82, 250}, {0.875, 425}, {0.88, 500}, {0.94, 705}, {1, 1000}}};
+constexpr std::array<std::pair<double, double>, 10> kMedianRadius{{{0, 1}, {0.005, 2}, {0.05, 10}, {0.13, 25}, {0.27, 50}, {0.54, 100}, {0.75, 175}, {0.87, 250}, {0.95, 375}, {1, 500}}};
+constexpr std::array<std::pair<double, double>, 6> kEmbossAmount{{{0, 1}, {0.25, 48}, {0.5, 94}, {0.75, 178}, {0.88, 261}, {1, 500}}};
+constexpr std::array<std::pair<double, double>, 10> kUnsharpAmount{{{0, 1}, {0.125, 23}, {0.25, 46}, {0.5, 92}, {0.625, 130}, {0.75, 175}, {0.8, 194}, {0.875, 252}, {0.94, 338}, {1, 500}}};
+constexpr std::array<std::pair<double, double>, 12> kLevels{{{0, 0}, {0.125, 22}, {0.25, 45}, {0.5, 92}, {0.625, 114}, {0.75, 136}, {0.8, 146}, {0.83, 152}, {0.875, 169}, {0.94, 192}, {0.98, 223}, {1, 255}}};
 
-double pieceValue(const std::array<std::pair<double, double>, 4>& track, double t)
+using Track = std::span<const std::pair<double, double>>;
+Track measured(TrackScale scale)
+{
+    switch (scale) {
+    case TrackScale::DustRadius: return kDustRadius;
+    case TrackScale::DustThreshold: return kDustThreshold;
+    case TrackScale::LongBlur: return kLongBlur;
+    case TrackScale::MeasuredRadius:
+    case TrackScale::GaussianRadius: return kMeasuredRadius;
+    case TrackScale::MedianRadius: return kMedianRadius;
+    case TrackScale::EmbossAmount: return kEmbossAmount;
+    case TrackScale::UnsharpAmount: return kUnsharpAmount;
+    case TrackScale::Levels: return kLevels;
+    default: return {};
+    }
+}
+
+double pieceValue(Track track, double t)
 {
     size_t i = 1;
     while (i + 1 < track.size() && t > track[i].first) ++i;
@@ -34,7 +60,7 @@ double pieceValue(const std::array<std::pair<double, double>, 4>& track, double 
     const auto [t1, v1] = track[i];
     return v0 + (t - t0) / (t1 - t0) * (v1 - v0);
 }
-double piecePosition(const std::array<std::pair<double, double>, 4>& track, double value)
+double piecePosition(Track track, double value)
 {
     size_t i = 1;
     while (i + 1 < track.size() && value > track[i].second) ++i;
@@ -51,12 +77,12 @@ double trackPosition(TrackScale scale, double value, double min, double max)
     if (max <= min) return 0;
     value = std::clamp(value, min, max);
     const double linear = (value - min) / (max - min);
+    // Un curseur au dixième compte en dixièmes : ses valeurs sont ramenées à celles de la piste
+    if (const Track track = measured(scale); !track.empty()) return piecePosition(track, value * track.back().second / max);
     switch (scale) {
     case TrackScale::Log: return min > 0 ? std::log(value / min) / std::log(max / min) : linear;
     case TrackScale::Cube: return std::cbrt(linear);
     case TrackScale::Radius: return std::pow(linear, .4);
-    case TrackScale::DustRadius: return piecePosition(kDustRadius, value);
-    case TrackScale::DustThreshold: return piecePosition(kDustThreshold, value);
     case TrackScale::BrushSize:
         for (size_t i = 1; i < kSizeTrack.size(); ++i) {
             const auto [t0, v0] = kSizeTrack[i - 1];
@@ -74,12 +100,14 @@ double trackValue(TrackScale scale, double t, double min, double max)
 {
     t = std::clamp(t, 0.0, 1.0);
     const double linear = min + t * (max - min);
+    if (const Track track = measured(scale); !track.empty()) {
+        const double value = pieceValue(track, t);
+        return (scale == TrackScale::GaussianRadius && value > 10 ? std::round(value) : value) * max / track.back().second;
+    }
     switch (scale) {
     case TrackScale::Log: return min > 0 ? min * std::pow(max / min, t) : linear;
     case TrackScale::Cube: return min + t * t * t * (max - min);
     case TrackScale::Radius: return min + std::pow(t, 2.5) * (max - min);
-    case TrackScale::DustRadius: return pieceValue(kDustRadius, t);
-    case TrackScale::DustThreshold: return pieceValue(kDustThreshold, t);
     case TrackScale::BrushSize:
         for (size_t i = 1; i < kSizeTrack.size(); ++i) {
             const auto [t0, v0] = kSizeTrack[i - 1];

@@ -425,7 +425,7 @@ LiveFilter liveFilter(Session* session, const FilterFn& fn)
 static std::optional<LastFilter> configureGaussianBlur(QWidget* parent, Session* session, FilterLayerEdit* layer)
 {
     AdjustDialog dlg(parent, session, QObject::tr("Flou gaussien"));
-    QDoubleSpinBox* radius = field(dlg, QObject::tr("Rayon :"), 0.1, 1000, remembered(QStringLiteral("gaussianRadius"), 1), 1, QObject::tr("pixels"));
+    QDoubleSpinBox* radius = field(dlg, QObject::tr("Rayon :"), 0.1, 1000, remembered(QStringLiteral("gaussianRadius"), 1), 1, QObject::tr("pixels"), TrackScale::GaussianRadius);
     radius->setProperty("roundsTyped", true);
     resetsToOpening(dlg);
     const auto r = runFilter(dlg, session, QObject::tr("Flou gaussien"), [radius] {
@@ -446,7 +446,7 @@ std::optional<LastFilter> runGaussianBlur(QWidget* parent, Session* session)
 static std::optional<LastFilter> configureBoxBlur(QWidget* parent, Session* session, FilterLayerEdit* layer)
 {
     AdjustDialog dlg(parent, session, QObject::tr("Flou par moyenne"));
-    QDoubleSpinBox* radius = field(dlg, QObject::tr("Rayon :"), 1, 2000, remembered(QStringLiteral("boxRadius"), 1), 0, QObject::tr("pixels"));
+    QDoubleSpinBox* radius = field(dlg, QObject::tr("Rayon :"), 1, 2000, remembered(QStringLiteral("boxRadius"), 1), 0, QObject::tr("pixels"), TrackScale::LongBlur);
     const auto r = runFilter(dlg, session, QObject::tr("Flou par moyenne"), [radius] {
         const int v = static_cast<int>(radius->value());
         return scalable([v](double scale) {
@@ -497,10 +497,10 @@ std::optional<LastFilter> runSurfaceBlur(QWidget* parent, Session* session)
 static std::optional<LastFilter> configureUnsharpMask(QWidget* parent, Session* session, FilterLayerEdit* layer)
 {
     AdjustDialog dlg(parent, session, QObject::tr("Accentuation"));
-    QDoubleSpinBox* amount = field(dlg, QObject::tr("Gain :"), 1, 500, remembered(QStringLiteral("unsharpAmount"), 50), 0, QStringLiteral("%"));
-    QDoubleSpinBox* radius = field(dlg, QObject::tr("Rayon :"), 0.1, 1000, remembered(QStringLiteral("unsharpRadius"), 1), 1, QObject::tr("pixels"));
+    QDoubleSpinBox* amount = field(dlg, QObject::tr("Gain :"), 1, 500, remembered(QStringLiteral("unsharpAmount"), 50), 0, QStringLiteral("%"), TrackScale::UnsharpAmount);
+    QDoubleSpinBox* radius = field(dlg, QObject::tr("Rayon :"), 0.1, 1000, remembered(QStringLiteral("unsharpRadius"), 1), 1, QObject::tr("pixels"), TrackScale::MeasuredRadius);
     radius->setProperty("roundsTyped", true);
-    QDoubleSpinBox* threshold = field(dlg, QObject::tr("Seuil :"), 0, 255, remembered(QStringLiteral("unsharpThreshold"), 0), 0, QObject::tr("niveaux"));
+    QDoubleSpinBox* threshold = field(dlg, QObject::tr("Seuil :"), 0, 255, remembered(QStringLiteral("unsharpThreshold"), 0), 0, QObject::tr("niveaux"), TrackScale::Levels);
     const auto r = runFilter(dlg, session, QObject::tr("Accentuation"), [amount, radius, threshold] {
         const float a = static_cast<float>(amount->value()), rv = static_cast<float>(radius->value()), t = static_cast<float>(threshold->value());
         return scalable([a, rv, t](double scale) {
@@ -582,7 +582,7 @@ img::FilterExact exactMedian(int radius, float threshold)
 static std::optional<LastFilter> configureMedian(QWidget* parent, Session* session, FilterLayerEdit* layer)
 {
     AdjustDialog dlg(parent, session, QObject::tr("Médiane"));
-    QDoubleSpinBox* radius = field(dlg, QObject::tr("Rayon :"), 1, 500, remembered(QStringLiteral("medianRadius"), 1), 0, QObject::tr("pixels"));
+    QDoubleSpinBox* radius = field(dlg, QObject::tr("Rayon :"), 1, 500, remembered(QStringLiteral("medianRadius"), 1), 0, QObject::tr("pixels"), TrackScale::MedianRadius);
     resetsToOpening(dlg);
     const auto r = runFilter(dlg, session, QObject::tr("Médiane"), [radius] {
         const int v = static_cast<int>(radius->value());
@@ -628,7 +628,7 @@ std::optional<LastFilter> runDustAndScratches(QWidget* parent, Session* session)
 static std::optional<LastFilter> configureHighPass(QWidget* parent, Session* session, FilterLayerEdit* layer)
 {
     AdjustDialog dlg(parent, session, QObject::tr("Passe-haut"));
-    QDoubleSpinBox* radius = field(dlg, QObject::tr("Rayon :"), 0.1, 1000, remembered(QStringLiteral("highPassRadius"), 10), 1, QObject::tr("pixels"));
+    QDoubleSpinBox* radius = field(dlg, QObject::tr("Rayon :"), 0.1, 1000, remembered(QStringLiteral("highPassRadius"), 10), 1, QObject::tr("pixels"), TrackScale::MeasuredRadius);
     resetsToOpening(dlg);
     const auto r = runFilter(dlg, session, QObject::tr("Passe-haut"), [radius] {
         const float v = static_cast<float>(radius->value());
@@ -775,7 +775,7 @@ static std::optional<LastFilter> configureEmboss(QWidget* parent, Session* sessi
     AdjustDialog dlg(parent, session, QObject::tr("Estampage"));
     QDoubleSpinBox* angle = field(dlg, QObject::tr("Angle :"), -180, 180, remembered(QStringLiteral("embossAngle"), 135), 0, QStringLiteral("°"));
     QDoubleSpinBox* height = field(dlg, QObject::tr("Hauteur :"), 1, 100, remembered(QStringLiteral("embossHeight"), 3), 0, QObject::tr("pixels"));
-    QDoubleSpinBox* amount = field(dlg, QObject::tr("Gain :"), 1, 500, remembered(QStringLiteral("embossAmount"), 100), 0, QStringLiteral("%"));
+    QDoubleSpinBox* amount = field(dlg, QObject::tr("Gain :"), 1, 500, remembered(QStringLiteral("embossAmount"), 100), 0, QStringLiteral("%"), TrackScale::EmbossAmount);
     const auto r = runFilter(dlg, session, QObject::tr("Estampage"), [angle, height, amount] {
         const float a = static_cast<float>(angle->value()), hv = static_cast<float>(height->value()), k = static_cast<float>(amount->value());
         return scalable([a, hv, k](double scale) {
@@ -962,7 +962,7 @@ static std::optional<LastFilter> configureMotionBlur(QWidget* parent, Session* s
 {
     AdjustDialog dlg(parent, session, QObject::tr("Flou directionnel"));
     QDoubleSpinBox* angle = field(dlg, QObject::tr("Angle :"), -360, 360, remembered(QStringLiteral("motionAngle"), 0), 0, QStringLiteral("°"));
-    QDoubleSpinBox* distance = field(dlg, QObject::tr("Distance :"), 1, 2000, remembered(QStringLiteral("motionDistance"), 10), 0, QObject::tr("pixels"));
+    QDoubleSpinBox* distance = field(dlg, QObject::tr("Distance :"), 1, 2000, remembered(QStringLiteral("motionDistance"), 10), 0, QObject::tr("pixels"), TrackScale::LongBlur);
     // OK garde l'angle replié, pour la prochaine ouverture, l'action et le filtre dynamique
     QObject::connect(&dlg, &QDialog::accepted, angle, [angle] {
         const QSignalBlocker block(angle); // l'aperçu montre déjà ce flou
@@ -1258,7 +1258,7 @@ std::optional<LastFilter> runDiffuse(QWidget* parent, Session* session)
 static std::optional<LastFilter> configureTraceContour(QWidget* parent, Session* session, FilterLayerEdit* layer)
 {
     AdjustDialog dlg(parent, session, QObject::tr("Courbes de niveau"));
-    QDoubleSpinBox* level = dlg.addSlider(QObject::tr("Niveau :"), 0, 255, remembered(QStringLiteral("contourLevel"), 128), 0);
+    QDoubleSpinBox* level = dlg.addSlider(QObject::tr("Niveau :"), 0, 255, remembered(QStringLiteral("contourLevel"), 128), 0, AdjustDialog::Readout::Standard, TrackScale::Levels);
     const Choice edge = addChoice(dlg, QObject::tr("Contour"), {QObject::tr("Inférieur"), QObject::tr("Supérieur")},
                                   static_cast<int>(remembered(QStringLiteral("contourUpper"), 0)));
     resetsToOpening(dlg);

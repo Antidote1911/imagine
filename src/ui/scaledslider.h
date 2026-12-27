@@ -11,6 +11,14 @@ enum class TrackScale {
     Radius,    // Tons foncés/Tons clairs, Rayon : 30 px sur 2500 vers 17 % de la piste (Power(2.5), PhotoCraft #26567)
     DustRadius,    // Antipoussière, Rayon : 1 à 100 px sur plus de la moitié de la piste (PhotoCraft #29536)
     DustThreshold, // Antipoussière, Seuil : 0 à 160 sur 85 % de la piste
+    // Pistes relevées par PhotoCraft (#27228, #29760, #30272, #30325, #30813, #31153, #32268, #32358)
+    LongBlur,       // Flou directionnel, Distance ; Flou par moyenne, Rayon : 1 à 2000 px
+    MeasuredRadius, // Passe-haut et Accentuation, Rayon : 0,1 à 1000 px
+    GaussianRadius, // de même pour le Flou gaussien, en pixels entiers au-delà de 10
+    MedianRadius,
+    EmbossAmount,
+    UnsharpAmount,
+    Levels, // Seuil de l'Accentuation, Niveau du Tracé du contour : 0 à 255
     BrushSize, // taille des formes de 1 à 5000 px : points relevés par PhotoCraft (SIZE_TRACK)
 };
 

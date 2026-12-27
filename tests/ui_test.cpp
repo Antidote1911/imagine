@@ -104048,6 +104048,22 @@ private slots:
         QCOMPARE(trackScaleFor(1, 100), TrackScale::Linear);
         QCOMPARE(trackScaleFor(0.1, 1000), TrackScale::Log);
         QCOMPARE(trackScaleFor(0, 5000), TrackScale::Linear);
+        // Huit filtres (PhotoCraft #27228, #29760, #30272, #30325, #30813, #31153, #32268, #32358) : chaque valeur à sa place mesurée
+        using Places = std::vector<std::pair<double, double>>;
+        const std::tuple<TrackScale, double, double, Places> tracks8[] = {
+            {TrackScale::LongBlur, 1, 2000, {{1, 0}, {10, 0.05}, {36, 0.19}, {46, 0.25}, {189, 0.5}, {651, 0.75}, {2000, 1}}},
+            {TrackScale::GaussianRadius, 0.1, 1000, {{0.1, 0}, {2.4, 0.125}, {4.6, 0.25}, {7.5, 0.33}, {36, 0.5}, {159, 0.75}, {1000, 1}}},
+            {TrackScale::MeasuredRadius, 0.1, 1000, {{0.1, 0}, {1, 0.05}, {10, 0.4}, {100, 0.64}, {250, 0.82}, {425, 0.875}, {500, 0.88}, {1000, 1}}},
+            {TrackScale::MedianRadius, 1, 500, {{1, 0}, {2, 0.005}, {25, 0.13}, {50, 0.27}, {100, 0.54}, {175, 0.75}, {250, 0.87}, {375, 0.95}, {500, 1}}},
+            {TrackScale::EmbossAmount, 1, 500, {{1, 0}, {48, 0.25}, {94, 0.5}, {178, 0.75}, {261, 0.88}, {500, 1}}},
+            {TrackScale::UnsharpAmount, 1, 500, {{1, 0}, {23, 0.125}, {46, 0.25}, {92, 0.5}, {175, 0.75}, {252, 0.875}, {500, 1}}},
+            {TrackScale::Levels, 0, 255, {{0, 0}, {47, 0.26}, {91, 0.5}, {128, 0.7}, {152, 0.83}, {192, 0.94}, {223, 0.98}, {255, 1}}}};
+        for (const auto& [scale, min, max, places] : tracks8)
+            for (const auto& [value, place] : places) {
+                QVERIFY2(std::abs(trackPosition(scale, value, min, max) - place) < 0.02, qPrintable(QStringLiteral("%1 : %2").arg(int(scale)).arg(value)));
+                QVERIFY2(std::abs(trackPosition(scale, trackValue(scale, place, min, max), min, max) - place) < 0.02, qPrintable(QStringLiteral("%1 : %2").arg(int(scale)).arg(value)));
+            }
+        QCOMPARE(trackValue(TrackScale::GaussianRadius, 0.45, 0.1, 1000), std::round(trackValue(TrackScale::GaussianRadius, 0.45, 0.1, 1000)));
         for (TrackScale scale : {TrackScale::Linear, TrackScale::Log, TrackScale::Cube, TrackScale::Radius, TrackScale::BrushSize})
             for (double v : {1.0, 2.0, 13.0, 300.0, 2500.0, 5000.0}) {
                 const double at = trackPosition(scale, v, 1, 5000);
@@ -104070,7 +104086,11 @@ private slots:
         {
             MainWindow w;
             w.newDocument(40, 30, true);
-            for (const auto& [id, first] : {std::pair{"filter.noise.dustAndScratches", TrackScale::DustRadius}, {"filter.noise.median", TrackScale::Linear}}) {
+            for (const auto& [id, first] : {std::pair{"filter.noise.dustAndScratches", TrackScale::DustRadius}, {"filter.noise.median", TrackScale::MedianRadius},
+                                            {"filter.blur.boxBlur", TrackScale::LongBlur}, {"filter.blur.motionBlur", TrackScale::LongBlur},
+                                            {"filter.blur.gaussianBlur", TrackScale::GaussianRadius}, {"filter.other.highPass", TrackScale::MeasuredRadius},
+                                            {"filter.stylize.emboss", TrackScale::EmbossAmount}, {"filter.stylize.traceContour", TrackScale::Levels},
+                                            {"filter.sharpen.unsharpMask", TrackScale::UnsharpAmount}}) {
                 QTimer::singleShot(0, &w, [first = first] {
                     auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
                     QVERIFY(dialog);
@@ -104078,6 +104098,7 @@ private slots:
                     QList<TrackScale> scales;
                     for (const auto* s : dialog->findChildren<ScaledSlider*>()) scales << s->scale();
                     QVERIFY(scales.contains(first));
+                    if (first == TrackScale::UnsharpAmount) QVERIFY(scales.contains(TrackScale::MeasuredRadius) && scales.contains(TrackScale::Levels));
                     QCOMPARE(scales.contains(TrackScale::DustThreshold), first == TrackScale::DustRadius);
                 });
                 w.command(QLatin1String(id))->trigger();
