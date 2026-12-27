@@ -942,7 +942,12 @@ void ActionsPanel::applyDialog(QDialog* d, const std::vector<std::string>& value
         if (auto* s = qobject_cast<QAbstractSpinBox*>(w)) {
             if (kind != QLatin1Char('s')) return;
             s->setProperty(kProposedValue, QVariant()); // une valeur enregistrée vaut telle quelle
-            if (qobject_cast<QDoubleSpinBox*>(s)) s->setProperty("value", x.toDouble());
+            if (auto* real = qobject_cast<QDoubleSpinBox*>(s)) {
+                // De même qu'un entier, mais d'un seul côté de zéro
+                if (const double limit = real->property(kRecordedLimit).toDouble(); limit > 0)
+                    real->setRange(std::min(real->minimum(), std::max(0.0, x.toDouble())), std::max(real->maximum(), std::min(limit, x.toDouble())));
+                real->setValue(x.toDouble());
+            }
             else if (auto* whole = qobject_cast<QSpinBox*>(s)) setRecorded(whole, x.toInt());
             else s->setProperty("value", x.toInt());
         } else if (auto* c = qobject_cast<QComboBox*>(w)) {

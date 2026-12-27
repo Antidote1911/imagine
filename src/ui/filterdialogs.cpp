@@ -466,18 +466,21 @@ static std::optional<LastFilter> configureSurfaceBlur(QWidget* parent, Session* 
 {
     AdjustDialog dlg(parent, session, QObject::tr("Flou de surface"));
     QDoubleSpinBox* radius = field(dlg, QObject::tr("Rayon :"), 1, 100, remembered(QStringLiteral("surfaceRadius"), 5), 0, QObject::tr("pixels"));
+    // Un script va jusqu'à 225, et 0 ne change rien ; un filtre dynamique ou un calque de filtre garde la plage de la boîte
+    // (PhotoCraft #32145)
+    if (!layer && !session->smartFilterTarget()) radius->setProperty(ActionsPanel::kRecordedLimit, 225);
     QDoubleSpinBox* threshold = field(dlg, QObject::tr("Seuil :"), 2, 255, remembered(QStringLiteral("surfaceThreshold"), 15), 0, QObject::tr("niveaux"));
     const auto r = runFilter(dlg, session, QObject::tr("Flou de surface"), [radius, threshold] {
         const int rv = static_cast<int>(radius->value());
         const float t = static_cast<float>(threshold->value());
         return scalable([rv, t](double scale) {
-            const int r = scaledRadius(rv, scale);
+            const int r = rv > 0 ? scaledRadius(rv, scale) : 0;
             return Fn([r, t](img::FloatImage& px, int w, int h, int, int) { img::surfaceBlur(px, w, h, r, t); }, kLayer,
                       {img::FilterSamples::Together, [r, t](img::FloatImage& px, img::FloatImage& black, const img::DocumentColor& c, int w, int h, int, int) {
                            for (img::FloatImage* p : {&px, &black})
                                if (!p->empty()) img::surfaceBlur(*p, w, h, r, t, c.format.sample != img::SampleType::U8);
                        }});
-        }, rv + 1, 1.0 / rv);
+        }, rv + 1, 1.0 / std::max(1, rv));
     }, layer, {radius, threshold});
     if (r) {
         remember(QStringLiteral("surfaceRadius"), radius->value());
@@ -657,8 +660,9 @@ std::optional<LastFilter> configureMinMax(QWidget* parent, Session* session, boo
     QObject::connect(preserve, &QComboBox::currentIndexChanged, &dlg, &AdjustDialog::changed);
     resetsToOpening(dlg);
     const auto r = runFilter(dlg, session, name, [radius, preserve, maximum] {
-        const float v = static_cast<float>(radius->value());
         const bool round = preserve->currentIndex() == 1;
+        // Équerrage compte en pixels entiers, au moins un (PhotoCraft #30889)
+        const float v = std::max(static_cast<float>(radius->value()), round ? 0.f : 1.f);
         return scalable([v, round, maximum](double scale) {
             const float r = v * static_cast<float>(scale);
             return Fn([r, round, maximum](img::FloatImage& px, int w, int h, int, int) { img::minMax(px, w, h, r, maximum, round); }, kLayer,

@@ -221,6 +221,9 @@ std::vector<Param> parseSchema(const QString& schema)
                       schema.startsWith(QLatin1String("{\"radius\":1..500=1,\"threshold\"")) || // Antipoussière (PhotoCraft #29584)
                       schema.startsWith(QLatin1String("{\"amount\":0.1..400")) || // Ajout de bruit (PhotoCraft #27299)
                       schema == QLatin1String("{\"radius\":0.1..1000=10}") || // Passe-haut (PhotoCraft #30327)
+                      schema.startsWith(QLatin1String("{\"radius\":1..100=5,\"threshold\"")) || // Flou de surface (PhotoCraft #32145)
+                      schema.startsWith(QLatin1String("{\"cellSize\":3..300=10")) || // Cristallisation (PhotoCraft #27718)
+                      p.name == QLatin1String("maxRadius") || // Demi-teintes couleur (PhotoCraft #27337)
                       schema.contains(QLatin1String("\"depthMode\"")); // Extrusion (PhotoCraft #29820)
             if (schema.startsWith(QLatin1String("{\"strength\":0..10=6"))) { // Réduction du bruit (PhotoCraft #31758)
                 p.looseBelow = p.name == QLatin1String("strength") || p.name == QLatin1String("reduceColorNoise");
@@ -335,7 +338,8 @@ private:
         switch (p.kind) {
         case Param::Number:
             if (!v.isNumber() || !std::isfinite(v.toNumber())) throw refused(p.name, text(QT_TRANSLATE_NOOP("cli", "un nombre")));
-            if (bounded && !held && !p.loose && ((v.toNumber() < p.min && !p.looseBelow) || (v.toNumber() > p.max && !p.looseAbove)))
+            // Un rayon de Demi-teintes à la moitié exacte reste refusé hors de sa plage : son arrondi n'est pas mesuré
+            if (bounded && !held && (!p.loose || (p.name == QLatin1String("maxRadius") && std::abs(std::fmod(v.toNumber(), 1)) == 0.5)) && ((v.toNumber() < p.min && !p.looseBelow) || (v.toNumber() > p.max && !p.looseAbove)))
                 throw refused(p.name, text(QT_TRANSLATE_NOOP("cli", "un nombre de %1 à %2, et non %3")).arg(numberText(p.min), numberText(p.max), numberText(v.toNumber())));
             break;
         case Param::Integer:
@@ -1375,6 +1379,19 @@ img::ActionStep cameraRaw(const QString& id, const Given& g)
     return stepOf(id, {"l:" + img::crEncode(p), kSeed + std::to_string(static_cast<uint32_t>(g.number("seed")))});
 }
 
+// Un objet dynamique garde les réglages de ses filtres : hors de la plage de leur boîte, ceux-ci y restent refusés
+// (PhotoCraft #27337, #32145)
+void stored(const QString& id, const Given& g)
+{
+    if (id != QLatin1String("filter.blur.surfaceBlur") && id != QLatin1String("filter.pixelate.colorHalftone")) return;
+    for (const char* name : {"radius", "threshold", "maxRadius"}) {
+        if (!g.knows(name) || !g.has(name)) continue;
+        const Param& p = g.param(QLatin1String(name));
+        if (const double v = g.get(QLatin1String(name))->toNumber(); v < p.min || v > p.max)
+            throw refused(p.name, text(QT_TRANSLATE_NOOP("cli", "un nombre de %1 à %2, et non %3")).arg(numberText(p.min), numberText(p.max), numberText(v)));
+    }
+}
+
 std::optional<img::ActionStep> filterStep(const QString& id, const Given& g, const Value& params, const Place& place)
 {
     if (id == QLatin1String("filter.distort.displace")) return displace(id, g);
@@ -1425,10 +1442,16 @@ std::optional<img::ActionStep> namedStep(const QString& id, const Value& params,
     const QString schema = namedSchema(id);
     if (schema.isEmpty()) return std::nullopt;
     const bool layer = id.startsWith(kLayer);
-    const bool maximum = id == QLatin1String("filter.other.maximum"); // son rayon hors plage est ramené à son bord (PhotoCraft #30774)
-    const Given g(schema, params, layer || maximum, id.startsWith(kGallery));
+    // Leur rayon hors plage est ramené à son bord (PhotoCraft #30774, #30894)
+    const bool extreme = id == QLatin1String("filter.other.maximum") || id == QLatin1String("filter.other.minimum");
+    const Given g(schema, params, layer || extreme, id.startsWith(kGallery));
+    if (const img::Layer* target = doc ? doc->activeLayer() : nullptr; target && target->smart) stored(id, g);
+    if (id == QLatin1String("filter.blur.surfaceBlur")) { // jusqu'à 225, au-delà de la boîte ; 0 ne change rien (PhotoCraft #32145)
+        const Value* radius = g.get(QStringLiteral("radius"));
+        return stepOf(id, {"-", "s:" + std::to_string(std::lround(std::clamp(radius ? radius->toNumber() : 5.0, 0.0, 225.0))), "-", "s:" + std::to_string(std::lround(g.number("threshold")))});
+    }
     // Équerrage compte en pixels entiers : un rayon de moins de 1 ne ferait rien
-    if (maximum && g.number("radius") < 1 && g.string("preserve") == QLatin1String("squareness")) return stepOf(id, {"-", "s:1", "-", "c:0"});
+    if (extreme && g.number("radius") < 1 && g.string("preserve") == QLatin1String("squareness")) return stepOf(id, {"-", "s:1", "-", "c:0"});
     if (id.startsWith(kGallery)) return galleryStep({galleryEffect(galleryFilter(id), params, {}, place)});
     if (std::ranges::any_of(kFilters, [&](const auto& f) { return id == QLatin1String(f.first); }))
         return g.empty() && id == QLatin1String("filter.cameraRaw") ? std::nullopt : filterStep(id, g, params, place);

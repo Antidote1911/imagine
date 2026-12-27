@@ -307,7 +307,7 @@ void FilterLayer::apply(std::vector<float>& px, Rect area, SampleType sample, in
     case Solarize: solarize(px, w, h); break;
     case HighPass: highPass(px, w, h, a); break;
     case Minimum:
-    case Maximum: minMax(px, w, h, a, kind == Maximum, b != 0); break;
+    case Maximum: minMax(px, w, h, kind == Minimum && b == 0 ? std::max(1.f, a) : a, kind == Maximum, b != 0); break; // PhotoCraft #30889
     case Facet: facet(px, w, h); break;
     case Fragment: fragment(px, w, h); break;
     case Crystallize: crystallize(px, w, h, area.x, area.y, a, seed); break;

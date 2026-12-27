@@ -104882,6 +104882,14 @@ private slots:
                                             {"filter.other.maximum", R"({"radius":-3})", R"({"radius":1})"},
                                             {"filter.other.maximum", R"({"radius":600,"preserve":"roundness"})", R"({"radius":500,"preserve":"roundness"})"},
                                             {"filter.other.maximum", R"({"radius":0,"preserve":"roundness"})", R"({"radius":0.2,"preserve":"roundness"})"},
+                                            {"filter.other.minimum", R"({"radius":0.4})", R"({"radius":1})"}, // PhotoCraft #30889, #30894
+                                            {"filter.other.minimum", R"({"radius":600})", R"({"radius":500})"},
+                                            {"filter.other.minimum", R"({"radius":0,"preserve":"roundness"})", R"({"radius":0.2,"preserve":"roundness"})"},
+                                            {"filter.pixelate.colorHalftone", R"({"maxRadius":1})", R"({"maxRadius":4})"}, // PhotoCraft #27337
+                                            {"filter.pixelate.colorHalftone", R"({"maxRadius":8.4})", R"({"maxRadius":8})"},
+                                            {"filter.pixelate.colorHalftone", R"({"maxRadius":500})", R"({"maxRadius":127})"},
+                                            {"filter.blur.surfaceBlur", R"({"radius":5,"threshold":300})", R"({"radius":5,"threshold":255})"}, // PhotoCraft #32145
+                                            {"filter.blur.surfaceBlur", R"({"radius":500,"threshold":90})", R"({"radius":225,"threshold":90})"},
                                             {"filter.other.highPass", R"({"radius":0})", R"({"radius":0.1})"}, // PhotoCraft #30327
                                             {"filter.other.highPass", R"({"radius":5000})", R"({"radius":1000})"},
                                             {"filter.noise.reduceNoise", R"({"strength":99,"preserveDetails":300})", R"({"strength":10,"preserveDetails":100})"}, // PhotoCraft #31758
@@ -104890,6 +104898,16 @@ private slots:
                                             {"filter.stylize.extrude", R"({"size":20,"depth":999})", R"({"size":20,"depth":255})"}}) {
             const QImage held = played(id, far);
             QVERIFY2(!held.isNull() && held == played(id, near), far);
+        }
+        // Rayon 0 du Flou de surface : rien ne change ; au-delà de 100, la boîte n'arrête pas le script (PhotoCraft #32145)
+        QImage still = played("filter.blur.surfaceBlur", R"({"radius":0,"threshold":90})");
+        still.setColorSpace({}); // celui du fichier compte dans la comparaison
+        QCOMPARE(still, image);
+        // Cristallisation, à germe donné (PhotoCraft #27718)
+        for (const auto& [far, near] : {std::pair{R"({"cellSize":1,"seed":4})", R"({"cellSize":3,"seed":4})"}, {R"({"cellSize":10.6,"seed":4})", R"({"cellSize":11,"seed":4})"},
+                                        {R"({"cellSize":1000,"seed":4})", R"({"cellSize":300,"seed":4})"}}) {
+            const QImage held = played("filter.pixelate.crystallize", far);
+            QVERIFY2(!held.isNull() && held == played("filter.pixelate.crystallize", near), far);
         }
     }
 
@@ -104914,6 +104932,7 @@ private slots:
             {"filter.noise.dustAndScratches", R"({"radius":"2"})", "« radius » demande un nombre"},
             {"filter.other.maximum", R"({"radius":"grand"})", "« radius » demande un nombre"},
             {"filter.stylize.extrude", R"({"depth":"fort"})", "« depth » demande un nombre"},
+            {"filter.pixelate.colorHalftone", R"({"maxRadius":3.5})", "« maxRadius » demande"}, // arrondi non mesuré (PhotoCraft #27337)
             {"filter.blur.radialBlur", R"({"method":"tour"})", "« method » demande spin|zoom"},
             {"image.adjustments.hueSaturation", R"({"hue":200})", "« hue » demande un nombre de -180 à 180"},
             {"image.adjustments.curves", R"({"points":[[0,0]]})", "« points » demande de 2 à 16 points"},
