@@ -77,9 +77,11 @@ struct TreeSpec {
     Rgba branchesColor{0.36f, 0.25f, 0.16f, 1};
     bool flatShading = false;
     uint32_t seed = 0;
-    float x = 0.5f, y = 0.95f, size = 0.8f; // pied et hauteur, en fractions de la zone de travail
+    // Le milieu de son pied, en fractions de la zone, et sa taille, en fraction du plus petit côté : à 0,8, l'arbre entier en
+    // prend 0,89
+    float x = 0.5f, y = 0.95f, size = 0.8f;
 };
-std::vector<Prim> tree(const TreeSpec& spec, Rect canvas);
+std::vector<Prim> tree(const TreeSpec& spec, Rect area); // area : la zone de travail, ou le cadre de la sélection
 constexpr int kTreeTypes = 34;
 
 // ------------------------------------------------------------------ Cadre photo

@@ -20866,7 +20866,9 @@ static void testRenderArt()
     // Un arbre posé sur un calque : des pixels opaques près du pied
     Layer tl;
     CHECK(!art::composite(tl, art::tree({}, canvas), canvas, nullptr).empty());
-    CHECK(tl.pixelAt(200, 280).a > 200);
+    int foot = 0;
+    for (int x = 120; x < 280; ++x) foot = std::max<int>(foot, tl.pixelAt(x, 280).a);
+    CHECK(foot > 200);
     // Le même arbre sur des flottants non prémultipliés (filtre dynamique) : au niveau près, rien hors de la découpe
     const int fw = 380, fh = 280;
     FloatImage px(size_t(fw) * fh * 4, 0.f);
@@ -46161,6 +46163,32 @@ void testScaledSelectionArithmetic()
         CHECK(a == b);
     }
 }
+
+// Arbre : entier dans sa zone, debout près du bas, 0,89 fois le plus petit côté (PhotoCraft #32287)
+void testTreeInArea()
+{
+    using namespace img;
+    const auto drawn = [](const art::TreeSpec& spec, Rect area) {
+        Layer l;
+        art::composite(l, art::tree(spec, area), Rect{area.x - 200, area.y - 200, area.w + 400, area.h + 400}, nullptr);
+        return contentBounds(l);
+    };
+    for (const Rect area : {Rect{0, 0, 400, 300}, Rect{100, 50, 200, 150}, Rect{0, 0, 100, 300}, Rect{100, 100, 40, 31}}) {
+        const Rect b = drawn({}, area);
+        CHECK(b.x > area.x && b.y > area.y && b.right() < area.right() && b.bottom() < area.bottom());
+        const auto side = static_cast<float>(std::min(area.w, area.h));
+        CHECK(std::abs(static_cast<float>(std::max(b.w, b.h)) - 0.89f * side) <= 0.03f * side + 3);
+        CHECK((area.bottom() - b.bottom()) * 10 <= area.h);
+    }
+    const Rect area{40, 20, 100, 100};
+    for (uint32_t type = 1; type <= art::kTreeTypes; ++type) {
+        art::TreeSpec spec;
+        spec.type = type, spec.seed = 5;
+        const Rect b = drawn(spec, area);
+        CHECK(b.x > area.x && b.y > area.y && b.right() < area.right() && b.bottom() < area.bottom());
+    }
+}
+
 // Passe-haut aux petits rayons : un bord et un point donnent les niveaux relevés (PhotoCraft #30321)
 void testHighPassSmallRadius()
 {
@@ -54473,6 +54501,7 @@ static void testFrequencySeparation()
     X(testGrayToIndexedBrightness) \
     X(testSmoothSoftSelection) \
     X(testScaledSelectionArithmetic) \
+    X(testTreeInArea) \
     X(testHighPassSmallRadius) \
     X(testNtscColorsMeasured) \
     X(testExtrudeSideShades) \

@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <mutex>
 #include <numbers>
 
@@ -52,21 +53,25 @@ Prim lighten(Prim p)
     return p;
 }
 
+// La gauche, le haut, la droite et le bas de la primitive, sans le flou de son bord
+std::array<float, 4> extent(const Prim& p)
+{
+    if (p.capsule) {
+        const float r = std::max(p.ra, p.rb);
+        return {std::min(p.a.first, p.b.first) - r, std::min(p.a.second, p.b.second) - r, std::max(p.a.first, p.b.first) + r, std::max(p.a.second, p.b.second) + r};
+    }
+    const float sn = std::sin(p.angle), cs = std::cos(p.angle);
+    const float ex = std::sqrt(std::pow(p.ra * cs, 2.0f) + std::pow(p.rb * sn, 2.0f));
+    const float ey = std::sqrt(std::pow(p.ra * sn, 2.0f) + std::pow(p.rb * cs, 2.0f));
+    return {p.a.first - ex, p.a.second - ey, p.a.first + ex, p.a.second + ey};
+}
+
 // Rectangle des pixels que la primitive peut toucher (x0, y0, x1, y1 ; vide si non fini)
 std::array<int, 4> primBounds(const Prim& p)
 {
     const float s = std::max(p.soft, 1.0f) + 1;
-    float x0, y0, x1, y1;
-    if (p.capsule) {
-        const float r = std::max(p.ra, p.rb) + s;
-        x0 = std::min(p.a.first, p.b.first) - r, y0 = std::min(p.a.second, p.b.second) - r;
-        x1 = std::max(p.a.first, p.b.first) + r, y1 = std::max(p.a.second, p.b.second) + r;
-    } else {
-        const float sn = std::sin(p.angle), cs = std::cos(p.angle);
-        const float ex = std::sqrt(std::pow(p.ra * cs, 2.0f) + std::pow(p.rb * sn, 2.0f)) + s;
-        const float ey = std::sqrt(std::pow(p.ra * sn, 2.0f) + std::pow(p.rb * cs, 2.0f)) + s;
-        x0 = p.a.first - ex, y0 = p.a.second - ey, x1 = p.a.first + ex, y1 = p.a.second + ey;
-    }
+    auto [x0, y0, x1, y1] = extent(p);
+    x0 -= s, y0 -= s, x1 += s, y1 += s;
     if (!std::isfinite(x0) || !std::isfinite(y0) || !std::isfinite(x1) || !std::isfinite(y1)) return {0, 0, 0, 0};
     const auto cl = [](float v) { return static_cast<int>(std::clamp(v, -1.0e8f, 1.0e8f)); };
     return {cl(std::floor(x0)), cl(std::floor(y0)), cl(std::ceil(x1)), cl(std::ceil(y1))};
@@ -875,12 +880,28 @@ std::vector<Pt> defaultFlamePath(Rect canvas)
     return out;
 }
 
-std::vector<Prim> tree(const TreeSpec& spec, Rect canvas)
+// Met le plus grand côté de l'arbre à side pixels et le pose sur foot : la couronne de certains types est plus large que haute,
+// et leurs branches descendent parfois sous le pied (PhotoCraft #32287)
+static void stand(std::vector<Prim>& tree, Pt foot, float side)
+{
+    float x0 = std::numeric_limits<float>::max(), y0 = x0, x1 = -x0, y1 = -x0;
+    for (const Prim& p : tree) {
+        const auto [left, top, right, bottom] = extent(p);
+        x0 = std::min(x0, left), y0 = std::min(y0, top), x1 = std::max(x1, right), y1 = std::max(y1, bottom);
+    }
+    const float k = side / std::max(x1 - x0, y1 - y0);
+    if (tree.empty() || !std::isfinite(k)) return;
+    const float cx = (x0 + x1) / 2, cy = y1;
+    const auto at = [&](Pt p) { return Pt{foot.first + (p.first - cx) * k, foot.second + (p.second - cy) * k}; };
+    for (Prim& p : tree) p.a = at(p.a), p.b = at(p.b), p.ra *= k, p.rb *= k;
+}
+
+std::vector<Prim> tree(const TreeSpec& spec, Rect area)
 {
     const uint32_t type = std::clamp<uint32_t>(spec.type, 1, kTreeTypes);
     const TreeKind& kind = kTrees[type - 1];
-    const float h = static_cast<float>(canvas.h) * std::clamp(spec.size, 0.05f, 2.0f);
-    const Pt base{static_cast<float>(canvas.x) + static_cast<float>(canvas.w) * spec.x, static_cast<float>(canvas.y) + static_cast<float>(canvas.h) * spec.y};
+    const float h = static_cast<float>(std::min(area.w, area.h)) * std::clamp(spec.size, 0.05f, 2.0f);
+    const Pt base{static_cast<float>(area.x) + static_cast<float>(area.w) * spec.x, static_cast<float>(area.y) + static_cast<float>(area.h) * spec.y};
     static constexpr float lightAngles[5] = {180, 225, 270, 315, 0};
     const float la = lightAngles[std::clamp<uint32_t>(spec.lightDirection, 1, 5) - 1] * kPi / 180;
     const std::array<float, 3> leaf = spec.defaultLeaves ? kind.leafCol : std::array<float, 3>{spec.leavesColor[0], spec.leavesColor[1], spec.leavesColor[2]};
@@ -1011,6 +1032,7 @@ std::vector<Prim> tree(const TreeSpec& spec, Rect canvas)
     std::stable_sort(t.leaves.begin(), t.leaves.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
     std::vector<Prim> out = std::move(t.branches);
     for (auto& l : t.leaves) out.push_back(l.second);
+    stand(out, base, h / 0.9f);
     return out;
 }
 

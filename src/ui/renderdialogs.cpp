@@ -220,6 +220,7 @@ public:
     // Le tracé que suit Flamme, gardé avec le filtre dynamique
     void setPaths(img::art::Polylines paths) { paths_ = std::move(paths); }
     const img::art::Polylines& paths() const { return paths_; }
+    void drawInSelection() { inSelection_ = true; } // sur un calque ordinaire, le rendu se place dans le cadre de la sélection
 
     bool exec(const QString& layerName, const QString& label)
     {
@@ -239,7 +240,12 @@ public:
     }
 
 private:
-    std::vector<Prim> drawn() const { return make_()(session_->doc().bounds()); }
+    std::vector<Prim> drawn() const
+    {
+        const img::Document& doc = session_->doc();
+        const img::Rect all = doc.bounds();
+        return make_()(inSelection_ && doc.hasSelection() ? doc.selection().bounds().intersected(all) : all);
+    }
     Session::Filter filter() const
     {
         const auto [dx, dy] = move_;
@@ -259,6 +265,7 @@ private:
     };
     Session* session_;
     std::function<Draw()> make_;
+    bool inSelection_ = false;
     const bool smart_; // un objet dynamique : le rendu devient un filtre dynamique
     std::vector<Field> fields_;
     std::array<int, 2> move_{};
@@ -277,10 +284,13 @@ img::art::Polylines flamePaths(Session* s)
 {
     const auto& paths = s->doc().paths;
     const img::Path* path = nullptr;
-    if (s->activePath() >= 0 && s->activePath() < static_cast<int>(paths.size())) path = &paths[static_cast<size_t>(s->activePath())].path;
+    const auto usable = [](const auto& p) { return !p.work || !p.path.subpaths.empty(); }; // un tracé de travail vide ne compte pas (PhotoCraft #33463)
+    if (s->activePath() >= 0 && s->activePath() < static_cast<int>(paths.size()))
+        if (const auto& p = paths[static_cast<size_t>(s->activePath())]; usable(p)) path = &p.path;
     for (const auto& p : paths)
-        if (!path && p.work) path = &p.path;
-    if (!path && !paths.empty()) path = &paths.front().path;
+        if (!path && p.work && usable(p)) path = &p.path;
+    for (const auto& p : paths)
+        if (!path && usable(p)) path = &p.path;
     img::art::Polylines out;
     if (!path) return out;
     for (const img::Subpath& sp : path->subpaths) {
@@ -440,8 +450,9 @@ bool runTree(QWidget* parent, Session* session)
         spec.branchesColor = toRgba(branchColor->color());
         spec.flatShading = flat->isChecked();
         spec.seed = static_cast<uint32_t>(seed->value());
-        return [spec](img::Rect canvas) { return img::art::tree(spec, canvas); };
+        return [spec](img::Rect area) { return img::art::tree(spec, area); };
     });
+    dlg.drawInSelection();
     QFormLayout* basic = dlg.page(QObject::tr("De base"));
     const char* trees[img::art::kTreeTypes] = {"Chêne",         "Erable",         "Pin",          "Palmier",       "Bouleau",     "Saule pleureur",
                                                "Cerisier en fleurs", "Bambou",    "Cyprès",       "Baobab",        "Ginkgo",      "Epicéa",

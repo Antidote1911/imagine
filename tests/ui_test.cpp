@@ -51511,6 +51511,44 @@ private slots:
         run([&](QDialog*, QComboBox* type) { QCOMPARE(type->currentIndex(), 3); });
     }
 
+    // Flamme passe un tracé de travail vide (PhotoCraft #33463) ; Arbre se dresse dans la sélection (#32287)
+    void renderArtPlaces()
+    {
+        for (const char* key : {"render/flameType", "render/flameLength", "render/flameWidth"}) QSettings().remove(QLatin1String(key));
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        const auto drawn = [&w](const char* id, const std::function<void(Session*)>& prepare) {
+            Session* s = w.newDocument(400, 300, true)->session();
+            s->addLayer();
+            prepare(s);
+            QTimer timer;
+            QObject::connect(&timer, &QTimer::timeout, [&timer] {
+                if (auto* d = qobject_cast<QDialog*>(QApplication::activeModalWidget())) {
+                    timer.stop();
+                    d->accept();
+                }
+            });
+            timer.start(10);
+            w.command(QLatin1String(id))->trigger();
+            return img::contentBounds(*s->doc().activeLayer());
+        };
+        const img::Rect flame = drawn("filter.render.flame", [](Session* s) {
+            img::NamedPath kept, work;
+            kept.name = "Tracé 1";
+            kept.path.subpaths.push_back({.knots = {img::Knot::corner(20, 200), img::Knot::corner(60, 200)}});
+            work.work = true;
+            s->doc().paths = {work, kept};
+            s->setActivePath(-1);
+        });
+        QVERIFY(!flame.empty() && flame.right() < 150);
+        const img::Rect tree = drawn("filter.render.tree", [](Session* s) {
+            s->selectMask(img::Mask::rect(400, 300, {200, 100, 80, 100}), QStringLiteral("x"));
+        });
+        QVERIFY(tree.x > 200 && tree.right() < 280 && tree.y > 100 && tree.bottom() < 200);
+        QVERIFY(std::max(tree.w, tree.h) > 65);
+    }
+
     void renderArt()
     {
         MainWindow w;
