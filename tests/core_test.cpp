@@ -19890,6 +19890,64 @@ static void testMixer()
             CHECK(std::abs(c.r - want[0]) <= 12 && std::abs(c.g - want[1]) <= 12 && std::abs(c.b - want[2]) <= 12);
         }
     }
+    // Les neuf mélanges humides (PhotoCraft #33481), relevés dans Photoshop : le Mélange fait la part de la charge, l'Humidité la
+    // distance où le rouge est traîné. Les mêmes en 16 et 32 bits, sur le calque ou sur une image échantillonnée à part
+    {
+        struct Case {
+            std::array<int, 3> set; // Humidité, Charge, Mélange
+            std::array<std::array<int, 3>, 5> colors;
+        };
+        const Case cases[] = {
+            {{10, 5, 50}, {{{163, 22, 22}, {155, 21, 21}, {49, 105, 37}, {23, 124, 42}, {22, 125, 42}}}},
+            {{10, 5, 0}, {{{123, 16, 17}, {102, 14, 13}, {61, 49, 20}, {29, 73, 27}, {23, 77, 27}}}},
+            {{10, 5, 100}, {{{220, 30, 30}, {220, 30, 30}, {30, 180, 60}, {30, 180, 60}, {30, 180, 60}}}},
+            {{50, 50, 50}, {{{168, 24, 23}, {154, 21, 21}, {98, 66, 30}, {49, 104, 38}, {39, 113, 40}}}},
+            {{50, 50, 0}, {{{129, 18, 16}, {105, 14, 15}, {78, 35, 19}, {47, 59, 23}, {39, 66, 24}}}},
+            {{50, 50, 100}, {{{220, 30, 30}, {220, 30, 30}, {104, 122, 49}, {43, 171, 58}, {36, 176, 60}}}},
+            {{100, 50, 50}, {{{170, 24, 24}, {157, 21, 21}, {128, 43, 25}, {89, 73, 32}, {74, 84, 34}}}},
+            {{100, 50, 0}, {{{130, 18, 17}, {109, 15, 15}, {92, 28, 17}, {68, 44, 21}, {61, 51, 22}}}},
+            {{100, 50, 100}, {{{220, 30, 30}, {220, 30, 30}, {172, 69, 37}, {108, 118, 47}, {88, 134, 50}}}},
+        };
+        constexpr int at[] = {105, 195, 240, 300, 330};
+        const auto paint = [&](const std::array<int, 3>& set, SampleType depth) {
+            Plane p;
+            if (depth != SampleType::U8) {
+                DocumentColor c;
+                c.format.sample = depth;
+                p.pixels.setColor(std::make_shared<const DocumentColor>(c));
+            }
+            p.pixels.fillRect({0, 0, 200, 60}, {220, 30, 30, 255});
+            p.pixels.fillRect({200, 0, 200, 60}, {30, 180, 60, 255});
+            MixerState st;
+            st.load({0, 0, 0, 1});
+            const MixerSettings m{.wet = static_cast<float>(set[0]) / 100, .load = static_cast<float>(set[1]) / 100, .mix = static_cast<float>(set[2]) / 100, .flow = 1};
+            MixerStroke stroke(p, nullptr, BrushSettings{.size = 35, .hardness = 0, .spacing = 0.25f, .pressureSize = false}, m, st, {0, 0, 400, 60}, none, false);
+            stroke.begin(100, 30);
+            stroke.lineTo(380, 30);
+            return p;
+        };
+        for (const auto& c : cases) {
+            const Plane p = paint(c.set, SampleType::U8), deep = paint(c.set, SampleType::U16);
+            for (size_t i = 0; i < 5; ++i) {
+                const Rgba8 v = p.pixelAt(at[i], 30), d = deep.pixelAt(at[i], 30);
+                CHECK(std::abs(v.r - c.colors[i][0]) <= 12 && std::abs(v.g - c.colors[i][1]) <= 12 && std::abs(v.b - c.colors[i][2]) <= 12);
+                CHECK(std::abs(v.r - d.r) <= 2 && std::abs(v.g - d.g) <= 2 && std::abs(v.b - d.b) <= 2);
+            }
+        }
+        // Peu humide et tout mêlé : la couleur du calque reste en place, dans toutes les profondeurs
+        const Plane light = paint({10, 5, 100}, SampleType::F32);
+        CHECK(std::abs(light.pixelAt(105, 30).r - 220) <= 2 && std::abs(light.pixelAt(300, 30).g - 180) <= 2);
+        // Le premier tampon prend tout de suite sa part du calque, même avec une couleur ramassée au trait d'avant
+        MixerState carried;
+        carried.pickup = std::array<float, 4>{1, 0, 0, 1};
+        Plane blue;
+        blue.pixels.fillRect({0, 0, 60, 60}, {0, 0, 255, 255});
+        MixerStroke first(blue, nullptr, BrushSettings{.size = 20, .hardness = 1, .spacing = 0.25f, .pressureSize = false}, {.wet = 1, .load = 1, .mix = 1, .flow = 1}, carried,
+                          {0, 0, 60, 60}, none, false);
+        first.begin(30, 30);
+        const float moved = std::exp(-1.3f + 0.85f - 1.26f); // la part du chemin vers la couleur du calque
+        CHECK(std::abs(blue.pixelAt(30, 30).b - moved * 255) <= 2 && carried.pickup && std::abs((*carried.pickup)[2] - moved) < 0.01f);
+    }
     // Fin de trait : « Nettoyer » vide la forme, « Charger » la remplit de la couleur de premier plan
     MixerState st;
     st.beginStroke({0, 1, 0, 1});
@@ -20014,13 +20072,15 @@ static void testMixer()
         b.transfer.wetness = {};
         b.transfer.mix.control = BrushControl::PenPressure;
         MixerState u;
-        CHECK(dabbedOn(b, 0, {}, u) == red && u.pickup);
+        // Mélange nul : la charge fait 39 % de la couleur, le calque le reste (PhotoCraft #33481)
+        const auto barely = [](Rgba8 c) { return std::abs(c.r - 99) <= 1 && c.g == 0 && std::abs(c.b - 156) <= 1 && c.a == 255; };
+        CHECK(barely(dabbedOn(b, 0, {}, u)) && u.pickup);
         // Rotation : sans mesure ni Pose, elle ne pilote rien ; la Pose compte, même à zéro degré
         b.transfer.mix.control = BrushControl::Rotation;
         MixerState v;
         CHECK(dabbedOn(b, 1, {.pen = true}, v) == blue);
         b.pose.enabled = true;
-        CHECK(dabbedOn(b, 1, {}, v) == red);
+        CHECK(barely(dabbedOn(b, 1, {}, v)));
     }
     {
         // Charge prise sur l'image : elle tourne avec la pointe, et une même pose la redonne telle quelle

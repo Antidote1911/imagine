@@ -399,6 +399,7 @@ Rect MixerStroke::dab(const Dab& d)
     const Rect area = tip.box().intersected(bounds_);
 
     // Réserve : elle s'épuise avec la distance parcourue (Charge)
+    const bool first = !hasLast_;
     const float before = hasLast_ ? travelled_ : 0.0f;
     const float step = hasLast_ ? std::hypot(x - dabX_, y - dabY_) : 0.0f;
     const float after = before + (std::isfinite(step) ? step : 0.0f);
@@ -419,7 +420,7 @@ Rect MixerStroke::dab(const Dab& d)
         float* covered = shape.data() + static_cast<size_t>(py - area.y) * static_cast<size_t>(area.w);
         for (int px = area.x; px < area.right(); ++px) *covered++ = tip.at(px, py);
     };
-    if (const std::shared_ptr<const DocumentColor> c = target_.pixels.color()) return dabExact(*c, d, area, amount, cover);
+    if (const std::shared_ptr<const DocumentColor> c = target_.pixels.color()) return dabExact(*c, d, area, amount, first, cover);
     forRows(area, cover);
     const auto cell = [&area](int px, int py) { return static_cast<size_t>(py - area.y) * static_cast<size_t>(area.w) + static_cast<size_t>(px - area.x); };
     const Dab own = upright(d);
@@ -428,7 +429,10 @@ Rect MixerStroke::dab(const Dab& d)
     const Rect local = area.translated(-target_.x, -target_.y);
     const WorkView work = open(local);
 
-    // Humidité : la couleur moyenne sous la forme, pondérée par sa couverture et son alpha, est ramassée
+    // Humidité : la couleur moyenne sous la forme, pondérée par sa couverture et son alpha, est ramassée. Un tampon pose ce que la
+    // forme avait ramassé avant lui, ce qu'il ramasse sert au suivant : la peinture est traînée le long du trait sans revenir
+    // par-dessus un bord. Le premier tampon du trait, sans tampon avant lui, prend sa part tout de suite (PhotoCraft #33481)
+    std::optional<std::array<float, 4>> carried = state_.pickup;
     if (wet > 0) {
         const Pickup got = pickUp(area, [&](int py, Pickup& row) {
             const auto add = [&row](float covered, const auto* c) { // un pixel prémultiplié, 0 à 255
@@ -457,23 +461,22 @@ Rect MixerStroke::dab(const Dab& d)
         if (asum > 1e-6f) {
             const float ca = asum / std::max(wsum, 1e-6f);
             const std::array<float, 4> canvas{acc[0] / asum, acc[1] / asum, acc[2] / asum, 1};
-            if (!state_.pickup) {
-                state_.pickup = canvas;
-            } else {
-                for (int k = 0; k < 4; ++k) (*state_.pickup)[k] += (canvas[k] - (*state_.pickup)[k]) * mixerPickupStep(wet, mix) * ca;
-            }
+            if (!carried) carried = canvas;
+            state_.pickup = carried;
+            for (size_t k = 0; k < 4; ++k) (*state_.pickup)[k] += (canvas[k] - (*carried)[k]) * mixerPickupStep(wet, mix) * ca;
+            if (first) carried = state_.pickup;
         }
     }
     // Ce qui est déposé : la réserve et la couleur ramassée, dans la proportion du Mélange ; la force du tampon et le poids
     // de la charge dans sa couleur sont distincts (PhotoCraft #11942)
-    const bool res = state_.reservoir.has_value(), pick = state_.pickup.has_value();
-    const float loadStrength = !res ? 0.0f : !pick ? amount : amount * (1 - mix * wet);
-    const float wr = !res ? 0.0f : !pick ? amount : mixerLoadWeight(amount, wet, mix);
-    const float wp = pick ? mix * wet : 0.0f;
-    const float total = wr + wp, strength = loadStrength + wp;
+    const bool res = state_.reservoir.has_value(), pick = carried.has_value();
+    const float loadStrength = !res ? 0.0f : !pick ? amount : amount * (1 - mix * wet), canvasStrength = pick ? mix * wet : 0.0f;
+    const float share = mixerLoadShare(wet, mix), wr = !res ? 0.0f : !pick ? amount : amount * share, wp = pick ? 1 - share : 0.0f;
+    const float total = wr + wp, strength = loadStrength + canvasStrength;
+    const float stays = pick ? (1 - mixerDragShare(wet, mix)) * wp : 0.0f; // peinture du calque laissée à son pixel
     if (total <= 1e-6f || strength <= 1e-6f) return {};
     std::array<float, 4> paint{};
-    for (int k = 0; k < 3; ++k) paint[k] = ((res ? (*state_.reservoir)[k] : 0.0f) * wr + (pick ? (*state_.pickup)[k] : 0.0f) * wp) / total;
+    for (int k = 0; k < 3; ++k) paint[k] = ((res ? (*state_.reservoir)[k] : 0.0f) * wr + (pick ? (*carried)[k] : 0.0f) * wp) / total;
     paint[3] = 1;
     const float dep = std::min(strength, 1.0f) * flow;
     if (dep <= 0) return {};
@@ -481,6 +484,7 @@ Rect MixerStroke::dab(const Dab& d)
     std::atomic<bool> wrote = false;
     const auto full = [](float v) { return std::clamp(v, 0.0f, 1.0f) * 255; };
     const float solid[3] = {full(paint[0]), full(paint[1]), full(paint[2])};
+    const float dragged[3] = {pick ? (*carried)[0] * 255 : 0.0f, pick ? (*carried)[1] * 255 : 0.0f, pick ? (*carried)[2] * 255 : 0.0f};
     forRows(area, [&](int py) {
         const size_t line = cell(area.x, py);
         const Rect row{local.x, py - target_.y, local.w, 1};
@@ -498,15 +502,26 @@ Rect MixerStroke::dab(const Dab& d)
         work.row(local.x, local.right(), row.y, [&](int x, int count, float* w) {
             for (int i = x - local.x; i < x - local.x + count; ++i, w += 4) {
                 const size_t at = line + static_cast<size_t>(i);
-                float k = shape[at] * dep;
+                float k = shape[at] * dep, weight = total;
                 if (k <= 0 || (lock_ && w[3] <= 0)) continue;
                 if (!state_.tip.empty()) {
                     // Charge prise sur l'image : chaque pixel dépose la case de la forme qui tombe sur lui
                     const std::array<float, 4> loaded = loadAt(own, frame, area.x + i, py);
-                    const float here = wr * loaded[3], sum = here + wp, there = loadStrength * loaded[3] + wp;
-                    if (sum <= 1e-6f || there <= 1e-6f) continue;
-                    for (int c = 0; c < 3; ++c) laid[c] = full((loaded[c] * here + (pick ? (*state_.pickup)[c] : 0.0f) * wp) / sum);
+                    const float here = wr * loaded[3], there = loadStrength * loaded[3] + canvasStrength;
+                    weight = here + wp;
+                    if (weight <= 1e-6f || there <= 1e-6f) continue;
+                    for (int c = 0; c < 3; ++c) laid[c] = full((loaded[c] * here + (pick ? (*carried)[c] : 0.0f) * wp) / weight);
                     k *= std::min(there, 1.0f) * flow / dep;
+                } else if (stays > 0) {
+                    std::copy_n(solid, 3, laid);
+                }
+                if (stays > 0) {
+                    float seen[4] = {w[0], w[1], w[2], w[3]};
+                    if (sample_) {
+                        const Rgba8 p = sample_->pixelAt(area.x + i, py);
+                        seen[0] = p.r, seen[1] = p.g, seen[2] = p.b, seen[3] = p.a;
+                    }
+                    for (int c = 0; c < 3; ++c) laid[c] += (seen[c] - dragged[c] * seen[3] / 255) * stays / weight;
                 }
                 k = std::min(k, 1.0f);
                 // Source sur destination ; transparence verrouillée : seule la couleur bouge
@@ -528,7 +543,7 @@ Rect MixerStroke::dab(const Dab& d)
     return area;
 }
 
-Rect MixerStroke::dabExact(const DocumentColor& c, const Dab& d, Rect area, float amount, const std::function<void(int)>& cover)
+Rect MixerStroke::dabExact(const DocumentColor& c, const Dab& d, Rect area, float amount, bool first, const std::function<void(int)>& cover)
 {
     const auto n = static_cast<size_t>(c.format.channels()), a = n - 1;
     const Dab own = upright(d);
@@ -539,7 +554,7 @@ Rect MixerStroke::dabExact(const DocumentColor& c, const Dab& d, Rect area, floa
     const Rect local = area.translated(-target_.x, -target_.y);
     // L'état de la forme garde des couleurs en RVB du document (lumière linéaire en 32 bits)
     const auto native = [&](const std::array<float, 4>& v) { return PaintColor::of(c, {v[0], v[1], v[2], 1.0f}).native; };
-    std::optional<std::array<float, 5>> pickup;
+    std::optional<std::array<float, 5>> pickup; // ce que la forme portait avant ce tampon : il le pose
     if (state_.pickup) pickup = native(*state_.pickup);
 
     // D'abord la couverture et ce que la forme ramasse, par bandes de lignes
@@ -574,10 +589,10 @@ Rect MixerStroke::dabExact(const DocumentColor& c, const Dab& d, Rect area, floa
 
     // Puis la peinture à déposer
     const bool res = state_.reservoir.has_value();
-    float loadStrength = 0, wr = 0, wp = 0;
+    float loadStrength = 0, canvasStrength = 0, wr = 0, wp = 0, stays = 0;
     std::array<float, 5> loaded{};
     const auto mixPaint = [&] {
-        seen.reset();
+        if (!sample_) seen.reset();
         if (wet > 0) {
             const Pickup got = total(rows);
             std::array<float, 5> acc = got.color;
@@ -586,16 +601,20 @@ Rect MixerStroke::dabExact(const DocumentColor& c, const Dab& d, Rect area, floa
                 for (size_t k = 0; k < a; ++k) acc[k] /= asum;
                 acc[a] = 1;
                 if (!pickup) pickup = acc;
-                else
-                    for (size_t k = 0; k < n; ++k) (*pickup)[k] += (acc[k] - (*pickup)[k]) * mixerPickupStep(wet, mix) * asum / std::max(wsum, 1e-6f);
-                state_.pickup = pixelToRgba(c.format, pickup->data(), c.cmyk.get());
+                std::array<float, 5> next = *pickup;
+                for (size_t k = 0; k < n; ++k) next[k] += (acc[k] - next[k]) * mixerPickupStep(wet, mix) * asum / std::max(wsum, 1e-6f);
+                state_.pickup = pixelToRgba(c.format, next.data(), c.cmyk.get());
+                if (first) pickup = next;
             }
         }
         loadStrength = !res ? 0.0f : !pickup ? amount : amount * (1 - mix * wet);
-        wr = !res ? 0.0f : !pickup ? amount : mixerLoadWeight(amount, wet, mix);
-        wp = pickup ? mix * wet : 0.0f;
+        canvasStrength = pickup ? mix * wet : 0.0f;
+        const float share = mixerLoadShare(wet, mix);
+        wr = !res ? 0.0f : !pickup ? amount : amount * share;
+        wp = pickup ? 1 - share : 0.0f;
+        stays = pickup ? (1 - mixerDragShare(wet, mix)) * wp : 0.0f;
         if (res) loaded = native(*state_.reservoir);
-        return wr + wp > 1e-6f && loadStrength + wp > 1e-6f && flow > 0;
+        return wr + wp > 1e-6f && loadStrength + canvasStrength > 1e-6f && flow > 0;
     };
 
     // Enfin les pixels, tuile par tuile
@@ -624,16 +643,19 @@ Rect MixerStroke::dabExact(const DocumentColor& c, const Dab& d, Rect area, floa
         line.resize(static_cast<size_t>(part.w) * n);
         // Ce que dépose un pixel, avant la couverture ; faux s'il n'y a rien
         std::array<float, 5> paint = loaded;
-        float strength = 0;
+        float strength = 0, weight = 0;
         const auto mixAt = [&](float share) { // la part de la charge à cet endroit de la forme
-            const float here = wr * share, sum = here + wp, laid = loadStrength * share + wp;
-            if (sum <= 1e-6f || laid <= 1e-6f) return false;
-            for (size_t k = 0; k < a; ++k) paint[k] = (paint[k] * here + (pickup ? (*pickup)[k] : 0.0f) * wp) / sum;
+            const float here = wr * share, laid = loadStrength * share + canvasStrength;
+            weight = here + wp;
+            if (weight <= 1e-6f || laid <= 1e-6f) return false;
+            for (size_t k = 0; k < a; ++k) paint[k] = (paint[k] * here + (pickup ? (*pickup)[k] : 0.0f) * wp) / weight;
             strength = std::min(laid, 1.0f);
             return true;
         };
         const bool plain = state_.tip.empty();
         if (plain && !mixAt(1)) return;
+        const std::array<float, 5> solid = paint;
+        thread_local std::vector<float> sampled; // l'image échantillonnée, dont chaque pixel garde une part de sa couleur
         for (int ly = part.y; ly < part.bottom(); ++ly) {
             const float* const covered = &shape[static_cast<size_t>(ly - local.y) * width + static_cast<size_t>(part.x - local.x)];
             int left = 0, right = part.w;
@@ -649,6 +671,10 @@ Rect MixerStroke::dabExact(const DocumentColor& c, const Dab& d, Rect area, floa
                     readNativeRow(*origin, x + left, y, right - left, unpainted.data() + static_cast<size_t>(left) * n);
             } else if (const NativePixels* now = writer ? &writer->pixels() : before.get()) readNativeRow(*now, x + left, y, right - left, line.data() + static_cast<size_t>(left) * n);
             else std::fill_n(line.data() + static_cast<size_t>(left) * n, static_cast<size_t>(right - left) * n, 0.f);
+            if (stays > 0 && sample_) {
+                sampled.resize(static_cast<size_t>(part.w) * n);
+                seen->read(part.x + left + target_.x - from.x, py - from.y, right - left, sampled.data() + static_cast<size_t>(left) * n);
+            }
             int run = left; // les pixels changés depuis celui-ci ne sont pas encore posés
             const auto put = [&](int end) {
                 if (run < end) {
@@ -670,6 +696,12 @@ Rect MixerStroke::dabExact(const DocumentColor& c, const Dab& d, Rect area, floa
                         const std::array<float, 4> cell = loadAt(own, frame, px, py);
                         paint = native(cell);
                         if (!mixAt(cell[3])) return false;
+                    } else if (stays > 0) {
+                        paint = solid;
+                    }
+                    if (stays > 0) {
+                        const float* const under = sample_ ? sampled.data() + static_cast<size_t>(i) * n : p;
+                        for (size_t q = 0; q < a; ++q) paint[q] += (under[q] - (*pickup)[q]) * under[a] * stays / weight;
                     }
                     const float k = covered[i] * strength * flow;
                     if (k <= 0) return false;

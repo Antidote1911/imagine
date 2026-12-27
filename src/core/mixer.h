@@ -20,19 +20,25 @@
 
 namespace img {
 
-// Part du chemin vers la couleur sous la forme que la couleur ramassée fait à chaque tampon, à Humidité et Mélange
-// 100 % ; moins de Mélange la ralentit (puissance 1,25). Ajustée par PhotoCraft sur les traînées de Photoshop (#11942)
-constexpr float kMixerPickupRate = 0.24f;
 // Poids d'un tampon de la couleur qu'il ramasse : le milieu de la forme (sa couverture à la puissance 6)
 inline float mixerPickupWeight(float w) { return w * w * w * w * w * w; }
-inline float mixerPickupStep(float wet, float mix) { return kMixerPickupRate * wet * std::pow(mix, 1.25f); }
-// Poids de la charge dans la couleur d'un tampon humide (la couleur ramassée pèse mix × wet) : le cube de la sécheresse
-// 1 − mix × wet ; un pinceau humide et bien mélangé dépose surtout la peinture ramassée, que la charge teinte (#11942)
-inline float mixerLoadWeight(float amount, float wet, float mix)
+// Les trois parts qui suivent sont ajustées par PhotoCraft sur les traînées de Photoshop, dans ses neuf mélanges humides et son
+// réglage de départ (#11942, #33481). Sous 10 % d'Humidité, elles rejoignent celles d'une forme sèche.
+// Part du chemin vers la couleur du calque que la couleur ramassée fait à chaque tampon : le Mélange l'accélère, l'Humidité la
+// ralentit, si bien qu'un trait humide traîne la peinture plus loin
+inline float mixerPickupStep(float wet, float mix)
 {
-    const float dry = std::max(1 - mix * wet, 0.0f);
-    return amount * dry * dry * dry;
+    return std::clamp(wet / 0.1f, 0.0f, 1.0f) * std::min(std::exp(-1.3f + 0.85f * mix - 1.26f * wet), 1.0f);
 }
+// Part de la charge entière dans la couleur d'un tampon posé sur de la peinture ; celle du calque a le reste. Elle ne dépend
+// que du Mélange : 39 % à 0, 17 % à 50 %, rien à 100 %. Une forme sèche pose la charge seule
+inline float mixerLoadShare(float wet, float mix)
+{
+    return 1 - std::clamp(wet / 0.1f, 0.0f, 1.0f) * (1 - 0.39f * std::pow(std::max(1 - mix, 0.0f), 1.17f));
+}
+// Dans la peinture du calque, part que la forme traîne ; le reste est celle qui se trouve déjà sous chaque pixel. À peine
+// humide et tout mêlé, le trait laisse le calque presque intact ; à partir de 65 % d'Humidité, il traîne tout
+inline float mixerDragShare(float wet, float mix) { return std::pow(std::clamp(wet / 0.65f, 0.0f, 1.0f), 1.6f * mix * mix); }
 
 // Longueur de trait (px) que la charge fournit avant de sécher, puis ce qu'il reste au-delà
 float mixerSupplyLength(float load);
@@ -125,8 +131,9 @@ private:
     // Charge prise sur l'image : la case de la forme qui tombe sur le pixel
     std::array<float, 4> loadAt(const Dab& d, const TipFrame& frame, int x, int y) const;
     // Document 16 ou 32 bits, CMJN, Lab ou gris : la touche sur ses couches exactes ; amount : ce qui reste de la charge ;
+    // first : premier tampon du trait ;
     // cover(ligne) calcule la couverture d'une ligne du tampon
-    Rect dabExact(const DocumentColor& c, const Dab& d, Rect area, float amount, const std::function<void(int)>& cover);
+    Rect dabExact(const DocumentColor& c, const Dab& d, Rect area, float amount, bool first, const std::function<void(int)>& cover);
 
     // Le trait se peint en flottants, sans la sélection, sur ses propres tuiles ; le calque reçoit à chaque tampon son mélange
     // avec les pixels d'avant, dans la proportion de la sélection. Ni l'arrondi ni la sélection ne se répètent ainsi d'un
