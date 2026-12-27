@@ -3160,24 +3160,13 @@ bool runShadowsHighlights(QWidget* parent, Session* session)
     return dlg.run(QObject::tr("Tons foncés/Tons clairs"));
 }
 
-// Image du calque cible réduite à max px de côté (pixels non prémultipliés sur blanc), pour les aperçus des boîtes
-QImage targetThumbnail(Session* s, int max, img::Rect* area)
-{
-    const img::Plane* target = s->paintTarget();
-    if (!target) return {};
-    const img::Rect r = target->bounds().intersected(s->doc().bounds());
-    if (area) *area = r;
-    if (r.empty()) return {};
-    QImage full(r.w, r.h, QImage::Format_RGBA8888_Premultiplied);
-    target->pixels.readRect({r.x - target->x, r.y - target->y, r.w, r.h}, full.bits(), full.bytesPerLine());
-    QImage flat(full.size(), QImage::Format_RGB32);
-    flat.fill(Qt::white);
-    {
-        QPainter p(&flat);
-        p.drawImage(0, 0, full);
-    }
-    return flat.scaled(max, max, Qt::KeepAspectRatio, Qt::SmoothTransformation);
-}
+// Le document réduit au plus à max pixels de côté : un pixel de l'aperçu montre celui du milieu de son carré
+struct ReducedDocument {
+    int w, h, step;
+    ReducedDocument(const img::Document& d, int max) : w(d.width()), h(d.height()), step((std::max(d.width(), d.height()) + max - 1) / max) {}
+    QSize size() const { return {(w + step - 1) / step, (h + step - 1) / step}; }
+    QPoint at(int x, int y) const { return {std::min(x * step + step / 2, w - 1), std::min(y * step + step / 2, h - 1)}; }
+};
 
 // Liste des tables 3D chargées (QSettings « adjust/luts »), plus récente en tête
 QStringList knownLuts()
@@ -3425,11 +3414,12 @@ bool runColorLookup(QWidget* parent, Session* session)
 
 namespace {
 
-// Aperçu de Remplacement de couleur : la sélection (gris) ou l'image ; un clic y prend la couleur
+// Aperçu de Remplacement de couleur, le document entier : la sélection (gris) ou l'image ; un clic y prélève comme sur l'image
 class PickPreview : public QWidget {
 public:
-    // picked : la couleur sous le clic et sa position dans l'image (0 à 1)
-    PickPreview(QImage image, std::function<void(QColor, QPointF, Qt::KeyboardModifiers)> picked) : image_(std::move(image)), picked_(std::move(picked))
+    // picked : le pixel du document sous le clic
+    PickPreview(QImage image, ReducedDocument reduced, std::function<void(QPoint, Qt::KeyboardModifiers)> picked)
+        : image_(std::move(image)), reduced_(reduced), picked_(std::move(picked))
     {
         setFixedSize(200, 200);
     }
@@ -3440,7 +3430,7 @@ public:
     }
     QRect imageRect() const
     {
-        const QSize sz = image_.size().scaled(size(), Qt::KeepAspectRatio);
+        const QSize sz = reduced_.size().scaled(size(), Qt::KeepAspectRatio).expandedTo({1, 1});
         return QRect(QPoint((width() - sz.width()) / 2, (height() - sz.height()) / 2), sz);
     }
 
@@ -3449,21 +3439,25 @@ protected:
     {
         QPainter p(this);
         p.fillRect(rect(), QColor(36, 36, 36));
-        p.drawImage(imageRect(), shown_.isNull() ? image_ : shown_);
+        const QRect r = imageRect();
+        const QImage& now = shown_.isNull() ? image_ : shown_;
+        if (shown_.isNull()) p.fillRect(r, Qt::white);
+        p.setRenderHint(QPainter::SmoothPixmapTransform, now.width() > r.width() || now.height() > r.height());
+        p.drawImage(r, now);
     }
     void mousePressEvent(QMouseEvent* e) override
     {
         const QRect r = imageRect();
-        if (e->button() != Qt::LeftButton || !r.contains(e->position().toPoint()) || image_.isNull()) return;
-        const double fx = (e->position().x() - r.x()) / std::max(1, r.width()), fy = (e->position().y() - r.y()) / std::max(1, r.height());
-        const int x = std::clamp(static_cast<int>(fx * image_.width()), 0, image_.width() - 1);
-        const int y = std::clamp(static_cast<int>(fy * image_.height()), 0, image_.height() - 1);
-        picked_(image_.pixelColor(x, y), QPointF(fx, fy), e->modifiers());
+        if (e->button() != Qt::LeftButton || !r.contains(e->position().toPoint())) return;
+        const double fx = (e->position().x() - r.x()) / r.width(), fy = (e->position().y() - r.y()) / r.height();
+        const QSize n = reduced_.size();
+        picked_(reduced_.at(std::clamp(static_cast<int>(fx * n.width()), 0, n.width() - 1), std::clamp(static_cast<int>(fy * n.height()), 0, n.height() - 1)), e->modifiers());
     }
 
 private:
     QImage image_, shown_;
-    std::function<void(QColor, QPointF, Qt::KeyboardModifiers)> picked_;
+    ReducedDocument reduced_;
+    std::function<void(QPoint, Qt::KeyboardModifiers)> picked_;
 };
 
 std::array<float, 3> toLab(const QColor& c)
@@ -3481,9 +3475,20 @@ bool runReplaceColor(QWidget* parent, Session* session, const QColor& initial)
     // couche, ou une règle de couleur en Lab avec les couleurs localisées ; plusieurs échantillons ou une soustraction :
     // le comparateur de Plage de couleurs (règles de PhotoCraft)
     AdjustDialog dlg(parent, session, QObject::tr("Remplacement de couleur"));
-    img::Rect area;
-    const QImage thumb = targetThumbnail(session, 200, &area);
-    const QRect docRect(0, 0, session->doc().width(), session->doc().height());
+    // L'aperçu montre le document entier (PhotoCraft #6281). Pour Sélection : les pixels visés d'avant le réglage, et ce que
+    // la sélection du document en garde
+    const ReducedDocument reduced(session->doc(), 400);
+    const QSize thumb = reduced.size();
+    std::vector<img::Rgba8> aimed(static_cast<size_t>(thumb.width()) * static_cast<size_t>(thumb.height()));
+    std::vector<uint8_t> kept(aimed.size(), 255);
+    if (const img::Plane* target = session->paintTarget())
+        for (int y = 0; y < thumb.height(); ++y)
+            for (int x = 0; x < thumb.width(); ++x) {
+                const QPoint at = reduced.at(x, y);
+                const size_t i = static_cast<size_t>(y) * static_cast<size_t>(thumb.width()) + static_cast<size_t>(x);
+                aimed[i] = target->pixelAt(at.x(), at.y());
+                if (session->doc().hasSelection()) kept[i] = session->doc().selection().at(at.x(), at.y());
+            }
     struct Samples {
         img::ColorRangeOptions range;   // boîte Lab et positions des échantillons
         bool several = false;           // ajout ou soustraction : le comparateur de Plage de couleurs
@@ -3540,29 +3545,35 @@ bool runReplaceColor(QWidget* parent, Session* session, const QColor& initial)
     // Aperçu de la sélection : la couverture de chaque pixel, en gris
     const auto refreshPreview = [&] {
         if (!preview || !showSelection || !fuzz) return;
-        if (showSelection->isChecked() == keys.mods.testFlag(Qt::ControlModifier) || thumb.isNull()) {
+        if (showSelection->isChecked() == keys.mods.testFlag(Qt::ControlModifier)) {
             preview->setShown({});
             return;
         }
-        QImage mask(thumb.size(), QImage::Format_Grayscale8);
+        QImage mask(thumb, QImage::Format_Grayscale8);
         const QColor c = swatch->color();
         const float f = static_cast<float>(fuzz->value()) + 1;
         const bool matcher = byRange();
         const img::ColorRangeOptions o = options();
-        const double sx = static_cast<double>(area.w) / std::max(1, thumb.width()), sy = static_cast<double>(area.h) / std::max(1, thumb.height());
         for (int y = 0; y < thumb.height(); ++y) {
             uchar* out = mask.scanLine(y);
             for (int x = 0; x < thumb.width(); ++x) {
-                const QColor q = thumb.pixelColor(x, y);
+                const size_t i = static_cast<size_t>(y) * static_cast<size_t>(thumb.width()) + static_cast<size_t>(x);
+                const img::Rgba8 px = aimed[i];
+                if (!px.a) { // rien à remplacer
+                    out[x] = 0;
+                    continue;
+                }
+                const QColor q(px.r, px.g, px.b);
                 float k;
                 if (matcher) {
+                    const QPoint at = reduced.at(x, y);
                     k = img::sampledCoverage({static_cast<float>(q.redF()), static_cast<float>(q.greenF()), static_cast<float>(q.blueF())},
-                                             static_cast<float>(area.x + (x + 0.5) * sx), static_cast<float>(area.y + (y + 0.5) * sy), o);
+                                             static_cast<float>(at.x()), static_cast<float>(at.y()), o);
                 } else {
                     const float d = std::max({std::abs(q.red() - c.red()), std::abs(q.green() - c.green()), std::abs(q.blue() - c.blue())}) * 1.0f;
                     k = std::clamp(1 - d / f, 0.0f, 1.0f);
                 }
-                out[x] = static_cast<uchar>(std::lround(k * 255));
+                out[x] = static_cast<uchar>(std::lround(k * static_cast<float>(kept[i])));
             }
         }
         preview->setShown(mask);
@@ -3620,15 +3631,14 @@ bool runReplaceColor(QWidget* parent, Session* session, const QColor& initial)
         }
         samples.updating = false;
     };
-    preview = new PickPreview(thumb, [&, pick](QColor c, QPointF f, Qt::KeyboardModifiers mods) {
-        // Le pixel du document sous le clic (les positions des échantillons sont des pixels entiers)
-        pick(c, QPointF(std::floor(area.x + f.x() * area.w), std::floor(area.y + f.y() * area.h)), mods);
-    });
-    preview->setObjectName(QStringLiteral("replacePreview"));
-    auto* overlay = imagepick::attachPick(&dlg, [&dlg, pick](QPoint at, Qt::KeyboardModifiers mods) {
+    // Sur l'aperçu comme sur l'image ; là où tout est transparent, rien à prélever
+    const auto sampleAt = [&dlg, pick](QPoint at, Qt::KeyboardModifiers mods) {
         if (const auto c = dlg.sampleImage(at))
             pick(QColor::fromRgbF((*c)[0], (*c)[1], (*c)[2]), QPointF(at), mods);
-    });
+    };
+    preview = new PickPreview(session->thumbnail(400), reduced, sampleAt);
+    preview->setObjectName(QStringLiteral("replacePreview"));
+    auto* overlay = imagepick::attachPick(&dlg, sampleAt);
     const auto updateCursor = [&] {
         preview->setCursor(keys.cursor());
         if (overlay) overlay->setCursor(keys.cursor());

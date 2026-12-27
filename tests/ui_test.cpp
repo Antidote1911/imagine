@@ -76973,6 +76973,51 @@ private slots:
         QCOMPARE(d.layer(0).pixels.pixel(30, 5), before.pixel(30, 5));
     }
 
+    // L'aperçu de Remplacement de couleur montre le document entier : un petit calque à sa place, la sélection du document,
+    // et ce qui est au-dessus pour Image ; un clic y prend le pixel montré (PhotoCraft #6281)
+    void replaceColorPreviewOfTheDocument()
+    {
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        Session* s = w.newDocument(400, 200, true)->session();
+        img::Document& d = s->doc();
+        s->addLayer();
+        const int patch = d.active();
+        d.layer(patch).pixels.fillRect({200, 0, 100, 200}, {200, 30, 30, 255});
+        s->addLayer();
+        d.layer(d.active()).pixels.fillRect({0, 0, 100, 200}, {30, 30, 200, 255});
+        s->setActiveLayer(patch);
+        s->notifyPixels(QRect(0, 0, 400, 200));
+        s->combineSelection(img::Mask::rect(400, 200, {0, 0, 400, 100}), img::Mask::Op::Replace, QStringLiteral("Rectangle"));
+        w.tools().foreground = QColor(200, 30, 30);
+        QTimer::singleShot(0, &w, [&] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dlg);
+            const auto close = qScopeGuard([dlg] {
+                if (dlg->isVisible()) dlg->reject();
+            });
+            auto* preview = dlg->findChild<QWidget*>(QStringLiteral("replacePreview"));
+            auto* color = static_cast<ColorSwatch*>(dlg->findChild<QPushButton*>(QStringLiteral("color")));
+            QVERIFY(preview && color);
+            // L'aperçu fait 200 × 100 au milieu d'un carré de 200 : un point de l'aperçu pour deux du document
+            const auto shown = [&](int x, int y) { return preview->grab().toImage().pixelColor(x / 2, 50 + y / 2); };
+            QCOMPARE(shown(250, 50), QColor(Qt::white));
+            QCOMPARE(shown(350, 50), QColor(Qt::black)); // hors du calque
+            QCOMPARE(shown(50, 50), QColor(Qt::black));
+            QCOMPARE(shown(250, 150), QColor(Qt::black)); // hors de la sélection
+            QTest::keyPress(dlg, Qt::Key_Control);
+            QCOMPARE(shown(250, 150), QColor(200, 30, 30));
+            QCOMPARE(shown(50, 50), QColor(30, 30, 200)); // le calque du dessus
+            QTest::keyRelease(dlg, Qt::Key_Control);
+            color->setColor(QColor(1, 2, 3));
+            QTest::mouseClick(preview, Qt::LeftButton, {}, QPoint(125, 75));
+            QCOMPARE(color->color(), QColor(200, 30, 30));
+        });
+        w.command(QStringLiteral("image.adjustments.replaceColor"))->trigger();
+        w.tools().foreground = Qt::black;
+    }
+
     void autoImageDefaults()
     {
         QSettings settings;
