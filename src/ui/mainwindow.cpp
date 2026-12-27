@@ -5096,6 +5096,15 @@ void MainWindow::createMenus()
         const bool undo = id == QLatin1String("edit.undo") || id == QLatin1String("history.stepBackward") ||
                           (legacyUndo_ && id == QLatin1String("edit.toggleLastState"));
         const bool redo = id == QLatin1String("edit.redo") || id == QLatin1String("history.stepForward");
+        if (id == QLatin1String("image.analysis.recordMeasurements")) // le bouton du panneau suit la commande (PhotoCraft #30790)
+            connect(a, &QAction::enabledChanged, this, [this](bool on) { if (measureLogPanel_) measureLogPanel_->setCanRecord(on); });
+        if (id.startsWith(QLatin1String("type.panels."))) { // la coche de Fenêtre (PhotoCraft #30296)
+            const QAction* shown = docks_[id.mid(12)]->toggleViewAction();
+            a->setCheckable(true);
+            a->setChecked(shown->isChecked());
+            connect(shown, &QAction::toggled, a, &QAction::setChecked);
+            connect(a, &QAction::triggered, a, [a, shown] { a->setChecked(shown->isChecked()); }, Qt::QueuedConnection);
+        }
         connect(a, &QAction::triggered, this, [this, a, id, recordable, run = h->run, keepsTransform, id_keeps_text, filterCommand, undo, redo] {
             if (diagnostics::enabled()) diagnostics::record("command.begin", currentSession(), &tools_, {{"id", id}});
             const auto finishCommand = qScopeGuard([&] {
@@ -20360,7 +20369,7 @@ void MainWindow::rulerChanged()
     optionsBar_->setRuler({along(r.start.x(), doc.width()), along(r.start.y(), doc.height()), along(dx, doc.width()), along(dy, doc.height()), degrees(angle), length(std::hypot(dx, dy)), l2 ? length(*l2) : QString()});
 }
 
-// Les outils Règle et Compteur enregistrent leurs propres mesures, et le Rectangle de sélection la sélection seule :
+// Les outils Règle et Compteur enregistrent leurs propres mesures, et tous les autres la sélection seule :
 // rien à enregistrer sans elles (règle de PhotoCraft)
 bool MainWindow::canRecordMeasurements() const
 {
@@ -20370,8 +20379,7 @@ bool MainWindow::canRecordMeasurements() const
     switch (tools_.tool) {
     case Tool::Ruler: return c->ruler().has_value();
     case Tool::Count: return s->countTotal() > 0;
-    case Tool::RectMarquee: return s->doc().hasSelection();
-    default: return true;
+    default: return s->doc().hasSelection(); // PhotoCraft #30790
     }
 }
 
@@ -20382,7 +20390,7 @@ bool MainWindow::recordMeasurements()
     std::optional<img::MeasureSource> source;
     if (tools_.tool == Tool::Ruler) source = img::MeasureSource::Ruler;
     else if (tools_.tool == Tool::Count) source = img::MeasureSource::Count;
-    else if (tools_.tool == Tool::RectMarquee) source = img::MeasureSource::Selection;
+    else source = img::MeasureSource::Selection;
     std::optional<img::RulerLine> ruler;
     if (CanvasWidget* c = currentCanvas(); c && c->ruler()) {
         const CanvasWidget::Ruler& r = *c->ruler();

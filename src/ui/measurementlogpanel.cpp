@@ -62,6 +62,7 @@ MeasurementLogPanel::MeasurementLogPanel(img::MeasurementLog* log, const QString
     auto* top = new QHBoxLayout;
     top->addWidget(record_ = new QPushButton(tr("Enregistrer les mesures")));
     record_->setObjectName(QStringLiteral("measurementLogRecord"));
+    record_->setEnabled(false); // jusqu'à setCanRecord
     top->addStretch(1);
     top->addWidget(keep_ = new QCheckBox(tr("Conserver le journal")));
     keep_->setObjectName(QStringLiteral("measurementLogKeep"));
@@ -126,6 +127,8 @@ void MeasurementLogPanel::saveJournal()
         warning_->show();
     }
 }
+
+void MeasurementLogPanel::setCanRecord(bool on) { record_->setEnabled(on); }
 
 void MeasurementLogPanel::refresh()
 {

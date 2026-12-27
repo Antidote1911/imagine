@@ -26084,8 +26084,13 @@ private slots:
         // Rectangle de sélection sans sélection : rien à enregistrer
         w.setTool(Tool::RectMarquee);
         QVERIFY(!w.command(QStringLiteral("image.analysis.recordMeasurements"))->isEnabled() && !w.recordMeasurements());
+        // … ni pour les autres outils, sauf la Règle et le Comptage ; le bouton du panneau suit (PhotoCraft #30790)
+        const auto* record = panel->findChild<QPushButton*>(QStringLiteral("measurementLogRecord"));
         w.setTool(Tool::Move);
-        QVERIFY(w.command(QStringLiteral("image.analysis.recordMeasurements"))->isEnabled());
+        QVERIFY(!w.command(QStringLiteral("image.analysis.recordMeasurements"))->isEnabled() && !record->isEnabled() && !w.recordMeasurements());
+        s->combineSelection(img::Mask::rect(500, 300, {0, 0, 10, 10}), img::Mask::Op::Replace, QStringLiteral("Rectangle de sélection"));
+        QTRY_VERIFY(w.command(QStringLiteral("image.analysis.recordMeasurements"))->isEnabled() && record->isEnabled());
+        s->undo();
         // Échelle par défaut
         w.command(QStringLiteral("image.analysis.setMeasurementScale.default"))->trigger();
         QVERIFY(s->doc().scale.isDefault());

@@ -19,6 +19,7 @@ public:
     explicit MeasurementLogPanel(img::MeasurementLog* log, QWidget* parent = nullptr);
     MeasurementLogPanel(img::MeasurementLog* log, const QString& storage, QWidget* parent = nullptr);
     void refresh(); // le tableau d'après le journal
+    void setCanRecord(bool on); // le bouton Enregistrer les mesures
     void selectFrom(int row); // cette ligne et les suivantes, seules choisies
     std::vector<uint64_t> selectedIds() const;
     QTableWidget* table() const { return table_; }
