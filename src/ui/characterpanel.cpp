@@ -419,6 +419,12 @@ void CharacterPanel::fillMenu(QMenu& menu)
     menu.addMenu(tr("Fonctionnalités du Moyen-Orient"))->setEnabled(false);
     menu.addSeparator();
     menu.addAction(tr("Réinitialiser les caractères"), this, [this] {
+        if (!text_) {
+            tools_->resetNextCharacters();
+            refresh();
+            emit changed();
+            return;
+        }
         // Tous les réglages de départ ; le corps est celui de l'option de l'outil (PhotoCraft)
         const img::TextContent start = ToolState::startText();
         tools_->text.takeCharacter(start);
@@ -427,7 +433,7 @@ void CharacterPanel::fillMenu(QMenu& menu)
         tools_->resetText = true;
         refresh();
         emit changed();
-    })->setEnabled(text_ && !editing_);
+    })->setEnabled((text_ || document_) && !editing_);
 }
 
 std::vector<std::pair<const char*, QString>> CharacterPanel::textLanguages()

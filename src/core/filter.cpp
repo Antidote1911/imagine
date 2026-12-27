@@ -1283,22 +1283,23 @@ void wave(FloatImage& px, int w, int h, Rect frame, const WaveSpec& spec)
 void polarCoordinates(FloatImage& px, int w, int h, Rect frame, bool toPolar)
 {
     const float fw = std::max(1, frame.w), fh = std::max(1, frame.h);
-    const float cx = frame.x + fw / 2, cy = frame.y + fh / 2, rmax = std::min(fw, fh) / 2;
+    const float cx = frame.x + fw / 2, cy = frame.y + fh / 2, hx = fw / 2, hy = fh / 2;
+    // Le côté polaire est l'ellipse inscrite dans l'image, un cercle seulement quand elle est carrée (PhotoCraft #31638)
     // Photoshop : angle compté depuis midi dans le sens inverse des aiguilles ; carte évaluée aux coins des pixels
     remap(px, w, h, frame, false, [&](float xc, float yc) -> std::pair<float, float> {
         const float x = xc - 0.5f, y = yc - 0.5f;
         float sx, sy;
         if (toPolar) {
-            const float dx = x - cx, dy = y - cy;
+            const float dx = x - cx, dy = (y - cy) * (hx / hy);
             float theta = std::atan2(-dx, -dy);
             if (theta <= 0) theta += 6.2831853f;
             const float r = std::sqrt(dx * dx + dy * dy);
             sx = frame.x + theta / 6.2831853f * fw;
-            sy = frame.y + r / rmax * fh;
+            sy = frame.y + r / hx * fh;
         } else {
-            const float theta = (x + 1 - frame.x) / fw * 6.2831853f, r = (y - frame.y) / fh * rmax;
-            sx = cx - r * std::sin(theta);
-            sy = cy - r * std::cos(theta);
+            const float theta = (x + 1 - frame.x) / fw * 6.2831853f, r = (y - frame.y) / fh;
+            sx = cx - r * hx * std::sin(theta);
+            sy = cy - r * hy * std::cos(theta);
         }
         return {sx + 0.5f, sy + 0.5f};
     });
@@ -1813,6 +1814,13 @@ void ntscColors(FloatImage& px, int, int)
 }
 
 namespace {
+// Le voisin lu par le filtre Autre ; entièrement transparent, il n'a pas de couleur et le pixel du centre la donne (PhotoCraft #27887)
+size_t customSource(const FloatImage& px, int w, int h, int x, int y, int dx, int dy)
+{
+    const size_t at = (static_cast<size_t>(std::clamp(y + dy, 0, h - 1)) * w + std::clamp(x + dx, 0, w - 1)) * 4;
+    return px[at + 3] <= 0 ? (static_cast<size_t>(y) * w + x) * 4 : at;
+}
+
 // En RVB 8 bits, l'application de référence divise en nombres entiers (PhotoCraft #27886) : par 2^bits / échelle, arrondi
 // vers le bas ; bits diminue quand les poids grandissent, le produit tenant sur 32 bits. Faux pour ce qui n'est pas entier
 bool customWhole(FloatImage& px, int w, int h, const std::array<float, 25>& kernel, float scale, float offset)
@@ -1841,7 +1849,7 @@ bool customWhole(FloatImage& px, int w, int h, const std::array<float, 25>& kern
         for (int x = 0; x < w; ++x)
             for (int c = 0; c < 3; ++c) {
                 int64_t sum = div / 2;
-                for (const Tap& t : taps) sum += t.w * src[(static_cast<size_t>(std::clamp(y + t.dy, 0, h - 1)) * w + std::clamp(x + t.dx, 0, w - 1)) * 4 + c];
+                for (const Tap& t : taps) sum += t.w * src[customSource(px, w, h, x, y, t.dx, t.dy) + c];
                 px[(static_cast<size_t>(y) * w + x) * 4 + c] = static_cast<float>(std::clamp<int64_t>(((sum * factor) >> bits) + add, 0, 255)) / 255;
             }
     });
@@ -1868,7 +1876,7 @@ void customKernel(FloatImage& px, int w, int h, const std::array<float, 25>& ker
         for (int x = 0; x < w; ++x)
             for (int c = 0; c < 3; ++c) {
                 float sum = 0;
-                for (const Tap& t : taps) sum += px[(static_cast<size_t>(std::clamp(y + t.dy, 0, h - 1)) * w + std::clamp(x + t.dx, 0, w - 1)) * 4 + c] * t.w;
+                for (const Tap& t : taps) sum += px[customSource(px, w, h, x, y, t.dx, t.dy) + c] * t.w;
                 res[(static_cast<size_t>(y) * w + x) * 4 + c] = sum / s + off;
             }
     });
@@ -1961,19 +1969,17 @@ void crystallize(FloatImage& px, int w, int h, int x0, int y0, float cell, uint3
     const int columns = floorDivF(x0 + w - 1 + 0.5f, cell) + 2 - left, rows = floorDivF(y0 + h - 1 + 0.5f, cell) + 2 - top;
     struct Cell {
         float x, y;
-        int64_t from; // le pixel sous le point, ou -1 : la cellule prend la moyenne de ses pixels
+        size_t from; // le pixel sous le point ; hors de l'image, le plus proche du bord (PhotoCraft #27669)
     };
     std::vector<Cell> cells(static_cast<size_t>(columns) * static_cast<size_t>(rows));
     for (int cy = 0; cy < rows; ++cy)
         for (int cx = 0; cx < columns; ++cx) {
             const auto [x, y] = cellPoint(left + cx, top + cy, cell, seed);
-            const int sx = static_cast<int>(std::floor(x)) - x0, sy = static_cast<int>(std::floor(y)) - y0;
-            const bool inside = sx >= 0 && sy >= 0 && sx < w && sy < h;
-            cells[static_cast<size_t>(cy) * static_cast<size_t>(columns) + static_cast<size_t>(cx)] = {x, y, inside ? static_cast<int64_t>(sy) * w + sx : -1};
+            const int sx = std::clamp(static_cast<int>(std::floor(x)) - x0, 0, w - 1), sy = std::clamp(static_cast<int>(std::floor(y)) - y0, 0, h - 1);
+            cells[static_cast<size_t>(cy) * static_cast<size_t>(columns) + static_cast<size_t>(cx)] = {x, y, static_cast<size_t>(sy) * static_cast<size_t>(w) + static_cast<size_t>(sx)};
         }
     const FloatImage src = px;
-    // Cellule propriétaire de chaque pixel : le point le plus proche parmi les 9 cellules voisines
-    std::vector<uint32_t> owners(static_cast<size_t>(w) * static_cast<size_t>(h));
+    // Cellule de chaque pixel : le point le plus proche parmi les 9 cellules voisines
     parallelFor(static_cast<size_t>(h), [&](size_t yy) {
         const float fy = y0 + static_cast<int>(yy) + 0.5f;
         const int cy = floorDivF(fy, cell) - top;
@@ -1993,27 +1999,9 @@ void crystallize(FloatImage& px, int w, int h, int x0, int y0, float cell, uint3
                         o = row + dx;
                     }
                 }
-            const size_t i = yy * static_cast<size_t>(w) + static_cast<size_t>(x);
-            owners[i] = static_cast<uint32_t>(o);
-            if (cells[o].from >= 0) std::copy_n(&src[static_cast<size_t>(cells[o].from) * 4], 4, &px[i * 4]);
+            std::copy_n(&src[cells[o].from * 4], 4, &px[(yy * static_cast<size_t>(w) + static_cast<size_t>(x)) * 4]);
         }
     });
-    std::vector<std::array<double, 5>> sums(cells.size());
-    for (size_t i = 0; i < owners.size(); ++i) {
-        if (cells[owners[i]].from >= 0) continue;
-        auto& s = sums[owners[i]];
-        const float* p = &src[i * 4];
-        for (size_t c = 0; c < 3; ++c) s[c] += p[c] * p[3];
-        s[3] += p[3];
-        s[4] += 1;
-    }
-    for (size_t i = 0; i < owners.size(); ++i) {
-        if (cells[owners[i]].from >= 0) continue;
-        const auto& s = sums[owners[i]];
-        float* out = &px[i * 4];
-        out[3] = static_cast<float>(s[3] / s[4]);
-        for (size_t c = 0; c < 3; ++c) out[c] = s[3] > 1e-9 ? static_cast<float>(s[c] / s[3]) : 0;
-    }
 }
 
 void pointillize(FloatImage& px, int w, int h, int x0, int y0, float cell, uint32_t seed, const float background[3], bool ink)

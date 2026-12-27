@@ -351,6 +351,8 @@ public:
     bool quickMaskTargeted() const { return alphaTarget() >= 0 && doc_.channels[static_cast<size_t>(alphaTarget())].quickMask; }
     // Calque › Supprimer › Calques masqués : les calques et groupes masqués, avec leur contenu
     bool hasHiddenLayers() const;
+    bool canRemoveHiddenLayers() const;
+    QString fillPathRefusal(int index, double feather, const std::vector<int>& subs = {}); // vide : il y a de quoi remplir
     void removeHiddenLayers();
     static std::string copySuffix();
     // Les calques sélectionnés ; name : celui d'une copie seule ; board : l'identifiant du plan de travail de ce document
@@ -780,6 +782,7 @@ public:
     // transparentes sont remplies d'après le contenu (chaque étape est un état de l'historique)
     bool autoBlend(const img::AutoBlendOptions& options, bool fill, QString& error);
     void setSnapshot(const img::Document& doc) { history_.setSnapshot(doc); }
+    void setArtboardSizes(std::optional<int> width, std::optional<int> height); // à tous les plans choisis, en une étape
     // preset : la taille prédéfinie choisie ; sans elle, le plan garde le nom de la sienne (PhotoCraft)
     void setArtboardRect(int i, const QRect& r, bool moveContents = false, const std::optional<std::string>& preset = std::nullopt);
     // Alt + glisser du nom d'un plan de travail (PhotoCraft #25457) : le plan actif, déjà déplacé de moved, reprend sa place

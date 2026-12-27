@@ -40,6 +40,7 @@
 #include "core/heal.h"
 #include "core/retouch.h"
 #include "core/selectmodify.h"
+#include "core/selectioncoverage.h"
 #include "core/matting.h"
 #include "core/applyimage.h"
 
@@ -2289,6 +2290,18 @@ bool Session::hasHiddenLayers() const
     for (int i = 0; i < doc_.layerCount(); ++i)
         if (!doc_.layer(i).visible) return true;
     return false;
+}
+
+// Tout verrouiller, le sien ou celui d'un groupe, protège un calque masqué ; sur un plan de travail, non mesuré (PhotoCraft #30491)
+bool Session::canRemoveHiddenLayers() const
+{
+    for (int i = 0; i < doc_.layerCount(); ++i) {
+        if (doc_.layer(i).visible || !(doc_.layer(i).allLocks() & img::LockAll)) continue;
+        int top = i;
+        while (doc_.parentOf(top) >= 0) top = doc_.parentOf(top);
+        if (!doc_.layer(top).artboard) return false;
+    }
+    return hasHiddenLayers();
 }
 
 void Session::removeHiddenLayers()
@@ -5847,6 +5860,31 @@ img::Mask Session::pathArea(int index, double feather, bool antialias, const std
     // Avec une sélection, seule sa partie est remplie
     if (doc_.hasSelection()) area.combine(doc_.selection(), img::Mask::Op::Intersect);
     return area;
+}
+
+// PhotoCraft #29259 : un tracé tout droit n'entoure rien ; hors du document, sans contour progressif, rien n'y revient
+QString Session::fillPathRefusal(int index, double feather, const std::vector<int>& subs)
+{
+    const auto* path = pathAt(index);
+    if (!path) return {};
+    std::vector<std::vector<img::PathPoint>> lines;
+    for (const img::Subpath& sub : pathPart(*path, subs).subpaths)
+        if (!sub.knots.empty()) lines.push_back(img::flatten(sub));
+    if (lines.empty()) return {};
+    const auto straight = [](const std::vector<img::PathPoint>& p) {
+        double dx = 0, dy = 0;
+        for (const auto& q : p)
+            if (std::hypot(q.x - p[0].x, q.y - p[0].y) > std::hypot(dx, dy)) dx = q.x - p[0].x, dy = q.y - p[0].y;
+        const double length = std::hypot(dx, dy);
+        return length <= 0 || std::ranges::all_of(p, [&](const auto& q) { return std::abs((q.x - p[0].x) * dy - (q.y - p[0].y) * dx) <= 1e-6 * length; });
+    };
+    if (std::ranges::all_of(lines, straight)) return tr("Impossible de remplir le tracé, car il n'entoure aucune surface.");
+    const double pad = feather > 0 ? img::featherSelectionReach(static_cast<float>(feather)) : 0, w = doc_.width(), h = doc_.height();
+    const auto beside = [&](const std::vector<img::PathPoint>& p) {
+        return std::ranges::all_of(p, [&](const auto& q) { return q.x <= -pad; }) || std::ranges::all_of(p, [&](const auto& q) { return q.x >= w + pad; }) ||
+               std::ranges::all_of(p, [&](const auto& q) { return q.y <= -pad; }) || std::ranges::all_of(p, [&](const auto& q) { return q.y >= h + pad; });
+    };
+    return std::ranges::all_of(lines, beside) ? tr("Impossible de remplir le tracé, car il est entièrement hors du document.") : QString();
 }
 
 QString Session::fillPathHistory(int index, const img::FillOptions& options, double feather, bool antialias, const std::vector<int>& subs)
@@ -10324,6 +10362,29 @@ void Session::setArtboardRect(int i, const QRect& r, bool moveContents, const st
     if (preset) doc_.layer(i).artboard->preset = *preset;
     if (const auto [sx, sy] = img::fitCanvasToArtboards(doc_); sx || sy) mapSamplers([&](QPoint p) { return p + QPoint(sx, sy); });
     geometryChanged(before, tr("Modifier le plan de travail"));
+}
+
+// Chaque plan garde son coin en haut à gauche, et le côté qui n'est pas donné (PhotoCraft #33254)
+void Session::setArtboardSizes(std::optional<int> width, std::optional<int> height)
+{
+    std::vector<std::pair<int, img::Rect>> sized;
+    QRect canvas = docRect();
+    for (const int i : selectedArtboards()) {
+        img::Rect r = doc_.layer(i).artboard->rect;
+        r.w = width.value_or(r.w);
+        r.h = height.value_or(r.h);
+        if (r.empty() || doc_.layer(i).positionLocked()) return; // tous ou aucun
+        canvas = canvas.united(toQRect(r));
+        if (r != doc_.layer(i).artboard->rect) sized.emplace_back(i, r);
+    }
+    if (sized.empty() || canvas.width() > img::kMaxDocumentSide || canvas.height() > img::kMaxDocumentSide) return;
+    const QSize before = docRect().size();
+    for (const auto& [i, r] : sized) {
+        doc_.layer(i).artboard->rect = r;
+        doc_.layer(i).artboard->preset.clear();
+    }
+    if (const auto [sx, sy] = img::fitCanvasToArtboards(doc_); sx || sy) mapSamplers([&](QPoint p) { return p + QPoint(sx, sy); });
+    geometryChanged(before, sized.size() == 1 ? tr("Modifier le plan de travail") : tr("Modifier les plans de travail"));
 }
 
 void Session::copyMovedArtboard(QPoint moved)

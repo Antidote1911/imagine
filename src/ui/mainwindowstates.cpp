@@ -229,7 +229,7 @@ void MainWindow::updateActions()
         commands_[QStringLiteral("edit.redo")]->setEnabled(c->canStepCrop(1) || s->history().canRedo());
     }
     const auto* canvas = currentCanvas();
-    const bool selectionFrame = canvas && canvas->session() == s && s->doc().hasSelection() && !canvas->cropPending();
+    const bool selectionFrame = canvas && canvas->session() == s && canvas->cropFromSelection();
     optionsBar_->setCropState(s && s->doc().hasBackground(), s ? s->contentAwareCropRefusal() : QString(), selectionFrame);
     // Déformation de la marionnette : Annuler et Rétablir portent sur les épingles
     if (CanvasWidget* c = currentCanvas(); c && (c->canStepWarp(-1) || c->canStepWarp(1))) {
@@ -305,6 +305,7 @@ void MainWindow::updateActions()
     commands_[QStringLiteral("edit.pasteSpecial.pasteInPlace")]->setEnabled(!typing && (clip || parts));
     // Coller sans mise en forme : pendant la saisie d'un texte, avec du texte dans le presse-papiers (PhotoCraft)
     commands_[QStringLiteral("edit.pasteSpecial.pasteWithoutFormatting")]->setEnabled(typed);
+    commands_[QStringLiteral("type.pasteTextAttributes")]->setEnabled(typing && !currentCanvas()->isTypingMask() && currentCanvas()->canPasteTextAttributes()); // PhotoCraft #29697
     // Coller dedans et dehors demandent une sélection
     commands_[QStringLiteral("edit.pasteSpecial.pasteInto")]->setEnabled(!typing && clip && s && s->canPasteInto());
     commands_[QStringLiteral("edit.pasteSpecial.pasteOutside")]->setEnabled(!typing && clip && s && s->canPasteInto());
@@ -402,7 +403,7 @@ void MainWindow::updateActions()
             commands_[QStringLiteral("edit.purge.histories")]->setEnabled(histories);
             commands_[QStringLiteral("edit.purge.all")]->setEnabled(histories || canPurgeClipboard());
         }
-        commands_[QStringLiteral("layer.delete.hiddenLayers")]->setEnabled(s && s->hasHiddenLayers());
+        commands_[QStringLiteral("layer.delete.hiddenLayers")]->setEnabled(s && s->canRemoveHiddenLayers());
         commands_[QStringLiteral("image.applyImage")]->setEnabled(s && s->doc().activeLayer() && (s->grayTarget() || s->doc().activeLayer()->hasPixels()));
         {
             int blocks = 0;
@@ -603,6 +604,9 @@ void MainWindow::updateActions()
             lastRefused |= lastFilter_ && lastFilterCommand_ == QLatin1String(id) && lastFilter_->name == lastFilterName_;
         };
         refuse("filter.video.ntscColors", one || (s->alphaTarget() >= 0 && !s->quickMaskTargeted()));
+        // Désentrelacement : ni CMJN ni Couleurs indexées, sauf sur un masque ou une couche alpha (PhotoCraft #28024)
+        const img::ColorMode mode = s->doc().color.format.mode;
+        refuse("filter.video.deInterlace", !s->grayTarget() && (mode == img::ColorMode::Cmyk || mode == img::ColorMode::Indexed));
         refuse("filter.other.hsbHsl", one || (s->editingMask() && !s->editingFilterMask()));
     }
     // Correction de l'objectif : dit avant de proposer de pixelliser un texte
@@ -652,6 +656,9 @@ void MainWindow::updateActions()
         for (const char* id : {"insertBlankFrame", "duplicateFrame", "deleteFrame", "replaceFootage", "interpretFootage", "showAlteredVideo", "restoreFrame",
                                "restoreAllFrames", "reloadFrame", "rasterize"})
             commands_[QStringLiteral("layer.videoLayers.") + QLatin1String(id)]->setEnabled(active && img::isVideo(*active));
+        // Nommée d'après ce qu'elle fera (PhotoCraft #30676)
+        commands_[QStringLiteral("layer.videoLayers.showAlteredVideo")]->setText(
+            active && img::isVideo(*active) && active->video->showAltered ? tr("Masquer la vidéo modifiée") : tr("Afficher la vidéo modifiée"));
         if (s && s->doc().selectedLayers().size() > 1) commands_[QStringLiteral("layer.videoLayers.replaceFootage")]->setEnabled(false); // PhotoCraft #31792
         commands_[QStringLiteral("layer.rasterize.video")]->setEnabled(active && img::isVideo(*active));
         commands_[QStringLiteral("file.export.renderVideo")]->setEnabled(
@@ -768,6 +775,7 @@ void MainWindow::updateActions()
         commands_[QStringLiteral("type.resolveMissingFonts")]->setEnabled(s);
         commands_[QStringLiteral("type.saveDefaultTypeStyles")]->setEnabled(s);
         commands_[QStringLiteral("type.loadDefaultTypeStyles")]->setEnabled(s);
+        if (characterPanel_) characterPanel_->setDocument(s);
         if (characterPanel_) characterPanel_->setTarget(text, currentCanvas() && currentCanvas()->isEditingText(), text && text->vertical);
         // Texte déformé et orientation : sur un calque de texte ou le texte en cours
         for (const char* name : {"textWarp", "textOrientation"})
@@ -861,7 +869,8 @@ void MainWindow::updateActions()
             QAction* a = commands_[v ? QStringLiteral("type.orientation.vertical") : QStringLiteral("type.orientation.horizontal")];
             a->setCheckable(true);
             const img::TextContent* turned = typing ? currentCanvas()->editedContent() : text;
-            a->setEnabled(turned);
+            // Seul choisi et tout verrouillé par lui-même, le texte la grise (PhotoCraft #32350)
+            a->setEnabled(turned && (typing || aaTexts.size() != 1 || !textsLocked(aaTexts, true)));
             a->setChecked(turned && turned->vertical == v);
         }
         // Un texte et une forme choisis ensemble : ni l'un ni l'autre actif ne la propose (PhotoCraft #30596)

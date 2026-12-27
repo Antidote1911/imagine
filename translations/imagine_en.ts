@@ -11407,6 +11407,14 @@ Fill: %3%</translation>
 <context>
     <name>MainWindow</name>
     <message>
+        <source>Masquer la vidéo modifiée</source>
+        <translation>Hide Altered Video</translation>
+    </message>
+    <message>
+        <source>Impossible de remplir le tracé : plusieurs calques sont sélectionnés. Sélectionnez un seul calque.</source>
+        <translation>Could not fill the path because several layers are selected. Select a single layer.</translation>
+    </message>
+    <message>
         <source>Impossible de couper : la zone sélectionnée est vide.</source>
         <translation>Could not cut: the selected area is empty.</translation>
     </message>
@@ -28365,6 +28373,14 @@ Do you want to continue?</translation>
 </context>
 <context>
     <name>Session</name>
+    <message>
+        <source>Impossible de remplir le tracé, car il n&apos;entoure aucune surface.</source>
+        <translation>Could not fill the path because it encloses no area.</translation>
+    </message>
+    <message>
+        <source>Impossible de remplir le tracé, car il est entièrement hors du document.</source>
+        <translation>Could not fill the path because it does not overlap the canvas.</translation>
+    </message>
     <message>
         <source>Le texte a seulement été sélectionné. Pour le peindre, il faut un seul calque d’image, visible et déverrouillé.</source>
         <translation>The text was selected only. Painting it requires a single visible, unlocked image layer.</translation>

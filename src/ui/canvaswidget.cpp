@@ -1577,7 +1577,8 @@ void CanvasWidget::paintOverlayUnrotated(QPainter& p, const QRect& exposed, cons
             p.drawImage(QRectF(fromDoc(origin), QSizeF(contentMoveDrag_.size()) * zoom_), displayed(contentMoveDrag_));
             p.restore();
         }
-        paintSelection(p, exposed);
+        // Le cadre d'une sélection ou un recadrage en attente cache les pointillés, sauf en mode classique (PhotoCraft #27222)
+        if (tools_->crop.classic || cropHidden() || !(cropPending() || cropFromSelection())) paintSelection(p, exposed);
     } else {
         const auto& doc = session_->doc();
         p.save();
@@ -3531,10 +3532,27 @@ QString CanvasWidget::formatRefusal(Tool tool, img::PixelFormat f)
     case Tool::RedEye: why = indexed || gray || f.mode == Cmyk ? fullColor : QString(); break;
     default: break;
     }
+    return toolRefusal(tool, why);
+}
+
+QString CanvasWidget::toolRefusal(Tool tool, const QString& why)
+{
     if (why.isEmpty()) return {};
     QString name = toolName(tool);
     name[0] = name[0].toLower();
     return tr("Impossible d'utiliser l'%1, car %2.").arg(name, why);
+}
+
+// Contour du tracé refuse aussi des outils que le geste admet (PhotoCraft #29339)
+QString CanvasWidget::strokePathRefusal(Tool tool, img::PixelFormat f)
+{
+    if (const QString why = formatRefusal(tool, f); !why.isEmpty()) return why;
+    const bool spot = tool == Tool::SpotHealing;
+    if (f.mode == img::ColorMode::Bitmap && (spot || tool == Tool::Healing))
+        return toolRefusal(tool, tr("il ne fonctionne pas avec les images en mode Bitmap (convertissez l'image en niveaux de gris)"));
+    if (f.mode == img::ColorMode::Rgb && f.sample == img::SampleType::F32 && (spot || tool == Tool::Dodge || tool == Tool::Burn || tool == Tool::Sponge))
+        return toolRefusal(tool, tr("il ne fonctionne pas avec les images 32 bits par couche (convertissez l'image en 8 ou 16 bits par couche)"));
+    return {};
 }
 
 bool CanvasWidget::moveStandIn(Qt::KeyboardModifiers mods) const
@@ -6599,7 +6617,7 @@ void CanvasWidget::pointerRelease()
         pathLent_ = false;
         if (std::abs(travel.x()) + std::abs(travel.y()) < 0.5) {
             if (const int hit = shapeLayerAt(pressDoc_); hit >= 0) session_->setActiveLayer(hit);
-            else if (!(pressMods_ & Qt::ShiftModifier)) session_->deselectLayers();
+            else if (tools_->pathAllLayers && !(pressMods_ & Qt::ShiftModifier)) session_->deselectLayers();
         }
         updateCursorShape();
         update();
@@ -7433,6 +7451,12 @@ namespace {
 constexpr double kHandle = 7; // demi-taille de la zone sensible d'une poignée, en pixels de la vue
 }
 
+bool CanvasWidget::cropFromSelection() const
+{
+    const img::Document& d = session_->doc();
+    return tools_->tool == Tool::Crop && !cropEdited_ && d.hasSelection() && !d.selection().bounds().intersected(d.bounds()).empty();
+}
+
 img::CropFrame CanvasWidget::cropFrame() const
 {
     if (cropEdited_) return crop_;
@@ -7440,6 +7464,8 @@ img::CropFrame CanvasWidget::cropFrame() const
     const img::Rect r = d.hasSelection() ? d.selection().bounds().intersected(d.bounds()) : d.bounds();
     const img::CropFrame f = r.empty() ? img::CropFrame{0, 0, double(d.width()), double(d.height())}
                                        : img::CropFrame{double(r.x), double(r.y), double(r.right()), double(r.bottom())};
+    // Le cadre d'une sélection garde sa forme ; une proportion ne compte qu'une fois choisie (PhotoCraft #27222)
+    if (cropFromSelection()) return f;
     return img::cropAtRatio(f, tools_->crop.ratioOf(QSize(d.width(), d.height()), d.resolution));
 }
 
@@ -7588,9 +7614,7 @@ bool CanvasWidget::stepCrop(int delta)
 
 void CanvasWidget::takeCropSelection()
 {
-    const auto& d = session_->doc();
-    if (tools_->tool != Tool::Crop || drag_ != Drag::None || cropEdited_ || tools_->crop.ratio != CropSettings::Free ||
-        !d.hasSelection() || d.selection().bounds().intersected(d.bounds()).empty()) return;
+    if (drag_ != Drag::None || !cropFromSelection()) return;
     tools_->crop.clear();
     setCrop(cropFrame());
 }
@@ -7602,8 +7626,9 @@ void CanvasWidget::refitCrop()
     const img::Document& d = session_->doc();
     const bool sized = tools_->crop.target(d.resolution).has_value();
     // Le cadre de départ suit seul ; L x H x Résolution en fait un recadrage en attente
-    if (cropEdited_ || sized) {
-        const img::CropFrame next = img::cropAtRatio(cropFrame(), tools_->crop.ratioOf(QSize(d.width(), d.height()), d.resolution));
+    const double ratio = tools_->crop.ratioOf(QSize(d.width(), d.height()), d.resolution);
+    if (cropEdited_ || sized || (cropFromSelection() && ratio > 0)) {
+        const img::CropFrame next = img::cropAtRatio(cropFrame(), ratio, cropDrawn()); // un cadre tracé garde sa largeur (PhotoCraft #32932)
         if (!cropEdited_ || !(next == crop_)) setCrop(next, cropEdited_ ? cropShift_ : QPointF(), !cropDrawn());
     } else emit cropMoved();
     updateCursorShape();
@@ -7723,7 +7748,7 @@ void CanvasWidget::commitCrop()
         }
         if (!outside) return;
     }
-    const auto target = tools_->crop.target(d.resolution);
+    const auto target = cropFromSelection() ? std::nullopt : tools_->crop.target(d.resolution);
     Session::CropOptions o;
     o.deletePixels = tools_->cropDelete;
     o.fill = session_->docColor(toRgba8(tools_->background));
@@ -10344,6 +10369,7 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
     // Correcteur (#33987, #33096, #33996)
     const auto keeps = [this] {
         if (retouch_ && (tools_->tool == Tool::ColorReplacement || tools_->tool == Tool::BackgroundEraser)) return true;
+        if (retouch_ && tools_->tool == Tool::Dodge) return !(pressMods_ & Qt::AltModifier) && !retouch_->settings().buildUp; // PhotoCraft #33505
         if (retouch_) return tools_->tool == Tool::Blur && !(pressMods_ & Qt::AltModifier); // Alt en fait la Netteté, non mesurée
         if (heal_) return tools_->tool == Tool::Healing;
         if (!stroke_) return false;
@@ -11114,7 +11140,7 @@ bool CanvasWidget::idleEscape()
         emit standardScreenRequested();
         return true;
     }
-    static constexpr Tool kKeep[] = {Tool::Brush, Tool::Pencil, Tool::SelectionBrush, Tool::Move, Tool::ContentAwareMove, Tool::Lasso, Tool::Dodge, // PhotoCraft #34073, #33502
+    static constexpr Tool kKeep[] = {Tool::Brush, Tool::Pencil, Tool::SelectionBrush, Tool::Move, Tool::ContentAwareMove, Tool::Lasso, Tool::Dodge, Tool::Blur, // PhotoCraft #34073, #33502, #33404
                                      Tool::RectMarquee, Tool::EllipseMarquee, Tool::SingleRowMarquee, Tool::SingleColumnMarquee};
     if (!session_->doc().hasSelection() || std::ranges::find(kKeep, tools_->tool) != std::end(kKeep)) return false;
     session_->deselect();
@@ -11165,14 +11191,27 @@ void CanvasWidget::lentPathCancel()
     update();
 }
 
+// Les calques où la Sélection de tracé et la Sélection directe cherchent une forme : les calques choisis seulement avec « Calques
+// actifs » ; prêtées à un autre outil, elles ne lisent pas ce choix (PhotoCraft #13272, #33164)
+std::vector<int> CanvasWidget::offeredShapes() const
+{
+    std::vector<int> out;
+    if (!tools_->pathAllLayers && (tools_->tool == Tool::PathSelection || tools_->tool == Tool::DirectSelection)) out = session_->doc().selectedLayers();
+    else
+        for (int i = 0; i < session_->doc().layerCount(); ++i) out.push_back(i);
+    std::ranges::sort(out);
+    return out;
+}
+
 // Le calque de forme visible le plus haut dont le contour (à 6 points d'écran près) ou l'intérieur est en d. L'intérieur est
 // celui d'un sous-tracé, ouvert ou non : un trou en fait partie (PhotoCraft pick_shape_at)
 int CanvasWidget::shapeLayerAt(QPointF d, bool outline) const
 {
     const img::Document& doc = session_->doc();
+    const std::vector<int> offered = offeredShapes();
     for (int i = doc.layerCount() - 1; i >= 0; --i) {
         const img::Layer& l = doc.layer(i);
-        if (!l.shape || !l.vmask || !doc.shown(i)) continue;
+        if (!l.shape || !l.vmask || !doc.shown(i) || !std::ranges::binary_search(offered, i)) continue;
         QPainterPath edges;
         for (const img::Subpath& s : l.vmask->path.subpaths) {
             QPolygonF poly;
@@ -11197,8 +11236,9 @@ void CanvasWidget::clickOtherShape(QPointF pos)
     const img::Document& doc = session_->doc();
     const QPointF d = toDoc(pos);
     int hit = -1;
+    const std::vector<int> offered = offeredShapes();
     for (int i = doc.layerCount() - 1; i >= 0 && hit < 0; --i)
-        if (const img::Layer& l = doc.layer(i); l.shape && l.vmask && doc.shown(i) && pathHit(l.vmask->path, pos, false).part >= 0) hit = i;
+        if (const img::Layer& l = doc.layer(i); l.shape && l.vmask && doc.shown(i) && std::ranges::binary_search(offered, i) && pathHit(l.vmask->path, pos, false).part >= 0) hit = i;
     const bool edge = hit >= 0;
     if (!edge) {
         hit = shapeLayerAt(d, false);

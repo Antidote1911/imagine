@@ -687,6 +687,12 @@ VanishingDialog::VanishingDialog(QWidget* parent, Session* session) : QDialog(pa
         accept();
     });
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
+    connect(this, &QDialog::rejected, this, [this] { // Annuler garde aussi le Tampon et la grille (PhotoCraft #28919)
+        const VanishingSettings now = settings();
+        VanishingSettings kept = VanishingSettings::load();
+        kept.gridSize = now.gridSize, kept.diameter = now.diameter, kept.hardness = now.hardness, kept.opacity = now.opacity, kept.aligned = now.aligned;
+        kept.save();
+    });
 
     auto* middle = new QHBoxLayout;
     auto* toolCol = new QVBoxLayout;

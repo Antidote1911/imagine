@@ -3737,8 +3737,11 @@ private slots:
         QCOMPARE(shown(), none);
         s->undo();
         QCOMPARE(shown(), red);
+        QCOMPARE(cmd("showAlteredVideo")->text(), QStringLiteral("Masquer la vidéo modifiée")); // PhotoCraft #30676
         cmd("showAlteredVideo")->trigger();
         QVERIFY(!video().showAltered);
+        QCOMPARE(s->history().label(s->history().index()), QStringLiteral("Masquer la vidéo modifiée"));
+        QTRY_COMPARE(cmd("showAlteredVideo")->text(), QStringLiteral("Afficher la vidéo modifiée"));
         s->undo();
         QVERIFY(video().showAltered);
         // Recharger un calque vide : refusé, sans état d'historique

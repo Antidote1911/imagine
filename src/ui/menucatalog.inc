@@ -89,6 +89,7 @@
 {"Edition", "Copier avec fusion", "Ctrl+Shift+C", "edit.copyMerged", "Edit", "Copy Merged"},
 {"Edition", "Coller", "", "edit.paste", "Edit", "Paste"},
 {"Edition/Collage spécial", "Coller sans mise en forme", "", "edit.pasteSpecial.pasteWithoutFormatting", "Edit/Paste Special", "Paste without Formatting"},
+{"Edition/Collage spécial", "Coller les attributs de texte", "", "type.pasteTextAttributes", "Edit/Paste Special", "Paste Text Attributes"},
 {"Edition/Collage spécial", "Coller en place", "Ctrl+Shift+V", "edit.pasteSpecial.pasteInPlace", "Edit/Paste Special", "Paste in Place"},
 {"Edition/Collage spécial", "Coller dedans", "Ctrl+Alt+Shift+V", "edit.pasteSpecial.pasteInto", "Edit/Paste Special", "Paste Into"},
 {"Edition/Collage spécial", "Coller dehors", "", "edit.pasteSpecial.pasteOutside", "Edit/Paste Special", "Paste Outside"},

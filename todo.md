@@ -121,6 +121,36 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       (#33437) ; Transformation manuelle des points avec Suppression de point (#33464) ; clic droit de l'Ellipse sur un
       groupe, un objet dynamique ou un texte (#34022) ; Renommer le calque montre le panneau Calques (#28438). Essai
       `shapeIntoChannelAndRename`.
+- [x] Texte et plans de travail, série 321. Un corps choisi (#34075) et des attributs collés (#28247) au point d'insertion vont
+      à la frappe suivante ; un texte tout verrouillé grise Orientation (#32350) et répond par une alerte à Lissage et à
+      OpenType (#32315, #32345) ; une taille va à tous les plans de travail choisis (#33254). Essai `typingStyleAndLockedText`.
+- [x] Filtres, tracés et verrous, série 322 :
+      - Autre : un voisin transparent n'assombrit plus le bord (#27887) ; Cristallisation : couleur du pixel du bord (#27669) ;
+        Désentrelacement refusé en CMJN et en Couleurs indexées (#28024) ;
+      - Couleurs indexées : Primaires et Web imposées rangées du blanc au noir (#29055) ;
+      - Remplir le tracé refusé avec plusieurs calques, sans surface ou hors du document (#29258, #29259) ; Contour du tracé
+        refusé avec les outils qui ne vont pas en 32 bits ou en Bitmap (#29339) ;
+      - Répartir grisé par une position verrouillée (#30481), celle d'un plan de travail ne tenant que lui (#18157) ; Supprimer
+        les calques masqués grisé par Tout verrouiller (#30491) ;
+      - Échap garde le trait de Densité − (#33505) et la sélection avec la Goutte d'eau (#33404) ;
+      - Petites capitales, Exposant et Indice au clavier (#28587) ; Masquer la vidéo modifiée (#30676).
+      Essais `pathRefusalsAndTextShortcuts`, `escapeDropsStroke` et `core_test`.
+- [x] Filtres et contenus d'objets dynamiques, série 323 :
+      - Coordonnées polaires dans l'ellipse de l'image (#31638) ; Correction de l'objectif : une frange positive réduit la couche,
+        et l'échelle automatique compte les trois couches (#30700) ; Contour lumineux ignore la couleur sous la transparence
+        (#28832) ; Correcteur localisé en Similarité des couleurs sans la teinte d'un autre fond (#12585) ;
+      - Rotation de l'image sans effet pendant une transformation (#30410) ;
+      - un contenu enregistré dans son propre fichier y est écrit aussi (#27790) ; Point de fuite garde le Tampon et la grille,
+        même annulé (#28919).
+      Essais `turnsWaitAndContentsKeepTheirFile` et `core_test`.
+- [x] Recadrage, série 324 : une proportion garde la largeur d'un cadre dessiné (#32932) ; le cadre d'une sélection garde sa
+      forme tant qu'aucune proportion n'est choisie, et cache les pointillés comme un recadrage en attente (#27222). Essais
+      `cropSelectionPreset`, `optionsBarDuringEdits` et `core_test`.
+- [x] Tracés et texte, série 325 : « Sélection : Calques actifs / Tous les calques » fonctionne pour la Sélection de tracé et la
+      Sélection directe (#13272, #33164) ; Coller les attributs de texte dans Edition › Collage spécial (#29697) ; Réinitialiser
+      les caractères sans calque de texte vise le prochain texte (#32336). Essais `typingStyleAndLockedText` et ceux des tracés.
+- [ ] Un PNG incorporé reste un PNG après modification de son contenu (#27006).
+- [ ] Variantes contextuelles allumées par défaut, l'arrêt étant enregistré dans le fichier (#32338).
 - [ ] Avec une couche alpha pour cible, la barre d'options des formes montre encore Forme au lieu de Pixels (#33437).
 
 ### Version 0.46.0
@@ -7411,7 +7441,7 @@ Les [notes de portage](todo-archive.md) conservent les relevés détaillés, les
 
 La série 315 reprend les calculs de filtres de `ddaf9d7ebd` à `d91b3ffe44` (983 commits hors fusions).
 La série 316 reprend des refus selon le document et des règles de calques et de couches.
-Les séries 317 à 320 reprennent des règles de peinture, de sélection, de masques, de presse-papiers et de menus.
+Les séries 317 à 321 reprennent des règles de peinture, de sélection, de masques, de presse-papiers et de menus.
 Déjà conformes : boîtes d’Ajout de bruit (#27292), de Demi-teintes couleur (#27321), de Lisser (#32008) et de Coordonnées
 polaires (#31640), filtres dynamiques d’un calque tout verrouillé (#30610).
 - [ ] Le reste de cet intervalle est à comparer : autres refus selon le mode et la profondeur, boîtes de dialogue, calques et masques,

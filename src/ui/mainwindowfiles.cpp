@@ -944,7 +944,11 @@ bool MainWindow::save(CanvasWidget* canvas, QString* failure)
     if (!canvas) return false;
     canvas->session()->finishLate();
     // Le contenu d'un objet dynamique (Modifier le contenu) : enregistrer met à jour l'objet
-    if (canvas->session()->smartContentsId() != 0 && canvas->session()->path().isEmpty()) return commitSmartContents(canvas, failure);
+    // et, s'il a aussi son propre fichier, celui-ci ensuite (PhotoCraft #27790)
+    if (Session* s = canvas->session(); s->smartContentsId() != 0 && (s->path().isEmpty() || (s->smartParent() && s->isModified()))) {
+        const bool done = commitSmartContents(canvas, failure);
+        if (!done || s->path().isEmpty() || !s->isModified()) return done;
+    }
     const QString path = canvas->session()->path();
     const QString suffix = QFileInfo(path).suffix().toLower();
     if (path.isEmpty() || isPostScriptFile(path) || (suffix != QLatin1String(kNativeSuffix) && !psdfiles::isSuffix(suffix) && !orafile::isSuffix(suffix) && !imageio::writableSuffixes().contains(suffix)))

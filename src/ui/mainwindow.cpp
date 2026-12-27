@@ -512,6 +512,10 @@ void MainWindow::createBars()
             return;
         }
         const img::Rect r = c->session()->doc().layer(b).artboard->rect;
+        if (preset.isEmpty() && c->session()->selectedArtboards().size() > 1) { // le côté tapé seulement
+            c->session()->setArtboardSizes(width != r.w ? std::optional(width) : std::nullopt, height != r.h ? std::optional(height) : std::nullopt);
+            return;
+        }
         c->session()->setArtboardRect(b, QRect(r.x, r.y, width, height), false, preset.isEmpty() ? std::nullopt : std::optional(preset.toStdString()));
     });
     connect(optionsBar_, &OptionsBar::zoomActualRequested, this, [this] {

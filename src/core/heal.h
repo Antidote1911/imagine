@@ -24,6 +24,8 @@ void solveMembrane(int w, int h, const std::vector<uint8_t>& unknown, std::vecto
 // Clonage sans raccord : hors du masque, dst ; dedans, src plus la membrane qui efface l'écart au bord. Le
 // résultat garde la texture de la source et prend la couleur et l'éclairage de la destination.
 std::vector<float> seamlessClone(int w, int h, int ch, const std::vector<float>& src, const std::vector<float>& dst, const std::vector<uint8_t>& mask);
+// La même, pour une source fausse sur une partie du bord : là où elle s'écarte bien plus qu'ailleurs, la destination la remplace
+std::vector<float> seamlessCloneTrimmed(int w, int h, int ch, const std::vector<float>& src, const std::vector<float>& dst, const std::vector<uint8_t>& mask);
 
 // Remplissage par membrane (sans texture) : interpolation harmonique des pixels connus dans le trou.
 std::vector<float> membraneFill(int w, int h, int ch, const std::vector<float>& img, const std::vector<uint8_t>& hole);

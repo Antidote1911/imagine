@@ -469,12 +469,27 @@ void MainWindow::selectSubject(bool allLayers)
     if (!found) statusBar()->showMessage(tr("Aucun sujet trouvé."), 5000);
 }
 
+// Lissage et OpenType sur un seul calque de texte, tout verrouillé par lui-même : l'alerte de l'outil Texte (PhotoCraft #32315,
+// #32345)
+bool MainWindow::lockedTextAlert()
+{
+    CanvasWidget* c = currentCanvas();
+    if (!c || c->isEditingText()) return false;
+    const std::vector<int> layers = textCommandLayers();
+    if (c->session()->doc().selectedLayers().size() != 1 || layers.size() != 1 || !textsLocked(layers, true)) return false;
+    emit c->refused(tr("Impossible d'utiliser l'outil Texte, car le calque est verrouillé."));
+    syncTextOptions();
+    updateActions(); // la coche revient
+    return true;
+}
+
 void MainWindow::setTextAntialias(img::TextContent::AntiAlias aa)
 {
     CanvasWidget* c = currentCanvas();
     tools_.text.antialias = aa;
     const std::vector<int> layers = textCommandLayers();
     if (!c || c->isEditingText() || c->isStroking() || layers.empty()) return applyTextOptions();
+    if (lockedTextAlert()) return;
     // Tous les calques de texte choisis, même quand un autre calque est actif ; l'état porte le nom du lissage, « Système »
     // pour les deux de Windows (PhotoCraft #17959, #32316, #32318)
     const QString labels[7] = {tr("Lissage : Sans"), tr("Lissage : Net"), tr("Lissage : Précis"), tr("Lissage : Fort"), tr("Lissage : Léger"),
@@ -712,6 +727,7 @@ void MainWindow::updateOpenTypeActions()
 
 void MainWindow::changeTextFeatures(const std::function<void(img::TextContent&)>& change)
 {
+    if (lockedTextAlert()) return;
     change(tools_.text);
     applyTextOptions(tr("Définir le style de caractère"));
 }

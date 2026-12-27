@@ -443,6 +443,7 @@ private:
     std::vector<int> textCommandLayers() const;
     // Un de ces calques est entièrement verrouillé (par son groupe aussi, sauf ownOnly) : la conversion est refusée
     bool textsLocked(const std::vector<int>& layers, bool ownOnly = false) const;
+    bool lockedTextAlert(); // dit pourquoi un texte tout verrouillé ne change pas ; vrai s'il l'est
     // Ceux que cette conversion change ; paragraph : le sens (Inverser suit le calque actif, sinon le plus bas)
     std::vector<int> textsToConvert(TextConversion conversion, bool* paragraph = nullptr) const;
     void runTextCommand(const QString& id, uint64_t layer); // la commande sur ce seul calque ; rien s'il n'existe plus
@@ -643,6 +644,7 @@ private:
     void fillDialog(int contents = -1, FillStart start = FillStart::Remembered);
     // Menu Image
     Session* idleSession() const; // session courante, sauf pendant un tracé
+    Session* sessionToTurn(); // et sauf pendant une transformation, avec un message
     void imageSizeDialog();
     void showWholeProgress(Session* session, const QString& label);
     bool playPhotoshopOp(const img::atn::Op& op);

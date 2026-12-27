@@ -1051,9 +1051,19 @@ void MainWindow::flattenImage()
     s->flatten();
 }
 
+// Rotation de l'image ne fait rien sous la boîte de transformation, qui resterait en place (PhotoCraft #30410)
+Session* MainWindow::sessionToTurn()
+{
+    if (CanvasWidget* c = currentCanvas(); c && c->isTransforming()) {
+        statusBar()->showMessage(tr("Terminez d'abord la transformation en cours."), 5000);
+        return nullptr;
+    }
+    return idleSession();
+}
+
 void MainWindow::rotateDialog()
 {
-    Session* s = idleSession();
+    Session* s = sessionToTurn();
     if (!s) return;
     if (const auto angle = askRotation(this)) s->rotateImage(*angle, s->docColor(toRgba8(tools_.background)), tools_.imageInterpolation);
 }

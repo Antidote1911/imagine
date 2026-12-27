@@ -31,6 +31,7 @@ public:
     void refresh(); // les réglages de l'outil Texte dans les champs
     // Calque de texte ou saisie en cours : le menu du panneau en dépend
     void setTarget(bool text, bool editing, bool vertical = false);
+    void setDocument(bool open) { document_ = open; }
     void bindJapaneseFeatures(QAction* metrics, QAction* kana, QAction* italics);
     void fillMenu(QMenu& menu); // menu du panneau (clic droit), dans l'ordre de PhotoCraft
 
@@ -85,5 +86,5 @@ private:
     QToolButton* color_ = nullptr;
     QToolButton* styles_[8] = {};
     QToolButton* openType_[11] = {};
-    bool syncing_ = false, text_ = false, editing_ = false, vertical_ = false;
+    bool syncing_ = false, text_ = false, editing_ = false, vertical_ = false, document_ = false;
 };

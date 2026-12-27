@@ -324,10 +324,15 @@ bool MainWindow::commitSmartContents(CanvasWidget* canvas, QString* failure)
     const uint64_t id = child->smartContentsId();
     if (!parent || !parent->editLayers([&](img::Document& d) { return img::replaceSmartContents(d, id, c, false, tools_.imageInterpolation) > 0; }, tr("Mettre à jour les objets dynamiques"))) {
         // Le document d'origine est fermé, ou l'objet n'y est plus : le contenu s'enregistre comme un fichier
+        if (!child->path().isEmpty()) { // il a déjà le sien
+            child->setSmartParent(nullptr, 0);
+            return true;
+        }
         QMessageBox::information(this, tr("Imagine"), tr("L'objet dynamique d'origine n'existe plus : enregistrez ce contenu dans un fichier."));
         child->setSmartParent(nullptr, 0);
         return saveAs(canvas, failure);
     }
+    if (!child->path().isEmpty()) return true; // son propre fichier reste à écrire (PhotoCraft #27790)
     child->markSaved({}); // le contenu reste sans fichier, mais n'est plus à enregistrer
     statusBar()->showMessage(tr("Objet dynamique mis à jour."), 6000);
     return true;

@@ -2684,7 +2684,12 @@ QWidget* OptionsBar::pathSelectPage()
     auto* w = new QWidget;
     QHBoxLayout* l = row(w);
     l->addWidget(new QLabel(tr("Sélection :")));
-    l->addWidget(fixedCombo({tr("Calques actifs"), tr("Tous les calques")}));
+    auto* layers = new QComboBox;
+    layers->setObjectName(QStringLiteral("pathSelectLayers"));
+    layers->addItems({tr("Calques actifs"), tr("Tous les calques")});
+    connect(layers, &QComboBox::activated, this, [this](int i) { tools_->pathAllLayers = i == 1; });
+    styleSyncs_.push_back([this, layers] { layers->setCurrentIndex(tools_->pathAllLayers ? 1 : 0); });
+    l->addWidget(layers);
     l->addWidget(pathOpButton());
     pathAlignButtons(l);
     QFormLayout* form = nullptr;
@@ -2859,7 +2864,7 @@ QWidget* OptionsBar::cropPage()
                     warning = cropFieldWarning(valid, low, high, resolution ? QStringLiteral(" ") + cropUnit_->currentText() : QString());
             }
             syncCrop();
-            if (!before.samePreset(c)) emit cropRefitRequested();
+            if (cropSelection_ || !before.samePreset(c)) emit cropRefitRequested();
             if (!warning.isEmpty()) {
                 QMessageBox box(QMessageBox::Warning, QStringLiteral("Imagine"), warning, QMessageBox::Ok, this);
                 box.setObjectName(QStringLiteral("cropFieldWarning"));
@@ -3049,7 +3054,7 @@ void OptionsBar::syncCrop()
     const QList<QStringList> saved = cropUserPresets();
     cropPreset_->clear();
     const auto line = [&](const QString& text, int id) { cropPreset_->addItem(text, id); };
-    const bool selection = cropSelection_ && c.ratio == CropSettings::Free;
+    const bool selection = cropSelection_;
     if (selection) line(tr("Sélection"), 51);
     line(tr("Proportions"), 0);
     line(tr("L x H x Résolution"), 50);
@@ -3071,10 +3076,11 @@ void OptionsBar::syncCrop()
         if (c.samePreset(p)) chosen = 100 + static_cast<int>(i);
     }
     cropPreset_->setCurrentIndex(cropPreset_->findData(selection ? 51 : chosen));
-    const bool sized = c.ratio == CropSettings::Size;
+    const bool sized = !selection && c.ratio == CropSettings::Size;
     const auto number = [](double v) { return v > 0 ? QString::number(v, 'g', 9) : QString(); };
     QSizeF sides(c.sideWidth, c.sideHeight);
     if (c.ratio == CropSettings::Original && cropDocument) sides = cropDocument().first;
+    if (selection && (c.ratio != CropSettings::Free || (sides.width() > 0 && sides.height() > 0))) sides = {}; // la proportion gardée ne vaut pas pour elle
     cropWidth_->setText(sized ? CropSettings::lengthText(c.width) : number(sides.width()));
     cropHeight_->setText(sized ? CropSettings::lengthText(c.height) : number(sides.height()));
     cropResolution_->setText(number(c.resolution));

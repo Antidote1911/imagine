@@ -1314,6 +1314,16 @@ void ToolState::showText(const img::TextContent& t, size_t from, size_t to, cons
     textIsDefault = false;
 }
 
+void ToolState::resetNextCharacters()
+{
+    const float size = textDefault.size;
+    const std::string language = textDefault.language;
+    textDefault.takeCharacter(startText());
+    textDefault.size = size;
+    textDefault.language = language;
+    showTextDefaults(size);
+}
+
 void ToolState::showTextDefaults(float size)
 {
     text = textDefault;

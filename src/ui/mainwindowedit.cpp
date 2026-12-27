@@ -693,7 +693,12 @@ void MainWindow::pathAction(PathsPanel::Action action, bool dialog, const std::v
         break;
     }
     case A::Fill: {
-        if (!s->pathAt(index) || !canPaint(s)) return;
+        if (!s->pathAt(index)) return;
+        if (s->severalToFill()) { // un seul calque recevrait la couleur (PhotoCraft #29258)
+            QMessageBox::information(this, tr("Imagine"), tr("Impossible de remplir le tracé : plusieurs calques sont sélectionnés. Sélectionnez un seul calque."));
+            return;
+        }
+        if (!canPaint(s)) return;
         PathFillChoice c;
         const img::ColorMode kind = s->doc().color.format.mode;
         const bool hard = !s->grayTarget() && (kind == img::ColorMode::Indexed || kind == img::ColorMode::Bitmap);
@@ -703,6 +708,10 @@ void MainWindow::pathAction(PathsPanel::Action action, bool dialog, const std::v
                                                               .forced = !s->grayTarget() && layer && layer->transparencyLocked(), .subpath = subs.size() == 1});
             if (!chosen) return;
             c = *chosen;
+        }
+        if (const QString why = s->fillPathRefusal(index, c.feather, subs); !why.isEmpty()) {
+            QMessageBox::information(this, tr("Imagine"), why);
+            return;
         }
         QColor color = tools_.foreground;
         const img::Pattern* pattern = nullptr;
@@ -765,6 +774,10 @@ void MainWindow::pathAction(PathsPanel::Action action, bool dialog, const std::v
             const auto chosen = askPathStroke(this, pathStroke_, tools_.tool == Tool::PathSelection && subs.size() == 1);
             if (!chosen) return;
             c = pathStroke_ = *chosen;
+        }
+        if (const QString why = s->grayTarget() ? QString() : CanvasWidget::strokePathRefusal(c.tool, s->doc().color.format); !why.isEmpty()) {
+            QMessageBox::information(this, tr("Imagine"), why);
+            return;
         }
         // Sans point source, la raison et le geste qui le pose, au lieu de rien (PhotoCraft #29338)
         const bool cloning = c.tool == Tool::CloneStamp || (c.tool == Tool::Healing && !tools_.heal.usePattern);

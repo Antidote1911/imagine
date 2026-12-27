@@ -880,8 +880,8 @@ void CanvasWidget::pastePlainText()
 }
 
 // Coller les attributs de texte : le style du premier caractère copié va aux caractères sélectionnés, le texte ne change
-// pas (PhotoCraft #19578). Proposé dès que le presse-papiers porte du texte ; sans sélection, ou d'une autre application, rien
-// ne change (#28245)
+// pas (PhotoCraft #19578). Proposé dès que le presse-papiers porte du texte ; sans sélection, ce style attend les
+// caractères tapés ensuite (#28247) ; d'une autre application, rien ne change (#28245)
 bool CanvasWidget::canPasteTextAttributes() const
 {
     const QMimeData* data = QApplication::clipboard()->mimeData();
@@ -891,7 +891,7 @@ bool CanvasWidget::canPasteTextAttributes() const
 void CanvasWidget::pasteTextAttributes()
 {
     const QMimeData* data = QApplication::clipboard()->mimeData();
-    if (!text_ || text_->caret == text_->anchor || !data || !data->hasFormat(kTextMime)) return;
+    if (!text_ || !data || !data->hasFormat(kTextMime)) return;
     const QByteArray blob = data->data(kTextMime), sheets = data->data(kTextStylesMime);
     const auto part = img::decodeText(reinterpret_cast<const uint8_t*>(blob.constData()), static_cast<size_t>(blob.size()));
     if (!part) return;
@@ -899,6 +899,15 @@ void CanvasWidget::pasteTextAttributes()
         session_->addTextStyles(*used);
     img::CharStyle source = part->styleAt(0);
     source.alternate.reset(); // celle de son seul caractère
+    if (text_->caret == text_->anchor) {
+        const auto scale = static_cast<float>(part->shownScale()); // le style en attente porte les tailles montrées
+        source.size *= scale;
+        source.leading *= scale;
+        text_->pending.reset();
+        setPendingStyle(img::CharPatch::all(source));
+        showTextOptions();
+        return;
+    }
     const size_t steps = text_->undo.size();
     editText([&source](img::TextContent& t, size_t from, size_t to) {
         if (from < to) t.restyle(from, to, [&source](img::CharStyle& st) { st = source; });
@@ -1265,14 +1274,15 @@ void CanvasWidget::applyTextOptions(const QString& label)
         std::optional<P> pending;
         if (from == to && !t.text.empty()) {
             P typed = change;
-            typed.fields &= P::Family | P::FontStyle;
+            typed.fields &= P::Family | P::FontStyle | P::Size;
             typed.styles = 0, typed.openType = typed.stylisticSets = 0;
             if (!(typed.fields & P::FontStyle)) typed.axes.clear();
             if (typed.fields) {
-                // La police choisie au point d'insertion : aux seuls caractères tapés ensuite
+                // La police et le corps choisis au point d'insertion : aux seuls caractères tapés ensuite (PhotoCraft #34075)
                 pending = typed;
                 tools_->textShown.family = tools_->text.family;
                 tools_->textShown.style = tools_->text.style;
+                if (typed.fields & P::Size) tools_->textShown.size = tools_->text.size;
             }
             if (change.fields & P::Kern) { // le crénage : à la paire du point d'insertion
                 if (text_->caret > 0)
@@ -1434,6 +1444,8 @@ bool CanvasWidget::textStyleKey(QKeyEvent* e)
         uint8_t bit = 0;
         switch (e->key()) {
         case Qt::Key_K: bit = S::AllCaps; break;
+        case Qt::Key_H: bit = S::SmallCaps; break; // PhotoCraft #28587
+        case Qt::Key_Plus: case Qt::Key_Equal: bit = S::Superscript; break;
         case Qt::Key_U: bit = S::Underline; break;
         case Qt::Key_B: bit = S::FauxBold; break;
         case Qt::Key_I: bit = S::FauxItalic; break;
@@ -1450,6 +1462,10 @@ bool CanvasWidget::textStyleKey(QKeyEvent* e)
                 t.restyle(a, b, [&](S& c) { c.style = face; });
             });
         else toggleTextStyle(bit);
+        return true;
+    }
+    if (m == (Qt::ControlModifier | Qt::AltModifier | Qt::ShiftModifier) && (e->key() == Qt::Key_Plus || e->key() == Qt::Key_Equal)) {
+        bare ? pendTextStyle(S::Subscript) : toggleTextStyle(S::Subscript);
         return true;
     }
     if (m == (Qt::ControlModifier | Qt::AltModifier | Qt::ShiftModifier) && e->key() == Qt::Key_H) {
@@ -1543,6 +1559,13 @@ std::string CanvasWidget::realStyleFor(bool bold) const
     return toggledFontStyle(QFontDatabase::styles(family), c.style, bold);
 }
 
+// Le style que celui-ci remplace : Capitales et Petites capitales, Exposant et Indice (PhotoCraft #28587)
+static uint8_t rivalStyle(uint8_t bit)
+{
+    using S = img::CharStyle;
+    return bit == S::AllCaps ? S::SmallCaps : bit == S::SmallCaps ? S::AllCaps : bit == S::Superscript ? S::Subscript : bit == S::Subscript ? S::Superscript : 0;
+}
+
 // Au point d'insertion : le style s'inverse pour les seuls caractères tapés ensuite (PhotoCraft #28585)
 void CanvasWidget::pendTextStyle(uint8_t bit)
 {
@@ -1552,7 +1575,7 @@ void CanvasWidget::pendTextStyle(uint8_t bit)
     S now = inherited;
     if (const img::CharPatch* p = pendingStyle()) p->apply(now, scale);
     img::CharPatch change;
-    change.styles = bit == S::AllCaps ? S::AllCaps | S::SmallCaps : bit;
+    change.styles = bit | rivalStyle(bit);
     change.value.styles = now.styles & bit ? 0 : bit;
     setPendingStyle(change);
     S next = inherited;
@@ -1571,7 +1594,7 @@ void CanvasWidget::toggleTextStyle(uint8_t bit)
             if (r.start > from && r.start < to) all = all && (r.style.styles & bit);
         tools_->textDefault.styles = static_cast<uint8_t>(all ? tools_->textDefault.styles & ~bit : tools_->textDefault.styles | bit); // et pour le prochain texte (#26425)
         t.restyle(from, to, [&](img::CharStyle& c) {
-            if (bit == img::CharStyle::AllCaps) c.styles &= static_cast<uint8_t>(~img::CharStyle::SmallCaps);
+            c.styles &= static_cast<uint8_t>(~rivalStyle(bit));
             c.styles = static_cast<uint8_t>(all ? c.styles & ~bit : c.styles | bit);
         });
     });

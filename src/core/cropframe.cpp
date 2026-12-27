@@ -154,12 +154,12 @@ CropFrame turnedCrop(const CropFrame& f, PointD from, PointD to, double step)
     return out;
 }
 
-CropFrame cropAtRatio(const CropFrame& f, double ratio)
+CropFrame cropAtRatio(const CropFrame& f, double ratio, bool keepWidth)
 {
     const double w0 = f.width(), h0 = f.height();
     if (!(ratio > 0) || !std::isfinite(ratio) || w0 <= 0 || h0 <= 0 || std::abs(w0 / h0 / ratio - 1) < 1e-12) return f;
     const PointD c = f.center();
-    const bool wide = w0 / h0 > ratio;
+    const bool wide = !keepWidth && w0 / h0 > ratio;
     const double w = wide ? h0 * ratio : w0, h = wide ? h0 : w0 / ratio;
     return {c.x - w / 2, c.y - h / 2, c.x + w / 2, c.y + h / 2, f.angle};
 }

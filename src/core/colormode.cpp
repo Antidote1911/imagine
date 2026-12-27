@@ -738,6 +738,10 @@ bool convertToIndexed(Document& doc, const IndexedOptions& o, const std::string&
     // d'avant (PhotoCraft #27172). Uniforme garde son ordre là où il n'a pas été mesuré
     if (o.palette == PaletteKind::Web || (o.palette == PaletteKind::Uniform && o.colors >= 8 && !clear))
         whiteFirst(std::span(pal).first(transparent >= 0 ? static_cast<size_t>(transparent) : pal.size()), entries);
+    // Les couleurs imposées ouvrent la table d'une palette calculée, du blanc au noir elles aussi (PhotoCraft #29055)
+    const bool computed = o.palette == PaletteKind::Exact || o.palette == PaletteKind::Perceptual || o.palette == PaletteKind::Selective || o.palette == PaletteKind::Adaptive;
+    if (computed && (o.forced == ForcedColors::Primaries || o.forced == ForcedColors::Web))
+        if (const size_t head = o.forced == ForcedColors::Web ? 216 : 8; pal.size() >= head) whiteFirst(std::span(pal).first(head), entries);
     singleLayer(doc, ColorMode::Indexed, px, transparent >= 0 ? index : background, transparent < 0);
     if (rgb) doc.color.setProfile(rgb);
     if (transparent >= 0 && o.palette == PaletteKind::Exact) doc.layer(0).locks = kIndexLocks;

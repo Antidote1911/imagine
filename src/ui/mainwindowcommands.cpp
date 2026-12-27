@@ -939,6 +939,9 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
         {QStringLiteral("edit.pasteSpecial.pasteWithoutFormatting"), {[this] {
              if (CanvasWidget* c = currentCanvas(); c && c->isEditingText()) c->pastePlainText();
          }}},
+        {QStringLiteral("type.pasteTextAttributes"), {[this] { // PhotoCraft #29697
+             if (CanvasWidget* c = currentCanvas(); c && c->canPasteTextAttributes() && !c->isTypingMask()) c->pasteTextAttributes(), c->setFocus();
+         }}},
         {QStringLiteral("edit.pasteSpecial.pasteInto"), {[this] { paste(false, 1); }}},
         {QStringLiteral("edit.pasteSpecial.pasteOutside"), {[this] { paste(false, -1); }}},
         {QStringLiteral("edit.clear"), {[this] {
@@ -1077,11 +1080,11 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
              const auto name = askShapeName(this, ShapeLibrary::instance().nextName());
              if (name) ShapeLibrary::instance().add({name->toStdString(), path});
          }}},
-        {QStringLiteral("image.imageRotation.180"), {[this] { if (Session* s = idleSession()) s->turn(img::Turn::Rotate180); }}},
-        {QStringLiteral("image.imageRotation.90cw"), {[this] { if (Session* s = idleSession()) s->turn(img::Turn::Rotate90Cw); }}},
-        {QStringLiteral("image.imageRotation.90ccw"), {[this] { if (Session* s = idleSession()) s->turn(img::Turn::Rotate90Ccw); }}},
-        {QStringLiteral("image.imageRotation.flipCanvasHorizontal"), {[this] { if (Session* s = idleSession()) s->turn(img::Turn::FlipHorizontal); }}},
-        {QStringLiteral("image.imageRotation.flipCanvasVertical"), {[this] { if (Session* s = idleSession()) s->turn(img::Turn::FlipVertical); }}},
+        {QStringLiteral("image.imageRotation.180"), {[this] { if (Session* s = sessionToTurn()) s->turn(img::Turn::Rotate180); }}},
+        {QStringLiteral("image.imageRotation.90cw"), {[this] { if (Session* s = sessionToTurn()) s->turn(img::Turn::Rotate90Cw); }}},
+        {QStringLiteral("image.imageRotation.90ccw"), {[this] { if (Session* s = sessionToTurn()) s->turn(img::Turn::Rotate90Ccw); }}},
+        {QStringLiteral("image.imageRotation.flipCanvasHorizontal"), {[this] { if (Session* s = sessionToTurn()) s->turn(img::Turn::FlipHorizontal); }}},
+        {QStringLiteral("image.imageRotation.flipCanvasVertical"), {[this] { if (Session* s = sessionToTurn()) s->turn(img::Turn::FlipVertical); }}},
         {QStringLiteral("edit.transform.rotate180"), {[this] { turnLayerOrBox(img::Turn::Rotate180); }}},
         {QStringLiteral("edit.transform.rotate90Cw"), {[this] { turnLayerOrBox(img::Turn::Rotate90Cw); }}},
         {QStringLiteral("edit.transform.rotate90Ccw"), {[this] { turnLayerOrBox(img::Turn::Rotate90Ccw); }}},
@@ -1322,7 +1325,12 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
         {QStringLiteral("layer.videoLayers.deleteFrame"), {[this] { videoCommand(tr("Supprimer l'image"), img::VideoCommand::Delete); }}},
         {QStringLiteral("layer.videoLayers.replaceFootage"), {[this] { replaceFootage(); }}},
         {QStringLiteral("layer.videoLayers.interpretFootage"), {[this] { interpretFootageDialog(); }}},
-        {QStringLiteral("layer.videoLayers.showAlteredVideo"), {[this] { videoCommand(tr("Afficher la vidéo modifiée"), img::VideoCommand::ShowAltered); }}},
+        {QStringLiteral("layer.videoLayers.showAlteredVideo"), {[this] {
+             const Session* s = currentSession();
+             const img::Layer* l = s ? s->doc().activeLayer() : nullptr;
+             const bool shown = l && img::isVideo(*l) && l->video->showAltered;
+             videoCommand(shown ? tr("Masquer la vidéo modifiée") : tr("Afficher la vidéo modifiée"), img::VideoCommand::ShowAltered);
+         }}},
         {QStringLiteral("layer.videoLayers.restoreFrame"), {[this] { videoCommand(tr("Restaurer l'image"), img::VideoCommand::Restore); }}},
         {QStringLiteral("layer.videoLayers.restoreAllFrames"), {[this] { videoCommand(tr("Restaurer toutes les images"), img::VideoCommand::RestoreAll); }}},
         {QStringLiteral("layer.videoLayers.reloadFrame"), {[this] { reloadVideoFrame(); }}},
@@ -1474,7 +1482,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
         {QStringLiteral("layer.arrange.reverse"), {onSession(&Session::reverseLayers)}},
         {QStringLiteral("layer.delete.hiddenLayers"), {[this] {
              Session* s = idleSession();
-             if (!s || !s->hasHiddenLayers()) return;
+             if (!s || !s->canRemoveHiddenLayers()) return;
              // Photoshop demande confirmation
              if (QMessageBox::question(this, tr("Imagine"), tr("Supprimer les calques masqués ?"), QMessageBox::Yes | QMessageBox::No) != QMessageBox::Yes) return;
              s->removeHiddenLayers();

@@ -88,6 +88,7 @@ Edit	Copy		edit.copy
 Edit	Copy Merged	Ctrl+Shift+C	edit.copyMerged
 Edit	Paste		edit.paste
 Edit/Paste Special	Paste without Formatting		edit.pasteSpecial.pasteWithoutFormatting
+Edit/Paste Special	Paste Text Attributes		type.pasteTextAttributes
 Edit/Paste Special	Paste in Place	Ctrl+Shift+V	edit.pasteSpecial.pasteInPlace
 Edit/Paste Special	Paste Into	Ctrl+Alt+Shift+V	edit.pasteSpecial.pasteInto
 Edit/Paste Special	Paste Outside		edit.pasteSpecial.pasteOutside

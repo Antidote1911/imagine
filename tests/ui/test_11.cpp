@@ -613,18 +613,19 @@ private slots:
         s->selectMask(img::Mask::rect(400, 300, {60, 70, 200, 120}), QStringLiteral("Sélection"));
         check("200", "120");
         emit presets->activated(presets->findText(QStringLiteral("5 : 7")));
-        QVERIFY(!c->cropPending());
+        QVERIFY(c->cropPending()); // choisie sur une sélection, la proportion commence le recadrage (PhotoCraft #27222)
         check("86", "120");
         w.setRulerUnit(1);
         check("0.860", "1.200"); // arrondi au pixel avant la conversion en pouces
         w.setRulerUnit(0);
+        c->cancelCrop();
         w.setTool(Tool::Brush);
         check("200", "120");
         s->setRuler(img::Document::RulerLine{20, 50, 80, 35});
         w.setTool(Tool::Ruler);
         check("60", "-15");
         w.setTool(Tool::Crop);
-        check("86", "120");
+        check("200", "120");
         reset->click();
         check("200", "120");
         s->deselect();
@@ -722,9 +723,13 @@ private slots:
         QVERIFY(c->cropPending() && live());
         drag({120, 110}, {240, 180});
         QVERIFY(c->cropDrawn() && grey());
+        const img::CropFrame drawn = c->cropFrame();
         crop.height = {200, 0};
         c->refitCrop();
         QVERIFY(grey());
+        // Un cadre dessiné garde sa largeur, la hauteur suit (PhotoCraft #32932)
+        QCOMPARE(c->cropFrame().width(), drawn.width());
+        QCOMPARE(c->cropFrame().height(), drawn.width());
         QVERIFY(c->stepCrop(-1) && grey());
         QVERIFY(c->stepCrop(-1) && c->cropPending() && live());
         QVERIFY(c->stepCrop(1) && grey());
@@ -793,6 +798,17 @@ private slots:
         emit bar->activated(square);
         QCOMPARE(bar->findText(selection), -1);
         QCOMPARE(c->cropRect(), QRect(50, 40, 60, 60));
+        QVERIFY(c->cropPending());
+        // La proportion gardée ne touche pas le cadre de la sélection ; la choisir de nouveau l'y ajuste (PhotoCraft #27222)
+        c->cancelCrop();
+        w.setTool(Tool::Brush);
+        w.setTool(Tool::Crop);
+        QVERIFY(!c->cropPending());
+        QCOMPARE(c->cropRect(), QRect(30, 40, 100, 60));
+        QCOMPARE(bar->currentText(), selection);
+        emit bar->activated(bar->findText(QStringLiteral("1 : 1 (carré)")));
+        QCOMPARE(c->cropRect(), QRect(50, 40, 60, 60));
+        c->cancelCrop();
         emit bar->activated(bar->findText(QStringLiteral("Proportions")));
         QCOMPARE(bar->currentText(), selection);
         s->deselect();
@@ -3505,6 +3521,7 @@ private slots:
             const std::vector<float> before = read();
             for (size_t i = 0; i < px.size(); ++i) QVERIFY(std::abs(before[i] - px[i]) < 1e-4f); // toutes les couches sont la cible, noir du CMJN compris
             for (const Filter& f : filters) {
+                if (m.mode == ColorMode::Cmyk && QLatin1String(f.id) == QLatin1String("filter.video.deInterlace")) continue; // refusé (PhotoCraft #28024)
                 // La sélection laisse la gauche telle quelle
                 if (QLatin1String(f.id) == QLatin1String("filter.stylize.emboss")) s->doc().setSelection(img::Mask::rect(W, H, {8, 0, W - 8, H}));
                 const int state = s->history().index();

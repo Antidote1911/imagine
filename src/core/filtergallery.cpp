@@ -3103,6 +3103,12 @@ double smallestScale(const std::vector<Effect>& effects)
     return smallest;
 }
 
+// Jusqu'où Contour accentué et Contour lumineux portent un pixel dans un autre
+static int edgesSpread(const Effect& e)
+{
+    return toInt(std::round(e.get("smoothness"))) / 2 + (toInt(std::round(e.get("edgeWidth"))) + 1) / 2;
+}
+
 int reach(const std::vector<Effect>& effects)
 {
     long total = 0;
@@ -3167,8 +3173,8 @@ int reach(const std::vector<Effect>& effects)
         case Stamp: r = 2 * stampRadius + stampRankRadius + 2 * (toInt(std::round(g("smoothness"))) / 2); break;
         case TornEdges: r = gs(1.0f); break;
         case WaterPaper: r = 2 * toInt(fiberLength(e) / 6) + 2; break;
-        case AccentedEdges:
-        case GlowingEdges: r = toInt(std::round(g("smoothness"))) / 2 + (toInt(std::round(g("edgeWidth"))) + 1) / 2; break;
+        case AccentedEdges: r = edgesSpread(e); break;
+        case GlowingEdges: r = 2 * edgesSpread(e); break; // un pixel transparent prend sa couleur jusqu'à une portée plus loin
         case Patchwork: r = patchSize(e) + 2 * (patchSize(e) / 6); break;
         case StainedGlass: r = toInt(std::ceil(glassCell(e) * e.scale * 2.5f)) + 2; break;
         default: break;
@@ -3193,7 +3199,51 @@ Px grainContrast(Px p, float co)
     return map(p, [&](float v) { return v / m * target; });
 }
 
-void applyEffect(const Effect& e, Win& win, const Rect& bounds, SampleType sample)
+// Donne à chaque pixel transparent, à moins de rings d'un pixel visible, la couleur moyenne de ses voisins déjà connus, anneau par
+// anneau : la couleur gardée sous la transparence ne fait pas de contour (PhotoCraft #28832)
+void bleedIntoHidden(Pixels& c, const std::vector<uint8_t>& hidden, int w, int h, int rings)
+{
+    if (std::ranges::find(hidden, 1) == hidden.end()) return;
+    std::vector<uint8_t> state(hidden.size()); // 0 : inconnu, 1 : connu, 2 : dans l'anneau en cours
+    for (size_t i = 0; i < state.size(); ++i) {
+        state[i] = !hidden[i];
+        if (hidden[i]) c[i] = {0, 0, 0};
+    }
+    const auto near = [&](size_t i, const auto& each) {
+        const int x = static_cast<int>(i % static_cast<size_t>(w)), y = static_cast<int>(i / static_cast<size_t>(w));
+        for (int ny = std::max(y - 1, 0); ny <= std::min(y + 1, h - 1); ++ny)
+            for (int nx = std::max(x - 1, 0); nx <= std::min(x + 1, w - 1); ++nx) each(static_cast<size_t>(ny) * static_cast<size_t>(w) + static_cast<size_t>(nx));
+    };
+    std::vector<size_t> ring, next;
+    const auto reachFrom = [&](size_t i) {
+        near(i, [&](size_t j) {
+            if (state[j] == 0) state[j] = 2, next.push_back(j);
+        });
+    };
+    for (size_t i = 0; i < hidden.size(); ++i)
+        if (!hidden[i]) reachFrom(i);
+    std::vector<Px> colors;
+    for (int r = 0; r < rings && !next.empty(); ++r) {
+        ring.swap(next);
+        next.clear();
+        std::ranges::sort(ring); // l'ordre de l'image, pour des sommes qui ne dépendent pas du chemin
+        colors.assign(ring.size(), {});
+        for (size_t k = 0; k < ring.size(); ++k) {
+            Px sum{0, 0, 0};
+            float n = 0;
+            near(ring[k], [&](size_t j) {
+                if (state[j] != 1) return;
+                for (size_t q = 0; q < 3; ++q) sum[q] += c[j][q];
+                ++n;
+            });
+            colors[k] = map(sum, [n](float v) { return v / n; });
+        }
+        for (size_t k = 0; k < ring.size(); ++k) c[ring[k]] = colors[k], state[ring[k]] = 1;
+        for (size_t i : ring) reachFrom(i);
+    }
+}
+
+void applyEffect(const Effect& e, Win& win, const std::vector<uint8_t>& hidden, const Rect& bounds, SampleType sample)
 {
     const auto g = [&](const char* k) { return e.get(k); };
     const int w = win.w, h = win.h;
@@ -3243,8 +3293,11 @@ void applyEffect(const Effect& e, Win& win, const Rect& bounds, SampleType sampl
         else paintStrokes(win, e);
         break;
     // ---- Contours
-    case AccentedEdges:
-    case GlowingEdges: galleryEdges(win, e); break;
+    case GlowingEdges:
+        bleedIntoHidden(win.c, hidden, w, h, edgesSpread(e));
+        galleryEdges(win, e);
+        break;
+    case AccentedEdges: galleryEdges(win, e); break;
     case AngledStrokes: angledStrokes(win, e); break;
     case Crosshatch: crosshatch(win, e); break;
     case DarkStrokes: darkStrokes(win, e); break;
@@ -3411,9 +3464,11 @@ void apply(const std::vector<Effect>& effects, FloatImage& px, int w, int h, int
     if (std::none_of(effects.begin(), effects.end(), [](const Effect& e) { return e.visible; })) return;
     Win win{x0, y0, w, h, Pixels(static_cast<size_t>(w) * static_cast<size_t>(h))};
     each(win, [&](size_t i, int, int) { win.c[i] = {px[4 * i], px[4 * i + 1], px[4 * i + 2]}; });
+    std::vector<uint8_t> hidden(win.c.size());
+    for (size_t i = 0; i < hidden.size(); ++i) hidden[i] = px[4 * i + 3] <= 0;
     for (const Effect& e : effects) {
         cancellationPoint();
-        if (e.visible) applyEffect(e, win, bounds, sample);
+        if (e.visible) applyEffect(e, win, hidden, bounds, sample);
     }
     each(win, [&](size_t i, int, int) {
         for (size_t c = 0; c < 3; ++c) px[4 * i + c] = std::isfinite(win.c[i][c]) ? clamp01(win.c[i][c]) : 0.0f;

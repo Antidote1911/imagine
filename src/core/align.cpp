@@ -63,12 +63,12 @@ std::vector<std::pair<int, Rect>> items(const Document& doc, const std::vector<i
 }
 
 // Refus : un calque choisi à la position verrouillée (l'arrière-plan participe), sauf avec une sélection
-std::optional<std::string> positionLocked(const Document& doc, const std::vector<int>& layers)
+std::optional<std::string> positionLocked(const Document& doc, const std::vector<int>& layers, int locks = LockPosition | LockAll)
 {
     if (doc.hasSelection()) return std::nullopt;
     for (int i : layers) {
         const Layer& l = doc.layer(i);
-        if ((l.allLocks() & (LockPosition | LockAll)) && !l.background) return img::arg(img::translate("core", "Le calque « %1 » est verrouillé."), l.name);
+        if ((l.allLocks() & locks) && !l.background) return img::arg(img::translate("core", "Le calque « %1 » est verrouillé."), l.name);
     }
     return std::nullopt;
 }
@@ -119,6 +119,19 @@ Distribution distribution(const Document& doc, const std::vector<int>& chosen)
         std::ranges::sort(d.layers); // à égalité, l'ordre de la pile
     }
     return d;
+}
+
+// Sans les calques d'un groupe lui aussi choisi, qui les emporte (PhotoCraft #30481)
+std::vector<int> outermost(const Document& doc, const std::vector<int>& layers)
+{
+    const std::unordered_set<int> all(layers.begin(), layers.end());
+    std::vector<int> out;
+    for (int i : layers) {
+        int g = doc.parentOf(i);
+        while (g >= 0 && !all.contains(g)) g = doc.parentOf(g);
+        if (g < 0) out.push_back(i);
+    }
+    return out;
 }
 
 using Move = std::tuple<int, int, int>;
@@ -193,19 +206,15 @@ bool canDistributeLayers(const Document& doc, const std::vector<int>& layers)
 {
     const Distribution d = distribution(doc, layers);
     if (d.layers.size() < 3) return false;
-    for (int i : d.layers) {
-        const Layer& l = doc.layer(i);
-        if (l.background) return false;
-        // « Tout verrouiller » laisse le menu actif, la commande signale le refus.
-        if (d.join && l.link && d.links.at(l.link).size() > 1 && (l.allLocks() & LockPosition)) return false;
-    }
-    return true;
+    if (std::ranges::any_of(d.layers, [&](int i) { return doc.layer(i).background; })) return false;
+    // « Tout verrouiller » laisse le menu actif, la commande signale le refus.
+    return !positionLocked(doc, outermost(doc, d.layers), LockPosition);
 }
 
 AlignResult distributeLayers(Document& doc, const std::vector<int>& layers, int kind)
 {
     const Distribution d = distribution(doc, layers);
-    if (const auto refusal = positionLocked(doc, d.layers)) return {false, *refusal, 0};
+    if (const auto refusal = positionLocked(doc, outermost(doc, d.layers))) return {false, *refusal, 0};
     auto list = items(doc, d.layers);
     if (list.size() < 3) return {false, img::translate("core", "La répartition demande au moins trois calques avec un contenu."), 0};
     const size_t n = list.size();

@@ -153,6 +153,7 @@ and the state you reached.
 | Ctrl (typing) | move or transform the box |
 | Alt + drag down and to the right (Type or Type Mask) | specify the paragraph box dimensions before typing |
 | Ctrl+Backspace, Ctrl+H, Ctrl+Alt+V (typing) | delete the next character (several in a row are undone in one step), hide or show the highlight, paste type attributes |
+| Ctrl+Shift+H, Ctrl+Shift++, Ctrl+Alt+Shift++ (typing) | small caps, superscript, subscript |
 | Esc (Count tool, button held) | cancel the marker being placed or moved |
 | Assign in Keyboard Shortcuts › Type | toggle point/paragraph text |
 | Arrows, Shift + arrows (Path Selection) | move selected components by 1 or 10 px |

@@ -798,6 +798,59 @@ std::vector<float> seamlessClone(int w, int h, int ch, const std::vector<float>&
     return out;
 }
 
+std::vector<float> seamlessCloneTrimmed(int w, int h, int ch, const std::vector<float>& src, const std::vector<float>& dst, const std::vector<uint8_t>& mask)
+{
+    // Un pixel du bord n'est plus cru quand son écart dépasse ce plancher et trois fois l'écart médian
+    constexpr float kFloor = 0.1f, kFactor = 3.0f;
+    const size_t n = static_cast<size_t>(w) * static_cast<size_t>(h), sw = static_cast<size_t>(w), sc = static_cast<size_t>(ch);
+    const auto near = [&](size_t i, const auto& each) {
+        const size_t x = i % sw, y = i / sw;
+        if (x > 0) each(i - 1);
+        if (x + 1 < sw) each(i + 1);
+        if (y > 0) each(i - sw);
+        if (y + 1 < static_cast<size_t>(h)) each(i + sw);
+    };
+    const auto mismatch = [&](size_t i) {
+        float m = 0;
+        for (size_t c = 0; c < sc; ++c) m = std::max(m, std::abs(dst[i * sc + c] - src[i * sc + c]));
+        return m;
+    };
+    std::vector<size_t> boundary, queue;
+    std::vector<float> sorted;
+    for (size_t i = 0; i < n; ++i) {
+        if (mask[i]) continue;
+        bool touches = false;
+        near(i, [&](size_t j) { touches = touches || mask[j]; });
+        if (touches) boundary.push_back(i), sorted.push_back(mismatch(i));
+    }
+    if (boundary.empty()) return seamlessClone(w, h, ch, src, dst, mask);
+    std::ranges::sort(sorted);
+    const float limit = std::max(sorted[sorted.size() / 2] * kFactor, kFloor);
+    std::vector<uint8_t> foreign(n);
+    for (size_t i : boundary)
+        if (mismatch(i) > limit) foreign[i] = 1, queue.push_back(i);
+    // Au-delà de la moitié du bord, rien ne distingue plus l'exception de la règle
+    if (queue.empty() || queue.size() * 2 > boundary.size()) return seamlessClone(w, h, ch, src, dst, mask);
+    while (!queue.empty()) { // toute la zone d'écart reliée à ces pixels
+        const size_t i = queue.back();
+        queue.pop_back();
+        near(i, [&](size_t j) {
+            if (!foreign[j] && mask[j] && mismatch(j) > limit) foreign[j] = 1, queue.push_back(j);
+        });
+    }
+    std::vector<float> patched = src; // et un pixel de plus autour
+    for (size_t i = 0; i < n; ++i) {
+        if (!foreign[i]) continue;
+        const int x = static_cast<int>(i % sw), y = static_cast<int>(i / sw);
+        for (int j = std::max(y - 1, 0); j <= std::min(y + 1, h - 1); ++j)
+            for (int k = std::max(x - 1, 0); k <= std::min(x + 1, w - 1); ++k) {
+                const size_t p = (static_cast<size_t>(j) * sw + static_cast<size_t>(k)) * sc;
+                std::copy_n(&dst[p], sc, &patched[p]);
+            }
+    }
+    return seamlessClone(w, h, ch, patched, dst, mask);
+}
+
 std::vector<float> membraneFill(int w, int h, int ch, const std::vector<float>& img, const std::vector<uint8_t>& hole)
 {
     const auto n = static_cast<size_t>(ch);
@@ -1617,7 +1670,9 @@ Rect spotHeal(Plane& layer, const Plane& before, const Plane& coverage, const Pi
             filled = contentAware();
         }
     }
-    const std::vector<float> healed = replace ? filled : seamlessClone(w, h, channels, filled, img, healMask);
+    // Proximité : la pièce peut déborder sur un autre fond, dont la couleur ne doit pas gagner la région (PhotoCraft #12585)
+    const auto clone = type == SpotType::ProximityMatch ? seamlessCloneTrimmed : seamlessClone;
+    const std::vector<float> healed = replace ? filled : clone(w, h, channels, filled, img, healMask);
     return applyCoverage(layer, before, win, healed, cov, keepAlpha, mode);
 }
 

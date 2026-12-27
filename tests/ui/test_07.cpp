@@ -77,6 +77,7 @@ private slots:
         row("Pinceau mélangeur", Tool::MixerBrush);
         row("Pinceau mélangeur lissé", Tool::MixerBrush, "lissé");
         row("Remplacement de couleur au stylet", Tool::ColorReplacement, "stylet");
+        row("Densité − au stylet", Tool::Dodge, "stylet"); // à la souris, le trait reste (PhotoCraft #33505)
         row("Densité +", Tool::Burn);
         row("Goutte d'eau au stylet", Tool::Blur, "stylet");
         row("Doigt", Tool::Smudge);
@@ -6553,9 +6554,9 @@ private slots:
         for (int x = 0; x < 100; x += 4) d.layer(inside).pixels.fillRect({x, 0, 2, 60}, {200, 190, 190, 255});
         s->commit(QStringLiteral("Bandes"));
         w.tools().foreground = Qt::blue;
-        for (const Tool tool : {Tool::Blur, Tool::CloneStamp, Tool::ColorReplacement}) {
+        for (const Tool tool : {Tool::Blur, Tool::Dodge, Tool::CloneStamp, Tool::ColorReplacement}) { // Densité − : #33505
             tip(tool);
-            w.tools().activeBrush().buildUp = tool != Tool::Blur;
+            w.tools().activeBrush().buildUp = tool != Tool::Blur && tool != Tool::Dodge;
             if (tool == Tool::CloneStamp) click(11, 10, Qt::AltModifier);
             const img::TileBuffer before = d.layer(inside).pixels;
             step = s->history().index();
@@ -6579,7 +6580,7 @@ private slots:
         // sélection gardent la sélection, sans état d'historique ; la Pipette la retire (#28387, #33338, #33022, #33060, #34073, #33502)
         s->selectAll();
         const int idle = s->history().index();
-        for (const Tool tool : {Tool::Move, Tool::ContentAwareMove, Tool::Pencil, Tool::Lasso, Tool::Dodge, Tool::RectMarquee, Tool::EllipseMarquee, Tool::SingleRowMarquee, Tool::SingleColumnMarquee}) {
+        for (const Tool tool : {Tool::Move, Tool::ContentAwareMove, Tool::Pencil, Tool::Lasso, Tool::Dodge, Tool::Blur, Tool::RectMarquee, Tool::EllipseMarquee, Tool::SingleRowMarquee, Tool::SingleColumnMarquee}) {
             w.setTool(tool);
             QTest::keyClick(canvas, Qt::Key_Escape);
             QVERIFY2(d.hasSelection(), qPrintable(QString::number(int(tool))));

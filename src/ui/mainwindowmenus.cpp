@@ -611,13 +611,15 @@ void MainWindow::createMenus()
                                     id == QLatin1String("edit.transform.toggleWarpGuides") ||
                                     // Rotations et symétries : elles changent la boîte ouverte (PhotoCraft)
                                     id == QLatin1String("edit.transform.rotate180") || id == QLatin1String("edit.transform.rotate90Cw") ||
-                                    id == QLatin1String("edit.transform.rotate90Ccw") || id.startsWith(QLatin1String("edit.transform.flip"));
+                                    id == QLatin1String("edit.transform.rotate90Ccw") || id.startsWith(QLatin1String("edit.transform.flip")) ||
+                                    // Rotation de l'image : sans effet, la boîte reste (PhotoCraft #30410)
+                                    id.startsWith(QLatin1String("image.imageRotation.")) || id == QLatin1String("image.rotation.arbitrary");
         const bool id_keeps_text = mixer || id.startsWith(QLatin1String("view.")) || id.startsWith(QLatin1String("type.antiAlias.")) || id.startsWith(QLatin1String("window.")) ||
                                    id.startsWith(QLatin1String("type.openType.")) || id.startsWith(QLatin1String("type.orientation.")) ||
                                    id == QLatin1String("type.saveDefaultTypeStyles") || id == QLatin1String("type.loadDefaultTypeStyles") ||
                                    id == QLatin1String("edit.findAndReplaceText") || id == QLatin1String("edit.checkSpelling") ||
                                    id == QLatin1String("type.pasteLoremIpsum") || id == QLatin1String("edit.paste") ||
-                                   id == QLatin1String("edit.pasteSpecial.pasteWithoutFormatting");
+                                   id == QLatin1String("edit.pasteSpecial.pasteWithoutFormatting") || id == QLatin1String("type.pasteTextAttributes");
         const bool recordable = actionRecordable(id);
         const bool undo = id == QLatin1String("edit.undo") || id == QLatin1String("history.stepBackward") ||
                           (legacyUndo_ && id == QLatin1String("edit.toggleLastState"));

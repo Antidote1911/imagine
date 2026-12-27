@@ -180,9 +180,10 @@ LensMap::LensMap(const LensCorrection& lc, Rect frame)
     k2_ = d ? prof.k2 : 0;
     p1_ = d ? prof.p1 : 0;
     p2_ = d ? prof.p2 : 0;
-    // Vert/magenta : le vert mis à l'échelle revient à mettre le rouge et le bleu à l'échelle inverse
-    caR_ = (lc.correctCa ? prof.caRed : 0) - lc.redCyan * 4e-5 + lc.greenMagenta * 4e-5;
-    caB_ = (lc.correctCa ? prof.caBlue : 0) - lc.blueYellow * 4e-5 + lc.greenMagenta * 4e-5;
+    // Une valeur positive réduit la couche nommée (PhotoCraft #30700). Vert/magenta : réduire le vert revient à agrandir le
+    // rouge et le bleu
+    caR_ = (lc.correctCa ? prof.caRed : 0) + lc.redCyan * 4e-5 - lc.greenMagenta * 4e-5;
+    caB_ = (lc.correctCa ? prof.caBlue : 0) + lc.blueYellow * 4e-5 - lc.greenMagenta * 4e-5;
     vig_ = lc.correctVignette ? prof.vignette : std::array<double, 3>{0, 0, 0};
     vigAmount_ = lc.vignetteAmount / 100;
     vigMid_ = std::clamp(lc.vignetteMidpoint, 0.0, 100.0) / 100;
@@ -243,9 +244,12 @@ double lensAutoScale(const LensCorrection& lc, Rect frame)
         const LensMap m(c, frame);
         // Chaque centre de pixel du bord doit lire au moins un demi-pixel dans le cadre
         const double x0 = frame.x + 0.5, y0 = frame.y + 0.5, x1 = frame.right() - 0.5, y1 = frame.bottom() - 0.5;
+        // Une frange réglée à la main peut tirer une couche en deçà du bord : les trois comptent alors
+        const bool fringe = lc.redCyan != 0 || lc.blueYellow != 0 || lc.greenMagenta != 0;
+        const auto within = [&](const std::array<double, 2>& p) { return p[0] >= x0 && p[0] <= x1 && p[1] >= y0 && p[1] <= y1; };
         const auto inside = [&](double x, double y) {
             const auto s = m.sample(x, y);
-            return s && s->p[0] >= x0 && s->p[0] <= x1 && s->p[1] >= y0 && s->p[1] <= y1;
+            return s && within(s->p) && (!fringe || (within(s->pr) && within(s->pb)));
         };
         for (int i = 0; i < frame.w; ++i)
             if (!inside(x0 + i, y0) || !inside(x0 + i, y1)) return false;

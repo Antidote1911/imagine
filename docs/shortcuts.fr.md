@@ -154,6 +154,7 @@ Ctrl+Z alterne entre l’état de départ et l’état atteint.
 | Ctrl (saisie d'un texte) | déplacer ou transformer le cadre |
 | Alt + glisser vers le bas à droite (Texte ou Masque de texte) | préciser les dimensions du cadre de paragraphe avant la saisie |
 | Ctrl + Retour arrière, Ctrl+H, Ctrl+Alt+V (saisie d'un texte) | supprimer le caractère suivant (plusieurs de suite s'annulent en une fois), cacher ou montrer la surbrillance, coller les attributs de texte |
+| Ctrl+Maj+H, Ctrl+Maj++, Ctrl+Alt+Maj++ (saisie d'un texte) | petites capitales, exposant, indice |
 | Échap (outil Compteur, bouton enfoncé) | annuler le repère en cours de pose ou de déplacement |
 | À attribuer dans Raccourcis clavier › Texte | basculer entre texte de point et texte de paragraphe |
 | Flèches, Maj + flèches (Sélection de tracé) | déplacer les composants choisis de 1 ou 10 px |

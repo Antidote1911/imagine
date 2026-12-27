@@ -41,8 +41,8 @@ CropFrame resizedCrop(const CropFrame& f, int part, double dx, double dy, double
 CropFrame drawnCrop(PointD a, PointD b, double ratio, bool square, bool centered);
 // Cadre tourné selon le mouvement du pointeur autour du centre ; step (15° avec Maj) accroche l'angle
 CropFrame turnedCrop(const CropFrame& f, PointD from, PointD to, double step);
-// Plus grand rectangle du ratio contenu dans le cadre, même centre
-CropFrame cropAtRatio(const CropFrame& f, double ratio);
+// Plus grand rectangle du ratio contenu dans le cadre, même centre ; keepWidth : la largeur reste, la hauteur suit
+CropFrame cropAtRatio(const CropFrame& f, double ratio, bool keepWidth = false);
 // Angle (-45 à 45°) du cadre qui met la ligne a–b à l'horizontale, ou à la verticale si elle en est plus proche
 std::optional<double> levelAngle(PointD a, PointD b);
 // Le plus grand cadre aux mêmes proportions qui tient dans une image w × h à cet angle, centré dessus

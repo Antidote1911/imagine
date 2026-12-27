@@ -665,9 +665,17 @@ static void testLensCorrection()
     v.vignetteAmount = -100;
     CHECK(LensMap(v, f2).sample(1, 1)->gain < 0.5f);
     LensCorrection ca;
-    ca.redCyan = -100;
+    // Une valeur positive lit plus loin du centre : la couche rétrécit (PhotoCraft #30700)
+    ca.redCyan = 100;
     const auto cs = LensMap(ca, f2).sample(10, 10);
-    CHECK(cs->pr[0] < cs->p[0]);
+    CHECK(cs->pr[0] < cs->p[0] && cs->pb[0] == cs->p[0]);
+    ca.blueYellow = -100;
+    CHECK(LensMap(ca, f2).sample(10, 10)->pb[0] > cs->p[0]);
+    const double fringed = lensAutoScale(ca, f2); // et l'échelle automatique la garde dans l'image
+    CHECK(fringed > 100);
+    ca.scale = fringed;
+    const LensMap covered(ca, f2);
+    CHECK(covered.sample(0.5, 0.5)->pr[0] >= 0.5 - 1e-6 && covered.sample(299.5, 199.5)->pr[0] <= 299.5 + 1e-6);
     LensCorrection vp;
     vp.vertical = -50;
     const LensMap vm(vp, f2);
@@ -16725,6 +16733,18 @@ static void testFilters()
             CHECK(render(-1, 0) == small && render(101, 200) == full);
         }
     }
+    {
+        // L'ellipse inscrite dans une image deux fois plus large que haute (PhotoCraft #31638) : la moitié basse, blanche, donne
+        // une couronne qui touche les quatre côtés
+        constexpr int w = 80, h = 40;
+        FloatImage bands(w * h * 4, 1.f);
+        for (int i = 0; i < w * h; ++i)
+            for (int c = 0; c < 3; ++c) bands[i * 4 + c] = i / w >= h / 2 ? 1.f : 0.f;
+        img::polarCoordinates(bands, w, h, {0, 0, w, h}, true);
+        const auto at = [&](int x, int y) { return bands[(y * w + x) * 4]; };
+        CHECK(at(40, 20) < 0.1f && at(25, 20) < 0.1f && at(40, 13) < 0.1f);
+        CHECK(at(12, 20) > 0.9f && at(67, 20) > 0.9f && at(40, 6) > 0.9f && at(40, 34) > 0.9f);
+    }
     img::polarCoordinates(sph, 11, 11, {0, 0, 11, 11}, true);
     CHECK(std::abs(sph[(3 * 11 + 7) * 4] - 0.4f) < 1e-4f && std::abs(sph[3] - 1) < 1e-4f); // un aplat reste un aplat
     // Nuages : opaques, entre les deux couleurs, variés ; même graine, même résultat ; par différence sur du noir,
@@ -16826,6 +16846,16 @@ static void testFilters()
     FloatImage cu = flat(4, 4, 0.2f, 0.4f, 0.6f);
     img::customKernel(cu, 4, 4, idk, 1, 51);
     CHECK(std::abs(cu[0] - 0.4f) < 1e-5f);
+    // Un voisin entièrement transparent prend la couleur du centre (#27887) ; à peine visible, il garde la sienne
+    for (const bool whole : {false, true})
+        for (const float alpha : {0.f, 0.5f}) {
+            std::array<float, 25> blur{};
+            blur[11] = blur[12] = blur[13] = 1;
+            FloatImage edge = flat(3, 1, 0.6f, 0.6f, 0.6f);
+            edge[0] = edge[1] = edge[2] = 0, edge[3] = alpha;
+            img::customKernel(edge, 3, 1, blur, 3, 0, whole);
+            CHECK(std::abs(edge[4] - (alpha > 0 ? 0.4f : 0.6f)) < 0.005f && edge[3] == alpha);
+        }
     // Une grille de zéros garde le décalage (#27884)
     img::customKernel(cu, 4, 4, {}, 1, 51);
     CHECK(std::abs(cu[0] - 0.2f) < 1e-5f && std::abs(cu[2] - 0.2f) < 1e-5f && cu[3] == 1);
@@ -16839,6 +16869,17 @@ static void testFilters()
     FloatImage cr = flat(30, 30, 0.2f, 0.4f, 0.6f);
     img::crystallize(cr, 30, 30, 0, 0, 10, 1);
     CHECK(std::abs(cr[(15 * 30 + 15) * 4 + 1] - 0.4f) < 1e-5f);
+    {
+        // Une cellule dont le point est hors de l'image prend un pixel du bord, jamais un mélange (#27669)
+        FloatImage bands(30 * 30 * 4, 1.f);
+        for (int y = 0; y < 30; ++y)
+            for (int x = 0; x < 30; ++x) bands[(y * 30 + x) * 4] = float(x % 2), bands[(y * 30 + x) * 4 + 1] = float(y % 2);
+        for (uint32_t seed = 1; seed < 6; ++seed) {
+            FloatImage out = bands;
+            img::crystallize(out, 30, 30, 0, 0, 16, seed);
+            CHECK(std::ranges::all_of(out, [](float v) { return v == 0 || v == 1; }));
+        }
+    }
     FloatImage mz = flat(10, 10, 0.5f, 0.5f, 0.5f);
     img::mezzotint(mz, 10, 10, 0, 0, img::MezzotintType::FineDots, 2);
     CHECK(mz[0] == 0 || mz[0] == 1);
@@ -18559,6 +18600,24 @@ static void testHeal()
         CHECK(off <= 1);
     }
     // Correcteur localisé : une tache sur un fond uni disparaît, par proximité comme par création de texture
+    {
+        // Une source fausse sur un bout du bord ne teinte pas la région (PhotoCraft #12585) ; sans écart, rien ne change
+        constexpr int w = 24, h = 24;
+        std::vector<float> dst(w * h, 0.5f), src(w * h, 0.5f);
+        std::vector<uint8_t> mask(w * h);
+        for (int y = 4; y < 20; ++y)
+            for (int x = 4; x < 20; ++x) mask[y * w + x] = 1;
+        CHECK(img::seamlessCloneTrimmed(w, h, 1, src, dst, mask) == img::seamlessClone(w, h, 1, src, dst, mask));
+        for (int y = 0; y < h; ++y)
+            for (int x = 18; x < w; ++x) src[y * w + x] = 1;
+        const auto worst = [&](const std::vector<float>& v) {
+            float m = 0;
+            for (int i = 0; i < w * h; ++i)
+                if (mask[i]) m = std::max(m, std::abs(v[i] - 0.5f));
+            return m;
+        };
+        CHECK(worst(img::seamlessClone(w, h, 1, src, dst, mask)) > 0.1f && worst(img::seamlessCloneTrimmed(w, h, 1, src, dst, mask)) < 0.01f);
+    }
     for (img::SpotType type : {img::SpotType::ContentAware, img::SpotType::ProximityMatch, img::SpotType::CreateTexture}) {
         img::Layer spot;
         spot.pixels.fillRect({0, 0, 200, 200}, {150, 150, 150, 255});
@@ -25206,6 +25265,12 @@ static void testAlign()
         CHECK(!canDistributeLayers(linked, {a, b}) && !distributeLayers(linked, {a, b}, 3).ok);
         linked.layer(c).locks = LockAll;
         CHECK(canDistributeLayers(linked, {a, b}) && !distributeLayers(linked, {a, b}, 3).ok);
+        // Un calque choisi à la position verrouillée aussi (#30481)
+        Document held = d;
+        held.layer(b).locks = LockPosition;
+        CHECK(!canDistributeLayers(held, {a, b, c}) && !distributeLayers(held, {a, b, c}, 3).ok);
+        held.layer(b).locks = LockAll;
+        CHECK(canDistributeLayers(held, {a, b, c}) && !distributeLayers(held, {a, b, c}, 3).ok);
         linked.layer(c).locks = 0;
         CHECK(distributeLayers(linked, {a, b}, 3).moved == 1 && contentBounds(linked.layer(b)).x == 40);
         linked.setSelection(Mask::rect(200, 100, linked.bounds()));
@@ -44909,6 +44974,7 @@ void testCropFrame()
     CHECK(std::abs(quarter.corner(7).y - CropFrame{0, 0, 100, 50, 90}.corner(7).y) < 1e-9);
     CHECK(is(drawnCrop({10, 10}, {30, 20}, 1, false, false), 10, 10, 30, 30) && is(drawnCrop({10, 10}, {30, 0}, 0, true, true), -10, -10, 30, 30));
     CHECK(is(cropAtRatio({0, 0, 400, 300}, 1), 50, 0, 350, 300) && is(cropAtRatio({0, 0, 400, 300}, 2), 0, 50, 400, 250));
+    CHECK(is(cropAtRatio({0, 0, 400, 300}, 1, true), 0, -50, 400, 350));
     CHECK(turnedCrop({0, 0, 100, 100}, {100, 50}, {50 + 50 * std::cos(0.2), 50 + 50 * std::sin(0.2)}, 15).angle == 15);
 
     CHECK(std::abs(*levelAngle({0, 0}, {100, 10}) - 5.710593) < 1e-5 && std::abs(*levelAngle({100, 10}, {0, 0}) - 5.710593) < 1e-5);
@@ -48079,6 +48145,24 @@ void testFilterGallery()
     // Contour lumineux, marche de 17 niveaux sur un seul canal. Une
     // médiane paire décale la marche, une largeur impaire étend le trait.
     {
+        {
+            // La couleur gardée sous la transparence ne fait pas de contour (PhotoCraft #28832)
+            FloatImage px(40 * 20 * 4);
+            for (int i = 0; i < 40 * 20; ++i) {
+                const bool seen = i % 40 < 20;
+                for (int c = 0; c < 3; ++c) px[i * 4 + c] = seen ? 0.5f : 1.f;
+                px[i * 4 + 3] = seen ? 1.f : 0.f;
+            }
+            FloatImage opaque = px;
+            for (size_t i = 3; i < opaque.size(); i += 4) opaque[i] = 1;
+            const auto glow = g::makeEffect(g::find("glowingEdges"));
+            g::apply({glow}, px, 40, 20, 0, 0, {0, 0, 40, 20}, SampleType::U8);
+            g::apply({glow}, opaque, 40, 20, 0, 0, {0, 0, 40, 20}, SampleType::U8);
+            float hidden = 0, edge = 0;
+            for (int i = 0; i < 40 * 20; ++i)
+                if (i % 40 < 20) hidden = std::max(hidden, px[i * 4]), edge = std::max(edge, opaque[i * 4]);
+            CHECK(hidden < 0.02f && edge > 0.3f);
+        }
         auto e = g::makeEffect(g::find("glowingEdges"));
         const auto step = [&] {
             img::FloatImage p(32 * 4, 0.5f);
@@ -52109,12 +52193,18 @@ static bool sameAsCase(const Document& d, const std::string& name, float tol, bo
     if (worst > tol) std::printf("  %s : écart de %.5f (%.2f/255) au pixel %zu, couche %zu : %g au lieu de %g\n", name.c_str(), worst, worst * 255, at / static_cast<size_t>(n), at % static_cast<size_t>(n), got[at], readSample(want.data(), f.sample, static_cast<int>(at)));
     return worst <= tol;
 }
-static bool sameTable(const Document& d, const std::string& name)
+// sorted : les premières couleurs, imposées, sont rangées du blanc au noir depuis ces relevés (PhotoCraft #29055)
+static bool sameTable(const Document& d, const std::string& name, size_t sorted = 0)
 {
     const ModeCase& c = modeCases().at(name + ".table");
+    std::vector<uint8_t> want = hexBytes(c.body);
+    std::vector<Rgb8> head;
+    for (size_t i = 0; i < sorted; ++i) head.push_back({want[i * 3], want[i * 3 + 1], want[i * 3 + 2]});
+    std::ranges::sort(head, std::greater<>());
+    for (size_t i = 0; i < sorted; ++i) std::ranges::copy(head[i], want.begin() + static_cast<std::ptrdiff_t>(i * 3));
     std::vector<uint8_t> got;
     for (const auto& v : d.color.table->colors) got.insert(got.end(), v.begin(), v.end());
-    const bool ok = got == hexBytes(c.body) && c.head[2] == std::to_string(d.color.table->transparent);
+    const bool ok = got == want && c.head[2] == std::to_string(d.color.table->transparent);
     if (!ok) std::printf("  %s : table de %zu couleurs, %s attendues\n", name.c_str(), d.color.table->colors.size(), c.head[1].c_str());
     return ok;
 }
@@ -52223,7 +52313,8 @@ static void testColorModes()
             CHECK(convertToIndexed(d, o, "Index", "Fond"));
             const std::string name = std::string("indexed.") + pn + "." + n;
             CHECK(sameAsCase(d, name, 0));
-            CHECK(sameTable(d, name));
+            const bool computed = pal == PaletteKind::Selective || pal == PaletteKind::Perceptual || pal == PaletteKind::Adaptive;
+            CHECK(sameTable(d, name, computed && forced == ForcedColors::Primaries ? 8 : 0));
         }
     {
         Document d = modeDocument();
@@ -52232,6 +52323,22 @@ static void testColorModes()
         o.colors = 32, o.amount = 1, o.matte = std::array<float, 3>{0x33 / 255.f, 0x66 / 255.f, 0x99 / 255.f};
         CHECK(convertToIndexed(d, o, "Index", "Fond"));
         CHECK(sameAsCase(d, "indexed.matte", 0) && sameTable(d, "indexed.matte"));
+        // Les couleurs imposées, du blanc au noir en tête de la table (#29055)
+        for (const PaletteKind kind : {PaletteKind::Exact, PaletteKind::Perceptual, PaletteKind::Selective, PaletteKind::Adaptive})
+            for (const ForcedColors forced : {ForcedColors::Primaries, ForcedColors::Web}) {
+                Document f(8, 1);
+                f.addLayer("f");
+                f.layer(0).pixels.fillRect({0, 0, 4, 1}, {255, 0, 0, 255});
+                f.layer(0).pixels.fillRect({4, 0, 4, 1}, {51, 102, 153, 255});
+                IndexedOptions p;
+                p.palette = kind, p.forced = forced, p.colors = 256, p.dither = DitherKind::None;
+                CHECK(convertToIndexed(f, p, "Index", "Fond"));
+                const auto& colors = f.color.table->colors;
+                const size_t head = forced == ForcedColors::Web ? 216 : 8;
+                CHECK((colors.size() >= head && colors[0] == Rgb8{255, 255, 255} && colors[head - 1] == Rgb8{0, 0, 0}));
+                CHECK(std::is_sorted(colors.begin(), colors.begin() + static_cast<std::ptrdiff_t>(head), std::greater<>()));
+                CHECK((colors[f.color.indices->at(0, 0)] == Rgb8{255, 0, 0} && colors[f.color.indices->at(5, 0)] == Rgb8{51, 102, 153}));
+            }
         o.palette = PaletteKind::Exact;
         Document e(40, 40);
         e.addLayer("e");

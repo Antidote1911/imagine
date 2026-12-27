@@ -107,7 +107,9 @@ void Document::refreshGroupLocks()
     // Du haut vers le bas : un groupe vient avant son contenu
     for (int i = layerCount() - 1; i >= 0; --i) {
         const int p = parentOf(i);
-        layers_[static_cast<size_t>(i)].groupLocks = p < 0 ? 0 : layers_[static_cast<size_t>(p)].allLocks();
+        uint8_t held = p < 0 ? 0 : layers_[static_cast<size_t>(p)].allLocks();
+        if (p >= 0 && layers_[static_cast<size_t>(p)].artboard) held &= static_cast<uint8_t>(~LockPosition); // elle ne tient que le plan (PhotoCraft #18157)
+        layers_[static_cast<size_t>(i)].groupLocks = held;
     }
 }
 

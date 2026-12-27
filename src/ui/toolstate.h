@@ -737,6 +737,7 @@ struct ToolState {
     img::PathOp pathOp = img::PathOp::Exclude; // PhotoCraft : « Exclure les formes superposées » au départ
     bool autoAddDelete = true;
     bool constrainPathDragging = false; // Sélection de tracé et Sélection directe : « Contraindre les dimensions du tracé »
+    bool pathAllLayers = true; // Sélection de tracé et directe, « Sélection : » : tous les calques, ou les calques choisis (PhotoCraft #13272, #33164)
     double curveFit = 2;
     // Options de tracé (engrenage des plumes et des formes, et Préférences › Repères, grille et tranches › Tracé) :
     // épaisseur (0,5 à 8 px, plage de PhotoCraft) et couleur d'affichage des tracés
@@ -846,6 +847,9 @@ struct ToolState {
     bool textIsDefault = true;           // text montre textDefault
     // Couleur d'un nouveau texte posée par un outil prédéfini Texte : la couleur de premier plan ne change pas, et la prochaine
     // la remplace (PhotoCraft #31825)
+    // Réinitialiser les caractères sans texte choisi : les réglages du prochain texte, sauf le corps et la langue ; le paragraphe et
+    // la couleur restent (PhotoCraft #32336)
+    void resetNextCharacters();
     std::optional<QColor> presetTextColor;
     QColor newTextColor() const { return presetTextColor.value_or(foreground); }
     // Outil prédéfini Texte choisi avec un calque de texte actif : il décrit le prochain texte, pas ce calque. Les réglages

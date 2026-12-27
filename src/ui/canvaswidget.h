@@ -128,6 +128,8 @@ public:
     bool playTape(const std::string& text); // le trait d'un Op::PaintStroke
     bool playGradient(const img::atn::Op& op); // un Op::GradientEdit
     static QString formatRefusal(Tool tool, img::PixelFormat f); // pourquoi l'outil refuse ce mode ; vide : il marche
+    static QString toolRefusal(Tool tool, const QString& why);
+    static QString strokePathRefusal(Tool tool, img::PixelFormat f);
     bool gradientGesture() const { return drag_ == Drag::LiveGradient || (drag_ == Drag::Gradient && gradientLive_); }
     bool isStroking() const { return stroke_.has_value() || retouch_.has_value() || art_.has_value() || mixer_.has_value(); }
 
@@ -192,6 +194,7 @@ public:
     bool cropDrawn() const { return cropPending() && !(cropSteps_[cropStep_] && cropSteps_[cropStep_]->fitted); }
     // Cadre abandonné ou appliqué : caché jusqu'au prochain appui, réglage ou changement de taille (PhotoCraft #27080)
     bool cropHidden() const;
+    bool cropFromSelection() const; // le cadre intact d'une sélection
     int cropEnds() const { return cropEnds_; } // recadrages appliqués ou abandonnés (contexte de la barre des tâches)
     void refitCrop();          // les proportions ou L x H x Résolution ont changé
     void takeCropSelection();  // rend le cadre de la sélection modifiable en un pas
@@ -212,6 +215,7 @@ public:
     // ne porte alors que sur lui (PhotoCraft #13210) ; −1 sinon
     int pointMenuSubpath(QPointF docPos) const;
     int shapeLayerAt(QPointF docPos, bool outline = true) const;
+    std::vector<int> offeredShapes() const;
     // Outil Rectangle : le clic droit ouvre le menu des formes à cet endroit (PhotoCraft #27746)
     bool rectangleMenuAt(QPointF docPos) const;
     std::vector<int> selectedComponents() const;      // composants du tracé dont un point est choisi

@@ -1313,6 +1313,25 @@ private slots:
             click(140, 40);
             QCOMPARE(s->doc().active(), left);
             s->doc().layer(right).locks = 0;
+            // « Calques actifs » : la forme d'un calque non choisi ne compte pas, pour les deux outils (PhotoCraft #33164, #13272)
+            auto* offered = w.findChild<QComboBox*>(QStringLiteral("pathSelectLayers"));
+            QVERIFY(offered && offered->isEnabled());
+            QCOMPARE(offered->currentIndex(), 1);
+            offered->setCurrentIndex(0);
+            emit offered->activated(0);
+            for (const Tool tool : {Tool::DirectSelection, Tool::PathSelection}) {
+                w.setTool(tool);
+                click(140, 40);
+                QCOMPARE(s->doc().active(), left);
+                click(180, 110);
+                QCOMPARE(s->doc().selectedLayers(), std::vector<int>{left});
+            }
+            w.setTool(Tool::DirectSelection);
+            emit offered->activated(1);
+            click(140, 40);
+            QCOMPARE(s->doc().active(), right);
+            click(12, 40);
+            QCOMPARE(s->doc().active(), left);
             QTest::mousePress(canvas, Qt::LeftButton, {}, at(110, 10));
             QMouseEvent far(QEvent::MouseMove, QPointF(at(140, 40)), canvas->mapToGlobal(QPointF(at(140, 40))), Qt::NoButton, Qt::LeftButton, {});
             QApplication::sendEvent(canvas, &far);
