@@ -130,7 +130,7 @@ public:
     const LinkedFiles& linkedFiles() const { return linkedFiles_; }
     bool isModified() const { return modified_; }
     uint64_t revision() const { return revision_; } // change à chaque modification à enregistrer (copies de secours) ; jamais 0
-    // Fichier › Générer › Fichiers d'image : activé pour ce document (hors historique, comme dans Photoshop)
+    // Fichier › Automatisation › Modules externes Generator › Fichiers d'image : activé pour ce document (hors historique, comme dans Photoshop)
     bool imageAssets() const { return imageAssets_; }
     void setImageAssets(bool on) { imageAssets_ = on; }
     // Fichier › Informations : hors de l'historique, mais le document est à enregistrer

@@ -65,7 +65,7 @@ struct Preferences {
     // Modules externes : « Dossier de modules externes supplémentaires » (les *.wasm qu'il contient)
     bool extraPluginsOn = false;
     bool galleryMenus = false; // Modules externes › Afficher tous les groupes et noms de la Galerie de filtres
-    bool generatorEnabled = false; // Modules externes › Activer le générateur (Fichier › Générer › Fichiers d'image)
+    bool generatorEnabled = false; // Modules externes › Activer le générateur (Fichier › Automatisation › Modules externes Generator › Fichiers d'image)
     QString extraPluginsFolder;
     // Journal de l'historique (PhotoCraft, historyLog) : un fichier texte où s'ajoute une ligne par état ; détail : 0 les
     // sessions seulement (documents créés, ouverts, fermés), 1 concis, 2 détaillé (avec la commande)

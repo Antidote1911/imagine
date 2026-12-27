@@ -2048,7 +2048,7 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     auto* generatorBox = new QVBoxLayout;
     QCheckBox* generator = check(QCoreApplication::translate("Preferences", "Activer le générateur"), prefs.generatorEnabled);
     generator->setObjectName(QStringLiteral("prefGenerator"));
-    generator->setToolTip(QCoreApplication::translate("Preferences", "Fichier › Générer › Fichiers d'image : les calques nommés comme des fichiers (« logo.png ») sont exportés"));
+    generator->setToolTip(QCoreApplication::translate("Preferences", "Fichier › Automatisation › Modules externes Generator › Fichiers d'image : les calques nommés comme des fichiers (« logo.png ») sont exportés"));
     generatorBox->addWidget(generator);
     // Générateur d'abord, puis le dossier de modules (PhotoCraft #25976)
     stack->addWidget(page({group(QCoreApplication::translate("Preferences", "Générateur"), generatorBox), group(QCoreApplication::translate("Preferences", "Modules externes supplémentaires"), pluginsBox),

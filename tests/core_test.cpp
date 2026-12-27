@@ -22028,7 +22028,7 @@ static void testParseScript()
     CHECK(img::isExtendScript("/a/b/Script.JSX") && img::isExtendScript("x.psjs") && !img::isExtendScript("x.json") && !img::isExtendScript("js"));
 }
 
-// Fichier › Générer › Fichiers d'image (PhotoCraft) : la grammaire des noms de calques
+// Fichier › Automatisation › Modules externes Generator › Fichiers d'image (PhotoCraft) : la grammaire des noms de calques
 static void testImageAssetNames()
 {
     using img::web::parseAssetName;

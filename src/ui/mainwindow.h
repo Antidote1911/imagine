@@ -599,7 +599,7 @@ public:
     void rasterizeVideo();
     // Fichier › Exportation › Rendu vidéo… : une suite PNG dans dir ; rend le nombre d'images écrites
     int renderVideo(const QString& dir = {});
-    // Fichier › Générer › Fichiers d'image (PhotoCraft) : les fichiers que nomment les calques, écrits dans dir
+    // Fichier › Automatisation › Modules externes Generator › Fichiers d'image (PhotoCraft) : les fichiers que nomment les calques, écrits dans dir
     // (« <document>-assets » à côté du fichier) ; errors : un message par fichier refusé. Rend les fichiers écrits.
     QStringList generateImageAssets(Session* s, const QString& dir, QStringList* errors = nullptr);
     bool firingEvents_ = false;

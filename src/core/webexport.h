@@ -106,7 +106,7 @@ bool safeSliceUrl(const std::string& url);
 // Nom de fichier tiré d'un nom de tranche : lettres, chiffres, « - » et « _ » ; le reste devient « _ »
 std::string sliceFileName(const std::string& name);
 
-// Fichier › Générer › Fichiers d'image (règles de PhotoCraft, Generator de Photoshop) : un calque nommé « logo.png »,
+// Fichier › Automatisation › Modules externes Generator › Fichiers d'image (règles de PhotoCraft, Generator de Photoshop) : un calque nommé « logo.png »,
 // « 200% logo@2x.png », « 48x48 icones/a.png8 », « photo.jpg80% » (plusieurs séparés par « , » ou « + ») demande ces
 // fichiers ; un calque « default … » donne des variantes (taille, dossier « bas/ », suffixe « @2x ») à tous
 struct AssetSpec {

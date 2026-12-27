@@ -4885,7 +4885,7 @@ void MainWindow::createMenus()
         });
         panels.insert(QStringLiteral("view.show.slices"), a);
     }
-    // Fichier › Générer › Fichiers d'image (pour le document actif) : activé, les fichiers sont écrits maintenant si le
+    // Fichier › Automatisation › Modules externes Generator › Fichiers d'image (pour le document actif) : activé, les fichiers sont écrits maintenant si le
     // document a un fichier, puis à chaque enregistrement
     {
         auto* a = new QAction(this);

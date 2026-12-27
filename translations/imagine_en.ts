@@ -20661,8 +20661,8 @@ Do you want to continue?</translation>
         <translation>Enable Generator</translation>
     </message>
     <message>
-        <source>Fichier › Générer › Fichiers d&apos;image : les calques nommés comme des fichiers (« logo.png ») sont exportés</source>
-        <translation>File › Generate › Image Assets: layers named like files (&quot;logo.png&quot;) are exported</translation>
+        <source>Fichier › Automatisation › Modules externes Generator › Fichiers d&apos;image : les calques nommés comme des fichiers (« logo.png ») sont exportés</source>
+        <translation>File › Automate › Generator Plug-Ins › Image Assets: layers named like files (&quot;logo.png&quot;) are exported</translation>
     </message>
     <message>
         <source>Filtres</source>

@@ -32,7 +32,6 @@ File/Export	---		---
 File/Export	Data Sets as Files…		file.export.dataSetsAsFiles
 File/Export	Paths to Illustrator…		file.export.pathsToIllustrator
 File/Export	Render Video…		file.export.renderVideo
-File/Generate	Image Assets		file.generate.imageAssets
 File	Share		file.export.shareJpg
 File	---		---
 File	Place Embedded…		file.placeEmbedded
@@ -42,6 +41,7 @@ File	Package…		file.package
 File	---		---
 File/Automate	Batch…		file.automate.batch
 File/Automate	Create Droplet…		file.automate.createDroplet
+File/Automate/Generator Plug-Ins	Image Assets		file.generate.imageAssets
 File/Automate	---		---
 File/Automate	Crop and Straighten Photos		file.automate.cropAndStraightenPhotos
 File/Automate	---		---

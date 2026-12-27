@@ -83320,7 +83320,7 @@ private slots:
         QCOMPARE(shown().exposure, 0.f);
     }
 
-    // Fichier › Générer › Fichiers d'image (PhotoCraft) : avec « Activer le générateur », les calques nommés comme des
+    // Fichier › Automatisation › Modules externes Generator › Fichiers d'image (PhotoCraft) : avec « Activer le générateur », les calques nommés comme des
     // fichiers sont écrits (taille, format, variantes « default »), maintenant puis à chaque enregistrement
     void imageAssets()
     {
