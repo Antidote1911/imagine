@@ -12737,7 +12737,7 @@ static void testAdjustments()
         neutral.neutralize = true;
         img::matchColor(cast, doc, *cs, std::nullopt, neutral, img::Mask());
         const Rgba8 n = cast.pixels.pixel(3, 3);
-        CHECK(std::abs(n.r - n.g) <= 2 && std::abs(n.g - n.b) <= 2);
+        CHECK(n.r - n.b > 0 && n.r - n.b <= 9 && std::abs(n.g - 123) <= 1); // le blanc garde sa couleur : un reste au milieu (PhotoCraft #25762)
     }
 
     // Vibrance : sans effet sur un gris ; augmente la saturation d'une couleur terne ; Saturation -100 donne un gris
@@ -16807,7 +16807,7 @@ static void testFilters()
     nt[4] = 1;
     nt[5] = nt[6] = 0;
     img::ntscColors(nt, 2, 1);
-    CHECK(nt[0] == 0.5f && nt[4] < 1);
+    CHECK(nt[0] == 0.5f && nt[4] < 1 && nt[4] > 0.5f && nt[5] == 0); // vers le noir, à teinte égale (PhotoCraft #30254)
     // … tout entier, sans changer de teinte ; le bleu et le jaune passent (mesuré, PhotoCraft 44ced95a68)
     for (const auto& [from, to] : {std::pair{std::array{1.f, 0.f, 0.f}, 181}, {std::array{0.f, 1.f, 1.f}, 181}, {std::array{0.f, 0.f, 1.f}, 255}, {std::array{1.f, 1.f, 0.f}, 255}}) {
         FloatImage one = {from[0], from[1], from[2], 0.5f};
@@ -29461,13 +29461,14 @@ static void testBlurGalleryMotion()
         const SpinPin half{0.5f, 0.5f, 0.6f, 0.4f, 0, 120};
         FloatImage got = grid;
         spinBlur(got, gw, gh, {half}, {}, nullptr, {40, 5, 6});
-        float worst = 0;
+        float worst = 0, worstFar = 0;
         for (int y = 0; y < gh; ++y)
             for (int x = 0; x < gw; ++x) {
                 const float dx = float(x) + 0.5f - 45, dy = float(y) + 0.5f - 37.5f, u = dx / (0.6f * 75), v = dy / (0.4f * 75), e = std::sqrt(u * u + v * v);
                 if (e >= 1) continue;
                 const float theta = 120 * 3.14159265f / 180, flash = 6 * 3.14159265f / 180, arc = e * 0.6f * 75;
-                const int m = std::clamp(int(std::ceil(theta * arc / 2)), 2, 64), per = std::clamp(int(std::ceil(flash * arc / 2)) + 1, 1, 12);
+                const bool far = theta * arc > 32; // un long arc a la moyenne de son anneau : la formule fine, à l'interpolation près
+                const int m = far ? 2000 : std::clamp(int(std::ceil(theta * arc * 2)), 2, 64), per = std::clamp(int(std::ceil(flash * arc / 2)) + 1, 1, 12);
                 const auto lit = [&](float t) { // l'échantillon rouge
                     const float a = theta * t;
                     const float px = std::clamp(45 + (u * std::cos(a) - v * std::sin(a)) * 0.6f * 75 - 0.5f, 0.f, float(gw - 1));
@@ -29478,14 +29479,15 @@ static void testBlurGalleryMotion()
                     return (value(x0, y0) * (1 - ax) + value(x1, y0) * ax) * (1 - ay) + (value(x0, y1) * (1 - ax) + value(x1, y1) * ax) * ay;
                 };
                 float steady = 0, flashed = 0;
-                for (int j = 0; j < m; ++j) steady += lit(float(j) / float(m - 1) - 0.5f) / float(m);
+                for (int j = 0; j < m; ++j) steady += lit((float(j) + 0.5f) / float(m) - 0.5f) / float(m);
                 for (int i = 0; i < 5; ++i)
                     for (int j = 0; j < per; ++j) flashed += lit((float(i) + 0.5f) / 5 - 0.5f + (per > 1 ? 0.05f * (float(j) / float(per - 1) - 0.5f) : 0)) / float(5 * per);
                 const float edge = std::clamp((e - 0.85f) / 0.15f, 0.f, 1.f), keep = 1 - edge * edge * (3 - 2 * edge);
                 const size_t o = size_t(y * gw + x) * 4;
-                worst = std::max(worst, std::abs(got[o] - (grid[o] + (steady * 0.6f + flashed * 0.4f - grid[o]) * keep)));
+                float& off = far ? worstFar : worst;
+                off = std::max(off, std::abs(got[o] - (grid[o] + (steady * 0.6f + flashed * 0.4f - grid[o]) * keep)));
             }
-        CHECK(worst < 1e-3f && got != grid);
+        CHECK(worst < 1e-3f && worstFar < 0.02f && got != grid);
     }
 
     // Bruits Gaussien et Uniforme : la même force que le grain ; l'uniforme est borné, le gaussien non ; Taille et
