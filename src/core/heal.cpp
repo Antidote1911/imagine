@@ -859,6 +859,7 @@ public:
         });
     }
     std::optional<Plane> image(const PixelSource& s) const { return s.image(color_.get()); }
+    const DocumentColor* color() const { return color_.get(); }
     // sample, ou le calque lui-même s'il n'y en a pas
     void read(const PixelSource& sample, const Plane& layer, Rect r, float* o) const
     {
@@ -1081,6 +1082,20 @@ void groundSource(float* src, const float* dst, size_t pixels, size_t ch)
         if (src[alpha] <= 0) std::copy_n(dst, alpha, src);
 }
 
+// Un mode du Correcteur mélange la source à l'image avant le raccord : une zone unie reste comme elle est (PhotoCraft #33968)
+void blendSource(const DocumentColor* color, float* src, const float* dst, size_t pixels, size_t ch, BlendMode mode)
+{
+    static const DocumentColor rgb8;
+    const DocumentColor& c = color ? *color : rgb8;
+    for (const float* const end = src + pixels * ch; src < end; src += ch, dst += ch) {
+        if (src[ch - 1] <= 0) continue;
+        PaintColor v;
+        std::copy_n(src, ch, v.native.begin());
+        std::copy_n(dst, ch, src);
+        paintPixel(c, src, v, 1, mode, false, PaintMix::Brush);
+    }
+}
+
 // Le raccord entier d'un trait, bloc par bloc : seule la correction, une valeur par couche et par pixel de g, est gardée d'un
 // bout à l'autre. Les pixels se lisent en la préparant, puis en la posant. read(r, o) lit la source ; quatre couches au plus.
 // before et la source ne changent pas quand layer s'écrit. ground : groundSource
@@ -1237,17 +1252,27 @@ Rect healStroke(Plane& layer, const Plane& before, const Plane& coverage, const 
     const size_t n = static_cast<size_t>(w) * h;
     const Canvas px(layer);
     const size_t ch = px.channels();
-    const bool ground = !source.pattern();
+    const bool blends = !replace && mode != BlendMode::Normal, ground = blends || !source.pattern();
+    const BlendMode chosen = std::exchange(mode, blends ? BlendMode::Normal : mode);
     if (!replace && previewCells <= 0 && ch <= kTogether) {
         const Plane kept = before; // figé : ce peut être le calque même
         const std::optional<Plane> image = source ? px.image(source) : kept;
-        if (image) return healBlocks(layer, kept, coverage, g, px, [&](Rect r, float* o) { px.read(*image, r, o); }, ground, keepAlpha, mode);
-        if (source.concurrent()) return healBlocks(layer, kept, coverage, g, px, [&](Rect r, float* o) { px.read(source, kept, r, o); }, ground, keepAlpha, mode);
+        const auto blended = [&](Rect r, float* o) {
+            if (!blends) return;
+            thread_local std::vector<float> under;
+            const size_t cells = static_cast<size_t>(r.w) * static_cast<size_t>(r.h);
+            under.resize(cells * ch);
+            px.read(kept, r, under.data());
+            blendSource(px.color(), o, under.data(), cells, ch, chosen);
+        };
+        if (image) return healBlocks(layer, kept, coverage, g, px, [&](Rect r, float* o) { px.read(*image, r, o); blended(r, o); }, ground, keepAlpha, mode);
+        if (source.concurrent()) return healBlocks(layer, kept, coverage, g, px, [&](Rect r, float* o) { px.read(source, kept, r, o); blended(r, o); }, ground, keepAlpha, mode);
     }
     Unzeroed<float> src(n * ch), dst(n * ch), cov(n);
     std::vector<uint8_t> mask(n, 0);
     px.read(before, g, dst.data());
     px.read(source, before, g, src.data());
+    if (blends) parallelRows(h, n, [&](int y) { blendSource(px.color(), &src[static_cast<size_t>(y) * w * ch], &dst[static_cast<size_t>(y) * w * ch], static_cast<size_t>(w), ch, chosen); });
     parallelRows(h, n, [&](int y) {
         thread_local std::vector<uint8_t> row;
         readAlpha(coverage, g.x, g.y + y, w, row);

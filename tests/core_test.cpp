@@ -18414,6 +18414,47 @@ static void testSharedHealing8() { sharedHealingAt(img::SampleType::U8); }
 static void testSharedHealing16() { sharedHealingAt(img::SampleType::U16); }
 static void testSharedHealing32() { sharedHealingAt(img::SampleType::F32); }
 
+// Un mode du Correcteur mélange la source à l'image, puis le résultat se raccorde : une zone unie ne change pas (PhotoCraft #33968)
+static void testHealBlendModes()
+{
+    using namespace img;
+    struct Case {
+        BlendMode mode;
+        std::array<int, 3> dark, light; // relevés dans Photoshop
+    };
+    const Case cases[] = {{BlendMode::Multiply, {29, 118, 44}, {51, 205, 77}}, {BlendMode::Screen, {0, 135, 9}, {102, 188, 116}},
+                          {BlendMode::Darken, {40, 112, 60}, {40, 212, 60}},   {BlendMode::Lighten, {0, 141, 0}, {113, 181, 133}},
+                          {BlendMode::Color, {40, 160, 60}, {40, 160, 60}},    {BlendMode::Luminosity, {0, 89, 0}, {106, 237, 128}}};
+    // Un damier de 10 pixels, un vert uni et un gris uni, 48 pixels chacun
+    Plane image;
+    for (int y = 0; y < 48; ++y)
+        for (int x = 0; x < 48; ++x) {
+            const uint8_t v = ((x + 6) / 10 + (y + 6) / 10) % 2 == 0 ? 0x3c : 0xc8;
+            image.pixels.fillRect({x, y, 1, 1}, {v, v, v, 255});
+        }
+    image.pixels.fillRect({48, 0, 48, 48}, {40, 160, 60, 255});
+    image.pixels.fillRect({96, 0, 48, 48}, {128, 128, 128, 255});
+    const auto healed = [&](BlendMode mode, int at, int from, int preview) {
+        Plane out = image, mask;
+        BrushStroke brush(mask, {.size = 40, .hardness = 1}, {255, 255, 255, 255}, false, {0, 0, 144, 48});
+        brush.begin(static_cast<float>(at), 24, 1);
+        const PixelSource source = [&](int x, int y) { return image.pixels.pixel(x + from - at, y); };
+        healStroke(out, image, mask, source, mode, false, false, {0, 0, 144, 48}, preview);
+        return out;
+    };
+    for (const Case& c : cases)
+        for (const int preview : {0, 4096}) {
+            const Rgba8 flat = healed(c.mode, 120, 72, preview).pixels.pixel(120, 24);
+            CHECK(std::abs(flat.r - 128) <= 1 && std::abs(flat.g - 128) <= 1 && std::abs(flat.b - 128) <= 1);
+            const Plane out = healed(c.mode, 72, 24, preview);
+            const auto near = [&](int x, const std::array<int, 3>& want) {
+                const Rgba8 p = out.pixels.pixel(x, 24);
+                return std::abs(p.r - want[0]) <= 6 && std::abs(p.g - want[1]) <= 6 && std::abs(p.b - want[2]) <= 6;
+            };
+            CHECK(near(57, c.dark) && near(67, c.light));
+        }
+}
+
 static void testHeal()
 {
     // Membrane : une fonction linéaire est harmonique, la résolution la retrouve dans le trou
@@ -54305,6 +54346,7 @@ static void testFrequencySeparation()
     X(testBevelContourRange) \
     X(testEffectMapsUpdate) \
     X(testHeal) \
+    X(testHealBlendModes) \
     X(testInpaint) \
     X(testRemoveStrokes) \
     X(testContentMove) \
