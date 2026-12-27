@@ -89562,6 +89562,9 @@ private slots:
         QTabWidget* tabs = w.findChild<QTabWidget*>(QStringLiteral("documentTabs"));
         QCOMPARE(tabs->count(), 3);
         QCOMPARE(s->history().index(), before + 1);
+        QVERIFY(w.currentSession() != s && w.currentSession()->title().endsWith(QStringLiteral(" copie 1"))); // la première devant (PhotoCraft #29950)
+        QVERIFY(tabs->currentIndex() == 1);
+        tabs->setCurrentIndex(2);
         Session* last = w.currentSession();
         QVERIFY(last != s && last->title().endsWith(QStringLiteral(" copie 2")));
         QVERIFY(last->isModified()); // jamais enregistré (PhotoCraft #29212)

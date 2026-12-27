@@ -9688,12 +9688,15 @@ void MainWindow::cropAndStraightenPhotos()
     // La sélection a servi : elle s'en va, en une étape (PhotoCraft #29955)
     if (s->doc().hasSelection()) s->selectMask({}, tr("Rogner et redresser les photos"));
     const QString source = QFileInfo(s->title()).completeBaseName().isEmpty() ? s->title() : QFileInfo(s->title()).completeBaseName();
+    CanvasWidget* first = nullptr;
     for (size_t k = 0; k < photos.size(); ++k) {
         auto* session = new Session(std::move(photos[k]), tr("Ouvrir"));
         session->setUnsaved(true); // jamais enregistré : le fermer demande de l'enregistrer (PhotoCraft #29212)
         session->setUntitledName(tr("%1 copie %2").arg(source).arg(k + 1));
-        addCanvas(session);
+        CanvasWidget* made = addCanvas(session);
+        if (!first) first = made;
     }
+    if (first) tabs_->setCurrentIndex(area_->indexOf(first)); // la première photo devant, non la dernière (PhotoCraft #29950)
 }
 
 // Les documents sans calques (Couleurs indexées, Bitmap, Multicouche, Bichromie) ne sont pas proposés, le document
