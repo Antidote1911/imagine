@@ -177,13 +177,18 @@ float BrushStroke::controlValue(const BrushDynamic& d, float pressure) const
 }
 
 // Angle donné par un pilotage, en degrés (control_angle)
+// La pointe est en travers de l'inclinaison
+static float tiltAngle(const PenPose& pen)
+{
+    return pen.tiltX == 0 && pen.tiltY == 0 ? 0.0f : std::atan2(-pen.tiltY, pen.tiltX) * 180 / std::numbers::pi_v<float> + 90;
+}
+
 float BrushStroke::controlAngle(const BrushDynamic& d, float pressure, float direction) const
 {
     switch (d.control) {
     case BrushControl::Fade: return 360 * std::min(1.0f, static_cast<float>(step_) / static_cast<float>(std::max(1, d.fadeSteps)));
     case BrushControl::PenPressure: return 360 * std::clamp(pressure, 0.0f, 1.0f);
-    // La pointe est en travers de l'inclinaison
-    case BrushControl::PenTilt: return pen_.tiltX == 0 && pen_.tiltY == 0 ? 0.0f : std::atan2(-pen_.tiltY, pen_.tiltX) * 180 / std::numbers::pi_v<float> + 90;
+    case BrushControl::PenTilt: return tiltAngle(pen_);
     case BrushControl::StylusWheel: return 360 * std::clamp(pen_.wheel, 0.0f, 1.0f);
     case BrushControl::Rotation: return pen_.rotation;
     case BrushControl::InitialDirection: return initialDirection_ * 180 / std::numbers::pi_v<float>;
@@ -263,6 +268,32 @@ static TipProjection leanProjection(const PenPose& pen, float diameter)
     const float x = slope(pen.tiltX), y = slope(pen.tiltY), lean = std::hypot(x, y);
     if (!(lean > 0)) return {};
     return {std::atan2(-y, x), std::min(1 + 0.25f * std::min(lean, slope(75)), std::max(5000 / diameter, 1.0f))}; // la plus grande taille de forme
+}
+
+// Projection d'un tampon de ce diamètre : allongée pour une pointe ronde, raccourcie pour les autres
+static TipProjection penProjection(const BrushSettings& b, const PenPose& pen, float diameter)
+{
+    if (projectionLengthens(b)) return leanProjection(pen, diameter);
+    const float tilt = std::clamp(std::hypot(pen.tiltX, pen.tiltY), 0.0f, 90.0f);
+    if (!(tilt > 0)) return {};
+    return {std::atan2(-pen.tiltY, pen.tiltX), std::max(std::cos(tilt * std::numbers::pi_v<float> / 180), 0.05f)};
+}
+
+// L'anneau garde la taille nominale : la pression ne change ni sa taille ni la limite de sa longueur
+TipLean penTipLean(const BrushSettings& b, PenPose pen)
+{
+    const ShapeDynamics& sd = b.shapeDynamics;
+    if (!sd.enabled || !pen.pen) return {};
+    float pressure = 1;
+    applyPose(b, pressure, pen);
+    TipLean lean;
+    if (sd.angle.control == BrushControl::PenTilt) lean.angle = tiltAngle(pen);
+    else if (sd.angle.control == BrushControl::Rotation) lean.angle = pen.rotation;
+    if (sd.brushProjection) {
+        lean.angle += pen.rotation;
+        lean.projection = penProjection(b, pen, b.size);
+    }
+    return lean;
 }
 
 // Taille pilotée par l'inclinaison : la hauteur de la pointe, avant son angle, est multipliée par 1 + échelle × inclinaison / 90°,
@@ -392,11 +423,9 @@ std::vector<BrushStroke::Dab> BrushStroke::dabsAt(float x, float y, float pressu
                 d.flipY = !d.flipY;
                 if (!sd.brushProjection) angle = -angle;
             }
-            const float tilt = std::clamp(std::hypot(pen_.tiltX, pen_.tiltY), 0.0f, 90.0f);
             if (sd.brushProjection) {
                 angle += pen_.rotation;
-                if (projectionLengthens(s_)) d.lengthened = leanProjection(pen_, diameter);
-                else if (tilt > 0) d.projection = {std::atan2(-pen_.tiltY, pen_.tiltX), std::max(std::cos(tilt * std::numbers::pi_v<float> / 180), 0.05f)};
+                (projectionLengthens(s_) ? d.lengthened : d.projection) = penProjection(s_, pen_, diameter);
             }
         }
         if (!s_.tip && s_.flipX != s_.flipY) angle = -angle; // une pointe ronde retournée : son angle en miroir

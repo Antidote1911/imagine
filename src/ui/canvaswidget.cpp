@@ -1958,7 +1958,8 @@ QRect CanvasWidget::brushCursorRect(QPointF pos) const
 // Contour de la pointe, centré sur l'origine, en points d'écran
 QPainterPath CanvasWidget::brushCursorOutline(double& diameter, bool full, double halo, double& extent, bool& small)
 {
-    const img::BrushSettings b = tools_->strokeBrush();
+    img::BrushSettings b = tools_->strokeBrush();
+    const img::TipLean lean = tools_->painting() ? img::penTipLean(b, ringPose_) : img::TipLean{};
     const bool block = tools_->tool == Tool::Eraser && tools_->eraserMode == EraserMode::Block;
     // Une pointe ronde lissée suit la largeur mesurée ; le Crayon et la Gomme en mode Crayon ou Carré, leur taille
     const bool aliased = tools_->tool == Tool::Pencil || (tools_->tool == Tool::Eraser && tools_->eraserMode == EraserMode::Pencil);
@@ -1981,6 +1982,7 @@ QPainterPath CanvasWidget::brushCursorOutline(double& diameter, bool full, doubl
                        : ring && b.hardness < 1 ? reach <= paintcursors::kSmallTip / 2 + 1e-6
                                                 : reach < paintcursors::kSmallTip / 2);
     extent = radius;
+    b.angle += lean.angle; // après upright : tourner une pointe ronde n'y change rien
     QTransform place;
     QPainterPath outline;
     if (tools_->painting() && !block && !b.square && b.tip) {
@@ -2018,6 +2020,13 @@ QPainterPath CanvasWidget::brushCursorOutline(double& diameter, bool full, doubl
         outline.addEllipse(QPointF(), radius, ellipse ? std::max(0.5, radius * b.roundness) : radius);
         outline = place.map(outline);
         extent = radius;
+    }
+    // Un stylet penché allonge ou raccourcit la pointe du côté où il penche (PhotoCraft #28480)
+    if (lean.projection.active() && !block) {
+        const double ax = std::cos(lean.projection.angle), ay = -std::sin(lean.projection.angle), k = lean.projection.scale - 1;
+        outline = QTransform(1 + k * ax * ax, k * ax * ay, k * ax * ay, 1 + k * ay * ay, 0, 0).map(outline);
+        extent *= std::max(1.0, 1 + k);
+        small = false;
     }
     return outline;
 }
@@ -2150,7 +2159,11 @@ QPainterPath CanvasWidget::pencilFootprint(QPointF pos)
     if (tools_->tool != Tool::Pencil && !(eraser && tools_->eraserMode == EraserMode::Pencil)) return {};
     // Sous un pixel d'écran par pixel du document, les marches ne se voient pas
     if (zoom_ * std::min(1.0, viewStretch()) * devicePixelRatioF() < 0.99) return {};
-    const img::BrushSettings& b = eraser ? tools_->eraser : tools_->strokeBrush();
+    img::BrushSettings b = eraser ? tools_->eraser : tools_->strokeBrush();
+    // Penché, l'anneau lisse montre l'allongement, que ces pixels n'ont pas
+    const img::TipLean lean = img::penTipLean(b, ringPose_);
+    if (lean.projection.active()) return {};
+    b.angle += lean.angle;
     const img::PixelFormat format = session_->doc().color.format;
     const img::Layer* layer = session_->doc().activeLayer();
     const auto color = session_->grayTarget() ? img::coverageColor(format.sample) : layer ? layer->pixels.color() : nullptr;
@@ -9745,6 +9758,8 @@ void CanvasWidget::mouseMoveEvent(QMouseEvent* e)
 {
     if (penDown_ && drag_ != Drag::None) return; // une souris bousculée ne dévie pas le trait du stylet
     if (dragLeaves(e->globalPosition(), false, e->modifiers())) return;
+    // Le survol d'un stylet arrive aussi en souris (tabletEvent) : elle garde alors sa pose
+    if (e->pointerType() != QPointingDevice::PointerType::Pen && e->pointerType() != QPointingDevice::PointerType::Eraser) ringPose_ = {};
     eventStamp_ = e->timestamp();
     pointerMove(unrotate(e->position()), 1.0, e->modifiers());
     eventStamp_ = 0;
@@ -10031,6 +10046,17 @@ void CanvasWidget::tabletEvent(QTabletEvent* e)
     const Qt::MouseButton button = e->button();
     const bool barrel = button != Qt::NoButton && button != Qt::LeftButton;
     if (!std::exchange(tools_->penSeen, true)) emit brushResized(); // l'aperçu de Paramètres de forme en dépend
+    // Inclinaison et rotation du corps du stylet ; le curseur d'un aérographe vaut la molette (0 à 1), 1 sans curseur
+    img::PenPose measured;
+    if (tools_->tabletPressure) {
+        const auto axis = [](double v) { return std::isfinite(v) ? static_cast<float>(std::clamp(v, -90.0, 90.0)) : 0.0f; };
+        const auto has = [e](QInputDevice::Capability c) { return e->pointingDevice() && e->pointingDevice()->capabilities().testFlag(c); };
+        measured = {axis(e->xTilt()), axis(e->yTilt()), std::isfinite(e->rotation()) ? static_cast<float>(e->rotation()) : 0.0f, 1, true};
+        measured.rotates = measured.rotation != 0 || has(QInputDevice::Capability::Rotation);
+        if (has(QInputDevice::Capability::TangentialPressure) && std::isfinite(e->tangentialPressure()))
+            measured.wheel = std::clamp((static_cast<float>(e->tangentialPressure()) + 1) / 2, 0.0f, 1.0f);
+    }
+    ringPose_ = measured;
     if (e->type() == QEvent::TabletMove && e->buttons() == Qt::NoButton) {
         // Survol : la souris équivalente fait entrer et sortir le pointeur des vues et des panneaux, montre la forme et les
         // cibles des outils. Accepté, la vue n'apprenait jamais que le stylet était sur elle.
@@ -10048,16 +10074,6 @@ void CanvasWidget::tabletEvent(QTabletEvent* e)
         return;
     }
     const QScopedValueRollback<bool> pen(pen_, true);
-    // Inclinaison et rotation du corps du stylet ; le curseur d'un aérographe vaut la molette (0 à 1), 1 sans curseur
-    img::PenPose measured;
-    if (tools_->tabletPressure) {
-        const auto axis = [](double v) { return std::isfinite(v) ? static_cast<float>(std::clamp(v, -90.0, 90.0)) : 0.0f; };
-        const auto has = [e](QInputDevice::Capability c) { return e->pointingDevice() && e->pointingDevice()->capabilities().testFlag(c); };
-        measured = {axis(e->xTilt()), axis(e->yTilt()), std::isfinite(e->rotation()) ? static_cast<float>(e->rotation()) : 0.0f, 1, true};
-        measured.rotates = measured.rotation != 0 || has(QInputDevice::Capability::Rotation);
-        if (has(QInputDevice::Capability::TangentialPressure) && std::isfinite(e->tangentialPressure()))
-            measured.wheel = std::clamp((static_cast<float>(e->tangentialPressure()) + 1) / 2, 0.0f, 1.0f);
-    }
     const QScopedValueRollback<img::PenPose> pose(pose_, measured);
     const QPointF pos = unrotate(e->position());
     const double pressure = penPressure(e->pressure());

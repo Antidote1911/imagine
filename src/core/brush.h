@@ -222,6 +222,14 @@ void thresholdBrush(BrushSettings& b);
 // mesures sauf les composantes imposées
 void applyPose(const BrushSettings& b, float& pressure, PenPose& pen);
 
+// Ce que la pose du stylet fait à l'anneau du pointeur (PhotoCraft, brush_cursor.rs, pose) : l'angle ajouté à celui de la pointe,
+// en degrés, et sa Projection. Rien pour une souris, ni sans Dynamique de forme
+struct TipLean {
+    float angle = 0;
+    TipProjection projection{};
+};
+TipLean penTipLean(const BrushSettings& b, PenPose pen);
+
 // Taille et dureté (ou opacité) réglées en glissant sur l'image, règles de PhotoCraft (BrushResize) : 2 pixels de diamètre
 // par pixel du document vers la droite, 0,25 % par point d'écran vers le bas. byAxis (Pinceau) : chaque mouvement compte
 // seul et seulement sur son axe dominant ; sinon tout se mesure depuis l'appui.

@@ -1611,6 +1611,7 @@ private:
     QTimer airTimer_; // aérographe : des tampons tombent tant que le bouton est enfoncé
     qint64 moveNs_ = 0; // dernier déplacement du pointeur pendant le trait (strokeClock_)
     bool pen_ = false;  // l'événement en cours vient d'un stylet
+    img::PenPose ringPose_; // la dernière pose lue, survol compris, pour l'anneau du pointeur ; une vraie souris l'efface
     img::PenPose pose_; // et sa pose (une souris n'en a pas, ni un stylet quand sa pression ne sert pas)
     // Souris et stylet mêlés : le geste appartient à celui qui l'a commencé
     bool penDown_ = false;
