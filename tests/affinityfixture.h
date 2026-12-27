@@ -346,23 +346,37 @@ struct Run {
     int32_t end;
     double size;
     std::string family = "Noto Sans";
+    double across = 1;
+    int32_t under = 0, strike = 0;
+    std::vector<Fields> features = {};
 };
-inline Fields story(const std::string& chars, const std::vector<Run>& runs, int32_t align, bool frame, const Fields& more = {})
+struct Para {
+    int32_t end;
+    std::vector<int32_t> ints;
+    std::vector<double> numbers;
+};
+inline Fields story(const std::string& chars, const std::vector<Run>& runs, int32_t align, bool frame, const Fields& more = {}, const std::vector<Para>& paras = {}, const Fields& holder = {})
 {
+    Fields place{{"FrmB", numbers({10, 20, 110, 70})}, {"ArtV", f64(18)}};
+    place.insert(place.end(), holder.begin(), holder.end());
+    std::vector<Fields> formats;
+    for (const Para& p : paras) formats.push_back({{"Indx", i32(p.end)}, {"Item", object("PAtt", {{"Ints", ints(p.ints)}, {"Doub", doubles(p.numbers)}})}});
+    if (paras.empty()) formats.push_back({{"Item", object("PAtt", {{"Ints", ints({align, 1})}})}});
     std::vector<Fields> attributes;
     for (const Run& r : runs) {
         std::vector<double> d(14);
-        d[0] = r.size, d[4] = 0.025, d[10] = 1;
+        d[0] = r.size, d[4] = 0.025, d[10] = r.across;
         attributes.push_back({{"Indx", i32(r.end)},
                               {"Item", object("GAtt", {{"DFnt", object("Font", {{"Famy", text(r.family)}, {"Post", text("NotoSans-Regular")}, {"Wegt", i32(700)}, {"Ital", flag(true)}})},
                                                        {"Doub", doubles(d)},
-                                                       {"Ints", ints({0, 0, 0, 0, 0})},
-                                                       {"Objs", nodes({node("FilS", {{"Colr", rgb(0.2f, 0.4f, 0.6f)}})})}})}});
+                                                       {"Ints", ints({r.under, r.strike, 0, 0, 0})},
+                                                       {"Objs", nodes({node("FilS", {{"Colr", rgb(0.2f, 0.4f, 0.6f)}}), node("FilN", {}), node("Nada", {}), node("Nada", {}), node("Nada", {}), node("Nada", {}), node("Nada", {}),
+                                                                       node("OtAt", {{"Setn", objects("OtSt", r.features)}})})}})}});
     }
     Fields out{{"StSt", object("Stry", {{"Blok", nodes({node("StBl", {{"Glyp", object("GStr", {{"Utf8", text(chars)}})},
                                                                         {"GAtt", object("GlAS", {{"Runs", objects("GlAR", attributes)}})},
-                                                                        {"PAtt", object("PaAS", {{"Runs", objects("PaAR", {{{"Item", object("PAtt", {{"Ints", ints({align, 1})}})}}})}})}})})}})},
-               {"TxtH", object(frame ? "FrFr" : "ArFr", {{"FrmB", numbers({10, 20, 110, 70})}, {"ArtV", f64(18)}})}};
+                                                                        {"PAtt", object("PaAS", {{"Runs", objects("PaAR", formats)}})}})})}})},
+               {"TxtH", object(frame ? "FrFr" : "ArFr", place)}};
     out.insert(out.end(), more.begin(), more.end());
     return out;
 }

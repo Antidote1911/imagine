@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <bit>
+#include <cctype>
 #include <cmath>
 #include <cstring>
 #include <limits>
@@ -20,6 +21,7 @@ constexpr int kMaxTreeDepth = 128;     // calques imbriqués
 constexpr int kMaxEmbedDepth = 4;      // documents incorporés l'un dans l'autre
 constexpr size_t kMaxNameChars = 1024;
 constexpr size_t kMaxStoryChars = size_t(1) << 20;
+constexpr size_t kMaxParagraphs = size_t(1) << 17; // d'un texte ; les suivants gardent la mise en forme du dernier
 constexpr size_t kMaxFontName = 256;
 constexpr size_t kMaxStops = 1024, kMaxDashes = 64;
 constexpr size_t kRunCost = 16;        // travail compté pour chaque plage de texte gardée
@@ -401,6 +403,7 @@ private:
         case tag("TxtF"):
         case tag("TxtC"):
         case tag("TxtS"):
+        case tag("CPTx"):
             if (auto t = text(id, world)) {
                 n.text = std::move(*t);
                 n.kind = K::Text;
@@ -1180,7 +1183,6 @@ private:
         t.typeScale = world.scale();
         if (!artistic) {
             if (s.arraySize(*frame, tag("ColW")) > 1) warn("cadres de texte à plusieurs colonnes (importés en une colonne)");
-            if (s.is(id, tag("TxtC")) || s.is(id, tag("TxtS"))) warn("cadres de texte au contour courbe (importés comme des rectangles)");
             t.frame = bounds;
             // Ni la transformation du cadre ni celle de ses groupes ne grossit les caractères : seulement « FTxS »
             const auto x = s.numbers<6>(id, tag("FTxS"));
@@ -1189,13 +1191,34 @@ private:
             if (!valid) warn("cadres de texte dont l'échelle du texte n'est pas valide (importés sans elle)");
             t.typeScale = (valid ? type.scale() : 1) * base_.scale();
         }
+        const bool path = s.is(id, tag("CPTx"));
+        if (path || s.is(id, tag("TxtC")) || s.is(id, tag("TxtS"))) {
+            auto o = outline(id, s.is(id, tag("TxtS")) ? tag("ShpN") : tag("PCrv"), world);
+            if (!o || o->contours.empty()) {
+                warn(path ? "textes sur un tracé qui ne se lit pas (importés droits)" : "cadres de texte au contour qui ne se lit pas (importés comme des rectangles)");
+                return t;
+            }
+            spend(o->work());
+            o->transform(world);
+            t.shape = std::move(*o);
+            t.onPath = path;
+            if (path) {
+                // Deux textes au plus, un de chaque côté : le premier seul
+                const auto unit = [&](Tag f, double none) { return std::clamp(slotNumber(s.field(*frame, f), 0).value_or(none), 0.0, 1.0); };
+                t.start = unit(tag("Strt"), 0), t.end = unit(tag("Ends"), 1);
+                const bool* back = slot<bool>(s.field(*frame, tag("Revr")), 0);
+                t.flip = back && *back;
+                t.frame.reset();
+                t.typeScale = world.scale();
+            }
+        }
         return t;
     }
 
     void readStory(ObjId story, Text& out)
     {
-        std::optional<Text::Align> first;
         size_t total = 0;
+        bool opening = true; // le caractère suivant ouvre un paragraphe
         for (const ObjId block : list(story, tag("Blok"))) {
             const auto paragraphs = s.object(block, tag("PAtt")), attributes = s.object(block, tag("GAtt"));
             const auto slots = [&](std::optional<ObjId> o) { return o ? s.arraySize(*o, tag("Runs")) : size_t(0); };
@@ -1216,9 +1239,22 @@ private:
                 warn("texte trop long (coupé)");
             }
             total += chars.size();
+            // Les mises en forme, par fins croissantes ; sans fin, celle du reste du bloc
+            std::vector<std::pair<size_t, Paragraph>> formats;
             if (paragraphs)
                 for (const ObjId run : s.list(*paragraphs, tag("Runs")))
-                    if (const auto item = s.object(run, tag("Item"))) paragraph(*item, first);
+                    if (const auto item = s.object(run, tag("Item"))) {
+                        const auto index = s.integer(run, tag("Indx"));
+                        formats.emplace_back(index && *index >= 0 ? static_cast<size_t>(*index) : SIZE_MAX, paragraph(*item));
+                    }
+            std::stable_sort(formats.begin(), formats.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+            for (size_t i = 0, f = 0; i < chars.size(); ++i) {
+                if (opening) {
+                    while (f < formats.size() && formats[f].first <= i) ++f;
+                    if (out.paragraphs.size() < kMaxParagraphs) out.paragraphs.push_back(f < formats.size() ? formats[f].second : Paragraph{});
+                }
+                opening = chars[i] == U'\n' || chars[i] == U'\r' || chars[i] == U'\u2029';
+            }
             size_t start = 0;
             if (attributes)
                 for (const ObjId run : s.list(*attributes, tag("Runs"))) {
@@ -1234,7 +1270,7 @@ private:
             if (cut) break;
         }
         budget.chars -= std::min(budget.chars, total);
-        out.align = first.value_or(Text::Align::Left);
+        if (!out.paragraphs.empty()) out.align = out.paragraphs.front().align;
     }
 
     // Les caractères d'un bloc, un de plus que room au besoin ; un objet en ligne (numéro de page…) en prend un
@@ -1346,10 +1382,27 @@ private:
             else warn("graisse de police qui n'est pas valide (importée comme normale)");
             run.italic = s.boolean(*font, tag("Ital")).value_or(false);
         }
-        // Ce que le calque de texte importé ne reprend pas
-        bool dropped = slotInteger(ints, 0).value_or(0) != 0 || slotInteger(ints, 1).value_or(0) != 0 || std::abs(slotNumber(numbers, 10).value_or(1) - 1) > 1e-6;
-        if (const auto features = object(7)) dropped |= s.arraySize(*features, tag("Setn")) > 0;
-        if (dropped) warn("soulignement, texte barré, capitales, fonctions OpenType et échelle horizontale du texte (laissés de côté)");
+        const auto decoration = [&](size_t i) {
+            const int64_t v = slotInteger(ints, i).value_or(0);
+            if (v != 0 && v != 1) warn("soulignement ou texte barré d'une sorte inconnue (laissé de côté)");
+            return v == 1;
+        };
+        run.underline = decoration(0), run.strikethrough = decoration(1);
+        if (const double h = slotNumber(numbers, 10).value_or(1); h > 0 && h < 100) run.across = h;
+        if (const auto features = object(7)) {
+            size_t n = 0;
+            for (const ObjId f : s.list(*features, tag("Setn"))) {
+                const auto name = s.integer(f, tag("Feat")), value = s.integer(f, tag("Valu"));
+                std::string word;
+                if (name && *name > 0 && *name <= UINT32_MAX)
+                    for (int k = 24; k >= 0; k -= 8) word += static_cast<char>(*name >> k & 0xFF);
+                const bool simple = value && (*value == 0 || *value == 1);
+                if (simple && word == "CAP\x01") run.capitals = *value == 1;
+                else if (simple && word.size() == 4 && ++n <= 64 && std::all_of(word.begin(), word.end(), [](unsigned char c) { return c < 128 && std::isalnum(c); }))
+                    run.features.push_back(*value ? word : "-" + word);
+                else warn("fonctions OpenType du texte à plusieurs choix (laissées de côté)");
+            }
+        }
     }
 
     void readTextColor(std::optional<ObjId> id, Run& run)
@@ -1368,19 +1421,27 @@ private:
         else warn("texte dont la couleur ne se lit pas (importé en noir)");
     }
 
-    void paragraph(ObjId id, std::optional<Text::Align>& first)
+    // « Doub » : 0 le multiple de l'interlignage automatique, 1 l'interlignage fixe, 2 le retrait gauche, 3 le droit, 4 celui de la
+    // première ligne, 5 et 6 les espaces avant et après (craft-libs crates/affinity/src/text.rs, MIT). « Ints » : 0 l'alignement,
+    // 1 l'interlignage : 0 la hauteur de ligne de la police, 1 le corps (mesurés sur affinity-samples 11-text), 2 fixe.
+    Paragraph paragraph(ObjId id)
     {
         const Value *numbers = s.field(id, tag("Doub")), *ints = s.field(id, tag("Ints"));
+        const auto at = [&](size_t i) {
+            const double v = slotNumber(numbers, i).value_or(0);
+            return std::abs(v) < 1e6 ? v : 0;
+        };
+        Paragraph p;
         const int64_t a = slotInteger(ints, 0).value_or(0);
         if (a < 0 || a > 3) warn("alignement de paragraphe inconnu (importé à gauche)");
-        const Text::Align align = a == 1 ? Text::Align::Center : a == 2 ? Text::Align::Right : a == 3 ? Text::Align::Justify : Text::Align::Left;
-        // Retraits, espaces avant et après, interlignage du paragraphe
-        bool dropped = first && *first != align;
-        for (const size_t i : {2, 3, 4, 5, 6}) dropped |= std::abs(slotNumber(numbers, i).value_or(0)) > 1e-6;
-        // Interlignage : 0 et 1 automatique, multiplié par le premier nombre ; 2 fixe
-        dropped |= slotInteger(ints, 1).value_or(0) > 1 || std::abs(slotNumber(numbers, 0).value_or(1) - 1) > 1e-6;
-        if (dropped) warn("mises en forme propres à un paragraphe : alignements mêlés, retraits, espaces et interlignage (laissées de côté)");
-        if (!first) first = align;
+        p.align = a == 1 ? Text::Align::Center : a == 2 ? Text::Align::Right : a == 3 ? Text::Align::Justify : Text::Align::Left;
+        p.left = at(2), p.right = at(3), p.first = at(4), p.before = std::max(at(5), 0.0), p.after = std::max(at(6), 0.0);
+        const int64_t kind = slotInteger(ints, 1).value_or(0);
+        if (kind == 2 && at(1) > 0) p.leading = at(1);
+        else if (kind < 0 || kind > 2) warn("interlignage de paragraphe d'une sorte inconnue (importé en automatique)");
+        p.ofSize = kind == 1;
+        if (const double m = at(0); m > 0 && m < 100) p.autoLeading = m;
+        return p;
     }
 
     // ------------------------------------------------------------ images
@@ -1844,7 +1905,8 @@ double Gradient::Stop::middle() const
 bool Run::sameStyle(const Run& o) const
 {
     return postscript == o.postscript && family == o.family && weight == o.weight && italic == o.italic && size == o.size && tracking == o.tracking &&
-           leading == o.leading && color == o.color;
+           leading == o.leading && color == o.color && across == o.across && underline == o.underline && strikethrough == o.strikethrough &&
+           capitals == o.capitals && features == o.features;
 }
 
 bool Budget::spend(size_t n)

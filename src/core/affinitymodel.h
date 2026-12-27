@@ -88,12 +88,28 @@ struct Stroke {
     double dashOffset = 0;
 };
 
+// Mise en forme d'un paragraphe ; longueurs en pixels du document, avant l'échelle du texte
+struct Paragraph {
+    enum class Align : uint8_t { Left, Center, Right, Justify } align = Align::Left;
+    double left = 0, right = 0; // left : toutes les lignes sauf la première
+    double first = 0;           // la première ligne, depuis le bord gauche du cadre
+    double before = 0, after = 0;
+    std::optional<double> leading; // interlignage fixe
+    // Interlignage automatique : ce nombre de fois la hauteur de ligne de la police, ou le corps (ofSize)
+    double autoLeading = 1;
+    bool ofSize = false;
+    bool operator==(const Paragraph&) const = default;
+};
+
 struct Run {
     std::string text, postscript, family;
     int weight = 400;
     bool italic = false;
     double size = 12;     // pixels du document, avant l'échelle du texte
     double tracking = 0;  // en cadratins
+    double across = 1;    // échelle horizontale
+    bool underline = false, strikethrough = false, capitals = false;
+    std::vector<std::string> features; // fonctions OpenType allumées, ou éteintes avec « - » devant
     std::optional<double> leading;
     Color color;
     bool sameStyle(const Run& o) const;
@@ -101,9 +117,15 @@ struct Run {
 
 struct Text {
     std::vector<Run> runs;
-    enum class Align : uint8_t { Left, Center, Right, Justify } align = Align::Left;
+    using Align = Paragraph::Align;
+    Align align = Align::Left; // du premier paragraphe
+    std::vector<Paragraph> paragraphs; // un par paragraphe du texte ; le dernier peut manquer s'il est vide
     Point anchor;             // texte artistique : le point d'ancrage de la première ligne de base
     std::optional<Box> frame; // texte en cadre
+    // Le texte suit ce tracé (onPath, du départ à la fin, en fractions de sa longueur ; flip : à rebours) ou remplit cette forme
+    std::optional<Outline> shape;
+    bool onPath = false, flip = false;
+    double start = 0, end = 1;
     Matrix transform;
     double typeScale = 1; // ce que grossissent les caractères : celle du calque, ou pour un cadre celle qu'il donne à son texte
 };

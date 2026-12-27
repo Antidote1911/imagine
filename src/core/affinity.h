@@ -20,6 +20,8 @@ struct AffinityOptions {
     std::function<std::optional<Document>(const std::vector<uint8_t>& file)> openImage;
     // Un JPEG ou un PNG en RVBA 8 bits à alpha droit, seulement s'il a exactement cette taille ; vide sinon
     std::function<std::vector<uint8_t>(const std::vector<uint8_t>& file, uint32_t width, uint32_t height)> imagePixels;
+    // Hauteur de ligne d'une police pour un corps de 1 (interlignage automatique d'Affinity) ; 0 si elle n'est pas connue
+    std::function<double(const std::string& family, const std::string& style)> lineHeight;
 };
 
 struct AffinityResult {

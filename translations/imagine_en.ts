@@ -35934,8 +35934,12 @@ Data points must be set before measurements can be recorded.</translation>
         <translation>text frames with several columns (imported as one column)</translation>
     </message>
     <message>
-        <source>cadres de texte au contour courbe (importés comme des rectangles)</source>
-        <translation>text frames with a curved outline (imported as rectangles)</translation>
+        <source>cadres de texte au contour qui ne se lit pas (importés comme des rectangles)</source>
+        <translation>text frames whose outline cannot be read (imported as rectangles)</translation>
+    </message>
+    <message>
+        <source>textes sur un tracé qui ne se lit pas (importés droits)</source>
+        <translation>text on a path that cannot be read (imported straight)</translation>
     </message>
     <message>
         <source>cadres de texte dont l&apos;échelle du texte n&apos;est pas valide (importés sans elle)</source>
@@ -35986,8 +35990,16 @@ Data points must be set before measurements can be recorded.</translation>
         <translation>invalid font weight (imported as regular)</translation>
     </message>
     <message>
-        <source>soulignement, texte barré, capitales, fonctions OpenType et échelle horizontale du texte (laissés de côté)</source>
-        <translation>underline, strikethrough, capitals, OpenType features and horizontal text scale (left out)</translation>
+        <source>soulignement ou texte barré d&apos;une sorte inconnue (laissé de côté)</source>
+        <translation>underline or strikethrough of an unknown kind (left out)</translation>
+    </message>
+    <message>
+        <source>fonctions OpenType du texte à plusieurs choix (laissées de côté)</source>
+        <translation>OpenType text features with several choices (left out)</translation>
+    </message>
+    <message>
+        <source>fonctions OpenType sans équivalent dans le texte (laissées de côté)</source>
+        <translation>OpenType features with no equivalent in the text (left out)</translation>
     </message>
     <message>
         <source>texte rempli d&apos;un dégradé ou d&apos;une image (importé en noir)</source>
@@ -36006,8 +36018,8 @@ Data points must be set before measurements can be recorded.</translation>
         <translation>unknown paragraph alignment (imported as left)</translation>
     </message>
     <message>
-        <source>mises en forme propres à un paragraphe : alignements mêlés, retraits, espaces et interlignage (laissées de côté)</source>
-        <translation>per-paragraph formatting: mixed alignments, indents, spacing and leading (left out)</translation>
+        <source>interlignage de paragraphe d&apos;une sorte inconnue (importé en automatique)</source>
+        <translation>paragraph leading of an unknown kind (imported as automatic)</translation>
     </message>
     <message>
         <source>calques de pixels rangés d&apos;une façon inconnue</source>

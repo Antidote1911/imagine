@@ -9,6 +9,7 @@
 #include <QBuffer>
 #include <QCoreApplication>
 #include <QFile>
+#include <QFontMetricsF>
 #include <QImageReader>
 #include <QThread>
 
@@ -39,6 +40,15 @@ QImage image(const std::vector<uint8_t>& bytes)
     const QSize size = reader.size();
     if (size.isValid() && qint64(size.width()) * size.height() > kMaxPixels) return {};
     return reader.read();
+}
+
+double lineHeight(const std::string& family, const std::string& style)
+{
+    img::CharStyle c;
+    c.family = family, c.style = style, c.size = 1000;
+    const QFontMetricsF fm(textFont(c, img::TextContent::AntiAlias::Smooth, false));
+    const double dpi = fm.fontDpi();
+    return dpi > 0 ? (fm.ascent() + fm.descent() + std::max(fm.leading(), 0.0)) / (1000 * dpi / 72) : 0;
 }
 
 std::optional<img::Document> openImage(const std::vector<uint8_t>& bytes)
@@ -115,7 +125,7 @@ bool decode(const QByteArray& bytes, img::Document& doc, QString& error, QString
     const std::unique_ptr<QThread> worker(QThread::create([&] {
         const img::CancelScope scope(&cancel);
         try {
-            result = img::readAffinity(reinterpret_cast<const uint8_t*>(bytes.constData()), static_cast<size_t>(bytes.size()), {openImage, imagePixels});
+            result = img::readAffinity(reinterpret_cast<const uint8_t*>(bytes.constData()), static_cast<size_t>(bytes.size()), {openImage, imagePixels, lineHeight});
         } catch (const img::Cancelled&) {
         } catch (const std::bad_alloc&) {
             memory = true;

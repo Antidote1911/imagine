@@ -2132,7 +2132,9 @@ assistant.
   ce mode devait faire perdre un calque de réglage, le document reste en RVB 8 bits et Imagine le dit. Les effets de calque deviennent des styles de calque ; Niveaux, Courbes, TSL,
   Luminosité et contraste (en Courbes), Noir et blanc, Inverser, Recolorer et Correction sélective, des calques de réglage modifiables ; les
   flous gaussiens et l'Ajout de bruit, des calques de filtre ; les dégradés de transparence, des masques. Les autres réglages et filtres
-  dynamiques et le texte sur un tracé ne sont pas repris ; Imagine dit ce qui manque ou n'est qu'approché. Un objet à plusieurs fonds ou
+  dynamiques ne sont pas repris ; Imagine dit ce qui manque ou n'est qu'approché. Le texte reste modifiable, avec sa mise en forme par
+  paragraphe, le souligné, le barré, les capitales et les fonctions OpenType, même sur un tracé ou dans une forme. Un cadre à plusieurs
+  colonnes s'ouvre en une seule. Un objet à plusieurs fonds ou
   contours s'ouvre en groupe, un calque de forme par fond ; un fond d'image devient un Motif. Le mode
   Moyenne devient Normal à moitié d'opacité, et Effacer un **Masquage** faible. Si le document ne se lit pas, son petit
   aperçu s'ouvre. Imagine n'écrit pas ce format : Enregistrer demande un nouveau fichier.

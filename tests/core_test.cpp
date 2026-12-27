@@ -5382,6 +5382,50 @@ static void testAffinityLayers()
             CHECK(t.m[0] == 1 && t.m[3] == 1);
         }
         CHECK(openAffinity(afx::file({node("TxtA", story("abc", {{-5, 12}, {99, 1e300}}, 7, false))}, page)).ok); // plages et valeurs absurdes
+
+        // Chaque paragraphe garde sa mise en forme ; un retour forcé n'en ouvre pas, et le retour final non plus
+        const auto feature = [](const char* name, int32_t on) {
+            return Fields{{"Feat", i32(int32_t(uint32_t(name[0]) << 24 | uint32_t(name[1]) << 16 | uint32_t(name[2]) << 8 | uint32_t(uint8_t(name[3]))))}, {"Valu", i32(on)}};
+        };
+        const std::string three = "Un\xE2\x80\xA8" "deux\xE2\x80\xA9trois\xE2\x80\xA9quatre\xE2\x80\xA9"; // fins : 8, 14, 21
+        AffinityOptions options;
+        options.lineHeight = [](const std::string& family, const std::string&) { return family == "Noto Sans" ? 1.5 : 0; };
+        r = openAffinity(afx::file({node("TxtF", story(three, {{8, 12, "Noto Sans", 0.6, 1, 0, {feature("CAP\x01", 1), feature("onum", 1), feature("liga", 0), feature("ss03", 1)}}, {21, 12, "Noto Sans", 1, 0, 1}}, 0, true, {},
+                                                       {{8, {1, 0}, {1, 0, 0, 0, 0, 0, 0}}, {14, {0, 2}, {1, 30, 10, 4, 25, 6, 7}}, {21, {3, 1}, {1.25, 0, 0, 0, 0, 0, 0}}}))}, page), options);
+        CHECK(r.ok && r.warnings.empty() && r.doc.layerCount() == 1 && r.doc.layer(0).text);
+        if (r.ok && r.doc.layerCount() == 1 && r.doc.layer(0).text) {
+            const TextContent& t = *r.doc.layer(0).text;
+            CHECK(t.text == "Un\xE2\x80\xA8" "deux\ntrois\nquatre");
+            const std::vector<ParaStyle> p = t.paraStyles();
+            CHECK(p.size() == 3);
+            if (p.size() == 3) {
+                CHECK(p[0].align == ParaStyle::Align::Center && std::abs(p[0].autoLeading - 150) < 1e-3f); // la hauteur de ligne de la police
+                CHECK(p[1].align == ParaStyle::Align::Left && p[1].indentLeft == 10 && p[1].indentRight == 4 && p[1].indentFirst == 15);
+                CHECK(p[1].spaceBefore == 6 && p[1].spaceAfter == 7);
+                CHECK(p[2].justify == ParaStyle::Justify::LastLeft && std::abs(p[2].autoLeading - 125) < 1e-3f); // 1,25 fois le corps
+            }
+            const size_t second = t.text.find("trois"), last = t.text.find("quatre");
+            const CharStyle &a = t.styleAt(0), &b = t.styleAt(second), &c = t.styleAt(last);
+            CHECK(std::abs(a.hscale - 60) < 1e-3f && a.styles == (CharStyle::AllCaps | CharStyle::Underline) && a.openType == CharStyle::Onum && a.stylisticSets == 4);
+            CHECK(a.leading == 0 && b.leading == 30 && b.styles == CharStyle::Strikethrough && b.openType == CharStyle::Liga && c.leading == 0);
+        }
+
+        // Sur un tracé, du quart à la fin ; dans une forme ovale
+        const std::vector<Bytes> line{anchor(20, 50), anchor(120, 50)};
+        r = openAffinity(afx::file({node("CPTx", story("Sur la ligne", {{12, 12}}, 0, true, curve(line, false), {}, {{"Strt", doubles({0.25, 0})}, {"Ends", doubles({1, 1})}}))}, page));
+        CHECK(r.ok && r.warnings.empty() && r.doc.layerCount() == 1 && r.doc.layer(0).text && r.doc.layer(0).text->onPath());
+        if (r.ok && r.doc.layerCount() == 1 && r.doc.layer(0).text && r.doc.layer(0).text->onPath()) {
+            const TextContent& t = *r.doc.layer(0).text;
+            CHECK(std::abs(t.shape->start - 25) < 1e-3 && t.shape->end && std::abs(*t.shape->end - 100) < 1e-3 && !t.shape->flip);
+            CHECK(std::abs(t.m[4] - 45) < 1e-3 && std::abs(t.m[5] - 50) < 1e-3);
+        }
+        Fields oval = shape("ShpE", {}, {40, 40, 160, 100});
+        r = openAffinity(afx::file({node("TxtS", story("Dans la forme", {{13, 12}}, 0, true, oval))}, page));
+        CHECK(r.ok && r.warnings.empty() && r.doc.layerCount() == 1 && r.doc.layer(0).text && r.doc.layer(0).text->inArea());
+        if (r.ok && r.doc.layerCount() == 1 && r.doc.layer(0).text) {
+            const TextContent& t = *r.doc.layer(0).text;
+            CHECK(std::abs(t.boxW - 120) < 1e-3 && std::abs(t.boxH - 60) < 1e-3 && std::abs(t.m[4] - 40) < 1e-3 && std::abs(t.m[5] - 40) < 1e-3);
+        }
         CHECK(anyWarning(openAffinity(afx::file({node("TxtA", {})}, page)).warnings, {"textes"}));
     }
 
@@ -5389,7 +5433,7 @@ static void testAffinityLayers()
     {
         const AffinityResult r = openAffinity(afx::file({node("LeRA", {{"Desc", text("Niveaux")}}), node("CPTx", {}), node("ShpN", shape("ShNR", {}, {0, 0, 8, 8}, {fill(solid(rgb(1, 0, 0))), {"FiEf", nodes({node("Quoi", {{"Enab", flag(true)}})})}}))}));
         CHECK(r.ok && r.doc.layerCount() == 1);
-        CHECK(anyWarning(r.warnings, {"réglage"}) && anyWarning(r.warnings, {"texte sur un tracé"}) && anyWarning(r.warnings, {"effets de calque"}));
+        CHECK(anyWarning(r.warnings, {"réglage"}) && anyWarning(r.warnings, {"textes"}) && anyWarning(r.warnings, {"effets de calque"}));
     }
 
     // Deux pages : deux plans de travail côte à côte

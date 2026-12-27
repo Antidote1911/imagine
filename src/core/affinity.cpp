@@ -8,6 +8,7 @@
 #include "parallel.h"
 #include "psd/psd.h"
 #include "smartobject.h"
+#include "textpath.h"
 #include "translate.h"
 
 #include <zlib.h>
@@ -15,6 +16,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <map>
 #include <numbers>
 
 namespace img {
@@ -93,6 +95,7 @@ private:
     Matrix toDoc_; // des pixels de la page à ceux du document
     uint64_t budget_ = kPixelBytes;
     std::vector<Layer> layers_;
+    std::map<std::string, double> lineHeights_; // par famille et style
 
     void warn(const char* text)
     {
@@ -740,6 +743,96 @@ private:
         return !italic ? name : name == "Regular" ? "Italic" : name + " Italic";
     }
 
+    // Une fonction OpenType, « - » devant pour l'éteindre
+    void feature(CharStyle& s, const std::string& f)
+    {
+        const bool off = f.front() == '-';
+        const std::string name = f.substr(off);
+        static constexpr std::pair<const char*, uint32_t> kBits[] = {
+            {"liga", CharStyle::Liga}, {"calt", CharStyle::Calt}, {"dlig", CharStyle::Dlig}, {"swsh", CharStyle::Swsh}, {"onum", CharStyle::Onum},
+            {"salt", CharStyle::Salt}, {"titl", CharStyle::Titl}, {"ornm", CharStyle::Ornm}, {"ordn", CharStyle::Ordn}, {"frac", CharStyle::Frac},
+            {"lnum", CharStyle::Lnum}, {"pnum", CharStyle::Pnum}, {"tnum", CharStyle::Tnum}};
+        for (const auto& [tag, bit] : kBits)
+            if (name == tag) {
+                if (off) s.openType &= ~bit;
+                else s.openType |= bit;
+                return;
+            }
+        if (name.starts_with("ss") && name[2] >= '0' && name[2] <= '2' && name[3] >= '0' && name[3] <= '9') {
+            const int n = (name[2] - '0') * 10 + name[3] - '0';
+            if (n >= 1 && n <= 20) {
+                if (!off) s.stylisticSets |= 1u << (n - 1);
+                return;
+            }
+        }
+        if (name == "smcp") {
+            if (!off) s.styles |= CharStyle::SmallCaps;
+        } else if (name == "kern") {
+            if (off) s.kerning = CharStyle::Kerning::Zero;
+        } else if (!off) {
+            warn("fonctions OpenType sans équivalent dans le texte (laissées de côté)");
+        }
+    }
+
+    // Les mises en forme des paragraphes ; les longueurs d'Affinity suivent l'échelle du texte
+    void paragraphs(const af::Text& t, TextContent& c)
+    {
+        std::vector<ParaStyle> all;
+        size_t start = 0;
+        for (const af::Paragraph& p : t.paragraphs) {
+            const size_t next = c.text.find('\n', start), end = next == std::string::npos ? c.text.size() : next + 1;
+            const auto length = [&](double v) { return static_cast<float>(std::clamp(v * t.typeScale, -kMaxTextSize, kMaxTextSize)); };
+            ParaStyle s;
+            s.align = p.align == af::Text::Align::Center ? ParaStyle::Align::Center : p.align == af::Text::Align::Right ? ParaStyle::Align::Right : ParaStyle::Align::Left;
+            if (p.align == af::Text::Align::Justify) s.justify = ParaStyle::Justify::LastLeft;
+            s.indentLeft = length(p.left), s.indentRight = length(p.right), s.indentFirst = length(p.first - p.left);
+            s.spaceBefore = length(p.before), s.spaceAfter = length(p.after);
+            if (p.leading) {
+                const float fixed = static_cast<float>(std::clamp(*p.leading * t.typeScale, 0.01, 10 * kMaxTextSize));
+                c.restyle(start, end, [&](CharStyle& k) {
+                    if (k.leading <= 0) k.leading = fixed;
+                });
+            } else {
+                double height = 1;
+                if (!p.ofSize) {
+                    const CharStyle& k = c.styleAt(start);
+                    auto [known, fresh] = lineHeights_.try_emplace(k.family + '\n' + k.style, 0);
+                    if (fresh && options_.lineHeight) known->second = options_.lineHeight(k.family, k.style);
+                    height = known->second > 0 ? known->second : ParaStyle::kAutoLeading / 100;
+                }
+                s.autoLeading = static_cast<float>(std::clamp(p.autoLeading * height * 100, 0.0, double(ParaStyle::kMaxAutoLeading)));
+            }
+            all.push_back(std::move(s));
+            if (next == std::string::npos) break;
+            start = end;
+        }
+        c.setParaStyles(std::move(all));
+    }
+
+    // Le texte suit son tracé ou remplit sa forme ; ils sont posés dans le document, puis ramenés à l'espace du texte
+    void flow(const af::Text& t, TextContent& c)
+    {
+        const double det = c.m[0] * c.m[3] - c.m[1] * c.m[2];
+        Path p = path(*t.shape);
+        if (p.subpaths.empty() || !(std::abs(det) > 1e-9)) return;
+        const std::array<double, 6> linear{c.m[0], c.m[1], c.m[2], c.m[3], 0, 0};
+        const auto back = [&](PathPoint& q) { q = {(q.x * c.m[3] - q.y * c.m[2]) / det, (q.y * c.m[0] - q.x * c.m[1]) / det}; };
+        for (Subpath& s : p.subpaths)
+            for (Knot& k : s.knots) back(k.anchor), back(k.in), back(k.out);
+        TextContent placed = c;
+        if (t.onPath) {
+            const auto frame = PathFrame::make(p.subpaths.front(), 0);
+            const double length = frame ? frame->length() : 0;
+            if (!putTextOnPath(placed, p.subpaths.front(), t.start * length)) return;
+            placed.shape->end = std::max(t.start, t.end) * length;
+            placed.shape->flip = t.flip;
+        } else if (!putTextInArea(placed, p)) {
+            return;
+        }
+        placed.transform(linear);
+        c = std::move(placed);
+    }
+
     bool text(const af::Text& t, Layer& l)
     {
         const af::Point origin = t.frame ? af::Point{t.frame->x0, t.frame->y0} : t.anchor;
@@ -763,26 +856,37 @@ private:
             s.size = static_cast<float>(std::clamp(std::isfinite(size) ? size : kMaxTextSize, 0.01, kMaxTextSize));
             s.color = color(r.color);
             if (r.color.alpha < 0.999) warn("texte à demi transparent (importé opaque)");
+            s.hscale = static_cast<float>(std::clamp(r.across * 100, 1.0, 1000.0));
+            if (r.underline) s.styles |= CharStyle::Underline;
+            if (r.strikethrough) s.styles |= CharStyle::Strikethrough;
+            if (r.capitals) s.styles |= CharStyle::AllCaps;
+            for (const std::string& f : r.features) feature(s, f);
             s.tracking = static_cast<int>(std::lround(std::clamp(r.tracking * 1000, -1e5, 1e5)));
             if (r.leading) s.leading = static_cast<float>(std::clamp(*r.leading * t.typeScale, 0.0, 10 * kMaxTextSize));
             std::string plain;
             for (size_t i = 0; i < r.text.size(); ++i) {
-                // Affinity sépare les paragraphes par U+2029 et les lignes par U+2028
-                if (r.text.compare(i, 3, "\u2028") == 0 || r.text.compare(i, 3, "\u2029") == 0) plain += '\n', i += 2;
+                // Affinity sépare les paragraphes par U+2029 ; un retour forcé, U+2028, reste tel quel
+                if (r.text.compare(i, 3, "\u2029") == 0) plain += '\n', i += 2;
                 else plain += r.text[i] == '\r' ? '\n' : r.text[i];
             }
             if (c.text.empty()) c.firstStyle() = s;
             else if (!(c.styleAt(c.text.size()) == s)) c.runs.push_back({c.text.size(), s});
             c.text += plain;
         }
-        c.align = t.align == af::Text::Align::Center ? ParaStyle::Align::Center : t.align == af::Text::Align::Right ? ParaStyle::Align::Right : ParaStyle::Align::Left;
-        if (t.align == af::Text::Align::Justify) c.justify = ParaStyle::Justify::LastLeft;
+        paragraphs(t, c);
         if (t.frame) {
             c.box = true;
             const auto side = [](double v) { return std::isfinite(v) ? std::clamp(v, 0.0, kFar) : 0; };
             c.boxW = side((t.frame->x1 - t.frame->x0) * across);
             c.boxH = side((t.frame->y1 - t.frame->y0) * down);
         }
+        // Le retour qui finit le dernier paragraphe n'en ouvre pas un autre
+        if (c.text.size() > 1 && c.text.back() == '\n') {
+            c.text.pop_back();
+            std::erase_if(c.runs, [&](const CharRun& r) { return r.start >= c.text.size(); });
+            c.setParaStyles(c.paraStyles());
+        }
+        if (t.shape) flow(t, c);
         l.text = std::make_shared<const TextContent>(std::move(c));
         return true;
     }
