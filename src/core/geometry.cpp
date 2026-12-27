@@ -1017,10 +1017,29 @@ void turnDocument(Document& doc, Turn turn)
         const Rect to = turnedAbout(b, {0, 0, w, h}, {0, 0, nw, nh}, turn);
         turnContent(l, b, turn, to.x, to.y);
     };
+    // Les ombres portées à angle propre tournent avec l'image ; l'éclairage global et les autres effets restent (PhotoCraft #30409)
+    const auto turnedAngle = [turn](float a) {
+        double out = a;
+        switch (turn) {
+        case Turn::Rotate180: out = a + 180.0; break;
+        case Turn::Rotate90Cw: out = a - 90.0; break;
+        case Turn::Rotate90Ccw: out = a + 90.0; break;
+        case Turn::FlipHorizontal: out = 180.0 - a; break;
+        case Turn::FlipVertical: out = -static_cast<double>(a); break;
+        }
+        out = std::remainder(out, 360.0);
+        return static_cast<float>(out <= -180 ? out + 360 : out); // de −180° (exclu) à 180°
+    };
     for (Layer& l : layers) {
         throughRendering(l, apply);
         apply(l);
         throughMask(l, apply);
+        if (l.style && std::ranges::any_of(l.style->items, [](const Effect& e) { return e.kind == FxKind::DropShadow && !e.globalLight; })) {
+            auto style = std::make_shared<LayerStyle>(*l.style);
+            for (Effect& e : style->items)
+                if (e.kind == FxKind::DropShadow && !e.globalLight) e.angle = turnedAngle(e.angle);
+            l.style = std::move(style);
+        }
     }
     mapVideoFrames(layers, doc.color, [&](Plane& p) {
         Layer l;

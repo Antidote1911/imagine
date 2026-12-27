@@ -28504,6 +28504,32 @@ static void testLayerStyleMeasures()
     }
 }
 
+// Une ombre portée à angle propre tourne avec l'image ; l'éclairage global et les autres effets restent (PhotoCraft #30409)
+static void testTurnedShadows()
+{
+    const auto angles = [](Turn turn, float angle) {
+        Document d(8, 6);
+        d.addLayer("Calque");
+        auto style = std::make_shared<LayerStyle>();
+        for (const FxKind kind : {FxKind::DropShadow, FxKind::InnerShadow, FxKind::DropShadow}) {
+            Effect e;
+            e.kind = kind;
+            e.angle = angle;
+            e.globalLight = style->items.size() == 2;
+            style->items.push_back(e);
+        }
+        d.layer(0).style = style;
+        turnDocument(d, turn);
+        const auto& items = d.layer(0).style->items;
+        CHECK(items[1].angle == angle && items[2].angle == angle);
+        return items[0].angle;
+    };
+    CHECK(angles(Turn::Rotate90Cw, 120) == 30 && angles(Turn::Rotate90Cw, -120) == 150);
+    CHECK(angles(Turn::Rotate90Ccw, 120) == -150 && angles(Turn::Rotate180, 120) == -60 && angles(Turn::Rotate180, 0) == 180);
+    CHECK(angles(Turn::FlipHorizontal, 120) == 60 && angles(Turn::FlipHorizontal, -30) == -150);
+    CHECK(angles(Turn::FlipVertical, 120) == -120 && angles(Turn::FlipVertical, 180) == 180);
+}
+
 static void testGuides()
 {
     Document d(100, 50);
@@ -53394,6 +53420,7 @@ static void testFrequencySeparation()
     X(testLayerRemovalAndFrames) \
     X(testAlign) \
     X(testCopyOffset) \
+    X(testTurnedShadows) \
     X(testGuides) \
     X(testLayerStyles) \
     X(testGlowDetails) \
