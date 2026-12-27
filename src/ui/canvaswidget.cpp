@@ -3737,7 +3737,6 @@ void CanvasWidget::movePress(QPointF pos, Qt::KeyboardModifiers mods, bool stand
             emit artboardToolRequested();
             boardMove_ = board;
             boardMoved_ = {};
-            boardLabel_ = true;
             boardCopy_ = boardLocked_ = false;
             moveBounds_ = doc.layer(board).artboard->rect;
             pressDoc_ = toDoc(pos);
@@ -6129,7 +6128,7 @@ void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifie
     case Drag::FrameEdit: frameDrag(pos, mods); break;
     case Drag::BoardMove: {
         // Pas entiers ; le calque déplacé devient actif le temps du glisser
-        boardCopy_ = boardLabel_ && (mods & Qt::AltModifier);
+        boardCopy_ = (mods & Qt::AltModifier);
         QPointF d = toDoc(pos) - pressDoc_;
         if (!moveBounds_.empty() && (!boardMoved_.isNull() || QLineF(fromDoc(pressDoc_), pos).length() >= 2)) d = snapMove(d);
         QPoint to(static_cast<int>(std::lround(d.x())), static_cast<int>(std::lround(d.y())));

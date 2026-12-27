@@ -727,7 +727,7 @@ private:
     bool artboardKey(QKeyEvent* e, QPoint delta);
     int boardMove_ = -1;
     QPoint boardMoved_;
-    bool boardLabel_ = false, boardCopy_ = false; // glissé par son nom ; avec Alt : une copie au relâchement
+    bool boardCopy_ = false; // glissé par son nom avec Alt : une copie au relâchement
     bool boardLocked_ = false; // verrouillé : rien ne bouge, une alerte le dit au relâchement (PhotoCraft #33171)
     struct FrameDrag {
         enum Kind { Outline, Image, Transform } kind = Outline;

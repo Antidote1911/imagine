@@ -100013,18 +100013,37 @@ private slots:
         QCOMPARE(d.layer(1).artboard->rect.y, 130);
         QCOMPARE(d.layer(0).pixelAt(240, 160).r, 125);
         s->undo();
-        // Déplacer par le nom, puis par le contenu. Échap ne crée pas d'état.
+        // Déplacer par le nom. Échap ne crée pas d'état.
         drag(at(222, 110), at(252, 130));
         QCOMPARE(d.layer(1).artboard->rect, (img::Rect{240, 140, 120, 80}));
         QCOMPARE(d.layer(0).pixelAt(270, 170).r, 125);
         s->undo();
-        drag(at(250, 155), at(260, 155), {}, true);
+        drag(at(222, 110), at(252, 130), {}, true);
         QCOMPARE(d.layer(1).artboard, board.artboard);
         QCOMPARE(d.layer(0).pixelAt(240, 150).r, 125);
         QCOMPARE(s->history().index(), before);
         QTest::mouseClick(c, Qt::LeftButton, {}, at(300, 180));
         QCOMPARE(w.tools().tool, Tool::Move);
         QCOMPARE(d.layer(1).artboard, board.artboard);
+        // Dans le plan, sur un calque : l'outil Déplacement le choisit, ou le déplace seul en un état (PhotoCraft #33046)
+        const auto move = w.tools().move;
+        const auto back = qScopeGuard([&] { w.tools().move = move; });
+        w.tools().move = {};
+        w.tools().move.autoSelect = true;
+        w.setTool(Tool::Artboard);
+        s->setActiveLayer(1);
+        QTest::mouseClick(c, Qt::LeftButton, {}, at(250, 155));
+        QCOMPARE(w.tools().tool, Tool::Move);
+        QCOMPARE(d.active(), 0);
+        QCOMPARE(s->history().index(), before);
+        w.setTool(Tool::Artboard);
+        s->setActiveLayer(1);
+        drag(at(250, 155), at(270, 165));
+        QCOMPARE(w.tools().tool, Tool::Move);
+        QCOMPARE(d.layer(1).artboard, board.artboard);
+        QCOMPARE(d.layer(0).pixelAt(240, 150).a, 0);
+        QCOMPARE(d.layer(0).pixelAt(260, 160).r, 125);
+        QCOMPARE(s->history().index(), before + 1);
     }
 
     // Outil Déplacement : un appui sur l'étiquette du nom d'un plan de travail sélectionne le plan et l'outil Plan de
@@ -100202,7 +100221,7 @@ private slots:
         items[2].run();
         QCOMPARE(d.activeLayer()->name, std::string("Rouge"));
         s->setActiveLayer(3);
-        // Verrouillé : poignée, étiquette, contenu et flèche
+        // Verrouillé : poignée, étiquette et flèche ; dedans, l'appui passe à l'outil Déplacement (PhotoCraft #33046)
         s->setLayerLocks(3, img::LockAll);
         const img::Rect was = d.layer(3).artboard->rect;
         const int index = s->history().index();
@@ -100231,7 +100250,10 @@ private slots:
         drag(c->fromDoc({100, 100}) + QPointF(8, -8), {30, 20});
         QCOMPARE(alert(), move);
         drag(c->fromDoc({130, 130}), {30, 20});
-        QCOMPARE(alert(), move);
+        QCOMPARE(alert(), QString());
+        QCOMPARE(w.tools().tool, Tool::Move);
+        w.setTool(Tool::Artboard);
+        s->setActiveLayer(3);
         QTest::keyClick(c, Qt::Key_Right);
         QCOMPARE(alert(), QStringLiteral("Impossible de décaler le plan de travail, car il est verrouillé."));
         QTest::keyClick(c, Qt::Key_Right, Qt::AltModifier);

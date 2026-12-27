@@ -69,25 +69,6 @@ QRect resized(QRect r, QPoint dir, QPoint delta, Qt::KeyboardModifiers mods)
     const auto [y, h] = span(r.y(), r.height(), dir.y(), delta.y());
     return {x, y, w, h};
 }
-
-bool overContent(const img::Document& doc, int board, QPointF point)
-{
-    for (int i = doc.subtreeStart(board); i < board; ++i) {
-        const auto& l = doc.layer(i);
-        if (l.group || !doc.shown(i)) continue;
-        if (l.fill && !l.vmask && l.mask && l.mask->shown() && (l.mask->composed() || l.mask->inverted)) {
-            if (img::effectiveMaskOutside(*l.mask) == 0) {
-                if (img::effectiveMaskValue(*l.mask, doc.bounds(), qFloor(point.x()), qFloor(point.y())) > 0) return true;
-                continue;
-            }
-        } else if (l.fill && !l.vmask && l.mask && l.mask->enabled && l.mask->density >= 1.f && l.mask->outside() == 0) {
-            if (l.mask->value(qFloor(point.x()), qFloor(point.y())) > 0) return true;
-            continue;
-        }
-        if (QRectF(pixels(img::shownBounds(doc, i))).contains(point)) return true;
-    }
-    return false;
-}
 } // namespace
 
 int CanvasWidget::activeArtboard() const
@@ -348,8 +329,9 @@ void CanvasWidget::artboardPress(QPointF pos, Qt::KeyboardModifiers mods)
     const int label = artboardLabelAt(pos);
     const int b = label >= 0 ? label : img::artboardAt(d, point.x(), point.y());
     if (b >= 0) {
-        if (label < 0 && !overContent(d, b, point)) {
-            // Le même appui commence le geste de Déplacement dans la zone vide du plan.
+        if (label < 0) {
+            // Un plan se déplace par son nom : dedans, sur un calque ou dans le vide, l'appui passe à l'outil Déplacement,
+            // qui choisit et déplace le calque (PhotoCraft #33046)
             emit moveToolRequested();
             if (tools_->tool == Tool::Move) movePress(pos, mods, false);
             return;
@@ -358,7 +340,6 @@ void CanvasWidget::artboardPress(QPointF pos, Qt::KeyboardModifiers mods)
         boardLocked_ = d.layer(b).positionLocked();
         boardMove_ = b;
         boardMoved_ = {};
-        boardLabel_ = label >= 0;
         boardCopy_ = false;
         moveBounds_ = d.layer(b).artboard->rect;
         pressDoc_ = point;
