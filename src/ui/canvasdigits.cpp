@@ -1,16 +1,23 @@
 // Touches de chiffre (PhotoCraft, opacity_keys.rs) : 1 à 9 donnent 10 à 90 %, 0 donne 100 % ; deux chiffres tapés à la suite, la
 // valeur exacte. L'outil décide de ce qu'elles règlent : l'opacité (Maj : le flux) de sa forme, celle du dégradé ou du pot de
 // peinture, une tolérance, ou l'opacité des calques choisis (Maj : leur fond) quand il n'a pas d'opacité à lui. Alt + chiffre règle
-// le lissage.
+// le lissage. Puis les touches de mode de fusion de la Goutte d'eau.
 #include "canvaswidget.h"
 
+#include "actionrecorder.h"
+#include "session.h"
 #include "toolstate.h"
+
+#include "core/blendnative.h"
 
 #include <QGuiApplication>
 #include <QKeyEvent>
 
+#include <algorithm>
+#include <array>
+
 namespace {
-enum class DigitTarget { Brush, Pencil, Opacity, Tolerance, Mixer, Layer, Exposure, None };
+enum class DigitTarget { Brush, Pencil, Opacity, Tolerance, Mixer, Layer, Exposure, Strength, None };
 
 DigitTarget digitTarget(const ToolState& t)
 {
@@ -21,6 +28,7 @@ DigitTarget digitTarget(const ToolState& t)
     case Tool::BackgroundEraser: case Tool::ColorReplacement: return DigitTarget::Tolerance;
     case Tool::MixerBrush: return DigitTarget::Mixer;
     case Tool::Burn: return DigitTarget::Exposure; // Densité − n'a pas de touches (PhotoCraft #33261)
+    case Tool::Blur: return DigitTarget::Strength; // Netteté et Doigt n'ont pas de touches
     default: return t.painting() ? DigitTarget::None : DigitTarget::Layer; // leur nombre est une intensité, une exposition ou une tolérance
     }
 }
@@ -98,6 +106,7 @@ bool CanvasWidget::digitKey(const QKeyEvent* e)
     case DigitTarget::Exposure:
         if (!second && percent) t.retouchSettings(t.tool).retouch.exposure = v;
         break;
+    case DigitTarget::Strength: t.retouchStrength = percent ? percent / 100.0 : 1; break; // Maj aussi ; 00 : 100 % (PhotoCraft #33384)
     case DigitTarget::Mixer: (second ? t.mixer.flow : t.mixer.wet) = v; break;
     case DigitTarget::Layer: {
         const std::vector<int> chosen = session_->doc().selectedLayers();
@@ -108,5 +117,65 @@ bool CanvasWidget::digitKey(const QKeyEvent* e)
     case DigitTarget::None: return false;
     }
     changed();
+    return true;
+}
+
+namespace {
+// Maj + Alt + lettre, comme dans Photoshop
+std::optional<img::BlendMode> blendOfLetter(int key)
+{
+    using enum img::BlendMode;
+    static constexpr std::pair<int, img::BlendMode> kLetters[] = {
+        {Qt::Key_N, Normal}, {Qt::Key_I, Dissolve}, {Qt::Key_P, PassThrough}, {Qt::Key_K, Darken}, {Qt::Key_M, Multiply}, {Qt::Key_B, ColorBurn},
+        {Qt::Key_A, LinearBurn}, {Qt::Key_G, Lighten}, {Qt::Key_S, Screen}, {Qt::Key_D, ColorDodge}, {Qt::Key_W, Add}, {Qt::Key_O, Overlay},
+        {Qt::Key_F, SoftLight}, {Qt::Key_H, HardLight}, {Qt::Key_V, VividLight}, {Qt::Key_J, LinearLight}, {Qt::Key_Z, PinLight}, {Qt::Key_L, HardMix},
+        {Qt::Key_E, Difference}, {Qt::Key_X, Exclusion}, {Qt::Key_U, Hue}, {Qt::Key_T, Saturation}, {Qt::Key_C, Color}, {Qt::Key_Y, Luminosity}};
+    for (const auto& [letter, mode] : kLetters)
+        if (letter == key) return mode;
+    return std::nullopt;
+}
+
+// Maj + « + » ou « − » : le mode suivant ou précédent. Selon le clavier, Maj donne « = », « + » ou « _ »
+int blendStepOf(int key) { return key == Qt::Key_Plus || key == Qt::Key_Equal ? 1 : key == Qt::Key_Minus || key == Qt::Key_Underscore ? -1 : 0; }
+} // namespace
+
+// Goutte d'eau : ces touches choisissent dans le court menu Mode de l'outil, sans étape d'historique ; la lettre d'un mode qu'il
+// n'a pas règle le calque actif, s'il est le seul choisi (PhotoCraft #33380)
+bool CanvasWidget::takesBlendKey(const QKeyEvent& e) const
+{
+    if (tools_->tool != Tool::Blur || drag_ != Drag::None || isTransforming()) return false;
+    const Qt::KeyboardModifiers mods = e.modifiers() & ~(Qt::KeypadModifier | Qt::GroupSwitchModifier);
+    if (mods == Qt::ShiftModifier) return blendStepOf(e.key()) != 0;
+    return mods == (Qt::ShiftModifier | Qt::AltModifier) && blendOfLetter(e.key());
+}
+
+bool CanvasWidget::blendKey(const QKeyEvent* e)
+{
+    if (!takesBlendKey(*e)) return false;
+    if (e->isAutoRepeat()) return true;
+    using enum img::BlendMode;
+    static constexpr std::array kModes = {Normal, Darken, Lighten, Hue, Saturation, Color, Luminosity}; // l'ordre du menu
+    img::BlendMode& own = tools_->retouchSettings(Tool::Blur).retouch.mode;
+    const auto at = std::ranges::find(kModes, own);
+    if (!(e->modifiers() & Qt::AltModifier)) {
+        const int n = static_cast<int>(kModes.size()), i = at == kModes.end() ? 0 : static_cast<int>(at - kModes.begin());
+        own = kModes[static_cast<size_t>((i + blendStepOf(e->key()) + n) % n)];
+    } else {
+        const img::BlendMode picked = *blendOfLetter(e->key());
+        if (std::ranges::find(kModes, picked) == kModes.end()) {
+            const img::Document& d = session_->doc();
+            const std::vector<int> chosen = d.selectedLayers();
+            if (chosen.size() != 1) return true;
+            const img::Layer& l = d.layer(chosen[0]);
+            const auto greyed = img::greyedModes(d.color.format);
+            if (!l.background && (picked != PassThrough || l.group) && std::ranges::find(greyed, picked) == greyed.end()) {
+                session_->setSelectedBlend(picked);
+                recorder::add({.kind = recorder::Kind::SetLayer, .v = {-1, double(picked)}}); // comme la liste du panneau Calques
+            }
+            return true;
+        }
+        own = picked;
+    }
+    emit toolOptionsChanged();
     return true;
 }

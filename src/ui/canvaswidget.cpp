@@ -9236,6 +9236,10 @@ bool CanvasWidget::event(QEvent* e)
         e->accept(); // la touche vient ici, où elle ne fait rien
         return true;
     }
+    if (e->type() == QEvent::ShortcutOverride && takesBlendKey(*static_cast<QKeyEvent*>(e))) { // Maj + Alt + F n'ouvre pas le menu Fichier
+        e->accept();
+        return true;
+    }
     if (e->type() == QEvent::ShortcutOverride && textOverride(static_cast<QKeyEvent*>(e))) {
         e->accept();
         return true;
@@ -10508,7 +10512,7 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
         session_->dropFloating(); // Entrée pose les pixels déplacés (PhotoCraft)
         return;
     }
-    if (digitKey(e)) return;
+    if (digitKey(e) || blendKey(e)) return;
     if ((e->key() == Qt::Key_Delete || e->key() == Qt::Key_Backspace) && !(e->modifiers() & ~Qt::KeypadModifier) && !e->isAutoRepeat() && drag_ == Drag::None &&
         !isTransforming() && !isEditingText() && !session_->doc().hasSelection()) {
         emit deletePressed();

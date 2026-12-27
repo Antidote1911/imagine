@@ -57986,6 +57986,91 @@ private slots:
         QCOMPARE(w.tools().retouchSettings(Tool::Dodge).retouch.exposure, 0.5f);
     }
 
+    // Goutte d'eau : les chiffres règlent l'intensité, Maj aussi (PhotoCraft #33384) ; Maj + « + » et « − » et Maj + Alt + lettre son
+    // Mode, ou celui du calque quand le menu de l'outil n'a pas ce mode (PhotoCraft #33380)
+    void blurToolKeys()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(60, 40, false);
+        QTRY_VERIFY(canvas->width() > 50);
+        canvas->setFocus();
+        Session* s = canvas->session();
+        w.setTool(Tool::Blur);
+        double& strength = w.tools().retouchStrength; // commune à Netteté et Doigt
+        quint64 time = 10000;
+        const auto type = [&](std::initializer_list<int> digits, Qt::KeyboardModifiers mods = {}) {
+            strength = 0.5;
+            time += 2000;
+            for (const int digit : digits) {
+                QKeyEvent press(QEvent::KeyPress, Qt::Key_0 + digit, mods);
+                press.setTimestamp(time += 100);
+                QApplication::sendEvent(canvas, &press);
+            }
+            return strength;
+        };
+        QCOMPARE(type({3}), 0.3);
+        QCOMPARE(type({4, 5}), 0.45);
+        QCOMPARE(type({0}), 1.0);
+        QCOMPARE(type({0, 7}), 0.07);
+        QCOMPARE(type({0, 0}), 1.0);
+        QCOMPARE(type({3}, Qt::ShiftModifier), 0.3);
+        const auto fields = w.findChildren<QSpinBox*>(QStringLiteral("retouchStrength"));
+        QVERIFY(std::ranges::any_of(fields, [](QSpinBox* f) { return f->isVisible() && f->value() == 30; })); // la barre d'options suit
+
+        const auto key = [&](int k, Qt::KeyboardModifiers mods) {
+            QKeyEvent over(QEvent::ShortcutOverride, k, mods);
+            over.ignore();
+            QApplication::sendEvent(canvas, &over);
+            QKeyEvent press(QEvent::KeyPress, k, mods);
+            QApplication::sendEvent(canvas, &press);
+            return over.isAccepted();
+        };
+        const Qt::KeyboardModifiers letter = Qt::ShiftModifier | Qt::AltModifier;
+        img::BlendMode& mode = w.tools().retouchSettings(Tool::Blur).retouch.mode;
+        const auto layerMode = [&] { return s->doc().activeLayer()->blend; };
+        mode = img::BlendMode::Normal;
+        const int states = s->history().count();
+        QVERIFY(key(Qt::Key_Plus, Qt::ShiftModifier));
+        QVERIFY(mode == img::BlendMode::Darken); // pas de Fondu dans ce menu
+        key(Qt::Key_Underscore, Qt::ShiftModifier);
+        QVERIFY(mode == img::BlendMode::Normal);
+        key(Qt::Key_Minus, Qt::ShiftModifier);
+        QVERIFY(mode == img::BlendMode::Luminosity); // la liste boucle
+        key(Qt::Key_Plus, Qt::ShiftModifier);
+        QVERIFY(mode == img::BlendMode::Normal);
+        QVERIFY(key(Qt::Key_T, letter));
+        QVERIFY(mode == img::BlendMode::Saturation && layerMode() == img::BlendMode::Normal);
+        QCOMPARE(s->history().count(), states); // un réglage de l'outil, sans étape
+        // Des modes absents du menu
+        key(Qt::Key_D, letter);
+        QVERIFY(mode == img::BlendMode::Saturation && layerMode() == img::BlendMode::ColorDodge);
+        QCOMPARE(s->history().count(), states + 1);
+        key(Qt::Key_P, letter); // Transfert : les groupes seulement
+        QVERIFY(layerMode() == img::BlendMode::ColorDodge);
+        QVERIFY(!key(Qt::Key_Q, letter));
+        s->addLayer();
+        s->setLayerSelection({0, 1}, 1);
+        key(Qt::Key_M, letter); // plusieurs calques : rien
+        QVERIFY(s->doc().layer(0).blend == img::BlendMode::ColorDodge && s->doc().layer(1).blend == img::BlendMode::Normal);
+        s->setActiveLayer(1);
+        QVERIFY(s->groupSelected(QStringLiteral("Dossier")));
+        const int group = s->doc().active();
+        key(Qt::Key_M, letter);
+        QVERIFY(s->doc().layer(group).blend == img::BlendMode::Multiply);
+        key(Qt::Key_P, letter);
+        QVERIFY(s->doc().layer(group).blend == img::BlendMode::PassThrough);
+        // Netteté et Doigt n'ont pas de touches
+        w.setTool(Tool::Sharpen);
+        img::RetouchSettings& sharpen = w.tools().retouchSettings(Tool::Sharpen).retouch;
+        const img::RetouchSettings was = sharpen;
+        QCOMPARE(type({3}), 0.5);
+        QVERIFY(!key(Qt::Key_T, letter));
+        QVERIFY(sharpen == was);
+    }
+
     // Annuler rend les calques choisis juste avant l'étape, non ceux de l'étape d'avant (PhotoCraft #1356)
     void undoKeepsChosenLayers()
     {
