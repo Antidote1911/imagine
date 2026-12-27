@@ -158,6 +158,9 @@ Ctrl+Z alterne entre l’état de départ et l’état atteint.
 | Flèches, Maj + flèches (Sélection de tracé) | déplacer les composants choisis de 1 ou 10 px |
 | Entrée, Échap (plume) | terminer le tracé, abandonner |
 | Clic sur un bout d’un tracé ouvert (Plume) | reprendre ce tracé |
+| Échap, puis Échap (Plume libre) | cacher les points du tracé, puis le quitter |
+| Suppr (Plume de courbure) | supprimer le point choisi |
+| Alt + clic sur un repère (Déplacement) | changer son sens à la même position ; avec Ctrl, sans le garder choisi |
 | Alt + glisser une tangente (Plume) | la déplacer seule |
 | Alt + clic (Ajout de point) | choisir le sous-tracé entier ; glisser le copie |
 | Ctrl + glisser (autres outils) | outil Déplacement un instant |

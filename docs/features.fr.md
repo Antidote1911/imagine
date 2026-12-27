@@ -318,6 +318,11 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Avec l’outil Déplacement, utilisez Ctrl + clic ou Maj + clic pour ajouter ou retirer un repère de la sélection.
   Vous pouvez ensuite modifier ou effacer les repères choisis en une fois. Ctrl + glisser déplace un repère.
 - Règles (`Ctrl+R`), repères (tirés des règles, Nouveau repère, Nouvelle disposition de repères, Nouveaux repères d'après la forme, verrouiller, effacer, modifier les repères sélectionnés), grille (`Ctrl+'`), Extras (`Ctrl+H`) et magnétisme (`Ctrl+Maj+;`) sur les repères, la grille, les calques, les tranches, les limites du document et la sélection en cours (bords et centre)
+- Nouvelle disposition de repères : paramètres prédéfinis (5 colonnes et 3 lignes, 8 colonnes, 12 colonnes) ; la dernière disposition validée revient à l'ouverture
+- Préférences › Interface : couleur et bordure de la zone de travail propres à chaque mode d'affichage et aux documents à plans de travail
+- Transformer à nouveau répète aussi une rotation ou une symétrie du menu Transformation
+- Enregistrer pour le Web : la page HTML n'a d'images d'espacement que si le tableau en a besoin
+- Le filtre Couleurs NTSC est lu et écrit comme filtre dynamique dans les PSD
 - **Affichage › Afficher › Repères commentés** signale les alignements des bords et des centres
   pendant le dessin d’une forme ou d’une sélection rectangulaire ou elliptique. Ces repères
   apparaissent aussi en déplaçant un calque, une sélection ou son contour.
@@ -2293,7 +2298,7 @@ assistant.
   la qualité de 1 à 100. Le réglage JPEG reste indépendant. Choisissez **OpenEXR**
   pour conserver les valeurs HDR en lumière linéaire. Si vous saisissez une extension
   différente dans la boîte de destination, elle détermine le format du document exporté.
-- Fichier › Générer › Fichiers d'image (avec Préférences › Modules externes › Activer le générateur) : les calques
+- Fichier › Automatisation › Modules externes Generator › Fichiers d'image (avec Préférences › Modules externes › Activer le générateur) : les calques
   nommés comme des fichiers (`logo.png`, `200% logo@2x.png`, `48x48 icones/a.png8`, `photo.jpg80%`, plusieurs séparés
   par des virgules ; un calque `default 50% bas/` pour des variantes) sont écrits dans un dossier `<document>-assets`,
   maintenant puis à chaque enregistrement

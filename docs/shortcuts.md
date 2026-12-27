@@ -157,6 +157,9 @@ and the state you reached.
 | Arrows, Shift + arrows (Path Selection) | move selected components by 1 or 10 px |
 | Enter, Esc (pen) | finish the path, give it up |
 | Click an end of an open path (Pen) | continue that path |
+| Esc, then Esc (Freeform Pen) | hide the anchor points of the path, then leave it |
+| Delete (Curvature Pen) | delete the selected anchor point |
+| Alt + click a guide (Move) | turn it at the same position; with Ctrl, without keeping it selected |
 | Alt + drag a handle (Pen) | move it on its own |
 | Alt + click (Add Anchor Point) | select the whole subpath; drag to copy it |
 | Ctrl + drag (other tools) | Move tool for a moment |

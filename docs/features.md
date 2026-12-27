@@ -289,6 +289,11 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - With the Move tool, Ctrl-click or Shift-click to add a guide to the selection or remove it.
   Edit or clear the selected guides together. Ctrl-drag moves a guide.
 - Rulers (`Ctrl+R`), guides (drag from the rulers, New Guide, New Guide Layout, New Guides From Shape, lock, clear, edit selected), grid (`Ctrl+'`), Extras (`Ctrl+H`) and snapping (`Ctrl+Shift+;`) to guides, grid, layers, slices, document bounds and the current selection (edges and center)
+- New Guide Layout: presets (5 columns and 3 rows, 8 columns, 12 columns); the last accepted layout comes back when the dialog opens
+- Preferences › Interface: canvas color and border for each screen mode and for documents with artboards
+- Transform Again also repeats a rotation or flip from the Transform menu
+- Save for Web: the HTML page has spacer images only when the table needs them
+- The NTSC Colors filter is read and written as a smart filter in PSD files
 - **View › Show › Smart Guides** highlights matching edges and centres as you draw shapes,
   rectangular or elliptical selections, or move a layer, selected pixels or a selection outline.
   With the Path Selection tool, guides follow entire path components. With Direct Selection,
@@ -2110,7 +2115,7 @@ The `methods` method lists them all. With `--port`, the program listens on a por
   of JPEG quality. Choose **OpenEXR** to preserve HDR values in linear light.
   If you type a different file extension in the destination dialog, Quick Export uses
   that format for the document.
-- File › Generate › Image Assets (with Preferences › Plug-ins › Enable Generator): layers named like files
+- File › Automate › Generator Plug-Ins › Image Assets (with Preferences › Plug-ins › Enable Generator): layers named like files
   (`logo.png`, `200% logo@2x.png`, `48x48 icons/a.png8`, `photo.jpg80%`, several separated by commas; a `default 50% low/`
   layer for variants) are written into a `<document>-assets` folder, now and on every save
 - Image Assets: a layer with its own size keeps it in every variant. A "?" in a file name becomes "_".

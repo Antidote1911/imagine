@@ -65,6 +65,17 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       - jeux d'outils prédéfinis de PhotoCraft : un outil inconnu est sauté et nommé. Essai `toolPresetFiles` ;
       - Pinceau mélangeur calculé en flottants, sélection appliquée une fois au trait. Essai `testMixerSelectionOnce` ;
       - menus courts du calque d'index transparent et des arrière-plans Bitmap et Multicouche (#20029, #18165). Essai `bareLayerMenus`.
+- [x] Nouveautés de PhotoCraft de `a12052bcfc` à `b729d1577c`, interface, série 310 :
+      - calques masqués supprimés sans perdre le choix (#30500), style refusé sur un calque verrouillé (#32107), nouvelle forme au-dessus
+        des calques choisis (#33468), états du menu Calque (#30597, #30546, #31773, #30550, #31333), ombres tournées avec l'image (#30409) ;
+      - points d'ancrage et sous-tracés (#33081, #33386, #33463, #33124, #33970, #33961, #33236), Échap de la Plume libre (#33955),
+        Transformer à nouveau après une rotation (#29730), barre des tâches de la pièce déposée (#33101) ;
+      - dernière ligne de Tout justifier avec tabulations, couches de ton direct (#31188, #32123), importation refusée en Bitmap et en
+        Couleurs indexées (#30967), Couleurs NTSC mesurées et lues des PSD (#30258), espaceurs Web (#28224) ;
+      - couleur et bordure par mode d'affichage (#25948), paramètres prédéfinis de Nouvelle disposition de repères, Alt + clic sur un
+        repère (#29718), mesures et Ajuster grisés sans cible (#30790, #32389).
+- [ ] Affichage › Afficher, Extras décoché pendant l'Aperçu du motif : le tiret par case, sauf pour les Limites des carreaux (le menu n'a qu'une marque).
+- [ ] Bordure « Ombre portée » des plans de travail : encore dessinée comme un filet.
 - [x] Pot hors du RVB 8 et 16 bits : l'alpha compte dans la tolérance, et l'écart de couleur est celui d'une seule couche (#17733, #17739), série 311. Essai `testWandFringe`.
 - [x] Remplir, « Couleur… » : les valeurs Lab ou CMJN choisies dans la boîte s'écrivent telles quelles (#25356), série 306. Essai `fillWritesThePickedValues`.
 - [x] Zoom de 0,1 % à 12 800 %, avec les paliers de Photoshop (craft-libs, `canvas/zoom.rs`) : le petit côté du document garde deux pixels à l'écran, série 306.
