@@ -49566,6 +49566,33 @@ private slots:
         for (const char* key : {"offsetH", "offsetV", "offsetUndefined"}) QSettings().remove(QStringLiteral("filter/") + QLatin1String(key));
     }
 
+    // Mezzo-tinto : un trait entre les points, les traits et les barres, sans changer les rangs relevés (PhotoCraft #30877)
+    void mezzotintSeparators()
+    {
+        MainWindow w;
+        img::Document& d = w.newDocument(20, 20, false)->session()->doc();
+        const auto choose = [&](const char* command, int row, int before) {
+            QTimer::singleShot(0, &w, [row, before] {
+                auto* box = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(box);
+                const auto close = qScopeGuard([box] { box->accept(); });
+                QComboBox* type = nullptr;
+                for (auto* c : box->findChildren<QComboBox*>())
+                    if (c->itemText(0) == QStringLiteral("Points fins")) type = c;
+                QVERIFY(type);
+                QCOMPARE(type->count(), 12);
+                for (int i = 0; i < type->count(); ++i) QCOMPARE(type->itemText(i).isEmpty(), i == 4 || i == 8);
+                if (before >= 0) QCOMPARE(type->currentIndex(), before);
+                type->setCurrentIndex(row);
+            });
+            w.command(QLatin1String(command))->trigger();
+        };
+        choose("layer.newFilterLayer.pixelate.mezzotint", 9, -1);
+        QVERIFY(d.layer(1).filterLayer && d.layer(1).filterLayer->params[0] == 7); // Barres courtes
+        choose("layer.layerContentOptions", 5, 9);
+        QCOMPARE(d.layer(1).filterLayer->params[0], 4.f); // Traits courts
+    }
+
     // Edition › Remplissage d'après le contenu… : l'espace de travail de PhotoCraft
     void variablesAndDataSets()
     {

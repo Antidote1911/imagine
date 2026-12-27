@@ -240,7 +240,7 @@ struct FilterLayerEdit {
                 const float v = filter.setting(i++);
                 if (auto* field = qobject_cast<QDoubleSpinBox*>(w)) field->setValue(v);
                 else if (auto* whole = qobject_cast<QSpinBox*>(w)) ActionsPanel::setRecorded(whole, static_cast<int>(v));
-                else if (auto* combo = qobject_cast<QComboBox*>(w)) combo->setCurrentIndex(static_cast<int>(v));
+                else if (auto* combo = qobject_cast<QComboBox*>(w)) combo->setCurrentIndex(combo->property(kRankWithoutSeparators).toBool() ? combo->findData(static_cast<int>(v)) : static_cast<int>(v));
                 else if (auto* button = qobject_cast<QAbstractButton*>(w)) button->setChecked(v != 0);
                 else if (qobject_cast<QGroupBox*>(w)) // un choix : le rang du bouton coché
                     if (const auto buttons = w->findChildren<QRadioButton*>(); v >= 0 && v < static_cast<float>(buttons.size())) buttons[static_cast<int>(v)]->setChecked(true);
@@ -257,7 +257,7 @@ struct FilterLayerEdit {
                 float& v = filter.setting(i++);
                 if (auto* field = qobject_cast<QDoubleSpinBox*>(w)) v = static_cast<float>(field->value());
                 else if (auto* whole = qobject_cast<QSpinBox*>(w)) v = static_cast<float>(whole->value());
-                else if (auto* combo = qobject_cast<QComboBox*>(w)) v = static_cast<float>(combo->currentIndex());
+                else if (auto* combo = qobject_cast<QComboBox*>(w)) v = static_cast<float>(combo->property(kRankWithoutSeparators).toBool() ? combo->currentData().toInt() : combo->currentIndex());
                 else if (auto* button = qobject_cast<QAbstractButton*>(w)) v = button->isChecked() ? 1.f : 0.f;
                 else if (qobject_cast<QGroupBox*>(w)) {
                     const auto buttons = w->findChildren<QRadioButton*>();
@@ -2693,19 +2693,24 @@ static std::optional<LastFilter> configureMezzotint(QWidget* parent, Session* se
     type->addItems({QObject::tr("Points fins"), QObject::tr("Points moyens"), QObject::tr("Points granuleux"), QObject::tr("Points grossiers"),
                     QObject::tr("Traits courts"), QObject::tr("Traits moyens"), QObject::tr("Traits longs"), QObject::tr("Barres courtes"),
                     QObject::tr("Barres moyennes"), QObject::tr("Barres longues")});
-    type->setCurrentIndex(static_cast<int>(remembered(QStringLiteral("mezzotintType"), 0)));
+    // Un trait entre les points, les traits et les barres (PhotoCraft #30877) ; le rang gardé ne les compte pas
+    for (int i = 0; i < type->count(); ++i) type->setItemData(i, i);
+    type->insertSeparator(7);
+    type->insertSeparator(4);
+    type->setProperty(kRankWithoutSeparators, true);
+    type->setCurrentIndex(std::max(0, type->findData(static_cast<int>(remembered(QStringLiteral("mezzotintType"), 0)))));
     dlg.addRow(QObject::tr("Type :"), type);
     QObject::connect(type, &QComboBox::currentIndexChanged, &dlg, &AdjustDialog::changed);
     const uint32_t seed = layer ? layer->filter.seed : filterSeed();
     resetsToOpening(dlg);
     const auto r = runFilter(dlg, session, QObject::tr("Mezzo-tinto"), [type, seed] {
-        const auto t = static_cast<img::MezzotintType>(type->currentIndex());
+        const auto t = static_cast<img::MezzotintType>(type->currentData().toInt());
         return scalable([t, seed](double) {
             return Fn([t, seed](img::FloatImage& px, int w, int h, int x0, int y0) { img::mezzotint(px, w, h, x0, y0, t, seed); }, kLayer,
                       img::perChannel([t, seed](Px& px, int w, int h, int x0, int y0, int first) { img::mezzotint(px, w, h, x0, y0, t, seed, first); }, false, img::ColorMode::Lab));
         }, 0, kFullSizeOnly);
     }, layer, {type});
-    if (r) remember(QStringLiteral("mezzotintType"), type->currentIndex());
+    if (r) remember(QStringLiteral("mezzotintType"), type->currentData().toInt());
     return r;
 }
 
