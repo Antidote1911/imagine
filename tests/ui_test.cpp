@@ -18933,6 +18933,26 @@ private slots:
         QCOMPARE(s->history().index(), painted + 2);
     }
 
+    // Supprimer les calques masqués : le calque actif et la sélection restent, sinon un calque choisi qui reste (PhotoCraft #30500)
+    void deleteHiddenKeepsChoice()
+    {
+        Session s(img::Document(40, 40), QStringLiteral("Nouveau"));
+        for (const char* name : {"A", "B", "C", "D", "E"}) s.doc().addLayer(name);
+        const auto run = [&](int active, std::vector<int> chosen, std::vector<int> hidden) {
+            Session t(s.doc(), QStringLiteral("Nouveau"));
+            for (const int i : hidden) t.doc().layer(i).visible = false;
+            t.doc().setActive(active);
+            for (const int i : chosen) t.doc().setLayerSelected(i, true);
+            t.removeHiddenLayers();
+            std::string out = t.doc().activeLayer()->name + ":";
+            for (const int i : t.doc().selectedLayers()) out += t.doc().layer(i).name;
+            return out;
+        };
+        QCOMPARE(run(1, {3}, {4}), std::string("B:BD")); // rien de choisi ne part
+        QCOMPARE(run(3, {0, 4}, {3, 2}), std::string("A:AE")); // l'actif part : le choisi le plus proche dessous
+        QCOMPARE(run(1, {4}, {1}), std::string("E:E")); // aucun dessous, celui du dessus
+    }
+
     // Menu du clic droit de la Sélection directe (PhotoCraft #13210, #25563) : un segment, un point montré, un point caché
     // et l'image vide
     void directSelectionPointRows()

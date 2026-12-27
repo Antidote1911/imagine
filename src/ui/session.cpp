@@ -2286,12 +2286,39 @@ void Session::removeHiddenLayers()
 {
     const std::vector<uint64_t> bound = img::boundLayers(doc_);
     bool removed = false;
+    std::vector<uint64_t> next, chosen;
+    const uint64_t active = doc_.hasActive() ? doc_.layer(doc_.active()).uid : 0;
+    if (active) {
+        next = deletionNeighbours(doc_, doc_.active());
+        for (const int i : doc_.selectedLayers()) chosen.push_back(doc_.layer(i).uid);
+    }
     // Du haut vers le bas ; un groupe masqué part avec son contenu, ce qui ne change pas les index du dessous
     for (int i = doc_.layerCount() - 1; i >= 0; --i) {
         if (i >= doc_.layerCount() || doc_.layer(i).visible) continue;
         removed = doc_.removeLayer(i) || removed;
     }
     if (!removed) return;
+    if (active) {
+        const auto rowOf = [&](uint64_t uid) {
+            for (int i = 0; i < doc_.layerCount(); ++i)
+                if (doc_.layer(i).uid == uid) return i;
+            return -1;
+        };
+        const auto firstLeft = [&](const std::vector<uint64_t>& from, bool chosenOnly) {
+            for (const uint64_t uid : from)
+                if (const int row = rowOf(uid); row >= 0 && (!chosenOnly || std::ranges::find(chosen, uid) != chosen.end())) return row;
+            return -1;
+        };
+        // Le calque actif, s'il reste ; sinon un calque choisi qui reste, le plus proche dessous, puis dessus (peut-être dans
+        // un groupe fermé, sans ligne) ; sinon la ligne la plus proche (PhotoCraft #30500)
+        int row = rowOf(active);
+        if (row < 0) row = firstLeft(next, true);
+        if (row < 0) row = firstLeft(chosen, false);
+        if (row < 0) row = firstLeft(next, false);
+        if (row >= 0) doc_.setActive(row);
+        for (const uint64_t uid : chosen)
+            if (const int i = rowOf(uid); i >= 0 && i != row) doc_.setLayerSelected(i, true);
+    }
     img::dropUnbound(doc_, bound);
     emit layersChanged();
     emit pixelsChanged(docRect());
