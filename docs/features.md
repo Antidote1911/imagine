@@ -75,6 +75,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - When space runs out, background tabs shorten their title.
 - Tool groups open on hover. To turn this off: Preferences › Tools › "Show Tool Groups on Hover in the Toolbar".
 - Use the toolbar arrow to choose one or two columns; the colour swatches are larger in two. Short windows temporarily show extra columns so the bottom buttons stay within reach.
+- In two columns, Quick Mask and Screen Mode each have their own row.
 - Edit › Toolbar: reorder tool groups, move tools to Extra Tools (the « … » button)
 - Menus taller than the screen scroll (arrows at the top and bottom) instead of running off the bottom
 - Status bar: editable zoom field and the document information menu (sizes, dimensions, current tool, layer count…)
@@ -326,6 +327,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   becomes available again. With a selection, only pixels with at least 50% coverage count.
   During an adjustment preview, the outline of the original histogram lets you compare the two states.
   Numbered markers correspond to the color samplers in the Info panel.
+- The sampled histogram range clears when you change the source.
 - For images larger than 16,777,216 pixels, **Histogram** can sample the image. **Pixels** then shows
   how many points it examined. An active selection, layer style, filter or vector mask that requires
   a full render keeps the count exact. Click the warning triangle, double-click the graph or choose
@@ -349,6 +351,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   on screen until you quit Imagine.
 - In the Measurement Log, select the rows to export or leave them all unselected to export the entire log.
   Choose tab-delimited text (`.txt`, `.tsv`) or CSV (`.csv`). Both formats include the columns used by the exported rows.
+- In the Measurement Log, the rows you just recorded are already selected.
 - In the Measurement Log, white reads as 255 in 8-bit documents, 32,768 in 16-bit documents and 1 in 32-bit
   documents. Measurements in 32-bit documents keep values above 1.
 - Use the Count tool (`I`) to place numbered markers in groups, where you release the button. Markers snap to
@@ -431,6 +434,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - **Layer Via Copy** on a shape layer with a selection copies the whole shape, still editable.
 - **Layer Via Copy** doesn't copy selected pixels from a layer with Lock All. Without a selection, the whole layer is
   copied, without its locks.
+- **Paste Into** and **Paste Outside** keep the pasted layer inside the canvas.
 - Artboard tool: right-click inside a board to list the layers under the pointer, with their groups.
 - **Clear Layer Style** also resets the blend mode, opacity and fill.
 - In a Multichannel document, the Move tool moves the background with all its inks.
@@ -1058,6 +1062,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Magic Eraser lets you set tolerance and opacity, limit the area to contiguous pixels and sample all layers.
   The Background becomes Layer 0.
 - With Patch and Content-Aware Move, Shift keeps the drag on one axis; the arrow keys nudge the Content-Aware Move selection.
+- On a text layer or a smart object, Patch and Content-Aware Move first ask to rasterize the layer.
 - Escape ends a Color Replacement stroke and keeps it.
 - Magic Eraser, Background Eraser and Color Replacement leave masks and alpha channels intact.
   In 8-bit RGB, the cursor shows when these targets are unavailable on pixel, adjustment and fill layers.
@@ -1165,6 +1170,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   Right-click the mesh to add a pin. Right-click a pin to adjust its depth, restore automatic rotation or
   delete the selected pins. Both menus can select or remove all pins and toggle the mesh.
   Without a selection, linked layer and vector masks follow the layer.
+- Puppet Warp's Mode, Density and Expansion go back to their defaults for each warp.
 - In Edit › Perspective Warp, draw planes in Layout mode. Drag a square handle to move a corner or a round
   handle to move an edge. Corners snap together and shared edges move with both planes. In Warp mode, drag a
   corner to reshape the image, Shift-click an edge to straighten it or straighten near-vertical and
@@ -1630,8 +1636,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   Skip keeps them.
 - Paragraph panel menu › Justification…: auto leading goes from 0 to 500 % of the type size, for each paragraph (120
   % by default). A PSD keeps it.
-- **Hyphenate** (Paragraph panel) breaks words at the end of a line, in the language of the text. Vertical text is not
-  hyphenated; in a right-to-left paragraph, only Latin words are.
+- **Hyphenate** (Paragraph panel) breaks words at the end of a line, in the language of the text. In a vertical text
+  box, it breaks them at the bottom of the columns. In a right-to-left paragraph, only Latin words are hyphenated.
 
 ## Paths and shapes
 
@@ -1649,6 +1655,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   and retouching tools, each with its own settings. Simulate Pressure increases pressure from zero to full at the
   midpoint of each subpath and reduces it back to zero at the end. Stroking is refused on a hidden layer and with
   several layers selected. Undo removes all the strokes in one step.
+- To stroke a path with the Clone Stamp or the Healing Brush, first set the source with Alt-click in the image.
 - With the **Pen**, press the last anchor to remove its outgoing handle, or drag from it to pull a new one. Hold Alt to
   adjust the previous anchor's handle.
 - With the **Curvature Pen**, drag an anchor to reshape the curve. Hold Ctrl to move it
@@ -1718,6 +1725,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   the group or choose **Move To**. Drag shapes and groups to reorder them.
   Empty groups are kept when you close the application.
 - With the Line tool, type a width, height or weight with its unit, for example `5 mm`.
+- Drag an end of a line to change its length without changing its weight; Alt keeps its middle in place.
 - With the **Line** tool, click without dragging to set the length, angle
   and weight. The click places the start of the line. Select **From Center**
   to place its midpoint there instead. If a line is active, the dialog starts
@@ -1734,8 +1742,11 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   Preview the joins on straight and curved segments. Smooth anchors and the ends of open paths stay in place.
   Live shapes keep their own radius settings.
 - With Path Selection, Stroke Path strokes only the selected components.
+- With Path Selection or Direct Selection, **Edit › Cut** cuts the selected anchors or components. You can then paste them
+  into another path.
 - **Delete** removes a selected anchor point with its two segments. The Delete Anchor Point tool joins its neighbors.
 - With Add Anchor Point, drag to curve the path; the space bar moves the new point.
+- With Add Anchor Point on a shape, Esc deselects the anchors; a second Esc hides the path.
 
 ## Automation
 

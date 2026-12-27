@@ -81,6 +81,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Quand la place manque, les onglets de derrière raccourcissent leur titre.
 - Les groupes d'outils s'ouvrent au survol. Pour l'éviter : Préférences › Outils › « Afficher les groupes d’outils au survol dans la barre d’outils ».
 - La flèche de la barre d’outils permet de choisir une ou deux colonnes ; à deux, les carrés de couleur sont plus grands. Si la fenêtre est trop basse, des colonnes supplémentaires apparaissent jusqu’à ce que la hauteur suffise.
+- À deux colonnes, le mode Masque et le mode d'affichage ont chacun leur rangée.
 - Edition › Barre d'outils : groupes réordonnés, outils mis de côté dans les outils supplémentaires (bouton « … »)
 - Les menus plus hauts que l'écran défilent (flèches en haut et en bas) au lieu de dépasser en bas
 - Barre d'état : champ de zoom modifiable et menu des informations du document (tailles, dimensions, outil actif, nombre de calques…)
@@ -358,6 +359,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Si une sélection est active, seuls les pixels sélectionnés à 50 % ou plus sont comptés.
   Pendant l’aperçu d’un réglage, le contour du graphique d’origine permet de comparer les deux états.
   Les repères numérotés correspondent aux échantillons de couleur du panneau Informations.
+- La plage relevée dans l'Histogramme s'efface quand vous changez de source.
 - Au-delà de 16 777 216 pixels, **Histogramme** peut travailler sur un échantillon de l’image.
   **Pixels** indique alors le nombre de points examinés. Une sélection active, un style de calque,
   un filtre ou un masque vectoriel nécessitant le rendu complet conserve le calcul exact.
@@ -387,6 +389,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Dans le Journal des mesures, sélectionnez les lignes à exporter ou laissez la sélection vide pour
   exporter le journal entier. Choisissez le texte séparé par des tabulations (`.txt`, `.tsv`) ou le CSV
   (`.csv`). Les deux formats conservent les colonnes utilisées par les lignes exportées.
+- Dans le Journal des mesures, les lignes que vous venez d'enregistrer sont déjà sélectionnées.
 - Dans le Journal des mesures, le blanc vaut 255 en 8 bits, 32 768 en 16 bits et 1 en 32 bits. Les mesures
   en 32 bits conservent les valeurs supérieures à 1.
 - L'outil Compteur (`I`) pose des repères numérotés par groupe au centre des pixels, à l'endroit où vous relâchez
@@ -474,6 +477,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - **Calque par Copier** sur une forme avec une sélection copie la forme entière, encore modifiable.
 - **Calque par Copier** ne copie pas de pixels sélectionnés d'un calque où Tout verrouiller est actif. Sans sélection, le
   calque entier est copié, sans ses verrous.
+- **Coller dedans** et **Coller dehors** gardent le calque collé dans l'image.
 - Outil Plan de travail : un clic droit dans un plan liste les calques sous le pointeur, avec leurs groupes.
 - **Effacer le style de calque** remet aussi le mode de fusion, l'opacité et le fond.
 - Dans un document Multicouche, l'outil Déplacement emporte toutes les encres de l'arrière-plan.
@@ -1146,6 +1150,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   tous les calques. L’arrière-plan devient « Calque 0 ».
 - Avec Pièce et Déplacement basé sur le contenu, Maj limite le glisser à un axe ; les flèches déplacent la sélection de
   Déplacement basé sur le contenu.
+- Sur un texte ou un objet dynamique, Pièce et Déplacement basé sur le contenu demandent d'abord de pixelliser le calque.
 - Échap arrête un trait de Remplacement de couleur et le garde.
 - La Gomme magique, la Gomme d’arrière-plan et le Remplacement de couleur laissent les masques et les couches
   alpha intacts. En RVB 8 bits, le curseur interdit signale ces cibles sur les calques de pixels, de réglage
@@ -1266,6 +1271,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   de rétablir sa rotation automatique ou de supprimer les épingles choisies. Les deux menus permettent
   aussi de sélectionner ou de supprimer toutes les épingles et de masquer ou d'afficher le maillage.
   Sans sélection, le masque de fusion et le masque vectoriel liés suivent le calque.
+- Le mode, la densité et l'extension de la marionnette repartent de leurs valeurs de départ à chaque déformation.
 - Dans Édition › Déformation de perspective, tracer les plans en mode Disposition. Glisser une poignée carrée
   pour déplacer un coin ou une poignée ronde pour déplacer une arête. Les coins proches s'aimantent et les
   arêtes communes entraînent les deux plans. En mode Déformation, glisser un coin pour déformer l'image,
@@ -1774,8 +1780,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   même nom, Ignorer les garde.
 - Menu du panneau Paragraphe › Justification… : l'interlignage automatique va de 0 à 500 % du corps, paragraphe par
   paragraphe (120 % au départ). Un PSD le garde.
-- **Césure** (panneau Paragraphe) coupe les mots en fin de ligne, dans la langue du texte. Le texte vertical ne se
-  coupe pas ; dans un paragraphe de droite à gauche, seuls les mots latins se coupent.
+- **Césure** (panneau Paragraphe) coupe les mots en fin de ligne, dans la langue du texte. Dans un cadre de texte
+  vertical, elle les coupe au bas des colonnes. Dans un paragraphe de droite à gauche, seuls les mots latins se coupent.
 
 ## Tracés et formes
 
@@ -1794,6 +1800,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Choisissez parmi 17 outils de peinture et de retouche, chacun avec ses propres réglages.
   « Simuler la pression » fait varier la pression de zéro aux extrémités à son maximum au milieu de chaque sous-tracé.
   Une seule annulation retire tous les contours de l’opération.
+- Pour un contour du tracé avec le Tampon ou le Correcteur, posez d'abord la source avec Alt + clic dans l'image.
 - Avec la **Plume**, appuyez sur le dernier point pour retirer sa tangente de sortie, ou faites glisser pour en tirer
   une nouvelle. Alt règle la tangente du point précédent.
 - Avec la **Plume de courbure**, faites glisser un point pour ajuster la courbe. Maintenez Ctrl
@@ -1871,6 +1878,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   l’angle et l’épaisseur. Le clic place le début du trait. Cochez **À partir
   du centre** pour placer son milieu à cet endroit. Si un trait est actif,
   la boîte reprend sa longueur et son angle.
+- Tirez une extrémité d'un trait pour l'allonger sans changer son épaisseur ; Alt garde son milieu.
 - Pour orienter un trait, sélectionnez son calque et saisissez son **Angle**
   dans **Propriétés › Transformer**. Le trait tourne autour de son milieu.
   À 0° il pointe à droite et à −90° vers le haut. Sa longueur reste inchangée.
@@ -1883,8 +1891,11 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   L'aperçu montre les raccords sur les droites et les courbes. Les points lisses et les extrémités des tracés ouverts
   restent en place. Les formes dynamiques gardent leurs propres réglages de rayon.
 - Avec Sélection de tracé, Contour du tracé ne contourne que les composants choisis.
+- Avec Sélection de tracé ou Sélection directe, **Édition › Couper** coupe les points ou les composants choisis. Collez-les
+  ensuite dans un autre tracé.
 - Un point de tracé choisi part avec ses deux segments par **Suppr**. L'outil Suppression de point d'ancrage joint ses voisins.
 - Avec Ajout de point d'ancrage, glissez pour courber le tracé ; la barre d'espace déplace le nouveau point.
+- Avec Ajout de point d'ancrage sur une forme, Échap retire les points choisis ; un second Échap cache le tracé.
 
 ## Automatisation
 
