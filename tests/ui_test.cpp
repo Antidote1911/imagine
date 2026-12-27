@@ -2289,6 +2289,24 @@ private slots:
         QCOMPARE(d.selection().at(120, 50), uint8_t(0));
         QCOMPARE(label(), QStringLiteral("Généraliser"));
 
+        // Etendre avec un groupe actif : il n'a pas de pixels, tout le canevas est pris, si la sélection retient la moitié
+        // d'un pixel au moins (PhotoCraft #31857)
+        const auto layers = d.layers();
+        img::Layer inner = d.layer(1), folder;
+        inner.depth = 1;
+        folder.group = true;
+        d.restore({d.layer(0), inner, folder}, 2, d.selection());
+        for (const float value : {0.4f, 1.f}) {
+            std::vector<uint8_t> bytes(200 * 100);
+            for (int y = 10; y < 15; ++y)
+                for (int x = 10; x < 15; ++x) bytes[static_cast<size_t>(y * 200 + x)] = static_cast<uint8_t>(value * 255);
+            s->combineSelection(img::Mask::fromBytes(200, 100, bytes.data(), 200), img::Mask::Op::Replace, QStringLiteral("Rectangle"));
+            run("select.grow");
+            QCOMPARE(d.selection().bounds(), value < 0.5f ? (img::Rect{10, 10, 5, 5}) : d.bounds());
+        }
+        QCOMPARE(label(), QStringLiteral("Etendre"));
+        d.restore(layers, 1, d.selection());
+
         // Contour progressif de la barre d'options : appliqué au rectangle tracé
         w.setTool(Tool::RectMarquee);
         QSpinBox* feather = nullptr;

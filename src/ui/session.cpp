@@ -4854,6 +4854,16 @@ void Session::growSelection(int tolerance, bool allLayers, bool contiguous)
     if (!doc_.hasSelection()) return;
     // Comme la baguette magique : le calque actif, ou l'image fusionnée
     const img::Layer* layer = doc_.activeLayer();
+    // Etendre lit le calque actif : un groupe n'a pas de pixels, tout le canevas est donc de la même couleur. Un plan de
+    // travail montre l'image (PhotoCraft #31857)
+    if (contiguous && !allLayers && layer && layer->group && !layer->artboard) {
+        const img::Rect r = doc_.bounds();
+        bool half = false;
+        for (int y = 0; y < r.h && !half; ++y)
+            for (int x = 0; x < r.w && !half; ++x) half = doc_.selection().at(x, y) >= 128;
+        if (half) setSelection(img::Mask::rect(r.w, r.h, r), tr("Etendre"));
+        return;
+    }
     QImage sample(doc_.width(), doc_.height(), QImage::Format_RGBA8888_Premultiplied);
     sample.fill(Qt::transparent);
     if (allLayers || !layer || layer->group) doc_.composite(doc_.bounds(), sample.bits(), sample.bytesPerLine());
