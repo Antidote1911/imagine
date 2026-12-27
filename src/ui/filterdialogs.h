@@ -47,6 +47,7 @@ struct FilterFn {
     std::function<FilterFn(double scale)> partial;
     double smallest = 0;
     int overlap = -1;
+    bool clears = false; // laisse des pixels vides même si les pixels transparents sont verrouillés (Translation)
     FilterFn() = default;
     template <class F>
         requires std::is_invocable_v<F&, img::FloatImage&, int, int, int, int>
@@ -65,7 +66,11 @@ struct FilterFn {
 
 // Filtre prêt à appliquer à la cible de la session (alpha gardé selon Session::filterKeepsAlpha)
 Session::Filter makeFilter(bool keepAlpha, FilterFn fn);
-inline Session::Filter makeFilter(Session* session, FilterFn fn) { return makeFilter(session->filterKeepsAlpha(), std::move(fn)); }
+inline Session::Filter makeFilter(Session* session, FilterFn fn)
+{
+    const bool keepAlpha = session->filterKeepsAlpha() && !fn.clears;
+    return makeFilter(keepAlpha, std::move(fn));
+}
 
 // Ce que l'aperçu d'une boîte calcule de ce filtre pendant un geste
 LiveFilter liveFilter(Session* session, const FilterFn& fn);
@@ -122,7 +127,7 @@ std::optional<LastFilter> runDustAndScratches(QWidget* parent, Session* session)
 std::optional<LastFilter> runHighPass(QWidget* parent, Session* session);
 std::optional<LastFilter> runMinimum(QWidget* parent, Session* session);
 std::optional<LastFilter> runMaximum(QWidget* parent, Session* session);
-std::optional<LastFilter> runOffset(QWidget* parent, Session* session, const class QColor& background);
+std::optional<LastFilter> runOffset(QWidget* parent, Session* session, const std::function<QColor()>& background);
 std::optional<LastFilter> runMosaic(QWidget* parent, Session* session);
 std::optional<LastFilter> runEmboss(QWidget* parent, Session* session);
 std::optional<LastFilter> runMotionBlur(QWidget* parent, Session* session);

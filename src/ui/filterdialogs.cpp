@@ -684,7 +684,7 @@ std::optional<LastFilter> runMaximum(QWidget* parent, Session* session)
     return configureMinMax(parent, session, true, nullptr);
 }
 
-std::optional<LastFilter> runOffset(QWidget* parent, Session* session, const QColor& background)
+std::optional<LastFilter> runOffset(QWidget* parent, Session* session, const std::function<QColor()>& background)
 {
     AdjustDialog dlg(parent, session, QObject::tr("Translation"));
     const auto spin = [](double value) {
@@ -699,8 +699,10 @@ std::optional<LastFilter> runOffset(QWidget* parent, Session* session, const QCo
     vertical->setSuffix(QObject::tr(" pixels vers le bas"));
     dlg.addRow(QObject::tr("Horizontal :"), horizontal);
     dlg.addRow(QObject::tr("Vertical :"), vertical);
-    // Sur un calque qui garde son alpha (arrière-plan…), la zone libérée prend la couleur d'arrière-plan
-    const bool keepsAlpha = session->filterKeepsAlpha();
+    // Sur l'Arrière-plan (ou un masque), la zone libérée prend la couleur d'arrière-plan ; ailleurs elle se vide, même si
+    // les pixels transparents sont verrouillés (PhotoCraft #31290, #31292)
+    const auto fillsColor = [](const Session* s) { return s->grayTarget() || !s->doc().activeLayer() || s->doc().activeLayer()->background; };
+    const bool keepsAlpha = fillsColor(session);
     auto* group = new QGroupBox(QObject::tr("Zones non définies"));
     auto* fill = new QRadioButton(keepsAlpha ? QObject::tr("Définir comme arrière-plan") : QObject::tr("Définir comme transparent"));
     auto* repeat = new QRadioButton(QObject::tr("Répéter les pixels de bord"));
@@ -715,22 +717,28 @@ std::optional<LastFilter> runOffset(QWidget* parent, Session* session, const QCo
     dlg.addRow(group);
     QObject::connect(horizontal, &QSpinBox::valueChanged, &dlg, &AdjustDialog::changed);
     QObject::connect(vertical, &QSpinBox::valueChanged, &dlg, &AdjustDialog::changed);
-    const std::array<float, 4> color = keepsAlpha ? std::array<float, 4>{static_cast<float>(background.redF()), static_cast<float>(background.greenF()),
-                                                                         static_cast<float>(background.blueF()), 1}
-                                                  : std::array<float, 4>{0, 0, 0, 0};
     resetsToOpening(dlg);
-    const auto r = runFilter(dlg, session, QObject::tr("Translation"), [=] {
-        const int dx = horizontal->value(), dy = vertical->value();
-        const img::Undefined u = fill->isChecked() ? img::Undefined::Fill : repeat->isChecked() ? img::Undefined::Repeat : img::Undefined::Wrap;
-        return Fn([dx, dy, u, color](img::FloatImage& px, int w, int h, int, int) { img::offset(px, w, h, dx, dy, u, color.data()); }, img::FilterReach::Canvas,
+    const auto make = [fillsColor, background](const Session* s, int dx, int dy, img::Undefined u) {
+        std::array<float, 4> color{};
+        if (fillsColor(s)) {
+            const QColor c = background();
+            color = {static_cast<float>(c.redF()), static_cast<float>(c.greenF()), static_cast<float>(c.blueF()), 1};
+        }
+        Fn f([dx, dy, u, color](img::FloatImage& px, int w, int h, int, int) { img::offset(px, w, h, dx, dy, u, color.data()); }, img::FilterReach::Canvas,
                   {img::FilterSamples::Together, [dx, dy, u, color](Px& px, Px& black, const DocColor& c, int w, int h, int, int) {
                        const std::array<float, 4> v = img::filterColor(c, {color[0], color[1], color[2]});
                        const float fill[4] = {v[0], v[1], v[2], color[3]}, ink[4] = {v[3], v[3], v[3], color[3]};
                        img::offset(px, w, h, dx, dy, u, fill);
                        if (!black.empty()) img::offset(black, w, h, dx, dy, u, ink);
                    }, {}});
-    });
+        f.clears = u == img::Undefined::Fill && color[3] == 0;
+        return f;
+    };
+    const auto undefined = [=] { return fill->isChecked() ? img::Undefined::Fill : repeat->isChecked() ? img::Undefined::Repeat : img::Undefined::Wrap; };
+    auto r = runFilter(dlg, session, QObject::tr("Translation"), [=] { return make(session, horizontal->value(), vertical->value(), undefined()); });
     if (r) {
+        // Repris, il suit la couleur et le calque du moment
+        r->renew = [make, dx = horizontal->value(), dy = vertical->value(), u = undefined()](Session* s) { return make(s, dx, dy, u); };
         remember(QStringLiteral("offsetH"), horizontal->value());
         remember(QStringLiteral("offsetV"), vertical->value());
         remember(QStringLiteral("offsetUndefined"), fill->isChecked() ? 0 : repeat->isChecked() ? 1 : 2);

@@ -2265,7 +2265,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
         {QStringLiteral("filter.other.offset"), {[this] {
              Session* s = idleSession();
              if (!s || !s->canAdjust()) return;
-             if (auto done = runOffset(this, s, tools_.background)) {
+             if (auto done = runOffset(this, s, [this] { return tools_.background; })) {
                  lastFilter_ = std::move(done);
                  updateActions();
              }

@@ -49520,6 +49520,40 @@ private slots:
         QVERIFY(floating(s));
     }
 
+    // Translation : la zone libérée prend la couleur d'arrière-plan sur l'Arrière-plan, se vide ailleurs même si les pixels
+    // transparents sont verrouillés, et le Dernier filtre suit le calque et la couleur du moment (PhotoCraft #31290, #31292)
+    void offsetUndefinedAreas()
+    {
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        QTimer::singleShot(0, &w, [] {
+            auto* box = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(box);
+            const auto close = qScopeGuard([box] { box->accept(); });
+            box->findChildren<QSpinBox*>().at(0)->setValue(5);
+            box->findChildren<QSpinBox*>().at(1)->setValue(0);
+            QCOMPARE(box->findChildren<QRadioButton*>().first()->text(), QStringLiteral("Définir comme arrière-plan"));
+            box->findChildren<QRadioButton*>().first()->setChecked(true);
+        });
+        Session* s = w.newDocument(20, 10, true)->session();
+        w.tools().background = QColor(255, 0, 0);
+        w.command(QStringLiteral("filter.other.offset"))->trigger();
+        QCOMPARE(s->doc().layer(0).pixelAt(2, 5), (img::Rgba8{255, 0, 0, 255}));
+        QCOMPARE(s->doc().layer(0).pixelAt(7, 5), (img::Rgba8{255, 255, 255, 255}));
+        w.tools().background = QColor(0, 0, 255);
+        w.command(QStringLiteral("filter.lastFilter"))->trigger();
+        QCOMPARE(s->doc().layer(0).pixelAt(2, 5), (img::Rgba8{0, 0, 255, 255}));
+        QCOMPARE(s->doc().layer(0).pixelAt(7, 5), (img::Rgba8{255, 0, 0, 255}));
+        s = w.newDocument(20, 10, false)->session();
+        s->doc().layer(0).pixels.fillRect({0, 0, 20, 10}, {0, 200, 0, 255});
+        s->doc().layer(0).locks = img::LockTransparency;
+        w.command(QStringLiteral("filter.lastFilter"))->trigger();
+        QCOMPARE(int(s->doc().layer(0).pixelAt(2, 5).a), 0);
+        QCOMPARE(s->doc().layer(0).pixelAt(7, 5), (img::Rgba8{0, 200, 0, 255}));
+        for (const char* key : {"offsetH", "offsetV", "offsetUndefined"}) QSettings().remove(QStringLiteral("filter/") + QLatin1String(key));
+    }
+
     // Edition › Remplissage d'après le contenu… : l'espace de travail de PhotoCraft
     void variablesAndDataSets()
     {
