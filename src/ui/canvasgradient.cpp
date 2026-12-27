@@ -1024,7 +1024,8 @@ void CanvasWidget::dropEvent(QDropEvent* e)
         const double side = std::max(8.0, std::min(doc.width(), doc.height()) * 0.3);
         const auto path = img::fitPath(shape->path, at.x() - side / 2, at.y() - side / 2, side, side, true);
         const QColor fill = tools_->shape.fill.isValid() ? tools_->shape.fill : tools_->foreground;
-        if (session_->newShapeLayer(path, session_->docColor(toToolColor(fill)), QString::fromStdString(shape->name), {}, {}, true, {}, tools_->shape.alignEdges) < 0) return;
+        if (session_->newShapeLayer(path, session_->docColor(toToolColor(fill)), QString::fromStdString(shape->name), {}, tr("Créer une forme à partir du tracé"), true, {}, // PhotoCraft #31961
+                                    tools_->shape.alignEdges) < 0) return;
         e->setDropAction(Qt::CopyAction);
         e->accept();
         return;

@@ -35785,6 +35785,7 @@ private slots:
         QVERIFY(QLineF(at, QPointF(130, 70)).length() < 1);
         QVERIFY(drop(p));
         QCOMPARE(s->doc().layerCount(), before + 1);
+        QCOMPARE(s->history().label(s->history().index()), std::string("Créer une forme à partir du tracé")); // PhotoCraft #31961
         const auto& layer = *s->doc().activeLayer();
         QVERIFY(layer.shape && layer.fill && layer.vmask);
         QCOMPARE(layer.name, preset->name + " 1");
