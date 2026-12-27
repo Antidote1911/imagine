@@ -35799,7 +35799,7 @@ private slots:
         if (!bar->isVisible()) toggle->trigger();
         s->addLayer();
         s->combineSelection(img::Mask::rect(100, 80, {10, 10, 30, 30}), img::Mask::Op::Replace, QStringLiteral("Rectangle"));
-        w.setTool(Tool::RectMarquee);
+        w.setTool(Tool::Lasso); // les rectangles de sélection gardent la sélection (PhotoCraft #33060)
         auto* list = w.findChild<LayersPanel*>()->findChild<QListWidget*>();
         const auto press = [&] {
             QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, list->visualItemRect(list->item(0)).center());
@@ -41944,7 +41944,7 @@ private slots:
         QTest::keyClick(second, Qt::Key_Period, Qt::ControlModifier); // annule
         QCOMPARE(first->grab().toImage().pixelColor(at(first, 180, 10)), plain);
         // Échap au repos : redresse la vue de sa fenêtre seulement, puis désélectionne
-        w.setTool(Tool::RectMarquee);
+        w.setTool(Tool::Lasso); // les rectangles de sélection gardent la sélection (PhotoCraft #33060)
         s->selectMask(img::Mask::rect(200, 150, {10, 10, 50, 50}), QStringLiteral("Sélection"));
         first->setViewAngle(20);
         second->setViewAngle(30);
@@ -51849,7 +51849,7 @@ private slots:
         // (PhotoCraft #31565, #31531)
         auto* scroll = canvas->findChild<QScrollBar*>(QStringLiteral("canvasHScroll"));
         QVERIFY(!w.statusBar()->isVisible() && !scroll->isVisible());
-        w.setTool(Tool::RectMarquee); // Déplacement garde la sélection (PhotoCraft #28387)
+        w.setTool(Tool::Lasso); // Déplacement et les rectangles de sélection la gardent (PhotoCraft #28387, #33060)
         canvas->session()->selectAll();
         QTest::keyClick(canvas, Qt::Key_Escape);
         QCOMPARE(w.screenMode(), 1);
@@ -59141,14 +59141,19 @@ private slots:
             s->undo();
         }
 
-        // Échap sans rien en cours : Déplacement et Déplacement basé sur le contenu gardent la sélection (#28387, #33338)
+        // Échap sans rien en cours : Déplacement, Déplacement basé sur le contenu, le Crayon et les rectangles de sélection
+        // gardent la sélection, sans état d'historique ; le Lasso la retire (#28387, #33338, #33022, #33060)
         s->selectAll();
-        for (const Tool tool : {Tool::Move, Tool::ContentAwareMove}) {
+        const int idle = s->history().index();
+        for (const Tool tool : {Tool::Move, Tool::ContentAwareMove, Tool::Pencil, Tool::RectMarquee, Tool::EllipseMarquee, Tool::SingleRowMarquee, Tool::SingleColumnMarquee}) {
             w.setTool(tool);
             QTest::keyClick(canvas, Qt::Key_Escape);
-            QVERIFY(d.hasSelection());
+            QVERIFY2(d.hasSelection(), qPrintable(QString::number(int(tool))));
+            QCOMPARE(s->history().index(), idle);
         }
-        s->deselect();
+        w.setTool(Tool::Lasso);
+        QTest::keyClick(canvas, Qt::Key_Escape);
+        QVERIFY(!d.hasSelection());
 
         // Pinceau de réglage : Alt + clic prélève la couleur, « Choisir un objet » choisi ou non (#31615)
         d.layer(inside).pixels.fillRect({0, 0, 100, 60}, {200, 40, 20, 255});

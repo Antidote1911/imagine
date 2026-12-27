@@ -10944,7 +10944,8 @@ bool CanvasWidget::shapePutAway() const
 }
 
 // Échap sans rien en cours (PhotoCraft) : la vue redevient droite, sinon le plein écran finit, sinon la sélection est
-// retirée (le Pinceau, le Pinceau de sélection, Déplacement et Déplacement basé sur le contenu la gardent : #17609, #20341, #28387, #33338)
+// retirée. Le Pinceau, le Crayon, le Pinceau de sélection, Déplacement, Déplacement basé sur le contenu et les quatre rectangles et
+// ellipses de sélection la gardent (#17609, #33022, #20341, #28387, #33338, #33060)
 bool CanvasWidget::idleEscape()
 {
     if (viewAngle_ != 0) {
@@ -10955,8 +10956,9 @@ bool CanvasWidget::idleEscape()
         emit standardScreenRequested();
         return true;
     }
-    if (!session_->doc().hasSelection() || tools_->tool == Tool::Brush || tools_->tool == Tool::SelectionBrush || tools_->tool == Tool::Move ||
-        tools_->tool == Tool::ContentAwareMove) return false;
+    static constexpr Tool kKeep[] = {Tool::Brush, Tool::Pencil, Tool::SelectionBrush, Tool::Move, Tool::ContentAwareMove,
+                                     Tool::RectMarquee, Tool::EllipseMarquee, Tool::SingleRowMarquee, Tool::SingleColumnMarquee};
+    if (!session_->doc().hasSelection() || std::ranges::find(kKeep, tools_->tool) != std::end(kKeep)) return false;
     session_->deselect();
     return true;
 }
