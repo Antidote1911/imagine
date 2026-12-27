@@ -16633,7 +16633,14 @@ static void testFilters()
     nt[4] = 1;
     nt[5] = nt[6] = 0;
     img::ntscColors(nt, 2, 1);
-    CHECK(nt[0] == 0.5f && nt[4] < 1 && nt[5] > 0);
+    CHECK(nt[0] == 0.5f && nt[4] < 1);
+    // … tout entier, sans changer de teinte ; le bleu et le jaune passent (mesuré, PhotoCraft 44ced95a68)
+    for (const auto& [from, to] : {std::pair{std::array{1.f, 0.f, 0.f}, 181}, {std::array{0.f, 1.f, 1.f}, 181}, {std::array{0.f, 0.f, 1.f}, 255}, {std::array{1.f, 1.f, 0.f}, 255}}) {
+        FloatImage one = {from[0], from[1], from[2], 0.5f};
+        img::ntscColors(one, 1, 1);
+        for (size_t c = 0; c < 3; ++c) CHECK(std::lround(one[c] * 255) == std::lround(from[c] * float(to)));
+        CHECK(one[3] == 0.5f);
+    }
     // Personnalisé : le noyau identité ne change rien ; décalage
     std::array<float, 25> idk{};
     idk[12] = 1;
@@ -42247,6 +42254,11 @@ static void testPsdSmartFilters()
     CHECK(back.command == f.command && back.opacity == 128 && back.blend == BlendMode::Multiply && back.visible);
     const auto again = psd::filterToItem(back);
     CHECK(again && psd::filterFromItem(*again).values == back.values);
+    // Couleurs NTSC passe dans un sens et dans l'autre (PhotoCraft #30258)
+    SmartFilter ntsc;
+    ntsc.command = "filter.video.ntscColors";
+    const auto tv = psd::filterToItem(ntsc);
+    CHECK(tv && psd::filterFromItem(*tv).command == ntsc.command);
     // Niveaux enregistré par Auto : l'indicateur seul est Ton ou Contraste automatique, mesuré sur les pixels reçus ; tout
     // autre indicateur ou une clé inconnue garde l'élément entier (PhotoCraft #28028)
     for (const char* command : {"image.autoTone", "image.autoContrast"}) {

@@ -368,7 +368,7 @@ void lensFlare(FloatImage& px, int w, int h, float brightness, float centerX, fl
 // sont remplacées par interpolation (quatre lignes voisines en 8 et 16 bits, la moyenne de deux en 32 bits) ou par duplication
 // (ligne du dessus)
 void deinterlace(FloatImage& px, int w, int h, bool eliminateEven, bool interpolate, Rect bounds = {}, SampleType sample = SampleType::U8);
-void ntscColors(FloatImage& px, int w, int h); // Couleurs NTSC : chrominance réduite jusqu'aux limites du signal
+void ntscColors(FloatImage& px, int w, int h); // Couleurs NTSC : une couleur de chrominance trop forte pour le signal baisse, sans changer de teinte
 // Personnalisé : noyau 5 × 5 (25 valeurs par lignes, 0 = sans effet), échelle et décalage
 void customKernel(FloatImage& px, int w, int h, const std::array<float, 25>& kernel, float scale, float offset, bool whole = false); // whole : document RVB 8 bits
 enum class HsbModel { Rgb, Hsb, Hsl };

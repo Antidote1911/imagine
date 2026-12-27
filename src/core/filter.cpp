@@ -1535,22 +1535,16 @@ void deinterlace(FloatImage& px, int w, int h, bool eliminateEven, bool interpol
 
 void ntscColors(FloatImage& px, int, int)
 {
-    constexpr float maxV = (120.0f - 7.5f) / 92.5f, minV = (-20.0f - 7.5f) / 92.5f;
+    // Mesuré sur Photoshop (PhotoCraft 44ced95a68) : chrominance des valeurs codées en 1/2,2 ; au-delà du seuil, la couleur
+    // baisse tout entière, en lumière
+    const auto encoded = [](float x) { return std::copysign(std::pow(std::abs(x), 1 / 2.2f), x); };
     for (size_t i = 0; i < px.size(); i += 4) {
         float* p = &px[i];
-        const float yy = 0.299f * p[0] + 0.587f * p[1] + 0.114f * p[2];
-        const float ii = 0.595716f * p[0] - 0.274453f * p[1] - 0.321263f * p[2];
-        const float qq = 0.211456f * p[0] - 0.522591f * p[1] + 0.311135f * p[2];
-        const float chroma = std::sqrt(ii * ii + qq * qq);
-        if (chroma <= 1e-7f) continue;
-        float k = 1;
-        if (yy + chroma > maxV) k = std::min(k, std::max(0.0f, (maxV - yy) / chroma));
-        if (yy - chroma < minV) k = std::min(k, std::max(0.0f, (yy - minV) / chroma));
-        if (k >= 1) continue;
-        const float i2 = ii * k, q2 = qq * k;
-        p[0] = yy + 0.9563f * i2 + 0.6210f * q2;
-        p[1] = yy - 0.2721f * i2 - 0.6474f * q2;
-        p[2] = yy - 1.1070f * i2 + 1.7046f * q2;
+        const float r = encoded(p[0]), g = encoded(p[1]), b = encoded(p[2]);
+        const float chroma = std::hypot(0.5959f * r - 0.2746f * g - 0.3213f * b, 0.2115f * r - 0.5227f * g + 0.3112f * b);
+        if (!(chroma > 0.54136f) || !std::isfinite(chroma)) continue;
+        const float k = std::pow(0.54104f / chroma, 2.2123f);
+        for (int c = 0; c < 3; ++c) p[c] *= k;
     }
 }
 

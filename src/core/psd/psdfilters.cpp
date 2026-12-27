@@ -120,6 +120,7 @@ const std::vector<Known>& table()
         {"ShrM", 0, "Sharpen More", "filter.sharpen.sharpenMore"},
         {"ShrE", 0, "Sharpen Edges", "filter.sharpen.sharpenEdges"},
         {"Slrz", 0, "Solarize", "filter.stylize.solarize"},
+        {"NTSC", 0, "NTSC Colors", "filter.video.ntscColors"}, // PhotoCraft #30258
         // Image › Réglages › Négatif : pas de réglage, pas de Fltr
         {"Invr", 0, "Invert", "image.adjustments.invert", {}, nullptr, false, true},
     };
