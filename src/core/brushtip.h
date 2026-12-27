@@ -58,11 +58,11 @@ public:
     int levelFor(const BrushTip& tip, float px) const;
 };
 
-// Projection du pinceau (Dynamique de forme) : la pointe est écrasée dans la direction de l'inclinaison
+// Projection du pinceau (Dynamique de forme) : la pointe est écrasée dans la direction de l'inclinaison, ou allongée
 struct TipProjection {
     float angle = 0; // radians, y vers le haut
     float scale = 1; // 1 : aucune
-    bool active() const { return scale < 0.999f; }
+    bool active() const { return scale < 0.999f || scale > 1; }
 };
 
 // Du pixel du document au repère de la pointe, autour du centre du tampon

@@ -247,13 +247,31 @@ float BrushStroke::unflooredDiameter(float pressure) const
     return s_.size * f;
 }
 
+// La Projection allonge une pointe ronde calculée du côté où penche le stylet (PhotoCraft #28480) ; plate, échantillonnée ou à
+// l'arrondi variable, elle n'a pas été mesurée et reste raccourcie
+static bool projectionLengthens(const BrushSettings& b)
+{
+    const ShapeDynamics& sd = b.shapeDynamics;
+    return sd.enabled && sd.brushProjection && !b.tip && !b.square && b.roundness >= 1 && sd.roundness.control == BrushControl::Off && sd.roundness.jitter <= 0;
+}
+
+// D'un quart de la pente du stylet, courbe qui passe par la pointe mesurée de 41 px : 51 px de long à 45°, 79 à 75° ; au-delà,
+// elle ne s'allonge plus. Rien pour un stylet droit ou une inclinaison qui n'est pas un nombre
+static TipProjection leanProjection(const PenPose& pen, float diameter)
+{
+    const auto slope = [](float degrees) { return std::tan(std::clamp(degrees, -89.0f, 89.0f) * std::numbers::pi_v<float> / 180); };
+    const float x = slope(pen.tiltX), y = slope(pen.tiltY), lean = std::hypot(x, y);
+    if (!(lean > 0)) return {};
+    return {std::atan2(-y, x), std::min(1 + 0.25f * std::min(lean, slope(75)), std::max(5000 / diameter, 1.0f))}; // la plus grande taille de forme
+}
+
 // Taille pilotée par l'inclinaison : la hauteur de la pointe, avant son angle, est multipliée par 1 + échelle × inclinaison / 90°,
 // quel que soit le sens où le stylet penche ; la largeur reste (PhotoCraft #27096). La pression de la barre d'options remplace cette
 // commande et son échelle ; une pointe plate ou échantillonnée, non mesurée, s'allonge toujours (#28482)
 float BrushStroke::tiltHeight() const
 {
     const ShapeDynamics& sd = s_.shapeDynamics;
-    if (!sd.enabled || sd.size.control != BrushControl::PenTilt || (s_.pressureSize && s_.roundness >= 1 && !s_.tip && !s_.square)) return 1;
+    if (!sd.enabled || sd.size.control != BrushControl::PenTilt || (s_.pressureSize && s_.roundness >= 1 && !s_.tip && !s_.square) || projectionLengthens(s_)) return 1;
     const float k = 1 + std::clamp(sd.tiltScale, 0.0f, 2.0f) * std::clamp(std::hypot(pen_.tiltX, pen_.tiltY), 0.0f, 90.0f) / 90;
     return std::isfinite(k) ? k : 1;
 }
@@ -377,7 +395,8 @@ std::vector<BrushStroke::Dab> BrushStroke::dabsAt(float x, float y, float pressu
             const float tilt = std::clamp(std::hypot(pen_.tiltX, pen_.tiltY), 0.0f, 90.0f);
             if (sd.brushProjection) {
                 angle += pen_.rotation;
-                if (tilt > 0) d.projection = {std::atan2(-pen_.tiltY, pen_.tiltX), std::max(std::cos(tilt * std::numbers::pi_v<float> / 180), 0.05f)};
+                if (projectionLengthens(s_)) d.lengthened = leanProjection(pen_, diameter);
+                else if (tilt > 0) d.projection = {std::atan2(-pen_.tiltY, pen_.tiltX), std::max(std::cos(tilt * std::numbers::pi_v<float> / 180), 0.05f)};
             }
         }
         if (!s_.tip && s_.flipX != s_.flipY) angle = -angle; // une pointe ronde retournée : son angle en miroir
@@ -428,6 +447,13 @@ std::vector<BrushStroke::Dab> BrushStroke::dabsAt(float x, float y, float pressu
                 d.roundness = 1 / d.roundness;
                 d.angle += std::numbers::pi_v<float> / 2;
             }
+        }
+        if (d.lengthened.active()) { // une ellipse couchée du côté où penche le stylet
+            d.tall = d.turned = true;
+            d.ownAngle = d.angle;
+            d.angle = d.lengthened.angle;
+            d.radius *= d.lengthened.scale;
+            d.roundness = 1 / d.lengthened.scale;
         }
         if (const BrushTexture& tx = s_.texture; tx.enabled && tx.eachTip) {
             d.depth = std::clamp(tx.depth, 0.0f, 1.0f);

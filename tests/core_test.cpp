@@ -29199,6 +29199,83 @@ static void testPenTiltHeight()
     CHECK(near(step(0.4f, 0), 4) && near(step(0.4f, 45), 8) && near(step(0.4f, 90), 10) && near(step(1, 0), 10) && near(step(1, 90), 10));
 }
 
+// La Projection du pinceau allonge une pointe ronde du côté où penche le stylet, comme dans Photoshop (PhotoCraft #28480) ; une
+// pointe plate ou échantillonnée reste raccourcie
+static void testBrushProjectionLean()
+{
+    const auto projected = [](BrushControl control) {
+        BrushSettings b{.size = 41, .hardness = 1, .pressureSize = false};
+        b.shapeDynamics.enabled = b.shapeDynamics.brushProjection = true;
+        b.shapeDynamics.size.control = control;
+        b.shapeDynamics.tiltScale = 2;
+        return b;
+    };
+    const auto pen = [](float tx, float ty) {
+        PenPose p;
+        p.pen = true;
+        p.tiltX = tx;
+        p.tiltY = ty;
+        return p;
+    };
+    const auto tap = [&](const BrushSettings& s, float tx, float ty) {
+        Plane p;
+        BrushStroke stroke(p, s, {0, 0, 0, 255}, false, {0, 0, 161, 161});
+        stroke.begin(80.5f, 80.5f, 1, pen(tx, ty));
+        stroke.finish();
+        return p;
+    };
+    const auto box = [](const Plane& p, int above) {
+        int x0 = 999, x1 = -1, y0 = 999, y1 = -1;
+        for (int y = 0; y < 161; ++y)
+            for (int x = 0; x < 161; ++x)
+                if (p.pixelAt(x, y).a > above) x0 = std::min(x0, x), x1 = std::max(x1, x), y0 = std::min(y0, y), y1 = std::max(y1, y);
+        return std::pair{x1 - x0 + 1, y1 - y0 + 1};
+    };
+    struct Case {
+        float x, y;
+        int wide, tall;
+    };
+    for (const BrushControl control : {BrushControl::PenPressure, BrushControl::PenTilt})
+        for (const Case& c : {Case{0, 0, 41, 41}, {45, 0, 51, 43}, {0, 45, 43, 51}, {75, 0, 79, 45}, {45, 45, 51, 51}, {-45, 45, 51, 51}}) {
+            const auto [w, h] = box(tap(projected(control), c.x, c.y), 127);
+            CHECK(std::abs(w - c.wide) <= 4 && std::abs(h - c.tall) <= 4);
+        }
+    const BrushSettings hard = projected(BrushControl::PenPressure);
+    CHECK(box(tap(hard, std::numeric_limits<float>::quiet_NaN(), 45), 127) == (std::pair{41, 41}));
+    const Plane diagonal = tap(hard, 45, 45);
+    CHECK(diagonal.pixelAt(97, 97).a > 127 && diagonal.pixelAt(63, 63).a > 127 && diagonal.pixelAt(97, 63).a < 127 && diagonal.pixelAt(63, 97).a < 127);
+    // Pointe douce : plus longue du côté du stylet, pas plus étroite en travers
+    BrushSettings soft = hard;
+    soft.hardness = 0;
+    const auto upright = box(tap(soft, 0, 0), 12), across = box(tap(soft, 45, 0), 12), along = box(tap(soft, 0, 45), 12);
+    CHECK(across.first > upright.first && across.second >= upright.second - 1 && along.second > upright.second && along.first >= upright.first - 1);
+    // Une pointe plate, échantillonnée ou à l'arrondi piloté se raccourcit comme avant
+    BrushSettings flat = hard;
+    flat.roundness = 0.9f;
+    CHECK(std::abs(box(tap(flat, 60, 0), 127).first - 20) <= 2);
+    BrushSettings sampled = hard;
+    sampled.tip = BrushTip::from8(80, 80, std::vector<uint8_t>(6400, 255).data());
+    CHECK(std::abs(box(tap(sampled, 60, 0), 127).first - 20) <= 2);
+    BrushSettings varied = hard;
+    varied.shapeDynamics.roundness.jitter = 0.01f;
+    CHECK(box(tap(varied, 60, 0), 127).first < 25);
+    // La plus grande forme ne s'allonge pas davantage
+    Plane none;
+    BrushSettings huge = hard;
+    huge.size = 4000;
+    BrushStroke stroke(none, huge, {0, 0, 0, 255}, false, {});
+    stroke.setPen(pen(75, 0));
+    CHECK(std::abs(stroke.nextDabs(0, 0, 1).at(0).radius - 2500) < 1);
+    // La charge du Pinceau mélangeur suit les bouts allongés, sans s'étaler en travers
+    MixerState st;
+    const std::array<float, 4> red{1, 0, 0, 1}, blue{0, 0, 1, 1};
+    CHECK(st.sample([&](int x, int) { return x < 80 ? red : blue; }, 80.5f, 80.5f, hard, false, {0, 1, 0, 1}, true, 1, pen(75, 0)));
+    Plane mixed;
+    const Mask all;
+    MixerStroke(mixed, nullptr, hard, {.wet = 0, .load = 1, .mix = 0, .flow = 1}, st, {0, 0, 161, 161}, all, false).begin(80.5f, 80.5f, 1, pen(75, 0));
+    CHECK(mixed.pixelAt(48, 80) == (Rgba8{255, 0, 0, 255}) && mixed.pixelAt(112, 80) == (Rgba8{0, 0, 255, 255}) && mixed.pixelAt(80, 108).a == 0);
+}
+
 // Le niveau que le Crayon écrit dans une seule couche de couleur, mesuré par PhotoCraft (#28557), et le gris d'un document
 // monochrome, celui des niveaux de gris (#27177)
 static void testPencilComponentLevel()
@@ -52640,7 +52717,7 @@ static void testFrequencySeparation()
     X(testArtHistory) \
     X(testArtHistoryStrokes) \
     X(testArtHistoryTip) \
-    X(testPenTiltHeight) X(testPencilComponentLevel) \
+    X(testPenTiltHeight) X(testBrushProjectionLean) X(testPencilComponentLevel) \
     X(testBrushSpecialModes) \
     X(testEraserLevels) \
     X(testArtHistoryColorModes) \

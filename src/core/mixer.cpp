@@ -57,6 +57,15 @@ std::shared_ptr<const TextureImage> tipTexture(const BrushSettings& b)
 BrushStroke::Dab upright(BrushStroke::Dab d)
 {
     if (!d.turned) return d;
+    if (d.lengthened.active()) { // la pointe ronde d'origine, allongée par la Projection
+        d.radius *= d.roundness;
+        d.roundness = 1;
+        d.angle = d.ownAngle;
+        d.projection = d.lengthened;
+        d.lengthened = {};
+        d.turned = false;
+        return d;
+    }
     d.radius *= d.roundness;
     d.roundness = 1 / d.roundness;
     d.angle -= std::numbers::pi_v<float> / 2;
@@ -257,7 +266,7 @@ bool MixerState::sample(const std::function<std::array<float, 4>(int, int)>& rea
             const float u = ((static_cast<float>(col) + 0.5f) / 32 - 1) * d.radius * (d.flipX ? -1.0f : 1.0f);
             const float v = ((static_cast<float>(row) + 0.5f) / 32 - 1) * minor * (d.flipY ? -1.0f : 1.0f);
             float dx = u * cs + v * sn, dy = v * cs - u * sn;
-            if (d.projection.scale < 0.999f) {
+            if (d.projection.active()) {
                 const float ax = std::cos(d.projection.angle), ay = std::sin(d.projection.angle);
                 const float along = (dx * ax - dy * ay) * (std::max(d.projection.scale, 0.05f) - 1);
                 dx += along * ax;

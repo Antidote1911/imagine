@@ -403,6 +403,10 @@ public:
         bool flipX = false, flipY = false; // retournements de la pointe, gigue comprise
         float depth = 1;                   // Texture à chaque pointe : sa profondeur
         TipProjection projection{};
+        // Pointe ronde que la Projection allonge : une ellipse couchée (tall et turned). Sa projection et son angle propre, pour la
+        // charge du Pinceau mélangeur, qui suit la pointe d'origine
+        TipProjection lengthened{};
+        float ownAngle = 0;
         // Gomme nette dont la pression ne laisse que quelques pixels : cœur plein, puis épaule de cette largeur (0 : pointe
         // ordinaire). Ces tampons ne s'ajoutent pas, chaque pixel garde le plus fort (PhotoCraft #19086)
         float core = 0, shoulder = 0;
