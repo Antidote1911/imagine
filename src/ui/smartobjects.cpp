@@ -744,7 +744,7 @@ void MainWindow::openAsSmartObject(const QString& given)
             if (number && n >= first && n < std::numeric_limits<quint64>::max()) first = n + 1;
         }
     for (quint64 n = first;; ++n) {
-        name = QStringLiteral("%1-%2").arg(stem).arg(n);
+        name = QStringLiteral("%1-%2").arg(stem, QString::number(n));
         bool used = false;
         for (int i = 0; i < tabs_->count() && !used; ++i)
             if (CanvasWidget* other = canvasAt(i)) used = other->session()->title() == name;

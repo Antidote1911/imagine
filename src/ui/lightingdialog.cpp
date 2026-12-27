@@ -442,7 +442,7 @@ LightingEditor::LightingEditor(AdjustDialog& dlg, CanvasWidget* view, img::Rect 
 void LightingEditor::addPreset(const QString& name, const QString& look)
 {
     QString unique = name;
-    for (int i = 2; presets_.names->findText(unique, Qt::MatchExactly | Qt::MatchCaseSensitive) >= 0; ++i) unique = QStringLiteral("%1 (%2)").arg(name).arg(i);
+    for (int i = 2; presets_.names->findText(unique, Qt::MatchExactly | Qt::MatchCaseSensitive) >= 0; ++i) unique = QStringLiteral("%1 (%2)").arg(name, QString::number(i));
     presets_.names->addItem(unique, look);
 }
 

@@ -212,7 +212,7 @@ ExportAsDialog::ExportAsDialog(QWidget* parent, Session* session, bool layer) : 
         boardList_->setMaximumWidth(260);
         for (size_t i = 0; i < boards_.size(); ++i) {
             const QSize size = assets_[i].image.size();
-            auto* item = new QListWidgetItem(tr("%1 (%2 × %3 px)").arg(boards_[i].name).arg(size.width()).arg(size.height()), boardList_);
+            auto* item = new QListWidgetItem(tr("%1 (%2 × %3 px)").arg(boards_[i].name, QString::number(size.width()), QString::number(size.height())), boardList_);
             item->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsUserCheckable);
             item->setCheckState(Qt::Checked);
         }

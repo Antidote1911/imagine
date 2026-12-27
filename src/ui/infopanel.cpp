@@ -291,7 +291,7 @@ void InfoPanel::setDocumentColor(const img::DocumentColor* color)
     };
     const int bits = color->format.mode == img::ColorMode::Bitmap ? 1 : 8 * img::sampleBytes(color->format.sample);
     const QString profile = color->profile ? QString::fromStdString(color->profile->description()) : tr("Sans profil");
-    color_->setText(tr("%1 (%2/%3 bits)").arg(profile, name(color->format.mode)).arg(bits));
+    color_->setText(tr("%1 (%2/%3 bits)").arg(profile, name(color->format.mode), QString::number(bits)));
 }
 
 // Les noms et les valeurs des deux lectures dans leur mode, puis l'échelle dessous

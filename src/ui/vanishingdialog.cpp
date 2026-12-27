@@ -1035,7 +1035,7 @@ void VanishingDialog::updateTitle()
     // « Point de fuite (calque, 66 %) »
     const img::Layer* layer = session_->doc().activeLayer();
     const QString name = layer ? QString::fromStdString(layer->name) : QString();
-    setWindowTitle(tr("Point de fuite (%1, %2 %)").arg(name).arg(std::lround(view_->scale() * 100)));
+    setWindowTitle(tr("Point de fuite (%1, %2 %)").arg(name, QString::number(std::lround(view_->scale() * 100))));
 }
 
 VanishingDialog* currentVanishingDialog() { return gCurrent; }

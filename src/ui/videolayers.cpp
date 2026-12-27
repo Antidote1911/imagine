@@ -212,7 +212,7 @@ int MainWindow::renderVideo(const QString& given)
         img::syncVideo(doc);
         QString error;
         const QByteArray bytes = documentio::encodeImage(doc, QStringLiteral("png"), options, doc, error);
-        const QString path = QDir(dir).filePath(QStringLiteral("%1_%2.png").arg(stem).arg(written, 4, 10, QLatin1Char('0')));
+        const QString path = QDir(dir).filePath(stem + QStringLiteral("_%1.png").arg(written, 4, 10, QLatin1Char('0')));
         if (bytes.isEmpty() || !documentio::writeBytes(path, bytes, error)) {
             progress.setValue(frames);
             QMessageBox::warning(this, title, tr("Image %1 : %2").arg(written + 1).arg(error));

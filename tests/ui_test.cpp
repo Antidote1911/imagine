@@ -5033,6 +5033,11 @@ private slots:
         QVERIFY(all->isEnabled());
         w.command(QStringLiteral("window.arrange.newWindowForDocument"))->trigger();
         QCOMPARE(w.currentSession(), a);
+        // Un nom qui ressemble à un paramètre reste tel quel dans les titres (PhotoCraft #30093)
+        a->markSaved(dir.filePath(QStringLiteral("lot %2.imagine")));
+        QTRY_VERIFY2(w.windowTitle().startsWith(QStringLiteral("lot %2.imagine:")), qPrintable(w.windowTitle()));
+        a->markSaved(dir.filePath(QStringLiteral("premier.imagine")));
+        a->setUnsaved(true);
         auto* b = w.newDocument(16, 16, true)->session();
         b->markSaved(dir.filePath(QStringLiteral("absent/test.imagine")));
         b->addLayer();

@@ -739,7 +739,7 @@ static QString nextBrushName(const QString& base, const std::vector<img::BrushPr
                std::any_of(made.begin(), made.end(), [&](const img::BrushPreset& p) { return QString::fromStdString(p.name).compare(name, Qt::CaseInsensitive) == 0; });
     };
     QString name = base;
-    for (int n = 2; taken(name); ++n) name = QStringLiteral("%1 %2").arg(base).arg(n);
+    for (int n = 2; taken(name); ++n) name = QStringLiteral("%1 %2").arg(base, QString::number(n));
     return name;
 }
 
@@ -776,7 +776,7 @@ QString ToolPresetLibrary::nextName(Tool tool) const
 {
     const QString base = toolName(tool);
     for (int n = 1;; ++n) {
-        const QString name = QStringLiteral("%1 %2").arg(base).arg(n);
+        const QString name = QStringLiteral("%1 %2").arg(base, QString::number(n));
         if (std::none_of(presets_.begin(), presets_.end(), [&](const ToolPreset& p) { return !p.name.compare(name, Qt::CaseInsensitive); })) return name;
     }
 }

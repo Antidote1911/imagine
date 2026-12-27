@@ -133,7 +133,7 @@ bool load(const QString& path, const std::shared_ptr<const img::DocumentColor>& 
             }
             if (!got) return unreadable(reader.errorString());
             if (got < count || (gif && !gifComplete(data)))
-                found.warnings.push_back(say("« %1 » est incomplet : seules les %2 images lisibles sont importées.").arg(name).arg(got).toStdString());
+                found.warnings.push_back(say("« %1 » est incomplet : seules les %2 images lisibles sont importées.").arg(name, QString::number(got)).toStdString());
             continue;
         }
         if (img::isTiff({head.begin(), head.end()})) {

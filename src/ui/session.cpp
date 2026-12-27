@@ -641,7 +641,7 @@ std::vector<Session::LayerAsset> Session::selectedAssets() const
             if (QStringLiteral("<>:\"/\\|?*").contains(ch) || ch.unicode() < 32) ch = QLatin1Char('_');
         if (std::ranges::all_of(stem, [](QChar ch) { return ch.isSpace() || ch == QLatin1Char('.'); })) stem = tr("calque");
         QString name = stem;
-        for (int n = 1; used.contains(name.toCaseFolded()); ++n) name = QStringLiteral("%1-%2").arg(stem).arg(n);
+        for (int n = 1; used.contains(name.toCaseFolded()); ++n) name = QStringLiteral("%1-%2").arg(stem, QString::number(n));
         used.insert(name.toCaseFolded());
         out.push_back({name, std::move(image), i, origin});
     }
@@ -6210,7 +6210,7 @@ QString freeLayerName(const img::Document& doc, const QString& base)
         if (name.startsWith(base + QLatin1Char(' ')))
             if (const int v = name.mid(base.size() + 1).toInt(&ok); ok) n = std::max(n, v + 1);
     }
-    return QStringLiteral("%1 %2").arg(base).arg(n);
+    return QStringLiteral("%1 %2").arg(base, QString::number(n));
 }
 } // namespace
 
@@ -6865,7 +6865,7 @@ bool Session::removeStrokes(const std::vector<img::RemoveArea>& strokes, const R
     };
     const QString base = tr("Modifications de l'outil Retirer");
     QString name = base;
-    for (int n = 1; taken(name); ++n) name = QStringLiteral("%1 %2").arg(base).arg(n);
+    for (int n = 1; taken(name); ++n) name = QStringLiteral("%1 %2").arg(base, QString::number(n));
     const bool clipped = layer->clipped;
     const int at = doc_.addLayer(name.toStdString());
     static_cast<img::Plane&>(doc_.layer(at)) = std::move(result);
@@ -10465,7 +10465,7 @@ int Session::liveGradientLayer(const img::FillContent& fill, const QString& base
                 if (ok) n = std::max(n, v + 1);
             }
         }
-        return newFillLayer(fill, QStringLiteral("%1 %2").arg(base).arg(n), base, img::BlendMode::Normal, 100, false);
+        return newFillLayer(fill, QStringLiteral("%1 %2").arg(base, QString::number(n)), base, img::BlendMode::Normal, 100, false);
     }
     // Le calque vide garde son nom, sa place, sa couleur, son écrêtage, son lien, son style et ses options de fusion ; le
     // mode et l'opacité sont ceux du dégradé dynamique (Normal, 100 %)
@@ -10852,7 +10852,7 @@ int Session::newShapeLayer(const img::Path& shape, const img::ToolColor& color, 
     if (shape.empty()) return -1;
     QString name;
     for (int n = 1;; ++n) {
-        name = QStringLiteral("%1 %2").arg(baseName).arg(n);
+        name = QStringLiteral("%1 %2").arg(baseName, QString::number(n));
         const std::string n8 = name.toStdString();
         if (std::none_of(doc_.layers().begin(), doc_.layers().end(), [&](const img::Layer& l) { return l.name == n8; })) break;
     }

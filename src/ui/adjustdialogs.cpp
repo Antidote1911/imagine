@@ -3306,7 +3306,7 @@ bool runColorLookup(QWidget* parent, Session* session)
                 if (data.value(0) == QStringLiteral("file") && QFileInfo(data.value(1)).fileName() == name) at = i;
             }
             if (at < 0) {
-                files->addItem(QObject::tr("%1 (%2³)").arg(name).arg(table.lutSize), QStringList{QStringLiteral("held"), name});
+                files->addItem(QObject::tr("%1 (%2³)").arg(name, QString::number(table.lutSize)), QStringList{QStringLiteral("held"), name});
                 at = files->count() - 1;
             }
         }

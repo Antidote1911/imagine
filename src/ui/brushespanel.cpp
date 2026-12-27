@@ -637,7 +637,7 @@ PresetImport BrushLibrary::importAbr(const QString& path, QWidget* parent)
         QString name = base;
         int& n = suffixes[base.toCaseFolded()];
         if (!n) n = 1;
-        while (used.contains(name.toCaseFolded())) name = QStringLiteral("%1 %2").arg(base).arg(++n);
+        while (used.contains(name.toCaseFolded())) name = QStringLiteral("%1 %2").arg(base, QString::number(++n));
         used.insert(name.toCaseFolded());
         return name;
     };
@@ -908,7 +908,7 @@ QString BrushLibrary::nextName(const QString& document) const
             return false;
         };
         QString name = document;
-        for (int n = 2; taken(name); ++n) name = QStringLiteral("%1 %2").arg(document).arg(n);
+        for (int n = 2; taken(name); ++n) name = QStringLiteral("%1 %2").arg(document, QString::number(n));
         return name;
     }
     for (int n = 1;; ++n) {

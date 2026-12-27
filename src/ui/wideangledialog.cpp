@@ -607,7 +607,7 @@ void WideAngleDialog::updateTitle()
     // « Grand-angle adaptatif (calque, 66 %) »
     const img::Layer* layer = session_->doc().activeLayer();
     const QString name = layer ? QString::fromStdString(layer->name) : QString();
-    setWindowTitle(tr("Grand-angle adaptatif (%1, %2 %)").arg(name).arg(std::lround(view_->scale() * 100)));
+    setWindowTitle(tr("Grand-angle adaptatif (%1, %2 %)").arg(name, QString::number(std::lround(view_->scale() * 100))));
 }
 
 bool WideAngleDialog::preview() const { return preview_->isChecked(); }

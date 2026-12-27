@@ -53,7 +53,7 @@ QString TimelineTracks::describe(int row) const
 {
     if (row >= static_cast<int>(tracks_.size())) return tr("%1 : aucun plan").arg(tr("Piste audio"));
     const img::TimelineTrack& t = tracks_[static_cast<size_t>(row)];
-    return tr("%1 : plan de l'image %2 à l'image %3").arg(QString::fromStdString(t.name)).arg(t.start + 1).arg(t.start + t.length);
+    return tr("%1 : plan de l'image %2 à l'image %3").arg(QString::fromStdString(t.name), QString::number(t.start + 1), QString::number(t.start + t.length));
 }
 
 QRectF TimelineTracks::lane(int row) const

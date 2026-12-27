@@ -7951,7 +7951,7 @@ bool MainWindow::quickExportPng(CanvasWidget* canvas, QString path, bool layer)
         for (const Session::LayerAsset& a : assets) {
             QString name = a.name;
             for (int n = 1; QFileInfo(QDir(path).filePath(name + QStringLiteral(".png"))).exists() || (n > 1 && reserved.contains(name.toCaseFolded())); ++n)
-                name = QStringLiteral("%1-%2").arg(a.name).arg(n);
+                name = QStringLiteral("%1-%2").arg(a.name, QString::number(n));
             QSaveFile out(QDir(path).filePath(name + QStringLiteral(".png")));
             QString error;
             const QByteArray bytes = encodeExport(a.image, e, nullptr, &error);
@@ -9782,7 +9782,7 @@ void MainWindow::cropAndStraightenPhotos()
     for (size_t k = 0; k < photos.size(); ++k) {
         auto* session = new Session(std::move(photos[k]), tr("Ouvrir"));
         session->setUnsaved(true); // jamais enregistré : le fermer demande de l'enregistrer (PhotoCraft #29212)
-        session->setUntitledName(tr("%1 copie %2").arg(source).arg(k + 1));
+        session->setUntitledName(tr("%1 copie %2").arg(source, QString::number(k + 1)));
         CanvasWidget* made = addCanvas(session);
         if (!first) first = made;
     }
@@ -10526,10 +10526,10 @@ bool MainWindow::openExrParts(const QString& given)
         if (e.kind == img::ExrEntry::Kind::Part) {
             on = !any && e.channels >= 3;
             any |= on;
-            label = tr("%1 (%2 × %3, %4 c.)").arg(name).arg(e.width).arg(e.height).arg(e.channels);
+            label = tr("%1 (%2 × %3, %4 c.)").arg(name, QString::number(e.width), QString::number(e.height), QString::number(e.channels));
             if (!e.view.empty()) label += QStringLiteral(" · ") + QString::fromStdString(e.view);
         } else {
-            label = tr("%1 (%2 c.)").arg(name).arg(e.channels);
+            label = tr("%1 (%2 c.)").arg(name, QString::number(e.channels));
         }
         auto* box = new QCheckBox(label);
         box->setObjectName((e.kind == img::ExrEntry::Kind::Part ? QStringLiteral("part/") : QStringLiteral("group/")) + name);
@@ -11454,7 +11454,7 @@ QString MainWindow::viewTitle(CanvasWidget* canvas) const
 {
     const auto views = viewsOf(canvas->session());
     const QString& title = canvas->session()->title();
-    return views.size() < 2 ? title : QStringLiteral("%1:%2").arg(title).arg(std::ranges::find(views, canvas) - views.begin() + 1);
+    return views.size() < 2 ? title : QStringLiteral("%1:%2").arg(title, QString::number(std::ranges::find(views, canvas) - views.begin() + 1));
 }
 
 void MainWindow::updateWindowTitle()
@@ -16765,7 +16765,7 @@ void MainWindow::updateTabTitle(CanvasWidget* canvas)
     if (!mask && color.format.mode == img::ColorMode::Rgb && color.format.sample != img::SampleType::F32 && img::differsFromWorking(color)) target += QLatin1Char('*');
     const QString modified = s->isModified() ? QStringLiteral(" *") : QString();
     if (const int k = s->alphaTarget(); k >= 0)
-        area_->setTitle(canvas, tr("%1 @ %2 % (%3/%4)%5").arg(viewTitle(canvas), zoom, QString::fromStdString(s->doc().channels[static_cast<size_t>(k)].name)).arg(bits).arg(modified));
+        area_->setTitle(canvas, tr("%1 @ %2 % (%3/%4)%5").arg(viewTitle(canvas), zoom, QString::fromStdString(s->doc().channels[static_cast<size_t>(k)].name), QString::number(bits), modified));
     else
         area_->setTitle(canvas, several ? tr("%1 @ %2 % (%3)%4").arg(viewTitle(canvas), zoom, target, modified)
                                         : tr("%1 @ %2 % (%3, %4)%5").arg(viewTitle(canvas), zoom, layer ? QString::fromStdString(layer->name) : QString(), target, modified));
@@ -19442,7 +19442,7 @@ bool MainWindow::packageTo(CanvasWidget* canvas, const QString& dir, bool replac
                 QString file = info.fileName();
                 const QString origin = info.absoluteFilePath();
                 for (int n = 1; taken.contains(file.toLower()) && taken[file.toLower()] != origin; ++n)
-                    file = QStringLiteral("%1_%2%3").arg(info.completeBaseName()).arg(n).arg(info.suffix().isEmpty() ? QString() : QLatin1Char('.') + info.suffix());
+                    file = QStringLiteral("%1_%2%3").arg(info.completeBaseName(), QString::number(n), info.suffix().isEmpty() ? QString() : QLatin1Char('.') + info.suffix());
                 taken.insert(file.toLower(), origin);
                 const QString to = links.filePath(file);
                 if (!QFile::copy(from, to)) {

@@ -107,7 +107,7 @@ void bind(const Controls& controls, std::function<img::HdrPreset()> current, std
         int index = names->findData(bytes);
         if (index < firstUser) {
             QString name = base;
-            for (int i = 2; names->findText(name) >= 0; ++i) name = QStringLiteral("%1 (%2)").arg(base).arg(i);
+            for (int i = 2; names->findText(name) >= 0; ++i) name = QStringLiteral("%1 (%2)").arg(base, QString::number(i));
             names->addItem(name, bytes);
             index = names->count() - 1;
             persist(names);
