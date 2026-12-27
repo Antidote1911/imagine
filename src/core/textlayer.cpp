@@ -397,6 +397,7 @@ void ParaPatch::apply(ParaStyle& to) const
     if (fields & Hyphenate) to.hyphenate = value.hyphenate;
     if (fields & Direction) to.direction = value.direction;
     if (fields & AutoLeading) to.autoLeading = value.autoLeading;
+    if (fields & HyphenLimits) to.hyphenation = value.hyphenation;
     if (fields & Sheet) to.paraStyle = value.paraStyle;
 }
 
@@ -413,6 +414,7 @@ ParaPatch ParaPatch::between(const ParaStyle& a, const ParaStyle& b)
     if (a.hyphenate != b.hyphenate) p.fields |= Hyphenate;
     if (a.direction != b.direction) p.fields |= Direction;
     if (a.autoLeading != b.autoLeading) p.fields |= AutoLeading;
+    if (a.hyphenation != b.hyphenation) p.fields |= HyphenLimits;
     if (a.paraStyle != b.paraStyle) p.fields |= Sheet;
     return p;
 }
@@ -670,11 +672,13 @@ std::vector<uint8_t> encodeText(const TextContent& t)
     }
     // Texte dynamique : sa présence au bout suffit, les anciens lecteurs l'ignorent. Les encres le suivent ; sans texte
     // dynamique, une disposition inconnue (255), que tous les lecteurs écartent, tient sa place. Les variantes viennent après les encres,
-    // toutes absentes s'il le faut, puis l'interlignage automatique des paragraphes s'il n'est pas de 120 %
+    // toutes absentes s'il le faut, puis l'interlignage automatique des paragraphes s'il n'est pas de 120 %, et les limites de
+    // leur césure si elles ne sont pas celles de départ
     const bool inks = std::any_of(all.begin(), all.end(), [](const CharRun& r) { return r.style.exactInks() != nullptr; });
     const bool alternates = std::any_of(all.begin(), all.end(), [](const CharRun& r) { return r.style.alternate.has_value(); });
     const bool leadings = std::any_of(styles.begin(), styles.end(), [](const ParaStyle& p) { return p.autoLeading != ParaStyle::kAutoLeading; });
-    if (t.dynamic || inks || alternates || leadings) {
+    const bool limits = std::any_of(styles.begin(), styles.end(), [](const ParaStyle& p) { return p.hyphenation != ParaStyle::Hyphenation{}; });
+    if (t.dynamic || inks || alternates || leadings || limits) {
         const DynamicText d = t.dynamic.value_or(DynamicText{});
         o.push_back(t.dynamic ? static_cast<uint8_t>(d.layout) : 255);
         o.push_back(static_cast<uint8_t>(d.position));
@@ -682,21 +686,28 @@ std::vector<uint8_t> encodeText(const TextContent& t)
         putD(o, d.wordSpacing);
         putD(o, d.lineSpacing);
     }
-    if (inks || alternates || leadings)
+    if (inks || alternates || leadings || limits)
         for (const CharRun& r : all) {
             const auto* k = r.style.exactInks();
             o.push_back(k ? 1 : 0);
             for (size_t i = 0; k && i < 4; ++i) putF(o, (*k)[i]);
         }
-    if (alternates || leadings)
+    if (alternates || leadings || limits)
         for (const CharRun& r : all) {
             o.push_back(r.style.alternate ? 1 : 0);
             if (!r.style.alternate) continue;
             putS(o, r.style.alternate->tag);
             put32(o, static_cast<uint32_t>(r.style.alternate->value));
         }
-    if (leadings)
+    if (leadings || limits)
         for (size_t i = 0; i < (t.paras.empty() ? 1 : styles.size()); ++i) putF(o, styles[i].autoLeading);
+    if (limits)
+        for (size_t i = 0; i < (t.paras.empty() ? 1 : styles.size()); ++i) {
+            const ParaStyle::Hyphenation& h = styles[i].hyphenation;
+            for (const int v : {h.wordSize, h.afterFirst, h.beforeLast, h.limit}) put32(o, static_cast<uint32_t>(v));
+            putF(o, h.zone);
+            o.push_back(h.capitalized ? 1 : 0);
+        }
     return o;
 }
 
@@ -934,6 +945,16 @@ std::optional<TextContent> decodeText(const uint8_t* p, size_t size)
         if (ok && p < end) {
             automatic(t);
             for (ParaStyle& s : t.paras) automatic(s);
+        }
+        const auto limits = [&](ParaStyle& s) {
+            ParaStyle::Hyphenation& h = s.hyphenation;
+            for (int* v : {&h.wordSize, &h.afterFirst, &h.beforeLast, &h.limit}) *v = static_cast<int>(std::min<uint32_t>(u32(), ParaStyle::Hyphenation::kMost));
+            h.zone = std::max(f32(), 0.f);
+            h.capitalized = u8() != 0;
+        };
+        if (ok && p < end) {
+            limits(t);
+            for (ParaStyle& s : t.paras) limits(s);
         }
     }
     if (!ok || t.size <= 0 || t.size > 10000) return std::nullopt;

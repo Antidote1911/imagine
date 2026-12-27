@@ -22584,7 +22584,8 @@ private slots:
     {
         const std::tuple<const char*, const char*, const char*> words[] = {
             {"", "Typography", "Ty-pog-ra-phy"},
-            {"en-US", "TYPOGRAPHY", "TYPOGRAPHY"},
+            {"en-US", "TYPOGRAPHY", "TY-POG-RA-PHY"},
+            {"en-US", "office", "office"}, // six lettres : trop court (PhotoCraft #29151)
             {"en-GB", "typography’s", "ty-pog-ra-phy’s"},
             {"en", "“typography”,", "“ty-pog-ra-phy”,"},
             {"en", "typography-composition", "ty-pog-ra-phy-com-po-si-tion"},
@@ -22607,6 +22608,26 @@ private slots:
         for (const char* language : {"de-DE", "de-CH", "it", "pt-PT", "pt-BR", "bg"}) // leurs motifs sont lus
             QVERIFY2(hyphenation::hyphenated(QString::fromUtf8(language[0] == 'b' ? "информация" : "informazione"), language).contains(u'-'), language);
         QCOMPARE(hyphenation::hyphenated(QStringLiteral("Rechtschreibung"), "de"), QStringLiteral("Recht-schrei-bung"));
+        // Ce que le paragraphe permet (PhotoCraft #29151)
+        {
+            hyphenation::Limits l;
+            const auto cut = [&](const char* word) { return hyphenation::hyphenated(QString::fromUtf8(word), "en-US", l); };
+            l.wordSize = 5;
+            QCOMPARE(cut("office"), QStringLiteral("of-fice"));
+            l.wordSize = 10;
+            QCOMPARE(cut("typography"), QStringLiteral("typography"));
+            l = {.afterFirst = 3};
+            QCOMPARE(cut("typography"), QStringLiteral("typog-ra-phy"));
+            l = {.beforeLast = 4};
+            QCOMPARE(cut("typography"), QStringLiteral("ty-pog-raphy"));
+            l = {.capitalized = false};
+            QCOMPARE(cut("Typography"), QStringLiteral("Typography"));
+            QCOMPARE(cut("typography"), QStringLiteral("ty-pog-ra-phy"));
+            // La suite d'un mot à majuscule n'en a pas non plus quand la langue change en son milieu
+            const auto two = [](int at) { return std::string(at < 1 ? "x-none" : "en-US"); };
+            QVERIFY(hyphenation::points(QStringLiteral("Xtypography"), two, l).empty());
+            QVERIFY(!hyphenation::points(QStringLiteral("xtypography"), two, l).empty());
+        }
         // Lettre décomposée : les positions restent celles du texte
         QCOMPARE(hyphenation::hyphenated(QStringLiteral("caracte\u0301ristique"), "fr").remove(u'-'), QStringLiteral("caracte\u0301ristique"));
 
@@ -22735,6 +22756,106 @@ private slots:
             ++drawn;
         }
         QVERIFY(drawn > 0);
+    }
+
+    // Les limites de la césure, ligne par ligne (dispositions de PhotoCraft #29151)
+    void hyphenationLimits()
+    {
+        img::TextContent t;
+        t.family = QFontInfo(QFont()).family().toStdString();
+        t.text = "Extraordinary international communication representatives demonstrated considerable understanding.";
+        t.language = "en-US";
+        t.size = 14;
+        t.box = t.hyphenate = true;
+        t.boxW = 140;
+        t.boxH = 2000;
+        const auto lines = [&] {
+            QStringList out;
+            const auto info = layoutText(t);
+            for (const auto& l : info->lines) out << info->text.mid(l.start, l.end - l.start).trimmed() + (l.hyphen ? QStringLiteral("-") : QString());
+            return out.join(QLatin1Char('/'));
+        };
+        const auto with = [&](img::ParaStyle::Hyphenation h) {
+            t.hyphenation = h;
+            return lines();
+        };
+        // Dans toute police : ce que chaque limite permet, et ce qui se coupait sans elle
+        struct Cut {
+            int before, after, row; // lettres du mot de chaque côté ; lignes de suite finies par un trait d'union
+            bool alone;             // rien avant le mot sur sa ligne
+            double left;            // place laissée sans lui
+        };
+        const auto cuts = [&](img::ParaStyle::Hyphenation h) {
+            std::vector<Cut> out;
+            t.hyphenation = h;
+            for (t.boxW = 100; t.boxW <= 240; t.boxW += 7) {
+                const auto info = layoutText(t);
+                int row = 0;
+                for (const auto& l : info->lines) {
+                    row = l.hyphen ? row + 1 : 0;
+                    if (!l.hyphen) continue;
+                    int a = l.end, b = l.end;
+                    while (a > 0 && info->text[a - 1].isLetter()) --a;
+                    while (b < info->text.size() && info->text[b].isLetter()) ++b;
+                    int e = a;
+                    while (e > l.start && info->text[e - 1].isSpace()) --e;
+                    out.push_back({l.end - a, b - l.end, row, a <= l.start, t.boxW - (l.carets[size_t(std::max(e, l.start) - l.start)] - l.carets.front())});
+                }
+            }
+            t.boxW = 140;
+            return out;
+        };
+        const auto any = [](const std::vector<Cut>& all, const auto& test) { return std::ranges::any_of(all, test); };
+        const img::ParaStyle::Hyphenation free{.zone = 0};
+        const auto length = [](int n) { return [n](const Cut& c) { return c.before + c.after <= n; }; };
+        const auto first = [](const Cut& c) { return c.before < 6; };
+        const auto last = [](const Cut& c) { return c.after < 8; };
+        const auto near = [](const Cut& c) { return !c.alone && c.left <= 60; };
+        const auto rows = [](const Cut& c) { return c.row > 1; };
+        const auto base = cuts(free);
+        QVERIFY(any(base, length(12)) && any(base, first) && any(base, last) && any(base, near) && any(base, rows));
+        const auto check = [&](img::ParaStyle::Hyphenation h, const auto& refused) {
+            const auto all = cuts(h);
+            return !all.empty() && !any(all, refused);
+        };
+        QVERIFY(check({.wordSize = 12, .zone = 0}, length(12)));
+        QVERIFY(check({.afterFirst = 6, .zone = 0}, first));
+        QVERIFY(check({.beforeLast = 8, .zone = 0}, last));
+        QVERIFY(check({.limit = 1, .zone = 0}, rows));
+        QVERIFY(check({.zone = 60}, near));
+        t.justify = img::ParaStyle::Justify::LastLeft; // la zone ne vaut pas en justifié
+        QVERIFY(any(cuts({.zone = 60}), near));
+        t.justify = img::ParaStyle::Justify::None;
+        const std::string text = t.text;
+        t.text = "Extraordinary INTERNATIONAL";
+        QVERIFY(!cuts(free).empty());
+        QVERIFY(cuts({.zone = 0, .capitalized = false}).empty());
+        t.text = text;
+        if (!QFontDatabase::hasFamily(QStringLiteral("Inter"))) return;
+        // Les lignes de PhotoCraft, dans sa police
+        t.family = "Inter";
+        const QString start = QStringLiteral("Extraordinary inter-/national communica-/tion representatives/demonstrated con-/siderable under-/standing.");
+        const QString whole = QStringLiteral("Extraordinary/international/communication/representatives/demonstrated/considerable/understanding.");
+        QCOMPARE(with({}), start);
+        QCOMPARE(with({.wordSize = 12}), QStringLiteral("Extraordinary inter-/national communica-/tion representatives/demonstrated/considerable under-/standing."));
+        QCOMPARE(with({.afterFirst = 6}), whole);
+        QCOMPARE(with({.limit = 1, .zone = 0}), QStringLiteral("Extraordinary inter-/national/communication rep-/resentatives/demonstrated con-/siderable/understanding."));
+        QCOMPARE(with({.zone = 120}), whole);
+        t.justify = img::ParaStyle::Justify::LastLeft; // la zone ne vaut pas en justifié
+        QCOMPARE(with({.zone = 120}), start);
+        t.justify = img::ParaStyle::Justify::None;
+        // Un mot plus large que son cadre compte aussi ses traits d'union de suite
+        t.text = "incomprehensibilities understanding";
+        t.boxW = 60;
+        const auto longest = [&] {
+            int most = 0, row = 0;
+            for (const QString& l : lines().split(QLatin1Char('/'))) most = std::max(most, row = l.endsWith(QLatin1Char('-')) ? row + 1 : 0);
+            return most;
+        };
+        t.hyphenation = {};
+        QVERIFY(longest() > 1);
+        t.hyphenation.limit = 1;
+        QCOMPARE(longest(), 1);
     }
 
     // Une ligature est un seul dessin : au milieu, une couleur ne la dessine pas deux fois ; une césure sépare ses lettres

@@ -970,9 +970,10 @@ double openForHyphen(TextLayoutInfo& info, TextLayoutInfo::Line& l, const QTextL
 
 // La coupe la plus loin dans le mot où la ligne s'arrête, si ses lettres et leur trait d'union tiennent dans room (PhotoCraft
 // layout/hyphen.rs) ; rien : la ligne garde sa coupe. La ligne passée est recomposée comme elle était.
+// ps, inRow : les limites du paragraphe et les lignes d'avant finies par un trait d'union (PhotoCraft #29151)
 // inside : reçoit une coupe qui tiendrait mais tombe dans une ligature, sauf si uncut l'a déjà ; le paragraphe est à refaire
 std::optional<HyphenBreak> hyphenBreak(const img::TextContent& t, const TextLayoutInfo& info, QTextLayout& layout, QTextLine& line, const QString& para, const std::vector<int>& soft,
-                                       int offset, double room, const QTextOption& opt, const std::set<int>& uncut, std::optional<int>& inside)
+                                       int offset, double room, const QTextOption& opt, const img::ParaStyle& ps, int inRow, const std::set<int>& uncut, std::optional<int>& inside)
 {
     const int start = line.textStart(), end = start + line.textLength(), size = static_cast<int>(para.size());
     if (soft.empty() || end >= size || para[end - 1] == kForcedBreak) return std::nullopt;
@@ -989,6 +990,11 @@ std::optional<HyphenBreak> hyphenBreak(const img::TextContent& t, const TextLayo
     auto it = std::lower_bound(soft.begin(), soft.end(), next);
     const auto first = std::upper_bound(soft.begin(), soft.end(), std::max(from, start));
     if (first >= it) return std::nullopt;
+    // Au bout de ses traits d'union de suite, la ligne finit avant le mot, ou là où elle est pleine si le mot la remplit seul
+    const bool over = ps.hyphenation.limit > 0 && inRow >= ps.hyphenation.limit;
+    if (over) return std::nullopt;
+    int kept = std::max(from, start); // le texte qui resterait sur la ligne sans le mot, espaces de fin ôtés
+    while (kept > start && para[kept - 1].isSpace()) --kept;
     const double was = line.width();
     HyphenBreak out;
     const bool rtl = opt.textDirection() == Qt::RightToLeft || (opt.textDirection() == Qt::LayoutDirectionAuto && startsRightToLeft(para));
@@ -997,10 +1003,12 @@ std::optional<HyphenBreak> hyphenBreak(const img::TextContent& t, const TextLayo
     plain.setAlignment(Qt::AlignLeft);
     out.columns = graphemes(para.mid(start, next - start));
     out.apply(layout, line, 1e7, plain);
+    double before = 0;
     const auto measure = [&] {
         layout.setTextOption(plain);
         const double origin = line.cursorToX(start);
         const auto cells = rtl ? cellsOf(line, para, rtl) : std::vector<Cell>();
+        before = rtl ? advanceOf(cells, 0, kept - start) : line.cursorToX(kept) - origin;
         std::vector<std::pair<int, double>> at;
         for (auto p = it; p != first;) {
             --p;
@@ -1010,7 +1018,9 @@ std::optional<HyphenBreak> hyphenBreak(const img::TextContent& t, const TextLayo
         return at;
     }();
     int styled = -1;
+    const bool zoned = before > 0 && ps.justify == img::ParaStyle::Justify::None && room - before <= ps.hyphenation.zone;
     for (const auto& [at, x] : measure) {
+        if (zoned) break; // il reste trop peu de place à remplir : le mot descend entier
         if (x > room) continue;
         const auto& span = info.spanAt(offset + at - 1);
         if (span.start != styled) { // le trait d'union prend le style de la lettre qui le précède
@@ -1179,11 +1189,11 @@ static std::unique_ptr<TextLayoutInfo> layoutLines(const img::TextContent& t, co
             if (justified) layout->setFlags(Qt::TextJustificationForced);
             // Césure (PhotoCraft #8942) : dans un cadre ou une forme ; de droite à gauche, celle des mots d'une langue qui en a
             const std::vector<int> soft = ps.hyphenate && (t.box || area)
-                                              ? hyphenation::points(typedParagraphs[pi], [&](int i) { return info->spanAt(offset + i).style.language; })
+                                              ? hyphenation::points(typedParagraphs[pi], [&](int i) { return info->spanAt(offset + i).style.language; }, ps.hyphenation)
                                               : std::vector<int>();
             std::optional<int> inside;
             layout->beginLayout();
-            int qtLine = 0;
+            int qtLine = 0, inRow = 0;
             while (!inside) {
                 QTextLine line = layout->createLine();
                 if (!line.isValid()) break;
@@ -1198,7 +1208,7 @@ static std::unique_ptr<TextLayoutInfo> layoutLines(const img::TextContent& t, co
                     if (place) {
                         line.setLineWidth(std::max(1.0, place->width - inset));
                         const double need = line.naturalTextWidth() + inset;
-                        if (need > place->width + 0.5 && !hyphenBreak(t, *info, *layout, line, para, soft, offset, place->width - inset, opt, uncut, inside)) {
+                        if (need > place->width + 0.5 && !hyphenBreak(t, *info, *layout, line, para, soft, offset, place->width - inset, opt, ps, inRow, uncut, inside)) {
                             if (flow->fitsLater(need)) place = flow->next(need);
                             else if (flow->fitsSomewhere(need)) place.reset();
                         }
@@ -1213,7 +1223,8 @@ static std::unique_ptr<TextLayoutInfo> layoutLines(const img::TextContent& t, co
                 const double left = slot.x + ps.indentLeft + (rtl ? 0 : first);
                 const double room = t.box ? std::max(1.0, slot.width - inset) : 0;
                 line.setLineWidth(t.box ? room : 1e7);
-                if (!soft.empty()) cut = hyphenBreak(t, *info, *layout, line, para, soft, offset, room, opt, uncut, inside);
+                if (!soft.empty()) cut = hyphenBreak(t, *info, *layout, line, para, soft, offset, room, opt, ps, inRow, uncut, inside);
+                inRow = cut ? inRow + 1 : 0;
                 const double hyphenWidth = cut ? cut->width : 0;
                 const auto setWidth = [&](double w) {
                     if (cut) cut->apply(*layout, line, w, opt);

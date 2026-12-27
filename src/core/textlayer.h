@@ -139,6 +139,17 @@ struct ParaStyle {
     float indentLeft = 0, indentRight = 0, indentFirst = 0; // retraits en points
     float spaceBefore = 0, spaceAfter = 0;                  // espace avant et après un paragraphe, en points
     bool hyphenate = false;                                 // Césure
+    // Ce que la césure a le droit de couper (PhotoCraft #29151), avec les réglages de départ de Photoshop
+    struct Hyphenation {
+        int wordSize = 6;                  // un mot se coupe s'il a plus de lettres
+        int afterFirst = 2, beforeLast = 2; // lettres gardées au début et à la fin du mot
+        int limit = 0;                     // lignes de suite finies par un trait d'union ; 0 : sans limite
+        float zone = 36;                   // place laissée en fin de ligne, dans l'espace du texte, sous laquelle le mot descend entier ; pas en justifié
+        bool capitalized = true;           // les mots à majuscule aussi
+        static constexpr int kMost = 1000; // lu dans un fichier
+        bool operator==(const Hyphenation&) const = default;
+    };
+    Hyphenation hyphenation;
     enum class Direction : uint8_t { Auto, Ltr, Rtl };      // sens ; Auto : celui de la première lettre
     Direction direction = Direction::Auto;
     // Interlignage automatique (boîte Justification) : pourcentage du corps, de 0 à 500 (PhotoCraft #29165)
@@ -156,8 +167,8 @@ struct ParaStyle {
 
 // Des réglages à poser sur des paragraphes : seuls les champs choisis changent
 struct ParaPatch {
-    enum Field : uint32_t { Alignment = 1, IndentLeft = 2, IndentRight = 4, IndentFirst = 8, SpaceBefore = 16, SpaceAfter = 32, Hyphenate = 64, Direction = 128, Sheet = 256, AutoLeading = 512 };
-    static constexpr uint32_t kSettings = (2u * AutoLeading - 1) & ~uint32_t{Sheet}; // tous, sauf le nom du style
+    enum Field : uint32_t { Alignment = 1, IndentLeft = 2, IndentRight = 4, IndentFirst = 8, SpaceBefore = 16, SpaceAfter = 32, Hyphenate = 64, Direction = 128, Sheet = 256, AutoLeading = 512, HyphenLimits = 1024 };
+    static constexpr uint32_t kSettings = (2u * HyphenLimits - 1) & ~uint32_t{Sheet}; // tous, sauf le nom du style
     uint32_t fields = 0;
     ParaStyle value;
     void apply(ParaStyle& to) const;

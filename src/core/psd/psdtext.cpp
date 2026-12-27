@@ -358,6 +358,16 @@ float autoLeadingOf(const E* v)
     return n && std::isfinite(*n) ? static_cast<float>(std::clamp(*n * 100, 0.0, double{ParaStyle::kMaxAutoLeading})) : ParaStyle::kAutoLeading;
 }
 
+// Limites de la césure ; une valeur absente ou fausse laisse celle d'avant
+void readCount(int& to, const E* v)
+{
+    if (const auto n = v ? v->whole() : std::nullopt; n && *n >= 0) to = static_cast<int>(std::min<int64_t>(*n, ParaStyle::Hyphenation::kMost));
+}
+void readZone(float& to, const E* v)
+{
+    if (const auto n = v ? v->number() : std::nullopt; n && *n >= 0 && std::isfinite(static_cast<float>(*n))) to = static_cast<float>(*n);
+}
+
 void paragraphSheet(ParaStyle& t, const E* run, const Bases& bases)
 {
     const auto num = [&](std::string_view key) {
@@ -385,6 +395,13 @@ void paragraphSheet(ParaStyle& t, const E* run, const Bases& bases)
     t.autoLeading = autoLeadingOf(a);
     const E* h = lookup(run, bases, "AutoHyphenate");
     t.hyphenate = (h ? h->flag() : std::nullopt).value_or(false);
+    ParaStyle::Hyphenation limits;
+    readCount(limits.wordSize, lookup(run, bases, "HyphenatedWordSize"));
+    readCount(limits.afterFirst, lookup(run, bases, "PreHyphen"));
+    readCount(limits.beforeLast, lookup(run, bases, "PostHyphen"));
+    readCount(limits.limit, lookup(run, bases, "ConsecutiveHyphens"));
+    readZone(limits.zone, lookup(run, bases, "Zone"));
+    t.hyphenation = limits;
 }
 
 struct Character {
@@ -505,6 +522,43 @@ const E* txt2Object(const E* txt2, std::optional<size_t> index, const std::strin
     std::string t = *s->str();
     if (t.ends_with('\r')) t.pop_back();
     return withBreaks(std::move(t)) == text ? o : nullptr;
+}
+
+// Les limites de la césure dans l'objet Txt2 d'un texte, « /5 /0 » : des plages « << /0 << /0 << /0 () /5 << … >> >> >> /1 longueur
+// UTF-16 >> ». Photoshop les lit là ; lui seul dit si les mots à majuscule se coupent (/15), et son « sans limite » (/13 à 0) est
+// 8 dans EngineData. La case Césure elle-même (/9) reste celle d'EngineData (PhotoCraft #29151)
+void readTxt2Hyphenation(TextContent& c, const E* object)
+{
+    const std::vector<E>& runs = listOf(object ? object->path({"0", "5", "0"}) : nullptr);
+    if (runs.empty()) return;
+    std::vector<ParaStyle> styles = c.paraStyles();
+    size_t run = 0, paragraph = 0;
+    double at = 0;
+    const auto lengthOf = [&](size_t i) {
+        const E* n = runs[i].get("1");
+        return std::max((n ? n->number() : std::nullopt).value_or(0), 0.0);
+    };
+    double end = lengthOf(0);
+    const auto apply = [&] {
+        while (at >= end && run + 1 < std::min(runs.size(), kMaxRuns)) end += lengthOf(++run);
+        const E* p = at < end ? runs[run].path({"0", "0", "5"}) : nullptr;
+        if (!p || paragraph >= styles.size()) return;
+        ParaStyle::Hyphenation& h = styles[paragraph].hyphenation;
+        readCount(h.wordSize, p->get("10"));
+        readCount(h.afterFirst, p->get("11"));
+        readCount(h.beforeLast, p->get("12"));
+        readCount(h.limit, p->get("13"));
+        readZone(h.zone, p->get("14"));
+        if (const E* on = p->get("15")) h.capitalized = on->flag().value_or(h.capitalized);
+    };
+    apply();
+    for (const Character& ch : characters(c.text)) {
+        at += ch.units;
+        if (c.text[ch.at] != '\n') continue;
+        ++paragraph;
+        apply();
+    }
+    c.setParaStyles(std::move(styles));
 }
 
 // Les variantes que Photoshop pose sur des caractères (panneau Glyphes, ou celles proposées sous la sélection) ne sont que dans
@@ -761,6 +815,7 @@ std::optional<Parsed> parseText(View data, const E* txt2, const CmykSpace* cmyk)
         }
         // Txt2 : crénage optique et fonctions OpenType récentes
         const E* object = txt2Object(txt2, textIndex(*t), c.text);
+        readTxt2Hyphenation(c, object);
         const std::vector<E>& txt2Runs = listOf(object ? object->path({"0", "6", "0"}) : nullptr);
         if (!txt2Runs.empty()) {
             std::vector<double> l;
@@ -1017,6 +1072,11 @@ E paragraphData(const ParaStyle& t)
                     {"SpaceBefore", E::of(double{t.spaceBefore})},
                     {"SpaceAfter", E::of(double{t.spaceAfter})},
                     {"AutoHyphenate", E::of(t.hyphenate)},
+                    {"HyphenatedWordSize", E::of(t.hyphenation.wordSize)},
+                    {"PreHyphen", E::of(t.hyphenation.afterFirst)},
+                    {"PostHyphen", E::of(t.hyphenation.beforeLast)},
+                    {"ConsecutiveHyphens", E::of(t.hyphenation.limit)},
+                    {"Zone", E::of(double{t.hyphenation.zone})}, // dans l'espace du texte, comme les retraits
                     {"AutoLeading", E::of(t.autoLeading / 100.0)},
                     {"LeadingType", E::of(0)}});
 }
@@ -1298,7 +1358,46 @@ bool needsTxt2(const TextContent& t)
 {
     constexpr uint32_t only = CharStyle::Frac | CharStyle::Ordn | CharStyle::Swsh | CharStyle::Titl | CharStyle::Salt | CharStyle::Ornm;
     const std::vector<CharRun> runs = t.charRuns();
+    const std::vector<ParaStyle> paragraphs = t.paraStyles();
+    if (std::any_of(paragraphs.begin(), paragraphs.end(), [](const ParaStyle& p) { return !p.hyphenation.capitalized; })) return true;
     return t.onPath() || std::any_of(runs.begin(), runs.end(), [](const CharRun& r) { return r.style.kerning == CharStyle::Kerning::Optical || (r.style.openType & only) || r.style.stylisticSets; });
+}
+
+// Césure d'un paragraphe dans Txt2
+E txt2Paragraph(const ParaStyle& p)
+{
+    const ParaStyle::Hyphenation& h = p.hyphenation;
+    return E::dict({{"9", E::of(p.hyphenate)}, {"10", E::of(h.wordSize)}, {"11", E::of(h.afterFirst)}, {"12", E::of(h.beforeLast)},
+                    {"13", E::of(h.limit)}, {"14", E::of(double{h.zone})}, {"15", E::of(h.capitalized)}});
+}
+
+// La feuille de paragraphe d'un bloc neuf (« /0 /6 /0 ») : Photoshop refuse un fichier dont le bloc n'en a pas, et se ferme devant
+// une feuille incomplète (mesures de PhotoCraft #29151)
+E txt2ParagraphSheet()
+{
+    E p = txt2Paragraph({});
+    const auto all = [&p](std::initializer_list<const char*> keys, const E& v) {
+        for (const char* k : keys) p.set(k, v);
+    };
+    all({"0", "8", "22", "24", "25", "33", "37", "39", "41"}, E::of(0));
+    all({"1", "2", "3", "4", "5"}, E::of(0.0));
+    all({"6", "35"}, E::of(1));
+    p.set("7", E::of(ParaStyle::kAutoLeading / 100.0));
+    p.set("16", E::of(0.5));
+    // Espaces entre les mots, entre les lettres et largeur des lettres : le moins, l'idéal, le plus
+    p.set("17", E::list({E::of(0.8), E::of(1.0), E::of(1.33)}));
+    p.set("18", E::list({E::of(0.0), E::of(0.0), E::of(0.0)}));
+    p.set("19", E::list({E::of(1.0), E::of(1.0), E::of(1.0)}));
+    p.set("20", E::of(6));
+    p.set("31", E::of(36.0));
+    p.set("34", E::of(7));
+    p.set("40", E::of(2));
+    p.set("23", E::of(true));
+    all({"21", "26", "29", "38", "47"}, E::of(false));
+    all({"27", "28", "36", "48"}, E::name("nil"));
+    all({"30", "32"}, E::dict());
+    p.set("50", E::dict({{"99", E::name("SimpleCustomFeature")}}));
+    return E::dict({{"0", E::dict({{"0", E::string("Paragraph")}, {"5", std::move(p)}})}});
 }
 
 // Objet Txt2 d'un texte réécrit (texte de point, comme PhotoCraft) ; fonts : la liste des polices du bloc
@@ -1341,9 +1440,11 @@ E txt2ObjectFor(const TextContent& t, size_t frame, std::vector<E>& fonts)
         const auto length = static_cast<int64_t>(toUtf16(std::string_view(text).substr(runs[i].start, end - runs[i].start)).size());
         styles.push_back(E::dict({{"0", E::dict({{"0", E::dict({{"0", E::string("")}, {"6", std::move(style)}})}})}, {"1", E::of(length)}}));
     }
+    const std::vector<ParaStyle> own = t.paraStyles();
     for (size_t from = 0; from < text.size();) {
         const size_t to = text.find('\r', from) + 1;
-        paragraphs.push_back(E::dict({{"0", E::dict()}, {"1", E::of(static_cast<int64_t>(toUtf16(std::string_view(text).substr(from, to - from)).size()))}}));
+        E sheet = E::dict({{"0", E::dict({{"0", E::string("")}, {"5", txt2Paragraph(own[std::min(paragraphs.size(), own.size() - 1)])}})}});
+        paragraphs.push_back(E::dict({{"0", std::move(sheet)}, {"1", E::of(static_cast<int64_t>(toUtf16(std::string_view(text).substr(from, to - from)).size()))}}));
         from = to;
     }
     return E::dict({{"0", E::dict({{"0", E::string(text)}, {"5", E::dict({{"0", E::list(std::move(paragraphs))}})}, {"6", E::dict({{"0", E::list(std::move(styles))}})}})},
@@ -1520,6 +1621,10 @@ void finishText(Export& out)
     E& resources = *root.get("0");
     dict(resources, "1");
     dict(resources, "8");
+    if (!state.txt2) {
+        resources.set("6", E::dict({{"0", E::list({txt2ParagraphSheet()})}}));
+        root.get("1")->set("0", E::dict({{"2", E::of(0)}})); // les réglages du document, avant ses textes
+    }
     std::vector<E>& fonts = list(*resources.get("1"), "0");
     std::vector<E>& frames = list(*resources.get("8"), "0");
     std::vector<E>& objects = list(*root.get("1"), "1");
@@ -1545,6 +1650,33 @@ void finishText(Export& out)
     Bytes data = writeEngine(root, true);
     while (data.size() % 4) data.push_back(0);
     putBlock(out.globals, "Txt2", std::move(data));
+}
+
+// Un document enregistré avant les limites de la césure les retrouve dans les données gardées de son PSD (PhotoCraft
+// legacy_hyphenation.rs) ; sans elles, l'export prendrait celles de départ pour une modification
+void restoreHyphenation(Document& doc)
+{
+    std::shared_ptr<const E> txt2;
+    bool read = false;
+    for (int i = 0; i < doc.layerCount(); ++i) {
+        const Layer& l = doc.layers()[static_cast<size_t>(i)];
+        const Block* block = l.text && l.psd ? typeBlock(l.psd->blocks) : nullptr;
+        if (!block) continue;
+        std::vector<ParaStyle> styles = l.text->paraStyles();
+        if (std::any_of(styles.begin(), styles.end(), [](const ParaStyle& p) { return p.hyphenation != ParaStyle::Hyphenation{}; })) continue;
+        if (!std::exchange(read, true) && doc.psd) txt2 = parseTxt2(doc.psd->blocks);
+        const auto was = parseText(*block->data, txt2.get(), nullptr);
+        if (!was) continue;
+        const std::vector<ParaStyle> found = was->text.paraStyles();
+        const bool same = was->text.text == l.text->text && found.size() == styles.size();
+        // Un texte modifié depuis ne garde que ce que tous ses paragraphes avaient en commun
+        if (!same && std::any_of(found.begin(), found.end(), [&](const ParaStyle& p) { return p.hyphenation != found.front().hyphenation; })) continue;
+        if (std::all_of(found.begin(), found.end(), [](const ParaStyle& p) { return p.hyphenation == ParaStyle::Hyphenation{}; })) continue;
+        for (size_t k = 0; k < styles.size(); ++k) styles[k].hyphenation = (same ? found[k] : found.front()).hyphenation;
+        auto text = std::make_shared<TextContent>(*l.text);
+        text->setParaStyles(std::move(styles));
+        doc.layer(i).text = std::move(text);
+    }
 }
 
 } // namespace img::psd

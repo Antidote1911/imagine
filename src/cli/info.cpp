@@ -403,6 +403,14 @@ Value textDetail(const img::TextContent& t, Value v)
         r.set("spaceBefore", num(s.spaceBefore));
         r.set("spaceAfter", num(s.spaceAfter));
         r.set("hyphenate", s.hyphenate);
+        Value h = Value::object();
+        h.set("wordSize", s.hyphenation.wordSize);
+        h.set("afterFirst", s.hyphenation.afterFirst);
+        h.set("beforeLast", s.hyphenation.beforeLast);
+        h.set("limit", s.hyphenation.limit);
+        h.set("zone", num(s.hyphenation.zone));
+        h.set("capitalized", s.hyphenation.capitalized);
+        r.set("hyphenation", std::move(h));
         paragraphs.push_back(std::move(r));
     }
     v.set("paragraphs", Value::array(std::move(paragraphs)));

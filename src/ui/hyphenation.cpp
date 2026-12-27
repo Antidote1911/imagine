@@ -17,8 +17,7 @@ namespace {
 using Word = std::u32string;
 using Points = std::vector<int>;
 
-constexpr int kMinWord = 5, kMinBefore = 2, kMinAfter = 2; // mot de cinq lettres au moins, deux de chaque côté
-constexpr size_t kMaxRunBytes = 4096;                      // au-delà, la suite de lettres n'est pas coupée
+constexpr size_t kMaxRunBytes = 4096; // au-delà, la suite de lettres n'est pas coupée
 
 enum class Lang { None, En, De, Fr, It, Pl, Pt, Ru, Bg, Tr, Devanagari, Bengali, Gurmukhi, Gujarati, Odia, Tamil, Telugu, Kannada, Malayalam };
 
@@ -572,18 +571,18 @@ Points coreBreaks(const Word& core, Lang lang)
     return english(core); // un mot latin dans un texte russe, bulgare ou indien se coupe comme en anglais
 }
 
-// Les points d'une suite de lettres, en indices de ses caractères, avec les limites du paragraphe
-Points runPoints(const Word& run, Lang lang)
+// Les points d'une suite de lettres, en indices de ses caractères, avec les limites du paragraphe. capital : la première lettre du
+// mot dont cette suite continue les lettres (une autre langue finit juste avant), majuscule ou non
+Points runPoints(const Word& run, Lang lang, const Limits& limits, std::optional<bool> capital)
 {
     size_t a = 0, b = run.size();
     while (a < b && apostrophe(run[a])) ++a;
     while (b > a && apostrophe(run[b - 1])) --b;
-    int letters = 0, capitals = 0;
-    for (size_t i = a; i < b; ++i) {
-        letters += alphabetic(run[i]);
-        capitals += QChar::isUpper(run[i]);
-    }
-    if (letters < kMinWord || capitals == letters) return {}; // trop court, ou tout en capitales
+    if (std::count_if(run.begin() + std::ptrdiff_t(a), run.begin() + std::ptrdiff_t(b), alphabetic) <= limits.wordSize) return {};
+    const auto first = std::find_if(run.begin() + std::ptrdiff_t(a), run.begin() + std::ptrdiff_t(b), alphabetic);
+    if (!limits.capitalized && first != run.end() && QChar::isUpper(*first)) return {};
+    // Le reste d'un mot à majuscule n'en a pas non plus
+    const auto held = !limits.capitalized && capital == true ? std::find_if_not(run.begin(), run.end(), alphabetic) - run.begin() : 0;
     // Composé (NFC) pour les motifs, avec l'indice d'origine de chaque caractère
     Word core;
     std::vector<int> from;
@@ -602,22 +601,23 @@ Points runPoints(const Word& run, Lang lang)
         if (p <= 0 || p >= int(core.size()) || core[size_t(p) - 1] == U'\'' || core[size_t(p)] == U'\'' || from[size_t(p)] < 0) continue;
         const int at = from[size_t(p)];
         const auto count = [&](size_t x, size_t y) { return std::count_if(run.begin() + std::ptrdiff_t(x), run.begin() + std::ptrdiff_t(y), alphabetic); };
-        if (count(a, size_t(at)) >= kMinBefore && count(size_t(at), b) >= kMinAfter) out.push_back(at);
+        if (at >= held && count(a, size_t(at)) >= limits.afterFirst && count(size_t(at), b) >= limits.beforeLast) out.push_back(at);
     }
     return out;
 }
 
 } // namespace
 
-std::vector<int> points(const QString& text, const std::function<std::string(int)>& language)
+std::vector<int> points(const QString& text, const std::function<std::string(int)>& language, const Limits& limits)
 {
     std::vector<int> out;
     Word run;
     std::vector<int> places; // position UTF-16 de chaque caractère de run
     Lang lang = Lang::None;
+    std::optional<bool> capital, before; // la première des lettres qui se suivent est-elle majuscule ? ; de même avant run
     const auto flush = [&] {
         if (!run.empty() && QString::fromStdU32String(run).toUtf8().size() <= qsizetype(kMaxRunBytes))
-            for (const int p : runPoints(run, lang)) out.push_back(places[size_t(p)]);
+            for (const int p : runPoints(run, lang, limits, before)) out.push_back(places[size_t(p)]);
         run.clear();
         places.clear();
     };
@@ -635,21 +635,23 @@ std::vector<int> points(const QString& text, const std::function<std::string(int
             lang = here;
         }
         if (lang != Lang::None && wordChar(c, lang)) {
+            if (run.empty()) before = capital;
             run.push_back(c);
             places.push_back(int(i));
         } else {
             flush();
         }
+        capital = alphabetic(c) ? std::optional(capital.value_or(QChar::isUpper(c))) : std::nullopt;
         i += pair ? 2 : 1;
     }
     flush();
     return out;
 }
 
-QString hyphenated(const QString& word, const std::string& language)
+QString hyphenated(const QString& word, const std::string& language, const Limits& limits)
 {
     QString out = word;
-    const auto at = points(word, [&](int) { return language; });
+    const auto at = points(word, [&](int) { return language; }, limits);
     for (auto it = at.rbegin(); it != at.rend(); ++it) out.insert(*it, u'-');
     return out;
 }

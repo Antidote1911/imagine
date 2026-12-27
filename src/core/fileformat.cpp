@@ -1,5 +1,6 @@
 #include "fileformat.h"
 #include "psd/psddata.h"
+#include "psd/psdmap.h"
 
 #include "depthlink.h"
 #include "displacelink.h"
@@ -3382,6 +3383,7 @@ bool readDocument(Reader r, Document& doc, std::string& error)
     doc.restore(std::move(layers), active, std::move(selection), false);
     if (noActiveLayer) doc.deselectLayers();
     doc.psd = std::move(psdData);
+    psd::restoreHyphenation(doc);
     doc.info = std::move(info);
     doc.textMetadata = std::move(textMetadata);
     doc.gps = std::move(gps);

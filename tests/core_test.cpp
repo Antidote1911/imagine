@@ -37995,6 +37995,39 @@ static void testPsdFixtures()
         bytes = savePsd(read);
         CHECK(found("/AutoLeading 9.75") == bytes.end() && openPsd(bytes).layer(0).text->autoLeading == 80);
     }
+    // Limites de la césure par paragraphe, dans le fichier natif et dans le PSD (PhotoCraft #29151)
+    {
+        using H = ParaStyle::Hyphenation;
+        const H tight{8, 3, 4, 2, 12.5f, true}, small{6, 2, 2, 0, 36, false};
+        for (const H& second : {H{}, small}) { // les mots à majuscule passent par Txt2 seul
+            Document d(60, 60);
+            d.addLayer("Texte");
+            TextContent out;
+            out.text = "é😀un\ndeux\ntrois";
+            out.setParaStyles({{.hyphenate = true, .hyphenation = tight}, {.hyphenate = true, .hyphenation = second}, {}});
+            const auto encoded = encodeText(out);
+            CHECK(decodeText(encoded.data(), encoded.size()) == out);
+            d.layer(0).text = std::make_shared<const TextContent>(out);
+            auto bytes = savePsd(d);
+            const auto find = [&](std::string_view key) { return std::search(bytes.begin(), bytes.end(), key.begin(), key.end()); };
+            for (const char* key : {"/HyphenatedWordSize 8", "/PreHyphen 3", "/PostHyphen 4", "/ConsecutiveHyphens 2", "/Zone 12.5"}) CHECK(find(key) != bytes.end());
+            const Document read = openPsd(bytes);
+            CHECK(read.layer(0).text && read.layer(0).text->paraStyles() == out.paraStyles());
+            // Quand Txt2 est là, ses limites priment sur celles d'EngineData ; la case Césure reste celle d'EngineData
+            *(find("/ConsecutiveHyphens 2") + 20) = '8';
+            CHECK(openPsd(bytes).layer(0).text->paraStyles().front().hyphenation.limit == (second.capitalized ? 8 : 2));
+            // Un document natif d'avant les limites les retrouve dans ses données PSD, et son export garde le bloc
+            Document old = read;
+            TextContent t = *old.layer(0).text;
+            t.restyleParagraphs(0, t.text.size(), [](ParaStyle& s) { s.hyphenation = {}; });
+            old.layer(0).text = std::make_shared<const TextContent>(t);
+            const auto native = encodeDocument(old);
+            Document back(1, 1);
+            std::string why;
+            CHECK(decodeDocument(native.data(), native.size(), back, why) && back.layer(0).text->paraStyles() == out.paraStyles());
+        }
+        CHECK(encodeText(TextContent{}).size() < encodeText([] { TextContent t; t.hyphenation.limit = 1; return t; }()).size());
+    }
     // Un ParagraphSheet par paragraphe, dans les deux sens ; le dernier peut être vide
     for (const bool trailing : {false, true}) {
         Document d(60, 60);

@@ -146,6 +146,7 @@ std::shared_ptr<const TextContent> readText(Import& in, View tysh, const std::st
 // Met à jour les blocs du calque de texte l (TySh) ; faux : écrit comme des pixels
 bool writeText(Export& out, const Layer& l, std::vector<Block>& raw);
 void finishText(Export& out); // bloc Txt2 du document
+void restoreHyphenation(Document& doc); // limites de la césure d'un document d'avant elles, reprises de ses données PSD
 
 // Remplace le bloc key, ou l'ajoute à la fin
 void putBlock(std::vector<Block>& blocks, std::string_view key, Bytes data);
