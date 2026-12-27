@@ -32470,6 +32470,54 @@ static void testMeasuredFilters()
             }
         CHECK(near && counts[4] == 0);
         for (size_t k = 0; k < 9; ++k) CHECK(k == 4 || (counts[k] >= 400 && counts[k] < 625));
+        // Obscurcir et Eclaircir : couche par couche avec un même voisin (PhotoCraft #29464) ; sinon, le voisin entier
+        using Color = std::array<int, 4>;
+        const auto spread = [](const std::function<Color(int, int)>& color, DiffuseMode mode, bool byChannel) {
+            FloatImage px;
+            for (int y = 0; y < 60; ++y)
+                for (int x = 0; x < 60; ++x)
+                    for (const int v : color(x, y)) px.push_back(static_cast<float>(v) / 255);
+            diffuse(px, filterLuma(px), 60, 60, 0, 0, mode, 7, byChannel);
+            std::vector<Color> out;
+            for (size_t i = 0; i < px.size(); i += 4) {
+                Color c;
+                for (size_t k = 0; k < 4; ++k) c[k] = static_cast<int>(std::lround(px[i + k] * 255));
+                out.push_back(c);
+            }
+            return out;
+        };
+        const Color gray{128, 128, 128, 255}, orange{255, 128, 0, 255}, blue{0, 128, 255, 255}, red{255, 0, 0, 255};
+        const auto stripes = [&](int x, int) { return std::array{orange, gray, blue}[static_cast<size_t>(x % 3)]; };
+        for (const bool dark : {true, false}) {
+            const DiffuseMode mode = dark ? DiffuseMode::DarkenOnly : DiffuseMode::LightenOnly;
+            const auto extreme = [&](const Color& a, const Color& b) {
+                Color c;
+                for (size_t k = 0; k < 4; ++k) c[k] = dark ? std::min(a[k], b[k]) : std::max(a[k], b[k]);
+                return c;
+            };
+            const auto mixed = spread(stripes, mode, true), whole = spread(stripes, mode, false);
+            const auto has = [](const std::vector<Color>& v, const Color& c) { return std::find(v.begin(), v.end(), c) != v.end(); };
+            CHECK(has(mixed, extreme(gray, orange)) && has(mixed, extreme(gray, blue)));
+            bool torn = false, blended = false;
+            for (size_t i = 1; i < mixed.size(); i += 3) torn |= mixed[i] == extreme(extreme(orange, blue), gray); // le rouge d'un côté, le bleu de l'autre
+            for (const Color& c : whole) blended |= c != gray && c != orange && c != blue;
+            CHECK(!torn && !blended);
+            // Un carré opaque rétrécit ou grandit et garde sa couleur ; celle des pixels transparents ne se voit pas
+            const auto square = [&](int x, int y) { return x >= 14 && x < 46 && y >= 14 && y < 46 ? red : Color{0, 255, 0, 0}; };
+            const auto out = spread(square, mode, true);
+            int opaque = 0;
+            bool kept = true;
+            for (size_t i = 0; i < out.size(); ++i) {
+                opaque += out[i][3] == 255;
+                kept &= out[i] == red || out[i][3] == 0;
+                if (square(static_cast<int>(i % 60), static_cast<int>(i / 60)) == red) kept &= out[i][0] == 255 && out[i][1] == 0 && out[i][2] == 0;
+            }
+            CHECK(kept && (dark ? opaque < 32 * 32 : opaque > 32 * 32));
+            // À demi transparent : le voisin entier, comme avant
+            const std::array<Color, 3> soft{Color{255, 0, 0, 128}, blue, Color{0, 0, 255, 100}};
+            const auto faded = spread([&](int x, int) { return soft[static_cast<size_t>(x % 3)]; }, mode, true);
+            CHECK(std::all_of(faded.begin(), faded.end(), [&](const Color& c) { return std::find(soft.begin(), soft.end(), c) != soft.end(); }));
+        }
     }
     // Personnalisé en RVB 8 bits : divisions entières
     {

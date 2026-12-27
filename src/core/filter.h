@@ -152,8 +152,10 @@ void facet(FloatImage& px, const std::vector<float>& luma, int w, int h); // Fac
 inline void facet(FloatImage& px, int w, int h) { facet(px, filterLuma(px), w, h); }
 void fragment(FloatImage& px, int w, int h); // Fragmentation : moyenne de quatre copies décalées de 4 pixels
 enum class DiffuseMode { Normal, DarkenOnly, LightenOnly, Anisotropic };
-void diffuse(FloatImage& px, const std::vector<float>& luma, int w, int h, int x0, int y0, DiffuseMode mode, uint32_t seed); // Diffusion
-inline void diffuse(FloatImage& px, int w, int h, int x0, int y0, DiffuseMode mode, uint32_t seed) { diffuse(px, filterLuma(px), w, h, x0, y0, mode, seed); }
+// Diffusion. byChannel : Obscurcir et Eclaircir gardent le plus sombre ou le plus clair des deux pixels, couche par couche (RVB et
+// gris, PhotoCraft #29464) ; ailleurs, le voisin entier s'il est plus sombre ou plus clair
+void diffuse(FloatImage& px, const std::vector<float>& luma, int w, int h, int x0, int y0, DiffuseMode mode, uint32_t seed, bool byChannel);
+inline void diffuse(FloatImage& px, int w, int h, int x0, int y0, DiffuseMode mode, uint32_t seed) { diffuse(px, filterLuma(px), w, h, x0, y0, mode, seed, true); }
 // Courbes de niveau : lignes noires sur blanc là où chaque couche franchit le niveau (côté Inférieur ou Supérieur)
 void traceContour(FloatImage& px, int w, int h, float level, bool upper);
 enum class WindMethod { Wind, Blast, Stagger };

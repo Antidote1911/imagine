@@ -1211,7 +1211,12 @@ static std::optional<LastFilter> configureDiffuse(QWidget* parent, Session* sess
         const auto m = static_cast<img::DiffuseMode>(mode.index());
         return scalable([m, seed](double) {
             return Fn([m, seed](img::FloatImage& px, int w, int h, int x0, int y0) { img::diffuse(px, w, h, x0, y0, m, seed); }, kLayer,
-                      img::byLuma([m, seed](Px& px, const std::vector<float>& luma, int w, int h, int x0, int y0) { img::diffuse(px, luma, w, h, x0, y0, m, seed); }));
+                      {img::FilterSamples::Together, [m, seed](Px& px, Px& black, const DocColor& c, int w, int h, int x0, int y0) {
+                           const std::vector<float> luma = img::filterLuma(px, black, c);
+                           const bool byChannel = c.format.mode == img::ColorMode::Rgb || c.format.mode == img::ColorMode::Grayscale;
+                           img::diffuse(px, luma, w, h, x0, y0, m, seed, byChannel);
+                           if (!black.empty()) img::diffuse(black, luma, w, h, x0, y0, m, seed, byChannel);
+                       }});
         }, 1, kFullSizeOnly);
     }, layer, {mode.group});
     if (r) remember(QStringLiteral("diffuseMode"), mode.index());

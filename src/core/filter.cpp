@@ -1307,7 +1307,7 @@ void fragment(FloatImage& px, int w, int h)
     unpremultiply(px);
 }
 
-void diffuse(FloatImage& px, const std::vector<float>& luma, int w, int h, int x0, int y0, DiffuseMode mode, uint32_t seed)
+void diffuse(FloatImage& px, const std::vector<float>& luma, int w, int h, int x0, int y0, DiffuseMode mode, uint32_t seed, bool byChannel)
 {
     if (w <= 0 || h <= 0) return;
     FloatImage res = px;
@@ -1338,6 +1338,18 @@ void diffuse(FloatImage& px, const std::vector<float>& luma, int w, int h, int x
             }
             const auto [dx, dy] = ring[static_cast<int>(hash01(dxDoc, dyDoc, 1, seed) * 8) % 8]; // jamais le pixel même (PhotoCraft #29467)
             const float* nb = at(x + dx, y + dy);
+            const auto partly = [](const float* p) { return p[3] > 0 && p[3] < 1; };
+            if (byChannel && mode != DiffuseMode::Normal && !partly(me) && !partly(nb)) {
+                const bool darken = mode == DiffuseMode::DarkenOnly;
+                if (me[3] > 0 && nb[3] > 0) {
+                    for (int c = 0; c < 4; ++c) o[c] = darken ? std::min(me[c], nb[c]) : std::max(me[c], nb[c]);
+                } else if (me[3] > 0) {
+                    if (darken) o[3] = 0; // sa couleur reste, pour un calque à transparence verrouillée
+                } else if (nb[3] > 0 && !darken) {
+                    std::copy(nb, nb + 4, o); // la couleur cachée d'un pixel transparent ne compte pas
+                }
+                continue;
+            }
             if (nb[3] <= 0 && me[3] > 0 && mode != DiffuseMode::Normal) continue;
             const bool take = mode == DiffuseMode::DarkenOnly ? light(x + dx, y + dy) < light(x, y) : mode == DiffuseMode::LightenOnly ? light(x + dx, y + dy) > light(x, y) : true;
             if (take) std::copy(nb, nb + 4, o);
