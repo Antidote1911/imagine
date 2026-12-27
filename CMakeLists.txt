@@ -652,8 +652,8 @@ if(IMAGINE_BUILD_TESTS)
     add_executable(measure_gallery EXCLUDE_FROM_ALL tools/measure_gallery.cpp)
     target_link_libraries(measure_gallery PRIVATE imagine_core Qt6::Gui)
     add_executable(ui_test tests/ui_test.cpp)
-    if(NOT MSVC) # un seul fichier très long : optimisé, il demande trois minutes au compilateur, dix avec IMAGINE_SANITIZE
-        set_source_files_properties(tests/ui_test.cpp PROPERTIES COMPILE_OPTIONS -O0)
+    if(NOT MSVC) # deux fichiers très longs : optimisés, ils demandent trois à quatre minutes au compilateur, dix avec IMAGINE_SANITIZE
+        set_source_files_properties(tests/ui_test.cpp tests/core_test.cpp PROPERTIES COMPILE_OPTIONS -O0)
     endif()
     target_link_libraries(ui_test PRIVATE imagine_remote Qt6::Test)
     target_compile_definitions(ui_test PRIVATE IMAGINE_TEST_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures"

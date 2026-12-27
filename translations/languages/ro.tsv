@@ -13,6 +13,7 @@
 100%	100%
 101 by 101 Average	Medie 101 × 101
 11 by 11 Average	Medie 11 × 11
+12 Columns	12 coloane
 16 Bits/Channel	16 biți/canal
 16 bits/channel	16 biți/canal
 180°	180°
@@ -34,6 +35,7 @@
 4 x 4	4 × 4
 4-Up	4 ferestre
 4-up	4 ferestre
+5 Columns, 3 Rows	5 coloane, 3 rânduri
 5 by 5 Average	Medie 5 × 5
 5 x 5	5 × 5
 50% Gray	Gri 50%
@@ -43,6 +45,7 @@
 6-up	6 ferestre
 8 Bit	8 biți
 8 Bits/Channel	8 biți/canal
+8 Columns	8 coloane
 8 bits/channel	8 biți/canal
 90° Clockwise	90° în sensul acelor de ceasornic
 90° Counter Clockwise	90° în sens invers acelor de ceasornic
@@ -352,6 +355,7 @@ Canvas Extension Color:	Culoare extindere pânză:
 Canvas Guides	Ghidaje pânză
 Canvas Size	Dimensiune pânză
 Canvas Size…	Dimensiune pânză…
+Canvas:	Pânză:
 Caps:	Capete:
 Capture	Captură
 Capture Brush Size in Preset	Capturare dimensiune pensulă în presetare
@@ -1081,7 +1085,6 @@ General	General
 General Blending	Fuziune generală
 General Brushes	Pensule generale
 General…	General…
-Generate	Generare
 Generate Mipmaps	Generare mipmap-uri
 Glass	Sticlă
 Global Light	Lumină globală

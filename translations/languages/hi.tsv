@@ -408,6 +408,7 @@ Canvas Guides	कैनवास गाइड्स
 Canvas Size	कैनवास साइज़
 Canvas Size…	कैनवास साइज़…
 Canvas Texture	कैनवास टेक्सचर
+Canvas:	कैनवास:
 Caps:	कैप्स:
 Capture Brush Size in Preset	प्रीसेट में ब्रश साइज़ कैप्चर करें
 Cascade	कैस्केड
@@ -1262,7 +1263,6 @@ Gaussian Blur…	गॉसियन ब्लर…
 General	सामान्य
 General Brushes	सामान्य ब्रश
 General…	सामान्य…
-Generate	जनरेट करें
 Geometric	ज्यामितीय
 Geometric Distortion	ज्यामितीय विरूपण
 Georgian	जॉर्जियाई
@@ -2226,6 +2226,7 @@ Place Embedded…	एम्बेडेड रखें…
 Place Linked…	लिंक्ड रखें…
 Place Scale Marker…	स्केल मार्कर रखें…
 Place:	रखें:
+Placing is not available for Indexed Color documents.	इंडेक्स्ड रंग वाले दस्तावेज़ों के लिए फ़ाइल रखना उपलब्ध नहीं है।
 Plaster	प्लास्टर
 Plastic Wrap	प्लास्टिक रैप
 Play	चलाएँ

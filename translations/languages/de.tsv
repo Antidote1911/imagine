@@ -14,6 +14,7 @@
 100%	100 %
 101 by 101 Average	101 x 101 Pixel Durchschnitt
 11 by 11 Average	11 x 11 Pixel Durchschnitt
+12 Columns	12 Spalten
 16 Bits/Channel	16 Bit/Kanal
 16 bits/channel	16 Bit/Kanal
 180°	180°
@@ -34,6 +35,7 @@
 4 x 4	4 x 4
 4-Up	4-fach
 4-up	4-fach
+5 Columns, 3 Rows	5 Spalten, 3 Zeilen
 5 by 5 Average	5 x 5 Pixel Durchschnitt
 5 x 5	5 x 5
 50% Gray	50 % Grau
@@ -43,6 +45,7 @@
 6-up	6-fach
 8 Bit	8 Bit
 8 Bits/Channel	8 Bit/Kanal
+8 Columns	8 Spalten
 8 bits/channel	8 Bit/Kanal
 90° Clockwise	90° im Uhrzeigersinn
 90° Counter Clockwise	90° gegen den Uhrzeigersinn
@@ -328,6 +331,7 @@ Canvas	Zeichenfläche
 Canvas Extension Color:	Farbe der Zeichenflächenerweiterung:
 Canvas Guides	Zeichenflächen-Hilfslinien
 Canvas Size…	Zeichenflächengröße…
+Canvas:	Zeichenfläche:
 Caps:	Enden:
 Capture	Erfassen
 Capture Brush Size in Preset	Pinselgröße in Vorgabe erfassen
@@ -997,7 +1001,6 @@ Gaussian Blur…	Gaußscher Weichzeichner…
 General	Allgemein
 General Blending	Allgemeine Füllmethode
 General…	Allgemein…
-Generate	Generieren
 Generate Mipmaps	Mipmaps erzeugen
 Geometry	Geometrie
 German	Deutsch

@@ -16,6 +16,7 @@
 100%	100%
 101 by 101 Average	Media 101 × 101
 11 by 11 Average	Media 11 × 11
+12 Columns	12 colonne
 16 Bits/Channel	16 bit/canale
 16 bits/channel	16 bit/canale
 180°	180°
@@ -37,6 +38,7 @@
 4 x 4	4 × 4
 4-Up	4 affiancate
 4-up	4 affiancate
+5 Columns, 3 Rows	5 colonne, 3 righe
 5 by 5 Average	Media 5 × 5
 5 x 5	5 × 5
 50% Gray	Grigio 50%
@@ -46,6 +48,7 @@
 6-up	6 affiancate
 8 Bit	8 bit
 8 Bits/Channel	8 bit/canale
+8 Columns	8 colonne
 8 bits/channel	8 bit/canale
 90° Clockwise	90° orario
 90° Counter Clockwise	90° antiorario
@@ -377,6 +380,7 @@ Canvas Extension Color:	Colore estensione quadro:
 Canvas Guides	Guide quadro
 Canvas Size	Dimensione quadro
 Canvas Size…	Dimensione quadro…
+Canvas:	Quadro:
 Caps:	Estremità:
 Capture	Acquisisci
 Capture Brush Size in Preset	Acquisisci dimensione pennello nel predefinito
@@ -1164,7 +1168,6 @@ General	Generale
 General Blending	Fusione generale
 General Brushes	Pennelli generici
 General…	Generali…
-Generate	Genera
 Generate Mipmaps	Genera mipmap
 Geometric Distortion	Distorsione geometrica
 Geometry	Geometria

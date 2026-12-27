@@ -13,6 +13,7 @@
 100%	100%
 101 by 101 Average	เฉลี่ย 101 x 101
 11 by 11 Average	เฉลี่ย 11 x 11
+12 Columns	12 คอลัมน์
 16 Bits/Channel	16 บิต/ช่อง
 16 bits/channel	16 บิต/ช่อง
 180°	180°
@@ -34,6 +35,7 @@
 4 x 4	4x4
 4-Up	4 อัพ
 4-up	4 อัพ
+5 Columns, 3 Rows	5 คอลัมน์ 3 แถว
 5 by 5 Average	เฉลี่ย 5 x 5
 5 x 5	5x5
 50% Gray	50% สีเทา
@@ -43,6 +45,7 @@
 6-up	6 อัพ
 8 Bit	8 บิต
 8 Bits/Channel	8 บิต/ช่อง
+8 Columns	8 คอลัมน์
 8 bits/channel	8 บิต/ช่อง
 90° Clockwise	90° ตามเข็มนาฬิกา
 90° Counter Clockwise	90° ทวนเข็มนาฬิกา
@@ -351,6 +354,7 @@ Canvas Extension Color:	สีส่วนขยายของผ้าใบ:
 Canvas Guides	คู่มือผ้าใบ
 Canvas Size	ขนาดผ้าใบ
 Canvas Size…	ขนาดผ้าใบ…
+Canvas:	ผ้าใบ:
 Caps:	หมวก:
 Capture	จับภาพ
 Capture Brush Size in Preset	จับขนาดแปรงในการตั้งค่าล่วงหน้า
@@ -1075,7 +1079,6 @@ General	ทั่วไป
 General Blending	การผสมทั่วไป
 General Brushes	แปรงทั่วไป
 General…	ทั่วไป…
-Generate	สร้าง
 Generate Mipmaps	สร้าง Mipmap
 Glass	แก้ว
 Global Light	โกลบอลไลท์

@@ -13,6 +13,7 @@
 100%	100%
 101 by 101 Average	101 x 101 gennemsnit
 11 by 11 Average	11 x 11 gennemsnit
+12 Columns	12 kolonner
 16 Bits/Channel	16 bit/kanal
 16 bits/channel	16 bit/kanal
 180°	180°
@@ -34,6 +35,7 @@
 4 x 4	4 x 4
 4-Up	4-up
 4-up	4-up
+5 Columns, 3 Rows	5 kolonner, 3 rækker
 5 by 5 Average	5 x 5 gennemsnit
 5 x 5	5 x 5
 50% Gray	50 % grå
@@ -43,6 +45,7 @@
 6-up	6-up
 8 Bit	8-bit
 8 Bits/Channel	8 bit/kanal
+8 Columns	8 kolonner
 8 bits/channel	8 bit/kanal
 90° Clockwise	90° med uret
 90° Counter Clockwise	90° mod uret
@@ -362,6 +365,7 @@ Canvas Extension Color:	Farve til udvidelse af lærred:
 Canvas Guides	Lærredshjælpelinjer
 Canvas Size	Lærredsstørrelse
 Canvas Size…	Lærredsstørrelse…
+Canvas:	Lærred:
 Caps:	Linjeender:
 Capture	Optag
 Capture Brush Size in Preset	Gem penselstørrelse i forudindstillingen
@@ -1108,7 +1112,6 @@ General	Generelt
 General Blending	Generel blanding
 General Brushes	Generelle pensler
 General…	Generelt…
-Generate	Generér
 Generate Mipmaps	Generér mipmaps
 German	Tysk
 Glass	Glas

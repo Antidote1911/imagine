@@ -411,6 +411,7 @@ Canvas Guides	ക്യാൻവാസ് ഗൈഡുകൾ
 Canvas Size	ക്യാൻവാസ് വലുപ്പം
 Canvas Size…	ക്യാൻവാസ് വലുപ്പം…
 Canvas Texture	ക്യാൻവാസ് ടെക്സ്ചർ
+Canvas:	ക്യാൻവാസ്:
 Caps:	ക്യാപ്പുകൾ:
 Capture Brush Size in Preset	ബ്രഷിന്റെ വലുപ്പം പ്രീസെറ്റിൽ ഉൾപ്പെടുത്തുക
 Cascade	ഒന്നിനുമേൽ ഒന്നായി അടുക്കുക
@@ -1264,7 +1265,6 @@ Gaussian Blur…	ഗൗസിയൻ മങ്ങൽ…
 General	പൊതുവായത്
 General Brushes	പൊതുവായ ബ്രഷുകൾ
 General…	പൊതുവായത്…
-Generate	സൃഷ്ടിച്ചെടുക്കുക
 Geometric	ജ്യാമിതീയം
 Geometric Distortion	ജ്യാമിതീയ വികലത
 Geometry	ജ്യാമിതി
@@ -2223,6 +2223,7 @@ Place Embedded…	ഉൾച്ചേർത്ത് വയ്ക്കുക…
 Place Linked…	ലിങ്ക് ചെയ്ത് വയ്ക്കുക…
 Place Scale Marker…	സ്കെയിൽ അടയാളം വയ്ക്കുക…
 Place:	വയ്ക്കുക:
+Placing is not available for Indexed Color documents.	ഇൻഡെക്സ്ഡ് കളർ ഡോക്യുമെന്റുകളിൽ ഫയൽ വയ്ക്കൽ ലഭ്യമല്ല.
 Plaster	പ്ലാസ്റ്റർ
 Plastic Wrap	പ്ലാസ്റ്റിക് പൊതിയൽ
 Play	പ്ലേ ചെയ്യുക

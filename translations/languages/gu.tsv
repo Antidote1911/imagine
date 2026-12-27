@@ -411,6 +411,7 @@ Canvas Guides	કૅનવાસ ગાઇડ
 Canvas Size	કૅનવાસનું કદ
 Canvas Size…	કૅનવાસનું કદ…
 Canvas Texture	કૅનવાસનું ટેક્સ્ચર
+Canvas:	કૅનવાસ:
 Caps:	કૅપિટલ:
 Capture Brush Size in Preset	પ્રીસેટમાં બ્રશનું કદ સમાવો
 Cascade	એક પર એક ગોઠવો
@@ -1264,7 +1265,6 @@ Gaussian Blur…	ગૉસિયન ઝાંખપ…
 General	સામાન્ય
 General Brushes	સામાન્ય બ્રશ
 General…	સામાન્ય…
-Generate	જનરેટ કરો
 Geometric	ભૌમિતિક
 Geometric Distortion	ભૌમિતિક વિકૃતિ
 Geometry	ભૂમિતિ
@@ -2223,6 +2223,7 @@ Place Embedded…	એમ્બેડ કરીને મૂકો…
 Place Linked…	લિંક કરીને મૂકો…
 Place Scale Marker…	પ્રમાણમાપનું ચિહ્ન મૂકો…
 Place:	મૂકો:
+Placing is not available for Indexed Color documents.	ઇન્ડેક્સ્ડ રંગ દસ્તાવેજો માટે 'મૂકો' ઉપલબ્ધ નથી.
 Plaster	પ્લાસ્ટર
 Plastic Wrap	પ્લાસ્ટિકનું આવરણ
 Play	ચલાવો

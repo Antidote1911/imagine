@@ -1743,6 +1743,15 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - A shape selected with Path Selection or a shape tool shows its box on the canvas. Drag the handles to resize it (**Shift** on a corner keeps the proportions) and
   the round widgets to round its corners, with **Alt** for a single rectangle corner.
 - The **Eyedropper** also takes the color of what surrounds the image. In Quick Mask mode, on an alpha channel or a single color channel, it reads its value as gray.
+- **Smooth** keeps the soft edge of a selection: corners get rounder, and specks and small holes disappear.
+- **Save Selection** and **Load Selection** combine partly selected pixels like channels: loading a luminosity twice with Intersect narrows it to the lighter tones.
+- **Tree** stands whole inside the selection, or inside the image without one.
+- **Image Size** also scales the feather of masks.
+- **Auto Tone**, **Auto Contrast** and **Auto Color** need a single layer that is visible and whose pixels are not locked.
+- **Blur**, **Sharpen** and **Smudge** each keep their own **Strength**.
+- **Pencil**: a stroke snaps to a nearby guide; **Auto Erase** compares only the targeted channels.
+- **Eyedropper**: with a mask targeted, it reads the mask's gray. Alt-click in another window sets the background color.
+- **Esc** during a **History Brush** or **Background Eraser** stroke ends the stroke and keeps it.
 - A hidden layer cannot be filled, cleared or filtered: show it first. Copy still works.
 - Inside an artboard, **Select All** takes that artboard only.
 - Paths panel: **Alt+click** on "Load Path as Selection" proposes to subtract, **Shift+Alt** to intersect.

@@ -19,6 +19,7 @@
 100%	100%
 101 by 101 Average	Середнє 101 × 101
 11 by 11 Average	Середнє 11 × 11
+12 Columns	12 стовпців
 16 Bits/Channel	16 біт/канал
 16 bits/channel	16 біт/канал
 180°	180°
@@ -40,6 +41,7 @@
 4 x 4	4 x 4
 4-Up	4 вікна
 4-up	4 вікна
+5 Columns, 3 Rows	5 стовпців, 3 рядки
 5 by 5 Average	Середнє 5 × 5
 5 x 5	5 x 5
 50% Gray	50% сірого
@@ -49,6 +51,7 @@
 6-up	6 вікон
 8 Bit	8 біт
 8 Bits/Channel	8 біт/канал
+8 Columns	8 стовпців
 8 bits/channel	8 біт/канал
 90° Clockwise	90° за годинниковою стрілкою
 90° Counter Clockwise	90° проти годинникової стрілки
@@ -355,6 +358,7 @@ Canvas Extension Color:	Колір розширення полотна:
 Canvas Guides	Напрямні полотна
 Canvas Size	Розмір полотна
 Canvas Size…	Розмір полотна…
+Canvas:	Полотно:
 Caps:	Кінці:
 Capture	Зберегти стан
 Capture Brush Size in Preset	Зберегти розмір пензля в наборі
@@ -1086,7 +1090,6 @@ Gaussian Blur…	Розмиття за Гаусом…
 General	Загальні
 General Brushes	Загальні пензлі
 General…	Загальні…
-Generate	Генерувати
 Generate Mipmaps	Створити MIP-карти
 Geometry	Геометрія
 German	Німецька

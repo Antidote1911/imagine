@@ -19,6 +19,7 @@
 100%	100%
 101 by 101 Average	متوسط 101 × 101
 11 by 11 Average	متوسط 11 × 11
+12 Columns	12 عمودًا
 16 Bits/Channel	16 بت/قناة
 16 bits/channel	16 بت/قناة
 180°	180°
@@ -40,6 +41,7 @@
 4 x 4	4 × 4
 4-Up	4
 4-up	4
+5 Columns, 3 Rows	5 أعمدة، 3 صفوف
 5 by 5 Average	متوسط 5 × 5
 5 x 5	5 × 5
 50% Gray	رمادي 50%
@@ -49,6 +51,7 @@
 6-up	6
 8 Bit	8 بت
 8 Bits/Channel	8 بت/قناة
+8 Columns	8 أعمدة
 8 bits/channel	8 بت/قناة
 90° Clockwise	90° باتجاه عقارب الساعة
 90° Counter Clockwise	90° عكس اتجاه عقارب الساعة
@@ -370,6 +373,7 @@ Canvas Extension Color:	لون تمديد مساحة الرسم:
 Canvas Guides	خطوط توجيه مساحة الرسم
 Canvas Size	حجم اللوحة
 Canvas Size…	حجم مساحة الرسم…
+Canvas:	مساحة الرسم:
 Caps:	الأطراف:
 Capture	التقاط
 Capture Brush Size in Preset	التقاط حجم الفرشاة في الإعداد المسبق
@@ -1129,7 +1133,6 @@ General	عام
 General Blending	مزج عام
 General Brushes	فرش عامة
 General…	عام…
-Generate	توليد
 Generate Mipmaps	إنشاء Mipmaps
 Geometry	الهندسة
 German	الألمانية

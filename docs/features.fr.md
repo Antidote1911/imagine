@@ -1895,6 +1895,15 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Une forme choisie avec Sélection de tracé ou un outil de forme montre son cadre sur l’image. Glissez les poignées
   pour changer sa taille (**Maj** sur un coin garde les proportions), les pastilles pour arrondir les coins, avec **Alt** pour un seul coin d’un rectangle.
 - La **Pipette** prend aussi la couleur de ce qui entoure l'image. En mode Masque, sur une couche alpha ou une seule couche de couleur, elle en lit la valeur en gris.
+- **Lisser** garde l'adouci d'une sélection : les coins s'arrondissent, les poussières et les petits trous disparaissent.
+- **Mémoriser** et **Récupérer la sélection** mêlent les pixels à demi sélectionnés comme des couches : récupérer deux fois une luminosité en Intersection la resserre sur les tons clairs.
+- **Arbre** se dresse en entier dans la sélection, ou dans l'image s'il n'y en a pas.
+- **Taille de l'image** met aussi à l'échelle le contour progressif des masques.
+- **Ton**, **Contraste** et **Couleur automatiques** demandent un seul calque, visible et aux pixels non verrouillés.
+- **Goutte d'eau**, **Netteté** et **Doigt** gardent chacun leur **Intensité**.
+- **Crayon** : un trait se pose sur un repère proche ; l'**Inversion auto** compare les seules couches ciblées.
+- **Pipette** : quand un masque est visé, elle en lit le gris. Alt + clic dans une autre fenêtre change la couleur d'arrière-plan.
+- **Échap** pendant un trait de **Forme d'historique** ou de **Gomme d'arrière-plan** termine le trait et le garde.
 - Un calque masqué ne se remplit pas, ne s'efface pas et ne se filtre pas : affichez-le d'abord. Copier reste possible.
 - Dans un plan de travail, **Tout sélectionner** ne prend que ce plan.
 - Panneau Tracés : **Alt + clic** sur « Récupérer le tracé comme sélection » propose de soustraire, **Maj + Alt** l'intersection.

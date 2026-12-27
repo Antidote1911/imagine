@@ -19,6 +19,7 @@
 100%	100%
 101 by 101 Average	101 × 101 平均
 11 by 11 Average	11 × 11 平均
+12 Columns	12列
 16 Bits/Channel	16 ビット/チャンネル
 16 bits/channel	16 ビット/チャンネル
 180°	180°
@@ -40,6 +41,7 @@
 4 x 4	4 × 4
 4-Up	4 アップ
 4-up	4 アップ
+5 Columns, 3 Rows	5列、3行
 5 by 5 Average	5 × 5 平均
 5 x 5	5 × 5
 50% Gray	50% グレー
@@ -49,6 +51,7 @@
 6-up	6 アップ
 8 Bit	8 ビット
 8 Bits/Channel	8 ビット/チャンネル
+8 Columns	8列
 8 bits/channel	8 ビット/チャンネル
 90° Clockwise	時計回りに 90°
 90° Counter Clockwise	反時計回りに 90°
@@ -368,6 +371,7 @@ Canvas Extension Color:	カンバス拡張カラー:
 Canvas Guides	カンバスガイド
 Canvas Size	カンバスサイズ
 Canvas Size…	カンバスサイズ…
+Canvas:	カンバス:
 Caps:	線端:
 Capture	取り込み
 Capture Brush Size in Preset	ブラシサイズをプリセットに保存
@@ -1116,7 +1120,6 @@ General	一般
 General Blending	通常の描画
 General Brushes	一般のブラシ
 General…	一般…
-Generate	自動生成
 Generate Mipmaps	ミップマップを生成
 German	ドイツ語
 Glass	ガラス

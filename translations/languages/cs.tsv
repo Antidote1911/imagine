@@ -14,6 +14,7 @@
 100%	100 %
 101 by 101 Average	Průměr 101 × 101
 11 by 11 Average	Průměr 11 × 11
+12 Columns	12 sloupců
 16 Bits/Channel	16 bitů/kanál
 16 bits/channel	16 bitů/kanál
 180°	180°
@@ -35,6 +36,7 @@
 4 x 4	4 × 4
 4-Up	4 okna
 4-up	4 okna
+5 Columns, 3 Rows	5 sloupců, 3 řádky
 5 by 5 Average	Průměr 5 × 5
 5 x 5	5 × 5
 50% Gray	50% šedá
@@ -44,6 +46,7 @@
 6-up	6 oken
 8 Bit	8 bitů
 8 Bits/Channel	8 bitů/kanál
+8 Columns	8 sloupců
 8 bits/channel	8 bitů/kanál
 90° Clockwise	90° doprava
 90° Counter Clockwise	90° doleva
@@ -354,6 +357,7 @@ Canvas Extension Color:	Barva rozšíření plátna:
 Canvas Guides	Vodítka plátna
 Canvas Size	Velikost plátna
 Canvas Size…	Velikost plátna…
+Canvas:	Plátno:
 Caps:	Konce:
 Capture	Zachytit
 Capture Brush Size in Preset	Zachytit velikost štětce v předvolbě
@@ -1092,7 +1096,6 @@ Gaussian Blur…	Gaussovské rozostření…
 General	Obecné
 General Blending	Obecné prolnutí
 General…	Obecné…
-Generate	Generovat
 Generate Mipmaps	Generovat mipmapy
 Geometry	Geometrie
 German	Němčina

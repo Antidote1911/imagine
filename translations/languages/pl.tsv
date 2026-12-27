@@ -15,6 +15,7 @@
 100%	100%
 101 by 101 Average	Uśrednianie 101 × 101
 11 by 11 Average	Uśrednianie 11 × 11
+12 Columns	12 kolumn
 16 Bits/Channel	16 bitów/kanał
 16 bits/channel	16 bitów/kanał
 180°	180°
@@ -36,6 +37,7 @@
 4 x 4	4 × 4
 4-Up	4 okna
 4-up	4 okna
+5 Columns, 3 Rows	5 kolumn, 3 wiersze
 5 by 5 Average	Uśrednianie 5 × 5
 5 x 5	5 × 5
 50% Gray	50% szarości
@@ -45,6 +47,7 @@
 6-up	6 okien
 8 Bit	8 bitów
 8 Bits/Channel	8 bitów/kanał
+8 Columns	8 kolumn
 8 bits/channel	8 bitów/kanał
 90° Clockwise	90° w prawo
 90° Counter Clockwise	90° w lewo
@@ -350,6 +353,7 @@ Canvas Extension Color:	Kolor rozszerzenia płótna:
 Canvas Guides	Prowadnice płótna
 Canvas Size	Rozmiar płótna
 Canvas Size…	Rozmiar płótna…
+Canvas:	Płótno:
 Caps:	Zakończenia:
 Capture	Przechwyć
 Capture Brush Size in Preset	Zapisz rozmiar pędzla w ustawieniu wstępnym
@@ -1079,7 +1083,6 @@ Gaussian Blur…	Rozmycie gaussowskie…
 General	Ogólne
 General Brushes	Pędzle ogólne
 General…	Ogólne…
-Generate	Generuj
 Generate Mipmaps	Generuj mipmapy
 Geometry	Geometria
 German	Niemiecki

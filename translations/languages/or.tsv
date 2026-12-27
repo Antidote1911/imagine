@@ -411,6 +411,7 @@ Canvas Guides	କ୍ୟାନଭାସ ଗାଇଡ
 Canvas Size	କ୍ୟାନଭାସ ଆକାର
 Canvas Size…	କ୍ୟାନଭାସ ଆକାର…
 Canvas Texture	କ୍ୟାନଭାସ ଟେକ୍ସଚର
+Canvas:	କ୍ୟାନଭାସ:
 Caps:	କ୍ୟାପ:
 Capture Brush Size in Preset	ପ୍ରିସେଟରେ ବ୍ରଶର ଆକାର ରଖନ୍ତୁ
 Cascade	ଥାକ କରି ସଜାନ୍ତୁ
@@ -1264,7 +1265,6 @@ Gaussian Blur…	ଗାଉସୀୟ ଝାପସା…
 General	ସାଧାରଣ
 General Brushes	ସାଧାରଣ ବ୍ରଶ
 General…	ସାଧାରଣ…
-Generate	ପ୍ରସ୍ତୁତ କରନ୍ତୁ
 Geometric	ଜ୍ୟାମିତିକ
 Geometric Distortion	ଜ୍ୟାମିତିକ ବିକୃତି
 Geometry	ଜ୍ୟାମିତି
@@ -2223,6 +2223,7 @@ Place Embedded…	ଏମ୍ବେଡ କରି ସ୍ଥାପନ କରନ୍�
 Place Linked…	ଲିଙ୍କ କରି ସ୍ଥାପନ କରନ୍ତୁ…
 Place Scale Marker…	ସ୍କେଲ ମାର୍କର ସ୍ଥାପନ କରନ୍ତୁ…
 Place:	ସ୍ଥାପନ କରନ୍ତୁ:
+Placing is not available for Indexed Color documents.	ଇଣ୍ଡେକ୍ସଡ ରଙ୍ଗ ଡକ୍ୟୁମେଣ୍ଟ ପାଇଁ ସ୍ଥାପନ ଉପଲବ୍ଧ ନାହିଁ।
 Plaster	ପ୍ଲାଷ୍ଟର
 Plastic Wrap	ପ୍ଲାଷ୍ଟିକ ୱ୍ରାପ
 Play	ଚଲାନ୍ତୁ

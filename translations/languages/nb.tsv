@@ -15,6 +15,7 @@
 100%	100 %
 101 by 101 Average	101 x 101 gjennomsnitt
 11 by 11 Average	11 x 11 gjennomsnitt
+12 Columns	12 kolonner
 16 Bits/Channel	16 biter/kanal
 16 bits/channel	16 biter/kanal
 180°	180°
@@ -36,6 +37,7 @@
 4 x 4	4 x 4
 4-Up	4 vinduer
 4-up	4 vinduer
+5 Columns, 3 Rows	5 kolonner, 3 rader
 5 by 5 Average	5 x 5 gjennomsnitt
 5 x 5	5 x 5
 50% Gray	50 % grå
@@ -45,6 +47,7 @@
 6-up	6 vinduer
 8 Bit	8 biter
 8 Bits/Channel	8 biter/kanal
+8 Columns	8 kolonner
 8 bits/channel	8 biter/kanal
 90° Clockwise	90° med klokken
 90° Counter Clockwise	90° mot klokken
@@ -364,6 +367,7 @@ Canvas Extension Color:	Farge for lerretutvidelse:
 Canvas Guides	Lerrethjelpelinjer
 Canvas Size	Lerretstørrelse
 Canvas Size…	Lerretstørrelse…
+Canvas:	Lerret:
 Caps:	Ender:
 Capture	Opptak
 Capture Brush Size in Preset	Ta med penselstørrelse i forvalget
@@ -1113,7 +1117,6 @@ General	Generelt
 General Blending	Generell blanding
 General Brushes	Generelle pensler
 General…	Generelt…
-Generate	Generer
 Generate Mipmaps	Generer mipmaps
 Geometry	Geometri
 German	Tysk

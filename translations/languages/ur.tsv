@@ -13,6 +13,7 @@
 100%	100%
 101 by 101 Average	101 بذریعہ 101 اوسط
 11 by 11 Average	11 بذریعہ 11 اوسط
+12 Columns	12 کالم
 16 Bits/Channel	16 بٹس فی چینل
 16 bits/channel	16 بٹس فی چینل
 180°	180°
@@ -34,6 +35,7 @@
 4 x 4	4 x 4
 4-Up	4 اوپر
 4-up	4 اوپر
+5 Columns, 3 Rows	5 کالم، 3 قطاریں
 5 by 5 Average	5 بذریعہ 5 اوسط
 5 x 5	5 x 5
 50% Gray	50% سرمئی
@@ -43,6 +45,7 @@
 6-up	6 اوپر
 8 Bit	8 بٹ
 8 Bits/Channel	8 بٹس فی چینل
+8 Columns	8 کالم
 8 bits/channel	8 بٹس فی چینل
 90° Clockwise	90° گھڑی وار
 90° Counter Clockwise	90° گھڑی کے خلاف
@@ -352,6 +355,7 @@ Canvas Extension Color:	کینوس توسیع کا رنگ:
 Canvas Guides	کینوس رہنما لکیریں
 Canvas Size	کینوس کا حجم
 Canvas Size…	کینوس کا حجم…
+Canvas:	کینوس:
 Caps:	سرے:
 Capture	قبضہ کریں
 Capture Brush Size in Preset	پری سیٹ میں برش کا حجم محفوظ کریں
@@ -1081,7 +1085,6 @@ General	عام
 General Blending	عمومی امتزاج
 General Brushes	عمومی برشز
 General…	عام…
-Generate	تخلیق کریں
 Generate Mipmaps	Mipmaps بنائیں
 Glass	شیشہ
 Global Light	عالمی روشنی

@@ -18,6 +18,7 @@
 100%	100%
 101 by 101 Average	Trung bình 101 × 101
 11 by 11 Average	Trung bình 11 × 11
+12 Columns	12 cột
 16 Bits/Channel	16 bit/kênh
 16 bits/channel	16 bit/kênh
 180°	180°
@@ -39,6 +40,7 @@
 4 x 4	4 × 4
 4-Up	4 cửa sổ
 4-up	4 cửa sổ
+5 Columns, 3 Rows	5 cột, 3 hàng
 5 by 5 Average	Trung bình 5 × 5
 5 x 5	5 × 5
 50% Gray	Xám 50%
@@ -48,6 +50,7 @@
 6-up	6 cửa sổ
 8 Bit	8-bit
 8 Bits/Channel	8 bit/kênh
+8 Columns	8 cột
 8 bits/channel	8 bit/kênh
 90° Clockwise	90° theo chiều kim đồng hồ
 90° Counter Clockwise	90° ngược chiều kim đồng hồ
@@ -348,6 +351,7 @@ Canvas Extension Color:	Màu mở rộng canvas:
 Canvas Guides	Đường căn canvas
 Canvas Size	Kích thước vùng vẽ
 Canvas Size…	Kích thước canvas…
+Canvas:	Canvas:
 Caps:	Đầu nét:
 Capture	Ghi lại
 Capture Brush Size in Preset	Lưu kích thước cọ vào thiết lập sẵn
@@ -1070,7 +1074,6 @@ Gaussian Blur	Làm mờ Gauss
 Gaussian Blur…	Làm mờ Gaussian…
 General	Chung
 General…	Chung…
-Generate	Tạo
 Generate Mipmaps	Tạo mipmap
 Geometry	Hình học
 German	Tiếng Đức

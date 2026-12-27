@@ -13,6 +13,7 @@
 100%	100%
 101 by 101 Average	საშუალო 101×101
 11 by 11 Average	საშუალო 11×11
+12 Columns	12 სვეტი
 16 Bits/Channel	16 ბიტი/არხი
 16 bits/channel	16 ბიტი/არხი
 180°	180°
@@ -34,6 +35,7 @@
 4 x 4	4 x 4
 4-Up	4 ფანჯარა
 4-up	4 ფანჯარა
+5 Columns, 3 Rows	5 სვეტი, 3 სტრიქონი
 5 by 5 Average	საშუალო 5×5
 5 x 5	5 x 5
 50% Gray	50% ნაცრისფერი
@@ -43,6 +45,7 @@
 6-up	6 ფანჯარა
 8 Bit	8 ბიტი
 8 Bits/Channel	8 ბიტი/არხი
+8 Columns	8 სვეტი
 8 bits/channel	8 ბიტი/არხი
 90° Clockwise	90° საათის ისრის მიმართულებით
 90° Counter Clockwise	90° საათის ისრის საწინააღმდეგოდ
@@ -352,6 +355,7 @@ Canvas Extension Color:	ტილოს გაფართოების ფე
 Canvas Guides	ტილოს დამხმარე ხაზები
 Canvas Size	ტილოს ზომა
 Canvas Size…	ტილოს ზომა…
+Canvas:	ტილო:
 Caps:	ბოლოები:
 Capture	ჩაწერა
 Capture Brush Size in Preset	ფუნჯის ზომის პრესეტში შენახვა
@@ -1084,7 +1088,6 @@ General	ზოგადი
 General Blending	ზოგადი შერევა
 General Brushes	ზოგადი ფუნჯები
 General…	ზოგადი…
-Generate	გენერაცია
 Generate Mipmaps	მიპმაპების გენერაცია
 Glass	მინა
 Global Light	გლობალური განათება

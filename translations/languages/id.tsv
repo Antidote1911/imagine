@@ -15,6 +15,7 @@
 100%	100%
 101 by 101 Average	Rata-rata 101 × 101
 11 by 11 Average	Rata-rata 11 × 11
+12 Columns	12 kolom
 16 Bits/Channel	16 Bit/Channel
 16 bits/channel	16 Bit/Channel
 180°	180°
@@ -35,6 +36,7 @@
 4 x 4	4 × 4
 4-Up	4-up
 4-up	4-up
+5 Columns, 3 Rows	5 kolom, 3 baris
 5 by 5 Average	Rata-rata 5 × 5
 5 x 5	5 × 5
 50% Gray	Abu-abu 50%
@@ -44,6 +46,7 @@
 6-up	6-up
 8 Bit	8 bit (bilangan bulat)
 8 Bits/Channel	8 Bit/Channel
+8 Columns	8 kolom
 8 bits/channel	8 Bit/Channel
 90° Clockwise	90° Searah Jarum Jam
 90° Counter Clockwise	90° Berlawanan Arah Jarum Jam
@@ -319,6 +322,7 @@ Canvas	Kanvas
 Canvas Extension Color:	Warna perluasan kanvas:
 Canvas Guides	Panduan Kanvas
 Canvas Size…	Ukuran Kanvas…
+Canvas:	Kanvas:
 Caps:	Ujung:
 Capture	Tangkap
 Capture Brush Size in Preset	Simpan Ukuran Kuas di Preset
@@ -990,7 +994,6 @@ Gaussian Blur…	Gaussian Blur…
 General	Umum
 General Brushes	Kuas Umum
 General…	Umum…
-Generate	Generate
 Generate Mipmaps	Buat mipmap
 German	Jerman
 Glass	Kaca

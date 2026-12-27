@@ -13,6 +13,7 @@
 100%	100%
 101 by 101 Average	ממוצע 101 על 101
 11 by 11 Average	ממוצע 11 על 11
+12 Columns	12 עמודות
 16 Bits/Channel	16 סיביות/ערוץ
 16 bits/channel	16 סיביות/ערוץ
 180°	180°
@@ -34,6 +35,7 @@
 4 x 4	4 x 4
 4-Up	ארבע תמונות
 4-up	ארבע תמונות
+5 Columns, 3 Rows	5 עמודות, 3 שורות
 5 by 5 Average	ממוצע 5 על 5
 5 x 5	5 x 5
 50% Gray	50% אפור
@@ -43,6 +45,7 @@
 6-up	שש תמונות
 8 Bit	8 סיביות
 8 Bits/Channel	8 סיביות/ערוץ
+8 Columns	8 עמודות
 8 bits/channel	8 סיביות/ערוץ
 90° Clockwise	90° עם כיוון השעון
 90° Counter Clockwise	90° נגד כיוון השעון
@@ -358,6 +361,7 @@ Canvas Guides	קווים מנחים של קנבס
 Canvas Size	גודל קנבס
 Canvas Size…	גודל קנבס…
 Canvas Texture	מרקם קנבס
+Canvas:	קנבס:
 Caps:	קצוות (Caps):
 Capture	לכוד
 Capture Brush Size in Preset	לכוד גודל מברשת בערכה
@@ -1107,7 +1111,6 @@ General	כללי
 General Blending	מיזוג כללי
 General Brushes	מברשות כלליות
 General…	כללי…
-Generate	יצירה
 Generate Mipmaps	צור Mipmaps
 Geometry	גאומטריה
 Glass	זכוכית

@@ -14,6 +14,7 @@
 100%	100%
 101 by 101 Average	101 × 101 平均
 11 by 11 Average	11 × 11 平均
+12 Columns	12列
 16 Bits/Channel	16 位/通道
 16 bits/channel	16 位/通道
 180°	180°
@@ -33,6 +34,7 @@
 4 x 4	4 × 4
 4-Up	4 窗口排列
 4-up	4 窗口排列
+5 Columns, 3 Rows	5列，3行
 5 by 5 Average	5 × 5 平均
 5 x 5	5 × 5
 50% Gray	50% 灰色
@@ -42,6 +44,7 @@
 6-up	6 窗口排列
 8 Bit	8 位
 8 Bits/Channel	8 位/通道
+8 Columns	8列
 8 bits/channel	8 位/通道
 90° Clockwise	顺时针 90°
 90° Counter Clockwise	逆时针 90°
@@ -306,6 +309,7 @@ Canvas	画布
 Canvas Extension Color:	画布扩展颜色：
 Canvas Guides	画布参考线
 Canvas Size…	画布大小…
+Canvas:	画布:
 Caps:	端点:
 Capture	捕获
 Capture Brush Size in Preset	在预设中存储画笔大小
@@ -957,7 +961,6 @@ Gaussian Blur…	高斯模糊…
 General	常规
 General Brushes	常规画笔
 General…	常规…
-Generate	生成
 Generate Mipmaps	生成 Mipmap
 Geometry	几何图形
 German	德语

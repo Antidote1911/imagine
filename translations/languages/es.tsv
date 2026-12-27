@@ -15,6 +15,7 @@
 100%	100%
 101 by 101 Average	Promedio de 101 × 101
 11 by 11 Average	Promedio de 11 × 11
+12 Columns	12 columnas
 16 Bits/Channel	16 bits/canal
 16 bits/channel	16 bits/canal
 180°	180°
@@ -36,6 +37,7 @@
 4 x 4	4 × 4
 4-Up	4 ventanas
 4-up	4 ventanas
+5 Columns, 3 Rows	5 columnas, 3 filas
 5 by 5 Average	Promedio de 5 × 5
 5 x 5	5 × 5
 50% Gray	Gris al 50%
@@ -45,6 +47,7 @@
 6-up	6 ventanas
 8 Bit	8 bits
 8 Bits/Channel	8 bits/canal
+8 Columns	8 columnas
 8 bits/channel	8 bits/canal
 90° Clockwise	90° en sentido horario
 90° Counter Clockwise	90° en sentido antihorario
@@ -357,6 +360,7 @@ Canvas Extension Color:	Color de extensión del lienzo:
 Canvas Guides	Guías del lienzo
 Canvas Size	Tamaño de lienzo
 Canvas Size…	Tamaño de lienzo…
+Canvas:	Lienzo:
 Caps:	Extremos:
 Capture	Capturar
 Capture Brush Size in Preset	Capturar tamaño del pincel en el ajuste preestablecido
@@ -1102,7 +1106,6 @@ General	General
 General Blending	Fusión general
 General Brushes	Pinceles generales
 General…	General…
-Generate	Generar
 Generate Mipmaps	Generar mipmaps
 Geometry	Geometría
 German	Alemán

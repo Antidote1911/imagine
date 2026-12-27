@@ -14,6 +14,7 @@
 100%	100%
 101 by 101 Average	101 × 101 平均
 11 by 11 Average	11 × 11 平均
+12 Columns	12欄
 16 Bits/Channel	16 位元/色版
 16 bits/channel	16 位元/色版
 180°	180°
@@ -33,6 +34,7 @@
 4 x 4	4 × 4
 4-Up	4 欄
 4-up	4 欄
+5 Columns, 3 Rows	5欄，3列
 5 by 5 Average	5 × 5 平均
 5 x 5	5 × 5
 50% Gray	50% 灰色
@@ -42,6 +44,7 @@
 6-up	6 欄
 8 Bit	8 位元
 8 Bits/Channel	8 位元/色版
+8 Columns	8欄
 8 bits/channel	8 位元/色版
 90° Clockwise	順時針 90°
 90° Counter Clockwise	逆時針 90°
@@ -300,6 +303,7 @@ Canvas	版面
 Canvas Extension Color:	版面延伸色彩：
 Canvas Guides	版面參考線
 Canvas Size…	版面尺寸…
+Canvas:	版面:
 Caps:	端點:
 Capture	擷取
 Capture Brush Size in Preset	在預設集中擷取筆刷尺寸
@@ -943,7 +947,6 @@ Gaussian Blur	高斯模糊
 Gaussian Blur…	高斯模糊…
 General	一般
 General…	一般…
-Generate	產生
 Generate Mipmaps	產生 Mipmap
 German	德文
 Glass	玻璃

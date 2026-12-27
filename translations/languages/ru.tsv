@@ -19,6 +19,7 @@
 100%	100%
 101 by 101 Average	Среднее 101 × 101
 11 by 11 Average	Среднее 11 × 11
+12 Columns	12 столбцов
 16 Bits/Channel	16 бит/канал
 16 bits/channel	16 бит/канал
 180°	180°
@@ -40,6 +41,7 @@
 4 x 4	4 × 4
 4-Up	Четыре
 4-up	Четыре
+5 Columns, 3 Rows	5 столбцов, 3 строки
 5 by 5 Average	Среднее 5 × 5
 5 x 5	5 × 5
 50% Gray	50% серого
@@ -49,6 +51,7 @@
 6-up	Шесть
 8 Bit	8 бит
 8 Bits/Channel	8 бит/канал
+8 Columns	8 столбцов
 8 bits/channel	8 бит/канал
 90° Clockwise	90° по часовой стрелке
 90° Counter Clockwise	90° против часовой стрелке
@@ -368,6 +371,7 @@ Canvas Extension Color:	Цвет расширения холста:
 Canvas Guides	Направляющие холста
 Canvas Size	Размер холста
 Canvas Size…	Размер холста…
+Canvas:	Холст:
 Caps:	Концы:
 Capture	Снять
 Capture Brush Size in Preset	Сохранить размер кисти в наборе
@@ -1116,7 +1120,6 @@ General	Основные
 General Blending	Общее наложение
 General Brushes	Общие кисти
 General…	Общие…
-Generate	Генерировать
 Generate Mipmaps	Создать MIP-карты
 Geometry	Геометрия
 German	Немецкий

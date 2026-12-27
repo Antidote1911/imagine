@@ -15,6 +15,7 @@
 100%	100%
 101 by 101 Average	101'e 101 Ortalama
 11 by 11 Average	11'e 11 Ortalama
+12 Columns	12 Sütun
 16 Bits/Channel	16 Bit/Kanal
 16 bits/channel	16 Bit/Kanal
 180°	180°
@@ -36,6 +37,7 @@
 4 x 4	4 x 4
 4-Up	4'lü
 4-up	4'lü
+5 Columns, 3 Rows	5 Sütun, 3 Satır
 5 by 5 Average	5'e 5 Ortalama
 5 x 5	5 x 5
 50% Gray	%50 Gri
@@ -45,6 +47,7 @@
 6-up	6'lı
 8 Bit	8 bitlik
 8 Bits/Channel	8 Bit/Kanal
+8 Columns	8 Sütun
 8 bits/channel	8 Bit/Kanal
 90° Clockwise	90° Saat Yönünde
 90° Counter Clockwise	90° Saat Yönünün Tersine
@@ -353,6 +356,7 @@ Canvas Extension Color:	Tuval uzatma rengi:
 Canvas Guides	Tuval Kılavuzları
 Canvas Size	Tuval Boyutu
 Canvas Size…	Tuval Boyutu…
+Canvas:	Tuval:
 Caps:	Uçlar:
 Capture	Yakala
 Capture Brush Size in Preset	Fırça Boyutunu Ön Ayara Kaydet
@@ -1083,7 +1087,6 @@ Gaussian Blur…	Gauss Bulanıklığı…
 General	Genel
 General Brushes	Genel Fırçalar
 General…	Genel…
-Generate	Oluştur
 Generate Mipmaps	Mipmap oluştur
 Geometry	Geometri
 Glass	Cam

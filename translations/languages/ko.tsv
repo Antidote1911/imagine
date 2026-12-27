@@ -14,6 +14,7 @@
 100%	100%
 101 by 101 Average	101 × 101 평균
 11 by 11 Average	11 × 11 평균
+12 Columns	12열
 16 Bits/Channel	16비트/채널
 16 bits/channel	16비트/채널
 180°	180°
@@ -35,6 +36,7 @@
 4 x 4	4 × 4
 4-Up	4분할
 4-up	4분할
+5 Columns, 3 Rows	5열, 3행
 5 by 5 Average	5 × 5 평균
 5 x 5	5 × 5
 50% Gray	50% 회색
@@ -44,6 +46,7 @@
 6-up	6분할
 8 Bit	8비트
 8 Bits/Channel	8비트/채널
+8 Columns	8열
 8 bits/channel	8비트/채널
 90° Clockwise	시계 방향으로 90°
 90° Counter Clockwise	시계 반대 방향으로 90°
@@ -352,6 +355,7 @@ Canvas Extension Color:	캔버스 확장 색상:
 Canvas Guides	캔버스 안내선
 Canvas Size	캔버스 크기
 Canvas Size…	캔버스 크기…
+Canvas:	캔버스:
 Caps:	끝 모양:
 Capture	캡처
 Capture Brush Size in Preset	사전 설정에 브러시 크기 캡처
@@ -1081,7 +1085,6 @@ Gaussian Blur…	가우시안 흐림 효과…
 General	일반
 General Blending	일반 혼합
 General…	일반…
-Generate	생성
 Generate Mipmaps	밉맵 생성
 Geometry	기하학
 German	독일어

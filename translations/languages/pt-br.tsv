@@ -19,6 +19,7 @@
 100%	100%
 101 by 101 Average	Média de 101 × 101
 11 by 11 Average	Média de 11 × 11
+12 Columns	12 colunas
 16 Bits/Channel	16 bits/canal
 16 bits/channel	16 bits/canal
 180°	180°
@@ -40,6 +41,7 @@
 4 x 4	4 × 4
 4-Up	4 janelas
 4-up	4 janelas
+5 Columns, 3 Rows	5 colunas, 3 linhas
 5 by 5 Average	Média de 5 × 5
 5 x 5	5 × 5
 50% Gray	Cinza 50%
@@ -49,6 +51,7 @@
 6-up	6 janelas
 8 Bit	8 bits
 8 Bits/Channel	8 bits/canal
+8 Columns	8 colunas
 8 bits/channel	8 bits/canal
 90° Clockwise	90° no sentido horário
 90° Counter Clockwise	90° no sentido anti-horário
@@ -369,6 +372,7 @@ Canvas Extension Color:	Cor da extensão da tela de pintura:
 Canvas Guides	Guias da tela de pintura
 Canvas Size	Tamanho da tela de pintura
 Canvas Size…	Tamanho da tela de pintura…
+Canvas:	Tela de pintura:
 Caps:	Pontas:
 Capture	Capturar
 Capture Brush Size in Preset	Capturar tamanho do pincel na predefinição
@@ -1125,7 +1129,6 @@ General	Geral
 General Blending	Mesclagem geral
 General Brushes	Pincéis gerais
 General…	Geral…
-Generate	Gerar
 Generate Mipmaps	Gerar mipmaps
 Geometry	Geometria
 German	Alemão

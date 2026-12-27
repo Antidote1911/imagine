@@ -13,6 +13,7 @@
 100%	100%
 101 by 101 Average	101 ilə 101 Orta
 11 by 11 Average	11-ə 11 Orta
+12 Columns	12 Sütun
 16 Bits/Channel	16 Bit/Kanal
 16 bits/channel	16 Bit/Kanal
 180°	180°
@@ -34,6 +35,7 @@
 4 x 4	4 x 4
 4-Up	4-dən yuxarı
 4-up	4-dən yuxarı
+5 Columns, 3 Rows	5 Sütun, 3 Sıra
 5 by 5 Average	5-ə 5-ə Orta
 5 x 5	5 x 5
 50% Gray	50% Boz
@@ -43,6 +45,7 @@
 6-up	6-dan yuxarı
 8 Bit	8 bit
 8 Bits/Channel	8 Bit/Kanal
+8 Columns	8 sütun
 8 bits/channel	8 Bit/Kanal
 90° Clockwise	90° Saat əqrəbi istiqamətində
 90° Counter Clockwise	90° Saat əqrəbinin əksinə
@@ -359,6 +362,7 @@ Canvas Extension Color:	Kətan uzadılması rəngi:
 Canvas Guides	Kətan Bələdçiləri
 Canvas Size	Kətan Ölçüsü
 Canvas Size…	Kətan ölçüsü…
+Canvas:	Kətan:
 Caps:	Qapaqlar:
 Capture	Tutmaq
 Capture Brush Size in Preset	Əvvəlcədən təyin edilmiş Fırça Ölçüsünü çəkin
@@ -1093,7 +1097,6 @@ General	Ümumi
 General Blending	Ümumi qarışdırma
 General Brushes	Ümumi Fırçalar
 General…	Ümumi…
-Generate	Yarat
 Generate Mipmaps	Mipmaps yaradın
 Glass	Şüşə
 Global Light	Qlobal İşıq

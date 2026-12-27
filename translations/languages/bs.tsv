@@ -15,6 +15,7 @@
 100%	100%
 101 by 101 Average	Prosjek 101 x 101
 11 by 11 Average	Prosjek 11 x 11
+12 Columns	12 kolona
 16 Bits/Channel	16 bita/kanal
 16 bits/channel	16 bita/kanal
 180°	180°
@@ -36,6 +37,7 @@
 4 x 4	4 x 4
 4-Up	4 odjednom
 4-up	4 odjednom
+5 Columns, 3 Rows	5 kolona, 3 reda
 5 by 5 Average	Prosjek 5 x 5
 5 x 5	5 x 5
 50% Gray	50% siva
@@ -45,6 +47,7 @@
 6-up	6 odjednom
 8 Bit	8-bitno
 8 Bits/Channel	8 bita/kanal
+8 Columns	8 kolona
 8 bits/channel	8 bita/kanal
 90° Clockwise	90° u smjeru kazaljke na satu
 90° Counter Clockwise	90° suprotno od kazaljke na satu
@@ -363,6 +366,7 @@ Canvas Extension Color:	Boja proširenja platna:
 Canvas Guides	Vodilice platna
 Canvas Size	Veličina platna
 Canvas Size…	Veličina platna…
+Canvas:	Platno:
 Caps:	Velika slova:
 Capture	Snimi
 Capture Brush Size in Preset	Zabilježi veličinu četkice u predlošku
@@ -1112,7 +1116,6 @@ General	Općenito
 General Blending	Opće stapanje
 General Brushes	Opće četkice
 General…	Općenito…
-Generate	Generiši
 Generate Mipmaps	Generiši mipmape
 Geometry	Geometrija
 German	Njemački

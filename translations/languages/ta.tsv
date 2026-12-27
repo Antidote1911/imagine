@@ -13,6 +13,7 @@
 100%	100%
 101 by 101 Average	101 x 101 சராசரி
 11 by 11 Average	11 x 11 சராசரி
+12 Columns	12 நெடுவரிசைகள்
 16 Bits/Channel	16 பிட்/சேனல்
 16 bits/channel	16 பிட்/சேனல்
 180°	180°
@@ -34,6 +35,7 @@
 4 x 4	4 x 4
 4-Up	4-சாளரம்
 4-up	4-சாளரம்
+5 Columns, 3 Rows	5 நெடுவரிசைகள், 3 வரிசைகள்
 5 by 5 Average	5 x 5 சராசரி
 5 x 5	5 x 5
 50% Gray	50% சாம்பல்
@@ -43,6 +45,7 @@
 6-up	6-சாளரம்
 8 Bit	8 பிட்
 8 Bits/Channel	8 பிட்/சேனல்
+8 Columns	8 நெடுவரிசைகள்
 8 bits/channel	8 பிட்/சேனல்
 90° Clockwise	90° வலஞ்சுழி
 90° Counter Clockwise	90° இடஞ்சுழி
@@ -337,6 +340,7 @@ Canvas Extension Color:	படச்சட்ட நீட்டிப்பு 
 Canvas Guides	படச்சட்ட அளவுகோட்டு வரிகள்
 Canvas Size	படச்சட்ட அளவு
 Canvas Size…	படச்சட்ட அளவு…
+Canvas:	படச்சட்டம்:
 Caps:	முனைகள்:
 Capture	பதிவுசெய்
 Capture Brush Size in Preset	முன்னமைவில் தூரிகை அளவைப் பதிவுசெய்
@@ -1043,7 +1047,6 @@ General	பொது
 General Blending	பொதுக் கலப்பு
 General Brushes	பொதுத் தூரிகைகள்
 General…	பொது…
-Generate	உருவாக்கு
 Generate Mipmaps	Mipmap-களை உருவாக்கு
 Glass	கண்ணாடி
 Global Light	பொது ஒளி

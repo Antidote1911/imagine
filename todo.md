@@ -65,6 +65,18 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       - jeux d'outils prédéfinis de PhotoCraft : un outil inconnu est sauté et nommé. Essai `toolPresetFiles` ;
       - Pinceau mélangeur calculé en flottants, sélection appliquée une fois au trait. Essai `testMixerSelectionOnce` ;
       - menus courts du calque d'index transparent et des arrière-plans Bitmap et Multicouche (#20029, #18165). Essai `bareLayerMenus`.
+- [x] Nouveautés de PhotoCraft jusqu'à b729d1577c, pixels, filtres, peinture et sélection, série 309 :
+      - valeurs mesurées : Passe-haut (#30321), Couleurs NTSC (#30254), Flou optimisé (#31992), Extrusion (#29794), Onde (#32439, #32443), Nuages (#30230),
+        Maximum et Minimum (#30886), Flou de rotation (#32081), Etalement (#28520), Ondulation océanique (#31706), Teinte/Saturation en 8 bits ;
+      - Correspondance de la couleur, Intensité et Neutraliser (#25759, #25762) ; Couleurs indexées depuis un gris (#30433) et son cache ;
+      - Correction de l'objectif (#30697, #30704, #30705) ; Translation (#31290, #31292) ; Solarisation en Lab (#30264) ; Point de fuite grisé (#32371) ;
+        curseurs de huit filtres ; Mezzo-tinto (#30877) ; valeurs de script hors plage (#30889, #27337, #27718, #32145) ;
+      - Densité −, Protéger les tons (#12680) ; Correcteur, modes de fusion (#33968) ; Crayon (#28558, #33047, #33053) ; Échap garde le trait (#33987, #33096) ;
+        Intensité par outil (#33405) ; Forme d'historique artistique (#31194) ; Pipette (#32942, #28261) ;
+      - Lisser (#32005) ; Mémoriser et Récupérer la sélection (#31815, #31820) ; Arbre (#32287) ; Flamme (#33463) ; contour progressif et Taille de l'image (#33667) ;
+        réglages automatiques refusés (#30439) ; Rogner et redresser à plusieurs calques (#29953).
+- [ ] Arbre sur un objet dynamique : le placer dans la sélection du moment (#32287).
+- [ ] Récupérer la sélection, Soustraire ou Intersection sans sélection de départ : prendre la couche entière.
 - [x] Nouveautés de PhotoCraft de `a12052bcfc` à `b729d1577c`, interface, série 310 :
       - calques masqués supprimés sans perdre le choix (#30500), style refusé sur un calque verrouillé (#32107), nouvelle forme au-dessus
         des calques choisis (#33468), états du menu Calque (#30597, #30546, #31773, #30550, #31333), ombres tournées avec l'image (#30409) ;
