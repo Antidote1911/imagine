@@ -64,17 +64,23 @@ double grayRange(SampleType depth)
     return depth == SampleType::U8 ? 255.0 : depth == SampleType::U16 ? 32768.0 : 1.0;
 }
 
-// En entier, on garde la plus basse des deux valeurs du milieu. L'arrondi étant croissant, il suffit
-// d'arrondir cette valeur. Le gris flottant conserve les hautes lumières et fait la moyenne des deux.
-double median(std::vector<float>& v, SampleType depth)
+// Un nombre pair de valeurs donne la plus basse des deux du milieu. En 8 bits, un nombre impair donne la valeur juste sous
+// celle du milieu, et un seul pixel 0 : la plus petite valeur qui a sous elle ou à son niveau la moitié des pixels, arrondie
+// vers le bas (PhotoCraft #30395) ; en 16 bits, celle du milieu. L'arrondi étant croissant, il suffit d'arrondir cette valeur.
+// En 32 bits, un document RVB ou Niveaux de gris n'a pas de médiane (PhotoCraft #30397) ; les autres modes gardent les hautes
+// lumières et font la moyenne des deux valeurs du milieu.
+std::optional<double> median(std::vector<float>& v, PixelFormat format)
 {
-    if (v.empty()) return 0;
-    const auto mid = v.begin() + static_cast<std::ptrdiff_t>((v.size() - 1) / 2);
+    const bool real = format.sample == SampleType::F32;
+    if (real && (format.mode == ColorMode::Rgb || format.mode == ColorMode::Grayscale)) return std::nullopt;
+    const size_t rank = format.sample == SampleType::U8 ? v.size() / 2 : (v.size() + 1) / 2;
+    if (!rank) return 0;
+    const auto mid = v.begin() + static_cast<std::ptrdiff_t>(rank - 1);
     std::nth_element(v.begin(), mid, v.end());
     const double g = *mid;
-    if (depth == SampleType::F32) return v.size() % 2 ? g : (g + *std::min_element(mid + 1, v.end())) / 2;
-    const double scale = depth == SampleType::U16 ? 32768.0 : 65535.0;
-    return std::round(std::clamp(g, 0.0, 1.0) * scale) / scale * grayRange(depth);
+    if (real) return v.size() % 2 ? g : (g + *std::min_element(mid + 1, v.end())) / 2;
+    const double scale = format.sample == SampleType::U16 ? 32768.0 : 65535.0;
+    return std::round(std::clamp(g, 0.0, 1.0) * scale) / scale * grayRange(format.sample);
 }
 
 size_t grayBin(double raw, PixelFormat format)
@@ -244,7 +250,7 @@ std::vector<Feature> measureFeatures(const std::vector<bool>& mask, const std::v
         f.grayMean = sums[i] / std::max(1.0, f.area) * range;
         f.grayMin *= range;
         f.grayMax *= range;
-        f.grayMedian = median(values[i], format.sample);
+        f.grayMedian = median(values[i], format);
     }
     return feats;
 }
@@ -292,7 +298,7 @@ std::optional<SelectionMeasure> measureSelection(const Document& doc, bool withG
         for (size_t i = 0; i < count; ++i)
             if (mask[i]) gray[used++] = gray[i];
         gray.resize(used);
-        s.grayMedian = median(gray, doc.color.format.sample);
+        s.grayMedian = median(gray, doc.color.format);
     } else {
         s.grayMin = s.grayMax = 0;
     }
@@ -363,7 +369,9 @@ void featureValues(LogRow& row, const Feature& f, double factor)
     v[DataPoint::GrayMin] = round4(f.grayMin);
     v[DataPoint::GrayMax] = round4(f.grayMax);
     v[DataPoint::GrayMean] = round4(f.grayMean);
-    v[DataPoint::GrayMedian] = round4(f.grayMedian);
+    // Sans médiane, la colonne reste, sa cellule est vide
+    if (f.grayMedian) v[DataPoint::GrayMedian] = round4(*f.grayMedian);
+    else v[DataPoint::GrayMedian] = std::string();
     v[DataPoint::IntegratedDensity] = round4(f.area * f.grayMean);
     v[DataPoint::Histogram] = f.histograms;
 }
@@ -581,11 +589,13 @@ static std::string delimitedRows(const std::vector<LogRow>& rows, const std::vec
     }
     out += '\n';
     for (const LogRow* r : chosen) {
+        const size_t start = out.size();
         for (size_t i = 0; i < cols.size(); ++i) {
             if (i) out += separator;
             const auto it = r->values.find(cols[i]);
             if (it != r->values.end()) out += field(it->second);
         }
+        if (out.size() == start && !cols.empty()) out += "\"\""; // une seule cellule vide ferait une ligne vide, que les lecteurs sautent
         out += '\n';
     }
     return out;

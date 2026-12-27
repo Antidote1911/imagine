@@ -33620,7 +33620,7 @@ static void testMeasureFeatures()
     CHECK(d.size() == 1);
     CHECK(d[0].circularity() > 0.85);
     CHECK(std::abs(d[0].perimeter / (2 * std::numbers::pi * 40) - 1) < 0.08);
-    CHECK(std::abs(d[0].grayMedian - 127.5) < 0.1);
+    CHECK(d[0].grayMedian && std::abs(*d[0].grayMedian - 127.5) < 0.1);
     // Formes de PhotoCraft (perimeter, hole et median de analysis_cmds/tests.rs)
     const auto shape = [](int sw, int sh, const std::function<bool(int, int)>& in) {
         std::vector<bool> m(size_t(sw) * sh);
@@ -33647,7 +33647,7 @@ static void testMeasureFeatures()
         CHECK(std::abs(p[0].perimeter / (80 + 40 * std::numbers::sqrt2) - 1) < 0.1);
     }
     // Un nombre pair de valeurs : la plus basse des deux du milieu
-    CHECK(std::abs(measureFeatures(std::vector<bool>(4, true), {0, 16 / 255.f, 240 / 255.f, 1}, 4, 1, 0, 0)[0].grayMedian - 16) < 1e-2);
+    CHECK(std::abs(measureFeatures(std::vector<bool>(4, true), {0, 16 / 255.f, 240 / 255.f, 1}, 4, 1, 0, 0)[0].grayMedian.value_or(0) - 16) < 1e-2);
     // Échelle de mesure
     MeasurementScale sc;
     CHECK(sc.isDefault() && sc.factor() == 1);
@@ -33693,14 +33693,14 @@ static void testMeasureFeatures()
     CHECK(mix && mix->summary.histograms.size() == 1 && mix->summary.histograms[0][64] == 4 && mix->summary.histograms[0][191] == 12);
     const auto edge = measureColumns({385, 385, 385, 385});
     CHECK(edge && edge->summary.grayMean == 193 && edge->summary.histograms[0][1] == 16);
-    // Le gris flottant garde les hautes lumières et fait la moyenne des deux valeurs centrales.
+    // Le gris flottant garde les hautes lumières ; il n'a pas de médiane (PhotoCraft #30397)
     Document gray32(2, 1);
     gray32.color.format = {ColorMode::Grayscale, SampleType::F32};
     gray32.addLayer("Gris");
     const float pixels[] = {0.5f, 1, 2, 1};
     writeNative(gray32.layer(0).pixels, gray32.color, gray32.bounds(), pixels);
     const auto hdr = measureSelection(gray32, true);
-    CHECK(hdr && hdr->summary.grayMedian == 1.25 && hdr->summary.grayMax == 2 && hdr->summary.histograms[0][254] == 1);
+    CHECK(hdr && !hdr->summary.grayMedian && !hdr->features[0].grayMedian && hdr->summary.grayMax == 2 && hdr->summary.histograms[0][254] == 1);
     // Échelle gardée par le fichier natif
     doc.scale = {10, 1, "mm"};
     const std::vector<uint8_t> bytes = encodeDocument(doc);
@@ -33755,7 +33755,7 @@ static void testMeasureShapes()
     CHECK(corner.size() == 2 && corner[0].perimeter == corner[1].perimeter && corner[0].area == 4);
     // Médiane d'un nombre pair : la plus basse des deux du milieu
     const auto median = measureFeatures({true, true, true, true}, {0, 16 / 255.f, 240 / 255.f, 1}, 4, 1, 0, 0);
-    CHECK(std::abs(median[0].grayMedian - 16) < 0.01);
+    CHECK(median[0].grayMedian && std::abs(*median[0].grayMedian - 16) < 0.01);
     // Sélection : 127 compte, 126 non ; un pixel transparent vaut blanc
     Document doc(4, 1);
     doc.addLayer("vide");
@@ -33763,6 +33763,71 @@ static void testMeasureShapes()
     doc.setSelection(Mask::fromBytes(4, 1, coverage, 4));
     const auto m = measureSelection(doc, true);
     CHECK(m && m->summary.area == 2 && std::abs(m->summary.grayMean - 255) < 0.01);
+}
+
+// Médianes relevées dans Photoshop (PhotoCraft #30395, #30397) : en 8 bits, la plus petite valeur qui a sous elle ou à son
+// niveau la moitié des pixels, arrondie vers le bas ; en 16 bits, celle du milieu ; en 32 bits RVB ou gris, aucune
+static void testMeasureMedian()
+{
+    const auto rows = [](SampleType depth, const std::vector<int>& levels, size_t apart) {
+        Document d(40, 3);
+        d.color.format = {ColorMode::Grayscale, depth};
+        d.addLayer("Gris");
+        std::vector<float> px(40 * 3 * 2, 1.f);
+        Mask sel;
+        for (size_t i = 0; i < levels.size(); ++i) {
+            const bool alone = i >= levels.size() - apart; // sur la troisième ligne, chacun seul
+            const int x = static_cast<int>(alone ? 2 * i : i), y = alone ? 2 : 0;
+            px[static_cast<size_t>(y * 40 + x) * 2] = static_cast<float>(levels[i]) / (depth == SampleType::U8 ? 255.f : 32768.f);
+            const Mask one = Mask::rect(40, 3, {x, y, 1, 1});
+            if (sel.empty()) sel = one;
+            else sel.combine(one, Mask::Op::Add);
+        }
+        writeNative(d.layer(0).pixels, d.color, d.bounds(), px.data());
+        d.setSelection(sel);
+        std::vector<double> out;
+        const auto m = measureSelection(d, true);
+        CHECK(m.has_value());
+        if (!m) return out;
+        out.push_back(m->summary.grayMedian.value_or(-1));
+        for (const Feature& f : m->features) out.push_back(f.grayMedian.value_or(-1));
+        return out;
+    };
+    const std::pair<std::vector<int>, double> measured[] = {{{255}, 0}, {{128}, 0}, {{0}, 0}, {{0, 255}, 0}, {{255, 255}, 255}, {{0, 0, 255}, 0},
+                                                            {{0, 255, 255}, 0}, {{255, 255, 255}, 255}, {{10, 20, 30, 40, 50}, 20}};
+    for (const auto& [levels, want] : measured) CHECK(std::abs(rows(SampleType::U8, levels, 0).at(0) - want) < 1e-9);
+    // Un morceau de deux pixels et trois isolés : le résumé compte les cinq
+    const auto pieces = rows(SampleType::U8, {0, 255, 10, 90, 200}, 3);
+    CHECK(pieces.size() == 5 && std::abs(pieces[0] - 10) < 1e-9 && std::all_of(pieces.begin() + 1, pieces.end(), [](double v) { return v == 0; }));
+    CHECK(rows(SampleType::U16, {0, 32768, 32768}, 0).at(0) == 32768 && rows(SampleType::U16, {32768}, 0).at(0) == 32768);
+    // La colonne reste, ses cellules sont vides, même seule : une ligne vide ne serait pas une ligne
+    for (const auto& [mode, depth, has] : {std::tuple{ColorMode::Rgb, SampleType::F32, false}, {ColorMode::Grayscale, SampleType::F32, false}, {ColorMode::Cmyk, SampleType::F32, true},
+                                           {ColorMode::Lab, SampleType::F32, true}, {ColorMode::Rgb, SampleType::U16, true}, {ColorMode::Rgb, SampleType::U8, true}}) {
+        Document d(20, 10);
+        d.color.format = {mode, depth};
+        d.addLayer("Fond");
+        d.layer(0).pixels.setColor(std::make_shared<const DocumentColor>(d.color));
+        d.layer(0).pixels.fillRect(d.bounds(), {120, 120, 120, 255});
+        Mask sel = Mask::rect(20, 10, {0, 0, 4, 4});
+        sel.combine(Mask::rect(20, 10, {12, 0, 6, 4}), Mask::Op::Add);
+        d.setSelection(sel);
+        MeasurementLog log;
+        log.dataPoints.fill(false);
+        log.dataPoints[size_t(DataPoint::GrayMedian)] = log.dataPoints[size_t(DataPoint::GrayMean)] = true;
+        CHECK(log.record(d, "doc", "t", {}).empty() && log.rows.size() == 3);
+        for (const LogRow& r : log.rows) {
+            CHECK(std::holds_alternative<double>(r.values.at(DataPoint::GrayMedian)) == has);
+            CHECK(std::get<double>(r.values.at(DataPoint::GrayMean)) > 0);
+        }
+        if (has) continue;
+        CHECK(formatMeasure(log.rows[0].values.at(DataPoint::GrayMedian)).empty());
+        MeasurementLog only;
+        only.dataPoints.fill(false);
+        only.dataPoints[size_t(DataPoint::GrayMedian)] = true;
+        CHECK(only.record(d, "doc", "t", {}).empty() && only.columns() == std::vector{DataPoint::GrayMedian});
+        const std::string title = dataPointName(DataPoint::GrayMedian);
+        CHECK(only.csv() == title + "\n\"\"\n\"\"\n\"\"\n" && only.tsv() == only.csv());
+    }
 }
 
 static void testMeasurementLog()
@@ -52374,6 +52439,7 @@ static void testFrequencySeparation()
     X(testMeasuredFilters) \
     X(testSnapshotWhilePainting) \
     X(testTranslate) \
+    X(testMeasureMedian) \
     X(testMeasurementLog) \
     X(testMeasureFeatures) \
     X(testMeasureShapes) \

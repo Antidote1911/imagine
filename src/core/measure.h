@@ -35,7 +35,8 @@ struct MeasurementScale {
 struct Feature {
     double area = 0, perimeter = 0;
     Rect bounds{};
-    double grayMin = 0, grayMax = 0, grayMean = 0, grayMedian = 0;
+    double grayMin = 0, grayMax = 0, grayMean = 0;
+    std::optional<double> grayMedian; // aucune dans un document RVB ou Niveaux de gris de 32 bits, comme dans Photoshop (PhotoCraft #30397)
     std::vector<std::vector<uint64_t>> histograms; // 256 niveaux par couche (RVB, CMJN, Lab) ou un seul pour le gris
     double circularity() const;
 };
