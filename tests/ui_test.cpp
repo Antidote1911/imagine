@@ -87988,6 +87988,46 @@ private slots:
             }
     }
 
+    // Encres et couches : l'étape des options d'un ton direct, et la longueur des noms
+    void spotChannelOptions()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        Session* s = w.newDocument(40, 30, true)->session();
+        img::AlphaChannel ink;
+        ink.name = "Encre";
+        ink.spot = true;
+        ink.color = {1, 0, 0};
+        ink.plane = img::LayerMask(255);
+        s->doc().channels = {ink};
+        s->commit(QStringLiteral("Encre"));
+        const auto ask = [&](const QString& name, int* limit = nullptr) {
+            QTimer::singleShot(0, &w, [name, limit] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg && dlg->objectName() == QStringLiteral("channelOptions"));
+                auto* line = dlg->findChild<QLineEdit*>(QStringLiteral("channelName"));
+                if (limit) *limit = line->maxLength();
+                line->setText(name);
+                dlg->accept();
+            });
+            w.channelOptions(0);
+        };
+        // Rien de changé : aucune étape ; sinon la sienne (PhotoCraft #32123)
+        const int before = s->history().index();
+        int limit = 0;
+        ask(QStringLiteral("Encre"), &limit);
+        QCOMPARE(s->history().index(), before);
+        QCOMPARE(limit, 255); // PhotoCraft #31188
+        ask(QStringLiteral("Vernis"));
+        QCOMPARE(s->history().index(), before + 1);
+        QCOMPARE(QString::fromStdString(s->history().label(before + 1)), QStringLiteral("Options de couche de ton direct"));
+        // Historique › Nouveau document : son premier état dit d'où il vient (PhotoCraft #30371)
+        w.command(QStringLiteral("history.newDocument"))->trigger();
+        QVERIFY(w.currentSession() != s);
+        QCOMPARE(QString::fromStdString(w.currentSession()->history().label(0)), QStringLiteral("Dupliquer l'état"));
+    }
+
     // Nouvelle disposition de repères : les paramètres prédéfinis (craft-libs), et le dernier validé qui revient (PhotoCraft 4fd852cdde)
     void guideLayoutPreset()
     {

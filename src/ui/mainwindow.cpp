@@ -6503,6 +6503,10 @@ void MainWindow::channelOptions(int index)
     }
     const std::string name = channel.name;
     const bool own = index == s->alphaRow();
+    if (channel.spot && o->spot) { // ton direct resté tel : rien si rien n'a changé (PhotoCraft #32123)
+        if (o->name == channel.name && o->color == channel.color && o->opacity == channel.opacity) return;
+        label = tr("Options de couche de ton direct");
+    }
     s->setChannelOptions(index, *o, label);
     if (quick || o->spot) return;
     rememberNewChannel(*o);

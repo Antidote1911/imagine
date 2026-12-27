@@ -155,6 +155,7 @@ std::optional<img::AlphaChannel> channelForm(QWidget* parent, const img::AlphaCh
         auto* line = new QHBoxLayout;
         name = new QLineEdit(QString::fromStdString(start.name));
         name->setObjectName(QStringLiteral("channelName"));
+        if (!newSpot) name->setMaxLength(255); // PhotoCraft #31188
         line->addWidget(new QLabel(QObject::tr("Nom :")));
         line->addWidget(name, 1);
         left->addLayout(line);

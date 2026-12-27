@@ -304,7 +304,7 @@ ChannelsPanel::ChannelsPanel(QWidget* parent) : QWidget(parent)
         }
         const std::string old = std::exchange(o.name, name);
         const bool own = k == session_->alphaRow();
-        session_->setChannelOptions(k, o, tr("Options de couche"));
+        session_->setChannelOptions(k, o, o.spot ? tr("Options de couche de ton direct") : tr("Options de couche"));
         if (!own) recorder::add({.kind = recorder::Kind::SelectChannel, .text = old});
         recorder::add({.kind = recorder::Kind::RenameChannel, .text = name});
     });
