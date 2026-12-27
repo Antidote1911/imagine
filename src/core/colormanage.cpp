@@ -128,14 +128,15 @@ ColorFn screenColor(const IccProfilePtr& src, const ViewColor& view, const IccPr
     }
     default: { // plaques
         const IccProfilePtr device = workingProfile(ColorMode::Cmyk);
-        const auto in = ColorTransform::make(src, device, p.intent, p.blackPoint), out = ColorTransform::make(device, mon, REL, true);
-        if (!in || !out) return {};
         const int plate = static_cast<int>(p.kind) - static_cast<int>(ProofKind::CyanPlate); // 4 : cyan, magenta et jaune
+        const auto in = ColorTransform::make(src, device, p.intent, p.blackPoint), out = ColorTransform::make(plate == 4 ? device : srgb, mon, REL, true);
+        if (!in || !out) return {};
         return [in, out, plate](const Vec3& v) {
             float ink[4] = {}, shown[4] = {};
             in->exact(v.data(), ink);
-            const float printed[4] = {plate == 4 ? unit(ink[0]) : 0.f, plate == 4 ? unit(ink[1]) : 0.f, plate == 4 ? unit(ink[2]) : 0.f,
-                                      plate == 4 ? 0.f : unit(ink[plate])};
+            // Une encre seule : son gris, du blanc du papier au noir (PhotoCraft #32402)
+            const float gray = plate == 4 ? 0.f : 1 - unit(ink[plate]);
+            const float printed[4] = {plate == 4 ? unit(ink[0]) : gray, plate == 4 ? unit(ink[1]) : gray, plate == 4 ? unit(ink[2]) : gray, 0.f};
             out->exact(printed, shown);
             return Vec3{shown[0], shown[1], shown[2]};
         };

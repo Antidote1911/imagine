@@ -8,7 +8,7 @@ namespace img {
 
 enum class ProofKind {
     WorkingCmyk,   // Espace de travail CMJN
-    CyanPlate,     // Plaque cyan de travail : la plaque seule, imprimée en encre noire
+    CyanPlate,     // Plaque cyan de travail : la plaque seule, en niveaux de gris neutres (sans encre : blanc ; pleine encre : noir)
     MagentaPlate,
     YellowPlate,
     BlackPlate,

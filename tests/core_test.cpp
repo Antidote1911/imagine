@@ -50121,6 +50121,7 @@ static void testDisplayColor()
     CHECK(!displayFilter({})); // tout en sRVB : rien à faire
     for (const char* doc : {"none.rgb", "adobe-rgb-compat.rgb", "none.grayscale"})
         for (const auto& [n, kind] : kinds) {
+            if (kind >= K::CyanPlate && kind <= K::BlackPlate) continue; // la table les montre en couleur ; plus bas
             DocumentColor c;
             const bool gray = std::string(doc) == "none.grayscale";
             if (std::string(doc) == "adobe-rgb-compat.rgb") c.setProfile(IccProfile::builtin("adobe-rgb-compat"));
@@ -50158,6 +50159,26 @@ static void testDisplayColor()
             if (worst > 4 || wrong) std::printf("  %s : %d au point %zu (%d %d %d au lieu de %d %d %d), %d avertissements faux\n", name.c_str(), worst, at, px[at * 4], px[at * 4 + 1], px[at * 4 + 2], want[at * 4], want[at * 4 + 1], want[at * 4 + 2], wrong);
             CHECK(worst <= 4 && wrong <= 1); // 64 et 191 sur 255 : à côté des points de la table
         }
+    // La plaque d'une encre : du blanc sans encre au noir, sans couleur (PhotoCraft #32402)
+    for (int plate = 0; plate < 4; ++plate) {
+        ViewColor v;
+        v.proof = true;
+        v.setup.kind = static_cast<K>(static_cast<int>(K::CyanPlate) + plate);
+        const DisplayFilter f = displayFilter({}, v);
+        CHECK(static_cast<bool>(f));
+        if (!f) continue;
+        const auto toInk = ColorTransform::make(IccProfile::builtin("srgb"), workingProfile(ColorMode::Cmyk), v.setup.intent, v.setup.blackPoint);
+        for (const auto& color : {std::array<uint8_t, 3>{255, 255, 255}, {0, 0, 255}, {200, 60, 30}, {90, 140, 60}, {0, 0, 0}}) {
+            uint8_t px[4] = {color[0], color[1], color[2], 255};
+            const float rgb[3] = {color[0] / 255.f, color[1] / 255.f, color[2] / 255.f};
+            float ink[4] = {};
+            toInk->exact(rgb, ink);
+            f(px, 1, 1, 4);
+            CHECK(std::abs(px[0] - px[1]) <= 1 && std::abs(px[1] - px[2]) <= 1);
+            CHECK(std::abs(px[0] / 255.f - (1 - std::clamp(ink[plate], 0.f, 1.f))) < 0.02f);
+            if (color[0] == 255) CHECK(px[0] >= 252);
+        }
+    }
     // L'opacité de l'avertissement se mélange en lumière linéaire en RVB 8 bits (mesures de Photoshop, PhotoCraft #26000)
     {
         const auto shown = [](const DocumentColor& c, std::array<uint8_t, 3> color, float opacity, bool green) {
