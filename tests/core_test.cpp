@@ -16952,6 +16952,28 @@ static void testRetouch()
             for (int x = 101; x < 106; ++x) CHECK(fe.pixels.pixel(x, 30).a >= co.pixels.pixel(x, 30).a + 60);
             CHECK(fe.pixels.pixel(99, 30).a + 5 >= co.pixels.pixel(99, 30).a);
         }
+        // Le premier pixel après le contour s'efface autant qu'en Contiguës, de quelque côté qu'on clique et dans les deux sens
+        // (PhotoCraft #33559)
+        for (const bool down : {false, true})
+            for (const auto& [at, first, next] : {std::array{90, 100, 101}, {110, 99, 98}}) {
+                const auto alpha = [&](img::ReplaceLimits limits, int where) {
+                    img::Layer k;
+                    k.pixels.fillRect({0, 0, 200, 200}, {200, 40, 40, 255});
+                    k.pixels.fillRect(down ? img::Rect{0, 100, 200, 100} : img::Rect{100, 0, 100, 200}, {200, 70, 40, 255});
+                    img::BrushSettings tip;
+                    tip.size = 40;
+                    tip.hardness = 1;
+                    tip.spacing = 0.25f;
+                    img::RetouchSettings e{.kind = img::RetouchKind::BackgroundErase};
+                    e.tolerance = 0.5f;
+                    e.limits = limits;
+                    const float x = static_cast<float>(at) + 0.5f;
+                    img::RetouchStroke(k, tip, e, {0, 0, 200, 200}).begin(down ? 100.5f : x, down ? x : 100.5f, 1);
+                    return static_cast<int>((down ? k.pixels.pixel(100, where) : k.pixels.pixel(where, 100)).a);
+                };
+                CHECK(alpha(img::ReplaceLimits::FindEdges, first) == alpha(img::ReplaceLimits::Contiguous, first));
+                CHECK(alpha(img::ReplaceLimits::FindEdges, next) > alpha(img::ReplaceLimits::Contiguous, next));
+            }
     }
     {
         // Œil rouge : la pupille rouge devient sombre et neutre, l'iris brun et le reflet blanc restent

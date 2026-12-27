@@ -360,7 +360,7 @@ std::vector<uint8_t> nearSideOfEdges(const std::vector<float>& reach, const std:
                 if (alpha[b] > 0) behind = dist(b, i);
             }
             if (jump > kMinJump && jump > behind * 1.5f + kMinJump) return; // marche depuis un aplat
-            if (jump < 20.0f / 255 && laplacian(j) > 6.0f / 255) return;    // bruit
+            if (jump > 0 && jump < 20.0f / 255 && laplacian(j) > 6.0f / 255) return; // bruit ; la même couleur n'en est pas (PhotoCraft #33559)
             near[j] = 1;
             stack.push_back(j);
         };
