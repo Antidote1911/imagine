@@ -11171,17 +11171,38 @@ int CanvasWidget::pointMenuSubpath(QPointF docPos) const
     return row && row->remove ? row->at.sub : -1;
 }
 
+// Le seul point d'un masque vectoriel ne se retire pas : vide, le masque montrerait tout (PhotoCraft)
+bool CanvasWidget::lastMaskKnot(const img::Path& p)
+{
+    const img::Layer* l = session_->doc().activeLayer();
+    size_t knots = 0;
+    for (const img::Subpath& s : p.subpaths) knots += s.knots.size();
+    if (session_->editedPath() != Session::kLayerPath || !l || l->shape || knots > 1) return false;
+    emit message(tr("Impossible de supprimer le seul point d'ancrage d'un masque vectoriel."));
+    return true;
+}
+
 void CanvasWidget::editPointAt(QPointF docPos)
 {
     const auto row = pointRow(docPos);
     if (!row) return;
     const PathGrab& g = row->at;
     img::Path* p = currentPath();
+    if (row->remove && lastMaskKnot(*p)) return;
     penEnd();
     pathSegment_.reset();
     pathSel_.clear();
     if (row->remove) {
-        img::deleteKnot(p->subpaths[static_cast<size_t>(g.sub)], static_cast<size_t>(g.knot));
+        img::Subpath& s = p->subpaths[static_cast<size_t>(g.sub)];
+        img::deleteKnot(s, static_cast<size_t>(g.knot));
+        // Aucun point choisi, seulement le segment qui prend sa place ; le bout d'un tracé ouvert n'en laisse pas (PhotoCraft #33386)
+        const int n = static_cast<int>(s.knots.size());
+        const Tool t = tools_->tool;
+        if ((t == Tool::DirectSelection || t == Tool::ConvertPoint || t == Tool::AddAnchorPoint) && n > 1 && (s.closed || (g.knot > 0 && g.knot < n))) {
+            const int before = (g.knot + n - 1) % n;
+            pathSegment_ = {g.sub, before};
+            pathSel_ = {{g.sub, before}, {g.sub, (before + 1) % n}};
+        }
         img::dropEmptySubpaths(*p);
     } else {
         pathSel_ = {{g.sub, static_cast<int>(img::insertKnot(p->subpaths[static_cast<size_t>(g.sub)], static_cast<size_t>(g.knot), g.t))}};
@@ -11776,6 +11797,7 @@ void CanvasWidget::pathPress(QPointF pos, QPointF docPos, Qt::KeyboardModifiers 
             p = currentPath();
             if (!p) return;
             dropLiveShape();
+            if (lastMaskKnot(*p)) return;
             img::deleteKnot(p->subpaths[static_cast<size_t>(g.sub)], static_cast<size_t>(g.knot));
             img::dropEmptySubpaths(*p);
             pathSel_.clear();

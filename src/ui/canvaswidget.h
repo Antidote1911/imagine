@@ -1931,6 +1931,7 @@ private:
         bool remove = false;
     };
     std::optional<PointRow> pointRow(QPointF docPos) const;
+    bool lastMaskKnot(const img::Path& p); // vrai, avec un message
     std::optional<int> directMenuSubpath() const;
     int penSub_ = -1;
     bool penPicked_ = false; // Plume en cours de tracé : ses points choisis le sont par un Ctrl + clic, pas le bout par défaut

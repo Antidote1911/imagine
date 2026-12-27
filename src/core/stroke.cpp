@@ -250,6 +250,15 @@ static std::vector<Poly> strokeOutline(const Path& path, const ShapeStroke& s, b
 // paramètres de la forme dynamique ne sont modifiés.
 std::optional<VectorMask> alignedShapeMask(const Layer& layer)
 {
+    // Une forme qui a perdu tous ses points ne dessine rien, quelle que soit sa densité ; un masque vectoriel vide, lui,
+    // montre tout (PhotoCraft #33463)
+    if (layer.shape && layer.vmask && layer.vmask->enabled && !layer.vmask->inverted && layer.vmask->path.empty()) {
+        VectorMask none = *layer.vmask;
+        none.inverted = true;
+        none.density = 1;
+        none.feather = 0;
+        return none;
+    }
     if (!layer.shape || !layer.alignEdges || !layer.vmask || !layer.vmask->enabled || layer.vmask->inverted) return std::nullopt;
     const auto& mask = *layer.vmask;
     const auto& path = mask.path;

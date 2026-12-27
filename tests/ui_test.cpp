@@ -19018,6 +19018,60 @@ private slots:
         s->setUnsaved(false);
     }
 
+    // Un point retiré par le menu choisit le segment qui prend sa place ; le dernier point d'une forme la vide sans la montrer
+    // partout ; celui d'un masque vectoriel reste (PhotoCraft #33386, #33463)
+    void removedAnchorLeavesSegment()
+    {
+        MainWindow w;
+        w.resize(1430, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* c = w.newDocument(320, 220, true);
+        Session* s = c->session();
+        c->zoomActual();
+        c->centerOn({160, 110});
+        const auto run = [&](QPointF p, const QString& label) {
+            for (const auto& it : w.canvasContextItems(p))
+                if (it.label == label) {
+                    it.run();
+                    return true;
+                }
+            return false;
+        };
+        const QString remove = QStringLiteral("Supprimer le point d'ancrage");
+        const auto click = [&](double x, double y) { QTest::mouseClick(c, Qt::LeftButton, {}, c->fromDoc({x, y}).toPoint()); };
+        s->addLayer();
+        s->newPath(QStringLiteral("Tracé 1"));
+        s->pathAt(0)->subpaths = img::rectShape(40, 40, 160, 120).subpaths;
+        s->pathEdited(QStringLiteral("Tracé"));
+        w.setTool(Tool::DirectSelection);
+        click(100, 100);
+        click(40, 40);
+        QVERIFY(run({40, 40}, remove));
+        QCOMPARE(s->pathAt(0)->subpaths[0].knots.size(), size_t(3));
+        QCOMPARE(c->pathSelection(), (std::set<std::pair<int, int>>{{0, 0}, {0, 2}}));
+        s->deletePath(0);
+
+        s->newShapeLayer(img::rectShape(60, 60, 40, 40), {255, 0, 0, 255}, QStringLiteral("F"));
+        s->doc().activeLayer()->vmask->path.subpaths[0].knots.resize(1);
+        s->pathEdited(QStringLiteral("Tracé"));
+        w.setTool(Tool::DeleteAnchorPoint);
+        click(60, 60);
+        QVERIFY(s->doc().activeLayer()->vmask && s->doc().activeLayer()->vmask->path.empty());
+        QCOMPARE(QColor(s->render().pixel(200, 150)), QColor(Qt::white)); // la forme vide ne dessine rien
+        // Un masque vectoriel d'un seul point le garde
+        s->addLayer();
+        const int plain = s->doc().active();
+        img::VectorMask mask;
+        mask.path = img::rectShape(60, 60, 40, 40);
+        mask.path.subpaths[0].knots.resize(1);
+        s->doc().layer(plain).vmask = mask;
+        s->setActivePath(Session::kLayerPath);
+        click(60, 60);
+        QCOMPARE(s->doc().layer(plain).vmask->path.subpaths.size(), size_t(1));
+        s->setUnsaved(false);
+    }
+
     // Ajout de point d'ancrage : Remplir et Contourner prennent le sous-tracé du point choisi (PhotoCraft #33081)
     void addAnchorPaintsSubpath()
     {
