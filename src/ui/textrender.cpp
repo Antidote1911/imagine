@@ -1401,8 +1401,9 @@ static std::unique_ptr<TextLayoutInfo> layoutLines(const img::TextContent& t, co
             if (t.box)
                 for (QTextBoundaryFinder f(QTextBoundaryFinder::Line, para); f.position() >= 0 && f.position() < para.size(); f.toNextBoundary())
                     if (f.isAtBoundary() && f.boundaryReasons().testFlag(QTextBoundaryFinder::BreakOpportunity)) breaks[static_cast<size_t>(f.position())] = true;
-            const std::vector<int> soft = ps.hyphenate && t.box ? hyphenation::points(typedParagraphs[pi], [&](int i) { return info->spanAt(offset + i).style.language; })
+            const std::vector<int> soft = ps.hyphenate && t.box ? hyphenation::points(typedParagraphs[pi], [&](int i) { return info->spanAt(offset + i).style.language; }, ps.hyphenation)
                                                                 : std::vector<int>();
+            int inRow = 0; // colonnes de suite finies par un trait d'union
             const int paraEnd = offset + static_cast<int>(para.size());
             const double paraLeading = leadingIn(ps, offset, paraEnd), half = most(offset, paraEnd, [](const Span& s) { return s.style.size / 2.0; });
             std::optional<AreaFlow> flow; // les colonnes sont les rangées de la forme tournée
@@ -1447,8 +1448,13 @@ static std::unique_ptr<TextLayoutInfo> layoutLines(const img::TextContent& t, co
                     if (t.box && exactY + exact > room && info->glyphs.size() > firstCell && !para[i].isSpace()) {
                         int cut = i;
                         while (cut > from && !breaks[static_cast<size_t>(cut)]) --cut;
+                        // Les limites du paragraphe valent comme en lignes : traits d'union de suite, et zone laissée sans le mot (PhotoCraft #29151)
+                        int kept = cut;
+                        while (kept > from && para[kept - 1].isSpace()) --kept;
+                        const bool whole = (ps.hyphenation.limit > 0 && inRow >= ps.hyphenation.limit) ||
+                                           (kept > from && !justified && room - exactAt[static_cast<size_t>(kept - from)] <= ps.hyphenation.zone);
                         // Césure : la coupe la plus basse dans le mot, si le trait d'union tient sous elle (PhotoCraft #29154)
-                        for (auto at = std::upper_bound(soft.begin(), soft.end(), i); at != soft.begin() && *std::prev(at) > cut && !hyphen;) {
+                        for (auto at = whole ? soft.begin() : std::upper_bound(soft.begin(), soft.end(), i); at != soft.begin() && *std::prev(at) > cut && !hyphen;) {
                             --at;
                             const Span& span = info->spanAt(offset + *at - 1);
                             const auto letter = std::find_if(info->glyphs.rbegin(), info->glyphs.rend(), [&](const auto& g) { return g.start < offset + *at; });
@@ -1483,6 +1489,7 @@ static std::unique_ptr<TextLayoutInfo> layoutLines(const img::TextContent& t, co
                     exactAt.push_back(exactY);
                 }
                 l.end = offset + i;
+                inRow = hyphen ? inRow + 1 : 0;
                 // L'axe de la colonne : à l'interlignage de la précédente, au bord droit d'un cadre pour la première
                 const double leading = leadingIn(ps, l.start, l.end);
                 if (area) column = areaShown ? std::min(column, -area->bounds()[3]) - paraLeading : -slot.base;

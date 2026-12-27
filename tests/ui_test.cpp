@@ -22730,6 +22730,34 @@ private slots:
                         QCOMPARE(at, int(info->text.size()));
                     }
         QVERIFY2(cut > 40, qPrintable(QString::number(cut)));
+        // Les limites du paragraphe valent aussi en colonnes (PhotoCraft #29151)
+        t.justify = img::TextContent::Justify::None;
+        const auto cuts = [&](img::ParaStyle::Hyphenation limits) { // coupes ; de suite au plus ; place la plus petite laissée sans le mot
+            t.hyphenation = limits;
+            int all = 0, most = 0;
+            double least = 1e9;
+            for (t.boxH = 150; t.boxH < 420; t.boxH += 27) {
+                const auto info = layoutText(t);
+                int row = 0;
+                for (const auto& l : info->lines) {
+                    row = l.hyphen ? row + 1 : 0;
+                    most = std::max(most, row);
+                    if (!l.hyphen) continue;
+                    ++all;
+                    int e = l.end;
+                    while (e > l.start && !info->text[e - 1].isSpace()) --e;
+                    while (e > l.start && info->text[e - 1].isSpace()) --e;
+                    if (e > l.start) least = std::min(least, t.boxH - l.carets[size_t(e - l.start)]);
+                }
+            }
+            return std::tuple(all, most, least);
+        };
+        const auto [every, most, least] = cuts({.zone = 0});
+        QVERIFY2(every > 5 && most > 1 && least < 90, qPrintable(QStringLiteral("%1 %2 %3").arg(every).arg(most).arg(least)));
+        QCOMPARE(std::get<1>(cuts({.limit = 1, .zone = 0})), 1);
+        QVERIFY(std::get<2>(cuts({.zone = 90})) > 89);
+        QCOMPARE(std::get<0>(cuts({.wordSize = 20, .zone = 0})), 0);
+        t.hyphenation = {};
         // Dessiné : un trait plus haut que large, au milieu de la colonne sous une lettre debout
         t.openType &= ~uint32_t(img::CharStyle::RotateRoman);
         t.justify = img::TextContent::Justify::None;
