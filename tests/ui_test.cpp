@@ -81141,10 +81141,12 @@ private slots:
                 shh.close();
                 amount->setValue(7);
                 choose();
-                QTimer::singleShot(200, &w, [&] {
-                    auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
-                    if (box) box->accept();
+                // L'alerte peut tarder sur une machine chargée : attendue, pas seulement cherchée une fois
+                QTimer alert;
+                connect(&alert, &QTimer::timeout, &w, [] {
+                    if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) box->accept();
                 });
+                alert.start(50);
                 dialog->findChild<QPushButton*>("shadowsLoad")->click();
                 QCOMPARE(amount->value(), 7.);
             }
