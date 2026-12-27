@@ -305,28 +305,49 @@ Mask borderSelection(const Mask& m, int width) { return morphology(m, width, Mor
 
 Mask smoothSelection(const Mask& m, int radius, bool atCanvasBounds)
 {
-    if (m.empty()) return m;
-    Window w = readWindow(m, std::max(0, radius) + 1, atCanvasBounds);
-    if (radius > 0) {
-        // Moyenne sur un carré de côté 2 r + 1 : bords du rectangle prolongés (le rectangle déborde déjà
-        // d'un pixel au-delà du rayon, donc sur des zéros ou sur la sélection prolongée)
-        const int r = radius;
-        Window tmp = w;
-        for (int y = 0; y < w.r.h; ++y)
-            for (int x = 0; x < w.r.w; ++x) {
-                float s = 0;
-                for (int i = -r; i <= r; ++i) s += w.at(std::clamp(x + i, 0, w.r.w - 1), y);
-                tmp.at(x, y) = s / static_cast<float>(2 * r + 1);
+    if (m.empty() || radius <= 0) return m;
+    // La médiane d'un carré de côté 2 r + 1 : un bord adouci le reste, les coins s'arrondissent, les poussières et les petits
+    // trous partent (PhotoCraft #32005). Hors du cadre de la sélection, plus de la moitié de chaque carré est vide : rien
+    const int r = std::min(radius, 1000);
+    const Window w = readWindow(m, r, atCanvasBounds);
+    const Rect b = m.bounds();
+    const auto line = static_cast<size_t>(w.r.w);
+    std::vector<uint8_t> levels(w.v.size());
+    for (size_t i = 0; i < levels.size(); ++i) levels[i] = static_cast<uint8_t>(w.v[i] * 255.0f + 0.5f);
+    std::vector<uint8_t> out(static_cast<size_t>(m.width()) * static_cast<size_t>(m.height()), 0);
+    // Un histogramme par colonne, qui descend d'une ligne à la fois ; celui du carré gagne une colonne et en perd une. Chaque
+    // bande de lignes refait les siens : elles ne sont pas plus courtes que le carré
+    const int side = 2 * r + 1, band = std::max(side, 64);
+    parallelFor(static_cast<size_t>((b.h + band - 1) / band), [&](size_t k) {
+        using Column = std::array<uint32_t, 256>;
+        std::vector<Column> columns(line, Column{});
+        const auto count = [&](int y, uint32_t by) {
+            const uint8_t* row = levels.data() + static_cast<size_t>(y) * line;
+            for (size_t x = 0; x < line; ++x) columns[x][row[x]] += by;
+        };
+        const int first = static_cast<int>(k) * band, last = std::min(first + band, b.h);
+        for (int y = first; y < first + side - 1; ++y) count(y, 1);
+        const uint32_t half = static_cast<uint32_t>(side) * static_cast<uint32_t>(side) / 2;
+        for (int y = first; y < last; ++y) {
+            count(y + side - 1, 1);
+            Column box{};
+            for (int x = 0; x < side - 1; ++x)
+                for (size_t v = 0; v < box.size(); ++v) box[v] += columns[static_cast<size_t>(x)][v];
+            uint8_t* to = out.data() + static_cast<size_t>(b.y + y) * static_cast<size_t>(m.width()) + b.x;
+            for (int x = 0; x < b.w; ++x) {
+                const Column& in = columns[static_cast<size_t>(x + side - 1)];
+                for (size_t v = 0; v < box.size(); ++v) box[v] += in[v];
+                uint32_t seen = box[0];
+                size_t level = 0;
+                while (seen <= half) seen += box[++level];
+                to[x] = static_cast<uint8_t>(level);
+                const Column& gone = columns[static_cast<size_t>(x)];
+                for (size_t v = 0; v < box.size(); ++v) box[v] -= gone[v];
             }
-        for (int y = 0; y < w.r.h; ++y)
-            for (int x = 0; x < w.r.w; ++x) {
-                float s = 0;
-                for (int i = -r; i <= r; ++i) s += tmp.at(x, std::clamp(y + i, 0, w.r.h - 1));
-                w.at(x, y) = s / static_cast<float>(2 * r + 1);
-            }
-    }
-    for (float& v : w.v) v = v >= 0.5f ? 1.0f : 0.0f;
-    return writeWindow(w, m.width(), m.height());
+            count(y, ~uint32_t{0});
+        }
+    });
+    return Mask::fromBytes(m.width(), m.height(), out.data(), m.width());
 }
 
 int featherSelectionReach(float radius) { return static_cast<int>(std::ceil(3 * selectionSigma(radius))); }

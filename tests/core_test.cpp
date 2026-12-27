@@ -46080,6 +46080,62 @@ void testGrayToIndexedBrightness()
     }
 }
 
+
+// Lisser une sélection adoucie : les forces relevées par PhotoCraft (#32005), 2 px, une ellipse lissée et une poussière de 3 px
+void testSmoothSoftSelection()
+{
+    using namespace img;
+    constexpr int w = 19, h = 12;
+    static constexpr uint8_t before[h][w] = {
+        {0},
+        {0},
+        {0, 0, 0, 79, 175, 233, 233, 176, 79},
+        {0, 0, 80, 219, 255, 255, 255, 255, 219, 80},
+        {0, 0, 176, 255, 255, 255, 255, 255, 255, 175, 0, 0, 0, 0, 255, 255, 255},
+        {0, 0, 234, 255, 255, 255, 255, 255, 255, 234, 0, 0, 0, 0, 255, 255, 255},
+        {0, 0, 233, 255, 255, 255, 255, 255, 255, 234, 0, 0, 0, 0, 255, 255, 255},
+        {0, 0, 175, 255, 255, 255, 255, 255, 255, 176},
+        {0, 0, 80, 219, 255, 255, 255, 255, 219, 80},
+        {0, 0, 0, 80, 175, 234, 234, 175, 79},
+    };
+    static constexpr uint8_t after[h][w] = {
+        {0},
+        {0},
+        {0, 0, 0, 0, 79, 175, 175, 80},
+        {0, 0, 0, 175, 233, 255, 255, 233, 175},
+        {0, 0, 80, 234, 255, 255, 255, 255, 233, 79},
+        {0, 0, 176, 255, 255, 255, 255, 255, 255, 175},
+        {0, 0, 175, 255, 255, 255, 255, 255, 255, 175},
+        {0, 0, 80, 233, 255, 255, 255, 255, 233, 80},
+        {0, 0, 0, 175, 233, 255, 255, 234, 175},
+        {0, 0, 0, 0, 80, 176, 175, 80},
+    };
+    const Mask soft = Mask::fromBytes(w, h, &before[0][0], w);
+    for (const bool atCanvas : {false, true}) {
+        const Mask got = smoothSelection(soft, 2, atCanvas);
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x) CHECK(std::abs(got.at(x, y) - after[y][x]) <= 1);
+    }
+    CHECK(smoothSelection(soft, 0, false) == soft);
+    // Plusieurs bandes de lignes : la médiane d'une sélection nette est sa moyenne coupée à la moitié
+    std::vector<uint8_t> hard(150 * 200);
+    for (size_t i = 0, seed = 7; i < hard.size(); ++i) {
+        seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+        hard[i] = (i / 150 / 23 + i % 150 / 17) % 2 != (seed >> 16) % 5 / 4 ? 255 : 0;
+    }
+    for (const int r : {1, 6, 40}) {
+        const Mask got = smoothSelection(Mask::fromBytes(150, 200, hard.data(), 150), r, true);
+        bool same = true;
+        for (int y = 0; y < 200; y += 7)
+            for (int x = 0; x < 150; x += 7) {
+                int inside = 0;
+                for (int v = std::max(y - r, 0); v <= std::min(y + r, 199); ++v)
+                    for (int u = std::max(x - r, 0); u <= std::min(x + r, 149); ++u) inside += hard[static_cast<size_t>(v) * 150 + static_cast<size_t>(u)] != 0;
+                same = same && (got.at(x, y) == 255) == (2 * inside > (2 * r + 1) * (2 * r + 1));
+            }
+        CHECK(same);
+    }
+}
 // Passe-haut aux petits rayons : un bord et un point donnent les niveaux relevés (PhotoCraft #30321)
 void testHighPassSmallRadius()
 {
@@ -54390,6 +54446,7 @@ static void testFrequencySeparation()
     X(testFilterGallery) \
     X(testHueRangeEdges) \
     X(testGrayToIndexedBrightness) \
+    X(testSmoothSoftSelection) \
     X(testHighPassSmallRadius) \
     X(testNtscColorsMeasured) \
     X(testExtrudeSideShades) \
