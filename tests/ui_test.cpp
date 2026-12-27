@@ -42052,6 +42052,11 @@ private slots:
         s->notifyPixels(QRect(0, 0, 60, 40));
         s->commit(QStringLiteral("Multicouche"));
         QCOMPARE(d.channels.size(), size_t(4));
+        // L'onglet nomme la première encre, « … » pour les autres (PhotoCraft #28473)
+        {
+            const auto* tabs = w.findChild<QTabWidget*>(QStringLiteral("documentTabs"));
+            QTRY_VERIFY2(tabs->tabText(tabs->currentIndex()).contains(QStringLiteral("Cyan/8…")), qPrintable(tabs->tabText(tabs->currentIndex())));
+        }
         w.setTool(Tool::Move);
         w.tools().move.autoSelect = false;
         const auto at = [&](double x, double y) { return canvas->fromDoc({x, y}).toPoint(); };

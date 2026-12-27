@@ -16861,8 +16861,10 @@ void MainWindow::updateTabTitle(CanvasWidget* canvas)
     target = target.isEmpty() ? colorui::modeAndDepth(color) : QStringLiteral("%1/%2").arg(target).arg(bits) + dots;
     if (!mask && color.format.mode == img::ColorMode::Rgb && color.format.sample != img::SampleType::F32 && img::differsFromWorking(color)) target += QLatin1Char('*');
     const QString modified = s->isModified() ? QStringLiteral(" *") : QString();
+    // Toutes les encres d'un document Multicouche : la première, suivie de points (PhotoCraft #28473)
     if (const int k = s->alphaTarget(); k >= 0)
-        area_->setTitle(canvas, tr("%1 @ %2 % (%3/%4)%5").arg(viewTitle(canvas), zoom, QString::fromStdString(s->doc().channels[static_cast<size_t>(k)].name), QString::number(bits), modified));
+        area_->setTitle(canvas, tr("%1 @ %2 % (%3/%4)%5").arg(viewTitle(canvas), zoom, QString::fromStdString(s->doc().channels[static_cast<size_t>(k)].name),
+                                                             QString::number(bits) + (s->allInks() ? QStringLiteral("…") : QString()), modified));
     else
         area_->setTitle(canvas, several ? tr("%1 @ %2 % (%3)%4").arg(viewTitle(canvas), zoom, target, modified)
                                         : tr("%1 @ %2 % (%3, %4)%5").arg(viewTitle(canvas), zoom, layer ? QString::fromStdString(layer->name) : QString(), target, modified));
