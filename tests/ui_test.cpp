@@ -63238,6 +63238,8 @@ private slots:
         QTRY_COMPARE(red(front), 40);
         QVERIFY(!front->isModified());
         QVERIFY(w.statusBar()->currentMessage().contains(QStringLiteral("un.png")));
+        // Son étape ne se confond pas avec Version précédente (PhotoCraft #29390)
+        QCOMPARE(QString::fromStdString(front->history().label(front->history().index())), QStringLiteral("Mise à jour à partir du fichier"));
         QVERIFY(put(two, QColor(50, 0, 0)));
         QTRY_COMPARE(red(back), 50);
         QVERIFY(!back->isModified());

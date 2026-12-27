@@ -541,7 +541,7 @@ private:
     std::optional<bool> readPdf(const QString& path, img::Document& doc, const QString& format, QString* failure);
     void revert();
     // Le document reprend son fichier, en un état d'historique ; failure : la raison, sans boîte
-    bool reloadDocument(Session* s, QString* failure = nullptr);
+    bool reloadDocument(Session* s, const QString& label, QString* failure = nullptr); // label : le nom de l'état d'historique
     // fromTab : depuis le menu d'un onglet, l'ordre des onglets ; sinon du dernier document ouvert au plus ancien
     void closeOthers(bool fromTab = false);
     bool closeViews(QWidget* kept, bool fromTab); // faux si l'utilisateur annule ; kept reste ouvert

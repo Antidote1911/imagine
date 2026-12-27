@@ -159,7 +159,7 @@ void DiskWatch::reload(Track t)
     const std::optional<Stamp> now = Session::fileStampOf(t.path);
     const QString name = QFileInfo(t.path).fileName();
     QString failure;
-    if (now && w_->reloadDocument(t.session, &failure)) {
+    if (now && w_->reloadDocument(t.session, tr("Mise à jour à partir du fichier"), &failure)) {
         if (t.session) t.session->setFileStamp(now);
         w_->statusBar()->showMessage(tr("« %1 » rechargé : il a changé sur le disque.").arg(name), 10000);
     } else if (now) w_->statusBar()->showMessage(tr("« %1 » a changé sur le disque et ne peut pas être lu : %2").arg(name, failure), 10000);

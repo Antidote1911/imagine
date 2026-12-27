@@ -40715,6 +40715,10 @@ Data points must be set before measurements can be recorded.</translation>
         <source>« %1 » rechargé : il a changé sur le disque.</source>
         <translation>&quot;%1&quot; reloaded: it changed on disk.</translation>
     </message>
+    <message>
+        <source>Mise à jour à partir du fichier</source>
+        <translation>Update From File</translation>
+    </message>
 </context>
 <context>
     <name>PdfOptions</name>
