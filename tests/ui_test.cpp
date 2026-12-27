@@ -18969,6 +18969,17 @@ private slots:
         QVERIFY(s.applyStylePreset(preset, false) && s.doc().layer(0).style && s.doc().layer(1).style);
     }
 
+    // Une nouvelle forme va au-dessus du plus haut des calques choisis, quel que soit l'actif (PhotoCraft #33468)
+    void newShapeAboveTopmostChosen()
+    {
+        Session s(img::Document(60, 60), QStringLiteral("Nouveau"));
+        for (const char* name : {"A", "B", "C", "D"}) s.doc().addLayer(name);
+        s.doc().setActive(0);
+        s.doc().setLayerSelected(2, true);
+        QCOMPARE(s.newShapeLayer(img::rectShape(5, 5, 20, 20), {255, 0, 0, 255}, QStringLiteral("F")), 3);
+        QVERIFY(s.doc().layer(3).shape && s.doc().layer(2).name == "C");
+    }
+
     // Menu du clic droit de la Sélection directe (PhotoCraft #13210, #25563) : un segment, un point montré, un point caché
     // et l'image vide
     void directSelectionPointRows()

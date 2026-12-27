@@ -10955,6 +10955,11 @@ int Session::newShapeLayer(const img::Path& shape, const img::ToolColor& color, 
         const std::string n8 = name.toStdString();
         if (std::none_of(doc_.layers().begin(), doc_.layers().end(), [&](const img::Layer& l) { return l.name == n8; })) break;
     }
+    // Plusieurs calques frères choisis, sans groupe : la forme va au-dessus du plus haut, quel que soit l'actif (PhotoCraft #33468)
+    if (const std::vector<int> chosen = doc_.selectedLayers(); chosen.size() > 1 && std::ranges::all_of(chosen, [&](int i) {
+            return !doc_.layer(i).group && doc_.parentOf(i) == doc_.parentOf(chosen.front());
+        }))
+        doc_.setActive(chosen.back());
     const int at = doc_.addLayer(name.toStdString());
     img::Layer& l = doc_.layer(at);
     img::FillContent f;
