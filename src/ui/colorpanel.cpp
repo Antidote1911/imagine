@@ -476,7 +476,9 @@ void ColorPanel::editBackground(bool on)
 
 void ColorPanel::setColor(const QColor& c, bool other)
 {
-    (background_ != other ? tools_->background : tools_->foreground) = c;
+    const bool background = background_ != other;
+    (background ? tools_->background : tools_->foreground) = c;
+    tools_->picks[background ? 1 : 0].reset();
     refresh();
     emit changed();
 }
@@ -510,6 +512,14 @@ std::array<float, 4> ColorPanel::valuesOf(Model m, const QColor& c) const
     const auto& kept = kept_[background_];
     const auto old = kept.find(m);
     if (old != kept.end() && colorOf(m, old->second).rgb() == c.rgb()) return old->second; // telles que saisies
+    if (m == Cmyk || m == Lab) { // ou telles que choisies ailleurs : sélecteur, nuancier, échange des deux couleurs
+        const auto& pick = tools_->picks[background_ ? 1 : 0];
+        if (pick && pick->shown == c && pick->mode == (m == Cmyk ? img::ColorMode::Cmyk : img::ColorMode::Lab)) {
+            const auto& p = pick->v;
+            const std::array<float, 4> v = m == Cmyk ? std::array{p[0] * 100, p[1] * 100, p[2] * 100, p[3] * 100} : std::array{p[0] * 100, p[1] * 255 - 128, p[2] * 255 - 128, 0.f};
+            if (colorOf(m, v).rgb() == c.rgb()) return v;
+        }
+    }
     const auto f = floats(c);
     switch (m) {
     case Gray: return {(1 - img::rgbToGray(f)) * 100, 0, 0, 0};
@@ -540,7 +550,14 @@ void ColorPanel::setValues(Model m, const std::array<float, 4>& v)
     const QColor c = colorOf(m, v);
     kept[m] = v;
     if (m != Hsb && c.hsvHueF() >= 0 && c.hsvSaturationF() >= 0.01f && c.valueF() >= 0.01f) kept[Hsb] = {c.hsvHueF() * 360, c.hsvSaturationF() * 100, c.valueF() * 100, 0};
-    setColor(c);
+    (background_ ? tools_->background : tools_->foreground) = c;
+    // Un document CMJN ou Lab se remplit par ces valeurs mêmes (PhotoCraft #4196, #25356)
+    auto& pick = tools_->picks[background_ ? 1 : 0];
+    pick.reset();
+    if (m == Cmyk) pick = ToolState::PickedValues{c, img::ColorMode::Cmyk, {v[0] / 100, v[1] / 100, v[2] / 100, v[3] / 100}};
+    if (m == Lab) pick = ToolState::PickedValues{c, img::ColorMode::Lab, {v[0] / 100, (v[1] + 128) / 255, (v[2] + 128) / 255}};
+    refresh();
+    emit changed();
 }
 
 void ColorPanel::setChannel(int channel, double value, const std::array<float, 4>* anchor)

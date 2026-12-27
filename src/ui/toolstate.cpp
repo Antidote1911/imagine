@@ -237,9 +237,23 @@ void ToolState::setPairColors(ColorPair pair, const Colors& colors)
     background = colors[1];
 }
 
+std::optional<std::array<float, 4>> ToolState::pickedValues(bool ofBackground, img::ColorMode mode) const
+{
+    const std::optional<PickedValues>& p = picks[ofBackground ? 1 : 0];
+    return p && p->mode == mode && p->shown == (ofBackground ? background : foreground) ? std::optional(p->v) : std::nullopt;
+}
+
+void ToolState::swapColors()
+{
+    std::swap(foreground, background);
+    std::swap(picks[0], picks[1]);
+}
+
 bool ToolState::showColorPair(ColorPair pair)
 {
     if (pair == colorPair) return false;
+    asidePicks[static_cast<size_t>(colorPair)] = picks;
+    picks = asidePicks[static_cast<size_t>(pair)];
     asideColors[static_cast<size_t>(colorPair)] = {foreground, background};
     colorPair = pair;
     foreground = asideColors[static_cast<size_t>(pair)][0];
@@ -252,6 +266,7 @@ void ToolState::resetColors()
     const bool mask = colorPair == ColorPair::Mask;
     foreground = mask ? Qt::white : Qt::black;
     background = mask ? Qt::black : Qt::white;
+    picks = {};
 }
 
 void adjustmentBrushColor(ToolState& tools, const img::Layer* active)

@@ -5248,6 +5248,7 @@ bool Session::fill(const img::ToolColor& color, const img::FillOptions& options,
     o.lab8 = true;
     if (grayTarget()) o.preserveTransparency = false; // un masque n'a pas de transparence
     else if (doc_.activeLayer()->transparencyLocked()) o.preserveTransparency = true;
+    if (grayTarget() || pattern) o.exact.reset();
     img::ToolColor ink = targetColor(color);
     // Mode Masque d'un document RVB de 16 ou 32 bits : le gris exact de la couleur, 0,30 R + 0,59 V + 0,11 B (PhotoCraft #28216),
     // sur la grille de 0 à 32768 en 16 bits (#28220) ; Soustraction garde les valeurs négatives en 32 bits (#28221) ; et, en Normal,

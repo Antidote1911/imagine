@@ -672,6 +672,18 @@ struct ToolState {
     QColor background = Qt::white;
     enum class ColorPair { Pixels, Mask, QuickMask, Inks };
     using Colors = std::array<QColor, 2>; // premier plan, arrière-plan
+    // Valeurs dans lesquelles une couleur a été choisie, quand l'écran ne les montre qu'à peu près : L, a et b ou encres, ramenés
+    // de 0 à 1. Elles ne comptent que tant que la couleur est encore shown (PhotoCraft #4196, #25356)
+    struct PickedValues {
+        QColor shown;
+        img::ColorMode mode = img::ColorMode::Lab;
+        std::array<float, 4> v{};
+    };
+    using Picks = std::array<std::optional<PickedValues>, 2>;
+    Picks picks;                     // de foreground et de background
+    std::array<Picks, 4> asidePicks; // des autres paires
+    std::optional<std::array<float, 4>> pickedValues(bool background, img::ColorMode mode) const;
+    void swapColors(); // touche X
     ColorPair colorPair = ColorPair::Pixels;
     std::array<Colors, 4> asideColors{Colors{Qt::black, Qt::white}, Colors{Qt::white, Qt::black}, Colors{Qt::white, Qt::black}, Colors{Qt::black, Qt::white}};
     Colors pairColors(ColorPair pair) const { return pair == colorPair ? Colors{foreground, background} : asideColors[static_cast<size_t>(pair)]; }

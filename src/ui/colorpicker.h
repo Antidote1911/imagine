@@ -32,6 +32,9 @@ public:
     // Encres CMJN (0 à 1) dont vient la couleur : saisies, prises d'une bibliothèque ou données ; rien pour une autre couleur
     std::optional<std::array<float, 4>> pickedInks() const;
     void setPickedInks(const std::array<float, 4>& inks); // avec sa couleur, déjà donnée
+    // De même pour L (0 à 100), a et b (−128 à 127)
+    std::optional<std::array<float, 3>> pickedLab() const;
+    void setPickedLab(const std::array<float, 3>& lab);
     // Position dans le carré (0..1, 0..1, haut à gauche) et dans la bande (0 en haut, 1 en bas)
     QColor colorAtField(double x, double y) const;
     QColor colorAtStrip(double y) const;
@@ -80,6 +83,9 @@ private:
     std::array<QRadioButton*, 9> radios_{};
     std::array<double, 4> inks_{}; // encres saisies, gardées tant qu'elles donnent la couleur
     bool inked_ = false;           // elles ont été choisies, et non calculées de la couleur
+    std::array<float, 3> lab_{};   // de même, L, a et b
+    bool labPicked_ = false;
+    void pickLab(const std::array<float, 3>& lab); // → rgb_
     QToolButton *gamutChip_ = nullptr, *webChip_ = nullptr;
     QLineEdit* hex_ = nullptr;
     QCheckBox* web_ = nullptr;

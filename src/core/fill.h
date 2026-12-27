@@ -8,7 +8,9 @@
 #include "mask.h"
 #include "paintnative.h"
 
+#include <array>
 #include <functional>
+#include <optional>
 #include <vector>
 
 namespace img {
@@ -26,6 +28,9 @@ struct FillOptions {
     bool fillRule = false;
     bool belowZero = false; // mode Masque d'un document RVB 32 bits : Soustraction garde les valeurs négatives (PhotoCraft #28221)
     bool halfGray = false; // Edition › Remplir, « 50 % gris » : la valeur du milieu, sans la convertir dans l'espace de gris
+    // Remplir par la couleur choisie : ses valeurs mêmes, L, a et b ou encres ramenés de 0 à 1, dans un document de ce mode ;
+    // la couleur donnée n'en est que l'approche à l'écran (PhotoCraft #25356)
+    std::optional<std::array<float, 4>> exact{};
     bool lab8 = false; // Edition › Remplir : les niveaux d'un document Lab 8 bits que couvre la couleur (lab8Levels)
 };
 

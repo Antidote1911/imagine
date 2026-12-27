@@ -11734,6 +11734,36 @@ static void testWandFringe()
     CHECK(layer.pixelAt(3, 0).a == 255 && layer.pixelAt(4, 0).a == 205); // 204 mesuré sur Photoshop
 }
 
+// Edition › Remplir : les valeurs mêmes de la couleur choisie en Lab ou en CMJN (PhotoCraft #25356)
+static void testFillExactValues()
+{
+    for (const auto& [mode, sample] : {std::pair{ColorMode::Lab, SampleType::U8}, {ColorMode::Lab, SampleType::U16}, {ColorMode::Cmyk, SampleType::U8}}) {
+        DocumentColor c;
+        c.format = {mode, sample};
+        const bool lab = mode == ColorMode::Lab;
+        const std::array<float, 4> want = lab ? std::array{0.5f, 228 / 255.f, 28 / 255.f, 0.f} : std::array{1.f, 0.f, 0.f, 0.f};
+        const auto filled = [&](float opacity, BlendMode blend, bool exact) {
+            Plane p;
+            p.pixels.setColor(std::make_shared<const DocumentColor>(c));
+            FillOptions o{.opacity = opacity, .mode = blend, .lab8 = true};
+            if (exact) o.exact = want;
+            fillColor(p, {0, 0, 8, 8}, lab ? Rgba8{201, 0, 255, 255} : Rgba8{0, 174, 239, 255}, Mask(), o);
+            std::array<float, 5> px{};
+            readNative(p.pixels, c, {4, 4, 1, 1}, px.data());
+            return px;
+        };
+        const auto off = [&](const std::array<float, 5>& px) {
+            float worst = 0;
+            for (size_t i = 0; i < (lab ? 3u : 4u); ++i) worst = std::max(worst, std::abs(px[i] - want[i]));
+            return worst;
+        };
+        CHECK(off(filled(1, BlendMode::Normal, true)) < 0.005f && off(filled(1, BlendMode::Dissolve, true)) < 0.005f);
+        const auto half = filled(0.5f, BlendMode::Normal, true); // sur du vide : la même couleur, moins opaque
+        CHECK(off(half) < 0.005f && std::abs(half[lab ? 3 : 4] - 0.5f) < 0.01f);
+        CHECK(off(filled(1, BlendMode::Normal, false)) > 0.02f);
+    }
+}
+
 static void testWandRegion()
 {
     // 4 colonnes de 10 px : rouge opaque, rouge à 30 % (même couleur, autre alpha), transparent, transparent
@@ -53053,6 +53083,7 @@ static void testFrequencySeparation()
     X(testSelectModify) \
     X(testTiledBucket) \
     X(testWandRegion) \
+    X(testFillExactValues) \
     X(testWandFringe) \
     X(testPencilOutline) \
     X(testPencilRim) \

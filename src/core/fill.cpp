@@ -221,6 +221,10 @@ Rect fillColor(Plane& layer, Rect area, const ToolColor& c, const Mask& selectio
 {
     if (const std::shared_ptr<const DocumentColor> doc = layer.pixels.color()) {
         PaintColor color = PaintColor::fromTool(*doc, c);
+        if (options.exact && !doc->format.coverage) {
+            std::copy_n(options.exact->begin(), doc->format.colors(), color.native.begin());
+            color.picked = true;
+        }
         if (options.lab8 && options.mode == BlendMode::Normal && options.opacity >= 1) lab8Levels(*doc, color);
         return paintRowsExact(layer, area, selection, options, PaintMix::Fill, [&color](int, int, int n, PaintColor* out) { std::fill_n(out, n, color); }, &color);
     }

@@ -668,7 +668,7 @@ private:
     void rulerChanged(); // valeurs de la Règle du document actif dans la barre d'options
     bool settleTransforms(CanvasWidget* except = nullptr); // valide les transformations en cours
     void transformStateChanged();
-    void fillWith(const QColor& color);
+    void fillWith(bool background);
     bool canPaint(Session* s, bool edits = false); // edits : Couper, Effacer, Remplir et Contour, que seul l'œil du calque retient
     bool askRasterize(const QString& question);
     QString strokePathRefusal(const Session* s) const;

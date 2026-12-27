@@ -67,14 +67,14 @@ void ColorWell::mousePressEvent(QMouseEvent* e)
 {
     const QPoint pos = e->position().toPoint();
     if (swapRect().contains(pos)) {
-        std::swap(tools_->foreground, tools_->background);
+        tools_->swapColors();
     } else if (defaultRect().contains(pos)) {
         tools_->resetColors();
     } else if (foregroundRect().contains(pos) || backgroundRect().contains(pos)) {
         const bool fg = foregroundRect().contains(pos);
         if (sampling()) { // prélevée : l'arrière-plan passe au premier plan, et le premier plan à l'arrière-plan
             if (fg) return;
-            std::swap(tools_->foreground, tools_->background);
+            tools_->swapColors();
             update();
             emit changed();
             return;
@@ -88,8 +88,14 @@ void ColorWell::mousePressEvent(QMouseEvent* e)
                                                      : tr("Sélecteur de couleurs (couleur d'arrière-plan)"));
         picker.useLight();
         if (preparePicker) preparePicker(picker);
+        if (const auto inks = tools_->pickedValues(!fg, img::ColorMode::Cmyk)) picker.setPickedInks(*inks);
+        else if (const auto lab = tools_->pickedValues(!fg, img::ColorMode::Lab)) picker.setPickedLab({(*lab)[0] * 100, (*lab)[1] * 255 - 128, (*lab)[2] * 255 - 128});
         if (picker.exec() != QDialog::Accepted) return;
         target = picker.color();
+        std::optional<ToolState::PickedValues>& pick = tools_->picks[fg ? 0 : 1];
+        pick.reset();
+        if (const auto inks = picker.pickedInks()) pick = ToolState::PickedValues{target, img::ColorMode::Cmyk, *inks};
+        else if (const auto lab = picker.pickedLab()) pick = ToolState::PickedValues{target, img::ColorMode::Lab, {(*lab)[0] / 100, ((*lab)[1] + 128) / 255, ((*lab)[2] + 128) / 255}};
     } else {
         return;
     }

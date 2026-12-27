@@ -1333,7 +1333,7 @@ void MainWindow::createBars()
     };
     key("X", [this] {
         if (removeHolds()) return;
-        std::swap(tools_.foreground, tools_.background);
+        tools_.swapColors();
         colorsChanged();
     });
     key("D", [this] {
@@ -1345,9 +1345,9 @@ void MainWindow::createBars()
         // peignent (PhotoCraft #28475)
         if (const Session* s = currentSession(); s && s->spotTarget() && s->doc().color.format.mode != img::ColorMode::Multichannel)
             if (const img::Layer* l = s->doc().activeLayer(); l && l->pixelsLocked()) return;
-        fillWith(tools_.foreground);
+        fillWith(false);
     });
-    key("Ctrl+Backspace", [this] { fillWith(tools_.background); });
+    key("Ctrl+Backspace", [this] { fillWith(true); });
     // Remplir avec l'historique (edit.fillHistory de PhotoCraft) : la source de la Forme d'historique
     key("Ctrl+Alt+Backspace", [this] {
         Session* s = currentSession();
@@ -8744,11 +8744,14 @@ void MainWindow::layerVia(bool cut)
                                                                                 : tr("Impossible d'exécuter la commande : la zone sélectionnée est vide."));
 }
 
-void MainWindow::fillWith(const QColor& color)
+void MainWindow::fillWith(bool background)
 {
     Session* s = currentSession();
     if (!s || currentCanvas()->isStroking() || !canPaint(s, true)) return;
-    s->fill(s->allInks() ? toToolColor(color) : s->docColor(toToolColor(color)), {}, tr("Remplir"));
+    const img::ToolColor color = toToolColor(background ? tools_.background : tools_.foreground);
+    img::FillOptions options;
+    options.exact = tools_.pickedValues(background, s->doc().color.format.mode);
+    s->fill(s->allInks() ? color : s->docColor(color), options, tr("Remplir"));
 }
 
 // Edition › Remplir : contenu, mode, opacité, « Conserver les zones transparentes », comme dans Photoshop.
@@ -10443,6 +10446,7 @@ void MainWindow::fillDialog(int wanted, FillStart start)
     if (const int k = s->alphaTarget(); fillContents_ == Gray && k >= 0 && s->doc().channels[static_cast<size_t>(k)].quickMask)
         ink.light = std::array{img::srgbToLinear(0.5f), img::srgbToLinear(0.5f), img::srgbToLinear(0.5f)}; // la moitié juste en 16 et 32 bits (PhotoCraft #28267)
     options.halfGray = fillContents_ == Gray;
+    if (fillContents_ == Foreground || fillContents_ == Background) options.exact = tools_.pickedValues(fillContents_ == Background, s->doc().color.format.mode);
     s->fill(ink, options, tr("Remplir"), fillContents_ == Pattern ? &pattern : nullptr);
 }
 
@@ -13728,7 +13732,7 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op)
         tools_.resetColors();
         colorsChanged();
         return true;
-    case Kind::SwapColors: std::swap(tools_.foreground, tools_.background); colorsChanged(); return true;
+    case Kind::SwapColors: tools_.swapColors(); colorsChanged(); return true;
     case Kind::NewDocument: {
         const auto side = [&](double v) { return static_cast<int>(std::lround(static_cast<int>(op.v[4]) == img::atn::Op::Points ? v * op.v[2] / 72 : v)); };
         const int w = side(op.v[0]), h = side(op.v[1]);
@@ -14839,6 +14843,7 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op)
         options.mode = usableMode(static_cast<img::BlendMode>(static_cast<int>(op.v[2])), transparency, !s->grayTarget());
         options.preserveTransparency = locked ? !layer->background : op.v[3] != 0;
         options.halfGray = content == 'g';
+        if (content != 'w' && content != 'k' && content != 'g' && content != 'c' && content != 'p') options.exact = tools_.pickedValues(content == 'b', d.color.format.mode);
         s->fill(toToolColor(color), options, tr("Remplir"), pattern);
         return true;
     }

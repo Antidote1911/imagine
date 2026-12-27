@@ -33402,6 +33402,105 @@ private slots:
             QCOMPARE(typed("filter.blur.motionBlur", 0, QString::number(angle), keys[2]), double(want));
     }
 
+    // Edition › Remplir et ses touches écrivent la couleur telle que choisie en Lab ou en CMJN (PhotoCraft #25356, #4196) : elle
+    // suit l'échange des deux couleurs et revient après une visite au masque ; une autre couleur l'oublie
+    void fillWritesThePickedValues()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(40, 30, true);
+        Session* s = canvas->session();
+        ToolState& t = w.tools();
+        ColorWell* well = nullptr;
+        for (ColorWell* c : w.findChildren<ColorWell*>())
+            if (c->isVisible() && !qobject_cast<ColorPanel*>(c->parentWidget())) well = c;
+        QVERIFY(well);
+        // Une boîte fermée, les touches doivent revenir à la fenêtre
+        const auto keysBack = [&] {
+            w.activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(&w));
+        };
+        // Le sélecteur du carré de premier plan : ces champs, puis OK ; rend ce qu'ils montraient à l'ouverture
+        const auto pick = [&](std::initializer_list<std::pair<const char*, int>> fields) {
+            QList<int> before;
+            QTimer::singleShot(0, [&] {
+                auto* d = qobject_cast<ColorPickerDialog*>(QApplication::activeModalWidget());
+                QVERIFY(d);
+                for (const auto& [name, value] : fields) {
+                    auto* spin = d->findChild<QSpinBox*>(QLatin1String(name));
+                    before << spin->value();
+                    spin->setValue(value);
+                }
+                d->accept();
+            });
+            QTest::mouseClick(well, Qt::LeftButton, {}, QPoint(8, 8));
+            keysBack();
+            return before;
+        };
+        const auto at = [&] {
+            const img::Layer& l = *s->doc().activeLayer();
+            std::array<float, 5> px{};
+            img::readNative(l.pixels, s->doc().color, {10 - l.x, 10 - l.y, 1, 1}, px.data());
+            return px;
+        };
+        const auto shows = [&](std::array<float, 4> want, size_t n) {
+            const auto px = at();
+            for (size_t i = 0; i < n; ++i)
+                if (std::abs(px[i] - want[i]) > 0.004f) return false;
+            return true;
+        };
+        const std::array<float, 4> violet{0.5f, 228 / 255.f, 28 / 255.f, 0};
+        const auto convert = [&](img::ColorMode mode) {
+            QVERIFY(img::convertMode(s->doc(), mode, true, "Fond"));
+            s->addLayer();
+            emit s->layersChanged();
+            QApplication::processEvents();
+        };
+        convert(img::ColorMode::Lab);
+        pick({{"pickerLabL", 50}, {"pickerLabA", 100}, {"pickerLabB", -100}});
+        QTest::keyClick(&w, Qt::Key_Backspace, Qt::AltModifier);
+        QVERIFY(shows(violet, 3));
+        QCOMPARE(pick({{"pickerLabL", 50}}), QList<int>{50}); // rouverte, la boîte montre les valeurs choisies
+        QTest::keyClick(&w, Qt::Key_X);
+        QTest::keyClick(&w, Qt::Key_Backspace, Qt::AltModifier);
+        QVERIFY(!shows(violet, 3));
+        QVERIFY(t.showColorPair(ToolState::ColorPair::Mask) && !t.pickedValues(true, img::ColorMode::Lab));
+        QVERIFY(t.showColorPair(ToolState::ColorPair::Pixels));
+        QTest::keyClick(&w, Qt::Key_Backspace, Qt::ControlModifier);
+        QVERIFY(shows(violet, 3));
+        // Edition › Remplir, avec l'arrière-plan
+        s->undo();
+        QTimer::singleShot(0, [] {
+            auto* d = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(d);
+            auto* contents = d->findChild<QComboBox*>();
+            contents->setCurrentIndex(contents->findText(QStringLiteral("Couleur d'arrière-plan")));
+            d->accept();
+        });
+        w.command(QStringLiteral("edit.fill"))->trigger();
+        keysBack();
+        QVERIFY(shows(violet, 3));
+        QTest::keyClick(&w, Qt::Key_D);
+        QVERIFY(!t.pickedValues(false, img::ColorMode::Lab) && !t.pickedValues(true, img::ColorMode::Lab));
+        // Les curseurs CMJN du panneau Couleur
+        convert(img::ColorMode::Cmyk);
+        auto* panel = w.findChild<ColorPanel*>();
+        QVERIFY(panel);
+        const auto mode = panel->mode();
+        panel->setMode(ColorPanel::CmykSliders);
+        const auto back = qScopeGuard([&] { panel->setMode(mode); });
+        const auto inks = panel->findChildren<QSpinBox*>();
+        QCOMPARE(inks.size(), 4);
+        for (int i = 0; i < 4; ++i) inks[i]->setValue(i == 0 ? 100 : 0);
+        QTest::keyClick(&w, Qt::Key_Backspace, Qt::AltModifier);
+        QVERIFY(shows({1, 0, 0, 0}, 4));
+        t.foreground = Qt::red; // une autre couleur
+        QVERIFY(!t.pickedValues(false, img::ColorMode::Cmyk));
+        t.resetColors();
+    }
+
     // Baguette sur un calque Lab ou CMJN 8 bits : la Tolérance se mesure sur les couches du document, strictement (PhotoCraft
     // #11785). Dix gris de 40 px à partir de x = 100 (100, 105, … 145), ou les encres mesurées sur Photoshop.
     void wandMeasuresDocumentChannels()
@@ -33464,6 +33563,7 @@ private slots:
             QCOMPARE(reach(*other, 32), 380);
         }
     }
+
     // Diffusion s'ouvre avec la case Aperçu du dernier OK ; Annuler ne la retient pas (PhotoCraft #29475)
     void diffusePreview()
     {

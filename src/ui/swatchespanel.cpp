@@ -720,7 +720,14 @@ void SwatchesPanel::use(Pick p, bool background)
     if (!tools_ || p.index < 0) return;
     const img::SwatchEntry& e = SwatchStore::instance().groups()[static_cast<size_t>(p.group)].entries[static_cast<size_t>(p.index)];
     if (!e.colorOf()) return;
-    (background ? tools_->background : tools_->foreground) = SwatchStore::display(e);
+    const QColor shown = SwatchStore::display(e);
+    (background ? tools_->background : tools_->foreground) = shown;
+    auto& pick = tools_->picks[background ? 1 : 0];
+    pick.reset();
+    using Model = img::SwatchColor::Model;
+    if (const img::SwatchColor& c = *e.colorOf(); e.paint != img::SwatchPaint::Color) return void(emit changed()); // une teinte n'est pas cette couleur
+    else if (c.model == Model::Cmyk) pick = ToolState::PickedValues{shown, img::ColorMode::Cmyk, c.v};
+    else if (c.model == Model::Lab) pick = ToolState::PickedValues{shown, img::ColorMode::Lab, {c.v[0] / 100, (c.v[1] + 128) / 255, (c.v[2] + 128) / 255}};
     emit changed();
 }
 
