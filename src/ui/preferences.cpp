@@ -448,8 +448,9 @@ Preferences Preferences::load()
     p.gridColor = s.value(QStringLiteral("prefs/gridColor"), p.gridColor).value<QColor>();
     p.gridStyle = std::clamp(s.value(QStringLiteral("prefs/gridStyle"), p.gridStyle).toInt(), 0, 2);
     p.gridEvery = std::clamp(s.value(QStringLiteral("prefs/gridEvery"), p.gridEvery).toDouble(), 0.001, 100000.0);
-    p.canvasBorder = std::clamp(s.value(QStringLiteral("prefs/canvasBorder"), p.canvasBorder).toInt(), 0, 2);
     for (int i = 0; i < 4; ++i) {
+        // La première garde la clé de la seule bordure d'avant
+        p.canvasBorder[static_cast<size_t>(i)] = std::clamp(s.value(QStringLiteral("prefs/canvasBorder") + (i ? QString::number(i) : QString()), p.canvasBorder[static_cast<size_t>(i)]).toInt(), 0, 2);
         p.pasteboard[static_cast<size_t>(i)] = std::clamp(s.value(QStringLiteral("prefs/pasteboard%1").arg(i), p.pasteboard[static_cast<size_t>(i)]).toInt(), 0, 5);
         const QColor custom(s.value(QStringLiteral("prefs/pasteboardCustom%1").arg(i)).toString());
         if (custom.isValid()) p.pasteboardCustom[static_cast<size_t>(i)] = custom;
@@ -614,8 +615,8 @@ void Preferences::save() const
     s.setValue(QStringLiteral("prefs/screenResolution"), screenResolution);
     s.setValue(QStringLiteral("prefs/printResolutionPerCm"), printResolutionPerCm);
     s.setValue(QStringLiteral("prefs/screenResolutionPerCm"), screenResolutionPerCm);
-    s.setValue(QStringLiteral("prefs/canvasBorder"), canvasBorder);
     for (int i = 0; i < 4; ++i) {
+        s.setValue(QStringLiteral("prefs/canvasBorder") + (i ? QString::number(i) : QString()), canvasBorder[static_cast<size_t>(i)]);
         s.setValue(QStringLiteral("prefs/pasteboard%1").arg(i), pasteboard[static_cast<size_t>(i)]);
         s.setValue(QStringLiteral("prefs/pasteboardCustom%1").arg(i), pasteboardCustom[static_cast<size_t>(i)].name());
     }
@@ -889,33 +890,47 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     auto* languageNote = new QLabel(QCoreApplication::translate("Preferences", "Les changements prendront effet au prochain lancement d'Imagine."));
     languageNote->setWordWrap(true);
     look->addRow(QString(), languageNote);
-    // Zone de travail : la couleur du mode d'écran standard ; choisir une couleur passe à « Personnalisée » (PhotoCraft #25946)
-    auto* canvasColor = new QComboBox;
-    canvasColor->setObjectName(QStringLiteral("prefsCanvasColor"));
-    canvasColor->addItems({QCoreApplication::translate("Preferences", "Par défaut"), QCoreApplication::translate("Preferences", "Noir"), QCoreApplication::translate("Preferences", "Gris foncé"),
-                           QCoreApplication::translate("Preferences", "Gris moyen"), QCoreApplication::translate("Preferences", "Gris clair"), QCoreApplication::translate("Preferences", "Personnalisée")});
-    canvasColor->insertSeparator(6);
-    canvasColor->addItem(QCoreApplication::translate("Preferences", "Choisir une couleur personnalisée…"));
-    canvasColor->setCurrentIndex(prefs.pasteboard[0]);
-    QObject::connect(canvasColor, &QComboBox::activated, &dlg, [&prefs, &dlg, canvasColor](int i) {
-        if (i > 6) {
-            const QColor c = ColorPickerDialog::getColor(prefs.pasteboardCustom[0], &dlg, QCoreApplication::translate("Preferences", "Sélecteur de couleurs (couleur de la zone de travail)"));
-            if (c.isValid()) {
-                prefs.pasteboardCustom[0] = c;
-                prefs.pasteboard[0] = 5;
-            }
-            canvasColor->setCurrentIndex(prefs.pasteboard[0]);
-        } else prefs.pasteboard[0] = i;
-    });
-    look->addRow(QCoreApplication::translate("Preferences", "Couleur de la zone de travail :"), canvasColor);
-    canvasColor->setToolTip(QCoreApplication::translate("Preferences", "Couleur autour du document en mode d'écran standard."));
-    auto* canvasBorder = new QComboBox;
-    canvasBorder->setObjectName(QStringLiteral("prefsCanvasBorder"));
-    canvasBorder->addItems({QCoreApplication::translate("Preferences", "Ombre portée"), QCoreApplication::translate("Preferences", "Ligne"), QCoreApplication::translate("Preferences", "Sans")});
-    canvasBorder->setCurrentIndex(prefs.canvasBorder);
-    canvasBorder->setToolTip(QCoreApplication::translate("Preferences", "Ce qui sépare le document de la zone qui l'entoure."));
-    QObject::connect(canvasBorder, &QComboBox::currentIndexChanged, &dlg, [&prefs](int i) { prefs.canvasBorder = i; });
-    look->addRow(QCoreApplication::translate("Preferences", "Bordure :"), canvasBorder);
+    // Zone de travail : Couleur et Bordure de chaque mode d'écran, et des documents à plans de travail (PhotoCraft #25948) ;
+    // choisir une couleur passe à « Personnalisée » (#25946)
+    auto* canvasGrid = new QGridLayout;
+    canvasGrid->addWidget(new QLabel(QCoreApplication::translate("Preferences", "Couleur")), 0, 1);
+    canvasGrid->addWidget(new QLabel(QCoreApplication::translate("Preferences", "Bordure")), 0, 2);
+    const std::array<QString, 4> screens{QCoreApplication::translate("Preferences", "Mode d'affichage standard"), QCoreApplication::translate("Preferences", "Mode plein écran avec barre de menus"),
+                                         QCoreApplication::translate("Preferences", "Mode plein écran"), QCoreApplication::translate("Preferences", "Plans de travail")};
+    for (int row = 0; row < 4; ++row) {
+        const auto slot = static_cast<size_t>(row);
+        const QString suffix = row ? QString::number(row) : QString();
+        canvasGrid->addWidget(new QLabel(screens[slot]), row + 1, 0);
+        auto* canvasColor = new QComboBox;
+        canvasColor->setObjectName(QStringLiteral("prefsCanvasColor") + suffix);
+        canvasColor->setAccessibleName(screens[slot] + QLatin1Char(' ') + QCoreApplication::translate("Preferences", "Couleur"));
+        canvasColor->addItems({QCoreApplication::translate("Preferences", "Par défaut"), QCoreApplication::translate("Preferences", "Noir"), QCoreApplication::translate("Preferences", "Gris foncé"),
+                               QCoreApplication::translate("Preferences", "Gris moyen"), QCoreApplication::translate("Preferences", "Gris clair"), QCoreApplication::translate("Preferences", "Personnalisée")});
+        canvasColor->insertSeparator(6);
+        canvasColor->addItem(QCoreApplication::translate("Preferences", "Choisir une couleur personnalisée…"));
+        canvasColor->setCurrentIndex(prefs.pasteboard[slot]);
+        QObject::connect(canvasColor, &QComboBox::activated, &dlg, [&prefs, &dlg, canvasColor, slot](int i) {
+            if (i > 6) {
+                const QColor c = ColorPickerDialog::getColor(prefs.pasteboardCustom[slot], &dlg, QCoreApplication::translate("Preferences", "Sélecteur de couleurs (couleur de la zone de travail)"));
+                if (c.isValid()) {
+                    prefs.pasteboardCustom[slot] = c;
+                    prefs.pasteboard[slot] = 5;
+                }
+                canvasColor->setCurrentIndex(prefs.pasteboard[slot]);
+            } else prefs.pasteboard[slot] = i;
+        });
+        canvasColor->setToolTip(QCoreApplication::translate("Preferences", "Couleur autour du document."));
+        canvasGrid->addWidget(canvasColor, row + 1, 1);
+        auto* canvasBorder = new QComboBox;
+        canvasBorder->setObjectName(QStringLiteral("prefsCanvasBorder") + suffix);
+        canvasBorder->setAccessibleName(screens[slot] + QLatin1Char(' ') + QCoreApplication::translate("Preferences", "Bordure"));
+        canvasBorder->addItems({QCoreApplication::translate("Preferences", "Ombre portée"), QCoreApplication::translate("Preferences", "Ligne"), QCoreApplication::translate("Preferences", "Sans")});
+        canvasBorder->setCurrentIndex(prefs.canvasBorder[slot]);
+        canvasBorder->setToolTip(QCoreApplication::translate("Preferences", "Ce qui sépare le document de la zone qui l'entoure."));
+        QObject::connect(canvasBorder, &QComboBox::currentIndexChanged, &dlg, [&prefs, slot](int i) { prefs.canvasBorder[slot] = i; });
+        canvasGrid->addWidget(canvasBorder, row + 1, 2);
+    }
+    look->addRow(QCoreApplication::translate("Preferences", "Zone de travail :"), canvasGrid);
     language->setToolTip(QCoreApplication::translate("Preferences", "Langue des menus, des panneaux et des boîtes de dialogue."));
     auto* homeRecent = check(QCoreApplication::translate("Preferences", "Afficher les fichiers récents sur l'écran d'accueil"), prefs.showHomeRecentFiles);
     homeRecent->setObjectName(QStringLiteral("prefsShowHomeRecentFiles"));

@@ -271,8 +271,10 @@ void CanvasWidget::paintArtboards(QPainter& p)
         const QRectF r = onScreen(*this, preview ? boardDrag_.preview : pixels(l.artboard->rect));
         if (i == chosen) selected = r;
         p.setBrush(Qt::NoBrush);
-        p.setPen(QPen(i == chosen ? accent : QColor(110, 110, 110), 1));
-        p.drawRect(r.adjusted(-0.5, -0.5, 0.5, 0.5));
+        if (i == chosen || border_ != Border::None) { // Préférences › Interface › Plans de travail : la bordure (PhotoCraft #25948)
+            p.setPen(QPen(i == chosen ? accent : QColor(110, 110, 110), 1));
+            p.drawRect(r.adjusted(-0.5, -0.5, 0.5, 0.5));
+        }
         if (!extras_.artboardNames) continue;
         p.setPen(boardNameInk(pasteboard_, i == chosen));
         p.drawText(r.topLeft() - QPointF(0, 5), QString::fromStdString(l.name));

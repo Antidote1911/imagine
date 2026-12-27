@@ -66626,6 +66626,12 @@ private slots:
                 auto* border = dlg->findChild<QComboBox*>(QStringLiteral("prefsCanvasBorder"));
                 QVERIFY(border && border->count() == 3 && border->currentIndex() == 0);
                 border->setCurrentIndex(1);
+                auto* boards = dlg->findChild<QComboBox*>(QStringLiteral("prefsCanvasBorder3"));
+                auto* boardColor = dlg->findChild<QComboBox*>(QStringLiteral("prefsCanvasColor3"));
+                QVERIFY(boards && boardColor && boards->currentIndex() == 1);
+                boards->setCurrentIndex(0);
+                boardColor->setCurrentIndex(2);
+                emit boardColor->activated(2);
                 auto* large = dlg->findChild<QCheckBox*>(QStringLiteral("prefsLargeTabs"));
                 large->setChecked(true);
                 auto* copy = dlg->findChild<QCheckBox*>(QStringLiteral("prefsDoNotAppendCopy"));
@@ -66649,7 +66655,8 @@ private slots:
             QCOMPARE(warnings, 1);
             QVERIFY(look.largeTabs && look.doNotAppendCopy);
             QCOMPARE(look.pasteboard[0], 1);
-            QCOMPARE(look.canvasBorder, 1);
+            QCOMPARE(look.canvasBorder, (std::array<int, 4>{1, 0, 2, 0})); // une par mode d'écran, et les plans de travail (PhotoCraft #25948)
+            QCOMPARE(look.pasteboard, (std::array<int, 4>{1, 0, 1, 2}));
         }
         // Réinitialiser toutes les boîtes d'avertissement : après confirmation, les « Ne plus afficher » sont oubliés
         QSettings().setValue(QStringLiteral("symmetry/skipUnsupportedTool"), true);
@@ -81588,12 +81595,12 @@ private slots:
         const QString key = QStringLiteral("prefs/canvasBorder");
         const auto restore = qScopeGuard([&] { QSettings().remove(key); });
         QSettings().setValue(key, 7); // hors des choix : sans bordure
-        QCOMPARE(Preferences::load().canvasBorder, 2);
+        QCOMPARE(Preferences::load().canvasBorder[0], 2);
         for (const int choice : {0, 1, 2}) {
             Preferences p = Preferences::load();
-            p.canvasBorder = choice;
+            p.canvasBorder[0] = choice;
             p.save();
-            QCOMPARE(Preferences::load().canvasBorder, choice);
+            QCOMPARE(Preferences::load().canvasBorder[0], choice);
             MainWindow w;
             w.resize(1000, 700);
             w.show();
@@ -81618,6 +81625,28 @@ private slots:
             QCOMPARE(sides[1].first == board, choice == 2);
             QVERIFY(pixel({120, 45}, 1, 0) == board || choice == 0);
         }
+    }
+
+    // La bordure est celle du mode d'écran affiché (PhotoCraft #25948)
+    void canvasBorderPerScreen()
+    {
+        const Preferences saved = Preferences::load();
+        const auto restore = qScopeGuard([saved] { saved.save(); });
+        Preferences p = saved;
+        p.canvasBorder = {1, 2, 0, 1};
+        p.save();
+        QCOMPARE(Preferences::load().canvasBorder, p.canvasBorder);
+        MainWindow w;
+        w.resize(1000, 700);
+        w.show();
+        CanvasWidget* c = w.newDocument(120, 90, true);
+        QVERIFY(!c->showsShadow()); // ligne
+        QSettings().setValue(QStringLiteral("dialogs/fullScreenSkip"), true); // sans l'annonce
+        const auto notice = qScopeGuard([] { QSettings().remove(QStringLiteral("dialogs/fullScreenSkip")); });
+        w.command(QStringLiteral("view.screenMode.fullScreen"))->trigger();
+        QVERIFY(c->showsShadow());
+        w.command(QStringLiteral("view.screenMode.standard"))->trigger();
+        QVERIFY(!c->showsShadow());
     }
 
     // Double flèche en tête d'une colonne : ses groupes deviennent des icônes, et retour ; un panneau flottant lâché sur
