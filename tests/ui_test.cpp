@@ -47787,6 +47787,28 @@ private slots:
             QCOMPARE(loaded->pointCurveRed.size(), size_t(3));
             QCOMPARE(ignored, QStringList{QStringLiteral("VignetteAmount")});
             QVERIFY(!loadCameraRawXmp("pas du xml", img::CameraRaw{}, nullptr, nullptr));
+            // Un réglage sans équivalent n'est signalé que s'il change l'image (PhotoCraft #28641, #28623)
+            const auto named = [](const char* attributes) {
+                QStringList out;
+                const QByteArray xmp = "<x:xmpmeta xmlns:x=\"adobe:ns:meta/\"><rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">"
+                                       "<rdf:Description xmlns:crs=\"http://ns.adobe.com/camera-raw-settings/1.0/\" crs:Exposure2012=\"+1.00\" " + QByteArray(attributes) +
+                                       "/></rdf:RDF></x:xmpmeta>";
+                return loadCameraRawXmp(xmp, img::CameraRaw{}, &out, nullptr) ? out.join(QLatin1Char(' ')) : QStringLiteral("illisible");
+            };
+            for (const char* quiet : {R"(crs:Glow="0" crs:GlowRange="50" crs:GlowSpread="50" crs:ColorNoiseReductionSmoothness="50")",
+                                      R"(crs:ColorNoiseReduction="25" crs:ColorNoiseReductionSmoothness="50")",
+                                      R"(crs:GlowWarmth="+20" crs:GlowStyle="2" crs:GlowDirection="90" crs:GlowSoftness="70")",
+                                      R"(crs:ColorNoiseReductionSmoothness="80" crs:ColorNoiseReduction="0")", R"(crs:CurveRefineSaturation="100")"})
+                QCOMPARE(named(quiet), QString());
+            for (const auto& [attributes, names] : {std::pair{R"(crs:Glow="30" crs:GlowRange="50" crs:GlowSpread="80")", "Glow GlowRange GlowSpread"},
+                                                    {R"(crs:GlowRange="80" crs:Glow="unreadable")", "Glow GlowRange"},
+                                                    {R"(crs:Glow="0" crs:GlowUnknown="1")", "GlowUnknown"},
+                                                    {R"(crs:Glow="0" crs:GlowRange="wide")", "GlowRange"},
+                                                    {R"(crs:ColorNoiseReduction="0" crs:ColorNoiseReductionSmoothness="soft")", "ColorNoiseReductionSmoothness"},
+                                                    {R"(crs:ColorNoiseReductionSmoothness="80" crs:ColorNoiseReduction="25")", "ColorNoiseReductionSmoothness"},
+                                                    {R"(crs:ColorNoiseReductionSmoothness="0" crs:ColorNoiseReduction="25")", "ColorNoiseReductionSmoothness"},
+                                                    {R"(crs:CurveRefineSaturation="0")", "CurveRefineSaturation"}})
+                QCOMPARE(named(attributes), QString::fromLatin1(names));
             // Auto règle le panneau Lumière
             d->resetToDefault();
             d->findChild<QPushButton*>(QStringLiteral("crAuto"))->click();

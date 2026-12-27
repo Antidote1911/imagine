@@ -713,6 +713,9 @@ QString crSigned(float v, int decimals)
 bool neutralSetting(const QString& name, const QString& value)
 {
     const QString v = value.trimmed();
+    // Neutres à cette seule valeur : 0 y change l'image (PhotoCraft #28641, #28623)
+    if (name == QLatin1String("ColorNoiseReductionSmoothness")) return crNumber(v) == 50.0f;
+    if (name == QLatin1String("CurveRefineSaturation")) return crNumber(v) == 100.0f;
     if (v.compare(QLatin1String("false"), Qt::CaseInsensitive) == 0 || crNumber(v) == 0.0f) return true;
     if (name == QLatin1String("GrainSeed")) return true;
     if (name == QLatin1String("VignetteMidpoint")) return crNumber(v) == 50.0f;
@@ -829,6 +832,18 @@ std::optional<img::CameraRaw> loadCameraRawXmp(const QByteArray& bytes, const im
         if (holds("ColorGrade")) next.gradeBlending = 50;
         else if (holds("SplitToning")) next.gradeBlending = 100;
     }
+    // Les réglages d'un effet éteint ne changent rien, quel que soit leur nombre : ceux de Glow quand Glow est nul ou absent, le
+    // lissage du bruit de couleur quand sa réduction est nulle. Une valeur illisible reste signalée (PhotoCraft #28641)
+    const auto numberOf = [&](const QString& name) {
+        const auto it = entries.find(name);
+        const auto* text = it == entries.end() ? nullptr : std::get_if<QString>(&it->second);
+        return text ? crNumber(*text) : std::nullopt;
+    };
+    const bool glowOff = !entries.contains(QStringLiteral("Glow")) || numberOf(QStringLiteral("Glow")) == 0.0f;
+    static const QStringList kGlowParts{"GlowRange", "GlowSpread", "GlowWarmth", "GlowStyle", "GlowDirection", "GlowSoftness"};
+    skipped.removeIf([&](const QString& name) {
+        return numberOf(name) && (name == QLatin1String("ColorNoiseReductionSmoothness") ? next.noiseColor == 0 : glowOff && kGlowParts.contains(name));
+    });
     if (crop) {
         *crop = {};
         const auto textOf = [&](const char* key) {
