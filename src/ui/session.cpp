@@ -59,6 +59,7 @@
 #include <map>
 #include <optional>
 #include <tuple>
+#include <vector>
 
 #include "actionrecorder.h"
 #include "core/copyfile.h"
@@ -3839,10 +3840,35 @@ bool Session::magicWand(QPoint at, int sampleSize, int tolerance, bool contiguou
 {
     if (!docRect().contains(at)) return false;
     const img::Layer* layer = doc_.activeLayer();
-    QImage sample(doc_.width(), doc_.height(), QImage::Format_RGBA8888_Premultiplied);
-    sample.fill(Qt::transparent);
     // Comme dans Photoshop : le calque actif (un groupe n'a pas de pixels : l'image fusionnée), ou tous les calques
     const bool merged = allLayers || !layer || layer->group;
+    const bool within = doc_.hasSelection() && (op == img::Mask::Op::Subtract || op == img::Mask::Op::Intersect);
+    const auto finish = [&](const img::Mask& region) {
+        if (region.empty() && op != img::Mask::Op::Intersect && op != img::Mask::Op::Replace) return false;
+        combineSelection(region, op, tr("Baguette magique"));
+        return true;
+    };
+    // Calque Lab ou CMJN 8 bits : la Tolérance se mesure sur les couches du document (PhotoCraft #11785)
+    const std::shared_ptr<const img::DocumentColor> own = merged || alphaTarget() >= 0 ? nullptr : layer->pixels.color();
+    if (own && own->format == doc_.color.format && own->format.sample == img::SampleType::U8 &&
+        (own->format.mode == img::ColorMode::Lab || own->format.mode == img::ColorMode::Cmyk)) {
+        const auto n = static_cast<size_t>(own->format.channels());
+        const int w = doc_.width();
+        std::vector<uint8_t> levels(static_cast<size_t>(w) * doc_.height() * n);
+        constexpr int kBand = 64;
+        img::parallelFor(static_cast<size_t>((doc_.height() + kBand - 1) / kBand), [&](size_t i) {
+            const int y = static_cast<int>(i) * kBand;
+            const img::Rect r{-layer->x, y - layer->y, w, std::min(kBand, doc_.height() - y)};
+            std::vector<float> px(static_cast<size_t>(w) * r.h * n);
+            img::readNative(layer->pixels, *own, r, px.data());
+            uint8_t* out = &levels[static_cast<size_t>(y) * w * n];
+            for (const float v : px) *out++ = static_cast<uint8_t>(std::clamp(v, 0.f, 1.f) * 255 + 0.5f);
+        });
+        return finish(img::wandRegionStored(levels.data(), static_cast<int>(n), w, doc_.height(), at.x(), at.y(), sampleSize, colorTarget(), tolerance,
+                                            contiguous, antialias, within ? &doc_.selection() : nullptr));
+    }
+    QImage sample(doc_.width(), doc_.height(), QImage::Format_RGBA8888_Premultiplied);
+    sample.fill(Qt::transparent);
     if (merged) doc_.composite(doc_.bounds(), sample.bits(), sample.bytesPerLine());
     else layer->pixels.readRect(doc_.bounds().translated(-layer->x, -layer->y), sample.bits(), sample.bytesPerLine());
     // Une seule couche RVB ciblée : la baguette compare cette composante, alpha gardé (PhotoCraft b040a945d8)
@@ -3856,16 +3882,12 @@ bool Session::magicWand(QPoint at, int sampleSize, int tolerance, bool contiguou
     }
     uint8_t reference[4];
     img::averageSample(sample.constBits(), sample.width(), sample.height(), sample.bytesPerLine(), at.x(), at.y(), sampleSize, reference);
-    const bool within = doc_.hasSelection() && (op == img::Mask::Op::Subtract || op == img::Mask::Op::Intersect);
     // RVB 8 et 16 bits et Couleurs indexées, toutes les couches ciblées : des écarts opposés entre couches comptent aussi
     const bool paired = (doc_.color.format.mode == img::ColorMode::Rgb || doc_.color.format.mode == img::ColorMode::Indexed) &&
                         doc_.color.format.sample != img::SampleType::F32 && (alphaTarget() >= 0 || allColorsTargeted());
-    const img::Mask region = img::wandRegion(sample.constBits(), sample.width(), sample.height(), sample.bytesPerLine(), at.x(), at.y(), tolerance,
-                                             contiguous, antialias, sampleSize > 1 ? reference : nullptr, within ? &doc_.selection() : nullptr,
-                                             paired ? img::WandDistance::HalvedPairsVisible : img::WandDistance::LargestChannel, !merged);
-    if (region.empty() && op != img::Mask::Op::Intersect && op != img::Mask::Op::Replace) return false;
-    combineSelection(region, op, tr("Baguette magique"));
-    return true;
+    return finish(img::wandRegion(sample.constBits(), sample.width(), sample.height(), sample.bytesPerLine(), at.x(), at.y(), tolerance, contiguous,
+                                  antialias, sampleSize > 1 ? reference : nullptr, within ? &doc_.selection() : nullptr,
+                                  paired ? img::WandDistance::HalvedPairsVisible : img::WandDistance::LargestChannel, !merged));
 }
 
 // Pixels lus par les sélections intelligentes : le calque actif, ou l'image fusionnée (« Échantillonner tous les

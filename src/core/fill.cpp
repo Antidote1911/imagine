@@ -836,6 +836,49 @@ Mask wandRegion(const uint8_t* rgba, int w, int h, std::ptrdiff_t stride, int se
     return regionBy(w, h, seedX, seedY, tolerance, contiguous, antialias, far, fringe, inside);
 }
 
+Mask wandRegionStored(const uint8_t* levels, int channels, int w, int h, int seedX, int seedY, int sampleSize, unsigned colors, int tolerance,
+                      bool contiguous, bool antialias, const Mask* within)
+{
+    if (w <= 0 || h <= 0 || seedX < 0 || seedY < 0 || seedX >= w || seedY >= h || channels < 2 || channels > 5) return Mask(w, h);
+    const int alpha = channels - 1;
+    const auto at = [&](int x, int y) { return levels + (static_cast<size_t>(y) * w + x) * channels; };
+    const uint8_t* seed = at(seedX, seedY);
+    std::array<int, 5> target{};
+    std::copy_n(seed, channels, target.begin());
+    if (sampleSize > 1) {
+        // Moyenne pesée par l'alpha : le vide ne la tire pas ; l'opacité reste celle du pixel cliqué
+        const int r = sampleSize / 2;
+        std::array<uint64_t, 5> sum{};
+        uint64_t weight = 0;
+        for (int y = std::max(0, seedY - r); y <= std::min(h - 1, seedY + r); ++y)
+            for (int x = std::max(0, seedX - r); x <= std::min(w - 1, seedX + r); ++x) {
+                const uint8_t* p = at(x, y);
+                for (int c = 0; c < alpha; ++c) sum[static_cast<size_t>(c)] += uint64_t(p[c]) * p[alpha];
+                weight += p[alpha];
+            }
+        for (int c = 0; weight && c < alpha; ++c) target[static_cast<size_t>(c)] = static_cast<int>((sum[static_cast<size_t>(c)] + weight / 2) / weight);
+    }
+    const int most = std::clamp(tolerance - 1, 0, 255);
+    const auto colour = [&](const uint8_t* p) {
+        int d = 0;
+        for (int c = 0; c < alpha; ++c)
+            if (colors >> c & 1) d = std::max(d, std::abs(p[c] - target[static_cast<size_t>(c)]));
+        return d;
+    };
+    const auto far = [&](int x, int y) {
+        const uint8_t* p = at(x, y);
+        if (!p[alpha] || !target[static_cast<size_t>(alpha)]) return (p[alpha] != 0) != (target[static_cast<size_t>(alpha)] != 0) ? 256 : 0; // 256 : hors région
+        return colour(p);
+    };
+    const auto fringe = [&](int x, int y) {
+        const uint8_t* p = at(x, y);
+        return fringeCoverage(colour(p) - most, p[alpha] && target[static_cast<size_t>(alpha)] ? 255 : 0);
+    };
+    if (far(seedX, seedY) > most || (contiguous && within && within->at(seedX, seedY) < 128)) return Mask(w, h);
+    const auto inside = [&](int x, int y) { return !contiguous || !within || within->at(x, y) >= 128; };
+    return regionBy(w, h, seedX, seedY, most, contiguous, antialias, far, fringe, inside);
+}
+
 void magicEraserFringe(const uint8_t* rgba, int w, int h, std::ptrdiff_t stride, int seedX, int seedY, int tolerance, Mask& region)
 {
     if (w <= 0 || h <= 0 || seedX < 0 || seedY < 0 || seedX >= w || seedY >= h) return;

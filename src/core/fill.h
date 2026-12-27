@@ -99,6 +99,12 @@ enum class WandDistance : uint8_t { LargestChannel, Spread, HalvedPairs, HalvedP
 Mask wandRegion(const uint8_t* rgba, int w, int h, std::ptrdiff_t stride, int seedX, int seedY, int tolerance, bool contiguous, bool antialias,
                 const uint8_t* reference = nullptr, const Mask* within = nullptr, WandDistance distance = WandDistance::LargestChannel,
                 bool anyOpacity = false);
+// Baguette magique sur un calque Lab ou CMJN 8 bits (PhotoCraft #11785, mesuré) : la plus grande différence d'une couche du
+// document, strictement sous la tolérance (0 et 1 : la même couleur). levels : channels octets par pixel, l'alpha en dernier,
+// couleurs droites ; colors : les couches comparées (bit 0 : la première) ; sampleSize : côté du carré moyenné dans ces couches.
+// L'opacité compte comme avec anyOpacity.
+Mask wandRegionStored(const uint8_t* levels, int channels, int w, int h, int seedX, int seedY, int sampleSize, unsigned colors, int tolerance,
+                      bool contiguous, bool antialias, const Mask* within = nullptr);
 // Lissage de la Gomme magique en RVB 8 bits (PhotoCraft #11996) : la région (sans lissage) garde ses pixels ; chaque
 // pixel hors région voisin (8 voisins) d'un pixel de la région est pris en partie, d'après son écart à la couleur cliquée
 void magicEraserFringe(const uint8_t* rgba, int w, int h, std::ptrdiff_t stride, int seedX, int seedY, int tolerance, Mask& region);

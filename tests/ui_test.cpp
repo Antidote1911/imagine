@@ -33402,6 +33402,68 @@ private slots:
             QCOMPARE(typed("filter.blur.motionBlur", 0, QString::number(angle), keys[2]), double(want));
     }
 
+    // Baguette sur un calque Lab ou CMJN 8 bits : la Tolérance se mesure sur les couches du document, strictement (PhotoCraft
+    // #11785). Dix gris de 40 px à partir de x = 100 (100, 105, … 145), ou les encres mesurées sur Photoshop.
+    void wandMeasuresDocumentChannels()
+    {
+        const std::array<std::array<int, 4>, 10> inks{{{111, 138, 139, 169}, {114, 141, 143, 176}, {117, 144, 145, 182}, {121, 148, 149, 188}, {124, 150, 152, 194},
+                                                       {127, 154, 155, 200}, {131, 158, 158, 206}, {135, 161, 161, 210}, {139, 164, 164, 215}, {143, 167, 167, 220}}};
+        const auto ramp = [&](img::ColorMode mode, img::SampleType sample, bool exactInks = false) {
+            img::Document d(500, 8);
+            d.addLayer("Fond");
+            for (int k = 0; k < 10; ++k) {
+                const auto v = static_cast<uint8_t>(100 + 5 * k);
+                d.layer(0).pixels.fillRect({100 + 40 * k, 0, 40, 8}, {v, v, v, 255});
+            }
+            if (sample != img::SampleType::U8) img::convertDepth(d, sample, false, "Fond", "Fusion");
+            if (mode != img::ColorMode::Rgb) img::convertMode(d, mode, false, "Fond");
+            for (int k = 0; exactInks && k < 10; ++k) {
+                std::vector<float> px;
+                for (int i = 0; i < 40 * 8; ++i) {
+                    for (const int v : inks[static_cast<size_t>(k)]) px.push_back(static_cast<float>(v) / 255);
+                    px.push_back(1);
+                }
+                img::writeNative(d.layer(0).pixels, *d.layer(0).pixels.color(), {100 + 40 * k, 0, 40, 8}, px.data());
+            }
+            return std::make_unique<Session>(std::move(d), QStringLiteral("Baguette"));
+        };
+        // Colonne qui suit la dernière prise, la première étant toujours x = 100
+        const auto reach = [](Session& s, int tolerance, int x = 105, int size = 1, bool contiguous = true, bool all = false) {
+            s.magicWand({x, 1}, size, tolerance, contiguous, false, all, img::Mask::Op::Replace);
+            const img::Rect r = s.doc().selection().bounds();
+            return r.empty() || r.x != 100 ? -1 : r.right();
+        };
+        using M = img::ColorMode;
+        using T = img::SampleType;
+        const auto lab = ramp(M::Lab, T::U8);
+        QCOMPARE(reach(*lab, 5), 140);
+        QCOMPARE(reach(*lab, 32), 380);
+        QCOMPARE(reach(*lab, 16), 220); // un pas de 16 niveaux de clarté : pas pris
+        QCOMPARE(reach(*lab, 0), 140);
+        QCOMPARE(reach(*lab, 1), 140);
+        QCOMPARE(reach(*lab, 32, 105, 1, false), 380);
+        QCOMPARE(reach(*lab, 5, 105, 1, true, true), 180); // tous les calques : l'image en RVB, comme avant
+        // Taille d'échantillonnage : la moyenne se fait dans ces mêmes couches
+        QCOMPARE(reach(*lab, 4, 139), 140);
+        QVERIFY(reach(*lab, 4, 139, 3) > 140);
+        // Seule la couche a visée : tous les gris s'y valent
+        lab->selectChannel(1, false);
+        QVERIFY(lab->magicWand({105, 1}, 1, 0, true, false, false, img::Mask::Op::Replace));
+        QCOMPARE(lab->doc().selection().bounds().right(), 500);
+
+        const auto cmyk = ramp(M::Cmyk, T::U8, true);
+        QCOMPARE(reach(*cmyk, 0), 140);
+        QCOMPARE(reach(*cmyk, 5), 140);
+        QCOMPARE(reach(*cmyk, 32), 340);
+        QCOMPARE(reach(*cmyk, 32, 105, 1, false), 340);
+
+        // RVB et gris à toute profondeur, Lab 16 bits : comme avant
+        for (const auto& [mode, sample] : {std::pair{M::Rgb, T::U8}, std::pair{M::Rgb, T::U16}, std::pair{M::Grayscale, T::U8}, std::pair{M::Lab, T::U16}}) {
+            const auto other = ramp(mode, sample);
+            QCOMPARE(reach(*other, 5), 180);
+            QCOMPARE(reach(*other, 32), 380);
+        }
+    }
     // Diffusion s'ouvre avec la case Aperçu du dernier OK ; Annuler ne la retient pas (PhotoCraft #29475)
     void diffusePreview()
     {
