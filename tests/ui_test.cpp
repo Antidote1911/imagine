@@ -24698,6 +24698,28 @@ private slots:
         QCOMPARE(original.csv(), before);
     }
 
+    // Une ligne sans médiane (document 32 bits, PhotoCraft #30397) se conserve et se relit
+    void measurementJournalWithoutMedian()
+    {
+        QTemporaryDir dir;
+        const auto path = dir.filePath(QStringLiteral("journal.json"));
+        img::Document doc(8, 8);
+        doc.color.format = {img::ColorMode::Rgb, img::SampleType::F32};
+        doc.addLayer("Fond");
+        img::MeasurementLog original;
+        QVERIFY(original.record(doc, "a", "08:00", {}, img::MeasureSource::Selection).empty());
+        QCOMPARE(std::get<std::string>(original.rows[0].values.at(img::DataPoint::GrayMedian)), std::string());
+        {
+            MeasurementLogPanel panel(&original, path);
+            panel.findChild<QCheckBox*>(QStringLiteral("measurementLogKeep"))->click();
+            QVERIFY(QFile::exists(path));
+        }
+        img::MeasurementLog next;
+        MeasurementLogPanel panel(&next, path);
+        QCOMPARE(panel.table()->rowCount(), 1);
+        QVERIFY(next.rows.size() == 1 && next.rows[0].values == original.rows[0].values);
+    }
+
     void measurementGray16()
     {
         QSettings().remove(QStringLiteral("analysis/dataPoints"));

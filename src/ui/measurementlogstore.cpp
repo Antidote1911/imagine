@@ -56,6 +56,9 @@ bool decode(img::DataPoint point, const QJsonValue& value, img::MeasureValue& ou
     } else if (point <= img::DataPoint::ScaleUnits) {
         if (!value.isString()) return false;
         out = value.toString().toStdString();
+    } else if (point == img::DataPoint::GrayMedian && value.isString()) {
+        if (!value.toString().isEmpty()) return false;
+        out = std::string(); // document 32 bits, sans médiane : la cellule est vide
     } else {
         if (!value.isDouble() || !std::isfinite(value.toDouble())) return false;
         out = value.toDouble();
