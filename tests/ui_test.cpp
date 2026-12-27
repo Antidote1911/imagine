@@ -19949,6 +19949,21 @@ private slots:
             QVERIFY(d.selection().empty());
             QCOMPARE(on("select.deselect"), -1);
             QVERIFY(on("layer.delete") >= 0);
+            // Rectangles, lassos, Sélection rapide et Pièce sans sélection : le menu du calque sur des pixels, « Tout
+            // sélectionner » sur l'arrière-plan et les autres calques (PhotoCraft #10835)
+            const int pixels = d.active();
+            QVERIFY(d.layer(pixels).hasPixels() && !d.layer(pixels).background);
+            for (const Tool t : {Tool::RectMarquee, Tool::EllipseMarquee, Tool::SingleRowMarquee, Tool::SingleColumnMarquee, Tool::Lasso, Tool::PolygonLasso,
+                                 Tool::MagneticLasso, Tool::QuickSelection, Tool::Patch}) {
+                w.setTool(t);
+                QVERIFY2(on("layer.delete") >= 0 && on("select.all") < 0, toolInfo(t).name);
+                d.layer(pixels).background = true;
+                const bool all = on("select.all") >= 0 && on("layer.delete") < 0;
+                d.layer(pixels).background = false;
+                QVERIFY2(all, toolInfo(t).name);
+            }
+            w.setTool(Tool::MagicWand);
+            QVERIFY(on("layer.delete") < 0);
         }
         // Outil Déplacement : les calques sous le pointeur, celui choisi devient actif
         w.setTool(Tool::Move);

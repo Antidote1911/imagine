@@ -19062,9 +19062,15 @@ std::vector<MainWindow::ContextItem> MainWindow::canvasContextItems(QPointF docP
     case Tool::Line: case Tool::EllipseShape: case Tool::Rectangle: case Tool::Triangle: case Tool::Polygon: case Tool::Star: return shapeContextItems(docPos);
     case Tool::RectMarquee: case Tool::EllipseMarquee: case Tool::SingleRowMarquee: case Tool::SingleColumnMarquee:
     case Tool::Lasso: case Tool::PolygonLasso: case Tool::MagneticLasso: case Tool::ObjectSelection: case Tool::QuickSelection:
-    case Tool::MagicWand: case Tool::SelectionBrush: case Tool::Type: case Tool::Count: {
-        // Texte hors d'un texte et Comptage : le menu du calque sans sélection (PhotoCraft #33357)
-        if (d.selection().empty() && (tool == Tool::Type || tool == Tool::Count)) {
+    case Tool::MagicWand: case Tool::SelectionBrush: case Tool::Type: case Tool::Count: case Tool::Patch: {
+        if (tool == Tool::Patch && !d.selection().empty()) return v;
+        // Texte hors d'un texte et Comptage : le menu du calque sans sélection (PhotoCraft #33357), et Sélection d'objet
+        // (#12866). Rectangles, lassos, Sélection rapide et Pièce : seulement sur un calque de pixels, l'arrière-plan et les
+        // autres calques gardent « Tout sélectionner » (#10835, #12935)
+        const img::Layer* one = d.activeLayer();
+        const bool pixels = one && one->hasPixels() && !one->background && !one->group && !one->text && !one->shape && !one->fill && !one->smart && !one->adjustment;
+        const bool overPixels = tools_.marquee() || tools_.lasso() || tool == Tool::MagneticLasso || tool == Tool::QuickSelection || tool == Tool::Patch;
+        if (d.selection().empty() && (tool == Tool::Type || tool == Tool::Count || tool == Tool::ObjectSelection || (overPixels && pixels))) {
             cmd("layer.layerStyle.blendingOptions");
             sep();
             cmd("layer.duplicate");
