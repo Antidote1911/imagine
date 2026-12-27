@@ -337,7 +337,7 @@ void MainWindow::replaceSmartContents(const QString& given)
 {
     Session* s = idleSession();
     const img::Layer* l = activeSmart(s);
-    if (!l) return;
+    if (!l || s->doc().selectedLayers().size() > 1) return; // un seul objet à la fois (PhotoCraft #31773)
     const QString path = given.isEmpty() ? QFileDialog::getOpenFileName(this, tr("Remplacer le fichier"), lastDir(), openFilters()) : given;
     if (path.isEmpty()) return;
     QString why;

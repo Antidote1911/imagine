@@ -16234,6 +16234,7 @@ void MainWindow::updateActions()
         commands_[QStringLiteral("file.export.renderVideo")]->setEnabled(
             s && std::ranges::any_of(s->doc().layers(), [](const img::Layer& l) { return !l.background; }));
         commands_[QStringLiteral("layer.rasterize.layer")]->setEnabled(active && (active->fill || active->vmask || active->text || active->smart));
+        commands_[QStringLiteral("layer.rasterize.layer")]->setText(s && s->doc().selectedLayers().size() > 1 ? tr("Calques") : tr("Calque")); // PhotoCraft #30597
         // Objets dynamiques : la plupart des commandes demandent un objet actif ; les objets liés, un objet lié
         const img::SmartObject* sm = active ? active->smart.get() : nullptr;
         const bool linked = sm && !sm->linkedPath.empty();
@@ -16266,9 +16267,12 @@ void MainWindow::updateActions()
             commands_[QStringLiteral("layer.smartFilter.clearSmartFilters")]->setEnabled(filtered);
         }
         for (const char* id : {"layer.smartObjects.newSmartObjectViaCopy", "layer.smartObjects.editContents", "layer.smartObjects.resetTransform",
-                               "layer.smartObjects.replaceContents",
                                "layer.smartObjects.convertToLayers", "layer.smartObjects.rasterize", "layer.rasterize.smartObject"})
             commands_[QLatin1String(id)]->setEnabled(sm);
+        commands_[QStringLiteral("layer.smartObjects.replaceContents")]->setEnabled(sm && s->doc().selectedLayers().size() == 1); // PhotoCraft #31773
+        // Un calque de réglage ou de filtre, seul, n'a rien à exporter (PhotoCraft #30550)
+        commands_[QStringLiteral("layer.quickExportAsPng")]->setEnabled(
+            s && !(active && (active->adjustment || active->filterLayer) && s->doc().selectedLayers().size() == 1));
         commands_[QStringLiteral("layer.smartObjects.relinkToFile")]->setEnabled(s && s->doc().selectedLayers().size() <= 1 && // un seul à rattacher (PhotoCraft #31763)
             (sm || (active && img::psd::cachedSmartSource(*active) == img::psd::SmartSource::Linked)));
         for (const char* id : {"layer.smartObjects.revealInFinder", "layer.smartObjects.updateModifiedContent"})

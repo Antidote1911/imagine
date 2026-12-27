@@ -18980,6 +18980,44 @@ private slots:
         QVERIFY(s.doc().layer(3).shape && s.doc().layer(2).name == "C");
     }
 
+    // Menus Calque : plusieurs calques choisis, un réglage seul, un filtre dynamique verrouillé
+    // (PhotoCraft #30597, #31773, #30550, #31333)
+    void layerMenuStates()
+    {
+        MainWindow w;
+        w.show();
+        Session* s = displaceScene(w).s;
+        const auto on = [&](const char* id) { return w.command(QLatin1String(id))->isEnabled(); };
+        const int object = s->doc().active();
+        QTRY_VERIFY(on("layer.smartObjects.replaceContents") && on("layer.quickExportAsPng"));
+        QCOMPARE(w.command(QStringLiteral("layer.rasterize.layer"))->text(), QStringLiteral("Calque"));
+        s->selectAllLayers();
+        QTRY_VERIFY(!on("layer.smartObjects.replaceContents"));
+        QCOMPARE(w.command(QStringLiteral("layer.rasterize.layer"))->text(), QStringLiteral("Calques"));
+        s->setActiveLayer(object);
+        img::SmartFilter blur;
+        blur.name = "Flou";
+        blur.command = "filter.blur.gaussianBlur";
+        s->editSmartFilters(object, QStringLiteral("Test"), [&](img::SmartObject& o) { o.filters.push_back(blur); return true; });
+        s->doc().layer(object).locks = img::LockAll;
+        bool opened = false;
+        QTimer::singleShot(100, &w, [&] {
+            if (QWidget* box = QApplication::activeModalWidget()) {
+                opened = true;
+                box->close();
+            }
+        });
+        w.editSmartFilter(object, 0);
+        QTest::qWait(150);
+        QVERIFY(!opened);
+        QVERIFY(w.statusBar()->currentMessage().contains(QStringLiteral("est verrouillé")));
+        s->doc().layer(object).locks = 0;
+        s->newAdjustmentLayer(img::Adjustment{.kind = img::Adjustment::Kind::Invert}, QStringLiteral("Négatif 1"), QStringLiteral("Négatif"));
+        QVERIFY(s->doc().activeLayer()->adjustment);
+        QTRY_VERIFY(!on("layer.quickExportAsPng"));
+        s->setUnsaved(false);
+    }
+
     // Menu du clic droit de la Sélection directe (PhotoCraft #13210, #25563) : un segment, un point montré, un point caché
     // et l'image vide
     void directSelectionPointRows()

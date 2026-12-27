@@ -478,6 +478,10 @@ void MainWindow::editSmartFilter(int layer, int index)
     if (!s || layer < 0 || layer >= s->doc().layerCount()) return;
     const img::Layer& l = s->doc().layer(layer);
     if (!l.smart || index < 0 || index >= static_cast<int>(l.smart->filters.size())) return;
+    if (l.allLocks() & img::LockAll) { // le sien ou celui de son groupe (PhotoCraft #31333)
+        statusBar()->showMessage(tr("Ce filtre dynamique ne peut pas être modifié : le calque « %1 » est verrouillé.").arg(QString::fromStdString(l.name)), 5000);
+        return;
+    }
     const img::SmartFilter f = l.smart->filters[static_cast<size_t>(index)];
     if (f.mockup) { // Paramètres de la maquette
         if (layer != s->doc().activeOrNone()) s->setActiveLayer(layer);

@@ -392,7 +392,6 @@ Layer/Layer Mask	Apply		layer.layerMask.apply
 Layer/Layer Mask	---		---
 Layer/Layer Mask	Enable Layer Mask		layer.layerMask.enabled
 Layer/Layer Mask	Link Layer Mask		layer.layerMask.linked
-Layer	Mask All Objects		layer.maskAllObjects
 Layer/Vector Mask	Reveal All		layer.vectorMask.revealAll
 Layer/Vector Mask	Hide All		layer.vectorMask.hideAll
 Layer/Vector Mask	Current Path		layer.vectorMask.currentPath
@@ -402,6 +401,7 @@ Layer/Vector Mask	---		---
 Layer/Vector Mask	Enable Vector Mask		layer.vectorMask.enabled
 Layer/Vector Mask	Link Vector Mask		layer.vectorMask.linked
 Layer	Create Clipping Mask	Ctrl+Alt+G	layer.createClippingMask
+Layer	Mask All Objects		layer.maskAllObjects
 Layer	---		---
 Layer/Smart Objects	Convert to Smart Object		layer.smartObjects.convertToSmartObject
 Layer/Smart Objects	New Smart Object via Copy		layer.smartObjects.newSmartObjectViaCopy
