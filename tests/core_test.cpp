@@ -32568,6 +32568,22 @@ static void testVideoLayers()
     CHECK(rasterizeVideo(f) && !f.activeLayer()->video && int(f.activeLayer()->pixelAt(3, 3).r) == 1 && !rasterizeVideo(f));
     f.setActive(0);
     CHECK(addVideoLayer(f, footage, "", "clip").empty() && f.active() == 1); // au-dessus du calque actif
+    // Un groupe actif, ouvert ou non : le métrage va au-dessus de lui ; un plan de travail le reçoit (PhotoCraft #31253)
+    for (const bool open : {true, false})
+        for (const bool board : {false, true}) {
+            if (board && !open) continue; // comme tout nouveau calque, au-dessus d'un plan de travail replié
+            Document g(16, 16);
+            g.addLayer("Fond");
+            const int at = g.addGroup("Groupe");
+            const uint64_t id = g.layer(at).uid;
+            g.layer(at).expanded = open;
+            if (board) g.layer(at).artboard = Artboard{.rect = {0, 0, 8, 8}};
+            g.setActive(at);
+            CHECK(addVideoLayer(g, footage, "", "clip").empty() && isVideo(*g.activeLayer()));
+            int group = 0;
+            while (g.layer(group).uid != id) ++group;
+            CHECK(g.parentOf(g.active()) == (board ? group : -1) && (board || g.active() > group));
+        }
 }
 
 // Le document entier entraîne toutes les images d'un calque vidéo, pas seulement celle qui est montrée (PhotoCraft #4956)
