@@ -757,9 +757,10 @@ void caretsAt(TextLayoutInfo::Line& l, const std::vector<Cell>& cells, bool rtl)
 }
 
 // Une ligne que Qt ne justifie pas comme PhotoCraft (#27105) : l'étire jusqu'à room par ses espaces entre deux mots, celles
-// qui suivent la dernière tabulation s'il y en a, sinon celles d'avant ; sans espace, par toutes ses lettres si letters le
-// permet. Rend la largeur obtenue , et pose les points d'insertion, sans origine.
-double stretchLine(TextLayoutInfo& info, TextLayoutInfo::Line& l, const std::vector<Cell>& cells, bool rtl, const std::vector<bool>& starts, double px, double room, bool letters)
+// qui suivent la dernière tabulation s'il y en a, sinon celles d'avant. tail, la dernière ligne de Tout justifier : seul
+// s'étire ce qui suit la dernière tabulation, par toutes ses espaces, insécables et collées à elle comprises, sinon par ses
+// lettres, de la première à la dernière ; une seule lettre reste en place (PhotoCraft 4ae7d1f797). Rend la largeur obtenue , et pose les points d'insertion, sans origine.
+double stretchLine(TextLayoutInfo& info, TextLayoutInfo::Line& l, const std::vector<Cell>& cells, bool rtl, const std::vector<bool>& starts, double px, double room, bool tail)
 {
     const auto count = static_cast<size_t>(l.end - l.start);
     const auto ch = [&](size_t i) { return info.text[l.start + static_cast<int>(i)]; };
@@ -782,17 +783,23 @@ double stretchLine(TextLayoutInfo& info, TextLayoutInfo::Line& l, const std::vec
     std::stable_sort(order.begin(), order.end(), [&](size_t a, size_t b) { return placed[a] < placed[b]; });
     size_t field = ink;
     while (field > first && ch(field - 1) != u'\t') --field;
+    const size_t start = field > first ? field : 0; // le champ après la dernière tabulation, ou toute la ligne
     while (ch(field).isSpace()) ++field; // celles collées à la tabulation ne sont pas entre deux mots
     std::vector<bool> grows(count);
     size_t n = 0;
-    for (const size_t from : {field, first})
-        for (size_t i = n ? ink : from; i < ink; ++i)
-            if (ch(i) == u' ') grows[i] = true, ++n;
+    if (tail) {
+        for (size_t i = start; i < ink; ++i)
+            if (ch(i) == u' ' || ch(i) == QChar::Nbsp) grows[i] = true, ++n;
+    } else {
+        for (const size_t from : {field, first})
+            for (size_t i = n ? ink : from; i < ink; ++i)
+                if (ch(i) == u' ') grows[i] = true, ++n;
+    }
     const double slack = room - (right - left);
-    if (!n && letters) {
+    if (!n && tail) {
         size_t end = 0; // la dernière à droite ne s'écarte de rien
         for (const size_t i : order)
-            if (i < ink && starts[i]) grows[i] = true, ++n, end = i;
+            if (i >= start && i < ink && starts[i] && cells[i].right > cells[i].left) grows[i] = true, ++n, end = i;
         if (n) grows[end] = false, --n;
     }
     double grown = 0;
@@ -1507,28 +1514,33 @@ static std::unique_ptr<TextLayoutInfo> layoutLines(const img::TextContent& t, co
                 size_t cells = info->glyphs.size();
                 while (cells > firstCell && para[info->glyphs[cells - 1].start - offset].isSpace()) --cells;
                 const double extent = (cells > firstCell ? info->glyphs[cells - 1].cell.bottom() : t.box ? lead : y) + hyphenLength;
-                // Colonne justifiée : les espaces entre les mots, celles d'après la dernière tabulation s'il y en a ; sans espace, les
-                // lettres d'une dernière ligne justifiée elle aussi (PhotoCraft #27105)
+                // Colonne justifiée : les espaces entre les mots, celles d'après la dernière tabulation s'il y en a (PhotoCraft
+                // #27105) ; la dernière, justifiée elle aussi, n'étire que ce champ, comme stretchLine
                 if (const double slack = room - extent; justified && slack > 0 && cells > firstCell && (!last || ps.justify == img::TextContent::Justify::All)) {
-                    const auto space = [&](size_t g) { return para[info->glyphs[g].start - offset] == QLatin1Char(' '); };
+                    const auto space = [&](size_t g) {
+                        const QChar c = para[info->glyphs[g].start - offset];
+                        return c == QLatin1Char(' ') || (last && c == QChar::Nbsp);
+                    };
                     size_t inked = firstCell, spaces = 0;
                     while (inked < cells && para[info->glyphs[inked].start - offset].isSpace()) ++inked;
                     size_t field = cells;
                     while (field > inked && para[info->glyphs[field - 1].start - offset] != QLatin1Char('\t')) --field;
-                    while (para[info->glyphs[field].start - offset].isSpace()) ++field;
+                    if (last) inked = field = field > inked ? field : firstCell;
+                    else
+                        while (para[info->glyphs[field].start - offset].isSpace()) ++field;
                     for (size_t g = field; g < cells; ++g) spaces += space(g);
                     if (spaces) inked = field;
                     else
                         for (size_t g = inked; g < field; ++g) spaces += space(g);
                     const bool letters = last && !spaces;
-                    const double step = letters ? (cells - firstCell > 1 ? slack / static_cast<double>(cells - firstCell - 1) : 0) : spaces ? slack / static_cast<double>(spaces) : 0;
+                    const double step = letters ? (cells - field > 1 ? slack / static_cast<double>(cells - field - 1) : 0) : spaces ? slack / static_cast<double>(spaces) : 0;
                     double grown = 0;
                     for (size_t g = firstCell; g < info->glyphs.size(); ++g) {
                         auto& glyph = info->glyphs[g];
                         const double by = letters && px && g + 1 < cells ? std::min(slack, std::round(grown / px) * px) : grown;
                         glyph.cell.translate(0, by);
                         for (int k = 0; k < glyph.length; ++k) l.carets[static_cast<size_t>(glyph.start + k - l.start)] += by;
-                        if (g + 1 < cells && (letters || (g >= inked && space(g)))) grown += step;
+                        if (g + 1 < cells && g >= inked && (letters || space(g))) grown += step;
                     }
                     l.carets.back() += grown;
                 }

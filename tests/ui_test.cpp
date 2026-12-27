@@ -24452,8 +24452,9 @@ private slots:
                     QVERIFY(std::abs(moved->lines[k].base - base->lines[k].base) < 0.01);
                 }
             }
-        // Tabulation (PhotoCraft #27105) : les espaces qui suivent la dernière grandissent, sinon ceux d'avant, et les lettres
-        // d'une ligne sans aucun espace seulement, la tabulation comprise
+        // Tabulation (PhotoCraft #27105) : les espaces qui suivent la dernière grandissent, sinon ceux d'avant. À la dernière
+        // ligne, seul le champ après elle s'étire : ses espaces, insécables et collés à elle compris, sinon ses lettres
+        // (PhotoCraft 4ae7d1f797)
         for (const bool vertical : {false, true})
             for (const bool fractional : {true, false}) {
                 img::TextContent p = t;
@@ -24481,11 +24482,12 @@ private slots:
                         if (wide) QVERIFY2(std::abs(g[i] - g[size_t(grows[0])]) < 1.6, text);
                     }
                 };
-                check("ab cd\tef", {2});
+                check("ab cd\tef", {6});
                 check("ab cd\tef gh", {8});
-                check("a b c\tef", {1, 3});
-                check("ab\tcd", {0, 1, 2, 3});
-                check("ab cd\t ef gh", {9});
+                check("a b c\tef", {6});
+                check("ab\tcd", {3});
+                check("ab cd\te\u00a0f", {7});
+                check("ab cd\t ef gh", {6, 9});
                 check("ab cd ef", {2, 5});
                 check("ab cd\tef\u2028xx yy", {2});
             }
