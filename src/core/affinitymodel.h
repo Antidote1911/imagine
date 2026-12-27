@@ -67,7 +67,15 @@ struct Gradient {
     Matrix transform; // de l'espace unité aux pixels du document
 };
 
-using Paint = std::variant<std::monostate, Color, Gradient>;
+struct Picture {
+    uint32_t width = 0, height = 0;
+    bool encoded = false;      // bytes est le fichier d'origine (JPEG, PNG…), sinon des pixels RVBA à alpha droit
+    std::vector<uint8_t> bytes;
+    Matrix transform;          // de ses pixels à ceux du document
+};
+
+// Une image répétée à l'infini
+using Paint = std::variant<std::monostate, Color, Gradient, std::shared_ptr<const Picture>>;
 
 struct Stroke {
     Paint paint;
@@ -78,7 +86,6 @@ struct Stroke {
     double miterLimit = 4;
     std::vector<double> dashes; // en multiples de l'épaisseur
     double dashOffset = 0;
-    bool behind = false;
 };
 
 struct Run {
@@ -99,13 +106,6 @@ struct Text {
     std::optional<Box> frame; // texte en cadre
     Matrix transform;
     double typeScale = 1; // ce que grossissent les caractères : celle du calque, ou pour un cadre celle qu'il donne à son texte
-};
-
-struct Picture {
-    uint32_t width = 0, height = 0;
-    bool encoded = false;      // bytes est le fichier d'origine (JPEG, PNG…), sinon des pixels RVBA à alpha droit
-    std::vector<uint8_t> bytes;
-    Matrix transform;          // de ses pixels à ceux du document
 };
 
 enum class Blend : uint8_t {
@@ -159,6 +159,7 @@ struct Node {
     std::vector<Effect> effects;
     std::shared_ptr<const Adjustment> adjustment;
     Filter filter;
+    bool part = false;                // un fond ou un contour de plus de la forme qui le contient
     std::vector<Node> children;       // du bas vers le haut
 };
 

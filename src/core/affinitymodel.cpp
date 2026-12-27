@@ -202,6 +202,7 @@ private:
     bool linear_ = false; // document en 32 bits : ses couleurs RVB sont en lumière linéaire
     std::set<ObjId> masters_, active_;
     std::optional<std::vector<Node>> embedded_; // le contenu d'un document incorporé, en attente de son calque
+    std::vector<Node> parts_; // les autres fonds et contours de la forme qui vient d'être lue
 
     void spend(size_t n)
     {
@@ -315,11 +316,16 @@ private:
         if (world.finite()) read(n, id, world, parent);
         else warn("un calque dont la transformation n'est pas valide");
         auto inner = std::exchange(embedded_, std::nullopt); // avant que ses enfants ne lisent le leur
+        std::vector<Node> looks = std::exchange(parts_, {});
         std::vector<MaskRef> own;
         if (n.type != tag("Comp")) { // les éléments d'un composé sont déjà dans son contour
             Children c = children(id, world, depth);
             n.children = std::move(c.nodes);
             own = std::move(c.masks);
+        }
+        if (!looks.empty()) {
+            if (n.kind == Node::Kind::Artboard) warn("plusieurs fonds ou contours sur un plan de travail (le premier fond est importé)");
+            else n.children.insert(n.children.begin(), std::make_move_iterator(looks.begin()), std::make_move_iterator(looks.end()));
         }
         if (inner) std::move(inner->begin(), inner->end(), std::back_inserter(n.children));
         // Un masque peut couvrir toute une page à la résolution d'impression : il n'est lu que sur ce qu'il masque
@@ -942,7 +948,17 @@ private:
             g.transform = unit.then(local);
             return g;
         }
-        case tag("FilB"): warn("fonds d'image et de motif (laissés vides)"); return {};
+        case tag("FilB"): {
+            const auto b = s.object(id, tag("Bitm"));
+            const auto [w, h] = b ? sizeOf(*b) : std::pair<uint32_t, uint32_t>{};
+            if (!w || !h) {
+                warn("fonds d'image qui ne se lisent pas (laissés vides)");
+                return {};
+            }
+            // L'image va de −1 à 1 dans l'espace unité
+            auto p = nodePicture(id, Matrix{2.0 / w, 0, 0, 2.0 / h, -1, -1}.then(unit).then(local));
+            return p ? Paint(std::make_shared<const Picture>(std::move(*p))) : Paint();
+        }
         default: warn("fonds d'une sorte inconnue (laissés vides)"); return {};
         }
     }
@@ -966,32 +982,79 @@ private:
 
     void nodePaint(Node& n, ObjId id, const Matrix& local)
     {
-        size_t fills = 0, pens = 0;
-        std::tie(n.fill, fills) = fillOf(id, local);
-        std::optional<ObjId> pen, style;
-        if (const ObjId lines = source(id, tag("LIFl"), tag("VLSM")); s.field(lines, tag("LIFl"))) {
-            std::tie(pen, pens) = current(lines, tag("LIFl"), tag("LICr"));
-            style = current(lines, tag("LILn"), tag("LICr")).first;
-        } else { // Affinity 1
-            pen = s.object(id, tag("PFil"));
-            style = s.object(id, tag("LSty"));
-        }
-        if (fills > 1 || pens > 1) warn("plusieurs fonds ou contours sur un objet (seul celui en vigueur est importé)");
         n.fillOpacity = fraction(source(id, tag("FOpc"), tag("BlMM")), tag("FOpc"), 1);
         if (const auto t = s.object(source(id, tag("Trns"), tag("VTrM")), tag("Trns"))) {
             const Paint p = paint(*t, local);
             if (const auto* g = std::get_if<Gradient>(&p)) n.transparency = *g;
             else if (const auto* c = std::get_if<Color>(&p)) n.opacity *= c->alpha;
         }
-        if (!pen || !style) return;
-        n.stroke = stroke(*pen, *style, local);
-        const Value* order = s.field(id, tag("DrwO"));
-        const auto* a = order ? order->as<Value::Array>() : nullptr;
-        const auto* first = a && !a->empty() ? a->front().as<Value::Enum>() : nullptr;
-        if (n.stroke) n.stroke->behind = first && first->id == 1 && first->version == 0;
+        const ObjId inside = source(id, tag("BFFl"), tag("VBFM")), lines = source(id, tag("LIFl"), tag("VLSM"));
+        std::vector<ObjId> fills = list(inside, tag("BFFl")), pens = list(lines, tag("LIFl")), styles = list(lines, tag("LILn"));
+        if (fills.empty())
+            if (const auto f = s.object(inside, tag("BFil"))) fills.push_back(*f);
+        if (pens.empty() && !s.field(lines, tag("LIFl"))) { // Affinity 1
+            const auto pen = s.object(id, tag("PFil")), style = s.object(id, tag("LSty"));
+            if (pen && style) pens = {*pen}, styles = {*style};
+        }
+        // Du bas vers le haut : 0 un fond, 1 un contour, 2 et 3 les mêmes masqués ; ce que la liste ne nomme pas vient ensuite
+        struct Item {
+            bool line, shown;
+        };
+        std::vector<Item> order;
+        size_t fillsNamed = 0, pensNamed = 0;
+        const Value* v = s.field(id, tag("DrwO"));
+        if (const auto* a = v ? v->as<Value::Array>() : nullptr)
+            for (const Value& e : *a) {
+                const auto* k = e.as<Value::Enum>();
+                if (!k || k->version != 0 || k->id > 3) continue;
+                const bool line = k->id & 1;
+                if ((line ? pensNamed : fillsNamed) >= (line ? pens : fills).size()) continue;
+                ++(line ? pensNamed : fillsNamed);
+                order.push_back({line, k->id < 2});
+            }
+        for (; fillsNamed < fills.size(); ++fillsNamed) order.push_back({false, true});
+        for (; pensNamed < pens.size(); ++pensNamed) order.push_back({true, true});
+        constexpr size_t kMaxParts = 64;
+        if (order.size() > kMaxParts) {
+            warn("plus de 64 fonds et contours sur un objet (les suivants sont laissés de côté)");
+            order.resize(kMaxParts);
+        }
+        // Un calque tient un fond et le contour posé dessus
+        std::vector<std::pair<Paint, std::optional<Stroke>>> looks;
+        size_t f = 0, l = 0;
+        for (const Item& i : order) {
+            const size_t at = i.line ? l++ : f++;
+            if (!i.shown) continue;
+            if (!i.line) {
+                Paint p = paint(fills[at], local);
+                if (!std::holds_alternative<std::monostate>(p)) looks.push_back({std::move(p), std::nullopt});
+            } else if (at < styles.size()) {
+                auto line = stroke(pens[at], styles[at], local, n.outline);
+                if (!line) continue;
+                if (looks.empty() || looks.back().second) looks.emplace_back();
+                looks.back().second = std::move(line);
+            }
+        }
+        if (looks.empty()) return;
+        n.fill = std::move(looks.front().first);
+        n.stroke = std::move(looks.front().second);
+        for (size_t i = 1; i < looks.size(); ++i) {
+            if (!budget.nodes) limited("trop de calques");
+            --budget.nodes;
+            spend(n.outline.work());
+            Node more;
+            more.kind = Node::Kind::Shape;
+            more.type = n.type;
+            more.part = true;
+            more.outline = n.outline;
+            more.fillOpacity = n.fillOpacity;
+            more.fill = std::move(looks[i].first);
+            more.stroke = std::move(looks[i].second);
+            parts_.push_back(std::move(more));
+        }
     }
 
-    std::optional<Stroke> stroke(ObjId pen, ObjId style, const Matrix& local)
+    std::optional<Stroke> stroke(ObjId pen, ObjId style, const Matrix& local, const Outline& shape)
     {
         Stroke out;
         out.paint = paint(pen, local);
@@ -1033,9 +1096,54 @@ private:
                 else v.clear();
             }
         }
+        // Des tirets sans motif : celui de départ d'Affinity, une épaisseur pleine puis une vide
+        else if (!pattern && at(10) == 2) {
+            out.dashes = {1, 1};
+        }
+        if (!out.dashes.empty() && s.boolean(line, tag("DBal")).value_or(false)) balance(out, shape);
         if (s.object(line, tag("Brus"))) warn("contours au pinceau (importés comme des contours simples)");
         if (const auto p = s.object(style, tag("LDeP")); p && !fullPressure(*p)) warn("contours à la pression variable (importés avec une épaisseur constante)");
         return out;
+    }
+
+    // Tirets équilibrés : un tiret centré sur chaque coin, et un nombre entier de motifs d'un coin à l'autre.
+    // Un seul motif sert pour tout le tracé ; il tombe juste sur les coins quand les côtés sont égaux.
+    void balance(Stroke& out, const Outline& shape)
+    {
+        double period = 0;
+        for (const double d : out.dashes) period += d * (out.dashes.size() % 2 ? 2 : 1);
+        period *= out.width;
+        if (!(period > 0)) return;
+        double length = 0, count = 0;
+        for (const Contour& c : shape.contours) {
+            Point from = c.start;
+            const auto side = [&](double l) {
+                if (!(std::isfinite(l) && l > 0)) return;
+                length += l;
+                count += std::max(1.0, std::round(l / period));
+            };
+            for (const auto& g : c.segments) {
+                double l = 0;
+                Point last = from;
+                constexpr int kSteps = 16;
+                for (int i = 1; i <= kSteps; ++i) {
+                    const double t = double(i) / kSteps, u = 1 - t;
+                    const auto at = [&](double a, double b, double d, double e) { return u * u * u * a + 3 * u * u * t * b + 3 * u * t * t * d + t * t * t * e; };
+                    const Point p{at(from.x, g[0].x, g[1].x, g[2].x), at(from.y, g[0].y, g[1].y, g[2].y)};
+                    l += std::hypot(p.x - last.x, p.y - last.y);
+                    last = p;
+                }
+                side(l);
+                from = g[2];
+            }
+            if (c.closed) side(std::hypot(c.start.x - from.x, c.start.y - from.y));
+        }
+        out.dashOffset = out.dashes[0] / 2;
+        if (!(count > 0)) return;
+        const double fit = length / count / period;
+        if (!(fit > 0.5 && fit < 2)) return;
+        for (double& d : out.dashes) d *= fit;
+        out.dashOffset *= fit;
     }
 
     // Une courbe de pression qui reste à pleine épaisseur est un contour simple
@@ -1213,7 +1321,7 @@ private:
         if (slotInteger(ints, 4) == 1)
             if (const auto v = slotNumber(numbers, 13); v && *v > 0 && *v < 1e6) run.leading = v;
         readTextColor(object(0), run);
-        if (object(1) && object(2) && stroke(*object(1), *object(2), {})) warn("contours du texte (laissés de côté)");
+        if (object(1) && object(2) && stroke(*object(1), *object(2), {}, {})) warn("contours du texte (laissés de côté)");
         const auto asked = s.object(id, tag("DFnt")), found = s.object(id, tag("RFnt"));
         const auto word = [&](std::optional<ObjId> f, Tag t) {
             const std::string* v = f ? s.text(*f, t) : nullptr;

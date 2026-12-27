@@ -181,7 +181,7 @@ private:
         switch (n.kind) {
         case K::Layer: return tr("Calque");
         case K::Artboard: return tr("Plan de travail");
-        case K::Shape: return tr("Forme");
+        case K::Shape: return !n.part ? tr("Forme") : n.fill.index() ? tr("Fond") : tr("Contour");
         case K::Text: return tr("Texte");
         case K::Image: return tr("Image");
         case K::Table: return tr("Tableau");
@@ -228,7 +228,7 @@ private:
         const size_t start = layers_.size();
         const bool wraps = draws && (!n.children.empty() || (n.kind == K::Shape && n.mask));
         // Un réglage ou un filtre posé sur la forme ne la rogne pas
-        const bool clips = std::any_of(n.children.begin(), n.children.end(), [](const af::Node& c) { return c.kind != K::Adjustment && c.kind != K::Filter; });
+        const bool clips = std::any_of(n.children.begin(), n.children.end(), [](const af::Node& c) { return !c.part && c.kind != K::Adjustment && c.kind != K::Filter; });
         if (wraps) {
             own.name = n.name.empty() ? defaultName(n) : n.name;
             own.depth = depth + 1;
@@ -480,7 +480,7 @@ private:
                 l.artboard->background = Artboard::Background::Custom;
                 l.artboard->color = {byte(rgb[0]), byte(rgb[1]), byte(rgb[2]), byte(c->alpha)};
             }
-        } else if (std::holds_alternative<af::Gradient>(n.fill)) {
+        } else if (n.fill.index()) {
             warn("fonds de plan de travail autres qu'une couleur unie (importés transparents)");
         }
     }
@@ -586,6 +586,79 @@ private:
         else f.opacityMidpoints = f.midpoints;
     }
 
+    // Une image répétée : un motif posé dans le document, à son échelle et à son angle
+    std::shared_ptr<const FillContent> pattern(const af::Picture& p)
+    {
+        int w = static_cast<int>(p.width), h = static_cast<int>(p.height);
+        std::vector<uint8_t> px = p.bytes;
+        if (p.encoded) {
+            std::optional<Document> image = options_.openImage ? options_.openImage(p.bytes) : std::nullopt;
+            if (!image || image->width() <= 0 || image->height() <= 0) {
+                warn("images incorporées qui ne se décodent pas (laissées de côté)");
+                return nullptr;
+            }
+            w = image->width(), h = image->height();
+            if (uint64_t(w) * uint64_t(h) > kMaxPixels) {
+                warn("images de plus de 64 mégapixels (laissées de côté)");
+                return nullptr;
+            }
+            if (!charge(uint64_t(w) * uint64_t(h) * 4)) return nullptr;
+            px.assign(size_t(w) * size_t(h) * 4, 0);
+            image->composite(image->bounds(), px.data(), std::ptrdiff_t(w) * 4);
+        } else {
+            if (w <= 0 || h <= 0 || px.size() != size_t(w) * size_t(h) * 4 || !charge(px.size())) return nullptr;
+            for (size_t i = 0; i < px.size(); i += 4)
+                for (size_t k = 0; k < 3; ++k) px[i + k] = static_cast<uint8_t>((px[i + k] * px[i + 3] + 127) / 255);
+        }
+        Matrix m = Matrix{double(p.width) / w, 0, 0, double(p.height) / h, 0, 0}.then(p.transform).then(toDoc_);
+        const size_t row = size_t(w) * 4;
+        if (m.a * m.d - m.b * m.c < 0) { // un motif ne se retourne pas : ses rangées, si
+            for (int y = 0; y < h / 2; ++y) std::swap_ranges(px.begin() + std::ptrdiff_t(size_t(y) * row), px.begin() + std::ptrdiff_t(size_t(y + 1) * row), px.begin() + std::ptrdiff_t(size_t(h - 1 - y) * row));
+            const af::Point o = m.apply({0, double(h)});
+            m = {m.a, m.b, -m.c, -m.d, o.x, o.y};
+        }
+        const double across = std::hypot(m.a, m.b), down = std::hypot(m.c, m.d);
+        if (!(across > 1e-3 && down > 1e-3 && across < 1e3 && down < 1e3 && std::abs(m.e) < kFar && std::abs(m.f) < kFar)) {
+            warn("fonds d'image d'une taille démesurée (laissés vides)");
+            return nullptr;
+        }
+        if (std::abs(m.a * m.c + m.b * m.d) > 0.01 * across * down) warn("fonds d'image inclinés (importés droits)");
+        // Un motif n'a qu'une échelle : l'autre côté prend sa taille dans l'image
+        if (const int tall = std::max(1, static_cast<int>(std::lround(std::min(h * down / across, 1e6)))); std::abs(down / across - 1) > 1e-3 && tall != h) {
+            if (uint64_t(w) * uint64_t(tall) > kMaxPixels || !charge(uint64_t(w) * uint64_t(tall) * 4)) return nullptr;
+            std::vector<uint8_t> out(row * size_t(tall));
+            parallelRows(tall, row * size_t(tall), [&](int y) {
+                // La moyenne des rangées couvertes, ou l'interpolation des deux plus proches
+                const double from = double(y) * h / tall, to = double(y + 1) * h / tall, mid = (from + to) / 2 - 0.5;
+                const int y0 = tall < h ? static_cast<int>(from) : static_cast<int>(std::floor(mid)), y1 = tall < h ? std::max(y0 + 1, static_cast<int>(std::ceil(to))) : y0 + 2;
+                for (size_t x = 0; x < row; ++x) {
+                    double sum = 0, total = 0;
+                    for (int k = y0; k < y1; ++k) {
+                        const double weight = tall < h ? std::min(to, k + 1.0) - std::max(from, double(k)) : 1 - std::abs(mid - k);
+                        if (weight <= 0) continue;
+                        sum += weight * px[size_t(((k % h) + h) % h) * row + x];
+                        total += weight;
+                    }
+                    out[size_t(y) * row + x] = static_cast<uint8_t>(std::lround(total > 0 ? sum / total : 0));
+                }
+            });
+            px = std::move(out);
+            h = tall;
+        }
+        FillContent f;
+        f.kind = FillContent::Kind::Pattern;
+        f.align = false;
+        f.scale = static_cast<float>(across);
+        f.patternAngle = static_cast<float>(-std::atan2(m.b, m.a) * 180 / std::numbers::pi);
+        f.patternX = static_cast<float>(m.e);
+        f.patternY = static_cast<float>(m.f);
+        f.patternName = tr("Image Affinity");
+        f.patternWidth = w;
+        f.patternHeight = h;
+        f.patternPixels = std::move(px);
+        return std::make_shared<const FillContent>(std::move(f));
+    }
+
     bool shape(const af::Node& n, Layer& l)
     {
         l.shape = true;
@@ -604,6 +677,11 @@ private:
                 l.fill = std::move(f);
                 l.fillOpacity = 255;
             }
+        } else if (const auto* p = std::get_if<std::shared_ptr<const af::Picture>>(&n.fill)) {
+            if (auto f = pattern(**p)) {
+                l.fill = std::move(f);
+                l.fillOpacity = 255;
+            }
         }
         if (!l.fill) l.fill = std::make_shared<const FillContent>();
         l.fillOpacity = static_cast<uint8_t>(std::lround(l.fillOpacity * n.fillOpacity));
@@ -616,6 +694,9 @@ private:
         } else if (const auto* g = std::get_if<af::Gradient>(&s.paint)) {
             out.paint = gradient(*g, frame);
             if (!out.paint) return true;
+        } else if (const auto* p = std::get_if<std::shared_ptr<const af::Picture>>(&s.paint)) {
+            out.paint = pattern(**p);
+            if (!out.paint) return true;
         } else {
             return true;
         }
@@ -623,7 +704,6 @@ private:
             warn("contours d'une épaisseur démesurée (laissés de côté)");
             return true;
         }
-        if (s.behind) warn("contours dessinés derrière leur fond (importés devant)");
         out.width = static_cast<float>(s.width);
         out.align = s.align == af::Stroke::Align::Inside ? StrokeAlign::Inside : s.align == af::Stroke::Align::Outside ? StrokeAlign::Outside : StrokeAlign::Center;
         out.cap = s.cap == af::Stroke::Cap::Butt ? LineCap::Butt : s.cap == af::Stroke::Cap::Round ? LineCap::Round : LineCap::Square;

@@ -461,10 +461,14 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       (en calques de réglage), flou gaussien et bruit (en calques de filtre), opacité du fond, dégradés de transparence (en masques), série 305.
       PhotoCraft les laisse de côté. Relevé sur des exports d'Affinity 3.1 (affinity-samples, CC0) : écart moyen de moins de 4 niveaux sur
       les réglages. Essai `testAffinityEffects`.
+- [x] Affinity : plusieurs fonds et contours sur un objet, dans leur ordre (un groupe, un calque de forme par fond), fonds d'image (en Motif), tirets sans
+      motif écrit et tirets équilibrés sur les coins, série 305. Écart moyen de moins de 1,1 niveau sur l'exemple `10-multiple-fills`. Essais
+      `testAffinityLayers`, `testAffinityPixels`. Supposés sans exemple : contour masqué (`DrwO` 3), fond d'image non répété (importé répété) ; les tirets
+      équilibrés ne tombent sur tous les coins que si les côtés sont égaux.
 - [ ] Affinity, reste des effets : côté d'un contour centré ou intérieur, dégradé placé d'une incrustation, bruit uniforme et réglages dans un autre espace que
       le RVB supposés sans exemple ; effet 3D importé en biseau ; autres réglages (Vibrance, Exposition, Dégradé…) sans fichier d'exemple.
 - [ ] Affinity : essayer de vrais `.afphoto` et `.afpub`, seuls des `.af` et `.afdesign` l'ont été. Laissés de côté avec un avertissement :
-      fonds d'image, plusieurs fonds ou contours, texte sur un tracé, tableaux, pages maîtresses, calques de pixels
+      texte sur un tracé, tableaux, pages maîtresses, calques de pixels
       gris, Lab ou 32 bits. CMJN, Lab et gris montrés sans leur profil. Comparer avec craft-libs `1e872cb47a` (épinglée par PhotoCraft, non lisible ici).
 - [x] Composition lente des documents à centaines de calques de forme, série 255 : chaque calque n'est dessiné que là où il peut changer l'image.
       0,14 s au lieu de 20,6 pour exporter un dessin Affinity de 4961 × 3508. Essai `testSmallLayersCostTheirArea`.

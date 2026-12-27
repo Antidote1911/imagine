@@ -35398,10 +35398,6 @@ Data points must be set before measurements can be recorded.</translation>
         <translation>strokes of an out-of-range width (left out)</translation>
     </message>
     <message>
-        <source>contours dessinés derrière leur fond (importés devant)</source>
-        <translation>strokes drawn behind their fill (imported in front)</translation>
-    </message>
-    <message>
         <source>textes dont la place n&apos;est pas valide (laissés de côté)</source>
         <translation>text with an invalid position (left out)</translation>
     </message>
@@ -35882,16 +35878,32 @@ Data points must be set before measurements can be recorded.</translation>
         <translation>gradients of an unknown kind (imported as linear)</translation>
     </message>
     <message>
-        <source>fonds d&apos;image et de motif (laissés vides)</source>
-        <translation>image and pattern fills (left empty)</translation>
+        <source>fonds d&apos;image qui ne se lisent pas (laissés vides)</source>
+        <translation>image fills that cannot be read (left empty)</translation>
+    </message>
+    <message>
+        <source>plus de 64 fonds et contours sur un objet (les suivants sont laissés de côté)</source>
+        <translation>more than 64 fills and strokes on one object (the rest are left out)</translation>
+    </message>
+    <message>
+        <source>plusieurs fonds ou contours sur un plan de travail (le premier fond est importé)</source>
+        <translation>several fills or strokes on an artboard (the first fill is imported)</translation>
+    </message>
+    <message>
+        <source>fonds d&apos;image d&apos;une taille démesurée (laissés vides)</source>
+        <translation>image fills of an excessive size (left empty)</translation>
+    </message>
+    <message>
+        <source>fonds d&apos;image inclinés (importés droits)</source>
+        <translation>skewed image fills (imported straight)</translation>
+    </message>
+    <message>
+        <source>Fond</source>
+        <translation>Fill</translation>
     </message>
     <message>
         <source>fonds d&apos;une sorte inconnue (laissés vides)</source>
         <translation>fills of an unknown kind (left empty)</translation>
-    </message>
-    <message>
-        <source>plusieurs fonds ou contours sur un objet (seul celui en vigueur est importé)</source>
-        <translation>several fills or strokes on one object (only the active one is imported)</translation>
     </message>
     <message>
         <source>tirets de plus de 64 longueurs (importés comme des traits pleins)</source>

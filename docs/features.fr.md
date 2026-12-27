@@ -2112,8 +2112,9 @@ assistant.
   calques de pixels, masques et images placées, en RVB 8 bits. Les effets de calque deviennent des styles de calque ; Niveaux, Courbes, TSL,
   Luminosité et contraste (en Courbes), Noir et blanc, Inverser, Recolorer et Correction sélective, des calques de réglage modifiables ; les
   flous gaussiens et l'Ajout de bruit, des calques de filtre ; les dégradés de transparence, des masques. Les autres réglages et filtres
-  dynamiques, les fonds d'image et le texte sur un tracé ne sont pas repris ; Imagine dit ce qui manque ou n'est qu'approché. Si le document ne se lit pas, son petit aperçu s'ouvre. Imagine n'écrit pas ce format :
-  Enregistrer demande un nouveau fichier.
+  dynamiques et le texte sur un tracé ne sont pas repris ; Imagine dit ce qui manque ou n'est qu'approché. Un objet à plusieurs fonds ou
+  contours s'ouvre en groupe, un calque de forme par fond ; un fond d'image devient un Motif. Si le document ne se lit pas, son petit
+  aperçu s'ouvre. Imagine n'écrit pas ce format : Enregistrer demande un nouveau fichier.
 - Les fichiers Paint.NET (`.pdn`) s'ouvrent avec leurs calques, noms, visibilité, opacité et 14 modes de fusion.
   Le panneau Calques affiche les modes propres à Paint.NET quand le calque sélectionné les utilise.
   Le format `.imagine` les conserve tous. OpenRaster garde Réflexion, Lueur et Négation. En PSD ou PSB,

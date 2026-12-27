@@ -5260,12 +5260,41 @@ static void testAffinityLayers()
                      {"LIFl", objects("FDsc", {{{"FDeF", solid(rgb(0, 1, 0))}}})},
                      {"LILn", objects("LDsc", {{{"LDeL", object("LSty", {{"Data", {uint8_t(0x34 + 12), style}}, {"Wght", f64(2)}, {"Patn", doubles({3, 2})}})}, {"LDSa", i32(1)}, {"LDSc", flag(false)}}})}};
         const AffinityResult r = openAffinity(afx::file({node("ShpN", shape("ShNR", {}, {0, 0, 16, 16}, extra))}));
-        CHECK(r.ok && r.doc.layerCount() == 1);
-        const Layer& l = r.doc.layer(0);
-        CHECK(l.fill && l.fill->kind == FillContent::Kind::Gradient && l.fill->stops.size() == 2 && l.fill->opacity.size() == 2);
-        CHECK(l.stroke && l.stroke->width == 2 && l.stroke->align == StrokeAlign::Inside && l.stroke->dashes.size() == 2);
-        CHECK(l.stroke && xcfNear(l.stroke->color[1], 1) && xcfNear(l.stroke->color[0], 0));
-        CHECK(anyWarning(r.warnings, {"plusieurs fonds"}));
+        CHECK(r.ok && r.warnings.empty() && r.doc.layerCount() == 3);
+        if (r.ok && r.doc.layerCount() == 3) { // du bas vers le haut : le dégradé, puis le rouge et son contour, dans un groupe
+            const Layer &low = r.doc.layer(0), &top = r.doc.layer(1);
+            CHECK(r.doc.layer(2).group && !r.doc.layer(2).vmask);
+            CHECK(low.fill && low.fill->kind == FillContent::Kind::Gradient && low.fill->stops.size() == 2 && low.fill->opacity.size() == 2 && !low.stroke);
+            CHECK(top.fill && top.fill->kind == FillContent::Kind::Solid);
+            CHECK(top.stroke && top.stroke->width == 2 && top.stroke->align == StrokeAlign::Inside && top.stroke->dashes == std::vector<float>({3, 2}));
+            CHECK(top.stroke && xcfNear(top.stroke->color[1], 1) && xcfNear(top.stroke->color[0], 0));
+            CHECK(affinityPixel(r.doc, 8, 8).r == 255 && affinityPixel(r.doc, 8, 8).g == 0);
+        }
+
+        // L'ordre écrit : un contour sous le fond, puis un second fond masqué
+        const auto line = [&](Fields more) {
+            more.push_back({"Data", {uint8_t(0x34 + 12), style}});
+            more.push_back({"Wght", f64(2)});
+            return Fields{{"BFFl", objects("FDsc", {{{"FDeF", solid(rgb(1, 0, 0))}}, {{"FDeF", solid(rgb(0, 0, 1))}}})},
+                          {"LIFl", objects("FDsc", {{{"FDeF", solid(rgb(0, 1, 0))}}})},
+                          {"LILn", objects("LDsc", {{{"LDeL", object("LSty", more)}, {"LDSc", flag(false)}}})},
+                          {"DrwO", choices({1, 0, 2})}};
+        };
+        const AffinityResult under = openAffinity(afx::file({node("ShpN", shape("ShNR", {}, {2, 2, 14, 14}, line({})))}));
+        CHECK(under.ok && under.warnings.empty() && under.doc.layerCount() == 3);
+        if (under.ok && under.doc.layerCount() == 3) {
+            const Layer &low = under.doc.layer(0), &top = under.doc.layer(1);
+            CHECK(low.stroke && low.stroke->dashes == std::vector<float>({1, 1})); // sans motif écrit : celui de départ
+            CHECK(top.fill && top.fill->kind == FillContent::Kind::Solid && !top.stroke);
+            CHECK(affinityPixel(under.doc, 2, 8).r == 255 && affinityPixel(under.doc, 8, 8).b == 0);
+        }
+        // Équilibrés : un demi-tiret au coin, et trois motifs exactement par côté de 12
+        const AffinityResult even = openAffinity(afx::file({node("ShpN", shape("ShNR", {}, {2, 2, 15, 15}, line({{"DBal", flag(true)}})))}));
+        CHECK(even.ok && even.doc.layerCount() == 3);
+        if (even.ok && even.doc.layerCount() == 3 && even.doc.layer(0).stroke) {
+            const auto& k = *even.doc.layer(0).stroke;
+            CHECK(k.dashes.size() == 2 && std::abs(k.dashes[0] - 13.f / 12) < 1e-4f && std::abs(k.dashOffset - 13.f / 24) < 1e-4f);
+        }
     }
 
     // Les couleurs de chaque modèle, et celles d'un document en 32 bits
@@ -5370,6 +5399,24 @@ static void testAffinityPixels()
     AffinityResult r = openAffinity(afx::file({node("Rstr", {{"Bitm", bitmap(300, 2, 0, planes)}})}, page, tiles));
     CHECK(r.ok && r.warnings.empty() && r.doc.layerCount() == 1);
     CHECK((affinityPixel(r.doc, 7, 1) == Rgba8{7, 0, 255, 255}) && (affinityPixel(r.doc, 299, 0) == Rgba8{255, 9, 0, 255}));
+    // Un fond d'image : un motif qui se répète depuis sa place, à l'endroit ou retourné, à une ou deux échelles
+    {
+        Page square;
+        square.w = 16, square.h = 16;
+        const auto filled = [&](const std::vector<double>& place) {
+            const Value image = object("FilB", {{"Bitm", bitmap(4, 4, 0, {{{4}, {"d/1"}}, {{0}, {}}, {{2}, {}}, {{2}, {}}})}});
+            return openAffinity(afx::file({node("ShpN", shape("ShNR", {}, {0, 0, 16, 16}, {{"BFFl", objects("FDsc", {{{"FDeF", image}, {"FDeX", numbers(place)}}})}}))}, square, tiles));
+        };
+        const AffinityResult plain = filled({2, 0, 7, 0, 2, 6}), turned = filled({-2, 0, 7, 0, 2, 6}), tall = filled({2, 0, 7, 0, 4, 6});
+        for (const AffinityResult* x : {&plain, &turned, &tall}) {
+            CHECK(x->ok && x->warnings.empty() && x->doc.layerCount() == 1);
+            if (x->ok && x->doc.layerCount() == 1) CHECK(x->doc.layer(0).fill && x->doc.layer(0).fill->kind == FillContent::Kind::Pattern && !x->doc.layer(0).fill->align);
+        }
+        for (int x = 0; x < 16; ++x) {
+            const auto column = static_cast<uint8_t>((x + 3) % 4), back = static_cast<uint8_t>(3 - column);
+            CHECK((affinityPixel(plain.doc, x, 9) == Rgba8{column, 0, 255, 255}) && (affinityPixel(turned.doc, x, 9) == Rgba8{back, 0, 255, 255}) && (affinityPixel(tall.doc, x, 9) == Rgba8{column, 0, 255, 255}));
+        }
+    }
     // En 16 bits, une tuile couvre 128 pixels
     afx::Bytes words(0x10000);
     for (size_t i = 0; i < words.size() / 2; ++i) {
