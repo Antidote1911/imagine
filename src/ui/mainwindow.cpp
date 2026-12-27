@@ -19008,10 +19008,10 @@ std::vector<MainWindow::ContextItem> MainWindow::canvasContextItems(QPointF docP
                              s->setSamplers(std::move(points));
                          }});
             sep();
-            const int current = s->samplerModes()[static_cast<size_t>(i)];
-            for (int m = 0; m < InfoPanel::ReadoutCount; ++m) {
-                v.push_back({QString(), InfoPanel::readoutName(m), [s, i, m] { s->setSamplerMode(i, m); }, true, m == current ? 1 : 0});
-                if (m == InfoPanel::Proof || m == InfoPanel::Rgb || m == InfoPanel::Opacity) sep();
+            const int current = s->samplerModes()[static_cast<size_t>(i)], range = current - current % img::Document::kSamplerRange; // l'échelle reste
+            for (const int m : InfoPanel::samplerReadouts()) {
+                v.push_back({QString(), InfoPanel::readoutName(m), [s, i, m, range] { s->setSamplerMode(i, m + range); }, true, m + range == current ? 1 : 0});
+                if (InfoPanel::samplerMenuBreak(m)) sep();
             }
             return v;
         }

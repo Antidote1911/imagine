@@ -4,6 +4,8 @@
 #include "preferences.h"
 
 #include "core/adjust.h"
+#include "core/color.h"
+#include "core/document.h"
 
 #include <QAccessible>
 #include <QMenu>
@@ -257,7 +259,6 @@ void InfoPanel::setDepth(int depth)
     depth_ = std::clamp(depth, 0, DepthCount - 1);
     QSettings().setValue(QStringLiteral("info/depth"), depth_);
     fillReadouts();
-    setSamplers(std::vector(samplerColors_), std::vector(samplerModes_));
 }
 
 void InfoPanel::addDepths(QMenu& menu)
@@ -426,6 +427,7 @@ QString InfoPanel::readoutName(int mode)
     case Rgb: return tr("Couleurs RVB");
     case Web: return tr("Couleurs Web");
     case Hsb: return tr("Couleurs TSL");
+    case Hsl: return tr("Couleurs TSI");
     case Cmyk: return tr("Couleurs CMJN");
     case Lab: return tr("Couleurs Lab");
     case TotalInk: return tr("Total d'encre");
@@ -511,10 +513,105 @@ std::vector<std::pair<QString, QString>> InfoPanel::readout(const std::optional<
     }
 }
 
+const std::vector<int>& InfoPanel::samplerReadouts()
+{
+    static const std::vector<int> modes{Actual, Proof, Gray, Rgb, Web, Hsb, Hsl, Cmyk, Lab, TotalInk, Opacity};
+    return modes;
+}
+
+bool InfoPanel::samplerMenuBreak(int mode) { return mode == Proof || mode == Lab; }
+
+// Les valeurs d'un point, mesurées dans Photoshop par PhotoCraft (#11735) : l'échelle ne change que le RVB et le gris
+std::vector<std::pair<QString, QString>> InfoPanel::samplerReadout(const std::optional<img::Readout>& c, int choice)
+{
+    int mode = choice % img::Document::kSamplerRange;
+    const int range = choice / img::Document::kSamplerRange;
+    if (mode == Actual && c) {
+        switch (c->format.mode) {
+        case img::ColorMode::Cmyk: mode = Cmyk; break;
+        case img::ColorMode::Lab: mode = Lab; break;
+        case img::ColorMode::Bitmap:
+        case img::ColorMode::Grayscale:
+        case img::ColorMode::Duotone: mode = Gray; break;
+        default: break;
+        }
+    }
+    if (mode == Proof) mode = Cmyk; // avec le format d'épreuve par défaut ; un autre n'a pas été mesuré
+    const bool deep = c && c->format.sample == img::SampleType::F32;
+    // Les valeurs codées ; un document 32 bits garde celles qui dépassent le blanc
+    const auto coded = [&](size_t i) { return deep && img::linearLight(c->format) ? img::linearToSrgb(c->linear[i]) : c->rgb[i]; };
+    const auto scaled = [range](float v) {
+        if (range == Bits32) return QString::number(std::round(double{v} * 1000) / 1000 + 0.0, 'f', 3);
+        return QString::number(std::lround(std::clamp(v, 0.f, 1.f) * (range == Bits16 ? 32768.f : 255.f)));
+    };
+    switch (mode) {
+    case Actual:
+    case Rgb: {
+        // Un document RVB 32 bits montre sa lumière linéaire, la valeur codée prise au 1/32768 : 220 donne 182
+        const bool linear = deep && c->format.mode == img::ColorMode::Rgb;
+        const auto value = [&](size_t i) {
+            if (!c) return kDash;
+            return scaled(linear ? img::srgbToLinear(std::round(coded(i) * 32768.f) / 32768.f) : coded(i));
+        };
+        return {{tr("R :"), value(0)}, {tr("V :"), value(1)}, {tr("B :"), value(2)}};
+    }
+    case Gray: {
+        if (!c) return {{tr("N :"), kDash}};
+        const bool own = c->format.mode == img::ColorMode::Bitmap || c->format.mode == img::ColorMode::Grayscale || c->format.mode == img::ColorMode::Duotone;
+        float gray = c->gray;
+        if (range == Bits32 && deep) gray = own ? coded(0) : 0.3f * coded(0) + 0.59f * coded(1) + 0.11f * coded(2);
+        if (c->format.sample == img::SampleType::U8) gray = std::round(gray * 255.f) / 255.f; // un de ses 256 niveaux
+        // L'encre à l'échelle 8 bits, la valeur du gris aux autres
+        return {{tr("N :"), range == Bits8 ? QStringLiteral("%1%").arg(std::lround(std::clamp(1.f - gray, 0.f, 1.f) * 100)) : scaled(gray)}};
+    }
+    case Hsl: {
+        const auto part = [&](int k) {
+            if (!c) return kDash;
+            const auto [r, g, b] = c->rgb;
+            const float top = std::max({r, g, b}), low = std::min({r, g, b}), light = (top + low) / 2, chroma = top - low;
+            if (k == 0) return QStringLiteral("%1°").arg(std::max(0, QColor::fromRgbF(r, g, b).hsvHue()));
+            const float sat = chroma <= 0 ? 0 : chroma / std::max(1 - std::abs(2 * light - 1), 1e-6f);
+            return QStringLiteral("%1%").arg(std::lround(std::clamp(k == 1 ? sat : light, 0.f, 1.f) * 100));
+        };
+        return {{tr("T :"), part(0)}, {tr("S :"), part(1)}, {tr("I :"), part(2)}};
+    }
+    default: return readout(c, mode, Bits8);
+    }
+}
+
+void InfoPanel::openSamplerMenu(int index, int choice, QPoint global)
+{
+    QMenu menu;
+    const int mode = choice % img::Document::kSamplerRange, range = choice / img::Document::kSamplerRange;
+    const auto add = [&](const QString& name, int to, bool on) {
+        QAction* a = menu.addAction(name, this, [this, index, to] { emit samplerModeChanged(index, to); });
+        a->setCheckable(true);
+        a->setChecked(on);
+    };
+    for (const int m : samplerReadouts()) {
+        add(readoutName(m), m + range * img::Document::kSamplerRange, m == mode);
+        if (samplerMenuBreak(m)) menu.addSeparator();
+    }
+    menu.addSeparator();
+    const QString ranges[DepthCount] = {tr("8 bits (0-255)"), tr("16 bits (0-32768)"), tr("32 bits (0,0-1,0)")};
+    for (int r = 0; r < DepthCount; ++r) add(ranges[r], mode + r * img::Document::kSamplerRange, r == range);
+    menu.addSeparator();
+    menu.addAction(tr("Supprimer"), this, [this, index] { emit samplerDeleteRequested(index); });
+    if (samplerChoice_ < 0) {
+        menu.exec(global);
+        return;
+    }
+    int k = 0; // tests : sans ouvrir le menu
+    for (QAction* a : menu.actions())
+        if (!a->isSeparator() && k++ == samplerChoice_) {
+            samplerChoice_ = -1;
+            a->trigger();
+            return;
+        }
+}
+
 void InfoPanel::setSamplers(const std::vector<std::optional<img::Readout>>& colors, const std::vector<int>& modes)
 {
-    samplerColors_ = colors;
-    samplerModes_ = modes;
     // Les anciennes cases partent plus tard : le menu d'une d'elles peut être en cours
     while (QLayoutItem* item = samplerGrid_->takeAt(0)) {
         if (QWidget* w = item->widget()) {
@@ -524,49 +621,36 @@ void InfoPanel::setSamplers(const std::vector<std::optional<img::Readout>>& colo
         }
         delete item;
     }
-    // Deux échantillons par rangée, comme dans Photoshop : « #1 », puis les valeurs dans le mode du point ; clic droit
-    // sur « #n » : le mode, ou Supprimer
+    // Deux points par rangée, comme dans Photoshop : « #1 » au-dessus du bouton de son mode, et ses valeurs à côté. Le clic
+    // droit sur « #n » ouvre le même menu
+    constexpr int kRows = 5;
     for (size_t i = 0; i < colors.size(); ++i) {
-        const int mode = i < modes.size() ? modes[i] : Actual;
-        const int row = static_cast<int>(i / 2) * 5, col = static_cast<int>(i % 2) * 2;
+        const int choice = i < modes.size() ? modes[i] : Actual, index = static_cast<int>(i);
+        const int row = index / 2 * kRows, col = index % 2 * 3;
+        if (index > 1 && index % 2 == 0) samplerGrid_->addWidget(rule(), row - 1, 0, 1, 6);
         auto* head = new QLabel(QStringLiteral("#%1").arg(i + 1));
         head->setObjectName(QStringLiteral("sampler%1").arg(i + 1));
         head->setContextMenuPolicy(Qt::CustomContextMenu);
-        const int index = static_cast<int>(i);
-        connect(head, &QWidget::customContextMenuRequested, this, [this, head, index, mode](QPoint pos) {
-            QMenu menu;
-            for (int m = 0; m < ReadoutCount; ++m) {
-                QAction* a = menu.addAction(readoutName(m), this, [this, index, m] { emit samplerModeChanged(index, m); });
-                a->setCheckable(true);
-                a->setChecked(m == mode);
-                if (m == Proof || m == Opacity || m == Rgb) menu.addSeparator();
-            }
-            menu.addSeparator();
-            menu.addAction(tr("Supprimer"), this, [this, index] { emit samplerDeleteRequested(index); });
-            if (samplerChoice_ >= 0) { // tests : sans ouvrir le menu
-                const QList<QAction*> all = menu.actions();
-                int k = 0;
-                for (QAction* a : all) {
-                    if (a->isSeparator()) continue;
-                    if (k++ == samplerChoice_) {
-                        samplerChoice_ = -1;
-                        a->trigger();
-                        return;
-                    }
-                }
-                return;
-            }
-            menu.exec(head->mapToGlobal(pos));
-        });
-        samplerGrid_->addWidget(head, row, col, 1, 2);
-        const auto values = readout(colors[i], mode, depth_);
+        connect(head, &QWidget::customContextMenuRequested, this, [this, head, index, choice](QPoint pos) { openSamplerMenu(index, choice, head->mapToGlobal(pos)); });
+        samplerGrid_->addWidget(head, row, col);
+        auto* pick = new QToolButton;
+        pick->setObjectName(QStringLiteral("samplerReadout%1").arg(i + 1));
+        pick->setIcon(icons::get(QStringLiteral("pipette")));
+        pick->setIconSize({14, 14});
+        pick->setAutoRaise(true);
+        pick->setToolTip(tr("Mode de la lecture"));
+        pick->setAccessibleName(tr("Lecture du point #%1").arg(i + 1));
+        pick->setAccessibleDescription(readoutName(choice % img::Document::kSamplerRange));
+        connect(pick, &QToolButton::clicked, this, [this, pick, index, choice] { openSamplerMenu(index, choice, pick->mapToGlobal(QPoint(0, pick->height()))); });
+        samplerGrid_->addWidget(pick, row + 1, col, 3, 1, Qt::AlignTop | Qt::AlignLeft);
+        const auto values = samplerReadout(colors[i], choice);
         for (size_t k = 0; k < values.size(); ++k) {
-            samplerGrid_->addWidget(new QLabel(values[k].first), row + 1 + static_cast<int>(k), col);
-            samplerGrid_->addWidget(new QLabel(values[k].second), row + 1 + static_cast<int>(k), col + 1);
+            samplerGrid_->addWidget(new QLabel(values[k].first), row + static_cast<int>(k), col + 1);
+            samplerGrid_->addWidget(new QLabel(values[k].second), row + static_cast<int>(k), col + 2);
         }
     }
-    samplerGrid_->setColumnStretch(1, 1);
-    samplerGrid_->setColumnStretch(3, 1);
+    samplerGrid_->setColumnStretch(2, 1);
+    samplerGrid_->setColumnStretch(5, 1);
     samplers_->setVisible(!colors.empty());
 }
 

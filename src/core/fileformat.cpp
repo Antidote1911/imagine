@@ -3235,7 +3235,8 @@ bool readDocument(Reader r, Document& doc, std::string& error)
                 const int x = c.i32(), y = c.i32(), mode = c.u8();
                 if (!c.ok() || std::abs(static_cast<int64_t>(x)) > kMaxCoord || std::abs(static_cast<int64_t>(y)) > kMaxCoord)
                     return fail(img::translate("core", "Le fichier est endommagé (échantillonnages de couleur illisibles)."));
-                samplers.push_back({x, y, mode < 10 ? mode : 0});
+                const bool known = mode % Document::kSamplerRange < Document::kSamplerModes && mode / Document::kSamplerRange < Document::kSamplerRanges;
+                samplers.push_back({x, y, known ? mode : 0});
             }
         } else if (is("MOVL")) {
             for (uint8_t& v : overlayColor) v = c.u8();

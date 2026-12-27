@@ -6274,7 +6274,7 @@ private slots:
             QApplication::processEvents();
             head = info->findChild<QLabel*>(QStringLiteral("sampler1"));
         }
-        info->samplerChoice_ = InfoPanel::ReadoutCount;
+        info->samplerChoice_ = InfoPanel::SamplerReadoutCount + InfoPanel::DepthCount;
         emit head->customContextMenuRequested(QPoint(1, 1));
         QVERIFY(s->samplers().empty());
         s->setSamplers({});
@@ -6311,6 +6311,29 @@ private slots:
         const float lab[] = {0.5f, 138 / 255.f, 118 / 255.f, 1};
         QCOMPARE(values(img::readoutOf(c, lab), InfoPanel::Actual, InfoPanel::Bits8), QStringLiteral("L :50 a :10 b :-10"));
 
+        // Un point d'échantillonnage : son mode et son échelle, valeurs mesurées dans Photoshop par PhotoCraft (#11735)
+        const auto point = [](const img::Readout& r, int mode, int range) {
+            QStringList out;
+            for (const auto& [name, value] : InfoPanel::samplerReadout(r, mode + range * img::Document::kSamplerRange)) out << value;
+            return out.join(QLatin1Char(' '));
+        };
+        const img::Readout red = img::readoutOfRgb({220 / 255.f, 30 / 255.f, 30 / 255.f});
+        for (const auto& [mode, range, expected] : {std::tuple{int(InfoPanel::Hsl), InfoPanel::Bits8, "0° 76% 49%"}, {int(InfoPanel::Hsb), InfoPanel::Bits16, "0° 86% 86%"},
+                                                    {int(InfoPanel::Web), InfoPanel::Bits32, "DC 1E 1E"}, {int(InfoPanel::Gray), InfoPanel::Bits8, "66%"},
+                                                    {int(InfoPanel::Gray), InfoPanel::Bits16, "11180"}, {int(InfoPanel::Rgb), InfoPanel::Bits8, "220 30 30"},
+                                                    {int(InfoPanel::Actual), InfoPanel::Bits16, "28270 3855 3855"}, {int(InfoPanel::Rgb), InfoPanel::Bits32, "0.863 0.118 0.118"}})
+            QCOMPARE(point(red, mode, range), QString::fromUtf8(expected));
+        QCOMPARE(point(red, InfoPanel::Proof, InfoPanel::Bits8), point(red, InfoPanel::Cmyk, InfoPanel::Bits8));
+        QCOMPARE(point(cmyk, InfoPanel::Actual, InfoPanel::Bits8), QStringLiteral("10% 20% 50% 0%"));
+        // 32 bits : la lumière linéaire d'un document RVB ; un gris au-delà du blanc
+        c.format = {img::ColorMode::Rgb, img::SampleType::F32};
+        const float deep[] = {img::srgbToLinear(220 / 255.f), img::srgbToLinear(30 / 255.f), img::srgbToLinear(30 / 255.f), 1};
+        QCOMPARE(point(img::readoutOf(c, deep), InfoPanel::Rgb, InfoPanel::Bits8), QStringLiteral("182 3 3"));
+        c.format = {img::ColorMode::Grayscale, img::SampleType::F32};
+        const float bright[] = {img::srgbToLinear(2.f), 1};
+        QCOMPARE(point(img::readoutOf(c, bright), InfoPanel::Actual, InfoPanel::Bits32), QStringLiteral("2.000"));
+        QCOMPARE(point(img::readoutOf(c, bright), InfoPanel::Actual, InfoPanel::Bits8), QStringLiteral("0%"));
+
         // Dans la fenêtre : un TIFF CMJN 16 bits
         img::FlatImage f;
         QVERIFY(f.allocate(40, 30, {img::ColorMode::Cmyk, img::SampleType::U16}));
@@ -6337,9 +6360,37 @@ private slots:
         QApplication::processEvents();
         auto* info = w.findChild<InfoPanel*>();
         QVERIFY(info->text().contains(QStringLiteral("50%")));
+        // L'échelle du panneau change la lecture du pointeur ; un point garde la sienne (PhotoCraft #11735)
         info->setDepth(InfoPanel::Bits16);
-        QVERIFY(info->text().contains(QStringLiteral("16384")));
+        QApplication::processEvents();
+        QVERIFY(info->text().contains(QStringLiteral("50%")) && !info->text().contains(QStringLiteral("16384")));
+        {
+            InfoPanel::Sample under;
+            under.color = v;
+            info->setPointer(under);
+            QVERIFY(info->text().contains(QStringLiteral("16384")));
+            info->setPointer({});
+        }
         info->setDepth(InfoPanel::Bits8);
+        // Le bouton du point ouvre le même menu que le clic droit ; mode et échelle se choisissent à part
+        {
+            const auto choose = [&](int row) {
+                QApplication::processEvents();
+                auto* button = info->findChild<QToolButton*>(QStringLiteral("samplerReadout1"));
+                QVERIFY(button);
+                info->samplerChoice_ = row;
+                button->click();
+            };
+            choose(InfoPanel::SamplerReadoutCount + InfoPanel::Bits16);
+            QCOMPARE(s->samplerModes()[0], int(InfoPanel::Actual) + InfoPanel::Bits16 * img::Document::kSamplerRange);
+            choose(6); // TSI, après TSL
+            QCOMPARE(s->samplerModes()[0], int(InfoPanel::Hsl) + InfoPanel::Bits16 * img::Document::kSamplerRange);
+            QApplication::processEvents();
+            QCOMPARE(info->findChild<QToolButton*>(QStringLiteral("samplerReadout1"))->accessibleDescription(), QStringLiteral("Couleurs TSI"));
+            choose(InfoPanel::SamplerReadoutCount + InfoPanel::Bits8);
+            choose(0);
+            QCOMPARE(s->samplerModes()[0], int(InfoPanel::Actual));
+        }
         const QString line = info->findChild<QLabel*>(QStringLiteral("infoColor"))->text();
         QVERIFY2(line.endsWith(QStringLiteral("(CMJN/16 bits)")), qPrintable(line));
         if (const QString out = qEnvironmentVariable("IMAGINE_CAPTURES"); !out.isEmpty()) {

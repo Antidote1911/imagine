@@ -456,6 +456,9 @@ struct ColorSample {
 };
 using Samples = std::vector<ColorSample>;
 
+// Le point tel que la ressource le garde : son mode seul, l'échelle n'y a pas de place connue
+std::array<int, 3> samplerInPsd(const std::array<int, 3>& point) { return {point[0], point[1], point[2] % Document::kSamplerRange}; }
+
 std::optional<Samples> parseSamplers(View data)
 {
     try {
@@ -488,13 +491,13 @@ Bytes writeSamplers(const Document& doc, const Samples& old)
     w.u32(3);
     w.u32(uint32_t(doc.samplers.size()));
     for (size_t i = 0; i < doc.samplers.size(); ++i) {
-        const auto& point = doc.samplers[i];
+        const auto point = samplerInPsd(doc.samplers[i]);
         const auto match = std::find_if(old.begin(), old.end(), [&](const auto& s) { return s.display == point; });
         const ColorSample* prior = match != old.end() ? &*match : i < old.size() ? &old[i] : nullptr;
         w.u32(2);
         w.f32(prior && prior->display[1] == point[1] ? prior->y : float(point[1]));
         w.f32(prior && prior->display[0] == point[0] ? prior->x : float(point[0]));
-        w.i16(prior && prior->display[2] == point[2] ? prior->space : kSamplerCodes[std::clamp(point[2], 0, 9)]);
+        w.i16(prior && prior->display[2] == point[2] ? prior->space : (point[2] >= 0 && point[2] < int(std::size(kSamplerCodes)) ? kSamplerCodes[point[2]] : -1));
         w.i16(prior ? prior->depth : 1);
     }
     return std::move(w.out);
@@ -1546,7 +1549,7 @@ void writeDocumentExtras(Export& out, const MergedInfo& merged)
                 break;
             }
     const bool samplesKept = std::equal(oldSamples.begin(), oldSamples.end(), doc.samplers.begin(), doc.samplers.end(),
-                                        [](const auto& sample, const auto& value) { return sample.display == value; });
+                                        [](const auto& sample, const auto& value) { return sample.display == samplerInPsd(value); });
     const Resource* slices = stored(doc, kSlices);
     const auto oldSlices = slices ? parseSlices(*slices->data, layersById(doc)) : std::nullopt;
     const bool slicesKept = slices ? (oldSlices ? oldSlices->list == doc.slices : doc.slices.empty()) : doc.slices.empty();

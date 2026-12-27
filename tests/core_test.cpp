@@ -38410,6 +38410,18 @@ static void testPsdShapesAndResources()
             }
         auto back = openPsd(psd::writeFile(file));
         CHECK(back.samplers == d.samplers);
+        // L'échelle d'un point et TSI n'ont pas de place dans la ressource ; le document natif les garde (PhotoCraft #11735)
+        {
+            Document scaled = d;
+            for (auto& p : scaled.samplers) p[2] += Document::kSamplerRange;
+            CHECK(openPsd(savePsd(scaled)).samplers == d.samplers);
+            scaled.samplers[0][2] = Document::kSamplerModes - 1 + 2 * Document::kSamplerRange;
+            CHECK(openPsd(savePsd(scaled)).samplers[0][2] == 0);
+            const auto bytes = encodeDocument(scaled);
+            Document native(1, 1);
+            std::string why;
+            CHECK(decodeDocument(bytes.data(), bytes.size(), native, why) && native.samplers == scaled.samplers);
+        }
         CHECK(back.layer(0).shape && back.layer(0).vmask && back.layer(0).fillOpacity == 0);
         CHECK(back.layer(0).stroke && back.layer(0).stroke->paint && back.layer(0).stroke->paint->kind == FillContent::Kind::Gradient);
         CHECK(compositeAt(back, 24, 18).a == 0);

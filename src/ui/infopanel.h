@@ -52,6 +52,12 @@ public:
     // Mode d'affichage d'une lecture (menu de Photoshop) : couleurs réelles (celles du mode du document), d'épreuve (pas d'épreuve :
     // les réelles), niveaux de gris, RVB, Web (hexadécimal), TSL, CMJN, Lab, total d'encre, opacité
     enum Readout { Actual, Proof, Gray, Rgb, Web, Hsb, Cmyk, Lab, TotalInk, Opacity, ReadoutCount };
+    // Un point d'échantillonnage a son mode, ceux d'au-dessus et TSI, et son échelle, rangés dans un entier (img::Document::
+    // samplers ; PhotoCraft #11735)
+    enum SamplerReadout { Hsl = ReadoutCount, SamplerReadoutCount };
+    static const std::vector<int>& samplerReadouts(); // les modes, dans l'ordre des menus
+    static bool samplerMenuBreak(int mode);           // un séparateur suit ce mode
+    static std::vector<std::pair<QString, QString>> samplerReadout(const std::optional<img::Readout>& c, int choice);
     static QString readoutName(int mode);
     // Échelle des valeurs (bas du même menu de Photoshop) : 8 bits, 16 bits (0 à 32768), 32 bits (0 à 1)
     enum Depth { Bits8, Bits16, Bits32, DepthCount };
@@ -72,7 +78,7 @@ public:
 
 signals:
     void rulerUnitsRequested(QPoint global);
-    void samplerModeChanged(int index, int mode); // menu du clic droit sur « #n »
+    void samplerModeChanged(int index, int mode); // menu de « #n » : son mode et son échelle
     void samplerDeleteRequested(int index);
 
 public:
@@ -102,13 +108,12 @@ private:
     int modes_[2] = {0, 6};
     int depth_ = Bits8;
     void addDepths(QMenu& menu);
+    void openSamplerMenu(int index, int choice, QPoint global);
     std::optional<img::Readout> pointer_;
     std::optional<int> entry_;
     bool quickMask_ = false;
     std::optional<float> mask_;
     bool indexed_ = false; // une ligne « Idx » sous la première lecture
-    std::vector<std::optional<img::Readout>> samplerColors_;
-    std::vector<int> samplerModes_;
     QWidget* samplers_;
 public:
     int samplerChoice_ = -1; // pour les tests : l'entrée du menu de « #n » à lancer (sans les séparateurs)

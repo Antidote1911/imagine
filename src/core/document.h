@@ -147,7 +147,9 @@ public:
     LayerMask* chosenMask();
     // Points de l'outil Échantillonnage de couleur (pixels du document) : gardés dans le fichier comme dans
     // Photoshop (ressource des PSD), hors de l'historique
-    std::vector<std::array<int, 3>> samplers; // x, y, mode d'affichage (panneau Informations)
+    // x, y, lecture du panneau Informations : le mode, plus kSamplerRange fois l'échelle (0 : 8 bits, 1 : 16 bits, 2 : 32 bits)
+    std::vector<std::array<int, 3>> samplers;
+    static constexpr int kSamplerRange = 16, kSamplerModes = 11, kSamplerRanges = 3;
     // Ligne de l'outil Règle (pixels du document) : début, fin et, avec un rapporteur, le bout du second bras.
     // Gardée dans le fichier, hors de l'historique (règle de PhotoCraft)
     struct RulerLine {

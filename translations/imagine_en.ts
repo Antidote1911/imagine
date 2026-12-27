@@ -9503,6 +9503,30 @@ or drop a file in the window.</translation>
         <source>0 octet</source>
         <translation>0 bytes</translation>
     </message>
+    <message>
+        <source>Couleurs TSI</source>
+        <translation>HSL Color</translation>
+    </message>
+    <message>
+        <source>I :</source>
+        <translation>L:</translation>
+    </message>
+    <message>
+        <source>Lecture du point #%1</source>
+        <translation>#%1 Color Readout</translation>
+    </message>
+    <message>
+        <source>8 bits (0-255)</source>
+        <translation>8-bit (0-255)</translation>
+    </message>
+    <message>
+        <source>16 bits (0-32768)</source>
+        <translation>16-bit (0-32768)</translation>
+    </message>
+    <message>
+        <source>32 bits (0,0-1,0)</source>
+        <translation>32-bit (0.0-1.0)</translation>
+    </message>
 </context>
 <context>
     <name>LayerColor</name>
