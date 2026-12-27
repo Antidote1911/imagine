@@ -1962,7 +1962,8 @@ The `methods` method lists them all. With `--port`, the program listens on a por
   Curves), Black and White, Invert, Recolor and Selective Color become adjustment layers you can edit. Gaussian blurs and Add Noise become
   filter layers, transparency gradients become masks. Other adjustments and live filters are not
   imported; Imagine tells you what is missing or only close. Text stays editable, with its paragraph formatting, underline, strikethrough,
-  capitals and OpenType features, even on a path or inside a shape. A frame with several columns opens as one column. A table opens as a group, with a
+  capitals and OpenType features, even on a path or inside a shape. An outline around a whole text becomes a Stroke
+  layer style. A CMYK document keeps its embedded profile. A frame with several columns opens as one column. A table opens as a group, with a
   text frame for each filled cell and its lines; cell fills are left out. The content of
   master pages and the page numbers open on every page. An object with several fills or strokes opens as a group, one shape
   layer per fill, and an image fill becomes a Pattern. The Average mode becomes

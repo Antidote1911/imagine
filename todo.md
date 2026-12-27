@@ -503,12 +503,14 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       planche de plusieurs pages ; numérotation par sections ignorée.
 - [x] Affinity, tableaux : un cadre de texte par case, cases fusionnées à gauche, marges, place en hauteur, filets, série 308. D'après craft-libs, sans fichier
       d'exemple. Essai `testAffinityLayers`.
+- [x] Affinity : contour de tout un texte (en Contour de calque) et profil CMJN incorporé, qui donne ses couleurs et reste celui du document, série 308. Sans fichier
+      d'exemple. Essai `testAffinityLayers`.
 - [ ] Affinity, dégradés d'un document CMJN ou Lab : Affinity les mélange dans l'espace du document, Imagine en RVB.
 - [ ] Affinity, reste des effets : côté d'un contour centré ou intérieur, dégradé placé d'une incrustation, bruit uniforme et réglages dans un autre espace que
       le RVB supposés sans exemple ; effet 3D importé en biseau ; autres réglages (Vibrance, Exposition, Dégradé…) sans fichier d'exemple.
 - [ ] Affinity : essayer de vrais `.afphoto` et `.afpub`, seuls des `.af` et `.afdesign` l'ont été. Laissés de côté avec un avertissement :
-      fonds des cases de tableau, colonnes de texte, champs (nom du fichier), contours du texte, calques de pixels
-      gris, Lab ou 32 bits. Profil du document non lu (celui de l'espace de travail le remplace). Comparer avec craft-libs `1e872cb47a` (épinglée par PhotoCraft, non lisible ici).
+      fonds des cases de tableau, colonnes de texte, champs (nom du fichier), calques de pixels
+      gris, Lab ou 32 bits. Profil RVB ou gris du document non lu (celui de l'espace de travail le remplace). Comparer avec craft-libs `1e872cb47a` (épinglée par PhotoCraft, non lisible ici).
 - [x] Composition lente des documents à centaines de calques de forme, série 255 : chaque calque n'est dessiné que là où il peut changer l'image.
       0,14 s au lieu de 20,6 pour exporter un dessin Affinity de 4961 × 3508. Essai `testSmallLayersCostTheirArea`.
 - [x] Même gain pour les calques à styles non alignés, réglages spatiaux et « Fusionner si » : série 286.

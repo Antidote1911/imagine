@@ -2133,7 +2133,8 @@ assistant.
   Luminosité et contraste (en Courbes), Noir et blanc, Inverser, Recolorer et Correction sélective, des calques de réglage modifiables ; les
   flous gaussiens et l'Ajout de bruit, des calques de filtre ; les dégradés de transparence, des masques. Les autres réglages et filtres
   dynamiques ne sont pas repris ; Imagine dit ce qui manque ou n'est qu'approché. Le texte reste modifiable, avec sa mise en forme par
-  paragraphe, le souligné, le barré, les capitales et les fonctions OpenType, même sur un tracé ou dans une forme. Un cadre à plusieurs
+  paragraphe, le souligné, le barré, les capitales et les fonctions OpenType, même sur un tracé ou dans une forme. Le contour de tout un texte devient un Contour de
+  calque. Un document CMJN garde son profil incorporé. Un cadre à plusieurs
   colonnes s'ouvre en une seule. Un tableau s'ouvre en groupe : un cadre de texte par case remplie et ses filets ; les fonds
   des cases ne sont pas repris. Le contenu des pages maîtresses et les numéros de page s'ouvrent sur chaque page. Un objet à plusieurs fonds ou
   contours s'ouvre en groupe, un calque de forme par fond ; un fond d'image devient un Motif. Le mode

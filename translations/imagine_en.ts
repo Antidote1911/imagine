@@ -36006,8 +36006,16 @@ Data points must be set before measurements can be recorded.</translation>
         <translation>text over the work allowed for a document (default attributes)</translation>
     </message>
     <message>
-        <source>contours du texte (laissés de côté)</source>
-        <translation>text outlines (left out)</translation>
+        <source>contours d&apos;une partie du texte (laissés de côté)</source>
+        <translation>outlines on part of the text (left out)</translation>
+    </message>
+    <message>
+        <source>tirets du contour d&apos;un texte (importé plein)</source>
+        <translation>dashes in a text outline (imported solid)</translation>
+    </message>
+    <message>
+        <source>contours du texte d&apos;un tableau (laissés de côté)</source>
+        <translation>outlines on table text (left out)</translation>
     </message>
     <message>
         <source>texte dans une police de remplacement choisie par Affinity (importé avec elle)</source>

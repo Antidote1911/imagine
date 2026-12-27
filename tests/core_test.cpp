@@ -5453,6 +5453,37 @@ static void testAffinityLayers()
         }
         CHECK((shown == std::vector<std::string>{"Numéro2e", "Numéro3e"}) && shapes == 1);
 
+        // Le contour de tout un texte devient un contour de calque ; celui d'une partie est laissé de côté
+        const auto outlined = [&](bool all) {
+            Bytes how(11);
+            how[10] = 1;
+            const auto look = [&](bool on) {
+                const auto pen = on ? node("FDsc", {{"FDeF", solid(rgb(0, 1, 0))}}) : node("FilN", {});
+                const auto line = node("LDsc", {{"LDeL", object("LSty", {{"Wght", f64(3)}, {"Data", {uint8_t(0x34 + 11), how}}})}});
+                return object("GAtt", {{"Doub", doubles({12})}, {"Objs", nodes({node("FilS", {{"Colr", rgb(0, 0, 0)}}), pen, line})}});
+            };
+            const auto told = object("Stry", {{"Blok", nodes({node("StBl", {{"Glyp", object("GStr", {{"Utf8", text("abcd")}})},
+                                                                            {"GAtt", object("GlAS", {{"Runs", objects("GlAR", {{{"Indx", i32(2)}, {"Item", look(true)}}, {{"Indx", i32(4)}, {"Item", look(all)}}})}})}})})}});
+            return openAffinity(afx::file({node("TxtA", {{"StSt", told}, {"TxtH", object("ArFr", {{"FrmB", numbers({0, 0, 20, 10})}, {"ArtV", f64(8)}})}})}, page));
+        };
+        r = outlined(true);
+        CHECK(r.ok && r.warnings.empty() && r.doc.layerCount() == 1 && r.doc.layer(0).style);
+        if (r.ok && r.doc.layerCount() == 1 && r.doc.layer(0).style) {
+            const auto& fx = r.doc.layer(0).style->items;
+            CHECK(fx.size() == 1 && fx[0].kind == FxKind::Stroke && fx[0].size == 3 && fx[0].position == StrokePosition::Center && fx[0].color[1] > 0.99f);
+        }
+        r = outlined(false);
+        CHECK(r.ok && r.warnings.size() == 1 && !r.doc.layer(0).style);
+
+        // Le profil CMJN incorporé donne ses couleurs aux encres et reste celui du document
+        {
+            const auto inks = IccProfile::builtin("coated-fogra39");
+            Page printed;
+            printed.more = {{"DDRF", choice(4)}, {"CMYP", object("Prof", {{"Data", blob(inks->bytes())}})}};
+            r = openAffinity(afx::file({node("ShpN", shape("ShNR", {}, {0, 0, 8, 8}, {fill(solid(object("CMYK", {{"_col", floats({0.2f, 0.7f, 0.4f, 0.1f, 1})}})))}))}, printed));
+            CHECK(r.ok && r.warnings.empty() && r.doc.color.format.mode == ColorMode::Cmyk && r.doc.color.profile && r.doc.color.profile->description() == inks->description());
+        }
+
         // Un tableau de 2 × 2, la seconde ligne fusionnée : un texte par case remplie, puis les filets par aspect
         {
             const auto end = node("GSSP", {{"Glys", nodes({node("BrGl", {{"HdBk", choice(4)}})})}, {"Utf8", text("deux")}});
@@ -5467,7 +5498,7 @@ static void testAffinityLayers()
             const auto edge = [&](double weight) {
                 Bytes how(11);
                 how[10] = 1;
-                return Fields{{"Fill", object("FDsc", {{"FDeF", solid(rgb(0, 0, 1))}})}, {"Line", object("LDsc", {{"LDeL", object("LSty", {{"Wght", f64(weight)}, {"Data", octets(how)}})}})}};
+                return Fields{{"Fill", object("FDsc", {{"FDeF", solid(rgb(0, 0, 1))}})}, {"Line", object("LDsc", {{"LDeL", object("LSty", {{"Wght", f64(weight)}, {"Data", {uint8_t(0x34 + how.size()), how}}})}})}};
             };
             const auto holder = object("TaFr", {{"Tabl", object("Tabl", {{"CPos", object("Posi", {{"Posn", doubles({0, 50, 100})}})}, {"RPos", object("Posi", {{"Posn", doubles({0, 30, 60})}})},
                 {"Cell", object("Cels", {{"Cell", objects("Cell", {cell(false, 0), cell(false, 1), cell(false, 0), cell(true, 0)})}})},

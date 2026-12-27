@@ -159,6 +159,7 @@ std::vector<double> components(const Value* v, size_t n)
 
 constexpr char32_t kPageNumber = 0x110000, kCellBreak = 0x110001; // au-delà d'Unicode : la place d'un numéro de page, la fin d'une case
 constexpr char kCellEnd = '\x1F';                                    // la même, dans le texte d'un tableau
+constexpr size_t kMaxProfile = 16 << 20;
 constexpr size_t kMaxTableLines = 4096, kMaxTableCells = 1 << 16, kMaxTableLooks = 256;
 
 class ModelReader : public Reader {
@@ -178,6 +179,8 @@ public:
         const auto format = s.choice(root, tag("DDRF"));
         if (format) out.format = static_cast<uint16_t>(format->id);
         linear_ = out.format == 9;
+        if (const auto inks = s.object(root, tag("CMYP")))
+            if (const auto* b = s.raw(*inks, tag("Data")); b && b->size() >= 128 && b->size() <= kMaxProfile && std::memcmp(b->data() + 16, "CMYK", 4) == 0) out.cmykProfile = *b;
         const auto doc = s.object(root, tag("DocR"));
         if (!doc) malformed("le document n'a pas de racine");
         for (const ObjId m : s.list(*doc, tag("MpCh")))
@@ -209,6 +212,8 @@ private:
     size_t firstPage_ = 0;    // le numéro de la première page de la planche lue, à partir de 1
     std::vector<Box> pages_;  // les siennes
     bool cells_ = false;      // le texte lu est celui d'un tableau
+    std::optional<std::optional<Stroke>> textStroke_; // le contour de la première plage du texte lu
+    bool mixedStrokes_ = false, strokedText_ = false;
     size_t pageNumber_ = 0;   // celui de la page où se trouve le texte lu
     bool linear_ = false; // document en 32 bits : ses couleurs RVB sont en lumière linéaire
     std::set<ObjId> masters_, active_;
@@ -417,6 +422,19 @@ private:
             if (auto t = text(id, world)) {
                 n.text = std::move(*t);
                 n.kind = K::Text;
+                if (strokedText_ && mixedStrokes_) {
+                    warn("contours d'une partie du texte (laissés de côté)");
+                } else if (strokedText_) {
+                    // Un contour de calque, posé comme lui sur le bord des lettres
+                    const Stroke& line = **textStroke_;
+                    Effect e;
+                    e.kind = Effect::Kind::Outline;
+                    e.paint = line.paint;
+                    e.radius = line.width * n.text.typeScale;
+                    e.style = line.align == Stroke::Align::Center ? 1 : line.align == Stroke::Align::Inside ? 2 : 0;
+                    if (!line.dashes.empty()) warn("tirets du contour d'un texte (importé plein)");
+                    n.effects.push_back(std::move(e));
+                }
             } else {
                 warn("textes dont le contenu ne se lit pas (texte d'une page maîtresse, ou disposition inconnue)");
             }
@@ -1307,6 +1325,7 @@ private:
         cells_ = true;
         readStory(*story, all);
         cells_ = false;
+        if (strokedText_) warn("contours du texte d'un tableau (laissés de côté)");
         const double scale = frameScale(id);
         std::vector<Node> out;
         size_t run = 0, at = 0, paragraph = 0; // où commence le texte de la case suivante
@@ -1417,6 +1436,8 @@ private:
 
     void readStory(ObjId story, Text& out)
     {
+        textStroke_.reset();
+        mixedStrokes_ = strokedText_ = false;
         size_t total = 0;
         bool opening = true; // le caractère suivant ouvre un paragraphe
         for (const ObjId block : list(story, tag("Blok"))) {
@@ -1571,7 +1592,16 @@ private:
         if (slotInteger(ints, 4) == 1)
             if (const auto v = slotNumber(numbers, 13); v && *v > 0 && *v < 1e6) run.leading = v;
         readTextColor(object(0), run);
-        if (object(1) && object(2) && stroke(*object(1), *object(2), {}, {})) warn("contours du texte (laissés de côté)");
+        // Tout le texte a le même contour, ou il est laissé de côté
+        const auto line = object(1) && object(2) ? stroke(*object(1), *object(2), {}, {}) : std::nullopt;
+        const auto same = [](const std::optional<Stroke>& a, const std::optional<Stroke>& b) {
+            if (!a || !b) return !a && !b;
+            const Color *p = std::get_if<Color>(&a->paint), *q = std::get_if<Color>(&b->paint);
+            return p && q && *p == *q && a->width == b->width && a->align == b->align;
+        };
+        if (!textStroke_) textStroke_ = line;
+        else if (!same(*textStroke_, line)) mixedStrokes_ = true;
+        strokedText_ |= line.has_value();
         const auto asked = s.object(id, tag("DFnt")), found = s.object(id, tag("RFnt"));
         const auto word = [&](std::optional<ObjId> f, Tag t) {
             const std::string* v = f ? s.text(*f, t) : nullptr;

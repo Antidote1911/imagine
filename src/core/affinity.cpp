@@ -38,6 +38,8 @@ class Builder {
 public:
     Builder(const af::Document& d, const AffinityOptions& options) : options_(options)
     {
+        if (!d.cmykProfile.empty()) inks = IccProfile::parse(d.cmykProfile);
+        if (inks) inkSpace_ = cmykSpaceFor(inks);
         // Les pages (Publisher) l'une à côté de l'autre
         double w = 0, h = 0;
         for (size_t i = 0; i < d.spreads.size(); ++i) {
@@ -87,10 +89,12 @@ public:
     }
 
     Document doc;
+    IccProfilePtr inks; // celui des couleurs CMJN du fichier
     std::vector<std::string> warnings;
 
 private:
     const AffinityOptions& options_;
+    std::shared_ptr<const CmykSpace> inkSpace_;
     Rect canvas_;
     Matrix toDoc_; // des pixels de la page à ceux du document
     uint64_t budget_ = kPixelBytes;
@@ -505,13 +509,13 @@ private:
 
     // ------------------------------------------------------------ formes
 
-    static std::array<float, 3> color(const af::Color& c)
+    std::array<float, 3> color(const af::Color& c)
     {
         const auto f = [&](size_t i) { return static_cast<float>(std::clamp(c.v[i], 0.0, 1.0)); };
         switch (c.model) {
         case af::Color::Model::Rgb: return {f(0), f(1), f(2)};
         case af::Color::Model::Gray: return {f(0), f(0), f(0)};
-        case af::Color::Model::Cmyk: return cmykToRgb({f(0), f(1), f(2), f(3)});
+        case af::Color::Model::Cmyk: return cmykToRgb({f(0), f(1), f(2), f(3)}, inkSpace_.get());
         default: break;
         }
         const auto in = [](double v, double lo, double hi) { return static_cast<float>(std::clamp(v, lo, hi)); };
@@ -587,7 +591,7 @@ private:
         return std::make_shared<const FillContent>(std::move(f));
     }
 
-    static void gradientStops(const af::Gradient& g, FillContent& f)
+    void gradientStops(const af::Gradient& g, FillContent& f)
     {
         f.stops.clear();
         f.opacity.clear();
@@ -1069,7 +1073,7 @@ namespace {
 
 // Le document, construit en RVB 8 bits, passe dans le mode et la profondeur de l'original. Faux s'il y perdrait des calques de
 // réglage (il reste alors en RVB 8 bits) ou si son format est inconnu.
-bool toOwnFormat(Document& doc, unsigned format)
+bool toOwnFormat(Document& doc, unsigned format, const IccProfilePtr& inks)
 {
     ColorMode mode = ColorMode::Rgb;
     SampleType depth = SampleType::U8;
@@ -1087,6 +1091,7 @@ bool toOwnFormat(Document& doc, unsigned format)
     if (lossy && losesAdjustments(doc, *lossy)) return false;
     // La profondeur d'abord : la conversion de mode ne s'arrondit pas à 8 bits
     if (depth != SampleType::U8) convertDepth(doc, depth, false, {}, {});
+    if (mode == ColorMode::Cmyk && inks && inks->isOutputCapable() && convertToProfile(doc, inks, {})) return true;
     return mode == ColorMode::Rgb || convertMode(doc, mode, false, {});
 }
 
@@ -1107,7 +1112,7 @@ AffinityResult readAffinity(const uint8_t* data, size_t size, const AffinityOpti
             Builder b(*model, options);
             b.document(*model);
             out.doc = std::move(b.doc);
-            if (!toOwnFormat(out.doc, model->format)) b.warnings.push_back(tr("mode ou profondeur du document (ouvert en RVB 8 bits)"));
+            if (!toOwnFormat(out.doc, model->format, b.inks)) b.warnings.push_back(tr("mode ou profondeur du document (ouvert en RVB 8 bits)"));
             const std::string line = tr("Affinity : non importé ou approché : %1.");
             for (auto* list : {&model->warnings, &b.warnings})
                 for (const std::string& w : *list) out.warnings.push_back(arg(line, w));
