@@ -45751,6 +45751,35 @@ void testGalleryAverages()
     }
 }
 
+// Un gris par pixel, en niveaux ; opaque
+template <class Level> static img::FloatImage greyLevels(int w, int h, Level level)
+{
+    img::FloatImage px(static_cast<size_t>(w) * h * 4, 1);
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) std::fill_n(&px[(static_cast<size_t>(y) * w + x) * 4], 3, static_cast<float>(level(x, y)) / 255);
+    return px;
+}
+
+// Passe-haut aux petits rayons : un bord et un point donnent les niveaux relevés (PhotoCraft #30321)
+void testHighPassSmallRadius()
+{
+    constexpr int side = 40;
+    const std::vector<std::tuple<float, std::array<int, 4>, std::array<int, 5>>> measured{
+        {0.1f, {128, 128, 128, 128}, {128, 128, 128, 128, 128}}, {0.2f, {128, 123, 133, 128}, {128, 121, 155, 121, 128}},
+        {0.3f, {128, 107, 149, 128}, {128, 108, 224, 108, 128}}, {0.5f, {128, 96, 160, 128}, {128, 103, 255, 103, 128}},
+        {0.7f, {124, 89, 167, 132}, {126, 106, 255, 106, 126}},  {1.0f, {116, 81, 175, 140}, {123, 110, 255, 110, 123}},
+        {1.5f, {105, 74, 182, 151}, {122, 116, 255, 116, 122}},  {2.0f, {95, 70, 186, 161}, {123, 120, 255, 120, 123}},
+        {2.5f, {89, 66, 190, 167}, {124, 123, 255, 123, 124}},   {2.55f, {89, 66, 190, 167}, {124, 123, 255, 123, 124}}};
+    const auto near = [](const img::FloatImage& px, size_t i, int want) { return std::abs(std::lround(std::clamp(px[i * 4 + 1], 0.0f, 1.0f) * 255) - want) <= 1; };
+    for (const auto& [radius, edge, dot] : measured) {
+        img::FloatImage a = greyLevels(side, side, [](int x, int) { return x < 20 ? 50 : 200; });
+        img::FloatImage b = greyLevels(side, side, [](int x, int y) { return x == 20 && y == 20 ? 200 : 0; });
+        img::highPass(a, side, side, radius);
+        img::highPass(b, side, side, radius);
+        for (size_t i = 0; i < edge.size(); ++i) CHECK(near(a, 20 * side + 18 + i, edge[i]));
+        for (size_t i = 0; i < dot.size(); ++i) CHECK(near(b, 20 * side + 18 + i, dot[i]) && near(b, (18 + i) * side + 20, dot[i]));
+    }
+}
 void testFilterGallery()
 {
     namespace g = img::gallery;
@@ -53751,6 +53780,7 @@ static void testFrequencySeparation()
     X(testConvertKeepsOpacity) \
     X(testConvertToLayersDropsTransform) \
     X(testFilterGallery) \
+    X(testHighPassSmallRadius) \
     X(testGalleryAverages) \
     X(testReducedPile) \
     X(testReducedFilters) \

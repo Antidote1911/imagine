@@ -140,6 +140,42 @@ std::vector<float> gaussianKernel(float sigma)
     return k;
 }
 
+// Le flou de Passe-haut aux petits rayons, relevé par PhotoCraft dans l'application de référence (#30321) : pour chaque
+// rayon, les poids du milieu vers le bord, sur 256. Entre deux rayons les poids changent régulièrement ; dès 3, le gaussien
+std::vector<float> measuredKernel(float radius)
+{
+    static const std::vector<std::pair<float, std::vector<float>>> kernels = [] {
+        std::vector<std::pair<float, std::vector<float>>> k{{0.1f, {256}},
+                                                            {0.2f, {238, 9}},
+                                                            {0.3f, {184, 36}},
+                                                            {0.5f, {146, 55}},
+                                                            {0.7f, {122, 60, 7}},
+                                                            {1.0f, {96, 60, 18, 2}},
+                                                            {1.5f, {72, 52, 28, 10, 2}},
+                                                            {2.0f, {58, 43, 30, 17, 7, 2}},
+                                                            {2.5f, {44.4f, 39.3f, 28.3f, 18.9f, 10.8f, 5.3f, 2.2f, 0.8f, 0.2f}}};
+        const std::vector<float> wide = gaussianKernel(3);
+        k.emplace_back(3.0f, std::vector<float>(wide.begin() + static_cast<std::ptrdiff_t>(wide.size() / 2), wide.end()));
+        for (float& v : k.back().second) v *= 256;
+        return k;
+    }();
+    for (size_t i = 0; i + 1 < kernels.size(); ++i) {
+        const auto& [from, near] = kernels[i];
+        const auto& [to, far] = kernels[i + 1];
+        if (!(radius < to)) continue;
+        const float share = std::max((radius - from) / (to - from), 0.0f);
+        const int reach = static_cast<int>((share > 0 ? far : near).size()) - 1;
+        const auto weight = [](const std::vector<float>& k, size_t at) { return at < k.size() ? k[at] / 256 : 0.0f; };
+        std::vector<float> out;
+        for (int j = -reach; j <= reach; ++j) {
+            const size_t at = static_cast<size_t>(std::abs(j));
+            out.push_back(weight(near, at) * (1 - share) + weight(far, at) * share);
+        }
+        return out;
+    }
+    return gaussianKernel(radius);
+}
+
 uint32_t hashNoise(int x, int y, uint32_t c, uint32_t seed)
 {
     uint32_t h = (static_cast<uint32_t>(x) * 0x8da6b343u) ^ (static_cast<uint32_t>(y) * 0xd8163841u) ^ (c * 0xcb1ab31fu) ^ (seed * 0x9e3779b9u);
@@ -692,7 +728,7 @@ void highPass(FloatImage& px, int w, int h, float radius)
     premultiply(blurred);
     // Les grands rayons prennent les trois moyennes du flou gaussien (PhotoCraft)
     if (radius >= 64) boxPasses(blurred, w, h, boxesForGauss(radius, 3));
-    else convolveSeparable(blurred, w, h, gaussianKernel(radius));
+    else convolveSeparable(blurred, w, h, measuredKernel(radius));
     eachPixel(px.size() / 4, [&](size_t pixel) {
         const size_t i = pixel * 4;
         if (px[i + 3] <= 0) return;
