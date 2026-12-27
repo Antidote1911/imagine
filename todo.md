@@ -253,6 +253,9 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 - [ ] Texte peint en Couleurs indexées ou Bitmap : pas enregistré dans les actions.
 - [ ] À voir sur un écran : traits de la place de départ dans les autres plans de travail (série 294).
 
+- Contrôle avant publication de la 0.46.0 : 1244 essais ui et `core_test` ; 1869 essais (interface et cœur) sous AddressSanitizer et UBSan, aucun défaut,
+  22 minutes ; 116 sous ThreadSanitizer, aucun conflit. AppImage d'essai ouverte dans un compositeur sans écran, paquet Windows seulement construit.
+
 ### Version 0.45.0
 
 - [x] Nouveautés de PhotoCraft de `8514f6e448` à `3d27be07e0`, interface, série 256 :
