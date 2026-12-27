@@ -157,7 +157,9 @@ std::vector<double> components(const Value* v, size_t n)
     return out;
 }
 
-constexpr char32_t kPageNumber = 0x110000; // au-delà d'Unicode : la place d'un numéro de page
+constexpr char32_t kPageNumber = 0x110000, kCellBreak = 0x110001; // au-delà d'Unicode : la place d'un numéro de page, la fin d'une case
+constexpr char kCellEnd = '\x1F';                                    // la même, dans le texte d'un tableau
+constexpr size_t kMaxTableLines = 4096, kMaxTableCells = 1 << 16, kMaxTableLooks = 256;
 
 class ModelReader : public Reader {
 public:
@@ -206,6 +208,7 @@ private:
     double dpi_ = 72;
     size_t firstPage_ = 0;    // le numéro de la première page de la planche lue, à partir de 1
     std::vector<Box> pages_;  // les siennes
+    bool cells_ = false;      // le texte lu est celui d'un tableau
     size_t pageNumber_ = 0;   // celui de la page où se trouve le texte lu
     bool linear_ = false; // document en 32 bits : ses couleurs RVB sont en lumière linéaire
     std::set<ObjId> masters_, active_;
@@ -397,13 +400,13 @@ private:
             return;
         }
         case tag("TxtT"): {
-            const auto holder = s.object(id, tag("TxtH"));
-            if (s.object(id, tag("StSt")) && holder && s.object(*holder, tag("Tabl"))) {
-                n.kind = K::Table;
-                warn("tableaux (leur texte et leurs filets ne sont pas importés)");
-            } else {
+            auto parts = table(id, world);
+            if (!parts) {
                 warn("tableaux qui ne se lisent pas");
+                return;
             }
+            n.kind = K::Table;
+            embedded_ = std::move(*parts);
             return;
         }
         case tag("TxtA"):
@@ -1192,6 +1195,26 @@ private:
 
     // ------------------------------------------------------------ texte
 
+    // Ce que grossissent les caractères d'un cadre
+    double frameScale(ObjId id)
+    {
+        // Ni la transformation du cadre ni celle de ses groupes ne grossit les caractères : seulement « FTxS »
+        const auto x = s.numbers<6>(source(id, tag("FTxS"), tag("TxFM")), tag("FTxS"));
+        const Matrix type = x ? matrixOf(*x) : Matrix{};
+        const bool valid = type.finite() && type.scale() > 1e-9;
+        if (!valid) warn("cadres de texte dont l'échelle du texte n'est pas valide (importés sans elle)");
+        return (valid ? type.scale() : 1) * base_.scale();
+    }
+
+    // Le numéro de la page où se trouve le milieu d'un cadre
+    size_t pageOf(const Box& b, const Matrix& world) const
+    {
+        const Point middle = base_.inverted().value_or(Matrix{}).apply(world.apply({(b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2}));
+        for (size_t i = 1; i < pages_.size(); ++i)
+            if (middle.x >= pages_[i].x0 && middle.x < pages_[i].x1) return firstPage_ + i;
+        return firstPage_;
+    }
+
     std::optional<Text> text(ObjId id, const Matrix& world)
     {
         // Un texte de page maîtresse ou de symbole garde le sien chez son modèle
@@ -1201,10 +1224,7 @@ private:
         const bool artistic = s.is(*frame, tag("ArFr"));
         const Box bounds = boxOf(*b);
         Text t;
-        const Point middle = base_.inverted().value_or(Matrix{}).apply(world.apply({(bounds.x0 + bounds.x1) / 2, (bounds.y0 + bounds.y1) / 2}));
-        pageNumber_ = firstPage_;
-        for (size_t i = 1; i < pages_.size(); ++i)
-            if (middle.x >= pages_[i].x0 && middle.x < pages_[i].x1) pageNumber_ = firstPage_ + i;
+        pageNumber_ = pageOf(bounds, world);
         readStory(*story, t);
         t.anchor = {t.align == Text::Align::Center ? (bounds.x0 + bounds.x1) / 2 : t.align == Text::Align::Right ? bounds.x1 : bounds.x0,
                     bounds.y0 + s.number(*frame, tag("ArtV")).value_or(0)};
@@ -1217,12 +1237,7 @@ private:
                 if (v->id == 1 || v->id == 2) t.fromTop = v->id / 2.0;
                 else if (v->id != 0) warn("texte réparti sur la hauteur de son cadre (importé en haut)");
             }
-            // Ni la transformation du cadre ni celle de ses groupes ne grossit les caractères : seulement « FTxS »
-            const auto x = s.numbers<6>(source(id, tag("FTxS"), tag("TxFM")), tag("FTxS"));
-            const Matrix type = x ? matrixOf(*x) : Matrix{};
-            const bool valid = type.finite() && type.scale() > 1e-9;
-            if (!valid) warn("cadres de texte dont l'échelle du texte n'est pas valide (importés sans elle)");
-            t.typeScale = (valid ? type.scale() : 1) * base_.scale();
+            t.typeScale = frameScale(id);
         }
         const bool path = s.is(id, tag("CPTx"));
         if (path || s.is(id, tag("TxtC")) || s.is(id, tag("TxtS"))) {
@@ -1246,6 +1261,158 @@ private:
             }
         }
         return t;
+    }
+
+    // Un tableau (« TxtT ») : un cadre de texte par case remplie et les filets, une forme par sorte (craft-libs
+    // crates/affinity/src/text.rs, MIT). Le texte de toutes les cases se suit, ligne par ligne, chacune finie par une fin de case.
+    std::optional<std::vector<Node>> table(ObjId id, const Matrix& world)
+    {
+        const auto story = s.object(source(id, tag("StSt"), tag("StMa")), tag("StSt")), holder = s.object(source(id, tag("TxtH"), tag("StMa")), tag("TxtH"));
+        const auto grid = holder ? s.object(*holder, tag("Tabl")) : std::nullopt;
+        if (!story || !grid) return std::nullopt;
+        const auto bounds = [&](Tag axis) {
+            std::vector<double> out;
+            const auto o = s.object(*grid, axis);
+            const Value* v = o ? s.field(*o, tag("Posn")) : nullptr;
+            const auto* a = v ? v->as<Value::Array>() : nullptr;
+            if (!a || a->size() < 2 || a->size() > kMaxTableLines + 1 || !budget.spend(a->size())) return out;
+            for (size_t i = 0; i < a->size(); ++i) {
+                const auto x = slotNumber(v, i);
+                if (!x || (!out.empty() && *x < out.back())) return std::vector<double>{};
+                out.push_back(*x);
+            }
+            return out;
+        };
+        const std::vector<double> xs = bounds(tag("CPos")), ys = bounds(tag("RPos"));
+        if (xs.empty() || ys.empty()) return std::nullopt;
+        const size_t columns = xs.size() - 1, rows = ys.size() - 1, count = columns * rows;
+        if (count > kMaxTableCells) {
+            warn("tableaux de plus de 65 536 cases (laissés de côté)");
+            return std::vector<Node>{};
+        }
+        spend(count);
+        const auto within = [&](Tag holderTag, Tag type) {
+            const auto o = s.object(*grid, holderTag);
+            return o ? list(*o, type) : std::vector<ObjId>{};
+        };
+        std::vector<ObjId> cells = within(tag("Cell"), tag("Cell"));
+        if (cells.size() != count) {
+            warn("tableaux dont les cases ne suivent pas la grille (mise en forme des cases laissée de côté)");
+            cells.clear();
+        }
+        const auto merged = [&](size_t i) { return i < cells.size() && i % columns != 0 && s.boolean(cells[i], tag("BrLf")) == true; }; // à la case de gauche
+
+        Text all;
+        pageNumber_ = pageOf({xs.front(), ys.front(), xs.back(), ys.back()}, world);
+        cells_ = true;
+        readStory(*story, all);
+        cells_ = false;
+        const double scale = frameScale(id);
+        std::vector<Node> out;
+        size_t run = 0, at = 0, paragraph = 0; // où commence le texte de la case suivante
+        for (size_t i = 0; i < count && run < all.runs.size(); ++i) {
+            if (merged(i)) continue;
+            cancellationPoint();
+            Text t;
+            size_t lines = 1;
+            for (bool ended = false; !ended && run < all.runs.size();) {
+                const Run& from = all.runs[run];
+                const size_t stop = from.text.find(kCellEnd, at), last = std::min(stop, from.text.size());
+                if (last > at) {
+                    if (!budget.spend(kRunCost)) limited("trop de texte dans un tableau");
+                    Run piece = from;
+                    piece.text = from.text.substr(at, last - at);
+                    for (size_t k = 0; k < piece.text.size(); ++k)
+                        if (piece.text[k] == '\n' || piece.text[k] == '\r' || piece.text.compare(k, 3, "\u2029") == 0) ++lines;
+                    t.runs.push_back(std::move(piece));
+                }
+                ended = stop != std::string::npos;
+                at = ended ? stop + 1 : 0;
+                if (!ended || at >= from.text.size()) ++run, at = 0;
+            }
+            for (size_t k = 0; k < lines && paragraph < all.paragraphs.size(); ++k) t.paragraphs.push_back(all.paragraphs[paragraph++]);
+            if (t.runs.empty()) continue;
+            if (!budget.nodes) limited("trop de calques");
+            --budget.nodes;
+            size_t right = i % columns + 1;
+            while (right < columns && merged(i - i % columns + right)) ++right;
+            Box b{xs[i % columns], ys[i / columns], xs[right], ys[i / columns + 1]};
+            if (i < cells.size()) {
+                if (const auto in = s.numbers<4>(cells[i], tag("Inse")); in && std::all_of(in->begin(), in->end(), [](double v) { return std::isfinite(v) && v >= 0; }))
+                    b = {b.x0 + (*in)[0], b.y0 + (*in)[1], std::max(b.x0 + (*in)[0], b.x1 - (*in)[2]), std::max(b.y0 + (*in)[1], b.y1 - (*in)[3])};
+                if (const auto v = s.choice(cells[i], tag("AliY")); v && (v->id == 1 || v->id == 2)) t.fromTop = v->id / 2.0;
+            }
+            t.align = t.paragraphs.empty() ? Text::Align::Left : t.paragraphs.front().align;
+            t.frame = b;
+            t.transform = world;
+            t.typeScale = scale;
+            Node cell;
+            cell.kind = Node::Kind::Text;
+            cell.text = std::move(t);
+            out.push_back(std::move(cell));
+        }
+        if (run < all.runs.size()) warn("texte d'un tableau au-delà de sa dernière case (laissé de côté)");
+
+        // Les filets par-dessus : ceux de même aspect font une seule forme
+        const size_t first = out.size();
+        const auto edges = [&](Tag which, bool vertical) {
+            const std::vector<ObjId> found = within(which, tag("Edge"));
+            const size_t across = vertical ? columns + 1 : columns;
+            if (found.size() != across * (vertical ? rows : rows + 1)) {
+                warn("tableaux dont les filets ne suivent pas la grille (laissés de côté)");
+                return;
+            }
+            for (size_t i = 0; i < found.size(); ++i) {
+                const size_t c = i % across, l = i / across;
+                if (vertical && c < columns && merged(l * columns + c)) continue; // au milieu d'une case fusionnée
+                const auto pen = s.object(found[i], tag("Fill")), line = s.object(found[i], tag("Line"));
+                if (!pen || !line) continue;
+                Contour edge;
+                edge.start = world.apply({xs[c], ys[l]});
+                const Point end = world.apply(vertical ? Point{xs[c], ys[l + 1]} : Point{xs[c + 1], ys[l]});
+                edge.segments.push_back({edge.start, end, end});
+                Outline o;
+                o.contours.push_back(edge);
+                spend(o.work());
+                const auto look = stroke(*pen, *line, world, o);
+                if (!look) continue;
+                const auto same = std::find_if(out.begin() + static_cast<std::ptrdiff_t>(first), out.end(), [&](const Node& n) {
+                    const Color *a = std::get_if<Color>(&n.stroke->paint), *b = std::get_if<Color>(&look->paint);
+                    return a && b && *a == *b && n.stroke->width == look->width && n.stroke->cap == look->cap && n.stroke->dashes == look->dashes && n.stroke->dashOffset == look->dashOffset;
+                });
+                if (same != out.end()) {
+                    // La suite du filet d'avant le prolonge
+                    Contour& before = same->outline.contours.back();
+                    Point& tip = before.segments.back()[2];
+                    const Point d{tip.x - before.start.x, tip.y - before.start.y}, e{end.x - edge.start.x, end.y - edge.start.y};
+                    if (!vertical && tip.x == edge.start.x && tip.y == edge.start.y && std::abs(d.x * e.y - d.y * e.x) < 1e-9) before.segments.back()[1] = tip = end;
+                    else same->outline.contours.push_back(std::move(edge));
+                    continue;
+                }
+                if (out.size() - first >= kMaxTableLooks) {
+                    warn("filets de tableau de trop d'aspects différents (les derniers sont laissés de côté)");
+                    return;
+                }
+                Node n;
+                n.kind = Node::Kind::Shape;
+                n.name = tr("Filets");
+                n.outline = std::move(o);
+                n.stroke = *look;
+                out.push_back(std::move(n));
+            }
+        };
+        edges(tag("CEdg"), true);
+        edges(tag("REdg"), false);
+        if (const auto format = s.object(*grid, tag("TFmt")))
+            for (const ObjId c : list(*format, tag("Clls"))) {
+                const auto fill = s.object(c, tag("Fill"));
+                const auto paint = fill ? s.object(*fill, tag("FDeF")) : std::nullopt;
+                if (paint && !s.is(*paint, tag("FilN"))) {
+                    warn("fonds des cases d'un tableau (laissés de côté)");
+                    break;
+                }
+            }
+        return out;
     }
 
     void readStory(ObjId story, Text& out)
@@ -1286,7 +1453,7 @@ private:
                     while (f < formats.size() && formats[f].first <= i) ++f;
                     if (out.paragraphs.size() < kMaxParagraphs) out.paragraphs.push_back(f < formats.size() ? formats[f].second : Paragraph{});
                 }
-                opening = chars[i] == U'\n' || chars[i] == U'\r' || chars[i] == U'\u2029';
+                opening = chars[i] == U'\n' || chars[i] == U'\r' || chars[i] == U'\u2029' || chars[i] == kCellBreak;
             }
             size_t start = 0;
             if (attributes)
@@ -1333,6 +1500,7 @@ private:
                 }
                 out.push_back(0xFFFC);
                 const auto kind = s.is(inline_, tag("BrGl")) ? s.choice(inline_, tag("HdBk")) : std::nullopt;
+                if (kind && kind->id == 4 && cells_) out.back() = kCellBreak;
                 if (!kind || kind->id != 4) warn("champs de texte, comme le nom du fichier (retirés du texte)");
             }
             if (const std::string* t = s.text(seg, tag("Utf8"))) add(*t);
@@ -1347,6 +1515,10 @@ private:
         for (size_t i = from; i < to; ++i) {
             const char32_t c = chars[i];
             if (c == 0 || c == 0xFFFC) continue;
+            if (c == kCellBreak) {
+                text += kCellEnd;
+                continue;
+            }
             if (c == kPageNumber) {
                 text += std::to_string(pageNumber_);
                 continue;

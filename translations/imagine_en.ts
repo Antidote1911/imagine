@@ -35778,8 +35778,36 @@ Data points must be set before measurements can be recorded.</translation>
         <translation>a layer (%1) whose outline cannot be read</translation>
     </message>
     <message>
-        <source>tableaux (leur texte et leurs filets ne sont pas importés)</source>
-        <translation>tables (their text and rules are not imported)</translation>
+        <source>tableaux de plus de 65 536 cases (laissés de côté)</source>
+        <translation>tables with more than 65,536 cells (left out)</translation>
+    </message>
+    <message>
+        <source>tableaux dont les cases ne suivent pas la grille (mise en forme des cases laissée de côté)</source>
+        <translation>tables whose cells do not match their grid (cell formatting left out)</translation>
+    </message>
+    <message>
+        <source>texte d&apos;un tableau au-delà de sa dernière case (laissé de côté)</source>
+        <translation>table text beyond its last cell (left out)</translation>
+    </message>
+    <message>
+        <source>tableaux dont les filets ne suivent pas la grille (laissés de côté)</source>
+        <translation>tables whose lines do not match their grid (lines left out)</translation>
+    </message>
+    <message>
+        <source>filets de tableau de trop d&apos;aspects différents (les derniers sont laissés de côté)</source>
+        <translation>table lines with too many different looks (the last ones are left out)</translation>
+    </message>
+    <message>
+        <source>fonds des cases d&apos;un tableau (laissés de côté)</source>
+        <translation>table cell fills (left out)</translation>
+    </message>
+    <message>
+        <source>trop de texte dans un tableau</source>
+        <translation>too much text in a table</translation>
+    </message>
+    <message>
+        <source>Filets</source>
+        <translation>Lines</translation>
     </message>
     <message>
         <source>tableaux qui ne se lisent pas</source>

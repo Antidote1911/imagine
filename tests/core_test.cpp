@@ -5452,6 +5452,37 @@ static void testAffinityLayers()
             shapes += r.doc.layer(i).shape;
         }
         CHECK((shown == std::vector<std::string>{"Numéro2e", "Numéro3e"}) && shapes == 1);
+
+        // Un tableau de 2 × 2, la seconde ligne fusionnée : un texte par case remplie, puis les filets par aspect
+        {
+            const auto end = node("GSSP", {{"Glys", nodes({node("BrGl", {{"HdBk", choice(4)}})})}, {"Utf8", text("deux")}});
+            const auto last = node("GSSP", {{"Glys", nodes({node("BrGl", {{"HdBk", choice(4)}})})}, {"Utf8", text("large")}});
+            const auto close = node("GSSP", {{"Glys", nodes({node("BrGl", {{"HdBk", choice(4)}})})}, {"Utf8", text("")}});
+            const auto chars = object("GStr", {{"Mixd", nodes({node("GSSP", {{"Utf8", text("un")}}), end, last, close})}});
+            const auto look = object("GAtt", {{"Doub", doubles({12})}, {"Objs", nodes({node("FilS", {{"Colr", rgb(0, 0, 0)}})})}});
+            const auto cells = object("Stry", {{"Blok", nodes({node("StBl", {{"Glyp", chars}, {"GAtt", object("GlAS", {{"Runs", objects("GlAR", {{{"Indx", i32(14)}, {"Item", look}}})}})},
+                {"PAtt", object("PaAS", {{"Runs", objects("PaAR", {{{"Indx", i32(3)}, {"Item", object("PAtt", {{"Ints", ints({0, 1})}})}}, {{"Indx", i32(8)}, {"Item", object("PAtt", {{"Ints", ints({2, 1})}})}},
+                                                                   {{"Indx", i32(14)}, {"Item", object("PAtt", {{"Ints", ints({1, 1})}})}}})}})}})})}});
+            const auto cell = [&](bool joined, uint16_t place) { return Fields{{"Inse", numbers({1, 2, 3, 4})}, {"AliY", choice(place)}, {"BrLf", flag(joined)}}; };
+            const auto edge = [&](double weight) {
+                Bytes how(11);
+                how[10] = 1;
+                return Fields{{"Fill", object("FDsc", {{"FDeF", solid(rgb(0, 0, 1))}})}, {"Line", object("LDsc", {{"LDeL", object("LSty", {{"Wght", f64(weight)}, {"Data", octets(how)}})}})}};
+            };
+            const auto holder = object("TaFr", {{"Tabl", object("Tabl", {{"CPos", object("Posi", {{"Posn", doubles({0, 50, 100})}})}, {"RPos", object("Posi", {{"Posn", doubles({0, 30, 60})}})},
+                {"Cell", object("Cels", {{"Cell", objects("Cell", {cell(false, 0), cell(false, 1), cell(false, 0), cell(true, 0)})}})},
+                {"CEdg", object("Edgs", {{"Edge", objects("Edge", std::vector<Fields>(6, edge(1)))}})}, {"REdg", object("Edgs", {{"Edge", objects("Edge", std::vector<Fields>(6, edge(2)))}})}})}});
+            r = openAffinity(afx::file({node("TxtT", {{"StSt", cells}, {"TxtH", holder}, {"Xfrm", numbers({1, 0, 10, 0, 1, 20})}})}, page), tall);
+            CHECK(r.ok && r.warnings.empty() && r.doc.layerCount() == 6 && r.doc.layer(5).group);
+            for (const std::string& w : r.warnings) std::printf("tableau : %s\n", w.c_str());
+            if (r.ok && r.doc.layerCount() == 6) {
+                const auto &one = r.doc.layer(0).text, &two = r.doc.layer(1).text, &wide = r.doc.layer(2).text;
+                CHECK(one && one->text == "un" && one->m[4] == 11 && one->m[5] == 22 && one->boxW == 46 && one->boxH == 24 && one->align == ParaStyle::Align::Left);
+                CHECK(two && two->text == "deux" && two->m[4] == 61 && two->m[5] == 24 && two->align == ParaStyle::Align::Right); // centré en hauteur
+                CHECK(wide && wide->text == "large" && wide->boxW == 96 && wide->align == ParaStyle::Align::Center);
+                CHECK(r.doc.layer(3).shape && r.doc.layer(3).vmask->path.subpaths.size() == 5 && r.doc.layer(4).shape && r.doc.layer(4).vmask->path.subpaths.size() == 3);
+            }
+        }
     }
 
     // Ce qui n'est pas repris est dit
