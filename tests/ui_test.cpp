@@ -101642,6 +101642,20 @@ private slots:
             for (const char* id : effects) QVERIFY2(act(id)->isEnabled() == live, id);
             for (const char* id : {"blendingOptions", "copyLayerStyle", "pasteLayerStyle", "clear", "hideAllEffects", "scaleEffects"}) QVERIFY2(act(id)->isEnabled(), id);
         }
+        // Plusieurs calques sélectionnés grisent Copier, Créer des calques et Éclairage global (PhotoCraft #30520)
+        QVERIFY(act("copyLayerStyle")->isEnabled() && act("createLayer")->isEnabled() && act("globalLight")->isEnabled());
+        s->addLayer();
+        const int second = d.active();
+        QVERIFY(s->setLayerStyle(second, style, QStringLiteral("Style")));
+        s->setLayerSelection({target, second}, target);
+        QApplication::processEvents();
+        for (const char* id : {"copyLayerStyle", "createLayer", "globalLight"}) QVERIFY2(!act(id)->isEnabled(), id);
+        for (const char* id : {"pasteLayerStyle", "clear", "hideAllEffects"}) QVERIFY2(act(id)->isEnabled(), id);
+        s->undo();
+        s->undo();
+        s->setLayerSelection({target}, target);
+        QApplication::processEvents();
+        for (const char* id : {"copyLayerStyle", "createLayer", "globalLight"}) QVERIFY2(act(id)->isEnabled(), id);
         lock(img::LockAll, 0);
         QVERIFY(act("stroke")->isChecked()); // la coche reste
         act("hideAllEffects")->trigger();

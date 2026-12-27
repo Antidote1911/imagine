@@ -15934,7 +15934,9 @@ void MainWindow::updateActions()
             a->setCheckable(true);
             a->setChecked(styled && std::any_of(l->style->items.begin(), l->style->items.end(), [k = kind](const img::Effect& e) { return e.kind == k; }));
         }
-        commands_[QStringLiteral("layer.layerStyle.copyLayerStyle")]->setEnabled(styleable);
+        // Copier, Créer des calques et Éclairage global ne valent que pour un calque (PhotoCraft #30520)
+        const bool several = s && s->doc().selectedLayers().size() > 1;
+        commands_[QStringLiteral("layer.layerStyle.copyLayerStyle")]->setEnabled(styleable && !several);
         commands_[QStringLiteral("layer.blendIntoScene")]->setEnabled(blendIntoSceneAllowed());
         commands_[QStringLiteral("layer.layerStyle.pasteLayerStyle")]->setEnabled(styleable && styleClipboard_.has_value());
         // Un des calques sélectionnés a un effet (PhotoCraft Targets::Any)
@@ -15945,8 +15947,8 @@ void MainWindow::updateActions()
         commands_[QStringLiteral("layer.rasterize.layerStyle")]->setEnabled(s && std::ranges::any_of(s->doc().selectedLayers(), [s](int i) {
             return s->canBakeStyle(i);
         }));
-        commands_[QStringLiteral("layer.layerStyle.createLayer")]->setEnabled(styled && l->style->enabled && !l->group);
-        commands_[QStringLiteral("layer.layerStyle.globalLight")]->setEnabled(!currentCanvas() || (s && (s->doc().layerCount() > 1 || !s->doc().hasBackground())));
+        commands_[QStringLiteral("layer.layerStyle.createLayer")]->setEnabled(styled && l->style->enabled && !l->group && !several);
+        commands_[QStringLiteral("layer.layerStyle.globalLight")]->setEnabled(!currentCanvas() || (s && !several && (s->doc().layerCount() > 1 || !s->doc().hasBackground())));
         stylesPanel_->setStyleable(styleable);
         commands_[QStringLiteral("select.saveSelection")]->setEnabled(s && s->doc().hasSelection());
         commands_[QStringLiteral("layer.copyCSS")]->setEnabled(s && img::canCopyCss(s->doc()));
