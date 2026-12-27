@@ -75721,6 +75721,168 @@ private slots:
         QCOMPARE(s->render(), plain);
     }
 
+    // Dans quinze boîtes de filtre, Alt + Réinitialiser rend les valeurs que la boîte montrait à son ouverture, celles du dernier OK
+    // ou du filtre dynamique, non celles du premier emploi (PhotoCraft #30274)
+    void filterResetsToOpening_data()
+    {
+        QTest::addColumn<QString>("id");
+        for (const char* id : {"filter.blur.gaussianBlur", "filter.distort.polarCoordinates", "filter.distort.ripple", "filter.distort.shear", "filter.distort.spherize",
+                               "filter.distort.twirl", "filter.noise.median", "filter.noise.reduceNoise", "filter.other.highPass", "filter.other.hsbHsl",
+                               "filter.other.maximum", "filter.other.minimum", "filter.other.offset", "filter.pixelate.mezzotint", "filter.stylize.traceContour"})
+            QTest::newRow(id) << QString::fromLatin1(id);
+    }
+    void filterResetsToOpening()
+    {
+        QFETCH(QString, id);
+        QSettings().remove(QStringLiteral("filter"));
+        const auto clean = qScopeGuard([] { QSettings().remove(QStringLiteral("filter")); });
+        MainWindow w;
+        Session* s = w.newDocument(60, 40, false)->session();
+        s->doc().layer(0).pixels.fillRect({10, 5, 30, 20}, {200, 90, 30, 255});
+        s->commit(QStringLiteral("Motif"));
+        // Un moment après l'ouverture : la boîte relève ses valeurs une fois affichée
+        const auto whenOpen = [&](std::function<void()> act) { QTimer::singleShot(0, &w, [&w, act] { QTimer::singleShot(100, &w, act); }); };
+        const auto run = [&](std::function<void(QDialog*)> edit) {
+            bool ran = false;
+            whenOpen([&] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                const auto close = qScopeGuard([&] { if (dlg->isVisible()) dlg->reject(); });
+                edit(dlg);
+                ran = true;
+            });
+            w.command(id)->trigger();
+            QVERIFY(ran);
+        };
+        // Les réglages de la boîte, comme une action les relève ; sans la case Aperçu
+        const auto read = [](QDialog* dlg) {
+            auto* preview = dlg->findChild<QCheckBox*>(QStringLiteral("preview"));
+            const bool shown = preview->isChecked();
+            const QSignalBlocker quiet(preview);
+            preview->setChecked(true);
+            std::vector<std::string> values, details;
+            ActionsPanel::captureDialog(dlg, values, details);
+            preview->setChecked(shown);
+            return values;
+        };
+        // Chaque réglage change : nombres, listes, boutons et courbe
+        const auto change = [](QDialog* dlg, double by) {
+            for (auto* f : dlg->findChildren<QDoubleSpinBox*>())
+                if (f->objectName() != QLatin1String("filterPaneZoom")) f->setValue(f->value() + by < f->maximum() ? f->value() + by : f->value() - by);
+            for (auto* f : dlg->findChildren<QSpinBox*>()) f->setValue(f->value() + int(by) < f->maximum() ? f->value() + int(by) : f->value() - int(by));
+            for (auto* c : dlg->findChildren<QComboBox*>()) c->setCurrentIndex((c->currentIndex() + 1) % c->count());
+            for (auto* g : dlg->findChildren<QGroupBox*>()) {
+                const auto buttons = g->findChildren<QRadioButton*>();
+                for (qsizetype i = 0; i < buttons.size(); ++i)
+                    if (buttons[i]->isChecked()) {
+                        buttons[(i + 1) % buttons.size()]->click();
+                        break;
+                    }
+            }
+            if (auto* curve = dlg->findChild<QLineEdit*>(QStringLiteral("curveText"))) curve->setText(QStringLiteral("0;0;0.5;%1;1;0").arg(by / 10));
+        };
+        const auto reset = [](QDialog* dlg) {
+            QPushButton* cancel = nullptr;
+            for (auto* b : dlg->findChildren<QPushButton*>())
+                if (b->text() == AdjustDialog::tr("Annuler")) cancel = b;
+            QVERIFY(cancel);
+            QTest::keyPress(dlg, Qt::Key_Alt, Qt::AltModifier);
+            cancel->click();
+            QTest::keyRelease(dlg, Qt::Key_Alt);
+            QVERIFY(dlg->isVisible());
+        };
+        // Un premier OK, puis la boîte rouverte et changée : Réinitialiser rend ce qu'elle montrait
+        std::vector<std::string> first;
+        run([&](QDialog* dlg) {
+            first = read(dlg);
+            change(dlg, 3);
+            QVERIFY(read(dlg) != first);
+            dlg->accept();
+        });
+        run([&](QDialog* dlg) {
+            const auto opened = read(dlg);
+            QVERIFY(opened != first || id == QLatin1String("filter.distort.shear"));
+            change(dlg, 5);
+            QVERIFY(read(dlg) != opened);
+            auto* preview = dlg->findChild<QCheckBox*>(QStringLiteral("preview"));
+            preview->setChecked(false);
+            reset(dlg);
+            QCOMPARE(read(dlg), opened);
+            QVERIFY(!preview->isChecked()); // pas un réglage
+        });
+        // Un filtre dynamique : ses propres réglages
+        QVERIFY(img::convertToSmartObject(s->doc()));
+        s->commit(QStringLiteral("Objet dynamique"));
+        std::vector<std::string> own;
+        run([&](QDialog* dlg) {
+            change(dlg, 2);
+            own = read(dlg);
+            dlg->accept();
+        });
+        QVERIFY(s->doc().activeLayer()->smart && s->doc().activeLayer()->smart->filters.size() == 1);
+        QSettings().remove(QStringLiteral("filter"));
+        bool ran = false;
+        whenOpen([&] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dlg);
+            const auto close = qScopeGuard([&] { if (dlg->isVisible()) dlg->reject(); });
+            QCOMPARE(read(dlg), own);
+            change(dlg, 4);
+            QVERIFY(read(dlg) != own);
+            reset(dlg);
+            QCOMPARE(read(dlg), own);
+            ran = true;
+        });
+        w.editSmartFilter(s->doc().active(), 0);
+        QVERIFY(ran);
+    }
+
+    // Contraction, Ondulation, Sphérisation et Tourbillon se rouvrent avec les valeurs du dernier passage, même joué par une action
+    // (PhotoCraft #31643, #31800, #32056, #32310)
+    void distortDialogsFollowActions()
+    {
+        QSettings().remove(QStringLiteral("filter"));
+        MainWindow w;
+        Session* s = w.newDocument(60, 40, false)->session();
+        s->doc().layer(0).pixels.fillRect({10, 5, 30, 20}, {200, 90, 30, 255});
+        s->commit(QStringLiteral("Motif"));
+        auto* panel = w.findChild<ActionsPanel*>();
+        const auto sets = panel->sets();
+        const auto restore = qScopeGuard([&] {
+            panel->stop();
+            panel->setSets(sets);
+            QSettings().remove(QStringLiteral("filter"));
+        });
+        for (const char* id : {"filter.distort.pinch", "filter.distort.ripple", "filter.distort.spherize", "filter.distort.twirl"}) {
+            const auto run = [&](std::optional<double> value, bool ok = true) {
+                double shown = 0;
+                QTimer::singleShot(100, &w, [&] {
+                    auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                    QVERIFY(dlg);
+                    const auto close = qScopeGuard([&] { if (dlg->isVisible()) dlg->reject(); });
+                    for (auto* f : dlg->findChildren<QDoubleSpinBox*>()) {
+                        if (f->objectName() == QLatin1String("filterPaneZoom")) continue;
+                        shown = f->value();
+                        if (value) f->setValue(*value);
+                    }
+                    if (value && ok) dlg->accept();
+                });
+                w.command(QLatin1String(id))->trigger();
+                return shown;
+            };
+            panel->setSets({img::ActionSet{.name = "Essai", .actions = {img::Action{.name = "Plie"}}}});
+            panel->select({0, 0, -1});
+            panel->startRecording();
+            run(33);
+            panel->stop();
+            run(21);
+            run(60, false); // annulé : ne compte pas
+            QCOMPARE(run({}), 21.0);
+            QVERIFY(panel->playAction(0, 0));
+            QCOMPARE(run({}), 33.0);
+        }
+    }
+
     // Un dossier de modules et un profil de travail sur un partage réseau éteint ne retiennent pas la fenêtre ; ils servent dès
     // que le partage répond (PhotoCraft #33076)
     void silentShare()

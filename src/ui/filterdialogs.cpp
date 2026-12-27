@@ -58,6 +58,7 @@
 #include <QTabBar>
 #include <QSlider>
 #include <QStandardItemModel>
+#include <QTimer>
 #include <QToolButton>
 #include <QVBoxLayout>
 
@@ -342,6 +343,26 @@ std::optional<LastFilter> runFilter(AdjustDialog& dlg, Session* session, const Q
     return LastFilter{name, fn()};
 }
 
+// Alt + Réinitialiser rend les valeurs que la boîte montrait à son ouverture (PhotoCraft #30274) : celles du dernier OK, ou
+// celles d'un filtre dynamique ou d'une action, qui n'arrivent qu'après l'affichage. À appeler une fois les champs créés
+void resetsToOpening(AdjustDialog& dlg)
+{
+    auto opening = std::make_shared<std::vector<std::string>>();
+    QTimer::singleShot(0, &dlg, [&dlg, opening] {
+        QTimer::singleShot(0, &dlg, [&dlg, opening] {
+            std::vector<std::string> details;
+            ActionsPanel::captureDialog(&dlg, *opening, details);
+        });
+    });
+    dlg.setReset([&dlg, opening] {
+        const bool preview = dlg.previewBox()->isChecked(); // pas un réglage du filtre
+        const QVariant recorded = dlg.property("recordedValues");
+        ActionsPanel::applyDialog(&dlg, *opening);
+        dlg.setProperty("recordedValues", recorded);
+        dlg.previewBox()->setChecked(preview);
+    });
+}
+
 QDoubleSpinBox* field(AdjustDialog& dlg, const QString& label, double min, double max, double value, int decimals, const QString& unit, std::optional<TrackScale> track = {})
 {
     QDoubleSpinBox* f = dlg.addSlider(label, min, max, value, decimals, AdjustDialog::Readout::Standard, track);
@@ -405,6 +426,7 @@ static std::optional<LastFilter> configureGaussianBlur(QWidget* parent, Session*
 {
     AdjustDialog dlg(parent, session, QObject::tr("Flou gaussien"));
     QDoubleSpinBox* radius = field(dlg, QObject::tr("Rayon :"), 0.1, 1000, remembered(QStringLiteral("gaussianRadius"), 1), 1, QObject::tr("pixels"));
+    resetsToOpening(dlg);
     const auto r = runFilter(dlg, session, QObject::tr("Flou gaussien"), [radius] {
         const float v = static_cast<float>(radius->value());
         return scalable([v](double scale) {
@@ -556,6 +578,7 @@ static std::optional<LastFilter> configureMedian(QWidget* parent, Session* sessi
 {
     AdjustDialog dlg(parent, session, QObject::tr("Médiane"));
     QDoubleSpinBox* radius = field(dlg, QObject::tr("Rayon :"), 1, 500, remembered(QStringLiteral("medianRadius"), 1), 0, QObject::tr("pixels"));
+    resetsToOpening(dlg);
     const auto r = runFilter(dlg, session, QObject::tr("Médiane"), [radius] {
         const int v = static_cast<int>(radius->value());
         return scalable([v](double scale) {
@@ -601,6 +624,7 @@ static std::optional<LastFilter> configureHighPass(QWidget* parent, Session* ses
 {
     AdjustDialog dlg(parent, session, QObject::tr("Passe-haut"));
     QDoubleSpinBox* radius = field(dlg, QObject::tr("Rayon :"), 0.1, 1000, remembered(QStringLiteral("highPassRadius"), 10), 1, QObject::tr("pixels"));
+    resetsToOpening(dlg);
     const auto r = runFilter(dlg, session, QObject::tr("Passe-haut"), [radius] {
         const float v = static_cast<float>(radius->value());
         return scalable([v](double scale) {
@@ -629,6 +653,7 @@ std::optional<LastFilter> configureMinMax(QWidget* parent, Session* session, boo
     preserve->setCurrentIndex(static_cast<int>(remembered(key + QStringLiteral("Round"), 0)));
     dlg.addRow(QObject::tr("Conserver :"), preserve);
     QObject::connect(preserve, &QComboBox::currentIndexChanged, &dlg, &AdjustDialog::changed);
+    resetsToOpening(dlg);
     const auto r = runFilter(dlg, session, name, [radius, preserve, maximum] {
         const float v = static_cast<float>(radius->value());
         const bool round = preserve->currentIndex() == 1;
@@ -691,6 +716,7 @@ std::optional<LastFilter> runOffset(QWidget* parent, Session* session, const QCo
     const std::array<float, 4> color = keepsAlpha ? std::array<float, 4>{static_cast<float>(background.redF()), static_cast<float>(background.greenF()),
                                                                          static_cast<float>(background.blueF()), 1}
                                                   : std::array<float, 4>{0, 0, 0, 0};
+    resetsToOpening(dlg);
     const auto r = runFilter(dlg, session, QObject::tr("Translation"), [=] {
         const int dx = horizontal->value(), dy = vertical->value();
         const img::Undefined u = fill->isChecked() ? img::Undefined::Fill : repeat->isChecked() ? img::Undefined::Repeat : img::Undefined::Wrap;
@@ -991,6 +1017,7 @@ std::optional<LastFilter> runTwirl(QWidget* parent, Session* session)
     AdjustDialog dlg(parent, session, QObject::tr("Tourbillon"));
     QDoubleSpinBox* angle = field(dlg, QObject::tr("Angle :"), -999, 999, remembered(QStringLiteral("twirlAngle"), 50), 0, QStringLiteral("°"));
     const img::Rect frame = frameOf(session);
+    resetsToOpening(dlg);
     const auto r = runFilter(dlg, session, QObject::tr("Tourbillon"), [angle, frame] {
         const float a = static_cast<float>(angle->value());
         return scalable([a, frame](double scale) {
@@ -1026,6 +1053,7 @@ std::optional<LastFilter> runSpherize(QWidget* parent, Session* session)
     dlg.addRow(QObject::tr("Mode :"), mode);
     QObject::connect(mode, &QComboBox::currentIndexChanged, &dlg, &AdjustDialog::changed);
     const img::Rect frame = frameOf(session);
+    resetsToOpening(dlg);
     const auto r = runFilter(dlg, session, QObject::tr("Sphérisation"), [amount, mode, frame] {
         const float a = static_cast<float>(amount->value());
         const auto m = static_cast<img::SpherizeMode>(mode->currentIndex());
@@ -1050,6 +1078,7 @@ std::optional<LastFilter> runRipple(QWidget* parent, Session* session)
     dlg.addRow(QObject::tr("Taille :"), size);
     QObject::connect(size, &QComboBox::currentIndexChanged, &dlg, &AdjustDialog::changed);
     const img::Rect frame = frameOf(session);
+    resetsToOpening(dlg);
     const auto r = runFilter(dlg, session, QObject::tr("Ondulation"), [amount, size, frame] {
         const float a = static_cast<float>(amount->value());
         const auto sz = static_cast<img::RippleSize>(size->currentIndex());
@@ -1156,6 +1185,7 @@ std::optional<LastFilter> runPolarCoordinates(QWidget* parent, Session* session)
     const Choice mode = addChoice(dlg, QString(), {QObject::tr("Rectangulaires vers polaires"), QObject::tr("Polaires vers rectangulaires")},
                                   static_cast<int>(remembered(QStringLiteral("polarMode"), 0)));
     const img::Rect frame = frameOf(session);
+    resetsToOpening(dlg);
     const auto r = runFilter(dlg, session, QObject::tr("Coordonnées polaires"), [mode, frame] {
         const bool toPolar = mode.index() == 0;
         return scalable([toPolar, frame](double scale) {
@@ -1200,6 +1230,7 @@ static std::optional<LastFilter> configureTraceContour(QWidget* parent, Session*
     QDoubleSpinBox* level = dlg.addSlider(QObject::tr("Niveau :"), 0, 255, remembered(QStringLiteral("contourLevel"), 128), 0);
     const Choice edge = addChoice(dlg, QObject::tr("Contour"), {QObject::tr("Inférieur"), QObject::tr("Supérieur")},
                                   static_cast<int>(remembered(QStringLiteral("contourUpper"), 0)));
+    resetsToOpening(dlg);
     const auto r = runFilter(dlg, session, QObject::tr("Courbes de niveau"), [level, edge] {
         const float l = static_cast<float>(level->value());
         const bool upper = edge.index() == 1;
@@ -1501,6 +1532,7 @@ static std::optional<LastFilter> configureReduceNoise(QWidget* parent, Session* 
     if (layer) basic->setChecked(true); // Avancé n'est coché que si le calque l'est
     dlg.showPane(layer ? std::function<img::Document()>([layer] { return layer->before; }) : nullptr, true); // la boîte de Photoshop : l'aperçu à gauche
     dlg.resize(880, 550);
+    resetsToOpening(dlg);
     const auto r = runFilter(dlg, session, title, [read] {
         const auto d = read();
         // Ses voisinages, de quelques pixels, suivent les intensités ; une image réduite a déjà perdu de son bruit
@@ -2548,6 +2580,7 @@ static std::optional<LastFilter> configureHsbHsl(QWidget* parent, Session* sessi
     const QStringList models{QObject::tr("RVB"), QObject::tr("TSI"), QObject::tr("TSL")};
     const Choice input = addChoice(dlg, QObject::tr("Mode d'entrée"), models, static_cast<int>(remembered(QStringLiteral("hsbInput"), 0)));
     const Choice output = addChoice(dlg, QObject::tr("Ordre des lignes"), models, static_cast<int>(remembered(QStringLiteral("hsbOutput"), 1)));
+    resetsToOpening(dlg);
     const auto r = runFilter(dlg, session, QObject::tr("TSL/TSI"), [input, output] {
         const auto in = static_cast<img::HsbModel>(input.index()), out = static_cast<img::HsbModel>(output.index());
         return scalable([in, out](double) { return Fn([in, out](img::FloatImage& px, int w, int h, int, int) { img::hsbHsl(px, w, h, in, out); }, kLayer, kRgb); }, 0);
@@ -2633,6 +2666,7 @@ static std::optional<LastFilter> configureMezzotint(QWidget* parent, Session* se
     dlg.addRow(QObject::tr("Type :"), type);
     QObject::connect(type, &QComboBox::currentIndexChanged, &dlg, &AdjustDialog::changed);
     const uint32_t seed = layer ? layer->filter.seed : filterSeed();
+    resetsToOpening(dlg);
     const auto r = runFilter(dlg, session, QObject::tr("Mezzo-tinto"), [type, seed] {
         const auto t = static_cast<img::MezzotintType>(type->currentIndex());
         return scalable([t, seed](double) {
@@ -2858,6 +2892,7 @@ std::optional<LastFilter> runShear(QWidget* parent, Session* session)
     QObject::connect(reset, &QPushButton::clicked, &dlg, [curve] { curve->reset(); });
     dlg.buttons()->insertWidget(2, reset);
     const img::Rect frame = frameOf(session);
+    resetsToOpening(dlg);
     const auto r = runFilter(dlg, session, QObject::tr("Cisaillement"), [curve, undefined, frame] {
         const auto pts = curve->points;
         const bool wrap = undefined.index() == 0, natural = curve->natural;
