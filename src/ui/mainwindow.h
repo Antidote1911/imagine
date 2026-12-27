@@ -940,6 +940,7 @@ private:
     void updateGalleryMenus();
     QList<QAction*> galleryMenuItems_;
     int initialGalleryFilter_ = -1;
+    bool zoomFull_ = false;       // Zoom avant grisé : la vue est au plus grand zoom
     bool galleryEffects_ = false; // les effets de la galerie ouverts par leur nom sont possibles
     bool singleGalleryStep_ = false; // l'étape d'action à jouer est un effet seul de la galerie
     static bool galleryRefused(const Session* s);

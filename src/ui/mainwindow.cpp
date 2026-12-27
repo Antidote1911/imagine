@@ -5227,6 +5227,7 @@ void MainWindow::createMenus()
         updateActions();
         QAction* a = commands_.value(id);
         const bool refused = mixerSwitchRefused(id); // la raison va dans la barre d'état
+        if (id == QLatin1String("view.zoomIn") && zoomFull_) return true; // rien de plus à agrandir : l'étape ne rate pas
         // Un effet seul de la Galerie de filtres se joue aussi là où la galerie est refusée, comme par son entrée de menu
         const bool single = std::exchange(singleGalleryStep_, false) && a && !a->isEnabled() && galleryEffects_;
         if (single) a->setEnabled(true);
@@ -6612,6 +6613,7 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
         if (canvas == currentCanvas() && ToolState::typeTool(tools_.tool) && !canvas->textTarget()) syncTextOptions(); // corps d'un nouveau texte
         updateTabTitle(canvas);
         updateStatus();
+        if (canvas == currentCanvas() && canvas->zoomFull() != zoomFull_) updateActions();
     });
     // Outil Zoom, « Redimensionner les fenêtres » : la fenêtre flottante suit
     connect(canvas, &CanvasWidget::zoomToolUsed, this, [this, canvas] {
@@ -16690,6 +16692,9 @@ void MainWindow::updateActions()
     }
     // Calque par Couper ne prend qu'un calque ; Par Copier duplique tous ceux choisis (PhotoCraft #30560)
     if (s && s->doc().selectedLayers().size() > 1) commands_[QStringLiteral("layer.new.layerViaCut")]->setEnabled(false);
+    // Zoom avant : grisé au plus grand zoom ; le menu du clic droit le propose encore (PhotoCraft #32393)
+    zoomFull_ = s && currentCanvas()->zoomFull();
+    if (zoomFull_) commands_[QStringLiteral("view.zoomIn")]->setEnabled(false);
     // L'arrière-plan seul n'a rien hors du document : Tout faire apparaître est grisé ; une étape d'action le lance quand même
     // (PhotoCraft #30442)
     if (s && s->doc().layerCount() == 1 && s->doc().layer(0).background) commands_[QStringLiteral("image.revealAll")]->setEnabled(false);
@@ -19311,7 +19316,7 @@ std::vector<MainWindow::ContextItem> MainWindow::canvasContextItems(QPointF docP
         cmd("view.twoHundredPercent", tr("200 %"));
         cmd("view.printSize");
         sep();
-        cmd("view.zoomIn");
+        v.push_back({QStringLiteral("view.zoomIn"), {}, [this] { commands_[QStringLiteral("view.zoomIn")]->trigger(); }, true}); // reste au plus grand zoom
         cmd("view.zoomOut");
         return v;
     case Tool::Crop: case Tool::PerspectiveCrop: // les mêmes commandes que la barre d'options

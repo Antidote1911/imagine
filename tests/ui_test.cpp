@@ -6550,6 +6550,25 @@ private slots:
         QCOMPARE(canvas->zoom(), 1.0);
         w.command(QStringLiteral("view.zoomOut"))->trigger();
         QCOMPARE(canvas->zoom(), 2.0 / 3);
+        // Zoom avant : grisé au plus grand zoom, actif dès qu'on s'en écarte ; le menu du clic droit le garde (PhotoCraft #32393)
+        {
+            QAction* in = w.command(QStringLiteral("view.zoomIn"));
+            canvas->zoomTo(60, QPointF(c));
+            QVERIFY(in->isEnabled());
+            in->trigger();
+            QCOMPARE(canvas->zoom(), 64.0);
+            QVERIFY(!in->isEnabled());
+            const Tool kept = w.tools().tool;
+            w.setTool(Tool::Zoom);
+            const auto rows = w.canvasContextItems({1, 1});
+            const auto row = std::ranges::find_if(rows, [](const MainWindow::ContextItem& r) { return r.id == QLatin1String("view.zoomIn"); });
+            QVERIFY(row != rows.end() && row->run && row->enabled);
+            row->run();
+            QCOMPARE(canvas->zoom(), 64.0);
+            canvas->zoomTo(32, QPointF(c));
+            QVERIFY(in->isEnabled());
+            w.setTool(kept);
+        }
 
         // Zoom dynamique (par défaut) : glisser vers la droite zoome, vers la gauche dézoome, autour du point appuyé
         w.setTool(Tool::Zoom);

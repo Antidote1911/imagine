@@ -3101,6 +3101,11 @@ double CanvasWidget::nextZoomStop(double zoom, bool in)
     return kMinZoom;
 }
 
+bool CanvasWidget::zoomFull() const
+{
+    return zoom_ >= kMaxZoom * (1 - 1e-6);
+}
+
 void CanvasWidget::zoomStep(bool in, QPointF anchor)
 {
     zoomTo(nextZoomStop(zoom_, in), anchor);
