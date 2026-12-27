@@ -187,9 +187,17 @@ bool thresholdWhite(const Rgb& c, int t, Depth depth)
 
 struct Transfer {
     float gamma = 0; // 0 : courbe sRVB
-    static Transfer of(PixelFormat f)
+    // Un document en niveaux de gris au profil incorporé Gray Gamma 2.2 (à l'arrondi du profil près) suit cette courbe ; les
+    // autres profils gris, Bichromie et Bitmap gardent celle d'un engraissement de 20 % (PhotoCraft #14633)
+    static bool grayGamma22(const DocumentColor& c)
+    {
+        return c.format.mode == ColorMode::Grayscale && !c.format.coverage && c.format.sample != SampleType::F32 && c.profile &&
+               std::abs(c.profile->grayGamma() - 2.2f) <= 0.5f / 256;
+    }
+    static Transfer of(PixelFormat f, const DocumentColor& c)
     {
         if (f.sample == SampleType::F32) return {1.f};
+        if (f.mode == ColorMode::Grayscale && grayGamma22(c)) return {2.2f};
         return {f.colors() == 1 ? 1.732f : 0.f};
     }
     float decode(float v) const
@@ -554,7 +562,7 @@ NativeAdjustment::NativeAdjustment(const Adjustment& source, const DocumentColor
             break;
         }
         if (m == 1.f && offset == 0.f && g == 1.f) break;
-        Transfer t = Transfer::of(f);
+        Transfer t = Transfer::of(f, c);
         if (t.gamma == 0.f) t.gamma = 2.2f;
         const bool toe = t.gamma == 2.2f; // pied linéaire des tons les plus foncés
         fn = [=](const Rgb& v) {
@@ -617,7 +625,7 @@ NativeAdjustment::NativeAdjustment(const Adjustment& source, const DocumentColor
     case K::Desaturate:
     case K::HueSaturation: fn = [hs = HueSat(a, depth)](const Rgb& v) { return hs(v); }; break;
     case K::Vibrance: {
-        const Transfer t = Transfer::of(f);
+        const Transfer t = Transfer::of(f, c);
         const float v = a.vibrance / 100, s = a.vibranceSaturation / 100, hi = hdr ? kInf : 1.f;
         // Mesuré en RVB 8 et 16 bits seulement ; Image › Réglages garde l'ancienne méthode
         const vibrancetable::Plan plan = f.mode == ColorMode::Rgb && !hdr ? vibrancetable::plan(a, use == Use::Command) : vibrancetable::Plan{};
@@ -669,7 +677,7 @@ NativeAdjustment::NativeAdjustment(const Adjustment& source, const DocumentColor
                 for (int j = 0; j < 3; ++j) m[r][k] += kXyzToSrgb[r][j] * s[j] * kSrgbToXyz[j][k];
             }
         const std::array<Rgb, 3> mm{Rgb{m[0][0], m[0][1], m[0][2]}, Rgb{m[1][0], m[1][1], m[1][2]}, Rgb{m[2][0], m[2][1], m[2][2]}};
-        const Transfer t = Transfer::of(f);
+        const Transfer t = Transfer::of(f, c);
         fn = [mm, t, hdr, keep = a.preserveLuminosity](const Rgb& v) {
             const auto apply = [&](const Rgb& c) {
                 Rgb o;
@@ -887,16 +895,18 @@ std::shared_ptr<const NativeAdjustment> preparedAdjustment(const std::shared_ptr
         std::shared_ptr<const Adjustment> source;
         PixelFormat format;
         const CmykSpace* cmyk;
+        bool gamma22;
         NativeAdjustment::Use use;
         std::shared_ptr<const NativeAdjustment> made;
     };
     static std::mutex lock;
     static std::vector<Entry> cache;
+    const bool gamma22 = Transfer::grayGamma22(c);
     const std::lock_guard g(lock);
     for (const Entry& e : cache)
-        if (e.source == a && e.format == c.format && e.cmyk == c.cmyk.get() && e.use == use) return e.made;
+        if (e.source == a && e.format == c.format && e.cmyk == c.cmyk.get() && e.gamma22 == gamma22 && e.use == use) return e.made;
     if (cache.size() >= 32) cache.erase(cache.begin());
-    cache.push_back({a, c.format, c.cmyk.get(), use, std::make_shared<const NativeAdjustment>(*a, c, use)});
+    cache.push_back({a, c.format, c.cmyk.get(), gamma22, use, std::make_shared<const NativeAdjustment>(*a, c, use)});
     return cache.back().made;
 }
 

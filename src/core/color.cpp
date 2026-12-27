@@ -224,6 +224,9 @@ IccProfilePtr IccProfile::parse(const std::vector<uint8_t>& bytes)
         if (p->space_ == IccSpace::Gray) break;
     }
     p->linear_ = p->sameCurves_ = p->curves_ > 0;
+    if (p->space_ == IccSpace::Gray && p->curves_ == 1 && !p->lut_ && !cmsIsTag(p->handle_, cmsSigBToA0Tag) && !cmsIsTag(p->handle_, cmsSigBToA1Tag) &&
+        !cmsIsTag(p->handle_, cmsSigBToA2Tag) && cmsGetToneCurveParametricType(static_cast<const cmsToneCurve*>(p->curve_[0])) == 1)
+        p->grayGamma_ = -std::log2(p->decode(0, 0.5f));
     for (int k = 0; k < p->curves_; ++k)
         for (int i = 0; i <= 64; ++i) {
             const float x = static_cast<float>(i) / 64.f, y = p->decode(k, x);

@@ -108,6 +108,7 @@ public:
     bool matrixShaper() const { return !lut_ && (curves_ == 3 || (curves_ == 1 && space_ == IccSpace::Gray)); }
     bool linear() const { return linear_; }
     bool sameCurves() const { return sameCurves_; }
+    float grayGamma() const { return grayGamma_; } // exposant d'un profil gris fait de cette seule puissance, sinon 0
     // Valeur linéaire de v (0 à 1) par la courbe de la couche channel
     float decode(int channel, float v) const;
 
@@ -127,6 +128,7 @@ private:
     std::array<void*, 3> curve_{}; // cmsToneCurve, tenues par handle_
     int curves_ = 0;
     bool linear_ = false, sameCurves_ = false;
+    float grayGamma_ = 0;
 };
 using IccProfilePtr = std::shared_ptr<const IccProfile>;
 

@@ -27517,6 +27517,36 @@ static void testVibranceTables()
 static void testMeasuredToneRules()
 {
     using K = Adjustment::Kind;
+    // Exposition en niveaux de gris au profil Gray Gamma 2.2 : rampes mesurées (PhotoCraft #14633) ; les autres profils gardent
+    // la courbe d'un engraissement de 20 %
+    {
+        const auto exposed = [](const char* profile, SampleType depth, float in, float exposure, float offset, float gamma, bool command, ColorMode mode = ColorMode::Grayscale) {
+            DocumentColor c{.format = {mode, depth}};
+            if (profile) c.profile = IccProfile::builtin(profile);
+            const auto a = std::make_shared<const Adjustment>(Adjustment{.kind = K::Exposure, .exposure = exposure, .offset = offset, .gamma = gamma});
+            std::array<float, 4> v{in / 255, in / 255, in / 255, 1};
+            preparedAdjustment(a, c, command ? NativeAdjustment::Use::Command : NativeAdjustment::Use::Layer)->rgba(v.data(), 1, 0, 0);
+            return v[0] * 255;
+        };
+        const float in[] = {0, 1, 2, 4, 8, 16, 32, 48, 64, 96, 128, 160, 192, 224, 240, 255};
+        const std::pair<std::array<float, 3>, std::array<int, 16>> ramps[] = {
+            {{1, 0, 1}, {0, 0, 1, 5, 11, 22, 44, 66, 88, 132, 175, 219, 255, 255, 255, 255}},
+            {{2, 0, 1}, {0, 0, 2, 7, 15, 30, 60, 90, 120, 180, 240, 255, 255, 255, 255, 255}},
+            {{-1, 0, 1}, {0, 0, 0, 1, 6, 12, 23, 35, 47, 70, 93, 117, 140, 163, 175, 186}},
+            {{0, 0.1f, 1}, {90, 90, 90, 90, 90, 90, 94, 99, 107, 127, 152, 179, 208, 237, 252, 255}},
+            {{0, 0, 2}, {0, 16, 23, 32, 45, 64, 90, 111, 128, 156, 181, 202, 221, 239, 247, 255}}};
+        for (const bool command : {false, true})
+            for (const auto& [set, want] : ramps)
+                for (size_t i = 0; i < 16; ++i)
+                    CHECK(std::abs(std::round(exposed("gray-gamma-2.2", SampleType::U8, in[i], set[0], set[1], set[2], command)) - static_cast<float>(want[i])) <= 1);
+        CHECK(std::abs(exposed("gray-gamma-2.2", SampleType::U16, 127.5f, 1, 0, 1, false) - 174.4f) <= 0.5f);
+        for (const SampleType depth : {SampleType::U8, SampleType::U16})
+            for (const char* profile : {static_cast<const char*>(nullptr), "dot-gain-20-compat", "sgray"})
+                CHECK(std::abs(std::round(exposed(profile, depth, 128, 1, 0, 1, false)) - 191) <= 1);
+        CHECK(std::abs(exposed("gray-gamma-2.2", SampleType::U8, 128, 1, 0, 1, false, ColorMode::Duotone) - 191) <= 1);
+        CHECK(std::abs(exposed("gray-gamma-2.2", SampleType::F32, 64, 1, 0, 1, false) - 128) < 0.01f);
+        for (int k = 0; k <= 8; ++k) CHECK(std::abs(exposed("gray-gamma-2.2", SampleType::U8, static_cast<float>(k), 0, 0, 1, false) - static_cast<float>(k)) < 0.01f);
+    }
     const auto native = [](const Adjustment& a, PixelFormat f, std::array<float, 3> c, NativeAdjustment::Use use = NativeAdjustment::Use::Layer) {
         DocumentColor color;
         color.format = f;
