@@ -688,26 +688,29 @@ bool convertToIndexed(Document& doc, const IndexedOptions& o, const std::string&
     std::vector<RgbaF> px = flattenedPixels(doc);
     // En gris par défaut, la valeur du pixel passe dans l'espace RVB de travail, sinon l'image s'éclaircit (PhotoCraft #30433)
     IccProfilePtr rgb;
+    std::optional<std::array<float, 3>> matte = o.matte;
     if (doc.color.format.mode == ColorMode::Grayscale) {
         const IccProfilePtr usual = IccProfile::builtin("dot-gain-20-compat"), own = documentProfile(doc.color), working = workingProfile(ColorMode::Grayscale);
         const bool measured = own && working && sameColors(working, usual) && sameColors(own, usual);
         if (const ColorTransformPtr t = measured ? ColorTransform::make(own, workingProfile(ColorMode::Rgb), colorSettings().intent, colorSettings().blackPoint) : nullptr) {
-            for (RgbaF& p : px) {
+            const auto convert = [&t](auto& p) {
                 const std::array<float, 3> gray{p[0], p[0], p[0]};
                 std::array<float, 4> to{};
                 t->exact(gray.data(), to.data());
                 for (size_t k = 0; k < 3; ++k) p[k] = unit(to[k]);
-            }
+            };
+            for (RgbaF& p : px) convert(p);
+            if (matte && o.documentMatte) convert(*matte);
             if (embeddedProfile(doc.color)) rgb = workingProfile(ColorMode::Rgb);
         }
     }
     bool clear = false;
     for (RgbaF& p : px) {
         const float a = p[3];
-        if (o.matte && a < 1.f && (a > 0.f || !o.transparency)) {
-            for (size_t k = 0; k < 3; ++k) p[k] = p[k] * a + (*o.matte)[k] * (1.f - a);
+        if (matte && a < 1.f && (a > 0.f || !o.transparency)) {
+            for (size_t k = 0; k < 3; ++k) p[k] = p[k] * a + (*matte)[k] * (1.f - a);
             p[3] = 1.f;
-        } else if (!o.matte && !o.transparency) {
+        } else if (!matte && !o.transparency) {
             // Sans cache, rien ne se mélange : à moitié opaque ou plus, un pixel garde sa couleur, sinon il est blanc (PhotoCraft #29061)
             if (a < 0.5f) p[0] = p[1] = p[2] = 1.f;
             p[3] = 1.f;

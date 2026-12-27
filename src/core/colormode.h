@@ -51,6 +51,7 @@ struct IndexedOptions {
     ForcedColors forced = ForcedColors::BlackWhite;
     bool transparency = true;
     std::optional<std::array<float, 3>> matte; // Cache : couleur posée sous les pixels semi-transparents
+    bool documentMatte = false; // le cache est une couleur du nuancier en valeurs d'un document gris : converti avec les pixels
     DitherKind dither = DitherKind::Diffusion;
     float amount = 0.75f;
 };

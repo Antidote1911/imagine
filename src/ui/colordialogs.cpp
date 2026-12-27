@@ -4,6 +4,7 @@
 
 #include "adjustdialogs.h"
 #include "core/geometry.h"
+#include "core/paintnative.h"
 #include "core/parallel.h"
 #include "core/silentpath.h"
 #include "patternpicker.h"
@@ -529,8 +530,17 @@ bool runIndexed(QWidget* parent, Session* s, const SwatchColors& colors)
         o.amount = static_cast<float>(amount->value()) / 100.f;
         const auto rgb = [](int r, int g, int b) { return std::array<float, 3>{static_cast<float>(r) / 255.f, static_cast<float>(g) / 255.f, static_cast<float>(b) / 255.f}; };
         switch (matte->currentData().toInt()) {
-        case 1: o.matte = rgb(colors.foreground.r, colors.foreground.g, colors.foreground.b); break;
-        case 2: o.matte = rgb(colors.background.r, colors.background.g, colors.background.b); break;
+        case 1:
+        case 2: {
+            const img::Rgba8 c = matte->currentData().toInt() == 1 ? colors.foreground : colors.background;
+            o.matte = rgb(c.r, c.g, c.b);
+            if (const img::DocumentColor& own = s->doc().color; own.format.mode == img::ColorMode::Grayscale) { // le gris que l'outil y peindrait
+                const float gray = img::PaintColor::fromSrgb(own, {(*o.matte)[0], (*o.matte)[1], (*o.matte)[2], 1.f}).native[0];
+                o.matte = {gray, gray, gray};
+                o.documentMatte = true;
+            }
+            break;
+        }
         case 3: o.matte = rgb(255, 255, 255); break;
         case 4: o.matte = rgb(0, 0, 0); break;
         case 5: o.matte = rgb(128, 128, 128); break;

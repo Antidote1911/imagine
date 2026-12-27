@@ -46087,6 +46087,25 @@ void testGrayToIndexedBrightness()
     }
 }
 
+// Le cache pris au nuancier est un gris du document : un bord à moitié transparent de la même couleur garde le même gris (PhotoCraft 48a24e3533)
+void testGrayToolMatte()
+{
+    using namespace img;
+    Document doc(2, 1);
+    doc.addLayer("Gris");
+    CHECK(convertMode(doc, ColorMode::Grayscale, true, "Fond"));
+    doc.layer(0).background = false;
+    doc.layer(0).pixels.clear();
+    doc.layer(0).pixels.fillRect({0, 0, 1, 1}, {105, 105, 105, 255});
+    doc.layer(0).pixels.fillRect({1, 0, 1, 1}, {53, 53, 53, 128}); // prémultiplié
+    IndexedOptions o;
+    o.palette = PaletteKind::Exact, o.dither = DitherKind::None;
+    o.matte = {105 / 255.f, 105 / 255.f, 105 / 255.f};
+    o.documentMatte = true;
+    CHECK(convertToIndexed(doc, o, "Index", "Fond"));
+    const Rgba8 full = doc.layer(0).pixels.pixel(0, 0), edge = doc.layer(0).pixels.pixel(1, 0);
+    CHECK(edge.a == 255 && std::abs(full.r - edge.r) <= 1 && std::abs(full.r - 105) > 5);
+}
 
 // Lisser une sélection adoucie : les forces relevées par PhotoCraft (#32005), 2 px, une ellipse lissée et une poussière de 3 px
 void testSmoothSoftSelection()
@@ -54504,6 +54523,7 @@ static void testFrequencySeparation()
     X(testFilterGallery) \
     X(testHueRangeEdges) \
     X(testGrayToIndexedBrightness) \
+    X(testGrayToolMatte) \
     X(testSmoothSoftSelection) \
     X(testScaledSelectionArithmetic) \
     X(testTreeInArea) \
