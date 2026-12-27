@@ -32990,6 +32990,11 @@ private slots:
         QVERIFY(!open(true, false));
         QVERIFY(!open(true, true));
         QVERIFY(open(true, false));
+        // Tel que les versions précédentes l'ont écrit, une fois relu du disque
+        QSettings().setValue(QStringLiteral("filter/diffusePreview"), QStringLiteral("true"));
+        QVERIFY(open(true, false));
+        QSettings().setValue(QStringLiteral("filter/diffusePreview"), QStringLiteral("false"));
+        QVERIFY(!open(true, false));
     }
 
     void toolbarColumns()

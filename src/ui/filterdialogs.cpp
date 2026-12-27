@@ -74,7 +74,10 @@ namespace {
 // Réglages retenus d'une ouverture à l'autre (groupe « filter »), comme Photoshop
 double remembered(const QString& key, double fallback)
 {
-    return QSettings().value(QStringLiteral("filter/") + key, fallback).toDouble();
+    const QVariant v = QSettings().value(QStringLiteral("filter/") + key, fallback);
+    // Relu du disque, un booléen est le texte « true », que toDouble() prendrait pour 0
+    if (v.toString() == QLatin1String("true")) return 1;
+    return v.toDouble();
 }
 
 void remember(const QString& key, const QVariant& value)
@@ -1182,7 +1185,7 @@ static std::optional<LastFilter> configureDiffuse(QWidget* parent, Session* sess
         }, 1, kFullSizeOnly);
     }, layer, {mode.group});
     if (r) remember(QStringLiteral("diffuseMode"), mode.index());
-    if (r && ordinary) remember(QStringLiteral("diffusePreview"), dlg.previewBox()->isChecked());
+    if (r && ordinary) remember(QStringLiteral("diffusePreview"), dlg.previewBox()->isChecked() ? 1 : 0);
     return r;
 }
 
