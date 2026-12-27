@@ -243,6 +243,7 @@ bool CanvasWidget::guidePress(QPointF pos, Qt::KeyboardModifiers mods)
     guideVertical_ = session_->doc().guides[static_cast<size_t>(hit)].vertical;
     guideFlip_ = false;
     guideMoved_ = false;
+    guideTurn_ = mods & Qt::AltModifier;
     guideAt_ = toDoc(pos);
     drag_ = Drag::Guide;
     update();
@@ -275,7 +276,7 @@ double CanvasWidget::guidePosition(QPointF docPos, Qt::KeyboardModifiers mods) c
 
 void CanvasWidget::guideMove(QPointF pos, Qt::KeyboardModifiers mods)
 {
-    if (guideDrag_ >= 0 && !guideMoved_ && (pressMods_ & Qt::ControlModifier)) {
+    if (guideDrag_ >= 0 && !guideMoved_ && ((pressMods_ & Qt::ControlModifier) || guideTurn_)) {
         if (QLineF(fromDoc(guideAt_), pos).length() < 3) return;
         if (std::find(selectedGuides_.begin(), selectedGuides_.end(), guideDrag_) == selectedGuides_.end()) {
             selectedGuides_ = {guideDrag_};
@@ -305,6 +306,18 @@ void CanvasWidget::guideRelease(QPointF pos)
         } else if (guideMoved_) {
             session_->commit(tr("Déplacer le repère"));
             if (guideDrag_ < int(session_->doc().guides.size())) emit guidePlaced(session_->doc().guides[size_t(guideDrag_)], false);
+        } else if (guideTurn_) {
+            // Alt + clic : le repère change de sens à la même position ; il reste choisi, sauf avec Ctrl et l'outil Déplacement
+            // (PhotoCraft #29718)
+            std::vector<img::Guide> guides = session_->doc().guides;
+            img::Guide& g = guides[size_t(guideDrag_)];
+            g.vertical = !g.vertical;
+            const img::Guide turned = g;
+            if (pressMods_ & Qt::ControlModifier) selectedGuides_.clear();
+            else selectedGuides_ = {guideDrag_};
+            session_->setGuides(std::move(guides), tr("Déplacer le repère"));
+            emit guideSelectionChanged();
+            emit guidePlaced(turned, false);
         } else if (pressMods_ & Qt::ControlModifier) {
             if (std::erase(selectedGuides_, guideDrag_) == 0) selectedGuides_.push_back(guideDrag_);
             emit guideSelectionChanged();

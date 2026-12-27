@@ -659,7 +659,7 @@ private:
     enum SnapKind { SnapGuides = 1, SnapGrid = 2, SnapLayers = 4, SnapSlices = 8, SnapBounds = 16, SnapSelection = 32, SnapAll = 63,
                     SnapCenter = 64 }; // SnapCenter : le centre du document, sans ses bords (SnapBounds les prend tous)
     int guideDrag_ = -1;      // repère glissé ; -1 : nouveau repère tiré d'une règle
-    bool guideVertical_ = false, guideFlip_ = false, guideMoved_ = false;
+    bool guideVertical_ = false, guideFlip_ = false, guideMoved_ = false, guideTurn_ = false; // guideTurn_ : pris avec Alt
     QPointF guideAt_;
     std::vector<int> selectedGuides_;
     std::optional<QRectF> selectionTarget() const; // la sélection en cours, si elle attire le geste (PhotoCraft #6290, #28094)

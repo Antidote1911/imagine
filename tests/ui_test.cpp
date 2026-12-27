@@ -53426,6 +53426,16 @@ private slots:
         QVERIFY(!w.command(QStringLiteral("view.editSelectedGuides"))->isEnabled());
         s->undo();
         QCOMPARE(d.guides.size(), size_t(5));
+        // Alt + clic : le repère change de sens à la même position et reste choisi ; avec Ctrl aussi, plus aucun ne l'est (PhotoCraft #29718)
+        for (const bool ctrl : {false, true}) {
+            const int step = s->history().index();
+            QTest::mouseClick(canvas, Qt::LeftButton, ctrl ? Qt::AltModifier | Qt::ControlModifier : Qt::KeyboardModifiers(Qt::AltModifier), at(50, 30));
+            QCOMPARE(s->history().index(), step + 1);
+            QVERIFY(!d.guides[1].vertical && d.guides[1].position == 50.0);
+            QCOMPARE(canvas->selectedGuides(), ctrl ? std::vector<int>{} : std::vector<int>{1});
+            s->undo();
+            QVERIFY(d.guides[1].vertical);
+        }
         // Ctrl + glisser reste un déplacement, y compris depuis un autre outil.
         drag(at(100, 70), at(110, 70), Qt::ControlModifier);
         QCOMPARE(d.guides[2].position, 110.0);
