@@ -57312,10 +57312,10 @@ private slots:
                 QVERIFY(px[0] == 255);
                 s->undo();
                 set = keep;
-                // Le croissant changerait de surface : refusé
+                // Le croissant, d'un seul contour, s'ajoute comme les autres (PhotoCraft #33431)
                 QVERIFY(pick(QStringLiteral("Croissant de lune")));
                 drag({60, 140}, {90, 170}, Qt::AltModifier);
-                QCOMPARE(d.activeLayer()->vmask->path.subpaths.size(), size_t(3));
+                QCOMPARE(d.activeLayer()->vmask->path.subpaths.size(), size_t(4));
                 w.tools().shape.fill = QColor();
                 while (s->history().index() > start) s->undo();
             }

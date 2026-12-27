@@ -22951,6 +22951,14 @@ static void testShapeLibrary()
         CHECK(std::abs(area - std::numbers::pi * (2500 - 1024)) < 10);
         CHECK(c[50 * 100 + 50] == 0); // le trou
     }
+    // Croissant de lune : un seul contour fermé, creusé à droite (PhotoCraft #33431)
+    for (const ShapeGroup& g : groups)
+        for (const ShapePreset& sp : g.items)
+            if (sp.name == "Croissant de lune") {
+                CHECK(sp.path.subpaths.size() == 1 && sp.path.subpaths[0].closed);
+                const std::vector<float> c = pathCoverage(sp.path, {0, 0, 100, 100});
+                CHECK(c[50 * 100 + 10] == 1 && c[40 * 100 + 60] == 0 && c[88 * 100 + 50] == 1);
+            }
     // Aller-retour par le texte : même couverture
     for (const ShapeGroup& g : groups)
         for (const ShapePreset& sp : g.items) {
