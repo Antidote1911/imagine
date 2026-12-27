@@ -16071,6 +16071,19 @@ static void testFilters()
     FloatImage sph = flat(11, 11, 0.4f, 0.4f, 0.4f);
     img::spherize(sph, 11, 11, {0, 0, 11, 11}, 100, img::SpherizeMode::Normal);
     img::pinch(sph, 11, 11, {0, 0, 11, 11}, 50);
+    // Contraction : où le milieu de l'image prend ses pixels, mesuré dans Photoshop par PhotoCraft
+    for (const auto& [amount, from] : {std::pair{100.f, std::array{0.0, 6.62, 11.19, 17.64, 24.79, 35.87, 52.30, 74.02, 99.88, 113.80, 128.0}},
+                                       std::pair{-100.f, std::array{0.0, 9.37, 20.80, 46.35, 71.21, 92.12, 107.69, 117.97, 124.11, 126.19, 128.0}}}) {
+        FloatImage ramp = flat(256, 256, 0, 0, 0);
+        for (size_t i = 0; i < 256 * 256; ++i) ramp[i * 4] = float(i % 256) / 255;
+        img::pinch(ramp, 256, 256, {0, 0, 256, 256}, amount);
+        const int columns[] = {0, 8, 16, 32, 48, 64, 80, 96, 112, 120, 128};
+        for (size_t i = 0; i < std::size(columns); ++i) {
+            const double got = ramp[(128 * 256 + size_t(columns[i])) * 4] * 255;
+            if (std::abs(got - from[i]) > 1) std::printf("  contraction %g, colonne %d : %g au lieu de %g\n", double(amount), columns[i], got, from[i]);
+            CHECK(std::abs(got - from[i]) <= 1);
+        }
+    }
     img::ripple(sph, 11, 11, {0, 0, 11, 11}, 100, img::RippleSize::Medium);
     img::wave(sph, 11, 11, {0, 0, 11, 11}, img::WaveSpec{});
     // Onde : le rouge code x, le vert y. L’échelle de chaque axe ne change que

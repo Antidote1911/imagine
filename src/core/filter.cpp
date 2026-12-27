@@ -1049,8 +1049,8 @@ void pinch(FloatImage& px, int w, int h, Rect frame, float amount)
     remap(px, w, h, frame, false, [&](float x, float y) -> std::pair<float, float> {
         if (e.hx <= 0 || e.hy <= 0) return {x, y};
         const float u = (x - e.cx) / e.hx, v = (y - e.cy) / e.hy, r = std::sqrt(u * u + v * v);
-        if (r >= 1 || r <= 0) return {x, y};
-        const float k = std::pow(r, 1 - a * 0.5f) / r;
+        if (r >= 1) return {x, y};
+        const float k = 1 + a * 0.795f * std::pow(1 - r * r, 2.05f); // le profil de Photoshop, mesuré par PhotoCraft
         return {e.cx + u * k * e.hx, e.cy + v * k * e.hy};
     });
 }
