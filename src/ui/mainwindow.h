@@ -1076,6 +1076,7 @@ private:
     bool fillPreserve_ = false;
     bool fillAdapt_ = true; // « Adaptation de la couleur »
     QColor fillCustom_ = Qt::gray;
+    std::optional<ToolState::PickedValues> fillCustomPick_; // les valeurs Lab ou CMJN dans lesquelles elle a été choisie
     // Derniers réglages de la boîte Contour (Photoshop les garde)
     int strokeWidth_ = 1, strokeLocation_ = 1, strokeOpacity_ = 100;
     img::BlendMode strokeMode_ = img::BlendMode::Normal;

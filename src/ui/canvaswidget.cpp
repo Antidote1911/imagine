@@ -62,7 +62,7 @@
 #include <utility>
 
 namespace {
-constexpr double kMinZoom = 0.01, kMaxZoom = 64;
+constexpr double kMinZoom = 0.001, kMaxZoom = 128; // minZoom() dit le plus petit pour chaque document
 
 using PixelReader = img::PixelSource;
 
@@ -531,7 +531,7 @@ void CanvasWidget::zoomToRect(const QRectF& box, bool fill)
     if (box.isEmpty() || size().isEmpty()) zoom_ = nextZoomStop(zoom_, true);
     else zoom_ = std::clamp(fill ? std::max(std::abs(width() * b.y()) + std::abs(height() * b.x()), std::abs(width() * a.y()) + std::abs(height() * a.x())) / area
                                    : std::min(width() / (std::abs(a.x()) + std::abs(b.x())), height() / (std::abs(a.y()) + std::abs(b.y()))),
-                              kMinZoom, kMaxZoom);
+                              minZoom(), kMaxZoom);
     centerOn(box.center());
     if (zoom_ != before) emit zoomChanged(zoom_);
 }
@@ -2595,7 +2595,7 @@ QString CanvasWidget::infoHint() const
         if (ctrl && (!spaceDown_ || alt)) return {};
         const bool out = spaceDown_ ? alt : tools_->zoomOut != alt;
         if (overImage && spaceDown_ && !ctrl && !alt) return tr("Faites glisser pour déplacer la vue dans toutes les directions.");
-        if (!overImage || (out ? zoom_ <= kMinZoom : zoom_ >= kMaxZoom))
+        if (!overImage || (out ? zoom_ <= minZoom() : zoom_ >= kMaxZoom))
             return tr("Cliquez ou faites glisser sur l’image pour l’agrandir. Choisissez le sens du zoom dans la barre d’options.");
         if (alt) return out ? tr("Zoom arrière") : tr("Zoom avant");
         if (out) return tr("Cliquez pour réduire l’affichage. Alt et Ctrl donnent accès à d’autres options.");
@@ -3063,7 +3063,7 @@ void CanvasWidget::toolChanged()
 void CanvasWidget::zoomTo(double zoom, QPointF anchor)
 {
     if (birdsEye_) return;
-    zoom = std::clamp(zoom, kMinZoom, kMaxZoom);
+    zoom = std::clamp(zoom, minZoom(), kMaxZoom);
     if (qFuzzyCompare(zoom, zoom_)) return;
     // Le décalage d'aperçu grandit lui aussi avec le zoom. Garder sous le pointeur
     // le point de l'image déjà redressée, comme pour le document sans recadrage.
@@ -3077,20 +3077,27 @@ void CanvasWidget::zoomTo(double zoom, QPointF anchor)
 }
 
 namespace {
-// Paliers de zoom de Photoshop, de 1 % à 6400 %
-constexpr double kZoomStops[] = {0.01, 0.02, 0.03, 0.04, 0.05, 0.0625, 1.0 / 12, 0.125, 1.0 / 6, 0.25, 1.0 / 3, 0.5, 2.0 / 3,
-                                 1, 2, 3, 4, 5, 6, 7, 8, 12, 16, 24, 32, 48, 64};
+// Paliers de zoom de Photoshop, de 0,1 % à 12800 % (mesurés par craft-libs sur Photoshop 25.4)
+constexpr double kZoomStops[] = {0.001, 0.002, 0.003, 0.004, 0.005, 0.007, 0.01, 0.015, 0.02, 0.03, 0.04, 0.05, 0.0625, 1.0 / 12, 0.125, 1.0 / 6, 0.25,
+                                 1.0 / 3, 0.5, 2.0 / 3, 1, 2, 3, 4, 5, 6, 7, 8, 12, 16, 32, 64, 128};
 } // namespace
+
+// Le petit côté du document garde deux pixels à l'écran, entre 0,1 % et 50 %
+double CanvasWidget::minZoom() const
+{
+    const int side = std::min(session_->doc().width(), session_->doc().height());
+    return side > 0 ? std::clamp(2.0 / side, kMinZoom, 0.5) : kMinZoom;
+}
 
 double CanvasWidget::nextZoomStop(double zoom, bool in)
 {
     if (in) {
         for (double z : kZoomStops)
-            if (z > zoom * (1 + 1e-6)) return z;
+            if (z > zoom * 1.001) return z; // à un millième près, il y est déjà
         return kMaxZoom;
     }
     for (auto it = std::rbegin(kZoomStops); it != std::rend(kZoomStops); ++it)
-        if (*it < zoom * (1 - 1e-6)) return *it;
+        if (*it < zoom * 0.999) return *it;
     return kMinZoom;
 }
 
@@ -3112,7 +3119,7 @@ void CanvasWidget::fillScreen()
     // Les quatre coins de la vue doivent entrer dans l’image après la rotation inverse.
     const QRectF open = openArea();
     const QSizeF extent = viewRotation().inverted().mapRect(open).size();
-    zoom_ = std::clamp(std::max(extent.width() / doc.width(), extent.height() / doc.height()), kMinZoom, kMaxZoom);
+    zoom_ = std::clamp(std::max(extent.width() / doc.width(), extent.height() / doc.height()), minZoom(), kMaxZoom);
     offset_ = unrotate(open.center()) - QPointF(doc.width(), doc.height()) * (zoom_ / 2);
     if (!viewTransformed()) offset_ = offset_.toPoint();
     update();
@@ -3325,7 +3332,7 @@ std::pair<double, QPointF> CanvasWidget::fittedView(const img::Rect& box, bool e
     const QRectF open = openArea();
     const QSizeF extent = viewRotation().mapRect(QRectF(0, 0, box.w, box.h)).size();
     const double fit = std::min((open.width() - 2 * margin) / extent.width(), (open.height() - 2 * margin) / extent.height());
-    const double zoom = std::clamp(fit, kMinZoom, enlarge ? kMaxZoom : 1.);
+    const double zoom = std::clamp(fit, minZoom(), enlarge ? kMaxZoom : 1.);
     const QPointF center(box.x + box.w / 2., box.y + box.h / 2.);
     QPointF offset = unrotate(open.center()) - center * zoom;
     if (!viewTransformed()) offset = offset.toPoint(); // netteté des pixels à 100 %

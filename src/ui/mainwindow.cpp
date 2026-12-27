@@ -10253,6 +10253,7 @@ void MainWindow::fillDialog(int wanted, FillStart start)
     }
     contents->setCurrentIndex(contents->findData(fillContents_));
     QColor custom = fillCustom_;
+    std::optional<ToolState::PickedValues> customPick = fillCustomPick_; // ses valeurs Lab ou CMJN exactes
     // Les réglages d'une étape d'action dont la boîte s'ouvre
     static constexpr std::pair<char, fillwith::FillContents> kinds[] = {{'f', Foreground}, {'b', Background}, {'c', Custom}, {'p', Pattern}, {'k', Black}, {'g', Gray}, {'w', White}};
     auto given = img::atn::op(actionsPanel_->takeSettings());
@@ -10265,8 +10266,12 @@ void MainWindow::fillDialog(int wanted, FillStart start)
         if (given->v[0] == 'c') custom = opColor(given->text).value_or(custom);
     }
     const auto pickCustom = [&] {
-        const QColor picked = ColorPickerDialog::getColor(custom, &dlg, tr("Sélecteur de couleurs (couleur de remplissage)"), true);
-        if (picked.isValid()) custom = picked;
+        ColorPickerDialog chooser(custom, &dlg, tr("Sélecteur de couleurs (couleur de remplissage)"));
+        chooser.useLight();
+        if (customPick && customPick->shown == custom) customPick->showIn(chooser);
+        if (chooser.exec() != QDialog::Accepted) return;
+        custom = chooser.color();
+        customPick = ToolState::PickedValues::of(chooser);
     };
     connect(contents, &QComboBox::activated, &dlg, [&](int index) {
         if (contents->itemData(index).toInt() == Custom) pickCustom();
@@ -10379,6 +10384,7 @@ void MainWindow::fillDialog(int wanted, FillStart start)
     if (preserve->isEnabled()) fillPreserve_ = preserve->isChecked();
     fillAdapt_ = adapt->isChecked();
     fillCustom_ = custom;
+    fillCustomPick_ = customPick;
     if (fillContents_ == Pattern) {
         tools_.pattern = pattern;
         fillScripted_ = script->isChecked();
@@ -10447,6 +10453,7 @@ void MainWindow::fillDialog(int wanted, FillStart start)
         ink.light = std::array{img::srgbToLinear(0.5f), img::srgbToLinear(0.5f), img::srgbToLinear(0.5f)}; // la moitié juste en 16 et 32 bits (PhotoCraft #28267)
     options.halfGray = fillContents_ == Gray;
     if (fillContents_ == Foreground || fillContents_ == Background) options.exact = tools_.pickedValues(fillContents_ == Background, s->doc().color.format.mode);
+    else if (fillContents_ == Custom && customPick && customPick->shown == custom && customPick->mode == s->doc().color.format.mode) options.exact = customPick->v;
     s->fill(ink, options, tr("Remplir"), fillContents_ == Pattern ? &pattern : nullptr);
 }
 

@@ -196,6 +196,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Zoom tool: Photoshop's zoom stops on click, Scrubby Zoom (drag left or right), zoom marquee (with Scrubby Zoom off, or
   with Shift), continuous zoom while the button is held, Zoom All Windows, Resize Windows to Fit (floating documents),
   Fill Screen; Hand: Scroll All Windows (or Shift); double-click the Zoom tool: 100%, the Hand: Fit on Screen
+- Zoom goes up to 12,800%. The smallest zoom leaves the image's short side two screen pixels, between 0.1% and 50%.
 - View › Screen Mode: standard, full screen with menu bar, full screen (`F`, `Shift+F`). In full screen, or once `Tab` has
   hidden the panels, move the pointer to the edge to reveal them
 - The Screen Mode button in the toolbar opens a flyout with the three modes.

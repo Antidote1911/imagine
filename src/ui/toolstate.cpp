@@ -1,5 +1,7 @@
 #include "toolstate.h"
 
+#include "colorpicker.h"
+
 #include "patternpicker.h"
 
 #include "core/layer.h"
@@ -235,6 +237,19 @@ void ToolState::setPairColors(ColorPair pair, const Colors& colors)
     }
     foreground = colors[0];
     background = colors[1];
+}
+
+std::optional<ToolState::PickedValues> ToolState::PickedValues::of(const ColorPickerDialog& picker)
+{
+    if (const auto inks = picker.pickedInks()) return PickedValues{picker.color(), img::ColorMode::Cmyk, *inks};
+    if (const auto lab = picker.pickedLab()) return PickedValues{picker.color(), img::ColorMode::Lab, {(*lab)[0] / 100, ((*lab)[1] + 128) / 255, ((*lab)[2] + 128) / 255}};
+    return std::nullopt;
+}
+
+void ToolState::PickedValues::showIn(ColorPickerDialog& picker) const
+{
+    if (mode == img::ColorMode::Cmyk) picker.setPickedInks(v);
+    else picker.setPickedLab({v[0] * 100, v[1] * 255 - 128, v[2] * 255 - 128});
 }
 
 std::optional<std::array<float, 4>> ToolState::pickedValues(bool ofBackground, img::ColorMode mode) const

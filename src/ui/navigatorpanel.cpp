@@ -26,7 +26,7 @@
 #include <cmath>
 
 namespace {
-constexpr double kMinZoom = 0.01, kMaxZoom = 64; // ceux de la vue
+constexpr double kMinZoom = 0.001, kMaxZoom = 128; // ceux de la vue
 constexpr int kSliderMax = 1000;
 constexpr int kThumbSide = 256;
 // « Par défaut » et « Rouge » ont la même teinte, mais restent deux choix distincts.

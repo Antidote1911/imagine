@@ -88,14 +88,10 @@ void ColorWell::mousePressEvent(QMouseEvent* e)
                                                      : tr("Sélecteur de couleurs (couleur d'arrière-plan)"));
         picker.useLight();
         if (preparePicker) preparePicker(picker);
-        if (const auto inks = tools_->pickedValues(!fg, img::ColorMode::Cmyk)) picker.setPickedInks(*inks);
-        else if (const auto lab = tools_->pickedValues(!fg, img::ColorMode::Lab)) picker.setPickedLab({(*lab)[0] * 100, (*lab)[1] * 255 - 128, (*lab)[2] * 255 - 128});
+        if (const auto& pick = tools_->picks[fg ? 0 : 1]; pick && pick->shown == target) pick->showIn(picker);
         if (picker.exec() != QDialog::Accepted) return;
         target = picker.color();
-        std::optional<ToolState::PickedValues>& pick = tools_->picks[fg ? 0 : 1];
-        pick.reset();
-        if (const auto inks = picker.pickedInks()) pick = ToolState::PickedValues{target, img::ColorMode::Cmyk, *inks};
-        else if (const auto lab = picker.pickedLab()) pick = ToolState::PickedValues{target, img::ColorMode::Lab, {(*lab)[0] / 100, ((*lab)[1] + 128) / 255, ((*lab)[2] + 128) / 255}};
+        tools_->picks[fg ? 0 : 1] = ToolState::PickedValues::of(picker);
     } else {
         return;
     }

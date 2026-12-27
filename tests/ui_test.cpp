@@ -6520,6 +6520,16 @@ private slots:
         QCOMPARE(CanvasWidget::nextZoomStop(0.9, true), 1.0);
         QCOMPARE(CanvasWidget::nextZoomStop(8, true), 12.0);
         QCOMPARE(CanvasWidget::nextZoomStop(0.25, false), 1.0 / 6);
+        QCOMPARE(CanvasWidget::nextZoomStop(16, true), 32.0);
+        QCOMPARE(CanvasWidget::nextZoomStop(64, true), 128.0);
+        QCOMPARE(CanvasWidget::nextZoomStop(0.01, false), 0.007);
+        // Le petit côté garde deux pixels à l'écran, sans jamais empêcher la moitié
+        canvas->zoomTo(1e-6, QPointF(c));
+        QCOMPARE(canvas->zoom(), 2.0 / 300);
+        QVERIFY(!canvas->grab().isNull());
+        canvas->zoomTo(1e6, QPointF(c));
+        QCOMPARE(canvas->zoom(), 128.0);
+        QVERIFY(!canvas->grab().isNull());
         canvas->zoomTo(0.9, QPointF(c));
         w.command(QStringLiteral("view.zoomIn"))->trigger();
         QCOMPARE(canvas->zoom(), 1.0);
@@ -9253,7 +9263,9 @@ private slots:
         }
         CanvasWidget* dot = w.newDocument(1, 1, true);
         w.command(QStringLiteral("view.fitOnScreen"))->trigger();
-        QCOMPARE(dot->zoom(), 64.0); // le plus grand zoom
+        QCOMPARE(dot->zoom(), 128.0); // le plus grand zoom
+        dot->zoomTo(1e-6, QPointF(dot->rect().center()));
+        QCOMPARE(dot->zoom(), 0.5); // et le plus petit
     }
 
     void selectionBrushPreview()
@@ -33470,6 +33482,33 @@ private slots:
         QVERIFY(t.showColorPair(ToolState::ColorPair::Pixels));
         QTest::keyClick(&w, Qt::Key_Backspace, Qt::ControlModifier);
         QVERIFY(shows(violet, 3));
+        // Edition › Remplir, « Couleur… » : la boîte garde aussi les valeurs choisies, et les montre à la fois suivante
+        for (const bool again : {false, true}) {
+            s->undo();
+            QVERIFY(!shows(violet, 3));
+            QTimer::singleShot(0, [again] {
+                auto* d = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(d);
+                auto* contents = d->findChild<QComboBox*>();
+                const int row = contents->findText(QStringLiteral("Couleur…"));
+                contents->setCurrentIndex(row);
+                QTimer::singleShot(0, [again] {
+                    auto* p = qobject_cast<ColorPickerDialog*>(QApplication::activeModalWidget());
+                    QVERIFY(p);
+                    for (const auto& [name, value] : {std::pair{"pickerLabL", 50}, {"pickerLabA", 100}, {"pickerLabB", -100}}) {
+                        auto* spin = p->findChild<QSpinBox*>(QLatin1String(name));
+                        if (again) QCOMPARE(spin->value(), value);
+                        else spin->setValue(value);
+                    }
+                    p->accept();
+                });
+                emit contents->activated(row);
+                d->accept();
+            });
+            w.command(QStringLiteral("edit.fill"))->trigger();
+            keysBack();
+            QVERIFY(shows(violet, 3));
+        }
         // Edition › Remplir, avec l'arrière-plan
         s->undo();
         QTimer::singleShot(0, [] {

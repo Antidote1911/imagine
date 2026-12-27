@@ -66,7 +66,9 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       - Pinceau mélangeur calculé en flottants, sélection appliquée une fois au trait. Essai `testMixerSelectionOnce` ;
       - menus courts du calque d'index transparent et des arrière-plans Bitmap et Multicouche (#20029, #18165). Essai `bareLayerMenus`.
 - [ ] Pot hors RVB : alpha dans la tolérance.
-- [ ] Remplir, « Couleur… » : garder les valeurs Lab ou CMJN choisies dans la boîte (#25356) ; les garder d'une session à l'autre.
+- [x] Remplir, « Couleur… » : les valeurs Lab ou CMJN choisies dans la boîte s'écrivent telles quelles (#25356), série 306. Essai `fillWritesThePickedValues`.
+- [x] Zoom de 0,1 % à 12 800 %, avec les paliers de Photoshop (craft-libs, `canvas/zoom.rs`) : le petit côté du document garde deux pixels à l'écran, série 306.
+- [ ] Couleurs Lab ou CMJN choisies : les garder d'une session à l'autre.
 - [ ] Point de fuite, Nouveau calque : montrer l'aperçu dans l'ordre des calques.
 - [x] Calque d'index transparent : verrous d'un arrière-plan, jamais masqué (#20026) ; ligne « Index » en italique (#16763), série 305.
 - [ ] À vérifier avec un vrai stylet : Échap pendant un trait (série 291).

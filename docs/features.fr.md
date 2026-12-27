@@ -229,6 +229,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   dynamique, ou avec Maj), zoom continu bouton maintenu, Zoom toutes fenêtres, Redimensionner les fenêtres (documents
   flottants), Plein écran ; Main : Défilement de toutes les fenêtres (ou Maj) ; double-clic sur l'outil Zoom : 100 %,
   sur la Main : taille écran
+- Le zoom va jusqu'à 12 800 %. Le plus petit laisse deux pixels d'écran au petit côté de l'image, entre 0,1 % et 50 %.
 - Affichage › Mode d'affichage : standard, plein écran avec barre de menus, plein écran (`F`, `Maj+F`). En plein écran, ou
   quand `Tab` a masqué les panneaux, amenez le pointeur au bord pour les faire paraître
 - Le bouton Mode d'affichage de la barre d'outils ouvre un volet avec les trois modes.

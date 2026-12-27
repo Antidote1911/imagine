@@ -601,6 +601,8 @@ struct TransformState {
     bool isIdentity() const;
 };
 
+class ColorPickerDialog;
+
 struct ToolState {
     Tool tool = Tool::Brush;
     img::AlphaChannel quickMaskOptions; // options du mode Masque, aussi utilisées par les deux masques de texte
@@ -678,6 +680,8 @@ struct ToolState {
         QColor shown;
         img::ColorMode mode = img::ColorMode::Lab;
         std::array<float, 4> v{};
+        static std::optional<PickedValues> of(const ColorPickerDialog& picker);
+        void showIn(ColorPickerDialog& picker) const; // rouvert, il montre ces valeurs
     };
     using Picks = std::array<std::optional<PickedValues>, 2>;
     Picks picks;                     // de foreground et de background
