@@ -6572,10 +6572,10 @@ private slots:
         // Zoom avant : grisé au plus grand zoom, actif dès qu'on s'en écarte ; le menu du clic droit le garde (PhotoCraft #32393)
         {
             QAction* in = w.command(QStringLiteral("view.zoomIn"));
-            canvas->zoomTo(60, QPointF(c));
+            canvas->zoomTo(120, QPointF(c));
             QVERIFY(in->isEnabled());
             in->trigger();
-            QCOMPARE(canvas->zoom(), 64.0);
+            QCOMPARE(canvas->zoom(), 128.0);
             QVERIFY(!in->isEnabled());
             const Tool kept = w.tools().tool;
             w.setTool(Tool::Zoom);
@@ -6583,7 +6583,7 @@ private slots:
             const auto row = std::ranges::find_if(rows, [](const MainWindow::ContextItem& r) { return r.id == QLatin1String("view.zoomIn"); });
             QVERIFY(row != rows.end() && row->run && row->enabled);
             row->run();
-            QCOMPARE(canvas->zoom(), 64.0);
+            QCOMPARE(canvas->zoom(), 128.0);
             canvas->zoomTo(32, QPointF(c));
             QVERIFY(in->isEnabled());
             w.setTool(kept);

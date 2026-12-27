@@ -107,7 +107,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Le Pinceau garde le dernier choix « Inclure la couleur » validé pendant la séance.
 - Dans le menu du panneau, **Enregistrer les outils prédéfinis…** écrit la bibliothèque entière dans un fichier
   PhotoCraft (`.pcpresets`), y compris les outils masqués par le filtre. **Charger des outils prédéfinis…** ajoute
-  un jeu et numérote les doublons. **Remplacer les outils prédéfinis…** propose d'abord de sauvegarder la liste
+  un jeu ; chaque outil garde son nom, même s'il est déjà dans la liste. **Remplacer les outils prédéfinis…** propose d'abord de sauvegarder la liste
   actuelle. Pour retrouver les 21 outils de départ, choisissez **Réinitialiser les outils prédéfinis…**, puis
   **Ajouter** pour garder les vôtres ou **OK** pour les remplacer. Le menu donne aussi accès aux 100 derniers
   jeux enregistrés. La bibliothèque accepte 1 000 outils et chaque fichier peut peser jusqu'à 16 Mio.
@@ -230,6 +230,10 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   flottants), Plein écran ; Main : Défilement de toutes les fenêtres (ou Maj) ; double-clic sur l'outil Zoom : 100 %,
   sur la Main : taille écran
 - Le zoom va jusqu'à 12 800 %. Le plus petit laisse deux pixels d'écran au petit côté de l'image, entre 0,1 % et 50 %.
+- **Zoom avant** est grisé au plus grand zoom.
+- **Échap** garde la sélection avec le Pinceau, le Crayon, Déplacement et les rectangles de sélection. Pour la retirer, faites Ctrl + D.
+  **Image › Rotation de l'image** la retire ; **Sélection › Resélectionner** la rend. **Calque par Couper** ne prend qu'un calque à la
+  fois.
 - Affichage › Mode d'affichage : standard, plein écran avec barre de menus, plein écran (`F`, `Maj+F`). En plein écran, ou
   quand `Tab` a masqué les panneaux, amenez le pointeur au bord pour les faire paraître
 - Le bouton Mode d'affichage de la barre d'outils ouvre un volet avec les trois modes.
@@ -722,6 +726,10 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Déposez des images sur le canevas pour les incorporer au document visé dans l'ordre reçu.
   Un dépôt sur un cadre remplace son contenu, même si le cadre n'est pas sélectionné.
   Hors du canevas, les fichiers s'ouvrent dans des onglets distincts, dans l'ordre naturel de leurs noms.
+- Dans un document à plans de travail, l'image déposée va au centre du plan actif, où que soit le pointeur. Pour choisir un autre plan,
+  cliquez d'abord sur l'un de ses calques.
+- Une forme qui dépasse du canevas reste entière après **Convertir en objet dynamique**. Un dégradé ou un motif réglé sur le canevas garde
+  sa place.
 - Déposez un PDF multipage sur le canevas pour placer chaque page sur son propre calque. Imagine
   suit la plage choisie dans Préférences › Gestion des fichiers, dans la limite de 16 pages. Échap
   ignore la page en cours. Un dépôt sur un cadre et la commande Importer et incorporer conservent
@@ -1819,6 +1827,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   même nom, Ignorer les garde.
 - Menu du panneau Paragraphe › Justification… : l'interlignage automatique va de 0 à 500 % du corps, paragraphe par
   paragraphe (120 % au départ). Un PSD le garde.
+- Menu du panneau Paragraphe › **Réinitialiser le paragraphe** : retraits, espaces, alignement et listes reviennent aux réglages de
+  départ. Les caractères ne changent pas.
 - **Césure** (panneau Paragraphe) coupe les mots en fin de ligne, dans la langue du texte. Dans un cadre de texte
   vertical, elle les coupe au bas des colonnes. Dans un paragraphe de droite à gauche, seuls les mots latins se coupent.
 - Seuls les mots de plus de six lettres se coupent. Les limites d'un PSD (longueur des mots, lettres gardées, traits d'union de
@@ -1849,6 +1859,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   le transforme en sommet ou en point lisse. Cliquez sur un segment d’un tracé terminé pour
   y ajouter un point et faites-le glisser dans le même geste. Cliquez sur le bout d’un tracé ouvert pour le choisir,
   puis cliquez de nouveau pour le continuer.
+- Avec **Élastique**, dans le menu de la roue dentée, la Plume de courbure montre en tirets la courbe que tracerait le clic suivant.
 - Avec la **Plume libre**, ouvrez la roue dentée et réglez **Ajustement de courbe**.
   Une petite valeur suit les détails du geste. Une valeur plus élevée atténue les irrégularités.
   Les sommets marqués et les changements de direction guident le placement des points.

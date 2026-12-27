@@ -135,6 +135,19 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 - [ ] Enregistrer Sélectionner et masquer dans une action au format de Photoshop.
 - [ ] Appliquer le style dans un `.atn` : vérifier l'évènement `ASty` avec un fichier de Photoshop, et trouver la clé de « ajouter aux effets ».
 - [ ] Maximum en Équerrage : un rayon de moins de 0,5 reste sans effet dans la boîte. (reste de la ligne #31892)
+- [x] Nouveautés de PhotoCraft jusqu'à a12052bcfc, objets dynamiques, outils prédéfinis et interface, série 307 :
+      - Convertir en objet dynamique : formes hors du canevas entières (#22093), dégradés, motifs et calques de filtre en place
+        (`7b0cb97390`), essai `testSmartConvertBeyondCanvas`
+      - Fichiers déposés : sur le plan de travail actif, en son centre (#22485), essai `dropOnArtboard`
+      - Outils prédéfinis : jeux ajoutés sans numéro, doublons distingués (#28405, #25271)
+      - Échap garde la sélection avec le Crayon et les rectangles de sélection (#33022, #33060) ; Rotation de l'image la retire (#30408)
+      - Plume de courbure : aperçu de la courbe, Réinitialiser l'outil (#33411) ; Réinitialiser le paragraphe (#31471), essai
+        `paragraphReset`
+      - Zoom avant grisé au maximum (#32393) ; Calque par Couper grisé avec plusieurs calques (#30560) ; ordre du menu OpenType
+        (`148417d863`)
+      - Déjà là ou sans objet : événements de script (#26761), icône de l'outil Cadre (#33939), Maj + Ctrl + Suppr (#32807), liens
+        relatifs (#12239, #32581)
+- [ ] À voir sur un écran : courbe en tirets de la Plume de courbure
 - [x] Nouveautés de PhotoCraft jusqu'à a12052bcfc, pixels, peinture, filtres et styles, série 306 :
       - Exposition, Vibrance et Filtre photo en niveaux de gris, profil Gray Gamma 2.2 (#14633) ; Remplir en Lab ou CMJN, couleur choisie exacte (#25356) ;
       - Pinceau mélangeur, la charge suit le chemin parcouru (#13158) ;

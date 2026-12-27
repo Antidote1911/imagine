@@ -97,7 +97,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   and keeps your current tolerance. Updates preserve your saved list, even if you removed every preset.
   The Brush tool remembers your last confirmed Include Color choice for the rest of the session.
 - In the panel menu, **Save Tool Presets…** writes the entire library to a PhotoCraft file (`.pcpresets`),
-  including presets hidden by the filter. **Load Tool Presets…** appends a set and numbers duplicate names.
+  including presets hidden by the filter. **Load Tool Presets…** appends a set; each preset keeps its name even if it is already in the list.
   **Replace Tool Presets…** offers to save your current list first. To restore the 21 starting presets,
   choose **Reset Tool Presets…**, then **Append** to keep your own presets or **OK** to replace them.
   The menu also lists the last 100 sets you saved. The library holds up to 1,000 presets and each file
@@ -197,6 +197,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   with Shift), continuous zoom while the button is held, Zoom All Windows, Resize Windows to Fit (floating documents),
   Fill Screen; Hand: Scroll All Windows (or Shift); double-click the Zoom tool: 100%, the Hand: Fit on Screen
 - Zoom goes up to 12,800%. The smallest zoom leaves the image's short side two screen pixels, between 0.1% and 50%.
+- **Zoom In** is dimmed at the maximum zoom.
+- **Escape** keeps the selection with the Brush, the Pencil, the Move tool and the marquee tools. To remove it, press Ctrl+D. **Image ›
+  Image Rotation** removes the selection; **Select › Reselect** brings it back. **Layer Via Cut** takes one layer at a time.
 - View › Screen Mode: standard, full screen with menu bar, full screen (`F`, `Shift+F`). In full screen, or once `Tab` has
   hidden the panels, move the pointer to the edge to reveal them
 - The Screen Mode button in the toolbar opens a flyout with the three modes.
@@ -660,6 +663,10 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Drop images onto a canvas to embed them in that document in the order received. Dropping onto
   a frame replaces its contents even if the frame is not selected. Outside the canvas, files open
   in separate tabs in natural filename order.
+- In a document with artboards, a dropped image goes to the center of the active artboard, wherever the pointer is. To use another
+  artboard, click one of its layers first.
+- A shape that extends past the canvas stays whole after **Convert to Smart Object**. A gradient or pattern laid out from the canvas keeps
+  its place.
 - Drop a multipage PDF onto the canvas to place each page on its own layer. Imagine follows the
   range in Preferences › File Handling, up to 16 pages. Press Esc to skip the current page. Dropping
   onto a frame or using Place Embedded keeps the pages side by side in one image.
@@ -1670,6 +1677,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   Skip keeps them.
 - Paragraph panel menu › Justification…: auto leading goes from 0 to 500 % of the type size, for each paragraph (120
   % by default). A PSD keeps it.
+- Paragraph panel menu › **Reset Paragraph**: indents, spacing, alignment and lists return to their starting values. Characters do not
+  change.
 - **Hyphenate** (Paragraph panel) breaks words at the end of a line, in the language of the text. In a vertical text
   box, it breaks them at the bottom of the columns. In a right-to-left paragraph, only Latin words are hyphenated.
 - Only words of more than six letters break. The limits in a PSD (word length, letters kept, consecutive hyphens, zone,
@@ -1699,6 +1708,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   a corner and a smooth point. Click a segment of a finished path to add an anchor and drag
   it into place in the same gesture. Click the end of an open path to select it, then click again to
   continue the path.
+- With **Rubber Band** in the gear menu, the Curvature Pen shows as a dashed line the curve that the next click would draw.
 - With the **Freeform Pen**, open the gear menu and adjust **Curve Fit**. A lower value
   follows small details in your stroke. A higher value smooths out minor deviations.
   Sharp corners and changes of direction guide anchor placement.
