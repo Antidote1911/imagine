@@ -13,10 +13,12 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QMenu>
+#include <QSpinBox>
 #include <QToolButton>
 #include <QVBoxLayout>
 
 #include <algorithm>
+#include <iterator>
 #include <span>
 
 ParagraphPanel::ParagraphPanel(ToolState* tools, QWidget* parent, bool properties) : QWidget(parent), tools_(tools)
@@ -166,6 +168,7 @@ void ParagraphPanel::refresh()
 void ParagraphPanel::fillMenu(QMenu& menu)
 {
     menu.addAction(tr("Justification…"), this, &ParagraphPanel::editJustification)->setObjectName(QStringLiteral("paragraphJustification"));
+    menu.addAction(tr("Césure…"), this, &ParagraphPanel::editHyphenation)->setObjectName(QStringLiteral("paragraphHyphenation"));
 }
 
 // L'interlignage automatique des paragraphes, en pourcentage du corps, de 0 à 500 % (PhotoCraft #29165). Les espacements des
@@ -195,6 +198,74 @@ void ParagraphPanel::editJustification()
     if (d.exec() != QDialog::Accepted || field->value() == shown || field->value() < 0) return;
     tools_->text.autoLeading = static_cast<float>(field->value());
     tools_->paraChosen |= P::AutoLeading;
+    emit changed();
+}
+
+// Les limites de la césure (PhotoCraft #29151 les suit et les garde, sans boîte pour les changer), aux bornes de Photoshop.
+// Une valeur hors de ces bornes, lue dans un fichier, reste permise
+void ParagraphPanel::editHyphenation()
+{
+    using P = img::ParaPatch;
+    using Limits = img::ParaStyle::Hyphenation;
+    const Limits start = tools_->text.hyphenation;
+    QDialog d(window());
+    d.setObjectName(QStringLiteral("hyphenationDialog"));
+    d.setWindowTitle(tr("Césure"));
+    auto* form = new QFormLayout(&d);
+    struct Row {
+        QString label;
+        const char* name;
+        int Limits::*value;
+        int least, most;
+    };
+    const Row rows[] = {{tr("Mots de plus de :"), "hyphenWordSize", &Limits::wordSize, 2, 25},
+                        {tr("Après les premières :"), "hyphenAfterFirst", &Limits::afterFirst, 1, 15},
+                        {tr("Avant les dernières :"), "hyphenBeforeLast", &Limits::beforeLast, 1, 15},
+                        {tr("Traits d'union de suite :"), "hyphenLimit", &Limits::limit, 0, 25}};
+    QSpinBox* fields[std::size(rows)];
+    for (size_t k = 0; k < std::size(rows); ++k) {
+        const int value = start.*rows[k].value;
+        auto* f = fields[k] = new QSpinBox;
+        f->setObjectName(QLatin1String(rows[k].name));
+        f->setRange(std::min(rows[k].least, value), std::max(rows[k].most, value));
+        if (k < 3) f->setSuffix(tr(" lettres"));
+        else f->setSpecialValueText(tr("Sans limite"));
+        f->setValue(value);
+        form->addRow(rows[k].label, f);
+    }
+    fields[0]->selectAll();
+    const auto& units = tools_->textUnits;
+    auto* zone = new QDoubleSpinBox;
+    zone->setObjectName(QStringLiteral("hyphenZone"));
+    zone->setDecimals(units.kind == 0 ? 1 : 3);
+    zone->setRange(0, std::max(720.0, double{start.zone}) * units.scale());
+    zone->setSuffix(units.suffix());
+    zone->setValue(start.zone * units.scale());
+    zone->setToolTip(tr("Place laissée en fin de ligne sous laquelle le mot descend entier. Sans effet sur un texte justifié."));
+    const double shownZone = zone->value();
+    form->addRow(tr("Zone de césure :"), zone);
+    auto* capitals = new QCheckBox(tr("Couper les mots à majuscule"));
+    capitals->setObjectName(QStringLiteral("hyphenCapitals"));
+    capitals->setChecked(start.capitalized);
+    form->addRow(capitals);
+    if (tools_->mixedParagraph(P::HyphenLimits)) {
+        auto* note = new QLabel(tr("Les paragraphes sélectionnés ont des réglages différents. Une modification leur donne à tous ceux-ci."));
+        note->setObjectName(QStringLiteral("hyphenMixed"));
+        note->setWordWrap(true);
+        form->addRow(note);
+    }
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    connect(buttons, &QDialogButtonBox::accepted, &d, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &d, &QDialog::reject);
+    form->addRow(buttons);
+    if (d.exec() != QDialog::Accepted) return;
+    Limits limits = start;
+    for (size_t k = 0; k < std::size(rows); ++k) limits.*rows[k].value = fields[k]->value();
+    if (zone->value() != shownZone) limits.zone = static_cast<float>(zone->value() / units.scale()); // sans la réécrire arrondie
+    limits.capitalized = capitals->isChecked();
+    if (limits == start) return;
+    tools_->text.hyphenation = limits;
+    tools_->paraChosen |= P::HyphenLimits;
     emit changed();
 }
 

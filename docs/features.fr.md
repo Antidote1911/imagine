@@ -1814,7 +1814,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - **Césure** (panneau Paragraphe) coupe les mots en fin de ligne, dans la langue du texte. Dans un cadre de texte
   vertical, elle les coupe au bas des colonnes. Dans un paragraphe de droite à gauche, seuls les mots latins se coupent.
 - Seuls les mots de plus de six lettres se coupent. Les limites d'un PSD (longueur des mots, lettres gardées, traits d'union de
-  suite, zone, mots à majuscule) sont suivies et gardées, paragraphe par paragraphe.
+  suite, zone, mots à majuscule) sont suivies et gardées, paragraphe par paragraphe. Menu du panneau Paragraphe › **Césure…** les change.
 
 ## Tracés et formes
 

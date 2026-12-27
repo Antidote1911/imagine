@@ -20,6 +20,7 @@ public:
     void refresh();
     void fillMenu(QMenu& menu); // lignes de Photoshop
     void editJustification();   // boîte Justification
+    void editHyphenation();     // boîte Césure : ce que la césure a le droit de couper
     QToolButton* alignButton(int k) const { return align_[k]; } // ordre de Photoshop
     QToolButton* directionButton(int k) const { return direction_[k]; } // automatique, de gauche à droite, de droite à gauche
     QDoubleSpinBox* field(int k) const { return fields_[k]; }   // retraits gauche, droite, première ligne ; espace avant, après

@@ -19539,6 +19539,50 @@ Do you want to continue?</translation>
         <source>Césure</source>
         <translation>Hyphenate</translation>
     </message>
+    <message>
+        <source>Césure…</source>
+        <translation>Hyphenation…</translation>
+    </message>
+    <message>
+        <source>Mots de plus de :</source>
+        <translation>Words Longer Than:</translation>
+    </message>
+    <message>
+        <source>Après les premières :</source>
+        <translation>After First:</translation>
+    </message>
+    <message>
+        <source>Avant les dernières :</source>
+        <translation>Before Last:</translation>
+    </message>
+    <message>
+        <source>Traits d&apos;union de suite :</source>
+        <translation>Hyphen Limit:</translation>
+    </message>
+    <message>
+        <source> lettres</source>
+        <translation> letters</translation>
+    </message>
+    <message>
+        <source>Sans limite</source>
+        <translation>No limit</translation>
+    </message>
+    <message>
+        <source>Zone de césure :</source>
+        <translation>Hyphenation Zone:</translation>
+    </message>
+    <message>
+        <source>Place laissée en fin de ligne sous laquelle le mot descend entier. Sans effet sur un texte justifié.</source>
+        <translation>Space left at the end of a line below which the whole word moves down. No effect on justified text.</translation>
+    </message>
+    <message>
+        <source>Couper les mots à majuscule</source>
+        <translation>Hyphenate Capitalized Words</translation>
+    </message>
+    <message>
+        <source>Les paragraphes sélectionnés ont des réglages différents. Une modification leur donne à tous ceux-ci.</source>
+        <translation>The selected paragraphs have different settings. A change gives them all these.</translation>
+    </message>
 </context>
 <context>
     <name>PathsPanel</name>

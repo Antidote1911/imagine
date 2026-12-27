@@ -23322,6 +23322,68 @@ private slots:
         QVERIFY2(mixed > 10 && alone > 10, qPrintable(QStringLiteral("%1 %2").arg(mixed).arg(alone)));
     }
 
+    // Boîte Césure du panneau Paragraphe : les limites vont au texte, s'annulent, et changent les coupes
+    void hyphenationDialog()
+    {
+        MainWindow w;
+        w.show();
+        QVERIFY(w.newDocument(600, 400, true));
+        Session* s = w.currentSession();
+        img::TextContent t;
+        t.text = "Le gouvernement International";
+        t.size = 20;
+        t.box = true;
+        t.boxW = 130;
+        t.boxH = 300;
+        t.hyphenate = true;
+        t.hyphenation.wordSize = 40; // hors des bornes de la boîte : gardé
+        t.m = {1, 0, 0, 1, 50, 50};
+        const int layer = s->newTextLayer(t);
+        s->commitText(QStringLiteral("Texte"));
+        w.setTool(Tool::Type);
+        w.command(QStringLiteral("window.panel.paragraph"))->trigger();
+        const auto edit = [&](bool ok, const std::function<void(QDialog*)>& change) {
+            QMenu menu;
+            w.paragraphPanel()->fillMenu(menu);
+            auto* action = menu.findChild<QAction*>(QStringLiteral("paragraphHyphenation"));
+            QVERIFY(action && action->isEnabled());
+            bool seen = false;
+            QTimer::singleShot(0, this, [&] {
+                auto* d = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(d);
+                const auto close = qScopeGuard([&] { if (d->isVisible()) d->reject(); });
+                QCOMPARE(d->objectName(), QStringLiteral("hyphenationDialog"));
+                QVERIFY(!d->findChild<QLabel*>(QStringLiteral("hyphenMixed")));
+                change(d);
+                seen = true;
+                if (ok) d->accept();
+            });
+            action->trigger();
+            QVERIFY(seen);
+        };
+        const auto text = [&] { return *s->doc().layer(layer).text; };
+        const auto field = [](QDialog* d, const char* name) { return d->findChild<QSpinBox*>(QLatin1String(name)); };
+        const int steps = s->history().count();
+        edit(true, [&](QDialog* d) { QCOMPARE(field(d, "hyphenWordSize")->value(), 40); });
+        edit(false, [&](QDialog* d) { field(d, "hyphenWordSize")->setValue(5); });
+        QCOMPARE(s->history().count(), steps); // rien de changé, ou Annuler
+        edit(true, [&](QDialog* d) {
+            field(d, "hyphenWordSize")->setValue(5);
+            field(d, "hyphenAfterFirst")->setValue(3);
+            field(d, "hyphenBeforeLast")->setValue(4);
+            field(d, "hyphenLimit")->setValue(2);
+            d->findChild<QDoubleSpinBox*>(QStringLiteral("hyphenZone"))->setValue(0);
+            d->findChild<QCheckBox*>(QStringLiteral("hyphenCapitals"))->setChecked(false);
+        });
+        QCOMPARE(s->history().count(), steps + 1);
+        const img::ParaStyle::Hyphenation want{5, 3, 4, 2, 0, false};
+        QVERIFY(text().hyphenation == want && text().hyphenate);
+        s->undo();
+        QCOMPARE(text().hyphenation.wordSize, 40);
+        s->redo();
+        QVERIFY(text().hyphenation == want);
+    }
+
     // La case Césure du panneau Paragraphe (PhotoCraft hyphenate_checkbox_tests)
     void hyphenateCheckbox()
     {

@@ -160,7 +160,7 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       - Historique : « Mise à jour à partir du fichier » (#29390) ; fichiers d'image de même nom (#29971).
 - [ ] Ouvrir dans Photoshop un PSD d'Imagine avec un texte neuf qui interdit la césure des mots à majuscule (bloc Txt2, #29151).
 - [x] Cadence d'un montage : un clic sur « 30 i/s » dans le panneau Montage, annulable, série 305.
-- [ ] Une boîte pour les limites de césure.
+- [x] Limites de césure : menu du panneau Paragraphe › Césure…, série 305. PhotoCraft n'a pas cette boîte. Essai `hyphenationDialog`.
 - [ ] Césure : « INTERNATIONAL » coupé « INTER- » dans Imagine et « IN- » dans PhotoCraft, dans une police Inter différente ; cause à trouver.
 - [x] Nouveautés de PhotoCraft jusqu'à 9b152c3e2a, série 302 :
       - tracés : Couper des points et composants (#33233), Échap avec Ajout de point d'ancrage (#33102), poignées de l'outil Trait

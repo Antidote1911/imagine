@@ -1666,7 +1666,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - **Hyphenate** (Paragraph panel) breaks words at the end of a line, in the language of the text. In a vertical text
   box, it breaks them at the bottom of the columns. In a right-to-left paragraph, only Latin words are hyphenated.
 - Only words of more than six letters break. The limits in a PSD (word length, letters kept, consecutive hyphens, zone,
-  capitalized words) are followed and kept, paragraph by paragraph.
+  capitalized words) are followed and kept, paragraph by paragraph. Paragraph panel menu › **Hyphenation…** changes them.
 
 ## Paths and shapes
 
