@@ -17306,7 +17306,7 @@ void MainWindow::dropEvent(QDropEvent* e)
         }
         if (!images.isEmpty()) {
             tabs_->setCurrentIndex(area_->indexOf(target));
-            if (currentCanvas() != target || target->isStroking()) return;
+            if (currentCanvas() != target || target->isStroking() || refusesPlacing(target->session())) return;
             target->commitTransform();
             if (target->isTransforming()) return;
             target->commitText();

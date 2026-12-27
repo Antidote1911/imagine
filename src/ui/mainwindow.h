@@ -160,6 +160,7 @@ public:
     void resetSmartTransform();
     void setSmartInterpolation(img::Resample method);
     void setSmartStackMode(int mode); // -1 : sans
+    bool refusesPlacing(const Session* s); // sans calques où importer : le dit
     void placeFile(bool linked, const QString& path = {}); // path : sans boîte de choix (tests)
     void placeFiles(const QStringList& paths); // Importer et incorporer, dans l'ordre de la boîte
     void openAsSmartObject(const QString& path = {});

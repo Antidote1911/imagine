@@ -66240,6 +66240,18 @@ private slots:
         s->undo();
         QCOMPARE(d.layerCount(), before + 1);
         // Une série choisie dans Importer et incorporer et un cadre prennent le PDF entier.
+        // Refusé dans un document en mode Bitmap, avant tout changement (PhotoCraft #30967)
+        {
+            const auto format = std::exchange(s->doc().color.format, {img::ColorMode::Bitmap, img::SampleType::U8});
+            const int layers = d.layerCount();
+            w.placeFiles({moved});
+            auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+            QVERIFY(box && box->text().contains(QStringLiteral("mode Bitmap")));
+            box->accept();
+            QVERIFY(!view->isTransforming());
+            QCOMPARE(d.layerCount(), layers);
+            s->doc().color.format = format;
+        }
         w.placeFiles({moved, other});
         QVERIFY(view->isTransforming() && contents());
         QCOMPARE(contents()->layerCount(), 6);

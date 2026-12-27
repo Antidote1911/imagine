@@ -534,9 +534,22 @@ void MainWindow::setSmartStackMode(int mode)
     updateActions();
 }
 
+// Un document sans calques ne reçoit pas de fichier : refusé avant tout changement (PhotoCraft #30967)
+bool MainWindow::refusesPlacing(const Session* s)
+{
+    const img::ColorMode mode = s->doc().color.format.mode;
+    if (mode != img::ColorMode::Bitmap && mode != img::ColorMode::Indexed) return false;
+    auto* box = new QMessageBox(QMessageBox::Warning, tr("Imagine"),
+                                mode == img::ColorMode::Bitmap ? tr("L'importation n'est pas possible dans un document en mode Bitmap.") : tr("L'importation n'est pas possible dans un document en couleurs indexées."),
+                                QMessageBox::Ok, this);
+    box->setAttribute(Qt::WA_DeleteOnClose);
+    box->open(); // sans boucle : un dépôt se termine
+    return true;
+}
+
 void MainWindow::placeFile(bool linked, const QString& given)
 {
-    if (!idleSession()) return;
+    if (!idleSession() || refusesPlacing(idleSession())) return;
     if (!linked) {
         placeFiles(given.isEmpty() ? QFileDialog::getOpenFileNames(this, tr("Importer et incorporer"), lastDir(), openFilters()) : QStringList{given});
         return;
@@ -551,7 +564,7 @@ void MainWindow::placeFile(bool linked, const QString& given)
 void MainWindow::placeFiles(const QStringList& paths)
 {
     CanvasWidget* canvas = currentCanvas();
-    if (paths.isEmpty() || !canvas || !idleSession()) return;
+    if (paths.isEmpty() || !canvas || !idleSession() || refusesPlacing(canvas->session())) return;
     canvas->commitTransform();
     if (canvas->isTransforming()) return;
     Session* s = canvas->session();
