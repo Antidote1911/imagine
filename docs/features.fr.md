@@ -396,6 +396,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Dans le Journal des mesures, les lignes que vous venez d'enregistrer sont déjà sélectionnées.
 - Dans le Journal des mesures, le blanc vaut 255 en 8 bits, 32 768 en 16 bits et 1 en 32 bits. Les mesures
   en 32 bits conservent les valeurs supérieures à 1.
+- Dans le Journal des mesures, la médiane reste vide en 32 bits RVB et niveaux de gris.
 - L'outil Compteur (`I`) pose des repères numérotés par groupe au centre des pixels, à l'endroit où vous relâchez
   le bouton. Échap annule la pose ou le déplacement. Glissez un repère
   pour le déplacer ou faites Alt + clic pour le supprimer. Un ajout réactive Affichage › Afficher › Comptage
@@ -1027,6 +1028,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Pose de Paramètres de forme. Transfert ajoute les variations de l’humidité et du mélange.
   Avec le lissage, la fin du trait se voit pendant le geste.
   Au-delà de 1 024 px, le trait apparaît au relâchement.
+- Avec **Projection du pinceau**, une pointe ronde s'allonge dans le sens où penche le stylet.
 - Le Pinceau mélangeur (`B`) ramasse et mêle les couleurs du calque. Avec `Alt` + clic, prélevez l'image sous
   la forme (jusqu'à 1 024 px). Sa vignette montre la charge du prochain trait. Dans son menu, cochez « Charger uniquement les
   couleurs unies » pour prélever la seule couleur sous le pointeur. Le même menu permet de nettoyer la forme
@@ -1113,6 +1115,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Les tampons de retouche suivent **Dynamique de forme** et **Diffusion**. Avec **Protéger les détails**,
   des tampons de même centre ne renforcent que la couverture supplémentaire. Hors RVB 8 bits, Netteté
   et Doigt utilisent le mode Normal sans modifier le mode choisi dans la barre d’options.
+- Avec la Goutte d'eau, tapez un chiffre pour régler l'**Intensité** (3 : 30 %, 45 : 45 %, 0 : 100 %). `Maj` + `+` ou `−` passe au
+  mode suivant ou précédent ; `Maj` + `Alt` + lettre en choisit un (N Normal, K Obscurcir, G Éclaircir, U Teinte, T Saturation,
+  C Couleur, Y Luminosité). La lettre d'un autre mode, comme M pour Produit, règle le calque actif.
 - Avec l’outil Retirer, peignez sur un objet ou entourez-le pour le remplacer par son entourage.
   Réglez la taille entre 1 et 5 000 px au clavier ou avec le curseur accessible par la flèche.
   Le bouton de pression de la plume pilote la taille indépendamment des autres outils.
@@ -1462,6 +1467,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   valider ajoute un filtre. Annuler conserve le précédent et ses réglages.
 - Dans Fibres, Alt + Réinitialiser rend les valeurs et le motif de l'ouverture. Les angles de Demi-teintes couleur vont de −360 à
   360 degrés.
+- Dans Flou gaussien, Médiane, Passe-haut, Minimum, Maximum, Translation, Réduction du bruit, Tourbillon, Sphérisation, Ondulation,
+  Cisaillement, Coordonnées polaires, Courbes de niveau, Mezzo-tinto et TSL/TSI, Alt + **Réinitialiser** rend les valeurs de
+  l'ouverture.
 - Dans **Filtre › Pixellisation › Demi-teintes couleur**, choisissez un rayon maximal
   de 4 à 127 pixels et un angle par couche. En CMJN, le quatrième angle oriente
   uniquement la trame du noir. Sur un masque ou en niveaux de gris, seul le premier
@@ -1976,6 +1984,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Chaque photo s’ouvre redressée dans une copie numérotée, avec le mode, la profondeur, le profil
   et la résolution du scan. L’original reste intact. La commande est grisée en couleurs indexées
   ou si le calque actif ou l’un de ses groupes est masqué ou verrouillé pour les pixels.
+- Après **Rogner et redresser les photos**, la première photo est au premier plan.
 - Fichier › Automatisation › Correction de l'objectif : corrige un dossier d'images, avec un profil générique choisi selon la focale EXIF de chaque fichier ou un même profil LCP ou Lensfun pour tout le dossier.
   **Rechercher en ligne** permet de choisir un profil Lensfun. Imagine garde ce profil avec les réglages
   du lot et l’adapte aux EXIF de chaque fichier, même sans connexion. « Inclure tous les sous-dossiers » reproduit leur arborescence dans le dossier de destination.

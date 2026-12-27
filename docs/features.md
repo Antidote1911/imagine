@@ -357,6 +357,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - In the Measurement Log, the rows you just recorded are already selected.
 - In the Measurement Log, white reads as 255 in 8-bit documents, 32,768 in 16-bit documents and 1 in 32-bit
   documents. Measurements in 32-bit documents keep values above 1.
+- In the Measurement Log, the median stays empty in 32-bit RGB and Grayscale.
 - Use the Count tool (`I`) to place numbered markers in groups, where you release the button. Markers snap to
   pixel centers. Press Escape to cancel placing or moving one. Drag a marker
   to move it or Alt-click to remove it. Adding one turns on View › Show › Count and keeps hidden groups hidden.
@@ -950,6 +951,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   Transfer adds wetness and mix jitter.
   With smoothing, the end of the stroke shows during the gesture.
   Above 1024 px, the stroke appears when you release the button.
+- With **Brush Projection**, a round tip gets longer in the direction the pen leans.
 - The Mixer Brush (`B`) picks up and blends colors from the layer. `Alt` + click to sample the image under the
   brush tip (up to 1,024 px). The swatch shows the load for the next stroke. In its menu, enable Load Solid Colors Only to sample
   just the color under the pointer. The same menu lets you clean the brush or load it with the foreground color.
@@ -1029,6 +1031,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   Retouching strokes follow **Shape Dynamics** and **Scattering**. With **Protect Detail** on, stamps
   at the same center only sharpen the extra area or coverage they add. Outside 8-bit RGB, Sharpen and
   Smudge use Normal mode and keep your chosen mode in the options bar.
+- With the Blur tool, type a digit to set **Strength** (3: 30%, 45: 45%, 0: 100%). `Shift` + `+` or `−` steps to the next or
+  previous mode; `Shift` + `Alt` + a letter picks one (N Normal, K Darken, G Lighten, U Hue, T Saturation, C Color,
+  Y Luminosity). The letter of another mode, such as M for Multiply, sets the active layer's.
 - With the Remove tool, paint over an object or around it to replace it with its surroundings.
   Type a size from 1 to 5,000 px or click the arrow to open the slider.
   The pen pressure toggle controls size independently of other tools.
@@ -1337,6 +1342,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   to reopen the filter with its last confirmed settings. On a Smart Object, clicking
   OK adds a filter. Cancel leaves the previous filter and its settings intact.
 - In Fibers, Alt + Reset returns to the opening values and pattern. Color Halftone angles run from −360 to 360 degrees.
+- In Gaussian Blur, Median, High Pass, Minimum, Maximum, Offset, Reduce Noise, Twirl, Spherize, Ripple, Shear, Polar Coordinates,
+  Trace Contour, Mezzotint and HSB/HSL, Alt + **Reset** returns to the opening values.
 - In **Filter › Pixelate › Color Halftone**, choose a maximum radius of 4 to 127 pixels
   and set the screen angle for each channel. In CMYK, the fourth angle affects only
   the black plate. On a mask or a grayscale image, only the first angle is active.
@@ -1817,6 +1824,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   a numbered copy with the scan’s color mode, bit depth, profile and resolution. The original stays
   unchanged. The command is unavailable in Indexed Color mode or when the active layer or any of
   its parent groups is hidden or has its pixels locked.
+- After **Crop and Straighten Photos**, the first photo is in front.
 - File › Automate › Lens Correction: corrects a folder of images, using each file’s EXIF focal length or a single LCP or Lensfun profile for the folder.
   **Search Online** lets you choose a Lensfun profile. Imagine stores the profile with the batch settings
   and adapts it to each file’s EXIF data, even offline. Include All Subfolders preserves the folder structure at the destination.

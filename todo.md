@@ -131,6 +131,15 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 - [ ] Enregistrer Sélectionner et masquer dans une action au format de Photoshop.
 - [ ] Appliquer le style dans un `.atn` : vérifier l'évènement `ASty` avec un fichier de Photoshop, et trouver la clé de « ajouter aux effets ».
 - [ ] Maximum en Équerrage : un rayon de moins de 0,5 reste sans effet dans la boîte. (reste de la ligne #31892)
+- [x] Nouveautés de PhotoCraft jusqu'à 751970f764, pixels et peinture, série 304 :
+      - Peinture à l'huile, bords et traits fins nets (#31303) ; Flou de tracé sans tracé (#31526) ;
+      - Pinceau mélangeur, neuf mélanges mesurés (#33481) ; Projection du pinceau (#28480) ; Gomme d'arrière-plan, Détecter les contours (#33559) ;
+      - Journal des mesures : médianes, exportation et journal conservé (#30395, #30397) ;
+      - Flamme, ordre des types (#30287) ; Réinitialiser dans quinze boîtes de filtre (#30274) ;
+      - Goutte d'eau : touches de chiffres (#33384) et de mode de fusion (#33380) ;
+      - Rogner et redresser les photos, la première devant (#29950) ; réglages RAW signalés (#28641, #28623).
+- [ ] Touches de mode de fusion (Maj + « + », Maj + Alt + lettre) pour les autres outils et les calques.
+- [ ] L'anneau du pointeur ne montre pas l'allongement de la Projection du pinceau.
 - [x] Nouveautés de PhotoCraft jusqu'à 86d9f84f55, série 303 :
       - montage : cadence et durée en secondes (#32231), calque vidéo au-dessus d'un groupe actif (#31253) ;
       - Remplacement de couleur, aperçu du document entier (#6281) ; Échantillonnage de couleur, mode et échelle par point (#11735) ;
