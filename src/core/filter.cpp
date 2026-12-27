@@ -1139,12 +1139,13 @@ void wave(FloatImage& px, int w, int h, Rect frame, const WaveSpec& spec)
         gens.push_back({std::max(1.0f, lerp(spec.wavelengthMin, spec.wavelengthMax, r(1))), lerp(spec.amplitudeMin, spec.amplitudeMax, r(2)),
                         r(3) * 6.2831853f, r(4) * 6.2831853f});
     }
-    const auto shape = [&](float phase) {
-        const float p = std::fmod(std::fmod(phase, 6.2831853f) + 6.2831853f, 6.2831853f) / 6.2831853f;
+    // Triangle et Carré partent du coin du premier pixel, sans hasard, et vont moins loin que la Sinusoïde (PhotoCraft #32439)
+    const auto shape = [&](float position, float length, float phase) {
+        const float turns = (position - 0.5f) / length, p = turns - std::floor(turns);
         switch (spec.type) {
-        case WaveType::Sine: return std::sin(phase);
-        case WaveType::Triangle: return 1 - 4 * std::abs(p - 0.5f);
-        case WaveType::Square: return p < 0.5f ? 1.0f : -1.0f;
+        case WaveType::Sine: return std::sin(6.2831853f * position / length + phase);
+        case WaveType::Triangle: return 25.0f / 64 * (1 - 4 * std::abs(p - 0.5f));
+        case WaveType::Square: return p < 0.5f ? 25.0f / 32 : -25.0f / 32;
         }
         return 0.0f;
     };
@@ -1158,15 +1159,24 @@ void wave(FloatImage& px, int w, int h, Rect frame, const WaveSpec& spec)
         for (int i = 0; i < count; ++i) {
             const float pos = (start + i + .5f) - origin;
             float sum = 0;
-            for (const Gen& g : gens) sum += g.amp * shape(6.2831853f * pos / g.len + g.*phase);
+            for (const Gen& g : gens) sum += g.amp * shape(pos, g.len, g.*phase);
             result[i] = sum / n * scale;
         }
         return result;
     };
     const auto dx = offsets(visible.y, visible.h, frame.y, &Gen::p1, spec.scaleH);
     const auto dy = offsets(visible.x, visible.w, frame.x, &Gen::p2, spec.scaleV);
-    remap(px, w, h, visible, spec.wrap, [&](float x, float y) -> std::pair<float, float> {
-        return {x + dx[static_cast<int>(y) - visible.y], y + dy[static_cast<int>(x) - visible.x]};
+    // Reboucler : la position revient d'abord dans l'image, puis le dernier pixel se répète sur la couture (PhotoCraft #32443)
+    const auto inside = [&spec](float position, int start, int length) {
+        const float first = static_cast<float>(start) + 0.5f, offset = position - first;
+        if (!spec.wrap || (offset >= 0 && offset < static_cast<float>(length))) return position;
+        // Un arrondi juste avant le premier centre ne saute pas au dernier pixel
+        if (offset < 0 && -offset <= std::numeric_limits<float>::epsilon() * std::max(std::abs(first), 1.0f)) return first;
+        const float n = static_cast<float>(std::max(length, 1)), rest = std::fmod(offset, n);
+        return first + (rest < 0 ? rest + n : rest);
+    };
+    remap(px, w, h, visible, false, [&](float x, float y) -> std::pair<float, float> {
+        return {inside(x + dx[static_cast<int>(y) - visible.y], visible.x, visible.w), inside(y + dy[static_cast<int>(x) - visible.x], visible.y, visible.h)};
     });
 }
 

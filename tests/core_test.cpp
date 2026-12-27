@@ -45835,6 +45835,48 @@ void testSmartBlurSmallRadius()
         for (int x = 36; x < 92; ++x) CHECK(std::lround(at(px, x)) == std::lround(at(src, x)));
     }
 }
+
+// Onde : Triangle et Carré partent du coin sans hasard, aux déplacements relevés (PhotoCraft #32439) ; en rebouclant, le dernier
+// pixel se répète sur la couture au lieu de se mêler au premier (#32443)
+void testWaveMeasured()
+{
+    constexpr int side = 128;
+    img::FloatImage src(side * side * 4, 1);
+    for (int y = 0; y < side; ++y)
+        for (int x = 0; x < side; ++x) {
+            float* p = &src[static_cast<size_t>(y * side + x) * 4];
+            p[0] = static_cast<float>(x) / 127, p[1] = static_cast<float>(y) / 127, p[2] = 0;
+        }
+    const auto waved = [&](img::WaveType type, uint32_t seed) {
+        img::WaveSpec spec{1, 100, 100, 10, 10, type, false, seed};
+        img::FloatImage px = src;
+        img::wave(px, side, side, {0, 0, side, side}, spec);
+        return px;
+    };
+    const std::array<int, 6> places{0, 25, 49, 50, 99, 100};
+    for (const auto& [type, shifts] : {std::pair{img::WaveType::Triangle, std::array{-3.91f, 0.0f, 3.75f, 3.91f, -3.75f, -3.91f}},
+                                       std::pair{img::WaveType::Square, std::array{7.81f, 7.81f, 7.81f, -7.81f, -7.81f, 7.81f}}}) {
+        const img::FloatImage px = waved(type, 1);
+        CHECK(px == waved(type, 3));
+        for (size_t i = 0; i < places.size(); ++i) {
+            const auto t = static_cast<size_t>(places[i]);
+            CHECK(std::abs(px[(t * side + 64) * 4] * 127 - 64 - shifts[i]) < 0.01f && std::abs(px[(64 * side + t) * 4 + 1] * 127 - 64 - shifts[i]) < 0.01f);
+        }
+    }
+    CHECK(waved(img::WaveType::Sine, 1) != waved(img::WaveType::Sine, 3));
+    // Tout est dans la moitié positive du Carré : un quart de pixel vers la droite
+    const img::FloatImage row = greyLevels(4, 4, [](int x, int) { return x * 85; });
+    const auto shifted = [&](bool wrap, float amplitude) {
+        img::WaveSpec spec{1, 999, 999, amplitude, amplitude, img::WaveType::Square, wrap, 7};
+        img::FloatImage px = row;
+        img::wave(px, 4, 4, {0, 0, 4, 4}, spec);
+        return px;
+    };
+    const img::FloatImage wrapped = shifted(true, 0.32f), repeated = shifted(false, 0.32f);
+    for (size_t i = 0; i < 16; ++i) CHECK(std::abs(wrapped[i * 4] - repeated[i * 4]) < 1e-6f);
+    CHECK(std::abs(wrapped[4] - (85 + 0.25f * 85) / 255) < 1e-4f && wrapped[12] == 1 && shifted(true, -0.32f)[0] == 1);
+    CHECK(shifted(true, -1e-9f)[0] == 0);
+}
 void testFilterGallery()
 {
     namespace g = img::gallery;
@@ -53839,6 +53881,7 @@ static void testFrequencySeparation()
     X(testNtscColorsMeasured) \
     X(testExtrudeSideShades) \
     X(testSmartBlurSmallRadius) \
+    X(testWaveMeasured) \
     X(testGalleryAverages) \
     X(testReducedPile) \
     X(testReducedFilters) \
