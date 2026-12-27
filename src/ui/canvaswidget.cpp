@@ -10942,6 +10942,17 @@ bool CanvasWidget::pathEndKey(QKeyEvent* e)
     return false;
 }
 
+uint64_t CanvasWidget::awayShape() const { return shapePutAway() ? shapeAway_ : 0; }
+
+void CanvasWidget::putShapeAway(uint64_t layer)
+{
+    shapeAway_ = layer;
+    if (!shapePutAway() || !pathSel_.empty()) shapeAway_ = 0; // une partie prise entre-temps la remontre
+    if (!shapeAway_) return;
+    updateCursorShape();
+    update();
+}
+
 bool CanvasWidget::shapePutAway() const
 {
     const img::Layer* l = shapeAway_ && tools_->tool == Tool::AddAnchorPoint && session_->activePath() == Session::kLayerPath ? session_->doc().activeLayer() : nullptr;

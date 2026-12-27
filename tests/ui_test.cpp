@@ -53790,6 +53790,15 @@ private slots:
         QVERIFY(canvas->pathSelection().empty() && shown());
         escape();
         QVERIFY(!shown());
+        // Un outil pris un instant, sa lettre tenue, rend le tracé caché
+        canvas->setFocus();
+        QTRY_VERIFY(canvas->hasFocus());
+        QTest::keyPress(canvas, Qt::Key_R);
+        QCOMPARE(w.tools().tool, Tool::RotateView);
+        QTest::qWait(Preferences::load().springTimingMs + 60);
+        QTest::keyRelease(canvas, Qt::Key_R);
+        QCOMPARE(w.tools().tool, Tool::AddAnchorPoint);
+        QVERIFY(!shown());
         w.setTool(Tool::DirectSelection);
         w.setTool(Tool::AddAnchorPoint);
         QVERIFY(shown());

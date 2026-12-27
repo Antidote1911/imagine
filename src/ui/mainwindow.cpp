@@ -11300,6 +11300,7 @@ void MainWindow::activateToolKey(char key, bool shift)
     // par l'utilisateur agit (PhotoCraft #33347)
     if (canvas && canvas->contentMoveBoxUp() && (shift || defaultToolLetter(key))) return;
     const Tool before = tools_.tool;
+    const uint64_t shapeAway = canvas ? canvas->awayShape() : 0;
     auto held = std::move(heldTool_);
     heldTool_.reset();
     QElapsedTimer press;
@@ -11321,7 +11322,7 @@ void MainWindow::activateToolKey(char key, bool shift)
         held->active = tools_.tool;
         heldTool_ = std::move(held);
     } else if (before != tools_.tool && !toolBindings(before).contains(QString(QLatin1Char(key)))) {
-        heldTool_ = ToolHold{before, tools_.tool, canvas, {key}, press};
+        heldTool_ = ToolHold{before, tools_.tool, canvas, {key}, press, false, shapeAway};
     }
 }
 
@@ -11356,8 +11357,10 @@ void MainWindow::finishToolHold()
     }
     if (c->pointerBusy()) return; // attendre aussi la fin du geste au stylet ou à la souris
     const auto previous = heldTool_->previous;
+    const uint64_t shapeAway = heldTool_->shapeAway;
     heldTool_.reset();
     setTool(previous);
+    if (shapeAway) c->putShapeAway(shapeAway);
 }
 
 void MainWindow::keyPressEvent(QKeyEvent* e)

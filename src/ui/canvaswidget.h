@@ -156,6 +156,9 @@ public:
     bool hasUnfinishedEdit() const; // une modification que changer de document terminerait (PhotoCraft #27772)
     void setScreenMode(int mode); // 0 standard, 1 plein écran avec menus, 2 plein écran
     bool pointerBusy() const { return drag_ != Drag::None || isStroking(); }
+    // Le calque de forme dont Ajout de point d'ancrage a caché le tracé, 0 sans lui ; un outil pris un instant le rend caché
+    uint64_t awayShape() const;
+    void putShapeAway(uint64_t layer);
     bool awaitsFit() const { return fitPending_; } // pas encore montrée : elle s'ouvrira ajustée
     void ignoreActivatingClick() { activatingPress_ = true; } // l'appui en cours active la fenêtre flottante : son clic ne zoome pas (PhotoCraft #27193)
     double placedZoom() const { return fitPending_ ? 1 : zoom_; } // 100 % tant que la vue n'a pas eu sa place

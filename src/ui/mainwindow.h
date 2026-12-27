@@ -690,6 +690,7 @@ private:
         QSet<int> keys;
         QElapsedTimer since;
         bool used = false;
+        uint64_t shapeAway = 0; // calque de forme au tracé caché par Échap (CanvasWidget::awayShape)
     };
     std::optional<ToolHold> heldTool_;
     bool penFlipping_ = false; // le stylet retourné change d'outil, pas l'utilisateur

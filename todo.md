@@ -195,7 +195,7 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       - pointeur du Pinceau sous 5 px (#28576) ; barre d'options pendant une modification (#31225) ; barre d'outils à deux colonnes (#32153) ;
       - Histogramme (#30367), Journal des mesures (#30802), profil à l'ouverture et document modifié (#30907) ;
       - déjà là, essais ajoutés : Plume de courbure et enregistrement (#33131), Correcteur au bord (#33229).
-- [ ] Ajout de point d'ancrage : un autre outil pris un instant, touche maintenue, remontre le tracé caché par Échap (reste de #33102).
+- [x] Ajout de point d'ancrage : un autre outil pris un instant, touche maintenue, rend caché le tracé caché par Échap (#33102), série 311. Essai `addAnchorEscapeShape`.
 - [ ] À vérifier : césure en colonnes d'un texte japonais mêlé de latin, et dans un PSD (série 302).
 - [x] Nouveautés de PhotoCraft jusqu'à 3689aef5ae, série 300 :
       - Niveaux de gris : dégradés (#32934), passage depuis une bichromie (#29017) ;
