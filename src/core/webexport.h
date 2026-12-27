@@ -97,6 +97,9 @@ inline constexpr const char* kPageEol = "\n";
 // Du balisage écrit avec « \n », en lignes de la page. Pas pour le texte d'une tranche, qui reste tel quel
 std::string pageLines(const std::string& markup, const std::string& eol = kPageEol);
 std::string htmlTable(const std::string& title, int w, int h, const std::vector<HtmlCell>& cells, const std::string& spacer, const std::string& eol = kPageEol);
+// Un tableau d'images aux rectangles donnés a-t-il besoin d'images d'espacement ? Oui si une colonne n'a pas d'image de sa seule
+// largeur, ou une rangée de sa seule hauteur (PhotoCraft #28224)
+bool needsSpacer(const std::vector<Rect>& rects);
 std::string htmlEscape(const std::string& s);
 // Lien d'une tranche accepté dans la page : relatif, http(s), ftp(s), mailto, tel
 bool safeSliceUrl(const std::string& url);

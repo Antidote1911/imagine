@@ -22227,6 +22227,9 @@ static void testSaveForWeb()
     const std::vector<uint8_t> gif = encodeGif(2, 9, std::vector<uint8_t>(18, 0), {{0, 0, 0, 255}, {255, 255, 255, 255}}, -1, true);
     const auto at = std::find(gif.begin() + 13 + 12, gif.end(), uint8_t(0x2c));
     CHECK(at != gif.end() && *(at + 9) == 0x40);
+    // Des espaceurs quand une colonne ou une rangée n'a pas d'image à elle seule (PhotoCraft #28224)
+    CHECK(!needsSpacer({{0, 0, 10, 10}, {10, 0, 20, 10}}) && !needsSpacer({{0, 0, 30, 10}, {0, 10, 10, 20}, {10, 10, 20, 20}}));
+    CHECK(needsSpacer({{0, 0, 20, 10}, {20, 0, 10, 10}, {0, 10, 10, 10}, {10, 10, 20, 10}}));
     // Page HTML : deux tranches côte à côte, l'espacement fixe les largeurs
     const std::string html = htmlTable("doc", 30, 10, {{{0, 0, 10, 10}, "", "a"}, {{10, 0, 20, 10}, " bgcolor=\"#FF0000\"", "b"}}, "images/spacer.gif");
     CHECK(html.find("<td>a</td>") != std::string::npos && html.find("<td bgcolor=\"#FF0000\">b</td>") != std::string::npos);

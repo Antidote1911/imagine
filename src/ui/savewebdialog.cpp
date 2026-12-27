@@ -1257,7 +1257,22 @@ bool SaveForWebDialog::saveTo(const QString& path, QString* error)
     const QImage whole = source(false);
     const std::string images = "images";
     std::set<std::string> used;
-    if (html_) used.insert("spacer.gif");
+    // Des images d'espacement seulement si le tableau en a besoin ; avec une case sans image, on ne sait pas lesquelles la
+    // tiennent ouverte : elles restent (PhotoCraft #28224)
+    bool spaced = false;
+    if (html_) {
+        std::vector<img::Rect> rects;
+        bool imagesOnly = true;
+        for (const img::ResolvedSlice& r : all) {
+            const img::Rect piece = scaled(r.rect);
+            if (piece.empty()) continue;
+            rects.push_back(piece);
+            const auto sl = std::ranges::find_if(doc.slices, [&](const img::Slice& one) { return r.id && one.id == *r.id; });
+            if (!picked(r) || (sl != doc.slices.end() && sl->kind == img::Slice::Kind::NoImage)) imagesOnly = false;
+        }
+        spaced = rects.size() > 1 && (!imagesOnly || img::web::needsSpacer(rects));
+    }
+    if (spaced) used.insert("spacer.gif");
     const auto unique = [&](const std::string& stem, const std::string& e) {
         std::string name = stem + "." + e;
         for (int k = 2;; ++k) {
@@ -1309,9 +1324,8 @@ bool SaveForWebDialog::saveTo(const QString& path, QString* error)
         cells.push_back({piece, {}, img::web::pageLines(body)});
     }
     if (html_) {
-        const bool grid = cells.size() > 1;
-        const std::string spacer = grid ? images + "/spacer.gif" : std::string();
-        if (grid) {
+        const std::string spacer = spaced ? images + "/spacer.gif" : std::string();
+        if (spaced) {
             const std::vector<uint8_t> gif = img::encodeGif(1, 1, {0}, {{0, 0, 0, 255}}, 0);
             if (!write(dir + QLatin1Char('/') + QString::fromStdString(spacer), bytesOf(gif))) return fail(tr("« spacer.gif » n'a pas pu être écrit."));
         }

@@ -84612,13 +84612,21 @@ private slots:
         sliced.findChild<QCheckBox*>(QStringLiteral("webHtml"))->setChecked(true);
         QVERIFY(sliced.saveTo(dir.filePath(QStringLiteral("page.html"))));
         QVERIFY(QFile::exists(dir.filePath(QStringLiteral("page.html"))));
-        QVERIFY(QFile::exists(dir.filePath(QStringLiteral("images/spacer.gif"))));
+        QVERIFY(!QFile::exists(dir.filePath(QStringLiteral("images/spacer.gif")))); // chaque colonne a son image (PhotoCraft #28224)
         QVERIFY(QFile::exists(dir.filePath(QStringLiteral("images/page_01.png"))));
         QVERIFY(QFile::exists(dir.filePath(QStringLiteral("images/page_02.png"))));
         QFile html(dir.filePath(QStringLiteral("page.html")));
         QVERIFY(html.open(QIODevice::ReadOnly));
         const QByteArray page = html.readAll();
         QVERIFY(page.contains("images/page_01.png"));
+        // Une tranche sans image : les espaceurs reviennent
+        {
+            auto slices = s->doc().slices;
+            s->doc().slices[0].kind = img::Slice::Kind::NoImage;
+            QVERIFY(sliced.saveTo(dir.filePath(QStringLiteral("sans.html"))));
+            QVERIFY(QFile::exists(dir.filePath(QStringLiteral("images/spacer.gif"))));
+            s->doc().slices = slices;
+        }
         // Le titre est celui du document, pas le nom de fichier tapé (PhotoCraft #28225)
         QVERIFY2(page.contains("<title>" + s->title().toUtf8() + "</title>"), page.constData());
         if (const QByteArray out = qgetenv("IMAGINE_CAPTURES"); !out.isEmpty()) {

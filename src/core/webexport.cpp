@@ -630,6 +630,22 @@ std::string pageLines(const std::string& markup, const std::string& eol)
     return out;
 }
 
+bool needsSpacer(const std::vector<Rect>& rects)
+{
+    const auto open = [](std::vector<std::pair<int, int>> sides) {
+        std::vector<int> edges;
+        for (const auto& [from, to] : sides) edges.push_back(from), edges.push_back(to);
+        std::sort(edges.begin(), edges.end());
+        edges.erase(std::unique(edges.begin(), edges.end()), edges.end());
+        for (size_t i = 0; i + 1 < edges.size(); ++i)
+            if (std::find(sides.begin(), sides.end(), std::pair{edges[i], edges[i + 1]}) == sides.end()) return true;
+        return false;
+    };
+    std::vector<std::pair<int, int>> across, down;
+    for (const Rect& r : rects) across.emplace_back(r.x, r.right()), down.emplace_back(r.y, r.bottom());
+    return open(std::move(across)) || open(std::move(down));
+}
+
 std::string htmlTable(const std::string& title, int w, int h, const std::vector<HtmlCell>& cells, const std::string& spacer, const std::string& eol)
 {
     const auto lines = [&](const std::string& markup) { return pageLines(markup, eol); };
