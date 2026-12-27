@@ -32789,6 +32789,7 @@ private slots:
             if (mode == M::Rgb)
                 for (const char* id : {"filter.sharpen.sharpenEdges", "filter.noise.despeckle"}) QVERIFY2(on(id) == edges, at); // #30251, #30194
             QVERIFY2(on("layer.videoLayers.newBlankVideoLayer") == video, at);
+            for (const char* id : {"file.placeEmbedded", "file.placeLinked"}) QVERIFY2(on(id) == video, at); // sans calque où importer (#30968)
             // Sujet, Ciel, Étendre et Généraliser (#31849)
             w.command(QStringLiteral("select.all"))->trigger();
             QTRY_VERIFY2(on("select.modify.border"), at);
