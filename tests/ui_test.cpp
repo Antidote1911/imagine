@@ -38973,6 +38973,26 @@ private slots:
         QCOMPARE(s->history().label(s->history().index()), QStringLiteral("Mémoriser la sélection"));
         QTRY_COMPARE(list->count(), 5);
         QCOMPARE(list->item(4)->text(), QStringLiteral("Alpha 1"));
+        {
+            // Les forces partielles se mêlent comme les couches ; le nom tapé reste tel quel (PhotoCraft #31815, #31820)
+            using Op = img::Mask::Op;
+            Session t(img::Document(60, 40), QStringLiteral("Ouvrir"));
+            const auto half = [&t] {
+                const std::vector<uint8_t> v(60 * 40, 128);
+                t.selectMask(img::Mask::fromBytes(60, 40, v.data(), 60), QStringLiteral("x"));
+            };
+            half();
+            QVERIFY(t.saveSelection(-1, QStringLiteral(" Zone "), Op::Replace) && t.saveSelection(-1, QStringLiteral("   "), Op::Replace));
+            QVERIFY(t.saveSelection(-1, QString(300, QLatin1Char('a')), Op::Replace));
+            QCOMPARE(t.doc().channels[0].name, std::string(" Zone "));
+            QCOMPARE(t.doc().channels[1].name, std::string("Alpha 1"));
+            QCOMPARE(t.doc().channels[2].name.size(), size_t(255));
+            const auto near = [](int got, int want) { return std::abs(got - want) <= 1; };
+            QVERIFY(t.saveSelection(0, QString(), Op::Add) && near(t.doc().channels[0].plane.value(5, 5), 192));
+            QVERIFY(t.saveSelection(1, QString(), Op::Intersect) && near(t.doc().channels[1].plane.value(5, 5), 64));
+            QVERIFY(t.loadSelection(Session::SelectionSource::Channel, 2, false, Op::Intersect));
+            QVERIFY(near(t.doc().selection().at(5, 5), 64));
+        }
         // Récupérer la sélection, inversée
         s->deselect();
         QTimer::singleShot(0, &w, [] {

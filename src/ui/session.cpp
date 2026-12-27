@@ -9124,7 +9124,8 @@ bool Session::saveSelection(int into, const QString& name, img::Mask::Op op)
     if (!doc_.hasSelection() || (into < 0 && !admitChannel())) return false;
     if (into < 0) {
         img::AlphaChannel c;
-        c.name = (name.isEmpty() ? nextChannelName() : name).toStdString();
+        // Tel que tapé, espaces compris, jusqu'à 255 caractères (PhotoCraft #31820)
+        c.name = (name.trimmed().isEmpty() ? nextChannelName() : QString::fromStdU32String(name.toStdU32String().substr(0, 255))).toStdString();
         c.plane = img::channelFromSelection(doc_.selection());
         insertChannel(std::move(c));
     } else {
@@ -9132,8 +9133,8 @@ bool Session::saveSelection(int into, const QString& name, img::Mask::Op op)
         img::AlphaChannel& c = doc_.channels[static_cast<size_t>(into)];
         // Opération sur la couche : on passe par une sélection
         img::Mask m = img::selectionFromChannel(c, doc_.width(), doc_.height());
-        if (op == img::Mask::Op::Replace) m = doc_.selection();
-        else m.combine(doc_.selection(), op);
+        if (c.spot) m.combine(doc_.selection(), op);
+        else m.combineScaled(doc_.selection(), op); // les forces partielles se mêlent comme mesuré (PhotoCraft #31815)
         c.plane = img::channelFromSelection(m);
     }
     emit pixelsChanged(docRect());
@@ -9165,7 +9166,10 @@ bool Session::loadSelection(SelectionSource source, int channel, bool invert, im
         break;
     }
     if (invert) m.invert();
-    combineSelection(m, op, tr("Récupérer la sélection"));
+    // La même arithmétique qu'à l'enregistrement : recharger une luminosité sur elle-même la resserre
+    img::Mask result = doc_.hasSelection() ? doc_.selection() : img::Mask(doc_.width(), doc_.height());
+    result.combineScaled(m, op);
+    makeSelection(std::move(result), tr("Récupérer la sélection"));
     return true;
 }
 

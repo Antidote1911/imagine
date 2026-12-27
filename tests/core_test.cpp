@@ -46136,6 +46136,31 @@ void testSmoothSoftSelection()
         CHECK(same);
     }
 }
+
+// L'arithmétique des couches entre deux sélections adoucies, relevée par PhotoCraft (#31815)
+void testScaledSelectionArithmetic()
+{
+    using namespace img;
+    using Row = std::array<uint8_t, 5>;
+    using Op = Mask::Op;
+    const Row stripes{0, 64, 128, 191, 249}, inverted{255, 191, 127, 64, 6};
+    for (const auto& [op, other, want] : {std::tuple{Op::Add, stripes, Row{0, 112, 192, 239, 255}}, std::tuple{Op::Add, inverted, Row{255, 207, 191, 207, 249}},
+                                          std::tuple{Op::Subtract, stripes, Row{0, 48, 64, 48, 6}}, std::tuple{Op::Subtract, inverted, Row{0, 16, 64, 143, 243}},
+                                          std::tuple{Op::Intersect, stripes, Row{0, 16, 64, 143, 243}}, std::tuple{Op::Intersect, inverted, Row{0, 48, 64, 48, 6}},
+                                          std::tuple{Op::Replace, inverted, inverted}}) {
+        Mask m = Mask::fromBytes(5, 1, stripes.data(), 5);
+        m.combineScaled(Mask::fromBytes(5, 1, other.data(), 5), op);
+        for (int x = 0; x < 5; ++x) CHECK(std::abs(m.at(x, 0) - want[static_cast<size_t>(x)]) <= 1);
+    }
+    // Les pixels tout à fait pris ou laissés, et les tuiles vides, comme avant
+    const int w = kTile * 2;
+    for (const Op op : {Op::Add, Op::Subtract, Op::Intersect}) {
+        Mask a = Mask::rect(w, 20, {0, 0, kTile + 10, 20}), b = a;
+        a.combine(Mask::rect(w, 20, {5, 5, 20, 5}), op);
+        b.combineScaled(Mask::rect(w, 20, {5, 5, 20, 5}), op);
+        CHECK(a == b);
+    }
+}
 // Passe-haut aux petits rayons : un bord et un point donnent les niveaux relevés (PhotoCraft #30321)
 void testHighPassSmallRadius()
 {
@@ -54447,6 +54472,7 @@ static void testFrequencySeparation()
     X(testHueRangeEdges) \
     X(testGrayToIndexedBrightness) \
     X(testSmoothSoftSelection) \
+    X(testScaledSelectionArithmetic) \
     X(testHighPassSmallRadius) \
     X(testNtscColorsMeasured) \
     X(testExtrudeSideShades) \

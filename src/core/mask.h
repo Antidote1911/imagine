@@ -51,6 +51,8 @@ public:
 
     void invert();
     void combine(const Mask& shape, Op op);
+    // L'arithmétique des couches (Mémoriser et Récupérer la sélection) : a + b − ab, a (1 − b) et ab entre forces partielles
+    void combineScaled(const Mask& shape, Op op);
 
     static Mask all(int width, int height);
     static Mask rect(int width, int height, Rect r);

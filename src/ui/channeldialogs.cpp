@@ -97,7 +97,7 @@ std::optional<SaveSelection> askSaveSelection(QWidget* parent, const QStringList
     QObject::connect(channel, &QComboBox::currentIndexChanged, &dlg, sync);
     sync();
     if (dlg.exec() != QDialog::Accepted) return std::nullopt;
-    return SaveSelection{channel->currentIndex() - 1, name->text().trimmed(), kOps[group->checkedId()]};
+    return SaveSelection{channel->currentIndex() - 1, name->text(), kOps[group->checkedId()]};
 }
 
 std::optional<LoadSelection> askLoadSelection(QWidget* parent, const QStringList& sources, bool hasSelection)

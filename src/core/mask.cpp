@@ -194,6 +194,24 @@ void Mask::invert()
     normalize(); // remet à 0 ce qui dépasse du document
 }
 
+void Mask::combineScaled(const Mask& shape, Op op)
+{
+    if (shape.w_ != w_ || shape.h_ != h_ || op == Op::Replace) return combine(shape, op);
+    const auto times = [](int a, int b) { return (a * b + 127) / 255; };
+    for (int ty = 0; ty < ty_; ++ty)
+        for (int tx = 0; tx < tx_; ++tx) {
+            const MaskTile* b = shape.tile(tx, ty);
+            if (!b && op == Op::Intersect) setTile(tx, ty, nullptr);
+            if (!b || (op != Op::Add && !tile(tx, ty))) continue;
+            MaskTile& w = writable(tx, ty);
+            for (size_t i = 0; i < w.v.size(); ++i) {
+                const int a = w.v[i], v = b->v[i];
+                w.v[i] = static_cast<uint8_t>(op == Op::Add ? a + v - times(a, v) : times(a, op == Op::Subtract ? 255 - v : v));
+            }
+        }
+    normalize();
+}
+
 void Mask::combine(const Mask& shape, Op op)
 {
     if (shape.w_ != w_ || shape.h_ != h_) return;
