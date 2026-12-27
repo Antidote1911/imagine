@@ -22170,6 +22170,48 @@ private slots:
         QSettings().remove(QStringLiteral("view/pixelAspectsDeleted"));
     }
 
+    // Texte › Lissage : la coche suit le plus haut des calques de texte choisis, et la commande les change tous, même sous un
+    // calque de pixels actif ; l'état porte le nom du lissage (PhotoCraft #32316, #32318)
+    void textAntialiasOfSelection()
+    {
+        using AA = img::TextContent::AntiAlias;
+        MainWindow w;
+        w.show();
+        QVERIFY(w.newDocument(300, 200, true));
+        Session* s = w.currentSession();
+        const auto add = [&](AA aa) {
+            img::TextContent t;
+            t.text = "Lissage";
+            t.size = 30;
+            t.m = {1, 0, 0, 1, 20, 100};
+            t.antialias = aa;
+            const int i = s->newTextLayer(t);
+            s->commitText(QStringLiteral("Texte"));
+            return i;
+        };
+        const int low = add(AA::Sharp), high = add(AA::Crisp);
+        s->addLayer();
+        const int pixels = s->doc().active();
+        const auto checked = [&](const char* id) { return w.command(QStringLiteral("type.antiAlias.") + QLatin1String(id))->isChecked(); };
+        for (const int active : {low, high, pixels}) {
+            s->setLayerSelection({low, high, pixels}, active);
+            QApplication::processEvents();
+            QVERIFY(checked("crisp") && !checked("sharp"));
+            QVERIFY(w.command(QStringLiteral("type.antiAlias.crisp"))->isEnabled());
+        }
+        for (const auto& [id, aa, label] : {std::tuple{"strong", AA::Strong, "Lissage : Fort"}, std::tuple{"windowsLcd", AA::WindowsLcd, "Lissage : Système"},
+                                            std::tuple{"windows", AA::Windows, "Lissage : Système (niveaux de gris)"}}) {
+            const int before = s->history().index();
+            w.command(QStringLiteral("type.antiAlias.") + QLatin1String(id))->trigger();
+            QVERIFY(s->doc().layer(low).text->antialias == aa && s->doc().layer(high).text->antialias == aa);
+            QCOMPARE(s->history().index(), before + 1);
+            QCOMPARE(s->history().label(before + 1), QString::fromUtf8(label));
+            QVERIFY(checked(id));
+        }
+        s->setLayerSelection({pixels}, pixels);
+        QTRY_VERIFY(!w.command(QStringLiteral("type.antiAlias.crisp"))->isEnabled());
+    }
+
     void textAntialiasModes()
     {
         MainWindow w;

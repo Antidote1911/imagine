@@ -5753,8 +5753,20 @@ void MainWindow::selectSubject(bool allLayers)
 
 void MainWindow::setTextAntialias(img::TextContent::AntiAlias aa)
 {
+    CanvasWidget* c = currentCanvas();
     tools_.text.antialias = aa;
-    applyTextOptions();
+    const std::vector<int> layers = textCommandLayers();
+    if (!c || c->isEditingText() || c->isStroking() || layers.empty()) return applyTextOptions();
+    // Tous les calques de texte choisis, même quand un autre calque est actif ; l'état porte le nom du lissage, « Système »
+    // pour les deux de Windows (PhotoCraft #17959, #32316, #32318)
+    const QString labels[7] = {tr("Lissage : Sans"), tr("Lissage : Net"), tr("Lissage : Précis"), tr("Lissage : Fort"), tr("Lissage : Léger"),
+                               tr("Lissage : Système"), tr("Lissage : Système (niveaux de gris)")};
+    c->session()->changeTexts(layers, [aa](img::TextContent t) {
+        t.antialias = aa;
+        return t;
+    }, labels[static_cast<size_t>(aa)]);
+    syncTextOptions();
+    updateActions();
 }
 
 void MainWindow::previewTextFamily(const QString& family)
@@ -16287,11 +16299,15 @@ void MainWindow::updateActions()
         updateOpenTypeActions();
         static const char* const aaIds[7] = {"type.antiAlias.none",   "type.antiAlias.sharp",      "type.antiAlias.crisp",  "type.antiAlias.strong",
                                              "type.antiAlias.smooth", "type.antiAlias.windowsLcd", "type.antiAlias.windows"};
+        // La coche suit le plus haut des calques de texte choisis, quel que soit le calque actif (PhotoCraft #32316)
+        const std::vector<int> aaTexts = s ? textCommandLayers() : std::vector<int>{};
+        const bool typing = s && currentCanvas() && currentCanvas()->isEditingText();
+        const int aaShown = typing ? static_cast<int>(tools_.text.antialias) : aaTexts.empty() ? -1 : static_cast<int>(s->doc().layer(aaTexts.back()).text->antialias);
         for (int i = 0; i < 7; ++i) {
             QAction* a = commands_[QLatin1String(aaIds[i])];
             a->setCheckable(true);
-            a->setEnabled(text);
-            a->setChecked(text && static_cast<int>(text->antialias) == i);
+            a->setEnabled(aaShown >= 0);
+            a->setChecked(aaShown == i);
         }
         for (const bool v : {false, true}) {
             QAction* a = commands_[v ? QStringLiteral("type.orientation.vertical") : QStringLiteral("type.orientation.horizontal")];

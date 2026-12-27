@@ -16304,6 +16304,34 @@ Do you want to continue?</translation>
         <source>Aucun point source n&apos;est défini. Cliquez dans l&apos;image en appuyant sur Alt, avec le Tampon de duplication ou le Correcteur, pour en définir un.</source>
         <translation>No source point has been defined. Alt-click in the image with the Clone Stamp or the Healing Brush to define one.</translation>
     </message>
+    <message>
+        <source>Lissage : Sans</source>
+        <translation>Anti Alias None</translation>
+    </message>
+    <message>
+        <source>Lissage : Net</source>
+        <translation>Anti Alias Sharp</translation>
+    </message>
+    <message>
+        <source>Lissage : Précis</source>
+        <translation>Anti Alias Crisp</translation>
+    </message>
+    <message>
+        <source>Lissage : Fort</source>
+        <translation>Anti Alias Strong</translation>
+    </message>
+    <message>
+        <source>Lissage : Léger</source>
+        <translation>Anti Alias Smooth</translation>
+    </message>
+    <message>
+        <source>Lissage : Système</source>
+        <translation>Anti Alias System</translation>
+    </message>
+    <message>
+        <source>Lissage : Système (niveaux de gris)</source>
+        <translation>Anti Alias System Gray</translation>
+    </message>
 </context>
 <context>
     <name>MatchFontDialog</name>
