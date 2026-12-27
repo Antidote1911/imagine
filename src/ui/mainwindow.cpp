@@ -3865,7 +3865,14 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
     // Texte › OpenType : bascules, Chiffres (un choix parmi neuf), Jeux stylistiques
     for (const auto& [id, bit] : kOpenTypeToggles)
         h.insert(QLatin1String(id), {[this, bit] {
-                     const bool on = !(tools_.text.openType & bit);
+                     bool on = !(tools_.text.openType & bit);
+                     // Sur des calques entiers, un seul sans la fonction à son premier caractère l'active partout (PhotoCraft #32340)
+                     if (const CanvasWidget* c = currentCanvas(); c && !c->isEditingText()) {
+                         if (const auto targets = openTypeTargets(); !targets.empty()) {
+                             on = std::ranges::any_of(targets, [bit](const auto& one) { return !(std::get<0>(one)->openType & bit); });
+                             tools_.textShown.openType = on ? tools_.textShown.openType & ~bit : tools_.textShown.openType | bit; // toujours un changement
+                         }
+                     }
                      changeTextFeatures([bit, on](img::TextContent& t) { t.openType = on ? t.openType | bit : t.openType & ~bit; });
                  }});
     // Kana et Italiques romains : dans le texte japonais seulement ; le sens suit sa première plage visée (PhotoCraft)

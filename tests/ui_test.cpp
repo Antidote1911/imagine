@@ -26470,6 +26470,47 @@ private slots:
         QVERIFY(pixels() != withLigatures);
         liga->trigger();
         QVERIFY(pixels() == withLigatures);
+        // Plusieurs calques : un seul sans la fonction l'active partout, le suivant la coupe partout (PhotoCraft #32340)
+        {
+            const int other = s->newTextLayer(t);
+            s->commitText(QStringLiteral("Autre"));
+            const auto has = [&](int i) { return s->doc().layer(i).text->hasFeature(img::TextContent::Liga); };
+            for (const auto& [without, first] : {std::pair{layer, layer}, {layer, other}, {other, layer}, {other, other}}) {
+                s->setActiveLayer(0); // un calque déjà choisi garderait les autres
+                s->setActiveLayer(without);
+                QApplication::processEvents();
+                liga->trigger(); // ce calque seul ne l'a plus
+                QVERIFY(has(layer) != has(other) && !has(without));
+                s->setActiveLayer(first);
+                s->toggleLayerSelected(first == layer ? other : layer);
+                QApplication::processEvents();
+                liga->trigger();
+                QVERIFY(has(layer) && has(other));
+                QApplication::processEvents();
+                liga->trigger();
+                QVERIFY(!has(layer) && !has(other));
+                QApplication::processEvents();
+                liga->trigger();
+                QVERIFY(has(layer) && has(other));
+            }
+            // Mélangée dans un calque : son premier caractère décide, comme la coche du menu
+            for (const bool first : {true, false}) {
+                img::TextContent part = t;
+                part.restyle(first ? 2 : 0, first ? part.text.size() : 2, [](img::CharStyle& c) { c.openType &= ~uint32_t(img::TextContent::Liga); });
+                s->setActiveLayer(0);
+                s->setLayerText(other, part);
+                s->commitText(QStringLiteral("Moitié"));
+                s->setActiveLayer(other);
+                QApplication::processEvents();
+                QCOMPARE(liga->isChecked(), first);
+                liga->trigger();
+                for (const auto& r : s->doc().layer(other).text->charRuns()) QCOMPARE((r.style.openType & img::TextContent::Liga) != 0, !first);
+            }
+            s->setActiveLayer(other);
+            s->removeLayer();
+            s->setActiveLayer(layer);
+            QApplication::processEvents();
+        }
         // Chiffres : un choix parmi neuf, qui remplace le précédent
         w.command(QStringLiteral("type.openType.numerals.tabularOldstyle"))->trigger();
         QCOMPARE(s->doc().layer(layer).text->openType & ~uint32_t(img::TextContent::Liga), uint32_t(img::TextContent::Tnum | img::TextContent::Onum));
