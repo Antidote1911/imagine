@@ -486,8 +486,9 @@ protected:
         if (!typed) return QDoubleSpinBox::fixup(text);
         text = prefix() + textFromValue(std::clamp(*typed, minimum(), maximum())) + suffix();
         auto* self = const_cast<AdjustmentField*>(this);
-        const QString message = QCoreApplication::translate("OptionsBar", "Un entier compris entre %1 et %2 est requis. La valeur la plus proche a été insérée.")
-                                    .arg(minimum()).arg(maximum());
+        const QString message = (decimals() ? QCoreApplication::translate("OptionsBar", "Un nombre compris entre %1 et %2 est requis. La valeur la plus proche a été insérée.")
+                                            : QCoreApplication::translate("OptionsBar", "Un entier compris entre %1 et %2 est requis. La valeur la plus proche a été insérée."))
+                                    .arg(locale().toString(minimum(), 'g', 6), locale().toString(maximum(), 'g', 6));
         QTimer::singleShot(0, self, [self, message] {
             if (!self->window()->isVisible()) return;
             auto* box = new QMessageBox(QMessageBox::Warning, self->property("rangeAlert").toString(), message, QMessageBox::Ok, self->window());
@@ -4587,7 +4588,7 @@ static bool editPatternFill(QWidget* parent, FillTarget target, const img::FillC
     button->setMenu(menu);
     const auto showPattern = [=] {
         img::Pattern p{state->patternName, state->patternWidth, state->patternHeight, state->patternPixels, state->patternExact};
-        button->setIcon(patternIcon(p, button->iconSize()));
+        button->setIcon(patternIcon(p, button->iconSize(), p.width != p.height));
         button->setToolTip(QString::fromStdString(p.name));
     };
     showPattern();

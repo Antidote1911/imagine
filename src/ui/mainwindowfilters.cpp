@@ -154,7 +154,11 @@ bool MainWindow::displaceWith(const QString& mapPath)
         QString error;
         if (QFileInfo(path).size() > (512LL << 20))
             error = tr("La carte de déplacement dépasse 512 Mo.");
-        else if (readDocument(path, doc, {}, &error)) return true;
+        else if (readDocument(path, doc, {}, &error)) {
+            // Le filtre refuse un fichier qui n'est pas en 8 bits ; un filtre dynamique qu'on modifie le garde (PhotoCraft #29512)
+            if (doc.color.format.sample == img::SampleType::U8 || s->editedDisplacement()) return true;
+            error = tr("La carte de déplacement doit être en 8 bits par couche.");
+        }
         QMessageBox::warning(this, tr("Imagine"), tr("Impossible de lire la carte de déplacement « %1 ».").arg(QFileInfo(path).fileName())
                                                    + QLatin1Char('\n') + error);
         return false;

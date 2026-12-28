@@ -472,6 +472,7 @@ static std::optional<LastFilter> configureBoxBlur(QWidget* parent, Session* sess
 {
     AdjustDialog dlg(parent, session, QObject::tr("Flou par moyenne"));
     QDoubleSpinBox* radius = field(dlg, QObject::tr("Rayon :"), 1, 2000, remembered(QStringLiteral("boxRadius"), 1), 0, QObject::tr("pixels"), TrackScale::LongBlur);
+    radius->setProperty("rangeAlert", QObject::tr("Flou par moyenne")); // l'alerte porte le nom du filtre (PhotoCraft #27234)
     const auto r = runFilter(dlg, session, QObject::tr("Flou par moyenne"), [radius] {
         const int v = static_cast<int>(radius->value());
         return scalable([v](double scale) {
@@ -526,6 +527,7 @@ static std::optional<LastFilter> configureUnsharpMask(QWidget* parent, Session* 
     QDoubleSpinBox* radius = field(dlg, QObject::tr("Rayon :"), 0.1, 1000, remembered(QStringLiteral("unsharpRadius"), 1), 1, QObject::tr("pixels"), TrackScale::MeasuredRadius);
     radius->setProperty("roundsTyped", true);
     QDoubleSpinBox* threshold = field(dlg, QObject::tr("Seuil :"), 0, 255, remembered(QStringLiteral("unsharpThreshold"), 0), 0, QObject::tr("niveaux"), TrackScale::Levels);
+    for (QDoubleSpinBox* f : {amount, radius, threshold}) f->setProperty("rangeAlert", QObject::tr("Accentuation")); // PhotoCraft #32364
     const auto r = runFilter(dlg, session, QObject::tr("Accentuation"), [amount, radius, threshold] {
         const float a = static_cast<float>(amount->value()), rv = static_cast<float>(radius->value()), t = static_cast<float>(threshold->value());
         return scalable([a, rv, t](double scale) {
@@ -1000,6 +1002,7 @@ static std::optional<LastFilter> configureMotionBlur(QWidget* parent, Session* s
     AdjustDialog dlg(parent, session, QObject::tr("Flou directionnel"));
     QDoubleSpinBox* angle = field(dlg, QObject::tr("Angle :"), -360, 360, remembered(QStringLiteral("motionAngle"), 0), 0, QStringLiteral("°"));
     QDoubleSpinBox* distance = field(dlg, QObject::tr("Distance :"), 1, 2000, remembered(QStringLiteral("motionDistance"), 10), 0, QObject::tr("pixels"), TrackScale::LongBlur);
+    for (QDoubleSpinBox* f : {angle, distance}) f->setProperty("rangeAlert", QObject::tr("Flou directionnel")); // PhotoCraft #30717
     // OK garde l'angle replié, pour la prochaine ouverture, l'action et le filtre dynamique
     QObject::connect(&dlg, &QDialog::accepted, angle, [angle] {
         const QSignalBlocker block(angle); // l'aperçu montre déjà ce flou
@@ -1079,6 +1082,7 @@ std::optional<LastFilter> runTwirl(QWidget* parent, Session* session)
 {
     AdjustDialog dlg(parent, session, QObject::tr("Tourbillon"));
     QDoubleSpinBox* angle = field(dlg, QObject::tr("Angle :"), -999, 999, remembered(QStringLiteral("twirlAngle"), 50), 0, QStringLiteral("°"));
+    angle->setProperty("rangeAlert", QObject::tr("Tourbillon")); // PhotoCraft #32306
     const img::Rect frame = frameOf(session);
     resetsToOpening(dlg);
     const auto r = runFilter(dlg, session, QObject::tr("Tourbillon"), [angle, frame] {
@@ -1095,6 +1099,7 @@ std::optional<LastFilter> runPinch(QWidget* parent, Session* session)
 {
     AdjustDialog dlg(parent, session, QObject::tr("Contraction"));
     QDoubleSpinBox* amount = field(dlg, QObject::tr("Quantité :"), -100, 100, remembered(QStringLiteral("pinchAmount"), 50), 0, QStringLiteral("%"));
+    amount->setProperty("rangeAlert", QObject::tr("Contraction")); // PhotoCraft #31157
     const img::Rect frame = frameOf(session);
     const auto r = runFilter(dlg, session, QObject::tr("Contraction"), [amount, frame] {
         const float a = static_cast<float>(amount->value());
@@ -1110,6 +1115,7 @@ std::optional<LastFilter> runSpherize(QWidget* parent, Session* session)
 {
     AdjustDialog dlg(parent, session, QObject::tr("Sphérisation"));
     QDoubleSpinBox* amount = field(dlg, QObject::tr("Quantité :"), -100, 100, remembered(QStringLiteral("spherizeAmount"), 100), 0, QStringLiteral("%"));
+    amount->setProperty("rangeAlert", QObject::tr("Sphérisation")); // PhotoCraft #31639
     auto* mode = new QComboBox;
     mode->addItems({QObject::tr("Normal"), QObject::tr("Horizontal seulement"), QObject::tr("Vertical seulement")});
     mode->setCurrentIndex(static_cast<int>(remembered(QStringLiteral("spherizeMode"), 0)));
@@ -1737,6 +1743,7 @@ std::optional<LastFilter> runLensFlare(QWidget* parent, Session* session)
     // La boîte de Photoshop : Luminosité, Centre du halo (vignette), Type d'objectif
     AdjustDialog dlg(parent, session, QObject::tr("Halo"));
     QDoubleSpinBox* brightness = dlg.addSlider(QObject::tr("Luminosité :"), 10, 300, remembered(QStringLiteral("flareBrightness"), 100), 0);
+    brightness->setProperty("rangeAlert", QObject::tr("Halo")); // PhotoCraft #29854
     brightness->setSuffix(QStringLiteral(" %"));
     // Sur un objet dynamique, le halo se place dans le contenu avant filtrage. Ne pas inclure
     // les autres calques ni les bords transparents du document dans la vignette.
@@ -3197,6 +3204,7 @@ std::optional<LastFilter> runFibers(QWidget* parent, Session* session, const QCo
     AdjustDialog dlg(parent, session, QObject::tr("Fibres"));
     QDoubleSpinBox* variance = dlg.addSlider(QObject::tr("Variance"), 1, 64, remembered(QStringLiteral("fibersVariance"), 16), 0);
     QDoubleSpinBox* strength = dlg.addSlider(QObject::tr("Intensité"), 1, 64, remembered(QStringLiteral("fibersStrength"), 4), 0);
+    for (QDoubleSpinBox* f : {variance, strength}) f->setProperty("rangeAlert", QObject::tr("Fibres"));
     auto seed = std::make_shared<uint32_t>(rememberedSeed(QStringLiteral("fibersSeed"))); // le même motif (PhotoCraft #29846)
     auto* randomize = new QPushButton(QObject::tr("Randomiser"));
     QObject::connect(randomize, &QPushButton::clicked, &dlg, [&dlg, seed] {
