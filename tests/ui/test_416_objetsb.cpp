@@ -166,6 +166,63 @@ private slots:
         QCOMPARE(s->doc().openedSize.y, 3.);
         c->setCompareView(CanvasWidget::CompareView::LeftRight);
     }
+
+    // Statistiques : le mode et l'alignement choisis restent pour la séance, rien n'est écrit dans les réglages (PhotoCraft)
+    void statisticsForTheRun()
+    {
+        QSettings().setValue(QStringLiteral("statistics/mode"), 2);
+        MainWindow w;
+        QTimer::singleShot(0, [] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if (!dlg) return;
+            QCOMPARE(dlg->findChild<QComboBox*>(QStringLiteral("stackMode"))->currentText(), QStringLiteral("Moyenne"));
+            dlg->reject();
+        });
+        w.command(QStringLiteral("file.scripts.statistics"))->trigger();
+        QSettings().remove(QStringLiteral("statistics"));
+    }
+
+    // RVB standard Internet et RVB du moniteur : l'onglet porte la description du profil (PhotoCraft #27962)
+    void proofProfileName()
+    {
+        MainWindow w;
+        QVERIFY(shown(w));
+        w.newDocument(50, 50, true);
+        auto* tabs = w.findChild<QTabWidget*>();
+        const auto title = [&] { return tabs->tabText(tabs->currentIndex()); };
+        const QString name = QLatin1Char('/') + colorui::profileLabel(QStringLiteral("srgb")) + QLatin1Char(')');
+        for (const char* id : {"view.proofSetup.internetStandardRgb", "view.proofSetup.monitorRgb"}) {
+            w.command(QLatin1String(id))->trigger();
+            QVERIFY2(title().contains(name), qPrintable(title()));
+        }
+    }
+
+    // Un SVG aux dégradés répétés ou en miroir s'ouvre avec toutes ses bandes (PhotoCraft #31738)
+    void svgGradientSpread()
+    {
+        QTemporaryDir dir;
+        MainWindow w;
+        QVERIFY(shown(w));
+        for (const char* spread : {"repeat", "reflect"}) {
+            const QString path = dir.filePath(QLatin1String(spread) + QStringLiteral(".svg"));
+            QFile f(path);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(QByteArray("<svg xmlns='http://www.w3.org/2000/svg' width='200' height='20'><linearGradient id='g' gradientUnits='userSpaceOnUse' x1='0' y1='0' x2='50' y2='0' spreadMethod='") + spread +
+                    "'><stop offset='0' stop-color='#000'/><stop offset='1' stop-color='#fff'/></linearGradient><rect width='200' height='20' fill='url(#g)'/></svg>");
+            f.close();
+            QVERIFY(w.openFile(path));
+            const img::Document& doc = w.currentSession()->doc();
+            QCOMPARE(doc.width(), 200);
+            const auto tone = [&](int x) {
+                uint8_t px[4];
+                doc.composite({x, 10, 1, 1}, px, 4);
+                return int(px[0]);
+            };
+            const bool mirrored = qstrcmp(spread, "reflect") == 0;
+            for (const auto& [x, want] : std::initializer_list<std::pair<int, int>>{{5, 28}, {45, 232}, {55, mirrored ? 227 : 28}, {95, mirrored ? 23 : 232}, {105, 28}, {145, 232}})
+                QVERIFY2(std::abs(tone(x) - want) < 12, qPrintable(QStringLiteral("%1 %2 : %3").arg(QLatin1String(spread)).arg(x).arg(tone(x))));
+        }
+    }
 };
 static const UiTestsIn<UiTest416ObjetsB> registered;
 #include "test_416_objetsb.moc"

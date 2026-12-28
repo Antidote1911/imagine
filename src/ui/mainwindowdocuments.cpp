@@ -1792,8 +1792,7 @@ static QString proofName(const img::ViewColor& view)
     case BlackPlate: return MainWindow::tr("Noir");
     case CmyPlate: return MainWindow::tr("CMJ");
     case LegacyMacRgb: return QStringLiteral("Macintosh");
-    case InternetSrgb: return QStringLiteral("sRGB");
-    case MonitorRgb: return MainWindow::tr("Moniteur");
+    case InternetSrgb: case MonitorRgb: return colorui::profileLabel(QStringLiteral("srgb")); // la description du profil (PhotoCraft #27962)
     case Protanopia: return MainWindow::tr("Protanopie");
     case Deuteranopia: return MainWindow::tr("Deutéranopie");
     case Custom: break;

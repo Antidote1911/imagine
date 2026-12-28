@@ -17292,10 +17292,6 @@ Do you want to continue?</translation>
         <translation>CMY</translation>
     </message>
     <message>
-        <source>Moniteur</source>
-        <translation>Monitor</translation>
-    </message>
-    <message>
         <source>Protanopie</source>
         <translation>Protanopia</translation>
     </message>
