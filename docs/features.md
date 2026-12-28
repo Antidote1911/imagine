@@ -1941,6 +1941,20 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - **Median** takes the median of a square, corners included, like Dust & Scratches.
 - **Data sets**: the table sorts by name, value or layer, and shortens texts and paths.
 - **Perspective Crop**: if the frame is not a rectangle, shapes, fills and text become pixels. Otherwise they stay editable.
+- Text enlarged with Free Transform is redrawn sharp, in the preview and once applied. If its font is missing, its pixels are
+  transformed until **Type › Update All Type Layers**.
+- **Tabs** in text stop every half inch. Older files keep their spacing.
+- **Hyphenation** dialog: a limit that differs between paragraphs stays blank, and only the ones you change are written.
+- Options bar: right-click the stroke width, the corner radius or the fixed Crop size to choose a unit. The length does not
+  change. The radius goes up to 150,000 px.
+- **Compare with Original**: once the line is clicked, the arrow keys move it by 1%, Shift + arrow or the Page keys by 10%, Home
+  and End to the edges. The original follows the proof, the 32-bit exposure and the channels shown; its styles and text are
+  redrawn at the new size. Editing panels wait until the comparison ends.
+- **Snap** and its targets belong to each document. Extras, Pixel Grid, Count, Notes and Snap stay off at the next launch if they
+  were off.
+- **Window › Arrange** keeps the zoom and center of each view. **Scroll All Windows** moves the views shown by the same number of
+  image pixels.
+- With several **Count** groups, the options bar shows the visible markers, then those of the active group in parentheses.
 - In the **Character** panel, an out-of-range value is replaced by the closest one.
 - Type: Horizontal and Vertical Type and the two Type Mask tools (`T`): a click starts point text, a drag a paragraph box; font, style, size, anti-aliasing, alignment and colour in the options bar and in the floating Contextual Task Bar under the text being typed (font, size, colour, alignment, Warp Text; drag it by its grip, pin or reset its position, Window › Contextual Task Bar); Ctrl+Enter or Esc commits, Ctrl+. cancels; text layers stay editable through resizing and transforms; Type menu: anti-aliasing, orientation, Create Work Path, Convert to Shape, point/paragraph conversion, Rasterize Type Layer
 - While editing text, Alt+Backspace and Alt+Delete delete a word. Ctrl+Shift+L, C, R, J or F aligns the whole text left,

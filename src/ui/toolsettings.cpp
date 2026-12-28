@@ -74,9 +74,11 @@ template<typename F> void eachOption(ToolState& t, F&& f)
         f(p + QLatin1String("NoFill"), s.noFill);
         f(p + QLatin1String("FillPaint"), s.fillPaint);
         f(p + QLatin1String("AlignEdges"), s.alignEdges);
-        for (size_t i = 0; i < s.radii.size(); ++i) f(p + QStringLiteral("Radius%1").arg(i), s.radii[i], 0.0, 10000.0);
-        f(p + QLatin1String("TriangleRadius"), s.triangleRadius, 0.0, 10000.0);
-        f(p + QLatin1String("PolygonRadius"), s.polygonRadius, 0.0, 10000.0);
+        for (size_t i = 0; i < s.radii.size(); ++i) f(p + QStringLiteral("Radius%1").arg(i), s.radii[i], 0.0, ToolState::kMaxRadius);
+        f(p + QLatin1String("TriangleRadius"), s.triangleRadius, 0.0, ToolState::kMaxRadius);
+        f(p + QLatin1String("PolygonRadius"), s.polygonRadius, 0.0, ToolState::kMaxRadius);
+        f(p + QLatin1String("StrokeWidthUnit"), s.strokeWidthUnit, 0, 5);
+        f(p + QLatin1String("RadiusUnit"), s.radiusUnit, 0, 5);
         f(p + QLatin1String("Sides"), s.sides, 3, 100);
         f(p + QLatin1String("StarPoints"), s.starPoints, 3, 20);
         f(p + QLatin1String("StarIndent"), s.starIndent, 0.0, 100.0);

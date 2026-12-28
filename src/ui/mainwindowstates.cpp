@@ -141,18 +141,40 @@ bool MainWindow::heldByRemove(const QString& id) const
     return false;
 }
 
+// Les panneaux qui retouchent attendent la fin de la comparaison : leurs curseurs ne montrent rien, et un appui en dit la raison
+// (PhotoCraft #28255). Le panneau Calques, lui, la finit
+void MainWindow::holdPanels(bool on)
+{
+    for (const char* id : {"properties", "history", "channels", "paths", "layerComps", "adjustments", "styles", "timeline"})
+        if (QWidget* w = panel(QLatin1String(id))) {
+            if (on ? w->isEnabled() : heldPanels_.contains(w)) w->setEnabled(!on);
+            if (on && !w->isEnabled()) heldPanels_ << w;
+        }
+    if (!on) heldPanels_.clear();
+}
+
+static QString compareRefusal() { return MainWindow::tr("Cette commande attend la fin de la comparaison avec l'original : Échap la quitte."); }
+
+bool MainWindow::heldPanelPressed(const QWidget* at)
+{
+    if (!comparing() || std::ranges::none_of(heldPanels_, [at](const QPointer<QWidget>& w) { return w && (w == at || w->isAncestorOf(at)); })) return false;
+    statusBar()->showMessage(compareRefusal(), 5000);
+    return true;
+}
+
 bool MainWindow::comparing() const { return compareCanvas_ && compareCanvas_->comparing(); }
 
 void MainWindow::startCompare()
 {
     CanvasWidget* c = currentCanvas();
-    if (!c || comparing() || !c->startCompare()) return;
+    // Une action en pause perdrait ses étapes suivantes, que la comparaison retient (PhotoCraft #28255)
+    if (!c || comparing() || (actionsPanel_ && actionsPanel_->playing()) || !c->startCompare()) return;
     const Tool before = tools_.tool;
     compareCanvas_ = c;
     compareTool_ = before;
     optionsBar_->showCompareView(static_cast<int>(c->compareShown()), c->compareSplits());
     optionsBar_->setComparing(true);
-    propertiesPanel_->setEnabled(false); // la retouche attend : ses curseurs ne montrent rien (PhotoCraft #28255)
+    holdPanels(true);
     setTool(QSettings().value(QStringLiteral("compare/zoom"), false).toBool() ? Tool::Zoom : Tool::Hand); // celui de la dernière fois
     const auto view = c->compareShown();
     statusBar()->showMessage(view == CanvasWidget::CompareView::LeftRight   ? tr("L'original est à gauche de la ligne. Échap quitte la comparaison.")
@@ -194,7 +216,7 @@ void MainWindow::endCompare(bool restoreTool)
     if (restoreTool && (tools_.tool == Tool::Hand || tools_.tool == Tool::Zoom)) QSettings().setValue(QStringLiteral("compare/zoom"), tools_.tool == Tool::Zoom);
     c->endCompare();
     optionsBar_->setComparing(false);
-    propertiesPanel_->setEnabled(true);
+    holdPanels(false);
     if (restoreTool && (tools_.tool == Tool::Hand || tools_.tool == Tool::Zoom)) setTool(compareTool_);
     updateActions();
 }
@@ -207,7 +229,7 @@ QString MainWindow::waitingRefusal(const QString& id) const
                id == QLatin1String("window.previousDocument");
     };
     if (comparing() && ((heldByRemove(id) && !free()) || id == QLatin1String("edit.undo") || id == QLatin1String("edit.toggleLastState")))
-        return tr("Cette commande attend la fin de la comparaison avec l'original : Échap la quitte.");
+        return compareRefusal();
     const CanvasWidget* c = currentCanvas();
     return c && c->removeWaiting() > 0 && heldByRemove(id) ? tr("Appliquez ou réinitialisez d'abord les traits de l'outil Retirer.") : QString();
 }
@@ -1057,7 +1079,7 @@ void MainWindow::updateActions()
             QAction* compare = commands_[QStringLiteral("view.compareWithOriginal")];
             compare->setCheckable(true);
             compare->setChecked(comparing());
-            compare->setEnabled(c && (comparing() || c->canCompare()));
+            compare->setEnabled(c && (comparing() || (c->canCompare() && !(actionsPanel_ && actionsPanel_->playing()))));
             QAction* pixelArt = commands_[QStringLiteral("view.pixelArtPreview")];
             pixelArt->setCheckable(true);
             pixelArt->setChecked(pixelArtPreview_);

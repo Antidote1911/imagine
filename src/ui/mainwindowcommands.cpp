@@ -736,7 +736,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
              bool any = false;
              for (const img::Layer& l : s->doc().layers()) any = any || l.text;
              if (!any) return;
-             s->renderTextLayers();
+             s->renderTextLayers(true);
              emit s->pixelsChanged(s->docRect());
              s->commitText(tr("Mettre à jour tous les calques de texte"));
          }}},
@@ -2305,6 +2305,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
     // Fenêtre › Disposition : mosaïques, onglets, fenêtres flottantes
     for (const auto& [id, layout] : arrangeLayouts())
         h.insert(QLatin1String(id), {[this, layout] {
+                                             for (CanvasWidget* c : findChildren<CanvasWidget*>()) c->keepCentre(); // et le zoom (PhotoCraft #16885)
                                              area_->arrange(layout);
                                              updateActions();
                                          }});

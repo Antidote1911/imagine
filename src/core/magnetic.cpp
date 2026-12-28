@@ -512,9 +512,11 @@ MagneticOutline::MagneticOutline(EdgeTracer tracer, Point2 start, MagneticSettin
 {
 }
 
-double MagneticOutline::spacing(int frequency, double zoom)
+double MagneticOutline::spacing(int frequency, double zoom, bool held)
 {
-    return (8.0 + (100 - std::clamp(frequency, 0, 100)) * 0.9) / std::max(zoom, 0.01);
+    const double base = std::floor(40 - 0.35 * std::clamp(frequency, 0, 100));
+    if (held) return base;
+    return (4 * base + 4) * (zoom < 1 ? 0.5 : 1) / std::max(zoom, 0.01);
 }
 
 void MagneticOutline::addPoint(Point2 p)

@@ -14015,6 +14015,27 @@ static void testSelectionCoverage()
         CHECK(piece[3] == alphas[x] - left[x] && piece[0] == piece[3] && under[3] == left[x]);
     }
 
+    // De même aux valeurs exactes d'un document 32 bits (PhotoCraft #7655) ; une copie, elle, multiplie
+    {
+        Document hdr(3, 1);
+        hdr.addLayer("Doux");
+        CHECK(convertDepth(hdr, SampleType::F32, false, "Fond", "Fusion"));
+        fillColor(hdr.layer(0), {0, 0, 2, 1}, {128, 0, 0, 128}, {}, {});
+        fillColor(hdr.layer(0), {2, 0, 1, 1}, {255, 0, 0, 255}, {}, {});
+        const uint8_t own[3] = {128, 128, 100};
+        const Mask chosenHere = Mask::fromBytes(3, 1, own, 3);
+        const LiftedPixels piece = liftSelection(hdr.layer(0), chosenHere, false, std::nullopt, hdr.bounds());
+        const auto alpha = [](const Plane& p, int x) {
+            float px[4] = {};
+            if (p.pixels.color()) readNative(p.pixels, *p.pixels.color(), {x - p.x, -p.y, 1, 1}, px);
+            return px[3];
+        };
+        CHECK(std::abs(alpha(piece.lifted, 0) - 128 / 255.f) < 1e-4f && std::abs(alpha(piece.lifted, 2) - 100 / 255.f) < 1e-4f);
+        CHECK(alpha(piece.rest, 0) < 1e-4f && std::abs(alpha(piece.rest, 2) - 155 / 255.f) < 1e-4f);
+        const Plane copy = selectedPixels(hdr.layer(0), chosenHere, hdr.bounds(), false);
+        CHECK(std::abs(alpha(copy, 0) - 128.f * 128 / 65025) < 1e-3f);
+    }
+
     // Atténuer en Produit : gris moyen inchangé hors de la sélection, à moitié à demi sélectionné
     Layer before;
     fillColor(before, {0, 0, 8, 1}, {128, 128, 128, 255}, {}, {});
@@ -20387,8 +20408,9 @@ static void testMagnetic()
     CHECK(std::abs(polylineLength({{0, 0}, {3, 4}}) - 5) < 1e-9);
 
     // La fréquence règle un espacement à l'écran. Un seul mouvement peut fixer plusieurs ancres.
-    CHECK(std::abs(MagneticOutline::spacing(57, 1) - 46.7) < 1e-8);
-    CHECK(MagneticOutline::spacing(100, 2) == 4 && MagneticOutline::spacing(0, 0.5) == 196);
+    CHECK(MagneticOutline::spacing(57, 1) == 84 && MagneticOutline::spacing(0, 1) == 164 && MagneticOutline::spacing(100, 1) == 24);
+    CHECK(MagneticOutline::spacing(100, 2) == 12 && MagneticOutline::spacing(0, 0.5) == 164); // la moitié sous 100 %
+    CHECK(MagneticOutline::spacing(57, 3, true) == 20 && MagneticOutline::spacing(100, 0.5, true) == 5); // bouton enfoncé
     CHECK(s.withPressure(0).width == 10 && s.withPressure(0.5).width == 5.5 && s.withPressure(1).width == 1);
     MagneticOutline fast(t, {20, 20}, s);
     fast.release(false, {20, 20});
@@ -23582,6 +23604,31 @@ static void testPaths()
         out.subpaths.push_back(rectPath(-20, 20, -2, 44));
         CHECK(featheredPathMask(out, 64, 64, 6).empty());
         CHECK(featheredPathMask(p, 64, 64, 0) == pathMask(p, 64, 64));
+    }
+    // Créer une sélection sans lissage : un centre posé sur le tracé compte à droite et en bas seulement (PhotoCraft #29291)
+    {
+        const auto hard = [](std::initializer_list<PathPoint> points) {
+            Subpath s;
+            s.closed = true;
+            for (const PathPoint& at : points) s.knots.push_back(Knot{at, at, at, false});
+            Path p;
+            p.subpaths.push_back(std::move(s));
+            return featheredPathMask(p, 400, 300, 0, false);
+        };
+        CHECK(hard({{100.5, 100.5}, {300.5, 100.5}, {300.5, 200.5}, {100.5, 200.5}}).bounds() == (Rect{101, 101, 200, 100}));
+        CHECK(hard({{100.3, 100.3}, {100.7, 100.3}, {100.7, 100.7}, {100.3, 100.7}}).bounds() == (Rect{100, 100, 1, 1}));
+        const Mask point = hard({{100, 60}, {300, 60}, {200, 240}});
+        CHECK(point.bounds() == (Rect{100, 60, 200, 179}));
+        CHECK(point.at(176, 200) == 0 && point.at(177, 200) == 0 && point.at(178, 200) == 255 && point.at(179, 200) == 255);
+        const Mask slope = hard({{0, 0}, {11, 11}, {0, 11}});
+        for (int y = 0; y < 11; ++y) CHECK(slope.at(y, y) == 255 && slope.at(y + 1, y) == 0);
+        // Des bords entiers donnent la même sélection que le lissage
+        Path whole;
+        whole.subpaths = {rectPath(10, 20, 60, 50), rectPath(30, 30, 90, 80)};
+        for (const PathOp op : {PathOp::Combine, PathOp::Subtract, PathOp::Intersect, PathOp::Exclude}) {
+            whole.subpaths[1].op = op;
+            CHECK(featheredPathMask(whole, 100, 100, 0, false) == pathMask(whole, 100, 100));
+        }
     }
     // Rectangle des courbes, sans les tangentes qui dépassent (PhotoCraft #33438)
     {
@@ -40496,6 +40543,104 @@ static void testTextAlternates()
     first.alternate = GlyphAlternate{"ss01", 1}, first.color = {1, 0, 0};
     CHECK(createTextStyle(d, false, "Neuf", first));
     CHECK(!(findTextStyle(d.textStyles, false, "Neuf")->chars.fields & CharPatch::Alternate) && (findTextStyle(d.textStyles, false, "Neuf")->chars.fields & CharPatch::Color));
+}
+
+// Chaque limite de césure a son champ (PhotoCraft #29152) ; un fichier d'avant n'en a qu'un. L'écart des tabulations se garde
+static void testTextFields415()
+{
+    using namespace img;
+    using P = ParaPatch;
+    ParaStyle a, b;
+    b.hyphenation.limit = 3;
+    b.hyphenation.zone = 12;
+    P p = P::between(a, b);
+    CHECK(p.fields == (P::HyphenLimit | P::HyphenZone));
+    ParaStyle other;
+    other.hyphenation.wordSize = 9;
+    p.apply(other);
+    CHECK(other.hyphenation.wordSize == 9 && other.hyphenation.limit == 3 && other.hyphenation.zone == 12);
+    CHECK(P::read(P::OldHyphenLimits | P::Hyphenate) == (P::HyphenLimits | P::Hyphenate));
+    CHECK(P::read(P::stored(P::kSettings)) == P::kSettings && P::read(P::stored(P::HyphenZone)) == P::HyphenZone);
+    TextStyles styles;
+    TextStyle s{"Limites", {}, {}};
+    s.paras = p;
+    styles.paragraph.push_back(s);
+    const auto bytes = encodeTextStyles(styles);
+    const auto back = decodeTextStyles(bytes.data(), bytes.size());
+    CHECK(back && back->paragraph.size() == 1 && back->paragraph[0].paras.fields == p.fields && back->paragraph[0].paras.value.hyphenation.limit == 3);
+    TextContent t;
+    t.text = "a\tb";
+    CHECK(t.tabs.every == 36 && TextContent::TabStop::at(300).every == 150);
+    t.tabs = TextContent::TabStop::at(300);
+    const auto coded = encodeText(t);
+    const auto read = decodeText(coded.data(), coded.size());
+    CHECK(read && read->tabs.every == 150);
+    t.tabs.every = TextContent::TabStop::kBefore; // un fichier qui ne le dit pas garde l'écart d'avant
+    const auto old = encodeText(t);
+    const auto kept = decodeText(old.data(), old.size());
+    CHECK(kept && kept->tabs.every == 80 && old.size() < coded.size());
+}
+
+// L'échelle d'un cadre Txt2 place le texte sans l'agrandir (PhotoCraft #8314)
+static void testPsdScaledFrame()
+{
+    using namespace img;
+    using E = psd::EngineValue;
+    Document d(400, 200);
+    TextContent t;
+    t.text = "Cadre";
+    t.size = 20;
+    t.m = {1, 0, 0, 1, 10, 5};
+    t.kerning = CharStyle::Kerning::Optical; // connu de Txt2 seul : le bloc est écrit
+    d.addLayer("Titre");
+    d.layer(d.active()).text = std::make_shared<const TextContent>(t);
+    const auto framed = [&](std::array<double, 4> scale) {
+        auto file = psd::parseFile(savePsd(d));
+        bool placed = false, bounded = false;
+        for (psd::Block& b : file.blocks) {
+            if (b.key != "Txt2") continue;
+            E root = psd::parseEngine(*b.data, true);
+            E* list = root.get("0") && root.get("0")->get("8") ? root.get("0")->get("8")->get("0") : nullptr;
+            if (!list) continue;
+            for (E& entry : list->array)
+                if (E* frame = entry.get("0")) {
+                    if (!frame->get("2")) frame->set("2", E::dict({}));
+                    frame->get("2")->set("2", E::list({E::of(scale[0]), E::of(scale[1]), E::of(scale[2]), E::of(scale[3]), E::of(100.0), E::of(60.0)}));
+                    frame->set("0", E::list({E::of(0.0), E::of(0.0)}));
+                    placed = true;
+                }
+            b.data = psd::share(psd::writeEngine(root, true));
+        }
+        // Les bornes écrites à côté, où tombe l'origine du cadre
+        for (auto& layer : file.layers)
+            for (psd::Block& b : layer.blocks) {
+                if (b.key != "TySh") continue;
+                psd::Bytes data = *b.data;
+                const std::string name = "bounds";
+                auto at = std::search(data.begin(), data.end(), name.begin(), name.end());
+                for (const auto& [key, value] : {std::pair{"Left", 90.0}, {"Top ", 40.0}, {"Rght", 300.0}, {"Btom", 90.0}}) {
+                    const std::string k = key;
+                    at = std::search(at, data.end(), k.begin(), k.end());
+                    if (data.end() - at < 20) break;
+                    const auto bits = std::bit_cast<uint64_t>(value);
+                    for (int i = 0; i < 8; ++i) at[12 + i] = static_cast<uint8_t>(bits >> (56 - 8 * i));
+                    bounded = true;
+                }
+                b.data = psd::share(std::move(data));
+            }
+        CHECK(placed && bounded);
+        const Document back = openPsd(psd::writeFile(file));
+        const auto text = back.layer(back.layerCount() - 1).text;
+        CHECK(text != nullptr);
+        return text ? *text : TextContent();
+    };
+    const auto near = [](const std::array<double, 6>& a, const std::array<double, 6>& b) {
+        return std::equal(a.begin(), a.end(), b.begin(), [](double x, double y) { return std::abs(x - y) < 1e-6; });
+    };
+    const TextContent even = framed({2, 0, 0, 2}), turned = framed({0, 0.5, -0.5, 0}), stretched = framed({2, 0, 0, 1});
+    CHECK(even.size == 20 && near(even.m, {1, 0, 0, 1, 110, 65}));
+    CHECK(near(turned.m, {0, 1, -1, 0, 110, 65}));
+    CHECK(near(stretched.m, {2, 0, 0, 1, 110, 65})); // étiré : la matrice entière
 }
 
 // Variantes de glyphes posées par Photoshop (Txt2, « /9 /0 » du texte) : lues sur leurs caractères, gardées avec le fichier
@@ -57453,6 +57598,8 @@ static void testTinyEllipses()
     X(testTextStyles) \
     X(testPartialTextStyles) \
     X(testPsdTextPaths) \
+    X(testPsdScaledFrame) \
+    X(testTextFields415) \
     X(testPsdFixtures) \
     X(testPsdLibraryLinks) \
     X(testPsdModes) \

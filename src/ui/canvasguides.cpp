@@ -1162,6 +1162,13 @@ void CanvasWidget::showAlignmentGuides(QRectF m, bool movingLayer, std::vector<Q
                     // Trait le long de l'autre axe, des deux objets réunis
                     const double lo = vertical ? std::min(m.top(), t.top()) : std::min(m.left(), t.left());
                     const double hi = vertical ? std::max(m.bottom(), t.bottom()) : std::max(m.right(), t.right());
+                    // Le centre d'un calque, à l'écart le long du trait : d'un centre à l'autre seulement (PhotoCraft #16856)
+                    if (i == 1 && j == 1 && n < layersEnd && ms[0] != ms[2] &&
+                        (vertical ? m.bottom() <= t.top() || t.bottom() <= m.top() : m.right() <= t.left() || t.right() <= m.left())) {
+                        smartGuides_.push_back(vertical ? QLineF(a, std::min(m.center().y(), t.center().y()), a, std::max(m.center().y(), t.center().y()))
+                                                        : QLineF(std::min(m.center().x(), t.center().x()), a, std::max(m.center().x(), t.center().x()), a));
+                        continue;
+                    }
                     (n == boundsAt ? bounds : smartGuides_).push_back(vertical ? QLineF(a, lo, a, hi) : QLineF(lo, a, hi, a));
                 }
         }

@@ -436,7 +436,9 @@ int MainWindow::liveShow() const
 {
     const std::pair<bool, int> all[] = {{viewExtras_.grid, ShowGrid}, {gridOverExtras_, ShowGridOverExtras}, {viewExtras_.smartGuides, ShowSmartGuides},
                                         {canvasGuides_, ShowCanvasGuides}, {artboardGuides_, ShowArtboardGuides}, {viewExtras_.layerEdges, ShowLayerEdges},
-                                        {viewExtras_.selectionEdges, ShowSelectionEdges}, {showSlices_, ShowSlices}, {showTargetPath_, ShowTargetPath}};
+                                        {viewExtras_.selectionEdges, ShowSelectionEdges}, {showSlices_, ShowSlices}, {showTargetPath_, ShowTargetPath},
+                                        {viewExtras_.snap, ShowSnap}, {viewExtras_.snapGuides, ShowSnapGuides}, {viewExtras_.snapGrid, ShowSnapGrid},
+                                        {viewExtras_.snapLayers, ShowSnapLayers}, {viewExtras_.snapSlices, ShowSnapSlices}, {viewExtras_.snapBounds, ShowSnapBounds}};
     int flags = 0;
     for (const auto& [on, bit] : all) flags |= on ? bit : 0;
     return flags;
@@ -446,7 +448,8 @@ int MainWindow::showOf(const Session* s) const
 {
     if (s && s == shownSession_) return liveShow();
     const QVariant kept = s ? s->property("showFlags") : QVariant();
-    return kept.isValid() ? kept.toInt() : (newShow_ & ShowInherited) | ShowSelectionEdges | ShowTargetPath;
+    return kept.isValid() ? kept.toInt() : (newShow_ & ShowInherited) | ShowSelectionEdges | ShowTargetPath |
+                                         (s ? liveShow() & (ShowSnap | ShowSnapTo) : (liveShow() & ShowSnapTo) | (lastSnap_ ? ShowSnap : 0));
 }
 
 void MainWindow::loadShow(Session* s)
@@ -460,7 +463,10 @@ void MainWindow::loadShow(Session* s)
         {"view.show.grid", &viewExtras_.grid, ShowGrid}, {"view.show.smartGuides", &viewExtras_.smartGuides, ShowSmartGuides},
         {"view.show.canvasGuides", &canvasGuides_, ShowCanvasGuides}, {"view.show.artboardGuides", &artboardGuides_, ShowArtboardGuides},
         {"view.show.layerEdges", &viewExtras_.layerEdges, ShowLayerEdges}, {"view.show.selectionEdges", &viewExtras_.selectionEdges, ShowSelectionEdges},
-        {"view.show.slices", &showSlices_, ShowSlices}, {"view.show.targetPath", &showTargetPath_, ShowTargetPath}};
+        {"view.show.slices", &showSlices_, ShowSlices}, {"view.show.targetPath", &showTargetPath_, ShowTargetPath},
+        {"view.snap", &viewExtras_.snap, ShowSnap}, {"view.snapTo.guides", &viewExtras_.snapGuides, ShowSnapGuides},
+        {"view.snapTo.grid", &viewExtras_.snapGrid, ShowSnapGrid}, {"view.snapTo.layers", &viewExtras_.snapLayers, ShowSnapLayers},
+        {"view.snapTo.slices", &viewExtras_.snapSlices, ShowSnapSlices}, {"view.snapTo.documentBounds", &viewExtras_.snapBounds, ShowSnapBounds}};
     for (const auto& [id, flag, bit] : all) {
         *flag = flags & bit;
         if (QAction* a = commands_.value(QLatin1String(id))) {
@@ -468,12 +474,21 @@ void MainWindow::loadShow(Session* s)
             a->setChecked(*flag);
         }
     }
+    if ((~QSettings().value(QStringLiteral("view/off"), 0).toInt() ^ flags) & ShowSnapTo) keepView(); // les cibles du document courant
 }
 
 void MainWindow::keepShow()
 {
     newShow_ = liveShow() & ShowInherited;
     QSettings().setValue(QStringLiteral("view/newShow"), newShow_);
+}
+
+void MainWindow::keepView()
+{
+    const std::pair<bool, int> all[] = {{extrasOn_, OffExtras}, {viewExtras_.pixelGrid, OffPixelGrid}, {showCounts_, OffCounts}, {showNotes_, OffNotes}, {lastSnap_, OffSnap}};
+    int off = ~liveShow() & ShowSnapTo;
+    for (const auto& [on, bit] : all) off |= on ? 0 : bit;
+    QSettings().setValue(QStringLiteral("view/off"), off);
 }
 
 ViewExtras MainWindow::shownExtras(const Session* s) const
@@ -486,6 +501,12 @@ ViewExtras MainWindow::shownExtras(const Session* s) const
     e.artboardGuides = flags & ShowArtboardGuides;
     e.grid = flags & ShowGrid && (extrasOn_ || flags & ShowGridOverExtras);
     e.smartGuides = flags & ShowSmartGuides;
+    e.snap = flags & ShowSnap;
+    e.snapGuides = flags & ShowSnapGuides;
+    e.snapGrid = flags & ShowSnapGrid;
+    e.snapLayers = flags & ShowSnapLayers;
+    e.snapSlices = flags & ShowSnapSlices;
+    e.snapBounds = flags & ShowSnapBounds;
     e.pixelGrid = viewExtras_.pixelGrid && extrasOn_;
     e.selectionEdges = flags & ShowSelectionEdges && extrasOn_;
     e.layerEdges = flags & ShowLayerEdges && extrasOn_;

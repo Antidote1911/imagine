@@ -17292,10 +17292,6 @@ Do you want to continue?</translation>
         <translation>CMY</translation>
     </message>
     <message>
-        <source>Moniteur</source>
-        <translation>Monitor</translation>
-    </message>
-    <message>
         <source>Protanopie</source>
         <translation>Protanopia</translation>
     </message>
@@ -20941,10 +20937,6 @@ Use higher values to reduce the shakiness of brush strokes</translation>
     <message>
         <source>Couper les mots à majuscule</source>
         <translation>Hyphenate Capitalized Words</translation>
-    </message>
-    <message>
-        <source>Les paragraphes sélectionnés ont des réglages différents. Une modification leur donne à tous ceux-ci.</source>
-        <translation>The selected paragraphs have different settings. A change gives them all these.</translation>
     </message>
     <message>
         <source>Réinitialiser le paragraphe</source>

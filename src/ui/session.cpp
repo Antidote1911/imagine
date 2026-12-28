@@ -135,6 +135,7 @@ Session::Session(img::Document doc, const QString& firstStateLabel, QObject* par
     history_.reset(doc_, firstStateLabel.toStdString());
     opened_ = doc_;
     savedFrom_ = doc_.fromOpened;
+    savedOpenedSize_ = doc_.openedSize;
     savedSize_ = docRect().size();
     readSamplers();
     // Les noms des nouveaux calques continuent la numérotation du document (« Calque 1 », …)
@@ -241,14 +242,17 @@ void Session::setRecovered(const QString& name, const QString& path, const std::
     setModified(true);
 }
 
-std::optional<std::array<double, 9>> Session::savedGeometry(const img::Document& file) const
+void Session::takeSavedGeometry(img::Document& file) const
 {
-    return QSize(file.width(), file.height()) == savedSize_ ? savedFrom_ : std::nullopt; // un autre logiciel l'a remplacé
+    const bool same = QSize(file.width(), file.height()) == savedSize_; // sinon un autre logiciel l'a remplacé
+    file.fromOpened = same ? savedFrom_ : std::nullopt;
+    file.openedSize = same ? savedOpenedSize_ : img::Document::OpenedSize{};
 }
 
 void Session::noteOwnCopy()
 {
     savedFrom_ = doc_.fromOpened;
+    savedOpenedSize_ = doc_.openedSize;
     savedSize_ = docRect().size();
     stampFile();
 }
@@ -256,6 +260,7 @@ void Session::noteOwnCopy()
 void Session::markSaved(const QString& path)
 {
     savedFrom_ = doc_.fromOpened;
+    savedOpenedSize_ = doc_.openedSize;
     savedSize_ = docRect().size();
     noteSavedChannels();
     dropFloating(); // l'état enregistré n'est plus remplacé
@@ -1325,6 +1330,7 @@ img::TextContent Session::docText(img::TextContent t, const img::TextContent* be
     };
     place(t.color);
     for (img::CharRun& r : t.runs) place(r.style.color);
+    t.tabs = img::TextContent::TabStop::at(doc_.resolution);
     return t;
 }
 
@@ -4408,7 +4414,7 @@ bool Session::selectAndMask(const RefineEdgeOptions& o, std::optional<img::Docum
         const img::Rect area = region.bounds().intersected(doc_.bounds());
         if (!area.empty()) {
             if (pixels.pixels.color()) {
-                img::Plane exact = img::selectedPixels(pixels, region, area);
+                img::Plane exact = img::selectedPixels(pixels, region, area, false);
                 layer.x = exact.x;
                 layer.y = exact.y;
                 layer.pixels = std::move(exact.pixels);
@@ -7957,6 +7963,7 @@ bool Session::straighten(QPointF start, QPointF end, bool crop, img::Resample me
         if (layer->mask) layer->mask->eachLinked([&](img::LayerMask& one) { img::transformMask(one, m, img::freeTransformMaskMethod(doc_, method)); });
         img::transformVectorMask(*layer, m);
         img::transformText(*layer, m);
+        redrawText(*layer, m);
         emit pixelsChanged(old.united(toQRect(layer->bounds())));
         emit layersChanged();
         dropRuler();
@@ -8840,6 +8847,7 @@ void Session::endTransform(const img::Affine* m, img::Resample method, const QSt
                 if (l.mask) l.mask->eachLinked([&](img::LayerMask& one) { img::transformMask(one, *m, maskMethod); });
                 img::transformVectorMask(l, *m);
                 img::transformText(l, *m);
+                redrawText(l, *m);
             },
             {.pixels = [&](const img::Layer& l) { return img::transformedLayer(l, *m, img::freeTransformMethod(l.pixels, method)); },
              .mask = [&](const img::Layer& l) { return img::transformedLayer(l, *m, maskMethod); },
@@ -8889,6 +8897,7 @@ void Session::endTransform(const img::Affine* m, img::Resample method, const QSt
         if (layer.mask) layer.mask->eachLinked([&](img::LayerMask& one) { img::transformMask(one, *m, maskMethod); }); // le masque lié suit
         img::transformVectorMask(layer, *m);
         img::transformText(layer, *m);
+        redrawText(layer, *m);
     } else {
         vacate(layer, f);
         img::compositeOver(layer, moved);
@@ -10455,7 +10464,7 @@ bool Session::layerVia(bool cut, img::Rgba8 background, bool pixels, const ViaLo
     for (size_t i = 3; i < px.size() && !any; i += 4) any = px[i] > 0;
     if (!any) return false;
     img::Plane exact;
-    if (layer->pixels.color()) exact = img::selectedPixels(*layer, sel, area);
+    if (layer->pixels.color()) exact = img::selectedPixels(*layer, sel, area, false);
     if (cut) {
         if (layer->transparencyLocked()) {
             img::FillOptions keep;
@@ -11967,10 +11976,23 @@ bool Session::importDataSets(std::vector<img::DataSet> sets, bool replace)
     return true;
 }
 
-void Session::renderTextLayers()
+void Session::renderTextLayers(bool all)
 {
     for (int i = 0; i < doc_.layerCount(); ++i)
-        if (doc_.layer(i).text) renderTextLayer(doc_.layer(i));
+        if (doc_.layer(i).text && (all || !keepsTextPixels(doc_.layer(i)))) renderTextLayer(doc_.layer(i));
+}
+
+// Un texte transformé reste net : ses lettres sont redessinées à leur nouvelle taille, comme dans Photoshop. Celui dont la police
+// manque garde ses pixels, transformés, au lieu d'une autre police (PhotoCraft #7278)
+bool Session::keepsTextPixels(const img::Layer& l) { return l.text && l.hasPixels() && !missingTextFonts(*l.text).isEmpty(); }
+
+void Session::redrawText(img::Layer& l, const img::Affine& m)
+{
+    if (!l.text || keepsTextPixels(l)) return;
+    const auto whole = [](double v) { return v == std::round(v); };
+    if (m.a == 1 && m.b == 0 && m.c == 0 && m.d == 1 && whole(m.tx) && whole(m.ty)) return; // les mêmes pixels, déplacés
+    img::Layer drawn = l;
+    if (renderTextLayer(drawn)) l = std::move(drawn);
 }
 
 int Session::shapeFromPath(int index, const img::ToolColor& color, std::optional<img::ShapeStroke> stroke, bool alignEdges, const img::ShapeFill& fill)

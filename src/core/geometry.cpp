@@ -937,6 +937,15 @@ void resizeLayers(Document& doc, int width, int height, Resample method, bool sc
 void resizeDocument(Document& doc, int width, int height, Resample method, bool scaleStyles, int noise)
 {
     doc.color.indices.reset(); // Couleurs indexées : les pixels changent de place
+    if (doc.fromOpened && doc.width() > 0 && doc.height() > 0) {
+        const auto& m = *doc.fromOpened;
+        const double kx = double(width) / doc.width(), ky = double(height) / doc.height();
+        const double level = std::abs(m[0]) + std::abs(m[4]), turned = std::abs(m[1]) + std::abs(m[3]);
+        Document::OpenedSize& size = doc.openedSize;
+        // Une image penchée ou en perspective est seulement étirée : la taille n'y suit pas ses axes
+        if (m[6] == 0 && m[7] == 0 && std::min(level, turned) < 1e-9 * std::max(level, turned))
+            size = {size.x * (level > turned ? kx : ky), size.y * (level > turned ? ky : kx), static_cast<uint8_t>(method), scaleStyles && size.scaleStyles, noise};
+    }
     resizeLayers(doc, width, height, method, scaleStyles, {}, nullptr, noise);
 }
 

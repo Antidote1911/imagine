@@ -279,13 +279,20 @@ void MainWindow::createMenus()
         {QStringLiteral("window.panel.tools"), toolBox_->toggleViewAction()},
     };
 
+    // Ce qui était décoché dans Affichage au dernier lancement (PhotoCraft #3762)
+    const int off = QSettings().value(QStringLiteral("view/off"), 0).toInt();
+    extrasOn_ = !(off & OffExtras);
+    showCounts_ = !(off & OffCounts);
+    showNotes_ = !(off & OffNotes);
+    lastSnap_ = !(off & OffSnap);
     // Affichage › Afficher › Comptage : montre ou cache les repères de l'outil Comptage dans toutes les vues
     {
         auto* a = new QAction(this);
         a->setCheckable(true);
-        a->setChecked(true);
+        a->setChecked(showCounts_);
         connect(a, &QAction::toggled, this, [this](bool on) {
             showCounts_ = on;
+            keepView();
             for (CanvasWidget* c : findChildren<CanvasWidget*>()) c->setShowCounts(on && extrasOn_);
         });
         panels.insert(QStringLiteral("view.show.count"), a);
@@ -293,9 +300,10 @@ void MainWindow::createMenus()
     {
         auto* a = new QAction(this);
         a->setCheckable(true);
-        a->setChecked(true);
+        a->setChecked(showNotes_);
         connect(a, &QAction::toggled, this, [this](bool on) {
             showNotes_ = on;
+            keepView();
             for (CanvasWidget* c : findChildren<CanvasWidget*>()) c->setShowNotes(on && extrasOn_);
         });
         panels.insert(QStringLiteral("view.show.notes"), a);
@@ -332,7 +340,9 @@ void MainWindow::createMenus()
             a->setChecked(*flag);
             connect(a, &QAction::toggled, this, [this, flag](bool on) {
                 *flag = on;
+                if (flag == &viewExtras_.snap) lastSnap_ = on;
                 keepShow();
+                keepView();
                 applyExtras();
             });
             panels.insert(QLatin1String(id), a);
@@ -343,6 +353,13 @@ void MainWindow::createMenus()
         viewExtras_.smartGuides = newShow_ & ShowSmartGuides;
         canvasGuides_ = newShow_ & ShowCanvasGuides;
         artboardGuides_ = newShow_ & ShowArtboardGuides;
+        viewExtras_.pixelGrid = !(off & OffPixelGrid);
+        viewExtras_.snap = lastSnap_;
+        viewExtras_.snapGuides = !(off & ShowSnapGuides);
+        viewExtras_.snapGrid = !(off & ShowSnapGrid);
+        viewExtras_.snapLayers = !(off & ShowSnapLayers);
+        viewExtras_.snapSlices = !(off & ShowSnapSlices);
+        viewExtras_.snapBounds = !(off & ShowSnapBounds);
         toggle("view.extras", &extrasOn_);
         // Extras décoché cache la grille ; affichée ensuite, elle se voit sans les extras (PhotoCraft #18532, #28098)
         const auto editing = [this] {

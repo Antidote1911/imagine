@@ -61,7 +61,9 @@ private:
 class MagneticOutline {
 public:
     MagneticOutline(EdgeTracer tracer, Point2 start, MagneticSettings search);
-    static double spacing(int frequency, double zoom);
+    // Écart des points d'ancrage, en pixels du document. Bouton enfoncé : 40 à 5 pixels selon la fréquence, à tout zoom.
+    // Relâché : 164 à 24 pixels de l'écran, la moitié sous 100 % (mesuré sur Photoshop, PhotoCraft #11687)
+    static double spacing(int frequency, double zoom, bool held = false);
     void press(Point2 p, bool alt, MagneticSettings search);
     void move(Point2 p, MagneticSettings search, double interval);
     void altChanged(bool alt);

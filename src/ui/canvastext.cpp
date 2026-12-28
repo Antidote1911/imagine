@@ -390,6 +390,7 @@ void CanvasWidget::startText(img::TextContent t, int layer, bool isNew, int care
     e.mask = ToolState::typeMaskTool(tools_->tool);
     e.s = QString::fromStdString(t.text);
     e.t = std::move(t);
+    e.t.tabs = img::TextContent::TabStop::at(session_->doc().resolution);
     e.caret = e.anchor = std::clamp(caret, 0, static_cast<int>(e.s.size()));
     text_ = std::move(e);
     textLayout_ = layoutText(text_->t);
@@ -1311,6 +1312,58 @@ void CanvasWidget::previewParagraphs(const img::ParaPatch& change)
     preview.requested = QStringLiteral("\u00b6");
     preview.paragraphs = change;
     if (!preview.rendering) renderFamilyPreview();
+}
+
+// La boîte de transformation étire les pixels lus à son ouverture. Un texte agrandi est redessiné à l'échelle qu'a laissée le
+// dernier geste, hors du fil de l'interface, comme la validation le montrera (PhotoCraft #5901)
+QImage CanvasWidget::movingImage(const QTransform& world)
+{
+    const QImage& plain = session_->floatingImage();
+    const img::Layer& layer = session_->floatingLayer();
+    const QRect rect = session_->floatingRect();
+    if (!layer.text || layer.mask || layer.vmask || !session_->floatsWholeLayer() || !world.isAffine() || rect.isEmpty() || Session::keepsTextPixels(layer)) {
+        sharpType_ = {};
+        return plain;
+    }
+    SharpType& sharp = sharpType_;
+    if (sharp.of != layer.text || sharp.rect != rect) sharp = {.of = layer.text, .rect = rect, .scale = 1, .image = {}};
+    const double scale = std::max(std::hypot(world.m11(), world.m12()), std::hypot(world.m21(), world.m22()));
+    if (scale <= 1.1) return plain;
+    constexpr double kTexels = 4096.0 * 4096.0, kSide = 16384;
+    const double most = std::min(kSide / std::max(rect.width(), rect.height()), std::sqrt(kTexels / (double(rect.width()) * rect.height())));
+    const int k = static_cast<int>(std::min(std::ceil(scale), std::floor(most)));
+    if (k > sharp.scale && drag_ != Drag::Transform) {
+        sharp.scale = k;
+        auto drawn = std::make_shared<img::Layer>();
+        drawn->pixels.setColor(layer.pixels.color());
+        img::TextContent t = *layer.text;
+        t.transform({double(k), 0, 0, double(k), 0, 0});
+        drawn->text = std::make_shared<const img::TextContent>(std::move(t));
+        const auto image = std::make_shared<QImage>();
+        auto* watcher = new QFutureWatcher<void>(this);
+        connect(watcher, &QFutureWatcher<void>::finished, this, [this, watcher, image, of = layer.text, rect, k] {
+            watcher->deleteLater();
+            if (sharpType_.of != of || sharpType_.rect != rect || sharpType_.scale != k || image->isNull()) return; // la boîte a changé
+            sharpType_.image = *image;
+            update();
+        });
+        const auto job = std::make_shared<QPromise<void>>();
+        watcher->setFuture(job->future());
+        QThreadPool::globalInstance()->start([drawn, image, job, rect, k] {
+            job->start();
+            const img::Rect area{rect.x() * k, rect.y() * k, rect.width() * k, rect.height() * k};
+            if (renderTextLayer(*drawn)) {
+                QImage out(area.w, area.h, QImage::Format_RGBA8888_Premultiplied);
+                if (!out.isNull()) {
+                    out.fill(Qt::transparent);
+                    drawn->pixels.readRect(area.translated(-drawn->x, -drawn->y), out.bits(), out.bytesPerLine());
+                    *image = std::move(out);
+                }
+            }
+            job->finish();
+        });
+    }
+    return sharp.image.isNull() ? plain : sharp.image;
 }
 
 void CanvasWidget::renderFamilyPreview()

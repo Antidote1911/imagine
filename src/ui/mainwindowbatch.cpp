@@ -1252,6 +1252,8 @@ CanvasWidget* MainWindow::loadFilesIntoStack(const QStringList& paths, bool smar
 // fichiers ouverts
 void MainWindow::loadFilesIntoStackDialog(bool statistics)
 {
+    static int lastMode = 3; // Moyenne ; le dernier choix, pour la séance seulement (PhotoCraft #26636)
+    static bool lastAlign = false;
     QDialog dlg(this);
     dlg.setWindowTitle(statistics ? tr("Statistiques de l'image") : tr("Charger les calques"));
     auto* main = new QVBoxLayout(&dlg);
@@ -1265,7 +1267,7 @@ void MainWindow::loadFilesIntoStackDialog(bool statistics)
         // Un ordre à elle, différent du menu Mode d'empilement (PhotoCraft #26636)
         const QStringList names = stackModeNames();
         for (const int mode : {3, 9, 5, 2, 4, 10, 8, 7, 1, 6, 0}) stackMode->addItem(names[mode], mode);
-        stackMode->setCurrentIndex(std::max(0, stackMode->findData(std::clamp(QSettings().value(QStringLiteral("statistics/mode"), 3).toInt(), 0, 10))));
+        stackMode->setCurrentIndex(std::max(0, stackMode->findData(lastMode)));
         modeRow->addWidget(stackMode);
         modeRow->addStretch();
         main->addLayout(modeRow);
@@ -1348,7 +1350,7 @@ void MainWindow::loadFilesIntoStackDialog(bool statistics)
         if (left) QMessageBox::information(&dlg, tr("Imagine"), tr("Les documents doivent être enregistrés avant de pouvoir être fusionnés."));
     });
     QObject::connect(sort, &QPushButton::clicked, &dlg, [list] { list->sortItems(); });
-    if (statistics) align->setChecked(QSettings().value(QStringLiteral("statistics/align"), false).toBool());
+    if (statistics) align->setChecked(lastAlign);
     // OK attend deux fichiers, ou un dossier ; Aligner aussi, sans perdre sa coche (PhotoCraft #14000, #26639)
     const auto refresh = [=] {
         const bool ready = list->count() >= (use->currentIndex() == 1 ? 1 : 2);
@@ -1368,8 +1370,8 @@ void MainWindow::loadFilesIntoStackDialog(bool statistics)
     for (int i = 0; i < list->count(); ++i) paths << list->item(i)->data(Qt::UserRole).toString();
     if (stackMode) {
         const int mode = stackMode->currentData().toInt();
-        QSettings().setValue(QStringLiteral("statistics/mode"), mode);
-        QSettings().setValue(QStringLiteral("statistics/align"), align->isChecked());
+        lastMode = mode;
+        lastAlign = align->isChecked();
         QApplication::setOverrideCursor(Qt::WaitCursor);
         imageStatistics(paths, mode, align->isChecked());
         QApplication::restoreOverrideCursor();

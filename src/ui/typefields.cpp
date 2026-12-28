@@ -129,18 +129,19 @@ QString rangeWarning(const QString& low, const QString& high)
 QValidator::State LimitSpin::validate(QString& text, int& pos) const
 {
     const auto state = QDoubleSpinBox::validate(text, pos);
-    return state == QValidator::Invalid && outside(text) ? QValidator::Intermediate : state;
+    return state != QValidator::Intermediate && outside(text) ? QValidator::Intermediate : state;
 }
 
 void LimitSpin::fixup(QString& text) const
 {
     const auto typed = outside(text);
     if (!typed) return QDoubleSpinBox::fixup(text);
-    text = textFromValue(std::clamp(*typed, minimum(), maximum())) + suffix();
+    const double low = least.value_or(minimum());
+    text = textFromValue(std::clamp(*typed, low, maximum())) + suffix();
     const auto end = [this](double v) { return locale().toString(v, 'g', 6) + (alertUnit ? suffix() : QString()); };
     auto* self = const_cast<LimitSpin*>(this);
     owed = true;
-    QTimer::singleShot(0, self, [self, warning = rangeWarning(end(minimum()), end(maximum()))] {
+    QTimer::singleShot(0, self, [self, warning = rangeWarning(end(low), end(maximum()))] {
         self->owed = false;
         SizeEntry{std::nullopt, warning}.warn(self);
     });
@@ -152,7 +153,7 @@ std::optional<double> LimitSpin::outside(QString text) const
     if (const QString unit = suffix().trimmed(); !unit.isEmpty() && text.endsWith(unit)) text.chop(unit.size());
     bool ok = false;
     const double v = locale().toDouble(text.trimmed(), &ok);
-    return ok && std::isfinite(v) && (v < minimum() || v > maximum()) ? std::optional(v) : std::nullopt;
+    return ok && std::isfinite(v) && (v < least.value_or(minimum()) || v > maximum()) ? std::optional(v) : std::nullopt;
 }
 
 void SizeEntry::warn(QWidget* parent) const

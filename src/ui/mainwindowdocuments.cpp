@@ -394,7 +394,7 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
     // Main : « Défilement de toutes les fenêtres » (ou Maj) fait défiler les autres documents d'autant
     connect(canvas, &CanvasWidget::panned, this, [this, canvas](QPointF delta) {
         for (int i = 0; i < tabs_->count(); ++i)
-            if (auto* c = canvasAt(i); c && c != canvas) c->panBy(delta);
+            if (auto* c = canvasAt(i); c && c != canvas && c->isVisible()) c->scrollBy(delta);
     });
     connect(canvas, &CanvasWidget::transformChanged, this, &MainWindow::transformStateChanged);
     connect(canvas, &CanvasWidget::rolloverChanged, this, [this, canvas](int layer) {
@@ -1557,7 +1557,7 @@ void MainWindow::transformStateChanged()
     }
     if (on && !enterHold_ && propertiesPanel_) enterHold_ = new EnterHold(c, propertiesPanel_, this);
     layersPanel_->setEnabled(!on);
-    historyPanel_->setEnabled(!on);
+    historyPanel_->setEnabled(!on && !comparing());
     optionsBar_->refresh();
     optionsBar_->setContentMoveBox(c && c->contentMoveBoxUp());
     updateActions();
@@ -1792,8 +1792,7 @@ static QString proofName(const img::ViewColor& view)
     case BlackPlate: return MainWindow::tr("Noir");
     case CmyPlate: return MainWindow::tr("CMJ");
     case LegacyMacRgb: return QStringLiteral("Macintosh");
-    case InternetSrgb: return QStringLiteral("sRGB");
-    case MonitorRgb: return MainWindow::tr("Moniteur");
+    case InternetSrgb: case MonitorRgb: return colorui::profileLabel(QStringLiteral("srgb")); // la description du profil (PhotoCraft #27962)
     case Protanopia: return MainWindow::tr("Protanopie");
     case Deuteranopia: return MainWindow::tr("Deutéranopie");
     case Custom: break;

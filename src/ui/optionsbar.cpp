@@ -119,6 +119,21 @@ void showFieldAlert(QWidget* box, const QString& message)
     });
 }
 
+// Les six longueurs dans l'ordre de Préférences, celle du champ cochée (PhotoCraft #16812)
+void popupUnits(QWidget* field, QPoint at, int unit, const std::function<void(int)>& picked)
+{
+    auto* menu = new QMenu(field);
+    menu->setObjectName(QStringLiteral("lengthUnits"));
+    menu->setAttribute(Qt::WA_DeleteOnClose);
+    for (int k = 0; k < 6; ++k) {
+        QAction* a = menu->addAction(Preferences::unitNames().at(k));
+        a->setCheckable(true);
+        a->setChecked(k == unit);
+        QObject::connect(a, &QAction::triggered, field, [picked, k] { picked(k); });
+    }
+    menu->popup(field->mapToGlobal(at));
+}
+
 // Des décimales au besoin, sans zéros à la fin
 class ShortSpin : public QDoubleSpinBox {
 public:
@@ -149,6 +164,29 @@ public:
         if (const int d = on ? 5 : plainDecimals; decimals() != d) setDecimals(d);
         if (const QString s = on ? CropSettings::unitSuffix(unit_) : pixels_; s != suffix() || (on && !hasFocus())) setSuffix(s);
     }
+    // Un clic droit propose les unités ; celle qu'on choisit ou qu'on tape reste dans `shared`, la longueur ne change pas
+    // (PhotoCraft #16812)
+    void offerUnits(int* shared)
+    {
+        shared_ = shared;
+        useUnits(true);
+        setContextMenuPolicy(Qt::CustomContextMenu);
+        connect(this, &QWidget::customContextMenuRequested, this, [this](QPoint at) {
+            popupUnits(this, at, unit_, [this](int unit) {
+                *shared_ = unit;
+                follow();
+            });
+        });
+        follow();
+    }
+    void follow()
+    {
+        if (!shared_) return;
+        unit_ = std::clamp(*shared_, 0, 5);
+        setSingleStep(perUnit(unit_) * (unit_ == 1 ? 0.1 : 1));
+        setSuffix(CropSettings::unitSuffix(unit_)); // récrit aussi le nombre
+    }
+    int unit() const { return unit_; }
     QString textFromValue(double v) const override
     {
         if (!units_) return QDoubleSpinBox::textFromValue(v);
@@ -184,6 +222,7 @@ private:
     QString pixels_;
     bool units_ = false;
     int unit_ = 0;
+    int* shared_ = nullptr;
     mutable std::optional<int> typedUnit_;
     mutable double wanted_ = 0;
     mutable bool outside_ = false;
@@ -200,6 +239,7 @@ private:
         const auto unit = std::exchange(typedUnit_, std::nullopt);
         if (!unit) return;
         if (std::abs(value() - wanted_) < 1e-4) unit_ = *unit; // une taille refusée garde l'unité du champ
+        if (shared_) *shared_ = unit_;
         setSuffix(CropSettings::unitSuffix(unit_));
         if (std::exchange(outside_, false))
             showFieldAlert(this, TypeFields::rangeWarning(textFromValue(low_) + suffix(), textFromValue(maximum()) + suffix()));
@@ -433,7 +473,8 @@ protected:
         }
         QLocale locale;
         locale.setNumberOptions(QLocale::OmitGroupSeparator);
-        const auto number = [&](double v) { return locale.toString(v, 'g', 12); };
+        const auto* length = dynamic_cast<const LengthSpin*>(real);
+        const auto number = [&](double v) { return length && length->unit() ? length->textFromValue(v) + length->suffix() : locale.toString(v, 'g', 12); };
         const char* text = !whole   ? "Une valeur comprise entre %1 et %2 est requise. La valeur la plus proche a été insérée."
                          : previous_ ? "Saisie numérique incorrecte. Un entier compris entre %1 et %2 est requis. La dernière valeur valide a été rétablie."
                                      : "Un entier compris entre %1 et %2 est requis. La valeur la plus proche a été insérée.";
@@ -2524,11 +2565,11 @@ void OptionsBar::shapeAppearanceRow(ShapePage& page)
         page.stroke->setMenu(menu);
     }
     so->addWidget(page.stroke);
-    page.strokeWidth = new QDoubleSpinBox;
+    auto* strokeWidth = new LengthSpin(&tools_->textUnits, 0, 2, tr(" px"));
+    page.strokeWidth = strokeWidth;
     page.strokeWidth->setObjectName(QStringLiteral("shapeStrokeWidth"));
-    page.strokeWidth->setSuffix(tr(" px"));
     page.strokeWidth->setRange(0, 1000);
-    page.strokeWidth->setDecimals(2);
+    strokeWidth->offerUnits(&tools_->shape.strokeWidthUnit);
     page.strokeWidth->setKeyboardTracking(false); // à Entrée ou en quittant le champ (PhotoCraft #19757)
     page.strokeWidth->setValue(tools_->shape.strokeWidth);
     page.strokeWidth->setToolTip(tr("Définir l'épaisseur du contour de la forme"));
@@ -2685,6 +2726,7 @@ void OptionsBar::refreshShapeAppearance(const ShapePage& p)
     }
     {
         const QSignalBlocker b(p.strokeWidth);
+        static_cast<LengthSpin*>(p.strokeWidth)->follow();
         p.strokeWidth->setValue(s.strokeWidth);
     }
     {
@@ -2872,8 +2914,13 @@ QWidget* OptionsBar::shapePage(Tool tool)
         radiusIcon->setPixmap(icons::get(QStringLiteral("corner-up-right")).pixmap(16, 16));
         radiusIcon->setToolTip(tr("Définir le rayon des angles arrondis"));
         l->addWidget(radiusIcon);
-        page.radius = spin(QStringLiteral("shapeRadius"), 0, 10000, tr(" px"));
-        page.radius->setDecimals(3); // PhotoCraft #28399
+        auto* radius = new LengthSpin(&tools_->textUnits, 0, 3, tr(" px")); // trois décimales (PhotoCraft #28399)
+        page.radius = radius;
+        radius->setObjectName(QStringLiteral("shapeRadius"));
+        radius->setRange(0, ToolState::kMaxRadius); // PhotoCraft #13336
+        radius->setKeyboardTracking(false);
+        radius->offerUnits(&tools_->shape.radiusUnit);
+        connect(radius, &QDoubleSpinBox::valueChanged, this, [this] { readShapePages(); });
         if (tool == Tool::Rectangle) new EmptiedAlert(page.radius, false);
         l->addWidget(page.radius);
     }
@@ -3220,6 +3267,25 @@ QWidget* OptionsBar::cropPage()
                 box.exec();
             }
         });
+        if (f->objectName() != QLatin1String("cropResolution")) {
+            // Taille fixe : un clic droit propose les unités du champ, la longueur ne change pas (PhotoCraft #16812)
+            f->setContextMenuPolicy(Qt::CustomContextMenu);
+            connect(f, &QWidget::customContextMenuRequested, this, [this, f](QPoint at) {
+                if (tools_->crop.ratio != CropSettings::Size) {
+                    QMenu* menu = f->createStandardContextMenu();
+                    menu->setAttribute(Qt::WA_DeleteOnClose);
+                    return menu->popup(f->mapToGlobal(at));
+                }
+                const auto length = [this, f]() -> CropLength& { return f == cropWidth_ ? tools_->crop.width : tools_->crop.height; };
+                popupUnits(f, at, length().unit, [this, length](int unit) {
+                    CropLength& l = length();
+                    const double ppi = tools_->crop.fieldPpi() > 0 ? tools_->crop.fieldPpi() : documentDpi_;
+                    l.value = l.pixels(ppi) / Preferences::unitPixels(unit, 0, ppi);
+                    l.unit = unit;
+                    syncCrop();
+                });
+            });
+        }
         l->addWidget(f);
         return f;
     };
@@ -5019,7 +5085,7 @@ void OptionsBar::showCount(const img::Document* doc)
     if (doc && !doc->countGroups.empty()) {
         for (const auto& grp : doc->countGroups) {
             countGroup_->addItem(QString::fromStdString(grp.name));
-            total += static_cast<int>(grp.points.size());
+            if (grp.visible || doc->countGroups.size() == 1) total += static_cast<int>(grp.points.size());
         }
         const int active = std::clamp(doc->activeCountGroup, 0, static_cast<int>(doc->countGroups.size()) - 1);
         countGroup_->insertSeparator(countGroup_->count());
@@ -5031,7 +5097,9 @@ void OptionsBar::showCount(const img::Document* doc)
         countGroup_->addItem(tr("Groupe de comptage 1"));
     }
     const bool groups = doc && !doc->countGroups.empty();
-    countTotal_->setText(tr("Nombre : %1").arg(total));
+    // Plusieurs groupes : les marques visibles, puis entre parenthèses celles du groupe actif, 0 s'il est masqué (PhotoCraft #11764)
+    const QString count = groups && doc->countGroups.size() > 1 ? QStringLiteral("%1 (%2)").arg(total).arg(g->visible ? g->points.size() : 0) : QString::number(total);
+    countTotal_->setText(tr("Nombre : %1").arg(count));
     countGroup_->setEnabled(groups);
     countVisible_->setEnabled(groups);
     countVisible_->setIcon(icons::get(g->visible ? QStringLiteral("eye") : QStringLiteral("eye-off")));
@@ -6716,6 +6784,7 @@ void OptionsBar::refresh()
         p.ops->setIcon(icons::get(QLatin1String(s.mode == ToolState::ShapeMode::Shape && s.newLayer ? "square" : opIcons[static_cast<int>(tools_->pathOp)])));
         if (p.radius) {
             const QSignalBlocker b(p.radius);
+            static_cast<LengthSpin*>(p.radius)->follow();
             p.radius->setValue(p.tool == Tool::Rectangle || p.tool == Tool::Star ? s.radii[0] : p.tool == Tool::Triangle ? s.triangleRadius : s.polygonRadius);
         }
         if (p.sides) {

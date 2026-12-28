@@ -244,7 +244,7 @@ public:
     void setActiveLayerOnly(bool on);
     // Le document tel qu'il a été ouvert ou créé (Comparer avec l'original), et la géométrie que le fichier enregistré en garde
     const img::Document& opened() const { return opened_; }
-    std::optional<std::array<double, 9>> savedGeometry(const img::Document& file) const;
+    void takeSavedGeometry(img::Document& file) const;
     // Fichier d'un objet lié : Version précédente le redresse aussi, comme l'objet placé
     bool upright() const { return upright_; }
     void setUpright(bool on) { upright_ = on; }
@@ -513,13 +513,13 @@ public:
     // Document::moveLocked, et l'arrière-plan d'un document Multicouche dont une seule encre, une couche alpha ou le Masque est
     // ciblé : ses encres ne se déplacent qu'ensemble (PhotoCraft #25413)
     bool moveLocked(int i) const { return doc_.moveLocked(i) || (doc_.movesInks(i) && alphaTarget_ >= 0); }
-    // Pourquoi le déplacement des calques choisis est refusé en entier : l'un d'eux, un calque lié ou un enfant direct d'un groupe est
-    // verrouillé (PhotoCraft #18138, #18139) ; vide : il peut commencer
-    QString moveRefusal() const;
     // Fin d'un déplacement : dans un document à plans de travail, un calque libre qui sort du canevas l'agrandit
     // (PhotoCraft)
     void commitMove(const QString& label, bool nest = false); // nest : les calques rejoignent le plan de travail sous eux
     std::vector<int> movedBlocks() const;
+    // Ce qui retient le déplacement de toute la sélection de calques : l'un d'eux, un calque lié (PhotoCraft #18139) ou un
+    // calque rangé juste sous un groupe déplacé (PhotoCraft #18138 ; plus profond, il suit). Vide : rien
+    QString moveRefusal() const;
     bool movesMaskAlone() const; // le masque de fusion délié, sans son calque
     // Affichage › Aperçu du motif : les déplacements font revenir les pixels par le bord opposé
     void setWrapMoves(bool on) { wrapMoves_ = on; }
@@ -1124,7 +1124,9 @@ public:
     void commitText(const QString& label);
     void cancelText();
     // Redessine les calques de texte d'après leur texte (après un changement de géométrie)
-    void renderTextLayers();
+    void renderTextLayers(bool all = false); // sauf ceux dont la police manque ; all : eux aussi
+    static bool keepsTextPixels(const img::Layer& l);
+    static void redrawText(img::Layer& l, const img::Affine& m); // après cette transformation de ses pixels et de son texte
     bool addToShapeLayer(const img::Path& shape, img::PathOp op, const QString& label);
     // Calque › Combiner les formes (règle de PhotoCraft) : avec plusieurs calques de forme sélectionnés, ils sont
     // fusionnés dans le plus haut (ses composants prennent op ; sans op, Fusionner les composants de forme) ;
@@ -1835,6 +1837,7 @@ public:
     int floatingTop() const; // le plus haut des calques en cours de transformation
     const QImage& floatingImage() const { return floating_->image; }
     QRect floatingRect() const { return floating_->rect; }
+    bool floatsWholeLayer() const { return floating_->members.empty() && floating_->selection.empty() && !floating_->ofPath() && !floating_->outline; }
     // Le groupe d'écrêtage du calque qui se transforme, pour l'aperçu : sa base, ou les calques écrêtés sur lui (au
     // document, sans leur mode de fusion)
     const QImage& floatingClipBase() const { return floating_->clipBase; }
@@ -2201,6 +2204,7 @@ private:
     bool activeLayerOnly_ = false;
     std::optional<std::array<double, 9>> savedFrom_;
     QSize savedSize_;
+    img::Document::OpenedSize savedOpenedSize_;
     int alphaTarget_ = -1;     // couche alpha ciblée (panneau Couches)
     bool inkPass_ = false;     // eachInk en cours : ses états attendent la dernière encre
     std::optional<std::pair<QString, img::History::Change>> inkStep_;

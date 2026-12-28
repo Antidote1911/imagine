@@ -517,7 +517,10 @@ void MainWindow::createBars()
 
     connect(toolBox_, &ToolBox::toolSelected, this, &MainWindow::setTool);
     connect(toolBox_, &ToolBox::toolClicked, this, &MainWindow::toolClicked);
-    connect(toolBox_, &ToolBox::customizeRequested, this, [this] { commands_[QStringLiteral("edit.toolbar")]->trigger(); });
+    connect(toolBox_, &ToolBox::customizeRequested, this, [this] {
+        if (comparing()) statusBar()->showMessage(waitingRefusal(QStringLiteral("edit.toolbar")), 5000);
+        else commands_[QStringLiteral("edit.toolbar")]->trigger();
+    });
     connect(toolBox_->colorWell(), &ColorWell::changed, this, &MainWindow::colorsChanged);
     connect(toolBox_->colorWell(), &ColorWell::foregroundPicked, this, [this] { recolorSelected(false); });
     connect(toolBox_->quickMaskButton(), &QToolButton::clicked, this, [this] {
@@ -1173,6 +1176,7 @@ void MainWindow::createDocks()
             bool eventFilter(QObject* o, QEvent* e) override
             {
                 if (e->type() == QEvent::ContextMenu && std::exchange(noMenu_, false)) return true;
+                if (e->type() == QEvent::MouseButtonPress && o->isWidgetType() && w_->heldPanelPressed(static_cast<QWidget*>(o))) return true;
                 if (e->type() != QEvent::MouseButtonPress || !o->isWidgetType() || !panel_ || !panel_->isAncestorOf(static_cast<QWidget*>(o))) return false;
                 noMenu_ = false;
                 CanvasWidget* c = w_->currentCanvas();

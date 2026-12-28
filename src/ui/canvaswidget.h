@@ -124,6 +124,8 @@ public:
     // Partie du document visible dans la vue (quatre coins, en pixels du document) ; panneau Navigation
     QPolygonF visibleDocArea() const;
     void centerOn(QPointF docPoint);
+    void scrollBy(QPointF docDelta); // d'autant de pixels du document, selon ses axes
+    void keepCentre() { centredSize_ = size(), ++centredTurn_; } // au prochain changement de taille, même pour un onglet caché
     void zoomToRect(const QRectF& box, bool fill = false); // fill : la vue remplie, au lieu de tout montrer // zone du document sans marge, ou un cran de plus pour un point
     void keepInEdges(); // une image plus grande que la vue la couvre, une plus petite y reste entière
     bool strokePath(const img::Path& path, Tool tool, bool simulatePressure);
@@ -664,7 +666,7 @@ signals:
     void zoomScaled(double factor);                  // un palier
     void zoomScrubbed(double factor, bool first);    // zoom dynamique, depuis le zoom d'avant le geste ; first : il commence
     void zoomFramed(const QRectF& part, bool fill);  // le rectangle tracé, dans le document
-    void panned(QPointF screenDelta); // défilement par la Main avec « Défilement de toutes les fenêtres » ou Maj
+    void panned(QPointF docDelta); // en pixels du document : défilement par la Main avec « Défilement de toutes les fenêtres » ou Maj
     void viewAngleChanged(double degrees);
     void canvasPressed();
     void canvasReleased();
@@ -1155,6 +1157,14 @@ private:
         std::shared_ptr<TextLayoutInfo> layout;
         QRect damage;
     } familyPreview_;
+    // Transformation manuelle d'un texte agrandi : ses lettres, redessinées à l'échelle de la boîte après chaque geste
+    struct SharpType {
+        std::shared_ptr<const img::TextContent> of;
+        QRect rect;
+        int scale = 1; // celle demandée
+        QImage image;
+    } sharpType_;
+    QImage movingImage(const QTransform& world); // l'image flottante, plus fine s'il le faut ; couvre floatingRect()
     void renderFamilyPreview();
     void clearFamilyPreview();
     QTimer caretTimer_;
@@ -1672,10 +1682,16 @@ private:
         CompareView view = CompareView::LeftRight;
         QImage before;
         bool clear = false; // elle a des pixels transparents
+        bool focus = false; // la ligne a été saisie : les touches la déplacent
+        img::ViewColor viewColor; // la vue où before a été dessinée
+        std::array<bool, 4> colors{};
+        std::vector<bool> alphas;
     };
     std::optional<Compare> compare_;
     bool compareDrag_ = false;
     void paintCompare(QPainter& p);
+    void refreshCompared();
+    bool compareKey(const QKeyEvent& e);
     double compareCentre(CompareView view) const; // la ligne au milieu de l'image
     bool patternPreview_ = false;
     bool pixelArt_ = false;
@@ -1684,6 +1700,8 @@ private:
     double rotateStartAngle_ = 0; // outil Rotation de l'affichage : angle et point de départ (à l'écran)
     QPointF rotateStart_;
     std::optional<QPointF> lockedPull_; // appui de Conversion de point sur une forme verrouillée : le glisser alerte
+    QSize centredSize_; // la taille où le centre de la vue était juste (keepCentre)
+    int centredTurn_ = 0;
     QPointF offset_; // position du coin haut gauche du document dans la vue
     std::pair<double, QPointF> fittedView(const img::Rect& box, bool enlarge, double margin) const; // zoom et décalage qui montrent le rectangle entier
     // Vue d'ensemble de l'outil Main : la vue d'avant, et le centre (à l'écran) de la partie qu'elle montrera au relâchement

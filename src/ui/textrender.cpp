@@ -1197,6 +1197,18 @@ bool insideKoreanWord(const QString& s, int at)
     return at > 0 && at < s.size() && hangul(s[at - 1].unicode()) && hangul(s[at].unicode());
 }
 
+// Les arrêts de tabulation d'une ligne qui commence à from du bord du cadre, ou de l'origine d'un texte de point : Qt les compte
+// depuis le début de la ligne, et les met à l'échelle de la police, à 72 ppp ici
+void setTabStops(QTextOption& opt, double every, double from)
+{
+    const double scale = qt_defaultDpiY() / 72.0;
+    opt.setTabStopDistance(every * scale);
+    QList<QTextOption::Tab> stops;
+    if (from != 0)
+        for (double k = std::floor(from / every) + 1; stops.size() < 200; ++k) stops << QTextOption::Tab((k * every - from) * scale, QTextOption::LeftTab);
+    opt.setTabs(stops);
+}
+
 int graphemes(const QString& s)
 {
     QTextBoundaryFinder f(QTextBoundaryFinder::Grapheme, s);
@@ -1564,6 +1576,7 @@ static std::unique_ptr<TextLayoutInfo> layoutLines(const img::TextContent& t, co
                 return starts;
             };
             std::optional<int> inside;
+            const bool tabbed = para.contains(u'\t') && t.tabs.every > 0;
             layout->beginLayout();
             int qtLine = 0, inRow = 0;
             while (!inside) {
@@ -1573,6 +1586,10 @@ static std::unique_ptr<TextLayoutInfo> layoutLines(const img::TextContent& t, co
                 const double first = qtLine == 0 ? ps.indentFirst : under;
                 const double lead = qtLine == 0 ? marker.advance : 0;
                 const double inset = ps.indentLeft + first + ps.indentRight + lead;
+                if (tabbed) {
+                    setTabStops(opt, t.tabs.every, (rtl ? ps.indentRight : ps.indentLeft) + first + lead);
+                    layout->setTextOption(opt);
+                }
                 AreaFlow::Place slot{0, 0, t.box ? t.boxW : pathRoom};
                 std::optional<HyphenBreak> cut; // la ligne finit au milieu d'un mot
                 std::optional<HyphenBreak> korean; // ou avant un mot coréen que Qt aurait coupé
