@@ -63,6 +63,9 @@ bool writePsd(const Document& doc, const PsdSink& sink, std::string& error, std:
               const PsdWriteOptions& options = {});
 // Les repères des ressources Photoshop d'un JPEG (segments APP13) ou d'un TIFF (PhotoCraft #7300)
 std::vector<Guide> resourceGuides(std::span<const uint8_t> resources);
+// L'échelle de mesure de ces ressources, celle par défaut sans bloc lisible ; et le bloc qui la porte
+MeasurementScale resourceScale(std::span<const uint8_t> resources);
+std::vector<uint8_t> scaleResource(const MeasurementScale& scale);
 // La densité de leur bloc ResolutionInfo (1005)
 Density resourceDensity(std::span<const uint8_t> resources);
 // Le document porte-t-il des objets dynamiques emboîtés au-delà de ce qu'un PSD convertit (8 niveaux) ? Le contenu

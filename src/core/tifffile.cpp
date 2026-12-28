@@ -475,7 +475,11 @@ bool readTiff(const FileSource& file, const TiffTaker& taker, FlatImage& out, st
     if (res > 0 && std::isfinite(res) && (resUnit == 2 || resUnit == 3)) out.dpi = resUnit == 3 ? res * 2.54 : res;
     if (const double unit = resUnit == 3 ? 2.54 : 1; out.dpi > 0 && r.tags.count(283))
         if (auto note = unequalResolution(res * unit, r.value(283) * unit)) out.warnings.push_back(std::move(*note));
-    if (const auto it = r.tags.find(34377); it != r.tags.end() && typeSize(it->second.type) == 1) out.guides = resourceGuides(r.bytes(it->second));
+    if (const auto it = r.tags.find(34377); it != r.tags.end() && typeSize(it->second.type) == 1) {
+        const auto resources = r.bytes(it->second);
+        out.guides = resourceGuides(resources);
+        out.scale = resourceScale(resources);
+    }
     const auto orientation = static_cast<int>(r.value(274, 1));
     // Orientations EXIF : un miroir, puis à partir de 5 l'échange des lignes et des colonnes
     constexpr std::array<int, 9> kMirror{1, 1, 2, 3, 4, 1, 4, 3, 2};
@@ -746,6 +750,7 @@ bool openTiff(const FileSource& file, Document& doc, const std::string& backgrou
     }
     doc = reader->finish(background, layer);
     doc.guides = std::move(head.guides);
+    doc.scale = std::move(head.scale);
     warnings = std::move(head.warnings);
     if (layers) *layers = std::move(pile);
     return true;
@@ -1018,6 +1023,10 @@ uint64_t appendTiffImage(SinkWriter& out, TiffForm& form, const FlatBands& sourc
     }
     if (!reduced && !image->xmp.empty()) tags.push_back({700, 1, static_cast<uint32_t>(image->xmp.size()), {image->xmp.begin(), image->xmp.end()}});
     if (layers && !layers->resources.empty()) tags.push_back({34377, 1, static_cast<uint32_t>(layers->resources.size()), std::move(layers->resources)});
+    else if (!reduced && !layers && !image->scale.isDefault()) {
+        auto resource = scaleResource(image->scale); // un TIFF aplati garde l'échelle de mesure (PhotoCraft #17416)
+        tags.push_back({34377, 1, static_cast<uint32_t>(resource.size()), std::move(resource)});
+    }
     if (!image->icc.empty()) tags.push_back({34675, 7, static_cast<uint32_t>(image->icc.size()), image->icc});
     if (layers && (layers->write || !layers->layers.empty())) tags.push_back({37724, 7, static_cast<uint32_t>(layers->layers.size()), std::move(layers->layers)});
     std::ranges::stable_sort(tags, {}, &Tag::id);

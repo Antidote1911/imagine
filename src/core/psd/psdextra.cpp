@@ -1694,6 +1694,24 @@ std::vector<img::Guide> img::resourceGuides(std::span<const uint8_t> resources)
     return guides ? psd::parseGuides(*guides) : std::vector<Guide>{};
 }
 
+img::MeasurementScale img::resourceScale(std::span<const uint8_t> resources)
+{
+    const auto scale = resourceOf(resources, psd::kScale);
+    return scale ? psd::parseScale(*scale).value_or(MeasurementScale{}) : MeasurementScale{};
+}
+
+std::vector<uint8_t> img::scaleResource(const MeasurementScale& scale)
+{
+    const psd::Bytes data = psd::writeScale(scale); // en nombre pair
+    psd::Writer w;
+    w.tag("8BIM");
+    w.u16(psd::kScale);
+    w.u16(0); // sans nom
+    w.u32(static_cast<uint32_t>(data.size()));
+    w.bytes(data);
+    return std::move(w.out);
+}
+
 img::Density img::resourceDensity(std::span<const uint8_t> resources)
 {
     const auto info = resourceOf(resources, 1005);

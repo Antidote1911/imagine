@@ -80,6 +80,7 @@ FlatImage FlatImage::described() const
     out.alpha = alpha;
     out.icc = icc;
     out.dpi = dpi;
+    out.scale = scale;
     out.table = table;
     out.indices = indices;
     for (const Extra& e : extras) out.extras.push_back({e.name, {}});

@@ -960,6 +960,7 @@ bool writeTo(const img::FileSink& to, const img::Document& doc, const QString& s
                 (!img::supportsTiffJpeg(doc.color.format, doc.width()) || options.tiffLayout.planar || head.alpha || !head.extras.empty()))
                 return fail(tr("La compression JPEG du TIFF exige une image entrelacée en gris, RVB ou CMJN 8 bits, sans transparence ni couche supplémentaire, de 65 500 pixels de large au maximum."));
             head.xmp = img::documentXmp(doc);
+            head.scale = doc.scale;
             head.exif.assign(options.exif.begin(), options.exif.end());
             img::TiffLayers layers;
             const bool keep = options.tiffLayers && tiffCanKeepLayers(doc);
