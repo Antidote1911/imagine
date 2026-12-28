@@ -349,7 +349,7 @@ bool CanvasWidget::snapSkips(int layer) const
     // Recadrage en perspective : les plans de travail seuls (PhotoCraft #18087)
     if (tools_->tool == Tool::PerspectiveCrop && !doc.layer(layer).artboard) return true;
     // Tout ce que le glisser déplace : calques choisis ou liés, contenu des groupes
-    if (drag_ == Drag::MoveLayer)
+    if (drag_ == Drag::MoveLayer || drag_ == Drag::Transform)
         for (const int b : session_->movedBlocks())
             if (layer <= b && layer >= doc.subtreeStart(b)) return true;
     if (drag_ == Drag::ShapeBox) return doc.isSelected(layer);

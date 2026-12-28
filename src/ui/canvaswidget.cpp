@@ -7783,9 +7783,22 @@ void CanvasWidget::dragCrop(QPointF docPos, Qt::KeyboardModifiers mods)
         return;
     }
     if (cropPart_ == CropMove) {
+        // Ses bords et son centre s'aimantent, que le cadre bouge ou l'image dessous ; le plus petit écart l'emporte (PhotoCraft #8580)
         const QPointF corner(cropStart_.x0, cropStart_.y0);
-        const QPointF moved = image ? corner - by : corner + by;
-        const QPointF to = (cropStart_.angle == 0 ? near(snapPoint(moved)) : moved) - corner;
+        QPointF moved = image ? corner - by : corner + by;
+        const auto pull = [&](bool vertical) {
+            const double base = vertical ? moved.x() : moved.y(), len = vertical ? cropStart_.width() : cropStart_.height();
+            const double lo = vertical ? moved.y() : moved.x(), hi = lo + (vertical ? cropStart_.height() : cropStart_.width());
+            std::optional<double> best;
+            for (const double edge : {base, base + len, base + len / 2}) // à distance égale, un bord l'emporte sur le centre
+                if (const auto t = snapValue(edge, vertical, SnapAll, {{lo, hi}}); t && (!best || std::abs(*t - edge) < std::abs(*best))) best = *t - edge;
+            return best.value_or(0);
+        };
+        if (cropStart_.angle == 0) {
+            const QPointF pulled(pull(true), pull(false));
+            moved = near(moved + pulled);
+        }
+        const QPointF to = moved - corner;
         next = cropStart_.moved(to.x(), to.y());
         whole = false;
     } else if (cropPart_ == CropNew) {
@@ -8863,6 +8876,14 @@ void CanvasWidget::dragTransform(QPointF mouse, Qt::KeyboardModifiers mods)
                 }
             } else {
                 q[k] += d;
+                // Torsion : le coin seul se pose sur les repères ; Ctrl en transformation libre, sur toutes les cibles (PhotoCraft #3928)
+                const bool named = transformMode_ == TransformMode::Distort;
+                if (named != ctrl && transformMode_ != TransformMode::Skew) {
+                    const int kinds = named ? SnapGuides : SnapAll;
+                    const QPointF at = q[k];
+                    if (const auto x = snapValue(at.x(), true, kinds, {{at.y(), at.y()}})) q[k].setX(*x);
+                    if (const auto y = snapValue(at.y(), false, kinds, {{at.x(), at.x()}})) q[k].setY(*y);
+                }
             }
         } else {
             // Milieu d'un côté : ses deux coins se déplacent ensemble
@@ -10252,6 +10273,7 @@ void CanvasWidget::mousePressEvent(QMouseEvent* e)
         return;
     }
     if (e->button() == Qt::RightButton && e->modifiers() == Qt::NoModifier && gradientDrawRight()) return; // #18703
+    clickStamp_ = e->timestamp();
     pointerPress(unrotate(e->position()), 1.0, e->button(), e->modifiers(), false);
 }
 
@@ -10273,7 +10295,6 @@ void CanvasWidget::contextMenuEvent(QContextMenuEvent* e)
         e->accept();
         return;
     }
-    clickStamp_ = e->timestamp();
     if (e->reason() == QContextMenuEvent::Mouse && rightTaken_) { // l'appui a réglé la forme ou choisi une couleur
         e->accept();
         return;
@@ -10314,6 +10335,7 @@ void CanvasWidget::mouseMoveEvent(QMouseEvent* e)
 
 void CanvasWidget::mouseDoubleClickEvent(QMouseEvent* e)
 {
+    clickStamp_ = e->timestamp();
     if (!doubleClick(unrotate(e->position()), e->button(), e->modifiers())) mousePressEvent(e);
 }
 
@@ -10335,7 +10357,6 @@ bool CanvasWidget::doubleClick(QPointF pos, Qt::MouseButton button, Qt::Keyboard
     if (button == Qt::LeftButton && tools_->tool == Tool::Gradient && mods == Qt::NoModifier && liveDoubleClick(pos)) return true;
     // Outil Déplacement : un double-clic sur un texte le reprend en saisie, comme dans Photoshop
     if (button == Qt::LeftButton && tools_->tool == Tool::Move && !isTransforming()) {
-    clickStamp_ = e->timestamp();
         const QPointF d = toDoc(pos);
         if (const int i = textLayerAt(d); i >= 0) {
             drag_ = Drag::None;
@@ -11078,7 +11099,7 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
         default: break;
         }
     }
-    if ((drag_ == Drag::Marquee || drag_ == Drag::MoveLayer || drag_ == Drag::MoveSelected || drag_ == Drag::Gradient || drag_ == Drag::Artboard || (drag_ == Drag::Patch && e->key() == Qt::Key_Shift)) && (e->key() == Qt::Key_Shift || e->key() == Qt::Key_Alt)) {
+    if ((drag_ == Drag::Marquee || drag_ == Drag::MoveOutline || drag_ == Drag::MoveLayer || drag_ == Drag::MoveSelected || drag_ == Drag::Gradient || drag_ == Drag::Artboard || (drag_ == Drag::Patch && e->key() == Qt::Key_Shift)) && (e->key() == Qt::Key_Shift || e->key() == Qt::Key_Alt)) {
         // La contrainte change sans attendre le prochain mouvement de la souris
         pointerMove(lastPos_, 1.0, e->modifiers() | (e->key() == Qt::Key_Shift ? Qt::ShiftModifier : Qt::AltModifier));
         return;
@@ -11186,7 +11207,7 @@ void CanvasWidget::keyReleaseEvent(QKeyEvent* e)
         holdSpace(nullptr);
         return;
     }
-    if ((drag_ == Drag::Marquee || drag_ == Drag::MoveLayer || drag_ == Drag::MoveSelected || drag_ == Drag::Gradient || drag_ == Drag::Artboard || (drag_ == Drag::Patch && e->key() == Qt::Key_Shift)) && (e->key() == Qt::Key_Shift || e->key() == Qt::Key_Alt)) {
+    if ((drag_ == Drag::Marquee || drag_ == Drag::MoveOutline || drag_ == Drag::MoveLayer || drag_ == Drag::MoveSelected || drag_ == Drag::Gradient || drag_ == Drag::Artboard || (drag_ == Drag::Patch && e->key() == Qt::Key_Shift)) && (e->key() == Qt::Key_Shift || e->key() == Qt::Key_Alt)) {
         pointerMove(lastPos_, 1.0, e->modifiers() & ~(e->key() == Qt::Key_Shift ? Qt::ShiftModifier : Qt::AltModifier));
         return;
     }
@@ -12939,9 +12960,16 @@ void CanvasWidget::pathDrag(QPointF docPos, Qt::KeyboardModifiers mods)
             if (ml > 1e-9) other = {k.anchor.x - dx / ml * l, k.anchor.y - dy / ml * l};
         }
     } else {
+        // Maj, à l'appui ou en route : la course des ancrages reste sur le multiple de 45° le plus proche (PhotoCraft #5475)
+        const bool locked = pathGrab_.part == 0 && tools_->tool != Tool::CurvaturePen && (mods & Qt::ShiftModifier);
+        if (locked && !delta.isNull()) {
+            const double a = std::round(std::atan2(delta.y(), delta.x()) / (M_PI / 4)) * (M_PI / 4);
+            const QPointF along(std::cos(a), std::sin(a));
+            delta = along * QPointF::dotProduct(delta, along);
+        }
         // L'ancrage saisi avec la Sélection directe se pose sur les repères et la grille, pas sur les calques ni les bords du
         // document (PhotoCraft #19821)
-        if (pathGrab_.part == 0 && tools_->tool == Tool::DirectSelection && !(mods & Qt::ControlModifier) &&
+        if (pathGrab_.part == 0 && !locked && tools_->tool == Tool::DirectSelection && !(mods & Qt::ControlModifier) &&
             pathGrab_.sub < static_cast<int>(pathStart_.subpaths.size()) &&
             pathGrab_.knot < static_cast<int>(pathStart_.subpaths[static_cast<size_t>(pathGrab_.sub)].knots.size())) {
             const img::PathPoint from = pathStart_.subpaths[static_cast<size_t>(pathGrab_.sub)].knots[static_cast<size_t>(pathGrab_.knot)].anchor;

@@ -237,6 +237,71 @@ private slots:
         QCOMPARE(w.tools().tool, Tool::Type);
     }
 
+    // La molette sur la liste de polices fermée passe d'une famille à l'autre (PhotoCraft #3524)
+    void wheelStepsFonts()
+    {
+        MainWindow w;
+        QVERIFY(shown(w));
+        Session* s = w.newDocument(400, 200, true)->session();
+        addText(s);
+        w.setTool(Tool::Type);
+        auto* family = w.findChild<QFontComboBox*>(QStringLiteral("textFamily"));
+        QVERIFY(family);
+        if (family->count() < 3) QSKIP("trois polices au moins");
+        family->setCurrentIndex(0);
+        emit family->activated(0);
+        const auto wheel = [&](int notches) {
+            const QPointF at = family->rect().center();
+            QWheelEvent e(at, family->mapToGlobal(at), {}, {0, notches * 120}, Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+            QApplication::sendEvent(family, &e);
+        };
+        wheel(-1);
+        QCOMPARE(family->currentIndex(), 1);
+        QCOMPARE(QString::fromStdString(s->doc().activeLayer()->text->family), family->itemText(1));
+        wheel(1);
+        wheel(1);
+        QCOMPARE(family->currentIndex(), 0);
+    }
+
+    // Permuter les couleurs recolore les caractères sélectionnés (PhotoCraft #5808) ; Maj pendant le glisser d'un contour le tient
+    // sur un axe, sans attendre la souris (PhotoCraft #6231)
+    void swapColorsAndOutlineAxis()
+    {
+        MainWindow w;
+        QVERIFY(shown(w));
+        CanvasWidget* c = w.newDocument(400, 200, true);
+        Session* s = c->session();
+        w.tools().foreground = Qt::red;
+        w.tools().background = Qt::blue;
+        s->selectMask(img::Mask::rect(400, 200, {50, 50, 60, 60}), QStringLiteral("Sélection"));
+        w.setTool(Tool::RectMarquee);
+        const auto at = [&](double x, double y) { return c->fromDoc({x, y}).toPoint(); };
+        QTest::mousePress(c, Qt::LeftButton, Qt::NoModifier, at(80, 80));
+        QMouseEvent move(QEvent::MouseMove, at(140, 90), c->mapToGlobal(at(140, 90)), Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(c, &move);
+        QVERIFY(std::abs(s->doc().selection().bounds().y - 60) <= 1);
+        QTest::keyPress(c, Qt::Key_Shift);
+        QCOMPARE(s->doc().selection().bounds().y, 50);
+        QTest::keyRelease(c, Qt::Key_Shift);
+        QVERIFY(std::abs(s->doc().selection().bounds().y - 60) <= 1);
+        QTest::mouseRelease(c, Qt::LeftButton, Qt::NoModifier, at(140, 90));
+        s->deselect();
+        addText(s);
+        QVERIFY(c->editTextLayer(s->doc().active()));
+        auto* well = w.findChild<ColorWell*>();
+        QVERIFY(well);
+        const QColor before = w.tools().foreground;
+        for (int y = 0; y < well->height() && w.tools().foreground == before; y += 3)
+            for (int x = well->width() - 1; x > well->width() / 2 && w.tools().foreground == before; x -= 3)
+                if (y < well->height() / 3) QTest::mouseClick(well, Qt::LeftButton, {}, QPoint(x, y));
+        QCOMPARE(w.tools().foreground, QColor(Qt::blue));
+        {
+            const auto& ink = s->doc().activeLayer()->text->color;
+            QVERIFY(ink[2] > 0.95f && ink[0] < 0.05f && ink[1] < 0.05f);
+        }
+        c->commitText();
+    }
+
     // Extras masqués : les poignées de l'outil Déplacement se cachent et ne répondent plus ; leur option reste (PhotoCraft #6699)
     void extrasHideTransformControls()
     {
@@ -325,6 +390,79 @@ private slots:
         when += 5000; // une pause : un point d'insertion
         QCOMPARE(click(at, false), QString());
         c->cancelText();
+    }
+
+    // Maj retient la course d'un point d'ancrage sur 45° (PhotoCraft #5475)
+    void shiftLocksAnchorDrag()
+    {
+        MainWindow w;
+        QVERIFY(shown(w));
+        CanvasWidget* c = w.newDocument(400, 300, true);
+        Session* s = c->session();
+        const int index = s->newPath(QStringLiteral("Tracé"));
+        img::Subpath sub;
+        sub.closed = true;
+        sub.knots = {img::Knot::corner(100, 100), img::Knot::corner(200, 130), img::Knot::corner(150, 220)};
+        s->pathAt(index)->subpaths = {sub};
+        s->pathEdited(QStringLiteral("Triangle"));
+        w.setTool(Tool::DirectSelection);
+        const auto at = [&](double x, double y) { return c->fromDoc({x, y}).toPoint(); };
+        const auto drag = [&](QPoint from, QPoint to, Qt::KeyboardModifiers mods) {
+            QTest::mousePress(c, Qt::LeftButton, Qt::NoModifier, from);
+            QMouseEvent move(QEvent::MouseMove, to, c->mapToGlobal(to), Qt::NoButton, Qt::LeftButton, mods);
+            QApplication::sendEvent(c, &move);
+            QTest::mouseRelease(c, Qt::LeftButton, mods, to);
+        };
+        QTest::mouseClick(c, Qt::LeftButton, Qt::NoModifier, at(100, 100)); // le tracé montre ses points
+        const auto anchor = [&] { return s->pathAt(index)->subpaths[0].knots[0].anchor; };
+        const auto start = anchor();
+        drag(at(100, 100), at(160, 112), Qt::ShiftModifier);
+        QVERIFY2(std::abs(anchor().y - start.y) < 1e-6 && anchor().x > start.x + 50, qPrintable(QStringLiteral("%1 %2").arg(anchor().x).arg(anchor().y)));
+    }
+
+    // Le cadre de recadrage, ou l'image qui bouge dessous, s'aimante par ses bords et son centre (PhotoCraft #8580) ; un coin tordu
+    // se pose sur les repères (PhotoCraft #3928)
+    void cropAndDistortSnap()
+    {
+        MainWindow w;
+        QVERIFY(shown(w));
+        CanvasWidget* c = w.newDocument(400, 400, true);
+        Session* s = c->session();
+        s->addLayer();
+        s->doc().activeLayer()->pixels.fillRect({100, 100, 100, 100}, {255, 0, 0, 255});
+        s->notifyPixels(QRect(0, 0, 400, 400));
+        s->setGuides({img::Guide{.vertical = true, .position = 230}, img::Guide{.vertical = false, .position = 90}}, QStringLiteral("Repères"));
+        const auto send = [&](QEvent::Type type, QPointF doc, Qt::KeyboardModifiers mods) {
+            const QPointF p = c->fromDoc(doc);
+            QMouseEvent e(type, p, c->mapToGlobal(p), type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton, type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton, mods);
+            QApplication::sendEvent(c, &e);
+        };
+        const double px = 3 / c->zoom();
+        for (const bool named : {true, false}) {
+            const Qt::KeyboardModifiers mods = named ? Qt::NoModifier : Qt::ControlModifier;
+            QVERIFY(c->beginTransform(named ? CanvasWidget::TransformMode::Distort : CanvasWidget::TransformMode::Free));
+            send(QEvent::MouseButtonPress, {200, 100}, mods);
+            send(QEvent::MouseMove, {230 - px, 90 + px}, mods);
+            QVERIFY(w.tools().transform.quad);
+            QCOMPARE((*w.tools().transform.quad)[1], QPointF(230, 90));
+            QCOMPARE((*w.tools().transform.quad)[0], QPointF(100, 100));
+            send(QEvent::MouseButtonRelease, {230 - px, 90 + px}, mods);
+            c->cancelTransform();
+        }
+        w.setTool(Tool::Crop);
+        w.tools().crop.classic = true;
+        const auto drag = [&](QPointF from, QPointF to) {
+            send(QEvent::MouseButtonPress, from, Qt::NoModifier);
+            send(QEvent::MouseMove, to, Qt::NoModifier);
+        };
+        drag({400, 400}, {120, 60});
+        send(QEvent::MouseButtonRelease, {120, 60}, Qt::NoModifier);
+        QCOMPARE(c->cropRect(), QRect(0, 0, 120, 60));
+        drag({60, 30}, {170 - px, 30}); // le bord droit près du repère à 230
+        QCOMPARE(c->cropRect(), QRect(110, 0, 120, 60));
+        send(QEvent::MouseMove, {230 - px, 30}, Qt::NoModifier); // le centre
+        QCOMPARE(c->cropRect(), QRect(170, 0, 120, 60));
+        send(QEvent::MouseButtonRelease, {230 - px, 30}, Qt::NoModifier);
     }
 
     // Les boîtes des repères prennent des longueurs avec unité et des pourcentages (PhotoCraft #6082, #8719)
