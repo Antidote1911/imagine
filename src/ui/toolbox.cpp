@@ -175,13 +175,23 @@ ToolBox::ToolBox(ToolState* tools, QWidget* parent) : QToolBar(tr("Outils"), par
     // « … » : Modifier la barre d'outils, puis les outils supplémentaires
     extras_ = new QToolButton(groupsBox_);
     extras_->setObjectName(QStringLiteral("toolbarExtras"));
-    extras_->setIcon(icons::get(QStringLiteral("ellipsis")));
-    extras_->setToolTip(tr("Modifier la barre d'outils"));
     extras_->setAutoRaise(true);
     extras_->setFixedSize(32, 28);
-    extras_->setPopupMode(QToolButton::InstantPopup);
     extras_->setStyleSheet(QStringLiteral("QToolButton::menu-indicator { image: none; }"));
+    extras_->setIconSize(iconSize());
     extras_->setMenu(new QMenu(extras_));
+    // Un clic prend le dernier outil supplémentaire employé, sinon le premier ; le clic droit ouvre aussi la liste ; sans outil
+    // supplémentaire, le clic ouvre Modifier la barre d'outils (PhotoCraft #14620)
+    extras_->setPopupMode(QToolButton::DelayedPopup);
+    connect(extras_, &QToolButton::clicked, this, [this] {
+        if (layout_.extras.empty()) emit customizeRequested();
+        else takeExtra();
+    });
+    extras_->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(extras_, &QToolButton::customContextMenuRequested, this, [this] {
+        if (!layout_.extras.empty()) takeExtra();
+        extras_->showMenu();
+    });
     extras_->installEventFilter(this);
     flyout_ = new ToolFlyout(this);
     new CornerMark(extras_, !groupsOnHover_);
@@ -308,7 +318,15 @@ void ToolBox::rebuild()
             emit toolClicked(groups_[index].current);
             if (button && button->menu()) button->showMenu();
         });
-        connect(button, &QToolButton::clicked, this, [this, index] { emit toolClicked(groups_[index].current); });
+        connect(button, &QToolButton::clicked, this, [this, index] {
+            // Alt + clic : l'outil suivant de la case, en boucle (PhotoCraft #10301)
+            const Group& g = groups_[index];
+            Tool next = g.current;
+            if (std::exchange(altClick_, false))
+                for (size_t n = 0, i = static_cast<size_t>(std::ranges::find(g.tools, next) - g.tools.begin()); n < g.tools.size(); ++n)
+                    if (next = g.tools[(i + n + 1) % g.tools.size()]; toolInfo(next).done) break;
+            emit toolClicked(next);
+        });
         button->installEventFilter(this);
         showGroupTool(groups_[index], groups_[index].current);
         if (QMenu* menu = button->menu()) {
@@ -331,7 +349,9 @@ void ToolBox::rebuild()
         menu->addSection(tr("Outils supplémentaires"));
         for (Tool t : layout_.extras) {
             const ToolInfo& info = toolInfo(t);
-            QAction* a = menu->addAction(icons::get(QLatin1String(info.icon)), toolName(t));
+            QString text = toolName(t);
+            if (const auto keys = toolBindings(t); !keys.isEmpty()) text += u'\t' + keys.join(QStringLiteral(" · "));
+            QAction* a = menu->addAction(icons::get(QLatin1String(info.icon)), text);
             a->setEnabled(info.done);
             connect(a, &QAction::triggered, this, [this, t] { emit toolClicked(t); });
         }
@@ -438,7 +458,10 @@ bool ToolBox::eventFilter(QObject* watched, QEvent* event)
     if (watched == groupsBox_ && event->type() == QEvent::Resize &&
         static_cast<QResizeEvent*>(event)->oldSize().height() != groupsBox_->height())
         arrange();
-    if (event->type() == QEvent::MouseButtonDblClick && static_cast<QMouseEvent*>(event)->button() == Qt::LeftButton) {
+    // Le second de deux clics rapides avec Alt passe aussi à l'outil suivant : ce n'est pas un double-clic
+    if (event->type() == QEvent::MouseButtonPress || event->type() == QEvent::MouseButtonRelease || event->type() == QEvent::MouseButtonDblClick)
+        altClick_ = static_cast<QMouseEvent*>(event)->modifiers() == Qt::AltModifier;
+    if (event->type() == QEvent::MouseButtonDblClick && !altClick_ && static_cast<QMouseEvent*>(event)->button() == Qt::LeftButton) {
         if (watched == quickMask_) {
             emit quickMaskDoubleClicked();
             return true;
@@ -491,7 +514,7 @@ QToolButton* ToolBox::buttonOf(Tool tool, bool& front) const
             return g.button;
         }
     if (std::ranges::find(layout_.extras, tool) != layout_.extras.end()) {
-        front = false;
+        front = tools_->tool == tool;
         return extras_;
     }
     return nullptr;
@@ -506,6 +529,39 @@ void ToolBox::setCurrent(Tool tool)
         showGroupTool(g, tool);
         g.button->setChecked(true);
     }
+    // « … » montre l'outil supplémentaire en main, enfoncé ; aucune autre case ne l'est
+    const bool extra = std::ranges::find(layout_.extras, tool) != layout_.extras.end();
+    extras_->setCheckable(extra);
+    extras_->setChecked(extra);
+    extras_->setIcon(icons::get(extra ? QLatin1String(toolInfo(tool).icon) : QLatin1String("ellipsis")));
+    extras_->setToolTip(extra ? toolTip(tool) : tr("Modifier la barre d'outils"));
+    if (extra)
+        if (QAbstractButton* on = groupButtons_->checkedButton()) {
+            groupButtons_->setExclusive(false);
+            on->setChecked(false);
+            groupButtons_->setExclusive(true);
+        }
+}
+
+void ToolBox::takeExtra()
+{
+    const auto extra = [this](Tool t) { return toolInfo(t).done && std::ranges::find(layout_.extras, t) != layout_.extras.end(); };
+    auto t = std::ranges::find_if(recent_, extra);
+    if (t == recent_.end()) {
+        t = std::ranges::find_if(layout_.extras, extra);
+        if (t == layout_.extras.end()) return;
+    }
+    emit toolClicked(*t);
+    extras_->setChecked(extras_->isCheckable()); // un second clic ne le relève pas
+}
+
+void ToolBox::setRecentTools(const std::vector<Tool>& recent)
+{
+    recent_ = recent;
+    for (Group& g : groups_)
+        if (const auto t = std::ranges::find_if(recent_, [&](Tool r) { return toolInfo(r).done && std::ranges::find(g.tools, r) != g.tools.end(); }); t != recent_.end())
+            showGroupTool(g, *t);
+    setCurrent(tools_->tool);
 }
 
 void ToolBox::showDefaults()

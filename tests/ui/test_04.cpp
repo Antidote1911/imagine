@@ -7632,7 +7632,7 @@ private slots:
         // Le bouton « … » : Modifier la barre d'outils…, puis les outils supplémentaires
         QStringList entries;
         for (QAction* a : w.toolBox()->extrasButton()->menu()->actions())
-            if (!a->isSeparator()) entries << a->text();
+            if (!a->isSeparator()) entries << a->text().section(QLatin1Char('\t'), 0, 0); // la lettre suit le nom
         QCOMPARE(entries, (QStringList{QStringLiteral("Modifier la barre d'outils…"), toolName(Tool::Frame)}));
         // Enregistrée : une nouvelle fenêtre la reprend
         {

@@ -291,6 +291,12 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
     legacyUndo_ = QSettings().value(QStringLiteral("prefs/useLegacyUndoShortcuts")).toBool();
     if (keepToolSettings) loadToolSettings(QSettings(), tools_); // réglages des outils du lancement précédent
     createBars();
+    if (keepToolSettings) { // chaque case de la barre et chaque lettre retrouvent leur dernier outil (PhotoCraft #3569)
+        std::vector<Tool> recent;
+        for (const QVariant& v : QSettings().value(QStringLiteral("tools/recentTools")).toList())
+            if (const int t = v.toInt(); t >= 0 && t <= static_cast<int>(Tool::OutlineFill)) recent.push_back(static_cast<Tool>(t));
+        toolBox_->setRecentTools(recent);
+    }
     createDocks();
     createMenus();
     QAction* quick = commands_[QStringLiteral("select.editInQuickMaskMode")];
@@ -2444,7 +2450,12 @@ void MainWindow::closeEvent(QCloseEvent* e)
     settings.setValue(QStringLiteral("window/docks"), dm_->saveState());
     settings.setValue(QStringLiteral("window/icons"), panelIcons_->shown());
     settings.setValue(QStringLiteral("window/iconColumns"), captureIconColumns());
-    if (keepToolSettings) saveToolSettings(settings, tools_);
+    if (keepToolSettings) {
+        saveToolSettings(settings, tools_);
+        QVariantList recent;
+        for (Tool t : toolBox_->recentTools()) recent << static_cast<int>(t);
+        settings.setValue(QStringLiteral("tools/recentTools"), recent);
+    }
     settings.sync();
     if (prefs_.resetOnQuit) resetSavedSettings(); // « Réinitialiser les préférences à la fermeture »
     e->accept();

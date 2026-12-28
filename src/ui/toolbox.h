@@ -39,6 +39,9 @@ public:
     explicit ToolBox(ToolState* tools, QWidget* parent = nullptr);
 
     void setCurrent(Tool tool);
+    // Les outils employés, le dernier devant : gardés d'un lancement à l'autre (PhotoCraft #3569)
+    const std::vector<Tool>& recentTools() const { return recent_; }
+    void setRecentTools(const std::vector<Tool>& recent);
     void showDefaults(); // Réinitialiser tous les outils : chaque case remontre le premier outil de son groupe (PhotoCraft #18193)
     // Raccourci clavier : prend le dernier outil employé parmi ceux de cette lettre ; avec cycle = true (Maj + lettre),
     // ou s'il est déjà actif quand Maj n'est pas exigée (préférence), passe au suivant. Quand les raccourcis des outils
@@ -87,6 +90,7 @@ private:
         QToolButton* button;
         QWidget* divider = nullptr;
     };
+    void takeExtra(); // le dernier outil supplémentaire employé, sinon le premier
     void showGroupTool(Group& g, Tool tool);
     void rebuild();
     void arrange();
@@ -105,7 +109,7 @@ private:
     ColorWell* well_;
     QToolButton* quickMask_ = nullptr;
     ToolFlyout* flyout_;
-    bool groupsOnHover_ = true;
+    bool groupsOnHover_ = true, altClick_ = false;
     QTimer* cardTimer_ = nullptr;
     QPointer<QToolButton> cardButton_;
 };
