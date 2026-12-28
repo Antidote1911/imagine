@@ -653,6 +653,7 @@ std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vec
     // Arbre des menus ; une commande présente dans deux menus n'apparaît qu'une fois
     QHash<QString, QTreeWidgetItem*> menus;
     QHash<QString, QTreeWidgetItem*> items; // par identifiant
+    QList<QTreeWidgetItem*> otherKeys;
     for (int i = 0; i < static_cast<int>(entries.size()); ++i) {
         const ShortcutEntry& e = entries[static_cast<size_t>(i)];
         if (items.contains(e.id)) continue;
@@ -663,6 +664,8 @@ std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vec
             item->setData(0, kEntryRole, i);
             item->setFlags(item->flags() | Qt::ItemIsEditable);
             item->setHidden(true);
+            if (e.tool >= 0) item->setIcon(0, icons::get(QLatin1String(toolInfo(static_cast<Tool>(e.tool)).icon)));
+            else otherKeys << item;
             items.insert(e.id, item);
             continue;
         }
@@ -681,6 +684,13 @@ std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vec
         item->setData(0, kEntryRole, i);
         item->setFlags(item->flags() | Qt::ItemIsEditable);
         items.insert(e.id, item);
+    }
+
+    // Outils : ceux de la barre dans son ordre d'origine, puis les autres touches (PhotoCraft #25168)
+    for (QTreeWidgetItem* item : std::as_const(otherKeys)) {
+        tree->takeTopLevelItem(tree->indexOfTopLevelItem(item));
+        tree->addTopLevelItem(item);
+        item->setHidden(true);
     }
 
     // Les panneaux dans l'ordre alphabétique (PhotoCraft)

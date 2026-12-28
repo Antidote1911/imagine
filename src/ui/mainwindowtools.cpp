@@ -1481,6 +1481,8 @@ void MainWindow::definePattern()
     pattern->name = name->text().trimmed().toStdString();
     tools_.pattern = *pattern;
     PatternLibrary::instance().add(std::move(*pattern));
+    if (const auto& groups = PatternLibrary::instance().groups(); !groups.empty() && !groups.back().items.empty() && groups.back().items.back().name == tools_.pattern.name)
+        tools_.pattern.id = groups.back().items.back().id; // pour le retrouver au prochain démarrage
     optionsBar_->refresh();
 }
 

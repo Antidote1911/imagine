@@ -72,7 +72,10 @@ signals:
     void quickMaskDoubleClicked();
     void screenModeClicked(bool back);
     void screenModeChosen(int mode); // dans le volet du bouton
-    void toolDoubleClicked(Tool tool); // double-clic sur un outil (Zoom : 100 %, Main : taille écran)
+    void toolDoubleClicked(Tool tool); // double-clic sur un outil (Zoom : 100 %, Main : taille écran, Rotation de l'affichage : 0°)
+
+public:
+    void showOneColumn(); // Réinitialiser un espace de travail intégré
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;

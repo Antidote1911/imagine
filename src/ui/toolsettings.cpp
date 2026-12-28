@@ -2,6 +2,7 @@
 
 #include "toolcolor.h"
 #include "toolstate.h"
+#include "patternpicker.h"
 #include "core/filllayer.h"
 
 #include <QByteArray>
@@ -677,6 +678,7 @@ void saveToolSettings(QSettings& settings, const ToolState& t)
     settings.setValue(QStringLiteral("mixerBrush"), brushToMap(t.mixerBrush));
     settings.setValue(QStringLiteral("outlineFill"), outlineToMap(t.outlineFill));
     settings.setValue(QStringLiteral("bucketTolerance"), t.bucket.tolerance);
+    settings.setValue(QStringLiteral("pattern"), QString::fromStdString(t.pattern.id));
     settings.setValue(QStringLiteral("bucketContiguous"), t.bucket.contiguous);
     settings.setValue(QStringLiteral("bucketAntialias"), t.bucket.antialias);
     settings.setValue(QStringLiteral("wandTolerance"), t.wand.tolerance);
@@ -773,6 +775,11 @@ void loadToolSettings(const QSettings& settings, ToolState& t)
     brush("mixerBrush", t.mixerBrush, {.size = 30, .hardness = 1});
     outlineFromMap(value("outlineFill").toMap(), t.outlineFill);
     t.bucket.tolerance = std::clamp(value("bucketTolerance").toInt(), 0, 255);
+    // Le motif choisi, s'il est encore dans la bibliothèque (PhotoCraft #17753)
+    if (const std::string id = value("pattern").toString().toStdString(); !id.empty())
+        for (const img::PatternGroup& group : PatternLibrary::instance().groups())
+            for (const img::Pattern& p : group.items)
+                if (p.id == id) t.pattern = p;
     t.bucket.contiguous = value("bucketContiguous").toBool();
     t.bucket.antialias = value("bucketAntialias").toBool();
     t.wand.tolerance = std::clamp(value("wandTolerance").toInt(), 0, 255);

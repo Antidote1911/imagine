@@ -976,10 +976,11 @@ void MainWindow::createBars()
     connect(optionsBar_, &OptionsBar::fillScreenRequested, this, [this] {
         if (CanvasWidget* c = currentCanvas()) fitOnScreen(c, true);
     });
-    // Double-clic sur l'outil Zoom : 100 % ; sur la Main : taille écran (Photoshop)
+    // Double-clic sur l'outil Zoom : 100 % ; sur la Main : taille écran (Photoshop) ; sur la Rotation : la vue droite (PhotoCraft #18744)
     connect(toolBox_, &ToolBox::toolDoubleClicked, this, [this](Tool t) {
         if (t == Tool::Zoom) commands_[QStringLiteral("view.actualPixels")]->trigger();
         else if (t == Tool::Hand) commands_[QStringLiteral("view.fitOnScreen")]->trigger();
+        else if (t == Tool::RotateView) emit optionsBar_->viewAngleRequested(0);
     });
 
     // Raccourcis des outils : la lettre prend l'outil du groupe, Maj + lettre passe au suivant.
@@ -1343,7 +1344,6 @@ void MainWindow::createDocks()
         else optionsBar_->refresh();
         brushChanged();
     });
-    connect(optionsBar_, &OptionsBar::symmetryRequested, this, [this](int mode) { chooseSymmetry(mode); });
     // Une forme récente revient avec sa taille et son outil (PhotoCraft #25077)
     connect(optionsBar_, &OptionsBar::recentBrushChosen, this, [this](int i) {
         if (i < 0 || i >= static_cast<int>(tools_.recentBrushes.size())) return;
@@ -1359,6 +1359,7 @@ void MainWindow::createDocks()
         else optionsBar_->refresh();
         brushChanged();
     });
+    connect(optionsBar_, &OptionsBar::symmetryRequested, this, [this](int mode) { chooseSymmetry(mode); });
     connect(optionsBar_, &OptionsBar::lastSymmetryRequested, this, &MainWindow::restoreLastSymmetry);
     connect(optionsBar_, &OptionsBar::pathSymmetryRequested, this, [this] { pathAction(PathsPanel::Action::Symmetry, false); });
     connect(optionsBar_, &OptionsBar::transformSymmetryRequested, this, &MainWindow::transformSymmetry);
@@ -2094,6 +2095,7 @@ void MainWindow::resetWorkspace()
     s.setValue(QStringLiteral("workspace/modified"), modified);
     applyWorkspace(workspace_);
     if (const auto own = ownToolbar(workspace_)) setToolbarLayout(*own);
+    if (!workspace_.startsWith(QLatin1String("custom:"))) toolBox_->showOneColumn(); // PhotoCraft #13045
 }
 
 QStringList MainWindow::customWorkspaces() const { return QSettings().value(QStringLiteral("workspace/custom")).toStringList(); }

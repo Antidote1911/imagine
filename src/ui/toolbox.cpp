@@ -29,6 +29,11 @@ ToolbarLayout ToolbarLayout::defaults()
     return l;
 }
 
+void ToolBox::showOneColumn()
+{
+    if (preferredColumns_ == 2) columnsButton_->click();
+}
+
 ToolbarLayout ToolbarLayout::load()
 {
     const QSettings s;
