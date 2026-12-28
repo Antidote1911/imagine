@@ -1445,6 +1445,8 @@ void MainWindow::createDocks()
     auto* patterns = new PatternPicker;
     patterns->setObjectName(QStringLiteral("patternsPanel"));
     patterns->enableLibraryActions();
+    patterns->offerNew([this] { return commands_.value(QStringLiteral("edit.definePattern"))->isEnabled(); });
+    connect(patterns, &PatternPicker::newRequested, this, [this, patterns] { definePattern(patterns->selectedId()); });
     auto* patternsView = new PresetPanel(patterns);
     panelRows_.insert(QStringLiteral("patterns"), [patternsView](QMenu& menu) { patternsView->fillMenu(menu); });
     connect(&PatternLibrary::instance(), &PatternLibrary::storageError, this, [this](const QString& text) { statusBar()->showMessage(text, 8000); });

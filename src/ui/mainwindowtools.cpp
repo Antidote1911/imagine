@@ -1574,7 +1574,7 @@ void MainWindow::createToolPreset()
 
 // Edition › Utiliser comme motif : la zone de la sélection rectangulaire (sinon toute l'image), fusionnée ; la
 // boîte « Nom du motif » propose le nom du document, comme Photoshop
-void MainWindow::definePattern()
+void MainWindow::definePattern(const std::string& after)
 {
     Session* s = currentSession();
     if (!s) return;
@@ -1616,9 +1616,7 @@ void MainWindow::definePattern()
     }
     pattern->name = name->text().trimmed().toStdString();
     tools_.pattern = *pattern;
-    PatternLibrary::instance().add(std::move(*pattern));
-    if (const auto& groups = PatternLibrary::instance().groups(); !groups.empty() && !groups.back().items.empty() && groups.back().items.back().name == tools_.pattern.name)
-        tools_.pattern.id = groups.back().items.back().id; // pour le retrouver au prochain démarrage
+    tools_.pattern.id = PatternLibrary::instance().add(std::move(*pattern), after); // pour le retrouver au prochain démarrage
     optionsBar_->refresh();
 }
 

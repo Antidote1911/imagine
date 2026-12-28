@@ -610,7 +610,7 @@ public:
     // des réglages de Photoshop)
     static inline bool keepToolSettings = true;
     void renameLayersDialog(Session& s);
-    void definePattern();
+    void definePattern(const std::string& after = {}); // après ce motif de la bibliothèque
     void defineBrushPreset();
     QString importBrushImage(const QString& path); // le message d'erreur, vide si la forme est là
     void takeNewBrush(img::BrushPreset preset);    // l'ajoute à la bibliothèque et la choisit

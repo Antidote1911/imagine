@@ -169,14 +169,23 @@ const img::Pattern* PatternLibrary::find(const std::string& name) const
     return nullptr;
 }
 
-void PatternLibrary::add(img::Pattern pattern)
+std::string PatternLibrary::add(img::Pattern pattern, const std::string& after)
 {
-    if (!pattern.valid()) return;
-    pattern.id = QUuid::createUuid().toString(QUuid::WithoutBraces).toStdString();
+    if (!pattern.valid()) return {};
+    const std::string id = pattern.id = QUuid::createUuid().toString(QUuid::WithoutBraces).toStdString();
+    // Après le motif choisi dans le panneau (PhotoCraft #31578)
+    if (!after.empty())
+        for (img::PatternGroup& g : groups_)
+            if (const auto at = std::ranges::find(g.items, after, &img::Pattern::id); at != g.items.end()) {
+                g.items.insert(at + 1, std::move(pattern));
+                emit changed();
+                return id;
+            }
     const std::string mine = tr("Mes motifs").toStdString();
     if (groups_.empty() || groups_.back().name != mine) groups_.push_back({mine, {}});
     groups_.back().items.push_back(std::move(pattern));
     emit changed();
+    return id;
 }
 
 QStringList PatternLibrary::names() const

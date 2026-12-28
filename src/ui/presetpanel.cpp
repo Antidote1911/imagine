@@ -55,6 +55,11 @@ public:
             if (item->icon(0).isNull()) item->setExpanded(!item->isExpanded());
             else emit list_->itemClicked(item, 0);
         });
+        // Un nom modifiable sur place (dégradés) s'ouvre par setEditTriggers ; un motif se renomme par sa liste
+        connect(this, &QAbstractItemView::doubleClicked, this, [this](const QModelIndex& idx) {
+            auto* item = list_->itemFromIndex(idx);
+            if (item && !item->icon(0).isNull() && !(item->flags() & Qt::ItemIsEditable)) emit list_->itemDoubleClicked(item, 0);
+        });
     }
 
     void reset() override

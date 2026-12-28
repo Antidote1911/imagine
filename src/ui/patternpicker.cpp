@@ -117,6 +117,12 @@ QList<int> PatternPicker::selectedPatterns() const
     return indices;
 }
 
+std::string PatternPicker::selectedId() const
+{
+    const auto items = selectedItems();
+    return items.size() == 1 ? items.front()->data(0, Qt::UserRole + 1).toByteArray().toStdString() : std::string();
+}
+
 QMimeData* PatternPicker::mimeData(const QList<QTreeWidgetItem*>& items) const
 {
     if (items.isEmpty() || !items.front()->parent()) return nullptr;
@@ -149,6 +155,10 @@ void PatternPicker::enableLibraryActions()
                 group->child(i)->setIcon(0, patternIcon(groups[static_cast<size_t>(g)].items[static_cast<size_t>(i)], size));
         }
     });
+    // Double-clic sur un motif : le renommer ; sur un groupe, l'ouvrir ou le fermer (PhotoCraft)
+    connect(this, &QTreeWidget::itemDoubleClicked, this, [this](QTreeWidgetItem* item) {
+        if (item->parent() && item->isSelected()) renameSelected();
+    }, Qt::QueuedConnection);
     setSelectionMode(QAbstractItemView::ExtendedSelection);
     setDragEnabled(true);
     setDragDropMode(QAbstractItemView::DragOnly);
@@ -167,6 +177,12 @@ void PatternPicker::enableLibraryActions()
 void PatternPicker::fillMenu(QMenu& menu)
 {
     const auto indices = selectedPatterns();
+    if (canDefine_) {
+        auto* create = menu.addAction(tr("Nouveau motif…"), this, &PatternPicker::newRequested);
+        create->setObjectName(QStringLiteral("patternsNew"));
+        create->setEnabled(canDefine_());
+        menu.addSeparator();
+    }
     auto* load = menu.addAction(tr("Importer des motifs…"), this, [this] { PatternLibrary::instance().askImport(this); });
     load->setObjectName(QStringLiteral("patternsImport"));
     auto* save = menu.addAction(tr("Exporter les motifs sélectionnés…"), this, [this] { PatternLibrary::instance().askExport(this, selectedPatterns()); });

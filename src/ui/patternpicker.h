@@ -8,6 +8,8 @@
 #include <QObject>
 #include <QTreeWidget>
 
+#include <functional>
+
 class QMenu;
 class QMimeData;
 
@@ -18,7 +20,8 @@ public:
     static PatternLibrary& instance();
     const std::vector<img::PatternGroup>& groups() const { return groups_; }
     const img::Pattern* find(const std::string& name) const;
-    void add(img::Pattern pattern);
+    // Juste après le motif d'identifiant after, dans son groupe ; sans lui, à la fin de « Mes motifs ». Rend son identifiant
+    std::string add(img::Pattern pattern, const std::string& after = {});
     // Gestionnaire des paramètres prédéfinis : les motifs numérotés dans l'ordre de la liste, groupes à la suite ; un
     // groupe vidé disparaît
     QStringList names() const;
@@ -55,12 +58,15 @@ public:
     void showPattern(const img::Pattern& pattern); // le sélectionne dans la liste, sans rien émettre
     void enableLibraryActions(); // panneau Motifs
     void fillMenu(QMenu& menu);
+    void offerNew(std::function<bool()> enabled) { canDefine_ = std::move(enabled); } // « Nouveau motif… » : Utiliser comme motif
+    std::string selectedId() const; // du seul motif choisi, vide sinon
     // Panneau Motifs : un motif se glisse sur l'image, qui le dépose (CanvasWidget, Session::dropPattern)
     static constexpr const char* kMime = "application/x-imagine-pattern";
     static const img::Pattern* presetFromMime(const QMimeData* data);
 
 signals:
     void chosen(const img::Pattern& pattern);
+    void newRequested();
 
 protected:
     QStringList mimeTypes() const override { return {QLatin1String(kMime)}; }
@@ -69,6 +75,7 @@ protected:
 private:
     bool event(QEvent* e) override;
     bool libraryActions_ = false;
+    std::function<bool()> canDefine_;
     void rebuild();
     QList<int> selectedPatterns() const;
     void renameSelected();
