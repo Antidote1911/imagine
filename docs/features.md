@@ -579,7 +579,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   Imagine remembers your view the next time it starts.
 - In the Styles panel, select one of your styles or groups and press F2, or right-click it and
   choose **Rename…**. Imagine adds a number if the name is already in use.
-- In Layer Style, **Make Default** saves the settings for the current effect across restarts.
+- In Layer Style, **Name** renames the layer; **Make Default** saves the settings for the current effect across restarts.
   **Reset to Default** restores the saved settings for that effect alone.
 - Layer styles: drop shadow, inner shadow, outer and inner glow, bevel and emboss, satin, color, gradient and pattern overlays, stroke; Layer Style dialog with live preview, global light, copy/paste/clear style, scale effects, hide all effects, rasterize style, create layers from the effects; `fx` and the effects list in the Layers panel; Styles panel (presets, New Style, new group, load and save .asl style libraries)
   On hard edges in 8-bit images, each stroke from 1 to 250 px retains its own edge coverage,
@@ -1088,6 +1088,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Select a single layer to use **Dodge**, **Burn** or the **History Brush**. With **Midtones** and
   **Protect Tones** selected, Dodge and Burn follow the exposure setting on individual RGB channels,
   alpha channels and Quick Masks at 8 bits, and on 16-bit grayscale images.
+  In 32-bit RGB, **Dodge** follows the range and exposure; **Protect Tones** makes no difference there.
 - With **Burn**, turn on Airbrush and hold the pointer still to darken an area gradually,
   up to the effect of one pass at 100% exposure.
 
@@ -1415,7 +1416,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   Clear White Is High to invert the texture relief. On a Smart Object, double-click the filter to edit
   the lights again. Save your settings as a preset and choose the color of the ambient light.
 - The first item in the **Filter** menu shows the name of the last filter you applied.
-  Click it or press **Ctrl + Alt + F** to repeat the effect. To edit its settings,
+  Click it or press **Ctrl + Alt + F** to repeat the effect. A type layer is then rasterized
+  in the same history step. To edit its settings,
   open the menu and hold **Alt**. If an ellipsis appears after the name, click
   to reopen the filter with its last confirmed settings. On a Smart Object, clicking
   OK adds a filter. Cancel leaves the previous filter and its settings intact.
@@ -1708,6 +1710,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   one to see its glyph ID. Activating it leaves the text unchanged.
 - **Paste Text Attributes** applies the style of the first character copied in Imagine to your selection.
   If the clipboard contains only plain text, the selection keeps its formatting.
+  The alignment, indents, spacing before and after and hyphenation of its paragraph also go to the
+  paragraphs you selected, or to the one with the insertion point.
 - Glyphs panel: the font's characters by category, each followed by its OpenType alternates, alternates for the selected
   character, recently used glyphs, double-click to insert. Alternates set by Photoshop in a PSD are read and kept
 - Type › OpenType offers ligatures, alternates, swashes, ordinals, fractions, numerals and stylistic sets supported by the font, language and script. A feature is available if any selected text range or layer supports it. The usual options remain available if a range has no language or needs a fallback font.

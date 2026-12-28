@@ -403,7 +403,7 @@ private:
             case A::ColorOverlay: x = defaultEffect(FxKind::ColorOverlay); break;
             case A::GradientOverlay: x = defaultEffect(FxKind::GradientOverlay); break;
             case A::Bevel:
-            case A::Relief: x = defaultEffect(FxKind::BevelEmboss); break;
+            case A::Relief: x = defaultEffect(FxKind::BevelEmboss), x.shadowOpacity = .75f; break;
             }
             x.enabled = true;
             x.blend = blend(e.blend);

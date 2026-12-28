@@ -50,6 +50,7 @@ public:
     bool sharpRect() const;
 
     void invert();
+    Mask hardened() const; // tout ce qui est un peu sélectionné l'est entièrement
     void combine(const Mask& shape, Op op);
     // L'arithmétique des couches (Mémoriser et Récupérer la sélection) : a + b − ab, a (1 − b) et ab entre forces partielles
     void combineScaled(const Mask& shape, Op op);

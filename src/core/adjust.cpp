@@ -1358,12 +1358,13 @@ std::array<float, 3> replaceColorShift(const std::array<float, 3>& from, const s
         if (d < 0) d += 1;
         hue = (d - 0.5f) * 360;
     }
-    // L'inverse du déplacement : vers le haut, il mène vers 1 ; vers le bas, vers 0
+    // Saturation : l'inverse du déplacement, vers le haut il mène vers 1, vers le bas vers 0. Luminosité : la simple différence
+    // des luminosités TSL (PhotoCraft #26051)
     const auto amount = [](float a, float b) {
         if (b >= a) return a >= 1 ? 0.0f : (b - a) / (1 - a) * 100;
         return a <= 0 ? 0.0f : (b / a - 1) * 100;
     };
-    return {std::clamp(hue, -180.0f, 180.0f), std::clamp(amount(fs, ts), -100.0f, 100.0f), std::clamp(amount(fl, tl), -100.0f, 100.0f)};
+    return {std::clamp(hue, -180.0f, 180.0f), std::clamp(amount(fs, ts), -100.0f, 100.0f), std::clamp((tl - fl) * 100, -100.0f, 100.0f)};
 }
 
 namespace {

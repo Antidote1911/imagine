@@ -727,7 +727,7 @@ void MainWindow::createMenus()
                 filtered->setInkFilter(false);
                 updateActions(); // l'état du filtre a rafraîchi les menus quand il était encore permis
             });
-            if (refusesEmptyLayer(id) || (filterTakesText(id) && !prepareTextFilter(id))) {
+            if (refusesEmptyLayer(id) || (filterTakesText(id) && (id != QLatin1String("filter.lastFilter") || editLast) && !prepareTextFilter(id))) {
                 return;
             }
             QElapsedTimer timer;

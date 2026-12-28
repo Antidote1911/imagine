@@ -6490,7 +6490,7 @@ QPointF CanvasWidget::edgeDepth(QPointF screen) const
     return QPointF(axis(screen.x(), view.left(), view.right()), axis(screen.y(), view.top(), view.bottom()));
 }
 
-// Les glissers qui suivent le document ; ni la main, le zoom et la rotation, ni les points, comptages, notes et repères
+// Les glissers qui suivent le document ; ni la main, le zoom sans rectangle et la rotation, ni les points, comptages, notes et repères
 bool CanvasWidget::scrollsAtEdge() const
 {
     switch (drag_) {
@@ -6500,13 +6500,13 @@ bool CanvasWidget::scrollsAtEdge() const
                (cropPart_ < CropMove && (tools_->crop.classic || !tools_->crop.autoCenter));
     case Drag::Pan:
     case Drag::MoveControl:
-    case Drag::Zoom:
     case Drag::Rotate:
     case Drag::Pick:
     case Drag::Sampler:
     case Drag::Count:
     case Drag::Note:
     case Drag::Guide: return false;
+    case Drag::Zoom: return zoomGesture_ == ZoomGesture::Marquee && !zoomOutGesture_; // le rectangle de zoom (PhotoCraft #28540)
     case Drag::None: return hover_ && (polygon_ || ((tools_->tool == Tool::Pen || tools_->tool == Tool::CurvaturePen) && tools_->rubberBand && penSub_ >= 0)); // le segment élastique
     default: return true;
     }

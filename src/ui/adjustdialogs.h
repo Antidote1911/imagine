@@ -265,7 +265,10 @@ bool runSelectiveColor(QWidget* parent, Session* session);
 bool runShadowsHighlights(QWidget* parent, Session* session);
 bool runColorLookup(QWidget* parent, Session* session);
 bool runHdrToning(QWidget* parent, Session* session);
-bool runReplaceColor(QWidget* parent, Session* session, const QColor& initial);
+// « Conserver la luminosité » choisi sur un calque Filtre photo : les suivants de la session le reprennent (PhotoCraft #25847)
+inline std::optional<bool> photoFilterKeepsLuminosity;
+// sampled reçoit la couleur prise par la pipette simple
+bool runReplaceColor(QWidget* parent, Session* session, const QColor& initial, const std::function<void(QColor)>& sampled = {});
 bool runMatchColor(QWidget* parent, Session* session, const std::vector<std::pair<QString, Session*>>& documents);
 // Calques de remplissage : la boîte modifie en direct le remplissage du calque index ; OK garde l'état (label),
 // Annuler rend le remplissage d'avant. Rend true à OK.

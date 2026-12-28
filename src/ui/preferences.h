@@ -152,7 +152,7 @@ struct Preferences {
     bool brushResultPreview = true; // le résultat du prochain clic, montré sous la pointe
     int otherCursors = 0;
     QColor brushPreviewColor{255, 0, 0}; // la forme montrée pendant son redimensionnement (Alt + clic droit)
-    QColor gamutColor{128, 128, 128}; // Affichage › Couleurs non imprimables
+    QColor gamutColor{153, 153, 153}; // Affichage › Couleurs non imprimables
     int gamutOpacity = 100;
     // Repères, grille et tranches (valeurs par défaut de PhotoCraft) ; style : 0 lignes, 1 tirets (grille : 2 points)
     QColor guideColor{74, 255, 255};

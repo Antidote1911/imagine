@@ -1658,6 +1658,8 @@ void MainWindow::updateTabTitle(CanvasWidget* canvas)
     const bool mask = s->editingMask();
     target = target.isEmpty() ? colorui::modeAndDepth(color) : QStringLiteral("%1/%2").arg(target).arg(bits) + dots;
     if (!mask && color.format.mode == img::ColorMode::Rgb && color.format.sample != img::SampleType::F32 && img::differsFromWorking(color)) target += QLatin1Char('*');
+    // L'arrière-plan n'est nommé que parmi d'autres calques, l'image entière pour cible (PhotoCraft #27816)
+    const bool unnamed = layer && layer->background && !mask && !s->editingFilterMask() && (s->doc().layerCount() == 1 || !s->allColorsTargeted());
     // Seule la vue étirée porte la mention, jamais le nom du document imprimé (PhotoCraft #27921).
     QString modified;
     if (canvas->viewStretch() != 1.) modified = QLatin1Char(' ') + tr("[mis à l'échelle]");
@@ -1667,7 +1669,7 @@ void MainWindow::updateTabTitle(CanvasWidget* canvas)
         area_->setTitle(canvas, tr("%1 @ %2 % (%3/%4)%5").arg(viewTitle(canvas), zoom, QString::fromStdString(s->doc().channels[static_cast<size_t>(k)].name),
                                                              QString::number(bits) + (s->allInks() ? QStringLiteral("…") : QString()), modified));
     else
-        area_->setTitle(canvas, several ? tr("%1 @ %2 % (%3)%4").arg(viewTitle(canvas), zoom, target, modified)
+        area_->setTitle(canvas, several || unnamed ? tr("%1 @ %2 % (%3)%4").arg(viewTitle(canvas), zoom, target, modified)
                                         : tr("%1 @ %2 % (%3, %4)%5").arg(viewTitle(canvas), zoom, layer ? QString::fromStdString(layer->name) : QString(), target, modified));
     if (canvas == currentCanvas()) updateWindowTitle();
 }

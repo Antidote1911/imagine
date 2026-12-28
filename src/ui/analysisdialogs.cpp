@@ -25,6 +25,7 @@
 #include <QMenu>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QRadioButton>
 #include <QScrollBar>
 #include <QSettings>
 #include <QSignalBlocker>
@@ -509,22 +510,29 @@ std::optional<ScaleMarkerOptions> askScaleMarker(QWidget* parent, const img::Doc
     text->setObjectName(QStringLiteral("scaleMarkerShowText"));
     text->setChecked(start.showText);
     form->addRow(text);
-    auto* position = new QComboBox;
-    position->setObjectName(QStringLiteral("scaleMarkerPosition"));
-    position->addItems({QObject::tr("Bas"), QObject::tr("Haut")});
-    position->setCurrentIndex(start.textTop ? 1 : 0);
-    form->addRow(QObject::tr("Position du texte :"), position);
-    auto* color = new QComboBox;
-    color->setObjectName(QStringLiteral("scaleMarkerColor"));
-    color->addItems({QObject::tr("Noir"), QObject::tr("Blanc")});
-    color->setCurrentIndex(start.white ? 1 : 0);
-    form->addRow(QObject::tr("Couleur :"), color);
+    // Deux boutons côte à côte (PhotoCraft #25883) ; rend le conteneur et le second bouton
+    const auto pair = [&](const char* name, const QString& label, const QString& first, const QString& second, bool other) {
+        auto* box = new QWidget;
+        box->setObjectName(QLatin1String(name));
+        auto* row = new QHBoxLayout(box);
+        row->setContentsMargins(0, 0, 0, 0);
+        auto* a = new QRadioButton(first);
+        auto* b = new QRadioButton(second);
+        (other ? b : a)->setChecked(true);
+        row->addWidget(a);
+        row->addWidget(b);
+        row->addStretch(1);
+        form->addRow(label, box);
+        return std::pair{box, b};
+    };
+    const auto [position, top] = pair("scaleMarkerPosition", QObject::tr("Position du texte :"), QObject::tr("Bas"), QObject::tr("Haut"), start.textTop);
+    const auto [color, white] = pair("scaleMarkerColor", QObject::tr("Couleur :"), QObject::tr("Noir"), QObject::tr("Blanc"), start.white);
     QObject::connect(text, &QCheckBox::toggled, position, &QWidget::setEnabled);
     position->setEnabled(text->isChecked());
     buttonColumn(dlg, root)->addStretch(1);
     while (dlg.exec() == QDialog::Accepted) {
-        ScaleMarkerOptions o{length->value(), font->currentFont().family(), size->value(), text->isChecked(), position->currentIndex() == 1,
-                             color->currentIndex() == 1};
+        ScaleMarkerOptions o{length->value(), font->currentFont().family(), size->value(), text->isChecked(), top->isChecked(),
+                             white->isChecked()};
         const double fontPx = o.fontSize * doc.resolution / 72;
         if (!img::scaleBarRect(doc, o.length, fontPx, o.showText, o.textTop)) {
             QMessageBox::warning(&dlg, QObject::tr("Marqueur d'échelle de mesure"),

@@ -437,8 +437,8 @@ Layer/Smart Objects/Stack Mode	Summation		layer.smartObjects.stackMode.summation
 Layer/Smart Objects/Stack Mode	Variance		layer.smartObjects.stackMode.variance
 Layer/Smart Objects	Rasterize		layer.smartObjects.rasterize
 Layer/Video Layers	New Video Layer from File…		layer.videoLayers.newVideoLayerFromFile
-Layer/Video Layers	---		---
 Layer/Video Layers	New Blank Video Layer		layer.videoLayers.newBlankVideoLayer
+Layer/Video Layers	---		---
 Layer/Video Layers	Insert Blank Frame		layer.videoLayers.insertBlankFrame
 Layer/Video Layers	Duplicate Frame		layer.videoLayers.duplicateFrame
 Layer/Video Layers	Delete Frame		layer.videoLayers.deleteFrame

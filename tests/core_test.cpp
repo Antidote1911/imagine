@@ -8405,6 +8405,16 @@ static void testSmallDabsAndDither()
     CHECK(block.pixels.pixel(66, 30).a == 255 && stroke.finish().empty());
 }
 
+// Un pixel un peu sélectionné l'est entièrement ; le vide et l'original restent (PhotoCraft #29533)
+static void testMaskHardened()
+{
+    std::vector<uint8_t> v(300 * 20, 0);
+    v[5] = 1, v[6] = 128, v[7] = 255;
+    const Mask soft = Mask::fromBytes(300, 20, v.data(), 300), hard = soft.hardened();
+    CHECK(hard.at(4, 0) == 0 && hard.at(5, 0) == 255 && hard.at(6, 0) == 255 && hard.at(7, 0) == 255 && hard.at(299, 19) == 0);
+    CHECK(soft.at(5, 0) == 1 && soft.at(6, 0) == 128);
+}
+
 static Document exactDocument(PixelFormat f, const std::vector<std::vector<float>>& layers, int w = 8, int h = 8);
 static std::array<float, 5> exactAt(const Plane& l, const DocumentColor& c, int x, int y);
 
@@ -14013,11 +14023,14 @@ static void testReplaceColorSamples()
         const auto grey = img::replaceColorShift({0.8f, 0.2f, 0.2f}, {0.5f, 0.5f, 0.5f});
         CHECK(std::abs(grey[0]) < 1e-4f && std::abs(grey[1] + 100) < 1e-3f);
         img::Adjustment a{.kind = img::Adjustment::Kind::ReplaceColor};
-        const std::array<float, 3> from{0.8f, 0.3f, 0.2f}, to{0.3f, 0.5f, 0.7f};
+        CHECK(std::abs(img::replaceColorShift({0.8f, 0.2f, 0.2f}, {0.6f, 0.2f, 0.2f})[2] + 10) < 1e-3f); // simple différence (#26051)
+        const std::array<float, 3> from{0.8f, 0.3f, 0.2f}, to{0.3f, 0.5f, 0.5f};
         a.replaceColor = from;
         std::tie(a.hue, a.saturation, a.lightness) = std::tuple(img::replaceColorShift(from, to)[0], img::replaceColorShift(from, to)[1], img::replaceColorShift(from, to)[2]);
         const img::Rgba8 o = img::adjustColor(a, {204, 77, 51, 255});
-        CHECK(std::abs(o.r - 77) <= 2 && std::abs(o.g - 128) <= 2 && std::abs(o.b - 179) <= 2);
+        // La teinte et la saturation mènent à la cible ; la luminosité va moins loin (de 0,5 à 0,4 : −10, soit 0,45)
+        const int high = std::max({int(o.r), int(o.g), int(o.b)}), low = std::min({int(o.r), int(o.g), int(o.b)});
+        CHECK(low == o.r && std::abs(o.g - o.b) <= 2 && std::abs((high + low) / 510.0 - 0.45) < 0.01 && std::abs((high - low) / double(high + low) - 0.25) < 0.02);
     }
     // Deux échantillons : le rouge et le bleu changent, le vert reste ; localisé, le bleu lointain ne bouge plus
     img::Plane p;
@@ -31491,6 +31504,24 @@ static void testExactRetouch()
         Document m = halves(rgb32, {.25f, 2, 0, 1}, {.25f, 2, 0, 1});
         retouch(m, {.kind = RetouchKind::Dodge}, false);
         CHECK(near(at(m, 20)[0], .25f + 1.34f * .5f * .0625f * std::pow(.75f, 1.5f), 1e-4f) && at(m, 20)[1] == 2 && at(m, 20)[2] == 0);
+        // Densité − : les niveaux mesurés de chaque gamme, à 50 et 100 %, avec ou sans « Protéger les tons » (PhotoCraft #33513)
+        const auto toLinear = [](float v) { return v <= .04045f ? v / 12.92f : std::pow((v + .055f) / 1.055f, 2.4f); };
+        const auto toLevel = [](float v) { return 255 * (v <= .0031308f ? v * 12.92f : 1.055f * std::pow(v, 1 / 2.4f) - .055f); };
+        const std::tuple<ToneRange, float, std::array<int, 9>> measured[] = {
+            {ToneRange::Shadows, .5f, {0, 37, 71, 105, 137, 167, 195, 224, 255}},    {ToneRange::Shadows, 1.f, {0, 40, 78, 113, 146, 173, 198, 224, 255}},
+            {ToneRange::Midtones, .5f, {0, 32, 65, 99, 134, 170, 203, 230, 255}},    {ToneRange::Midtones, 1.f, {0, 32, 65, 101, 139, 179, 213, 237, 255}},
+            {ToneRange::Highlights, .5f, {0, 32, 64, 96, 129, 166, 208, 247, 255}},  {ToneRange::Highlights, 1.f, {0, 32, 64, 96, 130, 172, 224, 255, 255}}};
+        for (const auto& [range, exposure, levels] : measured)
+            for (const bool protect : {true, false}) {
+                RetouchSettings dodge{.kind = RetouchKind::Dodge};
+                dodge.range = range, dodge.exposure = exposure, dodge.protectTones = protect;
+                for (size_t i = 0; i < levels.size(); ++i) {
+                    const float v = toLinear(static_cast<float>(std::min<size_t>(i * 32, 255)) / 255);
+                    Document band = halves(rgb32, {v, v, 2, 1}, {v, v, 2, 1});
+                    retouch(band, dodge, false);
+                    CHECK(near(toLevel(at(band, 20)[0]), static_cast<float>(levels[i]), 3) && at(band, 20)[2] == 2);
+                }
+            }
     }
     // Gris 8 bits : la réponse mesurée sur une seule couche ; Éponge en Lab : la clarté ne bouge pas
     {
@@ -50719,6 +50750,27 @@ static void testDuplicatedBoards()
         l.pixels.fillRect(r, {200, 0, 0, 255});
         return l;
     };
+    // La commande pose le plan au-dessus du calque actif du premier niveau, ou du plan qui le contient ; sinon en haut (#25786)
+    {
+        const auto placed = [](int active, bool nested) {
+            Document s(100, 100);
+            s.addLayer("bas");
+            if (nested) {
+                const int g = s.addGroup("Dossier");
+                s.setActive(g);
+                s.addLayer("dedans");
+            }
+            s.addLayer("haut");
+            int from = -1;
+            for (int i = 0; i < s.layerCount(); ++i)
+                if (s.layer(i).name == (active == 0 ? "bas" : active == 1 ? "dedans" : "haut")) from = i;
+            s.setActive(from);
+            const bool inside = s.parentOf(from) >= 0;
+            const int at = makeArtboard(s, {200, 0, 50, 50}, {}, "Plan", false, true);
+            return inside ? at == s.layerCount() - 1 : at == from + 1 && s.layer(at).artboard.has_value();
+        };
+        CHECK(placed(0, false) && placed(2, false) && placed(0, true) && placed(1, true));
+    }
     // Un plan posé tel quel : makeArtboard agrandirait déjà la zone de travail
     const auto put = [](Document& d, Rect r) {
         Layer board;
@@ -55216,6 +55268,7 @@ static void testFrequencySeparation()
     X(testSmallDabsAndDither) \
     X(testBackgroundEraserRules) \
     X(testToneBuildUp) \
+    X(testMaskHardened) \
     X(testOnePixelTip) \
     X(testReplaceAndEraseReach) \
     X(testBrushDynamics) \

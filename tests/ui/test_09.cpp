@@ -8352,7 +8352,10 @@ private slots:
             QTest::keyRelease(dlg, Qt::Key_Shift);
             QCOMPARE(cursor(), normal);
             QVERIFY(single->isChecked());
-            QCOMPARE(color->color(), QColor(200, 150, 120));
+            // Deux prélèvements : le milieu de leur plage Lab ; seule la pipette simple change le premier plan (#26050, #26056)
+            QVERIFY(color->color() != QColor(200, 150, 120) && color->color() != QColor(60, 80, 100));
+            QVERIFY(color->color().red() > 100 && color->color().red() < 160);
+            QCOMPARE(w.tools().foreground, QColor(60, 80, 100));
             const QList<QDoubleSpinBox*> spins = dlg->findChildren<QDoubleSpinBox*>();
             for (QDoubleSpinBox* b : spins)
                 if (b->minimum() == -180) b->setValue(180);
@@ -8388,13 +8391,46 @@ private slots:
             auto* result = static_cast<ColorSwatch*>(dlg->findChild<QPushButton*>(QStringLiteral("replaceResult")));
             result->setColor(QColor(60, 100, 80));
             QCOMPARE(color->color(), QColor(60, 80, 100));
+            for (QDoubleSpinBox* b : spins)
+                if (b->minimum() == 0 && b->maximum() == 200) b->setValue(77);
             dlg->accept();
+        });
+        const auto forget = qScopeGuard([] {
+            QSettings().remove(QStringLiteral("adjust/replaceFuzziness"));
+            QSettings().remove(QStringLiteral("adjust/replaceLocalized"));
         });
         w.command(QStringLiteral("image.adjustments.replaceColor"))->trigger();
         QCOMPARE(QString::fromStdString(s->history().label(s->history().index())), QStringLiteral("Remplacement de couleur"));
         const img::Rgba8 got = d.layer(0).pixels.pixel(2, 5);
         QVERIFY2(std::abs(got.r - 60) <= 3 && std::abs(got.g - 100) <= 3 && std::abs(got.b - 80) <= 3, qPrintable(QStringLiteral("%1 %2 %3").arg(got.r).arg(got.g).arg(got.b)));
         QCOMPARE(d.layer(0).pixels.pixel(30, 5), before.pixel(30, 5));
+        // Rouverte : Tolérance et Couleurs localisées reviennent, les trois curseurs non ; Réinitialiser (#26053)
+        QTimer::singleShot(0, [&] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dlg);
+            const auto closeAnyway = qScopeGuard([dlg] {
+                if (dlg->isVisible()) dlg->reject();
+            });
+            auto* localized = dlg->findChild<QCheckBox*>(QStringLiteral("replaceLocalized"));
+            QDoubleSpinBox *fuzz = nullptr, *hue = nullptr;
+            for (QDoubleSpinBox* b : dlg->findChildren<QDoubleSpinBox*>())
+                (b->minimum() == -180 ? hue : b->maximum() == 200 ? fuzz : hue) = b->minimum() == -100 ? hue : b;
+            QVERIFY(localized && fuzz && hue);
+            QCOMPARE(fuzz->value(), 77.);
+            QCOMPARE(hue->value(), 0.);
+            QVERIFY(localized->isChecked());
+            fuzz->setValue(120);
+            hue->setValue(15);
+            auto* cancel = dlg->findChild<QPushButton*>(QStringLiteral("adjustCancel"));
+            QVERIFY(cancel);
+            QTest::mouseClick(cancel, Qt::LeftButton, Qt::AltModifier);
+            QVERIFY(dlg->isVisible());
+            QCOMPARE(fuzz->value(), 77.);
+            QCOMPARE(hue->value(), 0.);
+            QVERIFY(!localized->isChecked());
+        });
+        w.command(QStringLiteral("image.adjustments.replaceColor"))->trigger();
+        QCOMPARE(QSettings().value(QStringLiteral("adjust/replaceLocalized")).toBool(), true); // annulée, elle ne garde rien
     }
 
     // L'aperçu de Remplacement de couleur montre le document entier : un petit calque à sa place, la sélection du document,

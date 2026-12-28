@@ -214,6 +214,38 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       Protéger, Entrée valide l'échelle basée sur le contenu (#30932). Essais `depthsByMode`, `gradientsPanelActsOnTheLayer` et
       `shapeTools`. Déjà conformes : #27071, #27162, #29993, #30295, #30375, #30657, #30729, #31485, #33252, #33992. Sans objet
       dans Imagine : #26778 et #28159 (boîtes modales), #29368 (pas de fichier .raw sans en-tête).
+- [x] Série 344 : Coller les attributs de texte prend aussi l'alignement, les retraits, les espaces et la césure du paragraphe
+      (#28246), essai `pastedParagraphAttributes` ; Antipoussière agit en entier sous un contour progressif (#29533), essais
+      `testMaskHardened` et `dustUnderSoftSelection` ; un nouveau style de paragraphe naît vide hors de la saisie (#31487), essai
+      `textStylesPanels` ; Dernier filtre pixellise un texte sans question, dans son étape (#30213), essai `filterOnTextLayer` ;
+      courbes de Densité − en RVB 32 bits (#33513). Déjà conformes : #26966, #27603, #29528, #31168, #31390, #33277.
+- [x] Série 345 : un clic droit sur une case de la barre d'outils choisit aussi son outil (#28433), essai `rightClickPicksTheTool` ; Isohélie a ses onglets Réglage et
+      Masque dans Propriétés (#25888), essai `propertiesAdjustmentMask` ; le rectangle de zoom fait défiler la vue au bord (#28540),
+      essai `edgeScrolling` ; « Réorganiser les couches » dans l'historique (#27566) ; « Rayon du contour progressif » (#27217) ; ordre
+      du menu Calques vidéo (#30679). Déjà conformes : #26983, #27488, #28250, #28269, #28356, #29108, #30033, #30374, #30468,
+      #30513, #30518, #30529, #30659, #30741, #30766, #31179, #31673, #31775, #32010, #32102, #32895.
+- [x] Série 346 : « Ne plus afficher » sur la question de Purger (#29699), essai `purge` ; couleurs du damier et des couleurs non imprimables
+      (#25991, #25992), essai `checkerboardPreference` ; un nouveau Biseautage part de 7 px et 50 % (#25679), les styles fournis gardant
+      leur relief ; Vert émeraude profond (#25858) ; « Conserver la luminosité » du Filtre photo survit à Réinitialiser et passe aux
+      calques suivants (#25847, #25850, #25857), essai `photoFilterMenu` ; marqueur d'échelle : boutons radio, noms, sélection retirée,
+      grisé en Bitmap et Couleurs indexées (#25872, #25873, #25880, #25883) ; triangles des cases de la barre d'outils seulement sans
+      l'ouverture au survol (#28431), essai `toolGroupsOnHoverPreference` ; un nouveau groupe prend le numéro après le plus haut
+      « Groupe N » (#25801), essai `nextGroupNumber` (Associer les calques aussi, là où PhotoCraft prend le premier libre sans l'avoir
+      mesuré). Déjà conformes : #25535, #25717, #26630, #27019,
+      #27118, #27919, #27933, #28002, #29513, #29743, #29999, #30692, #31237, #33281, #33536. Galerie de filtres (#28812, #28837, #28842,
+      #28843, #28845, #28855, #28859, #28874) : Imagine garde ses réglages, relevés sur Photoshop.
+- [x] Série 347 : fichiers récents numérotés depuis 0 (#25912) ; ordre et petits damiers des couleurs de la grille (#25986), essai
+      `checkerboardPreference` ; unités de texte Pixels, Points, Millimètres (#26004), essai `typeUnitPreferences` ; l'arrière-plan
+      nommé dans l'onglet seulement parmi d'autres calques (#27816), essai `tabTitleBackground` ; étape « Modifier le calque de
+      remplissage de couleur » (#26632) ; Remplacement de couleur : la pipette simple change le premier plan (#26050), la case montre
+      le milieu des couleurs ajoutées (#26056), Résultat règle la luminosité par simple différence (#26051), Tolérance et Couleurs
+      localisées retenues (#26053), essais `testReplaceColorSamples` et de la pipette ; nouveau plan de travail au-dessus du calque
+      actif (#25786) ; espaces ôtés autour du nom d'un groupe (#25802) ; champ Nom de Style de calque (#14852),
+      essai `layerStyleName`. Déjà conformes : #25453, #25460, #25628, #25719, #26047, #26066, #26688, #32201, #33188,
+      #28974, #29985. Sans objet : #25909 (pas de choix de casse pour l'extension).
+- [ ] Maximiser la compatibilité PSD : PhotoCraft part de Demander (#25904). Ici la question n'a pas de « Ne plus afficher » et viendrait
+      à chaque enregistrement ; le départ reste Toujours.
+- [ ] Une couleur prélevée en Lab hors du sRVB (#28551) : Imagine garde les couleurs d'outil en RVB, le Crayon pose donc la plus proche.
 - [ ] Afficher le calque actif seul : le Navigateur montre toujours tous les calques.
 - [ ] Comparer avec l'original : PhotoCraft remplace la barre d'options par Zoom, Main et Fermer, et refait les styles et les textes
       à la nouvelle taille ; ici l'image ouverte est simplement mise à l'échelle. Un état relu d'un historique enregistré n'a pas de

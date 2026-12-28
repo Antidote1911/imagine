@@ -882,7 +882,9 @@ std::optional<GroupChoice> askNameModeOpacity(QWidget* parent, const QString& ti
     }
     if (dlg.exec() != QDialog::Accepted) return std::nullopt;
     GroupChoice c;
-    c.name = nameEdit->text().isEmpty() ? name : nameEdit->text();
+    // Un groupe perd les espaces autour de son nom (PhotoCraft #25802)
+    const QString typed = group ? nameEdit->text().trimmed() : nameEdit->text();
+    c.name = typed.isEmpty() ? name : typed;
     c.mode = blendModeOf(mode);
     c.opacity = opacity->value();
     c.color = color->currentIndex();

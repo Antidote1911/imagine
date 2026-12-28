@@ -373,7 +373,10 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
          }}},
         {QStringLiteral("image.adjustments.replaceColor"), {[this] {
              Session* s = idleSession();
-             if (s && s->canAdjust()) runReplaceColor(this, s, tools_.foreground);
+             if (s && s->canAdjust()) runReplaceColor(this, s, tools_.foreground, [this](QColor c) {
+                 tools_.foreground = c;
+                 colorsChanged();
+             });
          }}},
         {QStringLiteral("image.adjustments.matchColor"), {[this] {
              Session* s = idleSession();
@@ -1232,7 +1235,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
          {[this] { modifySelection(static_cast<int>(Session::Modify::Contract), "contract", tr("Contracter la sélection"), tr("Contracter de :"), 1, 500, 0, true); }}},
         {QStringLiteral("select.selectAndMask"), {[this] { selectAndMask(true); }}},
         {QStringLiteral("select.modify.feather"),
-         {[this] { modifySelection(static_cast<int>(Session::Modify::Feather), "feather", tr("Contour progressif de la sélection"), tr("Rayon :"), 0.1, 1000, 1, true); }}},
+         {[this] { modifySelection(static_cast<int>(Session::Modify::Feather), "feather", tr("Contour progressif de la sélection"), tr("Rayon du contour progressif :"), 0.1, 1000, 1, true); }}},
         {QStringLiteral("select.grow"),
          {[this] { if (Session* s = idleSession()) s->growSelection(tools_.wand.tolerance, tools_.wand.allLayers, true); }}},
         {QStringLiteral("select.similar"),

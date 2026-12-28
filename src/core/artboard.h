@@ -23,7 +23,7 @@ struct ArtboardPreset {
 const std::vector<ArtboardPreset>& artboardPresets();
 
 // Nouveau plan de travail en haut de la pile ; takeBackground : le premier plan prend l'Arrière-plan (devenu calque
-// ordinaire) s'il le touche. Le canevas s'agrandit ensuite pour le contenir (bySteps : growCanvasBySteps). Rend son rang.
+// ordinaire) s'il le touche. Le canevas s'agrandit ensuite pour le contenir (bySteps, la commande : growCanvasBySteps, au-dessus du calque actif). Rend son rang.
 int makeArtboard(Document& doc, Rect rect, Artboard board, std::string name, bool takeBackground, bool bySteps = false);
 // Boutons « + » du plan choisi. Insère un plan vide ou une copie complète juste au-dessus dans la pile.
 // Renvoie son rang, ou −1 sans toucher au document si le nouveau canevas serait trop grand.

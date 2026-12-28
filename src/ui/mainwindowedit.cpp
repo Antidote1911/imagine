@@ -60,6 +60,7 @@
 #include <QRectF>
 #include <QScopeGuard>
 #include <QScopedValueRollback>
+#include <QSettings>
 #include <QSize>
 #include <QSpinBox>
 #include <QStandardItemModel>
@@ -1561,10 +1562,19 @@ void MainWindow::purgeFileHistory()
 void MainWindow::purge(int what)
 {
     Session* s = idleSession();
-    if (what == 0 && !s) return;
-    if (QMessageBox::warning(this, tr("Imagine"), tr("Cette opération ne peut pas être annulée.\nVoulez-vous continuer ?"),
-                             QMessageBox::Ok | QMessageBox::Cancel, QMessageBox::Ok) != QMessageBox::Ok)
-        return;
+    if (what == 4 || (what == 0 && !s)) return; // cache vidéo : rien à libérer
+    // « Ne plus afficher » vaut pour toutes les purges, une fois la question acceptée (PhotoCraft #29699)
+    const QString skip = QStringLiteral("purge/skipQuestion");
+    if (!QSettings().value(skip).toBool()) {
+        QMessageBox box(QMessageBox::Warning, tr("Imagine"), tr("Cette opération ne peut pas être annulée.\nVoulez-vous continuer ?"),
+                        QMessageBox::Ok | QMessageBox::Cancel, this);
+        box.setObjectName(QStringLiteral("purgeQuestion"));
+        box.setDefaultButton(QMessageBox::Ok);
+        box.setCheckBox(new QCheckBox(tr("Ne plus afficher")));
+        if (box.exec() != QMessageBox::Ok) return;
+        if (box.checkBox()->isChecked()) QSettings().setValue(skip, true);
+        if (s != idleSession()) return;
+    }
     if (what == 0) s->purgeUndo();
     if (what == 1 || what == 3) {
         styleClipboard_.reset();

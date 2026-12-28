@@ -1403,6 +1403,49 @@ private slots:
         QCOMPARE(s->doc().layer(layer).style->items.size(), size_t(3));
     }
 
+    // Le champ Nom de Style de calque : seul, l'étape Renommer le calque ; avec un style, une seule étape (PhotoCraft #14852)
+    void layerStyleName()
+    {
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        Session* s = w.newDocument(60, 40, false)->session();
+        s->renameLayer(0, QStringLiteral("Départ"));
+        const auto run = [&](const QString& typed, bool stroke, bool ok) {
+            QTimer::singleShot(0, &w, [=] {
+                auto* dlg = qobject_cast<LayerStyleDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                const auto close = qScopeGuard([dlg] { if (dlg->isVisible()) dlg->reject(); });
+                auto* name = dlg->findChild<QLineEdit*>(QStringLiteral("layerStyleName"));
+                QVERIFY(name && name->isVisible());
+                name->setText(typed);
+                if (stroke) dlg->showEffect(img::FxKind::Stroke, true);
+                if (ok) dlg->accept();
+            });
+            w.command(QStringLiteral("layer.layerStyle.blendingOptions"))->trigger();
+        };
+        const auto named = [&] { return QString::fromStdString(s->doc().layer(0).name); };
+        const auto label = [&] { return s->history().label(s->history().index()); };
+        const int before = s->history().index();
+        run(QStringLiteral("Refusé"), false, false);
+        run(QStringLiteral("  "), false, true);
+        run(QStringLiteral("Départ"), false, true);
+        QCOMPARE(named(), QStringLiteral("Départ"));
+        QCOMPARE(s->history().index(), before);
+        run(QStringLiteral("Titre"), false, true);
+        QCOMPARE(named(), QStringLiteral("Titre"));
+        QCOMPARE(s->history().index(), before + 1);
+        QCOMPARE(label(), QStringLiteral("Renommer le calque"));
+        run(QStringLiteral("Bordé"), true, true);
+        QCOMPARE(named(), QStringLiteral("Bordé"));
+        QVERIFY(s->doc().layer(0).style);
+        QCOMPARE(s->history().index(), before + 2);
+        QCOMPARE(label(), QStringLiteral("Style de calque"));
+        s->undo();
+        QCOMPARE(named(), QStringLiteral("Titre"));
+        s->setUnsaved(false);
+    }
+
     void gradientStrokeOptions()
     {
         MainWindow w;
@@ -3081,7 +3124,7 @@ private slots:
         QCOMPARE(QString::fromStdString(d.channels[0].name), QStringLiteral("Alpha 3"));
         QCOMPARE(QString::fromStdString(d.channels[1].name), QStringLiteral("Alpha 1"));
         QCOMPARE(s->alphaTarget(), 0);
-        QCOMPARE(s->history().label(s->history().index()), QStringLiteral("Ordre des couches"));
+        QCOMPARE(s->history().label(s->history().index()), QStringLiteral("Réorganiser les couches"));
         s->undo();
         QCOMPARE(QString::fromStdString(d.channels[0].name), QStringLiteral("Alpha 1"));
         s->redo();
@@ -6855,7 +6898,7 @@ private slots:
         QAction* gamut = w.command(QStringLiteral("view.gamutWarning"));
         gamut->trigger();
         QVERIFY(gamut->isChecked());
-        QCOMPARE(centre(), QColor(128, 128, 128));
+        QCOMPARE(centre(), QColor(0x99, 0x99, 0x99)); // PhotoCraft #25992
         gamut->trigger();
         QCOMPARE(centre(), QColor(255, 0, 0));
         // L'épreuve est propre à la fenêtre

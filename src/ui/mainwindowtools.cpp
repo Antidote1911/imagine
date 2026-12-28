@@ -271,6 +271,7 @@ void MainWindow::openLayerStyle(std::optional<img::FxKind> page)
         s->setStyleState(i, st.style, st.blend, st.opacity, st.fill, st.light, st.advanced, &original);
     };
     LayerStyleDialog dlg(this, start, page, apply, l.group);
+    dlg.editName(QString::fromStdString(l.name));
     // Incrustation de motif, avec l'outil Main : un glisser sur l'image déplace le motif
     const auto hand = [this] { return tools_.tool == Tool::Hand; };
     const QString hint = tr("Cliquez et faites glisser pour repositionner le motif.");
@@ -289,6 +290,7 @@ void MainWindow::openLayerStyle(std::optional<img::FxKind> page)
                      end.light.angle != start.light.angle || end.light.altitude != start.light.altitude ||
                      end.advanced != start.advanced || img::encodeStyle(end.style) != img::encodeStyle(start.style))) {
         apply(end);
+        if (const QString name = dlg.layerName(); !name.isEmpty()) s->renameLayer(i, name, false); // dans la même étape
         s->commit(tr("Style de calque"));
         // Dans une action : ce que devient le calque, pas les champs de la boîte
         auto ops = recorder::look(original, s->doc().layer(i));
@@ -296,9 +298,15 @@ void MainWindow::openLayerStyle(std::optional<img::FxKind> page)
         const auto style = std::ranges::find(ops, img::atn::Op::Kind::Style, &img::atn::Op::kind);
         if (style != ops.end()) *style = img::atn::styleOp(end.style, lit ? std::optional(end.light) : std::nullopt);
         else if (lit) ops.push_back(img::atn::styleOp(end.style, end.light));
+        if (const QString name = dlg.layerName(); !name.isEmpty()) ops.push_back({.kind = recorder::Kind::SetLayer, .v = {-1, -1}, .text = name.toStdString()});
         recorder::instead(ops);
-    } else if (previewed) {
-        apply(start);
+    } else {
+        if (previewed) apply(start);
+        // Le nom seul : l'étape Renommer le calque (PhotoCraft #14852)
+        if (const QString name = accepted ? dlg.layerName() : QString(); !name.isEmpty()) {
+            s->renameLayer(i, name);
+            recorder::instead({{.kind = recorder::Kind::SetLayer, .v = {-1, -1}, .text = name.toStdString()}});
+        }
     }
     updateActions(); // Qt a basculé la coche de l'effet choisi dans le menu
 }

@@ -28,6 +28,7 @@
 #include <QHeaderView>
 #include <QKeyEvent>
 #include <QLabel>
+#include <QLineEdit>
 #include <QSignalBlocker>
 #include <QWheelEvent>
 #include <QMenu>
@@ -391,7 +392,7 @@ LayerStyleDialog::LayerStyleDialog(QWidget* parent, State start, std::optional<F
     auto* root = new QHBoxLayout(this);
     // Colonne de gauche : la liste et ses boutons (fx, monter, descendre, supprimer). « Styles » ouvre la liste
     // des styles prédéfinis à droite, comme dans Photoshop
-    auto* left = new QVBoxLayout;
+    auto* left = left_ = new QVBoxLayout;
     list_ = new QTreeWidget;
     list_->setObjectName(QStringLiteral("styleList"));
     list_->setHeaderHidden(true);
@@ -634,6 +635,23 @@ void LayerStyleDialog::select(int kind, int index)
     pages_->setCurrentWidget(pageOf_[static_cast<size_t>(kind)]);
     rebuildList();
     loadPage();
+}
+
+void LayerStyleDialog::editName(const QString& name)
+{
+    openedName_ = name;
+    name_ = new QLineEdit(name);
+    name_->setObjectName(QStringLiteral("layerStyleName"));
+    name_->setAccessibleName(tr("Nom :"));
+    auto* row = new QHBoxLayout;
+    row->addWidget(new QLabel(tr("Nom :")));
+    row->addWidget(name_, 1);
+    left_->insertLayout(0, row);
+}
+
+QString LayerStyleDialog::layerName() const
+{
+    return !name_ || name_->text().trimmed().isEmpty() || name_->text() == openedName_ ? QString() : name_->text();
 }
 
 void LayerStyleDialog::showBlendingOptions()

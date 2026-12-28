@@ -194,6 +194,19 @@ void Mask::invert()
     normalize(); // remet à 0 ce qui dépasse du document
 }
 
+Mask Mask::hardened() const
+{
+    Mask out = *this;
+    for (int ty = 0; ty < ty_; ++ty)
+        for (int tx = 0; tx < tx_; ++tx) {
+            const std::shared_ptr<MaskTile>& t = out.tiles_[index(tx, ty)];
+            if (!t || t == fullTile()) continue;
+            for (uint8_t& v : out.writable(tx, ty).v) v = v ? 255 : 0;
+        }
+    out.normalize();
+    return out;
+}
+
 void Mask::combineScaled(const Mask& shape, Op op)
 {
     if (shape.w_ != w_ || shape.h_ != h_ || op == Op::Replace) return combine(shape, op);

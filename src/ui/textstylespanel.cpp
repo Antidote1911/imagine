@@ -278,10 +278,10 @@ void TextStylesPanel::redefine()
 void TextStylesPanel::createStyle()
 {
     if (!session_) return;
-    // D'après le texte visé ; sans texte, un style qui ne fixe encore rien. Ses options s'ouvrent (PhotoCraft). Un style
-    // de caractères naît vide aussi quand un calque de texte est choisi sans que son texte soit en saisie (#27572)
+    // D'après le texte en saisie ; sinon, un style qui ne fixe encore rien, même si un calque de texte est choisi (PhotoCraft
+    // #27572, #31487). Ses options s'ouvrent
     const bool edited = editing_.text && editing_.text();
-    const std::vector<img::TextContent> targets = paragraph_ || edited ? texts() : std::vector<img::TextContent>{};
+    const std::vector<img::TextContent> targets = edited ? texts() : std::vector<img::TextContent>{};
     const std::optional<img::TextContent> from = targets.empty() ? std::nullopt : std::optional(targets.front());
     // Des caractères sélectionnés d'un même aspect prennent le nouveau style, sans changer (PhotoCraft #27573)
     const bool apply = !paragraph_ && from && !atCaret() && editing_.apply && oneLook(*from);

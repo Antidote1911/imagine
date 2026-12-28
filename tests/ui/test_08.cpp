@@ -1244,6 +1244,18 @@ private slots:
         QApplication::processEvents();
         QCOMPARE(paras->list()->currentItem()->text(), QStringLiteral("Style de paragraphe de base+"));
         paras->findChild<QToolButton*>(QStringLiteral("styleNew"))->click();
+        // Sans saisie, le nouveau style ne fixe rien (PhotoCraft #31487) ; pendant la saisie, il suit le texte
+        s->setActiveLayer(a);
+        QApplication::processEvents();
+        emit paras->list()->itemClicked(paras->list()->item(1));
+        QVERIFY(s->doc().layer(a).text->align != img::TextContent::Align::Center);
+        s->undo();
+        s->undo();
+        s->setActiveLayer(b);
+        QVERIFY(w.currentCanvas()->editTextLayer(b));
+        QApplication::processEvents();
+        paras->findChild<QToolButton*>(QStringLiteral("styleNew"))->click();
+        w.currentCanvas()->commitText();
         s->setActiveLayer(a);
         QApplication::processEvents();
         emit paras->list()->itemClicked(paras->list()->item(1));
@@ -4555,7 +4567,7 @@ private slots:
         p.checkerColors = 6;
         Checkerboard c = Checkerboard::from(p);
         QCOMPARE(c.cell, 16);
-        QCOMPARE(c.dark, QColor(204, 229, 255));
+        QCOMPARE(c.dark, QColor(204, 224, 248)); // PhotoCraft #25991
         p.checkerColors = Preferences::kCustomCheckerColors;
         p.checkerDark = QColor(10, 20, 30);
         c = Checkerboard::from(p);
@@ -4573,7 +4585,15 @@ private slots:
             auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
             QVERIFY(dlg);
             dlg->findChild<QComboBox*>(QStringLiteral("checkerSize"))->setCurrentIndex(0);
-            dlg->findChild<QComboBox*>(QStringLiteral("checkerColors"))->setCurrentIndex(6);
+            auto* colors = dlg->findChild<QComboBox*>(QStringLiteral("checkerColors"));
+            // Personnalisé…, trois gris, cinq couleurs, chacun son damier (PhotoCraft #25986)
+            QStringList names;
+            for (int i = 0; i < colors->count(); ++i) {
+                names << colors->itemText(i);
+                QCOMPARE(colors->itemIcon(i).isNull(), names.last().isEmpty());
+            }
+            QCOMPARE(names, QStringLiteral("Personnalisé…,,Clair,Moyen,Foncé,,Rouge,Orange,Vert,Bleu,Violet").split(QLatin1Char(',')));
+            colors->setCurrentIndex(colors->findData(6));
             dlg->accept();
         });
         QVERIFY(askPreferences(nullptr, edited, 0));
@@ -4600,7 +4620,7 @@ private slots:
                 const QString pair = color(light) + color(dark);
                 return im.pixelColor(2, 2).name().mid(1) + im.pixelColor(10, 2).name().mid(1) == pair ? pair : QStringLiteral("aperçu différent");
             };
-            QCOMPARE(shown(), QStringLiteral("ffffffcce5ff"));
+            QCOMPARE(shown(), QStringLiteral("ffffffcce0f8"));
             const int custom = Preferences::kCustomCheckerColors;
             QStringList opened;
             const auto choose = [&](std::vector<QColor> answers) {
@@ -4613,24 +4633,24 @@ private slots:
                         picker->setColor(c);
                         picker->accept();
                     });
-                colors->setCurrentIndex(custom);
-                emit colors->activated(custom);
+                colors->setCurrentIndex(colors->findData(custom));
+                emit colors->activated(colors->currentIndex());
             };
             choose({QColor()});
             QCOMPARE(opened, QStringList{QStringLiteral("#ffffff")});
-            QCOMPARE(colors->currentIndex(), 6);
-            QCOMPARE(shown(), QStringLiteral("ffffffcce5ff"));
+            QCOMPARE(colors->currentData().toInt(), 6);
+            QCOMPARE(shown(), QStringLiteral("ffffffcce0f8"));
             opened.clear();
             choose({QColor(0x10, 0x20, 0x30), QColor()});
-            QCOMPARE(opened, (QStringList{QStringLiteral("#ffffff"), QStringLiteral("#cce5ff")}));
-            QCOMPARE(colors->currentIndex(), custom);
-            QCOMPARE(shown(), QStringLiteral("102030cce5ff"));
+            QCOMPARE(opened, (QStringList{QStringLiteral("#ffffff"), QStringLiteral("#cce0f8")}));
+            QCOMPARE(colors->currentData().toInt(), custom);
+            QCOMPARE(shown(), QStringLiteral("102030cce0f8"));
             opened.clear();
             choose({QColor(0x11, 0x22, 0x33), QColor(0x44, 0x55, 0x66)}); // de nouveau : à partir des siennes
-            QCOMPARE(opened, (QStringList{QStringLiteral("#102030"), QStringLiteral("#cce5ff")}));
+            QCOMPARE(opened, (QStringList{QStringLiteral("#102030"), QStringLiteral("#cce0f8")}));
             QCOMPARE(shown(), QStringLiteral("112233445566"));
             // Une pastille part du choix de la liste, et passe à « Personnalisé… » (PhotoCraft #25985)
-            colors->setCurrentIndex(3);
+            colors->setCurrentIndex(colors->findData(3));
             QCOMPARE(shown(), QStringLiteral("ffffffffcccc"));
             QTimer::singleShot(0, dlg, [] {
                 auto* picker = qobject_cast<ColorPickerDialog*>(QApplication::activeModalWidget());
@@ -4639,7 +4659,7 @@ private slots:
                 picker->accept();
             });
             dark->click();
-            QCOMPARE(colors->currentIndex(), custom);
+            QCOMPARE(colors->currentData().toInt(), custom);
             QCOMPARE(shown(), QStringLiteral("ffffff00ff00"));
             // « Aucune » : ni couleurs ni pastilles, l'aperçu blanc ; la taille revenue, les couleurs aussi
             auto* size = dlg->findChild<QComboBox*>(QStringLiteral("checkerSize"));
@@ -6689,8 +6709,17 @@ private slots:
         cmd("filter.stylize.findEdges")->trigger();
         QVERIFY(!text());
         QCOMPARE(s->history().index(), before + 2); // deux états, comme PhotoCraft
+        const QImage filtered = s->render();
         s->undo();
         s->undo();
+        // Dernier filtre : sans question, en une seule étape (PhotoCraft #30213)
+        QVERIFY(text() && cmd("filter.lastFilter")->isEnabled());
+        cmd("filter.lastFilter")->trigger();
+        QVERIFY(!text());
+        QCOMPARE(s->history().index(), before + 1);
+        QCOMPARE(s->render(), filtered);
+        s->undo();
+        QVERIFY(text());
         answer(QStringLiteral("Convertir en objet dynamique"));
         cmd("filter.stylize.findEdges")->trigger();
         QVERIFY(s->doc().activeLayer()->smart);

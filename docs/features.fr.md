@@ -631,7 +631,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   **Vue en liste** retrouve le style sélectionné. Imagine conserve la vue choisie au prochain démarrage.
 - Dans le panneau Styles, sélectionnez un de vos styles ou groupes, puis appuyez sur F2
   ou choisissez **Renommer…** dans le menu contextuel. Imagine ajoute un numéro si le nom existe déjà.
-- Dans Style de calque, **Définir par défaut** mémorise les réglages de l’effet courant, même après
+- Dans Style de calque, **Nom** renomme le calque ; **Définir par défaut** mémorise les réglages de l’effet courant, même après
   redémarrage. **Rétablir les valeurs par défaut** rappelle ces réglages pour cet effet uniquement.
 - Styles de calque : ombre portée, ombre interne, lueurs externe et interne, biseautage et estampage, satin, incrustations couleur, en dégradé et de motif, contour ; boîte Style de calque avec aperçu en direct, éclairage global, copier/coller/effacer le style, mise à l'échelle des effets, masquer tous les effets, pixelliser le style, créer des calques d'après les effets ; « fx » et liste des effets dans le panneau Calques ; panneau Styles (styles prédéfinis, Nouveau style, nouveau groupe, chargement et enregistrement des bibliothèques de styles .asl)
   Sur les bords francs en 8 bits, chaque contour de 1 à 250 px conserve son propre lissage,
@@ -1177,6 +1177,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Pour utiliser **Densité −**, **Densité +** ou la **Forme d’historique**, sélectionnez un seul calque.
   En tons moyens avec **Protéger les tons**, les deux outils de densité tiennent compte de l’exposition
   sur une couche RVB isolée, une couche alpha et en mode Masque en 8 bits, ainsi qu’en gris 16 bits.
+  En RVB 32 bits, **Densité −** suit la gamme et l’exposition ; **Protéger les tons** n’y change rien.
 - Avec **Densité +**, activez l’aérographe et maintenez le pointeur en place pour assombrir la zone
   progressivement, jusqu’au résultat d’un passage à 100 % d’exposition.
 
@@ -1545,7 +1546,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Sur un objet dynamique, double-cliquez sur le filtre pour reprendre toutes les lumières.
   Enregistrez vos réglages comme paramètre prédéfini et choisissez la couleur de la lumière ambiante.
 - La première ligne du menu **Filtre** affiche le nom du dernier filtre appliqué.
-  Cliquez dessus ou appuyez sur **Ctrl + Alt + F** pour le répéter. Pour modifier
+  Cliquez dessus ou appuyez sur **Ctrl + Alt + F** pour le répéter. Un calque de texte
+  est alors pixellisé dans la même étape d’historique. Pour modifier
   les réglages, ouvrez le menu puis maintenez **Alt**. Si le nom se termine par
   **…**, cliquez pour retrouver les valeurs validées. Sur un objet dynamique,
   valider ajoute un filtre. Annuler conserve le précédent et ses réglages.
@@ -1859,6 +1861,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Leur infobulle indique leur numéro. Les activer laisse le texte intact.
 - **Coller les attributs de texte** applique le style du premier caractère copié dans Imagine à la
   sélection. Si le presse-papiers contient seulement du texte brut, le style de la sélection reste inchangé.
+  L’alignement, les retraits, les espaces avant et après et la césure de son paragraphe vont aussi aux
+  paragraphes de la sélection, ou à celui du point d’insertion.
 - Panneau Glyphes : les caractères de la police par catégorie, chacun suivi de ses variantes OpenType, les variantes du
   caractère sélectionné, glyphes récents, double-clic pour insérer. Les variantes posées par Photoshop dans un PSD sont lues et gardées
 - Texte › OpenType propose les ligatures, variantes, lettres ornées, ordinaux, fractions, chiffres et jeux stylistiques disponibles pour la police, la langue et l’écriture du texte. Une seule plage compatible suffit dans une sélection de caractères ou de calques. Sans langue définie ou en cas de police de repli, le menu garde ses choix habituels.

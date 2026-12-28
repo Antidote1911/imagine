@@ -641,8 +641,8 @@ Checkerboard Checkerboard::current;
 Checkerboard Checkerboard::from(const Preferences& prefs)
 {
     static const int cells[] = {0, 4, 8, 16};
-    static const QRgb pairs[Preferences::kCustomCheckerColors][2] = {{0xffffff, 0xcccccc}, {0x999999, 0x666666}, {0x666666, 0x333333}, {0xffffff, 0xffcccc},
-                                                                     {0xffffff, 0xffe5cc}, {0xffffff, 0xccffcc}, {0xffffff, 0xcce5ff}, {0xffffff, 0xe5ccff}};
+    static const QRgb pairs[Preferences::kCustomCheckerColors][2] = {{0xffffff, 0xcccccc}, {0x999999, 0x666666}, {0x333333, 0x666666}, {0xffffff, 0xffcccc},
+                                                                     {0xffffff, 0xffd8bd}, {0xffffff, 0xcce4cc}, {0xffffff, 0xcce0f8}, {0xffffff, 0xdcccf8}};
     Checkerboard c;
     c.cell = cells[std::clamp(prefs.checkerSize, 0, 3)];
     if (prefs.checkerColors >= Preferences::kCustomCheckerColors) {
@@ -1582,10 +1582,30 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     grid->addRow(QCoreApplication::translate("Preferences", "Taille de la grille :"), checkerSize);
     auto* checkerColors = new QComboBox;
     checkerColors->setObjectName(QStringLiteral("checkerColors"));
-    checkerColors->addItems({QCoreApplication::translate("Preferences", "Clair"), QCoreApplication::translate("Preferences", "Moyen"), QCoreApplication::translate("Preferences", "Foncé"),
-                             QCoreApplication::translate("Preferences", "Rouge"), QCoreApplication::translate("Preferences", "Orange"), QCoreApplication::translate("Preferences", "Vert"),
-                             QCoreApplication::translate("Preferences", "Bleu"), QCoreApplication::translate("Preferences", "Violet"), QCoreApplication::translate("Preferences", "Personnalisé…")});
-    checkerColors->setCurrentIndex(prefs.checkerColors);
+    // « Personnalisé… », les gris, puis les couleurs, chacun avec son petit damier (PhotoCraft #25986) ; la donnée est le réglage
+    const auto addChecker = [checkerColors, &prefs](const QString& name, int colors) {
+        Preferences p = prefs;
+        p.checkerColors = colors;
+        const Checkerboard c = Checkerboard::from(p);
+        QPixmap icon(16, 16);
+        QPainter painter(&icon);
+        for (int i = 0; i < 16; ++i) painter.fillRect(i % 4 * 4, i / 4 * 4, 4, 4, (i % 4 + i / 4) % 2 ? c.dark : c.light);
+        painter.end();
+        checkerColors->addItem(icon, name, colors);
+    };
+    addChecker(QCoreApplication::translate("Preferences", "Personnalisé…"), Preferences::kCustomCheckerColors);
+    checkerColors->insertSeparator(checkerColors->count());
+    addChecker(QCoreApplication::translate("Preferences", "Clair"), 0);
+    addChecker(QCoreApplication::translate("Preferences", "Moyen"), 1);
+    addChecker(QCoreApplication::translate("Preferences", "Foncé"), 2);
+    checkerColors->insertSeparator(checkerColors->count());
+    addChecker(QCoreApplication::translate("Preferences", "Rouge"), 3);
+    addChecker(QCoreApplication::translate("Preferences", "Orange"), 4);
+    addChecker(QCoreApplication::translate("Preferences", "Vert"), 5);
+    addChecker(QCoreApplication::translate("Preferences", "Bleu"), 6);
+    addChecker(QCoreApplication::translate("Preferences", "Violet"), 7);
+    const auto chooseChecker = [checkerColors](int colors) { checkerColors->setCurrentIndex(checkerColors->findData(colors)); };
+    chooseChecker(prefs.checkerColors);
     checkerColors->setToolTip(QCoreApplication::translate("Preferences", "Couleurs du fond de transparence"));
     grid->addRow(QCoreApplication::translate("Preferences", "Couleurs de la grille :"), checkerColors);
     // Les deux couleurs, qu'un clic change (et passe à « Personnalisé… »), et l'aperçu du damier, sur la même ligne
@@ -1598,7 +1618,7 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     const auto showChecker = [&prefs, preview, &swatch, checkerSize, checkerColors] {
         Preferences p = prefs;
         p.checkerSize = checkerSize->currentIndex();
-        p.checkerColors = checkerColors->currentIndex();
+        p.checkerColors = checkerColors->currentData().toInt();
         const Checkerboard c = Checkerboard::from(p);
         checkerColors->setEnabled(c.cell > 0);
         for (int i = 0; i < 2; ++i) {
@@ -1617,15 +1637,15 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
         swatch[i]->setFixedSize(42, 42);
         swatch[i]->setToolTip(i ? QCoreApplication::translate("Preferences", "Deuxième couleur du fond de transparence") : QCoreApplication::translate("Preferences", "Première couleur du fond de transparence"));
         swatches->addWidget(swatch[i]);
-        QObject::connect(swatch[i], &QToolButton::clicked, &dlg, [i, &prefs, &dlg, &lastColors, checkerColors, showChecker] {
+        QObject::connect(swatch[i], &QToolButton::clicked, &dlg, [i, &prefs, &dlg, &lastColors, checkerColors, chooseChecker, showChecker] {
             Preferences p = prefs;
-            p.checkerColors = checkerColors->currentIndex();
+            p.checkerColors = checkerColors->currentData().toInt();
             const Checkerboard c = Checkerboard::from(p);
             const QColor picked = ColorPickerDialog::getColor(i ? c.dark : c.light, &dlg, QCoreApplication::translate("Preferences", "Couleur"));
             if (!picked.isValid()) return;
             prefs.checkerLight = i ? c.light : picked;
             prefs.checkerDark = i ? picked : c.dark;
-            checkerColors->setCurrentIndex(lastColors = Preferences::kCustomCheckerColors);
+            chooseChecker(lastColors = Preferences::kCustomCheckerColors);
             showChecker();
         });
     }
@@ -1633,14 +1653,14 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     swatches->addWidget(preview);
     grid->addRow(QString(), swatches);
     QObject::connect(checkerSize, &QComboBox::currentIndexChanged, &dlg, [showChecker] { showChecker(); });
-    QObject::connect(checkerColors, &QComboBox::currentIndexChanged, &dlg, [&lastColors, showChecker](int index) {
-        if (index != Preferences::kCustomCheckerColors) lastColors = index;
+    QObject::connect(checkerColors, &QComboBox::currentIndexChanged, &dlg, [&lastColors, checkerColors, showChecker] {
+        if (const int colors = checkerColors->currentData().toInt(); colors != Preferences::kCustomCheckerColors) lastColors = colors;
         showChecker();
     });
     // « Personnalisé… » demande la couleur claire puis la foncée, à partir des deux couleurs montrées ; annuler la première
     // garde le choix d'avant, annuler la seconde garde la première (PhotoCraft #26402)
-    QObject::connect(checkerColors, &QComboBox::activated, &dlg, [&prefs, &dlg, &lastColors, checkerColors, showChecker](int index) {
-        if (index != Preferences::kCustomCheckerColors) return;
+    QObject::connect(checkerColors, &QComboBox::activated, &dlg, [&prefs, &dlg, &lastColors, checkerColors, chooseChecker, showChecker] {
+        if (checkerColors->currentData().toInt() != Preferences::kCustomCheckerColors) return;
         Preferences p = prefs;
         p.checkerColors = lastColors;
         const Checkerboard from = Checkerboard::from(p);
@@ -1652,11 +1672,11 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
         const QColor light = ColorPickerDialog::getColor(from.light, &dlg, title);
         if (!light.isValid()) {
             std::tie(prefs.checkerLight, prefs.checkerDark) = before;
-            checkerColors->setCurrentIndex(lastColors);
+            chooseChecker(lastColors);
             showChecker();
             return;
         }
-        lastColors = index;
+        lastColors = Preferences::kCustomCheckerColors;
         prefs.checkerLight = light;
         showChecker();
         if (const QColor dark = ColorPickerDialog::getColor(from.dark, &dlg, title); dark.isValid()) prefs.checkerDark = dark;
@@ -1687,8 +1707,8 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     auto* typeUnit = new QComboBox;
     typeUnit->setObjectName(QStringLiteral("typeUnit"));
     const auto names = Preferences::unitNames();
-    typeUnit->addItems({names[4], names[0], names[3]});
-    typeUnit->setCurrentIndex(prefs.typeUnit);
+    for (const auto& [name, value] : {std::pair{names[0], 1}, {names[4], 0}, {names[3], 2}}) typeUnit->addItem(name, value); // ordre de PhotoCraft (#26004)
+    typeUnit->setCurrentIndex(typeUnit->findData(prefs.typeUnit));
     typeUnit->setToolTip(QCoreApplication::translate("Preferences", "Unités utilisées pour le texte"));
     units->addRow(QCoreApplication::translate("Preferences", "Texte :"), typeUnit);
     auto* columns = new QFormLayout;
@@ -2261,7 +2281,7 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     QWidget::setTabOrder(search, list);
     search->setFocus();
     if (dlg.exec() != QDialog::Accepted) return false;
-    prefs.typeUnit = typeUnit->currentIndex();
+    prefs.typeUnit = typeUnit->currentData().toInt();
     prefs.legacyNewDocument = legacyNew->isChecked();
     prefs.autoUpdateDocuments = autoUpdate->isChecked();
     prefs.autoShowHome = autoHome->isChecked();
@@ -2322,7 +2342,7 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     prefs.gamutColor = gamutColor->color();
     prefs.gamutOpacity = gamutOpacity->value();
     prefs.checkerSize = checkerSize->currentIndex();
-    prefs.checkerColors = checkerColors->currentIndex();
+    prefs.checkerColors = checkerColors->currentData().toInt();
     prefs.recentFiles = recent->value();
     prefs.lutFolder = lutFolder->text();
     prefs.imagePreviews = previews->currentIndex();

@@ -1628,9 +1628,10 @@ void MainWindow::fillRecentMenu()
             a->deleteLater();
         }
     const QStringList list = QSettings().value(QStringLiteral("files/recent")).toStringList().mid(0, prefs_.recentFiles);
+    int rank = 0;
     for (const QString& path : list) {
-        // Comme dans Photoshop : le nom du fichier, le chemin en info-bulle
-        auto* a = new QAction(QFileInfo(path).fileName(), recentMenu_);
+        // Comme dans Photoshop : le rang depuis 0 (PhotoCraft #25912) et le nom du fichier, le chemin en info-bulle
+        auto* a = new QAction(QStringLiteral("%1 %2").arg(QString::number(rank++), QFileInfo(path).fileName().replace(QLatin1Char('&'), QLatin1String("&&"))), recentMenu_);
         a->setToolTip(path);
         connect(a, &QAction::triggered, this, [this, path] { openRecent(path); });
         recentMenu_->insertAction(clear, a);

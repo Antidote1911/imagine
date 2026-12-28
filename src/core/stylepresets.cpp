@@ -16,6 +16,7 @@ std::array<float, 3> hex(uint32_t c) { return {((c >> 16) & 255) / 255.f, ((c >>
 template <class F> Effect fx(FxKind kind, F f)
 {
     Effect e = defaultEffect(kind);
+    if (kind == FxKind::BevelEmboss) e.opacity = e.shadowOpacity = .75f; // les styles fournis gardent leur relief
     f(e);
     return e;
 }

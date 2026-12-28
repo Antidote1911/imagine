@@ -720,6 +720,15 @@ void MainWindow::repeatFilter()
         repeatSmartFilter();
         return;
     }
+    // Un texte devient des pixels sans question, dans l'étape du filtre ; il revient si le filtre n'aboutit pas (PhotoCraft #30213)
+    Session* const s = idleSession();
+    if (s && filterTakesText(QStringLiteral("filter.lastFilter"))) {
+        const uint64_t before = s->history().stateId(s->history().index());
+        if (!s->rasterizePart(Session::RasterizePart::Text, false)) return;
+        applyQuickFilter(*lastFilter_);
+        if (s->history().stateId(s->history().index()) == before) s->revert();
+        return;
+    }
     applyQuickFilter(*lastFilter_);
 }
 
@@ -1036,6 +1045,7 @@ void MainWindow::newAdjustmentLayer(img::Adjustment::Kind kind, bool ask)
         if (mode == img::ColorMode::Cmyk) adj.toneSpace = img::Adjustment::ToneSpace::Cmyk;
         if (mode == img::ColorMode::Lab) adj.toneSpace = img::Adjustment::ToneSpace::Lab;
     }
+    if (kind == img::Adjustment::Kind::PhotoFilter) adj.preserveLuminosity = photoFilterKeepsLuminosity.value_or(adj.preserveLuminosity);
     // En RVB 8 bits, du premier plan vers l'arrière-plan avec le lissage de Photoshop ; ailleurs, du noir au blanc
     if (kind == img::Adjustment::Kind::GradientMap && s->doc().color.format == img::PixelFormat{} && !s->grayTarget())
         img::setGradientMapColors(adj, rgbFloats(tools_.pairColors(ToolState::ColorPair::Pixels)[0]), rgbFloats(tools_.pairColors(ToolState::ColorPair::Pixels)[1]));
@@ -1272,7 +1282,8 @@ void MainWindow::editAdjustmentLayer(int index)
         const auto anchor = [&] { return img::patternAnchor(s->doc().layer(index), s->doc().bounds()).value_or(std::array<int, 2>{0, 0}); };
         if (fill->kind != img::FillContent::Kind::Gradient) {
             const std::array<int, 2> from = anchor();
-            const QString label = tr("Modifier le calque de remplissage");
+            // PhotoCraft #26632 pour la couleur
+            const QString label = fill->kind == img::FillContent::Kind::Solid ? tr("Modifier le calque de remplissage de couleur") : tr("Modifier le calque de remplissage");
             const bool done = fill->kind == img::FillContent::Kind::Solid ? runSolidColorFill(this, s, index, label) : runPatternFill(this, s, index, label);
             if (!done || index >= s->doc().layerCount() || !s->doc().layer(index).fill) return;
             const auto op = img::atn::editFillOp(was, from, *s->doc().layer(index).fill, anchor());

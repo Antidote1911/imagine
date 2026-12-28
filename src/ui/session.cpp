@@ -133,13 +133,13 @@ Session::Session(img::Document doc, const QString& firstStateLabel, QObject* par
     savedFrom_ = doc_.fromOpened;
     savedSize_ = docRect().size();
     readSamplers();
-    // Les noms des nouveaux calques et groupes continuent la numérotation du document (« Calque 1 », …)
+    // Les noms des nouveaux calques continuent la numérotation du document (« Calque 1 », …)
     for (const img::Layer& l : doc_.layers()) {
         const QString name = QString::fromStdString(l.name);
-        const QString prefix = l.group ? tr("Groupe ") : tr("Calque ");
+        const QString prefix = tr("Calque ");
         bool ok = false;
-        const int n = name.startsWith(prefix) ? name.mid(prefix.size()).toInt(&ok) : 0;
-        if (ok) (l.group ? groupCounter_ : layerCounter_) = std::max(l.group ? groupCounter_ : layerCounter_, n);
+        const int n = !l.group && name.startsWith(prefix) ? name.mid(prefix.size()).toInt(&ok) : 0;
+        if (ok) layerCounter_ = std::max(layerCounter_, n);
     }
 }
 
@@ -3053,10 +3053,24 @@ void Session::mergeDown()
 
 // ---------------------------------------------------------------- groupes
 
+// Un de plus que le plus haut « Groupe N » du document, calques et groupes imbriqués compris (PhotoCraft #25801)
+QString Session::nextGroupName() const
+{
+    const QString prefix = tr("Groupe %1").arg(QString());
+    int highest = 0;
+    for (const img::Layer& l : doc_.layers()) {
+        const QString name = QString::fromStdString(l.name);
+        if (!name.startsWith(prefix)) continue;
+        const QString number = name.mid(prefix.size());
+        const int n = number.toInt();
+        if (n > highest && n < std::numeric_limits<int>::max() && number == QString::number(n)) highest = n; // ni « 05 » ni « +6 »
+    }
+    return tr("Groupe %1").arg(highest + 1);
+}
+
 void Session::newGroup(const QString& name, img::BlendMode mode, int opacity, bool below)
 {
     beforeTargetChange();
-    ++groupCounter_;
     const int g = doc_.addGroup(name.toStdString(), below);
     doc_.layer(g).blend = mode;
     doc_.layer(g).opacity = static_cast<uint8_t>(std::clamp(opacity, 0, 100) * 255 / 100);
@@ -3084,7 +3098,6 @@ bool Session::groupSelected(const QString& name, img::BlendMode mode, int opacit
     const int g = doc_.groupSelected(name.toStdString(), fromLayers);
     if (g < 0) return false;
     doc_.layer(g).expanded = single; // fermé quand il prend plusieurs calques (PhotoCraft)
-    ++groupCounter_;
     doc_.layer(g).blend = mode;
     doc_.layer(g).opacity = static_cast<uint8_t>(std::clamp(opacity, 0, 100) * 255 / 100);
     editingMask_ = false;
@@ -3270,14 +3283,14 @@ void Session::setLayerBlend(int i, img::BlendMode mode)
     commit(tr("Mode de fusion"));
 }
 
-void Session::renameLayer(int i, const QString& name)
+void Session::renameLayer(int i, const QString& name, bool commitNow)
 {
     if (i < 0 || i >= doc_.layerCount() || name.isEmpty()) return;
     if (doc_.layer(i).name == name.toStdString()) return;
     doc_.layer(i).name = name.toStdString();
     noteTypedName(doc_.layer(i));
     emit layersChanged();
-    commit(tr("Renommer le calque"));
+    if (commitNow) commit(tr("Renommer le calque"));
 }
 
 void Session::renameSelectedLayers(const QString& name, bool number, int start, int digits)
@@ -9503,7 +9516,7 @@ bool Session::moveChannel(int from, int to)
     if (jointAlpha_ >= 0) jointAlpha_ = remap(jointAlpha_);
     emit pixelsChanged(docRect());
     emit layersChanged();
-    commit(tr("Ordre des couches"));
+    commit(tr("Réorganiser les couches"));
     return true;
 }
 
@@ -10734,7 +10747,7 @@ bool Session::rasterizeTexts(const std::vector<int>& layers)
     return true;
 }
 
-bool Session::rasterizePart(RasterizePart part)
+bool Session::rasterizePart(RasterizePart part, bool commitNow)
 {
     img::Layer* l = doc_.activeLayer();
     if (!l) return false;
@@ -10803,7 +10816,7 @@ bool Session::rasterizePart(RasterizePart part)
     emit layersChanged();
     emit pathsChanged();
     emit pixelsChanged(docRect());
-    commit(label);
+    if (commitNow) commit(label);
     return true;
 }
 
@@ -11117,7 +11130,7 @@ int Session::placeScaleMarker(const img::Rect& bar, img::Rgba8 color, const std:
         const int at = doc_.moveSubtree(i, doc_.layerCount() - 1, 0);
         return at < 0 ? i : at;
     };
-    int b = toTop(doc_.addLayer(tr("Barre d'échelle").toStdString()));
+    int b = toTop(doc_.addLayer(tr("Graphisme du marqueur").toStdString()));
     doc_.layer(b).pixels.fillRect(bar, color);
     int t = -1;
     if (label) {
@@ -11134,11 +11147,15 @@ int Session::placeScaleMarker(const img::Rect& bar, img::Rgba8 color, const std:
     }
     const int g = doc_.groupSelected(tr("Marqueur d'échelle de mesure").toStdString());
     if (g >= 0) doc_.setActive(g);
-    ++groupCounter_;
     editingMask_ = false;
+    if (doc_.hasSelection()) { // retirée dans la même étape (PhotoCraft #25873)
+        lastSelection_ = doc_.selection();
+        doc_.clearSelection();
+        emit selectionChanged();
+    }
     emit layersChanged();
     emit pixelsChanged(docRect());
-    commit(tr("Placer le marqueur d'échelle"));
+    commit(tr("Placer le marqueur d'échelle de mesure"));
     return doc_.active();
 }
 

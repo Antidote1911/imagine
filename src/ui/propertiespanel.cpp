@@ -456,7 +456,7 @@ void PropertiesPanel::rebuild()
     // propres états d'historique) ; sinon (Annuler, autre calque) elles sont refaites
     if (same && !bounds && editor_ && s == editorSession_) {
         if (l && l->adjustment && l->uid == editorUid_ && img::encodeAdjustment(*l->adjustment) == editor_->applied()) {
-            kind_->setText(QString::fromStdString(l->name));
+            if (!pagedAdjustment(*l->adjustment)) kind_->setText(QString::fromStdString(l->name));
             updateHeader();
             updateAdjustmentRow();
             return;
@@ -535,7 +535,7 @@ void PropertiesPanel::rebuild()
         iconName = QStringLiteral("frame");
         artboardBody(v);
     } else {
-        if (l->adjustment && l->adjustment->kind == img::Adjustment::Kind::Invert) kindText = tr("Réglage"), iconName = adjustmentIcon(l->adjustment->kind);
+        if (l->adjustment && pagedAdjustment(*l->adjustment)) kindText = tr("Réglage"), iconName = adjustmentIcon(l->adjustment->kind);
         else if (l->adjustment) kindText = QString::fromStdString(l->name), iconName = adjustmentIcon(l->adjustment->kind);
         else if (l->shape) kindText = tr("Calque de forme"), iconName = QStringLiteral("shapes");
         else if (l->fill) kindText = tr("Calque de remplissage"), iconName = QStringLiteral("paint-bucket");
@@ -557,12 +557,18 @@ void PropertiesPanel::rebuild()
     rebuilding_ = false;
 }
 
+bool PropertiesPanel::pagedAdjustment(const img::Adjustment& a)
+{
+    return a.kind == img::Adjustment::Kind::Invert || a.kind == img::Adjustment::Kind::Posterize;
+}
+
 void PropertiesPanel::updateHeader()
 {
     const img::Layer* l = target_.page == -1 ? nullptr : shownLayer();
-    // Le Négatif n'a pas de paramètres : son en-tête nomme le réglage, pas le calque
-    const bool invert = l && l->adjustment && l->adjustment->kind == img::Adjustment::Kind::Invert && !target_.mask;
-    const QString name = invert                                          ? tr("Négatif")
+    // Négatif et Isohélie : l'en-tête nomme le réglage, pas le calque (PhotoCraft #25888)
+    const bool paged = l && l->adjustment && pagedAdjustment(*l->adjustment) && !target_.mask;
+    const QString name = paged && l->adjustment->kind == img::Adjustment::Kind::Posterize ? tr("Isohélie")
+                         : paged                                         ? tr("Négatif")
                          : l && !l->background && (!l->adjustment || target_.mask) ? QString::fromStdString(l->name)
                                                                          : QString();
     name_->setText(name);
@@ -882,11 +888,12 @@ void PropertiesPanel::adjustmentBody(QVBoxLayout* v, int index)
         resetTo_.reset();
     }
     const bool invert = l.adjustment->kind == img::Adjustment::Kind::Invert;
-    if (invert) {
-        // Deux pages : le réglage, sans options, et son masque (PhotoCraft)
+    const bool paged = pagedAdjustment(*l.adjustment);
+    if (paged) {
+        // Deux pages : le réglage et son masque (PhotoCraft)
         auto* tabs = new QTabBar;
         tabs->setObjectName(QStringLiteral("invertTabs"));
-        tabs->setAccessibleName(tr("Propriétés du négatif"));
+        tabs->setAccessibleName(invert ? tr("Propriétés du négatif") : tr("Propriétés de l'isohélie"));
         tabs->setDrawBase(false);
         tabs->setExpanding(false);
         tabs->addTab(tr("Réglage"));
@@ -895,11 +902,13 @@ void PropertiesPanel::adjustmentBody(QVBoxLayout* v, int index)
         tabs->setCurrentIndex(tab);
         connect(tabs, &QTabBar::currentChanged, this, [this, uid = l.uid](int i) {
             invertTab_ = {uid, i};
+            if (editor_) editor_->flush();
+            editor_ = nullptr; // l'autre page prend sa place : les réglages ne sont pas gardés tels quels
             rebuild();
         });
         v->addWidget(tabs);
     }
-    const bool maskTab = invert && invertTab_ && invertTab_->first == l.uid && invertTab_->second == 1;
+    const bool maskTab = paged && invertTab_ && invertTab_->first == l.uid && invertTab_->second == 1;
     auto* host = new QWidget;
     host->setObjectName(QStringLiteral("adjustmentHost"));
     auto* hl = new QVBoxLayout(host);
@@ -996,6 +1005,7 @@ void PropertiesPanel::resetAdjustment()
         } else def.gradientStops = now.gradientStops;
     }
     if (now.kind == img::Adjustment::Kind::Grain) def.grainSeed = now.grainSeed;
+    if (now.kind == img::Adjustment::Kind::PhotoFilter) def.preserveLuminosity = now.preserveLuminosity; // PhotoCraft #25850
     if (img::encodeAdjustment(def) == img::encodeAdjustment(now)) return;
     // Seuil et Isohélie se comparent ensuite à ces valeurs : les deux boutons se grisent (PhotoCraft #25889)
     if (now.kind == img::Adjustment::Kind::Threshold || now.kind == img::Adjustment::Kind::Posterize) resetTo_ = def;

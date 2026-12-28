@@ -3147,7 +3147,9 @@ private slots:
                 auto* unit = d->findChild<QComboBox*>("typeUnit");
                 QVERIFY(unit && unit->isVisible());
                 QCOMPARE(unit->count(), 3);
-                unit->setCurrentIndex(value);
+                QCOMPARE(unit->itemData(0).toInt(), 1); // Pixels, Points, Millimètres (PhotoCraft #26004)
+                QCOMPARE(unit->itemData(1).toInt(), 0);
+                unit->setCurrentIndex(unit->findData(value));
                 d->accept();
             });
             w.command(QStringLiteral("edit.preferences.unitsAndRulers"))->trigger();

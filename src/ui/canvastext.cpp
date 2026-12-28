@@ -899,7 +899,19 @@ void CanvasWidget::pasteTextAttributes()
         session_->addTextStyles(*used);
     img::CharStyle source = part->styleAt(0);
     source.alternate.reset(); // celle de son seul caractère
+    // L'alignement, les retraits, les espaces et la césure du premier paragraphe copié (PhotoCraft #28246)
+    img::ParaPatch paragraph = img::ParaPatch::all(part->paraAt(0));
+    {
+        using P = img::ParaPatch;
+        paragraph.fields &= P::Alignment | P::IndentLeft | P::IndentRight | P::IndentFirst | P::SpaceBefore | P::SpaceAfter | P::Hyphenate;
+    }
+    const auto alike = [&paragraph](img::TextContent& t, size_t from, size_t to) {
+        t.restyleParagraphs(from, to, [&paragraph](img::ParaStyle& p) { paragraph.apply(p); });
+    };
     if (text_->caret == text_->anchor) {
+        const size_t steps = text_->undo.size();
+        editText(alike);
+        if (text_ && text_->undo.size() != steps) nameTextPaste(tr("Annuler le collage de la mise en forme"));
         const auto scale = static_cast<float>(part->shownScale()); // le style en attente porte les tailles montrées
         source.size *= scale;
         source.leading *= scale;
@@ -909,8 +921,9 @@ void CanvasWidget::pasteTextAttributes()
         return;
     }
     const size_t steps = text_->undo.size();
-    editText([&source](img::TextContent& t, size_t from, size_t to) {
+    editText([&](img::TextContent& t, size_t from, size_t to) {
         if (from < to) t.restyle(from, to, [&source](img::CharStyle& st) { st = source; });
+        alike(t, from, to);
     });
     if (text_ && text_->undo.size() != steps) nameTextPaste(tr("Annuler le collage de la mise en forme"));
 }

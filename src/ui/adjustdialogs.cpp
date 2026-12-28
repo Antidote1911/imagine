@@ -2494,7 +2494,7 @@ constexpr NamedFilter kPhotoFilters[] = {
     {QT_TRANSLATE_NOOP("Filtre", "Cyan"), 0x1dcbea}, {QT_TRANSLATE_NOOP("Filtre", "Bleu"), 0x1d35ea},
     {QT_TRANSLATE_NOOP("Filtre", "Violet"), 0x9b1dea}, {QT_TRANSLATE_NOOP("Filtre", "Magenta"), 0xe318e3},
     {QT_TRANSLATE_NOOP("Filtre", "Sépia"), 0xac7a33}, {QT_TRANSLATE_NOOP("Filtre", "Rouge profond"), 0xff0000},
-    {QT_TRANSLATE_NOOP("Filtre", "Bleu profond"), 0x0022cd}, {QT_TRANSLATE_NOOP("Filtre", "Vert émeraude profond"), 0x008c00},
+    {QT_TRANSLATE_NOOP("Filtre", "Bleu profond"), 0x0022cd}, {QT_TRANSLATE_NOOP("Filtre", "Vert émeraude profond"), 0x008d00},
     {QT_TRANSLATE_NOOP("Filtre", "Jaune profond"), 0xffd500}, {QT_TRANSLATE_NOOP("Filtre", "Sous l'eau"), 0x00c2b1},
 };
 
@@ -2534,6 +2534,7 @@ bool runPhotoFilter(QWidget* parent, Session* session)
     preserve->setChecked(init.preserveLuminosity);
     dlg.addRow(preserve);
     QObject::connect(preserve, &QCheckBox::toggled, &dlg, &AdjustDialog::changed);
+    if (dlg.embedded()) QObject::connect(preserve, &QCheckBox::clicked, &dlg, [](bool on) { photoFilterKeepsLuminosity = on; });
     QObject::connect(byFilter, &QRadioButton::toggled, &dlg, &AdjustDialog::changed);
     QObject::connect(filter, &QComboBox::currentIndexChanged, &dlg, [=, &dlg] {
         byFilter->setChecked(true);
@@ -2544,8 +2545,7 @@ bool runPhotoFilter(QWidget* parent, Session* session)
         filter->setCurrentIndex(0);
         byFilter->setChecked(true);
         swatch->setColorQuietly(QColor::fromRgbF(neutral.filterColor[0], neutral.filterColor[1], neutral.filterColor[2]));
-        density->setValue(std::lround(neutral.density * 100));
-        preserve->setChecked(neutral.preserveLuminosity);
+        density->setValue(std::lround(neutral.density * 100)); // « Conserver la luminosité » reste (PhotoCraft #25857)
     });
     dlg.setAdjustment([=] {
         Adjustment a{.kind = Adjustment::Kind::PhotoFilter};
@@ -3488,7 +3488,7 @@ std::array<float, 3> toLab(const QColor& c)
 
 } // namespace
 
-bool runReplaceColor(QWidget* parent, Session* session, const QColor& initial)
+bool runReplaceColor(QWidget* parent, Session* session, const QColor& initial, const std::function<void(QColor)>& sampled)
 {
     // Disposition de Photoshop : Sélection (pipettes, Couleurs localisées, Couleur, Tolérance, aperçu),
     // puis Remplacement (Teinte, Saturation, Luminosité, Résultat). Une seule couleur : la règle de proximité par
@@ -3511,6 +3511,7 @@ bool runReplaceColor(QWidget* parent, Session* session, const QColor& initial)
             }
     struct Samples {
         img::ColorRangeOptions range;   // boîte Lab et positions des échantillons
+        int picked = 0;                 // prélèvements qui forment la plage
         bool several = false;           // ajout ou soustraction : le comparateur de Plage de couleurs
         bool updating = false;          // un prélèvement règle la case Couleur
     };
@@ -3624,27 +3625,41 @@ bool runReplaceColor(QWidget* parent, Session* session, const QColor& initial)
     sl->addWidget(new QLabel(QObject::tr("Couleur :")), 1, 0);
     sl->addWidget(swatch, 1, 1, Qt::AlignLeft);
     dlg.addRow(selection);
-    fuzz = dlg.addSlider(QObject::tr("Tolérance :"), 0, 200, 40);
+    // Tolérance et Couleurs localisées reviennent telles que validées ; Réinitialiser rend la tolérance d'ouverture et éteint
+    // les couleurs localisées (PhotoCraft #26053)
+    const int openingFuzz = std::clamp(remembered(QStringLiteral("replaceFuzziness"), 40).toInt(), 0, 200);
+    localized->setChecked(remembered(QStringLiteral("replaceLocalized"), false).toBool());
+    fuzz = dlg.addSlider(QObject::tr("Tolérance :"), 0, 200, openingFuzz);
     // Un prélèvement : outil choisi, Maj ajoute, Alt soustrait ; at : pixel du document (absent : pas de position)
     const auto pick = [&](QColor c, std::optional<QPointF> at, Qt::KeyboardModifiers mods) {
         const int tool = keys.toolFor(mods);
         Samples next = samples;
         const auto lab = toLab(c);
+        QColor shown = c;
         if (tool == 0) {
             next = Samples{};
             next.range.range = img::LabRange::point(lab);
+            next.picked = 1;
+            if (sampled) sampled(c); // la pipette simple change aussi le premier plan (PhotoCraft #26050)
             if (at) next.range.at = {{static_cast<float>(at->x()), static_cast<float>(at->y())}};
         } else if (tool == 1) {
             next.range.range = next.range.range.grow(lab);
             if (at) next.range.at.push_back({static_cast<float>(at->x()), static_cast<float>(at->y())});
             next.several = true;
+            // À partir du deuxième, la case montre le milieu de la plage Lab (PhotoCraft #26056)
+            if (++next.picked > 1) {
+                std::array<float, 3> middle;
+                for (size_t k = 0; k < 3; ++k) middle[k] = (next.range.range.lo[k] + next.range.range.hi[k]) / 2;
+                const auto rgb = img::labToSrgb(middle.data());
+                shown = QColor::fromRgbF(std::clamp(rgb[0], 0.f, 1.f), std::clamp(rgb[1], 0.f, 1.f), std::clamp(rgb[2], 0.f, 1.f));
+            }
         } else {
             next.range.range = next.range.range.subtract(lab, static_cast<float>(fuzz->value()));
             next.several = true;
         }
         next.updating = true;
         samples = next;
-        if (tool != 2) swatch->setColor(c);
+        if (tool != 2) swatch->setColor(shown);
         else {
             refreshPreview();
             dlg.changed();
@@ -3741,7 +3756,18 @@ bool runReplaceColor(QWidget* parent, Session* session, const QColor& initial)
     keys.changed = [&] { updateCursor(); refreshPreview(); };
     keys.watch(&dlg);
     updateCursor();
-    return dlg.run(QObject::tr("Remplacement de couleur"));
+    dlg.setReset([&] {
+        localized->setChecked(false);
+        fuzz->setValue(openingFuzz);
+        for (QDoubleSpinBox* f : {hue, sat, light}) f->setValue(0);
+        swatch->setColor(initial);
+    });
+    const bool ok = dlg.run(QObject::tr("Remplacement de couleur"));
+    if (ok) {
+        remember(QStringLiteral("replaceFuzziness"), static_cast<int>(fuzz->value()));
+        remember(QStringLiteral("replaceLocalized"), localized->isChecked());
+    }
+    return ok;
 }
 
 namespace {

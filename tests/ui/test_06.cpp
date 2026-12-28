@@ -8128,6 +8128,24 @@ private slots:
         whenDialog(QStringLiteral("Imagine"), [](QDialog* box) { qobject_cast<QMessageBox*>(box)->button(QMessageBox::Ok)->click(); });
         w.command(QStringLiteral("edit.purge.clipboard"))->trigger();
         QTRY_VERIFY(!w.command(QStringLiteral("edit.purge.clipboard"))->isEnabled());
+        // « Ne plus afficher », une fois accepté, vaut pour les autres purges (PhotoCraft #29699)
+        const auto askAgain = qScopeGuard([] { QSettings().remove(QStringLiteral("purge/skipQuestion")); });
+        for (const bool accept : {false, true}) {
+            QApplication::clipboard()->setImage(QImage(4, 4, QImage::Format_RGB32));
+            QTRY_VERIFY(w.command(QStringLiteral("edit.purge.clipboard"))->isEnabled());
+            whenDialog(QStringLiteral("Imagine"), [accept](QDialog* d) {
+                auto* box = qobject_cast<QMessageBox*>(d);
+                box->checkBox()->setChecked(true);
+                box->button(accept ? QMessageBox::Ok : QMessageBox::Cancel)->click();
+            });
+            w.command(QStringLiteral("edit.purge.clipboard"))->trigger();
+            QCOMPARE(QSettings().value(QStringLiteral("purge/skipQuestion")).toBool(), accept);
+        }
+        s->doc().addLayer("Calque");
+        s->commit(QStringLiteral("Nouveau calque"));
+        QTRY_VERIFY(w.command(QStringLiteral("edit.purge.histories"))->isEnabled());
+        w.command(QStringLiteral("edit.purge.histories"))->trigger();
+        QCOMPARE(s->history().count(), 1);
     }
 
     // Groupe : la transformation manuelle, les rotations et les symétries emportent tout son contenu, comme Photoshop

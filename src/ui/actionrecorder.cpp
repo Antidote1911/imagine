@@ -288,7 +288,7 @@ QString label(const Op& op)
     case Kind::DeleteChannel: return ActionsPanel::tr("Supprimer la couche");
     case Kind::RenameChannel: return ActionsPanel::tr("Renommer la couche");
     case Kind::ChannelOptions: return ActionsPanel::tr("Options de couche");
-    case Kind::MoveChannel: return ActionsPanel::tr("Ordre des couches");
+    case Kind::MoveChannel: return ActionsPanel::tr("Réorganiser les couches");
     case Kind::SelectPath: return op.text.empty() && op.v[0] == 1 ? ActionsPanel::tr("Désélectionner le tracé") : ActionsPanel::tr("Sélectionner le tracé");
     case Kind::NewPath: return ActionsPanel::tr("Nouveau tracé");
     case Kind::SavePath: return ActionsPanel::tr("Enregistrer le tracé");

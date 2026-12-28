@@ -1777,12 +1777,12 @@ Effect defaultEffect(FxKind kind)
         break;
     case FxKind::BevelEmboss:
         e.blend = BlendMode::Screen;
-        e.opacity = 0.75f;
+        e.opacity = 0.5f; // PhotoCraft #25679
         e.color = {1, 1, 1};
         e.shadowBlend = BlendMode::Multiply;
-        e.shadowOpacity = 0.75f;
+        e.shadowOpacity = 0.5f;
         e.shadowColor = {0, 0, 0};
-        e.size = 5;
+        e.size = 7;
         e.depth = 1;
         e.textureDepth = 1;
         break;

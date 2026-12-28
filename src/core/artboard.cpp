@@ -46,9 +46,17 @@ int makeArtboard(Document& doc, Rect rect, Artboard board, std::string name, boo
             layers.front() = std::move(bg);
         }
     }
-    layers.push_back(std::move(g));
+    int at = static_cast<int>(layers.size());
+    // La commande le pose juste au-dessus du calque actif s'il est au premier niveau, ou du plan qui le contient ; ailleurs, en
+    // haut de la pile (PhotoCraft #25786)
+    if (bySteps && doc.hasActive()) {
+        int root = doc.active();
+        while (doc.parentOf(root) >= 0) root = doc.parentOf(root);
+        if (root == doc.active() || doc.layer(root).artboard)
+            for (at = root + 1; at < static_cast<int>(layers.size()) && layers[static_cast<size_t>(at)].clipped;) ++at; // sans couper un écrêtage
+    }
+    layers.insert(layers.begin() + at, std::move(g));
     for (Layer& l : layers) l.selected = false;
-    const int at = static_cast<int>(layers.size()) - 1;
     doc.restore(std::move(layers), at, doc.selection());
     if (bySteps) growCanvasBySteps(doc);
     else fitCanvasToArtboards(doc);

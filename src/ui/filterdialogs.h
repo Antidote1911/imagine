@@ -47,6 +47,7 @@ struct FilterFn {
     std::function<FilterFn(double scale)> partial;
     double smallest = 0;
     int overlap = -1;
+    bool whole = false; // un pixel un peu sélectionné prend le résultat entier
     bool clears = false; // laisse des pixels vides même si les pixels transparents sont verrouillés (Translation)
     FilterFn() = default;
     template <class F>

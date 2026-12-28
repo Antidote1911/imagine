@@ -12,6 +12,7 @@
 #include <QResizeEvent>
 #include <QMenu>
 #include <QMouseEvent>
+#include <QPainter>
 #include <QTimer>
 #include <QToolButton>
 #include <QToolTip>
@@ -97,6 +98,28 @@ QFrame* toolDivider(QWidget* parent)
     line->setStyleSheet(QStringLiteral("color: #3c3c3c;"));
     return line;
 }
+
+// Petit triangle au coin d'une case qui a un volet
+class CornerMark : public QWidget {
+public:
+    CornerMark(QToolButton* button, bool shown) : QWidget(button)
+    {
+        setObjectName(QStringLiteral("cornerMark"));
+        setAttribute(Qt::WA_TransparentForMouseEvents);
+        setGeometry(button->width() - 8, button->height() - 8, 5, 5);
+        setVisible(shown);
+    }
+
+protected:
+    void paintEvent(QPaintEvent*) override
+    {
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        p.setPen(Qt::NoPen);
+        p.setBrush(palette().color(isEnabled() ? QPalette::Active : QPalette::Disabled, QPalette::ButtonText));
+        p.drawPolygon(QPolygonF{QPointF(width(), 0), QPointF(width(), height()), QPointF(0, height())});
+    }
+};
 } // namespace
 
 ToolBox::ToolBox(ToolState* tools, QWidget* parent) : QToolBar(tr("Outils"), parent), tools_(tools)
@@ -143,6 +166,7 @@ ToolBox::ToolBox(ToolState* tools, QWidget* parent) : QToolBar(tr("Outils"), par
     extras_->setMenu(new QMenu(extras_));
     extras_->installEventFilter(this);
     flyout_ = new ToolFlyout(this);
+    new CornerMark(extras_, !groupsOnHover_);
     footerDivider_ = toolDivider(groupsBox_);
     well_ = new ColorWell(tools_, groupsBox_);
     const auto mode = [this](const char* icon, const QString& tip) {
@@ -187,6 +211,7 @@ ToolBox::ToolBox(ToolState* tools, QWidget* parent) : QToolBar(tr("Outils"), par
         screenMode_->setContextMenuPolicy(Qt::CustomContextMenu);
         connect(screenMode_, &QToolButton::customContextMenuRequested, screenMode_, &QToolButton::showMenu);
         screenMode_->installEventFilter(this);
+        new CornerMark(screenMode_, !groupsOnHover_);
     }
     groupsBox_->installEventFilter(this);
     layout_ = ToolbarLayout::load();
@@ -202,6 +227,8 @@ void ToolBox::setToolbarLayout(const ToolbarLayout& layout)
 void ToolBox::setGroupsOnHover(bool on)
 {
     groupsOnHover_ = on;
+    // Les triangles des cases ne servent que si le survol n'ouvre pas les volets (PhotoCraft #28431)
+    for (auto* mark : groupsBox_->findChildren<QWidget*>(QStringLiteral("cornerMark"))) mark->setVisible(!on);
     if (!on) flyout_->close();
 }
 
@@ -245,9 +272,15 @@ void ToolBox::rebuild()
             }
             button->setMenu(menu);
             button->setPopupMode(QToolButton::DelayedPopup);
-            button->setContextMenuPolicy(Qt::CustomContextMenu);
-            connect(button, &QToolButton::customContextMenuRequested, button, &QToolButton::showMenu);
         }
+        button->setStyleSheet(QStringLiteral("QToolButton::menu-indicator { image: none; }"));
+        new CornerMark(button, !groupsOnHover_); // même sur une case d'un seul outil
+        // Un clic droit choisit aussi l'outil de la case (PhotoCraft #28433), puis ouvre sa liste
+        button->setContextMenuPolicy(Qt::CustomContextMenu);
+        connect(button, &QToolButton::customContextMenuRequested, this, [this, index, button = QPointer(button)] {
+            emit toolClicked(groups_[index].current);
+            if (button && button->menu()) button->showMenu();
+        });
         connect(button, &QToolButton::clicked, this, [this, index] { emit toolClicked(groups_[index].current); });
         button->installEventFilter(this);
         showGroupTool(groups_[index], groups_[index].current);

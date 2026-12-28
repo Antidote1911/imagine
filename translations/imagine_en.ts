@@ -912,8 +912,8 @@
         <translation>Channel Options</translation>
     </message>
     <message>
-        <source>Ordre des couches</source>
-        <translation>Channel Order</translation>
+        <source>Réorganiser les couches</source>
+        <translation>Rearrange Channels</translation>
     </message>
     <message>
         <source>Désélectionner le tracé</source>
@@ -9772,6 +9772,10 @@ or drop a file in the window.</translation>
 <context>
     <name>LayerStyleDialog</name>
     <message>
+        <source>Nom :</source>
+        <translation>Name:</translation>
+    </message>
+    <message>
         <source>Style de calque</source>
         <translation>Layer Style</translation>
     </message>
@@ -13012,6 +13016,10 @@ Fill: %3%</translation>
         <translation>Contract By:</translation>
     </message>
     <message>
+        <source>Rayon du contour progressif :</source>
+        <translation>Feather Radius:</translation>
+    </message>
+    <message>
         <source>Contour progressif de la sélection</source>
         <translation>Feather Selection</translation>
     </message>
@@ -14301,6 +14309,10 @@ Do you want to continue?</translation>
     <message>
         <source>Modifier le calque de remplissage</source>
         <translation>Edit Fill Layer</translation>
+    </message>
+    <message>
+        <source>Modifier le calque de remplissage de couleur</source>
+        <translation>Modify Color Fill Layer</translation>
     </message>
     <message>
         <source>Couleur unie…</source>
@@ -22771,6 +22783,14 @@ Do you want to continue?</translation>
         <translation>Invert</translation>
     </message>
     <message>
+        <source>Propriétés de l&apos;isohélie</source>
+        <translation>Posterize Properties</translation>
+    </message>
+    <message>
+        <source>Isohélie</source>
+        <translation>Posterize</translation>
+    </message>
+    <message>
         <source>Propriétés du négatif</source>
         <translation>Invert Properties</translation>
     </message>
@@ -28524,10 +28544,6 @@ Do you want to continue?</translation>
         <translation>Layer 0</translation>
     </message>
     <message>
-        <source>Groupe </source>
-        <translation>Group </translation>
-    </message>
-    <message>
         <source>Calque </source>
         <translation>Layer </translation>
     </message>
@@ -29312,8 +29328,8 @@ Do you want to continue?</translation>
         <translation>New Channel</translation>
     </message>
     <message>
-        <source>Ordre des couches</source>
-        <translation>Channel Order</translation>
+        <source>Réorganiser les couches</source>
+        <translation>Rearrange Channels</translation>
     </message>
     <message>
         <source>Dupliquer la couche</source>
@@ -29496,8 +29512,8 @@ Do you want to continue?</translation>
         <translation>Merged Layers</translation>
     </message>
     <message>
-        <source>Barre d&apos;échelle</source>
-        <translation>Scale Bar</translation>
+        <source>Graphisme du marqueur</source>
+        <translation>Marker Graphic</translation>
     </message>
     <message>
         <source>Marqueur d&apos;échelle de mesure</source>
@@ -29508,8 +29524,8 @@ Do you want to continue?</translation>
         <translation>copy</translation>
     </message>
     <message>
-        <source>Placer le marqueur d&apos;échelle</source>
-        <translation>Place Scale Marker</translation>
+        <source>Placer le marqueur d&apos;échelle de mesure</source>
+        <translation>Place Measurement Scale Marker</translation>
     </message>
     <message>
         <source>Impossible d&apos;appliquer l&apos;ensemble de données, car le calque est verrouillé.</source>

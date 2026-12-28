@@ -6636,6 +6636,31 @@ private slots:
     }
 
     // Le groupe d'outils s'ouvre sous le pointeur, sans prendre le clavier ; la préférence le coupe (PhotoCraft #28430)
+    // Un clic droit choisit l'outil de la case et ouvre sa liste (PhotoCraft #28433)
+    void rightClickPicksTheTool()
+    {
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        ToolBox* bar = w.toolBox();
+        w.setTool(Tool::Hand);
+        QToolButton* slot = nullptr;
+        for (auto* b : bar->extrasButton()->parentWidget()->findChildren<QToolButton*>(QString(), Qt::FindDirectChildrenOnly))
+            if (!slot && b->isCheckable() && b != bar->quickMaskButton() && b->isEnabled() && !b->isChecked() && b->menu()) slot = b;
+        QVERIFY(slot);
+        QSignalSpy picked(bar, &ToolBox::toolClicked);
+        bool listed = false;
+        QTimer::singleShot(0, bar, [&] {
+            QWidget* list = QApplication::activePopupWidget();
+            listed = list == slot->menu();
+            if (list) list->close();
+        });
+        emit slot->customContextMenuRequested({});
+        QVERIFY(listed);
+        QCOMPARE(picked.count(), 1);
+        QVERIFY(slot->isChecked() && w.tools().tool != Tool::Hand);
+    }
+
     void toolGroupsOnHover()
     {
         ToolState tools;
@@ -6838,6 +6863,32 @@ private slots:
     // Préférences › Outils : la case des groupes au survol, cochée au départ, gardée et appliquée
     void toolGroupsOnHoverPreference()
     {
+        // Sans l'ouverture au survol, chaque case, « … » et Mode d'affichage portent un triangle (PhotoCraft #28431)
+        {
+            ToolState tools;
+            QMainWindow w;
+            auto* bar = new ToolBox(&tools);
+            w.addToolBar(Qt::LeftToolBarArea, bar);
+            w.resize(400, 900);
+            w.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&w));
+            const auto marked = [&] {
+                int n = 0;
+                for (auto* mark : bar->findChildren<QWidget*>(QStringLiteral("cornerMark"))) n += mark->isVisibleTo(mark->parentWidget());
+                return n;
+            };
+            const int all = int(bar->findChildren<QWidget*>(QStringLiteral("cornerMark")).size());
+            QVERIFY(all > 10);
+            QCOMPARE(marked(), 0);
+            bar->setGroupsOnHover(false);
+            QCOMPARE(marked(), all);
+            QVERIFY(!bar->quickMaskButton()->findChild<QWidget*>(QStringLiteral("cornerMark")));
+            if (const QString to = qEnvironmentVariable("IMAGINE_GRAB"); !to.isEmpty()) bar->grab().save(to);
+            bar->setToolbarLayout(ToolbarLayout::defaults()); // les cases refaites gardent l'état
+            QCOMPARE(marked(), all);
+            bar->setGroupsOnHover(true);
+            QCOMPARE(marked(), 0);
+        }
         const Preferences saved = Preferences::load();
         const auto restore = qScopeGuard([&] { saved.save(); });
         Preferences prefs;

@@ -423,7 +423,7 @@ public:
     void mergeDown(); // avec le calque du dessous ; un groupe, ou plusieurs calques sélectionnés, en un calque
 
     // Groupes
-    QString nextGroupName() const { return tr("Groupe %1").arg(groupCounter_ + 1); }
+    QString nextGroupName() const;
     void newGroup(const QString& name, img::BlendMode mode = img::BlendMode::PassThrough, int opacity = 100, bool below = false);
     bool groupSelected(const QString& name, img::BlendMode mode = img::BlendMode::PassThrough, int opacity = 100, bool fromLayers = false, bool footer = false);
     bool ungroupLayers(); // groupe actif : dissous ; calque dans un groupe : il en sort
@@ -435,7 +435,7 @@ public:
     bool mergeVisible(); // Calque › Fusionner les calques visibles
     void setLayerVisible(int i, bool visible);
     void setLayerBlend(int i, img::BlendMode mode);
-    void renameLayer(int i, const QString& name);
+    void renameLayer(int i, const QString& name, bool commitNow = true);
     // Renommer les calques choisis en un état : number ajoute un numéro de digits chiffres depuis start (« Image 001 »)
     void renameSelectedLayers(const QString& name, bool number, int start, int digits);
     // L'opacité se règle en direct ; commitLayerOpacity() valide l'action une fois le réglage fini.
@@ -1032,7 +1032,7 @@ public:
     void setPixelAspect(double ratio, const QString& name, const QString& label);
     void setMeasurementScale(const img::MeasurementScale& scale, const QString& label);
     // Image › Analyse › Placer le marqueur d'échelle : en haut de la pile, un groupe « Marqueur d'échelle de mesure »
-    // avec la barre (« Barre d'échelle ») et, si label, le calque de texte ; un seul état d'historique
+    // avec la barre (« Graphisme du marqueur ») et, si label, le calque de texte ; un seul état d'historique
     // replace : les marqueurs déjà posés sont retirés dans le même état
     int placeScaleMarker(const img::Rect& bar, img::Rgba8 color, const std::optional<img::TextContent>& label, bool replace = false);
     std::vector<int> scaleMarkers() const; // les groupes des marqueurs d'échelle posés
@@ -1089,7 +1089,7 @@ public:
     void setVectorMaskLinked(bool on, int layer = -1);
     // Calque › Pixellisation › Forme, Fond, Masque vectoriel
     enum class RasterizePart { Shape, Fill, VectorMask, Text, SmartObject };
-    bool rasterizePart(RasterizePart part);
+    bool rasterizePart(RasterizePart part, bool commitNow = true);
     void setActivePath(int index);
     // Le tracé de travail non choisi se montre et se modifie quand même par les outils de tracé (PhotoCraft work_path_shown),
     // sauf caché par forgetPath() : jusqu'à ce qu'il soit choisi ou modifié. −1 si aucun, caché ou déjà choisi.
@@ -2048,7 +2048,6 @@ private:
     bool fileReplaced_ = false;
     std::optional<std::pair<qint64, QDateTime>> fileStamp_; // taille et date de path_ à la dernière lecture ou écriture
     int layerCounter_ = 0;
-    int groupCounter_ = 0;
     std::optional<uint64_t> frameBoth_; // le cadre et son contenu partagent une seule ligne dans Calques
     bool editingMask_ = false;
     uint64_t contentsShown_ = 0;    // le calque de vectorMaskShown()

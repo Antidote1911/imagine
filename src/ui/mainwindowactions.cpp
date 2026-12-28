@@ -664,7 +664,7 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op)
         }
         if (!img::atn::editFillOp(was, {0, 0}, f, {0, 0})) return true; // rien ne change : pas d'état
         s->setLayerFill(active, f);
-        s->commit(tr("Modifier le calque de remplissage"));
+        s->commit(f.kind == img::FillContent::Kind::Solid ? tr("Modifier le calque de remplissage de couleur") : tr("Modifier le calque de remplissage"));
         return true;
     }
     case Kind::GradientPreset: {

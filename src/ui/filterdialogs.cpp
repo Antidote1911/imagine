@@ -407,6 +407,10 @@ void clearFilterSeed() { seedLast.reset(); }
 
 Session::Filter makeFilter(bool keepAlpha, FilterFn fn)
 {
+    if (fn.whole) {
+        fn.whole = false;
+        return [apply = makeFilter(keepAlpha, std::move(fn))](img::Plane& plane, const img::FilterArea& doc, const img::Mask& sel) { return apply(plane, doc, sel.hardened()); };
+    }
     return [keepAlpha, fn = std::move(fn)](img::Plane& plane, const img::FilterArea& doc, const img::Mask& sel) {
         if (fn.atBounds) {
             const auto render = fn.atBounds(doc, sel);
@@ -611,7 +615,9 @@ static std::optional<LastFilter> configureDustAndScratches(QWidget* parent, Sess
         const float t = static_cast<float>(threshold->value());
         return scalable([rv, t](double scale) {
             const int r = scaledRadius(rv, scale);
-            return Fn([r, t](img::FloatImage& px, int w, int h, int, int) { img::median(px, w, h, r, t); }, kLayer, exactMedian(r, t));
+            Fn made([r, t](img::FloatImage& px, int w, int h, int, int) { img::median(px, w, h, r, t); }, kLayer, exactMedian(r, t));
+            made.whole = true; // un mélange laisserait une poussière pâlie le long d'un contour progressif (PhotoCraft #29533)
+            return made;
         }, rv + 1, 1.0 / rv);
     }, layer, {radius, threshold});
     if (r) {

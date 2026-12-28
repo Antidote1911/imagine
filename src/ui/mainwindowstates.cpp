@@ -344,6 +344,8 @@ void MainWindow::updateActions()
     commands_[QStringLiteral("edit.pasteSpecial.pasteOutside")]->setEnabled(!typing && clip && s && s->canPasteInto() && !wholeLayer);
     commands_[QStringLiteral("image.crop")]->setEnabled(selected);
     commands_[QStringLiteral("image.trim")]->setEnabled(s && s->doc().color.format.mode != img::ColorMode::Bitmap); // PhotoCraft #26693
+    commands_[QStringLiteral("image.analysis.placeScaleMarker")]->setEnabled(s && s->doc().color.format.mode != img::ColorMode::Bitmap &&
+                                                                               s->doc().color.format.mode != img::ColorMode::Indexed); // PhotoCraft #25880
     // Alignement : un calque avec un contenu ; répartition : trois calques
     {
         const bool align = s && s->canAlign(), distribute = s && s->canDistribute();

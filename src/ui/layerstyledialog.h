@@ -18,6 +18,8 @@
 
 class QCheckBox;
 class QLabel;
+class QLineEdit;
+class QVBoxLayout;
 class QSlider;
 class QStackedWidget;
 class QTreeWidget;
@@ -81,6 +83,8 @@ public:
     // Pour les tests et les commandes du menu : montre la page d'un effet (l'ajoute s'il est absent et check)
     void showEffect(img::FxKind kind, bool check);
     void showBlendingOptions();
+    void editName(const QString& name); // le champ Nom, au-dessus de la liste (PhotoCraft #14852)
+    QString layerName() const;          // vide : inchangé
     static void forgetLastEffects(); // comme au démarrage (essais)
     img::Effect* current(); // l'effet de la page montrée (nullptr : Options de fusion)
     // Un glisser sur l'image déplace le motif de l'Incrustation de motif montrée, lié ou non au calque ; allowed : l'outil
@@ -113,6 +117,9 @@ private:
     bool loading_ = false;
     bool skipClick_ = false; // une case vient d'être cochée : le clic qui suit ne change pas l'effet montré
     bool group_ = false;
+    QVBoxLayout* left_ = nullptr;
+    QLineEdit* name_ = nullptr;
+    QString openedName_;
     QTreeWidget* list_ = nullptr;
     QStackedWidget* pages_ = nullptr;
     QCheckBox* previewBox_ = nullptr;

@@ -1737,7 +1737,7 @@ private slots:
             case K::Levels: current.levelsChannels[2].gamma = 1.4f; break;
             case K::Curves: img::setCurvesPencil(current, true); break;
             case K::BlackWhite: current.bwTint = true; current.bwWeights[0] = 90; current.tintColor = {1, 0, 0}; break;
-            case K::PhotoFilter: current.filterColor = {0, 0, 1}; current.density = 0.6f; current.preserveLuminosity = false; break;
+            case K::PhotoFilter: current.filterColor = {0, 0, 1}; current.density = 0.6f; current.preserveLuminosity = expected.preserveLuminosity = false; break; // gardée (#25857)
             case K::ChannelMixer: current.monochrome = true; break;
             case K::SelectiveColor: current.relative = false; current.selective[8][0] = 56; break;
             case K::ColorLookup:
@@ -2304,7 +2304,7 @@ private slots:
         QCOMPARE(label(), QStringLiteral("Nouveau calque Isohélie"));
         QVERIFY(s->editingMask()); // la cible des outils est le masque du calque de réglage
         PropertiesPanel* props = w.propertiesPanel();
-        QCOMPARE(props->kind(), QStringLiteral("Isohélie 1"));
+        QCOMPARE(props->kind(), QStringLiteral("Réglage"));
         AdjustDialog* editor = props->adjustmentEditor();
         QVERIFY(editor);
         QVERIFY(editor->embedded());
@@ -5791,6 +5791,27 @@ private slots:
         QVERIFY(canvas->toDoc(QPointF(canvas->width(), 0)).x() <= 4030);
         QTest::mouseRelease(canvas, Qt::LeftButton, {}, past);
         QVERIFY(canvas->session()->doc().hasSelection());
+        // Le rectangle de zoom défile, pas le zoom dynamique (PhotoCraft #28540)
+        canvas->zoomTo(1, QRectF(canvas->rect()).center());
+        canvas->centerOn(QPointF(2000, 2000));
+        w.setTool(Tool::Zoom);
+        w.tools().zoomScrubby = false;
+        QTest::mousePress(canvas, Qt::LeftButton, {}, middle);
+        QVERIFY(!canvas->edgeScroll(0.1));
+        move(past);
+        before = left();
+        QVERIFY(canvas->edgeScroll(0.01));
+        QVERIFY(left() > before);
+        QTest::mouseRelease(canvas, Qt::LeftButton, {}, past);
+        w.tools().zoomScrubby = true;
+        canvas->zoomTo(1, QRectF(canvas->rect()).center());
+        canvas->centerOn(QPointF(2000, 2000));
+        QTest::mousePress(canvas, Qt::LeftButton, {}, middle);
+        move(QPoint(2, middle.y()));
+        QVERIFY(!canvas->edgeScroll(0.1));
+        QTest::mouseRelease(canvas, Qt::LeftButton, {}, QPoint(2, middle.y()));
+        canvas->zoomTo(1, QRectF(canvas->rect()).center());
+        canvas->centerOn(QPointF(2000, 2000));
         // La Main ne défile pas d'elle-même
         w.setTool(Tool::Hand);
         QTest::mousePress(canvas, Qt::LeftButton, {}, middle);

@@ -6109,7 +6109,7 @@ private slots:
             QStringList shown;
             for (QAction* act : recent->actions())
                 if (!act->isSeparator() && act != clear) shown << act->text();
-            QCOMPARE(shown, (QStringList{QStringLiteral("a.png"), QStringLiteral("b.png")}));
+            QCOMPARE(shown, (QStringList{QStringLiteral("0 a.png"), QStringLiteral("1 b.png")})); // PhotoCraft #25912
             QVERIFY(clear->isEnabled());
             // Ouvrir depuis la liste
             const int tabs = w.findChildren<CanvasWidget*>().size();
@@ -9907,6 +9907,68 @@ private slots:
         QTRY_VERIFY(!dock->isCurrentTab());
         w.command(QStringLiteral("layer.renameLayer"))->trigger();
         QTRY_VERIFY(dock->isCurrentTab());
+        s->setUnsaved(false);
+    }
+
+    // Antipoussière : une poussière à peine sélectionnée part entièrement (PhotoCraft #29533)
+    void dustUnderSoftSelection()
+    {
+        MainWindow w;
+        Session* s = w.newDocument(40, 30, true)->session();
+        QVERIFY(s->applyFilterNow(
+            [](img::Plane& p, const img::FilterArea&, const img::Mask&) {
+                p.pixels.fillRect({0, 0, 40, 30}, {200, 200, 200, 255});
+                p.pixels.fillRect({10, 10, 1, 1}, {0, 0, 0, 255});
+                return img::Rect{0, 0, 40, 30};
+            },
+            QStringLiteral("Poussière")));
+        const std::vector<uint8_t> dose(40 * 30, 60);
+        s->selectMask(img::Mask::fromBytes(40, 30, dose.data(), 40), QStringLiteral("Contour progressif"));
+        QCOMPARE(s->render().pixelColor(10, 10).red(), 0);
+        QTimer::singleShot(0, &w, [] {
+            auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dialog);
+            dialog->accept();
+        });
+        w.command(QStringLiteral("filter.noise.dustAndScratches"))->trigger();
+        QCOMPARE(s->render().pixelColor(10, 10).red(), 200);
+        s->setUnsaved(false);
+    }
+
+    // Coller les attributs de texte : ceux du premier paragraphe copié vont aux paragraphes touchés (PhotoCraft #28246)
+    void pastedParagraphAttributes()
+    {
+        MainWindow w;
+        w.resize(1100, 760);
+        w.show();
+        CanvasWidget* canvas = w.newDocument(400, 300, true);
+        Session* s = canvas->session();
+        img::TextContent content = ToolState::startText();
+        content.text = "un\ndeux\ntrois";
+        content.size = 20;
+        content.m[4] = 40, content.m[5] = 60;
+        content.restyleParagraphs(0, 1, [](img::ParaStyle& p) {
+            p.align = img::TextContent::Align::Center;
+            p.indentLeft = 7, p.spaceAfter = 5;
+            p.hyphenate = !p.hyphenate;
+        });
+        const img::ParaStyle first = content.paraAt(0), plain = content.paraAt(1);
+        QVERIFY(!(first == plain));
+        const int layer = s->newTextLayer(content);
+        QVERIFY(canvas->editTextLayer(layer));
+        canvas->setTextCaret(0);
+        QTest::keyClick(canvas, Qt::Key_Right, Qt::ShiftModifier);
+        canvas->copyText(false);
+        // Au point d'insertion : son seul paragraphe
+        canvas->setTextCaret(5);
+        canvas->pasteTextAttributes();
+        QVERIFY(canvas->editedContent()->paraAt(1) == first);
+        QVERIFY(canvas->editedContent()->paraAt(2) == plain);
+        // Une sélection : tous ceux qu'elle touche
+        canvas->selectAllText();
+        canvas->pasteTextAttributes();
+        QVERIFY(canvas->editedContent()->paraAt(2) == first);
+        canvas->cancelText();
         s->setUnsaved(false);
     }
 

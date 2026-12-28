@@ -2934,6 +2934,21 @@ private slots:
         const int before = s->history().count();
         reset->trigger();
         QCOMPARE(s->history().count(), before); // rien à rendre
+        // « Conserver la luminosité » reste après une réinitialisation (PhotoCraft #25850)
+        {
+            img::Adjustment dim = *s->doc().layer(layer).adjustment;
+            dim.density = 0.8f, dim.preserveLuminosity = false;
+            s->setLayerAdjustment(layer, dim);
+            s->commit(QStringLiteral("essai"));
+            QCoreApplication::processEvents();
+            w.findChild<QToolButton*>(QStringLiteral("adjustReset"))->click(); // le bouton du bas ; la commande du menu rend les valeurs d'ouverture
+            const auto now = s->doc().layer(layer).adjustment;
+            QCOMPARE(now->density, .25f);
+            QVERIFY(!now->preserveLuminosity);
+            s->undo();
+            s->undo();
+            QCoreApplication::processEvents();
+        }
         img::Adjustment changed = *s->doc().layer(layer).adjustment;
         changed.density = 0.8f;
         s->setLayerAdjustment(layer, changed);
@@ -2942,8 +2957,46 @@ private slots:
         reset->trigger();
         QCOMPARE(img::encodeAdjustment(*s->doc().layer(layer).adjustment), start);
         QCOMPARE(s->history().count(), before + 2);
+        // La case cochée ou non passe au calque suivant ; un autre réglage ne la change pas (PhotoCraft #25847)
+        {
+            const auto forget = qScopeGuard([kept = photoFilterKeepsLuminosity] { photoFilterKeepsLuminosity = kept; });
+            photoFilterKeepsLuminosity.reset();
+            auto* add = w.panel(QStringLiteral("adjustments"))->findChild<QToolButton*>(QStringLiteral("adjust-%1").arg(int(img::Adjustment::Kind::PhotoFilter)));
+            QVERIFY(add);
+            add->click();
+            QVERIFY(s->doc().activeLayer()->adjustment->preserveLuminosity);
+            QCheckBox* keep = nullptr;
+            const auto find = [&] {
+                keep = nullptr;
+                if (auto* editor = w.propertiesPanel()->adjustmentEditor())
+                    for (auto* box : editor->findChildren<QCheckBox*>())
+                        if (box->text() == QStringLiteral("Conserver la luminosité")) keep = box;
+                return keep != nullptr;
+            };
+            QTRY_VERIFY(find());
+            keep->click();
+            add->click();
+            QVERIFY(!s->doc().activeLayer()->adjustment->preserveLuminosity);
+            QCOMPARE(s->doc().activeLayer()->adjustment->density, .25f);
+        }
         s->setActiveLayer(0);
         QVERIFY(rows().isEmpty());
+    }
+
+    // Numéro des groupes : un de plus que le plus haut « Groupe N » présent (PhotoCraft #25801)
+    void nextGroupNumber()
+    {
+        Session s(img::Document(20, 20), QStringLiteral("essai"));
+        QCOMPARE(s.nextGroupName(), QStringLiteral("Groupe 1"));
+        s.newGroup(QStringLiteral("Groupe 3"));
+        QCOMPARE(s.nextGroupName(), QStringLiteral("Groupe 4"));
+        s.undo();
+        QCOMPARE(s.nextGroupName(), QStringLiteral("Groupe 1")); // annulé, il rend son numéro
+        for (const char* other : {"Groupe 3 copie", "groupe 4", "Groupe x", "Groupe 05", "Groupe +6", "Groupe 99999999999999999999"})
+            s.newGroup(QString::fromUtf8(other));
+        QCOMPARE(s.nextGroupName(), QStringLiteral("Groupe 1"));
+        s.newLayer(QStringLiteral("Groupe 5"), 0, img::BlendMode::Normal, 100, false, std::nullopt);
+        QCOMPARE(s.nextGroupName(), QStringLiteral("Groupe 6")); // un calque compte aussi
     }
 
     // Propriétés d'Isohélie : menu court, réglage par défaut et sa propre étape d'historique (PhotoCraft #25890).
@@ -7199,6 +7252,14 @@ private slots:
         tabs->setCurrentIndex(1);
         QVERIFY(p->findChild<QSlider*>(QStringLiteral("maskDensity")) || p->findChild<QToolButton*>(QStringLiteral("maskLoadSelection")));
         QVERIFY(p->findChild<QToolButton*>(QStringLiteral("adjustDelete")));
+        // Isohélie, de même, avec ses niveaux (PhotoCraft #25888)
+        s->newAdjustmentLayer(img::Adjustment{.kind = img::Adjustment::Kind::Posterize}, QStringLiteral("Isohélie 1"), QStringLiteral("Isohélie"));
+        QCOMPARE(p->kind(), QStringLiteral("Réglage"));
+        QCOMPARE(p->findChild<QLabel*>(QStringLiteral("propertiesName"))->text(), QStringLiteral("Isohélie"));
+        tabs = p->findChild<QTabBar*>(QStringLiteral("invertTabs"));
+        QVERIFY(tabs && tabs->currentIndex() == 0 && p->adjustmentEditor());
+        tabs->setCurrentIndex(1);
+        QVERIFY(!p->adjustmentEditor());
         s->newAdjustmentLayer(img::Adjustment{.kind = img::Adjustment::Kind::Threshold}, QStringLiteral("Seuil 1"), QStringLiteral("Seuil"));
         const int i = s->doc().active();
         QVERIFY(s->doc().layer(i).mask);
@@ -7869,10 +7930,18 @@ private slots:
             QVERIFY(tab.atEnd());
         }
         // Marqueur d'échelle : un groupe avec la barre et le texte, en un état d'historique
-        s->doc().setSelection(img::Mask{});
+        s->doc().setSelection(img::Mask::rect(500, 300, {0, 0, 10, 10}));
         QTimer::singleShot(0, [] {
             auto* d = QApplication::activeModalWidget();
             QVERIFY(d && d->objectName() == QStringLiteral("scaleMarkerDialog"));
+            // La position du texte ne sert qu'avec le texte (PhotoCraft #25883)
+            auto* shown = d->findChild<QCheckBox*>(QStringLiteral("scaleMarkerShowText"));
+            auto* position = d->findChild<QWidget*>(QStringLiteral("scaleMarkerPosition"));
+            QCOMPARE(position->findChildren<QRadioButton*>().size(), 2);
+            shown->setChecked(false);
+            QVERIFY(!position->isEnabled());
+            shown->setChecked(true);
+            QVERIFY(position->isEnabled());
             // Longueur proposée : 2 cm, proche du cinquième de la largeur (500 px × 0,04 / 5 = 4 → 2)
             QCOMPARE(d->findChild<QDoubleSpinBox*>(QStringLiteral("scaleMarkerLength"))->value(), 2.0);
             qobject_cast<QDialog*>(d)->accept();
@@ -7881,11 +7950,12 @@ private slots:
         w.command(QStringLiteral("image.analysis.placeScaleMarker"))->trigger();
         QCOMPARE(s->history().count(), before + 1);
         QCOMPARE(s->doc().layerCount(), layers + 3);
+        QVERIFY(!s->doc().hasSelection()); // PhotoCraft #25873
         const img::Layer& group = s->doc().layer(s->doc().layerCount() - 1);
         QVERIFY(group.group && group.name == "Marqueur d'échelle de mesure");
         QVERIFY(s->doc().layer(s->doc().layerCount() - 2).text);
         const img::Layer& bar = s->doc().layer(s->doc().layerCount() - 3);
-        QCOMPARE(bar.name, std::string("Barre d'échelle"));
+        QCOMPARE(bar.name, std::string("Graphisme du marqueur"));
         QCOMPARE(bar.depth, 1); // dans le groupe, avec le texte
         const img::Rect b = img::contentBounds(bar);
         QCOMPARE(s->doc().subtreeStart(s->doc().layerCount() - 1), s->doc().layerCount() - 3); // barre et texte dans le groupe

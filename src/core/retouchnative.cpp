@@ -56,6 +56,19 @@ float linearMidtones(float v, float e, bool burn)
     return burn ? v - d : v + d;
 }
 
+// Densité − en RVB 32 bits : chaque gamme a sa courbe, à toute exposition, que « Protéger les tons » ne change pas ; le noir, le
+// blanc et ce qui sort de 0 à 1 restent (PhotoCraft #33513)
+float linearDodge(float v, float e, ToneRange range)
+{
+    if (!(v > 0 && v < 1)) return v;
+    e = std::clamp(e, 0.f, 1.f);
+    switch (range) {
+    case ToneRange::Shadows: return v + 0.95f * e * std::pow(v, 1.15f) * std::pow(1 - v, 3.5f);
+    case ToneRange::Highlights: return std::min(1.f, v * (1 + 0.5f * e * (1 - std::exp(-13 * std::pow(v, 3.3f)))));
+    default: return linearMidtones(v, e, false);
+    }
+}
+
 // Densité en 32 bits : une couleur plus claire que le blanc le reste
 void dodgeBurnFloat(float c[3], float e, ToneRange range, bool burn, bool protect)
 {
@@ -441,12 +454,13 @@ Rect RetouchStroke::dabExact(Rect box, const std::vector<float>& cov, const std:
     case RetouchKind::Dodge:
     case RetouchKind::Burn: {
         const bool burn = s_.kind == RetouchKind::Burn;
-        // Réponses mesurées à 50 % sur les tons moyens : un gris 8 bits, et le RVB 32 bits
+        // Réponses mesurées à 50 % sur les tons moyens : un gris 8 bits, et Densité + en RVB 32 bits ; Densité − y a ses courbes
         const bool byLuma = !rgbMode || (s_.someChannels && !burn);
         const bool bounded = !burn && s_.range == ToneRange::Highlights && s_.protectTones && !byLuma && !real;
         const bool measured = s_.range == ToneRange::Midtones && s_.protectTones && std::abs(s_.exposure - 0.5f) < 1e-4f;
         const GreyTone grey = a == 1 || rgbMode ? greyTone(s_, a == 1, f.sample) : GreyTone::None;
-        const bool linear = measured && real && rgbMode;
+        const bool lighter = !burn && real && rgbMode && grey == GreyTone::None;
+        const bool linear = burn && measured && real && rgbMode;
         const auto curve = [&](float* t, float e) {
             if (real) dodgeBurnFloat(t, e, s_.range, burn, s_.protectTones);
             else dodgeBurn(t, e, s_.range, burn, s_.protectTones, byLuma);
@@ -454,11 +468,17 @@ Rect RetouchStroke::dabExact(Rect box, const std::vector<float>& cov, const std:
         const auto toned = [&](float* t) {
             if (grey != GreyTone::None)
                 for (int q = 0; q < 3; ++q) t[q] = singleChannelTone(t[q], s_.exposure, burn);
+            else if (lighter)
+                for (int q = 0; q < 3; ++q) t[q] = linearDodge(t[q], s_.exposure, s_.range);
             else if (linear)
                 for (int q = 0; q < 3; ++q) t[q] = linearMidtones(t[q], s_.exposure, burn);
             else curve(t, s_.exposure);
         };
         const auto limit = [&](float* t) {
+            if (lighter) {
+                for (int q = 0; q < 3; ++q) t[q] = linearDodge(t[q], 1, s_.range);
+                return;
+            }
             if (grey != GreyTone::Any) return curve(t, 1);
             for (int q = 0; q < 3; ++q) t[q] = singleChannelTone(t[q], 1, burn);
         };
@@ -468,7 +488,7 @@ Rect RetouchStroke::dabExact(Rect box, const std::vector<float>& cov, const std:
             if (linear) curve(t, s_.exposure);
             return linear;
         };
-        const ToneDab how{.repeat = at.repeat, .pastLimit = at.timed && !burn, .real = real, .least = s_.protectTones && !burn && grey == GreyTone::None ? s_.exposure : 0};
+        const ToneDab how{.repeat = at.repeat, .pastLimit = at.timed && !burn, .real = real, .least = s_.protectTones && !burn && !lighter && grey == GreyTone::None ? s_.exposure : 0};
         const StrokeCells cells(tones_, box.translated(-layer_.x, -layer_.y));
         each([&](size_t i, int x, int y, float* px) {
             const PxF v = rgba(px);

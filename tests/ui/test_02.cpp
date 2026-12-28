@@ -6271,6 +6271,29 @@ private slots:
         }
     }
 
+    // L'arrière-plan n'est nommé que parmi d'autres calques, sans couche ciblée (PhotoCraft #27816)
+    void tabTitleBackground()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowActive(&w));
+        Session* s = w.newDocument(60, 40, true)->session();
+        QTabWidget* tabs = w.findChild<QTabWidget*>();
+        const auto title = [&] { return tabs->tabText(tabs->currentIndex()); };
+        const QString name = QString::fromStdString(s->doc().layer(0).name);
+        QVERIFY(s->doc().layer(0).background);
+        QVERIFY2(title().contains(QStringLiteral("% (RVB/8)")), qPrintable(title()));
+        s->addLayer();
+        QVERIFY2(title().contains(QStringLiteral("(Calque 1, RVB/8)")), qPrintable(title()));
+        s->setActiveLayer(0);
+        QVERIFY2(title().contains(QStringLiteral("(%1, RVB/8)").arg(name)), qPrintable(title()));
+        QTest::keyClick(w.currentCanvas(), Qt::Key_3, Qt::ControlModifier);
+        QTRY_COMPARE(int(s->colorTarget()), 1);
+        QVERIFY2(title().contains(QStringLiteral("% (Rouge/8)")), qPrintable(title()));
+        s->setUnsaved(false);
+    }
+
     // Hors du RVB : les pixels prennent leurs valeurs exactes, ou une entrée de la table, au clic
     void brushResultPreviewModes_data()
     {
