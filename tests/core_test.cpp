@@ -16128,6 +16128,43 @@ static void testShapeStroke()
     l.fillOpacity = 0;
     CHECK((compositeAt(d, 10, 20) == Rgba8{0, 0, 255, 255}) && compositeAt(d, 20, 20).a == 0);
     l.fillOpacity = 255;
+    // Sans fond, la forme n'est que son contour : une incrustation le couvre et ne remplit pas l'intérieur, l'ombre est la sienne.
+    // Un Fond mis à 0 garde la forme entière (PhotoCraft #16271)
+    for (const SampleType depth : {SampleType::U8, SampleType::U16, SampleType::F32}) {
+        Document u = d;
+        u.color.format = {ColorMode::Rgb, depth};
+        Layer& n = u.layer(0);
+        Effect over = defaultEffect(FxKind::ColorOverlay), shadow = defaultEffect(FxKind::DropShadow);
+        over.color = {0, 1, 0};
+        over.opacity = shadow.opacity = 1;
+        over.blend = shadow.blend = BlendMode::Normal;
+        shadow.color = {1, 0, 1};
+        shadow.globalLight = false;
+        shadow.angle = 180;
+        shadow.distance = 5;
+        shadow.size = shadow.spread = 0;
+        n.style = std::make_shared<const LayerStyle>(LayerStyle{true, {over, shadow}});
+        n.fillOpacity = 0;
+        CHECK(!n.unfilled() && compositeAt(u, 20, 20).a == 255 && (compositeAt(u, 10, 20) == Rgba8{0, 0, 255, 255}));
+        n.noFill = true;
+        const auto near = [&](int x, Rgba8 want) {
+            const Rgba8 p = compositeAt(u, x, 20);
+            return std::abs(p.r - want.r) <= 1 && std::abs(p.g - want.g) <= 1 && std::abs(p.b - want.b) <= 1 && std::abs(p.a - want.a) <= 1;
+        };
+        CHECK(n.unfilled() && near(10, {0, 255, 0, 255}) && near(16, {255, 0, 255, 255}) && near(22, {0, 0, 0, 0}));
+        const auto kept = [&](const Document& back) { return back.layer(0).unfilled() && compositeAt(back, 10, 20) == compositeAt(u, 10, 20) && compositeAt(back, 22, 20).a == 0; };
+        Document again(1, 1);
+        std::string why;
+        const auto native = encodeDocument(u);
+        CHECK(decodeDocument(native.data(), native.size(), again, why) && kept(again));
+        const auto psd = writePsd(u, why);
+        CHECK(!psd.empty() && readPsd(psd, again, why) && kept(again));
+        for (const auto& r : psd::parseFile(psd).layers)
+            if (const auto* b = r.block("iOpa")) CHECK(b->data->front() == 255);
+        // Le Fond remis à la main rend son fond à la forme ; à 0 %, le fichier PSD garde ce fond
+        n.setFillOpacity(0);
+        CHECK(!n.unfilled() && readPsd(writePsd(u, why), again, why) && !again.layer(0).unfilled() && again.layer(0).fillOpacity == 0);
+    }
     // Enregistré et relu
     const std::vector<uint8_t> bytes = encodeDocument(d);
     Document back(1, 1);
@@ -29627,6 +29664,7 @@ static void testLayerStyles()
         LayerStyle st = *d.layer(1).style;
         st.items.push_back(defaultEffect(FxKind::Satin));
         st.items[1].enabled = false;
+        st.items[1].contour = builtinContours()[5]; // Gaussienne
         d.layer(1).style = std::make_shared<const LayerStyle>(st);
         d.light.angle = 45;
         const std::vector<uint8_t> bytes = encodeDocument(d);
@@ -54007,6 +54045,26 @@ void testLayerComps()
         }
         CHECK(parts == 2);
     }
+
+    // Sans « Les calques transparents définissent la forme », le contour extérieur d'un cadre reste, dans les modes spéciaux (PhotoCraft #15600)
+    for (const SampleType depth : {SampleType::U8, SampleType::U16, SampleType::F32})
+        for (const BlendMode mode : {BlendMode::ColorDodge, BlendMode::Add, BlendMode::Difference}) {
+            Document f(40, 40);
+            f.addLayer("Fond");
+            f.layer(0).pixels.fillRect({0, 0, 40, 40}, {90, 110, 130, 255});
+            f.addLayer("Image");
+            f.layer(1).pixels.fillRect({0, 0, 40, 40}, {60, 45, 24, 77});
+            ShapeStroke st;
+            st.width = 4;
+            st.align = StrokeAlign::Outside;
+            st.color = {0, 0, 1};
+            const int frame = makeFrame(f, rectShape(10, 10, 20, 20), st, "Cadre", 1);
+            f.color.format = {ColorMode::Rgb, depth};
+            f.layer(frame).blend = mode;
+            const Rgba8 on = compositeAt(f, 8, 20), bare = compositeAt(f, 2, 20);
+            f.layer(frame).advanced.transparencyShapes = false;
+            CHECK(!(on == bare) && compositeAt(f, 8, 20) == on && compositeAt(f, 2, 20) == bare);
+        }
 
     // Noms des fichiers de Compositions de calques vers fichiers
     CHECK(compFileName("doc", 0, "Ma compo", "", "png", true) == "doc_0000_Ma-compo.png");
