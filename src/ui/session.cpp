@@ -1636,12 +1636,13 @@ void Session::commit(const QString& label, img::History::Change change)
     // Si la transformation a déplacé l'image, sa validation est aussi celle du placement.
     const std::string name = (placement_ ? placement_->label : label).toStdString();
     placement_.reset();
+    const bool changed = modified_ || !history_.onlySelectionChanged(doc_); // choisir une zone ne modifie pas le document (PhotoCraft #6865)
     if ((nudge_ == Nudge::Join || resumed_) && history_.index() > 0 && !history_.canRedo() && history_.label(history_.index()) == name)
         history_.amend(doc_);
     else
         history_.push(doc_, name, change);
     if (nudge_ != Nudge::None) nudge_ = Nudge::Recorded;
-    setModified(true);
+    if (changed) setModified(true);
     emit historyChanged();
     emit committed(QString::fromStdString(name));
     if (backgroundChanged) emit layersChanged();
@@ -1808,7 +1809,7 @@ std::optional<bool> Session::workChosen() const
     return doc_.activePath == -1 && shownWorkPath(true) >= 0 ? std::optional(false) : std::nullopt;
 }
 
-void Session::afterRestore(QSize before, std::optional<bool> workChosen, std::optional<QRect> area, bool quickPlaced)
+void Session::afterRestore(QSize before, std::optional<bool> workChosen, std::optional<QRect> area, bool quickPlaced, bool selectionOnly)
 {
     // Le tracé de travail reste choisi, ou non choisi (PhotoCraft : selected_path n'est pas dans l'historique) : la Plume ne
     // le choisit qu'après ses points
@@ -1817,7 +1818,7 @@ void Session::afterRestore(QSize before, std::optional<bool> workChosen, std::op
     dropLive();
     readSamplers();
     emit rulerMoved();
-    setModified(true);
+    if (modified_ || !selectionOnly) setModified(true);
     // Masque filtrant en cours de modification : la copie repart de l'état rétabli
     if (editingFilterMask_) {
         const img::Layer* l = doc_.activeLayer();
@@ -1913,7 +1914,7 @@ void Session::stepHistory(const std::function<bool()>& step, bool keepWorkChosen
         } else if (alphaTarget_ < 0 || doc_.channels[static_cast<size_t>(alphaTarget_)].spot) leaveAlphaTarget();
     }
     const std::optional<img::Rect> area = whole || quickBefore >= 0 ? std::nullopt : img::paintedArea(was, doc_);
-    afterRestore(before, work, area ? std::optional(toQRect(*area)) : std::nullopt, true);
+    afterRestore(before, work, area ? std::optional(toQRect(*area)) : std::nullopt, true, !modified_ && img::sameButSelection(was, doc_));
 }
 
 void Session::reportUnreadable()

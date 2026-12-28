@@ -25,6 +25,41 @@ class UiTest406ObjetsB : public UiTests {
     }
 
 private slots:
+    // Faire, changer ou abandonner une sélection ne modifie pas le document ; un trait, si (PhotoCraft #6865)
+    void selectionKeepsDocumentClean()
+    {
+        MainWindow w;
+        Session* s = w.newDocument(80, 60, true)->session();
+        s->setUnsaved(false);
+        s->selectAll();
+        QVERIFY(s->doc().hasSelection() && !s->isModified());
+        s->selectMask(img::Mask::rect(80, 60, {5, 5, 20, 20}), QStringLiteral("Sélection"));
+        s->deselect();
+        QVERIFY(!s->isModified());
+        s->undo();
+        s->undo();
+        s->redo();
+        s->jumpTo(0);
+        QVERIFY(!s->isModified() && !s->doc().hasSelection());
+        s->jumpTo(1);
+        QVERIFY(!s->isModified() && s->doc().hasSelection());
+        s->addLayer();
+        QVERIFY(s->isModified());
+        s->setUnsaved(false);
+        s->deselect();
+        QVERIFY(!s->isModified());
+        s->undo();
+        QVERIFY(!s->isModified());
+        s->undo(); // le calque
+        QVERIFY(s->isModified());
+        s->setUnsaved(false);
+        guides(s, {20});
+        QVERIFY(s->isModified());
+        s->setUnsaved(false);
+        s->newPath(QStringLiteral("Tracé 1"));
+        QVERIFY(s->isModified());
+    }
+
     // Les repères se règlent dans l'unité des règles, et une disposition va aussi sur les plans de travail choisis
     void guideLayoutUnitsAndBoards()
     {

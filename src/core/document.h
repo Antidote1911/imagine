@@ -75,6 +75,7 @@ struct CountGroup {
     int markerSize = 2, labelSize = 8;
     bool visible = true;
     std::vector<PointF> points;
+    bool operator==(const CountGroup&) const = default;
 };
 
 // Repère de règle (Affichage › Repères), en pixels du document ; une couleur propre (Nouveau repère… › Couleur),
@@ -92,6 +93,7 @@ struct Note {
     Rgba8 color{255, 255, 130, 255}; // jaune pâle de Photoshop
     std::string text;
     PointF position{};
+    bool operator==(const Note&) const = default;
 };
 // Fichier › Importation › Annotations… (règle de PhotoCraft) : les positions sont multipliées par hauteur de la zone de
 // travail / hauteur de la source (un seul facteur, sans bornage ni arrondi). Rend vrai si une annotation tombe hors de la

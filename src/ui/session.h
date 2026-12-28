@@ -2067,7 +2067,7 @@ private:
     std::function<img::Layer()> smartRender(img::Layer l, const Filter& filter, const std::optional<img::Displacement>& displacement) const;
     bool endSmartPreview(bool keep, const QString& label);
     // workChosen : ce que workChosen() disait avant. area : où l'image a changé ; sans elle, partout
-    void afterRestore(QSize before, std::optional<bool> workChosen = {}, std::optional<QRect> area = {}, bool quickPlaced = false);
+    void afterRestore(QSize before, std::optional<bool> workChosen = {}, std::optional<QRect> area = {}, bool quickPlaced = false, bool selectionOnly = false);
     void stepHistory(const std::function<bool()>& step, bool keepWorkChosen = true, bool command = false); // un pas dans l'historique, puis afterRestore ; command : Annuler ou Rétablir du menu Édition
     std::optional<bool> workChosen() const; // le tracé de travail est choisi, ou rien ne l'est ; vide : aucun, ou un autre l'est
     bool legacyUndo_ = false;

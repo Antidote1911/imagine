@@ -56109,6 +56109,7 @@ static void testFrequencySeparation()
     X(testExactSmartObjects) \
     X(testExactStacks) \
     X(testDisplace) \
+    X(testSelectionOnlySteps) \
     X(testHistoryAmend) \
     X(testPaths) \
     X(testSplitBesideAnchor) \

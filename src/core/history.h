@@ -34,6 +34,7 @@ public:
     enum class Change { Other, PixelEdit, Visibility, Fade };
     void push(const Document& doc, std::string label, Change change = Change::Other);
     Change change(int i) const { return i >= 0 && i < count() ? states_[static_cast<size_t>(i)].change : Change::Other; }
+    bool onlySelectionChanged(const Document& doc) const; // depuis l'état courant (sameButSelection)
     int origin(int i) const; // état d'où la retouche est partie (Atténuer), ou −1 s'il a disparu
     // Remplace l'état courant par le document (même libellé) : une retouche qui fait partie de la même action
     void amend(const Document& doc);
@@ -392,5 +393,7 @@ private:
 // Où deux états d'un même document diffèrent, quand seules des tuiles de calques ou de masques de fusion ont changé (un trait
 // de pinceau) : rien n'est lu, les tuiles communes sont partagées. nullopt : autre chose a changé, l'image entière est à refaire
 std::optional<Rect> paintedArea(const Document& a, const Document& b);
+// Seule la sélection diffère : une telle étape ne rend pas modifié un document enregistré (PhotoCraft #6865). Dans le doute, faux
+bool sameButSelection(const Document& a, const Document& b);
 
 } // namespace img

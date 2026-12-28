@@ -1484,4 +1484,28 @@ std::optional<Rect> paintedArea(const Document& a, const Document& b)
     return area.intersected(b.bounds());
 }
 
+bool sameButSelection(const Document& a, const Document& b)
+{
+    if (!paintedArea(a, b)) return false; // les réglages des calques, les couches et le mode
+    for (int i = 0; i < a.layerCount(); ++i) {
+        const Layer &p = a.layer(i), &q = b.layer(i);
+        if (!p.pixels.sameTiles(q.pixels)) return false;
+        for (int k = 0; p.mask && k < p.mask->count(); ++k)
+            if (!p.mask->at(k).pixels.sameTiles(q.mask->at(k).pixels)) return false;
+    }
+    for (size_t i = 0; i < a.channels.size(); ++i)
+        if (a.channels[i].name != b.channels[i].name) return false;
+    return a.resolution == b.resolution && a.pixelAspect == b.pixelAspect && a.scale == b.scale && a.notes == b.notes && a.paths == b.paths &&
+           a.symmetryLayer == b.symmetryLayer && a.countGroups == b.countGroups && a.samplers == b.samplers && a.slices == b.slices && a.guides == b.guides &&
+           a.comps == b.comps && a.textStyles == b.textStyles && a.variables == b.variables;
+}
+
+bool History::onlySelectionChanged(const Document& doc) const
+{
+    if (index_ < 0) return false;
+    Document was = doc;
+    apply(states_[static_cast<size_t>(index_)], was);
+    return sameButSelection(was, doc);
+}
+
 } // namespace img

@@ -81,6 +81,7 @@ struct NamedPath {
     bool clipping = false;
     double flatness = 0;
     std::optional<PathSymmetry> symmetry;
+    bool operator==(const NamedPath&) const = default;
 };
 
 // Déplacement et transformation de tous les points d'un tracé (f donne la nouvelle position d'un point)
