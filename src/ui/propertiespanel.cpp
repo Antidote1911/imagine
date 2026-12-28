@@ -1451,7 +1451,23 @@ void PropertiesPanel::alignmentSection(QVBoxLayout* v)
                                "align-horizontal-distribute-start", "align-horizontal-distribute-center", "align-horizontal-distribute-end"};
     auto* row = new QHBoxLayout;
     row->setSpacing(0);
-    for (int i = 0; i < 6; ++i) commandButton(row, (QByteArray("layer.align.") + keys[i]).constData(), alignIcons[i]);
+    // Les alignements suivent Aligner sur, contrairement aux commandes du menu Calque (PhotoCraft #10337)
+    alignButtons_.clear();
+    for (int i = 0; i < 6; ++i) {
+        const QString id = QStringLiteral("layer.align.") + QLatin1String(keys[i]);
+        const QAction* a = commands_ ? commands_(id) : nullptr;
+        if (!a) continue;
+        auto* b = new QToolButton;
+        b->setObjectName(id);
+        b->setIcon(icons::get(QLatin1String(alignIcons[i])));
+        b->setToolTip(a->toolTip());
+        b->setIconSize({16, 16});
+        b->setFixedSize(21, 21);
+        b->setAutoRaise(true);
+        connect(b, &QToolButton::clicked, this, [this, i] { emit alignRequested(i); });
+        alignButtons_ << b;
+        row->addWidget(b);
+    }
     auto* line = new QFrame;
     line->setFrameShape(QFrame::VLine);
     row->addSpacing(3);
@@ -1459,7 +1475,32 @@ void PropertiesPanel::alignmentSection(QVBoxLayout* v)
     row->addSpacing(3);
     for (int i = 0; i < 6; ++i) commandButton(row, (QByteArray("layer.distribute.") + keys[i]).constData(), distIcons[i]);
     row->addStretch();
-    section(v, tr("Aligner et répartir"))->addLayout(row);
+    auto* body = section(v, tr("Aligner et répartir"));
+    body->addLayout(row);
+    auto* toRow = new QHBoxLayout;
+    toRow->addWidget(new QLabel(tr("Aligner sur :")));
+    alignTo_ = new QComboBox;
+    alignTo_->setObjectName(QStringLiteral("propertiesAlignTo"));
+    alignTo_->addItems({tr("Sélection"), tr("Canevas")});
+    connect(alignTo_, &QComboBox::currentIndexChanged, this, [this](int i) {
+        tools_->move.alignToCanvas = i == 1;
+        emit alignToChanged();
+    });
+    toRow->addWidget(alignTo_);
+    toRow->addStretch();
+    body->addLayout(toRow);
+    setAlignState(alignState_.first, alignState_.second);
+}
+
+void PropertiesPanel::setAlignState(bool align, bool boards)
+{
+    alignState_ = {align, boards};
+    for (QToolButton* b : std::as_const(alignButtons_))
+        if (b) b->setEnabled(align);
+    if (!alignTo_) return;
+    const QSignalBlocker block(alignTo_);
+    alignTo_->setCurrentIndex(tools_->move.alignToCanvas ? 1 : 0);
+    alignTo_->setEnabled(!boards);
 }
 
 void PropertiesPanel::textSections(QVBoxLayout* v)

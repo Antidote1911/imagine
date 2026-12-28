@@ -239,6 +239,34 @@
 <context>
     <name>ActionsPanel</name>
     <message>
+        <source>Bords droits</source>
+        <translation>Right Edges</translation>
+    </message>
+    <message>
+        <source>Centres horizontaux</source>
+        <translation>Horizontal Centers</translation>
+    </message>
+    <message>
+        <source>Bords gauches</source>
+        <translation>Left Edges</translation>
+    </message>
+    <message>
+        <source>Bords inférieurs</source>
+        <translation>Bottom Edges</translation>
+    </message>
+    <message>
+        <source>Centres verticaux</source>
+        <translation>Vertical Centers</translation>
+    </message>
+    <message>
+        <source>Bords supérieurs</source>
+        <translation>Top Edges</translation>
+    </message>
+    <message>
+        <source>Aligner sur le canevas</source>
+        <translation>Align to Canvas</translation>
+    </message>
+    <message>
         <source>Lier par propriété</source>
         <translation>Link by Property</translation>
     </message>
@@ -20687,6 +20715,10 @@ Use higher values to reduce the shakiness of brush strokes</translation>
         <source>Redresser</source>
         <translation>Straighten</translation>
     </message>
+    <message>
+        <source>Aligner sur</source>
+        <translation>Align To</translation>
+    </message>
 </context>
 <context>
     <name>ParagraphPanel</name>
@@ -24119,6 +24151,18 @@ Use higher values to reduce the shakiness of brush strokes</translation>
     <message>
         <source>Rétablit les valeurs qu&apos;avait le réglage quand le panneau l&apos;a montré. Le clic suivant rétablit ses valeurs par défaut.</source>
         <translation>Returns this adjustment to its settings from when the panel opened the layer. The next click returns it to its default settings.</translation>
+    </message>
+    <message>
+        <source>Aligner sur :</source>
+        <translation>Align To:</translation>
+    </message>
+    <message>
+        <source>Sélection</source>
+        <translation>Selection</translation>
+    </message>
+    <message>
+        <source>Canevas</source>
+        <translation>Canvas</translation>
     </message>
 </context>
 <context>

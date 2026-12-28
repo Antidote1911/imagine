@@ -4992,9 +4992,9 @@ bool Session::hitsLayer(int i, QPoint p, LayerPick pick) const
     return a > 0 && showsAt(doc_, i, p);
 }
 
-bool Session::canAlign() const
+bool Session::canAlign(bool toCanvas) const
 {
-    return img::canAlignLayers(doc_, doc_.selectedLayers());
+    return img::canAlignLayers(doc_, doc_.selectedLayers(), toCanvas);
 }
 
 bool Session::canDistribute() const
@@ -5002,12 +5002,12 @@ bool Session::canDistribute() const
     return img::canDistributeLayers(doc_, doc_.selectedLayers());
 }
 
-bool Session::alignLayers(int edge, QString* message)
+bool Session::alignLayers(int edge, QString* message, bool toCanvas)
 {
     static const char* labels[6] = {QT_TR_NOOP("Aligner les bords supérieurs"), QT_TR_NOOP("Aligner les centres verticaux"),
                                     QT_TR_NOOP("Aligner les bords inférieurs"), QT_TR_NOOP("Aligner les bords gauches"),
                                     QT_TR_NOOP("Aligner les centres horizontaux"), QT_TR_NOOP("Aligner les bords droits")};
-    const img::AlignResult r = img::alignLayers(doc_, doc_.selectedLayers(), static_cast<img::AlignEdge>(std::clamp(edge, 0, 5)));
+    const img::AlignResult r = img::alignLayers(doc_, doc_.selectedLayers(), static_cast<img::AlignEdge>(std::clamp(edge, 0, 5)), toCanvas);
     if (!r.ok) {
         if (message) *message = QString::fromStdString(r.error);
         return false;

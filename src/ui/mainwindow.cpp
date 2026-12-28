@@ -617,7 +617,8 @@ void MainWindow::createBars()
     connect(optionsBar_, &OptionsBar::slicesFromGuidesRequested, this, [this] {
         if (Session* s = idleSession()) s->slicesFromGuides();
     });
-    connect(optionsBar_, &OptionsBar::alignRequested, this, &MainWindow::alignLayers);
+    connect(optionsBar_, &OptionsBar::alignRequested, this, &MainWindow::alignFromBar);
+    connect(optionsBar_, &OptionsBar::alignToChanged, this, &MainWindow::updateActions);
     connect(optionsBar_, &OptionsBar::autoAlignRequested, this, &MainWindow::autoAlignLayers);
     connect(optionsBar_, &OptionsBar::distributeRequested, this, &MainWindow::distributeLayers);
     connect(optionsBar_, &OptionsBar::objectRefreshRequested, this, [this] {
@@ -1277,6 +1278,8 @@ void MainWindow::createDocks()
     });
     connect(historyPanel_, &HistoryPanel::purgeFileRequested, this, &MainWindow::purgeFileHistory);
     propertiesPanel_ = new PropertiesPanel([this](const QString& id) { return commands_.value(id); }, &tools_);
+    connect(propertiesPanel_, &PropertiesPanel::alignRequested, this, &MainWindow::alignFromBar);
+    connect(propertiesPanel_, &PropertiesPanel::alignToChanged, this, &MainWindow::updateActions);
     connect(propertiesPanel_, &PropertiesPanel::textChanged, this, [this] { applyTextOptions(); });
     connect(propertiesPanel_, &PropertiesPanel::dynamicTextSwitched, this, &MainWindow::switchDynamicText);
     connect(propertiesPanel_, &PropertiesPanel::dynamicSpacingChanged, this, &MainWindow::setDynamicSpacing);

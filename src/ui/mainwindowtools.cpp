@@ -227,11 +227,22 @@ void MainWindow::setTool(Tool tool)
     commands_[QStringLiteral("image.analysis.recordMeasurements")]->setEnabled(canRecordMeasurements());
 }
 
-void MainWindow::alignLayers(int edge)
+void MainWindow::alignLayers(int edge, bool toCanvas)
 {
     Session* s = idleSession();
     QString why;
-    if (s && !s->alignLayers(edge, &why) && !why.isEmpty()) QMessageBox::information(this, tr("Imagine"), tr("Impossible d'aligner : %1").arg(why));
+    if (!s) return;
+    if (s->alignLayers(edge, &why, toCanvas)) {
+        if (toCanvas) recorder::add({.kind = recorder::Kind::AlignCanvas, .v = {double(edge)}}); // l'étape « alignToCanvas » d'un .atn
+    } else if (!why.isEmpty()) QMessageBox::information(this, tr("Imagine"), tr("Impossible d'aligner : %1").arg(why));
+}
+
+void MainWindow::alignFromBar(int edge)
+{
+    static constexpr const char* names[] = {"topEdges", "verticalCenters", "bottomEdges", "leftEdges", "horizontalCenters", "rightEdges"};
+    if (edge < 0 || edge > 5) return;
+    if (tools_.move.alignToCanvas) alignLayers(edge, true);
+    else commands_[QStringLiteral("layer.align.") + QLatin1String(names[edge])]->trigger(); // les actions l'enregistrent
 }
 
 void MainWindow::distributeLayers(int kind)

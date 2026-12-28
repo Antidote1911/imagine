@@ -25851,6 +25851,28 @@ static void testAlign()
         e.moveLayerBy(b, -14, 0); // de -4 à 6
         CHECK(alignLayers(e, {a, b}, AlignEdge::Left).moved == 1 && contentBounds(e.layer(a)).x == -4);
     }
+    {
+        // Aligner sur le canevas, sélection ou non ; un calque lié suit le sien (PhotoCraft #10337)
+        Document e(100, 100);
+        const auto square = [&](int x) {
+            e.addLayer("c");
+            e.activeLayer()->pixels.fillRect({x, 20, 10, 10}, {200, 0, 0, 255});
+            return e.active();
+        };
+        const int a = square(30), b = square(60);
+        CHECK(!canAlignLayers(e, {a}) && canAlignLayers(e, {a}, true));
+        e.setSelection(Mask::rect(100, 100, {50, 50, 20, 20}));
+        CHECK(alignLayers(e, {a, b}, AlignEdge::Right, true).moved == 2 && contentBounds(e.layer(a)).x == 90 && contentBounds(e.layer(b)).x == 90);
+        e.setSelection(Mask());
+        e.moveLayerBy(a, -60, 0);
+        e.moveLayerBy(b, -30, 0);
+        e.layer(a).link = e.layer(b).link = 1;
+        CHECK(alignLayers(e, {a}, AlignEdge::Left, true).ok && contentBounds(e.layer(a)).x == 0 && contentBounds(e.layer(b)).x == 30);
+        for (const auto lock : {LockPosition, LockAll}) {
+            e.layer(a).locks = lock;
+            CHECK(!canAlignLayers(e, {a}, true) && !canAlignLayers(e, {a, b}, true) && !alignLayers(e, {a}, AlignEdge::Right, true).ok);
+        }
+    }
     // Répartir les bords gauches de x 30, 30, 95 : 30, 62 (arrondi), 95
     const int x0 = 0;
     (void)x0;

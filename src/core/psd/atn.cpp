@@ -672,6 +672,7 @@ constexpr std::pair<const char*, const char*> kEdges[] = {
     {"AdLf", "leftEdges"}, {"AdCH", "horizontalCenters"}, {"AdRg", "rightEdges"},
     {"AdTp", "topEdges"},  {"AdCV", "verticalCenters"},   {"AdBt", "bottomEdges"},
 };
+constexpr std::string_view kAlignEdges[] = {"topEdges", "verticalCenters", "bottomEdges", "leftEdges", "horizontalCenters", "rightEdges"}; // AlignEdge
 constexpr std::pair<const char*, const char*> kModes[] = {
     {"RGBM", "rgb"}, {"RGBC", "rgb"}, {"Grys", "grayscale"}, {"CMYM", "cmyk"}, {"CMYC", "cmyk"}, {"ECMY", "cmyk"}, {"LbCM", "lab"}, {"LbCl", "lab"}, {"Mltc", "multichannel"},
 };
@@ -2308,7 +2309,9 @@ Mapped map(const Item& it)
     }
     if (code == "Algn" || code == "Dstr") {
         const char* edge = lookup(kEdges, d.enumValue("Usng"));
-        if (!edge || !is(refOf(d, "null"), "Lyr ") || !only(d, {"null", "Usng", "alignToCanvas"}) || d.flag("alignToCanvas", false)) return {};
+        if (!edge || !is(refOf(d, "null"), "Lyr ") || !only(d, {"null", "Usng", "alignToCanvas"})) return {};
+        if (d.flag("alignToCanvas", false)) // vers le canevas, même depuis un plan de travail (PhotoCraft #10358)
+            return code == "Algn" ? playable({.kind = Op::Kind::AlignCanvas, .v = {double(std::ranges::find(kAlignEdges, std::string_view(edge)) - std::begin(kAlignEdges))}}) : Mapped{};
         return {stepOf(std::string(code == "Algn" ? "layer.align." : "layer.distribute.") + edge)};
     }
     if (code == "CnvM") {
@@ -2592,6 +2595,9 @@ std::optional<Event> opEvent(const std::vector<Op>& all)
         d.with("MkVs", Value::boolean(false));
         return Event{"slct", "select", "Select Layer", std::move(d)};
     }
+    case K::AlignCanvas:
+        return Event{"Algn", "align", "Align",
+                     std::move(on("Lyr ").with("Usng", Value::enumeration("ADSt", lookupBack(kEdges, kAlignEdges[std::clamp(static_cast<int>(o.v[0]), 0, 5)]))).with("alignToCanvas", Value::boolean(true)))};
     case K::ShowLayer:
         return Event{o.v[0] != 0 ? "Shw " : "Hd  ", o.v[0] != 0 ? "show" : "hide", o.v[0] != 0 ? "Show" : "Hide",
                      std::move(Descriptor().with("null", Value::listOf({o.text.empty() ? targetRef("Lyr ") : nameRef("Lyr ", o.text)})))};

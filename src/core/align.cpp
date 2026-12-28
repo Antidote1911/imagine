@@ -186,10 +186,14 @@ bool plainRectangle(const Mask& m, const Rect& b)
 
 } // namespace
 
-AlignResult alignLayers(Document& doc, const std::vector<int>& layers, AlignEdge edge)
+AlignResult alignLayers(Document& doc, const std::vector<int>& layers, AlignEdge edge, bool toCanvas)
 {
     // Un calque lié à un calque choisi s'aligne comme s'il était choisi, et compte dans le cadre (PhotoCraft #18445)
-    const Distribution d = distribution(doc, layers, true);
+    Distribution d = distribution(doc, layers, true);
+    if (toCanvas) {
+        d.layers = layers;
+        d.join = false;
+    }
     const bool partners = d.layers.size() > layers.size();
     if (const auto refusal = positionLocked(doc, d.layers)) return {false, *refusal, 0};
     if (outermost(doc, layers).size() != layers.size())
@@ -199,7 +203,9 @@ AlignResult alignLayers(Document& doc, const std::vector<int>& layers, AlignEdge
     if (chosen.empty()) return {false, img::translate("core", "Les calques choisis n'ont pas de contenu à aligner."), 0};
     Rect target;
     bool fromSelection = false;
-    if (doc.hasSelection() && !doc.selection().bounds().empty()) {
+    if (toCanvas) {
+        target = doc.bounds();
+    } else if (doc.hasSelection() && !doc.selection().bounds().empty()) {
         target = doc.selection().bounds();
         fromSelection = true;
     } else if (layers.size() == 1) {
@@ -227,9 +233,10 @@ AlignResult alignLayers(Document& doc, const std::vector<int>& layers, AlignEdge
     return applyMoves(doc, partners ? moves : withLinkedMoves(doc, d, moves));
 }
 
-bool canAlignLayers(const Document& doc, const std::vector<int>& layers)
+bool canAlignLayers(const Document& doc, const std::vector<int>& layers, bool toCanvas)
 {
     if (layers.empty()) return false;
+    if (toCanvas) return !positionLocked(doc, layers); // un calque seul aussi, et « Tout verrouiller » grise
     const Distribution d = distribution(doc, layers, true);
     // « Tout verrouiller » laisse le menu actif, la commande signale le refus.
     if (positionLocked(doc, d.layers, LockPosition)) return false;

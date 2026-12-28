@@ -24,6 +24,7 @@
 #include "layerspanel.h"
 #include "lensbatch.h"
 #include "optionsbar.h"
+#include "propertiespanel.h"
 #include "session.h"
 #include "smartlink.h"
 #include "stylepicker.h"
@@ -397,7 +398,12 @@ void MainWindow::updateActions()
         const bool autoAlign = s && img::alignableLayers(s->doc()).size() >= 2;
         commands_[QStringLiteral("edit.autoAlignLayers")]->setEnabled(autoAlign);
         commands_[QStringLiteral("edit.autoBlendLayers")]->setEnabled(s && img::canAutoBlend(s->doc()));
-        optionsBar_->setAlignState(align, distribute, autoAlign);
+        // Aligner sur : un réglage commun au Déplacement et à Propriétés, Sélection dès que l'image a un plan de travail (PhotoCraft #10358)
+        const bool boards = s && std::ranges::any_of(s->doc().layers(), [](const img::Layer& l) { return bool(l.artboard); });
+        if (boards) tools_.move.alignToCanvas = false;
+        const bool alignTo = tools_.move.alignToCanvas ? s && s->canAlign(true) : align;
+        optionsBar_->setAlignState(alignTo, distribute, autoAlign, boards);
+        propertiesPanel_->setAlignState(alignTo, boards);
     }
     // Styles de calque
     {

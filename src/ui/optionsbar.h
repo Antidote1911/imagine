@@ -179,6 +179,7 @@ signals:
     void slicesFromGuidesRequested();
     // Outil Déplacement : aligner (0 à 5) et répartir (0 à 5) les calques choisis
     void alignRequested(int edge);
+    void alignToChanged();
     void autoAlignRequested();
     void distributeRequested(int kind);
     void textOrientationRequested();
@@ -281,6 +282,7 @@ private:
     QCheckBox* moveControls_ = nullptr;
     QToolButton* moveAlign_[12] = {};
     QToolButton* moveAutoAlign_ = nullptr;
+    QMenu* moveAlignTo_ = nullptr;
     std::vector<std::function<void()>> styleSyncs_;
     std::function<void()> syncMarquee_;
     bool updateDocumentUnits();
@@ -435,7 +437,7 @@ private:
 
 public:
     void setSliceState(int userSelected, bool autoSelected, bool guides);
-    void setAlignState(bool align, bool distribute, bool autoAlign); // tranches choisies : nombre de tranches utilisateur, tranche automatique
+    void setAlignState(bool align, bool distribute, bool autoAlign, bool boards = false); // tranches choisies : nombre de tranches utilisateur, tranche automatique
     void setFrameBusy(bool on); // Accueil et Outils prédéfinis, grisés pendant une saisie, une transformation ou un recadrage
     void setTextEditing(bool on); // boutons ✓ et annuler de la saisie de texte
     // Texte › Taille de l'aperçu de la police : 0 petite, 1 moyenne, 2 grande, 3 très grande, 4 énorme

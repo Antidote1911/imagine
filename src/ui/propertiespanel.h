@@ -19,6 +19,7 @@
 
 class QAction;
 class QCheckBox;
+class QComboBox;
 class QDoubleSpinBox;
 class AdjustDialog;
 class QLabel;
@@ -46,6 +47,7 @@ public:
     bool overTransformFields(const QWidget* w, QPoint global) const; // un clic reçu par w tombe sur L, H, X ou Y
     bool holdsTransformFields(const QWidget* w) const; // w contient ces champs, ou en est un
     void transformStateChanged(); // champs lus seulement pendant une transformation
+    void setAlignState(bool align, bool boards); // boutons d'alignement, et Aligner sur, grisé avec des plans de travail
     void setTransformBox(const std::optional<QRectF>& box); // cadre montré à la place des limites, champs grisés
     // Les cadres, tels que la section Transformer les compte, des calques qu'une transformation de plusieurs calques ou
     // d'un groupe emporte (vide pour un calque seul)
@@ -64,6 +66,8 @@ public:
     QDoubleSpinBox* field(const QString& name) const; // « width », « height », « x », « y », « canvasWidth »…
 
 signals:
+    void alignRequested(int edge);
+    void alignToChanged();
     void textChanged();
     void dynamicTextSwitched(bool on);
     void dynamicSpacingChanged(bool words, double value); // fraction : 1 = 100 %
@@ -112,6 +116,9 @@ private:
     void updateAdjustmentRow();
 
     CommandLookup commands_;
+    QList<QPointer<QToolButton>> alignButtons_;
+    QPointer<QComboBox> alignTo_;
+    std::pair<bool, bool> alignState_{false, false};
     ToolState* tools_;
     std::optional<img::DynamicText> dynamic_; // montré par la section Texte dynamique
     bool dynamicEnabled_ = false;

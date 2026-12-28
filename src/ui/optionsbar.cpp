@@ -24,6 +24,7 @@
 #include "icons.h"
 #include "theme.h"
 
+#include <QActionGroup>
 #include <QBoxLayout>
 #include <QApplication>
 #include <QButtonGroup>
@@ -2415,8 +2416,12 @@ QWidget* OptionsBar::sliceSelectPage()
     return w;
 }
 
-void OptionsBar::setAlignState(bool align, bool distribute, bool autoAlign)
+void OptionsBar::setAlignState(bool align, bool distribute, bool autoAlign, bool boards)
 {
+    if (moveAlignTo_) {
+        moveAlignTo_->actions().at(tools_->move.alignToCanvas)->setChecked(true);
+        moveAlignTo_->setEnabled(!boards);
+    }
     if (moveAutoAlign_) moveAutoAlign_->setEnabled(autoAlign);
     for (int i = 0; i < 12; ++i)
         if (moveAlign_[i]) moveAlign_[i]->setEnabled(i < 6 ? align : distribute);
@@ -3064,6 +3069,21 @@ QWidget* OptionsBar::movePage()
     gearItem(tr("Afficher les limites du calque au survol"), "moveHoverBounds", &ToolState::MoveSettings::hoverBounds);
     gearItem(tr("Développer le groupe de calques au clic"), "moveExpandGroup", &ToolState::MoveSettings::expandGroup);
     gearItem(tr("Afficher les limites au survol depuis Calques"), "moveLayersHover", &ToolState::MoveSettings::layersHover);
+    // Aligner sur, dans ce menu : un champ de plus rendrait la page trop large pour une fenêtre de 1300 px (PhotoCraft #10337)
+    moveAlignTo_ = moveMenu->addMenu(tr("Aligner sur"));
+    moveAlignTo_->setObjectName(QStringLiteral("moveAlignTo"));
+    auto* alignTo = new QActionGroup(moveAlignTo_);
+    for (const bool canvas : {false, true}) {
+        QAction* a = moveAlignTo_->addAction(canvas ? tr("Canevas") : tr("Sélection"));
+        a->setObjectName(canvas ? QStringLiteral("moveAlignToCanvas") : QStringLiteral("moveAlignToSelection"));
+        a->setCheckable(true);
+        a->setActionGroup(alignTo);
+        connect(a, &QAction::triggered, this, [this, canvas] {
+            tools_->move.alignToCanvas = canvas;
+            emit alignToChanged();
+        });
+    }
+    connect(moveMenu, &QMenu::aboutToShow, moveAlignTo_, [this] { moveAlignTo_->actions().at(tools_->move.alignToCanvas)->setChecked(true); });
     moveGear->setMenu(moveMenu);
     connect(moveAuto_, &QCheckBox::toggled, this, [this](bool on) {
         if (syncing_) return;

@@ -953,6 +953,7 @@ struct ToolState {
         bool transformControls = false;
         // Roue dentée : limites du calque au survol, groupe fermé ouvert au clic, limites au survol du panneau Calques
         bool hoverBounds = true, expandGroup = true, layersHover = true;
+        bool alignToCanvas = false; // Aligner sur : Sélection (faux) ou Canevas, réglage commun avec le panneau Propriétés
     } move;
     // Pinceau de sélection : sa propre forme (200 px, nette, opacité 100 %, comme PhotoCraft) et Ajouter/Soustraire
     // Outil Pinceau de réglage (Photoshop 2025) : le réglage choisi (rang dans adjustmentBrushEntries()), Ajouter ou

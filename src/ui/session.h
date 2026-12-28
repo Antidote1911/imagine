@@ -1548,9 +1548,9 @@ public:
     bool selectLayersIn(QRectF area, bool group, bool add, LayerPick pick);
     // Calque › Alignement (0 à 5) et Calque › Répartition (0 à 5, 6 Horizontalement, 7 Verticalement) des calques
     // choisis ; message reçoit le refus
-    bool alignLayers(int edge, QString* message = nullptr);
+    bool alignLayers(int edge, QString* message = nullptr, bool toCanvas = false);
     bool distributeLayers(int kind, QString* message = nullptr);
-    bool canAlign() const;      // deux calques (liés compris), une sélection ou un plan de travail
+    bool canAlign(bool toCanvas = false) const;      // deux calques (liés compris), une sélection ou un plan de travail
     bool canDistribute() const; // trois calques avec un contenu
     // Tranches : les tranches résolues (avec les automatiques), nom de base des tranches (le document)
     std::vector<img::ResolvedSlice> resolvedSlices() const;

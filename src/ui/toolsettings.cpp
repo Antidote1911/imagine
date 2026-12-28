@@ -240,6 +240,7 @@ template<typename F> void eachOption(ToolState& t, F&& f)
     OPTION("moveAutoSelect", t.move.autoSelect);
     OPTION("moveAutoGroup", t.move.autoGroup);
     OPTION("moveTransformControls", t.move.transformControls);
+    OPTION("moveAlignToCanvas", t.move.alignToCanvas);
     OPTION("transformRelative", t.transformRelative);
     OPTION("perspectiveGrid", t.perspectiveGrid);
     OPTION("penShape", t.penShape);

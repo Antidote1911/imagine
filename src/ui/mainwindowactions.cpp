@@ -939,6 +939,7 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op)
         s->growSelection(qRound(op.v[0]), tools_.wand.allLayers, true);
         return true;
     case Kind::StampVisible: return s->stampVisible();
+    case Kind::AlignCanvas: return s->alignLayers(static_cast<int>(op.v[0]), nullptr, true);
     case Kind::ShowOnly: return s->showOnly(active);
     case Kind::MoveTo: {
         const auto to = img::atn::moveTarget(d, active, static_cast<int>(op.v[0]));

@@ -510,7 +510,8 @@ private:
     void openLayerStyle(std::optional<img::FxKind> page); // boîte Style de calque du calque actif
     void newStylePreset();                                 // panneau Styles, Créer un style      // règles, repères, grille, magnétisme et Extras vers toutes les vues
     void setSnapTargets(bool on);
-    void alignLayers(int edge);
+    void alignLayers(int edge, bool toCanvas = false);
+    void alignFromBar(int edge); // d'après Aligner sur ; Sélection passe par la commande du menu
     void distributeLayers(int kind);
     void setTextVertical(bool vertical);
     QPointer<QDialog> scaleDialog_;

@@ -179,6 +179,116 @@ private slots:
         drag(c, {{100, 200}, {100, 215}, {100, 220}}, Qt::AltModifier);
         QVERIFY(same(now(), path));
     }
+
+    // Aligner sur : Sélection ou Canevas, un réglage commun au Déplacement et à Propriétés (PhotoCraft #10337, #10358)
+    void alignToCanvas()
+    {
+        MainWindow w;
+        w.resize(1700, 900);
+        QVERIFY(shown(w));
+        Session* s = w.newDocument(200, 100, false)->session();
+        img::Document& d = s->doc();
+        const auto square = [&](int x, int y) {
+            s->addLayer();
+            d.activeLayer()->pixels.fillRect({x, y, 10, 10}, {200, 0, 0, 255});
+            s->commit(QStringLiteral("Carré"));
+            return d.active();
+        };
+        const int a = square(40, 30), b = square(90, 60);
+        const auto left = [&](int i) { return img::contentBounds(d.layer(i)).x; };
+        s->setActiveLayer(a);
+        s->selectLayerRange(b, {a, b});
+        w.setTool(Tool::Move);
+        w.command(QStringLiteral("window.panel.properties"))->setChecked(true);
+        auto* bar = w.findChild<QMenu*>(QStringLiteral("moveAlignTo"));
+        QVERIFY(bar);
+        const auto canvasChosen = [&] { return bar->actions().at(1)->isChecked() && !bar->actions().at(0)->isChecked(); };
+        // La page tient dans une fenêtre de 1300 px : sinon la barre d'options se cache tout entière
+        w.resize(1300, 850);
+        QTest::qWait(50);
+        QWidget* fourth = w.findChild<QToolButton*>(QStringLiteral("moveAlign3"));
+        QVERIFY2(fourth->isVisible(), qPrintable(QStringLiteral("%1 px").arg(fourth->parentWidget()->minimumSizeHint().width())));
+        w.resize(1700, 900);
+        const auto panel = [&] { return w.findChild<QComboBox*>(QStringLiteral("propertiesAlignTo")); };
+        const auto inBar = [&] { return w.findChild<QToolButton*>(QStringLiteral("moveAlign3")); };
+        const auto inPanel = [&] { return w.findChild<QToolButton*>(QStringLiteral("layer.align.leftEdges")); };
+        QTRY_VERIFY(panel() && inPanel() && inPanel()->isEnabled());
+        QVERIFY(!canvasChosen());
+        inBar()->click();
+        QCOMPARE((std::pair{left(a), left(b)}), (std::pair{40, 40}));
+        s->undo();
+        bar->actions().at(1)->trigger();
+        QTRY_COMPARE(panel()->currentIndex(), 1);
+        inPanel()->click();
+        QCOMPARE((std::pair{left(a), left(b)}), (std::pair{0, 0}));
+        s->undo();
+        inBar()->click();
+        QCOMPARE((std::pair{left(a), left(b)}), (std::pair{0, 0}));
+        s->undo();
+        // Le menu Calque garde sa règle : les calques entre eux
+        w.command(QStringLiteral("layer.align.leftEdges"))->trigger();
+        QCOMPARE((std::pair{left(a), left(b)}), (std::pair{40, 40}));
+        s->undo();
+        // Un seul calque : le canevas suffit, sauf si sa position est verrouillée
+        s->setActiveLayer(b);
+        QTRY_VERIFY(!w.command(QStringLiteral("layer.align.leftEdges"))->isEnabled());
+        QTRY_VERIFY(inBar()->isEnabled() && inPanel() && inPanel()->isEnabled());
+        inBar()->click();
+        QCOMPARE(left(b), 0);
+        s->undo();
+        d.layer(b).locks = img::LockPosition;
+        QVERIFY(!s->canAlign(true));
+        d.layer(b).locks = 0;
+        panel()->setCurrentIndex(0);
+        QTRY_VERIFY(!inBar()->isEnabled());
+        QVERIFY(!canvasChosen());
+        // Les actions : la commande du menu, ou l'étape « alignToCanvas » de Photoshop, qui se relit d'un .atn et se rejoue
+        s->setActiveLayer(a);
+        s->selectLayerRange(b, {a, b});
+        QTRY_VERIFY(inBar()->isEnabled());
+        auto* actions = w.actionsPanel();
+        const auto saved = actions->sets();
+        const auto restore = qScopeGuard([&] { actions->stop(); actions->setSets(saved); });
+        actions->setSets({img::ActionSet{"Essai", {img::Action{.name = "Aligner"}}}});
+        actions->select({0, 0, -1});
+        actions->startRecording();
+        inBar()->click();
+        s->undo();
+        panel()->setCurrentIndex(1);
+        for (int i = 0; i < 6; ++i) {
+            w.findChild<QToolButton*>(QStringLiteral("moveAlign%1").arg(i))->click();
+            s->undo();
+        }
+        panel()->setCurrentIndex(0);
+        actions->stop();
+        img::atn::Report out, in;
+        const auto back = img::atn::read(img::atn::write(actions->sets(), out), in);
+        QVERIFY(out.own.empty() && back.size() == 1 && back[0].actions.size() == 1);
+        const auto& steps = back[0].actions[0].steps;
+        std::vector<img::ActionStep> aligned;
+        for (const img::ActionStep& step : steps) {
+            const auto o = img::atn::op(step.values);
+            if (step.command.starts_with("layer.align.")) {
+                QVERIFY(aligned.empty() && step.command == "layer.align.leftEdges");
+                aligned.push_back(step);
+            } else if (o && o->kind == img::atn::Op::Kind::AlignCanvas) {
+                QCOMPARE(o->v[0], double(aligned.size()) - 1);
+                aligned.push_back(step);
+            }
+        }
+        QCOMPARE(aligned.size(), size_t(7));
+        QVERIFY(actions->playSteps({aligned[4]})); // les bords gauches, sur le canevas
+        QCOMPARE((std::pair{left(a), left(b)}), (std::pair{0, 0}));
+        s->undo();
+        QVERIFY(actions->playSteps({aligned[6]}));
+        QCOMPARE((std::pair{left(a), left(b)}), (std::pair{190, 190}));
+        s->undo();
+        // Un plan de travail : Sélection, grisé
+        bar->actions().at(1)->trigger();
+        QVERIFY(s->makeArtboard({0, 0, 60, 60}, QStringLiteral("Plan")) >= 0);
+        QTRY_VERIFY(!bar->isEnabled());
+        QVERIFY(!canvasChosen());
+    }
 };
 static const UiTestsIn<UiTest411ObjetsB> registered;
 #include "test_411_objetsb.moc"

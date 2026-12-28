@@ -196,7 +196,8 @@ struct Op {
         // calque actif ; v[0] : 1 le masque vectoriel, + 2 une copie ; v[1], v[2] : leurs rangs, comme SelectLayer
         MoveMask,
         Open, // Ouvrir ; text : le chemin, puis le format d'Ouvrir sous (joined), vide : celui du fichier
-        Last = Open
+        AlignCanvas, // calques choisis alignés sur le canevas ; v[0] : le bord, dans l'ordre d'AlignEdge
+        Last = AlignCanvas
     };
     static constexpr double kKept = 5e8;
     enum MaskPart { MaskChosen, MaskOperation, MaskInverted, MaskMoved, MaskNamed, MaskEnabled, MaskLinked, MaskDynamic }; // MaskMoved : le décalage ; MaskDynamic : ses réglages dans text (writeDynamicSettings)
