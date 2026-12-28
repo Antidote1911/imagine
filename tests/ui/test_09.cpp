@@ -368,6 +368,7 @@ private slots:
         w.replaceSmartContents(dir.filePath(QStringLiteral("vert.png")));
         QCOMPARE(label(s), QStringLiteral("Remplacer le contenu"));
         QCOMPARE(img::contentBounds(active()), (img::Rect{10, 10, 8, 6}));
+        QCOMPARE(active().name, std::string("vert copie")); // « Rouge » était le nom de l'ancien fichier (PhotoCraft #31772)
         QCOMPARE(active().pixelAt(13, 12).g, uint8_t(255));
 
         // Convertir en objet lié ne lie que ce calque : une copie qui partageait son contenu le garde, ainsi que sa fenêtre
@@ -452,7 +453,7 @@ private slots:
         // est gardée sans question, comme après Oui et « Ne plus afficher »)
         QSettings().setValue(QStringLiteral("dialogs/convertToLayersRetainSkip"), true);
         cmd("layer.smartObjects.convertToLayers")->trigger();
-        QVERIFY(!active().smart && active().name == "Rouge copie" && active().pixelAt(13, 12).b == 255);
+        QVERIFY(!active().smart && active().name == "vert copie" && active().pixelAt(13, 12).b == 255);
         s->undo();
         // Avec un filtre dynamique, la question : Annuler ne change rien, Oui retenu garde le filtre sans redemander
         s->editLayers([](img::Document& d) {

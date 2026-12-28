@@ -9502,6 +9502,7 @@ private slots:
                 img::Document doc(33, 21);
                 doc.color.format = {img::ColorMode::Grayscale, img::SampleType::U8};
                 doc.addLayer("Fond");
+                doc.layer(0).background = true; // à plat (PhotoCraft #32099)
                 last = w.addDocument(std::move(doc), {});
                 last->session()->setUntitledName(QString::fromUtf8(name));
                 if (!first) first = last;
