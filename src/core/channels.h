@@ -106,6 +106,8 @@ std::vector<Document> splitChannels(const Document& doc, const std::string& back
 Document channelDocument(const Document& like, const LayerMask& plane, const std::string& background, bool tones = false);
 // Fusionner les couches : des documents gris de même taille deviennent les couches d'un document mode (RVB, CMJN ou
 // Lab) ; ceux en trop, des couches « alpha n ». Vide s'ils ne conviennent pas.
+// Ce qu'elle accepte (PhotoCraft #32099) : des niveaux de gris à plat, sur le seul arrière-plan, de la taille et de la profondeur de like
+bool canMergeChannels(const Document& doc, const Document& like);
 std::optional<Document> mergeChannels(const std::vector<const Document*>& sources, ColorMode mode, const std::string& background, const std::string& alpha);
 // Fusionner la couche de ton direct : l'image aplatie avec l'encre de la couche k imprimée dessus
 bool mergeSpotChannel(Document& doc, int k, const std::string& background);

@@ -4340,7 +4340,9 @@ private slots:
         QVERIFY(photo.save(at("photo.png")));
         w.replaceSmartContents(at("photo.png"));
         QVERIFY(d.activeLayer()->smart->contents->layerCount() == 1);
+        QCOMPARE(d.activeLayer()->name, std::string("photo")); // le nom suit le fichier (PhotoCraft #31772)
         w.replaceSmartContents(at("vieux.ai"));
+        QCOMPARE(d.activeLayer()->name, std::string("vieux"));
         QVERIFY(halfRed(*d.activeLayer()->smart->contents) && img::contentBounds(*d.activeLayer()) == ink);
 
         // Le contenu EPS d'un objet dynamique de PSD : celui qu'Imagine écrit, remplacé par le programme

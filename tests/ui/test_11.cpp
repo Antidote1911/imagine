@@ -2798,6 +2798,8 @@ private slots:
         QVERIFY(canvas->isTransforming() && t.contentAware);
         auto* amount = w.findChild<QSpinBox*>(QStringLiteral("casAmount"));
         QVERIFY(amount && amount->isVisible() && amount->value() == 100);
+        t.casLink = false;
+        QVERIFY(t.link && !t.linked()); // son lien est à part de celui de la transformation (PhotoCraft #30922)
         // La poignée de droite tirée de 100 px vers la gauche : la bande passe à 100 px de large
         drag(at(300, 125), at(200, 125));
         QVERIFY(std::abs(t.scaleX - 0.5) < 0.01 && t.angle == 0);
@@ -2813,6 +2815,7 @@ private slots:
         s->undo();
         // Quantité 0 : une mise à l'échelle simple, la barre se rétrécit
         w.command(QStringLiteral("edit.contentAwareScale"))->trigger();
+        QVERIFY(t.casLink); // remis à chaque ouverture
         amount->setValue(0);
         QCOMPARE(t.casAmount, 0.0);
         drag(at(300, 125), at(200, 125));

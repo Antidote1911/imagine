@@ -661,6 +661,6 @@ void ChannelsPanel::fillMenu(QMenu& menu, int row)
         menu.addAction(tr("Fusionner la couche de ton direct"), this, [this, target] { emit mergeSpotRequested(target); })
             ->setEnabled(target >= 0 && doc.channels[static_cast<size_t>(target)].spot && img::hasComposite(doc));
         menu.addAction(tr("Diviser les couches"), this, [this] { emit splitRequested(); })->setEnabled(img::canSplit(doc) && !session_->inQuickMask());
-        menu.addAction(tr("Fusionner les couches…"), this, [this] { emit mergeRequested(); })->setEnabled(doc.color.format.mode == img::ColorMode::Grayscale);
+        menu.addAction(tr("Fusionner les couches…"), this, [this] { emit mergeRequested(); })->setEnabled(img::canMergeChannels(doc, doc));
     }
 }

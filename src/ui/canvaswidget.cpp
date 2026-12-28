@@ -8589,6 +8589,7 @@ bool CanvasWidget::beginContentAwareScale()
     if (isTransforming() || !beginTransform(TransformMode::Scale, false, false, {}, true)) return false;
     tools_->transform.start(QRectF(session_->floatingRect())); // le calcul prend le contenu choisi, pas toute la sélection
     tools_->transform.contentAware = true;
+    tools_->transform.casLink = true;
     casPreview_ = QImage();
     casPreviewKey_.clear();
     openWarpSteps();
@@ -8845,7 +8846,7 @@ void CanvasWidget::dragTransform(QPointF mouse, Qt::KeyboardModifiers mods)
             const QPointF u = solve(rk, mouse - fixed); // déplacement voulu, avant rotation et inclinaison
             // Un point de référence aligné sur le coin ne laisse qu'un axe à l'échelle
             if (corner && (std::fabs(dh.x()) > 1e-9 || std::fabs(dh.y()) > 1e-9)) {
-                if (t.link != shift) { // proportions conservées (Maj inverse le réglage du bouton lien)
+                if (t.linked() != shift) { // proportions conservées (Maj inverse le réglage du bouton lien)
                     const QPointF w(t.scaleX * dh.x(), t.scaleY * dh.y());
                     const double k = (u.x() * w.x() + u.y() * w.y()) / (w.x() * w.x() + w.y() * w.y());
                     t.scaleX = safeScale(k * t.scaleX);
@@ -9076,7 +9077,7 @@ bool CanvasWidget::stepWarp(int by)
     TransformState& t = tools_->transform;
     if (state.warp.has_value() != t.warp.has_value()) transformMode_ = mode;
     const TransformState now = std::exchange(t, state);
-    t.method = now.method, t.methodPicked = now.methodPicked, t.link = now.link;
+    t.method = now.method, t.methodPicked = now.methodPicked, t.link = now.link, t.casLink = now.casLink;
     t.casAmount = now.casAmount, t.casProtect = now.casProtect, t.casSkin = now.casSkin;
     if ((transformMode_ == TransformMode::Distort || transformMode_ == TransformMode::Perspective) && !t.warp && !t.held && !t.quad) t.makeQuad();
     warpSelected_.clear();

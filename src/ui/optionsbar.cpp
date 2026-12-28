@@ -3488,7 +3488,9 @@ QWidget* OptionsBar::transformPage()
     connect(transformSkewX_, &QDoubleSpinBox::valueChanged, this, edited([](TransformState& t, double v) { t.skewTo(v, t.skewY); }));
     connect(transformSkewY_, &QDoubleSpinBox::valueChanged, this, edited([](TransformState& t, double v) { t.skewTo(t.readout().skewX, v); }));
     connect(transformLink_, &QToolButton::toggled, this, [this](bool on) {
-        if (!syncing_) tools_->transform.link = on;
+        if (syncing_) return;
+        TransformState& t = tools_->transform;
+        (t.contentAware ? t.casLink : t.link) = on;
     });
     connect(transformMethod_, &QComboBox::currentIndexChanged, this, [this] {
         if (syncing_) return;
@@ -6486,7 +6488,7 @@ void OptionsBar::refresh()
     transformAngle_->setValue(shown.angle);
     transformSkewX_->setValue(shown.skewX);
     transformSkewY_->setValue(shown.skewY);
-    transformLink_->setChecked(t.link);
+    transformLink_->setChecked(t.linked());
     {
         // RVB et niveaux de gris 32 bits : les trois bicubiques fixes sont grisés, et un tel choix mémorisé se montre en Bilinéaire sans
         // être remplacé (PhotoCraft #17881, #15898, #28958)

@@ -214,7 +214,7 @@ private:
 } // namespace
 
 namespace {
-// Le raccourci d'Edition › Effacer, quel qu'il soit, à part de sa ligne de menu
+// Le raccourci d'une commande, quel qu'il soit, à part de sa ligne de menu : Édition › Effacer, Calque › Verrouiller les calques
 class ClearKey final : public QObject {
 public:
     ClearKey(std::function<bool()> run, QObject* parent) : QObject(parent), run_(std::move(run)) {}
@@ -618,6 +618,12 @@ void MainWindow::createMenus()
         }
         if (!menu) addAction(a); // sans ligne de menu : le raccourci reste actif dans la fenêtre
         commands_.insert(id, a);
+        if (id == QLatin1String("layer.lockLayers"))
+            a->installEventFilter(new ClearKey([this, a] {
+                const QScopedValueRollback byKey(lockByKey_, true);
+                a->trigger();
+                return true;
+            }, a));
         if (id == QLatin1String("edit.clear")) a->installEventFilter(new ClearKey([this, a] { return a->isEnabled() && fillByDelete(); }, a));
         const auto h = known.constFind(id);
         if (h == known.constEnd()) {
@@ -843,7 +849,7 @@ void MainWindow::createMenus()
             a->setCheckable(true);
             group->addAction(a);
         }
-        setFontPreviewSize(QSettings().value(QStringLiteral("type/fontPreview"), 1).toInt());
+        setFontPreviewSize(QSettings().value(QStringLiteral("type/fontPreview"), 2).toInt());
     }
     {
         // Texte › Options de langue : Fonctionnalités par défaut, d'Asie orientale ou du Moyen-Orient, et le compositeur
@@ -1030,7 +1036,7 @@ void MainWindow::setFontPreviewSize(int size)
     size = std::clamp(size, 0, 4);
     optionsBar_->setFontPreviewSize(size);
     commands_[QLatin1String(kFontPreviewIds[size])]->setChecked(true);
-    if (size == 1) QSettings().remove(QStringLiteral("type/fontPreview"));
+    if (size == 2) QSettings().remove(QStringLiteral("type/fontPreview"));
     else QSettings().setValue(QStringLiteral("type/fontPreview"), size);
 }
 

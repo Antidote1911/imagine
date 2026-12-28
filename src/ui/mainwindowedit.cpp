@@ -796,9 +796,8 @@ void MainWindow::pathAction(PathsPanel::Action action, bool dialog, const std::v
     }
     case A::Duplicate:
         if (!named) return;
-        if (const auto name = askPathName(this, tr("Dupliquer le tracé"), QString::fromStdString(named->name) + tr(" copie"))) {
-            const int copy = s->duplicatePath(index);
-            s->renamePath(copy, *name);
+        if (const auto name = askPathName(this, tr("Dupliquer le tracé"), s->pathCopyName(QString::fromStdString(named->name)))) {
+            s->duplicatePath(index, *name);
             record({.kind = Op::Kind::DuplicatePath, .text = name->toStdString()});
         }
         break;

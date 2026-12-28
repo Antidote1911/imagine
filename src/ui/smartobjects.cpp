@@ -405,8 +405,16 @@ void MainWindow::replaceSmartContents(const QString& given)
     const std::string fileName = QFileInfo(path).fileName().toStdString(),
                       linkedPath = linked ? QFileInfo(path).absoluteFilePath().toStdString() : std::string();
     const auto stamp = linked ? linkedFileStamp(path) : img::LinkedFileStamp{};
+    const auto stem = [](const std::string& file) { return QFileInfo(QString::fromStdString(file)).completeBaseName().toStdString(); };
     s->editLayers(
         [&](img::Document& d) {
+            // Un calque nommé d'après l'ancien fichier prend le nom du nouveau, suite comprise : « a copie » → « b copie » (PhotoCraft #31772)
+            for (int i = 0; i < d.layerCount(); ++i) {
+                img::Layer& layer = d.layer(i);
+                if (!layer.smart || layer.smart->contentsId != id) continue;
+                const std::string old = stem(layer.smart->linked() ? layer.smart->linkedPath : layer.smart->fileName);
+                if (!old.empty() && layer.name.starts_with(old)) layer.name = stem(fileName) + layer.name.substr(old.size());
+            }
             if (img::replaceSmartContents(d, id, c, false) == 0) return false;
             return editInstances(
                 d, id,

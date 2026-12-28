@@ -857,8 +857,7 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op)
             if (path.work) return false;
             s->renamePath(i, QString::fromStdString(op.text));
         } else {
-            const QString name = op.text.empty() ? QString::fromStdString(path.name) + tr(" copie") : QString::fromStdString(op.text);
-            s->renamePath(s->duplicatePath(i), name);
+            s->duplicatePath(i, QString::fromStdString(op.text));
         }
         return true;
     }

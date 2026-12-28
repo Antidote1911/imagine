@@ -445,6 +445,7 @@ public:
     bool stampVisible();
     // Afficher ce calque seulement (Alt + clic sur l'œil dans Photoshop) ; une seconde fois rend l'affichage des autres
     bool showOnly(int i);
+    std::optional<std::pair<uint8_t, uint8_t>> lockToggle() const; // Ctrl+/ : les verrous à changer et leur valeur
     void setLayerLocks(int i, uint8_t locks); // bits de img::Lock
     // Les outils de peinture peuvent-ils modifier la cible ? (pixels verrouillés : non, sauf sur le masque)
     bool targetLocked() const;
@@ -1146,7 +1147,8 @@ public:
     int newPath(const QString& name);            // « Nouveau tracé »
     void savePath(int index, const QString& name); // le tracé de travail devient un tracé enregistré
     void renamePath(int index, const QString& name);
-    int duplicatePath(int index);
+    int duplicatePath(int index, const QString& name = {}); // en une étape ; sans nom, pathCopyName
+    QString pathCopyName(const QString& name) const;       // « … copie », puis « … copie 2 » si ce nom est pris (PhotoCraft #31588)
     void deletePath(int index, const QString& label = {}); // label : le nom de l'état (par défaut selon le tracé)
     QString nextPathName() const; // « Tracé n »
     // Symétrie de peinture (règles de PhotoCraft, symmetry_cmds.rs) : gardée dans les tracés du document, elle suit donc

@@ -11957,6 +11957,13 @@ static void testSelectModify()
     const Mask similar = growSelection(seed, img.data(), 50 * 4, 8, false);
     CHECK(similar.at(45, 45) == 255 && similar.at(30, 10) == 0 && similar.at(10, 40) == 255);
     // Tolérance 0 : seulement la couleur exacte (le bruit de la couche verte arrête la progression)
+    { // à la tolérance 255, Étendre garde un pixel transparent à part d'un opaque ; Généraliser le prend (PhotoCraft)
+        std::vector<uint8_t> px(4 * 4, 0);
+        px[3] = px[7] = 255;
+        const Mask from = Mask::rect(4, 1, {0, 0, 1, 1});
+        const Mask near = growSelection(from, px.data(), 16, 255, true), all = growSelection(from, px.data(), 16, 255, false);
+        CHECK(near.at(1, 0) == 255 && near.at(2, 0) == 0 && all.at(3, 0) == 255);
+    }
     const Mask exact = growSelection(Mask::rect(50, 50, {6, 5, 1, 3}), img.data(), 50 * 4, 0, true);
     CHECK(exact.at(6, 40) == 255 && exact.at(7, 20) == 0 && exact.at(20, 20) == 0);
 }

@@ -1009,6 +1009,7 @@ private:
     std::vector<std::shared_ptr<img::plugin::Plugin>> disabledPlugins_; // lus mais retirés du registre
     void repeatFilter();
     void renderClouds(bool difference);
+    bool lockByKey_ = false; // Verrouiller les calques vient de son raccourci
     std::optional<LastFilter> lastFilter_;
     bool filtersInks(const QString& command) const;
     std::shared_ptr<const LastDisplacement> initialDisplacement_;

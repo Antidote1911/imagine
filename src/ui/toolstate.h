@@ -548,6 +548,8 @@ struct TransformState {
     // Echelle basée sur le contenu : seules la taille et la position changent ; Quantité (%), Protéger (couche
     // alpha, -1 : Sans), Protéger les tons chair
     bool contentAware = false;
+    bool casLink = true; // son lien L et H, remis à chaque ouverture, à part de celui de la transformation (PhotoCraft #30922)
+    bool linked() const { return contentAware ? casLink : link; }
     double casAmount = 100;
     int casProtect = -1;
     bool casSkin = false;

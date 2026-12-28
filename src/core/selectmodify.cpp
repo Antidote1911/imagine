@@ -478,6 +478,8 @@ Mask growSelection(const Mask& m, const uint8_t* rgba, std::ptrdiff_t stride, in
             cells[cellKey(p[0], p[1], p[2])].push_back({p[0], p[1], p[2], p[3]});
         }
     if (cells.empty()) return m;
+    // Étendre laisse un pixel transparent à part d'un opaque, même à la tolérance la plus haute (PhotoCraft)
+    const int alphaTolerance = contiguous ? std::min(tolerance, 254) : tolerance;
     std::unordered_map<uint32_t, bool> memo;
     const auto matches = [&](const uint8_t* p) {
         const uint32_t k = key(p);
@@ -493,7 +495,7 @@ Mask growSelection(const Mask& m, const uint8_t* rgba, std::ptrdiff_t stride, in
                     for (const auto& c : it->second) {
                         int d = 0;
                         for (int i = 0; i < 4; ++i) d = std::max(d, std::abs(int(c[static_cast<size_t>(i)]) - int(p[i])));
-                        if (d <= tolerance) {
+                        if (d <= tolerance && std::abs(int(c[3]) - int(p[3])) <= alphaTolerance) {
                             found = true;
                             break;
                         }

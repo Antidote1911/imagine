@@ -2338,6 +2338,7 @@ static std::optional<LastFilter> runDisplaceWith(QWidget* parent, Session* sessi
         fit.group->setEnabled(source->currentIndex() < firstLayer && !(first && source->currentIndex() == 0 && stored && stored->link)); // posée sur la zone de travail
     };
     showFit();
+    resetsToOpening(dlg); // PhotoCraft #29516
     QObject::connect(source, &QComboBox::currentIndexChanged, &dlg, [&] {
         showFit();
         dlg.changed();

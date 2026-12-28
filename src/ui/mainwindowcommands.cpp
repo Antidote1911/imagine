@@ -537,11 +537,11 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
              } else QMessageBox::information(this, tr("Imagine"), QString::fromStdString(why));
          }}},
         {QStringLiteral("view.newGuidesFromShape"), {[this] {
-             // Les bords et le centre du tracé du calque de forme (règle de PhotoCraft)
+             // Les bords de la courbe du calque de forme, sans les tangentes ni le centre (règle de PhotoCraft)
              Session* s = idleSession();
              const img::Layer* l = s ? s->doc().activeLayer() : nullptr;
              if (!l || !l->shape || !l->vmask) return;
-             const auto b = l->vmask->path.controlBounds();
+             const auto b = l->vmask->path.curveBounds();
              if (!b) return;
              const auto [bx0, by0, bx1, by1] = *b;
              std::vector<img::Guide> guides = s->doc().guides;
@@ -550,8 +550,8 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
                      if (g.vertical == vertical && std::abs(g.position - v) < 0.01) return;
                  guides.push_back({vertical, v, std::nullopt});
              };
-             for (const double x : {bx0, (bx0 + bx1) / 2, bx1}) add(true, x);
-             for (const double y : {by0, (by0 + by1) / 2, by1}) add(false, y);
+             for (const double x : {bx0, bx1}) add(true, x);
+             for (const double y : {by0, by1}) add(false, y);
              const std::vector<img::Guide> placed(guides.begin() + std::ptrdiff_t(s->doc().guides.size()), guides.end());
              const bool visible = guidesVisible();
              s->setGuides(std::move(guides), tr("Nouveaux repères d'après la forme"));
@@ -1098,6 +1098,13 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
         {QStringLiteral("layer.lockLayers"), {[this] {
              Session* s = idleSession();
              if (!s || !s->doc().activeLayer()) return;
+             if (lockByKey_) { // le raccourci bascule sans la boîte (PhotoCraft #30765)
+                 if (const auto locks = s->lockToggle()) {
+                     s->setSelectedLocks(locks->first, locks->second);
+                     recorder::add({.kind = recorder::Kind::Lock, .v = {double(locks->first), double(locks->second)}});
+                 }
+                 return;
+             }
              if (const auto locks = askLocks(this, s->doc())) s->setSelectedLocks(0xff, *locks);
          }}},
         {QStringLiteral("layer.layerMask.revealAll"), {[this] { addMask(int(Session::MaskKind::RevealAll)); }}},
@@ -1548,7 +1555,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
              togglePanel(QStringLiteral("character"));
          },
                                                    false}},
-        // Texte › Taille de l'aperçu de la police (réglage gardé, Moyenne par défaut)
+        // Texte › Taille de l'aperçu de la police (réglage gardé, Grande par défaut, PhotoCraft #32327)
         // Texte › Options de langue : un choix retenu, sans autre effet (comme PhotoCraft)
         {QStringLiteral("image.variables.define"), {[this] { variablesDialog(false); }}},
         {QStringLiteral("image.variables.dataSets"), {[this] { variablesDialog(true); }}},

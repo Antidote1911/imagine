@@ -1084,7 +1084,7 @@ std::vector<MainWindow::ContextItem> MainWindow::canvasContextItems(QPointF docP
             sep();
             cmd("edit.fill");
             sep();
-            cmd("filter.lastFilter");
+            cmd("filter.lastFilter", lastFilter_ ? lastFilter_->name : QString()); // le nom du filtre qu'il reprend (PhotoCraft)
             cmd("edit.fade");
             return v;
         }
@@ -1120,7 +1120,7 @@ std::vector<MainWindow::ContextItem> MainWindow::canvasContextItems(QPointF docP
         cmd("edit.generativeFill");
         cmd("edit.deleteAndFillSelection");
         sep();
-        cmd("filter.lastFilter");
+        cmd("filter.lastFilter", lastFilter_ ? lastFilter_->name : QString()); // le nom du filtre qu'il reprend (PhotoCraft)
         cmd("edit.fade");
         // Rectangles, ellipses et lassos : ce que grisent les Couleurs indexées et le Bitmap (PhotoCraft #19572, #17084)
         if (const img::ColorMode mode = d.color.format.mode; (tools_.marquee() || tools_.lasso() || tool == Tool::MagneticLasso) &&

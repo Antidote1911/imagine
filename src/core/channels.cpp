@@ -572,6 +572,12 @@ bool canSplit(const Document& doc)
     return colors + doc.channels.size() >= 2;
 }
 
+bool canMergeChannels(const Document& doc, const Document& like)
+{
+    return doc.color.format.mode == ColorMode::Grayscale && doc.color.format.sample == like.color.format.sample && doc.width() == like.width() &&
+           doc.height() == like.height() && (doc.layerCount() == 0 || (doc.layerCount() == 1 && doc.layer(0).background));
+}
+
 std::vector<Document> splitChannels(const Document& doc, const std::string& background)
 {
     std::vector<Document> out;

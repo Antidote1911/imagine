@@ -3322,18 +3322,18 @@ private slots:
         QSettings().remove(QStringLiteral("type/fontPreview"));
         MainWindow w;
         w.show();
-        // Moyenne par défaut ; Enorme agrandit les lignes de la liste des polices, et reste choisie à la prochaine fenêtre
-        QVERIFY(w.command(QStringLiteral("type.fontPreviewSize.medium"))->isChecked());
+        // Grande par défaut (PhotoCraft #32327) ; Enorme agrandit les lignes de la liste des polices, et reste choisie à la prochaine fenêtre
+        QVERIFY(w.command(QStringLiteral("type.fontPreviewSize.large"))->isChecked());
         w.setTool(Tool::Type);
         auto* family = w.findChild<QFontComboBox*>(QStringLiteral("textFamily"));
         QVERIFY(family && family->count() > 0);
         QAbstractItemView* view = family->view();
-        const int medium = view->itemDelegate()->sizeHint(QStyleOptionViewItem(), family->model()->index(0, 0)).height();
+        const int large = view->itemDelegate()->sizeHint(QStyleOptionViewItem(), family->model()->index(0, 0)).height();
         w.command(QStringLiteral("type.fontPreviewSize.huge"))->trigger();
         QVERIFY(w.command(QStringLiteral("type.fontPreviewSize.huge"))->isChecked());
-        QVERIFY(!w.command(QStringLiteral("type.fontPreviewSize.medium"))->isChecked());
+        QVERIFY(!w.command(QStringLiteral("type.fontPreviewSize.large"))->isChecked());
         const int huge = view->itemDelegate()->sizeHint(QStyleOptionViewItem(), family->model()->index(0, 0)).height();
-        QVERIFY(huge > medium);
+        QVERIFY(huge > large);
         QVERIFY(huge >= OptionsBar::fontPreviewPixels(4));
         {
             MainWindow other;
@@ -3346,7 +3346,7 @@ private slots:
             view->window()->grab().save(out + QStringLiteral("/apercu-polices.png"));
             family->hidePopup();
         }
-        w.command(QStringLiteral("type.fontPreviewSize.medium"))->trigger();
+        w.command(QStringLiteral("type.fontPreviewSize.large"))->trigger();
         QVERIFY(!QSettings().contains(QStringLiteral("type/fontPreview")));
     }
 

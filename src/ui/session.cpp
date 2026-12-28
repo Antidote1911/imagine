@@ -2720,7 +2720,7 @@ img::Adjustment autoPlates(const img::Plane& plane, const img::DocumentColor& co
 bool Session::canAutoAdjust(img::AutoLevels kind) const
 {
     if (!canAdjust() || editingFilterMask()) return false;
-    if (kind == img::AutoLevels::Color && (grayTarget() || !allColorsTargeted())) return false;
+    if (kind == img::AutoLevels::Color && (grayTarget() || !allColorsTargeted() || doc_.color.format.mode != img::ColorMode::Rgb)) return false; // RVB seul (PhotoCraft #30440)
     if (alphaTarget() >= 0) return true;
     const img::Layer* l = doc_.activeLayer();
     // Sur les pixels : un seul calque, visible, et jamais en Bitmap (PhotoCraft #30439)
@@ -6078,7 +6078,16 @@ bool Session::setClippingPath(int index, double flatness)
     return true;
 }
 
-int Session::duplicatePath(int index)
+QString Session::pathCopyName(const QString& name) const
+{
+    const QString first = name + tr(" copie");
+    QString copy = first;
+    for (int n = 2; std::ranges::any_of(doc_.paths, [&](const img::NamedPath& p) { return p.name == copy.toStdString(); }); ++n)
+        copy = first + QStringLiteral(" %1").arg(n);
+    return copy;
+}
+
+int Session::duplicatePath(int index, const QString& name)
 {
     if (!pathAt(index)) return -1;
     img::NamedPath copy = index == kLayerPath ? img::NamedPath{layerPathName().toStdString(), *pathAt(index), false} : doc_.paths[static_cast<size_t>(index)];
@@ -6086,7 +6095,7 @@ int Session::duplicatePath(int index)
     copy.clipping = false; // le tracé de détourage reste unique
     copy.flatness = 0;
     copy.symmetry.reset(); // la copie d'un tracé de symétrie est un tracé ordinaire (PhotoCraft)
-    copy.name += tr(" copie").toStdString();
+    copy.name = (name.isEmpty() ? pathCopyName(QString::fromStdString(copy.name)) : name).toStdString();
     auto at = std::find_if(doc_.paths.begin(), doc_.paths.end(), [](const img::NamedPath& q) { return q.work; });
     const auto pos = at - doc_.paths.begin();
     doc_.paths.insert(at, std::move(copy));
@@ -12473,6 +12482,29 @@ void Session::setSelectedLocks(uint8_t mask, uint8_t values)
     if (!changed) return;
     emit layersChanged();
     commit(tr("Verrouillage du calque"));
+}
+
+// Ctrl+/ (PhotoCraft #30765) : Tout remplace les verrous, ou tous partent si le calque choisi le plus haut l'a déjà. Un groupe seul,
+// ou un groupe avec un calque, ne change que Tout
+std::optional<std::pair<uint8_t, uint8_t>> Session::lockToggle() const
+{
+    std::vector<int> chosen;
+    for (int i : doc_.selectedLayers())
+        if (!doc_.layer(i).background) chosen.push_back(i);
+    if (chosen.empty() || doc_.color.format.mode == img::ColorMode::Indexed) return std::nullopt;
+    int roots = 0, groups = 0;
+    for (int i : chosen) {
+        bool inside = false;
+        for (int p = doc_.parentOf(i); p >= 0 && !inside; p = doc_.parentOf(p)) inside = doc_.isSelected(p);
+        if (inside) continue;
+        ++roots;
+        if (doc_.layer(i).group) ++groups;
+    }
+    if (groups && (roots == 1 || groups < roots)) {
+        const bool all = std::ranges::all_of(chosen, [&](int i) { return (doc_.layer(i).locks & img::LockAll) != 0; });
+        return std::pair<uint8_t, uint8_t>{img::LockAll, all ? 0 : img::LockAll};
+    }
+    return std::pair<uint8_t, uint8_t>{0xff, doc_.layer(chosen.back()).locks & img::LockAll ? 0 : img::LockAll};
 }
 
 void Session::setLayerLocks(int i, uint8_t locks)

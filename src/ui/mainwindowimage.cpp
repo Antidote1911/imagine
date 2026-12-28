@@ -187,14 +187,13 @@ void MainWindow::splitChannels()
 void MainWindow::mergeChannels()
 {
     Session* active = idleSession();
-    if (!active) return;
+    if (!active || !img::canMergeChannels(active->doc(), active->doc())) return;
     // Les documents ouverts en niveaux de gris de la taille de celui-ci, dans leur ordre d'ouverture : après Diviser les couches,
     // celui des couches (PhotoCraft #32095)
     QList<QPointer<CanvasWidget>> canvases;
     QStringList names;
     const auto offer = [&](CanvasWidget* c) {
-        const img::Document& d = c->session()->doc();
-        if (d.color.format.mode != img::ColorMode::Grayscale || d.width() != active->doc().width() || d.height() != active->doc().height()) return;
+        if (!img::canMergeChannels(c->session()->doc(), active->doc())) return;
         for (const auto& known : canvases)
             if (known->session() == c->session()) return; // une autre vue du même document
         canvases << c;
