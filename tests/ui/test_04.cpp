@@ -8642,7 +8642,7 @@ private slots:
         MainWindow w;
         w.show();
         QVERIFY(QTest::qWaitForWindowExposed(&w));
-        CanvasWidget* c = w.newDocument(200, 200, false);
+        CanvasWidget* c = w.newDocument(200, 200, true);
         Session* s = c->session();
         QVERIFY(s->doc().hasBackground());
         s->addLayer();
