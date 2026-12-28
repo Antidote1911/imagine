@@ -206,9 +206,14 @@ CameraInfo rawCameraInfo(std::span<const uint8_t> bytes)
     return info;
 }
 
-bool decodeRaw(std::span<const uint8_t> bytes, FlatImage& out, RawDemosaic method, std::string& error, CameraInfo* info, bool* cameraLook)
+bool decodeRaw(std::span<const uint8_t> bytes, FlatImage& out, RawDemosaic method, std::string& error, CameraInfo* info, bool* cameraLook, RawFailure* failure)
 {
+    if (failure) *failure = RawFailure::None;
     auto fail = [&](int rc) {
+        if (failure)
+            *failure = rc == LIBRAW_FILE_UNSUPPORTED || rc == LIBRAW_NOT_IMPLEMENTED                         ? RawFailure::Unsupported
+                       : rc == LIBRAW_DATA_ERROR || rc == LIBRAW_IO_ERROR || rc == LIBRAW_UNSPECIFIED_ERROR ? RawFailure::Damaged
+                                                                                                             : RawFailure::Other;
         error = arg(translate("core", "Lecture RAW impossible (%1)."), libraw_strerror(rc));
         return false;
     };
@@ -217,7 +222,8 @@ bool decodeRaw(std::span<const uint8_t> bytes, FlatImage& out, RawDemosaic metho
     auto& data = decoder->imgdata;
     int rc = decoder->open_buffer(const_cast<uint8_t*>(bytes.data()), bytes.size());
     if (rc) return fail(rc);
-    if (!data.idata.raw_count || uint64_t(data.sizes.raw_width) * data.sizes.raw_height > 256ull * 1024 * 1024) return fail(LIBRAW_TOO_BIG);
+    if (!data.idata.raw_count) return fail(LIBRAW_FILE_UNSUPPORTED);
+    if (uint64_t(data.sizes.raw_width) * data.sizes.raw_height > 256ull * 1024 * 1024) return fail(LIBRAW_TOO_BIG);
     if (info) {
         info->make = data.idata.make;
         info->model = data.idata.model;

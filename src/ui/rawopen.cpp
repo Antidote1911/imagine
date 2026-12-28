@@ -432,6 +432,25 @@ bool decode(std::span<const uint8_t> bytes, const Defaults& defaults, double dpi
     return decode(bytes, defaults.method, dpi, doc, error, defaults.openingFor(bytes) == kCamera, notes);
 }
 
+bool openPreview(std::span<const uint8_t> bytes, double dpi, img::Document& doc, QStringList* notes)
+{
+    img::FlatImage flat;
+    std::string why;
+    img::RawFailure failure = img::RawFailure::None;
+    if (img::decodeRaw(bytes, flat, img::RawDemosaic::Bilinear, why, nullptr, nullptr, &failure)) return false;
+    const bool damaged = failure == img::RawFailure::Damaged;
+    if (failure == img::RawFailure::Other || (damaged && img::rawIsDng(bytes))) return false;
+    bool xl = false;
+    if (!img::rawPreview(bytes, flat, &xl)) return false;
+    flat.dpi = dpi;
+    if (notes)
+        notes->append((damaged ? QCoreApplication::translate("RawOpen", "Les données du capteur sont abîmées : l'aperçu %3 de l'appareil (%1 × %2 pixels, %4 bits) est ouvert à leur place.")
+                               : QCoreApplication::translate("RawOpen", "Les données du capteur de ce fichier RAW ne sont pas prises en charge : l'aperçu %3 de l'appareil (%1 × %2 pixels, %4 bits) est ouvert à leur place."))
+                          .arg(flat.width).arg(flat.height).arg(QLatin1String(xl ? "JPEG XL" : "JPEG")).arg(flat.format.sample == img::SampleType::U8 ? 8 : 16));
+    doc = img::documentFromFlat(flat, Session::tr("Arrière-plan").toStdString(), Session::tr("Calque 0").toStdString());
+    return true;
+}
+
 void outputSharpening(const Defaults& defaults, img::CameraRaw& settings)
 {
     if (!defaults.sharpen || settings.sharpenAmount) return;
@@ -508,14 +527,20 @@ void developInto(img::Document& doc, const Recipe& recipe, float scale)
 }
 
 static bool develop(const QString& path, std::span<const uint8_t> bytes, img::Document& doc, QString& error, QStringList* notes,
-                    QWidget* parent, const Defaults& defaults, img::RawSource& source, const img::Document* previous = nullptr, const Recipe* recipe = nullptr)
+                    QWidget* parent, const Defaults& defaults, img::RawSource& source, const img::Document* previous = nullptr, const Recipe* recipe = nullptr,
+                    bool* preview = nullptr)
 {
     error.clear();
     const auto warn = [&](const QString& text) {
         if (notes) notes->append(text);
     };
     img::Document result;
-    if (!decode(bytes, source.method, previous ? previous->resolution : defaults.resolution * (defaults.cm ? 2.54 : 1.), result, error, source.cameraLook, notes)) return false;
+    const double dpi = previous ? previous->resolution : defaults.resolution * (defaults.cm ? 2.54 : 1.);
+    if (!decode(bytes, source.method, dpi, result, error, source.cameraLook, notes)) {
+        if (!preview || !openPreview(bytes, dpi, doc, notes)) return false;
+        error.clear();
+        return *preview = true;
+    }
     auto& settings = source.settings;
     if (recipe) {
         settings = recipe->settings;
@@ -573,7 +598,12 @@ bool open(const QString& path, const QByteArray& data, img::Document& doc, QStri
     const std::span bytes(reinterpret_cast<const uint8_t*>(data.constData()), size_t(data.size()));
     source.cameraLook = defaults.openingFor(bytes) == kCamera;
     const Recipe* recipe = series && *series ? &series->value() : nullptr;
-    if (!develop(path, bytes, doc, error, notes, parent, defaults, source, nullptr, recipe)) return false;
+    bool preview = false;
+    if (!develop(path, bytes, doc, error, notes, parent, defaults, source, nullptr, recipe, &preview)) return false;
+    if (preview) { // une image, sans réglages Camera Raw à garder
+        if (forceSmart || defaults.smart) doc.restore({img::smartLayerFromDocument(doc, QFileInfo(path).completeBaseName().toStdString(), (QFileInfo(path).completeBaseName() + ".imagine").toStdString(), {}, {}, {}, &doc.color)}, 0);
+        return true;
+    }
     if (series && !*series) *series = Recipe{source.settings, source.crop};
     if (defaults.smart || forceSmart) {
         source.bytes = std::make_shared<const std::vector<uint8_t>>(bytes.begin(), bytes.end());

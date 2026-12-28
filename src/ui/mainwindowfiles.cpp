@@ -593,16 +593,17 @@ QStringList MainWindow::openFiles(const QStringList& paths)
         for (const QString& p : paths)
             if (QFile file(p); file.open(QIODevice::ReadOnly) && rawio::matches(p, {}, file.peek(65536)) && !raws.contains(p)) raws << p;
     QHash<QString, rawio::Recipe> recipes;
+    QStringList previews; // les photos qui n'ont que le JPEG de l'appareil à montrer
     if (raws.size() > 1) {
         QStringList notes;
-        const auto photos = rawio::openSeries(this, raws, &notes);
+        const auto photos = rawio::openSeries(this, raws, &notes, &previews);
         if (photos)
             for (const auto& photo : *photos) recipes.insert(photo.path, photo.recipe);
         if (!notes.isEmpty()) statusBar()->showMessage(notes.join(QLatin1Char(' ')), 10000);
     }
     QStringList opened;
     for (const QString& p : paths) {
-        if (raws.size() > 1 && raws.contains(p)) {
+        if (raws.size() > 1 && raws.contains(p) && !previews.contains(p)) {
             const auto recipe = recipes.constFind(p);
             if (recipe != recipes.cend() && openFile(p, {}, false, &*recipe)) opened << p;
         } else if (openFile(p)) opened << p;

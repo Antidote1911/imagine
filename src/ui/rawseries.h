@@ -183,6 +183,7 @@ class RawSeriesDialog : public QDialog
     };
     const std::vector<Shot>& shots() const { return shots_; }
     int shown() const { return shown_; }
+    QStringList unreadable() const; // les fichiers dont les données du capteur ne sont pas lisibles
     CameraRawDialog* editor() const { return editor_; }
     using QDialog::show;
     bool show(int shot); // faux : illisible, la photo montrée reste
@@ -247,6 +248,6 @@ class RawSeriesDialog : public QDialog
 
 namespace rawio
 {
-// Les photos à ouvrir et leurs réglages ; rien : annulé
-std::optional<QList<Photo>> openSeries(QWidget* parent, const QStringList& paths, QStringList* notes = nullptr);
+// Les photos à ouvrir et leurs réglages ; rien : annulé. previews : celles dont seul le JPEG de l'appareil peut s'ouvrir
+std::optional<QList<Photo>> openSeries(QWidget* parent, const QStringList& paths, QStringList* notes = nullptr, QStringList* previews = nullptr);
 } // namespace rawio

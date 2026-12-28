@@ -399,11 +399,18 @@ std::optional<img::CameraRaw> previousSettings()
 }
 void rememberSettings(const img::CameraRaw& settings) { QSettings().setValue("cameraRaw/previous", QString::fromStdString(img::crEncode(settings))); }
 
-std::optional<QList<Photo>> openSeries(QWidget* parent, const QStringList& paths, QStringList* notes)
+std::optional<QList<Photo>> openSeries(QWidget* parent, const QStringList& paths, QStringList* notes, QStringList* previews)
 {
     RawSeriesDialog dlg(parent, paths);
     const bool accepted = dlg.shown() >= 0 && dlg.exec() == QDialog::Accepted;
     if (notes) *notes = dlg.notes;
+    const bool none = dlg.shown() < 0;
+    if (previews && (accepted || none))
+        for (const QString& path : dlg.unreadable()) {
+            const QByteArray data = readAll(path);
+            if (img::Document doc; openPreview(bytesOf(data), 300, doc, nullptr)) *previews << path;
+        }
+    if (none && previews && !previews->isEmpty()) return QList<Photo>();
     if (!accepted) return {};
     return dlg.photos;
 }
@@ -1047,6 +1054,14 @@ void RawSeriesDialog::later(int index)
             if (sort_ != rawio::Sort::Added) arrange();
         }, Qt::QueuedConnection);
     });
+}
+
+QStringList RawSeriesDialog::unreadable() const
+{
+    QStringList out;
+    for (const Shot& shot : shots_)
+        if (shot.unreadable) out << shot.path;
+    return out;
 }
 
 void RawSeriesDialog::draw(int index)

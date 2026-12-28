@@ -60,6 +60,9 @@ struct Recipe {
 // cameraLook : demande le rendu de l'appareil photo ; s'il n'est pas possible, notes le dit et la photo garde celui d'usine
 bool decode(std::span<const uint8_t> bytes, img::RawDemosaic method, double dpi, img::Document& doc, QString& error, bool cameraLook = false, QStringList* notes = nullptr);
 bool decode(std::span<const uint8_t> bytes, const Defaults& defaults, double dpi, img::Document& doc, QString& error, QStringList* notes = nullptr);
+// Le JPEG de l'appareil, à la place des données du capteur que decode n'a pas lues : une image ordinaire, sans développement, et
+// la raison dans notes. Faux si le fichier n'en a pas, ou si c'est un DNG abîmé, dont la vignette cacherait l'état (PhotoCraft)
+bool openPreview(std::span<const uint8_t> bytes, double dpi, img::Document& doc, QStringList* notes);
 Recipe startingRecipe(const QString& path, std::span<const uint8_t> bytes, const std::function<const img::Document*()>& pixels, const Defaults& defaults, bool sidecar,
                       QStringList* notes = nullptr);
 void outputSharpening(const Defaults& defaults, img::CameraRaw& settings);

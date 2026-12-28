@@ -40545,6 +40545,14 @@ Data points must be set before measurements can be recorded.</translation>
         <source>Le profil choisi pour les photos RAW est introuvable : l&apos;image s&apos;ouvre en Display P3.</source>
         <translation>The profile chosen for RAW photos is missing: the image opens in Display P3.</translation>
     </message>
+    <message>
+        <source>Les données du capteur sont abîmées : l&apos;aperçu %3 de l&apos;appareil (%1 × %2 pixels, %4 bits) est ouvert à leur place.</source>
+        <translation>The raw sensor data is damaged: the camera&apos;s embedded %3 preview (%1 × %2 pixels, %4-bit) was opened instead.</translation>
+    </message>
+    <message>
+        <source>Les données du capteur de ce fichier RAW ne sont pas prises en charge : l&apos;aperçu %3 de l&apos;appareil (%1 × %2 pixels, %4 bits) est ouvert à leur place.</source>
+        <translation>The sensor data of this raw file is not supported: the camera&apos;s embedded %3 preview (%1 × %2 pixels, %4-bit) was opened instead.</translation>
+    </message>
 </context>
 <context>
     <name>Diagnostics</name>
