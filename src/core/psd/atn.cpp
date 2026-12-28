@@ -2,6 +2,7 @@
 
 #include "../base64.h"
 #include "../fileformat.h"
+#include "../renderart.h"
 #include "../smartadjustment.h"
 #include "../translate.h"
 #include "psdmap.h"
@@ -10,10 +11,13 @@
 #include "../warp.h"
 
 #include <algorithm>
+#include <array>
+#include <cctype>
 #include <charconv>
 #include <cmath>
 #include <cstdio>
 #include <sstream>
+#include <utility>
 
 namespace img::atn {
 
@@ -1869,6 +1873,97 @@ Mapped perspectiveWarpStep(const Descriptor& d)
     return planes(o) ? playable(o) : Mapped{};
 }
 
+// Rendu › Flamme : un script dont le texte des réglages, « ({clé:valeur, …}) », se lit sans s'exécuter (PhotoCraft #30317). Il faut
+// chaque clé une fois, avec une valeur que la boîte connaît ; le chemin du script n'est jamais ouvert. nullopt : non pris en charge
+std::optional<ActionStep> flameStep(const Descriptor& d)
+{
+    enum Kind { Number, Choice, Flag, Color, Fixed };
+    struct Field {
+        std::string_view key;
+        const char* field;
+        Kind kind;
+        double lo = 0, hi = 0;
+    };
+    constexpr Field fields[] = {
+        {"mFlameType", "flameType", Choice, 0, 5}, {"lines", "flameLines", Number, 1, 100}, {"quality", "flameQuality", Choice, 0, 4}, {"randShape", "flameRandomShapes", Flag},
+        {"arrange", "flameArrangement", Fixed, 1, 1}, {"fLength1", "flameLength", Number, 1, 1000}, {"width", "flameWidth", Number, 1, 1000}, {"interval", "flameInterval", Number, 1, 1000},
+        {"adjustInterval", "flameAdjust", Flag}, {"angle", "flameAngle", Number, -180, 180}, {"shape", "flameShape", Choice, 0, 4}, {"turbulent", "flameTurbulent", Number, 0, 100},
+        {"customFlameColor", "flameCustomColor", Flag}, {"jag", "flameJag", Number, 0, 100}, {"opacity", "flameOpacity", Number, 0, 100}, {"alignment", "flameBottom", Number, 0, 100},
+        {"style", "flameStyle", Choice, 0, 2}, {"randHeight", "flameRandomLength", Flag}, {"flameColor", "flameColor", Color}};
+    // L'ordre des types dans Photoshop
+    using enum art::FlameType;
+    constexpr art::FlameType types[] = {OneAlongPath, MultipleAlongPath, MultipleOneDirection, MultiplePathDirections, MultipleVariousLength, CandleLight};
+
+    const Value *use = enumOf(d, "Usng"), *mode = enumOf(d, "Md  "), *opacity = d.get("Opct"), *file = d.get("decoScriptFile"), *script = d.get("decoScriptParameters");
+    if (d.items.size() != 5 || !use || use->text != "FlCn" || use->id != "Ptrn" || !mode || mode->text != "BlnM" || mode->id != "normal" || !opacity ||
+        opacity->type != Value::Type::Unit || opacity->text != "#Prc" || opacity->number != 100 || !file || (file->type != Value::Type::Path && file->type != Value::Type::Text) ||
+        !script || script->type != Value::Type::Text || script->text.size() > 4096)
+        return std::nullopt;
+
+    const std::string_view text = script->text;
+    size_t at = 0;
+    const auto space = [&] {
+        while (at < text.size() && (text[at] == ' ' || (text[at] >= '\t' && text[at] <= '\r'))) ++at;
+    };
+    const auto eat = [&](char c) { return at < text.size() && text[at] == c && ++at; };
+    const auto word = [&] {
+        const size_t from = at;
+        while (at < text.size() && (std::isalnum(static_cast<unsigned char>(text[at])) || text[at] == '_')) ++at;
+        return text.substr(from, at - from);
+    };
+    const auto number = [&](double& v) {
+        const size_t digit = at + (at < text.size() && text[at] == '-');
+        if (digit >= text.size() || text[digit] < '0' || text[digit] > '9') return false;
+        const auto r = std::from_chars(text.data() + at, text.data() + text.size(), v);
+        at = static_cast<size_t>(r.ptr - text.data());
+        return r.ec == std::errc() && std::isfinite(v);
+    };
+
+    std::string state = "{\"render\":\"Flamme\"";
+    std::array<bool, std::size(fields)> seen{};
+    if (!eat('(')) return std::nullopt;
+    space();
+    if (!eat('{')) return std::nullopt;
+    for (size_t n = 0; n < std::size(fields); ++n) {
+        space();
+        const auto f = std::ranges::find(fields, word(), &Field::key);
+        const size_t k = static_cast<size_t>(f - std::begin(fields));
+        if (f == std::end(fields) || std::exchange(seen[k], true)) return std::nullopt;
+        space();
+        if (!eat(':')) return std::nullopt;
+        space();
+        std::string value;
+        double v = 0;
+        if (f->kind == Flag) {
+            value = word();
+            if (value != "true" && value != "false") return std::nullopt;
+        } else if (f->kind == Color) {
+            char hex[12] = "\"#ff";
+            if (!eat('[')) return std::nullopt;
+            for (int c = 0; c < 3; ++c) {
+                space();
+                // Un niveau de 8 bits, écrit avec 14 décimales
+                if ((c && (!eat(',') || (space(), false))) || !number(v) || v < 0 || v > 1 || std::abs(v * 255 - std::round(v * 255)) > 1e-10) return std::nullopt;
+                std::snprintf(hex + 4 + 2 * c, 3, "%02x", static_cast<unsigned>(std::lround(v * 255)));
+                space();
+            }
+            if (!eat(']')) return std::nullopt;
+            value = std::string(hex) + '"';
+        } else {
+            if (!number(v) || v < f->lo || v > f->hi || (f->kind == Choice && v != std::floor(v))) return std::nullopt;
+            if (f->key == "mFlameType") v = static_cast<int>(types[static_cast<size_t>(v)]);
+            value = numberText(f->kind == Fixed ? 0 : v); // « arrange » vaut toujours 1 : la première disposition
+        }
+        state += std::string(",\"") + f->field + "\":" + value;
+        space();
+        if (n + 1 < std::size(fields) && !eat(',')) return std::nullopt;
+    }
+    if (!eat('}')) return std::nullopt;
+    space();
+    if (!eat(')') || at != text.size()) return std::nullopt;
+    return stepOf("filter.render.flame", {"l:" + state + "}"}, true);
+}
+
 Mapped map(const Item& it)
 {
     static const Descriptor none;
@@ -2333,6 +2428,7 @@ Mapped map(const Item& it)
         const auto s = canvasSizeFrom(d);
         return s ? Mapped{stepOf("image.canvasSize", {value(*s)}, true)} : Mapped{};
     }
+    if (code == "decoRenderFlame") return {flameStep(d)};
     if (auto f = filterCommand(code, d)) {
         ActionStep s = stepOf(std::move(f->command), std::move(f->values), f->dialog);
         s.dialog = f->dialog && d.items.empty(); // choisi dans le menu sans réglage : sa boîte s'ouvre
