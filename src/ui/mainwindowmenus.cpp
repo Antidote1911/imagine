@@ -619,6 +619,21 @@ void MainWindow::createMenus()
                 {QStringLiteral("vertically"), QStringLiteral("arrow-down-up")}};
             a->setIcon(icons::get(iconsByEdge.value(id.section(QLatin1Char('.'), -1))));
         }
+        if (id.startsWith(QLatin1String("window.arrange."))) {
+            // Les dix premières lignes montrent leur disposition (PhotoCraft #16889)
+            static const QHash<QString, QString> layoutIcons{
+                {QStringLiteral("tileAllVertically"), QStringLiteral("arrange-tile-vertically")},
+                {QStringLiteral("tileAllHorizontally"), QStringLiteral("arrange-tile-horizontally")},
+                {QStringLiteral("twoUpHorizontal"), QStringLiteral("rows-2")},
+                {QStringLiteral("twoUpVertical"), QStringLiteral("columns-2")},
+                {QStringLiteral("threeUpHorizontal"), QStringLiteral("arrange-rows-3")},
+                {QStringLiteral("threeUpVertical"), QStringLiteral("arrange-columns-3")},
+                {QStringLiteral("threeUpStacked"), QStringLiteral("arrange-stacked-3")},
+                {QStringLiteral("fourUp"), QStringLiteral("grid-2x2")},
+                {QStringLiteral("sixUp"), QStringLiteral("arrange-grid-6")},
+                {QStringLiteral("consolidateAllToTabs"), QStringLiteral("arrange-tabs")}};
+            if (const QString icon = layoutIcons.value(id.section(QLatin1Char('.'), -1)); !icon.isEmpty()) a->setIcon(icons::get(icon));
+        }
         if (!menu) addAction(a); // sans ligne de menu : le raccourci reste actif dans la fenêtre
         commands_.insert(id, a);
         if (id == QLatin1String("layer.lockLayers"))
@@ -1482,6 +1497,8 @@ void MainWindow::applyPreferences()
     tools_.imageInterpolation = prefs_.interpolation();
     tools_.followInterpolation();
     tools_.arrowsRotateTip = prefs_.arrowsRotateTip;
+    tools_.hudVariesHardness = prefs_.hudVariesHardness;
+    tools_.hudKeepsOpacity = prefs_.hudKeepsOpacity;
     tools_.tabletPressure = prefs_.tabletPressure;
     tools_.pressureCurve = prefs_.pressureCurve;
     tools_.eraserTipFromBrush = prefs_.eraserTipFromBrush;
@@ -1497,8 +1514,6 @@ void MainWindow::applyPreferences()
     } else if (prefs_.showTooltips && tooltipFilter_) {
         delete tooltipFilter_; // retire aussi le filtre de l'application
         tooltipFilter_ = nullptr;
-    tools_.hudVariesHardness = prefs_.hudVariesHardness;
-    tools_.hudKeepsOpacity = prefs_.hudKeepsOpacity;
     }
     // La liste des fichiers récents suit sa nouvelle longueur
     QSettings settings;

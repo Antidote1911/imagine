@@ -7596,7 +7596,7 @@ bool Session::patchWithPattern(const img::Pattern& pattern)
     if (!target) return false;
     const bool keepAlpha = !grayTarget() && layer->transparencyLocked();
     return painted(img::patchFromSource(*target, doc_.selection(), doc_.bounds(), img::patternSource(pattern, {}, target->pixels.color(), grayTarget()), keepAlpha),
-                   tr("Pièce"));
+                   tr("Sélection de la pièce"));
 }
 
 bool Session::redEye(QPoint at, int pupil, int darken, QRect box)

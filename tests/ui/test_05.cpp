@@ -5542,7 +5542,9 @@ private slots:
         // Afficher › Grille de pixels, Contours de la sélection, Contours du calque : des cases à cocher
         for (const char* id : {"view.show.pixelGrid", "view.show.selectionEdges", "view.show.layerEdges"}) {
             QAction* a = w.command(QLatin1String(id));
-            QVERIFY(a->isEnabled() && a->isCheckable());
+            const bool edges = QLatin1String(id) == QLatin1String("view.show.selectionEdges"); // grisés sans sélection (PhotoCraft #18528)
+            QCOMPARE(a->isEnabled(), !edges || canvas->session()->doc().hasSelection());
+            QVERIFY(a->isCheckable());
         }
         QVERIFY(w.command(QStringLiteral("view.show.pixelGrid"))->isChecked());
         QVERIFY(!w.command(QStringLiteral("view.show.layerEdges"))->isChecked());
@@ -5568,7 +5570,7 @@ private slots:
         for (const char* id : {"view.show.grid", "view.show.guides", "view.show.pixelGrid", "view.show.selectionEdges", "view.show.notes"})
             QVERIFY2(!w.command(QLatin1String(id))->isChecked(), id);
         for (auto it = shown.cbegin(); it != shown.cend(); ++it)
-            if (it.key()->isChecked() != it.value()) it.key()->trigger();
+            if (it.key()->isChecked() != it.value()) it.key()->setChecked(it.value()); // même grisé
         w.command(QStringLiteral("view.show.layerEdges"))->trigger();
         canvas->repaint(); // dessine le contour du calque et la grille de pixels sans erreur
     }
@@ -5632,7 +5634,7 @@ private slots:
         w.command(QStringLiteral("view.show.none"))->trigger();
         QVERIFY(!tiles->isChecked());
         for (const auto& [a, on] : shown)
-            if (a->isChecked() != on) a->trigger();
+            if (a->isChecked() != on) a->setChecked(on);
         tiles->trigger();
         QVERIFY(tiles->isChecked() && w.command(QStringLiteral("view.extras"))->isChecked());
         // Un déplacement fait revenir les pixels par le bord opposé ; le calque garde sa position

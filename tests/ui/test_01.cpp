@@ -8342,7 +8342,7 @@ private slots:
         QVERIFY(use && use->isVisible()); // la page de la Pièce est affichée dans la barre d'options
         QVERIFY(use);
         use->click();
-        QCOMPARE(s->history().label(s->history().index()), QStringLiteral("Pièce"));
+        QCOMPARE(s->history().label(s->history().index()), QStringLiteral("Sélection de la pièce")); // PhotoCraft #12117
         int low = 255, high = 0;
         for (int x = 12; x < 24; ++x) {
             low = std::min(low, int(s->doc().layer(0).pixelAt(x, 10).r));

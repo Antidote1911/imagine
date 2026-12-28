@@ -735,10 +735,13 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
         notesPanel_->editor()->setFocus();
     });
     connect(canvas->session(), &Session::notesChanged, canvas, [this, canvas] {
-        if (canvas == currentCanvas()) showSelectedNote();
+        if (canvas == currentCanvas()) showSelectedNote(), updateShowAllNone();
     });
     connect(canvas->session(), &Session::countsChanged, canvas, [this, canvas] {
-        if (canvas == currentCanvas()) optionsBar_->showCount(&canvas->session()->doc());
+        if (canvas == currentCanvas()) optionsBar_->showCount(&canvas->session()->doc()), updateShowAllNone();
+    });
+    connect(canvas->session(), &Session::guidesChanged, canvas, [this, canvas] {
+        if (canvas == currentCanvas()) updateShowAllNone();
     });
     connect(canvas, &CanvasWidget::hoverChanged, this, [this, canvas](std::optional<QPointF> at) {
         if (canvas == currentCanvas()) updateInfoPointer(at);

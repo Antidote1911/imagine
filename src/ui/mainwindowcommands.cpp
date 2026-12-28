@@ -497,7 +497,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
                  QAction* a = commands_.value(QLatin1String(id));
                  auto* box = new QCheckBox(tr(label));
                  box->setObjectName(QStringLiteral("extras_") + QLatin1String(id).mid(10));
-                 box->setEnabled(a && a->isEnabled() && a->isCheckable());
+                 box->setEnabled(a && a->isCheckable() && done_.contains(QLatin1String(id))); // même sans rien à montrer pour le moment
                  box->setChecked(a && a->isChecked());
                  layout->addWidget(box);
                  boxes.emplace_back(a, box);

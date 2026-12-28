@@ -381,6 +381,16 @@ void MainWindow::updateShowAllNone()
         allOff = allOff && hidden;
     }
     const bool doc = !documentActions_.contains(all) || currentSession();
+    // Une ligne sans rien à montrer est grisée ; sa case reste (PhotoCraft #18528)
+    if (session) {
+        const img::Document& d = session->doc();
+        const auto guideKind = [&](bool artboard) { return std::ranges::any_of(d.guides, [&](const img::Guide& g) { return img::isArtboardGuide(d, g) == artboard; }); };
+        const bool counted = std::ranges::any_of(d.countGroups, [](const auto& g) { return !g.points.empty(); });
+        const std::pair<const char*, bool> shows[] = {{"selectionEdges", d.hasSelection()}, {"guides", !d.guides.empty()}, {"canvasGuides", guideKind(false)},
+                                                      {"artboardGuides", guideKind(true)}, {"count", counted}, {"notes", !d.notes.empty()}};
+        for (const auto& [id, on] : shows)
+            if (QAction* a = commands_.value(QLatin1String("view.show.") + QLatin1String(id))) a->setEnabled(on);
+    }
     all->setEnabled(doc && !allOn);
     none->setEnabled(doc && !allOff);
 }

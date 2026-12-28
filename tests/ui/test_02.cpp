@@ -750,7 +750,7 @@ private slots:
         QVERIFY(clear && clear->isVisible());
         clear->click();
         QVERIFY(s->doc().notes.empty());
-        QVERIFY(w.command(QStringLiteral("view.show.notes"))->isEnabled());
+        QVERIFY(!w.command(QStringLiteral("view.show.notes"))->isEnabled()); // plus rien à montrer (PhotoCraft #18528)
         QVERIFY(w.command(QStringLiteral("window.panel.notes"))->isEnabled());
     }
 
@@ -856,7 +856,7 @@ private slots:
             send(QEvent::MouseButtonPress, at, mods);
             send(QEvent::MouseButtonRelease, at, mods);
         };
-        show->trigger();
+        show->setChecked(false); // la ligne est grisée sans comptage (PhotoCraft #18528)
         click({-4.1, 47.8});
         QVERIFY(show->isChecked());
         QCOMPARE(s->countTotal(), 1);
