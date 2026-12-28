@@ -1966,6 +1966,27 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Couleurs et Format d'épreuve chargent un profil ICC.
 - Une extension ajoutée au nom ne remplace plus un fichier sans question.
 - Un sous-menu sans commande disponible est grisé.
+- En Multicouche, onze filtres de plus passent sur toutes les encres, de même que Ton et Contraste automatiques.
+- **Estampage** accepte un angle de −360 à 360. **Moyenne** calcule celle des encres en CMJN et des couches en Lab.
+- **Correction de l'objectif** traite tout le calque de pixels, même avec une sélection.
+- **Styles** : un style sans effet montre une vignette blanche barrée de rouge ; le style par défaut remet la fusion à la normale.
+- Un **SVG** en pouces, centimètres, millimètres, points ou picas s'ouvre à sa taille, à 72 pixels par pouce.
+- **Mémoriser la sélection** propose les couches existantes, puis Nouvelle. **Récupérer la sélection** s'ouvre sur le mode Masque s'il est actif.
+- **Point zéro des règles** : faites glisser le coin des règles. Les règles, la grille et le panneau Informations comptent à partir de lui.
+  Maj l'aimante aux graduations, Ctrl suspend le magnétisme, un double-clic sur le coin le remet en haut à gauche. Le document le garde.
+- **Grille de pixels** : Préférences › Outils › « Aligner les outils vectoriels et les transformations sur la grille de pixels » (cochée au
+  départ) place sur des pixels entiers les points de Plume et de Trait, les formes tracées et la transformation d'une forme ou d'un tracé.
+- **Polices récentes** : les dernières polices choisies viennent en tête du menu. Préférences › Texte règle leur nombre (10 au départ).
+- **Transformation manuelle** : les repères commentés montrent sur quoi la boîte ou la poignée s'aimante.
+- **Disposition de repères** : une valeur en % se calcule sur chaque plan de travail choisi.
+- **Recadrage de perspective** : en traçant le cadre, Maj donne un carré et Alt part du centre.
+- **Historique** : faites glisser un état ou un instantané sur la corbeille pour le supprimer.
+- **Zoom** : à la molette ou au pincement hors de l'image, l'image reste en vue.
+- **Sélecteur de couleurs** : ouvert depuis une boîte, il y montre la couleur essayée ; Annuler rend celle d'avant. Un code hexadécimal se
+  colle avec ou sans #.
+- **Importer des formes** accepte aussi une image : ses parties sombres deviennent une pointe à son nom.
+- **Raccourcis clavier**, Outils : les touches de taille, de dureté et de forme prédéfinie se changent.
+- Panneau **Outils prédéfinis** : colonnes quand il est large ; Texte seulement, Petite liste ou Grande liste.
 - Dans le panneau **Caractère**, une valeur hors plage est remplacée par la plus proche.
 - Texte : outils Texte horizontal et vertical et les deux Masques de texte (`T`) : un clic pose un texte de point, un glisser un cadre de paragraphe ; police, style, taille, lissage, alignement et couleur dans la barre d'options et dans la barre des tâches contextuelle qui flotte sous le texte saisi (police, corps, couleur, alignement, texte déformé ; déplacée par sa poignée, position épinglée ou réinitialisée, Fenêtre › Barre des tâches contextuelle) ; Ctrl + Entrée ou Échap valide, Ctrl + . annule ; les calques de texte restent modifiables après une taille d'image ou une transformation ; menu Texte : lissage, orientation, Créer un tracé de travail, Convertir en forme, conversion point/paragraphe, Pixelliser le calque de texte
 - Pendant la saisie d'un texte, Alt+Retour arrière et Alt+Suppr effacent un mot. Ctrl+Maj+L, C, R, J ou F aligne tout le

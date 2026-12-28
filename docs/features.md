@@ -1815,6 +1815,27 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Color Settings and Proof Setup can load an ICC profile.
 - An extension added to a file name no longer replaces a file without asking.
 - A submenu with no available command is dimmed.
+- In Multichannel, eleven more filters run on every ink, as do Auto Tone and Auto Contrast.
+- **Emboss** takes an angle from −360 to 360. **Average** averages the inks in CMYK and the channels in Lab.
+- **Lens Correction** processes the whole pixel layer, even with a selection.
+- **Styles**: a style without effects shows a white swatch crossed in red; the default style puts the blending back to normal.
+- An **SVG** sized in inches, centimetres, millimetres, points or picas opens at that size, at 72 pixels per inch.
+- **Save Selection** lists the existing channels, then New. **Load Selection** opens on the Quick Mask while it is on.
+- **Ruler zero point**: drag the corner of the rulers. Rulers, grid and the Info panel count from it. Shift snaps it to the ticks, Ctrl
+  suspends snapping, and a double-click on the corner puts it back at the top left. The document keeps it.
+- **Pixel grid**: Preferences › Tools › "Snap Vector Tools and Transforms to Pixel Grid" (on by default) puts Pen and Line points, drawn
+  shapes and the transform of a shape or path on whole pixels.
+- **Recent fonts**: the fonts chosen last come at the top of the font menu. Preferences › Type sets how many (10 by default).
+- **Free Transform**: smart guides show what the box or the handle snaps to.
+- **Guide layout**: a value in % is taken from each chosen artboard.
+- **Perspective Crop**: while drawing the frame, Shift makes a square and Alt draws from the centre.
+- **History**: drag a state or a snapshot onto the trash to delete it.
+- **Zoom**: with the wheel or a pinch outside the image, the image stays in view.
+- **Color Picker**: opened from a dialog, it shows the color being tried there; Cancel brings the former one back. A hex code can be pasted
+  with or without #.
+- **Import Brushes** also takes an image: its dark parts become a tip named after the file.
+- **Keyboard Shortcuts**, Tools: the brush size, hardness and preset keys can be changed.
+- **Tool Presets** panel: columns when it is wide; Text Only, Small List or Large List.
 - In the **Character** panel, an out-of-range value is replaced by the closest one.
 - Type: Horizontal and Vertical Type and the two Type Mask tools (`T`): a click starts point text, a drag a paragraph box; font, style, size, anti-aliasing, alignment and colour in the options bar and in the floating Contextual Task Bar under the text being typed (font, size, colour, alignment, Warp Text; drag it by its grip, pin or reset its position, Window › Contextual Task Bar); Ctrl+Enter or Esc commits, Ctrl+. cancels; text layers stay editable through resizing and transforms; Type menu: anti-aliasing, orientation, Create Work Path, Convert to Shape, point/paragraph conversion, Rasterize Type Layer
 - While editing text, Alt+Backspace and Alt+Delete delete a word. Ctrl+Shift+L, C, R, J or F aligns the whole text left,

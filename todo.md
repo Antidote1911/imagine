@@ -2313,12 +2313,28 @@ est terminée. Les écarts qui restent sont en section 7.
       motif (#12886), curseur du pot (#12534), Alt + clic du Correcteur localisé (#12563, #16323), source de l'historique artistique
       (#21217). Forme définie selon le profil (#21125). Couleurs Web retenues et en aplats (#4995, #4138). Série 407, essais de
       `test_407_peinture.cpp`.
-- [ ] Peinture : barre d'options flottante (#19792), outils prédéfinis en colonnes (#19844), vue en grille du panneau Formes.
+- [ ] Peinture : barre d'options flottante (#19792), vue en grille du panneau Formes, essai en direct des couleurs de la barre d'options et des
+      panneaux.
 - [x] Fichiers et actions (série 410, `test_407_fichiers.cpp`) : étapes Ouvrir et priorités des lots (#17196, #3058, #23111, #4747), noms suivis et
       droplets complets (#6772, #6804, #18371), Dernier filtre (#3091), disposition sans effet (#8457), arrêts de dégradé triés (#24795),
       résolution des métadonnées (#4857, #8775, #8008), WebP en gris (#5875), DPX et Cineon (#8793), profils ICC chargés (#21029, #28211),
       extension ajoutée (#5039), ensembles illisibles (#25089), sous-menus grisés (#1984).
 - [ ] Fichiers : des actions illisibles dans les réglages sont remplacées puis écrasées (#3346) ; CRC du bloc iCCP d'un PNG (#8599).
+- [x] PhotoCraft 0.26, premières nouveautés (série 411, `test_411_divers.cpp`) : onze filtres de plus sur toutes les encres ; refus selon la
+      profondeur (#30263, #32466, #32177) ; Échelle basée sur le contenu grisée sur l'arrière-plan sans sélection (#30946) ; Filtre dynamique pour
+      un seul calque (#30609) ; Mémoriser la sélection, Nouvelle en dernier (#31821) ; copies de compositions numérotées (#30506) ; Estampage de
+      −360 à 360 (#29756) ; Moyenne des couches mêmes en CMJN et Lab (#30049) ; Correction de l'objectif sur le calque entier (#30703) ; ton et
+      contraste automatiques sur les encres (#30437) ; vignette d'un style sans effet, fond gardé (#32108), style par défaut (#32106, #32109) ; SVG à
+      sa taille physique (#31734) ; plans de travail choisis ajustés à l'écran ; alertes de Densité et Contour progressif (#31690) ; Diffusion
+      sur un calque vide (#29484) ; mode Masque dans Récupérer la sélection (#30738) ; champs vidés (#28401).
+- [x] Objets et repères (série 411, `test_407_objetsb.cpp`) : point zéro des règles (#2955, #19589, #19590), outils vectoriels sur la grille de
+      pixels (#5751, #19006), polices récentes (#9160, #17343), repères d'une transformation, pourcentages par plan de travail, recadrage de
+      perspective (#7061), brouillons abandonnés au changement de document (#7130, #5015), zoom hors de l'image (#3720), historique sur la
+      corbeille (#5324), axe d'un repère (#5728).
+- [x] Peinture (série 411, `test_408_peinture.cpp`) : couleur essayée en direct dans les boîtes (#9886), code hexadécimal collé (#5398), forme
+      importée d'une image (#3279), touches des formes modifiables (#626), refus de la Gomme d'arrière-plan (#18096, #18094) et du Dégradé
+      sur un masque (#18637), échelle du remplissage en dégradé dès 1 % (#6797), outils prédéfinis en colonnes (#19844).
+- [ ] PhotoCraft #31380 : Appliquer le masque vectoriel n'est qu'une commande de script, sans entrée de menu ; pas portée.
 - [x] Pointeur de la Sélection de tranche, flèche et couteau (#26587), boîte Diffusion rouverte où on l'a laissée (#29478). Déjà
       conforme : #19398 (tous les calques collés sont sélectionnés). Série 401, essai `sliceSelectPointerAndDiffusePlace`.
 - [x] Menu du panneau Calques réduit au sous-menu Groupe d'onglets pendant un recadrage (#17661) ; barre des tâches sous la boîte de
