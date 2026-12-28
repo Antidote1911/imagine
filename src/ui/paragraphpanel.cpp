@@ -172,6 +172,16 @@ void ParagraphPanel::fillMenu(QMenu& menu, bool text)
 {
     menu.addAction(tr("Justification…"), this, &ParagraphPanel::editJustification)->setObjectName(QStringLiteral("paragraphJustification"));
     menu.addAction(tr("Césure…"), this, &ParagraphPanel::editHyphenation)->setObjectName(QStringLiteral("paragraphHyphenation"));
+    // Des paragraphes différents : rien de coché, et la ligne le leur donne à tous
+    auto* hanging = menu.addAction(tr("Ponctuation marginale romaine"));
+    hanging->setObjectName(QStringLiteral("paragraphHanging"));
+    hanging->setCheckable(true);
+    hanging->setChecked(tools_->text.hangingPunctuation && !tools_->mixedParagraph(img::ParaPatch::Hanging));
+    connect(hanging, &QAction::triggered, this, [this](bool on) {
+        tools_->text.hangingPunctuation = on;
+        tools_->paraChosen |= img::ParaPatch::Hanging;
+        emit changed();
+    });
     menu.addSeparator();
     menu.addAction(tr("Réinitialiser le paragraphe"), this, &ParagraphPanel::resetRequested)->setEnabled(text);
 }

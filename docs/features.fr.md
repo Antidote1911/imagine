@@ -1811,8 +1811,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   largeur du cadre. Le bouton Texte dynamique de la barre d'options ou de la barre des tâches l'active et le désactive. Dans
   Propriétés, réglez l'espacement des mots et l'interligne : le cadre prend la hauteur du bloc. Les PSD gardent ce réglage.
   Cercle, Arche et Arc sont gardés, mais pas encore dessinés.
-- Texte › Enregistrer les styles de texte par défaut retient les styles de caractères et de paragraphes du document jusqu’à la
-  fermeture d’Imagine ; Charger les styles de texte par défaut ajoute à un autre document ceux dont il n’a pas le nom, sans changer son texte.
+- Texte › Enregistrer les styles de texte par défaut retient les styles de caractères et de paragraphes du document, aussi
+  pour le prochain lancement ; Charger les styles de texte par défaut les ajoute à un autre document. Pour les noms qu’il a déjà, choisissez Remplacer, Ignorer ou Annuler.
 - Les conversions de texte agissent sur tous les calques de texte choisis ; par clic droit, sur le seul calque cliqué.
   **Convertir en forme** et **Créer un tracé de travail** gardent le soulignement et le texte barré.
   Un calque verrouillé ne se convertit pas. **Créer un tracé de travail** retire la sélection.
@@ -1884,6 +1884,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Menu du panneau Paragraphe › Justification… : l'interlignage automatique va de 0 à 500 % du corps, paragraphe par
   paragraphe (120 % au départ). La même boîte règle l'espacement des mots, celui des lettres et la largeur des glyphes. Les
   lignes prennent la valeur optimale, et une ligne justifiée part d'elle. Un PSD garde ces réglages.
+- Menu du panneau Paragraphe › **Ponctuation marginale romaine** : dans un cadre, le point, la virgule ou le guillemet
+  qui commence ou finit une ligne sort du bord, et les lettres s'alignent sur le cadre. Un PSD garde ce réglage.
 - Menu du panneau Paragraphe › **Réinitialiser le paragraphe** : retraits, espaces, alignement et listes reviennent aux réglages de
   départ. Les caractères ne changent pas.
 - **Césure** (panneau Paragraphe) coupe les mots en fin de ligne, dans la langue du texte. Dans un cadre de texte
@@ -1922,7 +1924,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Les sommets marqués et les changements de direction guident le placement des points.
 - Le tracé de travail choisi le reste quand un calque de forme devient actif.
 - Pour prolonger un tracé de travail avec la **Plume libre**, dessinez depuis son premier
-  ou son dernier point. Appuyez sur Échap pour abandonner le geste. Pour fermer une boucle, relâchez le pointeur sur le point de départ.
+  ou son dernier point. En mode **Forme** avec **Nouveau calque**, prolongez de la même façon la forme
+  ouverte choisie, si elle n’est pas verrouillée. Appuyez sur Échap pour abandonner le geste. Pour fermer une boucle, relâchez le pointeur sur le point de départ.
 - Pour ajouter des segments droits, maintenez Alt en relâchant le bouton de la souris,
   puis cliquez aux endroits voulus. Un clic droit ou Retour arrière retire le dernier
   segment. Relâchez Alt pour valider l’ensemble du tracé.

@@ -59,6 +59,7 @@ struct TextLayoutInfo {
         int start = 0, end = 0;
         std::vector<double> carets;
         double base = 0, ascent = 0, descent = 0;
+        double hangLeft = 0, hangRight = 0; // ce que la ponctuation marginale sort du cadre, d'un côté et de l'autre
         double origin = 0; // début de la ligne (abscisse) ou de la colonne (ordonnée)
         QTextLayout* layout = nullptr; // horizontal : la mise en page Qt du paragraphe
         int qtLine = 0;

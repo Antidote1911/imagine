@@ -1963,6 +1963,7 @@ void Session::withLayerAlone(int layer, const std::function<void()>& edit)
 void Session::setActiveLayer(int i, bool reveal)
 {
     if (i == doc_.activeOrNone() || i < 0 || i >= doc_.layerCount()) return;
+    clickedLayers_.clear();
     beforeTargetChange();
     syncFilterMask();
     doc_.setActive(i);
@@ -2123,6 +2124,7 @@ void Session::selectAllLayers(const std::vector<int>* listed)
     }
     if (picked.empty()) return;
     const int active = std::find(picked.begin(), picked.end(), doc_.active()) != picked.end() ? doc_.active() : picked.back();
+    clickedLayers_.clear();
     beforeTargetChange();
     doc_.setActive(active);
     for (int i : picked) doc_.setLayerSelected(i, i != active);
@@ -2152,12 +2154,27 @@ void Session::deselectLayers()
 void Session::setLayerSelection(const std::vector<int>& layers, int active)
 {
     if (active < 0 || active >= doc_.layerCount()) return;
+    clickedLayers_.clear();
     setActiveLayer(active);
     doc_.setActive(active); // repart d'une sélection vide
     for (const int i : layers)
         if (i >= 0 && i < doc_.layerCount()) doc_.setLayerSelected(i, i != active);
     history_.updateTarget(doc_);
     emit layersChanged();
+}
+
+bool Session::clicksHold(const std::vector<int>& picked) const
+{
+    return clickedLayers_.size() == picked.size() && std::ranges::all_of(picked, [this](int i) { return std::ranges::find(clickedLayers_, doc_.layer(i).uid) != clickedLayers_.end(); });
+}
+
+int Session::firstClickedLayer() const
+{
+    const std::vector<int> picked = doc_.selectedLayers();
+    if (picked.size() == 1) return picked[0];
+    if (picked.empty() || !clicksHold(picked)) return -1;
+    const auto it = std::ranges::find_if(picked, [this](int i) { return doc_.layer(i).uid == clickedLayers_.front(); });
+    return it == picked.end() ? -1 : *it;
 }
 
 void Session::toggleLayerSelected(int i)
@@ -2168,6 +2185,13 @@ void Session::toggleLayerSelected(int i)
         return;
     }
     beforeTargetChange();
+    const uint64_t uid = doc_.layer(i).uid;
+    if (const std::vector<int> picked = doc_.selectedLayers(); picked.size() == 1) clickedLayers_ = {doc_.layer(picked[0]).uid};
+    else if (!clicksHold(picked)) clickedLayers_.clear(); // une suite de calques : sans ordre
+    if (i != doc_.activeOrNone()) {
+        if (doc_.layer(i).selected) std::erase(clickedLayers_, uid);
+        else if (!clickedLayers_.empty()) clickedLayers_.push_back(uid);
+    } else if (doc_.selectedLayers().size() > 1) std::erase(clickedLayers_, uid);
     if (i != doc_.activeOrNone()) {
         if (doc_.layer(i).selected) doc_.setLayerSelected(i, false);
         else { // il rejoint la sélection et devient actif
@@ -2192,6 +2216,7 @@ void Session::selectLayerRange(int i, const std::vector<int>& rows)
     // Sans calque actif, il n'y a pas de point de départ : le calque cliqué seul (PhotoCraft)
     const auto a = std::find(rows.begin(), rows.end(), doc_.activeOrNone()), b = std::find(rows.begin(), rows.end(), i);
     if (a == rows.end() || b == rows.end()) return setActiveLayer(i);
+    clickedLayers_.clear();
     beforeTargetChange();
     const int active = doc_.active();
     doc_.setActive(active); // repart d'une sélection vide

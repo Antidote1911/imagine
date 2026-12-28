@@ -14,7 +14,7 @@ std::vector<GlyphForm> glyphAlternates(const img::CharStyle& style, const QStrin
     const QList<uint> codes = ch.toUcs4();
     if (codes.size() != 1) return out;
     img::CharStyle plain = style;
-    plain.openType = 0;
+    plain.openType = img::CharStyle::Calt;
     plain.stylisticSets = 0;
     plain.styles = 0;
     plain.alternate.reset();

@@ -60,6 +60,20 @@ private slots:
         for (int i : {english, dutch}) QVERIFY(s->doc().layer(i).text->hasFeature(img::CharStyle::Frac));
         s->toggleLayerSelected(english);
         QTRY_VERIFY(!frac->isEnabled());
+        // Le néerlandais choisi le premier : lui seul compte. Une suite de calques n'a pas d'ordre (PhotoCraft #32342)
+        QCOMPARE(s->firstClickedLayer(), dutch);
+        s->toggleLayerSelected(english);
+        QApplication::processEvents();
+        QCOMPARE(s->firstClickedLayer(), dutch);
+        QVERIFY(!frac->isEnabled());
+        s->setActiveLayer(0);
+        s->setActiveLayer(dutch);
+        s->selectLayerRange(english, {dutch, english});
+        QCOMPARE(s->firstClickedLayer(), -1);
+        QTRY_VERIFY(frac->isEnabled());
+        s->setActiveLayer(0);
+        s->setActiveLayer(dutch);
+        QTRY_VERIFY(!frac->isEnabled());
         t.text = "AB AB";
         t.restyle(3, 5, [](img::CharStyle& st) { st.language = "en"; });
         s->setLayerText(dutch, t);
@@ -196,9 +210,9 @@ private slots:
         }
         // Chiffres : un choix parmi neuf, qui remplace le précédent
         w.command(QStringLiteral("type.openType.numerals.tabularOldstyle"))->trigger();
-        QCOMPARE(s->doc().layer(layer).text->openType & ~uint32_t(img::TextContent::Liga), uint32_t(img::TextContent::Tnum | img::TextContent::Onum));
+        QCOMPARE(s->doc().layer(layer).text->openType & ~uint32_t(img::TextContent::Liga | img::TextContent::Calt), uint32_t(img::TextContent::Tnum | img::TextContent::Onum));
         w.command(QStringLiteral("type.openType.numerals.lining"))->trigger();
-        QCOMPARE(s->doc().layer(layer).text->openType, uint32_t(img::TextContent::Liga | img::TextContent::Lnum));
+        QCOMPARE(s->doc().layer(layer).text->openType, uint32_t(img::TextContent::Liga | img::TextContent::Calt | img::TextContent::Lnum));
         // « Style ancien » du menu OpenType est la même fonction que les chiffres elzéviriens
         w.command(QStringLiteral("type.openType.oldstyle"))->trigger();
         QVERIFY(s->doc().layer(layer).text->hasFeature(img::TextContent::Onum));
@@ -807,8 +821,162 @@ private slots:
         QVERIFY(dest.doc().textStyles.paragraph.empty());
     }
 
+    // Texte › OpenType › Variantes contextuelles : cochée au départ, comme son bouton ; décochée, la police ne les applique plus
+    // (PhotoCraft #32338)
+    void contextualAlternates()
+    {
+        MainWindow w;
+        w.show();
+        QVERIFY(w.newDocument(300, 200, true));
+        Session* s = w.currentSession();
+        img::TextContent t;
+        t.text = "abc";
+        t.m = {1, 0, 0, 1, 50, 50};
+        const int layer = s->newTextLayer(t);
+        s->commitText(QStringLiteral("Texte"));
+        w.setTool(Tool::Type);
+        QApplication::processEvents();
+        const QFont::Tag calt("calt");
+        const auto font = [&] { return textFont(*s->doc().layer(layer).text, img::TextContent::AntiAlias::Smooth, false); };
+        QVERIFY(!font().isFeatureSet(calt)); // la mise en forme les applique d'elle-même
+        img::CharStyle off = *s->doc().layer(layer).text;
+        off.openType &= ~uint32_t(img::CharStyle::Calt);
+        const QFont without = textFont(off, img::TextContent::AntiAlias::Smooth, false);
+        QVERIFY(without.isFeatureSet(calt) && without.featureValue(calt) == 0);
+        s->setLayerText(layer, [&] { img::TextContent n = t; n.firstStyle() = off; return n; }());
+        s->commitText(QStringLiteral("Texte"));
+        QVERIFY(font().isFeatureSet(calt));
+    }
+
     // Espacements d'un paragraphe (PhotoCraft #29156) : l'idéal est une part de l'espace de la police, et le paragraphe suivant ne
     // bouge pas ; la boîte Justification les pose et refuse un ordre faux
+    // PhotoCraft #31472 (hanging_punctuation_tests.rs)
+    void hangingPunctuation()
+    {
+        using P = img::ParaStyle;
+        using A = P::Align;
+        using J = P::Justify;
+        constexpr double side = 1000;
+        const auto content = [](const QString& text, double width, const P& style, bool vertical = false) {
+            img::TextContent t;
+            t.text = text.toStdString();
+            t.size = 40;
+            t.kerning = img::CharStyle::Kerning::Zero;
+            t.openType = vertical ? uint32_t{img::CharStyle::RotateRoman} : 0u;
+            t.box = true;
+            t.vertical = vertical;
+            t.boxW = vertical ? side : width;
+            t.boxH = vertical ? width : side;
+            t.setParaStyles({style});
+            return t;
+        };
+        const auto lay = [&](const QString& text, double width, const P& style, bool vertical = false) { return layoutText(content(text, width, style, vertical)); };
+        const auto near = [](double a, double b) { return std::abs(a - b) < 0.3; };
+        const auto rows = [](const TextLayoutInfo& info) {
+            QStringList out;
+            for (const auto& l : info.lines) out << info.text.mid(l.start, l.end - l.start).trimmed();
+            return out;
+        };
+        const auto widthOf = [&](const QString& s, bool vertical = false) {
+            const auto info = lay(s + u'n', side, {}, vertical);
+            const auto& c = info->lines[0].carets;
+            return c[c.size() - 2] - c[0];
+        };
+        // La part qui sort, à chaque bord, en lignes et en colonnes
+        for (const bool vertical : {false, true})
+            for (const auto& [marks, share] : {std::pair{QStringLiteral(".,-'\"\u2018\u2019\u201A\u201C\u201D\u201E\u00AB\u00BB"), 1.0},
+                                               {QStringLiteral(":;*\u2013\u2014\u2026"), 0.5}, {QStringLiteral("!?()]/\u2039\u203A"), 0.0}})
+                for (const QChar mark : marks) {
+                    const double wide = widthOf(QString(mark), vertical);
+                    const auto end = lay(QStringLiteral("nn") + mark, side, {.align = A::Right, .hangingPunctuation = true}, vertical);
+                    const auto start = lay(mark + QStringLiteral("nn"), side, {.hangingPunctuation = true}, vertical);
+                    const QString note = QStringLiteral("%1 %2 : %3 et %4, large de %5").arg(mark).arg(vertical).arg(end->lines[0].carets[2]).arg(start->lines[0].carets[0]).arg(wide);
+                    QVERIFY2(std::abs(end->lines[0].carets[2] + wide * (1 - share) - side) < 1.2, qPrintable(note));
+                    QVERIFY2(near(start->lines[0].carets[0], -wide * share), qPrintable(note));
+                }
+        QVERIFY(near(lay(QStringLiteral("nn.."), side, {.align = A::Right, .hangingPunctuation = true})->lines[0].carets[3], side)); // le dernier seul
+        {
+            img::TextContent point = content(QStringLiteral(".nn"), side, {.hangingPunctuation = true});
+            point.box = false;
+            QVERIFY(near(layoutText(point)->lines[0].carets[0], 0));
+        }
+        // Le signe ne prend pas de place à la coupure
+        for (const bool vertical : {false, true}) {
+            const double room = widthOf(QStringLiteral("nn nn"), vertical) + widthOf(QStringLiteral("."), vertical) / 2;
+            using L = QStringList;
+            for (const auto& [text, off, on] : {std::tuple{QStringLiteral("nn nn. nn"), L{"nn", "nn.", "nn"}, L{"nn nn.", "nn"}},
+                                                {QStringLiteral(".nn nn nn"), L{".nn", "nn nn"}, L{".nn nn", "nn"}},
+                                                {QStringLiteral(".nn nn. nn"), L{".nn", "nn.", "nn"}, L{".nn nn.", "nn"}},
+                                                {QStringLiteral("nn nn.. nn"), L{"nn", "nn..", "nn"}, L{"nn", "nn..", "nn"}}}) {
+                QCOMPARE(rows(*lay(text, room, {}, vertical)), off);
+                QCOMPARE(rows(*lay(text, room, {.hangingPunctuation = true}, vertical)), on);
+            }
+            // Un mot plus large que le cadre garde son premier signe dedans
+            const auto wide = lay(QStringLiteral(".nnnnnnnnnnnn"), room, {.hangingPunctuation = true}, vertical);
+            QVERIFY(wide->lines.size() > 1);
+            QVERIFY(near(wide->lines[0].carets[0], 0));
+            // Justifié : les lettres vont d'un bord à l'autre, entre les signes
+            const double fill = widthOf(QStringLiteral("nn nn nn"), vertical) + 20;
+            for (const auto& [text, justify] : {std::pair{QStringLiteral("\u201Cnn nn nn. nnnnnnnn"), J::LastLeft}, {QStringLiteral("\u201Cnn nn nn."), J::All}, {QStringLiteral("\u201Cnnn."), J::All}}) {
+                const auto info = lay(text, fill, {.justify = justify, .hangingPunctuation = true}, vertical);
+                const auto& c = info->lines[0].carets;
+                const auto stop = static_cast<size_t>(text.indexOf(u'.'));
+                QVERIFY2(near(c[1], 0) && std::abs(c[stop] - fill) < 1.2, qPrintable(QStringLiteral("%1 %2 : %3 à %4, cadre %5").arg(text).arg(vertical).arg(c[1]).arg(c[stop]).arg(fill)));
+            }
+        }
+        // Centré : les lettres seules ; un signe seul sort du bord où sa ligne est posée
+        {
+            const auto info = lay(QStringLiteral("nn."), side, {.align = A::Center, .hangingPunctuation = true});
+            const auto& c = info->lines[0].carets;
+            QVERIFY(std::abs((c[0] + c[2]) / 2 - side / 2) < 0.6);
+            const double dot = widthOf(QStringLiteral("."));
+            QVERIFY(near(lay(QStringLiteral("."), side, {.justify = J::LastRight, .hangingPunctuation = true})->lines[0].carets[0], side));
+            QVERIFY(near(lay(QStringLiteral(".\u2028nn"), side, {.justify = J::LastRight, .hangingPunctuation = true})->lines[0].carets[0], -dot));
+        }
+        // Un retrait négatif sort aussi du cadre, points d'insertion compris
+        QVERIFY(near(lay(QStringLiteral("nn"), side, {.indentLeft = -30})->lines[0].carets[0], -30));
+        // Le signe sorti est dessiné, et dans les limites du texte
+        {
+            const auto info = lay(QStringLiteral("\u201Cnn"), side, {.hangingPunctuation = true});
+            QVERIFY(info->bounds.left() < -1);
+        }
+        // De droite à gauche, le point final sort à gauche
+        {
+            const QString hebrew = QStringLiteral("\u05E9\u05DC\u05D5\u05DD.");
+            const auto info = lay(hebrew, side, {.align = A::Left, .direction = P::Direction::Rtl, .hangingPunctuation = true});
+            QVERIFY2(near(info->lines[0].carets[4], 0), qPrintable(QString::number(info->lines[0].carets[4])));
+        }
+        // Largeurs au pixel entier : la lettre reste sur le bord
+        {
+            img::TextContent t = content(QStringLiteral("\u201Cnn"), side, {.hangingPunctuation = true});
+            t.size = 37.3f;
+            t.fractionalWidths = false;
+            const auto info = layoutText(t);
+            QVERIFY(info->lines[0].carets[0] < -1 && std::abs(info->lines[0].carets[1]) < 0.01);
+        }
+
+        MainWindow w;
+        w.show();
+        QVERIFY(w.newDocument(600, 400, true));
+        Session* s = w.currentSession();
+        const int layer = s->newTextLayer(content(QStringLiteral("\u201Cnn nn."), 300, {}));
+        s->commitText(QStringLiteral("Texte"));
+        w.setTool(Tool::Type);
+        w.command(QStringLiteral("window.panel.paragraph"))->trigger();
+        const double inside = contentBounds(s->doc().layer(layer)).x;
+        for (const bool on : {true, false}) {
+            QMenu menu;
+            w.paragraphPanel()->fillMenu(menu);
+            auto* action = menu.findChild<QAction*>(QStringLiteral("paragraphHanging"));
+            QVERIFY(action && action->isCheckable());
+            QCOMPARE(action->isChecked(), !on);
+            action->trigger();
+            QCOMPARE(s->doc().layer(layer).text->hangingPunctuation, on);
+            const double drawn = contentBounds(s->doc().layer(layer)).x; // le guillemet est dessiné hors du cadre
+            QVERIFY(on ? drawn < inside - 5 : drawn == inside);
+        }
+    }
+
     void paragraphSpacings()
     {
         using S = img::ParaStyle::Spacing;

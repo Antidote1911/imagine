@@ -58,6 +58,7 @@
 #include "spellingdialog.h"
 #include "startfolder.h"
 #include "textrender.h"
+#include "textstylespanel.h"
 #include "toolbardialog.h"
 #include "vanishingdialog.h"
 #include "warptextdialog.h"
@@ -1757,13 +1758,45 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
                  } else if (std::ranges::none_of(s->doc().layers(), [](const img::Layer& l) { return l.text != nullptr; })) {
                      text = tr("Aucun style de texte chargé : le document n'a pas de calque de texte.");
                  } else {
-                     const img::TextStyles added = s->loadTextStyles(defaultTypeStyles_);
-                     const int n = static_cast<int>(added.character.size() + added.paragraph.size());
+                     // Des noms que le document a déjà : une question pour les paragraphes, puis une pour les caractères (PhotoCraft
+                     // #28285). Une action qui joue garde ceux du document, sans rien demander
+                     using D = TextStylesPanel::Duplicates;
+                     const QPointer<Session> kept = s;
+                     img::TextStyles fresh;
+                     std::array<std::vector<img::TextStyle>, 2> replaced;
+                     int left = 0, cancelled = 0;
+                     for (const bool paragraph : {true, false}) {
+                         std::vector<img::TextStyle> known, others;
+                         for (const img::TextStyle& style : paragraph ? defaultTypeStyles_.paragraph : defaultTypeStyles_.character)
+                             if (!paragraph || (!style.name.empty() && style.name != "Basic Paragraph")) (img::findTextStyle(s->doc().textStyles, paragraph, style.name) ? known : others).push_back(style);
+                         D choice = D::Skip;
+                         if (!known.empty() && !actionsPanel_->playing()) {
+                             const int n = static_cast<int>(known.size());
+                             choice = TextStylesPanel::askDuplicates(this, tr("Charger les styles de texte par défaut"),
+                                                                     paragraph ? tr("%n style(s) de paragraphe enregistré(s) existe(nt) déjà sous ce nom dans le document.", nullptr, n)
+                                                                               : tr("%n style(s) de caractère enregistré(s) existe(nt) déjà sous ce nom dans le document.", nullptr, n),
+                                                                     static_cast<int>(others.size()),
+                                                                     tr("Remplacer donne aux styles du document les réglages enregistrés. Ignorer les laisse comme ils sont. Annuler ne charge aucun de ces styles."));
+                             if (!kept) return; // le document s'est fermé pendant la question
+                         }
+                         if (choice == D::Cancel) {
+                             ++cancelled;
+                             continue;
+                         }
+                         (paragraph ? fresh.paragraph : fresh.character) = std::move(others);
+                         if (choice == D::Replace) replaced[paragraph ? 0 : 1] = std::move(known);
+                         else left += static_cast<int>(known.size());
+                     }
+                     const img::TextStyles added = s->loadTextStyles(fresh);
+                     if (!replaced[0].empty()) TextStylesPanel::replaceStyles(*s, true, replaced[0], tr("Modifier le style de paragraphe nommé"));
+                     if (!replaced[1].empty()) TextStylesPanel::replaceStyles(*s, false, replaced[1], tr("Modifier le style de caractère nommé"));
+                     const int n = static_cast<int>(added.character.size() + added.paragraph.size() + replaced[0].size() + replaced[1].size());
                      if (n == 0) {
+                         if (cancelled) return;
                          text = tr("Aucun style de texte chargé : le document a déjà des styles de ces noms.");
                      } else {
                          text = tr("%n style(s) de texte chargé(s).", nullptr, n);
-                         if (saved > n) text += QLatin1Char(' ') + tr("%n resté(s) comme dans le document.", nullptr, saved - n);
+                         if (left > 0) text += QLatin1Char(' ') + tr("%n resté(s) comme dans le document.", nullptr, left);
                      }
                  }
                  statusBar()->showMessage(text, 8000);

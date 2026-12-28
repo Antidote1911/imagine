@@ -1717,7 +1717,7 @@ std::optional<CharStyle> charOf(const Descriptor& d)
     };
     if (!line("Undl", "underlineOff", CharStyle::Underline) || !line("strikethrough", "strikethroughOff", CharStyle::Strikethrough)) return std::nullopt;
     c.openType = d.flag("ligature", true) ? uint32_t(CharStyle::Liga) : uint32_t(0);
-    if (d.flag("contextualLigatures", false)) c.openType |= CharStyle::Calt;
+    if (d.flag("contextualLigatures", true)) c.openType |= CharStyle::Calt;
     if (const Value* v = d.get("AtKr"); v && v->type == Value::Type::Enum && v->id != "metricsKern") return std::nullopt;
     if (const Value* v = d.get("AtKr"); v && v->type == Value::Type::Boolean && v->number == 0) return std::nullopt;
     for (const auto& [key, v] : d.items) {

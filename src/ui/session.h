@@ -315,6 +315,8 @@ public:
     // Ctrl + clic dans le panneau : ajoute le calque à la sélection ou l'en retire ; Maj + clic : sélectionne
     // tous les calques affichés entre le calque actif et celui-ci (rows : index des lignes du panneau).
     void toggleLayerSelected(int i);
+    // Le calque choisi le premier, quand ils l'ont été un par un ; -1 pour une suite de calques, qui n'a pas d'ordre
+    int firstClickedLayer() const;
     // listed : les lignes du panneau Calques quand son filtre agit ; seuls ces calques sont pris
     void selectAllLayers(const std::vector<int>* listed = nullptr);
     // Sélection › Désélectionner les calques (PhotoCraft) : plus aucun calque actif ni sélectionné ; pas une étape d'historique
@@ -2035,6 +2037,8 @@ private:
     bool changeMasks(const std::function<void(img::LayerMask& list, int chosen)>& change, const QString& label);
     uint64_t vectorMaskTarget_ = 0; // le calque dont le masque vectoriel est visé ; 0 : aucun
     // Noms donnés par l'utilisateur aux calques de texte, même égaux au texte : ils restent (PhotoCraft #26495)
+    std::vector<uint64_t> clickedLayers_; // toggleLayerSelected : les calques choisis, dans l'ordre des clics
+    bool clicksHold(const std::vector<int>& picked) const;
     std::map<uint64_t, std::string> typedNames_;
     // Graine reçue par un calque Grain à sa première modification : l'aperçu et la validation donnent le même motif, et une
     // autre ouverture du fichier un autre

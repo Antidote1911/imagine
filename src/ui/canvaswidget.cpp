@@ -12503,19 +12503,26 @@ CanvasWidget::PathGrab CanvasWidget::penHandleAt(QPointF pos, Qt::KeyboardModifi
 
 // En mode Tracé, chacun des deux bouts d'un sous-tracé ouvert du tracé de travail affiché peut être repris. Un bout
 // sélectionné, lui ou le segment qu'il termine, passe devant un plus proche ; seul lui change le pointeur (part 0)
-// (PhotoCraft #12836, #33227).
+// (PhotoCraft #12836, #33227). En mode Forme avec « Nouveau calque », ceux de la forme choisie, si elle n'est pas verrouillée ;
+// avec une autre opération, le trait la rejoint à part (#33954).
 CanvasWidget::PathGrab CanvasWidget::freeformEndAt(QPointF pos, Qt::KeyboardModifiers mods) const
 {
     const int active = session_->activePath();
-    if (tools_->penShape || tools_->penMagnetic || !showTargetPath_ || active < 0 ||
-        active >= static_cast<int>(session_->paths().size()) || (mods & (Qt::AltModifier | Qt::ControlModifier))) return {};
-    const auto& target = session_->paths()[static_cast<size_t>(active)];
-    if (!target.work) return {};
+    if (tools_->penMagnetic || !showTargetPath_ || (mods & (Qt::AltModifier | Qt::ControlModifier))) return {};
+    const img::Path* path = nullptr;
+    if (tools_->penShape) {
+        const img::Layer* l = session_->doc().activeLayer();
+        if (active != Session::kLayerPath || !l || !l->shape || !l->vmask || !tools_->shape.newLayer || l->pixelsLocked() || l->positionLocked()) return {};
+        path = &l->vmask->path;
+    } else {
+        if (active < 0 || active >= static_cast<int>(session_->paths().size()) || !session_->paths()[static_cast<size_t>(active)].work) return {};
+        path = &session_->paths()[static_cast<size_t>(active)].path;
+    }
     const auto segment = selectedSegment();
     PathGrab hit;
     double best = 5;
-    for (int i = 0; i < static_cast<int>(target.path.subpaths.size()); ++i) {
-        const auto& sp = target.path.subpaths[static_cast<size_t>(i)];
+    for (int i = 0; i < static_cast<int>(path->subpaths.size()); ++i) {
+        const auto& sp = path->subpaths[static_cast<size_t>(i)];
         if (sp.closed || sp.knots.size() < 2) continue;
         const int last = static_cast<int>(sp.knots.size()) - 1;
         for (const int k : {last, 0}) {

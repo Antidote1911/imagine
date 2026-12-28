@@ -47,6 +47,12 @@ public:
     void deleteSelected();
     void loadStyles(); // menu du panneau : ceux d'un PSD ou d'un PSB
     void loadStylesFrom(const QString& path);
+    // Des styles à charger portent des noms que le document a déjà : text le dit, fresh compte les autres, effect ce que font les
+    // boutons. Remplacer est le choix par défaut
+    enum class Duplicates : uint8_t { Replace, Skip, Cancel };
+    static Duplicates askDuplicates(QWidget* parent, const QString& title, const QString& text, int fresh, const QString& effect);
+    // Ces styles du document prennent ces réglages, et le texte qui les utilise suit, en une étape
+    static bool replaceStyles(Session& session, bool paragraph, const std::vector<img::TextStyle>& with, const QString& label);
     void editOptions(const std::string& name); // sous la liste ; « Aucun » n'en a pas
     void closeOptions();
     QWidget* options() const { return options_; }

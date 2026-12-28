@@ -308,7 +308,7 @@ Sheet charSheet(const E* run, const Bases& bases, const std::vector<std::string>
     button(whole("FontBaseline") == 2, CharStyle::Subscript);
     s.openType = (flag("Ligatures", true) ? CharStyle::Liga : 0u) | (flag("DLigatures", false) ? CharStyle::Dlig : 0u);
     for (const auto& [key, bit] : kEngineFeatures)
-        if (flag(key, false)) s.openType |= bit;
+        if (flag(key, bit == CharStyle::Calt)) s.openType |= bit; // les variantes contextuelles : allumées sans leur clé
     if (whole("BaselineDirection") == 2) s.openType |= CharStyle::RotateRoman; // romain tourné le long des colonnes
     out.autoKern = flag("AutoKerning", true);
     out.kern = static_cast<int>(std::lround(num("Kerning", 0, 10000)));
@@ -449,6 +449,8 @@ void paragraphSheet(ParaStyle& t, const E* run, const Bases& bases)
     t.hyphenation = limits;
     t.spacing = {};
     for (const SpacingKey& k : kSpacings) readSpacing(t.spacing.*k.range, lookup(run, bases, k.engine));
+    const E* hanging = lookup(run, bases, "Hanging");
+    t.hangingPunctuation = (hanging ? hanging->flag() : std::nullopt).value_or(false);
 }
 
 struct Character {
@@ -890,7 +892,10 @@ std::optional<Parsed> parseText(View data, const E* txt2, const CmykSpace* cmyk)
                     if (*k->whole() == 2) s.kerning = CharStyle::Kerning::Optical;
                 }
                 for (const auto& [key, bit] : kTxt2Features)
-                    if (const E* f = x->get(key); f && f->flag() == true && bit != CharStyle::Calt) s.openType |= bit;
+                    if (const auto on = x->get(key) ? x->get(key)->flag() : std::nullopt) {
+                        if (*on) s.openType |= bit;
+                        else if (bit == CharStyle::Calt) s.openType &= ~uint32_t{bit}; // l'arrêt est dit là (PhotoCraft #32338)
+                    }
                 if (const E* n = x->get("85"); n && n->whole() && *n->whole() >= 0 && *n->whole() < (1 << 20)) s.stylisticSets = static_cast<uint32_t>(*n->whole());
             }
             return s;
@@ -1051,7 +1056,9 @@ E styleData(const CharStyle& s, int64_t font)
                    {"FillFlag", E::of(true)},
                    {"FillColor", E::dict({{"Type", kind}, {"Values", values}})}});
     for (const auto& [key, bit] : kEngineFeatures)
-        if (s.openType & bit) d.set(key, E::of(true));
+        if (s.openType & bit) {
+            if (bit != CharStyle::Calt) d.set(key, E::of(true));
+        } else if (bit == CharStyle::Calt) d.set(key, E::of(false));
     return d;
 }
 
@@ -1127,6 +1134,7 @@ E paragraphData(const ParaStyle& t)
                     {"ConsecutiveHyphens", E::of(t.hyphenation.limit)},
                     {"Zone", E::of(double{t.hyphenation.zone})}, // dans l'espace du texte, comme les retraits
                     {"AutoLeading", E::of(t.autoLeading / 100.0)},
+                    {"Hanging", E::of(t.hangingPunctuation)},
                     {"LeadingType", E::of(0)}});
     for (const SpacingKey& k : kSpacings) data.set(k.engine, spacingData(t.spacing.*k.range));
     return data;
@@ -1417,7 +1425,7 @@ bool needsTxt2(const TextContent& t)
     const std::vector<CharRun> runs = t.charRuns();
     const std::vector<ParaStyle> paragraphs = t.paraStyles();
     if (std::any_of(paragraphs.begin(), paragraphs.end(), [](const ParaStyle& p) { return !p.hyphenation.capitalized; })) return true;
-    return t.onPath() || std::any_of(runs.begin(), runs.end(), [](const CharRun& r) { return r.style.kerning == CharStyle::Kerning::Optical || (r.style.openType & only) || r.style.stylisticSets; });
+    return t.onPath() || std::any_of(runs.begin(), runs.end(), [](const CharRun& r) { return r.style.kerning == CharStyle::Kerning::Optical || (r.style.openType & only) || !(r.style.openType & CharStyle::Calt) || r.style.stylisticSets; });
 }
 
 // Césure et espacements d'un paragraphe dans Txt2
@@ -1488,7 +1496,7 @@ E txt2ObjectFor(const TextContent& t, size_t frame, std::vector<E>& fonts)
                            {"7", E::of(s.vscale / 100.0)},
                            {"8", E::of(s.tracking)},
                            {"11", E::of(s.kerning == CharStyle::Kerning::Zero || s.kern ? 0 : s.kerning == CharStyle::Kerning::Optical ? 2 : 1)}});
-        for (const auto& [key, bit] : kTxt2Features) style.set(key, E::of(bit == CharStyle::Calt || (s.openType & bit) != 0));
+        for (const auto& [key, bit] : kTxt2Features) style.set(key, E::of((s.openType & bit) != 0));
         const auto [kind, values] = fillColor(s);
         style.set("53", E::dict({{"99", E::name("SimplePaint")}, {"0", E::dict({{"0", kind}, {"1", values}})}}));
         style.set("85", E::of(static_cast<int64_t>(s.stylisticSets)));

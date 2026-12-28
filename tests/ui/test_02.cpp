@@ -3,6 +3,45 @@
 class UiTest02 : public UiTests {
     Q_OBJECT
 private slots:
+    // En mode Forme, un trait parti d'un bout de la forme ouverte la prolonge ; ailleurs, ou sur une forme verrouillée, il fait son
+    // propre calque (PhotoCraft #33954)
+    void freeformContinuesShape()
+    {
+        MainWindow w;
+        w.resize(1430, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* c = w.newDocument(320, 220, true);
+        auto* s = c->session();
+        c->zoomActual();
+        c->centerOn({160, 110});
+        w.setTool(Tool::FreeformPen);
+        w.tools().penShape = true;
+        w.tools().shape.newLayer = true;
+        const auto drag = [&](QPointF a, QPointF b) {
+            QTest::mousePress(c, Qt::LeftButton, {}, c->fromDoc(a).toPoint());
+            QTest::mouseMove(c, c->fromDoc((a + b) / 2).toPoint());
+            QTest::mouseRelease(c, Qt::LeftButton, {}, c->fromDoc(b).toPoint());
+        };
+        drag({40, 100}, {180, 100});
+        const int layers = s->doc().layerCount(), step = s->history().index();
+        const auto path = [&] { return s->doc().activeLayer()->vmask->path; };
+        QVERIFY(s->doc().activeLayer()->shape);
+        const img::Path before = path();
+        QCOMPARE(before.subpaths.size(), size_t(1));
+        drag({180, 100}, {180, 30});
+        QCOMPARE(s->doc().layerCount(), layers);
+        QCOMPARE(s->history().index(), step + 1);
+        QCOMPARE(path().subpaths.size(), size_t(1));
+        QCOMPARE(path().subpaths[0].knots.size(), size_t(3));
+        QVERIFY(!path().subpaths[0].closed);
+        s->undo();
+        QVERIFY(path() == before);
+        s->setLayerLocks(s->doc().active(), img::LockAll);
+        drag({180, 100}, {180, 30});
+        QCOMPARE(s->doc().layerCount(), layers + 1);
+    }
+
     void freeformContinuation()
     {
         MainWindow w;

@@ -673,7 +673,17 @@ void MainWindow::updateOpenTypeActions()
         };
         if (std::ranges::any_of(d.selectedLayers(), pixels)) ot = nullptr;
     }
-    const auto features = ot ? offeredOpenType(openTypeTargets()) : std::nullopt;
+    // Plusieurs calques choisis un par un : seul le premier dit ce que les lignes proposent, et la commande les change tous. Une
+    // suite de calques garde ce que propose l'un d'eux (PhotoCraft #32342)
+    auto targets = openTypeTargets();
+    const img::TextContent* leading = ot;
+    if (ot && !canvas->isEditingText())
+        if (const int first = canvas->session()->firstClickedLayer(); first >= 0)
+            if (const img::TextContent* t = canvas->session()->doc().layer(first).text.get()) {
+                leading = t;
+                targets = {{t, 0, t->text.size()}};
+            }
+    const auto features = ot ? offeredOpenType(targets) : std::nullopt;
     const bool any = ot && (!features || features->bits || features->sets);
     for (const auto& [id, bit] : kOpenTypeToggles) {
         QAction* a = commands_[QLatin1String(id)];
@@ -712,10 +722,10 @@ void MainWindow::updateOpenTypeActions()
     }
     for (const auto& [id, bit, tag] : kJapaneseForms) {
         QAction* a = commands_[QLatin1String(id)];
-        const bool offered = ot && ot->japanese() && fontHasFeature(*ot, tag);
+        const bool offered = ot && leading->japanese() && fontHasFeature(*leading, tag);
         a->setCheckable(true);
         a->setEnabled(offered);
-        a->setChecked(ot && (ot->openType & OT::JapaneseForms) == bit);
+        a->setChecked(ot && (leading->openType & OT::JapaneseForms) == bit);
         japanese |= offered;
     }
     QAction* proportional = commands_[QStringLiteral("type.openType.proportionalMetrics")];

@@ -8537,6 +8537,23 @@ private slots:
             QTest::keyClicks(c, text);
         };
         const auto status = [&] { return w.statusBar()->currentMessage(); };
+        // Charge en répondant aux questions, dans l'ordre : les paragraphes, puis les caractères (PhotoCraft #28285)
+        const auto loadWith = [&](const QStringList& answers) {
+            QStringList asked;
+            QTimer timer;
+            connect(&timer, &QTimer::timeout, this, [&] {
+                auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                if (!box) return;
+                const QString answer = answers.value(asked.size(), QStringLiteral("Annuler"));
+                asked << box->text() + QLatin1Char('\n') + box->informativeText();
+                for (QAbstractButton* b : box->buttons())
+                    if (b->text() == answer) return b->click();
+                box->reject();
+            });
+            timer.start(10);
+            load->trigger();
+            return asked;
+        };
         CanvasWidget* c = w.newDocument(200, 100, true);
         Session* s = c->session();
         typed(c, QStringLiteral("a"));
@@ -8597,7 +8614,8 @@ private slots:
         QCOMPARE(names(os, true).size(), 1);
         os->redo();
         QCOMPARE(names(os, true).size(), 1);
-        load->trigger();
+        const QString ignore = QStringLiteral("Ignorer"), replace = QStringLiteral("Remplacer"), cancel = QStringLiteral("Annuler");
+        QCOMPARE(loadWith({ignore, ignore}).size(), 2);
         QCOMPARE(status(), QStringLiteral("Aucun style de texte chargé : le document a déjà des styles de ces noms."));
 
         // Un style de même nom reste celui du document ; un état d'avant ce style reçoit celui qui est chargé
@@ -8608,13 +8626,36 @@ private slots:
         style(ts, false, "Grand", 12);
         const img::TextContent before = *ts->doc().activeLayer()->text;
         states = ts->history().count();
-        load->trigger();
+        const QStringList asked = loadWith({ignore});
+        QCOMPARE(asked.size(), 1); // aucun style de paragraphe en double
+        QVERIFY2(asked[0].startsWith(QLatin1String("1 ")) && asked[0].contains(QLatin1String("\n1 ")), qPrintable(asked[0]));
         QCOMPARE(ts->history().count(), states);
         QVERIFY(*ts->doc().activeLayer()->text == before);
         QVERIFY2(status().startsWith(QLatin1String("2 ")) && status().contains(QLatin1String(" 1 ")), qPrintable(status()));
         QCOMPARE(img::findTextStyle(ts->doc().textStyles, false, "Grand")->chars.value.size, 12.f);
         ts->undo();
         QVERIFY(img::findTextStyle(ts->doc().textStyles, false, "Rouge") && img::findTextStyle(ts->doc().textStyles, true, "Titre"));
+        // Remplacer : une étape par sorte, le texte du style suit ; Annuler ne charge rien de sa sorte
+        ts->redo();
+        const auto grand = [&] { return img::findTextStyle(ts->doc().textStyles, false, "Grand")->chars.value.size; };
+        ts->editTextStyles(
+            [](img::Document& d) {
+                img::TextStyle changed = *img::findTextStyle(d.textStyles, true, "Titre");
+                changed.chars.value.size = 11;
+                return img::setTextStyle(d, true, "Titre", changed);
+            },
+            QStringLiteral("Style"));
+        states = ts->history().count();
+        QCOMPARE(loadWith({cancel, cancel}).size(), 2);
+        QCOMPARE(ts->history().count(), states);
+        QCOMPARE(grand(), 12.f);
+        QCOMPARE(loadWith({cancel, replace}).size(), 2);
+        QCOMPARE(ts->history().count(), states + 1);
+        QCOMPARE(grand(), 48.f);
+        ts->undo();
+        QCOMPARE(grand(), 12.f);
+        loadWith({replace, replace});
+        QCOMPARE(ts->history().count(), states + 2);
         for (Session* each : {s, os, ts}) each->setUnsaved(false);
     }
 

@@ -407,6 +407,7 @@ void ParaPatch::apply(ParaStyle& to) const
     if (fields & AutoLeading) to.autoLeading = value.autoLeading;
     if (fields & HyphenLimits) to.hyphenation = value.hyphenation;
     if (fields & Spacings) to.spacing = value.spacing;
+    if (fields & Hanging) to.hangingPunctuation = value.hangingPunctuation;
     if (fields & Sheet) to.paraStyle = value.paraStyle;
 }
 
@@ -425,6 +426,7 @@ ParaPatch ParaPatch::between(const ParaStyle& a, const ParaStyle& b)
     if (a.autoLeading != b.autoLeading) p.fields |= AutoLeading;
     if (a.hyphenation != b.hyphenation) p.fields |= HyphenLimits;
     if (a.spacing != b.spacing) p.fields |= Spacings;
+    if (a.hangingPunctuation != b.hangingPunctuation) p.fields |= Hanging;
     if (a.paraStyle != b.paraStyle) p.fields |= Sheet;
     return p;
 }
@@ -571,6 +573,11 @@ bool TextContent::drawsBlock() const
     return lines <= block::kMaxLines;
 }
 
+// Un fichier d'avant n'a pas dit que les variantes contextuelles étaient éteintes : sans ce bit, elles sont allumées
+constexpr uint32_t kCaltOff = 1u << 20;
+static uint32_t storedOpenType(uint32_t bits) { return bits & CharStyle::Calt ? bits : bits | kCaltOff; }
+static uint32_t readOpenType(uint32_t v) { return v & kCaltOff ? v & 0xfffff & ~uint32_t{CharStyle::Calt} : (v & 0xfffff) | CharStyle::Calt; }
+
 std::vector<uint8_t> encodeText(const TextContent& t)
 {
     std::vector<uint8_t> o;
@@ -606,7 +613,7 @@ std::vector<uint8_t> encodeText(const TextContent& t)
     o.push_back(static_cast<uint8_t>(t.justify));
     for (float v : {t.indentLeft, t.indentRight, t.indentFirst, t.spaceBefore, t.spaceAfter}) putF(o, v);
     o.push_back(t.hyphenate ? 1 : 0);
-    put32(o, t.openType);
+    put32(o, storedOpenType(t.openType));
     put32(o, t.stylisticSets);
     o.push_back(t.warpStyle);
     o.push_back(t.warpVertical ? 1 : 0);
@@ -626,7 +633,7 @@ std::vector<uint8_t> encodeText(const TextContent& t)
             o.push_back(static_cast<uint8_t>(c.kerning));
             put32(o, static_cast<uint32_t>(c.kern));
             o.push_back(c.styles);
-            put32(o, c.openType);
+            put32(o, storedOpenType(c.openType));
             put32(o, c.stylisticSets);
             putS(o, c.charStyle);
         }
@@ -683,11 +690,12 @@ std::vector<uint8_t> encodeText(const TextContent& t)
     // Texte dynamique : sa présence au bout suffit, les anciens lecteurs l'ignorent. Les encres le suivent ; sans texte
     // dynamique, une disposition inconnue (255), que tous les lecteurs écartent, tient sa place. Les variantes viennent après les encres,
     // toutes absentes s'il le faut, puis l'interlignage automatique des paragraphes s'il n'est pas de 120 %, et les limites de
-    // leur césure si elles ne sont pas celles de départ, enfin leurs espacements, de même
+    // leur césure si elles ne sont pas celles de départ, leurs espacements et leur ponctuation marginale, de même
     const bool inks = std::any_of(all.begin(), all.end(), [](const CharRun& r) { return r.style.exactInks() != nullptr; });
     const bool alternates = std::any_of(all.begin(), all.end(), [](const CharRun& r) { return r.style.alternate.has_value(); });
     const bool leadings = std::any_of(styles.begin(), styles.end(), [](const ParaStyle& p) { return p.autoLeading != ParaStyle::kAutoLeading; });
-    const bool spacings = std::any_of(styles.begin(), styles.end(), [](const ParaStyle& p) { return p.spacing != ParaStyle::Spacing{}; });
+    const bool hanging = std::any_of(styles.begin(), styles.end(), [](const ParaStyle& p) { return p.hangingPunctuation; });
+    const bool spacings = hanging || std::any_of(styles.begin(), styles.end(), [](const ParaStyle& p) { return p.spacing != ParaStyle::Spacing{}; });
     const bool limits = spacings || std::any_of(styles.begin(), styles.end(), [](const ParaStyle& p) { return p.hyphenation != ParaStyle::Hyphenation{}; });
     if (t.dynamic || inks || alternates || leadings || limits) {
         const DynamicText d = t.dynamic.value_or(DynamicText{});
@@ -723,6 +731,8 @@ std::vector<uint8_t> encodeText(const TextContent& t)
         for (size_t i = 0; i < (t.paras.empty() ? 1 : styles.size()); ++i)
             for (const auto& r : {styles[i].spacing.word, styles[i].spacing.letter, styles[i].spacing.glyph})
                 for (const float v : {r.least, r.ideal, r.most}) putF(o, v);
+    if (hanging)
+        for (size_t i = 0; i < (t.paras.empty() ? 1 : styles.size()); ++i) o.push_back(styles[i].hangingPunctuation ? 1 : 0);
     return o;
 }
 
@@ -801,7 +811,7 @@ std::optional<TextContent> decodeText(const uint8_t* p, size_t size)
         spacing(t);
     }
     if (version >= 4) {
-        t.openType = u32() & 0xfffff;
+        t.openType = readOpenType(u32());
         t.stylisticSets = u32() & 0xfffff;
     }
     if (version >= 5) {
@@ -836,7 +846,7 @@ std::optional<TextContent> decodeText(const uint8_t* p, size_t size)
             c.kerning = static_cast<CharStyle::Kerning>(std::min<uint8_t>(u8(), 2));
             c.kern = kern();
             c.styles = u8();
-            c.openType = u32() & 0xfffff;
+            c.openType = readOpenType(u32());
             c.stylisticSets = u32() & 0xfffff;
             c.charStyle = str();
             const size_t before = t.runs.empty() ? 0 : t.runs.back().start;
@@ -978,6 +988,10 @@ std::optional<TextContent> decodeText(const uint8_t* p, size_t size)
         if (ok && p < end) {
             spacing(t);
             for (ParaStyle& s : t.paras) spacing(s);
+        }
+        if (ok && p < end) {
+            t.hangingPunctuation = u8() != 0;
+            for (ParaStyle& s : t.paras) s.hangingPunctuation = u8() != 0;
         }
     }
     if (!ok || t.size <= 0 || t.size > 10000) return std::nullopt;

@@ -132,6 +132,7 @@ const std::vector<PanelCommand>& panelCommands()
 
         {"panel.paragraph.justification", "paragraph", "ParagraphPanel", "Justification…"},
         {"panel.paragraph.hyphenation", "paragraph", "ParagraphPanel", "Césure…"},
+        {"panel.paragraph.hanging", "paragraph", "ParagraphPanel", "Ponctuation marginale romaine"},
         {"panel.paragraph.reset", "paragraph", "ParagraphPanel", "Réinitialiser le paragraphe"},
 
         {"panel.paragraphStyles.clearOverride", "paragraphStyles", "TextStylesPanel", "Effacer le remplacement"},

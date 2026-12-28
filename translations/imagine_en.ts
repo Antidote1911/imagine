@@ -15950,6 +15950,32 @@ Do you want to continue?</translation>
             <numerusform>%n were kept as the document has them.</numerusform>
         </translation>
     </message>
+    <message numerus="yes">
+        <source>%n style(s) de paragraphe enregistré(s) existe(nt) déjà sous ce nom dans le document.</source>
+        <translation>
+            <numerusform>%n saved paragraph style already exists under that name in the document.</numerusform>
+            <numerusform>%n saved paragraph styles already exist under those names in the document.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n style(s) de caractère enregistré(s) existe(nt) déjà sous ce nom dans le document.</source>
+        <translation>
+            <numerusform>%n saved character style already exists under that name in the document.</numerusform>
+            <numerusform>%n saved character styles already exist under those names in the document.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Remplacer donne aux styles du document les réglages enregistrés. Ignorer les laisse comme ils sont. Annuler ne charge aucun de ces styles.</source>
+        <translation>Replace gives the document's styles the saved settings. Skip leaves them as they are. Cancel loads none of these styles.</translation>
+    </message>
+    <message>
+        <source>Modifier le style de paragraphe nommé</source>
+        <translation>Modify named Paragraph Style</translation>
+    </message>
+    <message>
+        <source>Modifier le style de caractère nommé</source>
+        <translation>Modify named Character Style</translation>
+    </message>
     <message>
         <source>Montage</source>
         <translation>Timeline</translation>
@@ -19618,6 +19644,10 @@ Do you want to continue?</translation>
 </context>
 <context>
     <name>ParagraphPanel</name>
+    <message>
+        <source>Ponctuation marginale romaine</source>
+        <translation>Roman Hanging Punctuation</translation>
+    </message>
     <message>
         <source>Aligner le texte à gauche</source>
         <translation>Align text left</translation>

@@ -5507,8 +5507,8 @@ static void testAffinityLayers()
             }
             const size_t second = t.text.find("trois"), last = t.text.find("quatre");
             const CharStyle &a = t.styleAt(0), &b = t.styleAt(second), &c = t.styleAt(last);
-            CHECK(std::abs(a.hscale - 60) < 1e-3f && a.styles == (CharStyle::AllCaps | CharStyle::Underline) && a.openType == CharStyle::Onum && a.stylisticSets == 4);
-            CHECK(a.leading == 0 && b.leading == 30 && b.styles == CharStyle::Strikethrough && b.openType == CharStyle::Liga && c.leading == 0);
+            CHECK(std::abs(a.hscale - 60) < 1e-3f && a.styles == (CharStyle::AllCaps | CharStyle::Underline) && a.openType == (CharStyle::Onum | CharStyle::Calt) && a.stylisticSets == 4);
+            CHECK(a.leading == 0 && b.leading == 30 && b.styles == CharStyle::Strikethrough && b.openType == (CharStyle::Liga | CharStyle::Calt) && c.leading == 0);
         }
 
         // Sur un tracé, du quart à la fin ; dans une forme ovale
@@ -24119,7 +24119,7 @@ static void testTextLayers()
         plain.styles = 0;
         plain.justify = TextContent::Justify::None;
         plain.indentLeft = plain.indentRight = plain.indentFirst = plain.spaceBefore = plain.spaceAfter = 0;
-        plain.openType = TextContent::Liga; // ligatures standard par défaut
+        plain.openType = TextContent::Liga | TextContent::Calt; // actives par défaut
         plain.stylisticSets = 0;
         plain.warpStyle = 0;
         plain.warpVertical = false;
@@ -39536,6 +39536,32 @@ static void testPsdFixtures()
         }
         CHECK(encodeText(TextContent{}).size() < encodeText([] { TextContent t; t.hyphenation.limit = 1; return t; }()).size());
     }
+    // Variantes contextuelles : allumées sans rien dire, leur arrêt s'enregistre (PhotoCraft #32338)
+    {
+        Document d(60, 60);
+        d.addLayer("Texte");
+        TextContent out;
+        CHECK(out.hasFeature(CharStyle::Calt));
+        out.text = "abcd";
+        CharStyle off = out.firstStyle();
+        off.openType &= ~uint32_t{CharStyle::Calt};
+        const auto saved = [&] {
+            d.layer(0).text = std::make_shared<const TextContent>(out);
+            return savePsd(d);
+        };
+        const auto has = [](const std::vector<uint8_t>& bytes, std::string_view key) { return std::search(bytes.begin(), bytes.end(), key.begin(), key.end()) != bytes.end(); };
+        const auto usual = saved();
+        CHECK(!has(usual, "Txt2") && !has(usual, "ContextualLigatures"));
+        CHECK(openPsd(usual).layer(0).text->hasFeature(CharStyle::Calt));
+        out.setCharRuns({{0, out.firstStyle()}, {2, off}});
+        const auto encoded = encodeText(out);
+        CHECK(decodeText(encoded.data(), encoded.size()) == out);
+        const auto bytes = saved();
+        CHECK(has(bytes, "Txt2") && has(bytes, "/ContextualLigatures false"));
+        const Document read = openPsd(bytes);
+        CHECK(read.layer(0).text && read.layer(0).text->charRuns().size() == 2);
+        CHECK(read.layer(0).text->styleAt(1).hasFeature(CharStyle::Calt) && !read.layer(0).text->styleAt(2).hasFeature(CharStyle::Calt));
+    }
     // Espacements par paragraphe : fichier natif, EngineData et Txt2, qui prime (PhotoCraft #29156)
     {
         using S = ParaStyle::Spacing;
@@ -39582,6 +39608,29 @@ static void testPsdFixtures()
         t.spacing = wide;
         t.resetParagraphs(0, 1);
         CHECK(t.spacing == S{});
+    }
+    // Ponctuation marginale, paragraphe par paragraphe (PhotoCraft #31472)
+    {
+        Document d(60, 60);
+        d.addLayer("Texte");
+        TextContent out;
+        out.text = "Un.\nDeux.";
+        out.setParaStyles({{.hangingPunctuation = true}, {}});
+        d.layer(0).text = std::make_shared<const TextContent>(out);
+        const auto bytes = savePsd(d);
+        const std::string_view key = "/Hanging true";
+        CHECK(std::search(bytes.begin(), bytes.end(), key.begin(), key.end()) != bytes.end());
+        CHECK(openPsd(bytes).layer(0).text->paraStyles() == out.paraStyles());
+        const auto native = encodeDocument(d);
+        Document back(1, 1);
+        std::string why;
+        CHECK(decodeDocument(native.data(), native.size(), back, why) && back.layer(0).text->paraStyles() == out.paraStyles());
+        ParaStyle a, b;
+        b.hangingPunctuation = true;
+        const ParaPatch p = ParaPatch::between(a, b);
+        CHECK(p.fields == ParaPatch::Hanging);
+        p.apply(a);
+        CHECK(a == b);
     }
     // Un ParagraphSheet par paragraphe, dans les deux sens ; le dernier peut être vide
     for (const bool trailing : {false, true}) {

@@ -173,11 +173,23 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 - [x] Texte, série 331 : espacement des mots, des lettres et des glyphes par paragraphe (#29156), réglé dans la boîte Justification
       du panneau Paragraphe, gardé par `.imagine`, PSD (EngineData et Txt2) et `imagine-cli`. Essais `paragraphSpacings` et
       `testPsdFixtures`.
+- [x] Charger les styles de texte par défaut, série 332 : pour les noms que le document a déjà, une question par sorte de style,
+      Remplacer, Ignorer ou Annuler (#28285). Une action qui joue garde ceux du document. Essai `defaultTypeStyles`.
+- [x] Menu OpenType, série 334 : avec plusieurs calques choisis un par un, ses lignes suivent le premier choisi (#32342). Essai
+      `openTypeByLanguage`. Déjà conforme : réglages de paragraphe au point d'insertion (#31457).
+- [x] Plume libre, série 335 : en mode Forme, un trait parti d'un bout de la forme ouverte la prolonge (#33954). Essai
+      `freeformContinuesShape`.
+- [x] Ponctuation marginale romaine, série 336 (#31472, avec ses quatre relectures) : `ParaStyle::hangingPunctuation`, fichiers
+      `.imagine` et PSD (« Hanging »), lignes et colonnes d'un cadre, césure, justification, menu du panneau Paragraphe (PhotoCraft
+      n'a que la commande). Essais `hangingPunctuation` et `testPsdFixtures`.
+- [ ] Ponctuation marginale : un `.imagine` d'avant la série 336, tiré d'un PSD qui l'utilisait, ne la retrouve pas. PhotoCraft sait
+      que le réglage manque ; ici rien ne le distingue d'un réglage ôté par l'utilisateur.
 - [ ] Espacements : plusieurs espaces de suite ne reçoivent l'espacement des mots qu'une fois (Qt) ; un texte venu d'un PSD et
       ramené aux espacements ou aux limites de césure de départ reprend ceux du PSD à la réouverture du `.imagine`.
 - [x] Un PNG incorporé reste un PNG après modification de son contenu, tant qu'un PNG en garde tout ; sinon le contenu prend
       l'extension d'Imagine (#27006), série 326. Essai `turnsWaitAndContentsKeepTheirFile`.
-- [ ] Variantes contextuelles allumées par défaut, l'arrêt étant enregistré dans le fichier (#32338).
+- [x] Variantes contextuelles allumées par défaut, leur arrêt étant enregistré dans `.imagine`, PSD et ATN (#32338), série 333. Essais
+      `testPsdFixtures` et `contextualAlternates`.
 - [ ] Avec une couche alpha pour cible, la barre d'options des formes montre encore Forme au lieu de Pixels (#33437).
 
 ### Version 0.46.0

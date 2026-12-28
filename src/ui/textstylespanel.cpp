@@ -332,6 +332,28 @@ void TextStylesPanel::loadStyles()
     if (!path.isEmpty()) loadStylesFrom(path);
 }
 
+TextStylesPanel::Duplicates TextStylesPanel::askDuplicates(QWidget* parent, const QString& title, const QString& text, int fresh, const QString& effect)
+{
+    QMessageBox box(QMessageBox::Question, title, text, QMessageBox::NoButton, parent);
+    box.setObjectName(QStringLiteral("characterStylesDuplicates"));
+    box.setInformativeText(tr("%n style(s) nouveau(x) sera (seront) ajouté(s).", nullptr, fresh) + QLatin1Char('\n') + effect);
+    const auto* take = box.addButton(tr("Remplacer"), QMessageBox::AcceptRole);
+    const auto* skip = box.addButton(tr("Ignorer"), QMessageBox::NoRole);
+    box.addButton(tr("Annuler"), QMessageBox::RejectRole);
+    box.setDefaultButton(qobject_cast<QPushButton*>(box.buttons().front()));
+    box.exec();
+    return box.clickedButton() == take ? Duplicates::Replace : box.clickedButton() == skip ? Duplicates::Skip : Duplicates::Cancel;
+}
+
+bool TextStylesPanel::replaceStyles(Session& session, bool paragraph, const std::vector<img::TextStyle>& with, const QString& label)
+{
+    return session.editTextStyles([&](img::Document& d) {
+        const img::TextStyles before = d.textStyles;
+        for (const img::TextStyle& style : with) img::setTextStyle(d, paragraph, style.name, style);
+        return !(d.textStyles == before);
+    }, label);
+}
+
 // Les noms nouveaux s'ajoutent hors de l'historique, comme les styles par défaut ; pour ceux que le document a déjà,
 // Remplacer (le choix par défaut, une étape : le texte qui les utilise suit), Ignorer ou Annuler (PhotoCraft #27577)
 void TextStylesPanel::loadStylesFrom(const QString& path)
@@ -362,18 +384,10 @@ void TextStylesPanel::loadStylesFrom(const QString& path)
     for (const img::TextStyle& style : found) (img::findTextStyle(s->doc().textStyles, paragraph_, style.name) ? known : added).push_back(style);
     bool replace = false;
     if (!known.empty()) {
-        QMessageBox box(QMessageBox::Question, title,
-                        tr("%n style(s) de ce fichier existe(nt) déjà sous ce nom dans le document.", nullptr, static_cast<int>(known.size())), QMessageBox::NoButton, this);
-        box.setObjectName(QStringLiteral("characterStylesDuplicates"));
-        box.setInformativeText(tr("%n style(s) nouveau(x) sera (seront) ajouté(s).", nullptr, static_cast<int>(added.size())) + QLatin1Char('\n') +
-                               tr("Remplacer donne aux styles du document les réglages du fichier. Ignorer les laisse comme ils sont."));
-        auto* take = box.addButton(tr("Remplacer"), QMessageBox::AcceptRole);
-        auto* skip = box.addButton(tr("Ignorer"), QMessageBox::NoRole);
-        box.addButton(tr("Annuler"), QMessageBox::RejectRole);
-        box.setDefaultButton(take);
-        box.exec();
-        if (!s || (box.clickedButton() != take && box.clickedButton() != skip)) return;
-        replace = box.clickedButton() == take;
+        const Duplicates choice = askDuplicates(this, title, tr("%n style(s) de ce fichier existe(nt) déjà sous ce nom dans le document.", nullptr, static_cast<int>(known.size())),
+                                                static_cast<int>(added.size()), tr("Remplacer donne aux styles du document les réglages du fichier. Ignorer les laisse comme ils sont."));
+        if (!s || choice == Duplicates::Cancel) return;
+        replace = choice == Duplicates::Replace;
     }
     if (replace)
         s->editTextStyles([&](img::Document& d) {

@@ -1662,8 +1662,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - **Dynamic Text** (Type › Convert to Dynamic Text › Block) sizes every line to fill the width of its box. The Dynamic Text
   button in the options bar or the task bar turns it on and off. In Properties, set the word and line spacing: the box takes
   the height of the block. PSD files keep the setting. Circle, Arch and Bow are kept, but not drawn yet.
-- Type › Save Default Type Styles remembers the document's character and paragraph styles until Imagine closes; Load
-  Default Type Styles adds those whose names another document lacks, without changing its text.
+- Type › Save Default Type Styles remembers the document's character and paragraph styles, also for the next launch; Load
+  Default Type Styles adds them to another document. For names it already has, choose Replace, Skip or Cancel.
 - Type conversions apply to every selected type layer; from the right-click menu, only to the clicked one. **Convert to
   Shape** and **Create Work Path** keep underline and strikethrough.
   A locked layer is not converted. **Create Work Path** drops the selection.
@@ -1732,6 +1732,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Paragraph panel menu › Justification…: auto leading goes from 0 to 500 % of the type size, for each paragraph (120
   % by default). The same dialog sets word spacing, letter spacing and glyph scaling. Lines use the desired value, and
   justified lines start from it. A PSD keeps these settings.
+- Paragraph panel menu › **Roman Hanging Punctuation**: in a text box, the period, comma or quotation mark that starts or
+  ends a line stands outside the edge, and the letters line up with the box. A PSD keeps this setting.
 - Paragraph panel menu › **Reset Paragraph**: indents, spacing, alignment and lists return to their starting values. Characters do not
   change.
 - **Hyphenate** (Paragraph panel) breaks words at the end of a line, in the language of the text. In a vertical text
@@ -1769,6 +1771,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   Sharp corners and changes of direction guide anchor placement.
 - The chosen work path stays chosen when a shape layer becomes active.
 - To extend a work path with the **Freeform Pen**, draw from its first or last anchor.
+  In **Shape** mode with **New Layer**, extend the chosen open shape the same way, unless it is locked.
   Press Escape to cancel the stroke. To close a loop, release
   the pointer over the starting point.
 - To add straight segments, hold Alt as you release the mouse button, then click to

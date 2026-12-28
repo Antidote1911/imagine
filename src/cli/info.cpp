@@ -403,6 +403,7 @@ Value textDetail(const img::TextContent& t, Value v)
         r.set("spaceBefore", num(s.spaceBefore));
         r.set("spaceAfter", num(s.spaceAfter));
         r.set("hyphenate", s.hyphenate);
+        r.set("hangingPunctuation", s.hangingPunctuation);
         Value h = Value::object();
         h.set("wordSize", s.hyphenation.wordSize);
         h.set("afterFirst", s.hyphenation.afterFirst);
