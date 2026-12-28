@@ -29532,6 +29532,21 @@ static void testGuides()
         if (g.vertical) xs.push_back(g.position);
     std::sort(xs.begin(), xs.end());
     CHECK((xs == std::vector<double>{0, 50, 75, 100, 140}));
+    // Un pourcentage se compte sur chaque plan : 50 % de 80 et de 40, centrés
+    l.width = 50;
+    l.percent[0] = l.center = true;
+    const auto shares = layoutGuidesOn(l, {{0, 0, 80, 60}, {100, 0, 40, 60}}, {}, why);
+    CHECK(shares.has_value());
+    xs.clear();
+    for (const Guide& g : *shares) xs.push_back(g.position);
+    std::sort(xs.begin(), xs.end());
+    CHECK((xs == std::vector<double>{20, 60, 110, 130}));
+    // Marges : la hauteur en haut et en bas, la largeur à gauche et à droite
+    l = {};
+    l.top = l.left = l.bottom = l.right = 10;
+    l.percent = {false, false, false, false, true, true, true, true};
+    const auto margins = layoutGuides(l, {0, 0, 200, 50}, {}, why);
+    CHECK(margins && *margins == (std::vector<Guide>{{true, 20}, {true, 180}, {false, 5}, {false, 45}}));
 }
 
 static void testSelectionOnlySteps()

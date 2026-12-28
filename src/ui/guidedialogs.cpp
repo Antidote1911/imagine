@@ -162,6 +162,7 @@ std::optional<img::GuideLayout> askGuideLayout(QWidget* parent, const std::funct
             return across ? (board ? page.boardWidth : page.width) : board ? page.boardHeight : page.height;
         };
         s->setRange(0, 30000);
+        s->keepsPercent = true;
         return s;
     };
     // Colonnes et Lignes : Nombre, Largeur (Hauteur), Gouttière ; chaque groupe s'active par sa case
@@ -217,6 +218,7 @@ std::optional<img::GuideLayout> askGuideLayout(QWidget* parent, const std::funct
     root->addWidget(showPreview);
     root->addWidget(okCancel(&dialog));
 
+    const std::array<QDoubleSpinBox*, 8> lengths{colWidth, colGutter, rowHeight, rowGutter, margins[0], margins[1], margins[2], margins[3]};
     const auto read = [&] {
         img::GuideLayout l;
         if (colBox->isChecked()) {
@@ -238,17 +240,29 @@ std::optional<img::GuideLayout> askGuideLayout(QWidget* parent, const std::funct
         l.center = center->isChecked();
         l.clear = clear->isChecked();
         l.artboards = target->currentIndex() == 1;
+        // Un pourcentage le reste : chaque plan de travail prend la part de sa propre taille
+        double* const values[8] = {&l.width, &l.gutter, &l.height, &l.rowGutter, &l.top, &l.left, &l.bottom, &l.right};
+        for (size_t i = 0; i < 8; ++i) {
+            const auto* s = static_cast<UnitSpin*>(lengths[i]);
+            if (s->unit() != 6 || s->whole() <= 0) continue;
+            l.percent[i] = true;
+            *values[i] *= 100 / s->whole();
+        }
         return l;
     };
     // La disposition validée en dernier revient à l'ouverture, avec son paramètre prédéfini (PhotoCraft 4fd852cdde)
     const QString key = QStringLiteral("dialogs/guideLayout");
-    const std::array<QDoubleSpinBox*, 8> lengths{colWidth, colGutter, rowHeight, rowGutter, margins[0], margins[1], margins[2], margins[3]};
     const std::array<QGroupBox*, 3> groups{colBox, rowBox, marginBox};
     if (const QStringList v = QSettings().value(key).toStringList(); v.size() == 16 || v.size() == 17) {
         if (v.size() == 17 && target->isEnabled()) target->setCurrentIndex(v[16].toInt() != 0);
         colCount->setValue(v[0].toInt());
         rowCount->setValue(v[1].toInt());
-        for (size_t i = 0; i < 8; ++i) lengths[i]->setValue(v[qsizetype(i) + 2].toDouble());
+        for (size_t i = 0; i < 8; ++i) {
+            const QString& kept = v[qsizetype(i) + 2];
+            auto* s = static_cast<UnitSpin*>(lengths[i]);
+            if (kept.endsWith(QLatin1Char('%'))) s->setUnit(6);
+            s->setValue(kept.endsWith(QLatin1Char('%')) ? kept.chopped(1).toDouble() * s->whole() / 100 : kept.toDouble());
+        }
         for (size_t i = 0; i < 3; ++i) groups[i]->setChecked(v[qsizetype(i) + 10].toInt() != 0);
         center->setChecked(v[13].toInt() != 0);
         clear->setChecked(v[14].toInt() != 0);
@@ -266,7 +280,10 @@ std::optional<img::GuideLayout> askGuideLayout(QWidget* parent, const std::funct
         colCount->setValue(i == 1 ? 5 : i == 2 ? 8 : 12);
         rowBox->setChecked(i == 1);
         rowCount->setValue(i == 1 ? 3 : 1);
-        for (QDoubleSpinBox* s : lengths) s->setValue(0);
+        for (QDoubleSpinBox* s : lengths) {
+            static_cast<UnitSpin*>(s)->setUnit(page.unit);
+            s->setValue(0);
+        }
         colGutter->setValue(i == 1 ? 0 : i == 2 ? 20 : 24);
         marginBox->setChecked(true);
         center->setChecked(false);
@@ -282,21 +299,22 @@ std::optional<img::GuideLayout> askGuideLayout(QWidget* parent, const std::funct
     QObject::connect(center, &QCheckBox::toggled, &dialog, custom);
     for (QGroupBox* b : {colBox, rowBox, marginBox}) QObject::connect(b, &QGroupBox::toggled, &dialog, update);
     for (QSpinBox* s : {colCount, rowCount}) QObject::connect(s, &QSpinBox::valueChanged, &dialog, update);
-    for (QDoubleSpinBox* s : {colWidth, colGutter, rowHeight, rowGutter, margins[0], margins[1], margins[2], margins[3]})
+    for (QDoubleSpinBox* s : lengths) {
         QObject::connect(s, &QDoubleSpinBox::valueChanged, &dialog, update);
+        QObject::connect(s, &QDoubleSpinBox::editingFinished, &dialog, update); // un % tapé vaut alors pour chaque plan
+    }
     QObject::connect(target, &QComboBox::currentIndexChanged, &dialog, [&] {
-        // En %, les champs gardent leur part de la cible
-        if (page.unit == 6) {
-            applying = true;
-            const bool board = target->currentIndex() == 1;
-            for (size_t i = 0; i < lengths.size(); ++i) {
-                const bool across = i < 2 || i == 5 || i == 7;
-                const double all = across ? page.width : page.height, part = across ? page.boardWidth : page.boardHeight;
-                lengths[i]->setValue(lengths[i]->value() * (board ? part / all : all / part));
-                static_cast<UnitSpin*>(lengths[i])->setUnit(6);
-            }
-            applying = false;
+        // Un champ en % garde sa part de la cible
+        applying = true;
+        const bool board = target->currentIndex() == 1;
+        for (size_t i = 0; i < lengths.size(); ++i) {
+            if (static_cast<UnitSpin*>(lengths[i])->unit() != 6) continue;
+            const bool across = i < 2 || i == 5 || i == 7;
+            const double all = across ? page.width : page.height, part = across ? page.boardWidth : page.boardHeight;
+            lengths[i]->setValue(lengths[i]->value() * (board ? part / all : all / part));
+            static_cast<UnitSpin*>(lengths[i])->setUnit(6);
         }
+        applying = false;
         update();
     });
     for (QCheckBox* c : {center, clear, showPreview}) QObject::connect(c, &QCheckBox::toggled, &dialog, update);
@@ -305,7 +323,10 @@ std::optional<img::GuideLayout> askGuideLayout(QWidget* parent, const std::funct
     preview(std::nullopt);
     if (!ok) return std::nullopt;
     QStringList kept{QString::number(colCount->value()), QString::number(rowCount->value())};
-    for (const QDoubleSpinBox* s : lengths) kept << QString::number(s->value());
+    for (QDoubleSpinBox* f : lengths) {
+        const auto* s = static_cast<UnitSpin*>(f);
+        kept << (s->unit() == 6 && s->whole() > 0 ? QString::number(s->value() * 100 / s->whole()) + QLatin1Char('%') : QString::number(s->value()));
+    }
     for (const QGroupBox* b : groups) kept << QString::number(int(b->isChecked()));
     kept << QString::number(int(center->isChecked())) << QString::number(int(clear->isChecked())) << QString::number(preset->currentIndex());
     kept << QString::number(target->currentIndex());

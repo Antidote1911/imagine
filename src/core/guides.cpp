@@ -35,10 +35,21 @@ bool axis(double start, double end, int count, double fixed, double gap, bool ce
     return true;
 }
 
+// La disposition en pixels sur cette cible
+GuideLayout inPixels(GuideLayout l, Rect target)
+{
+    double* const lengths[8] = {&l.width, &l.gutter, &l.height, &l.rowGutter, &l.top, &l.left, &l.bottom, &l.right};
+    for (size_t i = 0; i < 8; ++i)
+        if (l.percent[i]) *lengths[i] *= (i < 2 || i == 5 || i == 7 ? target.w : target.h) / 100.0;
+    l.percent = {};
+    return l;
+}
+
 } // namespace
 
-std::optional<std::vector<Guide>> layoutGuides(const GuideLayout& l, Rect target, const std::vector<Guide>& existing, std::string& error)
+std::optional<std::vector<Guide>> layoutGuides(const GuideLayout& given, Rect target, const std::vector<Guide>& existing, std::string& error)
 {
+    const GuideLayout l = inPixels(given, target);
     if (l.columns < 0 || l.rows < 0 || l.columns > 1000 || l.rows > 1000) {
         error = img::translate("core", "Le nombre de colonnes ou de rangées doit être compris entre 0 et 1000.");
         return std::nullopt;

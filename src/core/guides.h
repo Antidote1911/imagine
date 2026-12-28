@@ -4,6 +4,7 @@
 
 #include "types.h"
 
+#include <array>
 #include <optional>
 #include <string>
 #include <vector>
@@ -21,6 +22,9 @@ struct GuideLayout {
     bool center = false;                    // centrer les colonnes de taille fixe
     bool clear = false;                     // effacer les repères existants
     bool artboards = false;                 // sur chaque plan de travail choisi, au lieu de la zone de travail
+    // Longueurs données en % de la cible, chacune de la sienne : largeur, gouttière, hauteur, gouttière des rangées, puis les
+    // marges haut, gauche, bas et droite (PhotoCraft guide_layout.rs)
+    std::array<bool, 8> percent{};
 };
 
 // Les repères de la disposition dans le rectangle target, ajoutés à existing (sans doublon) ; error reçoit la raison

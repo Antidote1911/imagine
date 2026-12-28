@@ -4,6 +4,7 @@
 #include "toolstate.h"
 
 #include <QDoubleSpinBox>
+#include <QLineEdit>
 #include <QLocale>
 
 #include <algorithm>
@@ -11,6 +12,7 @@
 #include <functional>
 #include <limits>
 #include <optional>
+#include <utility>
 
 // Un champ où une longueur tapée (« 40px », « 2 in », « 5cm ») se convertit à la résolution du document ; il garde son unité :
 // des pixels, ou des % d'un côté (PhotoCraft #6293, #8719). La valeur exacte est gardée derrière l'arrondi affiché
@@ -28,10 +30,19 @@ public:
         setSingleStep(side ? 1 : per() * (unit_ == 1 ? 0.1 : 1));
     }
     int unit() const { return unit_; }
+    bool keepsPercent = false; // un pourcentage tapé reste en %, une autre unité tapée ensuite l'y remplace
     void showDecimals(int decimals) { shown_ = decimals; }
     bool sums = false;                  // un calcul sur des longueurs s'y tape aussi (PhotoCraft #10440)
 
-    explicit UnitSpin(int decimals) : shown_(decimals) { setDecimals(6); }
+    explicit UnitSpin(int decimals) : shown_(decimals)
+    {
+        setDecimals(6);
+        connect(lineEdit(), &QLineEdit::textEdited, this, [this](const QString& text) { typed_ = typedUnit(text); }); // le champ réécrit ensuite son texte
+        connect(this, &QAbstractSpinBox::editingFinished, this, [this] {
+            const auto typed = std::exchange(typed_, std::nullopt);
+            if (keepsPercent && typed && *typed != unit_ && (*typed == 6 || unit_ == 6)) setUnit(*typed);
+        });
+    }
     QString textFromValue(double v) const override
     {
         QLocale numbers = locale();
@@ -57,6 +68,7 @@ protected:
 
 private:
     int shown_, unit_ = 0;
+    std::optional<int> typed_; // l'unité tapée en dernier
     double per() const // les pixels d'une unité montrée
     {
         if (side || !unit_) return 1;
@@ -126,22 +138,31 @@ private:
         close();
         return std::isfinite(total) ? std::optional(total) : std::nullopt;
     }
+    std::optional<int> typedUnit(const QString& text) const
+    {
+        std::optional<int> unit;
+        length(text, &unit);
+        return unit;
+    }
     QString number(const QString& text) const // sans l'unité du champ, que la sélection laisse derrière ce qui est tapé
     {
         const QString t = text.trimmed(), own = suffix().trimmed();
         return !own.isEmpty() && t.endsWith(own) ? t.chopped(own.size()).trimmed() : t;
     }
-    std::optional<double> length(const QString& text) const // la valeur du champ, si une unité est tapée
+    std::optional<double> length(const QString& text, std::optional<int>* unit = nullptr) const // la valeur du champ, si une unité est tapée
     {
         if (sums)
             if (const auto v = sum(text)) return v;
         if (const QString n = number(text); whole && n.endsWith(QLatin1Char('%'))) {
             const CropLength part = CropSettings::parseLength(n.chopped(1), 0);
-            return std::isnan(part.value) ? std::nullopt : std::optional(part.value * whole() / 100);
+            if (std::isnan(part.value)) return std::nullopt;
+            if (unit) *unit = 6;
+            return part.value * whole() / 100;
         }
         CropLength l = CropSettings::parseLength(number(text), -1);
         if (l.unit < 0) l = CropSettings::parseLength(text, -1); // « 40px » dans un champ en pixels
         if (l.unit < 0 || std::isnan(l.value)) return std::nullopt;
+        if (unit) *unit = l.unit;
         const double px = l.value * Preferences::unitPixels(l.unit, 0, std::max(1.0, resolution ? resolution() : 72.0));
         if (!side) return px;
         const double full = std::abs(side());
