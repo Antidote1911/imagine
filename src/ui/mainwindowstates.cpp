@@ -559,7 +559,8 @@ void MainWindow::updateActions()
                 for (int i : s->doc().selectedBlocks()) blocks += !s->doc().layer(i).background;
             commands_[QStringLiteral("layer.arrange.reverse")]->setEnabled(blocks >= 2 && s->doc().selectedShareParent());
         }
-        for (const char* id : {"layer.matting.defringe", "layer.matting.colorDecontaminate"}) commands_[QLatin1String(id)]->setEnabled(s && s->canMatte());
+        commands_[QStringLiteral("layer.matting.defringe")]->setEnabled(s && s->canMatte());
+        commands_[QStringLiteral("layer.matting.colorDecontaminate")]->setEnabled(s && s->canDecontaminate());
         for (const char* id : {"layer.matting.removeBlackMatte", "layer.matting.removeWhiteMatte"}) commands_[QLatin1String(id)]->setEnabled(s && s->canRemoveMatte());
         commands_[QStringLiteral("image.trap")]->setEnabled(s && s->canTrap());
         {
@@ -1311,7 +1312,7 @@ void MainWindow::updateActions()
                 commands_[QLatin1String(id)]->setEnabled(false);
     // Déformation : un calque à la fois, ni plusieurs calques ni un groupe, un plan de travail compris (PhotoCraft
     // #18500, #25371) ; le tracé choisi et le masque ciblé suivent leur propre règle
-    if (CanvasWidget* c = currentCanvas(); c && !c->isTransforming() && !pathTarget && !s->transformMembers().empty())
+    if (CanvasWidget* c = currentCanvas(); c && !c->isTransforming() && !pathTarget && (!s->transformMembers().empty() || s->linkedToBackground()))
         for (const char* id : {"edit.transform.warp", "edit.transform.splitWarpHorizontally", "edit.transform.splitWarpVertically",
                                "edit.transform.splitWarpCrosswise", "edit.transform.removeWarpSplit"})
             commands_[QLatin1String(id)]->setEnabled(false);

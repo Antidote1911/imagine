@@ -6205,7 +6205,16 @@ private slots:
             const int before = ds->history().index();
             emit ds->pixelsChanged(QRect(0, 0, 60, 20));
             QAction* dc = w.command(QStringLiteral("layer.matting.colorDecontaminate"));
-            QTRY_VERIFY(dc->isEnabled());
+            // Elle lit le masque de fusion : grisée sans lui, ou s'il est désactivé (PhotoCraft #27198)
+            emit ds->layersChanged();
+            QVERIFY(!dc->isEnabled() && w.command(QStringLiteral("layer.matting.defringe"))->isEnabled());
+            dl.mask = img::LayerMask(255);
+            dl.mask->enabled = false;
+            emit ds->layersChanged();
+            QVERIFY(!dc->isEnabled());
+            dl.mask->enabled = true;
+            emit ds->layersChanged();
+            QVERIFY(dc->isEnabled());
             QTimer::singleShot(0, [ds] {
                 auto* d = qobject_cast<QDialog*>(QApplication::activeModalWidget());
                 QVERIFY(d);

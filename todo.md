@@ -2482,6 +2482,10 @@ est terminée. Les écarts qui restent sont en section 7.
       retenus (#3762), Disposition sans perdre le centre (#16885), Défilement de toutes les fenêtres en pixels de l'image (#9144),
       marques visibles du Comptage (#11764), repère entre deux centres (#16856), profil nommé dans l'onglet (#27962), Statistiques
       pour la séance (#26636).
+- [x] PhotoCraft jusqu'à 072a1e96fe : Désaturation 8 bits arrondie vers le bas (#30390), voisins vides blancs dans Tracé des
+      contours (#30260), Aperçu du motif par document (#32397), Décontamination des couleurs grisée sans masque actif (#27198),
+      Déformation refusée à un calque lié à l'arrière-plan (#28320). Tout faire apparaître étend déjà l'arrière-plan en blanc
+      (#30428).
 - [x] Pointeur de la Sélection de tranche, flèche et couteau (#26587), boîte Diffusion rouverte où on l'a laissée (#29478). Déjà
       conforme : #19398 (tous les calques collés sont sélectionnés). Série 401, essai `sliceSelectPointerAndDiffusePlace`.
 - [x] Menu du panneau Calques réduit au sous-menu Groupe d'onglets pendant un recadrage (#17661) ; barre des tâches sous la boîte de

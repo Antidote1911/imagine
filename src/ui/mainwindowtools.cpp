@@ -438,7 +438,7 @@ int MainWindow::liveShow() const
                                         {canvasGuides_, ShowCanvasGuides}, {artboardGuides_, ShowArtboardGuides}, {viewExtras_.layerEdges, ShowLayerEdges},
                                         {viewExtras_.selectionEdges, ShowSelectionEdges}, {showSlices_, ShowSlices}, {showTargetPath_, ShowTargetPath},
                                         {viewExtras_.snap, ShowSnap}, {viewExtras_.snapGuides, ShowSnapGuides}, {viewExtras_.snapGrid, ShowSnapGrid},
-                                        {viewExtras_.snapLayers, ShowSnapLayers}, {viewExtras_.snapSlices, ShowSnapSlices}, {viewExtras_.snapBounds, ShowSnapBounds}};
+                                        {viewExtras_.snapLayers, ShowSnapLayers}, {viewExtras_.snapSlices, ShowSnapSlices}, {viewExtras_.snapBounds, ShowSnapBounds}, {patternPreview_, ShowPattern}};
     int flags = 0;
     for (const auto& [on, bit] : all) flags |= on ? bit : 0;
     return flags;
@@ -448,7 +448,7 @@ int MainWindow::showOf(const Session* s) const
 {
     if (s && s == shownSession_) return liveShow();
     const QVariant kept = s ? s->property("showFlags") : QVariant();
-    return kept.isValid() ? kept.toInt() : (newShow_ & ShowInherited) | ShowSelectionEdges | ShowTargetPath |
+    return kept.isValid() ? kept.toInt() : (newShow_ & ShowInherited) | ShowSelectionEdges | ShowTargetPath | (liveShow() & ShowPattern) |
                                          (s ? liveShow() & (ShowSnap | ShowSnapTo) : (liveShow() & ShowSnapTo) | (lastSnap_ ? ShowSnap : 0));
 }
 
@@ -466,7 +466,8 @@ void MainWindow::loadShow(Session* s)
         {"view.show.slices", &showSlices_, ShowSlices}, {"view.show.targetPath", &showTargetPath_, ShowTargetPath},
         {"view.snap", &viewExtras_.snap, ShowSnap}, {"view.snapTo.guides", &viewExtras_.snapGuides, ShowSnapGuides},
         {"view.snapTo.grid", &viewExtras_.snapGrid, ShowSnapGrid}, {"view.snapTo.layers", &viewExtras_.snapLayers, ShowSnapLayers},
-        {"view.snapTo.slices", &viewExtras_.snapSlices, ShowSnapSlices}, {"view.snapTo.documentBounds", &viewExtras_.snapBounds, ShowSnapBounds}};
+        {"view.snapTo.slices", &viewExtras_.snapSlices, ShowSnapSlices}, {"view.snapTo.documentBounds", &viewExtras_.snapBounds, ShowSnapBounds},
+        {"view.patternPreview", &patternPreview_, ShowPattern}};
     for (const auto& [id, flag, bit] : all) {
         *flag = flags & bit;
         if (QAction* a = commands_.value(QLatin1String(id))) {

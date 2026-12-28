@@ -12705,7 +12705,8 @@ static void testAdjustments()
     // Désaturation : la luminosité TSL
     a = {};
     a.kind = K::Desaturate;
-    CHECK((run(a, {255, 0, 0, 255}) == Rgba8{128, 128, 128, 255}));
+    CHECK((run(a, {255, 0, 0, 255}) == Rgba8{127, 127, 127, 255})); // juste entre deux niveaux : celui du dessous (PhotoCraft #30390)
+    CHECK((run(a, {10, 21, 13, 90}) == Rgba8{15, 15, 15, 90}) && (run(a, {10, 20, 13, 255}) == Rgba8{15, 15, 15, 255}));
     // Exposition +1 : plus clair, noir fixe
     a = {};
     a.kind = K::Exposure;
@@ -16991,6 +16992,11 @@ static void testFilters()
     FloatImage fe = flat(5, 5, 0.3f, 0.6f, 0.9f);
     img::findEdges(fe, 5, 5);
     CHECK(std::abs(fe[0] - 1) < 1e-5f);
+    // Un voisin vide compte pour du blanc, quelle que soit sa couleur cachée (PhotoCraft #30260)
+    fe = flat(5, 5, 0, 0, 0);
+    for (int y = 0; y < 5; ++y) fe[(y * 5 + 3) * 4 + 3] = fe[(y * 5 + 4) * 4 + 3] = 0;
+    img::findEdges(fe, 5, 5);
+    CHECK(fe[(2 * 5 + 1) * 4] == 1 && fe[(2 * 5 + 2) * 4] == 0);
     FloatImage sol = flat(1, 1, 0.2f, 0.8f, 0.5f);
     img::solarize(sol, 1, 1);
     CHECK(std::abs(sol[0] - 0.2f) < 1e-6f && std::abs(sol[1] - 0.2f) < 1e-5f && sol[2] == 0.5f);

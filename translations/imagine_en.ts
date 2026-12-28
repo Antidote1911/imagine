@@ -4032,6 +4032,10 @@
         <translation>This custom shape cannot be added to a shape layer with a path operation: choose New Layer.</translation>
     </message>
     <message>
+        <source>Déformation impossible : le calque est lié à l&apos;arrière-plan.</source>
+        <translation>Cannot warp: the layer is linked to the Background.</translation>
+    </message>
+    <message>
         <source>Une symétrie droite ne peut pas être déformée.</source>
         <translation>A straight symmetry cannot be warped.</translation>
     </message>

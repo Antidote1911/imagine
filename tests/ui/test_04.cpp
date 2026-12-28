@@ -8636,6 +8636,36 @@ private slots:
         QVERIFY(!on("edit.transform.flipHorizontal") && !on("edit.transform.rotate90Cw") && !on("edit.freeTransform"));
     }
 
+    // Un calque lié à l'arrière-plan se transforme sans lui, mais ne se déforme pas (PhotoCraft #28320)
+    void warpLinkedToBackground()
+    {
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* c = w.newDocument(200, 200, false);
+        Session* s = c->session();
+        QVERIFY(s->doc().hasBackground());
+        s->addLayer();
+        s->doc().activeLayer()->pixels.fillRect({10, 10, 50, 50}, {255, 0, 0, 255});
+        emit s->layersChanged();
+        QAction *warp = w.command(QStringLiteral("edit.transform.warp")), *split = w.command(QStringLiteral("edit.transform.splitWarpCrosswise"));
+        QVERIFY(warp->isEnabled() && split->isEnabled());
+        s->doc().layer(0).link = s->doc().activeLayer()->link = 7;
+        emit s->layersChanged();
+        QVERIFY(s->linkedToBackground() && !warp->isEnabled() && !split->isEnabled());
+        QVERIFY(w.command(QStringLiteral("edit.freeTransform"))->isEnabled());
+        QVERIFY(c->beginTransform(CanvasWidget::TransformMode::Free));
+        QApplication::processEvents();
+        QVERIFY(!w.findChild<QToolButton*>(QStringLiteral("toWarp"))->isEnabled());
+        c->toggleWarp();
+        c->warpSplit(img::WarpSplit::Crosswise);
+        QVERIFY(c->isTransforming() && !w.tools().transform.warp);
+        c->cancelTransform();
+        s->doc().layer(0).link = s->doc().activeLayer()->link = 0;
+        emit s->layersChanged();
+        QVERIFY(warp->isEnabled());
+    }
+
     // Calque de pixels masqué : transformations et déformations grisées et refusées (PhotoCraft #28115) ; un calque que seul
     // son groupe masque, un texte, plusieurs calques et une couche alpha gardent les leurs
     void hiddenLayerTransform()

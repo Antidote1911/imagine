@@ -2871,6 +2871,12 @@ bool Session::canMatte() const
     return l && !isTransforming() && l->hasPixels() && !l->group && !l->background && !editingMask() && alphaTarget() < 0 && !targetLocked();
 }
 
+// Elle part du masque de fusion : sans lui, ou désactivé, elle n'a rien à lire (PhotoCraft #27198)
+bool Session::canDecontaminate() const
+{
+    return canMatte() && doc_.activeLayer()->mask && doc_.activeLayer()->mask->enabled;
+}
+
 // L'arrière-plan parmi les calques choisis refuse aussi, quel que soit le calque actif (PhotoCraft #30604)
 bool Session::canRemoveMatte() const
 {
@@ -8271,6 +8277,13 @@ QRect Session::floatingBox() const
     // Plusieurs calques : beginTransformMany a déjà compté la sélection
     const Floating& f = *floating_;
     return f.members.empty() && !f.outline && !f.ofPath() && !f.selection.empty() ? toQRect(f.selection.bounds()) : f.box.isEmpty() ? f.rect : f.box;
+}
+
+// La boîte laisse à sa place un arrière-plan que seul un lien emporte, mais ce lien refuse la Déformation (PhotoCraft #28320)
+bool Session::linkedToBackground() const
+{
+    if (maskTransformTarget() || editingVectorMask() || alphaTarget() >= 0 || inQuickMask() || transformingPath()) return false;
+    return std::ranges::any_of(movedBlocks(), [this](int b) { return doc_.layer(b).background && !doc_.isSelected(b); });
 }
 
 std::vector<int> Session::transformBlocks() const

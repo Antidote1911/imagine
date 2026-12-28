@@ -2107,7 +2107,8 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
     h.insert(QStringLiteral("view.patternPreview"), {[this] {
                  if (!patternPreview_ && patternPreviewRefused()) return;
                  patternPreview_ = !patternPreview_;
-                 for (CanvasWidget* c : findChildren<CanvasWidget*>()) c->setPatternPreview(patternPreview_);
+                 for (CanvasWidget* c : findChildren<CanvasWidget*>())
+                     if (c->session() == currentSession()) c->setPatternPreview(patternPreview_); // ses autres fenêtres aussi
                  updateActions();
              }});
     h.insert(QStringLiteral("view.compareWithOriginal"), {[this] {

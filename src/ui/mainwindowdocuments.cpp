@@ -578,7 +578,9 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
     });
     canvas->setShowCounts(showCounts_ && extrasOn_);
     canvas->setShowNotes(showNotes_ && extrasOn_);
-    canvas->setPatternPreview(patternPreview_);
+    // Un document prend à son ouverture ce que montre le document courant, et le garde
+    if (session != shownSession_ && !session->property("showFlags").isValid()) session->setProperty("showFlags", showOf(session));
+    canvas->setPatternPreview(showOf(session) & ShowPattern);
     canvas->setPixelArtPreview(pixelArtPreview_);
     canvas->setShowSlices(showOf(session) & ShowSlices && extrasOn_);
     ViewExtras extras = shownExtras(session);
@@ -1279,6 +1281,7 @@ void MainWindow::startTransform(int mode, bool controls)
         else noticeSmartFilters(c);
         return;
     }
+    if (mode == int(CanvasWidget::TransformMode::Warp) && !c->isTransforming() && !c->pathTransformTarget() && c->session()->linkedToBackground()) return;
     if (!c->isTransforming() && !canTransform(c->session())) return;
     const bool open = c->isTransforming();
     if (!c->beginTransform(static_cast<CanvasWidget::TransformMode>(mode)))

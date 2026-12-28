@@ -8607,6 +8607,10 @@ bool CanvasWidget::beginTransform(TransformMode mode, bool outline, bool path, s
             emit message(tr("Une symétrie droite ne peut pas être déformée."));
             return true;
         }
+        if (mode == TransformMode::Warp && session_->linkedToBackground()) {
+            emit message(tr("Déformation impossible : le calque est lié à l'arrière-plan."));
+            return true;
+        }
         rememberWarpStep();
         if (mode == TransformMode::Warp ? !openStoredWarp() && !t.makeWarp() : !t.leaveWarp()) {
             emit message(tr("La boîte est trop déformée pour conserver la grille. Déplacez un coin."));
@@ -9501,7 +9505,7 @@ void CanvasWidget::toggleWarp()
 
 void CanvasWidget::warpSplit(img::WarpSplit how)
 {
-    if (!isTransforming()) return;
+    if (!isTransforming() || session_->linkedToBackground()) return;
     TransformState& t = tools_->transform;
     if (!openStoredWarp() && !t.makeWarp()) return;
     transformMode_ = TransformMode::Warp;

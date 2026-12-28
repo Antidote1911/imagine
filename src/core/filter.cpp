@@ -931,8 +931,10 @@ void findEdges(FloatImage& px, int w, int h)
         const int y = static_cast<int>(yy);
         for (int x = 0; x < w; ++x)
             for (int c = 0; c < 3; ++c) {
+                // Un voisin vide compte pour du blanc, quelle que soit la couleur qu'il cache (PhotoCraft #30260)
                 const auto g = [&](int ox, int oy) {
-                    return px[(static_cast<size_t>(std::clamp(y + oy, 0, h - 1)) * w + std::clamp(x + ox, 0, w - 1)) * 4 + c];
+                    const float* p = &px[(static_cast<size_t>(std::clamp(y + oy, 0, h - 1)) * w + std::clamp(x + ox, 0, w - 1)) * 4];
+                    return p[3] == 0 ? 1.0f : p[c];
                 };
                 const float gx = (g(1, -1) + 2 * g(1, 0) + g(1, 1)) - (g(-1, -1) + 2 * g(-1, 0) + g(-1, 1));
                 const float gy = (g(-1, 1) + 2 * g(0, 1) + g(1, 1)) - (g(-1, -1) + 2 * g(0, -1) + g(1, -1));

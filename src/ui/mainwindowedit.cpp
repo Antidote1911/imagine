@@ -664,7 +664,7 @@ void MainWindow::paste(bool inPlace, int into)
 void MainWindow::colorDecontaminate()
 {
     Session* s = idleSession();
-    if (!s || !s->canMatte()) return;
+    if (!s || !s->canDecontaminate()) return;
     static int lastAmount = 100, lastRadius = 4;
     QDialog dlg(this);
     dlg.setObjectName(QStringLiteral("colorDecontaminateDialog"));

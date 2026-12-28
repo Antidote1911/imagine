@@ -5690,9 +5690,17 @@ private slots:
         QApplication::processEvents();
         QVERIFY(tiles->isChecked()); // le choix d'un document neuf
         pattern->trigger();
-        QVERIFY(!other->patternPreview() && !canvas->patternPreview() && !s->wrapMoves());
+        QVERIFY(!other->patternPreview() && !other->session()->wrapMoves());
         QApplication::processEvents();
         QVERIFY(!tiles->isEnabled()); // rien à montrer sans l'Aperçu du motif
+        // Chaque document garde le sien, retrouvé avec son onglet (PhotoCraft #32397)
+        QVERIFY(canvas->patternPreview() && s->wrapMoves());
+        w.command(QStringLiteral("window.previousDocument"))->trigger();
+        QCOMPARE(w.currentCanvas(), canvas);
+        QTRY_VERIFY(pattern->isChecked() && tiles->isEnabled());
+        w.command(QStringLiteral("window.nextDocument"))->trigger();
+        QCOMPARE(w.currentCanvas(), other);
+        QTRY_VERIFY(!pattern->isChecked());
 
         // Grisé devant des plans de travail ; déjà en marche, il s'éteint encore (PhotoCraft #32399)
         Session* boards = other->session();

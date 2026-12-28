@@ -617,25 +617,25 @@ struct Prepared {
             const uint8_t v = white ? 255 : 0;
             return {v, v, v, p.a};
         }
-        case K::Desaturate:
+        case K::Desaturate: {
+            // La luminosité TSL ; une valeur juste entre deux niveaux descend, contrairement à Teinte/Saturation (PhotoCraft #30390)
+            const auto v = static_cast<uint8_t>((std::min({p.r, p.g, p.b}) + std::max({p.r, p.g, p.b})) / 2);
+            return {v, v, v, p.a};
+        }
         case K::HueSaturation: {
             float c[3] = {p.r / 255.0f, p.g / 255.0f, p.b / 255.0f};
-            if (a.kind == K::Desaturate) {
-                hueSaturation(c, 0, -1, 0, 0, 0, false); // Teinte/Saturation à -100, comme Photoshop
-            } else {
-                float dh = 0, ds = 0, dl = 0;
-                if (!ranges[0].empty()) {
-                    float h0, s0, l0;
-                    rgbToHsl(c, h0, s0, l0);
-                    const float x = std::clamp(h0, 0.0f, 1.0f) * static_cast<float>(ranges[0].size() - 1), f = x - std::floor(x);
-                    const auto i = static_cast<size_t>(x), j = std::min(i + 1, ranges[0].size() - 1);
-                    dh = ranges[0][i] * (1 - f) + ranges[0][j] * f;
-                    ds = ranges[1][i] * (1 - f) + ranges[1][j] * f;
-                    dl = ranges[2][i] * (1 - f) + ranges[2][j] * f;
-                }
-                hueSaturation(c, a.hue + dh, std::clamp(a.saturation / 100.0f, -1.0f, 1.0f), std::clamp(ds, -1.0f, 1.0f), dl,
-                              std::clamp(a.lightness / 100.0f, -1.0f, 1.0f), a.colorize);
+            float dh = 0, ds = 0, dl = 0;
+            if (!ranges[0].empty()) {
+                float h0, s0, l0;
+                rgbToHsl(c, h0, s0, l0);
+                const float x = std::clamp(h0, 0.0f, 1.0f) * static_cast<float>(ranges[0].size() - 1), f = x - std::floor(x);
+                const auto i = static_cast<size_t>(x), j = std::min(i + 1, ranges[0].size() - 1);
+                dh = ranges[0][i] * (1 - f) + ranges[0][j] * f;
+                ds = ranges[1][i] * (1 - f) + ranges[1][j] * f;
+                dl = ranges[2][i] * (1 - f) + ranges[2][j] * f;
             }
+            hueSaturation(c, a.hue + dh, std::clamp(a.saturation / 100.0f, -1.0f, 1.0f), std::clamp(ds, -1.0f, 1.0f), dl,
+                          std::clamp(a.lightness / 100.0f, -1.0f, 1.0f), a.colorize);
             return {toByte(c[0]), toByte(c[1]), toByte(c[2]), p.a};
         }
         case K::Vibrance: {

@@ -496,7 +496,8 @@ private:
                     ShowSelectionEdges = 64, ShowSlices = 128, ShowTargetPath = 256, ShowInherited = 31,
                     // Magnétisme et ses cibles, aussi par document : un nouveau prend ceux du document courant (PhotoCraft #19809, #19610)
                     ShowSnap = 512, ShowSnapGuides = 1024, ShowSnapGrid = 2048, ShowSnapLayers = 4096, ShowSnapSlices = 8192, ShowSnapBounds = 16384,
-                    ShowSnapTo = 0x7c00 };
+                    ShowSnapTo = 0x7c00,
+                    ShowPattern = 32768 }; // Aperçu du motif, de même (PhotoCraft #32397)
     int liveShow() const; // celui du document courant, dans les cases du menu
     int showOf(const Session* s) const;
     void loadShow(Session* s); // passe au document courant
@@ -833,7 +834,7 @@ private:
     bool showNotes_ = true; // Affichage › Afficher › Annotations
     uint64_t textCommandLayer_ = 0; // uid du calque visé par la commande du clic droit en cours
     bool convertToParagraph_ = true; // Texte › Convertir le texte de point et de paragraphe : dernier sens montré
-    bool patternPreview_ = false; // Affichage › Aperçu du motif
+    bool patternPreview_ = false; // Affichage › Aperçu du motif, celui du document courant
     bool pixelArtPreview_ = false; // Affichage › Aperçu pixel art
     bool showSlices_ = false; // Affichage › Afficher › Tranches
     bool extrasOn_ = true;

@@ -7044,7 +7044,7 @@ void OptionsBar::refresh()
     referenceAnchors_->setExclusive(true);
     transformRelative_->setEnabled(!t.active || anchor >= 0);
     // Plusieurs calques ou un groupe : la bascule reste à sa place, grisée (PhotoCraft #18499)
-    toWarp_->setEnabled(!documentTarget_ || !documentTarget_->transformingMany());
+    toWarp_->setEnabled(!documentTarget_ || (!documentTarget_->transformingMany() && !documentTarget_->linkedToBackground()));
     const TransformState::Readout shown = t.readout();
     transformW_->setValue(shown.scaleX * (transformSizeUnit_ == 6 ? 100 : t.box.width()));
     transformH_->setValue(shown.scaleY * (transformSizeUnit_ == 6 ? 100 : t.box.height()));
