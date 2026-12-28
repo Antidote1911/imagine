@@ -40798,6 +40798,34 @@ static void testPsdScaledFrame()
 }
 
 // Variantes de glyphes posées par Photoshop (Txt2, « /9 /0 » du texte) : lues sur leurs caractères, gardées avec le fichier
+// Le retour forcé est U+0003 dans un PSD, et U+2028 ici (PhotoCraft #644)
+static void testPsdForcedBreak()
+{
+    using namespace img;
+    Document d(200, 100);
+    TextContent t;
+    t.text = "Un\u2028deux\ntrois";
+    t.size = 20;
+    CharStyle small = t, large = t;
+    large.size = 40;
+    t.setCharRuns({{0, small}, {t.text.find("deux"), large}, {t.text.find("trois"), small}});
+    std::vector<ParaStyle> paragraphs = t.paraStyles();
+    CHECK(paragraphs.size() == 2);
+    paragraphs.back().align = ParaStyle::Align::Right;
+    t.setParaStyles(paragraphs);
+    d.addLayer("Titre");
+    d.layer(d.active()).text = std::make_shared<const TextContent>(t);
+    const auto saved = savePsd(d);
+    const auto holds = [&](std::initializer_list<uint8_t> bytes) { return std::search(saved.begin(), saved.end(), bytes.begin(), bytes.end()) != saved.end(); };
+    CHECK(holds({0, 'n', 0, 3, 0, 'd'}) && !holds({0, 'n', 0x20, 0x28, 0, 'd'}));
+    const Document back = openPsd(saved);
+    const auto text = back.layer(back.layerCount() - 1).text;
+    CHECK(text && text->text == t.text);
+    if (!text) return;
+    CHECK(text->styleAt(0).size == 20 && text->styleAt(t.text.find("deux")).size == 40 && text->styleAt(t.text.find("deux") + 3).size == 40 && text->styleAt(t.text.find("trois")).size == 20);
+    CHECK(text->paraStyles().size() == 2 && text->paraStyles()[0].align == ParaStyle::Align::Left && text->paraStyles()[1].align == ParaStyle::Align::Right);
+}
+
 static void testPsdTextAlternates()
 {
     using namespace img;
@@ -57755,6 +57783,7 @@ static void testTinyEllipses()
     X(testPartialTextStyles) \
     X(testPsdTextPaths) \
     X(testPsdScaledFrame) \
+    X(testPsdForcedBreak) \
     X(testTextFields415) \
     X(testPsdFixtures) \
     X(testPsdLibraryLinks) \
