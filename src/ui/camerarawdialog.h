@@ -39,6 +39,10 @@ public:
     void opening(const QString& path, const img::CameraRaw& initial, img::RawCrop crop = {}, bool edit = false);
     const img::RawCrop& crop() const { return crop_; }
     void setSettings(const img::CameraRaw& s, bool record = true);
+    void setRecipe(const img::CameraRaw& s, const img::RawCrop& crop); // les réglages et le cadrage, en un état d'historique
+    // Plusieurs photos ouvertes ensemble : après un changement, et à la place de Rétablir l'ouverture (faux) ou les valeurs par défaut (vrai)
+    std::function<void()> edited;
+    std::function<void(bool toDefault)> resetter;
     void autoTone(); // le bouton Auto du panneau Lumière
     bool undo();
     bool redo();

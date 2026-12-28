@@ -39,6 +39,7 @@
 #include "pdfsave.h"
 #include "psdfiles.h"
 #include "rawopen.h"
+#include "rawseries.h"
 #include "recovery.h"
 #include "saveformats.h"
 #include "saveoptions.h"
@@ -452,7 +453,7 @@ bool MainWindow::showIfOpen(const QString& path)
     return false;
 }
 
-bool MainWindow::openFile(const QString& path, const QString& format, bool upright)
+bool MainWindow::openFile(const QString& path, const QString& format, bool upright, const rawio::Recipe* recipe)
 {
     if (diagnostics::enabled()) diagnostics::record("file.open.begin", nullptr, nullptr, {{"type", diagnostics::fileType(path)}, {"forced", !format.isEmpty()}});
     const auto finishOpen = qScopeGuard([] { diagnostics::record("file.open.end"); });
@@ -469,7 +470,9 @@ bool MainWindow::openFile(const QString& path, const QString& format, bool uprig
     if (file.open(QIODevice::ReadOnly) && rawio::matches(path, format.toLatin1(), file.peek(65536))) {
         QString error;
         QStringList notes;
-        if (!rawio::open(path, file.readAll(), doc, error, &notes, this)) {
+        std::optional<rawio::Recipe> given;
+        if (recipe) given = *recipe;
+        if (!rawio::open(path, file.readAll(), doc, error, &notes, this, false, recipe ? &given : nullptr)) {
             if (!error.isEmpty()) QMessageBox::warning(this, tr("Ouverture impossible"), error);
             return false;
         }
@@ -578,10 +581,33 @@ void MainWindow::openDialog()
     const QString dir = lastFolder();
     const QStringList paths = QFileDialog::getOpenFileNames(this, tr("Ouvrir"), dir,
                                                             tr("Images et paramètres prédéfinis (%1);;Tous les fichiers (*)").arg(patterns.join(QLatin1Char(' '))));
+    recordOpen(openFiles(paths));
+}
+
+// Des fichiers ouverts ensemble : plusieurs photos RAW partagent une seule fenêtre Camera Raw, où celles qui restent choisies
+// s'ouvrent avec leurs réglages (PhotoCraft #21760)
+QStringList MainWindow::openFiles(const QStringList& paths)
+{
+    QStringList raws;
+    if (paths.size() > 1 && rawio::Defaults::load().interactive)
+        for (const QString& p : paths)
+            if (QFile file(p); file.open(QIODevice::ReadOnly) && rawio::matches(p, {}, file.peek(65536)) && !raws.contains(p)) raws << p;
+    QHash<QString, rawio::Recipe> recipes;
+    if (raws.size() > 1) {
+        QStringList notes;
+        const auto photos = rawio::openSeries(this, raws, &notes);
+        if (photos)
+            for (const auto& photo : *photos) recipes.insert(photo.path, photo.recipe);
+        if (!notes.isEmpty()) statusBar()->showMessage(notes.join(QLatin1Char(' ')), 10000);
+    }
     QStringList opened;
-    for (const QString& p : paths)
-        if (openFile(p)) opened << p;
-    recordOpen(opened);
+    for (const QString& p : paths) {
+        if (raws.size() > 1 && raws.contains(p)) {
+            const auto recipe = recipes.constFind(p);
+            if (recipe != recipes.cend() && openFile(p, {}, false, &*recipe)) opened << p;
+        } else if (openFile(p)) opened << p;
+    }
+    return opened;
 }
 
 // Les fichiers ouverts sont dans l'étape, que la lecture rouvre sans boîte (PhotoCraft)
@@ -1672,7 +1698,7 @@ void MainWindow::dropEvent(QDropEvent* e)
             placeNextFile();
         }
     } else {
-        for (const QString& file : inNameOrder(files)) openFile(file);
+        openFiles(inNameOrder(files));
     }
     e->acceptProposedAction();
 }

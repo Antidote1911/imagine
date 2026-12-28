@@ -4,7 +4,9 @@
 #include <QByteArray>
 #include <QList>
 #include <QStringList>
+#include <functional>
 #include <optional>
+#include <span>
 class QWidget;
 class Session;
 
@@ -51,6 +53,14 @@ struct Recipe {
     img::CameraRaw settings;
     img::RawCrop crop;
 };
+// Les étapes de open, que la fenêtre de plusieurs photos reprend une à une : l'image lue sans réglage (ProPhoto, 16 bits) ;
+// ses réglages de départ, ceux du fichier .xmp associé (sauf sans sidecar) ou des Paramètres RAW par défaut, pixels n'étant
+// demandée que pour les tonalités automatiques ; la netteté de sortie ; le cadrage et le développement
+bool decode(std::span<const uint8_t> bytes, img::RawDemosaic method, double dpi, img::Document& doc, QString& error);
+Recipe startingRecipe(const QString& path, std::span<const uint8_t> bytes, const std::function<const img::Document*()>& pixels, const Defaults& defaults, bool sidecar,
+                      QStringList* notes = nullptr);
+void outputSharpening(const Defaults& defaults, img::CameraRaw& settings);
+void developInto(img::Document& doc, const Recipe& recipe, float scale = 1); // scale : une image réduite, dont les rayons suivent
 bool open(const QString& path, const QByteArray& bytes, img::Document& doc, QString& error, QStringList* notes, QWidget* parent,
           bool forceSmart = false, std::optional<Recipe>* series = nullptr);
 bool edit(Session* session, QWidget* parent, QString& error);

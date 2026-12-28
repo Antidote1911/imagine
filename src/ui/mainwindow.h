@@ -49,6 +49,9 @@
 namespace imageio {
 struct WriteOptions;
 }
+namespace rawio {
+struct Recipe;
+}
 namespace updater {
 struct Release;
 }
@@ -110,7 +113,8 @@ public:
     void mergeChannels();
     CanvasWidget* newDocument(int width, int height, bool whiteBackground, const QColor& background = Qt::white, double resolution = 0); // 0 : celle par défaut
     // upright : redressé même avec « Ignorer les métadonnées de rotation » (contenu d'un objet dynamique lié)
-    bool openFile(const QString& path, const QString& format = {}, bool upright = false);
+    bool openFile(const QString& path, const QString& format = {}, bool upright = false, const rawio::Recipe* recipe = nullptr); // recipe : une photo RAW, sans boîte
+    QStringList openFiles(const QStringList& paths); // ceux qui se sont ouverts
     bool showIfOpen(const QString& path); // l'onglet du document de ce fichier, s'il est ouvert
     void offerPhotoshopShortcuts(const std::function<kys::LiveSet()>& find);
     // Fichier › Assemblage : un dossier « nom » dans dir, avec le document et un dossier Links (fichiers liés)

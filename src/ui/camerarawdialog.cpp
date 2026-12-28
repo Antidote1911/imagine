@@ -157,8 +157,8 @@ CameraRawDialog::CameraRawDialog(QWidget* parent, Session* session) : QDialog(pa
     menuButton->setToolTip(tr("Plus de paramètres d'image"));
     menuButton->setPopupMode(QToolButton::InstantPopup);
     auto* menu = new QMenu(menuButton);
-    connect(menu->addAction(tr("Rétablir l'ouverture")), &QAction::triggered, this, [this] { resetToOpen(); });
-    connect(menu->addAction(tr("Rétablir les valeurs par défaut")), &QAction::triggered, this, [this] { resetToDefault(); });
+    connect(menu->addAction(tr("Rétablir l'ouverture")), &QAction::triggered, this, [this] { resetter ? resetter(false) : resetToOpen(); });
+    connect(menu->addAction(tr("Rétablir les valeurs par défaut")), &QAction::triggered, this, [this] { resetter ? resetter(true) : resetToDefault(); });
     menu->addSeparator();
     connect(menu->addAction(tr("Charger les paramètres…")), &QAction::triggered, this, [this] {
         const QString path = QFileDialog::getOpenFileName(this, tr("Charger les paramètres"), QString(), tr("Paramètres Camera Raw (*.xmp)"));
@@ -522,6 +522,12 @@ void CameraRawDialog::setSettings(const img::CameraRaw& s, bool record)
     schedule();
 }
 
+void CameraRawDialog::setRecipe(const img::CameraRaw& s, const img::RawCrop& crop)
+{
+    crop_ = crop;
+    setSettings(s);
+}
+
 void CameraRawDialog::syncWidgets()
 {
     loading_ = true;
@@ -580,6 +586,7 @@ void CameraRawDialog::schedule()
     QTimer::singleShot(0, this, [this] {
         pending_ = false;
         develop();
+        if (edited) edited();
     });
 }
 

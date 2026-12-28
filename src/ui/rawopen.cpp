@@ -1,4 +1,5 @@
 #include "rawopen.h"
+#include "rawseries.h"
 #include "camerarawdialog.h"
 #include "colordialogs.h"
 #include "core/camerasettings.h"
@@ -401,28 +402,37 @@ bool matches(const QString& path, const QByteArray& format, const QByteArray& da
            img::rawSuffix(QFileInfo(path).suffix().toLower().toStdString());
 }
 
-static bool develop(const QString& path, std::span<const uint8_t> bytes, img::Document& doc, QString& error, QStringList* notes,
-                    QWidget* parent, const Defaults& defaults, img::RawSource& source, const img::Document* previous = nullptr, const Recipe* recipe = nullptr)
+bool decode(std::span<const uint8_t> bytes, img::RawDemosaic method, double dpi, img::Document& doc, QString& error)
 {
-    error.clear();
-    const auto warn = [&](const QString& text) {
-        if (notes) notes->append(text);
-    };
     img::FlatImage flat;
     std::string why;
-    if (!img::decodeRaw(bytes, flat, source.method, why)) {
+    if (!img::decodeRaw(bytes, flat, method, why)) {
         error = QString::fromStdString(why);
         return false;
     }
-    flat.dpi = previous ? previous->resolution : defaults.resolution * (defaults.cm ? 2.54 : 1.);
-    img::Document result = img::documentFromFlat(flat, Session::tr("Arrière-plan").toStdString(), Session::tr("Calque 0").toStdString());
-    flat = {};
-    auto& settings = source.settings;
-    bool prior = previous || recipe;
-    if (recipe) {
-        settings = recipe->settings;
-        source.crop = recipe->crop;
-    } else if (!previous && defaults.readXmp) {
+    flat.dpi = dpi;
+    doc = img::documentFromFlat(flat, Session::tr("Arrière-plan").toStdString(), Session::tr("Calque 0").toStdString());
+    return true;
+}
+
+void outputSharpening(const Defaults& defaults, img::CameraRaw& settings)
+{
+    if (!defaults.sharpen || settings.sharpenAmount) return;
+    constexpr float amounts[] = {0, 25, 35, 40};
+    settings.sharpenAmount = amounts[defaults.sharpen] * (.5f + .5f * defaults.amount);
+    settings.sharpenRadius = defaults.sharpen == 2 ? 1.2f : 1.f;
+}
+
+Recipe startingRecipe(const QString& path, std::span<const uint8_t> bytes, const std::function<const img::Document*()>& pixels, const Defaults& defaults, bool sidecar,
+                      QStringList* notes)
+{
+    const auto warn = [&](const QString& text) {
+        if (notes) notes->append(text);
+    };
+    Recipe out;
+    auto& settings = out.settings;
+    bool prior = false;
+    if (sidecar && defaults.readXmp) {
         const QFileInfo original(path);
         const auto base = original.absoluteDir().filePath(original.completeBaseName());
         QFile side(base + ".xmp");
@@ -434,7 +444,7 @@ static bool develop(const QString& path, std::span<const uint8_t> bytes, img::Do
                 warn(QCoreApplication::translate("RawOpen", "Fichier XMP associé illisible."));
             else {
                 const auto data = side.read(4 * 1024 * 1024 + 1);
-                if (auto s = loadCameraRawXmp(data, {}, &skipped, &reason, &source.crop)) {
+                if (auto s = loadCameraRawXmp(data, {}, &skipped, &reason, &out.crop)) {
                     prior = true;
                     settings = *s;
                     if (!skipped.isEmpty()) warn(QCoreApplication::translate("RawOpen", "Paramètres XMP ignorés (%1).").arg(skipped.join(", ")));
@@ -454,21 +464,51 @@ static bool develop(const QString& path, std::span<const uint8_t> bytes, img::Do
             else warn(QCoreApplication::translate("RawOpen", "Le paramètre prédéfini RAW choisi est introuvable : il n'a pas été appliqué."));
         }
     }
-    if (!prior && !preset && defaults.autoTone) {
-        const auto& layer = *result.activeLayer();
-        const int stride = (std::max(result.width(), result.height()) + 511) / 512;
-        std::vector<float> sample, line(size_t(result.width()) * 4);
-        for (int y = 0; y < result.height(); y += stride) {
-            img::readRgba(layer.pixels, &result.color, {-layer.x, y - layer.y, result.width(), 1}, line.data());
-            for (int x = 0; x < result.width(); x += stride)
+    if (const img::Document* image = !prior && !preset && defaults.autoTone ? pixels() : nullptr) {
+        const auto& layer = *image->activeLayer();
+        const int stride = (std::max(image->width(), image->height()) + 511) / 512;
+        std::vector<float> sample, line(size_t(image->width()) * 4);
+        for (int y = 0; y < image->height(); y += stride) {
+            img::readRgba(layer.pixels, &image->color, {-layer.x, y - layer.y, image->width(), 1}, line.data());
+            for (int x = 0; x < image->width(); x += stride)
                 sample.insert(sample.end(), line.begin() + x * 4, line.begin() + x * 4 + 4);
         }
         img::cameraRawAutoTone(sample, settings);
     }
-    if (!previous && !recipe && defaults.sharpen && !settings.sharpenAmount) {
-        constexpr float amounts[] = {0, 25, 35, 40};
-        settings.sharpenAmount = amounts[defaults.sharpen] * (.5f + .5f * defaults.amount);
-        settings.sharpenRadius = defaults.sharpen == 2 ? 1.2f : 1.f;
+    outputSharpening(defaults, settings);
+    return out;
+}
+
+void developInto(img::Document& doc, const Recipe& recipe, float scale)
+{
+    img::cropRaw(doc, recipe.crop);
+    if (recipe.settings.isIdentity()) return;
+    auto& layer = *doc.activeLayer();
+    const int w = doc.width(), h = doc.height();
+    std::vector<float> pixels(size_t(w) * h * 4);
+    const auto area = doc.bounds().translated(-layer.x, -layer.y);
+    img::readRgba(layer.pixels, &doc.color, area, pixels.data());
+    img::cameraRawDevelop(pixels, w, h, recipe.settings, {0, scale, 1.8f});
+    img::writeRgba(layer.pixels, &doc.color, area, pixels.data());
+}
+
+static bool develop(const QString& path, std::span<const uint8_t> bytes, img::Document& doc, QString& error, QStringList* notes,
+                    QWidget* parent, const Defaults& defaults, img::RawSource& source, const img::Document* previous = nullptr, const Recipe* recipe = nullptr)
+{
+    error.clear();
+    const auto warn = [&](const QString& text) {
+        if (notes) notes->append(text);
+    };
+    img::Document result;
+    if (!decode(bytes, source.method, previous ? previous->resolution : defaults.resolution * (defaults.cm ? 2.54 : 1.), result, error)) return false;
+    auto& settings = source.settings;
+    if (recipe) {
+        settings = recipe->settings;
+        source.crop = recipe->crop;
+    } else if (!previous) {
+        const Recipe start = startingRecipe(path, bytes, [&] { return &result; }, defaults, true, notes);
+        settings = start.settings;
+        source.crop = start.crop;
     }
     if (parent && (previous || defaults.interactive)) {
         Session temp(result, Session::tr("Ouvrir"));
@@ -481,16 +521,8 @@ static bool develop(const QString& path, std::span<const uint8_t> bytes, img::Do
         settings = dlg.settings();
         source.crop = dlg.crop();
     }
-    img::cropRaw(result, source.crop);
-    if (!settings.isIdentity()) {
-        auto& layer = *result.activeLayer();
-        const int w = result.width(), h = result.height();
-        std::vector<float> pixels(size_t(w) * h * 4);
-        const auto area = result.bounds().translated(-layer.x, -layer.y);
-        img::readRgba(layer.pixels, &result.color, area, pixels.data());
-        img::cameraRawDevelop(pixels, w, h, settings, {0, 1, 1.8f});
-        img::writeRgba(layer.pixels, &result.color, area, pixels.data());
-    }
+    if (parent && !previous) rememberSettings(settings);
+    developInto(result, {settings, source.crop});
     img::IccProfilePtr profile;
     if (previous) profile = previous->color.profile;
     else if (builtinSpace(defaults.profile)) profile = img::IccProfile::builtin(defaults.profile.toStdString());
