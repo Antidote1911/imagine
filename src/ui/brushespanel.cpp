@@ -16,6 +16,7 @@
 #include <QInputDialog>
 #include <QMenu>
 #include <QMessageBox>
+#include <QMimeData>
 #include <QMouseEvent>
 #include <QSaveFile>
 #include <QSet>
@@ -117,13 +118,107 @@ QStringList closedFolders(const QTreeWidget* list)
     return out;
 }
 
+// La première forme sous une ligne, ou elle-même
+int firstBrush(const QTreeWidgetItem* item)
+{
+    while (item && !item->data(0, Qt::UserRole).isValid()) item = item->child(0);
+    return item ? item->data(0, Qt::UserRole).toInt() : -1;
+}
+
 QString folderKey(const QTreeWidgetItem* item) { return item->data(0, kFolderPath).toStringList().join(QChar(0x1f)); }
 
 class BrushList final : public QTreeWidget {
 public:
     std::function<void(QTreeWidgetItem*, QPoint)> menu; // clic droit sur une ligne, ou touche Menu ; rien sous les lignes (PhotoCraft #27165)
 
+    // Glisser-déposer (PhotoCraft #17658) : ranger les formes et les dossiers
+    void allowMoves()
+    {
+        setDragEnabled(true);
+        viewport()->setAcceptDrops(true);
+        setDragDropMode(QAbstractItemView::DragDrop);
+        setDefaultDropAction(Qt::CopyAction);
+        setDropIndicatorShown(true);
+    }
+
 protected:
+    QStringList mimeTypes() const override { return {QStringLiteral("application/x-imagine-brush-rows")}; }
+    QMimeData* mimeData(const QList<QTreeWidgetItem*>& items) const override
+    {
+        if (items.isEmpty()) return nullptr;
+        auto* data = new QMimeData;
+        data->setData(mimeTypes().first(), QByteArray::number(reinterpret_cast<quintptr>(this)));
+        return data;
+    }
+    // La bibliothèque range et refait la liste : la vue n'enlève jamais ses lignes elle-même
+    void startDrag(Qt::DropActions) override { QTreeWidget::startDrag(Qt::CopyAction); }
+    bool own(const QDropEvent* event) const { return event->mimeData()->data(mimeTypes().first()) == QByteArray::number(reinterpret_cast<quintptr>(this)); }
+    void dragEnterEvent(QDragEnterEvent* event) override { own(event) ? QTreeWidget::dragEnterEvent(event) : event->ignore(); }
+    void dragMoveEvent(QDragMoveEvent* event) override
+    {
+        if (!own(event)) return event->ignore();
+        QTreeWidget::dragMoveEvent(event);
+        if (!itemAt(event->position().toPoint())) event->ignore(); // sous les lignes, rien ne bouge
+    }
+    void dropEvent(QDropEvent* event) override
+    {
+        QTreeWidgetItem* on = itemAt(event->position().toPoint());
+        const DropIndicatorPosition where = dropIndicatorPosition();
+        const bool taken = own(event) && on && currentItem();
+        stopAutoScroll();
+        setState(NoState);
+        viewport()->update();
+        if (!taken) return event->ignore();
+        event->setDropAction(Qt::CopyAction);
+        event->accept();
+        // changed() refait les lignes : après la fin du glissement
+        QTimer::singleShot(0, this, [this, row = QPersistentModelIndex(indexFromItem(on)), where] {
+            if (row.isValid() && currentItem()) drop(itemFromIndex(row), where);
+        });
+    }
+    static QStringList folderOf(const QTreeWidgetItem* item) { return item && item->parent() ? item->parent()->data(0, kFolderPath).toStringList() : QStringList(); }
+    static bool isFolder(const QTreeWidgetItem* item) { return !item->data(0, Qt::UserRole).isValid(); }
+    // La ligne prise est la courante ; plusieurs formes choisies vont ensemble, un dossier va seul
+    void drop(QTreeWidgetItem* on, DropIndicatorPosition where)
+    {
+        BrushLibrary& lib = BrushLibrary::instance();
+        const QTreeWidgetItem* taken = currentItem();
+        if (isFolder(taken)) return dropFolder(taken->data(0, kFolderPath).toStringList(), on, where);
+        QSet<int> indices{taken->data(0, Qt::UserRole).toInt()};
+        for (const QTreeWidgetItem* item : selectedItems())
+            if (taken->isSelected() && !isFolder(item)) indices.insert(item->data(0, Qt::UserRole).toInt());
+        // Au-dessus d'un en-tête : la ligne montrée avant lui décide
+        bool after = where != AboveItem;
+        if (isFolder(on) && !after) {
+            on = itemAbove(on);
+            after = true;
+            if (!on) return;
+        }
+        if (isFolder(on)) { // la première du dossier, ouvert ou fermé
+            lib.place(indices, on->data(0, kFolderPath).toStringList(), firstBrush(on));
+            return;
+        }
+        const int row = on->data(0, Qt::UserRole).toInt();
+        if (!after) lib.place(indices, folderOf(on), row);
+        else lib.placeAfter(indices, folderOf(on), row);
+    }
+    void dropFolder(const QStringList& folder, QTreeWidgetItem* on, DropIndicatorPosition where)
+    {
+        const QSet<int> indices = BrushLibrary::instance().under(folder);
+        QTreeWidgetItem* parent = on->parent() ? on->parent() : invisibleRootItem();
+        int next = parent->indexOfChild(on) + (where == AboveItem ? 0 : 1);
+        if (isFolder(on) && (where == OnItem || (where == BelowItem && on->isExpanded()))) {
+            parent = on;
+            next = 0;
+        }
+        // Devant le dossier suivant du même niveau, ou à la fin
+        const auto movedRow = [&](const QTreeWidgetItem* item) { return item->data(0, kFolderPath).toStringList() == folder; };
+        while (next < parent->childCount() && (!isFolder(parent->child(next)) || movedRow(parent->child(next)))) ++next;
+        const int before = next < parent->childCount() ? firstBrush(parent->child(next)) : -1;
+        const QStringList into = parent == invisibleRootItem() ? QStringList() : parent->data(0, kFolderPath).toStringList();
+        if (!BrushLibrary::instance().place(indices, into, before, folder) && into.first(std::min(into.size(), folder.size())) != folder)
+            QMessageBox::warning(this, BrushesPanel::tr("Formes"), BrushesPanel::tr("Ce nom de groupe est vide ou déjà pris."));
+    }
     void contextMenuEvent(QContextMenuEvent* event) override
     {
         const bool key = event->reason() == QContextMenuEvent::Keyboard;
@@ -259,6 +354,7 @@ BrushesPanel::BrushesPanel(ToolState* tools, QWidget* parent) : QWidget(parent),
     v->addWidget(search_);
     auto* list = new BrushList;
     list->menu = [this](QTreeWidgetItem* item, QPoint at) { rowMenu(item, at); };
+    list->allowMoves();
     list_ = list;
     connect(search_, &QLineEdit::textChanged, this, [this](const QString& text) {
         searchBrushList(list_, text, false);
@@ -917,6 +1013,75 @@ bool BrushLibrary::group(const QSet<int>& indices, const QString& name)
     });
 }
 
+bool BrushLibrary::place(const QSet<int>& indices, const QStringList& into, int before, const QStringList& folder)
+{
+    if (indices.isEmpty()) return false;
+    QStringList target = into;
+    if (!folder.isEmpty()) {
+        if (into.size() >= folder.size() && into.first(folder.size()) == folder) return false;
+        target << folder.last();
+        if (target != folder && !(under(target) - indices).isEmpty()) return false;
+    }
+    if (into.isEmpty() && !folder.isEmpty() && folder.last().isEmpty()) return false;
+    // La place, comptée sans les formes déplacées
+    const QSet<int> inside = under(into);
+    int to = -1, kept = 0, last = -1, first = -1;
+    for (int i = 0; i < count(); ++i) {
+        if (i == before) to = kept;
+        if (first < 0 && inside.contains(i)) first = kept;
+        if (indices.contains(i)) continue;
+        ++kept;
+        if (into.isEmpty() || inside.contains(i)) last = kept;
+    }
+    if (to < 0) to = before == count() ? kept : last >= 0 ? last : first >= 0 ? first : kept;
+    std::vector<int> order;
+    std::vector<QStringList> paths;
+    for (int i = 0; i < count(); ++i) {
+        if (!indices.contains(i)) continue;
+        const img::BrushPreset& p = *at(i);
+        QStringList path = target;
+        for (size_t k = static_cast<size_t>(std::max<qsizetype>(folder.size(), 1)) - 1; !folder.isEmpty() && k < p.folder.size(); ++k) path << QString::fromStdString(p.folder[k]);
+        order.push_back(i);
+        paths.push_back(path);
+    }
+    const auto same = [&] { // rien ne bouge
+        for (size_t k = 0; k < order.size(); ++k) {
+            const img::BrushPreset& p = *at(order[k]);
+            QStringList now;
+            if (!p.group.empty() || !p.folder.empty()) now << QString::fromStdString(p.group);
+            for (const std::string& name : p.folder) now << QString::fromStdString(name);
+            if (order[k] != to + static_cast<int>(k) || now != paths[k]) return false;
+        }
+        return true;
+    };
+    if (same()) return true;
+    return edit([&] {
+        std::vector<Entry> rest, moved;
+        for (int i = 0; i < count(); ++i) {
+            Entry& e = all_[static_cast<size_t>(i)];
+            if (!indices.contains(i)) {
+                rest.push_back(std::move(e));
+                continue;
+            }
+            const QStringList& path = paths[moved.size()];
+            e.preset.group = path.value(0).toStdString();
+            e.preset.folder.clear();
+            for (qsizetype k = 1; k < path.size(); ++k) e.preset.folder.push_back(path[k].toStdString());
+            moved.push_back(std::move(e));
+        }
+        rest.insert(rest.begin() + to, std::make_move_iterator(moved.begin()), std::make_move_iterator(moved.end()));
+        all_ = std::move(rest);
+        return true;
+    });
+}
+
+bool BrushLibrary::placeAfter(const QSet<int>& indices, const QStringList& into, int after)
+{
+    int before = after + 1;
+    while (indices.contains(before)) ++before;
+    return place(indices, into, before < count() ? before : count());
+}
+
 int BrushLibrary::indexOf(const std::string& name, int rank) const
 {
     const QString text = QString::fromStdString(name);
@@ -1075,7 +1240,7 @@ void fillBrushPresetList(QTreeWidget* list, int iconWidth, int iconHeight, bool 
             else {
                 folder = new QTreeWidgetItem(folder, {label});
                 folder->setData(0, kFolderPath, path);
-                folder->setFlags(editable ? Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsEditable : Qt::ItemIsEnabled);
+                folder->setFlags(editable ? Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsEditable | Qt::ItemIsDragEnabled | Qt::ItemIsDropEnabled : Qt::ItemIsEnabled);
                 folder->setIcon(0, icon);
                 folder->setExpanded(!closed.contains(folderKey(folder)));
             }
@@ -1083,7 +1248,7 @@ void fillBrushPresetList(QTreeWidget* list, int iconWidth, int iconHeight, bool 
         if (!p.group.empty()) enter(p.group);
         for (const auto& name : p.folder) enter(name);
         auto* item = new QTreeWidgetItem(folder, {QString::fromStdString(p.name)});
-        if (editable) item->setFlags(item->flags() | Qt::ItemIsEditable);
+        if (editable) item->setFlags((item->flags() | Qt::ItemIsEditable) & ~Qt::ItemIsDropEnabled); // une forme se dépose à côté, pas dedans
         item->setIcon(0, lib.thumbnail(i, iconWidth, iconHeight));
         item->setData(0, Qt::UserRole, i);
         item->setToolTip(0, item->text(0));

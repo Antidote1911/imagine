@@ -371,13 +371,16 @@ QWidget* BrushSettingsPanel::slider(const QString& objectName, const QString& la
     // gardée pour les autres modes (PhotoCraft #26585) ; avec un outil de noBrushSettings, tous les champs
     const bool ofTip = objectName == QStringLiteral("tipSize") || objectName == QStringLiteral("tipSpacing") || objectName == QStringLiteral("dualSize") ||
                        objectName == QStringLiteral("dualSpacing");
-    const bool hardness = objectName == QStringLiteral("tipHardness");
-    readers_.push_back([this, spin, s, get, suffix, ofTip, hardness] {
+    const bool hardness = objectName == QStringLiteral("tipHardness"), spacing = objectName == QStringLiteral("tipSpacing");
+    readers_.push_back([this, spin, s, get, suffix, ofTip, hardness, spacing] {
         const QSignalBlocker b1(spin), b2(s);
         // Une pointe échantillonnée n'a pas de dureté : champ vide et grisé, la valeur attend une pointe ronde (PhotoCraft #17600)
         const bool sampled = hardness && tools_->activeBrush().tip;
         if (hardness) spin->setEnabled(!sampled), s->setEnabled(!sampled);
-        const bool blank = sampled || noBrushSettings(tools_->tool) || (ofTip && tools_->tool == Tool::Eraser && tools_->eraserMode == EraserMode::Block);
+        // « Pas » décoché : de même, la valeur reste (PhotoCraft #28357)
+        const bool unspaced = spacing && !tools_->activeBrush().spacingEnabled;
+        if (spacing) spin->setEnabled(!unspaced), s->setEnabled(!unspaced);
+        const bool blank = sampled || unspaced || noBrushSettings(tools_->tool) || (ofTip && tools_->tool == Tool::Eraser && tools_->eraserMode == EraserMode::Block);
         const int value = blank ? spin->minimum() : get(tools_->activeBrush());
         spin->setSpecialValueText(blank ? QStringLiteral(" ") : QString());
         spin->setSuffix(blank ? QString() : suffix);

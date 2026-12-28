@@ -63,6 +63,11 @@ public:
     // formes, comme dans PhotoCraft (brush.presets.move). Faux si le nom est vide ou pris.
     bool group(const QSet<int>& indices, const QString& name);
     bool hasGroup(const QString& name) const;
+    // Les formes indices, dans leur ordre, vont dans le dossier into (chemin de kFolderPath ; vide : hors des groupes), devant la
+    // forme before, ou après la dernière du dossier (-1). folder : le dossier qu'elles forment, qui garde son nom et ses
+    // sous-dossiers ; faux s'il irait en lui-même, ou là où un autre porte son nom (PhotoCraft brush.presets.move, moveGroup)
+    bool place(const QSet<int>& indices, const QStringList& into, int before, const QStringList& folder = {});
+    bool placeAfter(const QSet<int>& indices, const QStringList& into, int after); // derrière la forme after, même si elle est de celles-là
     // La forme de ce nom, sans tenir compte de la casse, ou -1 ; rank : laquelle de celles qui le portent
     int indexOf(const std::string& name, int rank = 0) const;
     int rankOf(int index) const; // le rank qui retrouve la forme numéro index

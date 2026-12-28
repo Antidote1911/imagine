@@ -2715,6 +2715,10 @@
 <context>
     <name>BrushesPanel</name>
     <message>
+        <source>Formes</source>
+        <translation>Brushes</translation>
+    </message>
+    <message>
         <source>Taille :</source>
         <translation>Size:</translation>
     </message>
