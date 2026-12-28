@@ -177,18 +177,7 @@ const MainWindow::CommandInfo* Player::command(const QString& id)
 bool Player::nothingToDo(const img::ActionStep& step) const
 {
     const img::Document* doc = document();
-    if (!doc) return false;
-    if (step.command == "select.deselect") return !doc->hasSelection();
-    const std::string arrange = "layer.arrange.";
-    if (!step.command.starts_with(arrange) || !doc->hasActive()) return false;
-    const std::string move = step.command.substr(arrange.size());
-    if (doc->selectedLayers().size() > 1 || doc->layer(doc->active()).background) return false;
-    const int parent = doc->parentOf(doc->active());
-    const std::vector<int> siblings = doc->childrenOf(parent);
-    const auto at = std::ranges::find(siblings, doc->active()) - siblings.begin();
-    if (move == "bringForward" || move == "bringToFront") return at + 1 == static_cast<std::ptrdiff_t>(siblings.size());
-    if (move == "sendBackward" || move == "sendToBack") return at <= (parent < 0 && doc->hasBackground() ? 1 : 0);
-    return false;
+    return doc && img::nothingToDo(*doc, step);
 }
 
 void Player::fail(const QString& why)

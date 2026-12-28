@@ -57,7 +57,8 @@ QString fromStd(const std::string& s) { return QString::fromStdString(s); }
 // à l'ouverture (values), puis la boîte validée seule (headless, cachée : reconstruction d'un filtre)
 class FilterDialogWatcher : public QObject {
 public:
-    FilterDialogWatcher(std::vector<std::string> values, bool headless, std::function<void(const std::vector<std::string>&)> accepted)
+    using Accepted = std::function<void(const std::vector<std::string>& values, const std::vector<std::string>& details)>;
+    FilterDialogWatcher(std::vector<std::string> values, bool headless, Accepted accepted)
         : values_(std::move(values)), headless_(headless), accepted_(std::move(accepted))
     {
         qApp->installEventFilter(this);
@@ -82,7 +83,7 @@ protected:
             // Un réglage d'Image › Réglages : le réglage entier, encodé (courbes, dégradé, table… hors des champs)
             if (auto* adjust = qobject_cast<AdjustDialog*>(d))
                 if (const auto a = adjust->adjustment()) values.push_back(img::smartAdjustmentValue(*a));
-            if (accepted_) accepted_(values);
+            if (accepted_) accepted_(values, details);
         });
         // Les réglages posés dès l'ouverture ; la boîte cachée est validée juste après
         if (auto* raw = qobject_cast<CameraRawDialog*>(d); raw && !values_.empty() && values_.front().starts_with("l:"))
@@ -100,7 +101,7 @@ protected:
 private:
     std::vector<std::string> values_;
     bool headless_;
-    std::function<void(const std::vector<std::string>&)> accepted_;
+    Accepted accepted_;
     QPointer<QDialog> dialog_;
 };
 
@@ -309,10 +310,10 @@ void MainWindow::runSmartFilter(const QString& id, int replace, const std::vecto
     if (replace >= 0) s->setLaterFilters(laterFilters(s, s->doc().active(), replace));
     s->beginSmartFilter(id, replace, direct ? QString() : filterLabel(id));
     s->setSmartFilterValues(smartFilterExtras());
-    std::vector<std::string> fields; // champs de la boîte, gardés pour Filtre › Dernier filtre
+    std::vector<std::string> fields, details; // champs de la boîte, gardés pour Filtre › Dernier filtre
     {
-        FilterDialogWatcher watcher(values, false, [this, s, &fields](const std::vector<std::string>& v) {
-            fields = v;
+        FilterDialogWatcher watcher(values, false, [this, s, &fields, &details](const std::vector<std::string>& v, const std::vector<std::string>& shown) {
+            fields = v, details = shown;
             std::vector<std::string> all = v;
             const auto more = smartFilterExtras();
             all.insert(all.end(), more.begin(), more.end());
@@ -333,6 +334,7 @@ void MainWindow::runSmartFilter(const QString& id, int replace, const std::vecto
         lastFilterValues_ = fields;
         const auto more = smartFilterExtras();
         lastFilterValues_.insert(lastFilterValues_.end(), more.begin(), more.end());
+        keepFilterStep(id, fields, details);
     }
     updateActions();
 }
@@ -603,9 +605,9 @@ void MainWindow::runFilterCommand(const QString& id, const std::function<void()>
     // Filtre ordinaire : sa commande et ses réglages gardés, pour Filtre › Dernier filtre sur un objet dynamique
     const int before = s ? s->history().index() : -1;
     clearFilterSeed();
-    std::vector<std::string> fields;
+    std::vector<std::string> fields, details;
     {
-        FilterDialogWatcher watcher(values, false, [&fields](const std::vector<std::string>& v) { fields = v; });
+        FilterDialogWatcher watcher(values, false, [&](const std::vector<std::string>& v, const std::vector<std::string>& shown) { fields = v, details = shown; });
         run();
     }
     if (!s || s != idleSession() || s->history().index() == before || !lastFilter_ || drawsArt(id)) return;
@@ -614,6 +616,20 @@ void MainWindow::runFilterCommand(const QString& id, const std::function<void()>
     const auto more = smartFilterExtras();
     lastFilterValues_.insert(lastFilterValues_.end(), more.begin(), more.end());
     lastFilterName_ = lastFilter_->name;
+    keepFilterStep(id, fields, details);
+}
+
+// L'étape que Filtre › Dernier filtre enregistre : le filtre qu'il reprend et ses réglages, pas « Dernier filtre », qui
+// rejouerait celui du moment (PhotoCraft #3091)
+void MainWindow::keepFilterStep(const QString& id, const std::vector<std::string>& values, const std::vector<std::string>& details)
+{
+    lastFilterStep_ = {};
+    if (id == QLatin1String("filter.cameraRawFilter")) return; // ses réglages ne sont pas ceux des champs
+    lastFilterStep_.command = id.toStdString();
+    lastFilterStep_.label = filterLabel(id).toStdString();
+    lastFilterStep_.hasDialog = !values.empty();
+    lastFilterStep_.values = values;
+    lastFilterStep_.details = details;
 }
 
 bool MainWindow::repeatSmartFilter()

@@ -96,6 +96,21 @@ void MainWindow::greyLayerMenu()
         if (a->menu()) a->setEnabled((!typing || live(a->menu())) && (masks || !a->menu()->actions().contains(firstMask)));
 }
 
+// Un sous-menu dont toutes les commandes sont grisées l'est aussi (PhotoCraft #1984). Restent à part les menus remplis à leur
+// ouverture, et ceux du menu Texte qui suivent les traits de la police
+void MainWindow::greySubmenus()
+{
+    const std::function<bool(const QMenu*)> live = [&](const QMenu* menu) {
+        return std::ranges::any_of(menu->actions(), [&](const QAction* a) { return a->menu() ? live(a->menu()) : !a->isSeparator() && a->isEnabled(); });
+    };
+    for (const Submenu& m : submenus_) {
+        const QMenu* menu = m.action->menu();
+        if (menu == recentMenu_ || menu == openTypeMenu_ || menu == numeralsMenu_ || menu == stylisticSetsMenu_ || menu->isEmpty()) continue;
+        const bool held = layerMenu_ && layerMenu_->actions().contains(m.action) && !m.action->isEnabled(); // grisé par greyLayerMenu
+        m.action->setEnabled(!held && live(menu));
+    }
+}
+
 // Ce qui marche encore pendant que des traits de l'outil Retirer attendent (PhotoCraft #33029, retouch_ui/wait.rs) : ni un
 // menu ni un raccourci ne doit changer l'image sous les traits, ou les abandonner
 bool MainWindow::heldByRemove(const QString& id) const
@@ -232,6 +247,7 @@ void MainWindow::updateActions()
         greyHiddenLayer();
         greyLayerMenu();
         holdForRemove();
+        greySubmenus();
     });
     syncCropPreview();
     syncColorPair();

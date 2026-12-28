@@ -2097,9 +2097,10 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
                  dlg.setFileMode(QFileDialog::ExistingFile);
                  dlg.setNameFilters(filters);
                  dlg.setObjectName(QStringLiteral("openAsDialog"));
-                 if (dlg.exec() != QDialog::Accepted || dlg.selectedFiles().isEmpty()) return;
+                 if (dlg.exec() != QDialog::Accepted || dlg.selectedFiles().isEmpty()) return actionsPanel_->dropCommand();
                  const qsizetype k = filters.indexOf(dlg.selectedNameFilter());
-                 openFile(dlg.selectedFiles().first(), formats.value(k < 0 ? 0 : k));
+                 const QString path = dlg.selectedFiles().first(), format = formats.value(k < 0 ? 0 : k);
+                 recordOpen(openFile(path, format) ? QStringList{path} : QStringList(), format);
              },
                                              false});
     // Fichier › Automatisation › Adapter l'image… : l'image ramenée dans une boîte, proportions gardées

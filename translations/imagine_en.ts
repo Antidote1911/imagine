@@ -1295,6 +1295,18 @@
         <source>Vers le calque « %1 »</source>
         <translation>To layer “%1”</translation>
     </message>
+    <message>
+        <source>Ouvrir</source>
+        <translation>Open</translation>
+    </message>
+    <message>
+        <source>Ouvrir sous</source>
+        <translation>Open As</translation>
+    </message>
+    <message>
+        <source>Fichier : %1</source>
+        <translation>File: %1</translation>
+    </message>
 </context>
 <context>
     <name>AdjustDialog</name>
@@ -6506,6 +6518,22 @@ Working: %3</translation>
     <message>
         <source>Motif personnalisé :</source>
         <translation>Custom Pattern:</translation>
+    </message>
+    <message>
+        <source>Charger un profil</source>
+        <translation>Load Profile</translation>
+    </message>
+    <message>
+        <source>Profils ICC (*.icc *.icm *.ICC *.ICM);;Tous les fichiers (*)</source>
+        <translation>ICC Profiles (*.icc *.icm *.ICC *.ICM);;All Files (*)</translation>
+    </message>
+    <message>
+        <source>« %1 » n&apos;est pas un profil ICC RVB, CMJN ou de niveaux de gris utilisable.</source>
+        <translation>“%1” is not a usable RGB, CMYK or Gray ICC profile.</translation>
+    </message>
+    <message>
+        <source>Le profil « %1 » n&apos;est pas de l&apos;espace de couleurs demandé ici.</source>
+        <translation>The profile “%1” is not in the color space needed here.</translation>
     </message>
 </context>
 <context>
@@ -16970,6 +16998,14 @@ Do you want to continue?</translation>
     <message>
         <source>Intersection avec la sélection</source>
         <translation>Intersect with Selection</translation>
+    </message>
+    <message>
+        <source>l&apos;action a fermé le document avant son enregistrement</source>
+        <translation>the action closed the document before it was saved</translation>
+    </message>
+    <message>
+        <source>Un fichier nommé « %1 » existe déjà. Voulez-vous le remplacer ?</source>
+        <translation>A file named “%1” already exists. Do you want to replace it?</translation>
     </message>
 </context>
 <context>
@@ -31184,6 +31220,10 @@ Use higher values to reduce the shakiness of brush strokes</translation>
         <source>Pour modifier un raccourci : choisissez l&apos;ensemble à modifier, ou copiez-le avec le bouton Nouveau. Sélectionnez la commande, cliquez sur son raccourci et appuyez sur les touches. OK garde les modifications.</source>
         <translation>To change a shortcut: choose the set to change, or copy it with the New button. Select the command, click its shortcut and press the keys. OK keeps the changes.</translation>
     </message>
+    <message>
+        <source>L&apos;ensemble n&apos;a pas pu être enregistré : %1</source>
+        <translation>The set could not be saved: %1</translation>
+    </message>
 </context>
 <context>
     <name>Spelling</name>
@@ -37792,6 +37832,10 @@ Data points must be set before measurements can be recorded.</translation>
     <message>
         <source>échelle non valide : %1</source>
         <translation>invalid scale: %1</translation>
+    </message>
+    <message>
+        <source>Les %1 bits par couche de l&apos;image seront réduits à %2.</source>
+        <translation>The image&apos;s %1 bits per channel will be reduced to %2.</translation>
     </message>
 </context>
 <context>

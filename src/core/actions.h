@@ -10,6 +10,8 @@
 
 namespace img {
 
+class Document;
+
 // Étape « Arrêter » (Insérer un point d'arrêt…) : values[0] vaut « 1 » si on peut continuer, values[1] est le message
 inline constexpr const char* kActionStopCommand = "actions.stop";
 // Étape d'un fichier .atn sans équivalent dans Imagine, gardée telle quelle : la lecture s'y arrête (core/psd/atn.h)
@@ -41,6 +43,10 @@ struct ActionSet {
     std::vector<Action> actions;
     bool operator==(const ActionSet&) const = default;
 };
+
+// Étape que Photoshop passe sans rien dire, parce qu'elle n'a rien à changer : Désélectionner sans sélection, Disposition d'un
+// calque déjà à sa place (PhotoCraft #8457)
+bool nothingToDo(const Document& doc, const ActionStep& step);
 
 std::string actionsToJson(const std::vector<ActionSet>& sets);
 std::optional<std::vector<ActionSet>> actionsFromJson(const std::string& text);

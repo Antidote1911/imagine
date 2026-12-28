@@ -4,6 +4,7 @@
 #include "icons.h"
 #include "recordedstate.h"
 #include "lensdialog.h"
+#include "startfolder.h"
 
 #include <QAbstractSpinBox>
 #include <algorithm>
@@ -224,7 +225,7 @@ ActionsPanel::ActionsPanel(QWidget* parent) : QWidget(parent)
             connect(box, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
             if (dlg.exec() == QDialog::Accepted && !name->text().trimmed().isEmpty()) {
                 const bool closed = collapsed_.removeAll(fromStd(sets_[static_cast<size_t>(p.set)].name)) > 0;
-                sets_[static_cast<size_t>(p.set)].name = toStd(name->text().trimmed());
+                img::atn::renameSet(sets_, static_cast<size_t>(p.set), toStd(name->text().trimmed()));
                 save();
                 rememberSet(p.set, closed);
                 refresh();
@@ -652,7 +653,11 @@ bool ActionsPanel::actionOptions()
     if (p.action < 0) return false;
     img::Action a = sets_[static_cast<size_t>(p.set)].actions[static_cast<size_t>(p.action)];
     if (!editAction(a, nullptr, false)) return false;
-    sets_[static_cast<size_t>(p.set)].actions[static_cast<size_t>(p.action)] = std::move(a);
+    // Le nom d'abord : une action qui s'appelle elle-même a ses étapes réécrites aussi
+    img::atn::renameAction(sets_, {static_cast<size_t>(p.set), static_cast<size_t>(p.action)}, a.name);
+    img::Action& now = sets_[static_cast<size_t>(p.set)].actions[static_cast<size_t>(p.action)];
+    a.steps = std::move(now.steps);
+    now = std::move(a);
     save();
     refresh();
     return true;
@@ -1047,25 +1052,14 @@ bool ActionsPanel::eventFilter(QObject* watched, QEvent* event)
 
 std::optional<int> ActionsPanel::playOther(const std::string& target)
 {
-    // L'ensemble nommé par l'étape ; sans lui, celui de l'action en cours, puis une seule action de ce nom ailleurs
-    const auto [name, where] = img::atn::parted(target);
-    const img::ActionSet* from = nullptr;
-    const img::Action* found = nullptr;
-    int matches = 0;
-    for (const img::ActionSet& set : sets_) {
-        if (!where.empty() && set.name != where) continue;
-        for (const img::Action& a : set.actions) {
-            if (a.name != name) continue;
-            const bool own = where.empty() && set.name == callingSet_;
-            if (!found || own) found = &a, from = &set;
-            if (own) matches = -100000;
-            ++matches;
-            break; // la première de l'ensemble
-        }
-    }
-    if (!found || matches > 1 || calls_ >= 32) return std::nullopt; // 32 : une action qui se rappelle elle-même
-    const std::vector<img::ActionStep> steps = found->steps; // copie : une étape peut modifier le panneau
-    const std::string caller = std::exchange(callingSet_, from->name);
+    // Les actions d'un droplet passent avant celles du panneau
+    const std::vector<img::ActionSet>* sets = &library;
+    auto found = img::atn::called(library, target, callingSet_);
+    if (!found) found = img::atn::called(*(sets = &sets_), target, callingSet_);
+    if (!found || calls_ >= 32) return std::nullopt; // 32 : une action qui se rappelle elle-même
+    const img::ActionSet& from = (*sets)[found->set];
+    const std::vector<img::ActionStep> steps = from.actions[found->action].steps; // copie : une étape peut modifier le panneau
+    const std::string caller = std::exchange(callingSet_, from.name);
     ++calls_;
     const bool complete = playSteps(steps);
     --calls_;
@@ -1635,9 +1629,10 @@ void ActionsPanel::fillMenu(QMenu& menu)
         QString path = QFileDialog::getSaveFileName(this, tr("Enregistrer"), fromStd(sets_[static_cast<size_t>(p.set)].name) + QStringLiteral(".atn"),
                                                     atn + QStringLiteral(";;") + json, &chosen);
         if (path.isEmpty()) return;
+        const QString answered = path;
         if (chosen == json && path.endsWith(QLatin1String(".atn"), Qt::CaseInsensitive)) path = path.chopped(4) + QStringLiteral(".json");
         else if (QFileInfo(path).suffix().isEmpty()) path += chosen == json ? QStringLiteral(".json") : QStringLiteral(".atn");
-        saveFile(path, p.set);
+        if (mayReplace(this, answered, path)) saveFile(path, p.set);
     })->setEnabled(idle && p.set >= 0 && p.action < 0);
     menu.addSeparator();
     // Bibliothèques d'actions de Photoshop : ses fichiers ne sont pas libres, et PhotoCraft n'en a pas d'équivalent

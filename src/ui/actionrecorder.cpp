@@ -314,6 +314,7 @@ QString label(const Op& op)
     case Kind::AddText: return op.v[2] != 0 ? ActionsPanel::tr("Modifier le texte") : ActionsPanel::tr("Calque de texte");
     case Kind::Color: return on ? ActionsPanel::tr("Couleur d'arrière-plan") : ActionsPanel::tr("Couleur de premier plan");
     case Kind::PaintStroke: return ActionsPanel::tr("Trait");
+    case Kind::Open: return img::atn::parted(op.text).second.empty() ? ActionsPanel::tr("Ouvrir") : ActionsPanel::tr("Ouvrir sous");
     case Kind::Save: return on ? ActionsPanel::tr("Enregistrer une copie") : ActionsPanel::tr("Enregistrer sous");
     case Kind::ContentFill: return ActionsPanel::tr("Remplissage d'après le contenu");
     case Kind::PathTransform:
@@ -414,6 +415,7 @@ QStringList details(const Op& op)
         break;
     case Kind::Crop: out << QStringLiteral("%1 × %2").arg(pixels(op.v[3] - op.v[1]), pixels(op.v[2] - op.v[0])); break;
     case Kind::PerspectiveCrop: out << QStringLiteral("%1 × %2").arg(pixels(op.v[0]), pixels(op.v[1])); break;
+    case Kind::Open: out << ActionsPanel::tr("Fichier : %1").arg(QString::fromStdString(img::atn::parted(op.text).first)); break;
     case Kind::Save: out << ActionsPanel::tr("Dans : %1").arg(QString::fromStdString(img::atn::parted(op.text).first)); break;
     case Kind::ContentFill: out << contentFillDetails(op); break;
     case Kind::PathTransform:

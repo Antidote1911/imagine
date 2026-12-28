@@ -9071,8 +9071,10 @@ private slots:
                 if (act(id)->isEnabled() == editing) return QLatin1String(id);
             for (const char* id : {"layer.new.layer", "layer.layerStyle.blendingOptions", "layer.createClippingMask", "layer.rasterize.type", "type.convertToShape"})
                 if (!act(id)->isEnabled()) return QLatin1String(id);
-            for (const char* title : {"Nouveau calque de remplissage", "Nouveau calque de réglage", "Masque de fusion", "Objets dynamiques", "Disposition", "Alignement"})
+            for (const char* title : {"Nouveau calque de remplissage", "Nouveau calque de réglage", "Masque de fusion", "Objets dynamiques", "Disposition"})
                 if (!submenu(QString::fromUtf8(title)) || submenu(QString::fromUtf8(title))->isEnabled() != (!editing)) return QLatin1String(title);
+            // Un calque seul n'a rien à aligner : le sous-menu est grisé hors de la saisie aussi (PhotoCraft #1984)
+            if (!submenu(QStringLiteral("Alignement")) || submenu(QStringLiteral("Alignement"))->isEnabled()) return QLatin1String("Alignement");
             for (const char* title : {"Nouveau", "Style de calque", "Pixellisation"})
                 if (!submenu(QString::fromUtf8(title)) || !submenu(QString::fromUtf8(title))->isEnabled()) return QLatin1String(title);
             return QLatin1String();

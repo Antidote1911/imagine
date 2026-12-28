@@ -35,6 +35,7 @@ struct BatchSettings {
     // action du panneau)
     QString dropletPath;
     std::optional<img::Action> droplet;
+    std::vector<img::ActionSet> dropletLibrary; // les actions qu'il appelle
 };
 
 // Ce que le traitement a fait de chaque fichier (imagine-cli droplet), par chemin source
@@ -47,7 +48,9 @@ struct BatchReport {
 // Le fichier d'un droplet (JSON : l'action et les réglages du traitement) et son lanceur à côté (.desktop sous Linux,
 // .command sous macOS, .cmd sous Windows), qui lance « imagine --droplet fichier » sur les fichiers déposés.
 // Rend faux avec la raison ; launcher reçoit le chemin du lanceur écrit.
-bool writeDroplet(const BatchSettings& settings, const img::Action& action, const QString& program, QString& launcher, QString& error);
+// library : les actions que celle-ci appelle, gardées avec elle.
+bool writeDroplet(const BatchSettings& settings, const img::Action& action, const QString& program, QString& launcher, QString& error,
+                  const std::vector<img::ActionSet>& library = {});
 // anyFolder : un droplet « Dossier » sans dossier est rendu tel quel, son appelant en choisit un
 std::optional<BatchSettings> readDroplet(const QString& path, QString& error, bool anyFolder = false);
 

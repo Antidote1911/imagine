@@ -386,7 +386,7 @@ constexpr std::pair<const char*, const char*> kNames[] = {
     {"Lvls", "levels"}, {"Crvs", "curves"}, {"HStr", "hueSaturation"}, {"BrgC", "brightnessEvent"}, {"Thrs", "thresholdClassEvent"},
     {"Pstr", "posterize"}, {"ClrB", "colorBalance"}, {"Exps", "exposure"}, {"PhtF", "photoFilter"}, {"BanW", "blackAndWhite"},
     {"ChnM", "channelMixer"}, {"SlcC", "selectiveColor"},
-    {"Stop", "stop"}, {"past", "paste"}, {"Dlt ", "delete"}, {"Dplc", "duplicate"}, {"Mk  ", "make"}, {"setd", "set"}, {"slct", "select"},
+    {"Opn ", "open"}, {"Stop", "stop"}, {"past", "paste"}, {"Dlt ", "delete"}, {"Dplc", "duplicate"}, {"Mk  ", "make"}, {"setd", "set"}, {"slct", "select"},
     {"move", "move"}, {"Rtte", "rotateEventEnum"}, {"Flip", "flip"}, {"Algn", "align"}, {"Dstr", "distribute"}, {"CnvM", "convertMode"},
     {"Prge", "purge"}, {"Rset", "reset"}, {"GrpL", "groupEvent"}, {"Ungr", "ungroup"}, {"Fthr", "feather"}, {"Cntc", "contract"},
     {"Expn", "expand"}, {"Smth", "smoothness"}, {"Brdr", "border"}, {"ImgS", "imageSize"}, {"CnvS", "canvasSize"},
@@ -1130,6 +1130,14 @@ Mapped saveStep(const Descriptor& d)
         if (std::ranges::find(known->suffixes, suffix) == known->suffixes.end()) return {};
     }
     return playable({.kind = Op::Kind::Save, .v = {double(copy), double(folder), quality}, .text = joined(path, std::string(known->suffixes[0]))});
+}
+
+// Ouvrir : un chemin de ce système, sans autre réglage. CS6 donne au descripteur la classe de l'évènement (PhotoCraft #17196)
+Mapped openStep(const Descriptor& d)
+{
+    const std::string path = pathOf(d.get("null"));
+    if (path.empty() || !only(d, {"null"}) || (!d.classId.empty() && d.classId != "null" && d.classId != "Opn ")) return {};
+    return playable({.kind = Op::Kind::Open, .text = joined(path, "")});
 }
 
 // Transformation manuelle
@@ -1989,6 +1997,7 @@ Mapped map(const Item& it)
         return {std::move(s)};
     }
     if (code == "save") return saveStep(d);
+    if (code == "Opn ") return openStep(d);
     if (code == "Crop") {
         const Descriptor* to = d.obj("To  ");
         int unit = 0;
@@ -2696,6 +2705,19 @@ std::optional<Event> opEvent(const std::vector<Op>& all)
         if (o.v[1] != 0) d.with("DIDr", Value::boolean(true));
         if (o.v[0] != 0) d.with("Cpy ", Value::boolean(true));
         return Event{"save", "save", "Save", std::move(d.with("LwCs", Value::boolean(true)))};
+    }
+    case K::Open: {
+        // Un format imposé (Ouvrir sous) qui n'est pas celui du nom ne se dit pas : l'étape reste celle d'Imagine
+        const auto [path, format] = parted(o.text);
+        if (path.empty() || !format.empty()) return std::nullopt;
+        return Event{"Opn ", "open", "Open", std::move(Descriptor().with("null", pathValue(path)))};
+    }
+    case K::Play: {
+        const auto [name, set] = parted(o.text);
+        if (name.empty()) return std::nullopt;
+        Refs to{{"name", "Actn", "", name}};
+        if (!set.empty()) to.push_back({"name", "ASet", "", set});
+        return Event{"Ply ", "play", "Play", std::move(Descriptor().with("null", reference(to)))};
     }
     case K::CopySelected: return Event{"copy", "copyEvent", "Copy", std::move(Descriptor().with("null", selection()).with("T   ", point("Ofst", o.v[0], o.v[1], o.v[2])))};
     case K::Gradient: {
@@ -3729,9 +3751,12 @@ Op newColorFillOp(const std::string& name, const std::optional<std::array<float,
     return {.kind = Op::Kind::NewFill, .v = {double(options.mode), double(options.opacity), double(options.clip), 0, double(options.color), 0}, .text = joined(name, content)};
 }
 
-Op newFillOp(const std::string& name, const FillContent& content, const LayerOptions& options, bool library)
+Op newFillOp(const std::string& name, const FillContent& given, const LayerOptions& options, bool library)
 {
     using K = FillContent::Kind;
+    FillContent content = given;
+    std::ranges::stable_sort(content.stops, {}, &decltype(content.stops)::value_type::first); // comme gradientDesc les écrit
+    std::ranges::stable_sort(content.opacity, {}, &decltype(content.opacity)::value_type::first);
     Op o{.kind = Op::Kind::NewFill, .v = {double(options.mode), double(options.opacity), double(options.clip), 0, double(options.color), double(content.kind == K::Gradient ? 1 : content.kind == K::Pattern ? 2 : 0)}};
     if (content.kind == K::Pattern) {
         if (library && !content.patternName.empty() && content.patternX == 0 && content.patternY == 0) {
@@ -3985,6 +4010,103 @@ Rect resolve(const CanvasSize& s, int width, int height, double resolution)
     const int w = side(s.width, s.hasWidth, width), h = side(s.height, s.hasHeight, height);
     const auto start = [](int anchor, int now, int next) { return anchor < 0 ? 0 : anchor > 0 ? now - next : (now - next) / 2; }; // un demi-pixel tombe vers zéro (PhotoCraft #14536)
     return {start(s.anchorX, width, w), start(s.anchorY, height, h), w, h};
+}
+
+std::optional<ActionPlace> called(const std::vector<ActionSet>& sets, const std::string& target, const std::string& from)
+{
+    const auto [name, where] = parted(target);
+    std::optional<ActionPlace> found, own;
+    int matches = 0;
+    for (size_t s = 0; s < sets.size(); ++s) {
+        if (!where.empty() && sets[s].name != where) continue;
+        const auto& actions = sets[s].actions;
+        const auto a = std::ranges::find(actions, name, &Action::name); // la première de l'ensemble
+        if (a == actions.end()) continue;
+        const ActionPlace at{s, static_cast<size_t>(a - actions.begin())};
+        if (!found) found = at;
+        if (where.empty() && sets[s].name == from) own = at;
+        ++matches;
+    }
+    return own ? own : matches == 1 ? found : std::nullopt;
+}
+
+namespace {
+std::optional<Op> playOp(const ActionStep& s)
+{
+    auto o = s.command == kActionPhotoshopStep ? op(s.values) : std::nullopt;
+    return o && o->kind == Op::Kind::Play ? o : std::nullopt;
+}
+
+void retarget(ActionStep& s, Op o, const std::string& name, const std::string& set)
+{
+    o.text = joined(name, set);
+    s.values = {value(o)};
+    s.photoshop.clear(); // l'évènement d'origine garde l'ancien nom
+}
+
+// Les étapes qui jouent une action de reached, avant que rename ne change son nom ; follow les réécrit après
+template <class Reached, class Rename, class Follow> void renamed(std::vector<ActionSet>& sets, const Reached& reached, const Rename& rename, const Follow& follow)
+{
+    std::vector<ActionStep*> calls;
+    for (ActionSet& s : sets)
+        for (Action& a : s.actions)
+            for (ActionStep& step : a.steps)
+                if (const auto o = playOp(step))
+                    if (const auto to = called(sets, o->text, s.name); to && reached(*to)) calls.push_back(&step);
+    rename();
+    for (ActionStep* step : calls) {
+        const Op o = *playOp(*step);
+        const auto [name, set] = parted(o.text);
+        follow(*step, o, name, set);
+    }
+}
+} // namespace
+
+void renameAction(std::vector<ActionSet>& sets, ActionPlace at, const std::string& name)
+{
+    std::string& now = sets[at.set].actions[at.action].name;
+    if (now == name) return;
+    renamed(sets, [&](ActionPlace to) { return to == at; }, [&] { now = name; },
+            [&](ActionStep& step, const Op& o, const std::string&, const std::string& set) { retarget(step, o, name, set); });
+}
+
+void renameSet(std::vector<ActionSet>& sets, size_t set, const std::string& name)
+{
+    std::string& now = sets[set].name;
+    if (now == name) return;
+    renamed(sets, [&](ActionPlace to) { return to.set == set; }, [&] { now = name; },
+            [&](ActionStep& step, const Op& o, const std::string& action, const std::string& where) {
+                if (!where.empty()) retarget(step, o, action, name);
+            });
+}
+
+CarriedAction carried(const std::vector<ActionSet>& sets, ActionPlace at)
+{
+    std::vector<ActionPlace> reached;
+    const auto packed = [&](ActionPlace from) {
+        Action a = sets[from.set].actions[from.action];
+        for (ActionStep& step : a.steps)
+            if (const auto o = playOp(step))
+                if (const auto to = called(sets, o->text, sets[from.set].name)) {
+                    if (std::ranges::find(reached, *to) == reached.end()) reached.push_back(*to);
+                    if (const std::string& set = sets[to->set].name; !set.empty() && parted(o->text).second != set) retarget(step, *o, parted(o->text).first, set);
+                }
+        return a;
+    };
+    CarriedAction out{packed(at), {}};
+    std::vector<size_t> from; // l'ensemble de chacun de library
+    for (size_t k = 0; k < reached.size(); ++k) {
+        const ActionPlace place = reached[k]; // packed en ajoute
+        auto s = std::ranges::find(from, place.set);
+        if (s == from.end()) {
+            from.push_back(place.set);
+            out.library.push_back({sets[place.set].name, {}});
+            s = from.end() - 1;
+        }
+        const auto rank = s - from.begin();
+        out.library[static_cast<size_t>(rank)].actions.push_back(packed(place));
+    }
+    return out;
 }
 
 } // namespace img::atn

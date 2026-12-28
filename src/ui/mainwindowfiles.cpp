@@ -570,7 +570,20 @@ void MainWindow::openDialog()
     const QString dir = lastFolder();
     const QStringList paths = QFileDialog::getOpenFileNames(this, tr("Ouvrir"), dir,
                                                             tr("Images et paramètres prédéfinis (%1);;Tous les fichiers (*)").arg(patterns.join(QLatin1Char(' '))));
-    for (const QString& p : paths) openFile(p);
+    QStringList opened;
+    for (const QString& p : paths)
+        if (openFile(p)) opened << p;
+    recordOpen(opened);
+}
+
+// Les fichiers ouverts sont dans l'étape, que la lecture rouvre sans boîte (PhotoCraft)
+void MainWindow::recordOpen(const QStringList& paths, const QString& format)
+{
+    std::vector<img::atn::Op> steps;
+    for (const QString& p : paths)
+        steps.push_back({.kind = img::atn::Op::Kind::Open, .text = img::atn::joined(QFileInfo(p).absoluteFilePath().toStdString(), format.toStdString())});
+    if (steps.empty()) actionsPanel_->dropCommand();
+    else recorder::instead(steps);
 }
 
 // Une maquette ne garde sa modification que dans le format d'Imagine (PhotoCraft mockup_export_loses_editability) : ailleurs
@@ -837,7 +850,10 @@ bool MainWindow::quickExportPng(CanvasWidget* canvas, QString path, bool layer)
         path = QFileDialog::getSaveFileName(this, tr("Exportation rapide au format %1").arg(format), startFile(exportFolder(s->saveFolder(), s->path()), base + QLatin1Char('.') + e.format),
                                             QStringLiteral("%1 (*.%2)").arg(format, e.format));
         if (path.isEmpty()) return false;
-        if (QFileInfo(path).suffix().isEmpty()) path += QLatin1Char('.') + e.format;
+        if (const QString chosen = path; QFileInfo(path).suffix().isEmpty()) {
+            path += QLatin1Char('.') + e.format;
+            if (!mayReplace(this, chosen, path)) return false;
+        }
     }
     // Le nom saisi peut changer le format de la commande rapide du document.
     if (!layer) {
@@ -938,9 +954,10 @@ bool MainWindow::saveACopy(CanvasWidget* canvas)
     const QString start = startFile(dir, (prefs_.doNotAppendCopy || s->path().isEmpty() ? base : tr("%1 copie").arg(base)) + QLatin1Char('.') + typed);
     QString path = QFileDialog::getSaveFileName(this, tr("Enregistrer une copie"), start, filters.join(QStringLiteral(";;")), &filter);
     if (path.isEmpty()) return false;
-    if (QFileInfo(path).suffix().isEmpty()) {
+    if (const QString chosen = path; QFileInfo(path).suffix().isEmpty()) {
         const qsizetype star = filter.indexOf(QStringLiteral("*."));
         path += QLatin1Char('.') + filter.mid(star + 2).section(QRegularExpression(QStringLiteral("[ )]")), 0, 0);
+        if (!mayReplace(this, chosen, path)) return false;
     }
     if (!saveformats::copyTakes(s->doc().color.format, QFileInfo(path).suffix().toLower())) { // une extension tapée à la main
         QMessageBox::warning(this, tr("Enregistrer une copie"), tr("Choisissez un type de fichier qui prend le mode colorimétrique et la profondeur de ce document."));
@@ -1073,10 +1090,14 @@ bool MainWindow::saveAs(CanvasWidget* canvas, QString* failure, bool fromSave)
         saveAsCancelled_ = true;
         return false;
     }
-    if (QFileInfo(path).suffix().isEmpty()) {
+    if (const QString chosen = path; QFileInfo(path).suffix().isEmpty()) {
         // Pas d'extension saisie : celle du format choisi dans la liste
         const qsizetype star = filter.indexOf(QStringLiteral("*."));
         path += QLatin1Char('.') + filter.mid(star + 2).section(QRegularExpression(QStringLiteral("[ )]")), 0, 0);
+        if (!mayReplace(this, chosen, path)) {
+            saveAsCancelled_ = true;
+            return false;
+        }
     }
     QSettings().setValue(QStringLiteral("files/lastDir"), QFileInfo(path).absolutePath());
     s->setSaveFolder(QFileInfo(path).absolutePath());

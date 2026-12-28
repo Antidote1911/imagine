@@ -1,5 +1,6 @@
 #include "actions.h"
 
+#include "document.h"
 #include "json.h"
 #include "translate.h"
 
@@ -8,6 +9,21 @@
 #include <string_view>
 
 namespace img {
+
+bool nothingToDo(const Document& doc, const ActionStep& step)
+{
+    if (step.command == "select.deselect") return !doc.hasSelection();
+    const std::string arrange = "layer.arrange.";
+    if (!step.command.starts_with(arrange) || !doc.hasActive()) return false;
+    const std::string move = step.command.substr(arrange.size());
+    if (doc.selectedLayers().size() > 1 || doc.layer(doc.active()).background) return false;
+    const int parent = doc.parentOf(doc.active());
+    const std::vector<int> siblings = doc.childrenOf(parent);
+    const auto at = std::ranges::find(siblings, doc.active()) - siblings.begin();
+    if (move == "bringForward" || move == "bringToFront") return at + 1 == static_cast<std::ptrdiff_t>(siblings.size());
+    if (move == "sendBackward" || move == "sendToBack") return at <= (parent < 0 && doc.hasBackground() ? 1 : 0);
+    return false;
+}
 
 std::string actionsToJson(const std::vector<ActionSet>& sets)
 {

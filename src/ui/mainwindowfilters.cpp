@@ -717,6 +717,7 @@ void MainWindow::toggleMixer(bool& setting)
 void MainWindow::repeatFilter()
 {
     if (!lastFilter_) return;
+    if (actionsPanel_ && lastFilter_->name == lastFilterName_ && !lastFilterStep_.command.empty()) actionsPanel_->replaceCommand(lastFilterStep_);
     if (Session* s = idleSession(); s && s->smartFilterTarget()) {
         repeatSmartFilter();
         return;

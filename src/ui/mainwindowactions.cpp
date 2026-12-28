@@ -186,6 +186,10 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op)
         updateActions();
         return true;
     }
+    case Kind::Open: {
+        const auto [path, format] = img::atn::parted(op.text);
+        return !path.empty() && openFile(QString::fromStdString(path), QString::fromStdString(format));
+    }
     default: break;
     }
     Session* s = idleSession();
@@ -1378,7 +1382,7 @@ std::optional<bool> MainWindow::playPhotoshopStep(const img::ActionStep& step)
     if (CanvasWidget* c = currentCanvas(); c && c->isEditingText() && greyedWhileTyping(QString::fromStdString(step.command))) c->commitText();
     if (step.values.empty() && !step.dialog) {
         // Photoshop la passe sans rien dire (PhotoCraft, noop_step)
-        if (Session* s = idleSession(); s && step.command == "select.deselect" && !s->doc().hasSelection()) return true;
+        if (Session* s = idleSession(); s && img::nothingToDo(s->doc(), step)) return true;
         // « Supprimer » d'un .atn prend le groupe et son contenu, sans la question de la commande
         if (Session* s = idleSession(); s && step.command == "layer.delete" && !step.photoshop.empty() && s->activeIsGroup() && commands_.value(QStringLiteral("layer.delete"))->isEnabled()) {
             s->removeLayer(true);

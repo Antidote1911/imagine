@@ -195,7 +195,8 @@ struct Op {
         // Masque déplacé d'un calque à l'autre (PhotoCraft layerMask.moveTo) ; text : les deux noms (joined), le premier vide pour le
         // calque actif ; v[0] : 1 le masque vectoriel, + 2 une copie ; v[1], v[2] : leurs rangs, comme SelectLayer
         MoveMask,
-        Last = MoveMask
+        Open, // Ouvrir ; text : le chemin, puis le format d'Ouvrir sous (joined), vide : celui du fichier
+        Last = Open
     };
     static constexpr double kKept = 5e8;
     enum MaskPart { MaskChosen, MaskOperation, MaskInverted, MaskMoved, MaskNamed, MaskEnabled, MaskLinked, MaskDynamic }; // MaskMoved : le décalage ; MaskDynamic : ses réglages dans text (writeDynamicSettings)
@@ -227,6 +228,24 @@ std::vector<Op> ops(const std::vector<std::string>& values); // une étape peut 
 // Deux textes dans un seul, et leur séparation
 std::string joined(const std::string& a, const std::string& b);
 std::pair<std::string, std::string> parted(const std::string& text);
+// Une action du panneau : le rang de son ensemble, puis le sien
+struct ActionPlace {
+    size_t set = 0, action = 0;
+    bool operator==(const ActionPlace&) const = default;
+};
+// Celle que nomme une étape Exécuter (le texte d'un Op::Play) lue dans l'ensemble from : dans l'ensemble qu'elle nomme ; sans
+// lui, dans from, puis la seule de ce nom ailleurs. Rien : introuvable, ou plusieurs
+std::optional<ActionPlace> called(const std::vector<ActionSet>& sets, const std::string& target, const std::string& from);
+// Renommer une action ou un ensemble : les étapes Exécuter qui jouent cette action suivent (PhotoCraft #6772)
+void renameAction(std::vector<ActionSet>& sets, ActionPlace at, const std::string& name);
+void renameSet(std::vector<ActionSet>& sets, size_t set, const std::string& name);
+// Une action à emporter seule (un droplet) : celles qu'elle appelle, de proche en proche, chacune dans son ensemble, et toutes
+// leurs étapes Exécuter qui le nomment (PhotoCraft #6804)
+struct CarriedAction {
+    Action action;
+    std::vector<ActionSet> library;
+};
+CarriedAction carried(const std::vector<ActionSet>& sets, ActionPlace at);
 // Ce que disent les descripteurs gardés dans une valeur
 std::optional<LayerStyle> style(const Op& o);
 std::optional<FillContent> fill(const Op& o);

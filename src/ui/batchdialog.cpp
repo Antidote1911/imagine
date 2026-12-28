@@ -74,7 +74,9 @@ BatchDialog::BatchDialog(QWidget* parent, const std::vector<img::ActionSet>& set
             QString f = QFileDialog::getSaveFileName(this, tr("Enregistrer"), dropletPath_.isEmpty() ? tr("Sans titre.imaginedroplet") : dropletPath_,
                                                      tr("Droplet d'Imagine (*.imaginedroplet)"));
             if (f.isEmpty()) return;
+            const QString chosen = f;
             if (!f.endsWith(QLatin1String(".imaginedroplet"), Qt::CaseInsensitive)) f += QStringLiteral(".imaginedroplet");
+            if (!mayReplace(this, chosen, f)) return;
             setDropletPath(f);
         });
     }
@@ -401,15 +403,17 @@ QString shellQuote(const QString& s)
 }
 } // namespace
 
-bool writeDroplet(const BatchSettings& s, const img::Action& action, const QString& program, QString& launcher, QString& error)
+bool writeDroplet(const BatchSettings& s, const img::Action& action, const QString& program, QString& launcher, QString& error, const std::vector<img::ActionSet>& library)
 {
     QString path = s.dropletPath;
     if (path.isEmpty()) {
         error = QObject::tr("Choisissez où enregistrer le droplet.");
         return false;
     }
-    // L'action, au format des actions d'Imagine (un ensemble d'une action)
-    const QJsonDocument actions = QJsonDocument::fromJson(QByteArray::fromStdString(img::actionsToJson({img::ActionSet{action.name, {action}}})));
+    // L'action, au format des actions d'Imagine (un ensemble d'une action), puis les ensembles de celles qu'elle appelle
+    std::vector<img::ActionSet> sets{{action.name, {action}}};
+    sets.insert(sets.end(), library.begin(), library.end());
+    const QJsonDocument actions = QJsonDocument::fromJson(QByteArray::fromStdString(img::actionsToJson(sets)));
     QJsonObject options{{QStringLiteral("overrideOpen"), s.overrideOpen},
                         {QStringLiteral("includeSubfolders"), s.subfolders},
                         {QStringLiteral("suppressOpenOptions"), s.suppressOpenDialogs},
@@ -486,6 +490,7 @@ std::optional<BatchSettings> readDroplet(const QString& path, QString& error, bo
     BatchSettings s;
     s.dropletPath = path;
     s.droplet = sets->front().actions.front();
+    s.dropletLibrary.assign(sets->begin() + 1, sets->end());
     s.source = BatchSettings::Source::Files;
     const QJsonObject o = root.value(QStringLiteral("options")).toObject();
     s.overrideOpen = o.value(QStringLiteral("overrideOpen")).toBool();

@@ -265,7 +265,8 @@ CanvasWidget* MainWindow::canvasAt(int index) const
 
 CanvasWidget* MainWindow::currentCanvas() const
 {
-    return canvasAt(tabs_->currentIndex());
+    CanvasWidget* c = canvasAt(tabs_->currentIndex());
+    return std::ranges::find(outOfPlay_, c) == outOfPlay_.end() ? c : nullptr;
 }
 
 Session* MainWindow::currentSession() const

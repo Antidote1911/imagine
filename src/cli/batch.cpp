@@ -137,7 +137,9 @@ Actions loadActions(const Args& args)
         QString error;
         auto sets = img::actionsFromJson(root->find("actions") ? root->find("actions")->dump() : std::string());
         if (!sets || sets->empty() || sets->front().actions.empty()) throw Error{text(QT_TRANSLATE_NOOP("cli", "%1 : l'action du droplet est illisible")).arg(path)};
-        return single(sets->front().actions.front());
+        single(sets->front().actions.front());
+        out.sets.insert(out.sets.end(), sets->begin() + 1, sets->end()); // les actions qu'elle appelle
+        return out;
     }
     const Value* list = root->find("actions");
     if (!list) list = &*root;

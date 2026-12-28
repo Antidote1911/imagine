@@ -424,6 +424,7 @@ private:
     void updateActions();
     void watchTextKeys(CanvasWidget* canvas);
     void greyLayerMenu();
+    void greySubmenus();
     bool heldByRemove(const QString& id) const;
     bool removeHolds();
     void releaseRemoveHold();
@@ -545,6 +546,7 @@ private:
     void exportColorLookupDialog();
     void newDialog();
     void openDialog();
+    void recordOpen(const QStringList& paths, const QString& format = {}); // l'étape Ouvrir du panneau Actions
     bool openPresetFile(const QString& path, const QString& panel);
     bool save(CanvasWidget* canvas, QString* failure = nullptr);
     // fromSave : demandé par Enregistrer, qui propose tous les types
@@ -557,6 +559,7 @@ private:
     void runSave(const std::function<bool()>& save); // une commande du menu, et son étape dans le panneau Actions
     bool wrote_ = false;                             // un fichier est écrit
     bool saveAsCancelled_ = false;                   // Annuler dans la boîte Enregistrer sous
+    std::vector<CanvasWidget*> outOfPlay_;          // pendant un traitement par lots, les documents de l'utilisateur : jamais le courant
     std::optional<img::atn::Op> savedStep_;          // ce qu'Enregistrer sous ou Enregistrer une copie vient d'écrire
 // Image › Variables et ensembles de données (variablesdialogs.h)
     img::ImageLoader dataSetLoader(Session* s); // les images de remplacement, relatives au dossier du document
@@ -1037,6 +1040,8 @@ private:
     QHash<QString, std::function<void()>> commandRuns_;
     QString lastFilterCommand_, lastFilterName_;
     std::vector<std::string> lastFilterValues_;
+    img::ActionStep lastFilterStep_; // la même, comme une action l'enregistre
+    void keepFilterStep(const QString& id, const std::vector<std::string>& values, const std::vector<std::string>& details);
     Session* forcedSession_ = nullptr; // reconstruction d'un filtre dynamique : la session visée
     bool repeatingSmart_ = false;
     QHash<QString, Session::Filter> smartFilterCache_;

@@ -79,7 +79,7 @@ QString stepRefusal(const MainWindow& window, const img::ActionStep& step)
         using Kind = img::atn::Op::Kind;
         for (const img::atn::Op& op : img::atn::ops(step.values)) {
             const QString text = QString::fromStdString(op.text);
-            const bool saves = op.kind == Kind::Save || (op.kind == Kind::Close && op.v[0] != 0), profile = op.kind == Kind::ConvertProfile && looksLikePath(text, true);
+            const bool saves = op.kind == Kind::Save || op.kind == Kind::Open || (op.kind == Kind::Close && op.v[0] != 0), profile = op.kind == Kind::ConvertProfile && looksLikePath(text, true);
             if (saves || profile || (op.kind == Kind::ScreenView && !commandAllowed(text))) return commandRefusal(id);
         }
     }

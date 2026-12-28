@@ -642,7 +642,8 @@ bool MainWindow::createDroplet()
     if (st.set < 0 || st.set >= static_cast<int>(sets.size()) || st.action < 0 || st.action >= static_cast<int>(sets[static_cast<size_t>(st.set)].actions.size()))
         return false;
     QString launcher, error;
-    const bool ok = writeDroplet(st, sets[static_cast<size_t>(st.set)].actions[static_cast<size_t>(st.action)], QCoreApplication::applicationFilePath(), launcher, error);
+    const img::atn::CarriedAction taken = img::atn::carried(sets, {static_cast<size_t>(st.set), static_cast<size_t>(st.action)});
+    const bool ok = writeDroplet(st, taken.action, QCoreApplication::applicationFilePath(), launcher, error, taken.library);
     if (!ok || !error.isEmpty()) QMessageBox::warning(this, tr("Créer un droplet"), error);
     if (ok) statusBar()->showMessage(launcher.isEmpty() ? tr("Droplet enregistré.") : tr("Droplet enregistré : déposez des fichiers sur %1.").arg(QFileInfo(launcher).fileName()), 10000);
     return ok;
@@ -816,13 +817,35 @@ int MainWindow::runBatch(const BatchSettings& st, QStringList* errorsOut, bool i
     const auto oldSkip = actionsPanel_->skipStep;
     const auto oldAsk = actionsPanel_->askContinue;
     const bool ownOpen = st.overrideOpen && (st.source == BatchSettings::Source::Folder || st.source == BatchSettings::Source::Files);
-    bool opened = false; // une étape Ouvrir a pris le fichier du traitement
-    actionsPanel_->skipStep = [&st, &opened, ownOpen](const img::ActionStep& step) {
+    const bool ownSave = st.overrideSave && st.destination != BatchSettings::Destination::None;
+    const bool files = st.source == BatchSettings::Source::Folder || st.source == BatchSettings::Source::Files;
+    bool readFailed = false;         // le fichier ne se lit pas : plus rien ne se joue pour lui
+    std::function<void()> openInput; // une étape Ouvrir prend le fichier du traitement, à la place du sien
+    // L'image comme l'a trouvée la dernière étape d'enregistrement sautée : c'est elle qui s'écrit si l'action ferme ensuite le
+    // document, ou finit sur un autre (PhotoCraft)
+    std::optional<img::Document> saved;
+    QPointer<CanvasWidget> savedCanvas;
+    actionsPanel_->library = st.dropletLibrary;
+    actionsPanel_->skipStep = [&](const img::ActionStep& step) {
+        using Kind = img::atn::Op::Kind;
+        if (readFailed) return true;
         const QString id = QString::fromStdString(step.command);
-        if (ownOpen && (id == QLatin1String("file.open") || id == QLatin1String("file.openAs"))) return opened = true;
-        return st.overrideSave && st.destination != BatchSettings::Destination::None &&
-               (id == QLatin1String("file.saveAs") || id == QLatin1String("file.saveACopy") || id == QLatin1String("file.save") ||
-                (step.command == img::kActionPhotoshopStep && std::ranges::any_of(img::atn::ops(step.values), [](const img::atn::Op& op) { return op.kind == img::atn::Op::Kind::Save; })));
+        const auto ops = step.command == img::kActionPhotoshopStep ? img::atn::ops(step.values) : std::vector<img::atn::Op>{};
+        const auto has = [&ops](Kind kind) { return std::ranges::any_of(ops, [kind](const img::atn::Op& op) { return op.kind == kind; }); };
+        if (ownOpen && (id == QLatin1String("file.open") || id == QLatin1String("file.openAs") || has(Kind::Open))) {
+            openInput();
+            return true;
+        }
+        // Le lot écrit lui-même : une Exportation rapide enregistrée n'écrit pas à côté du fichier, et les zooms ne servent à rien (PhotoCraft #4747)
+        static const QStringList idle{QStringLiteral("file.export.quickExportAsPng"), QStringLiteral("view.fitOnScreen"), QStringLiteral("view.actualPixels"), QStringLiteral("view.zoomIn"), QStringLiteral("view.zoomOut")};
+        if (st.destination != BatchSettings::Destination::None && idle.contains(id)) return true;
+        const bool copy = id == QLatin1String("file.saveACopy") || std::ranges::any_of(ops, [](const img::atn::Op& op) { return op.kind == Kind::Save && op.v[0] != 0; });
+        if (!ownSave || !(copy || id == QLatin1String("file.saveAs") || id == QLatin1String("file.save") || has(Kind::Save))) return false;
+        if (savedCanvas = currentCanvas(); savedCanvas) {
+            saved = savedCanvas->session()->doc();
+            if (files && !copy) savedCanvas->session()->setUnsaved(false); // une étape Fermer ne demande pas de l'enregistrer
+        }
+        return true;
     };
     // Arrêter pour les erreurs : Photoshop demande s'il continue avec le fichier suivant, puis confirme l'arrêt
     // (PhotoCraft d42b6ead46, 6de55939d0) ; sans la boîte (appel direct), la première erreur arrête
@@ -868,36 +891,86 @@ int MainWindow::runBatch(const BatchSettings& st, QStringList* errorsOut, bool i
         currentPath = item.path;
         const qsizetype failures = errors.size();
         const int number = serial++;
-        if (!c) {
+        // Les documents que l'utilisateur a ouverts ne sont pas ceux du traitement : une étape jouée avant Ouvrir, ou après
+        // Fermer, n'agit sur aucun d'eux (la session à part de PhotoCraft)
+        std::vector<CanvasWidget*> before;
+        for (int i = 0; i < tabs_->count(); ++i) before.push_back(canvasAt(i));
+        const auto isNew = [&before](const CanvasWidget* one) { return one && std::ranges::find(before, one) == before.end(); };
+        std::vector<QPointer<CanvasWidget>> sources; // le fichier, une fois par étape Ouvrir
+        readFailed = false;
+        QPointer<CanvasWidget> own(c);
+        saved.reset();
+        savedCanvas = nullptr;
+        if (files) outOfPlay_ = before;
+        const auto inPlay = qScopeGuard([this] { outOfPlay_.clear(); });
+        openInput = [&] {
+            if (readFailed) return;
             img::Document doc;
             QString why;
             if (!readDocument(item.path, doc, {}, &why)) {
-                if (QFile f(item.path); f.open(QIODevice::ReadOnly) && f.size() > 0) --serial;
-                fail(why);
-                continue;
+                readFailed = true;
+                if (QFile f(item.path); sources.empty() && f.open(QIODevice::ReadOnly) && f.size() > 0) --serial;
+                return fail(why);
             }
             c = addCanvas(openedSession(std::move(doc), item.path));
-        }
-        tabs_->setCurrentIndex(area_->indexOf(c));
-        stepFailed = opened = false;
-        const bool played = st.droplet ? actionsPanel_->playSteps(st.droplet->steps) : actionsPanel_->playAction(st.set, st.action);
+            tabs_->setCurrentIndex(area_->indexOf(c));
+            sources.emplace_back(c);
+            own = c;
+        };
+        if (!c && !ownOpen) openInput();
+        if (c) tabs_->setCurrentIndex(area_->indexOf(c));
+        else if (!readFailed) currentChanged(); // aucun document n'est courant jusqu'à l'étape Ouvrir
+        stepFailed = false;
+        const bool played = !readFailed && (st.droplet ? actionsPanel_->playSteps(st.droplet->steps) : actionsPanel_->playAction(st.set, st.action));
+        const auto closeSources = [&] {
+            for (const QPointer<CanvasWidget>& one : sources)
+                if (one) closeQuietly(one);
+        };
         if (!played && stopped) break;
-        if (stepFailed) { // « Continuer » : le fichier en échec n'est pas enregistré ; un document déjà ouvert garde son onglet
-            if (!item.canvas) closeQuietly(c);
+        if (stepFailed || readFailed) { // « Continuer » : le fichier en échec n'est pas enregistré ; un document déjà ouvert garde son onglet
+            closeSources();
             continue;
         }
         // Priorité sur « Ouvrir » : sans étape Ouvrir, le fichier n'est pas ouvert, ni enregistré (PhotoCraft)
-        if (ownOpen && !opened) {
+        if (ownOpen && sources.empty()) {
+            errors.resize(failures); // les étapes jouées sans document : une seule raison
             fail(tr("l'action n'a pas d'étape « Ouvrir » : le fichier n'est pas ouvert"));
-            closeQuietly(c);
             continue;
+        }
+        // Priorité sur « Enregistrer sous » : une action sans étape d'enregistrement n'écrit rien pour un dossier (PhotoCraft #23111)
+        if (ownSave && !saved && st.source == BatchSettings::Source::Folder) {
+            closeSources();
+            ++done;
+            if (report && errors.size() == failures) report->done << item.path;
+            continue;
+        }
+        if (own && area_->indexOf(own) < 0) own = nullptr; // fermé par l'action, détruit plus tard
+        if (st.destination != BatchSettings::Destination::None) {
+            // Le document de l'étape d'enregistrement, sinon celui sur lequel l'action finit
+            CanvasWidget* const last = currentCanvas();
+            if (saved && (!savedCanvas || last != savedCanvas)) {
+                Session* s = openedSession(std::move(*saved), item.path);
+                if (item.path.isEmpty()) s->setUntitledName(current);
+                c = addCanvas(s);
+                sources.emplace_back(c);
+            } else if (files && isNew(last) && st.destination == BatchSettings::Destination::Folder) {
+                c = last;
+                sources.emplace_back(c);
+            } else if (!own) {
+                fail(tr("l'action a fermé le document avant son enregistrement"));
+                closeSources();
+                continue;
+            }
         }
         if (st.destination == BatchSettings::Destination::SaveAndClose) {
             QString why;
             const QString path = c->session()->path();
             if (path.isEmpty()) fail(tr("le document n'a jamais été enregistré"));
             else if (!writeFile(c, path, false, &why)) fail(why);
-            else closeQuietly(c);
+            else {
+                closeQuietly(c);
+                closeSources();
+            }
         } else if (st.destination == BatchSettings::Destination::Folder) {
             const QString out = outputPath(item, c->session()->title(), number);
             QString why;
@@ -913,14 +986,19 @@ int MainWindow::runBatch(const BatchSettings& st, QStringList* errorsOut, bool i
             else {
                 ++written;
                 made.insert(key, item.path.isEmpty() ? current : item.path);
-                if (!item.path.isEmpty()) closeQuietly(c); // un document jamais enregistré reste ouvert (PhotoCraft)
+                if (!item.path.isEmpty()) { // un document jamais enregistré reste ouvert (PhotoCraft)
+                    closeQuietly(c);
+                    closeSources();
+                }
             }
         }
         ++done;
         if (report && errors.size() == failures) report->done << item.path;
     }
     visit.reset();
+    if (files && currentCanvas()) currentChanged(); // le document de l'utilisateur redevient le courant
     actionsPanel_->skipStep = oldSkip;
+    actionsPanel_->library.clear();
     actionsPanel_->askContinue = oldAsk;
     // Consigner les erreurs dans un fichier
     bool logged = true;

@@ -861,6 +861,15 @@ static void testExif()
     CHECK(j.focal35 == 38 && std::abs(j.focal - 24) < 1e-9);
     // Rien d'EXIF : tout à zéro ; données tronquées : pas de lecture hors du tampon
     CHECK(readCameraInfo(std::vector<uint8_t>{0xFF, 0xD8, 0xFF, 0xD9}).bestFocal() == 0);
+
+    // La densité : les deux sens ou rien, un bloc EXIF relu, le paquet XMP avec son unité (PhotoCraft codecs/resolution.rs)
+    CHECK(exifDensity(densityExif(300)).x == 300 && std::abs(exifDensity(densityExif(149.9912)).y - 149.9912) < 1e-3 && densityExif(0).empty());
+    const auto xmp = [](const char* x, const char* y, const char* unit) {
+        return "<rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\"><rdf:Description xmlns:tiff=\"http://ns.adobe.com/tiff/1.0/\" tiff:XResolution=\"" + std::string(x) +
+               "\" tiff:YResolution=\"" + y + "\" tiff:ResolutionUnit=\"" + unit + "\"/></rdf:RDF>";
+    };
+    CHECK(xmpDensity(xmp("3000000/10000", "150/1", "2")).x == 300 && xmpDensity(xmp("100/1", "100/1", "3")).x == 254);
+    CHECK(!xmpDensity(xmp("300/1", "0/1", "2")) && !xmpDensity(xmp("300/1", "300/1", "1")) && !xmpDensity(""));
     std::vector<uint8_t> cut(t.begin(), t.begin() + 50);
     CHECK(readCameraInfo(cut).focal == 0);
     // Exposition (Fusion HDR Pro) : 1/250 s, f/8, ISO 200 → t × ISO/100 / N² (PhotoCraft)
@@ -1740,6 +1749,38 @@ static void testRasterDpx()
         CHECK(near && decodeCineon(encodeCineon(back, err), again, err) && again.data == back.data);
     }
     CHECK(encodeCineon(make(1, 1, L::Rgba, S::U8, {1, 2, 3, 4}), err).empty());
+    {
+        // Moins de bits que l'image n'en a : le DPX de 10 ou 12 bits et le Cineon le disent, sauf si chaque valeur y tient déjà (PhotoCraft #8793)
+        const std::function<std::vector<std::string>(RasterFormat, int, SampleType, const FlatImage*)> notes = [&](RasterFormat format, int bits, SampleType sample, const FlatImage* back) {
+            FlatImage f;
+            if (back) f = *back;
+            else {
+                f.allocate(3, 1, {ColorMode::Grayscale, sample});
+                for (size_t i = 0; i < 3; ++i) {
+                    const auto set = [&](auto v, auto one) {
+                        const decltype(v) px[] = {v, one};
+                        std::memcpy(f.at(i), px, sizeof px);
+                    };
+                    if (sample == SampleType::U8) set(uint8_t(50 + i), uint8_t(255));
+                    else if (sample == SampleType::U16) set(uint16_t(2001 + 7 * i), uint16_t(65535));
+                    else set(0.3f, 1.f);
+                }
+            }
+            RasterWriteOptions o;
+            o.dpxBits = bits;
+            std::vector<std::string> out;
+            const auto file = encodeRasterFile(format, f, err, &out, o);
+            CHECK(!file.empty());
+            if (back) return out;
+            FlatImage again;
+            CHECK(decodeRasterFile(format, file, again, err) && notes(format, bits, sample, &again).empty());
+            return out;
+        };
+        const auto said = notes(RasterFormat::Dpx, 10, SampleType::U16, nullptr);
+        CHECK(said.size() == 1 && said[0].find("16") != std::string::npos && said[0].find("10") != std::string::npos);
+        CHECK(notes(RasterFormat::Dpx, 12, SampleType::F32, nullptr).size() == 1 && notes(RasterFormat::Cineon, 0, SampleType::U16, nullptr).size() == 1);
+        CHECK(notes(RasterFormat::Dpx, 10, SampleType::U8, nullptr).empty() && notes(RasterFormat::Dpx, 16, SampleType::U16, nullptr).empty() && notes(RasterFormat::Cineon, 0, SampleType::U8, nullptr).empty());
+    }
     std::vector<uint8_t> cut = encodeCineon(make(4, 4, L::Rgb, S::U8, std::vector<uint16_t>(48, 9)), err);
     cut.pop_back();
     RasterImage t;
@@ -27248,6 +27289,64 @@ static void testActionsAtn()
         o = op(save("/tmp/a.jpg"));
         CHECK(o.kind == Op::Kind::Save && o.v[0] == 1 && o.v[2] == 9 && atn::parted(o.text).first == "/tmp/a.jpg");
         for (const char* bad : {"C:\\a.jpg", "/tmp/a.png", "a.jpg", "/tmp/.jpg"}) CHECK(one(save(bad)).values.empty());
+        {
+            // Ouvrir : le chemin seul, sous la classe de CS6 aussi (PhotoCraft #17196) ; un réglage de plus garde l'étape
+            const auto open = [&](const std::string& where, const char* cls = "null") { return item("Opn ", std::move(Descriptor(cls).with("null", path(where)))); };
+            o = op(open("/tmp/a.png"));
+            CHECK(o.kind == Op::Kind::Open && atn::parted(o.text) == std::pair(std::string("/tmp/a.png"), std::string()));
+            CHECK(op(open("/tmp/a.png", "Opn ")).kind == Op::Kind::Open && one(open("C:\\a.png")).values.empty() && one(open("/tmp/a.png", "Autre")).values.empty());
+            CHECK(one(item("Opn ", std::move(object().with("null", path("/tmp/a.png")).with("As  ", Value::str("PNG"))))).values.empty());
+            // et une étape d'Imagine s'écrit ; un format imposé ne se dit pas
+            const auto written = [&](const char* format) {
+                ActionStep s{.command = kActionPhotoshopStep, .label = "Ouvrir"};
+                s.values = {atn::value(Op{.kind = Op::Kind::Open, .text = atn::joined("/tmp/é.png", format)})};
+                atn::Report out, in;
+                const auto bytes = atn::write({ActionSet{.name = "E", .actions = {Action{.name = "A", .steps = {s}}}}}, out);
+                const auto sets = atn::read(bytes, in);
+                CHECK(sets.size() == 1 && sets[0].actions.size() == 1 && sets[0].actions[0].steps.size() == 1 && sets[0].actions[0].steps[0].values == s.values);
+                return std::string_view(reinterpret_cast<const char*>(bytes.data()), bytes.size()).find("Opn ") != std::string_view::npos;
+            };
+            CHECK(written("") && !written("psd"));
+        }
+        {
+            // Exécuter une action : l'étape s'écrit, suit les noms, et un droplet emporte ce qu'elle appelle (PhotoCraft #6772, #6804)
+            const auto call = [](const char* name, const char* set) { return ActionStep{.command = kActionPhotoshopStep, .label = "Exécuter", .values = {atn::value(Op{.kind = Op::Kind::Play, .text = atn::joined(name, set)})}}; };
+            const auto target = [](const ActionStep& s) { return atn::parted(atn::op(s.values)->text); };
+            using Target = std::pair<std::string, std::string>;
+            std::vector<ActionSet> sets{{"Un", {{.name = "A", .steps = {call("B", ""), call("B", "Deux"), call("Z", "")}}, {.name = "B", .steps = {call("C", "Deux")}}}},
+                                        {"Deux", {{.name = "B", .steps = {call("B", "")}}, {.name = "C", .steps = {call("A", "Un")}}}}};
+            CHECK(atn::called(sets, atn::joined("B", ""), "Un") == (atn::ActionPlace{0, 1}) && atn::called(sets, atn::joined("B", ""), "Deux") == (atn::ActionPlace{1, 0}));
+            CHECK(!atn::called(sets, atn::joined("B", ""), "Trois") && atn::called(sets, atn::joined("C", ""), "Un") == (atn::ActionPlace{1, 1}));
+            const auto taken = atn::carried(sets, {0, 0});
+            CHECK(target(taken.action.steps[0]) == Target("B", "Un") && target(taken.action.steps[1]) == Target("B", "Deux") && target(taken.action.steps[2]) == Target("Z", ""));
+            CHECK(taken.library.size() == 2 && taken.library[0].name == "Un" && taken.library[0].actions.size() == 2 && taken.library[1].actions.size() == 2);
+            atn::renameAction(sets, {0, 1}, "Bis");
+            const auto& steps = sets[0].actions[0].steps;
+            CHECK(target(steps[0]) == Target("Bis", "") && target(steps[1]) == Target("B", "Deux") && target(sets[1].actions[0].steps[0]) == Target("B", ""));
+            atn::renameSet(sets, 1, "Deuxième");
+            CHECK(target(steps[1]) == Target("B", "Deuxième") && target(sets[0].actions[1].steps[0]) == Target("C", "Deuxième") && target(sets[1].actions[1].steps[0]) == Target("A", "Un"));
+            atn::Report out, in;
+            const auto bytes = atn::write(sets, out);
+            const auto back = atn::read(bytes, in);
+            CHECK(out.own.empty() && back.size() == 2 && target(back[0].actions[0].steps[0]) == Target("Bis", "") && target(back[0].actions[0].steps[1]) == Target("B", "Deuxième"));
+        }
+        {
+            // Arrêts d'un dégradé donnés dans le désordre : écrits par position, les milieux par rang (PhotoCraft #24795)
+            FillContent f;
+            f.kind = FillContent::Kind::Gradient;
+            f.stops = {{1.f, {0, 0, 1}}, {0.f, {1, 0, 0}}, {0.5f, {0, 1, 0}}};
+            f.midpoints = {0.25f, 0.5f};
+            f.opacity = {{1.f, 0.4f}, {0.f, 1.f}, {0.5f, 0.7f}};
+            const auto back = atn::fill(atn::newFillOp("D", f, {}, false));
+            CHECK(back && back->stops.size() == 3 && back->stops[0].second[0] == 1 && back->stops[1].second[1] == 1 && back->stops[2].second[2] == 1);
+            CHECK(back && back->midpoints.size() == 2 && std::abs(back->midpoints[0] - 0.25f) < 1e-3f);
+            CHECK(back && back->opacity.size() == 3 && std::abs(back->opacity[0].second - 1) < 1e-3f && std::abs(back->opacity[2].second - 0.4f) < 1e-3f);
+            FillContent sorted = f;
+            sorted.stops = {f.stops[1], f.stops[2], f.stops[0]};
+            sorted.opacity = {f.opacity[1], f.opacity[2], f.opacity[0]};
+            psd::Context c;
+            CHECK(psd::versionedBytes(psd::fillToDesc(f, c).second) == psd::versionedBytes(psd::fillToDesc(sorted, c).second));
+        }
         {
             // PDF et GIF, avec les réglages des actions de Photoshop ; un réglage qui changerait le fichier garde l'étape
             const auto as = [&](Descriptor format, const std::string& where, std::optional<Descriptor> table = {}) {
