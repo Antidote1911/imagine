@@ -17484,6 +17484,40 @@ Do you want to continue?</translation>
 <context>
     <name>OptionsBar</name>
     <message>
+        <source>Formes récentes</source>
+        <translation>Recent brushes</translation>
+    </message>
+    <message>
+        <source>Afficher la barre de recherche</source>
+        <translation>Show Search Bar</translation>
+    </message>
+    <message>
+        <source>Afficher les formes récentes</source>
+        <translation>Show Recent Brushes</translation>
+    </message>
+    <message>
+        <source>%1 (%2)</source>
+        <translation>%1 (%2)</translation>
+    </message>
+    <message>
+        <source>Mode de peinture</source>
+        <translation>Painting Mode</translation>
+    </message>
+    <message>
+        <source>Définir l&apos;opacité du trait</source>
+        <translation>Set opacity for stroke</translation>
+    </message>
+    <message>
+        <source>Définir le flux du trait</source>
+        <translation>Set flow rate for stroke</translation>
+    </message>
+    <message>
+        <source>Définir le lissage du trait
+Une valeur plus élevée réduit le tremblement des traits</source>
+        <translation>Set smoothing for stroke
+Use higher values to reduce the shakiness of brush strokes</translation>
+    </message>
+    <message>
         <source>Fermer la comparaison</source>
         <translation>Close Comparison</translation>
     </message>

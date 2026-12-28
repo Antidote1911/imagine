@@ -6179,6 +6179,7 @@ void OptionsBar::refresh()
         }
         {
             const QSignalBlocker b(p.antialias);
+    tools_->noteRecentBrush();
             p.antialias->setCurrentIndex(static_cast<int>(t.antialias));
         }
         for (int i = 0; i < 3; ++i) p.align[i]->setChecked(tools_->textAlign() == i);

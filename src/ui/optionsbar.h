@@ -122,6 +122,7 @@ signals:
     void toolPresetManagerRequested(); // « Gestionnaire des paramètres prédéfinis… » du sélecteur
     void toolPresetCreateRequested();  // « Créer un outil prédéfini »
     void brushPresetChosen(int index); // sélecteur de formes prédéfinies : forme BrushLibrary::at(index)
+    void recentBrushChosen(int index); // sa rangée des formes récentes : ToolState::recentBrushes
     void transformSymmetryRequested();
     void lastSymmetryRequested();
     void pathSymmetryRequested();

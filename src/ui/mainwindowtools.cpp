@@ -180,6 +180,7 @@ void MainWindow::setTool(Tool tool)
     if (tool != tools_.tool) // changer d'outil pose les pixels qui flottent
         for (int i = 0; i < tabs_->count(); ++i)
             if (CanvasWidget* c = canvasAt(i)) c->session()->dropFloating();
+    tools_.noteRecentBrush(); // à la taille où l'outil la laisse
     const bool pathToolChanged = (tools_.tool == Tool::PathSelection) != (tool == Tool::PathSelection);
     tools_.tool = tool;
     tools_.syncShapeStroke();

@@ -1112,6 +1112,20 @@ struct ToolState {
         const auto it = brushRanks.find(t);
         return it == brushRanks.end() ? 0 : it->second;
     }
+    // Formes récentes du sélecteur, la dernière d'abord : une entrée par forme et outil, avec la taille employée ; elles durent
+    // la séance (PhotoCraft #25077)
+    struct RecentBrush {
+        std::string name;
+        int rank = 0;
+        Tool tool = Tool::Brush;
+        float size = 0;
+    };
+    static constexpr size_t kRecentBrushes = 7;
+    std::vector<RecentBrush> recentBrushes;
+    std::vector<RecentBrush> waitingBrushes; // employées pendant que la rangée garde son ordre, la plus ancienne d'abord
+    bool holdRecentBrushes = false;          // le pointeur est sur la rangée
+    void noteRecentBrush();                  // la forme de l'outil actif, à sa taille du moment
+    void releaseRecentBrushes();
     std::string brushPreset() const
     {
         const auto it = brushPresets.find(tool);

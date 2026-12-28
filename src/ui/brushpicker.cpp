@@ -23,6 +23,7 @@
 #include <QPersistentModelIndex>
 #include <QScreen>
 #include <QScopedValueRollback>
+#include <QSettings>
 #include <QSignalBlocker>
 #include <QSpinBox>
 #include <QStackedWidget>
@@ -32,7 +33,9 @@
 #include <QWidgetAction>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <functional>
 #include <utility>
 
 namespace {
@@ -110,6 +113,19 @@ private:
     QToolButton* button_;
     std::optional<QPoint> pointer_;
 };
+
+// La rangée garde son ordre tant que le pointeur est dessus : ses vignettes ne bougent pas sous lui (PhotoCraft #25077)
+class RecentRow final : public QWidget {
+public:
+    using QWidget::QWidget;
+    std::function<void(bool)> hovered;
+
+protected:
+    void enterEvent(QEnterEvent*) override { hovered(true); }
+    void leaveEvent(QEvent*) override { hovered(false); }
+};
+
+constexpr auto kPickerSearch = "brushes/pickerSearch", kPickerRecents = "brushes/pickerRecents";
 
 // QSpinBox rejette d’ordinaire les lettres et les dépassements dès la frappe.
 // Ici le sélecteur examine la saisie entière en quittant le champ.
@@ -326,7 +342,56 @@ QToolButton* OptionsBar::presetButton(QSlider** size, QSlider** hardness)
     gear->setMenu(library);
     grid->addWidget(gear, 0, 4);
     grid->addWidget(search, 4, 0, 1, 5);
-    grid->addWidget(list, 5, 0, 1, 5);
+    // Les dernières formes employées, avec leur taille ; un clic les reprend, et revient à leur outil (PhotoCraft #11884, #25077)
+    auto* recents = new RecentRow;
+    recents->setObjectName(QStringLiteral("brushRecents"));
+    recents->setAccessibleName(tr("Formes récentes"));
+    auto* line = new QHBoxLayout(recents);
+    line->setContentsMargins(0, 0, 0, 0);
+    line->setSpacing(2);
+    std::array<QToolButton*, ToolState::kRecentBrushes> tiles;
+    for (auto*& tile : tiles) {
+        tile = new QToolButton;
+        tile->setObjectName(QStringLiteral("brushRecent"));
+        tile->setAutoRaise(true);
+        tile->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
+        tile->setIconSize(QSize(26, 26));
+        tile->setMinimumWidth(22);
+        tile->setMaximumWidth(44);
+        tile->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+        line->addWidget(tile, 1);
+    }
+    line->addStretch();
+    grid->addWidget(recents, 5, 0, 1, 5);
+    const auto fillRecents = [this, tiles] {
+        const BrushLibrary& lib = BrushLibrary::instance();
+        bool any = false;
+        for (size_t i = 0; i < tiles.size(); ++i) {
+            const auto* r = i < tools_->recentBrushes.size() ? &tools_->recentBrushes[i] : nullptr;
+            const int index = r ? lib.indexOf(r->name, r->rank) : -1;
+            tiles[i]->setVisible(index >= 0);
+            if (index < 0) continue;
+            any = true;
+            tiles[i]->setIcon(lib.thumbnail(index, 120, 30).pixmap(QSize(120, 30), 1).copy(0, 0, 30, 30)); // la pointe seule
+            tiles[i]->setText(QString::number(std::lround(r->size)));
+            tiles[i]->setToolTip(tr("%1 (%2)").arg(QString::fromStdString(r->name), toolName(r->tool)));
+            tiles[i]->setAccessibleName(tiles[i]->toolTip());
+        }
+        return any;
+    };
+    // Une rangée absente à l'ouverture n'apparaît pas sous le pointeur : la liste ne bouge pas pendant un double-clic
+    styleSyncs_.push_back([menu, recents, fillRecents] {
+        if (menu->isVisible() && recents->isVisible()) fillRecents();
+    });
+    recents->hovered = [this, fillRecents](bool on) {
+        if (on) tools_->holdRecentBrushes = true;
+        else {
+            tools_->releaseRecentBrushes();
+            fillRecents();
+        }
+    };
+    connect(menu, &QMenu::aboutToHide, this, [this] { tools_->releaseRecentBrushes(); });
+    grid->addWidget(list, 6, 0, 1, 5);
     // Sans liste pour les outils à forme ronde : Pas, Angle, Arrondi et pilotage de la taille (PhotoCraft #11910, #11931,
     // #12107, #12928) ; le Pinceau de sélection n'a que la taille et la dureté
     auto* compact = new QWidget;
@@ -362,12 +427,30 @@ QToolButton* OptionsBar::presetButton(QSlider** size, QSlider** hardness)
         warning->setVisible(control->currentData().toInt() != int(img::BrushControl::Off)); // pression ou molette (PhotoCraft #18059)
     };
     connect(control, &QComboBox::currentIndexChanged, warning, showWarning);
-    grid->addWidget(compact, 6, 0, 1, 4);
-    connect(library, &QMenu::aboutToShow, list, [this, list, library] {
+    grid->addWidget(compact, 7, 0, 1, 4);
+    connect(library, &QMenu::aboutToShow, list, [this, list, library, search, recents, fillRecents] {
         library->clear();
         BrushesPanel::fillLibraryMenu(*library, list, tools_, this);
+        library->addSeparator();
+        const auto part = [&](const QString& text, const char* name, const char* key, std::function<void(bool)> show) {
+            QAction* a = library->addAction(text);
+            a->setObjectName(QLatin1String(name));
+            a->setCheckable(true);
+            a->setChecked(QSettings().value(QLatin1String(key), true).toBool());
+            connect(a, &QAction::toggled, a, [key, show](bool on) {
+                QSettings().setValue(QLatin1String(key), on);
+                show(on);
+            });
+        };
+        part(tr("Afficher la barre de recherche"), "brushesShowSearch", kPickerSearch, [search](bool on) {
+            search->clear();
+            search->setVisible(on);
+        });
+        part(tr("Afficher les formes récentes"), "brushesShowRecents", kPickerRecents, [recents, fillRecents](bool on) { recents->setVisible(fillRecents() && on); });
     });
-    connect(library, &QMenu::triggered, menu, &QMenu::close);
+    connect(library, &QMenu::triggered, menu, [menu](QAction* a) {
+        if (!a->isCheckable()) menu->close(); // les cases laissent le sélecteur ouvert
+    });
     const auto edit = [this](auto change) {
         return [this, change] {
             if (syncing_) return;
@@ -388,16 +471,9 @@ QToolButton* OptionsBar::presetButton(QSlider** size, QSlider** hardness)
     menu->addAction(action);
     // Le bord droit l'élargit, le bord bas l'agrandit ; la taille est retenue (#26408)
     auto* resizer = new PopupResizer(menu, action, popup, QStringLiteral("brushes/pickerSize"), QSize(278, 358), QSize(200, 220));
-    connect(menu, &QMenu::aboutToShow, list, [=, this] {
+    // Ce qu'Échap rend : l'outil tel qu'il est maintenant
+    const auto remember = [this, menu, list] {
         const Tool t = tools_->tool;
-        const bool small = t == Tool::Healing || t == Tool::SpotHealing || t == Tool::QuickSelection || t == Tool::BackgroundEraser || t == Tool::ColorReplacement;
-        const bool full = !small && t != Tool::SelectionBrush;
-        list->setVisible(full);
-        gear->setVisible(full);
-        tip->setVisible(full); // les outils à forme ronde ont leurs champs Angle et Arrondi
-        search->setVisible(full);
-        search->clear();
-        compact->setVisible(small);
         const auto initial = tools_->brushPreset();
         const int rank = tools_->brushPresetRank(t);
         markBrushPreset(list, initial, rank);
@@ -414,6 +490,20 @@ QToolButton* OptionsBar::presetButton(QSlider** size, QSlider** hardness)
             refresh();
             emit changed();
         };
+    };
+    connect(menu, &QMenu::aboutToShow, list, [=, this] {
+        const Tool t = tools_->tool;
+        const bool small = t == Tool::Healing || t == Tool::SpotHealing || t == Tool::QuickSelection || t == Tool::BackgroundEraser || t == Tool::ColorReplacement;
+        const bool full = !small && t != Tool::SelectionBrush;
+        list->setVisible(full);
+        gear->setVisible(full);
+        tip->setVisible(full); // les outils à forme ronde ont leurs champs Angle et Arrondi
+        search->setVisible(full && QSettings().value(QLatin1String(kPickerSearch), true).toBool());
+        search->clear();
+        tools_->noteRecentBrush();
+        recents->setVisible(full && fillRecents() && QSettings().value(QLatin1String(kPickerRecents), true).toBool());
+        compact->setVisible(small);
+        remember();
         const QScopedValueRollback<bool> hold(syncing_, true);
         const img::BrushSettings& b = tools_->activeBrush();
         spacing->setValue(static_cast<int>(std::lround(b.spacing * 100)));
@@ -435,6 +525,15 @@ QToolButton* OptionsBar::presetButton(QSlider** size, QSlider** hardness)
         const QVariant index = item->data(0, Qt::UserRole);
         if (index.isValid()) emit brushPresetChosen(index.toInt());
     });
+    for (size_t i = 0; i < tiles.size(); ++i)
+        connect(tiles[i], &QToolButton::clicked, this, [this, menu, remember, i] {
+            const Tool before = tools_->tool;
+            const QPoint at = menu->pos();
+            emit recentBrushChosen(static_cast<int>(i));
+            if (tools_->tool == before) return remember(); // Échap garde la forme récente choisie
+            menu->close();
+            QTimer::singleShot(0, this, [this, at] { popupBrushPreset(at - QPoint(8, 0)); }); // le sélecteur du nouvel outil, à la même place
+        });
     connect(list, &QTreeWidget::itemDoubleClicked, menu, [menu](QTreeWidgetItem* item) {
         if (item->data(0, Qt::UserRole).isValid()) menu->close();
     });

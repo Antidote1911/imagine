@@ -1344,6 +1344,21 @@ void MainWindow::createDocks()
         brushChanged();
     });
     connect(optionsBar_, &OptionsBar::symmetryRequested, this, [this](int mode) { chooseSymmetry(mode); });
+    // Une forme récente revient avec sa taille et son outil (PhotoCraft #25077)
+    connect(optionsBar_, &OptionsBar::recentBrushChosen, this, [this](int i) {
+        if (i < 0 || i >= static_cast<int>(tools_.recentBrushes.size())) return;
+        const ToolState::RecentBrush recent = tools_.recentBrushes[static_cast<size_t>(i)];
+        const int index = BrushLibrary::instance().indexOf(recent.name, recent.rank);
+        if (index < 0) return;
+        if (tools_.tool != recent.tool) setTool(recent.tool);
+        if (tools_.tool != recent.tool) return;
+        const img::BrushPreset preset = *BrushLibrary::instance().at(index);
+        tools_.pickBrushPreset(preset, recent.rank);
+        tools_.activeBrush().resizeWithDual(recent.size);
+        if (preset.foreground) colorsChanged();
+        else optionsBar_->refresh();
+        brushChanged();
+    });
     connect(optionsBar_, &OptionsBar::lastSymmetryRequested, this, &MainWindow::restoreLastSymmetry);
     connect(optionsBar_, &OptionsBar::pathSymmetryRequested, this, [this] { pathAction(PathsPanel::Action::Symmetry, false); });
     connect(optionsBar_, &OptionsBar::transformSymmetryRequested, this, &MainWindow::transformSymmetry);

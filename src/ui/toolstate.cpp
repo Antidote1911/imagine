@@ -20,6 +20,7 @@
 #include <QSettings>
 
 #include <algorithm>
+#include <utility>
 #include <array>
 #include <limits>
 
@@ -242,6 +243,26 @@ void ToolState::setPairColors(ColorPair pair, const Colors& colors)
     }
     foreground = colors[0];
     background = colors[1];
+}
+
+void ToolState::noteRecentBrush()
+{
+    if (!hasBrushPreset() || brushPreset().empty()) return;
+    const RecentBrush now{brushPreset(), brushPresetRank(tool), tool, activeBrush().size};
+    auto& list = holdRecentBrushes ? waitingBrushes : recentBrushes;
+    std::erase_if(list, [&](const RecentBrush& r) { return r.tool == now.tool && r.name == now.name && r.rank == now.rank; });
+    list.insert(holdRecentBrushes ? list.end() : list.begin(), now);
+    if (!holdRecentBrushes && list.size() > kRecentBrushes) list.resize(kRecentBrushes);
+}
+
+void ToolState::releaseRecentBrushes()
+{
+    holdRecentBrushes = false;
+    for (const RecentBrush& r : std::exchange(waitingBrushes, {})) {
+        std::erase_if(recentBrushes, [&](const RecentBrush& o) { return r.tool == o.tool && r.name == o.name && r.rank == o.rank; });
+        recentBrushes.insert(recentBrushes.begin(), r);
+    }
+    if (recentBrushes.size() > kRecentBrushes) recentBrushes.resize(kRecentBrushes);
 }
 
 std::optional<ToolState::PickedValues> ToolState::PickedValues::of(const ColorPickerDialog& picker)

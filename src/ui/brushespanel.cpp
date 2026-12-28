@@ -290,6 +290,15 @@ BrushesPanel::BrushesPanel(ToolState* tools, QWidget* parent) : QWidget(parent),
             tools_->brushRanks[tool] = next->rank;
             ++it;
         }
+        // Les formes récentes suivent aussi ; celles qui sont parties quittent la rangée (PhotoCraft #25077)
+        for (auto* recents : {&tools_->recentBrushes, &tools_->waitingBrushes})
+            std::erase_if(*recents, [&](ToolState::RecentBrush& r) {
+                const auto next = now({r.name, r.rank});
+                if (!next) return true;
+                r.name = next->name;
+                r.rank = next->rank;
+                return false;
+            });
     });
     connect(&BrushLibrary::instance(), &BrushLibrary::changed, list_, [this] {
         fillBrushPresetList(list_, 120, 30, true);
