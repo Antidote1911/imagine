@@ -260,6 +260,38 @@ private slots:
         QCOMPARE(erased(img::ColorMode::Lab, {{128, 128, 128, 0}, {138, 128, 128, 0}, {139, 128, 128, 0}, {128, 134, 122, 0}, {128, 132, 124, 0}}, 10), QStringLiteral("11001"));
     }
 
+    // Crayon en 32 bits : disques mesurés, plus petits de 2,5 pixels de rayon ; 8 et 16 bits et les autres tailles inchangés (PhotoCraft #17560)
+    void floatPencilTip()
+    {
+        const auto box = [](img::ColorMode mode, img::SampleType sample, float size) {
+            img::Document doc(100, 100);
+            doc.color.format = {mode, sample};
+            doc.addLayer("Image");
+            doc.layer(0).pixels.setColor(std::make_shared<const img::DocumentColor>(doc.color));
+            img::BrushSettings b;
+            b.size = size;
+            b.hardness = 1;
+            b.aliased = true;
+            b.pressureSize = false;
+            {
+                img::BrushStroke s(doc.layer(0), b, img::Rgba8{0, 0, 0, 255}, false, {0, 0, 100, 100});
+                s.begin(49.4f, 49.4f, 1);
+            }
+            QRect out;
+            for (int y = 0; y < 100; ++y)
+                for (int x = 0; x < 100; ++x)
+                    if (doc.layer(0).pixels.pixel(x, y).a) out |= QRect(x, y, 1, 1);
+            return out;
+        };
+        using enum img::ColorMode;
+        for (const auto mode : {Rgb, Grayscale}) {
+            const std::pair<float, QRect> measured[] = {{1, {49, 49, 1, 1}}, {2, {}}, {3, {49, 49, 1, 1}}, {4, {}}, {9, {47, 47, 5, 5}}, {13, {45, 45, 9, 9}}, {21, {41, 41, 17, 17}}, {50, {27, 27, 44, 44}}};
+            for (const auto& [size, want] : measured) QCOMPARE(box(mode, img::SampleType::F32, size), want);
+            QCOMPARE(box(mode, img::SampleType::F32, 11), QRect(44, 44, 11, 11));
+            QCOMPARE(box(mode, img::SampleType::U16, 9), QRect(45, 45, 9, 9));
+        }
+    }
+
     // Sélecteur de dégradé de l'outil : roue dentée, bouton Nouveau et cinq vues gardées (PhotoCraft #18646)
     void gradientPickerGear()
     {
