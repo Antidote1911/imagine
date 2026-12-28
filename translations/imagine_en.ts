@@ -17019,16 +17019,6 @@ Do you want to continue?</translation>
         <source>Un fichier nommé « %1 » existe déjà. Voulez-vous le remplacer ?</source>
         <translation>A file named “%1” already exists. Do you want to replace it?</translation>
     </message>
-</context>
-<context>
-    <name>MatchFontDialog</name>
-    <message>
-        <source>Correspondance de police</source>
-        <translation>Match Font</translation>
-    </message>
-    <message>
-    </message>
-    <message>
     <message>
         <source>Impossible de lire l&apos;image « %1 ».</source>
         <translation>Could not read the image “%1”.</translation>
