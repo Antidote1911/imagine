@@ -5720,6 +5720,10 @@ private slots:
 
     // Le même aperçu en 16 et 32 bits, CMJN et Lab, et pour ce qui n'est pas les pixels du calque : Dispersion, calques de
     // filtre et filtres dynamiques. L'image du geste ressemble à celle du repos, et celle du repos est celle d'OK
+private:
+    std::unique_ptr<MainWindow> previewWindow_; // de livePreviewTargets
+    int previewRows_ = 0;
+private slots:
     void livePreviewTargets_data()
     {
         QTest::addColumn<QString>("format");
@@ -5730,7 +5734,9 @@ private slots:
         QTest::addColumn<bool>("partial"); // une partie se calcule seule
         const QString gaussian = QStringLiteral("filter.blur.gaussianBlur"), displace = QStringLiteral("filter.distort.displace");
         const QString layer = QStringLiteral("layer.newFilterLayer.blur.gaussianBlur");
-        const auto row = [](const char* name, const char* format, const char* before, const QString& command, int field, double value, bool partial = true) {
+        previewRows_ = 0;
+        const auto row = [this](const char* name, const char* format, const char* before, const QString& command, int field, double value, bool partial = true) {
+            ++previewRows_;
             QTest::newRow(name) << QString::fromLatin1(format) << QString::fromLatin1(before) << command << field << value << partial;
         };
         row("16 bits", "bits16", "", gaussian, 0, 14);
@@ -5779,11 +5785,19 @@ private slots:
         QFETCH(bool, partial);
         QSettings().clear();
         const auto clean = qScopeGuard([] { QSettings().clear(); });
-        MainWindow w;
+        // Une seule fenêtre pour tous les cas : la construire prenait le tiers du temps
+        if (!previewWindow_) previewWindow_ = std::make_unique<MainWindow>();
+        MainWindow& w = *previewWindow_;
+        const auto close = qScopeGuard([&] {
+            for (int i = 0; CanvasWidget* open = w.canvasAt(i); ++i) open->session()->setUnsaved(false);
+            w.command(QStringLiteral("file.closeAll"))->trigger();
+            if (--previewRows_ <= 0) previewWindow_.reset();
+        });
         w.show();
         QVERIFY(QTest::qWaitForWindowExposed(&w));
-        constexpr int W = 2000, H = 1500;
+        constexpr int W = 1200, H = 900;
         auto* canvas = w.newDocument(W, H, true);
+        canvas->zoomTo(1.0 / 3, {0, 0}); // réduite, une partie se calcule d'abord, comme sur une grande image
         Session* s = canvas->session();
         if (!format.isEmpty()) {
             w.command(QStringLiteral("image.mode.") + format)->trigger();
@@ -5865,7 +5879,7 @@ private slots:
                 QStringLiteral("Test"));
             s->setActiveLayer(under);
         }
-        if (before.contains(QStringLiteral("selection"))) s->combineSelection(img::Mask::rect(W, H, {251, 233, 1400, 1001}), img::Mask::Op::Replace, QStringLiteral("Rectangle"));
+        if (before.contains(QStringLiteral("selection"))) s->combineSelection(img::Mask::rect(W, H, {251, 233, 840, 601}), img::Mask::Op::Replace, QStringLiteral("Rectangle"));
 
         // Un filtre déjà là, à modifier : suivi d'un autre dans l'objet, ou fondu
         QString opens = command;
