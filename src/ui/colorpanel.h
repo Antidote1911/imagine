@@ -61,8 +61,13 @@ public:
 
     void fillPanelMenu(QMenu& menu) { fillMenu(menu, false); } // lignes du menu du panneau
 
+    // Un glisser, une saisie ou un clic : les couleurs d'un même geste ne font qu'une étape d'historique
+    void beginDrag() { ++gesture_, held_ = true; }
+    void endDrag() { held_ = false; }
+
 signals:
     void changed();
+    void foregroundPicked(int gesture); // après changed() : une couleur de premier plan choisie ici
 
 protected:
     void contextMenuEvent(QContextMenuEvent*) override;
@@ -84,6 +89,9 @@ private:
     Mode mode_ = HueCube;
     Ramp ramp_ = RgbSpectrum;
     bool webRamp_ = false, background_ = false, alphaTarget_ = false, syncing_ = false;
+    bool held_ = false;
+    int gesture_ = 0;
+    void picked(bool background);
     std::shared_ptr<const img::CmykSpace> space_;
     std::map<int, std::array<float, 4>> kept_[2]; // dernières valeurs par modèle, pour chaque couleur
     QWidget* body_ = nullptr;                     // vue du mode

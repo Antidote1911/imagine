@@ -11821,6 +11821,42 @@ void Session::setShapeFill(int i, std::optional<img::FillContent> fill)
     commit(tr("Modifier le calque de forme"));
 }
 
+Session::Recolor Session::recolorLayers(const std::vector<int>& texts, const std::vector<int>& shapes, const img::ToolColor& color, bool join)
+{
+    if (isTransforming()) return Recolor::None;
+    if (std::ranges::any_of(texts, [this](int i) { return (doc_.layer(i).allLocks() & img::LockAll) != 0; })) return Recolor::Locked;
+    const std::array<float, 3> ink = img::codedRgb(color);
+    bool text = false, shape = false;
+    for (const int i : texts) {
+        if (!doc_.layer(i).text) continue;
+        img::TextContent t = *doc_.layer(i).text;
+        t.restyle(0, t.text.size(), [&](img::CharStyle& c) {
+            c.color = ink;
+            c.inks.reset(); // des encres d'un fichier ne valent plus
+        });
+        if (docText(t, doc_.layer(i).text.get()) == *doc_.layer(i).text) continue;
+        setLayerText(i, t);
+        text = true;
+    }
+    for (const int i : shapes) {
+        img::Layer& l = doc_.layer(i);
+        if (!l.shape || !l.fill || l.pixelsLocked()) continue;
+        img::FillContent f = *l.fill;
+        f.kind = img::FillContent::Kind::Solid;
+        f.color = img::codedRgb(docColor(color));
+        if (l.fillOpacity != 0 && img::encodeFill(f) == img::encodeFill(*l.fill)) continue;
+        if (l.fillOpacity == 0) l.fillOpacity = 255; // sans fond : la couleur lui en donne un
+        l.fill = std::make_shared<const img::FillContent>(std::move(f));
+        shape = true;
+    }
+    if (!text && !shape) return Recolor::None;
+    if (shape) emit pixelsChanged(docRect());
+    emit layersChanged();
+    if (join) amendLast();
+    else commit(text ? tr("Modifier le calque de texte") : tr("Modifier le calque de forme"));
+    return Recolor::Done;
+}
+
 void Session::setFrameStroke(int i, std::optional<img::ShapeStroke> stroke)
 {
     // Barre des tâches du cadre : le contour du cadre choisi seul, pas les options de l'outil Cadre (PhotoCraft #19676)

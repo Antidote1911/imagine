@@ -22399,6 +22399,10 @@ Do you want to continue?</translation>
 <context>
     <name>PropertiesPanel</name>
     <message>
+        <source>Impossible de modifier le texte : le calque est verrouillé.</source>
+        <translation>Cannot edit the text: the layer is locked.</translation>
+    </message>
+    <message>
         <source>Personnalisé…</source>
         <translation>Custom…</translation>
     </message>

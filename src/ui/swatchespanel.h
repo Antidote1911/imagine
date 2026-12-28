@@ -83,6 +83,7 @@ public:
 
 signals:
     void changed();             // une couleur de l'outil a changé
+    void foregroundPicked();   // après changed() : un clic sur une nuance, qui recolore ce qui est sélectionné
     void message(const QString&); // remarques d'un import ou d'un export
 
 private:

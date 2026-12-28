@@ -1108,6 +1108,10 @@ public:
     // Couleur de fond d'un calque de forme (barre d'options, double-clic sur la vignette)
     void setShapeColor(int i, const img::ToolColor& color);
     void setShapeFill(int layer, std::optional<img::FillContent> fill); // rien : aucune couleur
+    // La même couleur (celle d'un outil) à ces textes entiers et au fond de ces formes, en une seule étape, ou dans la dernière si
+    // join ; un texte à Tout verrouiller refuse l'ensemble, une forme verrouillée reste (PhotoCraft #5568, #9238)
+    enum class Recolor { None, Done, Locked };
+    Recolor recolorLayers(const std::vector<int>& texts, const std::vector<int>& shapes, const img::ToolColor& color, bool join = false);
     // Calque › Masque vectoriel : 0 Tout faire apparaître, 1 Tout masquer, 2 Tracé sélectionné
     bool addVectorMask(int kind);
     void deleteVectorMask();

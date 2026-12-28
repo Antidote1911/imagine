@@ -92,6 +92,10 @@ void ColorWell::mousePressEvent(QMouseEvent* e)
         if (picker.exec() != QDialog::Accepted) return;
         target = picker.color();
         tools_->picks[fg ? 0 : 1] = ToolState::PickedValues::of(picker);
+        update();
+        emit changed();
+        if (fg) emit foregroundPicked();
+        return;
     } else {
         return;
     }

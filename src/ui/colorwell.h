@@ -28,6 +28,7 @@ public:
 
 signals:
     void changed();
+    void foregroundPicked(); // la couleur de premier plan vient du Sélecteur de couleurs
     void editRequested(bool background);
 
 protected:

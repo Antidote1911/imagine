@@ -804,10 +804,11 @@ void SwatchesPanel::use(Pick p, bool background)
     auto& pick = tools_->picks[background ? 1 : 0];
     pick.reset();
     using Model = img::SwatchColor::Model;
-    if (const img::SwatchColor& c = *e.colorOf(); e.paint != img::SwatchPaint::Color) return void(emit changed()); // une teinte n'est pas cette couleur
+    if (const img::SwatchColor& c = *e.colorOf(); e.paint != img::SwatchPaint::Color) {} // une teinte n'est pas cette couleur
     else if (c.model == Model::Cmyk) pick = ToolState::PickedValues{shown, img::ColorMode::Cmyk, c.v};
     else if (c.model == Model::Lab) pick = ToolState::PickedValues{shown, img::ColorMode::Lab, {c.v[0] / 100, (c.v[1] + 128) / 255, (c.v[2] + 128) / 255}};
     emit changed();
+    if (!background) emit foregroundPicked();
 }
 
 void SwatchesPanel::choose(Pick p)

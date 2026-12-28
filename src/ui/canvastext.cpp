@@ -1329,11 +1329,11 @@ void CanvasWidget::applyTextOptions(const QString& label)
         return;
     }
     // Sans saisie en cours : aux calques de texte choisis, comme dans Photoshop
-    applyLayerTextOptions(*tools_, *session_, label);
+    if (!applyLayerTextOptions(*tools_, *session_, label)) emit message(tr("Impossible de modifier le texte : le calque est verrouillé."));
     showTextOptions();
 }
 
-void applyLayerTextOptions(const ToolState& tools, Session& session, const QString& label)
+bool applyLayerTextOptions(const ToolState& tools, Session& session, const QString& label)
 {
     const img::Document& doc = session.doc();
     std::vector<std::pair<int, img::TextContent>> changed;
@@ -1341,12 +1341,14 @@ void applyLayerTextOptions(const ToolState& tools, Session& session, const QStri
         if (!doc.layer(i).text || (i != doc.activeOrNone() && !doc.isSelected(i))) continue;
         img::TextContent t = *doc.layer(i).text;
         tools.applyTextChange(t, 0, t.text.size());
-        if (tools.resetText && (t.size < 0.1f || t.size > 1296)) return; // refusé, comme dans PhotoCraft
+        if (tools.resetText && (t.size < 0.1f || t.size > 1296)) return true; // refusé, comme dans PhotoCraft
         if (t != *doc.layer(i).text) changed.emplace_back(i, std::move(t));
     }
-    if (changed.empty()) return;
+    if (std::ranges::any_of(changed, [&](const auto& c) { return (doc.layer(c.first).allLocks() & img::LockAll) != 0; })) return false;
+    if (changed.empty()) return true;
     for (const auto& [i, t] : changed) session.setLayerText(i, t);
     session.commitText(label.isEmpty() ? CanvasWidget::tr("Modifier le calque de texte") : label);
+    return true;
 }
 
 void CanvasWidget::editText(const std::function<void(img::TextContent&, size_t, size_t)>& change)

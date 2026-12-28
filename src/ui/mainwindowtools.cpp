@@ -1058,6 +1058,35 @@ void MainWindow::colorsChanged()
     if (gradientsPanel_) gradientsPanel_->setColors(tools_.foreground, tools_.background);
 }
 
+// La couleur de premier plan vient d'être choisie dans le panneau Couleur, le Nuancier ou le Sélecteur : elle va aussi aux calques
+// sélectionnés, aux textes avec un outil Texte, au fond des formes avec un outil de forme ou de tracé ; une nuance, aux deux quel que
+// soit l'outil (PhotoCraft #364, #5568, #9238)
+void MainWindow::recolorSelected(bool anyTool, int gesture)
+{
+    Session* s = idleSession();
+    CanvasWidget* c = currentCanvas();
+    if (!s || !c || c->session() != s || c->isEditingText() || s->grayTarget() || s->allInks()) return;
+    const Tool t = tools_.tool;
+    const bool texts = anyTool || t == Tool::Type || t == Tool::VerticalType;
+    const bool shapes = anyTool || ToolState::shapeTool(t) || ToolState::pathTool(t);
+    std::vector<int> textLayers, shapeLayers;
+    for (const int i : s->doc().hasActive() ? s->doc().selectedLayers() : std::vector<int>()) {
+        if (texts && s->doc().layer(i).text) textLayers.push_back(i);
+        if (shapes && s->doc().layer(i).shape) shapeLayers.push_back(i);
+    }
+    if (textLayers.empty() && shapeLayers.empty()) return;
+    const auto last = [s] { return s->history().stateId(s->history().index()); };
+    const bool join = gesture && recolored_.gesture == gesture && recolored_.session == s && recolored_.state == last() && !s->history().canRedo();
+    switch (s->recolorLayers(textLayers, shapeLayers, toToolColor(tools_.foreground), join)) {
+    case Session::Recolor::Done:
+        recolored_ = {s, last(), gesture};
+        syncTextOptions();
+        break;
+    case Session::Recolor::Locked: statusBar()->showMessage(tr("Impossible de modifier le texte : le calque est verrouillé."), 5000); break;
+    case Session::Recolor::None: break;
+    }
+}
+
 // « Dernière symétrie utilisée » : celle que « Désactiver la symétrie » a retirée, où elle était (PhotoCraft #17379)
 void MainWindow::restoreLastSymmetry()
 {

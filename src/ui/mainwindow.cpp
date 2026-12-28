@@ -508,6 +508,7 @@ void MainWindow::createBars()
     connect(toolBox_, &ToolBox::toolClicked, this, &MainWindow::toolClicked);
     connect(toolBox_, &ToolBox::customizeRequested, this, [this] { commands_[QStringLiteral("edit.toolbar")]->trigger(); });
     connect(toolBox_->colorWell(), &ColorWell::changed, this, &MainWindow::colorsChanged);
+    connect(toolBox_->colorWell(), &ColorWell::foregroundPicked, this, [this] { recolorSelected(false); });
     connect(toolBox_->quickMaskButton(), &QToolButton::clicked, this, [this] {
         if (removeHolds()) return toolBox_->quickMaskButton()->setChecked(false);
         commands_[QStringLiteral("select.editInQuickMaskMode")]->trigger();
@@ -1035,6 +1036,9 @@ void MainWindow::createBars()
         fillWith(false);
     });
     key("Ctrl+Backspace", [this] { fillWith(true); });
+    // Avec Maj : en conservant les zones transparentes (PhotoCraft #249)
+    key("Alt+Shift+Backspace", [this] { fillWith(false, true); });
+    key("Ctrl+Shift+Backspace", [this] { fillWith(true, true); });
     // Remplir avec l'historique (edit.fillHistory de PhotoCraft) : la source de la Forme d'historique
     key("Ctrl+Alt+Backspace", [this] {
         Session* s = currentSession();
@@ -1822,7 +1826,9 @@ void MainWindow::createDocks()
     createIconStrips();
 
     connect(colorPanel_, &ColorPanel::changed, this, &MainWindow::colorsChanged);
+    connect(colorPanel_, &ColorPanel::foregroundPicked, this, [this](int gesture) { recolorSelected(false, gesture); });
     connect(swatches, &SwatchesPanel::changed, this, &MainWindow::colorsChanged);
+    connect(swatches, &SwatchesPanel::foregroundPicked, this, [this] { recolorSelected(true); });
     connect(swatches, &SwatchesPanel::message, this, [this](const QString& text) { statusBar()->showMessage(text, 8000); });
 }
 

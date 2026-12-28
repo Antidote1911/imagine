@@ -434,6 +434,7 @@ private:
     void placeStatusBars(); // une barre d'état dans chaque cadre d'une mosaïque (PhotoCraft #28304)
     void setZoomText(CanvasWidget* canvas, const QString& typed);
     void colorsChanged();
+    void recolorSelected(bool anyTool, int gesture = 0); // gesture : les couleurs d'un même geste ne font qu'une étape (0 : aucun)
     void syncColorPair();
     void setTextAntialias(img::TextContent::AntiAlias aa);
     void applyTextOptions(const QString& label = {}); // les réglages choisis (ToolState::text), au texte ciblé
@@ -700,7 +701,7 @@ private:
     void rulerChanged(); // valeurs de la Règle du document actif dans la barre d'options
     bool settleTransforms(CanvasWidget* except = nullptr); // valide les transformations en cours
     void transformStateChanged();
-    void fillWith(bool background);
+    void fillWith(bool background, bool preserve = false);
     // tool : un appui d'outil, qui propose aussi de pixelliser une forme ou un remplissage
     bool canPaint(Session* s, bool edits = false, bool tool = false); // edits : Couper, Effacer, Remplir et Contour, que seul l'œil du calque retient
     bool rasterizeForPuppet(Session& s); // Déformation de la marionnette sur un texte
@@ -768,6 +769,11 @@ private:
     int symmetryShown_ = -1; // le mode de symétrie que montre la barre d'options, ou -1
     Tool lastPaintTool_ = Tool::Brush;
     QColor textForeground_ = tools_.foreground; // au dernier colorsChanged
+    struct Recolored { // la dernière étape de recolorSelected
+        const Session* session = nullptr;
+        uint64_t state = 0;
+        int gesture = 0;
+    } recolored_;
     ads::CDockManager* dm_ = nullptr;
     QStackedWidget* pages_ = nullptr; // espace de travail et écran d'accueil
     HomeScreen* home_ = nullptr;

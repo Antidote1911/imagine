@@ -53,7 +53,7 @@ public:
     std::function<QColor(double)> color;
     std::function<double()> position;
     std::function<void(double, bool)> moved; // valeur, Maj tenue
-    std::function<void()> released;
+    std::function<void()> pressed, released;
     ChannelTrack()
     {
         setFixedHeight(18);
@@ -76,7 +76,9 @@ protected:
     }
     void mousePressEvent(QMouseEvent* e) override
     {
-        if (e->button() == Qt::LeftButton) pick(e);
+        if (e->button() != Qt::LeftButton) return;
+        pressed();
+        pick(e);
     }
     void mouseMoveEvent(QMouseEvent* e) override
     {
@@ -142,10 +144,15 @@ protected:
         if (e->button() != Qt::LeftButton) return;
         const QPoint pos = e->position().toPoint();
         part_ = strip().adjusted(-3, 0, 3, 0).contains(pos) ? 2 : field().contains(pos) ? 1 : 0;
+        panel_->beginDrag();
         pick(e->position());
     }
     void mouseMoveEvent(QMouseEvent* e) override { pick(e->position()); }
-    void mouseReleaseEvent(QMouseEvent*) override { part_ = 0; }
+    void mouseReleaseEvent(QMouseEvent*) override
+    {
+        part_ = 0;
+        panel_->endDrag();
+    }
 
 private:
     static QColor hsb(double h, double s, double b)
@@ -251,10 +258,15 @@ protected:
         const QPointF d = e->position() - center();
         const double r = std::hypot(d.x(), d.y());
         part_ = r > outer() + 4 ? 0 : r >= inner() - 2 ? 2 : 1;
+        panel_->beginDrag();
         pick(e);
     }
     void mouseMoveEvent(QMouseEvent* e) override { pick(e); }
-    void mouseReleaseEvent(QMouseEvent*) override { part_ = 0; }
+    void mouseReleaseEvent(QMouseEvent*) override
+    {
+        part_ = 0;
+        panel_->endDrag();
+    }
 
 private:
     static double hue(QPointF d)
@@ -328,6 +340,7 @@ protected:
         if (e->button() != Qt::LeftButton) return;
         if (e->modifiers() & Qt::ShiftModifier) return panel_->setRamp((panel_->ramp() + 1) % ColorPanel::RampCount);
         ends_ = {panel_->tools_->foreground, panel_->tools_->background};
+        panel_->beginDrag();
         drag_ = true;
         pick(e);
     }
@@ -338,6 +351,7 @@ protected:
     void mouseReleaseEvent(QMouseEvent*) override
     {
         drag_ = false;
+        panel_->endDrag();
         refresh();
     }
 
@@ -378,6 +392,7 @@ ColorPanel::ColorPanel(ToolState* tools, QWidget* parent) : QWidget(parent), too
         refresh();
         emit changed();
     });
+    connect(well_, &ColorWell::foregroundPicked, this, [this] { emit foregroundPicked(++gesture_); });
     left->addWidget(well_);
     // Alertes : une icône, puis la couleur la plus proche qui passe ; un clic la prend
     const auto warning = [&](const char* name, const QString& tip, auto nearest) {
@@ -480,7 +495,14 @@ void ColorPanel::setColor(const QColor& c, bool other)
     (background ? tools_->background : tools_->foreground) = c;
     tools_->picks[background ? 1 : 0].reset();
     refresh();
+    picked(background);
+}
+
+void ColorPanel::picked(bool background)
+{
+    if (!held_) ++gesture_;
     emit changed();
+    if (!background) emit foregroundPicked(gesture_);
 }
 
 ColorPanel::Model ColorPanel::modelOf(Mode m)
@@ -557,7 +579,7 @@ void ColorPanel::setValues(Model m, const std::array<float, 4>& v)
     if (m == Cmyk) pick = ToolState::PickedValues{c, img::ColorMode::Cmyk, {v[0] / 100, v[1] / 100, v[2] / 100, v[3] / 100}};
     if (m == Lab) pick = ToolState::PickedValues{c, img::ColorMode::Lab, {v[0] / 100, (v[1] + 128) / 255, (v[2] + 128) / 255}};
     refresh();
-    emit changed();
+    picked(background_);
 }
 
 void ColorPanel::setChannel(int channel, double value, const std::array<float, 4>* anchor)
@@ -722,7 +744,11 @@ void ColorPanel::rebuild()
                 if (!together) anchor->reset();
                 setChannel(i, c.min + t * (c.max - c.min), *anchor ? &**anchor : nullptr);
             };
-            track->released = [anchor] { anchor->reset(); };
+            track->pressed = [this] { beginDrag(); };
+            track->released = [this, anchor] {
+                anchor->reset();
+                endDrag();
+            };
             grid->addWidget(track, i, 1);
             auto* s = spin(i, c);
             if (m == WebSliders) s->setSingleStep(51);

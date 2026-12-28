@@ -27,6 +27,130 @@ class UiTest403ObjetsB : public UiTests {
     }
 
 private slots:
+    // Une nuance va aux textes et aux formes sélectionnés quel que soit l'outil ; le panneau Couleur, selon l'outil
+    // (PhotoCraft #364, #5568, #9238)
+    void pickedColorGoesToLayers()
+    {
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        Session* s = w.newDocument(300, 200, true)->session();
+        const int text = addText(s, "Bonjour");
+        auto* colors = w.findChild<ColorPanel*>(); // un panneau derrière un autre n'est plus un enfant de la fenêtre
+        for (const SearchEntry& e : w.searchEntries()) // le Nuancier passe devant
+            if (e.title == QStringLiteral("Nuancier") && e.where.startsWith(QStringLiteral("Fenêtre"))) e.run();
+        const int shape = s->newShapeLayer(img::rectShape(100, 100, 80, 60), {0, 255, 0, 255}, QStringLiteral("Rectangle"));
+        auto* swatches = w.findChild<SwatchesPanel*>();
+        QVERIFY(swatches && colors);
+        auto* grid = swatches->findChild<QWidget*>(QStringLiteral("swatchGrid"));
+        QVERIFY(grid);
+        const QColor first = SwatchStore::display(SwatchStore::instance().groups().front().entries.front());
+        w.tools().foreground = QColor(1, 2, 3);
+        w.setTool(Tool::Brush);
+        s->setLayerSelection({text, shape}, shape);
+        int at = s->history().index();
+        const QPoint swatch(4 + 9, 4 + 22 + 9);
+        QTest::mouseClick(grid, Qt::LeftButton, Qt::AltModifier, swatch); // l'arrière-plan : rien
+        QCOMPARE(s->history().index(), at);
+        QTest::mouseClick(grid, Qt::LeftButton, {}, swatch);
+        QCOMPARE(textColor(s, text), first);
+        QCOMPARE(fillColor(s, shape), first);
+        QCOMPARE(s->history().index(), ++at); // une seule étape
+
+        // Panneau Couleur : rien avec le Pinceau, le texte avec l'outil Texte, la forme avec un outil de forme
+        colors->setColor(QColor(200, 10, 10));
+        QCOMPARE(s->history().index(), at);
+        w.setTool(Tool::Type);
+        s->setLayerSelection({text, shape}, shape);
+        colors->setColor(QColor(10, 200, 10));
+        QCOMPARE(textColor(s, text), QColor(10, 200, 10));
+        QCOMPARE(fillColor(s, shape), first);
+        QCOMPARE(s->history().index(), ++at);
+        w.setTool(Tool::Rectangle);
+        s->setLayerSelection({text, shape}, shape);
+        colors->setColor(QColor(10, 10, 200));
+        QCOMPARE(fillColor(s, shape), QColor(10, 10, 200));
+        QCOMPARE(textColor(s, text), QColor(10, 200, 10));
+        QCOMPARE(s->history().index(), ++at);
+
+        // Un glisser entier : une seule étape ; le suivant en fait une autre
+        for (int i = 0; i < 2; ++i) {
+            colors->beginDrag();
+            for (const int v : {30, 60, 90}) colors->setColor(QColor(v + i, 100, 20));
+            colors->endDrag();
+            QCOMPARE(s->history().index(), ++at);
+            QCOMPARE(fillColor(s, shape), QColor(90 + i, 100, 20));
+        }
+        s->setUnsaved(false);
+    }
+
+    // Un texte à Tout verrouiller refuse la couleur et la mise en forme (PhotoCraft #4188, #7718)
+    void lockedTextKeepsItsStyle()
+    {
+        MainWindow w;
+        CanvasWidget* c = w.newDocument(300, 200, true);
+        Session* s = c->session();
+        const int text = addText(s, "Bonjour");
+        s->setLayerSelection({text}, text);
+        w.setTool(Tool::Type);
+        s->setLayerLocks(text, img::LockAll);
+        const img::TextContent before = *s->doc().layer(text).text;
+        const int at = s->history().index();
+        w.findChild<ColorPanel*>()->setColor(QColor(200, 10, 10));
+        QVERIFY(*s->doc().layer(text).text == before);
+        QVERIFY(w.statusBar()->currentMessage().contains(QStringLiteral("verrouillé")));
+        QSignalSpy told(c, &CanvasWidget::message);
+        w.tools().text.size = 48;
+        c->applyTextOptions();
+        QVERIFY(*s->doc().layer(text).text == before);
+        QCOMPARE(told.count(), 1);
+        QCOMPARE(w.tools().text.size, before.size); // la barre remontre la vraie valeur
+        QCOMPARE(s->history().index(), at);
+        s->setLayerLocks(text, 0);
+        w.tools().text.size = 48;
+        c->applyTextOptions();
+        QCOMPARE(s->doc().layer(text).text->size, 48.f);
+        s->setUnsaved(false);
+    }
+
+    // Alt + Retour arrière et Ctrl + Retour arrière : la couleur du texte ou de la forme, sans pixelliser ; avec Maj, un calque de
+    // pixels garde ses zones transparentes (PhotoCraft #249, #4580)
+    void fillKeysRecolor()
+    {
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        Session* s = w.newDocument(300, 200, true)->session();
+        const int text = addText(s, "Bonjour");
+        w.setTool(Tool::Move);
+        w.tools().foreground = QColor(200, 10, 10);
+        w.tools().background = QColor(10, 200, 10);
+        s->setLayerSelection({text}, text);
+        QTest::keyClick(&w, Qt::Key_Backspace, Qt::AltModifier);
+        QVERIFY(s->doc().layer(text).text);
+        QCOMPARE(textColor(s, text), QColor(200, 10, 10));
+        QTest::keyClick(&w, Qt::Key_Backspace, Qt::ControlModifier);
+        QCOMPARE(textColor(s, text), QColor(10, 200, 10));
+        const int shape = s->newShapeLayer(img::rectShape(100, 100, 80, 60), {0, 255, 0, 255}, QStringLiteral("Rectangle"));
+        QTest::keyClick(&w, Qt::Key_Backspace, Qt::AltModifier);
+        QVERIFY(s->doc().layer(shape).shape);
+        QCOMPARE(fillColor(s, shape), QColor(200, 10, 10));
+        s->setLayerLocks(shape, img::LockAll);
+        QTest::keyClick(&w, Qt::Key_Backspace, Qt::ControlModifier);
+        QCOMPARE(fillColor(s, shape), QColor(200, 10, 10));
+
+        s->addLayer();
+        s->doc().activeLayer()->pixels.fillRect({10, 10, 20, 20}, {0, 0, 0, 255});
+        s->commit(QStringLiteral("Essai"));
+        QTest::keyClick(&w, Qt::Key_Backspace, Qt::AltModifier | Qt::ShiftModifier);
+        QCOMPARE(int(s->doc().activeLayer()->pixelAt(15, 15).r), 200);
+        QCOMPARE(int(s->doc().activeLayer()->pixelAt(50, 50).a), 0);
+        QTest::keyClick(&w, Qt::Key_Backspace, Qt::ControlModifier | Qt::ShiftModifier);
+        QCOMPARE(int(s->doc().activeLayer()->pixelAt(15, 15).g), 200);
+        QCOMPARE(int(s->doc().activeLayer()->pixelAt(50, 50).a), 0);
+        s->setUnsaved(false);
+    }
+
     // Rotation › Paramétrée reprend l'angle qui redresse la ligne de la Règle (PhotoCraft #660, #12035)
     void rotationStartsFromRuler()
     {

@@ -1421,7 +1421,7 @@ void PropertiesPanel::textSections(QVBoxLayout* v)
             return;
         }
         if (!session_ || session_->isTransforming()) return;
-        applyLayerTextOptions(*layer, *session_, {});
+        if (!applyLayerTextOptions(*layer, *session_, {})) emit message(tr("Impossible de modifier le texte : le calque est verrouillé."));
         refreshText(textEditing_);
     };
     character_ = new CharacterPanel(state, nullptr, true);

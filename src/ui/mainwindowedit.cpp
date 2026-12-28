@@ -736,13 +736,23 @@ void MainWindow::layerVia(bool cut)
                                                                                 : tr("Impossible d'exécuter la commande : la zone sélectionnée est vide."));
 }
 
-void MainWindow::fillWith(bool background)
+void MainWindow::fillWith(bool background, bool preserve)
 {
     Session* s = currentSession();
-    if (!s || currentCanvas()->isStroking() || !canPaint(s, true)) return;
+    if (!s || currentCanvas()->isStroking()) return;
+    // Sur un calque de texte ou de forme, la couleur devient celle du texte ou du fond, sans rien pixelliser (PhotoCraft #249, #4580)
+    if (const img::Layer* l = s->doc().activeLayer(); l && (l->text || l->shape) && !s->grayTarget() && !s->allInks() && !s->hiddenForEdits()) {
+        const std::vector<int> layer{s->doc().active()};
+        if (l->pixelsLocked()) return statusBar()->showMessage(tr("Impossible : le calque est verrouillé."), 5000);
+        s->recolorLayers(l->text ? layer : std::vector<int>(), l->text ? std::vector<int>() : layer, toToolColor(background ? tools_.background : tools_.foreground));
+        syncTextOptions();
+        return;
+    }
+    if (!canPaint(s, true)) return;
     const img::ToolColor color = toToolColor(background ? tools_.background : tools_.foreground);
     img::FillOptions options;
     options.exact = tools_.pickedValues(background, s->doc().color.format.mode);
+    options.preserveTransparency = preserve;
     s->fill(s->allInks() ? color : s->docColor(color), options, tr("Remplir"));
 }
 
