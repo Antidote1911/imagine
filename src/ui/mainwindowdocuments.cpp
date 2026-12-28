@@ -919,7 +919,10 @@ void MainWindow::currentChanged()
     familyCanvas_ = nullptr;
     if (!settleTransforms(currentCanvas())) return; // la transformation d'un autre document est validée
     for (int i = 0; i < tabs_->count(); ++i)
-        if (auto* c = canvasAt(i); c && c != currentCanvas() && c->cropPending()) c->cancelCrop();
+        if (auto* c = canvasAt(i); c && c != currentCanvas()) {
+            if (c->cropPending()) c->cancelCrop();
+            c->dropDrafts();
+        }
     Session* s = currentSession();
     // Un autre onglet : sa vue revient dans les limites du défilement, zoom et angle gardés, en mode d'affichage standard et
     // hors des mosaïques et des fenêtres flottantes (PhotoCraft #28289)

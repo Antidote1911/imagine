@@ -7101,7 +7101,7 @@ void CanvasWidget::pointerRelease()
     }
     case Drag::Perspective:
         // Un simple clic sans cadre pose un coin ; au quatrième, le quadrilatère est fait, dans l'ordre des clics
-        if (!pquad_ && pquadPart_ < 0) {
+        if (!pquad_ && pquadPart_ == -1) {
             pclicks_.push_back(pressDoc_);
             if (pclicks_.size() == 4) {
                 img::Quad q;
@@ -7734,6 +7734,14 @@ void CanvasWidget::closePolygon(bool straight)
     }
     finishLasso();
     updateCursorShape();
+}
+
+// Le cadre et les coins cliqués du Recadrage de perspective appartiennent à leur document (PhotoCraft #7130) ; un lasso ouvert
+// tient tant que sa vue se montre (#5015)
+void CanvasWidget::dropDrafts()
+{
+    if (pquad_ || !pclicks_.empty()) cancelCrop();
+    if ((polygon_ || draft_.isOpen()) && !isVisible()) cancelPolygon();
 }
 
 void CanvasWidget::cancelPolygon()

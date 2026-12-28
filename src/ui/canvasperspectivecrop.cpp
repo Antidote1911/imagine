@@ -212,11 +212,19 @@ void CanvasWidget::dragPerspective(QPointF docPos, Qt::KeyboardModifiers mods)
         }
         for (size_t i = 0; i < p.size(); ++i) (*pquad_)[i] = {p[i].x(), p[i].y()};
     } else if (QLineF(fromDoc(pressDoc_), fromDoc(docPos)).length() >= 3 || pquadPart_ == -2) {
-        pclicks_.clear();
         const QPointF from = perspectiveStart(pressDoc_, mods), to = snap.point(docPos);
-        const double x0 = std::min(from.x(), to.x()), x1 = std::max(from.x(), to.x());
-        const double y0 = std::min(from.y(), to.y()), y1 = std::max(from.y(), to.y());
-        pquad_ = img::Quad{{{x0, y0}, {x1, y0}, {x1, y1}, {x0, y1}}};
+        // Maj : un carré du plus long côté ; Alt : depuis le centre ; sans surface, pas de cadre (craft-libs PerspectiveCropTool)
+        QPointF d = to - from;
+        if (mods & Qt::ShiftModifier) {
+            const double side = std::max(std::abs(d.x()), std::abs(d.y()));
+            d = {d.x() < 0 ? -side : side, d.y() < 0 ? -side : side};
+        }
+        const QPointF start = mods & Qt::AltModifier ? from - d : from, end = from + d;
+        const double x0 = std::min(start.x(), end.x()), x1 = std::max(start.x(), end.x());
+        const double y0 = std::min(start.y(), end.y()), y1 = std::max(start.y(), end.y());
+        pquad_.reset();
+        if (x1 > x0 && y1 > y0) pquad_ = img::Quad{{{x0, y0}, {x1, y0}, {x1, y1}, {x0, y1}}};
+        if (pquad_) pclicks_.clear(); // un glisser sans cadre garde les coins déjà cliqués
         pquadPart_ = -2; // cadre en cours de tracé (pas un clic)
     }
     update();

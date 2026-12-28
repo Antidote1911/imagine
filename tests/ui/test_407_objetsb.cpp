@@ -124,6 +124,82 @@ private slots:
         QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, list->visualItemRect(list->item(panel->stateRow(0))).center());
         QCOMPARE(s->history().index(), 0);
     }
+
+    // Recadrage de perspective, un cadre tiré : Maj un carré, Alt depuis le centre, sans surface aucun (PhotoCraft #7061)
+    void perspectiveCropDrawnBox()
+    {
+        MainWindow w;
+        QVERIFY(shown(w));
+        CanvasWidget* c = w.newDocument(400, 300, true);
+        auto extras = c->extras();
+        extras.snap = false;
+        c->setExtras(extras);
+        w.setTool(Tool::PerspectiveCrop);
+        const auto drag = [&](QPointF to, Qt::KeyboardModifiers mods) {
+            send(c, QEvent::MouseButtonPress, {150, 120}, mods);
+            send(c, QEvent::MouseMove, to, mods);
+            send(c, QEvent::MouseButtonRelease, to, mods);
+        };
+        const auto box = [&](double x0, double y0, double x1, double y1) {
+            const auto& q = c->perspectiveQuad();
+            return q && std::abs((*q)[0][0] - x0) + std::abs((*q)[0][1] - y0) + std::abs((*q)[2][0] - x1) + std::abs((*q)[2][1] - y1) < 0.01;
+        };
+        drag({150, 200}, {});
+        QVERIFY(!c->perspectiveQuad());
+        // Le glisser sans surface n'a pas posé de coin : il en faut encore quatre
+        for (const QPointF p : {QPointF(20, 20), QPointF(120, 20), QPointF(120, 90)}) {
+            send(c, QEvent::MouseButtonPress, p);
+            send(c, QEvent::MouseButtonRelease, p);
+        }
+        QVERIFY(!c->perspectiveQuad());
+        QTest::keyClick(c, Qt::Key_Escape);
+        drag({200, 150}, {});
+        QVERIFY(box(150, 120, 200, 150));
+        QTest::keyClick(c, Qt::Key_Escape);
+        drag({200, 150}, Qt::ShiftModifier);
+        QVERIFY(box(150, 120, 200, 170));
+        QTest::keyClick(c, Qt::Key_Escape);
+        drag({200, 150}, Qt::AltModifier);
+        QVERIFY(box(100, 90, 200, 150));
+        QTest::keyClick(c, Qt::Key_Escape);
+        QVERIFY(!c->perspectiveQuad());
+    }
+
+    // Un autre document devient actif : le recadrage de perspective et le lasso commencés s'en vont (PhotoCraft #7130, #5015)
+    void draftsStayWithTheirDocument()
+    {
+        MainWindow w;
+        QVERIFY(shown(w));
+        CanvasWidget* a = w.newDocument(300, 200, true);
+        CanvasWidget* b = w.newDocument(300, 200, true);
+        const auto show = [&](CanvasWidget* c) { w.documentArea()->tabs()->setCurrentIndex(c == a ? 0 : 1); };
+        const auto click = [&](CanvasWidget* c, QPointF p) {
+            send(c, QEvent::MouseButtonPress, p);
+            send(c, QEvent::MouseButtonRelease, p);
+        };
+        for (const bool drawn : {true, false}) {
+            show(a);
+            QCOMPARE(w.currentCanvas(), a);
+            w.setTool(Tool::PerspectiveCrop);
+            if (drawn) {
+                send(a, QEvent::MouseButtonPress, {40, 40});
+                send(a, QEvent::MouseMove, {120, 100});
+                send(a, QEvent::MouseButtonRelease, {120, 100});
+            } else {
+                click(a, {40, 40});
+            }
+            QVERIFY(a->hasDraft());
+            show(b);
+            QVERIFY(!a->hasDraft());
+        }
+        show(a);
+        w.setTool(Tool::PolygonLasso);
+        for (const QPointF p : {QPointF(40, 40), QPointF(140, 50), QPointF(90, 120)}) click(a, p);
+        QVERIFY(a->hasDraft());
+        show(b);
+        QVERIFY(!a->hasDraft());
+        QVERIFY(!a->session()->doc().hasSelection() && !b->session()->doc().hasSelection());
+    }
 };
 
 static const UiTestsIn<UiTest407ObjetsB> registered;
