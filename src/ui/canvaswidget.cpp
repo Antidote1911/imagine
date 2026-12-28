@@ -2783,7 +2783,7 @@ std::optional<QString> CanvasWidget::transformHint() const
     if (drag_ != Drag::Transform || !transformDragged_) return tr("Entrée valide la transformation ; Échap l’annule.") + bar;
     using M = TransformMode;
     const bool handle = transformPart_ >= 0 && transformPart_ < 8, corner = handle && transformPart_ % 2 == 0;
-    if ((transformPart_ == TransformRotate && transformMode_ != M::Scale) || (handle && transformMode_ == M::Rotate))
+    if ((transformPart_ == TransformRotate && transformMode_ != M::Scale && transformMode_ != M::Skew && transformMode_ != M::Distort) || (handle && transformMode_ == M::Rotate))
         return tr("Faites glisser pour faire pivoter la boîte. Entrée valide la transformation ; Échap l’annule.") + bar;
     if (handle && (transformMode_ == M::Skew || transformMode_ == M::Distort || transformMode_ == M::Perspective))
         return tr("Faites glisser pour incliner la boîte. Entrée valide la transformation ; Échap l’annule.") + bar;
@@ -8929,6 +8929,45 @@ void CanvasWidget::dragTransform(QPointF mouse, Qt::KeyboardModifiers mods)
     // Coins libres : Torsion, Perspective, ou Ctrl sur un coin (Ctrl + Alt + Maj : perspective), comme Photoshop
     const bool perspective = transformMode_ == TransformMode::Perspective || (part < 8 && part % 2 == 0 && ctrl && alt && shift);
     const bool text = session_->transformingText(); // un texte ne se tord pas
+    // Inclinaison et Torsion : un glisser à côté de la boîte ne la tourne pas (PhotoCraft #3437, #10085)
+    if ((transformMode_ == TransformMode::Skew || transformMode_ == TransformMode::Distort) && !t.contentAware && part == TransformRotate) return;
+    // Inclinaison : un coin glisse seul le long de celui de ses deux bords que suit le glisser, un côté le long de lui-même ; Alt
+    // déplace l'opposé dans l'autre sens. Un texte garde ses côtés parallèles : le bord du coin glisse en entier (PhotoCraft #3437)
+    if (transformMode_ == TransformMode::Skew && !t.contentAware && part < 8) {
+        TransformState from = t;
+        from.makeQuad();
+        const std::array<QPointF, 4>& q0 = *from.quad;
+        const auto along = [d = mouse - pressDoc_](QPointF edge) {
+            const double l = QPointF::dotProduct(edge, edge);
+            return l > 1e-12 ? edge * (QPointF::dotProduct(d, edge) / l) : QPointF();
+        };
+        const bool corner = part % 2 == 0;
+        const size_t k = static_cast<size_t>(part / 2); // le coin, ou le premier du côté
+        QPointF m = along(q0[(k + 1) % 4] - q0[k]);
+        if (corner) {
+            const size_t level = k ^ 1; // son voisin du haut ou du bas ; l'autre est 3 - k
+            const QPointF h = along(q0[k] - q0[level]), v = along(q0[k] - q0[3 - k]);
+            const bool flat = std::hypot(h.x(), h.y()) >= std::hypot(v.x(), v.y());
+            m = flat ? h : v;
+            if (text) part = flat ? (k < 2 ? 1 : 5) : (k == 1 || k == 2 ? 3 : 7);
+        }
+        if (text || (!corner && !t.quad)) {
+            mouse = transformStart_.map(boxHandle(t.box, part)) + m; // l'inclinaison de la boîte, plus bas
+        } else {
+            t.makeQuad();
+            auto& q = *t.quad;
+            q[k] += m;
+            if (alt) q[(k + 2) % 4] -= m;
+            if (!corner) {
+                q[(k + 1) % 4] += m;
+                if (alt) q[(k + 3) % 4] -= m;
+            }
+            tools_->transform = t;
+            update();
+            emit transformChanged();
+            return;
+        }
+    }
     // Ctrl sur un coin incline alors la boîte : le bord du haut ou du bas suit le pointeur en entier (PhotoCraft #25351)
     if (text && ctrl && !t.contentAware && part < 8 && part % 2 == 0 && transformMode_ != TransformMode::Rotate) {
         const int side = part < 4 ? 1 : 5;
@@ -8940,8 +8979,7 @@ void CanvasWidget::dragTransform(QPointF mouse, Qt::KeyboardModifiers mods)
         auto& q = *t.quad;
         const QPointF d = mouse - pressDoc_;
         if (part == TransformMove) {
-            QPointF m = d;
-            if (shift) (std::abs(m.x()) >= std::abs(m.y()) ? m.ry() : m.rx()) = 0;
+            const QPointF m = snapTransformMove(d, mods);
             for (QPointF& c : q) c += m;
         } else if (part == TransformRotate) {
             const QPointF c = transformStart_.pivot(), a = pressDoc_ - c, b = mouse - c;
@@ -8987,8 +9025,7 @@ void CanvasWidget::dragTransform(QPointF mouse, Qt::KeyboardModifiers mods)
     if (transformMode_ == TransformMode::Scale && part == TransformRotate) return;  // Homothétie : pas de rotation
 
     if (part == TransformMove) {
-        QPointF d = mouse - pressDoc_;
-        if (shift) (std::abs(d.x()) >= std::abs(d.y()) ? d.ry() : d.rx()) = 0; // Maj : horizontal ou vertical
+        const QPointF d = snapTransformMove(mouse - pressDoc_, mods); // Maj : horizontal ou vertical
         t.x += d.x();
         t.y += d.y();
     } else if (part == TransformRotate) {
@@ -9005,6 +9042,11 @@ void CanvasWidget::dragTransform(QPointF mouse, Qt::KeyboardModifiers mods)
         const bool skew = !corner && !t.contentAware && (ctrl || transformMode_ == TransformMode::Skew);
         const QPointF h = boxHandle(t.box, part), f = alt ? t.reference() : boxHandle(t.box, (part + 4) % 8);
         const QPointF fixed = transformStart_.map(f), dh = h - f;
+        if (!skew && transformSnaps(mods)) {
+            const bool free = corner && t.linked() == shift;
+            const QPointF path = transformStart_.map(h) - fixed;
+            if (std::hypot(path.x(), path.y()) > 1e-6) mouse = snapTransformHandle(mouse, fixed, free ? QPointF() : path, !corner);
+        }
         if (skew) {
             TransformState r = t; // rotation seule
             r.skewX = r.skewY = 0;
@@ -9555,6 +9597,7 @@ QCursor CanvasWidget::transformCursor(int part, Qt::KeyboardModifiers mods) cons
     if (part == TransformRotate && transformMode_ == TransformMode::Free && !tools_->transform.warp &&
         !(mods & (Qt::ControlModifier | Qt::ShiftModifier)) && !nearTransform(lastPos_))
         return QCursor(Qt::ArrowCursor);
+    if (part == TransformRotate && !tools_->transform.warp && (transformMode_ == TransformMode::Skew || transformMode_ == TransformMode::Distort)) return QCursor(Qt::ArrowCursor);
     if (part == TransformRotate || transformMode_ == TransformMode::Rotate)
         return QCursor(icons::pixmap(QStringLiteral("rotate-cw"), 20, Qt::white), 10, 10);
     const TransformState& t = tools_->transform;

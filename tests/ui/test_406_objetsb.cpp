@@ -25,6 +25,106 @@ class UiTest406ObjetsB : public UiTests {
     }
 
 private slots:
+    // Transformation manuelle : la boîte déplacée et ses poignées d'échelle s'aimantent, Ctrl l'empêche (PhotoCraft #27062)
+    void transformBoxSnaps()
+    {
+        MainWindow w;
+        QVERIFY(shown(w));
+        CanvasWidget* c = w.newDocument(400, 400, true);
+        Session* s = c->session();
+        s->addLayer();
+        s->doc().activeLayer()->pixels.fillRect({100, 100, 100, 50}, {255, 0, 0, 255});
+        s->notifyPixels(QRect(0, 0, 400, 400));
+        guides(s, {230, 150}, {180});
+        const double px = 3 / c->zoom();
+        const auto drag = [&](QPointF from, QPointF to, bool linked, Qt::KeyboardModifiers mods = Qt::NoModifier) {
+            if (!c->isTransforming() && !c->beginTransform()) return QRectF();
+            w.tools().transform.link = linked;
+            send(c, QEvent::MouseButtonPress, from);
+            send(c, QEvent::MouseMove, to, mods);
+            const TransformState& t = w.tools().transform;
+            const QRectF got(t.map(t.box.topLeft()), t.map(t.box.bottomRight()));
+            send(c, QEvent::MouseButtonRelease, to, mods);
+            c->cancelTransform();
+            return got;
+        };
+        // Déplacée : le bord droit sur le repère à 230, le bas sur celui à 180
+        QCOMPARE(drag({130, 120}, {160 - px, 150 + px}, true), QRectF(130, 130, 100, 50));
+        QVERIFY(std::abs(drag({130, 120}, {160 - px, 120}, true, Qt::ControlModifier).right() - (230 - px)) < 0.1);
+        // Maj : l'axe tenu ne bouge pas
+        QCOMPARE(drag({130, 110}, {160 - px, 110 + px}, true, Qt::ShiftModifier), QRectF(130, 100, 100, 50));
+        // Un côté, puis un coin libre
+        QCOMPARE(drag({200, 125}, {230 - px, 125}, false), QRectF(100, 100, 130, 50));
+        QCOMPARE(drag({200, 150}, {230 + px, 180 - px}, false), QRectF(100, 100, 130, 80));
+        // Un coin lié tombe exactement sur la ligne, à ses proportions : 230 est la plus proche
+        const QRectF linked = drag({200, 150}, {230 - px / 2, 165 - px / 4}, true);
+        QVERIFY2(std::abs(linked.right() - 230) < 1e-6 && std::abs(linked.bottom() - 165) < 1e-6, qPrintable(QStringLiteral("%1 %2").arg(linked.right()).arg(linked.bottom())));
+        // Un clic sur la boîte ne la déplace pas
+        guides(s, {202});
+        QVERIFY(c->beginTransform());
+        send(c, QEvent::MouseButtonPress, {200, 125});
+        send(c, QEvent::MouseButtonRelease, {200, 125});
+        QCOMPARE(w.tools().transform.scaleX, 1.0);
+        c->cancelTransform();
+        // Magnétisme éteint : rien
+        auto extras = c->extras();
+        extras.snap = false;
+        c->setExtras(extras);
+        QVERIFY(std::abs(drag({200, 125}, {202 - px / 2, 125}, false).right() - (202 - px / 2)) < 0.1);
+    }
+
+    // Transformation › Inclinaison : un coin ou un côté glisse le long d'un seul bord (PhotoCraft #3437)
+    void skewSlidesAlongOneEdge()
+    {
+        MainWindow w;
+        QVERIFY(shown(w));
+        CanvasWidget* c = w.newDocument(400, 400, true);
+        Session* s = c->session();
+        s->addLayer();
+        s->doc().activeLayer()->pixels.fillRect({100, 100, 100, 50}, {255, 0, 0, 255});
+        s->notifyPixels(QRect(0, 0, 400, 400));
+        const auto corners = [&] {
+            const TransformState& t = w.tools().transform;
+            return QPolygonF{t.map(t.box.topLeft()), t.map(t.box.topRight()), t.map(t.box.bottomRight()), t.map(t.box.bottomLeft())};
+        };
+        const auto same = [](const QPolygonF& a, const QPolygonF& b) {
+            for (qsizetype i = 0; i < 4; ++i)
+                if (QLineF(a[i], b[i]).length() > 0.01) return false;
+            return true;
+        };
+        const auto drag = [&](QPointF from, QPointF to, Qt::KeyboardModifiers mods = Qt::NoModifier) {
+            if (!c->beginTransform(CanvasWidget::TransformMode::Skew)) return QPolygonF(4);
+            send(c, QEvent::MouseButtonPress, from);
+            send(c, QEvent::MouseMove, to, mods);
+            send(c, QEvent::MouseButtonRelease, to, mods);
+            const QPolygonF got = corners();
+            c->cancelTransform();
+            return got;
+        };
+        QVERIFY(same(drag({200, 100}, {230, 110}), {{100, 100}, {230, 100}, {200, 150}, {100, 150}}));
+        QVERIFY(same(drag({200, 100}, {205, 80}, Qt::ShiftModifier), {{100, 100}, {200, 80}, {200, 150}, {100, 150}}));
+        QVERIFY(same(drag({200, 100}, {230, 110}, Qt::AltModifier), {{100, 100}, {230, 100}, {200, 150}, {70, 150}}));
+        QVERIFY(same(drag({150, 100}, {170, 130}), {{120, 100}, {220, 100}, {200, 150}, {100, 150}}));
+        QVERIFY(same(drag({200, 125}, {230, 140}), {{100, 100}, {200, 115}, {200, 165}, {100, 150}}));
+        QVERIFY(same(drag({150, 100}, {170, 100}, Qt::AltModifier), {{120, 100}, {220, 100}, {180, 150}, {80, 150}}));
+        QVERIFY(same(drag({320, 200}, {320, 320}), {{100, 100}, {200, 100}, {200, 150}, {100, 150}})); // à côté : rien ne tourne
+        // Un texte reste un parallélogramme, et un texte
+        img::TextContent t;
+        t.text = "Bonjour";
+        t.size = 40;
+        t.m = {1, 0, 0, 1, 40, 300};
+        s->newTextLayer(t);
+        s->commitText(QStringLiteral("Texte"));
+        QVERIFY(c->beginTransform(CanvasWidget::TransformMode::Skew));
+        const QPolygonF before = corners();
+        send(c, QEvent::MouseButtonPress, before[1]);
+        send(c, QEvent::MouseMove, before[1] + QPointF(20, 5));
+        send(c, QEvent::MouseButtonRelease, before[1] + QPointF(20, 5));
+        QVERIFY(!w.tools().transform.quad);
+        QVERIFY(same(corners(), {before[0] + QPointF(20, 0), before[1] + QPointF(20, 0), before[2], before[3]}));
+        c->cancelTransform();
+    }
+
     // Barre d'espace pendant un tracé : tout le cadre se déplace, et ses bords et son centre s'aimantent (PhotoCraft #5748)
     void spaceMovesTheDrawnBox()
     {
