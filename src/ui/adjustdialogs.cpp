@@ -14,6 +14,7 @@
 #include "colorpicker.h"
 
 #include "scaledslider.h"
+#include "swatchespanel.h"
 #include "session.h"
 #include "toolstate.h"
 #include "patternpicker.h"
@@ -4721,19 +4722,24 @@ void setupShapeFillMenu(QToolButton* button, QWidget* parent, Session* session, 
     menu->addAction(QObject::tr("Aucune couleur"), parent, [=] {
         if (auto* s = target()) s->setShapeFill(index, std::nullopt);
     })->setObjectName(prefix + QStringLiteral("None"));
-    menu->addAction(QObject::tr("Couleur…"), parent, [=] {
+    const auto paint = [=](const QColor& c) {
         auto* s = target();
         if (!s) return;
-        const QColor c = ColorPickerDialog::getColor(codedColor(s->doc().layer(index).fill->color), parent, QObject::tr("Sélecteur de couleurs (couleur de fond)"), true);
-        if (!c.isValid() || !target()) return;
         img::FillContent f = *s->doc().layer(index).fill;
         f.kind = img::FillContent::Kind::Solid;
         f.color = img::codedRgb(s->docColor(toToolColor(c)));
         s->setShapeFill(index, std::move(f));
+    };
+    menu->addAction(QObject::tr("Couleur…"), parent, [=] {
+        auto* s = target();
+        if (!s) return;
+        const QColor c = ColorPickerDialog::getColor(codedColor(s->doc().layer(index).fill->color), parent, QObject::tr("Sélecteur de couleurs (couleur de fond)"), true);
+        if (c.isValid()) paint(c);
     })->setObjectName(prefix + QStringLiteral("Solid"));
     menu->addAction(QObject::tr("Dégradé…"), parent, [=] {
         if (auto* s = target()) editShapeFillGradient(parent, s, index, *tools);
     })->setObjectName(prefix + QStringLiteral("Gradient"));
+    addSwatches(menu, paint);
     button->setMenu(menu);
 }
 
@@ -4752,16 +4758,20 @@ void setupShapeStrokeMenu(QToolButton* button, QWidget* parent, Session* session
     menu->addAction(QObject::tr("Aucune couleur"), parent, [=] {
         if (auto* s = target()) s->setShapeStroke(index, std::nullopt);
     })->setObjectName(prefix + QStringLiteral("None"));
-    menu->addAction(QObject::tr("Couleur…"), parent, [=] {
+    const auto paint = [=](const QColor& c) {
         auto* s = target();
         if (!s) return;
         auto stroke = s->doc().layer(index).stroke.value_or(img::ShapeStroke{});
-        const auto& rgb = stroke.color;
-        const QColor c = ColorPickerDialog::getColor(codedColor(rgb), parent, QObject::tr("Sélecteur de couleurs (couleur du contour)"), true);
-        if (!c.isValid() || !target()) return;
         stroke.paint.reset();
         stroke.color = toolRgb(c, true);
         s->setShapeStroke(index, std::move(stroke));
+    };
+    menu->addAction(QObject::tr("Couleur…"), parent, [=] {
+        auto* s = target();
+        if (!s) return;
+        const auto rgb = s->doc().layer(index).stroke.value_or(img::ShapeStroke{}).color;
+        const QColor c = ColorPickerDialog::getColor(codedColor(rgb), parent, QObject::tr("Sélecteur de couleurs (couleur du contour)"), true);
+        if (c.isValid()) paint(c);
     })->setObjectName(prefix + QStringLiteral("Solid"));
     menu->addAction(QObject::tr("Dégradé…"), parent, [=] {
         if (auto* s = target()) editShapeStrokePaint(parent, s, index, *tools, img::FillContent::Kind::Gradient);
@@ -4769,6 +4779,7 @@ void setupShapeStrokeMenu(QToolButton* button, QWidget* parent, Session* session
     menu->addAction(QObject::tr("Motif…"), parent, [=] {
         if (auto* s = target()) editShapeStrokePaint(parent, s, index, *tools, img::FillContent::Kind::Pattern);
     })->setObjectName(prefix + QStringLiteral("Pattern"));
+    addSwatches(menu, paint);
     button->setMenu(menu);
 }
 

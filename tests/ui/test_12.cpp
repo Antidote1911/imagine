@@ -9634,6 +9634,18 @@ private slots:
         // Ce qui retouche attend
         QVERIFY(!w.command(QStringLiteral("image.adjustments.invert"))->isEnabled() && !w.command(QStringLiteral("edit.undo"))->isEnabled());
         QVERIFY(w.command(QStringLiteral("view.zoomIn"))->isEnabled());
+        // La barre d'options n'a plus que Zoom, Main et Fermer la comparaison
+        auto* options = w.findChild<OptionsBar*>();
+        const auto button = [&](const char* name) { return options->findChild<QToolButton*>(QLatin1String(name)); };
+        QVERIFY(button("compareZoom")->isVisible() && button("compareHand")->isChecked() && !button("compareZoom")->isChecked());
+        button("compareZoom")->click();
+        QCOMPARE(w.tools().tool, Tool::Zoom);
+        QVERIFY(canvas->comparing() && button("compareZoom")->isChecked() && !button("compareHand")->isChecked());
+        button("compareClose")->click();
+        QVERIFY(!canvas->comparing() && !button("compareClose")->isVisible());
+        QCOMPARE(w.tools().tool, Tool::Brush);
+        compare->trigger();
+        QVERIFY(button("compareHand")->isVisible() && button("compareHand")->isChecked());
         // Échap finit et rend l'outil ; aucun état ajouté
         const int states = s->history().count();
         QTest::keyClick(canvas, Qt::Key_Escape);
@@ -9743,7 +9755,34 @@ private slots:
         QCOMPARE(at(75, 80), B);
         QVERIFY(at(20, 80) != R);  // le damier
         QVERIFY(qGray(at(180, 80)) > 150);
+        // Le Navigateur ne montre que lui aussi, pendant une transformation comme avant
+        const auto small = [&](int x, int y) {
+            QImage below, above;
+            const QImage t = canvas->navigatorThumbnail(200, below, above);
+            return t.pixelColor(x * t.width() / 200, y * t.height() / 160);
+        };
+        QCOMPARE(small(75, 80).rgb(), B);
+        QCOMPARE(small(20, 80).alpha(), 0);
+        QVERIFY(canvas->beginTransform(CanvasWidget::TransformMode::Free));
+        QCOMPARE(small(75, 80).rgb(), B);
+        QCOMPARE(small(20, 80).alpha(), 0);
+        canvas->cancelTransform();
+        // Son panneau se refait au changement de calque actif
+        w.command(QStringLiteral("window.panel.navigator"))->trigger();
+        auto* navigator = w.findChild<QWidget*>(QStringLiteral("navigatorPreview"));
+        QVERIFY(navigator && navigator->isVisible());
+        const auto inPanel = [&] {
+            const QImage shot = navigator->grab().toImage();
+            int red = 0;
+            for (int y = 0; y < shot.height(); ++y)
+                for (int x = 0; x < shot.width(); ++x) red += shot.pixelColor(x, y).rgb() == R;
+            return red > 100;
+        };
+        QVERIFY(!inPanel());
         choose(red);
+        QTRY_VERIFY(inPanel());
+        QCOMPARE(small(75, 80).rgb(), R);
+        w.command(QStringLiteral("window.panel.navigator"))->trigger();
         QCOMPARE(at(75, 80), R);
         QVERIFY(at(130, 80) != B);
         choose(paper);

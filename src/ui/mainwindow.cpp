@@ -503,6 +503,8 @@ void MainWindow::createBars()
         });
     });
     connect(optionsBar_, &OptionsBar::changed, this, &MainWindow::brushChanged);
+    connect(optionsBar_, &OptionsBar::compareToolChosen, this, [this](Tool tool) { setTool(tool); });
+    connect(optionsBar_, &OptionsBar::compareClosed, this, [this] { endCompare(); });
     connect(optionsBar_, &OptionsBar::adjustmentLayerRequested, this, &MainWindow::addBrushAdjustment);
     connect(optionsBar_, &OptionsBar::mixerCommand, this, [this](const QString& id) { commands_[id]->trigger(); });
     connect(optionsBar_, &OptionsBar::colorsChanged, this, &MainWindow::colorsChanged);

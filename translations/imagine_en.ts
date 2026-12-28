@@ -17194,6 +17194,10 @@ Do you want to continue?</translation>
 <context>
     <name>OptionsBar</name>
     <message>
+        <source>Fermer la comparaison</source>
+        <translation>Close Comparison</translation>
+    </message>
+    <message>
         <source>Exemple</source>
         <translation>Sample</translation>
     </message>

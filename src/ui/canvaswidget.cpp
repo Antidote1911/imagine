@@ -9284,11 +9284,18 @@ void CanvasWidget::paintTransformSelection(QPainter& p, const img::Warp* warp)
 QImage CanvasWidget::navigatorThumbnail(int maxSide, QImage& below, QImage& above)
 {
     const TransformState& t = tools_->transform;
+    // Avec « Afficher le calque actif seul », la vignette ne montre que lui, comme la vue
+    const uint64_t only = session_->activeLayerOnly() && session_->doc().activeLayer() ? session_->doc().activeLayer()->uid : 0;
+    const auto miniature = [&](const img::Document& doc) {
+        if (!only) return displayed(imageio::thumbnail(doc, maxSide));
+        img::Document copy = doc;
+        copy.hideBeside(only, session_->doc());
+        return displayed(imageio::thumbnail(copy, maxSide));
+    };
     if (!isTransforming() || session_->transformingOutline() || session_->transformingPath() || frameTransform_ || t.puppet || t.perspective)
-        return session_->thumbnail(maxSide);
+        return only ? miniature(session_->doc()) : session_->thumbnail(maxSide);
 
     refreshDisplay();
-    const auto miniature = [&](const img::Document& doc) { return displayed(imageio::thumbnail(doc, maxSide)); };
     // Le canevas a déjà recomposé la pile avec le masque resté en place.
     if (previewsInPlace()) return miniature(displayDocument());
 

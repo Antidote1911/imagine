@@ -207,6 +207,10 @@ void NavigatorPanel::setCanvas(CanvasWidget* canvas)
             timer_->start(150);
         };
         connect(canvas->session(), &Session::pixelsChanged, this, invalidate);
+        connect(canvas->session(), &Session::activeLayerOnlyChanged, this, invalidate);
+        connect(canvas->session(), &Session::layersChanged, this, [this, invalidate] { // un autre calque actif
+            if (canvas_->session()->activeLayerOnly()) invalidate();
+        });
         connect(canvas->session(), &Session::sizeChanged, this, &NavigatorPanel::cancelDrag);
         connect(canvas->session(), &Session::sizeChanged, this, invalidate);
         connect(canvas, &CanvasWidget::transformChanged, this, [this] {

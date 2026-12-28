@@ -4,6 +4,7 @@
 #include "toolcolor.h"
 #include "toolstate.h"
 
+#include <QWidgetAction>
 #include <QApplication>
 #include <QFile>
 #include <QFileDialog>
@@ -610,6 +611,84 @@ private:
 };
 
 // ---------------------------------------------------------------- panneau
+
+namespace {
+class MenuSwatches : public QWidget {
+public:
+    MenuSwatches(QMenu* menu, std::function<void(const QColor&)> choose) : menu_(menu), choose_(std::move(choose))
+    {
+        setObjectName(QStringLiteral("menuSwatches"));
+        setMouseTracking(true);
+        load();
+        connect(menu, &QMenu::aboutToShow, this, &MenuSwatches::load);
+    }
+    QSize sizeHint() const override { return {kColumns * kCell + 13, (static_cast<int>(swatches_.size()) + kColumns - 1) / kColumns * kCell + 9}; }
+
+protected:
+    void paintEvent(QPaintEvent*) override
+    {
+        QPainter p(this);
+        for (int i = 0; i < static_cast<int>(swatches_.size()); ++i) {
+            p.fillRect(cell(i), QColor(0x1e, 0x1e, 0x1e));
+            p.fillRect(cell(i).adjusted(1, 1, 0, 0), swatches_[static_cast<size_t>(i)].second);
+        }
+        if (hover_ < 0) return;
+        p.setPen(Qt::white);
+        p.drawRect(cell(hover_));
+    }
+    void mouseMoveEvent(QMouseEvent* e) override
+    {
+        hover_ = at(e->position().toPoint());
+        setToolTip(hover_ < 0 ? QString() : swatches_[static_cast<size_t>(hover_)].first);
+        update();
+    }
+    void leaveEvent(QEvent*) override
+    {
+        hover_ = -1;
+        update();
+    }
+    void mousePressEvent(QMouseEvent* e) override { e->accept(); }
+    void mouseReleaseEvent(QMouseEvent* e) override
+    {
+        const int i = e->button() == Qt::LeftButton ? at(e->position().toPoint()) : -1;
+        if (i < 0) return;
+        const QColor c = swatches_[static_cast<size_t>(i)].second;
+        menu_->close();
+        const auto choose = choose_; // le menu peut disparaître avec la pastille refaite
+        choose(c);
+    }
+
+private:
+    static constexpr int kColumns = 16, kCell = 14;
+    void load()
+    {
+        swatches_.clear();
+        hover_ = -1;
+        for (const img::SwatchGroup& g : SwatchStore::instance().groups())
+            for (const img::SwatchEntry& e : g.entries) swatches_.emplace_back(QString::fromStdString(e.name), SwatchStore::display(e));
+        updateGeometry();
+    }
+    static QRect cell(int i) { return {6 + i % kColumns * kCell, 4 + i / kColumns * kCell, kCell, kCell}; }
+    int at(QPoint p) const
+    {
+        for (int i = 0; i < static_cast<int>(swatches_.size()); ++i)
+            if (cell(i).contains(p)) return i;
+        return -1;
+    }
+    QMenu* menu_;
+    std::function<void(const QColor&)> choose_;
+    std::vector<std::pair<QString, QColor>> swatches_;
+    int hover_ = -1;
+};
+} // namespace
+
+void addSwatches(QMenu* menu, std::function<void(const QColor&)> choose)
+{
+    menu->addSeparator();
+    auto* action = new QWidgetAction(menu);
+    action->setDefaultWidget(new MenuSwatches(menu, std::move(choose)));
+    menu->addAction(action);
+}
 
 SwatchesPanel::SwatchesPanel(ToolState* tools, QWidget* parent) : QWidget(parent), tools_(tools)
 {

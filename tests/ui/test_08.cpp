@@ -431,6 +431,36 @@ private slots:
         });
         menu->actions().at(1)->trigger();
         QCOMPARE(w.tools().frame.s.stroke, QColor(10, 200, 30));
+        // Les nuances du Nuancier sous « Aucune couleur » : la première, puis la dernière (PhotoCraft #33937)
+        menu->actions().at(0)->trigger();
+        const auto pick = [](QMenu* m, int i) {
+            auto* swatches = m->findChild<QWidget*>(QStringLiteral("menuSwatches"));
+            if (!swatches) return false;
+            m->popup(QPoint(50, 50));
+            QTest::mouseClick(swatches, Qt::LeftButton, {}, QPoint(6 + i % 16 * 14 + 7, 4 + i / 16 * 14 + 7));
+            return !m->isVisible();
+        };
+        std::vector<QColor> colors;
+        for (const img::SwatchGroup& g : SwatchStore::instance().groups())
+            for (const img::SwatchEntry& e : g.entries) colors.push_back(SwatchStore::display(e));
+        QVERIFY(colors.size() > 20);
+        for (const int i : {0, static_cast<int>(colors.size()) - 1}) {
+            QVERIFY(pick(menu, i));
+            QCOMPARE(w.tools().frame.s.stroke, colors[static_cast<size_t>(i)]);
+        }
+        // Une nuance ajoutée ensuite y est
+        const auto kept = SwatchStore::instance().groups();
+        SwatchStore::instance().add(QColor(1, 2, 3), QStringLiteral("Essai"), static_cast<int>(kept.size()) - 1);
+        QVERIFY(pick(menu, static_cast<int>(colors.size())));
+        QCOMPARE(w.tools().frame.s.stroke, QColor(1, 2, 3));
+        SwatchStore::instance().setGroups(kept);
+        // De même pour le fond et le contour des formes
+        w.setTool(Tool::Rectangle);
+        auto* page = w.findChild<OptionsBar*>()->findChild<QStackedWidget*>()->currentWidget();
+        QVERIFY(pick(page->findChild<QToolButton*>(QStringLiteral("shapeFill"))->menu(), 1));
+        QCOMPARE(w.tools().shape.fill, colors[1]);
+        QVERIFY(pick(page->findChild<QToolButton*>(QStringLiteral("shapeStroke"))->menu(), 2));
+        QCOMPARE(w.tools().shape.stroke, colors[2]);
         w.tools().frame.s.stroke = QColor();
         s->setUnsaved(false);
     }

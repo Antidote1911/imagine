@@ -11,6 +11,7 @@
 #include <QSet>
 #include <QWidget>
 
+#include <functional>
 #include <optional>
 #include <vector>
 
@@ -54,6 +55,10 @@ private:
     void save();
     std::vector<img::SwatchGroup> groups_;
 };
+
+// Les nuances de la bibliothèque au bas d'un menu de fond ou de contour, en carrés jointifs : un clic en choisit une et
+// referme le menu (PhotoCraft #33937)
+void addSwatches(QMenu* menu, std::function<void(const QColor&)> choose);
 
 class SwatchesPanel : public QWidget {
     Q_OBJECT

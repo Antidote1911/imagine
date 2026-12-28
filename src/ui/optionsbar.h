@@ -85,6 +85,7 @@ public:
     // « Effacer de l'historique » grisé (coche gardée) quand l'état source n'a pas le calque actif (PhotoCraft #17692)
     void setEraseHistoryAvailable(bool available);
     void setRemoveWaiting(bool waiting);
+    void setComparing(bool on); // Comparer avec l'original : Zoom, Main et Fermer la comparaison remplacent la barre
     void setContentMoveBox(bool up); // Déplacement basé sur le contenu : boîte de Transformer en cas de dépôt posée
 
 public:
@@ -105,6 +106,8 @@ protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
 
 signals:
+    void compareToolChosen(Tool tool);
+    void compareClosed();
     void homeRequested();
     void mixerCommand(const QString& id); // Charger ou Nettoyer la forme : la commande qui s'enregistre dans une action
     void familyHovered(const QString& family);
@@ -278,6 +281,7 @@ private:
     QWidget* movePage();
     QWidget* cropPage();
     QWidget* transformPage();
+    QWidget* comparePage();
     QWidget* warpPage();
     QToolButton* warpGuidesButton();
     void openCustomWarpGrid(); // Grille › Personnalisé… : boîte Taille de grille personnalisée
@@ -477,6 +481,8 @@ private:
     void cropPresetChosen(int index);
     QList<QStringList> cropUserPresets() const; // nom, puis CropSettings::save()
     QWidget *move_, *bucket_, *gradient_, *eyedropper_, *hand_, *zoom_, *empty_;
+    QWidget* compare_ = nullptr;
+    bool comparing_ = false;
     QWidget* rotate_ = nullptr;
     QWidget* sampler_ = nullptr;
     QComboBox *eyedropperSize_ = nullptr, *samplerSize_ = nullptr, *eyedropperLayers_ = nullptr;

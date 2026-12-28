@@ -31,6 +31,7 @@
 #include "presetmanager.h"
 #include "propertiespanel.h"
 #include "session.h"
+#include "swatchespanel.h"
 #include "shapepicker.h"
 #include "shortcutsdialog.h"
 #include "slicedialogs.h"
@@ -1794,15 +1795,18 @@ ContextTaskBar* MainWindow::buildTaskBar(const QString& kind, CanvasWidget* c)
         };
         auto* strokeMenu = new QMenu(color);
         strokeMenu->addAction(tr("Aucune couleur"), this, [setStroke] { setStroke([](std::optional<img::ShapeStroke>& x) { x.reset(); }); });
-        strokeMenu->addAction(tr("Couleur…"), this, [this, setStroke, st] {
-            const QColor start = st ? QColor::fromRgbF(st->color[0], st->color[1], st->color[2]) : QColor(Qt::black);
-            const QColor picked = ColorPickerDialog::getColor(start, this, tr("Sélecteur de couleurs (Couleur du contour)"));
-            if (!picked.isValid()) return;
+        const auto paint = [setStroke](const QColor& picked) {
             setStroke([&](std::optional<img::ShapeStroke>& x) {
                 if (!x) x = img::ShapeStroke{};
                 x->color = {static_cast<float>(picked.redF()), static_cast<float>(picked.greenF()), static_cast<float>(picked.blueF())};
             });
+        };
+        strokeMenu->addAction(tr("Couleur…"), this, [this, paint, st] {
+            const QColor start = st ? QColor::fromRgbF(st->color[0], st->color[1], st->color[2]) : QColor(Qt::black);
+            const QColor picked = ColorPickerDialog::getColor(start, this, tr("Sélecteur de couleurs (Couleur du contour)"));
+            if (picked.isValid()) paint(picked);
         });
+        addSwatches(strokeMenu, paint);
         color->setMenu(strokeMenu);
         b->addWidget(color);
         auto* width = new QDoubleSpinBox;

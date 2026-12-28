@@ -119,6 +119,7 @@ void MainWindow::startCompare()
     const Tool before = tools_.tool;
     compareCanvas_ = c;
     compareTool_ = before;
+    optionsBar_->setComparing(true);
     setTool(Tool::Hand);
     statusBar()->showMessage(tr("L'original est à gauche de la ligne. Échap quitte la comparaison."), 5000);
     updateActions();
@@ -129,6 +130,7 @@ void MainWindow::endCompare(bool restoreTool)
     CanvasWidget* c = std::exchange(compareCanvas_, nullptr);
     if (!c) return;
     c->endCompare();
+    optionsBar_->setComparing(false);
     if (restoreTool && (tools_.tool == Tool::Hand || tools_.tool == Tool::Zoom)) setTool(compareTool_);
     updateActions();
 }

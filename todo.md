@@ -315,15 +315,16 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       PSD : un style de paragraphe garde sa police, son corps, sa couleur et ses autres formats de caractères (#31481) ; une fonction OpenType
       coupée dans un texte ne revient plus par son style ; essai `testPsdParagraphStyleCharacters`. Le style de paragraphe de base n'est
       toujours pas dans le fichier.
-- [ ] Contour de l'outil Cadre : PhotoCraft montre un nuancier sous « Aucune couleur » (#33937) ; ici aucune pastille de contour n'en a.
+- [x] Série 368 : les menus de fond et de contour (Cadre, formes, Propriétés, barre des tâches) montrent les nuances du Nuancier (#33937, essais
+      `frameToolLocksAndStroke` et `shapeFillPaint`). Les couleurs récentes de PhotoCraft n'y sont pas : Imagine n'en garde pas la liste.
 - [ ] Maj pendant le glisser d'un point d'ancrage avec la Sélection directe : aucune contrainte ici ; PhotoCraft n'en documente pas.
 - [ ] Dégradé classique sur un objet dynamique : le message de PhotoCraft a aussi En savoir plus (#12584).
 - [ ] Maximiser la compatibilité PSD : PhotoCraft part de Demander (#25904). Ici la question n'a pas de « Ne plus afficher » et viendrait
       à chaque enregistrement ; le départ reste Toujours.
 - [ ] Une couleur prélevée en Lab hors du sRVB (#28551) : Imagine garde les couleurs d'outil en RVB, le Crayon pose donc la plus proche.
-- [ ] Afficher le calque actif seul : le Navigateur montre toujours tous les calques.
-- [ ] Comparer avec l'original : PhotoCraft remplace la barre d'options par Zoom, Main et Fermer, et refait les styles et les textes
-      à la nouvelle taille ; ici l'image ouverte est simplement mise à l'échelle. Un état relu d'un historique enregistré n'a pas de
+- [x] Afficher le calque actif seul : le Navigateur ne montre que lui, pendant une transformation aussi, série 368 (`showActiveLayerOnly`).
+- [x] Comparer avec l'original : Zoom, Main et Fermer la comparaison remplacent la barre d'options, série 369 (`compareWithOriginal`).
+- [ ] Comparer avec l'original : PhotoCraft refait les styles et les textes à la nouvelle taille ; ici l'image ouverte est simplement mise à l'échelle. Un état relu d'un historique enregistré n'a pas de
       comparaison.
 
 ### Version 0.46.0

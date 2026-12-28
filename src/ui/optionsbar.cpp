@@ -4,6 +4,7 @@
 #include "adjustdialogs.h"
 #include "contexttaskbar.h"
 #include "preferences.h"
+#include "swatchespanel.h"
 #include "session.h"
 #include "valuescrub.h"
 #include "typefields.h"
@@ -584,6 +585,7 @@ OptionsBar::OptionsBar(ToolState* tools, QWidget* parent) : QToolBar(tr("Options
         stack_->addWidget(shapePage(t));
     for (Tool t : {Tool::Type, Tool::VerticalType, Tool::VerticalTypeMask, Tool::HorizontalTypeMask}) stack_->addWidget(typePage(t));
     stack_->addWidget(transform_ = transformPage());
+    stack_->addWidget(compare_ = comparePage());
     stack_->addWidget(warp_ = warpPage());
     stack_->addWidget(puppet_ = puppetPage());
     stack_->addWidget(perspectiveWarpPage_ = perspectiveWarpPage());
@@ -2174,16 +2176,19 @@ void OptionsBar::shapeAppearanceRow(ShapePage& page)
             refresh();
             emit shapeFillChanged();
         })->setObjectName(QStringLiteral("shapeOptionsFillNone"));
-        menu->addAction(QObject::tr("Couleur…"), this, [this] {
-            const QColor c = ColorPickerDialog::getColor(tools_->shape.fill.isValid() ? tools_->shape.fill : tools_->foreground, this, tr("Sélecteur de couleurs (Couleur de remplissage)"), true);
-            if (!c.isValid()) return;
+        const auto paint = [this](const QColor& c) {
             tools_->shape.fill = c;
             tools_->shape.fillPaint.reset();
             tools_->shape.noFill = false;
             refresh();
             emit shapeFillChanged();
+        };
+        menu->addAction(QObject::tr("Couleur…"), this, [this, paint] {
+            const QColor c = ColorPickerDialog::getColor(tools_->shape.fill.isValid() ? tools_->shape.fill : tools_->foreground, this, tr("Sélecteur de couleurs (Couleur de remplissage)"), true);
+            if (c.isValid()) paint(c);
         })->setObjectName(QStringLiteral("shapeOptionsFillSolid"));
         menu->addAction(QObject::tr("Dégradé…"), this, &OptionsBar::shapeFillGradientRequested)->setObjectName(QStringLiteral("shapeOptionsFillGradient"));
+        addSwatches(menu, paint);
         page.fill->setMenu(menu);
     }
     so->addWidget(page.fill);
@@ -2201,15 +2206,17 @@ void OptionsBar::shapeAppearanceRow(ShapePage& page)
             refresh();
             emit shapeStrokeChanged(StrokeChange::Color);
         });
-        menu->addAction(tr("Couleur…"), this, [this] {
-            const QColor start = tools_->shape.stroke.isValid() ? tools_->shape.stroke : QColor(Qt::black);
-            const QColor c = ColorPickerDialog::getColor(start, this, tr("Sélecteur de couleurs (Couleur du contour)"), true);
-            if (!c.isValid()) return;
+        const auto paint = [this](const QColor& c) {
             tools_->shape.stroke = c;
             tools_->shape.strokePaint.reset();
             if (tools_->shape.strokeWidth <= 0) tools_->shape.strokeWidth = 3; // PhotoCraft, enabled_stroke_width
             refresh();
             emit shapeStrokeChanged(StrokeChange::Color);
+        };
+        menu->addAction(tr("Couleur…"), this, [this, paint] {
+            const QColor start = tools_->shape.stroke.isValid() ? tools_->shape.stroke : QColor(Qt::black);
+            const QColor c = ColorPickerDialog::getColor(start, this, tr("Sélecteur de couleurs (Couleur du contour)"), true);
+            if (c.isValid()) paint(c);
         });
         auto* gradient = menu->addAction(QObject::tr("Dégradé…"), this, [this] { emit shapeStrokePaintRequested(img::FillContent::Kind::Gradient); });
         auto* pattern = menu->addAction(QObject::tr("Motif…"), this, [this] { emit shapeStrokePaintRequested(img::FillContent::Kind::Pattern); });
@@ -2218,6 +2225,7 @@ void OptionsBar::shapeAppearanceRow(ShapePage& page)
         connect(menu, &QMenu::aboutToShow, this, [this, pattern] {
             pattern->setEnabled(shapeSize_.has_value());
         });
+        addSwatches(menu, paint);
         page.stroke->setMenu(menu);
     }
     so->addWidget(page.stroke);
@@ -3186,6 +3194,42 @@ void OptionsBar::cropPresetChosen(int index)
 
 // Pendant une transformation manuelle, la barre montre ses valeurs à la place des réglages de l'outil :
 // point de référence, X, Y, L, lien, H, angle, inclinaisons, interpolation, déformation, annuler, valider.
+// Comparer avec l'original : les deux outils de la vue, et de quoi en sortir (PhotoCraft compare_split::options_bar)
+QWidget* OptionsBar::comparePage()
+{
+    auto* page = new QWidget;
+    auto* l = new QHBoxLayout(page);
+    l->setContentsMargins(0, 0, 0, 0);
+    const auto button = [&](const QString& icon, const QString& label, const char* name) {
+        auto* b = new QToolButton;
+        b->setObjectName(QLatin1String(name));
+        b->setIcon(icons::get(icon));
+        b->setAutoRaise(true);
+        b->setToolTip(label);
+        b->setAccessibleName(label);
+        l->addWidget(b);
+        return b;
+    };
+    for (const auto& [tool, name] : {std::pair{Tool::Zoom, "compareZoom"}, {Tool::Hand, "compareHand"}}) {
+        QToolButton* b = button(QLatin1String(toolInfo(tool).icon), toolName(tool), name);
+        b->setCheckable(true);
+        b->setProperty("tool", static_cast<int>(tool));
+        connect(b, &QToolButton::clicked, this, [this, b, tool = tool] {
+            b->setChecked(true); // un clic sur l'outil déjà choisi le garde
+            emit compareToolChosen(tool);
+        });
+    }
+    l->addWidget(separator());
+    connect(button(QStringLiteral("check"), tr("Fermer la comparaison"), "compareClose"), &QToolButton::clicked, this, &OptionsBar::compareClosed);
+    l->addStretch();
+    return page;
+}
+
+void OptionsBar::setComparing(bool on)
+{
+    if (std::exchange(comparing_, on) != on) refresh();
+}
+
 QWidget* OptionsBar::transformPage()
 {
     auto* w = new QWidget;
@@ -4908,14 +4952,17 @@ QWidget* OptionsBar::framePage()
             refreshFramePage();
             emit changed();
         });
-        menu->addAction(tr("Couleur…"), this, [this] {
-            const QColor start = tools_->frame.s.stroke.isValid() ? tools_->frame.s.stroke : tools_->frame.keptStroke;
-            const QColor c = ColorPickerDialog::getColor(start, this, tr("Sélecteur de couleurs (Couleur du contour)"));
-            if (!c.isValid()) return;
+        const auto paint = [this](const QColor& c) {
             tools_->frame.s.stroke = c;
             refreshFramePage();
             emit changed();
+        };
+        menu->addAction(tr("Couleur…"), this, [this, paint] {
+            const QColor start = tools_->frame.s.stroke.isValid() ? tools_->frame.s.stroke : tools_->frame.keptStroke;
+            const QColor c = ColorPickerDialog::getColor(start, this, tr("Sélecteur de couleurs (Couleur du contour)"));
+            if (c.isValid()) paint(c);
         });
+        addSwatches(menu, paint);
         frameStroke_->setMenu(menu);
     }
     l->addWidget(frameStroke_);
@@ -6433,6 +6480,12 @@ void OptionsBar::refresh()
         return;
     }
     toolIcon_->setIcon(icons::get(QLatin1String(toolInfo(tools_->tool).icon)));
+    if (comparing_) {
+        for (auto* b : compare_->findChildren<QToolButton*>())
+            if (b->isCheckable()) b->setChecked(b->property("tool").toInt() == static_cast<int>(tools_->tool));
+        stack_->setCurrentWidget(compare_);
+        return;
+    }
     switch (tools_->tool) {
     case Tool::Brush: stack_->setCurrentWidget(brush_.widget); break;
     case Tool::Pencil: stack_->setCurrentWidget(pencil_.widget); break;

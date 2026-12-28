@@ -6848,6 +6848,18 @@ private slots:
             QVERIFY(layer().fill->kind == Kind::Solid);
             QCOMPARE(seenColor(), QColor(Qt::yellow));
             QCOMPARE(s->history().index(), start + 3);
+            // Une nuance du même menu fait de même, en un état (PhotoCraft #33937)
+            {
+                auto* swatches = panel()->findChild<QToolButton*>(prefix == QStringLiteral("shapeFill") ? QStringLiteral("shapeFillColor") : prefix);
+                QVERIFY(swatches && swatches->menu());
+                auto* grid = swatches->menu()->findChild<QWidget*>(QStringLiteral("menuSwatches"));
+                QVERIFY(grid);
+                QTest::mouseClick(grid, Qt::LeftButton, {}, QPoint(13, 11));
+                QCOMPARE(s->history().index(), start + 4);
+                QVERIFY(layer().fill->kind == Kind::Solid);
+                QCOMPARE(seenColor(), SwatchStore::display(SwatchStore::instance().groups().front().entries.front()));
+                s->undo();
+            }
             s->undo();
             QVERIFY(layer().fill->kind == Kind::Gradient);
             s->undo();
@@ -6882,7 +6894,7 @@ private slots:
             QCOMPARE(rows.at(2)->text(), QStringLiteral("Dégradé…"));
             QVERIFY(rows.at(2)->isEnabled());
         }
-        QCOMPARE(fillChip->menu()->actions().size(), 3);
+        QCOMPARE(fillChip->menu()->actions().size(), 5); // puis un trait et les nuances
         const auto gradient = [&](QToolButton* chip, bool accept) {
             bool seen = false;
             QTimer::singleShot(0, &w, [&] {
