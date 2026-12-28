@@ -1,6 +1,6 @@
 #include "common.h"
 
-// Règles reprises de PhotoCraft : espaces de travail supprimés
+// Règles reprises de PhotoCraft : espaces de travail supprimés, répartition enregistrée
 class UiTest414ObjetsB : public UiTests {
     Q_OBJECT
 
@@ -84,6 +84,53 @@ private slots:
         MainWindow next;
         QVERIFY(shown(next));
         QCOMPARE(rows(next), (std::pair{1, 0}));
+    }
+
+    // Les boutons de répartition de la barre d'options passent par les commandes du menu : les actions les enregistrent, un
+    // fichier .atn les garde, et elles se rejouent
+    void distributeButtonsRecorded()
+    {
+        MainWindow w;
+        w.resize(1700, 900);
+        QVERIFY(shown(w));
+        Session* s = w.newDocument(300, 200, false)->session();
+        img::Document& d = s->doc();
+        std::vector<int> made;
+        for (const auto [x, y] : {std::pair{10, 10}, std::pair{40, 100}, std::pair{200, 150}}) {
+            s->addLayer();
+            d.activeLayer()->pixels.fillRect({x, y, 10, 10}, {200, 0, 0, 255});
+            s->commit(QStringLiteral("Carré"));
+            made.push_back(d.active());
+        }
+        s->setActiveLayer(made[0]);
+        s->selectLayerRange(made[2], made);
+        w.setTool(Tool::Move);
+        const auto button = [&](int i) { return w.findChild<QToolButton*>(QStringLiteral("moveAlign%1").arg(6 + i)); };
+        QTRY_VERIFY(button(3)->isEnabled());
+        const auto middle = [&] { const img::Rect r = img::contentBounds(d.layer(made[1])); return QPoint(r.x, r.y); };
+        auto* actions = w.actionsPanel();
+        const auto saved = actions->sets();
+        const auto restore = qScopeGuard([&] { actions->stop(); actions->setSets(saved); });
+        actions->setSets({img::ActionSet{"Essai", {img::Action{.name = "Répartir"}}}});
+        actions->select({0, 0, -1});
+        actions->startRecording();
+        for (int i = 0; i < 6; ++i) {
+            button(i)->click();
+            QCOMPARE(middle(), i < 3 ? QPoint(40, 80) : QPoint(105, 100));
+            s->undo();
+        }
+        actions->stop();
+        img::atn::Report out, in;
+        const auto back = img::atn::read(img::atn::write(actions->sets(), out), in);
+        QVERIFY(out.own.empty() && back.size() == 1 && back[0].actions.size() == 1);
+        std::vector<img::ActionStep> steps;
+        for (const img::ActionStep& step : back[0].actions[0].steps)
+            if (step.command.starts_with("layer.distribute.")) steps.push_back(step);
+        const char* names[] = {"topEdges", "verticalCenters", "bottomEdges", "leftEdges", "horizontalCenters", "rightEdges"};
+        QCOMPARE(steps.size(), size_t(6));
+        for (size_t i = 0; i < 6; ++i) QCOMPARE(steps[i].command, std::string("layer.distribute.") + names[i]);
+        QVERIFY(actions->playSteps({steps[3]}));
+        QCOMPARE(middle(), QPoint(105, 100));
     }
 };
 static const UiTestsIn<UiTest414ObjetsB> registered;

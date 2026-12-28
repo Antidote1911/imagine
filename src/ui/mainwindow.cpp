@@ -618,7 +618,10 @@ void MainWindow::createBars()
     connect(optionsBar_, &OptionsBar::alignRequested, this, &MainWindow::alignFromBar);
     connect(optionsBar_, &OptionsBar::alignToChanged, this, &MainWindow::updateActions);
     connect(optionsBar_, &OptionsBar::autoAlignRequested, this, &MainWindow::autoAlignLayers);
-    connect(optionsBar_, &OptionsBar::distributeRequested, this, &MainWindow::distributeLayers);
+    connect(optionsBar_, &OptionsBar::distributeRequested, this, [this](int kind) {
+        static constexpr const char* names[] = {"topEdges", "verticalCenters", "bottomEdges", "leftEdges", "horizontalCenters", "rightEdges"};
+        if (kind >= 0 && kind < 6) commands_[QStringLiteral("layer.distribute.") + QLatin1String(names[kind])]->trigger(); // les actions l'enregistrent
+    });
     connect(optionsBar_, &OptionsBar::objectRefreshRequested, this, [this] {
         if (CanvasWidget* c = currentCanvas()) c->refreshObjectFinder();
     });
