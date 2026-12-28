@@ -4075,7 +4075,7 @@ std::optional<CanvasWidget::LayerDrag> CanvasWidget::layerDrag() const
         if (doc.layerCount() != 1 || !doc.layer(0).background || doc.layer(0).uid != loneBackground_) return std::nullopt; // il a changé depuis l'appui
         return LayerDrag{drag_ == Drag::LayerMarquee ? layerMarqueePress_ : pressDoc_, false, loneBackground_, drag_ == Drag::BackgroundMove && !backgroundAlert_};
     }
-    if (drag_ == Drag::MoveLayer && !moveBefore_.empty()) return LayerDrag{pressDoc_};
+    if (drag_ == Drag::MoveLayer && lockedDrag_ == LockedDrag::None && !moveBefore_.empty()) return LayerDrag{pressDoc_};
     if (drag_ == Drag::MoveSelected && !session_->grayTarget()) return LayerDrag{pressDoc_, session_->liftedLayer().has_value()};
     return std::nullopt;
 }
@@ -4110,6 +4110,7 @@ void CanvasWidget::movePress(QPointF pos, Qt::KeyboardModifiers mods, bool stand
     // sélection automatique, il doit être choisi, comme un calque que l'outil déplace (PhotoCraft #27054)
     loneBackground_ = 0;
     backgroundAlert_ = false;
+    lockedDrag_ = LockedDrag::None;
     if (const img::Document& own = session_->doc(); !standIn && !(mods & (Qt::ControlModifier | Qt::AltModifier)) && own.layerCount() == 1 && own.layer(0).background &&
                                                     (tools_->move.autoSelect || own.selectedLayers() == std::vector<int>{0}) && !own.hasSelection() && !session_->inQuickMask() &&
                                                     !session_->grayTarget() && !own.movesInks(0) && session_->layerModeRefusal().isEmpty() &&
@@ -4219,6 +4220,7 @@ void CanvasWidget::movePress(QPointF pos, Qt::KeyboardModifiers mods, bool stand
     if ((session_->moveLocked(doc.active()) || copyRefused) && !takesPixels) {
         if (layer->background && !doc.movesInks(doc.active()) && !standIn && mods == Qt::NoModifier && doc.selectedLayers().size() == 1 && doc.shown(doc.active()) && session_->docRect().contains(at)) {
             drag_ = Drag::BackgroundMove; // tiré : la fenêtre propose de le convertir en calque normal
+            backgroundAlert_ = doc.layerCount() > 1; // parmi d'autres calques : dit seulement qu'il est verrouillé (PhotoCraft #19855)
             return;
         }
         if (loneBackground_ && !copyRefused) { // dit au relâchement, s'il n'est pas allé dans un autre document
@@ -4226,11 +4228,19 @@ void CanvasWidget::movePress(QPointF pos, Qt::KeyboardModifiers mods, bool stand
             drag_ = Drag::BackgroundMove;
             return;
         }
-        emit message(tr("Impossible de déplacer le calque : sa position est verrouillée."));
-        return;
+        // Un seul calque verrouillé par lui-même, à 100 %, sans masque ni effets : le glisser montre où il irait, et le message vient
+        // au relâchement (PhotoCraft #19855). Autrement il vient au premier mouvement ; un clic ne dit rien
+        const bool shows = !copyRefused && !standIn && !layer->background && zoom_ == 1 && !doc.hasSelection() && doc.selectedLayers().size() == 1 && doc.shown(doc.active()) &&
+                           (layer->locks & (img::LockPosition | img::LockAll)) && !layer->mask && !layer->vmask && !layer->style;
+        lockedDrag_ = shows ? LockedDrag::Shown : LockedDrag::Refused;
+        lockedWhy_ = tr("Impossible de déplacer le calque : sa position est verrouillée.");
+    } else if (const QString why = takesPixels ? QString() : session_->moveRefusal(); !why.isEmpty()) {
+        lockedDrag_ = LockedDrag::Refused;
+        lockedWhy_ = why;
     }
-    if (const QString why = takesPixels ? QString() : session_->moveRefusal(); !why.isEmpty()) {
-        emit message(why);
+    if (lockedDrag_ == LockedDrag::Refused) {
+        moved_ = {};
+        drag_ = Drag::MoveLayer;
         return;
     }
     // Plusieurs calques choisis se déplacent même si le calque actif est masqué (PhotoCraft #18136)
@@ -4263,7 +4273,7 @@ void CanvasWidget::movePress(QPointF pos, Qt::KeyboardModifiers mods, bool stand
     const std::vector<int> chosen = doc.selectedLayers();
     moveCarries_ = doc.hasSelection() && (outside || chosen.size() > 1 || std::ranges::any_of(chosen, whole));
     moveOutline_ = moveCarries_ ? doc.selection() : img::Mask();
-    duplicatePending_ = mods & Qt::AltModifier;
+    duplicatePending_ = (mods & Qt::AltModifier) && lockedDrag_ == LockedDrag::None;
     moveBefore_ = session_->doc().layers();
     moveActive_ = session_->doc().activeOrNone();
     snapSkipLayer_ = session_->doc().active();
@@ -6756,6 +6766,14 @@ void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifie
     case Drag::MoveOutline:
     case Drag::MoveSelected:
     case Drag::MoveLayer: {
+        if (drag_ == Drag::MoveLayer && lockedDrag_ == LockedDrag::Refused) {
+            if (QLineF(pos, fromDoc(pressDoc_)).length() < 2) break;
+            drag_ = Drag::None;
+            lockedDrag_ = LockedDrag::None;
+            updateCursorShape();
+            emit message(lockedWhy_);
+            break;
+        }
         // Déplacement total depuis l'appui, en pixels entiers ; Maj le contraint à un axe ou à 45°
         QPointF d = toDoc(pos) - pressDoc_;
         if (mods & Qt::ShiftModifier) {
@@ -6782,7 +6800,7 @@ void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifie
         }
         if (drag_ == Drag::MoveOutline) session_->moveOutlineTo(outlineStart_, total.x(), total.y());
         else if (drag_ == Drag::MoveSelected) session_->moveSelectedTo(total.x(), total.y());
-        else {
+        else if (lockedDrag_ == LockedDrag::None) {
             session_->moveActiveLayerBy(total.x() - moved_.x(), total.y() - moved_.y());
             if (moveCarries_ && total != moved_) session_->moveOutlineTo(moveOutline_, total.x(), total.y());
         }
@@ -6922,6 +6940,15 @@ void CanvasWidget::pointerRelease()
     // Le calque déplacé n'est écarté du magnétisme que pendant son geste : un repère tiré ensuite s'aimante aussi à lui (PhotoCraft #25450)
     const auto endSnapSkip = qScopeGuard([this] { snapSkipLayer_ = -1; });
     const auto forgetMove = qScopeGuard([this] { moveBefore_.clear(); });
+    if (drag_ == Drag::MoveLayer && lockedDrag_ != LockedDrag::None) {
+        const bool dragged = lockedDrag_ == LockedDrag::Shown && outlineDragged_;
+        drag_ = Drag::None;
+        lockedDrag_ = LockedDrag::None;
+        moved_ = {};
+        outlineDragged_ = false;
+        updateCursorShape();
+        if (dragged) return lockedAlert();
+    }
     if (!smartGuides_.empty() || !smartGaps_.empty() || !alignedBoards_.empty() || moveDuplicated_) {
         alignedBoards_.clear();
         smartGuides_.clear();
@@ -10353,6 +10380,23 @@ bool CanvasWidget::nudgeComponents(QPoint delta)
         session_->pathEdited(tr("Déplacer le tracé"));
     });
     return true;
+}
+
+// Le message d'un calque verrouillé qu'on a tiré ; les repères du geste restent dessous jusqu'à sa fermeture (PhotoCraft #19855)
+void CanvasWidget::lockedAlert()
+{
+    auto* box = new QMessageBox(QMessageBox::Warning, tr("Imagine"), lockedWhy_, QMessageBox::Ok, this);
+    box->setObjectName(QStringLiteral("lockedDrag"));
+    box->setAttribute(Qt::WA_DeleteOnClose);
+    connect(box, &QDialog::finished, this, [this] {
+        if (drag_ != Drag::None) return;
+        smartGuides_.clear();
+        smartGaps_.clear();
+        alignedBoards_.clear();
+        update();
+    });
+    box->open();
+    update();
 }
 
 void CanvasWidget::nudgeLayer(int dx, int dy, bool duplicate)

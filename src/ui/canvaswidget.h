@@ -2085,6 +2085,10 @@ private:
     std::vector<img::Layer> moveBefore_; // les calques à l'appui de l'outil Déplacement, pour abandonner le geste
     int moveActive_ = -1;
     uint64_t loneBackground_ = 0;  // l'arrière-plan appuyé, seul calque de son document
+    enum class LockedDrag { None, Refused, Shown }; // dit au premier mouvement, ou montré jusqu'au relâchement
+    LockedDrag lockedDrag_ = LockedDrag::None;      // le calque appuyé ne se déplace pas
+    QString lockedWhy_;
+    void lockedAlert();
     bool backgroundAlert_ = false; // le tirer dit qu'il est verrouillé, au lieu de proposer sa conversion
     bool dragLeaves(QPointF global, bool released, Qt::KeyboardModifiers mods);
     bool moveCopies_ = false;       // Alt à l'appui du déplacement en cours
