@@ -6062,9 +6062,9 @@ void OptionsBar::styleControls(QHBoxLayout* l, const char* name, std::function<R
         const auto dimension = [&](QDoubleSpinBox* f, double pixels, int unit, double ratio) {
             const double scale = scaleOf(f, unit);
             f->setDecimals(size && unit == 0 ? 0 : 3);
-            f->setRange(size ? 1 / scale : 0.001, size ? 30000 / scale : 999);
+            f->setRange(size ? 1 / scale : 0.001, size ? 30000 / scale : 999.999); // PhotoCraft #18148
             f->setSuffix(size ? (unit == 6 ? QStringLiteral(" %") : CropSettings::unitSuffix(unit)) : QString());
-            f->setFixedWidth(size && unit ? 102 : 72); // « 999.000 » en entier
+            f->setFixedWidth(size && unit ? 102 : 72); // « 999.999 » en entier
             f->setEnabled(s && style.kind != RectStyle::Normal);
             f->setValue(size ? pixels / scale : ratio);
             if (marquee) {

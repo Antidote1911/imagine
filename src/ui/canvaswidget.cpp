@@ -2772,7 +2772,11 @@ bool CanvasWidget::overOutline(QPointF docPos, Qt::KeyboardModifiers mods) const
 {
     if ((!outlineTool() && !lineMarquee()) || polygon_ || opFor(mods) != img::Mask::Op::Replace || !session_->doc().hasSelection()) return false;
     const img::Document& doc = session_->doc();
-    const int px = static_cast<int>(std::floor(docPos.x())), py = static_cast<int>(std::floor(docPos.y()));
+    int px = static_cast<int>(std::floor(docPos.x())), py = static_cast<int>(std::floor(docPos.y()));
+    // À 100 %, un rectangle net de plus d'un pixel de large et de haut se prend un pixel plus à droite et plus bas, pour les
+    // quatre outils de rectangle (PhotoCraft #18123, #33023)
+    if (zoom_ == 1 && tools_->marquee())
+        if (const img::Rect b = doc.selection().bounds(); b.w > 1 && b.h > 1 && doc.selection().sharpRect()) --px, --py;
     return doc.bounds().contains(px, py) && doc.selection().at(px, py) >= 128;
 }
 
@@ -6429,6 +6433,13 @@ void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifie
         QPointF d = toDoc(pos) - pressDoc_;
         if (mods & Qt::ShiftModifier) (std::abs(d.x()) >= std::abs(d.y()) ? d.ry() : d.rx()) = 0; // horizontal ou vertical (PhotoCraft #12129, #33331)
         patchOffset_ = QPoint(static_cast<int>(std::lround(d.x())), static_cast<int>(std::lround(d.y())));
+        if (const img::Rect b = session_->doc().selection().bounds(), all = session_->doc().bounds(); !b.empty()) {
+            // La Pièce reste entière dans l'image ; le Déplacement basé sur le contenu y laisse au moins un pixel, ce qui dépasse
+            // est perdu (PhotoCraft #12453)
+            const bool moves = tools_->tool == Tool::ContentAwareMove;
+            const int left = moves ? b.w - 1 : 0, top = moves ? b.h - 1 : 0;
+            patchOffset_ = {std::clamp(patchOffset_.x(), -b.x - left, all.w - b.right() + left), std::clamp(patchOffset_.y(), -b.y - top, all.h - b.bottom() + top)};
+        }
         // Pièce : la réparation suit le pointeur (PhotoCraft patch_preview), un calcul par tour de boucle au plus
         if (tools_->tool == Tool::Patch && !tools_->patch.contentAware && !patchPreviewPending_ &&
             (session_->grayTarget() || formatRefusal(tools_->tool, session_->doc().color.format).isEmpty())) {
@@ -6974,7 +6985,10 @@ void CanvasWidget::pointerRelease()
         break;
     case Drag::Marquee:
         outlineGesture_.reset();
-        finishMarquee();
+        // Un clic sur la première ligne d'un rectangle choisi à 100 %, que l'appui a manquée (overOutline), désélectionne aussi
+        if (const img::Rect b = session_->doc().selection().bounds(); lineMarquee() && dragOp_ == img::Mask::Op::Replace && b.w > 1 && b.h > 1 &&
+            QLineF(fromDoc(pressDoc_), fromDoc(currentDoc_)).length() < 3 && lineSelected(marqueeRect())) dropSelection();
+        else finishMarquee();
         break;
     case Drag::Lasso:
         outlineGesture_.reset();
