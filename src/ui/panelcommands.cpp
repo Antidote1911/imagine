@@ -145,6 +145,7 @@ const std::vector<PanelCommand>& panelCommands()
         {"panel.paragraphStyles.delete", "paragraphStyles", "TextStylesPanel", "Supprimer le style"},
         {"panel.paragraphStyles.options", "paragraphStyles", "TextStylesPanel", "Options de style…"},
 
+        {"panel.patterns.new", "patterns", "PatternPicker", "Nouveau motif…"},
         {"panel.patterns.import", "patterns", "PatternPicker", "Importer des motifs…"},
         {"panel.patterns.export", "patterns", "PatternPicker", "Exporter les motifs sélectionnés…"},
         {"panel.patterns.rename", "patterns", "PatternPicker", "Renommer le motif…"},
