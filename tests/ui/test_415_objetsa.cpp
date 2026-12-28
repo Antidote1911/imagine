@@ -1,0 +1,140 @@
+#include "common.h"
+
+#include "paragraphpanel.h"
+#include "textrender.h"
+
+class UiTest415ObjetsA : public UiTests {
+    Q_OBJECT
+    static CanvasWidget* open(MainWindow& w, int width = 400, int height = 300)
+    {
+        w.resize(1800, 900);
+        w.show();
+        if (!QTest::qWaitForWindowExposed(&w)) return nullptr;
+        CanvasWidget* c = w.newDocument(width, height, true);
+        if (!QTest::qWaitFor([&] { return c->width() > 100; })) return nullptr;
+        w.command(QStringLiteral("view.actualPixels"))->trigger();
+        c->setFocus();
+        return c;
+    }
+    static void mouse(CanvasWidget* c, QEvent::Type type, QPointF doc, Qt::KeyboardModifiers mods = {})
+    {
+        const QPointF p = c->fromDoc(doc);
+        const bool move = type == QEvent::MouseMove;
+        QMouseEvent e(type, p, c->mapToGlobal(p), move ? Qt::NoButton : Qt::LeftButton, type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton, mods);
+        QApplication::sendEvent(c, &e);
+    }
+    static void drag(CanvasWidget* c, QPointF a, QPointF b, Qt::KeyboardModifiers mods = {})
+    {
+        mouse(c, QEvent::MouseButtonPress, a, mods);
+        mouse(c, QEvent::MouseMove, (a + b) / 2, mods);
+        mouse(c, QEvent::MouseMove, b, mods);
+        mouse(c, QEvent::MouseButtonRelease, b, mods);
+    }
+    static QString label(Session* s) { return QString::fromStdString(s->history().label(s->history().index())); }
+    static void select(Session* s, QRect r)
+    {
+        s->combineSelection(img::Mask::rect(s->doc().width(), s->doc().height(), {r.x(), r.y(), r.width(), r.height()}), img::Mask::Op::Replace, QStringLiteral("Rectangle"));
+    }
+    static QRect bounds(Session* s)
+    {
+        const img::Rect b = s->doc().selection().bounds();
+        return QRect(b.x, b.y, b.w, b.h);
+    }
+    static img::TextContent content(const std::string& text, double x = 40, double y = 100, float size = 40)
+    {
+        img::TextContent t;
+        t.text = text;
+        t.size = size;
+        t.m = {1, 0, 0, 1, x, y};
+        return t;
+    }
+    static int addText(Session* s, const img::TextContent& t)
+    {
+        const int i = s->newTextLayer(t);
+        s->commitText(QStringLiteral("Texte"));
+        return i;
+    }
+    // Le texte d'un calque tel que ses réglages le dessinent
+    static img::Layer drawn(const img::Layer& l)
+    {
+        img::Layer out;
+        out.pixels.setColor(l.pixels.color());
+        out.text = l.text;
+        renderTextLayer(out);
+        return out;
+    }
+    static bool samePixels(const img::Layer& a, const img::Layer& b)
+    {
+        const img::Rect r = img::contentBounds(a).united(img::contentBounds(b));
+        for (int y = r.y; y < r.bottom(); ++y)
+            for (int x = r.x; x < r.right(); ++x)
+                if (!(a.pixelAt(x, y) == b.pixelAt(x, y))) return false;
+        return !r.empty();
+    }
+
+private slots:
+    // Des paragraphes qui n'ont pas les mêmes limites de césure : un champ vide chacune, et seule celle qu'on touche change (PhotoCraft #29152)
+    void hyphenLimitsMixed415()
+    {
+        MainWindow w;
+        CanvasWidget* c = open(w);
+        QVERIFY(c);
+        Session* s = c->session();
+        img::TextContent t = content("Un gouvernement\nDeux gouvernements", 20, 20, 20);
+        t.box = true;
+        t.boxW = 200;
+        t.boxH = 200;
+        img::ParaStyle one, two;
+        one.hyphenate = two.hyphenate = true;
+        one.hyphenation.afterFirst = 3;
+        two.hyphenation.afterFirst = 5;
+        two.hyphenation.limit = 7;
+        two.hyphenation.zone = 24;
+        two.hyphenation.capitalized = false;
+        t.setParaStyles({one, two});
+        const int layer = addText(s, t);
+        w.setTool(Tool::Type);
+        const auto dialog = [&](const std::function<void(QDialog*)>& steps) {
+            bool ran = false;
+            QTimer::singleShot(0, this, [&] {
+                auto* d = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if (!d) return;
+                steps(d);
+                ran = true;
+                if (d->isVisible()) d->reject();
+            });
+            w.paragraphPanel()->editHyphenation();
+            return ran;
+        };
+        const auto number = [](QDialog* d, const char* name) { return d->findChild<QDoubleSpinBox*>(QLatin1String(name)); };
+        const auto capitals = [](QDialog* d) { return d->findChild<QCheckBox*>(QStringLiteral("hyphenCapitals")); };
+        const auto para = [&](size_t i) { return s->doc().layer(layer).text->paraAt(i); };
+        const int steps = s->history().count();
+        QVERIFY(dialog([&](QDialog* d) {
+            QCOMPARE(number(d, "hyphenWordSize")->value(), double(one.hyphenation.wordSize - 1)); // la même partout
+            for (const char* name : {"hyphenAfterFirst", "hyphenLimit", "hyphenZone"}) QVERIFY2(number(d, name)->text().trimmed().isEmpty(), name);
+            QCOMPARE(capitals(d)->checkState(), Qt::PartiallyChecked);
+            d->accept();
+        }));
+        QCOMPARE(s->history().count(), steps); // rien de touché, rien de changé
+        QVERIFY(dialog([&](QDialog* d) {
+            number(d, "hyphenAfterFirst")->setValue(4);
+            d->accept();
+        }));
+        QCOMPARE(s->history().count(), steps + 1);
+        one.hyphenation.afterFirst = two.hyphenation.afterFirst = 4;
+        QVERIFY(para(0).hyphenation == one.hyphenation && para(1).hyphenation == two.hyphenation);
+        QVERIFY(dialog([&](QDialog* d) {
+            QCOMPARE(number(d, "hyphenAfterFirst")->value(), 4.);
+            capitals(d)->setCheckState(Qt::Checked);
+            number(d, "hyphenLimit")->setValue(2);
+            d->accept();
+        }));
+        one.hyphenation.limit = two.hyphenation.limit = 2;
+        two.hyphenation.capitalized = true;
+        QVERIFY(para(0).hyphenation == one.hyphenation && para(1).hyphenation == two.hyphenation);
+    }
+};
+
+static const UiTestsIn<UiTest415ObjetsA> registered;
+#include "test_415_objetsa.moc"

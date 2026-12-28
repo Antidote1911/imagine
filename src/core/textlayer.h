@@ -190,8 +190,13 @@ struct ParaStyle {
 
 // Des réglages à poser sur des paragraphes : seuls les champs choisis changent
 struct ParaPatch {
-    enum Field : uint32_t { Alignment = 1, IndentLeft = 2, IndentRight = 4, IndentFirst = 8, SpaceBefore = 16, SpaceAfter = 32, Hyphenate = 64, Direction = 128, Sheet = 256, AutoLeading = 512, HyphenLimits = 1024, Spacings = 2048, Hanging = 4096 };
-    static constexpr uint32_t kSettings = (2u * Hanging - 1) & ~uint32_t{Sheet}; // tous, sauf le nom du style
+    enum Field : uint32_t { Alignment = 1, IndentLeft = 2, IndentRight = 4, IndentFirst = 8, SpaceBefore = 16, SpaceAfter = 32, Hyphenate = 64, Direction = 128, Sheet = 256, AutoLeading = 512, Spacings = 2048, Hanging = 4096,
+        // Chaque limite de la césure a le sien (PhotoCraft #29152) ; un fichier antérieur n'en a qu'un pour toutes
+        HyphenWordSize = 8192, HyphenAfterFirst = 16384, HyphenBeforeLast = 32768, HyphenLimit = 65536, HyphenZone = 131072, HyphenCapitalized = 262144,
+        HyphenLimits = HyphenWordSize | HyphenAfterFirst | HyphenBeforeLast | HyphenLimit | HyphenZone | HyphenCapitalized, OldHyphenLimits = 1024 };
+    static constexpr uint32_t kSettings = (2u * HyphenCapitalized - 1) & ~uint32_t{Sheet | OldHyphenLimits}; // tous, sauf le nom du style
+    static uint32_t stored(uint32_t fields) { return (fields & HyphenLimits) == HyphenLimits ? fields | OldHyphenLimits : fields; } // dans un fichier
+    static uint32_t read(uint32_t fields) { return (fields & OldHyphenLimits ? fields | HyphenLimits : fields) & kSettings; }
     uint32_t fields = 0;
     ParaStyle value;
     void apply(ParaStyle& to) const;

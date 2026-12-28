@@ -305,7 +305,8 @@ bool changed = false;
 }
 
 // La césure et ses limites (PhotoCraft #29151, #29152), aux bornes de Photoshop. Une valeur hors de ces bornes, lue dans un
-// fichier, reste permise. Pendant une saisie, l'aperçu les montre sans toucher au texte avant OK
+// fichier, reste permise. Une limite que les paragraphes n'ont pas tous reste vide, et chacun garde la sienne si on n'y touche
+// pas. Pendant une saisie, l'aperçu les montre sans toucher au texte avant OK
 void ParagraphPanel::editHyphenation()
 {
     using P = img::ParaPatch;
@@ -330,14 +331,23 @@ void ParagraphPanel::editHyphenation()
         QString label, tip;
         const char* name;
         int Limits::*value;
+        P::Field field;
         int least, most;
         int more = 0; // la longueur d'un mot est gardée une lettre au-dessus de celle montrée, comme par Photoshop
     };
-    const Row rows[] = {{tr("Mots de plus de :"), tr("Les mots de cette longueur au plus ne se coupent pas"), "hyphenWordSize", &Limits::wordSize, 2, 25, 1},
-                        {tr("Après les premières :"), tr("Lettres d'un mot gardées au moins devant le trait d'union"), "hyphenAfterFirst", &Limits::afterFirst, 1, 15},
-                        {tr("Avant les dernières :"), tr("Lettres d'un mot portées au moins à la ligne suivante"), "hyphenBeforeLast", &Limits::beforeLast, 1, 15},
-                        {tr("Traits d'union de suite :"), tr("Lignes de suite qui peuvent finir par un trait d'union"), "hyphenLimit", &Limits::limit, 0, 25}};
+    const Row rows[] = {{tr("Mots de plus de :"), tr("Les mots de cette longueur au plus ne se coupent pas"), "hyphenWordSize", &Limits::wordSize, P::HyphenWordSize, 2, 25, 1},
+                        {tr("Après les premières :"), tr("Lettres d'un mot gardées au moins devant le trait d'union"), "hyphenAfterFirst", &Limits::afterFirst, P::HyphenAfterFirst, 1, 15},
+                        {tr("Avant les dernières :"), tr("Lettres d'un mot portées au moins à la ligne suivante"), "hyphenBeforeLast", &Limits::beforeLast, P::HyphenBeforeLast, 1, 15},
+                        {tr("Traits d'union de suite :"), tr("Lignes de suite qui peuvent finir par un trait d'union"), "hyphenLimit", &Limits::limit, P::HyphenLimit, 0, 25}};
+    // Des paragraphes qui n'ont pas la même : un champ vide, un cran sous sa borne
+    const auto blank = [](TypeFields::LimitSpin* f, double least, double most) {
+        f->setRange(least - 1, most);
+        f->least = least;
+        f->setSpecialValueText(QStringLiteral(" "));
+        f->setValue(least - 1);
+    };
     TypeFields::LimitSpin* fields[std::size(rows)];
+    double shown[std::size(rows)];
     for (size_t k = 0; k < std::size(rows); ++k) {
         const int value = start.*rows[k].value - rows[k].more;
         auto* f = fields[k] = new TypeFields::LimitSpin;
@@ -345,10 +355,14 @@ void ParagraphPanel::editHyphenation()
         f->setToolTip(rows[k].tip);
         f->setDecimals(0);
         f->alertUnit = false;
-        f->setRange(std::min(rows[k].least, value), std::max(rows[k].most, value));
         if (k < 3) f->setSuffix(tr(" lettres"));
-        else f->setSpecialValueText(tr("Sans limite"));
-        f->setValue(value);
+        if (tools_->mixedParagraph(rows[k].field)) blank(f, rows[k].least, rows[k].most);
+        else {
+            f->setRange(std::min(rows[k].least, value), std::max(rows[k].most, value));
+            if (k == 3) f->setSpecialValueText(tr("Sans limite"));
+            f->setValue(value);
+        }
+        shown[k] = f->value();
         form->addRow(rows[k].label, f);
     }
     fields[0]->selectAll();
@@ -356,22 +370,25 @@ void ParagraphPanel::editHyphenation()
     auto* zone = new TypeFields::LimitSpin;
     zone->setObjectName(QStringLiteral("hyphenZone"));
     zone->setDecimals(units.kind == 0 ? 1 : 3);
-    zone->setRange(0, std::max(720.0, double{start.zone}) * units.scale());
     zone->setSuffix(units.suffix());
-    zone->setValue(start.zone * units.scale());
+    const double widest = std::max(720.0, double{start.zone}) * units.scale();
+    if (tools_->mixedParagraph(P::HyphenZone)) blank(zone, 0, widest);
+    else {
+        zone->setRange(0, widest);
+        zone->setValue(start.zone * units.scale());
+    }
     zone->setToolTip(tr("Place laissée en fin de ligne sous laquelle le mot descend entier. Sans effet sur un texte justifié."));
     const double shownZone = zone->value();
     form->addRow(tr("Zone de césure :"), zone);
     auto* capitals = new QCheckBox(tr("Couper les mots à majuscule"));
     capitals->setObjectName(QStringLiteral("hyphenCapitals"));
     capitals->setChecked(start.capitalized);
-    form->addRow(capitals);
-    if (tools_->mixedParagraph(P::HyphenLimits)) {
-        auto* note = new QLabel(tr("Les paragraphes sélectionnés ont des réglages différents. Une modification leur donne à tous ceux-ci."));
-        note->setObjectName(QStringLiteral("hyphenMixed"));
-        note->setWordWrap(true);
-        form->addRow(note);
+    if (tools_->mixedParagraph(P::HyphenCapitalized)) {
+        capitals->setTristate(true);
+        capitals->setCheckState(Qt::PartiallyChecked);
     }
+    const Qt::CheckState wereCapitals = capitals->checkState();
+    form->addRow(capitals);
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
     acceptWithin(d, buttons);
     auto* preview = new QCheckBox(tr("Aperçu"));
@@ -387,17 +404,22 @@ void ParagraphPanel::editHyphenation()
             f->setEnabled(on->checkState() != Qt::Unchecked);
     };
     grey();
-    // Ce que la boîte change depuis son ouverture ; sans réécrire arrondie la zone laissée
+    // Ce que la boîte change depuis son ouverture, limite par limite ; sans réécrire arrondie la zone laissée
     const auto edited = [&] {
         P change;
         change.value.hyphenate = on->isChecked();
         change.value.hyphenation = start;
         Limits& limits = change.value.hyphenation;
-        for (size_t k = 0; k < std::size(rows); ++k) limits.*rows[k].value = static_cast<int>(fields[k]->value()) + rows[k].more;
-        if (zone->value() != shownZone) limits.zone = static_cast<float>(zone->value() / units.scale());
-        limits.capitalized = capitals->isChecked();
+        const auto give = [&change](bool touched, P::Field field, auto& to, auto value) {
+            if (!touched) return;
+            to = static_cast<std::remove_reference_t<decltype(to)>>(value);
+            change.fields |= field;
+        };
+        for (size_t k = 0; k < std::size(rows); ++k)
+            give(fields[k]->value() != shown[k] && fields[k]->value() >= rows[k].least, rows[k].field, limits.*rows[k].value, fields[k]->value() + rows[k].more);
+        give(zone->value() != shownZone && zone->value() >= 0, P::HyphenZone, limits.zone, zone->value() / units.scale());
+        give(capitals->checkState() != wereCapitals && capitals->checkState() != Qt::PartiallyChecked, P::HyphenCapitalized, limits.capitalized, capitals->isChecked());
         if (on->checkState() != wasOn && on->checkState() != Qt::PartiallyChecked) change.fields |= P::Hyphenate;
-        if (limits != start) change.fields |= P::HyphenLimits;
         return change;
     };
     const auto show = [&] {
@@ -410,8 +432,7 @@ void ParagraphPanel::editHyphenation()
     if (editing) emit previewRequested({});
     const P change = edited();
     if (!ok || !change.fields) return;
-    if (change.fields & P::Hyphenate) tools_->text.hyphenate = change.value.hyphenate;
-    if (change.fields & P::HyphenLimits) tools_->text.hyphenation = change.value.hyphenation;
+    change.apply(tools_->text);
     tools_->paraChosen |= change.fields;
     emit changed();
 }

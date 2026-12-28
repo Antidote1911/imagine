@@ -45,6 +45,7 @@ class LimitSpin final : public QDoubleSpinBox {
 public:
     bool alertUnit = true;     // l'alerte nomme l'unité des bornes
     mutable bool owed = false; // une alerte attend d'être montrée
+    std::optional<double> least; // la borne du bas quand le minimum ne montre qu'un champ vide
     QValidator::State validate(QString& text, int& pos) const override;
     void fixup(QString& text) const override;
 

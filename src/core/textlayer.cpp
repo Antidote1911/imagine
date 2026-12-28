@@ -405,7 +405,12 @@ void ParaPatch::apply(ParaStyle& to) const
     if (fields & Hyphenate) to.hyphenate = value.hyphenate;
     if (fields & Direction) to.direction = value.direction;
     if (fields & AutoLeading) to.autoLeading = value.autoLeading;
-    if (fields & HyphenLimits) to.hyphenation = value.hyphenation;
+    if (fields & HyphenWordSize) to.hyphenation.wordSize = value.hyphenation.wordSize;
+    if (fields & HyphenAfterFirst) to.hyphenation.afterFirst = value.hyphenation.afterFirst;
+    if (fields & HyphenBeforeLast) to.hyphenation.beforeLast = value.hyphenation.beforeLast;
+    if (fields & HyphenLimit) to.hyphenation.limit = value.hyphenation.limit;
+    if (fields & HyphenZone) to.hyphenation.zone = value.hyphenation.zone;
+    if (fields & HyphenCapitalized) to.hyphenation.capitalized = value.hyphenation.capitalized;
     if (fields & Spacings) to.spacing = value.spacing;
     if (fields & Hanging) to.hangingPunctuation = value.hangingPunctuation;
     if (fields & Sheet) to.paraStyle = value.paraStyle;
@@ -424,7 +429,12 @@ ParaPatch ParaPatch::between(const ParaStyle& a, const ParaStyle& b)
     if (a.hyphenate != b.hyphenate) p.fields |= Hyphenate;
     if (a.direction != b.direction) p.fields |= Direction;
     if (a.autoLeading != b.autoLeading) p.fields |= AutoLeading;
-    if (a.hyphenation != b.hyphenation) p.fields |= HyphenLimits;
+    if (a.hyphenation.wordSize != b.hyphenation.wordSize) p.fields |= HyphenWordSize;
+    if (a.hyphenation.afterFirst != b.hyphenation.afterFirst) p.fields |= HyphenAfterFirst;
+    if (a.hyphenation.beforeLast != b.hyphenation.beforeLast) p.fields |= HyphenBeforeLast;
+    if (a.hyphenation.limit != b.hyphenation.limit) p.fields |= HyphenLimit;
+    if (a.hyphenation.zone != b.hyphenation.zone) p.fields |= HyphenZone;
+    if (a.hyphenation.capitalized != b.hyphenation.capitalized) p.fields |= HyphenCapitalized;
     if (a.spacing != b.spacing) p.fields |= Spacings;
     if (a.hangingPunctuation != b.hangingPunctuation) p.fields |= Hanging;
     if (a.paraStyle != b.paraStyle) p.fields |= Sheet;

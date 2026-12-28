@@ -374,7 +374,7 @@ std::vector<uint8_t> encodeTextStyles(const TextStyles& styles)
         o.insert(o.end(), b.begin(), b.end());
     };
     const auto putStyle = [&](const TextStyle& s) {
-        for (const uint32_t v : {s.chars.fields, uint32_t{s.chars.styles}, s.chars.openType, s.chars.stylisticSets, uint32_t{s.chars.everyAxis}, s.paras.fields}) put32(v);
+        for (const uint32_t v : {s.chars.fields, uint32_t{s.chars.styles}, s.chars.openType, s.chars.stylisticSets, uint32_t{s.chars.everyAxis}, ParaPatch::stored(s.paras.fields)}) put32(v);
         put32(static_cast<uint32_t>(s.chars.axes.size()));
         for (const std::string& tag : s.chars.axes) putBytes({tag.begin(), tag.end()});
         TextContent values;
@@ -444,7 +444,7 @@ std::optional<TextStyles> decodeTextStyles(const uint8_t* p, size_t size)
         s.chars.openType = u32();
         s.chars.stylisticSets = u32();
         s.chars.everyAxis = u32() != 0;
-        s.paras.fields = u32() & ParaPatch::kSettings;
+        s.paras.fields = ParaPatch::read(u32());
         const uint32_t axes = u32();
         if (!ok || axes > size) return false;
         for (uint32_t i = 0; i < axes; ++i) {

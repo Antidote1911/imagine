@@ -339,9 +339,9 @@ constexpr const char* kParagraphSheet = "PhotoCraftParagraphStyleSheet";
 constexpr std::pair<std::string_view, uint32_t> kParaAttrs[] = {
     {"align", ParaPatch::Alignment}, {"first_line_indent_pt", ParaPatch::IndentFirst}, {"start_indent_pt", ParaPatch::IndentLeft}, {"end_indent_pt", ParaPatch::IndentRight},
     {"space_before_pt", ParaPatch::SpaceBefore}, {"space_after_pt", ParaPatch::SpaceAfter}, {"auto_leading", ParaPatch::AutoLeading}, {"hyphenate", ParaPatch::Hyphenate},
-    {"hanging_punctuation", ParaPatch::Hanging}, {"hyphenate_word_size", ParaPatch::HyphenLimits}, {"hyphenate_after_first", ParaPatch::HyphenLimits},
-    {"hyphenate_before_last", ParaPatch::HyphenLimits}, {"hyphenate_limit", ParaPatch::HyphenLimits}, {"hyphenation_zone", ParaPatch::HyphenLimits},
-    {"hyphenate_capitalized", ParaPatch::HyphenLimits}, {"word_spacing", ParaPatch::Spacings}, {"letter_spacing", ParaPatch::Spacings}, {"glyph_scaling", ParaPatch::Spacings}};
+    {"hanging_punctuation", ParaPatch::Hanging}, {"hyphenate_word_size", ParaPatch::HyphenWordSize}, {"hyphenate_after_first", ParaPatch::HyphenAfterFirst},
+    {"hyphenate_before_last", ParaPatch::HyphenBeforeLast}, {"hyphenate_limit", ParaPatch::HyphenLimit}, {"hyphenation_zone", ParaPatch::HyphenZone},
+    {"hyphenate_capitalized", ParaPatch::HyphenCapitalized}, {"word_spacing", ParaPatch::Spacings}, {"letter_spacing", ParaPatch::Spacings}, {"glyph_scaling", ParaPatch::Spacings}};
 
 // Ce que fixe une feuille qui le nomme ; rien pour celle d'une autre application ou d'une version antérieure
 std::optional<CharPatch> namedAttrs(const E* sheet, const std::vector<std::string>& fonts, const CmykSpace* cmyk)
