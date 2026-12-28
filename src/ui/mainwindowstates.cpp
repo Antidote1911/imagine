@@ -1,11 +1,10 @@
 // Disponibilité, noms et coches des commandes.
 #include "mainwindow.h"
-
-#include "actionspanel.h"
 #include "mainwindow_p.h"
 #include "mainwindowmenus_p.h"
 #include "mainwindowaspects_p.h"
 
+#include "actionspanel.h"
 #include "canvaswidget.h"
 #include "characterpanel.h"
 #include "colormenu.h"
