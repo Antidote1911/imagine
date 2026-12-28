@@ -1,5 +1,7 @@
 #include "atn.h"
 
+#include "codepage.h"
+
 #include "../base64.h"
 #include "../fileformat.h"
 #include "../json.h"
@@ -46,6 +48,7 @@ struct Item {
     std::string event; // code de quatre lettres ou nom
     bool code = false;
     std::string label; // nom montré par Photoshop
+    std::string bytes; // le nom tel que le fichier le garde
     std::optional<Descriptor> descriptor;
     Bytes raw; // l'étape entière, en version 16
 };
@@ -63,7 +66,7 @@ bool validUtf8(std::string_view s)
     return true;
 }
 
-// Noms sur 8 bits : UTF-8, sinon la page de code de l'ordinateur, que le fichier ne dit pas ; Latin-1 à défaut
+// Noms sur 8 bits : UTF-8, sinon Latin-1 en attendant que nameSteps trouve la page de code
 std::string text8(View bytes)
 {
     const std::string s(bytes.begin(), bytes.end());
@@ -185,7 +188,9 @@ Item readItem(Reader& r, bool legacy)
         const View name = r.bytes(r.u32());
         it.event.assign(name.begin(), name.end());
     }
-    it.label = text8(r.bytes(r.u32()));
+    const View shown = r.bytes(r.u32());
+    it.bytes.assign(shown.begin(), shown.end());
+    it.label = text8(shown);
     const int32_t has = r.i32();
     require(has == 0 || has == -1);
     const size_t head = r.pos() - start;
@@ -3453,6 +3458,46 @@ bool matches(std::span<const uint8_t> data)
     return data.size() >= 13 && data[0] == 0 && data[1] == 0 && data[2] == 0 && (data[3] == 12 || data[3] == 16);
 }
 
+// Les noms d'étapes sur 8 bits, relus dans la page de code du fichier entier (PhotoCraft #6743)
+struct StepName {
+    size_t set, action, step;
+    std::string bytes, event, unicode; // nom montré, nom de l'évènement s'il est en texte, nom de classe
+    bool own;                          // une étape d'Imagine : son nom ne change pas
+    size_t kept;                       // sa place dans report.kept, npos : aucune
+};
+static void nameSteps(std::vector<ActionSet>& sets, const std::vector<StepName>& steps, Report& report)
+{
+    const auto ascii = [](const std::string& s) { return std::ranges::all_of(s, [](char c) { return static_cast<uint8_t>(c) < 0x80; }); };
+    std::vector<std::pair<std::string, std::string>> known;
+    std::vector<std::string> names;
+    std::string hint;
+    const auto add = [&](const std::string& text) {
+        if (hint.size() <= 64 * 1024) hint += text + '\n';
+    };
+    for (const ActionSet& s : sets) {
+        add(s.name);
+        for (const Action& a : s.actions) add(a.name);
+    }
+    for (const StepName& s : steps) {
+        if (!s.unicode.empty()) {
+            add(s.unicode);
+            if (!ascii(s.bytes) && s.bytes != s.unicode) known.emplace_back(s.bytes, s.unicode);
+        } else if (!validUtf8(s.bytes)) names.push_back(s.bytes);
+        if (!validUtf8(s.event)) names.push_back(s.event);
+    }
+    const auto page = guessPage(known, names, hint);
+    if (!page) return;
+    for (const StepName& s : steps) {
+        const std::string& bytes = s.bytes.empty() ? s.event : s.bytes;
+        if (s.own || !s.unicode.empty() || ascii(bytes) || (validUtf8(bytes) && !readsAsCommon(bytes, *page))) continue;
+        const auto text = decodePage(bytes, *page);
+        if (!text) continue;
+        std::string& label = sets[s.set].actions[s.action].steps[s.step].label;
+        label = clip(*text);
+        if (s.kept != std::string::npos) report.kept[s.kept].step = label;
+    }
+}
+
 std::vector<ActionSet> read(std::span<const uint8_t> data, Report& report)
 {
     report = {};
@@ -3462,6 +3507,7 @@ std::vector<ActionSet> read(std::span<const uint8_t> data, Report& report)
         require(version == 12 || version == kVersion);
         const bool legacy = version == 12;
         std::vector<ActionSet> out;
+        std::vector<StepName> names;
         size_t actions = 0, steps = 0;
         do {
             ActionSet set;
@@ -3493,13 +3539,17 @@ std::vector<ActionSet> read(std::span<const uint8_t> data, Report& report)
                     // Les marques « activée » et « boîte » sont celles de l'étape : l'écriture les remet dans les octets gardés
                     // (2 : la boîte s'ouvre faute de réglages, sans que le fichier la marque)
                     if (!own) it.raw[1] = 0, it.raw[2] = s.dialog && !it.dialog ? 2 : 0, s.photoshop = base64Encode(it.raw);
-                    if (!m.step && !m.harmless) report.kept.push_back({a.name, it.label});
+                    const bool kept = !m.step && !m.harmless;
+                    names.push_back({out.size(), i, k, it.bytes, it.code ? std::string() : it.event, it.descriptor ? it.descriptor->name : std::string(), own,
+                                     kept ? report.kept.size() : std::string::npos});
+                    if (kept) report.kept.push_back({a.name, it.label});
                     a.steps.push_back(std::move(s));
                 }
                 set.actions.push_back(std::move(a));
             }
             out.push_back(std::move(set));
         } while (!legacy && !r.atEnd());
+        nameSteps(out, names, report);
         return out;
     } catch (const PsdError& e) {
         report = {};
@@ -4404,15 +4454,26 @@ std::optional<ActionPlace> called(const std::vector<ActionSet>& sets, const std:
 }
 
 namespace {
-std::optional<Op> playOp(const ActionStep& s)
+// L'action qu'appelle une étape Exécuter ou Traitement par lots (PhotoCraft actions.rename, called_actions)
+struct Call {
+    Op op;
+    std::string target; // « action, ensemble », comme le texte d'un Op::Play
+};
+std::optional<Call> callOf(const ActionStep& s)
 {
-    auto o = s.command == kActionPhotoshopStep ? op(s.values) : std::nullopt;
-    return o && o->kind == Op::Kind::Play ? o : std::nullopt;
+    auto o = s.command == kActionPhotoshopStep || s.command == "file.automate.batch" ? op(s.values) : std::nullopt;
+    if (!o) return std::nullopt;
+    if (o->kind == Op::Kind::Play) return Call{*o, o->text};
+    if (const auto b = batch(*o)) return Call{*o, joined(b->action, b->set)};
+    return std::nullopt;
 }
 
 void retarget(ActionStep& s, Op o, const std::string& name, const std::string& set)
 {
-    o.text = joined(name, set);
+    if (auto b = batch(o)) {
+        b->action = name, b->set = set;
+        o = batchOp(*b);
+    } else o.text = joined(name, set);
     s.values = {value(o)};
     s.photoshop.clear(); // l'évènement d'origine garde l'ancien nom
 }
@@ -4424,13 +4485,13 @@ template <class Reached, class Rename, class Follow> void renamed(std::vector<Ac
     for (ActionSet& s : sets)
         for (Action& a : s.actions)
             for (ActionStep& step : a.steps)
-                if (const auto o = playOp(step))
-                    if (const auto to = called(sets, o->text, s.name); to && reached(*to)) calls.push_back(&step);
+                if (const auto call = callOf(step))
+                    if (const auto to = called(sets, call->target, s.name); to && reached(*to)) calls.push_back(&step);
     rename();
     for (ActionStep* step : calls) {
-        const Op o = *playOp(*step);
-        const auto [name, set] = parted(o.text);
-        follow(*step, o, name, set);
+        const Call call = *callOf(*step);
+        const auto [name, set] = parted(call.target);
+        follow(*step, call.op, name, set);
     }
 }
 } // namespace
@@ -4459,10 +4520,10 @@ CarriedAction carried(const std::vector<ActionSet>& sets, ActionPlace at)
     const auto packed = [&](ActionPlace from) {
         Action a = sets[from.set].actions[from.action];
         for (ActionStep& step : a.steps)
-            if (const auto o = playOp(step))
-                if (const auto to = called(sets, o->text, sets[from.set].name)) {
+            if (const auto call = callOf(step))
+                if (const auto to = called(sets, call->target, sets[from.set].name)) {
                     if (std::ranges::find(reached, *to) == reached.end()) reached.push_back(*to);
-                    if (const std::string& set = sets[to->set].name; !set.empty() && parted(o->text).second != set) retarget(step, *o, parted(o->text).first, set);
+                    if (const std::string& set = sets[to->set].name; !set.empty() && parted(call->target).second != set) retarget(step, call->op, parted(call->target).first, set);
                 }
         return a;
     };

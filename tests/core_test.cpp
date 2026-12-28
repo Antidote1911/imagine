@@ -184,6 +184,7 @@
 #include "core/direct.h"
 #include "core/focusstack.h"
 #include "core/psd/atn.h"
+#include "core/psd/codepage.h"
 #include "core/smartadjustment.h"
 #include "core/panorama.h"
 #include "core/lens.h"
@@ -27617,6 +27618,60 @@ static void testActionsAtn()
             const auto bytes = atn::write(sets, out);
             const auto back = atn::read(bytes, in);
             CHECK(out.own.empty() && back.size() == 2 && target(back[0].actions[0].steps[0]) == Target("Bis", "") && target(back[0].actions[0].steps[1]) == Target("B", "Deuxième"));
+        }
+        {
+            // Traitement par lots appelle aussi une action : l'étape suit ses noms, et un droplet emporte ce qu'elle joue
+            const auto lot = [](const char* name, const char* set) {
+                atn::BatchStep b;
+                b.input = "/tmp/in", b.output = "/tmp/out", b.action = name, b.set = set;
+                return ActionStep{.command = "file.automate.batch", .label = "Lot", .values = {atn::value(atn::batchOp(b))}};
+            };
+            const auto target = [](const ActionStep& s) {
+                const auto b = atn::batch(*atn::op(s.values));
+                return b ? b->action + "|" + b->set : std::string();
+            };
+            std::vector<ActionSet> sets{{"Un", {{.name = "A", .steps = {lot("B", ""), lot("B", "Deux")}}, {.name = "B"}}}, {"Deux", {{.name = "B"}}}};
+            const auto taken = atn::carried(sets, {0, 0});
+            CHECK(taken.library.size() == 2 && target(taken.action.steps[0]) == "B|Un" && target(taken.action.steps[1]) == "B|Deux");
+            atn::renameAction(sets, {0, 1}, "Bis");
+            atn::renameSet(sets, 1, "Trois");
+            const auto& steps = sets[0].actions[0].steps;
+            CHECK(target(steps[0]) == "Bis|" && target(steps[1]) == "B|Trois");
+            CHECK(atn::batch(*atn::op(steps[1].values))->input == "/tmp/in");
+        }
+        {
+            // Noms d'étapes dans la page de code de l'ordinateur qui a écrit le fichier (PhotoCraft #6743, #9698)
+            const auto names = [&](const std::vector<std::string>& labels) {
+                std::vector<std::vector<uint8_t>> list;
+                for (const std::string& l : labels) list.push_back(item("jeNeSaisQuoi", object().with("Vl  ", Value::integer(3)), l));
+                atn::Report in, out;
+                const auto bytes = file(list);
+                const auto sets = atn::read(bytes, in);
+                std::string all;
+                if (sets.size() != 1 || in.kept.size() != labels.size()) return all;
+                for (size_t k = 0; k < labels.size(); ++k) {
+                    const ActionStep& s = sets[0].actions[0].steps[k];
+                    CHECK(in.kept[k].step == s.label);
+                    const auto raw = base64Decode(s.photoshop); // les octets d'origine restent
+                    CHECK(raw && std::string(raw->begin(), raw->end()).find(labels[k]) != std::string::npos);
+                    all += (k ? "|" : "") + s.label;
+                }
+                CHECK(atn::read(atn::write(sets, out), in) == sets);
+                return all;
+            };
+            CHECK(names({"D\x8e" "finir la s\x8e" "lection", "R\x8e" "p\x8e" "ter"}) == "Définir la sélection|Répéter"); // Mac
+            CHECK(names({"D\xe9" "finir la s\xe9" "lection", "50 \xb0"}) == "Définir la sélection|50 °");           // Windows
+            CHECK(names({"Gr\xf6\xdf" "e \xbb"}) == "Größe »");
+            CHECK(decodePage("\xcf\xe5\xf0\xe5\xec\xe5\xf1\xf2\xe8\xf2\xfc", CodePage::Windows1251) == "Переместить");
+            CHECK(names({"Définir", "Flou"}) == "Définir|Flou");
+            CHECK(guessPage({}, {"\xcf\xe5\xf0"}, "Слой") == CodePage::Windows1251);
+            CHECK(!guessPage({}, {}, "Слой"));
+#if defined(_WIN32) || defined(__linux__)
+            CHECK(names({"\xbf\xc9\xd1\xa1\xd1\xd5\xc9\xab"}) == "可选颜色");
+            CHECK(decodePage("\xbf\xc9", CodePage::Gbk) == "可" && !decodePage("\xbf", CodePage::Gbk) && decodePage("\x83\x8c", CodePage::ShiftJis) == "レ");
+            // Le même nom connu en Unicode ailleurs désigne la page
+            CHECK(guessPage({{"\xcd\xbc\xb2\xe3", "图层"}}, {"\xc8\xa5\xc9\xab"}, "") == CodePage::Gbk);
+#endif
         }
         {
             // Arrêts d'un dégradé donnés dans le désordre : écrits par position, les milieux par rang (PhotoCraft #24795)
