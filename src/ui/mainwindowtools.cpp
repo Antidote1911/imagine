@@ -14,6 +14,7 @@
 #include "colorpicker.h"
 #include "colorwell.h"
 #include "core/artboard.h"
+#include "core/colormanage.h"
 #include "core/colormode.h"
 #include "core/frame.h"
 #include "core/psd/atn.h"
@@ -1310,6 +1311,17 @@ void MainWindow::defineBrushPreset()
     native = native && img::convertMode(toned, img::ColorMode::Grayscale, false, {});
     QImage image = plane ? QImage() : native ? QImage(doc.width(), doc.height(), QImage::Format_RGBA8888_Premultiplied) : s->render();
     if (native) toned.composite(toned.bounds(), image.bits(), image.bytesPerLine());
+    // RVB : dans un autre espace que le sRVB, incorporé ou de travail, le gris est celui d'Image › Mode › Niveaux de gris (PhotoCraft #21125)
+    img::ColorTransformPtr toGray;
+    if (!plane && single < 0 && from == img::ColorMode::Rgb)
+        if (const auto own = img::compositeProfile(doc.color); own && !img::sameColors(own, img::IccProfile::builtin("srgb")))
+            toGray = img::ColorTransform::make(own, img::workingProfile(img::ColorMode::Grayscale));
+    const auto grayOf = [&toGray](const std::array<float, 3>& rgb) {
+        if (!toGray) return img::workingGray(rgb);
+        std::array<float, 4> gray{};
+        toGray->exact(rgb.data(), gray.data());
+        return std::clamp(gray[0], 0.0f, 1.0f);
+    };
     std::vector<float> amount(static_cast<size_t>(area.w) * static_cast<size_t>(area.h), 0.0f);
     const auto parts = static_cast<size_t>(img::panelColors(doc));
     std::vector<float> tones(single >= 0 ? amount.size() * parts : 0);
@@ -1329,7 +1341,7 @@ void MainWindow::defineBrushPreset()
                 const std::array<float, 3> rgb{over(c.redF()), over(c.greenF()), over(c.blueF())};
                 gray = single >= 0 ? tones[(static_cast<size_t>(y) * static_cast<size_t>(area.w) + static_cast<size_t>(x)) * parts + static_cast<size_t>(single)]
                        // Déjà un gris ; un contour de cadre ou le fond d'un plan de travail reste en couleurs
-                       : native && c.red() == c.green() && c.green() == c.blue() ? rgb[0] : img::workingGray(rgb);
+                       : native && c.red() == c.green() && c.green() == c.blue() ? rgb[0] : grayOf(rgb);
             }
             amount[static_cast<size_t>(y) * static_cast<size_t>(area.w) + static_cast<size_t>(x)] = (1 - gray) * selected;
         }
