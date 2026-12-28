@@ -6063,7 +6063,12 @@ private slots:
         const QRectF area(canvas->toDoc(canvas->openArea().topLeft()), canvas->toDoc(canvas->openArea().bottomRight()));
         QVERIFY(area.width() <= 400.5 && area.height() <= 300.5);
 
-        // Main avec « Défilement de toutes les fenêtres » (ou Maj) : l'autre document défile d'autant
+        // Main avec « Défilement de toutes les fenêtres » (ou Maj) : l'autre document, s'il est montré, défile d'autant de pixels
+        // de son image, quel que soit son zoom (PhotoCraft #9144)
+        w.command(QStringLiteral("window.arrange.twoUpVertical"))->trigger();
+        QTest::qWait(300);
+        QVERIFY(other->isVisible());
+        canvas->zoomTo(4, QRectF(canvas->rect()).center());
         auto* scrollAll = w.findChild<QCheckBox*>(QStringLiteral("handScrollAll"));
         QVERIFY(scrollAll);
         w.setTool(Tool::Hand);
@@ -6078,7 +6083,7 @@ private slots:
             QCoreApplication::sendEvent(canvas, &move);
             QTest::mouseRelease(canvas, Qt::LeftButton, shift ? Qt::ShiftModifier : Qt::NoModifier, c + QPoint(40, 0));
             const QPointF after = other->toDoc(QPointF(other->rect().center()));
-            QVERIFY(std::abs((before.x() - after.x()) * other->zoom() - 40) < 1);
+            QVERIFY(std::abs((before.x() - after.x()) * canvas->zoom() - 40) < 1);
         }
         w.tools().handScrollAll = false;
         const QPointF still = other->toDoc(QPointF(other->rect().center()));
@@ -6086,6 +6091,7 @@ private slots:
         QTest::mouseMove(canvas, c + QPoint(40, 0));
         QTest::mouseRelease(canvas, Qt::LeftButton, {}, c + QPoint(40, 0));
         QCOMPARE(other->toDoc(QPointF(other->rect().center())), still);
+        w.command(QStringLiteral("window.arrange.consolidateAllToTabs"))->trigger();
 
         // Les cases de la barre d'options suivent les réglages et les règlent
         auto* scrubby = w.findChild<QCheckBox*>(QStringLiteral("zoomScrubby"));

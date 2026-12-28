@@ -5085,7 +5085,7 @@ void OptionsBar::showCount(const img::Document* doc)
     if (doc && !doc->countGroups.empty()) {
         for (const auto& grp : doc->countGroups) {
             countGroup_->addItem(QString::fromStdString(grp.name));
-            total += static_cast<int>(grp.points.size());
+            if (grp.visible || doc->countGroups.size() == 1) total += static_cast<int>(grp.points.size());
         }
         const int active = std::clamp(doc->activeCountGroup, 0, static_cast<int>(doc->countGroups.size()) - 1);
         countGroup_->insertSeparator(countGroup_->count());
@@ -5097,7 +5097,9 @@ void OptionsBar::showCount(const img::Document* doc)
         countGroup_->addItem(tr("Groupe de comptage 1"));
     }
     const bool groups = doc && !doc->countGroups.empty();
-    countTotal_->setText(tr("Nombre : %1").arg(total));
+    // Plusieurs groupes : les marques visibles, puis entre parenthèses celles du groupe actif, 0 s'il est masqué (PhotoCraft #11764)
+    const QString count = groups && doc->countGroups.size() > 1 ? QStringLiteral("%1 (%2)").arg(total).arg(g->visible ? g->points.size() : 0) : QString::number(total);
+    countTotal_->setText(tr("Nombre : %1").arg(count));
     countGroup_->setEnabled(groups);
     countVisible_->setEnabled(groups);
     countVisible_->setIcon(icons::get(g->visible ? QStringLiteral("eye") : QStringLiteral("eye-off")));

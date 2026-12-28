@@ -2051,6 +2051,12 @@ void CanvasWidget::updateScrollBars()
 void CanvasWidget::resizeEvent(QResizeEvent*)
 {
     if (gl_) gl_->setGeometry(rect());
+    if (centredSize_.isValid()) {
+        offset_ += QPointF(width() - centredSize_.width(), height() - centredSize_.height()) / 2;
+        centredSize_ = size();
+        // Les cadres prennent leur taille en plusieurs fois : la vue lâche son centre peu après la dernière
+        if (isVisible()) QTimer::singleShot(250, this, [this, n = ++centredTurn_] { if (n == centredTurn_) centredSize_ = {}; });
+    }
     if (fitPending_ && width() > 50 && height() > 50) {
         fitToWindow();
         if (openActual_) zoomActual();
@@ -3330,6 +3336,13 @@ void CanvasWidget::fillScreen()
     if (!viewTransformed()) offset_ = offset_.toPoint();
     update();
     emit zoomChanged(zoom_);
+    emit viewChanged();
+}
+
+void CanvasWidget::scrollBy(QPointF docDelta)
+{
+    offset_ += docDelta * zoom_;
+    update();
     emit viewChanged();
 }
 
@@ -6463,11 +6476,12 @@ void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifie
             break;
         }
         const QPointF screen = viewRotation().map(pos), screenDelta = screen - viewRotation().map(lastPos_);
+        const QPointF before = offset_;
         panBy(screenDelta);
         flick_.drag(flickNow(), screenDelta);
         pos = unrotate(screen);
-        // « Défilement de toutes les fenêtres », ou Maj : les autres documents défilent d'autant
-        if ((tools_->tool == Tool::Hand || spaceDown_) && (tools_->handScrollAll || (mods & Qt::ShiftModifier))) emit panned(screenDelta);
+        // « Défilement de toutes les fenêtres », ou Maj : les autres vues montrées défilent d'autant de pixels de l'image (PhotoCraft #9144)
+        if ((tools_->tool == Tool::Hand || spaceDown_) && (tools_->handScrollAll || (mods & Qt::ShiftModifier))) emit panned((offset_ - before) / zoom_);
         break;
     }
     case Drag::Zoom: zoomMove(pos); break;
@@ -10583,6 +10597,7 @@ void CanvasWidget::mousePressEvent(QMouseEvent* e)
         update();
         return;
     }
+    if (compare_ && std::exchange(compare_->focus, false)) update();
     if (penDown_) {
         // Le stylet dessine : le bouton de son corps n'interrompt rien ; une vraie souris finit un trait dont le relâchement
         // s'est perdu (stylet éloigné pendant qu'une boîte s'ouvrait)
@@ -10597,7 +10612,6 @@ void CanvasWidget::mousePressEvent(QMouseEvent* e)
     // Clic droit entre deux clics : le dernier sommet s'en va, sans menu ; du Lasso, seulement un sommet cliqué (PhotoCraft)
     draftRetracted_ = e->button() == Qt::RightButton && draft_.betweenClicks();
     if (draftRetracted_) {
-    if (compare_ && std::exchange(compare_->focus, false)) update();
         draftStep(draft_.retractClicked());
         return;
     }
@@ -11101,6 +11115,7 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
     if (compare_ && drag_ == Drag::None && !(e->modifiers() & ~Qt::KeypadModifier)) {
         if (e->key() == Qt::Key_Escape || e->key() == Qt::Key_Return || e->key() == Qt::Key_Enter) return emit compareEndRequested();
     }
+    if (compareKey(*e)) return e->accept();
     if ((drag_ == Drag::Paint || (drag_ == Drag::Lasso && tools_->tool == Tool::Lasso)) && heldByStroke(*e)) return e->accept();
     if (drag_ == Drag::MoveLayer && tools_->tool == Tool::Move && e->key() == Qt::Key_Control) {
         pointerMove(lastPos_, 1.0, e->modifiers() | Qt::ControlModifier);
@@ -11115,7 +11130,6 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
         mods_.setFlag(Qt::ControlModifier, true);
         update();
     }
-    if (compareKey(*e)) return e->accept();
     if (magnetic_ && e->key() == Qt::Key_Alt && !e->isAutoRepeat()) {
         mods_.setFlag(Qt::AltModifier, true);
         magnetic_->altChanged(true);

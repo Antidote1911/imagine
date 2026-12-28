@@ -2768,7 +2768,8 @@ private slots:
         QTest::mousePress(c, Qt::LeftButton, {}, at(250, 180));
         QTest::mouseMove(c, at(70, 180));
         QVERIFY(vertical(50));
-        QVERIFY(vertical(70));
+        // Par les centres, le trait va d'un centre à l'autre (PhotoCraft #16856)
+        QVERIFY(std::ranges::any_of(c->smartGuides(), [](const QLineF& l) { return l.x1() == 70 && l.x2() == 70 && l.y1() == 70 && l.y2() == 180; }));
         QTest::mouseMove(c, at(77, 180));
         QVERIFY(!vertical(50));
         QTest::mouseRelease(c, Qt::LeftButton, {}, at(77, 180));

@@ -394,7 +394,7 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
     // Main : « Défilement de toutes les fenêtres » (ou Maj) fait défiler les autres documents d'autant
     connect(canvas, &CanvasWidget::panned, this, [this, canvas](QPointF delta) {
         for (int i = 0; i < tabs_->count(); ++i)
-            if (auto* c = canvasAt(i); c && c != canvas) c->panBy(delta);
+            if (auto* c = canvasAt(i); c && c != canvas && c->isVisible()) c->scrollBy(delta);
     });
     connect(canvas, &CanvasWidget::transformChanged, this, &MainWindow::transformStateChanged);
     connect(canvas, &CanvasWidget::rolloverChanged, this, [this, canvas](int layer) {

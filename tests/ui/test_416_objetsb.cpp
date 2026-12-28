@@ -197,6 +197,35 @@ private slots:
         }
     }
 
+    // Comptage : une seule sorte de repères, son nombre ; plusieurs, les repères visibles puis ceux du groupe actif, 0 s'il est
+    // masqué (PhotoCraft #11764)
+    void countReadout()
+    {
+        MainWindow w;
+        QVERIFY(shown(w));
+        CanvasWidget* c = w.newDocument(100, 100, true);
+        Session* s = c->session();
+        w.setTool(Tool::Count);
+        const auto text = [&] { return w.findChild<QLabel*>(QStringLiteral("countTotal"))->text(); };
+        const auto show = [&](bool on) { s->editCountGroup([on](img::CountGroup& g) { g.visible = on; }, QStringLiteral("Groupe")); };
+        QCOMPARE(text(), QStringLiteral("Nombre : 0"));
+        for (int i = 0; i < 3; ++i) s->addCount({10. + 5 * i, 10});
+        QCOMPARE(text(), QStringLiteral("Nombre : 3"));
+        show(false);
+        QCOMPARE(text(), QStringLiteral("Nombre : 3"));
+        show(true);
+        s->newCountGroup(QStringLiteral("Deux"));
+        QCOMPARE(text(), QStringLiteral("Nombre : 3 (0)"));
+        for (int i = 0; i < 2; ++i) s->addCount({10. + 5 * i, 40});
+        QCOMPARE(text(), QStringLiteral("Nombre : 5 (2)"));
+        show(false);
+        QCOMPARE(text(), QStringLiteral("Nombre : 3 (0)"));
+        s->setActiveCountGroup(0);
+        QCOMPARE(text(), QStringLiteral("Nombre : 3 (3)"));
+        show(false);
+        QCOMPARE(text(), QStringLiteral("Nombre : 0 (0)"));
+    }
+
     // Magnétisme et ses cibles sont ceux de chaque document ; un nouveau prend ceux du document courant ; sans document, la
     // dernière bascule de Magnétisme. Ce qui est décoché le reste au lancement suivant (PhotoCraft #19809, #19610, #3762)
     void snapPerDocumentAndRestart()
@@ -229,6 +258,74 @@ private slots:
         QVERIFY(checked(w, "view.snapTo.grid") && checked(w, "view.snapTo.guides"));
         CanvasWidget* c = w.newDocument(48, 32, true);
         QVERIFY(!c->extras().snap && !c->extras().snapLayers && !c->extras().pixelGrid && c->extras().snapGuides);
+    }
+
+    // Centre à centre, à l'écart l'un de l'autre : le trait va d'un centre à l'autre ; par un bord, il longe les deux calques
+    // (PhotoCraft #16856)
+    void centreGuideBetweenCentres()
+    {
+        MainWindow w;
+        w.resize(1200, 900);
+        QVERIFY(shown(w));
+        img::Document doc(1000, 800);
+        const auto add = [&](const char* name, img::Rect r) {
+            doc.addLayer(name);
+            doc.activeLayer()->pixels.fillRect(r, {200, 0, 0, 255});
+        };
+        add("A", {100, 100, 200, 160});
+        add("C", {400, 100, 100, 100});
+        add("B", {600, 400, 150, 120});
+        CanvasWidget* c = w.addDocument(std::move(doc), {}, QStringLiteral("Centres"));
+        w.setTool(Tool::Move);
+        w.tools().move.autoSelect = false;
+        c->fitOnScreen();
+        const auto drag = [&](QPointF by) {
+            const QPointF from(675, 460);
+            QTest::mousePress(c, Qt::LeftButton, {}, c->fromDoc(from).toPoint());
+            QTest::mouseMove(c, c->fromDoc(from + by / 2).toPoint());
+            QTest::mouseMove(c, c->fromDoc(from + by).toPoint());
+            const auto lines = c->smartGuides();
+            QTest::mouseRelease(c, Qt::LeftButton, {}, c->fromDoc(from + by).toPoint());
+            c->session()->undo();
+            return lines;
+        };
+        const auto at = [](const std::vector<QLineF>& lines, double x) {
+            for (const QLineF& l : lines)
+                if (l.x1() == x && l.x2() == x) return l;
+            return QLineF();
+        };
+        const QLineF centre = at(drag({-225, 100}), 450);
+        QCOMPARE(centre.y1(), 150.);
+        QVERIFY2(std::abs(centre.y2() - 560) < 3, qPrintable(QString::number(centre.y2())));
+        const QLineF edge = at(drag({-500, 0}), 100);
+        QCOMPARE(edge.y1(), 100.);
+        QVERIFY2(std::abs(edge.y2() - 520) < 3, qPrintable(QString::number(edge.y2())));
+    }
+
+    // Fenêtre › Disposition : chaque document garde son zoom et le point au centre de sa vue (PhotoCraft #16885)
+    void arrangeKeepsViews()
+    {
+        MainWindow w;
+        w.resize(1200, 900);
+        QVERIFY(shown(w));
+        std::vector<CanvasWidget*> all;
+        for (const QSize size : {QSize(1600, 1200), QSize(1200, 1600), QSize(2000, 900)}) all.push_back(w.newDocument(size.width(), size.height(), true));
+        const auto middle = [](CanvasWidget* c) { return c->toDoc(QPointF(c->width(), c->height()) / 2); };
+        for (size_t i = 0; i < all.size(); ++i) {
+            all[i]->zoomTo(i == 1 ? 3 : 1, QPointF(all[i]->rect().center()));
+            all[i]->centerOn({600, 450});
+        }
+        for (const char* id : {"window.arrange.threeUpVertical", "window.arrange.tile", "window.arrange.consolidateAllToTabs"}) {
+            w.command(QLatin1String(id))->trigger();
+            QTest::qWait(50);
+            for (size_t i = 0; i < all.size(); ++i) {
+                w.documentArea()->tabs()->setCurrentIndex(w.documentArea()->indexOf(all[i])); // un onglet caché aussi, une fois montré
+                QTest::qWait(20);
+                QCOMPARE(all[i]->zoom(), i == 1 ? 3. : 1.);
+                const QPointF now = middle(all[i]);
+                QVERIFY2(QLineF(now, {600, 450}).length() < 2, qPrintable(QStringLiteral("%1 %2 : %3 ; %4").arg(QLatin1String(id)).arg(i).arg(now.x()).arg(now.y())));
+            }
+        }
     }
 
     // Un SVG aux dégradés répétés ou en miroir s'ouvre avec toutes ses bandes (PhotoCraft #31738)
