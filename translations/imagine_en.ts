@@ -33160,6 +33160,14 @@ Do you want to continue?</translation>
         <translation>Layer &quot;%1&quot; is locked.</translation>
     </message>
     <message>
+        <source>choisissez au moins deux calques, ou faites une sélection.</source>
+        <translation>select two or more layers, or make a selection.</translation>
+    </message>
+    <message>
+        <source>un groupe ne s&apos;aligne pas avec l&apos;un de ses propres calques.</source>
+        <translation>a group cannot be aligned together with one of its own layers.</translation>
+    </message>
+    <message>
         <source>Les calques choisis n&apos;ont pas de contenu à aligner.</source>
         <translation>The selected layers have no content to align.</translation>
     </message>

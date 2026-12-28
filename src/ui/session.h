@@ -1494,7 +1494,7 @@ public:
     // choisis ; message reçoit le refus
     bool alignLayers(int edge, QString* message = nullptr);
     bool distributeLayers(int kind, QString* message = nullptr);
-    bool canAlign() const;      // un calque avec un contenu, au moins
+    bool canAlign() const;      // deux calques (liés compris), une sélection ou un plan de travail
     bool canDistribute() const; // trois calques avec un contenu
     // Tranches : les tranches résolues (avec les automatiques), nom de base des tranches (le document)
     std::vector<img::ResolvedSlice> resolvedSlices() const;

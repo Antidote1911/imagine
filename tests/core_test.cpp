@@ -25351,8 +25351,48 @@ static void testAlign()
     CHECK(alignLayers(d, {a, b, c}, AlignEdge::Top).moved == 2);
     CHECK(contentBounds(d.layer(c)).y == 0);
     CHECK(alignLayers(d, {a, b}, AlignEdge::Right).ok && contentBounds(d.layer(a)).x == 30);
-    // Un seul calque, sans sélection : sur la zone de travail (centre : 95)
-    CHECK(alignLayers(d, {c}, AlignEdge::HCenter).ok && contentBounds(d.layer(c)).x == 95);
+    // Un seul calque, sans sélection ni plan de travail : refusé (PhotoCraft #18442)
+    CHECK(!canAlignLayers(d, {c}) && !alignLayers(d, {c}, AlignEdge::HCenter).ok && contentBounds(d.layer(c)).x == 80);
+    d.moveLayerBy(c, 15, 0);
+    {
+        // Sur son plan de travail, qui s'aligne lui-même sur la zone de travail (#7945)
+        Document e(200, 100);
+        e.addLayer("Seul");
+        std::vector<uint8_t> px(10 * 10 * 4, 255);
+        e.layer(e.layerCount() - 1).pixels.writeRect({30, 10, 10, 10}, px.data(), 40);
+        const int board = e.groupLayers(e.layerCount() - 1, e.layerCount() - 1, "Plan");
+        CHECK(board > 0 && !canAlignLayers(e, {board - 1}));
+        e.layer(board).artboard = Artboard{.rect = {20, 0, 100, 50}};
+        CHECK(canAlignLayers(e, {board - 1}) && canAlignLayers(e, {board}));
+        CHECK(alignLayers(e, {board - 1}, AlignEdge::Right).ok && contentBounds(e.layer(board - 1)).x == 110);
+        CHECK(!alignLayers(e, {board - 1, board}, AlignEdge::Left).ok); // un groupe et son propre calque
+    }
+    {
+        // Calques liés (#18445) : un seul choisi, le lié vient à lui ; deux choisis, le lié élargit le cadre
+        Document e = d;
+        e.moveLayerBy(a, -30, 0);
+        e.layer(b).link = e.layer(c).link = 1; // a en 0, b en 30, c en 95
+        CHECK(canAlignLayers(e, {b}) && alignLayers(e, {b}, AlignEdge::Left).moved == 1);
+        CHECK(contentBounds(e.layer(b)).x == 30 && contentBounds(e.layer(c)).x == 30);
+        e.moveLayerBy(c, 65, 0);
+        CHECK(alignLayers(e, {a, b}, AlignEdge::Right).moved == 2);
+        for (int i : {a, b, c}) CHECK(contentBounds(e.layer(i)).x == 95);
+        // Le lié à la position verrouillée grise les commandes et refuse, même s'il resterait en place
+        e.layer(c).locks = LockPosition;
+        CHECK(!canAlignLayers(e, {a, b}) && !alignLayers(e, {a, b}, AlignEdge::Right).ok);
+        e.layer(c).locks = LockAll;
+        CHECK(canAlignLayers(e, {a, b}) && !alignLayers(e, {a, b}, AlignEdge::Right).ok);
+        e.layer(c).locks = 0;
+        // Avec une sélection de pixels, il suit son partenaire
+        e.moveLayerBy(c, 20, 0);
+        e.setSelection(Mask::rect(200, 100, {10, 0, 60, 100}));
+        CHECK(alignLayers(e, {b}, AlignEdge::Left).moved == 2 && contentBounds(e.layer(b)).x == 10 && contentBounds(e.layer(c)).x == 30);
+        // Un calque en partie hors de la zone de travail se mesure en entier (#8660)
+        e.setSelection(Mask());
+        e.layer(b).link = e.layer(c).link = 0;
+        e.moveLayerBy(b, -14, 0); // de -4 à 6
+        CHECK(alignLayers(e, {a, b}, AlignEdge::Left).moved == 1 && contentBounds(e.layer(a)).x == -4);
+    }
     // Répartir les bords gauches de x 30, 30, 95 : 30, 62 (arrondi), 95
     const int x0 = 0;
     (void)x0;

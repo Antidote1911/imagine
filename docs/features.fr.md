@@ -126,7 +126,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Le jeu **Formats d'impression** propose les formats 4 × 6, 5 × 7 et 8 × 10 pouces, A3 et A4. Le Rectangle
   de sélection garde le nombre de pixels calculé à 300 ppp. Par exemple, à 150 ppp, la sélection 4 × 6
   mesure 8 × 12 pouces. Le recadrage 4 × 6 garde ses dimensions en pouces à la résolution de l'image.
-  En mode **Taille fixe**, faites un clic droit sur la largeur ou la hauteur pour choisir son unité
+  En mode **Taille fixe**, le rectangle de sélection reste en entier dans l'image. Faites un clic droit sur la largeur ou la hauteur pour choisir son unité
   parmi pixels, pouces, centimètres, millimètres, points, picas et pourcentage de l'image.
 - **Tailles de texte** propose 9, 12, 24 et 48 points pour Inter Regular, Medium et SemiBold et pour
   JetBrains Mono Regular. Si la police est absente, le système utilise une police de remplacement.
@@ -516,6 +516,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Le trait indique le retrait choisi. Un dépôt dans le vide en bas de la liste place le calque à la racine,
   au-dessus de l’éventuel Arrière-plan.
 - Outil Déplacement : sélection automatique (calque ou groupe, Ctrl pour un clic), options de transformation, boutons d'alignement et de répartition ; Calque › Alignement et Calque › Répartition
+- **Calque › Alignement** compte aussi les calques liés : un calque lié au seul calque choisi vient à lui. Un calque seul s'aligne sur la
+  sélection ou sur son plan de travail ; sinon, la commande est grisée. Un calque qui dépasse de l'image se mesure en entier.
 - **Calque › Répartition** compte aussi les calques liés aux calques choisis. Si vous avez sélectionné
   des pixels ou si des calques liés se trouvent dans un groupe, les partenaires se déplacent ensemble.
 - Pour déplacer une forme, appuyez sur **V** et faites-la glisser. Son fond et son contour

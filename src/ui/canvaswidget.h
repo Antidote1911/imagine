@@ -67,6 +67,7 @@ class CanvasWidget : public QWidget {
 public:
     std::function<bool()> refuseHiddenPick; // le filtre du panneau Calques masque le calque pris : vrai si rien ne reste sélectionné
     static QRect ratioRectInside(QPointF start, QPointF cur, double rw, double rh, QRect image);
+    static QRect fixedRectInside(QRect r, QRect image);
     bool eyedropperHeld() const { return drag_ == Drag::Pick && tools_->tool == Tool::Eyedropper; }
     // Un glisser a quitté la vue, ou passe sur celle d'un autre document qui la couvre (PhotoCraft #27174)
     bool hoverOutside() const { return pickOther_ || !QRectF(rect()).contains(hoverAt_); }

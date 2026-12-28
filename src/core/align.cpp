@@ -1,5 +1,6 @@
 #include "align.h"
 
+#include "artboard.h"
 #include "document.h"
 #include "geometry.h"
 #include "translate.h"
@@ -33,14 +34,19 @@ long value2(AlignEdge e, const Rect& r)
     }
 }
 
-// Rectangle du contenu d'un calque (d'un groupe : de ses calques), dans la zone de travail
+// Rectangle du contenu d'un calque (d'un groupe : de ses calques), même hors de la zone de travail : le mesurer coupé
+// par elle le déplaçait de trop peu, un peu plus à chaque clic (PhotoCraft #8660)
 Rect layerBounds(const Document& doc, int i)
 {
     Rect out;
     for (int k = doc.subtreeStart(i); k <= i; ++k) {
         const Layer& l = doc.layer(k);
         if (l.group) continue;
-        const Rect b = contentBounds(l).intersected(doc.bounds());
+        Rect b = contentBounds(l);
+        // Les pixels d'une forme s'arrêtent au bord de la zone de travail : son cadre, lui, va jusqu'au bout
+        const Rect canvas = doc.bounds();
+        if (l.shape && (b.x <= canvas.x || b.y <= canvas.y || b.right() >= canvas.right() || b.bottom() >= canvas.bottom()))
+            if (const Rect frame = shapeFrame(l, doc.color.format.sample, canvas); !frame.empty()) b = frame;
         if (b.empty()) continue;
         out = out.empty() ? b : out.united(b);
     }
@@ -96,7 +102,7 @@ struct Distribution {
     bool join = false;
 };
 
-Distribution distribution(const Document& doc, const std::vector<int>& chosen)
+Distribution distribution(const Document& doc, const std::vector<int>& chosen, bool align = false)
 {
     Distribution d{chosen, {}, !doc.hasSelection()};
     for (int i : chosen)
@@ -108,7 +114,7 @@ Distribution distribution(const Document& doc, const std::vector<int>& chosen)
         if (group == d.links.end()) continue;
         group->second.push_back(i);
         if (doc.depth(i) != 0) d.join = false;
-        if (doc.layer(i).group)
+        if (doc.layer(i).group && !align)
             for (int j = doc.subtreeStart(i); j < i; ++j)
                 if (picked.contains(j)) d.join = false;
     }
@@ -161,6 +167,14 @@ std::vector<Move> withLinkedMoves(const Document& doc, const Distribution& d, co
     return out;
 }
 
+// Le cadre d'un calque aligné seul : son plan de travail, ou la zone de travail pour un plan lui-même
+std::optional<Rect> alignmentBoard(const Document& doc, int layer)
+{
+    const int board = artboardOf(doc, layer);
+    if (board < 0) return std::nullopt;
+    return board == layer ? doc.bounds() : doc.layer(board).artboard->rect;
+}
+
 // La sélection occupe-t-elle entièrement son rectangle ?
 bool plainRectangle(const Mask& m, const Rect& b)
 {
@@ -174,16 +188,26 @@ bool plainRectangle(const Mask& m, const Rect& b)
 
 AlignResult alignLayers(Document& doc, const std::vector<int>& layers, AlignEdge edge)
 {
-    if (const auto refusal = positionLocked(doc, layers)) return {false, *refusal, 0};
-    const auto list = items(doc, layers);
-    if (list.empty()) return {false, img::translate("core", "Les calques choisis n'ont pas de contenu à aligner."), 0};
+    // Un calque lié à un calque choisi s'aligne comme s'il était choisi, et compte dans le cadre (PhotoCraft #18445)
+    const Distribution d = distribution(doc, layers, true);
+    const bool partners = d.layers.size() > layers.size();
+    if (const auto refusal = positionLocked(doc, d.layers)) return {false, *refusal, 0};
+    if (outermost(doc, layers).size() != layers.size())
+        return {false, img::translate("core", "un groupe ne s'aligne pas avec l'un de ses propres calques."), 0};
+    const auto chosen = items(doc, layers);
+    const auto list = partners ? items(doc, d.layers) : chosen;
+    if (chosen.empty()) return {false, img::translate("core", "Les calques choisis n'ont pas de contenu à aligner."), 0};
     Rect target;
     bool fromSelection = false;
     if (doc.hasSelection() && !doc.selection().bounds().empty()) {
         target = doc.selection().bounds();
         fromSelection = true;
-    } else if (list.size() == 1) {
-        target = doc.bounds();
+    } else if (layers.size() == 1) {
+        // Un calque seul : son partenaire lié vient à lui ; sinon il s'aligne sur son plan de travail, et un plan sur la zone de
+        // travail ; ailleurs, il faut deux calques ou une sélection (#7945, #18442)
+        const auto board = alignmentBoard(doc, layers.front());
+        if (!partners && !board) return {false, img::translate("core", "choisissez au moins deux calques, ou faites une sélection."), 0};
+        target = partners ? chosen.front().second : *board;
     } else {
         for (const auto& [i, b] : list) target = target.empty() ? b : target.united(b);
     }
@@ -199,7 +223,17 @@ AlignResult alignLayers(Document& doc, const std::vector<int>& layers, AlignEdge
         const int d = static_cast<int>(n >= 0 ? n / 2 : -((-n + 1) / 2));
         moves.emplace_back(i, vertical(edge) ? 0 : d, vertical(edge) ? d : 0);
     }
-    return applyMoves(doc, moves);
+    // Sans partenaire qui s'aligne lui-même, les calques liés suivent le leur
+    return applyMoves(doc, partners ? moves : withLinkedMoves(doc, d, moves));
+}
+
+bool canAlignLayers(const Document& doc, const std::vector<int>& layers)
+{
+    if (layers.empty()) return false;
+    const Distribution d = distribution(doc, layers, true);
+    // « Tout verrouiller » laisse le menu actif, la commande signale le refus.
+    if (positionLocked(doc, d.layers, LockPosition)) return false;
+    return d.layers.size() >= 2 || (doc.hasSelection() && !doc.selection().bounds().empty()) || alignmentBoard(doc, layers.front());
 }
 
 bool canDistributeLayers(const Document& doc, const std::vector<int>& layers)

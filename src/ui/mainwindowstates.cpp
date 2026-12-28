@@ -348,7 +348,7 @@ void MainWindow::updateActions()
     commands_[QStringLiteral("image.trim")]->setEnabled(s && s->doc().color.format.mode != img::ColorMode::Bitmap); // PhotoCraft #26693
     commands_[QStringLiteral("image.analysis.placeScaleMarker")]->setEnabled(s && s->doc().color.format.mode != img::ColorMode::Bitmap &&
                                                                                s->doc().color.format.mode != img::ColorMode::Indexed); // PhotoCraft #25880
-    // Alignement : un calque avec un contenu ; répartition : trois calques
+    // Alignement : deux calques, une sélection ou un plan de travail ; répartition : trois calques
     {
         const bool align = s && s->canAlign(), distribute = s && s->canDistribute();
         for (const char* k : {"topEdges", "verticalCenters", "bottomEdges", "leftEdges", "horizontalCenters", "rightEdges"}) {
@@ -1234,7 +1234,7 @@ void MainWindow::updateActions()
                                "layer.new.layerViaCopy", "layer.new.layerViaCut"})
             commands_[QLatin1String(id)]->setEnabled(false);
         if (s->doc().color.format.mode == img::ColorMode::Indexed)
-            for (const char* id : {"layer.new.layer", "layer.new.backgroundFromLayer", "layer.new.groupFromLayers", "layer.groupLayers"})
+            for (const char* id : {"layer.new.layer", "layer.new.backgroundFromLayer", "layer.new.groupFromLayers", "layer.groupLayers", "layer.lockLayers"})
                 commands_[QLatin1String(id)]->setEnabled(false);
     }
     // Calque par Couper ne prend qu'un calque ; Par Copier duplique tous ceux choisis (PhotoCraft #30560)

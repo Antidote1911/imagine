@@ -9011,12 +9011,15 @@ private slots:
         d.layer(c).locks = 0;
         d.layer(a).link = d.layer(c).link = 0;
         s->setActiveLayer(c);
-        // Un seul calque : aligné sur la zone de travail ; la répartition demande trois calques
-        QVERIFY(w.command(QStringLiteral("layer.align.rightEdges"))->isEnabled());
+        // Un seul calque : grisé sans sélection, aligné sur elle sinon (PhotoCraft #18442) ; la répartition demande trois calques
+        QTRY_VERIFY(!w.command(QStringLiteral("layer.align.rightEdges"))->isEnabled());
+        s->combineSelection(img::Mask::rect(200, 100, {0, 0, 200, 100}), img::Mask::Op::Replace, QStringLiteral("Tout sélectionner"));
+        QTRY_VERIFY(w.command(QStringLiteral("layer.align.rightEdges"))->isEnabled());
         QVERIFY(!w.command(QStringLiteral("layer.distribute.leftEdges"))->isEnabled());
         w.command(QStringLiteral("layer.align.rightEdges"))->trigger();
         QCOMPARE(img::contentBounds(d.layer(c)).x, 190);
         QCOMPARE(s->history().label(s->history().index()), QStringLiteral("Aligner les bords droits"));
+        s->deselect();
         // Trois calques choisis : bouton « Aligner les bords supérieurs » de la barre de l'outil Déplacement
         s->setActiveLayer(a);
         s->selectLayerRange(c, {a, b, c});

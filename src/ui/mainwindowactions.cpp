@@ -892,7 +892,7 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op)
     }
     case Kind::DeleteState: return s->deleteHistoryFrom(s->history().index() + static_cast<int>(op.v[0]));
     case Kind::Lock:
-        if (active < 0 || d.layer(active).background) return false;
+        if (active < 0 || d.layer(active).background || d.color.format.mode == img::ColorMode::Indexed) return false;
         s->setSelectedLocks(static_cast<uint8_t>(op.v[0]), static_cast<uint8_t>(op.v[1]));
         return true;
     case Kind::Stroke: {

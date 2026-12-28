@@ -116,7 +116,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   can be up to 16 MiB.
 - **Print Size Presets** includes 4 × 6, 5 × 7 and 8 × 10 inches, A3 and A4. The Rectangular Marquee keeps
   the pixel dimensions calculated at 300 ppi. For example, at 150 ppi the 4 × 6 selection measures 8 × 12
-  inches. The 4 × 6 crop keeps its physical size at the image resolution. In **Fixed Size** mode, right-click
+  inches. The 4 × 6 crop keeps its physical size at the image resolution. In **Fixed Size** mode, the rectangular marquee stays whole inside the image. Right-click
   the width or height to choose pixels, inches, centimeters, millimeters, points, picas or a percentage of
   the corresponding image dimension.
 - **Type Size Presets** offers 9, 12, 24 and 48 points for Inter Regular, Medium and SemiBold and for
@@ -469,6 +469,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   Below the last child, drag left to move up one or more levels. The insertion line shows the new indent.
   Dropping in the empty space below the list moves the layer to the root, above any locked Background.
 - Move tool: Auto-Select (layer or group, Ctrl for a single click), Show Transform Controls, align and distribute buttons; Layer › Align and Layer › Distribute
+- **Layer › Align** also counts linked layers: a layer linked to the only selected one moves to it. A lone layer aligns to the
+  selection or to its artboard; otherwise the command is grayed out. A layer that extends past the image is measured in full.
 - **Layer › Distribute** includes layers linked to the selected layers. If you have a pixel selection
   or linked layers inside a group, linked partners move together.
 - Press **V** and drag a shape to move it. Its fill and stroke follow the blue path.

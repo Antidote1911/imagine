@@ -2701,13 +2701,14 @@ void LayersPanel::rebuild()
         // « Tout verrouiller » coche les autres verrous et les grise, ainsi que le mode et l'opacité. L'arrière-plan
         // a ses pixels transparents et sa position verrouillés, et tous les verrous grisés, comme dans Photoshop.
         const bool all = a->locks & img::LockAll, background = a->background;
+        const bool indexed = doc.color.format.mode == img::ColorMode::Indexed; // aucun verrou (PhotoCraft #17606)
         for (size_t k = 0; k < std::size(locks_); ++k) {
             const QSignalBlocker b(locks_[k]);
             const auto bit = kLockBits[k];
             const bool fixed = background && (bit == img::LockTransparency || bit == img::LockPosition);
             locks_[k]->setChecked(all || (a->locks & bit) || fixed);
             const bool applies = bit == img::LockTransparency || bit == img::LockPixels ? pixels : bit != img::LockPosition || position;
-            locks_[k]->setEnabled(!background && applies && (!all || bit == img::LockAll));
+            locks_[k]->setEnabled(!background && !indexed && applies && (!all || bit == img::LockAll));
         }
         // Sur l'arrière-plan, changer le mode ou l'opacité le change en « Calque 0 » (comme PhotoCraft)
         blend_->setEnabled(!all);

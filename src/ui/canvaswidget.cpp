@@ -3270,7 +3270,8 @@ void CanvasWidget::zoomMove(QPointF pos)
 {
     const double screenX = viewRotation().map(pos).x();
     if (zoomGesture_ == ZoomGesture::Click || zoomGesture_ == ZoomGesture::Hold) {
-        if (QLineF(pos, zoomPress_).length() < 4) return; // un clic tremblé reste un clic
+        // Un clic tremblé reste un clic ; le zoom dynamique attend 12 points et compte à partir de là (PhotoCraft #18681)
+        if (QLineF(pos, zoomPress_).length() < (zoomScrubbing_ ? 12 : 4)) return;
         if (zoomScrubbing_) {
             zoomGesture_ = ZoomGesture::Scrub;
             zoomScrubX_ = screenX;
@@ -3306,7 +3307,8 @@ void CanvasWidget::zoomRelease()
         // Un palier ; avec « Zoomer sur le point cliqué », le point cliqué vient au centre de la vue
         const QPointF docPoint = toDoc(zoomPress_);
         const double before = zoom_;
-        zoomTo(nextZoomStop(zoom_, !zoomOutGesture_), zoomPress_);
+        // Déjà au plus petit zoom, un clic en zoom arrière remonte d'un palier ; le suivant y revient (PhotoCraft #17923)
+        zoomTo(nextZoomStop(zoom_, !zoomOutGesture_ || zoom_ <= minZoom() * 1.001), zoomPress_);
         if (tools_->zoomClickedToCenter) centerOn(docPoint);
         if (zoomAll_) {
             if (zoom_ != before) emit zoomScaled(zoom_ / before);
@@ -7227,7 +7229,18 @@ QRect CanvasWidget::marqueeRect() const
     if (tools_->tool != Tool::RectMarquee && tools_->tool != Tool::EllipseMarquee) style = {};
     if (style.kind == RectStyle::FixedRatio && tools_->tool == Tool::RectMarquee && !(later & Qt::AltModifier))
         return ratioRectInside(pressDoc_, currentDoc_, style.ratioW, style.ratioH, session_->docRect());
-    return styledRect(pressDoc_, currentDoc_, later & Qt::ShiftModifier, later & Qt::AltModifier, style);
+    const QRect r = styledRect(pressDoc_, currentDoc_, later & Qt::ShiftModifier, later & Qt::AltModifier, style);
+    return style.kind == RectStyle::FixedSize && tools_->tool == Tool::RectMarquee ? fixedRectInside(r, session_->docRect()) : r;
+}
+
+// Taille fixe : près du bord, le rectangle rentre en entier dans l'image au lieu d'y être coupé ; plus grand qu'elle, il la
+// couvre (PhotoCraft #18143)
+QRect CanvasWidget::fixedRectInside(QRect r, QRect image)
+{
+    r.setSize(r.size().boundedTo(image.size()));
+    r.moveLeft(std::clamp(r.left(), image.left(), image.right() + 1 - r.width()));
+    r.moveTop(std::clamp(r.top(), image.top(), image.bottom() + 1 - r.height()));
+    return r;
 }
 
 // Proportions fixes : le rectangle garde ses proportions au bord de l'image, au lieu d'y être coupé (PhotoCraft #27082)

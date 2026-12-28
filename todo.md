@@ -2130,6 +2130,10 @@ est terminée. Les écarts qui restent sont en section 7.
       dans Préférences (#25998), motif limité à 8 000 pixels de côté (#26221), bascule Déformation grisée pour plusieurs calques ou un groupe
       (#18499). Essai `transformAlertsCheckerAndPatternLimit`. Pendant une transformation, le panneau Calques reste grisé en entier, plus que
       ne le demande #20038.
+- [x] Série 386 : Alignement avec les calques liés (#18445), calque seul sur son plan de travail (#7945) ou grisé (#18442), position verrouillée
+      qui grise (#18443), calques mesurés hors de la zone de travail (#8660). Essais `testAlign` et `moveAlign`.
+- [x] Série 387 : clic en zoom arrière au plus petit zoom (#17923), zoom dynamique à partir de 12 points (#18681), rectangle de taille fixe gardé
+      dans l'image (#18143), aucun verrou de calque en Couleurs indexées (#17606, #21686). Essai `zoomFixedMarqueeIndexedLocks`.
 - [x] Retrait des lignes suivantes d'une liste à puces ou numérotée dans un cadre (PhotoCraft #31460), série 378, essai `listHangingIndent`.
 - [x] Alertes du Crayon (#32950), coin de l'image gardé par le format des pixels (#32407), Conversion de point sur une forme verrouillée
       (#33383), méthode d'un nouveau dégradé dynamique (#32926). Série 376, essai `pencilAspectConvertPoint`.

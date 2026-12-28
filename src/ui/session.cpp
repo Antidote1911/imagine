@@ -4755,9 +4755,7 @@ bool Session::hitsLayer(int i, QPoint p, LayerPick pick) const
 
 bool Session::canAlign() const
 {
-    for (int i : doc_.selectedLayers())
-        if (!img::contentBounds(doc_.layer(i)).intersected(doc_.bounds()).empty() || doc_.layer(i).group) return true;
-    return false;
+    return img::canAlignLayers(doc_, doc_.selectedLayers());
 }
 
 bool Session::canDistribute() const
@@ -12363,6 +12361,7 @@ void Session::setSelectedFillOpacity(int percent)
 
 void Session::setSelectedLocks(uint8_t mask, uint8_t values)
 {
+    if (doc_.color.format.mode == img::ColorMode::Indexed) return; // aucun verrou en Couleurs indexées (PhotoCraft #17606)
     if (mask & values & img::LockAll) emit aboutToLockAll();
     bool changed = false;
     for (int i : doc_.selectedLayers()) {

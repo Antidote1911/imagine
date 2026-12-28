@@ -10921,6 +10921,79 @@ private slots:
         while (!lib.presets().empty()) lib.remove(0);
     }
 
+    // Clic en zoom arrière au plus petit zoom (PhotoCraft #17923), seuil du zoom dynamique (#18681), taille fixe gardée dans
+    // l'image (#18143), aucun verrou en Couleurs indexées (#17606)
+    void zoomFixedMarqueeIndexedLocks()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* c = w.newDocument(200, 100, true);
+        Session* s = c->session();
+        QTRY_VERIFY(c->width() > 200);
+        const QPoint middle = c->rect().center();
+        w.setTool(Tool::Zoom);
+        w.tools().zoomScrubby = true;
+        c->zoomTo(c->minZoom(), QPointF(middle));
+        const double least = c->zoom();
+        QCOMPARE(least, 0.02);
+        QTest::mouseClick(c, Qt::LeftButton, Qt::AltModifier, middle);
+        const double above = c->zoom();
+        QVERIFY(above > least && above < 0.05);
+        QTest::mouseClick(c, Qt::LeftButton, Qt::AltModifier, middle);
+        QCOMPARE(c->zoom(), least);
+
+        // 11 points : encore un clic ; 12 : le zoom dynamique part de là, sans saut
+        for (const int far : {11, 12}) {
+            c->zoomActual();
+            QTest::mousePress(c, Qt::LeftButton, {}, middle);
+            QTest::mouseMove(c, middle + QPoint(far, 0));
+            QCOMPARE(c->zoom(), 1.0);
+            QTest::mouseMove(c, middle + QPoint(far, 1));
+            QTest::mouseRelease(c, Qt::LeftButton, {}, middle + QPoint(far, 1));
+            QCOMPARE(c->zoom(), far < 12 ? 2.0 : 1.0);
+        }
+
+        c->zoomActual();
+        w.setTool(Tool::RectMarquee);
+        const auto click = [&](double w0, double h0, QPointF at, Qt::KeyboardModifiers mods = {}) {
+            RectStyle& style = w.tools().selectionSettings().style;
+            style.kind = RectStyle::FixedSize;
+            style.sizeW = w0;
+            style.sizeH = h0;
+            s->deselect();
+            QTest::mouseClick(c, Qt::LeftButton, mods, c->fromDoc(at).toPoint());
+            return s->doc().selection().bounds();
+        };
+        QCOMPARE(click(60, 40, {20, 30}), (img::Rect{20, 30, 60, 40}));
+        QCOMPARE(click(60, 40, {180, 90}), (img::Rect{140, 60, 60, 40}));
+        QCOMPARE(click(60, 40, {180, 5}, Qt::AltModifier), (img::Rect{140, 5, 60, 40}));
+        QCOMPARE(click(300, 40, {50, 90}), (img::Rect{0, 60, 200, 40}));
+        w.tools().selectionSettings().style = {};
+        s->deselect();
+
+        // Couleurs indexées à transparence : un calque ordinaire, sans aucun verrou possible
+        const auto locks = [&] {
+            int on = 0;
+            for (const char* tip : {"Verrouiller les pixels transparents", "Verrouiller les pixels de l'image", "Verrouiller la position", "Tout verrouiller"})
+                for (QToolButton* b : w.findChildren<QToolButton*>())
+                    if (b->toolTip() == QString::fromUtf8(tip) && b->isVisible() && b->isEnabled()) ++on;
+            return on;
+        };
+        s->addLayer();
+        QTRY_COMPARE(locks(), 4);
+        s->doc().color.format.mode = img::ColorMode::Indexed;
+        emit s->layersChanged();
+        QTRY_COMPARE(locks(), 0);
+        QTRY_VERIFY(!w.command(QStringLiteral("layer.lockLayers"))->isEnabled());
+        s->setSelectedLock(img::LockPosition, true);
+        QCOMPARE(int(s->doc().activeLayer()->locks), 0);
+        s->doc().color.format.mode = img::ColorMode::Rgb;
+        s->setSelectedLock(img::LockPosition, true);
+        QCOMPARE(int(s->doc().activeLayer()->locks), int(img::LockPosition));
+    }
+
     // Alertes d'une transformation refusée par un verrou (PhotoCraft #25352, #28316), bascule Déformation grisée pour plusieurs
     // calques (#18499), damier montré pendant le choix (#25998), motif trop grand (#26221)
     void transformAlertsCheckerAndPatternLimit()
