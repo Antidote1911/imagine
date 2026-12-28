@@ -2477,6 +2477,10 @@ bool Session::duplicateLayer(const QString& name, uint64_t board, QString* error
         img::moveArtboard(doc_, doc_.active(), by->first, by->second);
         editingMask_ = false;
     } else if (!doc_.duplicateSelected(copySuffix())) return false;
+    for (const int i : doc_.selectedBlocks()) {
+        // Des copies restées chacune au-dessus de son original ; dans un bloc, une copie écrêtée garde sa base
+        if (const int above = doc_.siblingAbove(i); i != doc_.active() && !doc_.layer(i).clipped && above >= 0 && !doc_.isSelected(above)) doc_.releaseAbove(i);
+    }
     doc_.releaseAbove(doc_.active());
     if (auto& l = doc_.layer(doc_.active()); n == 1 && !name.isEmpty() && l.name != name.toStdString()) {
         l.name = name.toStdString();
@@ -2997,6 +3001,24 @@ static std::unique_ptr<img::Document> reordered(const img::Document& source, int
         const int first = doc.subtreeStart(top);
         if (at <= top && (at > first || (at == first && depth > doc.depth(top)))) return {};
     }
+    // D'un plan de travail à un autre, un calque garde sa place dans le plan, si sa position n'est verrouillée ni avant (sauf
+    // une copie) ni après (PhotoCraft #10489)
+    struct Origin {
+        uint64_t uid = 0;
+        std::optional<img::Rect> board;
+        bool pinned = false;
+    };
+    const auto boardOf = [&doc](int i) -> std::optional<img::Rect> {
+        const int b = doc.layer(i).artboard ? -1 : img::artboardOf(doc, i);
+        return b < 0 ? std::nullopt : std::optional(doc.layer(b).artboard->rect);
+    };
+    const auto pinned = [&doc](int i) {
+        for (int k = i; k >= 0; k = doc.parentOf(k))
+            if (doc.layer(k).allLocks() & (img::LockPosition | img::LockAll)) return true;
+        return false;
+    };
+    std::vector<Origin> origins;
+    for (const int i : doc.selectedBlocks()) origins.push_back({doc.layer(i).uid, boardOf(i), !copy && pinned(i)});
     if (copy) {
         const uint64_t refUid = ref >= 0 ? doc.layer(ref).uid : 0;
         if (!doc.duplicateSelected(Session::copySuffix())) return {};
@@ -3008,9 +3030,18 @@ static std::unique_ptr<img::Document> reordered(const img::Document& source, int
                 }
         // La duplication place déjà les copies juste au-dessus des originaux.
         const auto blocks = doc.selectedBlocks();
-        if (!blocks.empty() && at == doc.subtreeStart(blocks.front()) && depth == doc.depth(blocks.front())) return result;
+        if (blocks.size() == origins.size())
+            for (size_t k = 0; k < blocks.size(); ++k) origins[k].uid = doc.layer(blocks[k]).uid;
+        bool together = !blocks.empty(); // des copies de plusieurs groupes sont restées chacune dans le sien
+        for (size_t k = 1; k < blocks.size(); ++k) together = together && doc.subtreeStart(blocks[k]) == blocks[k - 1] + 1;
+        if (together && at == doc.subtreeStart(blocks.front()) && depth == doc.depth(blocks.front())) return result;
     }
     if (!doc.moveBlocks(doc.selectedBlocks(), at, depth)) return {};
+    for (const Origin& o : origins) {
+        const int i = doc.indexOfUid(o.uid);
+        const auto to = i < 0 || !o.board ? std::nullopt : boardOf(i);
+        if (to && !o.pinned && !pinned(i) && (to->x != o.board->x || to->y != o.board->y)) doc.moveLayerBy(i, to->x - o.board->x, to->y - o.board->y);
+    }
     return result;
 }
 
@@ -3350,7 +3381,11 @@ void Session::setLayerBlend(int i, img::BlendMode mode)
 
 void Session::renameLayer(int i, const QString& name, bool commitNow)
 {
-    if (i < 0 || i >= doc_.layerCount() || name.isEmpty()) return;
+    if (i < 0 || i >= doc_.layerCount()) return;
+    if (name.trimmed().isEmpty()) { // des espaces seuls ne font pas un nom, ceux du bord restent (PhotoCraft #2459)
+        if (!name.isEmpty()) emit layersChanged(); // la ligne reprend l'ancien
+        return;
+    }
     if (doc_.layer(i).name == name.toStdString()) return;
     doc_.layer(i).name = name.toStdString();
     noteTypedName(doc_.layer(i));
@@ -4801,7 +4836,8 @@ static int coverageAt(const img::Document& doc, const img::Layer& l, QPoint p)
         a = a * (cov.empty() ? 0 : cov[0]) / 255;
     }
     if (a && l.mask && l.mask->shown())
-        a = a * (l.mask->composed() || l.mask->inverted ? qRound(255 * img::effectiveMaskValue(*l.mask, doc.bounds(), p.x(), p.y())) : l.mask->value(p.x(), p.y())) / 255;
+        // Densité et contour progressif compris, comme à l'affichage (PhotoCraft #4153)
+        a = a * (l.mask->composed() || img::maskAdjusted(*l.mask) ? qRound(255 * img::effectiveMaskValue(*l.mask, doc.bounds(), p.x(), p.y())) : l.mask->value(p.x(), p.y())) / 255;
     return a;
 }
 

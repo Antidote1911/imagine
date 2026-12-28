@@ -234,6 +234,45 @@ bool Document::duplicateSelected(const std::string& copy, bool withLinks)
         }
         std::ranges::sort(blocks);
     }
+    // Les copies font un seul bloc au-dessus du plus haut des calques. De groupes différents, ou écrêtées sans leur base, elles
+    // restent chacune au-dessus de leur original (PhotoCraft #11915)
+    const bool block = std::ranges::all_of(blocks, [&](int i) {
+        if (blocks.size() == 1 || layer(i).artboard) return true;
+        if (parentOf(i) != parentOf(blocks.front())) return false;
+        int base = i;
+        while (base >= 0 && layer(base).clipped) base = siblingBelow(base);
+        return base == i || std::ranges::find(blocks, base) != blocks.end();
+    });
+    if (!block) {
+        const std::vector<Layer> before = layers_;
+        const ActiveIndex was = active_;
+        std::vector<uint64_t> made;
+        for (auto i = blocks.rbegin(); i != blocks.rend(); ++i) { // du haut vers le bas : les rangs qui restent sont les mêmes
+            for (Layer& l : layers_) l.selected = false;
+            active_ = *i;
+            if (!duplicateSelected(copy)) {
+                layers_ = before;
+                active_ = was;
+                return false;
+            }
+            made.push_back(layers_[static_cast<size_t>(active_)].uid);
+        }
+        // Les copies de plusieurs calques d'un même lien sont liées entre elles ; une seule garde le lien de son original
+        std::map<uint32_t, int> links;
+        uint32_t next = 1;
+        for (const Layer& l : layers_) next = std::max(next, l.link + 1);
+        for (const uint64_t uid : made)
+            if (const uint32_t link = layer(indexOfUid(uid)).link) ++links[link];
+        for (const auto& [link, n] : links) {
+            if (n < 2) continue;
+            for (const uint64_t uid : made)
+                if (Layer& l = layer(indexOfUid(uid)); l.link == link) l.link = next;
+            ++next;
+        }
+        for (const uint64_t uid : made) layer(indexOfUid(uid)).selected = true;
+        active_ = indexOfUid(made.front());
+        return true;
+    }
     std::vector<Layer> copies;
     uint32_t link = 0; // un calque copié seul garde son lien
     for (const int i : blocks) {

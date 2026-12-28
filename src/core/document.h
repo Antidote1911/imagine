@@ -343,6 +343,7 @@ public:
     std::string channelCopyName(const std::string& name, const std::string& copy) const; // de même parmi les couches (PhotoCraft #29522)
     // Copie les calques sélectionnés en un bloc au-dessus du plus haut ; les copies deviennent la sélection
     bool duplicateSelected(const std::string& copy, bool withLinks = false);
+    int siblingAbove(int i) const; // -1 : le plus haut de son groupe
     // Dupliquer le calque libère les calques écrêtés juste au-dessus de la copie i, qui garde son propre écrêtage : ils
     // s'écrêteraient à elle (PhotoCraft #32898). La copie d'un plan de travail n'y change rien
     void releaseAbove(int i);
@@ -448,7 +449,6 @@ private:
         bool wasClipped = false; // le calque est l'un des écrêtés (sinon c'est la base)
         std::vector<uint64_t> members;
     };
-    int siblingAbove(int i) const; // -1 : le plus haut de son groupe
     ClipGroup clipGroupOf(int i) const;
     void settleClipped(int i, const ClipGroup& before); // i : le calque posé, -1 après une suppression
     int moveBlock(int i, int at, int newDepth);         // moveSubtree sans les règles d'écrêtage
