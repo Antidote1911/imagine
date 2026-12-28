@@ -40793,7 +40793,8 @@ static void testPsdScaledFrame()
     d.addLayer("Titre");
     d.layer(d.active()).text = std::make_shared<const TextContent>(t);
     const auto framed = [&](std::array<double, 4> scale) {
-        auto file = psd::parseFile(savePsd(d));
+        const auto bytes = savePsd(d); // le fichier lu pointe dedans
+        auto file = psd::parseFile(bytes);
         bool placed = false, bounded = false;
         for (psd::Block& b : file.blocks) {
             if (b.key != "Txt2") continue;
@@ -41942,7 +41943,8 @@ static void testPsdShapesAndResources()
         file.resources.push_back({1038, {}, psd::share(legacy.out)});
         const auto sampled = openPsd(psd::writeFile(file));
         CHECK((sampled.samplers == std::vector<std::array<int, 3>>{{21, 17, 7}}));
-        const auto old = psd::parseFile(savePsd(sampled, options));
+        const auto oldBytes = savePsd(sampled, options); // le fichier lu pointe dedans
+        const auto old = psd::parseFile(oldBytes);
         CHECK(old.resource(1038) && *old.resource(1038)->data == legacy.out);
     }
 }
