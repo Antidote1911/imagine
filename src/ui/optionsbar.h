@@ -119,6 +119,7 @@ signals:
     void contentMoveAnswered(bool apply); // Déplacement basé sur le contenu : ✓ ou ⊘ pour la boîte de Transformer en cas de dépôt
     void cloneSourceToggled();   // bouton du panneau Source de duplication
     void toolPresetChosen(int index);  // sélecteur d'outils prédéfinis : outil numéro index de ToolPresetLibrary
+    void toolPresetManagerRequested(); // « Gestionnaire des paramètres prédéfinis… » du sélecteur
     void toolPresetCreateRequested();  // « Créer un outil prédéfini »
     void brushPresetChosen(int index); // sélecteur de formes prédéfinies : forme BrushLibrary::at(index)
     void transformSymmetryRequested();

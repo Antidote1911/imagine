@@ -31817,6 +31817,10 @@ Do you want to continue?</translation>
         <source>« %1 » n&apos;a pas pu être chargé.</source>
         <translation>“%1” could not be loaded.</translation>
     </message>
+    <message>
+        <source>Options des outils prédéfinis</source>
+        <translation>Tool preset options</translation>
+    </message>
 </context>
 <context>
     <name>ToolState</name>

@@ -104,6 +104,7 @@ signals:
     void resized();            // sélecteur agrandi ou réduit par son coin
     void resetRequested(bool all); // « Réinitialiser l'outil », « Réinitialiser tous les outils »
     void createRequested();    // « Créer un outil prédéfini »
+    void menuUsed();           // une commande du menu du sélecteur
     void managerRequested();   // « Gestionnaire des paramètres prédéfinis… »
 
 protected:

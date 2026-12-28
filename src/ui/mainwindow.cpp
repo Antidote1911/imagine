@@ -1364,6 +1364,7 @@ void MainWindow::createDocks()
     connect(optionsBar_, &OptionsBar::brushSettingsToggled, this, [this] { togglePanel(QStringLiteral("brushSettings")); });
     connect(optionsBar_, &OptionsBar::toolPresetChosen, this, &MainWindow::chooseToolPreset);
     connect(optionsBar_, &OptionsBar::toolPresetCreateRequested, this, &MainWindow::createToolPreset);
+    connect(optionsBar_, &OptionsBar::toolPresetManagerRequested, this, [this] { presetManager(PresetManagerDialog::Tools); });
     connect(optionsBar_, &OptionsBar::cloneSourceToggled, this, [this] {
         const QString id = QStringLiteral("cloneSource");
         ads::CDockWidget* d = docks_[id];

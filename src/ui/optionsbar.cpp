@@ -556,6 +556,9 @@ OptionsBar::OptionsBar(ToolState* tools, QWidget* parent) : QToolBar(tr("Options
             menu->close();
             emit toolPresetCreateRequested();
         });
+        connect(toolPresets_, &ToolPresetList::menuUsed, menu, &QMenu::close);
+        connect(toolPresets_, &ToolPresetList::managerRequested, this, &OptionsBar::toolPresetManagerRequested);
+        connect(toolPresets_, &ToolPresetList::resetRequested, this, [this](bool all) { all ? askResetTools() : resetTools(false); });
         toolIcon_->setMenu(menu);
         // Clic droit : Réinitialiser l'outil, Réinitialiser tous les outils (PhotoCraft, tool_reset.rs)
         toolIcon_->setContextMenuPolicy(Qt::CustomContextMenu);

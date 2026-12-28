@@ -881,6 +881,22 @@ ToolPresetList::ToolPresetList(ToolState* tools, bool compact, QWidget* parent) 
         auto* top = new QHBoxLayout;
         top->addStretch();
         top->addWidget(create);
+        // Le menu du panneau, « Convertir en forme prédéfinie » compris (PhotoCraft #16797)
+        auto* gear = new QToolButton;
+        gear->setObjectName(QStringLiteral("toolPresetGear"));
+        gear->setIcon(icons::get(QStringLiteral("settings")));
+        gear->setToolTip(tr("Options des outils prédéfinis"));
+        gear->setAccessibleName(gear->toolTip());
+        gear->setAutoRaise(true);
+        gear->setPopupMode(QToolButton::InstantPopup);
+        auto* options = new QMenu(gear);
+        gear->setMenu(options);
+        connect(options, &QMenu::aboutToShow, this, [this, options] {
+            options->clear();
+            fillMenu(*options);
+        });
+        connect(options, &QMenu::triggered, this, &ToolPresetList::menuUsed);
+        top->addWidget(gear);
         v->addLayout(top);
         v->addWidget(list_, 1);
         auto* foot = new QHBoxLayout;

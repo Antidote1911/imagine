@@ -244,6 +244,13 @@ private slots:
         picker.mark();
         QListWidget* list = picker.list();
         QVERIFY(list->currentItem());
+        // L'engrenage a le menu du panneau, conversion comprise (PhotoCraft #16797)
+        auto* gear = picker.findChild<QToolButton*>(QStringLiteral("toolPresetGear"));
+        QVERIFY(gear && gear->isVisible() && gear->menu());
+        emit gear->menu()->aboutToShow();
+        auto* convert = gear->menu()->findChild<QAction*>(QStringLiteral("convertToolPreset"));
+        QVERIFY(convert);
+        QCOMPARE(convert->isEnabled(), ToolPresetLibrary::instance().canConvert(0));
         QCOMPARE(list->item(0)->toolTip(), presets[0].name);
         QSignalSpy chosen(&picker, &ToolPresetList::chosen);
         const QPoint blank(20, list->viewport()->height() - 5);
