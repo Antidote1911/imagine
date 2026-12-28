@@ -208,6 +208,7 @@ public:
     void resetCrop();
     // Correction de perspective : quadrilatère en cours, et taille qu'il prendra
     const std::optional<img::Quad>& perspectiveQuad() const { return pquad_; }
+    bool perspectiveCropPending() const { return pquad_ || !pclicks_.empty(); } // un cadre, ou des coins déjà posés
     // Outils de tracé (tests) : sous-tracé en cours de tracé, points choisis
     int penSubpath() const { return penSub_; }
     const std::set<std::pair<int, int>>& pathSelection() const { return pathSel_; }

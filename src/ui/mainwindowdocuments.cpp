@@ -772,6 +772,7 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
             if (canvas != currentCanvas()) return;
             updateInfoHint();
             if (tools_.tool != Tool::PerspectiveCrop) return;
+            optionsBar_->setPerspectivePending(canvas->perspectiveCropPending());
             updateInfoMeasure();
             updateInfoSize();
         });
@@ -1837,6 +1838,7 @@ void MainWindow::updateTabTitle(CanvasWidget* canvas)
 void MainWindow::syncCropPreview()
 {
     CanvasWidget* c = currentCanvas();
+    optionsBar_->setPerspectivePending(c && c->perspectiveCropPending());
     const bool on = c && c->cropPending() && !tools_.crop.classic;
     const Session* s = on ? c->session() : nullptr;
     bool background = false;

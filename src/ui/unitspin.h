@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cmath>
 #include <functional>
+#include <limits>
 #include <optional>
 
 // Un champ où une longueur tapée (« 40px », « 2 in », « 5cm ») se convertit à la résolution du document ; il garde son unité :
@@ -28,6 +29,7 @@ public:
     }
     int unit() const { return unit_; }
     void showDecimals(int decimals) { shown_ = decimals; }
+    bool sums = false;                  // un calcul sur des longueurs s'y tape aussi (PhotoCraft #10440)
 
     explicit UnitSpin(int decimals) : shown_(decimals) { setDecimals(6); }
     QString textFromValue(double v) const override
@@ -61,6 +63,69 @@ private:
         const double px = Preferences::unitPixels(unit_, whole ? whole() : 0, std::max(1.0, resolution ? resolution() : 72.0));
         return std::abs(px) > 1e-9 ? px : 1;
     }
+    struct Term {
+        double value;
+        int unit; // de CropSettings, -1 : un nombre seul, kPercent : une part de l'image
+    };
+    static constexpr int kPercent = 100;
+    std::optional<double> toPixels(const Term& t) const
+    {
+        if (t.unit == kPercent) return whole ? std::optional(t.value * whole() / 100) : std::nullopt;
+        return t.unit < 0 ? t.value * per() : t.value * Preferences::unitPixels(t.unit, 0, std::max(1.0, resolution ? resolution() : 72.0));
+    }
+    static std::optional<Term> term(QString text)
+    {
+        text = text.trimmed();
+        const bool percent = text.endsWith(QLatin1Char('%'));
+        const CropLength l = CropSettings::parseLength(percent ? text.chopped(1) : text, -1);
+        if (std::isnan(l.value) || (percent && l.unit >= 0)) return std::nullopt;
+        return Term{l.value, percent ? kPercent : l.unit};
+    }
+    // « 100% / 3 », « 100% - 50px », « 1in + 10 » : × et ÷ d'abord, par un nombre seul ; un nombre ajouté ou retiré prend l'unité
+    // du premier. nullopt : pas un calcul
+    std::optional<double> sum(QString text) const
+    {
+        if (const QString own = suffix(); !own.isEmpty() && text.endsWith(own)) text.chop(own.size());
+        text = text.trimmed();
+        QList<QChar> ops;
+        QStringList parts{QString()};
+        for (const QChar c : std::as_const(text)) {
+            const bool sign = c == QLatin1Char('+') || c == QLatin1Char('-'), blank = parts.back().trimmed().isEmpty();
+            if ((sign && !blank) || c == QLatin1Char('*') || c == QLatin1Char('/')) {
+                ops << c;
+                parts << QString();
+            } else {
+                parts.back() += c;
+            }
+        }
+        if (ops.isEmpty()) return std::nullopt;
+        const auto first = term(parts.front());
+        if (!first) return std::nullopt;
+        double total = 0, sign = 1;
+        Term now = *first;
+        const auto close = [&] {
+            if (now.unit < 0) now.unit = first->unit;
+            const auto px = toPixels(now);
+            total += px ? sign * *px : std::numeric_limits<double>::quiet_NaN();
+        };
+        for (qsizetype i = 0; i < ops.size(); ++i) {
+            const auto next = term(parts[i + 1]);
+            if (!next) return std::nullopt;
+            if (ops[i] == QLatin1Char('*')) {
+                if (now.unit >= 0 && next->unit >= 0) return std::nullopt;
+                now = {now.value * next->value, std::max(now.unit, next->unit)};
+            } else if (ops[i] == QLatin1Char('/')) {
+                if (next->unit >= 0 || next->value == 0) return std::nullopt;
+                now.value /= next->value;
+            } else {
+                close();
+                sign = ops[i] == QLatin1Char('-') ? -1 : 1;
+                now = *next;
+            }
+        }
+        close();
+        return std::isfinite(total) ? std::optional(total) : std::nullopt;
+    }
     QString number(const QString& text) const // sans l'unité du champ, que la sélection laisse derrière ce qui est tapé
     {
         const QString t = text.trimmed(), own = suffix().trimmed();
@@ -68,6 +133,8 @@ private:
     }
     std::optional<double> length(const QString& text) const // la valeur du champ, si une unité est tapée
     {
+        if (sums)
+            if (const auto v = sum(text)) return v;
         if (const QString n = number(text); whole && n.endsWith(QLatin1Char('%'))) {
             const CropLength part = CropSettings::parseLength(n.chopped(1), 0);
             return std::isnan(part.value) ? std::nullopt : std::optional(part.value * whole() / 100);

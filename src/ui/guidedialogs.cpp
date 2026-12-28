@@ -122,6 +122,7 @@ std::optional<img::Guide> askNewGuide(QWidget* parent, const QColor& preferenceC
         placed->setUnit(6);
         placed->setValue(part * placed->whole());
     });
+    placed->sums = true;
     form->addRow(QObject::tr("Position :"), position);
     ColorChoice color = colorChoice(&dialog, std::nullopt);
     wireCustom(&dialog, color.combo, color.color, preferenceColor);

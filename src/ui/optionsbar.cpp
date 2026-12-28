@@ -371,6 +371,43 @@ private:
     }
 };
 
+// Un champ sans alerte : un nombre tapé hors des limites y prend la plus proche (PhotoCraft #19768)
+template <class Box>
+class ClampingSpin final : public Box {
+public:
+    bool emptyClears = false; // vidé puis validé, le champ revient à son minimum
+    QValidator::State validate(QString& text, int& pos) const override
+    {
+        const auto state = Box::validate(text, pos);
+        return state == QValidator::Invalid && typed(text) ? QValidator::Intermediate : state;
+    }
+    void fixup(QString& text) const override
+    {
+        if (const auto v = typed(text)) text = this->textFromValue(std::clamp(*v, this->minimum(), this->maximum())) + this->suffix();
+        else if (emptyClears && bare(text).isEmpty()) text = this->textFromValue(this->minimum()) + this->suffix();
+        else Box::fixup(text);
+    }
+
+private:
+    using Value = decltype(std::declval<const Box&>().value());
+    QString bare(const QString& text) const
+    {
+        const QString t = text.trimmed(), unit = this->suffix().trimmed();
+        return !unit.isEmpty() && t.endsWith(unit) ? t.chopped(unit.size()).trimmed() : t;
+    }
+    std::optional<Value> typed(const QString& text) const
+    {
+        bool ok = false;
+        if constexpr (std::is_same_v<Value, int>) {
+            const qlonglong v = this->locale().toLongLong(bare(text), &ok);
+            if (ok) return static_cast<int>(std::clamp<qlonglong>(v, INT_MIN, INT_MAX));
+        } else if (const double v = this->locale().toDouble(bare(text), &ok); ok && std::isfinite(v)) {
+            return v;
+        }
+        return std::nullopt;
+    }
+};
+
 // Un champ vidé puis validé garde sa valeur, et une alerte le dit (PhotoCraft #28397). Qt rétablit la valeur sans rien dire :
 // le vide se voit avant lui, à Entrée ou à la perte du clavier
 class EmptiedAlert : public QObject {
@@ -1513,10 +1550,8 @@ void OptionsBar::selectPage(SelectPage& page, SelectKind kind)
         objectOverlayColor_->setObjectName(QStringLiteral("objectOverlayColor"));
         form->addRow(tr("Couleur :"), objectOverlayColor_);
         const auto field = [form](const QString& name, const QString& label, int limit, const QString& suffix) {
-            auto* spin = new QSpinBox;
+            QSpinBox* spin = alertingField(0, 0, limit, suffix); // (PhotoCraft #12860)
             spin->setObjectName(name);
-            spin->setRange(0, limit);
-            spin->setSuffix(suffix);
             form->addRow(label, spin);
             return spin;
         };
@@ -1581,7 +1616,8 @@ void OptionsBar::selectPage(SelectPage& page, SelectKind kind)
         l->addWidget(wandSample_);
         l->addWidget(separator());
         l->addWidget(new QLabel(tr("Tolérance :")));
-        wandTolerance_ = new QSpinBox;
+        wandTolerance_ = new ClampingSpin<QSpinBox>;
+        wandTolerance_->setObjectName(QStringLiteral("wandTolerance"));
         wandTolerance_->setRange(0, 255);
         wandTolerance_->setFixedWidth(56);
         l->addWidget(wandTolerance_);
@@ -1614,7 +1650,9 @@ void OptionsBar::selectPage(SelectPage& page, SelectKind kind)
         return;
     }
     l->addWidget(new QLabel(tr("Adoucissement :")));
-    auto* feather = page.feather = new QDoubleSpinBox;
+    auto* clamping = new ClampingSpin<QDoubleSpinBox>;
+    clamping->emptyClears = true;
+    QDoubleSpinBox* feather = page.feather = clamping;
     feather->setRange(0, 1000);
     feather->setDecimals(1);
     feather->setSingleStep(0.1);
@@ -1642,7 +1680,7 @@ void OptionsBar::selectPage(SelectPage& page, SelectKind kind)
         // Largeur, Contraste, Fréquence et pression de la tablette, dans l'ordre de Photoshop
         const auto field = [&](const QString& label, int lo, int hi, const QString& suffix, const char* name) {
             l->addWidget(new QLabel(label));
-            auto* spin = new QSpinBox;
+            QSpinBox* spin = new ClampingSpin<QSpinBox>;
             spin->setObjectName(QLatin1String(name));
             spin->setRange(lo, hi);
             spin->setSuffix(suffix);
@@ -1717,6 +1755,10 @@ QWidget* OptionsBar::perspectivePage()
     l->addStretch();
     QToolButton* cancel = iconButton("ban", tr("Annuler l'opération de recadrage en cours"), true);
     QToolButton* commit = iconButton("check", tr("Valider l'opération de recadrage en cours"), true);
+    cancel->setObjectName(QStringLiteral("perspectiveCropCancel"));
+    commit->setObjectName(QStringLiteral("perspectiveCropCommit"));
+    perspectiveEnds_ = {cancel, commit};
+    setPerspectivePending(false);
     connect(cancel, &QToolButton::clicked, this, &OptionsBar::cropCancelRequested);
     connect(commit, &QToolButton::clicked, this, &OptionsBar::cropCommitRequested);
     l->addWidget(cancel);
@@ -1743,6 +1785,12 @@ QWidget* OptionsBar::perspectivePage()
     // Image de premier plan : la taille du document actif
     connect(front, &QPushButton::clicked, this, &OptionsBar::frontImageRequested);
     return w;
+}
+
+// Annuler et Valider ne se montrent que le temps d'un cadre (PhotoCraft #11978)
+void OptionsBar::setPerspectivePending(bool on)
+{
+    for (QToolButton* b : std::as_const(perspectiveEnds_)) b->setVisible(on);
 }
 
 // Alignement et Disposition des tracés, menus de Photoshop : sur les composants choisis du tracé
@@ -1945,10 +1993,10 @@ QWidget* OptionsBar::penPage(Tool tool)
     mode->setObjectName(QStringLiteral("penMode"));
     if (auto* model = qobject_cast<QStandardItemModel*>(mode->model())) model->item(2)->setEnabled(false); // grisé aussi dans Photoshop
     mode->setCurrentIndex(tools_->penShape ? 0 : 1);
-    connect(mode, &QComboBox::currentIndexChanged, this, [this, tool](int i) {
+    connect(mode, &QComboBox::currentIndexChanged, this, [this](int i) {
         if (syncing_) return;
-        // En couleurs indexées, Forme se propose mais la Plume et la Plume de courbure restent en mode Tracé (PhotoCraft #33443)
-        if (!(i == 0 && outline_.indexed && (tool == Tool::Pen || tool == Tool::CurvaturePen))) tools_->penShape = i == 0;
+        // En couleurs indexées, Forme se propose mais les plumes restent en mode Tracé (PhotoCraft #33443, #12840)
+        if (!(i == 0 && outline_.indexed)) tools_->penShape = i == 0;
         refresh();
     });
     l->addWidget(mode);
@@ -2736,9 +2784,8 @@ QWidget* OptionsBar::shapePage(Tool tool)
         hash->setPixmap(icons::get(QStringLiteral("hash")).pixmap(16, 16));
         hash->setToolTip(tr("Définir le nombre de côtés"));
         l->addWidget(hash);
-        page.sides = new QSpinBox;
+        page.sides = alertingField(5, 3, tool == Tool::Star ? 20 : 100, {}); // une étoile a de 3 à 20 branches (PhotoCraft #13304, #16867)
         page.sides->setObjectName(QStringLiteral("shapeSides"));
-        page.sides->setRange(3, tool == Tool::Star ? 20 : 100); // une étoile a de 3 à 20 branches
         connect(page.sides, &QSpinBox::valueChanged, this, [this] { readShapePages(); });
         if (tool == Tool::Polygon) new EmptiedAlert(page.sides, true);
         l->addWidget(page.sides);
@@ -4794,12 +4841,11 @@ QWidget* OptionsBar::countPage()
     l->addWidget(countColor_);
     l->addWidget(separator());
     l->addWidget(new QLabel(tr("Taille du marqueur :")));
-    l->addWidget(countMarker_ = new QSpinBox);
-    countMarker_->setRange(1, 10);
+    l->addWidget(countMarker_ = alertingField(1, 1, 10, {})); // (PhotoCraft #11768)
+    countMarker_->setObjectName(QStringLiteral("countMarkerSize"));
     l->addWidget(new QLabel(tr("Taille des libellés :")));
-    l->addWidget(countLabel_ = new QSpinBox);
-    countLabel_->setRange(8, 72);
-    countLabel_->setSuffix(tr(" pt"));
+    l->addWidget(countLabel_ = alertingField(8, 8, 72, tr(" pt")));
+    countLabel_->setObjectName(QStringLiteral("countLabelSize"));
     l->addStretch();
     // Les groupes, puis « Renommer… » après un séparateur (comme Photoshop)
     connect(countGroup_, &QComboBox::activated, this, [this](int i) {
@@ -6478,6 +6524,7 @@ void OptionsBar::refresh()
         p.commit->setVisible(textEditing_);
         syncing_ = false;
     }
+    if (outline_.indexed && tools_->tool == Tool::FreeformPen) tools_->penShape = false; // même choisi ailleurs (PhotoCraft #12840)
     // Plumes en mode Forme : Fond, Contour, L et H
     for (const ShapePage& p : penShapePages_) {
         p.shapeOnly->setVisible(tools_->penShape);
