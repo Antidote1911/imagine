@@ -2566,6 +2566,37 @@ static void testHistorySnapshots()
         CHECK(!changed.empty());
         CHECK(target.pixelAt(5, 5) == (Rgba8{255, 0, 0, 255}) && target.pixelAt(1, 1) == (Rgba8{0, 0, 255, 255}));
     }
+    {
+        // En Normal, une source vide efface, à la mesure de l'opacité ; un calque sans tuile n'en gagne pas
+        for (const bool deep : {false, true}) {
+            Plane red, blank;
+            if (deep) {
+                auto color = std::make_shared<DocumentColor>();
+                color->format = {ColorMode::Rgb, SampleType::U16};
+                for (Plane* p : {&red, &blank}) p->pixels.setColor(color);
+            }
+            fillColor(red, {0, 0, 16, 16}, Rgba8{255, 0, 0, 255}, {}, {});
+            FillOptions o;
+            Plane p = red;
+            fillFromPlane(p, {0, 0, 16, 16}, blank, {}, o);
+            CHECK(p.pixelAt(3, 3) == (Rgba8{255, 0, 0, 255})); // sans restore, rien
+            o.restore = true;
+            fillFromPlane(p, {0, 0, 16, 16}, blank, Mask::rect(16, 16, {0, 0, 8, 16}), o);
+            CHECK(p.pixelAt(3, 3) == (Rgba8{0, 0, 0, 0}) && p.pixelAt(12, 3) == (Rgba8{255, 0, 0, 255}));
+            o.opacity = 0.5f;
+            p = red;
+            fillFromPlane(p, {0, 0, 16, 16}, blank, {}, o);
+            const Rgba8 half = p.pixelAt(3, 3);
+            CHECK(std::abs(half.a - 128) <= 1 && half.r == half.a && half.g == 0);
+            o.preserveTransparency = true;
+            p = red;
+            fillFromPlane(p, {0, 0, 16, 16}, blank, {}, o);
+            CHECK(p.pixelAt(3, 3) == (Rgba8{255, 0, 0, 255}));
+            o.preserveTransparency = false;
+            fillFromPlane(blank, {0, 0, 16, 16}, Plane(blank), {}, o);
+            CHECK(!blank.pixels.tile(0, 0));
+        }
+    }
 }
 
 // Tracés (PhotoCraft) : suppression d'un seul segment, symétrie d'après un tracé, tracé de détourage (fichier natif et PSD)

@@ -9781,6 +9781,10 @@ or drop a file in the window.</translation>
 <context>
     <name>LayerCompsPanel</name>
     <message>
+        <source>Renommer la composition de calques</source>
+        <translation>Rename Layer Comp</translation>
+    </message>
+    <message>
         <source>Mettre à jour la visibilité</source>
         <translation>Update Visibility</translation>
     </message>
