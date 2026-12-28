@@ -1191,6 +1191,24 @@ void LayerStyleDialog::buildPages()
             take(p);
             menu->close();
         });
+        // Sous la liste, les commandes du panneau Dégradés (PhotoCraft #14911)
+        menu->addSeparator();
+        auto* create = menu->addAction(tr("Nouveau dégradé…"), this, [this] {
+            const Effect* e = current();
+            if (!e) return;
+            const img::GradientPreset made = img::fillGradientPreset(e->gradient);
+            bool ok = false;
+            const QString name = QInputDialog::getText(this, tr("Nouveau dégradé"), tr("Nom :"), QLineEdit::Normal, tr("Personnalisé"), &ok);
+            if (ok) GradientStore::instance().add(made, name);
+        });
+        create->setObjectName(QStringLiteral("effectGradientNew"));
+        auto* remove = menu->addAction(tr("Supprimer le dégradé…"), picker, &GradientPicker::deleteRow);
+        remove->setObjectName(QStringLiteral("effectGradientDelete"));
+        menu->addAction(tr("Ajouter les dégradés par défaut"), this, [] { GradientStore::instance().appendDefaults(); })->setObjectName(QStringLiteral("effectGradientDefaults"));
+        menu->addAction(tr("Importer des dégradés…"), this, [this] { importGradientsFile(this); })->setObjectName(QStringLiteral("effectGradientImport"));
+        const auto update = [picker, remove] { remove->setEnabled(picker->selectedPreset().has_value()); };
+        connect(menu, &QMenu::aboutToShow, picker, update);
+        connect(picker, &QTreeWidget::itemSelectionChanged, menu, update);
         const QString factoryName = tr("Gris, blanc");
         if (overlay) {
             const img::GradientPreset factory = img::fillGradientPreset(img::defaultEffect(FxKind::GradientOverlay).gradient);

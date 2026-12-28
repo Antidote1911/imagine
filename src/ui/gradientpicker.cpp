@@ -176,6 +176,34 @@ void GradientStore::append(std::vector<img::GradientGroup> groups)
 }
 
 namespace {
+bool appendMissing(std::vector<img::GradientGroup>& to, const std::vector<img::GradientGroup>& from)
+{
+    bool added = false;
+    for (const img::GradientGroup& g : from) {
+        const auto at = std::ranges::find(to, g.name, &img::GradientGroup::name);
+        if (at == to.end()) {
+            to.push_back(g);
+            added = true;
+            continue;
+        }
+        added |= appendMissing(at->subgroups, g.subgroups);
+        for (const img::GradientPreset& p : g.items)
+            if (std::ranges::find(at->items, p.name, &img::GradientPreset::name) == at->items.end()) {
+                at->items.push_back(p);
+                added = true;
+            }
+    }
+    return added;
+}
+} // namespace
+
+void GradientStore::appendDefaults()
+{
+    auto lib = groups_;
+    if (appendMissing(lib, img::builtinGradients())) setGroups(std::move(lib));
+}
+
+namespace {
 void names(const img::GradientGroup& g, std::vector<std::string>& out)
 {
     for (const auto& s : g.subgroups) names(s, out);
