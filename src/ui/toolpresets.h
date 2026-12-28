@@ -125,6 +125,7 @@ private:
     void askResetSet(ToolPresetLibrary::Set set, const QString& path = {});
     bool confirmReplacement();
     ToolState* tools_;
+    QString viewKey_; // réglage : texte seulement, petite ou grande liste
     QListWidget* list_ = nullptr;
     QCheckBox* currentOnly_ = nullptr;
     QToolButton* delete_ = nullptr;

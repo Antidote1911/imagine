@@ -857,14 +857,50 @@ private:
 
 } // namespace
 
-ToolPresetList::ToolPresetList(ToolState* tools, bool compact, QWidget* parent) : QWidget(parent), tools_(tools)
+namespace {
+// Assez large pour deux colonnes, la liste du panneau range ses lignes, de largeur fixe, en colonnes de sa hauteur ; plus
+// étroite, une seule colonne prend toute la largeur (PhotoCraft #19844)
+class PresetRows final : public QListWidget {
+public:
+    int view = 1; // 0 : texte seulement ; 1 : petite liste ; 2 : grande liste
+    bool columns = false;
+
+    void arrange()
+    {
+        static constexpr int cells[] = {175, 191, 245}, gaps[] = {1, 1, 2};
+        const int cell = cells[view] + gaps[view], height = std::max(1, sizeHintForRow(0));
+        const bool wide = columns && count() && contentsRect().width() >= 2 * cell - gaps[view];
+        const QSize grid = wide ? QSize(cell, height) : QSize();
+        if (isWrapping() == wide && gridSize() == grid) return;
+        setWrapping(wide);
+        setResizeMode(wide ? Adjust : Fixed);
+        setGridSize(grid);
+    }
+
+protected:
+    void resizeEvent(QResizeEvent* event) override
+    {
+        QListWidget::resizeEvent(event);
+        arrange();
+    }
+    QModelIndex moveCursor(CursorAction action, Qt::KeyboardModifiers mods) override
+    {
+        if (!isWrapping() || (action != MoveUp && action != MoveDown) || currentRow() < 0) return QListWidget::moveCursor(action, mods);
+        return model()->index(std::clamp(currentRow() + (action == MoveDown ? 1 : -1), 0, count() - 1), 0); // d'une colonne à la suivante
+    }
+};
+} // namespace
+
+ToolPresetList::ToolPresetList(ToolState* tools, bool compact, QWidget* parent)
+    : QWidget(parent), tools_(tools), viewKey_(compact ? QStringLiteral("toolPresets/pickerView") : QStringLiteral("toolPresets/view"))
 {
     auto* v = new QVBoxLayout(this);
     v->setContentsMargins(compact ? 6 : 4, compact ? 6 : 4, compact ? 6 : 4, compact ? 6 : 4);
     v->setSpacing(4);
-    list_ = new QListWidget;
+    auto* rows = new PresetRows;
+    rows->columns = !compact;
+    list_ = rows;
     list_->setObjectName(QStringLiteral("toolPresetList"));
-    list_->setIconSize(QSize(20, 20));
     // Renommer, comme Photoshop ; dans le sélecteur, le double-clic choisit et ferme
     list_->setEditTriggers(compact ? QAbstractItemView::NoEditTriggers : QAbstractItemView::DoubleClicked | QAbstractItemView::EditKeyPressed);
     currentOnly_ = new QCheckBox(tr("Outil actif seulement"));
@@ -1137,6 +1173,19 @@ void ToolPresetList::fillMenu(QMenu& menu)
     connect(all, &QAction::triggered, this, [this] { currentOnly_->setChecked(false); });
     connect(current, &QAction::triggered, this, [this] { currentOnly_->setChecked(true); });
     menu.addSeparator();
+    const int view = static_cast<PresetRows*>(list_)->view;
+    const QString views[] = {tr("Texte seulement"), tr("Petite liste"), tr("Grande liste")};
+    for (int i = 0; i < 3; ++i) {
+        QAction* a = menu.addAction(views[i]);
+        a->setObjectName(QStringLiteral("toolPresetView%1").arg(i));
+        a->setCheckable(true);
+        a->setChecked(i == view);
+        connect(a, &QAction::triggered, this, [this, i] {
+            QSettings().setValue(viewKey_, i);
+            refresh();
+        });
+    }
+    menu.addSeparator();
     connect(menu.addAction(tr("Réinitialiser l'outil")), &QAction::triggered, this, [this] { emit resetRequested(false); });
     connect(menu.addAction(tr("Réinitialiser tous les outils")), &QAction::triggered, this, [this] { emit resetRequested(true); });
     menu.addSeparator();
@@ -1163,15 +1212,19 @@ void ToolPresetList::refresh()
 {
     const QSignalBlocker block(list_);
     list_->clear();
+    auto* rows = static_cast<PresetRows*>(list_);
+    rows->view = std::clamp(QSettings().value(viewKey_, 1).toInt(), 0, 2);
+    list_->setIconSize(rows->view == 2 ? QSize(32, 32) : QSize(20, 20));
     const auto& presets = ToolPresetLibrary::instance().presets();
     for (size_t i = 0; i < presets.size(); ++i) {
         const ToolPreset& p = presets[i];
         if (currentOnly_->isChecked() && p.tool != tools_->tool) continue;
-        auto* item = new QListWidgetItem(icons::get(QLatin1String(toolInfo(p.tool).icon)), p.name, list_);
+        auto* item = new QListWidgetItem(rows->view ? icons::get(QLatin1String(toolInfo(p.tool).icon)) : QIcon(), p.name, list_);
         item->setData(Qt::UserRole, static_cast<int>(i));
         item->setToolTip(p.name); // en entier, même coupé (PhotoCraft #19788)
         item->setFlags(item->flags() | Qt::ItemIsEditable);
     }
+    rows->arrange();
     delete_->setEnabled(list_->count() > 0);
     marked_ = 0;
     mark();

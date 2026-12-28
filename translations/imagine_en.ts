@@ -17027,6 +17027,8 @@ Do you want to continue?</translation>
         <translation>Match Font</translation>
     </message>
     <message>
+    </message>
+    <message>
     <message>
         <source>Impossible de lire l&apos;image « %1 ».</source>
         <translation>Could not read the image “%1”.</translation>
@@ -17043,6 +17045,14 @@ Do you want to continue?</translation>
         <source>Forme importée</source>
         <translation>Imported Brush</translation>
     </message>
+</context>
+<context>
+    <name>MatchFontDialog</name>
+    <message>
+        <source>Correspondance de police</source>
+        <translation>Match Font</translation>
+    </message>
+    <message>
         <source>Résultats pour les polices similaires :</source>
         <translation>Results for similar fonts:</translation>
     </message>
@@ -32432,6 +32442,18 @@ Use higher values to reduce the shakiness of brush strokes</translation>
     <message>
         <source>Options des outils prédéfinis</source>
         <translation>Tool preset options</translation>
+    </message>
+    <message>
+        <source>Texte seulement</source>
+        <translation>Text Only</translation>
+    </message>
+    <message>
+        <source>Petite liste</source>
+        <translation>Small List</translation>
+    </message>
+    <message>
+        <source>Grande liste</source>
+        <translation>Large List</translation>
     </message>
 </context>
 <context>
