@@ -2376,6 +2376,10 @@ est terminée. Les écarts qui restent sont en section 7.
       venaient de la charge (ils passent seuls).
 - [ ] `paintSmallRules`, trait arrêté par Échap : échoue une fois sur deux en version de vérification mémoire, plus lente. L'essai
       dit maintenant quel point est faux.
+- [x] Echelle basée sur le contenu retient Quantité, Protéger et les tons chair jusqu'à la fermeture d'Imagine (PhotoCraft #30921).
+      Essai `casAmountAlerts`.
+- [x] Récupérer la sélection : la couche du mode Masque ne finit la liste, choisie, que si le calque actif n'a pas de source à lui
+      (PhotoCraft #30738). Essai `loadSelectionQuickMask`.
 - [x] Pointeur de la Sélection de tranche, flèche et couteau (#26587), boîte Diffusion rouverte où on l'a laissée (#29478). Déjà
       conforme : #19398 (tous les calques collés sont sélectionnés). Série 401, essai `sliceSelectPointerAndDiffusePlace`.
 - [x] Menu du panneau Calques réduit au sous-menu Groupe d'onglets pendant un recadrage (#17661) ; barre des tâches sous la boîte de

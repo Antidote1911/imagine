@@ -3699,11 +3699,15 @@ QWidget* OptionsBar::transformPage()
         tools_->transform.casAmount = casAmount_->value();
         tools_->transform.casProtect = casProtect_->currentData().toInt();
         tools_->transform.casSkin = casSkin_->isChecked();
+        tools_->contentScale.amount = casAmount_->value();
+        tools_->contentScale.skin = casSkin_->isChecked();
         emit transformEdited();
     };
     connect(casAmount_, &QSpinBox::valueChanged, this, casEdited);
     connect(casProtect_, &QComboBox::currentIndexChanged, this, casEdited);
     connect(casProtect_, &QComboBox::activated, this, &OptionsBar::warpPicked); // PhotoCraft #30932
+    // Seul un choix fait dans la liste se retient, pas une couche absente du document (PhotoCraft #30921)
+    connect(casProtect_, &QComboBox::activated, this, [this](int i) { tools_->contentScale.protect = i > 0 ? casProtect_->itemText(i) : QString(); });
     connect(casSkin_, &QToolButton::toggled, this, casEdited);
     l->addStretch();
     QToolButton* cancel = iconButton("ban", tr("Annuler la transformation (Échap)"), true);

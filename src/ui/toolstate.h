@@ -993,6 +993,12 @@ struct ToolState {
     bool gradientOpacityStops = false; // la ligne édite les opacités, même après un changement d'outil
     TransformState transform;
     std::optional<TransformState> lastTransform; // pour Edition › Transformation › Répéter
+    // Echelle basée sur le contenu : ses derniers réglages, jusqu'à la fermeture d'Imagine ; la couche par son nom (PhotoCraft #30921)
+    struct ContentScaleMemory {
+        double amount = 100;
+        QString protect; // vide : Aucun
+        bool skin = false;
+    } contentScale;
     // Les rotations et symétries de calques faites depuis lastTransform : À nouveau les reprend autour du même point, dans
     // leur document ou dans un autre de la même taille (PhotoCraft #29730)
     struct Turn {

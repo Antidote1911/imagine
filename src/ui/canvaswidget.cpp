@@ -8857,6 +8857,16 @@ bool CanvasWidget::beginContentAwareScale()
     tools_->transform.start(QRectF(session_->floatingRect())); // le calcul prend le contenu choisi, pas toute la sélection
     tools_->transform.contentAware = true;
     tools_->transform.casLink = true;
+    const auto& last = tools_->contentScale;
+    tools_->transform.casAmount = last.amount;
+    tools_->transform.casSkin = last.skin;
+    tools_->transform.casProtect = -1;
+    const auto& channels = session_->doc().channels;
+    for (size_t k = 0; k < channels.size() && !last.protect.isEmpty(); ++k)
+        if (QString::fromStdString(channels[k].name) == last.protect) {
+            tools_->transform.casProtect = static_cast<int>(k);
+            break;
+        }
     casPreview_ = QImage();
     casPreviewKey_.clear();
     openWarpSteps();

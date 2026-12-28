@@ -1225,8 +1225,11 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
              QStringList sources;
              std::vector<std::pair<Session::SelectionSource, int>> kinds;
              int quick = -1; // la couche du mode Masque finit la liste et s'y trouve choisie (PhotoCraft #30738)
+             // Seulement si le calque actif n'a pas de source à lui : sinon elle reste à sa place, sans être choisie
+             const img::Layer* active = s->doc().activeLayer();
+             const bool own = active && (active->mask || (active->hasPixels() && !active->background));
              for (size_t k = 0; k < s->doc().channels.size(); ++k) {
-                 if (s->doc().channels[k].quickMask) {
+                 if (s->doc().channels[k].quickMask && !own) {
                      quick = static_cast<int>(k);
                      continue;
                  }

@@ -611,6 +611,22 @@ private slots:
         QCOMPARE(field->value(), 100);
         QVERIFY(!type(QStringLiteral("5")));
         QCOMPARE(field->value(), 5);
+        // Les réglages reviennent à l'ouverture suivante ; la couche protégée, par son nom (PhotoCraft #30921)
+        w.currentCanvas()->cancelTransform();
+        QVERIFY(s->newChannel(QStringLiteral("Garde")));
+        s->selectChannel(-1, false);
+        QTRY_VERIFY(w.command(QStringLiteral("edit.contentAwareScale"))->isEnabled());
+        w.command(QStringLiteral("edit.contentAwareScale"))->trigger();
+        QVERIFY(w.currentCanvas()->isTransforming());
+        QCOMPARE(field->value(), 5);
+        QCOMPARE(w.tools().transform.casProtect, -1);
+        auto* protect = w.findChild<QComboBox*>("casProtect");
+        QCOMPARE(protect->itemText(1), QStringLiteral("Garde"));
+        protect->setCurrentIndex(1);
+        emit protect->activated(1);
+        w.currentCanvas()->cancelTransform();
+        w.command(QStringLiteral("edit.contentAwareScale"))->trigger();
+        QCOMPARE(w.tools().transform.casProtect, 0);
         w.currentCanvas()->cancelTransform();
         s->setUnsaved(false);
     }

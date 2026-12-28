@@ -431,6 +431,26 @@ private slots:
         for (const auto& c : s->doc().channels)
             if (c.quickMask) quick = c.name;
         QCOMPARE(names.last(), QString::fromStdString(quick));
+
+        // Un calque ordinaire a sa transparence : la première source reste choisie
+        s->toggleQuickMask();
+        s->addLayer();
+        s->toggleQuickMask();
+        QVERIFY(s->inQuickMask());
+        names.clear();
+        QTimer::singleShot(0, &w, [&] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if (!dlg) return;
+            if (auto* list = dlg->findChild<QComboBox*>(QStringLiteral("loadChannel"))) {
+                for (int i = 0; i < list->count(); ++i) names << list->itemText(i);
+                chosen = list->currentIndex();
+            }
+            dlg->reject();
+        });
+        load->trigger();
+        QCOMPARE(names.value(0), QStringLiteral("Un"));
+        QCOMPARE(chosen, 0);
+        QVERIFY(names.last() != QString::fromStdString(quick));
     }
 
     // Vidée puis validée, l'Épaisseur du trait prend 1 px et le corps du texte 0,01 pt, sans alerte (PhotoCraft #28401)
