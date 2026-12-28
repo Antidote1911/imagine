@@ -7,6 +7,7 @@
 #include "session.h"
 #include "psdfiles.h"
 
+#include "core/colormanage.h"
 #include "core/colormode.h"
 #include "core/exif.h"
 #include "core/lens.h"
@@ -50,25 +51,42 @@ void inRgb(img::Document& doc)
         img::convertMode(doc, img::ColorMode::Rgb, false, {});
 }
 
-QImage loadFlat(const QString& path, QString& error)
+bool isNative(const QString& path) { return QFileInfo(path).suffix().toLower() == QLatin1String("imagine"); }
+
+bool load(const QString& path, img::Document& doc, QString& error)
 {
-    if (QFileInfo(path).suffix().toLower() == QLatin1String("imagine")) {
-        img::Document doc;
-        if (!Session::readNative(path, doc, error)) return {};
-        if (error = lensModeRefusal(doc.color.format); !error.isEmpty()) return {};
-        inRgb(doc);
-        QImage image(doc.width(), doc.height(), QImage::Format_RGBA8888_Premultiplied);
-        doc.composite(doc.bounds(), image.bits(), image.bytesPerLine());
-        return image;
-    }
-    img::Document doc;
-    if (!(psdfiles::matches(path) ? psdfiles::read(path, doc, error) : imageio::read(path, {}, doc, error))) return {};
-    if (error = lensModeRefusal(doc.color.format); !error.isEmpty()) return {};
+    if (!(isNative(path) ? Session::readNative(path, doc, error) : psdfiles::matches(path) ? psdfiles::read(path, doc, error) : imageio::read(path, {}, doc, error)))
+        return false;
+    if (error = lensModeRefusal(doc.color.format); !error.isEmpty()) return false;
     inRgb(doc);
+    return true;
+}
+
+QImage flat(const img::Document& doc, bool tagged)
+{
     QImage image(doc.width(), doc.height(), QImage::Format_RGBA8888_Premultiplied);
     doc.composite(doc.bounds(), image.bits(), image.bytesPerLine());
-    imageio::tag(image, imageio::shownProfile(doc)); // le profil suit l'image jusqu'au fichier écrit
+    if (tagged) imageio::tag(image, imageio::shownProfile(doc)); // le profil suit l'image jusqu'au fichier écrit
     return image;
+}
+
+// Une source RVB ou gris 16 bits garde son mode et sa profondeur (PhotoCraft #13990) : la correction passe sur ses valeurs
+void correctNative(img::Document& doc, const img::LensCorrection& lc)
+{
+    const auto plain = [&] {
+        const img::Layer& l = doc.layer(0);
+        return l.hasPixels() && l.visible && l.opacity == 255 && l.fillOpacity == 255 && l.blend == img::BlendMode::Normal && !l.mask && !l.vmask && !l.stroke &&
+               !l.text && !l.smart && !(l.style && l.style->active()) && l.advanced.isDefault();
+    };
+    if (doc.layerCount() != 1 || !plain()) img::flattenNative(doc, Session::tr("Arrière-plan").toStdString());
+    if (lc.identity()) return;
+    img::Layer& l = doc.layer(0);
+    img::applyFilter(l, doc.bounds(), {}, false, [&lc](img::FloatImage& px, int w, int h, int, int) { img::lensCorrectStraight(px, w, h, lc); }, false,
+                     img::FilterReach::Canvas, img::lensExact(lc));
+    if (l.background && lc.edge == img::LensEdge::Transparency) { // un arrière-plan n'a pas de transparence
+        l.background = false;
+        l.name = Session::tr("Calque 0").toStdString();
+    }
 }
 
 } // namespace
@@ -133,8 +151,11 @@ void runLensBatch(const LensBatchSettings& st, QStringList& written, QStringList
         }
         targets.insert(target);
         QString error;
-        const QImage source = loadFlat(path, error);
-        if (source.isNull()) {
+        img::Document doc;
+        const bool read = load(path, doc, error);
+        const bool native = read && doc.color.format.sample != img::SampleType::U8;
+        const QImage source = read && !native ? flat(doc, !isNative(path)) : QImage();
+        if (!read || (!native && source.isNull())) {
             errors << QStringLiteral("%1 : %2").arg(info.fileName(), error.isEmpty() ? QObject::tr("lecture impossible") : error);
             continue;
         }
@@ -157,8 +178,25 @@ void runLensBatch(const LensBatchSettings& st, QStringList& written, QStringList
         lc.correctCa = st.ca;
         lc.correctVignette = st.vignette;
         lc.edge = static_cast<img::LensEdge>(st.edge);
-        const int w = source.width(), h = source.height();
+        const int w = doc.width(), h = doc.height();
         if (st.autoScale && lc.edge != img::LensEdge::Extension && !lc.identity()) lc.scale = img::lensAutoScale(lc, {0, 0, w, h});
+        const QString ext = st.format;
+        imageio::WriteOptions w2;
+        w2.quality = jpegQuality(12);
+        const auto store = [&](const QByteArray& bytes) {
+            QSaveFile file(target);
+            if (bytes.isEmpty() || !file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() || !file.commit())
+                errors << QStringLiteral("%1 : %2").arg(info.fileName(), bytes.isEmpty() ? error : file.errorString());
+            else written << target;
+        };
+        if (native) {
+            correctNative(doc, lc);
+            w2.embed = img::embeddedProfile(doc.color) != nullptr;
+            if (ext != QLatin1String("psd")) store(imageio::write(doc, ext, w2, error)); // un JPEG n'a que 8 bits
+            else if (psdfiles::write(target, doc, error)) written << target;
+            else errors << QStringLiteral("%1 : %2").arg(info.fileName(), error);
+            continue;
+        }
         QImage out = source.copy();
         if (!lc.identity()) {
             // Lignes de QImage alignées sur 4 octets : en RGBA, la largeur suffit
@@ -167,29 +205,20 @@ void runLensBatch(const LensBatchSettings& st, QStringList& written, QStringList
             img::lensCorrect(in.data(), w, h, lc, res.data());
             for (int y = 0; y < h; ++y) std::memcpy(out.scanLine(y), res.data() + static_cast<size_t>(y) * w * 4, static_cast<size_t>(w) * 4);
         }
-        QString ext = st.format;
         // Le profil d'origine ; l'image corrigée est en 8 bits par couche
         const std::vector<uint8_t> profile = [&] {
             const QByteArray b = source.colorSpace().iccProfile();
             return std::vector<uint8_t>(b.begin(), b.end());
         }();
         if (ext == QLatin1String("psd")) {
-            img::Document doc = Session::documentFromImage(out);
-            if (!profile.empty()) doc.color.setProfile(img::IccProfile::parse(profile));
-            if (psdfiles::write(target, doc, error)) written << target;
+            img::Document corrected = Session::documentFromImage(out);
+            if (!profile.empty()) corrected.color.setProfile(img::IccProfile::parse(profile));
+            if (psdfiles::write(target, corrected, error)) written << target;
             else errors << QStringLiteral("%1 : %2").arg(info.fileName(), error);
             continue;
         }
-        imageio::WriteOptions w2;
-        w2.quality = jpegQuality(12);
         w2.embed = !profile.empty(); // une image sans profil le reste
-        const QByteArray bytes = imageio::writeImage(out, profile.empty() ? nullptr : img::IccProfile::parse(profile), ext, w2, error);
-        QSaveFile file(target);
-        if (bytes.isEmpty() || !file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() || !file.commit()) {
-            errors << QStringLiteral("%1 : %2").arg(info.fileName(), bytes.isEmpty() ? error : file.errorString());
-            continue;
-        }
-        written << target;
+        store(imageio::writeImage(out, profile.empty() ? nullptr : img::IccProfile::parse(profile), ext, w2, error));
     }
 }
 

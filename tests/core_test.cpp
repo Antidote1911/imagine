@@ -53945,6 +53945,18 @@ static void testDisplayColor()
     CHECK(s.r == 172 && s.g == 172 && s.b == 172 && s.a == 255);
     CHECK(swatchInDocument(gray, {30, 30, 200, 255}).r == 61 && swatchInDocument(gray, {140, 140, 140, 255}).r == 140);
     CHECK(swatchInDocument({}, {0, 200, 0, 255}) == (Rgba8{0, 200, 0, 255}));
+    // Un document Monochrome 8 bits prend le gris de gamma 2,2 ; deux encres, non (PhotoCraft #17478)
+    DocumentColor mono = gray;
+    mono.format.mode = ColorMode::Duotone;
+    mono.duotone = std::make_shared<const Duotone>(Duotone{{DuotoneInk{}}, {}});
+    const auto tone = [](const DocumentColor& c, Rgba8 color) {
+        float px[5] = {};
+        nativePixel(c, swatchInDocument(c, color), px);
+        return static_cast<int>(std::lround(px[0] * 255));
+    };
+    CHECK(std::abs(tone(mono, {200, 30, 30, 255}) - 104) <= 1 && std::abs(tone(mono, {30, 30, 200, 255}) - 64) <= 1 && std::abs(tone(mono, {140, 140, 140, 255}) - 139) <= 1);
+    mono.duotone = std::make_shared<const Duotone>(Duotone{{DuotoneInk{}, DuotoneInk{}}, {}});
+    CHECK(std::abs(tone(mono, {200, 30, 30, 255}) - 104) > 5);
     {
         // Le Pinceau en mode Masque d'un document Multicouche 8 bits : le gris de l'espace de travail (PhotoCraft #28476)
         DocumentColor inks;
