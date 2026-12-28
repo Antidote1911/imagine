@@ -1135,16 +1135,18 @@ std::vector<MainWindow::ContextItem> MainWindow::canvasContextItems(QPointF docP
     case Tool::Artboard: // dans un plan de travail seulement, la même liste (PhotoCraft #33167)
         if (canvas->isTransforming() || QApplication::keyboardModifiers() != Qt::NoModifier || img::artboardAt(d, docPos.x(), docPos.y()) < 0) return v;
         [[fallthrough]];
+    case Tool::Frame: // la même, l'image d'un cadre un cran sous lui (PhotoCraft #13885)
     case Tool::Move: { // les calques qui ont un pixel sous le pointeur, du haut vers le bas
         const int x = static_cast<int>(std::floor(docPos.x())), y = static_cast<int>(std::floor(docPos.y()));
         // Avant chaque calque, le plan de travail et les groupes qui le contiennent, du plus grand au plus petit, chacun un cran
         // plus à droite ; un plan sans calque sous le pointeur y est aussi (PhotoCraft #9951)
         std::vector<int> listed;
+        const auto listsParent = [&](int p) { return tool == Tool::Frame || d.layer(p).artboard || !d.layer(p).frame; };
         const auto add = [&](int k) {
             if (std::ranges::count(listed, k)) return;
             listed.push_back(k);
             int level = 0;
-            for (int p = d.parentOf(k); p >= 0; p = d.parentOf(p)) level += d.layer(p).artboard || !d.layer(p).frame;
+            for (int p = d.parentOf(k); p >= 0; p = d.parentOf(p)) level += listsParent(p);
             v.push_back({QString(), QString(4 * level, QLatin1Char(' ')) + QString::fromStdString(d.layer(k).name), [this, s, k] {
                              s->setActiveLayer(k);
                              layersPanel_->refuseHiddenPick();
@@ -1159,7 +1161,7 @@ std::vector<MainWindow::ContextItem> MainWindow::canvasContextItems(QPointF docP
             } else if (s->hitsLayer(k, {x, y}, Session::LayerPick::Any)) {
                 std::vector<int> parents;
                 for (int p = d.parentOf(k); p >= 0; p = d.parentOf(p))
-                    if (d.layer(p).artboard || !d.layer(p).frame) parents.insert(parents.begin(), p);
+                    if (listsParent(p)) parents.insert(parents.begin(), p);
                 for (const int p : parents) add(p);
                 add(k);
             }

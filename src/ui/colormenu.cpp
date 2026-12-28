@@ -31,7 +31,7 @@ void ColorMenu::putAway(QAction* action, bool away)
     static constexpr const char* kAway = "imagineAway";
     if (away == action->property(kAway).toBool() || (away && !action->isVisible())) return;
     action->setProperty(kAway, away);
-    action->setVisible(!away);
+    action->setVisible(!away && !action->property(kAbsent).toBool());
 }
 
 QStringList ColorMenu::colorNames()
@@ -78,7 +78,7 @@ void ColorMenu::prepare()
     for (QAction* a : actions()) {
         if (a == showAll_ || a == showAllSeparator_) continue;
         // Les actions masquées par le document ou par un préréglage supprimé gardent leur visibilité.
-        if (a->property(kHidden).toBool()) {
+        if (a->property(kHidden).toBool() && !a->property(kAbsent).toBool()) {
             putAway(a, !revealed_);
             hidden = true;
         }

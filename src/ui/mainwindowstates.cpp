@@ -6,6 +6,7 @@
 
 #include "canvaswidget.h"
 #include "characterpanel.h"
+#include "colormenu.h"
 #include "colorwell.h"
 #include "core/artboard.h"
 #include "core/blendnative.h"
@@ -1042,6 +1043,14 @@ void MainWindow::updateActions()
     // Arrière-plan d'après un calque : un seul calque choisi (PhotoCraft #17306), ni groupe ni réglage
     commands_[QStringLiteral("layer.new.backgroundFromLayer")]->setEnabled(s && !s->doc().hasBackground() && layer && picked.size() < 2 && !layer->group &&
                                                                            !layer->adjustment && !layer->filterLayer);
+    // Le menu ne montre que l'une des deux : Calque d'après l'arrière-plan sans document ou avec un Arrière-plan (PhotoCraft #16761)
+    for (const bool back : {true, false}) {
+        QAction* a = commands_[back ? QStringLiteral("layer.new.layerFromBackground") : QStringLiteral("layer.new.backgroundFromLayer")];
+        const bool absent = back != (!s || s->doc().hasBackground());
+        if (a->property(ColorMenu::kAbsent).toBool() == absent) continue;
+        a->setProperty(ColorMenu::kAbsent, absent);
+        a->setVisible(!absent);
+    }
     // Groupe d'après des calques : ni l'arrière-plan (PhotoCraft #14709) ni un plan de travail (#18190) n'entre dans un
     // groupe ; Associer les calques, lui, ne change pas
     commands_[QStringLiteral("layer.new.groupFromLayers")]->setEnabled(layer && std::none_of(picked.begin(), picked.end(), [&](int k) {

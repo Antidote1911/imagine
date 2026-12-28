@@ -5602,6 +5602,19 @@ img::Rect Session::fillTarget(img::Plane& target, const img::ToolColor& color, c
     return fillTarget(target, [&](const img::Rect& r) { return img::fillColor(target, r, gray, area, options); }, area);
 }
 
+img::Rect Session::unselectedFillArea() const
+{
+    const img::Rect whole = doc_.bounds();
+    const int board = grayTarget() || doc_.hasSelection() || !doc_.hasActive() ? -1 : img::artboardOf(doc_, doc_.active());
+    if (board < 0 || !doc_.layer(board).artboard) return whole;
+    const img::Rect r = doc_.layer(board).artboard->rect, own = img::contentBounds(*doc_.activeLayer());
+    // Un calque qui dépasse de son plan, et des plans qui se recouvrent, ne sont pas mesurés
+    if (!own.empty() && own.intersected(r) != own) return whole;
+    for (int i = 0; i < doc_.layerCount(); ++i)
+        if (i != board && doc_.layer(i).artboard && !doc_.layer(i).artboard->rect.intersected(r).empty()) return whole;
+    return r.intersected(whole);
+}
+
 bool Session::fill(const img::ToolColor& color, const img::FillOptions& options, const QString& label, const img::Pattern* pattern)
 {
     if (allInks())
@@ -5631,9 +5644,10 @@ bool Session::fill(const img::ToolColor& color, const img::FillOptions& options,
         o.belowZero = !deep;
         if (o.mode == img::BlendMode::Normal && (!doc_.hasSelection() || doc_.selection().sharpRect())) o.opacity = std::round(o.opacity * 255) / 255;
     }
-    const img::Rect changed = pattern ? fillTarget(*target, [&](const img::Rect& r) { return img::fillPattern(*target, r, *pattern, doc_.selection(), o, grayTarget()); }, doc_.selection())
+    const img::Rect area = unselectedFillArea(); // le motif garde l'origine de la zone de travail (PhotoCraft #17467)
+    const img::Rect changed = pattern ? fillTarget(*target, [&](const img::Rect& r) { return img::fillPattern(*target, r.intersected(area), *pattern, doc_.selection(), o, grayTarget()); }, doc_.selection())
                               : spotTarget() ? fillTarget(*target, color, doc_.selection(), o)
-                                             : img::fillColor(*target, doc_.bounds(), ink, doc_.selection(), o);
+                                             : img::fillColor(*target, area, ink, doc_.selection(), o);
     return painted(changed, label);
 }
 

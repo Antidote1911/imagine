@@ -1316,8 +1316,9 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
              if (!c) return;
              c->board.color = s->keptColor(c->board.color);
              const std::string n = c->name.toStdString();
-             s->editLayers([&](img::Document& doc) { return img::artboardFromLayers(doc, n, c->width, c->height, c->board) >= 0; },
-                           tr("Nouveau plan de travail d'après des calques"));
+             if (s->editLayers([&](img::Document& doc) { return img::artboardFromLayers(doc, n, c->width, c->height, c->board) >= 0; },
+                               tr("Nouveau plan de travail d'après des calques")))
+                 setTool(Tool::Artboard); // PhotoCraft #14579
          }}},
         {QStringLiteral("layer.new.frameFromLayers"), {[this] {
              Session* s = idleSession();

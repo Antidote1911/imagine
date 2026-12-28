@@ -25,6 +25,7 @@ public:
     static const QList<int>& colorOrder(); // l'ordre de la liste
     // Propriétés posées sur les actions par la fenêtre
     static constexpr const char* kHidden = "imagineHidden";
+    static constexpr const char* kAbsent = "imagineAbsent"; // l'état du document retire la commande de son menu
     static constexpr const char* kColor = "imagineColor";
     static constexpr const char* kDash = "imagineDash"; // case cochée dont Extras cache le contenu
     static bool hideable(const QString& id); // Fermer, Enregistrer, Quitter… restent toujours dans leur menu
