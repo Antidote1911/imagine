@@ -2347,6 +2347,16 @@ est terminée. Les écarts qui restent sont en section 7.
       en trois groupes (#15554), résolution de Taille de l'image (#6979), actions et lots (#7207, #7367). Essais `test_408_fichiers`.
 - [ ] EXIF : pas écrit en JPEG XL, JPEG 2000 ni AVIF, pas relu d'un BigTIFF ; lecture depuis un RAW ou un HEIF sans essai. Commandes
       récentes de la recherche (PhotoCraft #1824). Noms d'actions `.atn` anciens sans Unicode, lus en Latin-1.
+- [x] Série 407, calques : effets déplacés dans l'image depuis Style de calque (#5701, #14985, #10763, #14904), essais
+      `shadowDragOnImage`, `satinDragOnImage`, `gradientDragOnImage` ; signes du panneau Calques (#20350, #20351, #20347, #4619,
+      #9038), essai `layerRowSigns` ; champs grisés quand le masque est affiché seul (#19801), essai `maskAloneGreysFields` ;
+      place gardée d'un plan de travail à l'autre (#10489), essai `layerKeepsPlaceBetweenBoards` ; copies au-dessus de leurs
+      originaux (#11915), essai `testDuplicateAndGroup` ; densité du masque et noms vides (#4153, #2459), essai
+      `maskDensityPicksAndBlankNames` ; point de courbe pris dans l'image (#7473, #7325), essai `curvePointFromImage` ; réglage
+      rouvert à ses dernières valeurs (#8900, #9970), essai `adjustmentAtLastSettings`.
+- [ ] Derniers réglages par Alt pour Tons foncés/Tons clairs, Remplacement de couleur, Tons HDR et Correspondance de la couleur
+      (#8900).
+- [ ] Calques, à vérifier : #22233, #18166, #18167, #17622, #9681, #24209, #18479, #18480, #16974, #17342, #4837, #17361, #16710.
 - [x] Pointeur de la Sélection de tranche, flèche et couteau (#26587), boîte Diffusion rouverte où on l'a laissée (#29478). Déjà
       conforme : #19398 (tous les calques collés sont sélectionnés). Série 401, essai `sliceSelectPointerAndDiffusePlace`.
 - [x] Menu du panneau Calques réduit au sous-menu Groupe d'onglets pendant un recadrage (#17661) ; barre des tâches sous la boîte de

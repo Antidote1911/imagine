@@ -1847,6 +1847,15 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - **Preferences › File Handling** sets a lower- or upper-case file extension.
 - **Image Size**: with resampling on, changing the resolution keeps the print size when the unit is physical.
 - A batch that writes its files skips Export As steps.
+- Layer Style: on the Drop Shadow, Inner Shadow, Satin and Gradient Overlay pages, dragging on the image moves the effect. Reset
+  Alignment puts the gradient back in place.
+- Layers panel: a hidden layer shows an empty box instead of the eye; the padlock is filled when everything is locked and outlined
+  otherwise; a shape layer has a badge on its thumbnail.
+- A layer dragged from one artboard to another in the panel keeps its position relative to the artboard.
+- Duplicating several layers puts each copy above its original, even in different groups.
+- The Move tool takes the mask's density and feather into account when picking a layer on the image.
+- Curves: Ctrl+click on the image adds a point to the curve at the clicked value.
+- An adjustment chosen with Alt opens with the values of its last OK, until Imagine is closed.
 - In the **Character** panel, an out-of-range value is replaced by the closest one.
 - Type: Horizontal and Vertical Type and the two Type Mask tools (`T`): a click starts point text, a drag a paragraph box; font, style, size, anti-aliasing, alignment and colour in the options bar and in the floating Contextual Task Bar under the text being typed (font, size, colour, alignment, Warp Text; drag it by its grip, pin or reset its position, Window › Contextual Task Bar); Ctrl+Enter or Esc commits, Ctrl+. cancels; text layers stay editable through resizing and transforms; Type menu: anti-aliasing, orientation, Create Work Path, Convert to Shape, point/paragraph conversion, Rasterize Type Layer
 - While editing text, Alt+Backspace and Alt+Delete delete a word. Ctrl+Shift+L, C, R, J or F aligns the whole text left,

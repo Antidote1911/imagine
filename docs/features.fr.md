@@ -1998,6 +1998,15 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - **Préférences › Gestion des fichiers** choisit l'extension en minuscules ou en majuscules.
 - **Taille de l'image** : avec le rééchantillonnage, changer la résolution garde la taille d'impression quand l'unité est physique.
 - Un traitement par lots qui écrit ses fichiers passe les étapes Exporter sous.
+- Style de calque : sur les pages Ombre portée, Ombre interne, Satin et Incrustation en dégradé, un glisser dans l'image déplace
+  l'effet. Réinitialiser l'alignement remet le dégradé à sa place.
+- Panneau Calques : un calque masqué montre une case vide à la place de l'œil ; le cadenas est plein quand tout est verrouillé, au
+  trait sinon ; un calque de forme porte un signe sur sa vignette.
+- Un calque glissé d'un plan de travail à un autre dans le panneau garde sa place par rapport au plan.
+- Dupliquer plusieurs calques pose chaque copie au-dessus de son original, même dans des groupes différents.
+- L'outil Déplacement tient compte de la densité et du contour progressif du masque pour choisir un calque dans l'image.
+- Courbes : Ctrl + clic dans l'image pose un point sur la courbe à la valeur cliquée.
+- Un réglage choisi avec Alt s'ouvre avec les valeurs de son dernier OK, jusqu'à la fermeture d'Imagine.
 - Dans le panneau **Caractère**, une valeur hors plage est remplacée par la plus proche.
 - Texte : outils Texte horizontal et vertical et les deux Masques de texte (`T`) : un clic pose un texte de point, un glisser un cadre de paragraphe ; police, style, taille, lissage, alignement et couleur dans la barre d'options et dans la barre des tâches contextuelle qui flotte sous le texte saisi (police, corps, couleur, alignement, texte déformé ; déplacée par sa poignée, position épinglée ou réinitialisée, Fenêtre › Barre des tâches contextuelle) ; Ctrl + Entrée ou Échap valide, Ctrl + . annule ; les calques de texte restent modifiables après une taille d'image ou une transformation ; menu Texte : lissage, orientation, Créer un tracé de travail, Convertir en forme, conversion point/paragraphe, Pixelliser le calque de texte
 - Pendant la saisie d'un texte, Alt+Retour arrière et Alt+Suppr effacent un mot. Ctrl+Maj+L, C, R, J ou F aligne tout le
