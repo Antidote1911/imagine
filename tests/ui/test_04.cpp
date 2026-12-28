@@ -8209,14 +8209,14 @@ private slots:
         c = w.imageStatistics(paths, MainWindow::stackModeNames().indexOf(QStringLiteral("Moyenne")));
         QCOMPARE(c->session()->doc().layer(0).pixelAt(1, 1), (img::Rgba8{110, 100, 100, 255}));
         QVERIFY(w.command(QStringLiteral("file.scripts.statistics"))->isEnabled());
-        // La boîte : le mode d'empilement en tête, Médiane par défaut
+        // La boîte : le mode d'empilement en tête, Moyenne par défaut (PhotoCraft)
         QSettings().remove(QStringLiteral("statistics"));
         QTimer::singleShot(0, [] {
             auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
             QVERIFY(dlg);
             QCOMPARE(dlg->windowTitle(), QStringLiteral("Statistiques de l'image"));
             auto* mode = dlg->findChild<QComboBox*>(QStringLiteral("stackMode"));
-            QCOMPARE(mode->currentText(), QStringLiteral("Médiane"));
+            QCOMPARE(mode->currentText(), QStringLiteral("Moyenne"));
             QCOMPARE(mode->itemText(0), QStringLiteral("Moyenne"));
             QCOMPARE(mode->itemText(10), QStringLiteral("Entropie"));
             for (int k = 0; k < mode->count(); ++k) QCOMPARE(mode->itemText(k), MainWindow::stackModeNames()[mode->itemData(k).toInt()]);

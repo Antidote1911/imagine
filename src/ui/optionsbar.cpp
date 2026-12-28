@@ -359,9 +359,13 @@ private:
         const QString unit = suffix().trimmed();
         text = text.trimmed();
         if (text.endsWith(unit)) text = text.chopped(unit.size()).trimmed();
+        // Le signe décimal d'une autre région et les lettres se perdent à la frappe (PhotoCraft #28391)
+        const QString mark = locale().decimalPoint();
+        for (const QChar c : std::as_const(text))
+            if (!(c >= QLatin1Char('0') && c <= QLatin1Char('9')) && c != QLatin1Char('-') && !mark.contains(c)) return std::nullopt;
         bool ok = false;
-        const double v = text.replace(locale().decimalPoint(), QLatin1String(".")).toDouble(&ok);
-        return ok && std::isfinite(v) ? std::optional(v) : std::nullopt;
+        const double v = text.replace(mark, QLatin1String(".")).toDouble(&ok);
+        return ok ? std::optional(v) : std::nullopt;
     }
 };
 
