@@ -305,6 +305,7 @@ AdjustDialog::AdjustDialog(QWidget* parent, Session* session, const QString& tit
         });
         if (host->layout()) host->layout()->addWidget(this);
     }
+    else imagepick::takeViewKeys(this); // posé le premier : les touches propres à une boîte passent avant
     auto* outer = new QBoxLayout(embedded_ ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight, this);
     if (embedded_) outer->setContentsMargins(0, 0, 0, 0);
     form_ = new QGridLayout;
@@ -739,7 +740,6 @@ QCursor AdjustDialog::locatorCursor()
 
 bool AdjustDialog::run(const QString& label, bool layerCopy)
 {
-    if (!embedded_) imagepick::takeViewKeys(this);
     if (pane_ && !findChild<QWidget*>(QStringLiteral("canvasDrag"), Qt::FindDirectChildrenOnly) &&
         !findChild<QWidget*>(QStringLiteral("canvasPick"), Qt::FindDirectChildrenOnly))
         imagepick::attachDrag(this, {[this] { return pane_ != nullptr; }, [this](QPointF p, Qt::KeyboardModifiers) { centerPane(p); }, [](QPointF) {}, {}, {},

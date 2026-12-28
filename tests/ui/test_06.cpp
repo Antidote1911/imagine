@@ -3821,6 +3821,7 @@ private slots:
         QVERIFY(light > 90);
         const auto path = dir.filePath(QStringLiteral("raw.psd"));
         QVERIFY(w.writeFile(canvas, path));
+        s->markSaved(QString()); // sinon son onglet reviendrait
         QVERIFY(w.openFile(path));
         Session* back = w.currentSession();
         QVERIFY(back != s);

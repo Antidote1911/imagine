@@ -435,7 +435,7 @@ bool MainWindow::showIfOpen(const QString& path)
     const QString file = QFileInfo(path).canonicalFilePath();
     if (file.isEmpty()) return false;
     for (int i = 0; i < tabs_->count(); ++i)
-        if (const CanvasWidget* c = canvasAt(i); c && !c->session()->path().isEmpty() && QFileInfo(c->session()->path()).canonicalFilePath() == file) {
+        if (const CanvasWidget* c = canvasAt(i); c && !c->session()->path().isEmpty() && !c->session()->fileReplaced() && QFileInfo(c->session()->path()).canonicalFilePath() == file) {
             tabs_->setCurrentIndex(i);
             setHomeVisible(false);
             addRecent(path); // le dernier demandé reste en tête des fichiers récents

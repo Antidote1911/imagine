@@ -1303,7 +1303,7 @@ private slots:
             QVERIFY(!hover(150, 50));
             QVERIFY(!hover(30, 50, Qt::ShiftModifier));
         }
-        // Pendant le glisser, le rectangle garde la flèche seule, le lasso son curseur
+        // Pendant le glisser, le rectangle garde la flèche seule, le lasso prend la flèche noire (PhotoCraft #19884)
         w.setTool(Tool::RectMarquee);
         QTest::mousePress(canvas, Qt::LeftButton, {}, at(30, 50));
         QCOMPARE(canvas->cursor().shape(), Qt::ArrowCursor);
@@ -1311,7 +1311,7 @@ private slots:
         s->combineSelection(img::Mask::rect(d.width(), d.height(), {0, 0, 100, 100}), img::Mask::Op::Replace, QStringLiteral("Rectangle"));
         w.setTool(Tool::Lasso);
         QTest::mousePress(canvas, Qt::LeftButton, {}, at(30, 50));
-        QCOMPARE(canvas->cursor().hotSpot(), QPoint(3, 3));
+        QCOMPARE(canvas->cursor().hotSpot(), QPoint(2, 2));
         QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(30, 50));
         s->combineSelection(img::Mask::rect(d.width(), d.height(), {0, 0, 100, 100}), img::Mask::Op::Replace, QStringLiteral("Rectangle"));
         w.setTool(Tool::MagicWand);
@@ -3363,6 +3363,7 @@ private slots:
         s->setLayerSelection({1, 3}, 1);
         const auto path = dir.filePath(QStringLiteral("calques.imagine"));
         QVERIFY(w.writeFile(canvas, path));
+        s->markSaved(QString()); // sinon son onglet reviendrait
         QVERIFY(w.openFile(path));
         auto* loaded = w.currentSession();
         QVERIFY(loaded != s);

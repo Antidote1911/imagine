@@ -792,11 +792,12 @@ private slots:
                 if (!w.command(QStringLiteral("layer.newAdjustmentLayer.") + id)->isEnabled()) out << id;
             return out;
         };
+        int files = 0; // un nom par fichier : un document ouvert montrerait son onglet
         const auto open = [&](img::ColorMode mode, D depth) {
             img::Document doc(24, 16);
             doc.color.format = {mode, depth};
             doc.addLayer("Calque");
-            const QString path = dir.filePath(QStringLiteral("mode-%1-%2.imagine").arg(int(mode)).arg(int(depth)));
+            const QString path = dir.filePath(QStringLiteral("mode-%1.imagine").arg(++files));
             QString error;
             if (!Session(std::move(doc), QStringLiteral("mode")).writeNative(path, error) || !w.openFile(path)) return static_cast<Session*>(nullptr);
             return w.currentSession();

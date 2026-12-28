@@ -767,7 +767,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   Layers panel rows (filter mask, each filter with its eye, double-click to edit it or its Blending Options),
   Layer › Smart Filter (disable, filter mask, Blending Options, clear), Filter › Last Filter; saved with their
   settings
-- Liquify, Adaptive Wide Angle, Flame, Picture Frame and Tree also become smart filters. Double-click their row to get the mesh, constraints or settings back. They follow the object when you move it. A PSD does not keep them: Imagine warns you.
+- Liquify, Adaptive Wide Angle, Flame and Picture Frame also become smart filters; Tree is greyed out on a smart object, but those of an existing document stay editable. Double-click their row to get the mesh, constraints or settings back. They follow the object when you move it. A PSD does not keep them: Imagine warns you.
 - Puppet Warp, Perspective Warp and plug-ins become smart filters too. A PSD keeps Perspective Warp; for the others, Imagine warns you. If a plug-in is missing when you open a file, the saved image stays and a message names it.
 - Double-click a Camera Raw Smart Filter in a PSD or PSB to edit light, color, curves, detail and effects.
   Imagine recognizes process versions 5 and 6. If a filter includes an unknown setting, Imagine keeps the

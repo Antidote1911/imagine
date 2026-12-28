@@ -4038,6 +4038,7 @@ private slots:
         auto* list = w.findChild<LayersPanel*>()->findChild<QListWidget*>();
         QCoreApplication::processEvents();
         const int open = list->count();
+        w.currentSession()->markSaved(QString()); // sinon son onglet reviendrait
         QVERIFY(w.openFile(paths.back()));
         QCoreApplication::processEvents();
         QCOMPARE(list->count(), open - 2); // sans « Effets » ni « Contour »
@@ -7881,6 +7882,7 @@ private slots:
         const std::string start = w.currentSession()->doc().xmp;
         QCOMPARE(img::xmpValue(start, "dc:format").value_or(""), std::string("image/vnd.adobe.photoshop"));
         QVERIFY(QDateTime::fromString(QString::fromStdString(img::xmpValue(start, "xmp:CreateDate").value_or("")), Qt::ISODate).isValid());
+        s->markSaved(QString()); // sinon son onglet reviendrait
         QVERIFY(write(source, jpeg));
         QVERIFY(w.openFile(source));
         QVERIFY(w.currentSession()->doc().xmp.empty());

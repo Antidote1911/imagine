@@ -834,7 +834,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   à chaque rendu ; lignes du panneau Calques (masque filtrant, chaque filtre avec son œil, double-clic pour le
   modifier ou modifier ses options de fusion), Calque › Filtre dynamique (désactiver, masque filtrant, Options de
   fusion, effacer), Filtre › Dernier filtre ; enregistrés avec leurs réglages
-- Fluidité, Grand-angle adaptatif, Flamme, Cadre et Arbre deviennent aussi des filtres dynamiques. Double-cliquez sur leur ligne pour retrouver le maillage, les contraintes ou les réglages. Ils suivent l'objet quand vous le déplacez. Un PSD ne les garde pas : Imagine vous prévient.
+- Fluidité, Grand-angle adaptatif, Flamme et Cadre deviennent aussi des filtres dynamiques ; Arbre est grisé sur un objet dynamique, mais ceux d'un document existant restent modifiables. Double-cliquez sur leur ligne pour retrouver le maillage, les contraintes ou les réglages. Ils suivent l'objet quand vous le déplacez. Un PSD ne les garde pas : Imagine vous prévient.
 - Déformation de la marionnette, Déformation de perspective et les modules externes deviennent aussi des filtres dynamiques. Un PSD garde la perspective ; pour les autres, Imagine vous prévient. Si un module externe manque à l'ouverture, l'image enregistrée reste affichée et un message le nomme.
 - Dans un PSD ou PSB, double-cliquez sur le filtre dynamique Camera Raw pour modifier la lumière,
   la couleur, les courbes, le détail ou les effets. Imagine reconnaît les processus 5 et 6.

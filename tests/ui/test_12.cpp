@@ -2118,6 +2118,7 @@ private slots:
             float px[4];
             img::readNative(d.layer(0).pixels, d.color, {2, 2, 1, 1}, px);
             QCOMPARE(std::abs(px[0] - 0.2f) < 1e-4f, !convert); // convertie : d'autres nombres, la même couleur
+            w.currentSession()->markSaved(QString()); // le même fichier est relu au tour suivant
         }
     }
 

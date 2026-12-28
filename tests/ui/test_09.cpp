@@ -3496,6 +3496,7 @@ private slots:
         QVERIFY(w.writeFile(canvas, file));
         QSettings().remove(QStringLiteral("filter/shapeBlurShape"));
         QSettings().setValue(QStringLiteral("filter/flareLens"), 3);
+        s->markSaved(QString()); // sinon son onglet reviendrait
         QVERIFY(w.openFile(file));
         auto* reopened = w.currentSession();
         QVERIFY(reopened != s);
@@ -3895,6 +3896,7 @@ private slots:
         QVERIFY(dir.isValid());
         const auto file = dir.filePath(QStringLiteral("lumieres.imagine"));
         QVERIFY(w.writeFile(canvas, file));
+        s->markSaved(QString()); // sinon son onglet reviendrait
         QVERIFY(w.openFile(file));
         auto* reopened = w.currentSession();
         QVERIFY(reopened != s);
@@ -4033,6 +4035,7 @@ private slots:
         QVERIFY(dir.isValid());
         const auto file = dir.filePath(QStringLiteral("epingles.imagine"));
         QVERIFY(w.writeFile(canvas, file));
+        s->markSaved(QString()); // sinon son onglet reviendrait
         QVERIFY(w.openFile(file));
         auto* reopened = w.currentSession();
         QVERIFY(reopened != s);
@@ -5146,6 +5149,7 @@ private slots:
             QTemporaryDir dir;
             const QString path = dir.filePath(QStringLiteral("lien.imagine"));
             QVERIFY(w.writeFile(w.currentCanvas(), path));
+            s->markSaved(QString()); // sinon son onglet reviendrait
             QVERIFY(w.openFile(path));
             DisplaceScene again{w.currentSession()};
             QVERIFY(again.s != s);

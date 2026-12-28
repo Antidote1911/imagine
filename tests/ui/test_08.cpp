@@ -5537,6 +5537,7 @@ private slots:
         QVERIFY(glowing != before);
         const QString saved = dir.filePath(QStringLiteral("galerie.imagine"));
         QVERIFY(w.writeFile(canvas, saved));
+        s->markSaved(QString()); // sinon son onglet reviendrait
         QVERIFY(w.openFile(saved));
         Session* reopened = w.currentSession();
         QVERIFY(reopened != s);
@@ -8247,6 +8248,7 @@ private slots:
         QSettings().setValue(QStringLiteral("filter/gaussianRadius"), 7.0);
         const QString saved = dir.filePath(QStringLiteral("filtres.imagine"));
         QVERIFY(w.writeFile(canvas, saved));
+        s->markSaved(QString()); // sinon son onglet reviendrait
         QVERIFY(w.openFile(saved));
         Session* reopened = w.currentSession();
         QVERIFY(reopened != s);
@@ -8286,6 +8288,7 @@ private slots:
         const QImage clouds = s->render();
         const QString saved2 = dir.filePath(QStringLiteral("nuages.imagine"));
         QVERIFY(w.writeFile(canvas, saved2));
+        s->markSaved(QString());
         QVERIFY(w.openFile(saved2));
         Session* again = w.currentSession();
         again->setActiveLayer(layer);
@@ -8419,6 +8422,7 @@ private slots:
             // Relu : mêmes réglages, même image une fois recalculée
             const QString saved = dir.filePath(QStringLiteral("deformation.imagine"));
             QVERIFY(w.writeFile(canvas, saved));
+            s->markSaved(QString()); // sinon son onglet reviendrait
             QVERIFY(w.openFile(saved));
             Session* again = w.currentSession();
             QVERIFY(again != s);
@@ -8617,6 +8621,7 @@ private slots:
         QVERIFY(!img::writePsd(s->doc(), psdError, &notes).empty());
         QVERIFY(std::any_of(notes.begin(), notes.end(), [](const std::string& n) { return n.find("filtre dynamique") != std::string::npos; }));
         // Module présent : recalculé à l'identique
+        s->markSaved(QString()); // sinon son onglet reviendrait
         QVERIFY(w.openFile(saved));
         Session* again = w.currentSession();
         QVERIFY(again != s && again->doc().layer(0).smart->filters.at(0).fn);
@@ -8756,7 +8761,11 @@ private slots:
                 preview = s->render();
             });
             timer.start(10);
-            if (replace < 0) cmd("filter.render.tree")->trigger();
+            if (replace < 0) {
+                // Grisée sur un objet dynamique (PhotoCraft #32299) ; un filtre déjà posé garde ses réglages
+                cmd("filter.render.tree")->setEnabled(true);
+                cmd("filter.render.tree")->trigger();
+            }
             else w.editSmartFilter(layer, replace);
             return !preview.isNull() && preview == s->render();
         };
@@ -8895,8 +8904,13 @@ private slots:
                 run();
                 return seen;
             };
-            QVERIFY2(cmd(c.id)->isEnabled(), c.id);
-            const auto apply = [&] { cmd(c.id)->trigger(); };
+            // Arbre est grisée sur un objet dynamique (PhotoCraft #32299), mais ceux d'un document existant restent modifiables
+            const bool tree = QLatin1String(c.id) == QLatin1String("filter.render.tree");
+            QCOMPARE(cmd(c.id)->isEnabled(), !tree);
+            const auto apply = [&] {
+                if (tree) cmd(c.id)->setEnabled(true);
+                cmd(c.id)->trigger();
+            };
             const int layers = s->doc().layerCount(), states = s->history().index();
             QVERIFY(open(c.set, false, apply));
             QVERIFY(active().smart->filters.empty());
@@ -8920,6 +8934,7 @@ private slots:
             // Relu : mêmes réglages, même image une fois recalculée
             const QString saved = dir.filePath(QStringLiteral("filtre.imagine"));
             QVERIFY(w.writeFile(canvas, saved));
+            s->markSaved(QString()); // sinon son onglet reviendrait
             QVERIFY(w.openFile(saved));
             Session* again = w.currentSession();
             QVERIFY(again != s);
@@ -8976,7 +8991,7 @@ private slots:
             if (QLatin1String(c.id) == QLatin1String("filter.render.tree")) {
                 s->setActiveLayer(layer);
                 s->setEditingFilterMask(true);
-                QVERIFY(s->editingFilterMask() && cmd(c.id)->isEnabled());
+                QVERIFY(s->editingFilterMask() && !cmd(c.id)->isEnabled());
                 const img::Rgba8 trunk = active().pixelAt(100, 130);
                 QVERIFY(open([](QDialog*) {}, true, apply));
                 QCOMPARE(s->doc().layerCount(), layers);
