@@ -128,6 +128,8 @@ private slots:
             panel->playSteps({first, second});
             return std::array<int, 3>{c->session()->doc().width(), int(std::lround(c->session()->doc().resolution)), c->session()->doc().layerCount()};
         };
+        w.tools().perspective.width = {5, 1};
+        w.tools().perspective.resolution = 96; // les champs de l'utilisateur : la taille et la résolution de l'étape passent avant
         const auto direct = play(false, 0);
         QCOMPARE(direct[0], 80);
         QCOMPARE(direct[1], 144);
@@ -136,6 +138,25 @@ private slots:
         const auto stopped = play(true, Qt::Key_Escape);
         QCOMPARE(stopped[0], 100);
         QCOMPARE(stopped[2], direct[2] - 1); // la suite ne s'est pas jouée
+        // Enregistrée, l'étape garde le centre optique et la résolution qui ont servi
+        w.setTool(Tool::PerspectiveCrop);
+        CanvasWidget* c = w.newDocument(100, 80, true);
+        w.tools().perspective.clear();
+        w.tools().perspective.resolution = 200;
+        const auto before = panel->sets();
+        const auto restore = qScopeGuard([&] { panel->setSets(before); });
+        panel->setSets({{.name = "E", .actions = {{.name = "A"}}}});
+        panel->tree()->setCurrentItem(panel->tree()->topLevelItem(0)->child(0));
+        panel->startRecording();
+        c->playPerspectiveCrop(img::Quad{{{10, 10}, {90, 10}, {90, 70}, {10, 70}}}, {img::Quad::value_type{45, 35}});
+        c->commitCrop();
+        panel->stop();
+        const auto& steps = panel->sets()[0].actions[0].steps;
+        QCOMPARE(int(steps.size()), 1);
+        const auto made = img::atn::ops(steps[0].values);
+        QCOMPARE(int(made.size()), 1);
+        QCOMPARE(made[0].v[2], 200.);
+        QCOMPARE(QString::fromStdString(made[0].text), QStringLiteral("10;10;90;10;90;70;10;70;45;35"));
     }
 
     // Traitement par lots d'un .atn : lu, réécrit et joué ; un lot ne se relance pas lui-même (PhotoCraft #17198)
@@ -153,6 +174,9 @@ private slots:
         const auto read = throughAtn(step);
         QVERIFY(read);
         QCOMPARE(QString::fromStdString(read->command), QStringLiteral("file.automate.batch"));
+        // Les étapes d'une version publiée (0.46) gardent leur numéro
+        const auto kept = img::atn::op({"x:op=104;0;0;0;0;0;0|a"});
+        QVERIFY(kept && kept->kind == img::atn::Op::Kind::SelectAndMask);
         const auto o = img::atn::op(read->values);
         QVERIFY(o && img::atn::batch(*o) == b);
 
@@ -301,6 +325,7 @@ private slots:
         const auto dng = bayerDng();
         const QByteArray bytes(reinterpret_cast<const char*>(dng.data()), qsizetype(dng.size()));
         QStringList paths;
+        const QString captures = qEnvironmentVariable("IMAGINE_CAPTURES");
         for (const char* n : {"a.nef", "b.nef", "c.dng"}) {
             paths << dir.filePath(QLatin1String(n));
             QVERIFY(put(paths.back(), bytes));
@@ -343,6 +368,28 @@ private slots:
             dlg.filterBy(3, -1);
             QCOMPARE(dlg.findChild<QListWidget*>("rawFilmstrip")->item(1)->isHidden(), true);
             dlg.filterBy(0, -1);
+            if (!captures.isEmpty()) {
+                dlg.resize(1280, 800);
+                dlg.show();
+                dlg.select({0, 1});
+                dlg.setLabel(3);
+                dlg.setRejected(true);
+                dlg.setTrash(true);
+                QTRY_VERIFY(!dlg.shots()[2].picture.isNull() && !dlg.shots()[2].dirty && !dlg.shots()[0].dirty);
+                QTest::qWait(300);
+                dlg.grab().save(captures + "/raw-serie.png");
+                dlg.setLabel(3);
+                dlg.setRejected(false);
+                dlg.setTrash(false);
+                dlg.select({});
+                dlg.setLabel(2);
+                RawGroupsDialog groups(&dlg, false, dlg.editor()->settings(), {});
+                groups.show();
+                groups.grab().save(captures + "/raw-synchroniser.png");
+                RawSaveDialog save(&dlg, {}, paths[0], {}, 3);
+                save.show();
+                save.grab().save(captures + "/raw-enregistrer.png");
+            }
             dlg.select({2});
             QTimer::singleShot(0, &dlg, [] { // le DNG retouché n'est pas écrit
                 if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) box->buttons().front()->click();
