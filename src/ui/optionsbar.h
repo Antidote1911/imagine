@@ -51,6 +51,7 @@ public:
     void setRuler(const QStringList& values);
     bool rulerUsesScale() const;
     void refresh();
+    void setRulerUnit(int unit); // X et Y de la transformation s'y montrent
     void lend(std::optional<Tool> shown); // montre la page d'un autre outil le temps d'une boîte ; vide : celle de l'outil en main
     void showShiftAdds(bool on); // Maj tenue sur l'image : Ajouter paraît choisi
     // Touche de mode de fusion de l'outil actif, dans son propre menu : un pas (1 ou -1), ou 0 et ce mode
@@ -453,6 +454,8 @@ private:
     QButtonGroup* referenceAnchors_ = nullptr;
     QToolButton* transformRelative_ = nullptr;
     QDoubleSpinBox *transformX_ = nullptr, *transformY_ = nullptr, *transformW_ = nullptr, *transformH_ = nullptr;
+    int transformSizeUnit_ = 6; // L et H de la transformation (Preferences::unitNames)
+    void showTransformUnits();
     QDoubleSpinBox *transformAngle_ = nullptr, *transformSkewX_ = nullptr, *transformSkewY_ = nullptr;
     QToolButton* transformLink_ = nullptr;
     QComboBox* transformMethod_ = nullptr;

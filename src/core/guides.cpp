@@ -3,6 +3,7 @@
 #include "document.h"
 #include "translate.h"
 
+#include <algorithm>
 #include <cmath>
 
 namespace img {
@@ -64,6 +65,26 @@ std::optional<std::vector<Guide>> layoutGuides(const GuideLayout& l, Rect target
     }
     std::vector<Guide> out = l.clear ? std::vector<Guide>{} : existing;
     for (const Guide& g : added) pushUnique(out, g.vertical, g.position);
+    return out;
+}
+
+std::optional<std::vector<Guide>> layoutGuidesOn(const GuideLayout& l, const std::vector<Rect>& boards, const std::vector<Guide>& existing, std::string& error)
+{
+    std::vector<Guide> out = existing;
+    if (l.clear)
+        std::erase_if(out, [&](const Guide& g) {
+            return std::ranges::any_of(boards, [&](const Rect& r) {
+                const int from = g.vertical ? r.x : r.y, size = g.vertical ? r.w : r.h;
+                return g.position >= from && g.position <= from + size;
+            });
+        });
+    GuideLayout each = l;
+    each.clear = false;
+    for (const Rect& r : boards) {
+        auto next = layoutGuides(each, r, out, error);
+        if (!next) return std::nullopt;
+        out = std::move(*next);
+    }
     return out;
 }
 

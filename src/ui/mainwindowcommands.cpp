@@ -519,7 +519,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
         {QStringLiteral("view.newGuide"), {[this] {
              Session* s = idleSession();
              if (!s) return;
-             if (const auto g = askNewGuide(this, prefs_.guideColor, GuidePage{double(s->doc().width()), double(s->doc().height()), s->doc().resolution})) {
+             if (const auto g = askNewGuide(this, prefs_.guideColor, GuidePage{double(s->doc().width()), double(s->doc().height()), s->doc().resolution, prefs_.rulerUnit})) {
                  const bool visible = guidesVisible();
                  s->addGuide(*g, tr("Nouveau repère"));
                  if (visible) revealGuides({*g}); // tous masqués, ils le restent
@@ -530,16 +530,27 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
              if (!s) return;
              const std::vector<img::Guide> before = s->doc().guides;
              std::string why;
-             const auto layout = askGuideLayout(this, [s, &before, &why](const std::optional<img::GuideLayout>& l) {
+             // Les plans de travail choisis, eux-mêmes ou par un de leurs calques
+             std::vector<img::Rect> boards;
+             std::vector<int> seen;
+             for (const int i : s->doc().selectedLayers())
+                 if (const int b = img::artboardOf(s->doc(), i); b >= 0 && !std::ranges::count(seen, b)) {
+                     seen.push_back(b);
+                     boards.push_back(s->doc().layer(b).artboard->rect);
+                 }
+             const auto laid = [s, &before, &why, &boards](const img::GuideLayout& l) {
+                 return l.artboards && !boards.empty() ? img::layoutGuidesOn(l, boards, before, why) : img::layoutGuides(l, s->doc().bounds(), before, why);
+             };
+             const auto layout = askGuideLayout(this, [s, &before, &laid](const std::optional<img::GuideLayout>& l) {
                  // Aperçu : les repères de la disposition, sans état d'historique
                  std::vector<img::Guide> shown = before;
                  if (l)
-                     if (auto next = img::layoutGuides(*l, s->doc().bounds(), before, why)) shown = std::move(*next);
+                     if (auto next = laid(*l)) shown = std::move(*next);
                  s->setGuides(std::move(shown), QString());
-             }, GuidePage{double(s->doc().width()), double(s->doc().height()), s->doc().resolution});
+             }, GuidePage{double(s->doc().width()), double(s->doc().height()), s->doc().resolution, prefs_.rulerUnit, boards.empty() ? 0.0 : boards[0].w, boards.empty() ? 0.0 : boards[0].h});
              s->setGuides(before, QString());
              if (!layout) return;
-             if (auto next = img::layoutGuides(*layout, s->doc().bounds(), before, why)) {
+             if (auto next = laid(*layout)) {
                  // Elle reste visible comme son aperçu, même repères masqués
                  const std::vector<img::Guide> placed(next->begin() + std::ptrdiff_t(layout->clear ? 0 : std::min(before.size(), next->size())), next->end());
                  s->setGuides(std::move(*next), tr("Nouvelle disposition de repères"));
@@ -588,7 +599,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
              std::vector<img::Guide> guides = c->session()->doc().guides, chosen;
              for (const int i : c->selectedGuides()) chosen.push_back(guides[static_cast<size_t>(i)]);
              const img::Document& d = c->session()->doc();
-             const auto edit = askEditGuides(this, chosen, prefs_.guideColor, GuidePage{double(d.width()), double(d.height()), d.resolution});
+             const auto edit = askEditGuides(this, chosen, prefs_.guideColor, GuidePage{double(d.width()), double(d.height()), d.resolution, prefs_.rulerUnit});
              if (!edit) return;
              chosen.clear();
              for (const int i : c->selectedGuides()) {

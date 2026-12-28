@@ -1,0 +1,180 @@
+#include "common.h"
+
+// Règles reprises de PhotoCraft : boîte de transformation aimantée, unités des repères et de la barre de transformation,
+// barre d'espace pendant un tracé, touches de page, sélections sans modification, tracés glissés sur les boutons
+class UiTest406ObjetsB : public UiTests {
+    Q_OBJECT
+
+    static bool shown(MainWindow& w)
+    {
+        w.show();
+        return QTest::qWaitForWindowExposed(&w);
+    }
+    static void send(CanvasWidget* c, QEvent::Type type, QPointF doc, Qt::KeyboardModifiers mods = Qt::NoModifier)
+    {
+        const QPointF p = c->fromDoc(doc);
+        QMouseEvent e(type, p, c->mapToGlobal(p), type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton, type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton, mods);
+        QApplication::sendEvent(c, &e);
+    }
+    static void guides(Session* s, std::vector<double> across, std::vector<double> down = {})
+    {
+        std::vector<img::Guide> all;
+        for (const double x : across) all.push_back({.vertical = true, .position = x});
+        for (const double y : down) all.push_back({.vertical = false, .position = y});
+        s->setGuides(std::move(all), QStringLiteral("Repères"));
+    }
+
+private slots:
+    // Les repères se règlent dans l'unité des règles, et une disposition va aussi sur les plans de travail choisis
+    void guideLayoutUnitsAndBoards()
+    {
+        const auto forget = qScopeGuard([] { QSettings().remove(QStringLiteral("dialogs/guideLayout")); });
+        QSettings().remove(QStringLiteral("dialogs/guideLayout"));
+        MainWindow w;
+        const auto unit = qScopeGuard([&w] { w.setRulerUnit(0); });
+        Session* s = w.newDocument(400, 200, true)->session();
+        s->doc().resolution = 254;
+        w.setRulerUnit(2); // centimètres
+        const auto open = [&](const QString& command, const std::function<void(QDialog*)>& act) {
+            QTimer::singleShot(0, &w, [act] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                const auto close = qScopeGuard([dlg] { dlg->accept(); });
+                act(dlg);
+            });
+            w.command(command)->trigger();
+        };
+        const auto field = [](QDialog* dlg, const char* name) { return dlg->findChild<QDoubleSpinBox*>(QLatin1String(name)); };
+        const auto type = [&](QDialog* dlg, const char* name, const QString& text) {
+            field(dlg, name)->findChild<QLineEdit*>()->setText(text);
+            field(dlg, name)->interpretText();
+            return field(dlg, name)->value();
+        };
+        open(QStringLiteral("view.newGuide"), [&](QDialog* dlg) {
+            QCOMPARE(field(dlg, "guidePosition")->suffix(), QStringLiteral(" cm"));
+            QCOMPARE(type(dlg, "guidePosition", QStringLiteral("0.5")), 50.0);
+            QCOMPARE(type(dlg, "guidePosition", QStringLiteral("30px")), 30.0);
+            QCOMPARE(QLocale().toDouble(field(dlg, "guidePosition")->cleanText()), 0.3);
+            QCOMPARE(type(dlg, "guidePosition", QStringLiteral("50%")), 200.0);
+        });
+        QCOMPARE(s->doc().guides.at(0).position, 200.0);
+        w.setRulerUnit(6);
+        open(QStringLiteral("view.newGuide"), [&](QDialog* dlg) {
+            QCOMPARE(type(dlg, "guidePosition", QStringLiteral("25")), 100.0);
+        });
+        w.setRulerUnit(0);
+        s->setGuides({}, QStringLiteral("Effacer"));
+        open(QStringLiteral("view.newGuideLayout"), [&](QDialog* dlg) { QVERIFY(!dlg->findChild<QComboBox*>(QStringLiteral("guideTarget"))->isEnabled()); });
+        QSettings().remove(QStringLiteral("dialogs/guideLayout"));
+        const int a = s->makeArtboard(QRect(0, 0, 100, 100), QStringLiteral("A"), {});
+        const uint64_t first = s->doc().layer(a).uid;
+        s->makeArtboard(QRect(200, 0, 100, 60), QStringLiteral("B"), {});
+        s->setGuides({{.vertical = true, .position = 50}, {.vertical = true, .position = 150}}, QStringLiteral("Repères"));
+        for (int i = 0; i < s->doc().layerCount(); ++i)
+            if (s->doc().layer(i).uid == first) s->doc().setLayerSelected(i, true);
+        open(QStringLiteral("view.newGuideLayout"), [&](QDialog* dlg) {
+            auto* target = dlg->findChild<QComboBox*>(QStringLiteral("guideTarget"));
+            QVERIFY(target->isEnabled());
+            target->setCurrentIndex(1);
+            dlg->findChild<QSpinBox*>(QStringLiteral("columnsCount"))->setValue(2);
+            type(dlg, "columnsGutter", QStringLiteral("20"));
+            dlg->findChild<QCheckBox*>(QStringLiteral("clearExisting"))->setChecked(true);
+        });
+        std::vector<double> at;
+        for (const img::Guide& g : s->doc().guides) at.push_back(g.position);
+        std::ranges::sort(at);
+        QCOMPARE(at, (std::vector<double>{0, 40, 60, 100, 150, 200, 240, 260, 300})); // 50 était sur A ; 150, entre les deux, reste
+    }
+
+    // Rectangle de sélection en Taille fixe : L et H prennent une longueur avec son unité (PhotoCraft #7910)
+    void fixedMarqueeTakesUnits()
+    {
+        MainWindow w;
+        QVERIFY(shown(w));
+        CanvasWidget* c = w.newDocument(400, 400, true);
+        c->session()->doc().resolution = 100;
+        w.setTool(Tool::RectMarquee);
+        RectStyle& style = w.tools().selectionTools[Tool::RectMarquee].style;
+        const RectStyle before = style;
+        const auto back = qScopeGuard([&] { style = before; });
+        style = {};
+        style.kind = RectStyle::FixedSize;
+        emit c->viewChanged();
+        w.setTool(Tool::Move);
+        w.setTool(Tool::RectMarquee);
+        auto* across = w.findChild<QDoubleSpinBox*>(QStringLiteral("marqueeStyleWidth"));
+        QVERIFY(across && across->isEnabled());
+        const auto type = [&](const QString& text) {
+            auto* edit = across->findChild<QLineEdit*>();
+            across->setFocus();
+            edit->selectAll();
+            QTest::keyClicks(edit, text);
+            QTest::keyClick(edit, Qt::Key_Return);
+            return style.sizeW;
+        };
+        QCOMPARE(type(QStringLiteral("2 in")), 200.0);
+        QCOMPARE(type(QStringLiteral("80")), 80.0);
+        QCOMPARE(type(QStringLiteral("25.4mm")), 100.0);
+        QCOMPARE(across->suffix(), QStringLiteral(" px"));
+    }
+
+    // Clic droit sur L ou H : l'unité des deux champs ; X et Y suivent celle des règles
+    void transformSizeUnits()
+    {
+        const auto forget = qScopeGuard([] { QSettings().remove(QStringLiteral("transform/sizeUnit")); });
+        QSettings().remove(QStringLiteral("transform/sizeUnit"));
+        MainWindow w;
+        const auto unit = qScopeGuard([&w] { w.setRulerUnit(0); });
+        QVERIFY(shown(w));
+        CanvasWidget* c = w.newDocument(400, 400, true);
+        Session* s = c->session();
+        s->doc().resolution = 254;
+        s->addLayer();
+        s->doc().activeLayer()->pixels.fillRect({50, 50, 100, 50}, {255, 0, 0, 255});
+        s->notifyPixels(QRect(0, 0, 400, 400));
+        QVERIFY(c->beginTransform());
+        w.tools().transform.link = false;
+        emit c->transformChanged();
+        auto* across = w.findChild<QDoubleSpinBox*>(QStringLiteral("transformWidth"));
+        auto* down = w.findChild<QDoubleSpinBox*>(QStringLiteral("transformHeight"));
+        QCOMPARE(across->suffix(), QStringLiteral(" %"));
+        const auto choose = [&](QWidget* f, int which) {
+            emit f->customContextMenuRequested(QPoint(2, 2));
+            const auto menus = w.findChildren<QMenu*>(QStringLiteral("transformSizeUnits"));
+            QVERIFY(!menus.isEmpty());
+            QCOMPARE(menus.last()->actions().size(), 7);
+            menus.last()->actions().at(which)->trigger();
+            menus.last()->close();
+            QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        };
+        choose(across, 3); // millimètres
+        QCOMPARE(across->suffix(), QStringLiteral(" mm"));
+        QCOMPARE(down->suffix(), QStringLiteral(" mm"));
+        QCOMPARE(QLocale().toDouble(across->cleanText()), 10.0);
+        QCOMPARE(QLocale().toDouble(down->cleanText()), 5.0);
+        const auto type = [&](QDoubleSpinBox* f, const QString& text) {
+            auto* edit = f->findChild<QLineEdit*>();
+            f->setFocus();
+            edit->selectAll();
+            QTest::keyClicks(edit, text);
+            QTest::keyClick(edit, Qt::Key_Return);
+        };
+        type(across, QStringLiteral("20"));
+        QVERIFY(std::abs(w.tools().transform.scaleX - 2) < 1e-6 && std::abs(w.tools().transform.scaleY - 1) < 1e-6);
+        type(down, QStringLiteral("50%"));
+        QVERIFY(std::abs(w.tools().transform.scaleY - 0.5) < 1e-6);
+        choose(down, 6);
+        QCOMPARE(QLocale().toDouble(across->cleanText()), 200.0);
+        QCOMPARE(QLocale().toDouble(down->cleanText()), 50.0);
+        auto* x = w.findChild<QDoubleSpinBox*>(QStringLiteral("transformX"));
+        const double place = x->value();
+        w.setRulerUnit(2);
+        QCOMPARE(x->suffix(), QStringLiteral(" cm"));
+        QCOMPARE(QLocale().toDouble(x->cleanText()), std::round(place) / 100);
+        c->cancelTransform();
+    }
+};
+
+static const UiTestsIn<UiTest406ObjetsB> registered;
+
+#include "test_406_objetsb.moc"

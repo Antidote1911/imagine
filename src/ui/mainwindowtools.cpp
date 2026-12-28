@@ -476,6 +476,7 @@ bool MainWindow::selectionEdgesShown(const Session* s) const
 void MainWindow::applyExtras()
 {
     updateShowAllNone();
+    optionsBar_->setRulerUnit(prefs_.rulerUnit);
     if (propertiesPanel_) {
         propertiesPanel_->setRulerUnit(prefs_.rulerUnit);
         propertiesPanel_->interpolation = prefs_.interpolation();

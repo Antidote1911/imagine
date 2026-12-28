@@ -19,13 +19,22 @@ public:
     std::function<double()> side;       // champ en % : les pixels de 100 %
     std::function<double()> whole;      // champ en pixels : ceux de 100 %, quand un pourcentage tapé y est permis
     bool trimmed = false;               // sans les zéros de la fin
+    // Champ en pixels : l'unité montrée (Preferences::unitPixels ; 6 : % de whole). La valeur reste en pixels
+    void setUnit(int unit)
+    {
+        unit_ = std::clamp(unit, 0, 6);
+        setSuffix(unit_ == 6 ? QStringLiteral(" %") : CropSettings::unitSuffix(unit_));
+        setSingleStep(side ? 1 : per() * (unit_ == 1 ? 0.1 : 1));
+    }
+    int unit() const { return unit_; }
+    void showDecimals(int decimals) { shown_ = decimals; }
 
     explicit UnitSpin(int decimals) : shown_(decimals) { setDecimals(6); }
     QString textFromValue(double v) const override
     {
         QLocale numbers = locale();
         numbers.setNumberOptions(QLocale::OmitGroupSeparator);
-        QString text = numbers.toString(v, 'f', shown_);
+        QString text = numbers.toString(v / per(), 'f', unit_ ? std::max(shown_, Preferences::unitDecimals(unit_)) : shown_);
         while (trimmed && text.contains(numbers.decimalPoint()) && (text.endsWith(QLatin1Char('0')) || text.endsWith(numbers.decimalPoint()))) text.chop(1);
         return text;
     }
@@ -41,11 +50,17 @@ protected:
     {
         if (number(text) == textFromValue(value())) return value(); // l'arrondi laissé tel quel ne change rien
         const auto v = length(text);
-        return v ? std::clamp(*v, minimum(), maximum()) : QDoubleSpinBox::valueFromText(text);
+        return std::clamp(v ? *v : QDoubleSpinBox::valueFromText(text) * per(), minimum(), maximum());
     }
 
 private:
-    int shown_;
+    int shown_, unit_ = 0;
+    double per() const // les pixels d'une unité montrée
+    {
+        if (side || !unit_) return 1;
+        const double px = Preferences::unitPixels(unit_, whole ? whole() : 0, std::max(1.0, resolution ? resolution() : 72.0));
+        return std::abs(px) > 1e-9 ? px : 1;
+    }
     QString number(const QString& text) const // sans l'unité du champ, que la sélection laisse derrière ce qui est tapé
     {
         const QString t = text.trimmed(), own = suffix().trimmed();

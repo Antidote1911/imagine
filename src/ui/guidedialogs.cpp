@@ -22,7 +22,8 @@
 
 namespace {
 
-// Des pixels ; une longueur se tape aussi avec son unité, ou en % de ce côté de l'image (PhotoCraft #6082, #8719)
+// Des pixels, montrés dans l'unité des règles ; une longueur se tape aussi avec son unité, ou en % de ce côté de l'image
+// (PhotoCraft #6082, #8719)
 QDoubleSpinBox* pixels(double value, const char* name, const GuidePage& page, bool across)
 {
     auto* s = new UnitSpin(2);
@@ -31,7 +32,7 @@ QDoubleSpinBox* pixels(double value, const char* name, const GuidePage& page, bo
     s->whole = [full = across ? page.width : page.height] { return full; };
     s->setObjectName(QLatin1String(name));
     s->setRange(-30000, 30000);
-    s->setSuffix(QObject::tr(" px"));
+    s->setUnit(page.unit);
     s->setValue(value);
     return s;
 }
@@ -113,7 +114,14 @@ std::optional<img::Guide> askNewGuide(QWidget* parent, const QColor& preferenceC
     auto* form = new QFormLayout;
     // Le pourcentage suit l'orientation choisie au moment de la frappe
     QDoubleSpinBox* position = pixels(0, "guidePosition", page, true);
-    static_cast<UnitSpin*>(position)->whole = [vertical, page] { return vertical->isChecked() ? page.width : page.height; };
+    auto* placed = static_cast<UnitSpin*>(position);
+    placed->whole = [vertical, page] { return vertical->isChecked() ? page.width : page.height; };
+    QObject::connect(vertical, &QRadioButton::toggled, placed, [placed, page] { // en %, la même part de l'autre côté
+        if (page.unit != 6) return;
+        const double part = placed->value() / (placed->whole() == page.width ? page.height : page.width);
+        placed->setUnit(6);
+        placed->setValue(part * placed->whole());
+    });
     form->addRow(QObject::tr("Position :"), position);
     ColorChoice color = colorChoice(&dialog, std::nullopt);
     wireCustom(&dialog, color.combo, color.color, preferenceColor);
@@ -140,10 +148,21 @@ std::optional<img::GuideLayout> askGuideLayout(QWidget* parent, const std::funct
     presetRow->addRow(QObject::tr("Paramètre prédéfini :"), preset);
     auto* target = new QComboBox;
     target->addItems({QObject::tr("Zone de travail"), QObject::tr("Plans de travail sélectionnés")});
-    target->setEnabled(false); // pas de plans de travail : toujours la zone de travail
+    target->setObjectName(QStringLiteral("guideTarget"));
+    target->setEnabled(page.boardWidth > 0); // aucun plan de travail choisi : toujours la zone de travail
     presetRow->addRow(QObject::tr("Cible :"), target);
     root->addLayout(presetRow);
 
+    // Un pourcentage se compte sur la cible choisie
+    const auto length = [&](double value, bool across) {
+        auto* s = static_cast<UnitSpin*>(pixels(value, "", page, across));
+        s->whole = [target, page, across] {
+            const bool board = target->currentIndex() == 1;
+            return across ? (board ? page.boardWidth : page.width) : board ? page.boardHeight : page.height;
+        };
+        s->setRange(0, 30000);
+        return s;
+    };
     // Colonnes et Lignes : Nombre, Largeur (Hauteur), Gouttière ; chaque groupe s'active par sa case
     const auto block = [&](const QString& title, const QString& sizeLabel, const char* prefix) {
         auto* box = new QGroupBox(title);
@@ -156,12 +175,10 @@ std::optional<img::GuideLayout> askGuideLayout(QWidget* parent, const std::funct
         count->setRange(1, 1000);
         count->setValue(8);
         const bool across = QLatin1String(prefix) == QLatin1String("columns");
-        QDoubleSpinBox* size = pixels(0, "", page, across);
+        QDoubleSpinBox* size = length(0, across);
         size->setObjectName(QLatin1String(prefix) + QStringLiteral("Size"));
-        size->setRange(0, 30000);
         size->setSpecialValueText(QObject::tr("(automatique)"));
-        QDoubleSpinBox* gutter = pixels(across ? 20 : 0, "", page, across);
-        gutter->setRange(0, 30000);
+        QDoubleSpinBox* gutter = length(across ? 20 : 0, across);
         gutter->setObjectName(QLatin1String(prefix) + QStringLiteral("Gutter"));
         f->addRow(QObject::tr("Nombre"), count);
         f->addRow(sizeLabel, size);
@@ -182,8 +199,7 @@ std::optional<img::GuideLayout> askGuideLayout(QWidget* parent, const std::funct
     QDoubleSpinBox* margins[4];
     const char* names[4] = {QT_TRANSLATE_NOOP("Guides", "Haut"), QT_TRANSLATE_NOOP("Guides", "Gauche"), QT_TRANSLATE_NOOP("Guides", "Bas"), QT_TRANSLATE_NOOP("Guides", "Droite")};
     for (int i = 0; i < 4; ++i) {
-        margins[i] = pixels(0, "", page, i % 2 == 1);
-        margins[i]->setRange(0, 30000);
+        margins[i] = length(0, i % 2 == 1);
         margins[i]->setObjectName(QStringLiteral("margin%1").arg(i));
         mg->addWidget(new QLabel(QCoreApplication::translate("Guides", names[i])), 0, i);
         mg->addWidget(margins[i], 1, i);
@@ -220,13 +236,15 @@ std::optional<img::GuideLayout> askGuideLayout(QWidget* parent, const std::funct
         }
         l.center = center->isChecked();
         l.clear = clear->isChecked();
+        l.artboards = target->currentIndex() == 1;
         return l;
     };
     // La disposition validée en dernier revient à l'ouverture, avec son paramètre prédéfini (PhotoCraft 4fd852cdde)
     const QString key = QStringLiteral("dialogs/guideLayout");
     const std::array<QDoubleSpinBox*, 8> lengths{colWidth, colGutter, rowHeight, rowGutter, margins[0], margins[1], margins[2], margins[3]};
     const std::array<QGroupBox*, 3> groups{colBox, rowBox, marginBox};
-    if (const QStringList v = QSettings().value(key).toStringList(); v.size() == 16) {
+    if (const QStringList v = QSettings().value(key).toStringList(); v.size() == 16 || v.size() == 17) {
+        if (v.size() == 17 && target->isEnabled()) target->setCurrentIndex(v[16].toInt() != 0);
         colCount->setValue(v[0].toInt());
         rowCount->setValue(v[1].toInt());
         for (size_t i = 0; i < 8; ++i) lengths[i]->setValue(v[qsizetype(i) + 2].toDouble());
@@ -265,6 +283,21 @@ std::optional<img::GuideLayout> askGuideLayout(QWidget* parent, const std::funct
     for (QSpinBox* s : {colCount, rowCount}) QObject::connect(s, &QSpinBox::valueChanged, &dialog, update);
     for (QDoubleSpinBox* s : {colWidth, colGutter, rowHeight, rowGutter, margins[0], margins[1], margins[2], margins[3]})
         QObject::connect(s, &QDoubleSpinBox::valueChanged, &dialog, update);
+    QObject::connect(target, &QComboBox::currentIndexChanged, &dialog, [&] {
+        // En %, les champs gardent leur part de la cible
+        if (page.unit == 6) {
+            applying = true;
+            const bool board = target->currentIndex() == 1;
+            for (size_t i = 0; i < lengths.size(); ++i) {
+                const bool across = i < 2 || i == 5 || i == 7;
+                const double all = across ? page.width : page.height, part = across ? page.boardWidth : page.boardHeight;
+                lengths[i]->setValue(lengths[i]->value() * (board ? part / all : all / part));
+                static_cast<UnitSpin*>(lengths[i])->setUnit(6);
+            }
+            applying = false;
+        }
+        update();
+    });
     for (QCheckBox* c : {center, clear, showPreview}) QObject::connect(c, &QCheckBox::toggled, &dialog, update);
     update();
     const bool ok = dialog.exec() == QDialog::Accepted;
@@ -274,6 +307,7 @@ std::optional<img::GuideLayout> askGuideLayout(QWidget* parent, const std::funct
     for (const QDoubleSpinBox* s : lengths) kept << QString::number(s->value());
     for (const QGroupBox* b : groups) kept << QString::number(int(b->isChecked()));
     kept << QString::number(int(center->isChecked())) << QString::number(int(clear->isChecked())) << QString::number(preset->currentIndex());
+    kept << QString::number(target->currentIndex());
     QSettings().setValue(key, kept);
     return read();
 }

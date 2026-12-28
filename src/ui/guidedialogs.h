@@ -15,6 +15,8 @@ class QWidget;
 // Le document dont les repères se mesurent
 struct GuidePage {
     double width = 1, height = 1, dpi = 72;
+    int unit = 0;                    // celle des règles, où les champs s'affichent
+    double boardWidth = 0, boardHeight = 0; // le premier plan de travail choisi ; 0 : aucun
 };
 
 // Nouveau repère… : orientation, position (pixels), couleur (Personnalisée : la couleur des préférences)

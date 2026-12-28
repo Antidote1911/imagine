@@ -29379,6 +29379,44 @@ static void testGuides()
     // Colonnes trop larges : refus
     l.width = 50;
     CHECK(!layoutGuides(l, {0, 0, 100, 60}, {}, why) && !why.empty());
+    // Sur deux plans de travail : chacun la sienne ; « Effacer » n'y retire que les repères qui y passent
+    l = {};
+    l.columns = 1;
+    l.clear = true;
+    const auto boards = layoutGuidesOn(l, {{0, 0, 50, 60}, {100, 0, 40, 60}}, {{true, 20}, {true, 75}, {false, 80}}, why);
+    CHECK(boards && boards->size() == 6);
+    xs.clear();
+    for (const Guide& g : *boards)
+        if (g.vertical) xs.push_back(g.position);
+    std::sort(xs.begin(), xs.end());
+    CHECK((xs == std::vector<double>{0, 50, 75, 100, 140}));
+}
+
+static void testSelectionOnlySteps()
+{
+    // Une sélection seule ne modifie pas le document (PhotoCraft #6865)
+    img::Document d(300, 20);
+    d.layer(d.addLayer("A")).pixels.fillRect({0, 0, 10, 10}, {255, 0, 0, 255});
+    History h;
+    h.reset(d, "Ouvrir", "Ouvrir");
+    CHECK(h.onlySelectionChanged(d));
+    d.setSelection(img::Mask::rect(300, 20, {2, 2, 5, 5}));
+    CHECK(h.onlySelectionChanged(d));
+    const img::Document before = d;
+    d.layer(0).pixels.fillRect({400, 0, 5, 5}, {255, 0, 0, 255}); // hors de la zone de travail
+    CHECK(!h.onlySelectionChanged(d) && !sameButSelection(before, d));
+    d = before;
+    d.guides.push_back({true, 5});
+    CHECK(!h.onlySelectionChanged(d));
+    d = before;
+    d.notes.push_back({.text = "note"});
+    CHECK(!h.onlySelectionChanged(d));
+    d = before;
+    d.layer(0).name = "B";
+    CHECK(!h.onlySelectionChanged(d));
+    d = before;
+    d.resolution = 300;
+    CHECK(!h.onlySelectionChanged(d));
 }
 
 static void testHistoryAmend()

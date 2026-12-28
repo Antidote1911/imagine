@@ -3513,16 +3513,41 @@ QWidget* OptionsBar::transformPage()
     });
     transformY_ = boxField(tr("Y :"), tr(" px"), big, 2, 76);
     UnitSpin* across = boxField(tr("L :"), QStringLiteral(" %"), 100000, 1, 68);
-    across->side = [this] { return tools_->transform.box.width(); };
     transformW_ = across;
     transformW_->setObjectName(QStringLiteral("transformWidth"));
     transformLink_ = iconButton("link", tr("Conserver les proportions"), true);
     transformLink_->setCheckable(true);
     l->addWidget(transformLink_);
     UnitSpin* down = boxField(tr("H :"), QStringLiteral(" %"), 100000, 1, 68);
-    down->side = [this] { return tools_->transform.box.height(); };
     transformH_ = down;
     transformH_->setObjectName(QStringLiteral("transformHeight"));
+    transformX_->setObjectName(QStringLiteral("transformX"));
+    transformY_->setObjectName(QStringLiteral("transformY"));
+    static_cast<UnitSpin*>(transformX_)->whole = [this] { return double(documentSize_.width()); };
+    static_cast<UnitSpin*>(transformY_)->whole = [this] { return double(documentSize_.height()); };
+    // Clic droit : l'unité des deux champs, gardée d'une session à l'autre (PhotoCraft)
+    transformSizeUnit_ = std::clamp(QSettings().value(QStringLiteral("transform/sizeUnit"), 6).toInt(), 0, 6);
+    showTransformUnits();
+    for (QDoubleSpinBox* f : {transformW_, transformH_}) {
+        f->setContextMenuPolicy(Qt::CustomContextMenu);
+        connect(f, &QWidget::customContextMenuRequested, this, [this, f](QPoint at) {
+            auto* menu = new QMenu(this);
+            menu->setObjectName(QStringLiteral("transformSizeUnits"));
+            menu->setAttribute(Qt::WA_DeleteOnClose);
+            for (int unit = 0; unit < 7; ++unit) {
+                QAction* a = menu->addAction(Preferences::unitNames().at(unit));
+                a->setCheckable(true);
+                a->setChecked(unit == transformSizeUnit_);
+                connect(a, &QAction::triggered, this, [this, unit] {
+                    transformSizeUnit_ = unit;
+                    QSettings().setValue(QStringLiteral("transform/sizeUnit"), unit);
+                    showTransformUnits();
+                    refresh();
+                });
+            }
+            menu->popup(f->mapToGlobal(at));
+        });
+    }
     const int freeFrom = l->count();
     l->addWidget(new QLabel(QStringLiteral("∠")));
     transformAngle_ = field(QString(), QStringLiteral(" °"), -180, 180, 1, 62);
@@ -3615,7 +3640,8 @@ QWidget* OptionsBar::transformPage()
     }));
     const auto scale = [this](bool horizontal) {
         return [this, horizontal](TransformState& t, double v) {
-            double s = v / 100;
+            const double side = horizontal ? t.box.width() : t.box.height();
+            double s = transformSizeUnit_ == 6 ? v / 100 : side > 0 ? v / side : 1; // une longueur est en pixels
             if (std::fabs(s) < 1e-3) s = s < 0 ? -1e-3 : 1e-3;
             t.resize(horizontal, s, transformLink_->isChecked());
         };
@@ -6076,6 +6102,27 @@ bool OptionsBar::updateDocumentUnits()
     return true;
 }
 
+void OptionsBar::setRulerUnit(int unit)
+{
+    const QSignalBlocker x(transformX_), y(transformY_);
+    for (QDoubleSpinBox* f : {transformX_, transformY_}) static_cast<UnitSpin*>(f)->setUnit(unit);
+}
+
+// L et H de la transformation : en % de la boîte, ou sa taille dans l'unité choisie
+void OptionsBar::showTransformUnits()
+{
+    const QSignalBlocker w(transformW_), h(transformH_);
+    for (const bool across : {true, false}) {
+        auto* f = static_cast<UnitSpin*>(across ? transformW_ : transformH_);
+        const std::function<double()> size = [this, across] { return across ? tools_->transform.box.width() : tools_->transform.box.height(); };
+        const bool percent = transformSizeUnit_ == 6;
+        f->side = percent ? size : std::function<double()>();
+        f->whole = percent ? std::function<double()>() : size;
+        f->setUnit(transformSizeUnit_);
+        f->setFixedWidth(percent ? 68 : 84);
+    }
+}
+
 void OptionsBar::setDocumentTarget(Session* session)
 {
     // Un document qui devient actif et n'a pas le mode du Dégradé classique le remet à Normal, pour de bon (PhotoCraft #17543)
@@ -6264,14 +6311,22 @@ void OptionsBar::styleControls(QHBoxLayout* l, const char* name, std::function<R
     kind->setObjectName(QLatin1String(name) + QStringLiteral("Style"));
     kind->addItems({tr("Normal"), tr("Proportions fixes"), tr("Taille fixe")});
     l->addWidget(kind);
-    auto* width = new QDoubleSpinBox;
-    auto* height = new QDoubleSpinBox;
+    auto* width = new UnitSpin(3);
+    auto* height = new UnitSpin(3);
     width->setObjectName(QLatin1String(name) + QStringLiteral("StyleWidth"));
     height->setObjectName(QLatin1String(name) + QStringLiteral("StyleHeight"));
     const bool marquee = QLatin1String(name) == QLatin1String("marquee");
     const auto scaleOf = [this, width](QDoubleSpinBox* f, int unit) {
         return Preferences::unitPixels(unit, f == width ? documentSize_.width() : documentSize_.height(), documentDpi_);
     };
+    // Taille fixe : une longueur se tape avec son unité (PhotoCraft #7910)
+    for (UnitSpin* f : {width, height}) {
+        f->resolution = [this] { return documentDpi_; };
+        f->side = [=, this] {
+            const RectStyle* s = target();
+            return s && s->kind == RectStyle::FixedSize ? 100 * scaleOf(f, f == width ? s->unitW : s->unitH) : 0.0;
+        };
+    }
     l->addWidget(new QLabel(tr("L :")));
     l->addWidget(width);
     QToolButton* swap = iconButton("arrow-left-right", tr("Intervertir la hauteur et la largeur"), true);
@@ -6287,7 +6342,7 @@ void OptionsBar::styleControls(QHBoxLayout* l, const char* name, std::function<R
         const bool size = style.kind == RectStyle::FixedSize;
         const auto dimension = [&](QDoubleSpinBox* f, double pixels, int unit, double ratio) {
             const double scale = scaleOf(f, unit);
-            f->setDecimals(size && unit == 0 ? 0 : 3);
+            static_cast<UnitSpin*>(f)->showDecimals(size && unit == 0 ? 0 : 3);
             f->setRange(size ? 1 / scale : 0.001, size ? 30000 / scale : 999.999); // PhotoCraft #18148
             f->setSuffix(size ? (unit == 6 ? QStringLiteral(" %") : CropSettings::unitSuffix(unit)) : QString());
             f->setFixedWidth(size && unit ? 102 : 72); // « 999.999 » en entier
@@ -6332,7 +6387,8 @@ void OptionsBar::styleControls(QHBoxLayout* l, const char* name, std::function<R
         if (!s || syncing_) return;
         if (s->kind == RectStyle::FixedSize) {
             const int unit = field == width ? s->unitW : s->unitH;
-            const double pixels = field->value() * scaleOf(field, unit);
+            double pixels = field->value() * scaleOf(field, unit);
+            if (unit == 0) pixels = std::round(pixels);
             (field == width ? s->sizeW : s->sizeH) = std::clamp(pixels, 1., 30000.);
         } else {
             (field == width ? s->ratioW : s->ratioH) = field->value();
@@ -6717,8 +6773,8 @@ void OptionsBar::refresh()
     // Plusieurs calques ou un groupe : la bascule reste à sa place, grisée (PhotoCraft #18499)
     toWarp_->setEnabled(!documentTarget_ || !documentTarget_->transformingMany());
     const TransformState::Readout shown = t.readout();
-    transformW_->setValue(shown.scaleX * 100);
-    transformH_->setValue(shown.scaleY * 100);
+    transformW_->setValue(shown.scaleX * (transformSizeUnit_ == 6 ? 100 : t.box.width()));
+    transformH_->setValue(shown.scaleY * (transformSizeUnit_ == 6 ? 100 : t.box.height()));
     transformAngle_->setValue(shown.angle);
     transformSkewX_->setValue(shown.skewX);
     transformSkewY_->setValue(shown.skewY);
