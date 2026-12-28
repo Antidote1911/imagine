@@ -536,7 +536,14 @@ QStringList MainWindow::generateImageAssets(Session* s, const QString& given, QS
         }
         if (l.adjustment || l.filterLayer) continue;
         std::vector<std::pair<int, img::web::AssetSpec>> specs;
-        for (img::web::AssetSpec& spec : img::web::parseAssetName(l.name, dpi)) specs.emplace_back(i, std::move(spec));
+        std::vector<std::string> why;
+        std::vector<img::web::AssetSpec> named = img::web::parseAssetName(l.name, dpi, &why);
+        if (!why.empty()) {
+            QStringList reasons;
+            for (const std::string& r : why) reasons << QString::fromStdString(r);
+            errors << tr("%1 : %2").arg(QString::fromStdString(l.name), reasons.join(QStringLiteral(", ")));
+        }
+        for (img::web::AssetSpec& spec : named) specs.emplace_back(i, std::move(spec));
         byLayer.push_back(std::move(specs));
     }
     if (variants.empty()) variants.emplace_back();

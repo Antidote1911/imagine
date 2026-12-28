@@ -23494,6 +23494,10 @@ Use higher values to reduce the shakiness of brush strokes</translation>
         <source>Réinitialiser l&apos;isohélie</source>
         <translation>Reset Posterize</translation>
     </message>
+    <message>
+        <source>Transformation manuelle</source>
+        <translation>Free Transform</translation>
+    </message>
 </context>
 <context>
     <name>QObject</name>
@@ -37560,6 +37564,14 @@ Data points must be set before measurements can be recorded.</translation>
     <message>
         <source>ce n&apos;est pas un fichier de contours</source>
         <translation>this is not a contour file</translation>
+    </message>
+    <message>
+        <source>qualité non valide : %1</source>
+        <translation>invalid quality: %1</translation>
+    </message>
+    <message>
+        <source>échelle non valide : %1</source>
+        <translation>invalid scale: %1</translation>
     </message>
 </context>
 <context>

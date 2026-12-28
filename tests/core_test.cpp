@@ -22530,6 +22530,19 @@ static void testImageAssetNames()
     // Un « ? » qui n'est pas une taille devient un trait de soulignement (PhotoCraft #29970)
     const auto q = parseAssetName("auto ?x20 h.png, ?x20 u?.png", 72);
     CHECK(q.size() == 2 && q[0].file == "auto _x20 h.png" && !q[0].height && q[1].file == "u_.png" && q[1].height == 20.0);
+    // Qualité hors de 1 à 10 et échelle de 0 % : pas de fichier, chaque raison une fois (PhotoCraft #29962)
+    std::vector<std::string> why;
+    const auto kept = parseAssetName("a.jpg0, b.png, c.jpg11, d.jpg0 + 0% e.png", 72, &why);
+    CHECK(kept.size() == 1 && kept[0].file == "b.png");
+    CHECK(why == (std::vector<std::string>{"qualité non valide : 0", "qualité non valide : 110", "échelle non valide : 0%"}));
+    why.clear();
+    std::string row;
+    for (int i = 0; i < 20000; ++i) row += "0% ";
+    CHECK(parseAssetName(row + "a.png", 72, &why).empty() && why.size() == 1);
+    why.clear();
+    const auto plain = parseAssetName("-50% neg.png, 0% .png, j1.jpg1, j10.jpg10, j100.jpg100%, 0% of nothing", 72, &why);
+    CHECK(why.empty() && plain.size() == 5 && plain[0].file == "-50% neg.png" && plain[1].file == "0% .png");
+    CHECK(plain[2].quality == 10 && plain[3].quality == 100 && plain[4].quality == 100);
     const auto c = parseAssetName("1in x 2cm label.gif", 300);
     CHECK(c.size() == 1 && c[0].width == 300.0 && std::abs(*c[0].height - 236.22) < 0.01);
     CHECK(parseAssetName("Layer 1", 72).empty() && parseAssetName("notes.txt", 72).empty() && parseAssetName("x.jpgq", 72).empty());
@@ -23370,19 +23383,6 @@ static void testPaths()
                 const auto points = flatten(outline.subpaths[0], 0.1);
                 CHECK(std::all_of(points.begin(), points.end(), [&](PathPoint q) { return off(q, o.shape) <= 2.0; }));
             }
-        // Aires franches qui se touchent par un coin (#29322) : séparées si rien d'autre ne les joint, dans les deux diagonales
-        const auto boxes = [](Mask m, std::initializer_list<std::pair<int, int>> corners, Mask::Op op) {
-            for (const auto& [x, y] : corners) m.combine(Mask::rect(30, 30, {x, y, 10, 10}), op);
-            return traceSelection(m, 0.5f).subpaths.size();
-        };
-        const Mask blank(30, 30), full = Mask::rect(30, 30, {2, 2, 26, 26});
-        CHECK(boxes(blank, {{5, 5}, {15, 15}}, Mask::Op::Add) == 2);
-        CHECK(boxes(blank, {{5, 15}, {15, 5}}, Mask::Op::Add) == 2);
-        CHECK(boxes(blank, {{5, 5}, {15, 14}}, Mask::Op::Add) == 1); // un côté commun
-        CHECK(boxes(full, {{5, 5}, {15, 15}}, Mask::Op::Subtract) == 3);
-        CHECK(boxes(full, {{5, 15}, {15, 5}}, Mask::Op::Subtract) == 3);
-    }
-    // Édition des points : ajouter un point au milieu d'une courbe ne la change pas ; le retirer rend 3 points
         // Tout est en Exclure, sauf une sélection en un seul rectangle, même à bords lissés (#29303)
         const auto ops = [&](auto value) {
             std::vector<uint8_t> px(40 * 30);
@@ -23409,6 +23409,19 @@ static void testPaths()
             else CHECK(deleteSegment(open, 0, 1));
             CHECK(open.subpaths.size() == 2 && open.subpaths[0].op == PathOp::Exclude && open.subpaths[1].op == PathOp::Combine);
         }
+        // Aires franches qui se touchent par un coin (#29322) : séparées si rien d'autre ne les joint, dans les deux diagonales
+        const auto boxes = [](Mask m, std::initializer_list<std::pair<int, int>> corners, Mask::Op op) {
+            for (const auto& [x, y] : corners) m.combine(Mask::rect(30, 30, {x, y, 10, 10}), op);
+            return traceSelection(m, 0.5f).subpaths.size();
+        };
+        const Mask blank(30, 30), full = Mask::rect(30, 30, {2, 2, 26, 26});
+        CHECK(boxes(blank, {{5, 5}, {15, 15}}, Mask::Op::Add) == 2);
+        CHECK(boxes(blank, {{5, 15}, {15, 5}}, Mask::Op::Add) == 2);
+        CHECK(boxes(blank, {{5, 5}, {15, 14}}, Mask::Op::Add) == 1); // un côté commun
+        CHECK(boxes(full, {{5, 5}, {15, 15}}, Mask::Op::Subtract) == 3);
+        CHECK(boxes(full, {{5, 15}, {15, 5}}, Mask::Op::Subtract) == 3);
+    }
+    // Édition des points : ajouter un point au milieu d'une courbe ne la change pas ; le retirer rend 3 points
     {
         Subpath s;
         s.knots = {Knot{{0, 0}, {0, 0}, {0, -40}, false}, Knot{{100, 0}, {100, -40}, {100, 0}, false}};

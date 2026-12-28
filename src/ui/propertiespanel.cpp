@@ -1341,8 +1341,10 @@ void PropertiesPanel::transformSection(QVBoxLayout* v, const QRectF& b)
         const int dx = static_cast<int>(std::lround(x->pixels())) - now.x, dy = static_cast<int>(std::lround(y->pixels())) - now.y;
         if (dx == 0 && dy == 0) return;
         onShownLayer([ss, dx, dy] {
+            const img::Layer* moved = ss->doc().activeLayer();
+            const bool object = moved && moved->smart && !ss->wrapMoves();
             ss->moveActiveLayerBy(dx, dy);
-            ss->commit(tr("Déplacer"));
+            ss->commit(object ? tr("Transformation manuelle") : tr("Déplacer")); // PhotoCraft #31368
         });
     };
     connect(x, &QDoubleSpinBox::editingFinished, this, move);

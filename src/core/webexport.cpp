@@ -1,6 +1,7 @@
 #include "webexport.h"
 #include "colormode.h"
 #include "number.h"
+#include "translate.h"
 
 #include <zlib.h>
 
@@ -799,10 +800,29 @@ std::vector<std::string_view> items(std::string_view s)
 }
 } // namespace
 
-std::vector<AssetSpec> parseAssetName(const std::string& name, double dpi)
+std::vector<AssetSpec> parseAssetName(const std::string& name, double dpi, std::vector<std::string>* why)
 {
     std::vector<AssetSpec> out;
+    const auto impossible = [why](const char* text, const std::string& value) { // chaque raison une fois (PhotoCraft #29962)
+        if (!why) return;
+        if (std::string s = arg(translate("core", text), value); std::ranges::find(*why, s) == why->end()) why->push_back(std::move(s));
+    };
     for (std::string_view item : items(name)) {
+        // « 0% nom.png » ne fait pas de fichier ; sans nom de fichier derrière, c'est un nom de calque comme un autre
+        const auto toks = words(item);
+        const bool zero = !toks.empty() && toks[0].ends_with('%') && number(toks[0].substr(0, toks[0].size() - 1)) == 0.0;
+        if (zero) {
+            std::string_view rest = item;
+            for (const std::string_view t : toks) {
+                if (!t.ends_with('%') || number(t.substr(0, t.size() - 1)) != 0.0) break;
+                rest = item.substr(static_cast<size_t>(t.data() + t.size() - item.data()));
+            }
+            std::vector<std::string> inside;
+            if (!parseAssetName(std::string(rest), dpi, &inside).empty() || !inside.empty()) {
+                impossible("échelle non valide : %1", std::string(toks[0]));
+                continue;
+            }
+        }
         const Size size = parseSize(item, dpi);
         const std::string file = trimmed(size.rest);
         const size_t dot = file.rfind('.');
@@ -820,7 +840,11 @@ std::vector<AssetSpec> parseAssetName(const std::string& name, double dpi)
                 } else {
                     const auto v = number(q);
                     if (!v || *v < 0 || *v != std::floor(*v)) continue;
-                    spec.quality = std::clamp(static_cast<int>(*v), 1, 10) * 10; // échelle de 1 à 10
+                    if (*v < 1 || *v > 10) { // échelle de 1 à 10
+                        impossible("qualité non valide : %1", std::to_string(static_cast<int64_t>(std::min(*v * 10, 4294967295.0))));
+                        continue;
+                    }
+                    spec.quality = static_cast<int>(*v) * 10;
                 }
             }
             spec.format = "jpg";

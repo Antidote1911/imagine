@@ -121,7 +121,8 @@ struct AssetDefault {
     std::string folder, suffix;
     bool operator==(const AssetDefault&) const = default;
 };
-std::vector<AssetSpec> parseAssetName(const std::string& name, double dpi);
+// why : ce qui est impossible dans le nom (qualité hors de 1 à 10, échelle de 0 %), qui ne fait pas de fichier
+std::vector<AssetSpec> parseAssetName(const std::string& name, double dpi, std::vector<std::string>* why = nullptr);
 std::optional<std::vector<AssetDefault>> parseAssetDefaults(const std::string& name, double dpi);
 // Les réglages d'écriture d'un fichier demandé
 Settings assetSettings(const AssetSpec& spec);
