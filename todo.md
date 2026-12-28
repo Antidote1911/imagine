@@ -2353,9 +2353,9 @@ est terminée. Les écarts qui restent sont en section 7.
       originaux (#11915), essai `testDuplicateAndGroup` ; densité du masque et noms vides (#4153, #2459), essai
       `maskDensityPicksAndBlankNames` ; point de courbe pris dans l'image (#7473, #7325), essai `curvePointFromImage` ; réglage
       rouvert à ses dernières valeurs (#8900, #9970), essai `adjustmentAtLastSettings`.
-- [ ] Derniers réglages par Alt pour Tons foncés/Tons clairs, Remplacement de couleur, Tons HDR et Correspondance de la couleur
+- [x] Derniers réglages par Alt pour Tons foncés/Tons clairs, Remplacement de couleur, Tons HDR et Correspondance de la couleur
       (#8900).
-- [ ] Calques, à vérifier : #22233, #18166, #18167, #17622, #9681, #24209, #18479, #18480, #16974, #17342, #4837, #17361, #16710.
+- [x] Calques, à vérifier : #22233, #18166, #18167, #17622, #9681, #24209, #18479, #18480, #16974, #17342, #4837, #17361, #16710.
 - [x] Lasso polygonal : la partie hors de l'image revient quand on déplace le contour (PhotoCraft #18117). Seulement la nouvelle
       sélection sans contour progressif
 - [x] Petites ellipses, menus grisés selon le calque, défilement du Lasso magnétique, pointillés au-dessus des repères (PhotoCraft
@@ -2395,6 +2395,17 @@ est terminée. Les écarts qui restent sont en section 7.
       0xC62F). Rendu adapté à l'appareil photo : non fait. RAW propres aux marques et vrai HEIC : non essayés.
 - [ ] Informations : une modification n'est pas une étape d'historique. Dupliquer, calques fusionnés seulement : les tranches de
       calque ne deviennent pas des tranches de l'utilisateur.
+- [x] Série 412, calques : derniers réglages par Alt pour quatre boîtes de plus (#8900), essai `dialogsAtLastSettings` ; icônes
+      des réglages sans vignettes (#9038), essai `adjustmentGlyphsWithoutThumbnails` ; compositions et calques ajoutés ensuite
+      (#18786), essais `testLayerComps`, `compSelectionStaysInItsDocument` ; styles grisés sur l'Arrière-plan, essai
+      `backgroundTakesNoStyle` ; dégradé et motif des incrustations (#14911, #16710, #16974), essais
+      `overlayGradientKeepsItsStops`, `overlayPatternGear` ; texture du biseau (#14841), essai `testBevelLightAndTexture` ; export
+      d'un masque d'écrêtage (#14813, #15040), essai `exportTakesTheClippingGroup` ; identité après une fusion (#17802), essai
+      `mergeKeepsALayer` ; ligne active en mode Masque (#17796), essai `quickMaskTintsTheActiveRow` ; état du Filtre photo
+      (#20598), essai `photoFilterPickIsItsOwnStep`.
+- [ ] Incrustation en dégradé : Nouveau, Supprimer, Ajouter et Importer manquent à sa liste (#14911). Courbe de transfert de
+      dégradé : le préréglage n'a pas d'état d'historique à part (#20598). Exporter un motif depuis la boîte : un seul à la fois
+      (#16974). Calques vers fichiers exporte chaque calque d'un masque d'écrêtage seul (#14813).
 - [x] Pointeur de la Sélection de tranche, flèche et couteau (#26587), boîte Diffusion rouverte où on l'a laissée (#29478). Déjà
       conforme : #19398 (tous les calques collés sont sélectionnés). Série 401, essai `sliceSelectPointerAndDiffusePlace`.
 - [x] Menu du panneau Calques réduit au sous-menu Groupe d'onglets pendant un recadrage (#17661) ; barre des tâches sous la boîte de

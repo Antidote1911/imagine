@@ -1877,6 +1877,15 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   Photoshop refuses. A mask or an alpha channel still takes them.
 - A **PFM** file holds linear light. It has no transparency: a color image is placed on white.
 - **Delete Workspace** also lists the built-in workspaces; **Preferences** restores them.
+- Layer Comps: applying a comp that records visibility hides the layers added since it was captured. Updating the comp adds them
+  to it.
+- Layer Style: the Background takes no style. Convert it to a layer first.
+- Gradient Overlay: the gradient keeps its midpoints and transparency; "Gray, White" comes first in the list.
+- Pattern Overlay: the menu next to the pattern creates, renames, deletes, imports and exports patterns, restores the default ones
+  and changes the list view.
+- Exporting a layer of a clipping mask exports the base and every clipped layer.
+- In Quick Mask mode, the active layer's row takes the mask color in the Layers panel.
+- Shadows/Highlights, Replace Color, Match Color and HDR Toning also open with their last settings with Alt.
 - In the **Character** panel, an out-of-range value is replaced by the closest one.
 - Type: Horizontal and Vertical Type and the two Type Mask tools (`T`): a click starts point text, a drag a paragraph box; font, style, size, anti-aliasing, alignment and colour in the options bar and in the floating Contextual Task Bar under the text being typed (font, size, colour, alignment, Warp Text; drag it by its grip, pin or reset its position, Window › Contextual Task Bar); Ctrl+Enter or Esc commits, Ctrl+. cancels; text layers stay editable through resizing and transforms; Type menu: anti-aliasing, orientation, Create Work Path, Convert to Shape, point/paragraph conversion, Rasterize Type Layer
 - While editing text, Alt+Backspace and Alt+Delete delete a word. Ctrl+Shift+L, C, R, J or F aligns the whole text left,
