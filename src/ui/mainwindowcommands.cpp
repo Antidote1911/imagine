@@ -711,7 +711,8 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
              const int i = s->doc().active();
              const img::LayerStyle before = *l->style;
              const auto scale = askScaleEffects(this, [s, i, before](double f) { s->setLayerStyle(i, img::scaleStyleRounded(before, f), QString()); });
-             s->setLayerStyle(i, scale ? img::scaleStyleRounded(before, *scale) : before, scale ? tr("Mise à l'échelle des effets") : QString());
+             const bool scaled = scale && *scale != 100; // à 100 %, aucune étape (PhotoCraft #14991)
+             s->setLayerStyle(i, scaled ? img::scaleStyleRounded(before, *scale) : before, scaled ? tr("Mise à l'échelle des effets") : QString());
          }}},
         {QStringLiteral("layer.layerStyle.createLayer"), {[this] {
              if (Session* s = idleSession()) s->createStyleLayers();

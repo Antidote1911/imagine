@@ -302,6 +302,8 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op, bool dialog)
     };
     const auto combine = [](double v) { return static_cast<img::Mask::Op>(std::clamp(static_cast<int>(v), 0, 3)); };
     const auto unlocked = [&](int i) { return i >= 0 && !(d.layer(i).allLocks() & img::LockAll); };
+    // L'arrière-plan refuse effets et options de fusion : ni étape, ni pièce flottante posée (PhotoCraft 647b145011, b42fce2a6e)
+    const auto takesStyle = [&] { return s->canStyle(active) && !d.layer(active).background; };
     // L'opacité ou le fond des calques choisis
     const auto levels = [&d](bool opacity) {
         std::vector<uint8_t> out;
@@ -873,7 +875,7 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op, bool dialog)
     }
     case Kind::Style: {
         const auto style = img::atn::style(op);
-        if (!style || !s->canStyle(active) || s->effectsLocked(active)) return false;
+        if (!style || !takesStyle() || s->effectsLocked(active)) return false;
         if (op.v[0] != 0 || op.v[2] != 0) { // l'éclairage global du document, dans le même état
             img::GlobalLight light = d.light;
             if (op.v[0] != 0) light.angle = static_cast<float>(op.v[1]);
@@ -1262,7 +1264,7 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op, bool dialog)
     case Kind::BlendIf: {
         const QStringList n = QString::fromStdString(op.text).split(QLatin1Char(';'));
         const int source = static_cast<int>(op.v[0]);
-        if (n.size() != 8 || source < 0 || source > 3 || !s->canStyle(active) || d.color.format.mode != img::ColorMode::Rgb) return false;
+        if (n.size() != 8 || source < 0 || source > 3 || !takesStyle() || d.color.format.mode != img::ColorMode::Rgb) return false;
         const img::Layer& l = d.layer(active);
         img::AdvancedBlending advanced = l.advanced;
         for (size_t k = 0; k < 2; ++k) {
@@ -1281,7 +1283,7 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op, bool dialog)
     }
     case Kind::BlendOptions: {
         const auto advanced = img::atn::blendOptions(op);
-        if (!advanced || !s->canStyle(active)) return false;
+        if (!advanced || !takesStyle()) return false;
         const img::Layer& l = d.layer(active);
         if (*advanced == l.advanced) return true;
         const auto percent = [](uint8_t v) { return (v * 100 + 127) / 255; };
