@@ -12,6 +12,7 @@ public:
     explicit AngleDial(QWidget* parent = nullptr);
     QSize sizeHint() const override { return {30, 30}; }
     void setAngle(double degrees);
+    void setCompass(bool on); // 0° en haut, dans le sens des aiguilles d'une montre, sans cran de Maj : la rotation de la vue
     bool dragging() const { return start_.has_value(); }
 
 signals:
@@ -32,5 +33,6 @@ private:
     void change(double degrees);
     void step(double delta, Qt::KeyboardModifiers mods);
     double angle_ = 0;
+    bool compass_ = false;
     std::optional<double> start_;
 };

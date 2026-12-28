@@ -503,6 +503,7 @@ private:
     QWidget* colorSamplerPage();
     QComboBox* sampleSizeCombo(bool wand = false);
     QDoubleSpinBox* rotateAngle_ = nullptr;
+    class AngleDial* rotateDial_ = nullptr;
     QCheckBox* rotateAll_ = nullptr;
     QWidget* rotateViewPage();
     // Règle
@@ -590,6 +591,7 @@ private:
     QSlider *mixerSize_ = nullptr, *mixerHardness_ = nullptr;
     QSpinBox *mixerWet_ = nullptr, *mixerCharge_ = nullptr, *mixerMix_ = nullptr, *mixerFlow_ = nullptr;
     QCheckBox* mixerSampleAll_ = nullptr;
+    QToolButton* mixerPressureSize_ = nullptr;
     static QComboBox* overlayColors(const std::array<QRgb, 13>& colors);
     QComboBox* selBrushColor_ = nullptr;
     QToolButton* selBrushOps_[2] = {};

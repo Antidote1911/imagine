@@ -17644,6 +17644,10 @@ Do you want to continue?</translation>
 <context>
     <name>OptionsBar</name>
     <message>
+        <source>Définir l&apos;angle de rotation de l&apos;affichage</source>
+        <translation>Set the view rotation angle</translation>
+    </message>
+    <message>
         <source>Affichage :</source>
         <translation>View:</translation>
     </message>

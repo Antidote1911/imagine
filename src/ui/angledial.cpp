@@ -29,6 +29,12 @@ void AngleDial::setAngle(double degrees)
     update();
 }
 
+void AngleDial::setCompass(bool on)
+{
+    compass_ = on;
+    update();
+}
+
 void AngleDial::paintEvent(QPaintEvent*)
 {
     QPainter p(this);
@@ -37,7 +43,7 @@ void AngleDial::paintEvent(QPaintEvent*)
     p.setPen(QPen(palette().color(hasFocus() ? QPalette::Highlight : QPalette::Text), hasFocus() ? 2 : 1));
     p.setBrush(palette().color(QPalette::Base));
     p.drawEllipse(r);
-    const double a = angle_ * std::numbers::pi / 180;
+    const double a = (compass_ ? 90 - angle_ : angle_) * std::numbers::pi / 180;
     p.setPen(palette().color(QPalette::Text));
     p.drawLine(r.center(), r.center() + QPointF(std::cos(a), -std::sin(a)) * r.width() / 2);
 }
@@ -53,8 +59,8 @@ void AngleDial::point(QMouseEvent* e)
 {
     const QPointF d = e->position() - QRectF(rect()).center();
     if (d.isNull()) return;
-    const double tick = e->modifiers() & Qt::ShiftModifier ? 45. : 1.;
-    const double a = std::atan2(-d.y(), d.x()) * 180 / std::numbers::pi;
+    const double tick = !compass_ && (e->modifiers() & Qt::ShiftModifier) ? 45. : 1.;
+    const double a = (compass_ ? std::atan2(d.x(), -d.y()) : std::atan2(-d.y(), d.x())) * 180 / std::numbers::pi;
     change(std::round(a / tick) * tick);
 }
 

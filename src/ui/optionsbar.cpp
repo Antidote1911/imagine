@@ -1,4 +1,5 @@
 #include "optionsbar.h"
+#include "angledial.h"
 #include "unitspin.h"
 #include "popupresize.h"
 #include "dashdialog.h"
@@ -4922,9 +4923,16 @@ QWidget* OptionsBar::mixerPage()
     // Humidité et Mélange de 0 à 100 % ; Charge et Flux de 1 à 100 % (PhotoCraft #11951)
     for (QSpinBox* s : {mixerWet_, mixerMix_}) s->setMinimum(0);
     for (QSpinBox* s : {mixerCharge_, mixerFlow_}) s->setMinimum(1);
+    const auto settings = [this] { return &tools_->mixerBrush; };
+    l->addWidget(airbrushButton(settings));
     l->addWidget(new QLabel(tr("Lissage :")));
-    smoothingControls(l, QStringLiteral("smoothing"), [this] { return &tools_->mixerBrush; });
+    smoothingControls(l, QStringLiteral("smoothing"), settings);
+    l->addWidget(angleField(settings));
     l->addWidget(mixerSampleAll_ = new QCheckBox(tr("Échantillonner tous les calques")));
+    mixerPressureSize_ = iconButton("pen", tr("Toujours utiliser la pression pour la taille"), true); // PhotoCraft #11948
+    mixerPressureSize_->setObjectName(QStringLiteral("mixerPressureSize"));
+    mixerPressureSize_->setCheckable(true);
+    l->addWidget(mixerPressureSize_);
     l->addStretch();
     const auto apply = [this] {
         if (syncing_) return;
@@ -4937,6 +4945,7 @@ QWidget* OptionsBar::mixerPage()
         tools_->mixer.loadAfterStroke = mixerLoadAfter_->isChecked();
         tools_->mixer.cleanAfterStroke = mixerCleanAfter_->isChecked();
         tools_->mixerSampleAll = mixerSampleAll_->isChecked();
+        tools_->mixerBrush.pressureSize = mixerPressureSize_->isChecked();
         mixerPreset_->setText(QString::number(mixerSize_->value()));
         emit changed();
     };
@@ -4945,7 +4954,8 @@ QWidget* OptionsBar::mixerPage()
     for (QSpinBox* spin : {mixerWet_, mixerCharge_, mixerMix_, mixerFlow_}) connect(spin, &QSpinBox::valueChanged, this, apply);
     for (QToolButton* b : {mixerLoadAfter_, mixerCleanAfter_}) connect(b, &QToolButton::toggled, this, apply);
     connect(mixerSampleAll_, &QCheckBox::toggled, this, apply);
-    return w;
+    connect(mixerPressureSize_, &QToolButton::toggled, this, apply);
+    return scrollableRow(w);
 }
 
 // Outil Plan de travail, dans l'ordre de Photoshop : Taille (tailles prédéfinies), L, H, Portrait, Paysage, « Ajouter
@@ -5812,6 +5822,14 @@ QWidget* OptionsBar::rotateViewPage()
     rotateAngle_->setWrapping(true);
     rotateAngle_->setKeyboardTracking(false);
     l->addWidget(rotateAngle_);
+    // Le cadran montre où pointe le haut de l'image ; le glisser le suit, même hors du cadran (PhotoCraft #19013)
+    rotateDial_ = new AngleDial;
+    rotateDial_->setObjectName(QStringLiteral("viewAngleDial"));
+    rotateDial_->setCompass(true);
+    rotateDial_->setFixedSize(26, 26);
+    rotateDial_->setToolTip(tr("Définir l'angle de rotation de l'affichage"));
+    connect(rotateDial_, &AngleDial::moved, this, &OptionsBar::viewAngleRequested);
+    l->addWidget(rotateDial_);
     auto* reset = new QPushButton(tr("Réinitialiser la vue"));
     l->addWidget(reset);
     l->addWidget(rotateAll_ = new QCheckBox(tr("Pivoter toutes les fenêtres")));
@@ -5833,6 +5851,7 @@ void OptionsBar::setViewAngle(double degrees)
     const bool was = syncing_;
     syncing_ = true;
     rotateAngle_->setValue(std::round(degrees));
+    rotateDial_->setAngle(std::round(degrees));
     syncing_ = was;
 }
 
@@ -6478,7 +6497,7 @@ void OptionsBar::refresh()
     }
     if (mixerPage_) {
         const QSignalBlocker b1(mixerSize_), b2(mixerHardness_), b3(mixerWet_), b4(mixerCharge_), b5(mixerMix_), b6(mixerFlow_), b7(mixerLoadAfter_),
-            b8(mixerCleanAfter_), b9(mixerSampleAll_);
+            b8(mixerCleanAfter_), b9(mixerSampleAll_), b10(mixerPressureSize_);
         mixerSize_->setValue(static_cast<int>(std::lround(tools_->mixerBrush.size)));
         mixerHardness_->setValue(static_cast<int>(std::lround(tools_->mixerBrush.hardness * 100)));
         mixerPreset_->setText(QString::number(mixerSize_->value()));
@@ -6495,6 +6514,7 @@ void OptionsBar::refresh()
     refreshArtboardPage();
     if (adjBrushPage_) {
         const auto& ab = tools_->adjustmentBrush;
+        mixerPressureSize_->setChecked(tools_->mixerBrush.pressureSize);
         const QSignalBlocker b1(adjBrushKind_), b2(adjBrushSize_), b3(adjBrushHardness_), b4(adjBrushPressureSize_), b5(adjBrushChoose_),
             b6(adjBrushOverlay_), b7(adjBrushOpacity_), b8(adjBrushFlow_), b9(adjBrushOps_[0]), b10(adjBrushOps_[1]);
         showAdjustmentBrushKinds();
