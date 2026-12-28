@@ -207,6 +207,12 @@ SearchPanel::SearchPanel(std::function<std::vector<SearchEntry>()> source, QWidg
 
 void SearchPanel::setQuery(const QString& text) { field_->setText(text); }
 QString SearchPanel::query() const { return field_->text(); }
+void SearchPanel::setRecents(const QStringList& ids)
+{
+    recents_ = ids;
+    if (isVisible() && field_->text().trimmed().isEmpty()) refresh();
+}
+
 int SearchPanel::resultCount() const { return list_->isHidden() ? 0 : int(std::ranges::count_if(shown_, [](int i) { return i >= 0; })); }
 
 // Comme dans PhotoCraft, au plus la moitié de la fenêtre. Une largeur fixe empêcherait de rétrécir le document.
@@ -226,6 +232,10 @@ void SearchPanel::showEvent(QShowEvent* event)
     if (window() != this) {
         window()->installEventFilter(this);
         fitDock();
+    }
+    if (field_->text().trimmed().isEmpty()) { // les menus ont pu changer
+        hidden_ = false;
+        refresh();
     }
 }
 
@@ -314,17 +324,22 @@ void SearchPanel::refresh()
 {
     list_->clear();
     const QString asked = field_->text().trimmed();
-    const bool empty = searchKey(asked).trimmed().isEmpty(); // rien de tapé : rien à montrer, les menus ne sont pas lus
+    // Rien de tapé : les dernières commandes, ou rien, et les menus ne sont pas lus
+    const bool empty = searchKey(asked).trimmed().isEmpty();
     if (empty) all_ = false;
-    entries_ = empty ? std::vector<SearchEntry>() : source_();
-    shown_ = empty ? std::vector<int>() : all_ ? searchMatches(entries_, asked) : suggestions(entries_, asked);
+    entries_ = empty && (recents_.isEmpty() || !isVisible()) ? std::vector<SearchEntry>() : source_();
+    if (empty) {
+        shown_.clear();
+        for (const QString& id : recents_)
+            if (const auto e = std::ranges::find(entries_, id, &SearchEntry::id); e != entries_.end()) shown_.push_back(int(e - entries_.begin()));
+    } else shown_ = all_ ? searchMatches(entries_, asked) : suggestions(entries_, asked);
     if (!empty && !all_) {
         // La première ligne est celle d'Entrée : tous les résultats, ou la meilleure réponse avec la Sélection rapide (#26540)
         const auto commands = std::ranges::find_if(shown_, [&](int i) { return entries_[size_t(i)].preset; });
         shown_.insert(!quickSelect() ? shown_.begin() : commands == shown_.begin() ? shown_.end() : commands, -1);
     }
     back_->setVisible(all_);
-    heading_->setText(all_ ? tr("Résultats pour « %1 »").arg(asked) : tr("Trouver des outils, de l'aide et plus encore"));
+    heading_->setText(all_ ? tr("Résultats pour « %1 »").arg(asked) : !shown_.empty() && empty ? tr("Commandes récentes") : tr("Trouver des outils, de l'aide et plus encore"));
     for (int i : shown_) {
         if (i < 0) {
             list_->addItem(new QListWidgetItem(icons::get(QStringLiteral("search")), tr("%1 : voir tous les résultats").arg(asked)));
@@ -346,7 +361,7 @@ void SearchPanel::refresh()
             list_->setCurrentRow(r);
             break;
         }
-    list_->setVisible(!empty && !hidden_);
+    list_->setVisible((!empty || !shown_.empty()) && !hidden_);
     describeResults();
 }
 
@@ -370,6 +385,7 @@ bool SearchPanel::runCurrent()
     }
     const auto run = entry->run;
     emit closeRequested();
+    emit picked(id);
     run(); // après la fermeture : la commande peut ouvrir sa propre boîte
     return true;
 }

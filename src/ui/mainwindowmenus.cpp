@@ -825,6 +825,12 @@ void MainWindow::createMenus()
         setCommandKeys(id, saved.value(id).toString(), settings.value(QStringLiteral("alternateShortcuts/") + id).toStringList());
     }
 
+    // Une commande choisie dans un menu ou par sa touche, non une étape d'action
+    for (auto it = commands_.cbegin(); it != commands_.cend(); ++it)
+        connect(it.value(), &QAction::triggered, this, [this, id = it.key()] {
+            if (done_.contains(id) && !actionsPanel_->playing()) noteRecentCommand(id);
+        });
+
     applyMenuCustomization();
     updateZoomVariants();
     // Panneau Actions : une étape relance sa commande de menu
@@ -1181,6 +1187,15 @@ std::vector<MainWindow::CommandInfo> MainWindow::commandList()
     return out;
 }
 
+void MainWindow::noteRecentCommand(const QString& id)
+{
+    if (id == QLatin1String("edit.search") || id == recentCommands_.value(0)) return;
+    recentCommands_.removeAll(id);
+    recentCommands_.prepend(id);
+    while (recentCommands_.size() > SearchPanel::kRecents) recentCommands_.removeLast();
+    if (searchPanel_) searchPanel_->setRecents(recentCommands_);
+}
+
 // Edition › Rechercher : le volet au bord droit de la fenêtre. Il ne prend pas le clavier ; l'accueil le couvre.
 void MainWindow::showSearch(bool open)
 {
@@ -1188,6 +1203,8 @@ void MainWindow::showSearch(bool open)
         searchPanel_ = new SearchPanel([this] { return searchEntries(); });
         connect(searchPanel_, &SearchPanel::closeRequested, this, [this] { showSearch(false); });
         connect(searchPanel_, &SearchPanel::pointed, this, &MainWindow::showSearchPlace);
+        connect(searchPanel_, &SearchPanel::picked, this, &MainWindow::noteRecentCommand);
+        searchPanel_->setRecents(recentCommands_);
         searchDock_ = new QDockWidget(this);
         searchDock_->setObjectName(QStringLiteral("search"));
         searchDock_->setFeatures(QDockWidget::NoDockWidgetFeatures);

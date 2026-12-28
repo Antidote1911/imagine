@@ -536,6 +536,8 @@ private:
     void showSearch(bool open); // Edition › Rechercher : le volet ancré
     void showSearchPlace(const struct SearchEntry& entry);
     class SearchPanel* searchPanel_ = nullptr;
+    void noteRecentCommand(const QString& id);
+    QStringList recentCommands_; // pour la recherche vide (PhotoCraft #1824)
     class QDockWidget* searchDock_ = nullptr;
     QLabel* searchPlace_ = nullptr; // où se trouve le résultat sous le pointeur
     bool searchOpen_ = false;       // même quand l'accueil le couvre
