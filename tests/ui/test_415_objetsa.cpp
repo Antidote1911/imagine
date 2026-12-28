@@ -213,6 +213,45 @@ private slots:
         c->cancelTransform();
         s->setUnsaved(false);
     }
+
+    // Les tabulations s'arrêtent à chaque demi-pouce du bord du cadre ou de l'origine, comme dans Photoshop (PhotoCraft #1881)
+    void tabStops415()
+    {
+        MainWindow w;
+        CanvasWidget* c = open(w);
+        QVERIFY(c);
+        Session* s = c->session();
+        const auto places = [](const img::TextContent& t) {
+            const auto info = layoutText(t);
+            std::vector<double> out;
+            const auto& line = info->lines.front();
+            for (int i = 0; i < line.end - line.start; ++i)
+                if (info->text[line.start + i] == u'\t') out.push_back(line.carets[static_cast<size_t>(i) + 1]);
+            return out;
+        };
+        const auto near = [](const std::vector<double>& a, const std::vector<double>& b) {
+            return std::ranges::equal(a, b, [](double x, double y) { return std::abs(x - y) < 0.1; });
+        };
+        img::TextContent t = content("a\tb\t\tc", 0, 100, 12);
+        const auto print = [](const std::vector<double>& v) {
+            QString out;
+            for (const double x : v) out += QString::number(x) + QLatin1Char(' ');
+            return out;
+        };
+        QVERIFY2(near(places(t), {36, 72, 108}), qPrintable(print(places(t))));
+        t.box = true;
+        t.boxW = 300;
+        t.boxH = 100;
+        t.indentLeft = 10;
+        t.indentFirst = 5;
+        QVERIFY2(near(places(t), {36, 72, 108}), qPrintable(print(places(t))));
+        // Le demi-pouce suit la résolution du document
+        s->doc().resolution = 144;
+        const int layer = s->newTextLayer(t);
+        QCOMPARE(s->doc().layer(layer).text->tabs.every, 72.f);
+        QVERIFY(near(places(*s->doc().layer(layer).text), {72, 144, 216}));
+        s->setUnsaved(false);
+    }
 };
 
 static const UiTestsIn<UiTest415ObjetsA> registered;

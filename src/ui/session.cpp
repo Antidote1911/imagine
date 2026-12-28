@@ -1325,6 +1325,7 @@ img::TextContent Session::docText(img::TextContent t, const img::TextContent* be
     };
     place(t.color);
     for (img::CharRun& r : t.runs) place(r.style.color);
+    t.tabs = img::TextContent::TabStop::at(doc_.resolution);
     return t;
 }
 

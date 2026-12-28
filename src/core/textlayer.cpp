@@ -700,11 +700,13 @@ std::vector<uint8_t> encodeText(const TextContent& t)
     // Texte dynamique : sa présence au bout suffit, les anciens lecteurs l'ignorent. Les encres le suivent ; sans texte
     // dynamique, une disposition inconnue (255), que tous les lecteurs écartent, tient sa place. Les variantes viennent après les encres,
     // toutes absentes s'il le faut, puis l'interlignage automatique des paragraphes s'il n'est pas de 120 %, et les limites de
-    // leur césure si elles ne sont pas celles de départ, leurs espacements et leur ponctuation marginale, de même
+    // leur césure si elles ne sont pas celles de départ, leurs espacements et leur ponctuation marginale, et l'écart des tabulations
+    // d'un texte qui en a, de même
     const bool inks = std::any_of(all.begin(), all.end(), [](const CharRun& r) { return r.style.exactInks() != nullptr; });
     const bool alternates = std::any_of(all.begin(), all.end(), [](const CharRun& r) { return r.style.alternate.has_value(); });
     const bool leadings = std::any_of(styles.begin(), styles.end(), [](const ParaStyle& p) { return p.autoLeading != ParaStyle::kAutoLeading; });
-    const bool hanging = std::any_of(styles.begin(), styles.end(), [](const ParaStyle& p) { return p.hangingPunctuation; });
+    const bool tabs = t.text.find('\t') != std::string::npos && t.tabs.every != TextContent::TabStop::kBefore;
+    const bool hanging = tabs || std::any_of(styles.begin(), styles.end(), [](const ParaStyle& p) { return p.hangingPunctuation; });
     const bool spacings = hanging || std::any_of(styles.begin(), styles.end(), [](const ParaStyle& p) { return p.spacing != ParaStyle::Spacing{}; });
     const bool limits = spacings || std::any_of(styles.begin(), styles.end(), [](const ParaStyle& p) { return p.hyphenation != ParaStyle::Hyphenation{}; });
     if (t.dynamic || inks || alternates || leadings || limits) {
@@ -743,6 +745,7 @@ std::vector<uint8_t> encodeText(const TextContent& t)
                 for (const float v : {r.least, r.ideal, r.most}) putF(o, v);
     if (hanging)
         for (size_t i = 0; i < (t.paras.empty() ? 1 : styles.size()); ++i) o.push_back(styles[i].hangingPunctuation ? 1 : 0);
+    if (tabs) putF(o, t.tabs.every);
     return o;
 }
 
@@ -944,6 +947,7 @@ std::optional<TextContent> decodeText(const uint8_t* p, size_t size)
         if (s.area != t.box) return std::nullopt;
         t.shape = std::move(s);
     }
+    float tabs = TextContent::TabStop::kBefore;
     if (ok && end - p >= 19) {
         DynamicText d;
         const uint8_t layout = u8(), position = u8();
@@ -1003,8 +1007,10 @@ std::optional<TextContent> decodeText(const uint8_t* p, size_t size)
             t.hangingPunctuation = u8() != 0;
             for (ParaStyle& s : t.paras) s.hangingPunctuation = u8() != 0;
         }
+        if (const float every = ok && p < end ? f32() : 0; every > 0) tabs = every;
     }
     if (!ok || t.size <= 0 || t.size > 10000) return std::nullopt;
+    if (t.text.find('\t') != std::string::npos) t.tabs.every = tabs;
     return t;
 }
 

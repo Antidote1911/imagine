@@ -967,7 +967,17 @@ std::optional<Parsed> parseText(View data, const E* txt2, const CmykSpace* cmyk)
                     const auto inside = [&](double x, double y) { return x >= (*b)[0] - 1 && x <= (*b)[2] + 1 && y >= (*b)[1] - 1 && y <= (*b)[3] + 1; };
                     const double x = bb[0], y = bb[1];
                     const Matrix moved = multiply(t->m, local);
-                    if (!inside(x, y) && inside(local[0] * x + local[2] * y + local[4], local[1] * x + local[3] * y + local[5]) && safe(moved)) c.m = multiply(moved, {1, 0, 0, 1, x, y});
+                    if (!inside(x, y) && inside(local[0] * x + local[2] * y + local[4], local[1] * x + local[3] * y + local[5]) && safe(moved)) {
+                        c.m = multiply(moved, {1, 0, 0, 1, x, y});
+                        // L'échelle du cadre, la même sur les deux axes, le place sans agrandir le texte : EngineData dit le
+                        // corps montré (PhotoCraft #8314). Un cadre garde sa taille dans le document
+                        const double scale = std::sqrt(std::abs(det));
+                        const auto even = [scale](double a, double b) { return std::abs(std::hypot(a, b) - scale) <= 1e-6 * scale; };
+                        if (std::abs(scale - 1) > 1e-9 && !c.shape && even(local[0], local[1]) && even(local[2], local[3])) {
+                            for (size_t k = 0; k < 4; ++k) c.m[k] /= scale;
+                            if (c.box) c.boxW *= scale, c.boxH *= scale;
+                        }
+                    }
                 }
             }
 
@@ -1617,6 +1627,7 @@ std::shared_ptr<const TextContent> readText(Import& in, View tysh, const std::st
     }
     auto p = parseText(tysh, in.txt2.get(), in.ctx.cmyk.get());
     if (!p) return nullptr;
+    p->text.tabs = TextContent::TabStop::at(in.ctx.dpi);
     if (p->pathFrame && !p->text.onPath())
         in.warn(layerNote(layer, translate("core", "texte sur un tracé illisible, conservé dans le PSD. L’édition dans Imagine affiche le texte à plat")));
     for (const bool paragraph : {false, true}) {

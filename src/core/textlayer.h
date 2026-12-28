@@ -267,6 +267,14 @@ struct TextContent : CharStyle, ParaStyle {
     uint32_t mixedParagraphs(size_t from, size_t to) const; // champs de ParaPatch qui ne sont pas les mêmes partout
     AntiAlias antialias = AntiAlias::Sharp;
     bool vertical = false;
+    // Écart des arrêts de tabulation, dans l'espace du texte : un demi-pouce, comme dans Photoshop (PhotoCraft #1881). Il suit la
+    // résolution du document et n'est pas un réglage : il ne distingue pas deux textes
+    struct TabStop {
+        static constexpr float kBefore = 80; // celui des fichiers qui ne le disent pas
+        float every = 36;
+        static TabStop at(double resolution) { return {resolution > 0 ? static_cast<float>(resolution / 2) : 36.f}; }
+        bool operator==(const TabStop&) const { return true; }
+    } tabs;
     bool fractionalWidths = true; // sinon, avances arrondies au pixel du document (EngineData du PSD)
     // Texte de paragraphe : un cadre de boxW × boxH (espace du texte, origine en haut à gauche), les lignes y
     // reviennent à la ligne ; texte de point : l'origine est le début de la ligne de base de la première ligne

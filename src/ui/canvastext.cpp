@@ -390,6 +390,7 @@ void CanvasWidget::startText(img::TextContent t, int layer, bool isNew, int care
     e.mask = ToolState::typeMaskTool(tools_->tool);
     e.s = QString::fromStdString(t.text);
     e.t = std::move(t);
+    e.t.tabs = img::TextContent::TabStop::at(session_->doc().resolution);
     e.caret = e.anchor = std::clamp(caret, 0, static_cast<int>(e.s.size()));
     text_ = std::move(e);
     textLayout_ = layoutText(text_->t);
