@@ -9996,6 +9996,10 @@ or drop a file in the window.</translation>
 <context>
     <name>LayerStyleDialog</name>
     <message>
+        <source>Réinitialiser l&apos;alignement</source>
+        <translation>Reset Alignment</translation>
+    </message>
+    <message>
         <source>Nom :</source>
         <translation>Name:</translation>
     </message>
@@ -16123,6 +16127,18 @@ Do you want to continue?</translation>
     <message>
         <source>Le filtre dynamique « %1 » n&apos;est pas pris en charge : Imagine ne peut pas le calculer.</source>
         <translation>The “%1” smart filter is not supported, so Imagine cannot render it.</translation>
+    </message>
+    <message>
+        <source>Cliquez et faites glisser pour repositionner l&apos;effet.</source>
+        <translation>Click and drag to reposition the effect.</translation>
+    </message>
+    <message>
+        <source>Cliquez et faites glisser pour régler l&apos;effet satin.</source>
+        <translation>Click and drag to adjust the satin effect.</translation>
+    </message>
+    <message>
+        <source>Cliquez et faites glisser pour repositionner le dégradé.</source>
+        <translation>Click and drag to reposition the gradient.</translation>
     </message>
     <message>
         <source>Cliquez et faites glisser pour repositionner le motif.</source>

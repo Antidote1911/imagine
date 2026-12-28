@@ -22170,6 +22170,22 @@ static void testDuplicateAndGroup()
     CHECK(d.duplicateSelected("copie") && names(d) == "a b c a copie c copie d ");
     CHECK(d.layer(0).link == 5 && d.layer(3).link == d.layer(4).link && d.layer(3).link > 7);
     CHECK(d.isSelected(3) && d.isSelected(4) && !d.isSelected(0));
+    // Écrêté et copié sans sa base, ou de groupes différents : chaque copie reste au-dessus de son original (PhotoCraft #11915)
+    d.restore({add("a"), add("b"), add("c"), add("d")}, 1);
+    d.layer(1).clipped = true;
+    for (int i : {1, 3}) d.layer(i).selected = true, d.layer(i).link = 5;
+    CHECK(d.duplicateSelected("copie") && names(d) == "a b b copie c d d copie ");
+    CHECK(d.layer(2).clipped && d.isSelected(2) && d.isSelected(5) && d.active() == 5 && d.selectedLayers().size() == 2);
+    CHECK(d.layer(2).link == d.layer(5).link && d.layer(2).link != 5 && d.layer(1).link == 5);
+    d.restore({add("a"), add("G"), add("b")}, 0);
+    d.layer(0).depth = 1;
+    d.layer(1).group = true;
+    for (int i : {0, 2}) d.layer(i).selected = true;
+    CHECK(d.duplicateSelected("copie") && names(d) == "-a -a copie G/ b b copie " && d.layer(1).depth == 1 && d.layer(4).depth == 0);
+    d.restore({add("a"), add("b"), add("c")}, 0); // la base suit : un seul bloc
+    d.layer(1).clipped = true;
+    for (int i : {0, 1}) d.layer(i).selected = true;
+    CHECK(d.duplicateSelected("copie") && names(d) == "a b a copie b copie c " && d.layer(3).clipped);
     // Groupe d'après des calques : le calque écrêté suit sa base, et tous deux gardent les verrous du groupe quitté
     const auto locked = [&] {
         Layer source = add("Source"), target = add("Cible"), clip = add("Ecrete", 1);
