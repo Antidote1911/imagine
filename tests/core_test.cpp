@@ -35982,6 +35982,36 @@ static void testBevelLightAndTexture()
     bool dark = false, light = false;
     for (int x = 13; x < 27; ++x) dark |= at(plain, x, 20) < 100, light |= at(plain, x, 20) > 128;
     CHECK(dark && light);
+    // Agrandie, la texture se lit au pixel entier : à 200 %, chaque colonne en fait seize, sans palier au bord ; la pente
+    // couvre trois pixels et faiblit au coin du motif (PhotoCraft #14841)
+    const auto relief = [](float scale, bool corner) {
+        Document d(120, 120);
+        d.addLayer("Carré");
+        d.layer(0).pixels.fillRect({0, 0, 120, 120}, {128, 128, 128, 255});
+        Effect e = defaultEffect(FxKind::BevelEmboss);
+        e.style = BevelStyle::InnerBevel, e.technique = BevelTechnique::Smooth;
+        e.size = 5, e.soften = 0, e.globalLight = false, e.angle = 0, e.altitude = 30;
+        e.texture = true, e.textureDepth = 1, e.patternScale = scale;
+        e.pattern = {};
+        e.pattern.width = 16, e.pattern.height = 16;
+        for (int y = 0; y < 16; ++y)
+            for (int x = 0; x < 16; ++x) {
+                const uint8_t v = x >= 8 && (!corner || y >= 8) ? 255 : 0;
+                e.pattern.rgba.insert(e.pattern.rgba.end(), {v, v, v, 255});
+            }
+        LayerStyle st;
+        st.items.push_back(e);
+        d.layer(0).style = std::make_shared<const LayerStyle>(st);
+        std::vector<uint8_t> px(120 * 120 * 4);
+        d.composite(d.bounds(), px.data(), 480);
+        return px;
+    };
+    const auto tone = [](const std::vector<uint8_t>& px, int x, int y) { return int(px[size_t(y) * 480 + size_t(x) * 4]); };
+    const auto twice = relief(2, false), once = relief(1, true);
+    int touched = 0;
+    for (int x = 40; x < 72; ++x) touched += tone(twice, x, 60) != 128;
+    CHECK(touched == 4 || touched == 6); // deux bords, sans la traînée d'une interpolation
+    CHECK(tone(once, 55, 60) != 128 && std::abs(tone(once, 55, 56) - 128) < std::abs(tone(once, 55, 60) - 128));
 }
 
 static void testGrayDither()
@@ -53193,6 +53223,39 @@ void testLayerComps()
     CHECK(clearCompWarnings(d, c2) && missingLayers(d, *d.comps.find(c2)) == 0 && missingLayers(d, *d.comps.find(c3)) == 1);
     CHECK(clearCompWarnings(d, 0) && missingLayers(d, *d.comps.find(c3)) == 0);
     CHECK(deleteLayerComp(d, c2) && d.comps.list.size() == 2 && !deleteLayerComp(d, c2));
+
+    // Un calque ajouté après la capture est masqué à l'application ; le dernier état du document le montre (PhotoCraft #18786)
+    {
+        Document n(100, 50);
+        n.addLayer("Fond");
+        const uint32_t before = newLayerComp(n, "Avant", "", true, true, true);
+        const int late = n.addLayer("Après");
+        n.layer(late).pixels.fillRect({5, 5, 10, 10}, {0, 0, 255, 255});
+        const uint32_t after = newLayerComp(n, "Avec", "", true, true, true);
+        CHECK(applyLayerComp(n, before) && !n.layer(late).visible && n.layer(0).visible);
+        // Passer d'une composition à l'autre garde le dernier état d'avant
+        CHECK(applyLayerComp(n, after) && n.layer(late).visible);
+        CHECK(applyLayerComp(n, before) && !n.layer(late).visible);
+        CHECK(restoreLastDocumentState(n) && n.layer(late).visible && n.comps.lastApplied == 0);
+        // Sans la visibilité, il reste montré
+        Document shown = n;
+        shown.comps.find(before)->visibility = false;
+        CHECK(applyLayerComp(shown, before) && shown.layer(late).visible);
+        // Montré à la main, c'est une modification : le dernier état la reprend
+        CHECK(applyLayerComp(n, before));
+        n.layer(late).visible = true;
+        CHECK(applyLayerComp(n, before) && !n.layer(late).visible && restoreLastDocumentState(n) && n.layer(late).visible);
+        // Mettre à jour la position seule l'y fait entrer masqué
+        Document moved = n;
+        CHECK(updateLayerComp(moved, before, 2) && moved.comps.find(before)->state(moved.layer(late).uid)->visible == false);
+        // Un PSD le retient masqué dans cette composition, montré dans l'autre
+        std::string why;
+        const std::vector<uint8_t> psd = writePsd(n, why);
+        Document again(1, 1);
+        CHECK(!psd.empty() && readPsd(psd, again, why) && again.comps.list.size() == 2);
+        CHECK(applyLayerComp(again, again.comps.list[0].id) && !again.layer(late).visible);
+        CHECK(applyLayerComp(again, again.comps.list[1].id) && again.layer(late).visible);
+    }
 
     // Noms des fichiers de Compositions de calques vers fichiers
     CHECK(compFileName("doc", 0, "Ma compo", "", "png", true) == "doc_0000_Ma-compo.png");

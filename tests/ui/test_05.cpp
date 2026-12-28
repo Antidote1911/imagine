@@ -2438,9 +2438,12 @@ private slots:
             QCOMPARE(d.layerCount(), count);
             QVERIFY(d.layer(layer).style);
         }
-        // L'arrière-plan devient « Calque 0 » quand il reçoit un style
+        // L'Arrière-plan ne prend pas de style ; devenu « Calque 0 », si
         s->setActiveLayer(0);
         QVERIFY(d.layer(0).background);
+        QTRY_VERIFY(!w.command(QStringLiteral("layer.layerStyle.colorOverlay"))->isEnabled());
+        s->layerFromBackground(QStringLiteral("Calque 0"));
+        QTRY_VERIFY(w.command(QStringLiteral("layer.layerStyle.colorOverlay"))->isEnabled());
         QTimer::singleShot(0, &w, [] {
             if (auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget())) dlg->accept();
         });

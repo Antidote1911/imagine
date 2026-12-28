@@ -10683,6 +10683,58 @@ or drop a file in the window.</translation>
         <source>Le motif a changé. Sélectionnez-le à nouveau pour le supprimer.</source>
         <translation>The pattern has changed. Select it again to delete it.</translation>
     </message>
+    <message>
+        <source>Gris, blanc</source>
+        <translation>Gray, White</translation>
+    </message>
+    <message>
+        <source>Nouveau motif…</source>
+        <translation>New Pattern…</translation>
+    </message>
+    <message>
+        <source>Nouveau motif</source>
+        <translation>New Pattern</translation>
+    </message>
+    <message>
+        <source>Renommer le motif…</source>
+        <translation>Rename Pattern…</translation>
+    </message>
+    <message>
+        <source>Renommer le motif</source>
+        <translation>Rename Pattern</translation>
+    </message>
+    <message>
+        <source>Texte seul</source>
+        <translation>Text Only</translation>
+    </message>
+    <message>
+        <source>Petite vignette</source>
+        <translation>Small Thumbnail</translation>
+    </message>
+    <message>
+        <source>Grande vignette</source>
+        <translation>Large Thumbnail</translation>
+    </message>
+    <message>
+        <source>Petite liste</source>
+        <translation>Small List</translation>
+    </message>
+    <message>
+        <source>Grande liste</source>
+        <translation>Large List</translation>
+    </message>
+    <message>
+        <source>Ajouter les motifs par défaut</source>
+        <translation>Append Default Patterns</translation>
+    </message>
+    <message>
+        <source>Importer des motifs…</source>
+        <translation>Import Patterns…</translation>
+    </message>
+    <message>
+        <source>Exporter le motif sélectionné…</source>
+        <translation>Export Selected Pattern…</translation>
+    </message>
 </context>
 <context>
     <name>LayersPanel</name>
