@@ -407,7 +407,7 @@ private slots:
     {
         MainWindow w;
         w.show();
-        Session* s = w.newDocument(20, 20, false)->session();
+        Session* s = w.newDocument(20, 20, true)->session(); // l'arrière-plan n'a pas de source à lui
         QVERIFY(s->newChannel(QStringLiteral("Un")));
         s->selectChannel(-1, false);
         s->toggleQuickMask();
