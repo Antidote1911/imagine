@@ -1489,7 +1489,7 @@ private slots:
                 QCOMPARE(s->history().index(), steps);
                 QCOMPARE(w.statusBar()->currentMessage(), QStringLiteral("Le calque actif n'est pas un calque de forme."));
                 w.tools().shape.mode = ToolState::ShapeMode::Path;
-                if (t == Tool::EllipseShape) QVERIFY(w.canvasContextItems({100, 180}).empty());
+                if (t == Tool::EllipseShape) QVERIFY(!find({100, 180}, QStringLiteral("Coller le remplissage"))->enabled); // (PhotoCraft #33967)
                 w.tools().shape.mode = ToolState::ShapeMode::Shape;
             }
             s->setActivePath(0);

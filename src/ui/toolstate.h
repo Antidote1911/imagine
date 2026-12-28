@@ -578,7 +578,13 @@ struct TransformState {
     // lui ; il suit la boîte. Le déplacer ne change pas les pixels.
     std::optional<QPointF> ref;
     QPointF reference() const { return ref.value_or(box.center()); }
-    QPointF pivot() const { return quad ? map(reference()) : QPointF(x, y); } // sa place dans l'image
+    // Sa place dans l'image. Au centre d'une boîte en coins libres : le milieu des quatre coins (PhotoCraft #27205)
+    QPointF pivot() const
+    {
+        if (!quad) return {x, y};
+        const QPointF off = reference() - box.center();
+        return !warp && std::hypot(off.x(), off.y()) < 1e-6 ? ((*quad)[0] + (*quad)[1] + (*quad)[2] + (*quad)[3]) / 4 : map(reference());
+    }
     void setReference(QPointF source);                                        // dans la boîte de départ
     void setPivot(QPointF to);                                                // dans l'image
     // Les neuf places de la grille (0 en haut à gauche, 4 le centre, 8 en bas à droite) ; -1 : ailleurs

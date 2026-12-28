@@ -1819,6 +1819,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - A shape selected with Path Selection or a shape tool shows its box on the canvas. Drag the handles to resize it (**Shift** on a corner keeps the proportions) and
   the round widgets to round its corners, with **Alt** for a single rectangle corner.
   With the Ellipse tool in Path mode, the last ellipse of the work path has the same box.
+  With the Ellipse and Line tools in Path mode, a right-click fills or strokes the last drawn shape alone.
 - The **Eyedropper** also takes the color of what surrounds the image. In Quick Mask mode, on an alpha channel or a single color channel, it reads its value as gray.
 - **Smooth** keeps the soft edge of a selection: corners get rounder, and specks and small holes disappear.
 - **Save Selection** and **Load Selection** combine partly selected pixels like channels: loading a luminosity twice with Intersect narrows it to the lighter tones.

@@ -2114,6 +2114,10 @@ est terminée. Les écarts qui restent sont en section 7.
 - [ ] Ce tracé n'a pas de ligne dans le panneau Tracés, et la Sélection de tracé ne le déplace pas seul.
 - [x] Collage sur un calque de réglage (#9863), pointeur de rotation à 200 points de la boîte au plus (#19616), série 379, essai
       `pasteAboveAdjustment`.
+- [x] Menu du clic droit de l'Ellipse et du Trait en mode Tracé (#33967), essai `ellipseLinePathMenu` ; point de référence d'une boîte
+      tordue au milieu de ses coins (#27205), essai `distortedReference` ; série 382.
+      « Maximiser la compatibilité PSD » reste sur Toujours : PhotoCraft met Demander (#25904) mais ne pose pas la question, qu'Imagine
+      poserait à chaque enregistrement.
 - [x] Rapporteur au journal de mesures : total et deux branches (#16511) ; nom proposé d'un outil prédéfini d'après sa pointe (#25427),
       essai `toolPresetNames` ; groupe de formes réimporté « Encres 2 » (#25337) ; série 381.
 - [ ] Image importée, collée ou texte posé hors du plan de travail actif, sur un autre plan plus haut dans la pile : PhotoCraft le met dans

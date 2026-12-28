@@ -8138,6 +8138,16 @@ bool CanvasWidget::panelPathTarget() const
     return !isTransforming() && penSubpath() < 0 && session_->panelPath() >= 0;
 }
 
+std::vector<int> CanvasWidget::drawnShapeSubpaths() const
+{
+    const int work = session_->targetPath();
+    const img::Path* p = drawnWork_ && work >= 0 && session_->paths()[static_cast<size_t>(work)].work ? session_->pathAt(work) : nullptr;
+    std::vector<int> subs;
+    if (p && drawnWork_->second > 0 && *p == drawnWork_->first)
+        for (size_t i = drawnWork_->second; i < p->subpaths.size(); ++i) subs.push_back(static_cast<int>(i));
+    return subs;
+}
+
 bool CanvasWidget::pathTransformTarget() const
 {
     if (tools_->tool != Tool::PathSelection && !transformsPoints(tools_->tool)) return false;

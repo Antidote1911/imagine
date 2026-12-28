@@ -361,6 +361,8 @@ public:
     // directe, le tracé de travail ou enregistré choisi et montré se transforme seul, à la place du calque.
     // beginTransform(mode, false, true) le transforme quel que soit l'outil (menu du clic droit des plumes).
     bool pathTransformTarget() const;
+    // La forme qu'un outil de forme vient d'ajouter au tracé de travail qui en avait déjà une ; vide après toute autre modification (PhotoCraft #33967)
+    std::vector<int> drawnShapeSubpaths() const;
     bool panelPathTarget() const; // Édition › Transformation prend le tracé choisi dans le panneau, quel que soit l'outil (PhotoCraft #29673)
     // Le tracé transformé tel que la boîte le montre (aperçu ; celui de la validation)
     img::Path pathTransformPreview() const;

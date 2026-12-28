@@ -620,13 +620,14 @@ void MainWindow::addShapeRows(std::vector<ContextItem>& v)
     // Avec un outil de forme, les lignes du remplissage restent actives sur un calque de pixels et disent qu'il n'est pas
     // une forme (PhotoCraft #13705, #13706), sauf pendant qu'un tracé se dessine à la Plume
     const bool overPixels = !ToolState::pathTool(tools_.tool) && l && l->hasPixels() && !l->text && !l->shape && !l->group && currentCanvas()->penSubpath() < 0;
+    const bool offered = !((tools_.tool == Tool::EllipseShape || tools_.tool == Tool::Line) && tools_.shape.mode == ToolState::ShapeMode::Path); // (PhotoCraft #33967)
     const auto notShape = [this] { statusBar()->showMessage(tr("Le calque actif n'est pas un calque de forme."), 5000); };
-    if (overPixels) v.push_back({QString(), tr("Copier le remplissage"), notShape});
+    if (overPixels) v.push_back({QString(), tr("Copier le remplissage"), notShape, offered});
     else v.push_back({QString(), tr("Copier le remplissage"), [this, s, at] { fillClipboard_ = s->doc().layer(at).fill; }, shape && l->fill && !two});
     v.push_back({QString(), tr("Copier le contour complet"), [this, s, at] { strokeClipboard_.emplace(s->doc().layer(at).stroke); },
                  shape && (l->stroke || tools_.tool == Tool::Pen || tools_.tool == Tool::PathSelection || (tools_.tool == Tool::FreeformPen && tools_.penShape)) && !two}); // « sans contour » se copie aussi (PhotoCraft #27725, #33952)
     v.push_back({});
-    if (overPixels) v.push_back({QString(), tr("Coller le remplissage"), notShape});
+    if (overPixels) v.push_back({QString(), tr("Coller le remplissage"), notShape, offered});
     else v.push_back({QString(), tr("Coller le remplissage"), [this, s, at] {
                      s->setLayerFill(at, *fillClipboard_);
                      s->commit(tr("Définir le remplissage du calque de forme")); // (PhotoCraft #27738)
@@ -756,7 +757,7 @@ std::vector<MainWindow::ContextItem> MainWindow::shapeContextItems(QPointF docPo
     if (!l) return {};
     const bool pixels = l->hasPixels() && !l->text && !l->shape && !l->group;
     const int active = s->targetPath();
-    const bool asPath = tools_.shape.mode == ToolState::ShapeMode::Path;
+    const bool asPath = tools_.shape.mode == ToolState::ShapeMode::Path, roundOrLine = tool == Tool::EllipseShape || tool == Tool::Line;
     if (tools_.shape.mode == ToolState::ShapeMode::Shape) {
         if (s->alphaTarget() >= 0) return {}; // la forme se peint dans la couche
         // L'Ellipse, sans tracé : aussi sur un groupe, un objet dynamique ou un texte (PhotoCraft #34022)
@@ -765,7 +766,11 @@ std::vector<MainWindow::ContextItem> MainWindow::shapeContextItems(QPointF docPo
         if (tool == Tool::Rectangle && !canvas->rectangleMenuAt(docPos)) return {};
         // L'Ellipse : pas de menu sur un calque de pixels quand un tracé est actif ou en cours (PhotoCraft)
         if (tool == Tool::EllipseShape && pixels && (s->pathAt(active) || canvas->penSubpath() >= 0)) return {};
-    } else if (!asPath || !pixels || active < 0 || !s->paths()[static_cast<size_t>(active)].work || tool == Tool::Line || tool == Tool::Star || tool == Tool::EllipseShape) {
+    } else if (!asPath || !pixels || tool == Tool::Star) {
+        return {};
+    } else if (roundOrLine) { // sur le tracé de travail, ou sans tracé (PhotoCraft #33967)
+        if (canvas->penSubpath() >= 0 || (active != -1 && (active < 0 || !s->paths()[static_cast<size_t>(active)].work))) return {};
+    } else if (active < 0 || !s->paths()[static_cast<size_t>(active)].work) {
         return {};
     }
     const img::Path* path = s->pathAt(active);
@@ -780,8 +785,11 @@ std::vector<MainWindow::ContextItem> MainWindow::shapeContextItems(QPointF docPo
     sep();
     v.push_back({QString(), tr("Créer une sélection…"), [this] { pathAction(PathsPanel::Action::Selection, true); }, has});
     cmd("view.newGuidesFromShape");
-    v.push_back({QString(), polygonPath ? tr("Remplir le sous-tracé…") : tr("Remplir le tracé…"), [this] { pathAction(PathsPanel::Action::Fill, true); }, has && pixels && !polygonPath});
-    v.push_back({QString(), polygonPath ? tr("Contourner le sous-tracé…") : tr("Contourner le tracé…"), [this] { pathAction(PathsPanel::Action::Stroke, true); }, has && pixels && !polygonPath});
+    // L'Ellipse et le Trait : la dernière forme dessinée seule, quand le tracé en avait déjà une
+    const std::vector<int> drawn = asPath && roundOrLine ? canvas->drawnShapeSubpaths() : std::vector<int>();
+    const bool part = polygonPath || !drawn.empty();
+    v.push_back({QString(), part ? tr("Remplir le sous-tracé…") : tr("Remplir le tracé…"), [this, drawn] { pathAction(PathsPanel::Action::Fill, true, drawn); }, has && pixels && !polygonPath});
+    v.push_back({QString(), part ? tr("Contourner le sous-tracé…") : tr("Contourner le tracé…"), [this, drawn] { pathAction(PathsPanel::Action::Stroke, true, drawn); }, has && pixels && !polygonPath});
     sep();
     cmd("layer.rasterize.layer", tr("Pixelliser le calque"));
     cmd("layer.rasterize.layerStyle", tr("Pixelliser le style de calque"));

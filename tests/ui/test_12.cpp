@@ -10782,6 +10782,64 @@ private slots:
         s->setUnsaved(false);
     }
 
+    // Clic droit de l'Ellipse et du Trait en mode Tracé (PhotoCraft #33967)
+    void ellipseLinePathMenu()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* canvas = w.newDocument(400, 300, true);
+        QTRY_VERIFY(canvas->width() > 50);
+        auto* s = canvas->session();
+        const auto row = [&](const QString& name) -> std::optional<bool> {
+            for (const auto& i : w.canvasContextItems({300, 250}))
+                if (i.label == name) return i.enabled;
+            return std::nullopt;
+        };
+        const auto draw = [&](double x) {
+            const QPoint a = canvas->fromDoc({x, 40}).toPoint(), b = canvas->fromDoc({x + 60, 100}).toPoint();
+            QTest::mousePress(canvas, Qt::LeftButton, {}, a);
+            for (int i = 1; i <= 5; ++i) QTest::mouseMove(canvas, a + (b - a) * i / 5);
+            QTest::mouseRelease(canvas, Qt::LeftButton, {}, b);
+        };
+        const QString whole = QStringLiteral("Remplir le tracé…"), part = QStringLiteral("Remplir le sous-tracé…");
+        for (const Tool t : {Tool::EllipseShape, Tool::Line}) {
+            while (!s->doc().paths.empty()) s->deletePath(0);
+            w.setTool(t);
+            w.tools().shape.mode = ToolState::ShapeMode::Path;
+            QCOMPARE(row(whole), std::optional(false)); // sans tracé, le menu s'ouvre et grise la ligne
+            QCOMPARE(row(QStringLiteral("Copier le remplissage")), std::optional(false));
+            draw(40);
+            QCOMPARE(s->doc().paths.size(), size_t(1));
+            QCOMPARE(row(whole), std::optional(true));
+            draw(200);
+            QCOMPARE(row(part), std::optional(true));
+            QCOMPARE(row(whole), std::nullopt);
+            QCOMPARE(canvas->drawnShapeSubpaths(), std::vector<int>{1});
+            s->undo();
+            QCOMPARE(row(whole), std::optional(true));
+            s->savePath(0, QStringLiteral("Tracé 1"));
+            QVERIFY(w.canvasContextItems({300, 250}).empty());
+        }
+        w.tools().shape.mode = ToolState::ShapeMode::Shape;
+        s->setUnsaved(false);
+    }
+
+    // X et Y d'une boîte tordue : le milieu de ses coins (PhotoCraft #27205)
+    void distortedReference()
+    {
+        TransformState t;
+        t.box = QRectF(0, 0, 100, 100);
+        t.quad = std::array<QPointF, 4>{QPointF(0, 0), QPointF(200, 0), QPointF(100, 100), QPointF(0, 100)};
+        QCOMPARE(t.pivot(), QPointF(75, 50));
+        t.movePivotTo({85, 50});
+        QCOMPARE((*t.quad)[0], QPointF(10, 0));
+        QCOMPARE(t.pivot(), QPointF(85, 50));
+        t.setReference({100, 100});
+        QVERIFY(QLineF(t.pivot(), QPointF(110, 100)).length() < 1e-6);
+    }
+
     // Le nom proposé dit la pointe et la taille (PhotoCraft #25427)
     void toolPresetNames()
     {
