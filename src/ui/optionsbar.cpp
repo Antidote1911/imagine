@@ -413,6 +413,7 @@ private:
 // le vide se voit avant lui, à Entrée ou à la perte du clavier
 class EmptiedAlert : public QObject {
 public:
+    bool smallest = false; // il prend plutôt sa plus petite valeur, sans alerte : l'Épaisseur du trait (PhotoCraft #28401)
     EmptiedAlert(QAbstractSpinBox* box, bool previous) : QObject(box), box_(box), previous_(previous) { box->installEventFilter(this); }
 
 protected:
@@ -423,6 +424,10 @@ protected:
         const auto* whole = qobject_cast<QSpinBox*>(box_);
         const auto* real = qobject_cast<QDoubleSpinBox*>(box_);
         if (!box_->isVisible() || !(whole ? whole->cleanText() : real->cleanText()).trimmed().isEmpty()) return false;
+        if (smallest && real) {
+            const_cast<QDoubleSpinBox*>(real)->setValue(real->minimum());
+            return false;
+        }
         QLocale locale;
         locale.setNumberOptions(QLocale::OmitGroupSeparator);
         const auto number = [&](double v) { return locale.toString(v, 'g', 12); };
@@ -2233,7 +2238,8 @@ QWidget* OptionsBar::typePage(Tool tool)
     });
     const auto applySize = [this, size = page.size] {
         if (syncing_ || size->currentText() == textSizeText()) return;
-        const auto entry = tools_->textUnits.readSize(size, true);
+        auto entry = tools_->textUnits.readSize(size, true);
+        if (size->currentText().trimmed().isEmpty()) entry = {0.01, {}}; // vidé : le plus petit corps, sans alerte (PhotoCraft #28401)
         if (entry.points) tools_->setTextSize(*entry.points);
         refresh();
         if (entry.points) emit textOptionsChanged();
@@ -2829,7 +2835,7 @@ QWidget* OptionsBar::shapePage(Tool tool)
         weight->useUnits(true);
         connect(weight, &QDoubleSpinBox::valueChanged, this, [this] { readShapePages(); });
         page.weight = weight;
-        new EmptiedAlert(page.weight, false);
+        (new EmptiedAlert(page.weight, false))->smallest = true;
         l->addWidget(page.weight);
     }
     l->addWidget(alignEdgesCheck());

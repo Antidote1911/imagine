@@ -19,6 +19,7 @@ enum class TrackScale {
     EmbossAmount,
     UnsharpAmount,
     Levels, // Seuil de l'Accentuation, Niveau du Tracé du contour : 0 à 255
+    VectorFeather, // Contour progressif d'un masque vectoriel : 0 à 1000 px (PhotoCraft)
     BrushSize, // taille des formes de 1 à 5000 px : points relevés par PhotoCraft (SIZE_TRACK)
 };
 

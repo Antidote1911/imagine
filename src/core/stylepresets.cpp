@@ -37,6 +37,16 @@ Effect gradientOverlay(uint32_t from, uint32_t to, float a)
     });
 }
 
+// Style par défaut (aucun) : ni effet ni option de fusion (PhotoCraft)
+StylePreset plain(std::string name)
+{
+    StylePreset p;
+    p.name = std::move(name);
+    p.blend = BlendMode::Normal;
+    p.fill = p.opacity = 255;
+    return p;
+}
+
 StylePreset preset(std::string name, std::vector<Effect> effects, std::optional<uint8_t> fill = std::nullopt)
 {
     StylePreset p;
@@ -54,7 +64,7 @@ std::vector<StyleGroup> builtinStyles()
     std::vector<StyleGroup> groups;
     groups.push_back({img::translate("core", "Bases"),
                       {
-                          preset(img::translate("core", "Style par défaut (aucun)"), {}, 255),
+                          plain(img::translate("core", "Style par défaut (aucun)")),
                           preset(img::translate("core", "Ombre portée"), {fx(K::DropShadow, [](Effect& e) { e.distance = 6, e.size = 8, e.opacity = .6f; })}),
                           preset(img::translate("core", "Ombre douce"), {fx(K::DropShadow, [](Effect& e) { e.distance = 2, e.size = 16, e.opacity = .45f; })}),
                           preset(img::translate("core", "Contour noir"), {fx(K::Stroke, [](Effect& e) { e.size = 3, e.color = hex(0x000000), e.position = StrokePosition::Outside; })}),
@@ -130,8 +140,9 @@ void applyStylePreset(Layer& layer, const StylePreset& preset, bool add)
     s.items.insert(s.items.end(), preset.style.items.begin(), preset.style.items.end());
     s.enabled = true;
     layer.style = s.items.empty() ? nullptr : std::make_shared<const LayerStyle>(std::move(s));
-    // En ajoutant, le calque garde ses options de fusion, sauf si le style en porte (PhotoCraft)
-    if (!add || preset.blend || preset.opacity) {
+    // En ajoutant, le calque garde ses options de fusion, sauf si le style en porte (PhotoCraft) ; le style par défaut n'ajoute rien
+    const bool none = preset.style.items.empty() && preset.blend == BlendMode::Normal && preset.fill == 255 && preset.opacity == 255;
+    if (!add || ((preset.blend || preset.opacity) && !none)) {
         if (preset.blend) layer.blend = *preset.blend;
         if (preset.fill) layer.fillOpacity = *preset.fill; // un style qui n'en dit rien laisse celui du calque (PhotoCraft #32108)
         if (preset.opacity) layer.opacity = *preset.opacity;

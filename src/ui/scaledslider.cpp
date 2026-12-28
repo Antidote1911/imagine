@@ -36,6 +36,8 @@ constexpr std::array<std::pair<double, double>, 6> kEmbossAmount{{{0, 1}, {0.25,
 constexpr std::array<std::pair<double, double>, 10> kUnsharpAmount{{{0, 1}, {0.125, 23}, {0.25, 46}, {0.5, 92}, {0.625, 130}, {0.75, 175}, {0.8, 194}, {0.875, 252}, {0.94, 338}, {1, 500}}};
 constexpr std::array<std::pair<double, double>, 12> kLevels{{{0, 0}, {0.125, 22}, {0.25, 45}, {0.5, 92}, {0.625, 114}, {0.75, 136}, {0.8, 146}, {0.83, 152}, {0.875, 169}, {0.94, 192}, {0.98, 223}, {1, 255}}};
 
+constexpr std::array<std::pair<double, double>, 6> kVectorFeather{{{0, 0}, {0.25, 4.6}, {0.5, 36.2}, {0.75, 159.7}, {0.97, 867.1}, {1, 1000}}};
+
 using Track = std::span<const std::pair<double, double>>;
 Track measured(TrackScale scale)
 {
@@ -49,6 +51,7 @@ Track measured(TrackScale scale)
     case TrackScale::EmbossAmount: return kEmbossAmount;
     case TrackScale::UnsharpAmount: return kUnsharpAmount;
     case TrackScale::Levels: return kLevels;
+    case TrackScale::VectorFeather: return kVectorFeather;
     default: return {};
     }
 }

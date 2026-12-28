@@ -9,6 +9,7 @@
 #include "angledial.h"
 #include "curveeditor.h"
 #include <QCheckBox>
+#include <QMessageBox>
 #include "core/livegradient.h"
 #include "core/filllayer.h"
 #include "optionsbar.h"
@@ -2193,7 +2194,7 @@ void PropertiesPanel::maskSliders(QObject* context, QVBoxLayout* sec, const QStr
     for (int k = 0; k < 2; ++k) {
         const Row& r = rows[k];
         grid->addWidget(new QLabel(r.label), k, 0);
-        auto* slider = new ScaledSlider(k == 1 ? TrackScale::Cube : TrackScale::Linear);
+        auto* slider = new ScaledSlider(k == 0 ? TrackScale::Linear : prefix == QLatin1String("vectorMask") ? TrackScale::VectorFeather : TrackScale::Cube);
         slider->setObjectName(r.name);
         const double scale = r.decimals ? 10.0 : 1.0; // contour progressif : dixièmes de pixel
         slider->setRange(0, static_cast<int>(r.max * scale));

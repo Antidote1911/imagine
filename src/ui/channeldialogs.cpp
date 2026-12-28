@@ -102,7 +102,7 @@ std::optional<SaveSelection> askSaveSelection(QWidget* parent, const QStringList
     return SaveSelection{channel->currentIndex() == channel->count() - 1 ? -1 : channel->currentIndex(), name->text(), kOps[group->checkedId()]};
 }
 
-std::optional<LoadSelection> askLoadSelection(QWidget* parent, const QStringList& sources)
+std::optional<LoadSelection> askLoadSelection(QWidget* parent, const QStringList& sources, int first)
 {
     QDialog dlg(parent);
     dlg.setWindowTitle(QObject::tr("Récupérer la sélection"));
@@ -116,6 +116,7 @@ std::optional<LoadSelection> askLoadSelection(QWidget* parent, const QStringList
     auto* channel = new QComboBox;
     channel->setObjectName(QStringLiteral("loadChannel"));
     channel->addItems(sources);
+    channel->setCurrentIndex(first);
     auto* invert = new QCheckBox(QObject::tr("Inverser", "couche"));
     invert->setObjectName(QStringLiteral("invert"));
     g->addWidget(new QLabel(QObject::tr("Document :")), 0, 0);

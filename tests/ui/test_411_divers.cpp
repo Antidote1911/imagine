@@ -4,6 +4,7 @@
 #include "core/artboard.h"
 #include "core/nativepixels.h"
 #include "lensdialog.h"
+#include "scaledslider.h"
 
 class UiTest411Divers : public UiTests {
     Q_OBJECT
@@ -324,6 +325,112 @@ private slots:
         QCOMPARE(mask().feather, 1000.f);
         QVERIFY(type("maskFeatherField", QStringLiteral("abc")).contains(QStringLiteral("incorrecte")));
         QCOMPARE(mask().feather, 1000.f);
+    }
+
+    // L'arrière-plan seul ne prend pas de style, sauf ajouté avec Maj (PhotoCraft #32106)
+    void backgroundRefusesStyle()
+    {
+        Session s(img::Document(20, 20), QStringLiteral("Nouveau"));
+        s.doc().addLayer("Fond");
+        s.doc().layer(0).background = true;
+        img::StylePreset shadow;
+        shadow.style.items.push_back(img::Effect{});
+        QVERIFY(!s.applyStylePreset(shadow, false) && s.doc().layer(0).background && !s.doc().layer(0).style);
+        QVERIFY(s.applyStylePreset(shadow, true) && !s.doc().layer(0).background && s.doc().layer(0).style);
+    }
+
+    // Diffusion refuse un calque vide, sans étape (PhotoCraft #29484)
+    void diffuseRefusesEmpty()
+    {
+        MainWindow w;
+        w.show();
+        Session* s = w.newDocument(20, 20, false)->session();
+        QAction* a = w.command(QStringLiteral("filter.stylize.diffuse"));
+        QTRY_VERIFY(a->isEnabled());
+        QString said;
+        QTimer::singleShot(0, &w, [&] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if (auto* box = qobject_cast<QMessageBox*>(dlg)) said = box->text();
+            if (dlg) dlg->reject();
+        });
+        const int at = s->history().index();
+        a->trigger();
+        QVERIFY2(said.contains(QStringLiteral("est vide")), qPrintable(said));
+        QCOMPARE(s->history().index(), at);
+    }
+
+    // Récupérer la sélection en mode Masque : sa couche en dernier, choisie (PhotoCraft #30738)
+    void loadSelectionQuickMask()
+    {
+        MainWindow w;
+        w.show();
+        Session* s = w.newDocument(20, 20, false)->session();
+        QVERIFY(s->newChannel(QStringLiteral("Un")));
+        s->selectChannel(-1, false);
+        s->toggleQuickMask();
+        QVERIFY(s->inQuickMask());
+        QStringList names;
+        int chosen = -1;
+        QTimer::singleShot(0, &w, [&] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if (!dlg) return;
+            if (auto* list = dlg->findChild<QComboBox*>(QStringLiteral("loadChannel"))) {
+                for (int i = 0; i < list->count(); ++i) names << list->itemText(i);
+                chosen = list->currentIndex();
+            }
+            dlg->reject();
+        });
+        QAction* load = w.command(QStringLiteral("select.loadSelection"));
+        QTRY_VERIFY(load->isEnabled());
+        load->trigger();
+        QVERIFY2(names.size() > 2 && names.first() == QStringLiteral("Un") && chosen == names.size() - 1, qPrintable(names.join(QLatin1Char('|'))));
+        std::string quick;
+        for (const auto& c : s->doc().channels)
+            if (c.quickMask) quick = c.name;
+        QCOMPARE(names.last(), QString::fromStdString(quick));
+    }
+
+    // Vidée puis validée, l'Épaisseur du trait prend 1 px et le corps du texte 0,01 pt, sans alerte (PhotoCraft #28401)
+    void emptiedSizesTakeTheSmallest()
+    {
+        MainWindow w;
+        w.resize(1300, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        w.newDocument(60, 40, true);
+        w.setTool(Tool::Line);
+        QDoubleSpinBox* weight = nullptr;
+        for (auto* b : w.findChildren<QDoubleSpinBox*>(QStringLiteral("shapeWeight")))
+            if (b->isVisible()) weight = b;
+        QVERIFY(weight);
+        weight->setValue(12);
+        weight->setFocus();
+        weight->selectAll();
+        QTest::keyClick(weight, Qt::Key_Backspace);
+        QTest::keyClick(weight, Qt::Key_Return);
+        QCOMPARE(weight->value(), 1.0);
+        QTest::qWait(20);
+        QVERIFY(w.findChildren<QMessageBox*>().isEmpty());
+        w.setTool(Tool::Type);
+        QComboBox* size = nullptr;
+        for (auto* b : w.findChildren<QComboBox*>(QStringLiteral("textSize")))
+            if (b->isVisible()) size = b;
+        QVERIFY(size);
+        size->lineEdit()->setFocus();
+        size->lineEdit()->selectAll();
+        QTest::keyClick(size->lineEdit(), Qt::Key_Backspace);
+        QTest::keyClick(size->lineEdit(), Qt::Key_Return);
+        QVERIFY2(std::abs(w.tools().text.size - 0.01) < 1e-4, qPrintable(QString::number(w.tools().text.size)));
+        QVERIFY(w.findChildren<QMessageBox*>().isEmpty());
+    }
+
+    // Le curseur du Contour progressif d'un masque vectoriel donne plus de course aux petites valeurs
+    void vectorFeatherTrack()
+    {
+        QCOMPARE(trackValue(TrackScale::VectorFeather, 0.25, 0, 1000), 4.6);
+        QCOMPARE(trackValue(TrackScale::VectorFeather, 0.5, 0, 1000), 36.2);
+        QCOMPARE(trackPosition(TrackScale::VectorFeather, 159.7, 0, 1000), 0.75);
+        QCOMPARE(trackValue(TrackScale::VectorFeather, 1, 0, 1000), 1000.0);
     }
 };
 

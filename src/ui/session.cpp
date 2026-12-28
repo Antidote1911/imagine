@@ -3654,6 +3654,8 @@ bool Session::applyStylePreset(const img::StylePreset& preset, bool add)
 {
     // Refusé quand tous les calques choisis sont entièrement verrouillés ; un seul libre, et tous le prennent (PhotoCraft #32107)
     if (std::ranges::all_of(doc_.selectedLayers(), [this](int i) { return effectsLocked(i); })) return false;
+    // L'arrière-plan seul ne prend pas de style, sauf ajouté ; parmi d'autres, il devient un calque (PhotoCraft #32106)
+    if (const auto chosen = doc_.selectedLayers(); !add && chosen.size() == 1 && doc_.layer(*chosen.begin()).background) return false;
     bool any = false;
     for (int i : doc_.selectedLayers()) {
         if (!canStyle(i)) continue;

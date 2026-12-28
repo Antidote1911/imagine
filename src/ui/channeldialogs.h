@@ -29,7 +29,7 @@ struct LoadSelection {
     bool invert = false;
     img::Mask::Op op = img::Mask::Op::Replace;
 };
-std::optional<LoadSelection> askLoadSelection(QWidget* parent, const QStringList& sources);
+std::optional<LoadSelection> askLoadSelection(QWidget* parent, const QStringList& sources, int first = 0);
 
 std::optional<img::AlphaChannel> askChannelOptions(QWidget* parent, const img::AlphaChannel& start);
 // Nouvelle couche… (menu du panneau, Alt + clic sur « Créer une couche ») : nom, La couleur indique (zones masquées

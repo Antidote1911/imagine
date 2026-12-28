@@ -1223,7 +1223,12 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
              // Garder en tête les sélections enregistrées, puis les sources du calque actif.
              QStringList sources;
              std::vector<std::pair<Session::SelectionSource, int>> kinds;
+             int quick = -1; // la couche du mode Masque finit la liste et s'y trouve choisie (PhotoCraft #30738)
              for (size_t k = 0; k < s->doc().channels.size(); ++k) {
+                 if (s->doc().channels[k].quickMask) {
+                     quick = static_cast<int>(k);
+                     continue;
+                 }
                  sources << QString::fromStdString(s->doc().channels[k].name);
                  kinds.push_back({Session::SelectionSource::Channel, static_cast<int>(k)});
              }
@@ -1249,8 +1254,12 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
                      kinds.push_back({Session::SelectionSource::Color, c});
                  }
              }
+             if (quick >= 0) {
+                 sources << QString::fromStdString(s->doc().channels[static_cast<size_t>(quick)].name);
+                 kinds.push_back({Session::SelectionSource::Channel, quick});
+             }
              if (sources.isEmpty()) return;
-             if (const auto a = askLoadSelection(this, sources)) {
+             if (const auto a = askLoadSelection(this, sources, quick >= 0 ? static_cast<int>(sources.size()) - 1 : 0)) {
                  const auto [kind, k] = kinds[static_cast<size_t>(a->source)];
                  s->loadSelection(kind, k, a->invert, a->op);
              }

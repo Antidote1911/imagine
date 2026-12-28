@@ -26392,6 +26392,13 @@ static void testStylePresets()
     CHECK(l.style->items.size() == 1 && l.fillOpacity == 0);
     applyStylePreset(l, groups[0].items[0], false);
     CHECK(!l.style && l.fillOpacity == 255);
+    // Style par défaut : la fusion revient à la normale ; ajouté, il ne change rien
+    l.blend = BlendMode::Multiply;
+    l.opacity = l.fillOpacity = 90;
+    applyStylePreset(l, groups[0].items[0], true);
+    CHECK(l.blend == BlendMode::Multiply && l.opacity == 90 && l.fillOpacity == 90);
+    applyStylePreset(l, groups[0].items[0], false);
+    CHECK(l.blend == BlendMode::Normal && l.opacity == 255 && l.fillOpacity == 255);
     // Enregistrement d'un style de l'utilisateur
     StylePreset mine = chrome;
     mine.name = "Mon style";
