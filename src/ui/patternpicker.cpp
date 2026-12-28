@@ -4,6 +4,7 @@
 #include <QKeyEvent>
 #include <QMenu>
 #include <QMessageBox>
+#include <QMimeData>
 #include <QPainter>
 
 QIcon patternIcon(const img::Pattern& pattern, QSize size)
@@ -102,6 +103,27 @@ QList<int> PatternPicker::selectedPatterns() const
     return indices;
 }
 
+QMimeData* PatternPicker::mimeData(const QList<QTreeWidgetItem*>& items) const
+{
+    if (items.isEmpty() || !items.front()->parent()) return nullptr;
+    auto* data = new QMimeData; // l'identifiant, puis le nom
+    data->setData(QLatin1String(kMime), items.front()->data(0, Qt::UserRole + 1).toByteArray() + '\n' + items.front()->text(0).toUtf8());
+    return data;
+}
+
+const img::Pattern* PatternPicker::presetFromMime(const QMimeData* data)
+{
+    if (!data || !data->hasFormat(QLatin1String(kMime))) return nullptr;
+    const QByteArray bytes = data->data(QLatin1String(kMime));
+    const qsizetype cut = bytes.indexOf('\n');
+    const std::string id = bytes.left(std::max<qsizetype>(cut, 0)).toStdString();
+    if (!id.empty())
+        for (const img::PatternGroup& g : PatternLibrary::instance().groups())
+            for (const img::Pattern& p : g.items)
+                if (p.id == id) return &p;
+    return PatternLibrary::instance().find(bytes.mid(cut + 1).toStdString());
+}
+
 void PatternPicker::enableLibraryActions()
 {
     libraryActions_ = true;
@@ -114,6 +136,9 @@ void PatternPicker::enableLibraryActions()
         }
     });
     setSelectionMode(QAbstractItemView::ExtendedSelection);
+    setDragEnabled(true);
+    setDragDropMode(QAbstractItemView::DragOnly);
+    setDefaultDropAction(Qt::CopyAction);
     setContextMenuPolicy(Qt::CustomContextMenu);
     connect(this, &QWidget::customContextMenuRequested, this, [this](QPoint at) {
         auto* item = itemAt(at);

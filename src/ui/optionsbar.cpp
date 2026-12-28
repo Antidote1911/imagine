@@ -2352,6 +2352,8 @@ void OptionsBar::shapeAppearanceRow(ShapePage& page)
         const auto typed = [this, wf, hf, link](bool widthTyped) {
             if (syncing_ || !shapeSize_ || shapeSize_->width() <= 0 || shapeSize_->height() <= 0) return;
             double nw = wf->value(), nh = hf->value();
+            // Un trait va de 1 à 300 000 px : hors de là, la valeur la plus proche (PhotoCraft #19759)
+            if (shapeLine_) nw = std::max(nw, 1.0), nh = std::max(nh, 1.0);
             if (link->isChecked() && !shapeLine_) {
                 if (widthTyped) nh = nw * shapeSize_->height() / shapeSize_->width();
                 else nw = nh * shapeSize_->width() / shapeSize_->height();

@@ -213,6 +213,20 @@ private:
 };
 } // namespace
 
+namespace {
+// Le raccourci d'Edition › Effacer, quel qu'il soit, à part de sa ligne de menu
+class ClearKey final : public QObject {
+public:
+    ClearKey(std::function<bool()> run, QObject* parent) : QObject(parent), run_(std::move(run)) {}
+
+protected:
+    bool eventFilter(QObject*, QEvent* e) override { return e->type() == QEvent::Shortcut && run_(); }
+
+private:
+    std::function<bool()> run_;
+};
+} // namespace
+
 void MainWindow::createMenus()
 {
     const QHash<QString, Handler> known = handlers();
@@ -590,6 +604,7 @@ void MainWindow::createMenus()
         }
         if (!menu) addAction(a); // sans ligne de menu : le raccourci reste actif dans la fenêtre
         commands_.insert(id, a);
+        if (id == QLatin1String("edit.clear")) a->installEventFilter(new ClearKey([this, a] { return a->isEnabled() && fillByDelete(); }, a));
         const auto h = known.constFind(id);
         if (h == known.constEnd()) {
             a->setEnabled(false); // commande de Photoshop pas encore faite

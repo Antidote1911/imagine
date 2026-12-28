@@ -595,6 +595,8 @@ Rgba8 swatchInDocument(const DocumentColor& c, Rgba8 color)
         }
     float px[5] = {};
     nativePixel(c, color, px);
+    // Un document Bitmap ne contient que du noir et du blanc : le gris de la couleur, au seuil de 50 % (PhotoCraft #17601, #17679)
+    if (c.format.mode == ColorMode::Bitmap) px[0] = px[0] >= 0.5f ? 1.f : 0.f;
     Rgba8 o = proxyPixel(c, px);
     keepInk(c, o, px);
     o.a = a;

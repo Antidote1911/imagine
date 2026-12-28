@@ -10908,7 +10908,7 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
     }
     if (digitKey(e) || blendKey(e)) return;
     if ((e->key() == Qt::Key_Delete || e->key() == Qt::Key_Backspace) && !(e->modifiers() & ~Qt::KeypadModifier) && !e->isAutoRepeat() && drag_ == Drag::None &&
-        !isTransforming() && !isEditingText() && !session_->doc().hasSelection()) {
+        !isTransforming() && !isEditingText() && (e->key() == Qt::Key_Backspace || !session_->doc().hasSelection())) {
         emit deletePressed();
         return;
     }

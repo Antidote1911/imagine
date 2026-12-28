@@ -6415,7 +6415,8 @@ private slots:
         ResultPreview t{w, canvas};
         Session* s = t.s;
         ToolState& tools = w.tools();
-        tools.foreground = QColor(230, 40, 90);
+        // En Bitmap, la couleur est noire ou blanche au seuil de 50 % (PhotoCraft #17601) : claire, elle se voit sur l'aplat noir
+        tools.foreground = mode == QLatin1String("bitmap") ? QColor(250, 235, 240) : QColor(230, 40, 90);
         QTimer boxes; // les questions des conversions
         boxes.callOnTimeout(&w, [] {
             if (auto* ask = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) ask->defaultButton() ? ask->defaultButton()->click() : ask->buttons().first()->click();

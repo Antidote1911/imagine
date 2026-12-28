@@ -1551,6 +1551,8 @@ public:
     // dégradé ; pixels : un calque Dégradé au-dessus, écrêté) ; sinon un calque Dégradé au-dessus du calque actif. Rend le
     // calque touché ou créé, -1 si rien n'a changé (hors du document, calque verrouillé)
     int dropGradient(const img::GradientPreset& preset, QPoint p, std::array<float, 3> foreground, std::array<float, 3> background);
+    int dropPattern(const img::Pattern& pattern, QPoint p); // de même pour un motif du panneau Motifs (PhotoCraft #31572)
+    int dropFillLayer(int target, const img::FillContent& fill, const QString& kind); // leur nouveau calque, sur target
     int gradientDropTarget(QPoint p) const; // -1 : aucun calque
 
     // Géométrie du document. Toutes émettent sizeChanged() si la taille change.

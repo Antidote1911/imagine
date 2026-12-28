@@ -7,6 +7,7 @@
 #include "actionrecorder.h"
 #include "colorpicker.h"
 #include "gradientpicker.h"
+#include "patternpicker.h"
 #include "shapepicker.h"
 #include "toolcolor.h"
 #include "core/artboard.h"
@@ -989,7 +990,8 @@ QPoint dropPixel(const CanvasWidget& c, QPointF widgetPos)
 
 void CanvasWidget::dragEnterEvent(QDragEnterEvent* e)
 {
-    if (!ShapePicker::presetFromMime(e->mimeData()) && !e->mimeData()->hasFormat(QLatin1String(GradientPicker::kMime))) {
+    if (!ShapePicker::presetFromMime(e->mimeData()) && !e->mimeData()->hasFormat(QLatin1String(GradientPicker::kMime)) &&
+        !e->mimeData()->hasFormat(QLatin1String(PatternPicker::kMime))) {
         e->ignore(); // fichiers, calques : la fenêtre les prend
         return;
     }
@@ -999,7 +1001,8 @@ void CanvasWidget::dragEnterEvent(QDragEnterEvent* e)
 
 void CanvasWidget::dragMoveEvent(QDragMoveEvent* e)
 {
-    if (!ShapePicker::presetFromMime(e->mimeData()) && !e->mimeData()->hasFormat(QLatin1String(GradientPicker::kMime))) {
+    if (!ShapePicker::presetFromMime(e->mimeData()) && !e->mimeData()->hasFormat(QLatin1String(GradientPicker::kMime)) &&
+        !e->mimeData()->hasFormat(QLatin1String(PatternPicker::kMime))) {
         e->ignore();
         return;
     }
@@ -1028,6 +1031,12 @@ void CanvasWidget::dropEvent(QDropEvent* e)
                                     tools_->shape.alignEdges) < 0) return;
         e->setDropAction(Qt::CopyAction);
         e->accept();
+        return;
+    }
+    if (const img::Pattern* pattern = PatternPicker::presetFromMime(e->mimeData())) {
+        e->setDropAction(Qt::CopyAction);
+        e->accept();
+        session_->dropPattern(img::Pattern(*pattern), dropPixel(*this, e->position()));
         return;
     }
     const std::optional<img::GradientPreset> preset = GradientPicker::presetFromMime(e->mimeData());

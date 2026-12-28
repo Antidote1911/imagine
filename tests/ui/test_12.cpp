@@ -11585,6 +11585,94 @@ private slots:
         for (const char* id : {"ripple", "shear", "spherize", "twirl", "wave", "zigZag"})
             QTRY_VERIFY2(w.command(QStringLiteral("filter.distort.") + QLatin1String(id))->isEnabled(), id);
     }
+
+    // Série 396 : Suppr sur l'arrière-plan ouvre Remplir sans rien retenir (#18438), couleurs noires ou blanches en Bitmap (#17601, #17679)
+    void deleteKeyFillsBackground()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* c = w.newDocument(60, 60, true);
+        Session* s = c->session();
+        QVERIFY(s->doc().activeLayer()->background);
+        w.tools().background = QColor(10, 20, 200);
+        s->selectMask(img::Mask::rect(60, 60, {20, 20, 10, 10}), QStringLiteral("Rectangle"));
+        c->setFocus();
+        for (const auto key : {Qt::Key_Delete, Qt::Key_Backspace}) {
+            const int at = s->history().index();
+            QString shown;
+            QTimer::singleShot(200, &w, [&] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if (!dlg) return;
+                for (const auto* box : dlg->findChildren<QComboBox*>())
+                    if (box->currentText() == QStringLiteral("Contenu pris en compte")) shown = dlg->windowTitle();
+                dlg->reject();
+            });
+            QTest::keyClick(c, key);
+            QTRY_COMPARE(shown, QStringLiteral("Remplir"));
+            QCOMPARE(s->history().index(), at);
+        }
+        w.command(QStringLiteral("edit.clear"))->trigger(); // le menu efface tout de suite
+        QVERIFY(!QApplication::activeModalWidget());
+        QCOMPARE(s->doc().layer(0).pixelAt(25, 25), (img::Rgba8{10, 20, 200, 255}));
+        s->addLayer();
+        s->doc().layer(s->doc().active()).pixels.fillRect({0, 0, 60, 60}, {200, 0, 0, 255});
+        QTest::keyClick(c, Qt::Key_Backspace); // un calque ordinaire se vide
+        QCOMPARE(s->doc().layer(s->doc().active()).pixelAt(25, 25).a, uint8_t(0));
+
+        img::DocumentColor bits;
+        bits.format.mode = img::ColorMode::Bitmap;
+        const auto level = [&](img::Rgba8 color) { return int(img::swatchInDocument(bits, color).r); };
+        QCOMPARE(level({255, 0, 255, 255}), 0);
+        QCOMPARE(level({40, 40, 40, 255}), 0);
+        QCOMPARE(level({230, 230, 230, 255}), 255);
+        QCOMPARE(level({255, 255, 255, 255}), 255);
+    }
+
+    // Série 397 : un motif déposé sur l'image va au calque sous le pointeur (PhotoCraft #31572)
+    void patternDropTargets()
+    {
+        const auto& groups = PatternLibrary::instance().groups();
+        QVERIFY(!groups.empty() && groups.front().items.size() > 1);
+        const img::Pattern a = groups.front().items[0], b = groups.front().items[1];
+        img::Document doc(80, 80);
+        doc.addLayer("Pixels");
+        doc.layer(0).pixels.fillRect({0, 0, 80, 40}, {255, 0, 0, 255});
+        Session s(doc, QStringLiteral("Image"));
+        QCOMPARE(s.dropPattern(a, {200, 10}), -1);
+        const int fill = s.dropPattern(a, {40, 10}); // un calque de motif écrêté
+        QCOMPARE(fill, 1);
+        QVERIFY(s.doc().layer(1).clipped && s.doc().layer(1).fill && s.doc().layer(1).fill->patternName == a.name);
+        QCOMPARE(QString::fromStdString(s.doc().layer(1).name), QStringLiteral("Motif 1"));
+        QCOMPARE(s.dropPattern(b, {40, 10}), 1); // le motif change, sans nouveau calque
+        QCOMPARE(s.doc().layerCount(), 2);
+        QVERIFY(s.doc().layer(1).fill->patternName == b.name);
+        s.undo();
+        QVERIFY(s.doc().layer(1).fill->patternName == a.name);
+
+        // Le glisser du panneau porte le motif choisi
+        PatternPicker picker;
+        picker.enableLibraryActions();
+        QVERIFY(picker.dragEnabled());
+        const std::unique_ptr<QMimeData> data(picker.model()->mimeData({picker.model()->index(1, 0, picker.model()->index(0, 0))}));
+        const img::Pattern* found = PatternPicker::presetFromMime(data.get());
+        QVERIFY(found && found->name == b.name);
+        // Sur le canevas
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* c = w.newDocument(80, 80, true);
+        const QPointF at = c->fromDoc({40, 40});
+        QDragEnterEvent enter(at.toPoint(), Qt::CopyAction, data.get(), Qt::LeftButton, {});
+        QApplication::sendEvent(c, &enter);
+        QVERIFY(enter.isAccepted());
+        QDropEvent drop(at, Qt::CopyAction, data.get(), Qt::LeftButton, {});
+        QApplication::sendEvent(c, &drop);
+        QCOMPARE(c->session()->doc().layerCount(), 2);
+        QVERIFY(c->session()->doc().layer(1).fill && !c->session()->doc().layer(1).clipped); // au-dessus de l'arrière-plan
+    }
 };
 
 static const UiTestsIn<UiTest12> registered;

@@ -1,4 +1,5 @@
 #include "core/colormode.h"
+#include "adjustdialogs.h"
 #include "core/psd/psdmap.h"
 #include "toolstate.h"
 #include "session.h"
@@ -6761,7 +6762,49 @@ int Session::dropGradient(const img::GradientPreset& preset, QPoint p, std::arra
         else style.items.push_back(e);
         return setLayerStyle(i, style, tr("Incrustation en dégradé")) ? i : -1;
     }
-    // Calque de pixels : un calque Dégradé juste au-dessus, écrêté sauf sur l'arrière-plan ou un calque entièrement verrouillé ;
+    return dropFillLayer(i, gradientFill(nullptr), tr("Dégradé"));
+}
+
+int Session::dropPattern(const img::Pattern& pattern, QPoint p)
+{
+    // Règles de PhotoCraft (pattern.presets.apply avec un point, #31572)
+    if (previewing() || !docRect().contains(p)) return -1;
+    const int i = gradientDropTarget(p);
+    const img::Layer* l = i >= 0 ? &doc_.layer(i) : nullptr;
+    img::FillContent fill;
+    setFillPattern(fill, pattern);
+    const bool locked = l && (l->allLocks() & (img::LockAll | img::LockPixels));
+    if (l && l->fill && !locked && (l->shape || l->fill->kind == img::FillContent::Kind::Pattern)) {
+        // Une forme prend le motif, un calque de motif le change : l'échelle, l'angle et la place d'un motif restent
+        const bool kept = l->fill->kind == img::FillContent::Kind::Pattern;
+        if (kept) {
+            fill = *l->fill;
+            setFillPattern(fill, pattern);
+        }
+        const QString step = l->shape ? tr("Définir le remplissage du calque de forme") : tr("Modifier le calque de motif");
+        setLayerFill(i, fill);
+        commit(step);
+        return i;
+    }
+    if (l && l->text && !locked) { // une Incrustation de motif, à la place de celle qu'il a déjà
+        img::LayerStyle style = l->style ? *l->style : img::LayerStyle{};
+        img::Effect e = img::defaultEffect(img::FxKind::PatternOverlay);
+        e.blend = img::BlendMode::Normal;
+        e.opacity = 1;
+        e.pattern = pattern;
+        style.enabled = true;
+        const auto same = std::ranges::find(style.items, img::FxKind::PatternOverlay, &img::Effect::kind);
+        if (same != style.items.end()) *same = e;
+        else style.items.push_back(e);
+        return setLayerStyle(i, style, tr("Incrustation de motif")) ? i : -1;
+    }
+    return dropFillLayer(i, fill, tr("Motif"));
+}
+
+int Session::dropFillLayer(int i, const img::FillContent& fill, const QString& kind)
+{
+    const img::Layer* l = i >= 0 ? &doc_.layer(i) : nullptr;
+    // Calque de pixels : un calque de remplissage juste au-dessus, écrêté sauf sur l'arrière-plan ou un calque entièrement verrouillé ;
     // non écrêté, il passe au-dessus des calques déjà écrêtés sur lui. Ailleurs (rien, réglage, objet dynamique…) : au-dessus du
     // calque actif, comme un clic sur le panneau.
     std::optional<bool> clip;
@@ -6779,8 +6822,15 @@ int Session::dropGradient(const img::GradientPreset& preset, QPoint p, std::arra
     }
     // La sélection reste et le calque prend le masque par défaut (PhotoCraft, layer_place::insert_new)
     const img::Mask selection = doc_.selection(), last = lastSelection_;
-    const int at = newFillLayer(gradientFill(nullptr), freeLayerName(doc_, tr("Dégradé")), tr("Dégradé"), img::BlendMode::Normal, 100, false);
+    const int at = newFillLayer(fill, freeLayerName(doc_, kind), kind, img::BlendMode::Normal, 100, false);
     if (at < 0) return -1;
+    if (fill.kind == img::FillContent::Kind::Pattern) // le motif part de l'origine du document (PhotoCraft #19912)
+        if (const auto anchor = img::patternAnchor(doc_.layer(at), doc_.bounds())) {
+            img::FillContent placed = *doc_.layer(at).fill;
+            placed.patternX = static_cast<float>(-(*anchor)[0]);
+            placed.patternY = static_cast<float>(-(*anchor)[1]);
+            doc_.layer(at).fill = std::make_shared<const img::FillContent>(std::move(placed));
+        }
     if (!selection.empty()) {
         if (defaultFillMasks()) doc_.layer(at).mask = img::LayerMask(255);
         else doc_.layer(at).mask.reset();
@@ -6791,7 +6841,7 @@ int Session::dropGradient(const img::GradientPreset& preset, QPoint p, std::arra
     if (clip) doc_.layer(at).clipped = *clip;
     emit layersChanged();
     emit pixelsChanged(docRect());
-    commit(tr("Nouveau calque %1").arg(tr("Dégradé")));
+    commit(tr("Nouveau calque %1").arg(kind));
     return at;
 }
 

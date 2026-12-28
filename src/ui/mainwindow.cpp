@@ -218,7 +218,7 @@ private:
             for (QAction* a : main_->findChildren<QAction*>())
                 if (a->isEnabled() && ours(a) && window(a->shortcutContext()) && a->shortcuts().contains(k)) {
                     if (e.isAutoRepeat() && !a->autoRepeat()) return [] {};
-                    return [a = QPointer(a)] { if (a) a->trigger(); };
+                    return [a = QPointer(a), main = main_] { if (a) main->triggerByKey(a); };
                 }
             for (QShortcut* s : main_->findChildren<QShortcut*>())
                 if (s->isEnabled() && window(s->context()) && s->parentWidget() && s->parentWidget()->window() == main_ && s->keys().contains(k)) {

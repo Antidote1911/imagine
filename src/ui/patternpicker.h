@@ -9,6 +9,7 @@
 #include <QTreeWidget>
 
 class QMenu;
+class QMimeData;
 
 // Bibliothèque commune à toutes les fenêtres ; les motifs ajoutés vont dans le dernier groupe, « Mes motifs »
 class PatternLibrary : public QObject {
@@ -51,9 +52,16 @@ public:
     void showPattern(const img::Pattern& pattern); // le sélectionne dans la liste, sans rien émettre
     void enableLibraryActions(); // panneau Motifs
     void fillMenu(QMenu& menu);
+    // Panneau Motifs : un motif se glisse sur l'image, qui le dépose (CanvasWidget, Session::dropPattern)
+    static constexpr const char* kMime = "application/x-imagine-pattern";
+    static const img::Pattern* presetFromMime(const QMimeData* data);
 
 signals:
     void chosen(const img::Pattern& pattern);
+
+protected:
+    QStringList mimeTypes() const override { return {QLatin1String(kMime)}; }
+    QMimeData* mimeData(const QList<QTreeWidgetItem*>& items) const override;
 
 private:
     bool event(QEvent* e) override;

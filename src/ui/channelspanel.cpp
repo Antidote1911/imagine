@@ -437,7 +437,13 @@ void ChannelsPanel::rebuild()
     const bool gray = session_->maskView() == 1, maskTarget = maskRow_ && session_->editingMask() && session_->alphaTarget() < 0;
     // Vignettes de l'image : seulement quand le panneau est visible (recalculées à son ouverture)
     const Samples samples = isVisible() ? sampleImage(doc) : Samples{};
-    const QStringList names = colorChannelNames(doc.color.format.mode);
+    QStringList names = colorChannelNames(doc.color.format.mode);
+    // La couche d'un document en Bichromie porte le nom de ses encres : une ou deux (PhotoCraft #30456)
+    if (doc.color.format.mode == img::ColorMode::Duotone && doc.color.duotone && names.size() == 1) {
+        const size_t inks = doc.color.duotone->inks.size();
+        if (inks == 1) names[0] = tr("Monochrome");
+        else if (inks == 2) names[0] = tr("Bichromie");
+    }
     for (int c = img::hasComposite(doc) ? -1 : 0; c < colors; ++c) { // Multicouche : ses encres seules
         auto* it = new QListWidgetItem(c < 0 ? compositeChannelName(doc.color.format.mode) : names[c], list_);
         rows_.push_back(c);

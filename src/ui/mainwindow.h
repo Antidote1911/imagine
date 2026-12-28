@@ -180,6 +180,7 @@ public:
     bool refusesEmptyLayer(const QString& command); // réglage ou filtre refusé, avec un message, sur un calque de pixels vide
     bool smartFilterAllowed(const QString& id) const; // la commande du menu Filtre peut devenir un filtre dynamique
     void editSmartFilter(int layer, int index);       // double clic : la boîte du filtre, avec ses réglages
+    void triggerByKey(QAction* a); // une commande lancée par son raccourci
     bool smartFilterBlendingOptions(int layer, int index); // index −1 : le filtre du haut
     void setSmartFilterVisible(int layer, int index, bool visible); // index −1 : tous les filtres
     void deleteSmartFilter(int layer, int index);
@@ -647,7 +648,7 @@ private:
     void cut();
     void paste(bool inPlace, int into = 0); // into : Coller dedans (1) ou dehors (−1)
     bool pasteAsDocument();
-    enum class FillStart { Remembered, Open, AtOnce }; // réglages gardés ; ouverte sur contents, réglages de départ ; sans boîte
+    enum class FillStart { Remembered, Open, AtOnce, Key }; // réglages gardés ; ouverte sur contents, réglages de départ ; sans boîte ; comme Open, sans rien retenir
     void fillDialog(int contents = -1, FillStart start = FillStart::Remembered);
     // Menu Image
     Session* idleSession() const; // session courante, sauf pendant un tracé
@@ -734,7 +735,9 @@ private:
     // raccourci que l'utilisateur a donné à une autre commande (#21635)
     void updateZoomVariants();
     QAction* zoomVariants_[2] = {nullptr, nullptr};
-    void deleteKey(); // Suppr ou Retour arrière sans sélection dans la vue
+    void deleteKey(); // Suppr sans sélection dans la vue, ou Retour arrière
+    // Suppr avec une sélection sur l'arrière-plan : la boîte Remplir ; faux quand c'est Edition › Effacer qui répond
+    bool fillByDelete();
     bool deleteByKey_ = false;    // la touche Suppr supprime un groupe sans rien demander
     bool deleteToColors_ = false; // la touche Suppr en mode Masque appelle Supprimer le calque
     void deleteLayers(); // un groupe seul : demande s'il part avec son contenu // le calque actif est visible, sinon message

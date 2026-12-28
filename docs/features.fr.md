@@ -1139,6 +1139,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Les commandes Image longues se calculent en arrière-plan, avec une boîte de progression ; Annuler ou Échap laisse le document intact.
 - Un calque Flou de l'objectif suit sa carte de profondeur pendant que vous la peignez.
 - La colonne Calques, Couches et Tracés descend à 208 pixels. Son en-tête passe sur plusieurs lignes quand la place manque.
+- `Suppr` ou `Retour arrière` avec une sélection sur l'arrière-plan ouvre Remplir sur **Contenu pris en compte** ; Edition › Effacer remplit tout de suite.
 - Edition › Remplir › Motif › Script dispose le motif selon un script, avec ses réglages et un aperçu.
 - Préférences › Journal de l'historique écrit une ligne par état dans un fichier texte.
 - Un motif défini depuis l’image est limité à 8 000 pixels de côté.
@@ -1170,6 +1171,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   il ajoute une Incrustation en dégradé. Avec un calque de pixels en mode **Normal** et un **Fond** à 0 %,
   déposez le dégradé sur un effet visible pour cibler ce calque. Dans une zone transparente, le dépôt
   atteint le calque visible en dessous.
+- Glissez de même un motif du panneau Motifs : calque Motif écrêté sur des pixels, fond d’une forme, Incrustation de motif sur du texte.
   Dans l’éditeur de dégradé, Nouveau ajoute le dégradé à la bibliothèque.
 - Sélecteur de couleurs de Photoshop (carré et bande pour T, S, L, L, a, b, R, V, B ; champs TSL, Lab, RVB, CMJN et hexadécimal ; Couleurs Web uniquement ; alertes de couleur non imprimable ou non Web)
   Dans un document 32 bits, les champs R, V et B acceptent des valeurs en virgule flottante, négatives ou

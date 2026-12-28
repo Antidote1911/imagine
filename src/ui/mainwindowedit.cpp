@@ -123,10 +123,32 @@ void MainWindow::deleteLayers()
 // PhotoCraft, delete_key_command : la touche Suppr sans sélection supprime les calques choisis, de toute sorte ; le masque
 // ciblé d'un calque seul est supprimé à leur place. Une couche ciblée garde Effacer, sauf en mode Masque (#28363), où
 // l'arrière-plan seul reste et où les couches de couleur deviennent actives
+// La boîte s'ouvre sur « Contenu pris en compte », en Normal à 100 %, sans changer les réglages retenus d'Edition › Remplir ; le
+// menu Edition › Effacer remplit toujours tout de suite (PhotoCraft #18438)
+bool MainWindow::fillByDelete()
+{
+    Session* s = idleSession();
+    const img::Layer* l = s ? s->doc().activeLayer() : nullptr;
+    if (!l || !l->background || !s->doc().hasSelection() || s->grayTarget() || s->inQuickMask() || s->alphaTarget() >= 0 || !s->allColorsTargeted() ||
+        s->doc().selectedLayers().size() > 1 || (tools_.tool == Tool::Note && s->selectedNote() >= 0) || currentCanvas()->isTransforming())
+        return false;
+    fillDialog(fillwith::ContentAware, FillStart::Key);
+    return true;
+}
+
+void MainWindow::triggerByKey(QAction* a)
+{
+    if (a != commands_.value(QStringLiteral("edit.clear")) || !fillByDelete()) a->trigger();
+}
+
 void MainWindow::deleteKey()
 {
     Session* s = idleSession();
-    if (!s || s->doc().hasSelection() || !s->doc().activeLayer()) return;
+    if (s && s->doc().hasSelection()) {
+        if (QAction* clear = commands_.value(QStringLiteral("edit.clear")); clear && clear->isEnabled()) triggerByKey(clear);
+        return;
+    }
+    if (!s || !s->doc().activeLayer()) return;
     const bool quick = s->quickMaskTargeted() && s->doc().color.format.mode != img::ColorMode::Multichannel;
     if (!quick && (s->alphaTarget() >= 0 || !s->allColorsTargeted())) return;
     const char* id = !quick && s->editingMask() && !s->editingFilterMask() && s->doc().selectedLayers().size() < 2 ? "layer.layerMask.delete" : "layer.delete";
@@ -1372,7 +1394,7 @@ void MainWindow::fillDialog(int wanted, FillStart start)
     if (!canPaint(s, true)) return;
     using enum fillwith::FillContents;
     const auto restore = qScopeGuard([this, start, kept = std::tuple(fillContents_, fillMode_, fillOpacity_, fillPreserve_, fillAdapt_)] {
-        if (start == FillStart::AtOnce) std::tie(fillContents_, fillMode_, fillOpacity_, fillPreserve_, fillAdapt_) = kept;
+        if (start == FillStart::AtOnce || start == FillStart::Key) std::tie(fillContents_, fillMode_, fillOpacity_, fillPreserve_, fillAdapt_) = kept;
     });
 
     QDialog dlg(this);

@@ -4134,6 +4134,14 @@
 <context>
     <name>ChannelsPanel</name>
     <message>
+        <source>Monochrome</source>
+        <translation>Monotone</translation>
+    </message>
+    <message>
+        <source>Bichromie</source>
+        <translation>Duotone</translation>
+    </message>
+    <message>
         <source>Dupliquer la couche…</source>
         <translation>Duplicate Channel…</translation>
     </message>
@@ -28675,6 +28683,18 @@ Do you want to continue?</translation>
 </context>
 <context>
     <name>Session</name>
+    <message>
+        <source>Modifier le calque de motif</source>
+        <translation>Modify Pattern Fill Layer</translation>
+    </message>
+    <message>
+        <source>Incrustation de motif</source>
+        <translation>Pattern Overlay</translation>
+    </message>
+    <message>
+        <source>Motif</source>
+        <translation>Pattern Fill</translation>
+    </message>
     <message>
         <source>Impossible de remplir le tracé, car il n&apos;entoure aucune surface.</source>
         <translation>Could not fill the path because it encloses no area.</translation>
