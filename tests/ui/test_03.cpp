@@ -5895,9 +5895,9 @@ private slots:
             QVERIFY(seen);
         };
         const auto text = [&] { return *s->doc().layer(layer).text; };
-        const auto field = [](QDialog* d, const char* name) { return d->findChild<QSpinBox*>(QLatin1String(name)); };
+        const auto field = [](QDialog* d, const char* name) { return d->findChild<QDoubleSpinBox*>(QLatin1String(name)); };
         const int steps = s->history().count();
-        edit(true, [&](QDialog* d) { QCOMPARE(field(d, "hyphenWordSize")->value(), 40); });
+        edit(true, [&](QDialog* d) { QCOMPARE(field(d, "hyphenWordSize")->value(), 39.); }); // une de moins que la longueur gardée, comme Photoshop
         edit(false, [&](QDialog* d) { field(d, "hyphenWordSize")->setValue(5); });
         QCOMPARE(s->history().count(), steps); // rien de changé, ou Annuler
         edit(true, [&](QDialog* d) {
@@ -5909,7 +5909,7 @@ private slots:
             d->findChild<QCheckBox*>(QStringLiteral("hyphenCapitals"))->setChecked(false);
         });
         QCOMPARE(s->history().count(), steps + 1);
-        const img::ParaStyle::Hyphenation want{5, 3, 4, 2, 0, false};
+        const img::ParaStyle::Hyphenation want{6, 3, 4, 2, 0, false};
         QVERIFY(text().hyphenation == want && text().hyphenate);
         s->undo();
         QCOMPARE(text().hyphenation.wordSize, 40);

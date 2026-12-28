@@ -66,41 +66,9 @@ QComboBox* editable(const QString& tip, const QStringList& items, const char* ic
     return c;
 }
 
-// Échelles et décalage : tout se tape ; un nombre hors plage donne la borne la plus proche et l'alerte le dit, une fois
-// (PhotoCraft #17864)
-class LimitSpin final : public QDoubleSpinBox {
-public:
-    QValidator::State validate(QString& text, int& pos) const override
-    {
-        const auto state = QDoubleSpinBox::validate(text, pos);
-        return state == QValidator::Invalid && outside(text) ? QValidator::Intermediate : state;
-    }
-    void fixup(QString& text) const override
-    {
-        const auto typed = outside(text);
-        if (!typed) return QDoubleSpinBox::fixup(text);
-        text = textFromValue(std::clamp(*typed, minimum(), maximum())) + suffix();
-        const auto end = [this](double v) { return locale().toString(v, 'g', 6) + suffix(); };
-        auto* self = const_cast<LimitSpin*>(this);
-        QTimer::singleShot(0, self, [self, warning = TypeFields::rangeWarning(end(minimum()), end(maximum()))] {
-            TypeFields::SizeEntry{std::nullopt, warning}.warn(self);
-        });
-    }
-
-private:
-    std::optional<double> outside(QString text) const
-    {
-        text = text.trimmed();
-        if (const QString unit = suffix().trimmed(); !unit.isEmpty() && text.endsWith(unit)) text.chop(unit.size());
-        bool ok = false;
-        const double v = locale().toDouble(text.trimmed(), &ok);
-        return ok && std::isfinite(v) && (v < minimum() || v > maximum()) ? std::optional(v) : std::nullopt;
-    }
-};
-
 QDoubleSpinBox* spin(const QString& tip, double lo, double hi, const QString& suffix, const char* icon)
 {
-    auto* s = new LimitSpin;
+    auto* s = new TypeFields::LimitSpin;
     s->setRange(lo, hi);
     s->setDecimals(1);
     s->setSuffix(suffix);

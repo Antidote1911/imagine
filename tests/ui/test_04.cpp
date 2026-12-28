@@ -1147,12 +1147,12 @@ private slots:
         s->undo();
         QCOMPARE(gaps(text()), std::pair(24., 24.));
         s->redo();
-        // Bornes : 501 ne s'écrit pas (il reste 50), un nombre négatif non plus
+        // Hors des bornes, la plus proche, comme les autres boîtes (PhotoCraft #29152)
         choose(QStringLiteral("501"), true, QLocale().toString(150., 'f', 1) + QStringLiteral(" %"));
-        QCOMPARE(text().autoLeading, 50.f);
-        choose(QStringLiteral("-7"), true, QLocale().toString(50., 'f', 1) + QStringLiteral(" %"));
-        QCOMPARE(text().autoLeading, 50.f);
-        choose(QStringLiteral("500"), true, QLocale().toString(50., 'f', 1) + QStringLiteral(" %"));
+        QCOMPARE(text().autoLeading, 500.f);
+        choose(QStringLiteral("-7"), true, QLocale().toString(500., 'f', 1) + QStringLiteral(" %"));
+        QCOMPARE(text().autoLeading, 0.f);
+        choose(QStringLiteral("500"), true, QLocale().toString(0., 'f', 1) + QStringLiteral(" %"));
         QCOMPARE(gaps(text()), std::pair(100., 100.));
         choose(QStringLiteral("0"), true, QLocale().toString(500., 'f', 1) + QStringLiteral(" %"));
         QCOMPARE(gaps(text()), std::pair(0., 0.));

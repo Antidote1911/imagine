@@ -20858,6 +20858,34 @@ Use higher values to reduce the shakiness of brush strokes</translation>
         <source>Réinitialiser le paragraphe</source>
         <translation>Reset Paragraph</translation>
     </message>
+    <message>
+        <source>Aperçu</source>
+        <translation>Preview</translation>
+    </message>
+    <message>
+        <source>Disponible pendant la saisie d&apos;un texte</source>
+        <translation>Available while you edit text</translation>
+    </message>
+    <message>
+        <source>Laisse les mots longs se couper en fin de ligne</source>
+        <translation>Lets long words break at the end of a line</translation>
+    </message>
+    <message>
+        <source>Les mots de cette longueur au plus ne se coupent pas</source>
+        <translation>Words of this length or shorter are not hyphenated</translation>
+    </message>
+    <message>
+        <source>Lettres d&apos;un mot gardées au moins devant le trait d&apos;union</source>
+        <translation>Fewest letters of a word kept before the hyphen</translation>
+    </message>
+    <message>
+        <source>Lettres d&apos;un mot portées au moins à la ligne suivante</source>
+        <translation>Fewest letters of a word carried to the next line</translation>
+    </message>
+    <message>
+        <source>Lignes de suite qui peuvent finir par un trait d&apos;union</source>
+        <translation>Lines in a row that may end with a hyphen</translation>
+    </message>
 </context>
 <context>
     <name>PathsPanel</name>

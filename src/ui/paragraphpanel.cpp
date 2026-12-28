@@ -2,6 +2,7 @@
 
 #include "icons.h"
 #include "toolstate.h"
+#include "typefields.h"
 
 #include <QButtonGroup>
 #include <QCheckBox>
@@ -14,6 +15,7 @@
 #include <QLabel>
 #include <QMenu>
 #include <QPushButton>
+#include <QRegularExpression>
 #include <QSpinBox>
 #include <QToolButton>
 #include <QVBoxLayout>
@@ -23,6 +25,24 @@
 #include <iterator>
 #include <span>
 #include <utility>
+
+namespace {
+// OK, dans une boîte à champs bornés : la valeur ramenée dans ses bornes et son alerte se voient d'abord (PhotoCraft #29152)
+void acceptWithin(QDialog& d, QDialogButtonBox* buttons)
+{
+    QObject::connect(buttons, &QDialogButtonBox::accepted, &d, [&d] {
+        bool owed = false;
+        for (QDoubleSpinBox* box : d.findChildren<QDoubleSpinBox*>()) {
+            auto* f = dynamic_cast<TypeFields::LimitSpin*>(box);
+            if (!f) continue;
+            f->interpretText();
+            owed = owed || f->owed;
+        }
+        if (!owed) d.accept();
+    });
+    QObject::connect(buttons, &QDialogButtonBox::rejected, &d, &QDialog::reject);
+}
+} // namespace
 
 ParagraphPanel::ParagraphPanel(ToolState* tools, QWidget* parent, bool properties) : QWidget(parent), tools_(tools)
 {
@@ -197,7 +217,7 @@ void ParagraphPanel::editJustification()
     d.setObjectName(QStringLiteral("justificationDialog"));
     d.setWindowTitle(tr("Justification"));
     auto* form = new QFormLayout(&d);
-    auto* field = new QDoubleSpinBox;
+    auto* field = new TypeFields::LimitSpin;
     field->setObjectName(QStringLiteral("autoLeading"));
     field->setDecimals(1);
     field->setSuffix(tr(" %"));
@@ -230,7 +250,7 @@ void ParagraphPanel::editJustification()
         grid->addWidget(new QLabel(rows[r].label), static_cast<int>(r) + 1, 0);
         for (size_t k = 0; k < 3; ++k) {
             const double value = double{start.*rows[r].range.*parts[k].second} * 100;
-            auto* f = fields[r][k] = new QDoubleSpinBox;
+            auto* f = fields[r][k] = new TypeFields::LimitSpin;
             f->setObjectName(QLatin1String(rows[r].name) + QLatin1String(parts[k].first));
             f->setAccessibleName(rows[r].label + QLatin1Char(' ') + heads[k]);
             f->setDecimals(1);
@@ -264,8 +284,7 @@ bool changed = false;
     };
     for (const auto& line : fields)
         for (QDoubleSpinBox* f : line) connect(f, &QDoubleSpinBox::valueChanged, &d, check);
-    connect(buttons, &QDialogButtonBox::accepted, &d, &QDialog::accept);
-    connect(buttons, &QDialogButtonBox::rejected, &d, &QDialog::reject);
+    acceptWithin(d, buttons);
     form->addRow(buttons);
     if (d.exec() != QDialog::Accepted) return;
     Spacing spacing = start;
@@ -285,8 +304,8 @@ bool changed = false;
     emit changed();
 }
 
-// Les limites de la césure (PhotoCraft #29151 les suit et les garde, sans boîte pour les changer), aux bornes de Photoshop.
-// Une valeur hors de ces bornes, lue dans un fichier, reste permise
+// La césure et ses limites (PhotoCraft #29151, #29152), aux bornes de Photoshop. Une valeur hors de ces bornes, lue dans un
+// fichier, reste permise. Pendant une saisie, l'aperçu les montre sans toucher au texte avant OK
 void ParagraphPanel::editHyphenation()
 {
     using P = img::ParaPatch;
@@ -296,21 +315,36 @@ void ParagraphPanel::editHyphenation()
     d.setObjectName(QStringLiteral("hyphenationDialog"));
     d.setWindowTitle(tr("Césure"));
     auto* form = new QFormLayout(&d);
+    // Des paragraphes qui ne s'accordent pas : une case à demi cochée, qui les garde
+    auto* on = new QCheckBox(tr("Césure"));
+    on->setObjectName(QStringLiteral("hyphenOn"));
+    on->setToolTip(tr("Laisse les mots longs se couper en fin de ligne"));
+    on->setChecked(tools_->text.hyphenate);
+    if (tools_->mixedParagraph(P::Hyphenate)) {
+        on->setTristate(true);
+        on->setCheckState(Qt::PartiallyChecked);
+    }
+    const Qt::CheckState wasOn = on->checkState();
+    form->addRow(on);
     struct Row {
-        QString label;
+        QString label, tip;
         const char* name;
         int Limits::*value;
         int least, most;
+        int more = 0; // la longueur d'un mot est gardée une lettre au-dessus de celle montrée, comme par Photoshop
     };
-    const Row rows[] = {{tr("Mots de plus de :"), "hyphenWordSize", &Limits::wordSize, 2, 25},
-                        {tr("Après les premières :"), "hyphenAfterFirst", &Limits::afterFirst, 1, 15},
-                        {tr("Avant les dernières :"), "hyphenBeforeLast", &Limits::beforeLast, 1, 15},
-                        {tr("Traits d'union de suite :"), "hyphenLimit", &Limits::limit, 0, 25}};
-    QSpinBox* fields[std::size(rows)];
+    const Row rows[] = {{tr("Mots de plus de :"), tr("Les mots de cette longueur au plus ne se coupent pas"), "hyphenWordSize", &Limits::wordSize, 2, 25, 1},
+                        {tr("Après les premières :"), tr("Lettres d'un mot gardées au moins devant le trait d'union"), "hyphenAfterFirst", &Limits::afterFirst, 1, 15},
+                        {tr("Avant les dernières :"), tr("Lettres d'un mot portées au moins à la ligne suivante"), "hyphenBeforeLast", &Limits::beforeLast, 1, 15},
+                        {tr("Traits d'union de suite :"), tr("Lignes de suite qui peuvent finir par un trait d'union"), "hyphenLimit", &Limits::limit, 0, 25}};
+    TypeFields::LimitSpin* fields[std::size(rows)];
     for (size_t k = 0; k < std::size(rows); ++k) {
-        const int value = start.*rows[k].value;
-        auto* f = fields[k] = new QSpinBox;
+        const int value = start.*rows[k].value - rows[k].more;
+        auto* f = fields[k] = new TypeFields::LimitSpin;
         f->setObjectName(QLatin1String(rows[k].name));
+        f->setToolTip(rows[k].tip);
+        f->setDecimals(0);
+        f->alertUnit = false;
         f->setRange(std::min(rows[k].least, value), std::max(rows[k].most, value));
         if (k < 3) f->setSuffix(tr(" lettres"));
         else f->setSpecialValueText(tr("Sans limite"));
@@ -319,7 +353,7 @@ void ParagraphPanel::editHyphenation()
     }
     fields[0]->selectAll();
     const auto& units = tools_->textUnits;
-    auto* zone = new QDoubleSpinBox;
+    auto* zone = new TypeFields::LimitSpin;
     zone->setObjectName(QStringLiteral("hyphenZone"));
     zone->setDecimals(units.kind == 0 ? 1 : 3);
     zone->setRange(0, std::max(720.0, double{start.zone}) * units.scale());
@@ -339,17 +373,46 @@ void ParagraphPanel::editHyphenation()
         form->addRow(note);
     }
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
-    connect(buttons, &QDialogButtonBox::accepted, &d, &QDialog::accept);
-    connect(buttons, &QDialogButtonBox::rejected, &d, &QDialog::reject);
+    acceptWithin(d, buttons);
+    auto* preview = new QCheckBox(tr("Aperçu"));
+    preview->setObjectName(QStringLiteral("hyphenPreview"));
+    const bool editing = editingText && editingText();
+    preview->setEnabled(editing);
+    preview->setChecked(editing);
+    if (!editing) preview->setToolTip(tr("Disponible pendant la saisie d'un texte"));
+    form->addRow(preview);
     form->addRow(buttons);
-    if (d.exec() != QDialog::Accepted) return;
-    Limits limits = start;
-    for (size_t k = 0; k < std::size(rows); ++k) limits.*rows[k].value = fields[k]->value();
-    if (zone->value() != shownZone) limits.zone = static_cast<float>(zone->value() / units.scale()); // sans la réécrire arrondie
-    limits.capitalized = capitals->isChecked();
-    if (limits == start) return;
-    tools_->text.hyphenation = limits;
-    tools_->paraChosen |= P::HyphenLimits;
+    const auto grey = [&] {
+        for (QWidget* f : d.findChildren<QWidget*>(QRegularExpression(QStringLiteral("^hyphen(WordSize|AfterFirst|BeforeLast|Limit|Zone|Capitals)$"))))
+            f->setEnabled(on->checkState() != Qt::Unchecked);
+    };
+    grey();
+    // Ce que la boîte change depuis son ouverture ; sans réécrire arrondie la zone laissée
+    const auto edited = [&] {
+        P change;
+        change.value.hyphenate = on->isChecked();
+        change.value.hyphenation = start;
+        Limits& limits = change.value.hyphenation;
+        for (size_t k = 0; k < std::size(rows); ++k) limits.*rows[k].value = static_cast<int>(fields[k]->value()) + rows[k].more;
+        if (zone->value() != shownZone) limits.zone = static_cast<float>(zone->value() / units.scale());
+        limits.capitalized = capitals->isChecked();
+        if (on->checkState() != wasOn && on->checkState() != Qt::PartiallyChecked) change.fields |= P::Hyphenate;
+        if (limits != start) change.fields |= P::HyphenLimits;
+        return change;
+    };
+    const auto show = [&] {
+        grey();
+        if (editing) emit previewRequested(preview->isChecked() ? edited() : P{});
+    };
+    for (QDoubleSpinBox* f : d.findChildren<QDoubleSpinBox*>()) connect(f, &QDoubleSpinBox::valueChanged, &d, show);
+    for (QCheckBox* box : {on, capitals, preview}) connect(box, &QCheckBox::stateChanged, &d, show);
+    const bool ok = d.exec() == QDialog::Accepted;
+    if (editing) emit previewRequested({});
+    const P change = edited();
+    if (!ok || !change.fields) return;
+    if (change.fields & P::Hyphenate) tools_->text.hyphenate = change.value.hyphenate;
+    if (change.fields & P::HyphenLimits) tools_->text.hyphenation = change.value.hyphenation;
+    tools_->paraChosen |= change.fields;
     emit changed();
 }
 

@@ -341,6 +341,73 @@ private slots:
         QCOMPARE(w.tools().perspective.width.value, 400.);
         QCOMPARE(w.tools().perspective.resolution, s->doc().resolution);
     }
+
+    // Césure : case en tête, longueur de mot, bornes avec alerte, aperçu pendant la saisie seulement (PhotoCraft #29152)
+    void hyphenationBox412()
+    {
+        MainWindow w;
+        CanvasWidget* c = open(w);
+        QVERIFY(c);
+        Session* s = c->session();
+        img::TextContent t = content("incomprehensible characteristics representation", 20, 20, 20);
+        t.box = true;
+        t.boxW = 120;
+        t.boxH = 250;
+        t.language = "en-US";
+        const int layer = addText(s, t);
+        w.setTool(Tool::Type);
+        auto* panel = w.paragraphPanel();
+        QVERIFY(panel);
+        const auto dialog = [&](const std::function<void(QDialog*)>& steps) {
+            bool ran = false;
+            QTimer::singleShot(0, this, [&] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if (!dlg) return;
+                steps(dlg);
+                ran = true;
+                if (dlg->isVisible()) dlg->reject();
+            });
+            panel->editHyphenation();
+            return ran;
+        };
+        const auto number = [](QDialog* d, const char* name) { return d->findChild<QDoubleSpinBox*>(QLatin1String(name)); };
+        const auto box = [](QDialog* d, const char* name) { return d->findChild<QCheckBox*>(QLatin1String(name)); };
+        QVERIFY(dialog([&](QDialog* d) {
+            QVERIFY(!box(d, "hyphenOn")->isChecked());
+            QVERIFY(!number(d, "hyphenWordSize")->isEnabled());
+            QVERIFY(!box(d, "hyphenPreview")->isEnabled());
+            box(d, "hyphenOn")->setChecked(true);
+            QVERIFY(number(d, "hyphenWordSize")->isEnabled());
+            auto* size = number(d, "hyphenWordSize");
+            const QString warned = said([&] {
+                size->setFocus();
+                size->selectAll();
+                QTest::keyClicks(size, QStringLiteral("30"));
+                QTest::keyClick(size, Qt::Key_Tab);
+                size->interpretText();
+            });
+            QVERIFY(!warned.isEmpty());
+            QCOMPARE(size->value(), 25.);
+            size->setValue(6);
+            d->accept();
+        }));
+        QVERIFY(s->doc().layer(layer).text->hyphenate);
+        QCOMPARE(s->doc().layer(layer).text->hyphenation.wordSize, 7);
+        // Pendant la saisie : l'aperçu ne touche pas au texte, Annuler le retire
+        QVERIFY(c->editTextLayer(layer));
+        QVERIFY(dialog([&](QDialog* d) {
+            QVERIFY(box(d, "hyphenPreview")->isEnabled() && box(d, "hyphenPreview")->isChecked());
+            box(d, "hyphenOn")->setChecked(false);
+            QTest::qWait(50);
+            QVERIFY(s->doc().layer(layer).text->hyphenate);
+        }));
+        QVERIFY(s->doc().layer(layer).text->hyphenate);
+        QVERIFY(dialog([&](QDialog* d) {
+            box(d, "hyphenOn")->setChecked(false);
+            d->accept();
+        }));
+        QVERIFY(!s->doc().layer(layer).text->hyphenate);
+    }
 };
 
 static const UiTestsIn<UiTest412ObjetsA> registered;

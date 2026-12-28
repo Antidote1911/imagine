@@ -1681,6 +1681,10 @@ void MainWindow::createDocks()
     connect(characterPanel_, &CharacterPanel::changed, this, [this] { applyTextOptions(); });
     connect(characterPanel_, &CharacterPanel::orientationRequested, optionsBar_, &OptionsBar::textOrientationRequested);
     connect(paragraphPanel_, &ParagraphPanel::changed, this, [this] { applyTextOptions(); });
+    paragraphPanel_->editingText = [this] { return currentCanvas() && currentCanvas()->isEditingText(); };
+    connect(paragraphPanel_, &ParagraphPanel::previewRequested, this, [this](const img::ParaPatch& change) {
+        if (CanvasWidget* c = currentCanvas()) c->previewParagraphs(change);
+    });
     connect(paragraphPanel_, &ParagraphPanel::resetRequested, this, [this] {
         CanvasWidget* c = currentCanvas();
         if (!c || c->isStroking()) return;

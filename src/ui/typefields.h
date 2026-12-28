@@ -1,6 +1,7 @@
 // Champs communs au panneau Caractère et à la barre d'options des outils Texte.
 #pragma once
 
+#include <QDoubleSpinBox>
 #include <QFontComboBox>
 #include <QString>
 #include <QStringList>
@@ -38,6 +39,18 @@ struct Units {
 };
 
 QString rangeWarning(const QString& low, const QString& high); // « Une valeur comprise entre… »
+
+// Un champ où tout se tape : un nombre hors plage donne la borne la plus proche et l'alerte le dit, une fois (PhotoCraft #17864)
+class LimitSpin final : public QDoubleSpinBox {
+public:
+    bool alertUnit = true;     // l'alerte nomme l'unité des bornes
+    mutable bool owed = false; // une alerte attend d'être montrée
+    QValidator::State validate(QString& text, int& pos) const override;
+    void fixup(QString& text) const override;
+
+private:
+    std::optional<double> outside(QString text) const;
+};
 
 // La police du texte visé manque : sa famille et son style se montrent entre crochets (PhotoCraft #18327) ; pas les réglages de
 // l'outil, ni un choix qui mêle des polices

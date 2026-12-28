@@ -6,6 +6,10 @@
 
 #include <QWidget>
 
+#include "core/textlayer.h"
+
+#include <functional>
+
 struct ToolState;
 class QCheckBox;
 class QDoubleSpinBox;
@@ -25,8 +29,11 @@ public:
     QToolButton* directionButton(int k) const { return direction_[k]; } // automatique, de gauche à droite, de droite à gauche
     QDoubleSpinBox* field(int k) const { return fields_[k]; }   // retraits gauche, droite, première ligne ; espace avant, après
 
+    std::function<bool()> editingText; // une saisie de texte est ouverte : la boîte Césure a son aperçu
+
 signals:
     void changed();
+    void previewRequested(const img::ParaPatch& change); // vide : fin de l'aperçu
     void resetRequested(); // Réinitialiser le paragraphe
 
 private:

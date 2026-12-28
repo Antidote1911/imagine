@@ -1279,6 +1279,7 @@ void CanvasWidget::clearFamilyPreview()
     if (preview.requested.isEmpty()) return;
     ++preview.revision;
     preview.requested.clear();
+    preview.paragraphs.reset();
     if (!preview.shown) return;
     preview.shown.reset();
     preview.layout.reset();
@@ -1294,6 +1295,18 @@ void CanvasWidget::previewTextFamily(const QString& family)
     if (preview.requested == family) return;
     ++preview.revision;
     preview.requested = family;
+    preview.paragraphs.reset();
+    if (!preview.rendering) renderFamilyPreview();
+}
+
+void CanvasWidget::previewParagraphs(const img::ParaPatch& change)
+{
+    if (!text_ || text_->mask || !change.fields) return clearFamilyPreview();
+    auto& preview = familyPreview_;
+    if (preview.paragraphs == change) return;
+    ++preview.revision;
+    preview.requested = QStringLiteral("\u00b6");
+    preview.paragraphs = change;
     if (!preview.rendering) renderFamilyPreview();
 }
 
@@ -1307,7 +1320,8 @@ void CanvasWidget::renderFamilyPreview()
     const auto& layer = doc.layer(i);
     auto t = std::make_shared<img::TextContent>(*layer.text);
     const auto [a, b] = text_ ? textBytes() : std::pair<size_t, size_t>{0, t->text.size()};
-    tools_->previewTextFamily(*t, a, b, preview.requested);
+    if (preview.paragraphs) t->restyleParagraphs(a, b, [&](img::ParaStyle& s) { preview.paragraphs->apply(s); });
+    else tools_->previewTextFamily(*t, a, b, preview.requested);
     if (*t == *layer.text) return clearFamilyPreview();
     auto result = std::make_shared<img::Layer>();
     result->pixels.setColor(layer.pixels.color());

@@ -126,6 +126,35 @@ QString rangeWarning(const QString& low, const QString& high)
     return QCoreApplication::translate("TypeFields", "Une valeur comprise entre %1 et %2 est requise. La valeur la plus proche a été insérée.").arg(low, high);
 }
 
+QValidator::State LimitSpin::validate(QString& text, int& pos) const
+{
+    const auto state = QDoubleSpinBox::validate(text, pos);
+    return state == QValidator::Invalid && outside(text) ? QValidator::Intermediate : state;
+}
+
+void LimitSpin::fixup(QString& text) const
+{
+    const auto typed = outside(text);
+    if (!typed) return QDoubleSpinBox::fixup(text);
+    text = textFromValue(std::clamp(*typed, minimum(), maximum())) + suffix();
+    const auto end = [this](double v) { return locale().toString(v, 'g', 6) + (alertUnit ? suffix() : QString()); };
+    auto* self = const_cast<LimitSpin*>(this);
+    owed = true;
+    QTimer::singleShot(0, self, [self, warning = rangeWarning(end(minimum()), end(maximum()))] {
+        self->owed = false;
+        SizeEntry{std::nullopt, warning}.warn(self);
+    });
+}
+
+std::optional<double> LimitSpin::outside(QString text) const
+{
+    text = text.trimmed();
+    if (const QString unit = suffix().trimmed(); !unit.isEmpty() && text.endsWith(unit)) text.chop(unit.size());
+    bool ok = false;
+    const double v = locale().toDouble(text.trimmed(), &ok);
+    return ok && std::isfinite(v) && (v < minimum() || v > maximum()) ? std::optional(v) : std::nullopt;
+}
+
 void SizeEntry::warn(QWidget* parent) const
 {
     if (warning.isEmpty()) return;
