@@ -2449,6 +2449,23 @@ est terminée. Les écarts qui restent sont en section 7.
       photos RAW ouvertes ensemble (#21760 à #21763) ; `.atn` Traitement par lots (#17198) et Recadrage de perspective avec sa
       boîte (#18090) ; valeur la plus proche insérée dans les préférences (#25960) ; Convertir en cadre en % (#20578) ; XMP et
       EXIF d'un JPEG XL en boîte compressée ; tirets pour les espaces dans les PNG de Calques vers fichiers.
+- [x] Série 416, calques : composition dupliquée et marque (#18786), essai `testLayerComps` ; Appliquer le masque vectoriel
+      (#31380), essai `applyVectorMaskCommand` ; bulles des masques (#31398), essai `maskFieldTips` ; nouveau motif et renommage
+      (#31578), essai `patternsPanelNewAndRename` ; mode d'un calque mis en cadre (#30564) ; calque d'index (#26992), essai
+      `hideLayersKeepsIndexLayer` ; déplacement refusé en entier (#18138, #18139), essai `moveRefusedByInnerLock` ; réglages selon
+      le mode (#28272, #25661), essai `adjustmentsNeedAMode` ; « Ne plus afficher » des filtres dynamiques (#30216), essai
+      `smartFilterNoticeKeptAfterConversion`.
+- [ ] Forme sans fond : un état à part du Fond à 0 %, pour que les incrustations couvrent son contour (#16271).
+- [x] Série 416, peinture (`test_413_peinture.cpp`) : étape Flamme modifiée réécrite pour Photoshop (#30317) ; échelle de mesure
+      en TIFF (#17416) ; même encre après le mode Masque (#27562) ; menu de Vibrance (#19661), Balance des couleurs réinitialisée
+      (#25609) ; vue en grille des Pinceaux ; Changement de mode conditionnel retenu (#13680), limites de Supprimer la frange
+      (#30577) ; Doigt sous 100 % (#12956) ; Patchwork pondéré par l'alpha (#28851) ; alertes de plage de huit filtres (#27234,
+      #32364, #30717, #32306, #31157, #31639, #29854) ; image de Dispersion en 8 bits (#29512).
+- [ ] Doigt sous 100 % : mesuré seulement en RVB 8 bits avec une forme ronde simple ; les autres cas gardent l'ancien calcul
+      (#12956).
+- [ ] Calques, écarts gardés : menu Fenêtre, la coche suit le panneau ouvert (#19813) ; boîte Nouveau calque sans échantillon de
+      couleur neutre (#17371) ; fichier lié modifié pendant que le document est fermé (#18180). À comparer : #15600, #19641 à
+      #19645, #19891, #20030, #20794, #21724, #28097.
 - [x] Pointeur de la Sélection de tranche, flèche et couteau (#26587), boîte Diffusion rouverte où on l'a laissée (#29478). Déjà
       conforme : #19398 (tous les calques collés sont sélectionnés). Série 401, essai `sliceSelectPointerAndDiffusePlace`.
 - [x] Menu du panneau Calques réduit au sous-menu Groupe d'onglets pendant un recadrage (#17661) ; barre des tâches sous la boîte de

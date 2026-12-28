@@ -1924,6 +1924,20 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - A **File Info** change is a history step. Compressed metadata in a JPEG XL file is read.
 - In **Preferences**, an out-of-range value is replaced by the closest one, with an alert. **Convert to Frame** accepts a
   percentage of the layer size.
+- **Vector mask**: the Apply Vector Mask command merges it into the layer's pixels, density and feather included. Assign it a
+  shortcut to use it.
+- **Patterns panel**: "New Pattern…" makes a pattern from the image and places it after the selected one. Double-click a pattern
+  to rename it.
+- **Move**: if a selected layer, a linked layer or a layer of the group has its position locked, nothing moves and a message says
+  so.
+- **Adjustment layers**: those the color mode doesn't allow are greyed, including Hue/Saturation in grayscale.
+- **Brushes panel**: a grid view shows the tips as thumbnails of adjustable size; the chosen view is remembered.
+- **Vibrance**: the Properties menu offers Auto-Select Parameter and Reset Vibrance.
+- **Smudge**: below 100% Strength, overlapping dabs no longer drag the color too far.
+- **Filters**: eight more filters, including Motion Blur, Twirl and Lens Flare, replace an out-of-range value with the closest one
+  and say so. A Displace map must be 8 bits per channel.
+- **TIFF files**: the document's measurement scale is kept.
+- **Conditional Mode Change** reopens with the last settings used.
 - In the **Character** panel, an out-of-range value is replaced by the closest one.
 - Type: Horizontal and Vertical Type and the two Type Mask tools (`T`): a click starts point text, a drag a paragraph box; font, style, size, anti-aliasing, alignment and colour in the options bar and in the floating Contextual Task Bar under the text being typed (font, size, colour, alignment, Warp Text; drag it by its grip, pin or reset its position, Window › Contextual Task Bar); Ctrl+Enter or Esc commits, Ctrl+. cancels; text layers stay editable through resizing and transforms; Type menu: anti-aliasing, orientation, Create Work Path, Convert to Shape, point/paragraph conversion, Rasterize Type Layer
 - While editing text, Alt+Backspace and Alt+Delete delete a word. Ctrl+Shift+L, C, R, J or F aligns the whole text left,

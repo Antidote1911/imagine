@@ -2079,6 +2079,20 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Une modification des **Informations** est une étape d'historique. Les métadonnées compressées d'un JPEG XL sont lues.
 - Dans les **Préférences**, une valeur hors plage est remplacée par la plus proche, avec une alerte. **Convertir en cadre**
   accepte un pourcentage de la taille du calque.
+- **Masque vectoriel** : la commande Appliquer le masque vectoriel l'intègre aux pixels du calque, densité et contour progressif
+  compris. On l'atteint par un raccourci à définir.
+- **Panneau Motifs** : « Nouveau motif… » crée un motif de l'image et le place après celui qui est choisi. Un double-clic sur un
+  motif le renomme.
+- **Déplacement** : si un calque choisi, un calque lié ou un calque du groupe a sa position verrouillée, rien ne bouge et un
+  message le dit.
+- **Calques de réglage** : ceux que le mode de couleur ne permet pas sont grisés, dont Teinte/Saturation en niveaux de gris.
+- **Panneau Pinceaux** : une vue en grille montre les formes en vignettes de taille réglable ; la vue choisie est retenue.
+- **Vibrance** : le menu de Propriétés propose Sélection automatique du paramètre et Réinitialiser.
+- **Doigt** : sous 100 % d'Intensité, les touches qui se chevauchent n'entraînent plus la couleur trop loin.
+- **Filtres** : huit filtres de plus, dont Flou directionnel, Tourbillon et Halo, remplacent une valeur hors plage par la plus
+  proche et le disent. Une image de Dispersion doit être en 8 bits par couche.
+- **Fichiers TIFF** : l'échelle de mesure du document est gardée.
+- **Changement de mode conditionnel** rouvre avec les derniers réglages utilisés.
 - Dans le panneau **Caractère**, une valeur hors plage est remplacée par la plus proche.
 - Texte : outils Texte horizontal et vertical et les deux Masques de texte (`T`) : un clic pose un texte de point, un glisser un cadre de paragraphe ; police, style, taille, lissage, alignement et couleur dans la barre d'options et dans la barre des tâches contextuelle qui flotte sous le texte saisi (police, corps, couleur, alignement, texte déformé ; déplacée par sa poignée, position épinglée ou réinitialisée, Fenêtre › Barre des tâches contextuelle) ; Ctrl + Entrée ou Échap valide, Ctrl + . annule ; les calques de texte restent modifiables après une taille d'image ou une transformation ; menu Texte : lissage, orientation, Créer un tracé de travail, Convertir en forme, conversion point/paragraphe, Pixelliser le calque de texte
 - Pendant la saisie d'un texte, Alt+Retour arrière et Alt+Suppr effacent un mot. Ctrl+Maj+L, C, R, J ou F aligne tout le
