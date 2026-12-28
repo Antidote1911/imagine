@@ -64,6 +64,53 @@ private slots:
         QCOMPARE(QDir(out.path()).entryList(QDir::Files), QStringList{QStringLiteral("x.PNG")});
     }
 
+    // Un texte repris par double-clic avec le Déplacement, ou par sa vignette, rend l'outil d'avant à la fin de la saisie ; un
+    // outil choisi entre-temps reste (PhotoCraft #5528)
+    void textEditReturnsTool()
+    {
+        MainWindow w;
+        QVERIFY(shown(w));
+        CanvasWidget* c = w.newDocument(400, 200, true);
+        Session* s = c->session();
+        addText(s);
+        const int layer = s->doc().active();
+        w.setTool(Tool::Move);
+        const QPoint on = c->fromDoc({60, 90}).toPoint();
+        QTest::mouseDClick(c, Qt::LeftButton, {}, on);
+        QVERIFY(c->isEditingText());
+        QCOMPARE(w.tools().tool, Tool::Type);
+        c->commitText();
+        QCOMPARE(w.tools().tool, Tool::Move);
+        QTest::mouseDClick(c, Qt::LeftButton, {}, on);
+        QVERIFY(c->isEditingText());
+        c->cancelText();
+        QCOMPARE(w.tools().tool, Tool::Move);
+        // Un clic ailleurs valide : pas de nouveau texte
+        const int count = s->doc().layerCount();
+        QTest::mouseDClick(c, Qt::LeftButton, {}, on);
+        QTest::mouseClick(c, Qt::LeftButton, {}, c->fromDoc({350, 20}).toPoint());
+        QVERIFY(!c->isEditingText());
+        QCOMPARE(w.tools().tool, Tool::Move);
+        QCOMPARE(s->doc().layerCount(), count);
+        // Un autre outil choisi pendant la saisie la valide et reste choisi
+        QTest::mouseDClick(c, Qt::LeftButton, {}, on);
+        QVERIFY(c->isEditingText());
+        w.setTool(Tool::Brush);
+        QVERIFY(!c->isEditingText());
+        QCOMPARE(w.tools().tool, Tool::Brush);
+        // La vignette du calque
+        emit w.findChild<LayersPanel*>()->editTextRequested(layer);
+        QVERIFY(c->isEditingText());
+        QCOMPARE(w.tools().tool, Tool::Type);
+        c->commitText();
+        QCOMPARE(w.tools().tool, Tool::Brush);
+        // Avec l'outil Texte, il reste
+        w.setTool(Tool::Type);
+        QVERIFY(c->editTextLayer(layer));
+        c->commitText();
+        QCOMPARE(w.tools().tool, Tool::Type);
+    }
+
     // Ouvrir un fichier déjà ouvert montre son onglet (PhotoCraft #6598)
     void openFileShowsItsTab()
     {

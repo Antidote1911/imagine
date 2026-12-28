@@ -734,6 +734,9 @@ private:
         bool pencilNormal = false; // le Crayon quitté là où Derrière et Effacer sont refusés
     };
     std::optional<ToolHold> heldTool_;
+    std::optional<std::pair<QPointer<Session>, Tool>> textReturn_; // la saisie en cours rendra cet outil
+    void editTextFrom(CanvasWidget* canvas, int layer, std::optional<QPointF> at = std::nullopt);
+    void returnTextTool(const CanvasWidget* canvas);
     bool penFlipping_ = false; // le stylet retourné change d'outil, pas l'utilisateur
     void penEndChanged(bool eraser);
     int handKey_ = 0; // la touche qui a donné l'outil Main

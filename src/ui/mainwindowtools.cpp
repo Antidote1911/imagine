@@ -173,6 +173,7 @@ void MainWindow::setTool(Tool tool)
     const Tool leaving = heldTool_ ? heldTool_->previous : tools_.penTool.value_or(tools_.tool);
     const bool pencilNormal = !toolKeyDown_ && !penFlipping_ && !toolReturns_ && tool != Tool::Pencil && ((heldTool_ && heldTool_->pencilNormal) || pencilModeRefused(leaving));
     heldTool_.reset(); // une sélection explicite remplace le choix temporaire
+    textReturn_.reset();
     if (!toolKeyDown_ && !penFlipping_) tools_.penTool.reset(); // de même pour la Gomme du stylet retourné
     setHomeVisible(false);
     if (!settleTransforms()) return; // changer d'outil valide la transformation en cours, comme dans Photoshop

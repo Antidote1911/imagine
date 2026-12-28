@@ -413,6 +413,7 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
         updateOpenTypeActions();
     });
     connect(canvas, &CanvasWidget::textEditChanged, this, [this, canvas] {
+        returnTextTool(canvas);
         watchTextKeys(canvas);
         if (canvas != currentCanvas()) return;
         updateInfoHint();
@@ -682,10 +683,7 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
         canvas->editTextLayer(layer, at);
     });
     connect(canvas, &CanvasWidget::editTextRequested, this, [this, canvas](int layer, QPointF at) {
-        const img::Document& d = canvas->session()->doc();
-        if (layer < 0 || layer >= d.layerCount() || !d.layer(layer).text) return;
-        setTool(d.layer(layer).text->vertical ? Tool::VerticalType : Tool::Type);
-        canvas->editTextLayer(layer, at);
+        editTextFrom(canvas, layer, at);
     });
     connect(canvas, &CanvasWidget::contextMenuRequested, this, [this, canvas](QPointF at, QPoint global) {
         if (canvas != currentCanvas()) return;
@@ -1008,6 +1006,29 @@ bool MainWindow::refusesHiddenTransform()
     if (!s || !s->hiddenForTransform()) return false;
     statusBar()->showMessage(tr("Cette commande n'est pas disponible : le calque visé est masqué."), 5000);
     return true;
+}
+
+// Double-clic sur un texte avec un autre outil, ou sur sa vignette : la saisie prend l'outil Texte et rend l'outil d'avant une
+// fois validée ou annulée (PhotoCraft #5528, edit_active)
+void MainWindow::editTextFrom(CanvasWidget* canvas, int layer, std::optional<QPointF> at)
+{
+    const img::Document& d = canvas->session()->doc();
+    if (layer < 0 || layer >= d.layerCount() || !d.layer(layer).text) return;
+    if (canvas->isEditingText()) canvas->commitText(); // rend d'abord l'outil de la saisie précédente
+    if (layer >= d.layerCount() || !d.layer(layer).text) return;
+    const Tool before = tools_.tool;
+    setTool(d.layer(layer).text->vertical ? Tool::VerticalType : Tool::Type);
+    if (!canvas->editTextLayer(layer, at)) return setTool(before);
+    if (before != tools_.tool) textReturn_ = {canvas->session(), before};
+}
+
+void MainWindow::returnTextTool(const CanvasWidget* canvas)
+{
+    if (!textReturn_ || textReturn_->first != canvas->session()) return;
+    for (int i = 0; i < tabs_->count(); ++i) // la saisie a pu passer dans une autre vue du document
+        if (const CanvasWidget* c = canvasAt(i); c && c->session() == canvas->session() && c->isEditingText()) return;
+    const Tool before = std::exchange(textReturn_, std::nullopt)->second;
+    if (tools_.tool == Tool::Type || tools_.tool == Tool::VerticalType) setTool(before);
 }
 
 void MainWindow::turnLayerOrBox(img::Turn turn)

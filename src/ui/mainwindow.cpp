@@ -1234,9 +1234,7 @@ void MainWindow::createDocks()
     });
     connect(layersPanel_, &LayersPanel::editTextRequested, this, [this](int layer) {
         CanvasWidget* c = currentCanvas();
-        if (!c || layer < 0 || layer >= c->session()->doc().layerCount() || !c->session()->doc().layer(layer).text) return;
-        setTool(c->session()->doc().layer(layer).text->vertical ? Tool::VerticalType : Tool::Type);
-        c->editTextLayer(layer);
+        if (c) editTextFrom(c, layer);
     });
     connect(layersPanel_, &LayersPanel::contextMenuRequested, this, [this](int layer, LayersPanel::MenuPart part, QPoint global) {
         const auto items = layerContextItems(layer, static_cast<int>(part));
