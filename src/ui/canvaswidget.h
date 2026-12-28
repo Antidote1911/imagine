@@ -413,7 +413,8 @@ public:
     bool cancelRemove();
     bool undoRemove();
     bool holdEnter = false; // un clic dans Propriétés › Transformation garde Entrée au panneau (PhotoCraft #18645)
-    bool commitTransform(); // faux : la boîte reste ouverte, ou Non à la question des formes dynamiques
+    // Faux : la boîte reste ouverte, ou Non à la question des formes dynamiques. again : l'étape de Transformer à nouveau
+    bool commitTransform(const QString& again = {});
     // L'utilisateur applique la boîte (Entrée, double-clic, barre d'options, barre des tâches, clic qui valide) : comme
     // commitTransform(), mais une boîte dont les coins ne forment plus un parallélogramme sur une forme dynamique pose
     // d'abord la question ; Non annule la transformation. Ce qui valide la boîte en route vers autre chose (outil,
@@ -1375,11 +1376,15 @@ private:
     void paintTransformImage(QPainter& p, const QTransform& view, QSize target);
     void paintWarpImage(QPainter& p, const QTransform& view, const img::Warp& w);
     void paintWarpGrid(QPainter& p, const img::Warp& w);
+    void openWarpSteps();
     void rememberWarpStep();
     bool openStoredWarp(); // la déformation enregistrée d'un objet dynamique, à la place d'une nouvelle grille
     void showStoredWarp();
     std::vector<std::pair<TransformMode, TransformState>> warpSteps_;
     size_t warpStep_ = 0;
+    const QObject* stepRun_ = nullptr; // ce qui a fait le dernier pas : un champ, un glissement de valeur, ou les flèches (this)
+    bool stepNudge_ = false;
+    QElapsedTimer nudgeClock_;
     QImage warpPreview_; // aperçu de la déformation, à warpPreviewRect_ (document)
     QRectF warpPreviewRect_;
     std::optional<img::Warp> warpPreviewOf_;
@@ -1449,6 +1454,8 @@ private:
     std::optional<img::P2> warpClick_;              // dernier clic sur la grille (document)
     QCursor transformCursor(int part, Qt::KeyboardModifiers mods) const;
     bool nearTransform(QPointF pos) const;
+    bool transformDistanceDecides() const;
+    bool clickAppliesTransform(QPointF docPos) const;
     void pick(QPointF pos);
     std::optional<QColor> pickShown();
     void onPixelsChanged(const QRect& r);

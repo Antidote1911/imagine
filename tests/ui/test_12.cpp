@@ -1660,10 +1660,15 @@ private slots:
         s->undo(); // la sélection
         QCOMPARE(pixel(110, 110), red);
 
-        // Annuler pendant la transformation l'abandonne ; une autre commande la valide d'abord
+        // Annuler pendant la transformation ne reprend que ses pas, et la laisse ouverte (PhotoCraft) ; une autre commande la valide d'abord
         run("edit.freeTransform");
+        const QPointF opened(t.x, t.y);
         QTest::keyClick(canvas, Qt::Key_Down);
+        QCOMPARE(QPointF(t.x, t.y), opened + QPointF(0, 1));
         run("edit.undo");
+        QVERIFY(canvas->isTransforming());
+        QCOMPARE(QPointF(t.x, t.y), opened);
+        QTest::keyClick(canvas, Qt::Key_Escape);
         QVERIFY(!canvas->isTransforming());
         QCOMPARE(s->history().index(), base);
         run("edit.freeTransform");

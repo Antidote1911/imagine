@@ -3244,6 +3244,10 @@
 <context>
     <name>CanvasWidget</name>
     <message>
+        <source>Répéter la transformation</source>
+        <translation>Transform Again</translation>
+    </message>
+    <message>
         <source>le groupe du calque est verrouillé</source>
         <translation>the layer&apos;s group is locked</translation>
     </message>

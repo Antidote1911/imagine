@@ -739,11 +739,8 @@ void MainWindow::createMenus()
                 return;
             }
             if (c && c->isTransforming() && !keepsTransform) {
-                // Comme dans Photoshop, Annuler pendant la transformation l'abandonne
-                if (undo) {
-                    c->cancelTransform();
-                    return;
-                }
+                // Annuler et Rétablir ne reprennent que les pas de la boîte ; sans pas à reprendre, elle reste (PhotoCraft)
+                if (undo || redo || id == QLatin1String("edit.toggleLastState")) return;
                 if (!c->commitTransform()) {
                     return;
                 }

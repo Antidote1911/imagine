@@ -261,11 +261,11 @@ void MainWindow::updateActions()
     const auto* canvas = currentCanvas();
     const bool selectionFrame = canvas && canvas->session() == s && canvas->cropFromSelection();
     optionsBar_->setCropState(s && s->doc().hasBackground(), s ? s->contentAwareCropRefusal() : QString(), selectionFrame, s && s->cropAlwaysDeletes());
-    // Déformation de la marionnette : Annuler et Rétablir portent sur les épingles
-    if (CanvasWidget* c = currentCanvas(); c && (c->canStepWarp(-1) || c->canStepWarp(1))) {
-        commands_[QStringLiteral("edit.undo")]->setEnabled(true);
+    if (CanvasWidget* c = currentCanvas(); c && c->isTransforming()) { // ... ou sur les pas de la boîte de transformation
+        commands_[QStringLiteral("edit.undo")]->setEnabled(c->canStepWarp(-1));
         commands_[QStringLiteral("edit.redo")]->setEnabled(c->canStepWarp(1));
     }
+    // Déformation de la marionnette : Annuler et Rétablir portent sur les épingles
     if (CanvasWidget* c = currentCanvas(); c && c->isPuppetWarping() && tools_.transform.puppet) {
         commands_[QStringLiteral("edit.undo")]->setEnabled(!tools_.transform.puppet->undo.empty());
         commands_[QStringLiteral("edit.redo")]->setEnabled(!tools_.transform.puppet->redo.empty());
@@ -300,6 +300,7 @@ void MainWindow::updateActions()
         toggle->setText(label.replace(u'&', QStringLiteral("&&")));
     } else toggle->setEnabled(s && !s->undoOrRedoLast() && (s->history().canUndo() || s->history().canRedo()));
     if (dropped) toggle->setEnabled(legacyUndo_ && canvas->canStepContentMove(-1));
+    if (canvas && canvas->isTransforming()) toggle->setEnabled(legacyUndo_ && commands_[QStringLiteral("edit.undo")]->isEnabled());
     commands_[QStringLiteral("file.revert")]->setEnabled(s && !s->path().isEmpty() && s->isModified());
     updateSaveAll();
     commands_[QStringLiteral("file.closeOthers")]->setEnabled(tabs_->count() > 1);
@@ -1158,6 +1159,10 @@ void MainWindow::updateActions()
         for (const char* id : {"edit.freeTransform", "edit.transform.scale", "edit.transform.rotate", "edit.transform.skew", "edit.transform.distort",
                                "edit.transform.perspective", "edit.transform.warp"})
             commands_[QLatin1String(id)]->setEnabled(true);
+    // La boîte de l'échelle basée sur le contenu ne change pas de transformation et ne tourne pas (PhotoCraft #30936)
+    if (const CanvasWidget* c = currentCanvas(); c && c->isTransforming() && tools_.transform.contentAware)
+        for (const auto& [id, action] : commands_.asKeyValueRange())
+            if (id == QLatin1String("edit.freeTransform") || id == QLatin1String("edit.contentAwareScale") || (id.startsWith(QLatin1String("edit.transform.")) && action)) action->setEnabled(false);
     // Déformation de la marionnette : un calque de pixels ou un objet dynamique seul, ni arrière-plan ni verrouillé (PhotoCraft)
     if (QAction* a = commands_.value(QStringLiteral("edit.puppetWarp"))) a->setEnabled(s && !panelPath && (s->canPuppetWarp() || (s->puppetWarpNeedsPixels() && !currentCanvas()->isEditingText()))); // elle travaille sur les pixels du calque, comme l'échelle ci-dessous
     if (QAction* a = commands_.value(QStringLiteral("edit.perspectiveWarp"))) a->setEnabled(s && s->canPuppetWarp(true));

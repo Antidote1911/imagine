@@ -1682,15 +1682,7 @@ ContextTaskBar* MainWindow::buildTaskBar(const QString& kind, CanvasWidget* c)
                                             std::tuple{"edit.transform.rotate90Cw", "rotate-cw", tr("Rotation de 90° horaire")},
                                             std::tuple{"edit.transform.flipHorizontal", "flip-horizontal-2", tr("Symétrie axe horizontal")},
                                             std::tuple{"edit.transform.flipVertical", "flip-vertical-2", tr("Symétrie axe vertical")}}) {
-            if (!tools_.transform.contentAware) {
-                b->addCommand(cmd(id), icon, tip);
-                continue;
-            }
-            // L'échelle basée sur le contenu ne tourne ni ne se reflète : boutons grisés (PhotoCraft #30936)
-            QToolButton* button = b->addText({}, QLatin1String(id), icon);
-            button->setToolTip(tip);
-            button->setAccessibleName(tip);
-            button->setEnabled(false);
+            b->addCommand(cmd(id), icon, tip); // grisées avec leurs commandes dans l'échelle basée sur le contenu (PhotoCraft #30936)
         }
         QToolButton* cancel = b->addText(tr("Annuler"), QStringLiteral("transformTaskBarCancel"));
         QToolButton* done = b->addText(tr("Terminé"), QStringLiteral("transformTaskBarDone"));
@@ -2217,7 +2209,6 @@ void MainWindow::updateTaskBar()
                 anchor = view.map(quad).boundingRect();
                 kind = QStringLiteral("transform");
                 context = QStringLiteral("transform %1 %2 %3").arg(quintptr(s)).arg(t.box.x()).arg(t.box.y());
-                if (t.contentAware) build = QStringLiteral("contentAware"); // d'autres boutons
             }
         } else if (const TransformState* patch = c->contentMoveBox()) {
             // La boîte d'une pièce déposée prend la place de la barre de la sélection (PhotoCraft #33101)

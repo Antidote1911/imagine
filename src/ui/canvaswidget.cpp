@@ -28,6 +28,7 @@
 #include "icons.h"
 #include "paintcursors.h"
 #include "theme.h"
+#include "valuescrub.h"
 
 #include <bit>
 
@@ -38,6 +39,8 @@
 #include <QScrollBar>
 #include <QStyle>
 #include <QCheckBox>
+#include <QAbstractSpinBox>
+#include <QLineEdit>
 #include <QMessageBox>
 #include <QSettings>
 #include <QPushButton>
@@ -210,6 +213,7 @@ CanvasWidget::CanvasWidget(Session* session, ToolState* tools, QWidget* parent)
     session->imageInterpolation = [tools] { return tools->imageInterpolation; };
     session->aimsTypePath = [tools] { return picksSegments(tools->tool); };
     connect(this, &CanvasWidget::transformChanged, this, &CanvasWidget::rememberWarpStep);
+    connect(qApp, &QApplication::focusChanged, this, [this] { if (stepRun_ != this) stepRun_ = nullptr; }); // une saisie finie
     // Verr. maj échange les curseurs précis et les autres (Préférences › Curseurs)
     connect(&CapsLock::instance(), &CapsLock::changed, this, [this] {
         updateCursorShape();
@@ -2626,6 +2630,9 @@ QString CanvasWidget::infoHint() const
     case Tool::MixerBrush:
         if (!hintMods_) return tr("Faites glisser pour peindre avec les couleurs chargées. Maj, Alt et Ctrl modifient les options du pinceau.");
         break;
+    case Tool::Move: // au repos seulement (PhotoCraft #25469)
+        if (!hintMods_ && !isTransforming()) return move();
+        break;
     case Tool::Gradient:
         if (ctrl) return move();
         if (!hintMods_) return tr("Faites glisser pour appliquer un dégradé.");
@@ -4087,13 +4094,12 @@ void CanvasWidget::transformPress(QPointF pos, Qt::KeyboardModifiers mods)
     transformDragged_ = false;
     transformGrab_ = {};
     transformPart_ = transformPartAt(pos, mods);
-    // Un clic sans touche à plus de 200 pixels d'écran de la boîte valide la transformation ; plus près, il
-    // tourne (PhotoCraft)
-    if (transformPart_ == TransformRotate && !t.warp && transformMode_ == TransformMode::Free && mods == Qt::NoModifier) {
-        if (!nearTransform(pos)) {
-            applyTransform();
-            return;
-        }
+    // Un clic sans touche à plus de 200 pixels d'écran de la boîte valide la transformation d'un calque, où qu'il tombe ; plus
+    // près, il tourne. Ailleurs, c'est ce que touche le clic qui décide, au relâchement (PhotoCraft #25012, #28323)
+    if (transformPart_ == TransformRotate && !t.warp && !t.contentAware && transformMode_ == TransformMode::Free && mods == Qt::NoModifier &&
+        !nearTransform(pos) && (transformDistanceDecides() || clickAppliesTransform(docPos))) {
+        applyTransform();
+        return;
     }
     transformStart_ = t;
     if (transformPart_ == TransformPivot) {
@@ -6686,6 +6692,20 @@ void CanvasWidget::pointerRelease()
             commitTransform();
             return;
         }
+        // Un simple clic hors de la boîte ; tout près d'une boîte droite en mode libre, elle reste ouverte
+        if (const TransformState& t = tools_->transform; transformPart_ == TransformRotate && !transformDragged_ && !t.warp && pressMods_ == Qt::NoModifier) {
+            const std::array<QPointF, 4> q{t.map(t.box.topLeft()), t.map(t.box.topRight()), t.map(t.box.bottomRight()), t.map(t.box.bottomLeft())};
+            bool upright = true;
+            for (size_t i = 0; i < 4; ++i) {
+                const QPointF side = q[(i + 1) % 4] - q[i];
+                upright = upright && std::min(std::abs(side.x()), std::abs(side.y())) <= 1e-6;
+            }
+            const bool holds = transformMode_ == TransformMode::Free && !t.contentAware && upright && transformDistanceDecides();
+            if (!holds && clickAppliesTransform(pressDoc_)) {
+                applyTransform();
+                return;
+            }
+        }
         releaseWarp();
         emit transformChanged(); // Propriétés attend la fin du glissement
         if (const int notice = std::exchange(heldNotice_, 0)) emit filterNoticeRequested(notice);
@@ -8277,7 +8297,6 @@ bool CanvasWidget::beginTransform(TransformMode mode, bool outline, bool path, s
             emit message(tr("Une symétrie droite ne peut pas être déformée."));
             return true;
         }
-        if (t.warp && mode != TransformMode::Warp && warpSteps_.empty()) warpSteps_.emplace_back(transformMode_, t);
         rememberWarpStep();
         if (mode == TransformMode::Warp ? !openStoredWarp() && !t.makeWarp() : !t.leaveWarp()) {
             emit message(tr("La boîte est trop déformée pour conserver la grille. Déplacez un coin."));
@@ -8326,6 +8345,7 @@ bool CanvasWidget::beginTransform(TransformMode mode, bool outline, bool path, s
     cropEdited_ = false;
     warpClick_.reset();
     warpSelected_.clear();
+    openWarpSteps();
     updateCursorShape();
     update();
     emit transformChanged();
@@ -8340,6 +8360,7 @@ bool CanvasWidget::beginSymmetryTransform()
     cropEdited_ = false;
     warpClick_.reset();
     warpSelected_.clear();
+    openWarpSteps();
     updateCursorShape();
     update();
     emit transformChanged();
@@ -8387,7 +8408,7 @@ img::Resample CanvasWidget::previewMethod() const
     return session_->transformingSmartObject() ? img::Resample::BicubicAutomatic : transformMethod();
 }
 
-bool CanvasWidget::commitTransform()
+bool CanvasWidget::commitTransform(const QString& again)
 {
     if (liveShapeQuestionOpen()) return false;
     holdEnter = false;
@@ -8410,6 +8431,7 @@ bool CanvasWidget::commitTransform()
     // image qu'on vient d'importer, qui a déjà la sienne
     const bool smartStep = session_->transformingSmartObject() && !session_->placing() && !t.warp && !t.held && !t.contentAware && t.isIdentity() &&
                            (transformMode_ == TransformMode::Free || transformMode_ == TransformMode::Scale);
+    const QString label = session_->transformingPath() ? QString() : again; // un tracé garde « Transformer le tracé »
     const img::Resample method = transformMethod(); // Bilinéaire à la place d'un bicubique grisé en RVB 32 bits
     const int recordedMethod = recorder::Op::MethodShift * (1 + static_cast<int>(method)); // pour l'étape d'une action
     t.active = false;
@@ -8464,7 +8486,7 @@ bool CanvasWidget::commitTransform()
             if (session_->transformingPath()) recordPathTransform(std::nullopt, t.warp->settled());
             else if (recorder::on())
                 recorder::add(img::atn::warpOp(t.warp->settled(), recordedMethod + (session_->transformingOutline() ? recorder::Op::Outline : 0)));
-            session_->endTransformWarp(t.warp->settled(), method, {}, tools_->imageInterpolation == img::Resample::Nearest);
+            session_->endTransformWarp(t.warp->settled(), method, label, tools_->imageInterpolation == img::Resample::Nearest);
             if (remembered) tools_->remember(t.overDocument());
         } else {
             session_->endTransform(nullptr, method);
@@ -8475,11 +8497,11 @@ bool CanvasWidget::commitTransform()
             const auto& n = h->m;
             const img::Affine m{n[0], n[3], n[1], n[4], n[2], n[5]};
             recordTransform(*h, method);
-            session_->endTransform(&m, method);
+            session_->endTransform(&m, method, label);
             if (remembered) tools_->remember(t.overDocument());
         } else if (h && !t.isIdentity()) {
             recordTransform(*h, method);
-            session_->endTransformProjective(*h, method);
+            session_->endTransformProjective(*h, method, label);
             if (remembered) tools_->remember(t.overDocument());
         } else {
             session_->endTransform(nullptr, method);
@@ -8487,7 +8509,7 @@ bool CanvasWidget::commitTransform()
     } else {
         const img::Affine m = t.matrix();
         if (!m.isIdentity()) recordTransform({{m.a, m.c, m.tx, m.b, m.d, m.ty, 0, 0, 1}}, method);
-        session_->endTransform(&m, method);
+        session_->endTransform(&m, method, label);
         if (remembered && !m.isIdentity()) tools_->remember(t);
     }
     session_->finishPlacement(true);
@@ -8569,6 +8591,7 @@ bool CanvasWidget::beginContentAwareScale()
     tools_->transform.contentAware = true;
     casPreview_ = QImage();
     casPreviewKey_.clear();
+    openWarpSteps();
     emit transformChanged();
     return true;
 }
@@ -8630,7 +8653,7 @@ bool CanvasWidget::repeatTransform(const TransformState& last, bool samePoint)
     }
     t.skewY = last.skewY;
     t.method = last.method;
-    commitTransform();
+    commitTransform(tr("Répéter la transformation")); // comme l'historique de Photoshop (PhotoCraft #17860)
     std::tie(t.method, t.methodPicked) = barMethod;
     return true;
 }
@@ -8665,6 +8688,35 @@ bool CanvasWidget::nearTransform(QPointF pos) const
     QPolygonF quad;
     for (const QPointF& c : {t.box.topLeft(), t.box.topRight(), t.box.bottomRight(), t.box.bottomLeft()}) quad << fromDoc(t.map(c));
     return quad.boundingRect().adjusted(-200, -200, 200, 200).contains(pos);
+}
+
+// Seule la distance à la boîte décide pour des calques, dans un document qui ne montre pas de plan de travail
+bool CanvasWidget::transformDistanceDecides() const
+{
+    const Session* s = session_;
+    if (s->transformingOutline() || s->transformingPath() || s->transformingSymmetry() || s->maskTransformTarget() || s->alphaTarget() >= 0 || s->inQuickMask()) return false;
+    return std::ranges::none_of(s->doc().layers(), [](const img::Layer& l) { return l.artboard && l.visible; });
+}
+
+// Un clic hors de la boîte valide sur la table de montage (avec des plans de travail : hors du rectangle qui les entoure tous,
+// #17019) et sur les pixels d'un autre calque de premier niveau, l'arrière-plan excepté ; il ne choisit pas ce calque, un
+// second clic le fera (PhotoCraft #11100, #8208)
+bool CanvasWidget::clickAppliesTransform(QPointF docPos) const
+{
+    const img::Document& doc = session_->doc();
+    const QPoint p(int(std::floor(docPos.x())), int(std::floor(docPos.y())));
+    QRect boards;
+    for (const img::Layer& l : doc.layers())
+        if (l.artboard && l.visible) boards = boards.united(QRect(l.artboard->rect.x, l.artboard->rect.y, l.artboard->rect.w, l.artboard->rect.h));
+    if (!boards.isEmpty()) return !boards.contains(p);
+    if (!session_->docRect().contains(p)) return true;
+    if (!transformDistanceDecides() || session_->activeLayerOnly()) return false;
+    const std::vector<int> moved = session_->movedBlocks();
+    for (int i = doc.layerCount() - 1; i >= 0; --i) {
+        if (std::ranges::any_of(moved, [&](int b) { return i <= b && i >= doc.subtreeStart(b); }) || !session_->hitsLayer(i, p, Session::LayerPick::Unlocked)) continue;
+        return !doc.layer(i).background && doc.parentOf(i) < 0;
+    }
+    return false;
 }
 
 int CanvasWidget::transformPartAt(QPointF pos, Qt::KeyboardModifiers mods) const
@@ -8953,21 +9005,57 @@ void CanvasWidget::releaseWarp()
     update();
 }
 
-// Grille, boîte puis grille à nouveau : ces pas ne touchent ni le document ni son historique.
-// Une poignée produit un seul pas au relâchement, quelle que soit la longueur du glissement.
+// La boîte ouverte a ses propres pas, que reprennent Annuler et Rétablir : ils ne touchent ni le document ni son historique
+// (PhotoCraft, commit.rs step). Le premier est l'ouverture : la boîte, ou la grille qu'ouvre Déformation (#29243). Une poignée
+// produit un seul pas au relâchement ; des flèches rapprochées, un champ glissé ou en cours de saisie n'en font qu'un.
+void CanvasWidget::openWarpSteps()
+{
+    warpSteps_.assign(1, {transformMode_, tools_->transform});
+    warpStep_ = 0;
+    stepRun_ = nullptr;
+}
+
 void CanvasWidget::rememberWarpStep()
 {
+    const bool nudged = std::exchange(stepNudge_, false);
     if (!isTransforming()) {
         warpSteps_.clear();
         warpStep_ = 0;
+        stepRun_ = nullptr;
         return;
     }
     if (warpSteps_.empty() || drag_ == Drag::Transform) return;
     const auto& t = tools_->transform;
-    const auto& [mode, before] = warpSteps_[warpStep_];
-    if (mode == transformMode_ && before.warp == t.warp && before.held == t.held && before.quad == t.quad &&
-        before.x == t.x && before.y == t.y && before.scaleX == t.scaleX && before.scaleY == t.scaleY &&
-        before.angle == t.angle && before.skewX == t.skewX && before.skewY == t.skewY && before.method == t.method && before.stored == t.stored) return;
+    // Le mode, l'interpolation et les réglages de la barre ne sont pas des pas
+    const auto same = [&t](const TransformState& o) {
+        if (o.warp != t.warp || o.held != t.held || o.stored != t.stored || o.box != t.box || o.ref != t.ref) return false;
+        if (o.quad.has_value() == t.quad.has_value() || t.warp || t.held)
+            return o.quad == t.quad && o.x == t.x && o.y == t.y && o.scaleX == t.scaleX && o.scaleY == t.scaleY && o.angle == t.angle &&
+                   o.skewX == t.skewX && o.skewY == t.skewY;
+        // Torsion et Perspective passent la boîte en coins libres, à la même place
+        for (const QPointF& c : {t.box.topLeft(), t.box.topRight(), t.box.bottomRight(), t.box.bottomLeft()})
+            if (const QPointF off = o.map(c) - t.map(c); std::hypot(off.x(), off.y()) > 1e-6) return false;
+        return true;
+    };
+    ValueScrub* scrub = ValueScrub::current();
+    QWidget* focus = QApplication::focusWidget();
+    const bool typing = focus && focus != this && (qobject_cast<QAbstractSpinBox*>(focus) || qobject_cast<QLineEdit*>(focus));
+    const QObject* run = nudged ? static_cast<QObject*>(this) : scrub ? static_cast<QObject*>(scrub) : typing ? focus : nullptr;
+    const bool joins = run && run == stepRun_ && warpStep_ > 0 && warpStep_ + 1 == warpSteps_.size() && (!nudged || (nudgePause() > 0 && nudgeClock_.elapsed() < nudgePause()));
+    if (!joins && same(warpSteps_[warpStep_].second)) return;
+    if (nudged) nudgeClock_.start();
+    stepRun_ = run;
+    if (scrub) connect(scrub, &ValueScrub::finished, this, [this] { stepRun_ = nullptr; }, Qt::SingleShotConnection);
+    if (joins) {
+        if (!same(warpSteps_[warpStep_ - 1].second)) {
+            warpSteps_[warpStep_] = {transformMode_, t};
+            return;
+        }
+        warpSteps_.pop_back(); // revenue où elle était : il n'y a plus de pas
+        --warpStep_;
+        stepRun_ = nullptr;
+        return;
+    }
     warpSteps_.resize(warpStep_ + 1);
     if (warpSteps_.size() == 64) warpSteps_.erase(warpSteps_.begin());
     warpSteps_.emplace_back(transformMode_, t);
@@ -8981,11 +9069,16 @@ bool CanvasWidget::canStepWarp(int by) const
 
 bool CanvasWidget::stepWarp(int by)
 {
-    if (!canStepWarp(by)) return false;
+    if (!canStepWarp(by) || drag_ == Drag::Transform) return false; // rien au milieu d'un glisser
     warpStep_ = by < 0 ? warpStep_ - 1 : warpStep_ + 1;
+    stepRun_ = nullptr;
     const auto& [mode, state] = warpSteps_[warpStep_];
-    transformMode_ = mode;
-    tools_->transform = state;
+    TransformState& t = tools_->transform;
+    if (state.warp.has_value() != t.warp.has_value()) transformMode_ = mode;
+    const TransformState now = std::exchange(t, state);
+    t.method = now.method, t.methodPicked = now.methodPicked, t.link = now.link;
+    t.casAmount = now.casAmount, t.casProtect = now.casProtect, t.casSkin = now.casSkin;
+    if ((transformMode_ == TransformMode::Distort || transformMode_ == TransformMode::Perspective) && !t.warp && !t.held && !t.quad) t.makeQuad();
     warpSelected_.clear();
     warpClick_.reset();
     updateCursorShape();
@@ -9032,7 +9125,6 @@ bool CanvasWidget::convertWarpAnchor()
 {
     const auto picked = pickedSplitPoint();
     if (!picked) return false;
-    if (warpSteps_.empty()) warpSteps_.emplace_back(transformMode_, tools_->transform);
     if (!tools_->transform.warp->convertAnchor(*picked)) return false;
     update();
     emit transformChanged();
@@ -9062,7 +9154,6 @@ void CanvasWidget::resetWarp()
 {
     TransformState& t = tools_->transform;
     if (!isTransforming() || !t.warp) return;
-    if (warpSteps_.empty()) warpSteps_.emplace_back(transformMode_, t);
     t.resetWarp();
     rememberWarpStep();
     warpSelected_.clear();
@@ -9074,7 +9165,6 @@ void CanvasWidget::setWarpGrid(int columns, int rows)
 {
     TransformState& t = tools_->transform;
     if (!isTransforming() || !t.warp) return;
-    if (warpSteps_.empty()) warpSteps_.emplace_back(transformMode_, t); // un pas annulable
     t.setWarpGrid(size_t(columns), size_t(rows > 0 ? rows : columns));
     rememberWarpStep();
     warpSelected_.clear();
@@ -10799,7 +10889,6 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
         }
         if (!d.isNull() && tools_->transform.warp) { // Déformation : les ancres choisies, sinon tout se déplace ;
             // un style et un cylindre restent ce qu'ils sont, dans le sens de l'écran, un pas annulable (PhotoCraft #27831)
-            if (warpSteps_.empty()) warpSteps_.emplace_back(transformMode_, tools_->transform);
             d = nudgeInView(d.toPoint());
             img::Warp& w = *tools_->transform.warp;
             if (const std::vector<size_t> sel = warpSelection(); !sel.empty()) {
@@ -10814,6 +10903,7 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
         }
         if (!d.isNull()) { // flèches : la boîte se déplace d'un pixel, dix avec Maj
             tools_->transform.movePivotTo(tools_->transform.pivot() + d);
+            stepNudge_ = true;
             update();
             emit transformChanged();
             return;

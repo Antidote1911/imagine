@@ -5321,7 +5321,7 @@ private slots:
         QTest::keyClick(c, Qt::Key_Period, Qt::ControlModifier);
         check("barre d’espace");
         w.setTool(Tool::Move);
-        QVERIFY(hint->isHidden());
+        check("déplacement"); // au repos aussi (PhotoCraft #25469)
 
         // Le choix d'une couleur dans le sélecteur reste provisoire jusqu'à OK.
         w.setTool(Tool::Brush);
@@ -5358,7 +5358,7 @@ private slots:
         s->doc().layer(1).pixels.fillRect({100, 100, 100, 100}, {255, 0, 0, 255});
         s->commit(QStringLiteral("Carré"));
         w.setTool(Tool::Move);
-        QVERIFY(hint->isHidden());
+        QVERIFY(!hint->isHidden()); // au repos (PhotoCraft #25469), pas pendant la transformation
         const auto send = [&](QEvent::Type type, QPointF docPos, Qt::KeyboardModifiers mods = {}) {
             const QPointF p = c->fromDoc(docPos);
             QMouseEvent e(type, p, c->mapToGlobal(p), type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton,
@@ -5410,14 +5410,14 @@ private slots:
         QCOMPARE(during({200, 200}, {0, 20}), rotate);
         open("edit.transform.scale");
         QCOMPARE(during({200, 200}, {20, 20}), scale);
-        // La Déformation laisse l'aide de l'outil ; la fermeture de la boîte aussi
+        // La Déformation n'a pas d'aide ; la fermeture de la boîte rend celle de l'outil
         open("edit.transform.warp");
         QCOMPARE(shown(), QString());
         open("edit.freeTransform");
         QCOMPARE(shown(), idle);
         QTest::keyClick(c, Qt::Key_Escape);
         QVERIFY(!c->isTransforming());
-        QCOMPARE(shown(), QString());
+        QVERIFY(shown().contains(QStringLiteral("déplacement"))); // l'aide du Déplacement revient (PhotoCraft #25469)
         // Un texte ne se tord pas : Ctrl sur un coin incline la boîte (PhotoCraft #25351)
         img::TextContent t;
         t.text = "Texte";
