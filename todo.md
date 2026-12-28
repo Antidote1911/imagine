@@ -2203,6 +2203,24 @@ est terminée. Les écarts qui restent sont en section 7.
       segments d'une symétrie (#17375). Série 403, essais `artHistoryFields`, `toolPresetPickerBlank`, `symmetrySegments`.
 - [ ] Formes récentes dans le sélecteur (#11884, #25077) : demande un historique par outil. Espace de travail et Rechercher au bout de la
       barre d'options (#16799, #16800) : à décider avec les pages étroites. Menu du clic droit de la Gomme en Carré (#11937).
+- [x] Calques : nouveau style hors des groupes (#32118), essai `newStyleOutsideGroups` ; mode de fusion survolé (#22767), essai
+      `hoveredBlendModePreview` ; menu de l'œil et Alt + clic (#17359, #18489), essai `eyeMenuAndAltClick` ; arrière-plan masqué (#14822),
+      effets à l'échelle (#14993), Calque par Couper (#18277) ; objets dynamiques sur toute la sélection (#18287, #18459, #18460, #18462,
+      #18466, #18467, #18295, #26923), essais `smartObjectMenuStates`, `smartObjectCommandsOnSelection`, `linkedSmartObjectsHistory`,
+      `testConvertSmartProperties` ; disposition de Remplacement de couleur (#26058), essai `replaceColorLayout`. Série 403.
+- [ ] Remplacement de couleur : montrer la Pipette dans la barre d'outils pendant la boîte (#26058). Libellés à vérifier sur Photoshop
+      français : « Groupe d'objets dynamiques », « Rendu de la pile d'images », les deux lignes du menu de l'œil.
+- [x] Couleur choisie vers les textes et les formes sélectionnés (#364, #5568, #9238, #5842), Alt/Ctrl + Retour arrière (#249, #4580), texte
+      à Tout verrouiller (#4188, #7718), dégradés qui tournent avec l'image (#9239), repères de JPEG et de TIFF (#7300), deux résolutions
+      signalées (#1018), coupe du coréen (#5959), Rotation › Paramétrée d'après la Règle (#660, #12035), message de la Pièce (#1715), échelle de
+      mesure sans exposant (#7016). Série 403, essais de `test_403_objetsb.cpp`, `testGradientsTurnWithCanvas`, `testTiffGuidesAndResolutions`.
+- [ ] À trancher sur Photoshop : « Sélectionner et masquer » grisé sans sélection (#7520) ; Imagine l'ouvre exprès.
+- [x] Ctrl+/ (#30765), Fusionner les couches (#32099), Dupliquer le tracé (#31588), Remplacer le contenu (#31772), Couleur automatique en RVB
+      seulement (#30440), lien L et H de l'Échelle basée sur le contenu (#30922), aperçu des polices Grande (#32327), repères d'après la
+      forme, Étendre et les pixels transparents, Alt + Réinitialiser de Dispersion (#29516). Déjà conforme : #31842. Série 404, essais de
+      `test_404_divers.cpp`, `fontPreviewSize`, `contentAwareScale`.
+- [ ] Médiane et pixels transparents verrouillés (#30812) ; tracé de travail en Exclure (#29303) ; mode Masque, annulation et couche
+      dupliquée (#27478) ; Derrière et Effacer dans Contour ; X et Y d'un objet dynamique (#31368) ; renommer un motif du document (#31586).
 - [x] Pointeur de la Sélection de tranche, flèche et couteau (#26587), boîte Diffusion rouverte où on l'a laissée (#29478). Déjà
       conforme : #19398 (tous les calques collés sont sélectionnés). Série 401, essai `sliceSelectPointerAndDiffusePlace`.
 - [x] Menu du panneau Calques réduit au sous-menu Groupe d'onglets pendant un recadrage (#17661) ; barre des tâches sous la boîte de

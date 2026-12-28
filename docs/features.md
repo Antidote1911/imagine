@@ -324,6 +324,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - With the Move tool, Ctrl-click or Shift-click to add a guide to the selection or remove it.
   Edit or clear the selected guides together. Ctrl-drag moves a guide.
 - Rulers (`Ctrl+R`), guides (drag from the rulers, New Guide, New Guide Layout, New Guides From Shape, lock, clear, edit selected), grid (`Ctrl+'`), Extras (`Ctrl+H`) and snapping (`Ctrl+Shift+;`) to guides, grid, layers, slices, document bounds and the current selection (edges and center); a selection or shape being drawn follows only guides, the grid and slices
+- Image Rotation › Arbitrary… suggests the angle measured with the Ruler. Guides saved by Photoshop in a JPEG or TIFF are kept on
+  opening. New Guides From Shape follows the edges of the shape.
 - New Guide Layout: presets (5 columns and 3 rows, 8 columns, 12 columns); the last accepted layout comes back when the dialog opens
 - Preferences › Interface: canvas color and border for each screen mode and for documents with artboards
 - Transform Again also repeats a rotation or flip from the Transform menu
@@ -438,6 +440,12 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Imagine files and layered PSD and PSB files remember the selected layers and the active layer.
   Deselect all layers before saving to reopen the document with no layer targeted.
 - New Layer dialog (clipping mask, color, mode, opacity, fill with neutral color); layer colors (right-click the eye)
+- In the Layers panel, hovering a blend mode shows it on the image before you choose it. Right-click a layer's eye to hide it, or to
+  hide all the others; Alt-click the eye also hides the others.
+- `Ctrl+/` locks the selected layers entirely, or removes their locks; Layer › Lock Layers… opens the dialog.
+- A new style goes after the groups in the Styles panel.
+- Rasterize, Convert to Layers and Convert to Embedded act on every selected Smart Object. Replace Contents renames a layer that was
+  named after the old file.
 - Layer › Hide Layers, Link Layers (linked layers move together), Select Linked Layers
 - Layer › Link by Property…: layers share what you check (pixels, transform, opacity and fill, blend mode, adjustments, smart filters, filter mask,
   style, masks). What changes on one changes on the others, in a single history step; the others already show it
@@ -902,6 +910,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 ## Channels and calculations
 
 - Spot channels (New Spot Channel, Merge Spot Channel), Split Channels and Merge Channels
+- Merge Channels takes flattened grayscale documents of the same size and bit depth.
 - On a spot channel or a single Multichannel ink, black lays down full ink: Brush, Paint Bucket, Fill, Stroke and the shape tools
   in pixels
 - When painting on selected colour channels with the composite visible, the live stroke preview preserves
@@ -1785,6 +1794,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - On PSD and PSB layers, the Type tool follows the letters visible in the file even when local fonts shift the layout. When the layout matches, you can also click between letters.
 - Type › Language Options: Default, East Asian or Middle Eastern Features, and the Middle Eastern & South Asian Composer (a remembered choice, as in PhotoCraft)
 - Type › Font Preview Size: a sample of each font in the font list
+- A colour picked in the Color panel or Swatches applies to the selected type and shape layers. So do `Alt+Backspace` and
+  `Ctrl+Backspace`; with Shift, these shortcuts preserve transparent areas.
 - One font, size, colour or style per range of characters in the same layer
 - Auto type size, glyph alternates offered under the selected character (click one in Show Alternates for Selection to apply it),
   Paragraph Type Size dialog
@@ -1867,6 +1878,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   On a Smart Object, the filter keeps the original selection bounds even if you edit it with a different selection active.
 - **Image Size** also scales the feather of masks.
 - **Auto Tone**, **Auto Contrast** and **Auto Color** need a single layer that is visible and whose pixels are not locked.
+- **Auto Color** also needs an RGB document.
 - **Blur**, **Sharpen** and **Smudge** each keep their own **Strength**.
 - **Pencil**: a stroke snaps to a nearby guide; **Auto Erase** compares only the targeted channels.
 - **Eyedropper**: with a mask targeted, it reads the mask's gray. Alt-click in another window sets the background color.

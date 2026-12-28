@@ -355,6 +355,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Avec l’outil Déplacement, utilisez Ctrl + clic ou Maj + clic pour ajouter ou retirer un repère de la sélection.
   Vous pouvez ensuite modifier ou effacer les repères choisis en une fois. Ctrl + glisser déplace un repère.
 - Règles (`Ctrl+R`), repères (tirés des règles, Nouveau repère, Nouvelle disposition de repères, Nouveaux repères d'après la forme, verrouiller, effacer, modifier les repères sélectionnés), grille (`Ctrl+'`), Extras (`Ctrl+H`) et magnétisme (`Ctrl+Maj+;`) sur les repères, la grille, les calques, les tranches, les limites du document et la sélection en cours (bords et centre) ; une sélection ou une forme que l'on trace ne suit que les repères, la grille et les tranches
+- Rotation de l'image › Paramétrée… propose l'angle mesuré avec la Règle. Les repères enregistrés par Photoshop dans un JPEG ou un TIFF
+  sont repris à l'ouverture. Nouveaux repères d'après la forme suit les bords de la forme.
 - Nouvelle disposition de repères : paramètres prédéfinis (5 colonnes et 3 lignes, 8 colonnes, 12 colonnes) ; la dernière disposition validée revient à l'ouverture
 - Préférences › Interface : couleur et bordure de la zone de travail propres à chaque mode d'affichage et aux documents à plans de travail
 - Transformer à nouveau répète aussi une rotation ou une symétrie du menu Transformation
@@ -483,6 +485,12 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Les fichiers Imagine, PSD et PSB avec calques conservent les calques sélectionnés et le calque actif.
   Si vous avez désélectionné tous les calques, la liste se rouvre sans cible.
 - Boîte Nouveau calque (masque d'écrêtage, couleur, mode, opacité, remplissage neutre) ; couleurs des calques (clic droit sur l'œil)
+- Dans le panneau Calques, survoler un mode de fusion le montre sur l'image avant de le choisir. Un clic droit sur l'œil masque ce calque
+  ou tous les autres ; Alt + clic sur l'œil fait de même pour les autres.
+- `Ctrl+/` verrouille entièrement les calques sélectionnés, ou retire leurs verrous ; Calque › Verrouiller les calques… ouvre la boîte.
+- Un nouveau style se range après les groupes du panneau Styles.
+- Pixelliser, Convertir en calques et Convertir en objet incorporé agissent sur tous les objets dynamiques sélectionnés. Remplacer le
+  contenu renomme un calque qui portait le nom de l'ancien fichier.
 - Calque › Masquer les calques, Lier les calques (les calques liés se déplacent ensemble), Sélectionner les calques liés
 - Calque › Lier par propriété… : des calques partagent ce que l'on coche (pixels, transformation, opacité et fond, mode de fusion, réglages,
   filtres dynamiques, masque filtrant, style, masques). Ce qui change sur l'un change sur les autres, en une seule étape d'historique ; les autres calques le montrent
@@ -972,6 +980,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 ## Couches et opérations
 
 - Couches de ton direct (Nouvelle couche de ton direct, Fusionner la couche de ton direct), Diviser et Fusionner les couches
+- Fusionner les couches prend des documents en niveaux de gris aplatis, de même taille et de même profondeur.
 - Sur une couche de ton direct ou une encre Multicouche, le noir pose l’encre pleine : Pinceau, Pot de peinture, Remplir, Contour
   et outils de forme en pixels
 - Si vous peignez sur une ou plusieurs couches de couleur avec le composite visible, l’aperçu pendant le trait
@@ -1934,6 +1943,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Dans un PSD ou un PSB, l'outil Texte repère les lettres aux emplacements visibles dans le fichier, même quand la police locale décale la composition. Si la composition correspond, on peut aussi cliquer entre les lettres.
 - Texte › Options de langue : Fonctionnalités par défaut, d'Asie orientale ou du Moyen-Orient, et le Compositeur Moyen-Orient et Asie du Sud (un choix retenu, comme dans PhotoCraft)
 - Texte › Taille de l'aperçu de la police : un exemple de chaque police dans la liste des polices
+- Une couleur choisie dans le panneau Couleur ou le Nuancier s'applique aux calques de texte et de forme sélectionnés. `Alt+Retour arrière`
+  et `Ctrl+Retour arrière` aussi ; avec Maj, ces raccourcis conservent les zones transparentes.
 - Une police, un corps, une couleur ou un style pour chaque plage de caractères d'un même calque
 - Corps automatique, variantes de glyphes proposées sous le caractère choisi (un clic dans « Afficher les variantes pour
   la sélection » pose la variante), boîte « Taille du texte de paragraphe »
@@ -2023,6 +2034,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Sur un objet dynamique, le filtre garde le cadre de la sélection d’origine, même si vous le modifiez avec une autre sélection active.
 - **Taille de l'image** met aussi à l'échelle le contour progressif des masques.
 - **Ton**, **Contraste** et **Couleur automatiques** demandent un seul calque, visible et aux pixels non verrouillés.
+- **Couleur automatique** demande aussi un document RVB.
 - **Goutte d'eau**, **Netteté** et **Doigt** gardent chacun leur **Intensité**.
 - **Crayon** : un trait se pose sur un repère proche ; l'**Inversion auto** compare les seules couches ciblées.
 - **Pipette** : quand un masque est visé, elle en lit le gris. Alt + clic dans une autre fenêtre change la couleur d'arrière-plan.
