@@ -112,6 +112,7 @@ constexpr int kFrameContentRole = Qt::UserRole + 20;
 constexpr int kFrameTargetRole = Qt::UserRole + 21;
 constexpr int kSmartRole = Qt::UserRole + 19;     // 0 ou 1 + LinkState
 constexpr int kVideoRole = Qt::UserRole + 61;     // calque vidéo
+constexpr int kShapeRole = Qt::UserRole + 77;     // calque de forme
 
 // Le PSD peut ne fournir que le rendu d'un objet externe. Son descripteur permet le filtrage
 // sans jamais ouvrir le chemin ou l'adresse de bibliothèque qu'il contient.
@@ -315,17 +316,18 @@ void rowThumbnails(QListWidgetItem* item, const img::Document& doc, int index, i
     item->setData(kThumbSideRole, side);
     item->setData(kThumbClipRole, clip);
     if (!side) {
-        const auto glyph = [](const char* name) { return icons::pixmap(QLatin1String(name), 16, QColor(210, 210, 214)); };
+        const auto glyph = [](const QString& name) { return icons::pixmap(name, 16, QColor(210, 210, 214)); };
         if (layer.frame) {
-            item->setData(Qt::DecorationRole, glyph("frame"));
-            item->setData(kFrameContentRole, glyph("image"));
+            item->setData(Qt::DecorationRole, glyph(QStringLiteral("frame")));
+            item->setData(kFrameContentRole, glyph(QStringLiteral("image")));
         } else if (!layer.group) {
             const char* kind = layer.text ? "type" : layer.shape ? "shapes" : layer.fill ? "paint-bucket" :
-                               layer.adjustment ? "contrast" : layer.filterLayer ? "sliders-horizontal" : layer.smart ? "file" : img::isVideo(layer) ? "film" : "brush";
-            item->setData(Qt::DecorationRole, glyph(kind));
+                               layer.filterLayer ? "sliders-horizontal" : layer.smart ? "file" : img::isVideo(layer) ? "film" : "brush";
+            // Un réglage garde l'icône de sa sorte (PhotoCraft #9038)
+            item->setData(Qt::DecorationRole, glyph(layer.adjustment ? adjustmentIcon(layer.adjustment->kind) : QString::fromLatin1(kind)));
         }
-        if (layer.mask) item->setData(kMaskRole, glyph("circle-dot"));
-        if (layer.vmask && !layer.shape && !layer.frame) item->setData(kVMaskRole, glyph("pen"));
+        if (layer.mask) item->setData(kMaskRole, glyph(QStringLiteral("circle-dot")));
+        if (layer.vmask && !layer.shape && !layer.frame) item->setData(kVMaskRole, glyph(QStringLiteral("pen")));
         item->setData(kThumbHeightRole, 26);
         return;
     }
@@ -489,14 +491,21 @@ public:
         return {x + blend, row.top(), row.right() - kLockWidth - fx - shared - 4 - x - blend, row.height()};
     }
 
-    // Vignette centrée dans sa case, avec un cadre ; la cible des outils a un cadre blanc doublé.
+    // Vignette centrée dans sa case, avec un cadre ; blanc et fin autour de la cible des outils (PhotoCraft #20347)
     static void drawThumb(QPainter* p, const QRect& box, const QPixmap& thumb, bool target, bool selected)
     {
         const QRect r(box.center().x() - thumb.width() / 2, box.center().y() - thumb.height() / 2, thumb.width(), thumb.height());
         p->drawPixmap(r.topLeft(), thumb);
         p->setPen(target && selected ? Qt::white : QColor(30, 30, 30));
         p->drawRect(r.adjusted(-1, -1, 0, 0));
-        if (target && selected) p->drawRect(r.adjusted(-3, -3, 2, 2));
+    }
+
+    // Plein pour « Tout verrouiller », en contour pour un verrou partiel et l'Arrière-plan (PhotoCraft #20351)
+    static void drawLock(QPainter* p, QPoint at, bool full, bool bright)
+    {
+        const QColor c = bright ? QColor(0xd2, 0xd2, 0xd6) : QColor(0x8a, 0x8a, 0x90);
+        p->drawPixmap(at, icons::pixmap(QStringLiteral("lock"), 14, c));
+        if (full) p->fillRect(QRect(at + QPoint(2, 7), QSize(10, 5)), c);
     }
 
     void drawLink(QPainter* p, const QRect& row, const QModelIndex& index, bool vector, bool linked) const
@@ -620,7 +629,10 @@ public:
         p->drawLine(r.bottomLeft(), r.bottomRight());
         p->drawLine(r.left() + kEyeWidth, r.top(), r.left() + kEyeWidth, r.bottom());
 
-        if (index.data(kVisibleRole).toBool()) // œil estompé quand un groupe parent est masqué
+        if (!index.data(kVisibleRole).toBool()) { // masqué : une case carrée vide (PhotoCraft #20350)
+            p->setPen(QColor(0x7a, 0x7a, 0x80));
+            p->drawRect(r.left() + (kEyeWidth - 12) / 2, r.center().y() - 6, 11, 11);
+        } else // œil estompé quand un groupe parent est masqué
             p->drawPixmap(r.left() + (kEyeWidth - 16) / 2, r.center().y() - 8,
                           icons::pixmap(QStringLiteral("eye"), 16, index.data(kShownRole).toBool() ? QColor(0xd2, 0xd2, 0xd6) : QColor(0x6a, 0x6a, 0x70)));
 
@@ -650,6 +662,16 @@ public:
                 const QRect badge(f.right() - 13, f.bottom() - 13, 14, 14);
                 p->fillRect(badge, Qt::white);
                 p->drawPixmap(badge.topLeft() + QPoint(1, 1), icons::pixmap(QStringLiteral("film"), 12, QColor(40, 40, 40)));
+            }
+            if (index.data(kShapeRole).toBool()) {
+                // Calque de forme : un tracé et ses quatre points au coin de la vignette (PhotoCraft #4619)
+                const QRect f = layerBox(r, index);
+                const QRect badge(f.right() - 11, f.bottom() - 11, 12, 12);
+                p->fillRect(badge, Qt::white);
+                p->setPen(QColor(40, 40, 40));
+                p->drawRect(badge.adjusted(3, 3, -4, -4));
+                for (const QPoint c : {QPoint(3, 3), QPoint(8, 3), QPoint(3, 8), QPoint(8, 8)})
+                    p->fillRect(QRect(badge.topLeft() + c - QPoint(1, 1), QSize(3, 3)), QColor(40, 40, 40));
             }
             if (const int smart = index.data(kSmartRole).toInt()) {
                 // Objet dynamique : une page cornée au coin de la vignette, avec un chaînon s'il est lié (Photoshop)
@@ -762,12 +784,10 @@ public:
                           icons::pixmap(QStringLiteral("link"), 14, QColor(0xd2, 0xd2, 0xd6)));
         if (!index.data(kSharedRole).toString().isEmpty())
             p->drawPixmap(sharedBox(r, index).x() + 1, r.center().y() - 7, icons::pixmap(QStringLiteral("property-link"), 14, QColor(0xa8, 0xa8, 0xb0)));
-        // Cadenas au bout de la ligne : plein pour « Tout verrouiller », estompé pour un verrou partiel
+        // Cadenas au bout de la ligne, estompé pour un verrou partiel
         const bool background = index.data(kBackgroundRole).toBool();
-        if (const int locks = index.data(kLockRole).toInt(); locks || background) {
-            const QColor c = (locks & img::LockAll) || background ? QColor(0xd2, 0xd2, 0xd6) : QColor(0x8a, 0x8a, 0x90);
-            p->drawPixmap(r.right() - kLockWidth + 2, r.center().y() - 7, icons::pixmap(QStringLiteral("lock"), 14, c));
-        }
+        if (const int locks = index.data(kLockRole).toInt(); locks || background)
+            drawLock(p, {r.right() - kLockWidth + 2, r.center().y() - 7}, locks & img::LockAll, (locks & img::LockAll) || background);
         if (const int fx = index.data(kFxRole).toInt()) { // « fx » et le triangle de la liste des effets
             const QRect b = fxBox(r);
             QFont f = opt.font;
@@ -2709,6 +2729,7 @@ void LayersPanel::rebuild()
         item->setFlags((item->flags() | Qt::ItemIsEditable | Qt::ItemIsDragEnabled) & ~Qt::ItemIsDropEnabled);
         item->setData(kVisibleRole, l.visible);
         item->setData(kLockRole, l.locks);
+        item->setData(kShapeRole, bool(l.shape));
         const bool missing = l.text && !missingTextFonts(*l.text).isEmpty();
         item->setData(kMissingFontRole, missing);
         item->setData(kRolloverRole, rollover_ >= 0 && i == rollover_);
@@ -2894,9 +2915,13 @@ void LayersPanel::rebuild()
             locks_[k]->setEnabled(!background && !indexed && applies && (!all || bit == img::LockAll));
         }
         // Sur l'arrière-plan, changer le mode ou l'opacité le change en « Calque 0 » (comme PhotoCraft)
-        blend_->setEnabled(!all);
-        opacity_->setEnabled(!all);
-        fill_->setEnabled(!all && !a->group); // un groupe n'a pas de fond, comme dans Photoshop
+        // Le masque actif d'un calque de pixels RVB montré seul les grise aussi (PhotoCraft #19801)
+        const img::Layer* shown = doc.activeLayer();
+        const bool alone = session_->maskView() == 1 && doc.color.format.mode == img::ColorMode::Rgb && shown->mask->enabled && shown->hasPixels() &&
+                           !shown->group && !shown->text && !shown->smart && !shown->fill && !shown->shape && !shown->adjustment;
+        blend_->setEnabled(!all && !alone);
+        opacity_->setEnabled(!all && !alone);
+        fill_->setEnabled(!all && !alone && !a->group); // un groupe n'a pas de fond, comme dans Photoshop
     } else { // aucun calque actif (Désélectionner les calques) : grisés à Normal, 100 % et déverrouillés (PhotoCraft)
         setPassThroughOffered(blend_, false);
         selectBlendMode(blend_, img::BlendMode::Normal);
