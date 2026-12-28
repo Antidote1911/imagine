@@ -502,6 +502,39 @@ private slots:
             QCOMPARE(type(dlg, QStringLiteral("margin1"), QStringLiteral("12")), 12.0);
         });
     }
+
+    // Règles en pourcentage : l'étiquette de la transformation donne l'échelle de la boîte de départ (PhotoCraft #9400)
+    void percentRulersReadScale()
+    {
+        MainWindow w;
+        QVERIFY(shown(w));
+        CanvasWidget* c = w.newDocument(400, 400, true);
+        Session* s = c->session();
+        s->addLayer();
+        s->doc().activeLayer()->pixels.fillRect({50, 50, 100, 50}, {255, 0, 0, 255});
+        s->notifyPixels(QRect(0, 0, 400, 400));
+        QVERIFY(c->beginTransform());
+        w.tools().transform.link = false;
+        auto extras = c->extras();
+        extras.snap = extras.smartGuides = false;
+        extras.prefs.rulerUnit = 6;
+        c->setExtras(extras);
+        const auto send = [&](QEvent::Type type, QPointF doc) {
+            const QPointF p = c->fromDoc(doc);
+            QMouseEvent e(type, p, c->mapToGlobal(p), type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton, type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton, Qt::NoModifier);
+            QApplication::sendEvent(c, &e);
+        };
+        send(QEvent::MouseButtonPress, {150, 100});
+        send(QEvent::MouseMove, {250, 125}); // deux fois plus large, une fois et demie plus haut
+        const auto percent = [&](size_t row) {
+            const auto rows = c->readoutRows();
+            return rows.size() == 2 && rows[row].second.endsWith(QStringLiteral(" %")) ? QLocale().toDouble(rows[row].second.chopped(2)) : -1;
+        };
+        const double wide = percent(0), high = percent(1);
+        send(QEvent::MouseButtonRelease, {250, 125});
+        c->cancelTransform();
+        QVERIFY2(std::abs(wide - 200) < 0.2 && std::abs(high - 150) < 0.2, qPrintable(QStringLiteral("%1 %2").arg(wide).arg(high)));
+    }
 };
 
 static const UiTestsIn<UiTest405ObjetsB> registered;
