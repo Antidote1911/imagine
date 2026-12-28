@@ -10650,6 +10650,8 @@ void Session::applyMask()
     // Le seul verrou des pixels du calque n'empêche pas d'appliquer son masque (PhotoCraft #30524) ; Tout verrouiller et
     // les verrous d'un groupe, si
     if (!layer || !canApplyMask()) return;
+    // Désactivé, un masque coupe quand même (PhotoCraft #30521)
+    if (layer->mask && !layer->mask->shown()) layer->mask->each([](img::LayerMask& m) { m.enabled = true; });
     img::applyLayerMask(*layer, doc_.bounds());
     editingMask_ = false;
     doc_.maskView = 0;
