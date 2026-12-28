@@ -7,17 +7,31 @@
 #include <QMimeData>
 #include <QPainter>
 
-QIcon patternIcon(const img::Pattern& pattern, QSize size)
+QIcon patternIcon(const img::Pattern& pattern, QSize size, bool tiled)
 {
+    const auto shown = [](const img::Rgba8& c, int x, int y) { // sur damier pour la transparence
+        const int checker = ((x / 4 + y / 4) % 2) ? 255 : 204;
+        const auto ch = [&](uint8_t v) { return v + checker * (255 - c.a) / 255; };
+        return qRgb(ch(c.r), ch(c.g), ch(c.b));
+    };
+    if (!tiled) {
+        const int side = std::min(size.width(), size.height());
+        const qint64 pw = std::max(pattern.width, 1), ph = std::max(pattern.height, 1), longer = std::max(pw, ph);
+        const auto fit = [&](qint64 n) { return static_cast<int>(std::clamp<qint64>((n * side + longer / 2) / longer, 1, side)); };
+        const auto source = [](int at, qint64 n, int over) { return static_cast<int>((2 * qint64{at} + 1) * n / (2 * qint64{over})); };
+        const int w = fit(pw), h = fit(ph), left = (size.width() - w) / 2, top = (size.height() - h) / 2;
+        QImage im(size, QImage::Format_ARGB32);
+        im.fill(Qt::transparent);
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x) im.setPixel(left + x, top + y, shown(pattern.at(source(x, pw, w), source(y, ph, h)), left + x, top + y));
+        return QIcon(QPixmap::fromImage(im));
+    }
     QImage im(size, QImage::Format_RGB32);
-    // Motif à l'échelle 1 (grands motifs : réduits pour tenir dans la vignette), sur damier pour la transparence
+    // Motif à l'échelle 1 (grands motifs : réduits pour tenir dans la vignette)
     const double scale = std::max({1.0, static_cast<double>(pattern.width) / size.width(), static_cast<double>(pattern.height) / size.height()});
     for (int y = 0; y < size.height(); ++y)
         for (int x = 0; x < size.width(); ++x) {
-            const img::Rgba8 c = pattern.at(static_cast<int>(x * scale), static_cast<int>(y * scale));
-            const int checker = ((x / 4 + y / 4) % 2) ? 255 : 204;
-            const auto ch = [&](uint8_t v) { return v + checker * (255 - c.a) / 255; };
-            im.setPixel(x, y, qRgb(ch(c.r), ch(c.g), ch(c.b)));
+            im.setPixel(x, y, shown(pattern.at(static_cast<int>(x * scale), static_cast<int>(y * scale)), x, y));
         }
     QPainter p(&im);
     p.setPen(QColor(30, 30, 30));

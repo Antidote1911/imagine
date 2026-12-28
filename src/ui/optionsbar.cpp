@@ -6955,7 +6955,7 @@ void OptionsBar::refresh()
     bucketPattern_->setEnabled(tools_->bucket.usePattern);
     for (const auto& [b, stamp] : patternButtons_) {
         const img::Pattern& p = stamp ? tools_->stampPattern() : tools_->pattern;
-        b->setIcon(patternIcon(p, b->iconSize()));
+        b->setIcon(patternIcon(p, b->iconSize(), p.width != p.height));
         b->setToolTip(tr("%1 (%2 x %3 pixels)").arg(QString::fromStdString(p.name), QString::number(p.width), QString::number(p.height)));
     }
     gradientPreview_->setIcon(gradientPresetIcon(tools_->gradientStops(), QSize(72, 16)));

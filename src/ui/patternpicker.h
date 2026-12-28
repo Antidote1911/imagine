@@ -44,7 +44,8 @@ private:
     std::vector<img::PatternGroup> groups_;
 };
 
-QIcon patternIcon(const img::Pattern& pattern, QSize size);
+// Un carreau dans sa forme, centré (PhotoCraft #31105) ; tiled : un champ fermé, rempli du motif répété
+QIcon patternIcon(const img::Pattern& pattern, QSize size, bool tiled = false);
 
 class PatternPicker : public QTreeWidget {
     Q_OBJECT

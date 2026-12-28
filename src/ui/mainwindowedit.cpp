@@ -1474,7 +1474,7 @@ void MainWindow::fillDialog(int wanted, FillStart start)
     patternButton->setObjectName(QStringLiteral("fillPattern"));
     patternButton->setIconSize(QSize(32, 32));
     patternButton->setPopupMode(QToolButton::InstantPopup);
-    patternButton->setIcon(patternIcon(pattern, patternButton->iconSize()));
+    patternButton->setIcon(patternIcon(pattern, patternButton->iconSize(), pattern.width != pattern.height));
     patternButton->setToolTip(QString::fromStdString(pattern.name));
     auto* patternMenu = new QMenu(patternButton);
     auto* picker = new PatternPicker;
@@ -1485,7 +1485,7 @@ void MainWindow::fillDialog(int wanted, FillStart start)
     patternButton->setMenu(patternMenu);
     connect(picker, &PatternPicker::chosen, &dlg, [&](const img::Pattern& p) {
         pattern = p;
-        patternButton->setIcon(patternIcon(p, patternButton->iconSize()));
+        patternButton->setIcon(patternIcon(p, patternButton->iconSize(), p.width != p.height));
         patternButton->setToolTip(QString::fromStdString(p.name));
         patternMenu->close();
     });

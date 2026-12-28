@@ -498,6 +498,38 @@ private slots:
         log.rows.clear();
         QVERIFY(log.columns().empty());
     }
+
+    // Une vignette montre un seul carreau, dans sa forme et centré ; un champ fermé reste rempli (PhotoCraft #31105)
+    void patternThumbnailShape()
+    {
+        const auto make = [](int w, int h) {
+            img::Pattern p;
+            p.name = "Essai", p.width = w, p.height = h;
+            for (int y = 0; y < h; ++y)
+                for (int x = 0; x < w; ++x)
+                    for (uint8_t v : {uint8_t(x < w / 2 ? 255 : 0), uint8_t(0), uint8_t(x < w / 2 ? 0 : 255), uint8_t(255)}) p.rgba.push_back(v);
+            return p;
+        };
+        const auto image = [&](int w, int h, bool tiled = false) { return patternIcon(make(w, h), QSize(64, 64), tiled).pixmap(QSize(64, 64), 1.0).toImage(); };
+        const auto covered = [](const QImage& im) {
+            QRect r;
+            for (int y = 0; y < im.height(); ++y)
+                for (int x = 0; x < im.width(); ++x)
+                    if (im.pixelColor(x, y).alpha()) r |= QRect(x, y, 1, 1);
+            return r;
+        };
+        QCOMPARE(covered(image(16, 1)), QRect(0, 30, 64, 4));
+        QCOMPARE(covered(image(10, 40)), QRect(24, 0, 16, 64));
+        QCOMPARE(covered(image(1000, 2)).height(), 1);
+        for (int side : {20, 64, 300}) {
+            const QImage im = image(side, side);
+            QCOMPARE(covered(im), im.rect());
+            QCOMPARE(im.pixelColor(31, 40), QColor(Qt::red));
+            QCOMPARE(im.pixelColor(32, 40), QColor(Qt::blue)); // une seule fois, pas répété
+            QCOMPARE(im.pixelColor(63, 63), QColor(Qt::blue));
+        }
+        QCOMPARE(covered(image(16, 2, true)), QRect(0, 0, 64, 64));
+    }
 };
 static const UiTestsIn<UiTest411ObjetsB> registered;
 #include "test_411_objetsb.moc"
