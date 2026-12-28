@@ -17417,6 +17417,18 @@ Do you want to continue?</translation>
         <source>Les vues divisées ne sont pas disponibles : le mode de couleur ou le nombre de bits de ce document a changé depuis son ouverture. Seul l&apos;original est affiché.</source>
         <translation>The split views are unavailable because this document&apos;s color mode or bit depth has changed since it was opened. Only the original is shown.</translation>
     </message>
+    <message>
+        <source>Le dossier source « %1 » est introuvable.</source>
+        <translation>The source folder “%1” can't be found.</translation>
+    </message>
+    <message>
+        <source>Le traitement par lots « %1 » se relance lui-même.</source>
+        <translation>The batch “%1” runs itself.</translation>
+    </message>
+    <message>
+        <source>L'action « %1 » du traitement par lots est introuvable.</source>
+        <translation>The batch action “%1” can't be found.</translation>
+    </message>
 </context>
 <context>
     <name>MatchFontDialog</name>
@@ -22890,6 +22902,10 @@ Use higher values to reduce the shakiness of brush strokes</translation>
     <message>
         <source>Tous les espaces de travail prédéfinis sont de nouveau disponibles.</source>
         <translation>Every built-in workspace is available again.</translation>
+    </message>
+    <message>
+        <source>Une valeur comprise entre %1 et %2 est requise. La valeur la plus proche a été insérée.</source>
+        <translation>A value between %1 and %2 is required. Closest value inserted.</translation>
     </message>
 </context>
 <context>
@@ -31409,6 +31425,10 @@ Use higher values to reduce the shakiness of brush strokes</translation>
     <message>
         <source>Déplacer tous les effets de calque</source>
         <translation>Move All Layer Effects</translation>
+    </message>
+    <message>
+        <source>Informations</source>
+        <translation>File Info</translation>
     </message>
 </context>
 <context>
@@ -43394,6 +43414,543 @@ Data points must be set before measurements can be recorded.</translation>
     <message>
         <source>Points de données</source>
         <translation>Data Points</translation>
+    </message>
+</context>
+<context>
+    <name>RawGroupsDialog</name>
+    <message>
+        <source>Copier les paramètres</source>
+        <translation>Copy Settings</translation>
+    </message>
+    <message>
+        <source>Synchroniser</source>
+        <translation>Synchronize</translation>
+    </message>
+    <message>
+        <source>Sous-ensemble</source>
+        <translation>Subset</translation>
+    </message>
+    <message>
+        <source>Tous les paramètres</source>
+        <translation>All Settings</translation>
+    </message>
+    <message>
+        <source>Modifiés</source>
+        <translation>Modified</translation>
+    </message>
+    <message>
+        <source>Aucun</source>
+        <translation>None</translation>
+    </message>
+    <message>
+        <source>Lumière</source>
+        <translation>Light</translation>
+    </message>
+    <message>
+        <source>Exposition</source>
+        <translation>Exposure</translation>
+    </message>
+    <message>
+        <source>Contraste</source>
+        <translation>Contrast</translation>
+    </message>
+    <message>
+        <source>Tons clairs</source>
+        <translation>Highlights</translation>
+    </message>
+    <message>
+        <source>Tons foncés</source>
+        <translation>Shadows</translation>
+    </message>
+    <message>
+        <source>Blancs</source>
+        <translation>Whites</translation>
+    </message>
+    <message>
+        <source>Noirs</source>
+        <translation>Blacks</translation>
+    </message>
+    <message>
+        <source>Balance des blancs</source>
+        <translation>White Balance</translation>
+    </message>
+    <message>
+        <source>Vibrance et saturation</source>
+        <translation>Vibrance and Saturation</translation>
+    </message>
+    <message>
+        <source>Texture, clarté et correction du voile</source>
+        <translation>Texture, Clarity and Dehaze</translation>
+    </message>
+    <message>
+        <source>Vignetage</source>
+        <translation>Vignetting</translation>
+    </message>
+    <message>
+        <source>Grain</source>
+        <translation>Grain</translation>
+    </message>
+    <message>
+        <source>Courbe</source>
+        <translation>Curve</translation>
+    </message>
+    <message>
+        <source>Détails</source>
+        <translation>Detail</translation>
+    </message>
+    <message>
+        <source>Mélangeur de couleurs</source>
+        <translation>Color Mixer</translation>
+    </message>
+    <message>
+        <source>Étalonnage des couleurs</source>
+        <translation>Color Grading</translation>
+    </message>
+    <message>
+        <source>Étalonnage</source>
+        <translation>Calibration</translation>
+    </message>
+    <message>
+        <source>Personnalisé</source>
+        <translation>Custom</translation>
+    </message>
+    <message>
+        <source>Tout cocher</source>
+        <translation>Check All</translation>
+    </message>
+    <message>
+        <source>Tout décocher</source>
+        <translation>Uncheck All</translation>
+    </message>
+    <message>
+        <source>Copier</source>
+        <translation>Copy</translation>
+    </message>
+    <message>
+        <source>OK</source>
+        <translation>OK</translation>
+    </message>
+    <message>
+        <source>Annuler</source>
+        <translation>Cancel</translation>
+    </message>
+</context>
+<context>
+    <name>RawSaveDialog</name>
+    <message>
+        <source>Options d'enregistrement</source>
+        <translation>Save Options</translation>
+    </message>
+    <message>
+        <source>Destination</source>
+        <translation>Destination</translation>
+    </message>
+    <message>
+        <source>Enregistrer au même emplacement</source>
+        <translation>Save in Same Location</translation>
+    </message>
+    <message>
+        <source>Enregistrer dans un nouvel emplacement</source>
+        <translation>Save in New Location</translation>
+    </message>
+    <message>
+        <source>Choisir…</source>
+        <translation>Choose…</translation>
+    </message>
+    <message>
+        <source>Dossier</source>
+        <translation>Folder</translation>
+    </message>
+    <message>
+        <source>Choisir le dossier de destination</source>
+        <translation>Choose the destination folder</translation>
+    </message>
+    <message>
+        <source>Dénomination de fichier</source>
+        <translation>File Naming</translation>
+    </message>
+    <message>
+        <source>Exemple :</source>
+        <translation>Example:</translation>
+    </message>
+    <message>
+        <source>N° de série de départ</source>
+        <translation>Begin Numbering</translation>
+    </message>
+    <message>
+        <source>Extension de fichier</source>
+        <translation>File Extension</translation>
+    </message>
+    <message>
+        <source>minuscules</source>
+        <translation>lowercase</translation>
+    </message>
+    <message>
+        <source>MAJUSCULES</source>
+        <translation>UPPERCASE</translation>
+    </message>
+    <message>
+        <source>Format</source>
+        <translation>Format</translation>
+    </message>
+    <message>
+        <source>Qualité</source>
+        <translation>Quality</translation>
+    </message>
+    <message>
+        <source>Limiter la taille du fichier à</source>
+        <translation>Limit File Size To</translation>
+    </message>
+    <message>
+        <source> Ko</source>
+        <translation> K</translation>
+    </message>
+    <message>
+        <source>Espace colorimétrique</source>
+        <translation>Color Space</translation>
+    </message>
+    <message>
+        <source>Espace</source>
+        <translation>Space</translation>
+    </message>
+    <message>
+        <source>Profondeur</source>
+        <translation>Depth</translation>
+    </message>
+    <message>
+        <source>8 bits/couche</source>
+        <translation>8 Bits/Channel</translation>
+    </message>
+    <message>
+        <source>16 bits/couche</source>
+        <translation>16 Bits/Channel</translation>
+    </message>
+    <message>
+        <source>Mode de rendu</source>
+        <translation>Intent</translation>
+    </message>
+    <message>
+        <source>Perception</source>
+        <translation>Perceptual</translation>
+    </message>
+    <message>
+        <source>Colorimétrie relative</source>
+        <translation>Relative Colorimetric</translation>
+    </message>
+    <message>
+        <source>Saturation</source>
+        <translation>Saturation</translation>
+    </message>
+    <message>
+        <source>Colorimétrie absolue</source>
+        <translation>Absolute Colorimetric</translation>
+    </message>
+    <message>
+        <source>Taille de l'image</source>
+        <translation>Image Sizing</translation>
+    </message>
+    <message>
+        <source>Redimensionner</source>
+        <translation>Resize to Fit</translation>
+    </message>
+    <message>
+        <source>Largeur et hauteur</source>
+        <translation>Width &amp; Height</translation>
+    </message>
+    <message>
+        <source>Dimensions</source>
+        <translation>Dimensions</translation>
+    </message>
+    <message>
+        <source>Grand côté</source>
+        <translation>Long Side</translation>
+    </message>
+    <message>
+        <source>Petit côté</source>
+        <translation>Short Side</translation>
+    </message>
+    <message>
+        <source>Mégapixels</source>
+        <translation>Megapixels</translation>
+    </message>
+    <message>
+        <source>Pourcentage</source>
+        <translation>Percentage</translation>
+    </message>
+    <message>
+        <source> px</source>
+        <translation> px</translation>
+    </message>
+    <message>
+        <source> Mpx</source>
+        <translation> MP</translation>
+    </message>
+    <message>
+        <source>Ne pas agrandir</source>
+        <translation>Don't Enlarge</translation>
+    </message>
+    <message>
+        <source>Résolution</source>
+        <translation>Resolution</translation>
+    </message>
+    <message>
+        <source> pixels/pouce</source>
+        <translation> pixels/inch</translation>
+    </message>
+    <message>
+        <source>Netteté de sortie</source>
+        <translation>Output Sharpening</translation>
+    </message>
+    <message>
+        <source>Aucune</source>
+        <translation>None</translation>
+    </message>
+    <message>
+        <source>Écran</source>
+        <translation>Screen</translation>
+    </message>
+    <message>
+        <source>Papier mat</source>
+        <translation>Matte Paper</translation>
+    </message>
+    <message>
+        <source>Papier brillant</source>
+        <translation>Glossy Paper</translation>
+    </message>
+    <message>
+        <source>Faible</source>
+        <translation>Low</translation>
+    </message>
+    <message>
+        <source>Standard</source>
+        <translation>Standard</translation>
+    </message>
+    <message>
+        <source>Élevé</source>
+        <translation>High</translation>
+    </message>
+    <message>
+        <source>Enregistrer %1 images</source>
+        <translation>Save %1 Images</translation>
+    </message>
+    <message>
+        <source>Enregistrer</source>
+        <translation>Save</translation>
+    </message>
+    <message>
+        <source>Annuler</source>
+        <translation>Cancel</translation>
+    </message>
+</context>
+<context>
+    <name>RawSeriesDialog</name>
+    <message>
+        <source>Sélection</source>
+        <translation>Select</translation>
+    </message>
+    <message>
+        <source>Deuxième</source>
+        <translation>Second</translation>
+    </message>
+    <message>
+        <source>Approuvé</source>
+        <translation>Approved</translation>
+    </message>
+    <message>
+        <source>Révision</source>
+        <translation>Review</translation>
+    </message>
+    <message>
+        <source>À faire</source>
+        <translation>To Do</translation>
+    </message>
+    <message>
+        <source>Lecture impossible.</source>
+        <translation>The file can't be read.</translation>
+    </message>
+    <message>
+        <source>plus de %1 Ko même à la qualité 0</source>
+        <translation>larger than %1 K even at quality 0</translation>
+    </message>
+    <message>
+        <source>%1 : %2</source>
+        <translation>%1: %2</translation>
+    </message>
+    <message>
+        <source>impossible d'écrire dans « %1 »</source>
+        <translation>can't write in “%1”</translation>
+    </message>
+    <message>
+        <source>Film fixe</source>
+        <translation>Filmstrip</translation>
+    </message>
+    <message>
+        <source>Enregistrer les images…</source>
+        <translation>Save Images…</translation>
+    </message>
+    <message>
+        <source>Trier par</source>
+        <translation>Sort by</translation>
+    </message>
+    <message>
+        <source>Ordre d'ajout</source>
+        <translation>Order Added</translation>
+    </message>
+    <message>
+        <source>Date de prise de vue</source>
+        <translation>Capture Date</translation>
+    </message>
+    <message>
+        <source>Nom du fichier</source>
+        <translation>File Name</translation>
+    </message>
+    <message>
+        <source>Type de fichier</source>
+        <translation>File Type</translation>
+    </message>
+    <message>
+        <source>Dimensions</source>
+        <translation>Dimensions</translation>
+    </message>
+    <message>
+        <source>Note</source>
+        <translation>Rating</translation>
+    </message>
+    <message>
+        <source>Étiquette</source>
+        <translation>Label</translation>
+    </message>
+    <message>
+        <source>Trier par : %1</source>
+        <translation>Sort by: %1</translation>
+    </message>
+    <message>
+        <source>Ordre inverse</source>
+        <translation>Reverse Order</translation>
+    </message>
+    <message>
+        <source>Filtrer</source>
+        <translation>Filter</translation>
+    </message>
+    <message>
+        <source>Toutes les photos</source>
+        <translation>All Photos</translation>
+    </message>
+    <message>
+        <source> et plus</source>
+        <translation> and up</translation>
+    </message>
+    <message>
+        <source>Annuler</source>
+        <translation>Cancel</translation>
+    </message>
+    <message>
+        <source>Terminé</source>
+        <translation>Done</translation>
+    </message>
+    <message>
+        <source>Ouvrir</source>
+        <translation>Open</translation>
+    </message>
+    <message>
+        <source>Rejetée</source>
+        <translation>Rejected</translation>
+    </message>
+    <message>
+        <source>À supprimer</source>
+        <translation>To Delete</translation>
+    </message>
+    <message>
+        <source>Illisible</source>
+        <translation>Unreadable</translation>
+    </message>
+    <message>
+        <source>Camera Raw (%1)</source>
+        <translation>Camera Raw (%1)</translation>
+    </message>
+    <message>
+        <source>Tout sélectionner</source>
+        <translation>Select All</translation>
+    </message>
+    <message>
+        <source>Synchroniser…</source>
+        <translation>Synchronize…</translation>
+    </message>
+    <message>
+        <source>Copier les paramètres</source>
+        <translation>Copy Settings</translation>
+    </message>
+    <message>
+        <source>Copier les paramètres sélectionnés…</source>
+        <translation>Copy Selected Settings…</translation>
+    </message>
+    <message>
+        <source>Coller les paramètres</source>
+        <translation>Paste Settings</translation>
+    </message>
+    <message>
+        <source>Appliquer les paramètres précédents</source>
+        <translation>Apply Previous Settings</translation>
+    </message>
+    <message>
+        <source>Rétablir l'ouverture</source>
+        <translation>Reset to Open</translation>
+    </message>
+    <message>
+        <source>Rétablir les valeurs par défaut</source>
+        <translation>Reset to Default</translation>
+    </message>
+    <message>
+        <source>Aucune note</source>
+        <translation>No Rating</translation>
+    </message>
+    <message>
+        <source>Rejeter</source>
+        <translation>Reject</translation>
+    </message>
+    <message>
+        <source>Marquer pour suppression</source>
+        <translation>Mark for Deletion</translation>
+    </message>
+    <message>
+        <source>Enregistrement des images…</source>
+        <translation>Saving images…</translation>
+    </message>
+    <message>
+        <source>Arrêter</source>
+        <translation>Stop</translation>
+    </message>
+    <message>
+        <source>Enregistrement de l'image %1 sur %2…</source>
+        <translation>Saving image %1 of %2…</translation>
+    </message>
+    <message>
+        <source>Enregistrement arrêté : %1 images sur %2 écrites.</source>
+        <translation>Saving stopped: %1 of %2 images written.</translation>
+    </message>
+    <message>
+        <source>Enregistrer les images</source>
+        <translation>Save Images</translation>
+    </message>
+    <message>
+        <source>%1 : les réglages ne sont pas écrits, car les fichiers .xmp associés ne sont pas lus (Paramètres RAW par défaut).</source>
+        <translation>%1: the settings are not written, because sidecar .xmp files are not read (RAW Defaults).</translation>
+    </message>
+    <message>
+        <source>%1 : les réglages d'un fichier DNG ne sont pas écrits.</source>
+        <translation>%1: the settings of a DNG file are not written.</translation>
+    </message>
+    <message>
+        <source>%1 : le fichier .xmp associé vient d'une autre application, il n'est pas remplacé.</source>
+        <translation>%1: the sidecar .xmp file comes from another application and is not replaced.</translation>
+    </message>
+    <message>
+        <source>%1 : impossible de le mettre à la corbeille.</source>
+        <translation>%1: can't be moved to the trash.</translation>
+    </message>
+    <message>
+        <source>Camera Raw</source>
+        <translation>Camera Raw</translation>
     </message>
 </context>
 </TS>
