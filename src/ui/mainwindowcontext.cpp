@@ -1084,19 +1084,63 @@ std::vector<MainWindow::ContextItem> MainWindow::canvasContextItems(QPointF docP
         return v;
     }
     if (ToolState::pathTool(tool)) return pathContextItems(docPos);
+    const QPoint pixel(qFloor(docPos.x()), qFloor(docPos.y()));
+    const bool selected = d.hasSelection(), inSelection = selected && d.bounds().contains(pixel.x(), pixel.y()) && d.selection().at(pixel.x(), pixel.y()) >= 128;
+    if (tool == Tool::MagicWand) return wandContextItems();
+    if (tool == Tool::ContentAwareMove) {
+        // Rien pendant sa boîte, ni dans ces trois modes (PhotoCraft #12194)
+        const img::ColorMode mode = d.color.format.mode;
+        if (canvas->contentMoveBoxUp() || mode == img::ColorMode::Bitmap || mode == img::ColorMode::Duotone || mode == img::ColorMode::Multichannel) return v;
+        if (!selected) {
+            cmd("select.all");
+            cmd("select.reselect");
+            cmd("select.colorRange");
+            sep();
+            cmd("select.loadSelection");
+            return v;
+        }
+    }
+    if (inSelection && (tool == Tool::Patch || tool == Tool::ContentAwareMove)) {
+        // Dans la sélection : ce que la Pièce en fait (PhotoCraft #12122), puis pour les deux outils les commandes qui la
+        // refont ; Récupérer attend une couche alpha (#12194)
+        if (tool == Tool::Patch) {
+            v.push_back({QString(), tr("Utiliser le motif pour réparer la sélection"), [this] { emit optionsBar_->usePatternRequested(); }});
+            sep();
+            const auto use = [&](const QString& label, bool destination) {
+                v.push_back({QString(), label, [this, destination] {
+                                 tools_.patch.destination = destination;
+                                 optionsBar_->refresh();
+                             }});
+            };
+            use(tr("Utiliser la pièce comme source"), false);
+            use(tr("Utiliser la pièce comme destination"), true);
+            sep();
+        }
+        cmd("select.colorRange");
+        cmd("select.loadSelection");
+        if (std::ranges::all_of(d.channels, &img::AlphaChannel::spot)) v.back().enabled = false;
+        return v;
+    }
+    // Œil rouge : un document RVB d'un seul calque de pixels, sans sélection ou dans celle-ci (PhotoCraft #12577)
+    if (tool == Tool::RedEye) {
+        const img::Layer* only = d.layerCount() == 1 ? &d.layer(0) : nullptr;
+        if (d.color.format.mode != img::ColorMode::Rgb || !only || !only->hasPixels() || only->group || only->text || only->shape || only->fill || only->smart ||
+            only->adjustment || (selected && !inSelection)) return v;
+    }
     switch (tool) {
     case Tool::Line: case Tool::EllipseShape: case Tool::Rectangle: case Tool::Triangle: case Tool::Polygon: case Tool::Star: return shapeContextItems(docPos);
     case Tool::RectMarquee: case Tool::EllipseMarquee: case Tool::SingleRowMarquee: case Tool::SingleColumnMarquee:
     case Tool::Lasso: case Tool::PolygonLasso: case Tool::MagneticLasso: case Tool::ObjectSelection: case Tool::QuickSelection:
-    case Tool::MagicWand: case Tool::SelectionBrush: case Tool::Type: case Tool::Count: case Tool::Patch: {
-        if (tool == Tool::Patch && !d.selection().empty()) return v;
+    case Tool::SelectionBrush: case Tool::Type: case Tool::Count: case Tool::Patch: case Tool::ContentAwareMove: case Tool::RedEye:
+    case Tool::VerticalTypeMask: {
         // Texte hors d'un texte et Comptage : le menu du calque sans sélection (PhotoCraft #33357), et Sélection d'objet
-        // (#12866). Rectangles, lassos, Sélection rapide et Pièce : seulement sur un calque de pixels, l'arrière-plan et les
+        // (#12866), Œil rouge (#12577) et Masque de texte vertical (#12091). Rectangles, lassos, Sélection rapide et Pièce : seulement sur un calque de pixels, l'arrière-plan et les
         // autres calques gardent « Tout sélectionner » (#10835, #12935)
         const img::Layer* one = d.activeLayer();
         const bool pixels = one && one->hasPixels() && !one->background && !one->group && !one->text && !one->shape && !one->fill && !one->smart && !one->adjustment;
         const bool overPixels = tools_.marquee() || tools_.lasso() || tool == Tool::MagneticLasso || tool == Tool::QuickSelection || tool == Tool::Patch;
-        if (d.selection().empty() && (tool == Tool::Type || tool == Tool::Count || tool == Tool::ObjectSelection || (overPixels && pixels))) {
+        if (d.selection().empty() && (tool == Tool::Type || tool == Tool::Count || tool == Tool::ObjectSelection || tool == Tool::RedEye ||
+                                      tool == Tool::VerticalTypeMask || (overPixels && pixels))) {
             cmd("layer.layerStyle.blendingOptions");
             sep();
             cmd("layer.duplicate");
@@ -1155,6 +1199,10 @@ std::vector<MainWindow::ContextItem> MainWindow::canvasContextItems(QPointF docP
             v.push_back({QString(), tr("Transformation manuelle"), {}, false});
         else cmd("edit.freeTransform");
         cmd("select.transformSelection");
+        if (tool == Tool::ContentAwareMove) { // hors de la sélection, le menu général a ces deux transformations en plus (PhotoCraft #12194)
+            cmd("edit.transform.distort", tr("Torsion"));
+            cmd("edit.transform.perspective", tr("Perspective"));
+        }
         sep();
         cmd("edit.fill");
         cmd("edit.stroke");
@@ -1205,14 +1253,65 @@ std::vector<MainWindow::ContextItem> MainWindow::canvasContextItems(QPointF docP
     return v;
 }
 
+// Baguette magique : ses tailles d'échantillon, puis avec une sélection ses modes et ce qui l'étend (PhotoCraft #11783)
+std::vector<MainWindow::ContextItem> MainWindow::wandContextItems()
+{
+    std::vector<ContextItem> v;
+    const auto cmd = [&](const char* id, const QString& label = QString()) { v.push_back({QLatin1String(id), label}); };
+    const auto sep = [&] { v.push_back({}); };
+    for (const auto& [label, size] : sampleSizes())
+        v.push_back({QString(), label, [this, size] {
+                         tools_.wand.sampleSize = size;
+                         optionsBar_->refresh();
+                     }, true, tools_.wand.sampleSize == size});
+    sep();
+    const Session* s = currentSession();
+    if (!s || !s->doc().hasSelection()) {
+        cmd("select.all");
+        sep();
+        cmd("select.colorRange");
+        cmd("select.loadSelection");
+        return v;
+    }
+    for (const auto& [label, op] : {std::pair{tr("Ajouter à la sélection"), img::Mask::Op::Add}, std::pair{tr("Soustraire de la sélection"), img::Mask::Op::Subtract},
+                                    std::pair{tr("Intersection avec la sélection"), img::Mask::Op::Intersect}})
+        v.push_back({QString(), label, [this, op] {
+                         tools_.selectionOp = op;
+                         optionsBar_->refresh();
+                     }});
+    sep();
+    cmd("select.grow");
+    cmd("select.similar");
+    sep();
+    cmd("select.deselect");
+    cmd("select.inverse", tr("Sélectionner l'inverse"));
+    cmd("select.modify.feather", tr("Contour progressif…"));
+    cmd("select.selectAndMask");
+    sep();
+    cmd("select.saveSelection");
+    v.push_back({QString(), tr("Créer un tracé de travail…"), [this] {
+                     if (QAction* a = commands_.value(QStringLiteral("paths.makeWorkPath"))) a->trigger();
+                 }, commands_.contains(QStringLiteral("paths.makeWorkPath")) && commands_[QStringLiteral("paths.makeWorkPath")]->isEnabled()});
+    sep();
+    cmd("layer.new.layerViaCopy");
+    cmd("layer.new.layerViaCut");
+    sep();
+    cmd("filter.lastFilter", lastFilter_ ? lastFilter_->name : QString());
+    cmd("edit.fade");
+    return v;
+}
+
+std::vector<std::pair<QString, int>> MainWindow::sampleSizes()
+{
+    return {{tr("Échantillon ponctuel"), 1}, {tr("Moyenne 3 × 3"), 3},    {tr("Moyenne 5 × 5"), 5},     {tr("Moyenne 11 × 11"), 11},
+            {tr("Moyenne 31 × 31"), 31},     {tr("Moyenne 51 × 51"), 51}, {tr("Moyenne 101 × 101"), 101}};
+}
+
 // La couleur copiée est celle de l'image sous le clic droit, tous calques, à la taille de l'échantillon (PhotoCraft #11747)
 std::vector<MainWindow::ContextItem> MainWindow::eyedropperItems(QPoint docPixel)
 {
     std::vector<ContextItem> v;
-    const std::pair<QString, int> sizes[] = {{tr("Échantillon ponctuel"), 1}, {tr("Moyenne 3 × 3"), 3},    {tr("Moyenne 5 × 5"), 5},
-                                             {tr("Moyenne 11 × 11"), 11},     {tr("Moyenne 31 × 31"), 31}, {tr("Moyenne 51 × 51"), 51},
-                                             {tr("Moyenne 101 × 101"), 101}};
-    for (const auto& [label, size] : sizes)
+    for (const auto& [label, size] : sampleSizes())
         v.push_back({QString(), label, [this, size] {
                          tools_.eyedropperSize = size;
                          optionsBar_->refresh();

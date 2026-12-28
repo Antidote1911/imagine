@@ -4183,6 +4183,10 @@
         <source>Impossible d&apos;utiliser l&apos;outil Dégradé, car l&apos;objet dynamique n&apos;est pas directement modifiable.</source>
         <translation>Could not use the gradient tool because the smart object is not directly editable.</translation>
     </message>
+    <message>
+        <source>Faire glisser les points d&apos;ancrage</source>
+        <translation>Drag Anchor Points</translation>
+    </message>
 </context>
 <context>
     <name>CaptionButton</name>
@@ -16930,6 +16934,30 @@ Do you want to continue?</translation>
     <message>
         <source>l&apos;action n&apos;a pas d&apos;étape « Ouvrir » : le fichier n&apos;est pas ouvert</source>
         <translation>the action has no Open step: the file is not opened</translation>
+    </message>
+    <message>
+        <source>Utiliser le motif pour réparer la sélection</source>
+        <translation>Use Pattern to Patch Selection</translation>
+    </message>
+    <message>
+        <source>Utiliser la pièce comme source</source>
+        <translation>Use Patch as Source</translation>
+    </message>
+    <message>
+        <source>Utiliser la pièce comme destination</source>
+        <translation>Use Patch as Destination</translation>
+    </message>
+    <message>
+        <source>Ajouter à la sélection</source>
+        <translation>Add to Selection</translation>
+    </message>
+    <message>
+        <source>Soustraire de la sélection</source>
+        <translation>Subtract from Selection</translation>
+    </message>
+    <message>
+        <source>Intersection avec la sélection</source>
+        <translation>Intersect with Selection</translation>
     </message>
 </context>
 <context>
