@@ -146,6 +146,10 @@ LayerCompsPanel::LayerCompsPanel(QWidget* parent) : QWidget(parent)
 void LayerCompsPanel::setSession(Session* session)
 {
     if (session_) disconnect(session_, nullptr, this, nullptr);
+    if (session_ != session) { // la composition choisie l'est dans son document : les numéros se répètent d'un document à l'autre
+        const QSignalBlocker block(list_);
+        list_->clear();
+    }
     session_ = session;
     if (session_) {
         connect(session_, &Session::layersChanged, this, &LayerCompsPanel::refresh);

@@ -1179,15 +1179,16 @@ Bytes layerCompsBlock(const Export& out, const Layer& l, uint32_t id, const Bloc
     if (!comps.list.empty()) {
         const auto here = compPosition(l);
         std::vector<Value> settings;
-        const auto add = [&](uint32_t comp, const CompLayerState* s) {
+        const auto add = [&](uint32_t comp, const CompLayerState* s, bool hides = false) {
             Descriptor d;
             if (s && s->visible) d.with("enab", Value::boolean(*s->visible));
+            else if (!s && hides) d.with("enab", Value::boolean(false)); // ajouté après la capture : masqué (PhotoCraft #18786)
             if (s && s->position && here)
                 d.with("Ofst", Value::obj(Descriptor().with("Hrzn", Value::integer(s->position->first - here->first)).with("Vrtc", Value::integer(s->position->second - here->second))));
             d.with("compList", Value::listOf({Value::integer(static_cast<int32_t>(comp))}));
             settings.push_back(Value::obj(std::move(d)));
         };
-        for (const LayerComp& c : comps.list) add(c.id, c.state(l.uid));
+        for (const LayerComp& c : comps.list) add(c.id, c.state(l.uid), c.visibility);
         add(0, comps.lastState ? comps.lastState->state(l.uid) : nullptr);
         Descriptor d;
         d.with("origFXRefPoint", Value::obj(Descriptor().with("Hrzn", Value::dbl(0)).with("Vrtc", Value::dbl(0))));

@@ -214,6 +214,7 @@ std::optional<Document> History::copyDocument(const Document& current, int i, bo
     };
     for (auto& comp : copy.comps.list) remapComp(comp);
     if (copy.comps.lastState) remapComp(*copy.comps.lastState);
+    copy.comps.left.clear();
     for (auto& def : copy.variables.defs) remap(def.layer);
     for (auto& slice : copy.slices) remap(slice.layerUid);
     if (hasDisplaceLinks(copy) || hasDepthLinks(copy)) {

@@ -50,8 +50,11 @@ struct LayerComps {
     std::optional<LayerComp> lastState;   // « Dernier état du document », pris avant la première application
     const LayerComp* find(uint32_t id) const;
     LayerComp* find(uint32_t id);
+    // Les calques tels que la dernière application les a laissés, le temps de la session : tant qu'ils n'ont pas changé, le
+    // dernier état du document reste celui d'avant (PhotoCraft #18786). Ni enregistré, ni comparé
+    std::vector<CompLayerState> left;
     int indexOf(uint32_t id) const;
-    bool operator==(const LayerComps&) const = default;
+    bool operator==(const LayerComps& o) const { return list == o.list && lastApplied == o.lastApplied && lastState == o.lastState; }
 };
 
 // La position retenue d'un calque : le coin haut gauche de son contenu (de son plan), rien pour un calque de
@@ -63,7 +66,8 @@ std::vector<CompLayerState> captureStates(const Document& doc);
 uint32_t newLayerComp(Document& doc, std::string name, std::string comment, bool visibility, bool position, bool appearance);
 // « Composition de calques n » : le premier numéro libre (base traduite par l'appelant)
 std::string nextLayerCompName(const Document& doc, const std::string& base);
-// Rétablit ce que la composition retient (seulement ses options, ou tout avec all)
+// Rétablit ce que la composition retient (seulement ses options, ou tout avec all). Une composition qui retient la visibilité
+// masque les calques ajoutés depuis sa capture ; all (le dernier état du document) les laisse (PhotoCraft #18786)
 void applyCompStates(Document& doc, const LayerComp& comp, bool all);
 // Appliquer la composition : garde d'abord le dernier état du document si la disposition a changé depuis
 bool applyLayerComp(Document& doc, uint32_t id);

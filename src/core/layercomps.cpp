@@ -76,14 +76,38 @@ int indexOfUid(const Document& doc, uint64_t uid)
     return -1;
 }
 
+// Où l'application de la composition laisse un calque qu'elle ne connaît pas, depuis sa place du dernier état : le plan de
+// travail qui le contient l'emporte avec lui
+std::optional<std::pair<int, int>> carriedPosition(const Document& doc, const LayerComp& comp, const LayerComp& backup, uint64_t uid,
+                                                   std::optional<std::pair<int, int>> kept)
+{
+    if (!kept) return kept;
+    for (int up = doc.parentOf(indexOfUid(doc, uid)); up >= 0; up = doc.parentOf(up)) {
+        const CompLayerState* to = comp.state(doc.layer(up).uid);
+        const CompLayerState* from = backup.state(doc.layer(up).uid);
+        if (to && from && to->position && from->position)
+            return std::pair{kept->first + to->position->first - from->position->first, kept->second + to->position->second - from->position->second};
+    }
+    return kept;
+}
+
 // La disposition actuelle correspond-elle encore à la composition appliquée en dernier ? (ce qu'elle rétablit)
 bool matchesLastComp(const Document& doc, const std::vector<CompLayerState>& now)
 {
     const LayerComp* comp = doc.comps.find(doc.comps.lastApplied);
-    if (!comp || now.size() != comp->states.size()) return false;
+    if (!comp) return false;
+    // Un calque retenu et supprimé depuis est une modification que le dernier état ne connaît pas
+    if (missingLayers(doc, *comp) > 0) return false;
     for (const CompLayerState& live : now) {
         const CompLayerState* saved = comp->state(live.layer);
-        if (!saved) return false;
+        if (!saved) {
+            // Ajouté après la capture : masqué par l'application, et sinon tel que le dernier état le retient
+            const CompLayerState* kept = doc.comps.lastState ? doc.comps.lastState->state(live.layer) : nullptr;
+            if (!kept || (comp->visibility && live.visible != false)) return false;
+            if (comp->position && carriedPosition(doc, *comp, *doc.comps.lastState, live.layer, kept->position) != live.position) return false;
+            if (comp->appearance && kept->appearance && kept->appearance != live.appearance) return false;
+            continue;
+        }
         if (comp->visibility && saved->visible && saved->visible != live.visible) return false;
         if (comp->position && saved->position && saved->position != live.position) return false;
         if (comp->appearance && saved->appearance && saved->appearance != live.appearance) return false;
@@ -128,6 +152,7 @@ void applyCompStates(Document& doc, const LayerComp& comp, bool all)
     for (uint64_t uid : uids) {
         const CompLayerState* st = comp.state(uid);
         const int i = indexOfUid(doc, uid);
+        if (!st && vis && !all && i >= 0) doc.layer(i).visible = false; // ajouté après la capture (PhotoCraft #18786)
         if (!st || i < 0) continue;
         if (pos && st->position) {
             const auto now = compPosition(doc.layer(i));
@@ -152,7 +177,7 @@ bool applyLayerComp(Document& doc, uint32_t id)
     // Le dernier état du document : la disposition d'avant, sauf si elle est encore celle de la composition
     // appliquée en dernier (on passe d'une composition à l'autre sans rien changer) ; pris au moins une fois
     std::vector<CompLayerState> states = captureStates(doc);
-    if (!doc.comps.lastState || !matchesLastComp(doc, states)) {
+    if (!doc.comps.lastState || (states != doc.comps.left && !matchesLastComp(doc, states))) {
         LayerComp last;
         last.id = 0;
         last.name = "Last Document State";
@@ -161,6 +186,7 @@ bool applyLayerComp(Document& doc, uint32_t id)
     }
     applyCompStates(doc, comp, false);
     doc.comps.lastApplied = id;
+    doc.comps.left = captureStates(doc);
     return true;
 }
 
@@ -179,6 +205,7 @@ bool restoreLastDocumentState(Document& doc)
     const LayerComp last = *doc.comps.lastState;
     applyCompStates(doc, last, true);
     doc.comps.lastApplied = 0;
+    doc.comps.left.clear();
     return true;
 }
 
@@ -192,9 +219,11 @@ bool updateLayerComp(Document& doc, uint32_t id, int what)
         return true;
     }
     // Une seule propriété : rafraîchie sur tous les calques, les autres gardées comme retenues
+    // Un calque qu'elle ne connaissait pas y entre masqué, comme l'application le masque, si elle retient la visibilité
+    const std::optional<bool> hidden = c->visibility ? std::optional(false) : std::nullopt;
     std::vector<CompLayerState> states;
     for (const CompLayerState& n : now) {
-        CompLayerState st = c->state(n.layer) ? *c->state(n.layer) : CompLayerState{n.layer, std::nullopt, std::nullopt, std::nullopt};
+        CompLayerState st = c->state(n.layer) ? *c->state(n.layer) : CompLayerState{n.layer, hidden, std::nullopt, std::nullopt};
         if (what == 1) st.visible = n.visible;
         else if (what == 2) st.position = n.position;
         else st.appearance = n.appearance;
