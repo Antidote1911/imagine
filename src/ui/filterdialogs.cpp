@@ -403,6 +403,17 @@ uint32_t imposedFilterSeed()
     return *seedOverride;
 }
 
+// La graine du dernier passage de ce filtre, sinon une neuve
+static uint32_t rememberedSeed(const QString& key)
+{
+    const QVariant last = QSettings().value(QStringLiteral("filter/") + key);
+    bool ok = false;
+    const uint32_t seed = last.toUInt(&ok);
+    if (seedOverride || !ok) return filterSeed();
+    seedLast = seed;
+    return seed;
+}
+
 std::optional<uint32_t> setFilterSeedOverride(std::optional<uint32_t> seed) { return std::exchange(seedOverride, seed); }
 std::optional<uint32_t> lastFilterSeed() { return seedLast; }
 void clearFilterSeed() { seedLast.reset(); }
@@ -862,6 +873,7 @@ class FilterCenter : public QWidget {
 public:
     explicit FilterCenter(std::function<void()> moved) : moved_(std::move(moved)) {}
     QPointF center() const { return center_; }
+    void startAt(QPointF c) { center_ = {std::clamp(c.x(), 0.0, 1.0), std::clamp(c.y(), 0.0, 1.0)}; } // avant record()
     void record(QDialog& dlg, const QString& name)
     {
         state_ = new QLineEdit(&dlg);
@@ -1123,6 +1135,7 @@ std::optional<LastFilter> runRipple(QWidget* parent, Session* session)
 {
     AdjustDialog dlg(parent, session, QObject::tr("Ondulation"));
     QDoubleSpinBox* amount = field(dlg, QObject::tr("Quantité :"), -999, 999, remembered(QStringLiteral("rippleAmount"), 100), 0, QStringLiteral("%"));
+    amount->setProperty("rangeAlert", QObject::tr("Ondulation")); // l'alerte porte le nom du filtre (PhotoCraft #31807)
     auto* size = new QComboBox;
     size->addItems({QObject::tr("Petite"), QObject::tr("Moyenne"), QObject::tr("Grande")});
     size->setCurrentIndex(static_cast<int>(remembered(QStringLiteral("rippleSize"), 1)));
@@ -1147,11 +1160,32 @@ std::optional<LastFilter> runRipple(QWidget* parent, Session* session)
     return r;
 }
 
+// Un nombre entier dont une modification, tapée, à la molette ou par ses flèches, prévient edited
+class WaveField : public QSpinBox {
+public:
+    WaveField()
+    {
+        connect(lineEdit(), &QLineEdit::textEdited, this, [this] { typed_ = true; });
+        connect(this, &QSpinBox::editingFinished, this, [this] {
+            if (std::exchange(typed_, false) && edited) edited();
+        });
+    }
+    void stepBy(int steps) override
+    {
+        QSpinBox::stepBy(steps);
+        if (edited) edited();
+    }
+    std::function<void()> edited;
+
+private:
+    bool typed_ = false;
+};
+
 std::optional<LastFilter> runWave(QWidget* parent, Session* session)
 {
     AdjustDialog dlg(parent, session, QObject::tr("Onde"));
     const auto spin = [&dlg](int min, int max, double value) {
-        auto* f = new QSpinBox;
+        auto* f = new WaveField;
         f->setRange(min, max);
         f->setValue(static_cast<int>(value));
         QObject::connect(f, &QSpinBox::valueChanged, &dlg, &AdjustDialog::changed);
@@ -1159,10 +1193,19 @@ std::optional<LastFilter> runWave(QWidget* parent, Session* session)
     };
     QSpinBox* generators = spin(1, 999, remembered(QStringLiteral("waveGenerators"), 5));
     dlg.addRow(QObject::tr("Nbre de générateurs :"), generators);
-    QSpinBox* lenMin = spin(1, 998, remembered(QStringLiteral("waveLenMin"), 10));
-    QSpinBox* lenMax = spin(2, 999, remembered(QStringLiteral("waveLenMax"), 120));
-    QSpinBox* ampMin = spin(1, 998, remembered(QStringLiteral("waveAmpMin"), 5));
-    QSpinBox* ampMax = spin(1, 999, remembered(QStringLiteral("waveAmpMax"), 35));
+    WaveField* lenMin = spin(1, 998, remembered(QStringLiteral("waveLenMin"), 10));
+    WaveField* lenMax = spin(2, 999, remembered(QStringLiteral("waveLenMax"), 120));
+    WaveField* ampMin = spin(1, 998, remembered(QStringLiteral("waveAmpMin"), 5));
+    WaveField* ampMax = spin(1, 999, remembered(QStringLiteral("waveAmpMax"), 35));
+    // Une borne modifiée qui passe l'autre l'emmène, à un pas ; égales, elles restent (PhotoCraft #32444)
+    for (const auto& [min, max] : {std::pair(lenMin, lenMax), std::pair(ampMin, ampMax)}) {
+        min->edited = [min, max] {
+            if (min->value() > max->value()) max->setValue(min->value() + 1);
+        };
+        max->edited = [min, max] {
+            if (max->value() < min->value()) min->setValue(max->value() - 1);
+        };
+    }
     lenMin->setPrefix(QObject::tr("Min. "));
     lenMax->setPrefix(QObject::tr("Max. "));
     ampMin->setPrefix(QObject::tr("Min. "));
@@ -1712,6 +1755,7 @@ std::optional<LastFilter> runLensFlare(QWidget* parent, Session* session)
         }
     } else preview = session->render();
     auto* center = new FlareCenter(preview, [&dlg] { dlg.changed(); });
+    center->startAt({remembered(QStringLiteral("flareX"), 0.5), remembered(QStringLiteral("flareY"), 0.5)}); // PhotoCraft #30718
     dlg.addRow(QObject::tr("Centre du halo :"), center);
     auto* lensBox = new QGroupBox(QObject::tr("Type d'objectif"));
     auto* lensLayout = new QVBoxLayout(lensBox);
@@ -1748,6 +1792,8 @@ std::optional<LastFilter> runLensFlare(QWidget* parent, Session* session)
     if (r) {
         remember(QStringLiteral("flareBrightness"), brightness->value());
         remember(QStringLiteral("flareLens"), lenses->checkedId());
+        remember(QStringLiteral("flareX"), center->center().x());
+        remember(QStringLiteral("flareY"), center->center().y());
     }
     return r;
 }
@@ -3052,6 +3098,7 @@ std::optional<LastFilter> runShear(QWidget* parent, Session* session)
         }
         dlg.changed();
     });
+    if (const QString last = QSettings().value(QStringLiteral("filter/shearCurve")).toString(); !last.isEmpty()) curve->setText(last); // PhotoCraft #31935
     shown = curve;
     text->setText(curve->text());
     text->setParent(curve);
@@ -3071,7 +3118,10 @@ std::optional<LastFilter> runShear(QWidget* parent, Session* session)
         const bool wrap = undefined.index() == 0;
         return Fn([pts, wrap, frame](img::FloatImage& px, int w, int h, int x0, int y0) { img::shear(px, w, h, frame.translated(-x0, -y0), pts, wrap); }, img::FilterReach::Canvas, kChannels);
     });
-    if (r) remember(QStringLiteral("shearUndefined"), undefined.index());
+    if (r) {
+        remember(QStringLiteral("shearUndefined"), undefined.index());
+        remember(QStringLiteral("shearCurve"), curve->text());
+    }
     return r;
 }
 
@@ -3147,7 +3197,7 @@ std::optional<LastFilter> runFibers(QWidget* parent, Session* session, const QCo
     AdjustDialog dlg(parent, session, QObject::tr("Fibres"));
     QDoubleSpinBox* variance = dlg.addSlider(QObject::tr("Variance"), 1, 64, remembered(QStringLiteral("fibersVariance"), 16), 0);
     QDoubleSpinBox* strength = dlg.addSlider(QObject::tr("Intensité"), 1, 64, remembered(QStringLiteral("fibersStrength"), 4), 0);
-    auto seed = std::make_shared<uint32_t>(filterSeed());
+    auto seed = std::make_shared<uint32_t>(rememberedSeed(QStringLiteral("fibersSeed"))); // le même motif (PhotoCraft #29846)
     auto* randomize = new QPushButton(QObject::tr("Randomiser"));
     QObject::connect(randomize, &QPushButton::clicked, &dlg, [&dlg, seed] {
         *seed = randomizeSeed(*seed);
@@ -3184,6 +3234,7 @@ std::optional<LastFilter> runFibers(QWidget* parent, Session* session, const QCo
     if (r) {
         remember(QStringLiteral("fibersVariance"), variance->value());
         remember(QStringLiteral("fibersStrength"), strength->value());
+        remember(QStringLiteral("fibersSeed"), *seed);
     }
     return r;
 }

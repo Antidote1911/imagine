@@ -225,6 +225,7 @@ std::vector<Param> parseSchema(const QString& schema)
                       (p.name.startsWith(QLatin1String("center")) && schema.contains(QLatin1String("\"lens\""))) ||
                       schema.startsWith(QLatin1String("{\"radius\":1..500=1,\"threshold\"")) || // Antipoussière (PhotoCraft #29584)
                       schema.startsWith(QLatin1String("{\"amount\":0.1..400")) || // Ajout de bruit (PhotoCraft #27299)
+                      schema.startsWith(QLatin1String("{\"amount\":1..500=50,\"radius\":0.1..1000=1")) || // Accentuation (PhotoCraft #32368)
                       schema == QLatin1String("{\"radius\":0.1..1000=10}") || // Passe-haut (PhotoCraft #30327)
                       schema == QLatin1String("{\"radius\":1..2000=1}") || // Flou par moyenne (PhotoCraft #27242)
                       schema.startsWith(QLatin1String("{\"radius\":1..100=5,\"threshold\"")) || // Flou de surface (PhotoCraft #32145)
@@ -398,8 +399,17 @@ img::ActionStep opStep(const QString& id, const Op& op)
     return s;
 }
 
+// Ces boîtes gardent un réglage que l'appel ne dit pas à celui du dernier passage (PhotoCraft #27341, #27718, #29820)
+bool keepsLastValues(const char* id)
+{
+    constexpr std::array kept{"filter.pixelate.colorHalftone", "filter.pixelate.crystallize", "filter.pixelate.mezzotint", "filter.pixelate.pointillize",
+                              "filter.stylize.extrude", "filter.stylize.tiles", "filter.stylize.wind"};
+    return std::ranges::any_of(kept, [id](const char* k) { return QLatin1String(k) == QLatin1String(id); });
+}
+
 std::vector<std::string> dialogValues(const Dialog& d, const Given& g)
 {
+    const bool last = keepsLastValues(d.id);
     std::vector<std::string> out;
     if (d.preview) out.push_back("-");
     const auto put = [&](const QString& s) { out.push_back(s.toStdString()); };
@@ -425,6 +435,12 @@ std::vector<std::string> dialogValues(const Dialog& d, const Given& g)
         }
         const QChar kind = field[0];
         const QString name = field.mid(2).section(QLatin1Char('='), 0, 0);
+        if (last && !g.has(name.toLatin1().constData())) {
+            const qsizetype count = kind == QLatin1Char('r') ? (field.contains(QLatin1Char('=')) ? field.section(QLatin1Char('='), 1).split(QLatin1Char('|')) : g.param(name).choices).size()
+                                    : kind == QLatin1Char('s') || kind == QLatin1Char('d') ? 2 : 1;
+            out.insert(out.end(), static_cast<size_t>(count), "-");
+            continue;
+        }
         if (kind == QLatin1Char('b')) put(g.flag(name) ? QStringLiteral("b:1") : QStringLiteral("b:0"));
         else if (kind == QLatin1Char('r') || kind == QLatin1Char('c')) {
             const QStringList order = field.contains(QLatin1Char('=')) ? field.section(QLatin1Char('='), 1).split(QLatin1Char('|')) : g.param(name).choices;
