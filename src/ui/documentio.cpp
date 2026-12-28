@@ -184,10 +184,10 @@ img::PdfImportResult readPages(const QByteArray& bytes, const img::PdfImportOpti
     return img::importEps(data(bytes), size, with, progress);
 }
 
-bool readImage(const QString& path, const QString& format, img::Document& doc, QString& error, QStringList& notes, bool asStored)
+bool readImage(const QString& path, const QString& format, img::Document& doc, QString& error, QStringList& notes, bool asStored, bool svgPage)
 {
     QImage image;
-    if (!imageio::read(path, format.toLatin1(), doc, error, &image, &notes, asStored)) return false;
+    if (!imageio::read(path, format.toLatin1(), doc, error, &image, &notes, asStored, svgPage)) return false;
     readFileMetadata(path, image, doc);
     return true;
 }

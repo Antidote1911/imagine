@@ -156,7 +156,7 @@ CanvasWidget* MainWindow::newDocument(int width, int height, bool whiteBackgroun
     return addCanvas(session);
 }
 
-bool MainWindow::readDocument(const QString& path, img::Document& doc, const QString& format, QString* failure, bool asStored, bool preview)
+bool MainWindow::readDocument(const QString& path, img::Document& doc, const QString& format, QString* failure, bool asStored, bool preview, bool placed)
 {
     const auto refuse = [&](const QString& why) {
         if (failure) *failure = why;
@@ -200,7 +200,7 @@ bool MainWindow::readDocument(const QString& path, img::Document& doc, const QSt
         return true;
     }
     if (const std::optional<bool> pdf = readPdf(path, doc, format, failure)) return *pdf;
-    if (!documentio::readImage(path, format, doc, error, notes, asStored)) return refuse(error);
+    if (!documentio::readImage(path, format, doc, error, notes, asStored, !placed)) return refuse(error);
     if (!notes.isEmpty()) statusBar()->showMessage(notes.join(QLatin1Char(' ')), 10000);
     return true;
 }

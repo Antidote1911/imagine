@@ -3534,7 +3534,14 @@ void CanvasWidget::fitOnScreen()
 void CanvasWidget::fitLayersToWindow()
 {
     const img::Document& doc = session_->doc();
-    img::Rect box;
+    img::Rect box, boards;
+    // Rien que des plans de travail : leurs cadres ; mêlés à des calques, ceux-ci seuls comptent (PhotoCraft)
+    bool onlyBoards = !doc.selectedLayers().empty();
+    for (int i : doc.selectedLayers()) {
+        if (doc.layer(i).artboard) boards = boards.united(doc.layer(i).artboard->rect);
+        else onlyBoards = false;
+    }
+    if (onlyBoards && !boards.empty()) return fitRectToWindow(boards, true, 20);
     for (int i : doc.selectedLayers())
         if (doc.layer(i).hasPixels()) box = box.united(img::contentBounds(doc.layer(i)).intersected(doc.bounds()));
     if (box.empty()) return fitToWindow();

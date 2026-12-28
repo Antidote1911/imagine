@@ -8387,7 +8387,7 @@ private slots:
         QTRY_COMPARE(w.tools().colorPair, ToolState::ColorPair::Inks);
         QCOMPARE(w.tools().foreground, QColor(Qt::black));
         w.tools().foreground = QColor(10, 20, 30);
-        for (const char* id : {"image.adjustments.levels", "image.adjustments.invert", "image.autoTone", "edit.freeTransform", "edit.copy", "image.applyImage", "filter.stylize.emboss"})
+        for (const char* id : {"image.adjustments.levels", "image.adjustments.invert", "image.autoColor", "edit.freeTransform", "edit.copy", "image.applyImage", "filter.stylize.solarize"})
             QVERIFY2(!w.command(QLatin1String(id))->isEnabled(), id);
         // Une encre seule : la paire des couches, et les commandes reviennent
         const int base = img::alphaBase(d);

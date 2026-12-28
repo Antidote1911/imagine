@@ -54,7 +54,7 @@ std::vector<StyleGroup> builtinStyles()
     std::vector<StyleGroup> groups;
     groups.push_back({img::translate("core", "Bases"),
                       {
-                          preset(img::translate("core", "Style par défaut (aucun)"), {}),
+                          preset(img::translate("core", "Style par défaut (aucun)"), {}, 255),
                           preset(img::translate("core", "Ombre portée"), {fx(K::DropShadow, [](Effect& e) { e.distance = 6, e.size = 8, e.opacity = .6f; })}),
                           preset(img::translate("core", "Ombre douce"), {fx(K::DropShadow, [](Effect& e) { e.distance = 2, e.size = 16, e.opacity = .45f; })}),
                           preset(img::translate("core", "Contour noir"), {fx(K::Stroke, [](Effect& e) { e.size = 3, e.color = hex(0x000000), e.position = StrokePosition::Outside; })}),
@@ -133,8 +133,7 @@ void applyStylePreset(Layer& layer, const StylePreset& preset, bool add)
     // En ajoutant, le calque garde ses options de fusion, sauf si le style en porte (PhotoCraft)
     if (!add || preset.blend || preset.opacity) {
         if (preset.blend) layer.blend = *preset.blend;
-        if (preset.fill) layer.fillOpacity = *preset.fill;
-        else if (!add) layer.fillOpacity = 255;
+        if (preset.fill) layer.fillOpacity = *preset.fill; // un style qui n'en dit rien laisse celui du calque (PhotoCraft #32108)
         if (preset.opacity) layer.opacity = *preset.opacity;
     }
 }

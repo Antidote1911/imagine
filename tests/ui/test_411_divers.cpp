@@ -1,6 +1,9 @@
 #include "common.h"
 
 #include "channeldialogs.h"
+#include "core/artboard.h"
+#include "core/nativepixels.h"
+#include "lensdialog.h"
 
 class UiTest411Divers : public UiTests {
     Q_OBJECT
@@ -43,7 +46,7 @@ private slots:
             for (auto& ch : s->doc().channels) {
                 std::vector<uint8_t> v;
                 for (int y = 0; y < 40; ++y)
-                    for (int x = 0; x < 40; ++x) v.push_back(ch.plane.pixels.pixel(x, y).a);
+                    for (int x = 0; x < 40; ++x) v.push_back(static_cast<uint8_t>(ch.plane.value(x, y)));
                 out.push_back(std::move(v));
             }
             return out;
@@ -139,6 +142,188 @@ private slots:
         QTRY_VERIFY(!clear->isEnabled());
         s->setLayerSelection({at}, at);
         QTRY_VERIFY(clear->isEnabled());
+    }
+
+    // Ton et Contraste automatiques étirent chaque encre ciblée, en une étape ; une encre unie reste (PhotoCraft #30437)
+    void autoToneOnInks()
+    {
+        MainWindow w;
+        w.show();
+        Session* s = w.newDocument(40, 40, true)->session();
+        s->doc().layer(0).pixels.fillRect({0, 0, 40, 40}, {200, 180, 90, 255});
+        s->doc().layer(0).pixels.fillRect({0, 0, 20, 40}, {120, 100, 90, 255});
+        w.command(QStringLiteral("image.mode.multichannel"))->trigger();
+        QVERIFY(s->allInks());
+        const auto ink = [&](size_t k, int x) { return int(s->doc().channels[k].plane.value(x, 5)); };
+        const int flat = ink(2, 5);
+        QCOMPARE(ink(2, 35), flat);
+        for (const char* id : {"image.autoTone", "image.autoContrast"}) {
+            QAction* a = w.command(QLatin1String(id));
+            QTRY_VERIFY2(a->isEnabled(), id);
+            const int at = s->history().index();
+            a->trigger();
+            QCOMPARE(s->history().index(), at + 1);
+            for (size_t k = 0; k < 2; ++k) QVERIFY2(std::abs(ink(k, 5) - ink(k, 35)) >= 250, id);
+            QVERIFY(ink(2, 5) == flat && ink(2, 35) == flat);
+            s->undo();
+        }
+        QVERIFY(!w.command(QStringLiteral("image.autoColor"))->isEnabled());
+    }
+
+    // Correction de l'objectif : le calque de pixels en entier malgré la sélection, aussi quand on reprend le filtre (PhotoCraft #30703)
+    void lensIgnoresSelection()
+    {
+        MainWindow w;
+        w.show();
+        Session* s = w.newDocument(80, 60, false)->session();
+        s->doc().activeLayer()->pixels.fillRect({0, 0, 80, 60}, {80, 120, 150, 255});
+        s->doc().activeLayer()->pixels.fillRect({0, 28, 80, 4}, {250, 20, 20, 255});
+        s->commit(QStringLiteral("Photo"));
+        s->selectMask(img::Mask::rect(80, 60, {0, 0, 10, 10}), QStringLiteral("Rectangle"));
+        const auto row = [&](int x) {
+            QList<int> out;
+            for (int y = 0; y < 60; ++y) out << s->doc().activeLayer()->pixelAt(x, y).r;
+            return out;
+        };
+        const auto before = row(70);
+        QAction* a = w.command(QStringLiteral("filter.lensCorrection"));
+        QTRY_VERIFY(a->isEnabled());
+        QTimer::singleShot(0, &w, [&] {
+            auto* dlg = currentLensDialog();
+            if (!dlg) return;
+            const auto close = qScopeGuard([&] { if (dlg->isVisible()) dlg->reject(); });
+            auto* angle = dlg->findChild<QDoubleSpinBox*>(QStringLiteral("lensAngle"));
+            QVERIFY(angle);
+            angle->setValue(20);
+            dlg->accept();
+        });
+        a->trigger();
+        const auto once = row(70);
+        QVERIFY(once != before);
+        QAction* again = w.command(QStringLiteral("filter.lastFilter"));
+        QTRY_VERIFY(again->isEnabled());
+        again->trigger();
+        QVERIFY(row(70) != once);
+    }
+
+    // Moyenne en CMJN : celle de ses propres encres (PhotoCraft #30049)
+    void averageOwnInks()
+    {
+        MainWindow w;
+        w.show();
+        Session* s = w.newDocument(20, 20, true)->session();
+        s->doc().layer(0).pixels.fillRect({0, 0, 20, 20}, {255, 255, 255, 255});
+        s->doc().layer(0).pixels.fillRect({0, 0, 10, 20}, {0, 90, 200, 255});
+        w.command(QStringLiteral("image.mode.cmyk"))->trigger();
+        QCOMPARE(s->doc().color.format.mode, img::ColorMode::Cmyk);
+        const auto inks = [&](int x) {
+            std::array<float, 5> v{};
+            img::readNative(s->doc().layer(0).pixels, s->doc().color, {x, 5, 1, 1}, v.data());
+            return v;
+        };
+        const auto a = inks(3), b = inks(15);
+        w.command(QStringLiteral("filter.blur.average"))->trigger();
+        const auto mean = inks(3);
+        QVERIFY(inks(15) == mean);
+        for (size_t c = 0; c < 4; ++c) QVERIFY2(std::abs(mean[c] - (a[c] + b[c]) / 2) <= 1.01f / 255, qPrintable(QString::number(c)));
+    }
+
+    // Un style sans effet : une tuile blanche barrée de rouge du bas à gauche au haut à droite, options de fusion ou non
+    void emptyStyleSwatch()
+    {
+        img::StylePreset none, blending, shadow;
+        blending.opacity = 100;
+        shadow.style.items.push_back(img::Effect{});
+        const QImage tile = styleIcon(none, 40).pixmap(40, 40).toImage();
+        QVERIFY(tile == styleIcon(blending, 40).pixmap(40, 40).toImage());
+        QVERIFY(tile != styleIcon(shadow, 40).pixmap(40, 40).toImage());
+        const auto at = [&](double x, double y) { return tile.pixelColor(int(x * tile.width()), int(y * tile.height())); };
+        for (const double t : {0.35, 0.5, 0.65}) QVERIFY(at(t, 1 - t).red() > 180 && at(t, 1 - t).green() < 80);
+        QCOMPARE(at(0.35, 0.35), QColor(Qt::white));
+    }
+
+    // Un SVG en unités physiques s'ouvre à sa taille, 72 pixels par pouce ; importé, un pixel par unité (PhotoCraft #31734)
+    void svgPhysicalSize()
+    {
+        QTemporaryDir dir;
+        const auto size = [&](const QByteArray& attributes) {
+            const QString path = dir.filePath(QStringLiteral("page.svg"));
+            QFile f(path);
+            if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) return QSize();
+            f.write("<svg xmlns=\"http://www.w3.org/2000/svg\" " + attributes + " viewBox=\"0 0 20 10\"><rect width=\"20\" height=\"10\" fill=\"#f00\"/></svg>");
+            f.close();
+            img::Document doc;
+            QString error;
+            return imageio::read(path, {}, doc, error, nullptr, nullptr, false, true) ? QSize(doc.width(), doc.height()) : QSize();
+        };
+        QCOMPARE(size("width=\"2in\" height=\"1in\""), QSize(144, 72));
+        QCOMPARE(size("width=\"50.8mm\" height=\"2.54cm\""), QSize(144, 72));
+        QCOMPARE(size("width=\"12pc\" height=\"72pt\""), QSize(144, 72));
+        QCOMPARE(size("width=\"2in\""), QSize(144, 72));
+        QCOMPARE(size("width=\"60\" height=\"30\""), QSize(60, 30));
+        QCOMPARE(size("width=\"60px\" height=\"30px\""), QSize(60, 30));
+        QVERIFY(imageio::svgPageSize("<svg width=\"2in\" height=\"60\"/>", {10, 10}).isEmpty());
+    }
+
+    // Ajuster les calques à l'écran : des plans de travail seuls montrent leurs cadres
+    void fitSelectedArtboards()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* c = w.newDocument(400, 300, false);
+        Session* s = c->session();
+        s->editLayers([](img::Document& d) { return img::makeArtboard(d, {50, 40, 100, 100}, {}, "Plan", false) >= 0; }, QStringLiteral("Plan"));
+        int board = -1;
+        for (int i = 0; i < s->doc().layerCount(); ++i)
+            if (s->doc().layer(i).artboard) board = i;
+        QVERIFY(board >= 0);
+        s->setLayerSelection({board}, board);
+        w.command(QStringLiteral("view.fitLayersOnScreen"))->trigger();
+        const double shown = c->zoom() * 100;
+        QVERIFY2(shown > 300 && shown < std::max(c->width(), c->height()), qPrintable(QString::number(shown)));
+    }
+
+    // Propriétés › Masques : Densité et Contour progressif tapés hors plage ou sans nombre, une alerte chacun (PhotoCraft #31690)
+    void maskEntryAlerts()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        Session* s = w.newDocument(60, 40, false)->session();
+        QVERIFY(s->addMask(Session::MaskKind::RevealAll));
+        const auto type = [&](const char* name, const QString& text) {
+            QDoubleSpinBox* f = nullptr;
+            for (QWidget* x : QApplication::allWidgets())
+                if (x->objectName() == QLatin1String(name) && x->isVisible()) f = qobject_cast<QDoubleSpinBox*>(x);
+            if (!f) return QString();
+            f->setFocus();
+            f->selectAll();
+            QTest::keyClicks(f, text);
+            QTest::keyClick(f, Qt::Key_Return);
+            QMessageBox* box = nullptr;
+            for (int k = 0; k < 40 && !box; ++k) {
+                QTest::qWait(10);
+                for (QWidget* x : QApplication::topLevelWidgets())
+                    if (x->objectName() == QStringLiteral("maskEntryWarning") && x->isVisible()) box = qobject_cast<QMessageBox*>(x);
+            }
+            if (!box) return QString();
+            const QString said = box->text();
+            box->accept();
+            QTest::qWait(20);
+            return said;
+        };
+        const auto mask = [&] { return *s->doc().activeLayer()->mask; };
+        QVERIFY(type("maskDensityField", QStringLiteral("60")).isEmpty());
+        QCOMPARE(mask().density, 0.6f);
+        QVERIFY(type("maskDensityField", QStringLiteral("150")).contains(QStringLiteral("la plus proche")));
+        QCOMPARE(mask().density, 1.f);
+        QVERIFY(type("maskFeatherField", QStringLiteral("2000")).contains(QStringLiteral("la plus proche")));
+        QCOMPARE(mask().feather, 1000.f);
+        QVERIFY(type("maskFeatherField", QStringLiteral("abc")).contains(QStringLiteral("incorrecte")));
+        QCOMPARE(mask().feather, 1000.f);
     }
 };
 

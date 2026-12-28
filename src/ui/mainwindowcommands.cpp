@@ -217,7 +217,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
                  std::vector<uint8_t> weights(static_cast<size_t>(w) * h);
                  for (int y = 0; y < h; ++y) sel.readRow(y0 + y, x0, w, &weights[static_cast<size_t>(y) * w]);
                  img::averageColor(px, w, h, &weights);
-             }, img::FilterReach::Canvas, kRgbFilter});
+             }, img::FilterReach::Canvas, kChannelFilter}); // CMJN et Lab : la moyenne de leurs propres couches (PhotoCraft #30049)
          }}},
         {QStringLiteral("filter.blur.blur"), {[this] {
              LastFilter blur{.name = tr("Flou"), .fn = {}};

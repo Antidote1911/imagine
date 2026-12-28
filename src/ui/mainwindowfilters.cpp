@@ -272,7 +272,7 @@ void MainWindow::applyQuickFilter(LastFilter filter)
     if (s->smartFilterPending() && !repeatingSmart_) s->setSmartFilterValues(smartFilterExtras());
     QApplication::setOverrideCursor(Qt::WaitCursor);
     const auto apply = filter.pluginError ? makePluginFilter(s, filter.fn, filter.pluginError, filter.layerCopy, filter.overlap) : makeFilter(s, filter.fn);
-    const bool ok = s->applyFilterNow(apply, filter.name, filter.layerCopy, filter.fn.displacement);
+    const bool ok = s->applyFilterNow(filter.wholeLayer ? onWholeLayer(s, apply) : apply, filter.name, filter.layerCopy, filter.fn.displacement);
     if (filter.pluginError) s->finishLate(); // son échec se dit tout de suite
     QApplication::restoreOverrideCursor();
     if (filter.pluginError && pluginFailed(s, before, filter.pluginError)) return;

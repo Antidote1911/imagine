@@ -227,7 +227,7 @@ void MainWindow::greyByMode()
         for (const auto& [id, action] : commands_.asKeyValueRange())
             if (id.startsWith(QLatin1String("edit.transform."))) action->setEnabled(false);
         for (const char* id : {"edit.cut", "edit.copy", "edit.stroke", "edit.freeTransform", "edit.contentAwareScale", "edit.puppetWarp",
-                               "edit.perspectiveWarp", "image.applyImage", "image.autoTone", "image.autoContrast", "image.autoColor"})
+                               "edit.perspectiveWarp", "image.applyImage", "image.autoColor"})
             commands_[QLatin1String(id)]->setEnabled(false);
     }
     // Sujet et Ciel ne lisent ni les couleurs indexées ni le Bitmap ; Étendre et Généraliser, pas le Bitmap (PhotoCraft #31849)

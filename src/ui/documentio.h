@@ -26,7 +26,7 @@ std::optional<bool> pdfBytes(const QString& path, const QString& format, QByteAr
 img::PdfImportResult readPages(const QByteArray& bytes, const img::PdfImportOptions& options, const std::function<bool(float)>& progress = {});
 
 // Tout autre fichier : une image à plat ou un raw, avec Fichier › Informations
-bool readImage(const QString& path, const QString& format, img::Document& doc, QString& error, QStringList& notes, bool asStored = false);
+bool readImage(const QString& path, const QString& format, img::Document& doc, QString& error, QStringList& notes, bool asStored = false, bool svgPage = true); // svgPage : voir imageio::read
 
 // L'image aplatie de doc (imageio::write), avec le paquet XMP de source en JPEG et en PNG ; vide en cas d'échec
 QByteArray encodeImage(const img::Document& doc, const QString& suffix, const imageio::WriteOptions& options, const img::Document& source, QString& error,

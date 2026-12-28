@@ -158,7 +158,7 @@ SmartPick smartPick(const img::Document& doc)
 std::shared_ptr<const img::Document> MainWindow::readContents(const QString& path, QString* why)
 {
     img::Document doc;
-    if (!readDocument(path, doc, {}, why)) return nullptr;
+    if (!readDocument(path, doc, {}, why, false, false, true)) return nullptr;
     doc.clearSelection();
     return std::make_shared<const img::Document>(std::move(doc));
 }

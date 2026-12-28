@@ -90,8 +90,12 @@ struct LastFilter {
     std::shared_ptr<const LastDisplacement> displacement{}; // carte originale pour Alt + clic, même après fermeture de la source
     bool rgbOrGray = false; // Filtre de développement RAW : refusé dans les autres modes de document, même sur un masque (PhotoCraft #27219)
     bool gallery = false;   // la Galerie de filtres, et non un seul de ses effets ouvert par son nom : refusée dans les mêmes documents
+    bool wholeLayer = false; // un calque de pixels change en entier, sélection ou non (Correction de l'objectif, Grand-angle adaptatif)
     std::function<FilterFn(Session*)> renew{}; // un calcul qui lit le document : refait d'après celui où on le reprend
 };
+
+// filter sans la sélection, sur un calque de pixels ; un objet dynamique, un masque et des couches ciblées la gardent
+Session::Filter onWholeLayer(const Session* session, Session::Filter filter);
 
 // Module externe WebAssembly : son calcul avec ces paramètres (canvas : taille du document) ; une erreur est
 // rangée dans error et laisse les pixels intacts

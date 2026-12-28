@@ -761,10 +761,9 @@ std::optional<LastFilter> runAdaptiveWideAngle(QWidget* parent, Session* session
     Session::Filter filter = session->smartFilterPending() ? onFrame(makeFilter(false, fn), dlg.frame()) : makeFilter(session, fn);
     // Un calque de pixels est redressé en entier, sélection ou non : elle briserait l'image à son bord (PhotoCraft #27516).
     // Un objet dynamique, un masque et une couche la gardent
-    if (!session->smartFilterPending() && !session->grayTarget())
-        filter = [all = std::move(filter)](img::Plane& p, const img::Rect& canvas, const img::Mask&) { return all(p, canvas, img::Mask()); };
+    filter = onWholeLayer(session, std::move(filter));
     const bool ok = session->applyFilterNow(filter, QObject::tr("Grand-angle adaptatif"));
     QApplication::restoreOverrideCursor();
     if (!ok) return std::nullopt;
-    return LastFilter{QObject::tr("Grand-angle adaptatif"), fn};
+    return LastFilter{.name = QObject::tr("Grand-angle adaptatif"), .fn = fn, .wholeLayer = true};
 }

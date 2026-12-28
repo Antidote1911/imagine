@@ -908,6 +908,8 @@ void mosaic(FloatImage& px, int w, int h, int x0, int y0, int cell)
 void emboss(FloatImage& px, int w, int h, float angle, float height, float amount)
 {
     if (w <= 0 || h <= 0) return;
+    // De −360 à 360 ; un tour entier vaut 180, et non 0, comme dans Photoshop (PhotoCraft #29756)
+    if (std::abs(angle) >= 360) angle = 180;
     const float rad = angle * 3.14159265f / 180, hh = std::max(1.0f, height);
     const int dx = static_cast<int>(std::lround(std::cos(rad) * hh)), dy = static_cast<int>(std::lround(-std::sin(rad) * hh));
     const float k = amount / 100;

@@ -17307,6 +17307,18 @@ static void testFilters()
     two[0] = 1;
     img::averageColor(two, 2, 1, nullptr);
     CHECK(std::abs(two[0] - 0.5f) < 1e-6f && std::abs(two[4] - 0.5f) < 1e-6f);
+    // Estampage : un tour entier vaut 180 ; au-delà d'un demi-tour, la même direction (PhotoCraft #29756)
+    {
+        FloatImage step = flat(9, 9, 0, 0, 0);
+        for (size_t i = 0; i < step.size(); i += 4)
+            if (i / 4 % 9 > 4) step[i] = step[i + 1] = step[i + 2] = 1;
+        const auto at = [&](float angle) {
+            FloatImage out = step;
+            img::emboss(out, 9, 9, angle, 1, 100);
+            return out;
+        };
+        CHECK(at(360) == at(180) && at(-360) == at(180) && at(0) != at(180) && at(270) == at(-90) && at(-225) == at(135));
+    }
     // Rouge opaque et bleu à 50 % : moitié-moitié, l'alpha gardé ; un pixel transparent ne compte pas (PhotoCraft aeabc8d274)
     FloatImage three{1, 0, 0, 1, 0, 0, 1, 0.5f, 0, 0, 0, 0};
     img::averageColor(three, 3, 1, nullptr);
@@ -26373,7 +26385,7 @@ static void testStylePresets()
     Layer l;
     l.fillOpacity = 100;
     applyStylePreset(l, groups[0].items[1], false);
-    CHECK(l.style && l.style->items.size() == 1 && l.fillOpacity == 255);
+    CHECK(l.style && l.style->items.size() == 1 && l.fillOpacity == 100); // il ne dit rien du fond (PhotoCraft #32108)
     applyStylePreset(l, groups[0].items[3], true);
     CHECK(l.style->items.size() == 2);
     applyStylePreset(l, groups[1].items[6], false);

@@ -274,6 +274,25 @@ QIcon styleIcon(const img::StylePreset& preset, int size)
             p[3] = static_cast<uint8_t>(std::lround(a * 255));
             p[0] = p[1] = p[2] = static_cast<uint8_t>(std::lround(a * 219));
         }
+    // Un style sans effet, options de fusion ou non : une tuile blanche barrée de rouge, du bas à gauche au haut à droite (PhotoCraft)
+    if (preset.style.items.empty()) {
+        const float half = std::max(S * 0.03f, 0.75f);
+        for (int y = 0; y < S; ++y)
+            for (int x = 0; x < S; ++x) {
+                const float cx = x + 0.5f, cy = y + 0.5f;
+                const float qx = std::abs(cx - (x0 + x1) / 2) - ((x1 - x0) / 2 - r), qy = std::abs(cy - (x0 + x1) / 2) - ((x1 - x0) / 2 - r);
+                const float d = std::hypot(std::max(qx, 0.f), std::max(qy, 0.f)) + std::min(std::max(qx, qy), 0.f) - r;
+                const float a = std::clamp(0.5f - d, 0.f, 1.f), edge = std::clamp(1.5f + d, 0.f, 1.f);
+                const float line = std::clamp(half + 0.5f - std::abs(cx + cy - (x0 + x1)) / 1.41421356f, 0.f, 1.f);
+                uint8_t* p = out.data() + (static_cast<size_t>(y) * S + x) * 4;
+                for (int c = 0; c < 3; ++c) {
+                    const float v = 1 - 0.4f * edge, red = c == 0 ? 0.85f : 0.1f;
+                    p[c] = static_cast<uint8_t>(std::lround(std::clamp((v + (red - v) * line) * a + 1 - a, 0.f, 1.f) * 255));
+                }
+            }
+        const QImage none(out.data(), S, S, S * 4, QImage::Format_RGBA8888_Premultiplied);
+        return QIcon(QPixmap::fromImage(none.copy()));
+    }
     img::LayerStyle st = preset.style;
     const uint8_t fill = preset.fill.value_or(255);
     if (st.active())

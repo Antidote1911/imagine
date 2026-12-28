@@ -505,6 +505,40 @@ bool svgRefused(const QByteArray& bytes)
     return false;
 }
 
+QSize svgPageSize(const QByteArray& bytes, QSize drawn)
+{
+    QByteArray text = bytes;
+    if (bytes.startsWith("\x1f\x8b")) { // .svgz
+        std::vector<uint8_t> out;
+        std::string why;
+        if (!img::gunzipXcf(bytesOf(bytes), out, why)) return {};
+        text = arrayOf(out);
+    }
+    QXmlStreamReader xml(text);
+    if (!xml.readNextStartElement() || xml.name() != QLatin1String("svg")) return {};
+    // Un côté : sa longueur à 72 pixels par pouce ; 0 s'il manque ou s'il est en %, -1 en pixels
+    const auto side = [&](const char* name) {
+        const QString v = xml.attributes().value(QLatin1String(name)).toString().trimmed();
+        if (v.isEmpty() || v.endsWith(QLatin1Char('%'))) return 0.0;
+        static constexpr std::pair<const char*, double> units[] = {{"in", 72}, {"cm", 72 / 2.54}, {"mm", 72 / 25.4}, {"pt", 1}, {"pc", 12}};
+        for (const auto& [unit, scale] : units)
+            if (v.endsWith(QLatin1String(unit), Qt::CaseInsensitive)) {
+                const double n = QStringView(v).chopped(2).trimmed().toDouble();
+                return n > 0 && std::isfinite(n) ? n * scale : 0.0;
+            }
+        return -1.0;
+    };
+    double w = side("width"), h = side("height");
+    if (w < 0 || h < 0 || (w == 0 && h == 0)) return {};
+    if (w == 0 || h == 0) { // l'autre suit les proportions du dessin
+        if (drawn.isEmpty()) return {};
+        if (w == 0) w = h * drawn.width() / drawn.height();
+        else h = w * drawn.height() / drawn.width();
+    }
+    if (w > 30000 || h > 30000) return {};
+    return {std::max(1, static_cast<int>(std::lround(w))), std::max(1, static_cast<int>(std::lround(h)))};
+}
+
 QStringList readableSuffixes()
 {
     QStringList out;
@@ -557,7 +591,7 @@ static void clearBmpPadding(QByteArray& data)
     for (qint64 y = 0; y < height; ++y) std::fill(px + y * row + used, px + (y + 1) * row, '\0');
 }
 
-bool read(const QString& path, const QByteArray& wanted, img::Document& doc, QString& error, QImage* shown, QStringList* warnings, bool asStored)
+bool read(const QString& path, const QByteArray& wanted, img::Document& doc, QString& error, QImage* shown, QStringList* warnings, bool asStored, bool svgPage)
 {
     filebands::Input input(path);
     if (!input.open(error)) return false;
@@ -703,6 +737,8 @@ bool read(const QString& path, const QByteArray& wanted, img::Document& doc, QSt
             }
         }
     }
+    if (svgPage && reader.format().startsWith("svg"))
+        if (const QSize page = svgPageSize(data, reader.size()); !page.isEmpty()) reader.setScaledSize(page);
     QImage image = reader.read();
     if (image.isNull()) {
         error = reader.errorString();

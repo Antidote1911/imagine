@@ -2749,6 +2749,7 @@ bool Session::canAutoAdjust(img::AutoLevels kind) const
 
 bool Session::autoAdjust(img::AutoLevels kind)
 {
+    if (allInks() && !inkPass_) return canAutoAdjust(kind) && eachInk([&] { return autoAdjust(kind); }); // chacune la sienne (PhotoCraft #30437)
     const img::Plane* target = paintTarget();
     if (!target || !canAutoAdjust(kind)) return false;
     img::Rect area = doc_.hasSelection() ? doc_.selection().bounds() : doc_.bounds();
@@ -2762,6 +2763,8 @@ bool Session::autoAdjust(img::AutoLevels kind)
         img::ChannelHistograms h = img::layerHistograms(*target, area);
         for (size_t c = 0; c < h.size(); ++c)
             if (!(colors >> c & 1)) h[c] = {};
+        // Une encre unie n'a rien à étirer
+        if (doc_.color.format.mode == img::ColorMode::Multichannel && std::ranges::count_if(h[0], [](auto n) { return n > 0; }) < 2) return false;
         adj = img::autoLevels(h, grayTarget() ? img::AutoOptions{.algorithm = kind} : savedAutoOptions(kind));
     }
     return adjust(adj, kind == img::AutoLevels::Tone       ? tr("Ton automatique")

@@ -2135,6 +2135,45 @@ void PropertiesPanel::liveShapeSection(QVBoxLayout* v, int index)
     sec->addLayout(grid);
 }
 
+namespace {
+
+// Une valeur tapée hors plage donne la borne la plus proche, un texte qui n'est pas un nombre rend l'ancienne ; une alerte le dit
+// une fois (PhotoCraft #31690)
+class MaskField : public QDoubleSpinBox {
+public:
+    using QDoubleSpinBox::QDoubleSpinBox;
+    QValidator::State validate(QString& text, int& pos) const override
+    {
+        return QDoubleSpinBox::validate(text, pos) == QValidator::Acceptable ? QValidator::Acceptable : QValidator::Intermediate; // fixup() la reprend
+    }
+    void fixup(QString& text) const override
+    {
+        QString typed = text;
+        if (typed.endsWith(suffix())) typed.chop(suffix().size());
+        bool number = false;
+        double v = locale().toDouble(typed.trimmed(), &number);
+        if (!number) v = typed.trimmed().replace(QLatin1Char(','), QLatin1Char('.')).toDouble(&number);
+        number = number && std::isfinite(v);
+        text = textFromValue(number ? std::clamp(v, minimum(), maximum()) : value()) + suffix();
+        if (number && v >= minimum() && v <= maximum()) return;
+        const char* why = number ? (decimals() ? "Une valeur comprise entre %1 et %2 est requise. La valeur la plus proche a été insérée."
+                                               : "Un entier compris entre %1 et %2 est requis. La valeur la plus proche a été insérée.")
+                                 : (decimals() ? "Saisie numérique incorrecte. Un nombre compris entre %1 et %2 est requis. La dernière valeur valide a été rétablie."
+                                               : "Saisie numérique incorrecte. Un entier compris entre %1 et %2 est requis. La dernière valeur valide a été rétablie.");
+        const QString message = QCoreApplication::translate("OptionsBar", why).arg(minimum()).arg(maximum());
+        QWidget* top = window(); // le panneau se refait avec la valeur, son champ aussi
+        QTimer::singleShot(0, top, [top, message] {
+            if (!top->isVisible()) return;
+            auto* box = new QMessageBox(QMessageBox::Warning, QStringLiteral("Imagine"), message, QMessageBox::Ok, top);
+            box->setObjectName(QStringLiteral("maskEntryWarning"));
+            box->setAttribute(Qt::WA_DeleteOnClose);
+            box->open();
+        });
+    }
+};
+
+} // namespace
+
 // Densité (%) et Contour progressif (px) d'un masque : curseur et champ, comme dans Photoshop ; le glisser change
 // l'aspect, le lâcher fait un état d'historique. Noms : <prefix>Density, <prefix>Feather (+ « Field » pour les champs)
 void PropertiesPanel::maskSliders(QObject* context, QVBoxLayout* sec, const QString& prefix, float density, float feather, bool enabled,
@@ -2160,7 +2199,7 @@ void PropertiesPanel::maskSliders(QObject* context, QVBoxLayout* sec, const QStr
         slider->setRange(0, static_cast<int>(r.max * scale));
         slider->setValue(static_cast<int>(std::lround(r.value * scale)));
         grid->addWidget(slider, k, 1);
-        auto* spin = new QDoubleSpinBox;
+        auto* spin = new MaskField;
         spin->setObjectName(r.name + QStringLiteral("Field"));
         spin->setRange(0, r.max);
         spin->setDecimals(r.decimals);

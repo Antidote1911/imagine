@@ -25,7 +25,10 @@ QStringList writableSuffixes();
 // Lit une image ; format vide : d'après le contenu. shown (facultatif) reçoit l'image de Qt (textes, métadonnées).
 // warnings : ce que la lecture a laissé de côté. asStored : un JPEG, un PNG ou un WebP fixe garde l'orientation de ses
 // pixels (Préférences › Ignorer les métadonnées de rotation) ; les autres formats sont toujours redressés (PhotoCraft)
-bool read(const QString& path, const QByteArray& format, img::Document& doc, QString& error, QImage* shown = nullptr, QStringList* warnings = nullptr, bool asStored = false);
+bool read(const QString& path, const QByteArray& format, img::Document& doc, QString& error, QImage* shown = nullptr, QStringList* warnings = nullptr, bool asStored = false, bool svgPage = false);
+// svgPage : un SVG dont la page est en pouces, cm, mm, points ou picas s'ouvre à cette taille, à 72 pixels par pouce ; importé dans
+// un document, il garde un pixel par unité (PhotoCraft #31734)
+QSize svgPageSize(const QByteArray& bytes, QSize drawn); // vide : la page est en pixels
 
 // Un SVG peut montrer une image du disque par son chemin, et Qt la lit. Pendant un pilotage externe (src/remote), aucun fichier
 // hors des dossiers accordés : un tel SVG est refusé, aussi dans un autre document (un objet dynamique, un calque)

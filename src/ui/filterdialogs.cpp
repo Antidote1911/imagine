@@ -423,6 +423,12 @@ Session::Filter makeFilter(bool keepAlpha, FilterFn fn)
     };
 }
 
+Session::Filter onWholeLayer(const Session* session, Session::Filter filter)
+{
+    if (session->smartFilterPending() || session->grayTarget() || !session->allColorsTargeted()) return filter;
+    return [all = std::move(filter)](img::Plane& p, const img::Rect& canvas, const img::Mask&) { return all(p, canvas, img::Mask()); };
+}
+
 LiveFilter liveFilter(Session* session, const FilterFn& fn)
 {
     LiveFilter live{makeFilter(session, fn), {}, fn.smallest, fn.overlap};
@@ -792,7 +798,7 @@ std::optional<LastFilter> runMosaic(QWidget* parent, Session* session)
 static std::optional<LastFilter> configureEmboss(QWidget* parent, Session* session, FilterLayerEdit* layer)
 {
     AdjustDialog dlg(parent, session, QObject::tr("Estampage"));
-    QDoubleSpinBox* angle = field(dlg, QObject::tr("Angle :"), -180, 180, remembered(QStringLiteral("embossAngle"), 135), 0, QStringLiteral("°"));
+    QDoubleSpinBox* angle = field(dlg, QObject::tr("Angle :"), -360, 360, remembered(QStringLiteral("embossAngle"), 135), 0, QStringLiteral("°"));
     QDoubleSpinBox* height = field(dlg, QObject::tr("Hauteur :"), 1, 100, remembered(QStringLiteral("embossHeight"), 3), 0, QObject::tr("pixels"));
     QDoubleSpinBox* amount = field(dlg, QObject::tr("Gain :"), 1, 500, remembered(QStringLiteral("embossAmount"), 100), 0, QStringLiteral("%"), TrackScale::EmbossAmount);
     const auto r = runFilter(dlg, session, QObject::tr("Estampage"), [angle, height, amount] {

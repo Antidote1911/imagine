@@ -979,10 +979,12 @@ std::optional<LastFilter> runLensCorrection(QWidget* parent, Session* session)
     QApplication::setOverrideCursor(Qt::WaitCursor);
     // L'arrière-plan devient un calque, quel que soit le contour (PhotoCraft #30704)
     session->floatActiveBackground();
-    const bool ok = session->applyFilterNow(makeFilter(session, fn), QObject::tr("Correction de l'objectif"));
+    // et change en entier, sélection ou non (PhotoCraft #30703)
+    const bool ok = session->applyFilterNow(onWholeLayer(session, makeFilter(session, fn)), QObject::tr("Correction de l'objectif"));
     QApplication::restoreOverrideCursor();
     if (!ok) return std::nullopt;
     LastFilter last{QObject::tr("Correction de l'objectif"), fn};
+    last.wholeLayer = true;
     last.renew = [fn](Session* s) {
         s->floatActiveBackground();
         return fn;
