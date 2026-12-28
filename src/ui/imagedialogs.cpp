@@ -41,6 +41,7 @@
 #include <QThreadPool>
 #include <QPainter>
 #include <QMenu>
+#include <QPointer>
 #include <QKeyEvent>
 #include <QMouseEvent>
 #include <QTimer>
@@ -1108,6 +1109,50 @@ bool askDeleteLayers(QWidget* parent, const img::Document& doc)
     box.exec();
     return box.clickedButton() == remove;
 }
+
+bool askMenuDelete(QWidget* parent, const QString& question)
+{
+    const QString key = QStringLiteral("dialogs/menuDeleteLayerSkip");
+    if (QSettings().value(key).toBool()) return true;
+    QMessageBox box(QMessageBox::Warning, QCoreApplication::translate("LayersPanel", "Calques"), question, QMessageBox::Yes | QMessageBox::No, parent);
+    box.setTextFormat(Qt::PlainText);
+    box.setObjectName(QStringLiteral("menuDeletePrompt"));
+    box.button(QMessageBox::Yes)->setText(QCoreApplication::translate("LayersPanel", "Oui"));
+    box.button(QMessageBox::No)->setText(QCoreApplication::translate("LayersPanel", "Non"));
+    box.setDefaultButton(QMessageBox::Yes);
+    auto* skip = new QCheckBox(QCoreApplication::translate("LayersPanel", "Ne plus afficher"));
+    box.setCheckBox(skip);
+    if (box.exec() != QMessageBox::Yes) return false;
+    if (skip->isChecked()) QSettings().setValue(key, true);
+    return true;
+}
+
+namespace {
+// Qt déclenche la commande d'un menu pendant l'appui ou le relâchement que le menu reçoit
+class MenuPicks final : public QObject {
+public:
+    using QObject::QObject;
+    static inline bool now = false;
+
+protected:
+    bool eventFilter(QObject* o, QEvent* e) override
+    {
+        if ((e->type() == QEvent::MouseButtonRelease || e->type() == QEvent::KeyPress) && qobject_cast<QMenu*>(o)) {
+            now = true;
+            QTimer::singleShot(0, this, [] { now = false; });
+        }
+        return false;
+    }
+};
+} // namespace
+
+void watchMenuPicks()
+{
+    static QPointer<MenuPicks> picks;
+    if (!picks) qApp->installEventFilter(picks = new MenuPicks(qApp));
+}
+
+bool pickedInMenu() { return MenuPicks::now; }
 
 std::optional<bool> askDeleteGroup(QWidget* parent)
 {

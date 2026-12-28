@@ -34,6 +34,7 @@
 #include "imagepick.h"
 #include "infopanel.h"
 #include "layercompspanel.h"
+#include "imagedialogs.h"
 #include "layerspanel.h"
 #include "measurementlogpanel.h"
 #include "modifierkeyspanel.h"
@@ -240,6 +241,7 @@ private:
 MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
 {
     ValueScrub::install();
+    watchMenuPicks();
     colorui::loadSettings();
     img::silentpath::onLateAnswer(this, [this] { // d'un autre fil
         QMetaObject::invokeMethod(this, [this] {

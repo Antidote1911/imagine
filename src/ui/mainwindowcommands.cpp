@@ -1580,7 +1580,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
              Session* s = idleSession();
              if (!s || !s->canRemoveHiddenLayers()) return;
              // Photoshop demande confirmation
-             if (QMessageBox::question(this, tr("Imagine"), tr("Supprimer les calques masqués ?"), QMessageBox::Yes | QMessageBox::No) != QMessageBox::Yes) return;
+             if (!actionsPanel_->playing() && !askMenuDelete(this, tr("Supprimer les calques masqués ?"))) return;
              s->removeHiddenLayers();
          }}},
         {QStringLiteral("layer.mergeLayers"), {onSession(&Session::mergeDown)}},

@@ -117,6 +117,11 @@ void MainWindow::deleteLayers()
         if (!answer) return;
         withContent = *answer;
         actionsPanel_->recordSettings({withContent ? img::atn::kGroupAndContents : img::atn::kGroupOnly});
+    } else if (pickedInMenu() && !actionsPanel_->playing()) {
+        const auto& d = s->doc();
+        if (!d.hasActive()) return;
+        if (!askMenuDelete(this, d.selectedLayers().size() > 1 ? QCoreApplication::translate("LayersPanel", "Supprimer les calques sélectionnés ?")
+                                                               : QCoreApplication::translate("LayersPanel", "Supprimer le calque « %1 » ?").arg(QString::fromStdString(d.activeLayer()->name)))) return;
     }
     s->removeLayer(withContent, deleteToColors_, atOnce);
 }
