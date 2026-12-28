@@ -11057,12 +11057,15 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
         }
     }
     if (ToolState::pathTool(tools_->tool) && drag_ == Drag::None && !polygon_) {
-        // Ctrl + Entrée : le tracé choisi devient la sélection
+        // Ctrl + Entrée : le tracé choisi devient la sélection ; avec Maj il s'y ajoute, avec Alt il s'en retire, avec les
+        // deux il la croise (PhotoCraft #8015, #7726)
         // qui, comme dans Photoshop, n'est alors plus choisi ni montré
         if ((e->key() == Qt::Key_Return || e->key() == Qt::Key_Enter) && (e->modifiers() & Qt::ControlModifier) && session_->pathAt(session_->targetPath())) {
             endPath();
             const int target = session_->targetPath();
-            if (session_->selectionFromPath(target, 0, true, img::Mask::Op::Replace) && target != Session::kLayerPath) {
+            const bool shift = e->modifiers() & Qt::ShiftModifier, alt = e->modifiers() & Qt::AltModifier;
+            const img::Mask::Op op = shift && alt ? img::Mask::Op::Intersect : shift ? img::Mask::Op::Add : alt ? img::Mask::Op::Subtract : img::Mask::Op::Replace;
+            if (session_->selectionFromPath(target, 0, true, op) && target != Session::kLayerPath) {
                 pathSel_.clear();
                 session_->forgetPath();
                 emit pathSelectionChanged();
@@ -12604,7 +12607,7 @@ void CanvasWidget::pathPress(QPointF pos, QPointF docPos, Qt::KeyboardModifiers 
             } else if (!pathSel_.count({g.sub, g.knot})) {
                 pathSel_ = {{g.sub, g.knot}};
             }
-            pathLabel_ = tr("Faire glisser le point d'ancrage");
+            pathLabel_ = pathSel_.size() > 1 ? tr("Faire glisser les points d'ancrage") : tr("Faire glisser le point d'ancrage"); // (PhotoCraft #13205)
         } else if (g.part == 4) {
             // Un segment : ses deux points ; Suppr le retire seul (PhotoCraft delete_segment)
             const int n = static_cast<int>(knots.size());
