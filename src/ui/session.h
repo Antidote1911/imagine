@@ -526,7 +526,6 @@ public:
     void moveOutlineTo(const img::Mask& start, int dx, int dy);
     // La sélection actuelle dépassait de l'image : whole la porte entière, son coin à origin dans le document. Le contour
     // déplacé montre de nouveau ce qui était dehors (PhotoCraft #18117)
-    void keepWholeOutline(img::Mask whole, QPoint origin);
     void endMoveOutline();
     bool isMovingSelected() const { return lifting_.has_value(); }
     // La pièce déplacée flotte : l'image est toujours composée, et la session garde le calque sans elle et la pièce entière.
@@ -955,7 +954,8 @@ public:
     void selectFromVectorMask(int i, img::Mask::Op op = img::Mask::Op::Replace); // sa forme seule, même désactivé (PhotoCraft)
 
     // Sélection. combineSelection() applique une forme tracée par un outil, selon le mode de l'outil.
-    void combineSelection(const img::Mask& shape, img::Mask::Op op, const QString& label);
+    // wide, dont le coin est en origin : la forme avec ce qui dépasse de l'image.
+    void combineSelection(const img::Mask& shape, img::Mask::Op op, const QString& label, const img::Mask& wide = {}, QPoint origin = {});
     // Sélection › Modifier
     enum class Modify { Border, Smooth, Expand, Contract, Feather };
     void modifySelection(Modify kind, double value, bool atCanvasBounds);

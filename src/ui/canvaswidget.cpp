@@ -7683,16 +7683,20 @@ void CanvasWidget::finishLasso()
         if (tells && !session_->doc().hasSelection()) emit lassoFoundNothing();
         return;
     }
-    const bool fresh = dragOp_ == img::Mask::Op::Replace || (dragOp_ == img::Mask::Op::Add && !doc.hasSelection());
-    session_->combineSelection(feathered(shape), dragOp_, selectionLabel());
-    // Lasso polygonal : ce qui dépasse de l'image reste au contour, jusqu'à une fois l'image de chaque côté (PhotoCraft #18117)
+    // Lasso polygonal : ce qui dépasse de l'image reste au contour, jusqu'à une fois l'image de chaque côté, dans les quatre modes ; le
+    // Lasso n'ajoute rien dehors, mais retire et croise ce qui y est déjà. Pas avec un contour progressif (PhotoCraft #18117, #34074)
+    const bool reaches = tools_->tool == Tool::PolygonLasso || (tools_->tool == Tool::Lasso && (dragOp_ == img::Mask::Op::Subtract || dragOp_ == img::Mask::Op::Intersect));
     const QRectF frame = QPolygonF(QList<QPointF>(outline.begin(), outline.end())).boundingRect();
-    if (tools_->tool == Tool::PolygonLasso && fresh && tools_->selectionSettings().feather <= 0 && !QRectF(session_->docRect()).contains(frame)) {
+    img::Mask wide;
+    QPoint origin;
+    if (reaches && tools_->selectionSettings().feather <= 0 && !QRectF(session_->docRect()).contains(frame)) {
         const int mx = std::clamp(doc.width(), 1024, 8192), my = std::clamp(doc.height(), 1024, 8192);
         const QRect area = frame.toAlignedRect().intersected(session_->docRect().adjusted(-mx, -my, mx, my));
         for (img::PointF& p : pts) p = {p.x - static_cast<float>(area.x()), p.y - static_cast<float>(area.y())};
-        session_->keepWholeOutline(img::Mask::polygon(area.width(), area.height(), pts, tools_->selectionSettings().antialias, img::Mask::Rule::Lasso), area.topLeft());
+        wide = img::Mask::polygon(area.width(), area.height(), pts, tools_->selectionSettings().antialias, img::Mask::Rule::Lasso);
+        origin = area.topLeft();
     }
+    session_->combineSelection(feathered(shape), dragOp_, selectionLabel(), wide, origin);
     recordPolygon(outline);
     if (tells && !session_->doc().hasSelection()) emit lassoFoundNothing();
     if (tools_->tool == Tool::Patch && session_->doc().hasSelection()) emit message(tr("Faites maintenant glisser la sélection sur une autre zone."));

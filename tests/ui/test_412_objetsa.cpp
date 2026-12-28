@@ -241,6 +241,59 @@ private slots:
         QVERIFY(!size.perCentimeter);
     }
 
+    // Lassos : ce qui dépasse de l'image se combine dans les quatre modes ; le Lasso n'ajoute rien dehors ; pas avec un contour
+    // progressif (PhotoCraft #18117, #34074)
+    void lassoOutside412()
+    {
+        MainWindow w;
+        CanvasWidget* c = open(w);
+        QVERIFY(c);
+        Session* s = c->session();
+        const auto polygon = [&](QRect r, Qt::KeyboardModifiers mods = {}) {
+            const QPointF at[5] = {r.topLeft(), {double(r.right() + 1), double(r.top())}, {double(r.right() + 1), double(r.bottom() + 1)}, {double(r.left()), double(r.bottom() + 1)}, r.topLeft()};
+            for (int k = 0; k < 5; ++k) drag(c, at[k], at[k], k == 0 ? mods : Qt::KeyboardModifiers());
+        };
+        const auto moved = [&](QPointF a, QPointF b) { // ce que montre la sélection déplacée, remise ensuite
+            drag(c, a, b);
+            const QRect r = bounds(s);
+            s->undo();
+            return r;
+        };
+        w.setTool(Tool::PolygonLasso);
+        // Ajouter
+        select(s, {40, 50, 40, 100});
+        polygon({-60, 50, 110, 100}, Qt::ShiftModifier);
+        QCOMPARE(bounds(s), QRect(0, 50, 80, 100));
+        QCOMPARE(moved({40, 100}, {140, 100}), QRect(40, 50, 140, 100));
+        // Soustraire, dedans comme dehors
+        polygon({-60, 40, 180, 40}, Qt::AltModifier);
+        QCOMPARE(bounds(s), QRect(0, 80, 80, 70));
+        QCOMPARE(moved({40, 100}, {140, 100}), QRect(40, 80, 140, 70));
+        // Croiser
+        polygon({-20, 40, 60, 120}, Qt::ShiftModifier | Qt::AltModifier);
+        QCOMPARE(bounds(s), QRect(0, 80, 40, 70));
+        QCOMPARE(moved({20, 100}, {120, 100}), QRect(80, 80, 60, 70));
+        // Un contour progressif garde la règle d'avant
+        w.tools().selectionSettings().feather = 4;
+        s->deselect();
+        polygon({-60, 50, 140, 100});
+        const int right = bounds(s).right();
+        drag(c, {40, 100}, {140, 100});
+        QVERIFY(bounds(s).left() >= 95 && bounds(s).right() == right + 100);
+        w.tools().selectionSettings().feather = 0;
+        // Le Lasso : rien de nouveau dehors
+        s->deselect();
+        w.setTool(Tool::Lasso);
+        const auto lasso = [&](QRect r, Qt::KeyboardModifiers mods = {}) {
+            mouse(c, QEvent::MouseButtonPress, r.topLeft(), mods);
+            for (const QPointF p : {QPointF(r.right() + 1, r.top()), QPointF(r.right() + 1, r.bottom() + 1), QPointF(r.left(), r.bottom() + 1)}) mouse(c, QEvent::MouseMove, p, mods);
+            mouse(c, QEvent::MouseButtonRelease, QPointF(r.left(), r.bottom() + 1), mods);
+        };
+        lasso({-60, 60, 130, 90});
+        QCOMPARE(bounds(s), QRect(0, 60, 70, 90));
+        QCOMPARE(moved({40, 100}, {140, 100}).left(), 100);
+    }
+
     // Recadrage de perspective : L et H avec leur unité, Résolution, bornes, saisies illisibles, Effacer, Image de premier plan
     // (PhotoCraft #11977)
     void perspectiveFields412()

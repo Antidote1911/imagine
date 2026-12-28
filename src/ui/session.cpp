@@ -4075,8 +4075,6 @@ void Session::moveOutlineTo(const img::Mask& start, int dx, int dy)
     emit selectionChanged();
 }
 
-void Session::keepWholeOutline(img::Mask whole, QPoint origin) { keepWholeOutline(std::move(whole), origin, doc_.selection()); }
-
 void Session::keepWholeOutline(img::Mask whole, QPoint origin, const img::Mask& shown)
 {
     std::erase_if(wholeOutlines_, [&](const WholeOutline& o) { return o.shown == shown; });
@@ -4169,11 +4167,31 @@ void Session::selectionBrush(img::Mask result)
     makeSelection(std::move(result), tr("Pinceau de sélection"));
 }
 
-void Session::combineSelection(const img::Mask& shape, img::Mask::Op op, const QString& label)
+void Session::combineSelection(const img::Mask& shape, img::Mask::Op op, const QString& label, const img::Mask& wide, QPoint origin)
 {
     img::Mask result = doc_.hasSelection() ? doc_.selection() : img::Mask(doc_.width(), doc_.height());
+    // Ce qui dépasse de l'image, dans la sélection ou dans la forme, se combine de même (PhotoCraft #18117)
+    std::optional<WholeOutline> before;
+    if (movingOutline_ && movingOutline_->shown == result) before = movingOutline_;
+    else if (const auto it = std::ranges::find_if(wholeOutlines_, [&](const WholeOutline& o) { return o.shown == result; }); it != wholeOutlines_.end()) before = *it;
+    if (op == img::Mask::Op::Replace) before.reset();
+    const QRect image = docRect();
+    QRect area = image;
+    if (before) area = area.united(QRect(before->origin, QSize(before->whole.width(), before->whole.height())));
+    if (!wide.empty()) area = area.united(QRect(origin, QSize(wide.width(), wide.height())));
+    img::Mask whole;
+    if (area != image) {
+        const auto placed = [&](const img::Mask& m, QPoint at) { return img::placeMask(m, at.x() - area.x(), at.y() - area.y(), area.width(), area.height()); };
+        whole = before ? placed(before->whole, before->origin) : placed(result, {});
+        whole.combine(wide.empty() ? placed(shape, {}) : placed(wide, origin), op);
+        // Dans l'image, exactement la sélection
+        whole.combine(img::Mask::rect(area.width(), area.height(), {-area.x(), -area.y(), image.width(), image.height()}), img::Mask::Op::Subtract);
+    }
     result.combine(shape, op);
     makeSelection(std::move(result), label);
+    if (whole.empty() || !doc_.hasSelection()) return;
+    whole.combine(img::placeMask(doc_.selection(), -area.x(), -area.y(), area.width(), area.height()), img::Mask::Op::Add);
+    keepWholeOutline(std::move(whole), area.topLeft(), doc_.selection());
 }
 
 bool Session::magicWand(QPoint at, int sampleSize, int tolerance, bool contiguous, bool antialias, bool allLayers, img::Mask::Op op)
