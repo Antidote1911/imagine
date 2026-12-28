@@ -2329,6 +2329,16 @@ private slots:
         QTRY_COMPARE(label(), QStringLiteral("Modifier le calque Isohélie"));
         QCOMPARE(label(1), QStringLiteral("Nouveau calque Isohélie"));
         QCOMPARE(props->adjustmentEditor(), editor); // les commandes restent après leur propre état d'historique
+        // La retouche suivante du même calque s'ajoute à cet état, même après une pause (PhotoCraft #25854, #25613)
+        const int retouched = s->history().index();
+        levels->setValue(3);
+        QTRY_COMPARE(d.layer(1).adjustment->levels, 3);
+        editor->flush();
+        levels->setValue(2);
+        QTRY_COMPARE(d.layer(1).adjustment->levels, 2);
+        editor->flush();
+        QCOMPARE(s->history().index(), retouched);
+        QCOMPARE(props->adjustmentEditor(), editor);
         // Annuler : le réglage d'avant, et les commandes le montrent
         s->undo();
         QCOMPARE(d.layer(1).adjustment->levels, 4);
@@ -2422,6 +2432,24 @@ private slots:
             QVERIFY(luts);
             QCOMPARE(luts->currentText(), QStringLiteral("Film.cube (2³)")); // la ligne de la table chargée (PhotoCraft)
             s->undo();
+            // Niveaux : un préréglage a son propre état, une retouche rejoint le sien (PhotoCraft)
+            s->newAdjustmentLayer({.kind = img::Adjustment::Kind::Levels}, QStringLiteral("Niveaux 1"), QStringLiteral("Niveaux"));
+            QTRY_VERIFY(props->adjustmentEditor() && props->adjustmentEditor()->findChild<QComboBox*>(QStringLiteral("levelsPreset")));
+            AdjustDialog* tones = props->adjustmentEditor();
+            auto* names = tones->findChild<QComboBox*>(QStringLiteral("levelsPreset"));
+            const int made = s->history().index();
+            const auto pick = [&](int row) {
+                const auto before = tones->applied();
+                names->setCurrentIndex(row);
+                emit names->activated(row);
+                QTRY_VERIFY(tones->applied() != before);
+                tones->flush();
+            };
+            pick(1);
+            QCOMPARE(s->history().index(), made + 1);
+            pick(2);
+            QCOMPARE(s->history().index(), made + 2);
+            s->jumpTo(made - 1);
             s->setActiveLayer(1);
         }
         // Une icône par réglage (panneau Réglages, vignette, en-tête de Propriétés), toutes dans le jeu d'icônes
@@ -7028,8 +7056,8 @@ private slots:
         panel->adjustmentEditor()->flush();
         const QImage both = s->render();
         QVERIFY(both != crisp && both.pixelColor(200, 20).red() > 128);
-        s->undo();
-        QCOMPARE(s->render(), crisp);
+        s->undo(); // toutes les retouches ensemble (PhotoCraft #25854)
+        QCOMPARE(s->render(), original);
         s->redo();
         QCOMPARE(s->render(), both);
         // Le format d'Imagine garde le calque et ses deux réglages

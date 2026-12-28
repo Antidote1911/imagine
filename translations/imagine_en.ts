@@ -30757,8 +30757,12 @@ Do you want to continue?</translation>
         <translation>Character Style</translation>
     </message>
     <message>
-        <source>Nouveau style de paragraphe</source>
-        <translation>New Paragraph Style</translation>
+        <source>Le style doit avoir un nom.</source>
+        <translation>The style needs a name.</translation>
+    </message>
+    <message>
+        <source>Un autre style de caractère s&apos;appelle déjà « %1 ».</source>
+        <translation>Another character style is already named “%1”.</translation>
     </message>
     <message>
         <source>Options de style de paragraphe</source>

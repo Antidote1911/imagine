@@ -264,6 +264,14 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 - [x] Série 352 : une couche alpha devenue ton direct, ou l'inverse, garde le gris qu'elle montre (#23040), essai `spotChannelOptions` ; le bouton
       du masque de la barre des tâches montre un masque barré tant que le masque agit (#29092) ; la question de la réinitialisation à la
       fermeture (#26475). Déjà conformes (lecture du code) : #27042, #27132, #29323, #31464.
+- [x] Série 353 : les retouches successives d'un calque de réglage ne font qu'un état d'historique (#25854, #25613), un préréglage ou Auto (Courbes)
+      gardant le sien, essai `adjustmentLayers` ; Rapprocher et Eloigner avancent d'une rangée, entrent dans un groupe ouvert et en sortent au
+      bout, seuls ou à plusieurs, et un filtre passe tout un groupe d'écrêtage (#27087), essais `testArrangeSeveral` et `testClipGroupRules` ;
+      une répartition sans déplacement, ou avec un calque vide, fait une étape (#30488), essai `testAlign`.
+- [x] Série 354 : Nouveau, Dupliquer et Renommer un style de paragraphe ne font plus d'étape, et Annuler ne rend pas un style utilisé qu'on a
+      supprimé (#31560) ; un nom de style de caractère vide ou déjà pris est refusé avec un message (#28056), essai `paragraphStyleStates` ;
+      « Tout verrouiller » grise Convertir en objet dynamique, Rééditer le lien au fichier et Remplacer le contenu, aussi sur une copie du même
+      contenu (#26177), essai `layerMenuStates`.
 - [ ] Courbes de niveau : un niveau hors plage ouvre une alerte au nom du filtre chez PhotoCraft (#32272) ; ici les boîtes de filtre ramènent
       la valeur sans rien dire.
 - [ ] Remplir : Entrée sur une liste fermée ou une case valide la boîte (#27857) ; à vérifier par un essai.

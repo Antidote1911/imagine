@@ -262,7 +262,7 @@ public:
     bool arrange(int delta);
     bool arrangeOne(int i, int delta);
     bool canArrange(int delta) const;
-    // En avant (+1) ou en arrière (-1) d'un niveau parmi ses frères ; au bord d'un groupe, le calque en sort.
+    // En avant (+1) ou en arrière (-1) d'une rangée du panneau : le calque entre dans un groupe ouvert et sort du sien au bout.
     bool stepLayer(int i, int delta);
     bool moveLayerToEdge(int i, bool top); // premier ou arrière-plan, dans son groupe
     bool canMergeDown(int i) const;  // le calque du dessous est un calque de pixels frère
@@ -447,6 +447,12 @@ private:
     MovingClips movingClips(const std::vector<uint64_t>& moving) const;
     void settleMoved(const std::vector<uint64_t>& placed, const MovingClips& before);
     std::vector<uint64_t> liftPastClipped(uint64_t uid, const std::vector<uint64_t>& placed);
+    struct RowSlot { // une rangée plus loin : où poser le bloc (entrée de la pile d'avant) et à quelle profondeur
+        enum class Kind { To, AtEnd, Refused } kind = Kind::AtEnd;
+        int at = 0, depth = 0;
+    };
+    RowSlot oneRowSlot(const std::vector<int>& blocks, bool up) const; // blocks : du bas vers le haut
+    bool gathered(const std::vector<int>& blocks) const;               // posés l'un sur l'autre, rien à rassembler
     enum class Placing { Refused, Same, Moved };
     Placing placeBlocks(std::vector<int> tops, int at, int newDepth);
     void compositeInto(int parent, Rect r, uint8_t* out, std::ptrdiff_t stride) const;

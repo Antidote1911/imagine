@@ -288,8 +288,7 @@ void TextStylesPanel::createStyle()
     const std::string name =
         img::nextTextStyleName(session_->doc().textStyles, paragraph_, (paragraph_ ? tr("Style de paragraphe") : tr("Style de caractère")).toStdString());
     const auto create = [&](img::Document& d) { return img::createTextStyle(d, paragraph_, name, from); };
-    if (paragraph_) session_->editTextStyles(create, tr("Nouveau style de paragraphe"));
-    else session_->editTextStyleList(create);
+    session_->editTextStyleList(create); // la liste seule change : pas d'étape (PhotoCraft #27593, #31560)
     if (apply) editing_.apply(name, false), refresh();
     for (int k = 0; k < list_->count(); ++k)
         if (list_->item(k)->data(kNameRole).toString().toStdString() == name) list_->setCurrentRow(k, QItemSelectionModel::ClearAndSelect);
@@ -321,8 +320,14 @@ void TextStylesPanel::deleteSelected()
         for (const std::string& name : names) any |= img::findTextStyle(d.textStyles, paragraph_, name) && img::deleteTextStyle(d, paragraph_, name);
         return any;
     };
-    if (paragraph_) session_->editTextStyles(remove, tr("Supprimer le style de paragraphe"));
-    else session_->editTextStyleList(remove);
+    if (!paragraph_) {
+        session_->editTextStyleList(remove);
+    } else if (std::ranges::any_of(names, [&](const std::string& name) { return styleUsed(name, false); })) {
+        // Utilisé, il part aussi de l'état d'avant : Annuler ne le rend pas (PhotoCraft #31560)
+        if (session_->editTextStyleList(remove)) session_->commit(tr("Appliquer le style de paragraphe nommé"));
+    } else {
+        session_->editTextStyles(remove, tr("Supprimer le style de paragraphe"));
+    }
 }
 
 void TextStylesPanel::loadStyles()
@@ -438,10 +443,10 @@ void TextStylesPanel::changeOptions(const std::function<void(img::TextStyle&)>& 
     if (style == *found) return showOptions();
     const std::string was = std::exchange(*open_, open_->empty() ? std::string() : style.name);
     const auto set = [&](img::Document& d) { return img::setTextStyle(d, paragraph_, was, style); };
-    // Un style de caractère qu'aucun texte n'utilise, ou seulement renommé, ne fait pas d'étape (PhotoCraft #27593)
+    // Un style seulement renommé, ou un style de caractère qu'aucun texte n'utilise, ne fait pas d'étape (PhotoCraft #27593, #31560)
     img::TextStyle renamed = *found;
     renamed.name = style.name;
-    const bool listOnly = !paragraph_ && (renamed == style || !styleUsed(was, false));
+    const bool listOnly = renamed == style || (!paragraph_ && !styleUsed(was, false));
     const bool done = listOnly ? session_->editTextStyleList(set)
                                : session_->editTextStyles(set, !was.empty() && styleUsed(was, true)
                                                                     ? paragraph_ ? tr("Modifier le style de paragraphe nommé") : tr("Modifier le style de caractère nommé")
@@ -495,6 +500,14 @@ void TextStylesPanel::buildOptions()
     grid->addWidget(name_, 1, 2);
     connect(name_, &QLineEdit::editingFinished, this, [this] {
         const std::string text = name_->text().trimmed().toStdString();
+        // Un nom vide, ou celui d'un autre style de caractère, est refusé avec un message (PhotoCraft #28056)
+        if (!paragraph_ && !filling_ && session_ && open_ && !open_->empty() && text != *open_ &&
+            (text.empty() || img::findTextStyle(session_->doc().textStyles, false, text))) {
+            const QString why = text.empty() ? tr("Le style doit avoir un nom.") : tr("Un autre style de caractère s'appelle déjà « %1 ».").arg(QString::fromStdString(text));
+            showOptions(); // le nom d'avant ; le message prend le focus, le champ ne doit pas redemander
+            QMessageBox::warning(this, tr("Styles de caractères"), why);
+            return;
+        }
         changeOptions([&](img::TextStyle& s) {
             if (!text.empty() && !s.name.empty()) s.name = text;
         });
@@ -735,8 +748,7 @@ void TextStylesPanel::duplicateSelected()
                           : img::duplicateTextStyle(d, false, name, tr("%1 copie").arg(base).toStdString());
         return !made.empty();
     };
-    if (paragraph_) session_->editTextStyles(duplicate, tr("Dupliquer le style"));
-    else session_->editTextStyleList(duplicate);
+    session_->editTextStyleList(duplicate);
     for (int k = 0; k < list_->count(); ++k)
         if (list_->item(k)->data(kNameRole).toString().toStdString() == made) list_->setCurrentRow(k, QItemSelectionModel::ClearAndSelect);
 }

@@ -11535,7 +11535,10 @@ static void testGroups()
     // Ordre : « bleu » descend sous « rouge », puis sort du groupe par le bas, puis y revient
     CHECK(d.stepLayer(2, -1) && names(d) == "fond -bleu -rouge G/ " && d.active() == 1);
     CHECK(d.stepLayer(1, -1) && names(d) == "fond bleu -rouge G/ " && d.active() == 1);
-    CHECK(d.stepLayer(1, +1) && names(d) == "fond -rouge G/ bleu " && d.active() == 3); // passe au-dessus du groupe
+    // puis traverse le groupe ouvert, rangée après rangée (PhotoCraft #27087)
+    CHECK(d.stepLayer(1, +1) && names(d) == "fond -bleu -rouge G/ " && d.active() == 1);
+    CHECK(d.stepLayer(1, +1) && names(d) == "fond -rouge -bleu G/ " && d.active() == 2);
+    CHECK(d.stepLayer(2, +1) && names(d) == "fond -rouge G/ bleu " && d.active() == 3);
     CHECK(d.moveLayerToEdge(3, false) && names(d) == "bleu fond -rouge G/ ");
     CHECK(d.moveSubtree(0, 1, 1) == 1 && names(d) == "fond -bleu -rouge G/ "); // dans le groupe
     CHECK(d.moveSubtree(1, 0, 3) == -1 && d.validTree()); // profondeur impossible : refusé
@@ -25369,6 +25372,20 @@ static void testAlign()
         CHECK(spread({{0, 10}, {30, 40}, {45, 55}}, 3) == (std::vector<int>{0, 23, 45}));
     }
     CHECK(!distributeLayers(d, {a, c}, 0).ok);
+    {
+        // Deux calques peints et un vide : rien ne bouge, mais l'opération est acceptée (PhotoCraft #30488)
+        Document e(100, 20);
+        for (const int x : {5, 40}) {
+            e.addLayer("Bande");
+            e.layer(e.layerCount() - 1).pixels.fillRect({x, 0, 5, 5}, {255, 0, 0, 255});
+        }
+        e.addLayer("Vide");
+        const int n = e.layerCount();
+        const AlignResult still = distributeLayers(e, {n - 3, n - 2, n - 1}, 3);
+        CHECK(still.ok && still.moved == 0);
+        CHECK(contentBounds(e.layer(n - 3)).x == 5 && contentBounds(e.layer(n - 2)).x == 40);
+        CHECK(!distributeLayers(e, {n - 3, n - 2}, 3).ok);
+    }
 }
 
 // Panneau Couches d'un document CMJN, Lab ou gris : valeurs, affichage, peinture dans une couche, diviser et fusionner.
@@ -25631,11 +25648,15 @@ static void testArrangeSeveral()
         {all, {"B", "D"}, 1, "Fond A C -G2 -G1 Grp/ E B D"},
         {all, {"B", "D"}, -1, "Fond B D A C -G2 -G1 Grp/ E"},
         {all, {"A", "C"}, -1, "Fond A C B -G2 -G1 Grp/ D E"},
+        // Le premier entre dans un groupe ouvert et sort du sien, l'autre suit (PhotoCraft #27087)
+        {all, {"A", "C"}, 1, "Fond B -A -C -G2 -G1 Grp/ D E"},
+        {all, {"D", "E"}, -1, "Fond A B C -G2 -G1 -D -E Grp/"},
+        {all, {"D", "G2"}, -1, "Fond A B C G2 D -G1 Grp/ E"},
         {all, {"A", "G2"}, front, "Fond B C -G1 Grp/ D E A G2"},
         {all, {"B", "G1"}, back, "Fond B G1 A C -G2 Grp/ D E"},
         {all, {"Grp", "G1"}, front, "Fond A B C D E -G2 -G1 Grp/"},
         {all, {"G1", "Grp"}, -1, "Fond A B -G2 -G1 Grp/ C D E"},
-        {all, {"C", "G1"}, 1, "Fond A B -G2 -C -G1 Grp/ D E"},
+        {all, {"C", "G1"}, 1, "Fond A B -G2 Grp/ C G1 D E"},
         {all, {"D", "E"}, front, all},
         {all, {"A", "B"}, -1, all},
         {all, {"G1", "G2"}, front, all},
@@ -25647,9 +25668,17 @@ static void testArrangeSeveral()
         {"Fond A B C* -G2 -G1 Grp/ D E", {"B", "A"}, front, "Fond C -G2 -G1 Grp/ D E A B"},
         {"Fond A B C -G2 -G1 Grp/ D* E*", {"Grp", "E"}, front, "Fond A B C D -G2 -G1 Grp/ E*"},
         // Filtre
-        {"Fond A B C F -G2 -G1* Grp/ D E", {"F", "G1"}, 1, "Fond A B C -G2 -F -G1 Grp/ D E"},
-        {"Fond A B C F -G2 -G1* Grp/ D E", {"F", "C", "G1"}, 1, "Fond A B -G2 -C -F -G1 Grp/ D E"},
-        {"Fond F -X -B* --A -D/* -C* Grp/", {"F", "B", "A", "C"}, 1, "Fond -X -D/* -F -B -A -C Grp/"},
+        {"Fond A B C F -G2 -G1* Grp/ D E", {"F", "G1"}, 1, "Fond A B C -G2 Grp/ F G1 D E"},
+        {"Fond A B C F -G2 -G1* Grp/ D E", {"F", "C", "G1"}, 1, "Fond A B -G2 Grp/ C F G1 D E"},
+        {"Fond F -X -B* --A -D/* -C* Grp/", {"F", "B", "A", "C"}, 1, "Fond -X -D/* Grp/ F B A C"},
+        // Vers le bas, un filtre passe tout un groupe d'écrêtage
+        {"Fond A B C* F Z", {"F", "Z"}, -1, "Fond A F Z B C*"},
+        {"Fond A B C* Z F", {"Z", "F"}, -1, "Fond A Z F B C*"},
+        {"Fond A B C* Z X F", {"Z", "F"}, -1, "Fond A Z F B C* X"},
+        {"Fond B -Y -F -Z G/* X", {"Y", "F"}, -1, "Fond Y F B -Z G/* X"},
+        {"Fond -Y -Z -F G/* X", {"Y", "F"}, -1, "Fond -Y -F -Z G/* X"},
+        {"Fond C* Z X F", {"Z", "F"}, -1, "Fond C* Z F X"},
+        {"Fond C* Z W* X F", {"Z", "F"}, -1, "Fond C* Z W* F X"},
         {"Fond X U* F B V C*", {"C", "B", "F"}, -1, "Fond X U* F B C V"},
         {"Fond F K L* V A*", {"F", "K", "L", "A"}, -1, "Fond F K L* A V"},
     };
@@ -25670,6 +25699,42 @@ static void testArrangeSeveral()
     CHECK(!d.canArrange(1) && !d.arrange(1) && names(d) == all);
     choose(d, {"A", "C"});
     CHECK(!d.canArrange(back) && !d.arrange(back) && names(d) == all);
+    // Un groupe fermé est une seule rangée
+    for (const auto& [select, delta, want] : std::vector<std::tuple<V, int, std::string>>{
+             {{"A", "C"}, 1, "Fond B -G2 -G1 Grp/ A C D E"}, {{"D", "E"}, -1, "Fond A B C D E -G2 -G1 Grp/"}, {{"D"}, -1, "Fond A B C D -G2 -G1 Grp/ E"}}) {
+        Document closed = stack(all);
+        closed.layer(find(closed, "Grp")).expanded = false;
+        choose(closed, select);
+        CHECK(closed.arrange(delta) && names(closed) == want);
+    }
+    // Un calque seul, rangée après rangée
+    const auto walk = [&](const std::string& spec, const std::string& name, int delta, const std::vector<std::string>& wants) {
+        Document m = stack(spec);
+        choose(m, {name});
+        for (const std::string& want : wants) {
+            CHECK(m.canArrange(delta) && m.arrange(delta));
+            if (names(m) != want) std::printf("  %s : %s\n", want.c_str(), names(m).c_str());
+            CHECK(names(m) == want && m.layer(m.active()).name == name);
+        }
+        CHECK(!m.canArrange(delta) && !m.arrange(delta) && names(m) == wants.back());
+    };
+    walk("Fond C -G2 -G1 Grp/", "C", 1, {"Fond -C -G2 -G1 Grp/", "Fond -G2 -C -G1 Grp/", "Fond -G2 -G1 -C Grp/", "Fond -G2 -G1 Grp/ C"});
+    walk("Fond -G2 -G1 Grp/ C", "C", -1, {"Fond -G2 -G1 -C Grp/", "Fond -G2 -C -G1 Grp/", "Fond -C -G2 -G1 Grp/", "Fond C -G2 -G1 Grp/"});
+    walk("Fond A -B -C* G/ F", "F", -1, {"Fond A -B -C* -F G/", "Fond A -F -B -C* G/", "Fond A F -B -C* G/", "Fond F A -B -C* G/"});
+    walk("Fond B -F -Y G/* X", "F", -1, {"Fond F B -Y G/* X"});
+    walk("Fond A B C* F", "F", -1, {"Fond A F B C*", "Fond F A B C*"});
+    // Refusé : la base est le Fond ; un cadre garde son image et compte pour une rangée
+    for (const auto& [spec, select] : std::vector<std::pair<std::string, V>>{{"Fond C* F", {"F"}}, {"Fond C* Z W* F", {"Z", "F"}}, {"Fond -Y -F -Z G/* X", {"Y", "F"}}}) {
+        Document m = stack(spec);
+        choose(m, select);
+        CHECK(!m.canArrange(-1) && !m.arrange(-1) && names(m) == spec);
+    }
+    Document framed = stack(all);
+    framed.layer(find(framed, "Grp")).frame = true;
+    choose(framed, {"G1"});
+    CHECK(!framed.arrange(1) && names(framed) == all);
+    choose(framed, {"D"});
+    CHECK(framed.arrange(-1) && names(framed) == "Fond A B C D -G2 -G1 Grp/ E");
 
     // Glisser : target, au-dessus
     struct Drag { std::string spec; V select; std::string target; bool above; std::string want; };

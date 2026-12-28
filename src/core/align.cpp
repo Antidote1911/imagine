@@ -216,6 +216,8 @@ AlignResult distributeLayers(Document& doc, const std::vector<int>& layers, int 
     const Distribution d = distribution(doc, layers);
     if (const auto refusal = positionLocked(doc, outermost(doc, d.layers))) return {false, *refusal, 0};
     auto list = items(doc, d.layers);
+    // Deux calques qui ont un contenu sont déjà à leur place ; un troisième, vide ou de réglage, suffit à compter l'étape (PhotoCraft #30488)
+    if (list.size() == 2 && outermost(doc, d.layers).size() >= 3) return {true, {}, 0};
     if (list.size() < 3) return {false, img::translate("core", "La répartition demande au moins trois calques avec un contenu."), 0};
     const size_t n = list.size();
     std::vector<std::tuple<int, int, int>> moves;

@@ -799,7 +799,8 @@ bool Document::canArrange(int delta) const
         Document d = *this;
         return d.arrangeOne(blocks.size() == 1 ? blocks.front() : active_.index, delta);
     }
-    if (delta == 1) return blocks.back() != layerCount() - 1;
+    if (delta == 1) return oneRowSlot(blocks, true).kind == RowSlot::Kind::To;
+    if (delta == -1) return oneRowSlot(blocks, false).kind != RowSlot::Kind::Refused || !gathered(blocks);
     if (delta != kToBack) return true;
     const int g = commonGroup(*this, blocks), floor = g >= 0 ? subtreeStart(g) : !layers_.empty() && layers_.front().background;
     return std::none_of(blocks.begin(), blocks.end(), [&](int i) { return subtreeStart(i) == floor; });
@@ -825,14 +826,11 @@ bool Document::arrange(int delta)
         const int g = commonGroup(*this, blocks);
         d = g >= 0 ? depth(g) + 1 : 0;
         at = delta > 0 ? (g >= 0 ? g : layerCount()) : g >= 0 ? subtreeStart(g) : layers_.front().background;
-    } else if (delta > 0) { // le plus haut mène ; en haut de son groupe il reste, et les autres viennent à lui
-        const int top = blocks.back(), above = siblingAbove(top);
-        d = depth(top);
-        at = (above >= 0 ? above : top) + 1;
-    } else {
-        const int bottom = blocks.front(), below = siblingBelow(bottom);
-        d = depth(bottom);
-        at = subtreeStart(below >= 0 && !layers_[static_cast<size_t>(below)].background ? below : bottom);
+    } else { // le premier dans ce sens mène ; en bas, s'il ne peut plus avancer il reste, et les autres viennent à lui
+        const RowSlot slot = oneRowSlot(blocks, delta > 0);
+        const bool moves = slot.kind == RowSlot::Kind::To;
+        d = moves ? slot.depth : depth(blocks.front());
+        at = moves ? slot.at : subtreeStart(blocks.front());
     }
     const Document old = *this;
     std::vector<uint64_t> uids;
@@ -908,27 +906,59 @@ int Document::moveBlock(int i, int at, int newDepth)
     return active_;
 }
 
+// Une rangée visible du panneau plus loin (PhotoCraft #27087) : dans un groupe ou un plan de travail ouvert par le bord proche, hors du
+// sien au bout. Un groupe fermé est une seule rangée, comme un cadre, ou tout groupe pour un plan de travail. Le Fond reste
+// en bas et un cadre garde son image.
+Document::RowSlot Document::oneRowSlot(const std::vector<int>& blocks, bool up) const
+{
+    using Kind = RowSlot::Kind;
+    if (blocks.empty()) return {};
+    const int i = up ? blocks.back() : blocks.front();
+    const auto at = [&](int k) -> const Layer& { return layers_[static_cast<size_t>(k)]; };
+    const bool filter = std::ranges::any_of(blocks, [&](int k) { return at(k).filterLayer != nullptr; });
+    // Vers le bas, un calque filtre passe tout le groupe d'écrêtage où il tomberait ; refusé quand la base est le Fond
+    const auto belowClipping = [&](int row) -> std::optional<RowSlot> {
+        if (!at(row).clipped) return std::nullopt;
+        int base = row;
+        while (base >= 0 && at(base).clipped) base = siblingBelow(base);
+        if (base < 0 || at(base).background) return RowSlot{Kind::Refused};
+        return RowSlot{Kind::To, subtreeStart(base), depth(base)};
+    };
+    const int d = depth(i), row = up ? siblingAbove(i) : siblingBelow(i);
+    if (row < 0) {
+        const int group = parentOf(i);
+        if (group < 0) return {};
+        for (int g = group; g >= 0; g = parentOf(g))
+            if (at(g).frame) return {};
+        if (!up && filter)
+            if (const auto slot = belowClipping(group)) return *slot;
+        return {Kind::To, up ? group + 1 : subtreeStart(group), d - 1};
+    }
+    if (at(row).background) return {};
+    if (at(row).group && at(row).expanded && !at(row).frame && !at(i).artboard) return {Kind::To, up ? subtreeStart(row) : row, d + 1};
+    if (!up && filter && (!at(i).filterLayer || gathered(blocks)))
+        if (const auto slot = belowClipping(row)) return *slot;
+    return {Kind::To, up ? row + 1 : subtreeStart(row), d};
+}
+
+bool Document::gathered(const std::vector<int>& blocks) const
+{
+    for (size_t k = 1; k < blocks.size(); ++k) {
+        int next = siblingAbove(blocks[k - 1]);
+        // Un calque filtre ne peut pas venir plus près que les calques écrêtés sur celui du dessous
+        while (next >= 0 && next != blocks[k] && layers_[static_cast<size_t>(blocks[k])].filterLayer && layers_[static_cast<size_t>(next)].clipped)
+            next = siblingAbove(next);
+        if (next != blocks[k]) return false;
+    }
+    return true;
+}
+
 bool Document::stepLayer(int i, int delta)
 {
-    if (i < 0 || i >= layerCount() || delta == 0) return false;
-    const int s = subtreeStart(i), count = i - s + 1, d = depth(i), n = layerCount();
-    if (delta > 0) {
-        if (i + 1 >= n) return false;
-        if (depth(i + 1) < d) { // en haut de son groupe : il en sort, juste au-dessus du groupe
-            const int parent = parentOf(i);
-            return moveSubtree(i, parent - count + 1, d - 1) >= 0;
-        }
-        // Frère du dessus : son sommet est la première entrée de profondeur d au-dessus de i
-        int k = i + 1;
-        while (k < n && depth(k) > d) ++k;
-        return moveSubtree(i, k - count + 1, d) >= 0;
-    }
-    if (s == 0) return false;
-    if (depth(s - 1) < d) { // en bas de son groupe : il en sort, juste sous le groupe et son contenu
-        const int parent = parentOf(i);
-        return moveSubtree(i, subtreeStart(parent), d - 1) >= 0;
-    }
-    return moveSubtree(i, subtreeStart(s - 1), d) >= 0;
+    if (i < 0 || i >= layerCount() || delta == 0 || layers_[static_cast<size_t>(i)].background) return false;
+    const RowSlot slot = oneRowSlot({i}, delta > 0);
+    if (slot.kind != RowSlot::Kind::To) return false;
+    return moveSubtree(i, slot.at > i ? slot.at - (i - subtreeStart(i) + 1) : slot.at, slot.depth) >= 0;
 }
 
 bool Document::moveLayerToEdge(int i, bool top)

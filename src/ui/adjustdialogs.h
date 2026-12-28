@@ -204,6 +204,8 @@ public:
     bool embedded() const { return embedded_; }
     void done(int r) override; // dans le panneau, Entrée et Échap ne ferment pas la boîte
     static void recordAdjustment(const img::Document& doc, int layer); // étape du panneau Actions
+    // La retouche qui vient aura son propre état d'historique (un préréglage, Auto)
+    void startStep();
     void flush(); // inscrit dans l'historique le réglage appliqué, s'il ne l'est pas encore
     // Le réglage que la boîte a mis sur le calque (encodé), pour savoir si le calque l'a toujours
     const std::vector<uint8_t>& applied() const { return applied_; }
@@ -227,6 +229,7 @@ private:
     uint64_t uid_ = 0;
     bool embedded_ = false;
     std::vector<uint8_t> applied_, committed_;
+    std::optional<uint64_t> step_; // l'état d'historique de la dernière retouche : la suivante s'y ajoute
     QString label_;
     QTimer* commitTimer_ = nullptr;
     std::optional<img::Adjustment> initial_;

@@ -1250,7 +1250,8 @@ private slots:
         emit paras->list()->itemClicked(paras->list()->item(1));
         QVERIFY(s->doc().layer(a).text->align != img::TextContent::Align::Center);
         s->undo();
-        s->undo();
+        // Créé sans étape, il se retire de même (PhotoCraft #31560)
+        QVERIFY(s->editTextStyleList([](img::Document& doc) { return img::deleteTextStyle(doc, true, "Style de paragraphe 1"); }));
         s->setActiveLayer(b);
         QVERIFY(w.currentCanvas()->editTextLayer(b));
         QApplication::processEvents();
@@ -1640,6 +1641,62 @@ private slots:
             paras->clearOverride();
             QCOMPARE(label(), QStringLiteral("Effacer le remplacement"));
 
+            // Nouveau, Dupliquer et Renommer changent la liste sans étape (PhotoCraft #31560)
+            const int kept = s->history().index();
+            const auto names = [&] {
+                QStringList out;
+                for (const img::TextStyle& x : s->doc().textStyles.paragraph) out << QString::fromStdString(x.name);
+                return out;
+            };
+            const qsizetype had = names().size();
+            paras->createStyle();
+            const auto rename = [](TextStylesPanel* p, const QString& to) {
+                auto* field = p->options()->findChild<QLineEdit*>(QStringLiteral("styleName"));
+                field->setText(to);
+                emit field->editingFinished();
+            };
+            rename(paras, QStringLiteral("Titre"));
+            paras->closeOptions();
+            QCOMPARE(names().size(), had + 1);
+            QVERIFY(names().contains(QStringLiteral("Titre")));
+            const auto choose = [&](const QString& name) {
+                for (int k = 0; k < paras->list()->count(); ++k)
+                    if (paras->list()->item(k)->text() == name) paras->list()->setCurrentRow(k, QItemSelectionModel::ClearAndSelect);
+            };
+            choose(QStringLiteral("Titre"));
+            QMenu menu;
+            paras->fillMenu(menu);
+            for (QAction* x : menu.actions())
+                if (x->text() == QStringLiteral("Dupliquer le style")) x->trigger();
+            QCOMPARE(names().size(), had + 2);
+            QCOMPARE(s->history().index(), kept);
+            // Supprimer un style utilisé fait une étape, qu'Annuler défait sans rendre le style
+            paras->applyStyle("Titre", true);
+            const int applied = s->history().index();
+            choose(QStringLiteral("Titre"));
+            paras->findChild<QToolButton*>(QStringLiteral("styleDelete"))->click();
+            QVERIFY(!names().contains(QStringLiteral("Titre")));
+            QCOMPARE(s->history().index(), applied + 1);
+            QCOMPARE(label(), QStringLiteral("Appliquer le style de paragraphe nommé"));
+            s->undo();
+            QCOMPARE(s->history().index(), applied);
+            QVERIFY(!names().contains(QStringLiteral("Titre")));
+            // Un nom de style de caractère vide ou déjà pris est refusé avec un message (PhotoCraft #28056)
+            s->setActiveLayer(0);
+            chars->createStyle();
+            const QString first = QString::fromStdString(s->doc().textStyles.character.back().name);
+            chars->createStyle();
+            const std::string second = s->doc().textStyles.character.back().name;
+            for (const QString& name : {QString(), first}) {
+                QString why;
+                QTimer::singleShot(0, &w, [&] {
+                    if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) why = box->text(), box->accept();
+                });
+                rename(chars, name);
+                QVERIFY(name.isEmpty() ? !why.isEmpty() : why.contains(first));
+                QCOMPARE(s->doc().textStyles.character.back().name, second);
+            }
+            chars->closeOptions();
         }
 
         if (part == 3) {

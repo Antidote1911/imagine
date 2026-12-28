@@ -712,10 +712,14 @@ void MainWindow::updateActions()
         bool anyLinked = false;
         if (s)
             for (const img::Layer& l : s->doc().layers()) anyLinked = anyLinked || (l.smart && l.smart->linked());
-        commands_[QStringLiteral("layer.smartObjects.convertToSmartObject")]->setEnabled(active);
+        // « Tout verrouiller » sur un calque à convertir, ou sur une instance du même contenu, les grise (PhotoCraft #26177)
+        const auto locked = [](const img::Layer& l) { return (l.allLocks() & img::LockAll) != 0; };
+        const bool convertible = active && std::ranges::none_of(s->doc().selectedLayers(), [&](int i) { return locked(s->doc().layer(i)); });
+        const bool replaceable = !sm || std::ranges::none_of(s->doc().layers(), [&](const img::Layer& l) { return l.smart && l.smart->contentsId == sm->contentsId && locked(l); });
+        commands_[QStringLiteral("layer.smartObjects.convertToSmartObject")]->setEnabled(convertible);
         // Convertir en maquette : un fond, une carte de profondeur masquée facultative et l'illustration, voisins (PhotoCraft)
         commands_[QStringLiteral("layer.convertToMockup")]->setEnabled(s && img::mockupRefusal(s->doc()).empty());
-        commands_[QStringLiteral("filter.convertForSmartFilters")]->setEnabled(active && !sm);
+        commands_[QStringLiteral("filter.convertForSmartFilters")]->setEnabled(convertible && !sm);
         commands_[QStringLiteral("layer.layerContentOptions")]->setEnabled(active && s->doc().selectedLayers().size() < 2 && ( // PhotoCraft #27155
             active->adjustment || (active->fill && !(active->locks & img::LockAll)) || // PhotoCraft #27154
             (active->filterLayer && active->filterLayer->configurable() && !(active->allLocks() & img::LockAll))));
@@ -740,12 +744,12 @@ void MainWindow::updateActions()
         for (const char* id : {"layer.smartObjects.newSmartObjectViaCopy", "layer.smartObjects.editContents", "layer.smartObjects.resetTransform",
                                "layer.smartObjects.convertToLayers", "layer.smartObjects.rasterize", "layer.rasterize.smartObject"})
             commands_[QLatin1String(id)]->setEnabled(sm);
-        commands_[QStringLiteral("layer.smartObjects.replaceContents")]->setEnabled(sm && s->doc().selectedLayers().size() == 1); // PhotoCraft #31773
+        commands_[QStringLiteral("layer.smartObjects.replaceContents")]->setEnabled(sm && replaceable && s->doc().selectedLayers().size() == 1); // PhotoCraft #31773
         // Un calque de réglage ou de filtre, seul, n'a rien à exporter (PhotoCraft #30550)
         commands_[QStringLiteral("layer.quickExportAsPng")]->setEnabled(
             s && !(active && (active->adjustment || active->filterLayer) && s->doc().selectedLayers().size() == 1));
         commands_[QStringLiteral("layer.smartObjects.relinkToFile")]->setEnabled(s && s->doc().selectedLayers().size() <= 1 && // un seul à rattacher (PhotoCraft #31763)
-            (sm || (active && img::psd::cachedSmartSource(*active) == img::psd::SmartSource::Linked)));
+            replaceable && (sm || (active && !locked(*active) && img::psd::cachedSmartSource(*active) == img::psd::SmartSource::Linked)));
         for (const char* id : {"layer.smartObjects.revealInFinder", "layer.smartObjects.updateModifiedContent"})
             commands_[QLatin1String(id)]->setEnabled(linked);
         commands_[QStringLiteral("layer.smartObjects.exportContents")]->setEnabled(sm && !sm->linked() && s->doc().selectedLayers().size() == 1);

@@ -111,8 +111,20 @@ void AdjustDialog::flush()
     // Le calque doit avoir encore le réglage de la boîte (pas un état rendu par Annuler)
     if (img::encodeAdjustment(*guard_->doc().layer(i).adjustment) != applied_) return;
     committed_ = applied_;
-    guard_->commit(label_);
+    // Les retouches successives d'un calque ne font qu'un état, tant que rien d'autre ne s'est passé (PhotoCraft #25854, #25613)
+    const img::History& h = guard_->history();
+    const bool joined = step_ && !h.canRedo() && !guard_->undoOrRedoLast() && h.stateId(h.index()) == *step_;
+    if (joined) guard_->amendLast();
+    else guard_->commit(label_);
+    if (guard_) step_ = h.stateId(h.index());
     recordAdjustment(guard_->doc(), i);
+}
+
+void AdjustDialog::startStep()
+{
+    if (!embedded_) return;
+    flush();
+    step_.reset();
 }
 
 // L'étape « Modifier le calque de réglage », sur ce calque même s'il n'est plus l'actif ; des retouches qui se suivent n'en font
@@ -707,6 +719,10 @@ bool AdjustDialog::run(const QString& label, bool layerCopy)
     if (embedded_) {
         // Le calque garde son réglage ; la boîte reste dans le panneau
         applied_ = committed_ = initial_ ? img::encodeAdjustment(*initial_) : std::vector<uint8_t>{};
+        // Un préréglage a son propre état, sauf en Noir et blanc et dans Filtre photo (PhotoCraft)
+        for (QComboBox* names : findChildren<QComboBox*>())
+            if (names->objectName().endsWith(QLatin1String("Preset")) && names->objectName() != QLatin1String("bwPreset"))
+                connect(names, &QComboBox::activated, this, &AdjustDialog::startStep);
         return false;
     }
     if (layer_ >= 0) {
@@ -2044,6 +2060,7 @@ bool runCurves(QWidget* parent, Session* session)
     auto* optionsButton = new QPushButton(QObject::tr("Options…"));
     optionsButton->setObjectName(QStringLiteral("curvesAutoOptions"));
     dlg.buttons()->insertWidget(dlg.buttons()->count() - 2, optionsButton);
+    QObject::connect(autoButton, &QPushButton::clicked, &dlg, &AdjustDialog::startStep);
     QObject::connect(autoButton, &QPushButton::clicked, &dlg, [=, &dlg] {
         if (QApplication::keyboardModifiers().testFlag(Qt::AltModifier)) optionsButton->click();
         else applyAuto(autoOptionsFor(dlg, session));

@@ -672,6 +672,15 @@ private slots:
         const auto on = [&](const char* id) { return w.command(QLatin1String(id))->isEnabled(); };
         const int object = s->doc().active();
         QTRY_VERIFY(on("layer.smartObjects.replaceContents") && on("layer.quickExportAsPng"));
+        // « Tout verrouiller », sur lui ou sur une copie du même contenu (PhotoCraft #26177)
+        QVERIFY(on("layer.smartObjects.convertToSmartObject") && on("layer.smartObjects.relinkToFile"));
+        s->doc().layer(object).locks = img::LockAll;
+        emit s->layersChanged();
+        QTRY_VERIFY(!on("layer.smartObjects.replaceContents"));
+        QVERIFY(!on("layer.smartObjects.convertToSmartObject") && !on("layer.smartObjects.relinkToFile"));
+        s->doc().layer(object).locks = 0;
+        emit s->layersChanged();
+        QTRY_VERIFY(on("layer.smartObjects.replaceContents"));
         QCOMPARE(w.command(QStringLiteral("layer.rasterize.layer"))->text(), QStringLiteral("Calque"));
         s->selectAllLayers();
         QTRY_VERIFY(!on("layer.smartObjects.replaceContents"));

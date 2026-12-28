@@ -4783,9 +4783,10 @@ bool Session::distributeLayers(int kind, QString* message)
         if (message) *message = QString::fromStdString(r.error);
         return false;
     }
-    if (!r.moved) return false;
-    emit pixelsChanged(docRect());
-    emit layersChanged();
+    if (r.moved) {
+        emit pixelsChanged(docRect());
+        emit layersChanged();
+    }
     static const char* labels[8] = {QT_TR_NOOP("Répartir les bords supérieurs"), QT_TR_NOOP("Répartir les centres verticaux"),
                                     QT_TR_NOOP("Répartir les bords inférieurs"), QT_TR_NOOP("Répartir les bords gauches"),
                                     QT_TR_NOOP("Répartir les centres horizontaux"), QT_TR_NOOP("Répartir les bords droits"),

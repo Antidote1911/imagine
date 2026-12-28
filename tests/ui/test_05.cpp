@@ -8183,6 +8183,10 @@ private slots:
         QVERIFY(s->canDistribute());
         QVERIFY(s->distributeLayers(4));
         QCOMPARE(QString::fromStdString(s->history().label(s->history().index())), QStringLiteral("Répartir les centres horizontaux"));
+        // Déjà répartis : une étape quand même (PhotoCraft #30488)
+        const int spread = s->history().index();
+        QVERIFY(s->distributeLayers(4));
+        QCOMPARE(s->history().index(), spread + 1);
         // Plusieurs calques : les valeurs du plus haut, quel que soit le dernier cliqué
         s->doc().layer(1).opacity = 51;
         s->doc().layer(3).opacity = 204;
