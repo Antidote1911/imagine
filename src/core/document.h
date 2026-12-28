@@ -167,6 +167,10 @@ public:
     // règle (History::updateRuler), et Annuler n'en rend une autre qu'en changeant de repère
     uint64_t rulerFrame = 0;
     void newRulerFrame();
+    // Point zéro des règles, en pixels du document : les règles, la grille et les positions du panneau Informations comptent
+    // depuis lui. Gardé dans le fichier, hors de l'historique (PhotoCraft #2955, #19589)
+    static constexpr double kMaxRulerZero = 1e7;
+    std::array<double, 2> rulerZero{0, 0};
     // « Options d'affichage du masque de fusion » : couleur et opacité (%) de cette surimpression, une seule pour tous
     // les masques du document (règle de PhotoCraft ; gardées dans le fichier, hors de l'historique)
     std::array<uint8_t, 3> maskOverlayColor{255, 0, 0};

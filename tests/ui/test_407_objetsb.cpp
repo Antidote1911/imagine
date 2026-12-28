@@ -80,6 +80,88 @@ private slots:
         QCOMPARE(at, (std::vector<double>{170, 230}));
     }
 
+    // Le coin des règles : tirer le point zéro, le remettre ; règles, grille et panneau Informations en partent (PhotoCraft
+    // #2955, #5728, #19589, #19590)
+    void rulerZeroPoint()
+    {
+        MainWindow w;
+        QVERIFY(shown(w));
+        const auto unit = qScopeGuard([&w] { w.setRulerUnit(0); });
+        w.setRulerUnit(0);
+        CanvasWidget* c = w.newDocument(600, 400, true);
+        Session* s = c->session();
+        auto extras = c->extras();
+        extras.rulers = true;
+        extras.snap = false;
+        c->setExtras(extras);
+        w.setTool(Tool::Move);
+        c->zoomTo(1, QPointF());
+        const auto at = [&](QEvent::Type type, QPointF p, Qt::KeyboardModifiers mods = Qt::NoModifier) {
+            QMouseEvent e(type, p, c->mapToGlobal(p), type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton, type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton, mods);
+            QApplication::sendEvent(c, &e);
+        };
+        const QPointF corner(6, 6);
+        using Zero = std::array<double, 2>;
+        const int states = s->history().count();
+        at(QEvent::MouseButtonPress, corner);
+        at(QEvent::MouseMove, c->fromDoc({123, 77}));
+        QCOMPARE(c->cursor().shape(), Qt::CrossCursor);
+        QCOMPARE(s->doc().rulerZero, (Zero{0, 0})); // un aperçu jusqu'au relâchement
+        at(QEvent::MouseButtonRelease, c->fromDoc({123, 77}));
+        QVERIFY(std::abs(s->doc().rulerZero[0] - 123) < 0.01 && std::abs(s->doc().rulerZero[1] - 77) < 0.01);
+        QCOMPARE(s->history().count(), states);
+        QVERIFY(s->isModified());
+        // Échap abandonne ; ramené sur le coin, rien ne bouge
+        at(QEvent::MouseButtonPress, corner);
+        at(QEvent::MouseMove, c->fromDoc({200, 200}));
+        QTest::keyClick(c, Qt::Key_Escape);
+        at(QEvent::MouseButtonRelease, c->fromDoc({200, 200}));
+        at(QEvent::MouseButtonPress, corner);
+        at(QEvent::MouseMove, c->fromDoc({200, 200}));
+        at(QEvent::MouseMove, corner);
+        at(QEvent::MouseButtonRelease, corner);
+        QVERIFY(std::abs(s->doc().rulerZero[0] - 123) < 0.01);
+        // Maj : les graduations comptées depuis lui, pour un repère comme pour le point zéro
+        s->setRulerZero({123, 77});
+        at(QEvent::MouseButtonPress, {6, 200});
+        at(QEvent::MouseMove, c->fromDoc({150, 200}), Qt::ShiftModifier);
+        auto* x = w.findChild<InfoPanel*>()->findChild<QLabel*>(QStringLiteral("infoX"));
+        auto* y = w.findChild<InfoPanel*>()->findChild<QLabel*>(QStringLiteral("infoY"));
+        QVERIFY(x && y);
+        const double guide = c->draggedGuide()->position;
+        QVERIFY(guide != 150 && std::abs(std::remainder(guide - 123, 5)) < 1e-6);
+        QTRY_COMPARE(x->text(), QString::number(std::llround(guide - 123)));
+        QVERIFY(!y->text().contains(QRegularExpression(QStringLiteral("[0-9]"))));
+        at(QEvent::MouseButtonRelease, c->fromDoc({150, 200}), Qt::ShiftModifier);
+        QCOMPARE(s->doc().guides.back().position, guide);
+        QTest::qWait(40);
+        at(QEvent::MouseMove, c->fromDoc({173.5, 87.5}));
+        QTRY_COMPARE(x->text(), QStringLiteral("50"));
+        QCOMPARE(y->text(), QStringLiteral("10"));
+        // Hors de l'historique : une annulation le laisse
+        s->undo();
+        QCOMPARE(s->doc().rulerZero, (Zero{123, 77}));
+        // Le magnétisme de la grille le suit
+        extras.snap = extras.grid = extras.snapGrid = true;
+        c->setExtras(extras);
+        const double step = extras.prefs.gridPixels(600, s->doc().resolution) / std::max(1, extras.prefs.subdivisions);
+        at(QEvent::MouseButtonPress, {6, 200});
+        at(QEvent::MouseMove, c->fromDoc({124 + step, 200}));
+        QVERIFY(std::abs(c->draggedGuide()->position - 123 - step) < 1e-6);
+        at(QEvent::MouseButtonRelease, {6, 200}); // rendu à la règle
+        // Un clic droit sur le coin n'ouvre rien ; sur une règle, le menu des unités
+        QSignalSpy menu(c, &CanvasWidget::rulerMenuRequested);
+        c->disconnect(&w);
+        for (const QPoint p : {QPoint(6, 6), QPoint(200, 6)}) {
+            QContextMenuEvent e(QContextMenuEvent::Mouse, p, c->mapToGlobal(p));
+            QApplication::sendEvent(c, &e);
+        }
+        QCOMPARE(menu.count(), 1);
+        // Double-clic sur le coin
+        at(QEvent::MouseButtonDblClick, corner);
+        QCOMPARE(s->doc().rulerZero, (Zero{0, 0}));
+    }
+
     // La molette hors de l'image garde l'image en vue (PhotoCraft #3720)
     void wheelZoomOverThePasteboard()
     {

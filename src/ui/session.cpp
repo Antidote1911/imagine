@@ -938,6 +938,16 @@ void Session::setRuler(const std::optional<img::Document::RulerLine>& r)
     setModified(true);
 }
 
+void Session::setRulerZero(QPointF at)
+{
+    const auto coordinate = [](double v) { return std::isfinite(v) ? std::clamp(std::round(v * 1000) / 1000, -img::Document::kMaxRulerZero, img::Document::kMaxRulerZero) : 0.0; };
+    const std::array<double, 2> zero{coordinate(at.x()), coordinate(at.y())};
+    if (zero == doc_.rulerZero) return;
+    doc_.rulerZero = zero;
+    setModified(true);
+    emit guidesChanged();
+}
+
 void Session::setSamplerMode(int index, int mode)
 {
     if (index < 0 || index >= static_cast<int>(samplers_.size()) || samplerModes_[static_cast<size_t>(index)] == mode) return;

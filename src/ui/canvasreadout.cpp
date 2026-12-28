@@ -163,7 +163,7 @@ CanvasWidget::ReadoutRows CanvasWidget::readoutRows() const
         const auto& guides = session_->doc().guides;
         const double v = guideDrag_ >= 0 && guideDrag_ < static_cast<int>(guides.size()) ? guides[static_cast<size_t>(guideDrag_)].position : guidePosition(guideAt_, mods_);
         if (guideDrag_ >= 0 && !guideMoved_) return {};
-        return {{vertical ? QStringLiteral("X :") : QStringLiteral("Y :"), rulerLength(v, !vertical, 1)}};
+        return {{vertical ? QStringLiteral("X :") : QStringLiteral("Y :"), rulerLength(v - session_->doc().rulerZero[vertical ? 0 : 1], !vertical, 1)}}; // depuis le point zéro des règles
     }
     case Drag::Crop: {
         if (cropPart_ == CropLine) {

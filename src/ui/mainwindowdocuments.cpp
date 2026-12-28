@@ -758,7 +758,7 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
         if (canvas == currentCanvas()) optionsBar_->showCount(&canvas->session()->doc()), updateShowAllNone();
     });
     connect(canvas->session(), &Session::guidesChanged, canvas, [this, canvas] {
-        if (canvas == currentCanvas()) updateShowAllNone();
+        if (canvas == currentCanvas()) updateShowAllNone(), updateInfo(); // le point zéro des règles aussi
     });
     connect(canvas, &CanvasWidget::hoverChanged, this, [this, canvas](std::optional<QPointF> at) {
         if (canvas == currentCanvas()) updateInfoPointer(at);
@@ -1659,6 +1659,7 @@ void MainWindow::updateInfoPointer(std::optional<QPointF> docPos)
     if (s && docPos) {
         const QPoint px(static_cast<int>(std::floor(docPos->x())), static_cast<int>(std::floor(docPos->y())));
         sample.position = *docPos;
+        if (const auto g = held->draggedGuide()) sample.guide = {g->vertical, g->position};
         if (!sampling) {
             sample.color = s->sampleValues(px, tools_.eyedropperSize);
             sample.mask = s->quickMaskValue(px);
@@ -1749,7 +1750,7 @@ void MainWindow::updateInfo()
         updateInfoStatus();
         return;
     }
-    infoPanel_->setUnit(prefs_.rulerUnit, QSizeF(s->doc().width(), s->doc().height()), s->doc().resolution);
+    infoPanel_->setUnit(prefs_.rulerUnit, QSizeF(s->doc().width(), s->doc().height()), s->doc().resolution, QPointF(s->doc().rulerZero[0], s->doc().rulerZero[1]));
     updateInfoSize();
     infoPanel_->setDocumentSizes(s->documentSizes());
     infoPanel_->setDocumentColor(&s->doc().color);

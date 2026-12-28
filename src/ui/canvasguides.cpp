@@ -147,7 +147,8 @@ RulerTicks CanvasWidget::shownTicks(bool top) const
     const int unit = extras_.prefs.rulerUnit;
     const double px = Preferences::unitPixels(unit, top ? doc.width() : doc.height(), doc.resolution);
     if (top) return rulerTicks(unit, zoom_ * px);
-    const double far = std::max({double(doc.height()), std::abs(toDoc(QPointF(0, 0)).y()), std::abs(toDoc(QPointF(0, height())).y())});
+    const double zero = doc.rulerZero[1];
+    const double far = std::max({std::abs(zero), std::abs(doc.height() - zero), std::abs(toDoc(QPointF(0, 0)).y() - zero), std::abs(toDoc(QPointF(0, height())).y() - zero)});
     return rulerTicks(unit, zoom_ * px, static_cast<int>(std::floor(std::log10(std::max(far / px, 1.)))) + 1);
 }
 
@@ -219,7 +220,12 @@ bool CanvasWidget::guidePress(QPointF pos, Qt::KeyboardModifiers mods)
         update();
         return true;
     }
-    if (rulerAt(pos)) return true;
+    if (rulerAt(pos)) { // leur coin : on en tire le point zéro (PhotoCraft #2955)
+        guideAt_ = QPointF(session_->doc().rulerZero[0], session_->doc().rulerZero[1]);
+        drag_ = Drag::RulerZero;
+        updateCursorShape();
+        return true;
+    }
     // Un repère existant : avec l'outil Déplacement, ou Ctrl avec un outil dont Ctrl est ce Déplacement
     if (!grabsGuides(mods) || extras_.lockGuides) return false;
     const int hit = guideAt(pos);
@@ -261,20 +267,40 @@ bool CanvasWidget::guideVerticalNow() const
     return guideVertical_ != guideFlip_;
 }
 
+// La graduation la plus proche, comptée depuis le point zéro des règles
+double CanvasWidget::onRulerTick(double v, bool vertical) const
+{
+    const img::Document& doc = session_->doc();
+    const double px = Preferences::unitPixels(extras_.prefs.rulerUnit, vertical ? doc.width() : doc.height(), doc.resolution);
+    const RulerTicks ticks = shownTicks(vertical);
+    const double step = ticks.step / ticks.parts * px, zero = doc.rulerZero[vertical ? 0 : 1];
+    return zero + std::round((v - zero) / step) * step;
+}
+
+// Maj : aux graduations, sinon ce qui aimante un repère (craft-libs Rulers::landing)
+QPointF CanvasWidget::rulerZeroAt(QPointF pos, Qt::KeyboardModifiers mods) const
+{
+    const QPointF at = toDoc(pos);
+    if (mods & Qt::ShiftModifier) return {onRulerTick(at.x(), true), onRulerTick(at.y(), false)};
+    if (mods & Qt::ControlModifier) return at;
+    return {snapValue(at.x(), true, SnapAll).value_or(at.x()), snapValue(at.y(), false, SnapAll).value_or(at.y())};
+}
+
+std::optional<img::Guide> CanvasWidget::draggedGuide() const
+{
+    if (drag_ != Drag::Guide) return std::nullopt;
+    const auto& guides = session_->doc().guides;
+    if (guideDrag_ >= 0) return guideMoved_ && guideDrag_ < static_cast<int>(guides.size()) ? std::optional(guides[static_cast<size_t>(guideDrag_)]) : std::nullopt;
+    return img::Guide{.vertical = guideVerticalNow(), .position = guidePosition(guideAt_, mods_)};
+}
+
 double CanvasWidget::guidePosition(QPointF docPos, Qt::KeyboardModifiers mods) const
 {
     // Le repère suit le pointeur au pixel près ; Maj l'aimante aux graduations de la règle, et le magnétisme aux
     // calques, à la grille et aux bords
     const bool vertical = guideVerticalNow();
     double v = vertical ? docPos.x() : docPos.y();
-    if (mods & Qt::ShiftModifier) {
-        const int unit = extras_.prefs.rulerUnit;
-        const img::Document& doc = session_->doc();
-        const double px = Preferences::unitPixels(unit, vertical ? doc.width() : doc.height(), doc.resolution);
-        const RulerTicks ticks = shownTicks(vertical);
-        const double step = ticks.step / ticks.parts * px;
-        return std::round(v / step) * step;
-    }
+    if (mods & Qt::ShiftModifier) return onRulerTick(v, vertical);
     v = std::round(v);
     if (const auto s = snapValue(v, vertical, SnapAll & ~SnapGuides)) v = *s;
     return v;
@@ -479,7 +505,8 @@ std::optional<double> CanvasWidget::snapValue(double v, bool vertical, int kinds
                     consider(g.position);
     if ((kinds & SnapGrid) && extras_.snapGrid && extras_.grid) {
         const double step = extras_.prefs.gridPixels(extent, session_->doc().resolution) / std::max(1, extras_.prefs.subdivisions);
-        consider(std::round(v / step) * step);
+        const double zero = doc.rulerZero[vertical ? 0 : 1]; // la grille part du point zéro des règles
+        consider(zero + std::round((v - zero) / step) * step);
     }
     if (kinds & (SnapBounds | SnapCenter) && extras_.snapBounds) {
         consider(extent / 2);
@@ -1367,8 +1394,9 @@ void CanvasWidget::paintGrid(QPainter& p, const QRect& exposed)
         const double step = extras_.prefs.gridPixels(len, doc.resolution) / sub;
         if (step * sub * zoom_ < 6) continue; // trop serré pour être lisible
         const bool fine = step * zoom_ >= 6;
-        for (int k = 0; k * step < len; ++k)
-            if (fine || k % sub == 0) at[axis].emplace_back(cell(axis == 0 ? zero.x() : zero.y(), k * step * zoom_), k % sub == 0);
+        const double from = doc.rulerZero[static_cast<size_t>(axis)]; // elle part du point zéro des règles
+        for (int k = static_cast<int>(std::ceil(-from / step - 1e-9)); from + k * step < len; ++k)
+            if (fine || k % sub == 0) at[axis].emplace_back(cell(axis == 0 ? zero.x() : zero.y(), (from + k * step) * zoom_), k % sub == 0);
     }
     if (style == 2) {
         for (const auto& [x, mx] : at[0])
@@ -1396,7 +1424,7 @@ void CanvasWidget::paintGrid(QPainter& p, const QRect& exposed)
                     if (isMajor == major) line(axis, pixel, major ? extras_.prefs.gridColor : minor, !major || style == 1);
         if (factory && style == 0)
             for (const int axis : {0, 1})
-                if (!at[axis].empty()) line(axis, at[axis].front().first, QColor(86, 86, 86), false);
+                if (!at[axis].empty() && at[axis].front().first == static_cast<int>(std::lround(axis == 0 ? zero.x() : zero.y()))) line(axis, at[axis].front().first, QColor(86, 86, 86), false);
     }
     p.restore();
 }
@@ -1405,7 +1433,7 @@ void CanvasWidget::paintGuides(QPainter& p)
 {
     const auto& guides = session_->doc().guides;
     const bool dragging = drag_ == Drag::Guide;
-    if ((!extras_.guides || guides.empty()) && !dragging) return;
+    if ((!extras_.guides || guides.empty()) && !dragging && drag_ != Drag::RulerZero) return;
     p.save();
     p.setRenderHint(QPainter::Antialiasing, false);
     const auto line = [&](bool vertical, double position, QColor color, bool dashed, std::optional<Reach> span) {
@@ -1426,6 +1454,11 @@ void CanvasWidget::paintGuides(QPainter& p)
             // Repère choisi : plus sombre, comme dans Photoshop
             if (std::find(selectedGuides_.begin(), selectedGuides_.end(), static_cast<int>(i)) != selectedGuides_.end()) c = c.darker(170);
             line(g.vertical, g.position, c, place->dashed, place->span);
+        }
+    if (drag_ == Drag::RulerZero) // les fils croisés du point zéro, lisibles sur tout fond
+        for (const bool vertical : {true, false}) {
+            line(vertical, vertical ? guideAt_.x() : guideAt_.y(), Qt::white, false, std::nullopt);
+            line(vertical, vertical ? guideAt_.x() : guideAt_.y(), Qt::black, true, std::nullopt);
         }
     if (dragging && guideDrag_ < 0) line(guideVerticalNow(), guidePosition(guideAt_, mods_), extras_.prefs.guideColor, extras_.prefs.guideStyle == 1, std::nullopt);
     p.restore();
@@ -1451,8 +1484,9 @@ void CanvasWidget::paintRulers(QPainter& p)
         const auto [step, parts] = shownTicks(top);
         const double minor = step / parts;
         const int decimals = rulerDecimals(step, unit == 0);
-        for (double k = std::floor(lo / px / minor); k * minor * px <= hi; ++k) {
-            const double v = k * minor * px;
+        const double zero = session_->doc().rulerZero[top ? 0 : 1];
+        for (double k = std::floor((lo - zero) / px / minor); zero + k * minor * px <= hi; ++k) {
+            const double v = zero + k * minor * px;
             const bool major = std::fmod(std::abs(k), parts) < 0.5, half = std::fmod(std::abs(k), parts / 2) < 0.5;
             const double s = top ? fromDoc(QPointF(v, 0)).x() : fromDoc(QPointF(0, v)).y();
             const int len = major ? kRuler : half ? 6 : 3;
@@ -1476,6 +1510,9 @@ void CanvasWidget::paintRulers(QPainter& p)
         p.drawLine(QPointF(0, lastPos_.y()), QPointF(kRuler, lastPos_.y()));
     }
     p.fillRect(QRect(0, 0, kRuler, kRuler), bg.darker(120));
+    p.setPen(fg); // un « + » marque le point zéro que l'on tire de là
+    p.drawLine(kRuler / 2 - 4, kRuler / 2 - 1, kRuler / 2 + 2, kRuler / 2 - 1);
+    p.drawLine(kRuler / 2 - 1, kRuler / 2 - 4, kRuler / 2 - 1, kRuler / 2 + 2);
     p.setPen(QColor(30, 30, 30));
     p.drawLine(0, kRuler - 1, width(), kRuler - 1);
     p.drawLine(kRuler - 1, 0, kRuler - 1, height());

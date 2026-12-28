@@ -178,6 +178,7 @@ public:
     const std::vector<int>& samplerModes() const { return samplerModes_; }
     void setSamplerMode(int index, int mode);
     // Ligne de l'outil Règle, gardée dans le document (pas un état d'historique)
+    void setRulerZero(QPointF at); // le point zéro des règles, hors de l'historique (PhotoCraft #19589)
     void setRuler(const std::optional<img::Document::RulerLine>& r);
     void mapSamplers(const std::function<QPoint(QPoint)>& f); // géométrie : les points suivent l'image
 private:

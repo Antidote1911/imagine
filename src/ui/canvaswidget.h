@@ -141,6 +141,7 @@ public:
 
     void zoomBy(double factor);
     void zoomTo(double zoom, QPointF anchor); // anchor : point de la vue qui reste fixe
+    std::optional<img::Guide> draggedGuide() const; // le repère que l'on tire, à sa place du moment
     // Paliers de zoom de Photoshop (clic de l'outil Zoom, Zoom avant et arrière, panneau Navigation)
     static double nextZoomStop(double zoom, bool in);
     double minZoom() const; // le plus petit zoom de ce document
@@ -701,7 +702,7 @@ protected:
     void leaveEvent(QEvent*) override;
 
 private:
-    enum class Drag { None, RedEye, Pan, Zoom, Paint, Pick, Marquee, Lasso, MoveLayer, MoveSelected, MoveOutline, Gradient, Crop, Perspective, PathEdit, Freeform, Transform, Ruler, Patch, Rotate, Sampler, Quick, Count, Note, SelectBrush, Shape, TextBox, TextSelect, ObjectSelect, Slice, Guide, AdjustObject, FrameEdit, BoardMove, Artboard, TextFrame, Puppet, PerspectiveWarp, BrushResize, ColorHud, PathMarquee, LayerMarquee, BackgroundMove, EditBox, LiveGradient, ContentMoveBox, ShapeBox, TextPath, MoveControl, PathClick, Bucket };
+    enum class Drag { None, RedEye, Pan, Zoom, Paint, Pick, Marquee, Lasso, MoveLayer, MoveSelected, MoveOutline, Gradient, Crop, Perspective, PathEdit, Freeform, Transform, Ruler, Patch, Rotate, Sampler, Quick, Count, Note, SelectBrush, Shape, TextBox, TextSelect, ObjectSelect, Slice, Guide, AdjustObject, FrameEdit, BoardMove, Artboard, TextFrame, Puppet, PerspectiveWarp, BrushResize, ColorHud, PathMarquee, LayerMarquee, BackgroundMove, EditBox, LiveGradient, ContentMoveBox, ShapeBox, TextPath, MoveControl, PathClick, Bucket, RulerZero };
     // Règles, repères, grille et magnétisme (canvasguides.cpp)
     enum SnapKind { SnapGuides = 1, SnapGrid = 2, SnapLayers = 4, SnapSlices = 8, SnapBounds = 16, SnapSelection = 32, SnapAll = 63,
                     SnapCenter = 64 }; // SnapCenter : le centre du document, sans ses bords (SnapBounds les prend tous)
@@ -920,6 +921,8 @@ private:
     bool guidePress(QPointF pos, Qt::KeyboardModifiers mods);
     void guideMove(QPointF pos, Qt::KeyboardModifiers mods);
     void guideRelease(QPointF pos);
+    QPointF rulerZeroAt(QPointF pos, Qt::KeyboardModifiers mods) const; // où le point zéro des règles tombe, tiré depuis leur coin
+    double onRulerTick(double v, bool vertical) const;
     bool guideVerticalNow() const;
     double guidePosition(QPointF docPos, Qt::KeyboardModifiers mods) const;
     std::optional<double> snapValue(double v, bool vertical, int kinds, const std::vector<Reach>& along = {}) const;

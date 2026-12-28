@@ -29503,6 +29503,14 @@ static void testGuides()
     Document e(1, 1);
     std::string error;
     CHECK(decodeDocument(file.data(), file.size(), e, error) && e.guides == d.guides);
+    CHECK((e.rulerZero == std::array<double, 2>{0, 0}));
+    // Le point zéro des règles aussi (PhotoCraft #2955) ; une valeur démesurée est ignorée
+    for (const double x : {40.0, 2e7}) {
+        d.rulerZero = {x, -12.5};
+        const std::vector<uint8_t> kept = encodeDocument(d);
+        CHECK(decodeDocument(kept.data(), kept.size(), e, error) && e.rulerZero == (x == 40 ? d.rulerZero : std::array<double, 2>{0, 0}));
+    }
+    d.rulerZero = {0, 0};
     // Disposition : 2 colonnes avec une gouttière de 20 dans 100 px, marges de 10 → repères 10, 40, 60, 90 et
     // les marges haute et basse
     GuideLayout l;

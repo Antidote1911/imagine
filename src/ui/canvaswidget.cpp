@@ -3063,6 +3063,7 @@ void CanvasWidget::updateCursorShape()
     if (compare_ && drag_ == Drag::None && !spaceDown_ && (compareDrag_ || compareLineAt(viewRotation().map(lastPos_)))) setCursor(compare_->view == CompareView::TopBottom ? Qt::SplitVCursor : Qt::SplitHCursor);
     else if (drag_ == Drag::Pan) setCursor(Qt::OpenHandCursor); // la main reste ouverte (PhotoCraft #27168)
     else if (drag_ == Drag::Zoom) zoomCursor(zoomOutGesture_);
+    else if (drag_ == Drag::RulerZero) setCursor(Qt::CrossCursor);
     // Ctrl + Espace : zoom avant ; Alt + Espace (ou Ctrl + Alt + Espace) : zoom arrière, comme dans Photoshop
     else if ((spaceDown_ || tools_->tool == Tool::Hand) && (held & (Qt::ControlModifier | Qt::AltModifier))) zoomCursor(bool(held & Qt::AltModifier));
     else if (spaceDown_ || tools_->tool == Tool::Hand) setCursor(Qt::OpenHandCursor);
@@ -6394,6 +6395,10 @@ void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifie
     case Drag::TextSelect: textMove(pos, mods); break;
     case Drag::Slice: sliceMove(pos); break;
     case Drag::Guide: guideMove(pos, mods); break;
+    case Drag::RulerZero:
+        guideAt_ = rulerZeroAt(pos, mods);
+        update();
+        break;
     case Drag::RedEye:
         objEnd_ = toDoc(pos);
         update();
@@ -6775,6 +6780,7 @@ bool CanvasWidget::scrollsAtEdge() const
     case Drag::Sampler:
     case Drag::Count:
     case Drag::Note:
+    case Drag::RulerZero:
     case Drag::Guide: return false;
     case Drag::Zoom: return zoomGesture_ == ZoomGesture::Marquee && !zoomOutGesture_; // le rectangle de zoom (PhotoCraft #28540)
     case Drag::None: return hover_ && (polygon_ || ((tools_->tool == Tool::Pen || tools_->tool == Tool::CurvaturePen) && tools_->rubberBand && penSub_ >= 0)); // le segment élastique
@@ -6900,6 +6906,13 @@ void CanvasWidget::pointerRelease()
     }
     if (drag_ == Drag::Guide) {
         guideRelease(lastPos_);
+        return;
+    }
+    if (drag_ == Drag::RulerZero) { // ramené sur le coin, le point zéro reste où il était
+        drag_ = Drag::None;
+        if (rulerAt(lastPos_) != 3) session_->setRulerZero(guideAt_);
+        updateCursorShape();
+        update();
         return;
     }
     if (drag_ == Drag::RedEye) {
@@ -10467,8 +10480,8 @@ void CanvasWidget::mousePressEvent(QMouseEvent* e)
 void CanvasWidget::contextMenuEvent(QContextMenuEvent* e)
 {
     if (drag_ != Drag::None || !freeform_.empty() || std::exchange(draftRetracted_, false)) return; // pas pendant un glisser ou un tracé à main levée
-    if (rulerAt(unrotate(QPointF(e->pos())))) {
-        emit rulerMenuRequested(e->globalPos()); // clic droit sur une règle : son unité
+    if (const int r = rulerAt(unrotate(QPointF(e->pos())))) {
+        if (r != 3) emit rulerMenuRequested(e->globalPos()); // clic droit sur une règle : son unité ; rien sur le coin (PhotoCraft #19590)
         e->accept();
         return;
     }
@@ -10528,6 +10541,14 @@ void CanvasWidget::mouseDoubleClickEvent(QMouseEvent* e)
 
 bool CanvasWidget::doubleClick(QPointF pos, Qt::MouseButton button, Qt::KeyboardModifiers mods)
 {
+    // Le coin des règles : le point zéro revient en haut à gauche de l'image (PhotoCraft #2955)
+    if (button == Qt::LeftButton && !spaceDown_ && rulerAt(pos) == 3) {
+        drag_ = Drag::None;
+        session_->setRulerZero({});
+        updateCursorShape();
+        update();
+        return true;
+    }
     // Une règle : ses préférences ; ce qui tient la vue garde le clic, qui pose un repère (PhotoCraft #26002)
     if (const int r = rulerAt(pos); button == Qt::LeftButton && !spaceDown_ && (r == 1 || r == 2) && !text_ && !isTransforming() && !isPuppetWarping() && !isPerspectiveWarping() &&
                                     !camBox_ && !editBox_ && !cropPending() && !pquad_ && pclicks_.empty() && removeWaiting_.empty()) {
@@ -11063,6 +11084,12 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
     if (textPathNudge(e, true)) return;
     if (e->key() == Qt::Key_Escape && drag_ == Drag::Quick) { // le trait est abandonné (PhotoCraft)
         path_.clear();
+        drag_ = Drag::None;
+        updateCursorShape();
+        update();
+        return;
+    }
+    if (e->key() == Qt::Key_Escape && drag_ == Drag::RulerZero) {
         drag_ = Drag::None;
         updateCursorShape();
         update();

@@ -2187,6 +2187,12 @@ void writeDocument(Writer& w, const Document& source, std::span<const uint8_t> t
         w.u8(r.protractor ? 1 : 0);
         w.endChunk(c);
     }
+    // Point zéro des règles (une ancienne version ignore le bloc)
+    if (doc.rulerZero != std::array<double, 2>{0, 0}) {
+        c = w.beginChunk("RZRO");
+        for (const double v : doc.rulerZero) w.f64(v);
+        w.endChunk(c);
+    }
     // Points d'échantillonnage de couleur (comme les PSD de Photoshop)
     if (!doc.samplers.empty()) {
         c = w.beginChunk("SMPL");
@@ -2310,6 +2316,7 @@ bool readDocument(Reader r, Document& doc, std::string& error)
     std::shared_ptr<const Mask> entries;
     MeasurementScale scale;
     std::optional<Document::RulerLine> ruler;
+    std::array<double, 2> rulerZero{0, 0};
     std::array<uint8_t, 3> overlayColor{255, 0, 0}; // options d'affichage du masque de fusion
     std::vector<std::array<int, 3>> samplers;       // échantillonnages de couleur
     uint8_t overlayOpacity = 50;
@@ -3250,6 +3257,9 @@ bool readDocument(Reader r, Document& doc, std::string& error)
             bool fine = c.ok();
             for (double v : {r.x1, r.y1, r.x2, r.y2, r.px, r.py}) fine = fine && std::isfinite(v) && std::abs(v) <= kMaxCoord;
             if (fine) ruler = r; // une ligne illisible est ignorée : ce n'est qu'une mesure
+        } else if (is("RZRO")) {
+            const double x = c.f64(), y = c.f64();
+            if (c.ok() && std::isfinite(x) && std::isfinite(y) && std::max(std::abs(x), std::abs(y)) <= Document::kMaxRulerZero) rulerZero = {x, y};
         } else if (is("MSCL")) {
             MeasurementScale m;
             m.pixelLength = c.f64();
@@ -3433,6 +3443,7 @@ bool readDocument(Reader r, Document& doc, std::string& error)
     if (color.table) doc.color.indices = std::move(entries);
     doc.scale = scale;
     doc.ruler = ruler;
+    doc.rulerZero = rulerZero;
     doc.samplers = std::move(samplers);
     doc.maskOverlayColor = overlayColor;
     doc.maskOverlayOpacity = overlayOpacity;

@@ -25,6 +25,7 @@ public:
     struct Sample {
         std::optional<img::Readout> color; // vide : hors de l'image
         std::optional<QPointF> position;
+        std::optional<std::pair<bool, double>> guide{}; // un repère que l'on tire (vertical, position) : seul son axe se lit (PhotoCraft #5728)
         std::optional<int> entry; // Couleurs indexées : l'entrée de la table des couleurs
         bool quickMask = false;    // mode Masque : la première lecture n'a que le masque, mask (de 0 à 1 ; vide : hors de l'image)
         std::optional<float> mask{};
@@ -46,7 +47,7 @@ public:
     };
     void setMeasure(const std::optional<Measure>& m);
     // Unité des positions et des tailles (celle des règles), pour un document de cette taille et cette résolution
-    void setUnit(int unit, QSizeF document, double dpi);
+    void setUnit(int unit, QSizeF document, double dpi, QPointF zero = {}); // zero : le point zéro des règles, d'où partent X et Y
     // Taille du document aplati et avec ses calques, en octets ; vide sans document
     void setDocumentSizes(std::optional<std::pair<qint64, qint64>> sizes);
     // Mode d'affichage d'une lecture (menu de Photoshop) : couleurs réelles (celles du mode du document), d'épreuve (pas d'épreuve :
@@ -94,9 +95,11 @@ private:
     QLabel* cell(QGridLayout* g, int row, int col, const QString& name);
 
     void fillReadouts();
-    QString lengthText(double px, double extent, bool position) const;
+    QString lengthText(double px, double extent) const;
+    QString positionText(double px, bool across) const;
 
     int unit_ = 0;
+    QPointF zero_;
     QSizeF document_{1, 1};
     double dpi_ = 72;
     QLabel *x_, *yPos_, *w_, *h_, *doc_, *color_, *status_, *colorHint_, *toolHint_;

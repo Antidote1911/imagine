@@ -138,6 +138,8 @@ InfoPanel::InfoPanel(QWidget* parent) : QWidget(parent)
     where->addWidget(units, 0, 0, 2, 1, Qt::AlignTop);
     x_ = cell(where, 0, 1, tr("X :"));
     yPos_ = cell(where, 1, 1, tr("Y :"));
+    x_->setObjectName(QStringLiteral("infoX"));
+    yPos_->setObjectName(QStringLiteral("infoY"));
     w_ = cell(where, 0, 3, tr("L :"));
     h_ = cell(where, 1, 3, tr("H :"));
     where->setColumnStretch(2, 1);
@@ -349,25 +351,36 @@ void InfoPanel::setPointer(const Sample& s)
         fillReadouts();
     }
     if (measured_ && measured_->point) return; // X et Y montrent la règle
-    if (s.position) {
-        x_->setText(lengthText(s.position->x(), document_.width(), true));
-        yPos_->setText(lengthText(s.position->y(), document_.height(), true));
+    if (s.guide) {
+        x_->setText(s.guide->first ? positionText(s.guide->second, true) : kDash);
+        yPos_->setText(s.guide->first ? kDash : positionText(s.guide->second, false));
+    } else if (s.position) {
+        x_->setText(positionText(s.position->x(), true));
+        yPos_->setText(positionText(s.position->y(), false));
     } else {
         x_->setText(kDash);
         yPos_->setText(kDash);
     }
 }
 
-void InfoPanel::setUnit(int unit, QSizeF document, double dpi)
+void InfoPanel::setUnit(int unit, QSizeF document, double dpi, QPointF zero)
 {
+    zero_ = zero;
     unit_ = unit;
     document_ = document;
     dpi_ = dpi;
 }
 
-QString InfoPanel::lengthText(double px, double extent, bool position) const
+// X ou Y, depuis le point zéro des règles (PhotoCraft #2955)
+QString InfoPanel::positionText(double px, bool across) const
 {
-    if (unit_ == 0) return QString::number(position ? static_cast<long long>(std::floor(px)) : std::llround(px));
+    const double zero = across ? zero_.x() : zero_.y();
+    return lengthText((unit_ == 0 ? std::floor(px) : px) - zero, across ? document_.width() : document_.height());
+}
+
+QString InfoPanel::lengthText(double px, double extent) const
+{
+    if (unit_ == 0) return QString::number(std::llround(px));
     const double v = px / Preferences::unitPixels(unit_, extent, dpi_);
     // Positions et tailles : décimales fixes et signe de pourcentage (PhotoCraft #18003)
     return QString::number(v, 'f', Preferences::unitDecimals(unit_)) + (unit_ == 6 ? QStringLiteral("%") : QString());
@@ -397,20 +410,20 @@ void InfoPanel::setMeasure(const std::optional<Measure>& m)
     length2Name_->setVisible(protractor);
     if (protractor) length2_->setText(length(m->lengths[1]));
     if (m->point) {
-        x_->setText(lengthText(m->point->x(), document_.width(), true));
-        yPos_->setText(lengthText(m->point->y(), document_.height(), true));
+        x_->setText(positionText(m->point->x(), true));
+        yPos_->setText(positionText(m->point->y(), false));
     }
     if (m->size) {
-        w_->setText(lengthText(m->size->width(), document_.width(), false));
-        h_->setText(lengthText(m->size->height(), document_.height(), false));
+        w_->setText(lengthText(m->size->width(), document_.width()));
+        h_->setText(lengthText(m->size->height(), document_.height()));
     }
 }
 
 void InfoPanel::setAreaSize(std::optional<QSizeF> size)
 {
     if (measured_ && measured_->size) return; // L et H montrent la règle
-    w_->setText(size ? lengthText(size->width(), document_.width(), false) : kDash);
-    h_->setText(size ? lengthText(size->height(), document_.height(), false) : kDash);
+    w_->setText(size ? lengthText(size->width(), document_.width()) : kDash);
+    h_->setText(size ? lengthText(size->height(), document_.height()) : kDash);
 }
 
 void InfoPanel::setDocumentSizes(std::optional<std::pair<qint64, qint64>> sizes)
