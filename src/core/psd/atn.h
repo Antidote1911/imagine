@@ -32,6 +32,10 @@ bool matches(std::span<const uint8_t> data);
 std::vector<ActionSet> read(std::span<const uint8_t> data, Report& report); // vide : fichier illisible (report.error)
 std::vector<uint8_t> write(const std::vector<ActionSet>& sets, Report& report); // toujours en version 16 ; vide : impossible
 
+// Une étape venue d'un .atn dont les réglages viennent de changer : son évènement (ActionStep::photoshop) avec les nouvelles valeurs,
+// ou vide s'il ne peut pas les tenir
+std::string rewrittenEvent(const ActionStep& s);
+
 // Masque d'écrêtage : la commande d'Imagine bascule, les évènements de Photoshop non
 inline constexpr const char* kClippingOn = "x:clipping=1";
 inline constexpr const char* kClippingOff = "x:clipping=0";

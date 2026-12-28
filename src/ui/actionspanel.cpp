@@ -1607,7 +1607,7 @@ void ActionsPanel::fillMenu(QMenu& menu)
             if (!pending_.values.empty()) {
                 s.values = pending_.values;
                 s.details = pending_.details;
-                s.photoshop.clear(); // l'évènement d'origine ne dit plus ces réglages
+                s.photoshop = img::atn::rewrittenEvent(s); // l'évènement d'origine ne dit plus ces réglages
             }
         }
         playing_ = rerecord_ = false;

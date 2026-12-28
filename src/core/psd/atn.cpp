@@ -2,6 +2,7 @@
 
 #include "../base64.h"
 #include "../fileformat.h"
+#include "../json.h"
 #include "../renderart.h"
 #include "../smartadjustment.h"
 #include "../translate.h"
@@ -1977,24 +1978,34 @@ Mapped perspectiveWarpStep(const Descriptor& d)
 
 // Rendu › Flamme : un script dont le texte des réglages, « ({clé:valeur, …}) », se lit sans s'exécuter (PhotoCraft #30317). Il faut
 // chaque clé une fois, avec une valeur que la boîte connaît ; le chemin du script n'est jamais ouvert. nullopt : non pris en charge
-std::optional<ActionStep> flameStep(const Descriptor& d)
+namespace flame {
+enum Kind { Number, Choice, Flag, Color, Fixed };
+struct Field {
+    std::string_view key;
+    const char* field;
+    Kind kind;
+    double lo = 0, hi = 0;
+};
+constexpr Field fields[] = {
+    {"mFlameType", "flameType", Choice, 0, 5}, {"lines", "flameLines", Number, 1, 100}, {"quality", "flameQuality", Choice, 0, 4}, {"randShape", "flameRandomShapes", Flag},
+    {"arrange", "flameArrangement", Fixed, 1, 1}, {"fLength1", "flameLength", Number, 1, 1000}, {"width", "flameWidth", Number, 1, 1000}, {"interval", "flameInterval", Number, 1, 1000},
+    {"adjustInterval", "flameAdjust", Flag}, {"angle", "flameAngle", Number, -180, 180}, {"shape", "flameShape", Choice, 0, 4}, {"turbulent", "flameTurbulent", Number, 0, 100},
+    {"customFlameColor", "flameCustomColor", Flag}, {"jag", "flameJag", Number, 0, 100}, {"opacity", "flameOpacity", Number, 0, 100}, {"alignment", "flameBottom", Number, 0, 100},
+    {"style", "flameStyle", Choice, 0, 2}, {"randHeight", "flameRandomLength", Flag}, {"flameColor", "flameColor", Color}};
+// L'ordre des types dans Photoshop
+constexpr art::FlameType types[] = {art::FlameType::OneAlongPath,           art::FlameType::MultipleAlongPath,     art::FlameType::MultipleOneDirection,
+                                    art::FlameType::MultiplePathDirections, art::FlameType::MultipleVariousLength, art::FlameType::CandleLight};
+constexpr size_t kMaxEvent = 16384; // au-delà, un évènement récrit n'est pas gardé
+// La place d'une valeur dans le texte des réglages
+struct Place {
+    const Field* field;
+    size_t at, length;
+};
+} // namespace flame
+
+std::optional<ActionStep> flameStep(const Descriptor& d, std::vector<flame::Place>* places = nullptr)
 {
-    enum Kind { Number, Choice, Flag, Color, Fixed };
-    struct Field {
-        std::string_view key;
-        const char* field;
-        Kind kind;
-        double lo = 0, hi = 0;
-    };
-    constexpr Field fields[] = {
-        {"mFlameType", "flameType", Choice, 0, 5}, {"lines", "flameLines", Number, 1, 100}, {"quality", "flameQuality", Choice, 0, 4}, {"randShape", "flameRandomShapes", Flag},
-        {"arrange", "flameArrangement", Fixed, 1, 1}, {"fLength1", "flameLength", Number, 1, 1000}, {"width", "flameWidth", Number, 1, 1000}, {"interval", "flameInterval", Number, 1, 1000},
-        {"adjustInterval", "flameAdjust", Flag}, {"angle", "flameAngle", Number, -180, 180}, {"shape", "flameShape", Choice, 0, 4}, {"turbulent", "flameTurbulent", Number, 0, 100},
-        {"customFlameColor", "flameCustomColor", Flag}, {"jag", "flameJag", Number, 0, 100}, {"opacity", "flameOpacity", Number, 0, 100}, {"alignment", "flameBottom", Number, 0, 100},
-        {"style", "flameStyle", Choice, 0, 2}, {"randHeight", "flameRandomLength", Flag}, {"flameColor", "flameColor", Color}};
-    // L'ordre des types dans Photoshop
-    using enum art::FlameType;
-    constexpr art::FlameType types[] = {OneAlongPath, MultipleAlongPath, MultipleOneDirection, MultiplePathDirections, MultipleVariousLength, CandleLight};
+    using namespace flame;
 
     const Value *use = enumOf(d, "Usng"), *mode = enumOf(d, "Md  "), *opacity = d.get("Opct"), *file = d.get("decoScriptFile"), *script = d.get("decoScriptParameters");
     if (d.items.size() != 5 || !use || use->text != "FlCn" || use->id != "Ptrn" || !mode || mode->text != "BlnM" || mode->id != "normal" || !opacity ||
@@ -2034,6 +2045,7 @@ std::optional<ActionStep> flameStep(const Descriptor& d)
         space();
         if (!eat(':')) return std::nullopt;
         space();
+        const size_t from = at;
         std::string value;
         double v = 0;
         if (f->kind == Flag) {
@@ -2057,6 +2069,7 @@ std::optional<ActionStep> flameStep(const Descriptor& d)
             value = numberText(f->kind == Fixed ? 0 : v); // « arrange » vaut toujours 1 : la première disposition
         }
         state += std::string(",\"") + f->field + "\":" + value;
+        if (places) places->push_back({f, from, at - from});
         space();
         if (n + 1 < std::size(fields) && !eat(',')) return std::nullopt;
     }
@@ -2064,6 +2077,80 @@ std::optional<ActionStep> flameStep(const Descriptor& d)
     space();
     if (!eat(')') || at != text.size()) return std::nullopt;
     return stepOf("filter.render.flame", {"l:" + state + "}"}, true);
+}
+
+// Une valeur de la boîte Flamme, écrite comme Photoshop ; vide : le texte ne peut pas la tenir
+std::string flameText(const flame::Field& f, const json::Value& v)
+{
+    using namespace flame;
+    if (f.kind == Flag) return !v.isBool() ? "" : v.toBool() ? "true" : "false";
+    if (f.kind == Color) {
+        const std::string hex = v.isString() ? v.toString() : std::string();
+        if (hex.size() != 9 || !hex.starts_with("#ff")) return {};
+        std::string out = "[";
+        for (int c = 0; c < 3; ++c) {
+            unsigned level = 0;
+            const char* from = hex.data() + 3 + 2 * c;
+            if (const auto r = std::from_chars(from, from + 2, level, 16); r.ec != std::errc() || r.ptr != from + 2) return {};
+            char b[32]; // 14 décimales, sans les zéros de la fin
+            const auto r = std::to_chars(b, b + sizeof b, level / 255.0, std::chars_format::fixed, 14);
+            std::string part(b, r.ptr);
+            part.erase(part.find_last_not_of('0') + 1);
+            if (part.ends_with('.')) part.pop_back();
+            out += (c ? ", " : "") + part;
+        }
+        return out + "]";
+    }
+    if (!v.isNumber()) return {};
+    double n = v.toNumber();
+    if (f.kind == Fixed) return n == 0 ? "1" : "";
+    if (f.key == "mFlameType") {
+        const auto t = std::ranges::find(types, n, [](art::FlameType x) { return double(static_cast<int>(x)); });
+        if (t == std::end(types)) return {};
+        n = double(t - std::begin(types));
+    }
+    return n < f.lo || n > f.hi || (f.kind == Choice && n != std::floor(n)) ? std::string() : numberText(n);
+}
+
+// Une étape Flamme venue d'un .atn dont les réglages ont changé : son évènement, où seules les valeurs changées sont récrites, le
+// reste du texte gardé (PhotoCraft #30317, steps_flame.rs). Vide : un réglage que Photoshop n'a pas, l'étape s'écrit pour Imagine
+std::string flameEvent(const ActionStep& s)
+{
+    const auto raw = base64Decode(s.photoshop);
+    if (!raw || raw->size() <= 8 || s.values.size() != 1 || !s.values[0].starts_with("l:{")) return {};
+    try {
+        Reader r(*raw);
+        Item it = readItem(r, false);
+        std::vector<flame::Place> places;
+        const auto old = it.descriptor ? flameStep(*it.descriptor, &places) : std::nullopt;
+        const auto now = json::parse(s.values[0].substr(2));
+        const auto was = old ? json::parse(old->values[0].substr(2)) : std::nullopt;
+        if (!was || !now || !now->isObject()) return {};
+        // Un champ de plus (objet dynamique : le tracé, le déplacement) ne passe que vide
+        for (const auto& [key, v] : now->members())
+            if (key != "render" && !was->find(key) && !(key == "path" && v.isArray() && v.items().empty())) return {};
+        Writer before;
+        writeDescriptor(before, *it.descriptor);
+        if (before.out.size() > raw->size() || !std::equal(before.out.rbegin(), before.out.rend(), raw->rbegin())) return {};
+        std::string text = *it.descriptor->text("decoScriptParameters");
+        std::ranges::sort(places, std::ranges::greater{}, &flame::Place::at);
+        for (const flame::Place& p : places) {
+            const json::Value *a = was->find(p.field->field), *b = now->find(p.field->field);
+            if (!a || !b) return {};
+            const std::string value = flameText(*p.field, *b);
+            if (value.empty()) return {};
+            if (value != flameText(*p.field, *a)) text.replace(p.at, p.length, value);
+        }
+        for (auto& [key, v] : it.descriptor->items)
+            if (key == "decoScriptParameters") v.text = text;
+        if (!flameStep(*it.descriptor)) return {};
+        Writer w;
+        w.bytes(std::span<const uint8_t>(*raw).first(raw->size() - before.out.size()));
+        writeDescriptor(w, *it.descriptor);
+        return w.out.size() - (raw->size() - before.out.size()) > flame::kMaxEvent ? std::string() : base64Encode(w.out);
+    } catch (const PsdError&) {
+        return {};
+    }
 }
 
 Mapped map(const Item& it)
@@ -2536,9 +2623,9 @@ Mapped map(const Item& it)
     }
     if (code == "decoRenderFlame") return {flameStep(d)};
     if (auto f = filterCommand(code, d)) {
+        const bool ask = f->dialog && f->values.empty(); // choisi dans le menu sans réglage : sa boîte s'ouvre
         ActionStep s = stepOf(std::move(f->command), std::move(f->values), f->dialog);
-        s.dialog = f->dialog && d.items.empty(); // choisi dans le menu sans réglage : sa boîte s'ouvre
-        if (s.dialog) s.values.clear();
+        s.dialog = ask;
         return {std::move(s)};
     }
     if (auto f = galleryCommand(it.code ? it.event : code, d)) {
@@ -3354,6 +3441,8 @@ constexpr const char* kOpKey = "x:op=";
 constexpr const char* kLayerKey = "x:layer=";
 
 } // namespace
+
+std::string rewrittenEvent(const ActionStep& s) { return s.command == "filter.render.flame" ? flameEvent(s) : std::string(); }
 
 bool matches(std::span<const uint8_t> data)
 {
