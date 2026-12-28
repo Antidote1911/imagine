@@ -1677,10 +1677,20 @@ ContextTaskBar* MainWindow::buildTaskBar(const QString& kind, CanvasWidget* c)
         // Transformation manuelle (PhotoCraft #16756) : les quatre transformations toutes faites, Annuler et Terminé ;
         // pas de menu ⋯ (Fenêtre › Barre des tâches contextuelle la masque)
         auto* b = new CommandTaskBar(QStringLiteral("transformTaskBar"), c);
-        b->addCommand(cmd("edit.transform.rotate90Ccw"), "rotate-ccw", tr("Rotation de 90° antihoraire"));
-        b->addCommand(cmd("edit.transform.rotate90Cw"), "rotate-cw", tr("Rotation de 90° horaire"));
-        b->addCommand(cmd("edit.transform.flipHorizontal"), "flip-horizontal-2", tr("Symétrie axe horizontal"));
-        b->addCommand(cmd("edit.transform.flipVertical"), "flip-vertical-2", tr("Symétrie axe vertical"));
+        for (const auto& [id, icon, tip] : {std::tuple{"edit.transform.rotate90Ccw", "rotate-ccw", tr("Rotation de 90° antihoraire")},
+                                            std::tuple{"edit.transform.rotate90Cw", "rotate-cw", tr("Rotation de 90° horaire")},
+                                            std::tuple{"edit.transform.flipHorizontal", "flip-horizontal-2", tr("Symétrie axe horizontal")},
+                                            std::tuple{"edit.transform.flipVertical", "flip-vertical-2", tr("Symétrie axe vertical")}}) {
+            if (!tools_.transform.contentAware) {
+                b->addCommand(cmd(id), icon, tip);
+                continue;
+            }
+            // L'échelle basée sur le contenu ne tourne ni ne se reflète : boutons grisés (PhotoCraft #30936)
+            QToolButton* button = b->addText({}, QLatin1String(id), icon);
+            button->setToolTip(tip);
+            button->setAccessibleName(tip);
+            button->setEnabled(false);
+        }
         QToolButton* cancel = b->addText(tr("Annuler"), QStringLiteral("transformTaskBarCancel"));
         QToolButton* done = b->addText(tr("Terminé"), QStringLiteral("transformTaskBarDone"));
         connect(cancel, &QToolButton::clicked, this, [this] {
@@ -2197,15 +2207,16 @@ void MainWindow::updateTaskBar()
             kind = QStringLiteral("crop");
             context = QStringLiteral("crop %1 %2").arg(quintptr(s)).arg(c->cropEnds());
         } else if (c->isTransforming()) {
-            // Transformation manuelle dans sa boîte : pas pour la déformation, la sélection transformée, l'échelle basée
-            // sur le contenu, la marionnette ni la perspective. Centrée sous la boîte (PhotoCraft #28378)
-            if (t.active && !t.warp && !t.contentAware && !t.puppet && !t.perspective && !s->transformingOutline() && tools_.tool != Tool::Crop) {
+            // Transformation manuelle ou échelle basée sur le contenu dans sa boîte : pas pour la déformation, la sélection
+            // transformée, la marionnette ni la perspective. Centrée sous la boîte (PhotoCraft #28378, #30936)
+            if (t.active && !t.warp && !t.puppet && !t.perspective && !s->transformingOutline() && tools_.tool != Tool::Crop) {
                 QPolygonF quad;
                 if (t.quad) for (const QPointF& p : *t.quad) quad << p;
                 else for (const QPointF& p : {t.box.topLeft(), t.box.topRight(), t.box.bottomRight(), t.box.bottomLeft()}) quad << t.map(p);
                 anchor = view.map(quad).boundingRect();
                 kind = QStringLiteral("transform");
                 context = QStringLiteral("transform %1 %2 %3").arg(quintptr(s)).arg(t.box.x()).arg(t.box.y());
+                if (t.contentAware) build = QStringLiteral("contentAware"); // d'autres boutons
             }
         } else if (const TransformState* patch = c->contentMoveBox()) {
             // La boîte d'une pièce déposée prend la place de la barre de la sélection (PhotoCraft #33101)

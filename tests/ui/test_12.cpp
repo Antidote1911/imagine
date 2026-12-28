@@ -11889,7 +11889,19 @@ private slots:
         QCOMPARE(rows->count(), 2);
         QVERIFY(!w.panel("layers")->findChild<QSpinBox*>(QStringLiteral("fill"))->isEnabled());
         QVERIFY(w.findChild<QTabWidget*>()->tabText(0).contains(QStringLiteral("Aperçu du recadrage")));
+        // Le menu du panneau n'a plus que Groupe d'onglets (PhotoCraft #17661)
+        const auto panelMenu = [&] {
+            QWidget* at = w.panel("layers");
+            while (at && !qobject_cast<ads::CDockWidget*>(at)) at = at->parentWidget();
+            auto* menu = qobject_cast<ads::CDockWidget*>(at)->dockAreaWidget()->titleBar()->findChild<QToolButton*>(QStringLiteral("panelMenuButton"))->menu();
+            emit menu->aboutToShow();
+            const int count = static_cast<int>(menu->actions().size());
+            emit menu->aboutToHide();
+            return count;
+        };
+        QCOMPARE(panelMenu(), 1);
         a->cancelCrop();
+        QVERIFY(panelMenu() > 5);
         QVERIFY(rows->isHidden());
         QVERIFY(w.panel("layers")->findChild<QSpinBox*>(QStringLiteral("fill"))->isEnabled());
         QVERIFY(!w.findChild<QTabWidget*>()->tabText(0).contains(QStringLiteral("Aperçu du recadrage")));

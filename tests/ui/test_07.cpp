@@ -2797,6 +2797,16 @@ private slots:
         QVERIFY(canvas->beginTransform());
         w.taskBar()->findChild<QToolButton*>(QStringLiteral("transformTaskBarDone"))->click();
         QVERIFY(!canvas->isTransforming());
+        // Échelle basée sur le contenu : la même barre, rotations et symétries grisées (PhotoCraft #30936)
+        QVERIFY(canvas->beginContentAwareScale());
+        QCOMPARE(w.taskBarKind(), QStringLiteral("transform"));
+        for (const char* name : {"Rotation de 90° antihoraire", "Rotation de 90° horaire", "Symétrie axe horizontal", "Symétrie axe vertical"})
+            QVERIFY(!button(QString::fromUtf8(name))->isEnabled());
+        w.taskBar()->findChild<QToolButton*>(QStringLiteral("transformTaskBarCancel"))->click();
+        QVERIFY(!canvas->isTransforming());
+        QVERIFY(canvas->beginTransform());
+        QVERIFY(button(QStringLiteral("Rotation de 90° horaire"))->isEnabled());
+        canvas->cancelTransform();
         // Le menu ⋯ de la sélection : Masquer la barre décoche Fenêtre › Barre des tâches contextuelle
         QCOMPARE(w.taskBarKind(), QStringLiteral("selection"));
         auto* menu = w.taskBar()->findChild<QMenu*>(QStringLiteral("selectionTaskBarMenu"));

@@ -2185,7 +2185,9 @@ est terminée. Les écarts qui restent sont en section 7.
       des tranches ; Échap dans le panneau Annotations garde le texte saisi et quitte le champ (#33478), essai `noteTool`. Série 403.
 - [x] Pointeur de la Sélection de tranche, flèche et couteau (#26587), boîte Diffusion rouverte où on l'a laissée (#29478). Déjà
       conforme : #19398 (tous les calques collés sont sélectionnés). Série 401, essai `sliceSelectPointerAndDiffusePlace`.
-- [ ] Sous-menu Groupe d'onglets dans le menu du panneau Calques pendant un recadrage (#17661)
+- [x] Menu du panneau Calques réduit au sous-menu Groupe d'onglets pendant un recadrage (#17661) ; barre des tâches sous la boîte de
+      l'échelle basée sur le contenu, rotations et symétries grisées (#30936). Série 403, essais
+      `blendGlyphsShowPerDocumentAndCropRows` et `contextTaskBars`.
 - [x] Rangées « Aperçu du recadrage » du panneau Calques et titre de l'onglet pendant un recadrage (#17661, #17662) : série 400, essai `blendGlyphsShowPerDocumentAndCropRows`.
 - [x] Retrait des lignes suivantes d'une liste à puces ou numérotée dans un cadre (PhotoCraft #31460), série 378, essai `listHangingIndent`.
 - [x] Alertes du Crayon (#32950), coin de l'image gardé par le format des pixels (#32407), Conversion de point sur une forme verrouillée

@@ -1290,6 +1290,8 @@ void MainWindow::fillPanelMenu(QMenu& menu, ads::CDockAreaWidget* area)
         a->setCheckable(true);
         a->setChecked(d == panel);
     }
+    // Pendant un recadrage, les rangées de l'aperçu n'ont rien d'autre (PhotoCraft #17661)
+    if (panel->objectName() == QLatin1String("layers") && layersPanel_->cropPreview()) return;
     menu.addSeparator();
     const auto rows = panelRows_.constFind(panel->objectName());
     if (rows != panelRows_.constEnd()) {
