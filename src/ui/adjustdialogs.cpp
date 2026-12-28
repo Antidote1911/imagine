@@ -295,6 +295,8 @@ img::Adjustment AdjustDialog::start(img::Adjustment::Kind kind) const
 
 bool AdjustDialog::reopens(img::Adjustment::Kind kind) const { return atLast && ordinary() && lastSettings().contains(kind); }
 
+bool AdjustDialog::atLastSettings() const { return atLast && ordinary(); }
+
 AdjustDialog::AtLast::AtLast(bool on) { atLast = on; }
 AdjustDialog::AtLast::~AtLast() { atLast = false; }
 
@@ -772,9 +774,11 @@ bool AdjustDialog::run(const QString& label, bool layerCopy)
     if (embedded_) {
         // Le calque garde son réglage ; la boîte reste dans le panneau
         applied_ = committed_ = initial_ ? img::encodeAdjustment(*initial_) : std::vector<uint8_t>{};
-        // Un préréglage a son propre état, sauf en Noir et blanc et dans Filtre photo (PhotoCraft)
+        // Un préréglage a son propre état, le filtre d'un Filtre photo aussi (PhotoCraft #20598), sauf en Noir et blanc
+        const bool photo = initial_ && initial_->kind == img::Adjustment::Kind::PhotoFilter;
         for (QComboBox* names : findChildren<QComboBox*>())
-            if (names->objectName().endsWith(QLatin1String("Preset")) && names->objectName() != QLatin1String("bwPreset"))
+            if ((names->objectName().endsWith(QLatin1String("Preset")) && names->objectName() != QLatin1String("bwPreset")) ||
+                (photo && names->objectName() == QLatin1String("filter")))
                 connect(names, &QComboBox::activated, this, &AdjustDialog::startStep);
         return false;
     }
@@ -3209,6 +3213,8 @@ bool runShadowsHighlights(QWidget* parent, Session* session)
     };
     const auto defaultsKey = QStringLiteral("adjustments/shadowsHighlights");
     restore(QJsonDocument::fromJson(QSettings().value(defaultsKey).toByteArray()).object());
+    static QJsonObject last; // les réglages du dernier OK, pour Alt (PhotoCraft #8900)
+    if (dlg.atLastSettings()) restore(last);
     dlg.setReset([=] { restore(factory); });
     auto* saveDefaults = new QPushButton(QObject::tr("Enregistrer par défaut"));
     saveDefaults->setObjectName(QStringLiteral("shadowsMakeDefault"));
@@ -3288,7 +3294,9 @@ bool runShadowsHighlights(QWidget* parent, Session* session)
                               return make(small);
                           }, 0, -1};
     });
-    return dlg.run(QObject::tr("Tons foncés/Tons clairs"));
+    if (!dlg.run(QObject::tr("Tons foncés/Tons clairs"))) return false;
+    if (dlg.ordinary()) last = values();
+    return true;
 }
 
 // Le document réduit au plus à max pixels de côté : un pixel de l'aperçu montre celui du milieu de son carré
@@ -3839,6 +3847,24 @@ bool runReplaceColor(QWidget* parent, Session* session, const QColor& initial, c
     rr->addWidget(new QLabel(QObject::tr("Résultat")), 0, Qt::AlignHCenter);
     dlg.addBeside(resultRow, 6); // à droite des trois curseurs, qui prennent deux lignes chacun (PhotoCraft #26058)
     for (QDoubleSpinBox* f : {hue, sat, light, fuzz}) QObject::connect(f, &QDoubleSpinBox::valueChanged, &dlg, showResult);
+    // Les réglages du dernier OK, pour Alt (PhotoCraft #8900)
+    struct Last {
+        Samples samples;
+        QColor color;
+        std::array<double, 4> values;
+        bool localized;
+        QSize size;
+    };
+    static std::optional<Last> last;
+    const std::array<QDoubleSpinBox*, 4> fields{fuzz, hue, sat, light};
+    const QSize size(session->doc().width(), session->doc().height());
+    if (dlg.atLastSettings() && last) {
+        localized->setChecked(last->localized);
+        swatch->setColor(last->color); // efface les échantillons, remis ensuite
+        samples = last->samples;
+        if (last->size != size) samples.range.at.clear(); // leurs places n'ont de sens que dans la même image
+        for (size_t k = 0; k < fields.size(); ++k) fields[k]->setValue(last->values[k]);
+    }
     refreshPreview();
     showResult();
     const auto recolored = [&](double scale) -> Session::Filter {
@@ -3877,6 +3903,7 @@ bool runReplaceColor(QWidget* parent, Session* session, const QColor& initial, c
         remember(QStringLiteral("replaceFuzziness"), static_cast<int>(fuzz->value()));
         remember(QStringLiteral("replaceLocalized"), localized->isChecked());
     }
+    if (ok && dlg.ordinary()) last = Last{samples, swatch->color(), {fuzz->value(), hue->value(), sat->value(), light->value()}, localized->isChecked(), size};
     return ok;
 }
 
@@ -4122,8 +4149,26 @@ bool runMatchColor(QWidget* parent, Session* session, const std::vector<std::pai
             return img::matchColor(plane, doc, *target, src, o, ignore ? img::Mask() : sel);
         };
     });
+    // Les réglages du dernier OK, pour Alt (PhotoCraft #8900) ; la source seulement si son document est encore ouvert
+    struct Last {
+        double luminance, intensity, fade;
+        bool neutralize;
+        void* source;
+        QString name, layer;
+    };
+    static std::optional<Last> last;
+    if (dlg.atLastSettings() && last) {
+        luminance->setValue(last->luminance);
+        intensity->setValue(last->intensity);
+        fade->setValue(last->fade);
+        neutralize->setChecked(last->neutralize);
+        for (int i = 1; i < source->count(); ++i)
+            if (last->source && source->itemData(i).value<void*>() == last->source && source->itemText(i) == last->name) source->setCurrentIndex(i);
+        if (const int i = sourceSession() ? layer->findText(last->layer) : -1; i >= 0) layer->setCurrentIndex(i);
+    }
     if (!dlg.run(QObject::tr("Correspondance de la couleur"))) return false;
     if (dlg.ordinary()) {
+        last = Last{luminance->value(), intensity->value(), fade->value(), neutralize->isChecked(), sourceSession(), source->currentText(), layer->currentText()};
         QSettings().setValue(ignoreKey, ignoreSelection->isChecked());
         for (const SelectionBox& b : selectionBoxes) QSettings().setValue(b.key, b.box->isEnabled() ? b.box->isChecked() : b.choice);
     }
@@ -4301,7 +4346,13 @@ bool runHdrToning(QWidget* parent, Session* session)
                               return make(small);
                           }, 0, -1};
     });
+    static std::optional<img::HdrPreset> last; // les réglages du dernier OK, pour Alt (PhotoCraft #8900)
+    if (dlg.atLastSettings() && last) {
+        restore(*last);
+        edited();
+    }
     const bool ok = dlg.run(QObject::tr("Virage HDR"));
+    if (ok && dlg.ordinary()) last = current();
     session->endFlatPreview(ok);
     return ok;
 }

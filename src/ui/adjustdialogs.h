@@ -177,6 +177,7 @@ public:
     // Réglages de départ : ceux du calque de réglage modifié, sinon ceux de Photoshop
     img::Adjustment start(img::Adjustment::Kind kind) const;
     bool reopens(img::Adjustment::Kind kind) const; // start() rend les réglages du dernier OK
+    bool atLastSettings() const;                    // ouverte avec Alt : les boîtes sans start() reprennent leur dernier OK
     bool editingLayer() const { return layer_ >= 0; }
     // Ouverture depuis le menu : ni calque, ni filtre dynamique, ni action enregistrée. Elle seule garde des choix.
     bool ordinary() const { return !editingLayer() && !fromState() && !property("recordedValues").toBool(); }

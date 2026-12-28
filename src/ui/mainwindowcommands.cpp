@@ -376,11 +376,13 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
         {QStringLiteral("image.adjustments.hdrToning"), {[this] {
              // Sur toute l'image : grisé avec une sélection (comme Photoshop)
              Session* s = idleSession();
+             const AdjustDialog::AtLast last(wantsLastAdjustment());
              if (s && !s->doc().hasSelection()) runHdrToning(this, s);
          }}},
         {QStringLiteral("image.adjustments.replaceColor"), {[this] {
              Session* s = idleSession();
              if (!s || !s->canAdjust()) return;
+             const AdjustDialog::AtLast last(wantsLastAdjustment());
              // La Pipette se montre le temps de la boîte ; l'outil choisi ne change pas (PhotoCraft #26058)
              lendTool(Tool::Eyedropper);
              const auto back = qScopeGuard([this] { lendTool({}); });
@@ -396,6 +398,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
              std::vector<std::pair<QString, Session*>> docs;
              for (int i = 0; i < tabs_->count(); ++i)
                  if (auto* c = canvasAt(i)) docs.emplace_back(c->session()->title(), c->session());
+             const AdjustDialog::AtLast last(wantsLastAdjustment());
              runMatchColor(this, s, docs);
          }}},
         {QStringLiteral("image.adjustments.gradientMap"), {[this] {

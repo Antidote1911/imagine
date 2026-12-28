@@ -1685,7 +1685,7 @@ void MainWindow::updateZoomVariants()
     newLayerAtOnce_->setShortcuts(keys);
     // Le raccourci d'un réglage avec Alt en plus ouvre sa boîte aux derniers réglages (PhotoCraft #8900)
     for (const char* name : {"levels", "curves", "hueSaturation", "colorBalance", "brightnessContrast", "exposure", "vibrance", "photoFilter", "channelMixer",
-                             "selectiveColor", "colorLookup", "gradientMap", "threshold", "posterize"}) {
+                             "selectiveColor", "colorLookup", "gradientMap", "threshold", "posterize", "shadowsHighlights", "hdrToning", "replaceColor", "matchColor"}) {
         const QString id = QStringLiteral("image.adjustments.") + QLatin1String(name);
         QAction* command = commands_.value(id);
         if (!command) continue;
