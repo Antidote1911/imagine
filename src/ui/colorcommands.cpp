@@ -252,7 +252,12 @@ void MainWindow::addColorHandlers(QHash<QString, Handler>& h)
                  Session* s = idleSession();
                  if (!s) return;
                  const auto m = colorui::askConditionalMode(this);
-                 if (m && std::find(m->sources.begin(), m->sources.end(), s->doc().color.format.mode) != m->sources.end()) changeMode(m->target, false, false, !actionsPanel_->playing()); // sans autre question
+                 const ColorMode from = s->doc().color.format.mode;
+                 if (!m || std::find(m->sources.begin(), m->sources.end(), from) == m->sources.end()) return;
+                 const QPointer<Session> kept(s);
+                 changeMode(m->target, false, false, !actionsPanel_->playing()); // sans autre question
+                 // Annuler et un passage sans conversion laissent les réglages d'avant ; une action joue les siens (PhotoCraft #13680)
+                 if (kept && !actionsPanel_->playing() && from != m->target && kept->doc().color.format.mode == m->target) colorui::keepConditionalMode(*m);
              }});
 }
 

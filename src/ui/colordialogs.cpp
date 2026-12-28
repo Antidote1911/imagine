@@ -1409,17 +1409,49 @@ std::optional<img::HdrPreview> askHdrPreview(QWidget* parent, const img::HdrPrev
     return img::HdrPreview{method->currentIndex() == 1, static_cast<float>(exposure->value()), static_cast<float>(gamma->value())};
 }
 
+namespace {
+constexpr ColorMode kSourceModes[] = {ColorMode::Bitmap, ColorMode::Grayscale, ColorMode::Duotone, ColorMode::Indexed, ColorMode::Rgb, ColorMode::Cmyk, ColorMode::Lab, ColorMode::Multichannel};
+constexpr ColorMode kTargetModes[] = {ColorMode::Grayscale, ColorMode::Rgb, ColorMode::Cmyk, ColorMode::Lab};
+const auto kConditionalFrom = QStringLiteral("dialogs/conditionalModeFrom"), kConditionalTo = QStringLiteral("dialogs/conditionalModeTo");
+} // namespace
+
+// Les sources et la cible du dernier passage qui a converti un document ; sans lui, RVB vers Niveaux de gris, quel que soit le mode
+// du document (PhotoCraft #13680)
+ConditionalMode keptConditionalMode()
+{
+    const QSettings st;
+    ConditionalMode m{{ColorMode::Rgb}, ColorMode::Grayscale};
+    bool known = false;
+    const int mask = st.value(kConditionalFrom).toInt(&known), to = st.value(kConditionalTo, -1).toInt();
+    const auto target = std::ranges::find(kTargetModes, to, [](ColorMode c) { return static_cast<int>(c); });
+    if (!known || target == std::end(kTargetModes)) return m;
+    m = {{}, *target};
+    for (size_t i = 0; i < std::size(kSourceModes); ++i)
+        if (mask >> i & 1) m.sources.push_back(kSourceModes[i]);
+    return m;
+}
+
+void keepConditionalMode(const ConditionalMode& m)
+{
+    int mask = 0;
+    for (size_t i = 0; i < std::size(kSourceModes); ++i)
+        if (std::ranges::find(m.sources, kSourceModes[i]) != m.sources.end()) mask |= 1 << i;
+    QSettings st;
+    st.setValue(kConditionalFrom, mask);
+    st.setValue(kConditionalTo, static_cast<int>(m.target));
+}
+
 std::optional<ConditionalMode> askConditionalMode(QWidget* parent)
 {
+    const ConditionalMode kept = keptConditionalMode();
     QDialog d(parent);
     d.setWindowTitle(Couleur::tr("Changement de mode conditionnel"));
     auto* outer = new QVBoxLayout(&d);
     auto* source = new QGroupBox(Couleur::tr("Mode source"));
     auto* grid = new QGridLayout(source);
-    constexpr ColorMode modes[] = {ColorMode::Bitmap, ColorMode::Grayscale, ColorMode::Duotone, ColorMode::Indexed, ColorMode::Rgb, ColorMode::Cmyk, ColorMode::Lab, ColorMode::Multichannel};
     std::vector<QCheckBox*> boxes;
     for (int i = 0; i < 8; ++i) {
-        QCheckBox* c = check(modeName(modes[i]), "", true);
+        QCheckBox* c = check(modeName(kSourceModes[i]), "", std::ranges::find(kept.sources, kSourceModes[i]) != kept.sources.end());
         c->setObjectName(QStringLiteral("source%1").arg(i));
         grid->addWidget(c, i % 4, i / 4);
         boxes.push_back(c);
@@ -1438,8 +1470,8 @@ std::optional<ConditionalMode> askConditionalMode(QWidget* parent)
     auto* f = new QFormLayout(target);
     auto* to = new QComboBox;
     to->setObjectName(QStringLiteral("target"));
-    for (const ColorMode m : {ColorMode::Grayscale, ColorMode::Rgb, ColorMode::Cmyk, ColorMode::Lab}) to->addItem(modeName(m), static_cast<int>(m));
-    to->setCurrentIndex(1);
+    for (const ColorMode m : kTargetModes) to->addItem(modeName(m), static_cast<int>(m));
+    to->setCurrentIndex(to->findData(static_cast<int>(kept.target)));
     f->addRow(Couleur::tr("Mode :"), to);
     outer->addWidget(target);
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
@@ -1449,7 +1481,7 @@ std::optional<ConditionalMode> askConditionalMode(QWidget* parent)
     if (d.exec() != QDialog::Accepted) return std::nullopt;
     ConditionalMode m;
     for (size_t i = 0; i < 8; ++i)
-        if (boxes[i]->isChecked()) m.sources.push_back(modes[i]);
+        if (boxes[i]->isChecked()) m.sources.push_back(kSourceModes[i]);
     m.target = static_cast<ColorMode>(to->currentData().toInt());
     return m;
 }

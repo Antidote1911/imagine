@@ -75,6 +75,7 @@ struct ConditionalMode {
     img::ColorMode target = img::ColorMode::Rgb;
 };
 std::optional<ConditionalMode> askConditionalMode(QWidget* parent);
+void keepConditionalMode(const ConditionalMode& m); // un document vient d'être converti : la boîte se rouvre ainsi
 
 // Profil manquant ou différent de l'espace de travail à l'ouverture ; faux si l'utilisateur annule. modified : la réponse
 // change le document, à enregistrer (attribuer l'espace de travail, ou convertir quand la règle est de garder les profils)

@@ -1078,9 +1078,18 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
         {QStringLiteral("layer.matting.defringe"), {[this] {
              Session* s = idleSession();
              if (!s || !s->canMatte()) return;
-             bool ok = false;
-             const int width = QInputDialog::getInt(this, tr("Supprimer la frange"), tr("Largeur (pixels) :"), 1, 1, 200, 1, &ok); // toujours 1 à l'ouverture (PhotoCraft #30573)
-             if (ok) s->defringe(width);
+             QInputDialog dlg(this);
+             dlg.setWindowTitle(tr("Supprimer la frange"));
+             dlg.setLabelText(tr("Largeur (pixels) :"));
+             dlg.setInputMode(QInputDialog::IntInput);
+             dlg.setIntRange(1, 200);
+             dlg.setIntValue(1); // toujours 1 à l'ouverture (PhotoCraft #30573)
+             if (auto* field = dlg.findChild<QSpinBox*>()) { // ses limites, en bulle (PhotoCraft #30577)
+                 const QString range = AdjustDialog::tr("Minimum : %1, Maximum : %2").arg(field->minimum()).arg(field->maximum());
+                 field->setToolTip(range);
+                 field->setAccessibleDescription(range);
+             }
+             if (dlg.exec() == QDialog::Accepted) s->defringe(dlg.intValue());
          }}},
         {QStringLiteral("image.trap"), {[this] {
              Session* s = idleSession();
