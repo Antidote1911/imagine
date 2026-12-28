@@ -267,6 +267,7 @@ private:
         DocumentColor color;
         Variables variables;
         std::optional<Timeline> timeline;
+        std::optional<std::array<double, 9>> fromOpened = {};
         Change change = Change::Other; // nature de l’action, indépendante du libellé traduit
         std::optional<uint64_t> origin = {};
         std::vector<uint64_t> visibility = {}; // yeux modifiés par une étape enregistrée depuis la ligne précédente

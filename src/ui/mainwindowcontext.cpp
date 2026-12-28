@@ -755,6 +755,7 @@ std::vector<MainWindow::ContextItem> MainWindow::shapeContextItems(QPointF docPo
     const int active = s->targetPath();
     const bool asPath = tools_.shape.mode == ToolState::ShapeMode::Path;
     if (tools_.shape.mode == ToolState::ShapeMode::Shape) {
+        if (s->alphaTarget() >= 0) return {}; // la forme se peint dans la couche
         // L'Ellipse, sans tracé : aussi sur un groupe, un objet dynamique ou un texte (PhotoCraft #34022)
         const bool more = tool == Tool::EllipseShape && ((l->group && !l->artboard) || l->smart || l->text) && !s->pathAt(active) && canvas->penSubpath() < 0;
         if (!pixels && !l->shape && !more) return {};

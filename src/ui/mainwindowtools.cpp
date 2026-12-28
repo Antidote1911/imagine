@@ -160,6 +160,7 @@ bool MainWindow::settlePerspectiveCrop(const QString& question)
 void MainWindow::setTool(Tool tool)
 {
     if (!toolInfo(tool).done) return;
+    if (comparing() && tool != Tool::Hand && tool != Tool::Zoom) endCompare(false); // un autre outil finit la comparaison
     // Une touche tenue et le stylet retourné rendront l'outil : il n'est pas encore quitté
     const Tool leaving = heldTool_ ? heldTool_->previous : tools_.penTool.value_or(tools_.tool);
     const bool pencilNormal = !toolKeyDown_ && !penFlipping_ && !toolReturns_ && tool != Tool::Pencil && ((heldTool_ && heldTool_->pencilNormal) || pencilModeRefused(leaving));

@@ -418,6 +418,12 @@ private:
     bool removeHolds();
     void releaseRemoveHold();
     void holdForRemove();
+    // Affichage › Comparer avec l'original : la Main et le Zoom seulement, tout ce qui retouche attend ; l'outil d'avant revient
+    bool comparing() const;
+    void startCompare();
+    void endCompare(bool restoreTool = true);
+    QPointer<CanvasWidget> compareCanvas_;
+    Tool compareTool_{};
     QList<QAction*> heldByRemove_; // grisées par les traits en attente de l'outil Retirer, à rendre ensuite
     void greyByMode();
     void greyHiddenLayer();

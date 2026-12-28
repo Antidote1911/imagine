@@ -110,8 +110,33 @@ bool MainWindow::heldByRemove(const QString& id) const
     return false;
 }
 
+bool MainWindow::comparing() const { return compareCanvas_ && compareCanvas_->comparing(); }
+
+void MainWindow::startCompare()
+{
+    CanvasWidget* c = currentCanvas();
+    if (!c || comparing() || !c->startCompare()) return;
+    const Tool before = tools_.tool;
+    compareCanvas_ = c;
+    compareTool_ = before;
+    setTool(Tool::Hand);
+    statusBar()->showMessage(tr("L'original est à gauche de la ligne. Échap quitte la comparaison."), 5000);
+    updateActions();
+}
+
+void MainWindow::endCompare(bool restoreTool)
+{
+    CanvasWidget* c = std::exchange(compareCanvas_, nullptr);
+    if (!c) return;
+    c->endCompare();
+    if (restoreTool && (tools_.tool == Tool::Hand || tools_.tool == Tool::Zoom)) setTool(compareTool_);
+    updateActions();
+}
+
 QString MainWindow::waitingRefusal(const QString& id) const
 {
+    if (comparing() && (heldByRemove(id) || id == QLatin1String("edit.undo") || id == QLatin1String("edit.toggleLastState")))
+        return tr("Cette commande attend la fin de la comparaison avec l'original : Échap la quitte.");
     const CanvasWidget* c = currentCanvas();
     return c && c->removeWaiting() > 0 && heldByRemove(id) ? tr("Appliquez ou réinitialisez d'abord les traits de l'outil Retirer.") : QString();
 }
@@ -134,9 +159,9 @@ void MainWindow::releaseRemoveHold()
 void MainWindow::holdForRemove()
 {
     const CanvasWidget* c = currentCanvas();
-    if (!c || c->removeWaiting() == 0) return;
+    if (!c || (c->removeWaiting() == 0 && !comparing())) return;
     for (const auto& [id, action] : commands_.asKeyValueRange())
-        if (action->isEnabled() && heldByRemove(id)) {
+        if (action->isEnabled() && !waitingRefusal(id).isEmpty()) {
             action->setEnabled(false);
             heldByRemove_ << action;
         }
@@ -853,6 +878,10 @@ void MainWindow::updateActions()
             tiles->setCheckable(true);
             tiles->setEnabled(s && patternPreview_);
             tiles->setChecked(s && !s->property("tileBoundsHidden").toBool());
+            QAction* compare = commands_[QStringLiteral("view.compareWithOriginal")];
+            compare->setCheckable(true);
+            compare->setChecked(comparing());
+            compare->setEnabled(c && (comparing() || c->canCompare()));
             QAction* pixelArt = commands_[QStringLiteral("view.pixelArtPreview")];
             pixelArt->setCheckable(true);
             pixelArt->setChecked(pixelArtPreview_);

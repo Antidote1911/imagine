@@ -565,6 +565,11 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
     connect(canvas->session(), &Session::quickMaskEmptied, this, [warnNoPixels] {
         warnNoPixels(QStringLiteral("quickMaskNoPixels"), QStringLiteral("quickMask/skipNoPixels"));
     });
+    connect(canvas, &CanvasWidget::compareEndRequested, this, [this] { endCompare(); });
+    // Une retouche, d'où qu'elle vienne, finit la comparaison
+    connect(canvas->session(), &Session::committed, canvas, [this, canvas] {
+        if (compareCanvas_ == canvas) endCompare();
+    });
     connect(canvas, &CanvasWidget::standardScreenRequested, this, [this] { setScreenMode(0); });
     connect(canvas, &CanvasWidget::filterNoticeRequested, this, &MainWindow::showFilterNotice);
     connect(canvas, &CanvasWidget::freeTransformRequested, this, [this] { startTransform(int(CanvasWidget::TransformMode::Free), true); });
@@ -805,6 +810,7 @@ void MainWindow::showSelectedNote()
 
 void MainWindow::currentChanged()
 {
+    if (compareCanvas_ && compareCanvas_ != currentCanvas()) endCompare();
     if (scaleDialog_ && scaleDialog_->parentWidget() != currentCanvas()) scaleDialog_->reject();
     if (findReplace_ && findReplace_->canvas() != currentCanvas()) findReplace_->reject(); // elle est à son document
     setHomeVisible(tabs_->count() == 0 && prefs_.autoShowHome);

@@ -270,6 +270,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - View › Pixel Aspect Ratio lists built-in and custom presets in the same order as the Delete dialog. Deleting a preset keeps the current aspect ratio correction in the document view.
 - A custom pixel aspect ratio can be saved without a name.
 - Saving a pixel aspect ratio whose factor is already listed renames that entry. Two ratios can share a name.
+- View › Compare with Original: the image as it was opened left of a line you can drag, the current image on the right. It follows rotations, crops and size changes. The Hand and Zoom tools stay usable; **Esc**, **Enter**, another tool or an edit ends it. Not available with artboards.
 - View › Pattern Preview (not available with artboards; the document tiled around itself, moves wrap at the canvas edges, PhotoCraft's rule; View › Show › Pattern Preview Tile Bounds outlines the document itself in blue) and Pixel Art Preview (crisp pixels at every zoom)
 - With **Extras** off, **View › Show** marks hidden items with a dash. Pattern Preview Tile Bounds keeps its checkmark
   even during Pattern Preview.
@@ -1799,6 +1800,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - With a shape tool, hold `Ctrl` to use the Path Selection tool.
 - A shape selected with Path Selection or a shape tool shows its box on the canvas. Drag the handles to resize it (**Shift** on a corner keeps the proportions) and
   the round widgets to round its corners, with **Alt** for a single rectangle corner.
+  With the Ellipse tool in Path mode, the last ellipse of the work path has the same box.
 - The **Eyedropper** also takes the color of what surrounds the image. In Quick Mask mode, on an alpha channel or a single color channel, it reads its value as gray.
 - **Smooth** keeps the soft edge of a selection: corners get rounder, and specks and small holes disappear.
 - **Save Selection** and **Load Selection** combine partly selected pixels like channels: loading a luminosity twice with Intersect narrows it to the lighter tones.

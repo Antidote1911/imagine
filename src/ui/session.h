@@ -228,6 +228,9 @@ public:
     // Montre doc sans état d'historique (aperçu d'une boîte ; même taille que le document)
     void previewDocument(const img::Document& doc);
     void markSaved(const QString& path);
+    // Le document tel qu'il a été ouvert ou créé (Comparer avec l'original), et la géométrie que le fichier enregistré en garde
+    const img::Document& opened() const { return opened_; }
+    std::optional<std::array<double, 9>> savedGeometry(const img::Document& file) const;
     // Fichier d'un objet lié : Version précédente le redresse aussi, comme l'objet placé
     bool upright() const { return upright_; }
     void setUpright(bool on) { upright_ = on; }
@@ -2065,6 +2068,9 @@ private:
     bool quickHiddenByAlpha_ = false;
     int quickRow() const; // le rang de la couche du mode Masque, -1 sans elle
     void leaveAlphaTarget();
+    img::Document opened_;
+    std::optional<std::array<double, 9>> savedFrom_;
+    QSize savedSize_;
     int alphaTarget_ = -1;     // couche alpha ciblée (panneau Couches)
     bool inkPass_ = false;     // eachInk en cours : ses états attendent la dernière encre
     std::optional<std::pair<QString, img::History::Change>> inkStep_;

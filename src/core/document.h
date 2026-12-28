@@ -22,6 +22,7 @@
 #include "path.h"
 #include "mask.h"
 
+#include <array>
 #include <cstddef>
 #include <functional>
 #include <map>
@@ -58,8 +59,9 @@ class Document;
 // écrêtés sur un calque supprimé sont libérés. Rend le nombre de calques supprimés.
 int deleteEmptyLayers(Document& doc);
 // Les tracés, les annotations et les repères de comptage suivent un changement de géométrie du document : f donne
-// la nouvelle position d'un point du document
-void mapDocumentPoints(Document& doc, const std::function<std::pair<double, double>(double, double)>& f);
+// la nouvelle position d'un point du document. f est affine, sinon projection en donne l'homographie (Document::fromOpened)
+void mapDocumentPoints(Document& doc, const std::function<std::pair<double, double>(double, double)>& f,
+                       const std::optional<std::array<double, 9>>& projection = {});
 // « Aplatir tous les masques » : le masque activé de chaque calque de pixels est appliqué à ses pixels (les
 // masques désactivés et ceux des autres calques restent). Rend le nombre de masques aplatis.
 int flattenAllMasks(Document& doc);
@@ -179,6 +181,9 @@ public:
     double resolution = 72.0; // pixels par pouce (Taille de l'image, Nouveau document)
     MeasurementScale scale;   // Image › Analyse › Définir l'échelle de mesure (dans l'historique et le fichier)
     Variables variables;      // Image › Variables : variables et ensembles de données (dans l'historique et le fichier)
+    // Affichage › Comparer avec l'original : l'homographie qui mène du document ouvert au canevas courant (rotations, tailles,
+    // recadrages) ; dans l'historique, pas dans le fichier. Vide : inconnue (état relu d'un historique enregistré)
+    std::optional<std::array<double, 9>> fromOpened = std::array<double, 9>{1, 0, 0, 0, 1, 0, 0, 0, 1};
     std::optional<Timeline> timeline; // Fenêtre › Montage (dans l'historique et le fichier)
     int activeCountGroup = 0;
     // Lu dans un format qu'Imagine n'écrit pas (Affinity) : Enregistrer demande un autre fichier ; previewOnly : seul son

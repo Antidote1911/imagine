@@ -9573,6 +9573,149 @@ private slots:
         s->setUnsaved(false);
     }
 
+    // Série 341 : Affichage › Comparer avec l'original (PhotoCraft #28252)
+    void compareWithOriginal()
+    {
+        MainWindow w;
+        w.resize(1100, 760);
+        w.show();
+        CanvasWidget* canvas = w.newDocument(200, 100, true);
+        Session* s = canvas->session();
+        QTRY_VERIFY(canvas->width() > 200);
+        canvas->zoomActual();
+        canvas->centerOn({100, 50});
+        QAction* compare = w.command(QStringLiteral("view.compareWithOriginal"));
+        QVERIFY(compare->isEnabled());
+        s->doc().layer(0).pixels.fillRect({0, 0, 200, 100}, {255, 0, 0, 255});
+        s->commit(QStringLiteral("Rouge"));
+        w.setTool(Tool::Brush);
+        compare->trigger();
+        QVERIFY(canvas->comparing() && compare->isChecked());
+        QCOMPARE(w.tools().tool, Tool::Hand);
+        const auto colour = [&](QPointF doc) {
+            const QImage shot = canvas->grab().toImage();
+            return shot.pixelColor((canvas->fromDoc(doc) * shot.devicePixelRatio()).toPoint());
+        };
+        QCOMPARE(colour({40, 20}), QColor(Qt::white));
+        QCOMPARE(colour({160, 20}), QColor(Qt::red));
+        // La ligne se tire et garde sa place à l'écran
+        const QPoint line(static_cast<int>(canvas->comparePosition() * canvas->width()), 20), to = canvas->fromDoc({180, 0}).toPoint();
+        QTest::mousePress(canvas, Qt::LeftButton, {}, line);
+        QMouseEvent move(QEvent::MouseMove, QPointF(to.x(), 20), canvas->mapToGlobal(QPointF(to.x(), 20)), Qt::NoButton, Qt::LeftButton, {});
+        QApplication::sendEvent(canvas, &move);
+        QTest::mouseRelease(canvas, Qt::LeftButton, {}, QPoint(to.x(), 20));
+        QCOMPARE(colour({160, 20}), QColor(Qt::white));
+        QCOMPARE(colour({195, 20}), QColor(Qt::red));
+        // Ce qui retouche attend
+        QVERIFY(!w.command(QStringLiteral("image.adjustments.invert"))->isEnabled() && !w.command(QStringLiteral("edit.undo"))->isEnabled());
+        QVERIFY(w.command(QStringLiteral("view.zoomIn"))->isEnabled());
+        // Échap finit et rend l'outil ; aucun état ajouté
+        const int states = s->history().count();
+        QTest::keyClick(canvas, Qt::Key_Escape);
+        QVERIFY(!canvas->comparing() && !compare->isChecked());
+        QCOMPARE(w.tools().tool, Tool::Brush);
+        QCOMPARE(s->history().count(), states);
+        QVERIFY(w.command(QStringLiteral("edit.undo"))->isEnabled());
+        QCOMPARE(colour({40, 20}), QColor(Qt::red));
+        // Un autre outil la finit et reste ; une retouche la finit aussi
+        compare->trigger();
+        w.setTool(Tool::Rectangle);
+        QVERIFY(!canvas->comparing());
+        QCOMPARE(w.tools().tool, Tool::Rectangle);
+        compare->trigger();
+        s->commit(QStringLiteral("Autre"));
+        QVERIFY(!canvas->comparing());
+        // Un document à plans de travail n'a pas de comparaison
+        s->doc().addLayer("Plan");
+        s->doc().activeLayer()->group = true;
+        s->doc().activeLayer()->artboard = img::Artboard{{0, 0, 50, 50}, img::Artboard::Background::Transparent};
+        s->commit(QStringLiteral("Plan"));
+        QVERIFY(!compare->isEnabled());
+    }
+
+    // L'image d'origine suit le canevas : taille, rotation, recadrage, annulation
+    void compareFollowsCanvas()
+    {
+        MainWindow w;
+        CanvasWidget* canvas = w.newDocument(200, 100, true);
+        Session* s = canvas->session();
+        const auto at = [&](double x, double y) {
+            const auto [a, b] = img::Homography{*s->doc().fromOpened}.apply(x, y);
+            return QPointF(std::round(a * 100) / 100, std::round(b * 100) / 100);
+        };
+        QCOMPARE(at(20, 30), QPointF(20, 30));
+        s->resizeCanvas(QRect(-10, -20, 220, 140), {255, 255, 255, 255});
+        QCOMPARE(at(20, 30), QPointF(30, 50));
+        s->turn(img::Turn::FlipHorizontal);
+        QTRY_COMPARE(at(20, 30), QPointF(190, 50));
+        s->resizeImage(440, 280, img::Resample::Bilinear, 0, true, 0);
+        QTRY_COMPARE(at(20, 30), QPointF(380, 100));
+        s->undo();
+        QCOMPARE(at(20, 30), QPointF(190, 50));
+        s->undo();
+        s->undo();
+        QCOMPARE(at(20, 30), QPointF(20, 30));
+        QCOMPARE(QSize(s->opened().width(), s->opened().height()), QSize(200, 100));
+    }
+
+    // Série 340 : l'Ellipse en mode Tracé encadre la dernière ellipse du tracé de travail (PhotoCraft #34025)
+    void workEllipseBox()
+    {
+        MainWindow w;
+        w.resize(1100, 760);
+        w.show();
+        CanvasWidget* canvas = w.newDocument(200, 160, true);
+        Session* s = canvas->session();
+        QTRY_VERIFY(canvas->width() > 100);
+        canvas->zoomActual();
+        canvas->centerOn({100, 80});
+        w.command(QStringLiteral("view.snap"))->setChecked(false);
+        const auto at = [&](QPointF p) { return canvas->fromDoc(p).toPoint(); };
+        const auto drag = [&](QPointF a, QPointF b, Qt::KeyboardModifiers mods = {}) {
+            QTest::mousePress(canvas, Qt::LeftButton, mods, at(a));
+            for (const QPointF q : {(a + b) / 2, b}) {
+                QMouseEvent move(QEvent::MouseMove, at(q), canvas->mapToGlobal(at(q)), Qt::NoButton, Qt::LeftButton, mods);
+                QApplication::sendEvent(canvas, &move);
+            }
+            QTest::mouseRelease(canvas, Qt::LeftButton, mods, at(b));
+        };
+        const auto path = [&] { return s->paths().front().path; };
+        const auto box = [&](size_t i) {
+            const auto [x0, y0, x1, y1] = *img::Path{{path().subpaths[i]}}.controlBounds();
+            return QRectF(QPointF(x0, y0), QPointF(x1, y1)).toRect();
+        };
+        w.setTool(Tool::EllipseShape);
+        w.tools().shape.mode = ToolState::ShapeMode::Path;
+        drag({20, 20}, {50, 50});
+        drag({80, 40}, {120, 80});
+        QCOMPARE(path().subpaths.size(), size_t(2));
+        const QRect first = box(0);
+        QCOMPARE(box(1), QRectF(80, 40, 40, 40).toRect());
+        // Le coin suit le pointeur ; un seul état, et l'autre ellipse ne bouge pas
+        const int step = s->history().index();
+        drag({120, 80}, {160, 100});
+        QCOMPARE(path().subpaths.size(), size_t(2));
+        QCOMPARE(box(1), QRectF(80, 40, 80, 60).toRect());
+        QCOMPARE(box(0), first);
+        QCOMPARE(s->history().index(), step + 1);
+        QCOMPARE(QString::fromStdString(s->history().label(step + 1)), QStringLiteral("Transformer le tracé"));
+        // Un côté n'étire que son axe, et le cadre revient après une annulation
+        drag({160, 70}, {140, 70});
+        QCOMPARE(box(1), QRectF(80, 40, 60, 60).toRect());
+        s->undo();
+        s->undo();
+        QCOMPARE(box(1), QRectF(80, 40, 40, 40).toRect());
+        drag({80, 40}, {60, 30});
+        QCOMPARE(box(1), QRectF(60, 30, 60, 50).toRect());
+        // Une autre forme n'a pas de cadre : le glisser en dessine une
+        w.setTool(Tool::Rectangle);
+        drag({120, 80}, {150, 110});
+        QCOMPARE(path().subpaths.size(), size_t(3));
+        w.setTool(Tool::EllipseShape);
+        drag({150, 110}, {170, 130}); // le dernier composant est un rectangle
+        QCOMPARE(path().subpaths.size(), size_t(4));
+    }
+
     // Série 320 : une forme dans la couche alpha ou le mode Masque (PhotoCraft #33437), les points choisis avec Suppression de
     // point (#33464), Renommer le calque montre son panneau (#28438)
     void shapeIntoChannelAndRename()
@@ -9610,8 +9753,23 @@ private slots:
         QVERIFY(d.channels[0].plane.value(60, 60) == 255 && d.channels[0].plane.value(22, 22) == 0);
         s->undo();
         QCOMPARE(int(d.channels[0].plane.value(60, 60)), 0);
+        // La barre d'options montre Pixels, Forme grisé ; le réglage reste Forme
+        const auto shown = [&]() -> QComboBox* {
+            for (QComboBox* c : w.findChildren<QComboBox*>(QStringLiteral("shapeMode")))
+                if (c->isVisible()) return c;
+            return nullptr;
+        };
+        QTRY_VERIFY(shown() && shown()->currentIndex() == 2);
+        QComboBox* mode = shown(); // un outil n'a qu'une page
+        QVERIFY(!qobject_cast<QStandardItemModel*>(mode->model())->item(0)->isEnabled());
+        mode->setCurrentIndex(1);
+        QCOMPARE(w.tools().shape.mode, ToolState::ShapeMode::Path);
+        mode->setCurrentIndex(2);
+        QCOMPARE(w.tools().shape.mode, ToolState::ShapeMode::Shape);
         // De retour sur l'image, la forme refait un calque
         s->selectChannel(-1, false);
+        QTRY_COMPARE(mode->currentIndex(), 0);
+        QVERIFY(qobject_cast<QStandardItemModel*>(mode->model())->item(0)->isEnabled());
         drag({20, 20}, {100, 100});
         QCOMPARE(d.layerCount(), layers + 1);
 

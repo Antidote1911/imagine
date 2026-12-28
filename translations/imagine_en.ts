@@ -3224,6 +3224,10 @@
 <context>
     <name>CanvasWidget</name>
     <message>
+        <source>Transformer le tracé</source>
+        <translation>Transform Path</translation>
+    </message>
+    <message>
         <source>le mode de couleur actuel ne correspond pas à celui de l&apos;état d&apos;historique</source>
         <translation>the current color mode does not match that of the history state</translation>
     </message>
@@ -11406,6 +11410,14 @@ Fill: %3%</translation>
 </context>
 <context>
     <name>MainWindow</name>
+    <message>
+        <source>L'original est à gauche de la ligne. Échap quitte la comparaison.</source>
+        <translation>The original is left of the line. Press Esc to leave the comparison.</translation>
+    </message>
+    <message>
+        <source>Cette commande attend la fin de la comparaison avec l'original : Échap la quitte.</source>
+        <translation>This command is unavailable while you compare with the original. Press Esc to leave the comparison.</translation>
+    </message>
     <message>
         <source>Masquer la vidéo modifiée</source>
         <translation>Hide Altered Video</translation>

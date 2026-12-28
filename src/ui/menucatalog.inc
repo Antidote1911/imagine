@@ -771,6 +771,7 @@
 {"Affichage", "Taille réelle", "", "view.actualSize", "View", "Actual Size"},
 {"Affichage", "---", "", "---", "View", "---"},
 {"Affichage", "Symétrie axe horizontal", "", "view.flipHorizontal", "View", "Flip Horizontal"},
+{"Affichage", "Comparer avec l'original", "", "view.compareWithOriginal", "View", "Compare with Original"},
 {"Affichage/Mode d'affichage", "Mode d'affichage standard", "", "view.screenMode.standard", "View/Screen Mode", "Standard Screen Mode"},
 {"Affichage/Mode d'affichage", "Mode plein écran avec barre de menus", "", "view.screenMode.fullScreenWithMenuBar", "View/Screen Mode", "Full Screen Mode With Menu Bar"},
 {"Affichage/Mode d'affichage", "Mode plein écran", "", "view.screenMode.fullScreen", "View/Screen Mode", "Full Screen Mode"},

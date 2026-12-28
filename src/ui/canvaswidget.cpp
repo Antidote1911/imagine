@@ -157,6 +157,8 @@ img::Rect cloneReach(const CloneSlot& slot, QPointF anchor, const img::Rect& r)
     return {whole(x0) - 2, whole(y0) - 2, whole(x1) - whole(x0) + 5, whole(y1) - whole(y0) + 5};
 }
 
+} // namespace
+
 QBrush checkerBrush()
 {
     const Checkerboard& c = Checkerboard::current;
@@ -167,6 +169,8 @@ QBrush checkerBrush()
     p.end();
     return QBrush(pm);
 }
+
+namespace {
 
 // Pointillés du contour de sélection : rayures diagonales noires et blanches, décalées pour l'animation.
 // Sur un trait d'un pixel, horizontal ou vertical, elles donnent des tirets de quatre pixels.
@@ -1313,6 +1317,7 @@ void CanvasWidget::paintOverlay(QPainter& p, const QRect& exposed, const Frame& 
 {
     syncBrushPointer(lastPos_); // un réglage, le zoom ou l'image sous le pointeur a pu changer
     syncBrushPreview(false);
+    paintCompare(p);
     if (!viewTransformed()) {
         paintOverlayUnrotated(p, exposed, picture);
     } else {
@@ -2547,7 +2552,7 @@ bool CanvasWidget::shapeAltPicks(QPointF pos, Qt::KeyboardModifiers mods) const
     const Tool t = tools_->tool;
     if (!(mods & Qt::AltModifier) || (mods & Qt::ControlModifier) || !ToolState::shapeTool(t)) return false;
     if ((mods & Qt::ShiftModifier) && (t == Tool::Star || t == Tool::Line)) return false;
-    if (tools_->shape.mode != ToolState::ShapeMode::Shape) return false;
+    if (tools_->shape.mode != ToolState::ShapeMode::Shape || shapePaintsChannel()) return false;
     if (const img::Layer* l = session_->doc().activeLayer(); l && l->shape) return false;
     const QPointF d = toDoc(pos);
     return session_->pickColor({static_cast<int>(std::floor(d.x())), static_cast<int>(std::floor(d.y()))}, tools_->eyedropperSize, tools_->eyedropperLayers).has_value();
@@ -2921,7 +2926,8 @@ void CanvasWidget::updateCursorShape()
     const auto zoomCursor = [this](bool out) {
         setCursor(QCursor(icons::pixmap(out ? QStringLiteral("zoom-out") : QStringLiteral("zoom-in"), 22, Qt::white), 9, 9));
     };
-    if (drag_ == Drag::Pan) setCursor(Qt::OpenHandCursor); // la main reste ouverte (PhotoCraft #27168)
+    if (compare_ && drag_ == Drag::None && !spaceDown_ && (compareDrag_ || compareLineAt(viewRotation().map(lastPos_)))) setCursor(Qt::SplitHCursor);
+    else if (drag_ == Drag::Pan) setCursor(Qt::OpenHandCursor); // la main reste ouverte (PhotoCraft #27168)
     else if (drag_ == Drag::Zoom) zoomCursor(zoomOutGesture_);
     // Ctrl + Espace : zoom avant ; Alt + Espace (ou Ctrl + Alt + Espace) : zoom arrière, comme dans Photoshop
     else if ((spaceDown_ || tools_->tool == Tool::Hand) && (held & (Qt::ControlModifier | Qt::AltModifier))) zoomCursor(bool(held & Qt::AltModifier));
@@ -9845,6 +9851,10 @@ void CanvasWidget::paintSamplers(QPainter& p)
 
 void CanvasWidget::mousePressEvent(QMouseEvent* e)
 {
+    if (e->button() == Qt::LeftButton && drag_ == Drag::None && !spaceDown_ && compareLineAt(e->position())) {
+        compareDrag_ = true;
+        return;
+    }
     if (penDown_) {
         // Le stylet dessine : le bouton de son corps n'interrompt rien ; une vraie souris finit un trait dont le relâchement
         // s'est perdu (stylet éloigné pendant qu'une boîte s'ouvrait)
@@ -9908,6 +9918,7 @@ void CanvasWidget::reportHover(QPointF pos)
 
 void CanvasWidget::mouseMoveEvent(QMouseEvent* e)
 {
+    if (compareDrag_) return setComparePosition(e->position().x() / std::max(width(), 1));
     if (penDown_ && drag_ != Drag::None) return; // une souris bousculée ne dévie pas le trait du stylet
     if (dragLeaves(e->globalPosition(), false, e->modifiers())) return;
     // Le survol d'un stylet arrive aussi en souris (tabletEvent) : elle garde alors sa pose
@@ -10010,6 +10021,10 @@ bool CanvasWidget::doubleClick(QPointF pos, Qt::MouseButton button, Qt::Keyboard
 
 void CanvasWidget::mouseReleaseEvent(QMouseEvent* e)
 {
+    if (compareDrag_ && e->button() == Qt::LeftButton) {
+        compareDrag_ = false;
+        return;
+    }
     if (penDown_ && drag_ != Drag::None) return;
     if (e->button() == Qt::LeftButton && dragLeaves(e->globalPosition(), true, e->modifiers())) return;
     releaseAt(unrotate(e->position()), e->button(), e->buttons(), e->modifiers());
@@ -10309,6 +10324,9 @@ void CanvasWidget::selectionBrushModifier(int key, bool down)
 
 void CanvasWidget::keyPressEvent(QKeyEvent* e)
 {
+    if (compare_ && drag_ == Drag::None && !(e->modifiers() & ~Qt::KeypadModifier)) {
+        if (e->key() == Qt::Key_Escape || e->key() == Qt::Key_Return || e->key() == Qt::Key_Enter) return emit compareEndRequested();
+    }
     if ((drag_ == Drag::Paint || (drag_ == Drag::Lasso && tools_->tool == Tool::Lasso)) && heldByStroke(*e)) return e->accept();
     if (drag_ == Drag::MoveLayer && tools_->tool == Tool::Move && e->key() == Qt::Key_Control) {
         pointerMove(lastPos_, 1.0, e->modifiers() | Qt::ControlModifier);
@@ -11169,6 +11187,10 @@ bool CanvasWidget::shapePutAway() const
 // ellipses de sélection la gardent (#17609, #33022, #20341, #28387, #33338, #33060)
 bool CanvasWidget::idleEscape()
 {
+    if (compare_) { // avant la vue tournée, le plein écran et la sélection
+        emit compareEndRequested();
+        return true;
+    }
     if (viewAngle_ != 0) {
         setViewAngle(0);
         return true;

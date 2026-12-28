@@ -25,8 +25,16 @@ constexpr int kCorners = 8;      // les parties 0 à 7 sont les poignées du cad
 
 } // namespace
 
+// Un outil de forme qui peint dans une couche alpha ou le mode Masque : les poignées du calque de forme ne sont ni montrées ni
+// prises (PhotoCraft #33437)
+bool CanvasWidget::shapePaintsChannel() const
+{
+    return ToolState::shapeTool(tools_->tool) && tools_->shape.mode != ToolState::ShapeMode::Path && session_->alphaTarget() >= 0;
+}
+
 bool CanvasWidget::shapeCornersShown() const
 {
+    if (shapePaintsChannel()) return false;
     if (isTransforming() || isPuppetWarping() || isPerspectiveWarping() || editBox_) return false;
     switch (tools_->tool) {
     case Tool::PathSelection:
@@ -39,10 +47,41 @@ bool CanvasWidget::shapeCornersShown() const
     }
 }
 
+// L'Ellipse en mode Tracé : le dernier composant du tracé de travail, si c'est une ellipse droite. Un tracé ne garde pas de forme
+// dynamique : son contour le dit, après une annulation aussi (PhotoCraft #34025)
+std::optional<CanvasWidget::ShapeBox> CanvasWidget::workEllipse() const
+{
+    if (tools_->tool != Tool::EllipseShape || tools_->shape.mode != ToolState::ShapeMode::Path) return std::nullopt;
+    const int at = session_->targetPath();
+    if (at < 0 || !session_->paths()[static_cast<size_t>(at)].work) return std::nullopt;
+    const img::Path& path = session_->paths()[static_cast<size_t>(at)].path;
+    if (path.subpaths.empty()) return std::nullopt;
+    const size_t last = path.subpaths.size() - 1;
+    const img::Subpath& s = path.subpaths[last];
+    if (!s.closed || (last > 0 && s.op == img::PathOp::Join)) return std::nullopt; // un trou, ou une partie du composant d'avant
+    const auto b = img::Path{{s}}.controlBounds();
+    if (!b) return std::nullopt;
+    const auto [x0, y0, x1, y1] = *b;
+    if (!(x1 > x0 && y1 > y0)) return std::nullopt;
+    const img::Path round = ToolState::shapePath(Tool::EllipseShape, {}, x0, y0, x1 - x0, y1 - y0);
+    if (round.subpaths.size() != 1 || round.subpaths.front().knots.size() != s.knots.size()) return std::nullopt;
+    const double reach = std::max(std::max(x1 - x0, y1 - y0) * 1e-4, 0.01); // un fichier arrondit les points
+    const auto near = [reach](const img::PathPoint& a, const img::PathPoint& c) { return std::abs(a.x - c.x) < reach && std::abs(a.y - c.y) < reach; };
+    if (!std::ranges::equal(s.knots, round.subpaths.front().knots, [&](const img::Knot& a, const img::Knot& c) { return near(a.anchor, c.anchor) && near(a.in, c.in) && near(a.out, c.out); }))
+        return std::nullopt;
+    ShapeBox box;
+    box.first = last;
+    box.path = at;
+    box.bounds = QRectF(QPointF(x0, y0), QPointF(x1, y1));
+    return box;
+}
+
 std::optional<CanvasWidget::ShapeBox> CanvasWidget::shapeBox() const
 {
     if (isTransforming() || isPuppetWarping() || isPerspectiveWarping() || editBox_ || !showTargetPath_) return std::nullopt;
     if (tools_->tool != Tool::PathSelection && !ToolState::shapeTool(tools_->tool)) return std::nullopt;
+    if (shapePaintsChannel()) return std::nullopt;
+    if (auto work = workEllipse()) return work;
     const img::Document& doc = session_->doc();
     ShapeBox box;
     for (int i = 0; i < doc.layerCount(); ++i) {
@@ -234,7 +273,7 @@ void CanvasWidget::shapeBoxDrag(QPointF pos, Qt::KeyboardModifiers mods)
     const QPointF h = boxHandle(b, d.part), a = alt ? b.center() : boxHandle(b, (d.part + 4) % 8), v = h - a;
     const bool snaps = extras_.snap && !(mods & Qt::ControlModifier);
     double sx = 1, sy = 1;
-    if (d.part % 2 == 0 && d.box.layers.size() == 1 && !(mods & Qt::ShiftModifier)) {
+    if (d.part % 2 == 0 && (d.box.layers.size() == 1 || d.box.path >= 0) && !(mods & Qt::ShiftModifier)) {
         const QPointF to = h + (at - d.press);
         const auto stretch = [&](double from, double span, double value, bool vertical) {
             if (std::abs(span) < 1e-9) return 1.0;
@@ -282,6 +321,15 @@ void CanvasWidget::shapeBoxRelease()
     } else if (d.box.line) {
         if (d.line && !session_->dragLineEnd(d.box.layers.front(), *d.line)) emit message(tr("Impossible de transformer le tracé : un calque est verrouillé."));
     } else if (std::abs(d.map.a - 1) > 1e-9 || std::abs(d.map.d - 1) > 1e-9) {
+        if (d.box.path >= 0) {
+            img::Path* path = session_->pathAt(d.box.path);
+            if (!path || d.box.first >= path->subpaths.size()) return;
+            img::Path one{{path->subpaths[d.box.first]}};
+            img::mapPath(one, [&](double x, double y) { return std::pair{d.map.a * x + d.map.tx, d.map.d * y + d.map.ty}; });
+            path->subpaths[d.box.first] = std::move(one.subpaths.front());
+            session_->pathEdited(tr("Transformer le tracé"));
+            return;
+        }
         if (!session_->scaleShapes(d.box.layers, d.map, d.box.first)) emit message(tr("Impossible de transformer le tracé : un calque est verrouillé."));
     }
 }
@@ -368,7 +416,7 @@ void CanvasWidget::paintShapeBox(QPainter& p)
         p.setPen(QPen(blue, 1));
         p.setBrush(Qt::NoBrush);
         p.drawRect(QRectF(fromDoc(b.topLeft()), fromDoc(b.bottomRight())));
-        if (tools_->tool == Tool::EllipseShape || tools_->tool == Tool::Polygon) { // repère du centre (#13314)
+        if (box->path < 0 && (tools_->tool == Tool::EllipseShape || tools_->tool == Tool::Polygon)) { // repère du centre (#13314)
             const QPointF c = fromDoc(b.center());
             for (const auto& [color, width] : {std::pair{QColor(255, 255, 255, 180), 3.0}, std::pair{blue, 1.0}}) {
                 p.setPen(QPen(color, width));
@@ -387,12 +435,13 @@ void CanvasWidget::paintShapeBox(QPainter& p)
             if (shapeDrag_.line) outline(img::livePath(*shapeDrag_.line));
         } else {
             const img::Affine m = shapeDrag_.map;
-            for (int i : shapeDrag_.box.layers) {
-                img::Path path = session_->doc().layer(i).vmask->path;
+            const auto scaled = [&](img::Path path) {
                 path.subpaths.erase(path.subpaths.begin(), path.subpaths.begin() + static_cast<std::ptrdiff_t>(std::min(shapeDrag_.box.first, path.subpaths.size())));
                 img::mapPath(path, [&](double x, double y) { return std::pair{m.a * x + m.tx, m.d * y + m.ty}; });
                 outline(path);
-            }
+            };
+            for (int i : shapeDrag_.box.layers) scaled(session_->doc().layer(i).vmask->path);
+            if (const img::Path* work = shapeDrag_.box.path >= 0 ? session_->pathAt(shapeDrag_.box.path) : nullptr) scaled(*work);
         }
     }
     for (const CornerWidget& w : widgets)

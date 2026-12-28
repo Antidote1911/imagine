@@ -1977,6 +1977,10 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
                  for (CanvasWidget* c : findChildren<CanvasWidget*>()) c->setPatternPreview(patternPreview_);
                  updateActions();
              }});
+    h.insert(QStringLiteral("view.compareWithOriginal"), {[this] {
+                 if (comparing()) endCompare();
+                 else startCompare();
+             }});
     h.insert(QStringLiteral("view.flipHorizontal"), {[this] {
                  if (CanvasWidget* c = currentCanvas()) c->setViewFlipped(!c->viewFlipped());
                  updateActions();

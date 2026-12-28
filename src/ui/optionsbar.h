@@ -73,6 +73,8 @@ private:
 public:
     // La cible des outils (calque, arrière-plan, masque) : grise les modes de peinture qu'elle ne peut pas prendre.
     void setDocumentTarget(Session* session);
+    // Une couche alpha ou le mode Masque ciblé : les outils de forme y peignent, et leur mode Forme se lit « Pixels »
+    bool shapeIntoChannel() const { return intoChannel_; }
     void setPaintTarget(bool transparency, bool colour, const std::vector<img::BlendMode>& greyedGradient = {}, bool indexed = false);
     // Dégradé : forced, un calque Dégradé choisi, retouché en mode Dégradé quel que soit le choix (case Mode grisée) ;
     // maskControls, un masque de fusion ciblé (Mode et Opacité restent montrés en mode Dégradé, PhotoCraft bar.rs)
@@ -561,6 +563,7 @@ private:
     QCheckBox* adjBrushOverlay_ = nullptr;
     QSpinBox *adjBrushOpacity_ = nullptr, *adjBrushFlow_ = nullptr;
     QPointer<Session> documentTarget_;
+    bool intoChannel_ = false;
     std::array<float, 4> mixerForeground() const;
     void refreshMixerLoad();
     QToolButton *mixerPreset_ = nullptr, *mixerLoad_ = nullptr, *mixerLoadAfter_ = nullptr, *mixerCleanAfter_ = nullptr;

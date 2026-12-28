@@ -297,6 +297,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Affichage › Format des pixels propose les préréglages et les formats personnalisés dans le même ordre que la boîte de suppression. Supprimer un format de la liste conserve la correction affichée dans le document.
 - Un format de pixels personnalisé peut être enregistré sans nom.
 - Enregistrer un format des pixels dont le facteur est déjà dans la liste renomme cette entrée. Deux formats peuvent porter le même nom.
+- Affichage › Comparer avec l'original : l'image telle qu'elle a été ouverte à gauche d'une ligne à faire glisser, l'image courante à droite. Elle suit les rotations, les recadrages et les changements de taille. La Main et le Zoom restent utilisables ; **Échap**, **Entrée**, un autre outil ou une retouche la quittent. Indisponible avec des plans de travail.
 - Affichage › Aperçu du motif (indisponible avec des plans de travail ; le document répété tout autour, les déplacements bouclent aux bords de la zone de travail, règle de PhotoCraft ; Affichage › Afficher › Limites des carreaux de l'aperçu du motif entoure le document lui-même en bleu) et Aperçu pixel art (pixels nets à tous les zooms)
 - Quand **Extras** est désactivé, le menu **Affichage › Afficher** indique les éléments masqués par un tiret.
   Les limites des carreaux gardent leur coche, même pendant l’aperçu du motif.
@@ -1953,6 +1954,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Avec un outil de forme, maintenez `Ctrl` pour utiliser Sélection de tracé.
 - Une forme choisie avec Sélection de tracé ou un outil de forme montre son cadre sur l’image. Glissez les poignées
   pour changer sa taille (**Maj** sur un coin garde les proportions), les pastilles pour arrondir les coins, avec **Alt** pour un seul coin d’un rectangle.
+  Avec l’Ellipse en mode Tracé, la dernière ellipse du tracé de travail a le même cadre.
 - La **Pipette** prend aussi la couleur de ce qui entoure l'image. En mode Masque, sur une couche alpha ou une seule couche de couleur, elle en lit la valeur en gris.
 - **Lisser** garde l'adouci d'une sélection : les coins s'arrondissent, les poussières et les petits trous disparaissent.
 - **Mémoriser** et **Récupérer la sélection** mêlent les pixels à demi sélectionnés comme des couches : récupérer deux fois une luminosité en Intersection la resserre sur les tons clairs.

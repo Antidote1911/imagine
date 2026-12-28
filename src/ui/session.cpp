@@ -129,6 +129,9 @@ Session::Session(img::Document doc, const QString& firstStateLabel, QObject* par
     img::History::nonLinear = historyOption(HistoryOption::NonLinear);
     img::History::visibilityUndoable = historyOption(HistoryOption::VisibilityUndoable);
     history_.reset(doc_, firstStateLabel.toStdString());
+    opened_ = doc_;
+    savedFrom_ = doc_.fromOpened;
+    savedSize_ = docRect().size();
     readSamplers();
     // Les noms des nouveaux calques et groupes continuent la numérotation du document (« Calque 1 », …)
     for (const img::Layer& l : doc_.layers()) {
@@ -234,8 +237,15 @@ void Session::setRecovered(const QString& name, const QString& path, const std::
     setModified(true);
 }
 
+std::optional<std::array<double, 9>> Session::savedGeometry(const img::Document& file) const
+{
+    return QSize(file.width(), file.height()) == savedSize_ ? savedFrom_ : std::nullopt; // un autre logiciel l'a remplacé
+}
+
 void Session::markSaved(const QString& path)
 {
+    savedFrom_ = doc_.fromOpened;
+    savedSize_ = docRect().size();
     dropFloating(); // l'état enregistré n'est plus remplacé
     path_ = path;
     stampFile();

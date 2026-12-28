@@ -201,7 +201,7 @@ bool perspectiveCrop(Document& doc, const Quad& q, int width, int height, std::o
     }
     doc.setSize(width, height);
     doc.restore(std::move(layers), doc.activeOrNone(), std::move(selection));
-    mapDocumentPoints(doc, [&](double x, double y) { return forward->apply(x, y); });
+    mapDocumentPoints(doc, [&](double x, double y) { return forward->apply(x, y); }, forward->m);
     // Les échantillons sont attachés au centre des pixels. Un point peut sortir du cadre
     // ou se trouver sur l’horizon de la projection. Vérifier les bornes avant l’arrondi.
     size_t kept = 0;

@@ -2625,7 +2625,9 @@ void OptionsBar::readShapePages()
     for (const ShapePage& p : shapePages_) {
         if (stack_->currentWidget() != p.page) continue;
         ToolState::ShapeSettings& s = tools_->shape;
-        s.mode = static_cast<ToolState::ShapeMode>(p.mode->currentIndex());
+        // Dans une couche, « Pixels » est le mode Forme : il revient avec les calques (PhotoCraft #33437)
+        const auto mode = static_cast<ToolState::ShapeMode>(p.mode->currentIndex());
+        s.mode = intoChannel_ && mode == ToolState::ShapeMode::Pixels && s.mode != mode ? ToolState::ShapeMode::Shape : mode;
         s.blend = blendModeOf(p.blend);
         s.opacity = p.opacity->value();
         s.antialias = p.antialias->isChecked();
@@ -2670,7 +2672,7 @@ QCheckBox* OptionsBar::alignEdgesCheck()
     styleSyncs_.push_back([this, box] {
         const Tool tool = tools_->tool;
         const bool selection = tool == Tool::PathSelection || tool == Tool::DirectSelection;
-        const bool shape = ToolState::pathTool(tool) ? tools_->penShape : tools_->shape.mode == ToolState::ShapeMode::Shape;
+        const bool shape = ToolState::pathTool(tool) ? tools_->penShape : tools_->shape.mode == ToolState::ShapeMode::Shape && !intoChannel_;
         box->setEnabled(selection ? shapeSize_.has_value() && shapePathEdited_ : shape);
         box->setChecked(tools_->shape.alignEdges);
     });
@@ -5742,6 +5744,7 @@ bool OptionsBar::updateDocumentUnits()
 void OptionsBar::setDocumentTarget(Session* session)
 {
     documentTarget_ = session;
+    if (const bool into = session && session->alphaTarget() >= 0; into != std::exchange(intoChannel_, into) && ToolState::shapeTool(tools_->tool)) refresh();
     if (updateDocumentUnits() && syncMarquee_ && tools_->marquee()) syncMarquee_();
     showArtHistoryMode();
     showAdjustmentBrushKinds();
@@ -6058,13 +6061,15 @@ void OptionsBar::refresh()
     for (const ShapePage& p : shapePages_) {
         const ToolState::ShapeSettings& s = tools_->shape;
         const QSignalBlocker b1(p.mode), b2(p.blend), b3(p.opacity), b4(p.antialias);
-        p.mode->setCurrentIndex(static_cast<int>(s.mode));
+        const bool painted = intoChannel_ && s.mode == ToolState::ShapeMode::Shape; // une couche ne prend pas de calque de forme (#33437)
+        if (auto* rows = qobject_cast<QStandardItemModel*>(p.mode->model())) rows->item(static_cast<int>(ToolState::ShapeMode::Shape))->setEnabled(!intoChannel_);
+        p.mode->setCurrentIndex(static_cast<int>(painted ? ToolState::ShapeMode::Pixels : s.mode));
         selectBlendMode(p.blend, s.blend);
         p.opacity->setValue(s.opacity);
         p.antialias->setChecked(s.antialias);
-        p.shapeOnly->setVisible(s.mode == ToolState::ShapeMode::Shape);
+        p.shapeOnly->setVisible(s.mode == ToolState::ShapeMode::Shape && !painted);
         p.pixelsOnly->setVisible(s.mode == ToolState::ShapeMode::Pixels);
-        p.ops->setEnabled(s.mode != ToolState::ShapeMode::Pixels);
+        p.ops->setEnabled(s.mode != ToolState::ShapeMode::Pixels && !painted);
         refreshShapeAppearance(p);
         static const char* opIcons[] = {"square-plus", "square-minus", "squares-intersect", "squares-exclude"};
         p.ops->setIcon(icons::get(QLatin1String(s.mode == ToolState::ShapeMode::Shape && s.newLayer ? "square" : opIcons[static_cast<int>(tools_->pathOp)])));

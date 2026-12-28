@@ -198,7 +198,16 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       l'extension d'Imagine (#27006), série 326. Essai `turnsWaitAndContentsKeepTheirFile`.
 - [x] Variantes contextuelles allumées par défaut, leur arrêt étant enregistré dans `.imagine`, PSD et ATN (#32338), série 333. Essais
       `testPsdFixtures` et `contextualAlternates`.
-- [ ] Avec une couche alpha pour cible, la barre d'options des formes montre encore Forme au lieu de Pixels (#33437).
+- [x] Couche alpha ou mode Masque ciblé, série 339 : la barre d'options des formes montre Pixels, les poignées et le prélèvement
+      par Alt du calque de forme s'effacent (#33437). Essai `shapeIntoChannelAndRename`.
+- [x] Ellipse en mode Tracé, série 340 : la dernière ellipse du tracé de travail a un cadre à huit poignées, « Transformer le tracé »
+      (#34025). Essai `workEllipseBox`.
+- [x] Affichage › Comparer avec l'original, série 341 : l'image ouverte à gauche d'une ligne, la courante à droite (#28252). La
+      géométrie suit par une homographie gardée dans chaque état (`Document::fromOpened`). Essais `compareWithOriginal` et
+      `compareFollowsCanvas`.
+- [ ] Comparer avec l'original : PhotoCraft remplace la barre d'options par Zoom, Main et Fermer, et refait les styles et les textes
+      à la nouvelle taille ; ici l'image ouverte est simplement mise à l'échelle. Un état relu d'un historique enregistré n'a pas de
+      comparaison.
 
 ### Version 0.46.0
 

@@ -29,7 +29,7 @@ void restoreChannels(Document& doc, const std::vector<AlphaChannel>& saved)
 
 History::State History::capture(const Document& doc)
 {
-    State s{{}, 0, doc.layers(), doc.activeOrNone(), doc.selection(), doc.width(), doc.height(), doc.countGroups, doc.activeCountGroup, doc.notes, doc.samplers, doc.paths, doc.activePath, doc.symmetryLayer, doc.slices, doc.guides, doc.light, doc.channels, doc.resolution, doc.pixelAspect, doc.scale, doc.comps, doc.textStyles, doc.color, doc.variables, doc.timeline};
+    State s{{}, 0, doc.layers(), doc.activeOrNone(), doc.selection(), doc.width(), doc.height(), doc.countGroups, doc.activeCountGroup, doc.notes, doc.samplers, doc.paths, doc.activePath, doc.symmetryLayer, doc.slices, doc.guides, doc.light, doc.channels, doc.resolution, doc.pixelAspect, doc.scale, doc.comps, doc.textStyles, doc.color, doc.variables, doc.timeline, doc.fromOpened};
     for (Layer& l : s.layers) doc.tagged(l); // relus tels quels : les formes d'historique y prennent les valeurs exactes
     return s;
 }
@@ -56,6 +56,7 @@ void History::apply(const State& s, Document& doc)
     doc.variables = s.variables;
     doc.timeline = s.timeline;
     doc.color = s.color;
+    doc.fromOpened = s.fromOpened;
     restoreChannels(doc, s.channels);
 }
 
@@ -962,6 +963,7 @@ bool History::adopt(StoredHistory h)
         s.origin = from.origin;
         s.visibility = std::move(from.visibility);
         s.symmetryLayer = from.symmetryLayer;
+        s.fromOpened.reset(); // le fichier ne garde pas la géométrie de ses états
         return s;
     };
     std::vector<State> states;

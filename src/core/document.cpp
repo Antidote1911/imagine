@@ -3683,8 +3683,21 @@ int flattenAllMasks(Document& doc)
     return n;
 }
 
-void mapDocumentPoints(Document& doc, const std::function<std::pair<double, double>(double, double)>& f)
+void mapDocumentPoints(Document& doc, const std::function<std::pair<double, double>(double, double)>& f, const std::optional<std::array<double, 9>>& projection)
 {
+    if (doc.fromOpened) {
+        std::array<double, 9> by{};
+        if (projection) by = *projection;
+        else {
+            const auto [ox, oy] = f(0, 0);
+            const auto [ax, ay] = f(1, 0);
+            const auto [bx, by2] = f(0, 1);
+            by = {ax - ox, bx - ox, ox, ay - oy, by2 - oy, oy, 0, 0, 1};
+        }
+        const std::array<double, 9> was = *doc.fromOpened;
+        for (size_t i = 0; i < 3; ++i)
+            for (size_t j = 0; j < 3; ++j) (*doc.fromOpened)[i * 3 + j] = by[i * 3] * was[j] + by[i * 3 + 1] * was[3 + j] + by[i * 3 + 2] * was[6 + j];
+    }
     // Repères : un repère vertical suit l'image de son abscisse (au milieu de la hauteur), un horizontal celle de
     // son ordonnée ; après un quart de tour, un repère change d'orientation, comme dans Photoshop
     {

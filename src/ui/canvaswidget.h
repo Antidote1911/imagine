@@ -578,7 +578,18 @@ protected:
     void inputMethodEvent(QInputMethodEvent* e) override;
     QVariant inputMethodQuery(Qt::InputMethodQuery query) const override;
 
+public:
+    // Affichage › Comparer avec l'original (canvascompare.cpp)
+    bool comparing() const { return compare_.has_value(); }
+    bool canCompare() const; // ni plan de travail, ni retouche ouverte
+    bool startCompare();
+    void endCompare();
+    double comparePosition() const { return compare_ ? compare_->at : -1; } // part de la largeur de la vue
+    void setComparePosition(double share);
+    bool compareLineAt(QPointF widgetPos) const;
+
 signals:
+    void compareEndRequested(); // Échap ou Entrée
     void pictureChanged(); // showReady a donné une autre image sans que le document change
     void rolloverChanged(int layer); // calque dont la vue montre le contour au survol (−1 : aucun)
     void penEndChanged(bool eraser); // le stylet a été retourné : bout gomme, ou pointe
@@ -768,6 +779,7 @@ private:
     struct ShapeBox {
         size_t first = 0; // premier sous-tracé encadré ; 0 : tout le tracé
         std::vector<int> layers;
+        int path = -1;                      // l'ellipse du tracé de travail, au lieu de calques : l'indice du tracé
         QRectF bounds;                      // des tracés, en pixels du document
         std::optional<img::LiveShape> line; // trait dynamique seul avec l'outil Trait
     };
@@ -798,7 +810,9 @@ private:
     } addedComponent_;
     uint64_t placedCustomShape_ = 0; // calque que l'outil Forme personnalisée vient de placer : le seul encadré avec lui
     bool shapeCornersShown() const;
+    bool shapePaintsChannel() const;
     std::optional<ShapeBox> shapeBox() const;
+    std::optional<ShapeBox> workEllipse() const;
     static int lineEndPart(const std::array<double, 2>& end, const std::array<double, 2>& other);
     std::vector<CornerWidget> cornerWidgets() const;
     int shapeBoxPartAt(QPointF pos) const;
@@ -1553,6 +1567,13 @@ private:
     QImage displayed(const QImage& image);
     QImage displayed_;
     qint64 displayedKey_ = 0;
+    struct Compare {
+        double at = 0.5;
+        QImage before;
+    };
+    std::optional<Compare> compare_;
+    bool compareDrag_ = false;
+    void paintCompare(QPainter& p);
     bool patternPreview_ = false;
     bool pixelArt_ = false;
     double rotateStartAngle_ = 0; // outil Rotation de l'affichage : angle et point de départ (à l'écran)

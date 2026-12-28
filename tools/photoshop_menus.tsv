@@ -770,6 +770,7 @@ View	Print Size		view.printSize
 View	Actual Size		view.actualSize
 View	---		---
 View	Flip Horizontal		view.flipHorizontal
+View	Compare with Original		view.compareWithOriginal
 View/Screen Mode	Standard Screen Mode		view.screenMode.standard
 View/Screen Mode	Full Screen Mode With Menu Bar		view.screenMode.fullScreenWithMenuBar
 View/Screen Mode	Full Screen Mode		view.screenMode.fullScreen

@@ -4075,7 +4075,9 @@ private slots:
                 b.send(QEvent::MouseMove, (from + to) / 2);
                 b.send(QEvent::MouseMove, to);
                 b.send(QEvent::MouseButtonRelease, to);
-                return img::subpathBounds(b.s->doc().paths.back().path.subpaths.back());
+                const auto bounds = img::subpathBounds(b.s->doc().paths.back().path.subpaths.back());
+                b.s->undo(); // le cadre d'une ellipse prendrait l'appui suivant (PhotoCraft #34025)
+                return bounds;
             };
             const auto free = [&](QPointF from, QPointF to) { return drawn(from, to, true) == drawn(from, to, false); };
             QVERIFY2(free({104, 300}, {298, 387}), toolInfo(t).icon);
