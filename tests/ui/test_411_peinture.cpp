@@ -200,6 +200,123 @@ private slots:
         QCOMPARE(held, 999.0);
     }
 
+    // Correspondance de la couleur, Luminance seule (PhotoCraft #25758) : une couleur garde sa teinte ; le Fondu n'y change rien
+    void matchColorLuminanceAlone()
+    {
+        const auto run = [](img::Rgba8 c, float luminance, float fade = 0) {
+            img::Layer l;
+            l.pixels.fillRect({0, 0, 4, 4}, c);
+            img::LabStats stats = *img::labStats(l, {0, 0, 4, 4}, nullptr);
+            stats.rgb8 = true;
+            img::matchColor(l, {0, 0, 4, 4}, stats, std::nullopt, {.luminance = luminance, .fade = fade}, {});
+            return l.pixelAt(1, 1);
+        };
+        const img::Rgba8 red = run({255, 0, 0, 255}, 50);
+        QVERIFY2(std::abs(red.r - 214) <= 2 && red.g == 0 && red.b == 0, qPrintable(QString::number(red.r)));
+        const img::Rgba8 dark = run({128, 128, 128, 255}, 50), light = run({128, 128, 128, 255}, 150);
+        QVERIFY(std::abs(dark.r - 106) <= 2 && std::abs(dark.r - dark.b) <= 1);
+        QVERIFY(std::abs(light.r - 143) <= 2);
+        QVERIFY(run({128, 128, 128, 255}, 50, 100) == dark);
+    }
+
+    // Antipoussière garde l'alpha ; les pixels transparents restent et ne comptent pas (PhotoCraft #29531)
+    void dustKeepsAlpha()
+    {
+        constexpr int W = 9, H = 7;
+        img::FloatImage px(size_t(W * H * 4), 0.f);
+        const auto put = [&](int x, int y, std::array<float, 4> c) { std::copy(c.begin(), c.end(), px.begin() + (y * W + x) * 4); };
+        const auto at = [&](const img::FloatImage& p, int x, int y) {
+            std::array<float, 4> c{};
+            std::copy_n(p.begin() + (y * W + x) * 4, 4, c.begin());
+            return c;
+        };
+        using C = std::array<float, 4>;
+        put(1, 1, C{0, 1, 0, 1}), put(2, 2, C{0, 0, 1, 1}), put(3, 1, C{0, 1, 0, 1}); // le bleu a deux voisins verts
+        for (int y = 3; y < 7; ++y)
+            for (int x = 5; x < 9; ++x) put(x, y, C{0, 0, 1, 0.5f});
+        put(6, 5, C{1, 1, 0, 0.75f});
+        put(8, 0, C{0.25f, 0.5f, 0.75f, 0.3f}); // seul
+        const img::FloatImage was = px;
+        img::median(px, W, H, 1, 0);
+        for (int y = 0; y < H; ++y)
+            for (int x = 0; x < W; ++x) {
+                QCOMPARE(at(px, x, y)[3], at(was, x, y)[3]);
+                if (at(was, x, y)[3] == 0) QVERIFY(at(px, x, y) == at(was, x, y));
+            }
+        QVERIFY(at(px, 1, 1) == at(was, 1, 1) && at(px, 8, 0) == at(was, 8, 0));
+        QVERIFY(at(px, 2, 2) == (C{0, 1, 0, 1}));
+        QVERIFY(at(px, 6, 5) == (C{0, 0, 1, 0.75f}));
+        // Un alpha qui n'est pas un nombre : le pixel seul garde sa couleur
+        img::FloatImage lone(size_t(W * H * 4), 0.f);
+        const C bad{0.25f, 0.5f, 0.75f, std::numeric_limits<float>::quiet_NaN()};
+        std::copy(bad.begin(), bad.end(), lone.begin() + (3 * W + 4) * 4);
+        img::median(lone, W, H, 2, 0);
+        QVERIFY(std::equal(bad.begin(), bad.begin() + 3, lone.begin() + (3 * W + 4) * 4));
+        QVERIFY(at(lone, 5, 3) == C{});
+    }
+
+    // Peinture à l'huile : l'Échelle ne change que le relief, plus gros et à peu près aussi fort (PhotoCraft #31304)
+    void oilScaleIsTheRelief()
+    {
+        constexpr int W = 120, H = 90;
+        const auto painted = [](float scale, bool lighting, bool flat) {
+            img::FloatImage px(size_t(W * H * 4), 1.f);
+            for (int y = 0; y < H; ++y)
+                for (int x = 0; x < W; ++x) {
+                    float* p = &px[size_t(y * W + x) * 4];
+                    p[0] = flat ? .5f : float((x / 8 + y / 8) % 2) * .7f, p[1] = flat ? .5f : std::sin(float(x) * .31f + float(y) * .17f) * .5f + .5f, p[2] = flat ? .5f : float(y) / H;
+                }
+            img::oilPaint(px, W, H, 0, 0, {.stylization = 4, .cleanliness = 2.3f, .scale = scale, .bristleDetail = 10, .lighting = lighting, .angle = -60, .shine = 1.3f});
+            return px;
+        };
+        QVERIFY(painted(0.1f, false, false) == painted(10, false, false));
+        std::vector<double> coarse, spread;
+        for (const float scale : {0.1f, 0.8f, 3.f, 10.f}) {
+            const img::FloatImage px = painted(scale, true, true);
+            const auto at = [&](int x, int y) { return double(px[size_t(y * W + x) * 4]); };
+            double mean = 0, var = 0, step = 0;
+            int n = 0;
+            for (int y = 20; y < H - 20; ++y)
+                for (int x = 20; x < W - 20; ++x, ++n) mean += at(x, y);
+            mean /= n;
+            for (int y = 20; y < H - 20; ++y)
+                for (int x = 20; x < W - 20; ++x) {
+                    var += std::pow(at(x, y) - mean, 2);
+                    step += (std::pow(at(x + 1, y) - at(x, y), 2) + std::pow(at(x, y + 1) - at(x, y), 2)) / 2;
+                }
+            spread.push_back(std::sqrt(var / n));
+            coarse.push_back(std::sqrt(step / var));
+        }
+        for (size_t i = 1; i < 4; ++i) QVERIFY2(coarse[i] < coarse[i - 1], qPrintable(QString::number(i)));
+        for (const double v : spread) QVERIFY2(v > spread[1] * .5 && v < spread[1] * 1.6, qPrintable(QString::number(v / spread[1])));
+    }
+
+    // PFM : la lumière linéaire, quel que soit le profil ; pas de transparence (PhotoCraft)
+    void pfmIsLinearAndOpaque()
+    {
+        for (const bool gray : {false, true}) {
+            img::FlatImage image;
+            QVERIFY(image.allocate(2, 1, {gray ? img::ColorMode::Grayscale : img::ColorMode::Rgb, img::SampleType::F32}));
+            const int alpha = image.format.colors();
+            for (size_t i = 0; i < 2; ++i) {
+                for (int c = 0; c < alpha; ++c) img::writeSample(image.at(i), img::SampleType::F32, c, 0.25f);
+                img::writeSample(image.at(i), img::SampleType::F32, alpha, i ? 0.5f : 1.f);
+            }
+            image.alpha = true;
+            auto doc = img::documentFromFlat(image, "Image", "Image");
+            QString why;
+            QStringList notes;
+            const QByteArray b = imageio::write(doc, QStringLiteral("pfm"), {}, why, &notes);
+            QVERIFY2(!b.isEmpty(), qPrintable(why));
+            img::FlatImage back;
+            std::string err;
+            QVERIFY2(img::decodeRasterFile(img::RasterFormat::Netpbm, {b.begin(), b.end()}, back, err), err.c_str());
+            QVERIFY(std::abs(img::readSample(back.at(0), img::SampleType::F32, 0) - 0.25f) < 1e-5f);
+            // Une couleur se pose sur du blanc ; un gris garde sa valeur
+            QVERIFY(std::abs(img::readSample(back.at(1), img::SampleType::F32, 0) - (gray ? 0.25f : 0.625f)) < 1e-4f);
+        }
+    }
+
     // Une étape Flamme d'un fichier .atn devient Rendu › Flamme, et se réécrit telle quelle (PhotoCraft #30317)
     void flameStepFromAtn()
     {

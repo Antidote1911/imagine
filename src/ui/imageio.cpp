@@ -848,13 +848,17 @@ QByteArray writeRaster(const img::Document& doc, img::RasterFormat format, const
     t.deep32 = format == F::Fits || format == F::Netpbm;
     t.cmyk = format == F::Netpbm; // PAM CMYK
     t.icc = doc.color.format.mode == img::ColorMode::Cmyk && t.cmyk; // le PAM garde les valeurs CMJN
-    // Un PFM, le Netpbm à virgule flottante, porte la lumière linéaire sans transparence, posée sur du blanc (PhotoCraft #30972, #30974)
-    if (format == F::Netpbm && doc.color.format.sample == img::SampleType::F32) {
-        t.alpha = false;
+    // Un PFM, le Netpbm à virgule flottante, porte la lumière linéaire sans transparence : une image en couleurs se pose
+    // sur du blanc, un gris garde ses valeurs (PhotoCraft #30972, #30974)
+    const bool pfm = format == F::Netpbm && doc.color.format.sample == img::SampleType::F32;
+    if (pfm) {
+        t.alpha = doc.color.format.mode == img::ColorMode::Grayscale;
         t.linear = !t.icc;
     }
     img::FlatImage flat = img::forFile(doc, t);
     flat.icc.clear();
+    if (pfm && flat.format.mode == img::ColorMode::Grayscale)
+        for (size_t i = 0; i < static_cast<size_t>(flat.width) * static_cast<size_t>(flat.height); ++i) img::writeSample(flat.at(i), img::SampleType::F32, 1, 1.f);
     if (flat.px.empty()) {
         error = tr("Image trop grande.");
         return {};

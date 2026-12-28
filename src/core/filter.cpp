@@ -521,7 +521,7 @@ void medianOf(FloatImage& px, int w, int h, int radius, bool square, bool exact,
     // Niveaux 8 bits de chaque couche, puis histogramme glissant le long de chaque ligne (Huang)
     constexpr uint16_t empty = 256; // un dernier niveau, pour les pixels transparents
     std::vector<uint16_t> levels(static_cast<size_t>(w) * h * 4);
-    eachPixel(levels.size(), [&](size_t i) { levels[i] = seen.empty() || seen[i / 4] > 0 ? toByte(px[i]) : empty; });
+    eachPixel(levels.size(), [&](size_t i) { levels[i] = seen.empty() || !(seen[i / 4] <= 0) ? toByte(px[i]) : empty; });
     const auto at = [&](int x, int y, int c) { return levels[(static_cast<size_t>(std::clamp(y, 0, h - 1)) * w + std::clamp(x, 0, w - 1)) * 4 + c]; };
     parallelFor(static_cast<size_t>(h), [&](size_t yy) {
         const int y = static_cast<int>(yy);
