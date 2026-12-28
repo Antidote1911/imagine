@@ -6921,6 +6921,8 @@ void CanvasWidget::pointerRelease()
                 else
                     session_->patch(off, tools_->patch);
             }
+        } else {
+            emit message(tr("Faites maintenant glisser la sélection sur une autre zone.")); // un clic seul ne change rien (PhotoCraft #1715)
         }
         break;
     }
@@ -7449,6 +7451,7 @@ void CanvasWidget::finishLasso()
     session_->combineSelection(feathered(shape), dragOp_, selectionLabel());
     recordPolygon(outline);
     if (tells && !session_->doc().hasSelection()) emit lassoFoundNothing();
+    if (tools_->tool == Tool::Patch && session_->doc().hasSelection()) emit message(tr("Faites maintenant glisser la sélection sur une autre zone."));
     // Le Lasso le dit avec ou sans contour progressif (PhotoCraft #34064)
     if (tools_->tool == Tool::Lasso || tools_->selectionSettings().feather > 0) warnIfOutlineHidden(this, session_->doc().selection());
 }

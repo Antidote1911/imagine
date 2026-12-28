@@ -3344,6 +3344,10 @@
         <translation>Resize Slice</translation>
     </message>
     <message>
+        <source>Faites maintenant glisser la sélection sur une autre zone.</source>
+        <translation>Now drag the selection onto another area.</translation>
+    </message>
+    <message>
         <source>Impossible de modifier le texte : le calque est verrouillé.</source>
         <translation>Cannot edit the text: the layer is locked.</translation>
     </message>

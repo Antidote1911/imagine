@@ -69,6 +69,33 @@ private slots:
         w.currentSession()->setUnsaved(false);
     }
 
+    // Pièce : la suite du geste est dite après le tracé, et après un clic sans glisser (PhotoCraft #1715)
+    void patchTellsNextStep()
+    {
+        MainWindow w;
+        w.resize(1430, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* c = w.newDocument(320, 220, true);
+        c->zoomActual();
+        c->centerOn({160, 110});
+        w.setTool(Tool::Patch);
+        QStringList told;
+        connect(c, &CanvasWidget::message, &w, [&](const QString& t) { told << t; });
+        const auto at = [&](double x, double y) { return c->fromDoc({x, y}).toPoint(); };
+        QTest::mousePress(c, Qt::LeftButton, {}, at(60, 60));
+        for (const QPoint p : {at(120, 60), at(120, 120), at(60, 120)}) QTest::mouseMove(c, p);
+        QTest::mouseRelease(c, Qt::LeftButton, {}, at(60, 120));
+        QVERIFY(c->session()->doc().hasSelection());
+        const QString hint = QStringLiteral("Faites maintenant glisser la sélection sur une autre zone.");
+        QCOMPARE(told, QStringList{hint});
+        const int history = c->session()->history().index();
+        QTest::mouseClick(c, Qt::LeftButton, {}, at(80, 100));
+        QCOMPARE(told, (QStringList{hint, hint}));
+        QCOMPARE(c->session()->history().index(), history);
+        c->session()->setUnsaved(false);
+    }
+
     // Un JPEG de Photoshop garde ses repères, et deux résolutions différentes se disent (PhotoCraft #7300, #1018)
     void jpegGuidesAndResolutions()
     {
