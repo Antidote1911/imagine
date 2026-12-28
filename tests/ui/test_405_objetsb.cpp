@@ -63,6 +63,25 @@ private slots:
         QVERIFY(errors.isEmpty());
         QCOMPARE(QDir(out.path()).entryList(QDir::Files), QStringList{QStringLiteral("x.PNG")});
     }
+
+    // Ouvrir un fichier déjà ouvert montre son onglet (PhotoCraft #6598)
+    void openFileShowsItsTab()
+    {
+        QTemporaryDir dir;
+        QImage red(20, 10, QImage::Format_RGB32);
+        red.fill(Qt::red);
+        const QString a = dir.filePath(QStringLiteral("a.png")), b = dir.filePath(QStringLiteral("b.png"));
+        QVERIFY(red.save(a) && red.save(b));
+        MainWindow w;
+        QVERIFY(w.openFile(a) && w.openFile(b));
+        CanvasWidget* second = w.currentCanvas();
+        QVERIFY(w.openFile(QDir(dir.path()).filePath(QStringLiteral("./a.png"))));
+        QVERIFY(w.currentCanvas() != second);
+        QCOMPARE(QFileInfo(w.currentSession()->path()).fileName(), QStringLiteral("a.png"));
+        QVERIFY(w.canvasAt(0) && w.canvasAt(1) && !w.canvasAt(2));
+        QVERIFY(w.openFile(b));
+        QCOMPARE(w.currentCanvas(), second);
+    }
 };
 
 static const UiTestsIn<UiTest405ObjetsB> registered;

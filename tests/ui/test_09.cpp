@@ -509,7 +509,7 @@ private slots:
         // Enregistrement : l'objet est relu avec son contenu
         const QString saved = dir.filePath(QStringLiteral("objets.imagine"));
         QVERIFY(w.writeFile(canvas, saved));
-        QVERIFY(w.openFile(saved));
+        QVERIFY(w.openFile(saved, QStringLiteral("imagine"))); // le format nommé : une seconde copie, pas l'onglet déjà ouvert
         Session* reopened = w.currentSession();
         QVERIFY(reopened != s && reopened->doc().activeLayer()->smart && reopened->doc().activeLayer()->smart->contents->width() == 4);
         cmd("file.close")->trigger();

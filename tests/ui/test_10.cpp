@@ -4563,8 +4563,8 @@ private slots:
         // Ouvrir : le script inverse l'image ouverte
         QVERIFY(w.openFile(image));
         QCOMPARE(w.currentSession()->doc().layer(0).pixelAt(2, 2), (img::Rgba8{55, 245, 245, 255}));
-        // Fermer : l'action s'exécute (sur le document qui reste)
-        QVERIFY(w.openFile(image));
+        // Fermer : l'action s'exécute (sur le document qui reste) ; le format nommé ouvre une seconde copie du fichier
+        QVERIFY(w.openFile(image, QStringLiteral("png")));
         QCOMPARE(w.currentSession()->doc().layer(0).pixelAt(2, 2), (img::Rgba8{55, 245, 245, 255}));
         w.currentSession()->markSaved(image); // pas de question à la fermeture
         QVERIFY(w.closeDocumentView(w.currentCanvas()));

@@ -429,6 +429,21 @@ Session* mainwindow::openedSession(img::Document doc, const QString& path)
     return session;
 }
 
+// Un fichier déjà ouvert montre son onglet : pas de second exemplaire lié au même fichier (PhotoCraft #6598)
+bool MainWindow::showIfOpen(const QString& path)
+{
+    const QString file = QFileInfo(path).canonicalFilePath();
+    if (file.isEmpty()) return false;
+    for (int i = 0; i < tabs_->count(); ++i)
+        if (const CanvasWidget* c = canvasAt(i); c && !c->session()->path().isEmpty() && QFileInfo(c->session()->path()).canonicalFilePath() == file) {
+            tabs_->setCurrentIndex(i);
+            setHomeVisible(false);
+            addRecent(path); // le dernier demandé reste en tête des fichiers récents
+            return true;
+        }
+    return false;
+}
+
 bool MainWindow::openFile(const QString& path, const QString& format, bool upright)
 {
     if (diagnostics::enabled()) diagnostics::record("file.open.begin", nullptr, nullptr, {{"type", diagnostics::fileType(path)}, {"forced", !format.isEmpty()}});
@@ -436,6 +451,7 @@ bool MainWindow::openFile(const QString& path, const QString& format, bool uprig
     if (format.isEmpty()) {
         const QString panel = presetPanels.value(QFileInfo(path).suffix().toLower());
         if (!panel.isEmpty()) return openPresetFile(path, panel);
+        if (showIfOpen(path)) return true;
     }
     const documentfonts::Loaded fonts = documentfonts::load(path); // avant la lecture : ses textes les trouvent déjà
     img::Document doc;

@@ -565,7 +565,7 @@ private slots:
             QVERIFY(h.count() == 1 && h.branchCount() == 0 && s->historyStored() && !s->isModified() && bytes(path).size() < old);
         }
         {
-            // Le premier geste attend l'historique : une étape faite aussitôt le suit
+            // Le premier geste attend l'historique : une étape faite aussitôt le suit (le format nommé en rouvre une copie : sans lui, l'onglet déjà ouvert se montre)
             MainWindow w;
             const auto canvas = [&] { return w.canvasAt(0); };
             QVERIFY(w.openFile(path));
@@ -573,11 +573,11 @@ private slots:
             for (int k = 0; k < 3; ++k) s->addLayer();
             QVERIFY(!s->loadingHistory() && s->historyStored());
             QVERIFY(w.writeFile(canvas(), path, false));
-            QVERIFY(w.openFile(path));
+            QVERIFY(w.openFile(path, QStringLiteral("imagine")));
             Session* again = w.currentSession();
             again->addLayer();
             QCOMPARE(again->history().count(), 5);
-            QVERIFY(w.openFile(path));
+            QVERIFY(w.openFile(path, QStringLiteral("imagine")));
             w.currentSession()->undo();
             QVERIFY(w.currentSession()->doc().layerCount() == 3 && w.currentSession()->history().canRedo());
             // La limite se dit à l'enregistrement

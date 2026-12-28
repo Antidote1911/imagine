@@ -111,6 +111,7 @@ public:
     CanvasWidget* newDocument(int width, int height, bool whiteBackground, const QColor& background = Qt::white, double resolution = 0); // 0 : celle par défaut
     // upright : redressé même avec « Ignorer les métadonnées de rotation » (contenu d'un objet dynamique lié)
     bool openFile(const QString& path, const QString& format = {}, bool upright = false);
+    bool showIfOpen(const QString& path); // l'onglet du document de ce fichier, s'il est ouvert
     void offerPhotoshopShortcuts(const std::function<kys::LiveSet()>& find);
     // Fichier › Assemblage : un dossier « nom » dans dir, avec le document et un dossier Links (fichiers liés)
     bool packageTo(CanvasWidget* canvas, const QString& dir, bool replace = false);

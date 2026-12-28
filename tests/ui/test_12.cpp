@@ -6141,10 +6141,10 @@ private slots:
                 if (!act->isSeparator() && act != clear) shown << act->text();
             QCOMPARE(shown, (QStringList{QStringLiteral("0 a.png"), QStringLiteral("1 b.png")})); // PhotoCraft #25912
             QVERIFY(clear->isEnabled());
-            // Ouvrir depuis la liste
+            // Ouvrir depuis la liste : b.png, déjà ouvert, montre son onglet (PhotoCraft #6598)
             const int tabs = w.findChildren<CanvasWidget*>().size();
-            recent->actions().at(1)->trigger(); // b.png
-            QCOMPARE(w.findChildren<CanvasWidget*>().size(), tabs + 1);
+            recent->actions().at(1)->trigger();
+            QCOMPARE(w.findChildren<CanvasWidget*>().size(), tabs);
             QCOMPARE(QFileInfo(w.currentSession()->path()).fileName(), QStringLiteral("b.png"));
 
             // Préférences : un seul fichier récent, 5 états d'historique, zoom à la molette
