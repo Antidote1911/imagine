@@ -1,13 +1,14 @@
 // Champs communs au panneau Caractère et à la barre d'options des outils Texte.
 #pragma once
 
+#include <QFontComboBox>
 #include <QString>
+#include <QStringList>
 
 #include <functional>
 #include <optional>
 
 class QComboBox;
-class QFontComboBox;
 class QWidget;
 struct ToolState;
 
@@ -43,6 +44,25 @@ QString rangeWarning(const QString& low, const QString& high); // « Une valeur 
 bool missingFont(const ToolState& tools);
 QString familyText(const ToolState& tools, const QString& family); // vide : plusieurs familles
 void showMissingStyle(QComboBox* box, const ToolState& tools);     // le style entre crochets, sans rien d'autre à choisir
+
+// Le menu des familles : les dernières choisies en tête, la plus récente d'abord, et chacune encore à sa place plus bas
+// (PhotoCraft #9160, #17343). Les lignes de tête n'existent que le temps du menu
+class FamilyBox final : public QFontComboBox {
+public:
+    explicit FamilyBox(QWidget* parent = nullptr);
+    void showPopup() override;
+    void hidePopup() override;
+
+protected:
+    void keyPressEvent(QKeyEvent* e) override;
+    void wheelEvent(QWheelEvent* e) override;
+
+private:
+    void dropRecents();
+    QStringList recents_; // les lignes de tête du moment
+    QWidget* line_;       // le trait qui les sépare de la liste
+    bool stepping_ = false; // une flèche ou la molette passe d'une famille à l'autre : ce n'est pas un choix
+};
 
 // Le survol ne valide rien. Une famille vide met fin à l'aperçu.
 void watchFamily(QFontComboBox* box, std::function<void()> restore, std::function<void(const QString&)> preview);

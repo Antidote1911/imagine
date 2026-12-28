@@ -122,7 +122,7 @@ CharacterPanel::CharacterPanel(ToolState* tools, QWidget* parent, bool propertie
 
     // Police et style
     auto* fontRow = new QHBoxLayout;
-    family_ = new QFontComboBox;
+    family_ = new TypeFields::FamilyBox;
     family_->setToolTip(tr("Définir la famille de polices"));
     TypeFields::watchFamily(family_, [this] { refresh(); }, [this](const QString& family) { emit familyHovered(family); });
     style_ = new QComboBox;

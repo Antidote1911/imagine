@@ -21630,6 +21630,14 @@ Use higher values to reduce the shakiness of brush strokes</translation>
         <translation>Pen and Line points, drawn shapes and the transform of a shape or path land on whole pixels.</translation>
     </message>
     <message>
+        <source>Nombre de polices récentes à afficher</source>
+        <translation>Number of Recent Fonts to Display</translation>
+    </message>
+    <message>
+        <source>Les dernières polices choisies viennent en tête du menu des polices</source>
+        <translation>The fonts chosen last come at the top of the font menu</translation>
+    </message>
+    <message>
         <source>Activer les variantes de glyphes des calques de texte</source>
         <translation>Enable Type Layer Glyph Alternates</translation>
     </message>

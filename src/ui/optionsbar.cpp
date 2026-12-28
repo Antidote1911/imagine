@@ -2134,7 +2134,7 @@ QWidget* OptionsBar::typePage(Tool tool)
     orient->setObjectName(QStringLiteral("textOrientation"));
     connect(orient, &QToolButton::clicked, this, &OptionsBar::textOrientationRequested);
     l->addWidget(orient);
-    page.family = new QFontComboBox;
+    page.family = new TypeFields::FamilyBox;
     page.family->setObjectName(QStringLiteral("textFamily"));
     page.family->setToolTip(tr("Définir la famille de polices"));
     page.family->setMaximumWidth(190);

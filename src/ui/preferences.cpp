@@ -494,6 +494,7 @@ Preferences Preferences::load()
     p.textPlaceholder = s.value(QStringLiteral("prefs/textPlaceholder"), p.textPlaceholder).toBool();
     p.textAutoLists = s.value(QStringLiteral("prefs/textAutoLists"), p.textAutoLists).toBool();
     p.vectorsOnPixels = s.value(QStringLiteral("prefs/vectorsOnPixels"), p.vectorsOnPixels).toBool();
+    p.recentFonts = std::clamp(s.value(QStringLiteral("prefs/recentFonts"), p.recentFonts).toInt(), 0, 100);
     p.textSpelling = s.value(QStringLiteral("prefs/textSpelling"), p.textSpelling).toBool();
     p.textAlternates = s.value(QStringLiteral("prefs/textAlternates"), p.textAlternates).toBool();
     return p;
@@ -642,6 +643,7 @@ void Preferences::save() const
     s.setValue(QStringLiteral("prefs/textPlaceholder"), textPlaceholder);
     s.setValue(QStringLiteral("prefs/textAutoLists"), textAutoLists);
     s.setValue(QStringLiteral("prefs/vectorsOnPixels"), vectorsOnPixels);
+    s.setValue(QStringLiteral("prefs/recentFonts"), recentFonts);
     s.setValue(QStringLiteral("prefs/textSpelling"), textSpelling);
     s.setValue(QStringLiteral("prefs/textAlternates"), textAlternates);
 }
@@ -2140,6 +2142,15 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
                                    {textPlaceholder, &Preferences::textPlaceholder}, {textAlternates, &Preferences::textAlternates},
                                    {textSpelling, &Preferences::textSpelling}, {textAutoLists, &Preferences::textAutoLists}})
         QObject::connect(c, &QCheckBox::toggled, &dlg, [&prefs, field](bool on) { prefs.*field = on; });
+    auto* recentFonts = new WholeField(0, 100, prefs.recentFonts);
+    recentFonts->setObjectName(QStringLiteral("prefRecentFonts"));
+    recentFonts->setToolTip(QCoreApplication::translate("Preferences", "Les dernières polices choisies viennent en tête du menu des polices"));
+    auto* fontsLine = new QHBoxLayout;
+    fontsLine->addWidget(new QLabel(QCoreApplication::translate("Preferences", "Nombre de polices récentes à afficher")));
+    fontsLine->addWidget(recentFonts);
+    fontsLine->addStretch();
+    typeBox->addLayout(fontsLine);
+    QObject::connect(recentFonts, &QSpinBox::valueChanged, &dlg, [&prefs](int n) { prefs.recentFonts = n; });
     stack->addWidget(page({group(QCoreApplication::translate("Preferences", "Options de texte"), typeBox),
                            group(QCoreApplication::translate("Preferences", "Orthographe"), spellingBox)}));
     auto* improved = new QVBoxLayout;

@@ -729,7 +729,7 @@ void TextStylesPanel::buildOptions()
     auto* font = new QWidget;
     auto* fontBox = new QHBoxLayout(font);
     fontBox->setContentsMargins(0, 0, 0, 0);
-    auto* family = new QFontComboBox;
+    auto* family = new TypeFields::FamilyBox;
     family->setObjectName(QStringLiteral("styleFamily"));
     auto* face = new QComboBox;
     face->setObjectName(QStringLiteral("styleFace"));

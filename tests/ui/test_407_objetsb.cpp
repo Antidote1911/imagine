@@ -18,6 +18,67 @@ class UiTest407ObjetsB : public UiTests {
     }
 
 private slots:
+    // Les dernières polices choisies viennent en tête du menu, le temps qu'il est ouvert (PhotoCraft #9160, #17343)
+    void recentFontRows()
+    {
+        const auto forget = qScopeGuard([] {
+            QSettings().remove(QStringLiteral("fonts/recent"));
+            QSettings().remove(QStringLiteral("prefs/recentFonts"));
+        });
+        QSettings().remove(QStringLiteral("fonts/recent"));
+        TypeFields::FamilyBox box;
+        TypeFields::watchFamily(&box, [] {}, [](const QString&) {});
+        box.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&box));
+        const int all = box.count();
+        if (all < 3) QSKIP("moins de trois polices");
+        const QString a = box.itemText(all - 1), b = box.itemText(all - 2);
+        const auto pick = [&](int row) {
+            box.view()->setCurrentIndex(box.model()->index(row, 0));
+            QTest::keyClick(box.view(), Qt::Key_Return);
+            QCoreApplication::processEvents();
+        };
+        box.showPopup();
+        QCOMPARE(box.count(), all); // rien de récent
+        pick(all - 1);
+        QCOMPARE(box.currentText(), a);
+        box.showPopup();
+        QCOMPARE(box.count(), all + 1);
+        QCOMPARE(box.itemText(0), a);
+        QCOMPARE(box.currentIndex(), 0); // la famille du moment se marque dans le haut
+        QVERIFY(box.view()->viewport()->findChild<QWidget*>(QStringLiteral("recentFontsLine"))->isVisible());
+        pick(all - 1); // b, une ligne plus bas
+        QCOMPARE(box.currentText(), b);
+        QCOMPARE(box.count(), all);
+        QCOMPARE(box.currentIndex(), all - 2);
+        box.showPopup();
+        QCOMPARE((QStringList{box.itemText(0), box.itemText(1)}), (QStringList{b, a}));
+        QCOMPARE(box.currentIndex(), 0);
+        pick(1); // une récente repasse en tête
+        QCOMPARE(box.currentText(), a);
+        QCOMPARE(box.currentFont().family(), a);
+        QCOMPARE(box.count(), all);
+        QCOMPARE(box.currentIndex(), all - 1);
+        // Une flèche dans le champ fermé n'est pas un choix
+        box.setFocus();
+        QTest::keyClick(&box, Qt::Key_Up);
+        QCOMPARE(box.currentText(), b);
+        QCOMPARE(QSettings().value(QStringLiteral("fonts/recent")).toStringList(), (QStringList{a, b}));
+        // La préférence limite la liste ; un texte entre crochets les garde
+        QSettings().setValue(QStringLiteral("prefs/recentFonts"), 1);
+        box.setEditText(QStringLiteral("[Absente]"));
+        box.showPopup();
+        QCOMPARE(box.count(), all + 1);
+        QCOMPARE(box.currentText(), QStringLiteral("[Absente]"));
+        box.hidePopup();
+        QTRY_COMPARE(box.count(), all);
+        QCOMPARE(box.currentText(), QStringLiteral("[Absente]"));
+        QSettings().setValue(QStringLiteral("prefs/recentFonts"), 0);
+        box.showPopup();
+        QCOMPARE(box.count(), all);
+        box.hidePopup();
+    }
+
     // La boîte déplacée, ou la poignée tirée, montre les lignes où elle se pose
     void transformShowsAlignment()
     {

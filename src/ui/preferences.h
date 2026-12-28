@@ -215,6 +215,7 @@ struct Preferences {
     bool textPlaceholder = true;  // un nouveau calque de texte commence par un texte de substitution
     bool textAutoLists = true;    // convertir les préfixes de liste à la saisie
     bool textSpelling = true;     // souligner les mots mal orthographiés pendant la saisie
+    int recentFonts = 10;         // « Nombre de polices récentes à afficher », en tête du menu des polices ; 0 : aucune
     bool textAlternates = false;  // volet des variantes de glyphe d'un caractère sélectionné
     // Pixels du document dans une unité (mêmes valeurs que gridUnit)
     static double unitPixels(int unit, double extent, double dpi);

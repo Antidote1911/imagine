@@ -1,4 +1,5 @@
 #include "typefields.h"
+#include "preferences.h"
 #include "textrender.h"
 #include "toolstate.h"
 #include "valuescrub.h"
@@ -6,13 +7,15 @@
 #include <QAbstractItemView>
 #include <QCoreApplication>
 #include <QFontDatabase>
-#include <QFontComboBox>
 #include <QKeyEvent>
 #include <QLineEdit>
 #include <QLocale>
 #include <QMessageBox>
 #include <QMouseEvent>
 #include <QScrollBar>
+#include <QSettings>
+#include <QTimer>
+#include <QWheelEvent>
 
 #include <algorithm>
 #include <cmath>
@@ -216,6 +219,90 @@ void showMissingStyle(QComboBox* box, const ToolState& tools)
     const QString style = QString::fromStdString(tools.text.style);
     box->clear();
     box->setPlaceholderText(tools.mixedText(img::CharPatch::FontStyle) ? QString() : QLatin1Char('[') + (style.isEmpty() ? QStringLiteral("Regular") : style) + QLatin1Char(']'));
+}
+
+FamilyBox::FamilyBox(QWidget* parent) : QFontComboBox(parent), line_(new QWidget(view()->viewport()))
+{
+    line_->setObjectName(QStringLiteral("recentFontsLine"));
+    line_->setAutoFillBackground(true);
+    line_->setBackgroundRole(QPalette::Mid);
+    line_->setAttribute(Qt::WA_TransparentForMouseEvents);
+    line_->hide();
+    connect(this, &QComboBox::activated, this, [this](int i) {
+        const QString family = itemText(i);
+        if (stepping_ || family.isEmpty()) return;
+        QSettings settings;
+        const int most = std::clamp(settings.value(QStringLiteral("prefs/recentFonts"), Preferences().recentFonts).toInt(), 0, 100);
+        QStringList list = settings.value(QStringLiteral("fonts/recent")).toStringList();
+        list.removeAll(family);
+        list.prepend(family);
+        settings.setValue(QStringLiteral("fonts/recent"), list.mid(0, most));
+    });
+}
+
+void FamilyBox::showPopup()
+{
+    dropRecents();
+    QSettings settings;
+    const int most = std::clamp(settings.value(QStringLiteral("prefs/recentFonts"), Preferences().recentFonts).toInt(), 0, 100);
+    QStringList list = settings.value(QStringLiteral("fonts/recent")).toStringList().mid(0, most);
+    list.removeIf([this](const QString& f) { return findText(f, Qt::MatchExactly | Qt::MatchCaseSensitive) < 0; });
+    const QString shown = currentText();
+    const bool listed = currentIndex() >= 0 && itemText(currentIndex()) == shown;
+    if (!list.isEmpty()) {
+        const QSignalBlocker b(this);
+        insertItems(0, list);
+        // La famille du texte se marque parmi les récentes quand elle y est
+        if (const auto at = list.indexOf(shown); listed && at >= 0) setCurrentIndex(static_cast<int>(at));
+        if (currentText() != shown) setEditText(shown); // une police manquante garde ses crochets
+        recents_ = list;
+    }
+    QFontComboBox::showPopup();
+    if (recents_.isEmpty()) return;
+    const QRect last = view()->visualRect(model()->index(static_cast<int>(recents_.size()) - 1, modelColumn(), rootModelIndex()));
+    line_->setGeometry(6, last.bottom(), std::max(0, view()->viewport()->width() - 12), 1); // la liste l'emporte en défilant
+    line_->show();
+    line_->raise();
+}
+
+void FamilyBox::hidePopup()
+{
+    QFontComboBox::hidePopup();
+    QTimer::singleShot(0, this, &FamilyBox::dropRecents); // le choix du menu arrive après sa fermeture
+}
+
+void FamilyBox::dropRecents()
+{
+    line_->hide();
+    const QStringList list = std::exchange(recents_, {});
+    if (list.isEmpty() || itemText(0) != list.first() || model()->rowCount() < list.size() * 2) return;
+    // Une nouvelle liste de polices, relue entre-temps, n'a plus ces lignes
+    if (model()->match(model()->index(0, 0), Qt::DisplayRole, list.first(), 2, Qt::MatchExactly | Qt::MatchCaseSensitive).size() < 2) return;
+    const QSignalBlocker b(this);
+    const QString shown = currentText();
+    const int n = static_cast<int>(list.size()), at = currentIndex();
+    if (at >= 0 && at < n)
+        for (int i = n; i < count(); ++i)
+            if (itemText(i) == list[at]) {
+                setCurrentIndex(i);
+                break;
+            }
+    model()->removeRows(0, n);
+    if (currentText() != shown) setEditText(shown);
+}
+
+void FamilyBox::keyPressEvent(QKeyEvent* e)
+{
+    stepping_ = !view()->isVisible() && e->key() != Qt::Key_Return && e->key() != Qt::Key_Enter;
+    QFontComboBox::keyPressEvent(e);
+    stepping_ = false;
+}
+
+void FamilyBox::wheelEvent(QWheelEvent* e)
+{
+    stepping_ = true;
+    QFontComboBox::wheelEvent(e);
+    stepping_ = false;
 }
 
 void watchFamily(QFontComboBox* box, std::function<void()> restore, std::function<void(const QString&)> preview)

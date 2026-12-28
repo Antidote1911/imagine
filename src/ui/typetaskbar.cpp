@@ -102,7 +102,7 @@ TypeTaskBar::TypeTaskBar(ToolState* tools, QAction* dynamic, QWidget* parent) : 
     QHBoxLayout* l = body();
 
     // 2. La famille de polices
-    family_ = new QFontComboBox;
+    family_ = new TypeFields::FamilyBox;
     family_->setObjectName(QStringLiteral("typeTaskBarFamily"));
     family_->setToolTip(tr("Définir la famille de polices"));
     family_->setFixedWidth(180);
