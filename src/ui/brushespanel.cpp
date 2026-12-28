@@ -10,6 +10,7 @@
 #include "core/psd/abr.h"
 #include "presetguard.h"
 
+#include <QActionGroup>
 #include <QCoreApplication>
 #include <QContextMenuEvent>
 #include <QDir>
@@ -20,6 +21,7 @@
 #include <QMessageBox>
 #include <QMimeData>
 #include <QMouseEvent>
+#include <QPaintEvent>
 #include <QSaveFile>
 #include <QSet>
 
@@ -32,6 +34,7 @@
 #include <QSettings>
 #include <QPixmap>
 #include <QPushButton>
+#include <QScrollBar>
 #include <QSlider>
 #include <QSpinBox>
 #include <QStyledItemDelegate>
@@ -86,6 +89,31 @@ QPixmap brushPresetThumbnail(const img::BrushSettings& preset, int w, int h)
 }
 
 namespace {
+// La pointe seule, pour la vue en grille : à sa taille, ou réduite à la vignette
+QPixmap brushTipThumbnail(const img::BrushSettings& preset, int side)
+{
+    img::BrushSettings tip = preset;
+    tip.seed = 7;
+    tip.opacity = tip.flow = 1;
+    tip.mode = img::BlendMode::Normal;
+    tip.buildUp = false;
+    tip.smoothing.amount = 0;
+    tip.size = std::min(tip.size, static_cast<float>(side - 4));
+    tip.shapeDynamics.enabled = tip.scattering.enabled = tip.transfer.enabled = tip.colorDynamics.enabled = false;
+    tip.texture.enabled = tip.dualBrush.enabled = tip.pose.enabled = false;
+    img::Plane plane;
+    img::BrushStroke(plane, tip, {220, 220, 220, 255}, false, {0, 0, side, side}).begin(static_cast<float>(side) / 2, static_cast<float>(side) / 2, 1);
+    QImage image(side, side, QImage::Format_ARGB32_Premultiplied);
+    for (int y = 0; y < side; ++y)
+        for (int x = 0; x < side; ++x) {
+            const img::Rgba8 p = plane.pixels.pixel(x, y);
+            reinterpret_cast<QRgb*>(image.scanLine(y))[x] = qRgba(p.r, p.g, p.b, p.a);
+        }
+    return QPixmap::fromImage(image);
+}
+
+const auto kGridView = QStringLiteral("brushes/gridView"), kGridSide = QStringLiteral("brushes/gridThumbnail");
+constexpr int kSmallTip = 32, kLargeTip = 96;
 constexpr int kFolderPath = Qt::UserRole + 1;
 constexpr int kChip = Qt::UserRole + 2; // la couleur enregistrée avec la forme
 
@@ -143,7 +171,286 @@ public:
         setDropIndicatorShown(true);
     }
 
+    // Vue en grille (PhotoCraft, PresetView::Grid) : les en-têtes des groupes sur toute la largeur, et sous chacun une case par
+    // forme, sa pointe au-dessus de sa taille. Les lignes, leur choix, leurs menus et leur recherche restent ceux de l'arbre
+    static constexpr int kHeader = 26, kArrow = 22;
+    bool grid() const { return grid_; }
+    int side() const { return side_; }
+    void setGrid(bool on, int side)
+    {
+        if (on == grid_ && side == side_) return;
+        grid_ = on;
+        side_ = side;
+        tips_.clear();
+        setVerticalScrollMode(on ? ScrollPerPixel : ScrollPerItem);
+        doItemsLayout();
+        if (currentIndex().isValid()) scrollTo(currentIndex());
+    }
+    QPixmap tip(int brush) const
+    {
+        QPixmap& kept = tips_[brush];
+        if (const img::BrushPreset* p = kept.isNull() ? BrushLibrary::instance().at(brush) : nullptr) kept = brushTipThumbnail(p->brush, side_);
+        return kept;
+    }
+
+    QRect visualRect(const QModelIndex& index) const override
+    {
+        if (!grid_) return QTreeWidget::visualRect(index);
+        const int at = cellOf(index);
+        return at < 0 ? QRect() : shown(at);
+    }
+    QModelIndex indexAt(const QPoint& p) const override
+    {
+        if (!grid_) return QTreeWidget::indexAt(p);
+        layOut();
+        for (size_t i = 0; i < cells_.size(); ++i)
+            if (shown(static_cast<int>(i)).contains(p)) return cells_[i].index;
+        return {};
+    }
+    void scrollTo(const QModelIndex& index, ScrollHint hint = EnsureVisible) override
+    {
+        if (!grid_) return QTreeWidget::scrollTo(index, hint);
+        for (QModelIndex up = index.parent(); up.isValid(); up = up.parent())
+            if (!isExpanded(up)) expand(up);
+        const int at = cellOf(index);
+        if (at < 0) return;
+        const QRect r = cells_[static_cast<size_t>(at)].rect;
+        const int page = viewport()->height(), now = verticalScrollBar()->value();
+        int to = now;
+        if (hint == PositionAtTop) to = r.top();
+        else if (hint == PositionAtBottom) to = r.bottom() + 1 - page;
+        else if (hint == PositionAtCenter) to = r.center().y() - page / 2;
+        else if (r.top() < now) to = r.top();
+        else if (r.bottom() >= now + page) to = std::min(r.top(), r.bottom() + 1 - page);
+        verticalScrollBar()->setValue(to);
+    }
+    void doItemsLayout() override
+    {
+        dirty_ = true;
+        QTreeWidget::doItemsLayout();
+    }
+    void reset() override
+    {
+        dirty_ = true;
+        tips_.clear();
+        QTreeWidget::reset();
+    }
+
 protected:
+    struct Cell {
+        QModelIndex index;
+        QRect rect; // sans le défilement
+        bool header;
+    };
+    void layOut() const
+    {
+        const_cast<BrushList*>(this)->executeDelayedItemsLayout(); // une recherche vient de masquer des lignes
+        if (!dirty_) return;
+        dirty_ = false;
+        cells_.clear();
+        places_.clear();
+        const int width = viewport()->width(), w = side_ + 8, h = side_ + fontMetrics().height() + 6;
+        int y = 0, x = 0, left = 0;
+        bool row = false;
+        const auto close = [&] {
+            if (std::exchange(row, false)) y += h;
+        };
+        const auto add = [&](const QTreeWidgetItem* item, QRect rect, bool header) {
+            const QModelIndex index = indexFromItem(item);
+            places_.insert(index, static_cast<int>(cells_.size()));
+            cells_.push_back({index, rect, header});
+        };
+        const auto walk = [&](const auto& self, const QTreeWidgetItem* parent, int depth) -> void {
+            for (int i = 0; i < parent->childCount(); ++i) {
+                const QTreeWidgetItem* item = parent->child(i);
+                if (item->isHidden()) continue;
+                if (isFolder(item)) {
+                    close();
+                    add(item, {12 * depth, y, std::max(1, width - 12 * depth), kHeader}, true);
+                    y += kHeader;
+                    if (item->isExpanded()) self(self, item, depth + 1);
+                    close();
+                    continue;
+                }
+                if (row && x + w > width) close();
+                if (!row) row = true, x = left = 12 * std::max(0, depth - 1) + 2;
+                add(item, {x, y, w, h}, false);
+                x += w;
+            }
+        };
+        walk(walk, invisibleRootItem(), 0);
+        close();
+        height_ = y;
+    }
+    QRect shown(int at) const { return cells_[static_cast<size_t>(at)].rect.translated(0, -verticalScrollBar()->value()); }
+    int cellOf(const QModelIndex& index) const
+    {
+        layOut();
+        return places_.value(index, -1);
+    }
+
+    int horizontalOffset() const override { return grid_ ? 0 : QTreeWidget::horizontalOffset(); }
+    int verticalOffset() const override { return grid_ ? verticalScrollBar()->value() : QTreeWidget::verticalOffset(); }
+    void rowsInserted(const QModelIndex& parent, int first, int last) override
+    {
+        dirty_ = true;
+        QTreeWidget::rowsInserted(parent, first, last);
+        dirty_ = true;
+    }
+    void rowsAboutToBeRemoved(const QModelIndex& parent, int first, int last) override
+    {
+        QTreeWidget::rowsAboutToBeRemoved(parent, first, last);
+        dirty_ = true;
+    }
+    void updateGeometries() override
+    {
+        if (!grid_) return QTreeWidget::updateGeometries();
+        dirty_ = true;
+        if (measuring_) return; // la barre qui apparaît rétrécit la vue
+        measuring_ = true;
+        for (int pass = 0; pass < 2; ++pass) { // avec sa barre, puis à la largeur qui reste
+            dirty_ = true;
+            layOut();
+            verticalScrollBar()->setPageStep(viewport()->height());
+            verticalScrollBar()->setSingleStep(24);
+            verticalScrollBar()->setRange(0, std::max(0, height_ - viewport()->height()));
+        }
+        horizontalScrollBar()->setRange(0, 0);
+        measuring_ = false;
+        QAbstractItemView::updateGeometries();
+    }
+    void scrollContentsBy(int dx, int dy) override
+    {
+        if (!grid_) return QTreeWidget::scrollContentsBy(dx, dy);
+        viewport()->update();
+    }
+    void paintEvent(QPaintEvent* event) override
+    {
+        if (!grid_) return QTreeWidget::paintEvent(event);
+        layOut();
+        QPainter p(viewport());
+        QStyleOptionViewItem base;
+        initViewItemOption(&base);
+        for (size_t i = 0; i < cells_.size(); ++i) {
+            const QRect r = shown(static_cast<int>(i));
+            if (!r.intersects(event->rect())) continue;
+            QStyleOptionViewItem option = base;
+            option.rect = r;
+            option.state.setFlag(QStyle::State_Selected, selectionModel()->isSelected(cells_[i].index));
+            option.state.setFlag(QStyle::State_HasFocus, hasFocus() && cells_[i].index == currentIndex());
+            option.state.setFlag(QStyle::State_Open, cells_[i].header && isExpanded(cells_[i].index));
+            itemDelegate()->paint(&p, option, cells_[i].index);
+        }
+        if (dropOn_.isValid()) { // un trait de ce côté de la case, un cadre autour d'un en-tête
+            const QRect r = visualRect(dropOn_);
+            p.setPen(QPen(palette().color(QPalette::Text), 2));
+            if (dropWhere_ == OnItem) p.drawRect(r.adjusted(1, 1, -1, -1));
+            else p.drawLine(dropWhere_ == AboveItem ? r.topLeft() + QPoint(1, 2) : r.topRight() + QPoint(0, 2), dropWhere_ == AboveItem ? r.bottomLeft() + QPoint(1, -2) : r.bottomRight() + QPoint(0, -2));
+        }
+    }
+    // Les places de QTreeView ne connaissent que des lignes : la grille va droit à la vue de base
+    bool viewportEvent(QEvent* event) override { return grid_ ? QAbstractItemView::viewportEvent(event) : QTreeWidget::viewportEvent(event); }
+    void mousePressEvent(QMouseEvent* event) override
+    {
+        if (!grid_) return QTreeWidget::mousePressEvent(event);
+        const QModelIndex on = indexAt(event->position().toPoint());
+        const int at = on.isValid() ? cellOf(on) : -1;
+        if (event->button() == Qt::LeftButton && at >= 0 && cells_[static_cast<size_t>(at)].header && event->position().x() < shown(at).left() + kArrow) {
+            setExpanded(on, !isExpanded(on));
+            return event->accept();
+        }
+        QAbstractItemView::mousePressEvent(event);
+    }
+    void mouseMoveEvent(QMouseEvent* event) override { grid_ ? QAbstractItemView::mouseMoveEvent(event) : QTreeWidget::mouseMoveEvent(event); }
+    void mouseReleaseEvent(QMouseEvent* event) override { grid_ ? QAbstractItemView::mouseReleaseEvent(event) : QTreeWidget::mouseReleaseEvent(event); }
+    void mouseDoubleClickEvent(QMouseEvent* event) override
+    {
+        if (!grid_) return QTreeWidget::mouseDoubleClickEvent(event);
+        const QModelIndex on = indexAt(event->position().toPoint());
+        if (const int at = on.isValid() ? cellOf(on) : -1; at >= 0 && cells_[static_cast<size_t>(at)].header && event->position().x() < shown(at).left() + kArrow) return mousePressEvent(event);
+        QAbstractItemView::mouseDoubleClickEvent(event);
+    }
+    void setSelection(const QRect& rect, QItemSelectionModel::SelectionFlags command) override
+    {
+        if (!grid_) return QTreeWidget::setSelection(rect, command);
+        // De la case du départ à celle de l'arrivée, dans l'ordre des formes ; sans l'une d'elles, celles que le cadre touche
+        const QModelIndex from = indexAt(rect.topLeft()), to = indexAt(rect.bottomRight());
+        QItemSelection picked;
+        if (from.isValid() && to.isValid()) {
+            const auto [a, b] = std::minmax({cellOf(from), cellOf(to)});
+            for (int i = a; i <= b; ++i) picked.select(cells_[static_cast<size_t>(i)].index, cells_[static_cast<size_t>(i)].index);
+        } else {
+            layOut();
+            for (size_t i = 0; i < cells_.size(); ++i)
+                if (shown(static_cast<int>(i)).intersects(rect.normalized())) picked.select(cells_[i].index, cells_[i].index);
+        }
+        selectionModel()->select(picked, command);
+    }
+    QRegion visualRegionForSelection(const QItemSelection& selection) const override
+    {
+        if (!grid_) return QTreeWidget::visualRegionForSelection(selection);
+        QRegion out;
+        for (const QModelIndex& index : selection.indexes()) out += visualRect(index);
+        return out & viewport()->rect();
+    }
+    QModelIndex moveCursor(CursorAction action, Qt::KeyboardModifiers modifiers) override
+    {
+        if (!grid_) return QTreeWidget::moveCursor(action, modifiers);
+        layOut();
+        if (cells_.empty()) return {};
+        const int last = static_cast<int>(cells_.size()) - 1, now = cellOf(currentIndex());
+        if (now < 0) return cells_.front().index;
+        const Cell cell = cells_[static_cast<size_t>(now)];
+        const auto at = [&](int i) { return cells_[static_cast<size_t>(std::clamp(i, 0, last))].index; };
+        // La case la plus proche de la même colonne, à cette distance au-dessus ou en dessous
+        const auto across = [&](int distance) {
+            int found = now;
+            double best = 1e9;
+            for (int i = 0; i <= last; ++i) {
+                const QRect r = cells_[static_cast<size_t>(i)].rect;
+                if (distance < 0 ? r.bottom() >= cell.rect.top() : r.top() <= cell.rect.bottom()) continue;
+                const double dy = std::abs(r.center().y() - cell.rect.center().y() - distance);
+                const double dx = r.contains(cell.rect.center().x(), r.center().y()) ? 0 : std::abs(r.center().x() - cell.rect.center().x());
+                if (const double d = dy * 4096 + dx; d < best) best = d, found = i;
+            }
+            return cells_[static_cast<size_t>(found)].index;
+        };
+        switch (action) {
+        case MoveLeft:
+            if (cell.header && isExpanded(cell.index)) return collapse(cell.index), cell.index;
+            return at(now - 1);
+        case MoveRight:
+            if (cell.header && !isExpanded(cell.index)) return expand(cell.index), cell.index;
+            return at(now + 1);
+        case MovePrevious: return at(now - 1);
+        case MoveNext: return at(now + 1);
+        case MoveHome: return at(0);
+        case MoveEnd: return at(last);
+        case MoveUp: return across(-1);
+        case MoveDown: return across(1);
+        case MovePageUp: return across(-viewport()->height());
+        case MovePageDown: return across(viewport()->height());
+        }
+        return cell.index;
+    }
+    // Dans la grille, la moitié gauche d'une case range devant elle, la droite derrière, un en-tête dans son groupe
+    DropIndicatorPosition gridPlace(QPoint p, const QModelIndex& on) const
+    {
+        if (cells_[static_cast<size_t>(cellOf(on))].header) return OnItem;
+        return p.x() < visualRect(on).center().x() ? AboveItem : BelowItem;
+    }
+    void showDrop(const QModelIndex& on, DropIndicatorPosition where)
+    {
+        dropOn_ = on;
+        dropWhere_ = where;
+        viewport()->update();
+    }
+    void dragLeaveEvent(QDragLeaveEvent* event) override
+    {
+        showDrop({}, OnViewport);
+        QTreeWidget::dragLeaveEvent(event);
+    }
+
     QStringList mimeTypes() const override { return {QStringLiteral("application/x-imagine-brush-rows")}; }
     QMimeData* mimeData(const QList<QTreeWidgetItem*>& items) const override
     {
@@ -160,12 +467,17 @@ protected:
     {
         if (!own(event)) return event->ignore();
         QTreeWidget::dragMoveEvent(event);
-        if (!itemAt(event->position().toPoint())) event->ignore(); // sous les lignes, rien ne bouge
+        const QPoint p = event->position().toPoint();
+        if (!itemAt(p)) event->ignore(); // sous les lignes, rien ne bouge
+        if (!grid_) return;
+        const QModelIndex on = event->isAccepted() ? indexAt(p) : QModelIndex();
+        showDrop(on, on.isValid() ? gridPlace(p, on) : OnViewport);
     }
     void dropEvent(QDropEvent* event) override
     {
         QTreeWidgetItem* on = itemAt(event->position().toPoint());
-        const DropIndicatorPosition where = dropIndicatorPosition();
+        const DropIndicatorPosition where = grid_ && on ? gridPlace(event->position().toPoint(), indexFromItem(on)) : dropIndicatorPosition();
+        showDrop({}, OnViewport);
         const bool taken = own(event) && on && currentItem();
         stopAutoScroll();
         setState(NoState);
@@ -231,7 +543,8 @@ protected:
     bool edit(const QModelIndex& index, EditTrigger trigger, QEvent* event) override
     {
         // Le double-clic dans la vignette ou le blanc de la ligne choisit simplement la forme.
-        if (trigger == DoubleClicked && event && event->isPointerEvent()) {
+        if (grid_ && trigger == DoubleClicked && index.data(Qt::UserRole).isValid()) return false; // une case ne montre pas son nom
+        if (!grid_ && trigger == DoubleClicked && event && event->isPointerEvent()) {
             QStyleOptionViewItem option;
             initViewItemOption(&option);
             option.rect = visualRect(index);
@@ -243,6 +556,17 @@ protected:
         }
         return QTreeWidget::edit(index, trigger, event);
     }
+
+private:
+    bool grid_ = false, measuring_ = false;
+    int side_ = 48;
+    mutable bool dirty_ = true;
+    mutable int height_ = 0;
+    mutable std::vector<Cell> cells_; // dans l'ordre où elles se lisent
+    mutable QHash<QModelIndex, int> places_;
+    mutable QHash<int, QPixmap> tips_;
+    QPersistentModelIndex dropOn_;
+    DropIndicatorPosition dropWhere_ = OnViewport;
 };
 
 // Qt gère Entrée et Échap. La bibliothèque valide le nom avant toute modification
@@ -250,6 +574,53 @@ protected:
 class BrushNameDelegate final : public ColorChipDelegate {
 public:
     using ColorChipDelegate::ColorChipDelegate;
+
+    void paint(QPainter* p, const QStyleOptionViewItem& option, const QModelIndex& index) const override
+    {
+        const auto* list = dynamic_cast<const BrushList*>(option.widget);
+        if (!list || !list->grid()) return ColorChipDelegate::paint(p, option, index);
+        const QVariant brush = index.data(Qt::UserRole);
+        QStyleOptionViewItem back = option;
+        back.text.clear();
+        list->style()->drawPrimitive(QStyle::PE_PanelItemViewItem, &back, p, list);
+        const auto role = option.state & QStyle::State_Selected ? QPalette::HighlightedText : QPalette::Text;
+        p->save();
+        p->setPen(option.palette.color(role));
+        const QRect r = option.rect;
+        if (!brush.isValid()) {
+            QStyleOption arrow(option);
+            arrow.rect = QRect(r.left() + 5, r.center().y() - 5, 12, 12);
+            list->style()->drawPrimitive(option.state & QStyle::State_Open ? QStyle::PE_IndicatorArrowDown : QStyle::PE_IndicatorArrowRight, &arrow, p, list);
+            icons::get(QStringLiteral("folder")).paint(p, QRect(r.left() + BrushList::kArrow, r.center().y() - 7, 16, 16));
+            const QRect text = nameRect(r);
+            p->drawText(text, Qt::AlignLeft | Qt::AlignVCenter | Qt::TextSingleLine, option.fontMetrics.elidedText(index.data().toString(), Qt::ElideRight, text.width()));
+        } else {
+            p->drawPixmap(r.left() + (r.width() - list->side()) / 2, r.top() + 2, list->tip(brush.toInt()));
+            const img::BrushPreset* preset = BrushLibrary::instance().at(brush.toInt());
+            if (preset) p->drawText(r.adjusted(0, list->side() + 2, 0, -2), Qt::AlignCenter | Qt::TextSingleLine, QString::number(std::lround(preset->brush.size)));
+            if (const auto color = index.data(kChip).value<QColor>(); color.isValid()) {
+                p->setPen(option.palette.color(QPalette::Mid));
+                p->setBrush(color);
+                p->drawRect(r.right() - 13, r.top() + 3, 9, 9);
+            }
+        }
+        if (option.state & QStyle::State_HasFocus) {
+            QStyleOptionFocusRect focus;
+            focus.QStyleOption::operator=(option);
+            list->style()->drawPrimitive(QStyle::PE_FrameFocusRect, &focus, p, list);
+        }
+        p->restore();
+    }
+    // Une case est trop étroite pour un nom : le champ déborde, sans quitter la vue
+    void updateEditorGeometry(QWidget* editor, const QStyleOptionViewItem& option, const QModelIndex& index) const override
+    {
+        const auto* list = dynamic_cast<const BrushList*>(option.widget);
+        if (!list || !list->grid()) return ColorChipDelegate::updateEditorGeometry(editor, option, index);
+        if (!index.data(Qt::UserRole).isValid()) return editor->setGeometry(nameRect(option.rect));
+        const int wide = std::min(list->viewport()->width(), std::max(180, option.rect.width())), high = editor->sizeHint().height();
+        editor->setGeometry(std::clamp(option.rect.left(), 0, list->viewport()->width() - wide), option.rect.bottom() + 1 - high, wide, high);
+    }
+    static QRect nameRect(const QRect& header) { return header.adjusted(BrushList::kArrow + 22, 0, -4, 0); }
 
     void setModelData(QWidget* editor, QAbstractItemModel* model, const QModelIndex& index) const override
     {
@@ -373,6 +744,9 @@ BrushesPanel::BrushesPanel(ToolState* tools, QWidget* parent) : QWidget(parent),
     list_->setEditTriggers(QAbstractItemView::DoubleClicked | QAbstractItemView::EditKeyPressed);
     list_->setItemDelegate(new BrushNameDelegate(list_));
     fillBrushPresetList(list_, 120, 30, true);
+    // La vue et la taille des vignettes se gardent, comme les dossiers fermés (PhotoCraft #23603)
+    const QSettings kept;
+    list->setGrid(kept.value(kGridView, false).toBool(), std::clamp(kept.value(kGridSide, 48).toInt(), kSmallTip, kLargeTip));
     connect(&BrushLibrary::instance(), &BrushLibrary::rearranged, this, [this](const std::function<std::optional<BrushRef>(const BrushRef&)>& now) {
         // Chaque outil garde la forme qu'il avait choisie, même si un autre outil est actif. Une forme de même nom ne
         // remplace pas une forme supprimée.
@@ -424,6 +798,19 @@ BrushesPanel::BrushesPanel(ToolState* tools, QWidget* parent) : QWidget(parent),
     QToolButton* settings = button("settings", tr("Afficher ou masquer le panneau Paramètres de forme"), true);
     settings->setObjectName(QStringLiteral("brushesSettings"));
     connect(settings, &QToolButton::clicked, this, &BrushesPanel::brushSettingsRequested);
+    thumbs_ = new QSlider(Qt::Horizontal);
+    thumbs_->setObjectName(QStringLiteral("brushesThumbnails"));
+    thumbs_->setRange(kSmallTip, kLargeTip);
+    thumbs_->setValue(list->side());
+    thumbs_->setMaximumWidth(110);
+    thumbs_->setToolTip(tr("Taille des vignettes"));
+    thumbs_->setAccessibleName(tr("Taille des vignettes"));
+    thumbs_->setVisible(list->grid());
+    connect(thumbs_, &QSlider::valueChanged, this, [list](int side) {
+        list->setGrid(list->grid(), side);
+        QSettings().setValue(kGridSide, side);
+    });
+    bottom->addWidget(thumbs_);
     bottom->addStretch(1);
     group_ = button("folder-plus", tr("Créer un groupe avec les formes sélectionnées"), false);
     group_->setObjectName(QStringLiteral("brushesGroup"));
@@ -483,8 +870,27 @@ void BrushesPanel::createGroup()
         QMessageBox::warning(this, dialog.windowTitle(), tr("Ce nom de groupe est vide ou déjà pris."));
 }
 
+void BrushesPanel::showGrid(bool on)
+{
+    static_cast<BrushList*>(list_)->setGrid(on, thumbs_->value());
+    thumbs_->setVisible(on);
+    QSettings().setValue(kGridView, on);
+}
+
 void BrushesPanel::fillMenu(QMenu& menu)
 {
+    const bool grid = static_cast<BrushList*>(list_)->grid();
+    auto* views = new QActionGroup(&menu);
+    const auto view = [&](const QString& name, const char* id, bool on) {
+        QAction* a = menu.addAction(name, this, [this, on] { showGrid(on); });
+        a->setObjectName(QLatin1String(id));
+        a->setCheckable(true);
+        a->setChecked(on == grid);
+        views->addAction(a);
+    };
+    view(tr("Vue en grille"), "brushesGridView", true);
+    view(tr("Vue en liste"), "brushesListView", false);
+    menu.addSeparator();
     fillLibraryMenu(menu, list_, tools_, this);
 }
 
@@ -1224,6 +1630,7 @@ void restoreBrushFolders(QTreeWidget* list)
     const QStringList closed = closedFolders(list);
     for (QTreeWidgetItemIterator it(list); *it; ++it)
         if ((*it)->data(0, kFolderPath).isValid()) (*it)->setExpanded(!closed.contains(folderKey(*it)));
+    list->doItemsLayout(); // la grille n'a pas vu passer ces signaux
 }
 
 void fillBrushPresetList(QTreeWidget* list, int iconWidth, int iconHeight, bool editable)

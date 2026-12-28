@@ -31,6 +31,8 @@ const std::vector<PanelCommand>& panelCommands()
         {"panel.actions.replace", "actions", "ActionsPanel", "Remplacer les actions…"},
         {"panel.actions.save", "actions", "ActionsPanel", "Enregistrer des actions…"},
 
+        {"panel.brushes.gridView", "brushes", "BrushesPanel", "Vue en grille"},
+        {"panel.brushes.listView", "brushes", "BrushesPanel", "Vue en liste"},
         {"panel.brushes.new", "brushes", "BrushesPanel", "Nouvelle forme prédéfinie…"},
         {"panel.brushes.delete", "brushes", "BrushesPanel", "Supprimer la sélection"},
         {"panel.brushes.import", "brushes", "BrushesPanel", "Importer des formes…"},
@@ -153,10 +155,11 @@ const std::vector<PanelCommand>& panelCommands()
         {"panel.properties.addMask", "properties", "MainWindow", "Ajouter le masque à la sélection"},
         {"panel.properties.subtractMask", "properties", "MainWindow", "Soustraire le masque de la sélection"},
         {"panel.properties.intersectMask", "properties", "MainWindow", "Intersection du masque avec la sélection"},
-        // Avec un calque Filtre photo ou Isohélie
+        // Avec un calque Filtre photo, Isohélie ou Vibrance
         {"panel.properties.autoSelectParameter", "properties", "PropertiesPanel", "Sélection automatique du paramètre"},
         {"panel.properties.resetPhotoFilters", "properties", "MainWindow", "Réinitialiser les filtres photo"},
         {"panel.properties.resetPosterize", "properties", "PropertiesPanel", "Réinitialiser l'isohélie"},
+        {"panel.properties.resetVibrance", "properties", "PropertiesPanel", "Réinitialiser la vibrance"},
 
         {"panel.styles.gridView", "styles", "StylePicker", "Vue en grille"},
         {"panel.styles.listView", "styles", "StylePicker", "Vue en liste"},

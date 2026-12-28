@@ -15,6 +15,7 @@
 #include <optional>
 
 class QLineEdit;
+class QSlider;
 class QSpinBox;
 class QToolButton;
 class QTreeWidget;
@@ -139,6 +140,7 @@ signals:
 
 private:
     void apply(int index);
+    void showGrid(bool on);
     void createGroup();
     void enableButtons();
     void rowMenu(class QTreeWidgetItem* item, QPoint globalPos);
@@ -147,6 +149,7 @@ private:
     class ScaledSlider* sizeSlider_ = nullptr;
     QSpinBox* size_ = nullptr;
     QTreeWidget* list_ = nullptr;
+    QSlider* thumbs_ = nullptr; // taille des cases de la vue en grille
     QToolButton *group_ = nullptr, *create_ = nullptr, *remove_ = nullptr;
     QLineEdit* search_ = nullptr;
     std::optional<std::pair<int, BrushRef>> unmarked_; // l'outil et sa forme quand la recherche a effacé le surlignage
