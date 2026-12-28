@@ -2111,7 +2111,7 @@ est terminée. Les écarts qui restent sont en section 7.
       `paintBeyondCanvasAndPathBar`.
 - [x] Tracé d'un texte modifié par la Sélection directe et les outils de point, dans une forme ou sur un tracé (PhotoCraft #9114, #12313),
       série 380, essai `typePathEditing`.
-- [ ] Ce tracé n'a pas de ligne dans le panneau Tracés, et la Sélection de tracé ne le déplace pas seul.
+- [ ] La Sélection de tracé ne déplace pas ce tracé seul. Il n'a pas de ligne dans le panneau Tracés, comme dans PhotoCraft.
 - [x] Collage sur un calque de réglage (#9863), pointeur de rotation à 200 points de la boîte au plus (#19616), série 379, essai
       `pasteAboveAdjustment`.
 - [x] Menu du clic droit de l'Ellipse et du Trait en mode Tracé (#33967), essai `ellipseLinePathMenu` ; point de référence d'une boîte
