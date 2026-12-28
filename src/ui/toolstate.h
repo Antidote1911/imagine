@@ -676,7 +676,7 @@ struct ToolState {
     bool eraseToHistory = false;       // gomme : « Effacer de l'historique »
     EraserMode eraserMode = EraserMode::Brush;
     // Compte ce qui fait oublier la fin du dernier trait (Maj + clic) : un autre mode de Gomme, « Effacer de l'historique »
-    // changé en mode Carré, un autre document montré avec la Gomme (PhotoCraft #28494, #28525)
+    // changé en mode Carré, un autre document montré avec la Gomme (PhotoCraft #28494, #28525), un autre outil (#17669)
     quint64 lineBreaks = 0;
     // Les deux couleurs montrées, celles de la cible du moment. Chaque sorte de cible a les siennes, communes à tous les
     // documents (PhotoCraft #2166, #17490, #28469) : l'image et ses couches de couleur ; un masque, une couche alpha, un ton

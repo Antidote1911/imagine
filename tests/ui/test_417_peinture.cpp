@@ -292,6 +292,36 @@ private slots:
         }
     }
 
+    // Un changement d'outil fait oublier la fin du trait : Maj + clic efface seul, sans ligne (PhotoCraft #17669)
+    void toolSwitchForgetsTheLine()
+    {
+        MainWindow w;
+        w.resize(1000, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* c = w.newDocument(200, 100, true);
+        QTRY_VERIFY(c->width() > 50);
+        Session* s = c->session();
+        s->addLayer();
+        s->doc().layer(1).pixels.fillRect({0, 0, 200, 100}, {220, 30, 30, 255});
+        s->notifyPixels(QRect(0, 0, 200, 100));
+        s->commit(QStringLiteral("Remplir"));
+        w.setTool(Tool::Eraser);
+        w.tools().eraser.size = 10;
+        w.tools().eraser.hardness = 1;
+        const auto at = [&](double x, double y) { return c->fromDoc({x, y}).toPoint(); };
+        const auto alpha = [&](int x, int y) { return int(s->doc().layer(1).pixels.pixel(x, y).a); };
+        QTest::mouseClick(c, Qt::LeftButton, {}, at(40, 30));
+        QTest::mouseClick(c, Qt::LeftButton, Qt::ShiftModifier, at(140, 30));
+        QVERIFY(alpha(40, 30) == 0 && alpha(90, 30) == 0);
+        QTest::mouseClick(c, Qt::LeftButton, {}, at(40, 70));
+        w.setTool(Tool::Brush);
+        w.setTool(Tool::Eraser);
+        QTest::mouseClick(c, Qt::LeftButton, Qt::ShiftModifier, at(140, 70));
+        QVERIFY(alpha(40, 70) == 0 && alpha(140, 70) == 0);
+        QCOMPARE(alpha(90, 70), 255);
+    }
+
     // Sélecteur de dégradé de l'outil : roue dentée, bouton Nouveau et cinq vues gardées (PhotoCraft #18646)
     void gradientPickerGear()
     {

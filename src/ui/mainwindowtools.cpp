@@ -189,6 +189,9 @@ void MainWindow::setTool(Tool tool)
     if (tool != tools_.tool) // changer d'outil pose les pixels qui flottent
         for (int i = 0; i < tabs_->count(); ++i)
             if (CanvasWidget* c = canvasAt(i)) c->session()->dropFloating();
+    // Un autre outil fait oublier la fin du trait : Maj + clic repart seul, même au retour (PhotoCraft #17669). Une touche tenue et le
+    // stylet retourné ne quittent pas l'outil.
+    if (tool != tools_.tool && !toolKeyDown_ && !penFlipping_ && !toolReturns_) ++tools_.lineBreaks;
     tools_.noteRecentBrush(); // à la taille où l'outil la laisse
     const bool pathToolChanged = (tools_.tool == Tool::PathSelection) != (tool == Tool::PathSelection);
     tools_.tool = tool;
@@ -1718,6 +1721,7 @@ void MainWindow::activateToolKey(char key, bool shift)
     // Une fois su si la touche est tenue ou l'outil choisi pour de bon
     const auto settled = qScopeGuard([&] {
         if (pencilNormal && !heldTool_ && tools_.tool != Tool::Pencil) setPencilNormal();
+        if (!heldTool_ && tools_.tool != before) ++tools_.lineBreaks;
         dropOtherToolPreset();
     });
     {
@@ -1811,6 +1815,7 @@ void MainWindow::keyReleaseEvent(QKeyEvent* e)
                 if (!heldTool_->used && heldTool_->since.elapsed() < prefs_.springTimingMs) {
                     if (heldTool_->pencilNormal && tools_.tool != Tool::Pencil) setPencilNormal();
                     heldTool_.reset();
+                    ++tools_.lineBreaks; // la touche frappée a changé d'outil
                     dropOtherToolPreset();
                 } else {
                     finishToolHold();
