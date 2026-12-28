@@ -34698,6 +34698,20 @@ static void testVideoLayers()
     CHECK(canVideoCommand(d, VideoCommand::InsertBlank) && canVideoCommand(d, VideoCommand::Delete));
     CHECK(!reloadFrame(d, {{frame(9)}, {}, {}}).empty()); // un calque vide n'a pas de fichier
 
+    // Vidéo altérée masquée : un calque vide ne montre plus rien et garde sa peinture (PhotoCraft #30675)
+    {
+        Document b(16, 16);
+        b.addLayer("Fond");
+        CHECK(addBlankVideoLayer(b, "Calque").empty());
+        b.activeLayer()->pixels.fillRect({0, 0, 16, 16}, {200, 0, 0, 255});
+        const auto alpha = [&](int n) {
+            setTimelineFrame(b, n);
+            return int(b.activeLayer()->pixelAt(3, 3).a);
+        };
+        CHECK(videoCommand(b, VideoCommand::ShowAltered).empty() && alpha(0) == 0 && canVideoCommand(b, VideoCommand::Restore));
+        CHECK(videoCommand(b, VideoCommand::ShowAltered).empty() && alpha(0) == 255);
+    }
+
     // Métrage : les images d'origine restent à côté des images retouchées
     Document f(16, 16);
     f.addLayer("Fond");

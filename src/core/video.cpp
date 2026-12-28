@@ -165,7 +165,7 @@ void storeVideo(Document& doc)
 {
     for (int i = 0; i < doc.layerCount(); ++i) {
         const Layer& l = doc.layers()[static_cast<size_t>(i)];
-        if (!isVideo(l) || (!l.video->showAltered && l.video->originals)) continue; // le métrage montré n'est pas une retouche
+        if (!isVideo(l) || !l.video->showsFrames()) continue; // le métrage montré n'est pas une retouche, ni un calque vide masqué
         const size_t at = playhead(doc, l.video->frames.size());
         if (sameFrame(l, *l.video->frames[at])) continue;
         VideoData v = *l.video;
@@ -314,7 +314,7 @@ bool canVideoCommand(const Document& doc, VideoCommand command)
     const Layer* l = doc.activeLayer();
     if (!l || !isVideo(*l)) return false;
     const VideoData& v = *l->video;
-    const bool shown = v.showAltered || !v.originals; // les pixels du calque sont l'image retouchée à la tête de lecture
+    const bool shown = v.showsFrames(); // les pixels du calque sont l'image retouchée à la tête de lecture
     const size_t at = std::min(static_cast<size_t>(doc.timeline ? doc.timeline->current : 0), v.frames.size() - 1);
     const auto painted = [&](size_t i) {
         const Plane& frame = shown && i == at ? static_cast<const Plane&>(*l) : *v.frames[i];

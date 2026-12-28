@@ -3550,6 +3550,16 @@ private slots:
                     QVERIFY(action && !action->isEnabled()); // PhotoCraft #30264, #30233
                     continue;
                 }
+                if (m.mode == ColorMode::Rgb) { // PhotoCraft #32466, #32177 ; en 32 bits, #30263
+                    const QLatin1String id(f.id);
+                    const bool eightOnly = id == QLatin1String("filter.stylize.wind") || id == QLatin1String("filter.stylize.tiles");
+                    const bool not32 = id == QLatin1String("filter.stylize.findEdges") || id == QLatin1String("filter.stylize.solarize");
+                    if (eightOnly || (not32 && m.sample == SampleType::F32)) {
+                        QVERIFY2(action && !action->isEnabled(), f.id);
+                        s->doc().setSelection(img::Mask{});
+                        continue;
+                    }
+                }
                 QVERIFY2(action && action->isEnabled(), f.id);
                 action->trigger();
                 QVERIFY2(closed, f.id);

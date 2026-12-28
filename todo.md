@@ -2338,6 +2338,7 @@ est terminée. Les écarts qui restent sont en section 7.
 - [ ] PhotoCraft #31380 : Appliquer le masque vectoriel n'est qu'une commande de script, sans entrée de menu ; pas portée.
 - [x] Convertir en profil demande s'il faut pixelliser les objets dynamiques (PhotoCraft #14265), à la place de la case de la
       série 373 ; une action garde `rasterizePlaced` et ne demande rien. Essai `convertProfileFlattensSmartObjects`.
+- [x] « Masquer la vidéo modifiée » vide un calque vidéo vide, sans perdre sa peinture (PhotoCraft #30675). Essai dans `core_test`.
 - [x] Supprimer une composition de calques demande confirmation, avec « Ne plus afficher » (PhotoCraft #30484). La lecture du
       montage n'est pas arrêtée puis reprise autour de la question.
 - [x] Pointeur de la Sélection de tranche, flèche et couteau (#26587), boîte Diffusion rouverte où on l'a laissée (#29478). Déjà

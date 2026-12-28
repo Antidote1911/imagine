@@ -437,7 +437,7 @@ private slots:
     void emptiedSizesTakeTheSmallest()
     {
         MainWindow w;
-        w.resize(1300, 800);
+        w.resize(1600, 800); // les options du texte tiennent dans la barre
         w.show();
         QVERIFY(QTest::qWaitForWindowExposed(&w));
         w.newDocument(60, 40, true);
@@ -456,9 +456,11 @@ private slots:
         QVERIFY(w.findChildren<QMessageBox*>().isEmpty());
         w.setTool(Tool::Type);
         QComboBox* size = nullptr;
-        for (auto* b : w.findChildren<QComboBox*>(QStringLiteral("textSize")))
-            if (b->isVisible()) size = b;
-        QVERIFY(size);
+        QTRY_VERIFY(([&] {
+            for (auto* b : w.findChildren<QComboBox*>(QStringLiteral("textSize")))
+                if (b->isVisible()) size = b;
+            return size != nullptr;
+        }()));
         size->lineEdit()->setFocus();
         size->lineEdit()->selectAll();
         QTest::keyClick(size->lineEdit(), Qt::Key_Backspace);

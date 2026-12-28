@@ -50,7 +50,14 @@ struct VideoData {
     bool showAltered = true; // Afficher la vidéo altérée ; sinon, le métrage
 
     int count() const { return static_cast<int>(frames.size()); }
-    const std::vector<VideoFrame>& shown() const { return showAltered || !originals ? frames : *originals; }
+    // Le calque montre-t-il ses images retouchées ? Un métrage gardé sans ses images d'origine les montre toujours
+    bool showsFrames() const { return showAltered || (!originals && !path.empty()); }
+    // Vidéo altérée masquée, un calque vide n'a rien à montrer : une image vide (PhotoCraft #30675)
+    const std::vector<VideoFrame>& shown() const
+    {
+        static const std::vector<VideoFrame> nothing{std::make_shared<const Plane>()};
+        return showsFrames() ? frames : originals ? *originals : nothing;
+    }
 };
 
 // Le calque montre-t-il une vidéo ? (un calque vidéo devenu objet dynamique ou texte n'en est plus un)

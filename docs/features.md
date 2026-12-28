@@ -1838,6 +1838,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - **Tool Presets** panel: columns when it is wide; Text Only, Small List or Large List.
 - **Convert to Profile** asks whether to rasterize smart objects when one is visible at the top level and Flatten Image is off. A
   replayed action never asks.
+- **Hide Altered Video** empties a video layer without footage; its paint returns when shown again.
 - Deleting a layer comp asks for confirmation; **Don't show again** skips the question next time.
 - In the **Character** panel, an out-of-range value is replaced by the closest one.
 - Type: Horizontal and Vertical Type and the two Type Mask tools (`T`): a click starts point text, a drag a paragraph box; font, style, size, anti-aliasing, alignment and colour in the options bar and in the floating Contextual Task Bar under the text being typed (font, size, colour, alignment, Warp Text; drag it by its grip, pin or reset its position, Window › Contextual Task Bar); Ctrl+Enter or Esc commits, Ctrl+. cancels; text layers stay editable through resizing and transforms; Type menu: anti-aliasing, orientation, Create Work Path, Convert to Shape, point/paragraph conversion, Rasterize Type Layer

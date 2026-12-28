@@ -8571,7 +8571,7 @@ private slots:
         for (const char* id : {"filter.blur.boxBlur", "filter.blur.gaussianBlur", "filter.blur.motionBlur", "filter.blur.radialBlur", "filter.blur.shapeBlur",
                                "filter.blur.surfaceBlur", "filter.distort.displace", "filter.distort.pinch"})
             QVERIFY2(w.command(QLatin1String(id))->isEnabled(), id);
-        QVERIFY(!w.command(QStringLiteral("filter.noise.median"))->isEnabled());
+        QVERIFY(!w.command(QStringLiteral("filter.noise.addNoise"))->isEnabled());
         s->doc().setSelection(img::Mask::rect(60, 40, {0, 0, 30, 40}));
         QVERIFY(s->fill(toToolColor(Qt::black), {}, QStringLiteral("Remplir")));
         s->deselect();

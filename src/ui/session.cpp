@@ -2748,6 +2748,8 @@ img::Adjustment autoPlates(const img::Plane& plane, const img::DocumentColor& co
 // ces calques n'ont pas de pixels (PhotoCraft #30420)
 bool Session::canAutoAdjust(img::AutoLevels kind) const
 {
+    // Toutes les encres ensemble : chacune s'étire à son tour ; la couleur ne se règle pas (PhotoCraft #30437)
+    if (allInks() && !inkPass_) return kind != img::AutoLevels::Color && !isTransforming();
     if (!canAdjust() || editingFilterMask()) return false;
     if (kind == img::AutoLevels::Color && (grayTarget() || !allColorsTargeted() || doc_.color.format.mode != img::ColorMode::Rgb)) return false; // RVB seul (PhotoCraft #30440)
     if (alphaTarget() >= 0) return true;
@@ -10694,7 +10696,7 @@ bool Session::canAdjust(bool layerCopy) const
     const img::Layer* layer = doc_.activeLayer();
     if (layerCopy) return layer && layer->hasPixels() && !layer->text && !layer->smart && !grayTarget() && allColorsTargeted() && !targetLocked();
     // Toutes les encres ensemble : seulement les filtres qui les prennent (PhotoCraft #27246)
-    if (allInks()) return inkFilter_;
+    if (allInks()) return inkFilter_ || inkPass_;
     if (alphaTarget() >= 0) return true;
     // Un objet dynamique n'est pas modifiable directement : seul son masque l'est
     if (layer && layer->smart && !grayTarget()) return capturing_ || (smartFilterPending() && smartFilterTarget());
