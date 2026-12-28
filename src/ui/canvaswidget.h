@@ -686,7 +686,7 @@ protected:
     void leaveEvent(QEvent*) override;
 
 private:
-    enum class Drag { None, RedEye, Pan, Zoom, Paint, Pick, Marquee, Lasso, MoveLayer, MoveSelected, MoveOutline, Gradient, Crop, Perspective, PathEdit, Freeform, Transform, Ruler, Patch, Rotate, Sampler, Quick, Count, Note, SelectBrush, Shape, TextBox, TextSelect, ObjectSelect, Slice, Guide, AdjustObject, FrameEdit, BoardMove, Artboard, TextFrame, Puppet, PerspectiveWarp, BrushResize, ColorHud, PathMarquee, LayerMarquee, BackgroundMove, EditBox, LiveGradient, ContentMoveBox, ShapeBox, TextPath, MoveControl, PathClick };
+    enum class Drag { None, RedEye, Pan, Zoom, Paint, Pick, Marquee, Lasso, MoveLayer, MoveSelected, MoveOutline, Gradient, Crop, Perspective, PathEdit, Freeform, Transform, Ruler, Patch, Rotate, Sampler, Quick, Count, Note, SelectBrush, Shape, TextBox, TextSelect, ObjectSelect, Slice, Guide, AdjustObject, FrameEdit, BoardMove, Artboard, TextFrame, Puppet, PerspectiveWarp, BrushResize, ColorHud, PathMarquee, LayerMarquee, BackgroundMove, EditBox, LiveGradient, ContentMoveBox, ShapeBox, TextPath, MoveControl, PathClick, Bucket };
     // Règles, repères, grille et magnétisme (canvasguides.cpp)
     enum SnapKind { SnapGuides = 1, SnapGrid = 2, SnapLayers = 4, SnapSlices = 8, SnapBounds = 16, SnapSelection = 32, SnapAll = 63,
                     SnapCenter = 64 }; // SnapCenter : le centre du document, sans ses bords (SnapBounds les prend tous)
@@ -1310,6 +1310,7 @@ private:
     void nudgeLayer(int dx, int dy, bool duplicate = false);
     bool nudgeComponents(QPoint delta);
     int nudgePause() const { return tools_->bundleNudges ? tools_->nudgeBundlePauseMs : 0; }
+    void pourBucket(); // le Pot de peinture remplit au point d'appui
     img::GradientOptions gradientOptions() const; // du dégradé classique
     QPointF gradientEnd() const; // fin du tracé du dégradé, contrainte à 45° avec Maj
     bool event(QEvent*) override;

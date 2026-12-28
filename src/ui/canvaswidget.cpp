@@ -4768,17 +4768,7 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
             emit refused(tr("Le mode Effacer du Pot de peinture est indisponible en couleurs indexées. Convertissez l’image en couleurs RVB pour effacer des pixels."));
             return;
         }
-        img::FillOptions fill;
-        fill.opacity = static_cast<float>(b.opacity) / 100.0f;
-        fill.mode = usableMode(b.mode, session_->targetHasTransparency(), true);
-        const QPoint at(static_cast<int>(std::floor(docPos.x())), static_cast<int>(std::floor(docPos.y())));
-        if (session_->bucketFill(at, session_->docColor(toToolColor(tools_->foreground)), b.tolerance, b.contiguous, b.antialias, b.allLayers, fill,
-                                 b.usePattern ? &tools_->pattern : nullptr)) {
-            using Op = recorder::Op;
-            const int flags = (b.antialias ? Op::Smooth : 0) | (b.contiguous ? 0 : Op::Scattered) | (b.allLayers ? Op::Merged : 0) | (b.usePattern ? Op::WithPattern : 0);
-            recorder::add({.kind = recorder::Kind::Bucket, .v = {double(at.x()), double(at.y()), Op::Pixels, double(b.tolerance), double(flags), double(b.opacity)},
-                           .text = img::atn::joined(std::to_string(int(b.mode)), b.usePattern ? tools_->pattern.name : std::string())});
-        }
+        drag_ = Drag::Bucket; // il remplit au relâchement, là où il a été appuyé (PhotoCraft #17744)
         return;
     }
     if (!tools_->painting()) return;
@@ -7094,6 +7084,7 @@ void CanvasWidget::pointerRelease()
         }
         outlineStart_ = {};
         break;
+    case Drag::Bucket: pourBucket(); break;
     case Drag::Gradient: {
         update();
         if (!gradientStarted_) break;
@@ -7117,6 +7108,22 @@ void CanvasWidget::pointerRelease()
         break;
     }
     updateCursorShape();
+}
+
+void CanvasWidget::pourBucket()
+{
+    const BucketSettings& b = tools_->bucket;
+    img::FillOptions fill;
+    fill.opacity = static_cast<float>(b.opacity) / 100.0f;
+    fill.mode = usableMode(b.mode, session_->targetHasTransparency(), true);
+    const QPoint at(static_cast<int>(std::floor(pressDoc_.x())), static_cast<int>(std::floor(pressDoc_.y())));
+    if (session_->bucketFill(at, session_->docColor(toToolColor(tools_->foreground)), b.tolerance, b.contiguous, b.antialias, b.allLayers, fill,
+                             b.usePattern ? &tools_->pattern : nullptr)) {
+        using Op = recorder::Op;
+        const int flags = (b.antialias ? Op::Smooth : 0) | (b.contiguous ? 0 : Op::Scattered) | (b.allLayers ? Op::Merged : 0) | (b.usePattern ? Op::WithPattern : 0);
+        recorder::add({.kind = recorder::Kind::Bucket, .v = {double(at.x()), double(at.y()), Op::Pixels, double(b.tolerance), double(flags), double(b.opacity)},
+                       .text = img::atn::joined(std::to_string(int(b.mode)), b.usePattern ? tools_->pattern.name : std::string())});
+    }
 }
 
 // Dégradé classique : le dégradé réglé dans la barre d'options, pour la cible du moment
@@ -9775,7 +9782,7 @@ bool CanvasWidget::event(QEvent* e)
             return true;
         }
     }
-    if (e->type() == QEvent::ShortcutOverride && (drag_ == Drag::ShapeBox || drag_ == Drag::TextPath || drag_ == Drag::Quick || drag_ == Drag::Count || drag_ == Drag::Ruler || pathLent_) && static_cast<QKeyEvent*>(e)->key() == Qt::Key_Escape) {
+    if (e->type() == QEvent::ShortcutOverride && (drag_ == Drag::ShapeBox || drag_ == Drag::TextPath || drag_ == Drag::Quick || drag_ == Drag::Count || drag_ == Drag::Ruler || drag_ == Drag::Bucket || pathLent_) && static_cast<QKeyEvent*>(e)->key() == Qt::Key_Escape) {
         e->accept();
         return true;
     }
@@ -10778,6 +10785,11 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
         return;
     }
     if (tools_->tool == Tool::Ruler && rulerKey(e)) return;
+    if (e->key() == Qt::Key_Escape && drag_ == Drag::Bucket) { // rien n'est rempli
+        drag_ = Drag::None;
+        updateCursorShape();
+        return;
+    }
     if (e->key() == Qt::Key_Escape && drag_ == Drag::Patch) {
         endPatchDrag();
         return;
