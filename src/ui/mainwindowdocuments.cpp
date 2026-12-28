@@ -425,6 +425,10 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
         updateTaskBar();
     });
     connect(canvas, &CanvasWidget::gradientPickerRequested, optionsBar_, &OptionsBar::popupGradientPreset);
+    connect(canvas, &CanvasWidget::pasteboardColorPicked, this, [this](const QColor& color) {
+        prefs_.pasteboardCustom[static_cast<size_t>(pasteboardSlot(currentSession()))] = color;
+        setPasteboardChoice(5);
+    });
     connect(canvas, &CanvasWidget::toolOpacityRequested, optionsBar_, &OptionsBar::focusToolOpacity);
     connect(canvas, &CanvasWidget::showCountsRequested, this, [this] { command(QStringLiteral("view.show.count"))->setChecked(true); });
     connect(canvas->session(), &Session::gradientSelectionChanged, canvas, [this, canvas] {

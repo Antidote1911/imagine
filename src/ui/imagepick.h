@@ -60,6 +60,8 @@ void placeBeside(QWidget* dialog, QWidget* view);
 // Pipette disponible tant que la boîte reste ouverte, sans intercepter les clics dans celle-ci.
 // menu : le clic droit sur l'image (pixel du document, point de l'écran) ; sans lui, il ne fait rien
 QWidget* attachPick(QWidget* dialog, Pick picked, std::function<void(QPoint, QPoint)> menu = {}); // la fenêtre dont la boîte peut régler le curseur
+// De même, et le glisser continue le prélèvement (pixel du document, point de l'écran)
+QWidget* attachEyedropper(QWidget* dialog, std::function<void(QPoint, QPoint)> picked, std::function<void(QPoint, QPoint)> menu = {});
 // Pour les tests : un glisser de a à b (points de l'écran) sur la fenêtre de la boîte
 void dragAt(QWidget* dialog, QPoint from, QPoint to, Qt::KeyboardModifiers mods = {});
 

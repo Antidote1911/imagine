@@ -155,6 +155,7 @@ public:
         update();
     }
     QRectF openArea() const; // la vue sans ses règles ni ses barres de défilement
+    std::optional<QColor> shownAt(QPointF pos); // la couleur dessinée à ce point de la vue
     void fitToWindow(bool enlarge = false);
     QSize displayedDocumentSize() const; // dimensions de l’image tournée au zoom courant
     bool hasUnfinishedEdit() const; // une modification que changer de document terminerait (PhotoCraft #27772)
@@ -557,8 +558,8 @@ public:
     QPixmap brushPointer(QPoint* topLeft = nullptr) const;
     // Ce que montre le pointeur d'un outil de peinture, d'après Préférences › Curseurs, Verr. maj et le trait en cours
     img::BrushPointer brushPointerKind() const;
-    // Dégradé dynamique (canvasgradient.cpp, PhotoCraft gradient_ui) : en mode Dégradé, un tracé pose un calque de
     bool brushRingTooWide(bool full); // l'anneau cède la place à la croix précise
+    // Dégradé dynamique (canvasgradient.cpp, PhotoCraft gradient_ui) : en mode Dégradé, un tracé pose un calque de
     // remplissage Dégradé ; le calque Dégradé choisi montre sa ligne (début, fin, arrêts de couleur, milieux), qui se
     // retouche sur l'image, et un tracé ailleurs le redessine
     bool liveGradientMode() const;   // l'outil Dégradé trace en mode Dégradé ici
@@ -660,6 +661,7 @@ signals:
     void transformCancelled(); // la transformation manuelle est annulée (Echap)
     void gradientGestureChanged();
     void gradientPickerRequested(QPoint globalPos);
+    void pasteboardColorPicked(const QColor& color); // Maj + clic du Pot de peinture à côté de l'image
     void toolOpacityRequested(); // Entrée avec le Pinceau ou le Pinceau de sélection : le champ Opacité de la barre
     void showCountsRequested();
     void layerMarqueeChanged(); // le cadre qui choisit des calques commence, change de taille ou s'en va

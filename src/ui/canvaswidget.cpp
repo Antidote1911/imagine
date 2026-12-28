@@ -4280,6 +4280,12 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
     }
 
     if (!text_ && guidePress(pos, mods)) return;
+    // Pot de peinture, Maj + clic hors de l'image, sans sélection : la zone de travail prend la couleur de premier plan (PhotoCraft #12534)
+    if (const QPointF d = toDoc(pos); tools_->tool == Tool::PaintBucket && mods == Qt::ShiftModifier && !isTransforming() && !session_->doc().hasSelection() &&
+                                      !session_->docRect().contains(QPoint(qFloor(d.x()), qFloor(d.y())))) {
+        emit pasteboardColorPicked(tools_->foreground);
+        return;
+    }
     // Avec la Pipette, Ctrl sur une cible déplace ce point, comme l'indique l'aide (#11749).
     const bool carrySampler = tools_->tool == Tool::Eyedropper && mods == Qt::ControlModifier && samplerAt(pos) >= 0;
     if (!carrySampler && moveStandIn(mods)) {
@@ -10111,8 +10117,13 @@ void CanvasWidget::paintSamplingRing(QPainter& p) const
 std::optional<QColor> CanvasWidget::pickShown()
 {
     if (pickFill_ || (tools_->tool != Tool::Eyedropper && !openArea().contains(pickAt_))) return std::nullopt;
+    return shownAt(pickAt_);
+}
+
+std::optional<QColor> CanvasWidget::shownAt(QPointF pos)
+{
     QWidget* top = window();
-    const QPoint at = mapTo(top, QPoint(qFloor(pickAt_.x()), qFloor(pickAt_.y())));
+    const QPoint at = mapTo(top, QPoint(qFloor(pos.x()), qFloor(pos.y())));
     if (!top->rect().contains(at)) return std::nullopt;
     QImage dot(1, 1, QImage::Format_RGB32);
     pickingShown_ = true; // sans l'anneau, qui couvrirait la couleur
@@ -11173,6 +11184,11 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
         session_->dropFloating(); // Entrée pose les pixels déplacés (PhotoCraft)
         return;
     }
+    if ((e->key() == Qt::Key_Return || e->key() == Qt::Key_Enter) && !(e->modifiers() & ~Qt::KeypadModifier) && tools_->tool == Tool::Brush &&
+        !isTransforming() && !isEditingText()) {
+        if (drag_ == Drag::None) emit toolOpacityRequested(); // rien pendant un trait (PhotoCraft #17611)
+        return;
+    }
     if (digitKey(e) || blendKey(e)) return;
     if ((e->key() == Qt::Key_Delete || e->key() == Qt::Key_Backspace) && !(e->modifiers() & ~Qt::KeypadModifier) && !e->isAutoRepeat() && drag_ == Drag::None &&
         !isTransforming() && !isEditingText() && (e->key() == Qt::Key_Backspace || !session_->doc().hasSelection())) {
@@ -11203,11 +11219,6 @@ void CanvasWidget::keyReleaseEvent(QKeyEvent* e)
         update();
     }
     if ((tools_->tool == Tool::Count || isPuppetWarping()) && e->key() == Qt::Key_Alt) mods_.setFlag(Qt::AltModifier, false);
-    if ((e->key() == Qt::Key_Return || e->key() == Qt::Key_Enter) && !(e->modifiers() & ~Qt::KeypadModifier) && tools_->tool == Tool::Brush &&
-        !isTransforming() && !isEditingText()) {
-        if (drag_ == Drag::None) emit toolOpacityRequested(); // rien pendant un trait (PhotoCraft #17611)
-        return;
-    }
     if (tools_->tool == Tool::AdjustmentBrush && tools_->adjustmentBrush.chooseObject && (e->key() == Qt::Key_Alt || e->key() == Qt::Key_Control)) {
         mods_.setFlag(e->key() == Qt::Key_Alt ? Qt::AltModifier : Qt::ControlModifier, false);
         syncObjectFinder();

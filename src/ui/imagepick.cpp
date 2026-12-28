@@ -213,6 +213,7 @@ QPointer<Overlay>& current()
 class DialogOverlay : public PickSurface {
 public:
     std::function<void(QPoint, QPoint)> menu; // clic droit
+    std::function<void(QPoint, QPoint)> follow; // pipette qui suit le bouton tenu
     DialogOverlay(QWidget* dialog, Drag d, Pick picked)
         : PickSurface(dialog, (embedded() ? Qt::Window : Qt::ToolTip) | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint | Qt::WindowDoesNotAcceptFocus),
           drag_(std::move(d)), picked_(std::move(picked)), embedded_(embedded())
@@ -259,6 +260,11 @@ public:
     void pressAt(QPoint global, Qt::KeyboardModifiers mods = {})
     {
         held_ = false;
+        if (follow) {
+            held_ = true;
+            moveAt(global);
+            return;
+        }
         if (picked_) {
             if (const auto p = source().docPoint ? source().docPoint(global) : std::nullopt) picked_(*p, mods);
             return;
@@ -272,12 +278,17 @@ public:
     void moveAt(QPoint global)
     {
         if (!held_) return;
+        if (follow) {
+            if (const auto p = source().docPoint ? source().docPoint(global) : std::nullopt) follow(*p, global);
+            return;
+        }
         if (const auto p = at(global)) drag_.move(*p);
     }
     void releaseAt(QPoint global)
     {
         if (!held_) return;
         held_ = false;
+        if (follow) return;
         // Le bouton remonte : le dernier mouvement s'applique, puis le glisser finit
         if (const auto p = at(global)) {
             drag_.move(*p);
@@ -407,6 +418,13 @@ QWidget* attachPick(QWidget* dialog, Pick picked, std::function<void(QPoint, QPo
 {
     QWidget* o = attach(dialog, {}, std::move(picked));
     if (o) static_cast<DialogOverlay*>(o)->menu = std::move(menu);
+    return o;
+}
+
+QWidget* attachEyedropper(QWidget* dialog, std::function<void(QPoint, QPoint)> picked, std::function<void(QPoint, QPoint)> menu)
+{
+    QWidget* o = attachPick(dialog, [picked](QPoint p, Qt::KeyboardModifiers) { picked(p, {}); }, std::move(menu));
+    if (o) static_cast<DialogOverlay*>(o)->follow = std::move(picked);
     return o;
 }
 
