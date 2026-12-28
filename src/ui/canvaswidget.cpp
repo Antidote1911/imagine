@@ -10026,7 +10026,7 @@ int CanvasWidget::samplerAt(QPointF pos) const
 void CanvasWidget::paintSamplers(QPainter& p)
 {
     const auto& points = session_->samplers();
-    if (points.empty() || tools_->hideColorSamplers) return;
+    if (points.empty() || tools_->hideColorSamplers || !extras_.samplers) return;
     p.save();
     p.setRenderHint(QPainter::Antialiasing);
     QFont f = p.font();

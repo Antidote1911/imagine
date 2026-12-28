@@ -133,6 +133,12 @@ QStringList boardFileStems(const QStringList& names, int reserve)
     return out;
 }
 
+// Entrée valide un champ sans lancer l'exportation, qui ne part que du bouton Exporter (PhotoCraft #13740)
+void ExportAsDialog::keyPressEvent(QKeyEvent* e)
+{
+    if (e->key() != Qt::Key_Return && e->key() != Qt::Key_Enter) QDialog::keyPressEvent(e);
+}
+
 ExportAsDialog::ExportAsDialog(QWidget* parent, Session* session, bool layer) : QDialog(parent), session_(session)
 {
     setWindowTitle(tr("Exporter sous"));
@@ -432,6 +438,7 @@ ExportAsDialog::ExportAsDialog(QWidget* parent, Session* session, bool layer) : 
     buttons->addButton(tr("Annuler"), QDialogButtonBox::RejectRole);
     right->addWidget(buttons);
     main->addLayout(right);
+    for (QPushButton* b : findChildren<QPushButton*>()) b->setAutoDefault(false);
 
     // Dernières valeurs, comme Photoshop
     format_->setCurrentIndex(std::max(0, format_->findData(settings.value(QStringLiteral("exportAs/format"), QStringLiteral("png")))));

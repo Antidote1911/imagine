@@ -442,6 +442,7 @@ ViewExtras MainWindow::shownExtras(const Session* s) const
     e.selectionEdges = flags & ShowSelectionEdges && extrasOn_;
     e.layerEdges = flags & ShowLayerEdges && extrasOn_;
     e.artboardNames = viewExtras_.artboardNames && extrasOn_;
+    e.samplers = extrasOn_;
     return e;
 }
 

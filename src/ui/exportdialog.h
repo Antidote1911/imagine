@@ -36,6 +36,9 @@ public:
     bool empty() const { return source_.isNull(); }
     void accept() override; // écrit les fichiers ; une action rejouée reprend leur emplacement sans le demander
 
+protected:
+    void keyPressEvent(QKeyEvent* e) override;
+
 private:
     void updatePreview();
     void viewChanged();

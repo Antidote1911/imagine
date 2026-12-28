@@ -19,6 +19,7 @@ struct ViewExtras {
     bool pixelGrid = true, selectionEdges = true, layerEdges = false;
     bool smartGuides = true; // Repères commentés, actifs par défaut comme dans Photoshop
     bool artboardNames = true;
+    bool samplers = true; // repères des échantillonnages, cachés avec Extras (PhotoCraft #11741)
     // Repères de la zone de travail et repères de plan de travail (ceux qui tombent dans un plan, règle de PhotoCraft)
     bool canvasGuides = true, artboardGuides = true; // Noms des plans de travail
     bool tileBounds = true; // Limites des carreaux de l'aperçu du motif (du document de la vue, Extras compris)
