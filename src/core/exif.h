@@ -56,7 +56,7 @@ struct ExifFields {
     std::vector<ExifField> main; // appareil, logiciel, date, auteur… : le reste du premier répertoire décrit l'image
     std::vector<ExifField> photo, gps;
 };
-// D'un bloc EXIF ou d'un fichier de forme TIFF (TIFF classique, RAW) ; vide sans répertoire EXIF ni GPS
+// D'un bloc EXIF ou d'un fichier de forme TIFF (TIFF classique, BigTIFF, RAW) ; vide sans répertoire EXIF ni GPS
 ExifFields exifFields(std::span<const uint8_t> tiff);
 std::vector<uint8_t> exifBlock(const ExifFields& fields);
 // Une valeur de ce type, dans l'autre ordre d'octets

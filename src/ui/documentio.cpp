@@ -202,7 +202,8 @@ static bool encodeTo(const img::FileSink& sink, const img::Document& doc, const 
     imageio::WriteOptions with = options;
     const bool webp = suffix == QLatin1String("webp");
     const bool tiff = suffix == QLatin1String("tif") || suffix == QLatin1String("tiff");
-    if (jpeg || webp || tiff) with.exif = documentExif(source, doc.width(), doc.height(), webp || doc.color.format.mode == img::ColorMode::Cmyk);
+    const bool boxes = suffix == QLatin1String("jxl") || suffix == QLatin1String("jp2") || suffix == QLatin1String("avif"); // sans autre champ pour la résolution
+    if (jpeg || webp || tiff || boxes) with.exif = documentExif(source, doc.width(), doc.height(), webp || boxes || doc.color.format.mode == img::ColorMode::Cmyk);
     constexpr qsizetype kSegment = 65535 - 8; // un seul segment JPEG : sans les notes du fabricant s'il le faut
     if (jpeg && with.exif.size() > kSegment) {
         img::ExifFields fields = img::exifFields({reinterpret_cast<const uint8_t*>(with.exif.constData()), static_cast<size_t>(with.exif.size())});

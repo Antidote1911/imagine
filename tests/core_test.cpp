@@ -878,6 +878,7 @@ static void testExif()
             CHECK(flat.allocate(3, 2, {}));
             std::ranges::fill(flat.px, uint8_t{255});
             flat.exif = t;
+            flat.xmp = "<x:xmpmeta/>";
             TiffLayout layout;
             layout.byteOrder = mac ? TiffByteOrder::Macintosh : TiffByteOrder::Intel;
             if (wide) layout.most = 1;
@@ -885,8 +886,27 @@ static void testExif()
             FlatImage back;
             std::string why;
             CHECK(decodeTiff(file, back, why) && back.width == 3 && back.px == flat.px && file[0] == (mac ? 'M' : 'I'));
-            if (!wide) CHECK(readCameraInfo(file).make == "Canon" && readCameraInfo(file).focal35 == 38);
+            CHECK(readCameraInfo(file).make == "Canon" && readCameraInfo(file).focal35 == 38 && file[mac ? 3 : 2] == (wide ? 43 : 42));
+            const MetadataBlocks blocks = metadataBlocks(file); // les lignes de Fichier › Informations aussi, d'un BigTIFF
+            CHECK(readCamera(blocks.exif, blocks.xmp)[0] == "Canon" && readCamera(blocks.exif, blocks.xmp)[3] == "24-105" && blocks.xmp == flat.xmp);
+            for (size_t n = 0; n < file.size(); ++n) readCamera(std::span(file).first(n), {}), exifFields(std::span(file).first(n));
         }
+    // Dans les boîtes d'un JPEG XL et d'un JPEG 2000, et dans un AVIF, donc aussi depuis un HEIF, le même conteneur (PhotoCraft #7436)
+    {
+        FlatImage flat;
+        CHECK(flat.allocate(16, 16, {}));
+        std::ranges::fill(flat.px, uint8_t{255});
+        flat.exif = t;
+        std::string why;
+        for (const bool jxl : {false, true}) {
+            const std::vector<uint8_t> file = jxl ? encodeJxl(flat, 100, why) : encodeJp2(flat, 100, why);
+            const MetadataBlocks blocks = metadataBlocks(file);
+            FlatImage back;
+            CHECK(std::ranges::equal(blocks.exif, t) && (jxl ? decodeJxl(file, back, why) : decodeJp2(file, back, why)) && back.px == flat.px);
+            for (size_t n = 0; n < file.size(); ++n) metadataBlocks(std::span(file).first(n));
+        }
+        if (canEncodeAvif()) CHECK(heifExif(encodeAvif(flat, 90, why)) == t);
+    }
     for (size_t n = 0; n < t.size(); ++n) exifBlock(exifFields(std::span(t).first(n)));
     for (size_t n = 0; n < dense.size(); ++n) exportExif(std::span(dense).first(n), 72, 1, 1, true); // tronqué : rien hors du tampon
     const auto xmp = [](const char* x, const char* y, const char* unit) {

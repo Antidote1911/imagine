@@ -154,6 +154,7 @@ std::vector<uint8_t> encodeJxl(const FlatImage& f, int quality, std::string& err
     if ((info.bits_per_sample > 12 || f.width > 262144 || f.height > 262144 || f.icc.size() > 4 * 1024 * 1024) &&
         JxlEncoderSetCodestreamLevel(enc.get(), 10) != JXL_ENC_SUCCESS)
         return bad();
+    if (!f.exif.empty() && JxlEncoderUseBoxes(enc.get()) != JXL_ENC_SUCCESS) return bad();
     if (JxlEncoderSetBasicInfo(enc.get(), &info) != JXL_ENC_SUCCESS) return bad();
     if (!f.icc.empty()) {
         if (JxlEncoderSetICCProfile(enc.get(), f.icc.data(), f.icc.size()) != JXL_ENC_SUCCESS) return bad();
@@ -194,6 +195,12 @@ std::vector<uint8_t> encodeJxl(const FlatImage& f, int quality, std::string& err
             std::memcpy(&value, input.data() + i, sizeof(value));
             if (!std::isfinite(value)) return bad();
         }
+    }
+    if (!f.exif.empty()) { // boîte « Exif » : l'adresse du bloc TIFF, puis lui
+        std::vector<uint8_t> box(4);
+        box.insert(box.end(), f.exif.begin(), f.exif.end());
+        if (JxlEncoderAddBox(enc.get(), "Exif", box.data(), box.size(), JXL_FALSE) != JXL_ENC_SUCCESS) return bad();
+        JxlEncoderCloseBoxes(enc.get());
     }
     if (JxlEncoderAddImageFrame(settings, &format, input.data(), input.size()) != JXL_ENC_SUCCESS) return bad();
     JxlEncoderCloseInput(enc.get());

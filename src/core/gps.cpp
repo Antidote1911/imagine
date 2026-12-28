@@ -177,7 +177,7 @@ bool isoStamp(const std::string& text, Text& day, Text& time)
 struct Source {
     std::span<const uint8_t> tiff;
     const std::string& xmp;
-    bool little = false;
+    bool little = false, wide = false; // wide : BigTIFF, adresses et comptes sur 8 octets
     struct Entry {
         uint16_t type = 0;
         size_t count = 0, at = 0;
@@ -189,39 +189,54 @@ struct Source {
         if (tiff.size() >= 6 && std::memcmp(tiff.data(), "Exif\0\0", 6) == 0) tiff = tiff.subspan(6);
         if (tiff.size() < 8 || tiff[0] != tiff[1] || (tiff[0] != 'I' && tiff[0] != 'M')) return;
         little = tiff[0] == 'I';
-        if (u16(2) != 42) return;
+        if (!readable()) return;
         size_t gps = 0;
-        each(u32(4), [&](uint16_t tag, const Entry& e, size_t at) {
-            if (tag == 0x8825 && e.count == 1) gps = u32(at + 8);
+        each(first(), [&](uint16_t tag, const Entry& e) {
+            if (tag == 0x8825 && e.count == 1) gps = child(e);
         });
         if (gps)
-            each(gps, [&](uint16_t tag, const Entry& e, size_t) {
+            each(gps, [&](uint16_t tag, const Entry& e) {
                 if (tag < rows.size() && !rows[tag].type) rows[tag] = e;
             });
     }
     bool has(size_t at, size_t n) const { return at <= tiff.size() && n <= tiff.size() - at; }
     uint32_t u16(size_t at) const { return !has(at, 2) ? 0u : little ? tiff[at] | tiff[at + 1] << 8 : tiff[at] << 8 | tiff[at + 1]; }
     uint32_t u32(size_t at) const { return little ? u16(at) | u16(at + 2) << 16 : u16(at) << 16 | u16(at + 2); }
+    // Une adresse, ou un compte, sur 4 octets, 8 dans un BigTIFF ; trop grande : hors du fichier
+    size_t address(size_t at) const
+    {
+        if (!wide) return u32(at);
+        const uint64_t v = little ? u32(at) | uint64_t{u32(at + 4)} << 32 : uint64_t{u32(at)} << 32 | u32(at + 4);
+        return static_cast<size_t>(std::min<uint64_t>(v, SIZE_MAX));
+    }
+    bool readable()
+    {
+        wide = u16(2) == 43;
+        return u16(2) == 42 || (wide && u16(4) == 8 && has(0, 16));
+    }
+    size_t first() const { return address(wide ? 8 : 4); }
+    size_t child(const Entry& e) const { return width(e.type) == 8 ? address(e.at) : u32(e.at); } // un autre répertoire
     static size_t width(uint16_t type)
     {
         switch (type) {
         case 1: case 2: case 6: case 7: return 1;
         case 3: case 8: return 2;
-        case 4: case 9: case 11: return 4;
-        case 5: case 10: case 12: return 8;
+        case 4: case 9: case 11: case 13: return 4;
+        case 5: case 10: case 12: case 16: case 18: return 8;
         default: return 0;
         }
     }
     template <typename F> void each(size_t ifd, F&& f) const
     {
-        const size_t n = u16(ifd);
-        for (size_t k = 0; k < n && has(ifd + 2 + k * 12, 12); ++k) {
-            const size_t at = ifd + 2 + k * 12;
-            Entry e{static_cast<uint16_t>(u16(at + 2)), u32(at + 4), 0};
+        if (!has(ifd, wide ? 8 : 2)) return;
+        const size_t n = wide ? std::min<size_t>(address(ifd), 0xffff) : u16(ifd), from = ifd + (wide ? 8 : 2), step = wide ? 20 : 12, room = wide ? 8 : 4;
+        for (size_t k = 0; k < n && has(from + k * step, step); ++k) {
+            const size_t at = from + k * step;
+            Entry e{static_cast<uint16_t>(u16(at + 2)), address(at + 4), 0};
             const size_t w = width(e.type);
             if (!w || e.count == 0 || e.count > tiff.size() / w) continue;
-            e.at = e.count * w <= 4 ? at + 8 : u32(at + 8);
-            if (has(e.at, e.count * w)) f(static_cast<uint16_t>(u16(at)), e, at);
+            e.at = e.count * w <= room ? at + 4 + room : address(at + 4 + room);
+            if (has(e.at, e.count * w)) f(static_cast<uint16_t>(u16(at)), e);
         }
     }
 
@@ -462,13 +477,13 @@ CameraRows readCamera(std::span<const uint8_t> exif, const std::string& xmp)
     const Source s(exif, xmp);
     // Les premières entrées du répertoire principal et du répertoire EXIF
     std::map<uint16_t, Source::Entry> main, photo;
-    if (s.has(0, 8) && s.u16(2) == 42 && s.tiff[0] == s.tiff[1] && (s.tiff[0] == 'I' || s.tiff[0] == 'M')) {
+    if (s.has(0, 8) && (s.u16(2) == 42 || s.wide) && s.tiff[0] == s.tiff[1] && (s.tiff[0] == 'I' || s.tiff[0] == 'M')) {
         size_t next = 0;
-        s.each(s.u32(4), [&](uint16_t tag, const Source::Entry& e, size_t at) {
-            if (tag == 0x8769 && e.count == 1) next = s.u32(at + 8);
+        s.each(s.first(), [&](uint16_t tag, const Source::Entry& e) {
+            if (tag == 0x8769 && e.count == 1) next = s.child(e);
             else main.try_emplace(tag, e);
         });
-        if (next) s.each(next, [&](uint16_t tag, const Source::Entry& e, size_t) { photo.try_emplace(tag, e); });
+        if (next) s.each(next, [&](uint16_t tag, const Source::Entry& e) { photo.try_emplace(tag, e); });
     }
     const auto entry = [&](uint16_t tag) -> const Source::Entry* {
         if (const auto it = photo.find(tag); it != photo.end()) return &it->second;
@@ -584,6 +599,7 @@ MetadataBlocks metadataBlocks(std::span<const uint8_t> f)
         if (out.exif.empty()) out.exif = f.subspan(at, n);
     };
     if (f.size() < 12) return out;
+    static constexpr uint8_t kJxl[] = {0, 0, 0, 12, 'J', 'X', 'L', ' ', 13, 10, 0x87, 10}, kJp2[] = {0, 0, 0, 12, 'j', 'P', ' ', ' ', 13, 10, 0x87, 10};
     if (p[0] == 0xFF && p[1] == 0xD8) {
         static constexpr char kXmp[] = "http://ns.adobe.com/xap/1.0/"; // zéro final compris
         for (size_t at = 2; at + 4 <= f.size() && p[at] == 0xFF;) {
@@ -622,11 +638,23 @@ MetadataBlocks metadataBlocks(std::span<const uint8_t> f)
             if (next >= f.size()) break;
             at = next;
         }
+    } else if (std::memcmp(p, kJxl, 12) == 0 || std::memcmp(p, kJp2, 12) == 0) { // boîtes ISO
+        for (size_t at = 12; at + 8 <= f.size();) {
+            size_t len = be32(p + at), head = 8;
+            if (len == 1 && at + 16 <= f.size()) len = be32(p + at + 8) ? 0 : be32(p + at + 12), head = 16;
+            if (len < head || len > f.size() - at) break; // dernière boîte, jusqu'à la fin, ou fichier coupé
+            const uint8_t* body = p + at + head;
+            const size_t n = len - head;
+            // JPEG XL : quatre octets disent où commence le bloc TIFF ; JPEG 2000 : une boîte uuid
+            if (std::memcmp(p + at + 4, "Exif", 4) == 0 && n > 4 && be32(body) < n - 4) exif(at + head + 4 + be32(body), n - 4 - be32(body));
+            if (std::memcmp(p + at + 4, "uuid", 4) == 0 && n > 16 && std::memcmp(body, "JpgTiffExif->JP2", 16) == 0) exif(at + head + 16, n - 16);
+            at += len;
+        }
     } else if (p[0] == p[1] && (p[0] == 'I' || p[0] == 'M')) { // TIFF et fichiers RAW qui en ont la forme
         exif(0, f.size());
         const Source t(f, out.xmp);
-        if (t.u16(2) == 42)
-            t.each(t.u32(4), [&](uint16_t tag, const Source::Entry& e, size_t) {
+        if (t.u16(2) == 42 || t.wide)
+            t.each(t.first(), [&](uint16_t tag, const Source::Entry& e) {
                 if (tag == 700 && Source::width(e.type) == 1 && e.count <= 16u << 20) out.xmp = text(e.at, e.count);
             });
     }

@@ -99,7 +99,12 @@ CameraInfo readTiff(const uint8_t* p, size_t n)
     CameraInfo info;
     if (n < 8) return info;
     Tiff t{p, n, p[0] == 'I'};
-    if (!((p[0] == 'I' && p[1] == 'I') || (p[0] == 'M' && p[1] == 'M')) || t.u16(2) != 42) return info;
+    if (!((p[0] == 'I' && p[1] == 'I') || (p[0] == 'M' && p[1] == 'M'))) return info;
+    if (t.u16(2) == 43) { // BigTIFF : ses répertoires EXIF et GPS remis en TIFF classique
+        const std::vector<uint8_t> block = exifBlock(exifFields({p, n}));
+        return block.empty() ? info : readTiff(block.data(), block.size());
+    }
+    if (t.u16(2) != 42) return info;
     readIfd(t, t.u32(4), info, 0);
     return info;
 }
@@ -159,30 +164,41 @@ ExifFields exifFields(std::span<const uint8_t> b)
     ExifFields out;
     if (b.size() < 14 || b[0] != b[1] || (b[0] != 'I' && b[0] != 'M')) return out;
     const Tiff t{b.data(), b.size(), out.little = b[0] == 'I'};
-    if (t.u16(2) != 42) return out;
+    // BigTIFF : comptes et adresses sur 8 octets (PhotoCraft #4876)
+    const bool wide = t.u16(2) == 43 && t.u16(4) == 8 && b.size() >= 16;
+    if (t.u16(2) != 42 && !wide) return out;
+    const size_t head = wide ? 8 : 2, step = wide ? 20 : 12, room = wide ? 8 : 4;
+    const auto address = [&](size_t at) {
+        if (!wide) return size_t{t.u32(at)};
+        const uint64_t v = t.little ? t.u32(at) | uint64_t{t.u32(at + 4)} << 32 : uint64_t{t.u32(at)} << 32 | t.u32(at + 4);
+        return static_cast<size_t>(std::min<uint64_t>(v, SIZE_MAX));
+    };
+    const auto entries = [&](size_t ifd) { return !t.has(ifd, head) ? size_t{0} : wide ? std::min<size_t>(address(ifd), 0xffff) : size_t{t.u16(ifd)}; };
     constexpr size_t kMost = 1024;      // entrées gardées d'un répertoire
     constexpr uint64_t kLarge = 1 << 24; // au-delà, une valeur n'est pas une donnée de prise de vue
     const auto read = [&](size_t ifd, auto&& keep) {
         std::vector<ExifField> fields;
-        for (size_t i = 0, n = t.u16(ifd); ifd >= 8 && i < n && fields.size() < kMost && t.has(ifd + 2 + i * 12, 12); ++i) {
-            const size_t e = ifd + 2 + i * 12;
+        for (size_t i = 0, n = entries(ifd); ifd >= 8 && i < n && fields.size() < kMost && t.has(ifd + head + i * step, step); ++i) {
+            const size_t e = ifd + head + i * step;
             const uint16_t tag = t.u16(e), type = t.u16(e + 2);
             constexpr uint8_t kWidths[] = {0, 1, 1, 2, 4, 8, 1, 1, 2, 4, 8, 4, 8, 4};
             // Les adresses d'autres répertoires (EXIF, GPS, interopérabilité) ne valent que dans leur fichier
             if (type == 0 || type >= std::size(kWidths) || tag == 34665 || tag == 34853 || tag == 40965 || !keep(tag)) continue;
-            const uint64_t bytes = uint64_t{t.u32(e + 4)} * kWidths[type];
-            if (bytes == 0 || bytes > kLarge) continue;
-            const size_t at = t.valueAt(e, static_cast<size_t>(bytes));
-            if (t.has(at, static_cast<size_t>(bytes))) fields.push_back({tag, type, t.u32(e + 4), {t.p + at, t.p + at + bytes}});
+            const size_t count = address(e + 4);
+            if (count == 0 || count > kLarge / kWidths[type]) continue;
+            const size_t bytes = count * kWidths[type], at = bytes <= room ? e + 4 + room : address(e + 4 + room);
+            if (t.has(at, bytes)) fields.push_back({tag, type, static_cast<uint32_t>(count), {t.p + at, t.p + at + bytes}});
         }
         return fields;
     };
-    const size_t first = t.u32(4);
+    const size_t first = address(wide ? 8 : 4);
     size_t photo = 0, gps = 0;
-    for (size_t i = 0, n = t.u16(first); i < n && t.has(first + 2 + i * 12, 12); ++i) {
-        const size_t e = first + 2 + i * 12;
-        if (t.u16(e) == 34665) photo = t.u32(e + 8);
-        if (t.u16(e) == 34853) gps = t.u32(e + 8);
+    for (size_t i = 0, n = entries(first); i < n && t.has(first + head + i * step, step); ++i) {
+        const size_t e = first + head + i * step;
+        const uint16_t type = t.u16(e + 2);
+        const size_t to = type == 16 || type == 18 ? address(e + 4 + room) : t.u32(e + 4 + room);
+        if (t.u16(e) == 34665) photo = to;
+        if (t.u16(e) == 34853) gps = to;
     }
     if (photo != first) out.photo = read(photo, [](uint16_t) { return true; });
     if (gps != first) out.gps = read(gps, [](uint16_t) { return true; });

@@ -983,6 +983,7 @@ bool writeTo(const img::FileSink& to, const img::Document& doc, const QString& s
         return put(bytes) || fail(QString::fromStdString(why));
     }
     if (exr) return put(img::encodeExr(flat)) || fail(tr("Image trop grande."));
+        flat.exif.assign(options.exif.begin(), options.exif.end());
     if (hdr) return put(img::encodeHdr(flat)) || fail(tr("Image trop grande."));
     QImage image = imageOf(img::bandsOf(flat));
     if (image.isNull()) return fail(tr("Image trop grande."));

@@ -313,7 +313,10 @@ std::vector<uint8_t> encodeAvif(const FlatImage& f, int quality, std::string& er
             }
     }
     if (!f.icc.empty() && !ok(heif_image_set_raw_color_profile(raw, "prof", f.icc.data(), f.icc.size()))) return {};
-    if (!ok(heif_context_encode_image(context.get(), raw, encoder, nullptr, nullptr))) return {};
+    heif_image_handle* handle = nullptr;
+    if (!ok(heif_context_encode_image(context.get(), raw, encoder, nullptr, &handle))) return {};
+    const std::unique_ptr<heif_image_handle, decltype(&heif_image_handle_release)> written(handle, heif_image_handle_release);
+    if (!f.exif.empty() && !ok(heif_context_add_exif_metadata(context.get(), handle, f.exif.data(), int(f.exif.size())))) return {};
     std::vector<uint8_t> bytes;
     heif_writer writer{};
     writer.writer_api_version = 1;

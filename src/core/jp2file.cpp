@@ -115,7 +115,7 @@ std::vector<uint8_t> container(const FlatImage& f, std::span<const uint8_t> stre
     const uint32_t colr = f.icc.empty() ? 15 : uint32_t(11 + f.icc.size());
     const uint32_t cdef = f.alpha ? 10 + 6 * channels : 0;
     std::vector<uint8_t> bytes;
-    bytes.reserve(70 + colr + cdef + stream.size());
+    bytes.reserve(94 + colr + cdef + f.exif.size() + stream.size());
     auto u16 = [&](uint32_t x) { bytes.push_back(uint8_t(x >> 8)); bytes.push_back(uint8_t(x)); };
     auto u32 = [&](uint32_t x) { u16(x >> 16); u16(x); };
     auto tag = [&](const char* s) { bytes.insert(bytes.end(), s, s + 4); };
@@ -131,6 +131,12 @@ std::vector<uint8_t> container(const FlatImage& f, std::span<const uint8_t> stre
         u32(cdef); tag("cdef"); u16(channels);
         for (int c = 0; c < colors; ++c) { u16(c); u16(0); u16(c + 1); }
         u16(colors); u16(1); u16(0); // opacité droite pour toutes les composantes
+    }
+    if (!f.exif.empty()) { // la boîte uuid qu'écrivent les autres logiciels pour l'EXIF
+        static constexpr char kExif[] = "JpgTiffExif->JP2";
+        u32(uint32_t(24 + f.exif.size())); tag("uuid");
+        bytes.insert(bytes.end(), kExif, kExif + 16);
+        bytes.insert(bytes.end(), f.exif.begin(), f.exif.end());
     }
     u32(0); tag("jp2c"); // dernière boîte, jusqu'à la fin du fichier
     bytes.insert(bytes.end(), stream.begin(), stream.end());
