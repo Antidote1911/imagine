@@ -7168,6 +7168,194 @@ or drop a file in the window.</translation>
         <source>Informations sur l&apos;appareil photo</source>
         <translation>Camera Information</translation>
     </message>
+    <message>
+        <source>%1 :</source>
+        <translation>%1:</translation>
+    </message>
+    <message>
+        <source>Titre :</source>
+        <translation>Title:</translation>
+    </message>
+    <message>
+        <source>Artiste</source>
+        <translation>Artist</translation>
+    </message>
+    <message>
+        <source>Album</source>
+        <translation>Album</translation>
+    </message>
+    <message>
+        <source>Numéro de piste</source>
+        <translation>Track Number</translation>
+    </message>
+    <message>
+        <source>Genre</source>
+        <translation>Genre</translation>
+    </message>
+    <message>
+        <source>Compositeur</source>
+        <translation>Composer</translation>
+    </message>
+    <message>
+        <source>Ingénieur</source>
+        <translation>Engineer</translation>
+    </message>
+    <message>
+        <source>Date de sortie</source>
+        <translation>Release Date</translation>
+    </message>
+    <message>
+        <source>Date de création</source>
+        <translation>Creation Date</translation>
+    </message>
+    <message>
+        <source>Outil de création</source>
+        <translation>Creator Tool</translation>
+    </message>
+    <message>
+        <source>Commentaires</source>
+        <translation>Comments</translation>
+    </message>
+    <message>
+        <source>Fréquence d&apos;échantillonnage</source>
+        <translation>Sample Rate</translation>
+    </message>
+    <message>
+        <source>Type d&apos;échantillon</source>
+        <translation>Sample Type</translation>
+    </message>
+    <message>
+        <source>Canaux</source>
+        <translation>Channels</translation>
+    </message>
+    <message>
+        <source>Durée</source>
+        <translation>Duration</translation>
+    </message>
+    <message>
+        <source>Valeur</source>
+        <translation>Value</translation>
+    </message>
+    <message>
+        <source>Échelle</source>
+        <translation>Scale</translation>
+    </message>
+    <message>
+        <source>Format</source>
+        <translation>Format</translation>
+    </message>
+    <message>
+        <source>Boucle</source>
+        <translation>Loop</translation>
+    </message>
+    <message>
+        <source>Nombre de temps</source>
+        <translation>Number of Beats</translation>
+    </message>
+    <message>
+        <source>Tempo</source>
+        <translation>Tempo</translation>
+    </message>
+    <message>
+        <source>Note fondamentale</source>
+        <translation>Root Note</translation>
+    </message>
+    <message>
+        <source>Mode d&apos;étirement</source>
+        <translation>Stretch Mode</translation>
+    </message>
+    <message>
+        <source>Instrument</source>
+        <translation>Instrument</translation>
+    </message>
+    <message>
+        <source>Cadence d&apos;images</source>
+        <translation>Frame Rate</translation>
+    </message>
+    <message>
+        <source>Compresseur</source>
+        <translation>Compressor</translation>
+    </message>
+    <message>
+        <source>Ordre des trames</source>
+        <translation>Field Order</translation>
+    </message>
+    <message>
+        <source>Mode alpha</source>
+        <translation>Alpha Mode</translation>
+    </message>
+    <message>
+        <source>Largeur de l&apos;image vidéo</source>
+        <translation>Video Frame Width</translation>
+    </message>
+    <message>
+        <source>Hauteur de l&apos;image vidéo</source>
+        <translation>Video Frame Height</translation>
+    </message>
+    <message>
+        <source>Rapport L/H des pixels</source>
+        <translation>Pixel Aspect Ratio</translation>
+    </message>
+    <message>
+        <source>Nom de la bande</source>
+        <translation>Tape Name</translation>
+    </message>
+    <message>
+        <source>Scène</source>
+        <translation>Scene</translation>
+    </message>
+    <message>
+        <source>Plan/Prise</source>
+        <translation>Shot/Take</translation>
+    </message>
+    <message>
+        <source>Date de tournage</source>
+        <translation>Shot Date</translation>
+    </message>
+    <message>
+        <source>Commentaire du journal</source>
+        <translation>Log Comment</translation>
+    </message>
+    <message>
+        <source>Nom de la bande de remplacement</source>
+        <translation>Alternate Tape Name</translation>
+    </message>
+    <message>
+        <source>Timecode de début</source>
+        <translation>Start Timecode</translation>
+    </message>
+    <message>
+        <source>Timecode de remplacement</source>
+        <translation>Alternate Timecode</translation>
+    </message>
+    <message>
+        <source>Entrez une date valide, par exemple 2024, 2024-05 ou 2024-05-06.</source>
+        <translation>Enter a valid date, such as 2024, 2024-05 or 2024-05-06.</translation>
+    </message>
+    <message>
+        <source>Une ligne d&apos;Élémentaire contient un caractère qu&apos;un paquet XMP ne peut pas garder.</source>
+        <translation>A Basic field contains a character that an XMP packet cannot hold.</translation>
+    </message>
+    <message>
+        <source>Le paquet XMP de ce fichier est illisible : ses données audio et vidéo ne peuvent pas être modifiées.</source>
+        <translation>This file&apos;s XMP packet cannot be read, so its audio and video data cannot be edited.</translation>
+    </message>
+    <message>
+        <source>%1 : le paquet garde déjà cette valeur sous une forme inconnue.</source>
+        <translation>%1: the packet already holds this value in an unknown form.</translation>
+    </message>
+    <message>
+        <source>%1 : entrez un nombre.</source>
+        <translation>%1: enter a number.</translation>
+    </message>
+    <message>
+        <source>%1 : entrez une note de C à B, avec # pour un dièse.</source>
+        <translation>%1: enter a note from C to B, with # for a sharp.</translation>
+    </message>
+    <message>
+        <source>%1 : le texte est trop long, ou contient un caractère qu&apos;un paquet XMP ne peut pas garder.</source>
+        <translation>%1: the text is too long, or contains a character that an XMP packet cannot hold.</translation>
+    </message>
 </context>
 <context>
     <name>FilterGallery</name>
@@ -13722,10 +13910,6 @@ Keyboard shortcuts, menus and the toolbar are optional.</translation>
         <translation>Delete</translation>
     </message>
     <message>
-        <source>Supprimer l&apos;espace de travail « %1 » ?</source>
-        <translation>Delete workspace &quot;%1&quot;?</translation>
-    </message>
-    <message>
         <source>Échelle de mesure par défaut</source>
         <translation>Default Measurement Scale</translation>
     </message>
@@ -16583,10 +16767,6 @@ Do you want to continue?</translation>
         <translation>Guides are shown on the grid of an open warp.</translation>
     </message>
     <message>
-        <source>Il n&apos;y a aucun espace de travail à supprimer. L&apos;espace de travail actif et les espaces de travail prédéfinis ne peuvent pas être supprimés.</source>
-        <translation>There are no workspaces to delete. The current workspace and the built-in workspaces cannot be deleted.</translation>
-    </message>
-    <message>
         <source>Dupliquer la couche</source>
         <translation>Duplicate Channel</translation>
     </message>
@@ -17086,6 +17266,18 @@ Do you want to continue?</translation>
     <message>
         <source>Le document enregistré n&apos;est plus ouvert.</source>
         <translation>The saved document is no longer open.</translation>
+    </message>
+    <message>
+        <source>Il n&apos;y a aucun espace de travail à supprimer. L&apos;espace de travail actif ne peut pas être supprimé.</source>
+        <translation>There are no workspaces to delete. The current workspace cannot be deleted.</translation>
+    </message>
+    <message>
+        <source>Supprimer l&apos;espace de travail « %1 » ? Cette opération est irréversible.</source>
+        <translation>Delete the workspace “%1”? This cannot be undone.</translation>
+    </message>
+    <message>
+        <source>Supprimer l&apos;espace de travail « %1 » ? Les changements de sa disposition sont perdus. Restaurer les espaces de travail par défaut, dans Préférences › Espace de travail, le rétablit.</source>
+        <translation>Delete the workspace “%1”? Changes to its layout are discarded. Restore Default Workspaces in Preferences › Workspace brings it back.</translation>
     </message>
 </context>
 <context>
@@ -22512,6 +22704,14 @@ Use higher values to reduce the shakiness of brush strokes</translation>
     <message>
         <source>Majuscules</source>
         <translation>Uppercase</translation>
+    </message>
+    <message>
+        <source>Restaurer les espaces de travail par défaut</source>
+        <translation>Restore Default Workspaces</translation>
+    </message>
+    <message>
+        <source>Tous les espaces de travail prédéfinis sont de nouveau disponibles.</source>
+        <translation>Every built-in workspace is available again.</translation>
     </message>
 </context>
 <context>
@@ -29076,6 +29276,10 @@ Use higher values to reduce the shakiness of brush strokes</translation>
     <message>
         <source>%1 : voir tous les résultats</source>
         <translation>%1 - see all results</translation>
+    </message>
+    <message>
+        <source>Commandes récentes</source>
+        <translation>Recent Commands</translation>
     </message>
 </context>
 <context>
@@ -39711,6 +39915,98 @@ Data points must be set before measurements can be recorded.</translation>
     <message>
         <source>Modifier le développement RAW</source>
         <translation>Edit RAW Development</translation>
+    </message>
+    <message>
+        <source>Un paramètre prédéfini RAW doit avoir un nom.</source>
+        <translation>A RAW preset needs a name.</translation>
+    </message>
+    <message>
+        <source>Choisissez un fichier de réglages Camera Raw dont tous les réglages sont pris en charge, sans recadrage.</source>
+        <translation>Choose a Camera Raw settings file with supported adjustments and no crop.</translation>
+    </message>
+    <message>
+        <source>Utiliser le réglage global</source>
+        <translation>Use Global Default</translation>
+    </message>
+    <message>
+        <source>Réglages d&apos;usine</source>
+        <translation>Factory Default</translation>
+    </message>
+    <message>
+        <source>%1 (introuvable)</source>
+        <translation>%1 (missing)</translation>
+    </message>
+    <message>
+        <source>Réglage d&apos;ouverture global</source>
+        <translation>Global Opening Default</translation>
+    </message>
+    <message>
+        <source>Importer un paramètre prédéfini RAW…</source>
+        <translation>Import RAW Preset…</translation>
+    </message>
+    <message>
+        <source>Ajoute un fichier XMP créé par Enregistrer les réglages dans Camera Raw.</source>
+        <translation>Add an XMP file created with Save Settings in Camera Raw.</translation>
+    </message>
+    <message>
+        <source>Supprimer le paramètre sélectionné</source>
+        <translation>Remove Selected Preset</translation>
+    </message>
+    <message>
+        <source>Supprime ce paramètre prédéfini ; les appareils qui l&apos;utilisaient reviennent aux réglages d&apos;usine.</source>
+        <translation>Remove this preset and reset its camera defaults to Factory Default.</translation>
+    </message>
+    <message>
+        <source>Utiliser des réglages propres au modèle d&apos;appareil photo</source>
+        <translation>Use Specific Defaults by Camera Model</translation>
+    </message>
+    <message>
+        <source>Remplace le réglage global pour les modèles choisis.</source>
+        <translation>Override the global opening default for selected camera models.</translation>
+    </message>
+    <message>
+        <source>Modèles disponibles</source>
+        <translation>Available Camera Models</translation>
+    </message>
+    <message>
+        <source>Afficher les numéros de série</source>
+        <translation>Show Serial Numbers</translation>
+    </message>
+    <message>
+        <source>Réglage de l&apos;appareil sélectionné</source>
+        <translation>Default for Selected Camera</translation>
+    </message>
+    <message>
+        <source>Définir le réglage de l&apos;appareil</source>
+        <translation>Set Camera Default</translation>
+    </message>
+    <message>
+        <source>Modèle d&apos;appareil photo</source>
+        <translation>Camera Model</translation>
+    </message>
+    <message>
+        <source>Réglage d&apos;ouverture</source>
+        <translation>Opening Default</translation>
+    </message>
+    <message>
+        <source>Aucune image RAW ouverte</source>
+        <translation>No RAW Images Open</translation>
+    </message>
+    <message>
+        <source>Réglage d&apos;ouverture de %1</source>
+        <translation>Opening Default for %1</translation>
+    </message>
+    <message>
+        <source>Importer un paramètre prédéfini RAW</source>
+        <translation>Import RAW Preset</translation>
+    </message>
+    <message>
+        <source>Réglages Camera Raw (*.xmp)</source>
+        <translation>Camera Raw Settings (*.xmp)</translation>
+    </message>
+    <message>
+        <source>Le paramètre prédéfini RAW choisi est introuvable : il n&apos;a pas été appliqué.</source>
+        <translation>The selected RAW preset is missing and could not be applied.</translation>
     </message>
 </context>
 <context>
