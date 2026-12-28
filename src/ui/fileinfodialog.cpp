@@ -1,5 +1,6 @@
 #include "fileinfodialog.h"
 
+#include "core/exif.h"
 #include "core/heiffile.h"
 #include "core/pngtext.h"
 #include "core/xmp.h"
@@ -38,6 +39,7 @@ struct FileMetadata {
     std::string xmp;
     img::GpsRows gps;
     img::CameraRows camera;
+    std::vector<uint8_t> exif; // le bloc entier, sauf celui d'un TIFF ou d'un RAW, qui est tout le fichier
 };
 
 FileMetadata metadataOf(const QString& path)
@@ -53,11 +55,15 @@ FileMetadata metadataOf(const QString& path)
     }
     const std::span<const uint8_t> file(bytes, static_cast<size_t>(f.size()));
     if (img::isHeif(file.first(std::min<size_t>(file.size(), 65536)))) {
-        const std::vector<uint8_t> exif = img::heifExif(file);
-        return {{}, img::readGps(exif, {}), img::readCamera(exif, {})};
+        std::vector<uint8_t> exif = img::heifExif(file);
+        return {{}, img::readGps(exif, {}), img::readCamera(exif, {}), std::move(exif)};
     }
     const img::MetadataBlocks blocks = img::metadataBlocks(file);
-    return {blocks.xmp, img::readGps(blocks.exif, blocks.xmp), img::readCamera(blocks.exif, blocks.xmp)};
+    std::vector<uint8_t> exif;
+    // Un TIFF ou un RAW : ses répertoires EXIF et GPS seuls (PhotoCraft #4876)
+    if (blocks.exif.data() == file.data()) exif = img::exifBlock(img::exifFields(file));
+    else exif.assign(blocks.exif.begin(), blocks.exif.end());
+    return {blocks.xmp, img::readGps(blocks.exif, blocks.xmp), img::readCamera(blocks.exif, blocks.xmp), std::move(exif)};
 }
 
 img::Document::FileInfo infoOf(const std::string& xmp, const QString& path, const QImage& image)
@@ -101,6 +107,24 @@ QByteArray jpegWithXmp(QByteArray jpeg, const QByteArray& xmp, QString* error)
     segment += xmp;
     jpeg.insert(at, segment);
     return jpeg;
+}
+
+QByteArray jpegWithExif(QByteArray jpeg, const QByteArray& exif)
+{
+    static const QByteArray tag("Exif\0\0", 6);
+    if (exif.isEmpty() || exif.size() > kMaxSegment - tag.size() || !jpeg.startsWith("\xff\xd8\xff")) return jpeg;
+    qsizetype at = 2;
+    if (jpeg.size() >= 6 && uchar(jpeg[3]) == 0xe0) at = 4 + qFromBigEndian<quint16>(jpeg.constData() + 4);
+    QByteArray segment = QByteArrayLiteral("\xff\xe1\0\0");
+    qToBigEndian<quint16>(quint16(2 + tag.size() + exif.size()), segment.data() + 2);
+    return at <= jpeg.size() ? jpeg.insert(at, segment + tag + exif) : jpeg;
+}
+
+QByteArray documentExif(const img::Document& doc, int width, int height, bool addDensity)
+{
+    if (!doc.exif) return {};
+    const std::vector<uint8_t> out = img::exportExif(*doc.exif, doc.resolution, width, height, addDensity);
+    return QByteArray(reinterpret_cast<const char*>(out.data()), qsizetype(out.size()));
 }
 
 QByteArray jpegWithDocumentXmp(QByteArray jpeg, const img::Document& doc, QString* error)
@@ -217,12 +241,27 @@ img::Document::FileInfo fileInfoFromFile(const QString& path, const QImage& imag
 
 void readFileMetadata(const QString& path, const QImage& image, img::Document& doc)
 {
-    const FileMetadata m = metadataOf(path);
+    FileMetadata m = metadataOf(path);
+    if (!m.exif.empty()) doc.exif = std::make_shared<const std::vector<uint8_t>>(std::move(m.exif));
     doc.gps = m.gps;
     doc.camera = m.camera;
     if (doc.psd && m.xmp.empty()) return; // calques d'un TIFF : le paquet est venu avec eux
     doc.xmp = m.xmp;
     doc.info = infoOf(m.xmp, path, image);
+}
+
+QByteArray pngWithExif(const QByteArray& png, const QByteArray& exif)
+{
+    if (exif.isEmpty()) return png;
+    const std::vector<uint8_t> out = img::pngWithExif(std::vector<uint8_t>(png.begin(), png.end()), std::vector<uint8_t>(exif.begin(), exif.end()));
+    return out.empty() ? png : QByteArray(reinterpret_cast<const char*>(out.data()), static_cast<qsizetype>(out.size()));
+}
+
+QByteArray pngWithStereo(const QByteArray& png, int mode)
+{
+    if (mode != 0 && mode != 1) return png;
+    const std::vector<uint8_t> out = img::pngWithStereo(std::vector<uint8_t>(png.begin(), png.end()), mode);
+    return out.empty() ? png : QByteArray(reinterpret_cast<const char*>(out.data()), static_cast<qsizetype>(out.size()));
 }
 
 QByteArray pngWithXmp(const QByteArray& png, const QByteArray& xmp)

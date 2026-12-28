@@ -1,5 +1,6 @@
 #include "psdmap.h"
 
+#include "../exif.h"
 #include "../imagefile.h"
 #include "../layercomps.h"
 #include "../pathsymmetry.h"
@@ -1527,6 +1528,8 @@ void writeDocumentExtras(Export& out, const MergedInfo& merged)
     if (std::any_of(doc.layers().begin(), doc.layers().end(), [](const Layer& l) { return l.link != 0; }) && !merged.links.empty()) add(1026, merged.links);
     const std::string xmp = !out.options.xmp.empty() ? out.options.xmp : doc.psd ? doc.psd->xmp : std::string();
     if (!xmp.empty()) add(1060, Bytes(xmp.begin(), xmp.end()));
+    if (doc.exif && !stored(doc, 1058)) // le bloc de la photo ; celui d'un PSD est déjà dans ses ressources
+        if (Bytes exif = exportExif(*doc.exif, doc.resolution, doc.width(), doc.height()); !exif.empty()) add(1058, std::move(exif));
     if (!out.options.thumbnail.jpeg.empty()) {
         const PsdWriteOptions::Thumbnail& t = out.options.thumbnail;
         Writer w;

@@ -953,8 +953,9 @@ std::optional<Document> readPsdPreview(std::span<const uint8_t> data)
 
 std::string psdXmp(const Document& doc) { return doc.psd ? doc.psd->xmp : std::string(); }
 
-static std::span<const uint8_t> psdExif(const Document& doc)
+std::span<const uint8_t> psdExif(const Document& doc)
 {
+    if (!doc.psd) return {};
     for (const auto& r : doc.psd->resources)
         if (r.id == 1058 && r.data) return *r.data;
     return {};

@@ -1,5 +1,6 @@
 // TIFF à plat (règles de craft image-codecs, codecs/tiff) : lecture de la première image, en bandes ou en tuiles, 1 à 64
 // bits par couche, entiers ou flottants, RVB, gris, palette, CMJN et Lab ; écriture classique dans les deux ordres, avec ou sans calques Photoshop.
+#include "exif.h"
 #include "imagefile.h"
 #include "jpegpixels.h"
 #include "parallel.h"
@@ -980,10 +981,46 @@ uint64_t appendTiffImage(SinkWriter& out, TiffForm& form, const FlatBands& sourc
     shorts(339, std::vector<unsigned>(static_cast<size_t>(spp), f.sample == SampleType::F32 ? 3u : 1u));
     if (photometric == 6) shorts(530, {1, 1});
     if (layers && (out.pos() + layers->resources.size() + layers->layers.size() > form.most)) return tooFar();
+    // La photo dans les répertoires EXIF et GPS du fichier lui-même, hors de la suite des images (PhotoCraft #4876)
+    if (const ExifFields exif = reduced ? ExifFields{} : exifFields(image->exif); !exif.photo.empty() || !exif.gps.empty()) {
+        const auto tagOf = [&](const ExifField& e) {
+            Tag t{e.tag, e.type, e.count, e.value};
+            if (exif.little == big) swapExifValue(e.type, t.data);
+            return t;
+        };
+        for (const ExifField& e : exif.main) tags.push_back(tagOf(e));
+        for (const auto& [id, fields] : {std::pair{uint16_t{34665}, &exif.photo}, std::pair{uint16_t{34853}, &exif.gps}}) {
+            if (fields->empty()) continue;
+            std::vector<ExifField> sorted = *fields;
+            std::ranges::stable_sort(sorted, {}, &ExifField::tag);
+            std::vector<uint8_t> sub;
+            if (wide) u64(sub, sorted.size());
+            else u16(sub, static_cast<unsigned>(sorted.size()));
+            for (const ExifField& e : sorted) {
+                const Tag t = tagOf(e);
+                u16(sub, t.id);
+                u16(sub, t.type);
+                word(sub, t.count);
+                const size_t room = wide ? 8 : 4;
+                if (t.data.size() > room) {
+                    word(sub, out.pos());
+                    out.put(t.data);
+                    even();
+                } else {
+                    for (size_t i = 0; i < room; ++i) sub.push_back(i < t.data.size() ? t.data[i] : uint8_t{0});
+                }
+            }
+            word(sub, 0);
+            words(id, {out.pos()});
+            out.put(sub);
+            even();
+        }
+    }
     if (!reduced && !image->xmp.empty()) tags.push_back({700, 1, static_cast<uint32_t>(image->xmp.size()), {image->xmp.begin(), image->xmp.end()}});
     if (layers && !layers->resources.empty()) tags.push_back({34377, 1, static_cast<uint32_t>(layers->resources.size()), std::move(layers->resources)});
     if (!image->icc.empty()) tags.push_back({34675, 7, static_cast<uint32_t>(image->icc.size()), image->icc});
     if (layers && (layers->write || !layers->layers.empty())) tags.push_back({37724, 7, static_cast<uint32_t>(layers->layers.size()), std::move(layers->layers)});
+    std::ranges::stable_sort(tags, {}, &Tag::id);
     std::vector<uint8_t> dir;
     if (wide) u64(dir, tags.size());
     else u16(dir, static_cast<unsigned>(tags.size()));
@@ -1140,7 +1177,7 @@ bool encodeTiff(const FlatBands& given, const FileSink& sink, TiffCompression co
     const FlatImage& head = image.head;
     const uint64_t samples = static_cast<uint64_t>(head.width) * static_cast<uint64_t>(head.height) * static_cast<uint64_t>(sampleBytes(head.format.sample)) *
                              (static_cast<uint64_t>(head.format.colors()) + (head.alpha ? 1 : 0) + head.extras.size());
-    const uint64_t kept = head.icc.size() + head.xmp.size() + (layers ? layers->resources.size() + layers->layers.size() : 0);
+    const uint64_t kept = head.icc.size() + head.xmp.size() + head.exif.size() + (layers ? layers->resources.size() + layers->layers.size() : 0);
     const auto widen = [&] {
         form.wide = true;
         form.most = UINT64_MAX;

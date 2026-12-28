@@ -264,6 +264,7 @@ void addExtras(PngWriter& png, const PngExtras& e)
 
 void addXmp(PngWriter& png, const PngExtras& e)
 {
+    if (!e.exif.empty()) png.chunk("eXIf", e.exif);
     if (e.xmp.empty()) return;
     const std::string key = "XML:com.adobe.xmp";
     std::vector<uint8_t> t(key.begin(), key.end());

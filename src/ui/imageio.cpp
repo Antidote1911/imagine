@@ -60,6 +60,7 @@ struct PngHead {
     int depth = 8;
     QByteArray icc; // bloc iCCP : QImage refuse le profil gris d'un PNG gris avec transparence, qu'il lit en RVB
     double dpi = 0, dpiY = 0;
+    int stereo = -1; // bloc sTER
 };
 // Des points par mètre en ppp : 300 ppp s'écrivent 11811 et se relisent 300, pas 299,9994 (PhotoCraft #4857)
 double perInch(double perMeter)
@@ -74,14 +75,20 @@ PngHead pngHead(const QByteArray& b)
     h.depth = static_cast<uchar>(b[24]);
     h.type = static_cast<uchar>(b[25]);
     const auto u32 = [&](qsizetype i) { return (static_cast<quint32>(static_cast<uchar>(b[i])) << 24) | static_cast<quint32>(static_cast<uchar>(b[i + 1]) << 16) | static_cast<quint32>(static_cast<uchar>(b[i + 2]) << 8) | static_cast<uchar>(b[i + 3]); };
+    bool stereo = false;
     for (qsizetype at = 8; at + 12 <= b.size();) {
         const qsizetype n = u32(at);
         const QByteArray kind = b.mid(at + 4, 4);
         if (n > b.size() - at - 12 || kind == "IDAT") break;
+        const auto sound = [&] { return crc32(0, reinterpret_cast<const Bytef*>(b.constData()) + at + 4, static_cast<uInt>(n + 4)) == u32(at + 8 + n); };
         // Un bloc iCCP abîmé (somme de contrôle fausse) ne compte pas : le premier sain donne le profil (PhotoCraft #8599)
-        if (kind == "iCCP" && h.icc.isEmpty() && crc32(0, reinterpret_cast<const Bytef*>(b.constData()) + at + 4, static_cast<uInt>(n + 4)) == u32(at + 8 + n))
+        if (kind == "iCCP" && h.icc.isEmpty() && sound())
             if (const qsizetype name = b.indexOf('\0', at + 8); name > 0 && name + 2 < at + 8 + n) // qUncompress attend la taille devant, il s'en passe si elle est fausse
                 h.icc = qUncompress(QByteArray("\0\0\x10\0", 4) + b.mid(name + 2, at + 8 + n - name - 2));
+        if (kind == "sTER" && n == 1 && !stereo && sound()) { // le premier sain compte (PhotoCraft #6063)
+            stereo = true;
+            if (static_cast<uchar>(b[at + 8]) <= 1) h.stereo = b[at + 8];
+        }
         if (kind == "pHYs" && n == 9 && b[at + 16] == 1) h.dpi = perInch(u32(at + 8)), h.dpiY = perInch(u32(at + 12));
         at += n + 12;
     }
@@ -730,6 +737,7 @@ bool read(const QString& path, const QByteArray& wanted, img::Document& doc, QSt
             const PngHead png = openedPng(data);
             const auto result = readPngBands(data, doc, background, layer, png.icc, png.dpi, pixelBudget());
             if (result == PngRead::Read) {
+                doc.pngStereo = png.stereo;
                 if (const auto note = img::unequalResolution(png.dpi, png.dpiY); note && warnings) *warnings << QString::fromStdString(*note);
                 if (shown) *shown = {};
                 return true;
@@ -819,6 +827,7 @@ bool read(const QString& path, const QByteArray& wanted, img::Document& doc, QSt
         flat.dpi = dpi;
         doc = img::documentFromFlat(flat, background, layer);
     }
+    doc.pngStereo = png.stereo;
     if (jpeg) {
         doc.sourceJpegQuality = img::jpegFileQuality({reinterpret_cast<const uint8_t*>(data.constData()), static_cast<size_t>(data.size())});
         readJpegExtras(data, doc, warnings);
@@ -935,6 +944,7 @@ bool writeTo(const img::FileSink& to, const img::Document& doc, const QString& s
                 (!img::supportsTiffJpeg(doc.color.format, doc.width()) || options.tiffLayout.planar || head.alpha || !head.extras.empty()))
                 return fail(tr("La compression JPEG du TIFF exige une image entrelacée en gris, RVB ou CMJN 8 bits, sans transparence ni couche supplémentaire, de 65 500 pixels de large au maximum."));
             head.xmp = img::documentXmp(doc);
+            head.exif.assign(options.exif.begin(), options.exif.end());
             img::TiffLayers layers;
             const bool keep = options.tiffLayers && tiffCanKeepLayers(doc);
             std::string why;
@@ -1000,6 +1010,7 @@ bool writeTo(const img::FileSink& to, const img::Document& doc, const QString& s
         // Un WebP n'a pas d'autre champ que l'EXIF pour sa résolution (PhotoCraft #8775)
         if (std::isfinite(doc.resolution) && doc.resolution > 0 && doc.resolution != 72) image.setText(QString::fromLatin1(kDensityKey), QString::number(doc.resolution, 'g', 12));
     }
+    if (webp && !options.exif.isEmpty()) image.setText(QString::fromLatin1(kExifKey), QString::fromLatin1(options.exif.toBase64()));
     if (!options.comment.isEmpty()) writer.setText(QStringLiteral("Copyright"), options.comment);
     if (!writer.write(image)) return fail(writer.errorString());
     if (suffix == QLatin1String("bmp")) clearBmpPadding(out);

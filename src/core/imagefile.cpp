@@ -84,6 +84,7 @@ FlatImage FlatImage::described() const
     out.indices = indices;
     for (const Extra& e : extras) out.extras.push_back({e.name, {}});
     out.xmp = xmp;
+    out.exif = exif;
     out.textMetadata = textMetadata;
     out.warnings = warnings;
     return out;

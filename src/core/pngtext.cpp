@@ -39,18 +39,14 @@ std::optional<std::string> inflateAll(const uint8_t* data, size_t size)
 
 } // namespace
 
-std::vector<uint8_t> pngWithText(const std::vector<uint8_t>& png, const std::string& key, const std::string& utf8)
+// Un bloc ajouté après l'en-tête IHDR
+static std::vector<uint8_t> pngWithChunk(const std::vector<uint8_t>& png, const char* type, const std::vector<uint8_t>& body)
 {
     if (png.size() < 33 || std::memcmp(png.data(), kSignature, 8) != 0 || std::memcmp(png.data() + 12, "IHDR", 4) != 0) return {};
     const size_t afterHeader = 8 + 12 + be32(png.data() + 8);
     if (afterHeader > png.size()) return {};
-    // iTXt : clé, 0, compression (0), méthode (0), langue vide, 0, clé traduite vide, 0, texte UTF-8
-    std::vector<uint8_t> body(key.begin(), key.end());
-    for (uint8_t b : {0, 0, 0, 0, 0}) body.push_back(b);
-    body.insert(body.end(), utf8.begin(), utf8.end());
     std::vector<uint8_t> chunk;
     put32(chunk, static_cast<uint32_t>(body.size()));
-    const char type[] = "iTXt";
     chunk.insert(chunk.end(), type, type + 4);
     chunk.insert(chunk.end(), body.begin(), body.end());
     put32(chunk, static_cast<uint32_t>(crc32(0, chunk.data() + 4, static_cast<uInt>(body.size() + 4))));
@@ -59,6 +55,18 @@ std::vector<uint8_t> pngWithText(const std::vector<uint8_t>& png, const std::str
     out.insert(out.end(), png.begin() + static_cast<std::ptrdiff_t>(afterHeader), png.end());
     return out;
 }
+
+std::vector<uint8_t> pngWithText(const std::vector<uint8_t>& png, const std::string& key, const std::string& utf8)
+{
+    // iTXt : clé, 0, compression (0), méthode (0), langue vide, 0, clé traduite vide, 0, texte UTF-8
+    std::vector<uint8_t> body(key.begin(), key.end());
+    for (uint8_t b : {0, 0, 0, 0, 0}) body.push_back(b);
+    body.insert(body.end(), utf8.begin(), utf8.end());
+    return pngWithChunk(png, "iTXt", body);
+}
+
+std::vector<uint8_t> pngWithExif(const std::vector<uint8_t>& png, const std::vector<uint8_t>& exif) { return pngWithChunk(png, "eXIf", exif); }
+std::vector<uint8_t> pngWithStereo(const std::vector<uint8_t>& png, int mode) { return pngWithChunk(png, "sTER", {static_cast<uint8_t>(mode)}); }
 
 std::optional<std::string> pngText(std::span<const uint8_t> png, const std::string& key)
 {

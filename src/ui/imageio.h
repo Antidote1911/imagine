@@ -51,6 +51,7 @@ struct WriteOptions {
     bool tiffPyramid = false;             // Enregistrer la pyramide d'images
     img::RasterWriteOptions raster;       // Options Targa et Options DDS
     QString comment;  // copyright, en commentaire dans un JPEG
+    QByteArray exif;  // WebP : le bloc EXIF de la photo, déjà prêt ; un JPEG le reçoit après coup, sans y mettre sa résolution
     bool embed = true; // Inclure le profil ICC
     img::TiffLayout tiffLayout;
     img::Rgba8 jpegMatte{255, 255, 255, 255};

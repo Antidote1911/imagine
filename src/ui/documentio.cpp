@@ -1,6 +1,7 @@
 #include "documentio.h"
 
 #include "affinityfile.h"
+#include "core/exif.h"
 #include "core/fileformat.h"
 #include "core/pdfimport.h"
 #include "core/postscript.h"
@@ -198,11 +199,24 @@ static bool encodeTo(const img::FileSink& sink, const img::Document& doc, const 
     // Fichier › Informations et le reste du paquet du fichier d'origine : segment APP1 du JPEG, bloc iTXt du PNG. Ils se
     // placent dans les premiers octets : l'en-tête JFIF du JPEG, le bloc IHDR du PNG
     const bool jpeg = suffix == QLatin1String("jpg") || suffix == QLatin1String("jpeg");
-    if (!jpeg && suffix != QLatin1String("png")) return imageio::writeTo(sink, doc, suffix, options, error, notes);
+    imageio::WriteOptions with = options;
+    const bool webp = suffix == QLatin1String("webp");
+    const bool tiff = suffix == QLatin1String("tif") || suffix == QLatin1String("tiff");
+    if (jpeg || webp || tiff) with.exif = documentExif(source, doc.width(), doc.height(), webp || doc.color.format.mode == img::ColorMode::Cmyk);
+    constexpr qsizetype kSegment = 65535 - 8; // un seul segment JPEG : sans les notes du fabricant s'il le faut
+    if (jpeg && with.exif.size() > kSegment) {
+        img::ExifFields fields = img::exifFields({reinterpret_cast<const uint8_t*>(with.exif.constData()), static_cast<size_t>(with.exif.size())});
+        std::erase_if(fields.photo, [](const img::ExifField& f) { return f.tag == 37500; });
+        const std::vector<uint8_t> less = img::exifBlock(fields);
+        with.exif = static_cast<qsizetype>(less.size()) > kSegment ? QByteArray() : QByteArray(reinterpret_cast<const char*>(less.data()), static_cast<qsizetype>(less.size()));
+    }
+    if (!jpeg && suffix != QLatin1String("png")) return imageio::writeTo(sink, doc, suffix, with, error, notes);
     filebands::HeadEditor head(sink, jpeg ? 64 : 33, [&](const QByteArray& start) {
-        return jpeg ? jpegWithDocumentXmp(start, source, &error) : pngWithXmp(start, QByteArray::fromStdString(img::documentXmp(source)));
+        if (jpeg) return jpegWithExif(jpegWithDocumentXmp(start, source, &error), with.exif);
+        // Une image en relief garde aussi la place de ses deux vues (PhotoCraft #6063)
+        return pngWithXmp(pngWithExif(pngWithStereo(start, source.pngStereo), documentExif(source, doc.width(), doc.height())), QByteArray::fromStdString(img::documentXmp(source)));
     });
-    return imageio::writeTo(head.sink(), doc, suffix, options, error, notes) && head.finish();
+    return imageio::writeTo(head.sink(), doc, suffix, with, error, notes) && head.finish();
 }
 
 QByteArray encodeImage(const img::Document& doc, const QString& suffix, const imageio::WriteOptions& options, const img::Document& source, QString& error, QStringList* notes)

@@ -8,6 +8,8 @@ namespace imageio {
 inline constexpr char kWebpFormat[] = "imagine-webp";
 // Texte de l'image à écrire : sa résolution, en pixels par pouce
 inline constexpr char kDensityKey[] = "imagine-resolution";
+// et le bloc EXIF de la photo, en base 64, qui porte alors aussi la résolution
+inline constexpr char kExifKey[] = "imagine-exif";
 
 inline bool isWebp(QByteArrayView bytes)
 {

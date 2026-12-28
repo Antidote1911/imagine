@@ -40,6 +40,27 @@ Density checkedDensity(double x, double y);
 Density exifDensity(std::span<const uint8_t> exif);
 // Le plus petit bloc EXIF qui dit cette densité, pour un format qui n'a pas d'autre champ
 std::vector<uint8_t> densityExif(double ppi);
+// Le bloc EXIF d'une photo, tel qu'il s'écrit dans un autre fichier (PhotoCraft #7436) : image droite, à cette résolution et à
+// cette taille, sans la vignette d'origine, qui montrerait l'image d'avant les retouches. addDensity : ajoute la résolution
+// absente, pour un format qui n'a pas d'autre champ. Vide si le bloc est illisible
+std::vector<uint8_t> exportExif(std::span<const uint8_t> exif, double ppi, int width, int height, bool addDensity = false);
+
+// Le bloc EXIF en morceaux : ce qu'un TIFF en garde dans ses propres répertoires (PhotoCraft #4876)
+struct ExifField {
+    uint16_t tag = 0, type = 0;
+    uint32_t count = 0;
+    std::vector<uint8_t> value; // dans l'ordre d'octets du bloc
+};
+struct ExifFields {
+    bool little = true;
+    std::vector<ExifField> main; // appareil, logiciel, date, auteur… : le reste du premier répertoire décrit l'image
+    std::vector<ExifField> photo, gps;
+};
+// D'un bloc EXIF ou d'un fichier de forme TIFF (TIFF classique, RAW) ; vide sans répertoire EXIF ni GPS
+ExifFields exifFields(std::span<const uint8_t> tiff);
+std::vector<uint8_t> exifBlock(const ExifFields& fields);
+// Une valeur de ce type, dans l'autre ordre d'octets
+void swapExifValue(uint16_t type, std::vector<uint8_t>& value);
 
 CameraInfo readCameraInfo(const uint8_t* data, size_t size);
 inline CameraInfo readCameraInfo(const std::vector<uint8_t>& file) { return readCameraInfo(file.data(), file.size()); }

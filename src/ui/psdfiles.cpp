@@ -134,6 +134,7 @@ bool read(const QString& path, img::Document& doc, QString& error, QStringList* 
     doc = std::move(opened);
     doc.xmp = img::psdXmp(doc);
     doc.info = img::readFileInfo(doc.xmp);
+    if (const auto exif = img::psdExif(doc); !exif.empty()) doc.exif = std::make_shared<const std::vector<uint8_t>>(exif.begin(), exif.end());
     doc.gps = img::psdGps(doc);
     doc.camera = img::psdCamera(doc);
     tell(notes, warnings);

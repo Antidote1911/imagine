@@ -93,7 +93,7 @@ struct Encoder {
         output.resize(size_t{1} << 18);
         row.resize(size_t(f.width) * f.format.colors());
         if (!options.comment.isEmpty()) comment = "Copyright: " + options.comment.toUtf8();
-        if (const std::vector<uint8_t> density = img::densityExif(f.dpi); n == 4 && !density.empty())
+        if (const std::vector<uint8_t> density = img::densityExif(f.dpi); n == 4 && options.exif.isEmpty() && !density.empty())
             exif = QByteArray("Exif\0\0", 6) + QByteArray(reinterpret_cast<const char*>(density.data()), qsizetype(density.size()));
         jpeg.err = jpeg_std_error(&errors);
         jpeg.client_data = this;

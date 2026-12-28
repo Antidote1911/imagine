@@ -977,10 +977,12 @@ WebEncoded encodeWebImage(QImage image, const img::web::Settings& s, const img::
     const img::Document::FileInfo info = metadataOf(doc.info, s.metadata);
     // « Toutes » : le paquet entier du document (PhotoCraft, web_xmp)
     const QByteArray xmp = s.metadata == img::web::Metadata::All ? QByteArray::fromStdString(img::documentXmp(doc)) : info.empty() ? QByteArray() : fileInfoXmp(info).toUtf8();
+    const QByteArray exif = s.metadata == img::web::Metadata::All ? documentExif(doc, w, h, s.format == Format::Webp) : QByteArray(); // et l'EXIF de la photo (PhotoCraft #7436)
     const img::IccProfilePtr embedded = s.embedIcc ? (profile ? profile : img::IccProfile::builtin("srgb")) : nullptr;
     img::web::PngExtras extras;
     extras.dpi = doc.resolution;
     extras.xmp = xmp.toStdString();
+    extras.exif.assign(exif.begin(), exif.end());
     if (embedded) extras.icc = embedded->bytes();
     switch (s.format) {
     case Format::Png24: {
@@ -997,7 +999,7 @@ WebEncoded encodeWebImage(QImage image, const img::web::Settings& s, const img::
             uchar* d = e.look.scanLine(static_cast<int>(i / static_cast<size_t>(w))) + (i % static_cast<size_t>(w)) * 4;
             std::copy(c, c + 4, d);
         }
-        if (xmp.isEmpty()) extras.dpi = 0; // la résolution accompagne les métadonnées (PhotoCraft)
+        if (xmp.isEmpty() && exif.isEmpty()) extras.dpi = 0; // la résolution accompagne les métadonnées (PhotoCraft)
         extras.icc = s.embedIcc && embedded ? embedded->bytes() : std::vector<uint8_t>{};
         e.bytes = bytesOf(img::web::encodePng(w, h, k, data, s.interlaced, extras));
         break;
@@ -1026,6 +1028,7 @@ WebEncoded encodeWebImage(QImage image, const img::web::Settings& s, const img::
             writer.setSubType(s.lossless ? "lossless" : "lossy");
             writer.setQuality(s.quality);
             if (!xmp.isEmpty()) out.setText(QString::fromLatin1(kXmpKey), QString::fromUtf8(xmp));
+            if (!exif.isEmpty()) out.setText(QString::fromLatin1(imageio::kExifKey), QString::fromLatin1(exif.toBase64()));
         } else {
             writer.setQuality(std::max(1, s.quality));
             writer.setProgressiveScanWrite(s.progressive);
@@ -1037,7 +1040,7 @@ WebEncoded encodeWebImage(QImage image, const img::web::Settings& s, const img::
         }
         buffer.close();
         if (!webp) {
-            e.bytes = jpegWithXmp(std::move(e.bytes), xmp, &e.error);
+            e.bytes = jpegWithExif(jpegWithXmp(std::move(e.bytes), xmp, &e.error), exif);
             if (e.bytes.isEmpty()) return e;
         }
         e.look.loadFromData(e.bytes);
@@ -1088,6 +1091,7 @@ WebEncoded encodeWebImage(QImage image, const img::web::Settings& s, const img::
             img::web::PngExtras x;
             x.dpi = extras.dpi;
             x.xmp = extras.xmp;
+            x.exif = extras.exif;
             e.bytes = bytesOf(img::web::encodeIndexedPng(w, h, r.indices, r.palette, r.transparent, s.interlaced, x));
         }
         break;

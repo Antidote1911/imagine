@@ -32,6 +32,7 @@ struct FlatImage {
     };
     std::vector<Extra> extras; // couches alpha du fichier
     std::string xmp; // paquet XMP à écrire dans un TIFF (balise 700)
+    std::vector<uint8_t> exif; // bloc EXIF de la photo, à écrire dans un TIFF (exif.h)
     TextMetadata textMetadata;
     std::vector<std::string> warnings;
 

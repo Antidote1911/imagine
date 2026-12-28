@@ -96,7 +96,9 @@ public:
         if (!n || !bytes) return false;
         const QByteArray profile = image.colorSpace().iccProfile();
         const QByteArray xmp = image.text(kWebpXmp).toUtf8();
-        const std::vector<uint8_t> exif = img::densityExif(image.text(QString::fromLatin1(imageio::kDensityKey)).toDouble());
+        const QByteArray photo = QByteArray::fromBase64(image.text(QString::fromLatin1(imageio::kExifKey)).toLatin1());
+        const std::vector<uint8_t> exif = !photo.isEmpty() ? std::vector<uint8_t>(photo.begin(), photo.end())
+                                                           : img::densityExif(image.text(QString::fromLatin1(imageio::kDensityKey)).toDouble());
         if (profile.isEmpty() && xmp.isEmpty() && exif.empty()) return writeBytes({bytes, n});
         const WebPData encoded{bytes, n}, icc{reinterpret_cast<const uint8_t*>(profile.constData()), static_cast<size_t>(profile.size())};
         std::unique_ptr<WebPMux, decltype(&WebPMuxDelete)> mux(WebPMuxCreate(&encoded, 0), WebPMuxDelete);

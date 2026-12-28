@@ -70,6 +70,7 @@ Density resourceDensity(std::span<const uint8_t> resources);
 bool psdFlattensNested(const Document& doc);
 // Paquet XMP du fichier d'où vient le document ; vide sinon
 std::string psdXmp(const Document& doc);
+std::span<const uint8_t> psdExif(const Document& doc); // la ressource 1058, tant que doc garde son fichier
 // Ses données GPS : bloc EXIF (ressource 1058), puis paquet XMP
 GpsRows psdGps(const Document& doc);
 // Et celles de l'appareil photo

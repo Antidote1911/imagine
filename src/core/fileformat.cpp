@@ -2244,6 +2244,16 @@ void writeDocument(Writer& w, const Document& source, std::span<const uint8_t> t
         w.bytes(doc.xmp.data(), doc.xmp.size());
         w.endChunk(c);
     }
+    if (doc.exif && !doc.exif->empty()) {
+        c = w.beginChunk("EXIF");
+        w.bytes(doc.exif->data(), doc.exif->size());
+        w.endChunk(c);
+    }
+    if (doc.pngStereo == 0 || doc.pngStereo == 1) {
+        c = w.beginChunk("STER");
+        w.u8(static_cast<uint8_t>(doc.pngStereo));
+        w.endChunk(c);
+    }
     if (!doc.textMetadata.empty()) {
         c = w.beginChunk("META");
         w.u32(static_cast<uint32_t>(doc.textMetadata.size()));
@@ -2325,8 +2335,9 @@ bool readDocument(Reader r, Document& doc, std::string& error)
     TextMetadata textMetadata;
     GpsRows gps;
     CameraRows camera;
+    std::shared_ptr<const std::vector<uint8_t>> exif;
     std::string xmp;
-    int sourceJpegQuality = 0;
+    int sourceJpegQuality = 0, pngStereo = -1;
     std::vector<NamedPath> paths;
     int activePathRead = -1;
     int64_t clipRead = -1; // tracé de détourage
@@ -3290,6 +3301,11 @@ bool readDocument(Reader r, Document& doc, std::string& error)
         } else if (is("XMPP")) {
             const size_t length = c.left();
             if (const uint8_t* bytes = c.take(length)) xmp.assign(reinterpret_cast<const char*>(bytes), length);
+        } else if (is("EXIF")) {
+            const size_t length = c.left();
+            if (const uint8_t* bytes = c.take(length)) exif = std::make_shared<const std::vector<uint8_t>>(bytes, bytes + length);
+        } else if (is("STER")) {
+            if (const int mode = c.u8(); c.ok() && mode <= 1) pngStereo = mode;
         } else if (is("META")) {
             const uint32_t n = c.u32();
             if (!c.ok() || n > c.left() / 8) return fail(img::translate("core", "Le fichier est endommagé (informations illisibles)."));
@@ -3396,10 +3412,12 @@ bool readDocument(Reader r, Document& doc, std::string& error)
     psd::restoreHyphenation(doc);
     doc.info = std::move(info);
     doc.textMetadata = std::move(textMetadata);
+    doc.exif = std::move(exif);
     doc.gps = std::move(gps);
     doc.camera = std::move(camera);
     doc.xmp = xmp.empty() && doc.psd ? doc.psd->xmp : std::move(xmp);
     doc.sourceJpegQuality = sourceJpegQuality;
+    doc.pngStereo = pngStereo;
     doc.countGroups = std::move(counts);
     doc.notes = std::move(notes);
     // Tranches d'après un calque : le rang devient son uid. Un ancien fichier n'a que l'identifiant d'une autre session : le calque

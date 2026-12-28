@@ -41,12 +41,17 @@ img::Document::FileInfo fileInfoFromFile(const QString& path, const QImage& imag
 // Le paquet, les informations, les données GPS et celles de l'appareil photo d'un fichier image, mis dans doc
 void readFileMetadata(const QString& path, const QImage& image, img::Document& doc);
 // Un PNG avec le paquet XMP de ces informations
+QByteArray pngWithExif(const QByteArray& png, const QByteArray& exif);
+QByteArray pngWithStereo(const QByteArray& png, int mode); // bloc sTER (Document::pngStereo) ; -1 : rien
 QByteArray pngWithXmp(const QByteArray& png, const img::Document::FileInfo& info);
 QByteArray pngWithXmp(const QByteArray& png, const QByteArray& xmp);
 // Ajoute le paquet XMP à un JPEG fraîchement encodé. Renvoie un tableau vide en cas d'erreur.
 QByteArray jpegWithXmp(QByteArray jpeg, const QByteArray& xmp, QString* error);
 // De même avec le paquet entier du document. S'il ne tient pas dans un segment, il perd les propriétés qui ne décrivent que
 // les calques ; sinon, tout sauf Fichier › Informations
+// Le bloc EXIF du document pour un fichier de cette taille ; et un JPEG qui le reçoit, sauf s'il ne tient pas dans un segment
+QByteArray documentExif(const img::Document& doc, int width, int height, bool addDensity = false);
+QByteArray jpegWithExif(QByteArray jpeg, const QByteArray& exif);
 QByteArray jpegWithDocumentXmp(QByteArray jpeg, const img::Document& doc, QString* error);
 // Copyright et coordonnées seulement (Exporter sous)
 img::Document::FileInfo copyrightAndContact(const img::Document::FileInfo& info);

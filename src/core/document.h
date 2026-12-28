@@ -117,11 +117,13 @@ public:
     };
     FileInfo info;
     std::string xmp;   // le paquet XMP du fichier, gardé tel quel ; info y est réécrit à l'enregistrement (xmp.h)
+    std::shared_ptr<const std::vector<uint8_t>> exif; // le bloc EXIF de la photo, tel quel ; remis dans le fichier enregistré (exif.h)
     GpsRows gps;       // Fichier › Informations, Données GPS : lues à l'ouverture, seulement montrées
     CameraRows camera; // de même, Données de l'appareil photo
     TextMetadata textMetadata; // en-têtes FITS et DPX, indépendants de Fichier › Informations
     // Qualité estimée du JPEG à l'ouverture, sur l'échelle 1 à 100 du codeur. Zéro si elle est inconnue.
     int sourceJpegQuality = 0;
+    int pngStereo = -1; // bloc sTER du PNG ouvert : 0 vues côte à côte, 1 l'une sur l'autre ; -1 : aucun
     std::vector<Note> notes;
     // Panneau Tracés : les tracés enregistrés et le tracé de travail ; activePath : le tracé choisi (-1 : aucun)
     std::vector<NamedPath> paths;

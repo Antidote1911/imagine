@@ -76,6 +76,7 @@ struct PngExtras {
     std::vector<uint8_t> icc;
     double dpi = 0;
     std::string xmp;
+    std::vector<uint8_t> exif;
 };
 std::vector<uint8_t> encodePng(int w, int h, int channels, const std::vector<uint8_t>& data, bool interlaced, const PngExtras& extras = {});
 std::vector<uint8_t> encodeIndexedPng(int w, int h, const std::vector<uint8_t>& indices, const std::vector<Rgb8>& palette, int transparent,

@@ -3,6 +3,7 @@
 #include <cmath>
 #include <cstring>
 #include <limits>
+#include <tuple>
 
 namespace img {
 
@@ -149,6 +150,187 @@ std::vector<uint8_t> densityExif(double ppi)
     put(0, 4);
     const uint32_t den = ppi == std::floor(ppi) ? 1 : ppi < 4e5 ? 10000 : 1000;
     for (int i = 0; i < 2; ++i) put(static_cast<uint32_t>(std::llround(ppi * den)), 4), put(den, 4);
+    return out;
+}
+
+ExifFields exifFields(std::span<const uint8_t> b)
+{
+    if (b.size() >= 6 && std::memcmp(b.data(), "Exif\0\0", 6) == 0) b = b.subspan(6);
+    ExifFields out;
+    if (b.size() < 14 || b[0] != b[1] || (b[0] != 'I' && b[0] != 'M')) return out;
+    const Tiff t{b.data(), b.size(), out.little = b[0] == 'I'};
+    if (t.u16(2) != 42) return out;
+    constexpr size_t kMost = 1024;      // entrées gardées d'un répertoire
+    constexpr uint64_t kLarge = 1 << 24; // au-delà, une valeur n'est pas une donnée de prise de vue
+    const auto read = [&](size_t ifd, auto&& keep) {
+        std::vector<ExifField> fields;
+        for (size_t i = 0, n = t.u16(ifd); ifd >= 8 && i < n && fields.size() < kMost && t.has(ifd + 2 + i * 12, 12); ++i) {
+            const size_t e = ifd + 2 + i * 12;
+            const uint16_t tag = t.u16(e), type = t.u16(e + 2);
+            constexpr uint8_t kWidths[] = {0, 1, 1, 2, 4, 8, 1, 1, 2, 4, 8, 4, 8, 4};
+            // Les adresses d'autres répertoires (EXIF, GPS, interopérabilité) ne valent que dans leur fichier
+            if (type == 0 || type >= std::size(kWidths) || tag == 34665 || tag == 34853 || tag == 40965 || !keep(tag)) continue;
+            const uint64_t bytes = uint64_t{t.u32(e + 4)} * kWidths[type];
+            if (bytes == 0 || bytes > kLarge) continue;
+            const size_t at = t.valueAt(e, static_cast<size_t>(bytes));
+            if (t.has(at, static_cast<size_t>(bytes))) fields.push_back({tag, type, t.u32(e + 4), {t.p + at, t.p + at + bytes}});
+        }
+        return fields;
+    };
+    const size_t first = t.u32(4);
+    size_t photo = 0, gps = 0;
+    for (size_t i = 0, n = t.u16(first); i < n && t.has(first + 2 + i * 12, 12); ++i) {
+        const size_t e = first + 2 + i * 12;
+        if (t.u16(e) == 34665) photo = t.u32(e + 8);
+        if (t.u16(e) == 34853) gps = t.u32(e + 8);
+    }
+    if (photo != first) out.photo = read(photo, [](uint16_t) { return true; });
+    if (gps != first) out.gps = read(gps, [](uint16_t) { return true; });
+    if (out.photo.empty() && out.gps.empty()) return out;
+    out.main = read(first, [](uint16_t tag) { return tag == 270 || tag == 271 || tag == 272 || tag == 305 || tag == 306 || tag == 315 || tag == 33432; });
+    return out;
+}
+
+std::vector<uint8_t> exifBlock(const ExifFields& f)
+{
+    if (f.photo.empty() && f.gps.empty()) return {};
+    std::vector<uint8_t> out{uint8_t(f.little ? 'I' : 'M'), uint8_t(f.little ? 'I' : 'M')};
+    const auto number = [little = f.little](uint32_t v, int bytes) {
+        std::vector<uint8_t> n;
+        for (int i = 0; i < bytes; ++i) n.push_back(static_cast<uint8_t>(v >> 8 * (little ? i : bytes - 1 - i)));
+        return n;
+    };
+    const auto put = [&](const std::vector<uint8_t>& v) { out.insert(out.end(), v.begin(), v.end()); };
+    const auto size = [](const std::vector<ExifField>& fields) {
+        size_t n = 2 + 12 * fields.size() + 4;
+        for (const ExifField& one : fields)
+            if (one.value.size() > 4) n += (one.value.size() + 1) & ~size_t{1};
+        return n;
+    };
+    std::vector<ExifField> main = f.main;
+    if (!f.photo.empty()) main.push_back({34665, 4, 1, std::vector<uint8_t>(4)});
+    if (!f.gps.empty()) main.push_back({34853, 4, 1, std::vector<uint8_t>(4)});
+    const size_t photo = 8 + size(main), gps = photo + (f.photo.empty() ? 0 : size(f.photo));
+    for (ExifField& one : main)
+        if (one.tag == 34665 || one.tag == 34853) one.value = number(static_cast<uint32_t>(one.tag == 34665 ? photo : gps), 4);
+    put(number(42, 2)), put(number(8, 4));
+    const auto directory = [&](std::vector<ExifField> fields) {
+        std::ranges::stable_sort(fields, {}, &ExifField::tag);
+        size_t at = out.size() + 2 + 12 * fields.size() + 4;
+        std::vector<uint8_t> values;
+        put(number(static_cast<uint32_t>(fields.size()), 2));
+        for (const ExifField& one : fields) {
+            put(number(one.tag, 2)), put(number(one.type, 2)), put(number(one.count, 4));
+            std::vector<uint8_t> v = one.value;
+            if (v.size() <= 4) {
+                v.resize(4);
+                put(v);
+                continue;
+            }
+            put(number(static_cast<uint32_t>(at), 4));
+            if (v.size() % 2) v.push_back(0);
+            at += v.size();
+            values.insert(values.end(), v.begin(), v.end());
+        }
+        put(number(0, 4)), put(values);
+    };
+    directory(std::move(main));
+    if (!f.photo.empty()) directory(f.photo);
+    if (!f.gps.empty()) directory(f.gps);
+    return out;
+}
+
+void swapExifValue(uint16_t type, std::vector<uint8_t>& value)
+{
+    const size_t n = type == 3 || type == 8 ? 2 : type == 4 || type == 5 || (type >= 9 && type <= 11) || type == 13 ? 4 : type == 12 ? 8 : 1;
+    for (size_t i = 0; i + n <= value.size(); i += n) std::reverse(value.begin() + std::ptrdiff_t(i), value.begin() + std::ptrdiff_t(i + n));
+}
+
+std::vector<uint8_t> exportExif(std::span<const uint8_t> b, double ppi, int width, int height, bool addDensity)
+{
+    if (b.size() >= 6 && std::memcmp(b.data(), "Exif\0\0", 6) == 0) b = b.subspan(6);
+    std::vector<uint8_t> out(b.begin(), b.end());
+    if (out.size() < 14 || out.size() > UINT32_MAX / 2 || out[0] != out[1] || (out[0] != 'I' && out[0] != 'M')) return {};
+    const Tiff t{out.data(), out.size(), out[0] == 'I'};
+    const size_t first = t.u32(4), count = t.u16(first);
+    if (t.u16(2) != 42 || first < 8 || !t.has(first, 2 + count * 12 + 4)) return {};
+    const auto put = [little = t.little](std::vector<uint8_t>& to, size_t at, uint32_t v, int bytes) {
+        for (int i = 0; i < bytes; ++i) to[at + size_t(i)] = static_cast<uint8_t>(v >> 8 * (little ? i : bytes - 1 - i));
+    };
+    // Une valeur entière seule, dans le type qu'elle a
+    const auto whole = [&](size_t entry, uint32_t v) {
+        const uint16_t type = t.u16(entry + 2);
+        if (t.u32(entry + 4) == 1 && (type == 4 || (type == 3 && v <= 0xffff))) put(out, entry + 8, v, type == 3 ? 2 : 4);
+    };
+    const bool sized = checkedDensity(ppi, ppi).x > 0;
+    const uint32_t den = ppi == std::floor(ppi) ? 1 : ppi < 4e5 ? 10000 : 1000;
+    const uint32_t num = sized ? static_cast<uint32_t>(std::llround(ppi * den)) : 0;
+    bool x = false, y = false;
+    const std::vector<uint8_t> source(b.begin(), b.end()); // les entrées se lisent dans l'original : une adresse peut mener au répertoire
+    const Tiff s{source.data(), source.size(), t.little};
+    for (size_t k = 0; k < count; ++k) {
+        const size_t e = first + 2 + k * 12;
+        const uint16_t tag = s.u16(e);
+        if (tag == 0x0112) whole(e, 1);
+        else if ((tag == 282 || tag == 283) && sized && s.u16(e + 2) == 5 && s.u32(e + 4) == 1) {
+            const size_t at = s.u32(e + 8);
+            if (at < 8 || !s.has(at, 8)) continue;
+            put(out, at, num, 4), put(out, at + 4, den, 4);
+            (tag == 282 ? x : y) = true;
+        } else if (tag == 296 && sized) whole(e, 2);
+        else if (tag == 0x8769) {
+            const size_t photo = s.u32(e + 8), n = s.u16(photo);
+            for (size_t i = 0; photo >= 8 && i < n && s.has(photo + 2 + i * 12, 12); ++i) {
+                const size_t q = photo + 2 + i * 12;
+                if (s.u16(q) == 0xA002 && width > 0) whole(q, uint32_t(width));
+                if (s.u16(q) == 0xA003 && height > 0) whole(q, uint32_t(height));
+            }
+        }
+    }
+    // Le deuxième répertoire est celui de la vignette
+    const size_t link = first + 2 + count * 12, second = s.u32(link);
+    if (second >= 8) {
+        size_t from = 0, length = 0;
+        for (size_t i = 0, n = s.u16(second); i < n && s.has(second + 2 + i * 12, 12); ++i) {
+            const size_t q = second + 2 + i * 12;
+            if (s.u16(q) == 0x0201) from = s.u32(q + 8);
+            if (s.u16(q) == 0x0202) length = s.u32(q + 8);
+        }
+        // Une vignette rangée à la fin s'enlève ; ailleurs, ses octets sont effacés sur place, sans déplacer le reste
+        if (from > link + 4 && length && s.has(from, length)) {
+            if (from + length + 1 >= out.size()) out.resize(from);
+            else std::fill(out.begin() + std::ptrdiff_t(from), out.begin() + std::ptrdiff_t(from + length), uint8_t{0});
+        }
+        put(out, link, 0, 4);
+    }
+    if (!addDensity || !sized || (x && y) || count > 0xffff - 3) return out;
+    // Le premier répertoire recopié à la fin, avec les trois entrées à leur rang
+    struct Entry {
+        uint16_t tag;
+        std::vector<uint8_t> bytes;
+    };
+    std::vector<Entry> entries;
+    for (size_t k = 0; k < count; ++k) {
+        const auto at = out.begin() + std::ptrdiff_t(first + 2 + k * 12);
+        const uint16_t tag = s.u16(first + 2 + k * 12);
+        if (tag != 282 && tag != 283 && tag != 296) entries.push_back({tag, {at, at + 12}});
+    }
+    if (out.size() % 2) out.push_back(0);
+    const size_t values = out.size();
+    out.resize(values + 8);
+    put(out, values, num, 4), put(out, values + 4, den, 4);
+    for (const auto& [tag, type, v] : {std::tuple(282, 5, uint32_t(values)), std::tuple(283, 5, uint32_t(values)), std::tuple(296, 3, uint32_t(2))}) {
+        std::vector<uint8_t> one(12);
+        put(one, 0, uint32_t(tag), 2), put(one, 2, uint32_t(type), 2), put(one, 4, 1, 4), put(one, 8, v, type == 3 ? 2 : 4);
+        entries.push_back({static_cast<uint16_t>(tag), std::move(one)});
+    }
+    std::stable_sort(entries.begin(), entries.end(), [](const Entry& a, const Entry& c) { return a.tag < c.tag; });
+    const size_t ifd = out.size();
+    put(out, 4, uint32_t(ifd), 4);
+    out.resize(ifd + 2);
+    put(out, ifd, uint32_t(entries.size()), 2);
+    for (const Entry& entry : entries) out.insert(out.end(), entry.bytes.begin(), entry.bytes.end());
+    out.insert(out.end(), 4, uint8_t{0});
     return out;
 }
 
