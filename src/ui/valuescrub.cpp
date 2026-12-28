@@ -113,6 +113,13 @@ QLayout* layoutOf(QLayout* root, const QWidget* w, int& index)
     return nullptr;
 }
 
+bool inOptions(const QWidget* field)
+{
+    for (const QWidget* p = field; p; p = p->parentWidget())
+        if (qobject_cast<const QToolBar*>(p)) return true;
+    return false;
+}
+
 } // namespace
 
 void ValueScrub::makeScrubbable(QComboBox* combo, double min, double max)
@@ -254,7 +261,8 @@ bool ValueScrub::eventFilter(QObject* object, QEvent* event)
             if (!field_) break;
         } else if (auto* line = qobject_cast<QLineEdit*>(object)) {
             QWidget* f = asField(line->parentWidget());
-            if (!numeric(f) || f == editing_) break;
+            // Barre d'options : glisser sur le champ y choisit du texte, seul son libellé règle la valeur (PhotoCraft #16814)
+            if (!numeric(f) || f == editing_ || inOptions(f)) break;
             field_ = f;
         } else break;
         source_ = static_cast<QWidget*>(object);
@@ -293,12 +301,7 @@ bool ValueScrub::eventFilter(QObject* object, QEvent* event)
         finish(false);
         // Dans la barre d'options, glisser sur le libellé laisse aussi le champ en édition : la molette, les flèches et la
         // frappe continuent depuis la valeur obtenue (PhotoCraft #27194)
-        const auto inOptions = [&] {
-            for (const QWidget* p = f; p; p = p->parentWidget())
-                if (qobject_cast<const QToolBar*>(p)) return true;
-            return false;
-        };
-        if (scrubbed && !(label && f && inOptions())) return true;
+        if (scrubbed && !(label && f && inOptions(f))) return true;
         editing_ = f;
         if (label) { // un clic sur le libellé met le champ en édition, tout choisi
             f->setFocus(Qt::MouseFocusReason);

@@ -808,6 +808,10 @@ void MainWindow::createBars()
         const Session* s = currentSession();
         return s ? std::pair{s->docRect().size(), s->doc().resolution} : std::pair{QSize(), 72.0};
     };
+    connect(optionsBar_, &OptionsBar::toolLetterTyped, this, [this](char key, bool shift) {
+        const QKeySequence typed((shift ? QStringLiteral("Shift+") : QString()) + QLatin1Char(key));
+        if (const auto it = std::ranges::find_if(toolShortcuts_, [&](const QShortcut* s) { return s->key() == typed; }); it != toolShortcuts_.end()) emit (*it)->activated();
+    });
     connect(optionsBar_, &OptionsBar::canvasFocusRequested, this, [this] {
         if (CanvasWidget* c = currentCanvas()) c->setFocus(Qt::OtherFocusReason);
     });

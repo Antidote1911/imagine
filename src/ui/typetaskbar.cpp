@@ -279,7 +279,7 @@ void TypeTaskBar::refresh(bool mask)
     const QString family = t.family.empty() ? defaultFontFamily() : QString::fromStdString(t.family);
     if (!family_->hasFocus()) {
         if (family_->currentFont().family() != family) family_->setCurrentFont(QFont(family));
-        if (const QString shown = tools_->mixedText(img::CharPatch::Family) ? QString() : family; family_->currentText() != shown) family_->setEditText(shown);
+        if (const QString shown = TypeFields::familyText(*tools_, family); family_->currentText() != shown) family_->setEditText(shown);
     }
     const auto& units = tools_->textUnits;
     const bool changedUnit = size_->suffix() != units.suffix();

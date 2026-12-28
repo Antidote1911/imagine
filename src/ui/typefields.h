@@ -9,6 +9,7 @@
 class QComboBox;
 class QFontComboBox;
 class QWidget;
+struct ToolState;
 
 namespace TypeFields {
 
@@ -36,6 +37,12 @@ struct Units {
 };
 
 QString rangeWarning(const QString& low, const QString& high); // « Une valeur comprise entre… »
+
+// La police du texte visé manque : sa famille et son style se montrent entre crochets (PhotoCraft #18327) ; pas les réglages de
+// l'outil, ni un choix qui mêle des polices
+bool missingFont(const ToolState& tools);
+QString familyText(const ToolState& tools, const QString& family); // vide : plusieurs familles
+void showMissingStyle(QComboBox* box, const ToolState& tools);     // le style entre crochets, sans rien d'autre à choisir
 
 // Le survol ne valide rien. Une famille vide met fin à l'aperçu.
 void watchFamily(QFontComboBox* box, std::function<void()> restore, std::function<void(const QString&)> preview);

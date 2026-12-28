@@ -113,6 +113,7 @@ signals:
     void homeRequested();
     void mixerCommand(const QString& id); // Charger ou Nettoyer la forme : la commande qui s'enregistre dans une action
     void familyHovered(const QString& family);
+    void toolLetterTyped(char key, bool shift); // une lettre d'outil tapée dans Adoucissement
     void brushSettingsToggled(); // bouton du panneau Paramètres de forme
     void removeAnswered(bool apply); // outil Retirer : ✓ ou ⊘ pour les traits en attente
     void contentMoveAnswered(bool apply); // Déplacement basé sur le contenu : ✓ ou ⊘ pour la boîte de Transformer en cas de dépôt
@@ -479,6 +480,7 @@ private:
     QLineEdit *cropWidth_ = nullptr, *cropHeight_ = nullptr, *cropResolution_ = nullptr;
     QToolButton *cropStraighten_ = nullptr, *cropGuides_ = nullptr;
     bool cropBackground_ = true; // le document a un arrière-plan
+    double featherBefore_ = 0; // l'adoucissement d'avant la saisie
     void giveCanvasFocus(int tries = 50); // quand la liste de recadrage est refermée
     bool cropSelection_ = false; // cadre de départ fourni par la sélection
     QString cropRefusal_;        // pourquoi le remplissage d'après le contenu est grisé

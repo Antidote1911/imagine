@@ -1,6 +1,7 @@
 // Réglage d'une valeur par glissement, comme PhotoCraft : appuyer sur un champ numérique (ou sur son libellé, ou sur son
 // unité) et glisser vers la droite ou la gauche change la valeur d'un pas par pixel ; Maj : dix fois plus vite, Alt : dix
-// fois moins ; Échap rend la valeur de départ. Un simple clic met le champ en édition, où glisser choisit du texte.
+// fois moins ; Échap rend la valeur de départ. Un simple clic met le champ en édition, où glisser choisit du texte ; dans la
+// barre d'options, seuls le libellé et l'unité règlent la valeur (PhotoCraft #16814).
 // Une liste modifiable (corps du texte) se règle de même si elle donne sa plage : makeScrubbable.
 // Un seul filtre d'événements sert tous les champs de l'application.
 #pragma once

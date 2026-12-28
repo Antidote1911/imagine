@@ -511,6 +511,7 @@ void CharacterPanel::fillStyles()
 {
     const QSignalBlocker b(style_);
     style_->clear();
+    style_->setPlaceholderText({});
     style_->addItems(QFontDatabase::styles(family_->currentFont().family()));
     if (style_->count() == 0) style_->addItem(QStringLiteral("Regular"));
 }
@@ -658,9 +659,10 @@ void CharacterPanel::refresh()
     const img::TextContent& t = tools_->text;
     const QString family = t.family.empty() ? defaultFontFamily() : QString::fromStdString(t.family);
     if (family_->currentFont().family() != family) family_->setCurrentFont(QFont(family));
-    if (const QString shown = tools_->mixedText(img::CharPatch::Family) ? QString() : family; family_->currentText() != shown) family_->setEditText(shown);
+    if (const QString shown = TypeFields::familyText(*tools_, family); family_->currentText() != shown) family_->setEditText(shown);
     fillStyles();
-    if (tools_->mixedText(img::CharPatch::FontStyle)) style_->setCurrentIndex(-1);
+    if (TypeFields::missingFont(*tools_)) TypeFields::showMissingStyle(style_, *tools_);
+    else if (tools_->mixedText(img::CharPatch::FontStyle)) style_->setCurrentIndex(-1);
     else {
         // Sans style explicite, montrer la face réellement dessinée. La première de la liste peut être ExtraBold.
         const QString name = t.style.empty() ? QFontInfo(QFont(family)).styleName() : QString::fromStdString(t.style);

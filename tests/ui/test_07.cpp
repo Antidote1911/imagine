@@ -1758,7 +1758,7 @@ private slots:
         QTRY_COMPARE(scroll->horizontalScrollBar()->maximum(), 0);
         scroll->setFixedHeight(120);
         QTRY_VERIFY(scroll->verticalScrollBar()->maximum() > 0);
-        const auto drag = [&](QLineEdit* field, int dx) {
+        const auto drag = [&](QWidget* field, int dx) {
             QVERIFY(field);
             canvas->setFocus();
             QCoreApplication::processEvents();
@@ -1790,7 +1790,9 @@ private slots:
                 QVERIFY(canvas->isEditingText());
             }
         };
-        drag(top->lineEdit(), 30);
+        // Barre d'options : l'icône règle la valeur, glisser sur le champ y choisit du texte (PhotoCraft #16814)
+        QLayout* row = top->parentWidget()->layout();
+        drag(row->itemAt(row->indexOf(top) - 1)->widget(), 30);
         task->setValue(203.82);
         QCOMPARE(top->currentText(), w.tools().textUnits.format(203.82));
         QVERIFY(top->lineEdit()->width() >= top->fontMetrics().horizontalAdvance(top->currentText()) + 4);

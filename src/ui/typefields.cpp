@@ -1,8 +1,11 @@
 #include "typefields.h"
+#include "textrender.h"
+#include "toolstate.h"
 #include "valuescrub.h"
 
 #include <QAbstractItemView>
 #include <QCoreApplication>
+#include <QFontDatabase>
 #include <QFontComboBox>
 #include <QKeyEvent>
 #include <QLineEdit>
@@ -190,6 +193,30 @@ private:
 };
 
 } // namespace
+
+bool missingFont(const ToolState& tools)
+{
+    const img::TextContent& t = tools.text;
+    if (tools.textIsDefault || tools.mixedText(img::CharPatch::Family)) return false;
+    const bool family = QFontDatabase::hasFamily(QString::fromStdString(t.family));
+    // Une graisse choisie sur l'axe d'une police variable ne vient pas du style
+    if (family && (tools.mixedText(img::CharPatch::FontStyle) || t.axis("wght"))) return false;
+    return !missingTextFont(t).isEmpty();
+}
+
+QString familyText(const ToolState& tools, const QString& family)
+{
+    if (tools.mixedText(img::CharPatch::Family)) return {};
+    return missingFont(tools) ? QLatin1Char('[') + family + QLatin1Char(']') : family;
+}
+
+void showMissingStyle(QComboBox* box, const ToolState& tools)
+{
+    const QSignalBlocker b(box);
+    const QString style = QString::fromStdString(tools.text.style);
+    box->clear();
+    box->setPlaceholderText(tools.mixedText(img::CharPatch::FontStyle) ? QString() : QLatin1Char('[') + (style.isEmpty() ? QStringLiteral("Regular") : style) + QLatin1Char(']'));
+}
 
 void watchFamily(QFontComboBox* box, std::function<void()> restore, std::function<void(const QString&)> preview)
 {

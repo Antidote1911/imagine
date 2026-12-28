@@ -1496,6 +1496,9 @@ void OptionsBar::selectPage(SelectPage& page, SelectKind kind)
     feather->setSuffix(tr(" px"));
     feather->setFixedWidth(72);
     l->addWidget(feather);
+    feather->setObjectName(QStringLiteral("selectionFeather"));
+    feather->installEventFilter(this);
+    connect(feather, &QDoubleSpinBox::editingFinished, this, [this, feather] { featherBefore_ = feather->value(); });
     connect(feather, &QDoubleSpinBox::valueChanged, this, [this](double v) {
         if (syncing_) return;
         tools_->selectionSettings().feather = v;
@@ -1915,6 +1918,7 @@ void OptionsBar::fillTextStyles(QComboBox* style, const QString& family)
 {
     const QSignalBlocker b(style);
     style->clear();
+    style->setPlaceholderText({});
     QStringList styles = QFontDatabase::styles(family);
     if (styles.isEmpty()) styles << QStringLiteral("Regular");
     style->addItems(styles);
@@ -3185,6 +3189,23 @@ void OptionsBar::giveCanvasFocus(int tries)
 bool OptionsBar::eventFilter(QObject* watched, QEvent* event)
 {
     if (event->type() == QEvent::MouseButtonRelease && cropPreset_ && watched == cropPreset_->view()->viewport()) giveCanvasFocus();
+    // Une lettre qu'aucune unité ne contient, tapée dans Adoucissement, abandonne la saisie et prend son outil (PhotoCraft #18133)
+    if (auto* feather = qobject_cast<QDoubleSpinBox*>(watched); feather && feather->objectName() == QLatin1String("selectionFeather")) {
+        if (event->type() == QEvent::FocusIn) featherBefore_ = feather->value();
+        else if (event->type() == QEvent::ShortcutOverride || event->type() == QEvent::KeyPress) {
+            const auto* key = static_cast<QKeyEvent*>(event);
+            const bool letter = key->key() >= Qt::Key_A && key->key() <= Qt::Key_Z && !(key->modifiers() & ~(Qt::ShiftModifier | Qt::KeypadModifier));
+            if (letter && !QStringLiteral("PIXELSNCMT").contains(QChar(key->key()))) { // pixels, px, in, cm, mm, pt
+                event->accept();
+                if (event->type() == QEvent::KeyPress) {
+                    feather->setValue(featherBefore_);
+                    emit canvasFocusRequested();
+                    emit toolLetterTyped(static_cast<char>(key->key()), key->modifiers() & Qt::ShiftModifier);
+                }
+                return true;
+            }
+        }
+    }
     return QWidget::eventFilter(watched, event);
 }
 
@@ -6121,13 +6142,16 @@ void OptionsBar::refresh()
         syncing_ = true;
         const QString family = t.family.empty() ? defaultFontFamily() : QString::fromStdString(t.family);
         if (p.family->currentFont().family() != family) p.family->setCurrentFont(QFont(family));
-        if (const QString shown = tools_->mixedText(img::CharPatch::Family) ? QString() : family; p.family->currentText() != shown) p.family->setEditText(shown);
+        if (const QString shown = TypeFields::familyText(*tools_, family); p.family->currentText() != shown) p.family->setEditText(shown);
         p.orient->setIcon(textOrientationIcon(tools_->textIsDefault ? p.vertical : t.vertical));
-        if (p.style->count() == 0 || p.style->property("family").toString() != family) {
+        const bool missing = TypeFields::missingFont(*tools_);
+        if (missing) {
+            TypeFields::showMissingStyle(p.style, *tools_);
+        } else if (p.style->count() == 0 || p.style->property("family").toString() != family) {
             fillTextStyles(p.style, family);
             p.style->setProperty("family", family);
         }
-        {
+        if (!missing) {
             const QSignalBlocker b(p.style);
             const int at = p.style->findText(QString::fromStdString(t.style));
             p.style->setCurrentIndex(tools_->mixedText(img::CharPatch::FontStyle) ? -1 : at >= 0 ? at : std::max(0, p.style->findText(QStringLiteral("Regular"))));
