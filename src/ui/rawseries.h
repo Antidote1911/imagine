@@ -152,6 +152,7 @@ class RawSeriesDialog : public QDialog
     const std::vector<Shot>& shots() const { return shots_; }
     int shown() const { return shown_; }
     CameraRawDialog* editor() const { return editor_; }
+    using QDialog::show;
     bool show(int shot); // faux : illisible, la photo montrée reste
     QList<int> selected() const; // dans l'ordre du film ; la photo montrée en est toujours
     void select(const QList<int>& shots);

@@ -43459,7 +43459,7 @@ Data points must be set before measurements can be recorded.</translation>
         <translation>Highlights</translation>
     </message>
     <message>
-        <source>Tons foncés</source>
+        <source>Ombres</source>
         <translation>Shadows</translation>
     </message>
     <message>

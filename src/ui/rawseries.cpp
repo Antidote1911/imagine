@@ -25,6 +25,7 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFormLayout>
+#include <QGridLayout>
 #include <QGuiApplication>
 #include <QGroupBox>
 #include <QHBoxLayout>
@@ -33,11 +34,13 @@
 #include <QListWidget>
 #include <QMenu>
 #include <QMessageBox>
+#include <QPainter>
 #include <QProgressDialog>
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QSettings>
+#include <QScreen>
 #include <QShortcut>
 #include <QSpinBox>
 #include <QTimer>
@@ -407,7 +410,7 @@ RawGroupsDialog::RawGroupsDialog(QWidget* parent, bool copy, const img::CameraRa
     };
     rows_.push_back(row(tr("Lumière"), Light));
     const std::pair<QString, unsigned> light[] = {{tr("Exposition"), Exposure}, {tr("Contraste"), Contrast}, {tr("Tons clairs"), Highlights},
-                                                  {tr("Tons foncés"), Shadows}, {tr("Blancs"), Whites}, {tr("Noirs"), Blacks}};
+                                                  {tr("Ombres"), Shadows}, {tr("Blancs"), Whites}, {tr("Noirs"), Blacks}};
     for (const auto& [name, piece] : light) light_.push_back(row(name, piece, 24));
     const std::pair<QString, unsigned> groups[] = {{tr("Balance des blancs"), Balance}, {tr("Vibrance et saturation"), Vibrance}, {tr("Texture, clarté et correction du voile"), Presence},
                                                    {tr("Vignetage"), Vignette}, {tr("Grain"), Grain}, {tr("Courbe"), Curve}, {tr("Détails"), Detail},
@@ -476,9 +479,13 @@ RawSaveDialog::RawSaveDialog(QWidget* parent, const rawio::SaveImages& o, const 
     setObjectName("rawSaveOptions");
     setWindowTitle(tr("Options d'enregistrement"));
     auto* layout = new QVBoxLayout(this);
+    auto* columns = new QHBoxLayout; // deux colonnes : la boîte tient sur un écran de 800 pixels de haut
+    layout->addLayout(columns);
+    auto* column = new QVBoxLayout;
+    columns->addLayout(column, 1);
     const auto group = [&](const QString& title) {
         auto* box = new QGroupBox(title);
-        layout->addWidget(box);
+        column->addWidget(box);
         return new QFormLayout(box);
     };
     const auto combo = [this](const char* name, const QStringList& items, int at) {
@@ -518,7 +525,7 @@ RawSaveDialog::RawSaveDialog(QWidget* parent, const rawio::SaveImages& o, const 
     example_ = new QLabel;
     example_->setObjectName("rawSaveExample");
     naming->addRow(tr("Exemple :"), example_);
-    auto* cells = new QHBoxLayout;
+    auto* cells = new QGridLayout;
     QStringList labels = BatchDialog::namingLabels();
     for (int i = 0; i < 4; ++i) {
         auto* box = new QComboBox;
@@ -530,7 +537,7 @@ RawSaveDialog::RawSaveDialog(QWidget* parent, const rawio::SaveImages& o, const 
         else box->setCurrentIndex(int(part.kind));
         connect(box, &QComboBox::editTextChanged, this, &RawSaveDialog::update);
         parts_.push_back(box);
-        cells->addWidget(box);
+        cells->addWidget(box, i / 2, i % 2);
     }
     naming->addRow(cells);
     naming->addRow(tr("N° de série de départ"), begin_ = spin("rawSaveBegin", 0, 999999, o.begin));
@@ -557,6 +564,9 @@ RawSaveDialog::RawSaveDialog(QWidget* parent, const rawio::SaveImages& o, const 
     jpeg->addWidget(limitK_ = spin("rawSaveLimitK", 1, 999999, o.limitK, tr(" Ko")));
     format->addRow(jpeg_);
 
+    column->addStretch();
+    column = new QVBoxLayout;
+    columns->addLayout(column, 1);
     auto* color = group(tr("Espace colorimétrique"));
     space_ = combo("rawSaveSpace", {}, -1);
     for (const auto& [name, id] : {std::pair{"Adobe RGB (1998)", "adobe-rgb-compat"}, std::pair{"Display P3", "display-p3"}, std::pair{"ProPhoto RGB", "prophoto-compat"}, std::pair{"sRGB", "srgb"}})
@@ -603,6 +613,7 @@ RawSaveDialog::RawSaveDialog(QWidget* parent, const rawio::SaveImages& o, const 
     sharpening->addWidget(sharpen_ = combo("rawSaveSharpen", {tr("Aucune"), tr("Écran"), tr("Papier mat"), tr("Papier brillant")}, o.sharpen));
     sharpening->addWidget(amount_ = combo("rawSaveAmount", {tr("Faible"), tr("Standard"), tr("Élevé")}, o.amount));
     output->addRow(sharpening);
+    column->addStretch();
 
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
     ok_ = buttons->button(QDialogButtonBox::Ok);
@@ -691,9 +702,14 @@ RawSeriesDialog::RawSeriesDialog(QWidget* parent, const QStringList& paths) : QD
     film_->setObjectName("rawFilmstrip");
     film_->setAccessibleName(tr("Film fixe"));
     film_->setSelectionMode(QAbstractItemView::ExtendedSelection);
-    film_->setIconSize({rawio::kThumb - 16, rawio::kThumb - 56});
-    film_->setFixedWidth(rawio::kThumb + 44);
-    film_->setSpacing(2);
+    // La vignette, puis dessous le nom, la note et les marques
+    film_->setViewMode(QListView::IconMode);
+    film_->setFlow(QListView::TopToBottom);
+    film_->setWrapping(false);
+    film_->setMovement(QListView::Static);
+    film_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    film_->setIconSize({rawio::kThumb, rawio::kThumb * 3 / 4});
+    film_->setFixedWidth(rawio::kThumb + 36);
     film_->setContextMenuPolicy(Qt::CustomContextMenu);
     middle->addWidget(film_);
     place_ = new QVBoxLayout;
@@ -709,6 +725,7 @@ RawSeriesDialog::RawSeriesDialog(QWidget* parent, const QStringList& paths) : QD
         auto* item = new QListWidgetItem(film_);
         item->setData(Qt::UserRole, i);
         item->setToolTip(QDir::toNativeSeparators(path));
+        item->setSizeHint({rawio::kThumb + 12, rawio::kThumb * 3 / 4 + 3 * film_->fontMetrics().lineSpacing() + 12});
         refresh(i);
     }
 
@@ -795,7 +812,7 @@ RawSeriesDialog::RawSeriesDialog(QWidget* parent, const QStringList& paths) : QD
         for (int i = 0; i < int(shots_.size()); ++i)
             if (shots_[i].dirty) draw(i);
     });
-    resize(1360, 860);
+    resize(QSize(1360, 860).boundedTo(screen()->availableSize() * .95));
     for (int i = 0; i < int(shots_.size()) && shown_ < 0; ++i) show(i);
     for (int i = 0; i < int(shots_.size()); ++i) later(i);
 }
@@ -894,16 +911,28 @@ void RawSeriesDialog::refresh(int index)
     for (int i = 0; i < film_->count(); ++i) {
         auto* item = film_->item(i);
         if (item->data(Qt::UserRole).toInt() != index) continue;
-        QStringList text{QFileInfo(shot.path).fileName()}, marks;
-        if (shot.rating) marks << QString(shot.rating, QChar(0x2605));
-        if (shot.label >= 0) marks << rawio::labelNames()[shot.label];
+        QStringList text{film_->fontMetrics().elidedText(QFileInfo(shot.path).fileName(), Qt::ElideMiddle, rawio::kThumb)}, marks, first;
+        if (shot.rating) first << QString(shot.rating, QChar(0x2605));
+        if (shot.label >= 0) first << rawio::labelNames()[shot.label];
+        if (!first.isEmpty()) text << first.join(QStringLiteral(" · "));
         if (shot.rejected) marks << tr("Rejetée");
         if (shot.trash) marks << tr("À supprimer");
         if (shot.unreadable) marks << tr("Illisible");
         if (!marks.isEmpty()) text << marks.join(QStringLiteral(" · "));
         item->setText(text.join('\n'));
         item->setForeground(shot.label >= 0 ? QBrush(rawio::kLabelColors[shot.label]) : QBrush());
-        if (!shot.picture.isNull()) item->setIcon(QIcon(QPixmap::fromImage(shot.picture)));
+        // La vignette au milieu d'une case de taille fixe : les noms s'alignent, quelle que soit l'orientation
+        const double ratio = devicePixelRatioF();
+        QPixmap cell(QSize(rawio::kThumb, rawio::kThumb * 3 / 4) * ratio);
+        cell.fill(Qt::transparent);
+        if (!shot.picture.isNull()) {
+            const QImage fitted = shot.picture.scaled(cell.size(), Qt::KeepAspectRatio, Qt::SmoothTransformation);
+            QPainter(&cell).drawImage((cell.width() - fitted.width()) / 2, (cell.height() - fitted.height()) / 2, fitted);
+        }
+        cell.setDevicePixelRatio(ratio);
+        QIcon icon(cell);
+        icon.addPixmap(cell, QIcon::Selected); // sans la teinte de la sélection
+        item->setIcon(icon);
         if (shot.unreadable) item->setFlags(Qt::NoItemFlags);
     }
 }
