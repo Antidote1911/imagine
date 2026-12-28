@@ -8607,7 +8607,7 @@ private slots:
         };
         const QList<int> first = row(0);
         QVERIFY(!w.command(QStringLiteral("edit.fade"))->isEnabled());
-        QVERIFY(!w.command(QStringLiteral("filter.noise.median"))->isEnabled());
+        QVERIFY(!w.command(QStringLiteral("filter.noise.addNoise"))->isEnabled());
         QVERIFY(w.command(QStringLiteral("filter.lastFilter"))->isEnabled());
         w.command(QStringLiteral("filter.lastFilter"))->trigger();
         QCOMPARE(s->history().index(), step + 2);
