@@ -145,6 +145,7 @@ struct DdsOptions {
 std::vector<uint8_t> encodeDds(const RasterImage& image, const DdsOptions& options, std::string& error);
 // bits : 0 suit l'image (8 pour 8 bits, 16 sinon), ou 8, 10, 12, 16 ; gris, RVB ou RVBA
 std::vector<uint8_t> encodeDpx(const RasterImage& image, int bits, std::string& error);
+bool keepsCodes(const RasterImage& image, int bits); // 16 bits : chaque valeur est déjà un code de cette profondeur
 std::vector<uint8_t> encodeCineon(const RasterImage& image, std::string& error); // gris ou RVB, 10 bits
 
 // ---------------------------------------------------------------- fichiers

@@ -1102,6 +1102,13 @@ std::vector<uint8_t> encodeRasterFile(RasterFormat format, const FlatImage& imag
         }
         if (alpha) setRasterValue(r, i * nc + static_cast<size_t>(outColors), channel ? channel->a[i] : image.alpha ? a : 1.f);
     }
+    // Moins de bits que l'image n'en a : dit, sauf quand chaque valeur est déjà un code de cette profondeur (PhotoCraft #8793)
+    if (const int bits = format == RasterFormat::Cineon ? 10 : format == RasterFormat::Dpx && (options.dpxBits == 10 || options.dpxBits == 12) ? options.dpxBits : 0;
+        bits && image.format.sample != SampleType::U8 && (image.format.sample != SampleType::U16 || !keepsCodes(r, bits))) {
+        std::string w = translate("core", "Les %1 bits par couche de l'image seront réduits à %2.");
+        for (const auto& [mark, n] : {std::pair("%1", image.format.sample == SampleType::U16 ? 16 : 32), std::pair("%2", bits)}) w.replace(w.find(mark), 2, std::to_string(n));
+        warn(w);
+    }
     switch (format) {
     case RasterFormat::Targa: return encodeTga(r, error, options.tgaRle, options.tgaBits == 16 && !gray);
     case RasterFormat::Dds: return encodeDds(r, options.dds, error);

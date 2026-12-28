@@ -722,6 +722,15 @@ bool decodeCineon(const std::vector<uint8_t>& file, RasterImage& out, std::strin
     return true;
 }
 
+bool keepsCodes(const RasterImage& image, int bits)
+{
+    if (image.sample != RasterImage::Sample::U16) return false;
+    const uint64_t max = (uint64_t(1) << bits) - 1;
+    for (size_t i = 0, n = image.data.size() / 2; i < n; ++i)
+        if (widen(narrow(image.u16(i), max), max) != image.u16(i)) return false;
+    return true;
+}
+
 std::vector<uint8_t> encodeCineon(const RasterImage& image, std::string& error)
 {
     using L = RasterImage::Layout;
