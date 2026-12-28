@@ -60,6 +60,79 @@ private slots:
         QVERIFY(s->isModified());
     }
 
+    // Un tracé glissé sur un bouton du bas ; « Supprimer le tracé » d'une ligne de forme supprime le calque (PhotoCraft #6552, #6553)
+    void pathRowsDragAndDelete()
+    {
+        MainWindow w;
+        QVERIFY(shown(w));
+        Session* s = w.newDocument(200, 200, true)->session();
+        img::Path square;
+        img::Subpath sub;
+        for (const auto& [x, y] : std::vector<std::pair<double, double>>{{50, 50}, {120, 50}, {120, 100}, {50, 100}}) sub.knots.push_back(img::Knot::corner(x, y));
+        sub.closed = true;
+        square.subpaths.push_back(sub);
+        s->newPath(QStringLiteral("Contour"));
+        *s->pathAt(0) = square;
+        s->newPath(QStringLiteral("Vide"));
+        w.showPanel(QStringLiteral("paths"));
+        auto* panel = qobject_cast<PathsPanel*>(w.panel(QStringLiteral("paths")));
+        QVERIFY(panel);
+        QTRY_VERIFY(panel->isVisible());
+        auto* list = panel->list();
+        const auto drop = [&](int row, const char* button) {
+            auto* b = panel->findChild<QToolButton*>(QLatin1String(button));
+            QWidget* v = list->viewport();
+            const QPoint from = list->visualItemRect(list->item(row)).center(), to = v->mapFromGlobal(b->mapToGlobal(b->rect().center()));
+            QTest::mousePress(v, Qt::LeftButton, Qt::NoModifier, from);
+            for (const QPoint at : {from + QPoint(0, 15), to}) {
+                QMouseEvent move(QEvent::MouseMove, at, v->mapToGlobal(at), Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+                QApplication::sendEvent(v, &move);
+            }
+            QTest::mouseRelease(v, Qt::LeftButton, Qt::NoModifier, to);
+        };
+        // Un simple clic choisit la ligne, à gauche comme à droite
+        const auto click = [&](int row, Qt::MouseButton button) { QTest::mouseClick(list->viewport(), button, Qt::NoModifier, list->visualItemRect(list->item(row)).center()); };
+        click(0, Qt::LeftButton);
+        QCOMPARE(s->chosenPath(), 0);
+        click(1, Qt::RightButton);
+        QCOMPARE(s->chosenPath(), 1);
+        drop(0, "pathSelection");
+        const img::Rect b = s->doc().selection().bounds();
+        QCOMPARE(QRect(b.x, b.y, b.w, b.h), QRect(50, 50, 70, 50));
+        drop(0, "pathNew");
+        QCOMPARE(s->paths().size(), size_t(3));
+        QCOMPARE(QString::fromStdString(s->paths()[2].name), QStringLiteral("Contour copie"));
+        drop(1, "pathDelete");
+        QCOMPARE(s->paths().size(), size_t(2));
+        QCOMPARE(QString::fromStdString(s->paths()[0].name), QStringLiteral("Contour"));
+        QCOMPARE(QString::fromStdString(s->paths()[1].name), QStringLiteral("Contour copie"));
+        // La ligne d'un calque de forme
+        s->deselect();
+        s->shapeFromPath(0, img::ToolColor(255, 0, 0, 255), std::nullopt, false, {});
+        QVERIFY(s->doc().activeLayer()->shape);
+        const int layers = s->doc().layerCount();
+        s->setActivePath(Session::kLayerPath);
+        QVERIFY(!panel->findChild<QToolButton*>(QStringLiteral("pathDelete"))->isEnabled());
+        QMenu whole, row;
+        panel->fillPanelMenu(whole);
+        panel->fillRowMenu(row);
+        QVERIFY(!whole.findChild<QAction*>(QStringLiteral("pathDeleteLine"))->isEnabled());
+        QAction* gone = row.findChild<QAction*>(QStringLiteral("pathDeleteLine"));
+        QVERIFY(gone->isEnabled());
+        gone->trigger();
+        QCOMPARE(s->doc().layerCount(), layers - 1);
+        QCOMPARE(s->paths().size(), size_t(2));
+        // Celle d'un masque vectoriel : le masque
+        s->addLayer();
+        s->doc().activeLayer()->vmask = img::VectorMask{.path = square};
+        s->setActivePath(Session::kLayerPath);
+        emit s->layersChanged();
+        auto* trash = panel->findChild<QToolButton*>(QStringLiteral("pathDelete"));
+        QVERIFY(trash->isEnabled());
+        trash->click();
+        QVERIFY(!s->doc().activeLayer()->vmask);
+    }
+
     // Les repères se règlent dans l'unité des règles, et une disposition va aussi sur les plans de travail choisis
     void guideLayoutUnitsAndBoards()
     {

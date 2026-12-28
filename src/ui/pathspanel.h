@@ -1,7 +1,8 @@
 // Panneau « Tracés », comme dans Photoshop : les tracés enregistrés et le tracé de travail (en italique), avec
 // leur vignette ; un clic choisit le tracé, un clic dans le vide n'en choisit aucun, un double-clic renomme (ou
 // enregistre le tracé de travail), Ctrl + clic sur la vignette récupère le tracé comme sélection. Boutons du bas,
-// dans l'ordre de Photoshop ; Alt + clic ouvre la boîte de dialogue de la commande.
+// dans l'ordre de Photoshop ; Alt + clic ouvre la boîte de dialogue de la commande. Une ligne se glisse sur Récupérer le
+// tracé comme sélection, Créer un tracé (une copie) et Supprimer le tracé.
 #pragma once
 
 #include "core/path.h"
@@ -49,4 +50,8 @@ private:
     QListWidget* list_;
     QToolButton *fill_, *stroke_, *selection_, *workPath_, *mask_, *add_, *remove_;
     bool rebuilding_ = false;
+    void dropAt(QPoint viewportPos); // la ligne lâchée sur un bouton du bas
+    int dragRow_ = -1;
+    QPoint dragFrom_;
+    bool dragging_ = false;
 };

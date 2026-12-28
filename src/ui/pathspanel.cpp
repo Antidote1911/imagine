@@ -26,6 +26,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <utility>
 
 namespace {
 
@@ -261,8 +262,36 @@ void PathsPanel::updateButtons()
     mask_->setEnabled(false); // pas encore fait : les masques vectoriels
 }
 
+// Glisser un tracé sur un bouton du bas : la commande de ce bouton pour lui (PhotoCraft #6553)
+void PathsPanel::dropAt(QPoint pos)
+{
+    if (!session_ || dragRow_ < 0 || dragRow_ >= list_->count()) return;
+    const QPoint global = list_->viewport()->mapToGlobal(pos);
+    const auto over = [&](const QToolButton* b) { return b->isVisible() && b->isEnabled() && b->rect().contains(b->mapFromGlobal(global)); };
+    if (over(remove_)) emit actionRequested(Action::Delete, false);
+    else if (over(selection_)) emit actionRequested(Action::Selection, false);
+    else if (over(add_)) emit actionRequested(Action::Duplicate, false);
+}
+
 bool PathsPanel::eventFilter(QObject* watched, QEvent* event)
 {
+    if (watched == list_->viewport() && dragRow_ >= 0) {
+        if (event->type() == QEvent::MouseMove) {
+            const QPoint pos = static_cast<QMouseEvent*>(event)->position().toPoint();
+            if (!dragging_ && (pos - dragFrom_).manhattanLength() >= QApplication::startDragDistance()) {
+                dragging_ = true;
+                list_->viewport()->setCursor(Qt::ClosedHandCursor);
+            }
+            return true; // la liste choisirait la ligne survolée
+        }
+        if (event->type() == QEvent::MouseButtonRelease) {
+            const bool was = std::exchange(dragging_, false);
+            list_->viewport()->unsetCursor();
+            if (was) dropAt(static_cast<QMouseEvent*>(event)->position().toPoint());
+            dragRow_ = -1;
+            if (was) return true;
+        }
+    }
     if (watched == list_ && event->type() == QEvent::KeyPress) {
         const auto* e = static_cast<QKeyEvent*>(event);
         if ((e->key() == Qt::Key_Return || e->key() == Qt::Key_Enter) && !(e->modifiers() & ~Qt::KeypadModifier) && !e->isAutoRepeat()) emit enterPressed();
@@ -288,6 +317,14 @@ bool PathsPanel::eventFilter(QObject* watched, QEvent* event)
             if (i != active) recordActive();
             return true;
         }
+        // La liste annonce la ligne courante avant de la choisir : ce clic passerait pour un simple gain de clavier
+        const int row = list_->row(item);
+        if (!(e->modifiers() & Qt::ControlModifier)) list_->setCurrentRow(row); // peut refaire les lignes
+        if (e->button() == Qt::LeftButton && e->modifiers() == Qt::NoModifier) {
+            dragRow_ = row;
+            dragFrom_ = e->position().toPoint();
+            dragging_ = false;
+        }
     }
     return QWidget::eventFilter(watched, event);
 }
@@ -298,8 +335,9 @@ void PathsPanel::fillPanelMenu(QMenu& menu)
         const bool has = session_ && session_->pathAt(session_->chosenPath());
         menu.addAction(tr("Nouveau tracé…"), this, [this] { emit actionRequested(Action::New, true); })->setEnabled(session_ != nullptr);
         menu.addAction(tr("Dupliquer le tracé…"), this, [this] { emit actionRequested(Action::Duplicate, true); })->setEnabled(has);
-        menu.addAction(tr("Supprimer le tracé"), this, [this] { emit actionRequested(Action::Delete, false); })
-            ->setEnabled(has && !(session_->chosenPath() == Session::kLayerPath && session_->doc().activeLayer()->shape));
+        QAction* drop = menu.addAction(tr("Supprimer le tracé"), this, [this] { emit actionRequested(Action::Delete, false); });
+        drop->setObjectName(QStringLiteral("pathDeleteLine"));
+        drop->setEnabled(has && !(session_->chosenPath() == Session::kLayerPath && session_->doc().activeLayer()->shape));
         menu.addSeparator();
         menu.addAction(tr("Créer un tracé de travail…"), this, [this] { emit actionRequested(Action::WorkPath, true); })
             ->setEnabled(session_ && session_->doc().hasSelection());
@@ -358,6 +396,10 @@ void PathsPanel::panelOptions()
 void PathsPanel::fillRowMenu(QMenu& menu)
 {
     fillPanelMenu(menu);
+    // La ligne d'un calque de forme : son tracé est la forme, « Supprimer le tracé » supprime le calque (PhotoCraft #6552).
+    // La corbeille et le menu du panneau restent grisés
+    if (session_ && session_->chosenPath() == Session::kLayerPath && session_->hasLayerPath() && session_->doc().activeLayer()->shape)
+        if (QAction* drop = menu.findChild<QAction*>(QStringLiteral("pathDeleteLine"), Qt::FindDirectChildrenOnly)) drop->setEnabled(!session_->doc().activeLayer()->allLocks());
     // La ligne d'un tracé du panneau : il peut devenir la symétrie de peinture, sauf s'il l'est déjà
     const int active = session_ ? session_->chosenPath() : -1;
     const bool named = active >= 0 && active < static_cast<int>(session_->paths().size());

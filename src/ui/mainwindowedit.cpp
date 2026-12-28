@@ -825,6 +825,13 @@ void MainWindow::pathAction(PathsPanel::Action action, bool dialog, const std::v
         break;
     }
     case A::Duplicate:
+        if (!dialog) { // une ligne glissée sur « Créer un tracé » : la copie, sans question
+            if (!s->pathAt(index)) return;
+            const std::string copy = s->pathCopyName(named ? QString::fromStdString(named->name) : s->layerPathName()).toStdString();
+            s->duplicatePath(index);
+            record({.kind = Op::Kind::DuplicatePath, .text = copy});
+            break;
+        }
         if (!named) return;
         if (const auto name = askPathName(this, tr("Dupliquer le tracé"), s->pathCopyName(QString::fromStdString(named->name)))) {
             s->duplicatePath(index, *name);
@@ -832,7 +839,15 @@ void MainWindow::pathAction(PathsPanel::Action action, bool dialog, const std::v
         }
         break;
     case A::Delete:
-        if (!named) return;
+        if (!s->pathAt(index)) return;
+        if (const img::Layer* l = s->doc().activeLayer(); index == Session::kLayerPath && l && l->shape) {
+            // La ligne d'un calque de forme : le calque s'en va (PhotoCraft #6552)
+            if (l->allLocks()) return;
+            const std::string name = l->name;
+            s->withLayerAlone(s->doc().active(), [s] { s->removeLayer(); });
+            recorder::add({.kind = Op::Kind::DeleteLayer, .text = name});
+            break;
+        }
         s->deletePath(index);
         record({.kind = Op::Kind::DeletePath});
         break;
