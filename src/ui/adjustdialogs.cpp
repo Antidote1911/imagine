@@ -1416,6 +1416,86 @@ bool runExposure(QWidget* parent, Session* session)
     return dlg.run(QObject::tr("Exposition"));
 }
 
+namespace {
+
+QColor adjustedColor(const Adjustment& a, const QColor& c)
+{
+    const img::Rgba8 out = img::adjustColor(a, {static_cast<uint8_t>(c.red()), static_cast<uint8_t>(c.green()), static_cast<uint8_t>(c.blue()), 255});
+    return {out.r, out.g, out.b};
+}
+
+// Centre d'une plage : le milieu de sa partie pleine, de 0 à 360
+float rangeCentre(const img::HueRange& r)
+{
+    const auto b = img::canonicalHueBounds(r.bounds);
+    const float c = std::fmod((b[1] + b[2]) / 2, 360.0f);
+    return c < 0 ? c + 360 : c;
+}
+
+// Pastille d'une plage de Teinte/Saturation (PhotoCraft #14753) : Global est une roue des teintes ; une plage modifiée montre
+// sa couleur avant et après, un point dessous. index -1 : la couleur de Redéfinir, sans choix.
+class HueSwatch final : public QToolButton {
+public:
+    HueSwatch(std::shared_ptr<Adjustment> state, int index, const QString& name) : state_(std::move(state)), index_(index)
+    {
+        setObjectName(index < 0 ? QStringLiteral("hueColorize") : QStringLiteral("hueRange%1").arg(index));
+        setFixedSize(22, 26);
+        setCheckable(index >= 0);
+        setFocusPolicy(index >= 0 ? Qt::StrongFocus : Qt::NoFocus);
+        setAccessibleName(name);
+        setToolTip(name);
+    }
+    // Couleur au centre de la plage et, si la plage est modifiée, ce que cette plage seule en fait
+    std::pair<QColor, std::optional<QColor>> colors() const
+    {
+        if (index_ < 0) return {adjustedColor(*state_, QColor(128, 128, 128)), {}};
+        const img::HueRange& r = state_->ranges[static_cast<size_t>(index_ - 1)];
+        const QColor before = QColor::fromHsvF(rangeCentre(r) / 360, 1, 1);
+        if (r.isNeutral()) return {before, {}};
+        Adjustment only{.kind = Adjustment::Kind::HueSaturation};
+        only.ranges[static_cast<size_t>(index_ - 1)] = r;
+        return {before, adjustedColor(only, before)};
+    }
+
+protected:
+    void paintEvent(QPaintEvent*) override
+    {
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        const QRectF disc(4, 4, 14, 14);
+        p.setPen(Qt::NoPen);
+        if (index_ == 0) {
+            QConicalGradient wheel(disc.center(), 90);
+            for (int k = 0; k <= 6; ++k) wheel.setColorAt(k / 6.0, QColor::fromHsv((360 - k * 60) % 360, 255, 255));
+            p.setBrush(wheel);
+            p.drawEllipse(disc);
+        } else {
+            const auto [before, after] = colors();
+            p.setBrush(before);
+            p.drawEllipse(disc);
+            if (after) {
+                p.setBrush(*after);
+                p.drawPie(disc, -90 * 16, 180 * 16);
+                p.setBrush(palette().color(QPalette::PlaceholderText));
+                p.drawEllipse(QPointF(disc.center().x(), 24), 1.5, 1.5);
+            }
+        }
+        p.setBrush(Qt::NoBrush);
+        p.setPen(isChecked() ? QPen(palette().color(QPalette::WindowText), 2) : QPen(palette().color(QPalette::Mid), 1));
+        p.drawEllipse(isChecked() ? disc.adjusted(-1, -1, 1, 1) : disc);
+        if (hasFocus()) {
+            p.setPen(QPen(palette().color(QPalette::Highlight), 1));
+            p.drawEllipse(disc.adjusted(-3, -3, 3, 3));
+        }
+    }
+
+private:
+    std::shared_ptr<Adjustment> state_;
+    int index_;
+};
+
+} // namespace
+
 bool runHueSaturation(QWidget* parent, Session* session)
 {
     AdjustDialog& dlg = AdjustDialog::create(parent, session, QObject::tr("Teinte/Saturation"));
@@ -1428,11 +1508,22 @@ bool runHueSaturation(QWidget* parent, Session* session)
     range->addItems({QObject::tr("Global"), QObject::tr("Rouges"), QObject::tr("Jaunes"), QObject::tr("Verts"), QObject::tr("Cyans"), QObject::tr("Bleus"),
                      QObject::tr("Magentas")});
     range->setObjectName(QStringLiteral("range"));
-    range->setSizeAdjustPolicy(QComboBox::AdjustToContents);
     auto* rangeRow = new QWidget;
     auto* rangeLayout = new QHBoxLayout(rangeRow);
     rangeLayout->setContentsMargins(0, 0, 0, 0);
+    // La liste garde le choix (et celui des actions enregistrées) ; les pastilles le montrent (PhotoCraft #14753)
     rangeLayout->addWidget(range);
+    range->hide();
+    rangeLayout->setSpacing(2);
+    auto* swatches = new QButtonGroup(rangeRow);
+    const QStringList swatchNames{range->itemText(0), QObject::tr("Rouge"), QObject::tr("Jaune"), QObject::tr("Vert"), QObject::tr("Cyan"), QObject::tr("Bleu"), QObject::tr("Magenta")};
+    for (int i = 0; i < 7; ++i) {
+        auto* swatch = new HueSwatch(state, i, swatchNames[i]);
+        swatches->addButton(swatch, i);
+        rangeLayout->addWidget(swatch);
+    }
+    auto* colorized = new HueSwatch(state, -1, QObject::tr("Redéfinir"));
+    rangeLayout->addWidget(colorized);
     rangeLayout->addStretch(1);
     const QStringList tips{QObject::tr("Centrer la plage sur une couleur"), QObject::tr("Ajouter une couleur à la plage (Maj)"),
                            QObject::tr("Retirer une couleur de la plage (Alt)")};
@@ -1447,6 +1538,10 @@ bool runHueSaturation(QWidget* parent, Session* session)
         rangeLayout->addWidget(b);
     }
     dlg.addRow(rangeRow);
+    auto* centre = new QLabel;
+    centre->setObjectName(QStringLiteral("hueCentre"));
+    centre->setAlignment(Qt::AlignRight);
+    dlg.addRow(centre);
     auto* hue = dlg.addSlider(QObject::tr("Teinte :"), -180, 180, 0);
     auto* hueSlider = qobject_cast<QSlider*>(dlg.form()->itemAtPosition(dlg.rowCount() - 1, 0)->widget());
     auto* saturation = dlg.addSlider(QObject::tr("Saturation :"), -100, 100, 0);
@@ -1468,8 +1563,19 @@ bool runHueSaturation(QWidget* parent, Session* session)
     recorded->hide();
     const auto display = [=] {
         const int r = range->currentIndex();
+        for (int i = 0; i < 7; ++i) {
+            swatches->button(i)->setVisible(!state->colorize);
+            swatches->button(i)->setChecked(i == std::max(0, r));
+            swatches->button(i)->update();
+        }
+        colorized->setVisible(state->colorize);
+        colorized->update();
+        centre->setVisible(r > 0);
         bounds->setVisible(r > 0);
         if (r > 0) {
+            // Centre de la plage et, si sa Teinte le déplace, où il va
+            const int from = qRound(rangeCentre(state->ranges[r - 1])) % 360, turn = qRound(state->ranges[r - 1].hue);
+            centre->setText(turn ? QStringLiteral("%1° / %2°").arg(from).arg(((from + turn) % 360 + 360) % 360) : QStringLiteral("%1°").arg(from));
             const auto& b = state->ranges[r - 1].bounds;
             const auto angle = [](float x) { return (qRound(x) % 360 + 360) % 360; };
             bounds->setText(QStringLiteral("%1°  /  %2°     —     %3°  /  %4°")
@@ -1516,6 +1622,7 @@ bool runHueSaturation(QWidget* parent, Session* session)
     load();
     for (QDoubleSpinBox* f : {hue, saturation, lightness}) QObject::connect(f, &QDoubleSpinBox::valueChanged, &dlg, store);
     QObject::connect(range, &QComboBox::currentIndexChanged, &dlg, load);
+    QObject::connect(swatches, &QButtonGroup::idClicked, range, &QComboBox::setCurrentIndex);
     QObject::connect(colorize, &QCheckBox::toggled, &dlg, [=](bool on) {
         const QSignalBlocker block(range);
         range->setCurrentIndex(0);

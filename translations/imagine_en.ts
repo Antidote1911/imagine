@@ -24721,7 +24721,7 @@ Use higher values to reduce the shakiness of brush strokes</translation>
     </message>
     <message>
         <source>Redéfinir</source>
-        <translation>Reset</translation>
+        <translation>Colorize</translation>
     </message>
     <message>
         <source>RVB</source>

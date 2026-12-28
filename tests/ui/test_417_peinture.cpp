@@ -130,6 +130,65 @@ private slots:
         w.command(QStringLiteral("edit.defineBrushPreset"))->trigger();
         QCOMPARE(length, 240);
     }
+
+    // Teinte/Saturation : sept pastilles choisissent la plage, son centre s'écrit au-dessus de Teinte (PhotoCraft #14753)
+    void hueRangeSwatches()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        Session* s = w.newDocument(40, 40, true)->session();
+        s->doc().layer(0).pixels.fillRect({0, 0, 40, 40}, {255, 0, 0, 255});
+        s->commit(QStringLiteral("Rouge"));
+        bool seen = false;
+        QTimer::singleShot(20, &w, [&] {
+            auto* dlg = qobject_cast<AdjustDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dlg);
+            const auto close = qScopeGuard([&] { if (dlg->isVisible()) dlg->reject(); });
+            auto* range = dlg->findChild<QComboBox*>("range");
+            auto* centre = dlg->findChild<QLabel*>("hueCentre");
+            auto* disc = dlg->findChild<QToolButton*>("hueColorize");
+            std::vector<QToolButton*> swatches;
+            for (int i = 0; i < 7; ++i) swatches.push_back(dlg->findChild<QToolButton*>(QStringLiteral("hueRange%1").arg(i)));
+            QVERIFY(range && centre && disc && std::ranges::all_of(swatches, [](auto* b) { return b && b->isVisible(); }));
+            QVERIFY(!range->isVisible() && !disc->isVisible() && !centre->isVisible() && swatches[0]->isChecked());
+            // Moitié gauche et moitié droite de la pastille, puis le point sous elle
+            const auto at = [](QToolButton* b, int x, int y) {
+                const QPixmap shot = b->grab();
+                return shot.toImage().pixelColor(qRound(x * shot.devicePixelRatio()), qRound(y * shot.devicePixelRatio()));
+            };
+            const auto near = [](const QColor& a, const QColor& b) { return std::abs(a.red() - b.red()) < 6 && std::abs(a.green() - b.green()) < 6 && std::abs(a.blue() - b.blue()) < 6; };
+            QVERIFY(near(at(swatches[1], 8, 11), Qt::red) && near(at(swatches[1], 14, 11), Qt::red));
+            swatches[5]->click();
+            QCOMPARE(range->currentIndex(), 5);
+            QVERIFY(swatches[5]->isChecked() && !swatches[0]->isChecked() && centre->isVisible());
+            QCOMPARE(centre->text(), QStringLiteral("240°"));
+            swatches[1]->click();
+            QCOMPARE(centre->text(), QStringLiteral("0°"));
+            auto fields = dlg->findChildren<QDoubleSpinBox*>();
+            QVERIFY(centre->mapTo(dlg, QPoint()).y() < fields[0]->mapTo(dlg, QPoint()).y());
+            const QColor under = at(swatches[1], 11, 24);
+            fields[0]->setValue(30);
+            QCOMPARE(centre->text(), QStringLiteral("0° / 30°"));
+            QVERIFY(near(at(swatches[1], 8, 11), Qt::red) && near(at(swatches[1], 14, 11), QColor(255, 128, 0)));
+            QVERIFY(at(swatches[1], 11, 24) != under);
+            fields[0]->setValue(-30);
+            QCOMPARE(centre->text(), QStringLiteral("0° / 330°"));
+            if (const auto dir = qEnvironmentVariable("IMAGINE_CAPTURES"); !dir.isEmpty()) dlg->grab().save(dir + QStringLiteral("/teinte-pastilles.png"));
+            // Redéfinir : une seule pastille, dans sa couleur
+            dlg->findChild<QCheckBox*>("colorize")->setChecked(true);
+            QVERIFY(disc->isVisible() && !centre->isVisible() && std::ranges::none_of(swatches, [](auto* b) { return b->isVisible(); }));
+            fields[0]->setValue(120);
+            fields[1]->setValue(100);
+            const QColor green = at(disc, 11, 11);
+            QVERIFY(green.green() > green.red() + 64 && green.green() > green.blue() + 64);
+            dlg->findChild<QCheckBox*>("colorize")->setChecked(false);
+            QVERIFY(swatches[0]->isVisible() && swatches[0]->isChecked() && !disc->isVisible());
+            seen = true;
+        });
+        w.command(QStringLiteral("image.adjustments.hueSaturation"))->trigger();
+        QVERIFY(seen);
+    }
 };
 
 static const UiTestsIn<UiTest417Peinture> registered;
