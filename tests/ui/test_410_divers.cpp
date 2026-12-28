@@ -75,7 +75,7 @@ private slots:
         emit s->pixelsChanged({0, 0, 100, 60});
         w.setTool(Tool::CloneStamp);
         CloneSettings& c = w.tools().clone;
-        c.overlay.show = false;
+        c.overlay.show = c.overlay.autoHide = false;
         c.overlay.clipped = false;
         c.overlay.opacity = 100;
         const auto at = [&](double x, double y) { return canvas->fromDoc({x, y}).toPoint(); };

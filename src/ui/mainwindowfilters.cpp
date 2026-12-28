@@ -975,6 +975,7 @@ QString mainwindow::adjustmentLayerRefusal(const img::PixelFormat& f, img::Adjus
     case K::GradientMap: refused = rgb32 || gray32 || in({Bitmap, Indexed, Multichannel}); break;          // #25658
     case K::Posterize: refused = gray32; break;
     case K::ColorLookup: refused = in({Grayscale, Indexed, Multichannel, Bitmap}); break;        // #25615
+    case K::SelectiveColor: refused = in({Lab, Grayscale, Indexed, Bitmap, Multichannel}); break; // #31870
     default: break;
     }
     return refused ? MainWindow::tr("Ce réglage n’est pas disponible dans ce mode colorimétrique.") : QString();

@@ -1419,7 +1419,7 @@ void CanvasWidget::paintOverlay(QPainter& p, const QRect& exposed, const Frame& 
 // la cache pendant le trait
 bool CanvasWidget::cloneOverlayHeld() const
 {
-    return tools_->tool == Tool::CloneStamp && drag_ != Drag::Paint && !tools_->clone.overlay.show &&
+    return tools_->tool == Tool::CloneStamp && drag_ != Drag::Paint && !tools_->clone.overlay.show && !tools_->clone.overlay.autoHide &&
            (mods_ & (Qt::AltModifier | Qt::ShiftModifier | Qt::ControlModifier)) == (Qt::AltModifier | Qt::ShiftModifier);
 }
 

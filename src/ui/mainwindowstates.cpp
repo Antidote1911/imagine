@@ -687,6 +687,12 @@ void MainWindow::updateActions()
             commands_[QLatin1String(id)]->setEnabled(false);
             lastRefused |= lastFilter_ && lastFilterCommand_ == QLatin1String(id) && lastFilter_->name == lastFilterName_;
         }
+    // Flou optimisé : 8 bits seulement, sauf sur un masque ou une couche alpha (PhotoCraft #31998)
+    if (s && s->doc().color.format.sample != img::SampleType::U8 && !s->grayTarget()) {
+        const QString id = QStringLiteral("filter.blur.smartBlur");
+        commands_[id]->setEnabled(false);
+        lastRefused |= lastFilter_ && lastFilterCommand_ == id && lastFilter_->name == lastFilterName_;
+    }
     // Solarisation et Nuages par différence : pas en couleurs Lab, sauf sur un masque ou une couche alpha (PhotoCraft #30264, #30233)
     if (s && s->doc().color.format.mode == img::ColorMode::Lab && !s->grayTarget())
         for (const char* id : {"filter.stylize.solarize", "filter.render.differenceClouds"}) {
