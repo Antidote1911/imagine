@@ -1158,6 +1158,7 @@ void MainWindow::newFillLayer(img::FillContent::Kind kind, bool ask)
         s->revert(); // Annuler : pas de calque, comme dans Photoshop
         return;
     }
+    showProperties(); // comme un calque de réglage (PhotoCraft #4028)
     if (s->hasMask()) s->setEditingMask(true); // un dégradé aussi : les outils et les filtres visent son masque (PhotoCraft #3369)
     // Une étape avec le contenu choisi dans la boîte, par le menu ou par le bouton du panneau Calques (PhotoCraft)
     if (at < s->doc().layerCount() && s->doc().layer(at).fill) {

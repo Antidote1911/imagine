@@ -27,6 +27,7 @@ namespace img {
 class Document;
 }
 
+class QMouseEvent;
 class QComboBox;
 class QListWidget;
 class QSpinBox;
@@ -177,7 +178,8 @@ private:
     DropTarget dropTarget(QPoint pos) const;
     void dropped(int start, int toRow);     // une ligne glissée ailleurs dans la liste
     void clicked(int row, Click what, Qt::KeyboardModifiers mods = {});
-    void targetComposite(bool same); // same : le clic garde les calques choisis
+    void targetComposite(bool same);
+    void updateLoadCursor(const QMouseEvent* move); // nul : le pointeur a quitté la liste // same : le clic garde les calques choisis
     void deleteTarget();
     void toggleVisible(int layer);
     void target(int layer);

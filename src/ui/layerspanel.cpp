@@ -14,6 +14,7 @@
 
 #include "blendcombo.h"
 #include "icons.h"
+#include "paintcursors.h"
 #include "imagedialogs.h"
 #include "layercolors.h"
 #include "optionsbar.h"
@@ -2118,6 +2119,7 @@ bool LayersPanel::eventFilter(QObject* watched, QEvent* event)
                 list_->viewport()->update(link);
                 list_->viewport()->update(std::exchange(delegate->hoveredLink, link));
             }
+            updateLoadCursor(t == QEvent::MouseMove ? static_cast<QMouseEvent*>(event) : nullptr);
         }
         // Un clic dans l'espace vide sous les calques les désélectionne tous (PhotoCraft)
         if (t == QEvent::MouseButtonPress && session_)
@@ -3025,6 +3027,26 @@ void LayersPanel::collapseEffects(const img::Document& doc)
         if ((l.style && !l.style->items.empty()) || (l.smart && !l.smart->filters.empty())) fxClosed_.insert(l.uid);
 }
 
+// Ctrl sur une vignette qu'un clic récupère comme sélection : la main, et le signe de ce qu'il fait (PhotoCraft #7824)
+void LayersPanel::updateLoadCursor(const QMouseEvent* move)
+{
+    const QPoint pos = move ? move->position().toPoint() : QPoint();
+    const QModelIndex at = move && session_ ? list_->indexAt(pos) : QModelIndex();
+    const int i = at.isValid() ? layerIndexOfRow(at.row()) : -1;
+    bool loads = false;
+    if (i >= 0 && i < session_->doc().layerCount() && (move->modifiers() & Qt::ControlModifier)) {
+        const img::Layer& l = session_->doc().layer(i);
+        const MenuPart part = LayerDelegate::menuPartAt(list_->visualRect(at), at, pos);
+        loads = part == MenuPart::VectorMask || (part == MenuPart::Thumbnail && !l.group && !l.background) ||
+                (part == MenuPart::Mask && (!LayerDelegate::isMaskRow(at) || LayerDelegate::filterMaskBox(list_->visualRect(at), at).contains(pos)));
+    }
+    if (!loads) return list_->viewport()->unsetCursor();
+    using paintcursors::Mark;
+    const bool add = move->modifiers() & Qt::ShiftModifier, cut = move->modifiers() & Qt::AltModifier;
+    list_->viewport()->setCursor(paintcursors::iconAt(QStringLiteral("pointer"), {8, 2}, devicePixelRatioF(),
+                                                      add && cut ? Mark::Intersect : add ? Mark::Add : cut ? Mark::Subtract : Mark::None));
+}
+
 // Un clic qui choisit un calque rend la cible à l'image : la prochaine retouche atteint tout le calque, plus la seule couche
 // choisie. Le même calque recliqué quitte une couche alpha, pas une couche de couleur (PhotoCraft #29031)
 void LayersPanel::targetComposite(bool same)
@@ -3050,6 +3072,8 @@ void LayersPanel::clicked(int row, Click what, Qt::KeyboardModifiers mods)
     default: break;
     }
     if (code >= kMaskRowBase) k = code - kMaskRowBase;
+    // L'Arrière-plan n'a pas de transparence à charger : un simple clic (PhotoCraft #7165)
+    if (what == Click::SelectPixels && session_->doc().layer(i).background) what = Click::LayerThumb, mods = {};
     if (what == Click::SelectPixels || what == Click::SelectMask || what == Click::SelectVectorMask) {
         // Ctrl + clic : nouvelle sélection ; Maj l'ajoute, Alt la soustrait, les deux gardent l'intersection
         const img::Mask::Op op = (mods & Qt::ShiftModifier) && (mods & Qt::AltModifier) ? img::Mask::Op::Intersect
