@@ -509,7 +509,7 @@ std::vector<int> deleteKnotsAndSegments(Path& p, const std::set<std::pair<int, i
             s.knots.erase(at);
         } else {
             Subpath rest;
-            rest.op = s.op;
+            rest.op = p.appliedOp(static_cast<size_t>(si));
             rest.knots.assign(at + 1, s.knots.end());
             s.knots.erase(at, s.knots.end());
             p.subpaths.insert(p.subpaths.begin() + si + 1, std::move(rest));
@@ -563,14 +563,14 @@ bool deleteSegment(Path& p, size_t sub, size_t k, std::string* why)
     }
     const auto cut = [&] {
         Subpath rest;
-        rest.op = sp.op;
+        rest.op = p.appliedOp(sub);
         rest.knots.assign(sp.knots.begin() + static_cast<std::ptrdiff_t>(end), sp.knots.end());
         sp.knots.erase(sp.knots.begin() + static_cast<std::ptrdiff_t>(end), sp.knots.end());
         p.subpaths.insert(p.subpaths.begin() + static_cast<std::ptrdiff_t>(sub) + 1, std::move(rest));
         return true;
     };
     if (sub > 0 && sp.op == PathOp::Join) return cut(); // les deux moitiés restent dans le composant
-    if (sp.op != PathOp::Combine || (sub + 1 < p.subpaths.size() && p.subpaths[sub + 1].op == PathOp::Join))
+    if (p.appliedOp(sub) != PathOp::Combine || (sub + 1 < p.subpaths.size() && p.subpaths[sub + 1].op == PathOp::Join))
         return fail("Supprimer ce segment couperait un composant qui soustrait, coupe ou exclut d'autres sous-tracés ; ce n'est pas encore possible.");
     const auto a = knotsBox(sp.knots.begin(), sp.knots.begin() + static_cast<std::ptrdiff_t>(end));
     const auto b = knotsBox(sp.knots.begin() + static_cast<std::ptrdiff_t>(end), sp.knots.end());

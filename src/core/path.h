@@ -51,6 +51,8 @@ struct Path {
     // Composants : les sous-tracés [début, fin) remplis ensemble
     std::vector<std::pair<size_t, size_t>> components() const;
     std::pair<size_t, size_t> componentOf(size_t sub) const;
+    // L'opération qu'applique un sous-tracé : le premier en Exclure (tracé d'après une sélection) combine
+    PathOp appliedOp(size_t sub) const { return sub == 0 && subpaths[0].op == PathOp::Exclude ? PathOp::Combine : subpaths[sub].op; }
     // Rectangle des ancrages et des tangentes (x0, y0, x1, y1), qui contient la courbe
     std::optional<std::array<double, 4>> controlBounds() const;
     // Rectangle exact des courbes, sans les tangentes qui en dépassent
@@ -170,7 +172,8 @@ Subpath fitFreehand(const std::vector<PathPoint>& points, double tolerance, bool
 // tolerance pixels près (pathtrace.cpp)
 Path traceSelection(const Mask& selection, double tolerance);
 // Le même pour un tracé de travail : peu de points d'ancrage, sur des pixels entiers, un côté à peu près droit est un trait et
-// les marches d'un bord franc ne sont pas des sommets (PhotoCraft #29302)
+// les marches d'un bord franc ne sont pas des sommets (PhotoCraft #29302). Tous ses sous-tracés sont en Exclure, sauf celui d'une
+// sélection en un seul rectangle (#29303)
 Path traceOutline(const Mask& selection, double tolerance);
 // Calque › Combiner les formes › Fusionner les composants de forme. Découpe exacte des polygones et des courbes aux
 // intersections. Quand elle n'est pas sûre, ajustement à tolerance pixels d'après la couverture à 4 × (PhotoCraft).

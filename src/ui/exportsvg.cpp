@@ -21,7 +21,7 @@ bool simpleShape(const img::Layer& l, const QRect& crop, bool padded)
     const auto& mask = *l.vmask;
     if (!mask.enabled || mask.inverted || mask.feather != 0 || mask.density != 1 || mask.path.subpaths.size() != 1) return false;
     const auto& sub = mask.path.subpaths.front();
-    if (sub.op != img::PathOp::Combine || sub.knots.size() < 2) return false;
+    if (mask.path.appliedOp(0) != img::PathOp::Combine || sub.knots.size() < 2) return false;
     const bool stroke = l.stroke && l.stroke->width > 0 && l.stroke->opacity > 0;
     if (stroke && (l.stroke->paint || !l.stroke->dashes.empty() || (sub.closed && l.stroke->align != img::StrokeAlign::Center))) return false;
     // Un canevas agrandi ne doit pas dévoiler une partie du tracé hors du document.

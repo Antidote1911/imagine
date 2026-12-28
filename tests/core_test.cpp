@@ -23383,6 +23383,32 @@ static void testPaths()
         CHECK(boxes(full, {{5, 15}, {15, 5}}, Mask::Op::Subtract) == 3);
     }
     // Édition des points : ajouter un point au milieu d'une courbe ne la change pas ; le retirer rend 3 points
+        // Tout est en Exclure, sauf une sélection en un seul rectangle, même à bords lissés (#29303)
+        const auto ops = [&](auto value) {
+            std::vector<uint8_t> px(40 * 30);
+            for (int i = 0; i < 40 * 30; ++i) px[static_cast<size_t>(i)] = static_cast<uint8_t>(std::lround(value(i % 40, i / 40) * 255));
+            std::vector<PathOp> out;
+            for (const Subpath& s : traceOutline(Mask::fromBytes(40, 30, px.data(), 40), 2).subpaths) out.push_back(s.op);
+            return out;
+        };
+        const auto in = [](int x, int y, int x0, int y0, int x1, int y1) { return x >= x0 && x < x1 && y >= y0 && y < y1 ? 1. : 0.; };
+        const auto edge = [](int v, int a, int b) { return v == a || v == b ? 0.6 : v > a && v < b ? 1. : 0.; };
+        const std::vector<PathOp> combines{PathOp::Combine}, excludes{PathOp::Exclude}, both{PathOp::Exclude, PathOp::Exclude};
+        CHECK(ops([&](int x, int y) { return in(x, y, 10, 10, 30, 20); }) == combines);
+        CHECK(ops([](int, int) { return 1.; }) == combines);
+        CHECK(ops([&](int x, int y) { return edge(x, 10, 30) * edge(y, 10, 20); }) == combines);
+        CHECK(ops([&](int x, int y) { return in(x, y, 10, 10, 30, 20) * 0.75; }) == excludes);
+        CHECK(ops([](int x, int y) { return std::hypot(x - 20, y - 15) <= 10 ? 1. : 0.; }) == excludes);
+        CHECK(ops([&](int x, int y) { return in(x, y, 3, 3, 13, 13) + in(x, y, 20, 15, 35, 25); }) == both);
+        CHECK(ops([&](int x, int y) { return in(x, y, 3, 3, 33, 27) - in(x, y, 10, 10, 20, 20); }) == both);
+        // Coupé en deux, le premier rend sa moitié en Combiner ; et il porte toujours du texte
+        for (const bool anchor : {false, true}) {
+            Path open;
+            open.subpaths.push_back({false, {Knot::corner(0, 0), Knot::corner(20, 0), Knot::corner(40, 0), Knot::corner(60, 0), Knot::corner(80, 0)}, PathOp::Exclude});
+            if (anchor) deleteKnotsAndSegments(open, {{0, 2}});
+            else CHECK(deleteSegment(open, 0, 1));
+            CHECK(open.subpaths.size() == 2 && open.subpaths[0].op == PathOp::Exclude && open.subpaths[1].op == PathOp::Combine);
+        }
     {
         Subpath s;
         s.knots = {Knot{{0, 0}, {0, 0}, {0, -40}, false}, Knot{{100, 0}, {100, -40}, {100, 0}, false}};

@@ -774,10 +774,34 @@ Path traceSelection(const Mask& selection, double tolerance)
     return traceLoops(selection, [&](const std::vector<P>& lp) { return fitClosed(lp, std::max(tolerance * 0.5, 0.05), kMaskWindow); });
 }
 
+// Un seul rectangle, tout à fait sélectionné ; ses rangées et ses colonnes du bord peuvent l'être en partie (bords lissés)
+static bool isOneRectangle(const Mask& selection)
+{
+    const Rect b = selection.bounds();
+    if (b.empty()) return false;
+    const size_t w = static_cast<size_t>(b.w), h = static_cast<size_t>(b.h);
+    std::vector<uint8_t> px(w * h), columns(w), rows(h);
+    for (size_t y = 0; y < h; ++y) {
+        uint8_t* row = &px[y * w];
+        selection.readRow(b.y + static_cast<int>(y), b.x, b.w, row);
+        for (size_t x = 0; x < w; ++x) rows[y] = std::max(rows[y], row[x]), columns[x] = std::max(columns[x], row[x]);
+    }
+    const auto span = [](const std::vector<uint8_t>& p) {
+        const auto full = [](uint8_t v) { return v == 255; };
+        return std::ranges::any_of(p, full) && (p.size() < 3 || std::all_of(p.begin() + 1, p.end() - 1, full));
+    };
+    if (!span(columns) || !span(rows)) return false;
+    for (size_t i = 0; i < px.size(); ++i)
+        if (std::abs(px[i] - rows[i / w] * columns[i % w] / 255.0) > 2) return false;
+    return true;
+}
+
 Path traceOutline(const Mask& selection, double tolerance)
 {
     tolerance = std::isfinite(tolerance) ? std::clamp(tolerance, 0.1, 100.0) : 2.0;
-    return traceLoops(selection, [&](const std::vector<P>& lp) { return fitOutline(lp, tolerance); });
+    Path p = traceLoops(selection, [&](const std::vector<P>& lp) { return fitOutline(lp, tolerance); });
+    if (!p.empty() && !isOneRectangle(selection)) p.subpaths.front().op = PathOp::Exclude;
+    return p;
 }
 
 } // namespace img

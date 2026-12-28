@@ -486,7 +486,7 @@ std::optional<PdfPath> pdfShape(const Layer& l, const DocumentColor& dc)
     const Path& path = l.vmask->path;
     if (path.subpaths.size() != 1) return std::nullopt;
     const Subpath& sub = path.subpaths[0];
-    if (!sub.closed || sub.knots.size() < 2 || sub.op != PathOp::Combine) return std::nullopt;
+    if (!sub.closed || sub.knots.size() < 2 || path.appliedOp(0) != PathOp::Combine) return std::nullopt;
     out.evenOdd = path.rule == FillRule::EvenOdd;
     out.elements.push_back({PdfPathElement::Kind::Move, {sub.knots[0].anchor.x, sub.knots[0].anchor.y}});
     for (size_t k = 0; k < sub.knots.size(); ++k) {
