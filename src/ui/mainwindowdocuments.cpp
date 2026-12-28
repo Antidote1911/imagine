@@ -930,6 +930,8 @@ void MainWindow::currentChanged()
     if (from && from != lastCanvas_ && tools_.tool == Tool::Eraser) ++tools_.lineBreaks; // la Gomme oublie la fin de son trait
     if (from && lastCanvas_ && from != lastCanvas_ && screenMode_ == 0 && area_->frameCount() == 0 && !area_->isFloating(lastCanvas_) && lastCanvas_->isVisible())
         lastCanvas_->keepInEdges();
+    for (int i = 0; i < tabs_->count(); ++i)
+        if (CanvasWidget* c = canvasAt(i)) c->setCurrentView(c == lastCanvas_);
     diagnostics::record("document.activated", s, &tools_);
     if (s && s->hasPendingPlaces()) QTimer::singleShot(0, this, &MainWindow::placeNextFile);
     loadShow(s);

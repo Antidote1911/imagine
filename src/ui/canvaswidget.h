@@ -986,6 +986,11 @@ private:
 public:
     // Affichage › Règles, Afficher › Repères / Grille, Verrouiller les repères, Magnétisme et ses cibles, et les
     // préférences de couleur et de style
+    void setCurrentView(bool on) // vue du document actif
+    {
+        if (std::exchange(currentView_, on) != on) update();
+    }
+    bool currentView_ = true;
     void setExtras(const ViewExtras& e)
     {
         const bool cursors = e.prefs.otherCursors != extras_.prefs.otherCursors;

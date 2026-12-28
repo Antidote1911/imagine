@@ -1687,7 +1687,7 @@ void CanvasWidget::paintOverlayUnrotated(QPainter& p, const QRect& exposed, cons
     }
     paintEditBox(p);
     if (tools_->tool == Tool::Gradient) paintLiveGradient(p);
-    if (tools_->tool == Tool::Crop && !cropHidden()) paintCrop(p);
+    if (tools_->tool == Tool::Crop && currentView_ && !cropHidden()) paintCrop(p); // le document actif seul (PhotoCraft #18368)
     if (tools_->tool == Tool::PerspectiveCrop) paintPerspective(p);
 
     if (drag_ == Drag::Quick && path_.size() > 0) {
@@ -4594,6 +4594,8 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
         return;
     }
     if (tools_->tool == Tool::PerspectiveCrop) {
+        // Le premier geste, ou le premier coin, désélectionne d'abord, dans un état à lui (PhotoCraft #11975)
+        if (!pquad_ && pclicks_.empty()) dropSelection();
         pquadPart_ = perspectivePartAt(pos);
         pquadPicked_ = pquadPart_ < 0 || pquadPart_ == PerspectiveTurn ? PerspectiveMove : pquadPart_;
         if (pquad_) pquadStart_ = *pquad_;
@@ -6740,6 +6742,7 @@ void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifie
                                              img::MagneticOutline::spacing(tools_->magneticSettings().frequency, zoom_));
             update();
         }
+        if (tools_->tool == Tool::PerspectiveCrop && pclicks_.size() >= 2) update(); // l'aperçu suit le pointeur
         if ((tools_->tool == Tool::Pen || tools_->tool == Tool::CurvaturePen) && tools_->rubberBand && penSub_ >= 0) {
             currentDoc_ = toDoc(pos); // Élastique : le segment suivant suit le pointeur
             update();
@@ -7144,6 +7147,11 @@ void CanvasWidget::pointerRelease()
                 pclicks_.clear();
                 pquad_ = q;
             }
+        } else if (pquad_ && pquadPart_ == -2) {
+            // Un glisser sans surface ne fait pas de cadre et laisse les coins déjà cliqués (PhotoCraft #13065)
+            const img::Quad& q = *pquad_;
+            if (q[1][0] - q[0][0] <= 0 || q[2][1] - q[1][1] <= 0) pquad_.reset();
+            else pclicks_.clear();
         }
         pquadPart_ = -1;
         updateCursorShape();

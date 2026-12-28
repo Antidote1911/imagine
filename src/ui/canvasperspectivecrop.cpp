@@ -267,7 +267,17 @@ void CanvasWidget::paintPerspective(QPainter& p)
 {
     p.save();
     p.setRenderHint(QPainter::Antialiasing, true);
-    if (!pquad_) {
+    // Deux coins cliqués : le pointeur fait les deux autres ; trois : le quatrième (PhotoCraft #11804)
+    std::optional<img::Quad> next;
+    if (!pquad_ && pclicks_.size() >= 2 && pclicks_.size() < 4 && (hover_ || drag_ == Drag::Perspective)) {
+        const QPointF to = toDoc(lastPos_);
+        next = img::Quad{};
+        for (size_t i = 0; i < 4; ++i) {
+            const QPointF c = i < pclicks_.size() ? pclicks_[i] : to;
+            (*next)[i] = {c.x(), c.y()};
+        }
+    }
+    if (!pquad_ && !next) {
         // Coins déjà cliqués
         p.setPen(QPen(Qt::white, 1));
         for (size_t i = 0; i < pclicks_.size(); ++i) {
@@ -279,9 +289,14 @@ void CanvasWidget::paintPerspective(QPainter& p)
         p.restore();
         return;
     }
-    const img::Quad& q = *pquad_;
+    const img::Quad& q = pquad_ ? *pquad_ : *next;
+    const bool triangle = next && pclicks_.size() == 2;
     const auto at = [&](double u, double v) {
         // Point (u, v) du carré unité, par l'homographie du quadrilatère
+        if (triangle) {
+            const double x = (q[0][0] + (q[1][0] - q[0][0]) * u) * (1 - v) + q[2][0] * v, y = (q[0][1] + (q[1][1] - q[0][1]) * u) * (1 - v) + q[2][1] * v;
+            return fromDoc(QPointF(x, y));
+        }
         if (const auto h = img::Homography::rectToQuad({0, 0, 1, 1}, q)) {
             const auto [x, y] = h->apply(u, v);
             return fromDoc(QPointF(x, y));
@@ -290,7 +305,7 @@ void CanvasWidget::paintPerspective(QPainter& p)
     };
     QPolygonF poly;
     for (const auto& c : q) poly << fromDoc(QPointF(c[0], c[1]));
-    const bool ok = img::convexQuadAnyWinding(q);
+    const bool ok = triangle || img::convexQuadAnyWinding(q);
     QPainterPath shade;
     shade.addRect(rect());
     shade.addPolygon(poly);
@@ -315,6 +330,11 @@ void CanvasWidget::paintPerspective(QPainter& p)
         p.setBrush(pquadPicked_ == part ? QColor(74, 132, 255) : QColor(Qt::white));
         p.drawRect(QRectF(at.x() - 3.5, at.y() - 3.5, 7, 7));
     };
+    if (next) {
+        for (size_t i = 0; i < pclicks_.size(); ++i) handle(poly[static_cast<int>(i)], -1);
+        p.restore();
+        return;
+    }
     for (int i = 0; i < 4; ++i) handle((poly[i] + poly[(i + 1) % 4]) / 2, PerspectiveEdge + i);
     for (int i = 0; i < 4; ++i) handle(poly[i], i);
     p.restore();

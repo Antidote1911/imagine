@@ -92,6 +92,63 @@ class UiTest408ObjetsA : public UiTests {
     }
 
 private slots:
+    // Recadrage de perspective : le premier geste désélectionne, dans un état à lui qui reste après Échap (PhotoCraft #11975)
+    void perspectiveCropDeselects408()
+    {
+        MainWindow w;
+        CanvasWidget* c = open(w);
+        QVERIFY(c);
+        Session* s = c->session();
+        w.setTool(Tool::PerspectiveCrop);
+        select(s, {30, 30, 60, 40});
+        const int before = s->history().index();
+        drag(c, {50, 50}, {200, 200});
+        QVERIFY(c->perspectiveQuad());
+        QVERIFY(!s->doc().hasSelection());
+        QCOMPARE(s->history().index(), before + 1);
+        QCOMPARE(label(s), QStringLiteral("Désélectionner"));
+        c->cancelCrop();
+        QVERIFY(!s->doc().hasSelection());
+        // Quatre coins cliqués : une seule fois
+        select(s, {30, 30, 60, 40});
+        const int again = s->history().index();
+        for (const QPointF p : {QPointF(20, 20), QPointF(180, 25), QPointF(175, 130), QPointF(25, 125)}) drag(c, p, p);
+        QVERIFY(c->perspectiveQuad());
+        QCOMPARE(s->history().index(), again + 1);
+        // Un glisser du cadre ne touche plus à rien
+        select(s, {30, 30, 60, 40});
+        const int third = s->history().index();
+        drag(c, {100, 75}, {110, 80});
+        QVERIFY(s->doc().hasSelection());
+        QCOMPARE(s->history().index(), third);
+    }
+
+    // Recadrage de perspective : un glisser tout droit ne fait pas de cadre et garde les coins cliqués (PhotoCraft #13065)
+    void perspectiveCropKeepsCorners408()
+    {
+        MainWindow w;
+        CanvasWidget* c = open(w);
+        QVERIFY(c);
+        w.setTool(Tool::PerspectiveCrop);
+        drag(c, {40, 40}, {40, 40});
+        drag(c, {200, 45}, {200, 45});
+        drag(c, {100, 100}, {160, 100});
+        QVERIFY(!c->perspectiveQuad());
+        drag(c, {190, 150}, {190, 150});
+        QVERIFY(!c->perspectiveQuad());
+        drag(c, {45, 145}, {45, 145});
+        QVERIFY(c->perspectiveQuad());
+        QVERIFY(std::abs((*c->perspectiveQuad())[0][0] - 40) < 1 && std::abs((*c->perspectiveQuad())[2][1] - 150) < 1);
+        c->cancelCrop();
+        // Un vrai cadre remplace les coins
+        drag(c, {40, 40}, {40, 40});
+        drag(c, {100, 100}, {160, 140});
+        QVERIFY(c->perspectiveQuad());
+        c->cancelCrop();
+        for (const QPointF p : {QPointF(20, 20), QPointF(180, 25), QPointF(175, 130)}) drag(c, p, p);
+        QVERIFY(!c->perspectiveQuad());
+    }
+
     // Menu d'une sélection, rectangles et lassos : l'état du calque actif grise des lignes (PhotoCraft #19571)
     void selectionMenuLayerState408()
     {
@@ -191,6 +248,55 @@ private slots:
         move({c->width() - 2., c->height() / 2.});
         QTRY_VERIFY(c->toDoc(centre).x() > at.x() + 1);
         QTest::keyClick(c, Qt::Key_Escape);
+    }
+
+    // Recadrage de perspective : dès le deuxième coin, l'aperçu suit le pointeur avec sa grille (PhotoCraft #11804)
+    void perspectiveCropPreview408()
+    {
+        MainWindow w;
+        CanvasWidget* c = open(w);
+        QVERIFY(c);
+        w.setTool(Tool::PerspectiveCrop);
+        const auto move = [&](QPointF doc) {
+            const QPointF p = c->fromDoc(doc);
+            QEnterEvent in(p, p, c->mapToGlobal(p));
+            QApplication::sendEvent(c, &in);
+            QMouseEvent e(QEvent::MouseMove, p, c->mapToGlobal(p), Qt::NoButton, Qt::NoButton, {});
+            QApplication::sendEvent(c, &e);
+        };
+        const auto grey = [&](QPointF doc) {
+            const QImage shot = c->grab().toImage();
+            return qGray(shot.pixel((c->fromDoc(doc) * shot.devicePixelRatio()).toPoint())) < 200;
+        };
+        drag(c, {40, 40}, {40, 40});
+        move({150, 150});
+        QVERIFY(!grey({350, 250}));
+        drag(c, {240, 45}, {240, 45});
+        move({150, 200});
+        QVERIFY(grey({350, 250}) && grey({60, 180}) && !c->perspectiveQuad());
+        move({60, 200});
+        QVERIFY(!grey({62, 183}));
+        drag(c, {230, 210}, {230, 210});
+        move({50, 200});
+        QVERIFY(grey({350, 250}) && !grey({72, 183}) && !c->perspectiveQuad());
+        drag(c, {50, 200}, {50, 200});
+        QVERIFY(c->perspectiveQuad());
+    }
+
+    // Deux documents à l'écran : le cadre du Recadrage sur le document actif seulement (PhotoCraft #18368)
+    void cropFrameActiveOnly408()
+    {
+        MainWindow w;
+        CanvasWidget* a = open(w);
+        QVERIFY(a);
+        w.setTool(Tool::Crop);
+        const QImage framed = a->grab().toImage();
+        CanvasWidget* b = w.newDocument(400, 300, true);
+        QVERIFY(b != a);
+        const QImage bare = a->grab().toImage();
+        QVERIFY(framed != bare);
+        w.setTool(Tool::Hand);
+        QCOMPARE(a->grab().toImage(), bare);
     }
 
     // Un repère sur le bord de la sélection ne cache pas ses pointillés (PhotoCraft #10671)
