@@ -519,6 +519,9 @@ public:
     // Outils de sélection : le contour seul se déplace (glisser à l'intérieur, flèches). moveOutlineTo() prend le
     // déplacement total depuis start ; endMoveOutline() valide « Déplacer la sélection ».
     void moveOutlineTo(const img::Mask& start, int dx, int dy);
+    // La sélection actuelle dépassait de l'image : whole la porte entière, son coin à origin dans le document. Le contour
+    // déplacé montre de nouveau ce qui était dehors (PhotoCraft #18117)
+    void keepWholeOutline(img::Mask whole, QPoint origin);
     void endMoveOutline();
     bool isMovingSelected() const { return lifting_.has_value(); }
     // La pièce déplacée flotte : l'image est toujours composée, et la session garde le calque sans elle et la pièce entière.
@@ -2331,6 +2334,14 @@ private:
     bool resumed_ = false; // le déplacement en cours reprend movedPiece_
     bool liftCopies_ = false;
     std::optional<img::LiftedPixels> lifting_; // pixels sélectionnés en cours de déplacement
+    void keepWholeOutline(img::Mask whole, QPoint origin, const img::Mask& shown);
+    struct WholeOutline {
+        img::Mask whole;
+        QPoint origin;
+        img::Mask shown; // la part dans l'image, qui dit si elle est encore la sélection
+    };
+    std::vector<WholeOutline> wholeOutlines_; // les dernières, qu'Annuler peut rendre
+    std::optional<WholeOutline> movingOutline_;
     QPoint liftedBy_;
     img::Plane liftedFrom_; // la cible avant le déplacement (rendue si rien n'a bougé)
     img::Mask liftedSelection_; // la sélection d'avant, reprise par un simple clic

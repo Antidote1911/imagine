@@ -26,5 +26,7 @@ LiftedPixels liftSelection(const Plane& layer, const Mask& selection, bool dupli
 Rect placeLifted(Plane& out, const LiftedPixels& l, int dx, int dy);
 // La sélection décalée (ce qui sort du document est perdu)
 Mask translateMask(const Mask& m, int dx, int dy);
+// Le même déplacement vers un masque d'une autre taille
+Mask placeMask(const Mask& m, int dx, int dy, int w, int h);
 
 } // namespace img

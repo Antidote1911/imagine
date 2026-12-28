@@ -56278,7 +56278,40 @@ static void testFrequencySeparation()
     }
 }
 
+// Ellipses de 2 à 4 pixels : les niveaux relevés, lissées ou non ; d'un pixel de large ou de haut, rien (PhotoCraft #18105)
+static void testTinyEllipses()
+{
+    const auto levels = [](int x, int y, int w, int h, bool antialias) {
+        const Mask m = Mask::ellipse(300, 300, float(x), float(y), float(x + w), float(y + h), antialias);
+        std::vector<int> v;
+        for (int j = y; j < y + h; ++j)
+            for (int i = x; i < x + w; ++i) v.push_back(i < 0 || j < 0 || i >= 300 || j >= 300 ? -1 : m.at(i, j));
+        return v;
+    };
+    using V = std::vector<int>;
+    for (const auto& [x, y] : {std::pair(3, 3), std::pair(255, 254)}) {
+        CHECK(levels(x, y, 2, 2, true) == V(4, 128) && levels(x, y, 2, 2, false) == V(4, 255));
+        CHECK(levels(x, y, 3, 3, true) == (V{112, 224, 112, 224, 255, 224, 112, 224, 112}));
+        CHECK(levels(x, y, 3, 3, false) == (V{0, 255, 0, 255, 255, 255, 0, 255, 0}));
+        CHECK(levels(x, y, 2, 3, true) == (V{120, 120, 227, 227, 120, 120}) && levels(x, y, 2, 3, false) == (V{0, 0, 255, 255, 0, 0}));
+        CHECK(levels(x, y, 3, 2, true) == (V{120, 227, 120, 120, 227, 120}) && levels(x, y, 3, 2, false) == (V{0, 255, 0, 0, 255, 0}));
+        CHECK(levels(x, y, 2, 4, true) == (V{110, 110, 204, 204, 204, 204, 110, 110}));
+        CHECK(levels(x, y, 4, 2, true) == (V{110, 204, 204, 110, 110, 204, 204, 110}));
+        CHECK(levels(x, y, 4, 4, true) == (V{85, 192, 192, 85, 192, 255, 255, 192, 192, 255, 255, 192, 85, 192, 192, 85}));
+        CHECK(levels(x, y, 4, 4, false) == (V{0, 255, 255, 0, 255, 255, 255, 255, 255, 255, 255, 255, 0, 255, 255, 0}));
+        for (const bool antialias : {true, false})
+            for (const auto& [w, h] : {std::pair(1, 1), std::pair(1, 4), std::pair(5, 1)}) CHECK(Mask::ellipse(300, 300, float(x), float(y), float(x + w), float(y + h), antialias).empty());
+    }
+    // Coupée par le bord, le reste garde ses niveaux ; rien autour
+    const Mask cut = Mask::ellipse(300, 300, -1, -2, 3, 2, true);
+    CHECK(cut.at(0, 0) == 255 && cut.at(2, 0) == 192 && cut.at(2, 1) == 85 && (cut.bounds() == Rect{0, 0, 3, 2}));
+    // Une sélection qui dépasse se pose dans un masque plus petit (PhotoCraft #18117)
+    const Mask wide = Mask::rect(40, 20, {5, 5, 30, 10});
+    CHECK(placeMask(wide, -20, 3, 25, 25) == Mask::rect(25, 25, {0, 8, 15, 10}) && placeMask(wide, 60, 0, 25, 25).empty());
+}
+
 #define CORE_TESTS(X) \
+    X(testTinyEllipses) \
     X(testModeDiscardedAdjustments) X(testVibranceTables) X(testArtboardSelectionRules) \
     X(testMeasuredFilters) \
     X(testSnapshotWhilePainting) \

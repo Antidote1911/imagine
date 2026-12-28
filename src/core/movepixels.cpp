@@ -91,8 +91,11 @@ Rect placeLifted(Plane& out, const LiftedPixels& l, int dx, int dy)
 
 Mask translateMask(const Mask& m, int dx, int dy)
 {
-    const int w = m.width(), h = m.height();
-    if (m.empty() || (dx == 0 && dy == 0)) return m;
+    return m.empty() || (dx == 0 && dy == 0) ? m : placeMask(m, dx, dy, m.width(), m.height());
+}
+
+Mask placeMask(const Mask& m, int dx, int dy, int w, int h)
+{
     const Rect b = m.bounds();
     const Rect to = b.translated(dx, dy).intersected({0, 0, w, h});
     if (to.empty()) return Mask(w, h);

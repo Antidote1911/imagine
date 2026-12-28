@@ -1663,6 +1663,7 @@ void CanvasWidget::paintOverlayUnrotated(QPainter& p, const QRect& exposed, cons
         paintContentMoveBox(p); // le contour suit la boîte de Transformer en cas de dépôt
         return;
     }
+    bool ants = false; // les pointillés passent au-dessus de la grille et des repères (PhotoCraft #10671)
     if (selectionPreview_.isNull()) {
         paintObjectFinder(p);
         if (drag_ == Drag::Patch && !contentMoveDrag_.isNull() && !patchOffset_.isNull()) {
@@ -1676,7 +1677,7 @@ void CanvasWidget::paintOverlayUnrotated(QPainter& p, const QRect& exposed, cons
             p.restore();
         }
         // Le cadre d'une sélection ou un recadrage en attente cache les pointillés, sauf en mode classique (PhotoCraft #27222)
-        if (tools_->crop.classic || cropHidden() || !(cropPending() || cropFromSelection())) paintSelection(p, exposed);
+        ants = tools_->crop.classic || cropHidden() || !(cropPending() || cropFromSelection());
     } else {
         const auto& doc = session_->doc();
         p.save();
@@ -1826,6 +1827,7 @@ void CanvasWidget::paintOverlayUnrotated(QPainter& p, const QRect& exposed, cons
     paintTileBounds(p); // au-dessus de la grille (PhotoCraft)
     paintSlices(p);
     paintGuides(p);
+    if (ants) paintSelection(p, exposed);
     paintSmartGuides(p);
     paintMoveControls(p);
     if (!hoverOutline_.isEmpty() && drag_ == Drag::None) {
@@ -6794,7 +6796,7 @@ bool CanvasWidget::scrollsAtEdge() const
     case Drag::RulerZero:
     case Drag::Guide: return false;
     case Drag::Zoom: return zoomGesture_ == ZoomGesture::Marquee && !zoomOutGesture_; // le rectangle de zoom (PhotoCraft #28540)
-    case Drag::None: return hover_ && (polygon_ || ((tools_->tool == Tool::Pen || tools_->tool == Tool::CurvaturePen) && tools_->rubberBand && penSub_ >= 0)); // le segment élastique
+    case Drag::None: return hover_ && (polygon_ || magnetic_ || /* PhotoCraft #17239 */ ((tools_->tool == Tool::Pen || tools_->tool == Tool::CurvaturePen) && tools_->rubberBand && penSub_ >= 0)); // le segment élastique
     default: return true;
     }
 }
@@ -7660,7 +7662,16 @@ void CanvasWidget::finishLasso()
         if (tells && !session_->doc().hasSelection()) emit lassoFoundNothing();
         return;
     }
+    const bool fresh = dragOp_ == img::Mask::Op::Replace || (dragOp_ == img::Mask::Op::Add && !doc.hasSelection());
     session_->combineSelection(feathered(shape), dragOp_, selectionLabel());
+    // Lasso polygonal : ce qui dépasse de l'image reste au contour, jusqu'à une fois l'image de chaque côté (PhotoCraft #18117)
+    const QRectF frame = QPolygonF(QList<QPointF>(outline.begin(), outline.end())).boundingRect();
+    if (tools_->tool == Tool::PolygonLasso && fresh && tools_->selectionSettings().feather <= 0 && !QRectF(session_->docRect()).contains(frame)) {
+        const int mx = std::clamp(doc.width(), 1024, 8192), my = std::clamp(doc.height(), 1024, 8192);
+        const QRect area = frame.toAlignedRect().intersected(session_->docRect().adjusted(-mx, -my, mx, my));
+        for (img::PointF& p : pts) p = {p.x - static_cast<float>(area.x()), p.y - static_cast<float>(area.y())};
+        session_->keepWholeOutline(img::Mask::polygon(area.width(), area.height(), pts, tools_->selectionSettings().antialias, img::Mask::Rule::Lasso), area.topLeft());
+    }
     recordPolygon(outline);
     if (tells && !session_->doc().hasSelection()) emit lassoFoundNothing();
     if (tools_->tool == Tool::Patch && session_->doc().hasSelection()) emit message(tr("Faites maintenant glisser la sélection sur une autre zone."));

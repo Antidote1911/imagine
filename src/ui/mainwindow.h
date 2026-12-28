@@ -218,6 +218,7 @@ public:
     };
     std::vector<ContextItem> layerContextItems(int layer, int part); // part : LayersPanel::MenuPart
     std::vector<ContextItem> canvasContextItems(QPointF docPos);
+    static bool selectionRowHeld(const Session& s, const QString& id);
     std::vector<ContextItem> wandContextItems();
     static std::vector<std::pair<QString, int>> sampleSizes(); // les tailles d'échantillon et leur nom
     std::vector<ContextItem> eyedropperItems(QPoint docPixel); // Pipette : taille de l'échantillon et copie de la couleur

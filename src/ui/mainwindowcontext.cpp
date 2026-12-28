@@ -1219,6 +1219,10 @@ std::vector<MainWindow::ContextItem> MainWindow::canvasContextItems(QPointF docP
                 for (const char* id : {"select.selectAndMask", "layer.new.layerViaCopy", "layer.new.layerViaCut", "layer.new.layer", "edit.contentAwareFill",
                                        "edit.generativeFill", "filter.lastFilter", mode == img::ColorMode::Bitmap ? "edit.freeTransform" : "edit.generativeFill"})
                     if (it.id == QLatin1String(id)) it.enabled = false;
+        // Les mêmes outils : ce que grise l'état du calque actif, en plus des commandes elles-mêmes (PhotoCraft #19571)
+        if (tools_.marquee() || tools_.lasso() || tool == Tool::MagneticLasso)
+            for (ContextItem& it : v)
+                if (selectionRowHeld(*s, it.id)) it.enabled = false;
         return v;
     }
     case Tool::Artboard: // dans un plan de travail seulement, la même liste (PhotoCraft #33167)
@@ -1251,6 +1255,27 @@ std::vector<MainWindow::ContextItem> MainWindow::canvasContextItems(QPointF docP
     default: break;
     }
     return v;
+}
+
+// Menu d'une sélection, rectangles et lassos : la ligne que grise l'état du calque actif (PhotoCraft #19571)
+bool MainWindow::selectionRowHeld(const Session& s, const QString& id)
+{
+    const auto is = [&](std::initializer_list<const char*> ids) { return std::ranges::any_of(ids, [&](const char* one) { return id == QLatin1String(one); }); };
+    const bool filter = id == QLatin1String("filter.lastFilter");
+    const img::Document& d = s.doc();
+    const img::Layer* l = d.activeLayer();
+    if (!l)
+        return filter || is({"select.selectAndMask", "layer.new.layerViaCopy", "layer.new.layerViaCut", "edit.freeTransform", "edit.fill", "edit.stroke",
+                             "edit.contentAwareFill", "edit.deleteAndFillSelection"});
+    const std::vector<int> chosen = d.selectedLayers();
+    if (chosen.size() > 1 && std::ranges::any_of(chosen, [&](int i) { return bool(d.layer(i).text); }))
+        return filter || is({"select.selectAndMask", "layer.new.layerViaCut", "edit.fill", "edit.stroke", "edit.contentAwareFill", "edit.deleteAndFillSelection"});
+    if (s.alphaTarget() >= 0 || s.inQuickMask() || s.editingVectorMask()) return false;
+    if (s.editingMask()) return is({"layer.new.layerViaCut", "edit.deleteAndFillSelection"});
+    if (l->text || l->smart) return is({"edit.freeTransform"});
+    if (!l->hasPixels() || l->shape || l->fill || l->group || l->adjustment) return false;
+    if (!l->visible) return filter || is({"select.selectAndMask", "edit.freeTransform", "edit.fill", "edit.stroke", "edit.contentAwareFill"});
+    return (l->locks & (img::LockAll | img::LockPixels)) && is({"edit.freeTransform"});
 }
 
 // Baguette magique : ses tailles d'échantillon, puis avec une sélection ses modes et ce qui l'étend (PhotoCraft #11783)

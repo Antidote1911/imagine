@@ -1,0 +1,223 @@
+#include "common.h"
+
+#include "paintcursors.h"
+
+class UiTest408ObjetsA : public UiTests {
+    Q_OBJECT
+    static CanvasWidget* open(MainWindow& w, int width = 400, int height = 300)
+    {
+        w.resize(1800, 900);
+        w.show();
+        if (!QTest::qWaitForWindowExposed(&w)) return nullptr;
+        CanvasWidget* c = w.newDocument(width, height, true);
+        if (!QTest::qWaitFor([&] { return c->width() > 100; })) return nullptr;
+        w.command(QStringLiteral("view.actualPixels"))->trigger();
+        return c;
+    }
+    static void drag(CanvasWidget* c, QPointF a, QPointF b, Qt::KeyboardModifiers mods = {})
+    {
+        const auto send = [&](QEvent::Type type, QPointF doc, Qt::MouseButton button, Qt::MouseButtons held) {
+            const QPointF p = c->fromDoc(doc);
+            QMouseEvent e(type, p, c->mapToGlobal(p), button, held, mods);
+            QApplication::sendEvent(c, &e);
+        };
+        send(QEvent::MouseButtonPress, a, Qt::LeftButton, Qt::LeftButton);
+        send(QEvent::MouseMove, (a + b) / 2, Qt::NoButton, Qt::LeftButton);
+        send(QEvent::MouseMove, b, Qt::NoButton, Qt::LeftButton);
+        send(QEvent::MouseButtonRelease, b, Qt::LeftButton, Qt::NoButton);
+    }
+    static QString label(Session* s) { return QString::fromStdString(s->history().label(s->history().index())); }
+    static void select(Session* s, QRect r)
+    {
+        s->combineSelection(img::Mask::rect(s->doc().width(), s->doc().height(), {r.x(), r.y(), r.width(), r.height()}), img::Mask::Op::Replace, QStringLiteral("Rectangle"));
+    }
+    // Le menu du clic droit de la souris ; vide s'il ne s'ouvre pas
+    static QStringList menu(MainWindow& w, CanvasWidget* c, QPointF doc, const QString& choice = QStringLiteral("\x01"))
+    {
+        w.lastContextLabels_ = {QStringLiteral("aucun")};
+        w.contextChoice_ = choice;
+        const QPoint p = c->fromDoc(doc).toPoint();
+        QContextMenuEvent e(QContextMenuEvent::Mouse, p, c->mapToGlobal(p), {});
+        QApplication::sendEvent(c, &e);
+        w.contextChoice_ = QString();
+        return w.lastContextLabels_;
+    }
+    static bool lit(MainWindow& w, QPointF doc, const QString& id)
+    {
+        for (const auto& i : w.canvasContextItems(doc))
+            if (i.id == id || i.label == id) return i.enabled && (i.id.isEmpty() || w.command(i.id)->isEnabled());
+        return false;
+    }
+    template <class Box>
+    static Box* shown(MainWindow& w, const char* name)
+    {
+        Box* found = nullptr;
+        QTest::qWaitFor([&] {
+            for (auto* b : w.findChildren<Box*>(QLatin1String(name)))
+                if (b->isVisible()) found = b;
+            return found != nullptr;
+        }, 500);
+        return found;
+    }
+    static void type(QAbstractSpinBox* box, const QString& text)
+    {
+        box->setFocus();
+        box->selectAll();
+        QTest::keyClicks(box, text);
+        QTest::keyClick(box, Qt::Key_Return);
+        QCoreApplication::processEvents();
+    }
+    // Le texte de la seule alerte ouverte, refermée ; vide sans alerte
+    static QString alert(QWidget& w)
+    {
+        QCoreApplication::processEvents();
+        QString text;
+        for (QWidget* top : QApplication::topLevelWidgets())
+            if (auto* box = qobject_cast<QMessageBox*>(top); box && box->objectName() == QLatin1String("emptiedFieldAlert") && box->isVisible()) {
+                text += box->text();
+                box->accept();
+            }
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        w.activateWindow();
+        return text;
+    }
+    static void addText(Session* s, double x, double y)
+    {
+        img::TextContent t;
+        t.text = "Bonjour";
+        t.size = 40;
+        t.m = {1, 0, 0, 1, x, y};
+        s->newTextLayer(t);
+        s->commitText(QStringLiteral("Texte"));
+    }
+
+private slots:
+    // Menu d'une sélection, rectangles et lassos : l'état du calque actif grise des lignes (PhotoCraft #19571)
+    void selectionMenuLayerState408()
+    {
+        MainWindow w;
+        CanvasWidget* c = open(w);
+        QVERIFY(c);
+        Session* s = c->session();
+        s->addLayer();
+        s->fill({200, 30, 30, 255}, {}, QStringLiteral("Remplir"));
+        const int pixels = s->doc().active();
+        select(s, {100, 100, 100, 100});
+        const auto greyed = [&](std::initializer_list<const char*> ids, bool grey) {
+            for (const char* id : ids)
+                if (lit(w, {150, 150}, QLatin1String(id)) == grey) return QString::fromLatin1(id);
+            return QString();
+        };
+        for (const Tool tool : {Tool::RectMarquee, Tool::PolygonLasso}) {
+            w.setTool(tool);
+            QCOMPARE(greyed({"select.selectAndMask", "edit.freeTransform", "edit.fill", "edit.stroke", "edit.contentAwareFill", "layer.new.layerViaCut"}, false), QString());
+            s->setLayerVisible(pixels, false);
+            QCOMPARE(greyed({"select.selectAndMask", "edit.freeTransform", "edit.fill", "edit.stroke", "edit.contentAwareFill"}, true), QString());
+            s->setLayerVisible(pixels, true);
+            s->setLayerLocks(pixels, img::LockPixels);
+            QCOMPARE(greyed({"edit.freeTransform"}, true), QString());
+            s->setLayerLocks(pixels, 0);
+        }
+        QVERIFY(s->addMask(Session::MaskKind::RevealAll));
+        s->setEditingMask(true);
+        select(s, {100, 100, 100, 100});
+        QCOMPARE(greyed({"layer.new.layerViaCut", "edit.deleteAndFillSelection"}, true), QString());
+        QCOMPARE(greyed({"edit.fill"}, false), QString());
+        s->setEditingMask(false);
+        addText(s, 120, 150);
+        select(s, {100, 100, 100, 100});
+        QCOMPARE(greyed({"edit.freeTransform"}, true), QString());
+        // Un texte parmi plusieurs calques
+        s->setLayerSelection({pixels, s->doc().active()}, pixels);
+        QCOMPARE(s->doc().selectedLayers().size(), size_t(2));
+        QCOMPARE(greyed({"select.selectAndMask", "layer.new.layerViaCut", "edit.fill", "edit.stroke", "edit.contentAwareFill", "edit.deleteAndFillSelection"}, true), QString());
+    }
+
+    // Lasso polygonal : la part hors de l'image reste au contour ; déplacé, il la montre, aussi après Annuler (PhotoCraft #18117)
+    void polygonKeepsOutside408()
+    {
+        MainWindow w;
+        CanvasWidget* c = open(w);
+        QVERIFY(c);
+        Session* s = c->session();
+        w.setTool(Tool::PolygonLasso);
+        const auto bounds = [&] {
+            const img::Rect b = s->doc().selection().bounds();
+            return QRect(b.x, b.y, b.w, b.h);
+        };
+        for (const QPointF p : {QPointF(-60, 50), QPointF(80, 50), QPointF(80, 150), QPointF(-60, 150), QPointF(-60, 50)}) drag(c, p, p);
+        QCOMPARE(bounds(), QRect(0, 50, 80, 100));
+        drag(c, {40, 100}, {140, 100});
+        QCOMPARE(bounds(), QRect(40, 50, 140, 100));
+        drag(c, {100, 100}, {20, 110}); // dehors de nouveau, puis une flèche
+        QCOMPARE(bounds(), QRect(0, 60, 100, 100));
+        QTest::keyClick(c, Qt::Key_Right, Qt::ShiftModifier);
+        QCOMPARE(bounds(), QRect(0, 60, 110, 100));
+        s->undo();
+        s->undo();
+        QCOMPARE(bounds(), QRect(40, 50, 140, 100));
+        s->undo();
+        QCOMPARE(bounds(), QRect(0, 50, 80, 100));
+        drag(c, {40, 100}, {100, 100});
+        QCOMPARE(bounds(), QRect(0, 50, 140, 100));
+        // Une autre sélection de la même place ne prend rien d'ailleurs
+        select(s, {0, 50, 20, 20});
+        drag(c, {10, 60}, {60, 60});
+        QCOMPARE(bounds(), QRect(50, 50, 20, 20));
+    }
+
+    // Lasso magnétique : le contour ouvert fait défiler la vue au bord, sans bouton (PhotoCraft #17239)
+    void magneticEdgeScroll408()
+    {
+        MainWindow w;
+        CanvasWidget* c = open(w, 3000, 2000);
+        QVERIFY(c);
+        w.setTool(Tool::MagneticLasso);
+        c->centerOn({1500, 1000});
+        const QPointF centre(c->width() / 2., c->height() / 2.);
+        const auto move = [&](QPointF p) {
+            QMouseEvent e(QEvent::MouseMove, p, c->mapToGlobal(p), Qt::NoButton, Qt::NoButton, {});
+            QApplication::sendEvent(c, &e);
+        };
+        const QPointF at = c->toDoc(centre);
+        QEnterEvent in(centre, centre, c->mapToGlobal(centre));
+        QApplication::sendEvent(c, &in);
+        move({c->width() - 2., c->height() / 2.});
+        QTest::qWait(150);
+        QCOMPARE(c->toDoc(centre), at);
+        move(centre);
+        drag(c, at, at);
+        QCOMPARE(c->magneticAnchors(), size_t(1));
+        move({c->width() - 2., c->height() / 2.});
+        QTRY_VERIFY(c->toDoc(centre).x() > at.x() + 1);
+        QTest::keyClick(c, Qt::Key_Escape);
+    }
+
+    // Un repère sur le bord de la sélection ne cache pas ses pointillés (PhotoCraft #10671)
+    void antsOverGuides408()
+    {
+        MainWindow w;
+        CanvasWidget* c = open(w);
+        QVERIFY(c);
+        Session* s = c->session();
+        w.setTool(Tool::Hand);
+        select(s, {100, 60, 120, 120});
+        s->addGuide({true, 100, img::Rgba8{255, 0, 255, 255}}, QStringLiteral("Nouveau repère"));
+        const QImage shot = c->grab().toImage();
+        const double k = shot.devicePixelRatio();
+        const auto pink = [&](double doc) {
+            const QPoint p = (c->fromDoc({100, doc}) * k).toPoint();
+            for (int dx = -1; dx <= 1; ++dx)
+                if (shot.pixelColor(p.x() + dx, p.y()) == QColor(255, 0, 255)) return true;
+            return false;
+        };
+        int beside = 0, along = 0;
+        for (int y = 0; y < 40; ++y) beside += pink(10 + y), along += pink(80 + y);
+        QCOMPARE(beside, 40);
+        QCOMPARE(along, 0);
+    }
+};
+
+static const UiTestsIn<UiTest408ObjetsA> registered;
+
+#include "test_408_objetsa.moc"

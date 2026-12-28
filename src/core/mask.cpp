@@ -1,6 +1,7 @@
 #include "mask.h"
 #include "selectioncoverage.h"
 
+#include <array>
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -384,10 +385,45 @@ Mask Mask::all(int width, int height)
     return rect(width, height, {0, 0, width, height});
 }
 
+// Les ellipses de 2 à 4 pixels de côté : les niveaux relevés dans l'application de référence, ligne par ligne, qu'aucune règle de
+// tracé ne donne. hard : le bord net a été relevé aussi, ce sont les pixels à 128 ou plus ; les autres gardent la règle du centre
+// du pixel (PhotoCraft #18105).
+struct TinyEllipse {
+    int w, h;
+    bool hard;
+    std::array<uint8_t, 16> levels;
+};
+static constexpr TinyEllipse kTinyEllipses[] = {
+    {2, 2, true, {128, 128, 128, 128}},
+    {3, 3, true, {112, 224, 112, 224, 255, 224, 112, 224, 112}},
+    {2, 3, true, {120, 120, 227, 227, 120, 120}},
+    {3, 2, true, {120, 227, 120, 120, 227, 120}},
+    {2, 4, false, {110, 110, 204, 204, 204, 204, 110, 110}},
+    {4, 2, false, {110, 204, 204, 110, 110, 204, 204, 110}},
+    {4, 4, true, {85, 192, 192, 85, 192, 255, 255, 192, 192, 255, 255, 192, 85, 192, 192, 85}},
+};
+
 Mask Mask::ellipse(int width, int height, float x0, float y0, float x1, float y1, bool antialias)
 {
     if (x1 < x0) std::swap(x0, x1);
     if (y1 < y0) std::swap(y0, y1);
+    if (x1 - x0 <= 4 && y1 - y0 <= 4 && x0 == std::floor(x0) && y0 == std::floor(y0) && x1 == std::floor(x1) && y1 == std::floor(y1)) {
+        const Rect box{static_cast<int>(x0), static_cast<int>(y0), static_cast<int>(x1 - x0), static_cast<int>(y1 - y0)};
+        for (const TinyEllipse& t : kTinyEllipses) {
+            if (t.w != box.w || t.h != box.h || (!antialias && !t.hard)) continue;
+            Mask m(width, height);
+            const Rect cut = box.intersected(m.extent());
+            for (int y = cut.y; y < cut.bottom(); ++y)
+                for (int x = cut.x; x < cut.right(); ++x) {
+                    const uint8_t v = t.levels[static_cast<size_t>((y - box.y) * box.w + x - box.x)];
+                    m.writable(x / kTile, y / kTile).v[static_cast<size_t>(y % kTile) * kTile + static_cast<size_t>(x % kTile)] = antialias ? v : v >= 128 ? 255 : 0;
+                }
+            m.normalize();
+            return m;
+        }
+    }
+    // Large ou haute d'un pixel, elle ne prend rien
+    if ((x1 - x0 == 1 && x0 == std::floor(x0)) || (y1 - y0 == 1 && y0 == std::floor(y0))) return Mask(width, height);
     const float cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, rx = (x1 - x0) / 2, ry = (y1 - y0) / 2;
     if (rx <= 0 || ry <= 0) return Mask(width, height);
     const Rect box{static_cast<int>(std::floor(x0)), static_cast<int>(std::floor(y0)), static_cast<int>(std::ceil(x1) - std::floor(x0)) + 1,

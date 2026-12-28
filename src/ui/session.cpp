@@ -3992,8 +3992,26 @@ void Session::moveSelectedTo(int dx, int dy)
 
 void Session::moveOutlineTo(const img::Mask& start, int dx, int dy)
 {
-    doc_.setSelection(img::translateMask(start, dx, dy));
+    if (movingOutline_ && movingOutline_->shown == start) keepWholeOutline(std::move(movingOutline_->whole), movingOutline_->origin, start);
+    movingOutline_.reset();
+    const auto from = std::ranges::find_if(wholeOutlines_, [&](const WholeOutline& o) { return o.shown == start; });
+    if (from != wholeOutlines_.end() && (dx || dy)) {
+        const QPoint at = from->origin + QPoint(dx, dy);
+        doc_.setSelection(img::placeMask(from->whole, at.x(), at.y(), doc_.width(), doc_.height()));
+        movingOutline_ = WholeOutline{from->whole, at, doc_.selection()};
+    } else {
+        doc_.setSelection(img::translateMask(start, dx, dy));
+    }
     emit selectionChanged();
+}
+
+void Session::keepWholeOutline(img::Mask whole, QPoint origin) { keepWholeOutline(std::move(whole), origin, doc_.selection()); }
+
+void Session::keepWholeOutline(img::Mask whole, QPoint origin, const img::Mask& shown)
+{
+    std::erase_if(wholeOutlines_, [&](const WholeOutline& o) { return o.shown == shown; });
+    if (wholeOutlines_.size() >= 16) wholeOutlines_.erase(wholeOutlines_.begin());
+    wholeOutlines_.push_back({std::move(whole), origin, shown});
 }
 
 void Session::endMoveOutline() { commit(tr("Déplacer la sélection")); }
