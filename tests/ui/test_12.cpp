@@ -2937,7 +2937,7 @@ private slots:
         QVERIFY(std::abs(px[0] - 0.1f) < 1e-4f && std::abs(px[2] - 0.3f) < 1e-4f && px[3] > 0.6f);
         s->undo();
         panel->click(0, {});
-        // Ton direct : l'encre de la sélection ; la composite reste la cible
+        // Ton direct : l'encre de la sélection, qui devient la cible (PhotoCraft #27562)
         s->combineSelection(img::Mask::rect(60, 40, {0, 0, 30, 40}), img::Mask::Op::Replace, QStringLiteral("Rectangle de sélection"));
         QSettings().remove(QStringLiteral("channels"));
         QTimer::singleShot(0, [] {
@@ -2949,7 +2949,7 @@ private slots:
         });
         emit panel->newSpotRequested();
         QCOMPARE(s->doc().channels.size(), size_t(1));
-        QVERIFY(s->doc().channels[0].spot && s->doc().channels[0].visible && s->allColorsTargeted());
+        QVERIFY(s->doc().channels[0].spot && s->doc().channels[0].visible && s->alphaTarget() == 0 && img::allColorsShown(s->doc()));
         QCOMPARE(s->doc().channels[0].opacity, 0.3f);
         QTRY_COMPARE(names().last(), QStringLiteral("Ton direct 1"));
         // Peindre du noir dans l'encre en met, du blanc l'enlève

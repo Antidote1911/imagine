@@ -16,13 +16,11 @@ namespace img {
 
 namespace {
 
-// L'œil des couches n'est pas dans l'historique (affichage seulement) : il reste comme il est
+// L'œil des couches n'est pas dans l'historique (affichage seulement) : il reste comme il est, à sa couche
 void restoreChannels(Document& doc, const std::vector<AlphaChannel>& saved)
 {
-    std::vector<bool> shown;
-    for (const AlphaChannel& c : doc.channels) shown.push_back(c.visible);
-    doc.channels = saved;
-    for (size_t k = 0; k < doc.channels.size(); ++k) doc.channels[k].visible = k < shown.size() && shown[k];
+    const std::vector<AlphaChannel> shown = std::exchange(doc.channels, saved);
+    keepEyes(doc.channels, shown);
 }
 
 } // namespace

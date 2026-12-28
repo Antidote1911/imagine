@@ -6,6 +6,7 @@
 #include "imagefile.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 
 namespace img {
@@ -54,6 +55,28 @@ int channelsNeeded(const Document& doc, ColorMode mode)
     if (mode == ColorMode::Multichannel || mode == ColorMode::Indexed) kept -= count(&AlphaChannel::quickMask);
     else if (from == ColorMode::Multichannel) kept -= count(&AlphaChannel::spot);
     return colors + kept;
+}
+
+void numberChannels(std::vector<AlphaChannel>& channels)
+{
+    static std::atomic<uint64_t> next{1};
+    for (auto c = channels.begin(); c != channels.end(); ++c)
+        if (!c->id.value || std::any_of(channels.begin(), c, [&](const AlphaChannel& o) { return o.id.value == c->id.value; })) c->id.value = next++;
+}
+
+int channelPlace(const std::vector<AlphaChannel>& channels, ChannelId id)
+{
+    const auto it = std::ranges::find_if(channels, [&](const AlphaChannel& c) { return c.id.value == id.value; });
+    return id.value && it != channels.end() ? static_cast<int>(it - channels.begin()) : -1;
+}
+
+void keepEyes(std::vector<AlphaChannel>& channels, const std::vector<AlphaChannel>& shown)
+{
+    for (size_t k = 0; k < channels.size(); ++k) {
+        AlphaChannel& c = channels[k];
+        if (!c.id.value) c.visible = k < shown.size() && shown[k].visible; // sans numéro, l'œil reste à son rang
+        else if (const int at = channelPlace(shown, c.id); at >= 0) c.visible = shown[static_cast<size_t>(at)].visible;
+    }
 }
 
 int alphaBase(const Document& doc) { return panelColors(doc) == 4 ? 4 : 3; }

@@ -293,7 +293,7 @@ bool MainWindow::reloadDocument(Session* s, const QString& label, QString* failu
     img::Document doc;
     if (!readDocument(s->path(), doc, {}, failure, prefs_.ignoreRotation && !s->upright()) || !kept) return false;
     doc.fromOpened = s->savedGeometry(doc);
-    s->replaceDocument(std::move(doc), label);
+    s->replaceWithFile(std::move(doc), label);
     s->markSaved(s->path());
     return true;
 }

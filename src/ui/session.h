@@ -230,6 +230,7 @@ public:
     bool undoOrRedoLast() const { return undoOrRedoLast_; }
     // Le document entier est remplacé (Version précédente), en un état d'historique
     void replaceDocument(img::Document doc, const QString& label);
+    void replaceWithFile(img::Document doc, const QString& label); // Version précédente : les couches enregistrées restent les mêmes
     // Image › Mode et profils : comme replaceDocument ; un autre mode cible l'image entière, sauf couche alpha
     void replaceColors(img::Document doc, const QString& label);
     // Montre doc sans état d'historique (aperçu d'une boîte ; même taille que le document)
@@ -2175,7 +2176,7 @@ private:
     void noteTypedName(const img::Layer& l) { if (l.text) typedNames_[l.uid] = l.name; }
     bool nameFollowsText(const img::Layer& l) const;
     uint64_t provisionalText_ = 0; // calque dont le nom « Calque N » attend la fin de la saisie
-    int insertChannel(img::AlphaChannel channel); // avant la couche temporaire du mode Masque
+    int insertChannel(img::AlphaChannel channel, bool inkFirst = false); // inkFirst : avant les couches alpha ; toujours avant la couche temporaire du mode Masque
     int quickMaskInk_ = -1;    // encre ciblée avant le mode Masque
     // Cibler une couche alpha a masqué l'œil du mode Masque : il revient quand elle n'est plus la cible. Masqué à la main, il
     // le reste (PhotoCraft #28367)
@@ -2208,6 +2209,7 @@ private:
         bool hidden = false; // aucune couche de couleur montrée
         bool quickByAlpha = false; // quickHiddenByAlpha_
         bool mask = false; // le masque de fusion était la cible (PhotoCraft #27478)
+        bool maskAlone = false; // et se montrait seul
     };
     struct ModeView {
         uint64_t from = 0, to = 0; // états de l'historique, avant et après
@@ -2222,6 +2224,10 @@ private:
     std::vector<ModeView> modeViews_;
     ChannelView channelView() const;
     void changeChannelMode(const ChannelView& before, img::ColorMode was);
+    void followChannels(const std::vector<img::AlphaChannel>& was); // la cible suit sa couche, dont le rang a pu changer
+    void replaceKeepingChannels(img::Document doc, const QString& label);
+    std::vector<img::AlphaChannel> savedChannels_; // celles du fichier, sans leurs pixels
+    void noteSavedChannels();
     void targetColors(); // les couches de couleur sont la cible, sans changer ce qui est montré
     void fixChannelView(); // rien de montré : les couches de couleur reviennent (PhotoCraft)
     std::optional<std::pair<uint64_t, std::vector<std::pair<uint64_t, bool>>>> showOnly_; // calque montré seul, et l'affichage d'avant

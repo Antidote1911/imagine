@@ -129,6 +129,8 @@ Session::Session(img::Document doc, const QString& firstStateLabel, QObject* par
     img::History::autoFirstSnapshot = historyOption(HistoryOption::FirstSnapshot);
     img::History::nonLinear = historyOption(HistoryOption::NonLinear);
     img::History::visibilityUndoable = historyOption(HistoryOption::VisibilityUndoable);
+    img::numberChannels(doc_.channels);
+    noteSavedChannels();
     history_.reset(doc_, firstStateLabel.toStdString());
     opened_ = doc_;
     savedFrom_ = doc_.fromOpened;
@@ -247,6 +249,7 @@ void Session::markSaved(const QString& path)
 {
     savedFrom_ = doc_.fromOpened;
     savedSize_ = docRect().size();
+    noteSavedChannels();
     dropFloating(); // l'état enregistré n'est plus remplacé
     path_ = path;
     stampFile();
@@ -554,9 +557,7 @@ bool Session::selectSnapshot(int i)
         reportUnreadable();
         return false;
     }
-    colorTarget_ = kAllColors;
-    alphaTarget_ = -1;
-    replaceDocument(std::move(doc), QString::fromStdString(history_.snapshotName(i)));
+    replaceKeepingChannels(std::move(doc), QString::fromStdString(history_.snapshotName(i)));
     return true;
 }
 
@@ -1027,6 +1028,61 @@ void Session::replaceDocument(img::Document doc, const QString& label)
     afterRestore(before);
 }
 
+// Un instantané ou le fichier relu : la cible et les yeux restent à leurs couches. Une cible qui n'y est plus laisse la composite,
+// toutes les couches de couleur montrées (PhotoCraft #27562)
+void Session::replaceKeepingChannels(img::Document doc, const QString& label)
+{
+    if (isTransforming()) return;
+    const std::vector<img::AlphaChannel> was = doc_.channels;
+    const int alpha = alphaTarget_, joint = jointAlpha_;
+    const uint8_t color = colorTarget_;
+    const auto shown = doc_.colorShown;
+    const bool same = doc.color.format.mode == doc_.color.format.mode;
+    targetColors(); // toutes les couches changent, quelle que soit la cible
+    jointAlpha_ = -1;
+    replaceDocument(std::move(doc), label);
+    if (!same || quickRow() >= 0) return;
+    alphaTarget_ = alpha;
+    jointAlpha_ = joint;
+    colorTarget_ = color;
+    doc_.colorShown = shown;
+    followChannels(was);
+    if (alphaTarget_ >= static_cast<int>(doc_.channels.size())) {
+        targetColors();
+        doc_.colorShown.fill(true);
+    }
+    fixChannelView();
+    emit pixelsChanged(docRect());
+    emit layersChanged();
+}
+
+void Session::replaceWithFile(img::Document doc, const QString& label)
+{
+    // Les mêmes couches, dans le même ordre, sont celles qui ont été enregistrées
+    if (std::ranges::equal(doc.channels, savedChannels_, {}, &img::AlphaChannel::name, &img::AlphaChannel::name))
+        for (size_t k = 0; k < doc.channels.size(); ++k) doc.channels[k].id = savedChannels_[k].id;
+    img::numberChannels(doc.channels);
+    img::keepEyes(doc.channels, doc_.channels);
+    replaceKeepingChannels(std::move(doc), label);
+}
+
+void Session::noteSavedChannels()
+{
+    savedChannels_ = doc_.channels;
+    for (img::AlphaChannel& c : savedChannels_) c.plane = img::LayerMask(0);
+}
+
+void Session::followChannels(const std::vector<img::AlphaChannel>& was)
+{
+    const int count = static_cast<int>(was.size());
+    const auto place = [&](int k) { return k >= 0 && k < count ? img::channelPlace(doc_.channels, was[static_cast<size_t>(k)].id) : -1; };
+    jointAlpha_ = place(jointAlpha_);
+    if (quickMaskInk_ >= 0) quickMaskInk_ = place(quickMaskInk_);
+    if (alphaTarget_ < 0 || alphaTarget_ >= count) return;
+    const int at = place(alphaTarget_);
+    alphaTarget_ = at >= 0 ? at : static_cast<int>(doc_.channels.size()); // partie : l'appelant choisit la suivante
+}
+
 void Session::replaceColors(img::Document doc, const QString& label)
 {
     if (isTransforming()) return;
@@ -1098,7 +1154,7 @@ void Session::commitNewChannel(img::AlphaChannel channel, const QString& label)
 
 Session::ChannelView Session::channelView() const
 {
-    ChannelView v{alphaTarget_, colorTarget_, doc_.colorShown, {}, img::colorsShown(doc_) == 0, quickHiddenByAlpha_, maskChosen()};
+    ChannelView v{alphaTarget_, colorTarget_, doc_.colorShown, {}, img::colorsShown(doc_) == 0, quickHiddenByAlpha_, maskChosen(), doc_.maskView == 1};
     for (const img::AlphaChannel& a : doc_.channels) v.alphas.push_back(a.visible);
     return v;
 }
@@ -1646,6 +1702,7 @@ void Session::commit(const QString& label, img::History::Change change)
     // Si la transformation a déplacé l'image, sa validation est aussi celle du placement.
     const std::string name = (placement_ ? placement_->label : label).toStdString();
     placement_.reset();
+    img::numberChannels(doc_.channels);
     const bool changed = modified_ || !history_.onlySelectionChanged(doc_); // choisir une zone ne modifie pas le document (PhotoCraft #6865)
     if ((nudge_ == Nudge::Join || resumed_) && history_.index() > 0 && !history_.canRedo() && history_.label(history_.index()) == name)
         history_.amend(doc_);
@@ -1899,6 +1956,7 @@ void Session::stepHistory(const std::function<bool()>& step, bool keepWorkChosen
         colorTarget_ = v.color;
         doc_.colorShown = v.shown;
         editingMask_ = v.mask && hasMask();
+        if (v.maskAlone && editingMask_) doc_.maskView = 1;
         for (size_t k = 0; k < doc_.channels.size() && k < v.alphas.size(); ++k) doc_.channels[k].visible = v.alphas[k];
     };
     const auto undone = std::ranges::find_if(modeViews_, [&](const ModeView& v) { return v.to == left && v.from == now && v.before; });
@@ -1911,6 +1969,7 @@ void Session::stepHistory(const std::function<bool()>& step, bool keepWorkChosen
         editingMask_ = true;
     } else if (doc_.color.format.mode != was.color.format.mode) changeChannelMode(view, was.color.format.mode);
     else if (std::ranges::any_of(modeViews_, [&](const ModeView& v) { return v.deletion && v.from == left && v.to == now; })) targetColors();
+    else followChannels(was.channels); // la cible reste à sa couche, où qu'elle soit maintenant (PhotoCraft #27562)
     if (const int quick = quickRow(); quick < 0) quickHiddenByAlpha_ = false;
     else if (!shown) {
         // Les yeux suivent les rangs, que l'étape a pu décaler ; le mode Masque rétabli se montre
@@ -9723,17 +9782,21 @@ QString Session::nextSpotName() const
     return freeChannelName(doc_, pattern);
 }
 
-int Session::insertChannel(img::AlphaChannel channel)
+int Session::insertChannel(img::AlphaChannel channel, bool inkFirst)
 {
     beforeTargetChange();
     // Une copie du masque temporaire est une couche alpha ordinaire, indépendante du mode Masque.
     channel.quickMask = channel.fromNothing = false;
+    channel.id = {};
     auto& channels = doc_.channels;
-    const auto at = std::find_if(channels.begin(), channels.end(), [](const auto& c) { return c.quickMask; });
+    // Un ton direct se place après les autres, avant les couches alpha (PhotoCraft #27562)
+    const auto at = std::find_if(channels.begin(), channels.end(), [&](const auto& c) { return c.quickMask || (inkFirst && !c.spot); });
     const int k = static_cast<int>(at - channels.begin());
     channels.insert(at, std::move(channel));
+    img::numberChannels(channels);
     if (alphaTarget_ >= k) ++alphaTarget_;
     if (jointAlpha_ >= k) ++jointAlpha_;
+    if (quickMaskInk_ >= k) ++quickMaskInk_;
     return k;
 }
 
@@ -9753,10 +9816,24 @@ bool Session::newSpotChannel(const img::AlphaChannel& options)
     c.spot = true;
     c.visible = true;
     c.plane = doc_.hasSelection() ? img::channelFromSelection(doc_.selection()) : img::LayerMask(0);
-    insertChannel(std::move(c));
+    beforeTargetChange();
+    const uint64_t from = history_.stateId(history_.index());
+    const ChannelView before = channelView();
+    if (!inQuickMask()) setEditingMask(false); // un masque montré seul rend l'image
+    const int k = insertChannel(std::move(c), true);
+    // Elle devient la cible, l'image et les yeux des autres restent ; en mode Masque, le masque reste la cible. Annuler rend la
+    // vue d'avant (PhotoCraft #27562)
+    if (!inQuickMask()) {
+        doc_.alphaPicture = false;
+        jointAlpha_ = -1;
+        alphaTarget_ = k;
+        colorTarget_ = 0;
+        doc_.colorShown.fill(true);
+    }
     emit pixelsChanged(docRect());
     emit layersChanged();
     commit(tr("Nouvelle couche de ton direct"));
+    keepView(from, before, false);
     return true;
 }
 

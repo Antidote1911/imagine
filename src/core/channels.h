@@ -7,6 +7,7 @@
 #include "nativepixels.h"
 
 #include <array>
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <vector>
@@ -14,6 +15,13 @@
 namespace img {
 
 class Document;
+
+// Une couche se reconnaît d'un état de l'historique à l'autre à ce numéro : son œil et la cible la suivent quand les rangs
+// changent (PhotoCraft #27562). 0 : pas encore numérotée. Deux couches de même contenu restent égales.
+struct ChannelId {
+    uint64_t value = 0;
+    bool operator==(const ChannelId&) const { return true; }
+};
 
 struct AlphaChannel {
     std::string name;
@@ -25,8 +33,16 @@ struct AlphaChannel {
     bool quickMask = false;             // couche « Masque » du mode Masque (Sélection › Mode Masque, Q)
     bool spot = false;                  // ton direct : une encre (color), opacity est sa Densité (0 : transparente)
     bool fromNothing = false;           // mode Masque entré sans sélection : resté blanc, il n'en redonne pas
+    ChannelId id = {};
     bool operator==(const AlphaChannel&) const = default;
 };
+
+// Un numéro neuf aux couches qui n'en ont pas, ou qui ont celui d'une couche placée avant elles (une copie)
+void numberChannels(std::vector<AlphaChannel>& channels);
+// Rang de la couche `id` ; −1 : absente
+int channelPlace(const std::vector<AlphaChannel>& channels, ChannelId id);
+// L'œil n'est pas dans l'historique : chaque couche garde celui qu'elle avait dans `shown`, une autre a le sien
+void keepEyes(std::vector<AlphaChannel>& channels, const std::vector<AlphaChannel>& shown);
 
 // Couleurs à l'écran des encres d'impression (cyan, magenta, jaune, noir) que prend une image passée en Multicouche (PhotoCraft)
 inline constexpr std::array<std::array<float, 3>, 4> kProcessInks{{{0.f, 0.682f, 0.937f}, {0.925f, 0.f, 0.549f}, {1.f, 0.949f, 0.f}, {0.137f, 0.122f, 0.125f}}};
