@@ -7907,7 +7907,7 @@ Session::FilterNotice Session::transformFilterNotice() const
     return blocks.size() > 1 ? FilterNotice::Several : doc_.layer(blocks.front()).group ? FilterNotice::Group : FilterNotice::One;
 }
 
-bool Session::beginTransform(bool outline, bool whole, bool blank, bool bare)
+bool Session::beginTransform(bool outline, bool whole, bool blank, bool bare, bool clear)
 {
     if (outline) {
         if (floating_ || !doc_.hasSelection() || !doc_.activeLayer()) return false;
@@ -8010,7 +8010,7 @@ bool Session::beginTransform(bool outline, bool whole, bool blank, bool bare)
         // Les pixels sélectionnés flottent ; le reste du calque reste en place
         const img::Rect b = f.selection.bounds().intersected(layer->bounds());
         static_cast<img::Plane&>(f.source) = img::selectedPixels(*layer, f.selection, b);
-        if (layer->background && backgroundColor) f.hole = docColor(backgroundColor());
+        if (layer->background && backgroundColor && !clear) f.hole = docColor(backgroundColor());
         vacate(rest, f);
     } else {
         rest.pixels.clear();
@@ -8728,15 +8728,26 @@ void Session::endTransformWarp(const img::Warp& w, img::Resample method, const Q
     commit(name);
 }
 
+// Un seul calque à la fois : un calque lié à un autre compte pour plusieurs (PhotoCraft #25372)
+bool Session::warpsSeveral() const
+{
+    const img::Layer* l = doc_.activeLayer();
+    return doc_.selectedBlocks().size() > 1 ||
+           (l && !l->group && l->link && std::ranges::any_of(doc_.layers(), [l](const img::Layer& o) { return o.uid != l->uid && o.link == l->link; }));
+}
+
 bool Session::canPuppetWarp(bool whole) const
 {
     const img::Layer* l = doc_.activeLayer();
+    if (warpsSeveral()) return false;
     if (l && l->smart) {
-        if (!l->visible || floating_ || !l->smart->contents || !smartFilterTarget() || l->pixelsLocked() || doc_.selectedBlocks().size() > 1) return false;
+        if (!l->visible || floating_ || !l->smart->contents || !smartFilterTarget() || l->pixelsLocked()) return false;
         return !(whole && doc_.hasSelection()) && !img::contentBounds(*l).empty();
     }
-    if (!l || !l->visible || floating_ || l->background || l->group || l->text || l->shape || l->fill || l->adjustment || l->filterLayer || l->frame) return false;
-    if (positionLockedByUser(*l) || l->pixelsLocked() || (editingMask() && l->mask) || doc_.selectedBlocks().size() > 1) return false;
+    // L'arrière-plan : la Marionnette, sur ses pixels sélectionnés, sauf en Couleurs indexées (PhotoCraft #29674)
+    if (l && l->background && (whole || !doc_.hasSelection() || doc_.color.format.mode == img::ColorMode::Indexed || !allColorsTargeted())) return false;
+    if (!l || !l->visible || floating_ || l->group || l->text || l->shape || l->fill || l->adjustment || l->filterLayer || l->frame) return false;
+    if (positionLockedByUser(*l) || l->pixelsLocked() || (editingMask() && l->mask)) return false;
     return !img::contentBounds(*l).empty();
 }
 
@@ -8744,7 +8755,7 @@ bool Session::puppetWarpNeedsPixels() const
 {
     const img::Layer* l = doc_.activeLayer();
     return l && l->text && !floating_ && !doc_.hasSelection() && doc_.shown(doc_.active()) && !l->allLocks() && !grayTarget() && !editingVectorMask() &&
-           doc_.selectedBlocks().size() <= 1;
+           !warpsSeveral();
 }
 
 // Ce que reçoit le filtre replace (−1 : un nouveau, en dernier) de l'objet l : la pile jusqu'à lui, sans le masque filtrant
@@ -8876,6 +8887,7 @@ std::optional<img::Rect> Session::bendPuppet(img::Layer& layer, const Floating& 
         // Les pixels sélectionnés seuls
         img::clearPixels(layer, f.selection.bounds(), f.selection, true);
         img::compositeOver(layer, moved);
+        unlockBackground(layer);
         if (follow) *follow = img::selectionFromLayer(moved, f.selection.width(), f.selection.height());
     }
     // Le masque de fusion lié suit sous le maillage, posé sur la partie choisie s'il y en a une (PhotoCraft)

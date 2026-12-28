@@ -1655,7 +1655,8 @@ public:
     // outline : Sélection › Transformer la sélection, seul le contour de la sélection se transforme
     // whole : le calque entier, quelle que soit la sélection ; blank : même si la sélection ne prend rien du calque, son
     // contour se transforme alors seul ; bare : l'aperçu montre les objets dynamiques sans leurs filtres (PhotoCraft #25570)
-    bool beginTransform(bool outline = false, bool whole = false, bool blank = false, bool bare = false);
+    // clear : la place quittée sur l'arrière-plan est transparente, sans la couleur d'arrière-plan (Marionnette)
+    bool beginTransform(bool outline = false, bool whole = false, bool blank = false, bool bare = false, bool clear = false);
     // Ce que dit l'avis de la boîte ouverte quand elle déplace un objet qui a des filtres dynamiques, seul, avec d'autres
     // calques ou dans un groupe ; None : pas d'avis
     enum class FilterNotice { None, One, Several, Group };
@@ -1769,6 +1770,7 @@ public:
     // un objet dynamique seul les reçoit comme filtre dynamique, même verrouillé en position. whole : la perspective, qui prend
     // le calque entier ; un objet dynamique la refuse tant qu'il y a une sélection (PhotoCraft #25055)
     bool canPuppetWarp(bool whole = false) const;
+    bool warpsSeveral() const; // plusieurs calques choisis, ou un calque lié à un autre
     // Un calque de texte à qui il ne manque que d'être pixellisé : affiché, sans verrou, visé lui-même, sans sélection (PhotoCraft #29675)
     bool puppetWarpNeedsPixels() const;
     // Les mêmes, en filtre dynamique (core/smartwarp.h) : floatingSource() est ce que reçoit le filtre replace (−1 : un nouveau).

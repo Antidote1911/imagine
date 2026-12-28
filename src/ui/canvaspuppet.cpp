@@ -38,7 +38,7 @@ bool CanvasWidget::beginPuppetWarp(int replace)
     if (isTransforming() || drag_ != Drag::None || stroke_ || !session_->canPuppetWarp()) return false;
     if (polygon_) cancelPolygon();
     const img::Layer* active = session_->doc().activeLayer();
-    if (active && active->smart ? !session_->beginSmartWarp(QLatin1String(img::kPuppetFilter), replace) : !session_->beginTransform(false)) return false;
+    if (active && active->smart ? !session_->beginSmartWarp(QLatin1String(img::kPuppetFilter), replace) : !session_->beginTransform(false, false, false, false, true)) return false;
     TransformState& t = tools_->transform;
     t.start(QRectF(session_->floatingRect()));
     transformMode_ = TransformMode::Free;

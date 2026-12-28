@@ -1369,6 +1369,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   de rétablir sa rotation automatique ou de supprimer les épingles choisies. Les deux menus permettent
   aussi de sélectionner ou de supprimer toutes les épingles et de masquer ou d'afficher le maillage.
   Sans sélection, le masque de fusion et le masque vectoriel liés suivent le calque.
+- Sur l'arrière-plan, la marionnette demande une sélection ; il devient alors un calque ordinaire.
 - Le mode, la densité et l'extension de la marionnette repartent de leurs valeurs de départ à chaque déformation.
 - Dans Édition › Déformation de perspective, tracer les plans en mode Disposition. Glisser une poignée carrée
   pour déplacer un coin ou une poignée ronde pour déplacer une arête. Les coins proches s'aimantent et les

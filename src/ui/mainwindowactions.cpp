@@ -587,7 +587,7 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op)
             return true;
         }
         const auto warp = img::atn::puppet(op);
-        if (!warp || warp->isIdentity() || !(object ? s->beginSmartWarp(QLatin1String(img::kPuppetFilter), -1) : s->beginTransform(false))) return false;
+        if (!warp || warp->isIdentity() || !(object ? s->beginSmartWarp(QLatin1String(img::kPuppetFilter), -1) : s->beginTransform(false, false, false, false, true))) return false;
         const bool meshed = !img::buildPuppetMesh(s->floatingSource(), warp->density, warp->expansion).tris.empty();
         s->endTransformPuppet(*warp, method); // sans pixel assez opaque, il rend le calque tel quel
         return meshed;

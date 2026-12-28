@@ -1261,6 +1261,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   Right-click the mesh to add a pin. Right-click a pin to adjust its depth, restore automatic rotation or
   delete the selected pins. Both menus can select or remove all pins and toggle the mesh.
   Without a selection, linked layer and vector masks follow the layer.
+- On the Background, Puppet Warp needs a selection; the Background then becomes a regular layer.
 - Puppet Warp's Mode, Density and Expansion go back to their defaults for each warp.
 - In Edit › Perspective Warp, draw planes in Layout mode. Drag a square handle to move a corner or a round
   handle to move an edge. Corners snap together and shared edges move with both planes. In Warp mode, drag a

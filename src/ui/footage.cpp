@@ -26,7 +26,7 @@ QString say(const char* text) { return QCoreApplication::translate("Footage", te
 QStringList imagesIn(const QString& dir)
 {
     static const QStringList kinds{QStringLiteral("png"), QStringLiteral("jpg"), QStringLiteral("jpeg"), QStringLiteral("tif"), QStringLiteral("tiff"),
-                                   QStringLiteral("webp"), QStringLiteral("bmp"), QStringLiteral("gif"), QStringLiteral("tga"), QStringLiteral("exr"),
+                                   QStringLiteral("webp"), QStringLiteral("bmp"), QStringLiteral("gif"), QStringLiteral("tga"), QStringLiteral("exr"), QStringLiteral("hdr"),
                                    QLatin1String(kNativeSuffix), QStringLiteral("psd")};
     QStringList files;
     for (const QFileInfo& f : QDir(dir).entryInfoList(QDir::Files, QDir::Name))

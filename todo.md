@@ -2100,12 +2100,14 @@ est terminée. Les écarts qui restent sont en section 7.
 - [x] Plage de couleurs. Charger et Enregistrer conservent les réglages et les prélèvements en JSON Imagine.
 - [ ] Plage de couleurs. Détecter les visages reste grisé : PhotoCraft refuse aussi l'option.
       Les fichiers de réglages de Photoshop ne sont pas pris en charge.
+- [x] Marionnette sur l'arrière-plan, avec une sélection : il devient « Calque 0 » (PhotoCraft #29674) ; un calque lié à un autre grise
+      Marionnette et Perspective (#25372). Série 375, essai `puppetOnBackground`.
 - [ ] Déformation de perspective. Sur un objet dynamique, un filtre dynamique, refusé tant qu'il y a une sélection, série 250. La commande reste grisée sur un calque de texte,
-      de forme ou de remplissage et sur l'arrière-plan, comme la marionnette. Le masque vectoriel lié
+      de forme ou de remplissage et sur l'arrière-plan, comme dans PhotoCraft. Le masque vectoriel lié
       suit, série 244. Il manque le message d'aide animé et la vérification des bulles des trois boutons de redressement
       sur un Photoshop français.
-- [ ] Déformation de la marionnette. Sur un objet dynamique, un filtre dynamique, série 250. La commande reste grisée sur un calque de texte,
-      de forme ou de remplissage et sur l'arrière-plan. Seuls les pixels sélectionnés se déforment si une
+- [ ] Déformation de la marionnette. Sur un objet dynamique, un filtre dynamique, série 250 ; un calque de texte se pixellise d'abord, sur question. La commande
+      reste grisée sur un calque de forme ou de remplissage. Seuls les pixels sélectionnés se déforment si une
       sélection est active. La sélection reste en place et le masque vectoriel aussi ; sans
       sélection, il suit quand il est lié, série 244 (essai `warpsMoveLinkedVectorMask`). Les bulles des
       boutons de profondeur restent à vérifier sur un Photoshop français.
@@ -7625,9 +7627,9 @@ Déjà conformes : boîtes d’Ajout de bruit (#27292), de Demi-teintes couleur 
 polaires (#31640), filtres dynamiques d’un calque tout verrouillé (#30610), damier d'une vue pivotée (#34342),
 Suppression de point d'ancrage dans un groupe (#33480).
 Vérification mémoire (AddressSanitizer) du 28 décembre 2026, série 360 : 1955 essais, aucune erreur.
-- [ ] Le reste de cet intervalle est à comparer : autres refus selon le mode et la profondeur, boîtes de dialogue, calques et masques,
-      presse-papiers, Lasso, formes, Cadre, peinture, texte et plans de travail. Pour les calculs, restent Moyenne, Fluidité,
-      Pixellisation et Marionnette.
+- [x] Le reste de cet intervalle, ticket par ticket : un dossier de métrage accepte les images `.hdr` (#30032, série 374, essai
+      `videoFramesToLayers`). Déjà conformes : Disposition avec des plans de travail (#11263, remplacé par #27087). Sans objet ici : essais
+      et commentaires de PhotoCraft, son interface egui, ses commandes sans interface (#32524, #34062).
 
 Les séries 312 et 313 reprennent les changements visibles de `b729d1577c` à `ddaf9d7ebd`.
 **Migrer les paramètres prédéfinis** garde l’import depuis un fichier de réglages d’Imagine

@@ -9259,6 +9259,55 @@ private slots:
         QSettings().remove(QStringLiteral("puppet"));
     }
 
+    // L'arrière-plan avec une sélection : ses pixels choisis se déforment, il devient un calque et la place quittée est
+    // transparente (PhotoCraft #29674). Un calque lié à un autre grise les deux déformations (#25372)
+    void puppetOnBackground()
+    {
+        MainWindow w;
+        CanvasWidget* canvas = w.newDocument(200, 120, true);
+        Session* s = canvas->session();
+        const auto enabled = [&](const char* id) {
+            QApplication::processEvents();
+            return w.command(QLatin1String(id))->isEnabled();
+        };
+        QVERIFY(s->activeIsBackground() && !enabled("edit.puppetWarp"));
+        s->doc().layer(0).pixels.fillRect({20, 40, 120, 20}, {200, 60, 30, 255});
+        s->commit(QStringLiteral("Barre"));
+        s->selectMask(img::Mask::rect(200, 120, {20, 40, 120, 20}), QStringLiteral("Rectangle"));
+        QVERIFY(enabled("edit.puppetWarp") && !enabled("edit.perspectiveWarp"));
+        // Échap laisse l'arrière-plan
+        QVERIFY(canvas->beginPuppetWarp());
+        QCOMPARE(s->doc().layer(0).pixelAt(60, 50).a, uint8_t(0)); // l'aperçu : transparent sous les pixels
+        canvas->cancelTransform();
+        QVERIFY(s->activeIsBackground());
+        QCOMPARE(s->doc().layer(0).pixelAt(60, 50), (img::Rgba8{200, 60, 30, 255}));
+        QVERIFY(canvas->beginPuppetWarp());
+        img::PuppetWarp warp;
+        warp.pins = {{{25, 50}, {25, 90}}, {{135, 50}, {135, 90}}};
+        const int before = s->history().index();
+        s->endTransformPuppet(warp, img::Resample::Bilinear);
+        QCOMPARE(s->history().index(), before + 1);
+        QVERIFY(!s->activeIsBackground());
+        QCOMPARE(QString::fromStdString(s->doc().layer(0).name), QStringLiteral("Calque 0"));
+        QCOMPARE(s->doc().layer(0).pixelAt(80, 90), (img::Rgba8{200, 60, 30, 255}));
+        QCOMPARE(s->doc().layer(0).pixelAt(80, 45).a, uint8_t(0));
+        QCOMPARE(s->doc().layer(0).pixelAt(5, 5), (img::Rgba8{255, 255, 255, 255}));
+        canvas->cancelTransform();
+        s->undo();
+        QVERIFY(s->activeIsBackground());
+        // Calque lié
+        s->editLayers(
+            [](img::Document& d) {
+                d.clearSelection();
+                for (const char* name : {"A", "B"}) d.layer(d.addLayer(name)).pixels.fillRect({20, 20, 60, 60}, {0, 0, 0, 255});
+                return true;
+            },
+            QStringLiteral("Test"));
+        QVERIFY(enabled("edit.puppetWarp") && enabled("edit.perspectiveWarp"));
+        s->editLayers([](img::Document& d) { return d.layer(1).link = d.layer(2).link = 7, true; }, QStringLiteral("Lier"));
+        QVERIFY(!enabled("edit.puppetWarp") && !enabled("edit.perspectiveWarp"));
+    }
+
     // La sélection devient ce que couvrent les pixels déformés ; le masque de fusion lié suit (PhotoCraft #31167)
     void puppetMovesTheSelection()
     {

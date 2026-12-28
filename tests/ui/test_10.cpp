@@ -3653,16 +3653,30 @@ private slots:
             QVERIFY(f.open(QIODevice::WriteOnly));
             f.write("pas une image");
         }
+        {
+            // d.hdr : du blanc en lumière linéaire (PhotoCraft #30032)
+            img::FlatImage light;
+            light.width = light.height = 8;
+            light.format = {img::ColorMode::Rgb, img::SampleType::F32};
+            const std::vector<float> ones(8 * 8 * 4, 1.f);
+            light.px.resize(ones.size() * sizeof(float));
+            std::memcpy(light.px.data(), ones.data(), light.px.size());
+            const auto bytes = img::encodeHdr(light);
+            QFile f(dir.filePath(QStringLiteral("d.hdr")));
+            QVERIFY(!bytes.empty() && f.open(QIODevice::WriteOnly));
+            f.write(reinterpret_cast<const char*>(bytes.data()), qsizetype(bytes.size()));
+        }
         QVERIFY(w.command(QStringLiteral("file.import.videoFramesToLayers"))->isEnabled());
         const int before = s->doc().layerCount();
         QVERIFY(w.videoFramesToLayers(dir.path()));
-        QCOMPARE(s->doc().layerCount(), before + 3);
+        QCOMPARE(s->doc().layerCount(), before + 4);
+        QCOMPARE(s->doc().layer(before + 3).pixelAt(2, 2), (img::Rgba8{255, 255, 255, 255}));
         QCOMPARE(QString::fromStdString(s->doc().layer(before).name), QStringLiteral("Image 1"));
         QCOMPARE(QString::fromStdString(s->doc().layer(before + 2).name), QStringLiteral("Image 3"));
         QCOMPARE(s->doc().layer(before).pixelAt(2, 2), (img::Rgba8{255, 0, 0, 255}));
         QCOMPARE(s->doc().layer(before + 1).pixelAt(2, 2), (img::Rgba8{0, 255, 0, 255}));
         QCOMPARE(s->doc().layer(before + 2).pixelAt(2, 2), (img::Rgba8{0, 0, 255, 255}));
-        QCOMPARE(s->doc().active(), before + 2);
+        QCOMPARE(s->doc().active(), before + 3);
         s->undo();
         QCOMPARE(s->doc().layerCount(), before);
         // Un dossier sans image : refusé
