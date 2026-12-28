@@ -2069,6 +2069,16 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   dans le panneau Calques finit la comparaison.
 - Version précédente suit une copie enregistrée sur le fichier du document.
 - L'onglet ne nomme plus l'épreuve pendant un recadrage.
+- Un **objet dynamique** dont le contenu a un autre profil est converti au profil du document.
+- Plusieurs **photos RAW** ouvertes ensemble partagent une fenêtre Camera Raw, avec un film fixe. Une retouche passe à toutes les
+  photos choisies. On peut synchroniser, copier et coller les réglages, donner des notes et des étiquettes, trier, filtrer, et
+  enregistrer la série dans un dossier sans jamais remplacer un fichier. **Terminé** garde les réglages dans des fichiers `.xmp`,
+  sauf ceux d'un DNG.
+- Les actions `.atn` jouent les étapes **Traitement par lots** et **Recadrage de perspective**. Avec sa boîte activée, le
+  recadrage attend Entrée ; Échap arrête l'action.
+- Une modification des **Informations** est une étape d'historique. Les métadonnées compressées d'un JPEG XL sont lues.
+- Dans les **Préférences**, une valeur hors plage est remplacée par la plus proche, avec une alerte. **Convertir en cadre**
+  accepte un pourcentage de la taille du calque.
 - Dans le panneau **Caractère**, une valeur hors plage est remplacée par la plus proche.
 - Texte : outils Texte horizontal et vertical et les deux Masques de texte (`T`) : un clic pose un texte de point, un glisser un cadre de paragraphe ; police, style, taille, lissage, alignement et couleur dans la barre d'options et dans la barre des tâches contextuelle qui flotte sous le texte saisi (police, corps, couleur, alignement, texte déformé ; déplacée par sa poignée, position épinglée ou réinitialisée, Fenêtre › Barre des tâches contextuelle) ; Ctrl + Entrée ou Échap valide, Ctrl + . annule ; les calques de texte restent modifiables après une taille d'image ou une transformation ; menu Texte : lissage, orientation, Créer un tracé de travail, Convertir en forme, conversion point/paragraphe, Pixelliser le calque de texte
 - Pendant la saisie d'un texte, Alt+Retour arrière et Alt+Suppr effacent un mot. Ctrl+Maj+L, C, R, J ou F aligne tout le

@@ -1915,6 +1915,15 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   press in the Layers panel ends the comparison.
 - Revert follows a copy saved over the document's own file.
 - The document tab no longer names the proof during a crop.
+- A **smart object** whose contents use another profile is converted to the document profile.
+- Several **raw photos** opened together share one Camera Raw window, with a filmstrip. An edit applies to every selected photo.
+  Settings can be synchronized, copied and pasted; photos can be rated, labeled, sorted and filtered; and the series can be saved
+  to a folder without ever replacing a file. **Done** keeps the settings in `.xmp` files, except those of a DNG.
+- `.atn` actions play **Batch** and **Perspective Crop** steps. With its dialog turned on, the crop waits for Enter; Esc stops the
+  action.
+- A **File Info** change is a history step. Compressed metadata in a JPEG XL file is read.
+- In **Preferences**, an out-of-range value is replaced by the closest one, with an alert. **Convert to Frame** accepts a
+  percentage of the layer size.
 - In the **Character** panel, an out-of-range value is replaced by the closest one.
 - Type: Horizontal and Vertical Type and the two Type Mask tools (`T`): a click starts point text, a drag a paragraph box; font, style, size, anti-aliasing, alignment and colour in the options bar and in the floating Contextual Task Bar under the text being typed (font, size, colour, alignment, Warp Text; drag it by its grip, pin or reset its position, Window › Contextual Task Bar); Ctrl+Enter or Esc commits, Ctrl+. cancels; text layers stay editable through resizing and transforms; Type menu: anti-aliasing, orientation, Create Work Path, Convert to Shape, point/paragraph conversion, Rasterize Type Layer
 - While editing text, Alt+Backspace and Alt+Delete delete a word. Ctrl+Shift+L, C, R, J or F aligns the whole text left,

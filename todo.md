@@ -2247,7 +2247,8 @@ est terminée. Les écarts qui restent sont en section 7.
 - [x] Fusion HDR Pro des séries de 4 IL au plus (#14021), lecture du montage arrêtée sous une boîte (#30095). Déjà conformes : boutons de
       Niveaux en colonne (#25727), limites d'un objet placé en CMJN et en Lab (#30969). Série 407, essais `testHdrShortBracket`,
       `testPlacedBoundsCmykLab`, `timelinePanel`.
-- [ ] « Appliquer l'effet aux limites de la zone de travail » dans les étapes Lisser et Contour progressif des fichiers .atn.
+- [x] « Appliquer l'effet aux limites de la zone de travail » dans les étapes Lisser et Contour progressif des fichiers .atn
+      (série 413).
 - [x] Calques : effets et filtres dynamiques glissés d'un calque à l'autre (#1719, #16909, #4897, #4271), contour par défaut de 1 px intérieur
       (#7765), remplissage limité au plan de travail (#17467), boîtes Nouveau calque et Cadre (#18168, #17372, #19639, #18316), pourcentages
       dans Propriétés (#10784), Pipette pendant Remplacement de couleur (#26058), raccourcis et verrous du panneau (#4475, #4723, #4794),
@@ -2260,7 +2261,8 @@ est terminée. Les écarts qui restent sont en section 7.
       #19404), Atténuer (#13811, #13815), Adapter l'image avec un côté à 0 (#6766), Correction de l'objectif par lots en gris (#13990), profil
       demandé incorporé (#14261), couleur d'une étape Remplir (#17471), rayon du Flou par moyenne en ligne de commande (#27242), nom d'étape
       (#17305). Série 408, essais de `test_405_fichiers.cpp`.
-- [ ] Correction de l'objectif par lots : garder les 16 bits (#13990). Nuance dans un document Monochrome (#17478) : à comparer.
+- [x] Correction de l'objectif par lots : 16 bits gardés (#13990).
+- [ ] Nuance dans un document Monochrome (#17478) : à comparer.
 - [x] Noms d'historique des outils de forme, du texte vertical et de la déformation ouverte par la barre (PhotoCraft #13244, #13354, #13223, #13300, #13461, #12058, #17579)
 - [x] Ctrl + clic droit : calques sous le pointeur avec tous les outils ; Ctrl sans cadre de perspective ; Ctrl + Alt des outils d'analyse (PhotoCraft #307, #20622, #17509, #18083, #13457)
 - [x] Touches de zoom et d'épreuve pendant une boîte, molette de Sélectionner et masquer (PhotoCraft #14022, #21311)
@@ -2276,7 +2278,8 @@ est terminée. Les écarts qui restent sont en section 7.
 - [x] Position ne va pas au groupe choisi avec un calque ; tons directs en 32 bits et en niveaux de gris ; Arbre sur un objet dynamique (PhotoCraft #30764, #32128, #32299)
 - [x] Lots de Correction de l'objectif en 16 bits, raccourci déjà pris qui attend d'être accepté, options du traitement par lots et du droplet, titre d'Informations, infobulles de l'espace de travail (PhotoCraft #13990, #14310, #14835, #14309, #14882, #13668, #13710, #13713, #13824, #26015)
 - [ ] Raccourcis dans l'ordre Alt, Maj, Ctrl dans tous les menus (PhotoCraft #14549) : Qt écrit ces touches
-- [ ] Traitement par lots : ne pas ouvrir le fichier avant une étape « Ouvrir » qui a la priorité ; lire cette option dans `imagine-cli droplet` ; reconnaître l'étape Ouvrir d'un .atn
+- [x] Traitement par lots : fichier non ouvert avant une étape « Ouvrir » qui a la priorité ; option lue par `imagine-cli droplet`
+      ; étape Ouvrir d'un .atn reconnue.
 - [x] Lignes justifiées : espacements minimum et maximum des mots et des lettres (PhotoCraft #29162)
 - [ ] Lignes justifiées : bornes de la largeur des glyphes, et ces bornes avec la ponctuation marginale ou des tabulations
 - [x] Barre d'options : Échap et Entrée dans les champs (#16808), Entrée sur l'image pour l'Opacité (#17611), Pinceau mélangeur complet
@@ -2294,7 +2297,8 @@ est terminée. Les écarts qui restent sont en section 7.
       plage de Correspondance de la couleur (#25778). Déjà conformes : #30594,
       #29472, #29291, #25706, #14588, #31998. Patchwork garde les mesures d'Imagine (#28851) ; Appliquer le masque vectoriel n'est dans aucun
       menu de PhotoCraft (#31380)
-- [ ] Reste de PhotoCraft : SVG aux dégradés répétés (#31738), RAW vers le CMJN (#17772), calque de motif listé pendant sa boîte (#25825), Vibrance : menu (#19661)
+- [x] SVG aux dégradés répétés (#31738), RAW vers le CMJN (#17772).
+- [ ] Reste de PhotoCraft : calque de motif listé pendant sa boîte (#25825).
 - [x] Objets, repères et tracés : magnétisme de la transformation manuelle, inclinaison par un coin (PhotoCraft #27062, #3437, #10085), unités des
       repères, de L et H et des sélections en Taille fixe (#7910), disposition de repères par plan de travail, document intact après une sélection
       (#6865), lignes du panneau Tracés glissées sur ses boutons (#6552, #6553), texte validé par un clic au panneau Calques (#5584), touches de
@@ -2318,7 +2322,7 @@ est terminée. Les écarts qui restent sont en section 7.
       droplets complets (#6772, #6804, #18371), Dernier filtre (#3091), disposition sans effet (#8457), arrêts de dégradé triés (#24795),
       résolution des métadonnées (#4857, #8775, #8008), WebP en gris (#5875), DPX et Cineon (#8793), profils ICC chargés (#21029, #28211),
       extension ajoutée (#5039), ensembles illisibles (#25089), sous-menus grisés (#1984).
-- [ ] Fichiers : des actions illisibles dans les réglages sont remplacées puis écrasées (#3346) ; CRC du bloc iCCP d'un PNG (#8599).
+- [x] Fichiers : actions illisibles des réglages gardées (#3346) ; CRC du bloc iCCP d'un PNG (#8599).
 - [x] PhotoCraft 0.26, premières nouveautés (série 411, `test_411_divers.cpp`) : onze filtres de plus sur toutes les encres ; refus selon la
       profondeur (#30263, #32466, #32177) ; Échelle basée sur le contenu grisée sur l'arrière-plan sans sélection (#30946) ; Filtre dynamique pour
       un seul calque (#30609) ; Mémoriser la sélection, Nouvelle en dernier (#31821) ; copies de compositions numérotées (#30506) ; Estampage de
@@ -2392,7 +2396,7 @@ est terminée. Les écarts qui restent sont en section 7.
       #30240, #30255, #30719, #30822, #31313) ; PFM en lumière linéaire (#30972, #30974, #31002) ; section `Crv ` des courbes PSD
       (#16448) ; espaces de travail prédéfinis supprimables (#26020, #28119). Essais de `test_412_fichiers.cpp`.
 - [ ] RAW : rendu adapté à l'appareil photo : non fait. RAW propres aux marques et vrai HEIC : non essayés.
-- [ ] Informations : une modification n'est pas une étape d'historique.
+- [x] Informations : une modification est une étape d'historique, essai `fileInfoUndo`.
 - [x] Série 412, calques : derniers réglages par Alt pour quatre boîtes de plus (#8900), essai `dialogsAtLastSettings` ; icônes
       des réglages sans vignettes (#9038), essai `adjustmentGlyphsWithoutThumbnails` ; compositions et calques ajoutés ensuite
       (#18786), essais `testLayerComps`, `compSelectionStaysInItsDocument` ; styles grisés sur l'Arrière-plan, essai
@@ -2403,16 +2407,17 @@ est terminée. Les écarts qui restent sont en section 7.
       (#20598), essai `photoFilterPickIsItsOwnStep`.
 - [ ] Incrustation en dégradé : Nouveau, Supprimer, Ajouter et Importer manquent à sa liste (#14911). Courbe de transfert de
       dégradé : le préréglage n'a pas d'état d'historique à part (#20598). Exporter un motif depuis la boîte : un seul à la fois
-      (#16974). Calques vers fichiers exporte chaque calque d'un masque d'écrêtage seul (#14813).
+      (#16974).
 - [x] Fichiers et boîtes, nouveautés PhotoCraft du 28 décembre et suite de septembre à décembre : XMP en JPEG XL, JPEG 2000 et AVIF ;
       Paramètres RAW (#17772, #17770), étiquette DNG 0xC62F ; ensembles d'outils (#28404, #31884) ; SVG en % (#31734) ; étapes
       `.atn` Désentrelacement et TSL/TSI (#29756) ; étiquette imprimée (#14142, #27921) ; tables (#13749), Ouvrir sous (#14119),
       ensembles de données (#21725), table des couleurs (#14372), menus (#16888, #19606), droplet (#25039) ; 4 096 fichiers au plus
       pour Générer › Images ; Dupliquer supprime les tranches des calques fusionnés. Essais de `test_413_fichiers.cpp`.
-- [ ] `.atn` : étape Traitement par lots (#17198), nom en page de code ancienne (#9698), recadrage en perspective à boîte (#18090).
-      Résolutions des préférences sous 1 ppp (#26006), alerte « valeur la plus proche insérée » (#25960). XMP d'un JPEG XL en boîte
-      compressée. À comparer : #23742, #20578, #10518, #11631, #19681, #30609, développement RAW (#21760 à #21763). Non essayés :
-      vraie AppImage, vrai Flatpak, vraie imprimante.
+- [ ] `.atn` : affichage d'un nom en page de code ancienne (#9698) ; renommer une action ne change pas le nom gardé dans une étape
+      Traitement par lots. Non essayés : vraie AppImage, vrai Flatpak, vraie imprimante, vraies photos RAW, « Marquer pour
+      suppression ».
+- [ ] Plusieurs photos RAW : ni vue en grille, ni préréglages ou choix des métadonnées à l'enregistrement, ni écriture en DNG ;
+      les réglages d'un DNG ne sont pas gardés par Terminé ; un `.xmp` d'une autre application n'est pas remplacé.
 - [x] Lassos : la partie hors de l'image se combine dans les quatre modes (PhotoCraft #18117, #34074)
 - [x] Plume et Conversion de point : bout le plus proche, segments, copie d'un sous-tracé, point lisse sur un segment droit
       (PhotoCraft #9396, #12741, #12742, #12706, #13205)
@@ -2440,6 +2445,10 @@ est terminée. Les écarts qui restent sont en section 7.
       de Nouveaux repères d'après la forme (#30850), damier de Comparer. Essais de `test_414_objetsb.cpp`.
 - [ ] Boîte Césure ouverte depuis Propriétés : sans aperçu (#29152). Champs de la barre pour une boîte distordue (#28330), étapes
       de texte (#12048, #12326) : à comparer.
+- [x] Série 416, fichiers (`test_414_fichiers.cpp`) : objets dynamiques convertis au profil du document (#23742) ; plusieurs
+      photos RAW ouvertes ensemble (#21760 à #21763) ; `.atn` Traitement par lots (#17198) et Recadrage de perspective avec sa
+      boîte (#18090) ; valeur la plus proche insérée dans les préférences (#25960) ; Convertir en cadre en % (#20578) ; XMP et
+      EXIF d'un JPEG XL en boîte compressée ; tirets pour les espaces dans les PNG de Calques vers fichiers.
 - [x] Pointeur de la Sélection de tranche, flèche et couteau (#26587), boîte Diffusion rouverte où on l'a laissée (#29478). Déjà
       conforme : #19398 (tous les calques collés sont sélectionnés). Série 401, essai `sliceSelectPointerAndDiffusePlace`.
 - [x] Menu du panneau Calques réduit au sous-menu Groupe d'onglets pendant un recadrage (#17661) ; barre des tâches sous la boîte de
