@@ -22476,46 +22476,6 @@ static void testCameraRows()
     CHECK(readCamera({}, "<exif:FNumber>0/0</exif:FNumber>") == CameraRows{});
 }
 
-static void testFileInfo()
-{
-    // Les informations sur le fichier font l'aller-retour dans le format natif ; l'annulation n'y touche pas
-    Document d(10, 10);
-    d.addLayer("Calque 1");
-    d.info.title = "Titre";
-    d.info.author = "Moi";
-    d.info.description = "Une description\nsur deux lignes";
-    d.info.keywords = "un; deux";
-    d.info.copyrightStatus = 1;
-    d.info.copyright = "© 2026";
-    d.info.copyrightUrl = "https://exemple.fr";
-    const std::vector<uint8_t> bytes = encodeDocument(d);
-    Document back;
-    std::string error;
-    CHECK(decodeDocument(bytes.data(), bytes.size(), back, error));
-    CHECK(back.info == d.info);
-    History h;
-    h.reset(d, "Ouvrir");
-    h.push(d, "Pinceau");
-    d.info.title = "Autre";
-    CHECK(h.undo(d) && d.info.title == "Autre");
-    // Sans informations, pas de bloc INFO
-    Document plain(10, 10);
-    plain.addLayer("Calque 1");
-    const std::vector<uint8_t> plainBytes = encodeDocument(plain);
-    CHECK(std::search(plainBytes.begin(), plainBytes.end(), "INFO", "INFO" + 4) == plainBytes.end());
-}
-
-static void testPrintLayout()
-{
-    // 720 × 360 px à 72 ppp sur une feuille Letter (612 × 792 pt) : 10 × 5 pouces, centré
-    PrintSettings s;
-    auto l = printLayout(720, 360, 72, 612, 792, s);
-    CHECK(l && std::abs(l->image.w - 720) < 1e-9 && std::abs(l->image.x - (612 - 720) / 2.0) < 1e-9);
-    // 300 ppp : la même image fait 2,4 × 1,2 pouces
-    l = printLayout(720, 360, 300, 612, 792, s);
-    CHECK(l && std::abs(l->image.w - 172.8) < 1e-9 && std::abs(l->image.h - 86.4) < 1e-9);
-    // Mise à l'échelle du support : la feuille moins 18 pt (36 pt avec des repères)
-    s.scaleToFit = true;
 // Données audio et vidéo (PhotoCraft, file_info_media_tests.rs) : lues sous tout préfixe, modifiées sans toucher au reste du paquet
 static void testMediaInfo()
 {
@@ -22570,6 +22530,46 @@ static void testMediaInfo()
     for (size_t n = 0; n < before.size(); ++n) readMediaInfo(before.substr(0, n));
 }
 
+static void testFileInfo()
+{
+    // Les informations sur le fichier font l'aller-retour dans le format natif ; l'annulation n'y touche pas
+    Document d(10, 10);
+    d.addLayer("Calque 1");
+    d.info.title = "Titre";
+    d.info.author = "Moi";
+    d.info.description = "Une description\nsur deux lignes";
+    d.info.keywords = "un; deux";
+    d.info.copyrightStatus = 1;
+    d.info.copyright = "© 2026";
+    d.info.copyrightUrl = "https://exemple.fr";
+    const std::vector<uint8_t> bytes = encodeDocument(d);
+    Document back;
+    std::string error;
+    CHECK(decodeDocument(bytes.data(), bytes.size(), back, error));
+    CHECK(back.info == d.info);
+    History h;
+    h.reset(d, "Ouvrir");
+    h.push(d, "Pinceau");
+    d.info.title = "Autre";
+    CHECK(h.undo(d) && d.info.title == "Autre");
+    // Sans informations, pas de bloc INFO
+    Document plain(10, 10);
+    plain.addLayer("Calque 1");
+    const std::vector<uint8_t> plainBytes = encodeDocument(plain);
+    CHECK(std::search(plainBytes.begin(), plainBytes.end(), "INFO", "INFO" + 4) == plainBytes.end());
+}
+
+static void testPrintLayout()
+{
+    // 720 × 360 px à 72 ppp sur une feuille Letter (612 × 792 pt) : 10 × 5 pouces, centré
+    PrintSettings s;
+    auto l = printLayout(720, 360, 72, 612, 792, s);
+    CHECK(l && std::abs(l->image.w - 720) < 1e-9 && std::abs(l->image.x - (612 - 720) / 2.0) < 1e-9);
+    // 300 ppp : la même image fait 2,4 × 1,2 pouces
+    l = printLayout(720, 360, 300, 612, 792, s);
+    CHECK(l && std::abs(l->image.w - 172.8) < 1e-9 && std::abs(l->image.h - 86.4) < 1e-9);
+    // Mise à l'échelle du support : la feuille moins 18 pt (36 pt avec des repères)
+    s.scaleToFit = true;
     l = printLayout(720, 360, 72, 612, 792, s);
     CHECK(l && std::abs(l->image.w - 576) < 1e-9 && std::abs(l->image.x - 18) < 1e-9);
     s.marks.cornerCrop = true;
@@ -39245,6 +39245,20 @@ static void testLayeredTiff()
         }, d));
         CHECK(d.layerCount() == 1 && d.layer(0).adjustment && d.layer(0).adjustment->curveMaster.size() == 3 &&
               d.layer(0).adjustment->curveMaster[1] == std::make_pair(123 / 255.f, 77 / 255.f));
+        // Écrite, une courbe à points est répétée dans une partie « Crv » ; une courbe au crayon ne l'est pas (PhotoCraft #16448)
+        {
+            Adjustment curves = *d.layer(0).adjustment;
+            const auto block = [&] { const auto blocks = psd::writeAdjustment(curves, {}); return std::string(blocks.at(0).data->begin(), blocks.at(0).data->end()); };
+            const std::string bytes = block();
+            const size_t at = bytes.find("Crv ");
+            CHECK(at == 7 + 14 + 3 * 10); // l'en-tête, trois points, puis trois courbes de deux
+            CHECK(bytes.substr(at + 4, 6) == std::string("\0\4\0\0\0\4", 6) && bytes.substr(at + 10, 2) == std::string(2, '\0'));
+            CHECK(bytes.substr(at + 12, 14) == bytes.substr(7, 14) && bytes.substr(at + 26, 2) == std::string("\0\1", 2));
+            const auto back = psd::parseAdjustment("curv", {reinterpret_cast<const uint8_t*>(bytes.data()), bytes.size()}, nullptr, {});
+            CHECK(back && back->curveMaster == curves.curveMaster && back->curveChannels == curves.curveChannels);
+            curves.curvePencil = true;
+            CHECK(block().find("Crv ") == std::string::npos);
+        }
         // Le descripteur du texte peut aussi suivre l'ordre du fichier
         CHECK(read("TySh", [](auto le, auto ascii, auto&) {
             le(1, 2);
@@ -56647,6 +56661,7 @@ static void testTinyEllipses()
     X(testPrintLayout) \
     X(testFileInfo) \
     X(testXmpPacket) \
+    X(testMediaInfo) \
     X(testCameraRows) \
     X(testPngText) \
     X(testLayerCss) \
@@ -56733,7 +56748,6 @@ static void testTinyEllipses()
     X(testGradientToolRules) \
     X(testPencilTips) \
     X(testHardEllipseTip) \
-    X(testMediaInfo) \
     X(testBrushKeySteps) \
     X(testSmallDabsAndDither) \
     X(testBackgroundEraserRules) \

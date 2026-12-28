@@ -9,6 +9,7 @@
 #include <cstring>
 #include <memory>
 #include <numeric>
+#include <span>
 
 // Calques de réglage : un bloc par réglage, tous de formes différentes.
 namespace img::psd {
@@ -574,12 +575,7 @@ std::vector<Block> writeAdjustment(const Adjustment& a, const Context&)
         const bool ink = a.toneSpace == Adjustment::ToneSpace::Cmyk;
         w.u32(ink ? 0b11111 : 0b1111);
         const CurvePoints* all[] = {&a.curveMaster, &a.curveChannels[0], &a.curveChannels[1], &a.curveChannels[2], &a.curveBlack};
-        for (const CurvePoints* c : all) {
-            if (!ink && c == &a.curveBlack) break;
-            if (a.curvePencil) {
-                for (const float v : curveMapSamples(*c)) w.u8(static_cast<uint8_t>(q255(v)));
-                continue;
-            }
+        const auto points = [&w](const CurvePoints* c) {
             const CurvePoints line = {{0.f, 0.f}, {1.f, 1.f}};
             const CurvePoints& pts = c->empty() ? line : *c;
             const size_t n = std::min<size_t>(pts.size(), 19);
@@ -587,6 +583,22 @@ std::vector<Block> writeAdjustment(const Adjustment& a, const Context&)
             for (size_t i = 0; i < n; ++i) {
                 w.u16(q255(pts[i].second));
                 w.u16(q255(pts[i].first));
+            }
+        };
+        const std::span curves = std::span(all).first(ink ? 5 : 4);
+        for (const CurvePoints* c : curves) {
+            if (!a.curvePencil) points(c);
+            else for (const float v : curveMapSamples(*c)) w.u8(static_cast<uint8_t>(q255(v)));
+        }
+        // Photoshop répète chaque courbe après le numéro de sa couche ; des lecteurs refusent le bloc sans cette partie
+        // (PhotoCraft #16448). La forme d'une courbe au crayon n'y est pas connue : rien pour elle
+        if (!a.curvePencil) {
+            for (const char c : std::string_view("Crv ")) w.u8(static_cast<uint8_t>(c));
+            w.u16(4);
+            w.u32(static_cast<uint32_t>(curves.size()));
+            for (size_t i = 0; i < curves.size(); ++i) {
+                w.u16(static_cast<uint16_t>(i));
+                points(curves[i]);
             }
         }
         return one("curv");
