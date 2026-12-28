@@ -246,6 +246,11 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op)
     };
     // Derrière et Effacer changent la transparence : une étape Remplir qui la conserve, ou un calque qui la verrouille, les
     // refuse au lieu de ne rien changer (PhotoCraft #16707)
+    // En Fondu, l'opacité compte en pour-cent entiers : 50,4 % peint le motif de 50 % (PhotoCraft #17480)
+    const auto fillOpacity = [](const img::atn::Op& fill) {
+        const bool dissolve = static_cast<img::BlendMode>(static_cast<int>(fill.v[2])) == img::BlendMode::Dissolve;
+        return static_cast<float>(dissolve ? std::round(fill.v[1]) : fill.v[1]) / 100.0f;
+    };
     const auto refusesAlphaFill = [&](const img::atn::Op& fill) {
         const auto asked = static_cast<img::BlendMode>(static_cast<int>(fill.v[2]));
         if (s->grayTarget() || (asked != img::BlendMode::Behind && asked != img::BlendMode::Clear)) return false;
@@ -1309,7 +1314,7 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op)
         if (const auto asked = static_cast<img::BlendMode>(static_cast<int>(op.v[2])); s->grayTarget() && (op.v[3] != 0 || usableMode(asked, false, false) != asked)) return false;
         if (refusesAlphaFill(op)) return false;
         img::FillOptions options;
-        options.opacity = static_cast<float>(op.v[1]) / 100.0f;
+        options.opacity = fillOpacity(op);
         options.mode = usableMode(static_cast<img::BlendMode>(static_cast<int>(op.v[2])), transparency, !s->grayTarget());
         options.preserveTransparency = locked ? !layer->background : op.v[3] != 0;
         options.halfGray = content == 'g';
@@ -1325,7 +1330,7 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op)
         if (s->grayTarget() && (op.v[3] != 0 || usableMode(asked, false, false) != asked)) return false;
         if (refusesAlphaFill(op)) return false;
         img::FillOptions options;
-        options.opacity = static_cast<float>(op.v[1]) / 100.0f;
+        options.opacity = fillOpacity(op);
         options.mode = usableMode(asked, !s->grayTarget() && s->targetHasTransparency(), !s->grayTarget());
         options.preserveTransparency = op.v[3] != 0;
         QString why;

@@ -109,7 +109,7 @@ struct ExportEncoding {
     bool layer = false; // PNG d'un calque : les pixels vides sont blancs, 255, 255, 255, 0 (PhotoCraft 50c932a044)
     int quality = 90;
     bool webpLossless = true;
-    bool progressive = false; // JPEG de l’exportation rapide
+    bool progressive = false; // JPEG d'Exporter sous et de l’exportation rapide
     img::Document::FileInfo metadata; // vide : aucune métadonnée
     // Document en Couleurs indexées : sa table et l'entrée de ses pixels, gardées en PNG-8 et en GIF ; origin : la place du coin
     // de l'image dans le document, vide quand l'image a été redimensionnée ou posée sur une autre zone de travail

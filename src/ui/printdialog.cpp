@@ -52,6 +52,17 @@ namespace {
 
 constexpr double kCm = 72.0 / 2.54; // points par centimètre
 
+// Unités de la position et de la taille, dans l'ordre de Photoshop (PhotoCraft #14136)
+struct LengthUnit {
+    const char *key, *name, *suffix;
+    double points;
+};
+constexpr LengthUnit kUnits[] = {{"in", QT_TRANSLATE_NOOP("PrintDialog", "Pouces"), QT_TRANSLATE_NOOP("PrintDialog", " po"), 72},
+                                 {"cm", QT_TRANSLATE_NOOP("PrintDialog", "Centimètres"), " cm", kCm},
+                                 {"mm", QT_TRANSLATE_NOOP("PrintDialog", "Millimètres"), " mm", kCm / 10},
+                                 {"pt", QT_TRANSLATE_NOOP("PrintDialog", "Points"), " pt", 1},
+                                 {"pica", QT_TRANSLATE_NOOP("PrintDialog", "Picas"), QT_TRANSLATE_NOOP("PrintDialog", " picas"), 12}};
+
 // Formats de papier proposés
 const QPageSize::PageSizeId kPapers[] = {QPageSize::A4, QPageSize::A3, QPageSize::A5, QPageSize::Letter, QPageSize::Legal, QPageSize::Tabloid};
 
@@ -681,14 +692,17 @@ PrintDialog::PrintDialog(QWidget* parent, Session* session) : QDialog(parent), s
         s->setObjectName(name);
         s->setRange(lo, hi);
         s->setDecimals(2);
-        s->setSuffix(QStringLiteral(" cm"));
         s->setKeyboardTracking(false);
         return s;
     };
-    top_ = cmSpin(QStringLiteral("printTop"), -1000, 1000);
-    left_ = cmSpin(QStringLiteral("printLeft"), -1000, 1000);
-    top_->setValue(o.settings.top * 2.54);
-    left_->setValue(o.settings.left * 2.54);
+    units_ = new QComboBox;
+    units_->setObjectName(QStringLiteral("printUnits"));
+    for (const LengthUnit& u : kUnits) units_->addItem(tr(u.name), QString::fromLatin1(u.key));
+    units_->setCurrentIndex(std::max(0, units_->findData(QSettings().value(QStringLiteral("print/units"), QStringLiteral("cm")))));
+    top_ = cmSpin(QStringLiteral("printTop"), -100000, 100000);
+    left_ = cmSpin(QStringLiteral("printLeft"), -100000, 100000);
+    topInches_ = o.settings.top;
+    leftInches_ = o.settings.left;
     posRow->addWidget(center_);
     posRow->addWidget(new QLabel(tr("Haut :")));
     posRow->addWidget(top_);
@@ -704,16 +718,18 @@ PrintDialog::PrintDialog(QWidget* parent, Session* session) : QDialog(parent), s
     auto* sizeForm = new QFormLayout;
     scale_ = new QDoubleSpinBox;
     scale_->setObjectName(QStringLiteral("printScale"));
-    scale_->setRange(1, 10000);
+    scale_->setRange(0.01, 1500); // PhotoCraft #14135
     scale_->setDecimals(2);
     scale_->setSuffix(QStringLiteral(" %"));
     scale_->setKeyboardTracking(false);
     scale_->setValue(o.settings.scale);
-    height_ = cmSpin(QStringLiteral("printHeight"), 0.01, 100000);
-    width_ = cmSpin(QStringLiteral("printWidth"), 0.01, 100000);
+    height_ = cmSpin(QStringLiteral("printHeight"), 0, 10000000);
+    width_ = cmSpin(QStringLiteral("printWidth"), 0, 10000000);
     sizeForm->addRow(tr("Echelle :"), scale_);
     sizeForm->addRow(tr("Hauteur :"), height_);
     sizeForm->addRow(tr("Largeur :"), width_);
+    sizeForm->addRow(tr("Unités :"), units_);
+    unitChanged();
     resolution_ = new QLabel;
     resolution_->setObjectName(QStringLiteral("printResolution"));
     sizeForm->addRow(tr("Résolution d'impression :"), resolution_);
@@ -869,7 +885,16 @@ PrintDialog::PrintDialog(QWidget* parent, Session* session) : QDialog(parent), s
     for (QCheckBox* c : {fit_, selection_, cornerCrop_, centerCrop_, registration_, labels_, description_, emulsion_, negative_})
         connect(c, &QCheckBox::toggled, this, &PrintDialog::updatePreview);
     connect(center_, &QCheckBox::toggled, this, &PrintDialog::positionChanged);
-    for (QDoubleSpinBox* s : {top_, left_}) connect(s, &QDoubleSpinBox::valueChanged, this, &PrintDialog::updatePreview);
+    for (QDoubleSpinBox* s : {top_, left_})
+        connect(s, &QDoubleSpinBox::valueChanged, this, [this, s](double v) {
+            if (syncing_) return;
+            (s == top_ ? topInches_ : leftInches_) = v * unitPoints() / 72;
+            updatePreview();
+        });
+    connect(units_, &QComboBox::currentIndexChanged, this, [this] {
+        unitChanged();
+        updatePreview();
+    });
     connect(scale_, &QDoubleSpinBox::valueChanged, this, [this] { scaleEdited(0); });
     connect(height_, &QDoubleSpinBox::valueChanged, this, [this] { scaleEdited(1); });
     connect(width_, &QDoubleSpinBox::valueChanged, this, [this] { scaleEdited(2); });
@@ -917,8 +942,8 @@ PrintOptions PrintDialog::options() const
     o.orientation = landscape_->isChecked() ? QPageLayout::Landscape : QPageLayout::Portrait;
     o.paper = paper_->currentData().toString();
     o.settings.center = center_->isChecked();
-    o.settings.top = top_->value() / 2.54;
-    o.settings.left = left_->value() / 2.54;
+    o.settings.top = topInches_;
+    o.settings.left = leftInches_;
     o.settings.scale = scale_->value();
     o.settings.scaleToFit = fit_->isChecked();
     o.settings.marks = {cornerCrop_->isChecked(), centerCrop_->isChecked(), registration_->isChecked(), bleed_};
@@ -936,6 +961,18 @@ PrintOptions PrintDialog::options() const
     return o;
 }
 
+double PrintDialog::unitPoints() const { return kUnits[std::max(0, units_->currentIndex())].points; }
+
+void PrintDialog::unitChanged()
+{
+    const LengthUnit& u = kUnits[std::max(0, units_->currentIndex())];
+    syncing_ = true;
+    for (QDoubleSpinBox* s : {top_, left_, height_, width_}) s->setSuffix(tr(u.suffix));
+    top_->setValue(topInches_ * 72 / u.points);
+    left_->setValue(leftInches_ * 72 / u.points);
+    syncing_ = false;
+}
+
 void PrintDialog::positionChanged()
 {
     top_->setEnabled(!center_->isChecked());
@@ -949,10 +986,10 @@ void PrintDialog::scaleEdited(int which)
     if (syncing_) return;
     const img::Rect area = printedRect(session_, selection_->isChecked());
     const double res = std::max(session_->doc().resolution, 1.0);
-    const double wcm = area.w / res * 2.54, hcm = area.h / res * 2.54;
+    const double unit = unitPoints(), across = area.w / res * 72 / unit, down = area.h / res * 72 / unit;
     syncing_ = true;
-    if (which == 1) scale_->setValue(height_->value() / hcm * 100);
-    else if (which == 2) scale_->setValue(width_->value() / wcm * 100);
+    if (which == 1) scale_->setValue(height_->value() / down * 100);
+    else if (which == 2) scale_->setValue(width_->value() / across * 100);
     syncing_ = false;
     updatePreview();
 }
@@ -1022,13 +1059,16 @@ void PrintDialog::updatePreview()
     height_->setEnabled(!fit_->isChecked());
     width_->setEnabled(!fit_->isChecked());
     if (layout) {
+        const double unit = unitPoints();
         syncing_ = true;
         if (fit_->isChecked()) scale_->setValue(layout->scale * 100);
-        height_->setValue(layout->image.h / kCm);
-        width_->setValue(layout->image.w / kCm);
+        height_->setValue(layout->image.h / unit);
+        width_->setValue(layout->image.w / unit);
         if (center_->isChecked()) {
-            top_->setValue(layout->image.y / kCm);
-            left_->setValue(layout->image.x / kCm);
+            topInches_ = layout->image.y / 72;
+            leftInches_ = layout->image.x / 72;
+            top_->setValue(layout->image.y / unit);
+            left_->setValue(layout->image.x / unit);
         }
         syncing_ = false;
         resolution_->setText(tr("%1 ppp").arg(std::lround(session_->doc().resolution / layout->scale)));
@@ -1059,6 +1099,7 @@ void PrintDialog::done(int result)
         info.description = pendingDescription_.toStdString();
         session_->setFileInfo(info);
     }
+    if (result != QDialog::Rejected) QSettings().setValue(QStringLiteral("print/units"), units_->currentData());
     QDialog::done(result);
 }
 

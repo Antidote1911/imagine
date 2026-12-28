@@ -78,10 +78,12 @@ private:
     void positionChanged();
     void colorsChanged();
     QImage shownImage(const PrintOptions& o, QColor& paper) const; // réduite, en couleurs de l'écran
+    void unitChanged(); // Unités : les mêmes longueurs, écrites autrement
+    double unitPoints() const; // points dans l'unité choisie
     void scaleEdited(int which); // 0 : échelle, 1 : hauteur, 2 : largeur
 
     Session* session_;
-    QComboBox *printer_ = nullptr, *paper_ = nullptr, *handling_ = nullptr, *profile_ = nullptr, *intent_ = nullptr;
+    QComboBox *printer_ = nullptr, *paper_ = nullptr, *handling_ = nullptr, *profile_ = nullptr, *intent_ = nullptr, *units_ = nullptr;
     QFormLayout* colorForm_ = nullptr;
     QLabel *colorNote_ = nullptr, *documentProfile_ = nullptr;
     QCheckBox *blackPoint_ = nullptr, *match_ = nullptr, *gamut_ = nullptr, *paperWhite_ = nullptr;
@@ -98,6 +100,7 @@ private:
     double border_ = 0; // Contour, en points
     QColor background_ = Qt::white;
     QString pendingDescription_;
+    double topInches_ = 0, leftInches_ = 0; // position exacte, que l'affichage arrondit
     bool syncing_ = false;
 };
 

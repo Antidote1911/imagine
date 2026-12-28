@@ -10583,6 +10583,25 @@ static void testGeometry()
     d.layer(0).visible = false; // il ne reste que le carré sur fond transparent
     CHECK((trimBounds(d, TrimBasis::Transparent, {}) == Rect{50, 20, 100, 100}));
     CHECK((trimBounds(d, TrimBasis::Transparent, {true, false, false, true}) == Rect{0, 20, 150, 280}));
+    // Un alpha qui s'arrondit à 0 à la profondeur du document n'est pas du contenu (PhotoCraft #9299)
+    struct Faint {
+        SampleType sample;
+        float alpha;
+        bool kept;
+    };
+    for (const Faint f : {Faint{SampleType::U8, 1 / 255.f, false}, {SampleType::U16, 1 / 65535.f, false}, {SampleType::U16, 1 / 255.f, true}, {SampleType::F32, 1 / 65535.f, true}}) {
+        Document deep(100, 100);
+        deep.color.format = {ColorMode::Rgb, f.sample};
+        deep.addLayer("faible");
+        Layer& l = *deep.activeLayer();
+        l.opacity = 102; // 40 %
+        l.pixels.setColor(std::make_shared<const DocumentColor>(deep.color));
+        const float faint[4] = {1, 0, 0, f.alpha}, red[4] = {1, 0, 0, 1};
+        writeNative(l.pixels, deep.color, {0, 0, 1, 1}, faint);
+        for (int y = 40; y < 50; ++y)
+            for (int x = 40; x < 50; ++x) writeNative(l.pixels, deep.color, {x, y, 1, 1}, red);
+        CHECK((trimBounds(deep, TrimBasis::Transparent, {}) == (f.kept ? Rect{0, 0, 50, 50} : Rect{40, 40, 10, 10})));
+    }
     d.layer(0).visible = true;
     CHECK((trimBounds(d, TrimBasis::TopLeftColor, {}) == Rect{50, 20, 100, 100}));
     CHECK((trimBounds(d, TrimBasis::BottomRightColor, {}) == Rect{50, 20, 100, 100}));

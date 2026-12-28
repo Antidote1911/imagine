@@ -1261,8 +1261,20 @@ Rect trimBounds(const Document& doc, TrimBasis basis, TrimSides sides)
     // Lignes et colonnes entièrement de la couleur de référence, calculées par bandes de l'image fusionnée
     std::vector<uint8_t> rowSame(static_cast<size_t>(h), 1), colSame(static_cast<size_t>(w), 1);
     std::vector<uint8_t> band(static_cast<size_t>(w) * kTile * 4);
+    // La transparence se juge à la profondeur du document : sous un demi-pas, l'alpha est nul (PhotoCraft #9299)
+    const SampleType sample = doc.color.format.sample;
+    const bool deep = basis == TrimBasis::Transparent && sample != SampleType::U8;
+    std::vector<float> exact(deep ? static_cast<size_t>(w) * kTile * 4 : 0);
     for (int y0 = 0; y0 < h; y0 += kTile) {
         const int rows = std::min(kTile, h - y0);
+        if (deep) {
+            doc.compositeNative({0, y0, w, rows}, exact.data());
+            for (size_t i = 0; i < static_cast<size_t>(w) * static_cast<size_t>(rows); ++i) {
+                const float a = exact[i * 4 + 3];
+                if (sample == SampleType::U16 ? a >= 0.5f / 65535 : a > 0) rowSame[static_cast<size_t>(y0) + i / static_cast<size_t>(w)] = colSame[i % static_cast<size_t>(w)] = 0;
+            }
+            continue;
+        }
         doc.composite({0, y0, w, rows}, band.data(), static_cast<std::ptrdiff_t>(w) * 4);
         for (int y = 0; y < rows; ++y) {
             const uint8_t* p = band.data() + static_cast<size_t>(y) * w * 4;

@@ -970,6 +970,7 @@ QByteArray ExportAsDialog::encodedFrom(const Session::LayerAsset& asset, double 
     e.embed = embed_->isChecked();
     e.srgb = srgb_->isChecked();
     e.profile = imageio::shownProfile(session_->doc());
+    e.progressive = e.format == QLatin1String("jpg"); // à toutes les qualités (PhotoCraft #13724)
     if (copyright_->isChecked()) e.metadata = copyrightAndContact(session_->doc().info); // « Copyright et coordonnées »
     // Couleurs indexées : à sa taille, ou réduit au plus proche sans conversion en sRVB, le document garde ses entrées (PhotoCraft)
     const bool sameSize = w == source.width() && h == source.height();
