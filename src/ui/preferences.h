@@ -54,6 +54,7 @@ struct Preferences {
     // « Afficher les valeurs de transformation » : 0 jamais, sinon le coin du pointeur, 1 haut gauche, 2 haut droite,
     // 3 bas gauche, 4 bas droite (PhotoCraft #18999)
     int transformationValues = 2;
+    bool vectorsOnPixels = true;     // plumes, formes et transformation d'une forme ou d'un tracé, sur les pixels entiers (PhotoCraft #5751)
     bool showReferencePoint = false; // transformation manuelle : le point de référence est montré
     bool toolGroupsOnHover = true; // « Afficher les groupes d’outils au survol dans la barre d’outils »
     bool bundleNudges = true;

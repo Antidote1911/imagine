@@ -9072,9 +9072,8 @@ void CanvasWidget::dragTransform(QPointF mouse, Qt::KeyboardModifiers mods)
             q[sides[part][0]] += d;
             q[sides[part][1]] += d;
         }
-        tools_->transform = t;
-        update();
-        emit transformChanged();
+        setDraggedTransform(t);
+        transformAlignmentGuides(mods, part < 8 ? tools_->transform.map(boxHandle(t.box, part)) : QPointF());
         return;
     }
     if (transformMode_ == TransformMode::Rotate && part < 8) part = TransformRotate; // Rotation : toutes les poignées tournent
@@ -9147,9 +9146,8 @@ void CanvasWidget::dragTransform(QPointF mouse, Qt::KeyboardModifiers mods)
         t.x = fixed.x() - (m[0] * v.x() + m[1] * v.y());
         t.y = fixed.y() - (m[2] * v.x() + m[3] * v.y());
     }
-    tools_->transform = t;
-    update();
-    emit transformChanged();
+    setDraggedTransform(t);
+    transformAlignmentGuides(mods, part < 8 ? tools_->transform.map(boxHandle(t.box, part)) : QPointF());
 }
 
 // ---------------------------------------------------------------- Déformation
@@ -12971,8 +12969,9 @@ void CanvasWidget::pathPress(QPointF pos, QPointF docPos, Qt::KeyboardModifiers 
         return;
     }
 
-    // Plume, Plume de courbure : un nouveau point
+    // Plume, Plume de courbure : un nouveau point, au pixel entier le plus proche (PhotoCraft pixel_grid)
     const bool curvature = tool == Tool::CurvaturePen;
+    if (extras_.prefs.vectorsOnPixels) at = {std::round(at.x), std::round(at.y)};
     if (penSub_ >= 0 && p && penSub_ < static_cast<int>(p->subpaths.size()) && !p->subpaths[static_cast<size_t>(penSub_)].closed) {
         img::Subpath& s = p->subpaths[static_cast<size_t>(penSub_)];
         if (penClosesAt(pos)) { // sur le premier point
@@ -12997,6 +12996,7 @@ void CanvasWidget::pathPress(QPointF pos, QPointF docPos, Qt::KeyboardModifiers 
         }
         // Maj : sur l'axe ou la diagonale la plus proche, sans dépasser le petit écart du pointeur (PhotoCraft #12893)
         if (mods & Qt::ShiftModifier) at = penShifted(s.knots.back().anchor, at);
+        if (extras_.prefs.vectorsOnPixels) at = {std::round(at.x), std::round(at.y)};
         s.knots.push_back(img::Knot::corner(at.x, at.y));
         if (curvature) {
             s.knots.back().smooth = !(mods & Qt::AltModifier);
@@ -13620,7 +13620,9 @@ img::Path CanvasWidget::draggedShape(std::optional<img::LiveShape>* live) const
 {
     QPointF a = shapeStart_, b = shapeEnd_;
     const bool shift = shapeMods_ & Qt::ShiftModifier, alt = shapeMods_ & Qt::AltModifier;
+    const bool onPixels = extras_.prefs.vectorsOnPixels;
     if (tools_->tool == Tool::Line) {
+        if (onPixels) a = {std::round(a.x()), std::round(a.y())}, b = {std::round(b.x()), std::round(b.y())};
         if (shift) {
             // Angle par pas de 45°
             const QPointF d = b - a;
@@ -13638,6 +13640,8 @@ img::Path CanvasWidget::draggedShape(std::optional<img::LiveShape>* live) const
     const bool constrained = tools_->tool == Tool::Rectangle;
     const bool square = shift != (constrained && settings.constraint == Shape::Square), center = alt != (constrained && settings.fromCenter);
     double w = b.x() - a.x(), h = b.y() - a.y(), x = a.x(), y = a.y();
+    const bool kept = square || (constrained && ((settings.constraint == Shape::FixedSize && settings.fixedWidth > 0 && settings.fixedHeight > 0) ||
+                                                 (settings.constraint == Shape::Proportional && settings.ratioWidth > 0 && settings.ratioHeight > 0)));
     if (constrained && settings.constraint == Shape::FixedSize && settings.fixedWidth > 0 && settings.fixedHeight > 0) {
         // Taille fixe : le coin suit le pointeur (ou le centre, à partir du centre)
         w = settings.fixedWidth;
@@ -13662,11 +13666,21 @@ img::Path CanvasWidget::draggedShape(std::optional<img::LiveShape>* live) const
             h *= 2;
         }
     }
-    // Rectangle normalisé, en pixels entiers : la forme ne dépend pas du sens du glisser
-    x = std::round(std::min(x, x + w));
-    y = std::round(std::min(y, y + h));
-    w = std::round(std::abs(w));
-    h = std::round(std::abs(h));
+    // Rectangle normalisé : la forme ne dépend pas du sens du glisser. Sur la grille de pixels, il s'agrandit aux pixels entiers
+    // qui l'entourent, au millième près ; un carré, une taille fixe ou des proportions vont au plus proche. Sans la préférence,
+    // il garde les fractions du glisser (PhotoCraft #19006, craft-libs BoxPixels)
+    const bool boxed = tools_->tool == Tool::Rectangle || tools_->tool == Tool::EllipseShape || tools_->tool == Tool::Triangle || tools_->tool == Tool::Polygon ||
+                       tools_->tool == Tool::Star;
+    const QRectF drawn = QRectF(x, y, w, h).normalized();
+    x = drawn.x(), y = drawn.y(), w = drawn.width(), h = drawn.height();
+    if (boxed && onPixels && !kept) {
+        const auto outward = [](double v, bool up) { return std::abs(v - std::round(v)) <= 1e-3 ? std::round(v) : up ? std::ceil(v) : std::floor(v); };
+        w = outward(x + w, true), h = outward(y + h, true);
+        x = outward(x, false), y = outward(y, false);
+        w -= x, h -= y;
+    } else if (!boxed || onPixels) {
+        x = std::round(x), y = std::round(y), w = std::round(w), h = std::round(h);
+    }
     if (w < 1 || h < 1) return {};
     if (shift && tool == Tool::CustomShape) { // une forme personnalisée garde ses propres proportions
         return img::fitPath(ToolState::customShape(settings).path, x, y, w, h, true);

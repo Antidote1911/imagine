@@ -21622,6 +21622,14 @@ Use higher values to reduce the shakiness of brush strokes</translation>
         <translation>Automatically detect bulleted and numbered lists while typing</translation>
     </message>
     <message>
+        <source>Aligner les outils vectoriels et les transformations sur la grille de pixels</source>
+        <translation>Snap Vector Tools and Transforms to Pixel Grid</translation>
+    </message>
+    <message>
+        <source>Les points des plumes et du Trait, les formes tracées et la transformation d’une forme ou d’un tracé tombent sur des pixels entiers.</source>
+        <translation>Pen and Line points, drawn shapes and the transform of a shape or path land on whole pixels.</translation>
+    </message>
+    <message>
         <source>Activer les variantes de glyphes des calques de texte</source>
         <translation>Enable Type Layer Glyph Alternates</translation>
     </message>

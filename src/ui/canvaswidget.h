@@ -948,8 +948,11 @@ private:
     void appendLayerTargets(std::vector<QRectF>& targets, bool movingLayer) const;
     // Repères commentés : alignement des bords et du centre avec les calques visibles et le document
     void updateSmartGuides(QPointF delta);
-    void showAlignmentGuides(QRectF bounds, bool movingLayer, std::vector<QRectF> targets = {});
+    void showAlignmentGuides(QRectF bounds, bool movingLayer, std::vector<QRectF> targets = {}, bool point = false);
     void pathAlignmentGuides(const img::Path& path, bool editing);
+    void transformAlignmentGuides(Qt::KeyboardModifiers mods, QPointF grabbed); // les lignes où se pose la boîte, ou sa poignée
+    bool transformOnPixels() const; // une forme ou un tracé, que la préférence garde sur les pixels entiers
+    void setDraggedTransform(TransformState t); // la boîte que donne un glisser, sur la grille de pixels au besoin
     void paintSmartGuides(QPainter& p);
 public:
     static void drawSmartGuide(QPainter& p, QPointF a, QPointF b, QColor color, bool centred); // centred : carte graphique

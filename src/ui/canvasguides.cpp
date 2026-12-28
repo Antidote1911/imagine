@@ -906,6 +906,51 @@ QPointF CanvasWidget::snapTransformHandle(QPointF at, QPointF fixed, QPointF pat
     return to;
 }
 
+// Une boîte droite d'au moins un pixel de côté tombe sur des pixels entiers ; tournée d'autre chose que d'un quart de tour,
+// inclinée ou tordue, elle reste où on l'a mise (PhotoCraft #5751, on_pixel_grid)
+static void onPixelGrid(TransformState& t)
+{
+    std::array<QPointF, 4> q;
+    const std::array<QPointF, 4> corners{t.box.topLeft(), t.box.topRight(), t.box.bottomRight(), t.box.bottomLeft()};
+    std::ranges::transform(corners, q.begin(), [&](QPointF p) { return t.map(p); });
+    std::array<QPointF, 4> r;
+    std::ranges::transform(q, r.begin(), [](QPointF p) { return QPointF(std::round(p.x()), std::round(p.y())); });
+    const auto near = [](double a, double b) { return std::abs(a - b) < 1e-6; };
+    const auto along = [](QPointF p) { return std::abs(p.x()) + std::abs(p.y()); }; // la longueur d'un bord droit
+    const bool flat = near(q[0].y(), q[1].y()) && near(q[2].y(), q[3].y()) && near(q[0].x(), q[3].x()) && near(q[1].x(), q[2].x());
+    const bool turned = near(q[0].x(), q[1].x()) && near(q[2].x(), q[3].x()) && near(q[0].y(), q[3].y()) && near(q[1].y(), q[2].y());
+    const double w = along(r[1] - r[0]), h = along(r[3] - r[0]);
+    if ((!flat && !turned) || w < 1 || h < 1 || t.box.isEmpty()) return;
+    if (t.quad) {
+        t.quad = r;
+        return;
+    }
+    t.scaleX = std::copysign(w / t.box.width(), t.scaleX);
+    t.scaleY = std::copysign(h / t.box.height(), t.scaleY);
+    const QPointF by = r[0] - t.map(corners[0]);
+    t.x += by.x();
+    t.y += by.y();
+}
+
+bool CanvasWidget::transformOnPixels() const
+{
+    const TransformState& t = tools_->transform;
+    if (!extras_.prefs.vectorsOnPixels || t.warp || t.contentAware || t.puppet || t.perspective || frameTransform_ || session_->transformingSelection() ||
+        session_->transformingOutline() || session_->transformingSymmetry() || session_->maskTransformTarget() || session_->alphaTarget() >= 0 || session_->inQuickMask())
+        return false;
+    if (session_->transformingPath()) return true;
+    const std::vector<int> moved = session_->doc().selectedLayers();
+    return !moved.empty() && std::ranges::all_of(moved, [&](int i) { return session_->doc().layer(i).shape; });
+}
+
+void CanvasWidget::setDraggedTransform(TransformState t)
+{
+    if (transformOnPixels()) onPixelGrid(t);
+    tools_->transform = std::move(t);
+    update();
+    emit transformChanged();
+}
+
 // Barre d'espace pendant le tracé d'un cadre : il suit le pointeur en entier, et ce sont ses bords et son centre qui
 // s'aimantent, pas le coin tenu (PhotoCraft #5748)
 bool CanvasWidget::moveDrawn(QPointF to, QPointF& start, QPointF& end, const std::function<QRectF()>& box)
@@ -1054,6 +1099,25 @@ void CanvasWidget::pathAlignmentGuides(const img::Path& path, bool editing)
     else smartGuides_.clear();
 }
 
+// Déplacée, la boîte montre toutes les lignes où elle se pose ; étirée, celles de la poignée tenue (craft-libs, TransformBox)
+void CanvasWidget::transformAlignmentGuides(Qt::KeyboardModifiers mods, QPointF grabbed)
+{
+    const bool layers = !session_->transformingPath() && !session_->transformingOutline();
+    const TransformState& t = tools_->transform;
+    const bool moved = transformPart_ == TransformMove, distort = transformMode_ == TransformMode::Distort;
+    if (!transformSnaps(mods) || transformPart_ == TransformRotate || distort || t.warp) {
+        if (!smartGuides_.empty()) update();
+        smartGuides_.clear();
+        return;
+    }
+    if (moved) {
+        QPolygonF quad;
+        for (const QPointF c : {t.box.topLeft(), t.box.topRight(), t.box.bottomRight(), t.box.bottomLeft()}) quad << t.map(c);
+        return showAlignmentGuides(quad.boundingRect(), layers, {});
+    }
+    showAlignmentGuides(QRectF(grabbed, QSizeF()), layers, {}, true);
+}
+
 void CanvasWidget::appendLayerTargets(std::vector<QRectF>& targets, bool movingLayer) const
 {
     const auto& doc = session_->doc();
@@ -1066,14 +1130,14 @@ void CanvasWidget::appendLayerTargets(std::vector<QRectF>& targets, bool movingL
     }
 }
 
-void CanvasWidget::showAlignmentGuides(QRectF m, bool movingLayer, std::vector<QRectF> targets)
+void CanvasWidget::showAlignmentGuides(QRectF m, bool movingLayer, std::vector<QRectF> targets, bool point)
 {
     // Repeindre aussi l’ancien trait hors de la zone de pixels modifiée.
     if (!smartGuides_.empty() || !smartGaps_.empty() || moveDuplicated_) update();
     smartGuides_.clear();
     smartGaps_.clear();
     boundsGuides_ = 0;
-    if (!extras_.smartGuides || (m.isNull() && drag_ != Drag::PathEdit)) return;
+    if (!extras_.smartGuides || (m.isNull() && !point && drag_ != Drag::PathEdit)) return;
     const img::Document& doc = session_->doc();
     appendLayerTargets(targets, movingLayer);
     if (showEqualGaps()) {

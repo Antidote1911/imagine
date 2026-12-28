@@ -18,6 +18,157 @@ class UiTest407ObjetsB : public UiTests {
     }
 
 private slots:
+    // La boîte déplacée, ou la poignée tirée, montre les lignes où elle se pose
+    void transformShowsAlignment()
+    {
+        MainWindow w;
+        QVERIFY(shown(w));
+        CanvasWidget* c = w.newDocument(400, 400, true);
+        Session* s = c->session();
+        const auto block = [&](QRect r) {
+            s->addLayer();
+            s->doc().activeLayer()->pixels.fillRect({r.x(), r.y(), r.width(), r.height()}, {255, 0, 0, 255});
+        };
+        block({250, 300, 60, 40});
+        block({100, 100, 100, 50});
+        s->notifyPixels(QRect(0, 0, 400, 400));
+        const double px = 3 / c->zoom();
+        const auto across = [&](double x) { return std::ranges::any_of(c->smartGuides(), [x](const QLineF& l) { return l.x1() == x && l.x2() == x; }); };
+        QVERIFY(c->beginTransform());
+        send(c, QEvent::MouseButtonPress, {130, 120});
+        send(c, QEvent::MouseMove, {180 - px, 120}); // le bord droit à 250
+        QVERIFY(across(250));
+        send(c, QEvent::MouseMove, {180 - px, 120}, Qt::ControlModifier);
+        QVERIFY(c->smartGuides().empty());
+        send(c, QEvent::MouseMove, {180 - px, 120});
+        QVERIFY(across(250));
+        send(c, QEvent::MouseButtonRelease, {180 - px, 120});
+        QVERIFY(c->smartGuides().empty());
+        c->cancelTransform();
+        // Une poignée : sa ligne, pas celles du reste de la boîte
+        QVERIFY(c->beginTransform());
+        w.tools().transform.link = false;
+        send(c, QEvent::MouseButtonPress, {200, 150});
+        send(c, QEvent::MouseMove, {250 + px, 170});
+        QVERIFY(across(250));
+        QVERIFY(std::ranges::all_of(c->smartGuides(), [](const QLineF& l) { return l.x1() == 250 && l.x2() == 250; }));
+        send(c, QEvent::MouseButtonRelease, {250 + px, 170});
+        c->cancelTransform();
+        // Repères commentés masqués : aucune
+        auto extras = c->extras();
+        extras.smartGuides = false;
+        c->setExtras(extras);
+        QVERIFY(c->beginTransform());
+        send(c, QEvent::MouseButtonPress, {130, 120});
+        send(c, QEvent::MouseMove, {180 - px, 120});
+        QVERIFY(c->smartGuides().empty());
+        send(c, QEvent::MouseButtonRelease, {180 - px, 120});
+        c->cancelTransform();
+    }
+
+    // Outils › Aligner les outils vectoriels et les transformations sur la grille de pixels (PhotoCraft #5751, #19006)
+    void vectorsOnPixelGrid()
+    {
+        MainWindow w;
+        QVERIFY(shown(w));
+        CanvasWidget* c = w.newDocument(600, 400, true);
+        Session* s = c->session();
+        c->zoomTo(1.7, QPointF());
+        const auto prefer = [&](bool on) {
+            auto extras = c->extras();
+            extras.snap = false;
+            extras.prefs.vectorsOnPixels = on;
+            c->setExtras(extras);
+        };
+        const auto drag = [&](QPointF from, QPointF to, Qt::KeyboardModifiers mods = Qt::NoModifier) {
+            send(c, QEvent::MouseButtonPress, from);
+            send(c, QEvent::MouseMove, to, mods);
+            send(c, QEvent::MouseButtonRelease, to, mods);
+        };
+        const auto shape = [&] {
+            const auto b = s->doc().activeLayer()->vmask->path.curveBounds().value_or(std::array<double, 4>{});
+            return QRectF(QPointF(b[0], b[1]), QPointF(b[2], b[3]));
+        };
+        const auto near = [](QRectF a, QRectF b) { return std::abs(a.left() - b.left()) + std::abs(a.top() - b.top()) + std::abs(a.right() - b.right()) + std::abs(a.bottom() - b.bottom()) < 0.05; };
+        const QPointF from(173.833, 66.5), to(224.167, 88.833);
+        prefer(true);
+        w.tools().shape.newLayer = true;
+        for (const Tool tool : {Tool::Rectangle, Tool::EllipseShape}) {
+            w.setTool(tool);
+            drag(from, to);
+            QCOMPARE(shape(), QRectF(173, 66, 52, 23)); // vers l'extérieur
+            s->undo(); // sinon le cadre de la forme prend l'appui suivant
+        }
+        w.setTool(Tool::Rectangle);
+        drag({100, 120}, {150, 130.5});
+        QCOMPARE(shape(), QRectF(100, 120, 50, 11));
+        s->undo();
+        drag({100.4, 120.4}, {150.6, 180}, Qt::ShiftModifier); // un carré le reste
+        QCOMPARE(shape().size(), QSizeF(50, 50));
+        prefer(false);
+        drag(from, to);
+        QVERIFY2(near(shape(), QRectF(from, to)), qPrintable(QStringLiteral("%1 %2").arg(shape().left()).arg(shape().right())));
+        // Le Trait et la Plume : le pixel le plus proche
+        prefer(true);
+        w.setTool(Tool::Line);
+        std::optional<img::LiveShape> line;
+        drag({110.6, 120.4}, {200.4, 180.6});
+        line = s->doc().activeLayer()->vmask->live;
+        QVERIFY(line && line->kind == img::LiveShape::Kind::Line);
+        for (const double v : {line->from[0], line->from[1], line->to[0], line->to[1]}) QCOMPARE(v, std::round(v));
+        w.setTool(Tool::Pen);
+        w.tools().penShape = false;
+        s->addLayer();
+        s->setActivePath(-1);
+        for (const bool on : {true, false}) {
+            prefer(on);
+            const QPointF to(on ? 110.6 : 310.6, 220.4); // loin du premier, que la Plume supprimerait
+            send(c, QEvent::MouseButtonPress, to);
+            send(c, QEvent::MouseButtonRelease, to);
+            const auto& paths = s->doc().paths;
+            QVERIFY2(!paths.empty() && !paths.back().path.subpaths.empty(), qPrintable(QStringLiteral("%1 %2 %3").arg(on).arg(paths.size()).arg(c->penSubpath())));
+            const img::PathPoint at = paths.back().path.subpaths.back().knots.back().anchor;
+            QCOMPARE(at.x == std::round(to.x()) && at.y == 220, on);
+            QTest::keyClick(c, Qt::Key_Escape);
+        }
+        // La transformation d'une forme ; celle de pixels suit le pointeur
+        prefer(true);
+        w.setTool(Tool::Rectangle);
+        drag({40, 31}, {180, 131});
+        s->setActivePath(-1);
+        w.setTool(Tool::Move);
+        const auto box = [&] {
+            const TransformState& t = w.tools().transform;
+            return QRectF(t.map(t.box.topLeft()), t.map(t.box.bottomRight()));
+        };
+        const auto whole = [&] {
+            const QRectF b = box();
+            return std::ranges::all_of(std::array{b.left(), b.top(), b.right(), b.bottom()}, [](double v) { return std::abs(v - std::round(v)) < 1e-6; });
+        };
+        for (const bool on : {true, false}) {
+            prefer(on);
+            QVERIFY(c->beginTransform());
+            w.tools().transform.link = true;
+            const QRectF start = box();
+            drag(start.bottomRight(), start.bottomRight() + QPointF(-33.3, -20.2));
+            QVERIFY(box() != start);
+            QCOMPARE(whole(), on);
+            const QRectF now = box();
+            drag(now.center(), now.center() + QPointF(20.6, 10.4));
+            QCOMPARE(whole(), on);
+            c->cancelTransform();
+        }
+        s->addLayer();
+        s->doc().activeLayer()->pixels.fillRect({50, 50, 100, 60}, {255, 0, 0, 255});
+        s->notifyPixels(QRect(0, 0, 600, 400));
+        prefer(true);
+        QVERIFY(c->beginTransform());
+        drag({100, 80}, {120.6, 90.4});
+        QVERIFY(!whole());
+        c->cancelTransform();
+        QVERIFY(Preferences().vectorsOnPixels);
+    }
+
     // Un pourcentage tapé le reste, et chaque plan de travail prend la part de sa propre taille
     void guidePercentPerBoard()
     {

@@ -493,6 +493,7 @@ Preferences Preferences::load()
     p.textEscCommits = s.value(QStringLiteral("prefs/textEscCommits"), p.textEscCommits).toBool();
     p.textPlaceholder = s.value(QStringLiteral("prefs/textPlaceholder"), p.textPlaceholder).toBool();
     p.textAutoLists = s.value(QStringLiteral("prefs/textAutoLists"), p.textAutoLists).toBool();
+    p.vectorsOnPixels = s.value(QStringLiteral("prefs/vectorsOnPixels"), p.vectorsOnPixels).toBool();
     p.textSpelling = s.value(QStringLiteral("prefs/textSpelling"), p.textSpelling).toBool();
     p.textAlternates = s.value(QStringLiteral("prefs/textAlternates"), p.textAlternates).toBool();
     return p;
@@ -640,6 +641,7 @@ void Preferences::save() const
     s.setValue(QStringLiteral("prefs/textEscCommits"), textEscCommits);
     s.setValue(QStringLiteral("prefs/textPlaceholder"), textPlaceholder);
     s.setValue(QStringLiteral("prefs/textAutoLists"), textAutoLists);
+    s.setValue(QStringLiteral("prefs/vectorsOnPixels"), vectorsOnPixels);
     s.setValue(QStringLiteral("prefs/textSpelling"), textSpelling);
     s.setValue(QStringLiteral("prefs/textAlternates"), textAlternates);
 }
@@ -1069,6 +1071,11 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     eraserTip->setObjectName(QStringLiteral("eraserTipFromBrush"));
     eraserTip->setToolTip(QCoreApplication::translate("Preferences", "Avec une tablette, le bout gomme du stylet efface avec la pointe de l’outil de peinture actif."));
     tools->addWidget(eraserTip);
+    auto* onPixels = check(QCoreApplication::translate("Preferences", "Aligner les outils vectoriels et les transformations sur la grille de pixels"), prefs.vectorsOnPixels);
+    onPixels->setObjectName(QStringLiteral("vectorsOnPixels"));
+    onPixels->setToolTip(QCoreApplication::translate("Preferences", "Les points des plumes et du Trait, les formes tracées et la transformation d’une forme ou d’un tracé tombent sur des pixels entiers."));
+    tools->addWidget(onPixels);
+    QObject::connect(onPixels, &QCheckBox::toggled, &dlg, [&prefs](bool on) { prefs.vectorsOnPixels = on; });
     auto* reference = check(QCoreApplication::translate("Preferences", "Afficher le point de référence lors de l’utilisation de la commande Transformation"), prefs.showReferencePoint);
     reference->setObjectName(QStringLiteral("showReferencePoint"));
     tools->addWidget(reference);
