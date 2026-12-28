@@ -46,6 +46,7 @@ public:
     QIcon thumbnail(int index, int width, int height) const;
     // Nom proposé : celui du document enregistré (« Nom 2 »… s'il est pris), sinon « Forme échantillon 1 »…
     QString nextName(const QString& document = {}) const;
+    void countSampled() { ++sampled_; } // une forme vient de garder « Forme échantillon N »
     // Forme numéro index, dans l'ordre de la liste
     const img::BrushPreset* at(int index) const;
     int count() const;
@@ -91,6 +92,7 @@ private:
     void readSettings();
     void save() const;
     std::vector<Entry> all_;
+    int sampled_ = 0; // le dernier N, sans qu'il soit enregistré
 };
 
 // Remplit une liste (panneau Formes, sélecteur de la barre d'options) : groupes intégrés, puis formes de

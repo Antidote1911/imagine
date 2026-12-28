@@ -694,6 +694,23 @@ bool autoNest(Document& doc, const std::vector<int>& moved)
     return true;
 }
 
+int nestFilled(Document& doc, int at, const Rect& filled)
+{
+    const Layer& l = doc.layer(at);
+    if (l.depth > 0 || l.clipped || l.group) return at;
+    int board = doc.layerCount() - 1;
+    while (board >= 0 && !(doc.layer(board).artboard && !doc.layer(board).artboard->rect.intersected(filled).empty())) --board;
+    if (board < 0 || (doc.layer(board).locks & (LockAutoNest | LockAll))) return at;
+    std::vector<Layer> layers = doc.layers();
+    Layer moved = std::move(layers[static_cast<size_t>(at)]);
+    moved.depth = layers[static_cast<size_t>(board)].depth + 1;
+    layers.erase(layers.begin() + at);
+    const int to = at < board ? board - 1 : board; // sous la ligne du plan
+    layers.insert(layers.begin() + to, std::move(moved));
+    doc.restore(std::move(layers), to, doc.selection());
+    return to;
+}
+
 int settleContent(Document& doc, int at)
 {
     const int from = artboardOf(doc, at);

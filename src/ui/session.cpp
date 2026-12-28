@@ -2658,6 +2658,8 @@ void Session::newLayer(const QString& name, int color, img::BlendMode mode, int 
     // Le nom proposé par la boîte consomme son numéro, comme un nouveau calque ordinaire
     if (name.isEmpty() || name == nextLayerName()) ++layerCounter_;
     anchorNewLayer();
+    const img::Layer* anchor = doc_.activeLayer();
+    const bool loose = anchor && anchor->depth == 0 && !anchor->group && !anchor->background;
     const int at = doc_.addLayer(name.isEmpty() ? tr("Calque %1").arg(layerCounter_).toStdString() : name.toStdString());
     img::Layer& l = doc_.layer(at);
     l.color = static_cast<uint8_t>(color);
@@ -2665,6 +2667,7 @@ void Session::newLayer(const QString& name, int color, img::BlendMode mode, int 
     l.opacity = static_cast<uint8_t>(std::lround(std::clamp(opacity, 0, 100) * 2.55));
     if (clip && at > 0) l.clipped = true;
     if (neutral) img::fillColor(l, doc_.bounds(), *neutral, img::Mask(), {});
+    if (neutral && loose) img::nestFilled(doc_, at, doc_.bounds());
     emit layersChanged();
     if (neutral) emit pixelsChanged(docRect());
     commit(tr("Nouveau calque"));
@@ -2895,7 +2898,7 @@ void Session::endFade(bool keep)
 
 bool Session::duplicateForMove()
 {
-    if (!duplicateRefusal().isEmpty() || !doc_.duplicateSelected(copySuffix())) return false;
+    if (!duplicateRefusal().isEmpty() || !doc_.duplicateSelected(copySuffix(), true)) return false;
     emit layersChanged();
     emit pixelsChanged(docRect());
     return true;

@@ -3127,7 +3127,8 @@ void OptionsBar::syncCrop()
         model->item(1)->setEnabled(cropRefusal_.isEmpty());
         model->item(1)->setToolTip(cropRefusal_);
     }
-    cropFill_->setCurrentIndex(c.contentAware && cropRefusal_.isEmpty() ? 1 : 0);
+    if (!cropRefusal_.isEmpty()) tools_->crop.contentAware = false; // il ne revient pas avec un calque qui le permet (PhotoCraft #17687)
+    cropFill_->setCurrentIndex(c.contentAware ? 1 : 0);
     syncing_ = was;
 }
 

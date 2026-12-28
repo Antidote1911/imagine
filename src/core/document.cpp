@@ -219,10 +219,21 @@ bool Document::insertLayers(std::vector<Layer> copies, int into)
     return true;
 }
 
-bool Document::duplicateSelected(const std::string& copy)
+bool Document::duplicateSelected(const std::string& copy, bool withLinks)
 {
-    const std::vector<int> blocks = selectedBlocks();
+    std::vector<int> blocks = selectedBlocks();
     if (blocks.empty()) return false;
+    if (withLinks) { // les calques liés aussi ; les copies ne sont liées qu'entre elles (PhotoCraft #18137)
+        std::vector<uint32_t> links;
+        for (const int i : blocks)
+            if (const uint32_t link = layer(i).link) links.push_back(link);
+        for (int i = 0; i < layerCount(); ++i) {
+            if (!layer(i).link || std::ranges::find(links, layer(i).link) == links.end()) continue;
+            const bool apart = std::ranges::none_of(blocks, [&](int b) { return (i >= subtreeStart(b) && i <= b) || (b >= subtreeStart(i) && b <= i); });
+            if (apart) blocks.push_back(i);
+        }
+        std::ranges::sort(blocks);
+    }
     std::vector<Layer> copies;
     uint32_t link = 0; // un calque copié seul garde son lien
     for (const int i : blocks) {
@@ -233,7 +244,7 @@ bool Document::duplicateSelected(const std::string& copy)
         Layer& l = copies.back();
         l.name = copyName(l.name, copy);
         if (l.background) l.locks = 0;
-        if (blocks.size() == 1 && !l.group) link = l.link;
+        if (blocks.size() == 1 && !l.group && !withLinks) link = l.link;
     }
     const ActiveIndex active = active_;
     active_ = blocks.back();

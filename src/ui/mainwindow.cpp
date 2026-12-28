@@ -1038,7 +1038,7 @@ void MainWindow::createBars()
     });
     // « \ » : le masque de fusion du calque actif en surimpression, ou l'image (Photoshop)
     key("\\", [this] {
-        if (Session* s = currentSession(); s && s->hasMask()) s->setMaskView(s->maskView() == 2 ? 0 : 2);
+        if (Session* s = currentSession(); s && s->hasMask()) s->setMaskView(s->maskView() ? 0 : 2); // du noir et blanc, l'image (PhotoCraft #19800)
     });
     // Barre d'espace enfoncée, F passe à la couleur suivante autour de l'image (Photoshop)
     const auto cycle = [this](int step) {
@@ -1149,6 +1149,35 @@ void MainWindow::createDocks()
     colorPanel_ = new ColorPanel(&tools_);
     auto* swatches = new SwatchesPanel(&tools_);
     layersPanel_ = new LayersPanel;
+    {
+        // Un appui dans le panneau valide d'abord le cadre de recadrage en attente ; il agit alors sur le document recadré. Un clic
+        // droit s'arrête là (PhotoCraft #17660)
+        class CropFirst final : public QObject {
+        public:
+            CropFirst(MainWindow* w, QWidget* panel) : QObject(w), w_(w), panel_(panel) { qApp->installEventFilter(this); }
+
+        protected:
+            bool eventFilter(QObject* o, QEvent* e) override
+            {
+                if (e->type() == QEvent::ContextMenu && std::exchange(noMenu_, false)) return true;
+                if (e->type() != QEvent::MouseButtonPress || !o->isWidgetType() || !panel_ || !panel_->isAncestorOf(static_cast<QWidget*>(o))) return false;
+                noMenu_ = false;
+                CanvasWidget* c = w_->currentCanvas();
+                if (!c || !c->cropPending() || w_->tools().crop.classic) return false;
+                const QPointer<QObject> still(o);
+                const bool right = static_cast<QMouseEvent*>(e)->button() == Qt::RightButton;
+                c->commitCrop();
+                noMenu_ = right;
+                return right || !still;
+            }
+
+        private:
+            MainWindow* w_;
+            QPointer<QWidget> panel_;
+            bool noMenu_ = false;
+        };
+        new CropFirst(this, layersPanel_);
+    }
     layersPanel_->setAdjustmentMenu(adjustmentLayerMenu());
     {
         // Bouton fx : Options de fusion, puis les effets, comme le menu Calque › Style de calque

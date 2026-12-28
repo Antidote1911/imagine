@@ -2167,6 +2167,10 @@ est terminée. Les écarts qui restent sont en section 7.
       (#17601, #17679) ; L et H d'un trait, 1 px au moins (#19759). Essai `deleteKeyFillsBackground`.
 - [x] Série 397 : un motif du panneau Motifs se glisse sur l'image et va au calque sous le pointeur (#31572 ; le dépôt ne s'enregistre pas
       encore dans une action) ; couche « Monochrome » ou « Bichromie » selon les encres (#30456). Essai `patternDropTargets`.
+- [x] Série 398 : Alt + glisser copie aussi les calques liés (#18137) ; un nouveau calque de couleur neutre entre dans le plan qu'il couvre
+      (#19649) ; la touche « \ » rend l'image depuis le masque en noir et blanc (#19800) ; un appui dans le panneau Calques valide le
+      recadrage en attente (#17660) ; son remplissage revient au choix par défaut (#17687) ; numéro des formes échantillon (#18228).
+      Essai `linkedCopyNeutralBoardAndCropFirst`.
 - [ ] Rangées « Aperçu du recadrage » du panneau Calques et titre de l'onglet pendant un recadrage (#17661, #17662).
 - [x] Retrait des lignes suivantes d'une liste à puces ou numérotée dans un cadre (PhotoCraft #31460), série 378, essai `listHangingIndent`.
 - [x] Alertes du Crayon (#32950), coin de l'image gardé par le format des pixels (#32407), Conversion de point sur une forme verrouillée

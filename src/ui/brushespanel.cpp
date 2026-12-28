@@ -911,12 +911,8 @@ QString BrushLibrary::nextName(const QString& document) const
         for (int n = 2; taken(name); ++n) name = QStringLiteral("%1 %2").arg(document, QString::number(n));
         return name;
     }
-    for (int n = 1;; ++n) {
-        const QString name = tr("Forme échantillon %1").arg(n);
-        bool used = false;
-        for (int i = 0; i < count(); ++i) used = used || QString::fromStdString(at(i)->name) == name;
-        if (!used) return name;
-    }
+    // Compté depuis l'ouverture d'Imagine, quels que soient les noms de la bibliothèque (PhotoCraft #18228)
+    return tr("Forme échantillon %1").arg(sampled_ + 1);
 }
 
 int BrushLibrary::count() const { return static_cast<int>(all_.size()); }

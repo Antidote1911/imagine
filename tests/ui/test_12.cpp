@@ -11673,6 +11673,77 @@ private slots:
         QCOMPARE(c->session()->doc().layerCount(), 2);
         QVERIFY(c->session()->doc().layer(1).fill && !c->session()->doc().layer(1).clipped); // au-dessus de l'arrière-plan
     }
+
+    // Série 398 : copie des calques liés (#18137), calque neutre dans un plan (#19649), « \\ » depuis le noir et blanc (#19800), appui dans
+    // le panneau Calques pendant un recadrage (#17660), numéro des formes (#18228)
+    void linkedCopyNeutralBoardAndCropFirst()
+    {
+        MainWindow w;
+        w.resize(1300, 850);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* c = w.newDocument(100, 100, true);
+        Session* s = c->session();
+        for (int i = 0; i < 3; ++i) {
+            s->addLayer();
+            s->doc().layer(s->doc().active()).pixels.fillRect({10 * i, 0, 10, 10}, {200, 0, 0, 255});
+        }
+        s->setLayerSelection({1, 2}, 2);
+        w.command(QStringLiteral("layer.linkLayers"))->trigger();
+        s->setLayerSelection({2}, 2);
+        QVERIFY(s->duplicateForMove());
+        QCOMPARE(s->doc().layerCount(), 6);
+        const auto copies = s->doc().selectedLayers();
+        QCOMPARE(copies.size(), size_t(2));
+        const uint32_t link = s->doc().layer(copies[0]).link;
+        QVERIFY(link && link == s->doc().layer(copies[1]).link && link != s->doc().layer(1).link && s->doc().layer(1).link == s->doc().layer(2).link);
+
+        // Le masque en noir et blanc : la touche rend l'image
+        s->deselect();
+        s->setActiveLayer(1);
+        QVERIFY(s->addMask(Session::MaskKind::RevealAll));
+        QVERIFY(s->hasMask());
+        s->setMaskView(1);
+        for (QShortcut* k : w.findChildren<QShortcut*>())
+            if (k->key() == QKeySequence(QStringLiteral("\\"))) emit k->activated();
+        QCOMPARE(s->maskView(), 0);
+
+        // Un appui dans le panneau Calques valide le recadrage
+        w.setTool(Tool::Crop);
+        QTest::mousePress(c, Qt::LeftButton, {}, c->fromDoc({100, 100}).toPoint());
+        QTest::mouseMove(c, c->fromDoc({80, 80}).toPoint());
+        QTest::mouseMove(c, c->fromDoc({50, 50}).toPoint());
+        QTest::mouseRelease(c, Qt::LeftButton, {}, c->fromDoc({50, 50}).toPoint());
+        QVERIFY(c->cropPending());
+        auto* list = w.panel(QStringLiteral("layers"))->findChild<QListWidget*>();
+        QVERIFY(list);
+        QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, QPoint(list->viewport()->width() / 2, 10));
+        QVERIFY(!c->cropPending());
+        QVERIFY(s->docRect().width() < 90);
+
+        auto& brushes = BrushLibrary::instance();
+        const QString before = brushes.nextName();
+        QCOMPARE(brushes.nextName(), before);
+        brushes.countSampled();
+        QVERIFY(brushes.nextName() != before);
+
+        // Plan de travail : le calque neutre y entre
+        img::Document d(100, 100);
+        d.addLayer("Fond");
+        img::Layer board;
+        board.group = true;
+        board.name = "Plan";
+        board.artboard.emplace();
+        board.artboard->rect = {0, 0, 40, 40};
+        std::vector<img::Layer> layers = d.layers();
+        layers.push_back(board);
+        layers.push_back(layers.front());
+        layers.back().name = "Libre";
+        d.restore(std::move(layers), 2, {});
+        const int nested = img::nestFilled(d, 2, d.bounds());
+        QCOMPARE(nested, 1);
+        QVERIFY(d.validTree() && d.layer(1).name == "Libre" && d.layer(1).depth == 1 && d.parentOf(1) == 2);
+    }
 };
 
 static const UiTestsIn<UiTest12> registered;
