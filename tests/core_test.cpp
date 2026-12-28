@@ -27009,6 +27009,45 @@ static void testActionsModel()
     CHECK(batchFileName({P{BatchName::Text, "a:b?"}}, "x", "", 1, date, {false, true, false}) == "a_b?");
 }
 
+// Les métadonnées gardées par Enregistrer les images (Camera Raw)
+static void testKeptMetadata()
+{
+    const std::string xmp = "<x:xmpmeta xmlns:x=\"adobe:ns:meta/\"><rdf:RDF><rdf:Description rdf:about=\"\" crs:Exposure2012=\"+1\" photoshop:City=\"Brest\" tiff:Model='M'>"
+                            "<dc:rights><rdf:Alt><rdf:li xml:lang=\"x-default\">Droits</rdf:li></rdf:Alt></dc:rights><dc:creator><rdf:Seq><rdf:li>Moi</rdf:li></rdf:Seq></dc:creator>"
+                            "<exif:GPSLatitude>48,0N</exif:GPSLatitude><exif:FNumber>4/1</exif:FNumber><crs:ToneCurve/></rdf:Description></rdf:RDF></x:xmpmeta>";
+    const auto with = [&](KeptMetadata kept, bool noPlace) {
+        Document d;
+        d.xmp = xmp;
+        d.info.copyright = "Droits", d.info.author = "Moi", d.info.title = "Titre";
+        ExifFields f;
+        f.main = {{271, 2, 2, {'A', 0}}, {315, 2, 4, {'M', 'o', 'i', 0}}, {33432, 2, 2, {'D', 0}}};
+        f.photo = {{33437, 5, 1, {4, 0, 0, 0, 1, 0, 0, 0}}, {36867, 2, 20, std::vector<uint8_t>(20, '0')}};
+        f.gps = {{1, 2, 2, {'N', 0}}};
+        d.exif = std::make_shared<const std::vector<uint8_t>>(exifBlock(f));
+        keepMetadata(d, kept, noPlace);
+        return d;
+    };
+    const auto has = [](const Document& d, const char* word) { return d.xmp.find(word) != std::string::npos; };
+    const auto tag = [](const Document& d, uint16_t t) {
+        if (!d.exif) return false;
+        const auto f = exifFields(*d.exif);
+        for (const auto* list : {&f.main, &f.photo, &f.gps})
+            for (const ExifField& e : *list)
+                if (e.tag == t) return true;
+        return false;
+    };
+    using K = KeptMetadata;
+    const Document all = with(K::All, false), right = with(K::Copyright, false), contact = with(K::CopyrightAndContact, false), develop = with(K::AllButDevelop, false),
+                   camera = with(K::AllButCameraAndDevelop, false), nowhere = with(K::All, true);
+    CHECK(all.xmp == xmp && tag(all, 271) && tag(all, 1));
+    CHECK(has(right, "Droits") && !has(right, "Moi") && !has(right, "Brest") && right.info.title.empty() && right.info.author.empty() && right.info.copyright == "Droits");
+    CHECK(tag(right, 33432) && !tag(right, 315) && !tag(right, 271) && !tag(right, 33437) && !tag(right, 1));
+    CHECK(has(contact, "Moi") && contact.info.author == "Moi" && tag(contact, 315) && !has(contact, "GPS"));
+    CHECK(!has(develop, "crs:") && has(develop, "Brest") && has(develop, "FNumber") && tag(develop, 33437) && tag(develop, 1));
+    CHECK(!has(camera, "crs:") && !has(camera, "FNumber") && !has(camera, "tiff:Model") && has(camera, "GPS") && !tag(camera, 271) && !tag(camera, 33437) && tag(camera, 36867) && tag(camera, 1));
+    CHECK(!has(nowhere, "Brest") && !has(nowhere, "GPS") && has(nowhere, "crs:") && !tag(nowhere, 1) && tag(nowhere, 271));
+}
+
 // Actions Photoshop (.atn) : lecture des versions 12 et 16, évènements traduits, étapes gardées à l'identique
 static void testActionsAtn()
 {
@@ -57308,6 +57347,7 @@ static void testTinyEllipses()
     X(testStyleTiles) \
     X(testActionsModel) \
     X(testActionsAtn) \
+    X(testKeptMetadata) \
     X(testSwatchAcb) \
     X(testSwatchAcoRoundTrip) \
     X(testSwatchAseGroups) \

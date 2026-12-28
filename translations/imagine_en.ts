@@ -44140,6 +44140,66 @@ Data points must be set before measurements can be recorded.</translation>
         <source>Annuler</source>
         <translation>Cancel</translation>
     </message>
+    <message>
+        <source>Paramètre prédéfini</source>
+        <translation>Preset</translation>
+    </message>
+    <message>
+        <source>Enregistrer le paramètre prédéfini…</source>
+        <translation>Save Preset…</translation>
+    </message>
+    <message>
+        <source>Enregistrer le paramètre prédéfini</source>
+        <translation>Save Preset</translation>
+    </message>
+    <message>
+        <source>Supprimer</source>
+        <translation>Delete</translation>
+    </message>
+    <message>
+        <source>Métadonnées</source>
+        <translation>Metadata</translation>
+    </message>
+    <message>
+        <source>Copyright uniquement</source>
+        <translation>Copyright Only</translation>
+    </message>
+    <message>
+        <source>Copyright et coordonnées uniquement</source>
+        <translation>Copyright &amp; Contact Info Only</translation>
+    </message>
+    <message>
+        <source>Tout sauf les paramètres de développement</source>
+        <translation>All Except Develop Settings</translation>
+    </message>
+    <message>
+        <source>Tout sauf l&apos;appareil photo et le développement</source>
+        <translation>All Except Camera &amp; Develop</translation>
+    </message>
+    <message>
+        <source>Tout</source>
+        <translation>All</translation>
+    </message>
+    <message>
+        <source>Supprimer les informations de lieu</source>
+        <translation>Remove Location Info</translation>
+    </message>
+    <message>
+        <source>Personnalisé</source>
+        <translation>Custom</translation>
+    </message>
+    <message>
+        <source>Enregistrer au format JPEG</source>
+        <translation>Save as JPEG</translation>
+    </message>
+    <message>
+        <source>Nom :</source>
+        <translation>Name:</translation>
+    </message>
+    <message>
+        <source>Remplacer le paramètre prédéfini « %1 » ?</source>
+        <translation>Replace the preset “%1”?</translation>
+    </message>
 </context>
 <context>
     <name>RawSeriesDialog</name>
@@ -44350,6 +44410,90 @@ Data points must be set before measurements can be recorded.</translation>
     <message>
         <source>Camera Raw</source>
         <translation>Camera Raw</translation>
+    </message>
+    <message>
+        <source>%1 : tous</source>
+        <translation>%1: All</translation>
+    </message>
+    <message>
+        <source>Appareil photo</source>
+        <translation>Camera</translation>
+    </message>
+    <message>
+        <source>Au moins</source>
+        <translation>At Least</translation>
+    </message>
+    <message>
+        <source>Au plus</source>
+        <translation>At Most</translation>
+    </message>
+    <message>
+        <source>Exactement</source>
+        <translation>Exactly</translation>
+    </message>
+    <message>
+        <source>Date</source>
+        <translation>Date</translation>
+    </message>
+    <message>
+        <source>Étoiles</source>
+        <translation>Stars</translation>
+    </message>
+    <message>
+        <source>Focale</source>
+        <translation>Focal Length</translation>
+    </message>
+    <message>
+        <source>Grille</source>
+        <translation>Grid</translation>
+    </message>
+    <message>
+        <source>ISO</source>
+        <translation>ISO</translation>
+    </message>
+    <message>
+        <source>Objectif</source>
+        <translation>Lens</translation>
+    </message>
+    <message>
+        <source>Ouverture</source>
+        <translation>Aperture</translation>
+    </message>
+    <message>
+        <source>Proportions</source>
+        <translation>Aspect Ratio</translation>
+    </message>
+    <message>
+        <source>Rejetées</source>
+        <translation>Rejected</translation>
+    </message>
+    <message>
+        <source>Sans étiquette</source>
+        <translation>No Label</translation>
+    </message>
+    <message>
+        <source>Taille des vignettes</source>
+        <translation>Thumbnail Size</translation>
+    </message>
+    <message>
+        <source>Toutes les notes</source>
+        <translation>Any Rating</translation>
+    </message>
+    <message>
+        <source>Type</source>
+        <translation>Type</translation>
+    </message>
+    <message>
+        <source>Vitesse d&apos;obturation</source>
+        <translation>Shutter Speed</translation>
+    </message>
+    <message>
+        <source>Vue en grille</source>
+        <translation>Grid View</translation>
+    </message>
+    <message>
+        <source>Vue en grille (G)</source>
+        <translation>Grid View (G)</translation>
     </message>
 </context>
 </TS>

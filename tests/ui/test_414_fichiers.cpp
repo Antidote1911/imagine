@@ -364,10 +364,11 @@ private slots:
             change(dlg, [](auto& p) { p.whites = 5; });
             dlg.rate(4);
             dlg.setLabel(2);
-            dlg.sortBy(5, true);
-            dlg.filterBy(3, -1);
+            dlg.sortBy(rawio::Sort::Rating, true);
+            dlg.filterBy({.stars = 3});
             QCOMPARE(dlg.findChild<QListWidget*>("rawFilmstrip")->item(1)->isHidden(), true);
-            dlg.filterBy(0, -1);
+            dlg.filterBy({});
+            dlg.sortBy(rawio::Sort::Added, false);
             if (!captures.isEmpty()) {
                 dlg.resize(1280, 800);
                 dlg.show();
