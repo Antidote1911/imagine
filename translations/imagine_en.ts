@@ -32466,6 +32466,10 @@ Use higher values to reduce the shakiness of brush strokes</translation>
         <source>Modifier le style de paragraphe nommé</source>
         <translation>Modify Named Paragraph Style</translation>
     </message>
+    <message>
+        <source>Renommer le style</source>
+        <translation>Rename Style</translation>
+    </message>
 </context>
 <context>
     <name>ToolBox</name>

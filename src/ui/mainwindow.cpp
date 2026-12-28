@@ -1707,7 +1707,16 @@ void MainWindow::createDocks()
     // Glyphes : panneau flottant, fermé par défaut
     glyphsPanel_ = new GlyphsPanel;
     connect(glyphsPanel_, &GlyphsPanel::refused, this, [this](const QString& message) { statusBar()->showMessage(message, 8000); });
-    connect(glyphsPanel_, &GlyphsPanel::glyphChosen, this, [this](const QString& ch, const GlyphSource& source) {
+    connect(glyphsPanel_, &GlyphsPanel::faceChosen, this, [this](const QString& family, const QString& style) {
+        if (family.isEmpty()) tools_.setTextStyle(style);
+        else tools_.setTextFamily(family);
+        applyTextOptions(tr("Définir le style de caractère"));
+    });
+    connect(glyphsPanel_, &GlyphsPanel::glyphChosen, this, [this](const QString& ch, const GlyphSource& chosen) {
+        GlyphSource source = chosen;
+        // À la place de plusieurs polices, un caractère prend la première
+        if (CanvasWidget* c = currentCanvas(); c && c->isEditingText() && !source.alternate && (tools_.textMixed.fields & (img::CharPatch::Family | img::CharPatch::FontStyle)))
+            source.family.clear();
         const auto change = [&source](const img::CharStyle& at) { return source.change(at); };
         // Dans le texte en cours de saisie (à la place de la sélection), sinon à la fin du calque de texte actif
         if (CanvasWidget* c = currentCanvas(); c && c->isEditingText()) c->insertGlyph(ch, change);
@@ -1784,6 +1793,12 @@ void MainWindow::createDocks()
                        [this] {
                            const CanvasWidget* c = currentCanvas();
                            return c && c->hasTextSelection();
+                       },
+                       [this] {
+                           const CanvasWidget* c = currentCanvas();
+                           if (!c || !c->hasTextSelection()) return false;
+                           const auto [a, b] = c->textSelection();
+                           return std::min(a, b) == 0 && std::max(a, b) == c->editedText().size();
                        }});
     ads::CDockWidget* charStylesDock = dock("characterStyles", tr("Styles de caractères"), characterStylesPanel_);
     dm_->addDockWidgetFloating(charStylesDock);

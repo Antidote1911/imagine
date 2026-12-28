@@ -46,14 +46,17 @@
 namespace {
 constexpr int kNameRole = Qt::UserRole + 1;
 
-// Des caractères aux mêmes réglages, quel que soit leur style de caractère, dans des paragraphes de même style
-bool oneLook(const img::TextContent& t)
+// Des caractères aux mêmes réglages, quel que soit leur style de caractère, dans des paragraphes de même style ; pour un
+// style de paragraphe (paragraph), dans des paragraphes aux mêmes réglages, quel que soit leur style
+bool oneLook(const img::TextContent& t, bool paragraph)
 {
-    const std::vector<img::ParaStyle> paras = t.paraStyles();
+    std::vector<img::ParaStyle> paras = t.paraStyles();
+    if (paragraph)
+        for (img::ParaStyle& p : paras) p.paraStyle.clear();
     std::vector<img::CharRun> runs = t.charRuns();
     for (img::CharRun& r : runs) r.style.charStyle.clear();
     return std::ranges::all_of(runs, [&](const img::CharRun& r) { return r.style == runs.front().style; }) &&
-           std::ranges::all_of(paras, [&](const img::ParaStyle& p) { return p.paraStyle == paras.front().paraStyle; });
+           std::ranges::all_of(paras, [&](const img::ParaStyle& p) { return paragraph ? p == paras.front() : p.paraStyle == paras.front().paraStyle; });
 }
 }
 
@@ -121,6 +124,7 @@ void TextStylesPanel::setSession(Session* session)
     if (session_ != session && pending_) closeOptions();
     if (session_) disconnect(session_, nullptr, this, nullptr);
     if (session_ != session) list_->clearSelection(); // plusieurs styles choisis le sont dans un seul document
+    if (session_ != session) delete rename_;          // le nom en cours de frappe ne va à aucun des deux
     session_ = session;
     if (session_) {
         connect(session_, &Session::layersChanged, this, &TextStylesPanel::refresh);
@@ -212,6 +216,7 @@ void TextStylesPanel::refresh()
             list_->item(k)->setSelected(std::ranges::count(several, list_->item(k)->data(kNameRole).toString().toStdString()) > 0);
     }
     overridden_ = overridden;
+    oneStyle_ = used.has_value();
     redefinable_ = session_ && !targets.empty() && used && (paragraph_ || !used->empty());
     updateButtons();
     showOptions();
@@ -302,7 +307,8 @@ void TextStylesPanel::createStyle()
     const std::vector<img::TextContent> targets = edited ? texts() : std::vector<img::TextContent>{};
     const std::optional<img::TextContent> from = targets.empty() ? std::nullopt : std::optional(targets.front());
     // Des caractères sélectionnés d'un même aspect prennent le nouveau style, sans changer (PhotoCraft #27573)
-    const bool apply = !paragraph_ && from && !atCaret() && editing_.apply && oneLook(*from);
+    // Un style de paragraphe : quand tout le texte est sélectionné (#31488)
+    const bool apply = from && !atCaret() && editing_.apply && (!paragraph_ || (editing_.whole && editing_.whole())) && oneLook(*from, paragraph_);
     const std::string name =
         img::nextTextStyleName(session_->doc().textStyles, paragraph_, (paragraph_ ? tr("Style de paragraphe") : tr("Style de caractère")).toStdString());
     const auto create = [&](img::Document& d) { return img::createTextStyle(d, paragraph_, name, from); };
@@ -312,6 +318,45 @@ void TextStylesPanel::createStyle()
         if (list_->item(k)->data(kNameRole).toString().toStdString() == name) list_->setCurrentRow(k, QItemSelectionModel::ClearAndSelect);
     delete_->setEnabled(true);
     if (paragraph_) editOptions(name); // un style de caractère n'ouvre pas sa boîte (PhotoCraft #28050)
+}
+
+void TextStylesPanel::renameSelected()
+{
+    const std::string was = selectedName();
+    if (!session_ || was.empty()) return;
+    delete rename_;
+    QListWidgetItem* item = list_->currentItem();
+    list_->scrollToItem(item);
+    rename_ = new QLineEdit(QString::fromStdString(was), list_->viewport()); // sans le « + » d'un remplacement
+    rename_->setObjectName(QStringLiteral("styleRename"));
+    rename_->setGeometry(list_->visualItemRect(item));
+    rename_->selectAll();
+    rename_->show();
+    rename_->setFocus();
+    auto* escape = new QShortcut(QKeySequence::Cancel, rename_, nullptr, nullptr, Qt::WidgetShortcut);
+    const auto close = [this, edit = rename_] {
+        if (!edit) return;
+        edit->blockSignals(true); // le retour du focus à la liste ne valide pas
+        edit->hide();
+        edit->deleteLater();
+        if (rename_ == edit) rename_ = nullptr;
+        list_->setFocus();
+    };
+    connect(escape, &QShortcut::activated, this, close);
+    // Entrée, ou un clic ailleurs. Vide ou inchangé : rien ; la liste seule change, pas d'étape
+    connect(rename_, &QLineEdit::editingFinished, this, [this, close, was, edit = rename_] {
+        const std::string name = edit->text().trimmed().toStdString();
+        close();
+        const img::TextStyle* found = session_ ? img::findTextStyle(session_->doc().textStyles, paragraph_, was) : nullptr;
+        if (!found || name.empty() || name == was) return;
+        if (img::findTextStyle(session_->doc().textStyles, paragraph_, name)) {
+            emit message(tr("Un autre style de caractère s'appelle déjà « %1 ».").arg(QString::fromStdString(name)));
+            return;
+        }
+        img::TextStyle style = *found;
+        style.name = name;
+        session_->editTextStyleList([&](img::Document& d) { return img::setTextStyle(d, paragraph_, was, style); });
+    });
 }
 
 void TextStylesPanel::deleteSelected()
@@ -911,6 +956,8 @@ void TextStylesPanel::fillMenu(QMenu& menu)
     menu.addSeparator();
     menu.addAction(tr("Dupliquer le style"), this, &TextStylesPanel::duplicateSelected)->setEnabled(picked);
     menu.addAction(tr("Supprimer le style"), this, &TextStylesPanel::deleteSelected)->setEnabled(delete_->isEnabled());
+    // Grisé quand le texte visé a plusieurs styles (PhotoCraft #27589)
+    if (!paragraph_) menu.addAction(tr("Renommer le style"), this, &TextStylesPanel::renameSelected)->setEnabled(picked && (texts().empty() || oneStyle_));
     // Un style de caractère : au menu, même sans remplacement ; jamais pendant une saisie (PhotoCraft #27586)
     menu.addAction(tr("Redéfinir le style"), this, &TextStylesPanel::redefine)->setEnabled(one && redefinable_ && (paragraph_ || !typing));
     menu.addAction(paragraph_ ? tr("Charger les styles de paragraphe…") : tr("Charger les styles de caractères…"), this, &TextStylesPanel::loadStyles)->setEnabled(session_ && one);

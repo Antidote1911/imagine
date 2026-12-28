@@ -1,6 +1,7 @@
 #include "glyphspanel.h"
 
 #include "icons.h"
+#include "textrender.h"
 
 #include <QComboBox>
 #include <QFontComboBox>
@@ -128,7 +129,9 @@ img::CharPatch GlyphSource::change(const img::CharStyle& at) const
     p.fields = img::CharPatch::Alternate;
     p.value.alternate = alternate;
     const QString was = QString::fromStdString(at.style);
-    if (!alternate || family.isEmpty() || (QString::fromStdString(at.family) == family && (was == style || (was.isEmpty() && normalStyle(style))))) return p;
+    const QString own = at.family.empty() ? defaultFontFamily() : QString::fromStdString(at.family);
+    if (family.isEmpty() || (own == family && (was == style || (was.isEmpty() && normalStyle(style))))) return p;
+    if (!alternate && !QFontDatabase::hasFamily(own)) return p; // police absente : le panneau n'a pas pu la montrer
     p.fields |= img::CharPatch::Family | img::CharPatch::FontStyle;
     p.value.family = family.toStdString();
     p.value.style = style.toStdString();
@@ -244,10 +247,21 @@ GlyphsPanel::GlyphsPanel(QWidget* parent) : QWidget(parent)
 
     recentList_ = QSettings().value(QStringLiteral("glyphs/recent")).toStringList();
     connect(family_, &QFontComboBox::currentFontChanged, this, [this] {
+        const QString kept = style_->currentText();
         fillStyles();
+        style_->setCurrentText(kept); // le style du même nom, si la famille l'a
         fill();
     });
-    connect(style_, &QComboBox::activated, this, [this] { fill(); });
+    // Un choix va aux calques de texte choisis, sinon à l'outil ; pendant la saisie, au panneau seul (PhotoCraft #30291)
+    const auto picked = [this](const QString& family, const QString& style) {
+        if (editing_) held_ = true;
+        else emit faceChosen(family, style);
+    };
+    connect(family_, &QFontComboBox::activated, this, [this, picked](int i) { picked(family_->itemText(i), {}); });
+    connect(style_, &QComboBox::activated, this, [this, picked] {
+        fill();
+        picked({}, style_->currentText());
+    });
     connect(category_, &QComboBox::currentIndexChanged, this, [this] { fill(); });
     const auto choose = [this](const QModelIndex& at) {
         if (!at.isValid()) return;
@@ -265,7 +279,9 @@ GlyphsPanel::GlyphsPanel(QWidget* parent) : QWidget(parent)
     connect(recent_, &QListWidget::itemDoubleClicked, this, [this](QListWidgetItem* item) {
         if (!item) return;
         const QStringList parts = item->data(Qt::UserRole).toString().split(QLatin1Char('\t'));
-        emit glyphChosen(parts[0], {readAlternate(parts.value(1)), parts.value(2), parts.value(3)});
+        const auto alternate = readAlternate(parts.value(1));
+        emit glyphChosen(parts[0], alternate ? GlyphSource{alternate, parts.value(2), parts.value(3)}
+                                             : GlyphSource{{}, family_->currentFont().family(), style_->currentText()});
     });
     fillStyles();
     resizeCells();
@@ -273,7 +289,7 @@ GlyphsPanel::GlyphsPanel(QWidget* parent) : QWidget(parent)
 
 void GlyphsPanel::setFontFamily(const QString& family, const QString& style)
 {
-    if (family.isEmpty()) return;
+    if (family.isEmpty() || held_) return;
     // Une seule lecture de la police, son style compris
     bool changed = false;
     if (family_->currentFont().family() != family) {
@@ -288,6 +304,12 @@ void GlyphsPanel::setFontFamily(const QString& family, const QString& style)
         changed = true;
     }
     if (changed) fill();
+}
+
+void GlyphsPanel::setEditing(bool on)
+{
+    editing_ = on;
+    if (!on) held_ = false;
 }
 
 void GlyphsPanel::setSelection(const QString& ch)

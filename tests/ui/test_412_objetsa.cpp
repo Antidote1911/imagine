@@ -547,6 +547,143 @@ private slots:
         QVERIFY(!s->doc().layer(b).text->warped());
     }
 
+    // Glyphes : la police choisie va aux calques de texte en une étape, sinon à l'outil ; pendant la saisie elle reste au panneau, et
+    // le glyphe inséré l'apporte (PhotoCraft #30288, #30291)
+    void glyphsFont412()
+    {
+        const QString other = QStringLiteral("DejaVu Sans"), first = defaultFontFamily();
+        if (!QFontDatabase::hasFamily(other) || other == first) QSKIP("Polices d'essai absentes");
+        const auto keep = qScopeGuard([was = QSettings().value(QStringLiteral("glyphs/recent"))] { QSettings().setValue(QStringLiteral("glyphs/recent"), was); });
+        MainWindow w;
+        CanvasWidget* c = open(w);
+        QVERIFY(c);
+        Session* s = c->session();
+        w.command(QStringLiteral("window.panel.glyphs"))->trigger();
+        GlyphsPanel* panel = w.glyphsPanel();
+        QVERIFY(panel && panel->isVisible());
+        const auto pick = [&](const QString& family) {
+            const int i = panel->family()->findText(family);
+            QVERIFY(i >= 0);
+            panel->family()->setCurrentIndex(i);
+            emit panel->family()->activated(i);
+        };
+        w.setTool(Tool::Type);
+        pick(other);
+        QCOMPARE(QString::fromStdString(w.tools().text.family), other);
+        pick(first);
+        const int layer = addText(s, content("ab"));
+        s->setActiveLayer(layer);
+        const auto text = [&] { return *s->doc().layer(layer).text; };
+        int states = s->history().count();
+        pick(other);
+        QCOMPARE(QString::fromStdString(text().family), other);
+        QCOMPARE(s->history().count(), states + 1);
+        QCOMPARE(label(s), QStringLiteral("Définir le style de caractère"));
+        QVERIFY(c->editTextLayer(layer));
+        c->setTextSelection(2, 2);
+        pick(first);
+        QCOMPARE(QString::fromStdString(text().family), other);
+        c->setTextSelection(1, 1); // le panneau garde le choix
+        QCOMPARE(panel->family()->currentFont().family(), first);
+        const QAbstractItemModel* model = panel->grid()->model();
+        for (int i = 0; i < model->rowCount(); ++i)
+            if (model->index(i, 0).data(Qt::UserRole) == QStringLiteral("z")) {
+                emit panel->grid()->doubleClicked(model->index(i, 0));
+                break;
+            }
+        QCOMPARE(c->editedText(), QStringLiteral("azb"));
+        QCOMPARE(QString::fromStdString(text().styleAt(1).family), first);
+        QCOMPARE(QString::fromStdString(text().styleAt(2).family), other);
+        c->commitText();
+        QCOMPARE(panel->family()->currentFont().family(), other); // la saisie finie, la police du calque
+    }
+
+    // Styles de caractères : Renommer change le nom dans sa ligne, Échap y renonce, un nom pris est refusé, sans étape ; grisé pour un
+    // texte à plusieurs styles (PhotoCraft #27589)
+    void renameStyleInRow412()
+    {
+        MainWindow w;
+        CanvasWidget* c = open(w);
+        QVERIFY(c);
+        Session* s = c->session();
+        for (const char* name : {"Fort", "Doux"}) s->editTextStyleList([&](img::Document& d) { return img::createTextStyle(d, false, name, std::nullopt); });
+        w.command(QStringLiteral("window.panel.characterStyles"))->trigger();
+        TextStylesPanel* panel = nullptr;
+        for (QWidget* x : QApplication::allWidgets())
+            if (auto* p = qobject_cast<TextStylesPanel*>(x); p && p->list()->objectName() == QStringLiteral("characterStylesList")) panel = p;
+        QVERIFY(panel);
+        QListWidget* list = panel->list();
+        QCOMPARE(list->count(), 3);
+        const auto rename = [&]() -> QLineEdit* {
+            QMenu menu;
+            panel->fillMenu(menu);
+            for (QAction* a : menu.actions())
+                if (a->text() == QStringLiteral("Renommer le style") && a->isEnabled()) {
+                    a->trigger();
+                    return list->findChild<QLineEdit*>(QStringLiteral("styleRename"));
+                }
+            return nullptr;
+        };
+        const auto names = [&] {
+            QStringList out;
+            for (const img::TextStyle& t : s->doc().textStyles.character) out << QString::fromStdString(t.name);
+            return out;
+        };
+        const int states = s->history().count();
+        list->setCurrentRow(0);
+        QVERIFY(!rename()); // Aucun
+        list->setCurrentRow(2, QItemSelectionModel::ClearAndSelect);
+        QLineEdit* field = rename();
+        QVERIFY(field);
+        QCOMPARE(field->text(), QStringLiteral("Doux"));
+        QCOMPARE(field->selectedText(), QStringLiteral("Doux"));
+        QTest::keyClicks(field, QStringLiteral("Autre"));
+        QTest::keyClick(field, Qt::Key_Escape);
+        QCOMPARE(names(), (QStringList{"Fort", "Doux"}));
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        for (const auto& [typed, last] : {std::pair("Fort", "Doux"), std::pair(" ", "Doux"), std::pair("Leger", "Leger")}) {
+            field = rename();
+            QVERIFY(field);
+            field->selectAll();
+            QTest::keyClicks(field, QLatin1String(typed));
+            QTest::keyClick(field, Qt::Key_Return);
+            QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+            QCOMPARE(names(), (QStringList{"Fort", last}));
+        }
+        QCOMPARE(s->history().count(), states);
+        img::TextContent t = content("abcd");
+        t.restyle(0, 2, [](img::CharStyle& k) { k.charStyle = "Fort"; });
+        addText(s, t);
+        list->setCurrentRow(1, QItemSelectionModel::ClearAndSelect);
+        QVERIFY(!rename());
+    }
+
+    // Nouveau style de paragraphe : tout le texte sélectionné, d'un même aspect, le prend ; un bout, non (PhotoCraft #31488)
+    void newParagraphStyleApplies412()
+    {
+        for (const bool whole : {false, true}) {
+            MainWindow w;
+            CanvasWidget* c = open(w);
+            QVERIFY(c);
+            Session* s = c->session();
+            const int layer = addText(s, content("abcd"));
+            w.setTool(Tool::Type);
+            w.command(QStringLiteral("window.panel.paragraphStyles"))->trigger();
+            QVERIFY(c->editTextLayer(layer));
+            c->setTextSelection(0, whole ? 4 : 2);
+            QListWidget* list = nullptr;
+            for (QWidget* x : QApplication::allWidgets())
+                if (auto* p = qobject_cast<TextStylesPanel*>(x); p && p->list()->objectName() == QStringLiteral("paragraphStylesList")) list = p->list();
+            QVERIFY(list);
+            QToolButton* make = nullptr;
+            for (QWidget* p = list->parentWidget(); p && !make; p = p->parentWidget()) make = p->findChild<QToolButton*>(QStringLiteral("styleNew"));
+            QVERIFY(make);
+            make->click();
+            QCOMPARE(s->doc().textStyles.paragraph.size(), size_t(1));
+            QCOMPARE(s->doc().layer(layer).text->paraAt(0).paraStyle, whole ? s->doc().textStyles.paragraph.front().name : std::string());
+        }
+    }
+
     // Un texte ouvert et laissé tel quel : validé sur place, une étape ; quitté pour un autre outil, calque ou document, aucune
     // (PhotoCraft #12050) ; un Masque de texte fait l'étape « Outil Masque de texte » (#13097)
     void unchangedTextEdit412()

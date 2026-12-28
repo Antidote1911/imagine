@@ -1054,7 +1054,10 @@ void MainWindow::syncTextOptions()
     followTextAntialias();
     syncDynamicText();
     const auto [glyph, glyphStyle] = c ? c->selectedGlyph() : std::pair<QString, img::CharStyle>();
-    if (glyphsPanel_) glyphsPanel_->setSelection(glyph);
+    if (glyphsPanel_) {
+        glyphsPanel_->setEditing(c && c->isEditingText());
+        glyphsPanel_->setSelection(glyph);
+    }
     // À chaque frappe et à chaque mouvement du point d'insertion : rien à redessiner si rien ne change
     if (!unitsChanged && c && c->isEditingText() && before == tools_.textShown && mixed == tools_.textMixed.fields && mixedParagraphs == tools_.paraMixed && mixedAxes == tools_.textMixed.axes) return;
     if (ToolState::typeTool(tools_.tool)) optionsBar_->refresh();
@@ -1062,8 +1065,9 @@ void MainWindow::syncTextOptions()
     if (paragraphPanel_) paragraphPanel_->refresh();
     if (propertiesPanel_) propertiesPanel_->refreshText(c && c->isEditingText());
     if (characterStylesPanel_ && c && c->isEditingText()) characterStylesPanel_->refresh();
-    if (glyphsPanel_ && l && l->text) {
-        const img::CharStyle& shown = glyph.isEmpty() ? *l->text : glyphStyle;
+    if (glyphsPanel_) {
+        // Au point d'insertion, ou sans calque de texte, la police que montre l'outil
+        const img::CharStyle& shown = !glyph.isEmpty() ? glyphStyle : l && l->text && !c->isEditingText() ? static_cast<const img::CharStyle&>(*l->text) : tools_.textShown;
         glyphsPanel_->setFontFamily(QString::fromStdString(shown.family), QString::fromStdString(shown.style));
     }
 }

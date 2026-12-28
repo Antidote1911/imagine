@@ -15,7 +15,8 @@ class QListView;
 class QListWidget;
 class QSlider;
 
-// D'où vient un glyphe choisi : la variante et la police où elle existe ; un caractère prend la police du texte
+// D'où vient un glyphe choisi : la variante et la police du panneau, que le glyphe apporte quand le texte en a une autre
+// (PhotoCraft #30288) ; family vide : celle du texte
 struct GlyphSource {
     std::optional<img::GlyphAlternate> alternate;
     QString family, style;
@@ -45,16 +46,19 @@ class GlyphsPanel : public QWidget {
 public:
     explicit GlyphsPanel(QWidget* parent = nullptr);
     void setFontFamily(const QString& family, const QString& style); // police du texte actif
+    void setEditing(bool on);             // une police choisie pendant la saisie reste au panneau jusqu'à sa fin (PhotoCraft #30291)
     void setSelection(const QString& ch); // caractère dont « Variantes pour la sélection » montre les variantes ; vide : aucun
     QListView* grid() const { return grid_; }
     QListWidget* recent() const { return recent_; }
     QComboBox* category() const { return category_; }
     QFontComboBox* family() const { return family_; }
+    QComboBox* style() const { return style_; }
     void addRecent(const QString& ch, const GlyphSource& source);
 
 signals:
     void glyphChosen(const QString& ch, const GlyphSource& source);
     void refused(const QString& message);
+    void faceChosen(const QString& family, const QString& style); // un seul des deux ; hors saisie
 
 protected:
     void showEvent(QShowEvent* e) override;
@@ -74,6 +78,7 @@ private:
     QListWidget* recent_ = nullptr;
     QString selected_;
     bool stale_ = true;
+    bool editing_ = false, held_ = false;
     QSlider* zoom_ = nullptr;
     QStringList recentList_;
 };

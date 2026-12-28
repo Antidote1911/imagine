@@ -8,6 +8,7 @@
 
 #include "core/textlayer.h"
 
+#include <QPointer>
 #include <QWidget>
 #include <functional>
 #include <memory>
@@ -43,6 +44,7 @@ public:
         std::function<bool()> clearOverrides;
         std::function<std::optional<img::TextContent>()> text;
         std::function<bool()> selected; // des caractères sont sélectionnés
+        std::function<bool()> whole;    // tout le texte l'est
     };
     void setEditing(Editing e) { editing_ = std::move(e); }
 
@@ -87,6 +89,7 @@ private:
     const img::TextStyles& shownStyles() const; // ceux du document, ou la copie que modifie la boîte
     bool styleUsed(const std::string& name, bool active) const; // par un texte du document, ou du seul calque actif
     bool atCaret() const;
+    void renameSelected(); // le nom se change dans sa ligne (PhotoCraft #27589)
     bool inNamedParagraphStyles(const std::vector<int>& layers) const;
     void changeOptions(const std::function<void(img::TextStyle&)>& change);
 
@@ -97,6 +100,7 @@ private:
     QListWidget* list_ = nullptr;
     QWidget* options_ = nullptr;
     QLineEdit* name_ = nullptr;
+    QPointer<QLineEdit> rename_;
     std::vector<std::function<void()>> fillRows_; // chaque ligne reprend l'état du style
     std::optional<std::string> open_;             // style dont les options sont ouvertes
     struct Pending;                               // la boîte d'un style de caractère en modifie une copie
@@ -107,5 +111,6 @@ private:
     bool filling_ = false;
     QToolButton *clear_ = nullptr, *redefine_ = nullptr, *new_ = nullptr, *delete_ = nullptr;
     bool overridden_ = false;
+    bool oneStyle_ = false;    // il n'en a qu'un, ou aucun
     bool redefinable_ = false; // le texte visé a partout le même style nommé
 };
