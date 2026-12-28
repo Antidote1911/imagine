@@ -1391,6 +1391,16 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
                                nextLayerName(s->doc(), tr("Arrière-plan")));
          }}},
         // Pinceau mélangeur (PhotoCraft #11959, #13056)
+        // Touches des formes, que Raccourcis clavier range avec les outils (PhotoCraft #626). « [ » et « ] » : la taille ; avec Maj, la
+        // dureté, par quarts ; « , » et « . » : forme prédéfinie précédente et suivante ; avec Maj, la première et la dernière
+        {QStringLiteral("tools.decreaseBrushSize"), {[this] { resizeBrush(false); }, false}},
+        {QStringLiteral("tools.increaseBrushSize"), {[this] { resizeBrush(true); }, false}},
+        {QStringLiteral("tools.decreaseBrushHardness"), {[this] { hardenBrush(false); }, false}},
+        {QStringLiteral("tools.increaseBrushHardness"), {[this] { hardenBrush(true); }, false}},
+        {QStringLiteral("tools.previousBrush"), {[this] { stepBrushPreset(false, false); }, false}},
+        {QStringLiteral("tools.nextBrush"), {[this] { stepBrushPreset(false, true); }, false}},
+        {QStringLiteral("tools.firstBrush"), {[this] { stepBrushPreset(true, false); }, false}},
+        {QStringLiteral("tools.lastBrush"), {[this] { stepBrushPreset(true, true); }, false}},
         {QStringLiteral("brush.mixer.load"), {[this] { optionsBar_->loadMixer(false); }, false}},
         {QStringLiteral("brush.mixer.clean"), {[this] { optionsBar_->loadMixer(true); }, false}},
         {QStringLiteral("brush.mixer.autoLoad"), {[this] { toggleMixer(tools_.mixer.loadAfterStroke); }, false}},

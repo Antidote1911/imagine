@@ -160,7 +160,7 @@ bool actionRecordable(const QString& id)
     for (const char* zoom : {"view.fitOnScreen", "view.actualPixels", "view.zoomIn", "view.zoomOut", "view.clearGuides",
                              "view.thirtyTwoBitPreviewOptions"}) // PhotoCraft #27409
         if (id == QLatin1String(zoom)) return true;
-    for (const char* prefix : {"view.", "window.", "workspace.", "help.", "file.openRecent.", "edit.preferences.", "plugins.",
+    for (const char* prefix : {"tools.", "view.", "window.", "workspace.", "help.", "file.openRecent.", "edit.preferences.", "plugins.",
                                "edit.purge."}) // Purger ne laisse pas d'étape ; une étape déjà enregistrée se joue encore (PhotoCraft #29705)
         if (id.startsWith(QLatin1String(prefix))) return false;
     for (const char* other : {"edit.undo", "edit.redo", "history.stepForward", "history.stepBackward", "file.exit", "edit.keyboardShortcuts", "edit.menus",
@@ -653,6 +653,10 @@ void MainWindow::createMenus()
         done_.insert(id);
         commandRuns_.insert(id, h->run);
         setCommandKeys(id, keys, alternates);
+        if (id.startsWith(QLatin1String("tools."))) { // un réglage de la forme : rien à valider, à fermer ni à enregistrer
+            connect(a, &QAction::triggered, this, h->run);
+            continue;
+        }
         const bool filterCommand = id.startsWith(QLatin1String("filter.")) && id != QLatin1String("filter.lastFilter") &&
                                    id != QLatin1String("filter.convertForSmartFilters");
         const bool mixer = id.startsWith(QLatin1String("brush.mixer.")); // réglage d'outil : rien à valider avant
@@ -1707,7 +1711,7 @@ std::vector<ShortcutEntry> MainWindow::shortcutEntries() const
         entries.back().importNames = {QString::fromUtf8(e.labelEn), QString::fromUtf8(e.labelFr)};
         if (legacyUndo_ && id == "edit.toggleLastState") entries.back().importNames << "Toggle Last State" << QStringLiteral("Basculer vers le dernier état");
         entries.back().shortcutOnly = e.hidden();
-        entries.back().toolCommand = id.startsWith(QLatin1String("brush.mixer."));
+        entries.back().toolCommand = id.startsWith(QLatin1String("brush.mixer.")) || id.startsWith(QLatin1String("tools."));
         if (layersPanelCommands().contains(id)) entries.back().panel = tr("Calques");
         for (const PanelCommand& row : panelCommands())
             if (id == QLatin1String(row.id)) entries.back().panel = panelTitle(row.panel);

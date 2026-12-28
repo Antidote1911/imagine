@@ -1067,16 +1067,6 @@ void MainWindow::createBars()
     };
     key("F", [cycle] { cycle(1); });
     key("Shift+F", [cycle] { cycle(-1); });
-    key("[", [this] { resizeBrush(false); });
-    key("]", [this] { resizeBrush(true); });
-    // Maj + [ et Maj + ] : la dureté, par quarts ; selon le clavier, le système donne { et }
-    for (const char* k : {"Shift+[", "{"}) key(k, [this] { hardenBrush(false); });
-    for (const char* k : {"Shift+]", "}"}) key(k, [this] { hardenBrush(true); });
-    // « , » et « . » : forme prédéfinie précédente et suivante ; avec Maj, la première et la dernière
-    key(",", [this] { stepBrushPreset(false, false); });
-    key(".", [this] { stepBrushPreset(false, true); });
-    for (const char* k : {"Shift+,", "<"}) key(k, [this] { stepBrushPreset(true, false); });
-    for (const char* k : {"Shift+.", ">"}) key(k, [this] { stepBrushPreset(true, true); });
 }
 
 void MainWindow::createDocks()

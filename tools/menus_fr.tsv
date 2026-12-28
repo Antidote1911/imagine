@@ -798,6 +798,14 @@ Load Channel 8 as Selection	Récupérer la couche 8 comme sélection
 Load Channel 9 as Selection	Récupérer la couche 9 comme sélection
 Load Channel 10 as Selection	Récupérer la couche 10 comme sélection
 Load Channel 11 as Selection	Récupérer la couche 11 comme sélection
+Decrease Brush Size	Diminuer la taille de la forme
+Increase Brush Size	Augmenter la taille de la forme
+Decrease Brush Hardness	Diminuer la dureté de la forme
+Increase Brush Hardness	Augmenter la dureté de la forme
+Previous Brush	Forme précédente
+Next Brush	Forme suivante
+First Brush	Première forme
+Last Brush	Dernière forme
 Load Mixer Brush	Charger le Pinceau mélangeur
 Clean Mixer Brush	Nettoyer le Pinceau mélangeur
 Mixer Brush Auto-Load	Pinceau mélangeur : charger après chaque trait

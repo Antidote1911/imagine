@@ -576,6 +576,8 @@ QStringList defaultAlternateKeys(const QString& id)
 {
     static const QHash<QString, QString> defaults{
         {"edit.cut", "F2"}, {"edit.copy", "F3"}, {"edit.paste", "F4"}, {"edit.fill", "Shift+Backspace"},
+        // Selon le clavier, le système donne { pour Maj + [
+        {"tools.decreaseBrushHardness", "{"}, {"tools.increaseBrushHardness", "}"}, {"tools.firstBrush", "<"}, {"tools.lastBrush", ">"},
         {"select.inverse", "Shift+F7"}, {"view.zoomIn", "Ctrl++"}, {"view.actualPixels", "Ctrl+Alt+0"}, {"window.panel.actions", "F9"},
 #ifndef Q_OS_MACOS
         {"file.close", "Ctrl+F4"},
