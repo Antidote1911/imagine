@@ -1420,6 +1420,7 @@ void MainWindow::openPreferences(int page)
     prefs_.pathWidth = tools_.pathThickness;
     Preferences p = prefs_;
     const bool accepted = askPreferences(this, p, page, [this](bool on) { area_->setLargeTabs(on); }, [this](const Preferences& draft) { showChecker(draft); });
+    refreshWorkspaceMenu(); // Restaurer les espaces de travail par défaut agit tout de suite
     showChecker(accepted ? p : prefs_);
     area_->setLargeTabs((accepted ? p : prefs_).largeTabs);
     prefs_.resetOnQuit = p.resetOnQuit; // confirmé dans sa propre boîte, même si celle-ci est annulée

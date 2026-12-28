@@ -147,6 +147,8 @@ namespace mainwindow {
 const QStringList kBuiltinWorkspaces = {QStringLiteral("coreTools"), QStringLiteral("essentials"), QStringLiteral("graphicAndWeb"), QStringLiteral("motion"),
                                         QStringLiteral("painting"), QStringLiteral("photography"), QStringLiteral("pixelArt")};
 
+QStringList deletedWorkspaces() { return QSettings().value(QStringLiteral("workspace/deletedBuiltin")).toStringList(); }
+
 } // namespace mainwindow
 
 namespace {
@@ -397,6 +399,8 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
     }
     if (workspace_.startsWith(QLatin1String("custom:")) ? !customWorkspaces().contains(workspace_.mid(7)) : !kBuiltinWorkspaces.contains(workspace_))
         workspace_ = QStringLiteral("essentials");
+    if (QStringList deleted = deletedWorkspaces(); deleted.removeAll(workspace_) > 0) // l'espace actif n'est jamais supprimé
+        settings.setValue(QStringLiteral("workspace/deletedBuiltin"), deleted);
     setWorkspaceLocked(settings.value(QStringLiteral("workspace/locked"), false).toBool());
     refreshWorkspaceMenu();
     new DockSizes(dm_);
@@ -2075,6 +2079,7 @@ void MainWindow::storeWorkspaceChanges()
 void MainWindow::selectWorkspace(const QString& id)
 {
     setHomeVisible(false);
+    if (deletedWorkspaces().contains(id)) return;
     if (!kBuiltinWorkspaces.contains(id) && !(id.startsWith(QLatin1String("custom:")) && customWorkspaces().contains(id.mid(7)))) return;
     if (id != workspace_) {
         if (panelsHidden_ != 0) togglePanels(true); // la barre d'options masquée par Tab n'est pas celle de l'espace
@@ -2136,9 +2141,21 @@ void MainWindow::newWorkspace(const QString& name, WorkspaceCapture capture)
 bool MainWindow::deleteWorkspace(const QString& name)
 {
     QStringList names = customWorkspaces();
-    if (!names.contains(name) || workspace_ == QStringLiteral("custom:") + name) return false; // pas l'espace actif
-    names.removeAll(name);
     QSettings s;
+    if (!names.contains(name)) {
+        // Un espace prédéfini, par son identifiant : il quitte les listes et perd ses changements ; Préférences › Espace de
+        // travail le rétablit (PhotoCraft #26020)
+        QStringList deleted = deletedWorkspaces();
+        if (!kBuiltinWorkspaces.contains(name) || workspace_ == name || deleted.contains(name)) return false;
+        s.setValue(QStringLiteral("workspace/deletedBuiltin"), deleted << name);
+        QVariantMap modified = s.value(QStringLiteral("workspace/modified")).toMap();
+        modified.remove(name);
+        s.setValue(QStringLiteral("workspace/modified"), modified);
+        refreshWorkspaceMenu();
+        return true;
+    }
+    if (workspace_ == QStringLiteral("custom:") + name) return false; // pas l'espace actif
+    names.removeAll(name);
     s.setValue(QStringLiteral("workspace/custom"), names);
     QVariantMap saved = s.value(QStringLiteral("workspace/saved")).toMap();
     saved.remove(name);
@@ -2197,8 +2214,13 @@ void MainWindow::refreshWorkspaceMenu()
         }
         if (!names.isEmpty()) customWorkspaceSeparator_ = menu->insertSeparator(first);
     }
+    const QStringList deleted = deletedWorkspaces();
     for (const QString& id : kBuiltinWorkspaces)
-        if (QAction* a = commands_.value(QStringLiteral("window.workspace.") + id)) a->setChecked(id == workspace_);
+        if (QAction* a = commands_.value(QStringLiteral("window.workspace.") + id)) {
+            a->setChecked(id == workspace_);
+            a->setVisible(!deleted.contains(id));
+            a->setEnabled(!deleted.contains(id));
+        }
     for (QAction* a : customWorkspaceActions_) a->setChecked(QStringLiteral("custom:") + a->text() == workspace_);
     if (QAction* reset = commands_.value(QStringLiteral("workspace.reset"))) reset->setText(tr("Réinitialiser %1").arg(workspaceTitle(workspace_)));
 }

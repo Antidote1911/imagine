@@ -373,7 +373,12 @@ private slots:
             remove->trigger();
             return said;
         };
-        QVERIFY(nothingToDelete()); // aucun espace de l'utilisateur
+        // Aucun espace de l'utilisateur, et tous les prédéfinis déjà supprimés sauf l'actif (PhotoCraft #26020)
+        for (const char* id : {"coreTools", "graphicAndWeb", "motion", "painting", "photography", "pixelArt"}) QVERIFY(w.deleteWorkspace(QLatin1String(id)));
+        QVERIFY(nothingToDelete());
+        QSettings().remove(QStringLiteral("workspace/deletedBuiltin"));
+        w.deleteWorkspace(QStringLiteral("motion")); // refait le menu
+        QSettings().remove(QStringLiteral("workspace/deletedBuiltin"));
         // Peinture : Couleur et Calques, ni Propriétés ni colonne d'icônes (règle de PhotoCraft)
         w.command(QStringLiteral("window.workspace.painting"))->trigger();
         QCOMPARE(w.workspace(), QStringLiteral("painting"));
@@ -424,7 +429,17 @@ private slots:
             return text;
         };
         QCOMPARE(offered(), QStringLiteral("Espace de travail 1"));
-        QVERIFY(nothingToDelete()); // l'espace actif ne se supprime pas
+        // L'espace actif ne se supprime pas : la liste ne montre que les prédéfinis (PhotoCraft #26020)
+        QStringList listed;
+        QTimer::singleShot(0, [&listed] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if (!dlg) return;
+            if (auto* list = dlg->findChild<QComboBox*>(QStringLiteral("workspaceList")))
+                for (int i = 0; i < list->count(); ++i) listed << list->itemText(i);
+            dlg->reject();
+        });
+        w.command(QStringLiteral("workspace.delete"))->trigger();
+        QVERIFY(listed.size() == 7 && !listed.contains(QStringLiteral("Retouche")));
         QVERIFY(!w.deleteWorkspace(QStringLiteral("Retouche")));
         QMenu* menu = nullptr;
         for (QObject* o : w.command(QStringLiteral("window.workspace.pixelArt"))->associatedObjects())
@@ -5361,6 +5376,7 @@ private slots:
         // Image › Dupliquer… : un nouvel onglet « … copie », calques fusionnés sur demande
         {
             const int layers = d.layerCount();
+            QTest::mouseClick(w.statusBar(), Qt::LeftButton); // relâche l'Alt des clics du Contour : Alt duplique sans boîte (PhotoCraft #14588)
             whenDialog(QStringLiteral("Dupliquer l'image"), [](QDialog* dlg) { dlg->accept(); });
             w.command(QStringLiteral("image.duplicate"))->trigger();
             QTRY_VERIFY(w.currentSession() != s);

@@ -2301,10 +2301,18 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
              },
                                                   false});
     h.insert(QStringLiteral("workspace.delete"), {[this] {
-                 QStringList names = customWorkspaces();
-                 if (workspace_.startsWith(QLatin1String("custom:"))) names.removeAll(workspace_.mid(7)); // pas l'espace actif
-                 if (names.isEmpty()) {
-                     QMessageBox::information(this, tr("Imagine"), tr("Il n'y a aucun espace de travail à supprimer. L'espace de travail actif et les espaces de travail prédéfinis ne peuvent pas être supprimés."));
+                 // Ceux de l'utilisateur, puis les prédéfinis (PhotoCraft #26020), sans l'espace actif
+                 std::vector<std::pair<QString, QString>> spaces, builtin; // titre, et nom ou identifiant
+                 for (const QString& name : customWorkspaces())
+                     if (workspace_ != QStringLiteral("custom:") + name) spaces.emplace_back(name, name);
+                 const QStringList deleted = deletedWorkspaces();
+                 for (const QString& id : kBuiltinWorkspaces)
+                     if (id != workspace_ && !deleted.contains(id)) builtin.emplace_back(workspaceTitle(id), id);
+                 std::ranges::sort(builtin, {}, [](const auto& b) { return b.first.toLower(); });
+                 const size_t own = spaces.size();
+                 spaces.insert(spaces.end(), builtin.begin(), builtin.end());
+                 if (spaces.empty()) {
+                     QMessageBox::information(this, tr("Imagine"), tr("Il n'y a aucun espace de travail à supprimer. L'espace de travail actif ne peut pas être supprimé."));
                      return;
                  }
                  QDialog dlg(this);
@@ -2312,16 +2320,22 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
                  auto* form = new QFormLayout(&dlg);
                  auto* list = new QComboBox;
                  list->setObjectName(QStringLiteral("workspaceList"));
-                 list->addItems(names);
+                 for (const auto& [title, name] : spaces) list->addItem(title, name);
                  form->addRow(tr("Espace de travail :"), list);
                  auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
                  buttons->button(QDialogButtonBox::Ok)->setText(tr("Supprimer"));
                  form->addRow(buttons);
                  connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
                  connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
-                 if (dlg.exec() != QDialog::Accepted) return;
-                 const QString n = list->currentText();
-                 if (QMessageBox::question(this, tr("Imagine"), tr("Supprimer l'espace de travail « %1 » ?").arg(n)) == QMessageBox::Yes) deleteWorkspace(n);
+                 // Non revient à la liste, au même espace (PhotoCraft #28119)
+                 while (dlg.exec() == QDialog::Accepted) {
+                     const QString question = static_cast<size_t>(list->currentIndex()) < own
+                                                  ? tr("Supprimer l'espace de travail « %1 » ? Cette opération est irréversible.")
+                                                  : tr("Supprimer l'espace de travail « %1 » ? Les changements de sa disposition sont perdus. Restaurer les espaces de travail par défaut, dans Préférences › Espace de travail, le rétablit.");
+                     if (QMessageBox::question(this, tr("Supprimer l'espace de travail"), question.arg(list->currentText())) != QMessageBox::Yes) continue;
+                     deleteWorkspace(list->currentData().toString());
+                     return;
+                 }
              },
                                                      false});
     // Image › Analyse

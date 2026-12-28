@@ -12,6 +12,7 @@ inline constexpr const char* kNativeSuffix = "imagine";
 inline constexpr const char* kPathMime = "application/x-imagine-path";     // composants de tracé copiés
 
 extern const QStringList kBuiltinWorkspaces;
+QStringList deletedWorkspaces(); // les prédéfinis que l'utilisateur a supprimés
 img::GlobalLight newDocumentLight();
 Session* openedSession(img::Document doc, const QString& path);
 bool isOwnFile(const Session* s, const QString& path);

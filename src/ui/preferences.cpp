@@ -989,6 +989,17 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     narrow->setObjectName(QStringLiteral("prefsNarrowOptions"));
     narrow->setToolTip(QCoreApplication::translate("Preferences", "Resserre les commandes de la barre d'options pour laisser plus de place à l'espace de travail."));
     moreWorkspace->addWidget(narrow);
+    // Remet tout de suite dans les listes les espaces prédéfinis supprimés (PhotoCraft #26020)
+    auto* restoreWorkspaces = new QPushButton(QCoreApplication::translate("Preferences", "Restaurer les espaces de travail par défaut"));
+    restoreWorkspaces->setObjectName(QStringLiteral("prefsRestoreWorkspaces"));
+    QObject::connect(restoreWorkspaces, &QPushButton::clicked, &dlg, [&dlg] {
+        QSettings().remove(QStringLiteral("workspace/deletedBuiltin"));
+        QMessageBox::information(&dlg, QCoreApplication::translate("Preferences", "Préférences"), QCoreApplication::translate("Preferences", "Tous les espaces de travail prédéfinis sont de nouveau disponibles."));
+    });
+    auto* restoreRow = new QHBoxLayout;
+    restoreRow->addWidget(restoreWorkspaces);
+    restoreRow->addStretch();
+    moreWorkspace->addLayout(restoreRow);
     stack->addWidget(page({group(QCoreApplication::translate("Preferences", "Options"), workspace), group(QCoreApplication::translate("Preferences", "Plus d'options"), moreWorkspace)}));
 
     // Notifications (PhotoCraft #17388, #17389, #17390) : la ligne d'introduction, les alertes système, le seul réglage
