@@ -1925,7 +1925,7 @@ private slots:
         t.cropDelete = false;
         t.crop.resolution = 72;
         w.chooseToolPreset(5);
-        QVERIFY(t.tool == Tool::Crop && !t.cropDelete);
+        QVERIFY(t.tool == Tool::Crop && t.cropDelete); // le reste de l'outil reprend ses réglages de départ (PhotoCraft #31884)
         QCOMPARE(t.crop.ratio, CropSettings::Size);
         QCOMPARE(t.crop.resolution, 0.);
         auto target = t.crop.target(doc.resolution);

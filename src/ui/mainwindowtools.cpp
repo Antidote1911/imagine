@@ -1456,6 +1456,8 @@ void MainWindow::chooseToolPreset(int index)
     CanvasWidget* canvas = currentCanvas();
     const bool newText = canvas && !canvas->isEditingText() && canvas->textTarget() && (p.tool == Tool::Type || p.tool == Tool::VerticalType);
     if (newText) tools_.showTextDefaults(tools_.textDefault.size);
+    // Un outil prédéfini livré ne nomme que ce qui diffère : le reste de l'outil reprend ses réglages de départ (PhotoCraft #31884)
+    if (ToolPresetLibrary::isBundled(p)) resetTool(tools_, p.tool);
     const QString missing = applyToolOptions(tools_, p.tool, p.options);
     if (newText) canvas->holdTextPreset();
     tools_.toolPreset = p.name;

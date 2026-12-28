@@ -64,7 +64,11 @@ public:
     bool loadSet(const QString& path, Mode mode, QString& error, QStringList* skipped = nullptr);
     bool resetSet(Mode mode, QString& error, Set set = Set::Defaults);
     static QString setName(Set set);
+    // Les jeux enregistrés : ceux du dossier, d'où qu'ils viennent, et ceux qui ont été enregistrés ailleurs et existent encore
     static QStringList savedSets();
+    static QString setsFolder();
+    // Un outil prédéfini livré avec Imagine, sous n'importe quel nom : ses options et son outil
+    static bool isBundled(const ToolPreset& preset);
     static constexpr int MaxPresets = 1000;
     // « Trier par outil » : la liste suit l'ordre des outils de Photoshop, puis les noms ; un ajout ou un nouveau nom y prend
     // sa place. Décochée, l'ordre actuel reste (PhotoCraft 12f7c21dbc)
@@ -81,6 +85,7 @@ signals:
 private:
     ToolPresetLibrary() { reload(); }
     static std::vector<ToolPreset> defaults();
+    static std::vector<ToolPreset> bundled(Set set);
     bool installSet(std::vector<ToolPreset> next, Mode mode, QString& error);
     void sort();
     bool sorted_ = false;

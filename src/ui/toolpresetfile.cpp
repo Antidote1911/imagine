@@ -4,6 +4,7 @@
 #include "toolsettings.h"
 #include "preferences.h"
 
+#include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonArray>
@@ -11,6 +12,7 @@
 #include <QJsonObject>
 #include <QSaveFile>
 #include <QSettings>
+#include <QStandardPaths>
 #include <QtEndian>
 
 #include <algorithm>
@@ -20,7 +22,7 @@
 namespace {
 
 constexpr qint64 maxFileSize = 16 * 1024 * 1024;
-constexpr int maxSavedSets = 100;
+constexpr int maxSavedSets = 100, maxFolderSets = 1000;
 constexpr auto savedKey = "toolPresets/sets";
 
 const QStringList modes{"Normal", "Multiply", "Screen", "Overlay", "Darken", "Lighten", "ColorDodge", "ColorBurn",
@@ -480,15 +482,46 @@ bool transfer(ToolPreset& p, QJsonObject& options, bool reading)
 
 } // namespace
 
+static bool isSetFile(const QString& path) { return QFileInfo(path).suffix().compare(QLatin1String("pcpresets"), Qt::CaseInsensitive) == 0; }
+
+// La lecture du dossier donne-t-elle déjà ce fichier, même si son dossier s'écrit autrement (lien) ?
+static bool inSetsFolder(const QString& path)
+{
+    if (!isSetFile(path)) return false;
+    const QString parent = QFileInfo(path).absolutePath(), folder = ToolPresetLibrary::setsFolder();
+    const QString real = QFileInfo(folder).canonicalFilePath();
+    return parent == QFileInfo(folder).absoluteFilePath() || (!real.isEmpty() && QFileInfo(parent).canonicalFilePath() == real);
+}
+
 QStringList ToolPresetLibrary::savedSets()
 {
-    auto paths = QSettings().value(QLatin1String(savedKey)).toStringList();
-    std::ranges::sort(paths, {}, [](const QString& path) {
+    const auto order = [](const QString& path) {
         const auto name = QFileInfo(path).completeBaseName();
         return std::tuple(name.toLower(), name, path);
-    });
+    };
+    // Tous les jeux du dossier, qui que ce soit qui les y ait mis, les mille premiers par nom (PhotoCraft #28404)
+    static QStringList known;
+    static QString knownFolder;
+    const QDir folder(setsFolder());
+    if (knownFolder != folder.path()) known.clear();
+    knownFolder = folder.path();
+    if (!folder.exists()) known.clear();
+    else if (folder.isReadable()) { // illisible : la dernière liste reste
+        known.clear();
+        for (const QFileInfo& file : folder.entryInfoList(QDir::Files | QDir::Hidden, QDir::NoSort))
+            if (isSetFile(file.filePath())) known << file.filePath();
+        std::ranges::sort(known, {}, order);
+        known = known.mid(0, maxFolderSets);
+    }
+    QStringList paths = known;
+    // Et ceux enregistrés ailleurs, tant que leur fichier existe
+    for (const QString& path : QSettings().value(QLatin1String(savedKey)).toStringList())
+        if (!inSetsFolder(path) && QFileInfo(path).isFile()) paths << path;
+    std::ranges::sort(paths, {}, order);
     return paths;
 }
+
+QString ToolPresetLibrary::setsFolder() { return QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + QStringLiteral("/ToolPresets"); }
 
 bool ToolPresetLibrary::saveSet(const QString& path, QString& error) const
 {
@@ -519,6 +552,7 @@ bool ToolPresetLibrary::saveSet(const QString& path, QString& error) const
         error = out.errorString();
         return false;
     }
+    if (inSetsFolder(path)) return true; // la liste le trouve dans le dossier
     QSettings settings;
     auto paths = settings.value(QLatin1String(savedKey)).toStringList();
     const auto absolute = QFileInfo(path).absoluteFilePath();
@@ -601,9 +635,31 @@ QString ToolPresetLibrary::setName(Set set)
     return {};
 }
 
-bool ToolPresetLibrary::resetSet(Mode mode, QString& error, Set set)
+bool ToolPresetLibrary::resetSet(Mode mode, QString& error, Set set) { return installSet(bundled(set), mode, error); }
+
+// Les mêmes options, à la dernière décimale près
+static bool sameOptions(const QVariant& a, const QVariant& b)
 {
-    if (set == Set::Defaults) return installSet(defaults(), mode, error);
+    if (a.typeId() == QMetaType::QVariantMap && b.typeId() == QMetaType::QVariantMap) {
+        const QVariantMap x = a.toMap(), y = b.toMap();
+        return x.size() == y.size() && std::ranges::all_of(x.keys(), [&](const QString& key) { return y.contains(key) && sameOptions(x.value(key), y.value(key)); });
+    }
+    const auto number = [](const QVariant& v) { return v.typeId() == QMetaType::Int || v.typeId() == QMetaType::Double || v.typeId() == QMetaType::Float || v.typeId() == QMetaType::LongLong; };
+    if (number(a) && number(b)) return std::abs(a.toDouble() - b.toDouble()) <= 1e-9 * std::max(1.0, std::abs(a.toDouble()));
+    return a == b;
+}
+
+bool ToolPresetLibrary::isBundled(const ToolPreset& preset)
+{
+    for (const Set set : {Set::Defaults, Set::PrintSize, Set::TypeSize})
+        for (const ToolPreset& p : bundled(set))
+            if (p.tool == preset.tool && !preset.color && sameOptions(p.options, preset.options)) return true;
+    return false;
+}
+
+std::vector<ToolPreset> ToolPresetLibrary::bundled(Set set)
+{
+    if (set == Set::Defaults) return defaults();
     std::vector<ToolPreset> next;
     if (set == Set::PrintSize) {
         // Le rectangle mémorise les pixels à 300 ppp. Le recadrage garde les dimensions physiques
@@ -634,7 +690,7 @@ bool ToolPresetLibrary::resetSet(Mode mode, QString& error, Set set)
                 next.push_back({tr("Texte %1 %2 %3 pt").arg(QLatin1String(family), QLatin1String(style)).arg(size), Tool::Type,
                                 {{"textFamily", QString::fromLatin1(family)}, {"textStyle", QString::fromLatin1(style)}, {"textSize", size}}, {}});
     }
-    return installSet(std::move(next), mode, error);
+    return next;
 }
 
 bool ToolPresetLibrary::installSet(std::vector<ToolPreset> next, Mode mode, QString& error)

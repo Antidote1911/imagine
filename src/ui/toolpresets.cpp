@@ -11,6 +11,7 @@
 
 #include <QCheckBox>
 #include <QDialog>
+#include <QDir>
 #include <QDialogButtonBox>
 #include <QFileDialog>
 #include <QFileInfo>
@@ -1030,12 +1031,20 @@ void ToolPresetList::askConvertAll()
         QMessageBox::information(this, tr("Convertir les outils prédéfinis"), tr("Aucun outil prédéfini ne peut être converti en forme prédéfinie."));
 }
 
+// Charger, Remplacer et Enregistrer s'ouvrent dans le dossier des jeux, créé au besoin (PhotoCraft #28404)
+static QString dialogFolder()
+{
+    const QString folder = ToolPresetLibrary::setsFolder();
+    return QDir().mkpath(folder) ? folder : QString();
+}
+
 bool ToolPresetList::askSaveSet()
 {
-    QFileDialog file(this, tr("Enregistrer les outils prédéfinis"), QSettings().value(QStringLiteral("toolPresets/lastDir")).toString(),
+    QFileDialog file(this, tr("Enregistrer les outils prédéfinis"), dialogFolder(),
                      tr("Jeux d'outils prédéfinis (*.pcpresets)"));
     file.setAcceptMode(QFileDialog::AcceptSave);
     file.setDefaultSuffix(QStringLiteral("pcpresets"));
+    file.selectFile(tr("Outils prédéfinis sans titre") + QStringLiteral(".pcpresets"));
     if (file.exec() != QDialog::Accepted || file.selectedFiles().isEmpty()) return false;
     const auto path = file.selectedFiles().first();
     QString error;
@@ -1043,7 +1052,6 @@ bool ToolPresetList::askSaveSet()
         QMessageBox::warning(this, tr("Enregistrer les outils prédéfinis"), error);
         return false;
     }
-    QSettings().setValue(QStringLiteral("toolPresets/lastDir"), QFileInfo(path).absolutePath());
     return true;
 }
 
@@ -1083,7 +1091,7 @@ void ToolPresetList::askLoadSet(bool replace)
 {
     if (replace && !confirmReplacement()) return;
     const auto title = replace ? tr("Remplacer les outils prédéfinis") : tr("Charger des outils prédéfinis");
-    const auto path = QFileDialog::getOpenFileName(this, title, QSettings().value(QStringLiteral("toolPresets/lastDir")).toString(),
+    const auto path = QFileDialog::getOpenFileName(this, title, dialogFolder(),
                                                    tr("Jeux d'outils prédéfinis (*.pcpresets)"));
     if (path.isEmpty()) return;
     using Mode = ToolPresetLibrary::Mode;
@@ -1093,7 +1101,6 @@ void ToolPresetList::askLoadSet(bool replace)
         refuse(title, path, false, error);
         return;
     }
-    QSettings().setValue(QStringLiteral("toolPresets/lastDir"), QFileInfo(path).absolutePath());
     tellSkipped(title, skipped);
 }
 
