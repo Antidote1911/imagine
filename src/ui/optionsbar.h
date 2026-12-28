@@ -109,6 +109,7 @@ protected:
 signals:
     void compareToolChosen(Tool tool);
     void compareClosed();
+    void compareViewChosen(int view); // CanvasWidget::CompareView
     void allToolsReset();
     void homeRequested();
     void mixerCommand(const QString& id); // Charger ou Nettoyer la forme : la commande qui s'enregistre dans une action

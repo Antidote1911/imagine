@@ -592,7 +592,10 @@ public:
     bool canCompare() const; // ni plan de travail, ni retouche ouverte
     bool startCompare();
     void endCompare();
-    double comparePosition() const { return compare_ ? compare_->at : -1; } // part de la largeur de la vue
+    enum class CompareView { LeftRight, TopBottom, Single }; // l'original à gauche, en haut, ou seul (PhotoCraft #28253)
+    static CompareView compareView(); // retenue d'une fois sur l'autre
+    void setCompareView(CompareView view);
+    double comparePosition() const { return compare_ ? compare_->at : -1; } // part de la largeur de la vue, ou de sa hauteur
     void setComparePosition(double share);
     bool compareLineAt(QPointF widgetPos) const;
 
@@ -1590,11 +1593,13 @@ private:
     qint64 displayedKey_ = 0;
     struct Compare {
         double at = 0.5;
+        CompareView view = CompareView::LeftRight;
         QImage before;
     };
     std::optional<Compare> compare_;
     bool compareDrag_ = false;
     void paintCompare(QPainter& p);
+    double compareCentre(CompareView view) const; // la ligne au milieu de l'image
     bool patternPreview_ = false;
     bool pixelArt_ = false;
     const img::Document& alone(const img::Document& doc, std::optional<img::Document>& copy);

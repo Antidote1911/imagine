@@ -966,7 +966,7 @@ void ExportDataSetsDialog::setNaming(const QString& pattern, bool upperExtension
     unix_->setChecked(unix);
 }
 
-void ExportDataSetsDialog::accept()
+void ExportDataSetsDialog::remember() const
 {
     QSettings st;
     st.setValue(QStringLiteral("dataSets/exportFolder"), folder_);
@@ -975,5 +975,4 @@ void ExportDataSetsDialog::accept()
     st.setValue(QStringLiteral("dataSets/exportWindows"), windows_->isChecked());
     st.setValue(QStringLiteral("dataSets/exportMac"), mac_->isChecked());
     st.setValue(QStringLiteral("dataSets/exportUnix"), unix_->isChecked());
-    QDialog::accept();
 }

@@ -164,7 +164,7 @@ public:
     void setFolder(const QString& dir);
     img::DataExportNaming naming() const;
     void setNaming(const QString& pattern, bool upperExtension, bool windows, bool mac, bool unix);
-    void accept() override;
+    void remember() const; // ces réglages, pour la prochaine fois
 
 private:
     QString folder_;

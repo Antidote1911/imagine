@@ -9651,7 +9651,22 @@ private slots:
         QVERIFY(!canvas->comparing() && !button("compareClose")->isVisible());
         QCOMPARE(w.tools().tool, Tool::Brush);
         compare->trigger();
-        QVERIFY(button("compareHand")->isVisible() && button("compareHand")->isChecked());
+        // Zoom est retenu ; l'original au-dessus d'une ligne de niveau, puis seul (PhotoCraft #28253)
+        QVERIFY(button("compareZoom")->isVisible() && button("compareZoom")->isChecked());
+        button("compareHand")->click();
+        auto* view = options->findChild<QComboBox*>(QStringLiteral("compareView"));
+        const auto show = [&](int i) {
+            view->setCurrentIndex(i);
+            emit view->activated(i);
+        };
+        QVERIFY(view->isVisible() && view->currentIndex() == 0);
+        show(1);
+        QVERIFY(colour({160, 20}) == QColor(Qt::white) && colour({40, 80}) == QColor(Qt::red));
+        QVERIFY(canvas->compareLineAt({5, canvas->comparePosition() * canvas->height()}));
+        show(2);
+        QVERIFY(colour({160, 20}) == QColor(Qt::white) && colour({40, 80}) == QColor(Qt::white) && !canvas->compareLineAt({5, canvas->height() / 2.}));
+        QCOMPARE(int(CanvasWidget::compareView()), 2);
+        show(0);
         // Échap finit et rend l'outil ; aucun état ajouté
         const int states = s->history().count();
         QTest::keyClick(canvas, Qt::Key_Escape);

@@ -2984,7 +2984,7 @@ void CanvasWidget::updateCursorShape()
     const auto zoomCursor = [this](bool out) {
         setCursor(QCursor(icons::pixmap(out ? QStringLiteral("zoom-out") : QStringLiteral("zoom-in"), 22, Qt::white), 9, 9));
     };
-    if (compare_ && drag_ == Drag::None && !spaceDown_ && (compareDrag_ || compareLineAt(viewRotation().map(lastPos_)))) setCursor(Qt::SplitHCursor);
+    if (compare_ && drag_ == Drag::None && !spaceDown_ && (compareDrag_ || compareLineAt(viewRotation().map(lastPos_)))) setCursor(compare_->view == CompareView::TopBottom ? Qt::SplitVCursor : Qt::SplitHCursor);
     else if (drag_ == Drag::Pan) setCursor(Qt::OpenHandCursor); // la main reste ouverte (PhotoCraft #27168)
     else if (drag_ == Drag::Zoom) zoomCursor(zoomOutGesture_);
     // Ctrl + Espace : zoom avant ; Alt + Espace (ou Ctrl + Alt + Espace) : zoom arrière, comme dans Photoshop
@@ -10248,7 +10248,8 @@ void CanvasWidget::reportHover(QPointF pos)
 
 void CanvasWidget::mouseMoveEvent(QMouseEvent* e)
 {
-    if (compareDrag_) return setComparePosition(e->position().x() / std::max(width(), 1));
+    if (compareDrag_)
+        return setComparePosition(compare_ && compare_->view == CompareView::TopBottom ? e->position().y() / std::max(height(), 1) : e->position().x() / std::max(width(), 1));
     if (penDown_ && drag_ != Drag::None) return; // une souris bousculée ne dévie pas le trait du stylet
     if (dragLeaves(e->globalPosition(), false, e->modifiers())) return;
     // Le survol d'un stylet arrive aussi en souris (tabletEvent) : elle garde alors sa pose

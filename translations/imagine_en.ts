@@ -3268,6 +3268,10 @@
 <context>
     <name>CanvasWidget</name>
     <message>
+        <source>Les tranches sont verrouillées. Pour les déverrouiller, désactivez Affichage › Verrouiller les tranches.</source>
+        <translation>Slices are locked. To unlock them, turn off View › Lock Slices.</translation>
+    </message>
+    <message>
         <source>Répéter la transformation</source>
         <translation>Transform Again</translation>
     </message>
@@ -11567,6 +11571,22 @@ Fill: %3%</translation>
 <context>
     <name>MainWindow</name>
     <message>
+        <source>calque</source>
+        <translation>layer</translation>
+    </message>
+    <message>
+        <source>Il n&apos;y a rien à entourer sur ce calque.</source>
+        <translation>There is nothing to stroke on this layer.</translation>
+    </message>
+    <message>
+        <source>L&apos;original est au-dessus de la ligne. Échap quitte la comparaison.</source>
+        <translation>The original is above the line. Esc leaves the comparison.</translation>
+    </message>
+    <message>
+        <source>L&apos;original est affiché seul. Échap quitte la comparaison.</source>
+        <translation>The original is shown alone. Esc leaves the comparison.</translation>
+    </message>
+    <message>
         <source>Rendu de la pile d&apos;images %1</source>
         <translation>Rendering Image Stack %1</translation>
     </message>
@@ -16926,6 +16946,90 @@ Do you want to continue?</translation>
 <context>
     <name>MeasurementLogPanel</name>
     <message>
+        <source>Étiquette – le nom de la mesure.</source>
+        <translation>Label – the name of the measurement.</translation>
+    </message>
+    <message>
+        <source>Date et heure – le moment de la mesure.</source>
+        <translation>Date and Time – when the measurement was made.</translation>
+    </message>
+    <message>
+        <source>Document – le document mesuré.</source>
+        <translation>Document – the document the measurement was made in.</translation>
+    </message>
+    <message>
+        <source>Source – ce qui a été mesuré : une sélection, la règle ou le comptage.</source>
+        <translation>Source – what was measured: a selection, the ruler or the count.</translation>
+    </message>
+    <message>
+        <source>Échelle – l&apos;échelle de mesure du document.</source>
+        <translation>Scale – the measurement scale of the document.</translation>
+    </message>
+    <message>
+        <source>Unités d&apos;échelle – l&apos;unité de l&apos;échelle de mesure.</source>
+        <translation>Scale Units – the unit of the measurement scale.</translation>
+    </message>
+    <message>
+        <source>Facteur d&apos;échelle – le facteur de l&apos;échelle de mesure.</source>
+        <translation>Scale Factor – the factor of the measurement scale.</translation>
+    </message>
+    <message>
+        <source>Nombre – combien d&apos;éléments ont été trouvés.</source>
+        <translation>Count – how many features were found.</translation>
+    </message>
+    <message>
+        <source>Surface – la taille de l&apos;élément, en unités d&apos;échelle au carré.</source>
+        <translation>Area – the size of the feature, in squared scale units.</translation>
+    </message>
+    <message>
+        <source>Périmètre – la longueur du contour de l&apos;élément, en unités d&apos;échelle.</source>
+        <translation>Perimeter – the length of the feature&apos;s outline, in scale units.</translation>
+    </message>
+    <message>
+        <source>Circularité – à quel point la forme de l&apos;élément est proche d&apos;un cercle.</source>
+        <translation>Circularity – how close the shape of the feature is to a circle.</translation>
+    </message>
+    <message>
+        <source>Hauteur – la hauteur de l&apos;élément, en unités d&apos;échelle.</source>
+        <translation>Height – the height of the feature, in scale units.</translation>
+    </message>
+    <message>
+        <source>Largeur – la largeur de l&apos;élément, en unités d&apos;échelle.</source>
+        <translation>Width – the width of the feature, in scale units.</translation>
+    </message>
+    <message>
+        <source>Valeur de gris (minimale) – le gris le plus foncé de l&apos;élément.</source>
+        <translation>Gray Value (Minimum) – the darkest gray value in the feature.</translation>
+    </message>
+    <message>
+        <source>Valeur de gris (maximale) – le gris le plus clair de l&apos;élément.</source>
+        <translation>Gray Value (Maximum) – the lightest gray value in the feature.</translation>
+    </message>
+    <message>
+        <source>Valeur de gris (moyenne) – le gris moyen de l&apos;élément.</source>
+        <translation>Gray Value (Mean) – the average gray value of the feature.</translation>
+    </message>
+    <message>
+        <source>Valeur de gris (médiane) – le gris médian de l&apos;élément.</source>
+        <translation>Gray Value (Median) – the middle gray value of the feature.</translation>
+    </message>
+    <message>
+        <source>Densité intégrée – la somme des valeurs de gris de l&apos;élément.</source>
+        <translation>Integrated Density – the sum of the gray values of the feature.</translation>
+    </message>
+    <message>
+        <source>Histogramme – la répartition des valeurs de gris de l&apos;élément.</source>
+        <translation>Histogram – the distribution of the gray values of the feature.</translation>
+    </message>
+    <message>
+        <source>Longueur – la longueur de la ligne mesurée, en unités d&apos;échelle.</source>
+        <translation>Length – the length of the measured line, in scale units.</translation>
+    </message>
+    <message>
+        <source>Angle – la direction de la ligne mesurée, ou l&apos;angle entre les deux lignes du rapporteur, en degrés.</source>
+        <translation>Angle – the direction of the measured line, or the angle between the protractor&apos;s two lines, in degrees.</translation>
+    </message>
+    <message>
         <source>Conserver le journal</source>
         <translation>Keep log between sessions</translation>
     </message>
@@ -17483,6 +17587,22 @@ Do you want to continue?</translation>
 </context>
 <context>
     <name>OptionsBar</name>
+    <message>
+        <source>Affichage :</source>
+        <translation>View:</translation>
+    </message>
+    <message>
+        <source>Divisé gauche/droite</source>
+        <translation>Split Left/Right</translation>
+    </message>
+    <message>
+        <source>Divisé haut/bas</source>
+        <translation>Split Top/Bottom</translation>
+    </message>
+    <message>
+        <source>Original seul</source>
+        <translation>Original Only</translation>
+    </message>
     <message>
         <source>Formes récentes</source>
         <translation>Recent brushes</translation>

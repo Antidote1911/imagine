@@ -28,6 +28,7 @@
 #include "stylepicker.h"
 #include "toolbox.h"
 
+#include <QSettings>
 #include <QAction>
 #include <QApplication>
 #include <QClipboard>
@@ -121,8 +122,11 @@ void MainWindow::startCompare()
     compareCanvas_ = c;
     compareTool_ = before;
     optionsBar_->setComparing(true);
-    setTool(Tool::Hand);
-    statusBar()->showMessage(tr("L'original est à gauche de la ligne. Échap quitte la comparaison."), 5000);
+    setTool(QSettings().value(QStringLiteral("compare/zoom"), false).toBool() ? Tool::Zoom : Tool::Hand); // celui de la dernière fois
+    const auto view = CanvasWidget::compareView();
+    statusBar()->showMessage(view == CanvasWidget::CompareView::LeftRight   ? tr("L'original est à gauche de la ligne. Échap quitte la comparaison.")
+                             : view == CanvasWidget::CompareView::TopBottom ? tr("L'original est au-dessus de la ligne. Échap quitte la comparaison.")
+                                                                            : tr("L'original est affiché seul. Échap quitte la comparaison."), 5000);
     updateActions();
 }
 
@@ -130,6 +134,7 @@ void MainWindow::endCompare(bool restoreTool)
 {
     CanvasWidget* c = std::exchange(compareCanvas_, nullptr);
     if (!c) return;
+    if (restoreTool && (tools_.tool == Tool::Hand || tools_.tool == Tool::Zoom)) QSettings().setValue(QStringLiteral("compare/zoom"), tools_.tool == Tool::Zoom);
     c->endCompare();
     optionsBar_->setComparing(false);
     if (restoreTool && (tools_.tool == Tool::Hand || tools_.tool == Tool::Zoom)) setTool(compareTool_);

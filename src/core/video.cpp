@@ -400,6 +400,7 @@ std::string replaceFootage(Document& doc, const Footage& footage, const std::str
         v.frames = footage.frames;
         v.originals = footage.frames;
         v.path = path;
+        if (footage.fps) v.fps = *footage.fps; // celle du nouveau fichier (PhotoCraft #31785)
         return std::string{};
     });
 }

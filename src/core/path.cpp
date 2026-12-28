@@ -138,7 +138,7 @@ std::optional<std::array<double, 4>> Path::curveBounds() const
     for (const Subpath& s : subpaths) {
         const size_t n = s.knots.size();
         for (const Knot& k : s.knots) add(k.anchor.x, k.anchor.y);
-        for (size_t i = 0; n > 0 && i < (s.closed ? n : n - 1); ++i) {
+        for (size_t i = 0; n > 1 && i < (s.closed ? n : n - 1); ++i) { // un seul point : son ancre
             const Knot &from = s.knots[i], &to = s.knots[(i + 1) % n];
             // Là où la dérivée s'annule sur chaque axe : a t² + b t + c, à un facteur 3 près
             for (const auto axis : {&PathPoint::x, &PathPoint::y}) {

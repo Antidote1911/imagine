@@ -23,6 +23,7 @@ public:
     void selectFrom(int row); // cette ligne et les suivantes, seules choisies
     std::vector<uint64_t> selectedIds() const;
     QTableWidget* table() const { return table_; }
+    static QString columnTip(img::DataPoint p); // la bulle de son en-tête
 
 signals:
     void recordRequested();

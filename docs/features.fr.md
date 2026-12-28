@@ -86,6 +86,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Entrée montre tous les résultats, ou lance le premier si vous activez la sélection rapide dans les préférences du volet.
 - Édition › Menus permet de masquer ou de colorer des commandes. Ctrl + clic sur le titre d’un menu affiche toutes ses commandes et celles de ses sous-menus jusqu’à sa fermeture.
   **Menu pour : Menus des panneaux** règle aussi les menus des panneaux, sauf celui du panneau Calques.
+  Un sous-menu entier se masque ou se colore aussi, et une commande masquée garde son raccourci.
+- Fichier › Nouveau à partir du Presse-papiers ouvre l'image copiée dans un nouveau document.
+- Paramètres d'impression : la position et la taille en pouces, centimètres, millimètres, points ou picas ; échelle de 0,01 à 1500 %.
 - Dans Édition › Raccourcis clavier, la recherche porte sur les commandes de la catégorie choisie. La boîte retient la dernière catégorie consultée, même après Annuler.
 - Les grands onglets sont activés par défaut. La mention **[mis à l'échelle]** apparaît dans le titre
   quand la correction du format des pixels étire la vue du document.
@@ -237,6 +240,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 
 ## Documents, affichage et navigation
 
+- Double-clic sur l'outil Rotation de l'affichage : la vue revient à 0°.
 - **Taille écran** agrandit aussi les petites images, et ajuste la vue au document tourné, y compris avec des pixels non
   carrés.
   **Remplir l’écran** garde les quatre coins de la vue dans l’image. Vous pouvez aussi ajuster
@@ -306,7 +310,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Un format de pixels personnalisé peut être enregistré sans nom.
 - Enregistrer un format des pixels dont le facteur est déjà dans la liste renomme cette entrée. Deux formats peuvent porter le même nom.
 - Affichage › Afficher le calque actif seul : l'image ne montre que le calque actif, ses groupes et la base de son écrêtage, et suit le calque actif ; le Navigateur aussi. Le document, son historique et le panneau Calques ne changent pas
-- Affichage › Comparer avec l'original : l'image telle qu'elle a été ouverte à gauche d'une ligne à faire glisser, l'image courante à droite. Elle suit les rotations, les recadrages et les changements de taille. La barre d’options ne montre plus que le Zoom, la Main et **Fermer la comparaison** ; **Échap**, **Entrée**, un autre outil ou une retouche la quittent. Indisponible avec des plans de travail.
+- Affichage › Comparer avec l'original se montre de trois façons, au choix dans la barre d'options : divisé gauche/droite, divisé haut/bas, original seul. Divisé gauche/droite : l'image telle qu'elle a été ouverte à gauche d'une ligne à faire glisser, l'image courante à droite. Elle suit les rotations, les recadrages et les changements de taille. La barre d’options ne montre plus que le Zoom, la Main et **Fermer la comparaison** ; **Échap**, **Entrée**, un autre outil ou une retouche la quittent. Indisponible avec des plans de travail.
 - Les menus de fond et de contour des formes et des cadres montrent aussi les nuances du Nuancier : un clic en choisit une
 - Affichage › Aperçu du motif (indisponible avec des plans de travail ; le document répété tout autour, les déplacements bouclent aux bords de la zone de travail, règle de PhotoCraft ; Affichage › Afficher › Limites des carreaux de l'aperçu du motif entoure le document lui-même en bleu) et Aperçu pixel art (pixels nets à tous les zooms)
 - Affichage › Afficher : contours du calque et de la sélection, tracé cible, grille, repères et tranches se règlent pour chaque document. Un nouveau document reprend la dernière grille et les derniers repères choisis, même après un redémarrage
@@ -351,6 +355,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 
 ## Règles, repères, mesures et informations
 
+- Règle : glissez sa ligne ou le sommet du rapporteur pour la déplacer en entier, ou utilisez les flèches (Maj : 10 pixels). Suppr l'efface. Elle reste
+  visible sous les autres outils ; **Extras** la cache.
 - Affichage › Extras cache aussi les repères des échantillonnages de couleur ; leurs valeurs restent dans le panneau Informations.
 - Avec l’outil Déplacement, utilisez Ctrl + clic ou Maj + clic pour ajouter ou retirer un repère de la sélection.
   Vous pouvez ensuite modifier ou effacer les repères choisis en une fois. Ctrl + glisser déplace un repère.
@@ -452,6 +458,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   (`.csv`). Les deux formats conservent les colonnes utilisées par les lignes exportées.
 - Dans le Journal des mesures, la corbeille demande confirmation. Un clic droit sur une ligne propose **Exporter…** et **Supprimer** pour elle seule. La colonne Histogramme montre une coche.
 - Dans le Journal des mesures, les lignes que vous venez d'enregistrer sont déjà sélectionnées.
+- Au survol, chaque en-tête du Journal des mesures dit ce que contient sa colonne.
 - Dans le Journal des mesures, le blanc vaut 255 en 8 bits, 32 768 en 16 bits et 1 en 32 bits. Les mesures
   en 32 bits conservent les valeurs supérieures à 1.
 - Dans le Journal des mesures, la médiane reste vide en 32 bits RVB et niveaux de gris.
@@ -1048,6 +1055,11 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 
 ## Peinture
 
+- Sélecteur de formes : les sept dernières formes employées sont en tête, avec leur taille et leur outil. L'engrenage masque cette rangée ou la recherche.
+- Le Pot de peinture remplit au relâchement ; Échap avant de relâcher l'annule.
+- Pipette : un clic droit sur l'image règle la taille de l'échantillon ou copie la couleur (HTML, hexadécimal), aussi quand le sélecteur de couleur est ouvert.
+- Dans un document Lab de 8 ou 16 bits, le sélecteur de couleur garde les valeurs Lab prélevées telles quelles.
+- Barre d'options : la flèche d'un pourcentage ouvre un curseur ; Échap rend la valeur d'avant.
 - Tablettes graphiques : la pression, l’inclinaison, la rotation et la molette du stylet règlent le pinceau. Le bout gomme
   choisit la Gomme, et la pointe rend l’outil d’avant. Dans **Préférences › Outils**, désactivez la pression ou réglez sa
   courbe (Linéaire, Douce, Dure ou vos propres points).
@@ -1576,6 +1588,11 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   l’interface. L’image d’avant reste affichée jusqu’au résultat ; un clic ou une touche attend la fin du calcul.
 - Peindre sur le masque filtrant ne relance pas les filtres : l'image suit le trait, avec tous les outils de peinture et de retouche. Avec une très grande forme, elle est mise à
   jour au relâchement.
+- Filtre › Divers › **Couleur en transparence** retire une couleur de l'image et la rend transparente ; Filtre › Rendu › **Rééclairage**
+  remplace l'ombrage de l'image par celui d'une lampe. Les deux servent aussi de filtres dynamiques.
+- Calque › Filtre dynamique › **Ajouter un masque filtrant** remet un masque supprimé ; une sélection en donne la forme.
+- Calque › Nouveau calque de réglage › **Lumière** (Luminosité/Contraste dans les modes où Lumière n'existe pas).
+- Cristallisation tire de nouvelles cellules à chaque Dernier filtre.
 - **Filtre › Divers › Séparation de fréquences** sépare le calque actif en deux calques groupés au-dessus de lui : **Basse
   fréquence** (tons et couleurs) et **Haute fréquence** (grain et détails, en Lumière linéaire). Ensemble, ils redonnent
   l’image ; l’original reste intact dessous. L’aperçu montre les deux côte à côte : glissez sur l’image pour régler le
@@ -1868,6 +1885,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 
 ## Texte
 
+- Dans le panneau **Caractère**, une valeur hors plage est remplacée par la plus proche.
 - Texte : outils Texte horizontal et vertical et les deux Masques de texte (`T`) : un clic pose un texte de point, un glisser un cadre de paragraphe ; police, style, taille, lissage, alignement et couleur dans la barre d'options et dans la barre des tâches contextuelle qui flotte sous le texte saisi (police, corps, couleur, alignement, texte déformé ; déplacée par sa poignée, position épinglée ou réinitialisée, Fenêtre › Barre des tâches contextuelle) ; Ctrl + Entrée ou Échap valide, Ctrl + . annule ; les calques de texte restent modifiables après une taille d'image ou une transformation ; menu Texte : lissage, orientation, Créer un tracé de travail, Convertir en forme, conversion point/paragraphe, Pixelliser le calque de texte
 - Pendant la saisie d'un texte, Alt+Retour arrière et Alt+Suppr effacent un mot. Ctrl+Maj+L, C, R, J ou F aligne tout le
   texte à gauche, au centre, à droite, le justifie ou justifie aussi sa dernière ligne.

@@ -276,6 +276,7 @@ void MainWindow::exportDataSets()
         ++written;
     }
     progress.reset();
+    if (failure.isEmpty() && !stopped) d.remember(); // seule une exportation menée au bout se retient
     if (!failure.isEmpty()) QMessageBox::warning(this, tr("Exporter les ensembles de données"), failure);
     else if (stopped) statusBar()->showMessage(tr("Exportation arrêtée : %n fichier(s) écrit(s) dans %1", nullptr, written).arg(QDir::toNativeSeparators(d.folder())), 8000);
     else if (!skipped.isEmpty()) statusBar()->showMessage(tr("%n fichier(s) écrit(s) ; ensembles ignorés : %1", nullptr, written).arg(skipped.join(QStringLiteral(", "))), 8000);

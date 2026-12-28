@@ -16790,8 +16790,8 @@ static void testFilters()
         for (auto type : {img::WaveType::Sine, img::WaveType::Triangle, img::WaveType::Square}) {
             img::WaveSpec params;
             params.type = type;
-            params.amplitudeMin = 3;
-            params.amplitudeMax = 8;
+            params.amplitudeMin = 1; // les cinq générateurs s'ajoutent : 10 pixels au plus, sans atteindre les bords
+            params.amplitudeMax = 2;
             params.seed = 136;
             const auto render = [&](int horizontal, int vertical) {
                 auto pixels = source;
@@ -34332,6 +34332,7 @@ static void testVideoLayers()
     CHECK(!reloadFrame(f, changed).empty() && at(2) == 70); // le fichier n'a plus cette image
     CHECK(interpretFootage(f, 24).empty() && f.activeLayer()->video->fps == 24.f && f.timeline->fps == 12.f && !interpretFootage(f, 0).empty());
     CHECK(replaceFootage(f, {{frame(1), frame(2), frame(3), frame(4)}, {}, {}}, "/tmp/autre").empty() && f.timeline->duration == 4 && at(3) == 4);
+    CHECK(f.activeLayer()->video->fps == 24.f && replaceFootage(f, {{frame(1), frame(2), frame(3), frame(4)}, 10.f, {}}, "/tmp/anime").empty() && f.activeLayer()->video->fps == 10.f);
     // Les commandes touchent aussi le métrage, qui reste aligné
     at(0);
     videoCommand(f, VideoCommand::Duplicate);

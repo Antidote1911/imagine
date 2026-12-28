@@ -2194,15 +2194,14 @@ est terminée. Les écarts qui restent sont en section 7.
       Exporter sous (#13740), échantillonnages cachés par Extras (#11741), dossier manquant d'un lot (#13669), nom des panoramas (#14093),
       commandes toujours visibles (#14335), couleurs des menus (#25065), profils séparés (#9851), « Ne plus afficher » après la conversion
       (#23482). Série 403, essais de `test_403_fichiers.cpp`.
-- [ ] Édition › Menus : masquer ou colorer un sous-menu entier (#14338).
+- [x] Édition › Menus : masquer ou colorer un sous-menu entier (#14338). Série 405, essais `hiddenAndColoredSubmenus`, `hiddenCommandsKeepTheirKeys`.
 - [x] Sélecteur de formes : disque d'angle et d'arrondi (#11821, #25080, #25081), taille d'origine d'une pointe échantillonnée (#25078),
       clic droit au dehors (#23076). Panneau Formes : recherche (#17657), menu d'une ligne (#27165), alerte et champ vide de la Taille
       (#17651, #17652, #17656), confirmation pour plusieurs formes (#27161). Série 403, essais `brushPickerTip`,
       `rightClickClosesBrushPicker`, `brushesPanelSearch`, `brushesPanelSize`, `deleteSeveralBrushes`.
 - [x] Angle, Aire et Tolérance de la barre d'options (#27173, #12630, #32244), sélecteur d'outils prédéfinis (#19788, #16797), nombre de
       segments d'une symétrie (#17375). Série 403, essais `artHistoryFields`, `toolPresetPickerBlank`, `symmetrySegments`.
-- [ ] Formes récentes dans le sélecteur (#11884, #25077) : demande un historique par outil. Espace de travail et Rechercher au bout de la
-      barre d'options (#16799, #16800) : à décider avec les pages étroites. Menu du clic droit de la Gomme en Carré (#11937).
+- [ ] Espace de travail et Rechercher au bout de la barre d'options (#16799, #16800) : à décider avec les pages étroites. Menu du clic droit de la Gomme en Carré (#11937).
 - [x] Calques : nouveau style hors des groupes (#32118), essai `newStyleOutsideGroups` ; mode de fusion survolé (#22767), essai
       `hoveredBlendModePreview` ; menu de l'œil et Alt + clic (#17359, #18489), essai `eyeMenuAndAltClick` ; arrière-plan masqué (#14822),
       effets à l'échelle (#14993), Calque par Couper (#18277) ; objets dynamiques sur toute la sélection (#18287, #18459, #18460, #18462,
@@ -2221,6 +2220,30 @@ est terminée. Les écarts qui restent sont en section 7.
       `test_404_divers.cpp`, `fontPreviewSize`, `contentAwareScale`.
 - [ ] Médiane et pixels transparents verrouillés (#30812) ; tracé de travail en Exclure (#29303) ; mode Masque, annulation et couche
       dupliquée (#27478) ; Derrière et Effacer dans Contour ; X et Y d'un objet dynamique (#31368) ; renommer un motif du document (#31586).
+- [x] Égaliser au milieu des classes en 8 bits (#30380), générateurs d'Onde ajoutés (#32440), instantané fusionné qui garde l'arrière-plan
+      (#30373), calques vides masqués ou stylés (#30021), Contour sans rien à entourer, nom proposé par Convertir en objet lié (#26920), clic
+      sur des tranches verrouillées (#26589), annotation rétablie (#31274), Cristallisation et Dernier filtre (#27685), bulles du Journal des
+      mesures, Statistiques en Moyenne. Double-clic du panneau Motifs : déjà conforme. Série 405, essais de `test_405_divers.cpp`,
+      `testScripts`, `testWaveMeasured`.
+- [x] Couleur en transparence (#1576, #1683, #13433), Rééclairage (#735, #895), Nouveau à partir du Presse-papiers, calque Lumière (#6543),
+      Ajouter un masque filtrant (#30607), unités et échelle d'impression (#14136, #14135), JPG progressif d'Exporter sous (#13724), Rogner en
+      16 et 32 bits (#9299), étape Remplir en Fondu (#17480). Série 405, essais de `test_404_fichiers.cpp`, `testColorToAlpha`, `testRelight`.
+- [ ] Ton et Contraste automatiques sur le rendu d'un objet dynamique (#30443) : le rendu refait efface la correction, à concevoir. Couche
+      mélangée des pixels indexés (#17472), séparations CMJN à l'impression (#14125) : à comparer.
+- [x] Règle : clic sans effet, déplacement entier, flèches, Suppr, Échap, visible sous tous les outils (#11980, #11981, #11985, #11986, #11987) ;
+      menu de la Main (#12022), échelle de mesure cochée (#18888), sens du Zoom gardé (#12066, #18191), prise des rectangles à 100 % (#18123),
+      limites de la Pièce (#12453), proportions jusqu'à 999,999 (#18148), Maj sur une poignée (#12739), nom des symétries (#17898), point
+      d'insertion après Annuler (#16374), limites du panneau Caractère (#17864). Série 405, essais de `test_404_objetsa.cpp`.
+- [ ] La règle suit les rotations, symétries et recadrages de l'image, avec l'historique.
+- [x] Formes récentes dans le sélecteur (#11884, #25077), Pot de peinture au relâchement (#17744), sélecteur de couleur en Lab (#19716, #19720,
+      #25355), menu de la Pipette (#19715, #11747), alertes et curseurs des champs (#16809, #16810, #12669, #17741, #18643), « Seuil » en
+      Indexé et Bitmap (#11815, #18509), ordre des outils (#25168), une colonne (#13045), Rotation à 0° (#18744), motif gardé (#17753).
+      Série 405, essais de `test_404_peinture.cpp`.
+- [ ] Modes grisés du pinceau d'historique en Indexé et Bitmap (#12849).
+- [x] Comparer avec l'original : trois vues, Zoom ou Main retenu (#28253) ; cadence du métrage remplacé (#31785) ; réglages d'export des
+      ensembles de données retenus après une exportation finie ; tracé fermé d'un seul point. Série 406, essais `compareWithOriginal`, `testVideoLayers`.
+- [ ] Convergence HDR Pro manuelle (#14021), boîte Niveaux en colonne (#25727), pixels transparents d'un objet placé en CMJN et Lab (#30969),
+      « Appliquer l'effet aux limites de la zone de travail » dans les étapes Lisser et Contour progressif des fichiers .atn.
 - [x] Pointeur de la Sélection de tranche, flèche et couteau (#26587), boîte Diffusion rouverte où on l'a laissée (#29478). Déjà
       conforme : #19398 (tous les calques collés sont sélectionnés). Série 401, essai `sliceSelectPointerAndDiffusePlace`.
 - [x] Menu du panneau Calques réduit au sous-menu Groupe d'onglets pendant un recadrage (#17661) ; barre des tâches sous la boîte de

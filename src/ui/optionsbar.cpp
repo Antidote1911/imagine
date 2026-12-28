@@ -25,6 +25,8 @@
 #include <QApplication>
 #include <QButtonGroup>
 #include <QCheckBox>
+#include "canvaswidget.h"
+
 #include <QComboBox>
 #include <QDialog>
 #include <QDialogButtonBox>
@@ -3332,6 +3334,15 @@ QWidget* OptionsBar::comparePage()
             emit compareToolChosen(tool);
         });
     }
+    l->addWidget(separator());
+    // Comment l'original se montre (PhotoCraft #28253)
+    l->addWidget(new QLabel(tr("Affichage :")));
+    auto* view = new QComboBox;
+    view->setObjectName(QStringLiteral("compareView"));
+    view->addItems({tr("Divisé gauche/droite"), tr("Divisé haut/bas"), tr("Original seul")});
+    view->setCurrentIndex(static_cast<int>(CanvasWidget::compareView()));
+    connect(view, &QComboBox::activated, this, &OptionsBar::compareViewChosen);
+    l->addWidget(view);
     l->addWidget(separator());
     connect(button(QStringLiteral("check"), tr("Fermer la comparaison"), "compareClose"), &QToolButton::clicked, this, &OptionsBar::compareClosed);
     l->addStretch();

@@ -7,6 +7,7 @@
 #include "core/colormanage.h"
 
 #include <QPainter>
+#include <QSettings>
 
 #include <algorithm>
 #include <cmath>
@@ -58,12 +59,33 @@ bool CanvasWidget::startCompare()
     Compare c;
     c.before = picture(session_->opened(), img::displayFilter(session_->opened().color, viewColor_));
     if (c.before.isNull()) return false;
-    // Au milieu de l'image, si elle s'y voit
-    const QPointF centre = viewRotation().map(fromDoc(QPointF(session_->doc().width(), session_->doc().height()) / 2));
-    c.at = std::clamp(centre.x() / std::max(width(), 1), 0.0, 1.0);
+    c.view = compareView();
+    c.at = compareCentre(c.view);
     compare_ = std::move(c);
     update();
     return true;
+}
+
+double CanvasWidget::compareCentre(CompareView view) const
+{
+    // Au milieu de l'image, si elle s'y voit
+    const QPointF centre = viewRotation().map(fromDoc(QPointF(session_->doc().width(), session_->doc().height()) / 2));
+    return std::clamp(view == CompareView::TopBottom ? centre.y() / std::max(height(), 1) : centre.x() / std::max(width(), 1), 0.0, 1.0);
+}
+
+CanvasWidget::CompareView CanvasWidget::compareView()
+{
+    return static_cast<CompareView>(std::clamp(QSettings().value(QStringLiteral("compare/view"), 0).toInt(), 0, 2));
+}
+
+void CanvasWidget::setCompareView(CompareView view)
+{
+    QSettings().setValue(QStringLiteral("compare/view"), static_cast<int>(view));
+    if (!compare_ || compare_->view == view) return;
+    compare_->view = view;
+    compare_->at = compareCentre(view);
+    updateCursorShape();
+    update();
 }
 
 void CanvasWidget::endCompare()
@@ -83,7 +105,8 @@ void CanvasWidget::setComparePosition(double share)
 
 bool CanvasWidget::compareLineAt(QPointF widgetPos) const
 {
-    return compare_ && std::abs(widgetPos.x() - compare_->at * width()) <= kReach;
+    if (!compare_ || compare_->view == CompareView::Single) return false;
+    return compare_->view == CompareView::TopBottom ? std::abs(widgetPos.y() - compare_->at * height()) <= kReach : std::abs(widgetPos.x() - compare_->at * width()) <= kReach;
 }
 
 void CanvasWidget::paintCompare(QPainter& p)
@@ -97,7 +120,8 @@ void CanvasWidget::paintCompare(QPainter& p)
         const QTransform toDocument(m[0], m[3], m[6], m[1], m[4], m[7], m[2], m[5], m[8]);
         const QRectF frame(fromDoc(QPointF(0, 0)), fromDoc(QPointF(doc.width(), doc.height())));
         p.save();
-        p.setClipRect(QRectF(0, 0, compare_->at * width(), height()), Qt::IntersectClip);
+        const bool level = compare_->view == CompareView::TopBottom;
+        if (compare_->view != CompareView::Single) p.setClipRect(QRectF(0, 0, level ? width() : compare_->at * width(), level ? compare_->at * height() : height()), Qt::IntersectClip);
         p.setTransform(viewRotation(), true);
         p.setClipRect(frame, Qt::IntersectClip);
         p.setBrushOrigin(frame.topLeft());
@@ -108,14 +132,21 @@ void CanvasWidget::paintCompare(QPainter& p)
         p.drawImage(0, 0, before);
         p.restore();
     }
-    const double x = std::round(compare_->at * width());
+    if (compare_->view == CompareView::Single) return;
+    // La ligne de niveau est la ligne droite, tournée d'un quart de tour
+    const bool level = compare_->view == CompareView::TopBottom;
+    const double x = level ? 0 : std::round(compare_->at * width()), length = level ? width() : height();
     p.save();
-    p.fillRect(QRectF(x - 1.5, 0, 3, height()), QColor(0, 0, 0, 110));
-    p.fillRect(QRectF(x - 0.5, 0, 1, height()), Qt::white);
+    if (level) {
+        p.translate(0, std::round(compare_->at * height()));
+        p.rotate(-90);
+    }
+    p.fillRect(QRectF(x - 1.5, 0, 3, length), QColor(0, 0, 0, 110));
+    p.fillRect(QRectF(x - 0.5, 0, 1, length), Qt::white);
     p.setRenderHint(QPainter::Antialiasing);
     p.setPen(QPen(QColor(0, 0, 0, 160), 1));
     p.setBrush(Qt::white);
-    const QPointF grip(x, height() / 2.0);
+    const QPointF grip(x, length / 2.0);
     p.drawEllipse(grip, 9, 9);
     p.setPen(Qt::NoPen);
     p.setBrush(QColor(60, 60, 60));

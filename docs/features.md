@@ -76,6 +76,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   if you turn on quick select in the panel's preferences.
 - Edit › Menus lets you hide or colour commands. Ctrl-click a menu title to reveal hidden commands in that menu and its submenus until it closes.
   **Menu For: Panel Menus** does the same for panel menus, except the Layers panel menu.
+  A whole submenu can be hidden or coloured too, and a hidden command keeps its shortcut.
+- File › New from Clipboard opens the copied image as a new document.
+- Print settings: position and size in inches, centimeters, millimeters, points or picas; scale from 0.01 to 1500 %.
 - In Edit › Keyboard Shortcuts, search within the selected category. The dialog remembers the last category even if you cancel.
   **Panel Menus** lets you assign keys to the commands in the panel menus.
 - Large document tabs are on by default. The title shows **[scaled]** when pixel aspect ratio
@@ -216,6 +219,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 
 ## Documents, view and navigation
 
+- Double-click the Rotate View tool to return the view to 0°.
 - Zoom tool: Photoshop's zoom stops on click, Scrubby Zoom (drag left or right), zoom marquee (with Scrubby Zoom off, or
   with Shift), continuous zoom while the button is held, Zoom All Windows, Resize Windows to Fit (floating documents),
   Fill Screen; Hand: Scroll All Windows (or Shift); double-click the Zoom tool: 100%, the Hand: Fit on Screen
@@ -277,7 +281,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - A custom pixel aspect ratio can be saved without a name.
 - Saving a pixel aspect ratio whose factor is already listed renames that entry. Two ratios can share a name.
 - View › Show Active Layer Only: the canvas draws only the active layer, the groups that hold it and its clipping base, and follows the active layer; so does the Navigator. The document, its history and the Layers panel do not change
-- View › Compare with Original: the image as it was opened left of a line you can drag, the current image on the right. It follows rotations, crops and size changes. The options bar shows only Zoom, Hand and **Close Comparison**; **Esc**, **Enter**, another tool or an edit ends it. Not available with artboards.
+- View › Compare with Original has three views, chosen in the options bar: Split Left/Right, Split Top/Bottom, Original Only. Split Left/Right: the image as it was opened left of a line you can drag, the current image on the right. It follows rotations, crops and size changes. The options bar shows only Zoom, Hand and **Close Comparison**; **Esc**, **Enter**, another tool or an edit ends it. Not available with artboards.
 - The fill and stroke menus of shapes and frames also show the Swatches panel’s colors: click one to use it
 - View › Pattern Preview (not available with artboards; the document tiled around itself, moves wrap at the canvas edges, PhotoCraft's rule; View › Show › Pattern Preview Tile Bounds outlines the document itself in blue) and Pixel Art Preview (crisp pixels at every zoom)
 - View › Show: layer and selection edges, target path, grid, guides and slices are set for each document. A new document takes the last grid and guides you chose, even after a restart
@@ -320,6 +324,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 
 ## Rulers, guides, measuring and information
 
+- Ruler: drag its line or the protractor's vertex to move all of it, or use the arrow keys (Shift: 10 pixels). Delete clears it. It stays visible
+  under other tools; **Extras** hides it.
 - View › Extras also hides the color sampler marks; their values stay in the Info panel.
 - With the Move tool, Ctrl-click or Shift-click to add a guide to the selection or remove it.
   Edit or clear the selected guides together. Ctrl-drag moves a guide.
@@ -970,6 +976,11 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 
 ## Painting
 
+- Brush picker: the last seven brushes used come first, with their size and tool. The gear menu hides this row or the search field.
+- The Paint Bucket fills on release; press Escape before releasing to cancel.
+- Eyedropper: right-click the image to set the sample size or copy the color (HTML, hex), also while the color picker is open.
+- In 8- or 16-bit Lab documents, the color picker keeps picked Lab values as they are.
+- Options bar: the arrow in a percentage field opens a slider; Escape restores the previous value.
 - Pen tablets: pen pressure, tilt, rotation and wheel drive the brush. The eraser end selects the Eraser, and the tip
   returns to your previous tool. In **Preferences › Tools**, turn pressure off or adjust its curve (Linear, Soft, Hard,
   or your own points).
@@ -1436,7 +1447,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   Sharpen Edges, Unsharp Mask, Smart Sharpen; Twirl, Pinch, Spherize, Ripple, Wave, Polar Coordinates, Displace, Shear,
   ZigZag; Facet, Fragment, Mosaic, Color Halftone, Crystallize, Mezzotint, Pointillize; Clouds, Difference
   Clouds, Fibers, Lens Flare, Lighting Effects; Diffuse, Emboss, Find Edges, Solarize, Tiles, Trace Contour, Wind, Oil Paint, Extrude; High Pass, Minimum, Maximum,
-  Offset, Custom, HSB/HSL; De-Interlace, NTSC Colors; Last Filter (Ctrl+Alt+F)
+  Offset, Custom, HSB/HSL, Color to Alpha (removes a color and leaves transparency), Relight; De-Interlace, NTSC Colors; Last Filter (Ctrl+Alt+F)
 - Filter dialogs also show the result in a preview pane. Drag to pan, click to center, or double-click to see
   the whole image. In most filters, clicking the image centers the pane there. Hold down the Preview checkbox
   to see the image without the filter.
@@ -1723,6 +1734,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 
 ## Type
 
+- In the **Character** panel, an out-of-range value is replaced by the closest one.
 - Type: Horizontal and Vertical Type and the two Type Mask tools (`T`): a click starts point text, a drag a paragraph box; font, style, size, anti-aliasing, alignment and colour in the options bar and in the floating Contextual Task Bar under the text being typed (font, size, colour, alignment, Warp Text; drag it by its grip, pin or reset its position, Window › Contextual Task Bar); Ctrl+Enter or Esc commits, Ctrl+. cancels; text layers stay editable through resizing and transforms; Type menu: anti-aliasing, orientation, Create Work Path, Convert to Shape, point/paragraph conversion, Rasterize Type Layer
 - While editing text, Alt+Backspace and Alt+Delete delete a word. Ctrl+Shift+L, C, R, J or F aligns the whole text left,
   center or right, justifies it, or justifies its last line too.
