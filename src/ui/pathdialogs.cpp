@@ -6,7 +6,10 @@
 #include "core/pathcorners.h"
 #include "scaledslider.h"
 #include "session.h"
+#include "preferences.h"
+#include "toolstate.h"
 
+#include <QAction>
 #include <QButtonGroup>
 #include <QCheckBox>
 #include <QComboBox>
@@ -320,7 +323,7 @@ std::optional<ClippingPathChoice> askClippingPath(QWidget* parent, const QString
     return ClippingPathChoice{path->currentIndex() - 1, flat->value()};
 }
 
-std::optional<ShapeSizeChoice> askShapeSize(QWidget* parent, int kind, const ShapeSizeChoice& last)
+std::optional<ShapeSizeChoice> askShapeSize(QWidget* parent, int kind, const ShapeSizeChoice& last, QSize document, double dpi, int rulerUnit)
 {
     static const char* titles[] = {QT_TRANSLATE_NOOP("QObject", "Créer un rectangle"), QT_TRANSLATE_NOOP("QObject", "Créer une ellipse"),
                                    QT_TRANSLATE_NOOP("QObject", "Créer un triangle"), QT_TRANSLATE_NOOP("QObject", "Créer un polygone"),
@@ -337,8 +340,37 @@ std::optional<ShapeSizeChoice> askShapeSize(QWidget* parent, int kind, const Sha
         sp->setValue(v);
         return sp;
     };
-    auto* width = field(QStringLiteral("shapeWidth"), last.width, kind == 0 ? 0 : 1, 300000, QObject::tr(" px"));
-    auto* height = field(QStringLiteral("shapeHeight"), last.height, 1, 300000, QObject::tr(" px"));
+    auto* width = field(QStringLiteral("shapeWidth"), 0, 0, 1, {});
+    auto* height = field(QStringLiteral("shapeHeight"), 0, 0, 1, {});
+    int unit = last.unit >= 0 ? last.unit : rulerUnit;
+    double pixels[2] = {last.width, last.height};
+    QDoubleSpinBox* const sizes[2] = {width, height};
+    const auto scale = [&](int i) { return Preferences::unitPixels(unit, i == 0 ? document.width() : document.height(), dpi); };
+    const auto showUnit = [&] {
+        for (int i = 0; i < 2; ++i) {
+            const QSignalBlocker block(sizes[i]);
+            sizes[i]->setDecimals(Preferences::unitDecimals(unit));
+            sizes[i]->setSuffix(unit == 6 ? QObject::tr(" %") : CropSettings::unitSuffix(unit));
+            sizes[i]->setRange((i == 0 && kind == 0 ? 0 : 1) / scale(i), 300000 / scale(i));
+            sizes[i]->setValue(pixels[i] / scale(i));
+            for (QAction* a : sizes[i]->actions()) a->setChecked(a->data().toInt() == unit);
+        }
+    };
+    for (int i = 0; i < 2; ++i) {
+        QObject::connect(sizes[i], &QDoubleSpinBox::valueChanged, &dlg, [&, i](double v) { pixels[i] = v * scale(i); });
+        sizes[i]->setContextMenuPolicy(Qt::ActionsContextMenu);
+        for (int u = 0; u < 6; ++u) {
+            QAction* a = sizes[i]->addAction(Preferences::unitNames().at(u));
+            a->setCheckable(true);
+            a->setData(u);
+            QObject::connect(a, &QAction::triggered, &dlg, [&, u] {
+                for (QDoubleSpinBox* s : sizes) s->interpretText();
+                unit = u;
+                showUnit();
+            });
+        }
+    }
+    showUnit();
     form->addRow(QObject::tr("Largeur :"), width);
     form->addRow(QObject::tr("Hauteur :"), height);
     QDoubleSpinBox *radius = nullptr, *star = nullptr;
@@ -365,8 +397,9 @@ std::optional<ShapeSizeChoice> askShapeSize(QWidget* parent, int kind, const Sha
     form->addRow(okCancel(dlg));
     if (dlg.exec() != QDialog::Accepted) return std::nullopt;
     ShapeSizeChoice c = last;
-    c.width = width->value();
-    c.height = height->value();
+    c.width = pixels[0];
+    c.height = pixels[1];
+    c.unit = unit == rulerUnit ? -1 : unit;
     if (radius) c.radius = radius->value();
     if (sides) c.sides = sides->value();
     if (star) c.starIndent = star->value();

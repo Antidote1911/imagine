@@ -1326,13 +1326,24 @@ void MainWindow::strokeDialog()
     auto* blendBox = new QGroupBox(tr("Fusion"));
     auto* blendForm = new QFormLayout(blendBox);
     auto* mode = new QComboBox;
+    mode->setObjectName(QStringLiteral("strokeMode"));
     fillBlendModes(mode, true, true);
     setPaintModesEnabled(mode, s->targetHasTransparency(), true);
     selectBlendMode(mode, strokeMode_);
     greyBlendModes(mode, img::greyedModes(s->doc().color.format));
     auto* opacity = new OpacityField(strokeOpacity_);
     auto* preserve = new QCheckBox(tr("Conserver les zones transparentes"));
-    preserve->setChecked(strokePreserve_);
+    preserve->setObjectName(QStringLiteral("strokePreserve"));
+    // L'arrière-plan impose « non », le verrou des pixels transparents « oui » ; Derrière et Effacer s'en passent
+    const img::Layer* layer = s->doc().activeLayer();
+    const bool forced = !s->grayTarget() && layer && layer->transparencyLocked();
+    preserve->setChecked(forced ? !layer->background : strokePreserve_);
+    const auto usesPreserve = [=] {
+        const auto m = blendModeOf(mode);
+        return !forced && m != img::BlendMode::Behind && m != img::BlendMode::Clear;
+    };
+    connect(mode, &QComboBox::currentIndexChanged, &dlg, [=] { preserve->setEnabled(usesPreserve()); });
+    preserve->setEnabled(usesPreserve());
     blendForm->addRow(tr("Mode :"), mode);
     blendForm->addRow(tr("Opacité :"), opacity);
     blendForm->addRow(QString(), preserve);
@@ -1348,7 +1359,7 @@ void MainWindow::strokeDialog()
         positions[1]->setChecked(true);
         selectBlendMode(mode, img::BlendMode::Normal);
         opacity->setValue(100);
-        preserve->setChecked(false);
+        if (!forced) preserve->setChecked(false);
     });
     imagepick::attachPick(&dlg, [this, s, &sampled](QPoint p, Qt::KeyboardModifiers mods) {
         if (mods & Qt::AltModifier) return;
@@ -1369,11 +1380,11 @@ void MainWindow::strokeDialog()
         if (positions[k]->isChecked()) strokeLocation_ = k;
     strokeMode_ = blendModeOf(mode);
     strokeOpacity_ = opacity->value();
-    strokePreserve_ = preserve->isChecked();
+    if (preserve->isEnabled()) strokePreserve_ = preserve->isChecked();
     img::FillOptions options;
     options.opacity = static_cast<float>(strokeOpacity_) / 100.0f;
     options.mode = usableMode(strokeMode_, s->targetHasTransparency(), true);
-    options.preserveTransparency = strokePreserve_;
+    options.preserveTransparency = (forced || preserve->isEnabled()) && preserve->isChecked();
     if (s->nothingToStroke()) {
         QMessageBox::information(this, tr("Imagine"), tr("Il n'y a rien à entourer sur ce calque."));
         return;
