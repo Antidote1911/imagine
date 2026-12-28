@@ -289,6 +289,85 @@ private slots:
         QTRY_VERIFY(!bar->isEnabled());
         QVERIFY(!canvasChosen());
     }
+
+    // Transformation manuelle et Options de transf. : un côté se prend de 1 à 12 pixels d'écran hors de sa ligne, une poignée à
+    // 11, la rotation commence à 13 ; une boîte tordue ou trop petite garde ses zones (PhotoCraft #28327)
+    void transformZones()
+    {
+        MainWindow w;
+        w.resize(1600, 900);
+        QVERIFY(shown(w));
+        CanvasWidget* c = w.newDocument(400, 300, true);
+        if (std::abs(c->devicePixelRatioF() - 1) > 1e-3) QSKIP("mesuré à 100 %");
+        Session* s = c->session();
+        s->addLayer();
+        s->doc().activeLayer()->pixels.fillRect({100, 80, 200, 150}, {255, 0, 0, 255});
+        s->commit(QStringLiteral("Carré"));
+        w.setTool(Tool::Move);
+        w.tools().move = {};
+        w.tools().move.transformControls = true;
+        const int steps = s->history().index();
+        enum Zone { Scaled, Turned, Moved, Nothing };
+        const TransformState& t = w.tools().transform;
+        // Le geste, de `out` pixels hors du côté droit et `along` depuis son milieu, ou depuis le coin du bas
+        const auto pull = [&](bool session, double zoom, double out, double along, bool corner = false) {
+            c->zoomTo(zoom, c->fromDoc({300, 155}));
+            if (session) w.command(QStringLiteral("edit.freeTransform"))->trigger();
+            const QPointF from = c->fromDoc({300, corner ? 230. : 155.}) + QPointF(out, along);
+            const auto mouse = [&](QEvent::Type type, QPointF p) {
+                QMouseEvent e(type, p, c->mapToGlobal(p), type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton, type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton, Qt::NoModifier);
+                QApplication::sendEvent(c, &e);
+            };
+            mouse(QEvent::MouseMove, from);
+            mouse(QEvent::MouseButtonPress, from);
+            for (const double k : {0.5, 1.0}) mouse(QEvent::MouseMove, from + QPointF(-20, 30) * k);
+            Zone z = Nothing;
+            double sx = 1, sy = 1;
+            if (c->isTransforming()) {
+                sx = t.scaleX;
+                sy = t.scaleY;
+                z = std::abs(t.angle) > 0.5 ? Turned : std::abs(sx - 1) > 1e-6 || std::abs(sy - 1) > 1e-6 ? Scaled : Moved;
+            }
+            mouse(QEvent::MouseButtonRelease, from + QPointF(-20, 30));
+            if (c->isTransforming()) c->cancelTransform();
+            while (s->history().index() > steps) s->undo();
+            return std::tuple(z, sx, sy);
+        };
+        const auto zone = [&](auto... a) { return std::get<0>(pull(a...)); };
+        for (const bool session : {true, false})
+            for (const double zoom : {1., 2.}) {
+                QCOMPARE(zone(session, zoom, 1, 32), Scaled);
+                QCOMPARE(zone(session, zoom, 12, 32), Scaled);
+                QCOMPARE(zone(session, zoom, 13, 32), Turned);
+                QCOMPARE(zone(session, zoom, 24, 32), Turned);
+                QCOMPARE(zone(session, zoom, -10.5, 0), Scaled); // le milieu du côté, dedans
+                QCOMPARE(zone(session, zoom, -4, 8), Scaled);
+                QCOMPARE(zone(session, zoom, 4, 8, true), Scaled);
+                QCOMPARE(zone(session, zoom, 13, 13, true), Turned);
+                // Près du coin, les deux dimensions ; plus loin sur le côté, une seule
+                w.tools().transform.link = true;
+                const auto [z, sx, sy] = pull(session, zoom, 4, -8, true);
+                QVERIFY(z == Scaled && std::abs(sy - 1) > 1e-6);
+                if (session) {
+                    QCOMPARE(zone(true, zoom, 0, 32), Moved); // la ligne
+                    QCOMPARE(zone(true, zoom, -13, 0), Moved);
+                    QCOMPARE(zone(true, zoom, 30, 32), Turned);
+                }
+            }
+        // La poignée prise à côté d'elle ne saute pas sous le pointeur : 20 pixels de moins sur 200
+        QVERIFY(std::abs(std::get<1>(pull(true, 1, 10, 32)) - 0.9) < 0.01);
+
+        // Une boîte tordue : rien au-delà de sa petite poignée
+        c->zoomTo(1, c->fromDoc({200, 155}));
+        w.command(QStringLiteral("edit.freeTransform"))->trigger();
+        const QPointF side = c->fromDoc({300, 155});
+        QCOMPARE(c->transformHandleAt(side + QPointF(10, 32)), 3);
+        QCOMPARE(c->transformHandleAt(side + QPointF(10, 0)), 3);
+        w.tools().transform.makeQuad();
+        (*w.tools().transform.quad)[2] += QPointF(40, 0);
+        QCOMPARE(c->transformHandleAt(side + QPointF(10, 32)), -1);
+        c->cancelTransform();
+    }
 };
 static const UiTestsIn<UiTest411ObjetsB> registered;
 #include "test_411_objetsb.moc"
