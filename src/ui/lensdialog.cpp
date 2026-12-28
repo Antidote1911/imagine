@@ -13,6 +13,7 @@
 #include "colorpicker.h"
 
 #include "icons.h"
+#include "startfolder.h"
 
 #include <QApplication>
 #include <QCoreApplication>
@@ -707,7 +708,9 @@ LensDialog::LensDialog(QWidget* parent, Session* session, const img::Plane& targ
     connect(menu->addAction(tr("Enregistrer les paramètres…")), &QAction::triggered, this, [this] {
         auto path = QFileDialog::getSaveFileName(this, tr("Enregistrer les paramètres"), {}, tr("Correction de l’objectif (*.json)"));
         if (path.isEmpty()) return;
+        const QString chosen = path;
         if (!path.endsWith(".json", Qt::CaseInsensitive)) path += ".json";
+        if (!mayReplace(this, chosen, path)) return;
         QSaveFile file(path);
         const auto bytes = encodeLensPreset(preset());
         if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() || !file.commit())

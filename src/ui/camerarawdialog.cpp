@@ -4,6 +4,7 @@
 
 #include "curveeditor.h"
 #include "camerarawview.h"
+#include "startfolder.h"
 
 #include <QApplication>
 #include <QButtonGroup>
@@ -167,7 +168,9 @@ CameraRawDialog::CameraRawDialog(QWidget* parent, Session* session) : QDialog(pa
     connect(menu->addAction(tr("Enregistrer les paramètres…")), &QAction::triggered, this, [this] {
         QString path = QFileDialog::getSaveFileName(this, tr("Enregistrer les paramètres"), suggestedXmp_, tr("Paramètres Camera Raw (*.xmp)"));
         if (path.isEmpty()) return;
+        const QString chosen = path;
         if (!path.endsWith(QLatin1String(".xmp"), Qt::CaseInsensitive)) path += QStringLiteral(".xmp");
+        if (!mayReplace(this, chosen, path)) return;
         QString error;
         if (!saveSettings(path, &error)) QMessageBox::warning(this, tr("Enregistrer les paramètres"), error);
     });

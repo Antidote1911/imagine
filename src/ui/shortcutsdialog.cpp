@@ -120,7 +120,10 @@ public:
                 files_.insert(fi.completeBaseName(), fi.filePath());
             }
         active_ = QSettings().value(QLatin1String(kind.settings)).toString();
-        if (!sets_.count(active_)) active_.clear();
+        if (!sets_.count(active_)) {
+            if (QFileInfo::exists(fileOf(active_))) unread_ = active_;
+            active_.clear();
+        }
         QObject::connect(combo_, &QComboBox::activated, dlg, [this](int i) {
             const QString target = combo_->itemData(i).toString(); // la liste se refait quand la touche en attente est prise
             before();
@@ -149,13 +152,17 @@ public:
 
     void commit()
     {
+        QStringList refused;
         for (auto it = toDelete_.begin(); it != toDelete_.end(); ++it)
             if (QFile::exists(it.value()) && !QFile::moveToTrash(it.value())) QFile::remove(it.value());
         for (const QString& name : toWrite_)
             if (sets_.count(name)) {
                 QDir().mkpath(QFileInfo(fileOf(name)).absolutePath());
-                writeSetFile(fileOf(name), QLatin1String(kind_.root), sets_[name]);
+                if (!writeSetFile(fileOf(name), QLatin1String(kind_.root), sets_[name])) refused << QDir::toNativeSeparators(fileOf(name));
             }
+        if (!refused.isEmpty()) QMessageBox::warning(dlg_, QStringLiteral("Imagine"), tr("L'ensemble n'a pas pu être enregistré : %1").arg(refused.join(QStringLiteral(", "))));
+        // Un ensemble au fichier illisible reste celui en usage : son fichier peut revenir (PhotoCraft #25089)
+        if (active_.isEmpty() && !unread_.isEmpty()) return;
         if (active_.isEmpty()) QSettings().remove(QLatin1String(kind_.settings));
         else QSettings().setValue(QLatin1String(kind_.settings), active_);
     }
@@ -171,6 +178,7 @@ private:
     {
         apply(name.isEmpty() ? SetRows{} : sets_[name]);
         active_ = name;
+        unread_.clear(); // un autre choix
         refresh();
     }
 
@@ -254,6 +262,7 @@ private:
     std::map<QString, SetRows> sets_;
     QString active_;
     QSet<QString> toWrite_;
+    QString unread_; // l'ensemble en usage, au fichier illisible
     QHash<QString, QString> files_, toDelete_; // nom → fichier
 };
 

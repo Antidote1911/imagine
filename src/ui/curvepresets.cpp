@@ -1,5 +1,6 @@
 #include "curvepresets.h"
 
+#include "startfolder.h"
 #include "tonalpresetrow.h"
 #include "core/acv.h"
 
@@ -296,8 +297,10 @@ void populate(QWidget* row, QComboBox* channels, std::function<Adjustment()> cur
         QString selected = photoCraft;
         auto path = QFileDialog::getSaveFileName(row, save->text(), QStringLiteral("Courbes"), filters, &selected);
         if (path.isEmpty()) return;
+        const QString chosen = path;
         if (QFileInfo(path).suffix().isEmpty())
             path += selected == photoshop ? QStringLiteral(".acv") : selected == map ? QStringLiteral(".amp") : QStringLiteral(".pcrv");
+        if (!mayReplace(row, chosen, path)) return;
         const bool acv = path.endsWith(QLatin1String(".acv"), Qt::CaseInsensitive);
         const bool amp = path.endsWith(QLatin1String(".amp"), Qt::CaseInsensitive);
         Preset preset{QFileInfo(path).completeBaseName(), current()};

@@ -2,6 +2,7 @@
 
 #include "icons.h"
 #include "core/toolbarpreset.h"
+#include "startfolder.h"
 
 #include <QCheckBox>
 #include <QDir>
@@ -135,7 +136,9 @@ ToolbarDialog::ToolbarDialog(const ToolbarLayout& layout, QWidget* parent) : QDi
         QString file = QFileDialog::getSaveFileName(this, tr("Enregistrer le paramètre prédéfini"), QDir(dir).filePath(tr("Barre d'outils") + QStringLiteral(".tbr")),
                                                     tr("Barre d'outils (*.tbr)"));
         if (file.isEmpty()) return;
+        const QString chosen = file;
         if (!file.endsWith(QLatin1String(".tbr"), Qt::CaseInsensitive)) file += QStringLiteral(".tbr");
+        if (!mayReplace(this, chosen, file)) return;
         QSettings().setValue(QStringLiteral("toolbar/presetDir"), QFileInfo(file).path());
         if (!this->savePreset(file)) QMessageBox::warning(this, windowTitle(), tr("Impossible d'enregistrer « %1 ».").arg(QFileInfo(file).fileName()));
     });

@@ -6,6 +6,7 @@
 #include "angledial.h"
 #include "canvaswidget.h"
 #include "imagepick.h"
+#include "startfolder.h"
 #include "tonalpresetrow.h"
 
 #include <QApplication>
@@ -484,7 +485,9 @@ void LightingEditor::bindPresets()
     connect(presets_.save, &QAction::triggered, this, [this, filter, keep] {
         auto path = QFileDialog::getSaveFileName(&dlg_, presets_.save->text(), QStringLiteral("Eclairage.json"), filter);
         if (path.isEmpty()) return;
+        const QString chosen = path;
         if (QFileInfo(path).suffix().isEmpty()) path += QStringLiteral(".json");
+        if (!mayReplace(&dlg_, chosen, path)) return;
         const QString look = setup_.look();
         const QByteArray data = look.toUtf8();
         QSaveFile file(path);

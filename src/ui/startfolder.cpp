@@ -1,7 +1,10 @@
 #include "startfolder.h"
 
+#include <QCoreApplication>
 #include <QDir>
 #include <QFileInfo>
+#include <QMessageBox>
+#include <QPushButton>
 #include <QSettings>
 
 #include <future>
@@ -43,4 +46,16 @@ QString startFile(const QString& dir, const QString& name)
 {
     const QString folder = startFolder(dir);
     return folder.isEmpty() ? name : QDir(folder).filePath(name);
+}
+
+bool mayReplace(QWidget* parent, const QString& answered, const QString& written)
+{
+    if (written == answered || !QFileInfo::exists(written)) return true;
+    QMessageBox box(QMessageBox::Warning, QStringLiteral("Imagine"),
+                    QCoreApplication::translate("MainWindow", "Un fichier nommé « %1 » existe déjà. Voulez-vous le remplacer ?").arg(QFileInfo(written).fileName()), QMessageBox::Yes | QMessageBox::Cancel, parent);
+    box.setObjectName(QStringLiteral("replaceFile"));
+    box.button(QMessageBox::Yes)->setText(QCoreApplication::translate("MainWindow", "Remplacer"));
+    box.button(QMessageBox::Cancel)->setText(QCoreApplication::translate("MainWindow", "Annuler"));
+    box.setDefaultButton(QMessageBox::Cancel);
+    return box.exec() == QMessageBox::Yes;
 }

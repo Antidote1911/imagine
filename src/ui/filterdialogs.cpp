@@ -22,6 +22,7 @@
 #include "core/layermask.h"
 #include "core/nativepixels.h"
 #include "core/parallel.h"
+#include "startfolder.h"
 
 #include <QApplication>
 #include <QButtonGroup>
@@ -1590,7 +1591,9 @@ static std::optional<LastFilter> configureReduceNoise(QWidget* parent, Session* 
     QObject::connect(save, &QPushButton::clicked, &dlg, [&] {
         auto path = QFileDialog::getSaveFileName(&dlg, QObject::tr("Enregistrer les paramètres"), {}, types);
         if (path.isEmpty()) return;
+        const QString chosen = path;
         if (QFileInfo(path).suffix().isEmpty()) path += ".json";
+        if (!mayReplace(&dlg, chosen, path)) return;
         QSaveFile file(path);
         const auto data = encodeDenoisePreset(read());
         if (!file.open(QIODevice::WriteOnly) || file.write(data) != data.size() || !file.commit())

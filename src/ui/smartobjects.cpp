@@ -1006,7 +1006,10 @@ void MainWindow::convertToLinked(const QString& given)
                    : QFileDialog::getSaveFileName(this, tr("Convertir en objet lié"), lastDir() + QLatin1Char('/') + name,
                                                   tr("Imagine (*.imagine);;Photoshop (*.psd);;Format de document volumineux (*.psb);;PNG (*.png);;JPEG (*.jpg *.jpeg);;WebP (*.webp);;TIFF (*.tif *.tiff);;BMP (*.bmp)"));
     if (path.isEmpty()) return;
-    if (QFileInfo(path).suffix().isEmpty()) path += QLatin1Char('.') + QLatin1String(kNative);
+    if (const QString chosen = path; QFileInfo(path).suffix().isEmpty()) {
+        path += QLatin1Char('.') + QLatin1String(kNative);
+        if (!mayReplace(this, chosen, path)) return;
+    }
     Session contents(*l->smart->contents, tr("Ouvrir"));
     if (!writeSessionFile(&contents, path, true)) return;
     // Ce calque seul est lié, avec un contenu à lui : les copies qui partageaient le sien le gardent (PhotoCraft #26917)

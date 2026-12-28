@@ -741,7 +741,9 @@ ContactSheetDialog::ContactSheetDialog(const ContactSheetSettings& initial, bool
     connect(saveButton, &QPushButton::clicked, this, [this, filter] {
         QString path = QFileDialog::getSaveFileName(this, tr("Enregistrer"), QDir(lastFolder()).filePath(tr("Planche contact II.xml")), filter);
         if (path.isEmpty()) return;
+        const QString chosen = path;
         if (QFileInfo(path).suffix().isEmpty()) path += QStringLiteral(".xml");
+        if (!mayReplace(this, chosen, path)) return;
         gather_();
         QFile f(path);
         if (!f.open(QIODevice::WriteOnly) || f.write(settings_.toXml().toUtf8()) < 0)
