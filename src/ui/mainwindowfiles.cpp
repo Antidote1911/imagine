@@ -1244,6 +1244,7 @@ bool MainWindow::closeTab(int index, bool several, CloseAnswers* answers)
 {
     auto* canvas = canvasAt(index);
     if (!canvas) return true;
+    if (canvas == compareCanvas_) endCompare(); // avant la question, même si la réponse est Annuler ; un autre document la laisse (PhotoCraft #28255)
     canvas->session()->finishLate();
     const bool pencilNormal = !several && pencilClosesWith(canvas);
     if (canvas == currentCanvas() && !settlePerspectiveCrop(tr("Recadrer l'image avant de fermer ?"))) return false;

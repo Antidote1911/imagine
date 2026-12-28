@@ -167,7 +167,8 @@ bool MainWindow::comparing() const { return compareCanvas_ && compareCanvas_->co
 void MainWindow::startCompare()
 {
     CanvasWidget* c = currentCanvas();
-    if (!c || comparing() || !c->startCompare()) return;
+    // Une action en pause perdrait ses étapes suivantes, que la comparaison retient (PhotoCraft #28255)
+    if (!c || comparing() || (actionsPanel_ && actionsPanel_->playing()) || !c->startCompare()) return;
     const Tool before = tools_.tool;
     compareCanvas_ = c;
     compareTool_ = before;
@@ -1078,7 +1079,7 @@ void MainWindow::updateActions()
             QAction* compare = commands_[QStringLiteral("view.compareWithOriginal")];
             compare->setCheckable(true);
             compare->setChecked(comparing());
-            compare->setEnabled(c && (comparing() || c->canCompare()));
+            compare->setEnabled(c && (comparing() || (c->canCompare() && !(actionsPanel_ && actionsPanel_->playing()))));
             QAction* pixelArt = commands_[QStringLiteral("view.pixelArtPreview")];
             pixelArt->setCheckable(true);
             pixelArt->setChecked(pixelArtPreview_);

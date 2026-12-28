@@ -116,6 +116,36 @@ private slots:
         c->setCompareView(CanvasWidget::CompareView::LeftRight);
     }
 
+    // Fermer un autre document laisse la comparaison ; fermer le sien la finit avant la question. Modifier la barre d'outils attend et
+    // dit pourquoi ; elle ne commence pas pendant une action en pause (PhotoCraft #28255)
+    void compareCloseAndWaits()
+    {
+        MainWindow w;
+        QVERIFY(shown(w));
+        w.newDocument(80, 60, true);
+        CanvasWidget* c = w.newDocument(80, 60, true);
+        c->session()->addLayer();
+        QAction* compare = w.command(QStringLiteral("view.compareWithOriginal"));
+        compare->trigger();
+        QVERIFY(c->comparing());
+        w.statusBar()->clearMessage();
+        emit w.toolBox()->customizeRequested();
+        QVERIFY(w.statusBar()->currentMessage().contains(QStringLiteral("comparaison")));
+        emit w.documentArea()->closeRequested(0);
+        QCOMPARE(w.documentArea()->count(), 1);
+        QVERIFY(c->comparing());
+        c->session()->setUnsaved(true);
+        bool during = true;
+        QTimer::singleShot(0, [&] {
+            during = c->comparing();
+            if (QWidget* box = QApplication::activeModalWidget()) box->close();
+        });
+        w.command(QStringLiteral("file.close"))->trigger();
+        QCOMPARE(w.documentArea()->count(), 1);
+        QVERIFY(!during && !c->comparing());
+        c->session()->setUnsaved(false);
+    }
+
     // Après Taille de l'image, l'original refait ses styles comme l'image courante, à la nouvelle taille ou à l'ancienne ; un quart
     // de tour et l'annulation les suivent (PhotoCraft #28255)
     void compareRedrawsStyles()

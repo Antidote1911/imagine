@@ -517,7 +517,10 @@ void MainWindow::createBars()
 
     connect(toolBox_, &ToolBox::toolSelected, this, &MainWindow::setTool);
     connect(toolBox_, &ToolBox::toolClicked, this, &MainWindow::toolClicked);
-    connect(toolBox_, &ToolBox::customizeRequested, this, [this] { commands_[QStringLiteral("edit.toolbar")]->trigger(); });
+    connect(toolBox_, &ToolBox::customizeRequested, this, [this] {
+        if (comparing()) statusBar()->showMessage(waitingRefusal(QStringLiteral("edit.toolbar")), 5000);
+        else commands_[QStringLiteral("edit.toolbar")]->trigger();
+    });
     connect(toolBox_->colorWell(), &ColorWell::changed, this, &MainWindow::colorsChanged);
     connect(toolBox_->colorWell(), &ColorWell::foregroundPicked, this, [this] { recolorSelected(false); });
     connect(toolBox_->quickMaskButton(), &QToolButton::clicked, this, [this] {
