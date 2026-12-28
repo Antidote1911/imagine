@@ -659,8 +659,6 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   couche. Valider sans changement laisse l’historique intact.
 - Dans les huit modes de fusion où le réglage Fond modifie le calcul des couleurs, il conserve cet effet
   après écrêtage ou ajout d’un style de calque. À 0 % de fond, le contour vectoriel reste visible.
-- Sur les courbes lissées, les contours intérieurs, centrés et extérieurs suivent le bord entre les pixels.
-  Un point de pinceau rond garde ainsi sa forme, même avec un contour large.
 - Contour en dégradé propose Simuler et les méthodes Perceptive, Linéaire, Classique et Lisse, y compris
   avec Forme éclatée. Les fichiers Imagine et PSD conservent ces choix. Avec **Aligner sur le calque**,
   le dégradé couvre la zone de travail pour un groupe ordinaire et le contour lui-même pour un calque seul,

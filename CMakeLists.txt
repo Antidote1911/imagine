@@ -186,7 +186,6 @@ add_library(imagine_core STATIC
     src/core/exactinks.h
     src/core/livegradient.h src/core/livegradient.cpp
     src/core/effects.h    src/core/effects.cpp
-    src/core/strokeedges.h src/core/strokeedges.cpp
     src/core/stylepresets.h src/core/stylepresets.cpp
     src/core/channels.h src/core/channels.cpp
     src/core/movepixels.h src/core/movepixels.cpp

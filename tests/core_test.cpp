@@ -28100,60 +28100,16 @@ static void testGradientStrokeDither()
             }
 }
 
-// Contours de courbes lissées (#23372). Un point de pinceau à centre fractionnaire, suréchantillonné
-// 16 × 16. L'écart maximal à un cercle idéal ne doit pas dépasser celui du point sans contour.
+// Contours autour d'un bord lissé : sa couverture seule le place (PhotoCraft #26184)
 static void testRoundStroke()
 {
     constexpr int n = 140;
-    constexpr float cx = 70.3f, cy = 70.6f, radius = 30;
     Document d(n, n);
     d.addLayer("Blanc");
     d.layer(0).pixels.fillRect(d.bounds(), {255, 255, 255, 255});
     d.addLayer("Point");
     CHECK(convertDepth(d, SampleType::U16, false, "Fond", "Fusion"));
     std::vector<float> px(n * n * 4);
-    for (int y = 0; y < n; ++y)
-        for (int x = 0; x < n; ++x) {
-            if (std::hypot(x + 0.5f - cx, y + 0.5f - cy) > radius + 1) continue;
-            int hits = 0;
-            for (int j = 0; j < 16; ++j)
-                for (int i = 0; i < 16; ++i)
-                    hits += std::hypot(x + (i + 0.5f) / 16 - cx, y + (j + 0.5f) / 16 - cy) <= radius;
-            const size_t k = static_cast<size_t>(y * n + x) * 4;
-            px[k] = 1;
-            px[k + 3] = hits / 256.f;
-        }
-    writeNative(d.layer(1).pixels, d.color, d.bounds(), px.data());
-    const auto error = [&](float size, StrokePosition position, bool inner) {
-        Effect stroke = defaultEffect(FxKind::Stroke);
-        stroke.size = size;
-        stroke.color = {0, 0, 0};
-        stroke.position = position;
-        d.layer(1).style = size > 0 ? std::make_shared<const LayerStyle>(LayerStyle{true, {stroke}}) : nullptr;
-        d.compositeNative(d.bounds(), px.data());
-        const float width = position == StrokePosition::Center ? size / 2 : size;
-        float worst = 0;
-        for (int y = 0; y < n; ++y)
-            for (int x = 0; x < n; ++x) {
-                const float dr = std::hypot(x + 0.5f - cx, y + 0.5f - cy) - radius;
-                const float offset = (inner ? -dr : dr) - width;
-                if (std::abs(offset) >= 1.5f) continue;
-                // Noir sur rouge côté intérieur, noir ou rouge sur blanc côté extérieur.
-                const float ink = 1 - px[static_cast<size_t>(y * n + x) * 4 + (inner ? 0 : 1)];
-                worst = std::max(worst, std::abs(ink - std::clamp(0.5f - offset, 0.f, 1.f)));
-            }
-        return worst;
-    };
-    const float own = error(0, StrokePosition::Outside, false);
-    CHECK(own < 0.1f);
-    for (float size : {3.f, 10.f, 19.f, 25.f}) CHECK(error(size, StrokePosition::Outside, false) <= own);
-    for (float size : {3.f, 10.f}) {
-        CHECK(error(size, StrokePosition::Inside, true) <= own);
-        CHECK(error(2 * size, StrokePosition::Center, true) <= own);
-        CHECK(error(2 * size, StrokePosition::Center, false) <= own);
-    }
-
-    // Près des coins, les segments de bord ne doivent pas dépasser les côtés du carré.
     Effect stroke = defaultEffect(FxKind::Stroke);
     stroke.position = StrokePosition::Outside;
     stroke.color = {0, 0, 0};
@@ -28163,6 +28119,12 @@ static void testRoundStroke()
         d.compositeNative(d.bounds(), px.data());
     };
     const auto ink = [&](int x, int y) { return 1 - px[static_cast<size_t>(y * n + x) * 4]; };
+    // Un bord à 45°, à demi couvert : le pixel plein en diagonale, à √2, est plus près que celui d'à côté, à 1 + 1/2
+    for (int y = 0; y < n; ++y)
+        for (int x = 0; x < n; ++x) px[static_cast<size_t>(y * n + x) * 4 + 3] = x < y ? 1.f : x == y ? 0.5f : 0.f;
+    writeNative(d.layer(1).pixels, d.color, d.bounds(), px.data());
+    render(1);
+    for (int y = 40; y < 100; ++y) CHECK(std::abs(ink(y + 1, y) - (1.5f - 1.41421356f + 0.5f)) < 0.01f);
     for (float edge : {40.5f, 40.75f, 40.9f}) {
         const auto overlap = [&](int x) { return std::clamp(std::min(edge + 60, x + 1.f) - std::max(edge, float(x)), 0.f, 1.f); };
         std::fill(px.begin(), px.end(), 0.f);

@@ -2,7 +2,6 @@
 
 #include "parallel.h"
 #include "pixelsource.h"
-#include "strokeedges.h"
 #include "tilebuffer.h"
 #include "translate.h"
 
@@ -21,7 +20,7 @@ namespace {
 
 constexpr float kPi = 3.14159265358979f;
 // Couverture au-dessus de laquelle un pixel est dans la forme (PhotoCraft, INSIDE_EPS)
-constexpr float kInsideEps = StrokeEdges::epsilon;
+constexpr float kInsideEps = 0.5f / 255.0f;
 // Distance au-delà de laquelle un effet n'est plus calculé (PhotoCraft, MAX_REACH)
 constexpr float kMaxReach = 512.0f;
 constexpr float kFar = 1.0e9f;
@@ -509,14 +508,14 @@ enum class Metric { Euclidean, Chamfer };
 
 // Distance du centre de chaque pixel hors de la forme à son bord (le bord dans le pixel le plus proche est
 // placé par sa couverture) ; -0,5 dans la forme
-std::vector<float> distOutside(const Map& s, Metric m, std::vector<uint32_t>* nearest = nullptr)
+std::vector<float> distOutside(const Map& s, Metric m)
 {
     if (m == Metric::Chamfer) {
         std::vector<float> start(s.v.size());
         eachRow(s.w, s.h, [&](size_t from, size_t to) {
             for (size_t i = from; i < to; ++i) start[i] = inside(s.v[i]) ? 1 - std::min(s.v[i], 1.f) : kChamferInf;
         });
-        std::vector<float> d = chamferFrom(std::move(start), s.w, s.h, nearest);
+        std::vector<float> d = chamferFrom(std::move(start), s.w, s.h);
         eachRow(s.w, s.h, [&](size_t from, size_t to) {
             for (size_t i = from; i < to; ++i) d[i] = inside(s.v[i]) ? -0.5f : d[i] - 0.5f;
         });
@@ -526,7 +525,6 @@ std::vector<float> distOutside(const Map& s, Metric m, std::vector<uint32_t>* ne
     eachRow(s.w, s.h, [&, &d = d, &near = near](size_t from, size_t to) {
         for (size_t i = from; i < to; ++i) d[i] = inside(s.v[i]) ? -0.5f : d[i] - 0.5f + (1 - std::min(s.v[near[i]], 1.f));
     });
-    if (nearest) *nearest = std::move(near);
     return d;
 }
 
@@ -540,16 +538,44 @@ std::vector<float> distInside(const Map& s)
     return d;
 }
 
-// Les champs du contour seuls mesurent la position et la direction des bords lissés.
-// Sur les formes à bord franc, on garde les distances initiales sans mémoriser les germes.
-std::vector<float> strokeInsideDistance(const Map& s, const StrokeEdges& edges, float width, bool raster)
+// Alpha rapporté au maximum de son voisinage 3 × 3 : la couverture d'un bord lissé, sans l'opacité de la forme. Vide si la forme
+// n'a aucun pixel couvert en partie
+std::vector<float> edgeCoverage(const Map& s)
+{
+    const auto partial = [](float a) { return inside(a) && a < 1 - kInsideEps; };
+    std::vector<float> out(s.v.size());
+    std::atomic<bool> any{false};
+    parallelRows(s.h, s.v.size(), [&](int y) {
+        bool found = false;
+        for (int x = 0; x < s.w; ++x) {
+            const size_t i = static_cast<size_t>(y) * s.w + x;
+            const float a = s.v[i];
+            if (!inside(a)) continue;
+            float peak = a;
+            if (partial(a))
+                for (int v = std::max(0, y - 1); v <= std::min(s.h - 1, y + 1); ++v)
+                    for (int u = std::max(0, x - 1); u <= std::min(s.w - 1, x + 1); ++u) peak = std::max(peak, s.v[static_cast<size_t>(v) * s.w + u]);
+            out[i] = a / peak;
+            found |= partial(out[i]);
+        }
+        if (found) any = true;
+    });
+    if (!any) out.clear();
+    return out;
+}
+
+// Contours intérieurs et centrés, au chanfrein. Comme Photoshop, le bord lissé d'une courbe n'est placé que par sa couverture,
+// sans chercher sa direction (PhotoCraft #26184)
+std::vector<float> strokeInsideDistance(const Map& s, const std::vector<float>& coverage, bool raster)
 {
     std::vector<float> seeds(s.v.size());
     eachRow(s.w, s.h, [&](size_t from, size_t to) {
-        for (size_t i = from; i < to; ++i) seeds[i] = !inside(s.v[i]) ? 0.f : edges.coverage(i) < 1 - kInsideEps ? edges.coverage(i) : kChamferInf;
+        for (size_t i = from; i < to; ++i) {
+            const float c = coverage.empty() ? 1.f : coverage[i];
+            seeds[i] = !inside(s.v[i]) ? 0.f : c < 1 - kInsideEps ? c : kChamferInf;
+        }
     });
-    std::vector<uint32_t> nearest;
-    auto d = chamferFrom(std::move(seeds), s.w, s.h, edges.hasPartial() ? &nearest : nullptr);
+    auto d = chamferFrom(std::move(seeds), s.w, s.h);
     eachRow(s.w, s.h, [&](size_t from, size_t to) {
         for (size_t i = from; i < to; ++i) {
             // L'intérieur translucide d'un calque de pixels prend aussi le contour.
@@ -557,23 +583,16 @@ std::vector<float> strokeInsideDistance(const Map& s, const StrokeEdges& edges, 
             d[i] = !inside(a) ? -0.5f : (raster && a < 1 && d[i] > 1) ? 0.f : d[i] - 0.5f;
         }
     });
-    edges.refine(StrokeEdges::Field::Inside, width, nearest, d);
     return d;
 }
 
 bool strokeOutsideExact(float outW) { return outW >= 20.f; }
 
-std::vector<float> strokeOutsideDistance(const Map& s, const StrokeEdges& edges, float width)
+// Les angles francs gardent le chanfrein 5 × 5 même pour les contours larges (mires de 1 à 70 px) ; autour d'un bord lissé, un
+// contour large prend la distance exacte, l'octogone du chanfrein s'y verrait
+std::vector<float> strokeOutsideDistance(const Map& s, const std::vector<float>& coverage, float width)
 {
-    const bool exact = strokeOutsideExact(width);
-    std::vector<uint32_t> nearest;
-    // Les angles francs gardent le chanfrein 5 × 5 même pour les contours
-    // larges (mires de 1 à 70 px). Sur une courbe lissée le pied de la normale
-    // doit être recherché autour du vrai pixel le plus proche.
-    auto d = distOutside(s, Metric::Chamfer, !exact && edges.hasSharp() ? &nearest : nullptr);
-    if (exact && edges.hasSharp()) nearest = edtNearest([&](size_t i) { return inside(s.v[i]); }, s.w, s.h, s.ox, s.oy).second;
-    edges.refine(exact ? StrokeEdges::Field::OutsideExact : StrokeEdges::Field::Outside, width, nearest, d);
-    return d;
+    return distOutside(s, strokeOutsideExact(width) && !coverage.empty() ? Metric::Euclidean : Metric::Chamfer);
 }
 
 // Grossit la forme de r pixels (au chanfrein), en gardant son bord adouci
@@ -1850,7 +1869,7 @@ int effectsMargin(const LayerStyle& s)
         case FxKind::InnerShadow: r = e.distance + e.size; break;
         case FxKind::OuterGlow:
         case FxKind::InnerGlow: r = e.size; break;
-        case FxKind::Stroke: r = e.size + StrokeEdges::radius; break;
+        case FxKind::Stroke: r = e.size; break;
         case FxKind::Satin: r = satinDistance(e) + e.size; break;
         case FxKind::BevelEmboss: r = e.size + e.soften; break;
         default: break;
@@ -1895,10 +1914,10 @@ void computeStrokes(EffectFields& F, const std::vector<Effect>& effects, const M
         out = std::max(out, ow);
     }
     if (in <= 0 && chamfer <= 0 && exact <= 0) return;
-    const StrokeEdges edges(strokeShape.v, strokeShape.w, strokeShape.h);
-    if (in > 0) F.din = strokeInsideDistance(strokeShape, edges, in, raster);
-    if (chamfer > 0) F.dout = strokeOutsideDistance(strokeShape, edges, chamfer);
-    if (exact > 0) F.doutExact = strokeOutsideDistance(strokeShape, edges, exact);
+    const std::vector<float> coverage = edgeCoverage(strokeShape);
+    if (in > 0) F.din = strokeInsideDistance(strokeShape, coverage, raster);
+    if (chamfer > 0) F.dout = strokeOutsideDistance(strokeShape, coverage, chamfer);
+    if (exact > 0) F.doutExact = strokeOutsideDistance(strokeShape, coverage, exact);
 }
 
 // Les cartes sur big de la forme shape ; strokeShape : celle que voient les contours (vide : sans eux), binary : elle ne vaut
@@ -1950,13 +1969,13 @@ EffectFields computeFields(const std::vector<Effect>& effects, const GlobalLight
                 }
                 // Contours intérieurs, centrés ou mixtes : biseau interne de la forme avec ses contours.
                 std::optional<Map> band;
-                const StrokeEdges edges(shape.v, w, h);
+                const std::vector<float> coverage = edgeCoverage(shape);
                 for (const Effect* s : items)
                     if (s->kind == FxKind::Stroke) {
                         const auto [inW, outW] = strokeWidths(*s);
                         std::vector<float> din, dout;
-                        if (inW > 0) din = strokeInsideDistance(shape, edges, inW, !colored);
-                        if (outW > 0) dout = strokeOutsideDistance(shape, edges, outW);
+                        if (inW > 0) din = strokeInsideDistance(shape, coverage, !colored);
+                        if (outW > 0) dout = strokeOutsideDistance(shape, coverage, outW);
                         Map b(w, h, 0);
                         eachRow(w, h, [&](size_t from, size_t to) {
                             for (size_t i = from; i < to; ++i)
@@ -2100,7 +2119,7 @@ std::shared_ptr<const EffectMaps> computeEffectMaps(const LayerStyle& style, con
 namespace {
 
 // Jusqu'où un pixel de la forme change les cartes, compté large : le noyau de chaque flou, les distances au-delà
-// desquelles rien ne se peint, et les pixels de bord que lit StrokeEdges
+// desquelles rien ne se peint, et les pixels de bord que lit edgeCoverage
 int mapsReach(const std::vector<Effect>& effects)
 {
     float strokes = 0, most = 0;

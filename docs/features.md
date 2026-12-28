@@ -604,8 +604,6 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   Underlying Layer. Confirming unchanged settings leaves history intact.
 - In the eight blend modes where Fill changes the color calculation, it keeps that effect when you clip
   the layer or add a layer style. At 0% Fill, a shape’s vector stroke remains visible.
-- Inside, center and outside strokes follow the subpixel edge of anti-aliased curves.
-  A round brush dab stays round even with a wide stroke.
 - Gradient strokes support Dither and the Perceptual, Linear, Classic and Smooth methods, including
   Shape Burst. Imagine and PSD files preserve these settings. With **Align with Layer** enabled, the gradient
   spans the document canvas for a plain group and the stroke itself for a pixel layer, an artboard or a
