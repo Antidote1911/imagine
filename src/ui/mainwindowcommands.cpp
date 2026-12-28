@@ -2197,7 +2197,9 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
                  QDialog dlg(this);
                  dlg.setWindowTitle(tr("Nouvel espace de travail"));
                  auto* form = new QFormLayout(&dlg);
-                 auto* name = new QLineEdit(tr("Espace de travail %1").arg(customWorkspaces().size() + 1));
+                 int number = 1; // le premier nom libre (PhotoCraft #29128)
+                 while (customWorkspaces().contains(tr("Espace de travail %1").arg(number), Qt::CaseInsensitive)) ++number;
+                 auto* name = new QLineEdit(tr("Espace de travail %1").arg(number));
                  name->setObjectName(QStringLiteral("workspaceName"));
                  name->selectAll();
                  form->addRow(tr("Nom :"), name);

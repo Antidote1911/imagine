@@ -180,6 +180,7 @@ void MainWindow::setTool(Tool tool)
             if (CanvasWidget* c = canvasAt(i)) c->session()->dropFloating();
     const bool pathToolChanged = (tools_.tool == Tool::PathSelection) != (tool == Tool::PathSelection);
     tools_.tool = tool;
+    tools_.syncShapeStroke();
     if (pencilNormal) setPencilNormal();
     switch (tool) {
     case Tool::Brush: case Tool::Pencil: case Tool::MixerBrush: case Tool::Eraser: case Tool::CloneStamp: case Tool::PatternStamp: case Tool::HistoryBrush:
@@ -2040,7 +2041,7 @@ ContextTaskBar* MainWindow::buildTaskBar(const QString& kind, CanvasWidget* c)
             popup->addSeparator();
             popup->addAction(commands_[QStringLiteral("select.selectAndMask")]);
         });
-        QToolButton* toggle = b->addCommand(cmd("layer.layerMask.enabled"), "toggle-right", tr("Désactiver le masque"));
+        QToolButton* toggle = b->addCommand(cmd("layer.layerMask.enabled"), "layer-mask-slash", tr("Désactiver le masque"));
         toggle->setObjectName(QStringLiteral("maskTaskBarToggle"));
         // Affichage du masque : sur les calques, en noir et blanc, en incrustation ; pas d'état d'historique
         auto* views = new QActionGroup(b);
@@ -2257,6 +2258,8 @@ void MainWindow::updateTaskBar()
     if (auto* toggle = taskBar_->findChild<QToolButton*>(QStringLiteral("maskTaskBarToggle"))) {
         const img::LayerMask* m = c->session()->chosenMask();
         const QString tip = m && !m->enabled ? tr("Activer le masque") : tr("Désactiver le masque");
+        // L'icône dit ce que fera le clic : un masque barré, ou un masque (PhotoCraft #29092)
+        toggle->setIcon(icons::get(m && !m->enabled ? QStringLiteral("layer-mask") : QStringLiteral("layer-mask-slash")));
         toggle->setToolTip(tip);
         toggle->setAccessibleName(tip);
     }

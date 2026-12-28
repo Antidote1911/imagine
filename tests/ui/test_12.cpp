@@ -5513,6 +5513,16 @@ private slots:
         s->undo();
         QVERIFY(!d.activeLayer()->vmask);
         QCOMPARE(pixel(5, 50), QColor(255, 0, 0));
+        // Un fond de couleur unie qui en a un est une forme : tout le sous-menu est grisé, pas celui d'un dégradé (PhotoCraft #30656)
+        for (const auto kind : {img::FillContent::Kind::Solid, img::FillContent::Kind::Gradient}) {
+            const int step = s->history().index();
+            s->newFillLayer(img::FillContent{.kind = kind}, QStringLiteral("fond"), QStringLiteral("fond"), img::BlendMode::Normal, 100, false, false);
+            w.command(QStringLiteral("layer.vectorMask.revealAll"))->trigger();
+            QVERIFY(d.activeLayer()->vmask);
+            for (const char* id : {"layer.vectorMask.delete", "layer.vectorMask.enabled", "layer.vectorMask.linked"})
+                QCOMPARE(w.command(QLatin1String(id))->isEnabled(), kind != img::FillContent::Kind::Solid);
+            while (s->history().index() > step) s->undo();
+        }
         // Plusieurs calques sélectionnés glissés ensemble : ils arrivent l'un sur l'autre, en une étape d'historique
         clickRow(QStringLiteral("rouge"));
         clickRow(QStringLiteral("bleu"), Qt::ControlModifier);

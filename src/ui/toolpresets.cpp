@@ -532,8 +532,13 @@ void resetTool(ToolState& t, Tool tool)
         break;
     case Tool::Rectangle: case Tool::EllipseShape: case Tool::Triangle: case Tool::Polygon: case Tool::Star: case Tool::Line: case Tool::CustomShape: {
         const auto custom = t.shape.custom;
+        const ToolState::ShapeStroke live = t.shape;
         t.shape = d.shape;
         t.shape.custom = custom;
+        if (t.penStroke) { // une plume en main garde son contour
+            t.otherStroke = d.shape;
+            static_cast<ToolState::ShapeStroke&>(t.shape) = live;
+        }
         break;
     }
     case Tool::Hand: t.handScrollAll = d.handScrollAll; break;

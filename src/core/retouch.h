@@ -81,10 +81,11 @@ void dodgeBurn(float c[3], float e, ToneRange range, bool burn, bool protectTone
 std::optional<float> altSwapToneCurve(float v, float e, ToneRange range, bool burn);
 void spongeRgb(float c[3], float coverage, float spacing, bool saturate, bool vibrance);
 float singleChannelMidtones(float v, bool burn);
-// La même à toute exposition : mesurée à 50 %, elle croît en proportion (PhotoCraft #33247, #33508)
-float singleChannelTone(float v, float e, bool burn);
-// La réponse d'une seule couche s'applique-t-elle aux tons moyens avec Protéger les tons ? En gris 8 bits et sur un masque de fusion, à
-// 50 % seulement ; sur les autres cibles à une couche, à toute exposition
+// La même à toute exposition : mesurée à 50 %, elle croît en proportion (PhotoCraft #33247, #33508). Densité − a aussi ses courbes
+// des tons foncés, seules à éclaircir le noir, et des tons clairs (#33510)
+float singleChannelTone(float v, float e, ToneRange range, bool burn);
+// La réponse d'une seule couche s'applique-t-elle, avec Protéger les tons ? En gris 8 bits et sur un masque de fusion, Densité − à toute
+// gamme et toute exposition, Densité + aux tons moyens à 50 % seulement ; sur les autres cibles à une couche, aux tons moyens
 enum class GreyTone { None, Half, Any };
 GreyTone greyTone(const RetouchSettings& s, bool grey, SampleType sample);
 float spongeSingleChannel(float v, float coverage, bool saturate);

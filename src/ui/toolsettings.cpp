@@ -55,11 +55,7 @@ QString colorName(const QColor& c) { return c.name(QColor::HexArgb); }
 // servent à la relecture. PhotoCraft garde ainsi toute sa structure ToolOptions d'une session à l'autre
 template<typename F> void eachOption(ToolState& t, F&& f)
 {
-    const auto shape = [&](const QString& p, ToolState::ShapeSettings& s) {
-        f(p + QLatin1String("Mode"), s.mode, ToolState::ShapeMode::Shape, ToolState::ShapeMode::Pixels);
-        f(p + QLatin1String("Fill"), s.fill);
-        f(p + QLatin1String("NoFill"), s.noFill);
-        f(p + QLatin1String("FillPaint"), s.fillPaint);
+    const auto stroke = [&](const QString& p, ToolState::ShapeStroke& s) {
         f(p + QLatin1String("StrokePaint"), s.strokePaint);
         f(p + QLatin1String("Stroke"), s.stroke);
         f(p + QLatin1String("StrokeWidth"), s.strokeWidth, 0.0, 1000.0);
@@ -67,9 +63,16 @@ template<typename F> void eachOption(ToolState& t, F&& f)
         f(p + QLatin1String("StrokeDash"), s.strokeDash, 0, 3);
         f(p + QLatin1String("StrokeCap"), s.strokeCap, img::LineCap::Butt, img::LineCap::Square);
         f(p + QLatin1String("StrokeJoin"), s.strokeJoin, img::LineJoin::Miter, img::LineJoin::Bevel);
-        f(p + QLatin1String("AlignEdges"), s.alignEdges);
         f(p + QLatin1String("CustomDashes"), s.customDashes);
         f(p + QLatin1String("DashOffset"), s.dashOffset, -1000.f, 1000.f);
+    };
+    const auto shape = [&](const QString& p, ToolState::ShapeSettings& s) {
+        stroke(p, s);
+        f(p + QLatin1String("Mode"), s.mode, ToolState::ShapeMode::Shape, ToolState::ShapeMode::Pixels);
+        f(p + QLatin1String("Fill"), s.fill);
+        f(p + QLatin1String("NoFill"), s.noFill);
+        f(p + QLatin1String("FillPaint"), s.fillPaint);
+        f(p + QLatin1String("AlignEdges"), s.alignEdges);
         for (size_t i = 0; i < s.radii.size(); ++i) f(p + QStringLiteral("Radius%1").arg(i), s.radii[i], 0.0, 10000.0);
         f(p + QLatin1String("TriangleRadius"), s.triangleRadius, 0.0, 10000.0);
         f(p + QLatin1String("PolygonRadius"), s.polygonRadius, 0.0, 10000.0);
@@ -254,6 +257,8 @@ template<typename F> void eachOption(ToolState& t, F&& f)
     OPTION("pathThickness", t.pathThickness, 0.5, 8.0);
     OPTION("pathColor", t.pathColor);
     shape(QStringLiteral("shape"), t.shape);
+    stroke(QStringLiteral("other"), t.otherStroke);
+    OPTION("penStroke", t.penStroke);
     shape(QStringLiteral("frame"), t.frame.s);
 #undef OPTION
 }

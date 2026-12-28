@@ -981,6 +981,7 @@ private slots:
         t.bucket.mode = img::BlendMode::Screen;
         t.selectionTools[Tool::Lasso].feather = 12;
         t.shape.stroke = QColor();
+        t.otherStroke.strokeWidth = 7;
         QSettings settings;
         saveToolSettings(settings, t);
         ToolState back;
@@ -1026,6 +1027,29 @@ private slots:
         QCOMPARE(back.bucket.mode, img::BlendMode::Screen);
         QCOMPARE(back.selectionTools[Tool::Lasso].feather, 12);
         QVERIFY(!back.shape.stroke.isValid());
+        QCOMPARE(back.otherStroke.strokeWidth, 7.0);
+        // Les formes partent d'un contour noir de 1 px, les plumes d'aucun ; chacun garde le sien (PhotoCraft #31020)
+        {
+            ToolState fresh;
+            QCOMPARE(fresh.shape.stroke, QColor(Qt::black));
+            QCOMPARE(fresh.shape.strokeWidth, 1.0);
+            const auto take = [&fresh](Tool tool) { fresh.tool = tool; fresh.syncShapeStroke(); };
+            take(Tool::Star);
+            QCOMPARE(fresh.shape.strokeWidth, 1.0);
+            take(Tool::Pen);
+            QCOMPARE(fresh.shape.strokeWidth, 0.0);
+            fresh.shape.strokeWidth = 5;
+            take(Tool::CurvaturePen);
+            QCOMPARE(fresh.shape.strokeWidth, 5.0);
+            take(Tool::Move); // les autres outils partagent celui des formes
+            QCOMPARE(fresh.shape.strokeWidth, 1.0);
+            fresh.shape.strokeWidth = 9;
+            take(Tool::Pen);
+            resetTool(fresh, Tool::Line);
+            QCOMPARE(fresh.shape.strokeWidth, 5.0);
+            take(Tool::Line);
+            QCOMPARE(fresh.shape.strokeWidth, 1.0);
+        }
         // Une valeur hors bornes est ramenée, une clé absente garde le départ
         settings.setValue(QStringLiteral("tools/patternScale"), 99999);
         // Réglages d'avant le mode image, sans les deux derniers champs.

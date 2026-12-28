@@ -2824,10 +2824,13 @@ private slots:
         QVERIFY(std::abs(w.taskBar()->geometry().center().x() - image.center().x()) <= 2);
         auto* toggle = w.taskBar()->findChild<QToolButton*>(QStringLiteral("maskTaskBarToggle"));
         QCOMPARE(toggle->toolTip(), QStringLiteral("Désactiver le masque"));
+        const QImage maskOn = toggle->icon().pixmap(24).toImage();
         toggle->click();
         QVERIFY(!s->doc().activeLayer()->mask->enabled);
         QCOMPARE(toggle->toolTip(), QStringLiteral("Activer le masque"));
+        QVERIFY(toggle->icon().pixmap(24).toImage() != maskOn); // le masque barré devient un masque (PhotoCraft #29092)
         toggle->click();
+        QCOMPARE(toggle->icon().pixmap(24).toImage(), maskOn);
         // Soustraire du masque : le Pinceau, noir sur blanc ; Ajouter : blanc sur noir
         w.taskBar()->findChild<QToolButton*>(QStringLiteral("maskTaskBarSubtract"))->click();
         QCOMPARE(w.tools().tool, Tool::Brush);
@@ -5007,14 +5010,15 @@ private slots:
         auto* width = page->findChild<QDoubleSpinBox*>(QStringLiteral("shapeStrokeWidth"));
         auto* type = page->findChild<QToolButton*>(QStringLiteral("shapeStrokeType"));
         QVERIFY(strokeButton && strokeButton->isEnabled() && width && width->isEnabled() && type && type->isEnabled());
-        // Pas de contour par défaut, comme Photoshop
+        // Un contour noir de 1 px au départ (PhotoCraft #31020)
+        QCOMPARE(w.tools().shape.stroke, QColor(Qt::black));
+        w.tools().shape.stroke = QColor(0, 0, 255);
         QTest::mousePress(canvas, Qt::LeftButton, {}, at(20, 20));
         QTest::mouseMove(canvas, at(50, 40));
         QTest::mouseMove(canvas, at(80, 60));
         QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(80, 60));
-        QVERIFY(d.activeLayer()->shape && !d.activeLayer()->stroke);
-        // Contour bleu de 4 px : le calque actif le prend (un état d'historique)
-        w.tools().shape.stroke = QColor(0, 0, 255);
+        QVERIFY(d.activeLayer()->shape && d.activeLayer()->stroke && d.activeLayer()->stroke->width == 1);
+        // 4 px : le calque actif le prend (un état d'historique)
         width->setValue(4);
         QVERIFY(d.activeLayer()->stroke);
         QCOMPARE(d.activeLayer()->stroke->width, 4.0f);
@@ -5117,6 +5121,7 @@ private slots:
         w.setTool(Tool::Rectangle);
         w.tools().foreground = Qt::red;
         w.tools().shape.fill = QColor(); // la couleur de premier plan
+        w.tools().shape.strokeWidth = 0; // le contour de départ élargirait la boîte de transformation
         const int before = d.layerCount();
         drag({20, 20}, {80, 60});
         QCOMPARE(d.layerCount(), before + 1);
@@ -6362,18 +6367,18 @@ private slots:
         QVERIFY(refused[0][0].toString().contains(QStringLiteral("plusieurs calques sont sélectionnés")));
         QCOMPARE(s->history().index(), step);
 
-        // Densité −, la Goutte d'eau et la Forme d'historique aussi (#33526, #33407, #33975), l'œil éteint du calque actif passant avant pour celle-ci
+        // Densité − et +, la Goutte d'eau et la Forme d'historique aussi (#33526, #33250, #33407, #33975), l'œil éteint du calque actif passant avant pour celle-ci
         refused.clear();
-        for (const Tool tool : {Tool::Dodge, Tool::Blur, Tool::HistoryBrush}) {
+        for (const Tool tool : {Tool::Dodge, Tool::Burn, Tool::Blur, Tool::HistoryBrush}) {
             w.setTool(tool);
             d.layer(0).selected = d.layer(1).selected = true;
             click(20, 40);
         }
-        QCOMPARE(refused.count(), 3);
+        QCOMPARE(refused.count(), 4);
         for (const auto& why : refused) QVERIFY(why[0].toString().contains(QStringLiteral("plusieurs calques sont sélectionnés")));
         d.layer(d.active()).visible = false;
         click(20, 40);
-        QVERIFY(refused.count() < 4 || !refused[3][0].toString().contains(QStringLiteral("plusieurs calques")));
+        QVERIFY(refused.count() < 5 || !refused[4][0].toString().contains(QStringLiteral("plusieurs calques")));
         d.layer(d.active()).visible = true;
 
         // Remplacement de couleur : seulement si chaque calque choisi a des pixels affichés et libres (#33324)

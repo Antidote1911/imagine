@@ -8035,6 +8035,18 @@ private slots:
         ask(QStringLiteral("Vernis"));
         QCOMPARE(s->history().index(), before + 1);
         QCOMPARE(QString::fromStdString(s->history().label(before + 1)), QStringLiteral("Options de couche de ton direct"));
+        // Devenue une couche alpha, ou l'inverse, elle montre le même gris (PhotoCraft #23040)
+        img::AlphaChannel kind = s->doc().channels[0];
+        s->doc().channels[0].plane.pixels.fillRect({0, 0, 10, 10}, {40, 40, 40, 255});
+        kind.spot = false;
+        QVERIFY(s->setChannelOptions(0, kind, QStringLiteral("Options de couche")));
+        QCOMPARE(int(s->doc().channels[0].plane.value(5, 5)), 215);
+        QCOMPARE(int(s->doc().channels[0].plane.value(30, 20)), 0);
+        kind.spot = true;
+        QVERIFY(s->setChannelOptions(0, kind, QStringLiteral("Options de couche")));
+        QCOMPARE(int(s->doc().channels[0].plane.value(5, 5)), 40);
+        QCOMPARE(int(s->doc().channels[0].plane.value(30, 20)), 255);
+        s->jumpTo(before + 1);
         // Historique › Nouveau document : son premier état dit d'où il vient (PhotoCraft #30371)
         w.command(QStringLiteral("history.newDocument"))->trigger();
         QVERIFY(w.currentSession() != s);

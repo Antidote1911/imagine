@@ -541,13 +541,20 @@ float singleChannelMidtones(float v, bool burn)
     return burn ? v - 0.236f * v * std::pow(1 - v, 1.15f) : v + 0.094f * std::pow(v, 0.2f) * (1 - v);
 }
 
-float singleChannelTone(float v, float e, bool burn) { return v + (singleChannelMidtones(v, burn) - v) * (e / 0.5f); }
+float singleChannelTone(float v, float e, ToneRange range, bool burn)
+{
+    if (burn || range == ToneRange::Midtones) return v + (singleChannelMidtones(v, burn) - v) * (e / 0.5f);
+    if (!(v >= 0 && v < 1)) return v;
+    return std::min(range == ToneRange::Shadows ? v + 0.268f * e * std::pow(1 - v, 1.28f) : v / (1 - 0.155f * e), 1.0f);
+}
 
 GreyTone greyTone(const RetouchSettings& s, bool grey, SampleType sample)
 {
-    if (s.range != ToneRange::Midtones || !s.protectTones) return GreyTone::None;
-    const bool u8 = sample == SampleType::U8;
-    if (grey && u8 && (s.toneTarget == ToneTarget::Pixels || s.toneTarget == ToneTarget::LayerMask))
+    if (!s.protectTones) return GreyTone::None;
+    const bool u8 = sample == SampleType::U8, measured = grey && u8 && (s.toneTarget == ToneTarget::Pixels || s.toneTarget == ToneTarget::LayerMask);
+    if (measured && s.kind == RetouchKind::Dodge) return GreyTone::Any; // PhotoCraft #33510
+    if (s.range != ToneRange::Midtones) return GreyTone::None;
+    if (measured)
         return std::abs(s.exposure - 0.5f) < 1e-4f ? GreyTone::Half : GreyTone::None;
     const bool any = s.toneTarget == ToneTarget::Alpha ? grey && u8 : s.toneTarget == ToneTarget::OneChannel ? !grey && u8 : s.toneTarget == ToneTarget::Pixels && grey && sample == SampleType::U16;
     return any ? GreyTone::Any : GreyTone::None;
@@ -883,11 +890,11 @@ Rect RetouchStroke::stamp(const BrushStroke::Dab& tipDab, float pressure, bool t
         };
         const auto toned = [&](float* t) {
             if (grey == GreyTone::None) return curve(t, s_.exposure, swapped);
-            for (int c = 0; c < 3; ++c) t[c] = singleChannelTone(t[c], s_.exposure, burn);
+            for (int c = 0; c < 3; ++c) t[c] = singleChannelTone(t[c], s_.exposure, s_.range, burn);
         };
         const auto limit = [&](float* t) {
             if (grey != GreyTone::Any) return curve(t, 1, swappedLimit);
-            for (int c = 0; c < 3; ++c) t[c] = singleChannelTone(t[c], 1, burn);
+            for (int c = 0; c < 3; ++c) t[c] = singleChannelTone(t[c], 1, s_.range, burn);
         };
         const bool bounded = !burn && s_.range == ToneRange::Highlights && s_.protectTones && !byLuma;
         const retouch::ToneDab how{.repeat = repeat, .pastLimit = timed && !burn, .least = s_.protectTones && !burn && grey == GreyTone::None ? s_.exposure : 0};

@@ -1659,7 +1659,7 @@ void wind(FloatImage& px, int w, int h, int x0, int y0, WindMethod method, bool 
 {
     if (method != WindMethod::Stagger) return windStreaks(px, filterLuma(px), w, h, x0, y0, method == WindMethod::Blast, fromRight, seed, true);
     std::vector<float> sum(px.size() / 4);
-    for (size_t i = 0; i < sum.size(); ++i) sum[i] = px[i * 4] + px[i * 4 + 1] + px[i * 4 + 2];
+    for (size_t i = 0; i < sum.size(); ++i) sum[i] = static_cast<float>(static_cast<double>(px[i * 4]) + px[i * 4 + 1] + px[i * 4 + 2]); // la même dans tout ordre des couches (#32458)
     stagger(px, nullptr, sum, w, h, y0, frame, fromRight, seed);
 }
 

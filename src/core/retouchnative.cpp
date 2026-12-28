@@ -467,7 +467,7 @@ Rect RetouchStroke::dabExact(Rect box, const std::vector<float>& cov, const std:
         };
         const auto toned = [&](float* t) {
             if (grey != GreyTone::None)
-                for (int q = 0; q < 3; ++q) t[q] = singleChannelTone(t[q], s_.exposure, burn);
+                for (int q = 0; q < 3; ++q) t[q] = singleChannelTone(t[q], s_.exposure, s_.range, burn);
             else if (lighter)
                 for (int q = 0; q < 3; ++q) t[q] = linearDodge(t[q], s_.exposure, s_.range);
             else if (linear)
@@ -480,7 +480,7 @@ Rect RetouchStroke::dabExact(Rect box, const std::vector<float>& cov, const std:
                 return;
             }
             if (grey != GreyTone::Any) return curve(t, 1);
-            for (int q = 0; q < 3; ++q) t[q] = singleChannelTone(t[q], 1, burn);
+            for (int q = 0; q < 3; ++q) t[q] = singleChannelTone(t[q], 1, s_.range, burn);
         };
         // La courbe mesurée en 32 bits laisse une couche à 0, à 1 ou plus claire que le blanc, que la limite change : les tampons
         // suivants prennent la part de la courbe ordinaire, et le trait arrive à sa limite

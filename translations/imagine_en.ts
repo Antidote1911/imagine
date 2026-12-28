@@ -21166,8 +21166,8 @@ Do you want to continue?</translation>
         <translation>Brush Leash Color:</translation>
     </message>
     <message>
-        <source>Réinitialiser les préférences à la prochaine fermeture d&apos;Imagine ?</source>
-        <translation>Reset preferences when you next quit Imagine?</translation>
+        <source>Voulez-vous vraiment réinitialiser les préférences à la fermeture d&apos;Imagine ?</source>
+        <translation>Are you sure you want to reset preferences when quitting Imagine?</translation>
     </message>
     <message>
         <source>Taille de cache des tuiles :</source>

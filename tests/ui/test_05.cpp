@@ -346,6 +346,19 @@ private slots:
         QCOMPARE(w.workspace(), QStringLiteral("custom:Retouche"));
         QCOMPARE(w.customWorkspaces(), QStringList{QStringLiteral("Retouche")});
         QCOMPARE(w.command(QStringLiteral("workspace.reset"))->text(), QStringLiteral("Réinitialiser Retouche"));
+        // Le nom proposé est le premier libre (PhotoCraft #29128)
+        const auto offered = [&] {
+            QString text;
+            QTimer::singleShot(0, [&text] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if (!dlg) return;
+                if (auto* name = dlg->findChild<QLineEdit*>(QStringLiteral("workspaceName"))) text = name->text();
+                dlg->reject();
+            });
+            w.command(QStringLiteral("workspace.new"))->trigger();
+            return text;
+        };
+        QCOMPARE(offered(), QStringLiteral("Espace de travail 1"));
         QVERIFY(nothingToDelete()); // l'espace actif ne se supprime pas
         QVERIFY(!w.deleteWorkspace(QStringLiteral("Retouche")));
         QMenu* menu = nullptr;

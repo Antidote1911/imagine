@@ -6917,7 +6917,8 @@ private slots:
         QVERIFY(o.noFill && o.fillPaint); // le dégradé attend que le fond revienne
         gradient(fillChip, true);
         QVERIFY(!o.noFill && o.fillPaint->angle == 30);
-        QCOMPARE(o.strokeWidth, 0.);
+        QCOMPARE(o.strokeWidth, 1.); // PhotoCraft #31020
+        w.tools().shape.strokeWidth = 0;
         gradient(strokeChip, true);
         QVERIFY(o.strokePaint && o.strokePaint->kind == Kind::Gradient);
         QCOMPARE(o.strokeWidth, 3.); // une peinture choisie rend le contour visible

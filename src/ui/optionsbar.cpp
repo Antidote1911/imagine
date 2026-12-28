@@ -6346,8 +6346,8 @@ void OptionsBar::refresh()
     transformSkewY_->setValue(shown.skewY);
     transformLink_->setChecked(t.link);
     {
-        // RVB 32 bits : les trois bicubiques fixes sont grisés, et un tel choix mémorisé se montre en Bilinéaire sans
-        // être remplacé (PhotoCraft #17881, #15898)
+        // RVB et niveaux de gris 32 bits : les trois bicubiques fixes sont grisés, et un tel choix mémorisé se montre en Bilinéaire sans
+        // être remplacé (PhotoCraft #17881, #15898, #28958)
         const bool limited = documentTarget_ && img::limitsTransformMethods(documentTarget_->doc());
         if (auto* model = qobject_cast<QStandardItemModel*>(transformMethod_->model()))
             for (int i : {2, 3, 4})

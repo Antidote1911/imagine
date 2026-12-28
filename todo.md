@@ -255,6 +255,20 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       sélection à ses bords et aux calques (#32904, #16862), essai `shapeDrawSnap` ; le Remplacement de couleur refuse plusieurs calques de
       pixels choisis (#33324). Déjà conformes : #14858, #14860, #25812, #25813, #27091, #27209, #27711, #27726, #27766 (le sélecteur
       s'ouvre dès l'appui), #27926, #29007, #29977, #31574.
+- [x] Série 350 : Densité − en gris 8 bits et sur un masque de fusion suit ses courbes mesurées à toute gamme et toute exposition
+      (#33510) ; Densité + refuse plusieurs calques choisis (#33250) ; Transformation manuelle bilinéaire en niveaux de gris 32 bits
+      (#28958) ; Calque › Masque vectoriel grisé sur une forme et sur un fond de couleur unie masqué (#30656) ; Nouvel espace de travail
+      propose le premier nom libre (#29128). Déjà conformes : #30511, #32929, #33085, #34074 (la sélection ne sort pas du canevas).
+- [x] Série 351 : les outils de forme partent d'un contour noir de 1 px, et les trois plumes gardent le leur, éteint au départ
+      (#31020). Des réglages déjà enregistrés gardent leur contour ; Réinitialiser l'outil donne le nouveau.
+- [x] Série 352 : une couche alpha devenue ton direct, ou l'inverse, garde le gris qu'elle montre (#23040), essai `spotChannelOptions` ; le bouton
+      du masque de la barre des tâches montre un masque barré tant que le masque agit (#29092) ; la question de la réinitialisation à la
+      fermeture (#26475). Déjà conformes (lecture du code) : #27042, #27132, #29323, #31464.
+- [ ] Courbes de niveau : un niveau hors plage ouvre une alerte au nom du filtre chez PhotoCraft (#32272) ; ici les boîtes de filtre ramènent
+      la valeur sans rien dire.
+- [ ] Remplir : Entrée sur une liste fermée ou une case valide la boîte (#27857) ; à vérifier par un essai.
+- [ ] Couche « Zones sélectionnées » : le gris montré devrait être l'inverse de la sélection enregistrée (#17641) ; ici `selectedAreas` ne change
+      que la teinte, et une telle couche neuve, blanche, se charge comme une sélection pleine.
 - [ ] Maximiser la compatibilité PSD : PhotoCraft part de Demander (#25904). Ici la question n'a pas de « Ne plus afficher » et viendrait
       à chaque enregistrement ; le départ reste Toujours.
 - [ ] Une couleur prélevée en Lab hors du sRVB (#28551) : Imagine garde les couleurs d'outil en RVB, le Crayon pose donc la plus proche.

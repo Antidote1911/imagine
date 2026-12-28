@@ -151,18 +151,20 @@ template <class S> void sample(const S& s, Resample method, double sx, double sy
     }
 }
 
+// En RVB (PhotoCraft #17880) et en niveaux de gris 32 bits (#28958), toute méthode lisse est bilinéaire
+bool smoothIsBilinear(const PixelFormat& f) { return (f.mode == ColorMode::Rgb || f.mode == ColorMode::Grayscale) && f.sample == SampleType::F32; }
+
 } // namespace
 
 Resample freeTransformMethod(const TileBuffer& pixels, Resample method)
 {
     const DocumentColor* c = pixels.color().get();
-    const bool linear = c && c->format.mode == ColorMode::Rgb && c->format.sample == SampleType::F32;
-    return linear && method != Resample::Nearest ? Resample::Bilinear : method;
+    return c && smoothIsBilinear(c->format) && method != Resample::Nearest ? Resample::Bilinear : method;
 }
 
 bool limitsTransformMethods(const Document& doc)
 {
-    if (doc.color.format.mode != ColorMode::Rgb || doc.color.format.sample != SampleType::F32) return false;
+    if (!smoothIsBilinear(doc.color.format)) return false;
     const Layer* l = doc.activeLayer();
     return !l || !(l->text || l->shape || l->smart);
 }
@@ -175,8 +177,7 @@ Resample offeredTransformMethod(const Document& doc, Resample method)
 
 Resample freeTransformMaskMethod(const Document& doc, Resample method)
 {
-    const PixelFormat& f = doc.color.format;
-    return f.mode == ColorMode::Rgb && f.sample == SampleType::F32 && method != Resample::Nearest ? Resample::Bilinear : method;
+    return smoothIsBilinear(doc.color.format) && method != Resample::Nearest ? Resample::Bilinear : method;
 }
 
 Resample withoutVariants(Resample method)

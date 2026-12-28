@@ -11203,7 +11203,9 @@ static void testScaleAxes()
         CHECK(!limitsTransformMethods(deep));
         CHECK(offeredTransformMethod(deep, Resample::Bicubic) == Resample::Bicubic);
         deep.activeLayer()->shape = false;
-        deep.color.format = {ColorMode::Grayscale, SampleType::F32};
+        deep.color.format = {ColorMode::Grayscale, SampleType::F32}; // de même (#28958)
+        CHECK(limitsTransformMethods(deep) && freeTransformMaskMethod(deep, Resample::Bicubic) == Resample::Bilinear);
+        deep.color.format = {ColorMode::Grayscale, SampleType::U16};
         CHECK(!limitsTransformMethods(deep));
     }
 }
@@ -31528,14 +31530,29 @@ static void testExactRetouch()
         Document g = halves(gray8, {.4f, 1}, {.4f, 1});
         retouch(g, {.kind = RetouchKind::Dodge}, false);
         CHECK(near(at(g, 20)[0], singleChannelMidtones(.4f, false), .5f / 255 + 1e-4f));
+        // Densité − en gris 8 bits, à chaque gamme et exposition : neuf gris mesurés dans Photoshop (PhotoCraft #33510)
+        {
+            struct Row { ToneRange range; float exposure; std::array<int, 9> want; };
+            static constexpr std::array<int, 9> kGrey{0, 32, 64, 96, 128, 160, 192, 224, 255};
+            for (const Row& row : {Row{ToneRange::Shadows, .5f, {36, 63, 88, 114, 142, 169, 198, 228, 255}}, Row{ToneRange::Shadows, 1, {68, 90, 109, 133, 155, 179, 205, 231, 255}},
+                                   Row{ToneRange::Midtones, .5f, {0, 45, 78, 108, 139, 170, 198, 228, 255}}, Row{ToneRange::Midtones, 1, {0, 58, 91, 122, 151, 177, 203, 229, 255}},
+                                   Row{ToneRange::Highlights, .5f, {0, 37, 70, 104, 138, 172, 208, 243, 255}}, Row{ToneRange::Highlights, 1, {0, 39, 77, 115, 151, 190, 226, 255, 255}}})
+                for (size_t i = 0; i < kGrey.size(); ++i) {
+                    RetouchSettings dodge{.kind = RetouchKind::Dodge};
+                    dodge.range = row.range, dodge.exposure = row.exposure;
+                    Document band = halves(gray8, {kGrey[i] / 255.f, 1}, {kGrey[i] / 255.f, 1});
+                    retouch(band, dodge, false);
+                    CHECK(near(at(band, 20)[0] * 255, static_cast<float>(row.want[i]), 3));
+                }
+        }
         // Gris 16 bits, couche alpha, mode Masque et une couche RVB 8 bits : la même, à toute exposition (PhotoCraft #33247, #33508) ; un
-        // masque de fusion et le gris 8 bits à 50 % seulement, un masque filtrant et une encre jamais
+        // masque de fusion et le gris 8 bits aussi pour Densité − (#33510), à 50 % seulement pour Densité +, un masque filtrant et une encre jamais
         for (const RetouchKind kind : {RetouchKind::Dodge, RetouchKind::Burn}) {
             const bool burn = kind == RetouchKind::Burn;
             for (const float exposure : {.25f, .5f, 1.f}) {
                 RetouchSettings r{.kind = kind};
                 r.exposure = exposure;
-                const float want = singleChannelTone(.4f, exposure, burn);
+                const float want = singleChannelTone(.4f, exposure, ToneRange::Midtones, burn);
                 Document deep = halves(gray, {.4f, 1}, {.4f, 1});
                 retouch(deep, r, false);
                 CHECK(near(at(deep, 20)[0], want, 1e-3f));
@@ -31548,7 +31565,7 @@ static void testExactRetouch()
                     r.toneTarget = target;
                     float plain[3] = {102 / 255.f, 102 / 255.f, 102 / 255.f};
                     dodgeBurn(plain, exposure, ToneRange::Midtones, burn, true, true);
-                    const bool same = target == ToneTarget::Alpha || (target == ToneTarget::LayerMask && exposure == .5f);
+                    const bool same = target == ToneTarget::Alpha || (target == ToneTarget::LayerMask && (exposure == .5f || !burn));
                     Layer l;
                     l.pixels.fillRect(canvas, {102, 102, 102, 255});
                     RetouchStroke(l, brush, r, canvas).begin(20, 24, 1);

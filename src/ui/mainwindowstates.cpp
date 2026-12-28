@@ -1009,7 +1009,9 @@ void MainWindow::updateActions()
     commands_[QStringLiteral("layer.layerMask.enabled")]->setText(!mask || !s->chosenMask()->enabled ? tr("Activer") : tr("Désactiver")); // un mot, comme au menu Calque (PhotoCraft #30526)
     commands_[QStringLiteral("layer.layerMask.linked")]->setText(!mask || s->chosenMask()->linked ? tr("Délier") : tr("Lier"));
     // Masque vectoriel : un calque de forme a déjà le sien (sa forme) ; un groupe en prend un comme un calque
-    const bool vmask = layer && layer->vmask, shape = layer && layer->shape;
+    const bool vmask = layer && layer->vmask;
+    // Un fond de couleur unie qui a un masque vectoriel est une forme aussi : tout ce sous-menu est grisé (PhotoCraft #30656)
+    const bool shape = layer && (layer->shape || (vmask && layer->fill && layer->fill->kind == img::FillContent::Kind::Solid));
     // Sur l'Arrière-plan, ces deux commandes le changent d'abord en Calque 0 (PhotoCraft #30651).
     const bool vectorBackground = background && picked.size() == 1 && !(layer->allLocks() & img::LockAll) && !s->inQuickMask() &&
                                   s->doc().color.format.mode != img::ColorMode::Bitmap && s->doc().color.format.mode != img::ColorMode::Indexed &&
@@ -1020,7 +1022,7 @@ void MainWindow::updateActions()
     commands_[QStringLiteral("layer.vectorMask.delete")]->setEnabled(vmask && !shape);
     updateDefineShape();
     commands_[QStringLiteral("layer.vectorMask.enabled")]->setEnabled(vmask && !shape);
-    commands_[QStringLiteral("layer.vectorMask.linked")]->setEnabled(vmask);
+    commands_[QStringLiteral("layer.vectorMask.linked")]->setEnabled(vmask && !shape);
     commands_[QStringLiteral("layer.vectorMask.enabled")]->setText(vmask && layer->vmask->enabled ? tr("Désactiver le masque vectoriel")
                                                                                                     : tr("Activer le masque vectoriel"));
     commands_[QStringLiteral("layer.vectorMask.linked")]->setText(vmask && layer->vmask->linked ? tr("Délier le masque vectoriel")

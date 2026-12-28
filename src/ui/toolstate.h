@@ -754,24 +754,25 @@ struct ToolState {
     bool perspectiveGrid = true;
     // Outils de forme (Rectangle, Ellipse, Triangle, Polygone, Trait), réglages de la barre d'options de Photoshop
     enum class ShapeMode { Shape, Path, Pixels };
-    struct ShapeSettings {
-        ShapeMode mode = ShapeMode::Shape;
-        bool newLayer = true;     // opération « Nouveau calque » (mode Forme) ; sinon pathOp sur le calque de forme actif
-        bool alignEdges = true; // Aligner les bords sur la grille des pixels à l’affichage
-        QColor fill = Qt::black;  // Fond des calques de forme ; non valide : la couleur de premier plan
-        bool noFill = false;      // « Aucune couleur » : la forme suivante n'a pas de fond
-        std::shared_ptr<const img::FillContent> fillPaint; // dégradé du fond ; « Aucune couleur » le garde (PhotoCraft)
-        // Contour des calques de forme (PhotoCraft : blanc, 0 px au départ, donc aucun ; à l'intérieur, extrémités
-        // plates, angles en onglet) ; stroke non valide : pas de contour
-        QColor stroke = Qt::white;
+    // Contour des calques de forme : noir, 1 px, à l'intérieur, extrémités plates, angles en onglet ; stroke non valide : aucun
+    struct ShapeStroke {
+        QColor stroke = Qt::black;
         std::shared_ptr<const img::FillContent> strokePaint; // dégradé du contour, ou motif lu du calque choisi
-        double strokeWidth = 0;
+        double strokeWidth = 1;
         img::StrokeAlign strokeAlign = img::StrokeAlign::Inside;
         img::LineCap strokeCap = img::LineCap::Butt;
         img::LineJoin strokeJoin = img::LineJoin::Miter;
         int strokeDash = 0; // trait plein, tirets, points, personnalisé
         std::vector<float> customDashes{4, 2};
         float dashOffset = 0;
+    };
+    struct ShapeSettings : ShapeStroke {
+        ShapeMode mode = ShapeMode::Shape;
+        bool newLayer = true;     // opération « Nouveau calque » (mode Forme) ; sinon pathOp sur le calque de forme actif
+        bool alignEdges = true; // Aligner les bords sur la grille des pixels à l’affichage
+        QColor fill = Qt::black;  // Fond des calques de forme ; non valide : la couleur de premier plan
+        bool noFill = false;      // « Aucune couleur » : la forme suivante n'a pas de fond
+        std::shared_ptr<const img::FillContent> fillPaint; // dégradé du fond ; « Aucune couleur » le garde (PhotoCraft)
         std::array<double, 4> radii{0, 0, 0, 0}; // rayons des coins du rectangle (px)
         double triangleRadius = 0, polygonRadius = 0;
         bool polygonInscribed = false; // polygone inscrit dans l'ellipse (outil Image), au lieu de remplir le cadre tracé
@@ -794,6 +795,16 @@ struct ToolState {
         int opacity = 100;
         bool antialias = true;
     } shape;
+    // Les plumes ont leur propre contour, éteint au départ, que les autres outils ne changent pas (PhotoCraft #31020) : shape porte
+    // celui de l'outil en main, otherStroke l'autre
+    ShapeStroke otherStroke{.stroke = Qt::white, .strokeWidth = 0};
+    bool penStroke = false; // shape porte celui des plumes
+    void syncShapeStroke()
+    {
+        if (penStroke == (tool == Tool::Pen || tool == Tool::FreeformPen || tool == Tool::CurvaturePen)) return;
+        penStroke = !penStroke;
+        std::swap(static_cast<ShapeStroke&>(shape), otherStroke);
+    }
     static bool shapeTool(Tool t)
     {
         return t == Tool::Rectangle || t == Tool::EllipseShape || t == Tool::Triangle || t == Tool::Polygon || t == Tool::Star || t == Tool::Line ||

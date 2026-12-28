@@ -9628,7 +9628,13 @@ bool Session::setChannelOptions(int k, const img::AlphaChannel& options, const Q
     c.color = options.color;
     c.opacity = options.opacity;
     c.selectedAreas = options.selectedAreas;
-    c.spot = options.spot && !c.quickMask;
+    // Un ton direct garde de l'encre, une couche alpha un gris : passer de l'un à l'autre inverse les valeurs, et le gris montré reste
+    // (PhotoCraft #23040)
+    if (const bool ink = options.spot && !c.quickMask; ink != c.spot) {
+        c.spot = ink;
+        c.plane.inverted = true;
+        c.plane = img::mergedMask(c.plane, doc_.bounds());
+    }
     if (c.spot && alphaTarget_ == k) leaveAlphaTarget();
     emit pixelsChanged(docRect());
     emit layersChanged();

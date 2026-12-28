@@ -4568,9 +4568,9 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
         return;
     }
     // Plusieurs calques choisis ne donnent ni au Pinceau, ni à la Gomme, ni à la Gomme d'arrière-plan, ni au Tampon de duplication, ni à
-    // Densité − ni à la Goutte d'eau un calque à peindre ; une couche alpha, le mode Masque et un masque filtrant se peignent quand même (PhotoCraft #31937, #28517, #33251, #33264, #33526, #33407)
+    // Densité − ou + ni à la Goutte d'eau un calque à peindre ; une couche alpha, le mode Masque et un masque filtrant se peignent quand même (PhotoCraft #31937, #28517, #33250, #33251, #33264, #33526, #33407)
     const bool several = session_->alphaTarget() < 0 && !session_->editingFilterMask() && session_->doc().selectedLayers().size() > 1;
-    if (several && (eraserTip || tools_->tool == Tool::Brush || tools_->tool == Tool::Eraser || tools_->tool == Tool::BackgroundEraser || tools_->tool == Tool::CloneStamp || tools_->tool == Tool::Dodge || tools_->tool == Tool::Blur)) {
+    if (several && (eraserTip || tools_->tool == Tool::Brush || tools_->tool == Tool::Eraser || tools_->tool == Tool::BackgroundEraser || tools_->tool == Tool::CloneStamp || tools_->tool == Tool::Dodge || tools_->tool == Tool::Burn || tools_->tool == Tool::Blur)) {
         refuse(eraserTip ? Tool::Eraser : tools_->tool, Refusal::Several);
         return;
     }

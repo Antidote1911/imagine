@@ -793,7 +793,7 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     resetButton->setObjectName(QStringLiteral("prefsResetOnQuit"));
     QObject::connect(resetButton, &QPushButton::clicked, &dlg, [&] {
         QMessageBox box(QMessageBox::Information, QCoreApplication::translate("Preferences", "Préférences"),
-                        QCoreApplication::translate("Preferences", "Réinitialiser les préférences à la prochaine fermeture d'Imagine ?"), QMessageBox::Ok | QMessageBox::Cancel, &dlg);
+                        QCoreApplication::translate("Preferences", "Voulez-vous vraiment réinitialiser les préférences à la fermeture d'Imagine ?"), QMessageBox::Ok | QMessageBox::Cancel, &dlg);
         box.button(QMessageBox::Ok)->setText(QCoreApplication::translate("Preferences", "OK"));
         box.button(QMessageBox::Cancel)->setText(QCoreApplication::translate("Preferences", "Annuler"));
         box.setObjectName(QStringLiteral("resetOnQuitConfirm"));
