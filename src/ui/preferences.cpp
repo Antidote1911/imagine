@@ -2447,7 +2447,7 @@ bool resetSavedSettings()
         QStringLiteral("adjust/hdrPresets"), QStringLiteral("curves/presets"), QStringLiteral("levels/presets"), QStringLiteral("exposure/presets"),
         QStringLiteral("hueSaturation/presets"), QStringLiteral("blackWhite/presets"), QStringLiteral("selectiveColor/presets"),
         QStringLiteral("channelMixer/rgb"), QStringLiteral("channelMixer/cmyk"), QStringLiteral("channelMixer/lab"),
-        QStringLiteral("analysis/pointPresets"), QStringLiteral("analysis/scalePresets"), QStringLiteral("type/defaultTextStyles")};
+        QStringLiteral("analysis/pointPresets"), QStringLiteral("analysis/scalePresets"), QStringLiteral("filter/lightingPresets"), QStringLiteral("type/defaultStyles")};
     QSettings settings;
     // Plus de fichiers récents que la limite d'origine : la limite reste, ou la prochaine ouverture les perdrait
     const auto recent = settings.value(QStringLiteral("files/recent")).toStringList().size();
