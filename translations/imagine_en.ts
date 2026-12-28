@@ -9062,28 +9062,28 @@ or drop a file in the window.</translation>
         <translation>All</translation>
     </message>
     <message>
-        <source>Utiliser le calque précédent pour créer un masque d&apos;écrêtage</source>
-        <translation>Use Previous Layer to Create Clipping Mask</translation>
+        <source>&amp;Utiliser le calque précédent pour créer un masque d&apos;écrêtage</source>
+        <translation>Use &amp;Previous Layer to Create Clipping Mask</translation>
     </message>
     <message>
         <source>Nom :</source>
         <translation>Name:</translation>
     </message>
     <message>
-        <source>Couleur :</source>
-        <translation>Color:</translation>
+        <source>&amp;Couleur :</source>
+        <translation>&amp;Color:</translation>
     </message>
     <message>
-        <source>Mode :</source>
-        <translation>Mode:</translation>
+        <source>&amp;Mode :</source>
+        <translation>&amp;Mode:</translation>
     </message>
     <message>
-        <source>Opacité :</source>
-        <translation>Opacity:</translation>
+        <source>&amp;Opacité :</source>
+        <translation>&amp;Opacity:</translation>
     </message>
     <message>
-        <source>Remplir avec une couleur neutre pour le mode %1 (%2)</source>
-        <translation>Fill with Mode-Neutral Color (%1) for %2</translation>
+        <source>&amp;Remplir avec une couleur neutre pour le mode %1 (%2)</source>
+        <translation>&amp;Fill with %1-Neutral Color (%2)</translation>
     </message>
     <message>
         <source>(Il n&apos;existe aucune couleur neutre pour le mode %1.)</source>
@@ -9192,6 +9192,10 @@ or drop a file in the window.</translation>
     <message>
         <source>Réduire le bruit :</source>
         <translation>Reduce Noise:</translation>
+    </message>
+    <message>
+        <source>&amp;Nom :</source>
+        <translation>&amp;Name:</translation>
     </message>
 </context>
 <context>
@@ -10889,6 +10893,14 @@ Fill: %3%</translation>
     <message>
         <source>Ne plus afficher</source>
         <translation>Don&apos;t show again</translation>
+    </message>
+    <message>
+        <source>Supprimer l&apos;effet de calque</source>
+        <translation>Delete Layer Effect</translation>
+    </message>
+    <message>
+        <source>Supprimer les effets de calque</source>
+        <translation>Delete Layer Effects</translation>
     </message>
 </context>
 <context>
@@ -30699,6 +30711,38 @@ Use higher values to reduce the shakiness of brush strokes</translation>
     <message>
         <source>Convertir en arrière-plan</source>
         <translation>Convert to Background</translation>
+    </message>
+    <message>
+        <source>Copier le filtre dynamique</source>
+        <translation>Copy Smart Filter</translation>
+    </message>
+    <message>
+        <source>Déplacer le filtre dynamique</source>
+        <translation>Move Smart Filter</translation>
+    </message>
+    <message>
+        <source>Copier les filtres dynamiques</source>
+        <translation>Copy Smart Filters</translation>
+    </message>
+    <message>
+        <source>Déplacer les filtres dynamiques</source>
+        <translation>Move Smart Filters</translation>
+    </message>
+    <message>
+        <source>Copier les effets de calque</source>
+        <translation>Copy Layer Effects</translation>
+    </message>
+    <message>
+        <source>Déplacer les effets de calque</source>
+        <translation>Move Layer Effects</translation>
+    </message>
+    <message>
+        <source>Dupliquer tous les effets de calque</source>
+        <translation>Duplicate All Layer Effects</translation>
+    </message>
+    <message>
+        <source>Déplacer tous les effets de calque</source>
+        <translation>Move All Layer Effects</translation>
     </message>
 </context>
 <context>
