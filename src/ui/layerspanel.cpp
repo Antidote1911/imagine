@@ -1204,6 +1204,18 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
         void mousePressEvent(QMouseEvent* event) override
         {
             tabbed_ = false;
+            if (const QModelIndex row = indexAt(event->position().toPoint()); row.isValid() && event->button() == Qt::LeftButton && panel->session_ &&
+                event->position().x() >= visualRect(row).left() + kEyeWidth) {
+                const uint64_t uid = row.data(kLayerUidRole).toULongLong();
+                const QPointer<Session> session = panel->session_;
+                const int count = session->doc().layerCount();
+                emit session->aboutToPickLayer();
+                // Un texte resté vide est parti, sa ligne pas encore : le clic garde le calque qu'il visait
+                if (session && session->doc().layerCount() != count) {
+                    if (const int i = session->doc().indexOfUid(uid); i >= 0) session->setActiveLayer(i);
+                    return;
+                }
+            }
             // Sur un autre membre de la sélection, seul un clic terminé doit écarter ses voisins.
             // Le glisser peut partir de n’importe lequel des calques sélectionnés.
             const QModelIndex at = indexAt(event->position().toPoint());

@@ -333,6 +333,10 @@ CanvasWidget::CanvasWidget(Session* session, ToolState* tools, QWidget* parent)
     connect(session_, &Session::aboutToLockAll, this, [this] {
         if (text_ && text_->isNew && !text_->mask && !text_->s.trimmed().isEmpty() && std::ranges::count(session_->doc().selectedLayers(), text_->layer)) commitText();
     });
+    // Un clic sur un calque du panneau, le même ou un autre, valide le texte en cours de saisie (PhotoCraft #5584)
+    connect(session_, &Session::aboutToPickLayer, this, [this] {
+        if (text_) commitText();
+    });
     connect(session_, &Session::textStylesChanged, this, [this](const img::TextStyles& before) {
         if (!text_) return;
         editText([&](img::TextContent& t, size_t, size_t) { t = img::followingTextStyles(t, before, session_->doc().textStyles); });

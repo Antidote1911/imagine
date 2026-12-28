@@ -226,6 +226,36 @@ private slots:
         QCOMPARE(across->suffix(), QStringLiteral(" px"));
     }
 
+    // Choisir un autre calque dans le panneau pendant la saisie valide le texte (PhotoCraft #5584)
+    void layerRowEndsTyping()
+    {
+        MainWindow w;
+        QVERIFY(shown(w));
+        CanvasWidget* c = w.newDocument(300, 200, true);
+        Session* s = c->session();
+        img::TextContent t;
+        t.text = "Bon";
+        t.size = 30;
+        t.m = {1, 0, 0, 1, 40, 100};
+        const int text = s->newTextLayer(t);
+        s->commitText(QStringLiteral("Texte"));
+        w.setTool(Tool::Type);
+        QVERIFY(c->editTextLayer(text));
+        c->setFocus();
+        QTest::keyClick(c, Qt::Key_End);
+        QTest::keyClicks(c, QStringLiteral("jour"));
+        QVERIFY(c->isEditingText());
+        const int steps = s->history().count();
+        auto* rows = w.findChild<LayersPanel*>()->findChild<QListWidget*>();
+        QVERIFY(rows);
+        QTRY_COMPARE(rows->count(), 2);
+        QTest::mouseClick(rows->viewport(), Qt::LeftButton, Qt::NoModifier, rows->visualItemRect(rows->item(1)).center());
+        QTRY_VERIFY(!c->isEditingText());
+        QCOMPARE(QString::fromStdString(s->doc().layer(text).text->text), QStringLiteral("Bonjour"));
+        QCOMPARE(s->history().count(), steps + 1);
+        QCOMPARE(s->doc().active(), 0);
+    }
+
     // Clic droit sur L ou H : l'unité des deux champs ; X et Y suivent celle des règles
     void transformSizeUnits()
     {
