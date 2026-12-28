@@ -276,6 +276,7 @@ void MainWindow::openLayerStyle(std::optional<img::FxKind> page)
     start.advanced = l.advanced;
     const img::Rect frame = s->doc().styleFrame(i);
     start.frameX = static_cast<float>(frame.x), start.frameY = static_cast<float>(frame.y);
+    start.frameW = static_cast<float>(frame.w), start.frameH = static_cast<float>(frame.h);
     start.mode = s->doc().color.format.mode;
     const img::Layer original = l;
     bool previewed = false;
@@ -285,14 +286,29 @@ void MainWindow::openLayerStyle(std::optional<img::FxKind> page)
     };
     LayerStyleDialog dlg(this, start, page, apply, l.group);
     dlg.editName(QString::fromStdString(l.name));
-    // Incrustation de motif, avec l'outil Main : un glisser sur l'image déplace le motif
-    const auto hand = [this] { return tools_.tool == Tool::Hand; };
-    const QString hint = tr("Cliquez et faites glisser pour repositionner le motif.");
-    dlg.attachPatternDrag(hand, [this, hand, hint](bool pattern) {
-        if (pattern && hand()) statusBar()->showMessage(hint);
-        else if (statusBar()->currentMessage() == hint) statusBar()->clearMessage();
+    // Un glisser sur l'image règle l'effet montré ; la barre d'état le dit
+    const auto hint = [this, empty = frame.empty()](img::FxKind shown) {
+        const bool hand = tools_.tool == Tool::Hand;
+        switch (shown) {
+        case img::FxKind::DropShadow: return hand || tools_.tool == Tool::Move ? tr("Cliquez et faites glisser pour repositionner l'effet.") : QString();
+        case img::FxKind::Satin: return tr("Cliquez et faites glisser pour régler l'effet satin.");
+        case img::FxKind::GradientOverlay: return hand && !empty ? tr("Cliquez et faites glisser pour repositionner le dégradé.") : QString();
+        case img::FxKind::PatternOverlay: return hand ? tr("Cliquez et faites glisser pour repositionner le motif.") : QString();
+        default: return QString();
+        }
+    };
+    QString told;
+    const auto clearHint = [this, &told] {
+        if (!told.isEmpty() && statusBar()->currentMessage() == told) statusBar()->clearMessage();
+        told.clear();
+    };
+    dlg.attachImageDrag([this] { return tools_.tool == Tool::Hand; }, [this, hint, clearHint, &told](img::FxKind shown) {
+        const QString now = hint(shown);
+        if (now == told) return;
+        clearHint();
+        if (!now.isEmpty()) statusBar()->showMessage(told = now);
     });
-    const auto clearHint = qScopeGuard([this, hint] { if (statusBar()->currentMessage() == hint) statusBar()->clearMessage(); });
+    const auto closeHint = qScopeGuard(clearHint);
     if (page) dlg.showEffect(*page, true);
     const bool accepted = dlg.exec() == QDialog::Accepted;
     const auto& end = dlg.state();

@@ -51,6 +51,7 @@
 #include <QWidgetAction>
 
 #include <algorithm>
+#include <numbers>
 #include <cmath>
 #include <tuple>
 
@@ -705,24 +706,61 @@ void LayerStyleDialog::loadPage()
     loading_ = true;
     for (const auto& f : loaders_) f();
     loading_ = false;
-    if (patternShown_) patternShown_(showsPattern());
+    if (pageShown_) pageShown_(draggedKind());
 }
 
-void LayerStyleDialog::attachPatternDrag(std::function<bool()> allowed, std::function<void(bool)> shown)
+FxKind LayerStyleDialog::draggedKind() const
 {
-    patternShown_ = std::move(shown);
-    const auto phase = [this] { return QPointF(current()->phaseX, current()->phaseY); };
-    const auto held = std::make_shared<std::pair<QPointF, QPointF>>(); // phase et pointeur au départ
-    const auto ready = [this, allowed = std::move(allowed)] {
-        return showsPattern() && shown_.index >= 0 && shown_.index < static_cast<int>(state_.style.items.size()) && allowed();
+    for (const FxKind k : {FxKind::DropShadow, FxKind::InnerShadow, FxKind::Satin, FxKind::GradientOverlay, FxKind::PatternOverlay})
+        if (shown_.kind == static_cast<int>(k)) return k;
+    return FxKind::Count;
+}
+
+// Une ombre ou un satin après un trajet du pointeur : l'effet est à l'opposé de la lumière. Le satin garde la partie entière,
+// une ombre l'entier le plus proche (PhotoCraft) ; sans distance, l'angle reste
+static void dragOffset(float& angle, float& distance, float angle0, float distance0, QPointF travel, bool satin)
+{
+    const double a = angle0 * std::numbers::pi / 180;
+    const double x = -std::cos(a) * distance0 + travel.x(), y = std::sin(a) * distance0 + travel.y();
+    const auto whole = [satin](double v) { return satin ? std::trunc(v + std::copysign(1e-6, v)) : std::round(v); };
+    const double d = std::hypot(x, y);
+    distance = static_cast<float>(satin ? std::clamp(whole(d), 1.0, 250.0) : std::clamp(whole(d), 0.0, 30000.0));
+    angle = d < 0.5 ? angle0 : static_cast<float>(whole(std::atan2(y, -x) * 180 / std::numbers::pi));
+}
+
+void LayerStyleDialog::attachImageDrag(std::function<bool()> hand, std::function<void(FxKind)> shown)
+{
+    pageShown_ = std::move(shown);
+    struct Held {
+        Effect e;
+        float angle = 0;
+        QPointF at;
     };
-    imagepick::attachDrag(this, {ready, [=](QPointF at, Qt::KeyboardModifiers) { *held = {phase(), at}; },
+    const auto held = std::make_shared<Held>();
+    const auto angle = [this](Effect& e) -> float& { return e.globalLight && e.kind != FxKind::Satin ? state_.light.angle : e.angle; };
+    const auto ready = [this, hand = std::move(hand)] {
+        const FxKind kind = draggedKind();
+        if (kind == FxKind::Count || shown_.index < 0 || shown_.index >= static_cast<int>(state_.style.items.size())) return false;
+        if (kind == FxKind::GradientOverlay) return state_.frameW > 0 && state_.frameH > 0;
+        return kind != FxKind::PatternOverlay || hand();
+    };
+    imagepick::attachDrag(this, {ready, [=, this](QPointF at, Qt::KeyboardModifiers) { *held = {*current(), angle(*current()), at}; },
                                  [=, this](QPointF at) {
-                                     if (!ready()) return;
-                                     const QPointF p = held->first + (at - held->second);
-                                     if (p == phase()) return;
-                                     current()->phaseX = static_cast<float>(p.x());
-                                     current()->phaseY = static_cast<float>(p.y());
+                                     if (!ready() || at == held->at) return;
+                                     const QPointF by = at - held->at;
+                                     Effect& e = *current();
+                                     const Effect& from = held->e;
+                                     if (e.kind == FxKind::PatternOverlay) {
+                                         e.phaseX = static_cast<float>(from.phaseX + by.x());
+                                         e.phaseY = static_cast<float>(from.phaseY + by.y());
+                                     } else if (e.kind == FxKind::GradientOverlay) {
+                                         const auto moved = [](double v) { return static_cast<float>(std::clamp(std::round(v * 1000) / 1000, -100.0, 100.0)); };
+                                         e.gradient.offsetX = moved(from.gradient.offsetX + by.x() / state_.frameW);
+                                         e.gradient.offsetY = moved(from.gradient.offsetY + by.y() / state_.frameH);
+                                     } else {
+                                         dragOffset(angle(e), e.distance, held->angle, from.distance, by, e.kind == FxKind::Satin);
+                                     }
+                                     loadPage(); // les champs suivent
                                      changed();
                                  },
                                  nullptr});
@@ -1687,6 +1725,17 @@ void LayerStyleDialog::buildPages()
               [types](Effect& e, int i) { e.gradient.style = types[i]; });
         g->addWidget(check(tr("Aligner sur le calque"), [](Effect& e) -> bool& { return e.gradient.align; }), g->rowCount() - 1, 2, 1, 2);
         slider(g, tr("Angle :"), -180, 180, QStringLiteral("°"), [](Effect& e) -> float& { return e.gradient.angle; });
+        // Le dégradé revient au centre du calque, le reste ne change pas (PhotoCraft #14904)
+        auto* align = new QPushButton(tr("Réinitialiser l'alignement"));
+        align->setObjectName(QStringLiteral("overlayResetAlignment"));
+        align->setAutoDefault(false);
+        connect(align, &QPushButton::clicked, this, [this] {
+            Effect* e = current();
+            if (!e || (e->gradient.offsetX == 0 && e->gradient.offsetY == 0)) return;
+            e->gradient.offsetX = e->gradient.offsetY = 0;
+            changed();
+        });
+        g->addWidget(align, g->rowCount(), 1, 1, 2, Qt::AlignLeft);
         slider(g, tr("Échelle :"), 10, 150, QStringLiteral("%"), [](Effect& e) -> float& { return e.gradient.scale; }, 0.01);
         gradientMethod(g, "effectGradientMethod");
         defaults(v);

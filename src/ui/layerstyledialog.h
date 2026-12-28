@@ -74,6 +74,7 @@ public:
         img::GlobalLight light;
         img::AdvancedBlending advanced; // Fusion avancée et Fusion conditionnelle
         float frameX = 0, frameY = 0;   // coin du calque, d'où part un motif lié
+        float frameW = 0, frameH = 0;   // sa taille, unité du décalage d'un dégradé ; 0 : calque vide
         img::ColorMode mode = img::ColorMode::Rgb; // du document : ses couches (Couches, Fusion si)
     };
     // page : un type d'effet (le premier de ce type), ou std::nullopt pour « Options de fusion »
@@ -87,9 +88,10 @@ public:
     QString layerName() const;          // vide : inchangé
     static void forgetLastEffects(); // comme au démarrage (essais)
     img::Effect* current(); // l'effet de la page montrée (nullptr : Options de fusion)
-    // Un glisser sur l'image déplace le motif de l'Incrustation de motif montrée, lié ou non au calque ; allowed : l'outil
-    // actif le permet (PhotoCraft #14966). shown reçoit la page montrée à chaque changement
-    void attachPatternDrag(std::function<bool()> allowed, std::function<void(bool pattern)> shown);
+    // Un glisser sur l'image règle l'effet de la page montrée : décalage d'une ombre (PhotoCraft #5701), angle et distance du
+    // satin (#14985), place du dégradé (#10763) ; phase du motif, avec l'outil Main seulement (#14966). shown reçoit la page
+    // montrée à chaque changement (FxKind::Count : aucun effet)
+    void attachImageDrag(std::function<bool()> hand, std::function<void(img::FxKind page)> shown);
     bool showsPattern() const { return shown_.kind == static_cast<int>(img::FxKind::PatternOverlay); }
 
 private:
@@ -101,6 +103,7 @@ private:
     void select(int kind, int index);
     void changed();          // un réglage a changé : aperçu
     void loadPage();         // remplit les commandes de la page avec l'effet choisi
+    img::FxKind draggedKind() const; // l'effet de la page montrée qu'un glisser peut régler, sinon Count
     img::Effect& ensure();   // l'effet choisi, ajouté (coché) s'il était absent
     void keepLastEffects();
     void markLoaded();       // les effets en place : « Lier au calque » ne déplace pas leur motif
@@ -111,7 +114,7 @@ private:
 
     State state_, start_;
     std::function<void(const State&)> preview_;
-    std::function<void(bool)> patternShown_;
+    std::function<void(img::FxKind)> pageShown_;
     std::array<img::Effect, static_cast<size_t>(img::FxKind::Count)> stash_{}; // effets absents : leurs réglages
     Row shown_;
     bool loading_ = false;
