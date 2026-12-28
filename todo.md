@@ -324,8 +324,8 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 - [ ] Une couleur prélevée en Lab hors du sRVB (#28551) : Imagine garde les couleurs d'outil en RVB, le Crayon pose donc la plus proche.
 - [x] Afficher le calque actif seul : le Navigateur ne montre que lui, pendant une transformation aussi, série 368 (`showActiveLayerOnly`).
 - [x] Comparer avec l'original : Zoom, Main et Fermer la comparaison remplacent la barre d'options, série 369 (`compareWithOriginal`).
-- [ ] Comparer avec l'original : PhotoCraft refait les styles et les textes à la nouvelle taille ; ici l'image ouverte est simplement mise à l'échelle. Un état relu d'un historique enregistré n'a pas de
-      comparaison.
+- [x] Comparer avec l'original : les styles et les textes de l'original sont refaits à la nouvelle taille (#28255).
+- [ ] Comparer avec l'original : un état relu d'un historique enregistré n'a pas de comparaison.
 
 ### Version 0.46.0
 
@@ -2433,15 +2433,16 @@ est terminée. Les écarts qui restent sont en section 7.
 - [x] Transformation manuelle : zones de prise mesurées, glisser sans saut (PhotoCraft #28326 à #28328)
 - [x] Échantillonnage depuis la table de montage, lame de l'outil Tranche, mode Masque pendant une transformation (PhotoCraft
       #11729, #26608, #17799)
-- [ ] Césure : ne changer que la limite touchée quand les paragraphes diffèrent (PhotoCraft #29152)
-- [ ] Texte dont la police manque : transformer ses pixels (PhotoCraft #7278)
+- [x] Césure : seule la limite touchée change quand les paragraphes diffèrent (PhotoCraft #29152)
+- [x] Texte dont la police manque : ses pixels sont transformés jusqu'à « Mettre à jour tous les calques de texte » (PhotoCraft
+      #7278)
 - [ ] Transformation › Déformation sur un calque de texte (PhotoCraft #12499, #3004, #20542)
 - [x] Calques vidéo : début du plan à la tête de lecture, refus de peindre avant (PhotoCraft #30675, #30678). Aligner sur
       Sélection ou Canevas (#10337, #10358). Comparer après un changement de mode (#28254, #28255). Journal des mesures, une
       colonne par point de données (#30403). Vignettes de motif dans leur forme (#31105). Éditeur de contour (#30621). Espaces
       prédéfinis supprimés : nom refusé dans Nouvel espace, absents des menus et des raccourcis. Essais de `test_411_objetsb.cpp`.
-- [ ] Aligner sur est dans l'engrenage de l'outil Déplacement, faute de place dans la barre. Comparer : ligne au clavier
-      non reprise ; une retouche depuis Historique, Couches ou Tracés finit la comparaison au lieu d'être refusée.
+- [ ] Aligner sur est dans l'engrenage de l'outil Déplacement, faute de place dans la barre.
+- [x] Comparer : ligne au clavier, et retouche refusée depuis Historique, Couches et Tracés.
 - [x] Boutons de répartition enregistrés par les actions, épreuve absente de l'onglet pendant un recadrage (PhotoCraft #27962), étape
       de Nouveaux repères d'après la forme (#30850), damier de Comparer. Essais de `test_414_objetsb.cpp`.
 - [ ] Boîte Césure ouverte depuis Propriétés : sans aperçu (#29152). Champs de la barre pour une boîte distordue (#28330), étapes
@@ -2472,6 +2473,15 @@ est terminée. Les écarts qui restent sont en section 7.
       abrégée, essai `variablesAndDataSets`. Déjà conformes : #30578, #33069.
 - [ ] Ligne de commande : PhotoCraft joue un fichier de commandes JSONL (#3669, `docs/cli-command-files.md`). À comparer avec
       `imagine-cli`.
+- [x] Série 417, texte et sélections (`test_415_objetsa.cpp`) : texte net après une transformation et dans son aperçu (#5901) ;
+      tabulations tous les demi-pouces (#1881) ; cadre de texte PSD mis à l'échelle (#8314) ; tracé chargé sans lissage (#29291) ;
+      pixels doux levés en entier en 16 et 32 bits (#7655) ; écart des points du Lasso magnétique (#11687) ; unités au clic droit
+      dans la barre d'options (#16812), rayon jusqu'à 150 000 px (#13336) ; déplacement d'une action refusé comme celui de l'outil
+      (#18138, #18139).
+- [x] Série 417, affichage (`test_416_objetsb.cpp`) : Magnétisme par document (#19809, #19610), éléments d'Affichage décochés
+      retenus (#3762), Disposition sans perdre le centre (#16885), Défilement de toutes les fenêtres en pixels de l'image (#9144),
+      marques visibles du Comptage (#11764), repère entre deux centres (#16856), profil nommé dans l'onglet (#27962), Statistiques
+      pour la séance (#26636).
 - [x] Pointeur de la Sélection de tranche, flèche et couteau (#26587), boîte Diffusion rouverte où on l'a laissée (#29478). Déjà
       conforme : #19398 (tous les calques collés sont sélectionnés). Série 401, essai `sliceSelectPointerAndDiffusePlace`.
 - [x] Menu du panneau Calques réduit au sous-menu Groupe d'onglets pendant un recadrage (#17661) ; barre des tâches sous la boîte de

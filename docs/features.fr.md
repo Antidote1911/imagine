@@ -2097,6 +2097,21 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - **Ensembles de données** : la table se trie par nom, valeur ou calque et abrège les textes et les chemins.
 - **Recadrage de perspective** : si le cadre n'est pas un rectangle, les formes, les remplissages et les textes deviennent des
   pixels. Sinon, ils restent modifiables.
+- Un texte agrandi par Transformation manuelle est redessiné net, dans l'aperçu comme après validation. Si sa police manque, ses
+  pixels sont transformés jusqu'à **Texte › Mettre à jour tous les calques de texte**.
+- Les **tabulations** d'un texte s'arrêtent tous les demi-pouces. Un ancien fichier garde son écart.
+- Boîte **Césure** : une limite qui diffère d'un paragraphe à l'autre reste vide, et seules celles que vous changez sont écrites.
+- Barre d'options : un clic droit sur l'épaisseur du contour, le rayon des angles ou la taille fixe du Recadrage propose les
+  unités. La longueur ne change pas. Le rayon va jusqu'à 150 000 px.
+- **Comparer avec l'original** : après un clic sur la ligne, les flèches la déplacent de 1 %, Maj + flèches ou Page de 10 %, Début
+  et Fin aux bords. L'original suit l'épreuve, l'exposition 32 bits et les couches montrées ; ses styles et ses textes sont
+  refaits à la nouvelle taille. Les panneaux de retouche attendent la fin.
+- **Magnétisme** et ses cibles sont propres à chaque document. Au lancement suivant, Extras, Grille de pixels, Comptage,
+  Annotations et Magnétisme restent décochés s'ils l'étaient.
+- **Fenêtre › Disposition** garde le zoom et le centre de chaque vue. **Défilement de toutes les fenêtres** déplace les vues
+  montrées du même nombre de pixels de l'image.
+- Avec plusieurs groupes de **Comptage**, la barre d'options montre les marques visibles, puis celles du groupe actif entre
+  parenthèses.
 - Dans le panneau **Caractère**, une valeur hors plage est remplacée par la plus proche.
 - Texte : outils Texte horizontal et vertical et les deux Masques de texte (`T`) : un clic pose un texte de point, un glisser un cadre de paragraphe ; police, style, taille, lissage, alignement et couleur dans la barre d'options et dans la barre des tâches contextuelle qui flotte sous le texte saisi (police, corps, couleur, alignement, texte déformé ; déplacée par sa poignée, position épinglée ou réinitialisée, Fenêtre › Barre des tâches contextuelle) ; Ctrl + Entrée ou Échap valide, Ctrl + . annule ; les calques de texte restent modifiables après une taille d'image ou une transformation ; menu Texte : lissage, orientation, Créer un tracé de travail, Convertir en forme, conversion point/paragraphe, Pixelliser le calque de texte
 - Pendant la saisie d'un texte, Alt+Retour arrière et Alt+Suppr effacent un mot. Ctrl+Maj+L, C, R, J ou F aligne tout le
