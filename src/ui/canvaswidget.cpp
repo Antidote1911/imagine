@@ -334,8 +334,8 @@ CanvasWidget::CanvasWidget(Session* session, ToolState* tools, QWidget* parent)
         if (text_ && text_->isNew && !text_->mask && !text_->s.trimmed().isEmpty() && std::ranges::count(session_->doc().selectedLayers(), text_->layer)) commitText();
     });
     // Un clic sur un calque du panneau, le même ou un autre, valide le texte en cours de saisie (PhotoCraft #5584)
-    connect(session_, &Session::aboutToPickLayer, this, [this] {
-        if (text_) commitText();
+    connect(session_, &Session::aboutToPickLayer, this, [this](uint64_t uid) {
+        if (text_) commitText(text_->layer >= 0 && text_->layer < session_->doc().layerCount() && session_->doc().layer(text_->layer).uid == uid);
     });
     connect(session_, &Session::textStylesChanged, this, [this](const img::TextStyles& before) {
         if (!text_) return;
@@ -3216,7 +3216,7 @@ void CanvasWidget::toolChanged()
     trackDrawnShape();
     if (!shapePutAway()) shapeAway_ = 0;
     session_->endNudges();
-    if (text_) commitText(); // changer d'outil valide le texte en cours, comme dans Photoshop
+    if (text_) commitText(false); // changer d'outil valide le texte en cours, comme dans Photoshop
     if (tools_->tool != Tool::ContentAwareMove) cancelContentMoveBox(); // un autre outil abandonne la boîte (PhotoCraft)
     removeLive();
     session_->setMaskTint(tools_->tool == Tool::AdjustmentBrush && tools_->adjustmentBrush.overlay);

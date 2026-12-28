@@ -1382,7 +1382,7 @@ bool MainWindow::settleTransforms(CanvasWidget* except)
                 tabs_->setCurrentIndex(i);
                 return false;
             }
-            if (!except || c->session() != except->session()) c->commitText(); // sinon la saisie passe dans la vue active (takeTextEdit)
+            if (!except || c->session() != except->session()) c->commitText(false); // sinon la saisie passe dans la vue active (takeTextEdit)
             c->cancelContentMoveBox(); // la boîte de Transformer en cas de dépôt abandonne le déplacement (PhotoCraft)
         }
     return true;

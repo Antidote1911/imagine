@@ -2523,6 +2523,7 @@ void OptionsBar::shapeAppearanceRow(ShapePage& page)
     page.strokeWidth->setSuffix(tr(" px"));
     page.strokeWidth->setRange(0, 1000);
     page.strokeWidth->setDecimals(2);
+    page.strokeWidth->setKeyboardTracking(false); // à Entrée ou en quittant le champ (PhotoCraft #19757)
     page.strokeWidth->setValue(tools_->shape.strokeWidth);
     page.strokeWidth->setToolTip(tr("Définir l'épaisseur du contour de la forme"));
     connect(page.strokeWidth, &QDoubleSpinBox::valueChanged, this, [this](double v) {

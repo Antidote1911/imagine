@@ -4806,7 +4806,7 @@ private slots:
         QTest::keyClick(canvas, Qt::Key_Return, Qt::ControlModifier);
         QCOMPARE(d.layerCount(), count2);
         QVERIFY(d.hasSelection());
-        QCOMPARE(label(), QStringLiteral("Masque de texte"));
+        QCOMPARE(label(), QStringLiteral("Outil Masque de texte"));
         // Enregistrement : le texte se relit
         w.setTool(Tool::Type);
         click(200, 150);

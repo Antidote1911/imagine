@@ -3400,8 +3400,8 @@
         <translation>Cannot edit the text: the layer is locked.</translation>
     </message>
     <message>
-        <source>Masque de texte</source>
-        <translation>Type Mask</translation>
+        <source>Outil Masque de texte</source>
+        <translation>Type Mask Tool</translation>
     </message>
     <message>
         <source>Modifier le calque de texte</source>

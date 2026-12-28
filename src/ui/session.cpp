@@ -11640,11 +11640,26 @@ int Session::newTextLayer(const img::TextContent& t, bool provisionalName)
 bool Session::textBecomesPixels(const img::TextContent& t) const
 {
     const img::ColorMode mode = doc_.color.format.mode;
-    return (mode == img::ColorMode::Indexed || mode == img::ColorMode::Bitmap) && !t.box && !t.vertical && !t.shape;
+    if (t.box || t.vertical || t.shape) return false;
+    if (mode != img::ColorMode::Multichannel) return mode == img::ColorMode::Indexed || mode == img::ColorMode::Bitmap;
+    // En Multicouche 8 bits, sur l'arrière-plan vide seul, vers toutes les encres ou celle qui est ciblée (PhotoCraft #17919)
+    return doc_.color.format.sample == img::SampleType::U8 && !inQuickMask() && !doc_.maskView && !editingMask() &&
+           (spotTarget() || allInks()) && std::ranges::all_of(doc_.layers(), [&](const img::Layer& l) {
+        return l.text ? &l == doc_.activeLayer() : l.background && img::contentBounds(l).empty();
+    });
 }
 
 void Session::paintGlyphs(img::TextContent t, const QString& label)
 {
+    if (doc_.color.format.mode == img::ColorMode::Multichannel) { // de l'encre pleine, lissée, que la sélection d'avant borne
+        img::Mask shape = textMask(t, doc_.width(), doc_.height()), ink = shape;
+        if (doc_.hasSelection()) ink.combineScaled(doc_.selection(), img::Mask::Op::Intersect);
+        doc_.setSelection(std::move(shape));
+        emit selectionChanged();
+        if (ink.empty() || !fillInks(img::Rgba8{0, 0, 0, 255}, {}, label, ink, nullptr)) commit(label);
+        if (doc_.hasSelection()) emit selectionMade();
+        return;
+    }
     // La seule image du document, visible et déverrouillée ; sinon les lettres sont seulement sélectionnées
     int image = -1, images = 0;
     for (int i = 0; i < doc_.layerCount(); ++i) {

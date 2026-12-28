@@ -1238,7 +1238,7 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
                 const uint64_t uid = row.data(kLayerUidRole).toULongLong();
                 const QPointer<Session> session = panel->session_;
                 const int count = session->doc().layerCount();
-                emit session->aboutToPickLayer();
+                emit session->aboutToPickLayer(uid);
                 // Un texte resté vide est parti, sa ligne pas encore : le clic garde le calque qu'il visait
                 if (session && session->doc().layerCount() != count) {
                     if (const int i = session->doc().indexOfUid(uid); i >= 0) session->setActiveLayer(i);

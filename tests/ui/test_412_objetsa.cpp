@@ -183,6 +183,44 @@ private slots:
         QVERIFY(hover() != blade);
     }
 
+    // Un texte de point dans un document Multicouche s'imprime dans les encres visées et devient la sélection, en un état ; la
+    // sélection d'avant borne l'encre (PhotoCraft #17919)
+    void multichannelType412()
+    {
+        MainWindow w;
+        CanvasWidget* c = open(w);
+        QVERIFY(c);
+        Session* s = c->session();
+        w.command(QStringLiteral("image.mode.multichannel"))->trigger();
+        QVERIFY(s->allInks());
+        select(s, QRect(0, 0, 60, 300));
+        const auto inked = [s](size_t k) {
+            const img::Rect b = {0, 0, s->doc().width(), s->doc().height()};
+            int left = 0, right = 0;
+            for (int y = 0; y < b.h; y += 2)
+                for (int x = 0; x < b.w; x += 2)
+                    if (s->doc().channels[k].plane.value(x, y) == 255) (x < 60 ? left : right)++;
+            return std::pair(left, right);
+        };
+        const auto before = std::pair(inked(0), inked(1));
+        const int states = s->history().index(), layers = s->doc().layerCount();
+        w.setTool(Tool::Type);
+        w.tools().text.size = 80;
+        drag(c, {20, 150}, {20, 150});
+        QVERIFY(c->isEditingText());
+        QTest::keyClicks(c, QStringLiteral("HHH"));
+        c->commitText();
+        QCOMPARE(s->history().index(), states + 1);
+        QCOMPARE(label(s), QStringLiteral("Calque de texte"));
+        QCOMPARE(s->doc().layerCount(), layers);
+        for (const size_t k : {size_t(0), size_t(1)}) {
+            const auto was = k ? before.second : before.first, now = inked(k);
+            QVERIFY(now.first != was.first);
+            QCOMPARE(now.second, was.second);
+        }
+        QVERIFY(bounds(s).right() > 70); // les lettres entières
+    }
+
     // Échantillonnage : un point part de la table de montage et se pose où le bouton se relâche ; Échap l'abandonne ou le rend à sa
     // place (PhotoCraft #11729)
     void samplerFromOutside412()
@@ -407,6 +445,82 @@ private slots:
             d->accept();
         }));
         QVERIFY(!s->doc().layer(layer).text->hyphenate);
+    }
+
+    // Ctrl + Maj + Q, X, Ctrl + Alt + Maj + X, A remettent approche, échelles et interligne ; au point d'insertion, pour la frappe qui
+    // vient (PhotoCraft #28588)
+    void textResetKeys412()
+    {
+        MainWindow w;
+        CanvasWidget* c = open(w);
+        QVERIFY(c);
+        Session* s = c->session();
+        img::TextContent t = content("abcd");
+        t.tracking = 50;
+        t.hscale = 80;
+        t.vscale = 120;
+        t.leading = 70;
+        const int layer = addText(s, t);
+        w.setTool(Tool::Type);
+        QVERIFY(c->editTextLayer(layer));
+        const auto text = [&] { return *s->doc().layer(layer).text; };
+        constexpr auto two = Qt::ControlModifier | Qt::ShiftModifier, three = Qt::ControlModifier | Qt::ShiftModifier | Qt::AltModifier;
+        c->setTextSelection(0, 2);
+        QTest::keyClick(c, Qt::Key_Q, two);
+        QTest::keyClick(c, Qt::Key_X, two);
+        QTest::keyClick(c, Qt::Key_X, three);
+        QTest::keyClick(c, Qt::Key_A, three);
+        QCOMPARE(c->editedText(), QStringLiteral("abcd"));
+        const img::CharStyle a = text().styleAt(0), z = text().styleAt(3);
+        QVERIFY(a.tracking == 0 && a.hscale == 100 && a.vscale == 100 && a.leading == 0);
+        QVERIFY(z.tracking == 50 && z.hscale == 80 && z.vscale == 120 && z.leading == 70);
+        c->setTextSelection(4, 4);
+        QTest::keyClick(c, Qt::Key_Q, two);
+        QTest::keyClick(c, Qt::Key_X, two);
+        QCOMPARE(text().styleAt(3).tracking, 50);
+        QTest::keyClicks(c, QStringLiteral("e"));
+        QCOMPARE(c->editedText(), QStringLiteral("abcde"));
+        QVERIFY(text().styleAt(4).tracking == 0 && text().styleAt(4).hscale == 100 && text().styleAt(4).vscale == 120);
+        QVERIFY(!QApplication::activeModalWidget());
+        const int states = s->history().count();
+        c->commitText();
+        QCOMPARE(s->history().count(), states + 1); // une seule étape pour toute la saisie
+    }
+
+    // Un texte ouvert et laissé tel quel : validé sur place, une étape ; quitté pour un autre outil, calque ou document, aucune
+    // (PhotoCraft #12050) ; un Masque de texte fait l'étape « Outil Masque de texte » (#13097)
+    void unchangedTextEdit412()
+    {
+        MainWindow w;
+        CanvasWidget* c = open(w);
+        QVERIFY(c);
+        Session* s = c->session();
+        const int layer = addText(s, content("abcd"));
+        w.setTool(Tool::Type);
+        int states = s->history().count();
+        QVERIFY(c->editTextLayer(layer));
+        w.setTool(Tool::Move);
+        QVERIFY(!c->isEditingText());
+        QCOMPARE(s->history().count(), states);
+        w.setTool(Tool::Type);
+        QVERIFY(c->editTextLayer(layer));
+        emit s->aboutToPickLayer(s->doc().layer(0).uid);
+        QVERIFY(!c->isEditingText());
+        QCOMPARE(s->history().count(), states);
+        QVERIFY(c->editTextLayer(layer));
+        emit s->aboutToPickLayer(s->doc().layer(layer).uid); // son propre calque : validé sur place
+        QCOMPARE(s->history().count(), ++states);
+        QVERIFY(c->editTextLayer(layer));
+        c->setTextSelection(4, 4);
+        QTest::keyClicks(c, QStringLiteral("e"));
+        w.setTool(Tool::Move);
+        QCOMPARE(s->history().count(), ++states);
+        QCOMPARE(s->doc().layer(layer).text->text, std::string("abcde"));
+        w.setTool(Tool::HorizontalTypeMask);
+        drag(c, {60, 200}, {60, 200});
+        QTest::keyClicks(c, QStringLiteral("H"));
+        c->commitText();
+        QCOMPARE(label(s), QStringLiteral("Outil Masque de texte"));
     }
 };
 

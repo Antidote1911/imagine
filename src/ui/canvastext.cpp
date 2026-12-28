@@ -1086,6 +1086,7 @@ void CanvasWidget::textEdited()
     closeGlyphAlternates();
     textLayout_ = layoutText(text_->t);
     refreshSpelling();
+    text_->stepped = true;
     if (text_->layer >= 0) session_->setLayerText(text_->layer, text_->t);
     caretOn_ = true;
     showTextOptions();
@@ -1127,7 +1128,7 @@ void paintFlatText(ToolState& tools, Session& session, img::TextContent text)
     if (tools.textIsDefault) tools.text.antialias = tools.textShown.antialias = tools.textDefault.antialias;
 }
 
-void CanvasWidget::commitText()
+void CanvasWidget::commitText(bool byUser)
 {
     if (!text_) return;
     TextEdit e = std::move(*text_);
@@ -1139,7 +1140,9 @@ void CanvasWidget::commitText()
     if (e.mask) {
         // Masque de texte : la sélection prend la forme du texte
         if (!e.s.isEmpty() || !e.t.lists.empty())
-            session_->combineSelection(textMask(e.t, session_->doc().width(), session_->doc().height()), e.op, tr("Masque de texte"));
+            session_->combineSelection(textMask(e.t, session_->doc().width(), session_->doc().height()), e.op, tr("Outil Masque de texte"));
+    } else if (!byUser && !e.isNew && !e.stepped) {
+        // rien à valider
     } else if (e.t.lists.empty() && (e.isNew ? e.s.trimmed().isEmpty() : e.s.isEmpty())) {
         if (e.isNew) session_->cancelText(); // rien de tapé : pas de calque
         else session_->commitText(tr("Modifier le calque de texte"));
@@ -1526,6 +1529,20 @@ static std::optional<std::pair<img::ParaStyle::Align, img::ParaStyle::Justify>> 
     }
 }
 
+// Ctrl + Maj + Q ou X, Ctrl + Alt + Maj + X ou A : le réglage de caractère que la touche remet à sa valeur de départ
+static std::optional<img::CharPatch> resetKey(const QKeyEvent* e)
+{
+    const Qt::KeyboardModifiers m = e->modifiers() & (Qt::ShiftModifier | Qt::ControlModifier | Qt::AltModifier);
+    const bool alt = m & Qt::AltModifier;
+    if ((m & ~Qt::KeyboardModifiers(Qt::AltModifier)) != (Qt::ControlModifier | Qt::ShiftModifier)) return std::nullopt;
+    img::CharPatch p; // sa valeur est celle d'un style neuf
+    if (e->key() == Qt::Key_X) p.fields = alt ? img::CharPatch::VScale : img::CharPatch::HScale;
+    else if (e->key() == Qt::Key_Q && !alt) p.fields = img::CharPatch::Tracking;
+    else if (e->key() == Qt::Key_A && alt) p.fields = img::CharPatch::Leading;
+    else return std::nullopt;
+    return p;
+}
+
 bool CanvasWidget::textStyleKey(QKeyEvent* e)
 {
     // Touches de mise en forme de Photoshop, pendant la saisie. Haut et Bas, Gauche et Droite échangent leurs rôles en
@@ -1534,6 +1551,16 @@ bool CanvasWidget::textStyleKey(QKeyEvent* e)
     const Qt::KeyboardModifiers m = e->modifiers() & (Qt::ShiftModifier | Qt::ControlModifier | Qt::AltModifier);
     const auto [from, to] = textBytes();
     const bool bare = from == to && !text_->s.isEmpty();
+    // Approche à 0, échelles à 100 %, interligne automatique : la sélection, ou la frappe qui vient (PhotoCraft #28588)
+    if (const auto reset = resetKey(e)) {
+        if (bare) return pendReset(*reset), true;
+        editText([&](img::TextContent& t, size_t a, size_t b) {
+            if (a == b) a = 0, b = t.text.size();
+            t.restyle(a, b, [&](S& c) { reset->apply(c, t.shownScale()); });
+        });
+        showTextOptions();
+        return true;
+    }
     if (m == (Qt::ControlModifier | Qt::ShiftModifier)) {
         // Aligner ou justifier tous les paragraphes, où que soit le point d'insertion (PhotoCraft #28586)
         if (const auto as = alignKey(e->key())) {
@@ -1676,9 +1703,15 @@ void CanvasWidget::pendTextStyle(uint8_t bit)
     img::CharPatch change;
     change.styles = bit | rivalStyle(bit);
     change.value.styles = now.styles & bit ? 0 : bit;
+    pendReset(change);
+}
+
+void CanvasWidget::pendReset(const img::CharPatch& change)
+{
+    const img::CharStyle& inherited = text_->t.styleAt(bytes(text_->s, text_->caret > 0 ? previousCharacter(text_->s, text_->caret) : 0));
     setPendingStyle(change);
-    S next = inherited;
-    text_->pending->apply(next, scale);
+    img::CharStyle next = inherited;
+    text_->pending->apply(next, text_->t.shownScale());
     if (next == inherited) text_->pending.reset(); // revenu à ce qu'il hérite : la frappe rejoint ses voisins
     showTextOptions();
 }
@@ -1725,7 +1758,7 @@ bool CanvasWidget::textOverride(QKeyEvent* e) const
     if (!(m & Qt::ControlModifier) || (m & Qt::AltModifier)) return true;
     if ((m & Qt::ShiftModifier) && alignKey(e->key())) return true;
     if (m & Qt::ShiftModifier) // Capitales, Souligné, Faux gras, Faux italique, Barré
-        for (int key : {Qt::Key_K, Qt::Key_U, Qt::Key_B, Qt::Key_I, Qt::Key_Slash})
+        for (int key : {Qt::Key_K, Qt::Key_U, Qt::Key_B, Qt::Key_I, Qt::Key_Slash, Qt::Key_Q})
             if (e->key() == key) return true;
     switch (e->key()) {
     case Qt::Key_A:

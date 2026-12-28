@@ -299,7 +299,9 @@ public:
         emit textCaretMoved();
         update();
     }
-    void commitText();  // Ctrl + Entrée, bouton ✓, changement d'outil
+    // byUser : validé sur place ; sinon un autre outil, calque ou document y met fin, et un texte resté tel quel ne fait
+    // pas d'étape (PhotoCraft #12050)
+    void commitText(bool byUser = true); // Ctrl + Entrée, bouton ✓, changement d'outil
     // Annuler et Rétablir pendant la saisie : un pas du texte en cours ; sans pas, Annuler abandonne la saisie
     void textUndo();
     void caretAfterStep(const QString& before);
@@ -330,6 +332,7 @@ public:
     img::TextContent selectedText() const; // les caractères sélectionnés et leurs styles ; sans sélection, celui d'avant le point d'insertion
     void toggleTextStyle(uint8_t bit);
     void pendTextStyle(uint8_t bit);
+    void pendReset(const img::CharPatch& change); // change attend la prochaine frappe, sauf s'il redonne le style hérité
     std::string realStyleFor(bool bold) const; // Faux gras… (CharStyle::Style) : à la sélection, sinon à tout le texte
     void copyText(bool cut);
     void pasteStyledText(); // avec ses styles s'il vient d'un texte d'imagine
@@ -1097,6 +1100,7 @@ private:
     struct TextEdit {
         int layer = -1;       // calque de texte modifié ; -1 pour un masque de texte
         bool isNew = false;   // calque créé par ce clic : supprimé si le texte reste vide
+        bool stepped = false; // modifié depuis son ouverture
         bool mask = false;    // Masque de texte : la sélection prendra la forme du texte
         img::TextContent t;
         QString s;
