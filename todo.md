@@ -2294,7 +2294,7 @@ est terminée. Les écarts qui restent sont en section 7.
       plage de Correspondance de la couleur (#25778). Déjà conformes : #30594,
       #29472, #29291, #25706, #14588, #31998. Patchwork garde les mesures d'Imagine (#28851) ; Appliquer le masque vectoriel n'est dans aucun
       menu de PhotoCraft (#31380)
-- [ ] Reste de PhotoCraft : SVG aux dégradés répétés (#31738), RAW vers le CMJN (#17772), calque de motif listé pendant sa boîte (#25825), Vibrance : menu et réinitialisation en deux temps (#19661, #28971)
+- [ ] Reste de PhotoCraft : SVG aux dégradés répétés (#31738), RAW vers le CMJN (#17772), calque de motif listé pendant sa boîte (#25825), Vibrance : menu (#19661)
 - [x] Objets, repères et tracés : magnétisme de la transformation manuelle, inclinaison par un coin (PhotoCraft #27062, #3437, #10085), unités des
       repères, de L et H et des sélections en Taille fixe (#7910), disposition de repères par plan de travail, document intact après une sélection
       (#6865), lignes du panneau Tracés glissées sur ses boutons (#6552, #6553), texte validé par un clic au panneau Calques (#5584), touches de
@@ -2380,6 +2380,11 @@ est terminée. Les écarts qui restent sont en section 7.
       Essai `casAmountAlerts`.
 - [x] Récupérer la sélection : la couche du mode Masque ne finit la liste, choisie, que si le calque actif n'a pas de source à lui
       (PhotoCraft #30738). Essai `loadSelectionQuickMask`.
+- [x] Filtres et réglages récents de PhotoCraft : valeurs du dernier passage (Halo, Fibres, Cisaillement, étapes de script), bornes
+      liées d'Onde, alerte d'Ondulation, Flamme des fichiers `.atn` (#30317), Vibrance en deux temps (#28971), refus par mode (#31870,
+      #31998), place et suivi d'un nouveau ton direct (#27562). Essais de `test_411_peinture.cpp`.
+- [ ] Flamme `.atn` : réécrire une étape modifiée dans le format de Photoshop. Correction sélective en commande : comparer les modes
+      refusés. Dépôt d'un motif à travers une forme en dégradé à Fond 0 % (#31572) : porté, sans essai.
 - [x] Pointeur de la Sélection de tranche, flèche et couteau (#26587), boîte Diffusion rouverte où on l'a laissée (#29478). Déjà
       conforme : #19398 (tous les calques collés sont sélectionnés). Série 401, essai `sliceSelectPointerAndDiffusePlace`.
 - [x] Menu du panneau Calques réduit au sous-menu Groupe d'onglets pendant un recadrage (#17661) ; barre des tâches sous la boîte de

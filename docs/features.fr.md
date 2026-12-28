@@ -2015,6 +2015,10 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Un repère garde la couleur choisie dans les préférences au moment de sa création.
 - Un clic avec un outil Masque de texte sur un calque de texte modifie ce texte. Avec Maj, il commence un masque.
 - **Echelle basée sur le contenu** rouvre avec ses derniers réglages, jusqu'à la fermeture d'Imagine.
+- **Halo**, **Fibres** et **Cisaillement** rouvrent avec le centre, le motif et la courbe du dernier passage.
+- Les étapes **Flamme** des fichiers `.atn` se lisent et s'exécutent.
+- **Vibrance** : Réinitialiser revient d'abord aux réglages de départ, puis aux valeurs par défaut.
+- Une nouvelle couche de ton direct se place avant les couches alpha et devient la couche active.
 - Dans le panneau **Caractère**, une valeur hors plage est remplacée par la plus proche.
 - Texte : outils Texte horizontal et vertical et les deux Masques de texte (`T`) : un clic pose un texte de point, un glisser un cadre de paragraphe ; police, style, taille, lissage, alignement et couleur dans la barre d'options et dans la barre des tâches contextuelle qui flotte sous le texte saisi (police, corps, couleur, alignement, texte déformé ; déplacée par sa poignée, position épinglée ou réinitialisée, Fenêtre › Barre des tâches contextuelle) ; Ctrl + Entrée ou Échap valide, Ctrl + . annule ; les calques de texte restent modifiables après une taille d'image ou une transformation ; menu Texte : lissage, orientation, Créer un tracé de travail, Convertir en forme, conversion point/paragraphe, Pixelliser le calque de texte
 - Pendant la saisie d'un texte, Alt+Retour arrière et Alt+Suppr effacent un mot. Ctrl+Maj+L, C, R, J ou F aligne tout le

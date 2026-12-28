@@ -1863,6 +1863,10 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - A guide keeps the color set in the preferences when it was created.
 - A click with a Type Mask tool on a type layer edits that text. With Shift, it starts a mask.
 - **Content-Aware Scale** opens with its last settings, until Imagine is closed.
+- **Lens Flare**, **Fibers** and **Shear** reopen with the center, pattern and curve of the last run.
+- **Flame** steps in `.atn` files are read and can be played.
+- **Vibrance**: Reset first returns to the settings you started from, then to the defaults.
+- A new spot channel goes before the alpha channels and becomes the active channel.
 - In the **Character** panel, an out-of-range value is replaced by the closest one.
 - Type: Horizontal and Vertical Type and the two Type Mask tools (`T`): a click starts point text, a drag a paragraph box; font, style, size, anti-aliasing, alignment and colour in the options bar and in the floating Contextual Task Bar under the text being typed (font, size, colour, alignment, Warp Text; drag it by its grip, pin or reset its position, Window › Contextual Task Bar); Ctrl+Enter or Esc commits, Ctrl+. cancels; text layers stay editable through resizing and transforms; Type menu: anti-aliasing, orientation, Create Work Path, Convert to Shape, point/paragraph conversion, Rasterize Type Layer
 - While editing text, Alt+Backspace and Alt+Delete delete a word. Ctrl+Shift+L, C, R, J or F aligns the whole text left,
