@@ -1165,6 +1165,12 @@ struct PatternPaint {
     }
 };
 
+// La texture mesurée sur Photoshop (PhotoCraft #14841) : biseau interne Lisse, sans contour ni flou
+bool bevelTextureMeasured(const Effect& b, const BevelGeom& g)
+{
+    return b.style == BevelStyle::InnerBevel && g.paint == BevelPaint::Inner && b.technique == BevelTechnique::Smooth && !b.bevelContour && b.soften < 1;
+}
+
 Map bevelHeight(const Map& shape, const Effect& b, const BevelGeom& g, Rect rect, const PatternPlace& place)
 {
     const float size = std::max(b.size, 1.f);
@@ -1184,14 +1190,16 @@ Map bevelHeight(const Map& shape, const Effect& b, const BevelGeom& g, Rect rect
     }
     h = applyLut(std::move(h), bevelContourLut(b));
     if (b.texture && b.pattern.valid()) {
-        // Un biseau interne Lisse, sans contour ni flou : la texture a la pente du biseau, ses clairs en creux (mesuré, PhotoCraft #14841)
-        const bool measured = g.paint == BevelPaint::Inner && b.technique == BevelTechnique::Smooth && !b.bevelContour && b.soften < 1;
+        // Mesurée, la texture a la pente du biseau, ses clairs en creux ; agrandie, elle est lue à l'indice entier de chaque
+        // pixel, comme l'Incrustation de motif
+        const bool measured = bevelTextureMeasured(b, g);
+        const float shift = measured && place.scale > 1 ? 0.5f * (place.scale - 1) : 0.f;
         const float unit = measured ? -1.f : std::abs(b.depth) > 1e-6f ? std::max(std::abs(g.depth / b.depth), 1e-3f) : std::max(g.width, 1.f);
         const float k = b.textureDepth / unit;
         const PatternPaint texture(b.pattern, place);
         parallelRows(h.h, h.v.size(), [&](int y) {
             for (int x = 0; x < h.w; ++x) {
-                const Px p = texture.at(rect.x + x + 0.5f, rect.y + y + 0.5f);
+                const Px p = texture.at(rect.x + x + 0.5f + shift, rect.y + y + 0.5f + shift);
                 const float l = (0.299f * p[0] + 0.587f * p[1] + 0.114f * p[2]) * p[3];
                 h.v[static_cast<size_t>(y) * h.w + x] += k * (b.textureInvert ? 1 - l : l);
             }
@@ -1216,6 +1224,10 @@ std::pair<std::vector<Map>, BevelPaint> bevelMaps(const Map& shape, const Effect
         if (!reachPast) return false;
         return hmap.get(x + 1, y) > kBevelHEps || hmap.get(x - 1, y) > kBevelHEps || hmap.get(x, y + 1) > kBevelHEps || hmap.get(x, y - 1) > kBevelHEps;
     };
+    // Texture mesurée : la pente se lit sur trois pixels de large, plus faible où deux bords du motif se croisent
+    const bool wide = b.texture && b.pattern.valid() && bevelTextureMeasured(b, g);
+    const auto across = [&](long x, long y) { return (hmap.get(x, y - 1) + hmap.get(x, y) + hmap.get(x, y + 1)) / 3; };
+    const auto down = [&](long x, long y) { return (hmap.get(x - 1, y) + hmap.get(x, y) + hmap.get(x + 1, y)) / 3; };
     const Lut gloss = contourLut(b.gloss);
     const bool noShadow = g.paint == BevelPaint::Inner && se <= 1e-3f; // éclairé à l'horizon, il n'a pas d'ombre (PhotoCraft #25690)
     const auto shade = [&](float depth, bool outer) {
@@ -1223,8 +1235,8 @@ std::pair<std::vector<Map>, BevelPaint> bevelMaps(const Map& shape, const Effect
         parallelRows(shape.h, shape.v.size(), [&](long y) {
             for (long x = 0; x < shape.w; ++x) {
                 const size_t i = static_cast<size_t>(y) * shape.w + x;
-                const float gx = (hmap.get(x + 1, y) - hmap.get(x - 1, y)) * 0.5f * depth;
-                const float gy = (hmap.get(x, y + 1) - hmap.get(x, y - 1)) * 0.5f * depth;
+                const float gx = (wide ? across(x + 1, y) - across(x - 1, y) : hmap.get(x + 1, y) - hmap.get(x - 1, y)) * 0.5f * depth;
+                const float gy = (wide ? down(x, y + 1) - down(x, y - 1) : hmap.get(x, y + 1) - hmap.get(x, y - 1)) * 0.5f * depth;
                 const float len = std::sqrt(gx * gx + gy * gy + 1);
                 const float s = (-gx * lv[0] - gy * lv[1] + lv[2]) / len;
                 const float region = !outer ? shape.v[i] : static_cast<float>(shape.v[i] < 1 - kInsideEps && onBevel(x, y));
