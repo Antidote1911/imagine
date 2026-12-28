@@ -16000,7 +16000,7 @@ Do you want to continue?</translation>
     </message>
     <message>
         <source>Incorporer l&apos;objet lié</source>
-        <translation>Embed Linked</translation>
+        <translation>Embed Linked Smart Object</translation>
     </message>
     <message>
         <source>Convertir en objet lié</source>
@@ -21162,6 +21162,10 @@ Use higher values to reduce the shakiness of brush strokes</translation>
         <source>Motifs</source>
         <translation>Patterns</translation>
     </message>
+    <message>
+        <source>Nouveau motif…</source>
+        <translation>New Pattern…</translation>
+    </message>
 </context>
 <context>
     <name>PdfSave</name>
@@ -24199,6 +24203,14 @@ Use higher values to reduce the shakiness of brush strokes</translation>
     <message>
         <source>Canevas</source>
         <translation>Canvas</translation>
+    </message>
+    <message>
+        <source>Définir la densité du masque</source>
+        <translation>Set the density of the mask</translation>
+    </message>
+    <message>
+        <source>Définir le contour progressif du masque</source>
+        <translation>Set the feather of the mask</translation>
     </message>
 </context>
 <context>
@@ -31429,6 +31441,18 @@ Use higher values to reduce the shakiness of brush strokes</translation>
     <message>
         <source>Informations</source>
         <translation>File Info</translation>
+    </message>
+    <message>
+        <source>Appliquer le masque vectoriel</source>
+        <translation>Apply Vector Mask</translation>
+    </message>
+    <message>
+        <source>Impossible de déplacer les calques : des calques liés sont verrouillés.</source>
+        <translation>Could not move the layers because linked layers are locked.</translation>
+    </message>
+    <message>
+        <source>Impossible de déplacer le groupe : il contient un calque verrouillé.</source>
+        <translation>Could not move the group because it contains a locked layer.</translation>
     </message>
 </context>
 <context>

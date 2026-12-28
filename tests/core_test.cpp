@@ -53386,6 +53386,61 @@ void testLayerComps()
         CHECK(applyLayerComp(again, again.comps.list[1].id) && again.layer(late).visible);
     }
 
+    // Une copie prend la marque sans être appliquée : on garde d'où viennent les calques, donc une position changée que la copie ne
+    // retient pas entre bien dans le dernier état (PhotoCraft #18786)
+    {
+        Document n(100, 50);
+        n.addLayer("Fond");
+        const int m = n.addLayer("Mobile");
+        n.layer(m).pixels.fillRect({5, 5, 10, 10}, {0, 0, 255, 255});
+        const uint32_t all = newLayerComp(n, "Tout", "", true, true, true);
+        const uint32_t eyes = newLayerComp(n, "Yeux", "", true, false, false);
+        CHECK(applyLayerComp(n, all));
+        n.moveLayerBy(m, 20, 0);
+        const uint32_t copy = duplicateLayerComp(n, eyes, " copie");
+        CHECK(n.comps.lastApplied == copy && n.comps.layout == all && markedForFile(n) == all);
+        Document moved = n;
+        CHECK(applyLayerComp(moved, eyes) && !moved.comps.layout && restoreLastDocumentState(moved) && contentBounds(moved.layer(m)).x == 25);
+        // La copie supprimée rend la marque ; la source supprimée, plus aucune composition ne retient la disposition
+        Document gone = n;
+        CHECK(deleteLayerComp(gone, copy) && gone.comps.lastApplied == all && !gone.comps.layout);
+        gone = n;
+        CHECK(deleteLayerComp(gone, all) && gone.comps.lastApplied == copy && gone.comps.layout == 0u && markedForFile(gone) == 0);
+        gone.comps.find(copy)->position = gone.comps.find(copy)->appearance = true;
+        CHECK(updateLayerComp(gone, copy, 0) && !gone.comps.layout && markedForFile(gone) == copy);
+        // Une copie inchangée de la source en tient lieu
+        gone = n;
+        gone.comps.lastApplied = all, gone.comps.layout.reset();
+        const uint32_t twin = duplicateLayerComp(gone, all, " copie");
+        CHECK(markedForFile(gone) == twin && deleteLayerComp(gone, all) && gone.comps.lastApplied == twin && !gone.comps.layout);
+        // Un PSD nomme la composition d'où viennent les calques
+        std::string why;
+        Document again(1, 1);
+        CHECK(readPsd(writePsd(n, why), again, why) && again.comps.lastApplied == all);
+
+        // Le groupe et le contour qu'un cadre n'a que dans le fichier ne sont masqués par aucune composition
+        Document f(60, 40);
+        f.addLayer("Image");
+        f.layer(0).pixels.fillRect({10, 10, 20, 20}, {255, 0, 0, 255});
+        const int frame = makeFrame(f, rectShape(5, 5, 30, 30), std::nullopt, "Cadre", 0);
+        f.layer(frame).stroke.emplace();
+        // Un fichier de PhotoCraft garde ses deux groupes
+        auto source = std::make_shared<psd::LayerData>();
+        psd::putBlock(source->blocks, "pcFr", psd::writeFrame(f.layer(frame)));
+        f.layer(frame).psd = source;
+        newLayerComp(f, "Un", "", true, true, true);
+        const std::vector<uint8_t> bytes = writePsd(f, why);
+        const psd::File file = psd::parseFile(bytes);
+        int parts = 0;
+        for (const auto& r : file.layers) {
+            if (!std::ranges::any_of(r.blocks, [](const auto& b) { return b.key == "pcFc" || b.key == "pcFs"; })) continue;
+            ++parts;
+            for (const auto& b : r.blocks)
+                if (b.key == "shmd") CHECK(std::string(b.data->begin(), b.data->end()).find("enab") == std::string::npos);
+        }
+        CHECK(parts == 2);
+    }
+
     // Noms des fichiers de Compositions de calques vers fichiers
     CHECK(compFileName("doc", 0, "Ma compo", "", "png", true) == "doc_0000_Ma-compo.png");
     CHECK(compFileName("doc", 12, "Ma compo", "un mot", "jpg", false) == "doc_0012_Ma compo_un mot.jpg");
@@ -53773,6 +53828,20 @@ void testArtboardAndFrameCommands()
     const int f = frameFromLayers(e, "Cadre 1", 0, 0);
     CHECK(e.layer(f).blend == BlendMode::Multiply && e.layer(r).blend == BlendMode::Multiply); // une image seule garde sa fusion (#30564)
     CHECK(f >= 0 && e.layer(f).frame && frameContent(e, f) == r && e.layer(r).smart && e.layer(r).name == "Rouge");
+    // Un mode spécial avec le Fond réduit ou Les calques transparents définissent la forme décoché, ou des effets : le cadre reste Normal
+    for (int k = 0; k < 5; ++k) {
+        Document g(60, 40);
+        g.addLayer("Image");
+        Layer& l = g.layer(0);
+        l.pixels.fillRect({10, 10, 20, 20}, {255, 0, 0, 255});
+        l.blend = k == 4 ? BlendMode::Multiply : BlendMode::LinearBurn;
+        if (k == 0) l.advanced.transparencyShapes = false;
+        if (k == 1) l.fillOpacity = 128;
+        if (k == 2) l.style = std::make_shared<const LayerStyle>(LayerStyle{true, {defaultEffect(FxKind::DropShadow)}});
+        if (k == 4) l.fillOpacity = 128, l.advanced.transparencyShapes = false;
+        const int at = frameFromLayers(g, "Cadre", 0, 0);
+        CHECK(g.layer(at).blend == (k < 3 ? BlendMode::Normal : k == 3 ? BlendMode::LinearBurn : BlendMode::Multiply));
+    }
     CHECK(e.layer(r).pixelAt(25, 15).r == 255);
     auto cb = e.layer(f).vmask->path.controlBounds();
     CHECK(cb && (*cb)[0] == 20 && (*cb)[2] == 50);
