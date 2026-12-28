@@ -105,7 +105,8 @@ struct MeasurementLog {
     // comptage ; rien d'autre ne se mesure tout seul. source Sélection sans sélection : tout le document. Renvoie un message d'erreur (rien n'est enregistré) ou une chaîne vide.
     std::string record(const Document& doc, const std::string& documentName, const std::string& dateTime,
                        const std::optional<RulerLine>& ruler, std::optional<MeasureSource> source = {});
-    // Colonnes qu'a au moins une ligne, dans l'ordre de Photoshop
+    // Une colonne par point de données choisi, même vide, et celles qu'a une ligne, dans l'ordre de Photoshop ; aucune sans ligne
+    // (PhotoCraft #30793)
     std::vector<DataPoint> columns() const;
     void remove(const std::vector<uint64_t>& ids);
     // Les lignes choisies (toutes si ids est vide), avec titres et protection contre les formules de tableur.

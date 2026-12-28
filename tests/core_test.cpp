@@ -36281,6 +36281,19 @@ static void testMeasureShapes()
 // niveau la moitié des pixels, arrondie vers le bas ; en 16 bits, celle du milieu ; en 32 bits RVB ou gris, aucune
 static void testMeasureMedian()
 {
+    // En Niveaux de gris 8 bits, les niveaux entiers s'ajoutent exactement, un niveau fractionnaire est arrondi (PhotoCraft #30403)
+    {
+        const PixelFormat gray8{ColorMode::Grayscale, SampleType::U8};
+        std::vector<float> samples(5000, 129.f / 255);
+        std::vector<bool> mask(5000, true);
+        CHECK(measureFeatures(mask, samples, 100, 50, 0, 0, {}, gray8)[0].grayMean == 129);
+        std::fill_n(samples.begin(), 1212, 128.f / 255);
+        const Feature mixed = measureFeatures(mask, samples, 100, 50, 0, 0, {}, gray8)[0];
+        CHECK(std::round(mixed.grayMean * mixed.area * 1e4) / 1e4 == 1212 * 128 + 3788 * 129);
+        CHECK(measureFeatures({true}, {100.4f / 255}, 1, 1, 0, 0, {}, gray8)[0].grayMax == 100);
+        CHECK(std::abs(measureFeatures({true}, {100.4f / 255}, 1, 1, 0, 0, {}, {ColorMode::Rgb, SampleType::U8})[0].grayMax - 100.4) < 1e-3);
+        CHECK(measureFeatures({true, true}, {0.f, 1.f / 32768}, 2, 1, 0, 0, {}, {ColorMode::Grayscale, SampleType::U16})[0].grayMean == 0.5);
+    }
     const auto rows = [](SampleType depth, const std::vector<int>& levels, size_t apart) {
         Document d(40, 3);
         d.color.format = {ColorMode::Grayscale, depth};

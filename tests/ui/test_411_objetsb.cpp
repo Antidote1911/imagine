@@ -465,6 +465,39 @@ private slots:
         QTest::keyClick(c, Qt::Key_Return);
         QVERIFY(!c->comparing());
     }
+
+    // Journal des mesures : une colonne par point choisi, même sans valeur ; un point ôté garde la sienne (PhotoCraft #30793)
+    void measurementColumns()
+    {
+        img::MeasurementLog log;
+        const img::Document doc(20, 20);
+        QTemporaryDir dir;
+        MeasurementLogPanel panel(&log, dir.filePath(QStringLiteral("m.json")));
+        QCOMPARE(panel.table()->columnCount(), 0);
+        QVERIFY(log.record(doc, "Image", "08:00", {}, img::MeasureSource::Selection).empty());
+        panel.refresh();
+        QCOMPARE(panel.table()->columnCount(), img::kDataPointCount);
+        const auto at = [&](img::DataPoint p) {
+            for (int i = 0; i < panel.table()->columnCount(); ++i)
+                if (panel.table()->horizontalHeaderItem(i)->text() == QString::fromStdString(img::dataPointName(p))) return i;
+            return -1;
+        };
+        QVERIFY(panel.table()->item(0, at(img::DataPoint::Length))->text().isEmpty());
+        QCOMPARE(QString::fromStdString(log.csv()).section(u'\n', 0, 0).count(u','), img::kDataPointCount - 1);
+        QCOMPARE(panel.table()->item(0, at(img::DataPoint::Histogram))->toolTip(), QStringLiteral("Contient un histogramme"));
+        log.rows[0].values.erase(img::DataPoint::Histogram);
+        panel.refresh();
+        QVERIFY(panel.table()->item(0, at(img::DataPoint::Histogram))->toolTip().isEmpty());
+        img::Document odd(20, 20); // une échelle non valable n'a pas de facteur
+        odd.scale.logicalLength = 0;
+        QVERIFY(log.record(odd, "Image", "08:00", {}, img::MeasureSource::Selection).empty());
+        QVERIFY(log.rows[0].values.contains(img::DataPoint::ScaleFactor) && !log.rows[1].values.contains(img::DataPoint::ScaleFactor));
+        log.dataPoints[size_t(img::DataPoint::Angle)] = log.dataPoints[size_t(img::DataPoint::Area)] = false;
+        panel.refresh();
+        QVERIFY(at(img::DataPoint::Angle) < 0 && at(img::DataPoint::Area) >= 0);
+        log.rows.clear();
+        QVERIFY(log.columns().empty());
+    }
 };
 static const UiTestsIn<UiTest411ObjetsB> registered;
 #include "test_411_objetsb.moc"

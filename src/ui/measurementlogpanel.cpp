@@ -178,8 +178,8 @@ QString MeasurementLogPanel::columnTip(img::DataPoint p)
     case D::Source: return tr("Source – ce qui a été mesuré : une sélection, la règle ou le comptage.");
     case D::Scale: return tr("Échelle – l'échelle de mesure du document.");
     case D::ScaleUnits: return tr("Unités d'échelle – l'unité de l'échelle de mesure.");
-    case D::ScaleFactor: return tr("Facteur d'échelle – le facteur de l'échelle de mesure.");
-    case D::Count: return tr("Nombre – combien d'éléments ont été trouvés.");
+    case D::ScaleFactor: return tr("Facteur d'échelle – les pixels par unité de l'échelle de mesure ; vide quand l'échelle n'est pas valable.");
+    case D::Count: return tr("Nombre – combien d'éléments, de lignes de règle ou de repères de comptage visibles ont été mesurés.");
     case D::Area: return tr("Surface – la taille de l'élément, en unités d'échelle au carré.");
     case D::Perimeter: return tr("Périmètre – la longueur du contour de l'élément, en unités d'échelle.");
     case D::Circularity: return tr("Circularité – à quel point la forme de l'élément est proche d'un cercle.");
@@ -191,7 +191,7 @@ QString MeasurementLogPanel::columnTip(img::DataPoint p)
     case D::GrayMedian: return tr("Valeur de gris (médiane) – le gris médian de l'élément.");
     case D::IntegratedDensity: return tr("Densité intégrée – la somme des valeurs de gris de l'élément.");
     case D::Histogram: return tr("Histogramme – la répartition des valeurs de gris de l'élément.");
-    case D::Length: return tr("Longueur – la longueur de la ligne mesurée, en unités d'échelle.");
+    case D::Length: return tr("Longueur – la longueur de la ligne mesurée, ou la somme des deux lignes du rapporteur, en unités d'échelle.");
     case D::Angle: return tr("Angle – la direction de la ligne mesurée, ou l'angle entre les deux lignes du rapporteur, en degrés.");
     }
     return {};
@@ -212,6 +212,7 @@ void MeasurementLogPanel::refresh()
         for (int c = 0; c < static_cast<int>(cols.size()); ++c) {
             const auto it = row.values.find(cols[static_cast<size_t>(c)]);
             auto* item = new QTableWidgetItem(it == row.values.end() ? QString() : cellText(it->second));
+            if (cols[static_cast<size_t>(c)] == img::DataPoint::Histogram && !item->text().isEmpty()) item->setToolTip(tr("Contient un histogramme"));
             item->setData(Qt::UserRole, QVariant::fromValue<qulonglong>(row.id));
             table_->setItem(r, c, item);
         }

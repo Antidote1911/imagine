@@ -17512,12 +17512,12 @@ Do you want to continue?</translation>
         <translation>Scale Units – the unit of the measurement scale.</translation>
     </message>
     <message>
-        <source>Facteur d&apos;échelle – le facteur de l&apos;échelle de mesure.</source>
-        <translation>Scale Factor – the factor of the measurement scale.</translation>
+        <source>Facteur d&apos;échelle – les pixels par unité de l&apos;échelle de mesure ; vide quand l&apos;échelle n&apos;est pas valable.</source>
+        <translation>Scale Factor – the pixels per scale unit of the measurement scale; empty when the scale is not valid.</translation>
     </message>
     <message>
-        <source>Nombre – combien d&apos;éléments ont été trouvés.</source>
-        <translation>Count – how many features were found.</translation>
+        <source>Nombre – combien d&apos;éléments, de lignes de règle ou de repères de comptage visibles ont été mesurés.</source>
+        <translation>Count – how many features, ruler lines or visible count markers were measured.</translation>
     </message>
     <message>
         <source>Surface – la taille de l&apos;élément, en unités d&apos;échelle au carré.</source>
@@ -17564,8 +17564,12 @@ Do you want to continue?</translation>
         <translation>Histogram – the distribution of the gray values of the feature.</translation>
     </message>
     <message>
-        <source>Longueur – la longueur de la ligne mesurée, en unités d&apos;échelle.</source>
-        <translation>Length – the length of the measured line, in scale units.</translation>
+        <source>Longueur – la longueur de la ligne mesurée, ou la somme des deux lignes du rapporteur, en unités d&apos;échelle.</source>
+        <translation>Length – the length of the measured line, or the sum of the protractor's two lines, in scale units.</translation>
+    </message>
+    <message>
+        <source>Contient un histogramme</source>
+        <translation>Has a histogram</translation>
     </message>
     <message>
         <source>Angle – la direction de la ligne mesurée, ou l&apos;angle entre les deux lignes du rapporteur, en degrés.</source>

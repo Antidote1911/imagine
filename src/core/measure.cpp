@@ -216,7 +216,7 @@ std::vector<Feature> measureFeatures(const std::vector<bool>& mask, const std::v
     // Surface, cadre et valeurs de gris
     std::vector<double> sums(n, 0);
     const double range = grayRange(format.sample);
-    const bool bytes = format.mode == ColorMode::Grayscale && format.sample == SampleType::U8; // sommes exactes, en niveaux (PhotoCraft #30403)
+    const bool whole = format.sample == SampleType::U16 || (format.sample == SampleType::U8 && format.mode == ColorMode::Grayscale);
     std::vector<std::vector<float>> values(n);
     for (Feature& f : feats) {
         f.grayMin = std::numeric_limits<double>::max();
@@ -233,11 +233,12 @@ std::vector<Feature> measureFeatures(const std::vector<bool>& mask, const std::v
             f.bounds = f.bounds.empty() ? r : f.bounds.united(r);
             if (!gray.empty()) {
                 const float raw = gray[static_cast<size_t>(y) * w + x];
-                // Le journal arrondit chaque gris 16 bits avant la moyenne, mais classe la valeur brute (#16582).
-                const double g = format.sample == SampleType::U16 ? std::round(std::clamp(raw, 0.f, 1.f) * range) / range : raw;
+                // Le journal arrondit chaque gris 16 bits avant la moyenne, mais classe la valeur brute (#16582) ; en Niveaux
+                // de gris 8 bits aussi. Les niveaux entiers s'ajoutent exactement (#30403).
+                const double level = std::round(std::clamp(static_cast<double>(raw), 0.0, 1.0) * range), g = whole ? level / range : raw;
                 f.grayMin = std::min(f.grayMin, g);
                 f.grayMax = std::max(f.grayMax, g);
-                sums[l] += bytes ? std::round(g * range) : g;
+                sums[l] += whole ? level : g;
                 if (levels.empty()) f.histograms[0][grayBin(raw, format)]++;
                 values[l].push_back(raw);
             }
@@ -249,7 +250,7 @@ std::vector<Feature> measureFeatures(const std::vector<bool>& mask, const std::v
             f.grayMin = f.grayMax = 0;
             continue;
         }
-        f.grayMean = sums[i] / std::max(1.0, f.area) * (bytes ? 1 : range);
+        f.grayMean = sums[i] / std::max(1.0, f.area) * (whole ? 1 : range);
         f.grayMin *= range;
         f.grayMax *= range;
         f.grayMedian = median(values[i], format);
@@ -465,7 +466,7 @@ std::string MeasurementLog::record(const Document& doc, const std::string& docum
         r.values[DataPoint::Source] = sourceName(source);
         r.values[DataPoint::Scale] = doc.scale.describe();
         r.values[DataPoint::ScaleUnits] = doc.scale.units;
-        r.values[DataPoint::ScaleFactor] = doc.scale.pixelLength / doc.scale.logicalLength; // pixels par unité logique
+        if (const double f = doc.scale.pixelLength / doc.scale.logicalLength; std::isfinite(f) && f > 0) r.values[DataPoint::ScaleFactor] = f; // pixels par unité logique ; vide : échelle non valable
         return r;
     };
     std::vector<LogRow> made;
@@ -538,14 +539,22 @@ std::string MeasurementLog::record(const Document& doc, const std::string& docum
     return {};
 }
 
-std::vector<DataPoint> MeasurementLog::columns() const
+static std::vector<DataPoint> logColumns(const MeasurementLog& log, const std::vector<const LogRow*>& rows)
 {
     std::vector<DataPoint> out;
+    if (rows.empty()) return out;
     for (int i = 0; i < kDataPointCount; ++i) {
         const auto p = static_cast<DataPoint>(i);
-        if (std::any_of(rows.begin(), rows.end(), [&](const LogRow& r) { return r.values.contains(p); })) out.push_back(p);
+        if (log.enabled(p) || std::any_of(rows.begin(), rows.end(), [&](const LogRow* r) { return r->values.contains(p); })) out.push_back(p);
     }
     return out;
+}
+
+std::vector<DataPoint> MeasurementLog::columns() const
+{
+    std::vector<const LogRow*> all;
+    for (const LogRow& r : rows) all.push_back(&r);
+    return logColumns(*this, all);
 }
 
 void MeasurementLog::remove(const std::vector<uint64_t>& ids)
@@ -572,7 +581,7 @@ std::string formatMeasure(const MeasureValue& v)
     return out;
 }
 
-static std::string delimitedRows(const std::vector<LogRow>& rows, const std::vector<uint64_t>& ids, char separator)
+static std::string delimitedRows(const MeasurementLog& log, const std::vector<uint64_t>& ids, char separator)
 {
     const auto field = [separator](const MeasureValue& v) {
         std::string s = formatMeasure(v);
@@ -596,13 +605,9 @@ static std::string delimitedRows(const std::vector<LogRow>& rows, const std::vec
         return s;
     };
     std::vector<const LogRow*> chosen;
-    for (const LogRow& r : rows)
+    for (const LogRow& r : log.rows)
         if (ids.empty() || std::find(ids.begin(), ids.end(), r.id) != ids.end()) chosen.push_back(&r);
-    std::vector<DataPoint> cols;
-    for (int i = 0; i < kDataPointCount; ++i) {
-        const auto p = static_cast<DataPoint>(i);
-        if (std::any_of(chosen.begin(), chosen.end(), [&](const LogRow* r) { return r->values.contains(p); })) cols.push_back(p);
-    }
+    const std::vector<DataPoint> cols = logColumns(log, chosen);
     std::string out;
     for (size_t i = 0; i < cols.size(); ++i) {
         if (i) out += separator;
@@ -624,12 +629,12 @@ static std::string delimitedRows(const std::vector<LogRow>& rows, const std::vec
 
 std::string MeasurementLog::csv(const std::vector<uint64_t>& ids) const
 {
-    return delimitedRows(rows, ids, ',');
+    return delimitedRows(*this, ids, ',');
 }
 
 std::string MeasurementLog::tsv(const std::vector<uint64_t>& ids) const
 {
-    return delimitedRows(rows, ids, '\t');
+    return delimitedRows(*this, ids, '\t');
 }
 
 double niceScaleLength(const Document& doc)

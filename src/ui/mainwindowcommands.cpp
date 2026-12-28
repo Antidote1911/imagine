@@ -44,6 +44,7 @@
 #include "lensdialog.h"
 #include "liquifydialog.h"
 #include "matchfontdialog.h"
+#include "measurementlogpanel.h"
 #include "optionsbar.h"
 #include "printdialog.h"
 #include "propertylinkdialog.h"
@@ -2398,7 +2399,9 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
                  scaleDialog_->activateWindow();
              }});
     h.insert(QStringLiteral("image.analysis.selectDataPoints"), {[this] {
-                 if (askDataPoints(this, measureLog_.dataPoints)) saveMeasurementPoints(measureLog_.dataPoints);
+                 if (!askDataPoints(this, measureLog_.dataPoints)) return;
+                 saveMeasurementPoints(measureLog_.dataPoints);
+                 if (measureLogPanel_) measureLogPanel_->refresh(); // ses colonnes (PhotoCraft #30793)
              },
                                                               false});
     h.insert(QStringLiteral("image.analysis.recordMeasurements"), {[this] { recordMeasurements(); }});
