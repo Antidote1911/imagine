@@ -543,7 +543,8 @@ void resetTool(ToolState& t, Tool tool)
     }
     case Tool::Hand: t.handScrollAll = d.handScrollAll; break;
     case Tool::RotateView: t.rotateAll = d.rotateAll; break;
-    case Tool::Zoom: t.zoomOut = d.zoomOut, t.zoomScrubby = d.zoomScrubby, t.zoomAllWindows = d.zoomAllWindows, t.zoomResizeWindows = d.zoomResizeWindows; break;
+    // Zoom avant ou arrière reste, « Réinitialiser tous les outils » compris (PhotoCraft #12066, #18191)
+    case Tool::Zoom: t.zoomScrubby = d.zoomScrubby, t.zoomAllWindows = d.zoomAllWindows, t.zoomResizeWindows = d.zoomResizeWindows; break;
     default: break;
     }
 }

@@ -1174,6 +1174,7 @@ std::vector<MainWindow::ContextItem> MainWindow::canvasContextItems(QPointF docP
         cmd("view.actualPixels", tr("100 %"));
         cmd("view.twoHundredPercent", tr("200 %"));
         cmd("view.printSize");
+        if (tool == Tool::Hand) return v; // la Main n'a ni Zoom avant ni Zoom arrière (PhotoCraft #12022)
         sep();
         v.push_back({QStringLiteral("view.zoomIn"), {}, [this] { commands_[QStringLiteral("view.zoomIn")]->trigger(); }, true}); // reste au plus grand zoom
         cmd("view.zoomOut");

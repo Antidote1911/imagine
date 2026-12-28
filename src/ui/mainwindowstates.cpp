@@ -920,6 +920,16 @@ void MainWindow::updateActions()
             tiles->setCheckable(true);
             tiles->setEnabled(s && patternPreview_);
             tiles->setChecked(s && !s->property("tileBoundsHidden").toBool());
+            // L'échelle de mesure du document : Par défaut ou Personnalisé (PhotoCraft #18888) ; les points de données restent
+            // toujours Personnalisé
+            for (const bool standard : {true, false}) {
+                QAction* a = commands_[standard ? QStringLiteral("image.analysis.setMeasurementScale.default") : QStringLiteral("image.analysis.setMeasurementScale.custom")];
+                a->setCheckable(true);
+                a->setChecked(s && s->doc().scale.isDefault() == standard);
+            }
+            QAction* points = commands_[QStringLiteral("image.analysis.selectDataPoints")];
+            points->setCheckable(true);
+            points->setChecked(true);
             QAction* compare = commands_[QStringLiteral("view.compareWithOriginal")];
             compare->setCheckable(true);
             compare->setChecked(comparing());
