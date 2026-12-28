@@ -2314,6 +2314,11 @@ est terminée. Les écarts qui restent sont en section 7.
       (#21217). Forme définie selon le profil (#21125). Couleurs Web retenues et en aplats (#4995, #4138). Série 407, essais de
       `test_407_peinture.cpp`.
 - [ ] Peinture : barre d'options flottante (#19792), outils prédéfinis en colonnes (#19844), vue en grille du panneau Formes.
+- [x] Fichiers et actions (série 410, `test_407_fichiers.cpp`) : étapes Ouvrir et priorités des lots (#17196, #3058, #23111, #4747), noms suivis et
+      droplets complets (#6772, #6804, #18371), Dernier filtre (#3091), disposition sans effet (#8457), arrêts de dégradé triés (#24795),
+      résolution des métadonnées (#4857, #8775, #8008), WebP en gris (#5875), DPX et Cineon (#8793), profils ICC chargés (#21029, #28211),
+      extension ajoutée (#5039), ensembles illisibles (#25089), sous-menus grisés (#1984).
+- [ ] Fichiers : des actions illisibles dans les réglages sont remplacées puis écrasées (#3346) ; CRC du bloc iCCP d'un PNG (#8599).
 - [x] Pointeur de la Sélection de tranche, flèche et couteau (#26587), boîte Diffusion rouverte où on l'a laissée (#29478). Déjà
       conforme : #19398 (tous les calques collés sont sélectionnés). Série 401, essai `sliceSelectPointerAndDiffusePlace`.
 - [x] Menu du panneau Calques réduit au sous-menu Groupe d'onglets pendant un recadrage (#17661) ; barre des tâches sous la boîte de

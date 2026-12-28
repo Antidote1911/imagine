@@ -1808,6 +1808,13 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Options bar: drag the angle sign to turn the brush tip.
 - Color Picker: Only Web Colors is remembered, and the field shows only those colors.
 - Define Brush Preset follows the document's RGB profile.
+- Actions: Open is recorded with its file and is read from and written to .atn; Last Filter is recorded as the filter it repeats; renaming an action updates the actions that call it.
+- Batch: with Override Action "Open" Commands, the file opens at the Open step; with Override Action "Save As" Commands, the picture written is the one at the save step, and nothing is written without that step. A droplet carries the actions it calls.
+- Resolution is read from JPEG, PNG and WebP metadata, and kept in WebP and CMYK JPEG files.
+- A grayscale WebP keeps its tones; DPX and Cineon warn when bits are lost.
+- Color Settings and Proof Setup can load an ICC profile.
+- An extension added to a file name no longer replaces a file without asking.
+- A submenu with no available command is dimmed.
 - In the **Character** panel, an out-of-range value is replaced by the closest one.
 - Type: Horizontal and Vertical Type and the two Type Mask tools (`T`): a click starts point text, a drag a paragraph box; font, style, size, anti-aliasing, alignment and colour in the options bar and in the floating Contextual Task Bar under the text being typed (font, size, colour, alignment, Warp Text; drag it by its grip, pin or reset its position, Window › Contextual Task Bar); Ctrl+Enter or Esc commits, Ctrl+. cancels; text layers stay editable through resizing and transforms; Type menu: anti-aliasing, orientation, Create Work Path, Convert to Shape, point/paragraph conversion, Rasterize Type Layer
 - While editing text, Alt+Backspace and Alt+Delete delete a word. Ctrl+Shift+L, C, R, J or F aligns the whole text left,

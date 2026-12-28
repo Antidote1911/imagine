@@ -1959,6 +1959,13 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Barre d'options : glissez sur le signe d'angle pour tourner la forme.
 - Sélecteur de couleurs : « Couleurs Web uniquement » est retenu, et le carré ne montre que ces couleurs.
 - Définir une forme prédéfinie suit le profil RVB du document.
+- Actions : « Ouvrir » s'enregistre avec son fichier, et se lit et s'écrit en .atn ; Dernier filtre s'enregistre comme le filtre repris ; renommer une action suit dans celles qui l'appellent.
+- Traitement par lots : avec la priorité sur « Ouvrir », le fichier s'ouvre à l'étape Ouvrir ; avec la priorité sur « Enregistrer sous », l'image écrite est celle de l'étape d'enregistrement, et rien n'est écrit sans cette étape. Un droplet emporte les actions appelées.
+- La résolution est lue dans les métadonnées des JPEG, PNG et WebP, et gardée dans les WebP et les JPEG CMJN.
+- Un WebP en gris garde ses tons ; un DPX ou un Cineon prévient quand il perd des bits.
+- Couleurs et Format d'épreuve chargent un profil ICC.
+- Une extension ajoutée au nom ne remplace plus un fichier sans question.
+- Un sous-menu sans commande disponible est grisé.
 - Dans le panneau **Caractère**, une valeur hors plage est remplacée par la plus proche.
 - Texte : outils Texte horizontal et vertical et les deux Masques de texte (`T`) : un clic pose un texte de point, un glisser un cadre de paragraphe ; police, style, taille, lissage, alignement et couleur dans la barre d'options et dans la barre des tâches contextuelle qui flotte sous le texte saisi (police, corps, couleur, alignement, texte déformé ; déplacée par sa poignée, position épinglée ou réinitialisée, Fenêtre › Barre des tâches contextuelle) ; Ctrl + Entrée ou Échap valide, Ctrl + . annule ; les calques de texte restent modifiables après une taille d'image ou une transformation ; menu Texte : lissage, orientation, Créer un tracé de travail, Convertir en forme, conversion point/paragraphe, Pixelliser le calque de texte
 - Pendant la saisie d'un texte, Alt+Retour arrière et Alt+Suppr effacent un mot. Ctrl+Maj+L, C, R, J ou F aligne tout le
