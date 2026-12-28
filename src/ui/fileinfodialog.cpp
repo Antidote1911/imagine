@@ -10,6 +10,7 @@
 #include <QDateTime>
 #include <QDialogButtonBox>
 #include <QFile>
+#include <QFileInfo>
 #include <QFormLayout>
 #include <QHBoxLayout>
 #include <QImage>
@@ -251,7 +252,8 @@ FileInfoDialog::FileInfoDialog(QWidget* parent, const img::Document& doc, const 
     : QDialog(parent), xmp_(doc.xmp)
 {
     const img::Document::FileInfo& f = doc.info;
-    setWindowTitle(documentName);
+    const QString stem = QFileInfo(documentName).completeBaseName(); // sans l'extension (PhotoCraft #13824)
+    setWindowTitle(stem.isEmpty() ? documentName : stem);
     auto* main = new QVBoxLayout(this);
     auto* row = new QHBoxLayout;
     auto* categories = new QListWidget;

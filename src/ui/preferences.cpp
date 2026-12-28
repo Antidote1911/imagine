@@ -957,13 +957,16 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     // Espace de travail : les options de Photoshop, dans l'ordre de PhotoCraft
     auto* autoCollapse = check(QCoreApplication::translate("Preferences", "Réduire automatiquement les panneaux d'icônes"), prefs.autoCollapseIconPanels);
     autoCollapse->setObjectName(QStringLiteral("prefsAutoCollapse"));
+    autoCollapse->setToolTip(QCoreApplication::translate("Preferences", "Referme les panneaux d'icônes développés dès que vous cliquez ailleurs."));
     auto* workspace = new QVBoxLayout;
     workspace->addWidget(autoCollapse);
     auto* autoShow = check(QCoreApplication::translate("Preferences", "Afficher automatiquement les panneaux masqués"), prefs.autoShowHiddenPanels);
     autoShow->setObjectName(QStringLiteral("prefsAutoShowPanels"));
+    autoShow->setToolTip(QCoreApplication::translate("Preferences", "Montre les panneaux masqués quand le pointeur atteint leur bord de l'espace de travail."));
     workspace->addWidget(autoShow);
     auto* openAsTabs = check(QCoreApplication::translate("Preferences", "Ouvrir les documents sous forme d'onglets"), prefs.openAsTabs);
     openAsTabs->setObjectName(QStringLiteral("prefsOpenAsTabs"));
+    openAsTabs->setToolTip(QCoreApplication::translate("Preferences", "Ouvre les documents dans des onglets, non dans des fenêtres flottantes."));
     workspace->addWidget(openAsTabs);
     auto* docking = check(QCoreApplication::translate("Preferences", "Activer l'ancrage des fenêtres de document flottantes"), prefs.dockFloatingWindows);
     docking->setObjectName(QStringLiteral("prefsDockFloating"));
@@ -971,10 +974,14 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     workspace->addWidget(docking);
     auto* large = check(QCoreApplication::translate("Preferences", "Grands onglets"), prefs.largeTabs);
     large->setObjectName(QStringLiteral("prefsLargeTabs"));
+    large->setToolTip(QCoreApplication::translate("Preferences", "Agrandit les onglets des documents."));
     if (largeTabs) QObject::connect(large, &QCheckBox::toggled, &dlg, largeTabs);
     workspace->addWidget(large);
     auto* moreWorkspace = new QVBoxLayout;
-    moreWorkspace->addWidget(check(QCoreApplication::translate("Preferences", "Activer la barre d'options étroite"), false, false));
+    auto* narrow = check(QCoreApplication::translate("Preferences", "Activer la barre d'options étroite"), false, false);
+    narrow->setObjectName(QStringLiteral("prefsNarrowOptions"));
+    narrow->setToolTip(QCoreApplication::translate("Preferences", "Resserre les commandes de la barre d'options pour laisser plus de place à l'espace de travail."));
+    moreWorkspace->addWidget(narrow);
     stack->addWidget(page({group(QCoreApplication::translate("Preferences", "Options"), workspace), group(QCoreApplication::translate("Preferences", "Plus d'options"), moreWorkspace)}));
 
     // Notifications (PhotoCraft #17388, #17389, #17390) : la ligne d'introduction, les alertes système, le seul réglage

@@ -1858,10 +1858,6 @@
         <translation>Save</translation>
     </message>
     <message>
-        <source>Droplet.imaginedroplet</source>
-        <translation>Droplet.imaginedroplet</translation>
-    </message>
-    <message>
         <source>Droplet d&apos;Imagine (*.imaginedroplet)</source>
         <translation>Imagine Droplet (*.imaginedroplet)</translation>
     </message>
@@ -1992,6 +1988,18 @@
     <message>
         <source>Vous devez choisir un dossier de destination.</source>
         <translation>You must choose a destination folder.</translation>
+    </message>
+    <message>
+        <source>Sans titre.imaginedroplet</source>
+        <translation>Untitled.imaginedroplet</translation>
+    </message>
+    <message>
+        <source>Avec cette option, seules les étapes « Ouvrir » de l&apos;action ouvrent les fichiers du dossier source. Sans étape « Ouvrir », aucun fichier n&apos;est ouvert.</source>
+        <translation>With this option on, files in the source folder are opened only by the Open steps of the action. If it has no Open step, no file is opened.</translation>
+    </message>
+    <message>
+        <source>Ne plus afficher</source>
+        <translation>Don&apos;t show again</translation>
     </message>
 </context>
 <context>
@@ -16903,6 +16911,10 @@ Do you want to continue?</translation>
         <source>Choisissez un type de fichier qui prend le mode colorimétrique et la profondeur de ce document.</source>
         <translation>Choose a file type that supports this document&apos;s color mode and bit depth.</translation>
     </message>
+    <message>
+        <source>l&apos;action n&apos;a pas d&apos;étape « Ouvrir » : le fichier n&apos;est pas ouvert</source>
+        <translation>the action has no Open step: the file is not opened</translation>
+    </message>
 </context>
 <context>
     <name>MatchFontDialog</name>
@@ -22276,6 +22288,26 @@ Use higher values to reduce the shakiness of brush strokes</translation>
     <message>
         <source>Montre les couleurs données aux commandes par Édition › Menus.</source>
         <translation>Shows the colors given to commands in Edit › Menus.</translation>
+    </message>
+    <message>
+        <source>Referme les panneaux d&apos;icônes développés dès que vous cliquez ailleurs.</source>
+        <translation>Closes expanded icon panels when you click outside them.</translation>
+    </message>
+    <message>
+        <source>Montre les panneaux masqués quand le pointeur atteint leur bord de l&apos;espace de travail.</source>
+        <translation>Reveals hidden panels when the pointer reaches their edge of the workspace.</translation>
+    </message>
+    <message>
+        <source>Ouvre les documents dans des onglets, non dans des fenêtres flottantes.</source>
+        <translation>Opens documents in tabs instead of separate floating windows.</translation>
+    </message>
+    <message>
+        <source>Agrandit les onglets des documents.</source>
+        <translation>Increases the size of document tabs.</translation>
+    </message>
+    <message>
+        <source>Resserre les commandes de la barre d&apos;options pour laisser plus de place à l&apos;espace de travail.</source>
+        <translation>Uses compact options bar controls to leave more room in the workspace.</translation>
     </message>
 </context>
 <context>
@@ -30973,10 +31005,6 @@ Use higher values to reduce the shakiness of brush strokes</translation>
         <translation>&apos;%1&apos; is an invalid shortcut. Menu commands must have Ctrl or an F key in their shortcut.</translation>
     </message>
     <message>
-        <source>« %1 » était déjà utilisé par %2 : il lui a été retiré.</source>
-        <translation>&quot;%1&quot; was already in use by %2 and has been removed from it.</translation>
-    </message>
-    <message>
         <source>OK</source>
         <translation>OK</translation>
     </message>
@@ -31047,6 +31075,30 @@ Use higher values to reduce the shakiness of brush strokes</translation>
     <message>
         <source>Afficher tous les éléments de menu</source>
         <translation>Show All Menu Items</translation>
+    </message>
+    <message>
+        <source>Accepter</source>
+        <translation>Accept</translation>
+    </message>
+    <message>
+        <source>Accepter et aller au conflit</source>
+        <translation>Accept and Go to Conflict</translation>
+    </message>
+    <message>
+        <source>Annuler les modifications</source>
+        <translation>Undo Changes</translation>
+    </message>
+    <message>
+        <source>« %1 » est déjà utilisé et sera retiré de %2 si vous l&apos;acceptez.</source>
+        <translation>&quot;%1&quot; is already in use and will be removed from %2 if accepted.</translation>
+    </message>
+    <message>
+        <source>Cette touche est libre, mais une action peut aussi la recevoir : l&apos;action s&apos;exécute alors à la place de cette commande.</source>
+        <translation>This key is free, but an action can be given it too, and then the action runs instead of this command.</translation>
+    </message>
+    <message>
+        <source>Pour modifier un raccourci : choisissez l&apos;ensemble à modifier, ou copiez-le avec le bouton Nouveau. Sélectionnez la commande, cliquez sur son raccourci et appuyez sur les touches. OK garde les modifications.</source>
+        <translation>To change a shortcut: choose the set to change, or copy it with the New button. Select the command, click its shortcut and press the keys. OK keeps the changes.</translation>
     </message>
 </context>
 <context>

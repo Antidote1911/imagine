@@ -58,7 +58,7 @@ BatchDialog::BatchDialog(QWidget* parent, const std::vector<img::ActionSet>& set
     auto* left = new QVBoxLayout;
     outer->addLayout(left, 1);
     if (droplet) {
-        // Enregistrer le droplet dans
+        // Enregistrer le droplet dans : aucun fichier à l'ouverture (PhotoCraft #13710)
         auto* where = new QGroupBox(tr("Enregistrer le droplet dans"));
         auto* wg = new QGridLayout(where);
         auto* choose = new QPushButton(tr("Choisir…"));
@@ -70,9 +70,8 @@ BatchDialog::BatchDialog(QWidget* parent, const std::vector<img::ActionSet>& set
         wg->addWidget(dropletLabel_, 0, 1);
         wg->setColumnStretch(1, 1);
         left->addWidget(where);
-        dropletPath_ = st.value(QStringLiteral("path")).toString();
         connect(choose, &QPushButton::clicked, this, [this] {
-            QString f = QFileDialog::getSaveFileName(this, tr("Enregistrer"), dropletPath_.isEmpty() ? tr("Droplet.imaginedroplet") : dropletPath_,
+            QString f = QFileDialog::getSaveFileName(this, tr("Enregistrer"), dropletPath_.isEmpty() ? tr("Sans titre.imaginedroplet") : dropletPath_,
                                                      tr("Droplet d'Imagine (*.imaginedroplet)"));
             if (f.isEmpty()) return;
             if (!f.endsWith(QLatin1String(".imaginedroplet"), Qt::CaseInsensitive)) f += QStringLiteral(".imaginedroplet");
@@ -148,8 +147,27 @@ BatchDialog::BatchDialog(QWidget* parent, const std::vector<img::ActionSet>& set
         overrideOpen_->setChecked(st.value(QStringLiteral("overrideOpen"), false).toBool());
     }
     source_->setCurrentIndex(hasOpenFiles && st.value(QStringLiteral("source"), 0).toInt() == 2 ? 2 : 0);
-    subfolders_->setChecked(st.value(QStringLiteral("subfolders"), false).toBool());
-    connect(source_, &QComboBox::currentIndexChanged, this, &BatchDialog::updateState);
+    if (droplet) subfolders_->setChecked(st.value(QStringLiteral("subfolders"), false).toBool());
+    else // les cases du traitement par lots s'ouvrent toutes vides ; la première explique ce qu'elle change (PhotoCraft #13668)
+        connect(overrideOpen_, &QCheckBox::clicked, this, [this](bool on) {
+            const QString key = QStringLiteral("dialogs/batchOverrideOpenSkip");
+            if (!on || QSettings().value(key).toBool()) return;
+            QMessageBox message(QMessageBox::Information, tr("Traitement par lots"),
+                                tr("Avec cette option, seules les étapes « Ouvrir » de l'action ouvrent les fichiers du dossier source. Sans étape « Ouvrir », aucun fichier n'est ouvert."),
+                                QMessageBox::Ok, this);
+            message.setObjectName(QStringLiteral("batchOverrideOpenMessage"));
+            auto* skip = new QCheckBox(tr("Ne plus afficher"));
+            message.setCheckBox(skip);
+            message.exec();
+            if (skip->isChecked()) QSettings().setValue(key, true);
+        });
+    connect(source_, &QComboBox::currentIndexChanged, this, [this](int i) {
+        if (i != 0) { // une autre source oublie le dossier et ses options
+            inputDir_.clear();
+            for (QCheckBox* c : {overrideOpen_, subfolders_, suppressOpen_, suppressProfile_}) c->setChecked(false);
+        }
+        updateState();
+    });
     if (!hasOpenFiles)
         if (auto* model = qobject_cast<QStandardItemModel*>(source_->model())) model->item(2)->setEnabled(false);
 
@@ -264,14 +282,13 @@ BatchDialog::BatchDialog(QWidget* parent, const std::vector<img::ActionSet>& set
         QSettings st;
         st.beginGroup(droplet_ ? QStringLiteral("droplet") : QStringLiteral("batch"));
         if (droplet_) {
-            st.setValue(QStringLiteral("path"), s.dropletPath);
             st.setValue(QStringLiteral("overrideOpen"), s.overrideOpen);
+            st.setValue(QStringLiteral("subfolders"), s.subfolders);
         }
         st.setValue(QStringLiteral("set"), s.set);
         st.setValue(QStringLiteral("action"), s.action);
         st.setValue(QStringLiteral("source"), static_cast<int>(s.source));
         st.setValue(QStringLiteral("inputDir"), s.inputDir);
-        st.setValue(QStringLiteral("subfolders"), s.subfolders);
         st.setValue(QStringLiteral("destination"), static_cast<int>(s.destination));
         // Le dossier de destination du traitement par lots est retenu après un traitement réussi (runBatch)
         QStringList names;
@@ -307,16 +324,18 @@ void BatchDialog::setDropletPath(const QString& path)
 void BatchDialog::updateState()
 {
     const bool folder = !droplet_ && source_->currentIndex() == 0;
+    // Un dossier se montre avec le séparateur final, comme dans Photoshop
+    const auto folderLabel = [](const QString& path) {
+        const QString shown = QDir::toNativeSeparators(path);
+        return shown.isEmpty() || shown.endsWith(QDir::separator()) ? shown : shown + QDir::separator();
+    };
     chooseInput_->setEnabled(folder);
-    inputLabel_->setText(folder ? inputDir_ : QString());
-    overrideOpen_->setEnabled(folder || droplet_);
-    subfolders_->setEnabled(folder || droplet_);
+    inputLabel_->setText(folder ? folderLabel(inputDir_) : QString());
+    for (QCheckBox* c : {overrideOpen_, subfolders_, suppressOpen_, suppressProfile_}) c->setVisible(folder || droplet_);
     if (dropletLabel_) dropletLabel_->setText(dropletPath_);
     const bool toFolder = destination_->currentIndex() == 2;
     chooseOutput_->setEnabled(toFolder);
-    QString shown = QDir::toNativeSeparators(outputDir_);
-    if (droplet_ && !shown.isEmpty() && !shown.endsWith(QDir::separator())) shown += QDir::separator();
-    outputLabel_->setText(toFolder ? shown : QString());
+    outputLabel_->setText(!toFolder ? QString() : droplet_ ? folderLabel(outputDir_) : QDir::toNativeSeparators(outputDir_));
     overrideSave_->setEnabled(destination_->currentIndex() != 0);
     naming_->setEnabled(toFolder);
     const bool log = errors_->currentIndex() == 1;

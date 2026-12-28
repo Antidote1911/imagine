@@ -796,6 +796,7 @@ int MainWindow::runBatch(const BatchSettings& st, QStringList* errorsOut, bool i
         const QString log = st.logErrors && !st.logFile.isEmpty() ? QFileInfo(st.logFile).absoluteFilePath() : QString();
         const QString logId = identity(log);
         if (!logId.isEmpty() && inputs.contains(logId)) refused = refusal(log, items[inputs.value(logId)].path);
+        else if (!logId.isEmpty() && logId == identity(st.dropletPath)) refused = refusal(log, st.dropletPath); // le droplet qui s'exécute (PhotoCraft #13713)
         if (st.destination == BatchSettings::Destination::Folder)
             for (size_t i = 0; i < items.size() && refused.isEmpty(); ++i) {
                 const QString out = outputPath(items[i], items[i].canvas ? items[i].canvas->session()->title() : QString(), st.startSerial + int(i));
@@ -814,11 +815,11 @@ int MainWindow::runBatch(const BatchSettings& st, QStringList* errorsOut, bool i
     bool stopped = false;
     const auto oldSkip = actionsPanel_->skipStep;
     const auto oldAsk = actionsPanel_->askContinue;
-    actionsPanel_->skipStep = [&st](const img::ActionStep& step) {
+    const bool ownOpen = st.overrideOpen && (st.source == BatchSettings::Source::Folder || st.source == BatchSettings::Source::Files);
+    bool opened = false; // une étape Ouvrir a pris le fichier du traitement
+    actionsPanel_->skipStep = [&st, &opened, ownOpen](const img::ActionStep& step) {
         const QString id = QString::fromStdString(step.command);
-        if (st.overrideOpen && (st.source == BatchSettings::Source::Folder || st.source == BatchSettings::Source::Files) &&
-            (id == QLatin1String("file.open") || id == QLatin1String("file.openAs")))
-            return true;
+        if (ownOpen && (id == QLatin1String("file.open") || id == QLatin1String("file.openAs"))) return opened = true;
         return st.overrideSave && st.destination != BatchSettings::Destination::None &&
                (id == QLatin1String("file.saveAs") || id == QLatin1String("file.saveACopy") || id == QLatin1String("file.save") ||
                 (step.command == img::kActionPhotoshopStep && std::ranges::any_of(img::atn::ops(step.values), [](const img::atn::Op& op) { return op.kind == img::atn::Op::Kind::Save; })));
@@ -878,11 +879,17 @@ int MainWindow::runBatch(const BatchSettings& st, QStringList* errorsOut, bool i
             c = addCanvas(openedSession(std::move(doc), item.path));
         }
         tabs_->setCurrentIndex(area_->indexOf(c));
-        stepFailed = false;
+        stepFailed = opened = false;
         const bool played = st.droplet ? actionsPanel_->playSteps(st.droplet->steps) : actionsPanel_->playAction(st.set, st.action);
         if (!played && stopped) break;
         if (stepFailed) { // « Continuer » : le fichier en échec n'est pas enregistré ; un document déjà ouvert garde son onglet
             if (!item.canvas) closeQuietly(c);
+            continue;
+        }
+        // Priorité sur « Ouvrir » : sans étape Ouvrir, le fichier n'est pas ouvert, ni enregistré (PhotoCraft)
+        if (ownOpen && !opened) {
+            fail(tr("l'action n'a pas d'étape « Ouvrir » : le fichier n'est pas ouvert"));
+            closeQuietly(c);
             continue;
         }
         if (st.destination == BatchSettings::Destination::SaveAndClose) {
