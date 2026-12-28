@@ -343,6 +343,8 @@ private:
 public:
     // Clic droit dans l'image avec un outil de peinture : le sélecteur de formes prédéfinies de la page affichée
     bool popupBrushPreset(QPoint globalPos);
+    // Maj + clic droit : « Modifier la forme… », puis le réglage Mode (ou Gamme) de l'outil ; faux pour un outil sans ce menu
+    bool popupPaintModes(QPoint globalPos);
     void popupShapePicker(QPoint globalPos); // outil Forme personnalisée : le sélecteur de formes, au pointeur
 private:
     void retouchPage(RetouchPage& page, Tool tool);
@@ -633,6 +635,8 @@ private:
     // Crayon en Derrière ou Effacer sur une cible sans transparence : la liste montre Normal, le réglage reste (PhotoCraft #20490)
     bool pencilTransparency_ = true;
     void showArtHistoryMode();
+    bool ownPaletteMode() const;
+    QComboBox* blendModeCombo() const; // la liste Mode de l'outil en main, s'il en a une à modes de fusion
     void nameNormalMode(QComboBox* combo, bool inBitmap); // « Normal » ou « Seuil »
     void showAdjustmentBrushKinds();
     bool pencilShowsNormal() const;

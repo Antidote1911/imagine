@@ -5058,6 +5058,10 @@ std::optional<CanvasWidget::HistoryInk> CanvasWidget::historyInk(const img::Laye
         why = tr("le mode de couleur actuel ne correspond pas à celui de l'état d'historique");
     } else if (!otherMode && now.sample != then.sample) {
         why = tr("la profondeur actuelle ne correspond pas à celle de l'état d'historique");
+    } else if (now.mode == img::ColorMode::Indexed || now.mode == img::ColorMode::Bitmap) {
+        // Les modes grisés de sa liste (PhotoCraft #12849)
+        const img::BlendMode m = tools_->historyBrush.mode;
+        if (m == img::BlendMode::Behind || std::ranges::count(img::greyedModes(now), m)) why = tr("ce mode de fusion n'est pas disponible dans le mode de couleur actuel");
     }
     if (!why.isEmpty()) {
         if (!quiet) emit refused(tr("Impossible d'utiliser %1, car %2.").arg(who, why));
@@ -10271,7 +10275,9 @@ void CanvasWidget::contextMenuEvent(QContextMenuEvent* e)
         e->accept();
         return;
     }
+    menuModifiers = e->modifiers();
     emit contextMenuRequested(toDoc(unrotate(QPointF(e->pos()))), e->globalPos());
+    menuModifiers = Qt::NoModifier;
     e->accept();
 }
 

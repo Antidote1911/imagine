@@ -5844,20 +5844,63 @@ bool OptionsBar::pencilShowsNormal() const
     return !pencilTransparency_ && (m == img::BlendMode::Behind || m == img::BlendMode::Clear);
 }
 
+QComboBox* OptionsBar::blendModeCombo() const
+{
+    switch (tools_->tool) {
+    case Tool::Brush: return brush_.mode;
+    case Tool::Pencil: return pencil_.mode;
+    case Tool::HistoryBrush: return history_.mode;
+    case Tool::PatternStamp: return patternStamp_.mode;
+    case Tool::CloneStamp: return cloneMode_;
+    case Tool::Healing: return healMode_;
+    case Tool::PaintBucket: return bucketMode_;
+    case Tool::Gradient: return gradientMode_;
+    default: return nullptr;
+    }
+}
+
+// Le menu de PhotoCraft (28185d6dc3) reprend la liste de la barre d'options, ses lignes grisées comprises
+bool OptionsBar::popupPaintModes(QPoint globalPos)
+{
+    const Tool t = tools_->tool;
+    QComboBox* combo = blendModeCombo();
+    bool edits = t != Tool::Healing && t != Tool::PaintBucket && t != Tool::Gradient && t != Tool::Eraser;
+    switch (t) {
+    case Tool::Eraser: combo = eraser_.eraserMode; break;
+    case Tool::Dodge: case Tool::Burn: case Tool::Sponge:
+        for (const RetouchPage& page : retouch_)
+            if (page.tool == t && page.widget) combo = t == Tool::Sponge ? page.spongeMode : page.range;
+        break;
+    case Tool::MixerBrush: case Tool::ColorReplacement: case Tool::BackgroundEraser: case Tool::Blur: case Tool::Sharpen: case Tool::Smudge: break;
+    default: if (!combo) return false;
+    }
+    auto* menu = new QMenu(this);
+    menu->setObjectName(QStringLiteral("paintModeMenu"));
+    menu->setAttribute(Qt::WA_DeleteOnClose);
+    if (edits) {
+        connect(menu->addAction(tr("Modifier la forme…")), &QAction::triggered, this, [this, globalPos] {
+            QTimer::singleShot(0, this, [this, globalPos] { popupBrushPreset(globalPos); }); // une fois ce menu fermé
+        });
+        menu->addSeparator();
+    }
+    const auto* model = combo ? qobject_cast<const QStandardItemModel*>(combo->model()) : nullptr;
+    for (int i = 0; combo && i < combo->count(); ++i) {
+        if (combo->itemText(i).isEmpty()) {
+            menu->addSeparator();
+            continue;
+        }
+        QAction* a = menu->addAction(combo->itemText(i), combo, [combo, i] { combo->setCurrentIndex(i); });
+        a->setCheckable(true);
+        a->setChecked(i == combo->currentIndex());
+        if (const QStandardItem* item = model ? model->item(i) : nullptr) a->setEnabled(item->isEnabled());
+    }
+    menu->popup(globalPos);
+    return true;
+}
+
 void OptionsBar::pickBlendMode(int step, img::BlendMode mode)
 {
-    QComboBox* combo = nullptr;
-    switch (tools_->tool) {
-    case Tool::Brush: combo = brush_.mode; break;
-    case Tool::Pencil: combo = pencil_.mode; break;
-    case Tool::HistoryBrush: combo = history_.mode; break;
-    case Tool::PatternStamp: combo = patternStamp_.mode; break;
-    case Tool::CloneStamp: combo = cloneMode_; break;
-    case Tool::Healing: combo = healMode_; break;
-    case Tool::PaintBucket: combo = bucketMode_; break;
-    case Tool::Gradient: combo = gradientMode_; break;
-    default: return;
-    }
+    QComboBox* combo = blendModeCombo();
     // Le menu fait le reste. Un mode gardé mais montré Normal le reste avec la touche de Normal (PhotoCraft #28571)
     if (const int row = combo ? blendRow(combo, step, mode) : -1; row >= 0) combo->setCurrentIndex(row);
 }
@@ -6047,6 +6090,13 @@ static bool brushOnInk(const Session& s)
     return s.doc().channels[static_cast<size_t>(s.alphaTarget())].spot;
 }
 
+// Couleurs indexées ou Bitmap
+bool OptionsBar::ownPaletteMode() const
+{
+    const auto mode = documentTarget_ ? documentTarget_->doc().color.format.mode : img::ColorMode::Rgb;
+    return mode == img::ColorMode::Indexed || mode == img::ColorMode::Bitmap;
+}
+
 // Couleurs indexées, et Bitmap pour les pinceaux qui y peignent : la première ligne se lit « Seuil » (PhotoCraft #11815)
 void OptionsBar::nameNormalMode(QComboBox* combo, bool inBitmap)
 {
@@ -6071,7 +6121,12 @@ void OptionsBar::setPaintTarget(bool transparency, bool colour, const std::vecto
     }
     pencilTransparency_ = transparency && !pencilNormal;
     showPencilMode();
-    setPaintModesEnabled(history_.mode, transparency, colour);
+    // La Forme d'historique perd les modes que ces documents ne peignent pas ; le choix reste, et l'appui le refuse (PhotoCraft #12849)
+    setPaintModesEnabled(history_.mode, transparency && !ownPaletteMode(), colour);
+    if (ownPaletteMode())
+        if (auto* model = qobject_cast<QStandardItemModel*>(history_.mode->model()))
+            for (const img::BlendMode m : img::greyedModes(documentTarget_->doc().color.format))
+                if (auto* item = model->item(history_.mode->findData(static_cast<int>(m)))) item->setEnabled(false);
     setPaintModesEnabled(cloneMode_, transparency, colour);
     for (QComboBox* mode : {brush_.mode, pencil_.mode, history_.mode}) nameNormalMode(mode, true);
     for (QComboBox* mode : {cloneMode_, patternStamp_.mode}) nameNormalMode(mode, false);

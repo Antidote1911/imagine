@@ -587,6 +587,7 @@ protected:
     QVariant inputMethodQuery(Qt::InputMethodQuery query) const override;
 
 public:
+    Qt::KeyboardModifiers menuModifiers = Qt::NoModifier; // les touches du clic droit, pendant contextMenuRequested
     // Affichage › Comparer avec l'original (canvascompare.cpp)
     bool comparing() const { return compare_.has_value(); }
     bool canCompare() const; // ni plan de travail, ni retouche ouverte
@@ -624,7 +625,7 @@ signals:
     void paragraphSizeRequested(QRectF box); // Alt + glisser d'un cadre de texte : sa taille dans une boîte
     void editMissingFontsRequested(int layer, QPointF docPos, const QStringList& missing); // clic de l’outil Texte
     void editTextRequested(int layer, QPointF docPos); // double-clic sur un texte avec l'outil Déplacement
-    void contextMenuRequested(QPointF docPos, QPoint globalPos); // clic droit dans la vue
+    void contextMenuRequested(QPointF docPos, QPoint globalPos); // clic droit dans la vue ; ses touches : menuModifiers
     void guideSelectionChanged();
     void rulerPreferencesRequested(); // double-clic sur une règle
     void guidePlaced(const img::Guide& guide, bool fromRuler); // posé depuis une règle, ou déplacé

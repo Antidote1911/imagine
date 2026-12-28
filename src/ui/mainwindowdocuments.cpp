@@ -691,6 +691,9 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
         if (canvas != currentCanvas()) return;
         // Outils de peinture : le sélecteur de formes prédéfinies, comme dans Photoshop
         const Tool t = tools_.tool;
+        const bool shiftMenu = canvas->menuModifiers == Qt::ShiftModifier;
+        // Maj + clic droit : le mode de l'outil de peinture (PhotoCraft 28185d6dc3)
+        if (!canvas->isTransforming() && !pasteboardMenuAt(at) && shiftMenu && optionsBar_->popupPaintModes(global)) return;
         // Outil Dégradé : ses paramètres prédéfinis, dans l'image et autour ; sinon rien dans l'image (PhotoCraft #12013, #17508, #32952)
         if (t == Tool::Gradient && !canvas->isTransforming()) {
             if (gradientRightClickPicks()) {
@@ -707,6 +710,8 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
                                           || t == Tool::CloneStamp || t == Tool::PatternStamp || t == Tool::HistoryBrush || t == Tool::ArtHistoryBrush
                                           || t == Tool::BackgroundEraser || t == Tool::Blur || t == Tool::Sharpen || t == Tool::Smudge || t == Tool::Dodge
                                           || t == Tool::Burn || t == Tool::Sponge || t == Tool::SpotHealing || t == Tool::Healing)) {
+            // Un pavé n'a ni taille ni dureté : la Gomme en Carré montre ses modes (PhotoCraft #11937)
+            if (t == Tool::Eraser && tools_.eraserMode == EraserMode::Block && optionsBar_->popupPaintModes(global)) return;
             optionsBar_->popupBrushPreset(global);
             return;
         }
