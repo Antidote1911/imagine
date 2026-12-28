@@ -739,6 +739,11 @@ public:
     static constexpr int kMaskChannel = -10;
     bool canDuplicateChannel(int c) const;
     bool duplicateChannel(int c, const QString& name);
+    // La copie d'une couche de ce document en devient la cible, seule celle du masque temporaire la laisse (PhotoCraft #27478)
+    bool isQuickMaskRow(int c) const { return quickRow() >= 0 && c == img::alphaBase(doc_) + quickRow(); }
+    bool copiedChannel(img::AlphaChannel channel, bool ofQuickMask);
+    // Un motif de la bibliothèque change de nom : sa copie dans le document aussi, sans étape d'historique (PhotoCraft #31586)
+    void renamePattern(const img::Pattern& previous, const std::string& name);
     // La copie seule, inversée ou non, et sa réception ici, venue d'un document de même taille
     std::optional<img::AlphaChannel> channelCopy(int c, const QString& name, bool invert) const;
     bool receiveChannel(img::AlphaChannel channel);

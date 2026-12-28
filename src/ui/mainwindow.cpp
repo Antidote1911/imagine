@@ -1813,6 +1813,15 @@ void MainWindow::createDocks()
         }
         optionsBar_->refresh();
     });
+    connect(&PatternLibrary::instance(), &PatternLibrary::renamed, this, [this](const img::Pattern& previous, const QString& name) {
+        if (Session* s = currentSession()) s->renamePattern(previous, name.toStdString());
+        const auto selected = [&](img::Pattern& p) {
+            if (p.name == previous.name && p.rgba == previous.rgba) p.name = name.toStdString();
+        };
+        selected(tools_.pattern);
+        if (tools_.patternStampPattern) selected(*tools_.patternStampPattern);
+        optionsBar_->refresh();
+    });
     connect(shapes, &ShapePicker::chosen, this, [this](const img::ShapePreset& shape) {
         tools_.shape.custom = shape;
         setTool(Tool::CustomShape);

@@ -316,12 +316,7 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op)
                                : c == Session::kMaskChannel ? tr("%1 Masque").arg(QString::fromStdString(d.layer(active).name))
                                : c < 0                      ? compositeChannelName(d.color.format.mode)
                                                             : colorChannelNames(d.color.format.mode).value(c);
-        if (!s->duplicateChannel(c, op.text.empty() ? tr("%1 copie").arg(source) : QString::fromStdString(op.text))) return false;
-        // La copie devient la couche ciblée, comme dans Photoshop
-        int at = static_cast<int>(d.channels.size()) - 1;
-        while (at > 0 && d.channels[static_cast<size_t>(at)].quickMask) --at;
-        s->selectChannel(img::alphaBase(d) + at, false);
-        return true;
+        return s->duplicateChannel(c, op.text.empty() ? tr("%1 copie").arg(source) : QString::fromStdString(op.text));
     }
     case Kind::CopyChannel: {
         const auto [names, document] = img::atn::parted(op.text);

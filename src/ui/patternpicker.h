@@ -34,6 +34,7 @@ public:
 
 signals:
     void changed();
+    void renamed(const img::Pattern& previous, const QString& name);
     void storageError(const QString& message);
 
 private:

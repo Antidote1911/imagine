@@ -172,31 +172,20 @@ void duplicatedChannel(const Session& s, int c, const std::string& name, bool in
     const img::AlphaChannel* from = k >= 0 ? &d.channels[static_cast<size_t>(k)] : nullptr;
     int rank = 0; // parmi les couches de ce nom
     for (int i = 0; from && i < k; ++i) rank += !d.channels[static_cast<size_t>(i)].quickMask && d.channels[static_cast<size_t>(i)].name == from->name;
-    // Dans ce document, les évènements de Photoshop, qui duplique la couche ciblée et cible la copie : la cible d'avant est
-    // rendue ensuite. Ils ne disent ni les autres cibles, ni les couches de même nom ; inverser après coup suivrait la sélection
-    std::vector<Op> back;
-    const int target = s.alphaRow();
-    if (target >= 0) {
-        const std::string& own = d.channels[static_cast<size_t>(target)].name;
-        const auto first = std::ranges::find(d.channels, own, &img::AlphaChannel::name);
-        if (first - d.channels.begin() == target) back.push_back({.kind = Kind::SelectChannel, .text = own});
-    } else if (s.editingMask()) {
-        back.push_back({.kind = Kind::TargetMask, .v = {1}});
-    } else {
-        const auto mode = double(d.color.format.mode);
-        if (s.allColorsTargeted() || !img::panelColors(d)) back.push_back({.kind = Kind::SelectChannel, .v = {-1, mode}});
-        else
-            for (int i = 0; i < img::panelColors(d); ++i)
-                if (s.colorTarget() & 1 << i) back.push_back({.kind = Kind::SelectChannel, .v = {double(i), mode, double(!back.empty())}});
-    }
-    if (to == Op::ThisDocument && !invert && rank == 0 && !back.empty() && !s.inQuickMask() && !s.editingVectorMask() && !s.editingFilterMask()) {
-        const Op source = from                        ? Op{.kind = Kind::SelectChannel, .text = from->name}
-                          : c == Session::kMaskChannel ? Op{.kind = Kind::TargetMask, .v = {1}}
-                                                       : Op{.kind = Kind::SelectChannel, .v = {double(c), double(d.color.format.mode)}};
-        if (back.size() != 1 || img::atn::value(back[0]) != img::atn::value(source)) add(source);
-        add({.kind = Kind::DuplicateChannel, .text = name});
-        for (const Op& op : back) add(op);
-        return;
+    // Dans ce document, les évènements de Photoshop, qui duplique la couche ciblée et cible la copie (PhotoCraft #27478). Ils ne
+    // disent ni les couches de même nom, ni la copie du masque temporaire ; inverser après coup suivrait la sélection
+    if (to == Op::ThisDocument && !invert && rank == 0 && !s.inQuickMask() && !s.editingVectorMask() && !s.editingFilterMask()) {
+        const int target = s.alphaRow();
+        const bool aimed = from                         ? target == k
+                           : c == Session::kMaskChannel ? target < 0 && s.editingMask()
+                           : target >= 0 || s.editingMask() ? false
+                           : c < 0                          ? s.allColorsTargeted() || !img::panelColors(d)
+                                                            : !s.allColorsTargeted() && s.colorTarget() == 1u << c;
+        if (!aimed)
+            add(from                         ? Op{.kind = Kind::SelectChannel, .text = from->name}
+                : c == Session::kMaskChannel ? Op{.kind = Kind::TargetMask, .v = {1}}
+                                             : Op{.kind = Kind::SelectChannel, .v = {double(c), double(d.color.format.mode)}});
+        return add({.kind = Kind::DuplicateChannel, .text = name});
     }
     const int kind = !from ? c == Session::kMaskChannel ? Op::MaskOfLayer : Op::ColorOf : from->quickMask ? Op::QuickMask : Op::NamedChannel;
     add({.kind = Kind::CopyChannel,

@@ -9797,10 +9797,31 @@ bool Session::receiveChannel(img::AlphaChannel channel)
     return true;
 }
 
+bool Session::copiedChannel(img::AlphaChannel channel, bool ofQuickMask)
+{
+    if (ofQuickMask) return receiveChannel(std::move(channel));
+    if (!admitChannel()) return false;
+    const uint64_t from = history_.stateId(history_.index());
+    const ChannelView before = channelView();
+    img::fitCoverage(channel.plane.pixels, doc_.color.format.sample);
+    const int at = insertChannel(std::move(channel));
+    // Les yeux ne changent pas, celui de la copie reste fermé
+    doc_.alphaPicture = false;
+    setEditingMask(false);
+    jointAlpha_ = -1;
+    alphaTarget_ = at;
+    colorTarget_ = 0;
+    emit pixelsChanged(docRect());
+    emit layersChanged();
+    commit(tr("Dupliquer la couche"));
+    keepStepView({.from = from, .before = before, .after = channelView()});
+    return true;
+}
+
 bool Session::duplicateChannel(int c, const QString& name)
 {
     auto copy = channelCopy(c, name, false);
-    return copy && receiveChannel(std::move(*copy));
+    return copy && copiedChannel(std::move(*copy), isQuickMaskRow(c));
 }
 
 bool Session::canDeleteChannel(int k) const
@@ -11883,6 +11904,36 @@ Session::Recolor Session::recolorLayers(const std::vector<int>& texts, const std
     if (join) amendLast();
     else commit(text ? tr("Modifier le calque de texte") : tr("Modifier le calque de forme"));
     return Recolor::Done;
+}
+
+void Session::renamePattern(const img::Pattern& previous, const std::string& name)
+{
+    const auto fill = [&](std::shared_ptr<const img::FillContent>& f) {
+        if (!f || f->kind != img::FillContent::Kind::Pattern || f->patternName != previous.name || f->patternWidth != previous.width || f->patternHeight != previous.height || f->patternPixels != previous.rgba)
+            return false;
+        auto next = std::make_shared<img::FillContent>(*f);
+        next->patternName = name;
+        f = std::move(next);
+        return true;
+    };
+    const auto same = [&](const img::Effect& e) { return e.pattern.name == previous.name && e.pattern.width == previous.width && e.pattern.height == previous.height && e.pattern.rgba == previous.rgba; };
+    bool any = false;
+    for (int i = 0; i < doc_.layerCount(); ++i) {
+        img::Layer& l = doc_.layer(i);
+        any |= fill(l.fill);
+        if (l.stroke) any |= fill(l.stroke->paint);
+        if (l.style && std::ranges::any_of(l.style->items, same)) {
+            auto style = std::make_shared<img::LayerStyle>(*l.style);
+            for (img::Effect& e : style->items)
+                if (same(e)) e.pattern.name = name;
+            l.style = std::move(style);
+            any = true;
+        }
+    }
+    if (!any) return;
+    if (!history_.canRedo() && !isTransforming()) amendLast(); // les états à rétablir restent
+    else setModified(true);
+    emit layersChanged();
 }
 
 void Session::setFrameStroke(int i, std::optional<img::ShapeStroke> stroke)

@@ -2017,7 +2017,7 @@ private slots:
         QCOMPARE(count(), size_t(4));
         QCOMPARE(value(s->doc().channels.back(), 50, 30), 200);
         QCOMPARE(value(s->doc().channels.back(), 90, 70), 255);
-        QVERIFY(s->allColorsTargeted()); // la cible ne change pas
+        QCOMPARE(s->alphaTarget(), 3); // la copie devient la cible (PhotoCraft #27478)
         QTRY_COMPARE(list->count(), 9);
         duplicate(3, {}, true, QStringLiteral("Bleu négatif"));
         QCOMPARE(value(s->doc().channels.back(), 50, 30), 225);
@@ -2029,7 +2029,7 @@ private slots:
         QTRY_COMPARE(list->count(), 12);
         duplicate(4, {}, false, QStringLiteral("Masque du calque"));
         QCOMPARE(value(s->doc().channels.back(), 30, 20), 60);
-        QCOMPARE(s->alphaTarget(), -1);
+        QCOMPARE(s->alphaTarget(), 7);
         QVERIFY(!s->editingMask());
         duplicate(2, QStringLiteral("Réserve"), false, QStringLiteral("Vert ailleurs"));
         QCOMPARE(other->doc().channels.size(), size_t(1));
@@ -2055,12 +2055,12 @@ private slots:
         using Kind = img::atn::Op::Kind;
         for (const img::ActionStep& step : recorded) kinds.push_back(int(img::atn::op(step.values)->kind));
         const int select = int(Kind::SelectChannel), copy = int(Kind::DuplicateChannel), own = int(Kind::CopyChannel);
-        QCOMPARE(kinds, (std::vector<int>{select, copy, select, own, own, select, copy, select, int(Kind::TargetMask), copy, select, own, own, own}));
+        QCOMPARE(kinds, (std::vector<int>{select, copy, own, own, select, copy, int(Kind::TargetMask), copy, own, own, own}));
         // Rejouées sur un document semblable : les mêmes couches, la même cible ; le mode Masque se rouvre avant sa copie
         Session* again = fresh();
         const std::vector<img::ActionStep> first(recorded.begin(), recorded.end() - 2);
         QVERIFY(steps->playSteps(first));
-        QVERIFY(again->allColorsTargeted() && !again->editingMask());
+        QVERIFY(again->alphaTarget() == 7 && !again->editingMask());
         again->toggleQuickMask();
         QVERIFY(steps->playSteps({recorded[recorded.size() - 2]}));
         again->toggleQuickMask();

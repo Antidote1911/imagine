@@ -192,8 +192,10 @@ void PatternLibrary::rename(int index, const QString& name)
     for (img::PatternGroup& g : groups_) {
         if (index < static_cast<int>(g.items.size())) {
             if (index < 0) return;
+            const img::Pattern previous = g.items[static_cast<size_t>(index)];
             g.items[static_cast<size_t>(index)].name = text.toStdString();
             emit changed();
+            emit renamed(previous, text);
             return;
         }
         index -= static_cast<int>(g.items.size());

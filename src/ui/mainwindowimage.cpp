@@ -117,6 +117,7 @@ bool MainWindow::copyChannel(Session* from, int channel, const QString& name, bo
 {
     auto copy = from->channelCopy(channel, name, invert);
     if (!copy) return false;
+    if (to == from) return to->copiedChannel(std::move(*copy), from->isQuickMaskRow(channel));
     if (to) return to->receiveChannel(std::move(*copy));
     auto* fresh = new Session(img::channelDocument(from->doc(), copy->plane, tr("Arrière-plan").toStdString(), channel >= -1 && channel < img::panelColors(from->doc())), tr("Dupliquer la couche"));
     fresh->setUntitledName(name);
