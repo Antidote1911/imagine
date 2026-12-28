@@ -558,6 +558,7 @@ public:
     // Ce que montre le pointeur d'un outil de peinture, d'après Préférences › Curseurs, Verr. maj et le trait en cours
     img::BrushPointer brushPointerKind() const;
     // Dégradé dynamique (canvasgradient.cpp, PhotoCraft gradient_ui) : en mode Dégradé, un tracé pose un calque de
+    bool brushRingTooWide(bool full); // l'anneau cède la place à la croix précise
     // remplissage Dégradé ; le calque Dégradé choisi montre sa ligne (début, fin, arrêts de couleur, milieux), qui se
     // retouche sur l'image, et un tracé ailleurs le redessine
     bool liveGradientMode() const;   // l'outil Dégradé trace en mode Dégradé ici

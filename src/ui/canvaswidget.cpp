@@ -2319,6 +2319,23 @@ void CanvasWidget::paintFootprint(QPainter& p) const
     paintcursors::paintRing(p, shown, ringKey_.halo, ringKey_.dark);
 }
 
+// Au-delà de 2 000 pixels d'écran, Photoshop montre la croix précise : la Pointe normale compte la taille de la forme, la
+// Pointe pleine taille le plus grand côté de son contour (PhotoCraft #25361, #25589)
+bool CanvasWidget::brushRingTooWide(bool full)
+{
+    constexpr double limit = 2000.01;
+    const img::BrushSettings b = tools_->strokeBrush();
+    const double ratio = devicePixelRatioF(), nominal = b.size * zoom_ * ratio;
+    if (!tools_->painting() || (tools_->tool == Tool::Eraser && tools_->eraserMode == EraserMode::Block)) return false;
+    if (!full) return nominal > limit;
+    if (nominal * 4 <= limit) return false; // une pointe douce déborde de moins du double
+    double diameter = 0, extent = 0;
+    bool small = false;
+    const QTransform view = viewRotation();
+    const QRectF box = QTransform(view.m11(), view.m12(), view.m21(), view.m22(), 0, 0).map(brushCursorOutline(diameter, true, 0, extent, small)).boundingRect();
+    return std::max(box.width(), box.height()) * ratio > limit;
+}
+
 void CanvasWidget::syncBrushPointer(QPointF pos)
 {
     // « Choisir un objet » s'allume et s'éteint dans la barre d'options, ou seul après un objet : la pointe suit
@@ -2338,7 +2355,9 @@ void CanvasWidget::syncBrushPointer(QPointF pos)
     }
     RingKey key;
     key.ratio = devicePixelRatioF();
-    const img::BrushPointer kind = brushPointerKind();
+    img::BrushPointer kind = brushPointerKind();
+    const bool full = kind == img::BrushPointer::FullRing;
+    if ((full || kind == img::BrushPointer::NormalRing) && brushRingTooWide(full)) kind = img::BrushPointer::Precise;
     const bool target = sampleTargetCursor();
     key.kind = target ? kSampleTarget : static_cast<int>(kind);
     if (target || (kind != img::BrushPointer::NormalRing && kind != img::BrushPointer::FullRing)) {
