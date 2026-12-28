@@ -1124,7 +1124,9 @@ public:
     void commitText(const QString& label);
     void cancelText();
     // Redessine les calques de texte d'après leur texte (après un changement de géométrie)
-    void renderTextLayers();
+    void renderTextLayers(bool all = false); // sauf ceux dont la police manque ; all : eux aussi
+    static bool keepsTextPixels(const img::Layer& l);
+    static void redrawText(img::Layer& l, const img::Affine& m); // après cette transformation de ses pixels et de son texte
     bool addToShapeLayer(const img::Path& shape, img::PathOp op, const QString& label);
     // Calque › Combiner les formes (règle de PhotoCraft) : avec plusieurs calques de forme sélectionnés, ils sont
     // fusionnés dans le plus haut (ses composants prennent op ; sans op, Fusionner les composants de forme) ;
@@ -1835,6 +1837,7 @@ public:
     int floatingTop() const; // le plus haut des calques en cours de transformation
     const QImage& floatingImage() const { return floating_->image; }
     QRect floatingRect() const { return floating_->rect; }
+    bool floatsWholeLayer() const { return floating_->members.empty() && floating_->selection.empty() && !floating_->ofPath() && !floating_->outline; }
     // Le groupe d'écrêtage du calque qui se transforme, pour l'aperçu : sa base, ou les calques écrêtés sur lui (au
     // document, sans leur mode de fusion)
     const QImage& floatingClipBase() const { return floating_->clipBase; }

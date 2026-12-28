@@ -134,6 +134,85 @@ private slots:
         two.hyphenation.capitalized = true;
         QVERIFY(para(0).hyphenation == one.hyphenation && para(1).hyphenation == two.hyphenation);
     }
+
+    // Un texte transformé est redessiné à sa nouvelle taille ; quand sa police manque, il garde ses pixels (PhotoCraft #7278)
+    void transformedTypeStaysSharp415()
+    {
+        MainWindow w;
+        CanvasWidget* c = open(w);
+        QVERIFY(c);
+        Session* s = c->session();
+        const int layer = addText(s, content("Net", 40, 100, 20));
+        const auto stretch = [&](double kx, double ky, double angle) {
+            if (!c->beginTransform(CanvasWidget::TransformMode::Free)) return false;
+            TransformState& t = w.tools().transform;
+            t.scaleX = kx, t.scaleY = ky, t.angle = angle;
+            return c->commitTransform();
+        };
+        QVERIFY(stretch(3, 3, 0));
+        const img::Layer* l = &s->doc().layer(layer);
+        QVERIFY(std::abs(l->text->m[0] - 3) < 1e-9);
+        QVERIFY(samePixels(*l, drawn(*l)));
+        QVERIFY(stretch(0.5, 0.8, 20));
+        l = &s->doc().layer(layer);
+        QVERIFY(samePixels(*l, drawn(*l)));
+        // Avec un autre calque aussi
+        const int second = addText(s, content("Deux", 40, 200, 20));
+        s->doc().setLayerSelected(layer, true);
+        QVERIFY(stretch(1.5, 1.5, 0));
+        for (const int i : {layer, second}) QVERIFY(samePixels(s->doc().layer(i), drawn(s->doc().layer(i))));
+
+        // Police absente : les pixels du fichier, que la police de remplacement ne dessinerait pas
+        img::TextContent lost = content("Perdu", 100, 100, 20);
+        lost.family = "Police absente 415";
+        const int gone = addText(s, lost);
+        const auto block = [&] {
+            img::Layer& at = s->doc().layer(gone);
+            at.pixels.clear();
+            at.x = at.y = 0;
+            at.pixels.fillRect({100, 80, 40, 20}, img::Rgba8{255, 0, 0, 255});
+            s->commitText(QStringLiteral("Fichier"));
+        };
+        block();
+        s->setActiveLayer(gone);
+        QVERIFY(Session::keepsTextPixels(s->doc().layer(gone)));
+        QVERIFY(stretch(2, 2, 0));
+        l = &s->doc().layer(gone);
+        QCOMPARE(img::contentBounds(*l).w, 80);
+        QCOMPARE(img::contentBounds(*l).h, 40);
+        QVERIFY(l->text && std::abs(l->text->m[0] - 2) < 1e-9);
+        const img::Rect red = img::contentBounds(*l);
+        QCOMPARE(l->pixelAt(red.x + 20, red.y + 20), (img::Rgba8{255, 0, 0, 255}));
+        // De même quand le document entier tourne ou change de taille
+        s->resizeImage(800, 600, img::Resample::Bilinear);
+        l = &s->doc().layer(gone);
+        QCOMPARE(img::contentBounds(*l).w, 160);
+        // Mettre à jour tous les calques de texte les redessine
+        w.command(QStringLiteral("type.updateAllTextLayers"))->trigger();
+        QVERIFY(samePixels(s->doc().layer(gone), drawn(s->doc().layer(gone))));
+        s->setUnsaved(false);
+    }
+
+    // La boîte montre un texte agrandi redessiné, sans attendre la validation (PhotoCraft #5901)
+    void enlargedTypePreview415()
+    {
+        MainWindow w;
+        CanvasWidget* c = open(w);
+        QVERIFY(c);
+        Session* s = c->session();
+        addText(s, content("Hi", 60, 60, 12));
+        QVERIFY(c->beginTransform(CanvasWidget::TransformMode::Free));
+        TransformState& t = w.tools().transform;
+        t.scaleX = t.scaleY = 8;
+        const auto shot = [&] {
+            c->update();
+            return c->grab().toImage();
+        };
+        const QImage stretched = shot();
+        QTRY_VERIFY(shot() != stretched);
+        c->cancelTransform();
+        s->setUnsaved(false);
+    }
 };
 
 static const UiTestsIn<UiTest415ObjetsA> registered;

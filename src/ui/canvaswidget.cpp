@@ -9930,7 +9930,12 @@ void CanvasWidget::paintTransformImage(QPainter& p, const QTransform& view, QSiz
             q.setTransform(m);
             q.drawImage(at, image);
         };
-        draw(group, world * view, session_->floatingRect().topLeft(), session_->floatingImage(), QPainter::CompositionMode_SourceOver);
+        {
+            QPainter q(&group);
+            q.setRenderHint(QPainter::SmoothPixmapTransform, previewMethod() != img::Resample::Nearest);
+            q.setTransform(world * view);
+            q.drawImage(QRectF(session_->floatingRect()), movingImage(world));
+        }
         for (const QImage& image : session_->floatingClipped()) draw(group, view, {}, image, QPainter::CompositionMode_SourceAtop);
         if (const QImage& base = session_->floatingClipBase(); !base.isNull()) {
             QImage shape(group.size(), QImage::Format_RGBA8888_Premultiplied);
@@ -9947,7 +9952,7 @@ void CanvasWidget::paintTransformImage(QPainter& p, const QTransform& view, QSiz
         p.setTransform(world * view, true);
         p.setOpacity(layer.opacity / 255.0);
         p.setRenderHint(QPainter::SmoothPixmapTransform, previewMethod() != img::Resample::Nearest);
-        p.drawImage(QPointF(session_->floatingRect().topLeft()), displayed(session_->floatingImage()));
+        p.drawImage(QRectF(session_->floatingRect()), displayed(movingImage(world)));
         p.restore();
     }
 }

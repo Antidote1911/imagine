@@ -1155,6 +1155,14 @@ private:
         std::shared_ptr<TextLayoutInfo> layout;
         QRect damage;
     } familyPreview_;
+    // Transformation manuelle d'un texte agrandi : ses lettres, redessinées à l'échelle de la boîte après chaque geste
+    struct SharpType {
+        std::shared_ptr<const img::TextContent> of;
+        QRect rect;
+        int scale = 1; // celle demandée
+        QImage image;
+    } sharpType_;
+    QImage movingImage(const QTransform& world); // l'image flottante, plus fine s'il le faut ; couvre floatingRect()
     void renderFamilyPreview();
     void clearFamilyPreview();
     QTimer caretTimer_;

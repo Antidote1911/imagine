@@ -736,7 +736,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
              bool any = false;
              for (const img::Layer& l : s->doc().layers()) any = any || l.text;
              if (!any) return;
-             s->renderTextLayers();
+             s->renderTextLayers(true);
              emit s->pixelsChanged(s->docRect());
              s->commitText(tr("Mettre à jour tous les calques de texte"));
          }}},

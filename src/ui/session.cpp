@@ -7957,6 +7957,7 @@ bool Session::straighten(QPointF start, QPointF end, bool crop, img::Resample me
         if (layer->mask) layer->mask->eachLinked([&](img::LayerMask& one) { img::transformMask(one, m, img::freeTransformMaskMethod(doc_, method)); });
         img::transformVectorMask(*layer, m);
         img::transformText(*layer, m);
+        redrawText(*layer, m);
         emit pixelsChanged(old.united(toQRect(layer->bounds())));
         emit layersChanged();
         dropRuler();
@@ -8840,6 +8841,7 @@ void Session::endTransform(const img::Affine* m, img::Resample method, const QSt
                 if (l.mask) l.mask->eachLinked([&](img::LayerMask& one) { img::transformMask(one, *m, maskMethod); });
                 img::transformVectorMask(l, *m);
                 img::transformText(l, *m);
+                redrawText(l, *m);
             },
             {.pixels = [&](const img::Layer& l) { return img::transformedLayer(l, *m, img::freeTransformMethod(l.pixels, method)); },
              .mask = [&](const img::Layer& l) { return img::transformedLayer(l, *m, maskMethod); },
@@ -8889,6 +8891,7 @@ void Session::endTransform(const img::Affine* m, img::Resample method, const QSt
         if (layer.mask) layer.mask->eachLinked([&](img::LayerMask& one) { img::transformMask(one, *m, maskMethod); }); // le masque lié suit
         img::transformVectorMask(layer, *m);
         img::transformText(layer, *m);
+        redrawText(layer, *m);
     } else {
         vacate(layer, f);
         img::compositeOver(layer, moved);
@@ -11967,10 +11970,23 @@ bool Session::importDataSets(std::vector<img::DataSet> sets, bool replace)
     return true;
 }
 
-void Session::renderTextLayers()
+void Session::renderTextLayers(bool all)
 {
     for (int i = 0; i < doc_.layerCount(); ++i)
-        if (doc_.layer(i).text) renderTextLayer(doc_.layer(i));
+        if (doc_.layer(i).text && (all || !keepsTextPixels(doc_.layer(i)))) renderTextLayer(doc_.layer(i));
+}
+
+// Un texte transformé reste net : ses lettres sont redessinées à leur nouvelle taille, comme dans Photoshop. Celui dont la police
+// manque garde ses pixels, transformés, au lieu d'une autre police (PhotoCraft #7278)
+bool Session::keepsTextPixels(const img::Layer& l) { return l.text && l.hasPixels() && !missingTextFonts(*l.text).isEmpty(); }
+
+void Session::redrawText(img::Layer& l, const img::Affine& m)
+{
+    if (!l.text || keepsTextPixels(l)) return;
+    const auto whole = [](double v) { return v == std::round(v); };
+    if (m.a == 1 && m.b == 0 && m.c == 0 && m.d == 1 && whole(m.tx) && whole(m.ty)) return; // les mêmes pixels, déplacés
+    img::Layer drawn = l;
+    if (renderTextLayer(drawn)) l = std::move(drawn);
 }
 
 int Session::shapeFromPath(int index, const img::ToolColor& color, std::optional<img::ShapeStroke> stroke, bool alignEdges, const img::ShapeFill& fill)
