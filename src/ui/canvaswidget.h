@@ -296,6 +296,7 @@ public:
     void commitText();  // Ctrl + Entrée, bouton ✓, changement d'outil
     // Annuler et Rétablir pendant la saisie : un pas du texte en cours ; sans pas, Annuler abandonne la saisie
     void textUndo();
+    void caretAfterStep(const QString& before);
     void textRedo();
     bool canRedoText() const { return text_ && !text_->redo.empty(); }
     QString textPasteUndo() const { return text_ ? text_->pasteUndo : QString(); }
@@ -1060,7 +1061,6 @@ private:
         // États précédents et annulés (Ctrl + Z, Ctrl + Maj + Z), réglages compris
         struct State {
             img::TextContent t;
-            int caret, anchor;
         };
         std::vector<State> undo, redo;
         QString pasteUndo; // nom temporaire dans Édition, sans renommer le calque dans l'historique

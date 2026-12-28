@@ -961,10 +961,25 @@ void CanvasWidget::pushTextUndo()
 {
     const bool first = text_->undo.empty() || !text_->redo.empty() || !text_->pasteUndo.isEmpty();
     text_->pasteUndo.clear();
-    text_->undo.push_back({text_->t, text_->caret, text_->anchor});
+    text_->undo.push_back({text_->t});
     text_->redo.clear();
     text_->deleting.invalidate();
     if (first) emit textEditChanged(); // commandes Annuler et Rétablir
+}
+
+// Le point d'insertion après un pas d'Annuler ou de Rétablir : la fin de ce qui a changé, comme après l'avoir tapé. Un style
+// laisse le texte tel quel, et la sélection qu'il visait reste (PhotoCraft #16374)
+void CanvasWidget::caretAfterStep(const QString& before)
+{
+    const QString& after = text_->s;
+    if (before == after) return;
+    const qsizetype most = std::min(before.size(), after.size());
+    qsizetype start = 0, end = 0;
+    while (start < most && before[start] == after[start]) ++start;
+    while (end < most - start && before[before.size() - 1 - end] == after[after.size() - 1 - end]) ++end;
+    int at = static_cast<int>(after.size() - end);
+    if (at > 0 && at < after.size() && after[at].isLowSurrogate() && after[at - 1].isHighSurrogate()) ++at;
+    text_->caret = text_->anchor = at;
 }
 
 void CanvasWidget::textUndo()
@@ -976,13 +991,10 @@ void CanvasWidget::textUndo()
     const QString before = text_->s;
     TextEdit::State last = std::move(text_->undo.back());
     text_->undo.pop_back();
-    text_->redo.push_back({text_->t, text_->caret, text_->anchor});
+    text_->redo.push_back({text_->t});
     text_->t = std::move(last.t);
     text_->s = QString::fromStdString(text_->t.text);
-    if (text_->s != before) {
-        text_->caret = last.caret;
-        text_->anchor = last.anchor;
-    }
+    caretAfterStep(before);
     text_->pending.reset();
     textEdited();
     emit textEditChanged();
@@ -993,13 +1005,13 @@ void CanvasWidget::textRedo()
     if (!canRedoText()) return;
     text_->pasteUndo.clear();
     text_->deleting.invalidate();
+    const QString before = text_->s;
     TextEdit::State next = std::move(text_->redo.back());
     text_->redo.pop_back();
-    text_->undo.push_back({text_->t, text_->caret, text_->anchor});
+    text_->undo.push_back({text_->t});
     text_->t = std::move(next.t);
     text_->s = QString::fromStdString(text_->t.text);
-    text_->caret = next.caret;
-    text_->anchor = next.anchor;
+    caretAfterStep(before);
     text_->pending.reset();
     textEdited();
     emit textEditChanged();

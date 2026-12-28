@@ -29,11 +29,13 @@
 #include <QLineEdit>
 #include <QLocale>
 #include <QSlider>
+#include <QTimer>
 #include <QToolButton>
 #include <QVBoxLayout>
 
 #include <algorithm>
 #include <cmath>
+#include <optional>
 
 namespace {
 
@@ -64,9 +66,41 @@ QComboBox* editable(const QString& tip, const QStringList& items, const char* ic
     return c;
 }
 
+// Échelles et décalage : tout se tape ; un nombre hors plage donne la borne la plus proche et l'alerte le dit, une fois
+// (PhotoCraft #17864)
+class LimitSpin final : public QDoubleSpinBox {
+public:
+    QValidator::State validate(QString& text, int& pos) const override
+    {
+        const auto state = QDoubleSpinBox::validate(text, pos);
+        return state == QValidator::Invalid && outside(text) ? QValidator::Intermediate : state;
+    }
+    void fixup(QString& text) const override
+    {
+        const auto typed = outside(text);
+        if (!typed) return QDoubleSpinBox::fixup(text);
+        text = textFromValue(std::clamp(*typed, minimum(), maximum())) + suffix();
+        const auto end = [this](double v) { return locale().toString(v, 'g', 6) + suffix(); };
+        auto* self = const_cast<LimitSpin*>(this);
+        QTimer::singleShot(0, self, [self, warning = TypeFields::rangeWarning(end(minimum()), end(maximum()))] {
+            TypeFields::SizeEntry{std::nullopt, warning}.warn(self);
+        });
+    }
+
+private:
+    std::optional<double> outside(QString text) const
+    {
+        text = text.trimmed();
+        if (const QString unit = suffix().trimmed(); !unit.isEmpty() && text.endsWith(unit)) text.chop(unit.size());
+        bool ok = false;
+        const double v = locale().toDouble(text.trimmed(), &ok);
+        return ok && std::isfinite(v) && (v < minimum() || v > maximum()) ? std::optional(v) : std::nullopt;
+    }
+};
+
 QDoubleSpinBox* spin(const QString& tip, double lo, double hi, const QString& suffix, const char* icon)
 {
-    auto* s = new QDoubleSpinBox;
+    auto* s = new LimitSpin;
     s->setRange(lo, hi);
     s->setDecimals(1);
     s->setSuffix(suffix);
@@ -123,7 +157,7 @@ CharacterPanel::CharacterPanel(ToolState* tools, QWidget* parent, bool propertie
     hscale_ = spin(tr("Mise à l'échelle horizontale"), 0, 1000, QStringLiteral(" %"), nullptr);
     vscale_->setObjectName(QStringLiteral("textVScale"));
     hscale_->setObjectName(QStringLiteral("textHScale"));
-    shift_ = spin(tr("Définir le décalage vertical de la ligne de base"), -1000, 1000, tools_->textUnits.suffix(), nullptr);
+    shift_ = spin(tr("Définir le décalage vertical de la ligne de base"), -1296, 1296, tools_->textUnits.suffix(), nullptr);
     shift_->setObjectName(QStringLiteral("characterShift"));
     color_ = new QToolButton;
     color_->setObjectName(QStringLiteral("characterColor"));
@@ -675,7 +709,7 @@ void CharacterPanel::refresh()
     units.choices(leading_, 1, 5000);
     shift_->setSuffix(units.suffix());
     shift_->setDecimals(units.kind == 0 ? 1 : 3);
-    shift_->setRange(-1000 * units.scale(), 1000 * units.scale());
+    shift_->setRange(-1296 * units.scale(), 1296 * units.scale());
     size_->setEditText(sizeText());
     leading_->setEditText(leadingText());
     kerning_->setEditText(kerningText());
@@ -716,8 +750,12 @@ void CharacterPanel::read()
         tools_->setTextSize(*size.points);
     }
     if (leading_->currentText() != leadingText()) {
-        const double lead = tools_->textUnits.readLength(leading_).value_or(0.);
-        t.leading = std::isfinite(lead) && lead > 0 ? static_cast<float>(std::min(lead, 5000.0)) : 0.f; // texte non numérique : (Auto)
+        // Texte non numérique : (Auto). Hors plage, la borne la plus proche et son alerte (PhotoCraft #17864)
+        const double low = tools_->textUnits.kind == 0 ? 0.01 : 0.1, high = 5000;
+        auto lead = tools_->textUnits.readLength(leading_);
+        if (lead) lead = tools_->textUnits.atEnd(*lead, low, high);
+        if (lead && (*lead < low || *lead > high) && size.warning.isEmpty()) size.warning = tools_->textUnits.outOfRange(*lead, low, high).warning;
+        t.leading = lead ? static_cast<float>(std::clamp(*lead, low, high)) : 0.f;
         tools_->chooseText(img::CharPatch::Leading);
     }
     if (kerning_->currentText() != kerningText()) {
@@ -728,7 +766,9 @@ void CharacterPanel::read()
         tools_->chooseText(img::CharPatch::Kern);
     }
     if (const double v = valueOf(tracking_); tracking_->currentText() != trackingText() && std::isfinite(v)) {
-        t.tracking = std::clamp(static_cast<int>(std::lround(v)), -1000, 10000);
+        t.tracking = static_cast<int>(std::lround(std::clamp(v, -1000., 10000.)));
+        if ((v < -1000 || v > 10000) && size.warning.isEmpty())
+            size.warning = TypeFields::rangeWarning(QStringLiteral("-1000"), QStringLiteral("10000"));
         tools_->chooseText(img::CharPatch::Tracking);
     }
     // Une échelle verticale de 0 % est ignorée, une horizontale gardée (le texte disparaît) ; entre 0 et 1 % : 1 % (PhotoCraft)

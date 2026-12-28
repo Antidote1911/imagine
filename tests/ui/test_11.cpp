@@ -4859,8 +4859,9 @@ private slots:
         QCOMPARE(c->editedText(), QStringLiteral("The cat "));
         QVERIFY(wave().isEmpty());
         c->textUndo();
-        QCOMPARE(c->textSelection(), std::pair(3, 6));
+        QCOMPARE(c->textSelection(), std::pair(3, 3)); // la fin de ce qui a changé (PhotoCraft #16374)
         QCOMPARE(c->editedText(), QStringLiteral("Teh cat "));
+        c->setTextSelection(3, 6);
         QVERIFY(!wave().isEmpty());
         const auto ignore = row(QStringLiteral("spelling.ignoreAll"));
         QVERIFY(ignore.run);
