@@ -82,6 +82,10 @@ public:
     Bridge(quint16 port, QString token);
     ~Bridge();
     Value call(const std::string& method, const Value& params); // Refusal
+    // Ce qu'il est advenu de la dernière demande quand call lève un refus : seul Uncertain laisse un doute sur son exécution
+    enum class Fate { Unsent, TokenRefused, Uncertain, Answered };
+    Fate fate() const { return fate_; }
+    int callMs = 55000; // l'attente d'une réponse
     static std::optional<quint16> address(const QString& text); // « port », 127.0.0.1:port ou localhost:port
 
 private:
@@ -92,6 +96,7 @@ private:
     QString token_;
     qint64 used_ = 0;
     int next_ = 1;
+    Fate fate_ = Fate::Unsent;
 };
 
 } // namespace remote

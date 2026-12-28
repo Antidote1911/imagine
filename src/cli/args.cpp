@@ -4,6 +4,7 @@
 
 #include <QCoreApplication>
 
+#include <algorithm>
 #include <cmath>
 
 namespace cli {
@@ -42,6 +43,12 @@ QString checkJson(const QString& v)
 {
     std::string why;
     return img::json::parse(v.toStdString(), &why) ? QString() : QString::fromStdString(why);
+}
+QString checkPort(const QString& v)
+{
+    bool ok = false;
+    const uint n = v.toUInt(&ok);
+    return ok && n >= 1 && n <= 65535 && v[0].isDigit() ? QString() : text(QT_TRANSLATE_NOOP("cli", "un port de 1 à 65535 est attendu"));
 }
 QString checkTiff(const QString& v) { return oneOf(v, {"none", "lzw", "zip"}, QT_TRANSLATE_NOOP("cli", "none, lzw ou zip est attendu")); }
 QString checkOnOff(const QString& v) { return oneOf(v, {"on", "off"}, QT_TRANSLATE_NOOP("cli", "on ou off est attendu")); }
@@ -180,8 +187,8 @@ const std::vector<Command>& commands()
          {{"compact", nullptr, QT_TRANSLATE_NOOP("cli", "Une seule ligne de JSON, sans mise en forme")},
           {"detail", nullptr, QT_TRANSLATE_NOOP("cli", "Donne aussi les passages de texte et de paragraphe, le lissage et tous les réglages des effets de calque")}}},
         {"run", QT_TRANSLATE_NOOP("cli", "Ouvre un fichier (ou crée un document), exécute des commandes dans l'ordre, enregistre le résultat"),
-         QT_TRANSLATE_NOOP("cli", "Écrit le résultat JSON de chaque commande. Donnez <FILE> ou --new, et au moins un --cmd ou --out. Un --out qui est un fichier source est refusé sans --in-place. Les réglages d'une commande se donnent par leur nom, comme {\"radius\": 2}, ou par la liste des champs de sa boîte de dialogue, comme les actions les gardent : « imagine-cli commands ID » les montre."),
-         {{"FILE", QT_TRANSLATE_NOOP("cli", "Le document à ouvrir"), false}},
+         QT_TRANSLATE_NOOP("cli", "Écrit le résultat JSON de chaque commande. Donnez <FILE> ou --new, et au moins un --cmd ou --out. Un --out qui est un fichier source est refusé sans --in-place. Les réglages d'une commande se donnent par leur nom, comme {\"radius\": 2}, ou par la liste des champs de sa boîte de dialogue, comme les actions les gardent : « imagine-cli commands ID » les montre. Avec --control, les commandes viennent d'un fichier JSONL et vont dans l'Imagine ouvert avec « imagine --control PORT » : une ligne par commande, {\"command\": ID, \"params\": {…}, \"saveAs\": nom}, où « $nom/champ » reprend un résultat gardé."),
+         {{"FILE", QT_TRANSLATE_NOOP("cli", "Le document à ouvrir ; avec --control, le fichier de commandes JSONL"), false}},
          withExport({
              {"new", "JSON", QT_TRANSLATE_NOOP("cli", "Part d'un nouveau document avec ces paramètres JSON au lieu d'ouvrir un fichier"), checkJson},
              {"cmd", "ID", QT_TRANSLATE_NOOP("cli", "Une commande à exécuter ; répétez l'option pour plusieurs, exécutées dans l'ordre"), nullptr, true},
@@ -189,6 +196,9 @@ const std::vector<Command>& commands()
              {"out", "FILE", QT_TRANSLATE_NOOP("cli", "Enregistre le résultat dans ce fichier")},
              {"in-place", nullptr, QT_TRANSLATE_NOOP("cli", "Permet à --out de remplacer un fichier source")},
              {"allow-loss", nullptr, QT_TRANSLATE_NOOP("cli", "Permet à --cmd file.saveAs un type qui ne garde pas tout le document. file.saveACopy et --out l'acceptent toujours, avec un avertissement")},
+             {"control", "PORT", QT_TRANSLATE_NOOP("cli", "Joue le fichier de commandes <FILE> dans l'Imagine qui écoute sur ce port de 127.0.0.1 ; demande son jeton"), checkPort},
+             {"control-token-file", "PATH", QT_TRANSLATE_NOOP("cli", "Le fichier du jeton, avec --control (sinon la variable IMAGINE_CONTROL_TOKEN_FILE, ou IMAGINE_CONTROL_TOKEN pour le jeton lui-même)")},
+             {"token-file", "PATH", QT_TRANSLATE_NOOP("cli", "Autre nom de --control-token-file")},
          })},
         {"batch", QT_TRANSLATE_NOOP("cli", "Applique une liste d'actions à toutes les images d'un dossier"),
          QT_TRANSLATE_NOOP("cli", "Le fichier d'actions est un ensemble du panneau Actions (.json), un fichier d'actions de Photoshop (.atn), un droplet, ou une liste d'étapes JSON : [id, réglages], {\"command\": id, \"params\": réglages} ou un identifiant seul ; les réglages sont ceux de run. --action choisit l'action d'un ensemble qui en a plusieurs ; ses étapes peuvent en jouer d'autres."),
@@ -327,7 +337,9 @@ int parse(const QStringList& line, Args& args, QString& out, QString& err)
     if (batch)
         for (const char* needed : {"actions", "in", "out"})
             if (!args.has(needed)) missing << QStringLiteral("--%1 <%2>").arg(QLatin1String(needed), QLatin1String(qstrcmp(needed, "actions") ? "DIR" : "FILE"));
-    if (run && args.steps.isEmpty() && !args.has("out")) missing << QStringLiteral("<--cmd <ID>|--out <FILE>>");
+    const bool script = run && args.has("control");
+    if (script && args.positionals.isEmpty()) missing << QStringLiteral("<FILE>");
+    if (run && !script && args.steps.isEmpty() && !args.has("out")) missing << QStringLiteral("<--cmd <ID>|--out <FILE>>");
     if (!missing.isEmpty()) return refuse(text(QT_TRANSLATE_NOOP("cli", "ces arguments requis manquent : %1")).arg(missing.join(QLatin1String(", "))));
     // Les réglages d'un PDF/X n'ont de sens qu'avec sa norme
     const QString standard = args.value("pdf-standard");
@@ -340,6 +352,18 @@ int parse(const QStringList& line, Args& args, QString& out, QString& err)
     const auto excludes = [&](const char* option, const char* shown) {
         return refuse(text(QT_TRANSLATE_NOOP("cli", "l'argument « %1 » ne peut pas être employé avec « %2 »")).arg(QLatin1String(option), QLatin1String(shown)));
     };
+    // Un fichier de commandes : tout se passe dans l'autre programme, aucune option d'ici n'y a d'effet
+    if (run && args.has("control-token-file") && args.has("token-file")) return excludes("--token-file <PATH>", "--control-token-file <PATH>");
+    if (script) {
+        for (const Option& o : c->options) {
+            const QString name = QLatin1String(o.name);
+            const bool given = args.values.contains(name) || std::ranges::any_of(args.steps, [&](const auto& s) { return s.first == name; });
+            if (given && name != QLatin1String("control") && !name.endsWith(QLatin1String("token-file"))) return excludes(qPrintable(QStringLiteral("--") + name), "--control <PORT>");
+        }
+        return -1;
+    }
+    for (const char* needs : {"control-token-file", "token-file"})
+        if (run && args.has(needs)) return refuse(text(QT_TRANSLATE_NOOP("cli", "--%1 demande --control")).arg(QLatin1String(needs)));
     if (run && args.has("new") && !args.positionals.isEmpty()) return excludes("--new <JSON>", "[FILE]");
     if (first == QLatin1String("commands") && !args.positionals.isEmpty()) {
         if (args.has("filter")) return excludes("--filter <TEXT>", "[ID|GROUP]...");

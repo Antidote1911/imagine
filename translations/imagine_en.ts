@@ -41428,8 +41428,8 @@ Data points must be set before measurements can be recorded.</translation>
         <translation>Open a file (or start a new document), run commands in order, save the result</translation>
     </message>
     <message>
-        <source>Écrit le résultat JSON de chaque commande. Donnez &lt;FILE&gt; ou --new, et au moins un --cmd ou --out. Un --out qui est un fichier source est refusé sans --in-place. Les réglages d&apos;une commande se donnent par leur nom, comme {&quot;radius&quot;: 2}, ou par la liste des champs de sa boîte de dialogue, comme les actions les gardent : « imagine-cli commands ID » les montre.</source>
-        <translation>Prints each command&apos;s JSON result. Give &lt;FILE&gt; or --new, and at least one --cmd or --out. An --out that is an input file is refused unless --in-place is given. A command&apos;s settings are given by name, as in {&quot;radius&quot;: 2}, or as the list of its dialog&apos;s fields, as actions store them: “imagine-cli commands ID” shows them.</translation>
+        <source>Écrit le résultat JSON de chaque commande. Donnez &lt;FILE&gt; ou --new, et au moins un --cmd ou --out. Un --out qui est un fichier source est refusé sans --in-place. Les réglages d&apos;une commande se donnent par leur nom, comme {&quot;radius&quot;: 2}, ou par la liste des champs de sa boîte de dialogue, comme les actions les gardent : « imagine-cli commands ID » les montre. Avec --control, les commandes viennent d&apos;un fichier JSONL et vont dans l&apos;Imagine ouvert avec « imagine --control PORT » : une ligne par commande, {&quot;command&quot;: ID, &quot;params&quot;: {…}, &quot;saveAs&quot;: nom}, où « $nom/champ » reprend un résultat gardé.</source>
+        <translation>Prints each command&apos;s JSON result. Give &lt;FILE&gt; or --new, and at least one --cmd or --out. An --out that is an input file is refused unless --in-place is given. A command&apos;s settings are given by name, as in {&quot;radius&quot;: 2}, or as the list of its dialog&apos;s fields, as actions store them: “imagine-cli commands ID” shows them. With --control, the commands come from a JSONL file and go to the Imagine opened with “imagine --control PORT”: one line per command, {&quot;command&quot;: ID, &quot;params&quot;: {…}, &quot;saveAs&quot;: name}, where “$name/field” inserts a saved result.</translation>
     </message>
     <message>
         <source>Le document à ouvrir</source>
@@ -42778,6 +42778,142 @@ Data points must be set before measurements can be recorded.</translation>
     <message>
         <source>le format « %1 » ne garde pas tout ce document : employez file.saveACopy, ou ajoutez --allow-loss</source>
         <translation>the “%1” format does not keep all of this document: use file.saveACopy, or add --allow-loss</translation>
+    </message>
+    <message>
+        <source>un port de 1 à 65535 est attendu</source>
+        <translation>a port from 1 to 65535 is expected</translation>
+    </message>
+    <message>
+        <source>Le document à ouvrir ; avec --control, le fichier de commandes JSONL</source>
+        <translation>The document to open; with --control, the JSONL command file</translation>
+    </message>
+    <message>
+        <source>Joue le fichier de commandes &lt;FILE&gt; dans l&apos;Imagine qui écoute sur ce port de 127.0.0.1 ; demande son jeton</source>
+        <translation>Run the command file &lt;FILE&gt; in the Imagine listening on this port of 127.0.0.1; needs its token</translation>
+    </message>
+    <message>
+        <source>Le fichier du jeton, avec --control (sinon la variable IMAGINE_CONTROL_TOKEN_FILE, ou IMAGINE_CONTROL_TOKEN pour le jeton lui-même)</source>
+        <translation>The token file, with --control (otherwise the IMAGINE_CONTROL_TOKEN_FILE variable, or IMAGINE_CONTROL_TOKEN for the token itself)</translation>
+    </message>
+    <message>
+        <source>Autre nom de --control-token-file</source>
+        <translation>Another name for --control-token-file</translation>
+    </message>
+    <message>
+        <source>--%1 demande --control</source>
+        <translation>--%1 needs --control</translation>
+    </message>
+    <message>
+        <source>ligne %1 du script : %2</source>
+        <translation>script line %1: %2</translation>
+    </message>
+    <message>
+        <source>les paramètres ont plus de %1 niveaux</source>
+        <translation>params exceed nesting limit %1</translation>
+    </message>
+    <message>
+        <source>une référence s&apos;écrit $nom ou $nom/champ ; $$ donne un dollar</source>
+        <translation>a reference is written $name or $name/field; $$ gives a dollar</translation>
+    </message>
+    <message>
+        <source>dans un champ de référence, ~ s&apos;écrit ~0 et / s&apos;écrit ~1</source>
+        <translation>in the field of a reference, ~ is written ~0 and / is written ~1</translation>
+    </message>
+    <message>
+        <source>aucune ligne précédente ne garde %1</source>
+        <translation>no earlier line saves %1</translation>
+    </message>
+    <message>
+        <source>le résultat gardé dans %1 n&apos;a pas ce champ</source>
+        <translation>the result saved in %1 has no such field</translation>
+    </message>
+    <message>
+        <source>les valeurs mises dans cette commande dépassent 8 Mio</source>
+        <translation>the values put into this command exceed 8 MiB</translation>
+    </message>
+    <message>
+        <source>le fichier de commandes dépasse 8 Mio</source>
+        <translation>the command file exceeds 8 MiB</translation>
+    </message>
+    <message>
+        <source>le fichier de commandes n&apos;est pas en UTF-8</source>
+        <translation>the command file is not UTF-8</translation>
+    </message>
+    <message>
+        <source>un fichier de commandes a au plus %1 lignes</source>
+        <translation>a command file has at most %1 lines</translation>
+    </message>
+    <message>
+        <source>la ligne dépasse 256 Kio</source>
+        <translation>the line exceeds 256 KiB</translation>
+    </message>
+    <message>
+        <source>la ligne est vide</source>
+        <translation>the line is blank</translation>
+    </message>
+    <message>
+        <source>JSON illisible : %1</source>
+        <translation>invalid JSON: %1</translation>
+    </message>
+    <message>
+        <source>une ligne est un objet avec « command », « params » et « saveAs » seulement</source>
+        <translation>a line is an object with only “command”, “params” and “saveAs”</translation>
+    </message>
+    <message>
+        <source>« command » est l&apos;identifiant d&apos;une commande</source>
+        <translation>“command” must be a command ID</translation>
+    </message>
+    <message>
+        <source>« params » est un objet</source>
+        <translation>“params” must be an object</translation>
+    </message>
+    <message>
+        <source>« saveAs » est un nom de 1 à 64 lettres sans accent, chiffres ou « _ »</source>
+        <translation>“saveAs” must be a name of 1–64 ASCII letters, digits or underscores</translation>
+    </message>
+    <message>
+        <source>%1 est déjà gardé par une ligne précédente</source>
+        <translation>%1 is already saved by an earlier line</translation>
+    </message>
+    <message>
+        <source>un script garde au plus %1 résultats</source>
+        <translation>a script saves at most %1 results</translation>
+    </message>
+    <message>
+        <source>le fichier de commandes est vide</source>
+        <translation>the command file is empty</translation>
+    </message>
+    <message>
+        <source>la variable IMAGINE_CONTROL_TOKEN et un fichier de jeton ne vont pas ensemble</source>
+        <translation>the IMAGINE_CONTROL_TOKEN variable and a token file cannot be used together</translation>
+    </message>
+    <message>
+        <source>donnez --control-token-file, ou la variable IMAGINE_CONTROL_TOKEN</source>
+        <translation>give --control-token-file, or the IMAGINE_CONTROL_TOKEN variable</translation>
+    </message>
+    <message>
+        <source>le fichier de commandes ne s&apos;ouvre pas : %1</source>
+        <translation>cannot open the command file: %1</translation>
+    </message>
+    <message>
+        <source>Aucune commande n&apos;a été envoyée.</source>
+        <translation>No command was sent.</translation>
+    </message>
+    <message>
+        <source>Cette commande n&apos;a pas été envoyée.</source>
+        <translation>This command was not sent.</translation>
+    </message>
+    <message>
+        <source>La commande a peut-être été exécutée : regardez l&apos;état du document avant de relancer le script.</source>
+        <translation>The command may have completed: inspect the document before running the script again.</translation>
+    </message>
+    <message>
+        <source>Imagine a refusé la commande (%1). Elle a peut-être fait une partie de son travail : regardez l&apos;état du document avant de relancer le script.</source>
+        <translation>Imagine refused the command (%1). It may have applied part of its work: inspect the document before running the script again.</translation>
+    </message>
+    <message>
+        <source>les résultats gardés dépassent 8 Mio ; la commande de cette ligne est faite, et son résultat est écrit ci-dessus</source>
+        <translation>the saved results exceed 8 MiB; the command on this line completed, and its result is printed above</translation>
     </message>
 </context>
 <context>
