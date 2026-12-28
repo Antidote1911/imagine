@@ -1783,6 +1783,15 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - **Grayscale** uses the dither option of **Color Settings** for the tones an 8-bit RGB document loses.
 - While text is being typed, the **Image** menu only keeps **Canvas Size**.
 - The frame commands of **video layers** are greyed while they have nothing to do.
+- **Free Transform**: the moved box and its scale handles snap to guides, the grid, layers and the document edges; hold Ctrl to prevent it. Right-click W or H to choose their unit; X and Y follow the ruler unit.
+- **Skew**: a corner slides along a single edge; with Alt, the opposite corner moves the other way.
+- **Guides**: the dialogs use the ruler unit. New Guide Layout can apply to the selected artboards.
+- **Fixed Size marquees**: type a length with its unit, such as "2 cm".
+- **Space while drawing**: moves the whole box, which snaps by its edges and centre.
+- **Navigation**: Page Up and Page Down scroll by one screen (Ctrl: sideways; Shift: 10 points); Home and End go to the corners of the image. Shift with the wheel, when it zooms, goes to the next zoom stop; Ctrl+Shift with the wheel scrolls one page sideways.
+- **Paths**: drag a row onto a button at the bottom of the panel to load the path as a selection, copy it or delete it.
+- **Type**: clicking a row in the Layers panel commits the text being typed.
+- **Saving**: changing only the selection no longer marks the document as modified.
 - In the **Character** panel, an out-of-range value is replaced by the closest one.
 - Type: Horizontal and Vertical Type and the two Type Mask tools (`T`): a click starts point text, a drag a paragraph box; font, style, size, anti-aliasing, alignment and colour in the options bar and in the floating Contextual Task Bar under the text being typed (font, size, colour, alignment, Warp Text; drag it by its grip, pin or reset its position, Window › Contextual Task Bar); Ctrl+Enter or Esc commits, Ctrl+. cancels; text layers stay editable through resizing and transforms; Type menu: anti-aliasing, orientation, Create Work Path, Convert to Shape, point/paragraph conversion, Rasterize Type Layer
 - While editing text, Alt+Backspace and Alt+Delete delete a word. Ctrl+Shift+L, C, R, J or F aligns the whole text left,

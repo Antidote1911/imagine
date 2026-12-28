@@ -2296,6 +2296,11 @@ est terminée. Les écarts qui restent sont en section 7.
       #29472, #29291, #25706, #14588, #31998. Patchwork garde les mesures d'Imagine (#28851) ; Appliquer le masque vectoriel n'est dans aucun
       menu de PhotoCraft (#31380)
 - [ ] Reste de PhotoCraft : SVG aux dégradés répétés (#31738), RAW vers le CMJN (#17772), calque de motif listé pendant sa boîte (#25825), Vibrance : menu et réinitialisation en deux temps (#19661, #28971)
+- [x] Objets, repères et tracés : magnétisme de la transformation manuelle, inclinaison par un coin (PhotoCraft #27062, #3437, #10085), unités des
+      repères, de L et H et des sélections en Taille fixe (#7910), disposition de repères par plan de travail, document intact après une sélection
+      (#6865), lignes du panneau Tracés glissées sur ses boutons (#6552, #6553), texte validé par un clic au panneau Calques (#5584), touches de
+      page (#8057), Maj et la molette (#3695, #16778), barre d'espace pendant un tracé (#5748)
+- [ ] Alignement des outils vectoriels et des transformations sur la grille de pixels (#5751)
 - [x] Pointeur de la Sélection de tranche, flèche et couteau (#26587), boîte Diffusion rouverte où on l'a laissée (#29478). Déjà
       conforme : #19398 (tous les calques collés sont sélectionnés). Série 401, essai `sliceSelectPointerAndDiffusePlace`.
 - [x] Menu du panneau Calques réduit au sous-menu Groupe d'onglets pendant un recadrage (#17661) ; barre des tâches sous la boîte de

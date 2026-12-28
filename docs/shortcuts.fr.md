@@ -42,6 +42,8 @@ parcourt alors dans l’ordre de la barre d’outils. Le délai se règle dans *
 | Entrée (Pinceau) | champ Opacité |
 | Maj + clic à côté de l'image (Pot de peinture) | couleur de la zone de travail |
 | Alt + Maj tenues (Tampon) | montrer l'incrustation de la source |
+| Page haut, Page bas | défiler d'un écran (Ctrl : de côté ; Maj : 10 points) |
+| Origine, Fin | aller au coin haut gauche, bas droit de l'image |
 | Maj + clic droit | modes de l'outil de peinture |
 | Alt + clic sur une case de la barre d'outils | outil suivant du groupe |
 | Ctrl + Alt + Maj + N | nouveau calque sans boîte |

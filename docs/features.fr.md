@@ -1934,6 +1934,15 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - **Niveaux de gris** utilise la simulation des **Couleurs** pour les tons perdus d'un document RVB 8 bits.
 - Pendant la saisie d'un texte, le menu **Image** ne garde que **Taille de la zone de travail**.
 - Les commandes d'images des **calques vidéo** sont grisées tant qu'elles n'ont rien à faire.
+- **Transformation manuelle** : la boîte déplacée et ses poignées d'échelle s'aimantent aux repères, à la grille, aux calques et aux bords du document ; maintenez Ctrl pour l'empêcher. Un clic droit sur L ou H choisit leur unité ; X et Y suivent celle des règles.
+- **Inclinaison** : un coin glisse le long d'un seul bord ; avec Alt, le coin opposé part en sens inverse.
+- **Repères** : les boîtes de dialogue s'affichent dans l'unité des règles. Nouvelle disposition de repères peut s'appliquer aux plans de travail sélectionnés.
+- **Sélections en Taille fixe** : tapez une longueur avec son unité, comme « 2 cm ».
+- **Barre d'espace pendant un tracé** : déplace tout le cadre, qui s'aimante par ses bords et son centre.
+- **Navigation** : Page haut et Page bas défilent d'un écran (Ctrl : de côté ; Maj : 10 points) ; Origine et Fin vont aux coins de l'image. Maj + molette, quand elle zoome, passe au palier suivant ; Ctrl + Maj + molette défile d'une page de côté.
+- **Tracés** : glissez une ligne sur un bouton du bas du panneau pour récupérer le tracé comme sélection, le copier ou le supprimer.
+- **Texte** : un clic sur une ligne du panneau Calques valide la saisie.
+- **Enregistrement** : changer seulement la sélection ne marque plus le document comme modifié.
 - Dans le panneau **Caractère**, une valeur hors plage est remplacée par la plus proche.
 - Texte : outils Texte horizontal et vertical et les deux Masques de texte (`T`) : un clic pose un texte de point, un glisser un cadre de paragraphe ; police, style, taille, lissage, alignement et couleur dans la barre d'options et dans la barre des tâches contextuelle qui flotte sous le texte saisi (police, corps, couleur, alignement, texte déformé ; déplacée par sa poignée, position épinglée ou réinitialisée, Fenêtre › Barre des tâches contextuelle) ; Ctrl + Entrée ou Échap valide, Ctrl + . annule ; les calques de texte restent modifiables après une taille d'image ou une transformation ; menu Texte : lissage, orientation, Créer un tracé de travail, Convertir en forme, conversion point/paragraphe, Pixelliser le calque de texte
 - Pendant la saisie d'un texte, Alt+Retour arrière et Alt+Suppr effacent un mot. Ctrl+Maj+L, C, R, J ou F aligne tout le
