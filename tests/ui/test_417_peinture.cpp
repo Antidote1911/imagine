@@ -77,6 +77,37 @@ private slots:
         img::readMaskRow(s->doc().channels[0].plane, 5, 5, 1, &dose);
         QCOMPARE(qRound(dose * 255), 127);
     }
+
+    // Doigt sous 100 % : le transport mesuré ne vaut que pour une pointe ronde simple et toutes les couches (PhotoCraft #12956)
+    void smudgeDecayOnlyWhereMeasured()
+    {
+        const auto smear = [](const std::function<void(img::BrushSettings&, img::RetouchSettings&)>& change) {
+            img::Document doc(120, 60);
+            doc.addLayer("Image");
+            doc.layer(0).pixels.fillRect({0, 0, 50, 60}, {220, 40, 20, 255});
+            doc.layer(0).pixels.fillRect({50, 0, 70, 60}, {20, 60, 210, 255});
+            img::BrushSettings b;
+            b.size = 20;
+            b.pressureSize = false;
+            img::RetouchSettings r{.kind = img::RetouchKind::Smudge, .strength = 0.6f};
+            change(b, r);
+            img::RetouchStroke s(doc.layer(0), b, r, {0, 0, 120, 60});
+            s.begin(40, 30, 1);
+            s.lineTo(90, 30, 1);
+            std::vector<img::Rgba8> out;
+            for (int x = 0; x < 120; ++x) out.push_back(doc.layer(0).pixels.pixel(x, 30));
+            return out;
+        };
+        const auto plain = smear([](auto&, auto&) {});
+        QVERIFY(plain == smear([](auto&, auto&) {}));
+        QVERIFY(plain != smear([](auto&, auto& r) { r.someChannels = true; }));
+        const auto old = smear([](auto&, auto& r) { r.someChannels = true; });
+        QVERIFY(old == smear([](auto& b, auto&) { b.wetEdges = true; }));
+        QVERIFY(old == smear([](auto& b, auto&) { b.buildUp = true; }));
+        QVERIFY(plain != smear([](auto& b, auto&) { b.noise = true; }));
+        QVERIFY(plain != smear([](auto& b, auto&) { b.aliased = true; }));
+        QVERIFY(plain != smear([](auto& b, auto&) { b.pressureOpacity = true; }));
+    }
 };
 
 static const UiTestsIn<UiTest417Peinture> registered;

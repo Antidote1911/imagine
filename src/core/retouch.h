@@ -54,7 +54,7 @@ struct RetouchSettings {
     bool altSwap = false; // Densité prise à l'autre outil par Alt : ses courbes sont plus fortes sans « Protéger les tons »
     bool singleChannel = false;
     ToneTarget toneTarget = ToneTarget::Pixels;
-    bool someChannels = false; // une partie des couches de couleur seulement : Densité − y suit la luminance (PhotoCraft #12680)
+    bool someChannels = false; // une partie des couches de couleur seulement : Densité − y suit la luminance (PhotoCraft #12680), le Doigt y garde l'ancien étalement
     bool ink = false; // Densité − et + sur un ton direct ou une encre Multicouche, qui gardent l'encre : elles agissent sur son ton (PhotoCraft #33245)
     // Remplacement de couleur : mode (Teinte, Saturation, Couleur, Luminosité) dans mode, couleur de premier
     // plan dans finger ; les pixels proches de l'échantillon (d'avant le trait) prennent la couleur

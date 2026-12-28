@@ -851,8 +851,12 @@ Rect RetouchStroke::stamp(const BrushStroke::Dab& tipDab, float pressure, bool t
     });
     if (!covered) return {};
     if (exact_) return dabExact(box, cov, mods, {cx, cy, pressure, firstDab, timed, repeat});
-    if (s_.kind == RetouchKind::Smudge && !seen_ && !dynamics_ && !texture_ && !bitmap && !s_.singleChannel && s_.mode == BlendMode::Normal && s_.strength > 0 &&
-        s_.strength < 1 && !b_.pressureSize && b_.roundness >= 1 && b_.angle == 0 && !onePixelTip(b_)) {
+    // Seulement ce que PhotoCraft a mesuré (smudge_decay_bounds) : les autres cas gardent l'ancien étalement
+    const bool plainTip = !dynamics_ && !texture_ && !bitmap && !b_.pressureSize && !b_.pressureOpacity && b_.roundness >= 1 && b_.angle == 0 && !b_.square &&
+                          !b_.aliased && b_.opacity >= 1 && b_.flow >= 1 && !b_.noise && !b_.wetEdges && !b_.buildUp && !b_.transfer.enabled &&
+                          !b_.colorDynamics.enabled && !b_.dualBrush.enabled && !b_.pose.enabled && !onePixelTip(b_);
+    if (s_.kind == RetouchKind::Smudge && !seen_ && plainTip && !s_.singleChannel && !s_.someChannels && s_.mode == BlendMode::Normal && s_.strength > 0 &&
+        s_.strength < 1) {
         if (!selection_.empty()) rows([&](int y) { // la pointe seule : la sélection dose à sa place chaque pixel touché
             for (int x = 0; x < bw; ++x) cov[static_cast<size_t>(y) * bw + x] = tipAt(box.x + x, box.y + y);
         });
