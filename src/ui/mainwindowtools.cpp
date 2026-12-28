@@ -24,6 +24,7 @@
 #include "gradienttaskbar.h"
 #include "icons.h"
 #include "layerstyledialog.h"
+#include "newbrushdialog.h"
 #include "opentype.h"
 #include "optionsbar.h"
 #include "paragraphpanel.h"
@@ -1365,8 +1366,9 @@ void MainWindow::defineBrushPreset()
     if (name0.isEmpty() && name == BrushLibrary::instance().nextName()) BrushLibrary::instance().countSampled();
     preset.name = preset.brush.tipName = name.toStdString();
     // La nouvelle forme devient celle de l'outil s'il prend une pointe échantillonnée, sinon du Pinceau, avec sa taille ;
-    // la Gomme en mode Pavé passe en mode Pinceau (règles de PhotoCraft, #18237)
-    if (!tools_.takesSampledTip()) setTool(Tool::Brush);
+    // la Gomme en mode Pavé passe en mode Pinceau. Un outil prédéfini choisi garde son outil (règles de PhotoCraft, #18237)
+    if (!tools_.takesSampledTip() && (tools_.toolPreset.isEmpty() || !tools_.hasBrush()))
+        if (const auto tool = toolForBrush(false)) setTool(*tool);
     if (tools_.tool == Tool::Eraser && tools_.eraserMode == EraserMode::Block) tools_.eraserMode = EraserMode::Brush;
     int rank = 0;
     while (BrushLibrary::instance().indexOf(preset.name, rank) >= 0) ++rank;
@@ -1401,6 +1403,16 @@ void MainWindow::chooseToolPreset(int index)
     if (!missing.isEmpty()) statusBar()->showMessage(missing, 8000);
 }
 
+// Le dernier outil de peinture employé (PhotoCraft #28240), sinon le Pinceau ; aucun si la barre d'outils ne montre ni l'un
+// ni l'autre : l'outil reste, la forme est choisie quand même (PhotoCraft #17653, #18237)
+std::optional<Tool> MainWindow::toolForBrush(bool last) const
+{
+    const auto& groups = toolBox_->toolbarLayout().groups;
+    const auto shown = [&](Tool tool) { return std::ranges::any_of(groups, [tool](const std::vector<Tool>& g) { return std::ranges::find(g, tool) != g.end(); }); };
+    if (last && shown(lastPaintTool_)) return lastPaintTool_;
+    return shown(Tool::Brush) ? std::optional(Tool::Brush) : std::nullopt;
+}
+
 void MainWindow::createToolPreset()
 {
     if (ToolPresetLibrary::instance().presets().size() >= ToolPresetLibrary::MaxPresets) {
@@ -1408,6 +1420,27 @@ void MainWindow::createToolPreset()
         return;
     }
     const Tool tool = tools_.tool;
+    // Le Pinceau : une forme prédéfinie conviendrait peut-être mieux (PhotoCraft #17816, #19842)
+    const QString skipKey = QStringLiteral("toolPresets/skipBrushQuestion");
+    if (tool == Tool::Brush && toolPresetName_.isNull() && !QSettings().value(skipKey).toBool()) {
+        QMessageBox box(QMessageBox::Question, tr("Nouvel outil prédéfini"), tr("Créer plutôt une forme prédéfinie ?"),
+                        QMessageBox::Yes | QMessageBox::No | QMessageBox::Cancel, this);
+        box.setInformativeText(tr("Une forme prédéfinie garde la pointe et ses paramètres ; elle est rangée dans le panneau Formes.") + QStringLiteral("\n\n") +
+                               tr("Un outil prédéfini garde l'outil et ses options."));
+        auto* skip = new QCheckBox(tr("Ne plus afficher"));
+        box.setCheckBox(skip);
+        box.setDefaultButton(QMessageBox::Yes);
+        const int answer = box.exec();
+        if (answer == QMessageBox::Yes) {
+            if (NewBrushDialog::ask(tools_, this)) {
+                optionsBar_->refresh();
+                brushChanged();
+            }
+            return;
+        }
+        if (answer != QMessageBox::No) return;
+        if (skip->isChecked()) QSettings().setValue(skipKey, true);
+    }
     ToolPreset preset{ToolPresetLibrary::instance().nextName(tools_, tool), tool, captureToolOptions(tools_, tool), std::nullopt};
     bool withColor = false;
     if (!toolPresetName_.isNull()) { // tests : sans boîte

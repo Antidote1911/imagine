@@ -11607,6 +11607,18 @@ Fill: %3%</translation>
 <context>
     <name>MainWindow</name>
     <message>
+        <source>Créer plutôt une forme prédéfinie ?</source>
+        <translation>Make a brush preset instead?</translation>
+    </message>
+    <message>
+        <source>Une forme prédéfinie garde la pointe et ses paramètres ; elle est rangée dans le panneau Formes.</source>
+        <translation>A brush preset keeps the brush tip and its settings and is listed in the Brushes panel.</translation>
+    </message>
+    <message>
+        <source>Un outil prédéfini garde l&apos;outil et ses options.</source>
+        <translation>A tool preset keeps the tool together with its options.</translation>
+    </message>
+    <message>
         <source>calque</source>
         <translation>layer</translation>
     </message>

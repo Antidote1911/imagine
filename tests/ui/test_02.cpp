@@ -2177,6 +2177,8 @@ private slots:
             w.createToolPreset();
             QVERIFY(shown);
         };
+        QSettings().setValue(QStringLiteral("toolPresets/skipBrushQuestion"), true); // sans la question du Pinceau (PhotoCraft #19842)
+        const auto asked = qScopeGuard([] { QSettings().remove(QStringLiteral("toolPresets/skipBrushQuestion")); });
         open(Tool::Brush, true, false, true);
         QVERIFY(!lib.presets().front().color);
         open(Tool::Brush, false, true, false);

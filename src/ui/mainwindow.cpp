@@ -1408,10 +1408,7 @@ void MainWindow::createDocks()
     connect(brushSettingsPanel_, &BrushSettingsPanel::brushesRequested, this, [this] { showPanel(QStringLiteral("brushes")); });
     brushesPanel_ = new BrushesPanel(&tools_);
     connect(brushesPanel_, &BrushesPanel::brushToolNeeded, this, [this] {
-        // Le dernier outil de peinture employé (PhotoCraft #28240) ; le Pinceau si la barre d'outils ne le montre pas
-        const auto& groups = toolBox_->toolbarLayout().groups;
-        const bool shown = std::any_of(groups.begin(), groups.end(), [this](const std::vector<Tool>& g) { return std::ranges::find(g, lastPaintTool_) != g.end(); });
-        setTool(shown ? lastPaintTool_ : Tool::Brush);
+        if (const auto tool = toolForBrush(true)) setTool(*tool);
     });
     connect(brushesPanel_, &BrushesPanel::foregroundChanged, this, &MainWindow::colorsChanged);
     connect(brushesPanel_, &BrushesPanel::changed, this, [this] {
