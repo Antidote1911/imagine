@@ -688,7 +688,7 @@ QToolButton* OptionsBar::symmetryButton()
                  {tr("Deux axes"), static_cast<int>(img::SymmetryMode::Dual)},      {tr("Diagonale"), static_cast<int>(img::SymmetryMode::Diagonal)},
                  {tr("Ondulation"), -2},                                              {tr("Cercle"), -2},
                  {tr("Spirale"), -2},                                                 {tr("Lignes parallèles"), -2},
-                 {tr("Radial"), static_cast<int>(img::SymmetryMode::Radial)},      {tr("Mandala"), static_cast<int>(img::SymmetryMode::Mandala)}};
+                 {tr("Radial…"), static_cast<int>(img::SymmetryMode::Radial)},      {tr("Mandala…"), static_cast<int>(img::SymmetryMode::Mandala)}};
     for (const auto& item : items) {
         QAction* a = menu->addAction(item.text);
         a->setEnabled(item.mode >= 0);

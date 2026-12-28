@@ -42,6 +42,7 @@
 #include "toolpresets.h"
 #include "typetaskbar.h"
 
+#include <QAbstractButton>
 #include <QAction>
 #include <QActionGroup>
 #include <QApplication>
@@ -57,7 +58,6 @@
 #include <QFileInfo>
 #include <QFormLayout>
 #include <QImage>
-#include <QInputDialog>
 #include <QKeyEvent>
 #include <QKeySequence>
 #include <QLabel>
@@ -75,6 +75,7 @@
 #include <QSignalBlocker>
 #include <QSize>
 #include <QSizeF>
+#include <QSpinBox>
 #include <QStandardPaths>
 #include <QStatusBar>
 #include <QString>
@@ -1080,6 +1081,33 @@ void MainWindow::transformSymmetry()
     if (!c->beginSymmetryTransform()) QMessageBox::information(this, tr("Imagine"), tr("Impossible de transformer la symétrie : le calque de son tracé est verrouillé."));
 }
 
+// Nombre de segments d'une symétrie radiale ou mandala : toujours celui du départ, et un nombre hors de la plage prend le plus
+// proche avec son alerte, la boîte restant ouverte (PhotoCraft #17375)
+static std::optional<int> askSegments(QWidget* parent, const QString& title, int start, int low, int high)
+{
+    QDialog dlg(parent);
+    dlg.setObjectName(QStringLiteral("symmetrySegments"));
+    dlg.setWindowTitle(title);
+    auto* form = new QFormLayout(&dlg);
+    QSpinBox* count = newBrushNumber();
+    count->setObjectName(QStringLiteral("segments"));
+    count->setRange(low, high);
+    count->setValue(start);
+    form->addRow(QCoreApplication::translate("MainWindow", "Nombre de segments :"), count);
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    for (QAbstractButton* button : buttons->buttons()) button->setFocusPolicy(Qt::TabFocus); // le champ se valide ici, pas en perdant le clavier
+    form->addRow(buttons);
+    QObject::connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+    QObject::connect(buttons, &QDialogButtonBox::accepted, &dlg, [&dlg, count] {
+        if (!count->hasAcceptableInput()) return count->clearFocus();
+        count->interpretText();
+        dlg.accept();
+    });
+    count->setFocus();
+    count->selectAll();
+    return dlg.exec() == QDialog::Accepted ? std::optional(count->value()) : std::nullopt;
+}
+
 void MainWindow::chooseSymmetry(int mode, int axes, bool place)
 {
     CanvasWidget* c = currentCanvas();
@@ -1093,17 +1121,13 @@ void MainWindow::chooseSymmetry(int mode, int axes, bool place)
     const auto m = static_cast<img::SymmetryMode>(mode);
     img::Symmetry chosen = img::Symmetry::forDocument(m, s->doc().width(), s->doc().height());
     if (const auto range = img::Symmetry::axesRange(m); range[1] > range[0]) {
-        // Le même type choisi à nouveau propose le nombre de segments en vigueur (PhotoCraft)
-        if (const auto now = s->symmetry(); now && now->mode == m) chosen.axes = now->axes;
         if (axes < 0) {
-            // Nombre de segments, comme la boîte de Photoshop
-            bool ok = false;
-            axes = QInputDialog::getInt(this, m == img::SymmetryMode::Radial ? tr("Symétrie radiale") : tr("Symétrie mandala"), tr("Nombre de segments :"),
-                                        chosen.axes, range[0], range[1], 1, &ok);
-            if (!ok) {
+            const auto count = askSegments(this, m == img::SymmetryMode::Radial ? tr("Symétrie radiale") : tr("Symétrie mandala"), chosen.axes, range[0], range[1]);
+            if (!count) {
                 optionsBar_->refresh();
                 return;
             }
+            axes = *count;
         }
         chosen.axes = std::clamp(axes, range[0], range[1]);
     }
