@@ -440,6 +440,7 @@ private:
     void greyByMode();
     void greyHiddenLayer();
     void updateTabTitle(CanvasWidget* canvas);
+    QString tabTitle(CanvasWidget* canvas, bool printed) const;
     void updateStatus();
     void placeStatusBars(); // une barre d'état dans chaque cadre d'une mosaïque (PhotoCraft #28304)
     void setZoomText(CanvasWidget* canvas, const QString& typed);

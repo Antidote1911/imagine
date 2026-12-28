@@ -192,7 +192,15 @@ QImage deviceImage(const img::PaperImage& image)
     return out;
 }
 
-QString labelOf(Session* s) { return s->title(); }
+// Le titre de l'onglet que la fenêtre donne avant d'imprimer ; sans vue, le même sans son zoom (PhotoCraft #14142)
+QString labelOf(Session* s)
+{
+    if (const QString title = s->property("printTitle").toString(); !title.isEmpty()) return title;
+    const img::Layer* layer = s->doc().activeLayer();
+    const QString mode = colorui::modeAndDepth(s->doc().color);
+    return QStringLiteral("%1 (%2)").arg(s->title(), layer && !layer->background ? QString::fromStdString(layer->name) + QStringLiteral(", ") + mode : mode) +
+           (s->isModified() ? QStringLiteral(" *") : QString());
+}
 QString descriptionOf(Session* s) { return QString::fromStdString(s->doc().info.description); }
 
 } // namespace

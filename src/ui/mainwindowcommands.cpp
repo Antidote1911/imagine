@@ -883,13 +883,21 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
              if (Session* s = idleSession()) runFileInfo(this, s);
          }}},
         {QStringLiteral("file.print"), {[this] {
-             if (Session* s = idleSession(); s && runPrint(this, s)) {
+             Session* s = idleSession();
+             if (!s) return;
+             s->setProperty("printTitle", tabTitle(currentCanvas(), true));
+             const auto done = qScopeGuard([s] { s->setProperty("printTitle", {}); });
+             if (runPrint(this, s)) {
                  statusBar()->showMessage(tr("Imprimé."), 6000);
                  fireScriptEvent(QStringLiteral("print"));
              }
          }}},
         {QStringLiteral("file.printOneCopy"), {[this] {
-             if (Session* s = idleSession(); s && printOneCopy(this, s)) {
+             Session* s = idleSession();
+             if (!s) return;
+             s->setProperty("printTitle", tabTitle(currentCanvas(), true));
+             const auto done = qScopeGuard([s] { s->setProperty("printTitle", {}); });
+             if (printOneCopy(this, s)) {
                  const QString inks = lastPrintInkNote(s);
                  statusBar()->showMessage(inks.isEmpty() ? tr("Imprimé.") : tr("Imprimé.") + QLatin1Char(' ') + QString(inks).replace(QLatin1Char('\n'), QLatin1Char(' ')), 6000);
                  fireScriptEvent(QStringLiteral("print"));

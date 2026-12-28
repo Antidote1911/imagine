@@ -1791,10 +1791,9 @@ static QString proofName(const img::ViewColor& view)
 }
 
 // Onglet comme dans Photoshop : « photo.jpg @ 33,3 % (Calque 1, RVB/8) * »
-void MainWindow::updateTabTitle(CanvasWidget* canvas)
+// printed : l'étiquette d'une impression, sans l'épreuve ni l'étirement de la vue (PhotoCraft #14142, #27921)
+QString MainWindow::tabTitle(CanvasWidget* canvas, bool printed) const
 {
-    const int i = area_->indexOf(canvas);
-    if (i < 0) return;
     Session* s = canvas->session();
     const img::Layer* layer = s->doc().activeLayer();
     QString zoom = QLocale().toString(canvas->zoom() * 100, 'f', 1);
@@ -1829,20 +1828,25 @@ void MainWindow::updateTabTitle(CanvasWidget* canvas)
     target = target.isEmpty() ? colorui::modeAndDepth(shown) : QStringLiteral("%1/%2").arg(target).arg(bits) + dots;
     if (!mask && color.format.mode == img::ColorMode::Rgb && color.format.sample != img::SampleType::F32 && img::differsFromWorking(color)) target += QLatin1Char('*');
     // Couleurs d'épreuve : son nom suit le mode et la profondeur de l'image entière (PhotoCraft)
-    if (canvas->proofColors() && !mask && !s->editingFilterMask() && s->alphaTarget() < 0 && s->allColorsTargeted()) target += QLatin1Char('/') + proofName(canvas->viewColor());
+    if (!printed && canvas->proofColors() && !mask && !s->editingFilterMask() && s->alphaTarget() < 0 && s->allColorsTargeted()) target += QLatin1Char('/') + proofName(canvas->viewColor());
     // L'arrière-plan n'est nommé que parmi d'autres calques, l'image entière pour cible (PhotoCraft #27816)
     const bool unnamed = layer && layer->background && !mask && !s->editingFilterMask() && (s->doc().layerCount() == 1 || !s->allColorsTargeted());
     // Seule la vue étirée porte la mention, jamais le nom du document imprimé (PhotoCraft #27921).
     QString modified;
-    if (canvas->viewStretch() != 1.) modified = QLatin1Char(' ') + tr("[mis à l'échelle]");
+    if (!printed && canvas->viewStretch() != 1.) modified = QLatin1Char(' ') + tr("[mis à l'échelle]");
     if (s->isModified()) modified += QStringLiteral(" *");
     // Toutes les encres d'un document Multicouche : la première, suivie de points (PhotoCraft #28473)
     if (const int k = s->alphaTarget(); k >= 0)
-        area_->setTitle(canvas, tr("%1 @ %2 % (%3/%4)%5").arg(viewTitle(canvas), zoom, QString::fromStdString(s->doc().channels[static_cast<size_t>(k)].name),
-                                                             QString::number(bits) + (s->allInks() ? QStringLiteral("…") : QString()), modified));
-    else
-        area_->setTitle(canvas, !crop && (several || unnamed) ? tr("%1 @ %2 % (%3)%4").arg(viewTitle(canvas), zoom, target, modified)
-                                        : tr("%1 @ %2 % (%3, %4)%5").arg(viewTitle(canvas), zoom, crop ? tr("Aperçu du recadrage") : layer ? QString::fromStdString(layer->name) : QString(), target, modified));
+        return tr("%1 @ %2 % (%3/%4)%5").arg(viewTitle(canvas), zoom, QString::fromStdString(s->doc().channels[static_cast<size_t>(k)].name),
+                                                             QString::number(bits) + (s->allInks() ? QStringLiteral("…") : QString()), modified);
+    return !crop && (several || unnamed) ? tr("%1 @ %2 % (%3)%4").arg(viewTitle(canvas), zoom, target, modified)
+                                        : tr("%1 @ %2 % (%3, %4)%5").arg(viewTitle(canvas), zoom, crop ? tr("Aperçu du recadrage") : layer ? QString::fromStdString(layer->name) : QString(), target, modified);
+}
+
+void MainWindow::updateTabTitle(CanvasWidget* canvas)
+{
+    if (area_->indexOf(canvas) < 0) return;
+    area_->setTitle(canvas, tabTitle(canvas, false));
     if (canvas == currentCanvas()) updateWindowTitle();
 }
 
