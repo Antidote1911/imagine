@@ -837,7 +837,7 @@ int MainWindow::runBatch(const BatchSettings& st, QStringList* errorsOut, bool i
             return true;
         }
         // Le lot écrit lui-même : une Exportation rapide enregistrée n'écrit pas à côté du fichier, et les zooms ne servent à rien (PhotoCraft #4747)
-        static const QStringList idle{QStringLiteral("file.export.quickExportAsPng"), QStringLiteral("view.fitOnScreen"), QStringLiteral("view.actualPixels"), QStringLiteral("view.zoomIn"), QStringLiteral("view.zoomOut")};
+        static const QStringList idle{QStringLiteral("file.export.quickExportAsPng"), QStringLiteral("file.export.exportAs"), QStringLiteral("view.fitOnScreen"), QStringLiteral("view.actualPixels"), QStringLiteral("view.zoomIn"), QStringLiteral("view.zoomOut")};
         if (st.destination != BatchSettings::Destination::None && idle.contains(id)) return true;
         const bool copy = id == QLatin1String("file.saveACopy") || std::ranges::any_of(ops, [](const img::atn::Op& op) { return op.kind == Kind::Save && op.v[0] != 0; });
         if (!ownSave || !(copy || id == QLatin1String("file.saveAs") || id == QLatin1String("file.save") || has(Kind::Save))) return false;
