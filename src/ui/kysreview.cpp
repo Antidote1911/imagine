@@ -1,6 +1,7 @@
 #include "kys.h"
 
 #include "shortcutsdialog.h"
+#include "theme.h"
 
 #include <QComboBox>
 #include <QCompleter>
@@ -27,7 +28,7 @@ namespace {
 QString nativeKeys(QStringList keys)
 {
     if (keys.isEmpty()) return QStringLiteral("—");
-    for (auto& key : keys) key = QKeySequence(key).toString(QKeySequence::NativeText);
+    for (auto& key : keys) key = theme::shownKeys(QKeySequence(key));
     return keys.join(QStringLiteral(" · "));
 }
 

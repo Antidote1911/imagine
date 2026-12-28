@@ -18,6 +18,7 @@
 #include "searchpanel.h"
 #include "session.h"
 #include "spellingdialog.h"
+#include "theme.h"
 
 #include <DockAreaTitleBar.h>
 #include <DockAreaWidget.h>
@@ -83,7 +84,7 @@ bool MainWindow::execContextMenu(const std::vector<ContextItem>& items, QPoint g
         QString text = it.label.isEmpty() && cmd ? cmd->text() : it.label;
         text.remove(QLatin1Char('&'));
         lastContextLabels_ << text;
-        if (cmd && !cmd->shortcut().isEmpty()) text += QLatin1Char('\t') + cmd->shortcut().toString(QKeySequence::NativeText);
+        if (cmd && !cmd->shortcut().isEmpty()) text += QLatin1Char('\t') + theme::shownKeys(cmd->shortcut());
         QAction* a = menu.addAction(text);
         if (cmd && !cmd->icon().isNull()) a->setIcon(cmd->icon());
         // Une commande pas encore faite reste présente et grisée

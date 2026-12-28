@@ -304,7 +304,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
     QAction* quick = commands_[QStringLiteral("select.editInQuickMaskMode")];
     const auto quickTip = [this, quick] {
         QString title = quick->isChecked() ? tr("Quitter le mode Masque") : tr("Modifier en mode Masque");
-        if (!quick->shortcut().isEmpty()) title += QStringLiteral(" (%1)").arg(quick->shortcut().toString(QKeySequence::NativeText));
+        if (!quick->shortcut().isEmpty()) title += QStringLiteral(" (%1)").arg(theme::shownKeys(quick->shortcut()));
         toolBox_->quickMaskButton()->setToolTip(title + QLatin1Char('\n') + tr("Double-cliquez pour modifier les options du mode Masque"));
     };
     connect(quick, &QAction::changed, this, quickTip);

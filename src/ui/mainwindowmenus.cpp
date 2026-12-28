@@ -1,5 +1,6 @@
 // Menus, recherche, préférences et raccourcis clavier.
 #include "mainwindow.h"
+#include "theme.h"
 #include "mainwindow_p.h"
 #include "mainwindowmenus_p.h"
 #include "mainwindowaspects_p.h"
@@ -1337,7 +1338,7 @@ std::vector<SearchEntry> MainWindow::searchEntries()
         SearchEntry e;
         e.title = a->text().remove(QLatin1Char('&'));
         e.where = m.path().replace(QLatin1Char('/'), QStringLiteral(" › "));
-        e.shortcut = a->shortcut().toString(QKeySequence::NativeText);
+        e.shortcut = theme::shownKeys(a->shortcut());
         e.icon = a->icon();
         e.enabled = a->isEnabled();
         e.english = QString::fromUtf8(m.labelEn);
@@ -1611,7 +1612,7 @@ void MainWindow::updateChannelShortcuts(Session* s)
         if (id == "view.actualPixels") {
             QString caption = labels_.value(id);
             if (!primary.isEmpty() && action->shortcut() != QKeySequence(primary))
-                caption += QLatin1Char('\t') + QKeySequence(primary).toString(QKeySequence::NativeText);
+                caption += QLatin1Char('\t') + theme::shownKeys(QKeySequence(primary));
             action->setText(caption);
         }
     };
@@ -1642,7 +1643,7 @@ void MainWindow::setCommandKeys(const QString& id, const QString& keys, const QS
         a->setShortcuts(shortcuts);
     } else {
         // Commande pas encore faite : son raccourci est montré mais pas actif, la touche reste libre.
-        a->setText(keys.isEmpty() ? label : label + QLatin1Char('\t') + QKeySequence(keys).toString(QKeySequence::NativeText));
+        a->setText(keys.isEmpty() ? label : label + QLatin1Char('\t') + theme::shownKeys(QKeySequence(keys)));
     }
 }
 

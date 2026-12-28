@@ -43,6 +43,7 @@
 #include "toolbox.h"
 #include "toolpresets.h"
 #include "typetaskbar.h"
+#include "theme.h"
 
 #include <QAbstractButton>
 #include <QAction>
@@ -1656,7 +1657,7 @@ void MainWindow::setObjectPreviewKeys(const QStringList& keys)
         const QKeySequence seq(key, QKeySequence::PortableText);
         if (seq.count() != 1 || seq[0].key() == Qt::Key_unknown || objectPreviewKeys_.contains(seq[0])) continue;
         objectPreviewKeys_ << seq[0];
-        names << seq.toString(QKeySequence::NativeText);
+        names << theme::shownKeys(seq);
         if (names.size() > maxShortcutAlternates) break;
     }
     optionsBar_->setObjectPreviewKey(names.join(QStringLiteral(" · ")));
