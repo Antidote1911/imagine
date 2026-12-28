@@ -249,6 +249,15 @@ public:
     // Une forme validée selon le mode de l'outil : calque de forme, tracé ou pixels (glisser ou boîte de dialogue)
     void commitShape(const img::Path& shape, std::optional<img::LiveShape> live = std::nullopt); // live : la forme dynamique des outils de forme
     QSize perspectiveSize() const;
+    // Étape d'action dont la boîte est activée : son cadre et son centre optique, jusqu'à la validation ou
+    // l'abandon (PhotoCraft #18090)
+    struct PerspectivePlayback {
+        std::optional<img::Quad::value_type> center;
+        bool cropped = false;
+    };
+    void playPerspectiveCrop(const img::Quad& quad, const PerspectivePlayback& with);
+    const std::optional<PerspectivePlayback>& perspectivePlayback() const { return pplay_; }
+    void endPerspectivePlayback() { pplay_.reset(); }
     std::optional<QSizeF> perspectiveInfoSize() const; // pendant un glisser, celle d'avant ; rien pour un quadrilatère inapplicable
     // Outils Texte : saisie en cours, dans un calque de texte ou pour un masque de texte
     bool isEditingText() const { return text_.has_value(); }
@@ -1393,6 +1402,7 @@ private:
     enum PerspectivePart { PerspectiveMove = 4, PerspectiveEdge = 5, PerspectiveTurn = 9 };
     int perspectivePartAt(QPointF pos) const;
     QSize sizeOfPerspective(const img::Quad& quad) const;
+    img::Quad::value_type perspectiveCenter() const; // le centre optique : celui du document, ou celui de l'étape qui se joue
     void perspectiveCursor(QPointF pos);
     void dragPerspective(QPointF docPos, Qt::KeyboardModifiers mods);
     bool perspectiveKey(QKeyEvent* e);
@@ -2095,6 +2105,7 @@ private:
     std::vector<std::optional<CropStep>> cropSteps_{std::nullopt}; // vide : cadre de départ
     size_t cropStep_ = 0;
     bool cropEdited_ = false;
+    std::optional<PerspectivePlayback> pplay_;
     // Correction de perspective : quadrilatère (haut gauche, haut droit, bas droit, bas gauche, dans le document),
     // coins posés un par un au clic, partie saisie et état au début du glissement
     // Outils de tracé : sous-tracé que la Plume trace (-1 : aucun), points choisis (sous-tracé, point), partie saisie

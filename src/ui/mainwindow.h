@@ -697,7 +697,10 @@ private:
     Session* sessionToTurn(); // et sauf pendant une transformation, avec un message
     void imageSizeDialog();
     void showWholeProgress(Session* session, const QString& label);
-    bool playPhotoshopOp(const img::atn::Op& op);
+    bool playPhotoshopOp(const img::atn::Op& op, bool dialog = false);
+    bool playPerspectiveCropSession(const img::Quad& quad, const img::Quad::value_type& center, double width, double height, double resolution);
+    bool playBatch(const img::atn::BatchStep& step);
+    std::vector<std::string> batches_; // les actions des traitements par lots en cours, l'un dans l'autre
     bool playPhotoshopTransform(Session* s, const img::atn::Op& op);
     std::vector<std::string> actionValues(const img::ActionStep& step) const; // valeurs à poser dans la boîte de l'étape
     std::optional<bool> playPhotoshopStep(const img::ActionStep& step); // réglages gardés d'un évènement .atn

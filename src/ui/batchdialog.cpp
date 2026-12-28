@@ -317,6 +317,33 @@ void BatchDialog::fillActions()
         for (const img::Action& a : sets_[static_cast<size_t>(s)].actions) action_->addItem(QString::fromStdString(a.name));
 }
 
+void BatchDialog::apply(const img::atn::BatchStep& step)
+{
+    for (size_t s = 0; s < sets_.size(); ++s) {
+        if (!step.set.empty() && sets_[s].name != step.set) continue;
+        const auto a = std::ranges::find(sets_[s].actions, step.action, &img::Action::name);
+        if (a == sets_[s].actions.end()) continue;
+        set_->setCurrentIndex(static_cast<int>(s));
+        action_->setCurrentIndex(static_cast<int>(a - sets_[s].actions.begin()));
+        break;
+    }
+    source_->setCurrentIndex(0);
+    inputDir_ = QString::fromStdString(step.input), outputDir_ = QString::fromStdString(step.output);
+    overrideOpen_->setChecked(step.overrideOpen), subfolders_->setChecked(step.subfolders);
+    suppressOpen_->setChecked(step.quietOpen), suppressProfile_->setChecked(step.quietProfiles);
+    destination_->setCurrentIndex(static_cast<int>(step.to));
+    overrideSave_->setChecked(step.overrideSave);
+    const QStringList labels = namingLabels();
+    for (size_t k = 0; k < parts_.size(); ++k) {
+        const bool given = k < step.naming.size() && step.naming[k].kind != img::BatchName::None;
+        parts_[k]->setCurrentText(!given ? QString() : step.naming[k].kind == img::BatchName::Text ? QString::fromStdString(step.naming[k].text) : labels[static_cast<int>(step.naming[k].kind)]);
+    }
+    serial_->setValue(step.startSerial);
+    windows_->setChecked(step.compat.windows), mac_->setChecked(step.compat.mac), unix_->setChecked(step.compat.unixLike);
+    errors_->setCurrentIndex(0);
+    updateState();
+}
+
 void BatchDialog::setDropletPath(const QString& path)
 {
     dropletPath_ = path;

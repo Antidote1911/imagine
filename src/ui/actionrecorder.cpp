@@ -415,7 +415,7 @@ QStringList details(const Op& op)
         if (op.v[3] != 0 || op.v[4] != 0) out << ActionsPanel::tr("Décalage : %1 ; %2").arg(pixels(op.v[3]), pixels(op.v[4]));
         break;
     case Kind::Crop: out << QStringLiteral("%1 × %2").arg(pixels(op.v[3] - op.v[1]), pixels(op.v[2] - op.v[0])); break;
-    case Kind::PerspectiveCrop: out << QStringLiteral("%1 × %2").arg(pixels(op.v[0]), pixels(op.v[1])); break;
+    case Kind::PerspectiveCrop: if (op.v[0] > 0 && op.v[1] > 0) out << QStringLiteral("%1 × %2").arg(pixels(op.v[0]), pixels(op.v[1])); break;
     case Kind::Open: out << ActionsPanel::tr("Fichier : %1").arg(QString::fromStdString(img::atn::parted(op.text).first)); break;
     case Kind::Save: out << ActionsPanel::tr("Dans : %1").arg(QString::fromStdString(img::atn::parted(op.text).first)); break;
     case Kind::ContentFill: out << contentFillDetails(op); break;

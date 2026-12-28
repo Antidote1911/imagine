@@ -159,7 +159,7 @@ struct Op {
         DeleteSnapshot,   // text : nom
         DeleteState,      // l'état actuel de l'historique ; v[0] : ou un autre, à cet écart
         Bucket,           // v[0], v[1] : point ; v[2] : Unit ; v[3] tolérance ; v[4] : BucketFlags ; v[5] opacité ; text : mode, puis le motif (joined)
-        PerspectiveCrop,  // v[0], v[1] : taille ; text : les quatre coins (x;y…)
+        PerspectiveCrop,  // v[0], v[1] : taille (0 : d'après la perspective) ; v[2] : résolution (0 : gardée) ; v[3] : 1 coins en points ; text : les quatre coins, puis le centre optique (x;y…)
         Distort,          // transformation projective ; v[0] : comme Transform::v[5] ; text : ses neuf nombres, depuis le centre du cadre
         PaintStroke,      // trait d'un outil de peinture ; text : ses réglages et ses points, lus par l'interface
         AddText,          // calque de texte que NewText ne dit pas ; text : un document d'Imagine (base 64) qui n'a que lui ; v[0], v[1] : place en % ; v[2] : 1 remplace le texte actif
@@ -197,7 +197,8 @@ struct Op {
         MoveMask,
         Open, // Ouvrir ; text : le chemin, puis le format d'Ouvrir sous (joined), vide : celui du fichier
         AlignCanvas, // calques choisis alignés sur le canevas ; v[0] : le bord, dans l'ordre d'AlignEdge
-        Last = AlignCanvas
+        Batch, // Traitement par lots ; text : batchOp
+        Last = Batch
     };
     static constexpr double kKept = 5e8;
     enum MaskPart { MaskChosen, MaskOperation, MaskInverted, MaskMoved, MaskNamed, MaskEnabled, MaskLinked, MaskDynamic }; // MaskMoved : le décalage ; MaskDynamic : ses réglages dans text (writeDynamicSettings)
@@ -229,6 +230,19 @@ std::vector<Op> ops(const std::vector<std::string>& values); // une étape peut 
 // Deux textes dans un seul, et leur séparation
 std::string joined(const std::string& a, const std::string& b);
 std::pair<std::string, std::string> parted(const std::string& text);
+// Traitement par lots d'un dossier, arrêté à la première erreur (PhotoCraft #17198)
+struct BatchStep {
+    enum class To { None, SaveAndClose, Folder };
+    std::string input, output, action, set; // set vide : l'action se cherche dans l'ensemble qui joue, puis partout
+    bool subfolders = false, overrideOpen = false, overrideSave = false, quietOpen = false, quietProfiles = false;
+    To to = To::Folder;
+    std::vector<BatchNamePart> naming{{BatchName::DocName, {}}, {BatchName::Extension, {}}};
+    int startSerial = 1;
+    BatchCompat compat;
+    bool operator==(const BatchStep&) const = default;
+};
+Op batchOp(const BatchStep& b);
+std::optional<BatchStep> batch(const Op& o);
 // Une action du panneau : le rang de son ensemble, puis le sien
 struct ActionPlace {
     size_t set = 0, action = 0;

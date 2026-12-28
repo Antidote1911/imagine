@@ -397,7 +397,7 @@ constexpr std::pair<const char*, const char*> kNames[] = {
     {"Fl  ", "fill"}, {"copy", "copyEvent"}, {"Lnk ", "link"}, {"Grdn", "gradientClassEvent"}, {"Hd  ", "hide"}, {"Shw ", "show"}, {"Exch", "exchange"},
     {"Add ", "add"}, {"Sbtr", "subtract"}, {"Intr", "intersect"}, {"AddT", "addTo"}, {"SbtF", "subtractFrom"}, {"IntW", "intersectWith"}, {"IntW", "interfaceWhite"},
     {"Crop", "crop"}, {"Trnf", "transform"}, {"Ply ", "play"}, {"Strk", "stroke"}, {"Fade", "fade"}, {"Cls ", "close"}, {"Cler", "clearEvent"},
-    {"ASty", "applyStyle"}, {"GdMp", "gradientMapEvent"}, {"MrgV", "mergeVisible"}, {"Grow", "grow"}, {"Dslc", "deselect"},
+    {"Btch", "batch"}, {"ASty", "applyStyle"}, {"GdMp", "gradientMapEvent"}, {"MrgV", "mergeVisible"}, {"Grow", "grow"}, {"Dslc", "deselect"},
 };
 
 std::string codeOf(const Item& it)
@@ -1143,6 +1143,107 @@ Mapped openStep(const Descriptor& d)
     const std::string path = pathOf(d.get("null"));
     if (path.empty() || !only(d, {"null"}) || (!d.classId.empty() && d.classId != "null" && d.classId != "Opn ")) return {};
     return playable({.kind = Op::Kind::Open, .text = joined(path, "")});
+}
+
+// Recadrage de perspective : les coins et le centre optique, en pixels (un pourcentage en est aussi) ou en points, lus à la
+// résolution du document pendant la lecture (PhotoCraft #18088)
+Mapped perspectiveCropStep(const Descriptor& d)
+{
+    const Descriptor* quad = d.obj("T   ");
+    if ((d.classId != "null" && d.classId != "perspectiveCrop") || !only(d, {"T   ", "Wdth", "Hght", "Rslt"}) || !quad || quad->classId != "quadrilateral" ||
+        !only(*quad, {"Cntr", "quadCorner0", "quadCorner1", "quadCorner2", "quadCorner3"}))
+        return {};
+    Op o{.kind = Op::Kind::PerspectiveCrop};
+    int points = 0;
+    for (const char* key : {"quadCorner0", "quadCorner1", "quadCorner2", "quadCorner3", "Cntr"}) {
+        const Descriptor* p = quad->obj(key);
+        if (!p || p->classId != (key[0] == 'C' ? "Pnt " : "Ofst") || !only(*p, {"Hrzn", "Vrtc"})) return {};
+        for (const char* axis : {"Hrzn", "Vrtc"}) {
+            const Value* v = p->get(axis);
+            if (!v || !std::isfinite(v->number) || (v->type != Value::Type::Double && v->type != Value::Type::Unit)) return {};
+            const bool inPoints = v->type == Value::Type::Unit && v->text == "#Pnt";
+            if (v->type == Value::Type::Unit && !inPoints && v->text != "#Pxl" && v->text != "#Prc") return {};
+            points += inPoints;
+            o.text += (o.text.empty() ? "" : ";") + numberText(v->number);
+        }
+    }
+    if (points != 0 && points != 10) return {}; // deux unités dans le même cadre
+    o.v[3] = points != 0;
+    if (const Value* v = d.get("Rslt")) {
+        if ((v->type != Value::Type::Double && !(v->type == Value::Type::Unit && v->text == "#Rsl")) || !(v->number == 0 || v->number >= 1)) return {};
+        o.v[2] = std::min(v->number, 32768.0);
+    }
+    for (const size_t k : {size_t(0), size_t(1)}) {
+        const Value* v = d.get(k == 0 ? "Wdth" : "Hght");
+        if (!v) continue;
+        const bool inPoints = v->type == Value::Type::Unit && v->text == "#Pnt";
+        if (!std::isfinite(v->number) || (v->type != Value::Type::Double && !(v->type == Value::Type::Unit && (inPoints || v->text == "#Pxl")))) return {};
+        if (inPoints && o.v[2] == 0) return {}; // rien ne dit combien de pixels
+        const double size = inPoints ? v->number * o.v[2] / 72 : v->number;
+        o.v[k] = v->number == 0 ? 0 : std::max(1.0, std::round(size));
+        if (o.v[k] > 300000) return {};
+    }
+    return {stepOf(kActionPhotoshopStep, {value(o)}, true)}; // sa boîte ouvre l'outil sur le cadre
+}
+
+// Les éléments de la dénomination, dans l'ordre de BatchName
+constexpr const char* kBatchNames[] = {"Nm  ", "lowerCase", "upperCase", "oneDigit", "twoDigit", "threeDigit", "fourDigit", "lowerCaseSerial", "upperCaseSerial",
+                                       "ddmmyy", "mmdd", "mmddyy", "yymmdd", "yyyymmdd", "yyddmm", "ddmm", "lowerCaseExtension", "upperCaseExtension"};
+static_assert(std::size(kBatchNames) == static_cast<size_t>(BatchName::None));
+
+// Traitement par lots d'un dossier vers un dossier, ou Enregistrer et fermer (PhotoCraft #17198)
+Mapped batchStep(const Descriptor& d)
+{
+    if (!only(d, {"null", "OvrO", "Fldr", "suppressWarnings", "suppressOpenOptions", "Usng", "T   ", "SvAn", "Ovrd", "fileNamingRules"})) return {};
+    BatchStep b;
+    bool save = false;
+    for (const auto& [key, to] : std::initializer_list<std::pair<const char*, bool*>>{
+             {"OvrO", &b.overrideOpen}, {"Fldr", &b.subfolders}, {"suppressWarnings", &b.quietProfiles}, {"suppressOpenOptions", &b.quietOpen}, {"SvAn", &save}, {"Ovrd", &b.overrideSave}}) {
+        const Value* v = d.get(key);
+        if (v && v->type != Value::Type::Boolean) return {};
+        *to = v && v->number != 0;
+    }
+    b.input = pathOf(d.get("null"));
+    b.output = pathOf(d.get("T   "));
+    b.to = save ? BatchStep::To::SaveAndClose : BatchStep::To::Folder;
+    if (b.input.empty() || (save ? d.get("T   ") != nullptr || b.overrideSave : b.output.empty())) return {};
+    const Refs r = refsOf(d, "Usng");
+    const auto named = [](const Ref& f, std::string_view cls) { return f.kind == "name" && f.classId == cls && !f.value.empty() && f.value.find('\x1f') == std::string::npos; };
+    if (r.empty() || r.size() > 2 || !named(r[0], "Actn") || (r.size() == 2 && !named(r[1], "ASet"))) return {};
+    b.action = r[0].value;
+    if (r.size() == 2) b.set = r[1].value;
+    if (d.get("fileNamingRules")) {
+        const Descriptor* rules = d.obj("fileNamingRules");
+        if (!rules || rules->classId != "fileNamingRules" || !only(*rules, {"fileNamingComponents", "Strt", "Mcnt", "Win ", "unix"})) return {};
+        const auto* items = rules->list("fileNamingComponents");
+        if (!items || items->empty() || items->size() > 6) return {};
+        b.naming.clear();
+        for (const Value& item : *items) {
+            const Descriptor* c = item.desc();
+            // Photoshop CS6 nomme chaque élément comme la liste
+            if (!c || (c->classId != "fileNamingComponent" && c->classId != "fileNamingComponents") || c->items.size() != 1) return {};
+            if (const auto text = c->text("Txt ")) {
+                if (text->size() > 255 || text->find_first_of("\x1e\x1f") != std::string::npos) return {};
+                b.naming.push_back({BatchName::Text, *text});
+                continue;
+            }
+            const Value* v = c->get("component");
+            if (!v || v->type != Value::Type::Enum || v->text != "fileNamingComponent") return {};
+            const auto at = std::ranges::find(kBatchNames, v->id, [](const char* n) { return std::string_view(n); });
+            if (at == std::end(kBatchNames)) return {};
+            b.naming.push_back({static_cast<BatchName>(at - std::begin(kBatchNames)), {}});
+        }
+        if (const Value* v = rules->get("Strt")) {
+            if (v->type != Value::Type::Integer || v->number < 1) return {};
+            b.startSerial = static_cast<int>(v->number);
+        }
+        for (const auto& [key, to] : std::initializer_list<std::pair<const char*, bool*>>{{"Win ", &b.compat.windows}, {"Mcnt", &b.compat.mac}, {"unix", &b.compat.unixLike}}) {
+            const Value* v = rules->get(key);
+            if (v && v->type != Value::Type::Boolean) return {};
+            if (v) *to = v->number != 0;
+        }
+    }
+    return {stepOf("file.automate.batch", {value(batchOp(b))}, true)};
 }
 
 // Transformation manuelle
@@ -2094,6 +2195,8 @@ Mapped map(const Item& it)
     }
     if (code == "save") return saveStep(d);
     if (code == "Opn ") return openStep(d);
+    if (code == "perspectiveCrop") return perspectiveCropStep(d);
+    if (code == "Btch") return batchStep(d);
     if (code == "Crop") {
         const Descriptor* to = d.obj("To  ");
         int unit = 0;
@@ -2821,6 +2924,41 @@ std::optional<Event> opEvent(const std::vector<Op>& all)
         if (!set.empty()) to.push_back({"name", "ASet", "", set});
         return Event{"Ply ", "play", "Play", std::move(Descriptor().with("null", reference(to)))};
     }
+    case K::PerspectiveCrop: {
+        const auto n = numbersFrom(o.text);
+        if (n.size() != 10) return std::nullopt; // sans son centre optique
+        const double unit = o.v[3] != 0 ? Op::Points : Op::Pixels;
+        Descriptor quad("quadrilateral"), d;
+        quad.with("Cntr", point("Pnt ", n[8], n[9], unit));
+        for (size_t k = 0; k < 4; ++k) quad.with("quadCorner" + std::to_string(k), point("Ofst", n[2 * k], n[2 * k + 1], unit));
+        d.with("T   ", Value::obj(std::move(quad)));
+        if (o.v[0] > 0) d.with("Wdth", Value::unit("#Pxl", o.v[0]));
+        if (o.v[1] > 0) d.with("Hght", Value::unit("#Pxl", o.v[1]));
+        if (o.v[2] > 0) d.with("Rslt", Value::unit("#Rsl", o.v[2]));
+        return Event{"", "perspectiveCrop", "Perspective Crop", std::move(d)};
+    }
+    case K::Batch: {
+        const auto b = batch(o);
+        if (!b || b->input.empty() || b->action.empty() || b->to == BatchStep::To::None || (b->to == BatchStep::To::Folder ? b->output.empty() : b->overrideSave) || b->naming.empty() || b->naming.size() > 6)
+            return std::nullopt;
+        Refs with{{"name", "Actn", "", b->action}};
+        if (!b->set.empty()) with.push_back({"name", "ASet", "", b->set});
+        std::vector<Value> parts;
+        for (const BatchNamePart& p : b->naming) {
+            if (p.kind == BatchName::None || p.text.size() > 255) return std::nullopt;
+            parts.push_back(Value::obj(std::move(p.kind == BatchName::Text ? Descriptor("fileNamingComponent").with("Txt ", Value::str(p.text))
+                                                                           : Descriptor("fileNamingComponent").with("component", Value::enumeration("fileNamingComponent", kBatchNames[static_cast<size_t>(p.kind)])))));
+        }
+        Descriptor rules("fileNamingRules"), d("Btch");
+        rules.with("fileNamingComponents", Value::listOf(std::move(parts))).with("Strt", Value::integer(b->startSerial));
+        rules.with("Mcnt", Value::boolean(b->compat.mac)).with("Win ", Value::boolean(b->compat.windows)).with("unix", Value::boolean(b->compat.unixLike));
+        d.with("null", pathValue(b->input)).with("Fldr", Value::boolean(b->subfolders)).with("Usng", reference(with));
+        if (b->to == BatchStep::To::SaveAndClose) d.with("SvAn", Value::boolean(true));
+        else d.with("T   ", pathValue(b->output));
+        d.with("Ovrd", Value::boolean(b->overrideSave)).with("suppressWarnings", Value::boolean(b->quietProfiles)).with("suppressOpenOptions", Value::boolean(b->quietOpen));
+        d.with("OvrO", Value::boolean(b->overrideOpen)).with("fileNamingRules", Value::obj(std::move(rules)));
+        return Event{"Btch", "batch", "Batch", std::move(d)};
+    }
     case K::CopySelected: return Event{"copy", "copyEvent", "Copy", std::move(Descriptor().with("null", selection()).with("T   ", point("Ofst", o.v[0], o.v[1], o.v[2])))};
     case K::Gradient: {
         static constexpr const char* types[] = {"Lnr ", "Rdl ", "Angl", "Rflc", "Dmnd"};
@@ -3002,7 +3140,7 @@ std::optional<Event> settingsEvent(const ActionStep& s)
         d.with("cafScale", Value::boolean(more & 1)).with("cafMirror", Value::boolean(more & 2)).with("cafOutput", choice("cafOutput", kCafOutput[static_cast<size_t>(o->v[5])]));
         return Event{"", kContentFillEvent, "Content-Aware Fill", std::move(d)};
     }
-    if (s.command == kActionPhotoshopStep) return opEvent(ops(s.values));
+    if (s.command == kActionPhotoshopStep || (o && o->kind == Op::Kind::Batch)) return opEvent(ops(s.values));
     return std::nullopt;
 }
 
@@ -3390,6 +3528,46 @@ std::pair<std::string, std::string> parted(const std::string& text)
 {
     const size_t at = text.rfind('\x1f');
     return at == std::string::npos ? std::pair{text, std::string()} : std::pair{text.substr(0, at), text.substr(at + 1)};
+}
+
+Op batchOp(const BatchStep& b)
+{
+    Op o{.kind = Op::Kind::Batch};
+    o.v[0] = b.subfolders + 2 * b.overrideOpen + 4 * b.overrideSave + 8 * b.quietOpen + 16 * b.quietProfiles;
+    o.v[1] = static_cast<int>(b.to);
+    o.v[2] = b.startSerial;
+    o.v[3] = b.compat.windows + 2 * b.compat.mac + 4 * b.compat.unixLike;
+    std::string naming;
+    for (const BatchNamePart& p : b.naming) naming += std::to_string(static_cast<int>(p.kind)) + ":" + p.text + '\x1e';
+    o.text = b.input + '\x1f' + b.output + '\x1f' + naming + '\x1f' + b.action + '\x1f' + b.set;
+    return o;
+}
+
+std::optional<BatchStep> batch(const Op& o)
+{
+    if (o.kind != Op::Kind::Batch) return std::nullopt;
+    const auto cut = [](const std::string& text, char by) {
+        std::vector<std::string> out;
+        for (size_t at = 0, end = 0; end != std::string::npos; at = end + 1) out.push_back(text.substr(at, (end = text.find(by, at)) == std::string::npos ? end : end - at));
+        return out;
+    };
+    const auto f = cut(o.text, '\x1f');
+    const int flags = static_cast<int>(o.v[0]), to = static_cast<int>(o.v[1]), compat = static_cast<int>(o.v[3]);
+    if (f.size() != 5 || to < 0 || to > 2 || o.v[2] < 1) return std::nullopt;
+    BatchStep b{.input = f[0], .output = f[1], .action = f[3], .set = f[4]};
+    b.subfolders = flags & 1, b.overrideOpen = flags & 2, b.overrideSave = flags & 4, b.quietOpen = flags & 8, b.quietProfiles = flags & 16;
+    b.to = static_cast<BatchStep::To>(to);
+    b.startSerial = static_cast<int>(o.v[2]);
+    b.compat = {(compat & 1) != 0, (compat & 2) != 0, (compat & 4) != 0};
+    b.naming.clear();
+    for (const std::string& part : cut(f[2], '\x1e')) {
+        const size_t colon = part.find(':');
+        if (colon == std::string::npos) continue; // après le dernier
+        const int kind = std::atoi(part.c_str());
+        if (kind < 0 || kind > static_cast<int>(BatchName::Text)) return std::nullopt;
+        b.naming.push_back({static_cast<BatchName>(kind), part.substr(colon + 1)});
+    }
+    return b;
 }
 
 // Des nombres séparés par « ; »

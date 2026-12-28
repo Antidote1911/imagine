@@ -25,10 +25,24 @@ std::optional<QSizeF> CanvasWidget::perspectiveInfoSize() const
 
 QSize CanvasWidget::perspectiveSize() const { return pquad_ ? sizeOfPerspective(*pquad_) : QSize(); }
 
+img::Quad::value_type CanvasWidget::perspectiveCenter() const
+{
+    return pplay_ && pplay_->center ? *pplay_->center : img::Quad::value_type{session_->doc().width() / 2.0, session_->doc().height() / 2.0};
+}
+
+void CanvasWidget::playPerspectiveCrop(const img::Quad& quad, const PerspectivePlayback& with)
+{
+    cancelCrop();
+    pplay_ = with;
+    pquad_ = quad;
+    emit transformChanged();
+    update();
+}
+
 QSize CanvasWidget::sizeOfPerspective(const img::Quad& quad) const
 {
     // Champs L et H de la barre d'options ; vides, la taille vient de la perspective ; un seul garde les proportions
-    const auto [fw, fh] = img::quadFreeSize(quad, {session_->doc().width() / 2.0, session_->doc().height() / 2.0});
+    const auto [fw, fh] = img::quadFreeSize(quad, perspectiveCenter());
     const CropSettings& size = tools_->perspective;
     const double ppi = size.fieldPpi() > 0 ? size.fieldPpi() : session_->doc().resolution; // une longueur vaut à la résolution tapée
     double w = size.width.pixels(ppi), h = size.height.pixels(ppi);

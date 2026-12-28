@@ -5,6 +5,7 @@
 #include "actionrecorder.h"
 #include "actionspanel.h"
 #include "adjustdialogs.h"
+#include "batchdialog.h"
 #include "blendcombo.h"
 #include "canvaswidget.h"
 #include "channeldialogs.h"
@@ -27,6 +28,7 @@
 #include "core/smartwarp.h"
 #include "imagedialogs.h"
 #include "imageio.h"
+#include "optionsbar.h"
 #include "patternpicker.h"
 #include "saveoptions.h"
 #include "session.h"
@@ -36,8 +38,10 @@
 #include <QAction>
 #include <QColor>
 #include <QDir>
+#include <QEventLoop>
 #include <QFileInfo>
 #include <QPoint>
+#include <QTimer>
 #include <QPointF>
 #include <QRect>
 #include <QRectF>
@@ -163,13 +167,78 @@ std::vector<std::string> MainWindow::actionValues(const img::ActionStep& step) c
     return values;
 }
 
-bool MainWindow::playPhotoshopOp(const img::atn::Op& op)
+// L'outil Recadrage de perspective, ouvert sur le cadre de l'étape : Entrée recadre et l'action continue, Échap, un autre outil
+// ou un autre document l'arrêtent (PhotoCraft #18090)
+bool MainWindow::playPerspectiveCropSession(const img::Quad& quad, const img::Quad::value_type& center, double width, double height, double resolution)
+{
+    setTool(Tool::PerspectiveCrop);
+    // La taille et la résolution de l'étape remplacent celles des champs, où elles se retouchent
+    tools_.perspective.width = {std::round(width), 0}, tools_.perspective.height = {std::round(height), 0};
+    tools_.perspective.resolution = std::clamp(resolution, 0.0, ToolState::kPerspectivePpi), tools_.perspective.perCentimeter = false;
+    optionsBar_->refresh();
+    const QPointer<CanvasWidget> c = currentCanvas();
+    c->playPerspectiveCrop(quad, {center});
+    QEventLoop loop;
+    QTimer watch;
+    connect(&watch, &QTimer::timeout, &loop, [&] {
+        if (!c || !c->perspectiveQuad() || currentCanvas() != c || tools_.tool != Tool::PerspectiveCrop || actionsPanel_->stopping()) loop.quit();
+    });
+    watch.start(20);
+    loop.exec();
+    if (!c) return false;
+    const bool cropped = c->perspectivePlayback() && c->perspectivePlayback()->cropped;
+    if (c->perspectiveQuad()) c->cancelCrop();
+    c->endPerspectivePlayback();
+    if (!cropped) actionsPanel_->stop(); // sans l'alerte d'une commande indisponible
+    return true;
+}
+
+// Le lot d'une étape Traitement par lots, avec les actions du panneau ou du droplet qui se joue (PhotoCraft #17198)
+bool MainWindow::playBatch(const img::atn::BatchStep& step)
+{
+    const auto found = actionsPanel_->actionNamed(img::atn::joined(step.action, step.set));
+    if (!found) {
+        actionsPanel_->setStepRefusal(tr("L'action « %1 » du traitement par lots est introuvable.").arg(QString::fromStdString(step.action)));
+        return false;
+    }
+    const std::string key = img::atn::joined(found->second.name, found->first);
+    if (std::ranges::find(batches_, key) != batches_.end()) {
+        actionsPanel_->setStepRefusal(tr("Le traitement par lots « %1 » se relance lui-même.").arg(QString::fromStdString(step.action)));
+        return false;
+    }
+    BatchSettings st;
+    st.droplet = found->second;
+    st.dropletLibrary = actionsPanel_->library;
+    st.inputDir = QString::fromStdString(step.input);
+    st.outputDir = QString::fromStdString(step.output);
+    st.subfolders = step.subfolders;
+    st.overrideOpen = step.overrideOpen, st.overrideSave = step.overrideSave;
+    st.suppressOpenDialogs = step.quietOpen, st.suppressProfileWarnings = step.quietProfiles;
+    st.destination = static_cast<BatchSettings::Destination>(step.to);
+    st.naming = step.naming, st.startSerial = step.startSerial, st.compat = step.compat;
+    if (!QFileInfo(st.inputDir).isDir()) {
+        actionsPanel_->setStepRefusal(tr("Le dossier source « %1 » est introuvable.").arg(QDir::toNativeSeparators(st.inputDir)));
+        return false;
+    }
+    batches_.push_back(key);
+    QStringList errors;
+    actionsPanel_->playingFrom(found->first, [&] { runBatch(st, &errors); });
+    batches_.pop_back();
+    if (!errors.isEmpty()) actionsPanel_->setStepRefusal(errors.first());
+    return errors.isEmpty();
+}
+
+bool MainWindow::playPhotoshopOp(const img::atn::Op& op, bool dialog)
 {
     using Kind = img::atn::Op::Kind;
     const auto rgb = [](double r, double g, double b) {
         return QColor::fromRgbF(static_cast<float>(std::clamp(r, 0.0, 1.0)), static_cast<float>(std::clamp(g, 0.0, 1.0)), static_cast<float>(std::clamp(b, 0.0, 1.0)));
     };
     switch (op.kind) { // sans document
+    case Kind::Batch: {
+        const auto step = img::atn::batch(op);
+        return step && playBatch(*step);
+    }
     case Kind::Color: (op.v[0] == 0 ? tools_.foreground : tools_.background) = rgb(op.v[1], op.v[2], op.v[3]); colorsChanged(); return true;
     case Kind::DefaultColors:
         tools_.resetColors();
@@ -745,11 +814,22 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op)
     }
     case Kind::PerspectiveCrop: {
         const QStringList n = QString::fromStdString(op.text).split(QLatin1Char(';'));
-        const int w = static_cast<int>(op.v[0]), h = static_cast<int>(op.v[1]);
-        if (n.size() != 8 || w < 1 || h < 1 || w > 300000 || h > 300000) return false;
+        if (n.size() != 8 && n.size() != 10) return false;
+        const auto at = [&](size_t k) { return n[static_cast<qsizetype>(k)].toDouble() * (op.v[3] != 0 ? d.resolution / 72 : 1); };
         img::Quad q;
-        for (size_t k = 0; k < 4; ++k) q[k][0] = n[static_cast<qsizetype>(2 * k)].toDouble(), q[k][1] = n[static_cast<qsizetype>(2 * k + 1)].toDouble();
-        return img::convexQuadAnyWinding(q) && s->perspectiveCrop(q, w, h, s->docColor(toRgba8(tools_.background)), tools_.transformInterpolation(), std::clamp(op.v[2], 0.0, ToolState::kPerspectivePpi));
+        for (size_t k = 0; k < 4; ++k) q[k] = {at(2 * k), at(2 * k + 1)};
+        if (!img::convexQuadAnyWinding(q)) return false;
+        const auto center = n.size() == 10 ? img::Quad::value_type{at(8), at(9)} : img::Quad::value_type{d.width() / 2.0, d.height() / 2.0};
+        if (dialog && currentCanvas() && currentCanvas()->session() == s) return playPerspectiveCropSession(q, center, op.v[0], op.v[1], op.v[2]);
+        // Une taille absente vient de la perspective, autour du centre optique ; une seule garde ses proportions
+        const auto [fw, fh] = img::quadFreeSize(q, center);
+        double w = op.v[0], h = op.v[1];
+        if (w <= 0 && h <= 0) w = fw, h = fh;
+        else if (h <= 0) h = w * fh / fw;
+        else if (w <= 0) w = h * fw / fh;
+        w = std::max(1.0, std::round(w)), h = std::max(1.0, std::round(h));
+        if (!(w <= 300000 && h <= 300000)) return false;
+        return s->perspectiveCrop(q, static_cast<int>(w), static_cast<int>(h), s->docColor(toRgba8(tools_.background)), tools_.transformInterpolation(), std::clamp(op.v[2], 0.0, ToolState::kPerspectivePpi));
     }
     case Kind::Bucket: {
         if (!currentCanvas() || currentCanvas()->isStroking() || !canPaint(s) || s->targetLocked()) return false;
@@ -1436,7 +1516,7 @@ std::optional<bool> MainWindow::playPhotoshopStep(const img::ActionStep& step)
     }
     if (const auto all = img::atn::ops(step.values); step.command == img::kActionPhotoshopStep || !all.empty()) {
         if (step.dialog && step.command != img::kActionPhotoshopStep) return std::nullopt; // sa boîte s'ouvre
-        return !all.empty() && std::ranges::all_of(all, [this](const img::atn::Op& op) { return playPhotoshopOp(op); });
+        return !all.empty() && std::ranges::all_of(all, [this, &step](const img::atn::Op& op) { return playPhotoshopOp(op, step.dialog); });
     }
     const bool clip = step.values[0] == img::atn::kClippingOn, release = step.values[0] == img::atn::kClippingOff;
     auto adjustment = img::storedSmartAdjustment(step.values);

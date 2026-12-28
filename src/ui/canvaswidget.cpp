@@ -8214,11 +8214,14 @@ void CanvasWidget::commitCrop()
         const img::Quad q = *pquad_;
         pquad_.reset();
         QApplication::setOverrideCursor(Qt::WaitCursor);
+        const img::Quad::value_type center = perspectiveCenter();
         const bool cropped = session_->perspectiveCrop(q, size.width(), size.height(), session_->docColor(toRgba8(tools_->background)), tools_->transformInterpolation(), tools_->perspective.fieldPpi());
         QApplication::restoreOverrideCursor();
+        if (pplay_) pplay_->cropped = cropped;
         if (cropped && recorder::on()) {
             QStringList xy;
             for (const auto& p : q) xy << QString::number(p[0], 'g', 10) << QString::number(p[1], 'g', 10);
+            for (const double v : center) xy << QString::number(v, 'g', 10);
             recorder::add({.kind = recorder::Kind::PerspectiveCrop, .v = {double(size.width()), double(size.height()), tools_->perspective.fieldPpi()}, .text = xy.join(QLatin1Char(';')).toStdString()});
         }
         update();

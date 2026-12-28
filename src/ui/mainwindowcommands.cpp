@@ -822,9 +822,19 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
         {QStringLiteral("file.automate.batch"), {[this] {
              if (currentCanvas() && !idleSession()) return;
              BatchDialog dlg(this, actionsPanel_->sets(), tabs_->count() > 0);
+             if (const auto values = actionsPanel_->takeStepValues()) // une étape dont la boîte est activée
+                 if (const auto o = img::atn::op(*values); const auto step = o ? img::atn::batch(*o) : std::nullopt) dlg.apply(*step);
              if (dlg.exec() != QDialog::Accepted) return;
              QStringList errors;
              const BatchSettings st = dlg.settings();
+             if (st.source == BatchSettings::Source::Folder && !st.logErrors) { // l'étape rejoue ce lot (PhotoCraft #17198)
+                 const img::ActionSet& set = actionsPanel_->sets()[static_cast<size_t>(st.set)];
+                 actionsPanel_->recordSettings({img::atn::value(img::atn::batchOp(
+                     {.input = st.inputDir.toStdString(), .output = st.destination == BatchSettings::Destination::Folder ? st.outputDir.toStdString() : std::string(),
+                      .action = set.actions[static_cast<size_t>(st.action)].name, .set = set.name, .subfolders = st.subfolders, .overrideOpen = st.overrideOpen,
+                      .overrideSave = st.overrideSave, .quietOpen = st.suppressOpenDialogs, .quietProfiles = st.suppressProfileWarnings,
+                      .to = static_cast<img::atn::BatchStep::To>(st.destination), .naming = st.naming, .startSerial = st.startSerial, .compat = st.compat}))});
+             }
              const int done = runBatch(st, &errors, true);
              // Arrêter pour les erreurs : l'erreur qui a arrêté le traitement
              if (!errors.isEmpty() && !st.logErrors) QMessageBox::warning(this, tr("Traitement par lots"), errors.join(QLatin1Char('\n')));

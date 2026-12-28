@@ -853,7 +853,7 @@ int MainWindow::runBatch(const BatchSettings& st, QStringList* errorsOut, bool i
     // document, ou finit sur un autre (PhotoCraft)
     std::optional<img::Document> saved;
     QPointer<CanvasWidget> savedCanvas;
-    actionsPanel_->library = st.dropletLibrary;
+    const auto oldLibrary = std::exchange(actionsPanel_->library, st.dropletLibrary); // une étape Traitement par lots en joue un dans un autre
     actionsPanel_->skipStep = [&](const img::ActionStep& step) {
         using Kind = img::atn::Op::Kind;
         if (readFailed) return true;
@@ -930,8 +930,9 @@ int MainWindow::runBatch(const BatchSettings& st, QStringList* errorsOut, bool i
         saved.reset();
         savedCanvas = nullptr;
         if (files) outOfPlay_ = before;
-        const auto inPlay = qScopeGuard([this] { outOfPlay_.clear(); });
+        const auto inPlay = qScopeGuard([this, &outer] { outOfPlay_ = outer; });
         openInput = [&] {
+        const auto outer = outOfPlay_;
             if (readFailed) return;
             img::Document doc;
             QString why;
@@ -949,7 +950,9 @@ int MainWindow::runBatch(const BatchSettings& st, QStringList* errorsOut, bool i
         if (c) tabs_->setCurrentIndex(area_->indexOf(c));
         else if (!readFailed) currentChanged(); // aucun document n'est courant jusqu'à l'étape Ouvrir
         stepFailed = false;
-        const bool played = !readFailed && (st.droplet ? actionsPanel_->playSteps(st.droplet->steps) : actionsPanel_->playAction(st.set, st.action));
+        const bool played = !readFailed && (st.droplet ? actionsPanel_->playSteps(st.droplet->steps)
+                                                  : actionsPanel_->playing() ? actionsPanel_->playSteps(std::vector(actionsPanel_->sets()[static_cast<size_t>(st.set)].actions[static_cast<size_t>(st.action)].steps))
+                                                                             : actionsPanel_->playAction(st.set, st.action));
         const auto closeSources = [&] {
             for (const QPointer<CanvasWidget>& one : sources)
                 if (one) closeQuietly(one);
@@ -1026,7 +1029,7 @@ int MainWindow::runBatch(const BatchSettings& st, QStringList* errorsOut, bool i
     visit.reset();
     if (files && currentCanvas()) currentChanged(); // le document de l'utilisateur redevient le courant
     actionsPanel_->skipStep = oldSkip;
-    actionsPanel_->library.clear();
+    actionsPanel_->library = oldLibrary;
     actionsPanel_->askContinue = oldAsk;
     // Consigner les erreurs dans un fichier
     bool logged = true;

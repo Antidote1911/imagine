@@ -71,6 +71,7 @@ enum class BatchName {
 struct BatchNamePart {
     BatchName kind = BatchName::None;
     std::string text; // BatchName::Text : le texte saisi
+    bool operator==(const BatchNamePart&) const = default;
 };
 struct BatchDate {
     int year = 2000, month = 1, day = 1;
@@ -78,6 +79,7 @@ struct BatchDate {
 // Compatibilité des noms (cases Windows, Mac OS, Unix) : les caractères interdits deviennent « _ »
 struct BatchCompat {
     bool windows = true, mac = false, unixLike = false; // « unix » est une macro de certains compilateurs
+    bool operator==(const BatchCompat&) const = default;
 };
 // Nom du fichier : les éléments mis bout à bout (extension : avec son point, « .jpg ») ; serial : numéro de ce
 // document (le premier vaut le n° de série de départ)

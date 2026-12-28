@@ -1061,6 +1061,20 @@ bool ActionsPanel::eventFilter(QObject* watched, QEvent* event)
 
 // ---------------------------------------------------------------- lecture
 
+std::optional<std::pair<std::string, img::Action>> ActionsPanel::actionNamed(const std::string& target) const
+{
+    for (const std::vector<img::ActionSet>* sets : {&library, &sets_})
+        if (const auto at = img::atn::called(*sets, target, callingSet_)) return std::pair{(*sets)[at->set].name, (*sets)[at->set].actions[at->action]};
+    return std::nullopt;
+}
+
+void ActionsPanel::playingFrom(const std::string& set, const std::function<void()>& what)
+{
+    const std::string caller = std::exchange(callingSet_, set);
+    what();
+    callingSet_ = caller;
+}
+
 std::optional<int> ActionsPanel::playOther(const std::string& target)
 {
     // Les actions d'un droplet passent avant celles du panneau

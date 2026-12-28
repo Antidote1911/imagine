@@ -2,7 +2,7 @@
 // ou sur les documents ouverts, comme Photoshop (Exécuter, Source, Destination, Dénomination des fichiers, Erreurs).
 #pragma once
 
-#include "core/actions.h"
+#include "core/psd/atn.h"
 
 #include <QDialog>
 #include <QString>
@@ -61,6 +61,7 @@ public:
     // droplet » (Enregistrer le droplet dans, pas de source : les fichiers déposés)
     BatchDialog(QWidget* parent, const std::vector<img::ActionSet>& sets, bool hasOpenFiles, bool droplet = false);
     BatchSettings settings() const;
+    void apply(const img::atn::BatchStep& step); // les réglages d'une étape, montrés pendant la lecture
     void setDropletPath(const QString& path); // tests : sans la boîte de fichier
 
     // Les libellés des listes de la dénomination, dans l'ordre de BatchName (sans Text)

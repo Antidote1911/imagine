@@ -72,6 +72,10 @@ public:
     std::vector<img::ActionSet>& sets() { return sets_; }
     bool recording() const { return recording_; }
     bool playing() const { return playing_; }
+    bool stopping() const { return stopRequested_; }
+    // Une action par son nom, comme l'étape Exécuter la trouve : son ensemble et elle
+    std::optional<std::pair<std::string, img::Action>> actionNamed(const std::string& target) const;
+    void playingFrom(const std::string& set, const std::function<void()>& what); // les actions appelées se cherchent d'abord dans set
     bool buttonMode() const { return buttonMode_; }
 
     // Sélection : ensemble, action, étape (-1 : aucune)
