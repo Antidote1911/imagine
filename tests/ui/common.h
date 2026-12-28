@@ -976,6 +976,7 @@ private slots:
                 if (held & b) QTest::mouseRelease(&dummy, b);
         }
         QSettings().remove(QStringLiteral("window"));
+        QSettings().remove(QStringLiteral("view/off")); // de même, ce qu'il décoche dans Affichage
         QSettings().remove(QStringLiteral("view/newShow")); // la grille d'un essai passerait au suivant
         QSettings().remove(QStringLiteral("taskBar")); // la barre des tâches masquée par un essai le resterait
         if (QGuiApplication::keyboardModifiers() == Qt::NoModifier) return;

@@ -197,6 +197,40 @@ private slots:
         }
     }
 
+    // Magnétisme et ses cibles sont ceux de chaque document ; un nouveau prend ceux du document courant ; sans document, la
+    // dernière bascule de Magnétisme. Ce qui est décoché le reste au lancement suivant (PhotoCraft #19809, #19610, #3762)
+    void snapPerDocumentAndRestart()
+    {
+        const auto checked = [](MainWindow& w, const char* id) { return w.command(QLatin1String(id))->isChecked(); };
+        {
+            MainWindow w;
+            QVERIFY(shown(w));
+            QTabWidget* tabs = w.documentArea()->tabs();
+            CanvasWidget* a = w.newDocument(48, 32, true);
+            CanvasWidget* b = w.newDocument(48, 32, true);
+            const auto go = [&](CanvasWidget* c) { tabs->setCurrentIndex(w.documentArea()->indexOf(c)); };
+            w.command(QStringLiteral("view.snap"))->trigger();
+            w.command(QStringLiteral("view.snapTo.grid"))->setChecked(false);
+            QVERIFY(!b->extras().snap && a->extras().snap && a->extras().snapGrid);
+            go(a);
+            QVERIFY(checked(w, "view.snap") && checked(w, "view.snapTo.grid"));
+            CanvasWidget* c = w.newDocument(48, 32, true); // comme A, quoique la dernière bascule ait décoché B
+            QVERIFY(checked(w, "view.snap") && c->extras().snap);
+            w.command(QStringLiteral("view.snapTo.layers"))->trigger();
+            go(b);
+            QVERIFY(!checked(w, "view.snap") && !checked(w, "view.snapTo.grid") && checked(w, "view.snapTo.layers"));
+            go(c);
+            QVERIFY(checked(w, "view.snap") && !checked(w, "view.snapTo.layers"));
+            for (const char* id : {"view.show.pixelGrid", "view.show.notes", "view.show.count", "view.extras"}) w.command(QLatin1String(id))->setChecked(false);
+        }
+        MainWindow w;
+        QVERIFY(shown(w));
+        for (const char* id : {"view.snap", "view.snapTo.layers", "view.show.pixelGrid", "view.show.notes", "view.show.count", "view.extras"}) QVERIFY2(!checked(w, id), id);
+        QVERIFY(checked(w, "view.snapTo.grid") && checked(w, "view.snapTo.guides"));
+        CanvasWidget* c = w.newDocument(48, 32, true);
+        QVERIFY(!c->extras().snap && !c->extras().snapLayers && !c->extras().pixelGrid && c->extras().snapGuides);
+    }
+
     // Un SVG aux dégradés répétés ou en miroir s'ouvre avec toutes ses bandes (PhotoCraft #31738)
     void svgGradientSpread()
     {

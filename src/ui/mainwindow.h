@@ -493,11 +493,18 @@ private:
     // Affichage › Afficher, retenu pour chaque document (PhotoCraft #18534). Un nouveau document prend la dernière valeur de la
     // grille et des repères ; les contours, le tracé cible et les tranches y reviennent à leur valeur de départ
     enum ShowFlag { ShowGrid = 1, ShowGridOverExtras = 2, ShowSmartGuides = 4, ShowCanvasGuides = 8, ShowArtboardGuides = 16, ShowLayerEdges = 32,
-                    ShowSelectionEdges = 64, ShowSlices = 128, ShowTargetPath = 256, ShowInherited = 31 };
+                    ShowSelectionEdges = 64, ShowSlices = 128, ShowTargetPath = 256, ShowInherited = 31,
+                    // Magnétisme et ses cibles, aussi par document : un nouveau prend ceux du document courant (PhotoCraft #19809, #19610)
+                    ShowSnap = 512, ShowSnapGuides = 1024, ShowSnapGrid = 2048, ShowSnapLayers = 4096, ShowSnapSlices = 8192, ShowSnapBounds = 16384,
+                    ShowSnapTo = 0x7c00 };
     int liveShow() const; // celui du document courant, dans les cases du menu
     int showOf(const Session* s) const;
     void loadShow(Session* s); // passe au document courant
     void keepShow();           // une case vient de changer : les prochains documents la suivent
+    // Ce qui est décoché dans Affichage, retenu d'un lancement à l'autre (PhotoCraft #3762)
+    enum KeptOff { OffExtras = 1, OffPixelGrid = 2, OffCounts = 4, OffNotes = 8, OffSnap = 16 };
+    void keepView();
+    bool lastSnap_ = true; // la dernière bascule de Magnétisme, celle du prochain document quand aucun n'est ouvert
     QPointer<Session> shownSession_;
     int newShow_ = ShowSmartGuides | ShowCanvasGuides | ShowArtboardGuides;
     void syncCropPreview(); // panneau Calques et onglet pendant un recadrage
