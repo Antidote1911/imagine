@@ -1774,6 +1774,12 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - File Info is titled with the document name, without its extension.
 - Workspace preferences have tooltips.
 - A justified line can tighten to the minimum spacing of the **Justification** dialog to fit one more word, and stretch up to the maximum word spacing, then letter spacing.
+- Options bar: in a field, Enter commits and Escape puts back the previous value; both return to the canvas. With the Brush, Enter on the canvas goes to the Opacity field.
+- Mixer Brush: airbrush, tip angle and pressure for size in the options bar.
+- Rotate View: a dial sets the angle with the mouse.
+- With the Color Picker open, click or drag on the image or beside it to sample a color.
+- Paint Bucket: Shift-click beside the image to give the pasteboard the foreground color.
+- New Tool Preset with the Brush first offers a brush preset.
 - In the **Character** panel, an out-of-range value is replaced by the closest one.
 - Type: Horizontal and Vertical Type and the two Type Mask tools (`T`): a click starts point text, a drag a paragraph box; font, style, size, anti-aliasing, alignment and colour in the options bar and in the floating Contextual Task Bar under the text being typed (font, size, colour, alignment, Warp Text; drag it by its grip, pin or reset its position, Window › Contextual Task Bar); Ctrl+Enter or Esc commits, Ctrl+. cancels; text layers stay editable through resizing and transforms; Type menu: anti-aliasing, orientation, Create Work Path, Convert to Shape, point/paragraph conversion, Rasterize Type Layer
 - While editing text, Alt+Backspace and Alt+Delete delete a word. Ctrl+Shift+L, C, R, J or F aligns the whole text left,

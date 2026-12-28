@@ -2280,6 +2280,12 @@ est terminée. Les écarts qui restent sont en section 7.
 - [ ] Traitement par lots : ne pas ouvrir le fichier avant une étape « Ouvrir » qui a la priorité ; lire cette option dans `imagine-cli droplet` ; reconnaître l'étape Ouvrir d'un .atn
 - [x] Lignes justifiées : espacements minimum et maximum des mots et des lettres (PhotoCraft #29162)
 - [ ] Lignes justifiées : bornes de la largeur des glyphes, et ces bornes avec la ponctuation marginale ou des tabulations
+- [x] Barre d'options : Échap et Entrée dans les champs (#16808), Entrée sur l'image pour l'Opacité (#17611), Pinceau mélangeur complet
+      (#11948), cadran de rotation (#19013). Croix précise au-delà de 2 000 pixels (#25361, #25589). Forme prédéfinie : question avant un
+      outil prédéfini (#17816, #19842), outil masqué (#17653, #18237). Zone de travail : prélèvement par le sélecteur de couleurs
+      (#21010), couleur par le Pot de peinture (#12534). Dureté vide (#17600), mode du Dégradé (#17543). Série 406, essais de
+      `test_406_peinture.cpp`.
+- [ ] Effets : revoir le Contour arrondi de #23372, annulé par PhotoCraft (#26184).
 - [x] Pointeur de la Sélection de tranche, flèche et couteau (#26587), boîte Diffusion rouverte où on l'a laissée (#29478). Déjà
       conforme : #19398 (tous les calques collés sont sélectionnés). Série 401, essai `sliceSelectPointerAndDiffusePlace`.
 - [x] Menu du panneau Calques réduit au sous-menu Groupe d'onglets pendant un recadrage (#17661) ; barre des tâches sous la boîte de

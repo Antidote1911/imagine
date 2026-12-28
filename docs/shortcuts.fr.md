@@ -39,6 +39,8 @@ parcourt alors dans l’ordre de la barre d’outils. Le délai se règle dans *
 | Alt + glisser du bouton droit | taille et dureté du pinceau |
 | Maj + Alt + clic droit | sélecteur de couleurs sur l'image |
 | Ctrl + clic droit | calques sous le pointeur, avec tous les outils |
+| Entrée (Pinceau) | champ Opacité |
+| Maj + clic à côté de l'image (Pot de peinture) | couleur de la zone de travail |
 | Maj + clic droit | modes de l'outil de peinture |
 | Alt + clic sur une case de la barre d'outils | outil suivant du groupe |
 | Ctrl + Alt + Maj + N | nouveau calque sans boîte |

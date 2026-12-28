@@ -39,6 +39,8 @@ cycles through them in toolbar order. Set the delay in **Preferences › Tools**
 | Alt + right-drag | brush size and hardness |
 | Shift + Alt + right-click | color picker on the image |
 | Ctrl + right-click | layers under the pointer, with every tool |
+| Enter (Brush) | Opacity field |
+| Shift + click beside the image (Paint Bucket) | pasteboard color |
 | Shift + right-click | modes of the painting tool |
 | Alt + click a toolbar slot | next tool in the group |
 | Ctrl + Alt + Shift + N | new layer without a dialog |
