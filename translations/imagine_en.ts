@@ -4215,6 +4215,14 @@
         <source>Faire glisser les points d&apos;ancrage</source>
         <translation>Drag Anchor Points</translation>
     </message>
+    <message>
+        <source>Impossible d&apos;utiliser la gomme d&apos;arrière-plan, car elle ne fonctionne pas avec les couches alpha.</source>
+        <translation>Could not use the background eraser because it does not work with alpha channels.</translation>
+    </message>
+    <message>
+        <source>le masque de fusion cible est masqué</source>
+        <translation>the target layer mask is hidden</translation>
+    </message>
 </context>
 <context>
     <name>CaptionButton</name>

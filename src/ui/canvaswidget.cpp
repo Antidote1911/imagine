@@ -3736,7 +3736,11 @@ void CanvasWidget::refuse(Tool tool, Refusal why)
     // Le calque n'a pas de verrou à lui : c'est son groupe qu'il faut déverrouiller (PhotoCraft #20890)
     const img::Layer* held = session_->doc().activeLayer();
     const bool byGroup = held && (held->groupLocks & img::LockAll) && !(held->locks & (img::LockAll | img::LockPixels));
-    const QString reason = why == Refusal::Hidden        ? tr("le calque cible est masqué")
+    // Le Dégradé dynamique alerte sur le masque de fusion d'un calque de pixels masqué ou tout verrouillé (PhotoCraft #18637)
+    const bool heldMask = tool == Tool::Gradient && !tools_->gradient.classic && held && session_->editingMask() && !session_->editingFilterMask() && !session_->inQuickMask() &&
+                          held->hasPixels() && !held->text && !held->smart && !held->shape &&
+                          (why == Refusal::Hidden || (why == Refusal::Locked && (held->allLocks() & img::LockAll)));
+    const QString reason = why == Refusal::Hidden        ? (heldMask ? tr("le masque de fusion cible est masqué") : tr("le calque cible est masqué"))
                            : why == Refusal::Locked      ? (byGroup ? tr("le groupe du calque est verrouillé") : tr("le calque est verrouillé"))
                            : why == Refusal::SourceGroup ? tr("la source est un groupe")
                            : why == Refusal::TargetGroup ? tr("la cible est un groupe")
@@ -3764,7 +3768,7 @@ void CanvasWidget::refuse(Tool tool, Refusal why)
                         (why == Refusal::Locked && (!target || (raster && (target->locks & img::LockAll))));
     // Le Dégradé classique alerte sur les pixels verrouillés d'un calque de pixels (PhotoCraft #32954)
     const bool classic = tool == Tool::Gradient && tools_->gradient.classic && why == Refusal::Locked && raster;
-    const bool status = why == Refusal::NoLayer || (tool == Tool::Gradient && !classic) || tool == Tool::OutlineFill ||
+    const bool status = why == Refusal::NoLayer || (tool == Tool::Gradient && !classic && !heldMask) || tool == Tool::OutlineFill ||
                         (tool == Tool::Eraser && !erases) || (tool == Tool::Remove && why != Refusal::Locked);
     if (status) emit message(text);
     else emit refused(text);
@@ -5449,9 +5453,14 @@ void CanvasWidget::beginPaint(img::Layer* layer, QPointF docPos, double pressure
         const Tool tool = retouchTool(mods);
         if (tool == Tool::BackgroundEraser) {
             // Règles de PhotoCraft : refusée sur un masque ; efface même avec les pixels transparents verrouillés ;
-            // l'arrière-plan devient un calque
-            if (session_->grayTarget()) {
-                emit message(tr("Impossible d'utiliser la gomme d'arrière-plan : les couches cibles ne couvrent pas l'image composite."));
+            // l'arrière-plan devient un calque. Une ou deux couches d'une image RVB ne suffisent pas non plus (PhotoCraft #18096)
+            const img::PixelFormat format = session_->doc().color.format;
+            if (session_->grayTarget() || (format.mode == img::ColorMode::Rgb && !session_->allColorsTargeted())) {
+                const QString why = session_->alphaTarget() >= 0 || session_->inQuickMask()
+                                        ? tr("Impossible d'utiliser la gomme d'arrière-plan, car elle ne fonctionne pas avec les couches alpha.") // (#18094)
+                                        : tr("Impossible d'utiliser la gomme d'arrière-plan : les couches cibles ne couvrent pas l'image composite.");
+                if (format.sample == img::SampleType::F32) emit message(why); // non mesuré
+                else emit refused(why);
                 return;
             }
             session_->prepareTransparency();

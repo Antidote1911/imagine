@@ -252,7 +252,7 @@ std::optional<PaintPlan> CanvasWidget::previewPlan(const img::Document& doc, QPo
     if (tools_->retouching()) {
         PaintPlan plan = retouchPlan(*layer, mods);
         plan.unlocks = tool == Tool::BackgroundEraser;
-        if (plan.unlocks && gray) return {};
+        if (plan.unlocks && (gray || (session_->doc().color.format.mode == img::ColorMode::Rgb && !target.allColors))) return {};
         return plan;
     }
     if (tool == Tool::SpotHealing) {

@@ -4363,7 +4363,7 @@ static bool editGradientFill(QWidget* parent, FillTarget target, const img::Fill
     form->addRow(QObject::tr("Angle :"), angle);
     auto* scale = new QSpinBox;
     scale->setObjectName(QStringLiteral("scale"));
-    scale->setRange(10, 1000);
+    scale->setRange(1, 1000); // PhotoCraft #6797
     scale->setSuffix(QStringLiteral(" %"));
     scale->setValue(static_cast<int>(std::lround(state->scale * 100)));
     form->addRow(QObject::tr("Échelle :"), scale);
