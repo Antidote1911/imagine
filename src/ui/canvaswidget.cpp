@@ -11922,6 +11922,13 @@ bool CanvasWidget::deleteSelectedPathParts()
         update();
         return true;
     }
+    // Une forme dynamique demande d'abord, comme pour l'outil Suppression ; Oui retire tous les points choisis (PhotoCraft #27026)
+    if (tools_->tool != Tool::PathSelection) {
+        if (!liveShapeEditAllowed(tr("Supprimer le point d'ancrage"))) return true;
+        p = currentPath();
+        if (!p) return true;
+        dropLiveShape();
+    }
     std::vector<int> left;
     bool gone = false; // un sous-tracé entier s'en va : « Supprimer la sélection », comme dans Photoshop
     // Sélection de tracé : les sous-tracés entiers ; Sélection directe : les points choisis
