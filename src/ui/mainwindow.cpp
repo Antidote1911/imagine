@@ -1446,9 +1446,13 @@ void MainWindow::createDocks()
         well->preparePicker = [this](ColorPickerDialog& picker) {
             Session* s = currentSession();
             if (!s) return;
-            imagepick::attachPick(&picker, [s, &picker](QPoint p, Qt::KeyboardModifiers) {
-                if (const auto color = s->pickColor(p, imagepick::sampleSize())) picker.setColor(*color);
-            });
+            const auto pick = [s, &picker](QPoint p, Qt::KeyboardModifiers) {
+                // En Lab, les nombres gardés du pixel, sans passer par le RVB (PhotoCraft #19720)
+                if (const auto lab = s->pickLab(p, imagepick::sampleSize())) picker.chooseLab(*lab);
+                else if (const auto color = s->pickColor(p, imagepick::sampleSize())) picker.setColor(*color);
+            };
+            // Le clic droit ouvre le menu de la Pipette sans rien prélever ; le sélecteur reste ouvert (PhotoCraft #19715)
+            imagepick::attachPick(&picker, pick, [this](QPoint p, QPoint global) { execContextMenu(eyedropperItems(p), global); });
             infoPanel_->showColorHint(infoHints_);
             connect(&picker, &QDialog::finished, infoPanel_, [this] { infoPanel_->showColorHint(false); });
         };

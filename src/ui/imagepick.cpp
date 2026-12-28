@@ -212,6 +212,7 @@ QPointer<Overlay>& current()
 
 class DialogOverlay : public PickSurface {
 public:
+    std::function<void(QPoint, QPoint)> menu; // clic droit
     DialogOverlay(QWidget* dialog, Drag d, Pick picked)
         : PickSurface(dialog, (embedded() ? Qt::Window : Qt::ToolTip) | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint | Qt::WindowDoesNotAcceptFocus),
           drag_(std::move(d)), picked_(std::move(picked)), embedded_(embedded())
@@ -297,6 +298,9 @@ protected:
         else if (e->button() == Qt::MiddleButton && !held_) {
             panning_ = true;
             forward(e);
+        } else if (e->button() == Qt::RightButton && menu && !panning_ && !held_) {
+            const QPoint global = e->globalPosition().toPoint();
+            if (const auto p = source().docPoint ? source().docPoint(global) : std::nullopt) menu(*p, global);
         }
     }
     void mouseMoveEvent(QMouseEvent* e) override
@@ -383,7 +387,12 @@ void placeBeside(QWidget* dialog, QWidget* view)
 
 QWidget* attachDrag(QWidget* dialog, Drag d) { return attach(dialog, std::move(d), {}); }
 
-QWidget* attachPick(QWidget* dialog, Pick picked) { return attach(dialog, {}, std::move(picked)); }
+QWidget* attachPick(QWidget* dialog, Pick picked, std::function<void(QPoint, QPoint)> menu)
+{
+    QWidget* o = attach(dialog, {}, std::move(picked));
+    if (o) static_cast<DialogOverlay*>(o)->menu = std::move(menu);
+    return o;
+}
 
 void dragAt(QWidget* dialog, QPoint from, QPoint to, Qt::KeyboardModifiers mods)
 {

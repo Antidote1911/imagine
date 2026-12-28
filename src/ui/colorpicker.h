@@ -35,6 +35,7 @@ public:
     // De même pour L (0 à 100), a et b (−128 à 127)
     std::optional<std::array<float, 3>> pickedLab() const;
     void setPickedLab(const std::array<float, 3>& lab);
+    void chooseLab(const std::array<float, 3>& lab); // la couleur de ces valeurs, qu'il garde
     // Position dans le carré (0..1, 0..1, haut à gauche) et dans la bande (0 en haut, 1 en bas)
     QColor colorAtField(double x, double y) const;
     QColor colorAtStrip(double y) const;
@@ -47,6 +48,8 @@ public:
     // Document 32 bits ouvert : les sélecteurs qui l'acceptent montrent R, V et B en virgule flottante, sans borne,
     // aux valeurs mêmes des pixels (PhotoCraft, PickerDomain::Float32)
     static void setLight(bool on);
+    // Document Lab de 8 ou 16 bits ouvert : le sélecteur s'ouvre sur L au lieu du code hexadécimal (PhotoCraft #19716, #25355)
+    static void setLab(bool on);
     // bounded : de 0 à 1, par pas de 0,01 (arrêts d'un dégradé, PickerDomain::BoundedFloat32)
     enum class Light { No, Free, Bounded };
     void useLight(bool bounded = false);
@@ -59,6 +62,9 @@ public:
 
 signals:
     void currentColorChanged(const QColor& color);
+
+protected:
+    void showEvent(QShowEvent* e) override;
 
 private:
     QColor shown() const; // la couleur des champs, à 8 bits
@@ -78,6 +84,8 @@ private:
     std::array<FloatField*, 3> floats_{};
     QGridLayout* grid_ = nullptr;
     bool syncing_ = false;
+    bool shownOnce_ = false;
+    QWidget* typing_ = nullptr; // le champ en cours de saisie, que refresh() laisse tel quel
     QWidget *field_ = nullptr, *strip_ = nullptr, *newSwatch_ = nullptr, *oldSwatch_ = nullptr;
     std::array<QSpinBox*, 13> spins_{}; // T S L, L a b, R V B, C M J N
     std::array<QRadioButton*, 9> radios_{};

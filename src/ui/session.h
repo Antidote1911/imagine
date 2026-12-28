@@ -145,6 +145,8 @@ public:
     std::optional<QColor> sampleColor(QPoint p, int size, bool allLayers = true) const;
     // La couleur d'outil que donne la Pipette : opaque, et les valeurs mêmes d'un document 32 bits
     std::optional<QColor> pickColor(QPoint p, int size, img::SampleLayers from = img::SampleLayers::All) const;
+    // Document Lab de 8 ou 16 bits : L (0 à 100), a et b tels que gardés, moyennés de même ; rien dans un autre mode
+    std::optional<std::array<float, 3>> pickLab(QPoint p, int size) const;
     // La valeur du masque visé, en gris : ce que lit la Pipette sur « Calque actif » et « Actif et inférieurs »
     std::optional<QColor> pickMask(QPoint p, int size) const;
     // La couche visée au lieu de l'image, en gris, quel que soit « Échantillon » : mode Masque, couche alpha (PhotoCraft

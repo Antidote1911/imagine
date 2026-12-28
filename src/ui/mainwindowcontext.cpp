@@ -12,6 +12,7 @@
 #include "infopanel.h"
 #include "layerspanel.h"
 #include "notespanel.h"
+#include "optionsbar.h"
 #include "panelcommands.h"
 #include "propertiespanel.h"
 #include "searchpanel.h"
@@ -1169,6 +1170,7 @@ std::vector<MainWindow::ContextItem> MainWindow::canvasContextItems(QPointF docP
         }
         return v;
     }
+    case Tool::Eyedropper: return eyedropperItems({int(std::floor(docPos.x())), int(std::floor(docPos.y()))});
     case Tool::Zoom: case Tool::Hand: case Tool::RotateView:
         cmd("view.fitOnScreen");
         cmd("view.actualPixels", tr("100 %"));
@@ -1185,6 +1187,28 @@ std::vector<MainWindow::ContextItem> MainWindow::canvasContextItems(QPointF docP
         return v;
     default: break;
     }
+    return v;
+}
+
+// La couleur copiée est celle de l'image sous le clic droit, tous calques, à la taille de l'échantillon (PhotoCraft #11747)
+std::vector<MainWindow::ContextItem> MainWindow::eyedropperItems(QPoint docPixel)
+{
+    std::vector<ContextItem> v;
+    const std::pair<QString, int> sizes[] = {{tr("Échantillon ponctuel"), 1}, {tr("Moyenne 3 × 3"), 3},    {tr("Moyenne 5 × 5"), 5},
+                                             {tr("Moyenne 11 × 11"), 11},     {tr("Moyenne 31 × 31"), 31}, {tr("Moyenne 51 × 51"), 51},
+                                             {tr("Moyenne 101 × 101"), 101}};
+    for (const auto& [label, size] : sizes)
+        v.push_back({QString(), label, [this, size] {
+                         tools_.eyedropperSize = size;
+                         optionsBar_->refresh();
+                         updateInfo();
+                     }, true, tools_.eyedropperSize == size});
+    v.push_back({});
+    const Session* s = currentSession();
+    const auto color = s ? s->pickColor(docPixel, tools_.eyedropperSize) : std::nullopt;
+    const QString code = color ? color->name() : QString();
+    v.push_back({QString(), tr("Copier la couleur en HTML"), [code] { QApplication::clipboard()->setText(QStringLiteral("color=\"%1\"").arg(code)); }, color.has_value()});
+    v.push_back({QString(), tr("Copier le code hexadécimal de la couleur"), [code] { QApplication::clipboard()->setText(code.mid(1)); }, color.has_value()});
     return v;
 }
 

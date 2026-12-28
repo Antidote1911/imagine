@@ -21,6 +21,7 @@
 #include <QPushButton>
 #include <QRadioButton>
 #include <QRegularExpressionValidator>
+#include <QScopedValueRollback>
 #include <QSignalBlocker>
 #include <QSpinBox>
 #include <QStyledItemDelegate>
@@ -32,6 +33,7 @@
 #include <cmath>
 #include <functional>
 #include <limits>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -62,6 +64,11 @@ std::shared_ptr<const img::CmykSpace>& documentInks()
 {
     static std::shared_ptr<const img::CmykSpace> space;
     return space;
+}
+bool& documentLab()
+{
+    static bool on = false;
+    return on;
 }
 bool& documentLight()
 {
@@ -466,6 +473,7 @@ ColorPickerDialog::ColorPickerDialog(const QColor& initial, QWidget* parent, con
         if (*f.suffix) grid->addWidget(new QLabel(QString::fromUtf8(f.suffix)), f.row, f.col + 2);
         connect(spin, &QSpinBox::valueChanged, this, [this, i] {
             if (syncing_) return;
+            const QScopedValueRollback<QWidget*> typing(typing_, spins_[static_cast<size_t>(i)]);
             const auto v = [this](int k) { return spins_[static_cast<size_t>(k)]->value(); };
             if (i <= 2) {
                 h_ = v(0);
@@ -513,12 +521,29 @@ ColorPickerDialog::ColorPickerDialog(const QColor& initial, QWidget* parent, con
     });
     right->addStretch();
     radios_[0]->setChecked(true);
+    setTabOrder(spins_[3], spins_[4]); // L, a, b à la suite
+    setTabOrder(spins_[4], spins_[5]);
     setColor(initial_);
+}
+
+void ColorPickerDialog::showEvent(QShowEvent* e)
+{
+    QDialog::showEvent(e);
+    if (std::exchange(shownOnce_, true)) return;
+    if (documentLab()) {
+        spins_[3]->setFocus();
+        spins_[3]->selectAll();
+    } else {
+        hex_->setFocus();
+        hex_->selectAll();
+    }
 }
 
 void ColorPickerDialog::setCmyk(std::shared_ptr<const img::CmykSpace> space) { documentInks() = std::move(space); }
 
 void ColorPickerDialog::setLight(bool on) { documentLight() = on; }
+
+void ColorPickerDialog::setLab(bool on) { documentLab() = on; }
 
 void ColorPickerDialog::useLight(bool bounded)
 {
@@ -536,6 +561,7 @@ void ColorPickerDialog::useLight(bool bounded)
         setTabOrder(radios_[6 + i], field);
         connect(field, &QDoubleSpinBox::valueChanged, this, [this, i](double v) {
             if (syncing_) return;
+            const QScopedValueRollback<QWidget*> typing(typing_, floats_[i]);
             light_[i] = static_cast<float>(v);
             rgb_[i] = to8({img::linearToSrgb(light_[i]), 0, 0})[0];
             fromRgb();
@@ -612,6 +638,14 @@ void ColorPickerDialog::setPickedLab(const std::array<float, 3>& lab)
     lab_ = lab;
     labPicked_ = true;
     inked_ = false;
+    refresh();
+}
+
+void ColorPickerDialog::chooseLab(const std::array<float, 3>& lab)
+{
+    pickLab(lab);
+    if (web_->isChecked()) return setColor(shown());
+    lightFromRgb();
     refresh();
 }
 
@@ -808,11 +842,11 @@ void ColorPickerDialog::refresh()
                             static_cast<int>(std::lround(lab[0])), static_cast<int>(std::lround(lab[1])), static_cast<int>(std::lround(lab[2])),
                             rgb_[0], rgb_[1], rgb_[2], cmyk[0], cmyk[1], cmyk[2], cmyk[3]};
     for (int i = 0; i < 13; ++i)
-        if (!spins_[static_cast<size_t>(i)]->hasFocus()) spins_[static_cast<size_t>(i)]->setValue(values[i]); // pas le champ en cours de saisie
+        if (spins_[static_cast<size_t>(i)] != typing_) spins_[static_cast<size_t>(i)]->setValue(values[i]); // pas le champ en cours de saisie
     if (floating_)
         for (size_t i = 0; i < 3; ++i)
-            if (!floats_[i]->hasFocus()) floats_[i]->setValue(light_[i]);
-    if (!hex_->hasFocus()) hex_->setText(c.name().mid(1).toUpper());
+            if (floats_[i] != typing_) floats_[i]->setValue(light_[i]);
+    if (const QString code = c.name().mid(1).toUpper(); hex_->text() != code) hex_->setText(code);
     syncing_ = false;
     field_->update();
     strip_->update();

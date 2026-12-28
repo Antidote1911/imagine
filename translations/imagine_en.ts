@@ -11573,6 +11573,40 @@ Fill: %3%</translation>
     <message>
         <source>%1 - Groupe d&apos;objets dynamiques</source>
         <translation>%1 - Smart Object Group</translation>
+        <source>Échantillon ponctuel</source>
+        <translation>Point Sample</translation>
+    </message>
+    <message>
+        <source>Moyenne 3 × 3</source>
+        <translation>3 by 3 Average</translation>
+    </message>
+    <message>
+        <source>Moyenne 5 × 5</source>
+        <translation>5 by 5 Average</translation>
+    </message>
+    <message>
+        <source>Moyenne 11 × 11</source>
+        <translation>11 by 11 Average</translation>
+    </message>
+    <message>
+        <source>Moyenne 31 × 31</source>
+        <translation>31 by 31 Average</translation>
+    </message>
+    <message>
+        <source>Moyenne 51 × 51</source>
+        <translation>51 by 51 Average</translation>
+    </message>
+    <message>
+        <source>Moyenne 101 × 101</source>
+        <translation>101 by 101 Average</translation>
+    </message>
+    <message>
+        <source>Copier la couleur en HTML</source>
+        <translation>Copy Color as HTML</translation>
+    </message>
+    <message>
+        <source>Copier le code hexadécimal de la couleur</source>
+        <translation>Copy Color&apos;s Hex Code</translation>
     </message>
     <message>
         <source>Aperçu du recadrage</source>

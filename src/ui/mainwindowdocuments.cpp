@@ -1683,6 +1683,7 @@ void MainWindow::updateInfo()
     const std::shared_ptr<const img::CmykSpace> space = s && s->doc().color.format.mode == img::ColorMode::Cmyk ? s->doc().color.cmyk : nullptr;
     ColorPickerDialog::setCmyk(space);
     ColorPickerDialog::setLight(s && img::linearLight(s->doc().color.format));
+    ColorPickerDialog::setLab(s && s->doc().color.format.mode == img::ColorMode::Lab && s->doc().color.format.sample != img::SampleType::F32);
     colorPanel_->setDocument(space, s && s->alphaTarget() >= 0 && !s->spotTarget());
     if (!s) {
         infoPanel_->setPointer({});
