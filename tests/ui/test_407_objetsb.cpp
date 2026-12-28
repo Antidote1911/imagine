@@ -79,6 +79,51 @@ private slots:
         std::ranges::sort(at);
         QCOMPARE(at, (std::vector<double>{170, 230}));
     }
+
+    // Une ligne de l'historique tirée sur la corbeille (PhotoCraft #5324)
+    void historyRowsToTrash()
+    {
+        QVERIFY(!Session::historyOption(Session::HistoryOption::NonLinear));
+        MainWindow w;
+        QVERIFY(shown(w));
+        Session* s = w.newDocument(60, 40, true)->session();
+        HistoryPanel own;
+        HistoryPanel* panel = &own;
+        panel->setSession(s);
+        panel->resize(260, 500);
+        panel->show();
+        QVERIFY(QTest::qWaitForWindowExposed(panel));
+        for (int i = 0; i < 3; ++i) s->addLayer();
+        s->newSnapshot(QStringLiteral("Essai"));
+        QCoreApplication::processEvents();
+        auto* list = panel->findChild<QListWidget*>(QStringLiteral("historyList"));
+        auto* trash = panel->findChild<QToolButton*>(QStringLiteral("historyDelete"));
+        const auto drag = [&](int row, bool there) {
+            const QPoint from = list->visualItemRect(list->item(row)).center();
+            const QPoint to = there ? list->viewport()->mapFromGlobal(trash->mapToGlobal(trash->rect().center())) : from + QPoint(0, 60);
+            QTest::mousePress(list->viewport(), Qt::LeftButton, {}, from);
+            QMouseEvent move(QEvent::MouseMove, to, list->viewport()->mapToGlobal(to), Qt::NoButton, Qt::LeftButton, {});
+            QApplication::sendEvent(list->viewport(), &move);
+            QTest::mouseRelease(list->viewport(), Qt::LeftButton, {}, to);
+            QCoreApplication::processEvents();
+        };
+        const int states = s->history().count(), shots = s->history().snapshotCount();
+        drag(panel->stateRow(2), false); // lâchée ailleurs : ni choisie ni supprimée
+        QCOMPARE(s->history().index(), states - 1);
+        drag(panel->snapshotRow(shots - 1), true);
+        QCOMPARE(s->history().snapshotCount(), shots - 1);
+        QCOMPARE(s->history().count(), states);
+        drag(panel->stateRow(0), true); // le plus ancien reste
+        QVERIFY(s->history().count() == states);
+        s->jumpTo(states - 1);
+        QCoreApplication::processEvents();
+        drag(panel->stateRow(2), true); // lui et ce qui le suit
+        QCOMPARE(s->history().count(), 2);
+        QCOMPARE(s->history().index(), 1);
+        // Un simple clic choisit toujours
+        QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, list->visualItemRect(list->item(panel->stateRow(0))).center());
+        QCOMPARE(s->history().index(), 0);
+    }
 };
 
 static const UiTestsIn<UiTest407ObjetsB> registered;

@@ -24,6 +24,7 @@
 
 #include <algorithm>
 #include <memory>
+#include <utility>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMenu>
@@ -244,6 +245,37 @@ bool HistoryPanel::eventFilter(QObject* watched, QEvent* event)
             if (event->type() == QEvent::MouseButtonPress) setSourceAt(index.row());
             return true;
         }
+        // Un appui attend de savoir s'il glisse : la ligne se choisit au relâchement (PhotoCraft #5324)
+        if (!passing_ && e->button() == Qt::LeftButton && event->type() == QEvent::MouseButtonPress && canDelete(index.row())) {
+            pressed_ = index;
+            pressedAt_ = at;
+            if (std::exchange(dragging_, false)) list_->viewport()->unsetCursor(); // la liste s'est refaite pendant un glisser
+            return true;
+        }
+    }
+    if (watched == list_->viewport() && pressed_.isValid() && !passing_) {
+        if (event->type() == QEvent::MouseMove) {
+            if (!dragging_ && (static_cast<QMouseEvent*>(event)->position().toPoint() - pressedAt_).manhattanLength() >= QApplication::startDragDistance()) {
+                dragging_ = true;
+                list_->viewport()->setCursor(Qt::ClosedHandCursor);
+            }
+            return true;
+        }
+        if (event->type() == QEvent::MouseButtonRelease) {
+            const auto* e = static_cast<QMouseEvent*>(event);
+            const int row = pressed_.row();
+            pressed_ = QPersistentModelIndex();
+            if (std::exchange(dragging_, false)) {
+                list_->viewport()->unsetCursor();
+                const QPoint on = delete_->mapFromGlobal(list_->viewport()->mapToGlobal(e->position().toPoint()));
+                if (delete_->isVisible() && delete_->rect().contains(on)) deleteRow(row);
+                return true;
+            }
+            passing_ = true;
+            QMouseEvent press(QEvent::MouseButtonPress, pressedAt_, list_->viewport()->mapToGlobal(pressedAt_), Qt::LeftButton, Qt::LeftButton, e->modifiers());
+            QApplication::sendEvent(list_->viewport(), &press);
+            passing_ = false;
+        }
     }
     return QWidget::eventFilter(watched, event);
 }
@@ -278,6 +310,21 @@ void HistoryPanel::deleteClicked()
     }
     if (held && held()) return;
     if (session_->deleteHistoryFrom(session_->history().index())) recorder::add({.kind = recorder::Kind::DeleteState});
+}
+
+bool HistoryPanel::canDelete(int row) const
+{
+    return session_ && !isBranchRow(row) && (isSnapshotRow(row) || (indexOfRow(row) >= 0 && session_->history().canDrop(indexOfRow(row))));
+}
+
+void HistoryPanel::deleteRow(int row)
+{
+    if (!canDelete(row)) return;
+    const int index = indexOfRow(row);
+    if (isSnapshotRow(row)) return deleteSnapshot(index);
+    if (held && held()) return;
+    const double offset = index - session_->history().index();
+    if (session_->deleteHistoryFrom(index)) recorder::add({.kind = recorder::Kind::DeleteState, .v = {offset}});
 }
 
 int HistoryPanel::chooseState(int initial)
@@ -455,13 +502,7 @@ void HistoryPanel::fillMenu(QMenu& menu, int row)
     menu.addAction(tr("Nouveau document"), this, [this, row, snapshot] { emit copyRequested(indexOfRow(row), snapshot); });
     menu.addAction(tr("Nouvel instantané…"), this, [this] { newSnapshotDialog(); });
     // Seul le mode non linéaire autorise à supprimer une ligne grisée.
-    const int index = indexOfRow(row);
-    menu.addAction(tr("Supprimer"), this, [this, snapshot, index] {
-            if (snapshot) return deleteSnapshot(index);
-            if (held && held()) return;
-            const double offset = index - session_->history().index();
-            if (session_->deleteHistoryFrom(index)) recorder::add({.kind = recorder::Kind::DeleteState, .v = {offset}});
-        })->setEnabled(snapshot || h.canDrop(index));
+    menu.addAction(tr("Supprimer"), this, [this, row] { deleteRow(row); })->setEnabled(canDelete(row));
     menu.addAction(tr("Effacer l'historique"), this, &HistoryPanel::purge)->setEnabled(h.count() > 1 || h.branchCount() > 0);
 }
 

@@ -3,6 +3,8 @@
 // En bas : nouveau document d'après un état, nouvel instantané, supprimer (règles de PhotoCraft).
 #pragma once
 
+#include <QPersistentModelIndex>
+#include <QPoint>
 #include <QPointer>
 #include <QWidget>
 
@@ -52,6 +54,11 @@ private:
     void setSourceAt(int row);
     void newSnapshotClicked(bool alt);
     void deleteClicked();
+    bool canDelete(int row) const;
+    void deleteRow(int row);
+    QPersistentModelIndex pressed_; // la ligne appuyée : le relâchement la choisit, un glisser la mène à la corbeille
+    QPoint pressedAt_;
+    bool dragging_ = false, passing_ = false;
     bool isSnapshotRow(int row) const;
     bool isBranchRow(int row) const;
     int indexOfRow(int row) const; // rang de l'instantané, de l'état ou de la branche de la ligne
