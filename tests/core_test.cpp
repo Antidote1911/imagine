@@ -23448,7 +23448,7 @@ static void testPerspectiveCrop()
         CHECK(perspectiveCrop(turned, {{{50, 10}, {90, 50}, {50, 90}, {10, 50}}}, 56, 56) && turned.layer(0).shape && turned.layer(1).fill && turned.layer(2).text);
         Document flat = made();
         CHECK(perspectiveCrop(flat, {{{30, 20}, {70, 20}, {90, 80}, {10, 80}}}, 80, 60));
-        for (int i = 0; i < 3; ++i) CHECK(!flat.layer(i).shape && !flat.layer(i).fill && !flat.layer(i).text && !flat.layer(i).pixels.empty());
+        for (int i = 0; i < 3; ++i) CHECK(!flat.layer(i).shape && !flat.layer(i).fill && !flat.layer(i).text && !flat.layer(i).pixels.tiles().empty());
         CHECK(!flat.layer(0).vmask);
         const auto px = [&flat](int i, int x, int y) { return flat.layer(i).pixels.pixel(x - flat.layer(i).x, y - flat.layer(i).y); };
         CHECK(px(0, 40, 30) == (Rgba8{255, 0, 0, 255}) && px(0, 2, 58).a == 0 && px(1, 2, 58) == (Rgba8{255, 0, 0, 255}));
