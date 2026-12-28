@@ -16967,6 +16967,10 @@ Do you want to continue?</translation>
         <translation>Duplicate Channel</translation>
     </message>
     <message>
+        <source>Filtres dynamiques non appliqués au nouveau contenu : %1.</source>
+        <translation>Smart filters not applied to the new contents: %1.</translation>
+    </message>
+    <message>
         <source>Module externe absent, désactivé ou incompatible : %1. L&apos;image enregistrée est montrée ; le filtre est ignoré dès que l&apos;objet dynamique est recalculé.</source>
         <translation>Plug-in missing, disabled or incompatible: %1. The saved image is shown; the filter is skipped as soon as the smart object is recalculated.</translation>
     </message>

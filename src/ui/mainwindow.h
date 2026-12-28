@@ -174,6 +174,7 @@ public:
     void relinkSmartObject(const QString& path = {});
     void embedLinked(bool all);
     void convertToLinked(const QString& path = {});
+    void reportSkippedFilters(const Session* s, uint64_t contents);
     static QString linkedFileName(const QString& layer, const QString& contents); // nom proposé par Convertir en objet lié
     void revealLinkedFile();
     // Les objets dynamiques liés à path, dans les documents ouverts (sauf except), reprennent le contenu du fichier

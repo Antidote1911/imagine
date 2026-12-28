@@ -142,6 +142,8 @@ std::optional<Layer> withoutSmartFilters(const Layer& l);
 // Propriétés › Objet dynamique : seuls les trois modes du placement sont admis. Un filtre visible
 // impossible à recalculer doit conserver son rendu en cache.
 bool canSetSmartInterpolation(const Layer& l);
+// Les filtres visibles que le rendu ignore, faute de savoir les calculer : leurs noms
+std::vector<std::string> skippedSmartFilters(const Layer& l);
 bool setSmartInterpolation(Layer& l, Resample method);
 // Ajoute une transformation au placement et refait le rendu ; faux si le calque n'est pas un objet dynamique
 // preference : l'interpolation de l'image des Préférences, avec laquelle il est dessiné à neuf sauf choix explicite (vide :

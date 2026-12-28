@@ -430,7 +430,7 @@ void MainWindow::replaceSmartContents(const QString& given)
                       linkedPath = linked ? QFileInfo(path).absoluteFilePath().toStdString() : std::string();
     const auto stamp = linked ? linkedFileStamp(path) : img::LinkedFileStamp{};
     const auto stem = [](const std::string& file) { return QFileInfo(QString::fromStdString(file)).completeBaseName().toStdString(); };
-    s->editLayers(
+    const bool replaced = s->editLayers(
         [&](img::Document& d) {
             // Un calque nommé d'après l'ancien fichier prend le nom du nouveau, suite comprise : « a copie » → « b copie » (PhotoCraft #31772)
             for (int i = 0; i < d.layerCount(); ++i) {
@@ -451,6 +451,18 @@ void MainWindow::replaceSmartContents(const QString& given)
                 false);
         },
         tr("Remplacer le contenu"));
+    if (replaced) reportSkippedFilters(s, id);
+}
+
+// Un nouveau contenu recalcule l'objet : dit quels filtres dynamiques n'ont pas pu l'être (PhotoCraft #19463)
+void MainWindow::reportSkippedFilters(const Session* s, uint64_t contents)
+{
+    QStringList names;
+    for (const img::Layer& l : s->doc().layers())
+        if (l.smart && l.smart->contentsId == contents)
+            for (const std::string& name : img::skippedSmartFilters(l))
+                if (const QString n = QString::fromStdString(name); !names.contains(n)) names << n;
+    if (!names.isEmpty()) statusBar()->showMessage(tr("Filtres dynamiques non appliqués au nouveau contenu : %1.").arg(names.join(QStringLiteral(", "))), 15000);
 }
 
 void MainWindow::exportSmartContents(const QString& given)
@@ -927,7 +939,7 @@ void MainWindow::relinkSmartObject(const QString& given)
         return;
     }
     const uint64_t id = l->smart->contentsId;
-    s->editLayers(
+    const bool relinked = s->editLayers(
         [&](img::Document& d) {
             return editInstances(
                 d, id,
@@ -942,6 +954,7 @@ void MainWindow::relinkSmartObject(const QString& given)
                 true);
         },
         tr("Rééditer le lien au fichier"));
+    if (relinked) reportSkippedFilters(s, id);
 }
 
 void MainWindow::embedLinked(bool all)

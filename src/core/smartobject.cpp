@@ -547,6 +547,15 @@ bool canSetSmartInterpolation(const Layer& l)
     return true;
 }
 
+std::vector<std::string> skippedSmartFilters(const Layer& l)
+{
+    std::vector<std::string> names;
+    if (!l.smart || !l.smart->filtersEnabled) return names;
+    for (const SmartFilter& f : l.smart->filters)
+        if (f.visible && !f.mockup && !f.displacement && !f.fn && !resolveFilter(f)) names.push_back(f.name.empty() ? f.command : f.name);
+    return names;
+}
+
 bool setSmartInterpolation(Layer& l, Resample method)
 {
     if (method != Resample::Nearest && method != Resample::Bilinear && method != Resample::Bicubic) return false;
