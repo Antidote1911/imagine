@@ -884,6 +884,23 @@ static img::atn::Op saveStep(const QString& path, const imageio::WriteOptions& o
     return {.kind = img::atn::Op::Kind::Save, .v = {double(copy), double(named), quality}, .text = img::atn::joined((named ? file.absolutePath() : file.absoluteFilePath()).toStdString(), suffix.toStdString())};
 }
 
+// L'extension d'un nom proposé : celle du fichier telle qu'elle est écrite (« Foo.PNG ») tant que le format reste le sien
+static QString typedSuffix(const QString& suffix, const QString& path)
+{
+    const QString own = QFileInfo(path).suffix();
+    return own.toLower() == suffix ? own : suffix;
+}
+
+// Ce type de fichier, l'extension telle que tapée en tête : la boîte de Qt réécrit le nom proposé avec la première du type choisi
+static QString typedFilter(QString filter, const QString& typed)
+{
+    const QString first = QStringLiteral("*.") + typed;
+    const qsizetype at = filter.indexOf(QStringLiteral("*."));
+    const QString now = filter.mid(at).section(QRegularExpression(QStringLiteral("[ )]")), 0, 0);
+    if (at < 0 || now == first || !filter.contains(first, Qt::CaseInsensitive)) return filter;
+    return filter.insert(at, first + QLatin1Char(' '));
+}
+
 // Fichier › Enregistrer une copie : nom proposé « nom copie », comme dans Photoshop, ou le sien s'il n'a jamais été enregistré (PhotoCraft #14169) ; le document garde son fichier
 bool MainWindow::saveACopy(CanvasWidget* canvas)
 {
@@ -898,8 +915,11 @@ bool MainWindow::saveACopy(CanvasWidget* canvas)
     // Les types de Personnaliser les formats de fichier de la boîte Enregistrer ; un format désactivé devient psd
     QString filter, wanted = suffix;
     // et, d'eux, ceux qui prennent le mode et la profondeur du document (PhotoCraft #14170)
-    const QStringList filters = saveformats::dialogFilters(wanted, &filter, nullptr, &s->doc().color.format);
-    const QString start = startFile(dir, (prefs_.doNotAppendCopy || s->path().isEmpty() ? base : tr("%1 copie").arg(base)) + QLatin1Char('.') + wanted);
+    QStringList filters = saveformats::dialogFilters(wanted, &filter, nullptr, &s->doc().color.format);
+    const QString typed = typedSuffix(wanted, s->path());
+    filters.replaceInStrings(filter, typedFilter(filter, typed));
+    filter = typedFilter(filter, typed);
+    const QString start = startFile(dir, (prefs_.doNotAppendCopy || s->path().isEmpty() ? base : tr("%1 copie").arg(base)) + QLatin1Char('.') + typed);
     QString path = QFileDialog::getSaveFileName(this, tr("Enregistrer une copie"), start, filters.join(QStringLiteral(";;")), &filter);
     if (path.isEmpty()) return false;
     if (QFileInfo(path).suffix().isEmpty()) {
@@ -1025,9 +1045,12 @@ bool MainWindow::saveAs(CanvasWidget* canvas, QString* failure, bool fromSave)
     QString filter;
     // Enregistrer sous n'offre que les types qui gardent tout le document ; Enregistrer qui doit demander un nom les garde tous
     // (PhotoCraft #26060)
-    const QStringList filters = saveformats::dialogFilters(suffix, &filter, fromSave ? nullptr : &s->doc());
+    QStringList filters = saveformats::dialogFilters(suffix, &filter, fromSave ? nullptr : &s->doc());
+    const QString typed = typedSuffix(suffix, start);
+    filters.replaceInStrings(filter, typedFilter(filter, typed));
+    filter = typedFilter(filter, typed);
     if (s->path().isEmpty()) start += QLatin1Char('.') + suffix;
-    else start = startFile(info.path(), info.completeBaseName() + QLatin1Char('.') + suffix);
+    else start = startFile(info.path(), info.completeBaseName() + QLatin1Char('.') + typed);
 
     QString path = QFileDialog::getSaveFileName(this, tr("Enregistrer sous"), start, filters.join(QStringLiteral(";;")), &filter);
     if (path.isEmpty()) {

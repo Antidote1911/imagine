@@ -22531,6 +22531,14 @@ static void testImageAssetNames()
     CHECK(a[0].file == "foo@2x.png" && a[0].format == "png32" && a[0].scale == 2.0);
     CHECK(a[1].file == "icons/bar.png" && a[1].format == "png8" && a[1].width == 48.0 && a[1].height == 48.0);
     CHECK(a[2].file == "photo.jpg" && a[2].quality == 80);
+    // L'extension reste telle que tapée, sans le nombre derrière (PhotoCraft #29967)
+    for (const auto& [name, file, format] : std::vector<std::tuple<std::string, std::string, std::string>>{
+             {"120% big.JPG", "big.JPG", "jpg"}, {"x.PNG8", "x.PNG", "png8"}, {"a.JPG8", "a.JPG", "jpg"}, {"b.Jpg80%", "b.Jpg", "jpg"},
+             {"c.JPEG", "c.JPEG", "jpg"}, {"d.PNG24", "d.PNG", "png24"}, {"e.PNG32", "e.PNG", "png32"}, {"f.GIF", "f.GIF", "gif"},
+             {"g.WEBP", "g.WEBP", "webp"}, {"lower.jpg5", "lower.jpg", "jpg"}, {"lower.png8", "lower.png", "png8"}}) {
+        const auto one = parseAssetName(name, 72);
+        CHECK(one.size() == 1 && one[0].file == file && one[0].format == format);
+    }
     const auto b = parseAssetName("?x100 thumb.jpg50%", 72);
     CHECK(b.size() == 1 && !b[0].width && b[0].height == 100.0 && b[0].quality == 50);
     // Un « ? » qui n'est pas une taille devient un trait de soulignement (PhotoCraft #29970)

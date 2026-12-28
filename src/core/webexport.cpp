@@ -829,7 +829,8 @@ std::vector<AssetSpec> parseAssetName(const std::string& name, double dpi, std::
         if (dot == std::string::npos || dot == 0) continue;
         const std::string stem = file.substr(0, dot), ext = lower(file.substr(dot + 1));
         AssetSpec spec;
-        std::string outExt;
+        std::string outExt = file.substr(dot + 1); // telle que tapée, sans le nombre derrière (PhotoCraft #29967)
+        while (!outExt.empty() && !std::isalpha(static_cast<unsigned char>(outExt.back()))) outExt.pop_back();
         if (ext.starts_with("jpeg") || ext.starts_with("jpg")) {
             const std::string q = trimmed(std::string_view(ext).substr(ext.starts_with("jpeg") ? 4 : 3));
             if (!q.empty()) {
@@ -848,15 +849,14 @@ std::vector<AssetSpec> parseAssetName(const std::string& name, double dpi, std::
                 }
             }
             spec.format = "jpg";
-            outExt = ext.starts_with("jpeg") ? "jpeg" : "jpg";
         } else if (ext == "png" || ext == "png32") {
-            spec.format = "png32", outExt = "png";
+            spec.format = "png32";
         } else if (ext == "png24") {
-            spec.format = "png24", outExt = "png";
+            spec.format = "png24";
         } else if (ext == "png8") {
-            spec.format = "png8", outExt = "png";
+            spec.format = "png8";
         } else if (ext == "gif" || ext == "webp") {
-            spec.format = ext, outExt = ext;
+            spec.format = ext;
         } else {
             continue;
         }
