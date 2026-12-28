@@ -6369,7 +6369,7 @@ void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifie
         update();
         break;
     case Drag::ObjectSelect:
-        objEnd_ = toDoc(pos);
+        if (tools_->object.lasso || !moveDrawn(toDoc(pos), objStart_, objEnd_, [this] { return QRectF(objStart_, objEnd_).normalized(); })) objEnd_ = toDoc(pos);
         if (tools_->object.lasso) objPoints_.push_back(objEnd_);
         update();
         break;
@@ -6455,9 +6455,8 @@ void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifie
     }
     case Drag::Marquee: {
         // Barre d'espace enfoncée : la forme entière se déplace avec le pointeur (Photoshop)
-        const QPointF to = snapPoint(toDoc(pos));
-        if (spaceDown_) pressDoc_ += to - currentDoc_;
-        currentDoc_ = to;
+        const bool boxed = tools_->tool != Tool::SingleRowMarquee && tools_->tool != Tool::SingleColumnMarquee;
+        if (!boxed || !moveDrawn(toDoc(pos), pressDoc_, currentDoc_, [this] { return QRectF(marqueeRect()); })) currentDoc_ = snapPoint(toDoc(pos));
         if (tools_->tool == Tool::RectMarquee || tools_->tool == Tool::EllipseMarquee)
             showAlignmentGuides(marqueeRect(), false);
         update();
@@ -6536,8 +6535,13 @@ void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifie
     case Drag::ShapeBox: shapeBoxDrag(pos, mods); break;
     case Drag::TextPath: textPathMove(pos); break;
     case Drag::Shape:
-        if (spaceDown_) shapeStart_ += snapPoint(toDoc(pos)) - shapeEnd_; // la forme entière se déplace
-        shapeEnd_ = snapPoint(toDoc(pos));
+        // La barre d'espace déplace la forme entière
+        if (!moveDrawn(toDoc(pos), shapeStart_, shapeEnd_, [this] {
+                if (tools_->tool == Tool::Line) return QRectF(shapeStart_, shapeEnd_).normalized();
+                const auto b = draggedShape().curveBounds();
+                return b ? QRectF(QPointF((*b)[0], (*b)[1]), QPointF((*b)[2], (*b)[3])) : QRectF(shapeStart_, shapeEnd_).normalized();
+            }))
+            shapeEnd_ = snapPoint(toDoc(pos));
         shapeMods_ = mods;
         if (extras_.smartGuides) pathAlignmentGuides(draggedShape(), false);
         update();

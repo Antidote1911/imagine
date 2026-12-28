@@ -25,6 +25,38 @@ class UiTest406ObjetsB : public UiTests {
     }
 
 private slots:
+    // Barre d'espace pendant un tracé : tout le cadre se déplace, et ses bords et son centre s'aimantent (PhotoCraft #5748)
+    void spaceMovesTheDrawnBox()
+    {
+        MainWindow w;
+        QVERIFY(shown(w));
+        CanvasWidget* c = w.newDocument(400, 400, true);
+        Session* s = c->session();
+        guides(s, {220});
+        c->setFocus();
+        const double px = 3 / c->zoom();
+        const auto draw = [&](Tool tool, QPointF last) {
+            w.setTool(tool);
+            send(c, QEvent::MouseButtonPress, {100, 100});
+            send(c, QEvent::MouseMove, {150, 140});
+            QTest::keyPress(c, Qt::Key_Space);
+            send(c, QEvent::MouseMove, last);
+            send(c, QEvent::MouseButtonRelease, last);
+            QTest::keyRelease(c, Qt::Key_Space);
+        };
+        draw(Tool::RectMarquee, {270 - px, 190}); // le bord gauche à 3 pixels d'écran du repère
+        const img::Rect b = s->doc().selection().bounds();
+        QCOMPARE(QRect(b.x, b.y, b.w, b.h), QRect(220, 150, 50, 40));
+        draw(Tool::EllipseMarquee, {245 + px, 190}); // le centre
+        QCOMPARE(s->doc().selection().bounds().x, 195);
+        s->deselect();
+        draw(Tool::Rectangle, {270 - px, 190});
+        QVERIFY(s->doc().activeLayer()->shape);
+        const auto shape = s->doc().activeLayer()->vmask->path.curveBounds();
+        QVERIFY(shape);
+        QCOMPARE(QRectF(QPointF((*shape)[0], (*shape)[1]), QPointF((*shape)[2], (*shape)[3])), QRectF(220, 150, 50, 40));
+    }
+
     // Page haut, Page bas, Origine et Fin font défiler l'image, à zoom constant (PhotoCraft #8057)
     void pageKeysScroll()
     {
