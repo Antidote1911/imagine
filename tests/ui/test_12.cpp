@@ -9179,7 +9179,11 @@ private slots:
                 for (int x = 0; x < W; ++x) s->doc().layer(0).pixels.fillRect({x, y, 1, 1}, {uint8_t((x * 37 + y * 11) % 251), uint8_t((x * 5) % 256), uint8_t(y * 9), 255});
             s->pixelsChanged(QRect(0, 0, W, H));
             s->commit(QStringLiteral("Image"));
-            if (*depth) w.command(QLatin1String(depth))->trigger();
+            if (*depth) { // en RVB, Soufflerie ne se fait qu'en 8 bits (PhotoCraft #32466)
+                w.command(QStringLiteral("image.mode.cmyk"))->trigger();
+                w.command(QLatin1String(depth))->trigger();
+                QCOMPARE(s->doc().color.format.mode, img::ColorMode::Cmyk);
+            }
             const std::vector<float> before = read(s);
             const size_t n = static_cast<size_t>(s->doc().color.format.channels());
             s->doc().setSelection(img::Mask::rect(W, H, {16, 4, 32, 12}));

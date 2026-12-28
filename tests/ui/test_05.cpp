@@ -2522,7 +2522,12 @@ private slots:
         QVERIFY(show && !show->isChecked());
         show->trigger();
         QVERIFY(show->isChecked());
-        // Sur l'arrière-plan : il devient « Calque 0 » et prend le style (Bases › Ombre portée)
+        // L'arrière-plan seul refuse le style ; devenu « Calque 0 », il prend Bases › Ombre portée
+        const int refused = s->history().index();
+        panel->choose(0, 1, false);
+        QVERIFY(d.layer(0).background && !d.layer(0).style);
+        QCOMPARE(s->history().index(), refused);
+        s->layerFromBackground(QStringLiteral("Calque 0"));
         panel->choose(0, 1, false);
         QVERIFY(!d.layer(0).background);
         QVERIFY(d.layer(0).style && d.layer(0).style->items.size() == 1);
