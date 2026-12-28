@@ -793,7 +793,9 @@ public:
             }
             if (me->button() == Qt::RightButton) return true; // le menu du clic droit choisit lui-même le calque
             if (me->button() == Qt::LeftButton && me->position().x() < opt.rect.left() + kEyeWidth) {
-                if (e->type() == QEvent::MouseButtonPress) model->setData(index, !index.data(kVisibleRole).toBool(), kVisibleRole);
+                if (e->type() != QEvent::MouseButtonPress) return true;
+                if ((me->modifiers() & Qt::AltModifier) && !isEffect(index)) clicked_(index.row(), LayersPanel::Click::ShowOnly, me->modifiers());
+                else model->setData(index, !index.data(kVisibleRole).toBool(), kVisibleRole);
                 return true;
             }
             // Vignettes : la ligne est d'abord choisie par la liste, l'action suit
@@ -1611,6 +1613,12 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
     connect(list_->model(), &QAbstractItemModel::rowsMoved, this, [this](const QModelIndex&, int start, int, const QModelIndex&, int dest) {
         if (session_) dropped(start, dest > start ? dest - 1 : dest);
     });
+    // Le mode survolé, ou atteint au clavier, se montre tant que la liste est ouverte (PhotoCraft #22767)
+    blendPopup_ = blend_->view()->window();
+    blendPopup_->installEventFilter(this);
+    connect(blend_, &QComboBox::highlighted, this, [this](int index) {
+        if (session_ && blend_->view()->isVisible()) session_->previewBlend(static_cast<img::BlendMode>(blend_->itemData(index).toInt()));
+    });
     connect(blend_, &QComboBox::activated, this, [this](int index) {
         if (!session_) return;
         const int mode = blend_->itemData(index).toInt();
@@ -2018,6 +2026,14 @@ void LayersPanel::navigate(Step step, bool add)
 bool LayersPanel::eventFilter(QObject* watched, QEvent* event)
 {
     const QEvent::Type t = event->type();
+    if (watched == blendPopup_) {
+        if (t == QEvent::Hide && session_) session_->previewBlend(std::nullopt);
+        if (t == QEvent::Show) { // la liste rouverte garde la ligne survolée avant Échap : y revenir ne dirait rien
+            const QSignalBlocker block(blend_);
+            blend_->view()->setCurrentIndex(blend_->model()->index(blend_->currentIndex(), blend_->modelColumn(), blend_->rootModelIndex()));
+        }
+        return QWidget::eventFilter(watched, event);
+    }
     if (watched == list_->viewport()) {
         if (t == QEvent::Leave) emit layerHovered(-1);
         if (t == QEvent::Leave || t == QEvent::MouseMove) {
@@ -2824,6 +2840,15 @@ void LayersPanel::setStyleMenu(QMenu* menu)
     fx_->setMenu(menu);
 }
 
+void LayersPanel::toggleVisible(int i)
+{
+    const img::Document& doc = session_->doc();
+    const bool visible = !doc.layer(i).visible;
+    const recorder::Op shown{.kind = recorder::Kind::ShowLayer, .v = {double(visible), double(recorder::ordinal(doc, i))}, .text = doc.layer(i).name};
+    session_->setLayerVisible(i, visible);
+    if (doc.layer(i).visible == visible) recorder::add(shown);
+}
+
 void LayersPanel::addColorItems(QMenu* menu)
 {
     if (!session_) return;
@@ -2924,9 +2949,21 @@ void LayersPanel::clicked(int row, Click what, Qt::KeyboardModifiers mods)
         if (i != active && active >= 0) recorder::add(recorder::layer(session_->doc(), active));
         return;
     }
+    if (what == Click::ShowOnly) {
+        const int active = session_->doc().activeOrNone();
+        if (i != active) recorder::add(recorder::layer(session_->doc(), i));
+        if (session_->showOnly(i)) recorder::add({.kind = recorder::Kind::ShowOnly});
+        if (i != active && active >= 0) recorder::add(recorder::layer(session_->doc(), active));
+        return;
+    }
     if (what == Click::ColorMenu) {
         target(i);
         QMenu menu(this);
+        // D'abord un clic sur l'œil, puis Alt + clic (PhotoCraft #17359)
+        connect(menu.addAction(session_->doc().layer(i).visible ? tr("Masquer ce calque") : tr("Afficher ce calque")), &QAction::triggered, this,
+                [this, i] { toggleVisible(i); });
+        connect(menu.addAction(tr("Afficher/Masquer tous les autres calques")), &QAction::triggered, this, [this, row] { clicked(row, Click::ShowOnly); });
+        menu.addSeparator();
         addColorItems(&menu);
         menu_ = &menu;
         QAction* chosen = colorChoice_ >= 0 ? menu.actions().value(colorChoice_) : menu.exec(QCursor::pos());

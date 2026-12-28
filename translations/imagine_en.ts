@@ -10371,6 +10371,18 @@ or drop a file in the window.</translation>
 <context>
     <name>LayersPanel</name>
     <message>
+        <source>Masquer ce calque</source>
+        <translation>Hide this layer</translation>
+    </message>
+    <message>
+        <source>Afficher ce calque</source>
+        <translation>Show this layer</translation>
+    </message>
+    <message>
+        <source>Afficher/Masquer tous les autres calques</source>
+        <translation>Show/Hide all other layers</translation>
+    </message>
+    <message>
         <source>Arrière-plan</source>
         <translation>Background</translation>
     </message>

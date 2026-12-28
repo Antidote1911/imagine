@@ -392,7 +392,7 @@ void MainWindow::updateActions()
         commands_[QStringLiteral("layer.layerStyle.clear")]->setEnabled(s && std::ranges::any_of(s->doc().selectedLayers(), [s](int i) {
             return s->canStyle(i) && s->doc().layer(i).style && !s->doc().layer(i).style->items.empty();
         }));
-        commands_[QStringLiteral("layer.layerStyle.scaleEffects")]->setEnabled(styled);
+        commands_[QStringLiteral("layer.layerStyle.scaleEffects")]->setEnabled(styled && !several); // PhotoCraft #14993
         commands_[QStringLiteral("layer.rasterize.layerStyle")]->setEnabled(s && std::ranges::any_of(s->doc().selectedLayers(), [s](int i) {
             return s->canBakeStyle(i);
         }));
@@ -1253,6 +1253,9 @@ void MainWindow::updateActions()
     }
     // Calque par Couper ne prend qu'un calque ; Par Copier duplique tous ceux choisis (PhotoCraft #30560)
     if (s && s->doc().selectedLayers().size() > 1) commands_[QStringLiteral("layer.new.layerViaCut")]->setEnabled(false);
+    // Dans un groupe entièrement verrouillé, le calque ne se coupe pas ; ses propres verrous n'y font rien (PhotoCraft #18277)
+    if (const img::Layer* cut = s ? s->doc().activeLayer() : nullptr; cut && (cut->groupLocks & img::LockAll))
+        commands_[QStringLiteral("layer.new.layerViaCut")]->setEnabled(false);
     // Zoom avant : grisé au plus grand zoom ; le menu du clic droit le propose encore (PhotoCraft #32393)
     zoomFull_ = s && currentCanvas()->zoomFull();
     if (zoomFull_) commands_[QStringLiteral("view.zoomIn")]->setEnabled(false);

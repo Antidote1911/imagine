@@ -1548,6 +1548,7 @@ void Session::nudge(const QString& target, int pauseMs, const std::function<void
 
 void Session::commit(const QString& label, img::History::Change change)
 {
+    if (!blendBefore_.empty()) previewBlend(std::nullopt); // un mode seulement survolé ne s'enregistre pas
     if (inkPass_) {
         inkStep_ = {label, change};
         return;
@@ -12393,8 +12394,28 @@ bool Session::targetLocked() const
     return layer && !grayTarget() && layer->pixelsLocked();
 }
 
+void Session::previewBlend(std::optional<img::BlendMode> mode)
+{
+    bool changed = false;
+    for (const auto& [uid, was] : std::exchange(blendBefore_, {}))
+        for (int i = 0; i < doc_.layerCount(); ++i)
+            if (img::Layer& l = doc_.layer(i); l.uid == uid && l.blend != was) l.blend = was, changed = true;
+    if (mode && !floating_) {
+        const std::vector<int> layers = doc_.selectedLayers();
+        for (const int i : layers) {
+            img::Layer& l = doc_.layer(i);
+            if ((l.background && layers.size() > 1) || (l.allLocks() & img::LockAll) || l.blend == *mode || (*mode == img::BlendMode::PassThrough && !l.group)) continue;
+            blendBefore_.emplace_back(l.uid, l.blend);
+            l.blend = *mode;
+            changed = true;
+        }
+    }
+    if (changed) emit pixelsChanged(docRect());
+}
+
 void Session::setSelectedBlend(img::BlendMode mode)
 {
+    previewBlend(std::nullopt);
     const bool several = doc_.selectedLayers().size() > 1;
     bool changed = false;
     for (int i : doc_.selectedLayers()) {
@@ -12557,8 +12578,9 @@ void Session::layerFromBackground(const QString& name, img::BlendMode mode, int 
     layer->name = name.toStdString();
     layer->blend = mode;
     layer->opacity = static_cast<uint8_t>(std::clamp(opacity, 0, 100) * 255 / 100);
+    const bool hidden = !std::exchange(layer->visible, true); // un arrière-plan masqué se montre (PhotoCraft #14822)
     emit layersChanged();
-    if (mode != img::BlendMode::Normal || opacity < 100) emit pixelsChanged(docRect());
+    if (hidden || mode != img::BlendMode::Normal || opacity < 100) emit pixelsChanged(docRect());
     commit(tr("Calque d'après l'arrière-plan"));
 }
 

@@ -60,7 +60,8 @@ public:
                        ToggleClip,     // Alt + clic sur la ligne : masque d'écrêtage, comme dans Photoshop
                        Style,          // double-clic hors du nom et des vignettes, ou sur un effet : Style de calque
                        FxExpand,       // triangle à côté de « fx » : liste des effets ouverte ou fermée
-                       ColorMenu,      // clic droit sur l'œil : couleur du calque
+                       ColorMenu,      // clic droit sur l'œil : l'afficher ou le masquer, seul ou non, et sa couleur
+                       ShowOnly,       // Alt + clic sur l'œil : ce calque seul, ou l'affichage d'avant
                        EditText,       // double-clic sur la vignette d'un calque de texte : saisie du texte
                        EditContents,   // double-clic sur la vignette d'un objet dynamique : Modifier le contenu
                        MaskAlone,      // Alt + clic sur la vignette du masque : le masque seul, en gris
@@ -172,6 +173,7 @@ private:
     void clicked(int row, Click what, Qt::KeyboardModifiers mods = {});
     void targetComposite(bool same); // same : le clic garde les calques choisis
     void deleteTarget();
+    void toggleVisible(int layer);
     void target(int layer);
 
     QPointer<Session> session_;
@@ -183,6 +185,7 @@ public:
     void openSmartFilterMenu(int layer, int code) { smartFilterMenu(layer, code, {}); }
 private:
     QComboBox* blend_;
+    QWidget* blendPopup_ = nullptr; // la fenêtre de sa liste
     QSpinBox* opacity_;
     QSpinBox* fill_ = nullptr; // opacité de fond
     QListWidget* list_;

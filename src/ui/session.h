@@ -457,6 +457,8 @@ public:
     // Les mêmes réglages pour tous les calques sélectionnés, comme le panneau Calques de Photoshop (un seul état
     // d'historique ; l'opacité et le fond se valident par commitLayerOpacity et commitLayerFillOpacity)
     void setSelectedBlend(img::BlendMode mode);
+    // Le mode survolé dans la liste ouverte, montré sans rien valider ; rien : les modes d'avant (PhotoCraft #22767)
+    void previewBlend(std::optional<img::BlendMode> mode);
     void setSelectedOpacity(int percent);
     void setSelectedFillOpacity(int percent);
     void setSelectedLocks(uint8_t mask, uint8_t values);
@@ -2166,6 +2168,7 @@ private:
     void targetColors(); // les couches de couleur sont la cible, sans changer ce qui est montré
     void fixChannelView(); // rien de montré : les couches de couleur reviennent (PhotoCraft)
     std::optional<std::pair<uint64_t, std::vector<std::pair<uint64_t, bool>>>> showOnly_; // calque montré seul, et l'affichage d'avant
+    std::vector<std::pair<uint64_t, img::BlendMode>> blendBefore_; // calques d'un mode survolé, et leur mode
     img::Mask lastSelection_; // pour « Resélectionner »
     std::vector<QPoint> samplers_; // outil Échantillonnage de couleur (pixels du document)
     std::vector<int> samplerModes_;
