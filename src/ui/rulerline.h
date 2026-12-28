@@ -3,17 +3,20 @@
 
 #include <QPainter>
 
+#include <algorithm>
 #include <cmath>
 #include <numbers>
 #include <optional>
 
+// Maj : au pas de 45° le plus proche, sans jamais allonger la règle ; en biais, le plus petit des deux écarts (PhotoCraft #11985)
 inline QPointF constrainRulerPoint(QPointF origin, QPointF point)
 {
     const QPointF v = point - origin;
-    const double len = std::hypot(v.x(), v.y());
-    constexpr double step = std::numbers::pi / 4;
-    const double a = std::round(std::atan2(v.y(), v.x()) / step) * step;
-    return origin + QPointF(len * std::cos(a), len * std::sin(a));
+    const int step = static_cast<int>(std::lround(std::atan2(v.y(), v.x()) / (std::numbers::pi / 4))) & 3;
+    if (step == 0) return origin + QPointF(v.x(), 0);
+    if (step == 2) return origin + QPointF(0, v.y());
+    const double leg = std::min(std::abs(v.x()), std::abs(v.y()));
+    return origin + QPointF(std::copysign(leg, v.x()), std::copysign(leg, v.y()));
 }
 
 inline void drawRulerLine(QPainter& p, QPointF a, QPointF b, std::optional<QPointF> protractor = {})

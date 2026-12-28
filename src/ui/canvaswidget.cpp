@@ -1731,7 +1731,7 @@ void CanvasWidget::paintOverlayUnrotated(QPainter& p, const QRect& exposed, cons
         }
         p.restore();
     }
-    if (ruler_ && tools_->tool == Tool::Ruler) paintRuler(p);
+    if (ruler_ && extras_.samplers) paintRuler(p); // sous tous les outils (PhotoCraft #11987)
     paintSamplers(p);
     paintPaths(p);
     paintTextPath(p);
@@ -4346,22 +4346,18 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
     }
 
     if (tools_->tool == Tool::Ruler) {
-        // Près d'une extrémité : on la déplace (Alt sur l'origine : rapporteur) ; sinon, nouvelle ligne
-        const auto near = [&](QPointF d) { return QLineF(fromDoc(d), pos).length() <= 6; };
-        if (ruler_ && near(ruler_->start)) {
-            if ((mods & Qt::AltModifier) && !ruler_->protractor) {
-                ruler_->protractor = ruler_->start;
-                rulerPart_ = RulerPart::Protractor;
-            } else {
-                rulerPart_ = RulerPart::Start;
-            }
-        } else if (ruler_ && near(ruler_->end)) {
-            rulerPart_ = RulerPart::End;
-        } else if (ruler_ && ruler_->protractor && near(*ruler_->protractor)) {
-            rulerPart_ = RulerPart::Protractor;
-        } else {
+        // Une extrémité se déplace, le sommet du rapporteur et la ligne emportent toute la règle (PhotoCraft #11981) ; Alt sur
+        // une extrémité ouvre le rapporteur ; ailleurs, une nouvelle ligne
+        rulerBefore_ = ruler_;
+        pressDoc_ = docPos;
+        const auto part = rulerPartAt(pos);
+        rulerPart_ = part.value_or(RulerPart::End);
+        if (!part) {
             ruler_ = Ruler{docPos, docPos, {}};
-            rulerPart_ = RulerPart::End;
+        } else if ((mods & Qt::AltModifier) && (part == RulerPart::Start || part == RulerPart::End)) {
+            if (part == RulerPart::End) std::swap(ruler_->start, ruler_->end);
+            ruler_->protractor = ruler_->start;
+            rulerPart_ = RulerPart::Protractor;
         }
         drag_ = Drag::Ruler;
         update();
@@ -6447,6 +6443,13 @@ void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifie
     }
     case Drag::Ruler: {
         QPointF d = toDoc(pos);
+        if (rulerPart_ == RulerPart::Whole) {
+            const QPointF by = d - pressDoc_;
+            ruler_ = Ruler{rulerBefore_->start + by, rulerBefore_->end + by, rulerBefore_->protractor ? std::optional(*rulerBefore_->protractor + by) : std::nullopt};
+            update();
+            emit rulerChanged();
+            break;
+        }
         const QPointF origin = rulerPart_ == RulerPart::Start ? ruler_->end : ruler_->start;
         if (mods & Qt::ShiftModifier) d = constrainRulerPoint(origin, d);
         (rulerPart_ == RulerPart::Start ? ruler_->start : rulerPart_ == RulerPart::End ? ruler_->end : *ruler_->protractor) = d;
@@ -6959,10 +6962,12 @@ void CanvasWidget::pointerRelease()
         emit transformChanged();
         break;
     case Drag::Ruler:
-        // Un simple clic (ligne de longueur nulle) efface la mesure
+        // Un simple clic garde la règle qui était là (PhotoCraft #11980)
         drag_ = Drag::None;
-        if (ruler_ && ruler_->start == ruler_->end && !ruler_->protractor) clearRuler();
-        storeRuler();
+        if (ruler_ && (rulerPart_ == RulerPart::Protractor ? QLineF(ruler_->start, *ruler_->protractor) : QLineF(ruler_->start, ruler_->end)).length() < 0.5)
+            ruler_ = rulerBefore_;
+        update();
+        emit rulerChanged();
         break;
     case Drag::Paint:
         finishPaint(true);
@@ -9756,7 +9761,14 @@ bool CanvasWidget::event(QEvent* e)
             return true;
         }
     }
-    if (e->type() == QEvent::ShortcutOverride && (drag_ == Drag::ShapeBox || drag_ == Drag::TextPath || drag_ == Drag::Quick || drag_ == Drag::Count || pathLent_) && static_cast<QKeyEvent*>(e)->key() == Qt::Key_Escape) {
+    if (e->type() == QEvent::ShortcutOverride && (drag_ == Drag::ShapeBox || drag_ == Drag::TextPath || drag_ == Drag::Quick || drag_ == Drag::Count || drag_ == Drag::Ruler || pathLent_) && static_cast<QKeyEvent*>(e)->key() == Qt::Key_Escape) {
+        e->accept();
+        return true;
+    }
+    // Suppr et Retour arrière effacent la règle, pas la sélection
+    if (e->type() == QEvent::ShortcutOverride && tools_->tool == Tool::Ruler && ruler_ && drag_ == Drag::None && !isTransforming() && !isEditingText() &&
+        !(static_cast<QKeyEvent*>(e)->modifiers() & ~Qt::KeypadModifier) &&
+        (static_cast<QKeyEvent*>(e)->key() == Qt::Key_Delete || static_cast<QKeyEvent*>(e)->key() == Qt::Key_Backspace)) {
         e->accept();
         return true;
     }
@@ -10751,6 +10763,7 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
         updateCursorShape();
         return;
     }
+    if (tools_->tool == Tool::Ruler && rulerKey(e)) return;
     if (e->key() == Qt::Key_Escape && drag_ == Drag::Patch) {
         endPatchDrag();
         return;
@@ -11149,6 +11162,54 @@ void CanvasWidget::paintRuler(QPainter& p)
 {
     const QPointF a = fromDoc(ruler_->start), b = fromDoc(ruler_->end);
     drawRulerLine(p, a, b, ruler_->protractor ? std::optional(fromDoc(*ruler_->protractor)) : std::nullopt);
+}
+
+// Ce qu'un appui prend de la règle : un carré de 8 pixels d'écran de chaque côté d'un point, puis la même distance à la ligne ; les
+// branches d'un rapporteur ne prennent rien (PhotoCraft #11981)
+std::optional<CanvasWidget::RulerPart> CanvasWidget::rulerPartAt(QPointF pos) const
+{
+    if (!ruler_ || !extras_.samplers) return {};
+    const auto near = [&](QPointF doc) {
+        const QPointF d = fromDoc(doc) - pos;
+        return std::abs(d.x()) <= 8 && std::abs(d.y()) <= 8;
+    };
+    if (ruler_->protractor && near(*ruler_->protractor)) return RulerPart::Protractor;
+    if (near(ruler_->end)) return RulerPart::End;
+    if (near(ruler_->start)) return ruler_->protractor ? RulerPart::Whole : RulerPart::Start;
+    if (ruler_->protractor) return {};
+    const QPointF a = fromDoc(ruler_->start), ab = fromDoc(ruler_->end) - a, ap = pos - a;
+    const double len = QPointF::dotProduct(ab, ab), t = len > 0 ? QPointF::dotProduct(ap, ab) / len : -1;
+    if (t < 0 || t > 1 || std::hypot(ap.x() - t * ab.x(), ap.y() - t * ab.y()) > 8) return {};
+    return RulerPart::Whole;
+}
+
+// Échap pendant le glisser rend la règle d'avant (PhotoCraft #11986) ; les flèches la déplacent d'un pixel, de dix avec Maj, et
+// Suppr l'efface
+bool CanvasWidget::rulerKey(QKeyEvent* e)
+{
+    if (!ruler_ || isTransforming() || isEditingText()) return false;
+    if (drag_ == Drag::Ruler && e->key() == Qt::Key_Escape) {
+        drag_ = Drag::None;
+        ruler_ = rulerBefore_;
+        updateCursorShape();
+        update();
+        emit rulerChanged();
+        return true;
+    }
+    if (drag_ != Drag::None || (e->modifiers() & ~(Qt::ShiftModifier | Qt::KeypadModifier))) return false;
+    if (e->key() == Qt::Key_Delete || e->key() == Qt::Key_Backspace) {
+        clearRuler();
+        return true;
+    }
+    const QPoint arrow = arrowDelta(e);
+    if (arrow.isNull()) return false;
+    const QPointF by = nudgeInView(arrow);
+    ruler_->start += by;
+    ruler_->end += by;
+    if (ruler_->protractor) *ruler_->protractor += by;
+    update();
+    emit rulerChanged();
+    return true;
 }
 
 void CanvasWidget::storeRuler()

@@ -1936,7 +1936,10 @@ private:
     QPoint contentMoveOrigin_;
     QPoint patchOffset_; // outil Pièce : décalage de la sélection glissée, en pixels du document
     bool patchPreviewPending_ = false; // un aperçu de la Pièce attend son tour (les mouvements se regroupent)
-    enum class RulerPart { Start, End, Protractor } rulerPart_ = RulerPart::End;
+    enum class RulerPart { Start, End, Protractor, Whole } rulerPart_ = RulerPart::End;
+    std::optional<Ruler> rulerBefore_; // la règle avant l'appui : un clic et Échap la rendent
+    std::optional<RulerPart> rulerPartAt(QPointF pos) const;
+    bool rulerKey(QKeyEvent* e);
     void paintRuler(QPainter& p);         // Tampon de duplication : croix sur le point source pendant le trait
 
     // Tracé d'une sélection en cours

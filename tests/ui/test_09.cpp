@@ -2554,10 +2554,10 @@ private slots:
         QVERIFY(canvas->straightenLayer(false));
         QCOMPARE(s->doc().width(), 200);
         QVERIFY(s->doc().layer(1).bounds().h > 20);
-        // Un clic sans glisser efface la ligne
+        // Un clic sans glisser garde la ligne (PhotoCraft #11980)
         drag({}, {20, 50}, {180, 40});
         QTest::mouseClick(canvas, Qt::LeftButton, {}, at(100, 80));
-        QVERIFY(!canvas->ruler());
+        QVERIFY(canvas->ruler());
     }
 
     void longMenusScroll()
