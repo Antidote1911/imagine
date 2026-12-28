@@ -221,6 +221,38 @@ private slots:
         QVERIFY(bounds(s).right() > 70); // les lettres entières
     }
 
+    // Transformation manuelle : un côté se tire de 1 à 12 pixels hors de sa ligne, une poignée à 11, la rotation commence à 13 ; le
+    // bord avance de la course du pointeur, sans sauter à lui (PhotoCraft #28326, #28327)
+    void transformZones412()
+    {
+        MainWindow w;
+        CanvasWidget* c = open(w, 600, 500);
+        QVERIFY(c);
+        if (std::abs(c->devicePixelRatioF() - 1) > 1e-3) QSKIP("mesuré à l'échelle d'écran 100 %");
+        Session* s = c->session();
+        s->addLayer();
+        s->doc().activeLayer()->pixels.fillRect({200, 200, 200, 150}, {255, 0, 0, 255});
+        s->commit(QStringLiteral("Carré"));
+        w.command(QStringLiteral("view.snap"))->trigger();
+        const auto after = [&](QPointF from, QPointF by) {
+            w.command(QStringLiteral("edit.freeTransform"))->trigger();
+            drag(c, from, from + by);
+            const TransformState t = w.tools().transform;
+            c->cancelTransform();
+            return t;
+        };
+        const auto box = [](const TransformState& t) { return QPolygonF({t.map(t.box.topLeft()), t.map(t.box.topRight()), t.map(t.box.bottomRight()), t.map(t.box.bottomLeft())}).boundingRect(); };
+        const auto near = [](QRectF a, QRectF b) { return QLineF(a.topLeft(), b.topLeft()).length() < 1 && QLineF(a.bottomRight(), b.bottomRight()).length() < 1; };
+        for (const QPointF from : {QPointF(412, 300), QPointF(401, 300), QPointF(390, 275)}) { // hors du côté droit, et dedans près de sa poignée
+            const TransformState t = after(from, {30, 0});
+            QCOMPARE(t.angle, 0.);
+            QVERIFY(near(box(t), QRectF(200, 200, 230, 150)));
+        }
+        QVERIFY(after({413.5, 300}, {0, 60}).angle != 0);
+        const TransformState moved = after({385, 300}, {30, 0});
+        QVERIFY(near(box(moved), QRectF(230, 200, 200, 150)));
+    }
+
     // Échantillonnage : un point part de la table de montage et se pose où le bouton se relâche ; Échap l'abandonne ou le rend à sa
     // place (PhotoCraft #11729)
     void samplerFromOutside412()

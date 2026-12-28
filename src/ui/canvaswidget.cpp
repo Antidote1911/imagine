@@ -4257,6 +4257,11 @@ void CanvasWidget::transformPress(QPointF pos, Qt::KeyboardModifiers mods)
         applyTransform();
         return;
     }
+    // Un côté ou un coin se déplace de la course du pointeur, il ne saute pas à lui (PhotoCraft #28326)
+    if (transformPart_ < 8 && !t.warp && !t.contentAware && transformMode_ == TransformMode::Free) {
+        transformGrab_ = t.map(boxHandle(t.box, transformPart_)) - pressDoc_;
+        pressDoc_ += transformGrab_;
+    }
     transformStart_ = t;
     if (transformPart_ == TransformPivot) {
         // Saisi sur lui-même, ou posé sous le pointeur par Alt + clic (PhotoCraft)
@@ -6406,6 +6411,7 @@ void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifie
         if (moveControl_ < 8 || moveControl_ == kMoveControlTurn) { // la bande va plus loin que la poignée de la boîte ouverte
             const TransformState& t = tools_->transform;
             transformPart_ = moveControl_ == kMoveControlTurn ? int(TransformRotate) : moveControl_;
+            pressDoc_ -= std::exchange(transformGrab_, {});
             if (transformPart_ < 8 && !t.warp) {
                 transformGrab_ = t.map(boxHandle(t.box, transformPart_)) - pressDoc_;
                 pressDoc_ += transformGrab_;
@@ -6652,7 +6658,7 @@ void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifie
         break;
     }
     case Drag::Transform:
-        transformDragged_ = transformDragged_ || toDoc(pos) != pressDoc_;
+        transformDragged_ = transformDragged_ || toDoc(pos) + transformGrab_ != pressDoc_;
         dragTransform(toDoc(pos), mods);
         break;
     case Drag::ContentMoveBox: contentMoveDrag(toDoc(pos), mods); break;
@@ -9016,6 +9022,37 @@ int CanvasWidget::transformPartAt(QPointF pos, Qt::KeyboardModifiers mods) const
     // Le point de référence cède la place à une poignée aussi proche. Caché, il n'est pas saisi ; Alt le pose n'importe
     // où ailleurs que sur une poignée (PhotoCraft)
     const double reach = pivotShownAt(pos) ? QLineF(pos, fromDoc(t.pivot())).length() : -1;
+    // Transformation manuelle d'une boîte rectangulaire, même tournée, de plus de 47 pixels, à l'échelle d'écran 100 % : un côté se
+    // tire de 1 à 12 pixels hors de sa ligne, une poignée à 11 pixels, la rotation commence à 13 (PhotoCraft #28327, #28328). Rien
+    // ailleurs : les poignées seules
+    const auto band = [&]() -> std::optional<int> {
+        if (transformMode_ != TransformMode::Free || t.warp || t.contentAware || frameTransform_ || !viewRotation().isIdentity() ||
+            std::abs(devicePixelRatioF() - 1) >= 1e-3) return std::nullopt;
+        const QPointF a = fromDoc(t.map(boxHandle(t.box, 0))), b = fromDoc(t.map(boxHandle(t.box, 2))), c = fromDoc(t.map(boxHandle(t.box, 4))),
+                      d = fromDoc(t.map(boxHandle(t.box, 6)));
+        const QPointF along = b - a, down = d - a, off = a + along + down - c;
+        const double w = std::hypot(along.x(), along.y()), h = std::hypot(down.x(), down.y());
+        if (w <= 47 || h <= 47 || std::hypot(off.x(), off.y()) > 1e-3 || std::abs(QPointF::dotProduct(along, down)) > 1e-6 * w * h) return std::nullopt;
+        const double x = QPointF::dotProduct(pos - a, along) / w, y = QPointF::dotProduct(pos - a, down) / h;
+        const double dx = std::max(-x, x - w), dy = std::max(-y, y - h); // hors de la boîte, dans chacun de ses axes
+        const auto around = [&](double px, double py) { return std::max(std::abs(x - px), std::abs(y - py)) <= 11; };
+        const QPointF handles[8] = {{0, 0}, {w / 2, 0}, {w, 0}, {w, h / 2}, {w, h}, {w / 2, h}, {0, h}, {0, h / 2}};
+        for (int i = 0; i < 8; i += 2)
+            if (around(handles[i].x(), handles[i].y())) return i;
+        if (dx <= .5 && dy <= .5) {
+            for (int i = 1; i < 8; i += 2)
+                if (around(handles[i].x(), handles[i].y())) return i;
+            return int(TransformMove);
+        }
+        if (std::max(dx, dy) > 12.5) return int(TransformRotate);
+        return dy >= dx ? (y < 0 ? 1 : 5) : x < 0 ? 7 : 3;
+    };
+    if (const auto part = band()) {
+        const bool handle = *part < 8;
+        if (handle && (reach < 0 || QLineF(pos, fromDoc(t.map(boxHandle(t.box, *part)))).length() <= reach)) return *part;
+        if (reach >= 0) return TransformPivot;
+        return !handle && (mods & Qt::AltModifier) && !(mods & Qt::ControlModifier) ? int(TransformPivot) : *part;
+    }
     QPolygonF quad;
     for (int i = 0; i < 8; ++i) {
         const QPointF h = fromDoc(t.map(boxHandle(t.box, i)));
@@ -14188,25 +14225,28 @@ int CanvasWidget::moveControlAt(QPointF pos) const
     if (!box) return -1;
     const auto pts = controlPoints(*box);
     const bool pivot = tools_->showReferencePoint && QLineF(pos, pts[8]).length() <= 5;
-    // Bandes mesurées, en pixels d'écran à tout zoom, d'une boîte droite de plus de 47 pixels (PhotoCraft #28324, #28325) : hors
-    // de la boîte le coin jusqu'à 7,5, le côté de 0,5 à 10,5, puis la rotation jusqu'à 23,5 ; dedans, 11 autour d'un coin ou du
-    // milieu d'un côté. La ligne et le reste de la boîte sont à l'outil Déplacement.
+    // Bandes mesurées, en pixels d'écran à tout zoom, d'une boîte droite de plus de 47 pixels (PhotoCraft #28324, #28325, #28327) :
+    // hors de la boîte le coin jusqu'à 11, le côté de 0,5 à 12,5, puis la rotation jusqu'à 24,5 (7,5, 10,5 et 23,5 à une autre
+    // échelle d'écran que 100 %) ; dedans, 11 autour d'un coin ou du milieu d'un côté. La ligne et le reste de la boîte sont à
+    // l'outil Déplacement.
     const QRectF r(pts[0], pts[4]);
     const double px = devicePixelRatioF();
+    const bool plain = std::abs(px - 1) < 1e-3;
+    const double corner = plain ? 11 : 7.5, edge = plain ? 12.5 : 10.5, turn = plain ? 24.5 : 23.5;
     if (viewRotation().isIdentity() && pts[0].y() == pts[2].y() && pts[0].x() == pts[6].x() && r.width() * px > 47 && r.height() * px > 47) {
         const auto around = [&](size_t i, double reach) { return std::max(std::abs(pos.x() - pts[i].x()), std::abs(pos.y() - pts[i].y())) * px <= reach; };
         const double dx = std::max(r.left() - pos.x(), pos.x() - r.right()) * px, dy = std::max(r.top() - pos.y(), pos.y() - r.bottom()) * px;
         for (size_t i = 0; i < 8; i += 2)
-            if (around(i, 7.5)) return int(i);
+            if (around(i, corner)) return int(i);
         if (dx <= 0.5 && dy <= 0.5) {
             for (size_t i = 0; i < 8; ++i)
                 if (around(i, 11)) return int(i);
             return pivot ? 8 : -1;
         }
         const double out = std::max(dx, dy);
-        if (out <= 10.5 && dx <= 0.5) return pos.y() < r.top() ? 1 : 5;
-        if (out <= 10.5 && dy <= 0.5) return pos.x() < r.left() ? 7 : 3;
-        return out <= 23.5 ? kMoveControlTurn : -1;
+        if (out <= edge && dx <= 0.5) return pos.y() < r.top() ? 1 : 5;
+        if (out <= edge && dy <= 0.5) return pos.x() < r.left() ? 7 : 3;
+        return out <= turn ? kMoveControlTurn : -1;
     }
     for (int i = 0; i < 8; ++i)
         if (std::abs(pos.x() - pts[static_cast<size_t>(i)].x()) <= 5 && std::abs(pos.y() - pts[static_cast<size_t>(i)].y()) <= 5) return i;
