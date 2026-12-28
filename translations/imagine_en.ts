@@ -8432,6 +8432,26 @@ or drop a file in the window.</translation>
         <source>Exporter les dégradés sélectionnés…</source>
         <translation>Export Selected Gradients…</translation>
     </message>
+    <message>
+        <source>Dégradés hérités</source>
+        <translation>Legacy Gradients</translation>
+    </message>
+    <message>
+        <source>Renommer le dégradé</source>
+        <translation>Rename Gradient</translation>
+    </message>
+    <message>
+        <source>Nom :</source>
+        <translation>Name:</translation>
+    </message>
+    <message>
+        <source>Ajouter les dégradés par défaut</source>
+        <translation>Append Default Gradients</translation>
+    </message>
+    <message>
+        <source>Ajouter les dégradés par défaut à la fin des dégradés prédéfinis ?</source>
+        <translation>Add the default gradients to the end of the gradient presets?</translation>
+    </message>
 </context>
 <context>
     <name>GradientStore</name>
@@ -10786,6 +10806,10 @@ or drop a file in the window.</translation>
     <message>
         <source>Modifier le contour…</source>
         <translation>Edit Contour…</translation>
+    </message>
+    <message>
+        <source>Nom du dégradé</source>
+        <translation>Gradient Name</translation>
     </message>
 </context>
 <context>
@@ -20771,6 +20795,10 @@ Use higher values to reduce the shakiness of brush strokes</translation>
         <source>Aligner sur</source>
         <translation>Align To</translation>
     </message>
+    <message>
+        <source>Nom du dégradé</source>
+        <translation>Gradient Name</translation>
+    </message>
 </context>
 <context>
     <name>ParagraphPanel</name>
@@ -21119,6 +21147,57 @@ Use higher values to reduce the shakiness of brush strokes</translation>
     <message>
         <source>Bibliothèque de motifs (*.pat)</source>
         <translation>Pattern Library (*.pat)</translation>
+    </message>
+</context>
+<context>
+    <name>GradientPickerBox</name>
+    <message>
+        <source>Options de dégradé</source>
+        <translation>Gradient Options</translation>
+    </message>
+    <message>
+        <source>Nouveau dégradé prédéfini…</source>
+        <translation>New Gradient Preset…</translation>
+    </message>
+    <message>
+        <source>Renommer le dégradé…</source>
+        <translation>Rename Gradient…</translation>
+    </message>
+    <message>
+        <source>Supprimer le dégradé…</source>
+        <translation>Delete Gradient…</translation>
+    </message>
+    <message>
+        <source>Texte seul</source>
+        <translation>Text Only</translation>
+    </message>
+    <message>
+        <source>Petite vignette</source>
+        <translation>Small Thumbnail</translation>
+    </message>
+    <message>
+        <source>Grande vignette</source>
+        <translation>Large Thumbnail</translation>
+    </message>
+    <message>
+        <source>Petite liste</source>
+        <translation>Small List</translation>
+    </message>
+    <message>
+        <source>Grande liste</source>
+        <translation>Large List</translation>
+    </message>
+    <message>
+        <source>Ajouter les dégradés par défaut…</source>
+        <translation>Append Default Gradients…</translation>
+    </message>
+    <message>
+        <source>Importer des dégradés…</source>
+        <translation>Import Gradients…</translation>
+    </message>
+    <message>
+        <source>Exporter les dégradés sélectionnés…</source>
+        <translation>Export Selected Gradients…</translation>
     </message>
 </context>
 <context>
@@ -38442,6 +38521,146 @@ Data points must be set before measurements can be recorded.</translation>
     <message>
         <source>Le plan finirait à l&apos;image %1, et un montage est limité à %2 images.</source>
         <translation>The clip would end at frame %1, and a timeline is limited to %2 frames.</translation>
+    </message>
+    <message>
+        <source>Arc-en-ciel transparent</source>
+        <translation>Transparent Rainbow</translation>
+    </message>
+    <message>
+        <source>Bandes transparentes</source>
+        <translation>Transparent Stripes</translation>
+    </message>
+    <message>
+        <source>Densité neutre</source>
+        <translation>Neutral Density</translation>
+    </message>
+    <message>
+        <source>Harmonie</source>
+        <translation>Harmony</translation>
+    </message>
+    <message>
+        <source>Virage</source>
+        <translation>Toning</translation>
+    </message>
+    <message>
+        <source>Bruit</source>
+        <translation>Noise</translation>
+    </message>
+    <message>
+        <source>Simple</source>
+        <translation>Simple</translation>
+    </message>
+    <message>
+        <source>Dégradés hérités</source>
+        <translation>Legacy Gradients</translation>
+    </message>
+    <message>
+        <source>Dégradés par défaut hérités</source>
+        <translation>Legacy Default Gradients</translation>
+    </message>
+    <message>
+        <source>Spectre</source>
+        <translation>Spectrum</translation>
+    </message>
+    <message>
+        <source>Cuivre</source>
+        <translation>Copper</translation>
+    </message>
+    <message>
+        <source>Bleu vers sarcelle</source>
+        <translation>Blue to Teal</translation>
+    </message>
+    <message>
+        <source>Magenta vers orange</source>
+        <translation>Magenta to Orange</translation>
+    </message>
+    <message>
+        <source>Forêt</source>
+        <translation>Forest</translation>
+    </message>
+    <message>
+        <source>Coucher de soleil</source>
+        <translation>Sunset</translation>
+    </message>
+    <message>
+        <source>Prune</source>
+        <translation>Plum</translation>
+    </message>
+    <message>
+        <source>Ardoise</source>
+        <translation>Slate</translation>
+    </message>
+    <message>
+        <source>Harmonies de couleurs 1</source>
+        <translation>Color Harmonies 1</translation>
+    </message>
+    <message>
+        <source>Harmonies de couleurs 2</source>
+        <translation>Color Harmonies 2</translation>
+    </message>
+    <message>
+        <source>Métaux</source>
+        <translation>Metals</translation>
+    </message>
+    <message>
+        <source>Doré</source>
+        <translation>Gold</translation>
+    </message>
+    <message>
+        <source>Argent</source>
+        <translation>Silver</translation>
+    </message>
+    <message>
+        <source>Bronze</source>
+        <translation>Bronze</translation>
+    </message>
+    <message>
+        <source>Échantillons de bruit</source>
+        <translation>Noise Samples</translation>
+    </message>
+    <message>
+        <source>Virage photographique</source>
+        <translation>Photographic Toning</translation>
+    </message>
+    <message>
+        <source>Effets spéciaux</source>
+        <translation>Special Effects</translation>
+    </message>
+    <message>
+        <source>Électrique</source>
+        <translation>Electric</translation>
+    </message>
+    <message>
+        <source>Éruption solaire</source>
+        <translation>Solar Flare</translation>
+    </message>
+    <message>
+        <source>Grands fonds</source>
+        <translation>Deep Sea</translation>
+    </message>
+    <message>
+        <source>Ultraviolet</source>
+        <translation>Ultraviolet</translation>
+    </message>
+    <message>
+        <source>Aurore</source>
+        <translation>Aurora</translation>
+    </message>
+    <message>
+        <source>Spectres</source>
+        <translation>Spectrums</translation>
+    </message>
+    <message>
+        <source>Spectre chaud</source>
+        <translation>Warm Spectrum</translation>
+    </message>
+    <message>
+        <source>Spectre froid</source>
+        <translation>Cool Spectrum</translation>
+    </message>
+    <message>
+        <source>Spectre pastel</source>
+        <translation>Pastel Spectrum</translation>
     </message>
 </context>
 <context>

@@ -103,6 +103,7 @@ const std::vector<PanelCommand>& panelCommands()
         {"panel.gradients.delete", "gradients", "GradientPicker", "Supprimer le dégradé…", "Supprimer le groupe…"},
         {"panel.gradients.import", "gradients", "GradientPicker", "Importer des dégradés…"},
         {"panel.gradients.export", "gradients", "GradientPicker", "Exporter les dégradés sélectionnés…"},
+        {"panel.gradients.appendLegacy", "gradients", "GradientPicker", "Dégradés hérités"},
 
         {"panel.histogram.uncachedRefresh", "histogram", "HistogramPanel", "Actualisation sans cache"},
         {"panel.histogram.compact", "histogram", "HistogramPanel", "Vue compacte"},

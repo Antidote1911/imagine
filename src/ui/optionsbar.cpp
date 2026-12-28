@@ -75,6 +75,7 @@
 #include "gradientpicker.h"
 #include "patternpicker.h"
 #include "presetguard.h"
+#include "presetpanel.h"
 
 #include <bit>
 #include <cmath>
@@ -5877,7 +5878,7 @@ void OptionsBar::popupGradientPreset(QPoint globalPos)
     if (!gradientMenu_ || tools_->tool != Tool::Gradient) return;
     gradientMenu_->atPointer = true;
     gradientMenu_->popup(globalPos);
-    gradientPicker_->setFocus(Qt::PopupFocusReason);
+    gradientBox_->setFocus(Qt::PopupFocusReason);
 }
 
 QWidget* OptionsBar::gradientPage()
@@ -5918,8 +5919,16 @@ QWidget* OptionsBar::gradientPage()
     gradientPicker_->installEventFilter(menu);
     gradientPicker_->setObjectName(QStringLiteral("gradientPicker"));
     gradientPicker_->setMinimumSize(260, 320);
+    gradientBox_ = new GradientPickerBox(gradientPicker_, menu, QStringLiteral("gradientPickerView"), QStringLiteral("gradientPicker"), [this, menu] {
+        menu->close();
+        bool ok = false;
+        const auto preset = tools_->gradient.preset;
+        const QString name = QInputDialog::getText(window(), tr("Nom du dégradé"), tr("Nom :"), QLineEdit::Normal, QString::fromStdString(preset.name), &ok);
+        if (ok && !name.trimmed().isEmpty()) gradientPicker_->showPreset(GradientStore::instance().add(preset, name));
+    });
+    if (auto* grid = gradientBox_->findChild<QAbstractItemView*>(QStringLiteral("presetGrid"))) grid->installEventFilter(menu);
     auto* action = new QWidgetAction(menu);
-    action->setDefaultWidget(gradientPicker_);
+    action->setDefaultWidget(gradientBox_);
     menu->addAction(action);
     gradientPreview_->setMenu(menu);
     connect(gradientPicker_, &GradientPicker::chosen, this, [this, menu](const img::GradientPreset& preset) {

@@ -42,6 +42,9 @@ struct GradientGroup {
 };
 
 std::vector<GradientGroup> builtinGradients();
+// Le groupe « Dégradés hérités » et ses onze sous-groupes, dans l'ordre et aux tailles de Photoshop (PhotoCraft #17550) ; le
+// menu du panneau l'ajoute à la fin de la bibliothèque
+GradientGroup legacyGradients();
 
 // Arrêts prêts à peindre : (position, couleur droite RVBA de 0 à 1), avec les couleurs de premier plan et
 // d'arrière-plan données (RVB de 0 à 1)

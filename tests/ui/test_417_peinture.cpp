@@ -78,6 +78,46 @@ private slots:
         QCOMPARE(qRound(dose * 255), 127);
     }
 
+    // Dégradés hérités : onze sous-groupes ajoutés à la suite, une fois de plus à chaque appel (PhotoCraft #17550)
+    void legacyGradientGroup()
+    {
+        const img::GradientGroup legacy = img::legacyGradients();
+        std::vector<size_t> sizes;
+        for (const auto& g : legacy.subgroups) sizes.push_back(g.items.size());
+        QCOMPARE(sizes, (std::vector<size_t>{16, 16, 13, 5, 16, 11, 8, 38, 14, 5, 4}));
+        QVERIFY(legacy.items.empty());
+        for (const auto& g : legacy.subgroups)
+            for (const auto& p : g.items) QVERIFY2(!p.name.empty() && p.colors.size() >= 2 && p.colors.front().location == 0 && p.colors.back().location == 1, p.name.c_str());
+        GradientStore& store = GradientStore::instance();
+        store.reset();
+        const auto restore = qScopeGuard([&] { store.reset(); });
+        const size_t before = store.groups().size();
+        MainWindow w;
+        auto* panel = w.panel(QStringLiteral("gradients"))->findChild<GradientPicker*>();
+        QVERIFY(panel);
+        for (size_t n = 1; n <= 2; ++n) {
+            QMenu menu;
+            panel->fillMenu(menu);
+            auto* append = menu.findChild<QAction*>(QStringLiteral("gradientsAppendLegacy"));
+            QVERIFY(append && append->isEnabled());
+            append->trigger();
+            QCOMPARE(store.groups().size(), before + n);
+            QCOMPARE(store.groups().back().subgroups, legacy.subgroups);
+            QCOMPARE(store.groups().back().name, n == 1 ? legacy.name : legacy.name + " 1");
+        }
+        // Gardés d'une séance à l'autre, sous-groupes compris
+        store.reload();
+        QCOMPARE(store.groups().size(), before + 2);
+        const auto& kept = store.groups()[before];
+        QCOMPARE(kept.name, legacy.name);
+        QCOMPARE(kept.subgroups.size(), size_t(11));
+        for (size_t i = 0; i < 11; ++i) {
+            QCOMPARE(kept.subgroups[i].name, legacy.subgroups[i].name);
+            QCOMPARE(kept.subgroups[i].items.size(), sizes[i]);
+        }
+        QVERIFY(kept.subgroups[0].items[0].colors[0].source == img::GradientPreset::Source::Foreground);
+    }
+
     // Doigt sous 100 % : le transport mesuré ne vaut que pour une pointe ronde simple et toutes les couches (PhotoCraft #12956)
     void smudgeDecayOnlyWhereMeasured()
     {
@@ -218,6 +258,115 @@ private slots:
                                                {100, 80, 118, 40}, {100, 80, 122, 40}, {100, 80, 2, 40}}, 50), QStringLiteral("1101010101"));
         // Lab : 10 niveaux de clarté pris à 10, 11 non ; deux couches opposées comptent par leur demi-écart
         QCOMPARE(erased(img::ColorMode::Lab, {{128, 128, 128, 0}, {138, 128, 128, 0}, {139, 128, 128, 0}, {128, 134, 122, 0}, {128, 132, 124, 0}}, 10), QStringLiteral("11001"));
+    }
+
+    // Sélecteur de dégradé de l'outil : roue dentée, bouton Nouveau et cinq vues gardées (PhotoCraft #18646)
+    void gradientPickerGear()
+    {
+        QSettings().remove(QStringLiteral("gradientPickerView"));
+        GradientStore& store = GradientStore::instance();
+        store.reset();
+        const auto restore = qScopeGuard([&] { store.reset(); QSettings().remove(QStringLiteral("gradientPickerView")); });
+        MainWindow w;
+        w.resize(1220, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        w.newDocument(100, 80, true);
+        w.setTool(Tool::Gradient);
+        auto* options = w.findChild<OptionsBar*>();
+        auto* picker = options->findChild<GradientPicker*>(QStringLiteral("gradientPicker"));
+        auto* gear = options->findChild<QToolButton*>(QStringLiteral("gradientPickerGear"));
+        auto* popup = options->findChild<QToolButton*>(QStringLiteral("gradientPreview"))->menu();
+        QVERIFY(picker && gear && gear->menu() && popup);
+        const auto row = [&](const char* name) { return options->findChild<QAction*>(QStringLiteral("gradientPicker") + QLatin1String(name)); };
+        const auto opens = [&] { emit gear->menu()->aboutToShow(); };
+        // Un dégradé choisi : Renommer, Supprimer et Exporter s'ouvrent
+        picker->clearSelection();
+        picker->setCurrentItem(nullptr);
+        opens();
+        QVERIFY(!row("Rename")->isEnabled() && !row("Delete")->isEnabled() && !row("Export")->isEnabled() && row("Import")->isEnabled());
+        const QString third = QString::fromStdString(store.groups()[0].items[2].name);
+        picker->showPreset(third);
+        opens();
+        QVERIFY(row("Rename")->isEnabled() && row("Delete")->isEnabled() && row("Export")->isEnabled());
+        // Vues : la grille ou la liste, retenue
+        popup->popup(w.mapToGlobal(QPoint(50, 50)));
+        QTRY_VERIFY(picker->isVisible());
+        auto* grid = options->findChild<QAbstractItemView*>(QStringLiteral("presetGrid"));
+        QVERIFY(grid && row("View3")->isChecked());
+        for (int k : {1, 2, 0, 4, 3}) {
+            row(qPrintable(QStringLiteral("View%1").arg(k)))->trigger();
+            QCOMPARE(grid->isVisible(), k == 1 || k == 2);
+            QCOMPARE(picker->isVisible(), k != 1 && k != 2);
+            QCOMPARE(QSettings().value(QStringLiteral("gradientPickerView")).toInt(), k);
+            QCOMPARE(picker->currentItem()->icon(0).isNull(), k == 0);
+        }
+        // Renommer, Nouveau, Supprimer, Ajouter les dégradés par défaut : la liste se ferme avant la question
+        const auto answers = [&](const std::function<void(QDialog*)>& act) {
+            QTimer::singleShot(0, &w, [&, act] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if (!dlg) return;
+                QVERIFY(!popup->isVisible());
+                act(dlg);
+            });
+        };
+        answers([](QDialog* d) { d->findChild<QLineEdit*>()->setText(QStringLiteral("Encre et papier")); d->accept(); });
+        row("Rename")->trigger();
+        QCOMPARE(store.groups()[0].items[2].name, std::string("Encre et papier"));
+        const size_t before = store.groups()[0].items.size();
+        answers([](QDialog* d) { d->findChild<QLineEdit*>()->setText(QStringLiteral("Mon dégradé")); d->accept(); });
+        options->findChild<QToolButton*>(QStringLiteral("gradientPickerNew"))->click();
+        QCOMPARE(store.groups()[0].items.size(), before + 1);
+        QCOMPARE(store.groups()[0].items.back().name, std::string("Mon dégradé"));
+        QCOMPARE(picker->currentItem()->text(0), QStringLiteral("Mon dégradé"));
+        answers([](QDialog* d) { qobject_cast<QMessageBox*>(d)->button(QMessageBox::Yes)->click(); });
+        row("Delete")->trigger();
+        QCOMPARE(store.groups()[0].items.size(), before);
+        const size_t groups = store.groups().size();
+        answers([](QDialog* d) { d->reject(); });
+        row("Defaults")->trigger();
+        QCOMPARE(store.groups().size(), groups);
+        answers([](QDialog* d) { qobject_cast<QMessageBox*>(d)->button(QMessageBox::Ok)->click(); });
+        row("Defaults")->trigger();
+        QCOMPARE(store.groups().size(), 2 * groups);
+        QCOMPARE(store.groups()[groups].name, store.groups()[0].name + " 1");
+    }
+
+    // Incrustation en dégradé : Nouveau garde le dégradé de l'effet, Ajouter complète la bibliothèque (PhotoCraft #14911)
+    void overlayGradientGear()
+    {
+        GradientStore& store = GradientStore::instance();
+        store.reset();
+        const auto restore = qScopeGuard([&] { store.reset(); });
+        LayerStyleDialog::State state;
+        auto style = std::make_shared<img::LayerStyle>();
+        style->items.push_back(img::defaultEffect(img::FxKind::GradientOverlay));
+        style->items.front().gradient.stops.front().second = {1, 0, 0};
+        state.style = *style;
+        LayerStyleDialog dialog(nullptr, state, img::FxKind::GradientOverlay, {});
+        dialog.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&dialog));
+        const size_t items = store.groups()[0].items.size(), groups = store.groups().size();
+        QTimer::singleShot(0, &dialog, [&] {
+            auto* ask = qobject_cast<QInputDialog*>(QApplication::activeModalWidget());
+            QVERIFY(ask);
+            ask->setTextValue(QStringLiteral("De l'effet"));
+            ask->accept();
+        });
+        auto* create = dialog.findChild<QAction*>(QStringLiteral("overlayGradientNewRow"));
+        QVERIFY(create);
+        create->trigger();
+        QCOMPARE(store.groups()[0].items.size(), items + 1);
+        const img::GradientPreset& made = store.groups()[0].items.back();
+        QCOMPARE(made.name, std::string("De l'effet"));
+        QCOMPARE(made.colors.front().rgb, (std::array<float, 3>{1, 0, 0}));
+        QTimer::singleShot(0, &dialog, [&] {
+            auto* ask = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+            QVERIFY(ask);
+            ask->button(QMessageBox::Ok)->click();
+        });
+        dialog.findChild<QAction*>(QStringLiteral("overlayGradientDefaults"))->trigger();
+        QCOMPARE(store.groups().size(), 2 * groups);
     }
 };
 

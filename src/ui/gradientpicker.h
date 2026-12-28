@@ -25,6 +25,7 @@ public:
     static GradientStore& instance();
     const std::vector<img::GradientGroup>& groups() const { return groups_; }
     void setGroups(std::vector<img::GradientGroup> groups);
+    void append(std::vector<img::GradientGroup> groups); // à la fin, renommés (« Bleus 1 ») si leur nom est pris
     void reset(); // les dégradés par défaut
     void reload();
     // Migrer les paramètres prédéfinis : les groupes des réglages donnés dont le nom manque ici, ajoutés à la fin ; rend leur nombre
@@ -64,6 +65,11 @@ public:
     // Panneau Dégradés : un dégradé se glisse sur l'image, qui le dépose (CanvasWidget, Session::dropGradient)
     void enablePanelActions();
     void fillMenu(QMenu& menu, QAbstractItemView* view = nullptr);
+    // Menu d'un sélecteur d'outil (PhotoCraft #18646) : ces commandes demandent d'abord, dans une boîte posée sur owner
+    void renameSelected(QWidget* owner);
+    void deleteRow(QWidget* owner = nullptr);
+    void exportSelected(QWidget* owner);
+    static void askAppendDefaults(QWidget* owner);
     static constexpr const char* kMime = "application/x-imagine-gradient";
     static std::optional<img::GradientPreset> presetFromMime(const QMimeData* data);
 
@@ -81,7 +87,6 @@ private:
     bool panel_ = false;
     bool rebuilding_ = false;
     void renameRow(QTreeWidgetItem* item);
-    void deleteRow();
     std::vector<std::pair<img::GradientPreset, std::vector<std::string>>> selectedGradients() const;
     const img::GradientPreset* presetAt(const QTreeWidgetItem* item) const;
     std::vector<img::GradientGroup> groups_;
