@@ -519,7 +519,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
         {QStringLiteral("view.newGuide"), {[this] {
              Session* s = idleSession();
              if (!s) return;
-             if (const auto g = askNewGuide(this, prefs_.guideColor)) {
+             if (const auto g = askNewGuide(this, prefs_.guideColor, GuidePage{double(s->doc().width()), double(s->doc().height()), s->doc().resolution})) {
                  const bool visible = guidesVisible();
                  s->addGuide(*g, tr("Nouveau repère"));
                  if (visible) revealGuides({*g}); // tous masqués, ils le restent
@@ -536,7 +536,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
                  if (l)
                      if (auto next = img::layoutGuides(*l, s->doc().bounds(), before, why)) shown = std::move(*next);
                  s->setGuides(std::move(shown), QString());
-             });
+             }, GuidePage{double(s->doc().width()), double(s->doc().height()), s->doc().resolution});
              s->setGuides(before, QString());
              if (!layout) return;
              if (auto next = img::layoutGuides(*layout, s->doc().bounds(), before, why)) {
@@ -587,7 +587,8 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
              if (!c || !idleSession() || c->selectedGuides().empty()) return;
              std::vector<img::Guide> guides = c->session()->doc().guides, chosen;
              for (const int i : c->selectedGuides()) chosen.push_back(guides[static_cast<size_t>(i)]);
-             const auto edit = askEditGuides(this, chosen, prefs_.guideColor);
+             const img::Document& d = c->session()->doc();
+             const auto edit = askEditGuides(this, chosen, prefs_.guideColor, GuidePage{double(d.width()), double(d.height()), d.resolution});
              if (!edit) return;
              chosen.clear();
              for (const int i : c->selectedGuides()) {

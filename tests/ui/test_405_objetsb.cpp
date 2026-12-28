@@ -130,6 +130,66 @@ private slots:
         }
     }
 
+    // L et H en % prennent une longueur tapée, X et Y aussi ; règles en % : l'échelle à côté du pointeur (PhotoCraft #6293, #9400)
+    void transformFieldLengths()
+    {
+        MainWindow w;
+        QVERIFY(shown(w));
+        CanvasWidget* c = w.newDocument(400, 400, true);
+        Session* s = c->session();
+        s->doc().resolution = 300;
+        s->addLayer();
+        s->doc().activeLayer()->pixels.fillRect({50, 50, 100, 50}, {255, 0, 0, 255});
+        s->notifyPixels(QRect(0, 0, 400, 400));
+        QVERIFY(c->beginTransform());
+        QCOMPARE(w.tools().transform.box, QRectF(50, 50, 100, 50));
+        auto* across = w.findChild<QDoubleSpinBox*>(QStringLiteral("transformWidth"));
+        auto* down = w.findChild<QDoubleSpinBox*>(QStringLiteral("transformHeight"));
+        QVERIFY(across && down);
+        w.tools().transform.link = false;
+        c->update();
+        emit c->transformChanged();
+        const auto type = [&](QDoubleSpinBox* f, const QString& text) {
+            auto* edit = f->findChild<QLineEdit*>();
+            f->setFocus();
+            edit->selectAll();
+            QTest::keyClicks(edit, text);
+            QTest::keyClick(edit, Qt::Key_Return);
+            return f == across ? w.tools().transform.scaleX * 100 : w.tools().transform.scaleY * 100;
+        };
+        const auto near = [](double a, double b) { return std::abs(a - b) < 0.01; };
+        for (const auto& [text, percent] : std::vector<std::pair<QString, double>>{{QStringLiteral("40px"), 40}, {QStringLiteral("2 in"), 600}, {QStringLiteral("5cm"), 5 / 2.54 * 300},
+                                                                                  {QStringLiteral("25.4mm"), 300}, {QStringLiteral("72pt"), 300}, {QStringLiteral("-40px"), -40}, {QStringLiteral("55"), 55}}) {
+            const double got = type(across, text);
+            QVERIFY2(near(got, percent), qPrintable(QStringLiteral("%1 : %2").arg(text).arg(got)));
+        }
+        QCOMPARE(across->suffix(), QStringLiteral(" %")); // le champ garde son unité
+        QVERIFY(near(type(down, QStringLiteral("1in")), 600));
+        const double before = w.tools().transform.scaleY * 100;
+        QVERIFY(near(type(down, QStringLiteral("abc")), before)); // pas un nombre : rien ne change
+        // Un arrondi affiché puis validé tel quel ne change pas l'échelle
+        type(across, QStringLiteral("5cm"));
+        const double exact = w.tools().transform.scaleX;
+        across->findChild<QLineEdit*>()->setModified(true);
+        QTest::keyClick(across->findChild<QLineEdit*>(), Qt::Key_Return);
+        QCOMPARE(w.tools().transform.scaleX, exact);
+        c->cancelTransform();
+        QVERIFY(c->beginTransform());
+        ViewExtras extras = c->extras();
+        extras.prefs.rulerUnit = 6;
+        c->setExtras(extras);
+        const auto pos = [&](double x, double y) { return c->fromDoc({x, y}).toPoint(); };
+        QTest::mousePress(c, Qt::LeftButton, Qt::NoModifier, pos(150, 75));
+        QMouseEvent move(QEvent::MouseMove, pos(200, 75), c->mapToGlobal(pos(200, 75)), Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(c, &move);
+        const auto rows = c->readoutRows();
+        QCOMPARE(rows.size(), size_t(2));
+        QVERIFY(rows[0].second.endsWith(QStringLiteral(" %")));
+        QVERIFY(std::abs(QLocale().toDouble(rows[0].second.chopped(2)) - w.tools().transform.scaleX * 100) < 0.01);
+        QTest::mouseRelease(c, Qt::LeftButton, Qt::NoModifier, pos(200, 75));
+        c->cancelTransform();
+    }
+
     // Un texte repris par double-clic avec le Déplacement, ou par sa vignette, rend l'outil d'avant à la fin de la saisie ; un
     // outil choisi entre-temps reste (PhotoCraft #5528)
     void textEditReturnsTool()
@@ -265,6 +325,44 @@ private slots:
         when += 5000; // une pause : un point d'insertion
         QCOMPARE(click(at, false), QString());
         c->cancelText();
+    }
+
+    // Les boîtes des repères prennent des longueurs avec unité et des pourcentages (PhotoCraft #6082, #8719)
+    void guideFieldsTakeUnits()
+    {
+        const auto forget = qScopeGuard([] { QSettings().remove(QStringLiteral("dialogs/guideLayout")); });
+        QSettings().remove(QStringLiteral("dialogs/guideLayout"));
+        MainWindow w;
+        Session* s = w.newDocument(400, 200, true)->session();
+        s->doc().resolution = 144;
+        const auto open = [&](const QString& command, const std::function<void(QDialog*)>& act) {
+            QTimer::singleShot(0, &w, [act] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                const auto close = qScopeGuard([dlg] { dlg->accept(); });
+                act(dlg);
+            });
+            w.command(command)->trigger();
+        };
+        const auto type = [](QDialog* dlg, const QString& name, const QString& text) {
+            auto* f = dlg->findChild<QDoubleSpinBox*>(name);
+            f->findChild<QLineEdit*>()->setText(text);
+            f->interpretText();
+            return f->value();
+        };
+        open(QStringLiteral("view.newGuide"), [&](QDialog* dlg) {
+            QCOMPARE(type(dlg, QStringLiteral("guidePosition"), QStringLiteral("25%")), 100.0);
+            QCOMPARE(type(dlg, QStringLiteral("guidePosition"), QStringLiteral("0.5in")), 72.0);
+        });
+        QCOMPARE(s->doc().guides.at(0).position, 72.0);
+        open(QStringLiteral("view.newGuideLayout"), [&](QDialog* dlg) {
+            QCOMPARE(type(dlg, QStringLiteral("columnsGutter"), QStringLiteral("2.54 cm")), 144.0);
+            QCOMPARE(type(dlg, QStringLiteral("columnsGutter"), QStringLiteral("5%")), 20.0);
+            QCOMPARE(type(dlg, QStringLiteral("rowsGutter"), QStringLiteral("5%")), 10.0);
+            QCOMPARE(type(dlg, QStringLiteral("margin0"), QStringLiteral("10 %")), 20.0);
+            QCOMPARE(type(dlg, QStringLiteral("margin1"), QStringLiteral("36pt")), 72.0);
+            QCOMPARE(type(dlg, QStringLiteral("margin1"), QStringLiteral("12")), 12.0);
+        });
     }
 };
 

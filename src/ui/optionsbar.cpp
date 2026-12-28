@@ -1,4 +1,5 @@
 #include "optionsbar.h"
+#include "unitspin.h"
 #include "popupresize.h"
 #include "dashdialog.h"
 #include "adjustdialogs.h"
@@ -3422,8 +3423,19 @@ QWidget* OptionsBar::transformPage()
         l->addWidget(f);
         return f;
     };
+    const auto boxField = [&](const QString& label, const QString& suffix, double most, int decimals, int width) {
+        l->addWidget(new QLabel(label));
+        auto* f = new UnitSpin(decimals);
+        f->setRange(-most, most);
+        f->setSuffix(suffix);
+        f->setFixedWidth(width);
+        f->setKeyboardTracking(false);
+        f->resolution = [this] { return documentTarget_ ? documentTarget_->doc().resolution : 72.0; };
+        l->addWidget(f);
+        return f;
+    };
     constexpr double big = 1e7;
-    transformX_ = field(tr("X :"), tr(" px"), -big, big, 2, 76);
+    transformX_ = boxField(tr("X :"), tr(" px"), big, 2, 76);
     transformRelative_ = iconButton("triangle", tr("Utiliser le positionnement relatif pour le point de référence"), true);
     transformRelative_->setObjectName(QStringLiteral("transformRelative"));
     transformRelative_->setCheckable(true);
@@ -3434,13 +3446,17 @@ QWidget* OptionsBar::transformPage()
         emit changed();
         refresh();
     });
-    transformY_ = field(tr("Y :"), tr(" px"), -big, big, 2, 76);
-    transformW_ = field(tr("L :"), QStringLiteral(" %"), -100000, 100000, 1, 68);
+    transformY_ = boxField(tr("Y :"), tr(" px"), big, 2, 76);
+    UnitSpin* across = boxField(tr("L :"), QStringLiteral(" %"), 100000, 1, 68);
+    across->side = [this] { return tools_->transform.box.width(); };
+    transformW_ = across;
     transformW_->setObjectName(QStringLiteral("transformWidth"));
     transformLink_ = iconButton("link", tr("Conserver les proportions"), true);
     transformLink_->setCheckable(true);
     l->addWidget(transformLink_);
-    transformH_ = field(tr("H :"), QStringLiteral(" %"), -100000, 100000, 1, 68);
+    UnitSpin* down = boxField(tr("H :"), QStringLiteral(" %"), 100000, 1, 68);
+    down->side = [this] { return tools_->transform.box.height(); };
+    transformH_ = down;
     transformH_->setObjectName(QStringLiteral("transformHeight"));
     const int freeFrom = l->count();
     l->addWidget(new QLabel(QStringLiteral("∠")));

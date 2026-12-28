@@ -1,5 +1,6 @@
 #include "guidedialogs.h"
 #include "colorpicker.h"
+#include "unitspin.h"
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -21,12 +22,15 @@
 
 namespace {
 
-QDoubleSpinBox* pixels(double value, const char* name)
+// Des pixels ; une longueur se tape aussi avec son unité, ou en % de ce côté de l'image (PhotoCraft #6082, #8719)
+QDoubleSpinBox* pixels(double value, const char* name, const GuidePage& page, bool across)
 {
-    auto* s = new QDoubleSpinBox;
+    auto* s = new UnitSpin(2);
+    s->trimmed = true;
+    s->resolution = [dpi = page.dpi] { return dpi; };
+    s->whole = [full = across ? page.width : page.height] { return full; };
     s->setObjectName(QLatin1String(name));
     s->setRange(-30000, 30000);
-    s->setDecimals(0);
     s->setSuffix(QObject::tr(" px"));
     s->setValue(value);
     return s;
@@ -92,7 +96,7 @@ QDialogButtonBox* okCancel(QDialog* dialog)
 
 } // namespace
 
-std::optional<img::Guide> askNewGuide(QWidget* parent, const QColor& preferenceColor)
+std::optional<img::Guide> askNewGuide(QWidget* parent, const QColor& preferenceColor, const GuidePage& page)
 {
     QDialog dialog(parent);
     dialog.setWindowTitle(QObject::tr("Nouveau repère"));
@@ -107,7 +111,9 @@ std::optional<img::Guide> askNewGuide(QWidget* parent, const QColor& preferenceC
     ol->addWidget(vertical);
     root->addWidget(orient);
     auto* form = new QFormLayout;
-    QDoubleSpinBox* position = pixels(0, "guidePosition");
+    // Le pourcentage suit l'orientation choisie au moment de la frappe
+    QDoubleSpinBox* position = pixels(0, "guidePosition", page, true);
+    static_cast<UnitSpin*>(position)->whole = [vertical, page] { return vertical->isChecked() ? page.width : page.height; };
     form->addRow(QObject::tr("Position :"), position);
     ColorChoice color = colorChoice(&dialog, std::nullopt);
     wireCustom(&dialog, color.combo, color.color, preferenceColor);
@@ -122,7 +128,7 @@ std::optional<img::Guide> askNewGuide(QWidget* parent, const QColor& preferenceC
     return g;
 }
 
-std::optional<img::GuideLayout> askGuideLayout(QWidget* parent, const std::function<void(const std::optional<img::GuideLayout>&)>& preview)
+std::optional<img::GuideLayout> askGuideLayout(QWidget* parent, const std::function<void(const std::optional<img::GuideLayout>&)>& preview, const GuidePage& page)
 {
     QDialog dialog(parent);
     dialog.setWindowTitle(QObject::tr("Nouvelle disposition de repères"));
@@ -149,10 +155,12 @@ std::optional<img::GuideLayout> askGuideLayout(QWidget* parent, const std::funct
         count->setObjectName(QLatin1String(prefix) + QStringLiteral("Count"));
         count->setRange(1, 1000);
         count->setValue(8);
-        QDoubleSpinBox* size = pixels(0, "");
+        const bool across = QLatin1String(prefix) == QLatin1String("columns");
+        QDoubleSpinBox* size = pixels(0, "", page, across);
+        size->setObjectName(QLatin1String(prefix) + QStringLiteral("Size"));
         size->setRange(0, 30000);
         size->setSpecialValueText(QObject::tr("(automatique)"));
-        QDoubleSpinBox* gutter = pixels(QLatin1String(prefix) == QLatin1String("columns") ? 20 : 0, "");
+        QDoubleSpinBox* gutter = pixels(across ? 20 : 0, "", page, across);
         gutter->setRange(0, 30000);
         gutter->setObjectName(QLatin1String(prefix) + QStringLiteral("Gutter"));
         f->addRow(QObject::tr("Nombre"), count);
@@ -174,7 +182,7 @@ std::optional<img::GuideLayout> askGuideLayout(QWidget* parent, const std::funct
     QDoubleSpinBox* margins[4];
     const char* names[4] = {QT_TRANSLATE_NOOP("Guides", "Haut"), QT_TRANSLATE_NOOP("Guides", "Gauche"), QT_TRANSLATE_NOOP("Guides", "Bas"), QT_TRANSLATE_NOOP("Guides", "Droite")};
     for (int i = 0; i < 4; ++i) {
-        margins[i] = pixels(0, "");
+        margins[i] = pixels(0, "", page, i % 2 == 1);
         margins[i]->setRange(0, 30000);
         margins[i]->setObjectName(QStringLiteral("margin%1").arg(i));
         mg->addWidget(new QLabel(QCoreApplication::translate("Guides", names[i])), 0, i);
@@ -270,7 +278,7 @@ std::optional<img::GuideLayout> askGuideLayout(QWidget* parent, const std::funct
     return read();
 }
 
-std::optional<GuideEdit> askEditGuides(QWidget* parent, const std::vector<img::Guide>& guides, const QColor& preferenceColor)
+std::optional<GuideEdit> askEditGuides(QWidget* parent, const std::vector<img::Guide>& guides, const QColor& preferenceColor, const GuidePage& page)
 {
     if (guides.empty()) return std::nullopt;
     QDialog dialog(parent);
@@ -280,7 +288,7 @@ std::optional<GuideEdit> askEditGuides(QWidget* parent, const std::vector<img::G
     QDoubleSpinBox* position = nullptr;
     if (guides.size() == 1) {
         form->addRow(QObject::tr("Orientation :"), new QLabel(guides[0].vertical ? QObject::tr("Verticale") : QObject::tr("Horizontale")));
-        position = pixels(guides[0].position, "guidePosition");
+        position = pixels(guides[0].position, "guidePosition", page, guides[0].vertical);
         form->addRow(QObject::tr("Position :"), position);
     }
     ColorChoice color = colorChoice(&dialog, guides[0].color);

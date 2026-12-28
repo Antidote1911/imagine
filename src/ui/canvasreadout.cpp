@@ -199,6 +199,9 @@ CanvasWidget::ReadoutRows CanvasWidget::readoutRows() const
         }
         // Une boîte en coins libres n'a plus de largeur ni de hauteur
         if (transformPart_ < 0 || transformPart_ >= 8 || t.quad) return {};
+        // Règles en pourcentage : l'échelle de la boîte de départ, un pourcentage du document ne disant rien d'elle (PhotoCraft #9400)
+        if (extras_.prefs.rulerUnit == 6)
+            return {{tr("L :"), number(t.scaleX * 100, boxDecimals) + QStringLiteral(" %")}, {tr("H :"), number(t.scaleY * 100, boxDecimals) + QStringLiteral(" %")}};
         return {{tr("L :"), rulerLength(t.box.width() * t.scaleX, false, boxDecimals)}, {tr("H :"), rulerLength(t.box.height() * t.scaleY, true, boxDecimals)}};
     }
     default: return {};
