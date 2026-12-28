@@ -2794,6 +2794,30 @@
         <source>Couleur enregistrée : %1</source>
         <translation>Stored color: %1</translation>
     </message>
+    <message>
+        <source>Rechercher une forme</source>
+        <translation>Search Brushes</translation>
+    </message>
+    <message>
+        <source>Renommer…</source>
+        <translation>Rename…</translation>
+    </message>
+    <message>
+        <source>Renommer le groupe…</source>
+        <translation>Rename Group…</translation>
+    </message>
+    <message>
+        <source>Supprimer</source>
+        <translation>Delete</translation>
+    </message>
+    <message>
+        <source>Supprimer les formes prédéfinies</source>
+        <translation>Delete Brushes</translation>
+    </message>
+    <message>
+        <source>Supprimer les %1 formes prédéfinies sélectionnées ?</source>
+        <translation>Delete the %1 selected brushes?</translation>
+    </message>
 </context>
 <context>
     <name>CameraRawDialog</name>
@@ -17458,14 +17482,6 @@ Do you want to continue?</translation>
         <translation>Parallel Lines</translation>
     </message>
     <message>
-        <source>Radial</source>
-        <translation>Radial</translation>
-    </message>
-    <message>
-        <source>Mandala</source>
-        <translation>Mandala</translation>
-    </message>
-    <message>
         <source>Transformer la symétrie</source>
         <translation>Transform Symmetry</translation>
     </message>
@@ -19912,6 +19928,30 @@ Do you want to continue?</translation>
     <message>
         <source>Ajouter un nouveau réglage</source>
         <translation>Add new adjustment</translation>
+    </message>
+    <message>
+        <source>Diamètre de l&apos;aire peinte</source>
+        <translation>Painting area diameter</translation>
+    </message>
+    <message>
+        <source>Tolérance de la peinture</source>
+        <translation>Painting tolerance</translation>
+    </message>
+    <message>
+        <source>Définir la dureté de la forme</source>
+        <translation>Set the brush hardness</translation>
+    </message>
+    <message>
+        <source>Rétablir la taille d&apos;origine</source>
+        <translation>Restore to original size</translation>
+    </message>
+    <message>
+        <source>Radial…</source>
+        <translation>Radial…</translation>
+    </message>
+    <message>
+        <source>Mandala…</source>
+        <translation>Mandala…</translation>
     </message>
 </context>
 <context>
@@ -41974,6 +42014,17 @@ Data points must be set before measurements can be recorded.</translation>
     <message>
         <source>Mo (%1 %)</source>
         <translation>MB (%1%)</translation>
+    </message>
+</context>
+<context>
+    <name>TipEllipse</name>
+    <message>
+        <source>Définir l&apos;angle et l&apos;arrondi de la forme</source>
+        <translation>Set the brush angle and roundness</translation>
+    </message>
+    <message>
+        <source>Angle et arrondi</source>
+        <translation>Angle and roundness</translation>
     </message>
 </context>
 </TS>

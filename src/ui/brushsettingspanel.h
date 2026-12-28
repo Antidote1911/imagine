@@ -25,7 +25,7 @@ class QToolButton;
 class ToolState;
 
 // Champ entier d'une forme : une saisie hors de la plage est bornée, avec une alerte (brushpicker.cpp)
-QSpinBox* newBrushNumber();
+QSpinBox* newBrushNumber(bool live = false); // live : un nombre de la plage s'applique pendant la frappe
 
 class BrushSettingsPanel : public QWidget {
     Q_OBJECT

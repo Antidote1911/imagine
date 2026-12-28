@@ -14,7 +14,7 @@
 #include <functional>
 #include <optional>
 
-class QSlider;
+class QLineEdit;
 class QSpinBox;
 class QToolButton;
 class QTreeWidget;
@@ -101,6 +101,10 @@ void fillBrushPresetList(QTreeWidget* list, int iconWidth, int iconHeight, bool 
 // Les dossiers ouverts ou fermés comme ils sont gardés, après une recherche
 void restoreBrushFolders(QTreeWidget* list);
 
+// Ne montre que les formes dont le nom contient text, avec leurs groupes ouverts. Un groupe trouvé par son nom montre tout son
+// contenu (groupContents, le sélecteur) ou son en-tête seul (le panneau, PhotoCraft #17657) ; vide, tout revient
+void searchBrushList(QTreeWidget* list, const QString& text, bool groupContents);
+
 // Marque dans une de ces listes la forme nommée, ou aucune
 void markBrushPreset(QTreeWidget* list, const std::string& name, int rank = 0);
 
@@ -129,11 +133,14 @@ private:
     void apply(int index);
     void createGroup();
     void enableButtons();
+    void rowMenu(class QTreeWidgetItem* item, QPoint globalPos);
 
     ToolState* tools_;
-    QSlider* sizeSlider_ = nullptr;
+    class ScaledSlider* sizeSlider_ = nullptr;
     QSpinBox* size_ = nullptr;
     QTreeWidget* list_ = nullptr;
     QToolButton *group_ = nullptr, *create_ = nullptr, *remove_ = nullptr;
+    QLineEdit* search_ = nullptr;
+    std::optional<std::pair<int, BrushRef>> unmarked_; // l'outil et sa forme quand la recherche a effacé le surlignage
     bool syncing_ = false;
 };

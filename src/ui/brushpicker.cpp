@@ -6,8 +6,10 @@
 #include "icons.h"
 #include "popupresize.h"
 #include "scaledslider.h"
+#include "tipellipse.h"
 
 #include <QComboBox>
+#include <QDialog>
 #include <QCoreApplication>
 #include <QFormLayout>
 #include <QGridLayout>
@@ -17,9 +19,11 @@
 #include <QLineEdit>
 #include <QMenu>
 #include <QMessageBox>
+#include <QMouseEvent>
 #include <QPersistentModelIndex>
 #include <QScreen>
 #include <QScopedValueRollback>
+#include <QSignalBlocker>
 #include <QSpinBox>
 #include <QStackedWidget>
 #include <QTimer>
@@ -51,9 +55,16 @@ public:
     }
 
 protected:
+    // Un clic droit hors du sélecteur le ferme sans le rouvrir sous le pointeur ; tout autre clic garde son effet (PhotoCraft #23076)
+    void mousePressEvent(QMouseEvent* event) override
+    {
+        setAttribute(Qt::WA_NoMouseReplay, event->button() == Qt::RightButton && !rect().contains(event->position().toPoint()));
+        QMenu::mousePressEvent(event);
+    }
     void showEvent(QShowEvent* event) override
     {
         QMenu::showEvent(event);
+        setAttribute(Qt::WA_NoMouseReplay, false);
         // Le menu connaît maintenant sa taille, y compris pour les outils à sélecteur compact.
         const QPoint anchor = pointer_.value_or(button_->mapToGlobal(QPoint(button_->width() / 2, button_->height())));
         QPoint at = anchor + QPoint(pointer_ ? 8 : -width() / 2, 0);
@@ -104,9 +115,9 @@ private:
 // Ici le sélecteur examine la saisie entière en quittant le champ.
 class BrushNumber final : public QSpinBox {
 public:
-    explicit BrushNumber(BrushMenu* menu = nullptr) : menu_(menu)
+    explicit BrushNumber(BrushMenu* menu = nullptr, bool live = false) : menu_(menu)
     {
-        setKeyboardTracking(false);
+        setKeyboardTracking(live);
         if (menu) connect(menu, &QMenu::aboutToHide, this, [this] { submit(); });
     }
 
@@ -128,6 +139,7 @@ protected:
         if (event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter) {
             if (submit()) {
                 if (menu_) menu_->close();
+                else if (qobject_cast<QDialog*>(window())) event->ignore(); // le bouton par défaut de la boîte
                 else clearFocus();
             }
             return;
@@ -168,24 +180,9 @@ private:
         return false;
     }
 };
-
-// Une recherche garde les dossiers qui contiennent une correspondance et le contenu de ceux dont le nom convient.
-bool filterPresets(QTreeWidgetItem* parent, const QString& text)
-{
-    bool any = false;
-    for (int i = 0; i < parent->childCount(); ++i) {
-        auto* item = parent->child(i);
-        const bool match = text.isEmpty() || item->text(0).contains(text, Qt::CaseInsensitive);
-        const bool child = filterPresets(item, match ? QString() : text);
-        item->setHidden(!match && !child);
-        if (!text.isEmpty() && child) item->setExpanded(true);
-        any |= match || child;
-    }
-    return any;
-}
 } // namespace
 
-QSpinBox* newBrushNumber() { return new BrushNumber; }
+QSpinBox* newBrushNumber(bool live) { return new BrushNumber(nullptr, live); }
 
 // Retirer n’a qu’une taille et une glissière, sans bibliothèque ni dureté (PhotoCraft #12547).
 QSpinBox* OptionsBar::removeSizeField()
@@ -224,7 +221,9 @@ bool OptionsBar::popupBrushPreset(QPoint globalPos)
     // Une barre trop étroite peut masquer la page active. Le clic dans le canevas reste disponible.
     auto* button = stack_->currentWidget()->findChild<QToolButton*>(QStringLiteral("brushPresetButton"));
     if (!button) return false;
-    static_cast<BrushMenu*>(button->menu())->openAt(globalPos);
+    auto* menu = static_cast<BrushMenu*>(button->menu());
+    if (menu->isVisible()) menu->close();
+    else menu->openAt(globalPos);
     return true;
 }
 
@@ -246,19 +245,63 @@ QToolButton* OptionsBar::presetButton(QSlider** size, QSlider** hardness)
         auto* s = new ScaledSlider(max == 5000 ? TrackScale::BrushSize : TrackScale::Linear);
         auto* spin = new BrushNumber(menu);
         s->setRange(min, max);
-        s->setMinimumWidth(190);
+        s->setMinimumWidth(150);
         spin->setObjectName(rowIndex ? QStringLiteral("brushPresetHardness") : QStringLiteral("brushPresetSize"));
         spin->setRange(min, max);
         spin->setSuffix(suffix);
         connect(s, &QSlider::valueChanged, spin, &QSpinBox::setValue);
         connect(spin, &QSpinBox::valueChanged, s, &QSlider::setValue);
-        grid->addWidget(new QLabel(label), rowIndex, 0);
-        grid->addWidget(spin, rowIndex, 1);
-        grid->addWidget(s, rowIndex + 1, 0, 1, 2);
+        s->setToolTip(rowIndex ? tr("Définir la dureté de la forme") : tr("Définir la taille de la forme"));
+        spin->setToolTip(s->toolTip());
+        s->setObjectName(spin->objectName() + QStringLiteral("Slider"));
+        grid->addWidget(new QLabel(label), rowIndex, 1);
+        grid->addWidget(spin, rowIndex, 3);
+        grid->addWidget(s, rowIndex + 1, 1, 1, 3);
         return s;
     };
     *size = slider(0, tr("Taille :"), 1, 5000, tr(" px"));
     *hardness = slider(2, tr("Dureté :"), 0, 100, QStringLiteral(" %"));
+    auto* tip = new TipEllipse;
+    tip->setObjectName(QStringLiteral("brushTipEllipse"));
+    grid->addWidget(tip, 0, 0, 4, 1, Qt::AlignTop);
+    connect(tip, &TipEllipse::edited, this, [this](double degrees, double roundness) {
+        tools_->activeBrush().angle = static_cast<float>(degrees);
+        tools_->activeBrush().roundness = static_cast<float>(roundness);
+        refresh();
+        emit changed();
+    });
+    // Une pointe échantillonnée a sa taille d'origine, et pas de dureté : la rangée reste, grisée et vide (PhotoCraft #25078)
+    auto* original = new QToolButton;
+    original->setObjectName(QStringLiteral("brushOriginalSize"));
+    original->setAutoRaise(true);
+    original->setIcon(icons::get(QStringLiteral("rotate-ccw")));
+    original->setToolTip(tr("Rétablir la taille d'origine"));
+    original->setAccessibleName(original->toolTip());
+    grid->addWidget(original, 0, 2);
+    const auto ownSize = [this] {
+        const auto& sampled = tools_->activeBrush().tip;
+        return sampled ? std::clamp(std::max(sampled->width, sampled->height), 1, 5000) : 0;
+    };
+    connect(original, &QToolButton::clicked, this, [ownSize, s = *size] {
+        if (const int own = ownSize()) s->setValue(own);
+    });
+    connect(*size, &QSlider::valueChanged, original, [original, ownSize](int value) { original->setEnabled(value != ownSize()); });
+    auto* hardnessTrack = static_cast<ScaledSlider*>(*hardness);
+    auto* hardnessField = popup->findChild<QSpinBox*>(QStringLiteral("brushPresetHardness"));
+    styleSyncs_.push_back([this, tip, original, ownSize, hardnessTrack, hardnessField] {
+        const img::BrushSettings& b = tools_->activeBrush();
+        tip->setTip(std::lround(b.angle), b.roundness);
+        const int own = ownSize();
+        original->setVisible(own > 0);
+        original->setEnabled(std::lround(b.size) != own);
+        const QSignalBlocker block(hardnessField);
+        hardnessField->setSpecialValueText(own ? QStringLiteral(" ") : QString());
+        hardnessField->setSuffix(own ? QString() : QStringLiteral(" %"));
+        hardnessField->setValue(own ? 0 : hardnessTrack->value()); // la dureté gardée reste celle du curseur
+        hardnessField->setEnabled(own == 0);
+        hardnessTrack->setEnabled(own == 0);
+        hardnessTrack->setBlank(own > 0);
+    });
     // Les formes prédéfinies, sous la taille et la dureté, comme dans Photoshop
     auto* search = new QLineEdit;
     search->setObjectName(QStringLiteral("brushPresetSearch"));
@@ -270,15 +313,7 @@ QToolButton* OptionsBar::presetButton(QSlider** size, QSlider** hardness)
     list->setIconSize(QSize(84, 22));
     list->setIndentation(12);
     list->setMinimumSize(160, 115);
-    connect(search, &QLineEdit::textChanged, list, [list](const QString& text) {
-        const bool was = list->property("searching").toBool();
-        list->setProperty("searching", true);
-        filterPresets(list->invisibleRootItem(), text.trimmed());
-        if (text.trimmed().isEmpty()) {
-            list->setProperty("searching", false);
-            if (was) restoreBrushFolders(list);
-        }
-    });
+    connect(search, &QLineEdit::textChanged, list, [list](const QString& text) { searchBrushList(list, text, true); });
     fillBrushPresetList(list, 120, 30);
     connect(&BrushLibrary::instance(), &BrushLibrary::changed, list, [list] { fillBrushPresetList(list, 120, 30); });
     auto* gear = new QToolButton;
@@ -289,9 +324,9 @@ QToolButton* OptionsBar::presetButton(QSlider** size, QSlider** hardness)
     gear->setPopupMode(QToolButton::InstantPopup);
     auto* library = new QMenu(gear);
     gear->setMenu(library);
-    grid->addWidget(gear, 0, 2);
-    grid->addWidget(search, 4, 0, 1, 3);
-    grid->addWidget(list, 5, 0, 1, 3);
+    grid->addWidget(gear, 0, 4);
+    grid->addWidget(search, 4, 0, 1, 5);
+    grid->addWidget(list, 5, 0, 1, 5);
     // Sans liste pour les outils à forme ronde : Pas, Angle, Arrondi et pilotage de la taille (PhotoCraft #11910, #11931,
     // #12107, #12928) ; le Pinceau de sélection n'a que la taille et la dureté
     auto* compact = new QWidget;
@@ -327,7 +362,7 @@ QToolButton* OptionsBar::presetButton(QSlider** size, QSlider** hardness)
         warning->setVisible(control->currentData().toInt() != int(img::BrushControl::Off)); // pression ou molette (PhotoCraft #18059)
     };
     connect(control, &QComboBox::currentIndexChanged, warning, showWarning);
-    grid->addWidget(compact, 6, 0, 1, 2);
+    grid->addWidget(compact, 6, 0, 1, 4);
     connect(library, &QMenu::aboutToShow, list, [this, list, library] {
         library->clear();
         BrushesPanel::fillLibraryMenu(*library, list, tools_, this);
@@ -359,6 +394,7 @@ QToolButton* OptionsBar::presetButton(QSlider** size, QSlider** hardness)
         const bool full = !small && t != Tool::SelectionBrush;
         list->setVisible(full);
         gear->setVisible(full);
+        tip->setVisible(full); // les outils à forme ronde ont leurs champs Angle et Arrondi
         search->setVisible(full);
         search->clear();
         compact->setVisible(small);

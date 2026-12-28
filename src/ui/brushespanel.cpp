@@ -6,8 +6,10 @@
 #include "presetnames.h"
 #include "toolstate.h"
 #include "toolsettings.h"
+#include "brushsettingspanel.h"
 #include "core/psd/abr.h"
 
+#include <QContextMenuEvent>
 #include <QDir>
 #include <QFileDialog>
 #include <QFileInfo>
@@ -118,7 +120,17 @@ QStringList closedFolders(const QTreeWidget* list)
 QString folderKey(const QTreeWidgetItem* item) { return item->data(0, kFolderPath).toStringList().join(QChar(0x1f)); }
 
 class BrushList final : public QTreeWidget {
+public:
+    std::function<void(QTreeWidgetItem*, QPoint)> menu; // clic droit sur une ligne, ou touche Menu ; rien sous les lignes (PhotoCraft #27165)
+
 protected:
+    void contextMenuEvent(QContextMenuEvent* event) override
+    {
+        const bool key = event->reason() == QContextMenuEvent::Keyboard;
+        auto* item = key ? currentItem() : itemAt(event->pos());
+        if (item && menu) menu(item, key ? viewport()->mapToGlobal(visualItemRect(item).bottomLeft()) : event->globalPos());
+        event->accept();
+    }
     bool edit(const QModelIndex& index, EditTrigger trigger, QEvent* event) override
     {
         // Le double-clic dans la vignette ou le blanc de la ligne choisit simplement la forme.
@@ -169,17 +181,22 @@ QSet<int> selectedBrushes(const QTreeWidget* list)
     return out;
 }
 
-// Une forme ou un dossier partent aussitôt ; un groupe entier demande confirmation, comme dans PhotoCraft
+// Une forme ou un dossier partent aussitôt ; un groupe entier, ou plusieurs formes en une fois (#27161), demandent confirmation,
+// comme dans PhotoCraft
 void removeSelected(QTreeWidget* list, QWidget* parent)
 {
     BrushLibrary& lib = BrushLibrary::instance();
     const QSet<int> indices = selectedBrushes(list);
     QStringList groups;
-    for (const QTreeWidgetItem* item : list->selectedItems())
-        if (!item->parent() && !item->data(0, Qt::UserRole).isValid()) groups << item->text(0);
-    if (!groups.isEmpty()) {
-        QMessageBox box(QMessageBox::Question, BrushesPanel::tr("Supprimer le groupe"),
-                        groups.size() == 1 ? BrushesPanel::tr("Supprimer le groupe « %1 » et ses formes ?").arg(groups.first())
+    int several = 0;
+    for (const QTreeWidgetItem* item : list->selectedItems()) {
+        if (item->data(0, Qt::UserRole).isValid()) ++several;
+        else if (!item->parent()) groups << item->text(0);
+    }
+    if (!groups.isEmpty() || several > 1) {
+        QMessageBox box(QMessageBox::Question, groups.isEmpty() ? BrushesPanel::tr("Supprimer les formes prédéfinies") : BrushesPanel::tr("Supprimer le groupe"),
+                        groups.isEmpty()   ? BrushesPanel::tr("Supprimer les %1 formes prédéfinies sélectionnées ?").arg(several)
+                        : groups.size() == 1 ? BrushesPanel::tr("Supprimer le groupe « %1 » et ses formes ?").arg(groups.first())
                                            : BrushesPanel::tr("Supprimer ces groupes et leurs formes : %1 ?").arg(groups.join(QStringLiteral(", "))),
                         QMessageBox::Ok | QMessageBox::Cancel, parent);
         box.setDefaultButton(QMessageBox::Ok);
@@ -207,11 +224,10 @@ BrushesPanel::BrushesPanel(ToolState* tools, QWidget* parent) : QWidget(parent),
     sizeSlider_ = new ScaledSlider(TrackScale::BrushSize);
     sizeSlider_->setRange(1, 5000);
     row->addWidget(sizeSlider_, 1);
-    size_ = new QSpinBox;
+    size_ = newBrushNumber(); // hors de la plage ou sans nombre : une alerte (PhotoCraft #17656)
     size_->setObjectName(QStringLiteral("brushesSize"));
     size_->setRange(1, 5000);
     size_->setSuffix(tr(" px"));
-    size_->setKeyboardTracking(false);
     row->addWidget(size_);
     auto* options = new QToolButton;
     options->setObjectName(QStringLiteral("brushesMenu"));
@@ -235,7 +251,21 @@ BrushesPanel::BrushesPanel(ToolState* tools, QWidget* parent) : QWidget(parent),
         emit changed();
     });
 
-    list_ = new BrushList;
+    // Rechercher (PhotoCraft #17657) : écrire efface le surlignage, sans changer la forme de l'outil
+    search_ = new QLineEdit;
+    search_->setObjectName(QStringLiteral("brushesSearch"));
+    search_->setPlaceholderText(tr("Rechercher une forme"));
+    search_->setClearButtonEnabled(true);
+    v->addWidget(search_);
+    auto* list = new BrushList;
+    list->menu = [this](QTreeWidgetItem* item, QPoint at) { rowMenu(item, at); };
+    list_ = list;
+    connect(search_, &QLineEdit::textChanged, this, [this](const QString& text) {
+        searchBrushList(list_, text, false);
+        unmarked_ = {static_cast<int>(tools_->tool), {tools_->brushPreset(), tools_->brushPresetRank(tools_->tool)}};
+        list_->setCurrentItem(nullptr);
+        list_->clearSelection();
+    });
     list_->setObjectName(QStringLiteral("brushesList"));
     list_->setHeaderHidden(true);
     list_->setIconSize(QSize(120, 30));
@@ -263,6 +293,7 @@ BrushesPanel::BrushesPanel(ToolState* tools, QWidget* parent) : QWidget(parent),
     });
     connect(&BrushLibrary::instance(), &BrushLibrary::changed, list_, [this] {
         fillBrushPresetList(list_, 120, 30, true);
+        if (!search_->text().trimmed().isEmpty()) searchBrushList(list_, search_->text(), false);
         refresh();
     });
     v->addWidget(list_, 1);
@@ -310,6 +341,21 @@ void BrushesPanel::enableButtons()
     // Une forme déjà choisie par l'outil suffit ; un groupe choisi, lui, existe déjà
     group_->setEnabled(std::any_of(selected.begin(), selected.end(), [](const QTreeWidgetItem* i) { return i->data(0, Qt::UserRole).isValid(); }));
     create_->setEnabled(tools_->hasBrushPreset());
+}
+
+// Le menu d'une ligne : celle du clic, déjà surlignée, sans que l'outil prenne sa forme
+void BrushesPanel::rowMenu(QTreeWidgetItem* item, QPoint globalPos)
+{
+    const bool group = !item->data(0, Qt::UserRole).isValid();
+    QMenu menu(this);
+    menu.setObjectName(QStringLiteral("brushesRowMenu"));
+    QAction* rename = menu.addAction(group ? tr("Renommer le groupe…") : tr("Renommer…"));
+    QAction* remove = menu.addAction(group ? tr("Supprimer le groupe") : tr("Supprimer"));
+    const QPersistentModelIndex row(list_->indexAt(list_->visualItemRect(item).center()));
+    QAction* chosen = menu.exec(globalPos);
+    if (!chosen || !row.isValid()) return;
+    if (chosen == rename) list_->edit(row);
+    else if (chosen == remove) removeSelected(list_, this);
 }
 
 void BrushesPanel::createGroup()
@@ -361,9 +407,19 @@ void BrushesPanel::fillLibraryMenu(QMenu& menu, QTreeWidget* list, ToolState* to
 void BrushesPanel::refresh()
 {
     syncing_ = true;
-    size_->setValue(static_cast<int>(std::lround(tools_->activeBrush().size)));
+    // Un outil sans forme n'a pas de taille : la rangée est vide et grisée (PhotoCraft #17652)
+    const bool sized = tools_->hasBrush();
+    size_->setSpecialValueText(sized ? QString() : QStringLiteral(" "));
+    size_->setValue(sized ? static_cast<int>(std::lround(tools_->activeBrush().size)) : size_->minimum());
+    size_->setEnabled(sized);
+    sizeSlider_->setEnabled(sized);
+    sizeSlider_->setBlank(!sized);
     syncing_ = false;
-    markBrushPreset(list_, tools_->hasBrush() ? tools_->brushPreset() : std::string(), tools_->brushPresetRank(tools_->tool));
+    const BrushRef now{sized ? tools_->brushPreset() : std::string(), tools_->brushPresetRank(tools_->tool)};
+    if (!unmarked_ || unmarked_->first != static_cast<int>(tools_->tool) || unmarked_->second.name != now.name || unmarked_->second.rank != now.rank) {
+        unmarked_.reset();
+        markBrushPreset(list_, now.name, now.rank);
+    }
     enableButtons();
 }
 
@@ -372,6 +428,7 @@ void BrushesPanel::apply(int index)
     const BrushLibrary& lib = BrushLibrary::instance();
     const img::BrushPreset* preset = lib.at(index);
     if (!preset) return;
+    unmarked_.reset();
     if (!tools_->hasBrush()) emit brushToolNeeded();
     tools_->pickBrushPreset(*preset, lib.rankOf(index));
     if (preset->foreground) emit foregroundChanged();
@@ -932,6 +989,31 @@ void markBrushPreset(QTreeWidget* list, const std::string& name, int rank)
     if (found == list->currentItem() && (found || list->selectedItems().isEmpty())) return;
     list->setCurrentItem(found);
     if (!found) list->clearSelection();
+}
+
+// Une recherche garde les dossiers qui contiennent une correspondance
+static bool filterPresets(QTreeWidgetItem* parent, const QString& text, bool contents)
+{
+    bool any = false;
+    for (int i = 0; i < parent->childCount(); ++i) {
+        auto* item = parent->child(i);
+        const bool match = text.isEmpty() || item->text(0).contains(text, Qt::CaseInsensitive);
+        const bool child = filterPresets(item, match && contents ? QString() : text, contents);
+        item->setHidden(!match && !child);
+        if (!text.isEmpty() && (child || (match && !contents))) item->setExpanded(true);
+        any |= match || child;
+    }
+    return any;
+}
+
+void searchBrushList(QTreeWidget* list, const QString& text, bool groupContents)
+{
+    const bool was = list->property("searching").toBool();
+    list->setProperty("searching", true);
+    filterPresets(list->invisibleRootItem(), text.trimmed(), groupContents);
+    if (!text.trimmed().isEmpty()) return;
+    list->setProperty("searching", false);
+    if (was) restoreBrushFolders(list);
 }
 
 void restoreBrushFolders(QTreeWidget* list)

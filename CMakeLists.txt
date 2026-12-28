@@ -463,6 +463,7 @@ add_library(imagine_ui STATIC
     src/ui/measurementlogstore.h src/ui/measurementlogstore.cpp
     src/ui/measurementlogpanel.h src/ui/measurementlogpanel.cpp
     src/ui/angledial.h src/ui/angledial.cpp
+    src/ui/tipellipse.h src/ui/tipellipse.cpp
     src/ui/propertiespanel.h src/ui/propertiespanel.cpp
     src/ui/analysisdialogs.h src/ui/analysisdialogs.cpp
     src/ui/toolstate.h    src/ui/toolstate.cpp

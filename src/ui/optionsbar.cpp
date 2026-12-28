@@ -62,6 +62,7 @@
 
 #include "toolcolor.h"
 #include "toolpresets.h"
+#include "brushsettingspanel.h"
 
 #include "gradienteditor.h"
 #include "gradientpicker.h"
@@ -772,7 +773,8 @@ QToolButton* OptionsBar::airbrushButton(std::function<img::BrushSettings*()> set
 // « Angle » de la forme : celui du panneau Paramètres de forme, en degrés entiers
 QSpinBox* OptionsBar::angleField(std::function<img::BrushSettings*()> settings)
 {
-    auto* angle = new QSpinBox;
+    // S'applique pendant la frappe ; un nombre hors de la plage attend la validation, qui le ramène au bord (PhotoCraft #27173)
+    auto* angle = newBrushNumber(true);
     angle->setObjectName(QStringLiteral("brushAngle"));
     angle->setRange(-180, 180);
     angle->setSuffix(QStringLiteral("°"));
@@ -909,14 +911,22 @@ QWidget* OptionsBar::brushPage(BrushPage& page, img::BrushSettings* settings, To
         for (const QString& st : styles) page.artStyle->addItem(st);
         l->addWidget(page.artStyle);
         l->addWidget(new QLabel(tr("Aire :")));
-        page.artArea = new QSpinBox;
+        // Un nombre hors de la plage prend le plus proche et un texte qui n'en est pas un est défait, chacun avec son alerte
+        // (PhotoCraft #12630, #32244)
+        page.artArea = newBrushNumber(true);
         page.artArea->setObjectName(QStringLiteral("artArea"));
         page.artArea->setRange(0, 500);
         page.artArea->setSuffix(tr(" px"));
         page.artArea->setFixedWidth(68);
         l->addWidget(page.artArea);
         l->addWidget(new QLabel(tr("Tolérance :")));
-        l->addWidget(page.artTolerance = percent(0));
+        l->addWidget(page.artTolerance = newBrushNumber(true));
+        page.artArea->setToolTip(tr("Diamètre de l'aire peinte"));
+        page.artTolerance->setObjectName(QStringLiteral("artTolerance"));
+        page.artTolerance->setRange(0, 100);
+        page.artTolerance->setSuffix(QStringLiteral(" %"));
+        page.artTolerance->setFixedWidth(64);
+        page.artTolerance->setToolTip(tr("Tolérance de la peinture"));
         l->addWidget(angleField([settings] { return settings; }));
     } else if (!pencil) {
         l->addWidget(new QLabel(tr("Flux :")));
