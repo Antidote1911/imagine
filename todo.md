@@ -38,7 +38,9 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 - Un essai tué peut l'être par cette limite : chercher `Memory cgroup out of memory` dans `journalctl -k` avant de
   conclure à un défaut d’Imagine.
 
-### Après la version 0.46.0
+### Après la version 0.47.0
+
+### Version 0.47.0
 
 - [x] Compilation plus rapide : essais d'interface répartis en douze fichiers (`tests/ui`, base commune `common.h`, lancement dans `main.cpp`), essais du cœur sans
       optimisation. `ui_test` nomme et joue les essais comme avant. Un nouvel essai va dans le fichier du sujet le plus proche.
