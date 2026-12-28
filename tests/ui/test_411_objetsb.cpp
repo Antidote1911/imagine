@@ -530,6 +530,83 @@ private slots:
         }
         QCOMPARE(covered(image(16, 2, true)), QRect(0, 0, 64, 64));
     }
+
+    // Éditeur de contour : la courbe suit dans le style, Enregistrer… propose « Sans titre.shc » et n'écrit qu'elle ; Annuler rend
+    // le contour d'avant (PhotoCraft #30621)
+    void contourEditor()
+    {
+        ContourLibrary& library = ContourLibrary::instance();
+        library.reset();
+        LayerStyleDialog dlg(nullptr, LayerStyleDialog::State{}, img::FxKind::DropShadow, [](const LayerStyleDialog::State&) {});
+        dlg.show();
+        dlg.showEffect(img::FxKind::DropShadow, true);
+        const auto visible = [&]<class T>(const char* name, T*) {
+            T* found = nullptr;
+            for (T* one : dlg.findChildren<T*>(QLatin1String(name)))
+                if (one->isVisible()) found = one;
+            return found;
+        };
+        QToolButton* modify = nullptr;
+        QTRY_VERIFY((modify = visible("effectContourEdit", static_cast<QToolButton*>(nullptr))));
+        auto* combo = visible("effectContour", static_cast<QComboBox*>(nullptr));
+        const int standard = int(img::builtinContours().size());
+        QCOMPARE(combo->currentIndex(), 0);
+        QTemporaryDir dir;
+        const QString path = dir.filePath(QStringLiteral("a.shc"));
+        const bool native = QCoreApplication::testAttribute(Qt::AA_DontUseNativeDialogs);
+        QCoreApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
+        const auto restore = qScopeGuard([&] { QCoreApplication::setAttribute(Qt::AA_DontUseNativeDialogs, native); });
+        QString offered, failed;
+        bool accept = false;
+        const auto drive = [&] {
+            QTimer::singleShot(0, &dlg, [&] {
+                auto* d = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if (!d || d->objectName() != QLatin1String("contourEditor")) return void(failed = QStringLiteral("pas d'éditeur"));
+                auto* curve = static_cast<CurveEditor*>(d->findChild<QWidget*>(QStringLiteral("contourCurve")));
+                QTest::mouseClick(curve, Qt::LeftButton, {}, QPoint(100, 100)); // un point sur la courbe
+                if (curve->points().size() != 3) failed = QStringLiteral("point");
+                d->findChild<QDoubleSpinBox*>(QStringLiteral("contourInput"))->setValue(40);
+                d->findChild<QDoubleSpinBox*>(QStringLiteral("contourOutput"))->setValue(80);
+                d->findChild<QCheckBox*>(QStringLiteral("contourCorner"))->setChecked(true);
+                if (dlg.current()->contour.points.size() != 3 || !dlg.current()->contour.corner(1)) failed = QStringLiteral("le style ne suit pas");
+                if (!accept) {
+                    QTimer::singleShot(0, d, [&] {
+                        auto* files = qobject_cast<QFileDialog*>(QApplication::activeModalWidget());
+                        if (!files) return void(failed = QStringLiteral("pas de fichier"));
+                        offered = QFileInfo(files->selectedFiles().value(0)).fileName();
+                        files->selectFile(path);
+                        files->findChild<QLineEdit*>(QStringLiteral("fileNameEdit"))->setText(path);
+                        static_cast<QDialog*>(files)->done(QDialog::Accepted);
+                    });
+                    d->findChild<QPushButton*>(QStringLiteral("contourSave"))->click();
+                }
+                accept ? d->accept() : d->reject();
+            });
+            modify->click();
+        };
+        drive();
+        QCOMPARE(failed, QString());
+        QCOMPARE(offered, QStringLiteral("Sans titre.shc"));
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        const QByteArray data = file.readAll();
+        const auto read = img::psd::readShc({reinterpret_cast<const uint8_t*>(data.constData()), size_t(data.size())});
+        QCOMPARE(int(read.contours.size()), 1);
+        QCOMPARE(QString::fromStdString(read.contours[0].name), QStringLiteral("Personnalisé"));
+        QVERIFY(read.contours[0].points.size() == 3 && read.contours[0].corner(1) && !read.contours[0].corner(0));
+        QVERIFY(library.contours().empty()); // la bibliothèque n'en sait rien
+        QVERIFY(dlg.current()->contour.linear() && combo->currentIndex() == 0 && combo->count() == standard);
+        accept = true;
+        drive();
+        QCOMPARE(failed, QString());
+        QCOMPARE(combo->currentIndex(), standard); // une ligne à elle
+        QCOMPARE(combo->currentText(), QStringLiteral("Personnalisé"));
+        // Dans la bibliothèque, elle s'y reconnaît
+        QVERIFY(library.add(dlg.current()->contour));
+        QCOMPARE(combo->count(), standard + 1);
+        QCOMPARE(combo->currentIndex(), standard);
+        library.reset();
+    }
 };
 static const UiTestsIn<UiTest411ObjetsB> registered;
 #include "test_411_objetsb.moc"

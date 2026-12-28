@@ -113,6 +113,7 @@ public:
         maxPoints_ = 256;
         update();
     }
+    void setMaxPoints(size_t count) { maxPoints_ = count; }
     std::function<void()> selectionChanged;
 
 protected:

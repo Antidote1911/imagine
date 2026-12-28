@@ -1090,10 +1090,15 @@ void LayerStyleDialog::buildPages()
         const int row = g->rowCount();
         auto* c = new QComboBox;
         c->setIconSize({28, 28});
-        const std::vector<img::FxContour> contours = ContourLibrary::instance().all();
-        for (const img::FxContour& k : contours) c->addItem(contourIcon(k), QString::fromStdString(k.name));
+        c->setObjectName(QStringLiteral("effectContour"));
         auto* line = new QHBoxLayout;
         line->addWidget(c);
+        auto* modify = new QToolButton;
+        modify->setObjectName(QStringLiteral("effectContourEdit"));
+        modify->setIcon(icons::get(QStringLiteral("spline")));
+        modify->setToolTip(tr("Modifier le contour…"));
+        modify->setAccessibleName(tr("Modifier le contour…"));
+        line->addWidget(modify);
         if (aa) {
             auto* box = new QCheckBox(tr("Lissé"));
             line->addWidget(box);
@@ -1105,21 +1110,41 @@ void LayerStyleDialog::buildPages()
         line->addStretch();
         g->addWidget(new QLabel(label), row, 0);
         g->addLayout(line, row, 1, 1, 3);
-        connect(c, &QComboBox::currentIndexChanged, this, [contours, ref, edited](int i) {
-            if (i >= 0) edited([&](Effect& e) { ref(e) = contours[static_cast<size_t>(i)]; });
+        connect(c, &QComboBox::currentIndexChanged, this, [ref, edited](int i) {
+            const std::vector<img::FxContour> contours = ContourLibrary::instance().all();
+            if (i >= 0 && i < static_cast<int>(contours.size())) edited([&](Effect& e) { ref(e) = contours[static_cast<size_t>(i)]; });
         });
-        loaders_.push_back([this, c, ref, contours] {
-            Effect* e = current();
+        const auto select = [this, c, ref] {
+            const QSignalBlocker quiet(c);
+            const std::vector<img::FxContour> contours = ContourLibrary::instance().all();
+            c->clear();
+            for (const img::FxContour& k : contours) c->addItem(contourIcon(k), QString::fromStdString(k.name));
+            const Effect* e = current();
             if (!e) return;
-            // Reconnu par sa courbe (le nom enregistré dépend de la langue de l'interface) ; Linéaire sinon
-            const img::FxContour& now = ref(*e);
-            int found = 0;
+            // Reconnu par sa courbe (le nom enregistré dépend de la langue de l'interface) ; sinon une ligne à lui, à la fin
+            const img::FxContour& now = ref(const_cast<Effect&>(*e));
+            int found = static_cast<int>(contours.size());
             for (size_t i = 0; i < contours.size(); ++i)
                 if (contours[i].linear() ? now.linear() : contours[i].sameCurve(now)) {
                     found = static_cast<int>(i);
                     break;
                 }
+            if (found == static_cast<int>(contours.size())) c->addItem(contourIcon(now), QString::fromStdString(now.name));
             c->setCurrentIndex(found);
+        };
+        select();
+        loaders_.push_back(select);
+        connect(&ContourLibrary::instance(), &ContourLibrary::changed, c, select);
+        connect(modify, &QToolButton::clicked, this, [this, ref, edited, select] {
+            Effect* e = current();
+            if (!e) return;
+            img::FxContour contour = ref(*e);
+            const img::FxContour before = contour;
+            const auto put = [ref, edited, select](const img::FxContour& now) {
+                edited([&](Effect& x) { ref(x) = now; });
+                select();
+            };
+            if (!editContour(this, contour, put)) put(before);
         });
     };
     // Dégradé : l'aperçu ouvre l'éditeur de dégradé (l'effet suit en direct), la flèche les dégradés prédéfinis,

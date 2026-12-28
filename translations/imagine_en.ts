@@ -10767,6 +10767,10 @@ or drop a file in the window.</translation>
         <source>Exporter le motif sélectionné…</source>
         <translation>Export Selected Pattern…</translation>
     </message>
+    <message>
+        <source>Modifier le contour…</source>
+        <translation>Edit Contour…</translation>
+    </message>
 </context>
 <context>
     <name>LayersPanel</name>
@@ -43194,6 +43198,66 @@ Data points must be set before measurements can be recorded.</translation>
     <message>
         <source>Contours de Photoshop (*.shc *.SHC)</source>
         <translation>Photoshop Contours (*.shc *.SHC)</translation>
+    </message>
+    <message>
+        <source>Enregistrer le contour</source>
+        <translation>Save Contour</translation>
+    </message>
+    <message>
+        <source>Sans titre.shc</source>
+        <translation>Untitled.shc</translation>
+    </message>
+    <message>
+        <source>Personnalisé</source>
+        <translation>Custom</translation>
+    </message>
+    <message>
+        <source>Éditeur de contour</source>
+        <translation>Contour Editor</translation>
+    </message>
+    <message>
+        <source>Paramètre prédéfini :</source>
+        <translation>Preset:</translation>
+    </message>
+    <message>
+        <source>Angle</source>
+        <translation>Corner</translation>
+    </message>
+    <message>
+        <source>Entrée :</source>
+        <translation>Input:</translation>
+    </message>
+    <message>
+        <source>Sortie :</source>
+        <translation>Output:</translation>
+    </message>
+    <message>
+        <source>OK</source>
+        <translation>OK</translation>
+    </message>
+    <message>
+        <source>Annuler</source>
+        <translation>Cancel</translation>
+    </message>
+    <message>
+        <source>Charger…</source>
+        <translation>Load…</translation>
+    </message>
+    <message>
+        <source>Enregistrer…</source>
+        <translation>Save…</translation>
+    </message>
+    <message>
+        <source>Nouveau…</source>
+        <translation>New…</translation>
+    </message>
+    <message>
+        <source>Nouveau contour</source>
+        <translation>New Contour</translation>
+    </message>
+    <message>
+        <source>Nom :</source>
+        <translation>Name:</translation>
     </message>
 </context>
 <context>

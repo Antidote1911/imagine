@@ -8,6 +8,7 @@
 #include <QObject>
 #include <QString>
 
+#include <functional>
 #include <vector>
 
 class ContourLibrary : public QObject {
@@ -23,6 +24,10 @@ public:
     void reload(); // relire la bibliothèque sur disque
     bool importFile(const QString& path, QString& error);
     bool askImport(QWidget* parent);
+    bool add(img::FxContour contour); // sous un nom libre ; faux : bibliothèque pleine
+
+signals:
+    void changed();
 
 private:
     ContourLibrary() { reload(); }
@@ -32,3 +37,5 @@ private:
 };
 
 QIcon contourIcon(const img::FxContour& contour);
+// Éditeur de contour d'un style de calque ; live suit chaque changement. Faux : annulé, à l'appelant de rendre le contour d'avant
+bool editContour(QWidget* parent, img::FxContour& contour, const std::function<void(const img::FxContour&)>& live);
