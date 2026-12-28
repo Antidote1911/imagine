@@ -12296,6 +12296,7 @@ bool Session::combineShapes(std::optional<img::PathOp> op, const QString& label,
     std::vector<int> ids; // du bas vers le haut
     for (int i : doc_.selectedBlocks())
         if (doc_.layer(i).shape && doc_.layer(i).vmask) ids.push_back(i);
+    if (op && !canCombineShapes(false)) ids.clear(); // des formes et autre chose : les composants du calque actif seul (PhotoCraft #18450)
     if (ids.size() > 1) {
         // Le plus bas garde ses opérations ; les composants des calques au-dessus prennent op, dans l'ordre de la pile
         img::Path path = doc_.layer(ids.front()).vmask->path;

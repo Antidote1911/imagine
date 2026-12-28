@@ -615,7 +615,7 @@ void MainWindow::addShapeRows(std::vector<ContextItem>& v)
     const img::Layer* l = d.activeLayer();
     // Deux calques de forme choisis avec la Sélection de tracé : pas de remplissage ni de contour à copier (PhotoCraft #27737)
     const bool shape = l && l->shape && l->vmask, two = twoShapesPicked();
-    const bool combine = s->canCombineShapes(false) || (shape && d.selectedLayers().size() <= 1 && l->vmask->path.components().size() > 1);
+    const bool combine = s->canCombineShapes(false) || (shape && l->vmask->path.components().size() > 1);
     const auto op = [&](img::PathOp o, const QString& label) {
         v.push_back({QString(), label, [s, o, label] { s->combineShapes(o, label); }, combine});
     };
