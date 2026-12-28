@@ -97,6 +97,7 @@ public:
     void showNote(const img::Note* note); // outil Annotation : la note choisie, ou nullptr
     void pickNoteColor(const QColor& color);
     void setNotesPanelVisible(bool visible);
+    void setPathReady(bool ready); // un tracé à convertir : boutons Créer des outils de forme
     void setCloneSourceVisible(bool visible); // boutons du Tampon de duplication et du Correcteur
     std::function<std::optional<img::Symmetry>()> symmetryInForce; // la symétrie de peinture du document actif
     std::function<bool()> symmetryHidden; // « Masquer la symétrie » choisie dans le document actif
@@ -395,7 +396,7 @@ private:
         Tool tool{};
         QWidget* page = nullptr;
         QComboBox* mode = nullptr;
-        QWidget *shapeOnly = nullptr, *pixelsOnly = nullptr;
+        QWidget *shapeOnly = nullptr, *pathOnly = nullptr, *pixelsOnly = nullptr;
         QToolButton *fill = nullptr, *ops = nullptr, *stroke = nullptr, *strokeType = nullptr;
         QDoubleSpinBox* strokeWidth = nullptr;
         QDoubleSpinBox *width = nullptr, *height = nullptr;
@@ -412,6 +413,8 @@ private:
         QToolButton* customShape = nullptr; // « Forme : » de la Forme personnalisée
     };
     std::vector<ShapePage> shapePages_;
+    void pathMakeRow(QHBoxLayout* l, const QString& prefix);
+    bool pathReady_ = false;
     std::vector<ShapePage> penShapePages_; // Fond, Contour, L et H des plumes en mode Forme
     std::optional<QSizeF> shapeSize_;
     bool shapePathEdited_ = true;

@@ -8,6 +8,7 @@
 #include "session.h"
 #include "preferences.h"
 #include "toolstate.h"
+#include "typefields.h"
 
 #include <QAction>
 #include <QButtonGroup>
@@ -18,17 +19,53 @@
 #include <QDialogButtonBox>
 #include <QDoubleSpinBox>
 #include <QFormLayout>
+#include <QGuiApplication>
 #include <QGroupBox>
 #include <QLabel>
 #include <QLineEdit>
+#include <QLocale>
 #include <QMessageBox>
 #include <QRadioButton>
 #include <QSignalBlocker>
 #include <QSpinBox>
 #include <QStandardItemModel>
+#include <QTimer>
 #include <QVBoxLayout>
 
+#include <cmath>
+#include <utility>
+
 namespace {
+
+// Largeur ou Hauteur d'une forme à créer. warns : un nombre tapé hors des limites prend la plus proche et doit une alerte
+class SizeSpin final : public QDoubleSpinBox {
+public:
+    bool warns = false;
+    mutable bool owed = false;
+    QValidator::State validate(QString& text, int& pos) const override
+    {
+        const auto state = QDoubleSpinBox::validate(text, pos);
+        return state == QValidator::Invalid && warns && number(text) ? QValidator::Intermediate : state;
+    }
+    void fixup(QString& text) const override
+    {
+        const auto v = warns ? number(text) : std::nullopt;
+        if (!v) return QDoubleSpinBox::fixup(text);
+        const double kept = std::clamp(*v, minimum(), maximum());
+        owed = owed || kept != *v;
+        text = textFromValue(kept) + suffix();
+    }
+
+private:
+    std::optional<double> number(QString text) const
+    {
+        text = text.trimmed();
+        if (const QString unit = suffix().trimmed(); !unit.isEmpty() && text.endsWith(unit)) text = text.chopped(unit.size()).trimmed();
+        bool ok = false;
+        const double v = locale().toDouble(text, &ok);
+        return ok && std::isfinite(v) ? std::optional(v) : std::nullopt;
+    }
+};
 
 bool pathShape(const img::Layer& l) { return l.shape && l.vmask && !img::liveShape(*l.vmask); }
 
@@ -332,7 +369,7 @@ std::optional<ShapeSizeChoice> askShapeSize(QWidget* parent, int kind, const Sha
     dlg.setWindowTitle(QObject::tr(titles[std::clamp(kind, 0, 4)]));
     auto* form = new QFormLayout(&dlg);
     const auto field = [&](const QString& name, double v, double lo, double hi, const QString& suffix) {
-        auto* sp = new QDoubleSpinBox;
+        auto* sp = new SizeSpin;
         sp->setObjectName(name);
         sp->setRange(lo, hi);
         sp->setDecimals(0);
@@ -344,11 +381,12 @@ std::optional<ShapeSizeChoice> askShapeSize(QWidget* parent, int kind, const Sha
     auto* height = field(QStringLiteral("shapeHeight"), 0, 0, 1, {});
     int unit = last.unit >= 0 ? last.unit : rulerUnit;
     double pixels[2] = {last.width, last.height};
-    QDoubleSpinBox* const sizes[2] = {width, height};
+    SizeSpin* const sizes[2] = {width, height};
     const auto scale = [&](int i) { return Preferences::unitPixels(unit, i == 0 ? document.width() : document.height(), dpi); };
     const auto showUnit = [&] {
         for (int i = 0; i < 2; ++i) {
             const QSignalBlocker block(sizes[i]);
+            sizes[i]->warns = kind == 2 && unit == 0; // Créer un triangle, en pixels (PhotoCraft #13509)
             sizes[i]->setDecimals(Preferences::unitDecimals(unit));
             sizes[i]->setSuffix(unit == 6 ? QObject::tr(" %") : CropSettings::unitSuffix(unit));
             sizes[i]->setRange((i == 0 && kind == 0 ? 0 : 1) / scale(i), 300000 / scale(i));
@@ -394,7 +432,39 @@ std::optional<ShapeSizeChoice> askShapeSize(QWidget* parent, int kind, const Sha
     center->setObjectName(QStringLiteral("fromCenter"));
     center->setChecked(last.fromCenter);
     form->addRow(QString(), center);
-    form->addRow(okCancel(dlg));
+    QDialogButtonBox* buttons = okCancel(dlg);
+    form->addRow(buttons);
+    // L'alerte passe avant la création, et Annuler l'emporte : elle attend que la souris soit relâchée
+    const auto warned = [&] {
+        const bool first = std::exchange(width->owed, false), second = std::exchange(height->owed, false);
+        if (!first && !second) return false;
+        QLocale locale;
+        locale.setNumberOptions(QLocale::OmitGroupSeparator);
+        const auto pixels = [&](double v) { return locale.toString(v, 'f', 2) + QObject::tr(" px"); };
+        auto* box = new QMessageBox(QMessageBox::Warning, QStringLiteral("Imagine"), TypeFields::rangeWarning(pixels(1), pixels(300000)), QMessageBox::Ok, &dlg);
+        box->setAttribute(Qt::WA_DeleteOnClose);
+        box->setObjectName(QStringLiteral("emptiedFieldAlert"));
+        box->open();
+        return true;
+    };
+    if (kind == 2) {
+        QObject::disconnect(buttons, &QDialogButtonBox::accepted, nullptr, nullptr);
+        QObject::connect(buttons, &QDialogButtonBox::accepted, &dlg, [&] {
+            for (SizeSpin* s : sizes) s->interpretText();
+            if (!warned()) dlg.accept();
+        });
+        auto* later = new QTimer(&dlg);
+        later->setInterval(20);
+        QObject::connect(later, &QTimer::timeout, &dlg, [&, later] {
+            if (QGuiApplication::mouseButtons() != Qt::NoButton) return;
+            later->stop();
+            warned();
+        });
+        for (SizeSpin* s : sizes)
+            QObject::connect(s, &QAbstractSpinBox::editingFinished, later, [s, later] {
+                if (s->owed) later->start();
+            });
+    }
     if (dlg.exec() != QDialog::Accepted) return std::nullopt;
     ShapeSizeChoice c = last;
     c.width = pixels[0];

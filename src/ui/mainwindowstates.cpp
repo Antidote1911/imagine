@@ -258,6 +258,7 @@ void MainWindow::updateActions()
     Session* s = currentSession();
     optionsBar_->setHasSelection(s && s->doc().hasSelection());
     optionsBar_->setDocumentTarget(s);
+    optionsBar_->setPathReady(s && s->targetPath() >= 0);
     optionsBar_->setPaintTarget(!s || s->targetHasTransparency(), !s || !s->editingMask(),
                                 s ? img::greyedLayerModes(s->doc().color.format) : std::vector<img::BlendMode>(),
                                 s && s->doc().color.format.mode == img::ColorMode::Indexed);

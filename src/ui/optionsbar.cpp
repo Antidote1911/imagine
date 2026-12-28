@@ -1998,6 +1998,31 @@ QToolButton* OptionsBar::pathOptionsGear(QFormLayout*& form)
     return gear;
 }
 
+// Créer : Sélection…, Masque et Forme, d'après le tracé (plumes, et outils de forme en mode Tracé)
+void OptionsBar::pathMakeRow(QHBoxLayout* l, const QString& prefix)
+{
+    l->addWidget(new QLabel(tr("Créer :")));
+    auto* selection = new QPushButton(tr("Sélection…"));
+    selection->setObjectName(prefix + QStringLiteral("MakeSelection"));
+    connect(selection, &QPushButton::clicked, this, &OptionsBar::pathSelectionRequested);
+    l->addWidget(selection);
+    auto* mask = new QPushButton(tr("Masque"));
+    mask->setObjectName(prefix + QStringLiteral("MakeMask"));
+    connect(mask, &QPushButton::clicked, this, &OptionsBar::pathMaskRequested);
+    l->addWidget(mask);
+    auto* shape = new QPushButton(tr("Forme"));
+    shape->setObjectName(prefix + QStringLiteral("MakeShape"));
+    connect(shape, &QPushButton::clicked, this, &OptionsBar::pathShapeRequested);
+    l->addWidget(shape);
+}
+
+void OptionsBar::setPathReady(bool ready)
+{
+    pathReady_ = ready;
+    for (const ShapePage& p : shapePages_)
+        for (auto* b : p.pathOnly->findChildren<QPushButton*>()) b->setEnabled(ready);
+}
+
 QWidget* OptionsBar::penPage(Tool tool)
 {
     auto* w = new QWidget;
@@ -2022,19 +2047,7 @@ QWidget* OptionsBar::penPage(Tool tool)
         l->addWidget(page.shapeOnly);
         penShapePages_.push_back(page);
     }
-    l->addWidget(new QLabel(tr("Créer :")));
-    auto* selection = new QPushButton(tr("Sélection…"));
-    selection->setObjectName(QStringLiteral("pathMakeSelection"));
-    connect(selection, &QPushButton::clicked, this, &OptionsBar::pathSelectionRequested);
-    l->addWidget(selection);
-    auto* mask = new QPushButton(tr("Masque"));
-    mask->setObjectName(QStringLiteral("pathMakeMask"));
-    connect(mask, &QPushButton::clicked, this, &OptionsBar::pathMaskRequested);
-    l->addWidget(mask);
-    auto* shape = new QPushButton(tr("Forme"));
-    shape->setObjectName(QStringLiteral("pathMakeShape"));
-    connect(shape, &QPushButton::clicked, this, &OptionsBar::pathShapeRequested);
-    l->addWidget(shape);
+    pathMakeRow(l, QStringLiteral("path"));
     l->addWidget(pathOpButton());
     pathAlignButtons(l);
     QFormLayout* form = nullptr;
@@ -2672,6 +2685,12 @@ QWidget* OptionsBar::shapePage(Tool tool)
     // Mode Forme : Fond, Contour, L et H
     shapeAppearanceRow(page);
     l->addWidget(page.shapeOnly);
+    // Mode Tracé (PhotoCraft #13582)
+    page.pathOnly = new QWidget;
+    auto* made = new QHBoxLayout(page.pathOnly);
+    made->setContentsMargins(0, 0, 0, 0);
+    pathMakeRow(made, QStringLiteral("shape"));
+    l->addWidget(page.pathOnly);
     // Mode Pixels
     page.pixelsOnly = new QWidget;
     auto* po = new QHBoxLayout(page.pixelsOnly);
@@ -6591,6 +6610,8 @@ void OptionsBar::refresh()
         p.opacity->setValue(s.opacity);
         p.antialias->setChecked(s.antialias);
         p.shapeOnly->setVisible(s.mode == ToolState::ShapeMode::Shape && !painted);
+        p.pathOnly->setVisible(s.mode == ToolState::ShapeMode::Path);
+        for (auto* b : p.pathOnly->findChildren<QPushButton*>()) b->setEnabled(pathReady_);
         p.pixelsOnly->setVisible(s.mode == ToolState::ShapeMode::Pixels);
         p.ops->setEnabled(s.mode != ToolState::ShapeMode::Pixels && !painted);
         refreshShapeAppearance(p);

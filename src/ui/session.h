@@ -1582,6 +1582,9 @@ public:
     bool alignSlices(int mode);
     bool slicesLocked() const { return slicesLocked_; } // Affichage › Verrouiller les tranches
     // Repères : label vide = sans état d'historique (pendant un glisser)
+    // Un nouveau repère sans couleur à lui prend celle des préférences du moment et la garde ; sur un plan de travail, il suit
+    // la couleur des repères de plan de travail (PhotoCraft #18988)
+    void setGuideColor(const QColor& c) { guideColor_ = c; }
     void addGuide(const img::Guide& g, const QString& label);
     void moveGuide(int i, double position, const QString& label);
     void setGuides(std::vector<img::Guide> guides, const QString& label);
@@ -1933,6 +1936,8 @@ private:
     QString saveFolder_;
     uint64_t fromBackgroundUid_ = 0; // celui qu'a pris le calque tiré de l'arrière-plan
     uint64_t backgroundUid_ = 0; // identifiant de l'ancien arrière-plan, pour Arrière-plan d'après un calque
+    QColor guideColor_;
+    void colorGuide(img::Guide& g) const;
     bool slicesLocked_ = false;
     struct LayerDrop {
         int layer, ref, depth;

@@ -4380,9 +4380,16 @@ void Session::commitSlices(const QString& label)
     commit(label);
 }
 
+void Session::colorGuide(img::Guide& g) const
+{
+    if (g.color || !guideColor_.isValid() || img::isArtboardGuide(doc_, g)) return;
+    g.color = img::Rgba8{static_cast<uint8_t>(guideColor_.red()), static_cast<uint8_t>(guideColor_.green()), static_cast<uint8_t>(guideColor_.blue()), 255};
+}
+
 void Session::addGuide(const img::Guide& g, const QString& label)
 {
     doc_.guides.push_back(g);
+    colorGuide(doc_.guides.back());
     emit guidesChanged();
     if (!label.isEmpty()) commit(label);
 }
@@ -4398,6 +4405,9 @@ void Session::moveGuide(int i, double position, const QString& label)
 void Session::setGuides(std::vector<img::Guide> guides, const QString& label)
 {
     if (guides == doc_.guides) return;
+    if (!label.isEmpty())
+        for (img::Guide& g : guides)
+            if (std::ranges::none_of(doc_.guides, [&g](const img::Guide& old) { return old.vertical == g.vertical && old.position == g.position; })) colorGuide(g);
     doc_.guides = std::move(guides);
     emit guidesChanged();
     if (!label.isEmpty()) commit(label);

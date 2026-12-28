@@ -995,6 +995,7 @@ public:
     {
         const bool cursors = e.prefs.otherCursors != extras_.prefs.otherCursors;
         extras_ = e;
+        session_->setGuideColor(e.prefs.guideColor);
         // Un repère qui ne se dessine plus ne reste pas choisi (PhotoCraft #26787)
         const auto& guides = session_->doc().guides;
         if (std::erase_if(selectedGuides_, [&](int i) { return !e.guides || size_t(i) >= guides.size() || !guidePlace(guides[size_t(i)]); })) emit guideSelectionChanged();
@@ -2101,6 +2102,17 @@ private:
     int penSub_ = -1;
     bool penPicked_ = false; // Plume en cours de tracé : ses points choisis le sont par un Ctrl + clic, pas le bout par défaut
     uint64_t penBase_ = 0;    // état d'historique d'avant le dessin en cours : y revenir l'abandonne
+    // Tracés finis par la Plume ou la Plume de courbure : outil, tracé, sous-tracé, points repris, états d'avant et du dernier point
+    struct PenEnd {
+        Tool tool;
+        int target, sub;
+        size_t kept;
+        uint64_t base, last;
+        bool closed;
+    };
+    std::vector<PenEnd> penEnds_;
+    uint64_t penBack_ = 0;    // tracé rendu par Annuler : l'état où Rétablir le finit
+    void penAgain();
     size_t penKept_ = 0;      // premiers points du sous-tracé en cours, repris d'un tracé ouvert
     bool penLeftSel_ = false; // le point choisi est resté d'un tracé que la plume vient de finir
     img::Knot penFirst_;      // premier point, avant l'appui qui ferme le tracé

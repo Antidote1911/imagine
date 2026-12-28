@@ -425,6 +425,7 @@ CanvasWidget::CanvasWidget(Session* session, ToolState* tools, QWidget* parent)
     connect(session_, &Session::historyChanged, this, &CanvasWidget::cancelFreeform);
     // Annuler jusqu'avant la reprise ou le premier point abandonne le dessin de la Plume, sans choisir le tracé (PhotoCraft
     // remove_last, drop_draft)
+    connect(session_, &Session::historyChanged, this, &CanvasWidget::penAgain);
     connect(session_, &Session::historyChanged, this, [this] {
         const img::History& h = session_->history();
         if (penSub_ < 0 || drag_ == Drag::PathEdit || h.index() < 0 || h.stateId(h.index()) > penBase_) return;
@@ -11811,13 +11812,53 @@ void CanvasWidget::penStart(int sub, size_t kept)
 {
     const img::History& h = session_->history();
     penBase_ = h.index() >= 0 ? h.stateId(h.index()) : 0;
+    penBack_ = 0;
     penSub_ = sub;
     penKept_ = kept;
 }
 
 void CanvasWidget::penEnd(bool chosen)
 {
+    if (penEnds_.size() > 200) penEnds_.erase(penEnds_.begin(), penEnds_.begin() + 100);
+    if (const img::Path* p = currentPath(); penSub_ >= 0 && chosen && p && penSub_ < static_cast<int>(p->subpaths.size())) {
+        const img::History& h = session_->history();
+        penEnds_.push_back({tools_->tool, session_->editedPath(), penSub_, penKept_, penBase_, h.index() >= 0 ? h.stateId(h.index()) : 0,
+                            p->subpaths[static_cast<size_t>(penSub_)].closed});
+    }
     if (std::exchange(penSub_, -1) >= 0 && chosen && currentPath()) session_->setActivePath(session_->editedPath());
+}
+
+// Annuler jusque dans un tracé fini le rend à l'outil qui l'a dessiné ; les annulations suivantes en ôtent les points un à un, et
+// Rétablir le finit de nouveau (PhotoCraft #6619)
+void CanvasWidget::penAgain()
+{
+    const img::History& h = session_->history();
+    if (drag_ != Drag::None || h.index() < 0 || (tools_->tool != Tool::Pen && tools_->tool != Tool::CurvaturePen)) return;
+    const uint64_t now = h.stateId(h.index());
+    if (penSub_ >= 0) {
+        if (penBack_ && now == penBack_) {
+            penBack_ = 0;
+            penEnd();
+        }
+        return;
+    }
+    for (auto it = penEnds_.rbegin(); it != penEnds_.rend(); ++it) {
+        const PenEnd e = *it;
+        if (e.tool != tools_->tool || now <= e.base || (e.closed ? now > e.last : now >= e.last)) continue;
+        const img::Path* p = session_->pathAt(e.target);
+        if (!p || e.sub >= static_cast<int>(p->subpaths.size())) return;
+        const img::Subpath& s = p->subpaths[static_cast<size_t>(e.sub)];
+        if (s.closed || s.knots.empty()) return;
+        if (session_->editedPath() != e.target) session_->editPath(e.target, true);
+        penSub_ = e.sub;
+        penKept_ = e.kept;
+        penBase_ = e.base;
+        penBack_ = e.closed ? 0 : e.last;
+        pathSel_ = {{e.sub, static_cast<int>(s.knots.size()) - 1}};
+        emit pathSelectionChanged();
+        update();
+        return;
+    }
 }
 
 // Entrée de l'outil Suppression de point : oublie le tracé enregistré visé, sans état d'historique. Le panneau Tracés, dont la
@@ -13654,10 +13695,13 @@ img::Path CanvasWidget::draggedShape(std::optional<img::LiveShape>* live) const
     if (tools_->tool == Tool::Line) {
         if (onPixels) a = {std::round(a.x()), std::round(a.y())}, b = {std::round(b.x()), std::round(b.y())};
         if (shift) {
-            // Angle par pas de 45°
+            // À 30° d'un axe ou moins, sur cet axe, à la distance du pointeur ; sinon sur la diagonale, au plus petit des deux
+            // écarts (PhotoCraft #13243)
             const QPointF d = b - a;
-            const double len = std::hypot(d.x(), d.y()), ang = std::round(std::atan2(d.y(), d.x()) / (M_PI / 4)) * (M_PI / 4);
-            b = a + QPointF(len * std::cos(ang), len * std::sin(ang));
+            const double w = std::abs(d.x()), h = std::abs(d.y()), flat = std::tan(M_PI / 6), side = std::min(w, h);
+            if (h <= w * flat) b.setY(a.y());
+            else if (w <= h * flat) b.setX(a.x());
+            else b = a + QPointF(std::copysign(side, d.x()), std::copysign(side, d.y()));
         }
         if (live) *live = ToolState::shapeLive(Tool::Line, tools_->shape, a.x(), a.y(), b.x() - a.x(), b.y() - a.y());
         return ToolState::shapePath(Tool::Line, tools_->shape, a.x(), a.y(), b.x() - a.x(), b.y() - a.y());

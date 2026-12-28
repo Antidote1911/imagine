@@ -92,6 +92,80 @@ class UiTest408ObjetsA : public UiTests {
     }
 
 private slots:
+    // Créer un triangle : une taille en pixels hors des limites prend la plus proche, et l'alerte passe avant la création. Les
+    // autres formes et unités restent muettes (PhotoCraft #13509)
+    void triangleSizeAlert408()
+    {
+        MainWindow w;
+        CanvasWidget* c = open(w);
+        QVERIFY(c);
+        Session* s = c->session();
+        QPointer<QDialog> opened; // elle reprend la main après l'alerte
+        const auto alerts = [&] { return alert(opened ? static_cast<QWidget&>(*opened) : w); };
+        const auto ask = [&](auto&& steps) {
+            bool ran = false;
+            QTimer::singleShot(0, this, [&] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if (!dlg) return;
+                ran = true;
+                opened = dlg;
+                steps(dlg, dlg->findChild<QDoubleSpinBox*>(QStringLiteral("shapeWidth")), dlg->findChild<QDoubleSpinBox*>(QStringLiteral("shapeHeight")));
+                if (dlg->isVisible()) dlg->reject();
+            });
+            emit c->shapeDialogRequested(QPointF(100, 100));
+            return ran;
+        };
+        const auto retype = [](QDoubleSpinBox* box, const QString& text) {
+            box->setFocus();
+            box->selectAll();
+            QTest::keyClicks(box, text);
+        };
+        const auto leave = [](QWidget* box) { // la boîte n'est pas toujours la fenêtre active sans écran
+            QFocusEvent out(QEvent::FocusOut, Qt::TabFocusReason);
+            QApplication::sendEvent(box, &out);
+        };
+        QLocale locale;
+        locale.setNumberOptions(QLocale::OmitGroupSeparator);
+        const QString message = QStringLiteral("Une valeur comprise entre %1 px et %2 px est requise. La valeur la plus proche a été insérée.").arg(locale.toString(1., 'f', 2), locale.toString(300000., 'f', 2));
+        w.setTool(Tool::Triangle);
+        const int before = s->doc().layerCount();
+        QVERIFY(ask([&](QDialog* dlg, QDoubleSpinBox* width, QDoubleSpinBox* height) {
+            retype(width, QStringLiteral("0"));
+            QTest::keyClick(width, Qt::Key_Return);
+            QCOMPARE(alerts(), message);
+            QVERIFY(dlg->isVisible());
+            QCOMPARE(width->value(), 1.);
+            QCOMPARE(s->doc().layerCount(), before);
+            QTest::qWait(60);
+            QVERIFY(alerts().isEmpty()); // une seule
+            retype(height, QStringLiteral("400000"));
+            leave(height);
+            QString text;
+            QTest::qWaitFor([&] { return !(text = alerts()).isEmpty(); });
+            QCOMPARE(text, message);
+            QCOMPARE(height->value(), 300000.);
+            width->setValue(60);
+            height->setValue(50);
+            QTest::keyClick(height, Qt::Key_Return);
+            QVERIFY(!dlg->isVisible());
+        }));
+        QCOMPARE(s->doc().layerCount(), before + 1);
+        QVERIFY(ask([&](QDialog* dlg, QDoubleSpinBox* width, QDoubleSpinBox*) { // Annuler emporte l'alerte
+            retype(width, QStringLiteral("0"));
+            dlg->reject();
+        }));
+        QTest::qWait(60);
+        QVERIFY(alerts().isEmpty());
+        QCOMPARE(s->doc().layerCount(), before + 1);
+        w.setTool(Tool::EllipseShape);
+        QVERIFY(ask([&](QDialog*, QDoubleSpinBox* width, QDoubleSpinBox*) {
+            retype(width, QStringLiteral("0"));
+            leave(width);
+            QTest::qWait(60);
+            QVERIFY(alerts().isEmpty());
+        }));
+    }
+
     // Recadrage de perspective : le premier geste désélectionne, dans un état à lui qui reste après Échap (PhotoCraft #11975)
     void perspectiveCropDeselects408()
     {
@@ -346,6 +420,51 @@ private slots:
         QVERIFY(c->perspectiveQuad());
     }
 
+    // Trait avec Maj : sur l'axe à 30° ou moins, sinon la diagonale au plus petit des deux écarts (PhotoCraft #13243)
+    void lineShiftSnap408()
+    {
+        MainWindow w;
+        CanvasWidget* c = open(w, 800, 600);
+        QVERIFY(c);
+        w.setTool(Tool::Line);
+        const std::pair<QPointF, QPointF> cases[] = {{{600, 400}, {600, 300}}, {{600, 480}, {580, 480}}, {{600, 520}, {600, 500}}, {{300, 420}, {300, 400}}, {{450, 500}, {400, 500}}};
+        for (const auto& [to, want] : cases) {
+            drag(c, {400, 300}, to, Qt::ShiftModifier);
+            const img::Layer* l = c->session()->doc().activeLayer();
+            QVERIFY(l && l->shape && l->vmask);
+            const auto b = l->vmask->path.controlBounds();
+            QVERIFY(b);
+            const double dx = std::abs(want.x() - 400), dy = std::abs(want.y() - 300);
+            QVERIFY2(std::abs((*b)[2] - (*b)[0] - dx) <= 2 && std::abs((*b)[3] - (*b)[1] - dy) <= 2,
+                     qPrintable(QStringLiteral("%1 x %2, attendu %3 x %4").arg((*b)[2] - (*b)[0]).arg((*b)[3] - (*b)[1]).arg(dx).arg(dy)));
+            c->session()->undo();
+        }
+    }
+
+    // Outils de forme en mode Tracé : Créer Sélection, Masque ou Forme, grisés sans tracé (PhotoCraft #13582)
+    void shapeMakeButtons408()
+    {
+        MainWindow w;
+        CanvasWidget* c = open(w);
+        QVERIFY(c);
+        Session* s = c->session();
+        w.tools().shape.mode = ToolState::ShapeMode::Path;
+        w.setTool(Tool::Triangle);
+        auto* shape = shown<QPushButton>(w, "shapeMakeShape");
+        auto* selection = shown<QPushButton>(w, "shapeMakeSelection");
+        QVERIFY(shape && selection && !shape->isEnabled() && !selection->isEnabled());
+        drag(c, {50, 50}, {150, 150});
+        QCOMPARE(s->paths().size(), size_t(1));
+        QTRY_VERIFY(shape->isEnabled() && selection->isEnabled());
+        const int layers = s->doc().layerCount();
+        shape->click();
+        QCOMPARE(s->doc().layerCount(), layers + 1);
+        QVERIFY(s->doc().activeLayer()->shape);
+        w.tools().shape.mode = ToolState::ShapeMode::Shape;
+        w.setTool(Tool::Rectangle);
+        QVERIFY(!shown<QPushButton>(w, "shapeMakeShape"));
+    }
+
     // Deux documents à l'écran : le cadre du Recadrage sur le document actif seulement (PhotoCraft #18368)
     void cropFrameActiveOnly408()
     {
@@ -360,6 +479,79 @@ private slots:
         QVERIFY(framed != bare);
         w.setTool(Tool::Hand);
         QCOMPARE(a->grab().toImage(), bare);
+    }
+
+    // Un repère garde la couleur des préférences de sa création (PhotoCraft #18988)
+    void guideKeepsColor408()
+    {
+        MainWindow w;
+        CanvasWidget* c = open(w);
+        QVERIFY(c);
+        Session* s = c->session();
+        const auto prefer = [&](QColor color) {
+            ViewExtras e = c->extras();
+            e.prefs.guideColor = color;
+            c->setExtras(e);
+        };
+        prefer(QColor(255, 74, 74));
+        s->addGuide({true, 100, std::nullopt}, QStringLiteral("Nouveau repère"));
+        prefer(QColor(74, 255, 74));
+        auto more = s->doc().guides;
+        more.push_back({true, 200, std::nullopt});
+        s->setGuides(more, QStringLiteral("Nouvelle disposition de repères"));
+        const auto& g = s->doc().guides;
+        QCOMPARE(g.size(), size_t(2));
+        QVERIFY(g[0].color && g[0].color->r == 255 && g[0].color->g == 74);
+        QVERIFY(g[1].color && g[1].color->r == 74 && g[1].color->g == 255);
+        s->undo();
+        QVERIFY(s->doc().guides.size() == 1 && s->doc().guides[0].color->r == 255);
+        // Sur un plan de travail, la couleur des repères de plan de travail reste la sienne ; un repère ancien ne change pas
+        s->setGuides({{true, 50, std::nullopt}}, QString());
+        s->setGuides({{true, 50, std::nullopt}, {false, 80, std::nullopt}}, QStringLiteral("Nouveau repère"));
+        QVERIFY(!s->doc().guides[0].color && s->doc().guides[1].color);
+    }
+
+    // Plume : Annuler après la fin d'un tracé le rend à la Plume, puis en ôte les points ; Rétablir le finit (PhotoCraft #6619)
+    void penUndoResumes408()
+    {
+        MainWindow w;
+        CanvasWidget* c = open(w);
+        QVERIFY(c);
+        Session* s = c->session();
+        w.tools().penShape = false;
+        w.setTool(Tool::Pen);
+        const auto click = [&](QPointF p) { drag(c, p, p); };
+        const auto knots = [&](size_t sub = 0) { return s->paths().empty() || s->paths()[0].path.subpaths.size() <= sub ? size_t(0) : s->paths()[0].path.subpaths[sub].knots.size(); };
+        for (const QPointF p : {QPointF(50, 50), QPointF(150, 60), QPointF(140, 160)}) click(p);
+        click({50, 50});
+        QVERIFY(s->paths()[0].path.subpaths[0].closed);
+        QCOMPARE(c->penSubpath(), -1);
+        s->undo();
+        QVERIFY(!s->paths()[0].path.subpaths[0].closed);
+        QCOMPARE(c->penSubpath(), 0);
+        click({60, 170});
+        QCOMPARE(knots(), size_t(4));
+        QCOMPARE(s->paths()[0].path.subpaths.size(), size_t(1));
+        // Fini par Entrée : la première annulation ôte le dernier point, le suivant s'ajoute au même tracé
+        QTest::keyClick(c, Qt::Key_Return);
+        QCOMPARE(c->penSubpath(), -1);
+        s->undo();
+        QCOMPARE(knots(), size_t(3));
+        QCOMPARE(c->penSubpath(), 0);
+        s->redo();
+        QCOMPARE(knots(), size_t(4));
+        QCOMPARE(c->penSubpath(), -1);
+        s->undo();
+        s->undo();
+        QCOMPARE(knots(), size_t(2));
+        click({200, 200});
+        QCOMPARE(knots(), size_t(3));
+        QCOMPARE(s->paths()[0].path.subpaths.size(), size_t(1));
+        // Avec un autre outil, rien n'est rendu
+        QTest::keyClick(c, Qt::Key_Return);
+        w.setTool(Tool::Move);
+        s->undo();
+        QCOMPARE(c->penSubpath(), -1);
     }
 
     // Un repère sur le bord de la sélection ne cache pas ses pointillés (PhotoCraft #10671)
