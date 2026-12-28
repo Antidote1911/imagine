@@ -2691,8 +2691,9 @@ QCheckBox* OptionsBar::alignEdgesCheck()
     return box;
 }
 
-// Sélection de tracé, Sélection directe : Sélectionner, opérations, alignement, disposition, options, Aligner les
-// bords, Contraindre les dimensions du tracé
+// Sélection de tracé, Sélection directe : Sélectionner, puis Remplissage, Contour, L, lien et H de la forme choisie, grisés
+// sans elle, opérations, alignement, disposition, Aligner les bords, options ; Contraindre les dimensions du tracé n'est
+// que dans la barre de la Sélection de tracé (PhotoCraft #13808, #22745, #33507)
 QWidget* OptionsBar::pathSelectPage()
 {
     auto* w = new QWidget;
@@ -2704,16 +2705,31 @@ QWidget* OptionsBar::pathSelectPage()
     connect(layers, &QComboBox::activated, this, [this](int i) { tools_->pathAllLayers = i == 1; });
     styleSyncs_.push_back([this, layers] { layers->setCurrentIndex(tools_->pathAllLayers ? 1 : 0); });
     l->addWidget(layers);
+    {
+        ShapePage page;
+        page.page = w;
+        shapeAppearanceRow(page);
+        for (QWidget* part : page.shapeOnly->findChildren<QWidget*>()) // à part de ceux des outils de forme
+            if (part->objectName().startsWith(QLatin1String("shape"))) part->setObjectName(QStringLiteral("pathSelect") + part->objectName().mid(5));
+        l->addWidget(page.shapeOnly);
+        styleSyncs_.push_back([this, page] {
+            page.shapeOnly->setEnabled(shapeSize_.has_value() && shapePathEdited_);
+            refreshShapeAppearance(page);
+        });
+    }
     l->addWidget(pathOpButton());
     pathAlignButtons(l);
+    l->addWidget(alignEdgesCheck());
     QFormLayout* form = nullptr;
     l->addWidget(pathOptionsGear(form));
-    l->addWidget(alignEdgesCheck());
     // Gardée seulement : son effet pendant un glisser n'est pas mesuré (PhotoCraft #13279)
     auto* constrain = new QCheckBox(tr("Contraindre les dimensions du tracé"));
     constrain->setObjectName(QStringLiteral("pathConstrainDragging"));
     connect(constrain, &QCheckBox::clicked, this, [this](bool on) { tools_->constrainPathDragging = on; });
-    styleSyncs_.push_back([this, constrain] { constrain->setChecked(tools_->constrainPathDragging); });
+    styleSyncs_.push_back([this, constrain] {
+        constrain->setChecked(tools_->constrainPathDragging);
+        constrain->setVisible(tools_->tool != Tool::DirectSelection);
+    });
     l->addWidget(constrain);
     l->addStretch();
     return w;

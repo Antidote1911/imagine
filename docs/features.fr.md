@@ -584,6 +584,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   dans la liste sans sélection de pixels. Seul le masque disparaît, le calque ou le groupe garde son contenu.
   Glissez la vignette du masque sur la corbeille pour choisir entre Supprimer et Appliquer. Appliquer est
   réservé aux calques de pixels. Alt pendant le dépôt supprime le masque directement, sans modifier les pixels.
+  Glissez la vignette d'un masque de fusion ou vectoriel sur un autre calque pour l'y déplacer, avec Alt pour l'y copier.
+  Si ce calque a déjà un masque, Imagine demande s'il faut le remplacer.
   Un clic sur la corbeille avec le calque lui-même ciblé demande confirmation.
 - Masques composés : un calque, un groupe ou un calque de réglage, de filtre ou de remplissage peut avoir jusqu'à 64 masques de
   fusion. Calque › Masque de fusion › Ajouter un masque de plus part de la sélection s'il y en a une. Chaque masque s'ajoute aux
@@ -1849,7 +1851,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Le corps accepte les points, pixels, pouces, centimètres, millimètres et picas. La barre d'options et le panneau Caractère signalent une saisie invalide ou une taille hors de l'intervalle de 0,01 à 1 296 pt.
 - Les boutons OpenType du panneau Caractère et son menu reprennent les réglages du menu Texte. La métrique proportionnelle reste active. Kana et Italiques romains deviennent disponibles pour le texte japonais si la police les prend en charge.
 - Dans Édition › Raccourcis clavier › Texte, attribuez une touche à « Basculer entre texte de point et texte de paragraphe ». Le raccourci valide la saisie et demande confirmation avant de supprimer du texte qui déborde du cadre.
-- En début de paragraphe, tapez `1.`, `a)`, `*` ou `-` puis une espace pour commencer une liste. Entrée la poursuit et Retour arrière en début d’élément retire sa puce ou son numéro. Annuler juste après la conversion rétablit le préfixe tapé. Le texte brut collé reste tel quel.
+- En début de paragraphe, tapez `1.`, `a)`, `*` ou `-` puis une espace pour commencer une liste. Entrée la poursuit et Retour arrière en début d’élément retire sa puce ou son numéro. Dans un cadre, les lignes suivantes d’un élément aligné à gauche se rangent sous son texte. Annuler juste après la conversion rétablit le préfixe tapé. Le texte brut collé reste tel quel.
 - La détection automatique des listes se règle dans Préférences › Texte. Le format Imagine conserve les puces et les numéros séparément du texte modifiable. En PSD et PSB, les marqueurs figurent uniquement dans les pixels du calque.
 - Avec un outil Texte, cliquez sur un tracé pour écrire le long de la courbe, ou dans une forme fermée pour la remplir de
   texte. Avec Sélection de tracé ou Sélection directe, déplacez les repères de début et de fin, ou menez le texte de l’autre

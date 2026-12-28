@@ -10325,6 +10325,53 @@ bool Session::moveMask(int by)
         tr("Ordre des masques de fusion"));
 }
 
+Session::MaskDrop Session::maskDrop(bool vector, int from, int to, bool copy) const
+{
+    if (from == to || from < 0 || to < 0 || from >= doc_.layerCount() || to >= doc_.layerCount() || floating_) return MaskDrop::Refused;
+    const img::Layer &a = doc_.layer(from), &b = doc_.layer(to);
+    if (b.background || (b.allLocks() & img::LockAll)) return MaskDrop::Refused;
+    if (!vector) {
+        if (!a.mask || (!copy && (a.allLocks() & img::LockAll))) return MaskDrop::Refused;
+        return b.mask ? MaskDrop::Replaces : MaskDrop::Free;
+    }
+    if (!a.vmask || a.shape || (a.allLocks() & img::LockAll) || b.frame) return MaskDrop::Refused;
+    if (b.shape) return b.pixelsLocked() ? MaskDrop::Refused : MaskDrop::ShapePath;
+    return b.vmask ? MaskDrop::Replaces : MaskDrop::Free;
+}
+
+bool Session::dropMask(bool vector, int from, int to, bool copy)
+{
+    if (maskDrop(vector, from, to, copy) == MaskDrop::Refused) return false;
+    beforeTargetChange();
+    img::Layer &a = doc_.layer(from), &b = doc_.layer(to);
+    if (vector) {
+        img::VectorMask mask = *a.vmask;
+        if (b.shape && b.vmask) { // la forme ne prend que le tracé : elle n'est plus dynamique
+            b.vmask->path = std::move(mask.path);
+            b.vmask->live.reset();
+            b.vmask->liveStamp = {};
+        } else b.vmask = std::move(mask);
+        if (!copy) {
+            a.vmask.reset();
+            if (vectorMaskTarget_ == a.uid) vectorMaskTarget_ = 0;
+        }
+    } else {
+        img::LayerMask mask = *a.mask;
+        if (copy) // des masques à part, que rien ne confond avec ceux du premier calque
+            for (int k = 0; k < mask.count(); ++k) mask.at(k).id = img::newMaskId();
+        b.mask = std::move(mask);
+        if (!copy) {
+            a.mask.reset();
+            if (from == doc_.activeOrNone()) editingMask_ = false;
+        }
+    }
+    emit layersChanged();
+    if (vector) emit pathsChanged();
+    emit pixelsChanged(docRect());
+    commit(vector ? tr("Ajouter un masque vectoriel") : tr("Ajouter un masque de fusion"));
+    return true;
+}
+
 bool Session::renameMask(const QString& name)
 {
     const std::string to = name.trimmed().left(255).toStdString();

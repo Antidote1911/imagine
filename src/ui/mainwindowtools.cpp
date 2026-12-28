@@ -899,11 +899,10 @@ void MainWindow::syncShapeOptions()
     }
     optionsBar_->setShapeSize(size, isLine, !c || c->session()->editedPath() < 0); // ni tracé enregistré, ni tracé de travail visé
     if (l && l->shape) tools_.shape.alignEdges = l->alignEdges;
-    if (selection) {
-        optionsBar_->refresh();
+    if (!l || !l->shape || !l->fill) {
+        if (selection) optionsBar_->refresh();
         return;
     }
-    if (!l || !l->shape || !l->fill) return;
     ToolState::ShapeSettings& s = tools_.shape;
     if (l->fill->kind == img::FillContent::Kind::Solid) s.fill = codedColor(l->fill->color);
     s.noFill = l->fillOpacity == 0;

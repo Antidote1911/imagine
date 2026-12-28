@@ -40,10 +40,11 @@ void placeGradient(FillContent& f, Rect frame, std::optional<GradientPoint> from
 void placeGradientExactly(FillContent& f, Rect frame, GradientPoint from, GradientPoint to);
 
 // Le dégradé d'un tracé en mode Dégradé : le dégradé choisi (premier plan et arrière-plan devenus des couleurs fixes),
-// posé sur la zone de travail (« Aligner sur le calque » décoché), méthode Lisse, sans lissage (#12006). Les points d'un
+// posé sur la zone de travail (« Aligner sur le calque » décoché). La méthode Lisse est sans lissage (#12006), les autres le
+// prennent en entier (#32926). Les points d'un
 // dégradé angulaire vont au centre de leur pixel (#13061)
 FillContent liveGradientFill(const GradientPreset& preset, std::array<float, 3> foreground, std::array<float, 3> background, GradientType style,
-                             bool reverse, bool dither, Rect canvas, GradientPoint from, GradientPoint to);
+                             bool reverse, bool dither, Rect canvas, GradientPoint from, GradientPoint to, GradientMethod method = GradientMethod::Smooth);
 
 // Le calque de pixels vide que le tracé change en calque Dégradé, à sa place et sous son nom (cd8bca4341 et suivants) :
 // le calque actif, seul choisi, visible ainsi que ses groupes, sans verrou (ni les siens ni ceux de ses groupes), sans

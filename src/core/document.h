@@ -220,6 +220,7 @@ public:
     int active() const { return active_; }
     bool hasActive() const { return !layers_.empty() && !active_.none; }
     int activeOrNone() const { return hasActive() ? active_.index : -1; } // -1 : aucun calque actif
+    int indexOfUid(uint64_t uid) const; // -1 : aucun
     void setActive(int i, bool keepSelection = false); // sans keepSelection, seul ce calque est sélectionné
     void deselectLayers();                             // aucun calque actif ni sélectionné
     Layer* activeLayer() { return hasActive() ? &layer(active_) : nullptr; }
@@ -443,7 +444,6 @@ private:
         std::vector<uint64_t> moving, clipped, left; // déplacés ; ceux d'entre eux écrêtés ; ceux qui perdent leur base
         std::vector<std::pair<uint64_t, std::vector<uint64_t>>> groups;
     };
-    int indexOfUid(uint64_t uid) const;
     MovingClips movingClips(const std::vector<uint64_t>& moving) const;
     void settleMoved(const std::vector<uint64_t>& placed, const MovingClips& before);
     std::vector<uint64_t> liftPastClipped(uint64_t uid, const std::vector<uint64_t>& placed);

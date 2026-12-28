@@ -435,7 +435,7 @@ void CanvasWidget::liveGradientPreview(QPointF from, QPointF to)
     if (!createRefusal(d, formatRefusal(Tool::Gradient, d.color.format)).isEmpty()) return; // le refus vient au relâchement
     const auto rgb = [](const QColor& c) { return std::array<float, 3>{static_cast<float>(c.redF()), static_cast<float>(c.greenF()), static_cast<float>(c.blueF())}; };
     const GradientSettings& g = tools_->gradient;
-    const img::FillContent f = img::liveGradientFill(g.preset, rgb(tools_->foreground), rgb(tools_->background), g.type, g.reverse, g.dither, d.bounds(), pt(from), pt(to));
+    const img::FillContent f = img::liveGradientFill(g.preset, rgb(tools_->foreground), rgb(tools_->background), g.type, g.reverse, g.dither, d.bounds(), pt(from), pt(to), g.method);
     if (gradientMade_ < 0) gradientMade_ = session_->liveGradientLayer(f, tr("Dégradé"));
     else session_->setLayerFill(gradientMade_, f);
 }

@@ -3548,6 +3548,70 @@ private slots:
         }
     }
 
+    // Un masque glissé sur un autre calque y passe, ou s'y copie avec Alt (PhotoCraft #10485, #16787, #27085)
+    void maskDropOnLayer()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        QSettings().remove(QStringLiteral("dialogs/replaceLayerMaskSkip"));
+        auto* s = w.newDocument(16, 16, true)->session();
+        auto* panel = w.findChild<LayersPanel*>();
+        const auto& d = s->doc();
+        s->addLayer();
+        s->addLayer();
+        s->setActiveLayer(1);
+        QVERIFY(s->addMask(Session::MaskKind::HideAll));
+        const uint64_t id = d.layer(1).mask->id;
+        const int steps = s->history().index();
+        QVERIFY(!panel->dropMask(1, 1, false, false)); // sur lui-même, sur le Fond
+        QVERIFY(!panel->dropMask(1, 0, false, false));
+        QVERIFY(panel->dropMask(1, 2, false, true));
+        QVERIFY(d.layer(1).mask && d.layer(2).mask && d.layer(2).mask->id != id);
+        QCOMPARE(d.activeOrNone(), 1);
+        QCOMPARE(s->history().index(), steps + 1);
+
+        // Déjà un masque : la question ; « Ne plus afficher » ne compte qu'avec Oui
+        const auto answer = [&](bool yes, bool skip) {
+            bool asked = false;
+            QTimer::singleShot(0, panel, [&] {
+                auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                if (!box) return;
+                asked = box->objectName() == QStringLiteral("replaceMaskPrompt");
+                if (skip && box->checkBox()) box->checkBox()->setChecked(true);
+                box->button(yes ? QMessageBox::Yes : QMessageBox::No)->click();
+            });
+            const bool done = panel->dropMask(1, 2, false, false);
+            QCoreApplication::processEvents();
+            return std::pair(asked, done);
+        };
+        QCOMPARE(answer(false, true), std::pair(true, false));
+        QCOMPARE(s->history().index(), steps + 1);
+        QCOMPARE(answer(true, true), std::pair(true, true));
+        QVERIFY(!d.layer(1).mask);
+        QCOMPARE(d.layer(2).mask->id, id);
+        s->undo();
+        QVERIFY(d.layer(1).mask && d.layer(2).mask->id != id);
+        QCOMPARE(answer(true, false), std::pair(false, true));
+        QSettings().remove(QStringLiteral("dialogs/replaceLayerMaskSkip"));
+
+        // Tout verrouillé : ni cible, ni source d'un déplacement ; la copie en part
+        s->setLayerLocks(2, img::LockAll);
+        QVERIFY(!panel->dropMask(2, 1, false, false));
+        QVERIFY(panel->dropMask(2, 1, false, true));
+        QVERIFY(!panel->dropMask(1, 2, false, true));
+        s->setLayerLocks(2, 0);
+
+        // Masque vectoriel
+        s->setActiveLayer(1);
+        QVERIFY(s->addVectorMask(0));
+        QVERIFY(panel->dropMask(1, 2, true, false));
+        QVERIFY(!d.layer(1).vmask && d.layer(2).vmask);
+        QVERIFY(!panel->dropMask(2, 0, true, true));
+        s->setUnsaved(false);
+    }
+
     void layerDropPreview()
     {
         MainWindow w;

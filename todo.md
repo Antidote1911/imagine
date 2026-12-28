@@ -2102,6 +2102,16 @@ est terminée. Les écarts qui restent sont en section 7.
       Les fichiers de réglages de Photoshop ne sont pas pris en charge.
 - [x] Marionnette sur l'arrière-plan, avec une sélection : il devient « Calque 0 » (PhotoCraft #29674) ; un calque lié à un autre grise
       Marionnette et Perspective (#25372). Série 375, essai `puppetOnBackground`.
+- [x] Glisser la vignette d'un masque de fusion ou vectoriel sur un autre calque l'y déplace, Alt l'y copie, avec la question s'il en a
+      déjà un (PhotoCraft #10485, #16786, #16787, #27085, #15769, #20646). Série 376, essai `maskDropOnLayer`.
+- [ ] Ce glisser n'est pas enregistré dans une action.
+- [x] Peinture jusqu'au bord des pixels d'un calque qui déborde de la toile (PhotoCraft #32204), sous-menu Masque vectoriel sur plusieurs
+      calques ou un calque tout verrouillé (#30653), Remplissage, Contour, L, lien et H dans la barre des deux Sélections de tracé
+      (#13808, #22745, #33507). Déjà conformes : #27160, #27720, #27890, #28462, #29238, #30654. Série 377, essai
+      `paintBeyondCanvasAndPathBar`.
+- [x] Retrait des lignes suivantes d'une liste à puces ou numérotée dans un cadre (PhotoCraft #31460), série 378, essai `listHangingIndent`.
+- [x] Alertes du Crayon (#32950), coin de l'image gardé par le format des pixels (#32407), Conversion de point sur une forme verrouillée
+      (#33383), méthode d'un nouveau dégradé dynamique (#32926). Série 376, essai `pencilAspectConvertPoint`.
 - [ ] Déformation de perspective. Sur un objet dynamique, un filtre dynamique, refusé tant qu'il y a une sélection, série 250. La commande reste grisée sur un calque de texte,
       de forme ou de remplissage et sur l'arrière-plan, comme dans PhotoCraft. Le masque vectoriel lié
       suit, série 244. Il manque le message d'aide animé et la vérification des bulles des trois boutons de redressement

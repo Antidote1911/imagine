@@ -1025,13 +1025,15 @@ void MainWindow::updateActions()
     const bool vectorBackground = background && picked.size() == 1 && !(layer->allLocks() & img::LockAll) && !s->inQuickMask() &&
                                   s->doc().color.format.mode != img::ColorMode::Bitmap && s->doc().color.format.mode != img::ColorMode::Indexed &&
                                   s->doc().color.format.mode != img::ColorMode::Multichannel;
+    // Un seul calque à la fois ; Tout verrouiller du calque lui-même ne laisse qu'Activer et Lier (PhotoCraft #30653)
+    const bool vectorOne = layer && picked.size() <= 1, vectorFree = vectorOne && !(layer->locks & img::LockAll);
     for (const char* id : {"layer.vectorMask.revealAll", "layer.vectorMask.hideAll"})
-        commands_[QLatin1String(id)]->setEnabled(layer && !vmask && (!background || vectorBackground));
-    commands_[QStringLiteral("layer.vectorMask.currentPath")]->setEnabled(layer && !vmask && s->targetPath() >= 0);
-    commands_[QStringLiteral("layer.vectorMask.delete")]->setEnabled(vmask && !shape);
+        commands_[QLatin1String(id)]->setEnabled(vectorFree && !vmask && (!background || vectorBackground));
+    commands_[QStringLiteral("layer.vectorMask.currentPath")]->setEnabled(vectorFree && !vmask && s->targetPath() >= 0);
+    commands_[QStringLiteral("layer.vectorMask.delete")]->setEnabled(vectorFree && vmask && !shape);
     updateDefineShape();
-    commands_[QStringLiteral("layer.vectorMask.enabled")]->setEnabled(vmask && !shape);
-    commands_[QStringLiteral("layer.vectorMask.linked")]->setEnabled(vmask && !shape);
+    commands_[QStringLiteral("layer.vectorMask.enabled")]->setEnabled(vectorOne && vmask && !shape);
+    commands_[QStringLiteral("layer.vectorMask.linked")]->setEnabled(vectorOne && vmask && !shape);
     commands_[QStringLiteral("layer.vectorMask.enabled")]->setText(vmask && layer->vmask->enabled ? tr("Désactiver le masque vectoriel")
                                                                                                     : tr("Activer le masque vectoriel"));
     commands_[QStringLiteral("layer.vectorMask.linked")]->setText(vmask && layer->vmask->linked ? tr("Délier le masque vectoriel")

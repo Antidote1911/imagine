@@ -10567,6 +10567,131 @@ private slots:
         page->session()->setUnsaved(false);
         s->setUnsaved(false);
     }
+
+    // Le Crayon alerte sur un calque masqué ou verrouillé (PhotoCraft #32950) ; le format des pixels garde le coin de l'image
+    // (#32407) ; tirer un point d'une forme verrouillée avec Conversion de point alerte, un clic non (#33383)
+    void pencilAspectConvertPoint()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* canvas = w.newDocument(100, 80, true);
+        QTRY_VERIFY(canvas->width() > 50);
+        auto* s = canvas->session();
+        disconnect(canvas, &CanvasWidget::refused, nullptr, nullptr); // sans la boîte
+        QSignalSpy refused(canvas, &CanvasWidget::refused);
+        const auto at = [&](double x, double y) { return canvas->fromDoc({x, y}).toPoint(); };
+
+        s->addLayer();
+        w.setTool(Tool::Pencil);
+        s->setLayerVisible(1, false);
+        QTest::mouseClick(canvas, Qt::LeftButton, {}, at(40, 40));
+        QCOMPARE(refused.count(), 1);
+        s->setLayerVisible(1, true);
+        s->setLayerLocks(1, img::LockAll);
+        QTest::mouseClick(canvas, Qt::LeftButton, {}, at(40, 40));
+        QCOMPARE(refused.count(), 2);
+        s->setLayerLocks(1, 0);
+
+        const auto onScreen = [&] { return canvas->viewRotation().map(canvas->fromDoc({0, 0})); };
+        const QPointF corner = onScreen();
+        canvas->setPixelAspect(2, true);
+        QVERIFY(QLineF(onScreen(), corner).length() < 0.01);
+        canvas->setPixelAspect(1, true);
+        QVERIFY(QLineF(onScreen(), corner).length() < 0.01);
+
+        w.setTool(Tool::Rectangle);
+        QTest::mousePress(canvas, Qt::LeftButton, {}, at(20, 20));
+        QTest::mouseMove(canvas, at(50, 40));
+        QTest::mouseMove(canvas, at(70, 60));
+        QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(70, 60));
+        const int shape = s->doc().activeOrNone();
+        QVERIFY(s->doc().layer(shape).shape);
+        s->setLayerLocks(shape, img::LockPosition);
+        w.setTool(Tool::ConvertPoint);
+        refused.clear();
+        const auto path = s->doc().layer(shape).vmask->path;
+        const QPoint knot = canvas->fromDoc({path.subpaths[0].knots[0].anchor.x, path.subpaths[0].knots[0].anchor.y}).toPoint();
+        QTest::mouseClick(canvas, Qt::LeftButton, {}, knot);
+        QCOMPARE(refused.count(), 0);
+        QTest::mousePress(canvas, Qt::LeftButton, {}, knot);
+        QTest::mouseMove(canvas, knot + QPoint(20, 10));
+        QTest::mouseRelease(canvas, Qt::LeftButton, {}, knot + QPoint(20, 10));
+        QCOMPARE(refused.count(), 1);
+        QVERIFY(s->doc().layer(shape).vmask->path == path);
+        s->setUnsaved(false);
+    }
+
+    // Calque déplacé hors de la toile : la peinture va jusqu'au bord de ses pixels (PhotoCraft #32204). Masque vectoriel grisé sur
+    // plusieurs calques et sur un calque tout verrouillé (#30653). Barre de la Sélection directe (#33507)
+    void paintBeyondCanvasAndPathBar()
+    {
+        MainWindow w;
+        w.resize(1600, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* canvas = w.newDocument(100, 80, true);
+        QTRY_VERIFY(canvas->width() > 50);
+        auto* s = canvas->session();
+        auto& d = s->doc();
+        const auto at = [&](double x, double y) { return canvas->fromDoc({x, y}).toPoint(); };
+        const auto dab = [&](double x, double y) { QTest::mouseClick(canvas, Qt::LeftButton, {}, at(x, y)); };
+        s->addLayer();
+        w.setTool(Tool::Brush);
+        w.tools().brush.size = 20;
+        w.tools().brush.hardness = 1;
+        w.tools().foreground = Qt::red;
+        dab(99, 40);
+        QCOMPARE(d.layer(1).pixelAt(103, 40).a, uint8_t(0)); // rien ne dépasse : le bord de la toile
+        s->undo();
+        d.layer(1).pixels.fillRect({60, 20, 60, 40}, {0, 0, 255, 255}); // des pixels jusqu'à 120
+        dab(99, 40);
+        QCOMPARE(d.layer(1).pixelAt(103, 40), (img::Rgba8{255, 0, 0, 255}));
+        dab(99, 62);
+        QCOMPARE(d.layer(1).pixelAt(101, 62).a, uint8_t(255));
+
+        const auto on = [&](const char* id) { return w.command(QLatin1String("layer.vectorMask.") + QLatin1String(id))->isEnabled(); };
+        QTRY_VERIFY(on("revealAll"));
+        s->setLayerLocks(1, img::LockAll);
+        QTRY_VERIFY(!on("revealAll") && !on("hideAll"));
+        s->setLayerLocks(1, 0);
+        QVERIFY(s->addVectorMask(0));
+        QTRY_VERIFY(on("delete") && on("enabled") && on("linked"));
+        s->setLayerLocks(1, img::LockAll);
+        QTRY_VERIFY(!on("delete") && on("enabled") && on("linked"));
+        s->setLayerLocks(1, 0);
+        s->addLayer();
+        s->setLayerSelection({1, 2}, 1);
+        QTRY_VERIFY(!on("delete") && !on("enabled") && !on("linked"));
+        s->setLayerSelection({}, 0);
+
+        w.setTool(Tool::DirectSelection);
+        auto* bar = w.findChild<OptionsBar*>();
+        auto* width = bar->findChild<QDoubleSpinBox*>(QStringLiteral("pathSelectWidth"));
+        auto* height = bar->findChild<QDoubleSpinBox*>(QStringLiteral("pathSelectHeight"));
+        auto* link = bar->findChild<QToolButton*>(QStringLiteral("pathSelectKeepRatio"));
+        auto* constrain = bar->findChild<QCheckBox*>(QStringLiteral("pathConstrainDragging"));
+        QVERIFY(width && height && link && constrain);
+        QTRY_VERIFY(width->isVisible() && !width->isEnabled() && !link->isEnabled());
+        QVERIFY(constrain->isHidden());
+        w.setTool(Tool::Rectangle);
+        w.tools().shape.fill = Qt::green;
+        QTest::mousePress(canvas, Qt::LeftButton, {}, at(10, 10));
+        QTest::mouseMove(canvas, at(30, 20));
+        QTest::mouseMove(canvas, at(50, 30));
+        QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(50, 30));
+        QVERIFY(d.activeLayer()->shape);
+        w.setTool(Tool::DirectSelection);
+        QTRY_VERIFY(width->isEnabled() && height->isEnabled() && link->isEnabled());
+        const double ratio = height->value() / width->value();
+        link->setChecked(true);
+        width->setValue(80);
+        QTRY_COMPARE(height->value(), std::round(80 * ratio));
+        w.setTool(Tool::PathSelection);
+        QTRY_VERIFY(constrain->isVisible());
+        s->setUnsaved(false);
+    }
 };
 
 static const UiTestsIn<UiTest12> registered;

@@ -104,13 +104,13 @@ void placeGradientExactly(FillContent& f, Rect frame, GradientPoint from, Gradie
 }
 
 FillContent liveGradientFill(const GradientPreset& preset, std::array<float, 3> foreground, std::array<float, 3> background, GradientType style,
-                             bool reverse, bool dither, Rect canvas, GradientPoint from, GradientPoint to)
+                             bool reverse, bool dither, Rect canvas, GradientPoint from, GradientPoint to, GradientMethod method)
 {
     FillContent f;
     setFillGradient(f, preset, foreground, background);
-    // Méthode Lisse, sans lissage : sa courbe de couleur n'en dépend pas (PhotoCraft, with_default_method)
-    f.method = GradientMethod::Smooth;
-    f.smoothness = 0;
+    // Méthode Lisse, sans lissage : sa courbe de couleur n'en dépend pas ; les autres l'ont en entier (PhotoCraft, with_method)
+    f.method = method;
+    f.smoothness = method == GradientMethod::Smooth ? 0.f : 1.f;
     f.style = style;
     f.reverse = reverse;
     f.dither = dither;

@@ -1586,6 +1586,7 @@ private:
     std::vector<uint64_t> besideHidden_; // ce que masque « Afficher le calque actif seul » dans les tuiles
     double rotateStartAngle_ = 0; // outil Rotation de l'affichage : angle et point de départ (à l'écran)
     QPointF rotateStart_;
+    std::optional<QPointF> lockedPull_; // appui de Conversion de point sur une forme verrouillée : le glisser alerte
     QPointF offset_; // position du coin haut gauche du document dans la vue
     std::pair<double, QPointF> fittedView(const img::Rect& box, bool enlarge, double margin) const; // zoom et décalage qui montrent le rectangle entier
     // Vue d'ensemble de l'outil Main : la vue d'avant, et le centre (à l'écran) de la partie qu'elle montrera au relâchement

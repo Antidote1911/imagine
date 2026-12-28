@@ -4576,14 +4576,15 @@ private slots:
         QVERIFY(!correction->isEnabled()); // pixels carrés : rien à corriger
         const QPointF center = QRectF(c->rect()).center();
         const auto docAt = [&](QPointF widget) { return c->toDoc(c->unrotate(widget)); };
-        const QPointF mid = docAt(center);
+        const QPointF corner = c->viewRotation().map(c->fromDoc({0, 0}));
         const double zoom = c->zoom();
         // Anamorphosé 2:1 : un pixel du document fait deux pixels d'écran en largeur, autant en hauteur qu'avant
         w.command(QStringLiteral("view.pixelAspectRatio.anamorphic2To1"))->trigger();
         QVERIFY(w.command(QStringLiteral("view.pixelAspectRatio.anamorphic2To1"))->isChecked());
         QVERIFY(correction->isEnabled() && correction->isChecked());
         QCOMPARE(c->viewStretch(), 2.0);
-        QVERIFY(QLineF(docAt(center), mid).length() < 1e-6);
+        QVERIFY(QLineF(docAt(corner), QPointF()).length() < 1e-6); // le coin de l'image reste en place (PhotoCraft #32407)
+        const QPointF mid = docAt(center);
         QVERIFY(std::abs(docAt(center + QPointF(80, 0)).x() - (mid.x() + 40 / zoom)) < 1e-6);
         QVERIFY(std::abs(docAt(center + QPointF(0, 80)).y() - (mid.y() + 80 / zoom)) < 1e-6);
         if (const QString out = qEnvironmentVariable("IMAGINE_CAPTURES"); !out.isEmpty()) c->grab().save(out + QStringLiteral("/format-pixels.png"));
@@ -6165,6 +6166,44 @@ private slots:
         QVERIFY(!vertical->lines[1].marker);
         QCOMPARE(hitText(*vertical, {vertical->lines.front().base, 0}), 0);
         QVERIFY(!textGlyphs(*vertical).empty());
+    }
+
+    // Dans un cadre, les lignes d'un élément de liste se rangent sous son texte, à 24/18 de cadratin d'une puce et 34/18 d'un
+    // numéro (PhotoCraft #31460) ; un texte de point et un cadre trop étroit ne changent pas
+    void listHangingIndent()
+    {
+        img::TextContent t;
+        t.text = "aaa bbb ccc ddd eee fff";
+        t.size = 18;
+        t.box = true;
+        t.boxW = 110;
+        t.boxH = 400;
+        for (const auto& [list, indent] : {std::pair(img::TextContent::List::Star, 24.0), std::pair(img::TextContent::List::Decimal, 34.0)}) {
+            t.indentFirst = 0;
+            t.setList(0, list);
+            auto info = layoutText(t);
+            QVERIFY(info->lines.size() >= 2);
+            for (const auto& l : info->lines) QVERIFY2(std::abs(l.carets.front() - indent) < 0.6, qPrintable(QString::number(l.carets.front())));
+            QVERIFY(std::abs(info->lines.front().markerAt.x()) < 0.01);
+            // Le retrait négatif du paragraphe, s'il est plus large, garde les autres lignes à leur place
+            t.indentLeft = 45;
+            t.indentFirst = -45;
+            info = layoutText(t);
+            for (const auto& l : info->lines) QVERIFY(std::abs(l.carets.front() - 45) < 0.6);
+            t.indentLeft = 0;
+        }
+        t.indentFirst = 0;
+        t.align = img::TextContent::Align::Right;
+        QVERIFY(layoutText(t)->lines.front().carets.front() - layoutText(t)->lines.front().markerAt.x() < 34);
+        t.align = img::TextContent::Align::Left;
+        // La conversion d'un texte de point garde chaque élément sur sa ligne
+        img::TextContent point;
+        point.text = "un élément\nun autre élément plus long";
+        point.size = 18;
+        point.setList(0, img::TextContent::List::Decimal);
+        point.setList(1, img::TextContent::List::Decimal);
+        QVERIFY(layoutText(point)->lines.front().carets.front() < 33);
+        QCOMPARE(layoutText(toParagraphText(point))->lines.size(), size_t(2));
     }
 
     // Hauteur de la zone d'un texte de point d'après les mesures de la police (PhotoCraft #20136) : un demi-cadratin plus

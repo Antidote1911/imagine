@@ -533,6 +533,11 @@ public:
     bool setMaskOp(img::MaskOp op);
     bool setMaskInverted(bool on); // les pixels du masque ne changent pas
     bool canMoveMask(int by) const;
+    // Vignette d'un masque de fusion, ou du masque vectoriel, glissée sur un autre calque : il y passe, ou s'y copie. Rien : le
+    // dépôt est refusé. Une étape ; le calque actif ne change pas (PhotoCraft #10485, #16787, #27085)
+    enum class MaskDrop { Refused, Free, Replaces, ShapePath };
+    MaskDrop maskDrop(bool vector, int from, int to, bool copy) const;
+    bool dropMask(bool vector, int from, int to, bool copy);
     bool moveMask(int by); // de rang dans la liste : l'ordre compte pour soustraire et exclure
     bool renameMask(const QString& name);
     // Masque dynamique (dynamicmask.h) : premier masque du calque actif, ou un de plus, qui croise les autres

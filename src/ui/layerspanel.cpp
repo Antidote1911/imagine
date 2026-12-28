@@ -28,6 +28,7 @@
 #include <QBoxLayout>
 #include <QDrag>
 #include <QKeyEvent>
+#include <QCheckBox>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QComboBox>
@@ -58,6 +59,7 @@
 namespace {
 
 constexpr auto kMaskMime = "application/x-imagine-layer-mask";
+constexpr auto kVectorMaskMime = "application/x-imagine-vector-mask";
 constexpr int kLayerUidRole = Qt::UserRole;
 constexpr int kVisibleRole = Qt::UserRole + 1;
 constexpr int kMaskRole = Qt::UserRole + 2;      // vignette du masque (QPixmap), absente sans masque
@@ -1157,7 +1159,8 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
             QListWidget::closeEditor(editor, next || previous ? QAbstractItemDelegate::NoHint : hint);
             if (next || previous) panel->nameNeighbour(next);
         }
-        QPersistentModelIndex maskPress_;
+        QPersistentModelIndex maskPress_, vectorPress_;
+        int maskFrom_ = -1; // calque du masque pendant son glisser
         QPoint maskOrigin_;
         bool maskAlone_ = false;
         bool tabbed_ = false; // clavier arrivé par Tab : la liste garde ses touches
@@ -1200,6 +1203,12 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
                 if (!maskAlone_) panel->clicked(at.row(), Click::MaskThumb);
                 return;
             }
+            // Le masque vectoriel : le clic reste celui de la vignette, seul le glisser est à lui
+            vectorPress_ = QModelIndex();
+            if (plain && at.isValid() && LayerDelegate::menuPartAt(visualRect(at), at, event->position().toPoint()) == MenuPart::VectorMask) {
+                vectorPress_ = at;
+                maskOrigin_ = event->position().toPoint();
+            }
             const bool arrow = LayerDelegate::isGroup(at) && !LayerDelegate::isFrame(at) &&
                                LayerDelegate::arrowBox(visualRect(at), at).contains(event->position().toPoint());
             pressedSelection = plain && !arrow && at.data(kSelectedRole).toBool() && at.data(kEffectRole).toInt() == -1 ? at : QModelIndex();
@@ -1232,21 +1241,34 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
         }
         void mouseMoveEvent(QMouseEvent* event) override
         {
-            if (!maskPress_.isValid() || !(event->buttons() & Qt::LeftButton)) return QListWidget::mouseMoveEvent(event);
+            const bool vector = vectorPress_.isValid();
+            if ((!maskPress_.isValid() && !vector) || !(event->buttons() & Qt::LeftButton)) return QListWidget::mouseMoveEvent(event);
             if ((event->position().toPoint() - maskOrigin_).manhattanLength() < QApplication::startDragDistance()) return;
-            const QModelIndex source = maskPress_;
-            maskPress_ = QModelIndex();
-            if (maskAlone_) panel->clicked(source.row(), Click::MaskThumb);
+            const QModelIndex source = vector ? vectorPress_ : maskPress_;
+            maskPress_ = vectorPress_ = QModelIndex();
+            if (!vector && maskAlone_) panel->clicked(source.row(), Click::MaskThumb);
             auto* drag = new QDrag(this);
             auto* data = new QMimeData;
-            data->setData(QLatin1String(kMaskMime), QByteArray::number(source.data(kLayerUidRole).toULongLong()));
+            data->setData(QLatin1String(vector ? kVectorMaskMime : kMaskMime), QByteArray::number(source.data(kLayerUidRole).toULongLong()));
             drag->setMimeData(data);
-            drag->setPixmap(source.data(LayerDelegate::isMaskRow(source) ? kFilterMaskRole : kMaskRole).value<QPixmap>());
+            drag->setPixmap(source.data(vector ? kVMaskRole : LayerDelegate::isMaskRow(source) ? kFilterMaskRole : kMaskRole).value<QPixmap>());
             drag->setHotSpot(drag->pixmap().rect().center());
+            maskFrom_ = LayerDelegate::isMaskRow(source) ? -1 : panel->layerIndexOfRow(source.row()); // le masque filtrant ne va que sur la corbeille
             drag->exec(Qt::CopyAction);
+            maskFrom_ = -1;
+        }
+        // Le calque sous un masque glissé, s'il le prend ; -1 sinon
+        int maskTarget(const QDropEvent* event) const
+        {
+            const bool vector = event->mimeData()->hasFormat(QLatin1String(kVectorMaskMime));
+            if (event->source() != this || maskFrom_ < 0 || !panel->session_ || (!vector && !event->mimeData()->hasFormat(QLatin1String(kMaskMime)))) return -1;
+            const QModelIndex at = indexAt(event->position().toPoint());
+            const int to = at.isValid() ? panel->layerIndexOfRow(at.row()) : -1;
+            return panel->session_->maskDrop(vector, maskFrom_, to, event->modifiers() & Qt::AltModifier) == Session::MaskDrop::Refused ? -1 : to;
         }
         void mouseReleaseEvent(QMouseEvent* event) override
         {
+            vectorPress_ = QModelIndex();
             if (maskPress_.isValid() && event->button() == Qt::LeftButton) {
                 if (maskAlone_ && maskPress_ == indexAt(event->position().toPoint())) panel->clicked(maskPress_.row(), Click::MaskAlone);
                 maskPress_ = QModelIndex();
@@ -1286,6 +1308,10 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
             QListWidget::dragMoveEvent(event); // notamment le défilement automatique
             const bool layers = event->source() == this && event->mimeData()->hasFormat(QLatin1String(LayersPanel::kLayersMime));
             mark_ = layers ? panel->previewDrop(currentRow(), event->position().toPoint(), event->modifiers() & Qt::AltModifier) : QRect();
+            if (maskTarget(event) >= 0) {
+                mark_ = visualRect(indexAt(event->position().toPoint()));
+                event->setDropAction(Qt::CopyAction);
+            }
             if (!mark_.isEmpty()) event->accept();
             viewport()->update();
         }
@@ -1300,6 +1326,17 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
         {
             mark_ = {};
             viewport()->update();
+            if (const int to = maskTarget(event); to >= 0) {
+                event->setDropAction(Qt::CopyAction);
+                event->accept();
+                // La question vient une fois le glisser terminé
+                const auto uid = [this](int i) { return panel->session_->doc().layer(i).uid; };
+                QTimer::singleShot(0, panel, [panel = panel, owner = panel->session_, a = uid(maskFrom_), b = uid(to), vector = event->mimeData()->hasFormat(QLatin1String(kVectorMaskMime)),
+                                              copy = bool(event->modifiers() & Qt::AltModifier)] {
+                    if (owner && owner == panel->session_) panel->dropMask(owner->doc().indexOfUid(a), owner->doc().indexOfUid(b), vector, copy);
+                });
+                return;
+            }
             if (event->source() == this && event->mimeData()->hasFormat(QLatin1String(LayersPanel::kLayersMime))) {
                 panel->dropLayers(currentRow(), event->position().toPoint(), event->modifiers() & Qt::AltModifier);
                 QDragLeaveEvent leave;
@@ -2066,6 +2103,32 @@ void LayersPanel::deleteTarget()
         owner->removeLayer(withContent);
         recorder::command("layer.delete", group ? std::vector<std::string>{withContent ? img::atn::kGroupAndContents : img::atn::kGroupOnly} : std::vector<std::string>{});
     }
+}
+
+bool LayersPanel::dropMask(int from, int to, bool vector, bool copy)
+{
+    if (!session_) return false;
+    const auto drop = session_->maskDrop(vector, from, to, copy);
+    if (drop == Session::MaskDrop::Refused) return false;
+    const QString key = drop == Session::MaskDrop::ShapePath ? QString() : vector ? QStringLiteral("dialogs/replaceVectorMaskSkip") : QStringLiteral("dialogs/replaceLayerMaskSkip");
+    if (drop != Session::MaskDrop::Free && (key.isEmpty() || !QSettings().value(key).toBool())) {
+        const auto owner = session_;
+        const uint64_t a = owner->doc().layer(from).uid, b = owner->doc().layer(to).uid;
+        const int state = owner->history().index();
+        QMessageBox box(QMessageBox::Question, QStringLiteral("Imagine"),
+                        drop == Session::MaskDrop::ShapePath ? tr("Remplacer le tracé de la forme ?") : vector ? tr("Remplacer le masque vectoriel ?") : tr("Remplacer le masque de fusion ?"),
+                        QMessageBox::Yes | QMessageBox::No, this);
+        box.setObjectName(QStringLiteral("replaceMaskPrompt"));
+        box.button(QMessageBox::Yes)->setText(tr("Oui"));
+        box.button(QMessageBox::No)->setText(tr("Non"));
+        box.setDefaultButton(QMessageBox::Yes);
+        QCheckBox* skip = key.isEmpty() ? nullptr : new QCheckBox(tr("Ne plus afficher"));
+        if (skip) box.setCheckBox(skip);
+        if (box.exec() != QMessageBox::Yes || !owner || owner != session_ || owner->history().index() != state) return false;
+        from = owner->doc().indexOfUid(a), to = owner->doc().indexOfUid(b);
+        if (skip && skip->isChecked()) QSettings().setValue(key, true);
+    }
+    return session_->dropMask(vector, from, to, copy);
 }
 
 void LayersPanel::droppedMaskOnTrash(bool alt)

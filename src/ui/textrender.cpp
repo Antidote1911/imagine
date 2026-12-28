@@ -1366,9 +1366,23 @@ static std::unique_ptr<TextLayoutInfo> layoutLines(const img::TextContent& t, co
             const QString& para = paragraphs[pi];
             const auto before = std::tuple(baseline, firstParagraph, info->lines.size(), areaShown, bounds);
             const img::ParaStyle& ps = t.paraAt(static_cast<size_t>(pi));
-            const auto marker = markerFor(static_cast<size_t>(pi));
+            auto marker = markerFor(static_cast<size_t>(pi));
             using D = img::ParaStyle::Direction;
             const bool rtl = ps.direction == D::Rtl || (ps.direction == D::Auto && startsRightToLeft(typedParagraphs[pi]));
+            // Liste d'un cadre, alignée à gauche : le texte commence à une distance fixe du marqueur, 24/18 de cadratin après une puce,
+            // 34/18 après un numéro, et les lignes suivantes se rangent sous lui (PhotoCraft #31460). Un marqueur plus large ou le
+            // retrait négatif du paragraphe l'emporte ; s'il ne resterait pas un cadratin au texte, rien ne change.
+            double under = 0;
+            if (marker.layout && t.box && !area && !rtl && ps.align == img::TextContent::Align::Left && ps.justify == img::TextContent::Justify::None &&
+                !startsRightToLeft(typedParagraphs[pi]) && !(ps.indentFirst < 0 && para.contains(u'\t'))) {
+                const auto list = t.listAt(static_cast<size_t>(pi));
+                const double em = info->spanAt(offset).style.size, share = list == img::TextContent::List::Star || list == img::TextContent::List::Dash ? 24.0 / 18 : 34.0 / 18;
+                const double wide = std::max({share * em, marker.advance, -static_cast<double>(ps.indentFirst)});
+                if (t.boxW - ps.indentLeft - ps.indentFirst - wide - ps.indentRight >= em) {
+                    marker.advance = wide;
+                    under = ps.indentFirst + wide;
+                }
+            }
             if (!firstParagraph) baseline += ps.spaceBefore; // espace avant, entre deux paragraphes
             firstParagraph = false;
             const auto fontMost = [&](const auto& fn) { return most(offset, offset + static_cast<int>(para.size()), [&](const Span& s) { return fn(s); }); };
@@ -1410,7 +1424,7 @@ static std::unique_ptr<TextLayoutInfo> layoutLines(const img::TextContent& t, co
                 QTextLine line = layout->createLine();
                 if (!line.isValid()) break;
                 // Retraits : à gauche, à droite ; celui de première ligne, du côté où elle commence (PhotoCraft #11111)
-                const double first = qtLine == 0 ? ps.indentFirst : 0;
+                const double first = qtLine == 0 ? ps.indentFirst : under;
                 const double lead = qtLine == 0 ? marker.advance : 0;
                 const double inset = ps.indentLeft + first + ps.indentRight + lead;
                 AreaFlow::Place slot{0, 0, t.box ? t.boxW : pathRoom};
@@ -3345,6 +3359,21 @@ img::TextContent toParagraphText(const img::TextContent& t)
         width = std::max(width, std::abs(l.carets.back() - l.carets.front()) + indents);
     }
     r.boxW = width + slack;
+    // Dans un cadre, le texte d'une liste commence plus loin de son marqueur : ses lignes gardent leur place (PhotoCraft #31460)
+    if (!t.lists.empty() && t.align == img::TextContent::Align::Left) {
+        img::TextContent wide = t;
+        wide.box = true;
+        wide.boxW = wide.boxH = 1e5;
+        wide.dynamic.reset();
+        const auto boxed = layoutText(wide);
+        size_t at = 0;
+        for (const auto& l : boxed->lines) {
+            if (l.start > 0 && boxed->text[l.start - 1] == QLatin1Char('\n')) ++at;
+            if (t.listAt(at) == img::TextContent::List::None || l.carets.empty() || t.paraAt(at).align != img::TextContent::Align::Left) continue;
+            const double end = std::max(l.carets.front(), l.carets.back()) + t.paraAt(at).indentRight;
+            r.boxW = std::max({r.boxW, static_cast<decltype(r.boxW)>(end + slack), static_cast<decltype(r.boxW)>(end + t.size)});
+        }
+    }
     r.boxH = info->text.isEmpty() ? b.height() + t.size * 0.5 : info->lines.size() == 1 ? std::max(b.height(), t.leadingOf(tallest)) : b.height();
     // Le bord d'alignement et la première ligne de base restent en place
     const double left = t.align == img::TextContent::Align::Center ? -r.boxW / 2 : t.align == img::TextContent::Align::Right ? -r.boxW : 0;

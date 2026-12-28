@@ -13406,6 +13406,9 @@ static void testLiveGradient()
         const GradientLine back = gradientHandles(g, {10, 10, 50, 80});
         CHECK(near(back.start, {5, 5}) && near(back.end, {40, 60}));
     }
+    // Une autre méthode que Lisse prend tout son lissage (#32926)
+    const FillContent classic = liveGradientFill(black, {0, 0, 0}, {1, 1, 1}, GradientType::Linear, false, false, canvas, {20, 50}, {180, 50}, GradientMethod::Classic);
+    CHECK(classic.method == GradientMethod::Classic && classic.smoothness == 1);
     // Les points d'un angulaire vont au centre de leur pixel (#13061)
     const FillContent angle = liveGradientFill(black, {0, 0, 0}, {1, 1, 1}, GradientType::Angle, false, false, canvas, {20.2, 30.9}, {150, 70});
     CHECK(near(gradientHandles(angle, canvas).start, {20.5, 30.5}));

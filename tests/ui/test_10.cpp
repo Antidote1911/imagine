@@ -6122,7 +6122,7 @@ private slots:
         s->setLayerVisible(s->doc().active(), false);
         QCOMPARE(press(Tool::Brush), QStringLiteral("alerte Impossible d'utiliser l'outil Pinceau, car le calque cible est masqué."));
         QCOMPARE(press(Tool::PaintBucket), QStringLiteral("alerte Impossible d'utiliser l'outil Pot de peinture, car le calque cible est masqué."));
-        QCOMPARE(press(Tool::Pencil), QStringLiteral("Impossible d'utiliser l'outil Crayon, car le calque cible est masqué."));
+        QCOMPARE(press(Tool::Pencil), QStringLiteral("alerte Impossible d'utiliser l'outil Crayon, car le calque cible est masqué."));
         // La Gomme alerte quand l'œil du calque lui-même est éteint (PhotoCraft #28506)
         QCOMPARE(press(Tool::Eraser), QStringLiteral("alerte Impossible d'utiliser l'outil Gomme, car le calque cible est masqué."));
         s->setLayerVisible(s->doc().active(), true);

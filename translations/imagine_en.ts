@@ -10758,6 +10758,30 @@ Fill: %3%</translation>
         <source>Transfert</source>
         <translation>Transfer</translation>
     </message>
+    <message>
+        <source>Remplacer le tracé de la forme ?</source>
+        <translation>Replace the shape path?</translation>
+    </message>
+    <message>
+        <source>Remplacer le masque vectoriel ?</source>
+        <translation>Replace vector mask?</translation>
+    </message>
+    <message>
+        <source>Remplacer le masque de fusion ?</source>
+        <translation>Replace layer mask?</translation>
+    </message>
+    <message>
+        <source>Oui</source>
+        <translation>Yes</translation>
+    </message>
+    <message>
+        <source>Non</source>
+        <translation>No</translation>
+    </message>
+    <message>
+        <source>Ne plus afficher</source>
+        <translation>Don&apos;t show again</translation>
+    </message>
 </context>
 <context>
     <name>lensfun::LensSearch</name>

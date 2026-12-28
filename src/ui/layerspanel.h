@@ -113,6 +113,7 @@ public:
     // Suite du dépôt d'un calque sur « Créer un calque », « Créer un groupe » ou « Supprimer le calque »
     void droppedOnButton(int row, const QString& button, bool alt);
     void droppedMaskOnTrash(bool alt);
+    bool dropMask(int from, int to, bool vector, bool copy); // avec la question quand un masque ou un tracé est déjà là
     QRect previewDrop(int row, QPoint pos, bool copy);
     void clearDropPreview();
     bool dropLayers(int row, QPoint pos, bool copy); // dans la liste, y compris à la même place avec un autre retrait

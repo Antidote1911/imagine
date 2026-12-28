@@ -532,7 +532,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - In the Layers panel, click the mask thumbnail, then click the trash button or press Delete with the list
   focused and no pixels selected. Only the mask is removed. The layer or group keeps its contents.
   Drag the mask thumbnail to the trash to choose Delete or Apply. Apply is available for pixel layers only.
-  Hold Alt while dropping to delete the mask directly without changing pixels. Clicking the trash button
+  Hold Alt while dropping to delete the mask directly without changing pixels.
+  Drag a layer mask or vector mask thumbnail onto another layer to move it there, or hold Alt to copy it.
+  If that layer already has a mask, Imagine asks whether to replace it. Clicking the trash button
   with the layer itself targeted asks for confirmation.
 - Compound masks: a layer, a group or an adjustment, filter or fill layer can have up to 64 layer masks. Layer › Layer Mask › Add
   Another Mask starts from the selection when there is one. Each mask is added to the previous ones, subtracted from them, intersected
@@ -1699,7 +1701,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Enter font sizes in points, pixels, inches, centimetres, millimetres or picas. The options bar and Character panel warn when a value is invalid or outside the range of 0.01 to 1,296 pt.
 - The Character panel and its menu mirror the Type menu for Proportional Metrics, Kana and Roman Italics. Proportional Metrics stays on. Kana and Roman Italics are available for Japanese text when the font supports them.
 - In Edit › Keyboard Shortcuts › Type, assign a key to Toggle Point/Paragraph Text. The shortcut commits the current edit and asks for confirmation before discarding text that overflows the frame.
-- At the start of a paragraph, type `1.`, `a)`, `*` or `-` followed by a space to start a list. Enter continues the list and Backspace at the start of an item removes its marker. Undo immediately after conversion restores the typed prefix. Pasted plain text stays as written.
+- At the start of a paragraph, type `1.`, `a)`, `*` or `-` followed by a space to start a list. Enter continues the list and Backspace at the start of an item removes its marker. In a text box, the following lines of a left-aligned item hang under its text. Undo immediately after conversion restores the typed prefix. Pasted plain text stays as written.
 - Turn automatic list detection on or off in Preferences › Type. The Imagine format saves list markers separately from the editable text. In PSD and PSB files, the markers are only part of the rendered layer pixels.
 - With a Type tool, click a path to write along the curve, or click inside a closed shape to fill it with text. With Path
   Selection or Direct Selection, drag the start and end marks, or drag the text to the other side of the path.

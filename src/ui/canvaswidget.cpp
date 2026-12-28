@@ -706,9 +706,18 @@ void CanvasWidget::setPixelAspect(double ratio, bool correction)
 {
     ratio = std::clamp(ratio, 0.1, 10.0);
     if (ratio == pixelAspect_ && correction == aspectCorrection_) return;
-    // Le point du document sous le centre de la vue reste en place
+    // Le coin haut gauche de l'image affichée reste en place, vue tournée ou retournée comprise (PhotoCraft #32407)
+    const auto corner = [this] {
+        const QSizeF size(session_->doc().width() * zoom_, session_->doc().height() * zoom_);
+        return viewRotation().mapRect(QRectF(offset_, size)).topLeft();
+    };
+    const QPointF before = corner();
     pixelAspect_ = ratio;
     aspectCorrection_ = correction;
+    if (isVisible()) {
+        const QTransform back = viewRotation().inverted();
+        offset_ += back.map(before) - back.map(corner());
+    }
     update();
     emit viewChanged();
 }
@@ -3571,8 +3580,8 @@ void CanvasWidget::refuse(Tool tool, Refusal why)
     QString name = toolName(tool);
     name[0] = name[0].toLower();
     const QString text = tr("Impossible d'utiliser l'%1, car %2.").arg(name, reason); // « l'outil Pinceau »
-    // Le Dégradé dynamique, le Crayon (sauf contenu d'un réglage), la Gomme non verrouillée et Retirer masqué gardent
-    // la barre d'état, comme dans PhotoCraft ; un groupe affiché alerte le Crayon et la Gomme aussi (#13090)
+    // Le Dégradé dynamique, la Gomme non verrouillée et Retirer masqué gardent la barre d'état, comme dans PhotoCraft ; un
+    // groupe affiché alerte la Gomme aussi (#13090), et le Crayon alerte comme le Pinceau (#32950)
     // Sans calque actif, PhotoCraft refuse le trait dans la barre d'état
     // La Gomme alerte sur les pixels d'un calque de pixels dont l'œil est éteint ou qui est lui-même tout verrouillé ; masqué ou
     // verrouillé par son groupe, il garde la barre d'état (#28506)
@@ -3587,7 +3596,7 @@ void CanvasWidget::refuse(Tool tool, Refusal why)
                         (why == Refusal::Locked && (!target || (raster && (target->locks & img::LockAll))));
     // Le Dégradé classique alerte sur les pixels verrouillés d'un calque de pixels (PhotoCraft #32954)
     const bool classic = tool == Tool::Gradient && tools_->gradient.classic && why == Refusal::Locked && raster;
-    const bool status = why == Refusal::NoLayer || (tool == Tool::Gradient && !classic) || tool == Tool::OutlineFill || (tool == Tool::Pencil && why != Refusal::Content && why != Refusal::Group) ||
+    const bool status = why == Refusal::NoLayer || (tool == Tool::Gradient && !classic) || tool == Tool::OutlineFill ||
                         (tool == Tool::Eraser && !erases) || (tool == Tool::Remove && why != Refusal::Locked);
     if (status) emit message(text);
     else emit refused(text);
@@ -5427,7 +5436,11 @@ void CanvasWidget::beginPaint(img::Layer* layer, QPointF docPos, double pressure
         }
     }
     PaintPlan plan = strokePlan(*layer, *destination, docPos, eraserTip, ink ? ink->source : PixelReader{}, newStrokeSeed(), false, pressure);
-    stroke_.emplace(*destination, plan.brush, plan.color, plan.erase, session_->doc().bounds(), session_->doc().selection());
+    // La peinture s'arrête au bord de la toile ou, sur un calque déplacé qui en déborde, à celui de ses pixels (PhotoCraft #32204)
+    img::Rect reach = session_->doc().bounds();
+    if (destination == layer)
+        if (const img::Rect tiles = layer->bounds(); tiles.united(reach) != reach) reach = reach.united(img::contentBounds(*layer));
+    stroke_.emplace(*destination, plan.brush, plan.color, plan.erase, reach, session_->doc().selection());
     plan.dress(*stroke_);
     mirrorAxis_.reset();
     if (plan.symmetry && plan.symmetry->mode == img::SymmetryMode::Path) mirrorAxis_ = plan.symmetry;
@@ -10146,6 +10159,9 @@ bool CanvasWidget::doubleClick(QPointF pos, Qt::MouseButton button, Qt::Keyboard
 
 void CanvasWidget::mouseReleaseEvent(QMouseEvent* e)
 {
+    // Conversion de point : tirer une tangente d'une forme verrouillée est refusé, un clic ne dit rien (PhotoCraft #33383)
+    if (const auto pull = std::exchange(lockedPull_, std::nullopt); pull && QLineF(*pull, unrotate(e->position())).length() >= 4)
+        refuse(Tool::ConvertPoint, Refusal::Locked);
     textLive_ = e->modifiers();
     if (compareDrag_ && e->button() == Qt::LeftButton) {
         compareDrag_ = false;
@@ -12173,6 +12189,7 @@ void CanvasWidget::pathPress(QPointF pos, QPointF docPos, Qt::KeyboardModifiers 
     }
 
     if (picksSegments(tool) && pathLocked()) { // un outil de point ne voit pas une forme verrouillée
+        if (tool == Tool::ConvertPoint && pathHit(pos, true).part >= 0 && pathHit(pos, true).part != 4) lockedPull_ = pos;
         drag_ = Drag::None;
         return;
     }
