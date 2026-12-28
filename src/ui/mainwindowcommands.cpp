@@ -580,7 +580,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
              if (visible) revealGuides(placed);
          }}},
         {QStringLiteral("view.clearGuides"), {[this] {
-             if (Session* s = idleSession()) s->setGuides({}, tr("Effacer les repères"));
+             if (Session* s = idleSession()) s->setGuides({}, tr("Effacer tous les repères")); // PhotoCraft #30843
          }}},
         {QStringLiteral("view.clearCanvasGuides"), {[this] {
              // Sans plan de travail, tous les repères sont des repères de la zone de travail

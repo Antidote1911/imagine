@@ -683,6 +683,9 @@ private slots:
         QVERIFY(!QSettings().value(QStringLiteral("dialogs/deleteLayerCompSkip")).toBool());
         remove(true);
         QCOMPARE(d.comps.list.size(), size_t(1));
+        QCOMPARE(panel->selectedComp(), 0u); // rien n'est choisi à sa place, puis la composition appliquée l'est
+        panel->applyComp(d.comps.list.front().id);
+        QCOMPARE(panel->selectedComp(), d.comps.list.front().id);
         QVERIFY(QSettings().value(QStringLiteral("dialogs/deleteLayerCompSkip")).toBool());
         QSettings().remove(QStringLiteral("dialogs/deleteLayerCompSkip"));
     }

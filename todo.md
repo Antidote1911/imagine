@@ -2339,8 +2339,9 @@ est terminée. Les écarts qui restent sont en section 7.
 - [x] Convertir en profil demande s'il faut pixelliser les objets dynamiques (PhotoCraft #14265), à la place de la case de la
       série 373 ; une action garde `rasterizePlaced` et ne demande rien. Essai `convertProfileFlattensSmartObjects`.
 - [x] « Masquer la vidéo modifiée » vide un calque vidéo vide, sans perdre sa peinture (PhotoCraft #30675). Essai dans `core_test`.
-- [x] Supprimer une composition de calques demande confirmation, avec « Ne plus afficher » (PhotoCraft #30484). La lecture du
-      montage n'est pas arrêtée puis reprise autour de la question.
+- [x] Supprimer une composition de calques demande confirmation, avec « Ne plus afficher » (PhotoCraft #30484), puis plus
+      aucune n'est choisie. La lecture du montage n'est pas arrêtée puis reprise autour de la question.
+- [x] Effacer les repères s'appelle « Effacer tous les repères » dans l'historique (PhotoCraft #30843).
 - [x] Pointeur de la Sélection de tranche, flèche et couteau (#26587), boîte Diffusion rouverte où on l'a laissée (#29478). Déjà
       conforme : #19398 (tous les calques collés sont sélectionnés). Série 401, essai `sliceSelectPointerAndDiffusePlace`.
 - [x] Menu du panneau Calques réduit au sous-menu Groupe d'onglets pendant un recadrage (#17661) ; barre des tâches sous la boîte de

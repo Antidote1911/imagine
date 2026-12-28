@@ -12357,8 +12357,8 @@ Fill: %3%</translation>
         <translation>New Guides From Shape</translation>
     </message>
     <message>
-        <source>Effacer les repères</source>
-        <translation>Clear Guides</translation>
+        <source>Effacer tous les repères</source>
+        <translation>Clear All Guides</translation>
     </message>
     <message>
         <source>Effacer les repères de la zone de travail</source>

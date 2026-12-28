@@ -4,6 +4,8 @@
 // Mettre à jour la composition, Créer une composition, Supprimer. Le menu contextuel reprend le menu du panneau.
 #pragma once
 
+#include <optional>
+#include <utility>
 #include <QWidget>
 #include <cstdint>
 
@@ -47,4 +49,5 @@ private:
     QToolButton *updateVisibility_ = nullptr, *updatePosition_ = nullptr, *updateAppearance_ = nullptr;
     QToolButton *previous_ = nullptr, *next_ = nullptr, *update_ = nullptr, *new_ = nullptr, *delete_ = nullptr;
     bool refreshing_ = false;
+    std::optional<std::pair<const void*, uint32_t>> cleared_; // document et composition appliquée quand la choisie a été supprimée
 };

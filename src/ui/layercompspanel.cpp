@@ -195,7 +195,9 @@ void LayerCompsPanel::refresh()
             for (int k = 0; k < list_->count(); ++k)
                 if (keep && list_->item(k)->data(kIdRole).toUInt() == keep) row = k;
             if (row < 0 && !keep && keepRow == 0) row = 0;
-            if (row < 0 && comps.lastApplied) row = comps.indexOf(comps.lastApplied) + 1;
+            if (row >= 0) cleared_.reset();
+            // Après une suppression, la composition appliquée n'est pas choisie à la place (PhotoCraft #30484)
+            if (row < 0 && comps.lastApplied && cleared_ != std::pair{static_cast<const void*>(session_), comps.lastApplied}) row = comps.indexOf(comps.lastApplied) + 1;
             list_->setCurrentRow(row);
         }
     }
@@ -277,6 +279,7 @@ void LayerCompsPanel::applyComp(uint32_t id)
         return;
     }
     session_->editLayers([id](img::Document& d) { return img::applyLayerComp(d, id); }, tr("Appliquer la composition de calques"), true);
+    if (const int k = session_->doc().comps.indexOf(id); k >= 0 && session_->doc().comps.lastApplied == id) list_->setCurrentRow(k + 1);
 }
 
 void LayerCompsPanel::step(int delta)
@@ -317,6 +320,8 @@ void LayerCompsPanel::deleteSelected()
         if (box.exec() != QMessageBox::Yes || !asked || session_ != asked) return;
         if (skip->isChecked()) QSettings().setValue(key, true);
     }
+    const uint32_t applied = session_->doc().comps.lastApplied;
+    cleared_ = std::pair{static_cast<const void*>(session_), applied == id ? 0u : applied};
     session_->editLayers([id](img::Document& d) { return img::deleteLayerComp(d, id); }, tr("Supprimer la composition de calques"));
 }
 
