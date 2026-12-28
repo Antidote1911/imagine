@@ -3280,6 +3280,14 @@
 <context>
     <name>CanvasWidget</name>
     <message>
+        <source>Continuer</source>
+        <translation>Continue</translation>
+    </message>
+    <message>
+        <source>L&apos;outil Correcteur localisé échantillonne lui-même les pixels et corrige un défaut en une seule étape. Pour définir la source, utilisez l&apos;outil Correcteur.</source>
+        <translation>The Spot Healing Brush Tool automatically samples pixels to correct a spot with one step. To manually set the source, use the Healing Brush Tool.</translation>
+    </message>
+    <message>
         <source>Les tranches sont verrouillées. Pour les déverrouiller, désactivez Affichage › Verrouiller les tranches.</source>
         <translation>Slices are locked. To unlock them, turn off View › Lock Slices.</translation>
     </message>

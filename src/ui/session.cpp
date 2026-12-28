@@ -1922,9 +1922,9 @@ void Session::reportUnreadable()
     if (history_.takeUnreadable()) emit refused(tr("Cet état d'historique n'a pas pu être relu sur le disque de travail. Le document n'a pas changé."));
 }
 
-bool Session::readHistorySource(bool erase)
+bool Session::readHistorySource(bool erase, bool art)
 {
-    const img::Plane* source = historyPaintSource(erase);
+    const img::Plane* source = historyPaintSource(erase, art);
     const img::Layer* background = doc_.color.format.mode == img::ColorMode::Indexed ? history_.sourceBackground() : nullptr;
     const bool ok = (!source || history_.load(*source)) && (!background || history_.load(*background));
     if (!ok) reportUnreadable();
@@ -5705,7 +5705,7 @@ bool Session::hasSelectedPath() const
     return doc_.activePath == kLayerPath ? hasLayerPath() : doc_.activePath >= 0 && doc_.activePath < static_cast<int>(doc_.paths.size());
 }
 
-const img::Plane* Session::historyPaintSource(bool erase) const
+const img::Plane* Session::historyPaintSource(bool erase, bool art) const
 {
     if (const int k = alphaTarget(); k >= 0) {
         const auto* channel = history_.sourceChannel(k, doc_.channels[static_cast<size_t>(k)].quickMask);
@@ -5713,6 +5713,10 @@ const img::Plane* Session::historyPaintSource(bool erase) const
     }
     const auto* layer = doc_.activeLayer();
     const auto* src = layer ? historySourceLayer(*layer, erase) : nullptr;
+    // La Forme d'historique artistique retrouve l'ancien arrière-plan du calque dans une source d'avant (PhotoCraft #21217)
+    if (!src && layer && art && !grayTarget() && layer->uid == fromBackgroundUid_ &&
+        std::ranges::none_of(doc_.layers(), [this](const img::Layer& l) { return l.uid == backgroundUid_; }))
+        src = history_.sourceLayer(backgroundUid_);
     if (!src) return nullptr;
     if (editingFilterMask()) return src->smart && src->smart->filterMask ? &*src->smart->filterMask : nullptr;
     if (editingMask()) { // le même masque ; un masque refait depuis n'en a pas, sauf le premier
@@ -12795,7 +12799,7 @@ void Session::layerFromBackground(const QString& name, img::BlendMode mode, int 
     if (!layer || !layer->background) return;
     // Un nouvel identifiant : une source d'historique d'avant ne correspond plus au calque (PhotoCraft #12621)
     backgroundUid_ = layer->uid;
-    layer->uid = img::newLayerUid();
+    layer->uid = fromBackgroundUid_ = img::newLayerUid();
     retargetLinks(doc_, backgroundUid_, layer->uid);
     layer->background = false;
     layer->name = name.toStdString();

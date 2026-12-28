@@ -3027,6 +3027,7 @@ bool CanvasWidget::otherCursorFollows() const
     switch (tools_->tool) {
     case Tool::Patch: case Tool::ContentAwareMove: case Tool::FreeformPen: case Tool::PathSelection: case Tool::DeleteAnchorPoint:
     case Tool::AddAnchorPoint: case Tool::Pen: case Tool::CurvaturePen: case Tool::SingleRowMarquee: case Tool::SingleColumnMarquee:
+    case Tool::PaintBucket: // Maj hors de l'image
         return true;
     default: return false;
     }
@@ -3039,6 +3040,14 @@ static bool replacesBesideImage(const img::Document& d, const ToolState& tools, 
     const img::Layer* l = d.activeLayer();
     return tools.tool == Tool::ColorReplacement && !gray && l && l->hasPixels() && !l->text && !l->shape && !l->smart && (l->locks & img::LockAll) &&
            (at.x() < 0 || at.y() < 0 || at.x() >= d.width() || at.y() >= d.height());
+}
+
+// Pot de peinture, Maj + clic hors de l'image, sans sélection : la zone de travail prend la couleur de premier plan (PhotoCraft #12534)
+bool CanvasWidget::bucketsPasteboard(QPointF pos, Qt::KeyboardModifiers mods) const
+{
+    const QPointF d = toDoc(pos);
+    return tools_->tool == Tool::PaintBucket && mods == Qt::ShiftModifier && !isTransforming() && !session_->doc().hasSelection() &&
+           !session_->docRect().contains(QPoint(qFloor(d.x()), qFloor(d.y())));
 }
 
 void CanvasWidget::updateCursorShape()
@@ -3120,7 +3129,7 @@ void CanvasWidget::updateCursorShape()
     else if (tools_->tool == Tool::MixerBrush && drag_ == Drag::None && (held & Qt::AltModifier) && !(held & Qt::ControlModifier))
         setCursor(precise ? paintcursors::cross(devicePixelRatioF()) : paintcursors::sampleTarget(devicePixelRatioF()));
     else if (quickMove_) setCursor(outlineCursor());
-    else if (paintCursorBlocked()) setCursor(replacesBesideImage(session_->doc(), *tools_, session_->grayTarget(), toDoc(lastPos_)) ? Qt::ArrowCursor : Qt::ForbiddenCursor);
+    else if (!bucketsPasteboard(lastPos_, held) && paintCursorBlocked()) setCursor(replacesBesideImage(session_->doc(), *tools_, session_->grayTarget(), toDoc(lastPos_)) ? Qt::ArrowCursor : Qt::ForbiddenCursor);
     else if (const auto own = otherCursor(precise, held)) setCursor(*own);
     else if (tools_->tool == Tool::Eyedropper) setCursor(QCursor(icons::pixmap(QStringLiteral("pipette"), 22, Qt::white), 2, 20));
     else if (tools_->tool == Tool::ColorSampler) setCursor(QCursor(icons::pixmap(QStringLiteral("crosshair"), 22, Qt::white), 11, 11));
@@ -4329,9 +4338,7 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
     }
 
     if (!text_ && guidePress(pos, mods)) return;
-    // Pot de peinture, Maj + clic hors de l'image, sans sélection : la zone de travail prend la couleur de premier plan (PhotoCraft #12534)
-    if (const QPointF d = toDoc(pos); tools_->tool == Tool::PaintBucket && mods == Qt::ShiftModifier && !isTransforming() && !session_->doc().hasSelection() &&
-                                      !session_->docRect().contains(QPoint(qFloor(d.x()), qFloor(d.y())))) {
+    if (bucketsPasteboard(pos, mods)) {
         emit pasteboardColorPicked(tools_->foreground);
         return;
     }
@@ -4713,6 +4720,8 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
         return;
     }
 
+    // Alt + clic du Correcteur localisé, qui n'a pas de source à définir : rien n'est corrigé (PhotoCraft #12563)
+    if (tools_->tool == Tool::SpotHealing && !eraserTip && (mods & Qt::AltModifier) && !(mods & Qt::ControlModifier)) return spotSourceAlert();
     if (tools_->painting())
         strokeUndo_ = StrokeUndo{session_->strokeMark(), strokeEnd_, strokeStepsBack_, strokeBreaks_, autoEraseChain_,
                                  tools_->tool == Tool::MixerBrush ? std::optional(tools_->mixerState) : std::nullopt, tools_->clone.slot().offset, tools_->heal.offset};
@@ -4804,11 +4813,16 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
         return;
     }
     const bool removes = tools_->tool == Tool::Remove && !eraserTip && session_->removeFillsPixels(); // les pixels, pas le masque choisi
-    if ((tools_->painting() || fills) && (!session_->grayTarget() || removes))
-        if (const QString why = formatRefusal(tools_->tool, session_->doc().color.format); !why.isEmpty() && !(tools_->tool == Tool::PatternStamp && ownPalette())) {
-            emit refused(why);
-            return;
-        }
+    const auto wrongFormat = [&] {
+        if ((!tools_->painting() && !fills) || (session_->grayTarget() && !removes)) return false;
+        const QString why = formatRefusal(tools_->tool, session_->doc().color.format);
+        if (why.isEmpty() || (tools_->tool == Tool::PatternStamp && ownPalette())) return false;
+        emit refused(why);
+        return true;
+    };
+    // Le Tampon de motif dit d'abord que le calque est masqué ou verrouillé (PhotoCraft #12886)
+    const bool layerFirst = tools_->tool == Tool::PatternStamp;
+    if (!layerFirst && wrongFormat()) return;
     // Calque masqué (une couche alpha ciblée n'en a pas), puis verrous
     // La Gomme ordinaire peint le masque d'un groupe ou un masque filtrant sous un groupe masqué : seul l'œil du calque compte
     // (PhotoCraft #28515)
@@ -4827,6 +4841,7 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
         refuse(tools_->tool, Refusal::Locked);
         return;
     }
+    if (layerFirst && wrongFormat()) return;
     if ((tools_->painting() || fills) && !session_->grayTarget() && (filled || layer->text || layer->smart) && (eraserTip || !brushesNewLayer()) &&
         asksPixels(*layer, eraserTip))
         return;
@@ -5147,9 +5162,9 @@ std::optional<CanvasWidget::HistoryInk> CanvasWidget::historyInk(const img::Laye
         if (!quiet) emit refused(tr("Impossible d'utiliser %1, car %2.").arg(who, why));
         return {};
     }
-    const img::Plane* src = session_->historyPaintSource(erases);
+    const img::Plane* src = session_->historyPaintSource(erases, art);
     // L'aperçu ne relit pas une source partie sur le disque
-    if (quiet ? !inMemory(src) || !inMemory(h.sourceBackground()) : !session_->readHistorySource(erases)) return {};
+    if (quiet ? !inMemory(src) || !inMemory(h.sourceBackground()) : !session_->readHistorySource(erases, art)) return {};
     bool remapped = false;
     HistoryInk ink;
     if (!art) ink.indexed = session_->historyIndexedSource(erases, &remapped);
@@ -6783,6 +6798,7 @@ bool CanvasWidget::scrollInside(QPointF step)
 
 void CanvasWidget::pointerRelease()
 {
+    const auto erase = qScopeGuard([self = QPointer(this)] { if (self && self->tools_->heldErase != self->eraseHeld_) self->holdErase(self->eraseHeld_); });
     const auto notify = qScopeGuard([this] { emit canvasReleased(); });
     const auto released = qScopeGuard([this] { diagnostics::record("pointer.release", session_, tools_); });
     const auto finder = qScopeGuard([this] { syncObjectFinder(); });
@@ -6798,7 +6814,6 @@ void CanvasWidget::pointerRelease()
     }
     if (drag_ == Drag::EditBox) {
         drag_ = Drag::None;
-    const auto erase = qScopeGuard([self = QPointer(this)] { if (self && self->tools_->heldErase != self->eraseHeld_) self->holdErase(self->eraseHeld_); });
         if (editBox_ && *editBox_ != editFrom_ && editBoxChanged_) editBoxChanged_(*editBox_);
         return;
     }
@@ -9927,6 +9942,11 @@ bool CanvasWidget::event(QEvent* e)
         e->accept(); // la touche vient ici, où elle ne fait rien
         return true;
     }
+    if (e->type() == QEvent::ShortcutOverride && eraseKey(*static_cast<QKeyEvent*>(e))) { // elle n'affiche ni ne masque les couches
+        e->accept();
+        return true;
+    }
+    if (e->type() == QEvent::FocusOut) holdErase(false);
     if (e->type() == QEvent::ShortcutOverride && takesBlendKey(*static_cast<QKeyEvent*>(e))) { // Maj + Alt + F n'ouvre pas le menu Fichier
         e->accept();
         return true;
@@ -9942,11 +9962,6 @@ bool CanvasWidget::event(QEvent* e)
             return true;
         }
     }
-    if (e->type() == QEvent::ShortcutOverride && eraseKey(*static_cast<QKeyEvent*>(e))) { // elle n'affiche ni ne masque les couches
-        e->accept();
-        return true;
-    }
-    if (e->type() == QEvent::FocusOut) holdErase(false);
     if (e->type() == QEvent::ShortcutOverride && isTransforming()) {
         const int key = static_cast<QKeyEvent*>(e)->key();
         if (key == Qt::Key_Return || key == Qt::Key_Enter || key == Qt::Key_Escape || key == Qt::Key_Left || key == Qt::Key_Right ||
@@ -10712,6 +10727,7 @@ void CanvasWidget::repaintTap(const PenTap& tap)
 // le document, l'outil et le départ du Maj + clic redeviennent ce qu'ils étaient avant l'appui
 void CanvasWidget::cancelStroke()
 {
+    const auto erase = qScopeGuard([self = QPointer(this)] { if (self && self->tools_->heldErase != self->eraseHeld_) self->holdErase(self->eraseHeld_); });
     drag_ = Drag::None;
     for (QTimer* timer : {&airTimer_, &artTimer_, &smoothTimer_, &tailTimer_, &healPreview_}) timer->stop();
     smoother_.reset();
@@ -10727,7 +10743,6 @@ void CanvasWidget::cancelStroke()
     indexedSource_.reset();
     stroke_.reset();
     jointStrokes_.clear();
-    const auto erase = qScopeGuard([self = QPointer(this)] { if (self && self->tools_->heldErase != self->eraseHeld_) self->holdErase(self->eraseHeld_); });
     retouch_.reset();
     const bool removing = heal_ && heal_->remove; // Retirer n'a rien peint ; ses traits en attente restent
     heal_.reset();
@@ -10886,21 +10901,6 @@ void CanvasWidget::selectionBrushModifier(int key, bool down)
     updateBrushOutline(lastPos_);
 }
 
-void CanvasWidget::keyPressEvent(QKeyEvent* e)
-{
-    endFlick();
-    if (compare_ && drag_ == Drag::None && !(e->modifiers() & ~Qt::KeypadModifier)) {
-        if (e->key() == Qt::Key_Escape || e->key() == Qt::Key_Return || e->key() == Qt::Key_Enter) return emit compareEndRequested();
-    }
-    if ((drag_ == Drag::Paint || (drag_ == Drag::Lasso && tools_->tool == Tool::Lasso)) && heldByStroke(*e)) return e->accept();
-    if (drag_ == Drag::MoveLayer && tools_->tool == Tool::Move && e->key() == Qt::Key_Control) {
-        pointerMove(lastPos_, 1.0, e->modifiers() | Qt::ControlModifier);
-        return;
-    }
-    if (birdsEye_ && e->key() == Qt::Key_Escape) { // la vue d'ensemble reste
-        endBirdsEye(false);
-        return;
-    }
 // La touche à gauche du 1, tenue avec le Pinceau ou le Crayon : le trait efface avec la forme de l'outil (PhotoCraft #3439)
 bool CanvasWidget::eraseKey(const QKeyEvent& e) const
 {
@@ -10917,13 +10917,28 @@ void CanvasWidget::holdErase(bool held)
     update();
 }
 
-    selectionBrushModifier(e->key(), true);
-    if (e->key() == Qt::Key_Control && shapeAway_) { // la Sélection directe prêtée remontre le tracé caché par Échap
-        mods_.setFlag(Qt::ControlModifier, true);
+void CanvasWidget::keyPressEvent(QKeyEvent* e)
+{
+    endFlick();
     if (eraseKey(*e)) {
         if (!e->isAutoRepeat()) holdErase(true);
         return e->accept();
     }
+    if (compare_ && drag_ == Drag::None && !(e->modifiers() & ~Qt::KeypadModifier)) {
+        if (e->key() == Qt::Key_Escape || e->key() == Qt::Key_Return || e->key() == Qt::Key_Enter) return emit compareEndRequested();
+    }
+    if ((drag_ == Drag::Paint || (drag_ == Drag::Lasso && tools_->tool == Tool::Lasso)) && heldByStroke(*e)) return e->accept();
+    if (drag_ == Drag::MoveLayer && tools_->tool == Tool::Move && e->key() == Qt::Key_Control) {
+        pointerMove(lastPos_, 1.0, e->modifiers() | Qt::ControlModifier);
+        return;
+    }
+    if (birdsEye_ && e->key() == Qt::Key_Escape) { // la vue d'ensemble reste
+        endBirdsEye(false);
+        return;
+    }
+    selectionBrushModifier(e->key(), true);
+    if (e->key() == Qt::Key_Control && shapeAway_) { // la Sélection directe prêtée remontre le tracé caché par Échap
+        mods_.setFlag(Qt::ControlModifier, true);
         update();
     }
     if (magnetic_ && e->key() == Qt::Key_Alt && !e->isAutoRepeat()) {
@@ -10949,6 +10964,7 @@ void CanvasWidget::holdErase(bool held)
         syncObjectFinder();
     }
     if (e->key() == Qt::Key_Shift) holdShift(true);
+    if (e->key() == Qt::Key_Shift && tools_->tool == Tool::PaintBucket && drag_ == Drag::None) updateCursorShape();
     if (e->key() == Qt::Key_Shift || e->key() == Qt::Key_Alt || e->key() == Qt::Key_Control)
         showShiftAdds((e->key() == Qt::Key_Shift || (e->modifiers() & Qt::ShiftModifier)) && e->key() != Qt::Key_Alt && e->key() != Qt::Key_Control &&
                       !(e->modifiers() & (Qt::AltModifier | Qt::ControlModifier)));
@@ -11335,6 +11351,10 @@ void CanvasWidget::holdErase(bool held)
 
 void CanvasWidget::keyReleaseEvent(QKeyEvent* e)
 {
+    if (eraseHeld_ && (e->key() == Qt::Key_QuoteLeft || e->key() == Qt::Key_AsciiTilde || e->key() == Qt::Key_twosuperior)) {
+        if (!e->isAutoRepeat()) holdErase(false);
+        return e->accept();
+    }
     if (drag_ == Drag::MoveLayer && tools_->tool == Tool::Move && e->key() == Qt::Key_Control) {
         pointerMove(lastPos_, 1.0, e->modifiers() & ~Qt::ControlModifier);
         return;
@@ -11351,10 +11371,6 @@ void CanvasWidget::keyReleaseEvent(QKeyEvent* e)
     if (magnetic_ && e->key() == Qt::Key_Alt && !e->isAutoRepeat()) {
         mods_.setFlag(Qt::AltModifier, false);
         magnetic_->altChanged(false);
-    if (eraseHeld_ && (e->key() == Qt::Key_QuoteLeft || e->key() == Qt::Key_AsciiTilde || e->key() == Qt::Key_twosuperior)) {
-        if (!e->isAutoRepeat()) holdErase(false);
-        return e->accept();
-    }
         update();
     }
     if ((tools_->tool == Tool::Count || isPuppetWarping()) && e->key() == Qt::Key_Alt) mods_.setFlag(Qt::AltModifier, false);
@@ -11363,6 +11379,7 @@ void CanvasWidget::keyReleaseEvent(QKeyEvent* e)
         syncObjectFinder();
     }
     if (e->key() == Qt::Key_Shift) holdShift(false);
+    if (e->key() == Qt::Key_Shift && tools_->tool == Tool::PaintBucket && drag_ == Drag::None) updateCursorShape();
     if (e->key() == Qt::Key_Shift) showShiftAdds(false);
     if (drag_ == Drag::BrushResize && (e->key() == Qt::Key_Alt || (resizeCtrl_ && e->key() == Qt::Key_Control))) {
         gestureRelease();
@@ -13509,6 +13526,22 @@ void CanvasWidget::dropLiveShape()
 bool CanvasWidget::liveShapeEditAllowed(const QString& title)
 {
     return !editingLiveShape() || liveShapeToPathAllowed(title);
+}
+
+void CanvasWidget::spotSourceAlert()
+{
+    const QString key = QStringLiteral("dialogs/spotHealingSourceSkip");
+    if (QSettings().value(key).toBool()) return;
+    QMessageBox box(QMessageBox::Information, QStringLiteral("Imagine"),
+                    tr("L'outil Correcteur localisé échantillonne lui-même les pixels et corrige un défaut en une seule étape. Pour définir la source, "
+                       "utilisez l'outil Correcteur."),
+                    QMessageBox::Ok | QMessageBox::Cancel, this);
+    box.setObjectName(QStringLiteral("spotHealingSource"));
+    box.button(QMessageBox::Ok)->setText(tr("Continuer"));
+    box.setDefaultButton(QMessageBox::Ok);
+    auto* skip = new QCheckBox(tr("Ne plus afficher"));
+    box.setCheckBox(skip);
+    if (box.exec() == QMessageBox::Ok && skip->isChecked()) QSettings().setValue(key, true);
 }
 
 bool CanvasWidget::liveShapeToPathAllowed(const QString& title)

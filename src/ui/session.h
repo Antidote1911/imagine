@@ -615,10 +615,10 @@ public:
     bool severalToFill() const { return !grayTarget() && doc_.hasActive() && doc_.selectedLayers().size() > 1; }
     bool artHistoryModeAllowed(img::BlendMode mode) const;
     // L'état source de l'historique a le calque actif (ou son masque, si c'est la cible) : de quoi le peindre
-    const img::Plane* historyPaintSource(bool erase) const;
+    const img::Plane* historyPaintSource(bool erase, bool art = false) const;
     // À appeler avant de lire les pixels de la source : une partie peut être sur le disque de travail. Faux si elle ne s'y relit
     // pas ; la barre d'état le dit
-    bool readHistorySource(bool erase);
+    bool readHistorySource(bool erase, bool art = false);
     void reportUnreadable(); // après un retour refusé dans l'historique : dit pourquoi si c'est le disque de travail
     // Couleurs indexées : la source d'historique avec l'entrée de chaque pixel, pour les pixels du calque actif ; nullptr
     // ailleurs. Après une nouvelle conversion en Couleurs indexées, l'arrière-plan de la source peint celui du document :
@@ -1927,6 +1927,7 @@ private:
     std::vector<uint32_t> selectedSlices_;
     std::optional<QRect> selectedAuto_;
     QString saveFolder_;
+    uint64_t fromBackgroundUid_ = 0; // celui qu'a pris le calque tiré de l'arrière-plan
     uint64_t backgroundUid_ = 0; // identifiant de l'ancien arrière-plan, pour Arrière-plan d'après un calque
     bool slicesLocked_ = false;
     struct LayerDrop {

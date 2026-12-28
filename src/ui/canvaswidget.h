@@ -1283,6 +1283,7 @@ private:
     std::pair<int, int> countDrag_{-1, -1}; // {-1, -1} : un repère neuf, posé au relâchement
     img::Mask::Op quickOp_ = img::Mask::Op::Replace;
     bool paintCursorBlocked() const;
+    bool bucketsPasteboard(QPointF pos, Qt::KeyboardModifiers mods) const;
     std::pair<bool, bool> pixelLocks() const; // Tout verrouiller, Verrouiller les pixels : sur le calque actif ou un groupe autour
     bool lockBlocks(Tool tool) const;
     bool gradientLocked() const;
@@ -1702,11 +1703,11 @@ private:
     Qt::KeyboardModifiers hintMods_;
     QString zoomPressHint_;
     bool strokeErases_ = false, strokeFromHistory_ = false;
-    std::optional<img::BrushStroke> stroke_;
     bool eraseHeld_ = false; // la touche qui efface, tenue
     bool eraseKey(const QKeyEvent& e) const;
     void holdErase(bool held);
     void spotSourceAlert();
+    std::optional<img::BrushStroke> stroke_;
     // Le même trait sur une autre couche : l'alpha ciblée avec les couleurs, ou chaque autre encre d'un document Multicouche
     struct JointStroke {
         int channel;
