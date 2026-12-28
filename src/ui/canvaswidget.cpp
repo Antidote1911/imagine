@@ -3255,6 +3255,15 @@ void CanvasWidget::zoomTo(double zoom, QPointF anchor)
     emit viewChanged();
 }
 
+// Hors de l'image, le point le plus proche de l'image : quelques crans sur le plan de travail la feraient sinon sortir de la vue
+// (PhotoCraft #3720)
+QPointF CanvasWidget::wheelAnchor(QPointF pos) const
+{
+    if (cropPending()) return pos;
+    const QPointF at = toDoc(pos), nearest(std::clamp(at.x(), 0.0, double(session_->doc().width())), std::clamp(at.y(), 0.0, double(session_->doc().height())));
+    return nearest == at ? pos : fromDoc(nearest);
+}
+
 namespace {
 // Paliers de zoom de Photoshop, de 0,1 % à 12800 % (mesurés par craft-libs sur Photoshop 25.4)
 constexpr double kZoomStops[] = {0.001, 0.002, 0.003, 0.004, 0.005, 0.007, 0.01, 0.015, 0.02, 0.03, 0.04, 0.05, 0.0625, 1.0 / 12, 0.125, 1.0 / 6, 0.25,
@@ -3639,12 +3648,12 @@ void CanvasWidget::wheelEvent(QWheelEvent* e)
         const int notches = wheelRest_ / 120;
         wheelRest_ -= notches * 120;
         if (zooms) {
-            for (int i = 0; i < std::abs(notches); ++i) zoomStep(notches > 0, unrotate(e->position()));
+            for (int i = 0; i < std::abs(notches); ++i) zoomStep(notches > 0, wheelAnchor(unrotate(e->position())));
         } else if (notches) {
             panBy(QPointF(notches * (width() - 16.0), 0));
         }
     } else if (zooms) {
-        zoomTo(zoom_ * std::pow(1.2, steps / 120.0), unrotate(e->position()));
+        zoomTo(zoom_ * std::pow(1.2, steps / 120.0), wheelAnchor(unrotate(e->position())));
     } else {
         // Défilement selon les axes de l'écran, même quand l'affichage est tourné
         const QPointF screen = (e->modifiers() & Qt::ControlModifier) ? QPointF(steps, 0) : QPointF(d.x(), d.y());
@@ -9914,7 +9923,7 @@ bool CanvasWidget::event(QEvent* e)
         prefs.touchGestures && !pointerBusy() && !cropPending() && !isTransforming()) {
         const auto pinch = [this, &prefs](QPointF center, double factor, double degrees) {
             if (prefs.trackpadPinch && std::isfinite(factor) && factor > 0 && factor != 1)
-                zoomTo(zoom_ * factor, unrotate(center));
+                zoomTo(zoom_ * factor, wheelAnchor(unrotate(center)));
             if (prefs.trackpadRotate && std::isfinite(degrees) && degrees != 0)
                 setViewAngle(viewAngle_ + (viewFlipped_ ? -degrees : degrees));
         };

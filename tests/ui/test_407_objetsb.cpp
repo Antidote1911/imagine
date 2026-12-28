@@ -80,6 +80,31 @@ private slots:
         QCOMPARE(at, (std::vector<double>{170, 230}));
     }
 
+    // La molette hors de l'image garde l'image en vue (PhotoCraft #3720)
+    void wheelZoomOverThePasteboard()
+    {
+        MainWindow w;
+        QVERIFY(shown(w));
+        CanvasWidget* c = w.newDocument(3000, 2000, true);
+        c->zoomTo(0.2, QRectF(c->rect()).center());
+        c->zoomTo(0.6, c->fromDoc({0, 0})); // plus grande que la vue, qui sinon la centre
+        const QPointF p = c->fromDoc({0, 0}) - QPointF(30, 25), hold = c->fromDoc({0, 0});
+        const auto wheel = [&](QPointF at, Qt::KeyboardModifiers mods) {
+            QWheelEvent e(at, c->mapToGlobal(at), {}, QPoint(0, 120), Qt::NoButton, mods, Qt::NoScrollPhase, false);
+            QApplication::sendEvent(c, &e);
+        };
+        const double zoom = c->zoom();
+        for (int i = 0; i < 12; ++i) wheel(p, Qt::AltModifier);
+        for (int i = 0; i < 3; ++i) wheel(p, Qt::AltModifier | Qt::ShiftModifier);
+        QVERIFY(c->zoom() > zoom * 5);
+        const QPointF now = c->fromDoc({0, 0});
+        QVERIFY2(QLineF(now, hold).length() < 0.01, qPrintable(QStringLiteral("%1 %2, %3 %4, %5").arg(now.x()).arg(now.y()).arg(hold.x()).arg(hold.y()).arg(c->zoom())));
+        // Sur l'image, le point sous le pointeur reste l'ancre
+        const QPointF on = hold + QPointF(40, 40), doc = c->toDoc(on);
+        wheel(on, Qt::AltModifier);
+        QVERIFY(QLineF(c->fromDoc(doc), on).length() < 0.01);
+    }
+
     // Une ligne de l'historique tirée sur la corbeille (PhotoCraft #5324)
     void historyRowsToTrash()
     {
