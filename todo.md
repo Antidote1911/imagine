@@ -2344,8 +2344,8 @@ est terminée. Les écarts qui restent sont en section 7.
 - [x] Fichiers, second passage : actions et préréglages illisibles gardés de côté (PhotoCraft #3346), EXIF et GPS de la photo (#7436,
       #4876), relief des PNG (#6063), profil PNG abîmé (#8599), extension en minuscules ou majuscules (#1941, #25903), page Interface
       en trois groupes (#15554), résolution de Taille de l'image (#6979), actions et lots (#7207, #7367). Essais `test_408_fichiers`.
-- [ ] EXIF : pas écrit en JPEG XL, JPEG 2000 ni AVIF, pas relu d'un BigTIFF ; lecture depuis un RAW ou un HEIF sans essai. Commandes
-      récentes de la recherche (PhotoCraft #1824). Noms d'actions `.atn` anciens sans Unicode, lus en Latin-1.
+- [x] EXIF en JPEG XL, JPEG 2000, AVIF et BigTIFF, commandes récentes de la recherche (PhotoCraft #1824) : série 413.
+- [ ] Noms d'actions `.atn` anciens sans Unicode, lus en Latin-1.
 - [x] Série 407, calques : effets déplacés dans l'image depuis Style de calque (#5701, #14985, #10763, #14904), essais
       `shadowDragOnImage`, `satinDragOnImage`, `gradientDragOnImage` ; signes du panneau Calques (#20350, #20351, #20347, #4619,
       #9038), essai `layerRowSigns` ; champs grisés quand le masque est affiché seul (#19801), essai `maskAloneGreysFields` ;
@@ -2385,6 +2385,15 @@ est terminée. Les écarts qui restent sont en section 7.
       #31998), place et suivi d'un nouveau ton direct (#27562). Essais de `test_411_peinture.cpp`.
 - [ ] Flamme `.atn` : réécrire une étape modifiée dans le format de Photoshop. Correction sélective en commande : comparer les modes
       refusés. Dépôt d'un motif à travers une forme en dégradé à Fond 0 % (#31572) : porté, sans essai.
+- [x] Fichiers et boîtes : EXIF en JPEG XL, JPEG 2000 et AVIF, relu d'un BigTIFF (#7436) ; commandes récentes de la recherche
+      (#1824) ; Paramètres RAW par défaut (#17780) ; pages Audio et Vidéo d'Informations ; Dupliquer (#14588) ; Antipoussière
+      (#29531), Correspondance de la couleur (#25758), Peinture à l'huile (#31304) ; filtres refusés selon le mode (#29593, #29824,
+      #30240, #30255, #30719, #30822, #31313) ; PFM en lumière linéaire (#30972, #30974, #31002) ; section `Crv ` des courbes PSD
+      (#16448) ; espaces de travail prédéfinis supprimables (#26020, #28119). Essais de `test_412_fichiers.cpp`.
+- [ ] Paquet XMP absent des JPEG XL, JPEG 2000 et AVIF. Numéro de série d'un RAW lu dans l'EXIF seulement (pas l'étiquette DNG
+      0xC62F). Rendu adapté à l'appareil photo : non fait. RAW propres aux marques et vrai HEIC : non essayés.
+- [ ] Informations : une modification n'est pas une étape d'historique. Dupliquer, calques fusionnés seulement : les tranches de
+      calque ne deviennent pas des tranches de l'utilisateur.
 - [x] Pointeur de la Sélection de tranche, flèche et couteau (#26587), boîte Diffusion rouverte où on l'a laissée (#29478). Déjà
       conforme : #19398 (tous les calques collés sont sélectionnés). Série 401, essai `sliceSelectPointerAndDiffusePlace`.
 - [x] Menu du panneau Calques réduit au sous-menu Groupe d'onglets pendant un recadrage (#17661) ; barre des tâches sous la boîte de

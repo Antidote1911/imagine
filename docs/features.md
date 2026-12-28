@@ -1842,8 +1842,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Deleting a layer comp asks for confirmation; **Don't show again** skips the question next time.
 - An unreadable actions or presets file is never overwritten: the original is kept in the `Unreadable` folder of Imagine's data, and
   a message says so.
-- A photo's EXIF and GPS data stays in the JPEG, PNG, WebP, TIFF, PSD and `.imagine` files you save. **Save for Web** writes it only
-  with All metadata. JPEG XL, JPEG 2000 and AVIF do not keep it.
+- A photo's EXIF and GPS data stays in the JPEG, PNG, WebP, TIFF, JPEG XL, JPEG 2000, AVIF, PSD and `.imagine` files you save.
+  **Save for Web** writes it only with All metadata.
 - **Preferences › File Handling** sets a lower- or upper-case file extension.
 - **Image Size**: with resampling on, changing the resolution keeps the print size when the unit is physical.
 - A batch that writes its files skips Export As steps.
@@ -1867,6 +1867,16 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - **Flame** steps in `.atn` files are read and can be played.
 - **Vibrance**: Reset first returns to the settings you started from, then to the defaults.
 - A new spot channel goes before the alpha channels and becomes the active channel.
+- **Search**, with an empty field, lists the last eight commands used.
+- **File Info** has editable Audio and Video pages. A wrong value blocks OK.
+- **Image › Duplicate**: Duplicate Merged Layers Only keeps transparency. With Alt, the copy is made without the dialog.
+- **Dust & Scratches** keeps transparency, and transparent pixels do not count as neighbors.
+- **Match Color**: Luminance changed alone keeps the hue of colors, in 8-bit RGB.
+- **Oil Paint**: Scale only changes the size of the relief.
+- Dust & Scratches, Median, Diffuse Glow, Oil Paint, NTSC Colors, HSB/HSL and Extrude are dimmed in the modes and depths that
+  Photoshop refuses. A mask or an alpha channel still takes them.
+- A **PFM** file holds linear light. It has no transparency: a color image is placed on white.
+- **Delete Workspace** also lists the built-in workspaces; **Preferences** restores them.
 - In the **Character** panel, an out-of-range value is replaced by the closest one.
 - Type: Horizontal and Vertical Type and the two Type Mask tools (`T`): a click starts point text, a drag a paragraph box; font, style, size, anti-aliasing, alignment and colour in the options bar and in the floating Contextual Task Bar under the text being typed (font, size, colour, alignment, Warp Text; drag it by its grip, pin or reset its position, Window › Contextual Task Bar); Ctrl+Enter or Esc commits, Ctrl+. cancels; text layers stay editable through resizing and transforms; Type menu: anti-aliasing, orientation, Create Work Path, Convert to Shape, point/paragraph conversion, Rasterize Type Layer
 - While editing text, Alt+Backspace and Alt+Delete delete a word. Ctrl+Shift+L, C, R, J or F aligns the whole text left,
