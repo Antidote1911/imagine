@@ -549,6 +549,11 @@ void AdjustDialog::addRow(const QString& label, QWidget* field)
     form_->addWidget(field, rows_++, 1, 1, 2);
 }
 
+void AdjustDialog::addBeside(QWidget* field, int rows)
+{
+    form_->addWidget(field, rows_ - rows, 3, rows, 1, Qt::AlignVCenter);
+}
+
 void AdjustDialog::toggleWithAltP()
 {
     if (embedded_ || layer_ >= 0) return; // pas de case Aperçu
@@ -3667,8 +3672,8 @@ bool runReplaceColor(QWidget* parent, Session* session, const QColor& initial, c
         dlg.changed();
     });
     swatch->setObjectName(QStringLiteral("color"));
-    sl->addWidget(new QLabel(QObject::tr("Couleur :")), 1, 0);
-    sl->addWidget(swatch, 1, 1, Qt::AlignLeft);
+    sl->addWidget(new QLabel(QObject::tr("Couleur :")), 0, 3); // à droite des pipettes (PhotoCraft #26058)
+    sl->addWidget(swatch, 0, 4, Qt::AlignRight);
     dlg.addRow(selection);
     // Tolérance et Couleurs localisées reviennent telles que validées ; Réinitialiser rend la tolérance d'ouverture et éteint
     // les couleurs localisées (PhotoCraft #26053)
@@ -3767,12 +3772,11 @@ bool runReplaceColor(QWidget* parent, Session* session, const QColor& initial, c
     });
     result->setObjectName(QStringLiteral("replaceResult"));
     auto* resultRow = new QWidget;
-    auto* rr = new QHBoxLayout(resultRow);
-    rr->setContentsMargins(0, 0, 0, 0);
-    rr->addStretch(1);
-    rr->addWidget(new QLabel(QObject::tr("Résultat")));
-    rr->addWidget(result);
-    dlg.addRow(resultRow);
+    auto* rr = new QVBoxLayout(resultRow);
+    rr->setContentsMargins(8, 0, 0, 0);
+    rr->addWidget(result, 0, Qt::AlignHCenter);
+    rr->addWidget(new QLabel(QObject::tr("Résultat")), 0, Qt::AlignHCenter);
+    dlg.addBeside(resultRow, 6); // à droite des trois curseurs, qui prennent deux lignes chacun (PhotoCraft #26058)
     for (QDoubleSpinBox* f : {hue, sat, light, fuzz}) QObject::connect(f, &QDoubleSpinBox::valueChanged, &dlg, showResult);
     refreshPreview();
     showResult();
