@@ -1244,6 +1244,7 @@ void MainWindow::duplicateImage()
         copy.flatten((solid ? tr("Arrière-plan") : tr("Calque 1")).toStdString(), !solid);
         copy.comps = {};
         copy.variables = {};
+        std::erase_if(copy.slices, [](const img::Slice& one) { return one.origin == img::Slice::Origin::Layer; }); // elles partent avec leurs calques
     }
     auto* session = new Session(std::move(copy), tr("Dupliquer l'image"));
     session->setUnsaved(true); // jamais enregistré : le fermer demande de l'enregistrer (PhotoCraft #29212)
