@@ -1677,11 +1677,15 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
         swatch[i]->setFixedSize(42, 42);
         swatch[i]->setToolTip(i ? QCoreApplication::translate("Preferences", "Deuxième couleur du fond de transparence") : QCoreApplication::translate("Preferences", "Première couleur du fond de transparence"));
         swatches->addWidget(swatch[i]);
-        QObject::connect(swatch[i], &QToolButton::clicked, &dlg, [i, &prefs, &dlg, &lastColors, checkerColors, chooseChecker, showChecker] {
+        QObject::connect(swatch[i], &QToolButton::clicked, &dlg, [i, button = swatch[i], &prefs, &dlg, &lastColors, checkerColors, chooseChecker, showChecker] {
             Preferences p = prefs;
             p.checkerColors = checkerColors->currentData().toInt();
             const Checkerboard c = Checkerboard::from(p);
-            const QColor picked = ColorPickerDialog::getColor(i ? c.dark : c.light, &dlg, QCoreApplication::translate("Preferences", "Couleur"));
+            // La pastille seule, sans toucher aux choix (PhotoCraft #9886)
+            const auto show = [button, sheet = button->styleSheet(), start = i ? c.dark : c.light](const QColor& shown) {
+                button->setStyleSheet(shown == start ? sheet : QStringLiteral("background:%1;border:1px solid #777;").arg(shown.name()));
+            };
+            const QColor picked = ColorPickerDialog::getColor(i ? c.dark : c.light, &dlg, QCoreApplication::translate("Preferences", "Couleur"), show);
             if (!picked.isValid()) return;
             prefs.checkerLight = i ? c.light : picked;
             prefs.checkerDark = i ? picked : c.dark;

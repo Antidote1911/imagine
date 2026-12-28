@@ -1685,6 +1685,7 @@ std::optional<img::AutoOptions> askAutoOptions(AdjustDialog* parent, const Sessi
     auto* shadow = new ColorSwatch(qcolor(o.shadow), [&] { if (refresh) refresh(); });
     auto* midtone = new ColorSwatch(qcolor(o.midtone), [&] { if (refresh) refresh(); });
     auto* highlight = new ColorSwatch(qcolor(o.highlight), [&] { if (refresh) refresh(); });
+    for (ColorSwatch* s : {shadow, midtone, highlight}) s->setLive();
     shadow->setObjectName(QStringLiteral("autoShadow"));
     midtone->setObjectName(QStringLiteral("autoMidtone"));
     highlight->setObjectName(QStringLiteral("autoHighlight"));
@@ -2574,6 +2575,7 @@ bool runPhotoFilter(QWidget* parent, Session* session)
     if (known >= 0) filter->setCurrentIndex(known);
     else byColor->setChecked(true);
     auto* swatch = new ColorSwatch(startColor, [&dlg] { dlg.changed(); });
+    swatch->setLive();
     g->addWidget(byFilter, 0, 0);
     g->addWidget(filter, 0, 1);
     g->addWidget(byColor, 1, 0);

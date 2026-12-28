@@ -14,6 +14,7 @@
 #include <QLineEdit>
 #include <QPainter>
 #include <QPushButton>
+#include <QScopedValueRollback>
 #include <QRadioButton>
 #include <QSettings>
 #include <QSet>
@@ -192,9 +193,13 @@ std::optional<img::AlphaChannel> channelForm(QWidget* parent, const img::AlphaCh
     };
     paint();
     QObject::connect(swatch, &QToolButton::clicked, &dlg, [&] {
+        const auto show = [&](const QColor& c) { // PhotoCraft #9886
+            const QScopedValueRollback shown(out.color, {static_cast<float>(c.redF()), static_cast<float>(c.greenF()), static_cast<float>(c.blueF())});
+            paint();
+        };
         const QColor c = ColorPickerDialog::getColor(QColor::fromRgbF(out.color[0], out.color[1], out.color[2]), &dlg,
                                                     // Une couche alpha garde ce titre, même avec Ton direct choisi (PhotoCraft #32133)
-                                                    newSpot || start.spot ? QObject::tr("Sélecteur de couleurs (ton direct)") : QObject::tr("Sélecteur de couleurs"));
+                                                    newSpot || start.spot ? QObject::tr("Sélecteur de couleurs (ton direct)") : QObject::tr("Sélecteur de couleurs"), show);
         if (!c.isValid()) return;
         out.color = {static_cast<float>(c.redF()), static_cast<float>(c.greenF()), static_cast<float>(c.blueF())};
         paint();
@@ -421,7 +426,11 @@ std::optional<MaskDisplay> askMaskDisplayOptions(QWidget* parent, const MaskDisp
     };
     paint();
     QObject::connect(swatch, &QToolButton::clicked, &dlg, [&] {
-        const QColor c = ColorPickerDialog::getColor(out.color, &dlg, QObject::tr("Sélecteur de couleurs"));
+        const auto show = [&](const QColor& c) {
+            const QScopedValueRollback shown(out.color, c);
+            paint();
+        };
+        const QColor c = ColorPickerDialog::getColor(out.color, &dlg, QObject::tr("Sélecteur de couleurs"), show);
         if (!c.isValid()) return;
         out.color = c;
         paint();

@@ -1,4 +1,5 @@
 #include "selectmaskdialog.h"
+#include "colorpicker.h"
 #include "fullwindow.h"
 #include "preferences.h"
 
@@ -11,7 +12,6 @@
 #include <QApplication>
 #include <QButtonGroup>
 #include <QCheckBox>
-#include <QColorDialog>
 #include <QComboBox>
 #include <QCoreApplication>
 #include <QDialogButtonBox>
@@ -785,11 +785,12 @@ void SelectMaskDialog::buildUi()
             colorButton_->setAutoDefault(false);
             colorButton_->setFixedSize(40, 20);
             connect(colorButton_, &QPushButton::clicked, this, [this] {
-                const QColor c = QColorDialog::getColor(overlayColor_, this, tr("Couleur"));
-                if (!c.isValid()) return;
-                overlayColor_ = c;
-                syncViewControls();
-                schedule();
+                const auto show = [this](const QColor& c) { // PhotoCraft #9886
+                    overlayColor_ = c;
+                    syncViewControls();
+                    schedule();
+                };
+                if (const QColor c = ColorPickerDialog::getColor(overlayColor_, this, tr("Couleur"), show); c.isValid()) show(c);
             });
             of->addRow(tr("Couleur :"), colorButton_);
             indicates_ = new QComboBox;

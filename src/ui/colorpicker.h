@@ -8,6 +8,7 @@
 #include <QDialog>
 
 #include <array>
+#include <functional>
 #include <memory>
 #include <optional>
 
@@ -59,6 +60,10 @@ public:
     std::optional<QColor> webColor() const;
     // Comme QColorDialog::getColor : une couleur invalide si la boîte est annulée
     static QColor getColor(const QColor& initial, QWidget* parent, const QString& title, Light light = Light::No);
+    // live reçoit chaque couleur montrée tant que la boîte est ouverte, puis initial à la fermeture, OK compris : l'appelant
+    // pose alors la couleur rendue comme si elle arrivait d'un coup (PhotoCraft #9886)
+    using Live = std::function<void(const QColor&)>;
+    static QColor getColor(const QColor& initial, QWidget* parent, const QString& title, const Live& live, Light light = Light::No);
     static QColor getColor(const QColor& initial, QWidget* parent, const QString& title, bool light) { return getColor(initial, parent, title, light ? Light::Free : Light::No); }
 
 signals:

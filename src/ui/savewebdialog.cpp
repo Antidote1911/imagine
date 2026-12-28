@@ -1,5 +1,6 @@
 #include "savewebdialog.h"
 
+#include "colorpicker.h"
 #include "fileinfodialog.h"
 #include "icons.h"
 #include "imageio.h"
@@ -14,7 +15,6 @@
 #include <QApplication>
 #include <QBuffer>
 #include <QCheckBox>
-#include <QColorDialog>
 #include <QComboBox>
 #include <QDesktopServices>
 #include <QDialogButtonBox>
@@ -229,7 +229,7 @@ protected:
         const int i = at(e->position());
         if (i < 0) return;
         const img::Rgb8 c = colors_[static_cast<size_t>(i)];
-        const QColor picked = QColorDialog::getColor(QColor(c[0], c[1], c[2]), this, QObject::tr("Choisir une couleur"));
+        const QColor picked = ColorPickerDialog::getColor(QColor(c[0], c[1], c[2]), this, QObject::tr("Choisir une couleur"));
         if (picked.isValid()) dialog_->shiftColors({c}, {static_cast<uint8_t>(picked.red()), static_cast<uint8_t>(picked.green()), static_cast<uint8_t>(picked.blue())});
     }
 
@@ -631,7 +631,7 @@ void SaveForWebDialog::buildSettings(QWidget* column)
         matte_->setFixedSize(40, 22);
         connect(matte_, &QToolButton::clicked, this, [this] {
             const img::Rgb8 m = settings_.matte.value_or(img::Rgb8{255, 255, 255});
-            const QColor c = QColorDialog::getColor(QColor(m[0], m[1], m[2]), this, tr("Choisir la couleur du cache"));
+            const QColor c = ColorPickerDialog::getColor(QColor(m[0], m[1], m[2]), this, tr("Choisir la couleur du cache"));
             if (!c.isValid()) return;
             settings_.matte = img::Rgb8{static_cast<uint8_t>(c.red()), static_cast<uint8_t>(c.green()), static_cast<uint8_t>(c.blue())};
             syncControls();

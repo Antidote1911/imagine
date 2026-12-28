@@ -61,12 +61,18 @@ public:
     {
         setFixedSize(40, 22);
         connect(this, &QPushButton::clicked, this, [this] {
-            const QColor c = ColorPickerDialog::getColor(color_, window(), QObject::tr("Sélecteur de couleurs"), light_);
+            const QColor c = ColorPickerDialog::getColor(color_, window(), QObject::tr("Sélecteur de couleurs"), trial_ ? trial_() : [this](const QColor& shown) {
+                live_ ? setColor(shown) : setColorQuietly(shown);
+            }, light_);
             if (c.isValid()) setColor(c);
         });
     }
     QColor color() const { return color_; }
     void onChange(std::function<void()> changed) { changed_ = std::move(changed); }
+    // La couleur du sélecteur ouvert s'essaie aussi dans l'image, et non dans la seule pastille ; pour un changed qui n'a
+    // pas d'autre effet que l'aperçu : il est rappelé avec la couleur d'avant (PhotoCraft #9886)
+    void setLive() { live_ = true; }
+    void setTrial(std::function<ColorPickerDialog::Live()> trial) { trial_ = std::move(trial); } // ou par ses propres soins
     void setLight(ColorPickerDialog::Light light) { light_ = light; } // document 32 bits : R, V et B en virgule flottante
     void setColorQuietly(const QColor& c) // sans prévenir
     {
@@ -92,6 +98,8 @@ protected:
 private:
     QColor color_;
     ColorPickerDialog::Light light_ = ColorPickerDialog::Light::No;
+    bool live_ = false;
+    std::function<ColorPickerDialog::Live()> trial_;
     std::function<void()> changed_;
 };
 

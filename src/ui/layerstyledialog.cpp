@@ -917,7 +917,14 @@ void LayerStyleDialog::buildPages()
         if (name) b->setObjectName(QLatin1String(name));
         connect(b, &QToolButton::clicked, this, [this, b, ref, edited] {
             Effect* e = current();
-            const QColor c = ColorPickerDialog::getColor(e ? toQColor(ref(*e)) : Qt::black, this, tr("Sélecteur de couleurs"));
+            // L'image et la pastille suivent le sélecteur ; la couleur d'avant revient à l'identique (PhotoCraft #9886)
+            const std::array<float, 3> before = e ? ref(*e) : std::array<float, 3>{};
+            const QColor start = e ? toQColor(before) : QColor(Qt::black);
+            const auto show = [&](const QColor& c) {
+                if (current()) edited([&](Effect& x) { ref(x) = c == start ? before : fromQColor(c); });
+                b->setIcon(swatchIcon(c));
+            };
+            const QColor c = ColorPickerDialog::getColor(start, this, tr("Sélecteur de couleurs"), show);
             if (!c.isValid()) return;
             edited([&](Effect& x) { ref(x) = fromQColor(c); });
             b->setIcon(swatchIcon(c));

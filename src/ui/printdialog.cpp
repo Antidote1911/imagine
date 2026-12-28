@@ -840,10 +840,11 @@ PrintDialog::PrintDialog(QWidget* parent, Session* session) : QDialog(parent), s
         (l.orientation() == QPageLayout::Landscape ? landscape_ : portrait_)->setChecked(true);
     });
     connect(background, &QPushButton::clicked, this, [this] {
-        const QColor c = ColorPickerDialog::getColor(background_, this, tr("Couleur d'arrière-plan"));
-        if (!c.isValid()) return;
-        background_ = QColor(c.red(), c.green(), c.blue());
-        updatePreview();
+        const auto show = [this](const QColor& c) { // PhotoCraft #9886
+            background_ = QColor(c.red(), c.green(), c.blue());
+            updatePreview();
+        };
+        if (const QColor c = ColorPickerDialog::getColor(background_, this, tr("Couleur d'arrière-plan"), show); c.isValid()) show(c);
     });
     connect(border, &QPushButton::clicked, this, [this] {
         bool ok = false;

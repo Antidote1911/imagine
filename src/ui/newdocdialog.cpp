@@ -432,6 +432,12 @@ std::optional<NewDocumentSpec> askClassic(QWidget* parent, const QString& name, 
     fillContents(content);
     auto* swatch = new QToolButton;
     swatch->setFixedSize(24, 24);
+    // La pastille montre la couleur du sélecteur ouvert (PhotoCraft #9886)
+    const auto trial = [swatch](const QColor& start) {
+        return [swatch, start, sheet = swatch->styleSheet()](const QColor& c) {
+            swatch->setStyleSheet(c == start ? sheet : QStringLiteral("background: %1; border: 1px solid #888;").arg(c.name()));
+        };
+    };
     auto* contentRow = new QHBoxLayout;
     contentRow->addWidget(content, 1);
     contentRow->addWidget(swatch);
@@ -635,7 +641,7 @@ std::optional<NewDocumentSpec> askClassic(QWidget* parent, const QString& name, 
             show();
         });
     const auto chooseColor = [&] {
-        const QColor c = ColorPickerDialog::getColor(custom, &dlg, text("Couleur de l'arrière-plan"));
+        const QColor c = ColorPickerDialog::getColor(custom, &dlg, text("Couleur de l'arrière-plan"), trial(custom));
         if (c.isValid()) {
             custom = c;
             content->setCurrentIndex(4);
@@ -769,6 +775,12 @@ std::optional<NewDocumentSpec> askNewDocument(QWidget* parent, const QString& na
     fillContents(content);
     auto* swatch = new QToolButton;
     swatch->setFixedSize(24, 24);
+    // La pastille montre la couleur du sélecteur ouvert (PhotoCraft #9886)
+    const auto trial = [swatch](const QColor& start) {
+        return [swatch, start, sheet = swatch->styleSheet()](const QColor& c) {
+            swatch->setStyleSheet(c == start ? sheet : QStringLiteral("background: %1; border: 1px solid #888;").arg(c.name()));
+        };
+    };
     auto* contentRow = new QHBoxLayout;
     contentRow->addWidget(content, 1);
     contentRow->addWidget(swatch);
@@ -939,12 +951,12 @@ std::optional<NewDocumentSpec> askNewDocument(QWidget* parent, const QString& na
     QObject::connect(content, &QComboBox::currentIndexChanged, &dlg, [&] { show(); });
     QObject::connect(content, &QComboBox::activated, &dlg, [&](int i) {
         if (i != 4) return; // Personnalisé… : le sélecteur de couleur
-        const QColor c = ColorPickerDialog::getColor(custom, &dlg, QCoreApplication::translate("NewDocument", "Couleur de l'arrière-plan"));
+        const QColor c = ColorPickerDialog::getColor(custom, &dlg, QCoreApplication::translate("NewDocument", "Couleur de l'arrière-plan"), trial(custom));
         if (c.isValid()) custom = c;
         show();
     });
     QObject::connect(swatch, &QToolButton::clicked, &dlg, [&] {
-        const QColor c = ColorPickerDialog::getColor(custom, &dlg, QCoreApplication::translate("NewDocument", "Couleur de l'arrière-plan"));
+        const QColor c = ColorPickerDialog::getColor(custom, &dlg, QCoreApplication::translate("NewDocument", "Couleur de l'arrière-plan"), trial(custom));
         if (!c.isValid()) return;
         custom = c;
         content->setCurrentIndex(4);

@@ -892,11 +892,14 @@ std::optional<LastFilter> runFilterGallery(QWidget* parent, Session* session, co
             paint(qcolor(e.color));
             QObject::connect(swatch, &QPushButton::clicked, swatch, [=] {
                 g::Effect& cur = state->stack[static_cast<size_t>(state->current)];
-                const QColor c = ColorPickerDialog::getColor(qcolor(cur.color), swatch, paramLabel(cur.filter, "glowColor"));
-                if (!c.isValid()) return;
-                cur.color = rgb(c);
-                paint(c);
-                changed();
+                const auto before = cur.color;
+                const auto show = [&](const QColor& c) { // PhotoCraft #9886
+                    cur.color = c == qcolor(before) ? before : rgb(c);
+                    paint(c);
+                    changed();
+                };
+                const QColor c = ColorPickerDialog::getColor(qcolor(before), swatch, paramLabel(cur.filter, "glowColor"), show);
+                if (c.isValid()) show(c);
             });
             grid->addWidget(new QLabel(tr(QT_TRANSLATE_NOOP("FilterGallery", "Couleur de la lueur"))), row, 0);
             grid->addWidget(swatch, row++, 1, Qt::AlignLeft);

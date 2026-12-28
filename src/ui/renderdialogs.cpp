@@ -154,6 +154,7 @@ public:
     {
         auto* s = new ColorSwatch(stored(key, value).value<QColor>(), [this] { changed(); });
         s->setObjectName(key);
+        s->setLive();
         f->addRow(label, s);
         saves_.push_back([s, key] { store(key, s->color()); });
         fields_.push_back({key, [s] { return QJsonValue(s->color().name(QColor::HexArgb)); }, [s](const QJsonValue& v) {

@@ -552,10 +552,19 @@ std::optional<img::GradientPreset> editGradient(QWidget* parent, const img::Grad
         showStop();
     };
     *onSwatch = [=] { setSource(img::GradientPreset::Source::Rgb, swatch->color()); };
+    // L'arrêt montre la couleur du sélecteur ouvert, puis reprend la sienne ou sa source (PhotoCraft #9886)
+    const auto trial = [=] {
+        return [=, before = bar->color(), start = swatch->color()](const QColor& c) {
+            if (c == start) bar->setColor(before);
+            else bar->setColor({0, img::GradientPreset::Source::Rgb, rgbOf(c)});
+            showStop();
+        };
+    };
+    swatch->setTrial(trial);
     QObject::connect(useForeground, &QAction::triggered, &dlg, [=] { setSource(img::GradientPreset::Source::Foreground, foreground); });
     QObject::connect(useBackground, &QAction::triggered, &dlg, [=] { setSource(img::GradientPreset::Source::Background, background); });
     QObject::connect(useColor, &QAction::triggered, &dlg, [=, &dlg] {
-        const QColor c = ColorPickerDialog::getColor(swatch->color(), &dlg, QObject::tr("Sélecteur de couleurs (couleur de l'arrêt)"), ColorPickerDialog::Light::Bounded);
+        const QColor c = ColorPickerDialog::getColor(swatch->color(), &dlg, QObject::tr("Sélecteur de couleurs (couleur de l'arrêt)"), trial(), ColorPickerDialog::Light::Bounded);
         if (c.isValid()) setSource(img::GradientPreset::Source::Rgb, c);
     });
     QObject::connect(picker, &GradientPicker::chosen, &dlg, [=](const img::GradientPreset& g) {

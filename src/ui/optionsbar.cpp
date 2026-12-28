@@ -3229,8 +3229,13 @@ QWidget* OptionsBar::cropPage()
             emit changed();
         });
         connect(own, &QAction::triggered, this, [this] {
-            const QColor c = ColorPickerDialog::getColor(tools_->crop.shieldColor.isValid() ? tools_->crop.shieldColor : QColor(Qt::black), this,
-                                                    tr("Sélecteur de couleurs (Couleur du masque de recadrage)"));
+            // Le masque montre la couleur du sélecteur, puis revient au choix d'avant (PhotoCraft #9886)
+            const QColor before = tools_->crop.shieldColor;
+            const QColor start = before.isValid() ? before : QColor(Qt::black);
+            const QColor c = ColorPickerDialog::getColor(start, this, tr("Sélecteur de couleurs (Couleur du masque de recadrage)"), [&](const QColor& shown) {
+                tools_->crop.shieldColor = shown == start ? before : shown;
+                emit changed();
+            });
             if (c.isValid()) tools_->crop.shieldColor = c;
             emit changed();
         });
@@ -4518,11 +4523,12 @@ QWidget* OptionsBar::removePage()
         emit changed();
     };
     connect(removeColor_, &QToolButton::clicked, this, [this, apply] {
-        const QColor c = ColorPickerDialog::getColor(tools_->remove.overlay, this, tr("Sélecteur de couleurs"));
-        if (!c.isValid()) return;
-        tools_->remove.overlay = c;
-        removeColor_->setIcon(swatchIcon(c));
-        apply();
+        const auto show = [this, apply](const QColor& c) { // PhotoCraft #9886
+            tools_->remove.overlay = c;
+            removeColor_->setIcon(swatchIcon(c));
+            apply();
+        };
+        if (const QColor c = ColorPickerDialog::getColor(tools_->remove.overlay, this, tr("Sélecteur de couleurs"), show); c.isValid()) show(c);
     });
     connect(removeSize_, &QSpinBox::valueChanged, this, apply);
     for (QToolButton* b : {removePressure_, removeSubtract_}) connect(b, &QToolButton::toggled, this, apply);

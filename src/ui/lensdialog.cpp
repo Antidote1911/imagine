@@ -428,11 +428,12 @@ LensDialog::LensDialog(QWidget* parent, Session* session, const img::Plane& targ
     const auto paintSwatch = [this] { gridColorButton_->setStyleSheet(QStringLiteral("background:%1;border:1px solid #777;").arg(gridColor_.name())); };
     paintSwatch();
     connect(gridColorButton_, &QToolButton::clicked, this, [this, paintSwatch] {
-        const QColor c = ColorPickerDialog::getColor(gridColor_, this, tr("Couleur de la grille"));
-        if (!c.isValid()) return;
-        gridColor_ = c;
-        paintSwatch();
-        view_->update();
+        const auto show = [this, paintSwatch](const QColor& c) { // PhotoCraft #9886
+            gridColor_ = c;
+            paintSwatch();
+            view_->update();
+        };
+        if (const QColor c = ColorPickerDialog::getColor(gridColor_, this, tr("Couleur de la grille"), show); c.isValid()) show(c);
     });
     under->addWidget(gridColorButton_);
     under->addStretch();

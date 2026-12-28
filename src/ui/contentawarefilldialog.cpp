@@ -1,5 +1,6 @@
 #include "contentawarefilldialog.h"
 
+#include "colorpicker.h"
 #include "icons.h"
 
 #include "core/geometry.h"
@@ -7,7 +8,6 @@
 #include <QAbstractSpinBox>
 #include <QApplication>
 #include <QCheckBox>
-#include <QColorDialog>
 #include <QComboBox>
 #include <QCoreApplication>
 #include <QFormLayout>
@@ -721,11 +721,12 @@ void ContentAwareFillDialog::buildUi()
         colorButton_->setAutoDefault(false);
         colorButton_->setFixedSize(40, 20);
         connect(colorButton_, &QPushButton::clicked, this, [this] {
-            const QColor c = QColorDialog::getColor(overlayColor_, this, tr("Couleur"));
-            if (!c.isValid()) return;
-            overlayColor_ = c;
-            syncControls();
-            rebuildTint();
+            const auto show = [this](const QColor& c) { // PhotoCraft #9886
+                overlayColor_ = c;
+                syncControls();
+                rebuildTint();
+            };
+            if (const QColor c = ColorPickerDialog::getColor(overlayColor_, this, tr("Couleur"), show); c.isValid()) show(c);
         });
         f->addRow(tr("Couleur :"), colorButton_);
         indicates_ = new QComboBox;

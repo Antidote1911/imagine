@@ -1267,7 +1267,11 @@ void MainWindow::strokeDialog()
     // couleur choisie ensuite dans le sélecteur l'emporte (PhotoCraft #26650)
     std::optional<QColor> sampled;
     connect(swatch, &QPushButton::clicked, &dlg, [&] {
-        const QColor picked = ColorPickerDialog::getColor(color, &dlg, tr("Sélecteur de couleurs (couleur du contour)"), true);
+        const auto show = [&](const QColor& c) { // PhotoCraft #9886
+            const QScopedValueRollback shown(color, c);
+            paintSwatch();
+        };
+        const QColor picked = ColorPickerDialog::getColor(color, &dlg, tr("Sélecteur de couleurs (couleur du contour)"), show, ColorPickerDialog::Light::Free);
         if (picked.isValid()) {
             color = picked;
             sampled.reset();

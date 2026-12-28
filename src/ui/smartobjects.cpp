@@ -232,11 +232,12 @@ bool MainWindow::mockupSettings(int layer, int index)
     };
     paint();
     connect(color, &QPushButton::clicked, &dlg, [&, paint, update] {
-        const QColor c = ColorPickerDialog::getColor(QColor(set.maskColor[0], set.maskColor[1], set.maskColor[2]), &dlg, tr("Couleur"));
-        if (!c.isValid()) return;
-        set.maskColor = {static_cast<uint8_t>(c.red()), static_cast<uint8_t>(c.green()), static_cast<uint8_t>(c.blue())};
-        paint();
-        (*update)();
+        const auto show = [&, paint, update](const QColor& c) { // PhotoCraft #9886
+            set.maskColor = {static_cast<uint8_t>(c.red()), static_cast<uint8_t>(c.green()), static_cast<uint8_t>(c.blue())};
+            paint();
+            (*update)();
+        };
+        if (const QColor c = ColorPickerDialog::getColor(QColor(set.maskColor[0], set.maskColor[1], set.maskColor[2]), &dlg, tr("Couleur"), show); c.isValid()) show(c);
     });
     form->addRow(tr("Couleur :"), color);
     slider(tr("Tolérance des couleurs :"), "mockupTolerance", set.tolerance, 100);

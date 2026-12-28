@@ -575,6 +575,7 @@ bool runIndexed(QWidget* parent, Session* s, const SwatchColors& colors)
     for (const char* n : {QT_TRANSLATE_NOOP("Couleur", "Aucun"), QT_TRANSLATE_NOOP("Couleur", "Couleur de premier plan"), QT_TRANSLATE_NOOP("Couleur", "Couleur d'arrière-plan"), QT_TRANSLATE_NOOP("Couleur", "Blanc"), QT_TRANSLATE_NOOP("Couleur", "Noir"), QT_TRANSLATE_NOOP("Couleur", "Gris 50 %"), QT_TRANSLATE_NOOP("Couleur", "Gris Netscape"), QT_TRANSLATE_NOOP("Couleur", "Personnalisé…")}) matte->addItem(Couleur::tr(n));
     separate(matte, {1, 7});
     auto* other = new ColorSwatch(Qt::white, [&] { d.changed(); });
+    other->setLive();
     auto* dither = new QComboBox;
     dither->setObjectName(QStringLiteral("dither"));
     for (const char* n : {QT_TRANSLATE_NOOP("Couleur", "Aucun"), QT_TRANSLATE_NOOP("Couleur", "Diffusion"), QT_TRANSLATE_NOOP("Couleur", "Motif"), QT_TRANSLATE_NOOP("Couleur", "Bruit")}) dither->addItem(Couleur::tr(n));
@@ -748,11 +749,12 @@ protected:
         const int i = static_cast<int>(e->position().y()) / kCell * 16 + static_cast<int>(e->position().x()) / kCell;
         if (i < 0 || i >= static_cast<int>(table_->colors.size())) return;
         auto& c = table_->colors[static_cast<size_t>(i)];
-        const QColor now = ColorPickerDialog::getColor(QColor(c[0], c[1], c[2]), window(), QObject::tr("Sélecteur de couleurs"));
-        if (!now.isValid()) return;
-        c = {static_cast<uint8_t>(now.red()), static_cast<uint8_t>(now.green()), static_cast<uint8_t>(now.blue())};
-        update();
-        changed_();
+        const auto show = [&](const QColor& now) { // PhotoCraft #9886
+            c = {static_cast<uint8_t>(now.red()), static_cast<uint8_t>(now.green()), static_cast<uint8_t>(now.blue())};
+            update();
+            changed_();
+        };
+        if (const QColor now = ColorPickerDialog::getColor(QColor(c[0], c[1], c[2]), window(), QObject::tr("Sélecteur de couleurs"), show); now.isValid()) show(now);
     }
 
 private:

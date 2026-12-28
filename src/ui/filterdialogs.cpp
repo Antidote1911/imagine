@@ -2800,6 +2800,7 @@ static std::optional<LastFilter> configurePointillize(QWidget* parent, Session* 
     if (layer) {
         const auto c = [&](size_t i) { return layer->filter.setting(i); };
         ground = new ColorSwatch(QColor::fromRgbF(c(1), c(2), c(3)), [&dlg] { dlg.changed(); });
+        ground->setLive();
         ground->setObjectName(QStringLiteral("pointillizeGround"));
         dlg.addRow(QObject::tr("Couleur du fond :"), ground);
         settings.push_back(ground);

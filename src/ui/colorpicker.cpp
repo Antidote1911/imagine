@@ -20,7 +20,6 @@
 #include <QPainter>
 #include <QPushButton>
 #include <QRadioButton>
-#include <QRegularExpressionValidator>
 #include <QScopedValueRollback>
 #include <QSettings>
 #include <QSignalBlocker>
@@ -28,8 +27,10 @@
 #include <QStyledItemDelegate>
 #include <QToolButton>
 #include <QVBoxLayout>
+#include <QValidator>
 
 #include <algorithm>
+#include <cctype>
 #include <charconv>
 #include <cmath>
 #include <functional>
@@ -38,6 +39,35 @@
 #include <vector>
 
 namespace {
+// Le code hexadécimal : six chiffres au plus à la frappe ; un code collé, avec ou sans #, remplace celui du champ
+// (PhotoCraft #5398)
+class HexValidator : public QValidator {
+public:
+    using QValidator::QValidator;
+    State validate(QString& text, int& pos) const override
+    {
+        const qsizetype entered = text.size() - known_;
+        QString code = text;
+        if (const qsizetype hash = text.lastIndexOf(QLatin1Char('#')); hash >= 0) {
+            code = text.mid(hash + 1, pos > hash ? pos - hash - 1 : -1).trimmed();
+            if (code.size() != 6) return Invalid;
+        } else if (text.size() > 6) {
+            if (entered >= 6) code = text.mid(pos - entered, entered);
+            code = code.trimmed();
+        }
+        if (code.size() > 6 || !std::ranges::all_of(code, [](QChar c) { return c.unicode() < 128 && std::isxdigit(c.unicode()); })) return Invalid;
+        if (code != text) {
+            text = code;
+            pos = static_cast<int>(code.size());
+        }
+        known_ = text.size();
+        return Acceptable;
+    }
+
+private:
+    mutable qsizetype known_ = 0; // longueur du dernier texte admis
+};
+
 
 constexpr int kField = 256, kStripW = 20;
 
@@ -502,9 +532,8 @@ ColorPickerDialog::ColorPickerDialog(const QColor& initial, QWidget* parent, con
     grid->addWidget(hexLabel, 6, 0, Qt::AlignRight);
     hex_ = new QLineEdit;
     hex_->setObjectName(QStringLiteral("pickerHex"));
-    hex_->setMaxLength(6);
     hex_->setFixedWidth(70);
-    hex_->setValidator(new QRegularExpressionValidator(QRegularExpression(QStringLiteral("[0-9A-Fa-f]{0,6}")), hex_));
+    hex_->setValidator(new HexValidator(hex_));
     grid->addWidget(hex_, 6, 1, 1, 2);
     connect(hex_, &QLineEdit::editingFinished, this, [this] {
         if (hex_->text().size() != 6) return refresh();
@@ -888,7 +917,25 @@ void ColorPickerDialog::refresh()
 
 QColor ColorPickerDialog::getColor(const QColor& initial, QWidget* parent, const QString& title, Light light)
 {
+    return getColor(initial, parent, title, Live(), light);
+}
+
+QColor ColorPickerDialog::getColor(const QColor& initial, QWidget* parent, const QString& title, const Live& live, Light light)
+{
     ColorPickerDialog dlg(initial, parent, title);
     if (light != Light::No) dlg.useLight(light == Light::Bounded);
-    return dlg.exec() == QDialog::Accepted ? dlg.color() : QColor();
+    const QColor start = initial; // initial peut être la couleur même que live change
+    QColor last = dlg.color();
+    bool moved = false;
+    if (live)
+        connect(&dlg, &ColorPickerDialog::currentColorChanged, &dlg, [&](const QColor& c) {
+            if (c == last) return;
+            last = c;
+            moved = true;
+            live(c);
+        });
+    const bool ok = dlg.exec() == QDialog::Accepted;
+    const QColor chosen = dlg.color();
+    if (moved) live(start);
+    return ok ? chosen : QColor();
 }
