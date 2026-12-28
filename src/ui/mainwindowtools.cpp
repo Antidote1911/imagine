@@ -159,6 +159,12 @@ bool MainWindow::settlePerspectiveCrop(const QString& question)
     return true;
 }
 
+void MainWindow::lendTool(std::optional<Tool> shown)
+{
+    toolBox_->lend(shown);
+    optionsBar_->lend(shown);
+}
+
 void MainWindow::setTool(Tool tool)
 {
     if (!toolInfo(tool).done) return;

@@ -42,6 +42,7 @@ public:
     // Les outils employés, le dernier devant : gardés d'un lancement à l'autre (PhotoCraft #3569)
     const std::vector<Tool>& recentTools() const { return recent_; }
     void setRecentTools(const std::vector<Tool>& recent);
+    void lend(std::optional<Tool> shown); // montre un autre outil le temps d'une boîte, sans le retenir ; vide : remontre l'outil en main
     void showDefaults(); // Réinitialiser tous les outils : chaque case remontre le premier outil de son groupe (PhotoCraft #18193)
     // Raccourci clavier : prend le dernier outil employé parmi ceux de cette lettre ; avec cycle = true (Maj + lettre),
     // ou s'il est déjà actif quand Maj n'est pas exigée (préférence), passe au suivant. Quand les raccourcis des outils
@@ -92,6 +93,7 @@ private:
     };
     void takeExtra(); // le dernier outil supplémentaire employé, sinon le premier
     void showGroupTool(Group& g, Tool tool);
+    std::optional<Tool> lentOver_; // l'outil que montrait la case prise par lend
     void rebuild();
     void arrange();
 

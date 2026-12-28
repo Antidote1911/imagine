@@ -51,6 +51,7 @@ public:
     void setRuler(const QStringList& values);
     bool rulerUsesScale() const;
     void refresh();
+    void lend(std::optional<Tool> shown); // montre la page d'un autre outil le temps d'une boîte ; vide : celle de l'outil en main
     void showShiftAdds(bool on); // Maj tenue sur l'image : Ajouter paraît choisi
     // Touche de mode de fusion de l'outil actif, dans son propre menu : un pas (1 ou -1), ou 0 et ce mode
     void pickBlendMode(int step, img::BlendMode mode);
@@ -494,6 +495,7 @@ private:
     QList<QStringList> cropUserPresets() const; // nom, puis CropSettings::save()
     QWidget *move_, *bucket_, *gradient_, *eyedropper_, *hand_, *zoom_, *empty_;
     QWidget* compare_ = nullptr;
+    std::optional<Tool> lent_;
     bool comparing_ = false;
     QWidget* rotate_ = nullptr;
     QWidget* sampler_ = nullptr;

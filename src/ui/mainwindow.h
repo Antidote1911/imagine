@@ -306,6 +306,7 @@ public:
     bool quickExportPng(CanvasWidget* canvas, QString path = {}, bool layer = false); // layer : le calque actif seul, rogné
     ToolState& tools() { return tools_; }
     void setTool(Tool tool);
+    void lendTool(std::optional<Tool> shown); // montré dans la barre d'outils et la barre d'options, sans être choisi ; vide : rendu
     // Action d'une commande du catalogue des menus (« file.new »…), nullptr si elle n'existe pas.
     void setRulerUnit(int unit); // unité des règles et des longueurs de la Règle, gardée dans les préférences
     QAction* command(const QString& id) const { return commands_.value(id); }

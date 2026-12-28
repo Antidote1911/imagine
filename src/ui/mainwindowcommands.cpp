@@ -94,6 +94,7 @@
 #include <QProgressDialog>
 #include <QPushButton>
 #include <QRectF>
+#include <QScopeGuard>
 #include <QSettings>
 #include <QSize>
 #include <QSizeF>
@@ -379,7 +380,11 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
          }}},
         {QStringLiteral("image.adjustments.replaceColor"), {[this] {
              Session* s = idleSession();
-             if (s && s->canAdjust()) runReplaceColor(this, s, tools_.foreground, [this](QColor c) {
+             if (!s || !s->canAdjust()) return;
+             // La Pipette se montre le temps de la boîte ; l'outil choisi ne change pas (PhotoCraft #26058)
+             lendTool(Tool::Eyedropper);
+             const auto back = qScopeGuard([this] { lendTool({}); });
+             runReplaceColor(this, s, tools_.foreground, [this](QColor c) {
                  tools_.foreground = c;
                  colorsChanged();
              });

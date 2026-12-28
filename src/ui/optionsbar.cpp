@@ -6258,6 +6258,12 @@ void OptionsBar::showShiftAdds(bool on)
     marquee_.ops[static_cast<int>(on ? img::Mask::Op::Add : tools_->selectionOp)]->setChecked(true);
 }
 
+void OptionsBar::lend(std::optional<Tool> shown)
+{
+    lent_ = shown;
+    refresh();
+}
+
 void OptionsBar::refresh()
 {
     tools_->noteRecentBrush();
@@ -6697,14 +6703,14 @@ void OptionsBar::refresh()
         toolIcon_->setIcon(icons::get(QStringLiteral("move-diagonal")));
         return;
     }
-    toolIcon_->setIcon(icons::get(QLatin1String(toolInfo(tools_->tool).icon)));
+    toolIcon_->setIcon(icons::get(QLatin1String(toolInfo(lent_.value_or(tools_->tool)).icon)));
     if (comparing_) {
         for (auto* b : compare_->findChildren<QToolButton*>())
             if (b->isCheckable()) b->setChecked(b->property("tool").toInt() == static_cast<int>(tools_->tool));
         stack_->setCurrentWidget(compare_);
         return;
     }
-    switch (tools_->tool) {
+    switch (lent_.value_or(tools_->tool)) {
     case Tool::Brush: stack_->setCurrentWidget(brush_.widget); break;
     case Tool::Pencil: stack_->setCurrentWidget(pencil_.widget); break;
     case Tool::Eraser: stack_->setCurrentWidget(eraser_.widget); break;

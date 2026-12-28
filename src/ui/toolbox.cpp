@@ -564,6 +564,18 @@ void ToolBox::setRecentTools(const std::vector<Tool>& recent)
     setCurrent(tools_->tool);
 }
 
+void ToolBox::lend(std::optional<Tool> shown)
+{
+    const auto with = [this](Tool t) { return std::ranges::find_if(groups_, [t](const Group& g) { return std::ranges::count(g.tools, t) > 0; }); };
+    if (const auto g = lentOver_ ? with(*lentOver_) : groups_.end(); g != groups_.end()) showGroupTool(*g, *lentOver_);
+    lentOver_.reset();
+    if (const auto g = shown ? with(*shown) : groups_.end(); g != groups_.end()) {
+        lentOver_ = g->current;
+        showGroupTool(*g, *shown);
+        g->button->setChecked(true);
+    } else if (!shown) setCurrent(tools_->tool); // l'outil en main peut être un outil supplémentaire, montré par « … »
+}
+
 void ToolBox::showDefaults()
 {
     recent_.clear();
