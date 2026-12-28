@@ -7,6 +7,10 @@
 #include <vector>
 
 class QComboBox;
+class QString;
+
+// L'icône de la famille d'un mode : un signe pour chacun des groupes que la liste sépare (PhotoCraft #18374)
+QString blendGlyph(img::BlendMode mode);
 
 // behind, clear : « Derrière » et « Effacer » après « Fondu », comme dans les listes des outils de peinture et de
 // la boîte Remplir de Photoshop (pinceau, pot de peinture, Remplir : les deux ; dégradé : Derrière seulement).

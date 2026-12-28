@@ -3057,7 +3057,21 @@ void CanvasWidget::updateCursorShape()
     else if (tools_->tool == Tool::RotateView) setCursor(QCursor(icons::pixmap(QStringLiteral("rotate-cw"), 22, Qt::white), 11, 11));
     else if (tools_->tool == Tool::Zoom) zoomCursor(tools_->zoomOut != bool(held & Qt::AltModifier));
     else if (ToolState::typeTool(tools_->tool)) setCursor(typeCursor(lastPos_));
-    else if (tools_->tool == Tool::SliceSelect) setCursor(Qt::ArrowCursor);
+    else if (tools_->tool == Tool::SliceSelect) { // la flèche et un petit couteau (PhotoCraft #26587)
+        static constexpr Qt::CursorShape shapes[4] = {Qt::SizeFDiagCursor, Qt::SizeVerCursor, Qt::SizeBDiagCursor, Qt::SizeHorCursor};
+        const bool free = drag_ == Drag::None;
+        const int handle = session_->slicesLocked() ? -1 : free ? sliceHandleAt(lastPos_) : sliceDrag_ == SliceDrag::Resize ? sliceHandle_ : -1;
+        const auto chosen = [&] {
+            const QPointF at = toDoc(lastPos_);
+            return std::ranges::any_of(session_->selectedSlices(), [&](uint32_t id) {
+                const img::Slice* s = session_->slice(id);
+                return s && QRectF(toQRect(s->rect)).contains(at);
+            });
+        };
+        if (handle >= 0) setCursor(shapes[handle % 4]);
+        else if (precise) setCursor(Qt::ArrowCursor);
+        else setCursor(paintcursors::arrowWithIcon(QStringLiteral("slice"), devicePixelRatioF(), free && (held & Qt::AltModifier) && chosen() ? Mark::Add : Mark::None));
+    }
     else if (tools_->tool == Tool::Slice) setCursor(QCursor(icons::pixmap(QStringLiteral("slice"), 22, Qt::white), 4, 18));
     else if (tools_->tool == Tool::Gradient && drag_ == Drag::None) setCursor(liveCursor(lastPos_));
     else if (showsBrush()) {
@@ -6553,7 +6567,7 @@ void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifie
     if (tools_->tool == Tool::Move && drag_ == Drag::None && !isTransforming() && !spaceDown_ && cursor().shape() != Qt::SplitHCursor &&
         cursor().shape() != Qt::SplitVCursor)
         updateCursorShape();
-    if ((tools_->tool == Tool::Count || (ToolState::typeTool(tools_->tool) && !text_) || (outlineTool() && !(mods & Qt::ControlModifier))) && drag_ == Drag::None) updateCursorShape();
+    if ((tools_->tool == Tool::Count || tools_->tool == Tool::SliceSelect || (ToolState::typeTool(tools_->tool) && !text_) || (outlineTool() && !(mods & Qt::ControlModifier))) && drag_ == Drag::None) updateCursorShape();
     // Un repère survolé avec Ctrl garde son curseur
     else if ((otherCursorFollows() || outlineTool() || lineMarquee()) && drag_ == Drag::None && !spaceDown_ && cursor().shape() != Qt::SplitHCursor && cursor().shape() != Qt::SplitVCursor) updateCursorShape();
     // Alt tenu avec un outil de forme : la Pipette vient et part avec les pixels à prélever

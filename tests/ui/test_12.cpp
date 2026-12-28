@@ -11810,6 +11810,101 @@ private slots:
         box->accept();
         QVERIFY(QSettings().value(QStringLiteral("dialogs/editContentsSkip")).toBool());
     }
+
+    // Série 400 : signe des familles de modes (PhotoCraft #18374), Afficher par document (#18534), aperçu du recadrage
+    // (#17661, #17662)
+    void blendGlyphsShowPerDocumentAndCropRows()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* a = w.newDocument(300, 200, true);
+        QComboBox combo;
+        fillBlendModes(&combo, true, true);
+        for (int i = 0; i < combo.count(); ++i)
+            if (combo.itemData(i).isValid()) QVERIFY(!combo.itemIcon(i).isNull());
+        QCOMPARE(blendGlyph(img::BlendMode::Multiply), QStringLiteral("blend-darken"));
+        QCOMPARE(blendGlyph(img::BlendMode::Luminosity), QStringLiteral("blend-component"));
+
+        // Contours du calque et tranches au premier document ; la grille passe au suivant
+        const auto box = [&](const char* id) { return w.command(QLatin1String(id)); };
+        for (const char* id : {"view.show.layerEdges", "view.show.slices", "view.show.grid"}) box(id)->setChecked(true);
+        box("view.show.targetPath")->setChecked(false);
+        CanvasWidget* b = w.newDocument(300, 200, true);
+        QCOMPARE(w.currentCanvas(), b);
+        QVERIFY(!box("view.show.layerEdges")->isChecked() && !box("view.show.slices")->isChecked() && box("view.show.targetPath")->isChecked());
+        QVERIFY(box("view.show.grid")->isChecked());
+        box("view.show.grid")->setChecked(false);
+        w.findChild<QTabWidget*>()->setCurrentIndex(0);
+        QCOMPARE(w.currentCanvas(), a);
+        QVERIFY(box("view.show.layerEdges")->isChecked() && box("view.show.slices")->isChecked() && box("view.show.grid")->isChecked());
+        QVERIFY(!box("view.show.targetPath")->isChecked());
+
+        // Recadrage : l'aperçu et l'arrière-plan à la place des calques
+        a->session()->addLayer();
+        w.setTool(Tool::Crop);
+        auto* rows = w.panel("layers")->findChild<QListWidget*>(QStringLiteral("cropPreviewRows"));
+        QVERIFY(rows && rows->isHidden());
+        w.tools().crop.classic = false;
+        w.tools().cropDelete = true;
+        const QPoint from = a->fromDoc({299, 199}).toPoint(), to = a->fromDoc({200, 150}).toPoint(); // le coin du cadre
+        QTest::mousePress(a, Qt::LeftButton, {}, from);
+        QTest::mouseMove(a, (from + to) / 2);
+        QTest::mouseMove(a, to);
+        QTest::mouseRelease(a, Qt::LeftButton, {}, to);
+        QVERIFY(a->cropPending());
+        QVERIFY(!rows->isHidden());
+        QCOMPARE(rows->count(), 2);
+        QVERIFY(!w.panel("layers")->findChild<QSpinBox*>(QStringLiteral("fill"))->isEnabled());
+        QVERIFY(w.findChild<QTabWidget*>()->tabText(0).contains(QStringLiteral("Aperçu du recadrage")));
+        a->cancelCrop();
+        QVERIFY(rows->isHidden());
+        QVERIFY(w.panel("layers")->findChild<QSpinBox*>(QStringLiteral("fill"))->isEnabled());
+        QVERIFY(!w.findChild<QTabWidget*>()->tabText(0).contains(QStringLiteral("Aperçu du recadrage")));
+    }
+
+    // Série 401 : pointeur de la Sélection de tranche (PhotoCraft #26587), place de la boîte Diffusion (#29478)
+    void sliceSelectPointerAndDiffusePlace()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* c = w.newDocument(300, 200, true);
+        Session* s = c->session();
+        const uint32_t id = s->addSlice(QRect(60, 60, 120, 80), QStringLiteral("Tranche"));
+        s->selectSlices({id});
+        w.command(QStringLiteral("view.show.slices"))->setChecked(true);
+        w.setTool(Tool::SliceSelect);
+        const auto shape = [&](QPointF at) {
+            const QPoint p = c->fromDoc(at).toPoint();
+            QTest::mouseMove(c, p + QPoint(1, 1));
+            QTest::mouseMove(c, p);
+            return c->cursor().shape();
+        };
+        QCOMPARE(shape({120, 100}), Qt::BitmapCursor);
+        QCOMPARE(shape({60, 60}), Qt::SizeFDiagCursor);
+        QCOMPARE(shape({180, 100}), Qt::SizeHorCursor);
+        QCOMPARE(shape({20, 20}), Qt::BitmapCursor);
+
+        QPoint left;
+        const auto diffuse = [&](const std::function<void(QDialog*)>& then) {
+            QTimer::singleShot(200, &w, [&, then] {
+                auto* box = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if (!box) return;
+                then(box);
+                box->reject();
+            });
+            w.command(QStringLiteral("filter.stylize.diffuse"))->trigger();
+        };
+        QSettings().remove(QStringLiteral("dialogs/diffusePlace"));
+        diffuse([&](QDialog* box) { box->move(140, 130); left = box->pos(); });
+        QCOMPARE(left, QPoint(140, 130));
+        QPoint again;
+        diffuse([&](QDialog* box) { again = box->pos(); });
+        QCOMPARE(again, left);
+    }
 };
 
 static const UiTestsIn<UiTest12> registered;

@@ -45,6 +45,7 @@
 #include <QMenu>
 #include <QSettings>
 #include <QPainter>
+#include <QScopeGuard>
 #include <QSignalBlocker>
 #include <QSpinBox>
 #include <QStyledItemDelegate>
@@ -118,6 +119,8 @@ std::optional<LinkState> smartState(const img::Layer& l, const Session* session)
     return std::nullopt;
 }
 constexpr int kFxWidth = 34;
+constexpr int kBlendRole = Qt::UserRole + 76; // signe de la famille du mode de fusion ; vide : Normal ou Transfert
+constexpr int kBlendWidth = 16;
 constexpr int kThumbSideRole = Qt::UserRole + 22;
 constexpr int kThumbHeightRole = Qt::UserRole + 23;
 constexpr int kThumbClipRole = Qt::UserRole + 24;
@@ -473,7 +476,8 @@ public:
         const int x = (hasVectorMask(index) ? vectorMaskBox(row, index) : hasMask(index) ? maskBox(row, index) : layerBox(row, index)).right() + 9;
         const int fx = index.data(kFxRole).toInt() ? kFxWidth : 0;
         const int shared = index.data(kSharedRole).toString().isEmpty() ? 0 : kSharedWidth;
-        return {x, row.top(), row.right() - kLockWidth - fx - shared - 4 - x, row.height()};
+        const int blend = index.data(kBlendRole).toString().isEmpty() ? 0 : kBlendWidth;
+        return {x + blend, row.top(), row.right() - kLockWidth - fx - shared - 4 - x - blend, row.height()};
     }
 
     // Vignette centrée dans sa case, avec un cadre ; la cible des outils a un cadre blanc doublé.
@@ -768,6 +772,8 @@ public:
         }
         p->setPen(QColor(0xdc, 0xdc, 0xde));
         const QRect name = nameRect(r, index);
+        if (const QString glyph = index.data(kBlendRole).toString(); !glyph.isEmpty())
+            p->drawPixmap(name.left() - kBlendWidth, r.center().y() - 6, icons::pixmap(glyph, 12, QColor(0xb8, 0xb8, 0xbe)));
         // Comme dans Photoshop, le nom de l'arrière-plan est en italique
         QFont font = opt.font;
         font.setItalic(background || index.data(kIndexRole).toBool());
@@ -1373,6 +1379,13 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
     list_->setFrameShape(QFrame::NoFrame);
     list_->setStyleSheet(QStringLiteral("QListWidget { background: #323232; border: none; }"));
     root->addWidget(list_, 1);
+    cropRows_ = new QListWidget;
+    cropRows_->setObjectName(QStringLiteral("cropPreviewRows"));
+    cropRows_->setFocusPolicy(Qt::NoFocus);
+    cropRows_->setSelectionMode(QAbstractItemView::NoSelection);
+    cropRows_->setItemDelegate(new LayerDelegate(cropRows_, [](int, Click, Qt::KeyboardModifiers) {}));
+    cropRows_->hide();
+    root->addWidget(cropRows_, 1);
     list_->setMouseTracking(true);
     list_->viewport()->installEventFilter(this);
     connect(list_, &QListWidget::itemEntered, this, [this](QListWidgetItem* item) {
@@ -2472,6 +2485,13 @@ void LayersPanel::rebuild()
         list_->clear();
         return;
     }
+    const auto greyed = qScopeGuard([this] { // rien ne s'y règle pendant un recadrage (PhotoCraft #17661)
+        filterRow_->setEnabled(!cropPreview_);
+        if (!cropPreview_) return;
+        fill_->setEnabled(false);
+        footer_->setEnabled(false);
+        for (QAbstractButton* lock : locks_) lock->setEnabled(false);
+    });
     settleHidden();
 
     img::Document& doc = session_->doc();
@@ -2536,6 +2556,7 @@ void LayersPanel::rebuild()
                                  .arg(qRound(l.fillOpacity * 100 / 255.0)));
         }
         item->setData(kBackgroundRole, l.background);
+        item->setData(kBlendRole, l.blend == img::BlendMode::Normal || l.blend == img::BlendMode::PassThrough ? QString() : blendGlyph(l.blend));
         item->setData(kIndexRole, img::isIndexLayer(doc, i));
         item->setData(kAdjustmentRole, l.adjustment || l.fill || (l.filterLayer && l.filterLayer->configurable()));
         item->setData(kTextRole, l.text != nullptr);
@@ -2718,6 +2739,35 @@ void LayersPanel::rebuild()
             lock->setEnabled(false);
         }
     }
+}
+
+void LayersPanel::setCropPreview(bool on, const QImage& image, const std::optional<QColor>& background)
+{
+    const bool was = std::exchange(cropPreview_, on);
+    cropRows_->clear();
+    const auto row = [this](const QString& name, const QPixmap& picture) {
+        auto* item = new QListWidgetItem(name, cropRows_);
+        item->setFlags(Qt::ItemIsEnabled);
+        item->setData(kEffectRole, -1);
+        item->setData(kVisibleRole, true);
+        item->setData(kShownRole, true);
+        const int side = thumbnailSide(thumbnailSize_);
+        item->setData(kThumbSideRole, side);
+        item->setData(kThumbHeightRole, side + 8);
+        if (side > 0) item->setData(Qt::DecorationRole, picture.scaled(side, side, Qt::KeepAspectRatio, Qt::SmoothTransformation));
+    };
+    if (on) {
+        const QPixmap picture = QPixmap::fromImage(image);
+        row(tr("Aperçu du recadrage"), picture);
+        if (background) {
+            QPixmap plain(picture.isNull() ? QSize(1, 1) : picture.size());
+            plain.fill(*background);
+            row(tr("Arrière-plan"), plain);
+        }
+    }
+    list_->setVisible(!on);
+    cropRows_->setVisible(on);
+    if (was != on) rebuild(); // les réglages grisés
 }
 
 void LayersPanel::updateThumbnails()

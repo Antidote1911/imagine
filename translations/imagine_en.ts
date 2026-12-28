@@ -10323,6 +10323,14 @@ or drop a file in the window.</translation>
 <context>
     <name>LayersPanel</name>
     <message>
+        <source>Arrière-plan</source>
+        <translation>Background</translation>
+    </message>
+    <message>
+        <source>Aperçu du recadrage</source>
+        <translation>Crop Preview</translation>
+    </message>
+    <message>
         <source>Index</source>
         <translation>Index</translation>
     </message>
@@ -11494,6 +11502,10 @@ Fill: %3%</translation>
 </context>
 <context>
     <name>MainWindow</name>
+    <message>
+        <source>Aperçu du recadrage</source>
+        <translation>Crop Preview</translation>
+    </message>
     <message>
         <source>Enregistrez ce document pour appliquer vos modifications à l&apos;objet dynamique de « %1 ».</source>
         <translation>Save this document to apply your changes to the smart object in “%1”.</translation>

@@ -52,6 +52,7 @@
 #include <QPushButton>
 #include <QRadioButton>
 #include <QRandomGenerator>
+#include <QGuiApplication>
 #include <QScreen>
 #include <QSettings>
 #include <QSignalBlocker>
@@ -1246,6 +1247,9 @@ static std::optional<LastFilter> configureDiffuse(QWidget* parent, Session* sess
     const uint32_t seed = layer ? layer->filter.seed : filterSeed();
     const bool ordinary = !layer && dlg.ordinary();
     if (ordinary) dlg.previewBox()->setChecked(remembered(QStringLiteral("diffusePreview"), 1) != 0); // celle du dernier OK (PhotoCraft #29475)
+    // Elle s'ouvre où on l'a laissée, tant que ce point est encore sur un écran (PhotoCraft #29478)
+    const QString place = QStringLiteral("dialogs/diffusePlace");
+    if (const QVariant at = QSettings().value(place); ordinary && at.isValid() && QGuiApplication::screenAt(at.toPoint() + QPoint(40, 10))) dlg.move(at.toPoint());
     const auto r = runFilter(dlg, session, QObject::tr("Diffusion"), [mode, seed] {
         const auto m = static_cast<img::DiffuseMode>(mode.index());
         return scalable([m, seed](double) {
@@ -1258,6 +1262,7 @@ static std::optional<LastFilter> configureDiffuse(QWidget* parent, Session* sess
                        }});
         }, 1, kFullSizeOnly);
     }, layer, {mode.group});
+    if (ordinary) QSettings().setValue(place, dlg.pos());
     if (r) remember(QStringLiteral("diffuseMode"), mode.index());
     if (r && ordinary) remember(QStringLiteral("diffusePreview"), dlg.previewBox()->isChecked() ? 1 : 0);
     return r;

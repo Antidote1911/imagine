@@ -12,12 +12,15 @@
 // sélection ou l'en retire, Maj + clic sélectionne une plage.
 #pragma once
 
+#include <QColor>
 #include <QHash>
+#include <QImage>
 #include <QPointer>
 #include <QSet>
 #include <QVariant>
 #include <QWidget>
 
+#include <optional>
 #include <vector>
 
 namespace img {
@@ -82,6 +85,10 @@ public:
     void setThumbnails(ThumbnailSize size, bool clip);
     void setPixelStretch(double stretch); // correction du format des pixels de la vue : les vignettes de pixels la suivent
     void editOptions();
+    // Pendant un recadrage (hors mode classique), l'image et l'arrière-plan que le cadre donnera remplacent les calques
+    // (PhotoCraft #17661). `background` : la couleur de sa ligne, s'il y en a une
+    void setCropPreview(bool on, const QImage& image = {}, const std::optional<QColor>& background = {});
+    bool cropPreview() const { return cropPreview_; }
     void collapseEffects(const img::Document& doc); // un fichier s'ouvre avec ses listes d'effets et de filtres fermées
 
     // Filtre de la liste, comme Photoshop : Type (boutons), Nom, Effet, Mode, Attribut, Couleur, Objet dynamique,
@@ -183,6 +190,8 @@ public:
     static constexpr const char* kLayersMime = "application/x-imagine-layers"; // calques glissés hors du panneau
 private:
     QWidget *header_, *footer_, *filterRow_;
+    class QListWidget* cropRows_ = nullptr;
+    bool cropPreview_ = false;
     void stackHeader();
     // Les lignes de l'en-tête, et celles qui en reçoivent la fin dans une colonne étroite (vides sinon)
     class QHBoxLayout *filterLine_ = nullptr, *filterMore_ = nullptr, *blendLine_ = nullptr, *blendMore_ = nullptr, *lockLine_ = nullptr,

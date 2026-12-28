@@ -2174,9 +2174,12 @@ est terminée. Les écarts qui restent sont en section 7.
 - [x] Série 399 : un ancrage glissé avec la Sélection directe se pose sur les repères et la grille (#19821) ; la molette ne change un
       nombre de la barre d'options qu'une fois le champ cliqué (#19747) ; conseil à l'ouverture du contenu d'un objet dynamique
       (#18465). Essai `anchorSnapWheelAndContentsHint`.
-- [ ] Un signe par famille de modes de fusion dans les listes et les rangées de calques (PhotoCraft #18374)
-- [ ] Les réglages d'Affichage › Afficher gardés par document (PhotoCraft #18534)
-- [ ] Rangées « Aperçu du recadrage » du panneau Calques et titre de l'onglet pendant un recadrage (#17661, #17662).
+- [x] Un signe par famille de modes de fusion dans les listes et les rangées de calques (PhotoCraft #18374) : série 400, essai `blendGlyphsShowPerDocumentAndCropRows`.
+- [x] Les réglages d'Affichage › Afficher gardés par document (PhotoCraft #18534) : série 400, essai `blendGlyphsShowPerDocumentAndCropRows`.
+- [x] Pointeur de la Sélection de tranche, flèche et couteau (#26587), boîte Diffusion rouverte où on l'a laissée (#29478). Déjà
+      conforme : #19398 (tous les calques collés sont sélectionnés). Série 401, essai `sliceSelectPointerAndDiffusePlace`.
+- [ ] Sous-menu Groupe d'onglets dans le menu du panneau Calques pendant un recadrage (#17661)
+- [x] Rangées « Aperçu du recadrage » du panneau Calques et titre de l'onglet pendant un recadrage (#17661, #17662) : série 400, essai `blendGlyphsShowPerDocumentAndCropRows`.
 - [x] Retrait des lignes suivantes d'une liste à puces ou numérotée dans un cadre (PhotoCraft #31460), série 378, essai `listHangingIndent`.
 - [x] Alertes du Crayon (#32950), coin de l'image gardé par le format des pixels (#32407), Conversion de point sur une forme verrouillée
       (#33383), méthode d'un nouveau dégradé dynamique (#32926). Série 376, essai `pencilAspectConvertPoint`.

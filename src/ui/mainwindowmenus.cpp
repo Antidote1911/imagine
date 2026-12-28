@@ -331,10 +331,17 @@ void MainWindow::createMenus()
             a->setChecked(*flag);
             connect(a, &QAction::toggled, this, [this, flag](bool on) {
                 *flag = on;
+                keepShow();
                 applyExtras();
             });
             panels.insert(QLatin1String(id), a);
         };
+        newShow_ = QSettings().value(QStringLiteral("view/newShow"), newShow_).toInt() & ShowInherited; // d'un lancement à l'autre
+        viewExtras_.grid = newShow_ & ShowGrid;
+        gridOverExtras_ = newShow_ & ShowGridOverExtras;
+        viewExtras_.smartGuides = newShow_ & ShowSmartGuides;
+        canvasGuides_ = newShow_ & ShowCanvasGuides;
+        artboardGuides_ = newShow_ & ShowArtboardGuides;
         toggle("view.extras", &extrasOn_);
         // Extras décoché cache la grille ; affichée ensuite, elle se voit sans les extras (PhotoCraft #18532, #28098)
         const auto editing = [this] {
@@ -350,9 +357,14 @@ void MainWindow::createMenus()
         connect(panels[QStringLiteral("view.extras")], &QAction::toggled, this, [this, editing](bool on) {
             if (editing()) return;
             bool redraw = std::exchange(gridOverExtras_, false);
+            keepShow();
             for (CanvasWidget* c : findChildren<CanvasWidget*>()) { // les contours des sélections faites entre-temps aussi (#21684)
                 redraw = redraw || c->session()->property("selectionOverExtras").toBool();
                 c->session()->setProperty("selectionOverExtras", false);
+                if (const QVariant kept = c->session()->property("showFlags"); kept.isValid() && c->session() != shownSession_) {
+                    redraw = redraw || kept.toInt() & ShowGridOverExtras;
+                    c->session()->setProperty("showFlags", kept.toInt() & ~ShowGridOverExtras);
+                }
             }
             if (redraw && !on) applyExtras();
         });
@@ -360,6 +372,7 @@ void MainWindow::createMenus()
         toggle("view.show.grid", &viewExtras_.grid);
         connect(panels[QStringLiteral("view.show.grid")], &QAction::toggled, this, [this](bool on) {
             gridOverExtras_ = on && !extrasOn_;
+            keepShow();
             if (gridOverExtras_) applyExtras();
         });
         // Repères commande ses deux sortes (PhotoCraft) : les deux, aucune, la zone de travail, les deux… ; dans un document
@@ -403,7 +416,7 @@ void MainWindow::createMenus()
         a->setCheckable(true);
         connect(a, &QAction::toggled, this, [this](bool on) { // décoché au départ (PhotoCraft)
             showSlices_ = on;
-            for (CanvasWidget* c : findChildren<CanvasWidget*>()) c->setShowSlices(on);
+            applyExtras();
         });
         panels.insert(QStringLiteral("view.show.slices"), a);
     }
@@ -445,7 +458,7 @@ void MainWindow::createMenus()
         a->setChecked(true);
         connect(a, &QAction::toggled, this, [this](bool on) {
             showTargetPath_ = on;
-            for (CanvasWidget* c : findChildren<CanvasWidget*>()) c->setShowTargetPath(on);
+            applyExtras();
         });
         panels.insert(QStringLiteral("view.show.targetPath"), a);
     }

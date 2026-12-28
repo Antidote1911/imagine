@@ -559,8 +559,8 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
     canvas->setShowNotes(showNotes_ && extrasOn_);
     canvas->setPatternPreview(patternPreview_);
     canvas->setPixelArtPreview(pixelArtPreview_);
-    canvas->setShowSlices(showSlices_ && extrasOn_);
-    ViewExtras extras = shownExtras();
+    canvas->setShowSlices(showOf(session) & ShowSlices && extrasOn_);
+    ViewExtras extras = shownExtras(session);
     extras.selectionEdges = selectionEdgesShown(session);
     canvas->setExtras(extras);
     connect(canvas, &CanvasWidget::rulerPreferencesRequested, this,
@@ -717,7 +717,8 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
     connect(canvas->session(), &Session::slicesChanged, canvas, [this, canvas] {
         if (canvas == currentCanvas()) updateActions();
     });
-    canvas->setShowTargetPath(showTargetPath_);
+    canvas->setShowTargetPath(showOf(canvas->session()) & ShowTargetPath && extrasOn_);
+    connect(canvas, &CanvasWidget::cropMoved, this, &MainWindow::syncCropPreview);
     connect(canvas, &CanvasWidget::deleteNoteRequested, this, &MainWindow::askDeleteNote);
     connect(canvas, &CanvasWidget::cloneSourceChanged, this, [this] { cloneSourcePanel_->refresh(); });
     connect(canvas, &CanvasWidget::noteCreated, this, [this] {
@@ -898,6 +899,7 @@ void MainWindow::currentChanged()
         lastCanvas_->keepInEdges();
     diagnostics::record("document.activated", s, &tools_);
     if (s && s->hasPendingPlaces()) QTimer::singleShot(0, this, &MainWindow::placeNextFile);
+    loadShow(s);
     layersPanel_->setSession(s);
     if (lastCanvas_) layersPanel_->setPixelStretch(lastCanvas_->viewStretch());
     channelsPanel_->setSession(s);
@@ -1749,7 +1751,12 @@ void MainWindow::updateTabTitle(CanvasWidget* canvas)
     // « RVB/8 » ; « RVB/8* » : le profil du document n'est pas l'espace de travail
     if (color.format.mode == img::ColorMode::Multichannel && target.isEmpty() && !s->doc().channels.empty()) target = QString::fromStdString(s->doc().channels.front().name);
     const bool mask = s->editingMask();
-    target = target.isEmpty() ? colorui::modeAndDepth(color) : QStringLiteral("%1/%2").arg(target).arg(bits) + dots;
+    // Un recadrage en cours montre son aperçu, en 8 bits quelle que soit la profondeur (PhotoCraft #17662)
+    const bool crop = canvas->cropPending() && !tools_.crop.classic && target.isEmpty() && !mask && !s->editingFilterMask() && s->alphaTarget() < 0
+                      && s->allColorsTargeted() && (color.format.mode == img::ColorMode::Rgb || color.format.mode == img::ColorMode::Lab);
+    img::DocumentColor shown = color;
+    if (crop) shown.format.sample = img::SampleType::U8;
+    target = target.isEmpty() ? colorui::modeAndDepth(shown) : QStringLiteral("%1/%2").arg(target).arg(bits) + dots;
     if (!mask && color.format.mode == img::ColorMode::Rgb && color.format.sample != img::SampleType::F32 && img::differsFromWorking(color)) target += QLatin1Char('*');
     // Couleurs d'épreuve : son nom suit le mode et la profondeur de l'image entière (PhotoCraft)
     if (canvas->proofColors() && !mask && !s->editingFilterMask() && s->alphaTarget() < 0 && s->allColorsTargeted()) target += QLatin1Char('/') + proofName(canvas->viewColor());
@@ -1764,9 +1771,25 @@ void MainWindow::updateTabTitle(CanvasWidget* canvas)
         area_->setTitle(canvas, tr("%1 @ %2 % (%3/%4)%5").arg(viewTitle(canvas), zoom, QString::fromStdString(s->doc().channels[static_cast<size_t>(k)].name),
                                                              QString::number(bits) + (s->allInks() ? QStringLiteral("…") : QString()), modified));
     else
-        area_->setTitle(canvas, several || unnamed ? tr("%1 @ %2 % (%3)%4").arg(viewTitle(canvas), zoom, target, modified)
-                                        : tr("%1 @ %2 % (%3, %4)%5").arg(viewTitle(canvas), zoom, layer ? QString::fromStdString(layer->name) : QString(), target, modified));
+        area_->setTitle(canvas, !crop && (several || unnamed) ? tr("%1 @ %2 % (%3)%4").arg(viewTitle(canvas), zoom, target, modified)
+                                        : tr("%1 @ %2 % (%3, %4)%5").arg(viewTitle(canvas), zoom, crop ? tr("Aperçu du recadrage") : layer ? QString::fromStdString(layer->name) : QString(), target, modified));
     if (canvas == currentCanvas()) updateWindowTitle();
+}
+
+void MainWindow::syncCropPreview()
+{
+    CanvasWidget* c = currentCanvas();
+    const bool on = c && c->cropPending() && !tools_.crop.classic;
+    const Session* s = on ? c->session() : nullptr;
+    bool background = false;
+    if (on && c->cropDeletes())
+        for (const img::Layer& l : s->doc().layers()) background |= l.background;
+    // 0 : les calques ; 1 : l'aperçu ; 2 : l'aperçu et l'arrière-plan
+    const int state = !on ? 0 : background ? 2 : 1;
+    if (std::exchange(cropPreviewState_, state) == state && layersPanel_->cropPreview() == on) return;
+    if (on) layersPanel_->setCropPreview(true, c->session()->thumbnail(96), background ? std::optional(tools_.background) : std::nullopt);
+    else layersPanel_->setCropPreview(false);
+    if (c) updateTabTitle(c);
 }
 
 void MainWindow::setStatusInfo(StatusInfo info)

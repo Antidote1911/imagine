@@ -468,7 +468,19 @@ private:
     static inline int focusAreaOutput_ = 0; // dernière « Sortie vers » (Photoshop la garde)
     void divideSelectedSlice();
     void editSliceOptions(); // Options de tranche de la tranche choisie
-    ViewExtras shownExtras() const;
+    // Affichage › Afficher, retenu pour chaque document (PhotoCraft #18534). Un nouveau document prend la dernière valeur de la
+    // grille et des repères ; les contours, le tracé cible et les tranches y reviennent à leur valeur de départ
+    enum ShowFlag { ShowGrid = 1, ShowGridOverExtras = 2, ShowSmartGuides = 4, ShowCanvasGuides = 8, ShowArtboardGuides = 16, ShowLayerEdges = 32,
+                    ShowSelectionEdges = 64, ShowSlices = 128, ShowTargetPath = 256, ShowInherited = 31 };
+    int liveShow() const; // celui du document courant, dans les cases du menu
+    int showOf(const Session* s) const;
+    void loadShow(Session* s); // passe au document courant
+    void keepShow();           // une case vient de changer : les prochains documents la suivent
+    QPointer<Session> shownSession_;
+    int newShow_ = ShowSmartGuides | ShowCanvasGuides | ShowArtboardGuides;
+    void syncCropPreview(); // panneau Calques et onglet pendant un recadrage
+    int cropPreviewState_ = 0;
+    ViewExtras shownExtras(const Session* s) const;
     bool selectionEdgesShown(const Session* s) const;
     void applyExtras();
     QList<QAction*> showItems() const; // cases d'Affichage › Afficher

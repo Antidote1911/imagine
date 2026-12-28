@@ -384,17 +384,63 @@ void MainWindow::updateShowAllNone()
 }
 
 // Extras (Ctrl+H) cache les repères, la grille, les tranches, les annotations, le comptage et le tracé cible
-ViewExtras MainWindow::shownExtras() const
+int MainWindow::liveShow() const
 {
+    const std::pair<bool, int> all[] = {{viewExtras_.grid, ShowGrid}, {gridOverExtras_, ShowGridOverExtras}, {viewExtras_.smartGuides, ShowSmartGuides},
+                                        {canvasGuides_, ShowCanvasGuides}, {artboardGuides_, ShowArtboardGuides}, {viewExtras_.layerEdges, ShowLayerEdges},
+                                        {viewExtras_.selectionEdges, ShowSelectionEdges}, {showSlices_, ShowSlices}, {showTargetPath_, ShowTargetPath}};
+    int flags = 0;
+    for (const auto& [on, bit] : all) flags |= on ? bit : 0;
+    return flags;
+}
+
+int MainWindow::showOf(const Session* s) const
+{
+    if (s && s == shownSession_) return liveShow();
+    const QVariant kept = s ? s->property("showFlags") : QVariant();
+    return kept.isValid() ? kept.toInt() : (newShow_ & ShowInherited) | ShowSelectionEdges | ShowTargetPath;
+}
+
+void MainWindow::loadShow(Session* s)
+{
+    if (s && s == shownSession_) return;
+    if (shownSession_) shownSession_->setProperty("showFlags", liveShow());
+    const int flags = showOf(s);
+    shownSession_ = s;
+    gridOverExtras_ = flags & ShowGridOverExtras;
+    const std::tuple<const char*, bool*, int> all[] = {
+        {"view.show.grid", &viewExtras_.grid, ShowGrid}, {"view.show.smartGuides", &viewExtras_.smartGuides, ShowSmartGuides},
+        {"view.show.canvasGuides", &canvasGuides_, ShowCanvasGuides}, {"view.show.artboardGuides", &artboardGuides_, ShowArtboardGuides},
+        {"view.show.layerEdges", &viewExtras_.layerEdges, ShowLayerEdges}, {"view.show.selectionEdges", &viewExtras_.selectionEdges, ShowSelectionEdges},
+        {"view.show.slices", &showSlices_, ShowSlices}, {"view.show.targetPath", &showTargetPath_, ShowTargetPath}};
+    for (const auto& [id, flag, bit] : all) {
+        *flag = flags & bit;
+        if (QAction* a = commands_.value(QLatin1String(id))) {
+            const QSignalBlocker quiet(a); // les vues ont déjà ce réglage
+            a->setChecked(*flag);
+        }
+    }
+}
+
+void MainWindow::keepShow()
+{
+    newShow_ = liveShow() & ShowInherited;
+    QSettings().setValue(QStringLiteral("view/newShow"), newShow_);
+}
+
+ViewExtras MainWindow::shownExtras(const Session* s) const
+{
+    const int flags = showOf(s);
     ViewExtras e = viewExtras_;
     e.prefs = prefs_;
-    e.guides = (canvasGuides_ || artboardGuides_) && extrasOn_;
-    e.canvasGuides = canvasGuides_;
-    e.artboardGuides = artboardGuides_;
-    e.grid = viewExtras_.grid && (extrasOn_ || gridOverExtras_);
+    e.guides = flags & (ShowCanvasGuides | ShowArtboardGuides) && extrasOn_;
+    e.canvasGuides = flags & ShowCanvasGuides;
+    e.artboardGuides = flags & ShowArtboardGuides;
+    e.grid = flags & ShowGrid && (extrasOn_ || flags & ShowGridOverExtras);
+    e.smartGuides = flags & ShowSmartGuides;
     e.pixelGrid = viewExtras_.pixelGrid && extrasOn_;
-    e.selectionEdges = viewExtras_.selectionEdges && extrasOn_;
-    e.layerEdges = viewExtras_.layerEdges && extrasOn_;
+    e.selectionEdges = flags & ShowSelectionEdges && extrasOn_;
+    e.layerEdges = flags & ShowLayerEdges && extrasOn_;
     e.artboardNames = viewExtras_.artboardNames && extrasOn_;
     return e;
 }
@@ -403,7 +449,7 @@ ViewExtras MainWindow::shownExtras() const
 // décoché (PhotoCraft #5597, #21684)
 bool MainWindow::selectionEdgesShown(const Session* s) const
 {
-    return viewExtras_.selectionEdges && (extrasOn_ || s->property("selectionOverExtras").toBool());
+    return showOf(s) & ShowSelectionEdges && (extrasOn_ || s->property("selectionOverExtras").toBool());
 }
 
 void MainWindow::applyExtras()
@@ -413,16 +459,17 @@ void MainWindow::applyExtras()
         propertiesPanel_->setRulerUnit(prefs_.rulerUnit);
         propertiesPanel_->interpolation = prefs_.interpolation();
     }
-    ViewExtras e = shownExtras();
     for (CanvasWidget* c : findChildren<CanvasWidget*>()) {
+        ViewExtras e = shownExtras(c->session());
+        const int flags = showOf(c->session());
         // Limites des carreaux : un choix par document (PhotoCraft), retenu par sa session
         e.tileBounds = extrasOn_ && !c->session()->property("tileBoundsHidden").toBool();
         e.selectionEdges = selectionEdgesShown(c->session());
         c->setExtras(e);
-        c->setShowSlices(showSlices_ && extrasOn_);
+        c->setShowSlices(flags & ShowSlices && extrasOn_);
         c->setShowNotes(showNotes_ && extrasOn_);
         c->setShowCounts(showCounts_ && extrasOn_);
-        c->setShowTargetPath(showTargetPath_ && extrasOn_);
+        c->setShowTargetPath(flags & ShowTargetPath && extrasOn_);
     }
     rulerChanged(); // ses longueurs suivent l'unité des règles
     updateInfo();

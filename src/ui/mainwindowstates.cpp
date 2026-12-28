@@ -217,6 +217,7 @@ void MainWindow::updateActions()
         greyLayerMenu();
         holdForRemove();
     });
+    syncCropPreview();
     syncColorPair();
     rulerChanged();
     updateInfo();

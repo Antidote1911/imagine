@@ -1,4 +1,5 @@
 #include "blendcombo.h"
+#include "icons.h"
 #include "core/paintnetblend.h"
 
 #include <QComboBox>
@@ -7,10 +8,33 @@
 
 #include <algorithm>
 
+QString blendGlyph(img::BlendMode mode)
+{
+    using BM = img::BlendMode;
+    switch (mode) {
+    case BM::Darken: case BM::Multiply: case BM::ColorBurn: case BM::LinearBurn: case BM::DarkerColor: return QStringLiteral("blend-darken");
+    case BM::Lighten: case BM::Screen: case BM::ColorDodge: case BM::Add: case BM::LighterColor: return QStringLiteral("blend-lighten");
+    case BM::Overlay: case BM::SoftLight: case BM::HardLight: case BM::VividLight: case BM::LinearLight: case BM::PinLight: case BM::HardMix:
+        return QStringLiteral("blend-contrast");
+    case BM::Difference: case BM::Exclusion: case BM::Subtract: case BM::Divide: return QStringLiteral("blend-inversion");
+    case BM::Hue: case BM::Saturation: case BM::Color: case BM::Luminosity: return QStringLiteral("blend-component");
+    default: break;
+    }
+    // Les modes de Paint.NET : la famille dont ils ont l'effet
+    switch (mode) {
+    case BM::PaintNetColorBurn: return QStringLiteral("blend-darken");
+    case BM::PaintNetColorDodge: case BM::Reflect: case BM::Glow: return QStringLiteral("blend-lighten");
+    case BM::Negation: case BM::Xor: return QStringLiteral("blend-inversion");
+    default: break;
+    }
+    return QStringLiteral("blend-normal");
+}
+
 void fillBlendModes(QComboBox* combo, bool behind, bool clear)
 {
     using BM = img::BlendMode;
-    const auto mode = [combo](const char* name, BM m) { combo->addItem(QCoreApplication::translate("BlendModes", name), static_cast<int>(m)); };
+    combo->setIconSize({12, 12});
+    const auto mode = [combo](const char* name, BM m) { combo->addItem(icons::get(blendGlyph(m)), QCoreApplication::translate("BlendModes", name), static_cast<int>(m)); };
     // Ordre et groupes du menu de Photoshop
     mode(QT_TRANSLATE_NOOP("BlendModes", "Normal"), BM::Normal);
     mode(QT_TRANSLATE_NOOP("BlendModes", "Fondu"), BM::Dissolve);
@@ -51,7 +75,7 @@ void fillBlendModes(QComboBox* combo, bool behind, bool clear)
 void setPassThroughOffered(QComboBox* combo, bool offered)
 {
     const int at = combo->findData(static_cast<int>(img::BlendMode::PassThrough));
-    if (offered && at < 0) combo->insertItem(0, QCoreApplication::translate("BlendModes", "Passe-transmission"), static_cast<int>(img::BlendMode::PassThrough));
+    if (offered && at < 0) combo->insertItem(0, icons::get(blendGlyph(img::BlendMode::PassThrough)), QCoreApplication::translate("BlendModes", "Passe-transmission"), static_cast<int>(img::BlendMode::PassThrough));
     else if (!offered && at >= 0) combo->removeItem(at);
 }
 
@@ -115,6 +139,6 @@ void selectBlendMode(QComboBox* combo, img::BlendMode mode)
         combo->removeItem(last);
     }
     if (img::isPaintNetBlend(mode) && combo->findData(static_cast<int>(mode)) < 0)
-        combo->addItem(QString::fromStdString(img::paintNetBlendName(mode)), static_cast<int>(mode));
+        combo->addItem(icons::get(blendGlyph(mode)), QString::fromStdString(img::paintNetBlendName(mode)), static_cast<int>(mode));
     combo->setCurrentIndex(combo->findData(static_cast<int>(mode)));
 }
