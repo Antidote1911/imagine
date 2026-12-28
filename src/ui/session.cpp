@@ -10107,6 +10107,7 @@ bool Session::addMask(MaskKind kind)
     case MaskKind::FromTransparency:
         unlockBackground(*doc_.activeLayer());
         doc_.activeLayer()->mask = img::maskFromTransparency(*doc_.activeLayer());
+        img::fillBehind(*doc_.activeLayer(), doc_.bounds(), {255, 255, 255, 255}); // sous le masque, tout est opaque (PhotoCraft #30516)
         break;
     }
     editingMask_ = true; // le nouveau masque devient la cible

@@ -470,7 +470,14 @@ void MainWindow::updateActions()
                                "layer.matting.colorDecontaminate"})
             commands_[QLatin1String(id)]->setEnabled(s && s->canMatte());
         commands_[QStringLiteral("image.trap")]->setEnabled(s && s->canTrap());
-        commands_[QStringLiteral("layer.renameLayer")]->setEnabled(s && s->doc().activeLayer());
+        {
+            // Ni en Couleurs indexées ou en Bitmap, ni l'arrière-plan seul (PhotoCraft #30552)
+            const img::Layer* named = s ? s->doc().activeLayer() : nullptr;
+            const auto mode = s ? s->doc().color.format.mode : img::ColorMode::Rgb;
+            commands_[QStringLiteral("layer.renameLayer")]->setEnabled(named && mode != img::ColorMode::Indexed && mode != img::ColorMode::Bitmap &&
+                                                                       !(named->background && s->doc().selectedLayers().size() <= 1));
+        }
+        commands_[QStringLiteral("view.snap")]->setEnabled(s); // PhotoCraft #32394
         // Atténuer : le nom de la dernière opération, comme dans Photoshop (« Atténuer Flou gaussien… »)
         const std::optional<QString> fade = s ? s->fadeable() : std::nullopt;
         commands_[QStringLiteral("edit.fade")]->setEnabled(fade.has_value());

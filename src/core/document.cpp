@@ -1536,9 +1536,26 @@ bool Document::mergeVisible()
     if (leaves.size() < 2) return false;
     const int lowest = leaves.front();
     const Layer& base = layers_[static_cast<size_t>(lowest)];
+    // Sans arrière-plan, le résultat prend le nom et la place du calque actif affiché (d'un groupe, la place du groupe) ; du plus
+    // haut si rien n'est actif ou s'il fait partie de plusieurs choisis ; sinon du plus bas (PhotoCraft #30582)
+    int place = lowest;
+    std::string name = base.name;
+    if (!base.background) {
+        const std::vector<int> chosen = selectedLayers();
+        int top = layerCount() - 1;
+        while (top > lowest && (parentOf(top) >= 0 || !shown(top))) --top;
+        if (!hasActive() || (chosen.size() > 1 && std::ranges::count(chosen, top))) {
+            place = top;
+            name = layers_[static_cast<size_t>(top)].name;
+        } else if (chosen.size() <= 1 && shown(active())) {
+            place = active();
+            name = layers_[static_cast<size_t>(place)].name;
+            while (parentOf(place) >= 0) place = parentOf(place);
+        }
+    }
     // L'image des calques visibles, dans les limites du document (ce qui dépasse est perdu, comme pour Aplatir)
     Layer merged;
-    merged.name = base.name;
+    merged.name = name;
     merged.locks = base.locks;
     merged.color = base.color;
     merged.background = base.background;
@@ -1549,7 +1566,7 @@ bool Document::mergeVisible()
     std::vector<Layer> out;
     int active = 0;
     for (int i = 0; i < layerCount(); ++i) {
-        if (i == lowest) {
+        if (i == place) {
             active = static_cast<int>(out.size());
             merged.depth = 0;
             out.push_back(merged);

@@ -426,10 +426,10 @@ Rgb replaceColor(const Adjustment& a, Rgb c)
 
 Rgb shiftColor(const Rgb& c, float k, float hue, float saturation, float lightness)
 {
-    const auto [h, s, l] = toHsl(c);
-    const float S = saturation >= 0 ? s + (1 - s) * saturation / 100 : s * (1 + saturation / 100);
-    const float L = lightness >= 0 ? l + (1 - l) * lightness / 100 : l * (1 + lightness / 100);
-    const Rgb o = fromHsl(wrap(h + hue / 360, 1.f), clamp01(S), clamp01(L));
+    // Le même calcul que Teinte/Saturation : la luminosité sur les couches, puis la teinte et la saturation (PhotoCraft #26043)
+    const float light = lightness / 100, by = saturation / 100;
+    const auto [h, s, l] = toHsl(each(c, [light](float v) { return v = clamp01(v), light > 0 ? v + (1 - v) * light : v * (1 + light); }));
+    const Rgb o = fromHsl(wrap(h + hue / 360, 1.f), clamp01(by > 0 ? s / std::max(1 - by, 1.f / 512) : s * (1 + by)), l);
     return {c[0] + (o[0] - c[0]) * k, c[1] + (o[1] - c[1]) * k, c[2] + (o[2] - c[2]) * k};
 }
 

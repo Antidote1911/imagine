@@ -34205,14 +34205,47 @@ static void testMergeVisible()
     folder.addGroup("Groupe");
     for (int i = 0; i < folder.layerCount(); ++i) folder.layer(i).visible = folder.layer(i).group;
     CHECK(!folder.mergedVisible());
-    // Sans arrière-plan : le résultat garde la transparence et le nom du plus bas des calques visibles
+    // Sans arrière-plan : le résultat garde la transparence
     img::Document t(4, 4);
     t.addLayer("Bas");
     t.layer(0).pixels.fillRect({0, 0, 1, 1}, {10, 20, 30, 255});
     t.addLayer("Haut");
     t.layer(1).pixels.fillRect({3, 3, 1, 1}, {200, 0, 0, 255});
-    CHECK(t.mergeVisible() && t.layerCount() == 1 && t.layer(0).name == "Bas" && !t.layer(0).background);
+    CHECK(t.mergeVisible() && t.layerCount() == 1 && t.layer(0).name == "Haut" && !t.layer(0).background); // le calque actif (PhotoCraft #30582)
     CHECK(t.layer(0).pixelAt(2, 2).a == 0 && t.layer(0).pixelAt(3, 3).r == 200);
+    // La place aussi : celle du calque actif parmi les masqués ; masqué lui-même, le plus bas
+    for (const int active : {0, 2, 1}) {
+        img::Document m(4, 4);
+        for (const char* n : {"A", "Masqué", "B"}) m.addLayer(n);
+        m.layer(1).visible = false;
+        m.setActive(active);
+        CHECK(m.mergeVisible() && m.layerCount() == 2);
+        CHECK(m.layer(active == 2 ? 1 : 0).name == (active == 2 ? "B" : "A"));
+    }
+}
+
+// Pipettes noire et blanche de Courbes : chacune ne déplace que son extrémité (PhotoCraft #14377)
+static void testCurveEndpoints()
+{
+    using P = img::PointPicker;
+    const auto grey = [](float v) { return std::array<float, 3>{v / 255, v / 255, v / 255}; };
+    img::Adjustment a{.kind = img::Adjustment::Kind::Curves};
+    img::curvesEyedropper(a, P::Black, grey(32));
+    img::curvesEyedropper(a, P::White, grey(208));
+    const auto& c = a.curveChannels[0];
+    CHECK(c.size() == 2 && std::abs(c[0].first - 32 / 255.f) < 1e-5f && c[0].second == 0 && std::abs(c[1].first - 208 / 255.f) < 1e-5f && c[1].second == 1);
+    a.curveChannels[0] = {{0.f, 0.f}, {0.5f, 0.7f}, {1.f, 1.f}};
+    img::curvesEyedropper(a, P::Black, {0.2f, 0.2f, 0.2f});
+    CHECK(std::abs(c[1].first - 0.6f) < 1e-5f && c[1].second == 0.7f && c[2].first == 1);
+    // Au-delà de l'autre extrémité, la courbe garde l'ordre de ses points
+    img::curvesEyedropper(a, P::White, {0.1f, 0.1f, 0.1f});
+    CHECK(std::is_sorted(c.begin(), c.end()) && std::abs(c.back().first - 0.1f) < 1e-5f);
+    // Remplacement de couleur : un gris reste gris, une couleur assombrie garde ses rapports (PhotoCraft #26043)
+    const auto gray = img::shiftColor({.5f, .5f, .5f}, 1, 0, 50, 0), dark = img::shiftColor({1, .8f, .8f}, 1, 0, 0, -50);
+    CHECK(std::abs(gray[0] - .5f) < 1e-5f && std::abs(gray[1] - .5f) < 1e-5f);
+    CHECK(std::abs(dark[0] - .5f) < 1e-5f && std::abs(dark[1] - .4f) < 1e-5f);
+    const auto full = img::shiftColor({60 / 255.f, 20 / 255.f, 20 / 255.f}, 1, 90, 50, 30);
+    CHECK(std::abs(full[0] * 255 - 104) <= 1 && std::abs(full[1] * 255 - 132) <= 1 && std::abs(full[2] * 255 - 76) <= 1);
 }
 
 // Fusionner, aplatir, pixelliser sans passer par 8 bits
@@ -55918,6 +55951,7 @@ static void testFrequencySeparation()
     X(testPathsToIllustrator) \
     X(testStackStats) \
     X(testMergeVisible) \
+    X(testCurveEndpoints) \
     X(testExactMerge) \
     X(testPencilFiles) \
     X(testCurveFiles) \

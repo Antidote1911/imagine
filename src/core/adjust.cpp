@@ -443,14 +443,9 @@ uint8_t toByte(float v)
 // Le déplacement de Remplacement de couleur (teinte ±180, saturation et luminosité ±100), dosé par k
 void replaceShift(float c[3], float k, float hueShift, float saturation, float lightness)
 {
-    float h, sat, l;
-    rgbToHsl(c, h, sat, l);
-    const float S = saturation >= 0 ? sat + (1 - sat) * saturation / 100 : sat * (1 + saturation / 100);
-    const float L = lightness >= 0 ? l + (1 - l) * lightness / 100 : l * (1 + lightness / 100);
-    float hue = std::fmod(h + hueShift / 360, 1.0f);
-    if (hue < 0) hue += 1;
-    float o[3];
-    hslToRgb(hue, std::clamp(S, 0.0f, 1.0f), std::clamp(L, 0.0f, 1.0f), o);
+    // Le même calcul que Teinte/Saturation : un gris reste gris (PhotoCraft #26043)
+    float o[3] = {std::clamp(c[0], 0.0f, 1.0f), std::clamp(c[1], 0.0f, 1.0f), std::clamp(c[2], 0.0f, 1.0f)};
+    hueSaturation(o, hueShift, saturation / 100, 0, 0, lightness / 100, false);
     for (int i = 0; i < 3; ++i) c[i] = std::clamp(c[i] + (o[i] - c[i]) * k, 0.0f, 1.0f);
 }
 
@@ -1055,13 +1050,16 @@ void moveCurveEndpoint(CurvePoints& points, float sample, bool black)
     sample = std::clamp(sample, 0.0f, 1.0f);
     points = orIdentity(points);
     std::sort(points.begin(), points.end());
-    if (black) {
-        for (auto& p : points) p.first = sample + p.first * (1 - sample);
-        points.front() = {sample, 0.0f};
-    } else {
-        for (auto& p : points) p.first *= sample;
-        points.back() = {sample, 1.0f};
+    // L'autre extrémité reste où elle est : noir puis blanc donne les deux références (PhotoCraft #14377). Un prélèvement au-delà
+    // d'elle replierait la courbe : tous les points vont alors vers lui, comme avec des extrémités à 0 et 255
+    const float first = points.front().first, last = points.back().first;
+    for (const auto& [other, old] : {black ? std::pair{last, first} : std::pair{first, last}, black ? std::pair{1.0f, 0.0f} : std::pair{0.0f, 1.0f}}) {
+        const float ratio = (sample - other) / (old - other);
+        if (!std::isfinite(ratio) || ratio <= 0) continue;
+        for (auto& p : points) p.first = other + (p.first - other) * ratio;
+        break;
     }
+    (black ? points.front() : points.back()) = {sample, black ? 0.0f : 1.0f};
 }
 
 void anchorCurve(CurvePoints& points, float input, float output)
@@ -1358,13 +1356,14 @@ std::array<float, 3> replaceColorShift(const std::array<float, 3>& from, const s
         if (d < 0) d += 1;
         hue = (d - 0.5f) * 360;
     }
-    // Saturation : l'inverse du déplacement, vers le haut il mène vers 1, vers le bas vers 0. Luminosité : la simple différence
-    // des luminosités TSL (PhotoCraft #26051)
-    const auto amount = [](float a, float b) {
-        if (b >= a) return a >= 1 ? 0.0f : (b - a) / (1 - a) * 100;
-        return a <= 0 ? 0.0f : (b / a - 1) * 100;
-    };
-    return {std::clamp(hue, -180.0f, 180.0f), std::clamp(amount(fs, ts), -100.0f, 100.0f), std::clamp((tl - fl) * 100, -100.0f, 100.0f)};
+    // Luminosité : la simple différence des luminosités TSL (PhotoCraft #26051). Saturation : l'inverse du déplacement, mesuré sur la
+    // couleur déjà éclaircie ou assombrie (PhotoCraft #26043)
+    const float light = std::clamp(tl - fl, -1.0f, 1.0f);
+    float lit[3];
+    for (int i = 0; i < 3; ++i) lit[i] = light > 0 ? from[static_cast<size_t>(i)] + (1 - from[static_cast<size_t>(i)]) * light : from[static_cast<size_t>(i)] * (1 + light);
+    rgbToHsl(lit, fh, fs, fl);
+    const float amount = fs <= 0 ? 0.0f : ts > fs ? 1 - fs / ts : ts / fs - 1;
+    return {std::clamp(hue, -180.0f, 180.0f), std::clamp(amount * 100, -100.0f, 100.0f), light * 100};
 }
 
 namespace {

@@ -718,8 +718,8 @@ void MainWindow::selectAndMask(bool needsSelection, std::optional<bool> targetMa
     // Il faut un calque actif ; le menu demande aussi une sélection ou un masque de fusion
     if (!s || !s->doc().activeLayer() || (needsSelection && !s->canSelectAndMask())) return;
     Session::RefineEdgeOptions o;
-    // Un masque de fusion ciblé est ce qui est amélioré
-    if (!runSelectMask(this, s, targetMask.value_or(s->editingMask()), &o)
+    // La sélection est ce qui est amélioré ; un masque de fusion ciblé, sans elle seulement (PhotoCraft #31862)
+    if (!runSelectMask(this, s, targetMask.value_or(s->editingMask() && !s->doc().hasSelection()), &o)
         || !refineSelection([&](std::optional<img::Document>* doc) { return s->selectAndMask(o, doc); })) {
         actionsPanel_->dropCommand();
         return;

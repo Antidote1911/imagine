@@ -2286,6 +2286,9 @@ est terminée. Les écarts qui restent sont en section 7.
       (#21010), couleur par le Pot de peinture (#12534). Dureté vide (#17600), mode du Dégradé (#17543). Série 406, essais de
       `test_406_peinture.cpp`.
 - [x] Contour d'effet : le bord lissé d'une courbe n'est plus placé d'après sa direction, règle annulée par PhotoCraft (#26184)
+- [x] Pipettes noire et blanche de Courbes, Remplacement de couleur, nom et place de Fusionner les calques visibles, Renommer grisé, Magnétisme sans
+      document, calque opaque sous un masque d'après la transparence, Sélectionner et masquer part de la sélection (PhotoCraft #14377, #26043,
+      #30582, #30552, #32394, #30516, #31862)
 - [x] Pointeur de la Sélection de tranche, flèche et couteau (#26587), boîte Diffusion rouverte où on l'a laissée (#29478). Déjà
       conforme : #19398 (tous les calques collés sont sélectionnés). Série 401, essai `sliceSelectPointerAndDiffusePlace`.
 - [x] Menu du panneau Calques réduit au sous-menu Groupe d'onglets pendant un recadrage (#17661) ; barre des tâches sous la boîte de
