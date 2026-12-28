@@ -431,6 +431,10 @@ void CanvasWidget::paintPerspective(QPainter& p, const QTransform& view)
         p.resetTransform();
         p.setOpacity(1);
     }
+    // Grille et repères par-dessus l'aperçu, sous la boîte (PhotoCraft #5086, #7781)
+    paintGrid(p, rect());
+    paintTileBounds(p);
+    paintGuides(p);
     p.setRenderHint(QPainter::Antialiasing, true);
     // Plans : contour et grille (tiers), en bleu ; le plan choisi plus marqué ; coins en carrés
     for (int i = 0; i < static_cast<int>(w.planes.size()); ++i) {

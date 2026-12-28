@@ -61,6 +61,8 @@ void MainWindow::greyLayerMenu()
 {
     const CanvasWidget* c = currentCanvas();
     const bool transforming = c && c->isTransforming() && !c->isPuppetWarping() && !c->isPerspectiveWarping(), typing = c && c->isEditingText();
+    // Enregistrer pour le web lit le document sans la transformation en cours (PhotoCraft #6737)
+    if (c && c->isTransforming()) commands_[QStringLiteral("file.export.saveForWebLegacy")]->setEnabled(false);
     if (transforming)
         for (const MenuEntry& e : menusForRun()) {
             const std::string_view path(e.hidden() ? e.pathEn + 1 : e.pathEn);

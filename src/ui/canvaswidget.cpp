@@ -185,6 +185,37 @@ QBrush antsBrush()
     return QBrush(im);
 }
 
+// À une échelle d'affichage comme 125 % ou 150 %, un point n'est pas un nombre entier de pixels : un bord du contour aurait 2 pixels
+// et le suivant 1. Les pointillés se tracent donc en pixels de l'appareil, tous de la même épaisseur, avec des tirets de
+// quatre fois l'épaisseur (PhotoCraft #7489). Vue tournée : comme avant, en points
+struct AntsScale {
+    QTransform to; // des points de la vue à ceux où l'on trace
+    int line = 1;
+    double unit = 1;
+    explicit AntsScale(QPainter& p)
+    {
+        const QTransform device = p.deviceTransform();
+        if (device.type() > QTransform::TxScale || device.m11() <= 1 || device.m11() != device.m22()) return;
+        to = device;
+        unit = device.m11();
+        line = static_cast<int>(std::ceil(unit - 1e-6));
+        p.setWorldTransform(device.inverted(), true);
+    }
+    QBrush brush() const
+    {
+        QBrush b = antsBrush();
+        b.setTransform(QTransform::fromScale(line, line));
+        return b;
+    }
+    QRect edge(const img::Edge& e, double zoom, QPointF offset) const
+    {
+        const QPointF a = to.map(QPointF(e.x0 * zoom, e.y0 * zoom) + offset), b = to.map(QPointF(e.x1 * zoom, e.y1 * zoom) + offset);
+        const int x0 = static_cast<int>(std::floor(a.x())), y0 = static_cast<int>(std::floor(a.y()));
+        const int x1 = static_cast<int>(std::floor(b.x())), y1 = static_cast<int>(std::floor(b.y()));
+        return {x0, y0, x1 - x0 + line, y1 - y0 + line};
+    }
+};
+
 img::PointF toPointF(QPointF p)
 {
     return {static_cast<float>(p.x()), static_cast<float>(p.y())};
@@ -1858,56 +1889,63 @@ void CanvasWidget::paintSelection(QPainter& p, const QRect& exposed)
         if (extras_.selectionEdges) paintSelectionTint(p, exposed);
         return;
     }
-    static const QBrush brush = antsBrush();
     const bool tracing = drag_ == Drag::Marquee || drag_ == Drag::Lasso || drag_ == Drag::Gradient ||
                          (polygon_ && polygonTool_ != Tool::FreeformPen);
     if (ants_.empty() && !tracing) return;
     if (!extras_.selectionEdges && !tracing) return; // Affichage › Afficher › Contours de la sélection, ou Extras
     p.save();
     p.setRenderHint(QPainter::Antialiasing, false);
-    p.setBrushOrigin(antsPhase_, 0);
-    const QRect clip = exposed.adjusted(-1, -1, 1, 1);
+    const AntsScale ants(p);
+    const QBrush brush = ants.brush();
+    p.setBrushOrigin(antsPhase_ * ants.line, 0);
+    const QRect clip = ants.to.mapRect(QRectF(exposed)).toAlignedRect().adjusted(-ants.line, -ants.line, ants.line, ants.line);
+    const auto at = [&](QPointF doc) { return ants.to.map(fromDoc(doc)); };
     for (const img::Edge& e : ants_) {
-        const int x0 = static_cast<int>(std::floor(e.x0 * zoom_ + offset_.x())), y0 = static_cast<int>(std::floor(e.y0 * zoom_ + offset_.y()));
-        const int x1 = static_cast<int>(std::floor(e.x1 * zoom_ + offset_.x())), y1 = static_cast<int>(std::floor(e.y1 * zoom_ + offset_.y()));
-        const QRect r(x0, y0, x1 - x0 + 1, y1 - y0 + 1);
+        const QRect r = ants.edge(e, zoom_, offset_);
         if (r.intersects(clip)) p.fillRect(r, brush);
     }
     if (drag_ == Drag::Patch && !patchOffset_.isNull()) {
         // Contour de la pièce glissée
-        const double ox = patchOffset_.x() * zoom_, oy = patchOffset_.y() * zoom_;
-        for (const img::Edge& e : ants_) {
-            const int x0 = static_cast<int>(std::floor(e.x0 * zoom_ + offset_.x() + ox)), y0 = static_cast<int>(std::floor(e.y0 * zoom_ + offset_.y() + oy));
-            const int x1 = static_cast<int>(std::floor(e.x1 * zoom_ + offset_.x() + ox)), y1 = static_cast<int>(std::floor(e.y1 * zoom_ + offset_.y() + oy));
-            p.fillRect(QRect(x0, y0, x1 - x0 + 1, y1 - y0 + 1), brush);
-        }
+        for (const img::Edge& e : ants_) p.fillRect(ants.edge(e, zoom_, offset_ + QPointF(patchOffset_) * zoom_), brush);
     }
     if (tracing) {
-        p.setPen(QPen(brush, 1));
+        p.setPen(QPen(brush, ants.line));
         p.setBrush(Qt::NoBrush);
         if (drag_ == Drag::Gradient) {
-            p.drawLine(fromDoc(pressDoc_), fromDoc(gradientEnd()));
+            p.drawLine(at(pressDoc_), at(gradientEnd()));
         } else if (drag_ == Drag::Marquee) {
             const QRect d = marqueeRect();
-            const QRectF v(fromDoc(d.topLeft()), QSizeF(d.width() * zoom_, d.height() * zoom_));
+            const QRectF v = ants.to.mapRect(QRectF(fromDoc(d.topLeft()), QSizeF(d.width() * zoom_, d.height() * zoom_)));
             if (tools_->tool == Tool::EllipseMarquee ||
                 (tools_->tool == Tool::OutlineFill && tools_->outlineFill.shape == OutlineFillSettings::Shape::Ellipse)) p.drawEllipse(v);
             else p.drawRect(v);
         } else {
             QPolygonF line;
             if (magnetic_) {
-                for (const QPointF& pt : magneticOutline()) line << fromDoc(pt);
+                for (const QPointF& pt : magneticOutline()) line << at(pt);
             } else {
-                for (const QPointF& pt : path_) line << fromDoc(pt);
-                for (const auto& [x, y] : draft_.points()) line << fromDoc({x, y});
-                if (const auto end = draft_.band()) line << fromDoc({end->first, end->second});
+                for (const QPointF& pt : path_) line << at(pt);
+                for (const auto& [x, y] : draft_.points()) line << at({x, y});
+                if (const auto end = draft_.band()) line << at({end->first, end->second});
             }
-            p.drawPolyline(line);
+            if (tools_->tool == Tool::Lasso || tools_->tool == Tool::PolygonLasso || tools_->tool == Tool::MagneticLasso) {
+                // Un trait plein tant que la sélection n'est pas faite, noir sur un bord clair ; les pointillés sont pour ce qui
+                // est sélectionné. Pièce et Déplacement basé sur le contenu gardent les leurs (PhotoCraft #7495)
+                for (QPointF& pt : line) pt = QPointF(std::round(pt.x()) + 0.5, std::round(pt.y()) + 0.5);
+                p.setRenderHint(QPainter::Antialiasing, true);
+                p.setPen(QPen(QColor(255, 255, 255, 140), 3 * ants.unit));
+                p.drawPolyline(line);
+                p.setPen(QPen(Qt::black, ants.unit));
+                p.drawPolyline(line);
+                p.setRenderHint(QPainter::Antialiasing, false);
+            } else {
+                p.drawPolyline(line);
+            }
             if (magnetic_) {
-                p.setPen(QColor(0, 0, 0, 180));
+                p.setPen(QPen(QColor(0, 0, 0, 180), ants.unit));
                 p.setBrush(Qt::white);
                 for (const size_t index : magnetic_->anchors())
-                    p.drawRect(QRectF(line[static_cast<qsizetype>(index)] - QPointF(2, 2), QSizeF(4, 4)));
+                    p.drawRect(QRectF(line[static_cast<qsizetype>(index)] - QPointF(2, 2) * ants.unit, QSizeF(4, 4) * ants.unit));
             }
         }
     }
@@ -9438,15 +9476,15 @@ void CanvasWidget::paintTransformSelection(QPainter& p, const img::Warp* warp)
     };
 
     // QPainter applique setBrushOrigin aux remplissages, pas à la texture du stylo.
-    static const QBrush pattern = antsBrush();
-    QBrush brush = pattern;
-    brush.setTransform(QTransform::fromTranslate(antsPhase_, 0));
     p.save();
     p.setRenderHint(QPainter::Antialiasing, false);
-    p.setPen(QPen(brush, 1));
     const auto& doc = session_->doc();
     const QRectF page(offset_, QSizeF(doc.width() * zoom_, doc.height() * zoom_));
     p.setClipRect(page, Qt::IntersectClip);
+    const AntsScale ants(p);
+    QBrush brush = ants.brush();
+    brush.setTransform(brush.transform() * QTransform::fromTranslate(antsPhase_ * ants.line, 0));
+    p.setPen(QPen(brush, ants.line));
     QRectF painted;
     for (const auto& e : ants_) {
         const QPointF a = QPointF(e.x0, e.y0) + offset, b = QPointF(e.x1, e.y1) + offset;
@@ -9459,7 +9497,7 @@ void CanvasWidget::paintTransformSelection(QPainter& p, const img::Warp* warp)
                 const QRectF area = QRectF(*prev, *next).normalized().adjusted(-2, -2, 2, 2).intersected(page);
                 if (!area.isEmpty()) {
                     painted = painted.united(area);
-                    p.drawLine(*prev, *next);
+                    p.drawLine(ants.to.map(*prev), ants.to.map(*next));
                 }
             }
             prev = next;
@@ -9615,6 +9653,10 @@ void CanvasWidget::paintTransform(QPainter& p)
     }
     p.save();
     paintTransformImage(p, view, size());
+    // Grille et repères par-dessus l'aperçu, sous la boîte (PhotoCraft #5086, #7781)
+    paintGrid(p, rect());
+    paintTileBounds(p);
+    paintGuides(p);
     if (t.warp) {
         paintTransformSelection(p, &*t.warp);
         paintWarpGrid(p, *t.warp);

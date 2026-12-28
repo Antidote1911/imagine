@@ -1214,7 +1214,7 @@ void CanvasWidget::paintPixelGrid(QPainter& p, const QRect& exposed)
 void CanvasWidget::paintLayerEdges(QPainter& p)
 {
     // Contours du calque : le cadre des pixels du calque actif, en bleu comme dans Photoshop
-    if (!extras_.layerEdges) return;
+    if (!extras_.layerEdges || isTransforming()) return; // la boîte de transformation montre le calque où il est
     const img::Layer* l = session_->doc().activeLayer();
     if (!l || !l->hasPixels()) return;
     const img::Rect r = img::contentBounds(*l);
