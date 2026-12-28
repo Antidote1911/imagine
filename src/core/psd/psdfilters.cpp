@@ -127,6 +127,24 @@ const std::vector<Known>& table()
     return known;
 }
 
+// Évènements d'action de Désentrelacement et de TSL/TSI (PhotoCraft steps_other.rs), chaque clé avec la valeur que Photoshop
+// prend quand elle manque
+struct Listed {
+    Known known;
+    std::vector<const char*> defaults;
+};
+const std::vector<Listed>& listedFilters()
+{
+    static const std::vector<Listed> all = {
+        {{"Dntr", 0, "De-Interlace...", "filter.video.deInterlace", {{'r', "IntE", "IntE", 1, {"ElmO", "ElmE"}}, {'r', "IntC", "IntC", 1, {"CrtD", "CrtI"}}}, nullptr, false, true},
+         {"ElmO", "CrtI"}},
+        {{"HsbP", 0, "HSB/HSL...", "filter.other.hsbHsl",
+          {{'r', "Inpt", "ClrS", 1, {"RGBC", "HSBl", "HSLC"}}, {'r', "Otpt", "ClrS", 1, {"RGBC", "HSBl", "HSLC"}}}, nullptr, false, true},
+         {"RGBC", "HSBl"}},
+    };
+    return all;
+}
+
 // Un code de quatre lettres comme l'entier gros-boutiste que Photoshop écrit
 int codeOf(const char* code)
 {
@@ -1896,6 +1914,16 @@ std::optional<FilterCommand> filterCommand(std::string_view classId, const Descr
         if (!values) return std::nullopt;
         return FilterCommand{kCustom.command, std::move(*values), true};
     }
+    for (const Listed& l : listedFilters()) {
+        if (classId != l.known.classId) continue;
+        Descriptor whole = d;
+        // TSL/TSI sans aucune clé laisse l'image telle quelle : de RVB à RVB (PhotoCraft)
+        const bool same = classId == "HsbP" && d.items.empty();
+        for (size_t i = 0; i < l.defaults.size(); ++i)
+            if (const Field& f = l.known.fields[i]; !d.get(f.key)) whole.with(f.key, Value::enumeration(f.type, same ? "RGBC" : l.defaults[i]));
+        auto values = fieldsOf(l.known, whole);
+        return values ? std::optional(FilterCommand{l.known.command, std::move(*values), true}) : std::nullopt;
+    }
     for (const Known& k : table()) {
         if (classId != k.classId) continue;
         if (d.items.empty()) return FilterCommand{k.command, {}, !k.fields.empty()}; // sans réglage : la boîte les demandera
@@ -1955,11 +1983,20 @@ std::optional<FilterEvent> filterEvent(const std::string& command, const std::ve
         d->classId = "null";
         return FilterEvent{kCustom.classId, named(kCustom.name), std::move(*d)};
     }
+    for (const Listed& l : listedFilters()) {
+        if (command != l.known.command) continue;
+        auto d = descOf(l.known, f);
+        if (!d) return std::nullopt;
+        d->classId = "null";
+        return FilterEvent{l.known.classId, named(l.known.name), std::move(*d)};
+    }
     for (const Known& k : table()) {
         if (command != k.command) continue;
         if (k.fields.empty()) return FilterEvent{k.classId, named(k.name), std::nullopt};
         auto d = descOf(k, f);
         if (!d) return std::nullopt;
+        // 359,6° serait écrit 360, que l'Estampage dessine comme 180 : l'étape n'est pas exportée (PhotoCraft #29756)
+        if (k.classId == std::string_view("Embs") && std::abs(d->number("Angl").value_or(0)) == 360 && values.size() > 1 && values[1] != "s:360" && values[1] != "s:-360") return std::nullopt;
         d->classId = "null";
         return FilterEvent{k.classId, named(k.name), std::move(*d)};
     }

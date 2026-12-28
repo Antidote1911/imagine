@@ -386,7 +386,7 @@ constexpr std::pair<const char*, const char*> kNames[] = {
     {"Wnd ", "wind"}, {"Extr", "extrude"}, {"Tls ", "tiles"}, {"Pnch", "pinch"}, {"Twrl", "twirl"}, {"Rple", "ripple"},
     {"Sphr", "spherize"}, {"Plr ", "polar"}, {"ZgZg", "zigZag"}, {"Wave", "wave"}, {"Clds", "clouds"}, {"DfrC", "differenceClouds"},
     {"Blr ", "blur"}, {"BlrM", "blurMore"}, {"Dspc", "despeckle"}, {"FndE", "findEdges"}, {"Fct ", "facet"}, {"Frgm", "fragment"},
-    {"Shr ", "shear"}, {"Shrp", "sharpen"}, {"ShrM", "sharpenMore"}, {"ShrE", "sharpenEdges"}, {"Slrz", "solarize"}, {"Cstm", "custom"},
+    {"Shr ", "shear"}, {"Shrp", "sharpen"}, {"ShrM", "sharpenMore"}, {"ShrE", "sharpenEdges"}, {"Slrz", "solarize"}, {"Cstm", "custom"}, {"Dntr", "deInterlace"},
     {"Lvls", "levels"}, {"Crvs", "curves"}, {"HStr", "hueSaturation"}, {"BrgC", "brightnessEvent"}, {"Thrs", "thresholdClassEvent"},
     {"Pstr", "posterize"}, {"ClrB", "colorBalance"}, {"Exps", "exposure"}, {"PhtF", "photoFilter"}, {"BanW", "blackAndWhite"},
     {"ChnM", "channelMixer"}, {"SlcC", "selectiveColor"},
@@ -2187,8 +2187,8 @@ Mapped map(const Item& it)
         const auto v = d.number(m.key);
         if (!v || !std::isfinite(*v) || !only(d, {m.key, "selectionModifyEffectAtCanvasBounds"})) return {};
         std::vector<std::string> values{"s:" + numberText(*v)};
-        // Contracter et Étendre : le choix des limites de la zone de travail, quand le fichier le dit (PhotoCraft #26973, #26985)
-        if ((code == "Cntc" || code == "Expn") && d.get("selectionModifyEffectAtCanvasBounds")) values.push_back(d.flag("selectionModifyEffectAtCanvasBounds", false) ? "b:1" : "b:0");
+        // Le choix des limites de la zone de travail, quand le fichier le dit (PhotoCraft #26973, #26985, puis Contour progressif et Lisser)
+        if (d.get("selectionModifyEffectAtCanvasBounds")) values.push_back(d.flag("selectionModifyEffectAtCanvasBounds", false) ? "b:1" : "b:0");
         return {stepOf(m.command, std::move(values), true)};
     }
     if (code == "past") {
@@ -3050,8 +3050,8 @@ std::optional<Event> eventOf(const ActionStep& s)
     }
     for (const Modify& m : kModify) {
         if (s.command != m.command || s.values.empty() || !s.values[0].starts_with("s:")) continue;
-        const bool contract = m.code == std::string_view("Cntc") || m.code == std::string_view("Expn"), atBounds = std::ranges::find(s.values, "b:1") != s.values.end();
-        if (atBounds && !contract) return std::nullopt; // « aux limites de la zone de travail » : clé connue de Contracter et d'Étendre seuls (PhotoCraft)
+        const bool keyed = m.code != std::string_view("Brdr"), atBounds = std::ranges::find(s.values, "b:1") != s.values.end();
+        if (atBounds && !keyed) return std::nullopt; // « aux limites de la zone de travail » : clé que Cadre n'a pas (PhotoCraft)
         double v = 0;
         if (std::from_chars(s.values[0].data() + 2, s.values[0].data() + s.values[0].size(), v).ec != std::errc()) return std::nullopt;
         std::string name;
@@ -3059,7 +3059,7 @@ std::optional<Event> eventOf(const ActionStep& s)
             if (m.code == std::string_view(code)) name = n;
         Descriptor d;
         d.with(m.key, Value::unit("#Pxl", v));
-        if (contract && (atBounds || std::ranges::find(s.values, "b:0") != s.values.end())) d.with("selectionModifyEffectAtCanvasBounds", Value::boolean(atBounds));
+        if (keyed && (atBounds || std::ranges::find(s.values, "b:0") != s.values.end())) d.with("selectionModifyEffectAtCanvasBounds", Value::boolean(atBounds));
         return Event{m.code, name, m.label, std::move(d)};
     }
     const auto selection = [](const char* to) {
