@@ -520,7 +520,7 @@ QSpinBox* sliderField(int value)
 {
     QSpinBox* s = alertingField(value);
     s->setButtonSymbols(QAbstractSpinBox::NoButtons);
-    addSliderArrow(s, true);
+    addSliderArrow(s, SliderEscape::Start);
     s->setFixedWidth(82); // « 100 % » en entier à côté de la flèche
     return s;
 }
