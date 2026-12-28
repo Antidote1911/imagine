@@ -105,7 +105,11 @@ inline constexpr FilterLayerCommand filterLayers[] = {
 inline constexpr const char* kInkFilters[] = {"filter.blur.boxBlur", "filter.blur.gaussianBlur", "filter.blur.motionBlur", "filter.blur.radialBlur",
                                               "filter.blur.shapeBlur", "filter.blur.surfaceBlur", "filter.distort.displace", "filter.distort.pinch",
                                               "filter.distort.ripple", "filter.distort.shear", "filter.distort.spherize", "filter.distort.twirl",
-                                              "filter.distort.wave", "filter.distort.zigZag"};
+                                              "filter.distort.wave", "filter.distort.zigZag",
+                                              // PhotoCraft 0.26
+                                              "filter.other.offset", "filter.other.maximum", "filter.other.minimum", "filter.pixelate.facet",
+                                              "filter.pixelate.fragment", "filter.pixelate.mosaic", "filter.sharpen.unsharpMask", "filter.stylize.emboss",
+                                              "filter.stylize.traceContour", "filter.noise.dustAndScratches", "filter.noise.median"};
 
 // Calque › Style de calque : la commande de chaque effet
 inline constexpr std::pair<const char*, img::FxKind> kStyleCommands[] = {

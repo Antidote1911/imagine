@@ -60,8 +60,10 @@ std::optional<SaveSelection> askSaveSelection(QWidget* parent, const QStringList
     document->setEnabled(false); // un seul document : le document actif
     auto* channel = new QComboBox;
     channel->setObjectName(QStringLiteral("saveChannel"));
+    channel->addItems(channels); // « Nouvelle » vient en dernier, et c'est elle qui est choisie (PhotoCraft #31821)
     channel->addItem(QObject::tr("Nouvelle"));
-    channel->addItems(channels);
+    channel->setCurrentIndex(channel->count() - 1);
+    channel->setProperty("actionLastIsFirst", true); // les actions déjà enregistrées comptent « Nouvelle » en premier
     auto* name = new QLineEdit(defaultName);
     name->setObjectName(QStringLiteral("channelName"));
     g->addWidget(new QLabel(QObject::tr("Document :")), 0, 0);
@@ -88,7 +90,7 @@ std::optional<SaveSelection> askSaveSelection(QWidget* parent, const QStringList
     buttons(dlg, root);
     // Nouvelle couche : le nom ; couche existante : « Remplacer la couche » et les trois opérations
     const auto sync = [&] {
-        const bool fresh = channel->currentIndex() == 0;
+        const bool fresh = channel->currentIndex() == channel->count() - 1;
         name->setEnabled(fresh);
         group->button(0)->setText(fresh ? QObject::tr("Nouvelle couche") : QObject::tr("Remplacer la couche"));
         for (int i = 1; i < 4; ++i) group->button(i)->setEnabled(!fresh);
@@ -97,7 +99,7 @@ std::optional<SaveSelection> askSaveSelection(QWidget* parent, const QStringList
     QObject::connect(channel, &QComboBox::currentIndexChanged, &dlg, sync);
     sync();
     if (dlg.exec() != QDialog::Accepted) return std::nullopt;
-    return SaveSelection{channel->currentIndex() - 1, name->text(), kOps[group->checkedId()]};
+    return SaveSelection{channel->currentIndex() == channel->count() - 1 ? -1 : channel->currentIndex(), name->text(), kOps[group->checkedId()]};
 }
 
 std::optional<LoadSelection> askLoadSelection(QWidget* parent, const QStringList& sources)

@@ -840,8 +840,12 @@ namespace {
 // Rang d'une entrée dans une liste dont les traits ne comptent pas : une action enregistrée avant l'ajout d'un trait reste juste
 bool isSeparator(const QComboBox* c, int i) { return c->itemData(i, Qt::AccessibleDescriptionRole).toString() == QLatin1String("separator"); }
 
+// Une liste dont le premier élément est passé en dernier garde ses rangs dans les actions déjà enregistrées
+constexpr const char* kLastRankIsFirst = "actionLastIsFirst";
+
 int storedRank(const QComboBox* c)
 {
+    if (c->property(kLastRankIsFirst).toBool()) return c->currentIndex() == c->count() - 1 ? 0 : c->currentIndex() + 1;
     int rank = c->currentIndex();
     if (c->property(kRankWithoutSeparators).toBool())
         for (int i = c->currentIndex() - 1; i >= 0; --i) rank -= isSeparator(c, i);
@@ -850,6 +854,7 @@ int storedRank(const QComboBox* c)
 
 int rowOfRank(const QComboBox* c, int rank)
 {
+    if (c->property(kLastRankIsFirst).toBool()) return rank == 0 ? c->count() - 1 : rank < c->count() ? rank - 1 : -1;
     if (!c->property(kRankWithoutSeparators).toBool()) return rank;
     for (int i = 0; i < c->count(); ++i)
         if (!isSeparator(c, i) && rank-- == 0) return i;

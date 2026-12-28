@@ -219,7 +219,11 @@ uint32_t duplicateLayerComp(Document& doc, uint32_t id, const std::string& copyS
     if (k < 0) return 0;
     LayerComp c = doc.comps.list[static_cast<size_t>(k)];
     c.id = nextCompId(doc.comps);
-    c.name += copySuffix;
+    // La copie d'une copie prend un numéro, s'il est libre ; elle devient la composition appliquée (PhotoCraft #30506)
+    const std::string numbered = c.name + " 2";
+    if (!copySuffix.empty() && c.name.ends_with(copySuffix) && std::ranges::none_of(doc.comps.list, [&](const LayerComp& o) { return o.name == numbered; })) c.name = numbered;
+    else c.name += copySuffix;
+    doc.comps.lastApplied = c.id;
     doc.comps.list.insert(doc.comps.list.begin() + k + 1, std::move(c));
     return doc.comps.list[static_cast<size_t>(k) + 1].id;
 }

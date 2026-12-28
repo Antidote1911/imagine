@@ -52910,6 +52910,13 @@ void testLayerComps()
     // Dupliquer, avertissements, supprimer
     const uint32_t c3 = duplicateLayerComp(d, c2, " copie");
     CHECK(c3 && d.comps.list.size() == 3 && d.comps.list[2].name == "Deux copie");
+    // La copie d'une copie prend un numéro, et devient la composition appliquée (PhotoCraft #30506)
+    CHECK(d.comps.lastApplied == c3);
+    {
+        Document again = d;
+        const uint32_t c4 = duplicateLayerComp(again, c3, " copie");
+        CHECK(again.comps.find(c4)->name == "Deux copie 2" && duplicateLayerComp(again, c3, " copie") && again.comps.list[3].name == "Deux copie copie");
+    }
     const uint64_t uidA = d.layer(a).uid;
     (void)uidA;
     // Enregistrement : les compositions et leurs calques sont relus

@@ -679,6 +679,13 @@ void MainWindow::updateActions()
             commands_[QLatin1String(id)]->setEnabled(false);
             lastRefused |= lastFilter_ && lastFilterCommand_ == QLatin1String(id) && lastFilter_->name == lastFilterName_;
         }
+    // Tracé des contours et Solarisation : pas en RVB 32 bits ; Soufflerie et Carrelage, seulement en 8 bits (PhotoCraft #30263, #32466, #32177)
+    if (s && s->doc().color.format.mode == img::ColorMode::Rgb && s->doc().color.format.sample != img::SampleType::U8 && !s->grayTarget())
+        for (const char* id : {"filter.stylize.wind", "filter.stylize.tiles", "filter.stylize.findEdges", "filter.stylize.solarize"}) {
+            if (!noEdges && (std::string_view(id) == "filter.stylize.findEdges" || std::string_view(id) == "filter.stylize.solarize")) continue;
+            commands_[QLatin1String(id)]->setEnabled(false);
+            lastRefused |= lastFilter_ && lastFilterCommand_ == QLatin1String(id) && lastFilter_->name == lastFilterName_;
+        }
     // Solarisation et Nuages par différence : pas en couleurs Lab, sauf sur un masque ou une couche alpha (PhotoCraft #30264, #30233)
     if (s && s->doc().color.format.mode == img::ColorMode::Lab && !s->grayTarget())
         for (const char* id : {"filter.stylize.solarize", "filter.render.differenceClouds"}) {
@@ -795,7 +802,8 @@ void MainWindow::updateActions()
         commands_[QStringLiteral("layer.maskAllObjects")]->setEnabled(active && !(active->allLocks() & img::LockAll));
         {
             // Calque › Filtre dynamique : les libellés suivent l'état, comme dans Photoshop
-            const bool filtered = sm && !sm->filters.empty() && !(active->allLocks() & img::LockAll);
+            // et un seul calque choisi (PhotoCraft #30609)
+            const bool filtered = sm && !sm->filters.empty() && !(active->allLocks() & img::LockAll) && s->doc().selectedLayers().size() == 1;
             const bool mask = filtered && sm->filterMask;
             QAction* all = commands_[QStringLiteral("layer.smartFilter.disableSmartFilters")];
             all->setEnabled(filtered);
@@ -1162,7 +1170,8 @@ void MainWindow::updateActions()
                 a->setEnabled(sid != "edit.contentAwareScale");
                 continue;
             }
-            if (sid == "edit.contentAwareScale" && layer && !layer->visible) { // un calque masqué n'a rien à montrer (PhotoCraft)
+            // Un calque masqué n'a rien à montrer ; l'arrière-plan veut une sélection (PhotoCraft #30946)
+            if (sid == "edit.contentAwareScale" && layer && (!layer->visible || (layer->background && !s->doc().hasSelection()))) {
                 a->setEnabled(false);
                 continue;
             }
