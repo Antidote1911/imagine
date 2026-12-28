@@ -1917,6 +1917,13 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Outil Déplacement : une flèche déplace le calque d'un pixel d'écran, soit 2 pixels de l'image à 50 %. Maj + flèche le déplace toujours de 10 pixels.
 - Ctrl + clic droit sur l'image liste les calques sous le pointeur, avec tous les outils.
 - Dans une boîte de réglage ou de filtre, les raccourcis de zoom, **Couleurs d'épreuve** et **Couleurs non imprimables** agissent sur l'image.
+- Correction de l'objectif par lots : une image RVB ou en niveaux de gris 16 bits reste en 16 bits (sauf en JPEG).
+- Raccourcis clavier : une touche déjà utilisée attend d'être acceptée, et la boîte dit quelle commande la perdra.
+- Résumer… écrit les touches dans l'ordre Alt, Maj, Ctrl.
+- Traitement par lots : avec la priorité sur « Ouvrir », seule une étape « Ouvrir » de l'action ouvre les fichiers ; changer de source remet ses options à zéro.
+- Créer un droplet ne propose plus le fichier de la fois précédente ; son journal d'erreurs ne peut pas l'écraser.
+- Informations porte le nom du document sans son extension.
+- Les préférences d'espace de travail ont leurs infobulles.
 - Dans le panneau **Caractère**, une valeur hors plage est remplacée par la plus proche.
 - Texte : outils Texte horizontal et vertical et les deux Masques de texte (`T`) : un clic pose un texte de point, un glisser un cadre de paragraphe ; police, style, taille, lissage, alignement et couleur dans la barre d'options et dans la barre des tâches contextuelle qui flotte sous le texte saisi (police, corps, couleur, alignement, texte déformé ; déplacée par sa poignée, position épinglée ou réinitialisée, Fenêtre › Barre des tâches contextuelle) ; Ctrl + Entrée ou Échap valide, Ctrl + . annule ; les calques de texte restent modifiables après une taille d'image ou une transformation ; menu Texte : lissage, orientation, Créer un tracé de travail, Convertir en forme, conversion point/paragraphe, Pixelliser le calque de texte
 - Pendant la saisie d'un texte, Alt+Retour arrière et Alt+Suppr effacent un mot. Ctrl+Maj+L, C, R, J ou F aligne tout le

@@ -1766,6 +1766,13 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Move tool: an arrow key moves the layer by one screen pixel, which is 2 image pixels at 50%. Shift + arrow always moves it by 10 pixels.
 - Ctrl + right-click on the image lists the layers under the pointer, with every tool.
 - In an adjustment or filter dialog, the zoom, **Proof Colors** and **Gamut Warning** shortcuts act on the image.
+- Lens Correction batches: a 16-bit RGB or grayscale image stays in 16 bits (except as JPEG).
+- Keyboard Shortcuts: a key already in use waits to be accepted, and the dialog names the command that will lose it.
+- Summarize lists modifiers as Alt, Shift, Ctrl.
+- Batch: with Override Action "Open" Commands, only an Open step of the action opens the files; changing Source resets its options.
+- Create Droplet no longer offers the previous file; its error log cannot replace it.
+- File Info is titled with the document name, without its extension.
+- Workspace preferences have tooltips.
 - In the **Character** panel, an out-of-range value is replaced by the closest one.
 - Type: Horizontal and Vertical Type and the two Type Mask tools (`T`): a click starts point text, a drag a paragraph box; font, style, size, anti-aliasing, alignment and colour in the options bar and in the floating Contextual Task Bar under the text being typed (font, size, colour, alignment, Warp Text; drag it by its grip, pin or reset its position, Window › Contextual Task Bar); Ctrl+Enter or Esc commits, Ctrl+. cancels; text layers stay editable through resizing and transforms; Type menu: anti-aliasing, orientation, Create Work Path, Convert to Shape, point/paragraph conversion, Rasterize Type Layer
 - While editing text, Alt+Backspace and Alt+Delete delete a word. Ctrl+Shift+L, C, R, J or F aligns the whole text left,
