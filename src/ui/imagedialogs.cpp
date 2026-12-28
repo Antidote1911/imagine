@@ -14,6 +14,7 @@
 #include "blendcombo.h"
 #include "icons.h"
 #include "toolcolor.h"
+#include "toolstate.h"
 
 #include <QButtonGroup>
 #include <QCheckBox>
@@ -40,6 +41,7 @@
 #include <QThreadPool>
 #include <QPainter>
 #include <QMenu>
+#include <QKeyEvent>
 #include <QMouseEvent>
 #include <QTimer>
 #include <QtMath>
@@ -572,7 +574,9 @@ std::optional<CanvasChoice> askCanvasSize(QWidget* parent, const img::Document& 
     layout->addWidget(next);
 
     auto* colorRow = new QHBoxLayout;
-    colorRow->addWidget(new QLabel(QCoreApplication::translate("ImageDialogs", "Couleur d'arrière-plan de la zone de travail :")));
+    auto* colorLabel = new QLabel(QCoreApplication::translate("ImageDialogs", "Couleur d'arrière-plan de la zone de travail :"));
+    colorLabel->setEnabled(hasBackground); // PhotoCraft #14546
+    colorRow->addWidget(colorLabel);
     auto* color = new QComboBox;
     color->addItems({QCoreApplication::translate("ImageDialogs", "Premier plan"), QCoreApplication::translate("ImageDialogs", "Arrière-plan"), QCoreApplication::translate("ImageDialogs", "Blanc"), QCoreApplication::translate("ImageDialogs", "Noir"), QCoreApplication::translate("ImageDialogs", "Gris"), QCoreApplication::translate("ImageDialogs", "Autre…")});
     color->setObjectName(QStringLiteral("canvasColor"));
@@ -820,6 +824,29 @@ std::optional<uint8_t> askLocks(QWidget* parent, const img::Document& doc)
 }
 
 namespace {
+// Opacité de « Nouveau calque » : vidée, elle vaut 0 % (PhotoCraft #17372). Maj + flèche avance de dix, Alt + flèche d'un, sans
+// ouvrir le curseur ; Page précédente et Page suivante ne font rien (#19639)
+class LayerOpacityField final : public QSpinBox {
+protected:
+    bool cleared(QString text) const { return text.remove(QLatin1Char('%')).trimmed().isEmpty(); }
+    QValidator::State validate(QString& text, int& pos) const override { return cleared(text) ? QValidator::Acceptable : QSpinBox::validate(text, pos); }
+    int valueFromText(const QString& text) const override { return cleared(text) ? 0 : QSpinBox::valueFromText(text); }
+    void keyPressEvent(QKeyEvent* e) override
+    {
+        const bool up = e->key() == Qt::Key_Up;
+        if (e->key() == Qt::Key_PageUp || e->key() == Qt::Key_PageDown) return e->accept();
+        const Qt::KeyboardModifiers mods = e->modifiers() & (Qt::ShiftModifier | Qt::AltModifier | Qt::ControlModifier);
+        if ((up || e->key() == Qt::Key_Down) && (mods == Qt::ShiftModifier || mods == Qt::AltModifier)) {
+            interpretText();
+            const int step = mods == Qt::ShiftModifier ? 10 : 1;
+            setValue(value() + (up ? step : -step));
+            selectAll();
+            return e->accept();
+        }
+        QSpinBox::keyPressEvent(e);
+    }
+};
+
 // Boîte « Nouveau groupe » ou « Nouveau calque » de Photoshop
 // full : 0 nom, couleur, mode, opacité ; 1 avec le masque d'écrêtage (calques de réglage et de remplissage) ; 2 avec
 // aussi la couleur neutre (Calque › Nouveau › Calque…)
@@ -832,8 +859,8 @@ std::optional<GroupChoice> askNameModeOpacity(QWidget* parent, const QString& ti
     auto* nameEdit = new QLineEdit(name);
     nameEdit->setObjectName(QStringLiteral("layerName"));
     nameEdit->selectAll();
-    // Dans l'ordre de Photoshop : Nom, masque d'écrêtage, Couleur, Mode, Opacité, couleur neutre
-    auto* clip = new QCheckBox(QCoreApplication::translate("ImageDialogs", "Utiliser le calque précédent pour créer un masque d'écrêtage"), &dlg);
+    // Une touche d'accès par ligne, Alt + lettre (PhotoCraft #18168). Dans l'ordre de Photoshop : Nom, masque d'écrêtage, Couleur, Mode, Opacité, couleur neutre
+    auto* clip = new QCheckBox(QCoreApplication::translate("ImageDialogs", "&Utiliser le calque précédent pour créer un masque d'écrêtage"), &dlg);
     clip->setObjectName(QStringLiteral("clipPrevious"));
     auto* color = new QComboBox;
     color->setObjectName(QStringLiteral("layerColor"));
@@ -844,18 +871,18 @@ std::optional<GroupChoice> askNameModeOpacity(QWidget* parent, const QString& ti
     setPassThroughOffered(mode, group);
     selectBlendMode(mode, group ? img::BlendMode::PassThrough : img::BlendMode::Normal);
     greyBlendModes(mode, group ? img::greyedGroupModes(format) : img::greyedLayerModes(format));
-    auto* opacity = new QSpinBox;
+    auto* opacity = new LayerOpacityField;
     opacity->setRange(0, 100);
     opacity->setValue(100);
     opacity->setSuffix(QStringLiteral(" %"));
     opacity->setObjectName(QStringLiteral("layerOpacity"));
-    addSliderArrow(opacity); // PhotoCraft #17373, #25807
+    addSliderArrow(opacity, false, false); // PhotoCraft #17373, #25807
     opacity->setToolTip(QCoreApplication::translate("ImageDialogs", "Minimum : 0, maximum : 100"));
-    form->addRow(QCoreApplication::translate("ImageDialogs", "Nom :"), nameEdit);
+    form->addRow(QCoreApplication::translate("ImageDialogs", "&Nom :"), nameEdit);
     if (full >= 1) form->addRow(QString(), clip);
-    form->addRow(QCoreApplication::translate("ImageDialogs", "Couleur :"), color);
-    form->addRow(QCoreApplication::translate("ImageDialogs", "Mode :"), mode);
-    form->addRow(QCoreApplication::translate("ImageDialogs", "Opacité :"), opacity);
+    form->addRow(QCoreApplication::translate("ImageDialogs", "&Couleur :"), color);
+    form->addRow(QCoreApplication::translate("ImageDialogs", "&Mode :"), mode);
+    form->addRow(QCoreApplication::translate("ImageDialogs", "&Opacité :"), opacity);
     layout->addLayout(form);
     auto* neutral = new QCheckBox(&dlg);
     neutral->setObjectName(QStringLiteral("fillNeutral"));
@@ -863,7 +890,7 @@ std::optional<GroupChoice> askNameModeOpacity(QWidget* parent, const QString& ti
         const auto n = neutralColor(blendModeOf(mode));
         neutral->setEnabled(n.has_value());
         if (!n) neutral->setChecked(false);
-        neutral->setText(n ? QCoreApplication::translate("ImageDialogs", "Remplir avec une couleur neutre pour le mode %1 (%2)").arg(mode->currentText(), n->second)
+        neutral->setText(n ? QCoreApplication::translate("ImageDialogs", "&Remplir avec une couleur neutre pour le mode %1 (%2)").arg(mode->currentText(), n->second)
                            : QCoreApplication::translate("ImageDialogs", "(Il n'existe aucune couleur neutre pour le mode %1.)").arg(mode->currentText()));
     };
     clip->setVisible(full >= 1);
@@ -968,7 +995,28 @@ std::optional<ArtboardChoice> askArtboard(QWidget* parent, const QString& title,
     return c;
 }
 
-std::optional<FrameChoice> askFrame(QWidget* parent, const QString& name, QSizeF size, bool ownSize)
+namespace {
+// Une taille en pixels entiers, tapée aussi dans une autre unité (3 cm : 85 px à 72 ppp) ; un texte qui n'en est pas une vaut le
+// minimum, sans alerte (PhotoCraft #18316)
+class FrameSideField final : public QDoubleSpinBox {
+public:
+    explicit FrameSideField(double ppi) : ppi_(ppi) {}
+
+protected:
+    QValidator::State validate(QString&, int&) const override { return QValidator::Acceptable; }
+    double valueFromText(const QString& text) const override
+    {
+        // « px » reste au bout du champ quand on tape une autre unité
+        const CropLength l = CropSettings::parseLength(text.endsWith(suffix()) ? text.chopped(suffix().size()) : text, 0);
+        return std::isfinite(l.value) ? std::round(l.value * Preferences::unitPixels(l.unit, 0, ppi_)) : minimum();
+    }
+
+private:
+    double ppi_;
+};
+} // namespace
+
+std::optional<FrameChoice> askFrame(QWidget* parent, const QString& name, QSizeF size, double ppi, bool ownSize)
 {
     QDialog dlg(parent);
     dlg.setObjectName(QStringLiteral("frameDialog"));
@@ -977,8 +1025,8 @@ std::optional<FrameChoice> askFrame(QWidget* parent, const QString& name, QSizeF
     auto* nameEdit = new QLineEdit(name);
     nameEdit->setObjectName(QStringLiteral("frameName"));
     form->addRow(QCoreApplication::translate("ImageDialogs", "Nom :"), nameEdit);
-    const auto side = [ownSize](const QString& objectName, double v) {
-        auto* sp = new QDoubleSpinBox;
+    const auto side = [ownSize, ppi](const QString& objectName, double v) {
+        auto* sp = new FrameSideField(ppi);
         sp->setObjectName(objectName);
         sp->setRange(4, 32000);
         sp->setDecimals(0);

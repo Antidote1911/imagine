@@ -1327,7 +1327,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
                  return std::any_of(d.layers().begin(), d.layers().end(), [&](const img::Layer& l) { return QString::fromStdString(l.name) == tr("Cadre") + QLatin1Char(' ') + QString::number(k); });
              };
              while (used(n)) ++n;
-             const auto c = askFrame(this, tr("Cadre") + QLatin1Char(' ') + QString::number(n), QSizeF(b.w, b.h));
+             const auto c = askFrame(this, tr("Cadre") + QLatin1Char(' ') + QString::number(n), QSizeF(b.w, b.h), d.resolution);
              if (!c) return;
              const std::string name = c->name.toStdString();
              s->editLayers([&](img::Document& doc) { return img::frameFromLayers(doc, name, c->width, c->height) >= 0; },
@@ -1461,7 +1461,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
              if (!l || !(l->shape || l->text)) return;
              const img::Path letters = l->text ? textOutline(*l->text) : img::Path{};
              const auto size = img::convertSize(*l, letters);
-             const auto c = askFrame(this, QString::fromStdString(l->name), size ? QSizeF((*size)[0], (*size)[1]) : QSizeF(100, 100), true);
+             const auto c = askFrame(this, QString::fromStdString(l->name), size ? QSizeF((*size)[0], (*size)[1]) : QSizeF(100, 100), s->doc().resolution, true);
              if (!c) return;
              const std::string name = c->name.toStdString();
              s->editLayers([&](img::Document& doc) { return img::convertToFrame(doc, doc.active(), name, c->width, c->height, letters) >= 0; },

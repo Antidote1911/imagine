@@ -219,7 +219,8 @@ QDoubleSpinBox* lengthField(const QString& name, double value, bool enabled = tr
 class RulerField final : public QDoubleSpinBox {
 public:
     RulerField(const QString& name, int unit, double extent, double resolution, double value, double minimum, double maximum)
-        : factor_(Preferences::unitPixels(unit, extent, resolution))
+        : factor_(Preferences::unitPixels(unit, extent, resolution)), extent_(unit == 6 ? 0 : extent),
+          ofLayer_(name == QLatin1String("width") || name == QLatin1String("height"))
     {
         setObjectName(name);
         setDecimals(Preferences::unitDecimals(unit));
@@ -243,8 +244,27 @@ public:
 
     double pixels() const { return value() == shown_ ? pixels_ : value() * factor_; }
 
+protected:
+    // Un pourcentage tapé : de la taille du calque pour L et H, de la zone de travail pour X et Y (PhotoCraft #10784)
+    std::optional<double> share(const QString& text) const
+    {
+        const qsizetype at = text.indexOf(QLatin1Char('%'));
+        if (extent_ == 0 || at < 0) return std::nullopt;
+        bool ok = false;
+        const double percent = text.left(at).trimmed().replace(QLatin1Char(','), QLatin1Char('.')).toDouble(&ok);
+        return ok ? std::optional(percent / 100 * (ofLayer_ ? pixels_ : extent_) / factor_) : std::nullopt;
+    }
+    QValidator::State validate(QString& text, int& pos) const override { return share(text) ? QValidator::Acceptable : QDoubleSpinBox::validate(text, pos); }
+    double valueFromText(const QString& text) const override
+    {
+        const auto part = share(text);
+        return part ? std::clamp(*part, minimum(), maximum()) : QDoubleSpinBox::valueFromText(text);
+    }
+
 private:
-    double factor_, pixels_, shown_;
+    double factor_, extent_; // extent_ 0 : le champ est déjà en pourcentage
+    bool ofLayer_;
+    double pixels_, shown_;
 };
 
 QComboBox* combo(const QStringList& items, int current, std::initializer_list<int> enabled)

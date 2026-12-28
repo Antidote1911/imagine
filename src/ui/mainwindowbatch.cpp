@@ -1158,11 +1158,13 @@ void MainWindow::loadFilesIntoStackDialog(bool statistics)
     use->addItems({tr("Fichiers"), tr("Dossier")});
     top->addWidget(use);
     top->addStretch();
-    main->addLayout(top);
     auto* hint = new QLabel(statistics ? tr("Choisissez au moins deux fichiers sur lesquels calculer les statistiques.")
                                        : tr("Choisissez au moins deux fichiers à charger dans une pile d'images."));
     hint->setObjectName(QStringLiteral("stackHint"));
-    main->addWidget(hint);
+    // Au-dessus de « Utiliser » pour les calques (PhotoCraft #14006)
+    if (!statistics) main->addWidget(hint);
+    main->addLayout(top);
+    if (statistics) main->addWidget(hint);
     auto* row = new QHBoxLayout;
     auto* list = new QListWidget;
     list->setSelectionMode(QAbstractItemView::ExtendedSelection);

@@ -7,6 +7,7 @@
 #include <QLineEdit>
 #include <QAction>
 
+#include <QKeyEvent>
 #include <QMouseEvent>
 #include <QStyleOptionSlider>
 #include <QStylePainter>
@@ -190,16 +191,21 @@ void ScaledSlider::mouseReleaseEvent(QMouseEvent* e)
 }
 
 namespace {
-// Entrée ferme le curseur et garde la valeur ; Échap la remet comme à l'ouverture (PhotoCraft #16810)
+// escapeRestores : Entrée ferme le curseur et garde la valeur, Échap la remet comme à l'ouverture (PhotoCraft #16810).
+// pageKeys faux : Page précédente et Page suivante ne font rien (#19639)
 class PopupSlider final : public QSlider {
 public:
-    PopupSlider(QSpinBox* field, QMenu* menu) : QSlider(Qt::Horizontal), field_(field), menu_(menu), start_(field->value()) {}
+    PopupSlider(QSpinBox* field, QMenu* menu, bool escapeRestores, bool pageKeys)
+        : QSlider(Qt::Horizontal), field_(field), menu_(menu), start_(field->value()), escapeRestores_(escapeRestores), pageKeys_(pageKeys)
+    {
+    }
 
 protected:
     void keyPressEvent(QKeyEvent* e) override
     {
+        if (!pageKeys_ && (e->key() == Qt::Key_PageUp || e->key() == Qt::Key_PageDown)) return e->accept();
         const bool enter = e->key() == Qt::Key_Return || e->key() == Qt::Key_Enter;
-        if (!enter && e->key() != Qt::Key_Escape) return QSlider::keyPressEvent(e);
+        if (!escapeRestores_ || (!enter && e->key() != Qt::Key_Escape)) return QSlider::keyPressEvent(e);
         if (!enter) field_->setValue(start_);
         menu_->close();
     }
@@ -208,18 +214,19 @@ private:
     QSpinBox* field_;
     QMenu* menu_;
     int start_;
+    bool escapeRestores_, pageKeys_;
 };
 } // namespace
 
-void addSliderArrow(QSpinBox* field, bool escapeRestores)
+void addSliderArrow(QSpinBox* field, bool escapeRestores, bool pageKeys)
 {
     auto* line = field->findChild<QLineEdit*>();
     QAction* arrow = line->addAction(icons::get(QStringLiteral("chevron-down")), QLineEdit::TrailingPosition);
     arrow->setObjectName(QStringLiteral("sliderArrow"));
-    QObject::connect(arrow, &QAction::triggered, field, [field, escapeRestores] {
+    QObject::connect(arrow, &QAction::triggered, field, [field, escapeRestores, pageKeys] {
         auto* menu = new QMenu(field);
         menu->setAttribute(Qt::WA_DeleteOnClose);
-        auto* slider = escapeRestores ? new PopupSlider(field, menu) : new QSlider(Qt::Horizontal);
+        auto* slider = new PopupSlider(field, menu, escapeRestores, pageKeys);
         slider->setObjectName(QStringLiteral("popupSlider"));
         slider->setRange(field->minimum(), field->maximum());
         slider->setValue(field->value());

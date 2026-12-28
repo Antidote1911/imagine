@@ -29,8 +29,9 @@ double trackPosition(TrackScale scale, double value, double min, double max);
 double trackValue(TrackScale scale, double position, double min, double max);
 
 class QSpinBox;
-// Flèche au bout d'un champ de pourcentage : elle ouvre un curseur sur la même plage, sans arrêt de tabulation (PhotoCraft)
-void addSliderArrow(QSpinBox* field, bool escapeRestores = false);
+// Flèche au bout d'un champ de pourcentage : elle ouvre un curseur sur la même plage, sans arrêt de tabulation (PhotoCraft).
+// escapeRestores : Échap y remet la valeur d'avant ; pageKeys faux : Page précédente et Page suivante n'y font rien
+void addSliderArrow(QSpinBox* field, bool escapeRestores = false, bool pageKeys = true);
 
 class ScaledSlider : public QSlider {
     Q_OBJECT
