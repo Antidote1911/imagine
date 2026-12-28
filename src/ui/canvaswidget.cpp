@@ -3022,9 +3022,10 @@ std::optional<QCursor> CanvasWidget::otherCursor(bool precise, Qt::KeyboardModif
     case Tool::Eyedropper: // en Précis, la cible de prélèvement, que Verr. maj n'enlève pas (PhotoCraft #28262)
         if (precise || extras_.prefs.otherCursors == 1) return paintcursors::sampleTarget(ratio);
         return std::nullopt;
-    case Tool::Slice: // la pointe de la lame, même avec Maj ou Alt ; pas pendant un glisser, ni tranches verrouillées (PhotoCraft #26608)
-        if (precise) return paintcursors::cross(ratio);
-        if (ctrl || drag_ != Drag::None || session_->slicesLocked()) return std::nullopt;
+    case Tool::Slice: // la pointe de la lame, même avec Maj ou Alt ; la croix avec Ctrl et pendant un glisser, la flèche quand les
+        // tranches sont verrouillées (PhotoCraft #26608)
+        if (session_->slicesLocked()) return QCursor(Qt::ArrowCursor);
+        if (precise || ctrl || drag_ != Drag::None) return paintcursors::cross(ratio);
         return paintcursors::iconAt(icon(), {2, 20}, ratio);
     case Tool::ColorSampler: case Tool::RedEye:
         if (precise) return paintcursors::cross(ratio);
@@ -3174,7 +3175,6 @@ void CanvasWidget::updateCursorShape()
         else if (precise) setCursor(Qt::ArrowCursor);
         else setCursor(paintcursors::arrowWithIcon(QStringLiteral("slice"), devicePixelRatioF(), free && (held & Qt::AltModifier) && chosen() ? Mark::Add : Mark::None));
     }
-    else if (tools_->tool == Tool::Slice) setCursor(QCursor(icons::pixmap(QStringLiteral("slice"), 22, Qt::white), 4, 18));
     else if (tools_->tool == Tool::Gradient && drag_ == Drag::None) setCursor(liveCursor(lastPos_));
     else if (showsBrush()) {
         brushPointer_ = true;

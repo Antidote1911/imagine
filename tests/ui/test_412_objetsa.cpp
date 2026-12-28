@@ -180,7 +180,7 @@ private slots:
         const QCursor blade = paintcursors::iconAt(QLatin1String(toolInfo(Tool::Slice).icon), {2, 20}, c->devicePixelRatioF());
         QVERIFY(hover() == blade);
         s->setSlicesLocked(true);
-        QVERIFY(hover() != blade);
+        QCOMPARE(hover().shape(), Qt::ArrowCursor);
     }
 
     // Un texte de point dans un document Multicouche s'imprime dans les encres visées et devient la sélection, en un état ; la
