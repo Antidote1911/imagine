@@ -410,6 +410,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Count markers keep their coordinates when the image is cropped, resized or rotated.
 - Note tool (`I`) and Notes panel: notes with an author and a colour, kept in the document; File › Import › Notes brings
   in the notes of a PSD or Imagine document. The options bar button stays pressed while the panel is visible.
+  **Esc** keeps the text you typed and leaves the field.
 - Rulers in seven units (pixels, inches, centimetres, millimetres, points, picas, percent)
 - Dragging the **Eyedropper** onto another document window picks its color.
 - With the **Eyedropper**, holding Alt when you press sends the color to the background for the whole drag.
@@ -560,7 +561,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   combines with the other masks and is tuned live in the Properties panel. It follows the edit during the gesture, in steps on a large document, and takes its exact values on release. It cannot be
   painted: Convert to Painted Mask freezes its values. A grayscale image has no hue range. The `.imagine` file keeps its settings (and
   then needs a version of Imagine that knows them); a PSD or TIFF receives its values, with a warning. Its settings,
-  like a mask's order, operation and name, are recorded in Imagine actions.
+  like a mask's order, operation and name, are recorded in Imagine actions. So is dragging a mask to another layer.
 - Layer mask display: Alt + click its thumbnail shows it alone, `\` shows it as a red overlay; Mask Options… sets
   the overlay colour and opacity
 - Vector masks, on layers and groups: Layer › Vector Mask (Reveal All, Hide All, Current Path, Delete, Enable, Link) and Layer › Rasterize › Shape, Fill Content and Vector Mask; in the Layers panel, Ctrl-click its thumbnail to load it as a selection, Shift-click to disable it, click the link to unlink it; a fill layer created with an active path is masked by it
@@ -801,6 +802,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   remain visible. The pasteboard color is excluded from exported images.
 - In the gear menu, uncheck **Auto-nest Layers** to move a layer with the arrow keys while keeping it in
   its current artboard.
+- Pasted layers, or type you place with a click, outside the active artboard go to the artboard above it that covers them, or
+  to the top level.
 - When you drag a layer over an artboard, it joins that artboard automatically. In the Layers panel, enable
   **Prevent auto-nesting into and out of artboards** to keep the layer in its current group or artboard.
   On an artboard, this lock also keeps it from picking up layers as you move it over them. You can still

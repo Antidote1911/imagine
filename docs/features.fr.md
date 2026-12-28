@@ -452,7 +452,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Les repères gardent leurs coordonnées quand l'image est recadrée, redimensionnée ou pivotée.
 - Outil Annotation (`I`) et panneau Annotations : notes avec auteur et couleur, gardées dans le document ; Fichier ›
   Importation › Annotations reprend celles d'un PSD ou d'un document Imagine. Le bouton de la barre d'options
-  reste enfoncé tant que le panneau est visible.
+  reste enfoncé tant que le panneau est visible. **Échap** garde le texte saisi et quitte le champ.
 - Règles en sept unités (pixels, pouces, centimètres, millimètres, points, picas, pour cent)
 - La **Pipette** glissée sur une autre fenêtre de document en prend la couleur.
 - Avec la **Pipette**, Alt enfoncé à l'appui envoie la couleur à l'arrière-plan pour tout le glisser.
@@ -611,7 +611,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   le panneau Propriétés. Il suit la retouche pendant le geste, par étapes sur un grand document, et prend ses valeurs exactes au relâchement. On ne le peint pas : Convertir en masque peint fige ses valeurs. Une
   image en niveaux de gris n'a pas de plage de teintes. Le fichier `.imagine` garde ses réglages (il demande alors une version d'Imagine
   qui les connaît) ; un PSD ou un TIFF reçoit ses valeurs, avec un avertissement. Ses
-  réglages, comme l'ordre, l'opération et le nom d'un masque, s'enregistrent dans les actions d'Imagine.
+  réglages, comme l'ordre, l'opération et le nom d'un masque, s'enregistrent dans les actions d'Imagine. Le glisser d'un masque sur un
+  autre calque aussi.
 - Affichage du masque de fusion : Alt + clic sur sa vignette le montre seul, `\` en surimpression rouge ; « Options du
   masque de fusion… » règle la couleur et l'opacité de la surimpression
 - Masques vectoriels, sur les calques et les groupes : Calque › Masque vectoriel (Tout faire apparaître, Tout masquer, Tracé sélectionné, Supprimer, Activer, Lier) et Calque › Pixellisation › Forme, Fond et Masque vectoriel ; dans le panneau Calques, Ctrl + clic sur sa vignette le récupère comme sélection, Maj + clic le désactive, un clic sur le lien le délie ; un calque de remplissage créé avec un tracé actif est masqué par lui
@@ -867,6 +868,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Les calques placés hors des plans restent visibles. Cette couleur ne fait pas partie de l’image exportée.
 - Dans l’engrenage, décochez **Imbriquer les calques automatiquement** pour déplacer un calque avec les
   flèches sans changer de plan de travail.
+- Des calques collés, ou un texte posé d'un clic, hors du plan de travail actif vont dans le plan plus haut qui les couvre, ou au
+  premier niveau.
 - Quand vous glissez un calque sur un plan de travail, il le rejoint automatiquement. Dans le panneau Calques,
   activez **Empêcher l’imbrication automatique dans les plans de travail** pour le garder dans son groupe ou
   son plan actuel. Sur un plan de travail, ce verrou empêche aussi de capturer les calques qu’il recouvre.
