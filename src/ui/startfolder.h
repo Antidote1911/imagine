@@ -11,4 +11,8 @@
 bool answersWithin(std::chrono::milliseconds limit, std::function<bool()> ask);
 QString startFolder(const QString& dir); // dir, ou rien s'il n'existe pas ou ne répond pas
 QString lastFolder();                    // le dernier dossier employé
+// Où commence une exportation : le dossier de la dernière réussie, sinon celui du document (saved, son dernier enregistrement, ou
+// celui de son fichier path), sinon le dernier employé. Un échec ne déplace rien (PhotoCraft #1826, #10192)
+QString exportFolder(const QString& saved, const QString& path);
+void rememberExportFolder(const QString& dir);
 QString startFile(const QString& dir, const QString& name); // name dans ce dossier, ou seul

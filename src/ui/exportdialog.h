@@ -44,6 +44,8 @@ private:
     void viewChanged();
     void resetAll();
     void addRow(double factor, const QString& suffix);
+    void rowsChanged(); // le bouton + se grise à dix tailles
+    class QToolButton* add_ = nullptr;
     // L'état de la boîte pour une étape du panneau Actions, avec le fichier ou le dossier choisi
     QString state() const;
     void setState(const QString& text);

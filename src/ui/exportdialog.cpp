@@ -21,6 +21,7 @@
 #include <QDialogButtonBox>
 #include <QDir>
 #include <QFile>
+#include <QRegularExpression>
 #include <QSaveFile>
 #include <QFileDialog>
 #include <QFileInfo>
@@ -55,6 +56,7 @@ namespace {
 
 // Tailles de « Tout mettre à l'échelle », comme dans Photoshop
 const double kFactors[] = {0.1, 0.25, 0.3, 0.33, 0.5, 0.75, 1, 1.25, 1.5, 2, 3};
+constexpr int kMaxScaleRows = 10; // PhotoCraft #13734
 // Qualité JPG de 1 à 7 (6 par défaut) et la qualité de l'encodeur de chaque cran (PhotoCraft 17097270a4)
 constexpr int kJpgQuality[] = {20, 35, 50, 65, 75, 93, 100};
 // Une ancienne qualité sur 100 donne le cran le plus proche
@@ -188,8 +190,15 @@ ExportAsDialog::ExportAsDialog(QWidget* parent, Session* session, bool layer) : 
     left->addLayout(head);
     rows_ = new QVBoxLayout;
     left->addLayout(rows_);
-    addRow(1, QString());
-    auto* add = new QToolButton;
+    // Les tailles de la dernière exportation (PhotoCraft #13734)
+    const QJsonArray kept = QJsonDocument::fromJson(settings.value(QStringLiteral("exportAs/scaleAll")).toByteArray()).array();
+    const bool valid = !kept.isEmpty() && kept.size() <= kMaxScaleRows && std::ranges::all_of(kept, [](const QJsonValue& row) {
+        return std::ranges::find(kFactors, row.toArray().at(0).toDouble()) != std::end(kFactors) && row.toArray().at(1).toString().size() <= 64;
+    });
+    if (valid)
+        for (const QJsonValue& row : kept) addRow(row.toArray().at(0).toDouble(), row.toArray().at(1).toString());
+    else addRow(1, QString());
+    auto* add = add_ = new QToolButton;
     add->setObjectName(QStringLiteral("addScale"));
     add->setIcon(icons::get(QStringLiteral("plus")));
     add->setToolTip(tr("Ajouter une taille"));
@@ -205,9 +214,11 @@ ExportAsDialog::ExportAsDialog(QWidget* parent, Session* session, bool layer) : 
                 break;
             }
         addRow(next, QStringLiteral("@%1x").arg(next));
+        rowsChanged();
         updatePreview();
     });
     left->addWidget(add, 0, Qt::AlignLeft);
+    rowsChanged();
     if (!boards_.empty()) {
         auto* title = new QLabel(tr("Plans de travail"));
         left->addWidget(title);
@@ -366,13 +377,14 @@ ExportAsDialog::ExportAsDialog(QWidget* parent, Session* session, bool layer) : 
     scale_->setKeyboardTracking(false);
     resample_ = new QComboBox;
     resample_->setObjectName(QStringLiteral("exportResample"));
-    resample_->addItem(tr("Bicubique automatique"), static_cast<int>(img::Resample::BicubicAutomatic));
-    resample_->addItem(tr("Conserver les détails (agrandissement)"), static_cast<int>(img::Resample::PreserveDetails));
-    resample_->addItem(tr("Bicubique plus lisse (agrandissement)"), static_cast<int>(img::Resample::BicubicSmoother));
-    resample_->addItem(tr("Bicubique plus net (réduction)"), static_cast<int>(img::Resample::BicubicSharper));
+    // L'ordre de Photoshop (PhotoCraft #13737)
     resample_->addItem(tr("Bicubique (dégradés plus lisses)"), static_cast<int>(img::Resample::Bicubic));
-    resample_->addItem(tr("Au plus proche (contours nets)"), static_cast<int>(img::Resample::Nearest));
+    resample_->addItem(tr("Bicubique automatique"), static_cast<int>(img::Resample::BicubicAutomatic));
+    resample_->addItem(tr("Bicubique plus net (réduction)"), static_cast<int>(img::Resample::BicubicSharper));
+    resample_->addItem(tr("Bicubique plus lisse (agrandissement)"), static_cast<int>(img::Resample::BicubicSmoother));
     resample_->addItem(tr("Bilinéaire"), static_cast<int>(img::Resample::Bilinear));
+    resample_->addItem(tr("Au plus proche (contours nets)"), static_cast<int>(img::Resample::Nearest));
+    resample_->addItem(tr("Conserver les détails (agrandissement)"), static_cast<int>(img::Resample::PreserveDetails));
     sizeForm->addRow(tr("Largeur :"), width_);
     sizeForm->addRow(tr("Hauteur :"), height_);
     // Les tailles de la liste de Photoshop, et l'avertissement d'une taille arrondie ou bornée (PhotoCraft ccf5caeb88)
@@ -543,11 +555,17 @@ void ExportAsDialog::addRow(double factor, const QString& suffix)
         row->hide();
         row->setParent(nullptr);
         row->deleteLater();
+        rowsChanged();
         updatePreview();
     });
     l->addWidget(remove);
     rows_->addWidget(row);
     connect(size, &QComboBox::currentIndexChanged, this, &ExportAsDialog::updatePreview);
+}
+
+void ExportAsDialog::rowsChanged()
+{
+    if (add_) add_->setEnabled(findChildren<QWidget*>(QStringLiteral("scaleRow")).size() < kMaxScaleRows);
 }
 
 void ExportAsDialog::accept()
@@ -560,8 +578,8 @@ void ExportAsDialog::accept()
         return property("playedValues").toBool() ? reject() : void();
     }
     const QString base = boards_.empty() ? assets_.front().name : boardFileStems({boards_[which.front()].name}, 0).front();
-    const QString dir = session_->path().isEmpty() ? QSettings().value(QStringLiteral("files/lastDir"), QDir::homePath()).toString()
-                                                   : QFileInfo(session_->path()).path();
+    QString dir = exportFolder(session_->saveFolder(), session_->path());
+    if (dir.isEmpty()) dir = QDir::homePath();
     const auto suffixes = findChildren<QLineEdit*>(QStringLiteral("scaleSuffix"));
     const bool played = property("playedValues").toBool() && !target_.isEmpty(), folder = suffixes.size() > 1 || which.size() > 1;
     QString target = played ? target_ : QString();
@@ -580,6 +598,10 @@ void ExportAsDialog::accept()
         return played ? reject() : void();
     }
     target_ = QFileInfo(target).absoluteFilePath();
+    if (!played) {
+        session_->setSaveFolder(folder ? target_ : QFileInfo(target_).path());
+        rememberExportFolder(session_->saveFolder());
+    }
     {
         const QSignalBlocker block(state_);
         state_->setText(state());
@@ -648,6 +670,7 @@ void ExportAsDialog::setState(const QString& text)
             rows_->removeWidget(row);
         }
         for (const QJsonValue& size : sizes) addRow(size.toArray().at(0).toDouble(1), size.toArray().at(1).toString());
+        rowsChanged();
     }
     choose(format_, o.value(QStringLiteral("format")).toString());
     check(transparency_, "transparency");
@@ -685,7 +708,7 @@ void ExportAsDialog::resetAll()
     scale_->setValue(100);
     canvasW_->setValue(source_.width());
     canvasH_->setValue(source_.height());
-    resample_->setCurrentIndex(0);
+    resample_->setCurrentIndex(resample_->findData(static_cast<int>(img::Resample::BicubicAutomatic)));
     syncing_ = false;
 }
 
@@ -1053,19 +1076,34 @@ void ExportAsDialog::updatePreview()
 
 bool ExportAsDialog::exportTo(const QString& target, QString* error)
 {
-    QSettings settings;
-    settings.setValue(QStringLiteral("exportAs/format"), suffix());
-    settings.setValue(QStringLiteral("exportAs/transparency"), transparency_->isChecked());
-    settings.setValue(QStringLiteral("exportAs/smaller"), smaller_->isChecked());
-    settings.setValue(QStringLiteral("exportAs/quality"), quality_->value());
-    settings.setValue(QStringLiteral("exportAs/webpQuality"), webpQuality_->value());
-    settings.setValue(QStringLiteral("exportAs/webpLossless"), webpLossless_->isChecked());
-    settings.setValue(QStringLiteral("exportAs/embed"), embed_->isChecked());
-    settings.setValue(QStringLiteral("exportAs/srgb"), srgb_->isChecked());
-    settings.setValue(QStringLiteral("exportAs/copyright"), copyright_->isChecked());
+    const bool played = property("playedValues").toBool();
+    if (!played) { // une étape rejouée laisse les réglages retenus (PhotoCraft)
+        QSettings settings;
+        settings.setValue(QStringLiteral("exportAs/format"), suffix());
+        settings.setValue(QStringLiteral("exportAs/transparency"), transparency_->isChecked());
+        settings.setValue(QStringLiteral("exportAs/smaller"), smaller_->isChecked());
+        settings.setValue(QStringLiteral("exportAs/quality"), quality_->value());
+        settings.setValue(QStringLiteral("exportAs/webpQuality"), webpQuality_->value());
+        settings.setValue(QStringLiteral("exportAs/webpLossless"), webpLossless_->isChecked());
+        settings.setValue(QStringLiteral("exportAs/embed"), embed_->isChecked());
+        settings.setValue(QStringLiteral("exportAs/srgb"), srgb_->isChecked());
+        settings.setValue(QStringLiteral("exportAs/copyright"), copyright_->isChecked());
+        settings.setValue(QStringLiteral("exportAs/scaleAll"), QJsonDocument(QJsonDocument::fromJson(state().toUtf8()).object().value(QStringLiteral("sizes")).toArray()).toJson(QJsonDocument::Compact));
+    }
     const std::vector<Output> files = outputs(target, error);
     if (files.empty()) return false;
     const bool folder = files.size() > 1;
+    // Plusieurs tailles du document ou d'un calque : seul un dossier a été choisi, rien de ce qui s'y trouve n'est remplacé
+    // (PhotoCraft #15028)
+    const bool fresh = folder && !played && boards_.empty() && assets_.size() == 1;
+    const auto taken = [](const QString& path) { return QFileInfo::exists(path) || QFileInfo(path).isSymLink(); };
+    const QString exists = tr("« %1 » existe déjà ; rien n'a été écrit. Choisissez un autre dossier ou changez le suffixe.");
+    if (fresh)
+        for (const Output& f : files)
+            if (taken(f.path)) {
+                if (error) *error = exists.arg(QDir::toNativeSeparators(f.path));
+                return false;
+            }
     int written = 0;
     const auto failed = [&](const QString& why) {
         if (error) *error = written ? tr("%1\n%n fichier(s) écrit(s) avant l'erreur.", nullptr, written).arg(why) : why;
@@ -1075,6 +1113,8 @@ bool ExportAsDialog::exportTo(const QString& target, QString* error)
         QString why;
         const QByteArray bytes = encodedFrom(assets_[asset], factor, nullptr, nullptr, &why);
         if (bytes.isEmpty()) return failed(why);
+        // Un fichier apparu depuis le contrôle, pendant l'encodage par exemple, reste aussi (PhotoCraft #19404)
+        if (fresh && taken(path)) return failed(tr("« %1 » existe déjà.").arg(QDir::toNativeSeparators(path)));
         if (folder && QFileInfo(path).isSymLink()) QFile::remove(path); // seul le dossier a été choisi : on n'écrit pas au bout d'un lien
         QSaveFile out(path);
         if (!out.open(QIODevice::WriteOnly) || out.write(bytes) != bytes.size() || !out.commit())
@@ -1111,13 +1151,15 @@ std::vector<ExportAsDialog::Output> ExportAsDialog::outputs(const QString& targe
     QSet<QString> taken;
     for (size_t k = 0; k < which.size(); ++k)
         for (int i = 0; i < sizes.size(); ++i) {
-            QString name = stems[qsizetype(k)] + suffixes.value(i)->text() + QLatin1Char('.') + suffix();
-            if (!boards_.empty()) { // rien n'est écrit si un nom ne va pas
+            // Rien n'est écrit si un nom ne va pas ; un signe qu'un nom de fichier ne peut pas avoir devient « _ » (PhotoCraft #13734)
+            QString name = stems[qsizetype(k)] + QString(suffixes.value(i)->text()).replace(QRegularExpression(QStringLiteral("[\\x00-\\x1f\\x7f<>:\"/\\\\|?*]")), QStringLiteral("_"))
+                           + QLatin1Char('.') + suffix();
+            if (!boards_.empty()) {
                 name = deviceSafe(name);
                 if (name.toUtf8().size() > kMaxExportName) return fail(tr("Le nom de fichier « %1 » serait trop long ; raccourcissez le suffixe.").arg(name));
-                if (taken.contains(fileKey(name))) return fail(tr("Deux tailles donneraient le même fichier « %1 » ; donnez un suffixe à chacune.").arg(name));
-                taken.insert(fileKey(name));
             }
+            if (taken.contains(fileKey(name))) return fail(tr("Deux tailles donneraient le même fichier « %1 » ; donnez un suffixe à chacune.").arg(name));
+            taken.insert(fileKey(name));
             out.push_back({which[k], sizes[i]->currentData().toDouble(), QDir(target).filePath(name)});
         }
     return out;

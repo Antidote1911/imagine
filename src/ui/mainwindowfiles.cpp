@@ -783,7 +783,8 @@ bool MainWindow::quickExportPng(CanvasWidget* canvas, QString path, bool layer)
                          : s->path().isEmpty() ? QString(s->title()).replace(QRegularExpression(QStringLiteral("[/\\\\:*?\"<>|]")), QStringLiteral("_")) : QFileInfo(s->path()).completeBaseName();
     if (assets.size() > 1) {
         // Plusieurs calques : un fichier chacun, sous son nom, dans un dossier ; un fichier qui existe est gardé
-        if (path.isEmpty()) path = QFileDialog::getExistingDirectory(this, tr("Choisir un dossier pour les fichiers exportés"), lastFolder());
+        const bool asked = path.isEmpty();
+        if (asked) path = QFileDialog::getExistingDirectory(this, tr("Choisir un dossier pour les fichiers exportés"), exportFolder(s->saveFolder(), s->path()));
         if (path.isEmpty()) return false;
         QSet<QString> reserved;
         for (const Session::LayerAsset& a : assets) reserved.insert(a.name.toCaseFolded());
@@ -799,6 +800,10 @@ bool MainWindow::quickExportPng(CanvasWidget* canvas, QString path, bool layer)
                 return false;
             }
         }
+        if (asked) {
+            s->setSaveFolder(path);
+            rememberExportFolder(path);
+        }
         statusBar()->showMessage(tr("%n fichier(s) exporté(s).", nullptr, static_cast<int>(assets.size())), 6000);
         fireScriptEvent(QStringLiteral("export"));
         return true;
@@ -811,9 +816,9 @@ bool MainWindow::quickExportPng(CanvasWidget* canvas, QString path, bool layer)
         const QString assets = (s->path().isEmpty() ? near.fileName() : near.completeBaseName()) + QStringLiteral("-assets");
         if (dir.mkpath(assets)) path = dir.filePath(assets + QLatin1Char('/') + base + QLatin1Char('.') + e.format);
     }
-    if (path.isEmpty()) {
-        const QString dir = s->path().isEmpty() ? QSettings().value(QStringLiteral("files/lastDir")).toString() : QFileInfo(s->path()).path();
-        path = QFileDialog::getSaveFileName(this, tr("Exportation rapide au format %1").arg(format), startFile(dir, base + QLatin1Char('.') + e.format),
+    const bool asked = path.isEmpty();
+    if (asked) {
+        path = QFileDialog::getSaveFileName(this, tr("Exportation rapide au format %1").arg(format), startFile(exportFolder(s->saveFolder(), s->path()), base + QLatin1Char('.') + e.format),
                                             QStringLiteral("%1 (*.%2)").arg(format, e.format));
         if (path.isEmpty()) return false;
         if (QFileInfo(path).suffix().isEmpty()) path += QLatin1Char('.') + e.format;
@@ -851,6 +856,10 @@ bool MainWindow::quickExportPng(CanvasWidget* canvas, QString path, bool layer)
         QMessageBox::warning(this, tr("Exportation impossible"), tr("« %1 » n'a pas pu être exporté :\n%2").arg(QFileInfo(path).fileName(), bytes.isEmpty() ? error : out.errorString()));
         return false;
     }
+    if (asked) {
+        s->setSaveFolder(QFileInfo(path).absolutePath());
+        rememberExportFolder(s->saveFolder());
+    }
     statusBar()->showMessage(tr("Exporté."), 6000);
     fireScriptEvent(QStringLiteral("export"));
     return true;
@@ -880,14 +889,16 @@ bool MainWindow::saveACopy(CanvasWidget* canvas)
 {
     if (!canvas) return false;
     Session* s = canvas->session();
-    const QString dir = s->path().isEmpty() ? QSettings().value(QStringLiteral("files/lastDir")).toString() : QFileInfo(s->path()).path();
+    const QString dir = !startFolder(s->saveFolder()).isEmpty() ? s->saveFolder()
+                        : s->path().isEmpty() ? QSettings().value(QStringLiteral("files/lastDir")).toString() : QFileInfo(s->path()).path();
     const QString base = s->path().isEmpty() ? s->title() : QFileInfo(s->path()).completeBaseName();
     const QString own = QFileInfo(s->path()).suffix().toLower();
     const bool readOnlyAvif = own == QLatin1String("avif") && !img::canEncodeAvif();
     const QString suffix = s->path().isEmpty() || readOnlyAvif || (s->doc().layerCount() > 1 && !psdfiles::isSuffix(own)) ? QString::fromLatin1(kNativeSuffix) : own;
     // Les types de Personnaliser les formats de fichier de la boîte Enregistrer ; un format désactivé devient psd
     QString filter, wanted = suffix;
-    const QStringList filters = saveformats::dialogFilters(wanted, &filter);
+    // et, d'eux, ceux qui prennent le mode et la profondeur du document (PhotoCraft #14170)
+    const QStringList filters = saveformats::dialogFilters(wanted, &filter, nullptr, &s->doc().color.format);
     const QString start = startFile(dir, (prefs_.doNotAppendCopy || s->path().isEmpty() ? base : tr("%1 copie").arg(base)) + QLatin1Char('.') + wanted);
     QString path = QFileDialog::getSaveFileName(this, tr("Enregistrer une copie"), start, filters.join(QStringLiteral(";;")), &filter);
     if (path.isEmpty()) return false;
@@ -895,6 +906,11 @@ bool MainWindow::saveACopy(CanvasWidget* canvas)
         const qsizetype star = filter.indexOf(QStringLiteral("*."));
         path += QLatin1Char('.') + filter.mid(star + 2).section(QRegularExpression(QStringLiteral("[ )]")), 0, 0);
     }
+    if (!saveformats::copyTakes(s->doc().color.format, QFileInfo(path).suffix().toLower())) { // une extension tapée à la main
+        QMessageBox::warning(this, tr("Enregistrer une copie"), tr("Choisissez un type de fichier qui prend le mode colorimétrique et la profondeur de ce document."));
+        return false;
+    }
+    s->setSaveFolder(QFileInfo(path).absolutePath());
     if (refuseMockupExport(s, path)) return false;
     imageio::WriteOptions options; // Options du format avant l'écriture (PhotoCraft save_a_copy)
     if (!askSaveOptions(s, path, options)) return false;
@@ -1024,6 +1040,7 @@ bool MainWindow::saveAs(CanvasWidget* canvas, QString* failure, bool fromSave)
         path += QLatin1Char('.') + filter.mid(star + 2).section(QRegularExpression(QStringLiteral("[ )]")), 0, 0);
     }
     QSettings().setValue(QStringLiteral("files/lastDir"), QFileInfo(path).absolutePath());
+    s->setSaveFolder(QFileInfo(path).absolutePath());
     if (refuseMockupExport(s, path, failure)) return false;
     imageio::WriteOptions options; // Options JPEG, TIFF, Targa ou DDS d'abord (PhotoCraft save_to)
     if (!askSaveOptions(s, path, options)) return false;

@@ -8395,6 +8395,10 @@ private slots:
             QVERIFY(dlg);
             const auto close = qScopeGuard([dlg] { dlg->reject(); });
             QCOMPARE(dlg->findChild<QSpinBox*>(QStringLiteral("exportWidth"))->value(), 40);
+            // Les deux tailles d'avant sont retenues (PhotoCraft #13734) : une seule ici
+            const auto rows = dlg->findChildren<QWidget*>(QStringLiteral("scaleRow"));
+            QCOMPARE(rows.size(), 2);
+            rows.last()->findChild<QToolButton*>()->click();
             QVERIFY(dlg->exportTo(dir.filePath(QStringLiteral("calque"))));
             QCOMPARE(QImage(dir.filePath(QStringLiteral("calque.png"))).size(), QSize(40, 60));
             done = true;

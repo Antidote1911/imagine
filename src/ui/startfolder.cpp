@@ -30,6 +30,15 @@ QString startFolder(const QString& dir)
 
 QString lastFolder() { return startFolder(QSettings().value(QStringLiteral("files/lastDir")).toString()); }
 
+QString exportFolder(const QString& saved, const QString& path)
+{
+    for (const QString& dir : {QSettings().value(QStringLiteral("export/lastFolder")).toString(), saved, path.isEmpty() ? QString() : QFileInfo(path).path()})
+        if (const QString folder = startFolder(dir); !folder.isEmpty()) return folder;
+    return lastFolder();
+}
+
+void rememberExportFolder(const QString& dir) { QSettings().setValue(QStringLiteral("export/lastFolder"), dir); }
+
 QString startFile(const QString& dir, const QString& name)
 {
     const QString folder = startFolder(dir);

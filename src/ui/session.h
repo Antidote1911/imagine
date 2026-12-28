@@ -106,6 +106,9 @@ public:
 
     QString path() const { return path_; }
     QString title() const;
+    // Dossier du dernier enregistrement, ou de la dernière exportation réussie, de ce document pendant la session (PhotoCraft #1826)
+    QString saveFolder() const { return saveFolder_; }
+    void setSaveFolder(const QString& dir) { saveFolder_ = dir; }
     void setUntitledName(const QString& name)
     {
         untitled_ = name;
@@ -1896,6 +1899,7 @@ private:
     bool upright_ = false;
     std::vector<uint32_t> selectedSlices_;
     std::optional<QRect> selectedAuto_;
+    QString saveFolder_;
     uint64_t backgroundUid_ = 0; // identifiant de l'ancien arrière-plan, pour Arrière-plan d'après un calque
     bool slicesLocked_ = false;
     struct LayerDrop {

@@ -189,9 +189,25 @@ QStringList keeping(const img::Document& doc, const QStringList& ids)
     return out;
 }
 
-QStringList dialogFilters(QString& suffix, QString* selected, const img::Document* whole)
+bool copyTakes(const img::PixelFormat& f, const QString& suffix)
+{
+    using M = img::ColorMode;
+    using S = img::SampleType;
+    const bool eight = f.sample == S::U8, deep = f.mode == M::Rgb && f.sample == S::F32;
+    if (!deep && !(eight && (f.mode == M::Rgb || f.mode == M::Cmyk))) return true;
+    QString id = suffix;
+    for (const QString& known : ids())
+        if (filter(known).contains(QStringLiteral("*.%1)").arg(suffix)) || filter(known).contains(QStringLiteral("*.%1 ").arg(suffix))) id = known;
+    if (id == QLatin1String("imagine") || required(id)) return true;
+    const auto among = [&id](const char* names) { return QString::fromLatin1(names).split(QLatin1Char(' ')).contains(id); };
+    if (deep) return among("exr fits hdr pnm tif"); // JPEG XL n'écrit pas les nombres à virgule
+    return f.mode == M::Cmyk ? among("jpg pdf tif") : !among("cin exr hdr");
+}
+
+QStringList dialogFilters(QString& suffix, QString* selected, const img::Document* whole, const img::PixelFormat* copy)
 {
     Orders orders = load();
+    if (copy) orders.enabled.removeIf([copy](const QString& id) { return !copyTakes(*copy, id); });
     if (whole) orders.enabled = keeping(*whole, orders.enabled);
     QString id;
     for (const QString& f : ids())
