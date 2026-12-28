@@ -52513,7 +52513,9 @@ void testArtboardAndFrameCommands()
     e.addLayer("Fond");
     const int r = e.addLayer("Rouge");
     e.layer(r).pixels.fillRect({20, 10, 30, 20}, {255, 0, 0, 255});
+    e.layer(r).blend = BlendMode::Multiply;
     const int f = frameFromLayers(e, "Cadre 1", 0, 0);
+    CHECK(e.layer(f).blend == BlendMode::Multiply && e.layer(r).blend == BlendMode::Multiply); // une image seule garde sa fusion (#30564)
     CHECK(f >= 0 && e.layer(f).frame && frameContent(e, f) == r && e.layer(r).smart && e.layer(r).name == "Rouge");
     CHECK(e.layer(r).pixelAt(25, 15).r == 255);
     auto cb = e.layer(f).vmask->path.controlBounds();
@@ -53263,6 +53265,7 @@ static void testDisplayColor()
             v.proof = std::string(n) != "none";
             v.setup.kind = kind;
             v.setup.paper = std::string(n) == "paper";
+            if (kind == K::LegacyMacRgb && !gray) c.format.sample = SampleType::U16; // le gamma seul ; en 8 bits, les mesures plus bas
             const std::string name = std::string("view.") + doc + "." + n;
             const std::string& body = modeCases().at(name).body;
             const DisplayFilter f = displayFilter(c, v);
@@ -53292,6 +53295,23 @@ static void testDisplayColor()
             if (worst > 4 || wrong) std::printf("  %s : %d au point %zu (%d %d %d au lieu de %d %d %d), %d avertissements faux\n", name.c_str(), worst, at, px[at * 4], px[at * 4 + 1], px[at * 4 + 2], want[at * 4], want[at * 4 + 1], want[at * 4 + 2], wrong);
             CHECK(worst <= 4 && wrong <= 1); // 64 et 191 sur 255 : à côté des points de la table
         }
+    // Écran Macintosh en 8 bits : ses primaires, mesurées dans Photoshop par PhotoCraft (#32405) ; les gris restent neutres
+    {
+        ViewColor v;
+        v.proof = true;
+        v.setup.kind = K::LegacyMacRgb;
+        const DisplayFilter f = displayFilter({}, v);
+        const std::array<std::array<int, 6>, 4> seen{{{255, 0, 0, 255, 43, 6}, {0, 255, 0, 0, 250, 48}, {0, 0, 255, 25, 34, 251}, {0, 255, 255, 0, 252, 255}}};
+        CHECK(static_cast<bool>(f));
+        for (const auto& m : seen) {
+            uint8_t px[4] = {uint8_t(m[0]), uint8_t(m[1]), uint8_t(m[2]), 255};
+            f(px, 1, 1, 4);
+            CHECK(std::abs(px[0] - m[3]) < 4 && std::abs(px[1] - m[4]) < 4 && std::abs(px[2] - m[5]) < 4);
+        }
+        uint8_t grey[4] = {128, 128, 128, 255};
+        f(grey, 1, 1, 4);
+        CHECK(std::abs(grey[0] - grey[1]) < 2 && std::abs(grey[1] - grey[2]) < 2);
+    }
     // La plaque d'une encre : du blanc sans encre au noir, sans couleur (PhotoCraft #32402)
     for (int plate = 0; plate < 4; ++plate) {
         ViewColor v;

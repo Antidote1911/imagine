@@ -277,7 +277,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - View › Pattern Preview (not available with artboards; the document tiled around itself, moves wrap at the canvas edges, PhotoCraft's rule; View › Show › Pattern Preview Tile Bounds outlines the document itself in blue) and Pixel Art Preview (crisp pixels at every zoom)
 - With **Extras** off, **View › Show** marks hidden items with a dash. Pattern Preview Tile Bounds keeps its checkmark
   even during Pattern Preview.
-- View › Proof Setup and Proof Colors (`Ctrl+Y`): working CMYK or a custom profile, CMYK plates, Legacy Macintosh RGB, colour blindness (protanopia, deuteranopia), per window (PhotoCraft's rules)
+- View › Proof Setup and Proof Colors (`Ctrl+Y`): working CMYK or a custom profile, CMYK plates, Legacy Macintosh RGB (with that monitor's primaries in 8 bits), colour blindness (protanopia, deuteranopia), per window (PhotoCraft's rules)
 - With Proof Colors on, the tab title names the proof, for example “RGB/8/Cyan”.
 - A single ink plate is shown in neutral gray.
 - GPU display (OpenGL), merged image computed in tiles on several cores and at several scales: smooth zoom

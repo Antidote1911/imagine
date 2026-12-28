@@ -26,6 +26,17 @@ std::array<float, 3> legacyMac(const std::array<float, 3>& c)
     return o;
 }
 
+std::array<float, 3> appleRgb(const std::array<float, 3>& c)
+{
+    static constexpr float m[3][3] = {{1.068716f, -0.078610f, 0.009894f},
+                                   {0.024106f, 0.960071f, 0.015823f},
+                                   {0.001734f, 0.029741f, 0.968525f}};
+    std::array<float, 3> light, o;
+    for (size_t i = 0; i < 3; ++i) light[i] = std::pow(std::max(c[i], 0.f), 1.8f);
+    for (size_t i = 0; i < 3; ++i) o[i] = encode(std::clamp(m[i][0] * light[0] + m[i][1] * light[1] + m[i][2] * light[2], 0.f, 1.f));
+    return o;
+}
+
 std::array<float, 3> dichromat(const std::array<float, 3>& c, bool protanopia)
 {
     // Gamut réduit pour que les couleurs simulées restent affichables

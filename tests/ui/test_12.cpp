@@ -11529,6 +11529,62 @@ private slots:
         QCOMPARE(StyleLibrary::instance().groups().back().name, StyleLibrary::instance().groups()[groups].name + " 2");
         StyleLibrary::instance().resetForTests();
     }
+
+    // Série 395 : Tourbillon sur toutes les encres d'un document Multicouche, espace négatif d'un paragraphe (#31462), options de fusion
+    // d'un filtre placé sous un autre (#26617)
+    void inkTwirlNegativeSpaceAndFiltersAbove()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        ToolState tools;
+        ParagraphPanel panel(&tools);
+        auto fields = panel.findChildren<QDoubleSpinBox*>();
+        QVERIFY(fields.size() >= 5);
+        fields[3]->setValue(-12);
+        QVERIFY(tools.text.spaceBefore < 0 && fields[3]->minimum() < -100);
+
+        CanvasWidget* c = w.newDocument(40, 40, false);
+        Session* s = c->session();
+        s->doc().layer(s->doc().active()).pixels.fillRect({0, 0, 40, 40}, {200, 100, 50, 255});
+        w.command(QStringLiteral("layer.smartObjects.convertToSmartObject"))->trigger();
+        const int at = s->doc().active();
+        QVERIFY(s->editSmartFilters(at, QStringLiteral("Filtres"), [](img::SmartObject& sm) {
+            const auto paint = [](img::Rgba8 color) {
+                img::SmartFilter f;
+                f.name = "Aplat";
+                f.fn = [color](img::Plane& p, const img::Rect& r, const img::Mask&) { p.pixels.fillRect(r.translated(-p.x, -p.y), color); return r; };
+                return f;
+            };
+            sm.filters = {paint({0, 255, 0, 255}), paint({0, 0, 255, 255})};
+        }));
+        QCOMPARE(s->doc().layer(at).pixelAt(20, 20), (img::Rgba8{0, 0, 255, 255}));
+        QSettings().remove(QStringLiteral("dialogs/smartFiltersAboveSkip"));
+        bool told = false, below = false;
+        QTimer::singleShot(300, &w, [&] {
+            auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+            told = box && box->objectName() == QStringLiteral("smartFiltersAboveBox");
+            if (box) box->accept();
+            QTimer::singleShot(300, &w, [&] {
+                below = s->doc().layer(at).pixelAt(20, 20) == img::Rgba8{0, 255, 0, 255};
+                if (auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget())) {
+                    dlg->findChild<QSpinBox*>(QStringLiteral("smartFilterOpacity"))->setValue(50);
+                    dlg->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+                }
+            });
+        });
+        QVERIFY(w.smartFilterBlendingOptions(at, 0));
+        QVERIFY(told && below);
+        QCOMPARE(s->doc().layer(at).pixelAt(20, 20), (img::Rgba8{0, 0, 255, 255})); // le filtre du dessus est revenu
+        QVERIFY(s->doc().layer(at).smart->filters[1].visible && s->doc().layer(at).smart->filters[0].opacity == 128);
+
+        Session* inks = w.newDocument(40, 40, true)->session();
+        w.command(QStringLiteral("image.mode.multichannel"))->trigger();
+        QCOMPARE(inks->doc().color.format.mode, img::ColorMode::Multichannel);
+        for (const char* id : {"ripple", "shear", "spherize", "twirl", "wave", "zigZag"})
+            QTRY_VERIFY2(w.command(QStringLiteral("filter.distort.") + QLatin1String(id))->isEnabled(), id);
+    }
 };
 
 static const UiTestsIn<UiTest12> registered;

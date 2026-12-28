@@ -89,7 +89,8 @@ IccProfilePtr proxyProfile(const DocumentColor& c)
 using ColorFn = std::function<Vec3(const Vec3&)>;
 
 // Couleur affichable (0 à 1, droite) vers l'écran : l'épreuve ou la simple conversion ; vide si un profil manque
-ColorFn screenColor(const IccProfilePtr& src, const ViewColor& view, const IccProfilePtr& mon)
+// mac : document 8 bits sur un écran sRVB, où les primaires de l'écran Macintosh sont mesurées (PhotoCraft #32405)
+ColorFn screenColor(const IccProfilePtr& src, const ViewColor& view, const IccProfilePtr& mon, bool mac)
 {
     constexpr auto REL = RenderingIntent::RelativeColorimetric;
     if (!view.proof) {
@@ -101,7 +102,7 @@ ColorFn screenColor(const IccProfilePtr& src, const ViewColor& view, const IccPr
     switch (p.kind) {
     case ProofKind::LegacyMacRgb: {
         const auto t = ColorTransform::make(srgb, mon, REL, true);
-        return t ? ColorFn([t](const Vec3& v) { return eval(*t, legacyMac(v)); }) : ColorFn();
+        return t ? ColorFn([t, mac](const Vec3& v) { return eval(*t, mac ? appleRgb(v) : legacyMac(v)); }) : ColorFn();
     }
     case ProofKind::Protanopia:
     case ProofKind::Deuteranopia: {
@@ -240,7 +241,7 @@ DisplayFilter makeFilter(const DocumentColor& c, const ViewColor& view)
     const bool inks = c.duotone && !c.duotone->inks.empty() && c.format.mode == ColorMode::Duotone;
     const bool gray = src && src->space() == IccSpace::Gray;
     const bool hdr = c.format.sample == SampleType::F32 && !view.hdr.identity();
-    const ColorFn screen = screenColor(src, view, mon);
+    const ColorFn screen = screenColor(src, view, mon, c.format.sample == SampleType::U8 && sameColors(mon, IccProfile::builtin("srgb")));
     if (!screen) return {};
     const ColorFn color = !hdr ? screen : [screen, gain = std::exp2(view.hdr.exposure), g = 1.f / view.hdr.gamma](const Vec3& v) {
         Vec3 o;

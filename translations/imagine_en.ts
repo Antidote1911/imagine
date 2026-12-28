@@ -11487,6 +11487,10 @@ Fill: %3%</translation>
 <context>
     <name>MainWindow</name>
     <message>
+        <source>Les filtres dynamiques placés au-dessus de celui-ci n&apos;apparaissent pas dans l&apos;aperçu. Ils seront appliqués à la fermeture de la boîte.</source>
+        <translation>Smart filters stacked on top of this filter do not appear in the preview. They will be applied when the dialog closes.</translation>
+    </message>
+    <message>
         <source>le fichier n&apos;existe pas</source>
         <translation>the file does not exist</translation>
     </message>

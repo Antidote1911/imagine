@@ -266,6 +266,18 @@ std::optional<g::Texture> loadTexture(QWidget* parent, const QString& title = tr
     return result;
 }
 
+// L'ordre des listes de Photoshop, que ce soit celui des réglages enregistrés ou non (PhotoCraft #30059)
+std::vector<int> choiceOrder(const std::string& key, const std::vector<std::string>& choices)
+{
+    static const std::vector<std::string> listed{"brick", "blocks", "burlap", "canvas", "frosted", "sandstone", "tinyLens", "circle", "dot", "line",
+                                                 "bottom", "bottomLeft", "left", "topLeft", "top", "topRight", "right", "bottomRight"};
+    std::vector<int> order(choices.size());
+    std::iota(order.begin(), order.end(), 0);
+    if (key == "texture" || key == "patternType" || key == "light")
+        std::ranges::stable_sort(order, {}, [&](int c) { return std::ranges::find(listed, choices[static_cast<size_t>(c)]) - listed.begin(); });
+    return order;
+}
+
 void showTexture(QComboBox* box, int row, const g::Texture& t)
 {
     const QSignalBlocker block(box);
@@ -807,15 +819,17 @@ std::optional<LastFilter> runFilterGallery(QWidget* parent, Session* session, co
             } else if (p.kind == g::ParamKind::Choice) {
                 auto* box = new QComboBox;
                 box->setObjectName(QStringLiteral("gallery_") + QString::fromStdString(key));
-                for (const std::string& c : p.choices) box->addItem(choiceLabel(c));
-                box->setCurrentIndex(static_cast<int>(e.get(key)));
+                const std::vector<int> order = choiceOrder(key, p.choices); // les réglages gardent la place du choix dans p.choices
+                for (const int c : order) box->addItem(choiceLabel(p.choices[static_cast<size_t>(c)]));
+                const auto rowOf = [order](float value) { return static_cast<int>(std::ranges::find(order, static_cast<int>(value)) - order.begin()); };
+                box->setCurrentIndex(rowOf(e.get(key)));
                 const int presets = box->count();
                 QObject::connect(box, &QComboBox::currentIndexChanged, box, [=](int i) {
                     auto& current = state->stack[static_cast<size_t>(state->current)];
                     if (i == presets && key == "texture") {
                         if (!current.setTexture(box->itemData(i).toByteArray().toStdString())) return;
-                    } else {
-                        current.set(key, static_cast<float>(i));
+                    } else if (i >= 0 && i < static_cast<int>(order.size())) {
+                        current.set(key, static_cast<float>(order[static_cast<size_t>(i)]));
                     }
                     changed();
                 });
@@ -836,7 +850,7 @@ std::optional<LastFilter> runFilterGallery(QWidget* parent, Session* session, co
                         const auto& current = state->stack[static_cast<size_t>(state->current)];
                         fallback->setVisible(current.texture() != nullptr);
                         if (!current.texture()) return;
-                        const auto preset = box->itemText(static_cast<int>(current.get("texture")));
+                        const auto preset = box->itemText(rowOf(current.get("texture")));
                         fallback->setText(tr(QT_TRANSLATE_NOOP("FilterGallery", "Si Photoshop recalcule ce filtre dynamique, il utilisera « %1 ».")).arg(preset));
                     };
                     explain();

@@ -698,6 +698,9 @@ bool MainWindow::smartFilterBlendingOptions(int layer, int index)
         const img::Rect b = t.bounds();
         emit s->pixelsChanged(was.united(QRect(b.x, b.y, b.w, b.h)));
     };
+    // Les filtres du dessus ne paraissent pas dans l'aperçu ; ils reviennent à la fermeture, et la boîte le dit (PhotoCraft #26617)
+    const bool above = l.smart->filtersEnabled &&
+                       std::any_of(l.smart->filters.begin() + index + 1, l.smart->filters.end(), [](const img::SmartFilter& g) { return g.visible; });
     const auto opacityOf = [&] { return static_cast<uint8_t>((opacity->value() * 255 + 50) / 100); };
     const auto settingsOf = [&](img::SmartObject& sm) {
         img::SmartFilter& g = sm.filters[static_cast<size_t>(index)];
@@ -720,6 +723,7 @@ bool MainWindow::smartFilterBlendingOptions(int layer, int index)
             img::SmartFilter& g = sm.filters[static_cast<size_t>(index)];
             g.blend = blend;
             g.opacity = opacity;
+            for (size_t k = static_cast<size_t>(index) + 1; k < sm.filters.size(); ++k) sm.filters[k].visible = false;
         });
         if (!render) return false;
         LiveFilter all;
@@ -736,7 +740,10 @@ bool MainWindow::smartFilterBlendingOptions(int layer, int index)
         if (request()) return;
         restore();
         img::Layer next = s->doc().layer(layer);
-        img::editSmartFilters(next, s->doc().bounds(), settingsOf);
+        img::editSmartFilters(next, s->doc().bounds(), [&](img::SmartObject& sm) {
+            settingsOf(sm);
+            for (size_t k = static_cast<size_t>(index) + 1; k < sm.filters.size(); ++k) sm.filters[k].visible = false;
+        });
         show(next);
     };
     const auto changed = [&] { return blendModeOf(mode) != f.blend || opacityOf() != f.opacity; };
@@ -757,9 +764,23 @@ bool MainWindow::smartFilterBlendingOptions(int layer, int index)
     connect(opacity, &QSpinBox::valueChanged, &dlg, update);
     connect(mode, &QComboBox::currentIndexChanged, &dlg, update);
     connect(preview, &QCheckBox::toggled, &dlg, update);
+    if (above) {
+        update();
+        QTimer::singleShot(0, &dlg, [&dlg] {
+            const QString key = QStringLiteral("dialogs/smartFiltersAboveSkip");
+            if (QSettings().value(key).toBool()) return;
+            QMessageBox box(QMessageBox::Information, tr("Imagine"), tr("Les filtres dynamiques placés au-dessus de celui-ci n'apparaissent pas dans l'aperçu. Ils seront appliqués à la fermeture de la boîte."),
+                            QMessageBox::Ok, &dlg);
+            box.setObjectName(QStringLiteral("smartFiltersAboveBox"));
+            auto* skip = new QCheckBox(tr("Ne plus afficher"));
+            box.setCheckBox(skip);
+            box.exec();
+            if (skip->isChecked()) QSettings().setValue(key, true);
+        });
+    }
     const bool ok = dlg.exec() == QDialog::Accepted;
-    // L'aperçu des derniers réglages est le résultat ; sinon (petite image) il se calcule ici
-    const auto result = live.started() && live.settled() ? *made : std::optional<img::Layer>();
+    // L'aperçu des derniers réglages est le résultat ; sinon (petite image, filtres au-dessus) il se calcule ici
+    const auto result = !above && live.started() && live.settled() ? *made : std::optional<img::Layer>();
     live.stop();
     if (!ok || !changed()) {
         restore();

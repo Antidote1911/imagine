@@ -2157,6 +2157,11 @@ est terminée. Les écarts qui restent sont en section 7.
       sur un calque vide (#31939) ; journal des mesures : question de la corbeille, menu d'une ligne, coche de l'histogramme ; un fichier
       `.asl` rechargé donne un groupe numéroté (#30935). Essai `proofTitleFrameAndMeasurementMenu`. Déjà conformes : noms des étapes du
       cadre (#31351), modes grisés de la page Document (#30116), curseur N en mode Masque (#31904).
+- [x] Série 395 : Onde, Cisaillement, Sphérisation, Tourbillon, Vagues et Zigzag sur toutes les encres d'un document Multicouche ; Echelle basée
+      sur le contenu garde une sélection qui n'est pas un rectangle (#30949) ; Cadre d'après des calques garde la fusion d'une image seule
+      (#30564) ; espaces avant et après négatifs (#31462) ; primaires de RVB Macintosh hérité (#32405) ; ordre des listes de la Galerie de
+      filtres (#30059) ; couleurs de départ du rendu Cadre ; aperçu des options de fusion d'un filtre sans ceux du dessus (#26617).
+      Essai `inkTwirlNegativeSpaceAndFiltersAbove`.
 - [ ] Rangées « Aperçu du recadrage » du panneau Calques et titre de l'onglet pendant un recadrage (#17661, #17662).
 - [x] Retrait des lignes suivantes d'une liste à puces ou numérotée dans un cadre (PhotoCraft #31460), série 378, essai `listHangingIndent`.
 - [x] Alertes du Crayon (#32950), coin de l'image gardé par le format des pixels (#32407), Conversion de point sur une forme verrouillée

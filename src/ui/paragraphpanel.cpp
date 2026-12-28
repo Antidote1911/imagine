@@ -160,7 +160,8 @@ void ParagraphPanel::refresh()
         fields_[i]->setDecimals(units.kind == 0 ? 1 : 3);
         // Paragraphes différents : la plus petite valeur, montrée par un champ vide
         const bool mixed = tools_->mixedParagraph(P::IndentLeft << i);
-        fields_[i]->setRange((i >= 3 ? 0 : -1296 * units.scale()) - (mixed ? 1 : 0), 1296 * units.scale());
+        fields_[i]->setRange(-1296 * units.scale() - (mixed ? 1 : 0), // espaces avant et après compris (PhotoCraft #31462)
+                             1296 * units.scale());
         fields_[i]->setSuffix(units.suffix());
         fields_[i]->setSpecialValueText(mixed ? QStringLiteral(" ") : QString());
         fields_[i]->setValue(mixed ? fields_[i]->minimum() : values[i] * units.scale());
@@ -365,7 +366,7 @@ void ParagraphPanel::readField(int i)
     // Ne jamais réécrire les quatre autres mesures avec leurs valeurs arrondies à l'écran.
     img::TextContent& t = tools_->text;
     float* values[5] = {&t.indentLeft, &t.indentRight, &t.indentFirst, &t.spaceBefore, &t.spaceAfter};
-    *values[i] = static_cast<float>(std::max(fields_[i]->value() / tools_->textUnits.scale(), i >= 3 ? 0.0 : -1296.0));
+    *values[i] = static_cast<float>(std::max(fields_[i]->value() / tools_->textUnits.scale(), -1296.0));
     tools_->paraChosen |= img::ParaPatch::IndentLeft << i;
     emit changed();
 }

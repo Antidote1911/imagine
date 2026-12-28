@@ -437,7 +437,7 @@ bool runPictureFrame(QWidget* parent, Session* session)
                                                   "Zigzag",        "Points",            "Corde",   "Festons",       "Double filet", "Flocons", "Etoiles", "Cœurs"};
     for (int i = 0; i < img::art::kFrameStyles; ++i) names << QStringLiteral("%1. %2").arg(i + 1).arg(QObject::tr(styles[i]));
     frame = dlg.choice(basic, QObject::tr("Cadre :"), QStringLiteral("frameStyle"), names, 0);
-    vine = dlg.swatch(basic, QObject::tr("Couleur de la vigne :"), QStringLiteral("frameVine"), QColor(64, 102, 38));
+    vine = dlg.swatch(basic, QObject::tr("Couleur de la vigne :"), QStringLiteral("frameVine"), QColor(64, 84, 35));
     margin = dlg.slider(basic, QObject::tr("Marge :"), QStringLiteral("frameMargin"), 0, 30, 4);
     size = dlg.slider(basic, QObject::tr("Taille :"), QStringLiteral("frameSize"), 1, 100, 50);
     arrangement = dlg.slider(basic, QObject::tr("Disposition :"), QStringLiteral("frameArrangement"), 1, 100, 50);
@@ -445,8 +445,8 @@ bool runPictureFrame(QWidget* parent, Session* session)
     lines = dlg.slider(adv, QObject::tr("Nombre de lignes :"), QStringLiteral("frameLines"), 1, 5, 1);
     thickness = dlg.slider(adv, QObject::tr("Epaisseur :"), QStringLiteral("frameThickness"), 1, 100, 30);
     fade = dlg.slider(adv, QObject::tr("Estomper :"), QStringLiteral("frameFade"), 0, 100, 0);
-    flower = dlg.swatch(adv, QObject::tr("Couleur des fleurs :"), QStringLiteral("frameFlower"), QColor(230, 77, 115));
-    leaf = dlg.swatch(adv, QObject::tr("Couleur des feuilles :"), QStringLiteral("frameLeaf"), QColor(77, 153, 51));
+    flower = dlg.swatch(adv, QObject::tr("Couleur des fleurs :"), QStringLiteral("frameFlower"), QColor(0, 88, 220));
+    leaf = dlg.swatch(adv, QObject::tr("Couleur des feuilles :"), QStringLiteral("frameLeaf"), QColor(128, 215, 72));
     seed = dlg.slider(adv, QObject::tr("Variation :"), QStringLiteral("frameSeed"), 0, 100, 0);
     return dlg.exec(QObject::tr("Cadre"), QObject::tr("Cadre photo"));
 }

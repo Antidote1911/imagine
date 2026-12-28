@@ -304,7 +304,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Affichage › Aperçu du motif (indisponible avec des plans de travail ; le document répété tout autour, les déplacements bouclent aux bords de la zone de travail, règle de PhotoCraft ; Affichage › Afficher › Limites des carreaux de l'aperçu du motif entoure le document lui-même en bleu) et Aperçu pixel art (pixels nets à tous les zooms)
 - Quand **Extras** est désactivé, le menu **Affichage › Afficher** indique les éléments masqués par un tiret.
   Les limites des carreaux gardent leur coche, même pendant l’aperçu du motif.
-- Affichage › Format d'épreuve et Couleurs d'épreuve (`Ctrl+Y`) : CMJN de travail ou profil personnalisé, plaques CMJN, RVB Macintosh hérité, daltonisme (protanopie, deutéranopie), par fenêtre (règles de PhotoCraft)
+- Affichage › Format d'épreuve et Couleurs d'épreuve (`Ctrl+Y`) : CMJN de travail ou profil personnalisé, plaques CMJN, RVB Macintosh hérité (avec les primaires de cet écran en 8 bits), daltonisme (protanopie, deutéranopie), par fenêtre (règles de PhotoCraft)
 - Avec Couleurs d'épreuve, le titre de l'onglet nomme l'épreuve, par exemple « RVB/8/Cyan ».
 - La plaque d'une seule encre s'affiche en gris neutre.
 - Affichage par la carte graphique (OpenGL), image fusionnée calculée par tuiles sur plusieurs cœurs et à

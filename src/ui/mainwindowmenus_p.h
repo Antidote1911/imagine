@@ -103,7 +103,9 @@ inline constexpr FilterLayerCommand filterLayers[] = {
 
 // Les filtres que PhotoCraft applique à toutes les encres d'un document Multicouche en un seul état (#27246)
 inline constexpr const char* kInkFilters[] = {"filter.blur.boxBlur", "filter.blur.gaussianBlur", "filter.blur.motionBlur", "filter.blur.radialBlur",
-                                              "filter.blur.shapeBlur", "filter.blur.surfaceBlur", "filter.distort.displace", "filter.distort.pinch"};
+                                              "filter.blur.shapeBlur", "filter.blur.surfaceBlur", "filter.distort.displace", "filter.distort.pinch",
+                                              "filter.distort.ripple", "filter.distort.shear", "filter.distort.spherize", "filter.distort.twirl",
+                                              "filter.distort.wave", "filter.distort.zigZag"};
 
 // Calque › Style de calque : la commande de chaque effet
 inline constexpr std::pair<const char*, img::FxKind> kStyleCommands[] = {

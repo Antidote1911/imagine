@@ -105,9 +105,13 @@ int frameFromLayers(Document& doc, std::string name, double w, double h)
     // tous les calques pris sont masqués, ils sont montrés : un cadre montre ce qu'il encadre.
     if (std::none_of(blocks.begin(), blocks.end(), [&](int b) { return doc.layer(b).visible; }))
         for (int b : blocks) doc.layer(b).visible = true;
+    // Une image seule garde son mode de fusion, que le cadre applique sur ce qui est dessous (PhotoCraft #30564)
+    const Layer& only = doc.layer(blocks.front());
+    const BlendMode blend = blocks.size() == 1 && !only.group && only.blend != BlendMode::PassThrough ? only.blend : BlendMode::Normal;
     if (convertToSmartObject(doc)) {
         content = doc.active();
         doc.layer(content).visible = true;
+        doc.layer(content).blend = blend;
     } else if (blocks.size() > 1) {
         // Rien à montrer (calques vides) : un groupe qui prend le nom du plus haut
         content = doc.groupSelected(doc.layer(blocks.back()).name);
@@ -118,7 +122,9 @@ int frameFromLayers(Document& doc, std::string name, double w, double h)
     // Une taille entière reste sur les pixels, le demi-pixel de centrage arrondi (PhotoCraft)
     if (r[2] == std::floor(r[2])) r[0] = bounds.x + std::round((bounds.w - r[2]) / 2);
     if (r[3] == std::floor(r[3])) r[1] = bounds.y + std::round((bounds.h - r[3]) / 2);
-    return makeFrame(doc, rectShape(r[0], r[1], r[2], r[3]), std::nullopt, std::move(name), content);
+    const int frame = makeFrame(doc, rectShape(r[0], r[1], r[2], r[3]), std::nullopt, std::move(name), content);
+    if (frame >= 0) doc.layer(frame).blend = blend;
+    return frame;
 }
 
 namespace {

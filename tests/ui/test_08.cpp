@@ -5260,7 +5260,9 @@ private slots:
             emit box->activated(box->currentIndex());
             auto* pattern = dlg->findChild<QComboBox*>("gallery_patternType");
             QVERIFY(pattern && dlg->findChild<QSpinBox*>("gallery_size") && dlg->findChild<QSpinBox*>("gallery_contrast"));
-            pattern->setCurrentIndex(1);
+            QCOMPARE(pattern->itemText(0), QStringLiteral("Cercle")); // l'ordre de Photoshop : cercle, point, ligne (#30059)
+            QCOMPARE(pattern->currentIndex(), 1);
+            pattern->setCurrentIndex(0);
             dlg->findChild<QSpinBox*>("gallery_size")->setValue(6);
             dlg->findChild<QSpinBox*>("gallery_contrast")->setValue(24);
             auto* effects = dlg->findChild<QListWidget*>("galleryEffects");
@@ -5296,7 +5298,7 @@ private slots:
             QVERIFY(state.startsWith("1#chrome;detail=8;"));
             QVERIFY(state.contains("visible=0|halftonePattern"));
             QVERIFY(dlg->findChild<QComboBox*>("gallery_patternType"));
-            QCOMPARE(dlg->findChild<QComboBox*>("gallery_patternType")->currentIndex(), 1);
+            QCOMPARE(dlg->findChild<QComboBox*>("gallery_patternType")->currentIndex(), 0);
             QCOMPARE(dlg->findChild<QSpinBox*>("gallery_contrast")->value(), 24);
             QCOMPARE(dlg->findChild<QSpinBox*>("gallery_size")->value(), 6);
             dlg->findChild<QComboBox*>("gallery_patternType")->setCurrentIndex(2);
@@ -6644,10 +6646,10 @@ private slots:
             QCOMPARE(choice->count(), 5);
             QCOMPARE(choice->currentIndex(), 4);
             QVERIFY(!choice->itemIcon(4).isNull());
-            QVERIFY(!fallback->isHidden() && fallback->text().contains(choice->itemText(0)));
+            QVERIFY(!fallback->isHidden() && fallback->text().contains(choice->itemText(2)));
             encoded = field->text();
             QVERIFY(encoded.size() > 65536 && encoded.contains(";surface=512,128,") && !encoded.contains(path));
-            choice->setCurrentIndex(0);
+            choice->setCurrentIndex(2);
             QVERIFY(!field->text().contains(";surface=") && fallback->isHidden());
             choice->setCurrentIndex(4);
             QCOMPARE(field->text(), encoded);

@@ -9071,7 +9071,9 @@ void Session::endContentAwareScale(QRect dst, float amount, int protectChannel, 
     if (exact) img::writeNative(layer.pixels, *exact, to, deep.data());
     else layer.pixels.writeRect(to, px.data(), static_cast<std::ptrdiff_t>(dst.width()) * 4);
     layer.pixels.pruneEmpty();
-    if (!f.selection.empty()) doc_.setSelection(img::Mask::rect(doc_.width(), doc_.height(), toRect(dst).intersected(doc_.bounds())));
+    // Une sélection rectangulaire suit la boîte ; une autre reste telle quelle (PhotoCraft #30949)
+    if (!f.selection.empty())
+        doc_.setSelection(f.selection.sharpRect() ? img::Mask::rect(doc_.width(), doc_.height(), toRect(dst).intersected(doc_.bounds())) : f.selection);
     emit pixelsChanged(before.united(dst));
     emit selectionChanged();
     commit(tr("Echelle basée sur le contenu"));

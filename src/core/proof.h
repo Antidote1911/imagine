@@ -24,5 +24,7 @@ enum class ProofKind {
 // Une couleur sRVB (0 à 1) telle que la voit un dichromate, ou telle qu'un écran Macintosh de gamma 1,8 la montrait
 std::array<float, 3> dichromat(const std::array<float, 3>& rgb, bool protanopia);
 std::array<float, 3> legacyMac(const std::array<float, 3>& rgb);
+// De même avec les primaires de cet écran (Apple RGB : 0,625 0,340 ; 0,280 0,595 ; 0,155 0,070, blanc D65), en sRVB coupé
+std::array<float, 3> appleRgb(const std::array<float, 3>& rgb);
 
 } // namespace img
