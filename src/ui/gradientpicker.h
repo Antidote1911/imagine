@@ -27,7 +27,6 @@ public:
     void setGroups(std::vector<img::GradientGroup> groups);
     void append(std::vector<img::GradientGroup> groups); // à la fin, renommés (« Bleus 1 ») si leur nom est pris
     void reset(); // les dégradés par défaut
-    void appendDefaults(); // remet les dégradés par défaut qui manquent, dans leurs groupes
     void reload();
     // Migrer les paramètres prédéfinis : les groupes des réglages donnés dont le nom manque ici, ajoutés à la fin ; rend leur nombre
     int migrateFrom(QSettings& other);
@@ -60,7 +59,6 @@ public:
     void choose(int group, int index);
     // Choisit la ligne de ce nom, sans émettre chosen
     void showPreset(const QString& name);
-    void deleteRow(); // après une question
     // Dégradé choisi dans la liste et le chemin de ses groupes (groupe, sous-groupe)
     std::optional<std::pair<img::GradientPreset, std::vector<std::string>>> selectedPreset() const;
 

@@ -1973,8 +1973,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   value. A name that is too long is shortened in the middle.
 - With the **Move** tool, clicking an artboard's row switches to the Artboard tool.
 - Deleting a layer from a menu asks for confirmation. **Don't show again** turns it off; **Preferences › General** brings it back.
-- **Layer Style**: create, delete or import gradients under an effect's gradient list. A new satin starts at 90°, 50 px distance
-  and 80 px size; glows start white.
+- **Layer Style**: a new satin starts at 90°, 50 px distance and 80 px size; glows start white.
 - In the **Character** panel, an out-of-range value is replaced by the closest one.
 - Type: Horizontal and Vertical Type and the two Type Mask tools (`T`): a click starts point text, a drag a paragraph box; font, style, size, anti-aliasing, alignment and colour in the options bar and in the floating Contextual Task Bar under the text being typed (font, size, colour, alignment, Warp Text; drag it by its grip, pin or reset its position, Window › Contextual Task Bar); Ctrl+Enter or Esc commits, Ctrl+. cancels; text layers stay editable through resizing and transforms; Type menu: anti-aliasing, orientation, Create Work Path, Convert to Shape, point/paragraph conversion, Rasterize Type Layer
 - While editing text, Alt+Backspace and Alt+Delete delete a word. Ctrl+Shift+L, C, R, J or F aligns the whole text left,

@@ -10811,26 +10811,6 @@ or drop a file in the window.</translation>
         <source>Nom du dégradé</source>
         <translation>Gradient Name</translation>
     </message>
-    <message>
-        <source>Nouveau dégradé…</source>
-        <translation>New Gradient…</translation>
-    </message>
-    <message>
-        <source>Nouveau dégradé</source>
-        <translation>New Gradient</translation>
-    </message>
-    <message>
-        <source>Supprimer le dégradé…</source>
-        <translation>Delete Gradient…</translation>
-    </message>
-    <message>
-        <source>Ajouter les dégradés par défaut</source>
-        <translation>Append Default Gradients</translation>
-    </message>
-    <message>
-        <source>Importer des dégradés…</source>
-        <translation>Import Gradients…</translation>
-    </message>
 </context>
 <context>
     <name>LayersPanel</name>

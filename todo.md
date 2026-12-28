@@ -40,8 +40,7 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 ### Après la version 0.47.0
 
-- [x] Calques (`test_417_calques.cpp`) : champ Opacité de Nouveau calque (#19641, #19642, #19644 à #19646) ; liste de dégradés
-      d'un effet (#14911) ; vignette d'un cadre (#20794) ; cadre d'après des calques (#21724) ; nom abrégé au milieu (#19638) ;
+- [x] Calques (`test_417_calques.cpp`) : champ Opacité de Nouveau calque (#19641, #19642, #19644 à #19646) ; vignette d'un cadre (#20794) ; cadre d'après des calques (#21724) ; nom abrégé au milieu (#19638) ;
       ligne d'un plan de travail (#19671) ; Entrée et Échap (#19861) ; masque lâché (#20875) ; question des menus Supprimer
       (#30494) ; valeurs de départ des lueurs et du satin (#14917, #14944) ; échelle des effets à 100 % (#14991) ; étapes de style
       refusées sur l'Arrière-plan.

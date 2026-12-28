@@ -113,63 +113,6 @@ private slots:
         QCOMPARE(int(s->doc().activeLayer()->opacity), 64);
     }
 
-    // Les commandes du panneau Dégradés sous la liste du dégradé d'un effet (#14911)
-    void effectGradientCommands()
-    {
-        auto& store = GradientStore::instance();
-        const auto kept = store.groups();
-        const auto restore = qScopeGuard([&] { store.setGroups(kept); });
-        store.reset();
-        const auto usual = store.groups();
-        LayerStyleDialog::State state;
-        state.style = {true, {img::defaultEffect(img::FxKind::GradientOverlay)}};
-        LayerStyleDialog dialog(nullptr, state, img::FxKind::GradientOverlay, {});
-        dialog.show();
-        QVERIFY(QTest::qWaitForWindowExposed(&dialog));
-        QToolButton* field = nullptr;
-        for (auto* b : dialog.findChildren<QToolButton*>(QStringLiteral("effectGradient")))
-            if (b->isVisible()) field = b;
-        QVERIFY(field);
-        const auto action = [&](const char* name) {
-            for (QAction* a : field->menu()->actions())
-                if (a->objectName() == QLatin1String(name)) return a;
-            return static_cast<QAction*>(nullptr);
-        };
-        QVERIFY(action("effectGradientImport"));
-        QTimer::singleShot(0, &dialog, [] {
-            auto* ask = qobject_cast<QInputDialog*>(QApplication::activeModalWidget());
-            QVERIFY(ask);
-            ask->setTextValue(QStringLiteral("Gardé"));
-            ask->accept();
-        });
-        action("effectGradientNew")->trigger();
-        QCOMPARE(store.groups().front().items.back().name, std::string("Gardé"));
-        QCOMPARE(store.groups().front().items.size(), usual.front().items.size() + 1);
-        // Un groupe retiré revient, le dégradé ajouté reste, rien ne double
-        auto less = store.groups();
-        less.erase(less.begin() + 1);
-        store.setGroups(less);
-        action("effectGradientDefaults")->trigger();
-        QCOMPARE(store.groups().size(), usual.size());
-        const auto once = store.groups();
-        action("effectGradientDefaults")->trigger();
-        QVERIFY(store.groups() == once);
-        // Supprimer vise le dégradé choisi dans la liste
-        GradientPicker* picker = nullptr;
-        for (QAction* a : field->menu()->actions())
-            if (auto* wa = qobject_cast<QWidgetAction*>(a)) picker = qobject_cast<GradientPicker*>(wa->defaultWidget());
-        QVERIFY(picker);
-        picker->showPreset(QStringLiteral("Gardé"));
-        QVERIFY(action("effectGradientDelete")->isEnabled());
-        QTimer::singleShot(0, &dialog, [] {
-            auto* ask = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
-            QVERIFY(ask);
-            ask->button(QMessageBox::Yes)->click();
-        });
-        action("effectGradientDelete")->trigger();
-        QCOMPARE(store.groups().front().items.size(), usual.front().items.size());
-    }
-
     // Vignette du contenu d'un cadre : la place du cadre, pas celle du document (#20794)
     void frameContentThumbnail()
     {
