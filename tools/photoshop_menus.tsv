@@ -1,6 +1,7 @@
 # Arborescence des menus de Photoshop : chemin, libellé (ou ---), raccourci, identifiant.
 # Source : catalogue de PhotoCraft (storytold/photocraft, licence MIT ou Apache 2.0).
 File	New…	Ctrl+N	file.new
+File	New from Clipboard		file.newFromClipboard
 File	Open…	Ctrl+O	file.open
 File	Open As…	Ctrl+Alt+Shift+O	file.openAs
 File	Open as Smart Object…		file.openAsSmartObject
@@ -303,6 +304,7 @@ Layer/Layer Style	Hide All Effects		layer.layerStyle.hideAllEffects
 Layer/Layer Style	Scale Effects…		layer.layerStyle.scaleEffects
 Layer/Smart Filter	Disable Smart Filters		layer.smartFilter.disableSmartFilters
 Layer/Smart Filter	---		---
+Layer/Smart Filter	Add Filter Mask		layer.smartFilter.addFilterMask
 Layer/Smart Filter	Delete Filter Mask		layer.smartFilter.deleteFilterMask
 Layer/Smart Filter	Disable Filter Mask		layer.smartFilter.disableFilterMask
 Layer/Smart Filter	Blending Options…		layer.smartFilter.blendingOptions
@@ -312,6 +314,7 @@ Layer	---		---
 Layer/New Fill Layer	Solid Color…		layer.newFillLayer.solidColor
 Layer/New Fill Layer	Gradient…		layer.newFillLayer.gradient
 Layer/New Fill Layer	Pattern…		layer.newFillLayer.pattern
+Layer/New Adjustment Layer	Light…		layer.newAdjustmentLayer.light
 Layer/New Adjustment Layer	Brightness/Contrast…		layer.newAdjustmentLayer.brightnessContrast
 Layer/New Adjustment Layer	Color and vibrance…		layer.newAdjustmentLayer.vibrance
 Layer/New Adjustment Layer	Clarity and dehaze…		layer.newAdjustmentLayer.clarityDehaze
@@ -701,6 +704,7 @@ Filter/Render	Difference Clouds		filter.render.differenceClouds
 Filter/Render	Fibers…		filter.render.fibers
 Filter/Render	Lens Flare…		filter.render.lensFlare
 Filter/Render	Lighting Effects…		filter.render.lightingEffects
+Filter/Render	Relight…		filter.render.relight
 Filter/Sharpen	Sharpen		filter.sharpen.sharpen
 Filter/Sharpen	Sharpen Edges		filter.sharpen.sharpenEdges
 Filter/Sharpen	Sharpen More		filter.sharpen.sharpenMore
@@ -725,6 +729,7 @@ Filter/Other	Switch Frequency Layer	Ctrl+Alt+H	layer.switchFrequency
 Filter/Other	Maximum…		filter.other.maximum
 Filter/Other	Minimum…		filter.other.minimum
 Filter/Other	Offset…		filter.other.offset
+Filter/Other	Color to Alpha…		filter.other.colorToAlpha
 View/Proof Setup	Custom…		view.proofSetup.custom
 View/Proof Setup	---		---
 View/Proof Setup	Working CMYK		view.proofSetup.workingCmyk

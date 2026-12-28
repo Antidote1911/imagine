@@ -735,6 +735,7 @@ void MainWindow::repeatFilter()
 namespace mainwindow {
 
 const AdjustmentLayerKind kAdjustmentLayers[] = {
+    {img::Adjustment::Kind::Light, QT_TRANSLATE_NOOP("MainWindow", "Lumière"), runLight, "light"},
     {img::Adjustment::Kind::BrightnessContrast, QT_TRANSLATE_NOOP("MainWindow", "Luminosité/Contraste"), runBrightnessContrast, "brightnessContrast"},
     {img::Adjustment::Kind::Levels, QT_TRANSLATE_NOOP("MainWindow", "Niveaux"), runLevels, "levels"},
     {img::Adjustment::Kind::Curves, QT_TRANSLATE_NOOP("MainWindow", "Courbes"), runCurves, "curves"},
@@ -772,9 +773,6 @@ QString nextLayerName(const img::Document& doc, const QString& base)
 
 const AdjustmentLayerKind* adjustmentLayerKind(img::Adjustment::Kind kind)
 {
-    // Lumière est créé par le Pinceau de réglage, sans entrée dans le menu Calque.
-    static const AdjustmentLayerKind light{img::Adjustment::Kind::Light, QT_TRANSLATE_NOOP("MainWindow", "Lumière"), runLight, "light"};
-    if (kind == light.kind) return &light;
     for (const AdjustmentLayerKind& k : kAdjustmentLayers)
         if (k.kind == kind) return &k;
     return nullptr;
@@ -954,6 +952,7 @@ QString mainwindow::adjustmentLayerRefusal(const img::PixelFormat& f, img::Adjus
     const bool gray32 = f.mode == Grayscale && f.sample == img::SampleType::F32; // #28271
     bool refused = false;
     switch (kind) {
+    case K::Light:
     case K::BrightnessContrast:
     case K::Levels:
     case K::Curves: refused = in({Bitmap, Indexed}); break;                                      // #25580
@@ -1018,6 +1017,7 @@ void MainWindow::addBrushAdjustment(int entry)
 void MainWindow::newAdjustmentLayer(img::Adjustment::Kind kind, bool ask)
 {
     Session* s = idleSession();
+    if (s) kind = heldAdjustment(kind, s->doc().color.format);
     const AdjustmentLayerKind* k = adjustmentLayerKind(kind);
     if (!s || !k) return;
     if (const QString why = adjustmentLayerRefusal(s->doc().color.format, kind); !why.isEmpty()) {
@@ -1350,7 +1350,7 @@ QMenu* MainWindow::adjustmentLayerMenu()
         for (QAction* a : {solid, gradient, pattern}) grey(a, !s || fillLayerAllowed(s) ? QString() : s->layerModeRefusal());
     });
     // Mêmes groupes que le menu de Photoshop
-    const int breaks[] = {6, 13};
+    const int breaks[] = {7, 14};
     int i = 0;
     // Trait plus clair entre remplissages et réglages (PhotoCraft #18699)
     auto* rule = new QWidgetAction(menu);

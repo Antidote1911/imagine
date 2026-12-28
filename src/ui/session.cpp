@@ -12901,6 +12901,21 @@ bool Session::editSmartFilters(int i, const QString& label, const std::function<
     return keepSmartFilters(i, label, made);
 }
 
+bool Session::addFilterMask(int i)
+{
+    if (i < 0 || i >= doc_.layerCount()) return false;
+    const img::Layer& l = doc_.layer(i);
+    if (!l.smart || l.smart->filters.empty() || l.smart->filterMask || (l.allLocks() & img::LockAll)) return false;
+    finishLate();
+    const img::LayerMask mask = doc_.hasSelection() ? img::maskFromSelection(doc_.selection(), true) : img::LayerMask(255);
+    if (doc_.hasSelection()) {
+        lastSelection_ = doc_.selection();
+        doc_.clearSelection();
+        emit selectionChanged();
+    }
+    return editSmartFilters(i, tr("Ajouter un masque filtrant"), [mask](img::SmartObject& sm) { sm.filterMask = mask; });
+}
+
 void Session::showSmartFilters(int i, const img::Layer& made)
 {
     img::Layer& l = doc_.layer(i);

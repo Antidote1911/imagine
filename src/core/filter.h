@@ -378,6 +378,21 @@ void ntscColors(FloatImage& px, int w, int h); // Couleurs NTSC : les couleurs t
 void customKernel(FloatImage& px, int w, int h, const std::array<float, 25>& kernel, float scale, float offset, bool whole = false); // whole : document RVB 8 bits
 enum class HsbModel { Rgb, Hsb, Hsl };
 void hsbHsl(FloatImage& px, int w, int h, HsbModel input, HsbModel output); // TSL/TSI
+// Couleur en transparence : retire key des pixels, qui deviennent d'autant plus transparents qu'ils en sont proches ; posés sur
+// un fond de cette couleur, ils redonnent l'image. Par couche, un écart d'au plus transparency s'efface, à partir d'opacity il
+// reste opaque (0 à 1, PhotoCraft #1576, #13433)
+void colorToAlpha(FloatImage& px, const std::array<float, 3>& key, float transparency = 0, float opacity = 1);
+// Rééclairage : l'ombrage de l'image (sa luminance floutée) laisse la place à celui d'une lampe (PhotoCraft #735). side : le petit
+// côté du document, dont dépend le flou
+struct RelightSpec {
+    float angle = 45;     // degrés, 0 à droite, 90 en haut
+    float elevation = 40; // 0 à 90
+    float intensity = 40; // 0 à 100 ; 0 ne change rien
+    float ambient = 55;   // 0 à 100
+    float warmth = 0;     // -100 (froide) à 100 (chaude)
+    float softness = 25;  // 1 à 100
+};
+void relight(FloatImage& px, int w, int h, const RelightSpec& spec, int side);
 // Cristallisation : cellules de Voronoï autour de points tirés, chacune de la couleur de son point
 void crystallize(FloatImage& px, int w, int h, int x0, int y0, float cell, uint32_t seed);
 // Pointillisme : points de taille variable sur un fond de la couleur d'arrière-plan

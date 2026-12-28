@@ -1920,6 +1920,72 @@ void fromHcm(float hv, float chroma, float m, float out[3])
 
 } // namespace
 
+void colorToAlpha(FloatImage& px, const std::array<float, 3>& key, float transparency, float opacity)
+{
+    parallelFor(px.size() / 4, [&](size_t i) {
+        float* p = &px[i * 4];
+        float a = 0;
+        for (size_t c = 0; c < 3; ++c) {
+            // La place qui reste entre la couleur retirée et le bord de la couche : au-delà, aucune couleur ne donne ce mélange
+            const float d = std::abs(p[c] - key[c]), room = p[c] > key[c] ? 1 - key[c] : key[c];
+            if (!std::isfinite(d)) {
+                if (std::isinf(d) && room <= 0) a = 1;
+                continue;
+            }
+            const float full = std::min(opacity, room);
+            a = std::max(a, d <= transparency ? 0.f : d >= full ? 1.f : (d - transparency) / (full - transparency));
+        }
+        if (a >= 1) return;
+        for (size_t c = 0; c < 3; ++c) p[c] = a <= 0 ? key[c] : std::clamp(key[c] + (p[c] - key[c]) / a, 0.f, 1.f);
+        p[3] *= a;
+    });
+}
+
+void relight(FloatImage& px, int w, int h, const RelightSpec& spec, int side)
+{
+    if (w <= 0 || h <= 0 || spec.intensity == 0) return;
+    const float sigma = std::clamp(spec.softness / 100 * 0.08f * static_cast<float>(std::max(side, 1)), 2.f, 96.f);
+    const int step = static_cast<int>(std::clamp(std::round(sigma), 1.f, 32.f)); // la pente se mesure à l'échelle du flou
+    // L'ombrage, et le poids de chaque pixel : un pixel transparent n'y entre pas. Les bords sont prolongés de la pente
+    const int fw = w + 2 * step, fh = h + 2 * step;
+    FloatImage field(static_cast<size_t>(fw) * static_cast<size_t>(fh) * 4);
+    parallelFor(static_cast<size_t>(fh), [&](size_t y) {
+        const size_t from = static_cast<size_t>(std::clamp(static_cast<int>(y) - step, 0, h - 1)) * static_cast<size_t>(w);
+        for (int x = 0; x < fw; ++x) {
+            const float* p = &px[(from + static_cast<size_t>(std::clamp(x - step, 0, w - 1))) * 4];
+            const float v = 0.2126f * p[0] + 0.7152f * p[1] + 0.0722f * p[2];
+            if (!(p[3] > 0) || !std::isfinite(v)) continue;
+            float* f = &field[(y * static_cast<size_t>(fw) + static_cast<size_t>(x)) * 4];
+            f[0] = v;
+            f[1] = 1;
+        }
+    });
+    boxPasses(field, fw, fh, boxesForGauss(sigma, 3));
+    const auto shadeAt = [&](int x, int y) {
+        const float* f = &field[(static_cast<size_t>(y + step) * static_cast<size_t>(fw) + static_cast<size_t>(x + step)) * 4];
+        return f[1] > 1e-6f ? f[0] / f[1] : 0.5f;
+    };
+    constexpr float rad = std::numbers::pi_v<float> / 180;
+    const float up = std::clamp(spec.elevation, 0.f, 90.f) * rad;
+    const float lx = std::cos(spec.angle * rad) * std::cos(up), ly = -std::sin(spec.angle * rad) * std::cos(up), lz = std::sin(up);
+    const float warm = std::clamp(spec.warmth, -100.f, 100.f) / 100, cold = -warm;
+    const std::array<float, 3> lamp = warm >= 0 ? std::array{1 + 0.15f * warm, 1 - 0.05f * warm, 1 - 0.25f * warm}
+                                                : std::array{1 - 0.2f * cold, 1 - 0.1f * cold, 1 + 0.15f * cold};
+    const float ambient = std::clamp(spec.ambient, 0.f, 100.f) / 100, power = std::clamp(spec.intensity, 0.f, 100.f) / 100;
+    parallelFor(static_cast<size_t>(h), [&](size_t row) {
+        const int y = static_cast<int>(row);
+        for (int x = 0; x < w; ++x) {
+            float* p = &px[(row * static_cast<size_t>(w) + static_cast<size_t>(x)) * 4];
+            if (!(p[3] > 0) || !std::isfinite(p[0] + p[1] + p[2])) continue;
+            constexpr float relief = 2;
+            const float nx = (shadeAt(x - step, y) - shadeAt(x + step, y)) * relief, ny = (shadeAt(x, y - step) - shadeAt(x, y + step)) * relief;
+            const float facing = std::max((nx * lx + ny * ly + lz) / std::sqrt(nx * nx + ny * ny + 1), 0.f);
+            const float light = (ambient + power * facing) / std::max(shadeAt(x, y), 0.04f);
+            for (size_t c = 0; c < 3; ++c) p[c] *= light * lamp[c];
+        }
+    });
+}
+
 void hsbHsl(FloatImage& px, int, int, HsbModel input, HsbModel output)
 {
     if (input == output) return;

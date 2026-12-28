@@ -533,6 +533,7 @@ bool MainWindow::pasteAsDocument()
                 img::pastePixels(doc.layer(0), doc.color, exact);
             }
         }
+    if (ownClip(data) && exactClip().resolution > 0) doc.resolution = exactClip().resolution;
     auto* session = new Session(std::move(doc), tr("Nouveau"));
     session->setUntitledName(tr("Sans titre %1").arg(++untitledCounter_));
     session->setUnsaved(true);

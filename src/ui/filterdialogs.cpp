@@ -2662,6 +2662,96 @@ std::optional<LastFilter> runHsbHsl(QWidget* parent, Session* session)
     return configureHsbHsl(parent, session, nullptr);
 }
 
+// Filtre › Divers › Couleur en transparence (PhotoCraft #1576), que Photoshop n'a pas
+std::optional<LastFilter> runColorToAlpha(QWidget* parent, Session* session)
+{
+    AdjustDialog dlg(parent, session, QObject::tr("Couleur en transparence"));
+    // Le champ caché garde la couleur, trois nombres de 0 à 1 : une action et un filtre dynamique ne relisent que des champs
+    auto* kept = new QLineEdit(QSettings().value(QStringLiteral("filter/colorToAlphaKey"), QStringLiteral("[1,1,1]")).toString());
+    kept->setObjectName(QStringLiteral("colorToAlphaKey"));
+    const auto key = [kept] {
+        std::array<float, 3> c{1, 1, 1};
+        const QJsonArray v = QJsonDocument::fromJson(kept->text().toUtf8()).array();
+        for (int i = 0; v.size() == 3 && i < 3; ++i) c[static_cast<size_t>(i)] = std::clamp(static_cast<float>(v[i].toDouble(1)), 0.f, 1.f);
+        return c;
+    };
+    auto* swatch = new ColorSwatch(QColor::fromRgbF(key()[0], key()[1], key()[2]), {});
+    swatch->setObjectName(QStringLiteral("colorToAlphaColor"));
+    dlg.addRow(QObject::tr("Couleur :"), swatch);
+    QDoubleSpinBox* transparency = dlg.addSlider(QObject::tr("Seuil de transparence :"), 0, 1, remembered(QStringLiteral("colorToAlphaTransparency"), 0), 3);
+    QDoubleSpinBox* opacity = dlg.addSlider(QObject::tr("Seuil d'opacité :"), 0, 1, remembered(QStringLiteral("colorToAlphaOpacity"), 1), 3);
+    transparency->setSingleStep(0.01);
+    opacity->setSingleStep(0.01);
+    kept->setParent(&dlg); // après les autres champs : le rang où namedparams le remplit
+    kept->hide();
+    swatch->onChange([kept, swatch] {
+        const std::array<float, 3> c = rgbFloats(swatch->color());
+        kept->setText(QString::fromUtf8(QJsonDocument(QJsonArray{c[0], c[1], c[2]}).toJson(QJsonDocument::Compact)));
+    });
+    QObject::connect(kept, &QLineEdit::textChanged, &dlg, [&dlg, swatch, key] {
+        const std::array<float, 3> c = key();
+        swatch->setColorQuietly(QColor::fromRgbF(c[0], c[1], c[2]));
+        dlg.changed();
+    });
+    resetsToOpening(dlg);
+    // L'arrière-plan ne peut rien avoir de transparent : il devient un calque, dans le même état d'historique
+    QObject::connect(&dlg, &QDialog::accepted, session, [session] {
+        if (!session->capturingFilter()) session->floatActiveBackground();
+    });
+    const auto make = [key, transparency, opacity] {
+        const std::array<float, 3> c = key();
+        const float t = static_cast<float>(transparency->value()), o = static_cast<float>(opacity->value());
+        Fn f([c, t, o](Px& px, int, int, int, int) { img::colorToAlpha(px, c, t, o); }, kLayer,
+             {img::FilterSamples::Together, [c, t, o](Px& px, Px&, const DocColor& color, int, int, int, int) {
+                  const std::array<float, 4> v = img::filterColor(color, c);
+                  img::colorToAlpha(px, {v[0], v[1], v[2]}, t, o);
+              }, {}});
+        f.clears = true;
+        return f;
+    };
+    auto r = runFilter(dlg, session, QObject::tr("Couleur en transparence"), make);
+    if (!r) return r;
+    r->renew = [fn = r->fn](Session* s) {
+        s->floatActiveBackground();
+        return fn;
+    };
+    QSettings().setValue(QStringLiteral("filter/colorToAlphaKey"), kept->text());
+    remember(QStringLiteral("colorToAlphaTransparency"), transparency->value());
+    remember(QStringLiteral("colorToAlphaOpacity"), opacity->value());
+    return r;
+}
+
+// Filtre › Rendu › Rééclairage (PhotoCraft #735), que Photoshop n'a pas
+std::optional<LastFilter> runRelight(QWidget* parent, Session* session)
+{
+    AdjustDialog dlg(parent, session, QObject::tr("Rééclairage"));
+    const img::RelightSpec other;
+    const auto slider = [&dlg](const QString& label, double min, double max, const char* key, double value, const QString& unit) {
+        return field(dlg, label, min, max, remembered(QLatin1String(key), value), 0, unit);
+    };
+    const QString degrees = QObject::tr("degrés"), percent = QStringLiteral("%");
+    QDoubleSpinBox* angle = slider(QObject::tr("Angle :"), -180, 180, "relightAngle", other.angle, degrees);
+    QDoubleSpinBox* elevation = slider(QObject::tr("Elévation :"), 0, 90, "relightElevation", other.elevation, degrees);
+    QDoubleSpinBox* intensity = slider(QObject::tr("Intensité :"), 0, 100, "relightIntensity", other.intensity, percent);
+    QDoubleSpinBox* ambient = slider(QObject::tr("Ambiance :"), 0, 100, "relightAmbient", other.ambient, percent);
+    QDoubleSpinBox* warmth = slider(QObject::tr("Chaleur :"), -100, 100, "relightWarmth", other.warmth, percent);
+    QDoubleSpinBox* softness = slider(QObject::tr("Douceur :"), 1, 100, "relightSoftness", other.softness, percent);
+    resetsToOpening(dlg);
+    const auto r = runFilter(dlg, session, QObject::tr("Rééclairage"), [=] {
+        const auto v = [](const QDoubleSpinBox* f) { return static_cast<float>(f->value()); };
+        const img::RelightSpec spec{v(angle), v(elevation), v(intensity), v(ambient), v(warmth), v(softness)};
+        const auto render = [spec](img::Rect page, Px& px, int w, int h, int, int) { img::relight(px, w, h, spec, std::min(page.w, page.h)); };
+        Fn f(std::bind_front(render, session->doc().bounds()), kLayer, kRgb);
+        f.atBounds = [render](const img::FilterArea& area, const img::Mask&) { return std::bind_front(render, area.canvas); };
+        return f;
+    });
+    if (r)
+        for (const auto& [key, f] : {std::pair{"relightAngle", angle}, {"relightElevation", elevation}, {"relightIntensity", intensity},
+                                     {"relightAmbient", ambient}, {"relightWarmth", warmth}, {"relightSoftness", softness}})
+            remember(QLatin1String(key), f->value());
+    return r;
+}
+
 static std::optional<LastFilter> configureCrystallize(QWidget* parent, Session* session, FilterLayerEdit* layer)
 {
     AdjustDialog dlg(parent, session, QObject::tr("Cristallisation"));

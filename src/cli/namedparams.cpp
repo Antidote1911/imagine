@@ -41,7 +41,7 @@ constexpr const char* kMap = "x:map=";
 // Une commande dont la boîte reçoit chaque réglage dans un champ. fields les nomme dans l'ordre des champs, après la case
 // Aperçu : « s:nom » nombre entier et son curseur, « d:nom » nombre décimal et son curseur, « n:nom » nombre seul,
 // « r:nom » un bouton radio par choix, « c:nom » liste, « b:nom » case, « centre » le point centerX, centerY,
-// « noyau » les 25 poids, « -3 » champs laissés tels quels, « =c:0 » valeur fixe. Les choix sont ceux du schéma, sauf
+// « noyau » les 25 poids, « couleur » trois nombres, « -3 » champs laissés tels quels, « =c:0 » valeur fixe. Les choix sont ceux du schéma, sauf
 // quand la boîte les range autrement (« c:nom=a|b|c »).
 struct Dialog {
     const char* id;
@@ -107,6 +107,10 @@ constexpr Dialog kDialogs[] = {
     {"filter.other.maximum", R"({"radius":0.2..500=1,"preserve":"squareness|roundness"})", "d:radius c:preserve"},
     {"filter.other.offset", R"({"horizontal":px=0,"vertical":px=0,"undefinedAreas":"wrap|repeat|transparent"})", "n:horizontal n:vertical r:undefinedAreas=transparent|repeat|wrap"},
     {"filter.other.hsbHsl", R"({"inputMode":"rgb|hsb|hsl","rowOrder":"hsb|hsl|rgb"})", "r:inputMode r:rowOrder=rgb|hsb|hsl"},
+    {"filter.other.colorToAlpha", R"({"color":color=#ffffff,"transparencyThreshold":0..1=0,"opacityThreshold":0..1=1})", "d:transparencyThreshold d:opacityThreshold couleur"},
+    {"filter.render.relight",
+     R"({"angle":-180..180=45,"elevation":0..90=40,"intensity":0..100=40,"ambient":0..100=55,"warmth":-100..100=0,"softness":1..100=25})",
+     "d:angle d:elevation d:intensity d:ambient d:warmth d:softness"},
     {"filter.other.custom", R"({"kernel":int[25],"scale":1..9999=1,"offset":-9999..9999=0})", "noyau n:scale n:offset"},
     {"filter.video.deInterlace", R"({"eliminate":"oddFields|evenFields","createBy":"interpolation|duplication"})", "r:eliminate r:createBy=duplication|interpolation"},
     {"image.adjustments.shadowsHighlights",
@@ -123,6 +127,7 @@ constexpr Dialog kDialogs[] = {
 
 // Les réglages : Image › Réglages et Calque › Nouveau calque de réglage
 constexpr std::pair<const char*, const char*> kAdjustments[] = {
+    {"light", R"({"exposure":-5..5=0,"contrast":-100..100=0,"highlights":-100..100=0,"shadows":-100..100=0,"whites":-100..100=0,"blacks":-100..100=0})"},
     {"brightnessContrast", R"({"brightness":-150..150=0,"contrast":-50..100=0,"legacy":bool=false})"},
     {"levels",
      R"({"inBlack":0..253=0,"gamma":0.01..9.99=1,"inWhite":2..255=255,"outBlack":0..255=0,"outWhite":0..255=255,"red":json,"green":json,"blue":json,"gray":json,"cyan":json,"magenta":json,"yellow":json,"black":json,"lightness":json,"a":json,"b":json})"},
@@ -406,6 +411,11 @@ std::vector<std::string> dialogValues(const Dialog& d, const Given& g)
             put(QStringLiteral("l:[%1,%2]").arg(numberText(g.number("centerX")), numberText(g.number("centerY"))));
             continue;
         }
+        if (field == QLatin1String("couleur")) {
+            const Rgb c = g.color("color").value_or(Rgb{1, 1, 1});
+            put(QStringLiteral("l:[%1,%2,%3]").arg(numberText(c[0]), numberText(c[1]), numberText(c[2])));
+            continue;
+        }
         if (field == QLatin1String("noyau")) {
             const Value* kernel = g.get(QStringLiteral("kernel"));
             for (size_t i = 0; i < 25; ++i)
@@ -685,7 +695,7 @@ Adjustment adjustmentOf(const QString& name, const Given& g, const img::Document
 {
     using K = Adjustment::Kind;
     static const std::map<QString, K> kinds{
-        {QStringLiteral("brightnessContrast"), K::BrightnessContrast}, {QStringLiteral("levels"), K::Levels}, {QStringLiteral("curves"), K::Curves},
+        {QStringLiteral("light"), K::Light}, {QStringLiteral("brightnessContrast"), K::BrightnessContrast}, {QStringLiteral("levels"), K::Levels}, {QStringLiteral("curves"), K::Curves},
         {QStringLiteral("exposure"), K::Exposure}, {QStringLiteral("vibrance"), K::Vibrance}, {QStringLiteral("hueSaturation"), K::HueSaturation},
         {QStringLiteral("colorBalance"), K::ColorBalance}, {QStringLiteral("blackWhite"), K::BlackWhite}, {QStringLiteral("photoFilter"), K::PhotoFilter},
         {QStringLiteral("channelMixer"), K::ChannelMixer}, {QStringLiteral("invert"), K::Invert}, {QStringLiteral("posterize"), K::Posterize},
@@ -695,6 +705,12 @@ Adjustment adjustmentOf(const QString& name, const Given& g, const img::Document
     a.kind = kinds.at(name);
     const auto number = [&](const char* key) { return static_cast<float>(g.number(key)); };
     switch (a.kind) {
+    case K::Light:
+        a.exposure = number("exposure");
+        for (const auto& [key, field] : {std::pair{"contrast", &Adjustment::contrast}, {"highlights", &Adjustment::highlights}, {"shadows", &Adjustment::shadows},
+                                         {"whites", &Adjustment::whites}, {"blacks", &Adjustment::blacks}})
+            a.*field = std::round(number(key));
+        break;
     case K::BrightnessContrast:
         a.legacy = g.flag("legacy"); // l'ancienne version resserre la luminosité et élargit le contraste
         a.brightness = a.legacy ? std::clamp(number("brightness"), -100.f, 100.f) : number("brightness");

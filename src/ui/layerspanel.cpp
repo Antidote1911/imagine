@@ -3152,8 +3152,8 @@ void LayersPanel::smartFilterMenu(int layer, int code, QPoint globalPos)
         connect(deleteMask, &QAction::triggered, this, [edit] { edit(tr("Supprimer le masque filtrant"), [](img::SmartObject& o) { o.filterMask.reset(); }); });
         QAction* addMask = menu.addAction(tr("Ajouter un masque filtrant"));
         addMask->setEnabled(!mask);
-        connect(addMask, &QAction::triggered, this, [edit] {
-            edit(tr("Ajouter un masque filtrant"), [](img::SmartObject& o) { o.filterMask = img::LayerMask(255); });
+        connect(addMask, &QAction::triggered, this, [this, layer] {
+            if (session_) session_->addFilterMask(layer);
         });
         menu.addSeparator();
         const bool on = sm.filtersEnabled;

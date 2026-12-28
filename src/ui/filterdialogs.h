@@ -178,6 +178,8 @@ std::optional<LastFilter> runDisplace(QWidget* parent, Session* session, const s
 std::optional<LastFilter> runDeinterlace(QWidget* parent, Session* session);
 std::optional<LastFilter> runCustom(QWidget* parent, Session* session);
 std::optional<LastFilter> runHsbHsl(QWidget* parent, Session* session);
+std::optional<LastFilter> runColorToAlpha(QWidget* parent, Session* session);
+std::optional<LastFilter> runRelight(QWidget* parent, Session* session);
 std::optional<LastFilter> runCrystallize(QWidget* parent, Session* session);
 std::optional<LastFilter> runPointillize(QWidget* parent, Session* session, const QColor& background);
 std::optional<LastFilter> runMezzotint(QWidget* parent, Session* session);

@@ -94,6 +94,8 @@ struct AdjustmentBrushEntry {
 const std::vector<AdjustmentBrushEntry>& adjustmentBrushEntries();
 // Le calque que crée une entrée dans un document de format f : hors du RVB 8 et 16 bits, Lumière fait un calque
 // Luminosité/Contraste (PhotoCraft #25441)
+// Lumière n'existe qu'en RVB 8 et 16 bits : ailleurs, un calque Luminosité/Contraste en tient lieu (PhotoCraft #6543)
+img::Adjustment::Kind heldAdjustment(img::Adjustment::Kind kind, const img::PixelFormat& f);
 img::Adjustment adjustmentBrushLayer(const AdjustmentBrushEntry& entry, const img::PixelFormat& f);
 // Un trait peint-il dans le masque du calque actif au lieu d'en créer un ? Lumière prend aussi, dans tout document, un calque
 // Luminosité/Contraste, dont les valeurs restent

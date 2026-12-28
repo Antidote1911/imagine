@@ -66,6 +66,7 @@ public:
         });
     }
     QColor color() const { return color_; }
+    void onChange(std::function<void()> changed) { changed_ = std::move(changed); }
     void setLight(ColorPickerDialog::Light light) { light_ = light; } // document 32 bits : R, V et B en virgule flottante
     void setColorQuietly(const QColor& c) // sans prévenir
     {

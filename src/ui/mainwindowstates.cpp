@@ -597,7 +597,7 @@ void MainWindow::updateActions()
                 ((f.mode == Rgb && f.sample == img::SampleType::F32) || s->doc().selectedLayers().size() > 1 || (l && l->hasPixels() && !l->smart && !l->visible)))
                 commands_[QStringLiteral("image.adjustments.replaceColor")]->setEnabled(false);
         }
-        for (const auto& [suffix, kind] : {std::pair{"brightnessContrast", img::Adjustment::Kind::BrightnessContrast}, {"levels", img::Adjustment::Kind::Levels},
+        for (const auto& [suffix, kind] : {std::pair{"brightnessContrast", img::Adjustment::Kind::BrightnessContrast}, {"light", img::Adjustment::Kind::Light}, {"levels", img::Adjustment::Kind::Levels},
                                           {"curves", img::Adjustment::Kind::Curves}, {"exposure", img::Adjustment::Kind::Exposure},
                                           {"vibrance", img::Adjustment::Kind::Vibrance}, {"colorBalance", img::Adjustment::Kind::ColorBalance},
                                           {"photoFilter", img::Adjustment::Kind::PhotoFilter}, {"blackWhite", img::Adjustment::Kind::BlackWhite}, {"channelMixer", img::Adjustment::Kind::ChannelMixer},
@@ -627,7 +627,7 @@ void MainWindow::updateActions()
                            "filter.video.deInterlace", "filter.video.ntscColors", "filter.other.custom", "filter.other.hsbHsl",
                            "filter.pixelate.crystallize", "filter.pixelate.pointillize", "filter.pixelate.mezzotint",
                            "filter.pixelate.colorHalftone", "filter.distort.shear", "filter.distort.zigZag",
-                           "filter.blur.smartBlur", "filter.sharpen.smartSharpen", "filter.render.fibers", "filter.stylize.tiles"})
+                           "filter.blur.smartBlur", "filter.sharpen.smartSharpen", "filter.render.fibers", "filter.stylize.tiles", "filter.render.relight"})
         commands_[QLatin1String(id)]->setEnabled(s && (s->canAdjust() || filterTakesText(QLatin1String(id)) || (smartTarget && smartFilterAllowed(QLatin1String(id)))));
     if (s && s->allInks())
         for (const char* id : kInkFilters) commands_[QLatin1String(id)]->setEnabled(true);
@@ -659,6 +659,17 @@ void MainWindow::updateActions()
         const img::ColorMode mode = s->doc().color.format.mode;
         refuse("filter.video.deInterlace", !s->grayTarget() && (mode == img::ColorMode::Cmyk || mode == img::ColorMode::Indexed));
         refuse("filter.other.hsbHsl", one || (s->editingMask() && !s->editingFilterMask()));
+    }
+    // Couleur en transparence : les pixels d'un calque RVB ou en niveaux de gris, dont la transparence peut changer (l'arrière-plan
+    // devient un calque) ; ni masque, ni couche (PhotoCraft #1576)
+    if (s) {
+        const img::Layer* l = s->doc().activeLayer();
+        const img::ColorMode mode = s->doc().color.format.mode;
+        const QString id = QStringLiteral("filter.other.colorToAlpha");
+        const bool allowed = l && (s->canAdjust() || smartTarget) && !s->grayTarget() && (mode == img::ColorMode::Rgb || mode == img::ColorMode::Grayscale) &&
+                             (l->background || !l->transparencyLocked()) && !l->pixelsLocked();
+        commands_[id]->setEnabled(allowed);
+        lastRefused |= !allowed && lastFilter_ && lastFilterCommand_ == id && lastFilter_->name == lastFilterName_;
     }
     // Correction de l'objectif : dit avant de proposer de pixelliser un texte
     if (s && !lensModeRefusal(s->doc().color.format).isEmpty()) {
@@ -745,6 +756,10 @@ void MainWindow::updateActions()
             maskOn->setEnabled(mask);
             maskOn->setText(mask && !sm->filterMask->enabled ? tr("Activer le masque filtrant") : tr("Désactiver le masque filtrant"));
             commands_[QStringLiteral("layer.smartFilter.deleteFilterMask")]->setEnabled(mask);
+            // Sans masque filtrant, « Ajouter » prend la place de « Supprimer » (PhotoCraft #30607)
+            commands_[QStringLiteral("layer.smartFilter.deleteFilterMask")]->setVisible(!filtered || mask);
+            commands_[QStringLiteral("layer.smartFilter.addFilterMask")]->setEnabled(filtered && !mask);
+            commands_[QStringLiteral("layer.smartFilter.addFilterMask")]->setVisible(filtered && !mask);
             commands_[QStringLiteral("layer.smartFilter.blendingOptions")]->setEnabled(filtered);
             commands_[QStringLiteral("layer.smartFilter.clearSmartFilters")]->setEnabled(filtered);
         }

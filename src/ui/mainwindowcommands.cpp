@@ -165,6 +165,9 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
     };
     QHash<QString, Handler> h{
         {QStringLiteral("file.new"), {[this] { newDialog(); }, false}},
+        {QStringLiteral("file.newFromClipboard"), {[this] {
+             if (!pasteAsDocument()) statusBar()->showMessage(tr("Le Presse-papiers ne contient aucune image."), 5000);
+         }, false}},
         // Image › Réglages
         {QStringLiteral("edit.fade"), {[this] { fadeDialog(); }}},
         {QStringLiteral("image.autoTone"), {[this] { if (Session* s = idleSession()) s->autoAdjust(img::AutoLevels::Tone); }}},
@@ -320,6 +323,8 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
         {QStringLiteral("filter.video.deInterlace"), {[this] { filterDialog(runDeinterlace); }}},
         {QStringLiteral("filter.video.ntscColors"), {[this] { quickFilter(tr("Couleurs NTSC"), {[](img::FloatImage& px, int w, int h, int, int) { img::ntscColors(px, w, h); }, img::FilterReach::Layer, kRgbFilter}); }}},
         {QStringLiteral("filter.other.custom"), {[this] { filterDialog(runCustom); }}},
+        {QStringLiteral("filter.other.colorToAlpha"), {[this] { filterDialog(runColorToAlpha); }}},
+        {QStringLiteral("filter.render.relight"), {[this] { filterDialog(runRelight); }}},
         {QStringLiteral("filter.other.hsbHsl"), {[this] { filterDialog(runHsbHsl); }}},
         {QStringLiteral("filter.pixelate.crystallize"), {[this] { filterDialog(runCrystallize); }}},
         {QStringLiteral("filter.pixelate.pointillize"), {[this] {
@@ -735,6 +740,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
         {QStringLiteral("layer.newFillLayer.solidColor"), {[this] { newFillLayer(img::FillContent::Kind::Solid, true); }}},
         {QStringLiteral("layer.newFillLayer.gradient"), {[this] { newFillLayer(img::FillContent::Kind::Gradient, true); }}},
         {QStringLiteral("layer.newFillLayer.pattern"), {[this] { newFillLayer(img::FillContent::Kind::Pattern, true); }}},
+        {QStringLiteral("layer.newAdjustmentLayer.light"), {[this] { newAdjustmentLayer(img::Adjustment::Kind::Light, true); }}},
         {QStringLiteral("layer.newAdjustmentLayer.brightnessContrast"), {[this] { newAdjustmentLayer(img::Adjustment::Kind::BrightnessContrast, true); }}},
         {QStringLiteral("layer.newAdjustmentLayer.levels"), {[this] { newAdjustmentLayer(img::Adjustment::Kind::Levels, true); }}},
         {QStringLiteral("layer.newAdjustmentLayer.curves"), {[this] { newAdjustmentLayer(img::Adjustment::Kind::Curves, true); }}},
@@ -1402,6 +1408,9 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
         {QStringLiteral("layer.smartFilter.disableSmartFilters"), {[this] {
              if (Session* s = idleSession(); s && s->doc().activeLayer() && s->doc().activeLayer()->smart)
                  setSmartFilterVisible(s->doc().active(), -1, !s->doc().activeLayer()->smart->filtersEnabled);
+         }}},
+        {QStringLiteral("layer.smartFilter.addFilterMask"), {[this] {
+             if (Session* s = idleSession()) s->addFilterMask(s->doc().active());
          }}},
         {QStringLiteral("layer.smartFilter.deleteFilterMask"), {[this] {
              if (Session* s = idleSession())

@@ -16813,6 +16813,10 @@ Do you want to continue?</translation>
         <source>Appliquer à tous</source>
         <translation>Apply to All</translation>
     </message>
+    <message>
+        <source>Le Presse-papiers ne contient aucune image.</source>
+        <translation>The clipboard contains no image.</translation>
+    </message>
 </context>
 <context>
     <name>MatchFontDialog</name>
@@ -22395,6 +22399,38 @@ Do you want to continue?</translation>
         <source>Description :</source>
         <translation>Description:</translation>
     </message>
+    <message>
+        <source>Pouces</source>
+        <translation>Inches</translation>
+    </message>
+    <message>
+        <source>Centimètres</source>
+        <translation>Centimeters</translation>
+    </message>
+    <message>
+        <source>Millimètres</source>
+        <translation>Millimeters</translation>
+    </message>
+    <message>
+        <source>Points</source>
+        <translation>Points</translation>
+    </message>
+    <message>
+        <source>Picas</source>
+        <translation>Picas</translation>
+    </message>
+    <message>
+        <source>Unités :</source>
+        <translation>Units:</translation>
+    </message>
+    <message>
+        <source> po</source>
+        <translation> in</translation>
+    </message>
+    <message>
+        <source> picas</source>
+        <translation> picas</translation>
+    </message>
 </context>
 <context>
     <name>PropertiesPanel</name>
@@ -27945,6 +27981,38 @@ Do you want to continue?</translation>
         <source>Cadre demande une image ou une sélection d&apos;au moins 32 × 32 pixels.</source>
         <translation>Picture Frame needs a canvas or selection of at least 32 × 32 pixels.</translation>
     </message>
+    <message>
+        <source>Couleur en transparence</source>
+        <translation>Color to Alpha</translation>
+    </message>
+    <message>
+        <source>Seuil de transparence :</source>
+        <translation>Transparency Threshold:</translation>
+    </message>
+    <message>
+        <source>Seuil d&apos;opacité :</source>
+        <translation>Opacity Threshold:</translation>
+    </message>
+    <message>
+        <source>Rééclairage</source>
+        <translation>Relight</translation>
+    </message>
+    <message>
+        <source>Elévation :</source>
+        <translation>Elevation:</translation>
+    </message>
+    <message>
+        <source>Chaleur :</source>
+        <translation>Warmth:</translation>
+    </message>
+    <message>
+        <source>Douceur :</source>
+        <translation>Softness:</translation>
+    </message>
+    <message>
+        <source>degrés</source>
+        <translation>degrees</translation>
+    </message>
 </context>
 <context>
     <name>SaveForWebDialog</name>
@@ -30392,6 +30460,10 @@ Do you want to continue?</translation>
         <source>Modification du contour progressif du masque vectoriel</source>
         <translation>Vector Mask Feather Change</translation>
     </message>
+    <message>
+        <source>Ajouter un masque filtrant</source>
+        <translation>Add Filter Mask</translation>
+    </message>
 </context>
 <context>
     <name>SetRow</name>
@@ -30683,6 +30755,14 @@ Do you want to continue?</translation>
     <message>
         <source>Pour ne plus montrer les couleurs des menus, décochez « Afficher les couleurs des menus » dans Préférences › Interface.</source>
         <translation>To turn off menu colors, go to the Interface Preference panel and uncheck Show Menu Colors.</translation>
+    </message>
+    <message>
+        <source>Les éléments du sous-menu sont masqués : aucune couleur ne peut leur être attribuée</source>
+        <translation>Submenu items are hidden so a color cannot be assigned</translation>
+    </message>
+    <message>
+        <source>Afficher tous les éléments de menu</source>
+        <translation>Show All Menu Items</translation>
     </message>
 </context>
 <context>

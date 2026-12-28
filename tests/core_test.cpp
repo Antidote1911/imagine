@@ -47574,6 +47574,74 @@ void testReduceNoiseMeasured()
     CHECK(std::abs(flat[160] - 0.5f) < 1e-5f && std::abs(flat[161] - 128 / 255.f) < 1e-5f && std::abs(flat[162] - 128 / 255.f) < 1e-5f);
 }
 
+// Couleur en transparence (PhotoCraft #1576, #13433)
+void testColorToAlpha()
+{
+    const auto once = [](std::array<float, 4> p, std::array<float, 3> key, float t = 0, float o = 1) {
+        img::FloatImage px(p.begin(), p.end());
+        img::colorToAlpha(px, key, t, o);
+        return px;
+    };
+    // Posé sur la couleur retirée, le résultat redonne le pixel
+    for (const std::array<float, 3> key : {std::array{1.f, 1.f, 1.f}, {0.f, 0.f, 0.f}, {0.2f, 0.5f, 0.8f}})
+        for (const std::array<float, 4> p : {std::array{0.5f, 0.25f, 0.75f, 1.f}, {0.9f, 0.9f, 0.1f, 1.f}, {0.3f, 0.5f, 0.7f, 1.f}}) {
+            const img::FloatImage r = once(p, key);
+            for (size_t c = 0; c < 3; ++c) CHECK(std::abs(key[c] + (r[c] - key[c]) * r[3] - p[c]) < 1e-5f && r[c] >= 0 && r[c] <= 1);
+        }
+    CHECK(once({1, 1, 1, 1}, {1, 1, 1})[3] == 0 && once({0, 0, 1, 1}, {1, 1, 1})[3] == 1);
+    CHECK(std::abs(once({0.5f, 0.5f, 0.5f, 0.5f}, {1, 1, 1})[3] - 0.25f) < 1e-6f); // l'alpha du pixel compte
+    // Les seuils portent sur l'écart : près d'une couleur au bord des couches, un pixel voisin s'efface comme ailleurs
+    const std::array<float, 3> green{252 / 255.f, 3 / 255.f, 251 / 255.f};
+    CHECK(once({254 / 255.f, 1 / 255.f, 253 / 255.f, 1}, green, 0.25f, 0.6f)[3] == 0);
+    CHECK(once({0, 0, 1, 1}, green, 0.25f, 0.6f)[3] == 1);
+    // Entre les deux seuils : (0,4 - 0,2) / (0,6 - 0,2)
+    CHECK(std::abs(once({0.6f, 1, 1, 1}, {1, 1, 1}, 0.2f, 0.6f)[3] - 0.5f) < 1e-5f);
+}
+
+// Rééclairage (PhotoCraft #735) : la lampe remplace l'ombrage
+void testRelight()
+{
+    const auto image = [](const std::function<float(int, int)>& v) {
+        img::FloatImage px(64 * 48 * 4, 1);
+        for (int y = 0; y < 48; ++y)
+            for (int x = 0; x < 64; ++x)
+                for (size_t c = 0; c < 3; ++c) px[static_cast<size_t>(y * 64 + x) * 4 + c] = v(x, y);
+        return px;
+    };
+    const size_t middle = (24 * 64 + 32) * 4;
+    // Un aplat perd sa clarté : il reste l'ambiance et la lampe de face, 0,55 + 0,4 × sin 40°
+    const img::FloatImage flat = image([](int, int) { return 0.3f; });
+    img::FloatImage px = flat;
+    img::relight(px, 64, 48, {}, 48);
+    const float want = 0.55f + 0.4f * std::sin(40 * std::numbers::pi_v<float> / 180);
+    for (const size_t i : {size_t(0), middle, px.size() - 4}) CHECK(std::abs(px[i] - want) < 1e-4f && px[i + 3] == 1);
+    px = flat;
+    img::relight(px, 64, 48, {.intensity = 0}, 48);
+    CHECK(px == flat);
+    // Chaude : plus de rouge, moins de bleu ; froide, l'inverse
+    px = flat;
+    img::relight(px, 64, 48, {.warmth = 100}, 48);
+    CHECK(std::abs(px[middle] - want * 1.15f) < 1e-3f && std::abs(px[middle + 2] - want * 0.75f) < 1e-3f);
+    px = flat;
+    img::relight(px, 64, 48, {.warmth = -100}, 48);
+    CHECK(std::abs(px[middle] - want * 0.8f) < 1e-3f && std::abs(px[middle + 2] - want * 1.15f) < 1e-3f);
+    // Une pente qui s'éclaircit vers la droite regarde à gauche : la lampe de gauche l'éclaire davantage ; de même en hauteur
+    const auto lit = [&](const std::function<float(int, int)>& v, float angle) {
+        img::FloatImage p = image(v);
+        img::relight(p, 64, 48, {.angle = angle}, 48);
+        return p[middle];
+    };
+    const auto across = [](int x, int) { return 0.2f + 0.6f * static_cast<float>(x) / 63; };
+    const auto down = [](int, int y) { return 0.2f + 0.6f * static_cast<float>(y) / 47; };
+    CHECK(lit(across, 180) > lit(across, 0) + 0.02f);
+    CHECK(lit(down, 90) > lit(down, -90) + 0.02f);
+    // Un pixel transparent ne compte pas et reste tel quel
+    img::FloatImage holed = flat;
+    for (size_t i = 0; i < 64 * 10 * 4; i += 4) holed[i] = holed[i + 1] = holed[i + 2] = holed[i + 3] = 0;
+    img::relight(holed, 64, 48, {}, 48);
+    CHECK(holed[0] == 0 && std::abs(holed[middle] - want) < 1e-4f && std::abs(holed[64 * 10 * 4] - want) < 1e-4f);
+}
+
 // Correction de l'objectif : une Perspective horizontale positive agrandit le côté gauche (PhotoCraft #30698)
 void testLensHorizontalPerspective()
 {
@@ -56112,6 +56180,8 @@ static void testFrequencySeparation()
     X(testLensFlareFlood) \
     X(testReduceNoiseMeasured) \
     X(testLensHorizontalPerspective) \
+    X(testColorToAlpha) \
+    X(testRelight) \
     X(testCloudsTiling) \
     X(testMinMaxTransparency) \
     X(testSpinBlurEvenArc) \

@@ -1429,7 +1429,7 @@ std::optional<bool> MainWindow::playPhotoshopStep(const img::ActionStep& step)
         return !all.empty() && std::ranges::all_of(all, [this](const img::atn::Op& op) { return playPhotoshopOp(op); });
     }
     const bool clip = step.values[0] == img::atn::kClippingOn, release = step.values[0] == img::atn::kClippingOff;
-    const auto adjustment = img::storedSmartAdjustment(step.values);
+    auto adjustment = img::storedSmartAdjustment(step.values);
     const auto size = img::atn::imageSize(step.values);
     const auto canvas = img::atn::canvasSize(step.values);
     if ((!clip && !release && !adjustment && !size && !canvas) || (step.dialog && !clip && !release)) return std::nullopt;
@@ -1459,6 +1459,11 @@ std::optional<bool> MainWindow::playPhotoshopStep(const img::ActionStep& step)
         const QRect to(r.x, r.y, r.w, r.h);
         if (to != s->docRect()) s->resizeCanvas(to, toRgba8(fill));
         return true;
+    }
+    if (const auto held = heldAdjustment(adjustment->kind, s->doc().color.format); id.startsWith(QLatin1String("layer.newAdjustmentLayer.")) && held != adjustment->kind) {
+        img::Adjustment classic{.kind = held};
+        classic.contrast = std::clamp(adjustment->contrast, -50.f, 100.f);
+        *adjustment = classic;
     }
     const AdjustmentLayerKind* k = adjustmentLayerKind(adjustment->kind);
     if (!k) return false;
