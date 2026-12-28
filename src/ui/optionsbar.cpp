@@ -1732,33 +1732,86 @@ void OptionsBar::selectPage(SelectPage& page, SelectKind kind)
     l->addStretch();
 }
 
+namespace {
+// Les bornes de la Résolution, 1 à 29 999,999 px/in, arrondies vers l'intérieur dans l'unité du champ
+std::pair<double, double> perspectiveResolutions(bool perCentimeter)
+{
+    const double per = perCentimeter ? 2.54 : 1;
+    return {std::ceil(1 / per * 1000) / 1000, std::floor(ToolState::kPerspectivePpi / per * 1000 + 1e-6) / 1000};
+}
+QString cropFieldWarning(bool valid, double low, double high, const QString& suffix = {});
+} // namespace
+
+void OptionsBar::syncPerspective()
+{
+    const CropSettings& c = tools_->perspective;
+    perspectiveW_->setText(CropSettings::lengthText(c.width));
+    perspectiveH_->setText(CropSettings::lengthText(c.height));
+    perspectiveResolution_->setText(c.resolution > 0 ? QString::number(c.resolution, 'g', 9) : QString());
+    perspectiveUnit_->setCurrentIndex(c.perCentimeter ? 1 : 0);
+}
+
+// L et H de 1 à 300 000 pixels, la Résolution de 1 à 29 999,999 px/in : dehors, la valeur la plus proche ; une saisie illisible rend
+// celle d'avant ; vide, le champ le reste (PhotoCraft #11977)
+void OptionsBar::perspectiveTyped(QLineEdit* f)
+{
+    if (syncing_ || !f->isModified()) return;
+    f->setModified(false);
+    CropSettings& c = tools_->perspective;
+    const QString text = f->text().trimmed();
+    QString warning;
+    if (f == perspectiveResolution_) {
+        const auto [low, high] = perspectiveResolutions(c.perCentimeter);
+        bool ok = false;
+        const double v = QString(text).replace(QLatin1Char(','), QLatin1Char('.')).toDouble(&ok);
+        const bool valid = ok && std::isfinite(v);
+        if (text.isEmpty()) c.resolution = 0;
+        else if (valid) c.resolution = std::clamp(std::round(v * 1000) / 1000, low, high);
+        if (!text.isEmpty() && (!valid || v < low || v > high)) warning = cropFieldWarning(valid, low, high);
+    } else {
+        CropLength& target = f == perspectiveW_ ? c.width : c.height;
+        const double ppi = c.fieldPpi() > 0 ? c.fieldPpi() : cropDocument ? cropDocument().second : 72;
+        CropLength typed = CropSettings::parseLength(text, target.unit);
+        const bool valid = !std::isnan(typed.value);
+        if (text.isEmpty()) target = {};
+        else {
+            const auto [low, high] = (valid ? typed : target).limits(ppi);
+            if (!valid || typed.value < low || typed.value > high) warning = cropFieldWarning(valid, low, high, CropSettings::unitSuffix(valid ? typed.unit : target.unit));
+            if (valid) target = {std::clamp(typed.value, low, high), typed.unit};
+        }
+    }
+    syncPerspective();
+    emit changed();
+    if (warning.isEmpty()) return;
+    QMessageBox box(QMessageBox::Warning, QStringLiteral("Imagine"), warning, QMessageBox::Ok, this);
+    box.setObjectName(QStringLiteral("perspectiveFieldWarning"));
+    box.exec();
+}
+
 // Correction de perspective par recadrage, dans l'ordre de Photoshop : L, permuter, H, Résolution et son unité,
 // Image de premier plan, Effacer, Afficher la grille ; à droite, annuler et valider
 QWidget* OptionsBar::perspectivePage()
 {
     auto* w = new QWidget;
     QHBoxLayout* l = row(w);
-    const auto field = [&](const QString& label, const char* name) {
+    const auto field = [&](const QString& label, const char* name, int width) {
         l->addWidget(new QLabel(label));
-        auto* spin = new QSpinBox;
-        spin->setObjectName(QLatin1String(name));
-        spin->setRange(0, 300000);
-        spin->setSpecialValueText(QStringLiteral(" ")); // 0 : champ vide
-        spin->setSuffix(tr(" px"));
-        spin->setFixedWidth(84);
-        l->addWidget(spin);
-        return spin;
+        auto* f = new QLineEdit;
+        f->setObjectName(QLatin1String(name));
+        f->setFixedWidth(width);
+        l->addWidget(f);
+        connect(f, &QLineEdit::editingFinished, this, [this, f] { perspectiveTyped(f); });
+        return f;
     };
-    perspectiveW_ = field(tr("L :"), "perspectiveWidth");
+    perspectiveW_ = field(tr("L :"), "perspectiveWidth", 84);
     QToolButton* swap = iconButton("arrow-left-right", tr("Permuter la hauteur et la largeur"), true);
     l->addWidget(swap);
-    perspectiveH_ = field(tr("H :"), "perspectiveHeight");
-    l->addWidget(new QLabel(tr("Résolution :")));
-    auto* resolution = new QSpinBox;
-    resolution->setFixedWidth(60);
-    resolution->setEnabled(false); // pas encore fait : Imagine n'a pas de résolution
-    l->addWidget(resolution);
-    l->addWidget(fixedCombo({tr("Pixels/pouce"), tr("Pixels/cm")}));
+    perspectiveH_ = field(tr("H :"), "perspectiveHeight", 84);
+    perspectiveResolution_ = field(tr("Résolution :"), "perspectiveResolution", 72);
+    perspectiveUnit_ = new QComboBox;
+    perspectiveUnit_->setObjectName(QStringLiteral("perspectiveUnit"));
+    perspectiveUnit_->addItems({tr("Pixels/pouce"), tr("Pixels/cm")});
+    l->addWidget(perspectiveUnit_);
     auto* front = new QPushButton(tr("Image de premier plan"));
     front->setObjectName(QStringLiteral("perspectiveFront"));
     auto* clear = new QPushButton(tr("Effacer"));
@@ -1777,27 +1830,37 @@ QWidget* OptionsBar::perspectivePage()
     connect(commit, &QToolButton::clicked, this, &OptionsBar::cropCommitRequested);
     l->addWidget(cancel);
     l->addWidget(commit);
-    const auto apply = [this] {
+    connect(perspectiveGrid_, &QCheckBox::toggled, this, [this](bool on) {
         if (syncing_) return;
-        tools_->perspectiveWidth = perspectiveW_->value();
-        tools_->perspectiveHeight = perspectiveH_->value();
-        tools_->perspectiveGrid = perspectiveGrid_->isChecked();
+        tools_->perspectiveGrid = on;
+        emit changed();
+    });
+    const auto then = [this] {
+        syncPerspective();
         emit changed();
     };
-    connect(perspectiveW_, &QSpinBox::valueChanged, this, apply);
-    connect(perspectiveH_, &QSpinBox::valueChanged, this, apply);
-    connect(perspectiveGrid_, &QCheckBox::toggled, this, apply);
-    connect(swap, &QToolButton::clicked, this, [this] {
-        const int width = perspectiveW_->value();
-        perspectiveW_->setValue(perspectiveH_->value());
-        perspectiveH_->setValue(width);
+    connect(perspectiveUnit_, &QComboBox::activated, this, [this, then](int i) {
+        tools_->perspective.setPerCentimeter(i == 1, ToolState::kPerspectivePpi, 3);
+        then();
     });
-    connect(clear, &QPushButton::clicked, this, [this] {
-        perspectiveW_->setValue(0);
-        perspectiveH_->setValue(0);
+    connect(swap, &QToolButton::clicked, this, [this, then] {
+        tools_->perspective.swapFields();
+        then();
     });
-    // Image de premier plan : la taille du document actif
-    connect(front, &QPushButton::clicked, this, &OptionsBar::frontImageRequested);
+    connect(clear, &QPushButton::clicked, this, [this, then] {
+        tools_->perspective.clear();
+        then();
+    });
+    // Image de premier plan : la taille et la résolution du document actif, dans les bornes des champs
+    connect(front, &QPushButton::clicked, this, [this, then] {
+        const auto [size, dpi] = cropDocument ? cropDocument() : std::pair{QSize(), 72.0};
+        if (size.isEmpty()) return;
+        CropSettings& c = tools_->perspective;
+        c.frontImage(size, dpi);
+        const auto [low, high] = perspectiveResolutions(c.perCentimeter);
+        c.resolution = std::clamp(std::round(dpi / (c.perCentimeter ? 2.54 : 1) * 1000) / 1000, low, high);
+        then();
+    });
     return w;
 }
 
@@ -1924,12 +1987,6 @@ void OptionsBar::syncPathColors()
     const auto chip = swatchIcon(theme::pathColor(tools_->pathColor));
     for (auto* color : findChildren<QToolButton*>(QStringLiteral("pathColor"))) color->setIcon(chip);
     for (auto* reset : findChildren<QToolButton*>(QStringLiteral("pathColorDefault"))) reset->setEnabled(tools_->pathColor.isValid());
-}
-
-void OptionsBar::setPerspectiveSize(QSize size)
-{
-    perspectiveW_->setValue(size.width());
-    perspectiveH_->setValue(size.height());
 }
 
 // Bouton des opérations sur les tracés (Combiner, Soustraire, Intersection, Exclure), menu comme dans Photoshop
@@ -3060,7 +3117,7 @@ QWidget* OptionsBar::movePage()
 }
 
 namespace {
-QString cropFieldWarning(bool valid, double low, double high, const QString& suffix = {})
+QString cropFieldWarning(bool valid, double low, double high, const QString& suffix)
 {
     QLocale locale;
     locale.setNumberOptions(QLocale::OmitGroupSeparator);
@@ -3161,7 +3218,8 @@ QWidget* OptionsBar::cropPage()
     cropUnit_->addItems({QStringLiteral("px/in"), QStringLiteral("px/cm")});
     l->addWidget(cropUnit_);
     connect(cropUnit_, &QComboBox::activated, this, [this](int i) {
-        tools_->crop.perCentimeter = i == 1;
+        tools_->crop.setPerCentimeter(i == 1); // la même résolution dans l'autre unité, comme Photoshop (craft-libs size_cells)
+        syncCrop();
         emit cropRefitRequested();
     });
     auto* clear = new QPushButton(tr("Effacer"));
@@ -3174,6 +3232,8 @@ QWidget* OptionsBar::cropPage()
     });
     l->addWidget(cropStraighten_ = iconButton("ruler", tr("Redresser l'image en traçant une ligne dessus"), true));
     cropStraighten_->setObjectName(QStringLiteral("cropStraighten"));
+    cropStraighten_->setText(tr("Redresser")); // son nom à côté de l'icône (PhotoCraft #10888)
+    cropStraighten_->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     cropStraighten_->setCheckable(true);
     connect(cropStraighten_, &QToolButton::toggled, this, [this](bool on) {
         if (syncing_) return;
@@ -6664,9 +6724,8 @@ void OptionsBar::refresh()
         }
     }
     if (perspective_) {
-        const QSignalBlocker b1(perspectiveW_), b2(perspectiveH_), b3(perspectiveGrid_);
-        perspectiveW_->setValue(tools_->perspectiveWidth);
-        perspectiveH_->setValue(tools_->perspectiveHeight);
+        const QSignalBlocker blocker(perspectiveGrid_);
+        syncPerspective();
         perspectiveGrid_->setChecked(tools_->perspectiveGrid);
     }
     if (mixerPage_) {

@@ -47782,6 +47782,52 @@ void testGrayToolMatte()
     CHECK(edge.a == 255 && std::abs(full.r - edge.r) <= 1 && std::abs(full.r - 105) > 5);
 }
 
+// Recadrer un cadre tourné en Couleurs indexées : au plus proche, aucune couleur mêlée (PhotoCraft #17677)
+void testIndexedTurnedCrop()
+{
+    using namespace img;
+    Document doc(60, 60);
+    doc.addLayer("Fond");
+    doc.layer(0).pixels.fillRect({0, 0, 60, 60}, {255, 255, 255, 255});
+    doc.layer(0).pixels.fillRect({0, 0, 30, 60}, {0, 0, 0, 255});
+    IndexedOptions o;
+    o.palette = PaletteKind::Uniform, o.dither = DitherKind::None;
+    CHECK(convertToIndexed(doc, o, "Index", "Fond"));
+    cropToFrame(doc, CropFrame{15, 15, 45, 45, 20}, true, false);
+    int black = 0, white = 0;
+    for (int y = 0; y < 30; ++y)
+        for (int x = 0; x < 30; ++x) {
+            const Rgba8 c = doc.layer(0).pixelAt(x, y);
+            black += c == Rgba8{0, 0, 0, 255}, white += c == Rgba8{255, 255, 255, 255};
+        }
+    CHECK(black + white == 900 && black > 300 && white > 300);
+}
+
+// Tourner un document 32 bits : un bord vif ne sort ni négatif ni plus clair que ses deux côtés (PhotoCraft #17681)
+void testFloatTurnStaysWithin()
+{
+    using namespace img;
+    Document doc(60, 60);
+    doc.addLayer("Fond");
+    doc.layer(0).pixels.fillRect({0, 0, 60, 60}, {230, 230, 230, 255});
+    doc.layer(0).pixels.fillRect({0, 0, 30, 60}, {40, 40, 40, 255});
+    CHECK(convertDepth(doc, SampleType::F32, false, "Fond", "Fusion"));
+    const auto range = [&doc](Rect r) {
+        const auto c = doc.layer(0).pixels.color();
+        std::vector<float> px(static_cast<size_t>(r.w * r.h * c->format.channels()));
+        readNative(doc.layer(0).pixels, *c, r.translated(-doc.layer(0).x, -doc.layer(0).y), px.data());
+        std::pair<float, float> out{px[0], px[0]};
+        for (size_t i = 0; i < px.size(); i += static_cast<size_t>(c->format.channels()))
+            out = {std::min(out.first, px[i]), std::max(out.second, px[i])};
+        return out;
+    };
+    const auto before = range({0, 0, 60, 60});
+    rotateDocument(doc, 20, Resample::Bicubic);
+    const auto after = range({doc.width() / 2 - 15, doc.height() / 2 - 15, 30, 30});
+    CHECK(before.first < before.second && after.first >= before.first && after.second <= before.second);
+    CHECK(after.first < before.first + 1e-3 && after.second > before.second - 1e-3);
+}
+
 // Lisser une sélection adoucie : les forces relevées par PhotoCraft (#32005), 2 px, une ellipse lissée et une poussière de 3 px
 void testSmoothSoftSelection()
 {
@@ -56968,6 +57014,8 @@ static void testTinyEllipses()
     X(testFilterGallery) \
     X(testHueRangeEdges) \
     X(testGrayToIndexedBrightness) \
+    X(testIndexedTurnedCrop) \
+    X(testFloatTurnStaysWithin) \
     X(testGrayToolMatte) \
     X(testSmoothSoftSelection) \
     X(testScaledSelectionArithmetic) \

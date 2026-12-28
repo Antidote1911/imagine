@@ -1632,7 +1632,7 @@ public:
     // l'arrière-plan gagne hors de l'image prend la couleur fill
     // Image › Taille de la zone de travail : r dans l'ancienne zone (les calques gardent ce qui dépasse)
     void resizeCanvas(const QRect& r, img::Rgba8 fill);
-    bool perspectiveCrop(const img::Quad& q, int width, int height, img::Rgba8 fill, img::Resample method = img::Resample::BicubicAutomatic);
+    bool perspectiveCrop(const img::Quad& q, int width, int height, img::Rgba8 fill, img::Resample method = img::Resample::BicubicAutomatic, double resolution = 0);
     void resizeImage(int width, int height, img::Resample method, double resolution = 0, bool scaleStyles = true, int noise = 0); // resolution 0 : inchangée
     void turn(img::Turn turn);      // tout le document
     void turnVectorMask(img::Turn turn);

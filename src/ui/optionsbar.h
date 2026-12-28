@@ -93,7 +93,6 @@ public:
     void setContentMoveBox(bool up); // Déplacement basé sur le contenu : boîte de Transformer en cas de dépôt posée
 
 public:
-    void setPerspectiveSize(QSize size); // remplit L et H
     void showNote(const img::Note* note); // outil Annotation : la note choisie, ou nullptr
     void pickNoteColor(const QColor& color);
     void setNotesPanelVisible(bool visible);
@@ -150,7 +149,6 @@ signals:
     void cropSelectionRequested();
     void cropSwapRequested();
     void cropResetRequested();
-    void frontImageRequested(); // « Image de premier plan » (correction de perspective)
     void pathSelectionRequested();        // « Créer : Sélection… » des plumes
     void pathMaskRequested();             // « Créer : Masque » : masque vectoriel d'après le tracé choisi
     // Alignement des tracés : group 0 Aligner (index : img::PathAlign), 1 Répartir (idem), 2 Répartir l'espacement
@@ -448,7 +446,10 @@ public:
 private:
     QWidget* shapePage(Tool tool);
     void readShapePages();
-    QSpinBox *perspectiveW_ = nullptr, *perspectiveH_ = nullptr;
+    QLineEdit *perspectiveW_ = nullptr, *perspectiveH_ = nullptr, *perspectiveResolution_ = nullptr;
+    QComboBox* perspectiveUnit_ = nullptr;
+    void syncPerspective();
+    void perspectiveTyped(QLineEdit* field);
     QCheckBox* perspectiveGrid_ = nullptr;
     // Transformation manuelle
     QWidget* transform_ = nullptr;

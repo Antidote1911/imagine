@@ -448,10 +448,11 @@ private slots:
             prefer(row);
             const R method = Preferences::kInterpolations[size_t(row)];
             s->combineSelection(img::Mask::rect(400, 300, {100, 75, 180, 120}), img::Mask::Op::Replace, QStringLiteral("Rectangle de sélection"));
-            w.tools().crop.ratio = CropSettings::Size;
-            w.tools().crop.width = {90, 0}, w.tools().crop.height = {60, 0};
             w.setTool(Tool::Crop);
             QCOMPARE(canvas->cropRect(), QRect(100, 75, 180, 120));
+            canvas->takeCropSelection(); // sur le cadre intact, la taille prendrait toute l'image (PhotoCraft #11011)
+            w.tools().crop.ratio = CropSettings::Size;
+            w.tools().crop.width = {90, 0}, w.tools().crop.height = {60, 0};
             canvas->refitCrop(); // la taille choisie sur le cadre de la sélection ; gardée seulement, elle n'y compte pas (PhotoCraft #27222)
             img::Document expected = s->doc();
             img::cropDocument(expected, {100, 75, 180, 120}, true);
@@ -462,7 +463,7 @@ private slots:
             s->undo();
             s->undo();
             w.setTool(Tool::PerspectiveCrop);
-            w.tools().perspectiveWidth = 60, w.tools().perspectiveHeight = 40;
+            w.tools().perspective.width = {60, 0}, w.tools().perspective.height = {40, 0};
             for (const QPointF at : {QPointF(110, 90), QPointF(200, 90), QPointF(200, 150), QPointF(110, 150)}) QTest::mouseClick(canvas, Qt::LeftButton, {}, canvas->fromDoc(at).toPoint());
             QVERIFY(canvas->perspectiveQuad());
             expected = s->doc();

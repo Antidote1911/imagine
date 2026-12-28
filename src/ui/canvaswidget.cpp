@@ -8100,7 +8100,10 @@ void CanvasWidget::refitCrop()
     // Le cadre de départ suit seul ; L x H x Résolution en fait un recadrage en attente
     const double ratio = tools_->crop.ratioOf(QSize(d.width(), d.height()), d.resolution);
     if (cropEdited_ || sized || (cropFromSelection() && ratio > 0)) {
-        const img::CropFrame next = img::cropAtRatio(cropFrame(), ratio, cropDrawn()); // un cadre tracé garde sa largeur (PhotoCraft #32932)
+        // Un cadre tracé garde sa largeur (PhotoCraft #32932) ; celui d'une sélection, intact, cède la place au plus grand cadre de
+        // cette proportion centré dans l'image (PhotoCraft #11011)
+        const img::CropFrame from = cropFromSelection() ? img::CropFrame{0, 0, double(d.width()), double(d.height())} : cropFrame();
+        const img::CropFrame next = img::cropAtRatio(from, ratio, cropDrawn());
         if (!cropEdited_ || !(next == crop_)) setCrop(next, cropEdited_ ? cropShift_ : QPointF(), !cropDrawn());
     } else emit cropMoved();
     updateCursorShape();
@@ -8194,12 +8197,12 @@ void CanvasWidget::commitCrop()
         const img::Quad q = *pquad_;
         pquad_.reset();
         QApplication::setOverrideCursor(Qt::WaitCursor);
-        const bool cropped = session_->perspectiveCrop(q, size.width(), size.height(), session_->docColor(toRgba8(tools_->background)), tools_->transformInterpolation());
+        const bool cropped = session_->perspectiveCrop(q, size.width(), size.height(), session_->docColor(toRgba8(tools_->background)), tools_->transformInterpolation(), tools_->perspective.fieldPpi());
         QApplication::restoreOverrideCursor();
         if (cropped && recorder::on()) {
             QStringList xy;
             for (const auto& p : q) xy << QString::number(p[0], 'g', 10) << QString::number(p[1], 'g', 10);
-            recorder::add({.kind = recorder::Kind::PerspectiveCrop, .v = {double(size.width()), double(size.height())}, .text = xy.join(QLatin1Char(';')).toStdString()});
+            recorder::add({.kind = recorder::Kind::PerspectiveCrop, .v = {double(size.width()), double(size.height()), tools_->perspective.fieldPpi()}, .text = xy.join(QLatin1Char(';')).toStdString()});
         }
         update();
         emit transformChanged();

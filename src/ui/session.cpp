@@ -7206,10 +7206,11 @@ void Session::resizeCanvas(const QRect& r, img::Rgba8 fill)
     geometryChanged(before, tr("Taille de la zone de travail"), true);
 }
 
-bool Session::perspectiveCrop(const img::Quad& q, int width, int height, img::Rgba8 fill, img::Resample method)
+bool Session::perspectiveCrop(const img::Quad& q, int width, int height, img::Rgba8 fill, img::Resample method, double resolution)
 {
     const QSize before = docRect().size();
     if (!img::perspectiveCrop(doc_, q, width, height, method)) return false;
+    if (resolution > 0) doc_.resolution = resolution; // le champ de la barre d'options (PhotoCraft #11977)
     readSamplers();
     if (doc_.hasBackground()) img::fillBehind(doc_.layer(0), doc_.bounds(), fill);
     geometryChanged(before, tr("Correction de perspective par recadrage"), true);

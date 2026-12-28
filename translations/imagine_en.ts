@@ -20675,6 +20675,10 @@ Use higher values to reduce the shakiness of brush strokes</translation>
         <source>Mandala…</source>
         <translation>Mandala…</translation>
     </message>
+    <message>
+        <source>Redresser</source>
+        <translation>Straighten</translation>
+    </message>
 </context>
 <context>
     <name>ParagraphPanel</name>

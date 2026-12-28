@@ -241,8 +241,6 @@ template<typename F> void eachOption(ToolState& t, F&& f)
     OPTION("moveAutoGroup", t.move.autoGroup);
     OPTION("moveTransformControls", t.move.transformControls);
     OPTION("transformRelative", t.transformRelative);
-    OPTION("perspectiveWidth", t.perspectiveWidth, 0, 300000);
-    OPTION("perspectiveHeight", t.perspectiveHeight, 0, 300000);
     OPTION("perspectiveGrid", t.perspectiveGrid);
     OPTION("penShape", t.penShape);
     OPTION("penAutoAddDelete", t.autoAddDelete);
@@ -689,6 +687,7 @@ void saveToolSettings(QSettings& settings, const ToolState& t)
     settings.setValue(QStringLiteral("samplingRing"), t.samplingRing);
     settings.setValue(QStringLiteral("cropDelete"), t.cropDelete);
     settings.setValue(QStringLiteral("cropPreset"), t.crop.save());
+    settings.setValue(QStringLiteral("perspectiveSize"), t.perspective.save());
     settings.setValue(QStringLiteral("cropView"), QVariant::fromValue(QList<int>{static_cast<int>(t.crop.guide), t.crop.guideShow, t.crop.orientation, t.crop.showCropped,
                                                                                  t.crop.shield, t.crop.autoOpacity, t.crop.shieldOpacity, t.crop.contentAware,
                                                                                  t.crop.classic, t.crop.autoCenter}));
@@ -810,6 +809,12 @@ void loadToolSettings(const QSettings& settings, ToolState& t)
     // Une ancienne forme ne doit pas activer la pression à l’insu du bouton de l’outil Retirer.
     t.remove.brush.shapeDynamics.size.control = img::BrushControl::Off;
     t.crop.load(value("cropPreset").toStringList());
+    if (const QStringList f = value("perspectiveSize").toStringList(); !f.isEmpty()) t.perspective.load(f);
+    else { // une version antérieure gardait des pixels entiers
+        t.perspective.width.value = std::clamp(value("perspectiveWidth").toInt(), 0, 300000);
+        t.perspective.height.value = std::clamp(value("perspectiveHeight").toInt(), 0, 300000);
+    }
+    t.perspective.ratio = CropSettings::Size;
     if (const QList<int> o = value("cropView").value<QList<int>>(); o.size() >= 8) {
         t.crop.guide = static_cast<img::CropGuide>(std::clamp(o[0], 0, 5));
         t.crop.guideShow = static_cast<CropSettings::Show>(std::clamp(o[1], 0, 2));

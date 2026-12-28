@@ -1584,6 +1584,8 @@ QString lengthNumber(const CropLength& l) { return trimmed(l.value, lengthDecima
 double side3(double v) { return std::round(v * 1000) / 1000; }
 } // namespace
 
+double CropLength::pixels(double ppi) const { return lengthPixels(*this, ppi); }
+
 std::optional<CropSettings::Target> CropSettings::target(double dpi) const
 {
     if (ratio != Size || width.value <= 0 || height.value <= 0) return std::nullopt;
@@ -1611,7 +1613,7 @@ void CropSettings::setSide(int side, double value)
 
 void CropSettings::clear()
 {
-    if (ratio == Size) width = height = {}, resolution = 0;
+    if (ratio == Size) width = height = {}, resolution = 0, perCentimeter = false; // l'unité revient aux pixels par pouce (PhotoCraft #11977)
     else ratio = Free, sideWidth = sideHeight = 0;
 }
 
@@ -1645,6 +1647,16 @@ std::pair<double, double> CropLength::limits(double ppi) const
 }
 
 double CropSettings::fieldPpi() const { return resolution * (perCentimeter ? 2.54 : 1); }
+
+void CropSettings::setPerCentimeter(bool on, double high, int decimals)
+{
+    if (on == perCentimeter) return;
+    const double ppi = fieldPpi(), step = std::pow(10, decimals);
+    perCentimeter = on;
+    if (ppi <= 0) return;
+    const double v = ppi / (on ? 2.54 : 1), most = std::floor(high / (on ? 2.54 : 1) * step) / step;
+    resolution = std::min(std::round(v * step) / step, most);
+}
 
 CropLength CropSettings::parseLength(const QString& text, int unit)
 {

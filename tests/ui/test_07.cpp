@@ -5586,7 +5586,7 @@ private slots:
         QTest::keyClick(&w, Qt::Key_C);
         QTest::keyClick(&w, Qt::Key_C, Qt::ShiftModifier);
         QCOMPARE(w.tools().tool, Tool::PerspectiveCrop);
-        auto* width = w.findChild<QSpinBox*>(QStringLiteral("perspectiveWidth"));
+        auto* width = w.findChild<QLineEdit*>(QStringLiteral("perspectiveWidth"));
         QVERIFY(width && width->isVisible());
         // Un cadre tracé, puis son coin bas droit tiré : un trapèze
         drag({40, 40}, {160, 160});
@@ -5595,8 +5595,13 @@ private slots:
         const img::Quad q = *canvas->perspectiveQuad();
         QVERIFY(std::abs(q[2][0] - 180) < 1 && std::abs(q[0][0] - 40) < 1);
         // Taille imposée par la barre d'options ; Entrée applique
-        width->setValue(80);
-        w.findChild<QSpinBox*>(QStringLiteral("perspectiveHeight"))->setValue(50);
+        const auto fill = [](QLineEdit* field, const QString& text) {
+            field->selectAll();
+            QTest::keyClicks(field, text);
+            QTest::keyClick(field, Qt::Key_Return);
+        };
+        fill(width, QStringLiteral("80"));
+        fill(w.findChild<QLineEdit*>(QStringLiteral("perspectiveHeight")), QStringLiteral("50"));
         QCOMPARE(canvas->perspectiveSize(), QSize(80, 50));
         QTest::keyClick(canvas, Qt::Key_Return);
         QCOMPARE(d.width(), 80);
@@ -5607,10 +5612,10 @@ private slots:
         QCOMPARE(d.width(), 200);
         // Effacer vide les champs ; Image de premier plan y met la taille du document
         w.findChild<QPushButton*>(QStringLiteral("perspectiveClear"))->click();
-        QCOMPARE(w.tools().perspectiveWidth, 0);
+        QCOMPARE(w.tools().perspective.width.value, 0.);
         w.findChild<QPushButton*>(QStringLiteral("perspectiveFront"))->click();
-        QCOMPARE(w.tools().perspectiveWidth, 200);
-        QCOMPARE(w.tools().perspectiveHeight, 200);
+        QCOMPARE(w.tools().perspective.width.value, 200.);
+        QCOMPARE(w.tools().perspective.height.value, 200.);
         w.findChild<QPushButton*>(QStringLiteral("perspectiveClear"))->click();
         // Quatre clics posent les coins ; vides, L et H viennent du quadrilatère (ici un rectangle de 100 × 60)
         for (const QPointF c : {QPointF(50, 50), QPointF(150, 50), QPointF(150, 110), QPointF(50, 110)}) QTest::mouseClick(canvas, Qt::LeftButton, {}, at(c.x(), c.y()));

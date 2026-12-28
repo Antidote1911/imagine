@@ -614,9 +614,9 @@ private slots:
         check("200", "120");
         emit presets->activated(presets->findText(QStringLiteral("5 : 7")));
         QVERIFY(c->cropPending()); // choisie sur une sélection, la proportion commence le recadrage (PhotoCraft #27222)
-        check("86", "120");
+        check("214", "300");
         w.setRulerUnit(1);
-        check("0.860", "1.200"); // arrondi au pixel avant la conversion en pouces
+        check("2.140", "3.000"); // arrondi au pixel avant la conversion en pouces
         w.setRulerUnit(0);
         c->cancelCrop();
         w.setTool(Tool::Brush);
@@ -797,9 +797,10 @@ private slots:
         QVERIFY(square > 0);
         emit bar->activated(square);
         QCOMPARE(bar->findText(selection), -1);
-        QCOMPARE(c->cropRect(), QRect(50, 40, 60, 60));
+        QCOMPARE(c->cropRect(), QRect(50, 0, 300, 300));
         QVERIFY(c->cropPending());
-        // La proportion gardée ne touche pas le cadre de la sélection ; la choisir de nouveau l'y ajuste (PhotoCraft #27222)
+        // La proportion gardée ne touche pas le cadre de la sélection (PhotoCraft #27222) ; la choisir de nouveau donne le plus grand cadre
+        // de cette proportion, centré dans l'image (#11011)
         c->cancelCrop();
         w.setTool(Tool::Brush);
         w.setTool(Tool::Crop);
@@ -807,7 +808,7 @@ private slots:
         QCOMPARE(c->cropRect(), QRect(30, 40, 100, 60));
         QCOMPARE(bar->currentText(), selection);
         emit bar->activated(bar->findText(QStringLiteral("1 : 1 (carré)")));
-        QCOMPARE(c->cropRect(), QRect(50, 40, 60, 60));
+        QCOMPARE(c->cropRect(), QRect(50, 0, 300, 300));
         c->cancelCrop();
         emit bar->activated(bar->findText(QStringLiteral("Proportions")));
         QCOMPARE(bar->currentText(), selection);
@@ -928,9 +929,9 @@ private slots:
         QVERIFY(messages.takeFirst()[0].toString().contains(QStringLiteral("300000")));
         type(width, QStringLiteral("200 px"), 0);
         type(height, QStringLiteral("100 px"), 0);
-        type(dpi, QStringLiteral("4000"), 0);
         unit->setCurrentIndex(1);
-        emit unit->activated(1);
+        emit unit->activated(1); // convertit la résolution (PhotoCraft #11977)
+        type(dpi, QStringLiteral("4000"), 0);
         c->commitCrop();
         QVERIFY(c->cropPending() && messages.size() == 1);
         QCOMPARE(c->session()->docRect().size(), QSize(400, 300));

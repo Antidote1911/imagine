@@ -354,6 +354,7 @@ struct ObjectSelectSettings {
 struct CropLength {
     double value = 0; // 0 : champ vide
     int unit = 0;     // px, in, cm, mm, pt, pc (Preferences::unitPixels)
+    double pixels(double ppi) const;
     std::pair<double, double> limits(double ppi) const; // bornes de saisie dans l'unité du champ ; ppi 0 : 72
     bool operator==(const CropLength&) const = default;
 };
@@ -388,6 +389,7 @@ struct CropSettings {
     void frontImage(QSize document, double dpi);
     QString presetName() const; // « 4 x 5 in 300 ppp », « 2 : 3 » ; vide s'il n'y a rien à garder
     double fieldPpi() const; // le champ Résolution en px/in, 0 : vide
+    void setPerCentimeter(bool on, double high = 1e9, int decimals = 2); // la même résolution dans l'autre unité, high en px/in au plus
     static CropLength parseLength(const QString& text, int unit); // valeur NaN : saisie illisible
     static QString unitSuffix(int unit);
     static QString lengthText(const CropLength& length);
@@ -743,9 +745,13 @@ struct ToolState {
     SelectionToolSettings& selectionSettings() { return selectionTools[tool]; }
     bool cropDelete = true; // recadrage : « Supprimer les pixels rognés »
     CropSettings crop;
-    // Correction de perspective par recadrage : L et H du résultat (0 : vides, la taille vient de la perspective),
-    // « Afficher la grille »
-    int perspectiveWidth = 0, perspectiveHeight = 0;
+    // Recadrage de perspective : L, H (vides, la taille vient de la perspective) et Résolution ; « Afficher la grille »
+    CropSettings perspective = [] {
+        CropSettings c;
+        c.ratio = CropSettings::Size;
+        return c;
+    }();
+    static constexpr double kPerspectivePpi = 29999.999; // PhotoCraft #11977
     // Outils de tracé : opération des nouveaux sous-tracés, « Ajout/suppression auto » (Plume), « Courbe
     // d'ajustement » de la Plume libre (pixels)
     img::PathOp pathOp = img::PathOp::Exclude; // PhotoCraft : « Exclure les formes superposées » au départ

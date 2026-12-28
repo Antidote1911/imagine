@@ -491,6 +491,56 @@ void compositeOver(Plane& dest, const Plane& source)
     }
 }
 
+// En 32 bits, une rotation bicubique garde chaque couleur entre celles des quatre pixels de la source autour de l'échantillon :
+// rien n'y borne le dépassement du noyau à l'écriture, et un bord vif sortirait négatif ou plus clair que ses deux côtés
+// (PhotoCraft #17681). Un pixel transparent de la source ne compte pas.
+static void holdFloatTones(const Layer& before, Layer& after, const Affine& m)
+{
+    const std::shared_ptr<const DocumentColor> c = after.pixels.color();
+    if (!c || c->format.sample != SampleType::F32 || !before.hasPixels()) return;
+    const int n = c->format.channels();
+    const Affine back = m.inverted();
+    const Rect all = before.bounds();
+    const auto pixel = [n](std::vector<float>& px, const Rect& r, int x, int y) {
+        return px.data() + (static_cast<size_t>(y - r.y) * static_cast<size_t>(r.w) + static_cast<size_t>(x - r.x)) * static_cast<size_t>(n);
+    };
+    const auto room = [n](const Rect& r) { return static_cast<size_t>(r.w) * static_cast<size_t>(r.h) * static_cast<size_t>(n); };
+    const Rect whole = after.bounds();
+    std::vector<float> from, to;
+    for (int top = whole.y; top < whole.bottom(); top += kTile)
+        for (int left = whole.x; left < whole.right(); left += kTile) {
+            const Rect area = Rect{left, top, kTile, kTile}.intersected(whole);
+            const Rect foot = mappedBounds(area, back), wide = Rect{foot.x - 2, foot.y - 2, foot.w + 4, foot.h + 4}.intersected(all);
+            if (wide.empty()) continue;
+            from.resize(room(wide));
+            to.resize(room(area));
+            readNative(before.pixels, *c, wide.translated(-before.x, -before.y), from.data());
+            readNative(after.pixels, *c, area.translated(-after.x, -after.y), to.data());
+            bool changed = false;
+            for (int y = area.y; y < area.bottom(); ++y)
+                for (int x = area.x; x < area.right(); ++x) {
+                    float* o = pixel(to, area, x, y);
+                    if (o[n - 1] <= 0) continue;
+                    const double u = back.a * (x + 0.5) + back.c * (y + 0.5) + back.tx, v = back.b * (x + 0.5) + back.d * (y + 0.5) + back.ty;
+                    const int ix = static_cast<int>(std::floor(u - 0.5)), iy = static_cast<int>(std::floor(v - 0.5));
+                    const float* near[4];
+                    int count = 0;
+                    for (const auto& [sx, sy] : {std::pair{ix, iy}, {ix + 1, iy}, {ix, iy + 1}, {ix + 1, iy + 1}})
+                        if (wide.contains(sx, sy))
+                            if (const float* s = pixel(from, wide, sx, sy); s[n - 1] > 0) near[count++] = s;
+                    if (!count) continue;
+                    for (int k = 0; k + 1 < n; ++k) {
+                        float lo = near[0][k], hi = lo;
+                        for (int i = 1; i < count; ++i) lo = std::min(lo, near[i][k]), hi = std::max(hi, near[i][k]);
+                        const float held = o[k] < lo ? lo : o[k] > hi ? hi : o[k];
+                        changed = changed || held != o[k];
+                        o[k] = held;
+                    }
+                }
+            if (changed) writeNative(after.pixels, *c, area.translated(-after.x, -after.y), to.data());
+        }
+}
+
 void rotateDocument(Document& doc, double degrees, Resample method, bool flush)
 {
     doc.color.indices.reset(); // Couleurs indexées : les pixels changent de place
@@ -510,7 +560,11 @@ void rotateDocument(Document& doc, double degrees, Resample method, bool flush)
         std::optional<LayerMask> mask = std::move(l.mask);
         l.fillRendering.reset();
         turnGradients(l, m.a, m.b, m.c, m.d);
-        if (!transformSmartObject(l, homographyOf(m))) l = transformedLayer(l, m, method); // un objet dynamique : depuis son contenu
+        if (!transformSmartObject(l, homographyOf(m))) { // un objet dynamique : depuis son contenu
+            Layer turned = transformedLayer(l, m, method);
+            if (method != Resample::Nearest && method != Resample::Bilinear) holdFloatTones(l, turned, m);
+            l = std::move(turned);
+        }
         if (mask) mask->each([&](LayerMask& one) { transformMask(one, m, method); });
         l.mask = std::move(mask);
     }

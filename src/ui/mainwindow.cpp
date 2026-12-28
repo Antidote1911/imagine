@@ -816,9 +816,6 @@ void MainWindow::createBars()
     connect(optionsBar_, &OptionsBar::pathOpChosen, this, [this](img::PathOp op) {
         if (CanvasWidget* c = currentCanvas()) c->setSelectedSubpathsOp(op);
     });
-    connect(optionsBar_, &OptionsBar::frontImageRequested, this, [this] {
-        if (CanvasWidget* c = currentCanvas()) optionsBar_->setPerspectiveSize(c->session()->docRect().size());
-    });
     optionsBar_->cropDocument = [this] {
         const Session* s = currentSession();
         return s ? std::pair{s->docRect().size(), s->doc().resolution} : std::pair{QSize(), 72.0};

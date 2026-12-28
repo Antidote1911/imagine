@@ -333,7 +333,8 @@ CropResult cropToFrame(Document& doc, const CropFrame& frame, bool deletePixels,
     // bords, ses pixels d'avant décident (PhotoCraft #28489)
     if (turned) {
         const PointD c = turnedAbout({r.x + r.w / 2.0, r.y + r.h / 2.0}, {w0 / 2.0, h0 / 2.0}, -frame.angle);
-        rotateDocument(doc, -frame.angle, Resample::Bicubic);
+        // En Couleurs indexées, le pixel le plus proche : aucune couleur mêlée à ramener à la palette (PhotoCraft #17677)
+        rotateDocument(doc, -frame.angle, doc.color.format.mode == ColorMode::Indexed ? Resample::Nearest : Resample::Bicubic);
         r.x = static_cast<int>(std::lround(doc.width() / 2.0 + c.x - w0 / 2.0 - r.w / 2.0));
         r.y = static_cast<int>(std::lround(doc.height() / 2.0 + c.y - h0 / 2.0 - r.h / 2.0));
         const double a = -frame.angle * kPi / 180, cs = std::cos(a), sn = std::sin(a);

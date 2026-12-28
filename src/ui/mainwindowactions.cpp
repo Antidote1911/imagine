@@ -749,7 +749,7 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op)
         if (n.size() != 8 || w < 1 || h < 1 || w > 300000 || h > 300000) return false;
         img::Quad q;
         for (size_t k = 0; k < 4; ++k) q[k][0] = n[static_cast<qsizetype>(2 * k)].toDouble(), q[k][1] = n[static_cast<qsizetype>(2 * k + 1)].toDouble();
-        return img::convexQuadAnyWinding(q) && s->perspectiveCrop(q, w, h, s->docColor(toRgba8(tools_.background)), tools_.transformInterpolation());
+        return img::convexQuadAnyWinding(q) && s->perspectiveCrop(q, w, h, s->docColor(toRgba8(tools_.background)), tools_.transformInterpolation(), std::clamp(op.v[2], 0.0, ToolState::kPerspectivePpi));
     }
     case Kind::Bucket: {
         if (!currentCanvas() || currentCanvas()->isStroking() || !canPaint(s) || s->targetLocked()) return false;

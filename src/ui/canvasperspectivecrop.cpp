@@ -29,7 +29,9 @@ QSize CanvasWidget::sizeOfPerspective(const img::Quad& quad) const
 {
     // Champs L et H de la barre d'options ; vides, la taille vient de la perspective ; un seul garde les proportions
     const auto [fw, fh] = img::quadFreeSize(quad, {session_->doc().width() / 2.0, session_->doc().height() / 2.0});
-    double w = tools_->perspectiveWidth, h = tools_->perspectiveHeight;
+    const CropSettings& size = tools_->perspective;
+    const double ppi = size.fieldPpi() > 0 ? size.fieldPpi() : session_->doc().resolution; // une longueur vaut à la résolution tapée
+    double w = size.width.pixels(ppi), h = size.height.pixels(ppi);
     if (w > 0 && h <= 0) h = w * fh / fw;
     else if (h > 0 && w <= 0) w = h * fw / fh;
     else if (w <= 0 && h <= 0) w = fw, h = fh;

@@ -210,6 +210,84 @@ private slots:
         mouse(c, QEvent::MouseButtonRelease, {220, 210});
         QCOMPARE(s->samplers(), (std::vector<QPoint>{{60, 70}}));
     }
+
+    // Recadrage : une proportion choisie sur le cadre intact d'une sélection vaut pour toute l'image, au centre (PhotoCraft #11011) ;
+    // « Redresser » se lit à côté de son icône (#10888) ; l'unité de la résolution convertit sa valeur
+    void cropRatioOnSelection412()
+    {
+        MainWindow w;
+        CanvasWidget* c = open(w);
+        QVERIFY(c);
+        select(c->session(), {30, 40, 100, 50});
+        w.setTool(Tool::Crop);
+        QCOMPARE(c->cropFrame().width(), 100.);
+        w.tools().crop.ratio = CropSettings::Sides;
+        w.tools().crop.sideWidth = w.tools().crop.sideHeight = 1;
+        c->refitCrop();
+        const img::CropFrame f = c->cropFrame();
+        QCOMPARE(f.width(), 300.);
+        QCOMPARE(f.height(), 300.);
+        QCOMPARE(f.x0, 50.);
+        QCOMPARE(f.y0, 0.);
+        bool named = false;
+        for (auto* b : w.findChildren<QToolButton*>()) named = named || (b->isVisible() && b->text() == QStringLiteral("Redresser") && b->toolButtonStyle() == Qt::ToolButtonTextBesideIcon);
+        QVERIFY(named);
+        CropSettings size{.ratio = CropSettings::Size};
+        size.resolution = 254;
+        size.setPerCentimeter(true);
+        QCOMPARE(size.resolution, 100.);
+        QCOMPARE(size.fieldPpi(), 254.);
+        size.clear();
+        QVERIFY(!size.perCentimeter);
+    }
+
+    // Recadrage de perspective : L et H avec leur unité, Résolution, bornes, saisies illisibles, Effacer, Image de premier plan
+    // (PhotoCraft #11977)
+    void perspectiveFields412()
+    {
+        MainWindow w;
+        CanvasWidget* c = open(w);
+        QVERIFY(c);
+        Session* s = c->session();
+        w.setTool(Tool::PerspectiveCrop);
+        auto* width = w.findChild<QLineEdit*>(QStringLiteral("perspectiveWidth"));
+        auto* height = w.findChild<QLineEdit*>(QStringLiteral("perspectiveHeight"));
+        auto* resolution = w.findChild<QLineEdit*>(QStringLiteral("perspectiveResolution"));
+        auto* unit = w.findChild<QComboBox*>(QStringLiteral("perspectiveUnit"));
+        QVERIFY(width && height && resolution && unit && resolution->isEnabled());
+        QCOMPARE(said([&] { fill(resolution, QStringLiteral("100")); }), QString());
+        QCOMPARE(said([&] { fill(width, QStringLiteral("2 in")); }), QString());
+        QCOMPARE(said([&] { fill(height, QStringLiteral("80")); }), QString());
+        drag(c, {40, 40}, {240, 200});
+        QCOMPARE(c->perspectiveSize(), QSize(200, 80));
+        // Trop grand, trop petit : le plus proche ; illisible : la valeur d'avant
+        QVERIFY(!said([&] { fill(height, QStringLiteral("400000")); }).isEmpty());
+        QCOMPARE(w.tools().perspective.height.value, 300000.);
+        QVERIFY(!said([&] { fill(height, QStringLiteral("0")); }).isEmpty());
+        QCOMPARE(w.tools().perspective.height.value, 1.);
+        QVERIFY(!said([&] { fill(height, QStringLiteral("abc")); }).isEmpty());
+        QCOMPARE(w.tools().perspective.height.value, 1.);
+        QVERIFY(!said([&] { fill(resolution, QStringLiteral("40000")); }).isEmpty());
+        QCOMPARE(w.tools().perspective.resolution, 29999.999);
+        fill(height, QStringLiteral("80"));
+        fill(resolution, QStringLiteral("254"));
+        // L'unité convertit
+        unit->setCurrentIndex(1);
+        emit unit->activated(1);
+        QCOMPARE(resolution->text(), QStringLiteral("100"));
+        QCOMPARE(c->perspectiveSize(), QSize(508, 80));
+        c->setFocus();
+        QTest::keyClick(c, Qt::Key_Return);
+        QCOMPARE(s->doc().width(), 508);
+        QCOMPARE(s->doc().resolution, 254.);
+        s->undo();
+        // Effacer rend aussi les pixels par pouce ; Image de premier plan prend la taille et la résolution du document
+        w.findChild<QPushButton*>(QStringLiteral("perspectiveClear"))->click();
+        QVERIFY(width->text().isEmpty() && height->text().isEmpty() && resolution->text().isEmpty() && unit->currentIndex() == 0);
+        w.findChild<QPushButton*>(QStringLiteral("perspectiveFront"))->click();
+        QCOMPARE(w.tools().perspective.width.value, 400.);
+        QCOMPARE(w.tools().perspective.resolution, s->doc().resolution);
+    }
 };
 
 static const UiTestsIn<UiTest412ObjetsA> registered;

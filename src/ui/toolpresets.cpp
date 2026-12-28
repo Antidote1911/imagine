@@ -472,7 +472,7 @@ void resetTool(ToolState& t, Tool tool)
     case Tool::MagicWand: selection(), t.wand = d.wand; break;
     case Tool::Crop: t.cropDelete = d.cropDelete, t.crop = d.crop; break;
     case Tool::PerspectiveCrop:
-        t.perspectiveWidth = d.perspectiveWidth, t.perspectiveHeight = d.perspectiveHeight, t.perspectiveGrid = d.perspectiveGrid;
+        t.perspective = d.perspective, t.perspectiveGrid = d.perspectiveGrid;
         break;
     case Tool::Slice: case Tool::SliceSelect: t.slice = d.slice; break;
     case Tool::Frame: t.frame = d.frame; break;
