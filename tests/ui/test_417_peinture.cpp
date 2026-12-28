@@ -108,6 +108,28 @@ private slots:
         QVERIFY(plain != smear([](auto& b, auto&) { b.aliased = true; }));
         QVERIFY(plain != smear([](auto& b, auto&) { b.pressureOpacity = true; }));
     }
+
+    // Le nom d'une forme définie s'arrête à 240 unités UTF-16 (PhotoCraft #18231)
+    void brushNameLimit()
+    {
+        MainWindow w;
+        w.show();
+        Session* s = w.newDocument(40, 40, true)->session();
+        s->doc().layer(0).pixels.fillRect({10, 10, 10, 10}, {0, 0, 0, 255});
+        int length = 0;
+        QTimer::singleShot(0, &w, [&] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if (!dlg) return;
+            if (auto* edit = dlg->findChild<QLineEdit*>()) {
+                edit->clear();
+                QTest::keyClicks(edit, QString(300, QLatin1Char('a')));
+                length = int(edit->text().size());
+            }
+            dlg->reject();
+        });
+        w.command(QStringLiteral("edit.defineBrushPreset"))->trigger();
+        QCOMPARE(length, 240);
+    }
 };
 
 static const UiTestsIn<UiTest417Peinture> registered;

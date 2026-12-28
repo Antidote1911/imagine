@@ -1418,7 +1418,9 @@ void MainWindow::defineBrushPreset()
         auto* form = new QFormLayout(&dlg);
         auto* preview = new QLabel;
         preview->setPixmap(brushPresetThumbnail(preset.brush, 160, 48));
-        auto* edit = new QLineEdit(name);
+        auto* edit = new QLineEdit;
+        edit->setMaxLength(240); // unités UTF-16, la limite de PhotoCraft (#18231)
+        edit->setText(name);
         edit->selectAll();
         auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
         form->addRow(preview);
