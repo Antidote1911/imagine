@@ -4024,15 +4024,21 @@ private slots:
             });
         };
         const int before = d.layerCount();
-        answer(false, {100, 50});
+        // depuis l'appui comme centre ; Maj + Alt : un carré du plus petit côté (PhotoCraft #29444)
+        answer(false, {200, 100});
         drag({300, 200}, {400, 250}, Qt::AltModifier);
         QVERIFY(!canvas->isEditingText() && d.layerCount() == before);
-        answer(true, {100, 50});
+        answer(false, {100, 100});
+        drag({300, 200}, {400, 250}, Qt::AltModifier | Qt::ShiftModifier);
+        answer(false, {100, 50}); // vers le haut à gauche : depuis le coin
+        drag({400, 250}, {300, 200}, Qt::AltModifier);
+        answer(true, {200, 100});
         drag({300, 200}, {400, 250}, Qt::AltModifier);
         QVERIFY(canvas->isEditingText());
         QCOMPARE(d.activeLayer()->text->boxW, 200.0);
-        QCOMPARE(d.activeLayer()->text->boxH, 50.0);
-        QCOMPARE(m()[4], 300.0);
+        QCOMPARE(d.activeLayer()->text->boxH, 100.0);
+        QCOMPARE(m()[4], 200.0); // le coin supérieur gauche du cadre tracé
+        QCOMPARE(m()[5], 150.0);
         canvas->cancelText();
         // Masque vertical sans sélection : le double, centré sur le départ
         w.setTool(Tool::VerticalTypeMask);
@@ -6368,6 +6374,26 @@ private slots:
         d.layer(d.active()).visible = false;
         click(20, 40);
         QVERIFY(refused.count() < 4 || !refused[3][0].toString().contains(QStringLiteral("plusieurs calques")));
+        d.layer(d.active()).visible = true;
+
+        // Remplacement de couleur : seulement si chaque calque choisi a des pixels affichés et libres (#33324)
+        w.setTool(Tool::ColorReplacement);
+        const auto several = [&] {
+            refused.clear();
+            d.layer(0).selected = d.layer(1).selected = true;
+            click(20, 40);
+            return std::ranges::any_of(refused, [](const auto& why) { return why[0].toString().contains(QStringLiteral("plusieurs calques")); });
+        };
+        QVERIFY(several());
+        const int other = d.active() == 0 ? 1 : 0;
+        d.layer(other).visible = false;
+        QVERIFY(!several());
+        d.layer(other).visible = true;
+        d.layer(other).locks = img::LockAll;
+        QVERIFY(!several());
+        d.layer(other).locks = 0;
+        s->jumpTo(step);
+        w.setTool(Tool::HistoryBrush);
         d.layer(d.active()).visible = true;
         QCOMPARE(s->history().index(), step);
 

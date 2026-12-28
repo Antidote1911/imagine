@@ -544,10 +544,11 @@ std::vector<img::Rect> CanvasWidget::sliceTargets() const
 QPointF CanvasWidget::snapPoint(QPointF d) const
 {
     if (!extras_.snap) return d;
-    // Rangée et Colonne : les repères et la grille seulement (PhotoCraft #28579). Une forme que l'on dessine : aussi le centre du
-    // document et les tranches, ni ses bords, ni les autres calques (#16864, #19816)
+    // Rangée et Colonne : les repères et la grille seulement (PhotoCraft #28579). Un rectangle ou une ellipse de sélection et une
+    // forme que l'on dessine : aussi les tranches ; ni les bords ni le centre du document, ni les autres calques, ni la sélection
+    // (#16862, #16864, #19816, #28094, #32904)
     const bool row = tools_->tool == Tool::SingleRowMarquee || tools_->tool == Tool::SingleColumnMarquee;
-    const int kinds = row ? SnapGuides | SnapGrid : ToolState::shapeTool(tools_->tool) ? SnapGuides | SnapGrid | SnapCenter | SnapSlices : SnapAll;
+    const int kinds = row ? SnapGuides | SnapGrid : ToolState::shapeTool(tools_->tool) || tools_->marquee() ? SnapGuides | SnapGrid | SnapSlices : SnapAll;
     const auto x = snapValue(d.x(), true, kinds, {{d.y(), d.y()}}), y = snapValue(d.y(), false, kinds, {{d.x(), d.x()}});
     return {x.value_or(d.x()), y.value_or(d.y())};
 }

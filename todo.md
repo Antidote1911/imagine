@@ -243,6 +243,18 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       actif (#25786) ; espaces ôtés autour du nom d'un groupe (#25802) ; champ Nom de Style de calque (#14852),
       essai `layerStyleName`. Déjà conformes : #25453, #25460, #25628, #25719, #26047, #26066, #26688, #32201, #33188,
       #28974, #29985. Sans objet : #25909 (pas de choix de casse pour l'extension).
+- [x] Série 348 : Alt + glisser de l'outil Texte trace le cadre depuis son centre, en carré avec Maj, et la boîte de taille en garde le coin
+      (#29444), essais `typeMoveWhileTyping` et `typeEditCommands` ; le Correcteur oublie sa ligne après Annuler (#33993), essai `lineAfterUndo` ;
+      Isohélie refusée en 32 bits, sur un calque de pixels masqué ou vide (#25893) ; le bouton Mode d'affichage montre le mode en cours
+      (#32060). Déjà conformes : #26943, #27066, #27201, #28319, #28497, #28512, #29005, #29510, #30579, #30742, #31282. Sans objet : #25940
+      (rien ne s'écrit dans les métadonnées). Vibrance dans Propriétés garde deux lignes (#28977) : les libellés français ne tiennent pas
+      sur une seule.
+- [x] Série 349 : l'Adoucissement des outils de sélection prend les dixièmes de pixel, et glisser sur son libellé avance d'un pixel par
+      point (#27212), essais `selectModify` et `defaultToolPresets` ; Nouveau groupe grise ses modes sans effet en Lab 8 bits et RVB 32 bits
+      (#25804) ; un rectangle, une ellipse de sélection et une forme que l'on trace ne s'aimantent plus au centre du document, ni une
+      sélection à ses bords et aux calques (#32904, #16862), essai `shapeDrawSnap` ; le Remplacement de couleur refuse plusieurs calques de
+      pixels choisis (#33324). Déjà conformes : #14858, #14860, #25812, #25813, #27091, #27209, #27711, #27726, #27766 (le sélecteur
+      s'ouvre dès l'appui), #27926, #29007, #29977, #31574.
 - [ ] Maximiser la compatibilité PSD : PhotoCraft part de Demander (#25904). Ici la question n'a pas de « Ne plus afficher » et viendrait
       à chaque enregistrement ; le départ reste Toujours.
 - [ ] Une couleur prélevée en Lab hors du sRVB (#28551) : Imagine garde les couleurs d'outil en RVB, le Crayon pose donc la plus proche.

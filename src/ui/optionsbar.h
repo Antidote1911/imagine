@@ -251,7 +251,7 @@ private:
         QWidget* widget = nullptr;
         QToolButton* ops[4] = {};
         QCheckBox* antialias = nullptr;
-        QSpinBox* feather = nullptr;
+        QDoubleSpinBox* feather = nullptr;
     };
     void selectPage(SelectPage& page, SelectKind kind);
     void styleControls(QHBoxLayout* l, const char* name, std::function<RectStyle*()> target);

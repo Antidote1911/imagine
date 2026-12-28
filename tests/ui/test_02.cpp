@@ -1357,8 +1357,8 @@ private slots:
         QCOMPARE(style.sizeH, 1080);
         w.chooseToolPreset(3);
         QCOMPARE(t.tool, Tool::MagneticLasso);
-        QCOMPARE(t.selectionSettings().feather, 2);
-        QCOMPARE(t.selectionTools[Tool::RectMarquee].feather, 0);
+        QCOMPARE(t.selectionSettings().feather, 2.0);
+        QCOMPARE(t.selectionTools[Tool::RectMarquee].feather, 0.0);
         t.cropDelete = true;
         w.chooseToolPreset(4);
         QCOMPARE(t.tool, Tool::Crop);

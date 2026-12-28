@@ -449,7 +449,7 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
         const double x = c->fromCenter ? at.x() - c->width / 2 : at.x(), y = c->fromCenter ? at.y() - c->height / 2 : at.y();
         canvas->commitShape(ToolState::shapePath(tool, s, x, y, c->width, c->height), ToolState::shapeLive(tool, s, x, y, c->width, c->height));
     });
-    connect(canvas, &CanvasWidget::paragraphSizeRequested, this, [this, canvas](QRectF box, bool centred) {
+    connect(canvas, &CanvasWidget::paragraphSizeRequested, this, [this, canvas](QRectF box) {
         QDialog dlg(this);
         dlg.setObjectName(QStringLiteral("paragraphSizeDialog"));
         dlg.setWindowTitle(tr("Taille du texte de paragraphe"));
@@ -471,9 +471,7 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
         form->addRow(buttons);
         width->selectAll();
         if (dlg.exec() != QDialog::Accepted) return;
-        QRectF r(box.topLeft(), QSizeF(width->value(), height->value()));
-        if (centred) r.moveCenter(box.center());
-        canvas->newParagraph(r);
+        canvas->newParagraph(QRectF(box.topLeft(), QSizeF(width->value(), height->value())));
     });
     connect(canvas, &CanvasWidget::moveToolRequested, this, [this, canvas] {
         if (canvas == currentCanvas()) setTool(Tool::Move);

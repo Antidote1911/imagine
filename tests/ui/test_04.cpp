@@ -6853,6 +6853,7 @@ private slots:
             QTest::mouseClick(rows()[mode], Qt::LeftButton);
             QCOMPARE(w.screenMode(), mode);
             for (int i = 0; i < 3; ++i) QCOMPARE(button->menu()->actions()[i]->isChecked(), i == mode);
+            QCOMPARE(button->icon().pixmap(20, 20).toImage(), button->menu()->actions()[mode]->icon().pixmap(20, 20).toImage()); // le mode en cours (PhotoCraft #32060)
             QTest::qWait(30);
         }
         w.command(QStringLiteral("view.screenMode.fullScreenWithMenuBar"))->trigger();

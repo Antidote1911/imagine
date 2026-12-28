@@ -309,7 +309,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 
 - With the Move tool, Ctrl-click or Shift-click to add a guide to the selection or remove it.
   Edit or clear the selected guides together. Ctrl-drag moves a guide.
-- Rulers (`Ctrl+R`), guides (drag from the rulers, New Guide, New Guide Layout, New Guides From Shape, lock, clear, edit selected), grid (`Ctrl+'`), Extras (`Ctrl+H`) and snapping (`Ctrl+Shift+;`) to guides, grid, layers, slices, document bounds and the current selection (edges and center)
+- Rulers (`Ctrl+R`), guides (drag from the rulers, New Guide, New Guide Layout, New Guides From Shape, lock, clear, edit selected), grid (`Ctrl+'`), Extras (`Ctrl+H`) and snapping (`Ctrl+Shift+;`) to guides, grid, layers, slices, document bounds and the current selection (edges and center); a selection or shape being drawn follows only guides, the grid and slices
 - New Guide Layout: presets (5 columns and 3 rows, 8 columns, 12 columns); the last accepted layout comes back when the dialog opens
 - Preferences › Interface: canvas color and border for each screen mode and for documents with artboards
 - Transform Again also repeats a rotation or flip from the Transform menu

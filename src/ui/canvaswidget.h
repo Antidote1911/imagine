@@ -609,7 +609,7 @@ signals:
     void standardScreenRequested(); // Échap sans rien en cours, en plein écran
     void filterNoticeRequested(int notice); // l'avis des filtres dynamiques, une fois le bouton relâché
     void freeTransformRequested(); // poignée des Options de transf. de l'outil Déplacement
-    void paragraphSizeRequested(QRectF box, bool centred); // Alt + glisser d'un cadre de texte : sa taille dans une boîte
+    void paragraphSizeRequested(QRectF box); // Alt + glisser d'un cadre de texte : sa taille dans une boîte
     void editMissingFontsRequested(int layer, QPointF docPos, const QStringList& missing); // clic de l’outil Texte
     void editTextRequested(int layer, QPointF docPos); // double-clic sur un texte avec l'outil Déplacement
     void contextMenuRequested(QPointF docPos, QPoint globalPos); // clic droit dans la vue
@@ -1083,7 +1083,7 @@ private:
     QTimer caretTimer_;
     bool caretOn_ = true;
     QPointF textStart_, textEnd_; // glisser d'un cadre de texte (document)
-    Qt::KeyboardModifiers textMods_; // à l'appui
+    Qt::KeyboardModifiers textMods_, textLive_; // à l'appui ; en ce moment
     QTimer alternatesTimer_;                          // Variantes de glyphes : une seconde après le glisser qui sélectionne un caractère
     QPointer<class GlyphAlternatesFlyout> alternates_;
     void showGlyphAlternates(int at, bool picks); // du caractère at ; picks : un clic pose la variante
@@ -1107,6 +1107,7 @@ private:
     bool textMoveKeyHeld() const; // Ctrl avec un outil Texte : outil Déplacement, ou cadre du texte en cours
     void newText(const QRectF& box); // au relâchement ; box vide : un texte de point au point d'appui
     void textRelease();
+    QRectF textBoxRect() const; // le cadre tracé, tel quel
     bool textKey(QKeyEvent* e);
     bool textOverride(QKeyEvent* e) const;
     void startText(img::TextContent t, int layer, bool isNew, int caret);

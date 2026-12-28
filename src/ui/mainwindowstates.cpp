@@ -565,6 +565,12 @@ void MainWindow::updateActions()
             if (s->editingMask() || std::popcount(s->colorTarget()) == 1 || (l && l->hasPixels() && !l->smart && !l->visible))
                 commands_[QStringLiteral("image.adjustments.selectiveColor")]->setEnabled(false);
         }
+        // Isohélie : ni en 32 bits, ni sur un calque de pixels dont l'œil est éteint ; les masques gardent la règle commune (PhotoCraft #25893)
+        if (s && !s->editingMask() && !s->editingFilterMask()) {
+            const img::Layer* l = s->alphaTarget() < 0 ? s->doc().activeLayer() : nullptr;
+            if (f.sample == img::SampleType::F32 || (l && l->hasPixels() && !l->smart && !l->text && !l->visible))
+                commands_[QStringLiteral("image.adjustments.posterize")]->setEnabled(false);
+        }
         refuse("image.adjustments.colorLookup", {Grayscale, Indexed, Multichannel, Cmyk, Lab});
         commands_[QStringLiteral("image.adjustments.hdrToning")]->setEnabled(s && !s->doc().hasSelection());
         refuse("image.adjustments.hdrToning", {Cmyk, Lab, Indexed});

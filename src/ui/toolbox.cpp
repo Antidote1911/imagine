@@ -187,7 +187,7 @@ ToolBox::ToolBox(ToolState* tools, QWidget* parent) : QToolBar(tr("Outils"), par
     });
     quickMask_->setObjectName(QStringLiteral("quickMask"));
     quickMask_->setCheckable(true); // l'état et le clic passent par la commande Sélection › Mode Masque
-    screenMode_ = mode("monitor", tr("Mode d'affichage (F)"));
+    screenMode_ = mode("app-window", tr("Mode d'affichage (F)"));
     screenMode_->setObjectName(QStringLiteral("screenMode"));
     // Un clic passe au mode suivant, Maj + clic au précédent (PhotoCraft)
     connect(screenMode_, &QToolButton::clicked, this, [this] { emit screenModeClicked(QApplication::keyboardModifiers() & Qt::ShiftModifier); });
@@ -234,7 +234,9 @@ void ToolBox::setGroupsOnHover(bool on)
 
 void ToolBox::setScreenMode(int mode)
 {
-    screenMode_->menu()->actions().value(mode)->setChecked(true);
+    QAction* now = screenMode_->menu()->actions().value(mode);
+    now->setChecked(true);
+    screenMode_->setIcon(now->icon()); // le mode en cours (PhotoCraft #32060)
 }
 
 void ToolBox::rebuild()

@@ -15341,6 +15341,10 @@ Do you want to continue?</translation>
         <translation>Could not complete the Hue/Saturation command because the active layer is empty.</translation>
     </message>
     <message>
+        <source>Impossible d&apos;exécuter la commande Isohélie : le calque actif est vide.</source>
+        <translation>Could not complete the Posterize command because the active layer is empty.</translation>
+    </message>
+    <message>
         <source>Impossible d&apos;exécuter la commande Correspondance de couleurs : le calque actif est vide.</source>
         <translation>Could not complete the Color Lookup command because the active layer is empty.</translation>
     </message>

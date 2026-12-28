@@ -1460,12 +1460,16 @@ void OptionsBar::selectPage(SelectPage& page, SelectKind kind)
         return;
     }
     l->addWidget(new QLabel(tr("Adoucissement :")));
-    auto* feather = page.feather = new QSpinBox;
+    auto* feather = page.feather = new QDoubleSpinBox;
     feather->setRange(0, 1000);
+    feather->setDecimals(1);
+    feather->setSingleStep(0.1);
+    // Glisser sur le libellé des rectangles et ellipses : un pixel par point ; celui des lassos suit les flèches (PhotoCraft #27212)
+    if (kind == SelectKind::Marquee) feather->setProperty("scrubStep", 1.0);
     feather->setSuffix(tr(" px"));
     feather->setFixedWidth(72);
     l->addWidget(feather);
-    connect(feather, &QSpinBox::valueChanged, this, [this](int v) {
+    connect(feather, &QDoubleSpinBox::valueChanged, this, [this](double v) {
         if (syncing_) return;
         tools_->selectionSettings().feather = v;
         emit changed();

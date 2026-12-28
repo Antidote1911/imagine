@@ -173,6 +173,7 @@ QWidget* ValueScrub::fieldOf(const QLabel* label)
 // Pas d'un pixel de glissement : celui du champ, ou un centième sur une plage de 10 ou moins (règle de PhotoCraft)
 double ValueScrub::stepOf(const QWidget* field)
 {
+    if (const QVariant own = field->property("scrubStep"); own.isValid()) return own.toDouble();
     const auto* d = qobject_cast<const QDoubleSpinBox*>(field);
     if (!d) {
         const auto* i = qobject_cast<const QSpinBox*>(field);

@@ -317,7 +317,7 @@ struct RectStyle {
     int unitW = 0, unitH = 0;      // unités affichées, dans l'ordre de Preferences::unitPixels
 };
 struct SelectionToolSettings {
-    int feather = 0; // px
+    double feather = 0; // px, au dixième (PhotoCraft #27212)
     bool antialias = true;
     RectStyle style;
 };

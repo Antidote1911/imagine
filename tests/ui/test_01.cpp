@@ -1481,12 +1481,16 @@ private slots:
 
         // Contour progressif de la barre d'options : appliqué au rectangle tracé
         w.setTool(Tool::RectMarquee);
-        QSpinBox* feather = nullptr;
-        for (QSpinBox* b : w.findChildren<QSpinBox*>())
+        QDoubleSpinBox* feather = nullptr;
+        for (QDoubleSpinBox* b : w.findChildren<QDoubleSpinBox*>())
             if (b->suffix() == QStringLiteral(" px") && b->isVisible()) feather = b;
         QVERIFY(feather && feather->isEnabled());
+        feather->setValue(2.5); // au dixième de pixel ; le libellé avance d'un pixel par point (PhotoCraft #27212)
+        QCOMPARE(w.tools().selectionSettings().feather, 2.5);
+        QCOMPARE(ValueScrub::stepOf(feather), 1.0);
+        QCOMPARE(feather->singleStep(), 0.1);
         feather->setValue(5);
-        QCOMPARE(w.tools().selectionSettings().feather, 5);
+        QCOMPARE(w.tools().selectionSettings().feather, 5.0);
         // Chaque outil garde son contour progressif : l'ellipse a le sien, le rectangle retrouve 5
         w.setTool(Tool::EllipseMarquee);
         QCOMPARE(feather->value(), 0);

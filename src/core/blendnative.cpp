@@ -322,7 +322,8 @@ std::vector<BlendMode> greyedLayerModes(PixelFormat f)
 std::vector<BlendMode> greyedGroupModes(PixelFormat f)
 {
     if (f.mode == ColorMode::Grayscale && f.sample != SampleType::U16) return f.sample == SampleType::F32 ? grayFloatModes() : kColorModes;
-    if (f.mode == ColorMode::Lab && f.sample == SampleType::U16) return kLabModes;
+    if (f.mode == ColorMode::Lab && f.sample != SampleType::F32) return kLabModes; // 8 bits aussi, et RVB 32 bits (PhotoCraft #25804)
+    if (f.mode == ColorMode::Rgb && f.sample == SampleType::F32) return kFloatModes;
     return {};
 }
 

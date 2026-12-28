@@ -227,7 +227,7 @@ template<typename F> void eachOption(ToolState& t, F&& f)
                                      std::pair{Tool::PolygonLasso, "polygonLasso"}, std::pair{Tool::MagneticLasso, "magneticLasso"}}) {
         const QString p = QLatin1String(name);
         SelectionToolSettings& s = t.selectionTools[tool];
-        f(p + QLatin1String("Feather"), s.feather, 0, 1000);
+        f(p + QLatin1String("Feather"), s.feather, 0.0, 1000.0);
         f(p + QLatin1String("Antialias"), s.antialias);
         rect(p, s.style);
     }

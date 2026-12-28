@@ -338,7 +338,7 @@ QString applyToolOptions(ToolState& tools, Tool tool, const QVariantMap& m)
     case Tool::EllipseMarquee:
     case Tool::MagneticLasso: {
         auto& selection = tools.selectionTools[tool];
-        number("feather", selection.feather, 0, 1000);
+        real(m.value(QStringLiteral("feather")), selection.feather, 0, 1000);
         if (tool == Tool::MagneticLasso) break;
         auto& style = selection.style;
         number("style", style.kind, RectStyle::Normal, RectStyle::FixedSize);

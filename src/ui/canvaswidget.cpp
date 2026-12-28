@@ -2353,7 +2353,7 @@ static bool heldByStroke(const QKeyEvent& e)
 
 bool CanvasWidget::strokeContinues() const { return lineStart().has_value(); }
 
-// Fin du trait d'où part la ligne du Maj + clic. Le Crayon, la Gomme, le Tampon de duplication et Densité − l'oublient après un pas en
+// Fin du trait d'où part la ligne du Maj + clic. Le Crayon, la Gomme, le Tampon de duplication, Densité − et le Correcteur (#33993) l'oublient après un pas en
 // arrière dans l'historique, même refait ou suivi d'autres étapes ; les autres outils la gardent (PhotoCraft #28495, #33044,
 // #33103, #33271, #33522)
 std::optional<CanvasWidget::StrokePoint> CanvasWidget::lineStart() const
@@ -2361,7 +2361,8 @@ std::optional<CanvasWidget::StrokePoint> CanvasWidget::lineStart() const
     if (!strokeEnd_ || strokeBreaks_ != tools_->lineBreaks) return std::nullopt;
     const img::History& h = session_->history();
     if (strokeStepsBack_ == h.stepsBack()) return strokeEnd_;
-    if (tools_->tool == Tool::Pencil || tools_->tool == Tool::Eraser || tools_->tool == Tool::CloneStamp || tools_->tool == Tool::Dodge) return std::nullopt;
+    if (tools_->tool == Tool::Pencil || tools_->tool == Tool::Eraser || tools_->tool == Tool::CloneStamp || tools_->tool == Tool::Dodge ||
+        tools_->tool == Tool::Healing) return std::nullopt;
     if (tools_->tool != Tool::Brush) return strokeEnd_;
     // Le Pinceau repart du dernier trait encore en vigueur ; sans trait, le clic pose un seul tampon
     for (int i = h.index(); i >= 0; --i)
@@ -4620,6 +4621,15 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
     }
     // La Forme d'historique dit d'abord ce qui vaut pour le calque actif (PhotoCraft #33975)
     if (several && tools_->tool == Tool::HistoryBrush) {
+        refuse(tools_->tool, Refusal::Several);
+        return;
+    }
+    // Remplacement de couleur : seulement quand tous les calques choisis sont des pixels affichés et non verrouillés (PhotoCraft #33324)
+    if (several && tools_->tool == Tool::ColorReplacement && !eraserTip && !session_->grayTarget() && session_->allColorsTargeted() &&
+        std::ranges::all_of(session_->doc().selectedLayers(), [this](int i) {
+            const img::Layer& l = session_->doc().layer(i);
+            return l.hasPixels() && !l.text && !l.smart && !l.shape && !l.fill && !l.pixelsLocked() && session_->doc().shown(i);
+        })) {
         refuse(tools_->tool, Refusal::Several);
         return;
     }
@@ -7007,7 +7017,7 @@ img::GradientOptions CanvasWidget::gradientOptions() const
 // « Contour progressif » de la barre d'options, appliqué à la forme avant de la combiner à la sélection
 img::Mask CanvasWidget::feathered(const img::Mask& shape) const
 {
-    const int feather = tools_->selectionSettings().feather;
+    const double feather = tools_->selectionSettings().feather;
     return feather > 0 ? img::featherSelection(shape, static_cast<float>(feather), false) : shape;
 }
 
@@ -7249,9 +7259,10 @@ void CanvasWidget::finishMarquee()
                                 : img::Mask::rect(doc.width(), doc.height(), toRect(r));
     const bool had = doc.hasSelection();
     session_->combineSelection(feathered(shape), dragOp_, selectionLabel());
-    const int kind = tools_->tool != Tool::EllipseMarquee ? 0 : tools_->selectionSettings().antialias ? 1 : 2, feather = tools_->selectionSettings().feather;
+    const int kind = tools_->tool != Tool::EllipseMarquee ? 0 : tools_->selectionSettings().antialias ? 1 : 2;
+    const double feather = tools_->selectionSettings().feather;
     recorder::add({.kind = recorder::Kind::Select, .v = {double(kind + 10 * int(dragOp_)), double(r.y()), double(r.x()), double(r.y() + r.height()), double(r.x() + r.width()), recorder::Op::Pixels},
-                   .text = feather > 0 ? std::to_string(feather) : std::string()});
+                   .text = feather > 0 ? QString::number(feather).toStdString() : std::string()});
     // Un geste qui ne laisse rien le dit : une ellipse (PhotoCraft #18106), et, quand une sélection existait, un rectangle croisé
     // (#18125), une rangée ou une colonne soustraite ou croisée (#33061)
     if (!doc.hasSelection()) {
@@ -10053,6 +10064,7 @@ bool CanvasWidget::doubleClick(QPointF pos, Qt::MouseButton button, Qt::Keyboard
 
 void CanvasWidget::mouseReleaseEvent(QMouseEvent* e)
 {
+    textLive_ = e->modifiers();
     if (compareDrag_ && e->button() == Qt::LeftButton) {
         compareDrag_ = false;
         return;

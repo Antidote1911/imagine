@@ -4205,7 +4205,25 @@ private slots:
             QVERIFY2(free({800, 600}, {996, 796}), toolInfo(t).icon);
             QVERIFY2(drawn({520, 600}, {647, 700}, true) == drawn({520, 600}, {650, 700}, false), toolInfo(t).icon); // le repère, à la fin
             QVERIFY2(drawn({654, 600}, {800, 700}, true) == drawn({650, 600}, {800, 700}, false), toolInfo(t).icon); // et au début
-            QVERIFY2(drawn({300, 600}, {497, 700}, true) == drawn({300, 600}, {500, 700}, false), toolInfo(t).icon); // le centre du document
+            QVERIFY2(free({300, 600}, {497, 700}), toolInfo(t).icon); // pas le centre du document (PhotoCraft #32904)
+        }
+        // Un rectangle ou une ellipse de sélection : les repères, ni les calques, ni le bord ni le centre du document (#16862, #32904)
+        for (const Tool t : {Tool::RectMarquee, Tool::EllipseMarquee}) {
+            b.w.setTool(t);
+            const auto selected = [&](QPointF from, QPointF to, bool snap) {
+                e.snap = snap;
+                b.c->setExtras(e);
+                b.s->deselect();
+                b.send(QEvent::MouseButtonPress, from);
+                b.send(QEvent::MouseMove, (from + to) / 2);
+                b.send(QEvent::MouseMove, to);
+                b.send(QEvent::MouseButtonRelease, to);
+                return b.s->doc().selection().bounds();
+            };
+            const auto free = [&](QPointF from, QPointF to) { return selected(from, to, true) == selected(from, to, false); };
+            QVERIFY2(free({104, 300}, {298, 397}), toolInfo(t).icon);
+            QVERIFY2(free({503, 600}, {996, 796}), toolInfo(t).icon);
+            QVERIFY2(selected({520, 600}, {647, 700}, true) == selected({520, 600}, {650, 700}, false), toolInfo(t).icon);
         }
     }
 

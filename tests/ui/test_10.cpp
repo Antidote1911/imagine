@@ -878,7 +878,24 @@ private slots:
         QVERIFY(replaced->isEnabled());
         replaced->trigger();
         QVERIFY2(alert.contains(QStringLiteral("Remplacement de couleur : le calque actif est vide")), qPrintable(alert));
+        // Isohélie : la même alerte ; grisée sur un calque de pixels masqué et en 32 bits, pas sur son masque (PhotoCraft #25893)
+        auto* posterize = w.command(QStringLiteral("image.adjustments.posterize"));
+        QVERIFY(posterize->isEnabled());
+        alert.clear();
+        QTimer::singleShot(0, &w, [&] {
+            if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) alert = box->text();
+            if (auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget())) dlg->reject();
+        });
+        posterize->trigger();
+        QVERIFY2(alert.contains(QStringLiteral("Isohélie : le calque actif est vide")), qPrintable(alert));
+        s->setLayerVisible(0, false);
+        refused(s);
+        QVERIFY(!posterize->isEnabled());
+        s->setLayerVisible(0, true);
+        refused(s);
+        QVERIFY(posterize->isEnabled());
         refused(open(Rgb, D::F32));
+        QVERIFY(!posterize->isEnabled());
         QVERIFY(!replaced->isEnabled());
         w.currentSession()->selectChannel(0, false);
         refused(w.currentSession());
@@ -6135,6 +6152,17 @@ private slots:
         };
         QCOMPARE(sampled([] {}), QStringLiteral("1"));
         QCOMPARE(sampled([&] { s->undo(); }), QStringLiteral("0"));
+        // Le Correcteur aussi (PhotoCraft #33993), avec la source sans correction
+        w.setTool(Tool::Healing);
+        w.tools().heal.brush = {.size = 20, .hardness = 1};
+        w.tools().heal.replace = true;
+        w.tools().heal.aligned = true;
+        const auto healed = [&](const std::function<void()>& between) {
+            w.tools().heal.offset.reset();
+            return sampled(between);
+        };
+        QCOMPARE(healed([] {}), QStringLiteral("1"));
+        QCOMPARE(healed([&] { s->undo(); }), QStringLiteral("0"));
         s->markSaved(QStringLiteral("/tmp/essai.png"));
         w.close();
     }

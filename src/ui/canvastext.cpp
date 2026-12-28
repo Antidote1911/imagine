@@ -424,7 +424,7 @@ bool CanvasWidget::editTextLayer(int i, std::optional<QPointF> docPos)
 bool CanvasWidget::textPress(QPointF pos, Qt::KeyboardModifiers mods)
 {
     const QPointF d = toDoc(pos);
-    textMods_ = mods;
+    textMods_ = textLive_ = mods;
     textAfterCommit_ = textMoved_ = textSnapX_ = textSnapY_ = false;
     if (text_) {
         if ((mods & Qt::ControlModifier) && textFramePress(pos, true)) return true;
@@ -475,6 +475,7 @@ bool CanvasWidget::textPress(QPointF pos, Qt::KeyboardModifiers mods)
 
 void CanvasWidget::textMove(QPointF pos, Qt::KeyboardModifiers mods)
 {
+    textLive_ = mods;
     if (drag_ == Drag::TextBox) {
         // Le coin mobile s'aimante (outil Texte horizontal, sans Alt ; Ctrl suspend) ; un repère placé au départ ou
         // de l'autre côté ne replie pas le cadre
@@ -498,6 +499,19 @@ void CanvasWidget::textMove(QPointF pos, Qt::KeyboardModifiers mods)
     }
 }
 
+// Le cadre part de l'appui comme centre avec Alt, vers le bas à droite : outil Texte horizontal, Alt enfoncée n'importe quand ;
+// Masque vertical sans sélection, Alt dès l'appui. Maj + Alt dès l'appui en fait un carré du plus petit côté (PhotoCraft #29444)
+QRectF CanvasWidget::textBoxRect() const
+{
+    QPointF half = textEnd_ - textStart_;
+    const bool type = tools_->tool == Tool::Type;
+    const bool centred = (textLive_ & Qt::AltModifier) && half.x() >= 0 && half.y() >= 0 &&
+                         (type || (tools_->tool == Tool::VerticalTypeMask && (textMods_ & Qt::AltModifier) && !session_->doc().hasSelection()));
+    if (!centred) return QRectF(textStart_, textEnd_).normalized();
+    if (type && textMods_.testFlags(Qt::ShiftModifier | Qt::AltModifier) && (textLive_ & Qt::ShiftModifier)) half.rx() = half.ry() = std::min(half.x(), half.y());
+    return {textStart_ - half, textStart_ + half};
+}
+
 void CanvasWidget::textRelease()
 {
     const Drag was = drag_;
@@ -509,8 +523,8 @@ void CanvasWidget::textRelease()
     if (textAfterCommit_ && textMoved_) return update();
     // Un clic pose un texte de point (ligne de base au point cliqué, au pixel), un glisser un cadre, arrondi au pixel
     // sauf sur un axe aimanté
-    QRectF r = QRectF(textStart_, textEnd_).normalized();
-    if (r.width() * zoom_ < 4 || r.height() * zoom_ < 4) return newText(QRectF());
+    const QRectF drawn = QRectF(textStart_, textEnd_).normalized(), r = textBoxRect();
+    if (drawn.width() * zoom_ < 4 || drawn.height() * zoom_ < 4) return newText(QRectF());
     const auto whole = [](double origin, double span, bool snapped) {
         const double n = std::round(span);
         return snapped || n == 0 ? std::pair(origin, span) : std::pair(std::round(origin), n);
@@ -519,16 +533,12 @@ void CanvasWidget::textRelease()
     const auto [y, h] = whole(r.y(), r.height(), textSnapY_);
     const QRectF box(x, y, w, h);
     if (textMods_ & Qt::AltModifier) {
-        // Alt + glisser : la boîte « Taille du texte de paragraphe ». Masque vertical, vers le bas à droite : sans
-        // sélection, le double de la taille, centré sur le départ. Hors du texte horizontal, un glisser vers le haut ou la
-        // gauche pose le cadre tel quel (PhotoCraft #29448)
+        // Alt + glisser : la boîte « Taille du texte de paragraphe », avec le cadre tracé ; elle en garde le coin supérieur
+        // gauche. Hors du texte horizontal, un glisser vers le haut ou la gauche pose le cadre tel quel (PhotoCraft #29448)
         const bool rightAndDown = textEnd_.x() >= textStart_.x() && textEnd_.y() >= textStart_.y();
         const bool sized = tools_->tool == Tool::VerticalType || tools_->tool == Tool::HorizontalTypeMask;
-        if (tools_->tool == Tool::Type || (sized && rightAndDown)) return emit paragraphSizeRequested(box, false);
-        if (tools_->tool == Tool::VerticalTypeMask && rightAndDown) {
-            if (session_->doc().hasSelection()) return emit paragraphSizeRequested(QRectF(textStart_, box.size()), false);
-            return emit paragraphSizeRequested(QRectF(textStart_ - QPointF(w, h), QSizeF(2 * w, 2 * h)), true);
-        }
+        if (tools_->tool == Tool::Type || (tools_->tool == Tool::VerticalTypeMask && rightAndDown)) return emit paragraphSizeRequested(r); // décimales gardées
+        if (sized && rightAndDown) return emit paragraphSizeRequested(box);
     }
     newText(box);
 }
@@ -2032,7 +2042,8 @@ void CanvasWidget::paintTextEdit(QPainter& p, const QRect& exposed, const Frame&
         p.save();
         p.setPen(QPen(QColor(0, 0, 0), 1, Qt::DashLine));
         p.setBrush(Qt::NoBrush);
-        p.drawRect(QRectF(fromDoc(textStart_), fromDoc(textEnd_)).normalized());
+        const QRectF frame = textBoxRect();
+        p.drawRect(QRectF(fromDoc(frame.topLeft()), fromDoc(frame.bottomRight())).normalized());
         p.restore();
     }
     if (textMatch_ && !text_) {

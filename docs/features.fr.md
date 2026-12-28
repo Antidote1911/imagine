@@ -338,7 +338,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 
 - Avec l’outil Déplacement, utilisez Ctrl + clic ou Maj + clic pour ajouter ou retirer un repère de la sélection.
   Vous pouvez ensuite modifier ou effacer les repères choisis en une fois. Ctrl + glisser déplace un repère.
-- Règles (`Ctrl+R`), repères (tirés des règles, Nouveau repère, Nouvelle disposition de repères, Nouveaux repères d'après la forme, verrouiller, effacer, modifier les repères sélectionnés), grille (`Ctrl+'`), Extras (`Ctrl+H`) et magnétisme (`Ctrl+Maj+;`) sur les repères, la grille, les calques, les tranches, les limites du document et la sélection en cours (bords et centre)
+- Règles (`Ctrl+R`), repères (tirés des règles, Nouveau repère, Nouvelle disposition de repères, Nouveaux repères d'après la forme, verrouiller, effacer, modifier les repères sélectionnés), grille (`Ctrl+'`), Extras (`Ctrl+H`) et magnétisme (`Ctrl+Maj+;`) sur les repères, la grille, les calques, les tranches, les limites du document et la sélection en cours (bords et centre) ; une sélection ou une forme que l'on trace ne suit que les repères, la grille et les tranches
 - Nouvelle disposition de repères : paramètres prédéfinis (5 colonnes et 3 lignes, 8 colonnes, 12 colonnes) ; la dernière disposition validée revient à l'ouverture
 - Préférences › Interface : couleur et bordure de la zone de travail propres à chaque mode d'affichage et aux documents à plans de travail
 - Transformer à nouveau répète aussi une rotation ou une symétrie du menu Transformation

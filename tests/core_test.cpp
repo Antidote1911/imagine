@@ -53582,7 +53582,8 @@ static void testGreyedModes()
     CHECK(has(greyedModes(gray8), BlendMode::Hue) && greyedModes(gray16).empty() && greyedLayerModes(gray16).size() == 6 && greyedGroupModes(gray16).empty());
     CHECK(greyedLayerModes({ColorMode::Grayscale, SampleType::F32}).size() == 18 && greyedGroupModes({ColorMode::Grayscale, SampleType::F32}).size() == 18);
     CHECK(has(greyedModes({ColorMode::Lab, SampleType::U8}), BlendMode::Darken) && greyedModes({ColorMode::Lab, SampleType::U16}).empty());
-    CHECK(greyedGroupModes({ColorMode::Lab, SampleType::U8}).empty() && greyedGroupModes({ColorMode::Lab, SampleType::U16}).size() == 8);
+    CHECK(greyedGroupModes({ColorMode::Lab, SampleType::U8}).size() == 8 && greyedGroupModes({ColorMode::Lab, SampleType::U16}).size() == 8);
+    CHECK(greyedGroupModes({ColorMode::Rgb, SampleType::F32}).size() == 12 && greyedGroupModes({ColorMode::Rgb, SampleType::U16}).empty()); // PhotoCraft #25804
     CHECK(!has(greyedModes({ColorMode::Indexed, SampleType::U8}), BlendMode::Dissolve) && has(greyedModes({ColorMode::Indexed, SampleType::U8}), BlendMode::Darken));
     CHECK(!has(greyedModes({ColorMode::Bitmap, SampleType::U8}), BlendMode::Lighten) && has(greyedModes({ColorMode::Bitmap, SampleType::U8}), BlendMode::Multiply));
 }
