@@ -253,6 +253,34 @@ private slots:
         QCOMPARE(over({60, 60}).shape(), Qt::IBeamCursor);
     }
 
+    // Icône d'une note : 20 points de côté, sa couleur, le coin bas droit replié ; la note ouverte seule a du texte et un crayon. Un
+    // clic la prend sur toute l'icône (PhotoCraft #11794)
+    void noteIcon408()
+    {
+        MainWindow w;
+        CanvasWidget* c = open(w);
+        QVERIFY(c);
+        Session* s = c->session();
+        s->addNote(QPointF(100, 100), QStringLiteral("Moi"), {255, 200, 130, 255});
+        s->addNote(QPointF(200, 100), QStringLiteral("Moi"), {130, 200, 255, 255});
+        s->selectNote(0);
+        w.setTool(Tool::Note);
+        QTest::mouseMove(c, c->fromDoc({300, 250}).toPoint());
+        const auto pixel = [&, dpr = c->devicePixelRatioF()](const QImage& shot, QPointF doc, QPointF by) { return shot.pixelColor(((c->fromDoc(doc) + by) * dpr).toPoint()); };
+        QImage shot = c->grab().toImage();
+        const QPointF first(100, 100), second(200, 100);
+        QCOMPARE(pixel(shot, first, {3, 16}), QColor(255, 200, 130));
+        QCOMPARE(pixel(shot, second, {3, 16}), QColor(130, 200, 255));
+        QCOMPARE(pixel(shot, second, {17, 3}), QColor(130, 200, 255)); // le haut n'est plus replié
+        QCOMPARE(pixel(shot, second, {15.4, 15.4}), QColor(97, 150, 191)); // le pli
+        QCOMPARE(pixel(shot, second, {14, 9}), QColor(130, 200, 255)); // pas de crayon
+        QVERIFY(pixel(shot, first, {14, 9}).lightness() < 40);
+        QVERIFY(pixel(shot, first, {-2, 10}) == pixel(shot, second, {-2, 10})); // plus de cadre
+        QCOMPARE(c->noteAtDoc(first + QPointF(19, 19)), 0);
+        QCOMPARE(c->noteAtDoc(first + QPointF(21, 10)), -1);
+        QCOMPARE(c->noteAtDoc(second + QPointF(18, 2)), 1);
+    }
+
     // Masque de texte : un clic sur un texte le reprend avec l'outil Texte de son sens, et le masque revient après ; Maj, ou un
     // verrou partiel, commencent un masque (PhotoCraft #12075)
     void typeMaskEditsText408()
@@ -358,6 +386,50 @@ private slots:
         select(s, {0, 50, 20, 20});
         drag(c, {10, 60}, {60, 60});
         QCOMPARE(bounds(), QRect(50, 50, 20, 20));
+    }
+
+    // Sélectionner des points de données : OK en demande au moins un ; sans point pour la source, l'alerte de l'enregistrement mène à
+    // leur choix (PhotoCraft #17406, #17407)
+    void dataPointsNeeded408()
+    {
+        MainWindow w;
+        CanvasWidget* c = open(w);
+        QVERIFY(c);
+        Session* s = c->session();
+        const auto keep = qScopeGuard([was = QSettings().value(QStringLiteral("analysis/dataPoints"))] { QSettings().setValue(QStringLiteral("analysis/dataPoints"), was); });
+        bool checked = false;
+        QTimer::singleShot(0, this, [&] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dlg);
+            auto* ok = dlg->findChild<QPushButton*>(QStringLiteral("ok"));
+            QVERIFY(ok && ok->isEnabled());
+            for (auto* box : dlg->findChildren<QCheckBox*>()) box->setChecked(false);
+            QVERIFY(!ok->isEnabled());
+            dlg->findChild<QCheckBox*>(QStringLiteral("dataPoint_length"))->setChecked(true);
+            QVERIFY(ok->isEnabled());
+            checked = true;
+            ok->click();
+        });
+        w.command(QStringLiteral("image.analysis.selectDataPoints"))->trigger();
+        QVERIFY(checked);
+        w.setTool(Tool::RectMarquee);
+        select(s, {30, 30, 60, 40});
+        w.command(QStringLiteral("view.actualPixels"))->trigger();
+        bool alerted = false, led = false;
+        QTimer::singleShot(0, this, [&] {
+            auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+            QVERIFY(box);
+            alerted = true;
+            QTimer::singleShot(0, this, [&] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                led = dlg && dlg->objectName() == QLatin1String("dataPointsDialog");
+                if (dlg) dlg->reject();
+            });
+            for (QAbstractButton* b : box->buttons())
+                if (box->buttonRole(b) == QMessageBox::ActionRole) b->click();
+        });
+        w.command(QStringLiteral("image.analysis.recordMeasurements"))->trigger();
+        QVERIFY(alerted && led);
     }
 
     // Lasso magnétique : le contour ouvert fait défiler la vue au bord, sans bouton (PhotoCraft #17239)
@@ -481,6 +553,21 @@ private slots:
         QCOMPARE(a->grab().toImage(), bare);
     }
 
+    // Échantillonnage de couleur : à côté d'un point, les lignes de son menu sont grisées (PhotoCraft #11733)
+    void samplerMenuGreyed408()
+    {
+        MainWindow w;
+        CanvasWidget* c = open(w);
+        QVERIFY(c);
+        w.setTool(Tool::ColorSampler);
+        drag(c, {60, 60}, {60, 60});
+        QCOMPARE(c->session()->samplers().size(), size_t(1));
+        const auto on = w.canvasContextItems({60, 60}), off = w.canvasContextItems({250, 200});
+        QCOMPARE(off.size(), on.size());
+        QVERIFY(on.front().enabled && !off.front().enabled);
+        for (const auto& i : off) QVERIFY(!i.enabled || i.label.isEmpty());
+    }
+
     // Un repère garde la couleur des préférences de sa création (PhotoCraft #18988)
     void guideKeepsColor408()
     {
@@ -552,6 +639,29 @@ private slots:
         w.setTool(Tool::Move);
         s->undo();
         QCOMPARE(c->penSubpath(), -1);
+    }
+
+    // Un échantillonnage posé ouvre le panneau Informations fermé ; le onzième lève une alerte (PhotoCraft #11745, #11743)
+    void samplerInfoAndLimit408()
+    {
+        MainWindow w;
+        CanvasWidget* c = open(w);
+        QVERIFY(c);
+        Session* s = c->session();
+        const QAction* info = w.command(QStringLiteral("window.panel.info"));
+        QVERIFY(info && !info->isChecked());
+        w.setTool(Tool::ColorSampler);
+        drag(c, {60, 60}, {60, 60});
+        QCOMPARE(s->samplers().size(), size_t(1));
+        QVERIFY(info->isChecked());
+        std::vector<QPoint> full;
+        for (int i = 0; i < Session::kMaxSamplers; ++i) full.emplace_back(20 + i * 20, 20);
+        s->setSamplers(full);
+        drag(c, {200, 200}, {200, 200});
+        QCOMPARE(s->samplers(), full);
+        auto* box = c->findChild<QMessageBox*>(QStringLiteral("samplerLimit"));
+        QVERIFY(box && box->isVisible());
+        box->button(QMessageBox::Ok)->click();
     }
 
     // Un repère sur le bord de la sélection ne cache pas ses pointillés (PhotoCraft #10671)

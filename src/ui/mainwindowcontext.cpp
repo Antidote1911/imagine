@@ -1046,16 +1046,17 @@ std::vector<MainWindow::ContextItem> MainWindow::canvasContextItems(QPointF docP
     // Outil Échantillonnage de couleur sur un point : Supprimer, puis son mode d'affichage (Photoshop)
     if (tool == Tool::ColorSampler) {
         const int i = canvas->samplerAt(canvas->fromDoc(docPos));
-        if (i >= 0) {
+        {
+            const bool on = i >= 0; // à côté d'un point : les mêmes lignes, grisées (PhotoCraft #11733)
             v.push_back({QString(), tr("Supprimer"), [s, i] {
                              std::vector<QPoint> points = s->samplers();
                              if (i < static_cast<int>(points.size())) points.erase(points.begin() + i);
                              s->setSamplers(std::move(points));
-                         }});
+                         }, on});
             sep();
-            const int current = s->samplerModes()[static_cast<size_t>(i)], range = current - current % img::Document::kSamplerRange; // l'échelle reste
+            const int current = on ? s->samplerModes()[static_cast<size_t>(i)] : -1, range = current - current % img::Document::kSamplerRange; // l'échelle reste
             for (const int m : InfoPanel::samplerReadouts()) {
-                v.push_back({QString(), InfoPanel::readoutName(m), [s, i, m, range] { s->setSamplerMode(i, m + range); }, true, m + range == current ? 1 : 0});
+                v.push_back({QString(), InfoPanel::readoutName(m), [s, i, m, range] { s->setSamplerMode(i, m + range); }, on, on && m + range == current ? 1 : 0});
                 if (InfoPanel::samplerMenuBreak(m)) sep();
             }
             return v;

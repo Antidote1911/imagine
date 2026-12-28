@@ -808,6 +808,10 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
         else if (!show && statusBar()->currentMessage() == hint) statusBar()->clearMessage();
     });
     connect(canvas, &CanvasWidget::message, this, [this](const QString& text) { statusBar()->showMessage(text, 5000); });
+    // Un point posé ouvre le panneau Informations s'il est fermé ; ouvert, rien ne bouge (PhotoCraft #11745)
+    connect(canvas, &CanvasWidget::samplerPlaced, this, [this] {
+        if (const QAction* info = commands_.value(QStringLiteral("window.panel.info")); info && !info->isChecked()) showPanel(QStringLiteral("info"));
+    });
     connect(canvas, &CanvasWidget::deletePressed, this, &MainWindow::deleteKey);
     connect(canvas, &CanvasWidget::brushResized, this, [this] {
         optionsBar_->refresh();
@@ -2129,7 +2133,13 @@ bool MainWindow::recordMeasurements()
     const std::string error = measureLog_.record(s->doc(), s->title().toStdString(),
                                                  QDateTime::currentDateTime().toString(Qt::ISODate).toStdString(), ruler, source);
     if (!error.empty()) {
-        QMessageBox::warning(this, tr("Enregistrer les mesures"), QString::fromStdString(error));
+        QMessageBox box(QMessageBox::Warning, tr("Enregistrer les mesures"), QString::fromStdString(error), QMessageBox::Ok, this);
+        // Sans point de données pour cette source, l'alerte mène à leur choix (PhotoCraft #17407)
+        const QAbstractButton* points = nullptr;
+        if (std::ranges::none_of(img::availableDataPoints(*source), [this](img::DataPoint p) { return measureLog_.enabled(p); }))
+            points = box.addButton(tr("Définir les points de données…"), QMessageBox::ActionRole);
+        box.exec();
+        if (points && box.clickedButton() == points) command(QStringLiteral("image.analysis.selectDataPoints"))->trigger();
         return false;
     }
     // Comme Photoshop : le panneau Journal des mesures s'ouvre et montre la nouvelle ligne

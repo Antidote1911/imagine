@@ -671,6 +671,6 @@ QString InfoPanel::text() const
 {
     QStringList parts;
     for (const QLabel* l : findChildren<QLabel*>())
-        if (!l->isHidden()) parts << l->text(); // pas les cases en attente de suppression
+        if (!l->isHidden() || !l->testAttribute(Qt::WA_WState_ExplicitShowHide)) parts << l->text(); // pas les cases en attente de suppression
     return parts.join(QLatin1Char(' '));
 }

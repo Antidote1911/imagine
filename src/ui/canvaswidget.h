@@ -658,6 +658,7 @@ signals:
     void infoHintChanged();
     void colorPicked(const QColor& color, bool background);
     void message(const QString& text);
+    void samplerPlaced(); // un nouveau point d'échantillonnage posé sur l'image
     void objectLayerHint(bool show);
     void brushResized(); // taille, dureté ou opacité changées en glissant sur l'image
     void brushRasterizationRequested(); // la cible doit devenir des pixels, ou un masque peint, avant d'être peinte

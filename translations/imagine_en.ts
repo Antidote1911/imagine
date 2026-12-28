@@ -11699,6 +11699,10 @@ Fill: %3%</translation>
 <context>
     <name>MainWindow</name>
     <message>
+        <source>Définir les points de données…</source>
+        <translation>Set Data Points…</translation>
+    </message>
+    <message>
         <source>Créer plutôt une forme prédéfinie ?</source>
         <translation>Make a brush preset instead?</translation>
     </message>

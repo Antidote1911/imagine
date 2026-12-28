@@ -4409,7 +4409,12 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
         } else {
             if (!session_->docRect().contains(px)) return;
             if (static_cast<int>(points.size()) >= Session::kMaxSamplers) {
-                emit message(tr("Vous ne pouvez pas utiliser plus de %1 échantillons de couleur.").arg(Session::kMaxSamplers));
+                // Une alerte, et non un mot dans la barre d'état (PhotoCraft #11743)
+                auto* box = new QMessageBox(QMessageBox::Warning, QStringLiteral("Imagine"),
+                                            tr("Vous ne pouvez pas utiliser plus de %1 échantillons de couleur.").arg(Session::kMaxSamplers), QMessageBox::Ok, this);
+                box->setObjectName(QStringLiteral("samplerLimit"));
+                box->setAttribute(Qt::WA_DeleteOnClose);
+                box->open();
                 return;
             }
             points.push_back(px);
@@ -4419,6 +4424,7 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
         }
         if (paintSampler) { // La pipette temporaire pose le point sans l’entraîner avec le pinceau.
             samplerDrag_ = -1;
+            if (hit < 0) emit samplerPlaced();
             update();
             return;
         }
@@ -7133,6 +7139,7 @@ void CanvasWidget::pointerRelease()
         } else if (samplerDrag_ >= 0) {
             // Un simple clic sur un point est aussi une étape (PhotoCraft #11728)
             session_->commitSamplers(samplerNew_ ? Session::SamplerStep::New : Session::SamplerStep::Drag);
+            if (samplerNew_) emit samplerPlaced();
         }
         samplerDrag_ = -1;
         update();
@@ -10394,13 +10401,15 @@ void CanvasWidget::paintCounts(QPainter& p)
 }
 
 // L'icône d'une note : 16 × 20 pixels d'écran, coin haut gauche sur la position de la note (comme PhotoCraft)
+static constexpr double kNoteIcon = 20; // côté de l'icône d'une note à toute échelle, son coin haut gauche sur la position (PhotoCraft #11794)
+
 int CanvasWidget::noteAt(QPointF pos) const
 {
     if (!showNotes_) return -1;
     const auto& notes = session_->doc().notes;
     for (int i = static_cast<int>(notes.size()) - 1; i >= 0; --i) {
         const QPointF c = fromDoc(QPointF(notes[static_cast<size_t>(i)].position.x, notes[static_cast<size_t>(i)].position.y));
-        if (QRectF(c, QSizeF(16, 20)).contains(pos)) return i;
+        if (QRectF(c, QSizeF(kNoteIcon, kNoteIcon)).contains(pos)) return i;
     }
     return -1;
 }
@@ -10414,26 +10423,33 @@ void CanvasWidget::paintNotes(QPainter& p)
     const int selected = session_->selectedNote();
     for (int i = 0; i < static_cast<int>(notes.size()); ++i) {
         const img::Note& n = notes[static_cast<size_t>(i)];
-        const QPointF c = fromDoc(QPointF(n.position.x, n.position.y));
-        // Feuille au coin replié, trois lignes de texte
-        QPainterPath sheet;
-        sheet.moveTo(c);
-        sheet.lineTo(c + QPointF(11, 0));
-        sheet.lineTo(c + QPointF(16, 5));
-        sheet.lineTo(c + QPointF(16, 20));
-        sheet.lineTo(c + QPointF(0, 20));
-        sheet.closeSubpath();
-        p.setPen(QPen(QColor(40, 40, 40), 1));
-        p.setBrush(QColor(n.color.r, n.color.g, n.color.b));
-        p.drawPath(sheet);
-        p.drawLine(c + QPointF(11, 0), c + QPointF(11, 5));
-        p.drawLine(c + QPointF(11, 5), c + QPointF(16, 5));
-        for (int k = 0; k < 3; ++k) p.drawLine(c + QPointF(3, 9 + 3.5 * k), c + QPointF(13, 9 + 3.5 * k));
-        if (i == selected) {
-            p.setPen(QPen(QColor(0, 120, 215), 2));
-            p.setBrush(Qt::NoBrush);
-            p.drawRect(QRectF(c - QPointF(2, 2), QSizeF(20, 24)));
+        // Une feuille de la couleur de la note, son ombre et son coin bas droit replié. La note ouverte montre du texte et un crayon
+        const QRectF r(fromDoc(QPointF(n.position.x, n.position.y)), QSizeF(kNoteIcon, kNoteIcon));
+        constexpr double fold = 6;
+        const QPointF right(r.right(), r.bottom() - fold), bottom(r.right() - fold, r.bottom());
+        const QPolygonF sheet({r.topLeft(), r.topRight(), right, bottom, r.bottomLeft()});
+        const QColor color(n.color.r, n.color.g, n.color.b);
+        const QPen edge(QColor(0, 0, 0, 220), 1);
+        p.setPen(Qt::NoPen);
+        p.setBrush(QColor(0, 0, 0, 70));
+        p.drawPolygon(sheet.translated(1, 2));
+        p.setPen(edge);
+        p.setBrush(color);
+        p.drawPolygon(sheet);
+        p.setBrush(QColor(color.red() * 3 / 4, color.green() * 3 / 4, color.blue() * 3 / 4));
+        p.drawPolygon(QPolygonF({bottom, QPointF(bottom.x(), right.y()), right}));
+        if (i != selected) continue;
+        p.setPen(QPen(QColor(0, 0, 0, 200), 1));
+        for (int k = 0; k < 3; ++k) {
+            const QPointF from = r.topLeft() + QPointF(4, 6 + 3.5 * k);
+            p.drawLine(from, from + QPointF(9 - 2 * k, 0));
         }
+        // Le crayon : sa pointe dans la feuille, son bout au-delà du coin haut droit
+        const QPointF along(M_SQRT1_2, -M_SQRT1_2), side = QPointF(M_SQRT1_2, M_SQRT1_2) * 2, tip = r.topLeft() + QPointF(9, 14);
+        const QPointF wood = tip + along * 4.5, end = tip + along * 20;
+        p.setPen(QPen(QColor(255, 255, 255, 200), 1));
+        p.setBrush(Qt::black);
+        p.drawPolygon(QPolygonF({tip, wood - side, end - side, end + side, wood + side}));
     }
     p.restore();
 }

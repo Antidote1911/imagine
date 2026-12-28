@@ -461,11 +461,16 @@ bool askDataPoints(QWidget* parent, std::array<bool, img::kDataPointCount>& poin
         right->addLayout(inner);
     }
     left->addLayout(grid);
+    // OK demande au moins un point (PhotoCraft #17406)
+    const auto allow = [&] {
+        if (auto* ok = dlg.findChild<QPushButton*>(QStringLiteral("ok"))) ok->setEnabled(std::ranges::find(next, true) != next.end());
+    };
     // Les cases d'un même point restent d'accord
     for (auto& [p, b] : boxes)
-        QObject::connect(b, &QCheckBox::toggled, &dlg, [&boxes, p, &next, preset](bool on) {
+        QObject::connect(b, &QCheckBox::toggled, &dlg, [&boxes, p, &next, preset, &allow](bool on) {
             preset->setCurrentIndex(kCustom);
             next[static_cast<size_t>(p)] = on;
+            allow();
             for (auto& [q, c] : boxes)
                 if (q == p && c->isChecked() != on) {
                     const QSignalBlocker block(c);
@@ -479,8 +484,10 @@ bool askDataPoints(QWidget* parent, std::array<bool, img::kDataPointCount>& poin
             const QSignalBlocker blocked(box);
             box->setChecked(next[size_t(p)]);
         }
+        allow();
     };
     presetControls(dlg, buttonColumn(dlg, root), preset, PresetKind::Points, values, apply);
+    allow();
     if (dlg.exec() != QDialog::Accepted) return false;
     points = next;
     return true;
