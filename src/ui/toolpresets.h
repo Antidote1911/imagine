@@ -14,6 +14,8 @@
 #include <optional>
 #include <vector>
 
+class QKeyEvent;
+
 class QCheckBox;
 class QListWidget;
 class QMenu;
@@ -105,12 +107,16 @@ signals:
     void resetRequested(bool all); // « Réinitialiser l'outil », « Réinitialiser tous les outils »
     void createRequested();    // « Créer un outil prédéfini »
     void menuUsed();           // une commande du menu du sélecteur
+    void closeRequested();     // le sélecteur se ferme : double-clic, Entrée, Echap
+    void toolLetter(char key, bool shift); // une lettre tapée dans le sélecteur, qui se ferme aussi
     void managerRequested();   // « Gestionnaire des paramètres prédéfinis… »
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
 
 private:
+    bool pickerKey(QKeyEvent* event);
+    void rowMenu(QPoint at);
     void askConvertAll();
     bool askSaveSet();
     void askLoadSet(bool replace);

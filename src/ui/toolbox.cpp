@@ -305,8 +305,13 @@ void ToolBox::rebuild()
                 if (const auto keys = toolBindings(t); !keys.isEmpty()) text += u'\t' + keys.join(QStringLiteral(" · "));
                 QAction* a = menu->addAction(icons::get(QLatin1String(info.icon)), text);
                 a->setEnabled(info.done);
+                a->setCheckable(true);
                 connect(a, &QAction::triggered, this, [this, t] { emit toolClicked(t); });
             }
+            // La coche suit l'outil de la case, et non le dernier clic
+            connect(menu, &QMenu::aboutToShow, this, [this, index, menu] {
+                for (size_t k = 0; k < groups_[index].tools.size(); ++k) menu->actions()[static_cast<int>(k)]->setChecked(groups_[index].tools[k] == groups_[index].current);
+            });
             button->setMenu(menu);
             button->setPopupMode(QToolButton::DelayedPopup);
         }
@@ -436,6 +441,7 @@ bool ToolBox::eventFilter(QObject* watched, QEvent* event)
 {
     // Le volet du groupe s'ouvre dès que le pointeur arrive sur son bouton
     if (auto* button = qobject_cast<QToolButton*>(watched)) {
+        if (event->type() == QEvent::Enter && groupsOnHover_ && button->menu()) emit button->menu()->aboutToShow(); // la coche de l'outil montré
         if (event->type() == QEvent::Enter && groupsOnHover_) flyout_->enter(button, button->menu());
         else if (event->type() == QEvent::Leave) flyout_->leave(button);
         if (flyout_->openedBy() == button && (event->type() == QEvent::ToolTip || event->type() == QEvent::HoverMove || event->type() == QEvent::Enter)) {
@@ -469,6 +475,11 @@ bool ToolBox::eventFilter(QObject* watched, QEvent* event)
         for (const Group& g : groups_)
             if (g.button == watched && toolInfo(g.current).done) {
                 emit toolDoubleClicked(g.current);
+                // Hors de ceux qui changent la vue, le double-clic ouvre la liste de la case, l'outil coché (PhotoCraft #17745)
+                if (QMenu* menu = g.button->menu(); menu && g.current != Tool::Hand && g.current != Tool::Zoom && g.current != Tool::RotateView) {
+                    flyout_->close(true);
+                    menu->popup(g.button->mapToGlobal(QPoint(g.button->width() + 1, 0)));
+                }
                 return true;
             }
     }

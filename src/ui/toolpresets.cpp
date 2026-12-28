@@ -20,6 +20,7 @@
 #include <QPersistentModelIndex>
 #include <QLabel>
 #include <QListWidget>
+#include <QKeyEvent>
 #include <QMenu>
 #include <QMessageBox>
 #include <QMouseEvent>
@@ -864,7 +865,8 @@ ToolPresetList::ToolPresetList(ToolState* tools, bool compact, QWidget* parent) 
     list_ = new QListWidget;
     list_->setObjectName(QStringLiteral("toolPresetList"));
     list_->setIconSize(QSize(20, 20));
-    list_->setEditTriggers(QAbstractItemView::DoubleClicked | QAbstractItemView::EditKeyPressed); // renommer, comme Photoshop
+    // Renommer, comme Photoshop ; dans le sélecteur, le double-clic choisit et ferme
+    list_->setEditTriggers(compact ? QAbstractItemView::NoEditTriggers : QAbstractItemView::DoubleClicked | QAbstractItemView::EditKeyPressed);
     currentOnly_ = new QCheckBox(tr("Outil actif seulement"));
     currentOnly_->setObjectName(QStringLiteral("toolPresetCurrentOnly"));
     auto* create = new QToolButton;
@@ -921,7 +923,13 @@ ToolPresetList::ToolPresetList(ToolState* tools, bool compact, QWidget* parent) 
     connect(delete_, &QToolButton::clicked, this, [this] {
         if (QListWidgetItem* item = list_->currentItem()) ToolPresetLibrary::instance().remove(item->data(Qt::UserRole).toInt());
     });
-    if (compact) list_->viewport()->installEventFilter(this);
+    if (compact) {
+        list_->viewport()->installEventFilter(this);
+        list_->installEventFilter(this);
+        connect(list_, &QListWidget::itemDoubleClicked, this, &ToolPresetList::closeRequested); // le premier clic l'a appliqué (PhotoCraft #16796)
+        list_->setContextMenuPolicy(Qt::CustomContextMenu);
+        connect(list_, &QListWidget::customContextMenuRequested, this, &ToolPresetList::rowMenu);
+    }
     connect(list_, &QListWidget::itemClicked, this, [this](QListWidgetItem* item) { emit chosen(item->data(Qt::UserRole).toInt()); });
     connect(list_, &QListWidget::itemChanged, this, [this](QListWidgetItem* item) {
         const int index = item->data(Qt::UserRole).toInt();
@@ -1075,12 +1083,16 @@ void ToolPresetList::askResetSet(ToolPresetLibrary::Set set, const QString& path
 
 void ToolPresetList::fillMenu(QMenu& menu)
 {
-    connect(menu.addAction(tr("Créer un outil prédéfini…")), &QAction::triggered, this, &ToolPresetList::createRequested);
+    QAction* create = menu.addAction(tr("Créer un outil prédéfini…"));
+    create->setObjectName(QStringLiteral("createToolPreset"));
+    connect(create, &QAction::triggered, this, &ToolPresetList::createRequested);
     menu.addSeparator();
     QAction* remove = menu.addAction(tr("Supprimer l'outil prédéfini"));
+    remove->setObjectName(QStringLiteral("deleteToolPreset"));
     remove->setEnabled(list_->currentItem());
     connect(remove, &QAction::triggered, delete_, &QToolButton::click);
     QAction* rename = menu.addAction(tr("Renommer l'outil prédéfini…"));
+    rename->setObjectName(QStringLiteral("renameToolPreset"));
     rename->setEnabled(list_->currentItem());
     connect(rename, &QAction::triggered, this, [this] {
         const QListWidgetItem* item = list_->currentItem();
@@ -1165,9 +1177,51 @@ void ToolPresetList::refresh()
     mark();
 }
 
+// Les touches du sélecteur (PhotoCraft #19790) : Haut et Bas choisissent et appliquent le voisin, sans boucler ; Entrée et Echap
+// ferment ; une lettre ferme et prend son outil ; Espace, les chiffres, Début, Fin et les pages ne font rien. Tab passe aux boutons
+bool ToolPresetList::pickerKey(QKeyEvent* event)
+{
+    const auto mods = event->modifiers() & ~Qt::KeypadModifier;
+    const int key = event->key();
+    if (key == Qt::Key_Tab || key == Qt::Key_Backtab || (mods & ~Qt::ShiftModifier)) return false;
+    if (key == Qt::Key_Return || key == Qt::Key_Enter || key == Qt::Key_Escape) {
+        emit closeRequested();
+    } else if ((key == Qt::Key_Up || key == Qt::Key_Down) && list_->count() > 0) {
+        const int now = list_->currentItem() ? list_->currentRow() : -1, to = now < 0 ? 0 : std::clamp(now + (key == Qt::Key_Down ? 1 : -1), 0, list_->count() - 1);
+        if (to == now) return true;
+        list_->setCurrentRow(to);
+        if (now >= 0 || key == Qt::Key_Down) emit chosen(list_->item(to)->data(Qt::UserRole).toInt()); // Haut, sans ligne choisie, surligne seulement
+    } else if (key >= Qt::Key_A && key <= Qt::Key_Z) {
+        emit closeRequested();
+        emit toolLetter(static_cast<char>('A' + key - Qt::Key_A), mods & Qt::ShiftModifier);
+    }
+    return true;
+}
+
+// Clic droit sur une ligne du sélecteur : elle s'applique, puis son menu s'ouvre sans fermer le sélecteur ; dessous, rien
+// (PhotoCraft #19787)
+void ToolPresetList::rowMenu(QPoint at)
+{
+    const QListWidgetItem* row = list_->itemAt(at);
+    if (!row) return;
+    const QPersistentModelIndex kept = list_->indexFromItem(row);
+    emit chosen(row->data(Qt::UserRole).toInt());
+    if (!kept.isValid()) return;
+    list_->setCurrentRow(kept.row());
+    auto* menu = new QMenu(this);
+    menu->setObjectName(QStringLiteral("toolPresetRowMenu"));
+    menu->setAttribute(Qt::WA_DeleteOnClose);
+    fillMenu(*menu);
+    for (QAction* a : menu->actions()) menu->removeAction(a);
+    for (const char* name : {"createToolPreset", "renameToolPreset", "deleteToolPreset", "convertToolPreset"})
+        if (auto* a = menu->findChild<QAction*>(QLatin1String(name))) menu->addAction(a);
+    menu->popup(list_->viewport()->mapToGlobal(at));
+}
+
 // Dans le sélecteur, un clic sous les lignes retire le surlignage sans rien appliquer, et la liste reste ouverte (PhotoCraft #19788)
 bool ToolPresetList::eventFilter(QObject* watched, QEvent* event)
 {
+    if (watched == list_) return (event->type() == QEvent::KeyPress && pickerKey(static_cast<QKeyEvent*>(event))) || QWidget::eventFilter(watched, event);
     if (event->type() == QEvent::MouseButtonPress || event->type() == QEvent::MouseButtonRelease) {
         const auto* e = static_cast<QMouseEvent*>(event);
         const QPoint at = e->position().toPoint();

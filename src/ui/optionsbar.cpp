@@ -47,6 +47,7 @@
 #include <QLabel>
 #include <QFormLayout>
 #include <QLineEdit>
+#include <QListWidget>
 #include <QScopedValueRollback>
 #include <QScrollArea>
 #include <QScrollBar>
@@ -681,10 +682,10 @@ OptionsBar::OptionsBar(ToolState* tools, QWidget* parent) : QToolBar(tr("Options
         menu->addAction(action);
         connect(toolPresets_, &ToolPresetList::resized, action, [this, action] { action->setData(toolPresets_->size()); }); // le menu suit
         connect(menu, &QMenu::aboutToShow, toolPresets_, &ToolPresetList::refresh);
-        connect(toolPresets_, &ToolPresetList::chosen, this, [this, menu](int index) {
-            menu->close();
-            emit toolPresetChosen(index);
-        });
+        connect(menu, &QMenu::aboutToShow, toolPresets_, [this] { QTimer::singleShot(0, toolPresets_, [this] { toolPresets_->list()->setFocus(); }); });
+        connect(toolPresets_, &ToolPresetList::chosen, this, &OptionsBar::toolPresetChosen); // la liste reste ouverte (PhotoCraft #16796)
+        connect(toolPresets_, &ToolPresetList::closeRequested, menu, &QMenu::close);
+        connect(toolPresets_, &ToolPresetList::toolLetter, this, &OptionsBar::toolLetterTyped);
         connect(toolPresets_, &ToolPresetList::createRequested, this, [this, menu] {
             menu->close();
             emit toolPresetCreateRequested();

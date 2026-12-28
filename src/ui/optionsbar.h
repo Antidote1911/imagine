@@ -117,7 +117,7 @@ signals:
     void homeRequested();
     void mixerCommand(const QString& id); // Charger ou Nettoyer la forme : la commande qui s'enregistre dans une action
     void familyHovered(const QString& family);
-    void toolLetterTyped(char key, bool shift); // une lettre d'outil tapée dans Adoucissement
+    void toolLetterTyped(char key, bool shift); // une lettre d'outil tapée dans Adoucissement ou dans le sélecteur d'outils prédéfinis
     void brushSettingsToggled(); // bouton du panneau Paramètres de forme
     void removeAnswered(bool apply); // outil Retirer : ✓ ou ⊘ pour les traits en attente
     void contentMoveAnswered(bool apply); // Déplacement basé sur le contenu : ✓ ou ⊘ pour la boîte de Transformer en cas de dépôt
