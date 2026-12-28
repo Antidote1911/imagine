@@ -245,7 +245,7 @@ class BrushResize {
 public:
     BrushResize(double diameter, double level, bool byAxis);
     void move(double x, double y, double zoom); // points d'écran depuis l'appui
-    double diameter() const { return diameter_; }
+    double diameter() const { return diameter_; } // avec sa fraction
     double level() const { return level_; } // pour-cent entiers, 0 à 1
     bool levelMoved() const { return level_ != startLevel_; }
 

@@ -100,7 +100,7 @@ BrushResize::BrushResize(double diameter, double level, bool byAxis)
 void BrushResize::move(double x, double y, double zoom)
 {
     constexpr double kTravel = 400; // points d'écran de 0 à 100 %
-    const auto size = [](double d) { return std::clamp(std::round(d), 1.0, 5000.0); };
+    const auto size = [](double d) { return std::clamp(d, 1.0, 5000.0); }; // sa fraction reste à un autre zoom que 100 % (PhotoCraft #16793)
     const auto percent = [](double v) { return std::round(std::clamp(v, 0.0, 1.0) * 100) / 100; };
     if (!byAxis_) {
         diameter_ = size(startDiameter_ + 2 * x / zoom);

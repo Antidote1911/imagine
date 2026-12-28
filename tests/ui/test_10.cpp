@@ -8885,7 +8885,7 @@ private slots:
         b.hardness = 0;
         send(QEvent::MouseButtonPress, c, Qt::RightButton, Qt::AltModifier);
         send(QEvent::MouseMove, c + QPointF(40, 50), Qt::RightButton, Qt::AltModifier);
-        QCOMPARE(b.size, static_cast<float>(std::round(20 + 80 / canvas->zoom())));
+        QCOMPARE(b.size, static_cast<float>(20 + 80 / canvas->zoom())); // avec sa fraction (PhotoCraft #16793)
         QCOMPARE(b.hardness, 0.13f); // 0,25 % par point d'écran
         QVERIFY(canvas->resizeText().contains(QStringLiteral("Dureté : 13 %")));
         QContextMenuEvent menu(QContextMenuEvent::Mouse, c.toPoint(), canvas->mapToGlobal(c.toPoint()));

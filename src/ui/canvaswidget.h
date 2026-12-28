@@ -1023,7 +1023,8 @@ public:
 private:
     bool shiftHeld_ = false;
     // Gestes du bouton droit avec Alt (canvasgestures.cpp) : taille de la forme, sélecteur de couleurs sur l'image
-    enum class ResizeLevel { Hardness, Opacity, None };
+    enum class ResizeLevel { Hardness, Opacity, Tolerance, None };
+    ResizeLevel resizeLevelFor(const img::BrushSettings& b) const;
     ResizeLevel resizeLevel_ = ResizeLevel::Hardness;
     std::optional<img::BrushResize> resize_;
     std::pair<float, float> resizeStart_; // diamètre, dureté ou opacité exactes du départ

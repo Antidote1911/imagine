@@ -1497,6 +1497,8 @@ void MainWindow::applyPreferences()
     } else if (prefs_.showTooltips && tooltipFilter_) {
         delete tooltipFilter_; // retire aussi le filtre de l'application
         tooltipFilter_ = nullptr;
+    tools_.hudVariesHardness = prefs_.hudVariesHardness;
+    tools_.hudKeepsOpacity = prefs_.hudKeepsOpacity;
     }
     // La liste des fichiers récents suit sa nouvelle longueur
     QSettings settings;

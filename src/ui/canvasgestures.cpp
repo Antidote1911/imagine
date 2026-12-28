@@ -6,6 +6,19 @@
 
 #include <QPainter>
 
+// Ce que règle le mouvement vertical : la dureté, l'opacité pour la pointe échantillonnée du Pinceau (PhotoCraft #17617) ou si
+// la préférence retire la dureté, la tolérance du Remplacement de couleur (#17760) ; rien pour un outil sans opacité
+CanvasWidget::ResizeLevel CanvasWidget::resizeLevelFor(const img::BrushSettings& b) const
+{
+    const Tool t = tools_->tool;
+    if (b.tip && t == Tool::MixerBrush) return ResizeLevel::None;
+    if (tools_->hudVariesHardness && !(b.tip && t == Tool::Brush)) return ResizeLevel::Hardness;
+    if (t == Tool::ColorReplacement) return ResizeLevel::Tolerance;
+    const bool opacity = t == Tool::Brush || t == Tool::Pencil || t == Tool::Eraser || t == Tool::MixerBrush || t == Tool::CloneStamp || t == Tool::PatternStamp ||
+                         t == Tool::HistoryBrush || t == Tool::ArtHistoryBrush || t == Tool::AdjustmentBrush;
+    return opacity && !tools_->hudKeepsOpacity ? ResizeLevel::Opacity : ResizeLevel::None;
+}
+
 // Vrai : l'appui est pris (rien d'autre n'en est fait)
 bool CanvasWidget::gesturePress(QPointF pos, Qt::MouseButton button, Qt::KeyboardModifiers mods)
 {
@@ -18,9 +31,8 @@ bool CanvasWidget::gesturePress(QPointF pos, Qt::MouseButton button, Qt::Keyboar
         rightTaken_ = button == Qt::RightButton;
         if (t == Tool::Eraser && tools_->eraserMode == EraserMode::Block) return true; // un pavé n'a ni taille ni dureté
         const img::BrushSettings& b = tools_->activeBrush();
-        const bool sampled = b.tip != nullptr;
-        resizeLevel_ = sampled && t == Tool::MixerBrush ? ResizeLevel::None : sampled && t == Tool::Brush ? ResizeLevel::Opacity : ResizeLevel::Hardness;
-        resizeStart_ = {b.size, resizeLevel_ == ResizeLevel::Hardness ? b.hardness : b.opacity};
+        resizeLevel_ = resizeLevelFor(b);
+        resizeStart_ = {b.size, resizeLevel_ == ResizeLevel::Hardness ? b.hardness : resizeLevel_ == ResizeLevel::Tolerance ? tools_->retouchSettings(t).retouch.tolerance : b.opacity};
         resize_.emplace(b.size, resizeStart_.second, t == Tool::Brush);
         resizeAnchor_ = pos;
         resizeCtrl_ = button == Qt::LeftButton;
@@ -58,6 +70,7 @@ void CanvasWidget::resizeBrush(QPointF pos, Qt::KeyboardModifiers mods)
     const float level = resize_->levelMoved() ? static_cast<float>(resize_->level()) : resizeStart_.second; // sinon la valeur exacte
     if (resizeLevel_ == ResizeLevel::Hardness) b.hardness = level;
     else if (resizeLevel_ == ResizeLevel::Opacity) b.opacity = level;
+    else if (resizeLevel_ == ResizeLevel::Tolerance) tools_->retouchSettings(tools_->tool).retouch.tolerance = level;
     emit brushResized();
     update();
 }
@@ -94,10 +107,11 @@ void CanvasWidget::paintBrushResize(QPainter& p)
     // La couleur est celle de Préférences › Curseurs › Aperçu de la forme, rouge au départ
     QColor tint = extras_.prefs.brushPreviewColor;
     tint.setAlpha(alpha);
-    if (resizeLevel_ == ResizeLevel::None || b.tip) {
+    if (b.tip) {
         p.setBrush(Qt::NoBrush);
     } else {
-        const img::TipProfile profile(b.size / 2, b.hardness);
+        // Plein jusqu'au bord quand le geste ne règle pas la dureté (PhotoCraft #25341)
+        const img::TipProfile profile(b.size / 2, resizeLevel_ == ResizeLevel::Hardness ? b.hardness : 1);
         const float reach = std::max(profile.reach, profile.core);
         QRadialGradient g(resizeAnchor_, std::max(1.0, reach * zoom_));
         for (int i = 0; i <= 32; ++i) {
@@ -130,10 +144,11 @@ QString CanvasWidget::resizeText() const
     const img::BrushSettings& b = tools_->activeBrush();
     const auto percent = [](double v) { return tr("%1 %").arg(std::lround(v * 100)); };
     QString text = tr("Diamètre : %1 px").arg(std::lround(b.size));
+    const Tool t = tools_->tool;
+    if (resizeLevel_ == ResizeLevel::Tolerance) return text + QLatin1Char('\n') + tr("Opacité : %1").arg(percent(tools_->retouchSettings(t).retouch.tolerance));
     if (resizeLevel_ != ResizeLevel::Hardness) return text + QLatin1Char('\n') + tr("Opacité : %1").arg(percent(b.opacity));
     text += QLatin1Char('\n') + tr("Dureté : %1").arg(percent(b.hardness));
     // Troisième ligne de PhotoCraft : l'opacité, ou la tolérance des outils qui n'en ont pas
-    const Tool t = tools_->tool;
     if (t == Tool::Brush || t == Tool::ArtHistoryBrush || t == Tool::MixerBrush) text += QLatin1Char('\n') + tr("Opacité : %1").arg(percent(b.opacity));
     else if (t == Tool::BackgroundEraser || t == Tool::ColorReplacement)
         text += QLatin1Char('\n') + tr("Opacité : %1").arg(percent(tools_->retouchSettings(t).retouch.tolerance));

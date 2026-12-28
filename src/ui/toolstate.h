@@ -725,6 +725,9 @@ struct ToolState {
     bool penSeen = false; // un stylet a déjà donné une position
     bool createNewLayerWhenBrushing = false; // sur un texte ou un objet dynamique
     bool arrowsRotateTip = true;      // Préférences › Outils : ← et → tournent la pointe des outils de peinture
+    // Préférences › Outils : le glissement vertical d'Alt + clic droit règle la dureté d'une forme ronde (sinon l'opacité), ou
+    // laisse l'opacité (PhotoCraft, varyRoundBrushHardnessOnHud et disableBrushOpacityOnHud)
+    bool hudVariesHardness = true, hudKeepsOpacity = false;
     // Préférences › Outils : stylet. Sans la pression, il peint comme une souris ; la courbe la corrige avant toute forme
     bool tabletPressure = true;
     img::ResponseCurve pressureCurve;

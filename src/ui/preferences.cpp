@@ -377,6 +377,8 @@ Preferences Preferences::load()
     p.bundleNudges = s.value(QStringLiteral("prefs/bundleNudges"), p.bundleNudges).toBool();
     p.nudgeBundlePauseMs = std::clamp(s.value(QStringLiteral("prefs/nudgeBundlePauseMs"), p.nudgeBundlePauseMs).toInt(), 100, 10000);
     p.arrowsRotateTip = s.value(QStringLiteral("prefs/arrowsRotateTip"), p.arrowsRotateTip).toBool();
+    p.hudVariesHardness = s.value(QStringLiteral("prefs/hudVariesHardness"), p.hudVariesHardness).toBool();
+    p.hudKeepsOpacity = s.value(QStringLiteral("prefs/hudKeepsOpacity"), p.hudKeepsOpacity).toBool();
     p.tabletPressure = s.value(QStringLiteral("prefs/tabletPressure"), p.tabletPressure).toBool();
     p.eraserTipFromBrush = s.value(QStringLiteral("prefs/eraserTipFromBrush"), p.eraserTipFromBrush).toBool();
     // Entrée, sortie, entrée, sortie… ; une liste abîmée donne la droite
@@ -537,6 +539,8 @@ void Preferences::save() const
     s.setValue(QStringLiteral("prefs/bundleNudges"), bundleNudges);
     s.setValue(QStringLiteral("prefs/nudgeBundlePauseMs"), nudgeBundlePauseMs);
     s.setValue(QStringLiteral("prefs/zoomClickedToCenter"), zoomClickedToCenter);
+    s.setValue(QStringLiteral("prefs/hudVariesHardness"), hudVariesHardness);
+    s.setValue(QStringLiteral("prefs/hudKeepsOpacity"), hudKeepsOpacity);
     s.setValue(QStringLiteral("prefs/tabletPressure"), tabletPressure);
     s.setValue(QStringLiteral("prefs/eraserTipFromBrush"), eraserTipFromBrush);
     QVariantList curve;
@@ -1046,6 +1050,14 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     tools->addWidget(wheel);
     tools->addWidget(clicked);
     tools->addWidget(arrows);
+    auto* hudHardness = check(QCoreApplication::translate("Preferences", "Varier la dureté de la forme ronde selon le mouvement vertical HUD"), prefs.hudVariesHardness);
+    hudHardness->setObjectName(QStringLiteral("hudVariesHardness"));
+    hudHardness->setToolTip(QCoreApplication::translate("Preferences", "Alt + clic droit glissé verticalement sur l’image règle la dureté d’une forme ronde. Décoché, il règle son opacité."));
+    tools->addWidget(hudHardness);
+    auto* hudOpacity = check(QCoreApplication::translate("Preferences", "Désactiver l’opacité de la forme selon le mouvement vertical HUD"), prefs.hudKeepsOpacity);
+    hudOpacity->setObjectName(QStringLiteral("hudKeepsOpacity"));
+    hudOpacity->setToolTip(QCoreApplication::translate("Preferences", "Alt + clic droit glissé verticalement sur l’image ne change jamais l’opacité."));
+    tools->addWidget(hudOpacity);
     auto* eraserTip = check(QCoreApplication::translate("Preferences", "Effacer avec la pointe de la forme active en utilisant la gomme d’un stylet"), prefs.eraserTipFromBrush);
     eraserTip->setObjectName(QStringLiteral("eraserTipFromBrush"));
     eraserTip->setToolTip(QCoreApplication::translate("Preferences", "Avec une tablette, le bout gomme du stylet efface avec la pointe de l’outil de peinture actif."));
@@ -2328,6 +2340,8 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     prefs.zoomResizesWindows = resizes->isChecked();
     prefs.zoomClickedToCenter = clicked->isChecked();
     prefs.arrowsRotateTip = arrows->isChecked();
+    prefs.hudVariesHardness = hudHardness->isChecked();
+    prefs.hudKeepsOpacity = hudOpacity->isChecked();
     prefs.tabletPressure = tablet->isChecked();
     prefs.pressureCurve = img::ResponseCurve(pressureGraph->points());
     prefs.eraserTipFromBrush = eraserTip->isChecked();

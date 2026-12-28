@@ -6730,6 +6730,9 @@ static void testSampledTip()
         CHECK(r.diameter() == 50 && r.level() == 0 && !r.levelMoved());
         r.move(-500, 0, 1);
         CHECK(r.diameter() == 1);
+        BrushResize f(100, 0, false); // la fraction reste (PhotoCraft #16793)
+        f.move(50, 0, 0.52);
+        CHECK(std::abs(f.diameter() - (100 + 100 / 0.52)) < 1e-9);
         BrushResize b(20, 0.5, true); // Pinceau : un mouvement en biais ne change rien, la dureté est bornée en route
         b.move(10, 8, 1);
         CHECK(b.diameter() == 20 && b.level() == 0.5);
