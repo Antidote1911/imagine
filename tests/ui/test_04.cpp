@@ -3053,6 +3053,7 @@ private slots:
         w.command(QStringLiteral("layer.newFillLayer.gradient"))->trigger();
         const img::Layer& fresh = s->doc().layer(1);
         QVERIFY(fresh.fill && fresh.fill->opacity.size() == 2 && fresh.fill->opacity.back().second == 0);
+        QCOMPARE(fresh.fill->method, img::GradientMethod::Smooth); // PhotoCraft #27124
     }
 
     void backgroundTakesItsIdBack()

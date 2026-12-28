@@ -1971,6 +1971,10 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
                  for (CanvasWidget* c : findChildren<CanvasWidget*>()) c->setPixelArtPreview(pixelArtPreview_);
                  updateActions();
              }});
+    h.insert(QStringLiteral("view.showActiveLayerOnly"), {[this] {
+                 if (CanvasWidget* c = currentCanvas()) c->session()->setActiveLayerOnly(!c->session()->activeLayerOnly());
+                 updateActions();
+             }});
     h.insert(QStringLiteral("view.patternPreview"), {[this] {
                  if (!patternPreview_ && patternPreviewRefused()) return;
                  patternPreview_ = !patternPreview_;

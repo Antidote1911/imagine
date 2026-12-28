@@ -177,6 +177,7 @@ bool LayerCompsPanel::askOptions(QWidget* parent, const QString& title, img::Lay
     auto* form = new QFormLayout(&dlg);
     auto* name = new QLineEdit(QString::fromStdString(comp.name));
     name->setObjectName(QStringLiteral("compName"));
+    name->setMaxLength(64); // comme PhotoCraft (#30505)
     form->addRow(tr("Nom :"), name);
     auto* apply = new QGroupBox(tr("Appliquer aux calques :"));
     auto* box = new QVBoxLayout(apply);

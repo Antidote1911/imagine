@@ -603,6 +603,7 @@ signals:
     void convertBackgroundRequested(); // l'arrière-plan a été tiré avec l'outil Déplacement
     void wandFoundNothing();       // la baguette magique n'a rien laissé de sélectionné
     void marqueeFoundNothing();    // un geste de sélection par un rectangle, une ellipse ou une ligne ne laisse rien
+    void lassoFoundNothing();      // un geste du Lasso ne laisse rien
     void lineFoundNothing();       // le Lasso polygonal s'est fini sur une ligne
     void pathSelectionChanged();   // points ou composants de tracé choisis
     void standardScreenRequested(); // Échap sans rien en cours, en plein écran
@@ -1576,6 +1577,8 @@ private:
     void paintCompare(QPainter& p);
     bool patternPreview_ = false;
     bool pixelArt_ = false;
+    const img::Document& alone(const img::Document& doc, std::optional<img::Document>& copy);
+    std::vector<uint64_t> besideHidden_; // ce que masque « Afficher le calque actif seul » dans les tuiles
     double rotateStartAngle_ = 0; // outil Rotation de l'affichage : angle et point de départ (à l'écran)
     QPointF rotateStart_;
     QPointF offset_; // position du coin haut gauche du document dans la vue

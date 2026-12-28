@@ -3224,6 +3224,10 @@
 <context>
     <name>CanvasWidget</name>
     <message>
+        <source>Outil Rectangle</source>
+        <translation>Rectangle Tool</translation>
+    </message>
+    <message>
         <source>Transformer le tracé</source>
         <translation>Transform Path</translation>
     </message>

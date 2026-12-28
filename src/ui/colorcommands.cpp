@@ -286,7 +286,8 @@ void MainWindow::updateColorActions()
     mode("lab", Lab, true);
     mode("multichannel", Multichannel, in({Rgb, Cmyk, Lab, Grayscale, Duotone}));
     for (const auto& [id, s] : {std::pair{"bits8", SampleType::U8}, {"bits16", SampleType::U16}, {"bits32", SampleType::F32}})
-        set(QStringLiteral("image.mode.") + QLatin1String(id), true, f.sample == s);
+        // En Couleurs indexées, 8 bits seulement ; en CMJN et en Lab, 8 et 16, sauf un document déjà en 32 bits (PhotoCraft #25415)
+        set(QStringLiteral("image.mode.") + QLatin1String(id), s == SampleType::U8 || (f.mode != Indexed && (s == SampleType::U16 || f.sample == s || !in({Cmyk, Lab}))), f.sample == s);
     set(QStringLiteral("image.mode.colorTable"), f.mode == Indexed && d && d->color.table, false, false);
     set(QStringLiteral("edit.assignProfile"), !in({Lab, Bitmap, Multichannel}), false, false);
     set(QStringLiteral("edit.convertToProfile"), !in({Bitmap}), false, false);

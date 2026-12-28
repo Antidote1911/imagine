@@ -543,6 +543,9 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
     connect(canvas, &CanvasWidget::lineFoundNothing, this, [warnNoPixels] {
         warnNoPixels(QStringLiteral("polygonNoPixels"), QStringLiteral("polygonLasso/skipNoPixels"));
     });
+    connect(canvas, &CanvasWidget::lassoFoundNothing, this, [warnNoPixels] {
+        warnNoPixels(QStringLiteral("lassoNoPixels"), QStringLiteral("lasso/skipNoPixels"));
+    });
     connect(canvas, &CanvasWidget::marqueeFoundNothing, this, [this, warnNoPixels] {
         const QString tool = tools_.tool == Tool::EllipseMarquee ? QStringLiteral("ellipseMarquee") : tools_.tool == Tool::RectMarquee ? QStringLiteral("rectMarquee") : QStringLiteral("lineMarquee");
         warnNoPixels(tool + QStringLiteral("NoPixels"), tool + QStringLiteral("/skipNoPixels"));

@@ -133,7 +133,7 @@ bool CanvasWidget::brushPreviewWanted() const
     if (t == Tool::Remove) return false; // son résultat dépend du geste entier et d'un long calcul
     if (t == Tool::AdjustmentBrush && tools_->adjustmentBrush.chooseObject) return false; // le clic cherche un objet
     if (isTransforming() || session_->showsLive() || session_->previewing() || session_->layerDropPreview() || frameDrag_.shown || familyPreview_.shown || maskedPreview_.shown ||
-        clippingPreview_ != img::ClippingPreview::None || pictureLate())
+        clippingPreview_ != img::ClippingPreview::None || session_->activeLayerOnly() || pictureLate())
         return false;
     if (QApplication::activeModalWidget() || QApplication::activePopupWidget()) return false;
     const Qt::KeyboardModifiers mods = brushPreview_ ? brushPreview_->mods : mods_;

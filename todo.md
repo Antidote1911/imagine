@@ -205,6 +205,16 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 - [x] Affichage › Comparer avec l'original, série 341 : l'image ouverte à gauche d'une ligne, la courante à droite (#28252). La
       géométrie suit par une homographie gardée dans chaque état (`Document::fromOpened`). Essais `compareWithOriginal` et
       `compareFollowsCanvas`.
+- [x] Affichage › Afficher le calque actif seul, série 342 : l'image ne montre que lui, ses groupes et la base de son écrêtage, sans
+      étape ni changement du document (#9705). Essai `showActiveLayerOnly`.
+- [x] Lasso, série 342 : un geste qui ne laisse rien de sélectionné le dit (#34060). Essai `lassoFoundNothing`.
+- [x] Petits écarts, série 343 : 16 et 32 bits/couche grisés en Couleurs indexées, 32 bits en CMJN et en Lab (#25415) ; un rectangle
+      ajouté avec Maj ou Alt s'appelle « Outil Rectangle » dans l'historique (#25591) ; Nouveau calque de remplissage › Dégradé prend la
+      méthode Lisse (#27124) ; un nom de composition de calques s'arrête à 64 caractères (#30505) ; après un choix dans
+      Protéger, Entrée valide l'échelle basée sur le contenu (#30932). Essais `depthsByMode`, `gradientsPanelActsOnTheLayer` et
+      `shapeTools`. Déjà conformes : #27071, #27162, #29993, #30295, #30375, #30657, #30729, #31485, #33252, #33992. Sans objet
+      dans Imagine : #26778 et #28159 (boîtes modales), #29368 (pas de fichier .raw sans en-tête).
+- [ ] Afficher le calque actif seul : le Navigateur montre toujours tous les calques.
 - [ ] Comparer avec l'original : PhotoCraft remplace la barre d'options par Zoom, Main et Fermer, et refait les styles et les textes
       à la nouvelle taille ; ici l'image ouverte est simplement mise à l'échelle. Un état relu d'un historique enregistré n'a pas de
       comparaison.

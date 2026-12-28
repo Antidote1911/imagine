@@ -281,6 +281,17 @@ CanvasWidget::CanvasWidget(Session* session, ToolState* tools, QWidget* parent)
         if (!text_) update();
     });
     connect(session_, &Session::layersChanged, this, &CanvasWidget::clearFamilyPreview);
+    connect(session_, &Session::layersChanged, this, [this] {
+        if (session_->activeLayerOnly()) update();
+    });
+    connect(session_, &Session::activeLayerOnlyChanged, this, [this] {
+        finishPicture();
+        pyramid_.dropReady();
+        refreshDisplay(true); // les tuiles composées ailleurs avec l'autre réglage ne valent plus
+        pyramid_.invalidate(pyramid_.extent(0));
+        update();
+        emit pictureChanged();
+    });
     // Tout verrouiller valide d'abord un texte neuf en cours de saisie ; vide, il reste ouvert (PhotoCraft commit_before_locking)
     connect(session_, &Session::aboutToLockAll, this, [this] {
         if (text_ && text_->isNew && !text_->mask && !text_->s.trimmed().isEmpty() && std::ranges::count(session_->doc().selectedLayers(), text_->layer)) commitText();
@@ -587,6 +598,19 @@ void CanvasWidget::setPixelArtPreview(bool on)
     if (gl_) gl_->update();
 }
 
+// Le document que la vue compose : doc, ou sa copie où seul paraît le calque actif. D'autres calques masqués périment l'image
+const img::Document& CanvasWidget::alone(const img::Document& doc, std::optional<img::Document>& copy)
+{
+    std::vector<uint64_t> hidden;
+    const img::Layer* active = session_->activeLayerOnly() ? session_->doc().activeLayer() : nullptr;
+    if (active) hidden = copy.emplace(doc).hideBeside(active->uid, session_->doc());
+    if (hidden != besideHidden_) {
+        besideHidden_ = std::move(hidden);
+        pyramid_.invalidate(pyramid_.extent(0));
+    }
+    return active ? *copy : doc;
+}
+
 void CanvasWidget::setPatternPreview(bool on)
 {
     session_->setWrapMoves(on);
@@ -726,7 +750,7 @@ void CanvasWidget::update(const QRect& r)
 bool CanvasWidget::composesPlainly() const
 {
     const img::DocumentColor& c = session_->doc().color;
-    return clippingPreview_ == img::ClippingPreview::None && (c.format.sample != img::SampleType::F32 || viewColor_.hdr.identity());
+    return clippingPreview_ == img::ClippingPreview::None && !session_->activeLayerOnly() && (c.format.sample != img::SampleType::F32 || viewColor_.hdr.identity());
 }
 
 CanvasWidget::~CanvasWidget()
@@ -1101,6 +1125,9 @@ CanvasWidget::Frame CanvasWidget::frame(const QRect& exposed)
         }
     }
 
+    std::optional<img::Document> lone;
+    const img::Document& drawn = alone(channels ? *channels : doc, lone);
+
     // Niveau de la pyramide le plus proche du zoom : il reste à l'agrandir de 0,5 à 1 fois (ou plus au niveau 0)
     refreshDisplay();
     const int level = pyramid_.levelFor(zoom_);
@@ -1109,7 +1136,7 @@ CanvasWidget::Frame CanvasWidget::frame(const QRect& exposed)
     const std::shared_ptr<const brushpreview::Result> preview = &doc == &session_->doc() ? shownBrushPreview(level) : nullptr;
     for (const QPointF& origin : origins) {
         const QRectF visible = QRectF(origin, QSizeF(W, H)).intersected(shown);
-        if (!visible.isEmpty()) appendTiles(f, pyramid_, channels ? *channels : doc, level, scale, origin, visible, preview.get());
+        if (!visible.isEmpty()) appendTiles(f, pyramid_, drawn, level, scale, origin, visible, preview.get());
     }
     return f;
 }
@@ -1275,7 +1302,8 @@ void CanvasWidget::paintPictureAt(QPainter& p, QPointF origin, double scale, con
     f.smooth = !pixelArt_ && !(std::abs(exact - 1) < 1e-6 || exact >= 2);
     const QRectF visible = f.document.intersected(shown);
     if (visible.isEmpty()) return;
-    appendTiles(f, tiles, doc, level, levelScale, origin, visible);
+    std::optional<img::Document> lone;
+    appendTiles(f, tiles, other ? doc : alone(doc, lone), level, levelScale, origin, visible);
     p.save();
     p.setClipRect(visible, Qt::IntersectClip);
     paintPicture(p, f, shown);
@@ -7264,13 +7292,17 @@ void CanvasWidget::finishLasso()
     pts.reserve(outline.size());
     for (const QPointF& p : outline) pts.push_back(toPointF(p));
     if (tools_->tool == Tool::OutlineFill) return paintOutline(pts);
+    // Un geste du Lasso qui ne laisse rien le dit, sauf s'il retirait ou croisait sans sélection (PhotoCraft #34060)
+    const bool tells = tools_->tool == Tool::Lasso && (doc.hasSelection() || (dragOp_ != img::Mask::Op::Subtract && dragOp_ != img::Mask::Op::Intersect));
     const img::Mask shape = img::Mask::polygon(doc.width(), doc.height(), pts, tools_->selectionSettings().antialias, img::Mask::Rule::Lasso);
     if (shape.empty()) {
         if (dragOp_ == img::Mask::Op::Replace) dropSelection();
+        if (tells && !session_->doc().hasSelection()) emit lassoFoundNothing();
         return;
     }
     session_->combineSelection(feathered(shape), dragOp_, selectionLabel());
     recordPolygon(outline);
+    if (tells && !session_->doc().hasSelection()) emit lassoFoundNothing();
     // Le Lasso le dit avec ou sans contour progressif (PhotoCraft #34064)
     if (tools_->tool == Tool::Lasso || tools_->selectionSettings().feather > 0) warnIfOutlineHidden(this, session_->doc().selection());
 }
@@ -12870,8 +12902,8 @@ void CanvasWidget::commitShape(const img::Path& shape, std::optional<img::LiveSh
         }
         const img::Path& added = one ? *one : shape;
         if (joins && l->uid == placedCustomShape_) placedCustomShape_ = 0;
-        // L'état porte le nom de l'outil pour le Triangle et le Polygone (PhotoCraft #13320, #25225)
-        const QString pressLabel = tools_->tool == Tool::EllipseShape ? tr("Outil Ellipse") : tools_->tool == Tool::Triangle ? tr("Outil Triangle") : tools_->tool == Tool::Polygon ? tr("Outil Polygone") : tr("Ajouter une forme");
+        // Avec Maj ou Alt à l'appui, l'état porte le nom de l'outil (PhotoCraft #13320, #25225, #25591)
+        const QString pressLabel = tools_->tool == Tool::Rectangle ? tr("Outil Rectangle") : tools_->tool == Tool::EllipseShape ? tr("Outil Ellipse") : tools_->tool == Tool::Triangle ? tr("Outil Triangle") : tools_->tool == Tool::Polygon ? tr("Outil Polygone") : tr("Ajouter une forme");
         const bool joining = joins.has_value();
         const uint64_t onto = joining ? l->uid : 0;
         const size_t before = joining && l->vmask ? l->vmask->path.subpaths.size() : 0;

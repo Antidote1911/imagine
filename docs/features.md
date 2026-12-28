@@ -270,6 +270,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - View › Pixel Aspect Ratio lists built-in and custom presets in the same order as the Delete dialog. Deleting a preset keeps the current aspect ratio correction in the document view.
 - A custom pixel aspect ratio can be saved without a name.
 - Saving a pixel aspect ratio whose factor is already listed renames that entry. Two ratios can share a name.
+- View › Show Active Layer Only: the canvas draws only the active layer, the groups that hold it and its clipping base, and follows the active layer. The document, its history and the Layers panel do not change
 - View › Compare with Original: the image as it was opened left of a line you can drag, the current image on the right. It follows rotations, crops and size changes. The Hand and Zoom tools stay usable; **Esc**, **Enter**, another tool or an edit ends it. Not available with artboards.
 - View › Pattern Preview (not available with artboards; the document tiled around itself, moves wrap at the canvas edges, PhotoCraft's rule; View › Show › Pattern Preview Tile Bounds outlines the document itself in blue) and Pixel Art Preview (crisp pixels at every zoom)
 - With **Extras** off, **View › Show** marks hidden items with a dash. Pattern Preview Tile Bounds keeps its checkmark

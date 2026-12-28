@@ -825,6 +825,7 @@ View	Clear Slices		view.clearSlices
 View	---		---
 View	Pattern Preview		view.patternPreview
 View	Pixel Art Preview		view.pixelArtPreview
+View	Show Active Layer Only		view.showActiveLayerOnly
 Plugins	Plugins Panel		plugins.panel
 Plugins	Browse Plugins…		plugins.browse
 Plugins	Manage Plugins…		plugins.manage

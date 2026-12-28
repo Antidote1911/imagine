@@ -5233,7 +5233,7 @@ private slots:
         QCOMPARE(QString::fromStdString(d.activeLayer()->name), QStringLiteral("Étoile 1"));
         QCOMPARE(d.activeLayer()->vmask->path.subpaths[0].knots.size(), size_t(10));
         // Maj ou Alt au début du glisser ajoutent la forme au calque : l'état porte le nom de l'outil Triangle ou Polygone (#25225)
-        for (const auto& [tool, name] : {std::pair{Tool::Triangle, QStringLiteral("Outil Triangle")}, std::pair{Tool::Polygon, QStringLiteral("Outil Polygone")}}) {
+        for (const auto& [tool, name] : {std::pair{Tool::Rectangle, QStringLiteral("Outil Rectangle")}, std::pair{Tool::Triangle, QStringLiteral("Outil Triangle")}, std::pair{Tool::Polygon, QStringLiteral("Outil Polygone")}}) {
             w.setTool(tool);
             const size_t parts = d.activeLayer()->vmask->path.subpaths.size();
             drag({110, 30}, {140, 60}, Qt::ShiftModifier);

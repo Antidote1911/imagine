@@ -3631,6 +3631,74 @@ private slots:
         QCOMPARE(w.tools().foreground.rgb(), QColor(0, 255, 255).rgb());
     }
 
+    // Un geste du Lasso qui ne laisse rien le dit (PhotoCraft #34060) ; un clic qui désélectionne, non
+    void lassoFoundNothing()
+    {
+        QSettings().remove(QStringLiteral("lasso/skipNoPixels"));
+        MainWindow w;
+        w.resize(1400, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* c = w.newDocument(300, 260, true);
+        QTRY_VERIFY(c->width() > 300);
+        c->zoomTo(1., QRectF(c->rect()).center());
+        Session* s = c->session();
+        ViewExtras extras = c->extras();
+        extras.snap = false;
+        c->setExtras(extras);
+        w.setTool(Tool::Lasso);
+        const auto send = [&](QEvent::Type type, QPointF doc) {
+            const QPointF p = c->fromDoc(doc);
+            QMouseEvent e(type, p, c->mapToGlobal(p), type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton,
+                          type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton, {});
+            QApplication::sendEvent(c, &e);
+        };
+        const auto alert = [&] { return w.findChild<QMessageBox*>(QStringLiteral("lassoNoPixels")); };
+        const auto drag = [&](const std::vector<QPointF>& points) {
+            send(QEvent::MouseButtonPress, points.front());
+            for (size_t i = 1; i < points.size(); ++i) send(QEvent::MouseMove, points[i]);
+            QVERIFY(!alert()); // l'alerte attend le relâchement
+            send(QEvent::MouseButtonRelease, points.back());
+        };
+        const auto closed = [&] {
+            QMessageBox* box = alert();
+            if (!box || box->text() != QStringLiteral("Aucun pixel n'est sélectionné.")) return false;
+            box->accept();
+            QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+            return alert() == nullptr;
+        };
+        const auto select = [&] { s->combineSelection(img::Mask::rect(300, 260, {20, 20, 80, 80}), img::Mask::Op::Replace, QStringLiteral("essai")); };
+        const std::vector<QPointF> line{{40, 200}, {100, 200}, {160, 200}}, around{{10, 10}, {150, 10}, {150, 150}, {10, 150}}, beside{{200, 180}, {260, 180}, {260, 240}};
+        drag(line);
+        QVERIFY(!s->doc().hasSelection() && closed());
+        select();
+        drag(line);
+        QVERIFY(!s->doc().hasSelection() && closed());
+        select();
+        w.tools().selectionOp = img::Mask::Op::Subtract;
+        drag(around);
+        QVERIFY(!s->doc().hasSelection() && closed());
+        select();
+        w.tools().selectionOp = img::Mask::Op::Intersect;
+        drag(beside);
+        QVERIFY(!s->doc().hasSelection() && closed());
+        // Il reste des pixels
+        w.tools().selectionOp = img::Mask::Op::Replace;
+        drag(around);
+        QVERIFY(s->doc().hasSelection() && !alert());
+        // Un clic désélectionne sans rien dire
+        drag({{200, 200}});
+        QVERIFY(!s->doc().hasSelection() && !alert());
+        // « Ne plus afficher »
+        drag(line);
+        QVERIFY(alert());
+        alert()->checkBox()->setChecked(true);
+        QVERIFY(closed());
+        drag(line);
+        QVERIFY(!alert());
+        QSettings().remove(QStringLiteral("lasso/skipNoPixels"));
+    }
+
     // Un geste qui ne laisse rien le dit : ellipse (PhotoCraft #18106), rectangle croisé (#18125), rangée ou colonne soustraite ou
     // croisée (#33061)
     void marqueeFoundNothing()

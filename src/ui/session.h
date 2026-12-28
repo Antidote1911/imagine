@@ -228,6 +228,9 @@ public:
     // Montre doc sans état d'historique (aperçu d'une boîte ; même taille que le document)
     void previewDocument(const img::Document& doc);
     void markSaved(const QString& path);
+    // Affichage › Afficher le calque actif seul (PhotoCraft #9705) : pour toutes les vues du document, ni étape ni enregistrement
+    bool activeLayerOnly() const { return activeLayerOnly_; }
+    void setActiveLayerOnly(bool on);
     // Le document tel qu'il a été ouvert ou créé (Comparer avec l'original), et la géométrie que le fichier enregistré en garde
     const img::Document& opened() const { return opened_; }
     std::optional<std::array<double, 9>> savedGeometry(const img::Document& file) const;
@@ -1806,6 +1809,7 @@ signals:
     void paintTargetChanging(); // la vue termine le trait sur sa cible et abandonne les aperçus différés
     void textStylesChanged(const img::TextStyles& before); // le texte en cours de saisie suit aussi
     void aboutToLockAll(); // les calques choisis vont être entièrement verrouillés
+    void activeLayerOnlyChanged();
     void layersChanged(); // pile, calque actif ou propriétés d'un calque
     void gradientSelectionChanged();
     void selectionChanged();
@@ -2069,6 +2073,7 @@ private:
     int quickRow() const; // le rang de la couche du mode Masque, -1 sans elle
     void leaveAlphaTarget();
     img::Document opened_;
+    bool activeLayerOnly_ = false;
     std::optional<std::array<double, 9>> savedFrom_;
     QSize savedSize_;
     int alphaTarget_ = -1;     // couche alpha ciblée (panneau Couches)

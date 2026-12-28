@@ -9658,6 +9658,113 @@ private slots:
         QCOMPARE(QSize(s->opened().width(), s->opened().height()), QSize(200, 100));
     }
 
+    // Image › Mode : les profondeurs qu'un mode n'a pas sont grisées (PhotoCraft #25415)
+    void depthsByMode()
+    {
+        MainWindow w;
+        w.newDocument(20, 20, true);
+        const auto offered = [&](const char* depth) { return w.command(QStringLiteral("image.mode.") + QLatin1String(depth))->isEnabled(); };
+        QVERIFY(offered("bits8") && offered("bits16") && offered("bits32"));
+        for (const char* mode : {"image.mode.cmyk", "image.mode.lab"}) {
+            w.command(QLatin1String(mode))->trigger();
+            QTRY_VERIFY(offered("bits8") && offered("bits16") && !offered("bits32"));
+        }
+        img::IndexedOptions o;
+        Session* s = w.currentSession();
+        QVERIFY(img::convertMode(s->doc(), img::ColorMode::Rgb, false, "Fond") && img::convertToIndexed(s->doc(), o, "Index", "Fond"));
+        s->commit(QStringLiteral("Couleurs indexées"));
+        QTRY_VERIFY(offered("bits8") && !offered("bits16") && !offered("bits32"));
+    }
+
+    // Affichage › Afficher le calque actif seul (PhotoCraft #9705) : la vue seule change, et suit le calque actif
+    void showActiveLayerOnly()
+    {
+        MainWindow w;
+        w.resize(1100, 760);
+        w.show();
+        CanvasWidget* canvas = w.newDocument(200, 160, true);
+        Session* s = canvas->session();
+        QTRY_VERIFY(canvas->width() > 100);
+        canvas->zoomActual();
+        canvas->centerOn({100, 80});
+        const uint64_t paper = s->doc().layer(0).uid;
+        const auto add = [&](img::Rect r, img::Rgba8 color) {
+            s->addLayer();
+            img::Layer& l = *s->doc().activeLayer();
+            l.pixels.fillRect({r.x - l.x, r.y - l.y, r.w, r.h}, color);
+            emit s->pixelsChanged(QRect(0, 0, 200, 160));
+            return l.uid;
+        };
+        const uint64_t red = add({0, 0, 100, 160}, {255, 0, 0, 255});
+        const uint64_t blue = add({50, 0, 100, 160}, {0, 0, 255, 255});
+        const auto choose = [&](uint64_t uid) {
+            for (int i = 0; i < s->doc().layerCount(); ++i)
+                if (s->doc().layer(i).uid == uid) s->setLayerSelection({i}, i);
+        };
+        const auto at = [&](double x, double y) {
+            QApplication::processEvents();
+            const QImage shot = canvas->grab().toImage();
+            return shot.pixelColor((canvas->fromDoc(QPointF(x, y)) * shot.devicePixelRatio()).toPoint()).rgb();
+        };
+        const QRgb R = qRgb(255, 0, 0), B = qRgb(0, 0, 255), W = qRgb(255, 255, 255);
+        QCOMPARE(at(20, 80), R);
+        QCOMPARE(at(75, 80), B);
+        QCOMPARE(at(180, 80), W);
+        const int step = s->history().index();
+        QAction* const command = w.command(QStringLiteral("view.showActiveLayerOnly"));
+        QVERIFY(command->isEnabled() && !command->isChecked());
+        command->trigger();
+        QVERIFY(command->isChecked() && s->activeLayerOnly());
+        QCOMPARE(at(75, 80), B);
+        QVERIFY(at(20, 80) != R);  // le damier
+        QVERIFY(qGray(at(180, 80)) > 150);
+        choose(red);
+        QCOMPARE(at(75, 80), R);
+        QVERIFY(at(130, 80) != B);
+        choose(paper);
+        QCOMPARE(at(75, 80), W);
+        // Un calque écrêté garde sa base, et rien d'autre
+        choose(blue);
+        s->doc().activeLayer()->clipped = true;
+        emit s->pixelsChanged(QRect(0, 0, 200, 160));
+        QCOMPARE(at(75, 80), B);
+        QCOMPARE(at(20, 80), R);
+        QVERIFY(at(130, 80) != B);
+        // Ni étape, ni calque masqué
+        QCOMPARE(s->history().index(), step);
+        for (int i = 0; i < s->doc().layerCount(); ++i) QVERIFY(s->doc().layer(i).visible);
+        s->doc().activeLayer()->clipped = false;
+        command->trigger();
+        QVERIFY(!command->isChecked());
+        emit s->pixelsChanged(QRect(0, 0, 200, 160));
+        QCOMPARE(at(20, 80), R);
+        QCOMPARE(at(180, 80), W);
+
+        // Un groupe garde l'état de son contenu ; un calque de groupe garde ses groupes, pas ses voisins ; un calque inconnu reste
+        img::Document d(8, 8);
+        std::vector<uint64_t> ids;
+        while (d.layerCount() < 5) d.addLayer("c");
+        d.groupLayers(1, 2, "g");
+        for (int i = 0; i < d.layerCount(); ++i) ids.push_back(d.layer(i).uid);
+        const auto shown = [&](uint64_t active) {
+            img::Document copy = d;
+            copy.hideBeside(active, d);
+            std::vector<int> out;
+            for (int i = 0; i < copy.layerCount(); ++i)
+                if (copy.shown(i)) out.push_back(i);
+            return out;
+        };
+        QCOMPARE(shown(ids[1]), (std::vector<int>{1, 3}));
+        QCOMPARE(shown(ids[3]), (std::vector<int>{1, 2, 3}));
+        QCOMPARE(shown(ids[4]), (std::vector<int>{4}));
+        img::Document preview = d;
+        preview.setActive(preview.layerCount() - 1); // hors du groupe
+        preview.addLayer("aperçu");
+        const uint64_t extra = preview.activeLayer()->uid;
+        preview.hideBeside(ids[0], d);
+        for (int i = 0; i < preview.layerCount(); ++i) QCOMPARE(preview.shown(i), preview.layer(i).uid == ids[0] || preview.layer(i).uid == extra);
+    }
+
     // Série 340 : l'Ellipse en mode Tracé encadre la dernière ellipse du tracé de travail (PhotoCraft #34025)
     void workEllipseBox()
     {

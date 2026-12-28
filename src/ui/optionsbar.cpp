@@ -3320,6 +3320,7 @@ QWidget* OptionsBar::transformPage()
     };
     connect(casAmount_, &QSpinBox::valueChanged, this, casEdited);
     connect(casProtect_, &QComboBox::currentIndexChanged, this, casEdited);
+    connect(casProtect_, &QComboBox::activated, this, &OptionsBar::warpPicked); // PhotoCraft #30932
     connect(casSkin_, &QToolButton::toggled, this, casEdited);
     l->addStretch();
     QToolButton* cancel = iconButton("ban", tr("Annuler la transformation (Échap)"), true);

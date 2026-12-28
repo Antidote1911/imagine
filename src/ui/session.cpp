@@ -11946,6 +11946,13 @@ std::optional<img::Plane> Session::beginLivePreview()
     return paintTargetBeforePreview();
 }
 
+void Session::setActiveLayerOnly(bool on)
+{
+    if (on == activeLayerOnly_) return;
+    activeLayerOnly_ = on;
+    emit activeLayerOnlyChanged();
+}
+
 void Session::showLivePreview(const img::TileBuffer& pixels, const img::Rect& changed)
 {
     img::Plane* target = preview_ ? paintTarget() : nullptr;

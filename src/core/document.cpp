@@ -34,6 +34,7 @@
 #include <tuple>
 #include <climits>
 #include <unordered_map>
+#include <unordered_set>
 #include <future>
 #include <mutex>
 #include <cmath>
@@ -1046,6 +1047,28 @@ void Document::hideLayersAbove(int i)
         if (k == parent) parent = parentOf(k);
         else layers_[static_cast<size_t>(k)].visible = false;
     }
+}
+
+std::vector<uint64_t> Document::hideBeside(uint64_t active, const Document& known)
+{
+    std::vector<uint64_t> hidden;
+    int at = -1;
+    for (int k = 0; k < layerCount() && at < 0; ++k)
+        if (layers_[static_cast<size_t>(k)].uid == active) at = k;
+    if (at < 0) return hidden;
+    std::unordered_set<uint64_t> ids;
+    for (int k = 0; k < known.layerCount(); ++k) ids.insert(known.layer(k).uid);
+    for (int i = at; i >= 0; i = parentOf(i)) {
+        int base = i;
+        while (base >= 0 && layers_[static_cast<size_t>(base)].clipped) base = siblingBelow(base);
+        for (const int k : childrenOf(parentOf(i))) {
+            Layer& l = layers_[static_cast<size_t>(k)];
+            if (k == i || k == base || !l.visible || !ids.contains(l.uid)) continue;
+            l.visible = false;
+            hidden.push_back(l.uid);
+        }
+    }
+    return hidden;
 }
 
 void Document::isolateLayer(int i)

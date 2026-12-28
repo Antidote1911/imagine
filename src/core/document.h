@@ -297,6 +297,9 @@ public:
     bool shown(int i) const;           // le calque et tous ses groupes sont visibles
     // Pour le rendu d'une copie du document, sans toucher à la pile d'origine.
     void hideLayersAbove(int i); // garde la visibilité du calque et des groupes qui le contiennent
+    // Affichage › Afficher le calque actif seul : masque les calques de known sauf active, ses groupes et la base de son écrêtage.
+    // Rien n'est montré de plus ; un calque que known n'a pas (celui d'un aperçu) reste. Rend les calques masqués.
+    std::vector<uint64_t> hideBeside(uint64_t active, const Document& known);
     void isolateLayer(int i);    // montre le calque seul, avec son contenu et ses groupes parents
     int groupLayers(int lo, int hi, std::string name); // regroupe les blocs frères [lo, hi] ; renvoie le groupe
     bool ungroup(int group);

@@ -826,6 +826,7 @@
 {"Affichage", "---", "", "---", "View", "---"},
 {"Affichage", "Aperçu du motif", "", "view.patternPreview", "View", "Pattern Preview"},
 {"Affichage", "Aperçu pixel art", "", "view.pixelArtPreview", "View", "Pixel Art Preview"},
+{"Affichage", "Afficher le calque actif seul", "", "view.showActiveLayerOnly", "View", "Show Active Layer Only"},
 {"Modules externes", "Panneau Modules externes", "", "plugins.panel", "Plugins", "Plugins Panel"},
 {"Modules externes", "Parcourir les modules externes…", "", "plugins.browse", "Plugins", "Browse Plugins…"},
 {"Modules externes", "Gérer les modules externes…", "", "plugins.manage", "Plugins", "Manage Plugins…"},

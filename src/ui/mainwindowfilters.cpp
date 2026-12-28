@@ -1107,6 +1107,8 @@ void MainWindow::newFillLayer(img::FillContent::Kind kind, bool ask)
     if (kind == img::FillContent::Kind::Gradient) {
         fill.stops = {{0.0f, rgb(tools_.foreground)}, {1.0f, rgb(tools_.foreground)}};
         fill.opacity = {{0.0f, 1.0f}, {1.0f, 0.0f}};
+        // Lisse, comme l'outil et le panneau Dégradés (PhotoCraft #27124) ; ses arrêts serrés couperaient une couleur au-delà du blanc
+        if (std::ranges::all_of(fill.stops.front().second, [](float v) { return v >= 0 && v <= 1; })) fill.method = img::GradientMethod::Smooth;
     }
     if (kind == img::FillContent::Kind::Pattern) {
         // Le premier motif de la bibliothèque, quel que soit le choix du panneau Motifs (PhotoCraft #25813)

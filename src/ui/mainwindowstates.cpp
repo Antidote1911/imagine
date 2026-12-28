@@ -885,6 +885,10 @@ void MainWindow::updateActions()
             QAction* pixelArt = commands_[QStringLiteral("view.pixelArtPreview")];
             pixelArt->setCheckable(true);
             pixelArt->setChecked(pixelArtPreview_);
+            QAction* lone = commands_[QStringLiteral("view.showActiveLayerOnly")];
+            lone->setCheckable(true);
+            lone->setEnabled(s);
+            lone->setChecked(s && s->activeLayerOnly());
             QAction* flip = commands_[QStringLiteral("view.flipHorizontal")];
             flip->setCheckable(true);
             flip->setEnabled(c);

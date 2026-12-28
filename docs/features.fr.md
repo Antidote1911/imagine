@@ -297,6 +297,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Affichage › Format des pixels propose les préréglages et les formats personnalisés dans le même ordre que la boîte de suppression. Supprimer un format de la liste conserve la correction affichée dans le document.
 - Un format de pixels personnalisé peut être enregistré sans nom.
 - Enregistrer un format des pixels dont le facteur est déjà dans la liste renomme cette entrée. Deux formats peuvent porter le même nom.
+- Affichage › Afficher le calque actif seul : l'image ne montre que le calque actif, ses groupes et la base de son écrêtage, et suit le calque actif. Le document, son historique et le panneau Calques ne changent pas
 - Affichage › Comparer avec l'original : l'image telle qu'elle a été ouverte à gauche d'une ligne à faire glisser, l'image courante à droite. Elle suit les rotations, les recadrages et les changements de taille. La Main et le Zoom restent utilisables ; **Échap**, **Entrée**, un autre outil ou une retouche la quittent. Indisponible avec des plans de travail.
 - Affichage › Aperçu du motif (indisponible avec des plans de travail ; le document répété tout autour, les déplacements bouclent aux bords de la zone de travail, règle de PhotoCraft ; Affichage › Afficher › Limites des carreaux de l'aperçu du motif entoure le document lui-même en bleu) et Aperçu pixel art (pixels nets à tous les zooms)
 - Quand **Extras** est désactivé, le menu **Affichage › Afficher** indique les éléments masqués par un tiret.
