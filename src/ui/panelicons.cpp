@@ -2,6 +2,7 @@
 
 #include "icons.h"
 
+#include <QAbstractItemView>
 #include <QApplication>
 #include <QContextMenuEvent>
 #include <QDropEvent>
@@ -480,6 +481,14 @@ void PanelIcons::close()
     emit openChanged(QString());
 }
 
+// Un nom saisi dans une liste : Échap y abandonne la saisie et laisse le volet ouvert
+static bool namesInPlace(const QWidget* w)
+{
+    const QWidget* view = w->parentWidget() ? w->parentWidget()->parentWidget() : nullptr;
+    const auto* list = qobject_cast<const QAbstractItemView*>(view);
+    return list && list->viewport() == w->parentWidget();
+}
+
 // Volet ouvert : un clic hors du volet et de la colonne, ou Échap, le referme
 bool PanelIcons::eventFilter(QObject* watched, QEvent* event)
 {
@@ -489,7 +498,8 @@ bool PanelIcons::eventFilter(QObject* watched, QEvent* event)
         const bool inside = w == flyout_ || w == this || (flyout_ && flyout_->isAncestorOf(w)) || isAncestorOf(w);
         if (autoCollapse_ && !inside && w->window() == window()) close();
     } else if (event->type() == QEvent::KeyPress && static_cast<QKeyEvent*>(event)->key() == Qt::Key_Escape && flyout()
-               && watched->isWidgetType() && static_cast<QWidget*>(watched)->window() == window()) {
+               && watched->isWidgetType() && static_cast<QWidget*>(watched)->window() == window()
+               && !namesInPlace(static_cast<QWidget*>(watched))) {
         close();
         return true;
     } else if ((event->type() == QEvent::Resize && watched == window()) ||

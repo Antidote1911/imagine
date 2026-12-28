@@ -20,6 +20,8 @@
 #include <QPixmap>
 #include <QPlainTextEdit>
 #include <QSignalBlocker>
+#include <QStyledItemDelegate>
+#include <QTimer>
 #include <QToolButton>
 #include <QVBoxLayout>
 
@@ -32,6 +34,7 @@ constexpr int kApplyZone = 26; // la case de gauche, qui applique la composition
 class CompList : public QListWidget {
 public:
     std::function<void(uint32_t)> applyClicked;
+    std::function<void(uint32_t)> optionsAsked;
 
 protected:
     void mousePressEvent(QMouseEvent* e) override
@@ -46,6 +49,37 @@ protected:
             return;
         }
         QListWidget::mousePressEvent(e);
+    }
+    // Double-clic sur le nom : il se change sur place (PhotoCraft #6496) ; ailleurs sur la ligne, la boîte des options
+    void mouseDoubleClickEvent(QMouseEvent* e) override
+    {
+        const QPoint pos = e->position().toPoint();
+        QListWidgetItem* item = itemAt(pos);
+        const uint32_t id = item ? item->data(kIdRole).toUInt() : 0;
+        if (e->button() != Qt::LeftButton || !id || pos.x() < kApplyZone) return QListWidget::mouseDoubleClickEvent(e);
+        const int end = kApplyZone + fontMetrics().horizontalAdvance(item->text()) + 8;
+        if (pos.x() - visualItemRect(item).left() < end) edit(indexFromItem(item));
+        else if (optionsAsked) optionsAsked(id);
+    }
+};
+
+// Le champ du nom : 64 caractères comme dans la boîte (PhotoCraft #30505) ; un nom vide ne change rien
+class CompNameDelegate : public QStyledItemDelegate {
+public:
+    using QStyledItemDelegate::QStyledItemDelegate;
+    std::function<void(uint32_t, const QString&)> renamed;
+
+    QWidget* createEditor(QWidget* parent, const QStyleOptionViewItem&, const QModelIndex&) const override
+    {
+        auto* field = new QLineEdit(parent);
+        field->setObjectName(QStringLiteral("compRename"));
+        field->setMaxLength(64);
+        return field;
+    }
+    void setModelData(QWidget* editor, QAbstractItemModel*, const QModelIndex& index) const override
+    {
+        const QString name = static_cast<QLineEdit*>(editor)->text().trimmed();
+        if (!name.isEmpty() && name != index.data().toString() && renamed) renamed(index.data(kIdRole).toUInt(), name);
     }
 };
 
@@ -62,9 +96,12 @@ LayerCompsPanel::LayerCompsPanel(QWidget* parent) : QWidget(parent)
     list_->setIconSize(QSize(16, 16));
     layout->addWidget(list_, 1);
     list->applyClicked = [this](uint32_t id) { applyComp(id); };
-    connect(list_, &QListWidget::itemDoubleClicked, this, [this](QListWidgetItem* item) {
-        if (const uint32_t id = item->data(kIdRole).toUInt()) editOptions(id);
-    });
+    list->optionsAsked = [this](uint32_t id) { editOptions(id); };
+    list_->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    auto* names = new CompNameDelegate(list_);
+    list_->setItemDelegate(names);
+    // Après la fermeture du champ : renommer refait la liste
+    names->renamed = [this](uint32_t id, const QString& name) { QTimer::singleShot(0, this, [this, id, name] { rename(id, name); }); };
     connect(list_, &QListWidget::customContextMenuRequested, this, &LayerCompsPanel::showMenu);
     connect(list_, &QListWidget::currentRowChanged, this, [this] {
         if (!refreshing_) refresh();
@@ -133,6 +170,7 @@ void LayerCompsPanel::refresh()
             const auto add = [&](uint32_t id, const QString& name, bool applied, int missing, const QString& comment) {
                 auto* item = new QListWidgetItem(name, list_);
                 item->setData(kIdRole, id);
+                if (id) item->setFlags(item->flags() | Qt::ItemIsEditable);
                 // La marque de la composition appliquée dans la case de gauche ; le triangle d'avertissement
                 static const QIcon blank = [] {
                     QPixmap empty(16, 16);
@@ -294,6 +332,19 @@ void LayerCompsPanel::editOptions(uint32_t id)
             return true;
         },
         tr("Options de composition de calques"));
+}
+
+void LayerCompsPanel::rename(uint32_t id, const QString& name)
+{
+    if (!session_) return;
+    session_->editLayers(
+        [&](img::Document& d) {
+            img::LayerComp* c = d.comps.find(id);
+            if (!c) return false;
+            c->name = name.toStdString();
+            return true;
+        },
+        tr("Renommer la composition de calques"));
 }
 
 void LayerCompsPanel::clearWarning(uint32_t id)

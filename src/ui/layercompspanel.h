@@ -32,6 +32,7 @@ public:
     void deleteSelected();
     void duplicateSelected();
     void editOptions(uint32_t id);  // ouvre « Options de composition de calques »
+    void rename(uint32_t id, const QString& name);
     void clearWarning(uint32_t id); // 0 : tous les avertissements
 
     // La boîte des options (nouvelle composition ou options) ; faux si annulée
