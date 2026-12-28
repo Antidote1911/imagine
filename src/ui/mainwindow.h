@@ -151,7 +151,7 @@ public:
     // Fichier › Automatisation › Traitement par lots… ; rend le nombre de documents traités ; errors reçoit les erreurs
     int runBatch(const BatchSettings& settings, QStringList* errors = nullptr, bool interactive = false, BatchReport* report = nullptr);
     // Objets dynamiques (smartobjects.cpp)
-    void convertToSmartObject();
+    bool convertToSmartObject(); // faux : rien n'a été converti
     // Calque › Convertir en maquette, et la boîte Paramètres de la maquette de son filtre dynamique (smartobjects.cpp)
     void convertToMockup();
     bool mockupSettings(int layer, int index);

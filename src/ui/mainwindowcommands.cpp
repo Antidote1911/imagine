@@ -1435,6 +1435,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
         {QStringLiteral("brush.mixer.autoClean"), {[this] { toggleMixer(tools_.mixer.cleanAfterStroke); }, false}},
         {QStringLiteral("brush.mixer.sampleAllLayers"), {[this] { toggleMixer(tools_.mixerSampleAll); }, false}},
         {QStringLiteral("filter.convertForSmartFilters"), {[this] {
+             bool hush = false; // « Ne plus afficher » n'est retenu qu'une fois la conversion faite (PhotoCraft #30216)
              // L'avertissement de Photoshop, avec « Ne plus afficher »
              if (!QSettings().value(QStringLiteral("smartObjects/skipFilterNotice")).toBool()) {
                  QMessageBox box(QMessageBox::Information, tr("Imagine"),
@@ -1443,9 +1444,9 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
                  auto* skip = new QCheckBox(tr("Ne plus afficher"));
                  box.setCheckBox(skip);
                  if (box.exec() != QMessageBox::Ok) return;
-                 if (skip->isChecked()) QSettings().setValue(QStringLiteral("smartObjects/skipFilterNotice"), true);
+                 hush = skip->isChecked();
              }
-             convertToSmartObject();
+             if (convertToSmartObject() && hush) QSettings().setValue(QStringLiteral("smartObjects/skipFilterNotice"), true);
          }}},
         {QStringLiteral("layer.smartObjects.newSmartObjectViaCopy"), {[this] { newSmartObjectViaCopy(); }}},
         // Calque › Options de contenu de calque… : la boîte du calque de réglage ou de remplissage actif

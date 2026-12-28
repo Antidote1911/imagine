@@ -963,13 +963,14 @@ QString mainwindow::adjustmentLayerRefusal(const img::PixelFormat& f, img::Adjus
     case K::Light:
     case K::BrightnessContrast:
     case K::Levels:
-    case K::Curves: refused = in({Bitmap, Indexed}); break;                                      // #25580
+    case K::Curves: refused = in({Bitmap, Indexed, Multichannel}); break;                        // #25580, #28272
+    case K::HueSaturation: refused = (f.mode == Grayscale && !gray32) || in({Indexed, Bitmap, Multichannel}); break; // #25661
     case K::PhotoFilter:
     case K::ColorBalance: refused = in({Grayscale, Indexed, Bitmap, Multichannel}); break;       // #25598
     case K::Vibrance: refused = rgb32 || in({Grayscale, Cmyk, Lab, Indexed, Bitmap, Multichannel}); break; // #26728
-    case K::ChannelMixer: refused = in({Grayscale, Lab}); break;                                 // #25590
+    case K::ChannelMixer: refused = in({Grayscale, Lab, Indexed, Bitmap, Multichannel}); break;  // #25590, #28272
     case K::BlackWhite: refused = in({Cmyk, Grayscale, Lab, Indexed, Bitmap, Multichannel}); break; // #25553
-    case K::Exposure: refused = in({Cmyk, Lab, Bitmap, Indexed}); break;                         // #25639
+    case K::Exposure: refused = in({Cmyk, Lab, Bitmap, Indexed, Multichannel}); break;           // #25639, #28272
     case K::Threshold:                                                                           // #26656
     case K::Invert: refused = rgb32 || gray32 || in({Bitmap, Indexed, Multichannel}); break;
     case K::ClarityDehaze:

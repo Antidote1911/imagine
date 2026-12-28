@@ -163,13 +163,14 @@ std::shared_ptr<const img::Document> MainWindow::readContents(const QString& pat
     return std::make_shared<const img::Document>(std::move(doc));
 }
 
-void MainWindow::convertToSmartObject()
+bool MainWindow::convertToSmartObject()
 {
     Session* s = idleSession();
-    if (!s || !s->doc().activeLayer()) return;
+    if (!s || !s->doc().activeLayer()) return false;
     const std::string background = tr("Calque 0").toStdString();
-    if (!s->editLayers([&](img::Document& d) { return img::convertToSmartObject(d, background, true); }, tr("Convertir en objet dynamique")))
-        QMessageBox::information(this, tr("Imagine"), tr("Impossible de convertir en objet dynamique : le calque est vide."));
+    const bool done = s->editLayers([&](img::Document& d) { return img::convertToSmartObject(d, background, true); }, tr("Convertir en objet dynamique"));
+    if (!done) QMessageBox::information(this, tr("Imagine"), tr("Impossible de convertir en objet dynamique : le calque est vide."));
+    return done;
 }
 
 void MainWindow::convertToMockup()
