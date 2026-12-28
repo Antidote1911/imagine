@@ -1223,6 +1223,7 @@ void MainWindow::duplicateImage()
     form->addRow(tr("Dupliquer :"), new QLabel(s->title()));
     auto* name = new QLineEdit(tr("%1 copie").arg(source));
     name->setObjectName(QStringLiteral("duplicateName"));
+    name->selectAll();
     form->addRow(tr("En :"), name);
     auto* merged = new QCheckBox(tr("Dupliquer les calques fusionnés uniquement"));
     merged->setObjectName(QStringLiteral("duplicateMerged"));
@@ -1232,13 +1233,22 @@ void MainWindow::duplicateImage()
     form->addRow(buttons);
     connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
-    if (dlg.exec() != QDialog::Accepted) return;
+    // Alt en choisissant la commande : une copie aussitôt, avec les réglages proposés (PhotoCraft #14588)
+    const bool atOnce = QApplication::keyboardModifiers() == Qt::AltModifier && !actionsPanel_->playing();
+    if (!atOnce && dlg.exec() != QDialog::Accepted) return;
     img::Document copy = s->doc();
     copy.clearSelection(); // la sélection ne suit pas, comme dans Photoshop
-    if (merged->isChecked() && merged->isEnabled()) copy.flatten(tr("Arrière-plan").toStdString());
+    if (merged->isChecked() && merged->isEnabled()) {
+        // Sans arrière-plan, l'image fusionnée garde sa transparence ; les compositions et les variables n'ont plus leurs calques
+        const bool solid = copy.layer(0).background;
+        copy.flatten((solid ? tr("Arrière-plan") : tr("Calque 1")).toStdString(), !solid);
+        copy.comps = {};
+        copy.variables = {};
+    }
     auto* session = new Session(std::move(copy), tr("Dupliquer l'image"));
     session->setUnsaved(true); // jamais enregistré : le fermer demande de l'enregistrer (PhotoCraft #29212)
-    session->setUntitledName(name->text().trimmed().isEmpty() ? tr("%1 copie").arg(source) : name->text().trimmed());
+    // Un nom vidé : celui d'un nouveau document (PhotoCraft)
+    session->setUntitledName(name->text().trimmed().isEmpty() ? tr("Sans titre %1").arg(++untitledCounter_) : name->text().trimmed());
     addCanvas(session);
 }
 
