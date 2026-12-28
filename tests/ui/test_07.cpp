@@ -8299,6 +8299,8 @@ private slots:
             QVERIFY(b->isVisible());
             if (!a->isVisible()) w.documentArea()->tabs()->setCurrentIndex(w.documentArea()->indexOf(a));
             QTRY_VERIFY(a->isVisible() && b->isVisible() && a->width() > 60 && b->width() > 60);
+            // Disposition garde le centre des vues 250 ms ; ensuite, le pied qui passe au document actif ne déplace plus l'image
+            QTest::qWait(400);
             w.setTool(Tool::Brush);
             const auto drag = [](CanvasWidget* on, QPoint by, Qt::KeyboardModifiers mods) {
                 const QPoint from = on->rect().center();
