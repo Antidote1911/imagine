@@ -23399,6 +23399,32 @@ static void testPerspectiveCrop()
             CHECK(cropped(true, SampleType::U8, skewed, 64, 64, method) == cropped(true, SampleType::U8, skewed, 64, 64, R::Bicubic));
         }
     }
+    // Formes, remplissages et textes : modifiables après un cadre rectangulaire, des pixels sinon (PhotoCraft #11800)
+    {
+        const auto made = [] {
+            Document doc(100, 100);
+            FillContent red;
+            red.color = {1, 0, 0};
+            for (const char* name : {"Forme", "Remplissage", "Texte"}) doc.addLayer(name);
+            doc.layer(0).fill = doc.layer(1).fill = std::make_shared<const FillContent>(red);
+            doc.layer(0).shape = true;
+            doc.layer(0).vmask = VectorMask{rectShape(30, 30, 40, 40)};
+            doc.layer(2).pixels.fillRect({40, 40, 10, 10}, {0, 0, 255, 255});
+            doc.layer(2).text = std::make_shared<const TextContent>();
+            return doc;
+        };
+        Document kept = made();
+        CHECK(perspectiveCrop(kept, {{{20, 20}, {80, 20}, {80, 80}, {20, 80}}}, 60, 60));
+        CHECK(kept.layer(0).shape && kept.layer(0).fill && kept.layer(1).fill && kept.layer(2).text);
+        Document turned = made();
+        CHECK(perspectiveCrop(turned, {{{50, 10}, {90, 50}, {50, 90}, {10, 50}}}, 56, 56) && turned.layer(0).shape && turned.layer(1).fill && turned.layer(2).text);
+        Document flat = made();
+        CHECK(perspectiveCrop(flat, {{{30, 20}, {70, 20}, {90, 80}, {10, 80}}}, 80, 60));
+        for (int i = 0; i < 3; ++i) CHECK(!flat.layer(i).shape && !flat.layer(i).fill && !flat.layer(i).text && !flat.layer(i).pixels.empty());
+        CHECK(!flat.layer(0).vmask);
+        const auto px = [&flat](int i, int x, int y) { return flat.layer(i).pixels.pixel(x - flat.layer(i).x, y - flat.layer(i).y); };
+        CHECK(px(0, 40, 30) == (Rgba8{255, 0, 0, 255}) && px(0, 2, 58).a == 0 && px(1, 2, 58) == (Rgba8{255, 0, 0, 255}));
+    }
     // Quadrilatère croisé : refusé, rien ne change
     Document d(50, 50);
     CHECK(!perspectiveCrop(d, {{{0, 0}, {40, 40}, {40, 0}, {0, 40}}}, 10, 10) && d.width() == 50);

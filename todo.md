@@ -2262,7 +2262,7 @@ est terminée. Les écarts qui restent sont en section 7.
       demandé incorporé (#14261), couleur d'une étape Remplir (#17471), rayon du Flou par moyenne en ligne de commande (#27242), nom d'étape
       (#17305). Série 408, essais de `test_405_fichiers.cpp`.
 - [x] Correction de l'objectif par lots : 16 bits gardés (#13990).
-- [ ] Nuance dans un document Monochrome (#17478) : à comparer.
+- [x] Couleur de remplissage dans un document Monochrome (#17478), essai de `core_test`.
 - [x] Noms d'historique des outils de forme, du texte vertical et de la déformation ouverte par la barre (PhotoCraft #13244, #13354, #13223, #13300, #13461, #12058, #17579)
 - [x] Ctrl + clic droit : calques sous le pointeur avec tous les outils ; Ctrl sans cadre de perspective ; Ctrl + Alt des outils d'analyse (PhotoCraft #307, #20622, #17509, #18083, #13457)
 - [x] Touches de zoom et d'épreuve pendant une boîte, molette de Sélectionner et masquer (PhotoCraft #14022, #21311)
@@ -2375,7 +2375,8 @@ est terminée. Les écarts qui restent sont en section 7.
       repères ordinaires (#18988) : choix gardé, Imagine a les deux préférences.
 - [ ] Objets, à vérifier : #13595, #13063, #11729, #8653, #9396, #18533, #10888, #11011, #11247, #11252, #11392, #9731, #9798,
       #16776, #12590.
-- [ ] Un recadrage de perspective non rectangulaire garde la forme vectorielle ; PhotoCraft la pixellise (#11800).
+- [x] Un recadrage de perspective non rectangulaire pixellise formes, remplissages et textes (#11800), essais de `core_test`. Un
+      cadre rectangulaire, même tourné, les garde ; un objet dynamique reste modifiable dans tous les cas.
 - [x] Vérification mémoire de la série 410 : 2267 essais sur 2270 réussis, aucune erreur d'AddressSanitizer. Deux des trois échecs
       venaient de la charge (ils passent seuls).
 - [x] `paintSmallRules` et `brushResultPreviewModes` échouaient parfois en version de vérification mémoire, plus lente : le Crayon y

@@ -126,6 +126,14 @@ std::pair<double, double> quadFreeSize(const Quad& q, std::array<double, 2> cent
     return {edgeW, edgeH};
 }
 
+// Un rectangle, tourné ou non : son redressement est affine, les formes, les remplissages et les textes le suivent tels quels
+static bool isRectangle(const Quad& q)
+{
+    const double ux = q[1][0] - q[0][0], uy = q[1][1] - q[0][1], vx = q[3][0] - q[0][0], vy = q[3][1] - q[0][1];
+    const double scale = std::max(std::hypot(ux, uy) * std::hypot(vx, vy), 1e-9);
+    return std::abs(q[0][0] + q[2][0] - q[1][0] - q[3][0]) < 1e-6 && std::abs(q[0][1] + q[2][1] - q[1][1] - q[3][1]) < 1e-6 && std::abs((ux * vx + uy * vy) / scale) < 1e-9;
+}
+
 bool perspectiveCrop(Document& doc, const Quad& q, int width, int height, std::optional<Resample> method)
 {
     if (!convexQuadAnyWinding(q) || width < 1 || height < 1) return false;
@@ -158,11 +166,20 @@ bool perspectiveCrop(Document& doc, const Quad& q, int width, int height, std::o
         if (b.intersected(canvas) == b) o.canvas = canvas; // rien ne dépasse : le bord de la zone de travail se répète
         return projectPixels(l, *forward, withoutVariants(asked), o);
     };
+    const bool straight = isRectangle(q);
     std::vector<Layer> layers = doc.layers();
     for (Layer& l : layers) {
         if (l.group) {
             l.x = l.y = 0;
             continue;
+        }
+        // Hors d'un rectangle, une forme, un remplissage ou un texte devient des pixels : rien de modifiable ne suit la perspective
+        // (PhotoCraft #11800)
+        if (!straight && (l.fill || l.shape || l.text)) {
+            l.text.reset();
+            const bool shape = l.shape;
+            rasterizeFill(l, canvas);
+            if (shape) rasterizeShapeStroke(l, canvas);
         }
         std::optional<LayerMask> mask = std::move(l.mask);
         l.fillRendering.reset();
