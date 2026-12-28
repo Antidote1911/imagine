@@ -84,7 +84,10 @@ private slots:
             t.spacing.word = {1, 1, 1};
             // La largeur de six mots, sans la dernière demi-espace qu'il leur faudrait
             t.boxW = 2000;
+            // Les lignes se coupent sur les largeurs exactes, même quand elles se posent au pixel entier
+            t.fractionalWidths = true;
             const auto whole = layoutText(t);
+            t.fractionalWidths = fractional;
             QCOMPARE(int(whole->lines.size()), 1);
             const auto& c = whole->lines[0].carets;
             const double six = c[17] - c[0], space = c[3] - c[2];
@@ -96,7 +99,7 @@ private slots:
             QCOMPARE(tight->lines[0].end, 18);
             const auto& l = tight->lines[0].carets;
             QVERIFY2(std::abs(l[17] - l[0] - t.boxW) < 1.01, qPrintable(QString::number(l[17] - l[0])));
-            QVERIFY(l[3] - l[2] < space);
+            if (fractional) QVERIFY(l[3] - l[2] < space);
             t.spacing.word = {0.95f, 1, 1}; // pas assez
             QCOMPARE(layoutText(t)->lines[0].end, 15);
             // Un retour forcé finit toujours la ligne

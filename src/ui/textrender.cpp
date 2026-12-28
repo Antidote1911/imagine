@@ -1676,6 +1676,7 @@ static std::unique_ptr<TextLayoutInfo> layoutLines(const img::TextContent& t, co
                 const bool fitted = squeezed || (fills && !own && widest.letter > 0 && para.mid(line.textStart(), line.textLength()).trimmed().contains(QLatin1Char(' ')));
                 const bool stretched = fills && !own && !fitted;
                 double width = stretched ? room - hyphenWidth : line.naturalTextWidth();
+                if (stretched && fitRoom > room) setWidth(room - hyphenWidth); // coupée plus large, rien de plus n'y tient
                 if (justified && !stretched) setWidth(squeezed ? width + 0.05 : std::min(room - hyphenWidth, width + 0.05));
                 if (cut) { // Qt garde de la place au dépassement de la dernière lettre : le trait d'union la suit de près
                     const auto extent = [&] { return rtl ? advanceOf(cellsOf(line, para, rtl), 0, line.textLength()) : line.cursorToX(line.textStart() + line.textLength()) - line.cursorToX(line.textStart()); };

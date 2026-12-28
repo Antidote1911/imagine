@@ -588,11 +588,19 @@ std::vector<float> strokeInsideDistance(const Map& s, const std::vector<float>& 
 
 bool strokeOutsideExact(float outW) { return outW >= 20.f; }
 
-// Les angles francs gardent le chanfrein 5 × 5 même pour les contours larges (mires de 1 à 70 px) ; autour d'un bord lissé, un
-// contour large prend la distance exacte, l'octogone du chanfrein s'y verrait
+// Les angles francs gardent le chanfrein 5 × 5 même pour les contours larges (mires de 1 à 70 px) ; là où le pixel de bord le
+// plus proche est lissé, un contour large prend la distance exacte, l'octogone du chanfrein s'y verrait. Le choix se fait point par
+// point : un calcul par morceaux (updateEffectMaps) ne voit que son voisinage
 std::vector<float> strokeOutsideDistance(const Map& s, const std::vector<float>& coverage, float width)
 {
-    return distOutside(s, strokeOutsideExact(width) && !coverage.empty() ? Metric::Euclidean : Metric::Chamfer);
+    std::vector<float> d = distOutside(s, Metric::Chamfer);
+    if (!strokeOutsideExact(width) || coverage.empty()) return d;
+    const auto [exact, near] = edtNearest([&](size_t i) { return inside(s.v[i]); }, s.w, s.h, s.ox, s.oy);
+    eachRow(s.w, s.h, [&, &exact = exact, &near = near](size_t from, size_t to) {
+        for (size_t i = from; i < to; ++i)
+            if (!inside(s.v[i]) && coverage[near[i]] < 1 - kInsideEps) d[i] = exact[i] - 0.5f + (1 - std::min(s.v[near[i]], 1.f));
+    });
+    return d;
 }
 
 // Grossit la forme de r pixels (au chanfrein), en gardant son bord adouci
