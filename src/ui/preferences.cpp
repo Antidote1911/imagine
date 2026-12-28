@@ -889,19 +889,20 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
 
     stack->addWidget(notYet()); // Intégrations IA
 
-    // Interface
-    auto* look = new QFormLayout;
+    // Interface : Apparence, Présentation puis Options (PhotoCraft #15554)
+    auto *look = new QFormLayout, *presentation = new QFormLayout;
+    auto* interfaceOptions = new QVBoxLayout;
     look->addRow(QCoreApplication::translate("Preferences", "Thème de couleur :"), greyedCombo({QCoreApplication::translate("Preferences", "Sombre")}));
     // Langue de l'interface, chacune dans sa propre langue, comme dans Photoshop
     auto* language = new QComboBox;
     language->setObjectName(QStringLiteral("prefsLanguage"));
     for (const i18n::Language& l : i18n::languages()) language->addItem(l.name, l.code);
     language->setCurrentIndex(std::max(0, language->findData(prefs.language)));
-    look->addRow(QCoreApplication::translate("Preferences", "Langue de l'interface :"), language);
-    look->addRow(QCoreApplication::translate("Preferences", "Taille du texte de l'interface :"), greyedCombo({QCoreApplication::translate("Preferences", "Petite")}));
+    presentation->addRow(QCoreApplication::translate("Preferences", "Langue de l'interface :"), language);
+    presentation->addRow(QCoreApplication::translate("Preferences", "Taille du texte de l'interface :"), greyedCombo({QCoreApplication::translate("Preferences", "Petite")}));
     auto* languageNote = new QLabel(QCoreApplication::translate("Preferences", "Les changements prendront effet au prochain lancement d'Imagine."));
     languageNote->setWordWrap(true);
-    look->addRow(QString(), languageNote);
+    presentation->addRow(QString(), languageNote);
     // Zone de travail : Couleur et Bordure de chaque mode d'écran, et des documents à plans de travail (PhotoCraft #25948) ;
     // choisir une couleur passe à « Personnalisée » (#25946)
     auto* canvasGrid = new QGridLayout;
@@ -947,16 +948,16 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     auto* homeRecent = check(QCoreApplication::translate("Preferences", "Afficher les fichiers récents sur l'écran d'accueil"), prefs.showHomeRecentFiles);
     homeRecent->setObjectName(QStringLiteral("prefsShowHomeRecentFiles"));
     homeRecent->setToolTip(QCoreApplication::translate("Preferences", "Montre les fichiers ouverts récemment sur l'écran d'accueil ; Fichier › Ouvrir les fichiers récents les garde dans tous les cas."));
-    look->addRow(homeRecent);
+    interfaceOptions->addWidget(homeRecent);
     auto* simplified = check(QCoreApplication::translate("Preferences", "Afficher les menus contextuels et déroulants simplifiés"), prefs.simplifiedLayerMenus);
     simplified->setObjectName(QStringLiteral("prefsSimplifiedLayerMenus"));
     simplified->setToolTip(QCoreApplication::translate("Preferences", "Raccourcit les menus du panneau Calques pour un calque de pixels ; décochée, ils montrent toutes les commandes."));
-    look->addRow(simplified);
+    interfaceOptions->addWidget(simplified);
     auto* menuColors = check(QCoreApplication::translate("Preferences", "Afficher les couleurs des menus"), prefs.showMenuColors);
     menuColors->setObjectName(QStringLiteral("prefsShowMenuColors"));
     menuColors->setToolTip(QCoreApplication::translate("Preferences", "Montre les couleurs données aux commandes par Édition › Menus."));
-    look->addRow(menuColors);
-    stack->addWidget(page({group(QCoreApplication::translate("Preferences", "Apparence"), look)}));
+    interfaceOptions->addWidget(menuColors);
+    stack->addWidget(page({group(QCoreApplication::translate("Preferences", "Apparence"), look), group(QCoreApplication::translate("Preferences", "Présentation"), presentation), group(QCoreApplication::translate("Preferences", "Options"), interfaceOptions)}));
 
     // Espace de travail : les options de Photoshop, dans l'ordre de PhotoCraft
     auto* autoCollapse = check(QCoreApplication::translate("Preferences", "Réduire automatiquement les panneaux d'icônes"), prefs.autoCollapseIconPanels);
