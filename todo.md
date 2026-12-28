@@ -2336,6 +2336,10 @@ est terminée. Les écarts qui restent sont en section 7.
       importée d'une image (#3279), touches des formes modifiables (#626), refus de la Gomme d'arrière-plan (#18096, #18094) et du Dégradé
       sur un masque (#18637), échelle du remplissage en dégradé dès 1 % (#6797), outils prédéfinis en colonnes (#19844).
 - [ ] PhotoCraft #31380 : Appliquer le masque vectoriel n'est qu'une commande de script, sans entrée de menu ; pas portée.
+- [x] Convertir en profil demande s'il faut pixelliser les objets dynamiques (PhotoCraft #14265), à la place de la case de la
+      série 373 ; une action garde `rasterizePlaced` et ne demande rien. Essai `convertProfileFlattensSmartObjects`.
+- [x] Supprimer une composition de calques demande confirmation, avec « Ne plus afficher » (PhotoCraft #30484). La lecture du
+      montage n'est pas arrêtée puis reprise autour de la question.
 - [x] Pointeur de la Sélection de tranche, flèche et couteau (#26587), boîte Diffusion rouverte où on l'a laissée (#29478). Déjà
       conforme : #19398 (tous les calques collés sont sélectionnés). Série 401, essai `sliceSelectPointerAndDiffusePlace`.
 - [x] Menu du panneau Calques réduit au sous-menu Groupe d'onglets pendant un recadrage (#17661) ; barre des tâches sous la boîte de

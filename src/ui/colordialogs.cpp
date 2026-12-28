@@ -1111,22 +1111,16 @@ bool runConvertProfile(QWidget* parent, Session* s)
     dither->setEnabled(eight);
     auto* flatten = check(Couleur::tr("Aplatir l'image pour conserver l'aspect"), "flatten", false);
     flatten->setEnabled(layered(start));
-    // Aplatir l'image l'emporte (PhotoCraft)
-    auto* placed = check(Couleur::tr("Aplatir les objets dynamiques"), "rasterizePlaced", false);
-    const bool smart = std::ranges::any_of(start.layers(), [](const img::Layer& l) { return bool(l.smart); });
-    placed->setEnabled(smart);
-    QObject::connect(flatten, &QCheckBox::toggled, placed, [placed, smart](bool on) { placed->setEnabled(smart && !on); });
     d.form->addRow(Couleur::tr("Espace source :"), new QLabel(QString::fromStdString(img::documentProfile(start.color)->description())));
     d.form->addRow(Couleur::tr("Espace de destination :"), profile);
     d.form->addRow(Couleur::tr("Mode :"), intent);
     d.form->addRow(QString(), bpc);
     d.form->addRow(QString(), dither);
     d.form->addRow(QString(), flatten);
-    d.form->addRow(QString(), placed);
     for (QComboBox* b : {profile, intent}) watch(d, b, &QComboBox::currentIndexChanged);
-    for (QCheckBox* b : {bpc, dither, flatten, placed}) watch(d, b, &QCheckBox::toggled);
-    const auto convert = [&](bool flat, bool discard) -> Session::WholeWork {
-        return [p = img::resolveProfile(specOf(profile)), name = backgroundName().toStdString(), flat, discard, freeze = placed->isChecked(),
+    for (QCheckBox* b : {bpc, dither, flatten}) watch(d, b, &QCheckBox::toggled);
+    const auto convert = [&](bool flat, bool discard, bool freeze) -> Session::WholeWork {
+        return [p = img::resolveProfile(specOf(profile)), name = backgroundName().toStdString(), flat, discard, freeze,
                 o = img::ConvertOptions{intentOf(intent), bpc->isChecked(), dither->isChecked()}](img::Document& doc) {
             if (!p) return false;
             if (flat) img::flattenNative(doc, name);
@@ -1142,7 +1136,7 @@ bool runConvertProfile(QWidget* parent, Session* s)
             return img::convertToProfile(doc, p, o);
         };
     };
-    const auto preview = [&] { return convert(flatten->isChecked(), false); };
+    const auto preview = [&] { return convert(flatten->isChecked(), false, false); };
     const auto apply = [&]() -> Session::WholeWork {
         const img::Document& doc = start;
         bool flat = flatten->isChecked(), discard = false;
@@ -1164,7 +1158,26 @@ bool runConvertProfile(QWidget* parent, Session* s)
             else if (answer == QMessageBox::Ok) discard = true;
             else return {};
         }
-        return convert(flat, discard);
+        // Sans aplatir, un objet dynamique visible au premier niveau fait demander s'il faut le pixelliser (PhotoCraft #14265)
+        bool freeze = false, smart = false;
+        for (int i = 0; i < doc.layerCount(); ++i) smart = smart || (doc.layer(i).smart && doc.layer(i).visible && doc.parentOf(i) < 0);
+        if (p && !flat && smart) {
+            QMessageBox box(QMessageBox::Warning, Couleur::tr("Convertir en profil"),
+                            p->space() != img::spaceOf(doc.color.format.mode)
+                                ? Couleur::tr("Le passage à un autre mode de couleur peut changer l'aspect des objets dynamiques. Les pixelliser d'abord ?")
+                                : Couleur::tr("La conversion vers un autre profil peut changer l'aspect des objets dynamiques. Les pixelliser d'abord ?"),
+                            QMessageBox::Cancel, parent);
+            box.setObjectName(QStringLiteral("convertSmartPrompt"));
+            QPushButton* yes = box.addButton(Couleur::tr("Pixelliser"), QMessageBox::AcceptRole);
+            QPushButton* no = box.addButton(Couleur::tr("Ne pas pixelliser"), QMessageBox::DestructiveRole);
+            yes->setObjectName(QStringLiteral("rasterize"));
+            no->setObjectName(QStringLiteral("dontRasterize"));
+            box.setDefaultButton(yes);
+            box.exec();
+            if (box.clickedButton() != yes && box.clickedButton() != no) return {};
+            freeze = box.clickedButton() == yes;
+        }
+        return convert(flat, discard, freeze);
     };
     return d.run(Couleur::tr("Convertir en profil"), preview, {}, apply);
 }

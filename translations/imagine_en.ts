@@ -6470,8 +6470,20 @@ D: default colors — X: swap</translation>
         <translation>Embedded Profile Mismatch</translation>
     </message>
     <message>
-        <source>Aplatir les objets dynamiques</source>
-        <translation>Flatten Smart Objects</translation>
+        <source>Le passage à un autre mode de couleur peut changer l&apos;aspect des objets dynamiques. Les pixelliser d&apos;abord ?</source>
+        <translation>Converting to another color mode can change how smart objects look. Rasterize the smart objects first?</translation>
+    </message>
+    <message>
+        <source>La conversion vers un autre profil peut changer l&apos;aspect des objets dynamiques. Les pixelliser d&apos;abord ?</source>
+        <translation>Converting to another profile can change how smart objects look. Rasterize the smart objects first?</translation>
+    </message>
+    <message>
+        <source>Pixelliser</source>
+        <translation>Rasterize</translation>
+    </message>
+    <message>
+        <source>Ne pas pixelliser</source>
+        <translation>Don&apos;t Rasterize</translation>
     </message>
     <message>
         <source>Non-concordance des profils au collage</source>
@@ -9963,6 +9975,22 @@ or drop a file in the window.</translation>
     <message>
         <source>Options de composition de calques…</source>
         <translation>Layer Comp Options…</translation>
+    </message>
+    <message>
+        <source>Supprimer la composition « %1 » ?</source>
+        <translation>Delete the comp “%1”?</translation>
+    </message>
+    <message>
+        <source>Oui</source>
+        <translation>Yes</translation>
+    </message>
+    <message>
+        <source>Non</source>
+        <translation>No</translation>
+    </message>
+    <message>
+        <source>Ne plus afficher</source>
+        <translation>Don&apos;t show again</translation>
     </message>
 </context>
 <context>

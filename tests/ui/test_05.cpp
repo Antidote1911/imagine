@@ -7671,7 +7671,7 @@ private slots:
         QSettings().remove(QStringLiteral("color"));
     }
 
-    // Convertir en profil › « Aplatir les objets dynamiques » : pixels affichés, une seule étape (série 373) ; l'action aussi
+    // Convertir en profil demande s'il faut pixelliser les objets dynamiques (PhotoCraft #14265) : une seule étape ; l'action, elle, ne demande rien
     void convertProfileFlattensSmartObjects()
     {
         MainWindow w;
@@ -7679,29 +7679,49 @@ private slots:
         Session* s = c->session();
         s->doc().layer(0).pixels.fillRect({0, 0, 40, 30}, {200, 60, 40, 255});
         s->commit(QStringLiteral("x"));
-        const auto open = [&](bool freeze, bool enabled) {
-            QTimer::singleShot(60, &w, [=] {
+        int asked = 0;
+        // answer : le bouton de la question ; vide, Échap
+        const auto open = [&](const QString& answer, bool flat = false) {
+            asked = 0;
+            QTimer::singleShot(60, &w, [&, answer, flat] {
                 auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
                 QVERIFY(dlg);
-                auto* box = dlg->findChild<QCheckBox*>(QStringLiteral("rasterizePlaced"));
-                QCOMPARE(box->isEnabled(), enabled);
-                box->setChecked(freeze);
+                QVERIFY(!dlg->findChild<QCheckBox*>(QStringLiteral("rasterizePlaced")));
+                dlg->findChild<QCheckBox*>(QStringLiteral("flatten"))->setChecked(flat);
                 auto* p = dlg->findChild<QComboBox*>(QStringLiteral("profile"));
                 p->setCurrentIndex(p->findData(QStringLiteral("display-p3")));
+                QTimer::singleShot(60, &w, [&, answer] {
+                    auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                    if (!box) return;
+                    QCOMPARE(box->objectName(), QStringLiteral("convertSmartPrompt"));
+                    QVERIFY(box->text().contains(QStringLiteral("autre profil")));
+                    ++asked;
+                    if (answer.isEmpty()) box->reject();
+                    else box->findChild<QPushButton*>(answer)->click();
+                });
                 dlg->accept();
             });
             w.command(QStringLiteral("edit.convertToProfile"))->trigger();
         };
-        open(false, false); // aucun objet dynamique : case grisée
+        open({}); // aucun objet dynamique : pas de question
+        QTest::qWait(100);
+        QCOMPARE(asked, 0);
+        QVERIFY(s->doc().color.profile && s->doc().color.profile->description() == "Display P3");
         s->undo();
         w.command(QStringLiteral("layer.smartObjects.convertToSmartObject"))->trigger();
         QVERIFY(s->doc().layer(0).smart);
         const img::Rgba8 before = s->doc().layer(0).pixels.pixel(5, 5);
-        open(false, true);
+        const int steps = s->history().index();
+        open({}); // Annuler : rien ne se fait
+        QCOMPARE(asked, 1);
+        QCOMPARE(s->history().index(), steps);
+        open(QStringLiteral("dontRasterize"));
+        QCOMPARE(asked, 1);
         QVERIFY(s->doc().layer(0).smart && s->doc().color.profile->description() == "Display P3");
         const img::Rgba8 converted = s->doc().layer(0).pixels.pixel(5, 5);
         s->undo();
-        open(true, true);
+        open(QStringLiteral("rasterize"));
+        QCOMPARE(asked, 1);
         QVERIFY(!s->doc().layer(0).smart && s->doc().color.profile->description() == "Display P3");
         QCOMPARE(s->doc().layer(0).pixels.pixel(5, 5), converted);
         s->undo(); // une étape

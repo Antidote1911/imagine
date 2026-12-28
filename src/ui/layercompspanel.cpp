@@ -16,8 +16,12 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMenu>
+#include <QMessageBox>
 #include <QMouseEvent>
 #include <QPixmap>
+#include <QSettings>
+#include <QPushButton>
+#include <QPointer>
 #include <QPlainTextEdit>
 #include <QSignalBlocker>
 #include <QStyledItemDelegate>
@@ -295,6 +299,24 @@ void LayerCompsPanel::deleteSelected()
 {
     const uint32_t id = selectedComp();
     if (!session_ || !id) return;
+    // La question se passe avec « Ne plus afficher », qui ne compte qu'avec Oui (PhotoCraft #30484)
+    const QString key = QStringLiteral("dialogs/deleteLayerCompSkip");
+    if (!QSettings().value(key).toBool()) {
+        const auto& comps = session_->doc().comps.list;
+        const auto comp = std::ranges::find(comps, id, &img::LayerComp::id);
+        if (comp == comps.end()) return;
+        QMessageBox box(QMessageBox::Information, QStringLiteral("Imagine"), tr("Supprimer la composition « %1 » ?").arg(QString::fromStdString(comp->name)), QMessageBox::Yes | QMessageBox::No, this);
+        box.setTextFormat(Qt::PlainText);
+        box.setObjectName(QStringLiteral("deleteCompPrompt"));
+        box.button(QMessageBox::Yes)->setText(tr("Oui"));
+        box.button(QMessageBox::No)->setText(tr("Non"));
+        box.setDefaultButton(QMessageBox::Yes);
+        auto* skip = new QCheckBox(tr("Ne plus afficher"));
+        box.setCheckBox(skip);
+        const QPointer<Session> asked = session_;
+        if (box.exec() != QMessageBox::Yes || !asked || session_ != asked) return;
+        if (skip->isChecked()) QSettings().setValue(key, true);
+    }
     session_->editLayers([id](img::Document& d) { return img::deleteLayerComp(d, id); }, tr("Supprimer la composition de calques"));
 }
 

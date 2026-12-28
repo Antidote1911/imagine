@@ -665,8 +665,26 @@ private slots:
         QCOMPARE(d.layer(red).visible, shown);
         // Supprimer
         list->setCurrentRow(2);
-        panel->findChild<QToolButton*>(QStringLiteral("compDelete"))->click();
+        // La question : Non garde la composition, et « Ne plus afficher » ne compte qu'avec Oui (PhotoCraft #30484)
+        QSettings().remove(QStringLiteral("dialogs/deleteLayerCompSkip"));
+        const auto remove = [&](bool yes) {
+            QTimer::singleShot(0, &w, [yes] {
+                auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                QVERIFY(box);
+                QCOMPARE(box->objectName(), QStringLiteral("deleteCompPrompt"));
+                box->checkBox()->setChecked(true);
+                box->button(yes ? QMessageBox::Yes : QMessageBox::No)->click();
+            });
+            panel->findChild<QToolButton*>(QStringLiteral("compDelete"))->click();
+        };
+        const size_t comps = d.comps.list.size();
+        remove(false);
+        QCOMPARE(d.comps.list.size(), comps);
+        QVERIFY(!QSettings().value(QStringLiteral("dialogs/deleteLayerCompSkip")).toBool());
+        remove(true);
         QCOMPARE(d.comps.list.size(), size_t(1));
+        QVERIFY(QSettings().value(QStringLiteral("dialogs/deleteLayerCompSkip")).toBool());
+        QSettings().remove(QStringLiteral("dialogs/deleteLayerCompSkip"));
     }
 
     void artboardExport()
