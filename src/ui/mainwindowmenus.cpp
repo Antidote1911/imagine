@@ -1348,7 +1348,7 @@ std::vector<SearchEntry> MainWindow::searchEntries()
     const bool styleable = stylesPanel_->styleable();
     for (const auto& group : StyleLibrary::instance().groups())
         for (const auto& s : group.items)
-            preset(s.name, {tr("Styles"), QString::fromStdString(group.name)}, [s] { return styleIcon(s, 32); }, [this, s] { emit stylesPanel_->chosen(s, false); }, styleable);
+            preset(s.name, group.name.empty() ? QStringList{tr("Styles")} : QStringList{tr("Styles"), QString::fromStdString(group.name)}, [s] { return styleIcon(s, 32); }, [this, s] { emit stylesPanel_->chosen(s, false); }, styleable);
     if (auto* swatches = docks_[QStringLiteral("swatches")]->findChild<SwatchesPanel*>()) {
         const auto& groups = SwatchStore::instance().groups();
         for (int g = 0; g < static_cast<int>(groups.size()); ++g)

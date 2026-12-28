@@ -1,5 +1,5 @@
 // Panneau Styles, comme celui de Photoshop : styles prédéfinis par groupes (vignette et nom), puis ceux de
-// l'utilisateur (« Mes styles », gardés dans les réglages de l'application). Un clic applique le style aux
+// l'utilisateur (gardés dans les réglages de l'application ; un nouveau va après les groupes). Un clic applique le style aux
 // calques sélectionnés, Maj + clic l'ajoute à leurs effets. Boutons du bas : Effacer le style, Créer un groupe
 // (Nouveau groupe…), Créer un style, Supprimer le style.
 #pragma once
@@ -25,7 +25,9 @@ class StyleLibrary : public QObject {
 public:
     static StyleLibrary& instance();
     const std::vector<img::StyleGroup>& groups() const { return groups_; }
-    void add(img::StylePreset preset); // dans « Mes styles », créé à la fin s'il manque
+    // Après les groupes, hors d'eux (PhotoCraft #32118) : dans un groupe sans nom, toujours le dernier, retiré une fois vide
+    void add(img::StylePreset preset);
+    size_t namedGroups() const; // le nombre de groupes, sans celui-là
     bool remove(int group, int index); // seulement les styles de l'utilisateur
     bool rename(int group, int index, const QString& name); // index -1 pour le groupe lui-même
     bool isUser(int group) const;      // groupe de l'utilisateur (après les groupes prédéfinis)
@@ -48,6 +50,7 @@ private:
     StyleLibrary();
     void save() const;
     void changedLibrary();
+    size_t insertGroup(img::StyleGroup group); // après les autres groupes, avant les styles hors d'eux ; rend sa place
     std::vector<img::StyleGroup> groups_;
     size_t builtin_ = 0; // groupes prédéfinis, en tête
 };
@@ -81,6 +84,7 @@ private:
     void rebuild();
     void rebuildGrid();
     void showGrid(bool enabled);
+    class QTreeWidgetItem* rowOf(int group, int index) const; // la ligne d'un groupe (index −1) ou d'un style
     QTreeWidget* tree_;
     QComboBox* groupFilter_;
     QListWidget* grid_;

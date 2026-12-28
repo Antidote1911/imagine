@@ -7563,7 +7563,7 @@ private slots:
         gridAction->trigger();
         QTRY_VERIFY(grid->isVisible() && filter->isVisible() && tree->isHidden());
         QVERIFY(gridAction->isChecked() && !listAction->isChecked());
-        QCOMPARE(filter->count(), int(library.groups().size()) + 1);
+        QCOMPARE(filter->count(), int(library.namedGroups()) + 1); // un nouveau style est hors des groupes (PhotoCraft #32118)
         QCOMPARE(filter->currentIndex(), 0);
         QVERIFY(grid->count() > 2);
         QTRY_VERIFY(grid->visualItemRect(grid->item(1)).x() > grid->visualItemRect(grid->item(0)).x());
@@ -7577,11 +7577,14 @@ private slots:
             additive = add;
             name = QString::fromStdString(style.name);
         });
-        filter->setCurrentIndex(filter->count() - 1);
-        QCOMPARE(grid->count(), 1);
-        QCOMPARE(grid->item(0)->data(Qt::AccessibleTextRole).toString(), QStringLiteral("Ciel de nuit"));
-        QVERIFY(!grid->item(0)->icon().isNull());
-        QTest::mouseClick(grid->viewport(), Qt::LeftButton, {}, grid->visualItemRect(grid->item(0)).center());
+        filter->setCurrentIndex(1);
+        QCOMPARE(grid->count(), int(library.groups()[0].items.size()));
+        filter->setCurrentIndex(0); // le nouveau style, le dernier de tous
+        auto* fresh = grid->item(grid->count() - 1);
+        QCOMPARE(fresh->data(Qt::AccessibleTextRole).toString(), QStringLiteral("Ciel de nuit"));
+        QVERIFY(!fresh->icon().isNull());
+        grid->scrollToItem(fresh);
+        QTest::mouseClick(grid->viewport(), Qt::LeftButton, {}, grid->visualItemRect(fresh).center());
         QCOMPARE(clicks, 1);
         QVERIFY(!additive);
         QCOMPARE(name, QStringLiteral("Ciel de nuit"));
@@ -7661,7 +7664,7 @@ private slots:
         prompt(QStringLiteral("  Été  "), true);
         QCOMPARE(tree->currentItem()->text(0), QStringLiteral("Été"));
         const int mine = tree->topLevelItemCount() - 1;
-        tree->setCurrentItem(tree->topLevelItem(mine)->child(0));
+        tree->setCurrentItem(tree->topLevelItem(mine)); // un style hors des groupes (PhotoCraft #32118)
         QVERIFY(rename->isEnabled());
         prompt(QStringLiteral("Lumière"), false);
         QCOMPARE(tree->currentItem()->text(0), QStringLiteral("Essai"));

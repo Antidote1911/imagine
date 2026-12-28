@@ -2557,7 +2557,7 @@ private slots:
         QVERIFY(!d.layer(0).style);
         s->undo();
         QVERIFY(d.layer(0).style);
-        // Créer un style : la boîte « Nouveau style », puis le style dans « Mes styles »
+        // Créer un style : la boîte « Nouveau style », puis le style après les groupes
         const size_t before = StyleLibrary::instance().groups().size();
         QTimer::singleShot(0, &w, [] {
             auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());

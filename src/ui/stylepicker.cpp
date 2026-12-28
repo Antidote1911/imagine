@@ -78,15 +78,30 @@ std::vector<img::StyleGroup> readUserStyles(const QSettings& settings)
 
 StyleLibrary::StyleLibrary() : groups_(img::builtinStyles()), builtin_(groups_.size())
 {
-    for (img::StyleGroup& g : readUserStyles(QSettings())) groups_.push_back(std::move(g));
+    for (img::StyleGroup& g : readUserStyles(QSettings())) insertGroup(std::move(g));
+}
+
+size_t StyleLibrary::namedGroups() const { return groups_.size() - (groups_.size() > builtin_ && groups_.back().name.empty()); }
+
+size_t StyleLibrary::insertGroup(img::StyleGroup group)
+{
+    const size_t at = namedGroups();
+    if (group.name.empty() && at < groups_.size()) std::ranges::move(group.items, std::back_inserter(groups_.back().items));
+    else groups_.insert(groups_.begin() + static_cast<std::ptrdiff_t>(at), std::move(group));
+    return at;
 }
 
 int StyleLibrary::migrateFrom(QSettings& other)
 {
     int added = 0;
     for (img::StyleGroup& g : readUserStyles(other)) {
-        if (std::any_of(groups_.begin(), groups_.end(), [&](const img::StyleGroup& e) { return e.name == g.name; })) continue;
-        groups_.push_back(std::move(g));
+        if (g.name.empty()) { // les styles hors des groupes : ceux dont le nom manque
+            std::erase_if(g.items, [this](const img::StylePreset& p) {
+                return std::ranges::any_of(groups_, [&](const img::StyleGroup& e) { return std::ranges::any_of(e.items, [&](const img::StylePreset& q) { return q.name == p.name; }); });
+            });
+            if (g.items.empty()) continue;
+        } else if (std::any_of(groups_.begin(), groups_.end(), [&](const img::StyleGroup& e) { return e.name == g.name; })) continue;
+        insertGroup(std::move(g));
         ++added;
     }
     if (added) changedLibrary();
@@ -106,13 +121,8 @@ void StyleLibrary::changedLibrary()
 
 void StyleLibrary::add(img::StylePreset preset)
 {
-    const std::string mine = mineName().toStdString();
-    auto g = std::find_if(groups_.begin() + static_cast<std::ptrdiff_t>(builtin_), groups_.end(), [&](const img::StyleGroup& x) { return x.name == mine; });
-    if (g == groups_.end()) {
-        groups_.push_back({mine, {}});
-        g = std::prev(groups_.end());
-    }
-    g->items.push_back(std::move(preset));
+    if (namedGroups() == groups_.size()) groups_.emplace_back();
+    groups_.back().items.push_back(std::move(preset));
     changedLibrary();
 }
 
@@ -122,7 +132,7 @@ bool StyleLibrary::remove(int group, int index)
     auto& items = groups_[static_cast<size_t>(group)].items;
     if (index < 0 || index >= static_cast<int>(items.size())) return false;
     items.erase(items.begin() + index);
-    if (items.empty() && groups_[static_cast<size_t>(group)].name == mineName().toStdString()) groups_.erase(groups_.begin() + group);
+    if (const std::string& name = groups_[static_cast<size_t>(group)].name; items.empty() && (name.empty() || name == mineName().toStdString())) groups_.erase(groups_.begin() + group);
     changedLibrary();
     return true;
 }
@@ -161,9 +171,9 @@ int StyleLibrary::newGroup()
     const QString base = tr("Groupe");
     QString name = base;
     for (int k = 1; taken(name); ++k) name = base + QLatin1Char(' ') + QString::number(k);
-    groups_.push_back({name.toStdString(), {}});
+    const size_t at = insertGroup({name.toStdString(), {}});
     changedLibrary();
-    return static_cast<int>(groups_.size()) - 1;
+    return static_cast<int>(at);
 }
 
 QString StyleLibrary::importFile(const QString& path, QStringList* notes)
@@ -195,7 +205,7 @@ QString StyleLibrary::importFile(const QString& path, QStringList* notes)
         st.name = unique;
         group.items.push_back(std::move(st));
     }
-    groups_.push_back(std::move(group));
+    insertGroup(std::move(group));
     changedLibrary();
     return {};
 }
@@ -401,18 +411,19 @@ StylePicker::StylePicker(QWidget* parent, bool panel) : QWidget(parent)
         auto* item = groupFilter_->hasFocus() ? tree_->topLevelItem(groupFilter_->currentIndex() - 1) : tree_->currentItem();
         if (!item) return;
         auto* parent = item->parent();
-        const int group = tree_->indexOfTopLevelItem(parent ? parent : item);
-        const int index = parent ? parent->indexOfChild(item) : -1;
+        const QVariant at = item->data(0, Qt::UserRole); // un style, dans un groupe ou hors d'eux
+        const int group = at.isValid() ? at.toPoint().x() : tree_->indexOfTopLevelItem(item);
+        const int index = at.isValid() ? at.toPoint().y() : -1;
         if (!StyleLibrary::instance().isUser(group)) return;
         const bool expanded = (parent ? parent : item)->isExpanded();
         bool ok = false;
         const QString name = QInputDialog::getText(this, tr("Renommer…"), tr("Nom :"), QLineEdit::Normal, item->text(0), &ok);
         if (!ok || !StyleLibrary::instance().rename(group, index, name)) return;
         // Le signal changed a reconstruit les lignes.
-        auto* row = tree_->topLevelItem(group);
+        auto* row = rowOf(group, index);
         if (!row) return;
-        row->setExpanded(expanded);
-        tree_->setCurrentItem(index < 0 ? row : row->child(index));
+        if (auto* folder = index < 0 ? row : row->parent()) folder->setExpanded(expanded);
+        tree_->setCurrentItem(row);
         if (!grid_->isHidden()) {
             if (index < 0) groupFilter_->setCurrentIndex(group + 1);
             else rebuildGrid();
@@ -443,7 +454,7 @@ StylePicker::StylePicker(QWidget* parent, bool panel) : QWidget(parent)
     connect(grid_, &QListWidget::currentItemChanged, this, [this](QListWidgetItem* item) {
         if (!item) return;
         const QPoint at = item->data(Qt::UserRole).toPoint();
-        if (auto* group = tree_->topLevelItem(at.x())) tree_->setCurrentItem(group->child(at.y()));
+        if (auto* row = rowOf(at.x(), at.y())) tree_->setCurrentItem(row);
     });
     connect(grid_, &QListWidget::itemClicked, this, [this](QListWidgetItem* item) {
         const QPoint at = item->data(Qt::UserRole).toPoint();
@@ -460,7 +471,8 @@ void StylePicker::showGrid(bool enabled)
     if (enabled) {
         if (auto* item = tree_->currentItem(); item && (item->parent() ? groupFilter_->currentIndex() > 0 : item->isSelected())) {
             const QSignalBlocker block(groupFilter_);
-            groupFilter_->setCurrentIndex(tree_->indexOfTopLevelItem(item->parent() ? item->parent() : item) + 1);
+            const bool outside = !item->parent() && item->data(0, Qt::UserRole).isValid(); // hors des groupes : dans tous les styles seulement
+            groupFilter_->setCurrentIndex(outside ? 0 : tree_->indexOfTopLevelItem(item->parent() ? item->parent() : item) + 1);
         }
         rebuildGrid();
     } else if (auto* item = tree_->currentItem()) {
@@ -476,22 +488,30 @@ void StylePicker::rebuildGrid()
     const auto* selected = tree_->currentItem();
     const int filter = groupFilter_->currentIndex() - 1;
     const auto& groups = StyleLibrary::instance().groups();
-    for (int group = 0; group < tree_->topLevelItemCount(); ++group) {
+    for (int group = 0; group < static_cast<int>(groups.size()); ++group) {
         if (filter >= 0 && filter != group) continue;
-        auto* row = tree_->topLevelItem(group);
-        for (int i = 0; i < row->childCount(); ++i) {
-            auto* entry = row->child(i);
+        for (int i = 0; i < static_cast<int>(groups[size_t(group)].items.size()); ++i) {
+            auto* entry = rowOf(group, i);
             // Garder les vignettes jusqu'à la prochaine modification de la bibliothèque.
             if (!entry->data(0, Qt::UserRole + 1).isValid())
                 entry->setData(0, Qt::UserRole + 1, styleIcon(groups[size_t(group)].items[size_t(i)], 42));
             auto* item = new QListWidgetItem(entry->data(0, Qt::UserRole + 1).value<QIcon>(), QString(), grid_);
             item->setData(Qt::UserRole, entry->data(0, Qt::UserRole));
             item->setData(Qt::AccessibleTextRole, entry->text(0));
-            item->setToolTip(row->text(0) + QStringLiteral(" › ") + entry->text(0));
+            item->setToolTip(entry->parent() ? entry->parent()->text(0) + QStringLiteral(" › ") + entry->text(0) : entry->text(0));
             if (entry == selected) grid_->setCurrentItem(item);
         }
     }
     if (grid_->currentItem()) grid_->scrollToItem(grid_->currentItem());
+}
+
+QTreeWidgetItem* StylePicker::rowOf(int group, int index) const
+{
+    // Les styles hors des groupes suivent les groupes, au même niveau qu'eux
+    const int named = static_cast<int>(StyleLibrary::instance().namedGroups());
+    if (group >= named) return index < 0 ? nullptr : tree_->topLevelItem(named + index);
+    auto* row = tree_->topLevelItem(group);
+    return row && index >= 0 ? row->child(index) : row;
 }
 
 std::optional<img::StylePreset> StylePicker::selectedStyle() const
@@ -590,18 +610,20 @@ void StylePicker::rebuild()
     groupFilter_->addItem(tr("Tous les styles"));
     tree_->clear();
     const auto& groups = StyleLibrary::instance().groups();
+    const size_t named = StyleLibrary::instance().namedGroups();
     for (size_t g = 0; g < groups.size(); ++g) {
-        auto* group = new QTreeWidgetItem(tree_, {QString::fromStdString(groups[g].name)});
-        groupFilter_->addItem(group->text(0));
-        if (!name.isEmpty() && group->text(0) == name) groupFilter_->setCurrentIndex(int(g) + 1);
-        group->setFlags(StyleLibrary::instance().isUser(int(g)) ? Qt::ItemIsEnabled | Qt::ItemIsSelectable : Qt::ItemIsEnabled);
+        auto* group = g < named ? new QTreeWidgetItem(tree_, {QString::fromStdString(groups[g].name)}) : nullptr;
+        if (group) groupFilter_->addItem(group->text(0));
+        if (group && !name.isEmpty() && group->text(0) == name) groupFilter_->setCurrentIndex(int(g) + 1);
+        if (group) group->setFlags(StyleLibrary::instance().isUser(int(g)) ? Qt::ItemIsEnabled | Qt::ItemIsSelectable : Qt::ItemIsEnabled);
         for (size_t i = 0; i < groups[g].items.size(); ++i) {
             const img::StylePreset& s = groups[g].items[i];
-            auto* item = new QTreeWidgetItem(group, {QString::fromStdString(s.name)});
+            const QStringList label{QString::fromStdString(s.name)};
+            auto* item = group ? new QTreeWidgetItem(group, label) : new QTreeWidgetItem(tree_, label);
             item->setIcon(0, styleIcon(s, 32));
             item->setData(0, Qt::UserRole, QPoint(static_cast<int>(g), static_cast<int>(i)));
         }
-        group->setExpanded(first ? g == 0 : open.contains(group->text(0)) || g + 1 == groups.size());
+        if (group) group->setExpanded(first ? g == 0 : open.contains(group->text(0)) || g + 1 == named);
     }
     if (!grid_->isHidden()) rebuildGrid();
 }

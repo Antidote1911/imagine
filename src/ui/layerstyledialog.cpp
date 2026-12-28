@@ -442,7 +442,7 @@ LayerStyleDialog::LayerStyleDialog(QWidget* parent, State start, std::optional<F
     auto* newStyle = new QPushButton(tr("Nouveau style…"));
     newStyle->setObjectName(QStringLiteral("newStyle"));
     connect(newStyle, &QPushButton::clicked, this, [this] {
-        // Le style en cours dans la boîte, avec ses options de fusion au choix (panneau Styles, « Mes styles »)
+        // Le style en cours dans la boîte, avec ses options de fusion au choix (panneau Styles, après les groupes)
         img::StylePreset p;
         p.style = state_.style;
         p.blend = state_.blend;
