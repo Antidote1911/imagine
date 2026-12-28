@@ -21,6 +21,9 @@ public:
     QPlainTextEdit* editor() const { return text_; }
     QString counter() const;
 
+protected:
+    bool eventFilter(QObject* watched, QEvent* event) override;
+
 signals:
     void deleteRequested(int index); // la fenêtre demande confirmation
 

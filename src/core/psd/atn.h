@@ -192,7 +192,10 @@ struct Op {
         PropertyLink,
         StylePreset, // style prédéfini de la bibliothèque, sur les calques choisis ; text : son nom ; v[0] : 1 ajouté aux effets
         SelectAndMask, // Sélectionner et masquer (Amélioration du contour) ; text : selectAndMaskOp
-        Last = SelectAndMask
+        // Masque déplacé d'un calque à l'autre (PhotoCraft layerMask.moveTo) ; text : les deux noms (joined), le premier vide pour le
+        // calque actif ; v[0] : 1 le masque vectoriel, + 2 une copie ; v[1], v[2] : leurs rangs, comme SelectLayer
+        MoveMask,
+        Last = MoveMask
     };
     static constexpr double kKept = 5e8;
     enum MaskPart { MaskChosen, MaskOperation, MaskInverted, MaskMoved, MaskNamed, MaskEnabled, MaskLinked, MaskDynamic }; // MaskMoved : le décalage ; MaskDynamic : ses réglages dans text (writeDynamicSettings)

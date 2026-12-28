@@ -10827,6 +10827,37 @@ private slots:
         s->pasteImage(red, at, 0);
         QCOMPARE(boardOf(s->doc().active()), 200);
         s->undo();
+        // Un calque copié hors de tout plan, collé avec le premier plan actif
+        s->setActiveLayer(0);
+        s->addLayer();
+        s->doc().activeLayer()->pixels.fillRect({250, 60, 20, 20}, {255, 0, 0, 255});
+        s->doc().layer(s->doc().active()).depth = 0;
+        s->commit(QStringLiteral("Pixels"));
+        QImage image;
+        QPoint origin;
+        img::PixelClip exact;
+        const auto copied = s->copyLayers(&image, &origin, &exact);
+        QVERIFY(copied);
+        s->setActiveLayer(first());
+        Session::PastePlacement same;
+        same.origin = origin;
+        same.inPlace = same.sameDocument = true;
+        QVERIFY(s->pasteLayers(*copied, same, image.size(), nullptr));
+        QCOMPARE(boardOf(s->doc().active()), 200);
+        s->undo();
+        // Un texte posé d'un clic : la place du clic compte, avant la première lettre
+        s->setActiveLayer(first());
+        auto* c = w.currentCanvas();
+        w.tools().textPrefs.placeholder = false; // le texte de substitution, large, compterait par son milieu
+        w.setTool(Tool::Type);
+        QTest::qWait(50);
+        QTRY_VERIFY(c->width() > 50);
+        QTest::mouseClick(c, Qt::LeftButton, {}, c->fromDoc({260, 100}).toPoint());
+        QTest::keyClicks(c, QStringLiteral("ab"));
+        w.setTool(Tool::Move);
+        QTRY_VERIFY(s->doc().activeLayer()->text);
+        QCOMPARE(QString::fromStdString(s->doc().activeLayer()->text->text), QStringLiteral("ab"));
+        QCOMPARE(boardOf(s->doc().active()), 200);
         s->setUnsaved(false);
     }
 

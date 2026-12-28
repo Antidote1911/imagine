@@ -24983,7 +24983,14 @@ static void testSlices()
                Pieces{{0, 0, 0, 67, 5},    {0, 0, 5, 32, 12},   {4, 32, 5, 38, 10},  {0, 38, 5, 67, 31},  {0, 32, 10, 38, 49}, {0, 0, 12, 11, 37},
                       {1, 11, 12, 26, 23}, {0, 26, 12, 32, 49}, {0, 11, 23, 26, 49}, {0, 38, 31, 47, 49}, {3, 47, 31, 59, 39}, {0, 59, 31, 67, 49},
                       {0, 0, 37, 5, 49},   {2, 5, 37, 8, 41},   {0, 8, 37, 11, 49},  {0, 47, 39, 59, 49}, {0, 5, 41, 8, 49}}));
-        one.origin = Slice::Origin::Layer; // une tranche d'après un calque garde la bande du bas sur toute la largeur
+        // Une tranche d'après un calque donne le même partage (PhotoCraft #30834)
+        const std::vector<Slice> two{one, slice(2, 40, 30, 50, 40)};
+        std::vector<Slice> mixed = two;
+        mixed[1].origin = Slice::Origin::Layer;
+        CHECK(rects(mixed) == rects(two));
+        one.origin = Slice::Origin::Layer;
+        CHECK(resolveSlices(page, {one}, "x").back().rect == (Rect{11, 23, 15, 26}));
+        one.rect = {0, 12, 26, 11}; // au bord de l'image : le partage général
         CHECK(resolveSlices(page, {one}, "x").back().rect == (Rect{0, 23, 67, 26}));
     }
     // Deux tranches qui se chevauchent : la dernière au-dessus ; la première a deux morceaux, le second nommé -NN
@@ -45687,6 +45694,54 @@ void testAutoNest()
         const auto beside = fresh(140, 0);
         CHECK(beside.first == -1 && beside.second < top && beside.second > 0);
         CHECK(fresh(95, 0).first == -1); // touche encore le plan, le centre dehors
+        // Plusieurs calques neufs : le premier dehors emmène ceux du dessus, un calque écrêté reste sur sa base
+        d.layer(d.layerCount() - 1).locks = 0;
+        const auto stack = [&](std::array<int, 3> xs, bool clipped) {
+            Document e = d;
+            std::vector<Layer> layers = e.layers();
+            auto first = std::ranges::find_if(layers, [](const Layer& k) { return k.artboard && k.artboard->rect.x == 0; });
+            const int to = static_cast<int>(first - layers.begin());
+            for (int k = 0; k < 3; ++k) {
+                Layer l;
+                l.name = std::string("n") + char('0' + k);
+                l.uid = newLayerUid();
+                l.depth = 1;
+                l.clipped = clipped && k == 1;
+                l.pixels.fillRect({xs[static_cast<size_t>(k)], 10, 20, 20}, {255, 0, 0, 255});
+                layers.insert(layers.begin() + to + k, l);
+            }
+            e.restore(std::move(layers), to, {});
+            settleContents(e, {to, to + 1, to + 2});
+            CHECK(e.validTree());
+            std::array<int, 3> in{};
+            int before = -1;
+            for (int k = 0; k < 3; ++k) {
+                const std::string name = std::string("n") + char('0' + k);
+                int i = 0;
+                while (e.layer(i).name != name) ++i;
+                CHECK(before < 0 || i == before + 1 || artboardOf(e, i) != artboardOf(e, before));
+                before = i;
+                const int b = artboardOf(e, i);
+                in[static_cast<size_t>(k)] = b < 0 ? -1 : e.layer(b).artboard->rect.x;
+            }
+            return in;
+        };
+        CHECK((stack({40, 40, 40}, false) == std::array{0, 0, 0}));
+        CHECK((stack({40, 140, 40}, false) == std::array{0, -1, -1}));
+        CHECK((stack({40, 140, 40}, true) == std::array{0, 0, 0}));
+        CHECK((stack({240, 240, 140}, false) == std::array{200, 200, -1}));
+        // Rien à montrer encore : la place donnée compte
+        std::vector<Layer> layers = d.layers();
+        Layer blank;
+        blank.name = "vide";
+        blank.depth = 1;
+        const auto first = std::ranges::find_if(layers, [](const Layer& k) { return k.artboard && k.artboard->rect.x == 0; });
+        const int to = static_cast<int>(first - layers.begin());
+        layers.insert(first, blank);
+        d.restore(std::move(layers), to, {});
+        CHECK(settleContent(d, to) == to);
+        const int now = settleContent(d, to, {250, 50, 1, 1});
+        CHECK(now == at("vide") && d.layer(artboardOf(d, now)).artboard->rect.x == 200);
     }
 }
 

@@ -426,6 +426,11 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op)
         const int frame = layerNamed(op.text, op.v[0]);
         return active >= 0 && frame >= 0 && d.layer(frame).frame && s->fillFrame(d.layer(frame).uid, d.layer(active).uid, op.v[1] != 0);
     }
+    case Kind::MoveMask: {
+        const auto [source, name] = img::atn::parted(op.text);
+        const int from = source.empty() ? active : layerNamed(source, op.v[1]), to = layerNamed(name, op.v[2]), how = static_cast<int>(op.v[0]);
+        return from >= 0 && to >= 0 && s->dropMask(how & 1, from, to, how & 2);
+    }
     case Kind::TargetMask:
         if (op.v[0] == 1 && !s->hasMask()) return false;
         if (s->alphaTarget() >= 0) s->selectChannel(-1, false);

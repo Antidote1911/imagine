@@ -2104,7 +2104,7 @@ est terminée. Les écarts qui restent sont en section 7.
       Marionnette et Perspective (#25372). Série 375, essai `puppetOnBackground`.
 - [x] Glisser la vignette d'un masque de fusion ou vectoriel sur un autre calque l'y déplace, Alt l'y copie, avec la question s'il en a
       déjà un (PhotoCraft #10485, #16786, #16787, #27085, #15769, #20646). Série 376, essai `maskDropOnLayer`.
-- [ ] Ce glisser n'est pas enregistré dans une action.
+- [x] Ce glisser s'enregistre dans une action, les calques par leur nom (PhotoCraft layerMask.moveTo). Série 403, essai `ownGestureSteps`.
 - [x] Peinture jusqu'au bord des pixels d'un calque qui déborde de la toile (PhotoCraft #32204), sous-menu Masque vectoriel sur plusieurs
       calques ou un calque tout verrouillé (#30653), Remplissage, Contour, L, lien et H dans la barre des deux Sélections de tracé
       (#13808, #22745, #33507). Déjà conformes : #27160, #27720, #27890, #28462, #29238, #30654. Série 377, essai
@@ -2122,7 +2122,9 @@ est terminée. Les écarts qui restent sont en section 7.
       essai `toolPresetNames` ; groupe de formes réimporté « Encres 2 » (#25337) ; série 381.
 - [x] Image importée ou collée, ou forme tracée, hors du plan de travail du calque actif : au premier niveau, ou dans le plan plus haut
       qui la couvrirait (#22471), série 383, essais `testAutoNest` et `newContentLeavesBoard`.
-- [ ] La même règle pour un texte posé d'un clic, et pour des calques entiers collés.
+- [x] La même règle pour un texte posé d'un clic (la place du clic, ou celle du texte de substitution) et pour des calques entiers
+      collés : le premier qui sort emmène ceux du dessus. Collés avec un plan de travail actif, ils y entrent. Série 403, essais
+      `testAutoNest` et `newContentLeavesBoard`.
 - [x] Série 384 : Bitmap, Bichromie et Couleurs indexées grisés en gris 16 bits (#25416), Dynamique de forme et Transfert cochés par les
       boutons de pression du Pinceau (#25342), étape Remplir en Derrière ou Effacer refusée sur une transparence verrouillée ou conservée
       (#16707). Essais `colorModeDialogs`, `brushSettingsPanel`, `pencilTransfer`, `fillOnMaskAndChannels`.
@@ -2179,6 +2181,8 @@ est terminée. Les écarts qui restent sont en section 7.
 - [x] Flèches sur un calque verrouillé : une alerte (#18130) ; Maj sur l'image montre Ajouter dans la barre des rectangles de
       sélection (#18124) ; Éditer le contenu ouvre l'objet du haut parmi ceux sélectionnés (#18464) ; la qualité des Options JPEG a
       le clavier (#12423). Déjà conformes : #18141, #17812, #13026, #18094. Série 402, essai `lockedNudgeShiftAddsAndTopSmartObject`.
+- [x] Tranches automatiques autour d'une tranche d'après un calque, comme autour d'une tranche utilisateur (#30834), essai du noyau
+      des tranches ; Échap dans le panneau Annotations garde le texte saisi et quitte le champ (#33478), essai `noteTool`. Série 403.
 - [x] Pointeur de la Sélection de tranche, flèche et couteau (#26587), boîte Diffusion rouverte où on l'a laissée (#29478). Déjà
       conforme : #19398 (tous les calques collés sont sélectionnés). Série 401, essai `sliceSelectPointerAndDiffusePlace`.
 - [ ] Sous-menu Groupe d'onglets dans le menu du panneau Calques pendant un recadrage (#17661)

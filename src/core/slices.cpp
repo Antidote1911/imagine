@@ -87,16 +87,16 @@ std::vector<Rect> autoSlices(Rect canvas, const std::vector<Rect>& taken)
 
 namespace {
 
-// Tranches utilisateur disjointes à l'intérieur de l'image (PhotoCraft #26594) : les colonnes automatiques des côtés
-// continuent sous une tranche ; seule une tranche plus basse qui entre dans une colonne y met fin. Rien pour une tranche
-// d'après un calque, au bord de l'image ou qui en chevauche une autre : le partage général s'applique.
+// Tranches utilisateur ou d'après un calque, disjointes à l'intérieur de l'image (PhotoCraft #26594, #30834) : les colonnes
+// automatiques des côtés continuent sous une tranche ; seule une tranche plus basse qui entre dans une colonne y met fin.
+// Rien pour une tranche au bord de l'image ou qui en chevauche une autre : le partage général s'applique.
 std::optional<std::vector<Rect>> userAutoSlices(Rect canvas, const std::vector<Slice>& list)
 {
     if (list.empty()) return std::nullopt;
     std::vector<Rect> taken;
     for (const Slice& s : list) {
         const Rect r = s.rect;
-        if (s.origin != Slice::Origin::User || r.empty() || r.x <= canvas.x || r.y <= canvas.y || r.right() >= canvas.right() || r.bottom() >= canvas.bottom())
+        if ((s.origin != Slice::Origin::User && s.origin != Slice::Origin::Layer) || r.empty() || r.x <= canvas.x || r.y <= canvas.y || r.right() >= canvas.right() || r.bottom() >= canvas.bottom())
             return std::nullopt;
         taken.push_back(r);
     }

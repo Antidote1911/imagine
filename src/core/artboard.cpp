@@ -711,11 +711,13 @@ int nestFilled(Document& doc, int at, const Rect& filled)
     return to;
 }
 
-int settleContent(Document& doc, int at)
+int settleContent(Document& doc, int at, const Rect& ink, int with)
 {
+    with = std::max(with, at);
     const int from = artboardOf(doc, at);
     if (from < 0 || from == at || doc.layer(at).clipped) return at;
-    const Rect b = shownBounds(doc, at);
+    Rect b = shownBounds(doc, at);
+    if (b.empty()) b = ink;
     if (b.empty()) return at;
     const int cx = static_cast<int>(std::floor((2.0 * b.x + b.w) / 2)), cy = static_cast<int>(std::floor((2.0 * b.y + b.h) / 2));
     if (doc.layer(from).artboard->rect.contains(cx, cy)) return at;
@@ -729,9 +731,9 @@ int settleContent(Document& doc, int at)
     const uint64_t uid = doc.layer(at).uid, active = doc.activeLayer()->uid;
     std::vector<Layer> layers = doc.layers();
     const int first = doc.subtreeStart(at);
-    std::vector<Layer> block(std::make_move_iterator(layers.begin() + first), std::make_move_iterator(layers.begin() + at + 1));
-    layers.erase(layers.begin() + first, layers.begin() + at + 1);
-    above -= at + 1 - first;
+    std::vector<Layer> block(std::make_move_iterator(layers.begin() + first), std::make_move_iterator(layers.begin() + with + 1));
+    layers.erase(layers.begin() + first, layers.begin() + with + 1);
+    above -= with + 1 - first;
     int to = inside ? above : above + 1;
     while (!inside && to < static_cast<int>(layers.size()) && (layers[static_cast<size_t>(to)].depth > 0 || layers[static_cast<size_t>(to)].clipped)) {
         // au-dessus de ce qui est écrêté au plan
@@ -747,6 +749,13 @@ int settleContent(Document& doc, int at)
     const int now = rank(uid), front = rank(active);
     doc.restore(std::move(layers), front, doc.selection());
     return now;
+}
+
+void settleContents(Document& doc, const std::vector<int>& blocks)
+{
+    std::vector<uint64_t> uids;
+    for (int i : blocks) uids.push_back(doc.layer(i).uid);
+    for (const uint64_t uid : uids) settleContent(doc, doc.indexOfUid(uid), {}, doc.indexOfUid(uids.back()));
 }
 
 bool isArtboardGuide(const Document& doc, const Guide& g)

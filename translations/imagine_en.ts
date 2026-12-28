@@ -1283,6 +1283,18 @@
         <source>Appliquer le style</source>
         <translation>Apply Style</translation>
     </message>
+    <message>
+        <source>Copier le masque</source>
+        <translation>Copy Mask</translation>
+    </message>
+    <message>
+        <source>Déplacer le masque</source>
+        <translation>Move Mask</translation>
+    </message>
+    <message>
+        <source>Vers le calque « %1 »</source>
+        <translation>To layer “%1”</translation>
+    </message>
 </context>
 <context>
     <name>AdjustDialog</name>

@@ -4,6 +4,7 @@
 #include "session.h"
 
 #include <QHBoxLayout>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QPlainTextEdit>
 #include <QSignalBlocker>
@@ -18,6 +19,7 @@ NotesPanel::NotesPanel(QWidget* parent) : QWidget(parent)
     layout->addWidget(author_ = new QLabel);
     layout->addWidget(text_ = new QPlainTextEdit, 1);
     text_->setPlaceholderText(tr("Cliquez sur une annotation pour l'afficher ou la modifier"));
+    text_->installEventFilter(this);
     auto* row = new QHBoxLayout;
     const auto button = [this, row](const char* icon, const QString& tip) {
         auto* b = new QToolButton;
@@ -60,6 +62,21 @@ void NotesPanel::setSession(Session* session)
     session_ = session;
     if (session_) connect(session_, &Session::notesChanged, this, &NotesPanel::refresh);
     refresh();
+}
+
+// Échap garde le texte saisi et quitte le champ (PhotoCraft #33478)
+bool NotesPanel::eventFilter(QObject* watched, QEvent* event)
+{
+    if (watched == text_ && (event->type() == QEvent::ShortcutOverride || event->type() == QEvent::KeyPress) &&
+        static_cast<QKeyEvent*>(event)->key() == Qt::Key_Escape) {
+        event->accept();
+        if (event->type() == QEvent::KeyPress) {
+            flush();
+            text_->clearFocus();
+        }
+        return true;
+    }
+    return QWidget::eventFilter(watched, event);
 }
 
 void NotesPanel::flush()

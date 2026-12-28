@@ -274,6 +274,7 @@ QString label(const Op& op)
         case Op::MaskEnabled: return op.v[1] != 0 ? ActionsPanel::tr("Activer le masque de fusion") : ActionsPanel::tr("Désactiver le masque de fusion");
         default: return op.v[1] != 0 ? ActionsPanel::tr("Lier le masque de fusion") : ActionsPanel::tr("Délier le masque de fusion");
         }
+    case Kind::MoveMask: return static_cast<int>(op.v[0]) & 2 ? ActionsPanel::tr("Copier le masque") : ActionsPanel::tr("Déplacer le masque");
     case Kind::FillFrame: return ActionsPanel::tr("Remplacer le contenu du cadre");
     case Kind::TargetMask: return op.v[0] == 2 ? ActionsPanel::tr("Cibler le masque vectoriel") : ActionsPanel::tr("Cibler le masque de fusion");
     case Kind::LoadChannel:
@@ -435,6 +436,7 @@ QStringList details(const Op& op)
         break;
     case Kind::StylePreset:
     case Kind::FillFrame: out << named(); break;
+    case Kind::MoveMask: out << ActionsPanel::tr("Vers le calque « %1 »").arg(QString::fromStdString(img::atn::parted(op.text).second)); break;
     case Kind::PropertyLink:
         if (op.v[0] > 0) out << PropertyLinkDialog::names(static_cast<uint16_t>(static_cast<int>(op.v[0]) & img::ShareAll));
         break;

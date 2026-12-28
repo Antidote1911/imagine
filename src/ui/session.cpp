@@ -2570,7 +2570,11 @@ bool Session::receiveLayers(const img::Document& from, const QString& name, std:
         for (const img::ParaStyle& p : l.text->paraStyles()) bring(true, p.paraStyle);
     }
     const bool numbered = std::ranges::any_of(copies, [next = nextLayerName().toStdString()](const img::Layer& l) { return l.name == next; });
-    if (!doc_.insertLayers(std::move(copies), board >= 0 && !onBoard ? board : -1)) return false;
+    int into = board >= 0 && !onBoard ? board : -1;
+    // Collés avec un plan de travail actif, en haut de ce plan, sauf verrouillé ; ceux que leur place met dehors en sortent plus bas
+    if (landing && board < 0 && boards.empty() && doc_.hasActive())
+        if (const img::Layer& l = doc_.layer(doc_.active()); l.artboard && !(l.locks & (img::LockTransparency | img::LockPixels | img::LockPosition | img::LockAll))) into = doc_.active();
+    if (!doc_.insertLayers(std::move(copies), into)) return false;
     if (numbered) ++layerCounter_;
     if (artboard) doc_.releaseAbove(doc_.active()); // la boîte, pas un glisser
     if (landing && !landing->step.isEmpty() && doc_.hasSelection()) {
@@ -2597,6 +2601,8 @@ bool Session::receiveLayers(const img::Document& from, const QString& name, std:
             }
         }
     }
+    // Collés hors du plan de travail du calque actif, ils en sortent (PhotoCraft #22471)
+    if (landing && board < 0 && boards.empty()) img::settleContents(doc_, doc_.selectedBlocks());
     // Un plan copié hors de la zone de travail l'agrandit : par zones de travail entières depuis la boîte, au plus juste
     // après un glisser
     if (!boards.empty()) {
@@ -11269,10 +11275,13 @@ int Session::newContentLayer(const std::function<void(img::Layer&)>& content, co
 
 int Session::newTextLayer(const img::TextContent& t, bool provisionalName)
 {
-    const int at = doc_.addLayer(t.text.empty() || provisionalName ? nextLayerName().toStdString() : t.layerName());
+    int at = doc_.addLayer(t.text.empty() || provisionalName ? nextLayerName().toStdString() : t.layerName());
     doc_.layer(at).text = std::make_shared<const img::TextContent>(docText(t));
     provisionalText_ = provisionalName ? doc_.layer(at).uid : 0;
     renderTextLayer(doc_.layer(at));
+    // Hors du plan de travail du calque actif (PhotoCraft #22471) ; un texte encore vide compte à la place du clic
+    const auto near = [](double v) { return static_cast<int>(std::floor(std::clamp(v, -1e7, 1e7))); };
+    at = img::settleContent(doc_, at, {near(t.m[4]), near(t.m[5]), 1, 1});
     editingMask_ = false;
     emit layersChanged();
     emit pixelsChanged(docRect());

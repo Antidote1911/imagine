@@ -628,6 +628,22 @@ private slots:
         panel->flush();
         QCOMPARE(QString::fromStdString(s->doc().notes[0].text), QStringLiteral("Retoucher le ciel"));
         QCOMPARE(s->history().label(s->history().index()), QStringLiteral("Modifier l'annotation"));
+        // Échap garde ce qui vient d'être tapé, en un état, et quitte le champ (PhotoCraft #33478)
+        {
+            const int before = s->history().index();
+            panel->window()->activateWindow(); // le panneau peut flotter
+            QVERIFY(QTest::qWaitForWindowActive(panel->window()));
+            panel->editor()->setFocus();
+            QTRY_VERIFY2(panel->editor()->hasFocus(), qPrintable(QStringLiteral("focus : %1").arg(QApplication::focusWidget() ? QApplication::focusWidget()->metaObject()->className() : "aucun")));
+            panel->editor()->moveCursor(QTextCursor::End);
+            QTest::keyClicks(panel->editor(), QStringLiteral(" bleu"));
+            QTest::keyClick(panel->editor(), Qt::Key_Escape);
+            QVERIFY(!panel->editor()->hasFocus());
+            QCOMPARE(QString::fromStdString(s->doc().notes[0].text), QStringLiteral("Retoucher le ciel bleu"));
+            QCOMPARE(s->history().index(), before + 1);
+            s->undo();
+            QCOMPARE(panel->editor()->toPlainText(), QStringLiteral("Retoucher le ciel"));
+        }
         // Deuxième note ; le panneau passe de l'une à l'autre
         QTest::mouseClick(canvas, Qt::LeftButton, {}, at(150, 100));
         QCOMPARE(s->doc().notes.size(), size_t(2));

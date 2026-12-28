@@ -2294,7 +2294,7 @@ private slots:
     void ownGestureSteps_data()
     {
         QTest::addColumn<QString>("part");
-        for (const char* part : {"path", "gradient", "filters", "quick", "object", "blending", "airbrush", "script", "pathEdit", "gradientPreset", "gradientContent", "symmetry", "artHistory", "masks", "dynamicMask", "frame", "propertyLink"}) QTest::newRow(part) << QString::fromLatin1(part);
+        for (const char* part : {"path", "gradient", "filters", "quick", "object", "blending", "airbrush", "script", "pathEdit", "gradientPreset", "gradientContent", "symmetry", "artHistory", "masks", "dynamicMask", "frame", "propertyLink", "maskDrop"}) QTest::newRow(part) << QString::fromLatin1(part);
     }
     void ownGestureSteps()
     {
@@ -2349,12 +2349,19 @@ private slots:
                 s->setActiveLayer(square);
                 s->commit(QStringLiteral("Cadre"));
             }
-            if (part == QLatin1String("propertyLink")) {
+            if (part == QLatin1String("propertyLink") || part == QLatin1String("maskDrop")) {
                 s->addLayer();
                 d.layer(2).pixels.fillRect({10, 90, 30, 30}, {30, 30, 200, 255});
                 d.layer(2).name = "Autre";
                 s->setActiveLayer(1);
                 s->commit(QStringLiteral("Calques"));
+            }
+            if (part == QLatin1String("maskDrop")) {
+                s->selectMask(img::Mask::rect(200, 150, {0, 0, 100, 110}), QStringLiteral("Sélection"));
+                s->addMask(Session::MaskKind::RevealSelection);
+                d.layer(1).vmask = img::VectorMask{square(70, 30)};
+                s->deselect();
+                s->commit(QStringLiteral("Masques"));
             }
             if (part == QLatin1String("masks")) {
                 s->addMask(Session::MaskKind::RevealAll);
@@ -2686,6 +2693,15 @@ private slots:
             QVERIFY(layers->dropLayers(row(QString::fromStdString(d.layer(1).name)), list->visualItemRect(list->item(row(QStringLiteral("Cadre")))).center(), false));
             QCOMPARE(ops().size(), size_t(2));
             QVERIFY(ops()[0].kind == Kind::SelectLayer && ops()[1].kind == Kind::FillFrame && ops()[1].text == "Cadre");
+        } else if (part == QLatin1String("maskDrop")) {
+            QVERIFY(layers->dropMask(1, 2, false, true)); // le calque actif : sans nom
+            QVERIFY(layers->dropMask(1, 2, true, false));
+            QVERIFY(layers->dropMask(2, 1, true, true)); // d'un autre calque, par son nom
+            QCOMPARE(ops().size(), size_t(3));
+            QCOMPARE(QString::fromStdString(img::atn::parted(ops()[2].text).first), QStringLiteral("Autre"));
+            QVERIFY(ops()[0].kind == Kind::MoveMask && ops()[0].v[0] == 2 && ops()[1].v[0] == 1);
+            QCOMPARE(QString::fromStdString(img::atn::parted(ops()[0].text).first), QString());
+            QCOMPARE(QString::fromStdString(img::atn::parted(ops()[0].text).second), QStringLiteral("Autre"));
         } else if (part == QLatin1String("propertyLink")) {
             auto* list = layers->findChild<QListWidget*>();
             QTRY_COMPARE(list->count(), 3);
@@ -2800,6 +2816,7 @@ private slots:
             for (int k = 0; k < 3; ++k) QVERIFY(a.at(k).op == b.at(k).op && a.at(k).inverted == b.at(k).inverted && a.at(k).name == b.at(k).name && a.at(k).enabled == b.at(k).enabled && a.at(k).linked == b.at(k).linked);
         }
         if (part == QLatin1String("dynamicMask")) QVERIFY(e.activeLayer()->mask->dynamic && e.activeLayer()->mask->dynamic->sameSettings(*d.activeLayer()->mask->dynamic));
+        if (part == QLatin1String("maskDrop")) QVERIFY(e.layer(1).mask && e.layer(1).vmask && e.layer(2).mask && e.layer(2).vmask);
         if (part == QLatin1String("frame")) QVERIFY(img::frameContent(e, e.active()) >= 0);
         if (part == QLatin1String("propertyLink")) QVERIFY(e.layer(1).shared.parts == d.layer(1).shared.parts && e.layer(1).shared == e.layer(2).shared && e.layer(2).x == d.layer(2).x);
         if (part == QLatin1String("airbrush")) QCOMPARE(int(e.layer(1).pixels.pixel(30, 30).a), held);

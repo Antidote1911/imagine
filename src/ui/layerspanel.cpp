@@ -2133,7 +2133,14 @@ bool LayersPanel::dropMask(int from, int to, bool vector, bool copy)
         from = owner->doc().indexOfUid(a), to = owner->doc().indexOfUid(b);
         if (skip && skip->isChecked()) QSettings().setValue(key, true);
     }
-    return session_->dropMask(vector, from, to, copy);
+    const auto& doc = session_->doc();
+    const bool own = from == doc.activeOrNone() && doc.selectedLayers().size() == 1;
+    const recorder::Op step{.kind = recorder::Kind::MoveMask,
+                            .v = {double(vector) + 2 * double(copy), own ? 0. : double(recorder::ordinal(doc, from)), double(recorder::ordinal(doc, to))},
+                            .text = img::atn::joined(own ? std::string() : doc.layer(from).name, doc.layer(to).name)};
+    if (!session_->dropMask(vector, from, to, copy)) return false;
+    recorder::add(step);
+    return true;
 }
 
 void LayersPanel::droppedMaskOnTrash(bool alt)

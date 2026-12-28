@@ -66,8 +66,12 @@ bool autoNest(Document& doc, const std::vector<int>& moved);
 int nestFilled(Document& doc, int at, const Rect& filled);
 // Contenu neuf (importé, collé, forme) que sa place met hors de son plan de travail, le centre comptant : il passe au premier niveau,
 // juste au-dessus de ce plan, ou en haut du plan visible plus haut dans la pile qui le couvrirait, juste au-dessus de celui-ci s'il
-// est verrouillé (PhotoCraft off_board, above_board, #22471). Rend son nouveau rang
-int settleContent(Document& doc, int at);
+// est verrouillé (PhotoCraft off_board, above_board, #22471). Rend son nouveau rang. ink : sa place, quand le calque ne montre
+// encore rien (un texte posé d'un clic) ; with : dernier des calques neufs posés au-dessus de lui, qui le suivent
+int settleContent(Document& doc, int at, const Rect& ink = {}, int with = -1);
+// Plusieurs calques neufs posés d'un coup, du bas vers le haut (PhotoCraft AboveNew) : le premier que sa place met hors du plan en
+// sort avec ceux du dessus ; un calque écrêté reste sur sa base
+void settleContents(Document& doc, const std::vector<int>& blocks);
 // Étendue de ce que montre le calque i (un groupe : ses enfants visibles ; un calque de forme ou de remplissage sans
 // forme : son tracé ou le canevas), vide s'il ne montre rien
 Rect shownBounds(const Document& doc, int i);
