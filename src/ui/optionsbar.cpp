@@ -552,11 +552,75 @@ private:
 };
 } // namespace
 
+
+bool modeGreyed(const img::PixelFormat& format, img::BlendMode mode)
+{
+    const auto greyed = img::greyedModes(format);
+    return std::ranges::find(greyed, mode) != greyed.end();
+}
+
+// Échap remet la valeur que le champ avait en prenant le clavier, frappe et flèches comprises ; Entrée valide. Les deux
+// rendent le clavier à l'image (PhotoCraft #16808). La barre de Transformation a ses propres touches.
+class FieldKeys final : public QObject {
+public:
+    FieldKeys(OptionsBar* bar, std::function<bool(const QWidget*)> skip) : QObject(bar), bar_(bar), skip_(std::move(skip)) { qApp->installEventFilter(this); }
+
+protected:
+    bool eventFilter(QObject* o, QEvent* e) override
+    {
+        const auto type = e->type();
+        if (type != QEvent::FocusIn && type != QEvent::KeyPress && type != QEvent::ShortcutOverride) return false;
+        auto* field = qobject_cast<QAbstractSpinBox*>(o);
+        if (!field || !bar_->isAncestorOf(field) || skip_(field)) return false;
+        auto* whole = qobject_cast<QSpinBox*>(field);
+        auto* real = qobject_cast<QDoubleSpinBox*>(field);
+        if (!whole && !real) return false;
+        if (type == QEvent::FocusIn) {
+            const auto reason = static_cast<QFocusEvent*>(e)->reason();
+            if (field_ == field && (reason == Qt::PopupFocusReason || reason == Qt::ActiveWindowFocusReason)) return false;
+            field_ = field;
+            before_ = whole ? whole->value() : real->value();
+            return false;
+        }
+        const auto* key = static_cast<QKeyEvent*>(e);
+        if (type == QEvent::KeyPress) ++presses_; // une nouvelle frappe garde le champ
+        if (key->modifiers() & ~Qt::KeypadModifier) return false;
+        if (key->key() == Qt::Key_Escape && field_ == field) {
+            e->accept();
+            if (type == QEvent::ShortcutOverride) return true;
+            if (whole) whole->setValue(static_cast<int>(before_));
+            else real->setValue(before_);
+            leave(field);
+            return true;
+        }
+        if (type == QEvent::KeyPress && (key->key() == Qt::Key_Return || key->key() == Qt::Key_Enter))
+            QTimer::singleShot(0, field, [this, field, press = presses_] {
+                QTimer::singleShot(0, field, [this, field, press] { // après l'alerte d'une saisie refusée, qui garde le champ
+                    if (press == presses_ && !QApplication::activeModalWidget()) leave(field);
+                });
+            });
+        return false;
+    }
+
+private:
+    void leave(QWidget* field)
+    {
+        if (const QWidget* now = QApplication::focusWidget(); now && now != field) return;
+        emit bar_->canvasFocusRequested();
+        if (field->hasFocus()) field->clearFocus();
+    }
+    OptionsBar* bar_;
+    std::function<bool(const QWidget*)> skip_;
+    QPointer<QAbstractSpinBox> field_;
+    double before_ = 0;
+    int presses_ = 0;
+};
 OptionsBar::OptionsBar(ToolState* tools, QWidget* parent) : QToolBar(tr("Options"), parent), tools_(tools)
 {
     new WheelAfterClick(this);
     setObjectName(QStringLiteral("options"));
     setMovable(false);
+    new FieldKeys(this, [this](const QWidget* field) { return transform_ && transform_->isAncestorOf(field); });
     setFixedHeight(36);
 
     home_ = iconButton("house", tr("Accueil"), true);
@@ -5511,10 +5575,11 @@ protected:
     }
 };
 
-void OptionsBar::focusSelectionBrushOpacity()
+void OptionsBar::focusToolOpacity()
 {
-    selBrushOpacity_->setFocus(Qt::ShortcutFocusReason);
-    selBrushOpacity_->selectAll();
+    QSpinBox* opacity = tools_->tool == Tool::Brush ? brush_.opacity : selBrushOpacity_;
+    opacity->setFocus(Qt::ShortcutFocusReason);
+    opacity->selectAll();
 }
 
 void OptionsBar::popupGradientPreset(QPoint globalPos)

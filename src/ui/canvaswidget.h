@@ -659,7 +659,7 @@ signals:
     void transformCancelled(); // la transformation manuelle est annulée (Echap)
     void gradientGestureChanged();
     void gradientPickerRequested(QPoint globalPos);
-    void selectionBrushOpacityRequested();
+    void toolOpacityRequested(); // Entrée avec le Pinceau ou le Pinceau de sélection : le champ Opacité de la barre
     void showCountsRequested();
     void layerMarqueeChanged(); // le cadre qui choisit des calques commence, change de taille ou s'en va
     void cropMoved(); // le cadre change pendant un glisser ou un réglage du cadre de départ

@@ -10776,7 +10776,7 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
             return;
         }
         if (e->key() == Qt::Key_Return || e->key() == Qt::Key_Enter) {
-            if (drag_ == Drag::None) emit selectionBrushOpacityRequested();
+            if (drag_ == Drag::None) emit toolOpacityRequested();
             return;
         }
     }
@@ -11184,6 +11184,11 @@ void CanvasWidget::keyReleaseEvent(QKeyEvent* e)
         update();
     }
     if ((tools_->tool == Tool::Count || isPuppetWarping()) && e->key() == Qt::Key_Alt) mods_.setFlag(Qt::AltModifier, false);
+    if ((e->key() == Qt::Key_Return || e->key() == Qt::Key_Enter) && !(e->modifiers() & ~Qt::KeypadModifier) && tools_->tool == Tool::Brush &&
+        !isTransforming() && !isEditingText()) {
+        if (drag_ == Drag::None) emit toolOpacityRequested(); // rien pendant un trait (PhotoCraft #17611)
+        return;
+    }
     if (tools_->tool == Tool::AdjustmentBrush && tools_->adjustmentBrush.chooseObject && (e->key() == Qt::Key_Alt || e->key() == Qt::Key_Control)) {
         mods_.setFlag(e->key() == Qt::Key_Alt ? Qt::AltModifier : Qt::ControlModifier, false);
         syncObjectFinder();

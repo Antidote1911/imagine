@@ -82,7 +82,7 @@ public:
     // maskControls, un masque de fusion ciblé (Mode et Opacité restent montrés en mode Dégradé, PhotoCraft bar.rs)
     void setGradientTarget(bool forced, bool maskControls, bool fillChosen);
     void popupGradientPreset(QPoint globalPos);
-    void focusSelectionBrushOpacity();
+    void focusToolOpacity(); // Pinceau et Pinceau de sélection
     void addAdjustmentBrushControls(class CommandTaskBar* bar, bool masked); // masked : un calque de réglage masqué est actif
     // « Effacer de l'historique » grisé (coche gardée) quand l'état source n'a pas le calque actif (PhotoCraft #17692)
     void setEraseHistoryAvailable(bool available);
