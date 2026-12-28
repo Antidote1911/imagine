@@ -50,6 +50,7 @@
 #include <QSignalBlocker>
 #include <QSpinBox>
 #include <QStyledItemDelegate>
+#include <QScrollBar>
 #include <QTimer>
 #include <QToolButton>
 #include <QToolTip>
@@ -2698,12 +2699,13 @@ void LayersPanel::setSession(Session* session)
     if (session_ == session) return;
     if (session_) {
         clearDropPreview();
-        filterStates_[session_] = {filterState(), isolation_};
+        filterStates_[session_] = {filterState(), isolation_, list_->verticalScrollBar()->value()};
         disconnect(session_, nullptr, this, nullptr);
     }
     // Rétablir les commandes sans reprendre la sélection du nouvel onglet.
     session_ = nullptr;
     list_->clear(); // deux documents peuvent avoir les mêmes identifiants de calques
+    const bool known = filterStates_.contains(session);
     const auto state = filterStates_.value(session);
     if (session) setFilterState(state.criteria);
     isolation_ = state.isolation;
@@ -2723,6 +2725,10 @@ void LayersPanel::setSession(Session* session)
         connect(session_, &Session::timelineChanged, this, &LayersPanel::updateThumbnails, Qt::QueuedConnection); // image des calques vidéo
     }
     rebuild();
+    if (session_ && known) { // chaque document garde sa place dans la liste (PhotoCraft #5522)
+        list_->doItemsLayout();
+        list_->verticalScrollBar()->setValue(state.scroll);
+    }
 }
 
 void LayersPanel::rebuild()

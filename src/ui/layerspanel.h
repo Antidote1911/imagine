@@ -237,6 +237,7 @@ private:
     struct SessionFilter {
         QVariantList criteria;
         Isolation isolation;
+        int scroll = 0;
     };
     QHash<const QObject*, SessionFilter> filterStates_;
     struct FxDrop {
