@@ -6,7 +6,9 @@
 
 #include "canvaswidget.h"
 #include "documentarea.h"
+#include "orafile.h"
 #include "psdfiles.h"
+#include "saveformats.h"
 #include "session.h"
 
 #include "core/pdfimport.h"
@@ -314,6 +316,16 @@ void MainWindow::editSmartContents()
     addCanvas(child);
 }
 
+// Le nom d'un contenu modifié : un PNG le reste tant qu'un PNG garde tout ; une autre image à plat, ou un PNG qui n'y suffit
+// plus, devient un contenu d'Imagine, que l'export propose alors sans rien perdre (PhotoCraft #27006)
+static std::string contentsFileName(const std::string& name, bool png)
+{
+    const QFileInfo file(QString::fromStdString(name));
+    const QString suffix = file.suffix().toLower();
+    if (!imageio::writableSuffixes().contains(suffix) || suffix == QLatin1String(kNative) || psdfiles::isSuffix(suffix) || orafile::isSuffix(suffix) || (png && suffix == QLatin1String("png"))) return name;
+    return (file.completeBaseName() + QLatin1Char('.') + QLatin1String(kNative)).toStdString();
+}
+
 bool MainWindow::commitSmartContents(CanvasWidget* canvas, QString* failure)
 {
     Session* child = canvas->session();
@@ -322,7 +334,21 @@ bool MainWindow::commitSmartContents(CanvasWidget* canvas, QString* failure)
     contents.clearSelection();
     auto c = std::make_shared<const img::Document>(std::move(contents));
     const uint64_t id = child->smartContentsId();
-    if (!parent || !parent->editLayers([&](img::Document& d) { return img::replaceSmartContents(d, id, c, false, tools_.imageInterpolation) > 0; }, tr("Mettre à jour les objets dynamiques"))) {
+    const bool png = saveformats::keeping(*c, {QStringLiteral("png")}).contains(QStringLiteral("png"));
+    const auto update = [&](img::Document& d) {
+        if (img::replaceSmartContents(d, id, c, false, tools_.imageInterpolation) == 0) return false;
+        for (int i = 0; i < d.layerCount(); ++i) {
+            img::Layer& l = d.layer(i);
+            if (!l.smart || l.smart->contentsId != id || l.smart->linked()) continue;
+            const std::string name = contentsFileName(l.smart->fileName, png);
+            if (name == l.smart->fileName) continue;
+            img::SmartObject sm = *l.smart;
+            sm.fileName = name;
+            l.smart = std::make_shared<const img::SmartObject>(std::move(sm));
+        }
+        return true;
+    };
+    if (!parent || !parent->editLayers(update, tr("Mettre à jour les objets dynamiques"))) {
         // Le document d'origine est fermé, ou l'objet n'y est plus : le contenu s'enregistre comme un fichier
         if (!child->path().isEmpty()) { // il a déjà le sien
             child->setSmartParent(nullptr, 0);

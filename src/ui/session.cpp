@@ -380,6 +380,7 @@ void Session::startHeal(img::Plane before, Heal heal)
         heals_->layer = doc_.activeLayer()->uid;
         heals_->at = std::move(before);
         watchGestures();
+        emit titleChanged(); // il y a de quoi enregistrer
     }
     HealQueue* const q = heals_.get();
     q->held = false;
@@ -11476,14 +11477,26 @@ QString Session::lineSizeRefusal(int i, double length, double thickness) const
     return tr("Un trait à pointes ne peut pas être plus court que %1 px ni plus fin que %2 px.").arg(shown(least->first), shown(least->second));
 }
 
-bool Session::scaleShapes(const std::vector<int>& layers, const img::Affine& m)
+// first : les sous-tracés d'avant restent (le composant ajouté en dernier, seul encadré)
+bool Session::scaleShapes(const std::vector<int>& layers, const img::Affine& m, size_t first)
 {
     for (int i : layers) {
         const img::Layer& l = doc_.layer(i);
         if (!l.shape || !l.vmask || positionLockedByUser(l) || l.pixelsLocked()) return false;
     }
-    for (int i : layers)
-        img::mapVectorMask(*doc_.layer(i).vmask, [&](double x, double y) { return std::pair{m.a * x + m.c * y + m.tx, m.b * x + m.d * y + m.ty}; });
+    const auto map = [&](double x, double y) { return std::pair{m.a * x + m.c * y + m.tx, m.b * x + m.d * y + m.ty}; };
+    for (int i : layers) {
+        img::VectorMask& mask = *doc_.layer(i).vmask;
+        if (first == 0) img::mapVectorMask(mask, map);
+        else {
+            img::Path part;
+            auto& all = mask.path.subpaths;
+            const auto from = all.begin() + static_cast<std::ptrdiff_t>(std::min(first, all.size()));
+            part.subpaths.assign(from, all.end());
+            img::mapPath(part, map);
+            std::ranges::copy(part.subpaths, from);
+        }
+    }
     emit pixelsChanged(docRect());
     emit pathsChanged();
     emit layersChanged();
@@ -12375,6 +12388,7 @@ void Session::launchLate(std::unique_ptr<Late> late)
         }, Qt::QueuedConnection);
         job->ended.set_value();
     });
+    emit titleChanged(); // il y a de quoi enregistrer
 }
 
 void Session::finishLate()

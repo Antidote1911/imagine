@@ -1547,7 +1547,12 @@ std::pair<int, int> copyOffset(const Document& doc, const std::vector<int>& bloc
         delta += from;
         return static_cast<int>(delta > 0 ? std::ceil(delta) - 1 : std::floor(delta));
     };
-    return {move(target.x + target.w / 2.0 - (all.x + all.w / 2.0), origin.first), move(target.y + target.h / 2.0 - (all.y + all.h / 2.0), origin.second)};
+    std::pair<int, int> by{move(target.x + target.w / 2.0 - (all.x + all.w / 2.0), origin.first), move(target.y + target.h / 2.0 - (all.y + all.h / 2.0), origin.second)};
+    if (!chosen) { // un seul pixel s'arrêterait juste avant un plan d'un pixel : il doit le toucher (PhotoCraft #34352)
+        by.first = static_cast<int>(std::max<int64_t>(by.first, int64_t(origin.first) + target.x - all.x - all.w + 1));
+        by.second = static_cast<int>(std::max<int64_t>(by.second, int64_t(origin.second) + target.y - all.y - all.h + 1));
+    }
+    return by;
 }
 
 } // namespace img

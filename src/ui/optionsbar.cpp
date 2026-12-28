@@ -4868,6 +4868,9 @@ QWidget* OptionsBar::framePage()
     frameStar_->setRange(1, 100);
     frameStar_->setSuffix(tr(" %"));
     l->addWidget(frameStarBox_ = box(new QLabel(tr("Proportion de l'étoile :")), frameStar_));
+    frameSmooth_ = new QCheckBox(tr("Lisser les indentations en étoile"));
+    frameSmooth_->setObjectName(QStringLiteral("frameSmoothIndents"));
+    l->addWidget(frameSmooth_);
     frameCustom_ = new QToolButton;
     frameCustom_->setObjectName(QStringLiteral("frameCustomShape"));
     frameCustom_->setIconSize({28, 28});
@@ -4928,6 +4931,7 @@ QWidget* OptionsBar::framePage()
         f.s.sides = frameSides_->value();
         f.radius = frameRadius_->value();
         f.s.starIndent = 100 - frameStar_->value();
+        f.s.smoothIndents = frameSmooth_->isChecked();
         f.s.strokeWidth = frameStrokeWidth_->value();
         f.s.strokeAlign = static_cast<img::StrokeAlign>(frameStrokeAlign_->currentIndex());
         emit changed();
@@ -4935,6 +4939,7 @@ QWidget* OptionsBar::framePage()
     connect(frameSides_, &QSpinBox::valueChanged, this, apply);
     connect(frameRadius_, &QDoubleSpinBox::valueChanged, this, apply);
     connect(frameStar_, &QSpinBox::valueChanged, this, apply);
+    connect(frameSmooth_, &QCheckBox::toggled, this, apply);
     connect(frameStrokeWidth_, &QDoubleSpinBox::valueChanged, this, apply);
     connect(frameStrokeAlign_, &QComboBox::currentIndexChanged, this, apply);
     return w;
@@ -4949,6 +4954,8 @@ void OptionsBar::refreshFramePage()
     for (int i = 0; i < 5; ++i) frameShapes_[i]->setChecked(f.shape == i);
     frameSidesBox_->setVisible(f.shape == 3);
     frameStarBox_->setVisible(f.shape == 3);
+    frameSmooth_->setVisible(f.shape == 3);
+    frameSmooth_->setChecked(f.s.smoothIndents);
     frameRadiusBox_->setVisible(f.shape == 0 || f.shape == 2 || f.shape == 3);
     frameCustomBox_->setVisible(f.shape == 4);
     frameSides_->setValue(f.s.sides);

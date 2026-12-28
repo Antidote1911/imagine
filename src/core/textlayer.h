@@ -159,6 +159,24 @@ struct ParaStyle {
     double leadingOf(const CharStyle& c) const { return c.leading > 0 ? c.leading : autoLeading / 100.0 * c.size; }
     // Départ d'un pas d'interlignage (Alt + flèches) : un automatique nul repart de 120 %
     double leadingStepBase(const CharStyle& c) const { return c.leading > 0 ? c.leading : (autoLeading > 0 ? autoLeading : kAutoLeading) / 100.0 * c.size; }
+    // Espacements de la boîte Justification (PhotoCraft #29156), en fractions : le moins, l'idéal, le plus. Mots : de l'espace de
+    // la police ; lettres : de cette espace aussi, ajoutée après chaque caractère ; glyphes : de leur largeur. Les lignes prennent
+    // l'idéal, et une ligne justifiée part de lui ; les deux autres sont gardés pour le fichier
+    struct Spacing {
+        struct Range {
+            float least = 0, ideal = 0, most = 0;
+            bool operator==(const Range&) const = default;
+        };
+        Range word{0.8f, 1, 1.33f}, letter{}, glyph{1, 1, 1};
+        static constexpr std::array<float, 2> kWord{0, 10}, kLetter{-1, 5}, kGlyph{0.5f, 2}; // bornes
+        // L'idéal, dans ses bornes quoi que dise un fichier
+        float wordShare() const { return std::clamp(word.ideal, kWord[0], kWord[1]); }
+        float letterShare() const { return std::clamp(letter.ideal, kLetter[0], kLetter[1]); }
+        float glyphScale() const { return std::clamp(glyph.ideal, kGlyph[0], kGlyph[1]); }
+        bool plain() const { return wordShare() == 1 && letterShare() == 0 && glyphScale() == 1; } // ne change rien aux lignes
+        bool operator==(const Spacing&) const = default;
+    };
+    Spacing spacing;
     std::string paraStyle; // style du panneau Styles de paragraphes (vide : celui de base)
     // Alignement de la dernière ligne d'un paragraphe
     Align lastAlign() const { return justify == Justify::None ? align : justify == Justify::LastCenter ? Align::Center : justify == Justify::LastRight ? Align::Right : Align::Left; }
@@ -167,8 +185,8 @@ struct ParaStyle {
 
 // Des réglages à poser sur des paragraphes : seuls les champs choisis changent
 struct ParaPatch {
-    enum Field : uint32_t { Alignment = 1, IndentLeft = 2, IndentRight = 4, IndentFirst = 8, SpaceBefore = 16, SpaceAfter = 32, Hyphenate = 64, Direction = 128, Sheet = 256, AutoLeading = 512, HyphenLimits = 1024 };
-    static constexpr uint32_t kSettings = (2u * HyphenLimits - 1) & ~uint32_t{Sheet}; // tous, sauf le nom du style
+    enum Field : uint32_t { Alignment = 1, IndentLeft = 2, IndentRight = 4, IndentFirst = 8, SpaceBefore = 16, SpaceAfter = 32, Hyphenate = 64, Direction = 128, Sheet = 256, AutoLeading = 512, HyphenLimits = 1024, Spacings = 2048 };
+    static constexpr uint32_t kSettings = (2u * Spacings - 1) & ~uint32_t{Sheet}; // tous, sauf le nom du style
     uint32_t fields = 0;
     ParaStyle value;
     void apply(ParaStyle& to) const;

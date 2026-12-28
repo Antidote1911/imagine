@@ -755,6 +755,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   New › Frame from Layers… and Convert to Frame (a text layer gives a frame shaped like its letters)
 - Slices (`C`): Slice and Slice Select tools (draw, select, move, resize, stacking order, promote, divide, align and distribute, Slice Options), layer-based slices, View › Lock Slices and Clear Slices; slices are saved in `.imagine` files
 - Double-clicking an auto slice opens its options. It becomes a user slice if you change one.
+- **Smooth Star Indents** curves the inner points of a star-shaped frame.
 - With the Frame tool, drag the border to move the frame or one of its eight handles to resize it.
   Hold **Shift** on a corner to keep the aspect ratio or **Alt** to keep the center fixed. The image stays in place.
 - Drag inside the frame to move its image. Double-click to switch between **Image** and **Both**.
@@ -1724,12 +1725,13 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - One font, size, colour or style per range of characters in the same layer
 - Auto type size, glyph alternates offered under the selected character (click one in Show Alternates for Selection to apply it),
   Paragraph Type Size dialog
-- The Character Styles panel menu loads the styles of a PSD or PSB file. Replace updates styles with the same name,
-  Skip keeps them.
+- The Character Styles and Paragraph Styles panel menus load the styles of a PSD or PSB file. Replace updates styles with
+  the same name, Skip keeps them. Ctrl-click selects several styles to delete.
   Keep an `.imagine` copy if you use named styles and disable hyphenation of capitalized words.
   In that case, saving the PSD again in Photoshop can remove the style names and their links to the text.
 - Paragraph panel menu › Justification…: auto leading goes from 0 to 500 % of the type size, for each paragraph (120
-  % by default). A PSD keeps it.
+  % by default). The same dialog sets word spacing, letter spacing and glyph scaling. Lines use the desired value, and
+  justified lines start from it. A PSD keeps these settings.
 - Paragraph panel menu › **Reset Paragraph**: indents, spacing, alignment and lists return to their starting values. Characters do not
   change.
 - **Hyphenate** (Paragraph panel) breaks words at the end of a line, in the language of the text. In a vertical text
@@ -1855,6 +1857,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   into another path.
 - **Delete** removes a selected anchor point with its two segments. The Delete Anchor Point tool joins its neighbors.
 - With Convert Point, Alt-drag a corner to pull a single handle. With Delete Anchor Point, **Enter** hides the selected saved path.
+- On a shape, the first Delete Anchor Point click shows the anchors and the next one removes an anchor.
 - With Add Anchor Point, drag to curve the path; the space bar moves the new point.
 - With Add Anchor Point on a shape, Esc deselects the anchors; a second Esc hides the path.
 

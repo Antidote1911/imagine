@@ -551,6 +551,7 @@ private:
     QToolButton* frameShapes_[5] = {};
     QWidget *frameSidesBox_ = nullptr, *frameRadiusBox_ = nullptr, *frameStarBox_ = nullptr, *frameCustomBox_ = nullptr;
     QSpinBox *frameSides_ = nullptr, *frameStar_ = nullptr;
+    QCheckBox* frameSmooth_ = nullptr;
     QDoubleSpinBox *frameRadius_ = nullptr, *frameStrokeWidth_ = nullptr;
     QToolButton *frameCustom_ = nullptr, *frameStroke_ = nullptr;
     QComboBox* frameStrokeAlign_ = nullptr;

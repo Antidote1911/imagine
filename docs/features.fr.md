@@ -820,6 +820,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Calque › Nouveau › Cadre d'après des calques… et Convertir en cadre (un texte donne un cadre à la forme de ses lettres)
 - Tranches (`C`) : outils Tranche et Sélection de tranche (tracer, choisir, déplacer, redimensionner, ordre, promouvoir, diviser, aligner et répartir, Options de tranche), tranches d'après un calque, Affichage › Verrouiller les tranches et Effacer les tranches ; les tranches sont enregistrées dans les fichiers `.imagine`
 - Un double-clic sur une tranche automatique ouvre ses options. Elle devient une tranche utilisateur si vous en changez une.
+- **Lisser les indentations en étoile** arrondit les creux d’un cadre en étoile.
 - Avec l’outil Image, saisissez le bord du cadre pour le déplacer et tirez une de ses huit poignées pour
   le redimensionner. **Maj** sur un coin garde les proportions et **Alt** fixe le centre. L’image reste en place.
 - Faites glisser l’intérieur pour déplacer l’image. Double-cliquez pour passer de **Image** à **Les deux**
@@ -1876,12 +1877,13 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Une police, un corps, une couleur ou un style pour chaque plage de caractères d'un même calque
 - Corps automatique, variantes de glyphes proposées sous le caractère choisi (un clic dans « Afficher les variantes pour
   la sélection » pose la variante), boîte « Taille du texte de paragraphe »
-- Le menu du panneau Styles de caractères charge ceux d'un fichier PSD ou PSB. Remplacer met à jour les styles de
-  même nom, Ignorer les garde.
+- Les menus des panneaux Styles de caractères et Styles de paragraphes chargent ceux d'un fichier PSD ou PSB. Remplacer
+  met à jour les styles de même nom, Ignorer les garde. Ctrl + clic choisit plusieurs styles à supprimer.
   Gardez une copie `.imagine` si vous utilisez des styles nommés et interdisez la césure des mots à majuscule.
   Dans ce cas, un réenregistrement du PSD dans Photoshop peut supprimer les noms des styles et leur association au texte.
 - Menu du panneau Paragraphe › Justification… : l'interlignage automatique va de 0 à 500 % du corps, paragraphe par
-  paragraphe (120 % au départ). Un PSD le garde.
+  paragraphe (120 % au départ). La même boîte règle l'espacement des mots, celui des lettres et la largeur des glyphes. Les
+  lignes prennent la valeur optimale, et une ligne justifiée part d'elle. Un PSD garde ces réglages.
 - Menu du panneau Paragraphe › **Réinitialiser le paragraphe** : retraits, espaces, alignement et listes reviennent aux réglages de
   départ. Les caractères ne changent pas.
 - **Césure** (panneau Paragraphe) coupe les mots en fin de ligne, dans la langue du texte. Dans un cadre de texte
@@ -2013,6 +2015,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Un point de tracé choisi part avec ses deux segments par **Suppr**. L'outil Suppression de point d'ancrage joint ses voisins.
 - Avec Conversion de point, Alt + glisser sur un sommet ne tire qu'une tangente. Avec Suppression de point d'ancrage, **Entrée**
   cache le tracé enregistré choisi.
+- Sur une forme, le premier clic de Suppression de point d'ancrage montre les points, le suivant en retire un.
 - Avec Ajout de point d'ancrage, glissez pour courber le tracé ; la barre d'espace déplace le nouveau point.
 - Avec Ajout de point d'ancrage sur une forme, Échap retire les points choisis ; un second Échap cache le tracé.
 

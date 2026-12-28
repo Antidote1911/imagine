@@ -280,6 +280,13 @@ static TipProjection penProjection(const BrushSettings& b, const PenPose& pen, f
 }
 
 // L'anneau garde la taille nominale : la pression ne change ni sa taille ni la limite de sa longueur
+bool tipFollowsScreen(const BrushSettings& b)
+{
+    const ShapeDynamics& sd = b.shapeDynamics;
+    const bool along = sd.enabled && (sd.angle.control == BrushControl::Direction || sd.angle.control == BrushControl::InitialDirection);
+    return !along && !b.square && (b.tip || b.roundness < 1);
+}
+
 TipLean penTipLean(const BrushSettings& b, PenPose pen)
 {
     const ShapeDynamics& sd = b.shapeDynamics;
@@ -429,6 +436,7 @@ std::vector<BrushStroke::Dab> BrushStroke::dabsAt(float x, float y, float pressu
             }
         }
         if (!s_.tip && s_.flipX != s_.flipY) angle = -angle; // une pointe ronde retournée : son angle en miroir
+        if (s_.viewAngle != 0 && tipFollowsScreen(s_)) angle += s_.viewAngle; // après les retournements : ils se font à l'écran
         d.enlarged = baseD > unflooredDiameter(pressure);
         d.pressureSized = pressure < 1 && (s_.pressureSize || (sd.enabled && sd.size.control == BrushControl::PenPressure));
         const bool fine = fineEraserDab(pressure, baseD, d);

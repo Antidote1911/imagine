@@ -2176,7 +2176,10 @@ private slots:
             const QByteArray b = f.readAll();
             return std::vector<uint8_t>(b.begin(), b.end());
         };
-        const auto save = [&] { w.command(QStringLiteral("file.save"))->trigger(); };
+        const auto save = [&] {
+            w.currentSession()->setUnsaved(true); // sans changement, Enregistrer est grisé
+            w.command(QStringLiteral("file.save"))->trigger();
+        };
 
         // JPEG : un fichier enregistré à 95 ; la boîte part de sa qualité, gardée telle quelle à l'écriture
         const QString jpg = dir.filePath(QStringLiteral("photo.jpg"));

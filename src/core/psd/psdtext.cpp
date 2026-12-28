@@ -386,6 +386,33 @@ void readZone(float& to, const E* v)
     if (const auto n = v ? v->number() : std::nullopt; n && *n >= 0 && std::isfinite(static_cast<float>(*n))) to = static_cast<float>(*n);
 }
 
+// Espacements des mots, des lettres et des glyphes : EngineData, Txt2 et le réglage
+struct SpacingKey {
+    const char *engine, *txt2;
+    ParaStyle::Spacing::Range ParaStyle::Spacing::*range;
+};
+constexpr SpacingKey kSpacings[] = {{"WordSpacing", "17", &ParaStyle::Spacing::word}, {"LetterSpacing", "18", &ParaStyle::Spacing::letter}, {"GlyphSpacing", "19", &ParaStyle::Spacing::glyph}};
+
+// Trois nombres : le moins, l'idéal, le plus ; une valeur illisible laisse celle d'avant
+void readSpacing(ParaStyle::Spacing::Range& to, const E* v)
+{
+    const auto* list = v ? v->list() : nullptr;
+    if (!list || list->size() != 3) return;
+    std::array<float, 3> r{};
+    for (size_t i = 0; i < 3; ++i) {
+        const auto n = (*list)[i].number();
+        if (!n || !(std::abs(*n) <= 1e6)) return;
+        r[i] = static_cast<float>(*n);
+    }
+    to = {r[0], r[1], r[2]};
+}
+
+E spacingData(const ParaStyle::Spacing::Range& r)
+{
+    const auto real = [](float v) { return E::of(std::round(double{v} * 1e6) / 1e6); };
+    return E::list({real(r.least), real(r.ideal), real(r.most)});
+}
+
 void paragraphSheet(ParaStyle& t, const E* run, const Bases& bases)
 {
     const auto num = [&](std::string_view key) {
@@ -420,6 +447,8 @@ void paragraphSheet(ParaStyle& t, const E* run, const Bases& bases)
     readCount(limits.limit, lookup(run, bases, "ConsecutiveHyphens"));
     readZone(limits.zone, lookup(run, bases, "Zone"));
     t.hyphenation = limits;
+    t.spacing = {};
+    for (const SpacingKey& k : kSpacings) readSpacing(t.spacing.*k.range, lookup(run, bases, k.engine));
 }
 
 struct Character {
@@ -544,8 +573,9 @@ const E* txt2Object(const E* txt2, std::optional<size_t> index, const std::strin
 
 // Les limites de la césure dans l'objet Txt2 d'un texte, « /5 /0 » : des plages « << /0 << /0 << /0 () /5 << … >> >> >> /1 longueur
 // UTF-16 >> ». Photoshop les lit là ; lui seul dit si les mots à majuscule se coupent (/15), et son « sans limite » (/13 à 0) est
-// 8 dans EngineData. La case Césure elle-même (/9) reste celle d'EngineData (PhotoCraft #29151)
-void readTxt2Hyphenation(TextContent& c, const E* object)
+// 8 dans EngineData. La case Césure elle-même (/9) reste celle d'EngineData (PhotoCraft #29151). Les espacements (/17 à /19) s'y
+// lisent aussi avant ceux d'EngineData (#29156)
+void readTxt2Paragraphs(TextContent& c, const E* object)
 {
     const std::vector<E>& runs = listOf(object ? object->path({"0", "5", "0"}) : nullptr);
     if (runs.empty()) return;
@@ -568,6 +598,7 @@ void readTxt2Hyphenation(TextContent& c, const E* object)
         readCount(h.limit, p->get("13"));
         readZone(h.zone, p->get("14"));
         if (const E* on = p->get("15")) h.capitalized = on->flag().value_or(h.capitalized);
+        for (const SpacingKey& k : kSpacings) readSpacing(styles[paragraph].spacing.*k.range, p->get(k.txt2));
     };
     apply();
     for (const Character& ch : characters(c.text)) {
@@ -833,7 +864,7 @@ std::optional<Parsed> parseText(View data, const E* txt2, const CmykSpace* cmyk)
         }
         // Txt2 : crénage optique et fonctions OpenType récentes
         const E* object = txt2Object(txt2, textIndex(*t), c.text);
-        readTxt2Hyphenation(c, object);
+        readTxt2Paragraphs(c, object);
         const std::vector<E>& txt2Runs = listOf(object ? object->path({"0", "6", "0"}) : nullptr);
         if (!txt2Runs.empty()) {
             std::vector<double> l;
@@ -1083,7 +1114,7 @@ E paragraphData(const ParaStyle& t)
                   : t.align == TextContent::Align::Right  ? 1
                   : t.align == TextContent::Align::Center ? 2
                                                           : 0;
-    return E::dict({{"Justification", E::of(j)},
+    E data = E::dict({{"Justification", E::of(j)},
                     {"FirstLineIndent", E::of(double{t.indentFirst})},
                     {"StartIndent", E::of(double{t.indentLeft})},
                     {"EndIndent", E::of(double{t.indentRight})},
@@ -1097,6 +1128,8 @@ E paragraphData(const ParaStyle& t)
                     {"Zone", E::of(double{t.hyphenation.zone})}, // dans l'espace du texte, comme les retraits
                     {"AutoLeading", E::of(t.autoLeading / 100.0)},
                     {"LeadingType", E::of(0)}});
+    for (const SpacingKey& k : kSpacings) data.set(k.engine, spacingData(t.spacing.*k.range));
+    return data;
 }
 
 size_t weight(const E& v)
@@ -1249,6 +1282,12 @@ E buildEngine(const TextContent& t, const std::optional<E>& old, const TextStyle
             // LeadingType n'est pas dans le modèle : celui du fichier reste (PhotoCraft), comme sa valeur exacte d'interlignage si elle vaut encore
             if (properties && properties->get("LeadingType")) data.erase("LeadingType");
             if (const E* a = properties ? properties->get("AutoLeading") : nullptr; a && autoLeadingOf(a) == style.autoLeading) data.erase("AutoLeading");
+            for (const SpacingKey& k : kSpacings) {
+                ParaStyle::Spacing::Range kept = style.spacing.*k.range;
+                if (const E* v = properties ? properties->get(k.engine) : nullptr) readSpacing(kept, v);
+                else continue;
+                if (kept == style.spacing.*k.range) data.erase(k.engine);
+            }
             E sheet = E::dict({{"DefaultStyleSheet", E::of(0)}, {"Properties", over(properties, std::move(data))}});
             if (const int64_t k = index(styles.paragraph, style.paraStyle)) sheet.set("Parent", E::of(k));
             paragraphs.push_back(E::dict({{"ParagraphSheet", std::move(sheet)}}));
@@ -1381,12 +1420,14 @@ bool needsTxt2(const TextContent& t)
     return t.onPath() || std::any_of(runs.begin(), runs.end(), [](const CharRun& r) { return r.style.kerning == CharStyle::Kerning::Optical || (r.style.openType & only) || r.style.stylisticSets; });
 }
 
-// Césure d'un paragraphe dans Txt2
+// Césure et espacements d'un paragraphe dans Txt2
 E txt2Paragraph(const ParaStyle& p)
 {
     const ParaStyle::Hyphenation& h = p.hyphenation;
-    return E::dict({{"9", E::of(p.hyphenate)}, {"10", E::of(h.wordSize)}, {"11", E::of(h.afterFirst)}, {"12", E::of(h.beforeLast)},
+    E data = E::dict({{"9", E::of(p.hyphenate)}, {"10", E::of(h.wordSize)}, {"11", E::of(h.afterFirst)}, {"12", E::of(h.beforeLast)},
                     {"13", E::of(h.limit)}, {"14", E::of(double{h.zone})}, {"15", E::of(h.capitalized)}});
+    for (const SpacingKey& k : kSpacings) data.set(k.txt2, spacingData(p.spacing.*k.range));
+    return data;
 }
 
 // La feuille de paragraphe d'un bloc neuf (« /0 /6 /0 ») : Photoshop refuse un fichier dont le bloc n'en a pas, et se ferme devant
@@ -1402,10 +1443,6 @@ E txt2ParagraphSheet()
     all({"6", "35"}, E::of(1));
     p.set("7", E::of(ParaStyle::kAutoLeading / 100.0));
     p.set("16", E::of(0.5));
-    // Espaces entre les mots, entre les lettres et largeur des lettres : le moins, l'idéal, le plus
-    p.set("17", E::list({E::of(0.8), E::of(1.0), E::of(1.33)}));
-    p.set("18", E::list({E::of(0.0), E::of(0.0), E::of(0.0)}));
-    p.set("19", E::list({E::of(1.0), E::of(1.0), E::of(1.0)}));
     p.set("20", E::of(6));
     p.set("31", E::of(36.0));
     p.set("34", E::of(7));
@@ -1681,16 +1718,23 @@ void restoreHyphenation(Document& doc)
         const Block* block = l.text && l.psd ? typeBlock(l.psd->blocks) : nullptr;
         if (!block) continue;
         std::vector<ParaStyle> styles = l.text->paraStyles();
-        if (std::any_of(styles.begin(), styles.end(), [](const ParaStyle& p) { return p.hyphenation != ParaStyle::Hyphenation{}; })) continue;
+        const auto unset = [&styles](auto member) { return std::ranges::all_of(styles, [&](const ParaStyle& p) { return p.*member == ParaStyle{}.*member; }); };
+        const bool limits = unset(&ParaStyle::hyphenation), spacings = unset(&ParaStyle::spacing);
+        if (!limits && !spacings) continue;
         if (!std::exchange(read, true) && doc.psd) txt2 = parseTxt2(doc.psd->blocks);
         const auto was = parseText(*block->data, txt2.get(), nullptr);
         if (!was) continue;
         const std::vector<ParaStyle> found = was->text.paraStyles();
         const bool same = was->text.text == l.text->text && found.size() == styles.size();
-        // Un texte modifié depuis ne garde que ce que tous ses paragraphes avaient en commun
-        if (!same && std::any_of(found.begin(), found.end(), [&](const ParaStyle& p) { return p.hyphenation != found.front().hyphenation; })) continue;
-        if (std::all_of(found.begin(), found.end(), [](const ParaStyle& p) { return p.hyphenation == ParaStyle::Hyphenation{}; })) continue;
-        for (size_t k = 0; k < styles.size(); ++k) styles[k].hyphenation = (same ? found[k] : found.front()).hyphenation;
+        const auto take = [&](auto member) {
+            // Un texte modifié depuis ne garde que ce que tous ses paragraphes avaient en commun
+            if (!same && std::ranges::any_of(found, [&](const ParaStyle& p) { return p.*member != found.front().*member; })) return false;
+            if (std::ranges::all_of(found, [&](const ParaStyle& p) { return p.*member == ParaStyle{}.*member; })) return false;
+            for (size_t k = 0; k < styles.size(); ++k) styles[k].*member = (same ? found[k] : found.front()).*member;
+            return true;
+        };
+        const bool tookLimits = limits && take(&ParaStyle::hyphenation), tookSpacings = spacings && take(&ParaStyle::spacing);
+        if (!tookLimits && !tookSpacings) continue;
         auto text = std::make_shared<TextContent>(*l.text);
         text->setParaStyles(std::move(styles));
         doc.layer(i).text = std::move(text);

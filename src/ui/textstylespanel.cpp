@@ -22,6 +22,7 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
+#include <QItemSelectionModel>
 #include <QListWidget>
 #include <QMenu>
 #include <QMessageBox>
@@ -29,6 +30,7 @@
 #include <QPushButton>
 #include <QScrollArea>
 #include <QSettings>
+#include <QShortcut>
 #include <QSignalBlocker>
 #include <QToolButton>
 #include <QVBoxLayout>
@@ -57,8 +59,12 @@ TextStylesPanel::TextStylesPanel(ToolState* tools, bool paragraph, QWidget* pare
     layout->setContentsMargins(4, 4, 4, 4);
     list_ = new QListWidget;
     list_->setObjectName(paragraph ? QStringLiteral("paragraphStylesList") : QStringLiteral("characterStylesList"));
+    list_->setSelectionMode(QAbstractItemView::ExtendedSelection);
     layout->addWidget(list_, 1);
+    auto* erase = new QShortcut(QKeySequence::Delete, list_, nullptr, nullptr, Qt::WidgetShortcut);
+    connect(erase, &QShortcut::activated, this, &TextStylesPanel::deleteSelected);
     connect(list_, &QListWidget::itemClicked, this, [this](QListWidgetItem* item) {
+        if (QApplication::keyboardModifiers() & (Qt::ControlModifier | Qt::ShiftModifier)) return updateButtons(); // choisir, sans appliquer
         // Hors d'une saisie, Alt + clic sur un style de caractère ne fait rien à un calque de texte (PhotoCraft #27583)
         const bool alt = QApplication::keyboardModifiers() & Qt::AltModifier;
         if (alt && !paragraph_ && !(editing_.text && editing_.text()) && !textLayers().empty()) return refresh();
@@ -89,13 +95,14 @@ TextStylesPanel::TextStylesPanel(ToolState* tools, bool paragraph, QWidget* pare
     connect(redefine_, &QToolButton::clicked, this, &TextStylesPanel::redefine);
     connect(new_, &QToolButton::clicked, this, &TextStylesPanel::createStyle);
     connect(delete_, &QToolButton::clicked, this, &TextStylesPanel::deleteSelected);
-    connect(list_, &QListWidget::currentRowChanged, this, [this] { delete_->setEnabled(session_ && !selectedName().empty()); });
+    connect(list_, &QListWidget::itemSelectionChanged, this, &TextStylesPanel::updateButtons);
     refresh();
 }
 
 void TextStylesPanel::setSession(Session* session)
 {
     if (session_) disconnect(session_, nullptr, this, nullptr);
+    if (session_ != session) list_->clearSelection(); // plusieurs styles choisis le sont dans un seul document
     session_ = session;
     if (session_) {
         connect(session_, &Session::layersChanged, this, &TextStylesPanel::refresh);
@@ -135,9 +142,29 @@ std::string TextStylesPanel::selectedName() const
     return item ? item->data(kNameRole).toString().toStdString() : std::string();
 }
 
+std::vector<std::string> TextStylesPanel::selectedNames() const
+{
+    std::vector<std::string> out;
+    for (int k = 0; k < list_->count(); ++k)
+        if (list_->item(k)->isSelected())
+            if (std::string name = list_->item(k)->data(kNameRole).toString().toStdString(); !name.empty()) out.push_back(std::move(name));
+    return out;
+}
+
+// Plusieurs styles choisis ne laissent que Supprimer
+void TextStylesPanel::updateButtons()
+{
+    const bool doc = session_ != nullptr, one = list_->selectedItems().size() <= 1;
+    clear_->setEnabled(one && overridden_);
+    redefine_->setEnabled(one && redefinable_ && (paragraph_ || overridden_)); // PhotoCraft #27586
+    new_->setEnabled(doc && one);
+    delete_->setEnabled(doc && !selectedNames().empty());
+}
+
 void TextStylesPanel::refresh()
 {
     const QSignalBlocker block(list_);
+    const std::vector<std::string> several = list_->selectedItems().size() > 1 ? selectedNames() : std::vector<std::string>();
     list_->clear();
     const img::TextStyles empty;
     const img::TextStyles& styles = session_ ? session_->doc().textStyles : empty;
@@ -161,12 +188,14 @@ void TextStylesPanel::refresh()
     };
     add(std::string(), paragraph_ ? tr("Style de paragraphe de base") : tr("Aucun"));
     for (const img::TextStyle& s : paragraph_ ? styles.paragraph : styles.character) add(s.name, QString::fromStdString(s.name));
-    const bool doc = session_ != nullptr;
-    clear_->setEnabled(overridden);
-    redefinable_ = doc && !targets.empty() && used && (paragraph_ || !used->empty());
-    redefine_->setEnabled(redefinable_ && (paragraph_ || overridden)); // PhotoCraft #27586
-    new_->setEnabled(doc);
-    delete_->setEnabled(doc && !selectedName().empty());
+    if (std::ranges::any_of(several, [&](const std::string& name) { return img::findTextStyle(styles, paragraph_, name) != nullptr; })) {
+        list_->clearSelection();
+        for (int k = 0; k < list_->count(); ++k)
+            list_->item(k)->setSelected(std::ranges::count(several, list_->item(k)->data(kNameRole).toString().toStdString()) > 0);
+    }
+    overridden_ = overridden;
+    redefinable_ = session_ && !targets.empty() && used && (paragraph_ || !used->empty());
+    updateButtons();
     showOptions();
 }
 
@@ -263,18 +292,19 @@ void TextStylesPanel::createStyle()
     else session_->editTextStyleList(create);
     if (apply) editing_.apply(name, false), refresh();
     for (int k = 0; k < list_->count(); ++k)
-        if (list_->item(k)->data(kNameRole).toString().toStdString() == name) list_->setCurrentRow(k);
+        if (list_->item(k)->data(kNameRole).toString().toStdString() == name) list_->setCurrentRow(k, QItemSelectionModel::ClearAndSelect);
     delete_->setEnabled(true);
     editOptions(name);
 }
 
 void TextStylesPanel::deleteSelected()
 {
-    const std::string name = selectedName();
-    if (!session_ || name.empty()) return;
+    const std::vector<std::string> names = selectedNames();
+    if (!session_ || names.empty()) return;
     // Un style de caractère demande d'abord (PhotoCraft #27579)
     if (!paragraph_ && !QSettings().value(QStringLiteral("dialogs/characterStyleDeleteSkip")).toBool()) {
-        QMessageBox box(QMessageBox::Warning, tr("Styles de caractères"), tr("Supprimer le style de caractère « %1 » ?").arg(QString::fromStdString(name)),
+        QMessageBox box(QMessageBox::Warning, tr("Styles de caractères"), names.size() > 1 ? tr("Supprimer les styles de caractères sélectionnés ?")
+                                         : tr("Supprimer le style de caractère « %1 » ?").arg(QString::fromStdString(names.front())),
                         QMessageBox::Yes | QMessageBox::No, this);
         box.setObjectName(QStringLiteral("characterStyleDelete"));
         box.button(QMessageBox::Yes)->setText(tr("Oui"));
@@ -283,10 +313,14 @@ void TextStylesPanel::deleteSelected()
         auto* skip = new QCheckBox(tr("Ne plus afficher"));
         box.setCheckBox(skip);
         const QPointer<Session> asked = session_;
-        if (box.exec() != QMessageBox::Yes || !asked || asked != session_ || !img::findTextStyle(session_->doc().textStyles, false, name)) return;
+        if (box.exec() != QMessageBox::Yes || !asked || asked != session_) return;
         if (skip->isChecked()) QSettings().setValue(QStringLiteral("dialogs/characterStyleDeleteSkip"), true); // avec Oui seulement
     }
-    const auto remove = [&](img::Document& d) { return img::deleteTextStyle(d, paragraph_, name); };
+    const auto remove = [&](img::Document& d) {
+        bool any = false;
+        for (const std::string& name : names) any |= img::findTextStyle(d.textStyles, paragraph_, name) && img::deleteTextStyle(d, paragraph_, name);
+        return any;
+    };
     if (paragraph_) session_->editTextStyles(remove, tr("Supprimer le style de paragraphe"));
     else session_->editTextStyleList(remove);
 }
@@ -309,23 +343,29 @@ void TextStylesPanel::loadStylesFrom(const QString& path)
     QApplication::setOverrideCursor(Qt::WaitCursor);
     const bool read = psdfiles::read(path, file, error);
     QApplication::restoreOverrideCursor();
-    const std::vector<img::TextStyle>& found = file.textStyles.character;
+    const QString title = paragraph_ ? tr("Charger les styles de paragraphe") : tr("Charger les styles de caractères");
+    std::vector<img::TextStyle> found = paragraph_ ? file.textStyles.paragraph : file.textStyles.character;
+    // Tout document a son Style de paragraphe de base : celui du fichier ne compte pas (PhotoCraft #31490)
+    if (paragraph_) std::erase_if(found, [](const img::TextStyle& style) { return style.name.empty() || style.name == "Basic Paragraph"; });
     if (!read || found.empty()) {
         const QString name = QFileInfo(path).fileName();
-        QMessageBox::warning(this, tr("Charger les styles de caractères"),
-                             read ? tr("Aucun style de caractère chargé : « %1 » n'en contient pas.").arg(name)
-                                  : tr("Aucun style de caractère chargé : « %1 » n'a pas pu être lu comme un fichier PSD ou PSB. %2").arg(name, error));
+        QMessageBox::warning(this, title,
+                             read ? (paragraph_ ? tr("Aucun style de paragraphe chargé : « %1 » n'en contient pas.")
+                                                 : tr("Aucun style de caractère chargé : « %1 » n'en contient pas.")).arg(name)
+                                  : (paragraph_ ? tr("Aucun style de paragraphe chargé : « %1 » n'a pas pu être lu comme un fichier PSD ou PSB. %2")
+                                                 : tr("Aucun style de caractère chargé : « %1 » n'a pas pu être lu comme un fichier PSD ou PSB. %2")).arg(name, error));
         return;
     }
     img::TextStyles fresh;
+    std::vector<img::TextStyle>& added = paragraph_ ? fresh.paragraph : fresh.character;
     std::vector<img::TextStyle> known;
-    for (const img::TextStyle& style : found) (img::findTextStyle(s->doc().textStyles, false, style.name) ? known : fresh.character).push_back(style);
+    for (const img::TextStyle& style : found) (img::findTextStyle(s->doc().textStyles, paragraph_, style.name) ? known : added).push_back(style);
     bool replace = false;
     if (!known.empty()) {
-        QMessageBox box(QMessageBox::Question, tr("Charger les styles de caractères"),
+        QMessageBox box(QMessageBox::Question, title,
                         tr("%n style(s) de ce fichier existe(nt) déjà sous ce nom dans le document.", nullptr, static_cast<int>(known.size())), QMessageBox::NoButton, this);
         box.setObjectName(QStringLiteral("characterStylesDuplicates"));
-        box.setInformativeText(tr("%n style(s) nouveau(x) sera (seront) ajouté(s).", nullptr, static_cast<int>(fresh.character.size())) + QLatin1Char('\n') +
+        box.setInformativeText(tr("%n style(s) nouveau(x) sera (seront) ajouté(s).", nullptr, static_cast<int>(added.size())) + QLatin1Char('\n') +
                                tr("Remplacer donne aux styles du document les réglages du fichier. Ignorer les laisse comme ils sont."));
         auto* take = box.addButton(tr("Remplacer"), QMessageBox::AcceptRole);
         auto* skip = box.addButton(tr("Ignorer"), QMessageBox::NoRole);
@@ -338,12 +378,13 @@ void TextStylesPanel::loadStylesFrom(const QString& path)
     if (replace)
         s->editTextStyles([&](img::Document& d) {
             const img::TextStyles before = d.textStyles;
-            for (const img::TextStyle& style : known) img::setTextStyle(d, false, style.name, style);
+            for (const img::TextStyle& style : known) img::setTextStyle(d, paragraph_, style.name, style);
             img::addMissingTextStyles(d.textStyles, fresh);
             return !(d.textStyles == before);
-        }, tr("Charger les styles de caractères"));
-    else if (!fresh.character.empty()) s->loadTextStyles(fresh);
-    emit message(tr("%n style(s) de caractères chargé(s).", nullptr, static_cast<int>(fresh.character.size() + (replace ? known.size() : 0))));
+        }, title);
+    else if (!added.empty()) s->loadTextStyles(fresh);
+    const int loaded = static_cast<int>(added.size() + (replace ? known.size() : 0));
+    emit message(paragraph_ ? tr("%n style(s) de paragraphe chargé(s).", nullptr, loaded) : tr("%n style(s) de caractères chargé(s).", nullptr, loaded));
 }
 
 bool TextStylesPanel::styleUsed(const std::string& name, bool active) const
@@ -683,12 +724,13 @@ void TextStylesPanel::duplicateSelected()
     if (paragraph_) session_->editTextStyles(duplicate, tr("Dupliquer le style"));
     else session_->editTextStyleList(duplicate);
     for (int k = 0; k < list_->count(); ++k)
-        if (list_->item(k)->data(kNameRole).toString().toStdString() == made) list_->setCurrentRow(k);
+        if (list_->item(k)->data(kNameRole).toString().toStdString() == made) list_->setCurrentRow(k, QItemSelectionModel::ClearAndSelect);
 }
 
 void TextStylesPanel::fillMenu(QMenu& menu)
 {
-    const bool picked = session_ && list_->currentItem() && (!selectedName().empty() || paragraph_);
+    const bool one = list_->selectedItems().size() <= 1;
+    const bool picked = session_ && one && list_->currentItem() && (!selectedName().empty() || paragraph_);
     // L'ordre et les groupes de Photoshop (PhotoCraft #27590, #31500)
     const bool typing = editing_.text && editing_.text();
     menu.addAction(tr("Nouveau style"), this, &TextStylesPanel::createStyle)->setEnabled(new_->isEnabled());
@@ -697,8 +739,8 @@ void TextStylesPanel::fillMenu(QMenu& menu)
     menu.addAction(tr("Dupliquer le style"), this, &TextStylesPanel::duplicateSelected)->setEnabled(picked);
     menu.addAction(tr("Supprimer le style"), this, &TextStylesPanel::deleteSelected)->setEnabled(delete_->isEnabled());
     // Un style de caractère : au menu, même sans remplacement ; jamais pendant une saisie (PhotoCraft #27586)
-    menu.addAction(tr("Redéfinir le style"), this, &TextStylesPanel::redefine)->setEnabled(redefinable_ && (paragraph_ || !typing));
-    if (!paragraph_) menu.addAction(tr("Charger les styles de caractères…"), this, &TextStylesPanel::loadStyles)->setEnabled(session_);
+    menu.addAction(tr("Redéfinir le style"), this, &TextStylesPanel::redefine)->setEnabled(one && redefinable_ && (paragraph_ || !typing));
+    menu.addAction(paragraph_ ? tr("Charger les styles de paragraphe…") : tr("Charger les styles de caractères…"), this, &TextStylesPanel::loadStyles)->setEnabled(session_ && one);
     menu.addSeparator();
     menu.addAction(tr("Effacer le remplacement"), this, &TextStylesPanel::clearOverride)->setEnabled(clear_->isEnabled());
     if (menuTail) menuTail(menu);

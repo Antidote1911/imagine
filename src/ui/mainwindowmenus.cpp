@@ -791,7 +791,8 @@ void MainWindow::createMenus()
         if (id == QLatin1String("view.zoomIn") && zoomFull_) return true; // rien de plus à agrandir : l'étape ne rate pas
         // Un effet seul de la Galerie de filtres se joue aussi là où la galerie est refusée, comme par son entrée de menu
         const bool single = std::exchange(singleGalleryStep_, false) && a && !a->isEnabled() && galleryEffects_;
-        if (single) a->setEnabled(true);
+        // Une étape enregistre comme avant, même sans changement (PhotoCraft #29977)
+        if (single || (a && id == QLatin1String("file.save") && currentSession())) a->setEnabled(true);
         if (!a || !a->isEnabled() || !done_.contains(id)) return false;
         a->trigger();
         if (single) {

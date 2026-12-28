@@ -826,6 +826,32 @@ private slots:
         poly->click();
         QCOMPARE(w.tools().frame.shape, 3);
         QVERIFY(sides->isVisible());
+        {
+            // Lisser les indentations en étoile : les creux de l'étoile deviennent des courbes (PhotoCraft #33935)
+            auto* smooth = w.findChild<QCheckBox*>(QStringLiteral("frameSmoothIndents"));
+            auto* star = w.findChild<QSpinBox*>(QStringLiteral("frameStarRatio"));
+            QVERIFY(smooth && star && smooth->isVisible() && !smooth->isChecked());
+            const auto knots = [&] {
+                return ToolState::shapePath(Tool::Polygon, w.tools().frameShapeSettings(), 0, 0, 100, 100).subpaths[0].knots.size();
+            };
+            star->setValue(50);
+            QCOMPARE(knots(), size_t(2 * sides->value()));
+            {
+                // La proportion se compte sur l'apothème du polygone (PhotoCraft #13876)
+                const double n = sides->value(), k = 0.5 * std::cos(std::numbers::pi / n);
+                const auto a = ToolState::shapePath(Tool::Polygon, w.tools().frameShapeSettings(), 0, 0, 100, 100).subpaths[0].knots[1].anchor;
+                const auto b = img::polygonInBox(0, 0, 100, 100, sides->value(), k).subpaths[0].knots[1].anchor;
+                QVERIFY(std::abs(a.x - b.x) < 1e-6 && std::abs(a.y - b.y) < 1e-6);
+            }
+            smooth->click();
+            QVERIFY(w.tools().frame.s.smoothIndents);
+            QCOMPARE(knots(), size_t(sides->value()));
+            star->setValue(100); // un polygone : rien à lisser
+            QCOMPARE(knots(), size_t(sides->value()));
+            smooth->click();
+            w.findChild<QToolButton*>(QStringLiteral("frameShape1"))->click();
+            QVERIFY(!smooth->isVisible());
+        }
         w.findChild<QToolButton*>(QStringLiteral("frameShape1"))->click();
         QVERIFY(!radius->isVisible());
         rect->click();
@@ -1122,7 +1148,7 @@ private slots:
         {
             // Menu du panneau › Dupliquer le style : la copie suit sa source ; on la supprime
             QMenu menu;
-            chars->list()->setCurrentRow(1);
+            chars->list()->setCurrentRow(1, QItemSelectionModel::ClearAndSelect);
             chars->fillMenu(menu);
             QAction* dup = nullptr;
             for (QAction* x : menu.actions())
@@ -1320,7 +1346,7 @@ private slots:
             QVERIFY(c->editTextLayer(a));
             QTest::keyClick(c, Qt::Key_End);
             QTest::keyClicks(c, QStringLiteral("x"));
-            chars->list()->setCurrentRow(1);
+            chars->list()->setCurrentRow(1, QItemSelectionModel::ClearAndSelect);
             chars->findChild<QToolButton*>(QStringLiteral("styleDelete"))->click();
             QVERIFY(s->doc().textStyles.character.empty());
             QTest::keyClicks(c, QStringLiteral("y"));
@@ -1350,7 +1376,7 @@ private slots:
             s->setUnsaved(false);
         }
         // Supprimer le style : le calque garde ses réglages
-        paras->list()->setCurrentRow(1);
+        paras->list()->setCurrentRow(1, QItemSelectionModel::ClearAndSelect);
         paras->findChild<QToolButton*>(QStringLiteral("styleDelete"))->click();
         QVERIFY(s->doc().textStyles.paragraph.empty());
         QVERIFY(s->doc().layer(a).text->align == img::TextContent::Align::Center && s->doc().layer(a).text->paraStyle.empty());
@@ -1445,6 +1471,50 @@ private slots:
         QMenu other;
         paragraphs.fillMenu(other);
         QVERIFY(!has(other, "Charger les styles de caractères…"));
+
+        // Le panneau Styles de paragraphe charge les siens (PhotoCraft #31490)
+        const QString file = dir.filePath(QStringLiteral("paragraphes.psd"));
+        {
+            Session* source = w.newDocument(300, 200, true)->session();
+            const int m = source->newTextLayer(t);
+            for (const char* name : {"Chapeau", "Légende", "Note"}) {
+                img::TextStyle style;
+                style.name = name;
+                style.chars.fields = img::CharPatch::Size;
+                style.chars.value.size = 22.f;
+                source->doc().textStyles.paragraph.push_back(style);
+            }
+            QVERIFY(img::applyTextStyle(source->doc(), true, "Chapeau", {m}));
+            QVERIFY(psdfiles::write(file, source->doc(), error));
+            source->setUnsaved(false);
+        }
+        const size_t characters = s->doc().textStyles.character.size();
+        paragraphs.setSession(s);
+        paragraphs.loadStylesFrom(file);
+        QCOMPARE(s->doc().textStyles.paragraph.size(), size_t(3));
+        QCOMPARE(s->doc().textStyles.character.size(), characters);
+        // Ctrl + clic en choisit plusieurs : seul Supprimer reste, et une seule étape les retire (PhotoCraft #31492)
+        QListWidget* list = paragraphs.list();
+        paragraphs.show();
+        const auto click = [&](int row, Qt::KeyboardModifiers mods) {
+            QTest::mouseClick(list->viewport(), Qt::LeftButton, mods, list->visualItemRect(list->item(row)).center());
+        };
+        const auto button = [&](const char* name) { return paragraphs.findChild<QToolButton*>(QLatin1String(name)); };
+        list->clearSelection();
+        click(1, Qt::ControlModifier);
+        click(3, Qt::ControlModifier);
+        QCOMPARE(list->selectedItems().size(), 2);
+        QVERIFY(button("styleDelete")->isEnabled() && !button("styleNew")->isEnabled() && !button("styleRedefine")->isEnabled());
+        paragraphs.refresh();
+        QCOMPARE(list->selectedItems().size(), 2);
+        const int count = s->history().index();
+        paragraphs.deleteSelected();
+        QCOMPARE(s->history().index(), count + 1);
+        QCOMPARE(s->doc().textStyles.paragraph.size(), size_t(1));
+        QCOMPARE(QString::fromStdString(s->doc().textStyles.paragraph[0].name), QStringLiteral("Légende"));
+        paragraphs.deleteSelected(); // rien de choisi : le voisin reste
+        QCOMPARE(s->doc().textStyles.paragraph.size(), size_t(1));
+        s->setUnsaved(false);
     }
 
     // Styles : Nouveau pendant une saisie (PhotoCraft #27573), marque des paragraphes (#31484), menu (#31500), étapes (#31558)
@@ -1566,8 +1636,8 @@ private slots:
             QStringList rows;
             for (const QAction* x : menu.actions()) rows << (x->isSeparator() ? QStringLiteral("-") : x->text());
             QCOMPARE(rows, (QStringList{QStringLiteral("Nouveau style"), QStringLiteral("Options de style…"), QStringLiteral("-"), QStringLiteral("Dupliquer le style"),
-                                        QStringLiteral("Supprimer le style"), QStringLiteral("Redéfinir le style"), QStringLiteral("-"), QStringLiteral("Effacer le remplacement"),
-                                        QStringLiteral("-"), w.command(QStringLiteral("type.loadDefaultTypeStyles"))->text(), w.command(QStringLiteral("type.saveDefaultTypeStyles"))->text()}));
+                                        QStringLiteral("Supprimer le style"), QStringLiteral("Redéfinir le style"), QStringLiteral("Charger les styles de paragraphe…"), QStringLiteral("-"),
+                                        QStringLiteral("Effacer le remplacement"), QStringLiteral("-"), w.command(QStringLiteral("type.loadDefaultTypeStyles"))->text(), w.command(QStringLiteral("type.saveDefaultTypeStyles"))->text()}));
         }
         s->setUnsaved(false);
         s->markSaved(QStringLiteral("/tmp/paragraphes.imagine"));
@@ -2937,6 +3007,43 @@ private slots:
         edit();
         w.command(QStringLiteral("file.save"))->trigger();
         QCOMPARE(asked, 2);
+        // Rien à enregistrer : grisé ; le fichier modifié ou supprimé ailleurs, ou un changement, le rend (PhotoCraft #29977, #26071)
+        {
+            QAction* save = w.command(QStringLiteral("file.save"));
+            const auto refresh = [&] {
+                QEvent e(QEvent::ActivationChange);
+                QApplication::sendEvent(&w, &e);
+            };
+            QVERIFY(!save->isEnabled());
+            QVERIFY(intrude());
+            refresh();
+            QVERIFY(save->isEnabled());
+            QVERIFY(QFile::remove(path));
+            refresh();
+            QVERIFY(save->isEnabled());
+            save->trigger();
+            QVERIFY(QFile::exists(path) && !save->isEnabled());
+            edit();
+            QVERIFY(save->isEnabled());
+            s->undo();
+            save->trigger();
+            const QDateTime old = QDateTime::currentDateTime().addDays(-2);
+            QFile f(path);
+            QVERIFY(f.open(QIODevice::ReadWrite) && f.setFileTime(old, QFileDevice::FileModificationTime));
+            f.close();
+            s->markSaved(path);
+            QVERIFY(!save->isEnabled());
+            QVERIFY(w.findChild<ActionsPanel*>()->playSteps({img::ActionStep{"file.save"}})); // une étape enregistre quand même
+            QVERIFY(QFileInfo(path).lastModified() > old.addDays(1));
+            QCOMPARE(asked, 2);
+            const int tab = w.documentArea()->tabs()->currentIndex();
+            CanvasWidget* fresh = w.newDocument(20, 20, true);
+            QVERIFY(!save->isEnabled());
+            fresh->session()->addLayer();
+            QVERIFY(save->isEnabled());
+            fresh->session()->setUnsaved(false);
+            w.documentArea()->tabs()->setCurrentIndex(tab);
+        }
         // Une action ne demande pas ; un fichier disparu est simplement écrit de nouveau
         auto* panel = w.findChild<ActionsPanel*>();
         edit();

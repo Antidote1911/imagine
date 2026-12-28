@@ -91,6 +91,9 @@ struct TextLayoutInfo {
         img::CharStyle style;
         QFont font;
         double shift = 0;
+        // Vertical : ce que les espacements du paragraphe ajoutent après chaque caractère, et après une espace en plus. En
+        // lignes, la police les porte
+        double letter = 0, word = 0;
     };
     std::vector<Span> spans;
     const Span& spanAt(int index) const;

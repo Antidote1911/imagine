@@ -149,7 +149,34 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 - [x] Tracés et texte, série 325 : « Sélection : Calques actifs / Tous les calques » fonctionne pour la Sélection de tracé et la
       Sélection directe (#13272, #33164) ; Coller les attributs de texte dans Edition › Collage spécial (#29697) ; Réinitialiser
       les caractères sans calque de texte vise le prochain texte (#32336). Essais `typingStyleAndLockedText` et ceux des tracés.
-- [ ] Un PNG incorporé reste un PNG après modification de son contenu (#27006).
+- [x] Cadres, pinceau et plans de travail, série 326 : « Lisser les indentations en étoile » pour un cadre polygonal (#33935), dont
+      la proportion d'étoile se compte sur l'apothème (#13876) ; une
+      pointe plate ou échantillonnée du Pinceau et de la Gomme garde son angle à l'écran dans une vue tournée, curseur
+      compris (#28481) ; Format des pixels coche l'entrée dont le libellé montre le facteur (#32409) ; un calque d'un pixel
+      copié reste sur un plan de travail d'un pixel (#34352). Essai `brushTipInRotatedView`.
+- [x] Fichier › Enregistrer grisé tant que rien n'est à enregistrer, série 327 (#29977, #26071) : document neuf ou inchangé. Il reste
+      possible quand une autre application a modifié ou supprimé le fichier, et une étape d'action enregistre toujours.
+      Écart : une transformation, une saisie ou un recadrage ouverts comptent comme un changement même sans rien modifier.
+      Essai `saveAsksWhenChangedOnDisk`.
+- [x] Styles de texte et points d'ancrage, série 328 : Ctrl ou Maj + clic choisit plusieurs styles de caractères ou de paragraphe,
+      que Supprimer (ou la touche Suppr) retire en une étape (#31492) ; Charger les styles de paragraphe… depuis un PSD ou un PSB
+      (#31490) ; Suppression de point d'ancrage : le premier clic sur la forme active ne fait que montrer ses points, et un clic
+      dans le vide les cache (#33484, #12769). Déjà conformes : purge du presse-papiers (#29695), rayon de Médiane d'une action
+      (#30816). Reste : après une suppression sur un tracé enregistré, choisir le point suivant (#12769).
+      Essais `characterStylesLoad` et `removedAnchorLeavesSegment`.
+- [x] Formes, série 329 : après l'ajout d'un composant à un calque de forme, le cadre de redimensionnement de l'outil de forme
+      n'entoure que lui, jusqu'au choix d'un autre calque (#34018). Essai `shapeBoxAndCorners`.
+- [x] Calques de motif, série 330 : à ±90°, non liés, à 100 % et sans décalage, le motif tourne autour de son premier pixel et
+      suit la parité de ses côtés, mesurée par PhotoCraft (#25836, #26332) ; les formes et les effets gardent la rotation
+      ordinaire. « Charger les styles de paragraphe… » s'enregistre aussi dans un script. Essais `testPatternQuarterTurn` et
+      `panelCommandRows`.
+- [x] Texte, série 331 : espacement des mots, des lettres et des glyphes par paragraphe (#29156), réglé dans la boîte Justification
+      du panneau Paragraphe, gardé par `.imagine`, PSD (EngineData et Txt2) et `imagine-cli`. Essais `paragraphSpacings` et
+      `testPsdFixtures`.
+- [ ] Espacements : plusieurs espaces de suite ne reçoivent l'espacement des mots qu'une fois (Qt) ; un texte venu d'un PSD et
+      ramené aux espacements ou aux limites de césure de départ reprend ceux du PSD à la réouverture du `.imagine`.
+- [x] Un PNG incorporé reste un PNG après modification de son contenu, tant qu'un PNG en garde tout ; sinon le contenu prend
+      l'extension d'Imagine (#27006), série 326. Essai `turnsWaitAndContentsKeepTheirFile`.
 - [ ] Variantes contextuelles allumées par défaut, l'arrêt étant enregistré dans le fichier (#32338).
 - [ ] Avec une couche alpha pour cible, la barre d'options des formes montre encore Forme au lieu de Pixels (#33437).
 

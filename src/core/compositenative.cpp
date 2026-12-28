@@ -145,7 +145,7 @@ class FillPaint {
 public:
     using Color = std::array<float, 4>;
     // shape : le fond d'une forme garde la courbe d'opacité partagée (bakeFillOpacity)
-    FillPaint(const FillContent& f, Rect frame, const DocumentColor& c, bool shape) : f_(f), frame_(frame), c_(c), inks_(c.format.mode == ColorMode::Cmyk && f.kind != FillContent::Kind::Pattern)
+    FillPaint(const FillContent& f, Rect frame, const DocumentColor& c, bool shape) : f_(f), frame_(frame), c_(c), shape_(shape), inks_(c.format.mode == ColorMode::Cmyk && f.kind != FillContent::Kind::Pattern)
     {
         if (f.kind == FillContent::Kind::Pattern) {
             if (f.patternWidth > 0 && f.patternHeight > 0 && f.patternPixels.size() == static_cast<size_t>(f.patternWidth) * static_cast<size_t>(f.patternHeight) * 4)
@@ -170,7 +170,10 @@ public:
         if (f_.kind == FillContent::Kind::Pattern) {
             const double ox = (f_.align ? frame_.x : 0) + double(f_.patternX), oy = (f_.align ? frame_.y : 0) + double(f_.patternY);
             for (int i = 0; i < n; ++i) {
-                const std::array<float, 4> p = tile_ ? tile_->at(x + i + 0.5 - ox, y + 0.5 - oy) : std::array<float, 4>{1, 1, 1, 1};
+                const auto turned = tile_ && !shape_ ? quarterTurnTexel(f_, x + i, y) : std::nullopt;
+                const std::array<float, 4> p = turned  ? tile_->texel((*turned)[0], (*turned)[1])
+                                               : tile_ ? tile_->at(x + i + 0.5 - ox, y + 0.5 - oy)
+                                                       : std::array<float, 4>{1, 1, 1, 1};
                 if (p[3] <= 0.f) {
                     out(i, Color{}, 0.f);
                     continue;
@@ -270,6 +273,7 @@ private:
     const FillContent& f_;
     Rect frame_;
     const DocumentColor& c_;
+    bool shape_;
     bool inks_;
     Color solid_{};
     std::vector<std::pair<float, Color>> stops_;

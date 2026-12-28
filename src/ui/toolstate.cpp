@@ -1164,12 +1164,17 @@ img::Path ToolState::shapePath(Tool tool, const ShapeSettings& s, double x, doub
     case Tool::EllipseShape: return img::ellipseShape(std::min(x, x + w), std::min(y, y + h), std::abs(w), std::abs(h));
     case Tool::Triangle: return img::roundCorners(img::triangleShape(x, y, w, h), s.triangleRadius);
     case Tool::Polygon: {
-        const double ratio = s.starIndent > 0 ? 1 - std::clamp(s.starIndent, 1.0, 99.0) / 100 : 1;
+        double ratio = s.starIndent > 0 ? 1 - std::clamp(s.starIndent, 1.0, 99.0) / 100 : 1;
         const bool star = ratio < 1;
+        if (star && s.starOfApothem) ratio *= std::cos(std::numbers::pi / std::clamp(s.sides, 3, 100));
         // Une étoile n'arrondit que ses pointes, comme dans Photoshop (règle de PhotoCraft)
         const img::Path p = s.polygonInscribed ? img::polygonShape(std::min(x, x + w), std::min(y, y + h), std::abs(w), std::abs(h), s.sides, ratio)
                                                : img::polygonInBox(x, y, w, h, s.sides, ratio);
-        return img::roundCorners(p, s.polygonRadius, [star](size_t i) { return !star || i % 2 == 0; });
+        img::Path rounded = img::roundCorners(p, s.polygonRadius, [star](size_t i) { return !star || i % 2 == 0; });
+        if (!star || !s.smoothIndents || p.subpaths.empty()) return rounded;
+        std::vector<img::PathPoint> indents; // les sommets impairs
+        for (size_t i = 1; i < p.subpaths[0].knots.size(); i += 2) indents.push_back(p.subpaths[0].knots[i].anchor);
+        return img::smoothIndents(std::move(rounded), indents);
     }
     case Tool::Star: // règle de PhotoCraft : rayon intérieur à 0,5, seules les pointes s'arrondissent
         return img::roundCorners(img::polygonShape(std::min(x, x + w), std::min(y, y + h), std::abs(w), std::abs(h), std::clamp(s.starPoints, 3, 20), 0.5),
@@ -1214,6 +1219,7 @@ ToolState::ShapeSettings ToolState::frameShapeSettings() const
     ShapeSettings s = frame.s;
     s.radii = {frame.radius, frame.radius, frame.radius, frame.radius};
     s.triangleRadius = s.polygonRadius = frame.radius;
+    s.starOfApothem = true;
     s.polygonInscribed = false; // le polygone remplit la boîte du cadre (PhotoCraft #22430)
     return s;
 }

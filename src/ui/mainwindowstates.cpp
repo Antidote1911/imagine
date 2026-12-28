@@ -797,6 +797,11 @@ void MainWindow::updateActions()
                 if (a->isVisible()) mark(a, ratio);
                 else a->setChecked(false);
             }
+            // À défaut, la première dont le libellé montre ce facteur, avant un format enregistré : 0,91 coche D1/DV NTSC (0,91),
+            // de facteur 0,9091 (PhotoCraft #32409)
+            for (const auto& [id, ratio] : kPixelAspects)
+                if (QAction* a = commands_[QLatin1String(id)]; !found && a->isVisible() && std::abs(std::round(ratio * 100) / 100 - c->pixelAspect()) < 1e-6)
+                    a->setChecked(found = true);
             for (QAction* a : pixelAspectActions_) mark(a, a->data().toDouble());
             commands_[QStringLiteral("view.pixelAspectRatio.custom")]->setEnabled(c);
             // Supprimer… : tant qu'un autre format que Pixels carrés est dans la liste

@@ -4061,6 +4061,27 @@ private slots:
         drag({300, 150}, {320, 150}, Qt::AltModifier); // autour du centre
         QVERIFY(live() && live()->rect == (std::array<double, 4>{80, 100, 240, 100}));
         s->undo();
+        // Un composant ajouté par un outil de forme a seul le cadre, jusqu'à un autre calque (PhotoCraft #34018)
+        {
+            w.setTool(Tool::EllipseShape);
+            drag({150, 230}, {200, 260}, Qt::ShiftModifier);
+            const auto path = [&] { return s->doc().activeLayer()->vmask->path; };
+            QCOMPARE(path().subpaths.size(), size_t(2));
+            const img::Path was = path();
+            const auto box = [](const img::Path& p, size_t k) { return *img::Path{{p.subpaths[k]}, p.rule}.controlBounds(); };
+            const auto [x0, y0, x1, y1] = box(was, 1);
+            const int added = s->history().index();
+            drag({x1, (y0 + y1) / 2}, {x1 + 40, (y0 + y1) / 2});
+            QCOMPARE(s->history().index(), added + 1);
+            QVERIFY(path().subpaths[0] == was.subpaths[0]);
+            const auto now = box(path(), 1);
+            QVERIFY(std::abs(now[0] - x0) < 1e-6 && std::abs(now[2] - x1 - 40) < 1.5 && std::abs(now[3] - y1) < 1e-6);
+            s->undo();
+            w.setTool(Tool::PathSelection); // la Sélection de tracé encadre tout le calque
+            drag({300, 150}, {300, 150});
+            s->undo();
+            QCOMPARE(path().subpaths.size(), size_t(1));
+        }
         // Échap et un changement d'outil abandonnent le geste
         drag({300, 150}, {400, 150}, {}, false);
         QTest::keyClick(c, Qt::Key_Escape);
@@ -9780,6 +9801,30 @@ private slots:
         QCOMPARE(child->path(), path);
         QVERIFY(QFileInfo(path).size() > 0);
         QCOMPARE(s->history().label(s->history().index()), QStringLiteral("Mettre à jour les objets dynamiques"));
+
+        // Un PNG incorporé le reste tant qu'un PNG garde tout le contenu modifié (PhotoCraft #27006)
+        {
+            const auto smart = [&] {
+                for (int i = 0; i < s->doc().layerCount(); ++i)
+                    if (s->doc().layer(i).smart) return i;
+                return -1;
+            };
+            const auto named = [&](const char* name) {
+                img::SmartObject sm = *s->doc().layer(smart()).smart;
+                sm.fileName = name;
+                s->doc().layer(smart()).smart = std::make_shared<const img::SmartObject>(std::move(sm));
+            };
+            const auto name = [&] { return s->doc().layer(smart()).smart->fileName; };
+            child->markSaved({}); // de nouveau sans fichier à lui
+            named("photo.png");
+            QVERIFY(child->fill(img::Rgba8{220, 20, 60, 255}, {}, QStringLiteral("Remplir")));
+            w.command(QStringLiteral("file.save"))->trigger();
+            QVERIFY(!child->isModified());
+            QCOMPARE(name(), std::string("photo.png"));
+            child->addLayer();
+            w.command(QStringLiteral("file.save"))->trigger();
+            QCOMPARE(name(), std::string("photo.imagine"));
+        }
 
         // Point de fuite : Annuler garde la grille et le Tampon
         w.documentArea()->tabs()->setCurrentIndex(0);

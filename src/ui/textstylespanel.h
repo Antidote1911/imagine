@@ -45,7 +45,7 @@ public:
     void redefine();
     void createStyle();
     void deleteSelected();
-    void loadStyles(); // menu du panneau Styles de caractères : ceux d'un PSD ou d'un PSB
+    void loadStyles(); // menu du panneau : ceux d'un PSD ou d'un PSB
     void loadStylesFrom(const QString& path);
     void editOptions(const std::string& name); // sous la liste ; « Aucun » n'en a pas
     void closeOptions();
@@ -61,6 +61,8 @@ signals:
 
 private:
     std::string selectedName() const;
+    std::vector<std::string> selectedNames() const; // Ctrl ou Maj + clic en choisit plusieurs, pour Supprimer (PhotoCraft #31492)
+    void updateButtons();
     std::vector<int> textLayers() const;
     std::vector<img::TextContent> texts() const; // le texte visé : les caractères en cours de saisie, sinon les calques
     void buildOptions();
@@ -81,5 +83,6 @@ private:
     std::optional<std::string> open_;             // style dont les options sont ouvertes
     bool filling_ = false;
     QToolButton *clear_ = nullptr, *redefine_ = nullptr, *new_ = nullptr, *delete_ = nullptr;
+    bool overridden_ = false;
     bool redefinable_ = false; // le texte visé a partout le même style nommé
 };

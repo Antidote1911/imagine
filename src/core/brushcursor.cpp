@@ -185,7 +185,7 @@ std::vector<Ring> sampledTipOutline(const BrushTip& tip, bool full)
 SampledTipPlace sampledTipPlace(const BrushSettings& b, SampleType sample)
 {
     SampledTipPlace place{b.size};
-    if (!b.tip || !b.tip->valid() || !(b.size > 0) || b.dualBrush.enabled || b.angle != 0 || b.roundness < 1 || b.flipX || b.flipY ||
+    if (!b.tip || !b.tip->valid() || !(b.size > 0) || b.dualBrush.enabled || b.angle != 0 || (b.viewAngle != 0 && tipFollowsScreen(b)) || b.roundness < 1 || b.flipX || b.flipY ||
         !measuredSampledTip(b, sample) || !b.tip->mips()->binary)
         return place;
     const int side = std::max(b.tip->width, b.tip->height);

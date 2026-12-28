@@ -784,6 +784,8 @@ struct ToolState {
         double fixedWidth = 0, fixedHeight = 0, ratioWidth = 1, ratioHeight = 1;
         bool fromCenter = false;
         double starIndent = 0;    // « Indentation des côtés en étoile » (%) ; 0 : polygone
+        bool smoothIndents = false; // « Lisser les indentations en étoile », pour les cadres (PhotoCraft #33935)
+        bool starOfApothem = false; // proportion de l'étoile comptée sur l'apothème du polygone, pour les cadres (#13876)
         double weight = 1;        // Trait : épaisseur (px)
         bool arrowStart = false, arrowEnd = false;
         double arrowWidth = 5, arrowLength = 10, arrowConcavity = 0; // px, concavité en %

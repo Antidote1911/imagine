@@ -23389,6 +23389,24 @@ static void testPolygonBoxAndArrowOutline()
     };
     const std::vector<PathPoint> five = {{500, 300}, {600, 338.2}, {561.8, 400}, {438.2, 400}, {400, 338.2}};
     CHECK(same(polygonInBox(400, 300, 200, 100, 3, 1), {{500, 300}, {600, 400}, {400, 400}}, 0.05));
+    {
+        // Creux lissés d'une étoile, mesurés par PhotoCraft (#33935) : ancrage, poignée sortante, poignée entrante
+        const Path star = polygonInBox(450, 40, 100, 100, 5, 0.5 * std::cos(std::numbers::pi / 5)); // 50 % de l'apothème
+        std::vector<PathPoint> indents;
+        for (size_t i = 1; i < star.subpaths[0].knots.size(); i += 2) indents.push_back(star.subpaths[0].knots[i].anchor);
+        const auto tips = [](size_t i) { return i % 2 == 0; };
+        const Path p = smoothIndents(star, indents);
+        const double want[5][6] = {{500, 40, 508.3, 64.8, 491.7, 64.8}, {550, 78.2, 530.2, 94.2, 525, 77.5}, {530.9, 140, 510.3, 125.1, 523.8, 114.8},
+                                   {469.1, 140, 476.2, 114.8, 489.7, 125.1}, {450, 78.2, 475, 77.5, 469.8, 94.2}};
+        CHECK(p.subpaths[0].knots.size() == 5);
+        for (size_t i = 0; i < 5 && i < p.subpaths[0].knots.size(); ++i) {
+            const Knot& k = p.subpaths[0].knots[i];
+            const double got[6] = {k.anchor.x, k.anchor.y, k.out.x, k.out.y, k.in.x, k.in.y};
+            for (int j = 0; j < 6; ++j) CHECK(std::abs(got[j] - want[i][j]) <= 0.5);
+        }
+        CHECK(smoothIndents(roundCorners(star, 5, tips), indents).subpaths[0].knots.size() == 10); // deux points par pointe arrondie
+        CHECK(smoothIndents(star, {}).subpaths[0].knots.size() == 10);
+    }
     CHECK(same(polygonInBox(400, 300, 200, 100, 4, 1), {{600, 300}, {600, 400}, {400, 400}, {400, 300}}, 0.05));
     CHECK(same(polygonInBox(400, 300, 200, 100, 5, 1), five, 0.05) && same(polygonInBox(600, 400, -200, -100, 5, 1), five, 0.05));
     CHECK(same(polygonInBox(400, 300, 200, 100, 6, 1), {{550, 300}, {600, 350}, {550, 400}, {450, 400}, {400, 350}, {450, 300}}, 0.05));
@@ -25165,6 +25183,11 @@ static void testCopyOffset()
         Document t = start();
         const auto [dx, dy] = copyOffset(t, {pixels(t, r)}, {0, 0, 200, 150}, {300, 100}, chosen);
         CHECK(r.x + dx == x && r.y + dy == y);
+    }
+    // Un pixel seul reste sur un plan d'un pixel, dans les deux sens (PhotoCraft #34352)
+    for (const auto& [w, h, x, y] : std::initializer_list<std::tuple<int, int, int, int>>{{1, 1, 10, 10}, {1, 5, 10, 11}, {5, 1, 11, 10}}) {
+        Document t = start();
+        CHECK(copyOffset(t, {pixels(t, {0, 0, 1, 1})}, {0, 0, w, h}, {10, 10}, false, {100, 100}) == std::pair(x, y));
     }
     {
         // Des calques d'un même plan de travail y gardent leur place (PhotoCraft #28104)
@@ -27454,6 +27477,61 @@ static std::vector<Rgba8> renderAll(const Document& d)
     std::vector<Rgba8> px(static_cast<size_t>(d.width()) * static_cast<size_t>(d.height()));
     d.composite(d.bounds(), reinterpret_cast<uint8_t*>(px.data()), static_cast<std::ptrdiff_t>(d.width()) * 4);
     return px;
+}
+
+// Le pixel du motif que montre chaque pixel d'un calque tourné d'un quart de tour, mesuré par PhotoCraft (#26332)
+static void testPatternQuarterTurn()
+{
+    struct Case {
+        int w, h;
+        float angle;
+        std::array<int, 10> columns, rows; // colonne du motif pour chaque ligne, ligne du motif pour chaque colonne
+    };
+    const std::vector<Case> cases = {
+        {8, 6, 90, {0, 6, 5, 4, 3, 2, 1, 0, 0, 6}, {0, 1, 2, 3, 4, 5, 0, 1, 2, 3}},
+        {8, 6, -90, {0, 1, 2, 3, 4, 5, 6, 7, 0, 1}, {0, 4, 3, 2, 1, 0, 0, 4, 3, 2}},
+        {8, 8, 90, {0, 6, 5, 4, 3, 2, 1, 0, 0, 6}, {0, 1, 2, 3, 4, 5, 6, 7, 0, 1}},
+        {8, 5, 90, {0, 7, 6, 5, 4, 3, 2, 1, 0, 7}, {0, 1, 2, 3, 4, 0, 1, 2, 3, 4}},
+        {8, 5, -90, {0, 0, 1, 2, 3, 4, 5, 6, 0, 0}, {0, 4, 3, 2, 1, 0, 4, 3, 2, 1}},
+        {7, 6, 90, {0, 6, 5, 4, 3, 2, 1, 0, 6, 5}, {0, 0, 1, 2, 3, 4, 0, 0, 1, 2}},
+        {7, 5, 90, {0, 6, 5, 4, 3, 2, 1, 0, 6, 5}, {0, 1, 2, 3, 4, 0, 1, 2, 3, 4}},
+    };
+    for (const Case& c : cases) {
+        FillContent f;
+        f.kind = FillContent::Kind::Pattern;
+        f.align = false;
+        f.patternWidth = c.w, f.patternHeight = c.h, f.patternAngle = c.angle;
+        for (int y = 0; y < c.h; ++y)
+            for (int x = 0; x < c.w; ++x) f.patternPixels.insert(f.patternPixels.end(), {static_cast<uint8_t>(x * 20), static_cast<uint8_t>(y * 20), 128, 255});
+        Document d(10, 10);
+        d.layer(d.addLayer("Motif")).fill = std::make_shared<const FillContent>(f);
+        const std::vector<Rgba8> shown = renderAll(d);
+        bool row = true, whole = true;
+        for (int y = 0; y < 10; ++y) {
+            uint8_t px[40];
+            renderFillRow(f, {0, 0, 10, 10}, 0, y, 10, px);
+            for (int x = 0; x < 10; ++x) {
+                const int u = c.columns[static_cast<size_t>(y)] * 20, v = c.rows[static_cast<size_t>(x)] * 20;
+                row = row && px[x * 4] == u && px[x * 4 + 1] == v;
+                const Rgba8 p = shown[static_cast<size_t>(y * 10 + x)];
+                whole = whole && p.r == u && p.g == v;
+            }
+        }
+        CHECK(row);
+        CHECK(whole);
+    }
+    // Lié, décalé, à une autre échelle ou sous un autre angle : la rotation ordinaire
+    FillContent f;
+    f.patternWidth = f.patternHeight = 8, f.patternAngle = 90, f.align = false;
+    CHECK(quarterTurnTexel(f, 0, 0));
+    for (const int k : {0, 1, 2, 3}) {
+        FillContent g = f;
+        if (k == 0) g.align = true;
+        if (k == 1) g.patternX = 1;
+        if (k == 2) g.scale = 0.5f;
+        if (k == 3) g.patternAngle = 45;
+        CHECK(!quarterTurnTexel(g, 0, 0));
+    }
 }
 
 // Contours sur fond noir et transparent, mires de la série 36 dans Photoshop 28.1.
@@ -39457,6 +39535,53 @@ static void testPsdFixtures()
             CHECK(decodeDocument(native.data(), native.size(), back, why) && back.layer(0).text->paraStyles() == out.paraStyles());
         }
         CHECK(encodeText(TextContent{}).size() < encodeText([] { TextContent t; t.hyphenation.limit = 1; return t; }()).size());
+    }
+    // Espacements par paragraphe : fichier natif, EngineData et Txt2, qui prime (PhotoCraft #29156)
+    {
+        using S = ParaStyle::Spacing;
+        const S wide{{0.5f, 1.5f, 3}, {-0.25f, 0.25f, 0.5f}, {0.5f, 1.25f, 2}};
+        CHECK(S{}.plain() && !wide.plain());
+        CHECK((S{{0, 99, 99}, {0, 99, 99}, {0, 0, 0}}.wordShare() == 10 && S{{}, {0, 99, 99}, {}}.letterShare() == 5 && S{{}, {}, {}}.glyphScale() == 0.5f));
+        for (const bool block : {false, true}) {
+            Document d(60, 60);
+            d.addLayer("Texte");
+            TextContent out;
+            out.text = "é😀un\ndeux";
+            out.setParaStyles({{.spacing = wide}, {}});
+            if (block) out.kerning = CharStyle::Kerning::Optical; // seul Txt2 le dit
+            const auto encoded = encodeText(out);
+            CHECK(decodeText(encoded.data(), encoded.size()) == out);
+            d.layer(0).text = std::make_shared<const TextContent>(out);
+            auto bytes = savePsd(d);
+            const auto find = [&](std::string_view key) { return std::search(bytes.begin(), bytes.end(), key.begin(), key.end()); };
+            for (const char* key : {"/WordSpacing [ .5 1.5 3.0 ]", "/WordSpacing [ .8 1.0 1.33 ]", "/LetterSpacing", "/GlyphSpacing"}) CHECK(find(key) != bytes.end());
+            const Document read = openPsd(bytes);
+            CHECK(read.layer(0).text && read.layer(0).text->paraStyles() == out.paraStyles());
+            // Un document natif d'avant les espacements les retrouve dans ses données PSD
+            Document old = read;
+            TextContent t = *old.layer(0).text;
+            t.restyleParagraphs([](ParaStyle& s) { s.spacing = {}; });
+            old.layer(0).text = std::make_shared<const TextContent>(t);
+            const auto native = encodeDocument(old);
+            Document back(1, 1);
+            std::string why;
+            CHECK(decodeDocument(native.data(), native.size(), back, why) && back.layer(0).text->paraStyles() == out.paraStyles());
+            const auto word = find("/WordSpacing [ .5 1.5");
+            if (word == bytes.end()) continue;
+            *(word + 18) = '2';
+            CHECK(openPsd(bytes).layer(0).text->paraStyles().front().spacing.word.ideal == (block ? 1.5f : 2.5f));
+        }
+        ParaStyle a, b;
+        b.spacing = wide;
+        const ParaPatch p = ParaPatch::between(a, b);
+        CHECK(p.fields == ParaPatch::Spacings);
+        p.apply(a);
+        CHECK(a == b);
+        TextContent t;
+        t.text = "a";
+        t.spacing = wide;
+        t.resetParagraphs(0, 1);
+        CHECK(t.spacing == S{});
     }
     // Un ParagraphSheet par paragraphe, dans les deux sens ; le dernier peut être vide
     for (const bool trailing : {false, true}) {
@@ -54870,6 +54995,7 @@ static void testFrequencySeparation()
     X(testCopyOffset) \
     X(testTurnedShadows) \
     X(testGuides) \
+    X(testPatternQuarterTurn) \
     X(testLayerStyles) \
     X(testGlowDetails) \
     X(testGlowAlphaAndFlatContour) \

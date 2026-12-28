@@ -67,6 +67,11 @@ GradientPreset fillGradientPreset(const FillContent& f);
 // niveau entier ; before : le dégradé modifié, dont les couleurs gardent leur gris (PhotoCraft #32934). Rien ailleurs
 void toneFillGradient(FillContent& f, const DocumentColor& c, const FillContent* before = nullptr);
 
+// Calque de motif non lié, à 100 %, sans décalage et tourné d'un quart de tour (±90°) : le pixel du motif que montre le
+// pixel (x, y) du document. La grille tourne autour de son premier pixel ; selon la parité des côtés, un axe de longueur
+// paire montre deux fois le premier pixel du motif et jamais le dernier (PhotoCraft #25836, #26332). Rien pour les autres
+std::optional<std::array<int, 2>> quarterTurnTexel(const FillContent& f, int x, int y);
+
 // Position (0 à 1) d'un dégradé de remplissage au centre du pixel (x, y), cadre frame (règles de PhotoCraft,
 // mesurées sur Photoshop : extrémités du linéaire et du réfléchi calées sur des pixels entiers)
 // overlay : celle d'une Incrustation en dégradé, dont le centre tombe sur un pixel quand la largeur et la hauteur du

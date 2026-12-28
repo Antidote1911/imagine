@@ -51,6 +51,7 @@ public:
     // Couleur prémultipliée (0 à 1) au point (x, y) compté depuis l'origine du motif, en pixels du document
     std::array<float, 4> at(double x, double y) const;
     void sample(double x, double y, float* out) const; // toutes les couches
+    std::array<float, 4> texel(int u, int v) const;    // le pixel (u, v) du motif, qui se répète
     std::pair<double, double> map(double x, double y) const; // du document au motif
     void turn(double angle);                                 // un autre angle, à la même échelle
 

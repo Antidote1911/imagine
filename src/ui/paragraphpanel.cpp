@@ -13,13 +13,16 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QMenu>
+#include <QPushButton>
 #include <QSpinBox>
 #include <QToolButton>
 #include <QVBoxLayout>
 
 #include <algorithm>
+#include <array>
 #include <iterator>
 #include <span>
+#include <utility>
 
 ParagraphPanel::ParagraphPanel(ToolState* tools, QWidget* parent, bool properties) : QWidget(parent), tools_(tools)
 {
@@ -173,8 +176,9 @@ void ParagraphPanel::fillMenu(QMenu& menu, bool text)
     menu.addAction(tr("Réinitialiser le paragraphe"), this, &ParagraphPanel::resetRequested)->setEnabled(text);
 }
 
-// L'interlignage automatique des paragraphes, en pourcentage du corps, de 0 à 500 % (PhotoCraft #29165). Les espacements des
-// mots, des lettres et des glyphes de cette boîte de Photoshop n'existent pas dans PhotoCraft
+// L'interlignage automatique des paragraphes, en pourcentage du corps, de 0 à 500 % (PhotoCraft #29165), et les espacements
+// des mots, des lettres et des glyphes (#29156), que PhotoCraft n'offre qu'en commande. Une valeur hors des bornes, lue dans un
+// fichier, reste permise
 void ParagraphPanel::editJustification()
 {
     using P = img::ParaPatch;
@@ -193,13 +197,80 @@ void ParagraphPanel::editJustification()
     const double shown = field->value();
     field->selectAll();
     form->addRow(tr("Interlignage auto :"), field);
+    using Spacing = img::ParaStyle::Spacing;
+    using Range = Spacing::Range;
+    const Spacing start = tools_->text.spacing;
+    struct Row {
+        QString label;
+        const char* name;
+        Range Spacing::*range;
+        std::array<float, 2> limits;
+    };
+    const Row rows[] = {{tr("Espacement des mots :"), "wordSpacing", &Spacing::word, Spacing::kWord},
+                        {tr("Espacement des lettres :"), "letterSpacing", &Spacing::letter, Spacing::kLetter},
+                        {tr("Largeur des glyphes :"), "glyphSpacing", &Spacing::glyph, Spacing::kGlyph}};
+    static constexpr std::pair<const char*, float Range::*> parts[] = {{"Least", &Range::least}, {"Ideal", &Range::ideal}, {"Most", &Range::most}};
+    auto* grid = new QGridLayout;
+    const QString heads[] = {tr("Minimum"), tr("Optimal"), tr("Maximum")};
+    for (int k = 0; k < 3; ++k) grid->addWidget(new QLabel(heads[k]), 0, k + 1);
+    std::array<std::array<QDoubleSpinBox*, 3>, 3> fields{};
+    std::array<std::array<double, 3>, 3> before{};
+    for (size_t r = 0; r < 3; ++r) {
+        grid->addWidget(new QLabel(rows[r].label), static_cast<int>(r) + 1, 0);
+        for (size_t k = 0; k < 3; ++k) {
+            const double value = double{start.*rows[r].range.*parts[k].second} * 100;
+            auto* f = fields[r][k] = new QDoubleSpinBox;
+            f->setObjectName(QLatin1String(rows[r].name) + QLatin1String(parts[k].first));
+            f->setAccessibleName(rows[r].label + QLatin1Char(' ') + heads[k]);
+            f->setDecimals(1);
+            f->setSuffix(tr(" %"));
+            f->setRange(std::min(rows[r].limits[0] * 100.0, value), std::max(rows[r].limits[1] * 100.0, value));
+            f->setValue(value);
+            before[r][k] = f->value();
+            grid->addWidget(f, static_cast<int>(r) + 1, static_cast<int>(k) + 1);
+        }
+    }
+    form->addRow(grid);
+    if (tools_->mixedParagraph(P::Spacings)) {
+        auto* note = new QLabel(tr("Les paragraphes sélectionnés ont des espacements différents. Une modification leur donne à tous ceux-ci."));
+        note->setObjectName(QStringLiteral("spacingMixed"));
+        note->setWordWrap(true);
+        form->addRow(note);
+    }
+    auto* order = new QLabel(tr("La valeur optimale doit être entre le minimum et le maximum."));
+    order->setObjectName(QStringLiteral("spacingOrder"));
+    order->setWordWrap(true);
+    order->hide();
+    form->addRow(order);
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    const auto check = [=] {
+bool changed = false;
+        for (size_t r = 0; r < 3; ++r)
+            for (size_t k = 0; k < 3; ++k) changed = changed || fields[r][k]->value() != before[r][k];
+        const bool sorted = std::ranges::all_of(fields, [](const auto& f) { return f[0]->value() <= f[1]->value() && f[1]->value() <= f[2]->value(); });
+        order->setVisible(changed && !sorted);
+        buttons->button(QDialogButtonBox::Ok)->setEnabled(!changed || sorted);
+    };
+    for (const auto& line : fields)
+        for (QDoubleSpinBox* f : line) connect(f, &QDoubleSpinBox::valueChanged, &d, check);
     connect(buttons, &QDialogButtonBox::accepted, &d, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, &d, &QDialog::reject);
     form->addRow(buttons);
-    if (d.exec() != QDialog::Accepted || field->value() == shown || field->value() < 0) return;
-    tools_->text.autoLeading = static_cast<float>(field->value());
-    tools_->paraChosen |= P::AutoLeading;
+    if (d.exec() != QDialog::Accepted) return;
+    Spacing spacing = start;
+    for (size_t r = 0; r < 3; ++r)
+        for (size_t k = 0; k < 3; ++k) // sans réécrire arrondies les valeurs laissées
+            if (fields[r][k]->value() != before[r][k]) spacing.*rows[r].range.*parts[k].second = static_cast<float>(fields[r][k]->value() / 100);
+    const bool leading = field->value() != shown && field->value() >= 0;
+    if (!leading && spacing == start) return;
+    if (leading) {
+        tools_->text.autoLeading = static_cast<float>(field->value());
+        tools_->paraChosen |= P::AutoLeading;
+    }
+    if (spacing != start) {
+        tools_->text.spacing = spacing;
+        tools_->paraChosen |= P::Spacings;
+    }
     emit changed();
 }
 

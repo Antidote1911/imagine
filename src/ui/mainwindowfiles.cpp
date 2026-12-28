@@ -1030,8 +1030,22 @@ bool MainWindow::saveAs(CanvasWidget* canvas, QString* failure, bool fromSave)
     return !copy && session && !session->isModified();
 }
 
+// Enregistrer n'a rien à écrire (PhotoCraft #29977, #26071) : un document neuf auquel rien n'a changé, ou inchangé depuis son
+// ouverture ou son enregistrement. Un fichier modifié ou supprimé par une autre application se réenregistre, comme le contenu
+// d'un objet dynamique, qui n'a pas de fichier. Une transformation, une saisie ou un recadrage ouverts comptent comme un changement.
+bool MainWindow::nothingToSave() const
+{
+    const CanvasWidget* c = currentCanvas();
+    if (!c) return true;
+    const Session* s = c->session();
+    if (s->isModified() || s->healing() || s->isLate() || c->isTransforming() || c->isEditingText() || c->cropPending()) return false;
+    if (s->path().isEmpty()) return s->smartContentsId() == 0;
+    return !s->fileStamp() || Session::fileStampOf(s->path()) == s->fileStamp();
+}
+
 void MainWindow::updateSaveAll()
 {
+    commands_[QStringLiteral("file.save")]->setEnabled(!nothingToSave());
     bool dirty = false;
     for (int i = 0; !savingAll_ && !dirty && i < area_->count(); ++i)
         if (auto* canvas = canvasAt(i)) dirty = canvas->session()->isModified();

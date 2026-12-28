@@ -763,6 +763,7 @@ private:
     static QPointF boxHandle(const QRectF& box, int i);
     // Cadre et pastilles de rayon des formes choisies (canvasshapebox.cpp)
     struct ShapeBox {
+        size_t first = 0; // premier sous-tracé encadré ; 0 : tout le tracé
         std::vector<int> layers;
         QRectF bounds;                      // des tracés, en pixels du document
         std::optional<img::LiveShape> line; // trait dynamique seul avec l'outil Trait
@@ -787,6 +788,11 @@ private:
         std::vector<Shape> shapes;
         double radius = 0;
     } shapeDrag_;
+    // Le composant qu'un outil de forme vient d'ajouter à une forme : ses sous-tracés, les derniers du tracé (PhotoCraft #34018)
+    struct AddedComponent {
+        uint64_t layer = 0;
+        size_t first = 0, end = 0;
+    } addedComponent_;
     uint64_t placedCustomShape_ = 0; // calque que l'outil Forme personnalisée vient de placer : le seul encadré avec lui
     bool shapeCornersShown() const;
     std::optional<ShapeBox> shapeBox() const;
@@ -1528,6 +1534,8 @@ public:
 private:
     double zoom_ = 1;
     double viewAngle_ = 0;
+    double heldTipAngle_ = 0; // tipViewAngle() à l'appui du trait en cours
+    double tipViewAngle() const;
     double pixelAspect_ = 1;
     bool aspectCorrection_ = true;
     bool viewFlipped_ = false;
@@ -1975,6 +1983,9 @@ private:
     // calque ou tracé, ou un de ses points pris avec Ctrl (PhotoCraft #33102) ; 0 : aucun
     uint64_t shapeAway_ = 0;
     bool shapePutAway() const;
+    uint64_t drawnShape_ = 0; // calque de forme dont un outil de tracé a montré les points
+    void trackDrawnShape();
+    bool shapeUndrawn() const;
     Tool anchorsHiddenTool_{}; // l'outil de ce premier Échap : un autre repart de son propre premier Échap (PhotoCraft 5484840798)
     bool pathEndKey(class QKeyEvent* e);
     PathGrab componentAt(QPointF pos) const;

@@ -521,6 +521,7 @@ private:
     // fromSave : demandé par Enregistrer, qui propose tous les types
     bool saveAs(CanvasWidget* canvas, QString* failure = nullptr, bool fromSave = false);
     void saveAll();
+    bool nothingToSave() const;
     void updateSaveAll();
     bool savingAll_ = false;
     bool saveACopy(CanvasWidget* canvas);

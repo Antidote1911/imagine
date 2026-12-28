@@ -136,6 +136,7 @@ const std::vector<PanelCommand>& panelCommands()
 
         {"panel.paragraphStyles.clearOverride", "paragraphStyles", "TextStylesPanel", "Effacer le remplacement"},
         {"panel.paragraphStyles.redefine", "paragraphStyles", "TextStylesPanel", "Redéfinir le style"},
+        {"panel.paragraphStyles.load", "paragraphStyles", "TextStylesPanel", "Charger les styles de paragraphe…"},
         {"panel.paragraphStyles.new", "paragraphStyles", "TextStylesPanel", "Nouveau style"},
         {"panel.paragraphStyles.duplicate", "paragraphStyles", "TextStylesPanel", "Dupliquer le style"},
         {"panel.paragraphStyles.delete", "paragraphStyles", "TextStylesPanel", "Supprimer le style"},

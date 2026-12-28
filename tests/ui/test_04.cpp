@@ -807,6 +807,112 @@ private slots:
         QVERIFY(dest.doc().textStyles.paragraph.empty());
     }
 
+    // Espacements d'un paragraphe (PhotoCraft #29156) : l'idéal est une part de l'espace de la police, et le paragraphe suivant ne
+    // bouge pas ; la boîte Justification les pose et refuse un ordre faux
+    void paragraphSpacings()
+    {
+        using S = img::ParaStyle::Spacing;
+        const QString line = QStringLiteral("Third one.");
+        constexpr int second = 6; // début de « one. »
+        const auto text = [&](const S& s, int kind, img::ParaStyle::Justify justify) {
+            img::TextContent t;
+            t.text = (line + QLatin1Char('\n') + line).toStdString();
+            t.size = 18;
+            t.kerning = img::CharStyle::Kerning::Zero;
+            t.openType = 0; // une ligature se défait dès que les lettres s'écartent
+            t.box = kind != 0;
+            t.boxW = t.boxH = 400;
+            t.vertical = kind == 2;
+            if (t.vertical) t.openType |= img::CharStyle::RotateRoman;
+            t.setParaStyles({{.justify = justify, .spacing = s}, {.justify = justify}});
+            return t;
+        };
+        const S plain;
+        const auto with = [](float word, float letter, float glyph) { return S{{word, word, word}, {letter, letter, letter}, {glyph, glyph, glyph}}; };
+        for (const auto& [kind, justify] : {std::pair{0, img::ParaStyle::Justify::None}, {1, img::ParaStyle::Justify::LastLeft}, {2, img::ParaStyle::Justify::None}}) {
+            const auto base = layoutText(text(plain, kind, justify));
+            const auto& from = base->lines[0].carets;
+            const double space = from[second] - from[second - 1];
+            QVERIFY(space > 1);
+            for (const S& s : {with(2, 0, 1), with(0, 0, 1), with(1, 0.2f, 1), with(1, -0.1f, 1), with(1, 0, 1.5f)}) {
+                const auto info = layoutText(text(s, kind, justify));
+                const auto& at = info->lines[0].carets;
+                for (int i = 0; i < line.size(); ++i) {
+                    const auto n = static_cast<size_t>(i);
+                    const double want = (from[n] - from[0]) * s.glyph.ideal + (i >= second ? space * (s.word.ideal - 1) : 0) + i * space * s.letter.ideal;
+                    QVERIFY2(std::abs(at[n] - at[0] - want) < 0.3, qPrintable(QStringLiteral("%1, caractère %2 : %3 au lieu de %4").arg(kind).arg(i).arg(at[n] - at[0]).arg(want)));
+                }
+                QCOMPARE(info->lines[1].carets, base->lines[1].carets);
+                QCOMPARE(info->lines[1].base, base->lines[1].base);
+            }
+        }
+        // En disposition Bloc, l'espace élargie prend une plus grande part de la ligne
+        img::TextContent block = text(plain, 1, img::ParaStyle::Justify::None);
+        block.text = line.toStdString();
+        block.setParaStyles({{}});
+        block.dynamic = img::DynamicText{};
+        const auto share = [](const img::TextContent& t) {
+            const auto info = layoutText(t);
+            const auto& c = info->lines[0].carets;
+            return info->lines.size() == 1 ? (c[second] - c[second - 1]) / (c.back() - c.front()) : 0;
+        };
+        const double usual = share(block);
+        block.spacing = with(3, 0, 1);
+        const double wide = share(block);
+        QVERIFY2(usual == 0 || wide == 0 || wide > usual * 1.5, qPrintable(QStringLiteral("%1 %2").arg(usual).arg(wide)));
+
+        MainWindow w;
+        w.show();
+        QVERIFY(w.newDocument(600, 400, true));
+        Session* s = w.currentSession();
+        img::TextContent t = text(plain, 0, img::ParaStyle::Justify::None);
+        t.spacing.word.least = 0.123456f; // laissée telle quelle par la boîte
+        t.m = {1, 0, 0, 1, 50, 50};
+        const int layer = s->newTextLayer(t);
+        s->commitText(QStringLiteral("Texte"));
+        w.setTool(Tool::Type);
+        w.command(QStringLiteral("window.panel.paragraph"))->trigger();
+        const auto edit = [&](const std::function<void(QDialog*)>& change) {
+            QMenu menu;
+            w.paragraphPanel()->fillMenu(menu);
+            auto* action = menu.findChild<QAction*>(QStringLiteral("paragraphJustification"));
+            QVERIFY(action);
+            bool seen = false;
+            QTimer::singleShot(0, this, [&] {
+                auto* d = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(d);
+                const auto close = qScopeGuard([&] { if (d->isVisible()) d->reject(); });
+                change(d);
+                seen = true;
+                d->accept();
+            });
+            action->trigger();
+            QVERIFY(seen);
+        };
+        const auto field = [](QDialog* d, const char* name) { return d->findChild<QDoubleSpinBox*>(QLatin1String(name)); };
+        const int steps = s->history().count();
+        edit([&](QDialog* d) { QCOMPARE(field(d, "wordSpacingMost")->value(), 133.); });
+        QCOMPARE(s->history().count(), steps); // rien de changé
+        edit([&](QDialog* d) {
+            auto* ok = d->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok);
+            auto* order = d->findChild<QLabel*>(QStringLiteral("spacingOrder"));
+            QVERIFY(ok->isEnabled() && !order->isVisible());
+            field(d, "wordSpacingIdeal")->setValue(150);
+            QVERIFY(!ok->isEnabled() && order->isVisible());
+            field(d, "wordSpacingMost")->setValue(200);
+            QVERIFY(ok->isEnabled() && !order->isVisible());
+            field(d, "letterSpacingMost")->setValue(900); // borné à 500 %
+            field(d, "glyphSpacingIdeal")->setValue(100);
+        });
+        QCOMPARE(s->history().count(), steps + 1);
+        const S want{{0.123456f, 1.5f, 2}, {0, 0, 5}, {1, 1, 1}};
+        const auto shown = [&] { return s->doc().layer(layer).text->paraStyles(); };
+        QVERIFY(shown()[0].spacing == want && shown()[1].spacing == want);
+        QCOMPARE(shown()[0].autoLeading, 120.f);
+        s->undo();
+        QVERIFY(shown()[0].spacing == t.spacing && shown()[1].spacing == t.spacing);
+    }
+
     // Boîte Justification du panneau Paragraphe : l'interlignage automatique, de 0 à 500 % du corps (PhotoCraft #29165)
     void paragraphAutoLeading()
     {

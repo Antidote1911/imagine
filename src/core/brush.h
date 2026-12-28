@@ -168,6 +168,9 @@ struct BrushSettings {
     float angle = 0;
     float roundness = 1;
     bool flipX = false, flipY = false;
+    // Rotation de la vue à l'appui (degrés, sens horaire à l'écran) : une pointe qui suit l'écran (tipFollowsScreen) y garde son
+    // angle (PhotoCraft #28481). Posée par la vue pour un trait, ni gardée ni enregistrée.
+    float viewAngle = 0;
     bool spacingEnabled = true; // case Pas
     ShapeDynamics shapeDynamics{};
     Scattering scattering{};
@@ -256,6 +259,9 @@ float brushRandom(uint64_t seed, uint64_t index, uint64_t stream);
 float brushNoise(int x, int y, uint64_t salt);
 // Menu du panneau Paramètres de forme › Effacer les commandes de forme (PhotoCraft, clear_brush_controls) : les sections
 // reviennent à leurs réglages par défaut, sauf la pointe, le Lissage et les sections verrouillées.
+// La pointe garde-t-elle son angle à l'écran dans une vue tournée ? Une pointe ronde à 100 % d'arrondi reste avec le document, et
+// celle dont l'angle suit la direction du trait reste le long du trait (PhotoCraft #28481)
+bool tipFollowsScreen(const BrushSettings& b);
 BrushSettings clearBrushControls(const BrushSettings& current);
 // Réinitialiser tous les paramètres verrouillés : les cadenas s'ouvrent, et chaque section qui l'était, sauf le Lissage,
 // reprend les réglages de preset, la forme prédéfinie choisie (nullptr : ils restent) (PhotoCraft #27457)

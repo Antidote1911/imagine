@@ -788,6 +788,30 @@ private slots:
         QCOMPARE(c->pathSelection(), (std::set<std::pair<int, int>>{{0, 0}, {0, 2}}));
         s->deletePath(0);
 
+        // Suppression de point : le premier clic sur la forme active montre ses points, le second en retire un ; un clic dans le vide
+        // les cache de nouveau (PhotoCraft #33484)
+        w.setTool(Tool::Move);
+        s->newShapeLayer(img::rectShape(20, 60, 60, 40), {255, 0, 0, 255}, QStringLiteral("Forme"));
+        s->addLayer();
+        w.setTool(Tool::DeleteAnchorPoint);
+        s->setActiveLayer(s->doc().active() - 1);
+        {
+            const auto knots = [&] { return s->doc().activeLayer()->vmask->path.subpaths[0].knots.size(); };
+            const int at = s->history().index();
+            for (int pass = 0; pass < 2; ++pass) {
+                click(20, 60);
+                QCOMPARE(knots(), size_t(4));
+                QCOMPARE(c->pathSelection().size(), size_t(1));
+                click(150, 30);
+                QVERIFY(c->pathSelection().empty());
+                QCOMPARE(s->history().index(), at);
+            }
+            click(20, 60);
+            click(20, 60);
+            QCOMPARE(knots(), size_t(3));
+        }
+        w.setTool(Tool::DirectSelection);
+
         s->newShapeLayer(img::rectShape(60, 60, 40, 40), {255, 0, 0, 255}, QStringLiteral("F"));
         s->doc().activeLayer()->vmask->path.subpaths[0].knots.resize(1);
         s->pathEdited(QStringLiteral("Tracé"));
@@ -4440,6 +4464,13 @@ private slots:
         saved()->trigger();
         QCOMPARE(c->pixelAspect(), 1.25);
         QVERIFY(saved()->isChecked());
+        // La coche va au préréglage dont le libellé montre le facteur : 0,91 pour D1/DV NTSC (PhotoCraft #32409)
+        c->session()->setPixelAspect(0.91, {}, QStringLiteral("Format des pixels"));
+        QTRY_VERIFY(w.command(QStringLiteral("view.pixelAspectRatio.d1DvNtsc"))->isChecked());
+        QVERIFY(!saved()->isChecked());
+        QCOMPARE(c->pixelAspect(), 0.91);
+        saved()->trigger();
+        QVERIFY(saved()->isChecked() && !w.command(QStringLiteral("view.pixelAspectRatio.d1DvNtsc"))->isChecked());
         // Supprimer… : Pixels carrés grisé, le premier autre choisi ; un préréglage quitte le sous-menu
         QAction* del = w.command(QStringLiteral("view.pixelAspectRatio.delete"));
         QAction* ntsc = w.command(QStringLiteral("view.pixelAspectRatio.d1DvNtsc"));

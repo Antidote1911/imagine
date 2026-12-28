@@ -5158,7 +5158,7 @@ private slots:
             const int layers = d.layerCount();
             const size_t parts = d.activeLayer()->vmask->path.subpaths.size();
             const int states = s->history().count();
-            drag({160, 60}, {180, 80}, Qt::ShiftModifier);
+            drag({165, 85}, {180, 100}, Qt::ShiftModifier); // hors des poignées du composant qui précède (PhotoCraft #34018)
             QCOMPARE(d.layerCount(), layers);
             QCOMPARE(d.activeLayer()->vmask->path.subpaths.size(), parts + 1);
             QCOMPARE(d.activeLayer()->vmask->path.subpaths.back().op, img::PathOp::Combine);
@@ -5167,7 +5167,7 @@ private slots:
             QCOMPARE(d.activeLayer()->vmask->path.subpaths.back().op, img::PathOp::Subtract);
             d.composite({130, 130, 1, 1}, px, 4); // le trou laissé dans Rectangle 2
             QVERIFY(px[0] == 255 && px[1] == 255 && px[2] == 255);
-            drag({140, 140}, {170, 170}, Qt::ShiftModifier | Qt::AltModifier);
+            drag({145, 155}, {175, 175}, Qt::ShiftModifier | Qt::AltModifier);
             QCOMPARE(d.activeLayer()->vmask->path.subpaths.back().op, img::PathOp::Intersect);
             QCOMPARE(d.layerCount(), layers);
             for (int k = 0; k < 3; ++k) s->undo();
@@ -5291,6 +5291,9 @@ private slots:
                 set.arrowWidth = 16;
                 set.arrowLength = 40;
                 set.arrowConcavity = -50;
+                const int shape = d.active();
+                s->setActiveLayer(0); // le cadre n'entoure plus l'anneau seul, dont une poignée est sous le geste (PhotoCraft #34018)
+                s->setActiveLayer(shape);
                 drag({60, 180}, {100, 180}, Qt::ShiftModifier | Qt::AltModifier);
                 const auto& cut = d.activeLayer()->vmask->path;
                 QCOMPARE(cut.components().size(), size_t(3));

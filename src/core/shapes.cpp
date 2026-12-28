@@ -167,6 +167,32 @@ Path triangleShape(double x, double y, double w, double h)
     return p;
 }
 
+Path smoothIndents(Path p, const std::vector<PathPoint>& indents)
+{
+    if (indents.empty()) return p;
+    const auto indent = [&](const PathPoint& a) {
+        return std::ranges::any_of(indents, [&](const PathPoint& b) { return std::abs(a.x - b.x) < 1e-9 && std::abs(a.y - b.y) < 1e-9; });
+    };
+    const auto handle = [](PathPoint tip, PathPoint control) { return PathPoint{tip.x + (control.x - tip.x) * 2 / 3, tip.y + (control.y - tip.y) * 2 / 3}; };
+    for (Subpath& sp : p.subpaths) {
+        std::vector<Knot> out;
+        std::optional<PathPoint> control;
+        for (Knot k : sp.knots) {
+            if (indent(k.anchor)) {
+                if (!out.empty()) out.back().out = handle(out.back().anchor, k.anchor);
+                control = k.anchor;
+                continue;
+            }
+            if (control) k.in = handle(k.anchor, *control);
+            control.reset();
+            out.push_back(k);
+        }
+        if (control && !out.empty()) out.front().in = handle(out.front().anchor, *control);
+        sp.knots = std::move(out);
+    }
+    return p;
+}
+
 Path roundCorners(Path p, double r, const std::function<bool(size_t)>& rounds)
 {
     if (std::isnan(r) || r <= 0) return p;

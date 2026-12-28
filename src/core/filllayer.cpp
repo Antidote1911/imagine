@@ -125,6 +125,21 @@ float fillGradientPosition(const FillContent& f, Rect frame, float x, float y, b
     return f.reverse ? 1 - t : t;
 }
 
+std::optional<std::array<int, 2>> quarterTurnTexel(const FillContent& f, int x, int y)
+{
+    if (f.align || f.patternX != 0 || f.patternY != 0 || f.scale != 1 || std::abs(f.patternAngle) != 90 || f.patternWidth <= 0 || f.patternHeight <= 0) return std::nullopt;
+    const bool left = f.patternAngle > 0; // lit la largeur à rebours ; à −90°, la hauteur
+    std::array<int, 2> t = left ? std::array{-y, x} : std::array{y, -x};
+    const std::array<int, 2> size{f.patternWidth, f.patternHeight};
+    const size_t reversed = left ? 0 : 1, forward = 1 - reversed;
+    for (size_t k = 0; k < 2; ++k) t[k] = ((t[k] % size[k]) + size[k]) % size[k];
+    if (size[forward] % 2 == 0) {
+        int& lowered = t[size[reversed] % 2 == 0 ? reversed : forward];
+        if (lowered > 0) --lowered;
+    }
+    return t;
+}
+
 void renderFillRow(const FillContent& f, Rect frame, int x, int y, int count, uint8_t* out, bool shape)
 {
     const auto put = [](uint8_t* p, std::array<float, 3> c, float bias) {
@@ -141,7 +156,8 @@ void renderFillRow(const FillContent& f, Rect frame, int x, int y, int count, ui
         const PatternTile sampler = PatternTile::in(nullptr, f.patternPixels, f.patternExact, w, h, f.scale, f.patternAngle);
         const double ox = (f.align ? frame.x : 0) + static_cast<double>(f.patternX), oy = (f.align ? frame.y : 0) + static_cast<double>(f.patternY);
         for (int i = 0; i < count; ++i) {
-            const std::array<float, 4> c = sampler.at(x + i + 0.5 - ox, y + 0.5 - oy);
+            const auto turned = shape ? std::nullopt : quarterTurnTexel(f, x + i, y);
+            const std::array<float, 4> c = turned ? sampler.texel((*turned)[0], (*turned)[1]) : sampler.at(x + i + 0.5 - ox, y + 0.5 - oy);
             for (size_t k = 0; k < 4; ++k) out[static_cast<size_t>(i) * 4 + k] = static_cast<uint8_t>(std::clamp(std::lround(c[k] * 255), 0L, 255L));
         }
         return;

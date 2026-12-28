@@ -2162,6 +2162,42 @@ private slots:
         w.close();
     }
 
+    // Une pointe plate garde son angle à l'écran dans une vue tournée ; le Crayon garde celui du document (PhotoCraft #28481)
+    void brushTipInRotatedView()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* canvas = w.newDocument(200, 200, true);
+        Session* s = canvas->session();
+        const auto dab = [&](Tool tool, double angle, bool flipped = false) {
+            canvas->setViewAngle(angle);
+            canvas->setViewFlipped(flipped);
+            w.setTool(tool);
+            img::BrushSettings& b = tool == Tool::Pencil ? w.tools().pencil : w.tools().brush;
+            b = img::BrushSettings{};
+            b.size = 60;
+            b.hardness = 1;
+            b.roundness = 0.2f;
+            b.pressureSize = false;
+            const int layer = s->doc().addLayer("Essai");
+            s->setActiveLayer(layer);
+            const QPoint at = canvas->viewRotation().map(canvas->fromDoc({100, 100})).toPoint();
+            QTest::mousePress(canvas, Qt::LeftButton, {}, at);
+            QTest::mouseRelease(canvas, Qt::LeftButton, {}, at);
+            const img::Rect r = img::contentBounds(s->doc().layer(layer));
+            return QSize(r.w, r.h);
+        };
+        const auto wide = [](QSize d) { return d.width() > 50 && d.height() < 20 && d.height() > 5; };
+        QVERIFY(wide(dab(Tool::Brush, 0)));
+        QVERIFY(wide(dab(Tool::Brush, 90).transposed()));
+        QVERIFY(wide(dab(Tool::Brush, 90, true))); // en miroir : non mesuré, l'angle du document
+        QVERIFY(wide(dab(Tool::Pencil, 90)));
+        s->markSaved(QStringLiteral("/tmp/essai.png"));
+        w.close();
+    }
+
     void springToolKeys()
     {
         const auto prefs = Preferences::load();

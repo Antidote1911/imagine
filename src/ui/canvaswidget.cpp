@@ -380,6 +380,9 @@ CanvasWidget::CanvasWidget(Session* session, ToolState* tools, QWidget* parent)
     });
     connect(session_, &Session::layersChanged, this, [this] {
         if (!freeform_.empty() && session_->doc().activeOrNone() != freeformLayer_) cancelFreeform();
+        trackDrawnShape();
+        // Un autre calque choisi : au retour, le cadre entoure tout le tracé
+        if (const img::Document& d = session_->doc(); addedComponent_.layer && (d.selectedLayers().size() > 1 || !d.activeLayer() || d.activeLayer()->uid != addedComponent_.layer)) addedComponent_ = {};
         if (!shapePutAway()) shapeAway_ = 0;
     });
     connect(session_, &Session::pathsChanged, this, [this] {
@@ -1956,10 +1959,20 @@ QRect CanvasWidget::brushCursorRect(QPointF pos) const
     return QRectF(pos.x() - r, pos.y() - r, 2 * r, 2 * r).toAlignedRect().adjusted(-3, -3, 3, 3);
 }
 
+// De combien la vue tourne la pointe d'un trait. Seuls le Pinceau et la Gomme en mode Pinceau ont été mesurés, dans une vue qui
+// n'est pas en miroir ; les autres gardent l'angle du document (PhotoCraft #28481)
+double CanvasWidget::tipViewAngle() const
+{
+    if (drag_ == Drag::Paint) return heldTipAngle_;
+    const bool measured = tools_->tool == Tool::Brush || (tools_->tool == Tool::Eraser && tools_->eraserMode == EraserMode::Brush);
+    return measured && !viewFlipped_ && !tools_->ignoreSymmetry ? std::fmod(viewAngle_, 360.0) : 0;
+}
+
 // Contour de la pointe, centré sur l'origine, en points d'écran
 QPainterPath CanvasWidget::brushCursorOutline(double& diameter, bool full, double halo, double& extent, bool& small)
 {
     img::BrushSettings b = tools_->strokeBrush();
+    b.viewAngle = static_cast<float>(tipViewAngle());
     const img::TipLean lean = tools_->painting() ? img::penTipLean(b, ringPose_) : img::TipLean{};
     const bool block = tools_->tool == Tool::Eraser && tools_->eraserMode == EraserMode::Block;
     // Une pointe ronde lissée suit la largeur mesurée ; le Crayon et la Gomme en mode Crayon ou Carré, leur taille
@@ -1983,6 +1996,8 @@ QPainterPath CanvasWidget::brushCursorOutline(double& diameter, bool full, doubl
                        : ring && b.hardness < 1 ? reach <= paintcursors::kSmallTip / 2 + 1e-6
                                                 : reach < paintcursors::kSmallTip / 2);
     extent = radius;
+    // Dans une vue tournée, la pointe garde son angle à l'écran ; pendant un trait, celui de l'appui (PhotoCraft #28481)
+    const double turn = tools_->painting() && img::tipFollowsScreen(b) ? tipViewAngle() : 0;
     b.angle += lean.angle; // après upright : tourner une pointe ronde n'y change rien
     QTransform place;
     QPainterPath outline;
@@ -1999,7 +2014,7 @@ QPainterPath CanvasWidget::brushCursorOutline(double& diameter, bool full, doubl
             }
         }
         if (!tipOutline_.isEmpty()) {
-            place.rotate(-b.angle);
+            place.rotate(-b.angle - turn);
             place.scale(b.flipX ? -radius : radius, (b.flipY ? -radius : radius) * std::clamp(std::max(b.roundness, 1 / b.size), 0.01f, 1.f)); // un pixel d'épaisseur au moins
             place.translate(tipPlace.dx, tipPlace.dy);
             outline = place.map(tipOutline_);
@@ -2015,7 +2030,7 @@ QPainterPath CanvasWidget::brushCursorOutline(double& diameter, bool full, doubl
     }
     if (outline.isEmpty()) {
         const bool ellipse = tools_->painting() && !block && !b.square && b.roundness < 0.999f;
-        if (ellipse) place.rotate(b.flipX != b.flipY ? b.angle : -b.angle);
+        if (ellipse) place.rotate((b.flipX != b.flipY ? b.angle : -b.angle) - turn);
         // Un cercle plus fin garde le bord extérieur du trait le plus gras : il paraît aussi grand à toute épaisseur
         if (!ellipse && !small) radius += (3 - halo) / 2;
         outline.addEllipse(QPointF(), radius, ellipse ? std::max(0.5, radius * b.roundness) : radius);
@@ -2847,7 +2862,7 @@ std::optional<QCursor> CanvasWidget::otherCursor(bool precise, Qt::KeyboardModif
         int part = !away && hover_ && drag_ == Drag::None ? pathHit(lastPos_, false).part : -1;
         if (part < 0 && work && hover_ && drag_ == Drag::None) part = pathHit(*work, lastPos_, false).part;
         const auto pen = [&](Mark mark) { return paintcursors::iconAt(QLatin1String(toolInfo(Tool::Pen).icon), {2.3, 2.3}, ratio, mark); };
-        if (removes && part == 0) return alt ? paintcursors::arrow(true, ratio) : anchorsHidden_ == session_->activePath() ? paintcursors::arrow(false, ratio) : pen(Mark::Subtract);
+        if (removes && part == 0) return alt ? paintcursors::arrow(true, ratio) : anchorsHidden_ == session_->activePath() || (shapeUndrawn() && pathHit(lastPos_, false).part == 0) ? paintcursors::arrow(false, ratio) : pen(Mark::Subtract);
         if (part == 4 && alt == removes) return pen(Mark::Add);
         return alt ? paintcursors::arrowWithMark(Mark::Add, ratio) : paintcursors::arrow(false, ratio);
     }
@@ -3034,6 +3049,7 @@ void CanvasWidget::toolChanged()
         session_->editPath(-1);
     }
     if (tools_->tool != anchorsHiddenTool_) anchorsHidden_ = -1;
+    trackDrawnShape();
     if (!shapePutAway()) shapeAway_ = 0;
     session_->endNudges();
     if (text_) commitText(); // changer d'outil valide le texte en cours, comme dans Photoshop
@@ -5064,6 +5080,8 @@ PaintPlan CanvasWidget::strokePlan(const img::Layer& layer, const img::Plane& de
         brush.aliased = brush.opacitySwitch = true;
         brush.hardness = brush.flow = 1;
     }
+    brush.viewAngle = static_cast<float>(tipViewAngle());
+    if (!quiet) heldTipAngle_ = brush.viewAngle;
     // Variations (Paramètres de forme) : une graine par trait ; l'arrière-plan de la Dynamique de la couleur
     brush.seed = seed;
     if (density) brush.colorDynamics.enabled = false; // elle changerait la densité en teinte
@@ -11116,8 +11134,26 @@ void CanvasWidget::putShapeAway(uint64_t layer)
     update();
 }
 
+// Suppression de point d'ancrage : la forme du calque actif ne montre que son tracé jusqu'au premier clic sur elle, qui montre ses
+// points ; les autres outils de tracé les montrent aussitôt, et ils le restent alors (PhotoCraft #33484)
+void CanvasWidget::trackDrawnShape()
+{
+    const img::Layer* l = session_->doc().activeLayer();
+    const uint64_t shape = l && l->shape ? l->uid : 0;
+    if (tools_->tool == Tool::Pen || tools_->tool == Tool::FreeformPen || tools_->tool == Tool::CurvaturePen || tools_->tool == Tool::AddAnchorPoint ||
+        tools_->tool == Tool::ConvertPoint || tools_->tool == Tool::PathSelection || tools_->tool == Tool::DirectSelection) drawnShape_ = shape;
+    else if (drawnShape_ != shape) drawnShape_ = 0;
+}
+
+bool CanvasWidget::shapeUndrawn() const
+{
+    const img::Layer* l = session_->doc().activeLayer();
+    return tools_->tool == Tool::DeleteAnchorPoint && session_->editedPath() == Session::kLayerPath && l && l->shape && l->uid != drawnShape_ && pathSel_.empty();
+}
+
 bool CanvasWidget::anchorsAway() const
 {
+    if (shapeUndrawn()) return true;
     return anchorsHidden_ >= 0 && anchorsHidden_ == session_->editedPath() && (anchorsHiddenAt_ < 0 || anchorsHiddenAt_ == session_->history().index());
 }
 
@@ -11800,8 +11836,11 @@ void CanvasWidget::pathPress(QPointF pos, QPointF docPos, Qt::KeyboardModifiers 
                                                           tool == Tool::AddAnchorPoint || tool == Tool::DeleteAnchorPoint || tool == Tool::ConvertPoint) &&
                                                          (mods & Qt::ControlModifier)) ||
                         (tool == Tool::PathSelection && !pathLent_ && (mods & (Qt::ControlModifier | Qt::AltModifier | Qt::ShiftModifier)) == Qt::ControlModifier);
+    const bool hidden = tool == Tool::DeleteAnchorPoint && anchorsAway() && anchorsHidden_ >= 0;
     anchorsHidden_ = -1;
     aimPath(pos, tool, direct, mods);
+    // Suppression de point, points cachés : le premier clic sur l'un d'eux le choisit et les montre (PhotoCraft #12769, #33484)
+    const bool undrawn = !direct && tool == Tool::DeleteAnchorPoint && (hidden || shapeUndrawn());
     img::Path* p = currentPath();
     if (p) pathStart_ = *p;
     if (!direct && session_->editedPath() == Session::kLayerPath && shapePutAway()) { // Échap a caché ce tracé
@@ -12028,6 +12067,30 @@ void CanvasWidget::pathPress(QPointF pos, QPointF docPos, Qt::KeyboardModifiers 
             if (g.knot + (g.part == 4 ? 1 : 0) < static_cast<int>(penKept_)) penKept_ += size - last;
         });
         const bool alt = mods & Qt::AltModifier;
+        if (tool == Tool::DeleteAnchorPoint) {
+            const int edited = session_->editedPath();
+            const bool saved = edited >= 0 && !session_->paths()[static_cast<size_t>(edited)].work;
+            if (g.part >= 0 && edited == Session::kLayerPath && (g.part == 0 || alt)) drawnShape_ = session_->doc().activeLayer()->uid;
+            if (g.part == 0 && !alt && undrawn) {
+                pathSel_ = {{g.sub, g.knot}};
+                drag_ = Drag::None;
+                updateCursorShape();
+                update();
+                return;
+            }
+            if (g.part < 0 && (saved || edited == Session::kLayerPath)) { // dans le vide : les points se cachent, le tracé reste visé
+                pathSel_.clear();
+                if (saved) {
+                    anchorsHidden_ = edited;
+                    anchorsHiddenAt_ = -1;
+                    anchorsHiddenTool_ = tool;
+                } else drawnShape_ = 0;
+                drag_ = Drag::None;
+                updateCursorShape();
+                update();
+                return;
+            }
+        }
         if (alt && (tool == Tool::AddAnchorPoint ? g.part >= 0 : g.part == 0)) {
             // Alt : tout le sous-tracé ; avec l'Ajout, un glisser en déplace une copie (PhotoCraft #12709, #12770)
             pathSel_.clear();
@@ -12779,6 +12842,15 @@ void CanvasWidget::commitShape(const img::Path& shape, std::optional<img::LiveSh
         if (joins && l->uid == placedCustomShape_) placedCustomShape_ = 0;
         // L'état porte le nom de l'outil pour le Triangle et le Polygone (PhotoCraft #13320, #25225)
         const QString pressLabel = tools_->tool == Tool::EllipseShape ? tr("Outil Ellipse") : tools_->tool == Tool::Triangle ? tr("Outil Triangle") : tools_->tool == Tool::Polygon ? tr("Outil Polygone") : tr("Ajouter une forme");
+        const bool joining = joins.has_value();
+        const uint64_t onto = joining ? l->uid : 0;
+        const size_t before = joining && l->vmask ? l->vmask->path.subpaths.size() : 0;
+        addedComponent_ = {};
+        const auto boxed = qScopeGuard([&] { // le cadre de redimensionnement entoure ce seul composant (PhotoCraft #34018)
+            const img::Layer* now = session_->doc().activeLayer();
+            if (before > 0 && now && now->uid == onto && now->vmask && now->vmask->path.subpaths.size() > before) addedComponent_ = {onto, before, now->vmask->path.subpaths.size()};
+            if (before > 0) update();
+        });
         if (shapePressOp_ && l && l->shape) session_->addToShapeLayer(added, *shapePressOp_, pressLabel);
         else if (!s.newLayer && l && l->shape) session_->addToShapeLayer(added, tools_->pathOp, tr("Ajouter une forme"));
         else {

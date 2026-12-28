@@ -386,6 +386,15 @@ std::array<float, 4> PatternTile::at(double x, double y) const
     return out;
 }
 
+std::array<float, 4> PatternTile::texel(int u, int v) const
+{
+    const auto wrap = [](int i, int n) { return static_cast<size_t>(((i % n) + n) % n); };
+    const size_t at = (wrap(v, h_) * static_cast<size_t>(w_) + wrap(u, w_)) * static_cast<size_t>(ch_);
+    std::array<float, 4> out{};
+    for (size_t c = 0; c < std::min<size_t>(4, static_cast<size_t>(ch_)); ++c) out[c] = deep_ ? (*deep_)[at + c] : (*rgba_)[at + c] / 255.0f;
+    return out;
+}
+
 std::vector<PatternGroup> builtinPatterns()
 {
     std::vector<Pattern> geometric = {

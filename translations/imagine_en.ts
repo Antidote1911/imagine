@@ -19344,6 +19344,10 @@ Do you want to continue?</translation>
         <translation>Radius:</translation>
     </message>
     <message>
+        <source>Lisser les indentations en étoile</source>
+        <translation>Smooth Star Indents</translation>
+    </message>
+    <message>
         <source>Proportion de l&apos;étoile :</source>
         <translation>Star Ratio:</translation>
     </message>
@@ -19697,6 +19701,38 @@ Do you want to continue?</translation>
     <message>
         <source>Interlignage auto :</source>
         <translation>Auto Leading:</translation>
+    </message>
+    <message>
+        <source>Espacement des mots :</source>
+        <translation>Word Spacing:</translation>
+    </message>
+    <message>
+        <source>Espacement des lettres :</source>
+        <translation>Letter Spacing:</translation>
+    </message>
+    <message>
+        <source>Largeur des glyphes :</source>
+        <translation>Glyph Scaling:</translation>
+    </message>
+    <message>
+        <source>Minimum</source>
+        <translation>Minimum</translation>
+    </message>
+    <message>
+        <source>Optimal</source>
+        <translation>Desired</translation>
+    </message>
+    <message>
+        <source>Maximum</source>
+        <translation>Maximum</translation>
+    </message>
+    <message>
+        <source>Les paragraphes sélectionnés ont des espacements différents. Une modification leur donne à tous ceux-ci.</source>
+        <translation>The selected paragraphs have different spacing. A change gives them all these values.</translation>
+    </message>
+    <message>
+        <source>La valeur optimale doit être entre le minimum et le maximum.</source>
+        <translation>The desired value must be between the minimum and the maximum.</translation>
     </message>
     <message>
         <source>Couper les mots en fin de ligne, dans la langue du texte</source>
@@ -30917,6 +30953,33 @@ Do you want to continue?</translation>
     <message>
         <source>Documents PSD et PSB (*.psd *.psb)</source>
         <translation>PSD and PSB documents (*.psd *.psb)</translation>
+    </message>
+    <message>
+        <source>Charger les styles de paragraphe</source>
+        <translation>Load Paragraph Styles</translation>
+    </message>
+    <message>
+        <source>Charger les styles de paragraphe…</source>
+        <translation>Load Paragraph Styles…</translation>
+    </message>
+    <message>
+        <source>Aucun style de paragraphe chargé : « %1 » n&apos;en contient pas.</source>
+        <translation>No paragraph styles were loaded: "%1" has none.</translation>
+    </message>
+    <message>
+        <source>Aucun style de paragraphe chargé : « %1 » n&apos;a pas pu être lu comme un fichier PSD ou PSB. %2</source>
+        <translation>No paragraph styles were loaded: "%1" could not be read as a PSD or PSB file. %2</translation>
+    </message>
+    <message>
+        <source>Supprimer les styles de caractères sélectionnés ?</source>
+        <translation>Delete selected character styles?</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n style(s) de paragraphe chargé(s).</source>
+        <translation>
+            <numerusform>%n paragraph style loaded.</numerusform>
+            <numerusform>%n paragraph styles loaded.</numerusform>
+        </translation>
     </message>
     <message>
         <source>Charger les styles de caractères</source>

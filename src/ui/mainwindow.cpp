@@ -2222,6 +2222,7 @@ bool MainWindow::event(QEvent* e)
 
 void MainWindow::changeEvent(QEvent* e)
 {
+    if (e->type() == QEvent::ActivationChange && area_ && !commands_.isEmpty()) updateSaveAll(); // une autre application a pu changer le fichier
     if (e->type() == QEvent::ActivationChange && !isActiveWindow()) {
         tools_.handKeyHeld = false;
         if (!objectPreviewHeld_.isEmpty()) holdObjectPreview(false);

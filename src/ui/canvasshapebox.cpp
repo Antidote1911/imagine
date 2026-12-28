@@ -49,7 +49,10 @@ std::optional<CanvasWidget::ShapeBox> CanvasWidget::shapeBox() const
         if (!doc.isSelected(i)) continue;
         const img::Layer& l = doc.layer(i);
         if (!l.shape || !l.vmask) return std::nullopt;
-        const auto b = l.vmask->path.controlBounds();
+        const auto& subpaths = l.vmask->path.subpaths;
+        const bool part = ToolState::shapeTool(tools_->tool) && l.uid == addedComponent_.layer && addedComponent_.end == subpaths.size() && doc.selectedLayers().size() <= 1;
+        if (part) box.first = addedComponent_.first;
+        const auto b = part ? img::Path{{subpaths.begin() + static_cast<std::ptrdiff_t>(box.first), subpaths.end()}}.controlBounds() : l.vmask->path.controlBounds();
         if (!b) return std::nullopt;
         const auto [x0, y0, x1, y1] = *b;
         if (box.layers.empty()) box.bounds = QRectF(QPointF(x0, y0), QPointF(x1, y1));
@@ -279,7 +282,7 @@ void CanvasWidget::shapeBoxRelease()
     } else if (d.box.line) {
         if (d.line && !session_->dragLineEnd(d.box.layers.front(), *d.line)) emit message(tr("Impossible de transformer le tracé : un calque est verrouillé."));
     } else if (std::abs(d.map.a - 1) > 1e-9 || std::abs(d.map.d - 1) > 1e-9) {
-        if (!session_->scaleShapes(d.box.layers, d.map)) emit message(tr("Impossible de transformer le tracé : un calque est verrouillé."));
+        if (!session_->scaleShapes(d.box.layers, d.map, d.box.first)) emit message(tr("Impossible de transformer le tracé : un calque est verrouillé."));
     }
 }
 
@@ -386,6 +389,7 @@ void CanvasWidget::paintShapeBox(QPainter& p)
             const img::Affine m = shapeDrag_.map;
             for (int i : shapeDrag_.box.layers) {
                 img::Path path = session_->doc().layer(i).vmask->path;
+                path.subpaths.erase(path.subpaths.begin(), path.subpaths.begin() + static_cast<std::ptrdiff_t>(std::min(shapeDrag_.box.first, path.subpaths.size())));
                 img::mapPath(path, [&](double x, double y) { return std::pair{m.a * x + m.tx, m.d * y + m.ty}; });
                 outline(path);
             }

@@ -411,6 +411,14 @@ Value textDetail(const img::TextContent& t, Value v)
         h.set("zone", num(s.hyphenation.zone));
         h.set("capitalized", s.hyphenation.capitalized);
         r.set("hyphenation", std::move(h));
+        // En pourcentages, comme la boîte Justification
+        for (const auto& [name, range] : {std::pair{"wordSpacing", s.spacing.word}, {"letterSpacing", s.spacing.letter}, {"glyphScaling", s.spacing.glyph}}) {
+            Value o = Value::object();
+            o.set("minimum", num(range.least * 100));
+            o.set("desired", num(range.ideal * 100));
+            o.set("maximum", num(range.most * 100));
+            r.set(name, std::move(o));
+        }
         paragraphs.push_back(std::move(r));
     }
     v.set("paragraphs", Value::array(std::move(paragraphs)));

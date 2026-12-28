@@ -76,6 +76,7 @@ template<typename F> void eachOption(ToolState& t, F&& f)
         f(p + QLatin1String("Sides"), s.sides, 3, 100);
         f(p + QLatin1String("StarPoints"), s.starPoints, 3, 20);
         f(p + QLatin1String("StarIndent"), s.starIndent, 0.0, 100.0);
+        f(p + QLatin1String("SmoothIndents"), s.smoothIndents);
         f(p + QLatin1String("Weight"), s.weight, 0.0, 10000.0);
         f(p + QLatin1String("ArrowStart"), s.arrowStart);
         f(p + QLatin1String("ArrowEnd"), s.arrowEnd);
