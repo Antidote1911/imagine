@@ -2597,7 +2597,7 @@ private slots:
         w.command(QStringLiteral("layer.layerStyle.blendingOptions"))->trigger();
         QCOMPARE(d.activeLayer()->style->items.size(), size_t(1));
         QCOMPARE(d.activeLayer()->style->items[0].kind, img::FxKind::OuterGlow);
-        QCOMPARE(int(d.activeLayer()->fillOpacity), 255);
+        QCOMPARE(int(d.activeLayer()->fillOpacity), 0); // ce style ne règle pas le Fond : le calque garde le sien (PhotoCraft #32108)
         if (const QString dir = qEnvironmentVariable("IMAGINE_CAPTURES"); !dir.isEmpty()) {
             panel->window()->resize(260, 520);
             panel->window()->grab().save(dir + QStringLiteral("/styles-panel.png"));
