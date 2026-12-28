@@ -7,6 +7,11 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 
 ## Interface et espaces de travail
 
+- Préférences › Interface › **Afficher les couleurs des menus** éteint les couleurs données dans Édition › Menus. Fermer, Enregistrer,
+  Quitter et Menus ne peuvent pas être masqués.
+- Les modes plein écran demandent un document ouvert. Fermer le dernier rend le mode standard.
+- Tout fermer et Fermer les autres proposent **Appliquer à tous** tant que plusieurs documents ont des modifications. Quitter demande
+  pour chacun.
 - L'écran d'accueil permet de créer un document, de déposer une image ou de rouvrir un fichier récent.
   Affichez les fichiers en grille ou en liste et triez-les par dernière ouverture, nom ou date de création.
   Un clic droit permet d'ouvrir le dossier ou de retirer un fichier de la liste sans le supprimer du disque.
@@ -204,7 +209,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   choisissez **Purger l'historique du fichier…** avant de le donner. Les autres formats n'en contiennent jamais.
 - Branches : avec cette option, retoucher après un retour en arrière garde l'ancienne suite, à retrouver sous les états du panneau.
 - Tous les champs en px, %, ° se règlent aussi en glissant : sur leur nom, ou sur la valeur, bouton maintenu (Maj : dix
-  fois plus vite, Alt : dix fois plus fin) ; les bornes et les réglages de départ sont ceux de PhotoCraft
+  fois plus vite, Alt : dix fois plus fin) ; les bornes et les réglages de départ sont ceux de PhotoCraft.
+  Dans la barre d'options, seuls le nom, l'icône et l'unité se glissent ; glisser sur la valeur choisit du texte.
 - Lettres des outils modifiables et partagées dans un groupe ; barres d'outils enregistrées et relues (`.tbr`).
   Une case de Personnaliser la barre d’outils désactive les lettres des outils supplémentaires masqués.
 - **Préférences › Gestion des fichiers › Ignorer les métadonnées de rotation** ouvre les fichiers JPEG, PNG et WebP fixes
@@ -344,6 +350,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 
 ## Règles, repères, mesures et informations
 
+- Affichage › Extras cache aussi les repères des échantillonnages de couleur ; leurs valeurs restent dans le panneau Informations.
 - Avec l’outil Déplacement, utilisez Ctrl + clic ou Maj + clic pour ajouter ou retirer un repère de la sélection.
   Vous pouvez ensuite modifier ou effacer les repères choisis en une fois. Ctrl + glisser déplace un repère.
 - Règles (`Ctrl+R`), repères (tirés des règles, Nouveau repère, Nouvelle disposition de repères, Nouveaux repères d'après la forme, verrouiller, effacer, modifier les repères sélectionnés), grille (`Ctrl+'`), Extras (`Ctrl+H`) et magnétisme (`Ctrl+Maj+;`) sur les repères, la grille, les calques, les tranches, les limites du document et la sélection en cours (bords et centre) ; une sélection ou une forme que l'on trace ne suit que les repères, la grille et les tranches
@@ -1286,6 +1293,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 
 ## Édition, recadrage et transformation
 
+- Pendant une transformation, **Annuler** et **Rétablir** reprennent les pas de la boîte ; **Échap** l'abandonne. Un clic sur la table de
+  montage ou sur les pixels d'un autre calque la valide.
 - Couper, copier, coller (presse-papiers du système), coller en place, coller dedans et dehors, effacer ; remplir, pot de peinture, dégradé
 - Dans le document d’origine, **Coller** centre les pixels peints sur la sélection active, même si
   le rectangle copié comporte une marge transparente. Sans sélection, la copie va au milieu de la zone de
@@ -2207,6 +2216,7 @@ assistant.
 
 ## Fichiers, exportation et impression
 
+- Exporter sous ne part que du bouton **Exporter** ; Entrée valide le champ en cours.
 - Fichier › Tout enregistrer traite chaque document modifié une fois, puis revient à l'onglet de départ.
   Si vous annulez un enregistrement, les suivants continuent. Le bilan signale les documents qui restent à
   enregistrer, notamment ceux dont seule une copie aplatie a été écrite.

@@ -7,6 +7,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 
 ## Interface and workspaces
 
+- Preferences › Interface › **Show Menu Colors** turns off the colors set in Edit › Menus. Close, Save, Exit and Menus cannot be hidden.
+- Full screen modes need an open document. Closing the last one returns to standard mode.
+- Close All and Close Others offer **Apply to All** while several documents have unsaved changes. Exit asks about each one.
 - From the Home screen, create a document, drop an image or reopen a recent file. Switch between grid and list
   views and sort by last opened, name or date created. Right-click a file to open its folder or remove it from
   the list without deleting it from disk.
@@ -186,7 +189,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - File › Close All, Close Others and Exit go from the last document opened to the oldest. From a tab's menu, they start at
   the active tab, then go left, then right.
 - Every field in px, %, ° can also be scrubbed: drag on its name, or on the value with the button held (Shift: ten times
-  faster, Alt: ten times finer); ranges and starting values are those of PhotoCraft
+  faster, Alt: ten times finer); ranges and starting values are those of PhotoCraft.
+  In the options bar, only the name, icon and unit scrub; dragging on the value selects text.
 - Tool letters can be changed and are shared within a group; toolbars are saved and loaded (`.tbr`).
   A Customize Toolbar checkbox turns off the letters of hidden extra tools.
 - **Preferences › File Handling › Ignore Rotation Metadata** opens JPEG, PNG and still WebP files without turning them
@@ -315,6 +319,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 
 ## Rulers, guides, measuring and information
 
+- View › Extras also hides the color sampler marks; their values stay in the Info panel.
 - With the Move tool, Ctrl-click or Shift-click to add a guide to the selection or remove it.
   Edit or clear the selected guides together. Ctrl-drag moves a guide.
 - Rulers (`Ctrl+R`), guides (drag from the rulers, New Guide, New Guide Layout, New Guides From Shape, lock, clear, edit selected), grid (`Ctrl+'`), Extras (`Ctrl+H`) and snapping (`Ctrl+Shift+;`) to guides, grid, layers, slices, document bounds and the current selection (edges and center); a selection or shape being drawn follows only guides, the grid and slices
@@ -1195,6 +1200,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 
 ## Editing, cropping and transforming
 
+- While transforming, **Undo** and **Redo** step through the box; **Esc** cancels it. A click on the pasteboard or on another layer's
+  pixels applies the transform.
 - Cut, copy, paste (system clipboard), paste in place, paste into and outside a selection, clear; fill, paint bucket, gradient
 - In the source document, **Paste** centers the painted pixels on the active selection, even if the
   copied rectangle has transparent margins. Without a selection, the copy goes to the middle of the canvas
@@ -2039,6 +2046,7 @@ The `methods` method lists them all. With `--port`, the program listens on a por
 
 ## Files, export and printing
 
+- Export As starts only from its **Export** button; Enter commits the field you are typing in.
 - File › Save All saves each modified document once and returns to the original tab. If you cancel one save,
   the others continue. The report lists any documents that still need saving, including those saved only as
   flattened copies.

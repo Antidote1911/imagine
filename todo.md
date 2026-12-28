@@ -1915,7 +1915,7 @@ est terminée. Les écarts qui restent sont en section 7.
 - [ ] Transformation manuelle : (Torsion et Perspective sont faites : coins libres, Ctrl sur
       un coin, Ctrl + Alt + Maj pour la perspective ; un calque de texte ne se tord pas). Point de référence et X, Y relatifs faits, série 187. Six méthodes d’interpolation, série 192 ; la
       préférence Interpolation de l’image est portée en série 195. L’aperçu d’un calque seul sans masque délié reste au-dessus des autres
-      calques en mode Normal ; un groupe dont le contenu se fond dans les calques de dessous se montre à sa place (série 189). Annuler (Ctrl+Z) abandonne la transformation en dehors des pas de grille et de boîte. Photoshop demande s'il faut appliquer la transformation avant une autre commande ; Imagine
+      calques en mode Normal ; un groupe dont le contenu se fond dans les calques de dessous se montre à sa place (série 189). Photoshop demande s'il faut appliquer la transformation avant une autre commande ; Imagine
       l'applique sans demander, comme PhotoCraft
 
 #### Préférences et commandes
@@ -2183,6 +2183,18 @@ est terminée. Les écarts qui restent sont en section 7.
       le clavier (#12423). Déjà conformes : #18141, #17812, #13026, #18094. Série 402, essai `lockedNudgeShiftAddsAndTopSmartObject`.
 - [x] Tranches automatiques autour d'une tranche d'après un calque, comme autour d'une tranche utilisateur (#30834), essai du noyau
       des tranches ; Échap dans le panneau Annotations garde le texte saisi et quitte le champ (#33478), essai `noteTool`. Série 403.
+- [x] Boîte de transformation : Annuler et Rétablir en reprennent les pas sans la fermer (#29243), clic hors de la boîte (#25012, #28323,
+      #11100, #17019), « Répéter la transformation » (#17860), conseil du Déplacement (#25469). Série 403, essais `openBoxUndoSteps`,
+      `clickOutsideBox`, `clickOutsideArtboards`, `scaleBoxCommands`, `againNameAndMoveHint`.
+- [x] Points d'une forme dynamique (#27026), glissement sur un champ de la barre d'options (#16814), police absente entre crochets
+      (#18327), lettres d'outil dans Adoucissement (#18133). Série 403, essais `deleteLiveShapeAnchors`, `optionsFieldSelectsText`,
+      `missingFontInBrackets`, `featherToolLetters`.
+- [ ] Barre d'options étroite (#26019) : la préférence est là, sans effet. Annuler pendant une saisie de texte (#16374) : à comparer.
+- [x] « Appliquer à tous » à la fermeture (#8983, #29991), plein écran réservé à un document (#9349), nom d'une copie (#14169), Entrée dans
+      Exporter sous (#13740), échantillonnages cachés par Extras (#11741), dossier manquant d'un lot (#13669), nom des panoramas (#14093),
+      commandes toujours visibles (#14335), couleurs des menus (#25065), profils séparés (#9851), « Ne plus afficher » après la conversion
+      (#23482). Série 403, essais de `test_403_fichiers.cpp`.
+- [ ] Édition › Menus : masquer ou colorer un sous-menu entier (#14338).
 - [x] Pointeur de la Sélection de tranche, flèche et couteau (#26587), boîte Diffusion rouverte où on l'a laissée (#29478). Déjà
       conforme : #19398 (tous les calques collés sont sélectionnés). Série 401, essai `sliceSelectPointerAndDiffusePlace`.
 - [x] Menu du panneau Calques réduit au sous-menu Groupe d'onglets pendant un recadrage (#17661) ; barre des tâches sous la boîte de
