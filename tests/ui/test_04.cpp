@@ -5591,6 +5591,8 @@ private slots:
                     QCOMPARE(dst->text(1), native("F3"));
                     QVERIFY(redo->isEnabled());
                     other->setText(1, native("F3"));
+                    QVERIFY(redo->isEnabled()); // elle attend d'être acceptée (PhotoCraft #14310)
+                    dlg->findChild<QPushButton*>(QStringLiteral("shortcutAccept"))->click();
                     QVERIFY(!redo->isEnabled());
                     QVERIFY(dst->text(1).isEmpty());
                     undo->click();

@@ -92,6 +92,7 @@ public:
     QString activeName() const { return active_.isEmpty() ? menuSetsDefaultsName() : active_; }
     std::function<SetRows()> current;          // les réglages de la boîte, en ensemble
     std::function<void(const SetRows&)> apply; // charge un ensemble dans la boîte
+    std::function<void()> settle;              // avant tout geste sur les ensembles : la touche en attente est prise
     QWidget* row = new QWidget;
 
     SetRow(QDialog* dlg, const SetKind& kind, const QString& name) : dlg_(dlg), kind_(kind)
@@ -120,10 +121,14 @@ public:
             }
         active_ = QSettings().value(QLatin1String(kind.settings)).toString();
         if (!sets_.count(active_)) active_.clear();
-        QObject::connect(combo_, &QComboBox::activated, dlg, [this](int i) { pick(combo_->itemData(i).toString()); });
-        QObject::connect(save_, &QToolButton::clicked, dlg, [this] { save(); });
-        QObject::connect(new_, &QToolButton::clicked, dlg, [this] { askName(); });
-        QObject::connect(delete_, &QToolButton::clicked, dlg, [this] { remove(); });
+        QObject::connect(combo_, &QComboBox::activated, dlg, [this](int i) {
+            const QString target = combo_->itemData(i).toString(); // la liste se refait quand la touche en attente est prise
+            before();
+            pick(target);
+        });
+        QObject::connect(save_, &QToolButton::clicked, dlg, [this] { before(), save(); });
+        QObject::connect(new_, &QToolButton::clicked, dlg, [this] { before(), askName(); });
+        QObject::connect(delete_, &QToolButton::clicked, dlg, [this] { before(), remove(); });
     }
 
     bool modified() const { return current() != (active_.isEmpty() ? SetRows{} : sets_.at(active_)); }
@@ -156,6 +161,10 @@ public:
     }
 
 private:
+    void before() const
+    {
+        if (settle) settle();
+    }
     QString fileOf(const QString& name) const { return files_.value(name, QDir(kind_.folder()).filePath(name + QLatin1Char('.') + QLatin1String(kind_.ext))); }
 
     void choose(const QString& name)
@@ -491,6 +500,35 @@ protected:
     }
 };
 
+// Entrée et Échap dans la boîte, avant ses boutons ; key rend vrai si la touche a servi
+class DialogKeys : public QObject {
+public:
+    DialogKeys(QObject* parent, std::function<bool(int)> key) : QObject(parent), key_(std::move(key)) {}
+    bool eventFilter(QObject* o, QEvent* e) override
+    {
+        return (e->type() == QEvent::KeyPress && key_(static_cast<QKeyEvent*>(e)->key())) || QObject::eventFilter(o, e);
+    }
+
+private:
+    std::function<bool(int)> key_;
+};
+
+// Hors du Mac, la page de Résumer… nomme les touches dans l'ordre Alt, Maj, Ctrl (PhotoCraft #14882)
+QString summaryKey(const QString& keys)
+{
+    const QKeySequence seq(keys);
+#ifndef Q_OS_MACOS
+    if (seq.count() == 1) {
+        const Qt::KeyboardModifiers mods = seq[0].keyboardModifiers();
+        QString out;
+        for (const auto m : {Qt::MetaModifier, Qt::AltModifier, Qt::ShiftModifier, Qt::ControlModifier})
+            if (mods.testFlag(m)) out += QKeySequence(QKeyCombination(m, Qt::Key_F1)).toString(QKeySequence::NativeText).chopped(2);
+        return out + QKeySequence(QKeyCombination(mods & Qt::KeypadModifier, seq[0].key())).toString(QKeySequence::NativeText);
+    }
+#endif
+    return seq.toString(QKeySequence::NativeText);
+}
+
 // Un chemin recopié se cherche avec ses « › », qui ne font que séparer ses parties (PhotoCraft #27030)
 QStringList searchWords(const QString& text)
 {
@@ -605,7 +643,9 @@ QString shortcutsSummary(const std::vector<ShortcutEntry>& entries)
         seen << e.id;
         const QString menu = e.path.section(QLatin1Char('/'), 0, 0);
         if (!menus.contains(menu)) menus << menu;
-        rows[menu] += QStringLiteral("<tr><td>%1</td><td>%2</td></tr>\n").arg(e.label.toHtmlEscaped(), shownList(e.bindings()).toHtmlEscaped());
+        QStringList keys = e.bindings();
+        for (QString& key : keys) key = summaryKey(key);
+        rows[menu] += QStringLiteral("<tr><td>%1</td><td>%2</td></tr>\n").arg(e.label.toHtmlEscaped(), keys.join(QStringLiteral(" · ")).toHtmlEscaped());
     }
     for (const QString& m : menus)
         out += QStringLiteral("<h2>%1</h2>\n<table><tr><th>%2</th><th>%3</th></tr>\n").arg(m.toHtmlEscaped(),
@@ -755,6 +795,31 @@ std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vec
     warning->setWordWrap(true);
     const auto where = [&](const ShortcutEntry& e) { return QString(e.path).replace(QLatin1Char('/'), QStringLiteral(" > ")) + QStringLiteral(" > ") + e.label; };
 
+    // Une touche déjà prise, tapée ou rendue par « Utiliser par défaut », attend dans sa case (PhotoCraft #14310, #14309) :
+    // Accepter, Entrée, OK ou une autre ligne la prend ; Échap ou « Annuler les modifications » rend la case
+    struct Pending {
+        ShortcutEntry* entry;
+        QStringList keys;
+        QString conflict; // la première commande qui perd sa touche
+    };
+    std::optional<Pending> pending;
+    auto* pendingRow = new QWidget;
+    pendingRow->setObjectName(QStringLiteral("shortcutPending"));
+    auto* accept = new QPushButton(QCoreApplication::translate("ShortcutsDialog", "Accepter"));
+    auto* acceptGo = new QPushButton(QCoreApplication::translate("ShortcutsDialog", "Accepter et aller au conflit"));
+    auto* revert = new QPushButton(QCoreApplication::translate("ShortcutsDialog", "Annuler les modifications"));
+    accept->setObjectName(QStringLiteral("shortcutAccept"));
+    acceptGo->setObjectName(QStringLiteral("shortcutAcceptGo"));
+    revert->setObjectName(QStringLiteral("shortcutRevert"));
+    auto* pendingLayout = new QHBoxLayout(pendingRow);
+    pendingLayout->setContentsMargins(0, 0, 0, 0);
+    for (QPushButton* b : {accept, acceptGo, revert}) {
+        b->setAutoDefault(false);
+        pendingLayout->addWidget(b);
+    }
+    pendingLayout->addStretch();
+    pendingRow->hide();
+
     ShortcutHistory history(entries);
     auto* undo = new QPushButton(icons::get(QStringLiteral("rotate-ccw")), QObject::tr("Annuler la modification"));
     auto* redo = new QPushButton(icons::get(QStringLiteral("rotate-cw")), QObject::tr("Rétablir la modification"));
@@ -770,10 +835,21 @@ std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vec
         const QSignalBlocker block(tree);
         for (const auto& e : entries)
             if (auto* item = items.value(e.id)) showKeys(item, e);
+        if (pending)
+            if (auto* item = items.value(pending->entry->id)) {
+                ShortcutEntry shownEntry = *pending->entry;
+                shownEntry.setBindings(pending->keys);
+                showKeys(item, shownEntry);
+            }
+        pendingRow->setVisible(pending.has_value());
         keySets.refresh();
     };
 
     const auto step = [&](bool back) {
+        if (std::exchange(pending, std::nullopt) && back) { // la touche en attente est la dernière modification
+            warning->clear();
+            return refreshKeys();
+        }
         history.step(entries, back);
         warning->clear();
         refreshKeys();
@@ -787,6 +863,7 @@ std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vec
         box.setObjectName(QStringLiteral("shortcutResetConfirm"));
         box.button(QMessageBox::Ok)->setText(QObject::tr("Tout réinitialiser"));
         if (box.exec() != QMessageBox::Ok) return;
+        pending.reset();
         for (auto& e : entries) e.setBindings(e.defaultBindings());
         history.record(entries);
         warning->clear();
@@ -795,7 +872,8 @@ std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vec
 
     // Retirer seulement la combinaison réattribuée. La première touche restante prend la
     // place de la touche principale, comme dans le menu et au prochain démarrage.
-    const auto assign = [&](ShortcutEntry& e, const QStringList& keys) {
+    const auto commit = [&](ShortcutEntry& e, const QStringList& keys) {
+        pending.reset();
         warning->clear();
         for (auto& other : entries) {
             if (other.id == e.id) {
@@ -804,19 +882,71 @@ std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vec
             }
             if (e.tool >= 0 && other.tool >= 0) continue; // des outils peuvent partager une lettre, même de groupes différents (PhotoCraft #21295)
             auto held = other.bindings();
-            for (const auto& key : keys) {
-                if (!held.removeAll(key)) continue;
-                other.setBindings(held);
-                warning->setText(QCoreApplication::translate("ShortcutsDialog", "« %1 » était déjà utilisé par %2 : il lui a été retiré.").arg(shown(key), where(other)));
-            }
+            for (const auto& key : keys)
+                if (held.removeAll(key)) other.setBindings(held);
         }
         history.record(entries);
         refreshKeys();
     };
+    const auto assign = [&](ShortcutEntry& e, const QStringList& keys) {
+        QStringList taken, losers;
+        QString conflict;
+        QSet<QString> seen;
+        for (const auto& other : entries) {
+            if (other.id == e.id || seen.contains(other.id) || (e.tool >= 0 && other.tool >= 0)) continue;
+            seen.insert(other.id);
+            const auto held = other.bindings();
+            for (const auto& key : keys) {
+                if (!held.contains(key)) continue;
+                if (!taken.contains(shown(key))) taken << shown(key);
+                if (!losers.contains(where(other))) losers << where(other);
+                if (conflict.isEmpty()) conflict = other.id;
+            }
+        }
+        if (conflict.isEmpty()) return commit(e, keys);
+        pending = Pending{&e, keys, conflict};
+        refreshKeys();
+        warning->setText(QCoreApplication::translate("ShortcutsDialog", "« %1 » est déjà utilisé et sera retiré de %2 si vous l'acceptez.")
+                             .arg(taken.join(QStringLiteral(" », « ")), losers.join(QStringLiteral(", "))));
+    };
+    const auto settle = [&](bool take) {
+        if (!pending) return;
+        const Pending p = *std::exchange(pending, std::nullopt);
+        if (take) return commit(*p.entry, p.keys);
+        warning->clear();
+        refreshKeys();
+    };
+    keySets.settle = [&] { settle(true); };
+    QObject::connect(accept, &QPushButton::clicked, &dlg, [&] { settle(true); });
+    QObject::connect(revert, &QPushButton::clicked, &dlg, [&] { settle(false); });
+    QObject::connect(acceptGo, &QPushButton::clicked, &dlg, [&] {
+        if (!pending) return;
+        const QString id = pending->conflict;
+        settle(true);
+        const auto other = std::ranges::find(entries, id, &ShortcutEntry::id);
+        QTreeWidgetItem* item = items.value(id);
+        if (other == entries.end() || !item) return;
+        kind->setCurrentIndex(other->inTools() ? 2 : other->panel.isEmpty() ? 0 : 1);
+        if (item->isHidden()) keySearch->clear();
+        for (auto* up = item->parent(); up; up = up->parent()) up->setExpanded(true);
+        tree->setCurrentItem(item, 1);
+        tree->scrollToItem(item);
+        tree->setFocus();
+    });
+    QObject::connect(tree, &QTreeWidget::currentItemChanged, &dlg, [&](QTreeWidgetItem* item) {
+        if (pending && item != items.value(pending->entry->id)) settle(true);
+    });
+    dlg.installEventFilter(new DialogKeys(&dlg, [&](int key) {
+        const bool enter = key == Qt::Key_Return || key == Qt::Key_Enter;
+        if (!pending || (!enter && key != Qt::Key_Escape)) return false;
+        settle(enter);
+        return true;
+    }));
     keyDelegate->change = [&](QTreeWidgetItem* item, int slot, QString keys) {
         const int i = item->data(0, kEntryRole).toInt();
         if (i < 0) return;
         auto& e = entries[static_cast<size_t>(i)];
+        settle(pending && pending->entry->id != e.id); // retapée dans la même case, la nouvelle touche remplace celle qui attend
         auto list = e.bindings();
         if (slot < 0 || slot > list.size() || list.value(slot) == keys) return;
         // Maj sert à parcourir les outils qui partagent une lettre (#14308).
@@ -849,6 +979,9 @@ std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vec
         if (slot < list.size()) list.removeAt(slot);
         if (!keys.isEmpty()) list.insert(slot, keys);
         assign(e, list);
+        // Une action peut recevoir la même touche de fonction, et passe alors avant la commande (PhotoCraft #14310)
+        if (const QKeySequence seq(keys, QKeySequence::PortableText); !pending && !seq.isEmpty() && seq[0].key() >= Qt::Key_F1 && seq[0].key() <= Qt::Key_F35 && seq[0].keyboardModifiers())
+            warning->setText(QCoreApplication::translate("ShortcutsDialog", "Cette touche est libre, mais une action peut aussi la recevoir : l'action s'exécute alors à la place de cette commande."));
     };
     QObject::connect(tree, &QTreeWidget::itemChanged, &dlg, [&](QTreeWidgetItem* item, int column) {
         if (column == 1) keyDelegate->change(item, 0, QKeySequence(item->text(1), QKeySequence::NativeText).toString(QKeySequence::PortableText));
@@ -866,6 +999,7 @@ std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vec
         return rows;
     };
     keySets.apply = [&](const SetRows& rows) {
+        pending.reset();
         warning->clear();
         for (auto& e : entries) {
             const auto it = rows.find(e.id);
@@ -900,6 +1034,7 @@ std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vec
     auto* remove = new QPushButton(QCoreApplication::translate("ShortcutsDialog", "Supprimer le raccourci"));
     auto* summarize = new QPushButton(QCoreApplication::translate("ShortcutsDialog", "Résumer…"));
     QObject::connect(summarize, &QPushButton::clicked, &dlg, [&] {
+        settle(true);
         const QString path = QFileDialog::getSaveFileName(&dlg, QCoreApplication::translate("ShortcutsDialog", "Résumer"),
                                                           QCoreApplication::translate("ShortcutsDialog", "Imagine par défaut") + QStringLiteral(".htm"),
                                                           QStringLiteral("HTML (*.htm *.html)"));
@@ -914,6 +1049,7 @@ std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vec
             QMessageBox::warning(&dlg, QObject::tr("Importer des raccourcis clavier"), set.error);
             return;
         }
+        settle(true);
         if (!kys::reviewShortcuts(&dlg, set, entries)) return;
         history.record(entries);
         warning->clear();
@@ -930,6 +1066,7 @@ std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vec
     auto* exportButton = new QPushButton(QObject::tr("Exporter au format .kys…"));
     exportButton->setObjectName(QStringLiteral("shortcutExport"));
     QObject::connect(exportButton, &QPushButton::clicked, &dlg, [&] {
+        settle(true);
         QFileDialog picker(&dlg, QObject::tr("Exporter les raccourcis clavier"), keySets.activeName() + QStringLiteral(".kys"),
                            QObject::tr("Raccourcis Photoshop (*.kys)"));
         picker.setAcceptMode(QFileDialog::AcceptSave);
@@ -965,15 +1102,18 @@ std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vec
     QObject::connect(tree->model(), &QAbstractItemModel::dataChanged, &dlg, updateButtons);
     updateButtons();
     QObject::connect(add, &QPushButton::clicked, &dlg, [&] {
+        settle(true);
         if (auto* item = selectedEntry()) keyDelegate->add(item);
     });
     QObject::connect(useDefault, &QPushButton::clicked, &dlg, [&] {
+        settle(false);
         if (auto* item = selectedEntry()) {
             auto& e = entries[static_cast<size_t>(item->data(0, kEntryRole).toInt())];
             assign(e, e.defaultBindings());
         }
     });
     QObject::connect(remove, &QPushButton::clicked, &dlg, [&] {
+        if (pending) return settle(false); // la touche en attente s'en va, l'ancienne revient
         if (auto* item = selectedEntry()) keyDelegate->change(item, keyDelegate->selected(item), {});
     });
 
@@ -1004,6 +1144,11 @@ std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vec
     middle->addLayout(side);
     keysLayout->addLayout(middle, 1);
     keysLayout->addWidget(warning);
+    keysLayout->addWidget(pendingRow);
+    auto* instructions = new QLabel(QCoreApplication::translate("ShortcutsDialog", "Pour modifier un raccourci : choisissez l'ensemble à modifier, ou copiez-le avec le bouton Nouveau. Sélectionnez la commande, cliquez sur son raccourci et appuyez sur les touches. OK garde les modifications."));
+    instructions->setObjectName(QStringLiteral("shortcutInstructions"));
+    instructions->setWordWrap(true);
+    keysLayout->addWidget(instructions);
 
     // Onglet Menus : visibilité et couleur de chaque commande ; ligne Ensemble avec Enregistrer, Nouveau et Supprimer
     SetRow menuSets(&dlg, kMenuSets, QStringLiteral("menuSet"));
@@ -1178,6 +1323,7 @@ std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vec
     QObject::connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
     keySets.refresh();
     if (dlg.exec() != QDialog::Accepted) return std::nullopt;
+    settle(true);
     QSettings().setValue(channelKey, legacyChannels->isChecked());
     menuSets.commit();
     keySets.commit();
