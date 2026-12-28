@@ -11122,6 +11122,95 @@ private slots:
         QCOMPARE(s->doc().layerCount(), layers + 1);
         s->setUnsaved(false);
     }
+
+    // Série 388 : noms d'étape de la Sélection de tracé (#13290), Règles et Extras sans document (#19551), table .act pleine
+    // (#14375), préréglage de dégradé sur un calque Dégradé aux pixels verrouillés (#24982)
+    void pathStepNamesActAndGradientLock()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        for (const char* id : {"view.rulers", "view.extras"}) QTRY_VERIFY(!w.command(QLatin1String(id))->isEnabled());
+        CanvasWidget* c = w.newDocument(200, 200, true);
+        Session* s = c->session();
+        QTRY_VERIFY(c->width() > 200);
+        for (const char* id : {"view.rulers", "view.extras"}) QTRY_VERIFY(w.command(QLatin1String(id))->isEnabled());
+        const auto label = [&] { return QString::fromStdString(s->history().label(s->history().index())); };
+        const auto at = [&](double x, double y) { return c->fromDoc(QPointF(x, y)).toPoint(); };
+
+        const auto square = [](double x, double y) {
+            img::Subpath p;
+            p.closed = true;
+            p.knots = {img::Knot::corner(x, y), img::Knot::corner(x + 40, y), img::Knot::corner(x + 40, y + 40), img::Knot::corner(x, y + 40)};
+            return p;
+        };
+        const int saved = s->newPath(QStringLiteral("Tracé 1"));
+        s->setActivePath(saved);
+        s->pathAt(saved)->subpaths = {square(20, 20), square(40, 40)};
+        s->pathEdited(QStringLiteral("test"));
+        w.setTool(Tool::PathSelection);
+        QTest::mousePress(c, Qt::LeftButton, {}, at(50, 80));
+        QTest::mouseMove(c, at(60, 85));
+        QTest::mouseMove(c, at(70, 90));
+        QTest::mouseRelease(c, Qt::LeftButton, {}, at(70, 90));
+        QCOMPARE(label(), QStringLiteral("Faire glisser les tracés"));
+        s->undo();
+        c->selectComponents(1, 1);
+        c->setSelectedSubpathsOp(img::PathOp::Subtract);
+        QCOMPARE(label(), QStringLiteral("Définir l'opération"));
+        s->undo();
+        c->selectComponents(1, 1);
+        w.setTool(Tool::DirectSelection);
+        c->selectComponents(1, 1);
+        c->setSelectedSubpathsOp(img::PathOp::Subtract);
+        QCOMPARE(label(), QStringLiteral("Modifier l'opération du tracé"));
+        s->undo();
+        w.setTool(Tool::PathSelection);
+        emit w.findChild<OptionsBar*>()->mergeComponentsRequested();
+        QCOMPARE(label(), QStringLiteral("Combiner les composants du tracé"));
+        QCOMPARE(s->pathAt(saved)->subpaths.size(), size_t(1));
+
+        // 256 couleurs sans transparence : 768 octets ; sinon la fin donne le nombre et l'indice
+        img::ColorTable table;
+        for (int i = 0; i < 256; ++i) table.colors.push_back({static_cast<uint8_t>(i), 7, 200});
+        QCOMPARE(colorui::writeAct(table).size(), qsizetype(768));
+        const auto full = colorui::readTable(colorui::writeAct(table), QStringLiteral("act"));
+        QVERIFY(full && *full == table);
+        table.transparent = 3;
+        QCOMPARE(colorui::writeAct(table).size(), qsizetype(772));
+        table.transparent = -1;
+        table.colors.pop_back();
+        QCOMPARE(colorui::writeAct(table).size(), qsizetype(772));
+
+        s->setActivePath(-1);
+        img::FillContent fill;
+        fill.kind = img::FillContent::Kind::Gradient;
+        const int g = s->newFillLayer(fill, QStringLiteral("Dégradé 1"), QStringLiteral("Dégradé"));
+        QVERIFY(g >= 0);
+        s->commit(QStringLiteral("test"));
+        auto* picker = w.panel(QStringLiteral("gradients"))->findChild<GradientPicker*>();
+        QVERIFY(picker);
+        img::GradientPreset preset = w.tools().gradient.preset;
+        const auto before = preset.name;
+        preset.name = "Essai 388";
+        s->doc().layer(g).locks = img::LockPixels;
+        const int states = s->history().count();
+        QString said;
+        expectBox(w, &said);
+        emit picker->chosen(preset);
+        QVERIFY(said.contains(QStringLiteral("Dégradé 1")));
+        QVERIFY(w.tools().gradient.preset.name == before);
+        QCOMPARE(s->history().count(), states);
+        s->doc().layer(g).locks = img::LockAll; // l'outil seul
+        emit picker->chosen(preset);
+        QVERIFY(w.tools().gradient.preset.name == preset.name);
+        QCOMPARE(s->history().count(), states);
+        s->doc().layer(g).locks = 0;
+        emit picker->chosen(preset);
+        QCOMPARE(label(), QStringLiteral("Modifier le dégradé prédéfini"));
+        s->setUnsaved(false);
+    }
 };
 
 static const UiTestsIn<UiTest12> registered;

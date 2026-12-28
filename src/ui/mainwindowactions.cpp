@@ -682,7 +682,7 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op)
     case Kind::GradientPreset: {
         const auto preset = img::atn::gradientPreset(op);
         if (!preset) return false;
-        if (op.v[0] == 0) return gradientPresetClicked(*preset);
+        if (op.v[0] == 0) return !gradientFillLocked() && gradientPresetClicked(*preset);
         const auto rgb = [](const QColor& c) { return std::array<float, 3>{static_cast<float>(c.redF()), static_cast<float>(c.greenF()), static_cast<float>(c.blueF())}; };
         return s->dropGradient(*preset, {static_cast<int>(op.v[1]), static_cast<int>(op.v[2])}, rgb(tools_.foreground), rgb(tools_.background)) >= 0;
     }

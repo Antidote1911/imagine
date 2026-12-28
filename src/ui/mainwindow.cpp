@@ -950,8 +950,9 @@ void MainWindow::createBars()
             if (selects) return s->toolPath();
             return s->chosenPath() != -1 ? s->chosenPath() : s->shownWorkPath(true);
         }();
+        const QString step = tool == Tool::PathSelection ? tr("Combiner les composants du tracé") : tr("Fusionner les composants de forme"); // (PhotoCraft #13290)
         if (target == Session::kLayerPath && !shapes && s->editingVectorMask()) {
-            if (!s->mergeVectorMask(tr("Fusionner les composants de forme"))) refuseOpenMerge();
+            if (!s->mergeVectorMask(step)) refuseOpenMerge();
             return;
         }
         if (target == Session::kLayerPath || (selects && target == -1)) return combineShapes(-1);
@@ -961,7 +962,7 @@ void MainWindow::createBars()
         if (target != s->activePath()) s->editPath(target); // fondu sans être choisi ; caché, il se montre à nouveau
         else s->editPath(-1);
         *path = img::bakePath(*path);
-        s->pathEdited(tr("Fusionner les composants de forme"));
+        s->pathEdited(step);
     });
     connect(optionsBar_, &OptionsBar::fitOnScreenRequested, this, [this] {
         if (CanvasWidget* c = currentCanvas()) fitOnScreen(c, false);
@@ -1372,6 +1373,7 @@ void MainWindow::createDocks()
     gradientsPanel_->setObjectName(QStringLiteral("gradientsPanel"));
     gradientsPanel_->enablePanelActions(); // un dégradé glissé sur l'image s'y dépose (PhotoCraft 1a67d02b95)
     connect(gradientsPanel_, &GradientPicker::chosen, this, [this](const img::GradientPreset& preset) {
+        if (gradientFillLocked()) return; // rien ne change, pas même l'outil (PhotoCraft #24982)
         tools_.gradient.preset = preset;
         optionsBar_->refresh();
         if (gradientPresetClicked(preset)) recorder::add(img::atn::gradientPresetOp(preset, std::nullopt));

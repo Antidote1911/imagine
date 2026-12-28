@@ -1970,6 +1970,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   travail. Choisissez sa ligne dans le panneau Tracés pour y dessiner. **Fusionner les composants de forme** agit aussi sur un
   masque vectoriel visé. La commande coupe les courbes exactement : les points d’origine restent en place et les pointes sont
   nettes.
+- Un dégradé prédéfini ne change pas un calque Dégradé dont les pixels sont verrouillés : un message le dit.
 - Formes : Rectangle, Ellipse, Triangle, Polygone (et étoiles), Étoile, Trait (avec pointes de flèche) et Forme personnalisée (34 formes prédéfinies reprises de PhotoCraft, panneau Formes, Edition › Créer une forme personnalisée) (`U`), en mode Forme (calques de forme), Tracé ou Pixels ; Maj pour les carrés, cercles et traits à 45°, Alt pour partir du centre, un clic ouvre « Créer un rectangle » ; Rectangle, Ellipse, Triangle, Polygone, Étoile et Trait donnent des formes dynamiques : taille, rayons des angles, côtés, rapport de l'étoile et épaisseur du trait restent modifiables dans le panneau Propriétés (section Forme ; Transformer montre la longueur, l'épaisseur et l'angle d'un trait), déplacements et mises à l'échelle les gardent, les outils de tracé demandent avant d'en faire un tracé normal, les PSD les gardent (vogk) ; les calques de forme se modifient avec les outils de tracé et la transformation manuelle
 - Dans Propriétés, les boutons de symétrie du trait retournent le trait et les calques qui lui sont liés autour
   de son propre centre. Les autres calques sélectionnés restent en place.

@@ -2134,6 +2134,9 @@ est terminée. Les écarts qui restent sont en section 7.
       qui grise (#18443), calques mesurés hors de la zone de travail (#8660). Essais `testAlign` et `moveAlign`.
 - [x] Série 387 : clic en zoom arrière au plus petit zoom (#17923), zoom dynamique à partir de 12 points (#18681), rectangle de taille fixe gardé
       dans l'image (#18143), aucun verrou de calque en Couleurs indexées (#17606, #21686). Essai `zoomFixedMarqueeIndexedLocks`.
+- [x] Série 388 : noms d'étape de la Sélection de tracé (#13290), Règles et Extras grisés sans document (#19551), table de couleurs pleine
+      enregistrée en 768 octets (#14375), préréglage refusé sur un calque Dégradé aux pixels verrouillés (#24982). Essai
+      `pathStepNamesActAndGradientLock`.
 - [x] Retrait des lignes suivantes d'une liste à puces ou numérotée dans un cadre (PhotoCraft #31460), série 378, essai `listHangingIndent`.
 - [x] Alertes du Crayon (#32950), coin de l'image gardé par le format des pixels (#32407), Conversion de point sur une forme verrouillée
       (#33383), méthode d'un nouveau dégradé dynamique (#32926). Série 376, essai `pencilAspectConvertPoint`.

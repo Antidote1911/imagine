@@ -1058,6 +1058,18 @@ void MainWindow::newAdjustmentLayer(img::Adjustment::Kind kind, bool ask)
 }
 
 
+// Un calque Dégradé aux pixels verrouillés refuse un préréglage et le dit. Entièrement verrouillé, il laisse changer l'outil seul
+bool MainWindow::gradientFillLocked()
+{
+    const Session* s = currentSession();
+    const img::Layer* l = s && !s->previewing() ? s->doc().activeLayer() : nullptr;
+    if (!l || !l->fill || l->fill->kind != img::FillContent::Kind::Gradient || l->shape) return false;
+    const auto locks = s->doc().layer(s->doc().active()).allLocks();
+    if ((locks & img::LockAll) || !(locks & img::LockPixels)) return false;
+    QMessageBox::information(this, tr("Imagine"), tr("Impossible : les pixels du calque « %1 » sont verrouillés.").arg(QString::fromStdString(l->name)));
+    return true;
+}
+
 bool MainWindow::gradientPresetClicked(const img::GradientPreset& preset)
 {
     // Sur un calque de pixels ou un groupe : un calque Dégradé écrêté au-dessus ; sur un calque Dégradé : son dégradé.

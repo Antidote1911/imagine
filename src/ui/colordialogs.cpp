@@ -618,6 +618,7 @@ QByteArray writeAct(const img::ColorTable& t)
     const auto n = static_cast<int>(std::min<size_t>(t.colors.size(), 256)), k = t.transparent >= 0 ? t.transparent : 0xFFFF;
     b[768] = static_cast<char>(n >> 8), b[769] = static_cast<char>(n & 255);
     b[770] = static_cast<char>(k >> 8), b[771] = static_cast<char>(k & 255);
+    if (n == 256 && k == 0xFFFF) b.truncate(768); // table pleine et sans transparence : les couleurs seules, comme Photoshop (PhotoCraft #14375)
     return b;
 }
 

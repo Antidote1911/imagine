@@ -1036,6 +1036,7 @@ private:
     void buildAdjustmentEditor(QWidget* host, int index); // commandes du calque de réglage dans Propriétés
     void newFillLayer(img::FillContent::Kind kind, bool ask);
     void updatePropertiesTransform();
+    bool gradientFillLocked();
     bool gradientPresetClicked(const img::GradientPreset& preset); // panneau Dégradés : agit aussi sur le calque actif
     void updateProperties(); // panneau Propriétés : le document, ou le réglage du calque actif
     class QMenu* adjustmentLayerMenu(); // menu du bouton « Créer un calque de remplissage ou de réglage »

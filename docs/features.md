@@ -950,6 +950,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   or your own points).
 - A saved path selected in the Paths panel stays selected when a shape layer becomes active. **Merge Shape Components**
   needs closed paths: close or delete open subpaths first.
+- A gradient preset does not change a Gradient Fill layer whose pixels are locked: a message says so.
 - Brush and eraser (size, hardness, opacity, flow), pen pressure for size and opacity, eyedropper, hand, zoom
 - Hard-edged Pencil with Auto Erase. Pressure for Opacity temporarily enables Transfer and its Opacity Jitter.
   With the Brush and the Pencil, the pressure buttons tick Shape Dynamics and Transfer in Brush Settings and lock their Control.

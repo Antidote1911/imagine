@@ -854,6 +854,7 @@ void MainWindow::updateActions()
                     a->setChecked(found = true);
             for (QAction* a : pixelAspectActions_) mark(a, a->data().toDouble());
             commands_[QStringLiteral("view.pixelAspectRatio.custom")]->setEnabled(c);
+            for (const char* id : {"view.rulers", "view.extras"}) commands_[QLatin1String(id)]->setEnabled(c); // (PhotoCraft #19551)
             // Supprimer… : tant qu'un autre format que Pixels carrés est dans la liste
             bool other = !pixelAspectActions_.isEmpty();
             for (const auto& [id, ratio] : kPixelAspects) other = other || (QLatin1String(id) != QLatin1String("view.pixelAspectRatio.square") && commands_[QLatin1String(id)]->isVisible());

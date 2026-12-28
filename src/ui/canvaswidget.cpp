@@ -11675,7 +11675,7 @@ void CanvasWidget::setSelectedSubpathsOp(img::PathOp op)
             changed = true;
         }
     }
-    if (changed) session_->pathEdited(tr("Modifier l'opération du tracé"));
+    if (changed) session_->pathEdited(tools_->tool == Tool::PathSelection ? tr("Définir l'opération") : tr("Modifier l'opération du tracé")); // (PhotoCraft #13290)
 }
 
 // Les composants choisis : les sous-tracés dont un point est choisi
@@ -12124,7 +12124,10 @@ void CanvasWidget::pathPress(QPointF pos, QPointF docPos, Qt::KeyboardModifiers 
             for (size_t si = first; si < last; ++si)
                 for (int ki = 0; ki < static_cast<int>(p->subpaths[si].knots.size()); ++ki) pathSel_.insert({static_cast<int>(si), ki});
             pathGrab_.part = 3;
-            pathLabel_ = pathDuplicate_ ? tr("Dupliquer le tracé") : tr("Déplacer le tracé");
+            // Un tracé enregistré ou une forme a son propre nom d'étape ; le tracé de travail garde le sien (PhotoCraft #13290)
+            const int edited = session_->editedPath();
+            const bool work = edited >= 0 && session_->doc().paths[static_cast<size_t>(edited)].work;
+            pathLabel_ = pathDuplicate_ ? tr("Dupliquer le tracé") : work ? tr("Déplacer le tracé") : tr("Faire glisser les tracés");
         } else if (g.part == 0) {
             // Le bout du tracé en cours est montré choisi, mais Ctrl + Maj n'ajoute qu'aux points pris ainsi (PhotoCraft #24011)
             if (penSub_ >= 0 && !std::exchange(penPicked_, true) && (mods & Qt::ShiftModifier)) pathSel_.clear();

@@ -3224,6 +3224,14 @@
 <context>
     <name>CanvasWidget</name>
     <message>
+        <source>Faire glisser les tracés</source>
+        <translation>Drag Paths</translation>
+    </message>
+    <message>
+        <source>Définir l&apos;opération</source>
+        <translation>Set Operation</translation>
+    </message>
+    <message>
         <source>Outil Rectangle</source>
         <translation>Rectangle Tool</translation>
     </message>
@@ -11474,6 +11482,10 @@ Fill: %3%</translation>
 </context>
 <context>
     <name>MainWindow</name>
+    <message>
+        <source>Combiner les composants du tracé</source>
+        <translation>Combine Path Components</translation>
+    </message>
     <message>
         <source>Derrière et Effacer ne peuvent pas changer une transparence verrouillée ou conservée.</source>
         <translation>Behind and Clear cannot change locked or preserved transparency.</translation>
