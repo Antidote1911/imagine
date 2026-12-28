@@ -91,7 +91,7 @@ struct FrameSpec {
     float margin = 4, size = 50, arrangement = 50;
     uint32_t lines = 1;
     float thickness = 30, fade = 0;
-    Rgba vineColor{0.25f, 0.4f, 0.15f, 1}, flowerColor{0.9f, 0.3f, 0.45f, 1}, leafColor{0.3f, 0.6f, 0.2f, 1};
+    Rgba vineColor{64 / 255.0f, 84 / 255.0f, 35 / 255.0f, 1}, flowerColor{0, 88 / 255.0f, 220 / 255.0f, 1}, leafColor{128 / 255.0f, 215 / 255.0f, 72 / 255.0f, 1};
     uint32_t seed = 0;
 };
 std::vector<Prim> pictureFrame(const FrameSpec& spec, Rect canvas);

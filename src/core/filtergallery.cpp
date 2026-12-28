@@ -2903,7 +2903,8 @@ int patchSize(const Effect& e) { return 5 + toInt(std::round(e.get("squareSize")
 
 // Patchwork. Chaque carré prend la couleur moyenne de sa surface. Les
 // coutures restent alignées sur le document, même sur une tuile d'aperçu.
-void patchwork(Win& win, const Effect& e, const Rect& bounds)
+// Un pixel transparent ne compte pas dans la moyenne, un demi-transparent pour moitié (PhotoCraft #28851)
+void patchwork(Win& win, const Effect& e, const Rect& bounds, const FloatImage& px)
 {
     const int side = patchSize(e), blur = std::max(1, side / 3);
     const auto phase = [side](int offset) { return (offset % side + side) % side; };
@@ -2916,14 +2917,22 @@ void patchwork(Win& win, const Effect& e, const Rect& bounds)
         for (int col = 0; col < cols; ++col) {
             const int x = col * side - ox;
             const int left = std::max(x, 0), right = std::min(x + side, win.w);
-            Px sum{};
+            Px sum{}, plain{};
+            float weight = 0;
             for (int j = top; j < bottom; ++j) {
-                const auto* line = win.c.data() + static_cast<size_t>(j) * win.w;
-                for (int k = left; k < right; ++k)
-                    for (int c = 0; c < 3; ++c) sum[c] += clamp01(line[k][c]);
+                const size_t line = static_cast<size_t>(j) * win.w;
+                for (int k = left; k < right; ++k) {
+                    const float a = clamp01(px[(line + k) * 4 + 3]);
+                    for (int c = 0; c < 3; ++c) {
+                        const float v = clamp01(win.c[line + k][c]);
+                        plain[c] += v;
+                        sum[c] += v * a;
+                    }
+                    weight += a;
+                }
             }
-            const float area = static_cast<float>((right - left) * (bottom - top));
-            const Px color = map(sum, [area](float v) { return v / area; });
+            const float area = weight > 0 ? weight : static_cast<float>((right - left) * (bottom - top));
+            const Px color = map(weight > 0 ? sum : plain, [area](float v) { return v / area; });
             const float noise = hash01(win.x0 - bounds.x + x, win.y0 - bounds.y + y, 0, 231) - 0.5f;
             const float v = float(strokeValue(color));
             const float lift = blur == 1 ? 26.f : std::max(0.f, 8.f + 15.f / blur - v * 0.4f);
@@ -3243,7 +3252,7 @@ void bleedIntoHidden(Pixels& c, const std::vector<uint8_t>& hidden, int w, int h
     }
 }
 
-void applyEffect(const Effect& e, Win& win, const std::vector<uint8_t>& hidden, const Rect& bounds, SampleType sample)
+void applyEffect(const Effect& e, Win& win, const std::vector<uint8_t>& hidden, const Rect& bounds, SampleType sample, const FloatImage& px)
 {
     const auto g = [&](const char* k) { return e.get(k); };
     const int w = win.w, h = win.h;
@@ -3449,7 +3458,7 @@ void applyEffect(const Effect& e, Win& win, const std::vector<uint8_t>& hidden, 
         break;
     }
     case MosaicTiles: mosaicTiles(win, e, bounds); break;
-    case Patchwork: patchwork(win, e, bounds); break;
+    case Patchwork: patchwork(win, e, bounds, px); break;
     case StainedGlass: stainedGlass(win, e, bounds); break;
     case Texturizer: galleryTexture(win, e); break;
     default: break;
@@ -3468,7 +3477,7 @@ void apply(const std::vector<Effect>& effects, FloatImage& px, int w, int h, int
     for (size_t i = 0; i < hidden.size(); ++i) hidden[i] = px[4 * i + 3] <= 0;
     for (const Effect& e : effects) {
         cancellationPoint();
-        if (e.visible) applyEffect(e, win, hidden, bounds, sample);
+        if (e.visible) applyEffect(e, win, hidden, bounds, sample, px);
     }
     each(win, [&](size_t i, int, int) {
         for (size_t c = 0; c < 3; ++c) px[4 * i + c] = std::isfinite(win.c[i][c]) ? clamp01(win.c[i][c]) : 0.0f;
