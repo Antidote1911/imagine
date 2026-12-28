@@ -39,6 +39,7 @@ public:
     // Position dans le carré (0..1, 0..1, haut à gauche) et dans la bande (0 en haut, 1 en bas)
     QColor colorAtField(double x, double y) const;
     QColor colorAtStrip(double y) const;
+    QColor banded(const QColor& c) const; // telle que le carré et la bande la montrent
     void pickField(double x, double y);
     void pickStrip(double y);
     QPointF fieldPosition() const;
@@ -79,6 +80,7 @@ private:
     double h_ = 0, s_ = 0, v_ = 0; // 0..360, 0..1, 0..1
     std::array<int, 3> rgb_{0, 0, 0};
     QColor initial_, exact_;
+    std::optional<QColor> opened_; // la couleur Web montrée à l'ouverture, à la place d'initial_
     bool floating_ = false;
     std::array<float, 3> light_{}; // valeurs du document 32 bits
     std::array<FloatField*, 3> floats_{};

@@ -22,6 +22,7 @@
 #include <QRadioButton>
 #include <QRegularExpressionValidator>
 #include <QScopedValueRollback>
+#include <QSettings>
 #include <QSignalBlocker>
 #include <QSpinBox>
 #include <QStyledItemDelegate>
@@ -123,7 +124,7 @@ protected:
         QImage img(kField, kField, QImage::Format_RGB32);
         for (int y = 0; y < kField; ++y) {
             auto* line = reinterpret_cast<QRgb*>(img.scanLine(y));
-            for (int x = 0; x < kField; ++x) line[x] = d_->colorAtField((x + 0.5) / kField, (y + 0.5) / kField).rgb();
+            for (int x = 0; x < kField; ++x) line[x] = d_->banded(d_->colorAtField((x + 0.5) / kField, (y + 0.5) / kField)).rgb();
         }
         QPainter p(this);
         p.drawImage(0, 0, img);
@@ -153,7 +154,7 @@ protected:
     {
         QPainter p(this);
         for (int y = 0; y < kField; ++y) {
-            p.setPen(d_->colorAtStrip((y + 0.5) / kField));
+            p.setPen(d_->banded(d_->colorAtStrip((y + 0.5) / kField)));
             p.drawLine(7, y + 4, 7 + kStripW - 1, y + 4);
         }
         const double y = 4 + d_->stripPosition() * kField;
@@ -375,7 +376,7 @@ ColorPickerDialog::ColorPickerDialog(const QColor& initial, QWidget* parent, con
     auto* nouveau = new QLabel(tr("nouveau"));
     nouveau->setAlignment(Qt::AlignCenter);
     swatches->addWidget(nouveau);
-    newSwatch_ = new Swatch([this] { return color(); }, {});
+    newSwatch_ = new Swatch([this] { return opened_ ? shown() : color(); }, {});
     oldSwatch_ = new Swatch([this] { return initial_; }, [this] { setColor(initial_); });
     oldSwatch_->setToolTip(tr("Cliquez pour reprendre la couleur actuelle"));
     swatches->addWidget(newSwatch_);
@@ -518,12 +519,20 @@ ColorPickerDialog::ColorPickerDialog(const QColor& initial, QWidget* parent, con
     right->addWidget(web_);
     connect(web_, &QCheckBox::toggled, this, [this](bool on) {
         if (on) setColor(color());
+        field_->update();
+        strip_->update();
     });
+    // Gardée d'un sélecteur et d'un lancement à l'autre (PhotoCraft #4995)
+    const QString webKey = QStringLiteral("colorPicker/webOnly");
+    web_->setChecked(QSettings().value(webKey).toBool());
+    connect(web_, &QCheckBox::clicked, this, [webKey](bool on) { QSettings().setValue(webKey, on); });
     right->addStretch();
     radios_[0]->setChecked(true);
     setTabOrder(spins_[3], spins_[4]); // L, a, b à la suite
     setTabOrder(spins_[4], spins_[5]);
     setColor(initial_);
+    // La couleur montrée est ramenée au Web, mais OK sans rien changer rend celle d'avant
+    if (web_->isChecked()) opened_ = shown();
 }
 
 void ColorPickerDialog::showEvent(QShowEvent* e)
@@ -550,7 +559,7 @@ void ColorPickerDialog::useLight(bool bounded)
     if (floating_ || !documentLight()) return;
     floating_ = true;
     if (bounded && beyondWhite(exact_)) setColor(QColor(exact_.red(), exact_.green(), exact_.blue()));
-    light_ = lightOf(color());
+    light_ = lightOf(opened_ ? shown() : color());
     for (size_t i = 0; i < 3; ++i) {
         QSpinBox* whole = spins_[6 + i];
         auto* field = floats_[i] = new FloatField(bounded);
@@ -594,11 +603,19 @@ std::optional<QColor> ColorPickerDialog::webColor() const
     return QColor(c[0], c[1], c[2]);
 }
 
+// « Couleurs Web uniquement » : le carré et la bande montrent des aplats de couleurs Web (PhotoCraft #4138)
+QColor ColorPickerDialog::banded(const QColor& c) const
+{
+    const auto web = [](int v) { return (v + 25) / 51 * 51; };
+    return web_ && web_->isChecked() ? QColor(web(c.red()), web(c.green()), web(c.blue())) : c;
+}
+
 QColor ColorPickerDialog::shown() const { return QColor(rgb_[0], rgb_[1], rgb_[2]); }
 
 // Une couleur reçue plus précise que les champs (document 32 bits) reste telle quelle tant qu'on n'en choisit pas une autre
 QColor ColorPickerDialog::color() const
 {
+    if (opened_ && shown() == *opened_) return initial_;
     if (floating_) return exact_.isValid() && lightOf(exact_) == light_ ? exact_ : lightColor(light_);
     const QColor c = shown();
     return exact_.isValid() && exact_.red() == c.red() && exact_.green() == c.green() && exact_.blue() == c.blue() ? exact_ : c;
