@@ -60,6 +60,8 @@ std::vector<uint8_t> writePsd(const Document& doc, std::string& error, std::vect
 // De même, au fur et à mesure. Faux en cas d'échec ; error reste vide si c'est sink qui a refusé
 bool writePsd(const Document& doc, const PsdSink& sink, std::string& error, std::vector<std::string>* warnings = nullptr,
               const PsdWriteOptions& options = {});
+// Les repères des ressources Photoshop d'un JPEG (segments APP13) ou d'un TIFF (PhotoCraft #7300)
+std::vector<Guide> resourceGuides(std::span<const uint8_t> resources);
 // Le document porte-t-il des objets dynamiques emboîtés au-delà de ce qu'un PSD convertit (8 niveaux) ? Le contenu
 // des plus profonds y est écrit comme des pixels (PhotoCraft NESTED_CONTENTS, #22746). Un fichier lié garde le sien.
 bool psdFlattensNested(const Document& doc);

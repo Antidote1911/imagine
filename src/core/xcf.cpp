@@ -1,5 +1,6 @@
 #include "xcf.h"
 
+#include "imagefile.h"
 #include "nativepixels.h"
 #include "translate.h"
 
@@ -38,14 +39,6 @@ struct XcfError : std::runtime_error {
 [[noreturn]] void fail(const std::string& why) { throw XcfError(why); }
 std::string tr(const char* text) { return translate("core", text); }
 std::string num(uint64_t v) { return std::to_string(v); }
-std::string decimal(double v) // deux décimales, avec la virgule
-{
-    char buf[64];
-    std::snprintf(buf, sizeof buf, "%.2f", v);
-    std::string s(buf);
-    std::replace(s.begin(), s.end(), '.', ',');
-    return s;
-}
 
 // Les avertissements, chacun une fois ; ceux d'un calque regroupés (PhotoCraft ora::Warnings)
 struct Warnings {
@@ -1100,10 +1093,7 @@ bool readXcf(const std::vector<uint8_t>& input, Document& doc, std::string& erro
         if (image.resolution && image.resolution->first > 0 && image.resolution->first < 1e6f) {
             const double x = image.resolution->first, y = image.resolution->second;
             out.resolution = x;
-            if (std::abs(x - y) >= 0.01)
-                m.warnings.note(arg(arg(tr("la résolution verticale (%1 ppp) diffère de l'horizontale (%2 ppp) ; le document garde %2 ppp dans les deux sens"),
-                                        decimal(y)),
-                                    decimal(x)));
+            if (auto note = unequalResolution(x, y)) m.warnings.note(std::move(*note));
         }
         for (const XcfGuide& g : image.guides) out.guides.push_back({g.vertical, static_cast<double>(g.position), std::nullopt});
         if (image.comment && !image.comment->empty()) out.info.description = *image.comment;

@@ -1,0 +1,74 @@
+#include "common.h"
+
+// Règles reprises de PhotoCraft : couleur choisie et calques de texte ou de forme, règle, Pièce, repères des JPEG, coréen
+class UiTest403ObjetsB : public UiTests {
+    Q_OBJECT
+
+    static int addText(Session* s, const char* what)
+    {
+        img::TextContent t;
+        t.text = what;
+        t.size = 24;
+        t.color = {0, 1, 0};
+        t.m = {1, 0, 0, 1, 20, 60};
+        const int i = s->newTextLayer(t);
+        s->commitText(QStringLiteral("Texte"));
+        return i;
+    }
+    static QColor textColor(const Session* s, int i)
+    {
+        const auto& c = s->doc().layer(i).text->color;
+        return QColor::fromRgbF(c[0], c[1], c[2]);
+    }
+    static QColor fillColor(const Session* s, int i)
+    {
+        const auto& c = s->doc().layer(i).fill->color;
+        return QColor::fromRgbF(c[0], c[1], c[2]);
+    }
+
+private slots:
+    // Un JPEG de Photoshop garde ses repères, et deux résolutions différentes se disent (PhotoCraft #7300, #1018)
+    void jpegGuidesAndResolutions()
+    {
+        QTemporaryDir dir;
+        QImage image(40, 30, QImage::Format_RGB32);
+        image.fill(Qt::gray);
+        QByteArray jpeg;
+        QBuffer buffer(&jpeg);
+        buffer.open(QIODevice::WriteOnly);
+        QVERIFY(image.save(&buffer, "JPG"));
+        QVERIFY(jpeg.mid(6, 4) == "JFIF");
+        jpeg[13] = 1; // ppp : 300 sur 150
+        jpeg[14] = 1, jpeg[15] = 44, jpeg[16] = 0, jpeg[17] = char(150);
+        QByteArray data;
+        QDataStream out(&data, QIODevice::WriteOnly);
+        out << quint32(1) << quint32(576) << quint32(576) << quint32(2);
+        out << quint32(12 * 32) << quint8(0) << quint32(7 * 32 + 16) << quint8(1);
+        QByteArray body("Photoshop 3.0\0", 14), other("8BIM\x04\x0a\0\0\0\0\0\x01\x07\0", 14);
+        QByteArray size;
+        QDataStream(&size, QIODevice::WriteOnly) << quint32(data.size());
+        body += other + QByteArray("8BIM\x04\x08\0\0", 8) + size + data;
+        QByteArray segment("\xff\xed", 2);
+        segment += char((body.size() + 2) >> 8);
+        segment += char((body.size() + 2) & 255);
+        jpeg.insert(20, segment + body);
+        const QString path = dir.filePath(QStringLiteral("a.jpg"));
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly) && file.write(jpeg) == jpeg.size());
+        file.close();
+        img::Document doc(1, 1);
+        QString error;
+        QStringList warnings;
+        QVERIFY2(imageio::read(path, {}, doc, error, nullptr, &warnings), qPrintable(error));
+        QCOMPARE(doc.guides.size(), size_t(2));
+        QVERIFY(doc.guides[0].vertical && doc.guides[0].position == 12);
+        QVERIFY(!doc.guides[1].vertical && doc.guides[1].position == 7.5);
+        QCOMPARE(doc.resolution, 300.);
+        QCOMPARE(warnings.size(), 1);
+        QVERIFY(warnings[0].contains(QStringLiteral("150,00")) && warnings[0].contains(QStringLiteral("300,00")));
+    }
+};
+
+static const UiTestsIn<UiTest403ObjetsB> registered;
+
+#include "test_403_objetsb.moc"

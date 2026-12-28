@@ -3,6 +3,7 @@
 #include "imagefile.h"
 #include "jpegpixels.h"
 #include "parallel.h"
+#include "psd/psd.h"
 #include "tifflayers.h"
 #include "translate.h"
 
@@ -471,6 +472,9 @@ bool readTiff(const FileSource& file, const TiffTaker& taker, FlatImage& out, st
     if (const auto it = r.tags.find(34675); it != r.tags.end()) out.icc = r.bytes(it->second);
     const double res = r.value(282), resUnit = r.value(296, 2);
     if (res > 0 && std::isfinite(res) && (resUnit == 2 || resUnit == 3)) out.dpi = resUnit == 3 ? res * 2.54 : res;
+    if (const double unit = resUnit == 3 ? 2.54 : 1; out.dpi > 0 && r.tags.count(283))
+        if (auto note = unequalResolution(res * unit, r.value(283) * unit)) out.warnings.push_back(std::move(*note));
+    if (const auto it = r.tags.find(34377); it != r.tags.end() && typeSize(it->second.type) == 1) out.guides = resourceGuides(r.bytes(it->second));
     const auto orientation = static_cast<int>(r.value(274, 1));
     // Orientations EXIF : un miroir, puis à partir de 5 l'échange des lignes et des colonnes
     constexpr std::array<int, 9> kMirror{1, 1, 2, 3, 4, 1, 4, 3, 2};
@@ -740,6 +744,7 @@ bool openTiff(const FileSource& file, Document& doc, const std::string& backgrou
         return false;
     }
     doc = reader->finish(background, layer);
+    doc.guides = std::move(head.guides);
     warnings = std::move(head.warnings);
     if (layers) *layers = std::move(pile);
     return true;

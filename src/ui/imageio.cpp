@@ -15,6 +15,7 @@
 #include "core/jp2file.h"
 #include "core/jxlfile.h"
 #include "core/tifflayers.h"
+#include "core/psd/psd.h"
 #include "core/parallel.h"
 #include "core/rastercodecs.h"
 #include "core/xcf.h"
@@ -55,7 +56,7 @@ struct PngHead {
     int type = -1; // 0 gris, 2 RVB, 3 palette, 4 gris et alpha, 6 RVBA
     int depth = 8;
     QByteArray icc; // bloc iCCP : QImage refuse le profil gris d'un PNG gris avec transparence, qu'il lit en RVB
-    double dpi = 0;
+    double dpi = 0, dpiY = 0;
 };
 PngHead pngHead(const QByteArray& b)
 {
@@ -71,25 +72,25 @@ PngHead pngHead(const QByteArray& b)
         if (kind == "iCCP")
             if (const qsizetype name = b.indexOf('\0', at + 8); name > 0 && name + 2 < at + 8 + n) // qUncompress attend la taille devant, il s'en passe si elle est fausse
                 h.icc = qUncompress(QByteArray("\0\0\x10\0", 4) + b.mid(name + 2, at + 8 + n - name - 2));
-        if (kind == "pHYs" && n == 9 && b[at + 16] == 1) h.dpi = u32(at + 8) * 0.0254;
+        if (kind == "pHYs" && n == 9 && b[at + 16] == 1) h.dpi = u32(at + 8) * 0.0254, h.dpiY = u32(at + 12) * 0.0254;
         at += n + 12;
     }
     return h;
 }
 
 // Densité d'un JPEG (bloc JFIF) ; 0 : non dite
-double jpegDpi(const QByteArray& b)
+double jpegDpi(const QByteArray& b, bool vertical = false)
 {
     if (b.size() < 20 || !b.startsWith("\xff\xd8") || std::memcmp(b.constData() + 6, "JFIF", 5) != 0) return 0;
-    const int unit = static_cast<uchar>(b[13]), x = static_cast<uchar>(b[14]) << 8 | static_cast<uchar>(b[15]);
+    const int unit = static_cast<uchar>(b[13]), x = static_cast<uchar>(b[vertical ? 16 : 14]) << 8 | static_cast<uchar>(b[vertical ? 17 : 15]);
     return unit == 1 ? x : unit == 2 ? x * 2.54 : 0;
 }
 
 // Profil d'un JPEG, en segments APP2 numérotés : Qt ne l'écrit ni ne le rend pour une image en gris
 constexpr char kIccTag[] = "ICC_PROFILE"; // avec son zéro final
-QByteArray jpegIcc(const QByteArray& b)
+// Les segments d'un JPEG avant ses pixels : f(marqueur, début, longueur de son contenu)
+template <class F> void eachJpegSegment(const QByteArray& b, const F& f)
 {
-    std::map<int, QByteArray> parts;
     const auto u8 = [&](qsizetype i) { return static_cast<uchar>(b[i]); };
     for (qsizetype at = 2; at + 4 <= b.size() && u8(at) == 0xff && u8(at + 1) != 0xda;) {
         if (u8(at + 1) == 0xff) { // remplissage
@@ -98,12 +99,31 @@ QByteArray jpegIcc(const QByteArray& b)
         }
         const qsizetype n = u8(at + 2) << 8 | u8(at + 3);
         if (n < 2 || at + 2 + n > b.size()) break;
-        if (u8(at + 1) == 0xe2 && n > 16 && !std::memcmp(b.constData() + at + 4, kIccTag, 12)) parts[u8(at + 16)] = b.mid(at + 18, n - 16);
+        f(int(u8(at + 1)), at + 4, n - 2);
         at += 2 + n;
     }
+}
+QByteArray jpegIcc(const QByteArray& b)
+{
+    std::map<int, QByteArray> parts;
+    eachJpegSegment(b, [&](int marker, qsizetype at, qsizetype n) {
+        if (marker == 0xe2 && n > 14 && !std::memcmp(b.constData() + at, kIccTag, 12)) parts[static_cast<uchar>(b[at + 12])] = b.mid(at + 14, n - 14);
+    });
     QByteArray out;
     for (const auto& [i, part] : parts) out += part;
     return out;
+}
+// Ce que Photoshop range dans les segments APP13 : les repères, et l'avertissement des deux résolutions
+void readJpegExtras(const QByteArray& b, img::Document& doc, QStringList* warnings)
+{
+    constexpr char kTag[] = "Photoshop 3.0"; // avec son zéro final
+    QByteArray resources;
+    eachJpegSegment(b, [&](int marker, qsizetype at, qsizetype n) {
+        if (marker == 0xed && n > 14 && !std::memcmp(b.constData() + at, kTag, 14)) resources += b.mid(at + 14, n - 14);
+    });
+    doc.guides = img::resourceGuides(bytesOf(resources));
+    if (warnings)
+        if (const auto note = img::unequalResolution(jpegDpi(b), jpegDpi(b, true))) *warnings << QString::fromStdString(*note);
 }
 QByteArray jpegWithIcc(const QByteArray& b, const QByteArray& icc)
 {
@@ -621,6 +641,7 @@ bool read(const QString& path, const QByteArray& wanted, img::Document& doc, QSt
             if (result == JpegRead::Read) {
                 if (const double dpi = jpegDpi(data); dpi > 0) doc.resolution = dpi;
                 doc.sourceJpegQuality = img::jpegFileQuality(bytes);
+                readJpegExtras(data, doc, warnings);
                 if (shown) *shown = {};
                 return true;
             }
@@ -637,6 +658,7 @@ bool read(const QString& path, const QByteArray& wanted, img::Document& doc, QSt
             const PngHead png = pngHead(data);
             const auto result = readPngBands(data, doc, background, layer, png.icc, png.dpi, pixelBudget());
             if (result == PngRead::Read) {
+                if (const auto note = img::unequalResolution(png.dpi, png.dpiY); note && warnings) *warnings << QString::fromStdString(*note);
                 if (shown) *shown = {};
                 return true;
             }
@@ -722,7 +744,12 @@ bool read(const QString& path, const QByteArray& wanted, img::Document& doc, QSt
         flat.dpi = dpi;
         doc = img::documentFromFlat(flat, background, layer);
     }
-    if (jpeg) doc.sourceJpegQuality = img::jpegFileQuality({reinterpret_cast<const uint8_t*>(data.constData()), static_cast<size_t>(data.size())});
+    if (jpeg) {
+        doc.sourceJpegQuality = img::jpegFileQuality({reinterpret_cast<const uint8_t*>(data.constData()), static_cast<size_t>(data.size())});
+        readJpegExtras(data, doc, warnings);
+    } else if (const auto note = img::unequalResolution(dpi, png.type >= 0 ? png.dpiY : image.dotsPerMeterY() * 0.0254); note && dpi > 0 && warnings) {
+        *warnings << QString::fromStdString(*note);
+    }
     return true;
 }
 

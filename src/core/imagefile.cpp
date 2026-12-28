@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <new>
 #include <utility>
@@ -86,6 +87,19 @@ FlatImage FlatImage::described() const
     out.textMetadata = textMetadata;
     out.warnings = warnings;
     return out;
+}
+
+std::optional<std::string> unequalResolution(double x, double y)
+{
+    if (!(x > 0 && y > 0) || !std::isfinite(x) || !std::isfinite(y) || std::abs(x - y) < 0.01) return std::nullopt;
+    const auto decimal = [](double v) { // deux décimales, avec la virgule
+        char buf[400];
+        std::snprintf(buf, sizeof buf, "%.2f", v);
+        std::string s(buf);
+        std::replace(s.begin(), s.end(), '.', ',');
+        return s;
+    };
+    return arg(arg(translate("core", "la résolution verticale (%1 ppp) diffère de l'horizontale (%2 ppp) ; le document garde %2 ppp dans les deux sens"), decimal(y)), decimal(x));
 }
 
 void FlatImage::setRows(int y, const FlatImage& band)

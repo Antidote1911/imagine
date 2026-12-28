@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -22,6 +23,7 @@ struct FlatImage {
     std::vector<uint8_t> px;  // couleurs puis alpha non prémultiplié, entrelacés (même forme que NativePixels) ; CMJN en encre
     std::vector<uint8_t> icc; // profil tel que dans le fichier, vide : sans profil
     double dpi = 0;           // 0 : le fichier n'en dit rien
+    std::vector<Guide> guides; // ceux des ressources Photoshop d'un TIFF
     std::shared_ptr<const ColorTable> table;
     std::shared_ptr<const Mask> indices; // Couleurs indexées : l'entrée notée de chaque pixel, si le document la connaît
     struct Extra {
@@ -57,6 +59,8 @@ struct FlatSink {
     std::function<bool(const FlatImage& head)> begin;
     std::function<bool(const FlatImage& band)> add;
 };
+// Résolutions horizontale et verticale (ppp) différentes : le document garde la première, dit à l'ouverture (PhotoCraft #1018)
+std::optional<std::string> unequalResolution(double x, double y);
 FlatSink wholeSink(FlatImage& out); // l'image entière dans out, qui doit vivre autant
 
 // Rangées écrites dans un ordre quelconque ; chaque bande part au puits dès qu'elle est complète et

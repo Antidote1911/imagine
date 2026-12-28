@@ -1,5 +1,6 @@
 #include "psdmap.h"
 
+#include "../imagefile.h"
 #include "../layercomps.h"
 #include "../pathsymmetry.h"
 #include "../slices.h"
@@ -1067,6 +1068,11 @@ void readDocumentExtras(Import& in)
             const double dpi = static_cast<double>(static_cast<uint32_t>(*number())) / 65536;
             if (dpi >= 1) doc.resolution = dpi, resolution = true;
             else badResolution = true;
+            if (b.size() >= 12 && dpi >= 1) {
+                Reader q(b);
+                q.skip(8);
+                if (const auto note = unequalResolution(dpi, static_cast<double>(q.u32()) / 65536)) in.warn(*note);
+            }
         } else if (r.id == 1037 && number()) {
             doc.light.angle = static_cast<float>(std::clamp(*number(), -360, 360));
         } else if (r.id == 1049 && number()) {
@@ -1649,3 +1655,24 @@ void writeDocumentExtras(Export& out, const MergedInfo& merged)
 }
 
 } // namespace img::psd
+
+std::vector<img::Guide> img::resourceGuides(std::span<const uint8_t> resources)
+{
+    size_t at = 0;
+    const auto number = [&](int n) {
+        uint32_t v = 0;
+        while (n--) v = v << 8 | resources[at++];
+        return v;
+    };
+    while (at + 12 <= resources.size() && std::equal(resources.begin() + static_cast<std::ptrdiff_t>(at), resources.begin() + static_cast<std::ptrdiff_t>(at) + 4, "8BIM")) {
+        at += 4;
+        const uint32_t id = number(2);
+        at += (resources[at] | 1u) + 1u; // le nom et sa longueur, en nombre pair
+        if (at + 4 > resources.size()) break;
+        const uint32_t size = number(4);
+        if (size > resources.size() - at) break;
+        if (id == 1032) return psd::parseGuides(resources.subspan(at, size));
+        at += size + size % 2;
+    }
+    return {};
+}

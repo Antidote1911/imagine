@@ -34876,6 +34876,51 @@ static void testGradientsTurnWithCanvas()
     CHECK((compositeAt(d, 18, 20).r > 128) == redOnTop && (compositeAt(d, 1, 20).r > 128) != redOnTop);
 }
 
+// Un TIFF de Photoshop : ses repères, et ses deux résolutions quand elles diffèrent (PhotoCraft #7300, #1018)
+static void testTiffGuidesAndResolutions()
+{
+    std::vector<uint8_t> resources;
+    const auto big = [&](uint32_t v, int bytes) {
+        while (bytes--) resources.push_back(static_cast<uint8_t>(v >> 8 * bytes));
+    };
+    const auto resource = [&](uint32_t id, uint32_t size) {
+        for (const char c : std::string_view("8BIM")) resources.push_back(static_cast<uint8_t>(c));
+        big(id, 2), big(0, 2), big(size, 4);
+    };
+    resource(1034, 1);
+    big(1, 1), big(0, 1); // longueur impaire, complétée
+    resource(1032, 26);
+    big(1, 4), big(576, 4), big(576, 4), big(2, 4);
+    big(3 * 32, 4), big(0, 1), big(48, 4), big(1, 1);
+    const auto same = [](const std::vector<img::Guide>& g) {
+        return g.size() == 2 && g[0].vertical && g[0].position == 3 && !g[1].vertical && g[1].position == 1.5;
+    };
+    CHECK(same(img::resourceGuides(resources)));
+    for (size_t n = 0; n < resources.size(); ++n) CHECK(img::resourceGuides(std::vector<uint8_t>(resources.begin(), resources.begin() + static_cast<std::ptrdiff_t>(n))).size() < 3); // coupé
+
+    std::vector<uint8_t> file{'I', 'I', 42, 0, 8, 0, 0, 0};
+    const auto little = [&](uint32_t v, int bytes) {
+        for (int i = 0; i < bytes; ++i) file.push_back(static_cast<uint8_t>(v >> 8 * i));
+    };
+    const std::vector<std::array<uint32_t, 4>> tags{{256, 4, 1, 1}, {257, 4, 1, 1}, {258, 3, 1, 8}, {259, 3, 1, 1}, {262, 3, 1, 1}, {273, 4, 1, 0},
+                                                    {277, 3, 1, 1}, {278, 4, 1, 1}, {279, 4, 1, 1}, {282, 5, 1, 0}, {283, 5, 1, 0}, {296, 3, 1, 2},
+                                                    {34377, 7, static_cast<uint32_t>(resources.size()), 0}};
+    const auto after = static_cast<uint32_t>(8 + 2 + tags.size() * 12 + 4);
+    little(static_cast<uint32_t>(tags.size()), 2);
+    for (const auto& t : tags) {
+        const uint32_t value = t[0] == 282 ? after : t[0] == 283 ? after + 8 : t[0] == 273 ? after + 16 : t[0] == 34377 ? after + 18 : t[3];
+        little(t[0], 2), little(t[1], 2), little(t[2], 4), little(value, 4);
+    }
+    little(0, 4), little(300, 4), little(1, 4), little(150, 4), little(1, 4), little(128, 2);
+    file.insert(file.end(), resources.begin(), resources.end());
+    img::FlatImage flat;
+    std::string error;
+    CHECK(img::decodeTiff(file, flat, error));
+    CHECK(same(flat.guides) && flat.dpi == 300);
+    CHECK(flat.warnings.size() == 1 && flat.warnings[0].find("150,00") != std::string::npos && flat.warnings[0].find("300,00") != std::string::npos);
+    CHECK(!img::unequalResolution(300, 300.004) && !img::unequalResolution(0, 72));
+}
+
 static void testFlatImageFiles()
 {
     using img::ColorMode;
@@ -55580,6 +55625,7 @@ static void testFrequencySeparation()
     X(testMeasureShapes) \
     X(testColorLookupExport) \
     X(testColorLookupStack) \
+    X(testTiffGuidesAndResolutions) \
     X(testGradientsTurnWithCanvas) \
     X(testFlatImageFiles) \
     X(testHeifFiles) X(testHeifGrids) \
