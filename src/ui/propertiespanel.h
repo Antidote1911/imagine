@@ -90,7 +90,7 @@ public:
     // Densité (%) et Contour progressif (px) d'un masque, curseur et champ (aussi dans la barre des tâches du masque) ;
     // set(densité, contour, valider), commit : le curseur lâché fait l'état d'historique
     static void maskSliders(QObject* context, QVBoxLayout* sec, const QString& prefix, float density, float feather, bool enabled,
-                            const std::function<void(float, float, bool)>& set, const std::function<void()>& commit);
+                            const std::function<void(float, float, bool)>& set, const std::function<void()>& commit, bool tips = true);
 private:
     void documentBody(QVBoxLayout* v);
     void artboardBody(QVBoxLayout* v);

@@ -10470,6 +10470,23 @@ bool Session::canApplyMask() const
     return !bare.pixelsLocked();
 }
 
+bool Session::canApplyVectorMask() const
+{
+    const img::Layer* layer = doc_.activeLayer();
+    return layer && doc_.selectedLayers().size() <= 1 && img::canApplyVectorMask(*layer) && !layer->pixelsLocked();
+}
+
+void Session::applyVectorMask()
+{
+    if (!canApplyVectorMask()) return;
+    if (editingVectorMask()) setEditingVectorMask(false);
+    if (doc_.activePath == kLayerPath) doc_.activePath = -1;
+    img::applyVectorMask(*doc_.activeLayer());
+    emit layersChanged();
+    emit pixelsChanged(docRect());
+    commit(tr("Appliquer le masque vectoriel"));
+}
+
 void Session::applyMask()
 {
     img::Layer* layer = doc_.activeLayer();

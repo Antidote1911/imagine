@@ -1,6 +1,7 @@
 #include "layermask.h"
 
 #include "dynamicmask.h"
+#include "effects.h"
 #include "nativepixels.h"
 #include "parallel.h"
 
@@ -562,6 +563,16 @@ void applyLayerMask(Layer& layer, Rect canvas)
         }
     }
     layer.pixels.pruneEmpty();
+}
+
+bool canApplyVectorMask(const Layer& l)
+{
+    if (!l.hasPixels() || l.shape || l.frame || l.video || l.background || !l.vmask || !l.vmask->enabled || (l.locks & LockAll)) return false;
+    const auto live = [&](auto&& what) { return l.style && l.style->enabled && std::ranges::any_of(l.style->items, [&](const Effect& e) { return e.enabled && what(e); }); };
+    const bool effects = live([](const Effect&) { return true; });
+    if (!l.advanced.transparencyShapes && (l.advanced.knockout || effects)) return false;
+    if (l.advanced.vmaskHidesEffects && effects) return false;
+    return !live([](const Effect& e) { return e.kind == FxKind::GradientOverlay && e.gradient.align; });
 }
 
 void applyVectorMask(Layer& layer)

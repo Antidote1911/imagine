@@ -1198,6 +1198,7 @@ void MainWindow::updateActions()
     for (const char* id : {"layer.vectorMask.revealAll", "layer.vectorMask.hideAll"})
         commands_[QLatin1String(id)]->setEnabled(vectorFree && !vmask && (!background || vectorBackground));
     commands_[QStringLiteral("layer.vectorMask.currentPath")]->setEnabled(vectorFree && !vmask && s->targetPath() >= 0);
+    commands_[QStringLiteral("layer.vectorMask.apply")]->setEnabled(vectorOne && s->canApplyVectorMask());
     commands_[QStringLiteral("layer.vectorMask.delete")]->setEnabled(vectorFree && vmask && !shape);
     updateDefineShape();
     commands_[QStringLiteral("layer.vectorMask.enabled")]->setEnabled(vectorOne && vmask && !shape);

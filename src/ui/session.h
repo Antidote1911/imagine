@@ -551,6 +551,8 @@ public:
     bool hasMask() const { return doc_.activeLayer() && doc_.activeLayer()->mask.has_value(); }
     bool addMask(MaskKind kind);
     void deleteMask(); // des masques composés, le masque choisi seul
+    bool canApplyVectorMask() const;
+    void applyVectorMask(); // dans les pixels, densité et contour progressif compris (PhotoCraft #31380)
     void applyMask();  // tous les masques composés ensemble
     bool canApplyMask() const;
     // Masques composés (LayerMask::more) : l'un des masques du calque actif est choisi. C'est lui que peignent les outils et que

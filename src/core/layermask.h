@@ -27,6 +27,9 @@ inline bool canApplyLayerMask(const Layer& layer)
 void applyLayerMask(Layer& layer, Rect canvas = {});
 // Le masque vectoriel appliqué aux pixels du calque puis retiré (le calque cesse d'être un calque de forme)
 void applyVectorMask(Layer& layer);
+// Un calque de pixels dont le masque vectoriel peut entrer dans les pixels sans changer l'image (PhotoCraft #31380) : ni cadre, ni
+// vidéo, ni masque désactivé, ni calque verrouillé, ni effets dont le masque fait la forme
+bool canApplyVectorMask(const Layer& layer);
 
 // Ctrl + clic sur une vignette : sélection d'après ce seul masque (inversion comprise), ou d'après la transparence du calque.
 Mask selectionFromMask(const LayerMask& mask, int width, int height);

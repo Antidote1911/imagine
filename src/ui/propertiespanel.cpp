@@ -2251,7 +2251,7 @@ public:
 // Densité (%) et Contour progressif (px) d'un masque : curseur et champ, comme dans Photoshop ; le glisser change
 // l'aspect, le lâcher fait un état d'historique. Noms : <prefix>Density, <prefix>Feather (+ « Field » pour les champs)
 void PropertiesPanel::maskSliders(QObject* context, QVBoxLayout* sec, const QString& prefix, float density, float feather, bool enabled,
-                                  const std::function<void(float, float, bool)>& set, const std::function<void()>& commit)
+                                  const std::function<void(float, float, bool)>& set, const std::function<void()>& commit, bool tips)
 {
     auto* grid = new QGridLayout;
     grid->setColumnStretch(1, 1);
@@ -2285,6 +2285,9 @@ void PropertiesPanel::maskSliders(QObject* context, QVBoxLayout* sec, const QStr
         grid->addWidget(spin, k, 2);
         slider->setEnabled(enabled);
         spin->setEnabled(enabled);
+        if (tips) // PhotoCraft #31398
+            for (QWidget* w : {grid->itemAtPosition(k, 0)->widget(), static_cast<QWidget*>(slider), static_cast<QWidget*>(spin)})
+                w->setToolTip(k == 0 ? tr("Définir la densité du masque") : tr("Définir le contour progressif du masque"));
         sliders[k] = slider;
         spins[k] = spin;
     }
@@ -2322,7 +2325,7 @@ void PropertiesPanel::vectorMaskSection(QVBoxLayout* v)
     QVBoxLayout* sec = section(v, tr("Masque vectoriel"));
     maskSliders(this, sec, QStringLiteral("vectorMask"), l->vmask->density, l->vmask->feather, true, [this](float d, float f, bool validate) {
         onShownLayer([=, this] { session_->setVectorMaskProperties(d, f, validate); });
-    }, [this] { onShownLayer([this] { session_->commitMaskEdit(); }); });
+    }, [this] { onShownLayer([this] { session_->commitMaskEdit(); }); }, !l->shape); // pas de bulles pour le tracé d'une forme
     refineRow(sec, true);
 }
 

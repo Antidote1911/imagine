@@ -919,6 +919,7 @@ Window	Home		window.home
 -Type	Release Type from Path		type.detachFromPath
 -Type	Replace All Missing Fonts		type.replaceAllMissingFonts
 -Layer	Fill Behind		layer.fillBehind
+-Layer	Apply Vector Mask		layer.vectorMask.apply
 -Layer	Convert to Mockup		layer.convertToMockup
 -Layer	Select Layer Above	Alt+]	layer.selectAbove
 -Layer	Select Layer Below	Alt+[	layer.selectBelow

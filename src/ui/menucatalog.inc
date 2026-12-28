@@ -919,6 +919,7 @@
 {"-Texte", "Libérer le texte du tracé", "", "type.detachFromPath", "-Type", "Release Type from Path"},
 {"-Texte", "Remplacer toutes les polices manquantes", "", "type.replaceAllMissingFonts", "-Type", "Replace All Missing Fonts"},
 {"-Calque", "Remplir derrière", "", "layer.fillBehind", "-Layer", "Fill Behind"},
+{"-Calque", "Appliquer le masque vectoriel", "", "layer.vectorMask.apply", "-Layer", "Apply Vector Mask"},
 {"-Calque", "Convertir en maquette", "", "layer.convertToMockup", "-Layer", "Convert to Mockup"},
 {"-Calque", "Sélectionner le calque supérieur", "Alt+]", "layer.selectAbove", "-Layer", "Select Layer Above"},
 {"-Calque", "Sélectionner le calque inférieur", "Alt+[", "layer.selectBelow", "-Layer", "Select Layer Below"},

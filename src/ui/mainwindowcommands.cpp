@@ -1166,6 +1166,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
         {QStringLiteral("layer.layerMask.dynamicBand"), {[this] { addDynamicMask(int(img::DynamicMask::Kind::Band)); }}},
         {QStringLiteral("layer.layerMask.paintDynamic"), {[this] { if (Session* s = idleSession()) s->paintDynamicMask(); }}},
         {QStringLiteral("layer.layerMask.delete"), {[this] { if (Session* s = idleSession()) s->deleteMask(); }}},
+        {QStringLiteral("layer.vectorMask.apply"), {[this] { if (Session* s = idleSession()) s->applyVectorMask(); }}},
         {QStringLiteral("layer.layerMask.apply"), {[this] { if (Session* s = idleSession()) s->applyMask(); }}},
         {QStringLiteral("layer.layerMask.enabled"), {[this] {
              if (Session* s = idleSession(); s && s->hasMask()) s->setMaskEnabled(!s->chosenMask()->enabled);
