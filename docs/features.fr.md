@@ -2535,8 +2535,8 @@ assistant.
 - DPX conserve le créateur, le projet, le copyright, la date de création, la caractéristique de transfert,
   la colorimétrie, le numéro d'image, la cadence et le code temporel. Vous pouvez enregistrer vos retouches
   en `.imagine` avant de revenir au format FITS ou DPX sans perdre ces métadonnées.
-- Pour les FITS et PFM 32 bits, Imagine convertit les couleurs du profil en sRVB ou en sGray en virgule
-  flottante. Les valeurs d'une image sans profil restent inchangées.
+- Pour les FITS 32 bits, Imagine convertit les couleurs du profil en sRVB ou en sGray en virgule
+  flottante. Les valeurs d'une image sans profil restent inchangées. Un PFM est enregistré en lumière linéaire, sans transparence.
 - Ouverture des fichiers RAW des appareils photo (DNG, NEF, CR2, CR3, ARW, RAF, RW2, ORF, 3FR et autres,
   selon le boîtier). Imagine développe les données du capteur en ProPhoto RVB 16 bits. Le fichier `.xmp`
   du même nom est lu à l’ouverture. Édition › Préférences › Paramètres RAW par défaut permet de choisir le

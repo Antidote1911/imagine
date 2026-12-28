@@ -2344,8 +2344,8 @@ The `methods` method lists them all. With `--port`, the program listens on a por
 - DPX keeps the creator, project, copyright, creation date, transfer characteristic, colorimetry, frame
   number, frame rate and timecode. You can save your edits as an `.imagine` document and return to FITS
   or DPX later with the metadata intact.
-- For 32-bit FITS and PFM files, Imagine converts colors from the document profile to sRGB or sGray using
-  floating-point precision. Values in images without a profile stay unchanged.
+- For 32-bit FITS files, Imagine converts colors from the document profile to sRGB or sGray using
+  floating-point precision. Values in images without a profile stay unchanged. PFM files are saved in linear light, without transparency.
 - Open camera raw files (DNG, NEF, CR2, CR3, ARW, RAF, RW2, ORF, 3FR and more, depending on the camera).
   Imagine develops sensor data in 16-bit ProPhoto RGB and reads a matching `.xmp` sidecar. Edit › Preferences ›
   RAW Defaults sets demosaicing, output space, bit depth, resolution, sharpening and Smart Object opening.
