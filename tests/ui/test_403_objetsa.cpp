@@ -183,6 +183,39 @@ private slots:
         c->cancelTransform();
     }
 
+    // Avec un plan de travail, seul un clic hors du plan valide, même dans l'image (PhotoCraft #17019)
+    void clickOutsideArtboards()
+    {
+        MainWindow w;
+        w.resize(1400, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* c = w.newDocument(400, 300, true);
+        QTRY_VERIFY(c->width() > 100);
+        w.command(QStringLiteral("view.actualPixels"))->trigger();
+        Session* s = c->session();
+        s->addLayer();
+        s->doc().activeLayer()->group = true;
+        s->doc().activeLayer()->artboard.emplace().rect = {60, 40, 280, 200};
+        for (const img::Rect r : {img::Rect{260, 100, 50, 50}, img::Rect{100, 100, 50, 50}}) {
+            s->addLayer();
+            s->doc().activeLayer()->pixels.fillRect(r, {255, 0, 0, 255});
+            s->notifyPixels(toQRect(r));
+            s->commit(QStringLiteral("Pinceau"));
+        }
+        w.setTool(Tool::Move);
+        const auto click = [&](double x, double y) { QTest::mouseClick(c, Qt::LeftButton, {}, c->fromDoc({x, y}).toPoint()); };
+        w.command(QStringLiteral("edit.transform.scale"))->trigger();
+        w.tools().transform.x += 5;
+        emit c->transformChanged();
+        const int base = s->history().index();
+        click(285, 125); // sur un autre calque, dans le plan
+        QVERIFY(c->isTransforming());
+        click(200, 280); // dans l'image, sous le plan
+        QVERIFY(!c->isTransforming());
+        QCOMPARE(s->history().index(), base + 1);
+    }
+
     // La boîte de l'échelle basée sur le contenu : ni autre transformation, ni rotation ; sa barre des tâches se montre (PhotoCraft #30936)
     void scaleBoxCommands()
     {
