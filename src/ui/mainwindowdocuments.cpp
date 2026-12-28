@@ -692,6 +692,20 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
         const bool shiftMenu = canvas->menuModifiers == Qt::ShiftModifier;
         // Maj + clic droit : le mode de l'outil de peinture (PhotoCraft 28185d6dc3)
         if (!canvas->isTransforming() && !pasteboardMenuAt(at) && shiftMenu && optionsBar_->popupPaintModes(global)) return;
+        if (canvas->menuPicksLayers()) {
+            const bool alt = canvas->menuModifiers & Qt::AltModifier;
+            if (t == Tool::Gradient && alt) return; // rien (PhotoCraft #17509)
+            std::vector<ContextItem> items = layerPickItems(at);
+            if (items.empty()) return;
+            // Dégradé, rectangles de sélection et lassos : Isoler les calques finit la liste (PhotoCraft #17509)
+            if (!alt && (t == Tool::Gradient || tools_.marquee() || t == Tool::Lasso || t == Tool::PolygonLasso || t == Tool::MagneticLasso)) {
+                items.push_back({});
+                items.push_back({QStringLiteral("select.isolateLayers"), {}});
+            }
+            updateActions();
+            execContextMenu(items, global);
+            return;
+        }
         // Outil Dégradé : ses paramètres prédéfinis, dans l'image et autour ; sinon rien dans l'image (PhotoCraft #12013, #17508, #32952)
         if (t == Tool::Gradient && !canvas->isTransforming()) {
             if (gradientRightClickPicks()) {

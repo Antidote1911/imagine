@@ -1878,12 +1878,12 @@ signals:
     void layerDropChanged(); // seule la toile montre la pile temporaire
     void countsChanged(); // repères ou groupes de l'outil Comptage
     void rulerCleared();  // la ligne de l'outil Règle a été retirée du document (Taille de l'image)
+    void rulerMoved();    // elle a pu suivre la géométrie du document, ou revenir avec un état de l'historique
     void timelineChanged(); // montage créé, supprimé, déplacé ou réglé
     void notesChanged(); // annotations ou note choisie
     void pathsChanged(); // tracés, tracé choisi ou points d'un tracé
     void slicesChanged();
     void guidesChanged();
-    void rulerMoved();    // elle a pu suivre la géométrie du document, ou revenir avec un état de l'historique
     void paintTargetChanging(); // la vue termine le trait sur sa cible et abandonne les aperçus différés
     void textStylesChanged(const img::TextStyles& before); // le texte en cours de saisie suit aussi
     void aboutToLockAll(); // les calques choisis vont être entièrement verrouillés

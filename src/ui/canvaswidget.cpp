@@ -3084,6 +3084,8 @@ void CanvasWidget::updateCursorShape()
     }
     // Pendant le glisser du contour, les rectangles et ellipses de sélection montrent la flèche seule (PhotoCraft #18122)
     else if (drag_ == Drag::MoveOutline && (tools_->tool == Tool::RectMarquee || tools_->tool == Tool::EllipseMarquee)) setCursor(Qt::ArrowCursor);
+    // Le Lasso, la flèche noire, quelles que soient les touches (PhotoCraft #19884)
+    else if (drag_ == Drag::MoveOutline && tools_->tool == Tool::Lasso) setCursor(paintcursors::arrow(false, devicePixelRatioF()));
     else if (drag_ == Drag::MoveOutline || (drag_ == Drag::None && hover_ && overOutline(toDoc(lastPos_), mods_))) setCursor(outlineCursor());
     // Alt du Pinceau mélangeur charge la forme : la cible de prélèvement, ou la croix, même sur un calque refusé (PhotoCraft)
     else if (tools_->tool == Tool::MixerBrush && drag_ == Drag::None && (held & Qt::AltModifier) && !(held & Qt::ControlModifier))
@@ -3743,8 +3745,12 @@ bool CanvasWidget::moveStandIn(Qt::KeyboardModifiers mods) const
     if ((mods & Qt::AltModifier) && showsBrush()) return false; // Ctrl + Alt + glisser y règle la taille de la forme
     if (ToolState::pathTool(t) || ToolState::shapeTool(t)) return false;
     switch (t) {
-    case Tool::Move: case Tool::Hand: case Tool::RotateView: case Tool::Crop: case Tool::PerspectiveCrop: case Tool::Slice:
+    case Tool::Move: case Tool::Hand: case Tool::RotateView: case Tool::Crop: case Tool::Slice:
     case Tool::SliceSelect: return false;
+    // Sans cadre, ni coin déjà posé, Ctrl seul y est le Déplacement ; un cadre garde la touche (PhotoCraft #18083)
+    case Tool::PerspectiveCrop: return !(mods & Qt::AltModifier) && !pquad_ && pclicks_.empty() && drag_ == Drag::None;
+    // Avec Alt aussi, ces outils gardent leur propre appui (PhotoCraft #13457)
+    case Tool::Ruler: case Tool::Count: case Tool::Note: return !(mods & Qt::AltModifier);
     case Tool::ColorSampler: return samplerAt(lastPos_) < 0; // sur un point, la touche est pour lui
     default: return true;
     }
@@ -8376,13 +8382,13 @@ img::Path CanvasWidget::pathTransformPreview() const
 
 bool CanvasWidget::beginTransform(TransformMode mode, bool outline, bool path, std::optional<QRectF> placement, bool keepFilters)
 {
+    freeWarp_ = false;
     if (isTransforming()) {
         auto& t = tools_->transform;
         if (mode == TransformMode::Warp && session_->transformingStraightSymmetry()) {
             emit message(tr("Une symétrie droite ne peut pas être déformée."));
             return true;
         }
-    freeWarp_ = false;
         rememberWarpStep();
         if (mode == TransformMode::Warp ? !openStoredWarp() && !t.makeWarp() : !t.leaveWarp()) {
             emit message(tr("La boîte est trop déformée pour conserver la grille. Déplacez un coin."));
@@ -10306,7 +10312,7 @@ void CanvasWidget::contextMenuEvent(QContextMenuEvent* e)
         e->accept();
         return;
     }
-    menuModifiers = e->modifiers();
+    menuModifiers = e->reason() == QContextMenuEvent::Mouse ? e->modifiers() : Qt::KeyboardModifiers();
     emit contextMenuRequested(toDoc(unrotate(QPointF(e->pos()))), e->globalPos());
     menuModifiers = Qt::NoModifier;
     e->accept();
@@ -11128,7 +11134,9 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
         const bool copy = e->modifiers() & Qt::AltModifier, pixels = session_->doc().hasSelection() || session_->hasFloatingPixels();
         if (copy && !pixels && session_->doc().activeLayer() && !session_->doc().activeLayer()->positionLocked())
             if (session_->duplicateForMove()) recorder::add({.kind = recorder::Kind::DuplicateLayer});
-        nudgeLayer(d.x(), d.y(), copy && pixels);
+        // Sans Maj, un pixel d'écran : plusieurs pixels entiers du document en vue réduite (PhotoCraft #9511)
+        const int step = e->modifiers() & Qt::ShiftModifier ? 1 : std::max(1, static_cast<int>(std::floor(1 / zoom_ * (1 + 1e-7))));
+        nudgeLayer(d.x() * step, d.y() * step, copy && pixels);
         return;
     }
     if ((e->key() == Qt::Key_Left || e->key() == Qt::Key_Right) && tools_->painting() && tools_->arrowsRotateTip && drag_ == Drag::None &&
@@ -11320,6 +11328,18 @@ bool CanvasWidget::rulerKey(QKeyEvent* e)
     return true;
 }
 
+void CanvasWidget::readRuler()
+{
+    std::optional<Ruler> now;
+    if (const auto& r = session_->doc().ruler)
+        now = Ruler{QPointF(r->x1, r->y1), QPointF(r->x2, r->y2), r->protractor ? std::optional<QPointF>(QPointF(r->px, r->py)) : std::nullopt};
+    const auto same = [](const Ruler& a, const Ruler& b) { return a.start == b.start && a.end == b.end && a.protractor == b.protractor; };
+    if (now.has_value() == ruler_.has_value() && (!now || same(*now, *ruler_))) return;
+    ruler_ = now;
+    update();
+    emit rulerChanged();
+}
+
 void CanvasWidget::storeRuler()
 {
     std::optional<img::Document::RulerLine> r;
@@ -11337,18 +11357,6 @@ void CanvasWidget::clearRuler()
     update();
     emit rulerChanged();
 }
-void CanvasWidget::readRuler()
-{
-    std::optional<Ruler> now;
-    if (const auto& r = session_->doc().ruler)
-        now = Ruler{QPointF(r->x1, r->y1), QPointF(r->x2, r->y2), r->protractor ? std::optional<QPointF>(QPointF(r->px, r->py)) : std::nullopt};
-    const auto same = [](const Ruler& a, const Ruler& b) { return a.start == b.start && a.end == b.end && a.protractor == b.protractor; };
-    if (now.has_value() == ruler_.has_value() && (!now || same(*now, *ruler_))) return;
-    ruler_ = now;
-    update();
-    emit rulerChanged();
-}
-
 
 bool CanvasWidget::straightenLayer(bool keepSize)
 {
@@ -13332,7 +13340,7 @@ bool CanvasWidget::liveShapeEditAllowed(const QString& title)
 bool CanvasWidget::liveShapeToPathAllowed(const QString& title)
 {
     if (QSettings().value(QStringLiteral("dialogs/liveShapeToPathSkip")).toBool()) return true;
-    QMessageBox box(QMessageBox::Question, title, tr("Cette opération va transformer une forme dynamique en tracé normal. Continuer ?"),
+    QMessageBox box(QMessageBox::Information, title, tr("Cette opération va transformer une forme dynamique en tracé normal. Continuer ?"),
                     QMessageBox::Yes | QMessageBox::No, this);
     box.setObjectName(QStringLiteral("liveShapePrompt"));
     box.button(QMessageBox::Yes)->setText(tr("Oui"));
@@ -13420,6 +13428,11 @@ void CanvasWidget::commitShape(const img::Path& shape, std::optional<img::LiveSh
     if (shape.empty()) return;
     const ToolState::ShapeSettings& s = tools_->shape;
     const QString base = ToolState::shapeBaseName(tools_->tool);
+    // Un glisser est un état au nom de l'outil, pour un calque comme pour un tracé ; le Rectangle et l'Étoile gardent
+    // « Nouveau calque de forme » (PhotoCraft #13244, #13354, #13223, #13300, #13461)
+    const bool named = tools_->tool == Tool::Line || tools_->tool == Tool::Triangle || tools_->tool == Tool::EllipseShape || tools_->tool == Tool::Polygon ||
+                       tools_->tool == Tool::CustomShape;
+    const QString step = named ? toolName(tools_->tool) : QString();
     switch (s.mode) {
     case ToolState::ShapeMode::Shape: {
         // Le mode Masque ou une couche alpha ciblée prend la forme en gris, sans calque (PhotoCraft #33437)
@@ -13437,11 +13450,6 @@ void CanvasWidget::commitShape(const img::Path& shape, std::optional<img::LiveSh
             one = img::asOneComponent(shape, l->vmask ? l->vmask->path.rule : shape.rule); // la règle du calque remplira le composant (#13469)
             const bool line = tools_->tool == Tool::Line;
             if (!one && (!line || joins == img::PathOp::Intersect)) {
-    // Un glisser est un état au nom de l'outil, pour un calque comme pour un tracé ; le Rectangle et l'Étoile gardent
-    // « Nouveau calque de forme » (PhotoCraft #13244, #13354, #13223, #13300, #13461)
-    const bool named = tools_->tool == Tool::Line || tools_->tool == Tool::Triangle || tools_->tool == Tool::EllipseShape || tools_->tool == Tool::Polygon ||
-                       tools_->tool == Tool::CustomShape;
-    const QString step = named ? toolName(tools_->tool) : QString();
                 emit message(line ? tr("Ce trait ne peut pas être intersecté d'un bloc avec le calque de forme : choisissez Nouveau calque.")
                              : shapePressOp_ ? tr("Cette forme personnalisée ne peut pas s'ajouter à un calque de forme avec une opération de tracé : choisissez Nouveau calque et commencez le glisser sans Maj ni Alt.")
                                              : tr("Cette forme personnalisée ne peut pas s'ajouter à un calque de forme avec une opération de tracé : choisissez Nouveau calque."));
@@ -13450,6 +13458,8 @@ void CanvasWidget::commitShape(const img::Path& shape, std::optional<img::LiveSh
         }
         const img::Path& added = one ? *one : shape;
         if (joins && l->uid == placedCustomShape_) placedCustomShape_ = 0;
+        // Le Trait et la Forme personnalisée ajoutent toujours sous leur nom (PhotoCraft #13244, #13461)
+        const QString ownStep = tools_->tool == Tool::Line || tools_->tool == Tool::CustomShape ? step : tr("Ajouter une forme");
         // Avec Maj ou Alt à l'appui, l'état porte le nom de l'outil (PhotoCraft #13320, #25225, #25591)
         const QString pressLabel = tools_->tool == Tool::Rectangle ? tr("Outil Rectangle") : tools_->tool == Tool::EllipseShape ? tr("Outil Ellipse") : tools_->tool == Tool::Triangle ? tr("Outil Triangle") : tools_->tool == Tool::Polygon ? tr("Outil Polygone") : ownStep;
         const bool joining = joins.has_value();
@@ -13467,8 +13477,6 @@ void CanvasWidget::commitShape(const img::Path& shape, std::optional<img::LiveSh
             // Les outils de forme (sauf Forme personnalisée) donnent une forme dynamique (PhotoCraft) : ses paramètres
             // restent modifiables
             if (live) live = img::liveIfMatches(*live, shape);
-        // Le Trait et la Forme personnalisée ajoutent toujours sous leur nom (PhotoCraft #13244, #13461)
-        const QString ownStep = tools_->tool == Tool::Line || tools_->tool == Tool::CustomShape ? step : tr("Ajouter une forme");
             const int made = session_->newShapeLayer(shape, session_->docColor(toToolColor(fill)), base, ToolState::shapeStroke(s), step, true, live, s.alignEdges, ToolState::shapeFill(s));
             if (tools_->tool == Tool::CustomShape && made >= 0) placedCustomShape_ = session_->doc().layer(made).uid;
         }

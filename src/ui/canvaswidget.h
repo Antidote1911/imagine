@@ -382,6 +382,9 @@ public:
     // l'outil, autour du centre de son cadre (PhotoCraft #29734). Faux s'il n'est pas visé
     bool turnWorkPath(img::Turn turn);
     // La question des formes dynamiques est ouverte : les commandes qui changent le document attendent la réponse
+    // Ctrl + clic droit liste les calques sous le pointeur, avec tous les outils ; la Main choisie n'y zoome pas (PhotoCraft #307,
+    // #20622). Ni pendant une transformation ou une saisie, ni avec Espace, dont c'est le zoom
+    bool menuPicksLayers() const { return (menuModifiers & Qt::ControlModifier) && !spaceDown_ && !isTransforming() && !isEditingText(); }
     static bool liveShapeQuestionOpen() { return liveQuestions_ > 0; }
     bool isTransforming() const { return session_->isTransforming(); }
     // L'interpolation que la transformation en cours montre et applique : le choix de la barre d'options, ou Bilinéaire
@@ -1413,12 +1416,12 @@ private:
     std::vector<size_t> warpSelected_;
     std::pair<std::vector<double>, std::vector<double>> warpSelectedKnots_;
     std::optional<QRectF> warpMarquee_; // rectangle en cours (écran)
+    bool freeWarp_ = false;             // la grille vient du bouton de la barre, sur une boîte intacte (PhotoCraft #17579)
     bool warpToggle_ = false;           // Maj + clic sur une ancre : elle entre ou sort du choix au relâchement
     std::vector<size_t> warpSelection() const;
     void setWarpSelection(std::vector<size_t> anchors);
     void releaseWarp();
     // Déformation de la marionnette : maillage (et sa densité, son extension), résolution préparée pour les
-    bool freeWarp_ = false;             // la grille vient du bouton de la barre, sur une boîte intacte (PhotoCraft #17579)
     // épingles posées, sommets déformés, ordre de dessin, aperçu ; glissement en cours
     img::PuppetMesh puppetMesh_;
     std::optional<std::pair<int, double>> puppetMeshKey_;
