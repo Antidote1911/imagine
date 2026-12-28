@@ -1081,6 +1081,15 @@ struct HyphenBreak {
     }
 };
 
+// Le coréen se coupe aux espaces, entre les mots : les règles d'Unicode, que Qt suit, le coupent entre deux syllabes (PhotoCraft #5959)
+bool insideKoreanWord(const QString& s, int at)
+{
+    const auto hangul = [](char16_t c) {
+        return (c >= 0x1100 && c <= 0x11FF) || (c >= 0x3130 && c <= 0x318F) || (c >= 0xA960 && c <= 0xA97F) || (c >= 0xAC00 && c <= 0xD7FF);
+    };
+    return at > 0 && at < s.size() && hangul(s[at - 1].unicode()) && hangul(s[at].unicode());
+}
+
 int graphemes(const QString& s)
 {
     QTextBoundaryFinder f(QTextBoundaryFinder::Grapheme, s);
@@ -1201,6 +1210,26 @@ std::optional<HyphenBreak> hyphenBreak(const img::TextContent& t, const TextLayo
         }
     }
     layout.setTextOption(opt);
+    line.setLineWidth(was);
+    return std::nullopt;
+}
+
+// La ligne s'arrête dans un mot coréen : elle finit avant lui, sauf s'il la remplit seul. Rend la coupe, sans trait d'union
+std::optional<HyphenBreak> koreanBreak(QTextLayout& layout, QTextLine& line, const QString& para, double room, const QTextOption& opt)
+{
+    const int start = line.textStart(), end = start + line.textLength();
+    if (!insideKoreanWord(para, end)) return std::nullopt;
+    QTextBoundaryFinder f(QTextBoundaryFinder::Line, para);
+    f.setPosition(end);
+    int at = end;
+    while (at > start && insideKoreanWord(para, at)) at = static_cast<int>(f.toPreviousBoundary());
+    if (at <= start) return std::nullopt;
+    const double was = line.width();
+    HyphenBreak out;
+    out.columns = graphemes(para.mid(start, at - start));
+    out.apply(layout, line, room, opt);
+    while (line.textStart() + line.textLength() > at && --out.columns > 0) out.apply(layout, line, room, opt); // une ligature ne compte que pour une colonne
+    if (line.textStart() + line.textLength() == at) return out;
     line.setLineWidth(was);
     return std::nullopt;
 }
@@ -1429,6 +1458,7 @@ static std::unique_ptr<TextLayoutInfo> layoutLines(const img::TextContent& t, co
                 const double inset = ps.indentLeft + first + ps.indentRight + lead;
                 AreaFlow::Place slot{0, 0, t.box ? t.boxW : pathRoom};
                 std::optional<HyphenBreak> cut; // la ligne finit au milieu d'un mot
+                std::optional<HyphenBreak> korean; // ou avant un mot coréen que Qt aurait coupé
                 if (flow && !areaShown) {
                     auto place = flow->next();
                     if (place) {
@@ -1491,17 +1521,19 @@ static std::unique_ptr<TextLayoutInfo> layoutLines(const img::TextContent& t, co
                         out = 0;
                         leading = -1;
                     }
+                    if (!cut && !inside) korean = koreanBreak(*layout, line, para, edge + out, opt);
                     trailing = cut ? -1 : lastSeen(para, start, lineEnd());
                     const double end = trailing >= 0 ? hangOf(trailing) : 0;
                     room = edge + (leading == trailing ? std::max(out, end) : out + end);
                 } else {
                     line.setLineWidth(t.box ? room : 1e7);
                     if (!soft.empty()) cut = hyphenBreak(t, *info, *layout, line, para, soft, offset, room, opt, ps, inRow, uncut, inside);
+                    if (t.box && !cut && !inside) korean = koreanBreak(*layout, line, para, room, opt);
                 }
                 inRow = cut ? inRow + 1 : 0;
                 const double hyphenWidth = cut ? cut->width : 0;
                 const auto setWidth = [&](double w) {
-                    if (cut) cut->apply(*layout, line, w, opt);
+                    if (cut || korean) (cut ? cut : korean)->apply(*layout, line, w, opt);
                     else line.setLineWidth(w);
                 };
                 if (cut) setWidth(room - hyphenWidth);
@@ -1702,7 +1734,7 @@ static std::unique_ptr<TextLayoutInfo> layoutLines(const img::TextContent& t, co
             std::vector<bool> breaks(static_cast<size_t>(para.size()) + 1); // coupures de ligne permises
             if (t.box)
                 for (QTextBoundaryFinder f(QTextBoundaryFinder::Line, para); f.position() >= 0 && f.position() < para.size(); f.toNextBoundary())
-                    if (f.isAtBoundary() && f.boundaryReasons().testFlag(QTextBoundaryFinder::BreakOpportunity)) breaks[static_cast<size_t>(f.position())] = true;
+                    if (f.isAtBoundary() && f.boundaryReasons().testFlag(QTextBoundaryFinder::BreakOpportunity)) breaks[static_cast<size_t>(f.position())] = !insideKoreanWord(para, static_cast<int>(f.position()));
             const bool hangs = t.box && !area && ps.hangingPunctuation; // ponctuation marginale, comme en lignes
             const std::vector<int> soft = ps.hyphenate && t.box ? hyphenation::points(typedParagraphs[pi], [&](int i) { return info->spanAt(offset + i).style.language; }, ps.hyphenation)
                                                                 : std::vector<int>();

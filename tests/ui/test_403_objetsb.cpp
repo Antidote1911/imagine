@@ -67,6 +67,40 @@ private slots:
         QCOMPARE(warnings.size(), 1);
         QVERIFY(warnings[0].contains(QStringLiteral("150,00")) && warnings[0].contains(QStringLiteral("300,00")));
     }
+
+    // Un paragraphe coréen passe à la ligne entre deux mots ; un mot plus long que la ligne s'y coupe quand même (PhotoCraft #5959)
+    void koreanBreaksBetweenWords()
+    {
+        img::TextContent t;
+        t.family = QFontInfo(QFont()).family().toStdString();
+        t.text = "나는 오늘 아침에 도서관에서 재미있는 책을 읽었습니다 그리고 집으로 돌아왔습니다";
+        t.size = 20;
+        t.box = true;
+        const QString text = QString::fromStdString(t.text);
+        for (const bool vertical : {false, true})
+            for (const bool justified : {false, true})
+                for (double room = 190; room < 400; room += 13) {
+                    t.vertical = vertical;
+                    t.justify = justified ? img::TextContent::Justify::LastLeft : img::TextContent::Justify::None;
+                    t.boxW = vertical ? 500 : room;
+                    t.boxH = vertical ? room : 500;
+                    const auto info = layoutText(t);
+                    int at = 0;
+                    for (const auto& l : info->lines) {
+                        QCOMPARE(l.start, at); // aucun caractère perdu ni répété
+                        at = l.end;
+                        if (at < text.size()) QVERIFY2(text[at - 1] == QLatin1Char(' '), qPrintable(QStringLiteral("%1 à %2, vertical %3").arg(room).arg(at).arg(vertical)));
+                    }
+                    QCOMPARE(at, int(text.size()));
+                    QVERIFY(info->lines.size() > 1);
+                }
+        t.vertical = false;
+        t.text = "가나다라마바사아자차카타파하";
+        t.boxW = 100;
+        const auto info = layoutText(t);
+        QVERIFY(info->lines.size() > 1);
+        QVERIFY(info->lines[0].end > 2);
+    }
 };
 
 static const UiTestsIn<UiTest403ObjetsB> registered;
