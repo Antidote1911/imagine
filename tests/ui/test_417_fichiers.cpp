@@ -42,6 +42,35 @@ class UiTest417Fichiers : public UiTests {
         put(at + 30, 4, 4), put(at + 34, 1, 4);
         return b;
     }
+    // La même, avec dans un second répertoire le JPEG de l'appareil : la photo, éclaircie et plus chaude
+    static QByteArray photoWithJpeg()
+    {
+        QByteArray b = photo();
+        const auto put = [&](qsizetype at, unsigned v, int n) {
+            for (int i = 0; i < n; ++i) b[at + i] = char(v >> (8 * i));
+        };
+        QImage im(256, 192, QImage::Format_RGB32);
+        for (int y = 0; y < im.height(); ++y)
+            for (int x = 0; x < im.width(); ++x) {
+                const double v = std::pow((3000 + 150 * x + 6 * y) / 65535., .6);
+                const auto code = [](double linear) { return qRound(255 * std::clamp(double(img::linearToSrgb(float(linear))), 0., 1.)); };
+                im.setPixel(x, y, qRgb(code(v * .95), code(v * .8), code(v * .6)));
+            }
+        QByteArray jpeg;
+        QBuffer buffer(&jpeg);
+        im.save(&buffer, "JPEG", 95);
+        const qsizetype next = 10 + 12 * quint8(b[8]), at = b.size();
+        put(next, unsigned(at), 4);
+        const std::vector<std::array<unsigned, 4>> tags{{254, 4, 1, 1}, {256, 4, 1, 256}, {257, 4, 1, 192}, {258, 3, 1, 8}, {259, 3, 1, 7}, {262, 3, 1, 6},
+                                                        {273, 4, 1, unsigned(at + 2 + 9 * 12 + 4)}, {277, 3, 1, 3}, {279, 4, 1, unsigned(jpeg.size())}};
+        b.append(QByteArray(qsizetype(2 + tags.size() * 12 + 4), 0));
+        put(at, unsigned(tags.size()), 2);
+        for (size_t i = 0; i < tags.size(); ++i) {
+            const qsizetype e = at + 2 + qsizetype(i) * 12;
+            put(e, tags[i][0], 2), put(e + 2, tags[i][1], 2), put(e + 4, tags[i][2], 4), put(e + 8, tags[i][3], 4);
+        }
+        return b + jpeg;
+    }
     // Les réglages retenus de la fenêtre des photos : oubliés avant et après
     struct Forget {
         Forget() { clear(); }
@@ -230,6 +259,62 @@ private slots:
         QCOMPARE(model(img::KeptMetadata::All), std::string("TestCam"));
         QCOMPARE(model(img::KeptMetadata::AllButCameraAndDevelop), std::string());
         QCOMPARE(model(img::KeptMetadata::Copyright), std::string());
+    }
+
+    // Paramètres RAW par défaut : le rendu de l'appareil photo, pour toutes les photos ou pour un modèle, gardé dans l'objet
+    // dynamique et dans un fichier .imagine (PhotoCraft #17780)
+    void rawCameraLook()
+    {
+        const rawio::Defaults before = rawio::Defaults::load();
+        const auto restore = qScopeGuard([&] { before.save(); });
+        QTemporaryDir dir;
+        const QString with = dir.filePath("avec.dng"), without = dir.filePath("sans.dng");
+        QVERIFY(put(with, photoWithJpeg()) && put(without, photo()));
+        rawio::Defaults d;
+        img::Document doc;
+        using Pixel = decltype(doc.layer(0).pixels.pixel(0, 0));
+        const auto opened = [&](const QString& path, QStringList* notes = nullptr) {
+            d.save();
+            QString error;
+            doc = img::Document(1, 1);
+            return imageio::read(path, {}, doc, error, nullptr, notes) && error.isEmpty() ? doc.layer(0).pixels.pixel(64, 48) : Pixel{};
+        };
+        const Pixel factory = opened(with);
+        QVERIFY(std::abs(factory.r - factory.b) <= 2);
+        d.opening = rawio::kCamera;
+        QStringList notes;
+        const Pixel camera = opened(with, &notes);
+        QVERIFY2(camera.g > factory.g + 10 && camera.r > camera.b + 10, qPrintable(QString("%1 %2 %3 / %4").arg(camera.r).arg(camera.g).arg(camera.b).arg(factory.g)));
+        QVERIFY(notes.isEmpty());
+        QCOMPARE(rawio::Defaults::load().opening, rawio::kCamera);
+        // Sans JPEG : réglages d'usine, et une note
+        const Pixel plain = opened(without, &notes);
+        QVERIFY(plain.g == factory.g && notes.join(' ').contains("appareil"));
+        // Par modèle
+        d.opening = rawio::kFactory;
+        d.byCamera = true;
+        d.cameras = {{"Imagine", "TestCam", rawio::kCamera}};
+        QCOMPARE(opened(with).r, camera.r);
+        d.cameras[0].model = "Autre";
+        QCOMPARE(opened(with).r, factory.r);
+        d.cameras[0].model = "TestCam";
+        d.smart = true;
+        opened(with);
+        QVERIFY(doc.layer(0).smart && doc.layer(0).smart->raw && doc.layer(0).smart->raw->cameraLook);
+        std::string why;
+        const auto bytes = img::encodeDocument(doc);
+        img::Document back;
+        QVERIFY(img::decodeDocument(bytes.data(), bytes.size(), back, why));
+        QVERIFY(back.layer(0).smart->raw && back.layer(0).smart->raw->cameraLook);
+        // Dans une série aussi
+        d.smart = false;
+        d.save();
+        rawio::SaveImages s;
+        s.format = "png";
+        const auto report = rawio::saveImages({{with, {}}}, s);
+        QCOMPARE(report.files.size(), 1);
+        const QColor c = QImage(report.files[0]).pixelColor(64, 48);
+        QVERIFY(c.red() > c.blue() + 10);
     }
 
     // Raccourcis montrés dans l'ordre Alt, Maj, Ctrl (PhotoCraft #14549)

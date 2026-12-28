@@ -1397,7 +1397,7 @@ bool readDisplaceLink(Reader& c, Displacement& d)
 
 void writeRaw(Writer& w, const RawSource& raw)
 {
-    w.u8(static_cast<uint8_t>(raw.method));
+    w.u8(static_cast<uint8_t>(static_cast<uint8_t>(raw.method) | (raw.cameraLook ? 4 : 0))); // 4 : le rendu de l'appareil photo
     writeString(w, raw.name);
     writeString(w, crEncode(raw.settings));
     const auto& r = raw.crop;
@@ -1409,11 +1409,12 @@ std::shared_ptr<const RawSource> readRaw(Reader& c)
     auto raw = std::make_shared<RawSource>();
     const auto method = c.u8();
     const auto name = readString(c), settings = readString(c, 32767);
-    if (!name || !settings || method > 2) return nullptr;
+    if (!name || !settings || (method & ~4) > 2) return nullptr;
     const auto decoded = crDecode(*settings);
     raw->crop = {c.f64(), c.f64(), c.f64(), c.f64(), c.f64()};
     if (!decoded || !raw->crop.valid() || !c.ok() || c.left() < 16 || c.left() > (2ull << 30)) return nullptr;
-    raw->method = RawDemosaic(method);
+    raw->method = RawDemosaic(method & 3);
+    raw->cameraLook = method & 4;
     raw->name = *name;
     raw->settings = *decoded;
     const size_t size = c.left();

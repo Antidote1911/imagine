@@ -146,7 +146,7 @@ bool developed(const Photo& photo, const SaveImages& o, const Defaults& defaults
         error = RawSeriesDialog::tr("Lecture impossible.");
         return false;
     }
-    if (!decode(bytesOf(data), defaults.method, o.resolution, doc, error)) return false;
+    if (!decode(bytesOf(data), defaults, o.resolution, doc, error)) return false;
     Recipe recipe = photo.recipe;
     Defaults output = defaults;
     output.sharpen = o.sharpen;
@@ -1001,7 +1001,7 @@ bool RawSeriesDialog::start(int index)
     const auto pixels = [&]() -> const img::Document* {
         if (shot.small) return shot.small.get();
         QString error;
-        if (!decoded && !rawio::decode(bytes, defaults_.method, 300, decoded.emplace(), error)) decoded.reset();
+        if (!decoded && !rawio::decode(bytes, defaults_, 300, decoded.emplace(), error)) decoded.reset();
         return decoded ? &*decoded : nullptr;
     };
     shot.now = shot.opened = rawio::startingRecipe(shot.path, bytes, pixels, defaults_, true, &notes);
@@ -1013,7 +1013,7 @@ bool RawSeriesDialog::start(int index)
 // La vignette : la photo décodée hors du fil de la fenêtre, puis développée ici à sa petite taille
 void RawSeriesDialog::later(int index)
 {
-    pool_.start([this, index, path = shots_[index].path, method = defaults_.method] {
+    pool_.start([this, index, path = shots_[index].path, defaults = defaults_] {
         auto doc = std::make_shared<img::Document>();
         const QByteArray data = rawio::readAll(path);
         const auto blocks = img::metadataBlocks(rawio::bytesOf(data));
@@ -1022,7 +1022,7 @@ void RawSeriesDialog::later(int index)
         QString error;
         double scale = 0;
         QSize size;
-        if (!data.isEmpty() && rawio::decode(rawio::bytesOf(data), method, 300, *doc, error)) {
+        if (!data.isEmpty() && rawio::decode(rawio::bytesOf(data), defaults, 300, *doc, error)) {
             size = {doc->width(), doc->height()};
             scale = std::min(1., 256. / std::max(size.width(), size.height()));
             if (scale < 1) img::resizeDocument(*doc, std::max(1, qRound(size.width() * scale)), std::max(1, qRound(size.height() * scale)), img::Resample::Bilinear);
@@ -1115,7 +1115,7 @@ bool RawSeriesDialog::show(int index)
     const QByteArray data = rawio::readAll(shots_[index].path);
     img::Document doc;
     QString error;
-    if (!rawio::decode(rawio::bytesOf(data), defaults_.method, 300, doc, error)) {
+    if (!rawio::decode(rawio::bytesOf(data), defaults_, 300, doc, error)) {
         shots_[index].unreadable = true;
         notes << tr("%1 : %2").arg(QFileInfo(shots_[index].path).fileName(), error);
         refresh(index);

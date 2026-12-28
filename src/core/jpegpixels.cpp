@@ -2,6 +2,7 @@
 #include "imagefile.h"
 #include "rastercodecs.h"
 
+#include <algorithm>
 #include <climits>
 #include <csetjmp>
 #include <cstdio>
@@ -65,6 +66,35 @@ struct Decoder {
         }
         return jpeg_finish_decompress(&jpeg) && !errors.num_warnings;
     }
+
+    bool small(std::span<const uint8_t> data, int longSide, SmallJpeg& out)
+    {
+        jpeg.err = jpeg_std_error(&errors);
+        jpeg.client_data = this;
+        errors.error_exit = [](j_common_ptr c) { std::longjmp(static_cast<Decoder*>(c->client_data)->jump, 1); };
+        errors.output_message = [](j_common_ptr) {};
+        if (setjmp(jump)) return false;
+        jpeg_create_decompress(&jpeg);
+        jpeg_save_markers(&jpeg, JPEG_APP0 + 2, 0xFFFF);
+        jpeg_mem_src(&jpeg, data.data(), static_cast<unsigned long>(data.size()));
+        if (jpeg_read_header(&jpeg, TRUE) != JPEG_HEADER_OK || jpeg.num_components != 3 || jpeg.data_precision != 8) return false;
+        if (uint64_t(jpeg.image_width) * jpeg.image_height > 256ull * 1024 * 1024) return false;
+        jpeg.out_color_space = JCS_RGB;
+        while (jpeg.scale_denom < 8 && std::max(jpeg.image_width, jpeg.image_height) / (jpeg.scale_denom * 2) >= unsigned(longSide)) jpeg.scale_denom *= 2;
+        if (JOCTET* icc = nullptr; jpeg_read_icc_profile(&jpeg, &icc, &iccSize)) {
+            out.icc.assign(icc, icc + iccSize);
+            std::free(icc);
+        }
+        if (!jpeg_start_decompress(&jpeg) || jpeg.output_components != 3) return false;
+        out.width = int(jpeg.output_width), out.height = int(jpeg.output_height);
+        out.rgb.resize(size_t(out.width) * size_t(out.height) * 3);
+        while (jpeg.output_scanline < jpeg.output_height) {
+            JSAMPROW row = out.rgb.data() + size_t(jpeg.output_scanline) * size_t(out.width) * 3;
+            if (jpeg_read_scanlines(&jpeg, &row, 1) != 1) return false;
+        }
+        return jpeg_finish_decompress(&jpeg);
+    }
+    unsigned iccSize = 0;
 };
 
 struct Encoder {
@@ -120,6 +150,13 @@ bool decodeDicomJpeg(std::span<const uint8_t> data, int width, int height, int c
         width > JPEG_MAX_DIMENSION || height > JPEG_MAX_DIMENSION || (channels != 1 && channels != 3)) return false;
     Decoder decoder;
     return decoder.read(data, {}, width, height, channels, ycbcr, {}, &frame);
+}
+
+bool decodeSmallJpeg(std::span<const uint8_t> data, int longSide, SmallJpeg& out)
+{
+    if (data.empty() || data.size() > ULONG_MAX) return false;
+    Decoder decoder;
+    return decoder.small(data, longSide, out);
 }
 
 bool supportsTiffJpeg(PixelFormat format, int width)

@@ -185,6 +185,7 @@
 #include "core/focusstack.h"
 #include "core/psd/atn.h"
 #include "core/psd/codepage.h"
+#include "core/cameralook.h"
 #include "core/smartadjustment.h"
 #include "core/panorama.h"
 #include "core/lens.h"
@@ -993,6 +994,50 @@ static void testGps()
     jpg.insert(jpg.end(), {0xFF, 0xD9});
     const MetadataBlocks blocks = metadataBlocks(jpg);
     CHECK(blocks.exif.size() == t.size() && readGps(blocks.exif, blocks.xmp)[0] == r[0]);
+}
+
+// Le rendu calé sur le JPEG de l'appareil : une matrice et une courbe des tons (PhotoCraft #17780, look.rs)
+static void testCameraLook()
+{
+    constexpr int w = 480, h = 320;
+    // Des carrés de couleur, chacun avec son dégradé de tons
+    const auto photo = [](int x, int y) {
+        const int k = (x / 40) * 7 + (y / 40) * 3;
+        const double level = .03 + .6 * ((x % 40) + (y % 40)) / 80;
+        return Rgb3{level * (.4 + .12 * (k % 6)), level * (.4 + .12 * (k * 5 % 6)), level * (.4 + .12 * (k * 7 % 5))};
+    };
+    CameraLook camera;
+    camera.matrix = {{{1.25, -.2, -.05}, {-.1, 1.2, -.1}, {.02, -.22, 1.2}}};
+    camera.knots = {{0, 0}, {.3, .42}, {.6, .78}, {1, 1}};
+    // Du ProPhoto linéaire au JPEG sRVB
+    const auto shown = [&](int x, int y, bool gray) {
+        const Rgb3 c = camera.apply(photo(x, y));
+        Rgb3 s{2.0343 * c[0] - .7275 * c[1] - .3068 * c[2], -.2288 * c[0] + 1.2317 * c[1] - .0029 * c[2], -.0086 * c[0] - .1533 * c[1] + 1.1618 * c[2]};
+        if (gray) s = {s[1], s[1], s[1]};
+        std::array<uint8_t, 3> out{};
+        for (size_t i = 0; i < 3; ++i) out[i] = uint8_t(std::lround(std::clamp(linearToSrgb(float(std::clamp(s[i], 0., 1.))), 0.f, 1.f) * 255));
+        return out;
+    };
+    const auto jpeg = [&](bool gray, bool mirrored) {
+        std::vector<uint8_t> rgb;
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x)
+                for (uint8_t v : shown(mirrored ? w - 1 - x : x, y, gray)) rgb.push_back(v);
+        return rgb;
+    };
+    const auto rgb = jpeg(false, false);
+    const auto look = fitCameraLook(w, h, photo, {w, h, rgb});
+    CHECK(look && look->error < 1.5 && look->error < look->factoryError * .3);
+    if (look) {
+        const Rgb3 want = camera.apply({.2, .3, .1}), got = look->apply({.2, .3, .1});
+        for (size_t i = 0; i < 3; ++i) CHECK(std::abs(want[i] - got[i]) < .03);
+        for (size_t i = 1; i < look->knots.size(); ++i) CHECK(look->knots[i].first > look->knots[i - 1].first && look->knots[i].second >= look->knots[i - 1].second);
+        CHECK(look->apply({0, 0, 0}) == (Rgb3{0, 0, 0}));
+    }
+    // Un JPEG en noir et blanc, une autre image, un autre cadre, un tampon trop court : pas de rendu
+    const auto gray = jpeg(true, false), other = jpeg(false, true);
+    CHECK(!fitCameraLook(w, h, photo, {w, h, gray}) && !fitCameraLook(w, h, photo, {w, h, other}));
+    CHECK(!fitCameraLook(w, h, photo, {h, w, rgb}) && !fitCameraLook(w, h, photo, {w, h, std::span(rgb).first(100)}));
 }
 
 static void testRawFiles()
@@ -57412,6 +57457,7 @@ static void testTinyEllipses()
     X(testVanishingPoint) \
     X(testGps) \
     X(testRawFiles) \
+    X(testCameraLook) \
     X(testCameraRaw) \
     X(testRasterCodecs) \
     X(testPrintLayout) \

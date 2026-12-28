@@ -40426,6 +40426,18 @@ Data points must be set before measurements can be recorded.</translation>
         <translation>Factory Default</translation>
     </message>
     <message>
+        <source>Rendu de l&apos;appareil photo</source>
+        <translation>Camera Rendering</translation>
+    </message>
+    <message>
+        <source>Approche les couleurs et les tons du JPEG que l&apos;appareil a mis dans le fichier RAW.</source>
+        <translation>Approximates the colors and tones of the JPEG the camera stored in the RAW file.</translation>
+    </message>
+    <message>
+        <source>Le rendu de l&apos;appareil photo n&apos;est pas possible pour cette photo : réglages d&apos;usine.</source>
+        <translation>Camera rendering is unavailable for this photo: factory default used.</translation>
+    </message>
+    <message>
         <source>%1 (introuvable)</source>
         <translation>%1 (missing)</translation>
     </message>

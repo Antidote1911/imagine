@@ -261,7 +261,7 @@ add_library(imagine_core STATIC
     src/core/hdrmerge.h src/core/hdrmerge.cpp
     src/core/wideangle.h src/core/wideangle.cpp
     src/core/vanishing.h src/core/vanishing.cpp
-    src/core/cameraraw.h src/core/cameraraw.cpp src/core/camerasettings.h src/core/camerasettings.cpp src/core/rawfile.h src/core/rawfile.cpp
+    src/core/cameraraw.h src/core/cameraraw.cpp src/core/camerasettings.h src/core/camerasettings.cpp src/core/rawfile.h src/core/rawfile.cpp src/core/cameralook.h src/core/cameralook.cpp
     src/core/rastercodecs.h src/core/rastercodecs.cpp src/core/rastersci.cpp src/core/rasterdds.cpp src/core/rasterdpx.cpp
     src/core/printlayout.h src/core/printlayout.cpp
     src/core/pngtext.h src/core/pngtext.cpp
