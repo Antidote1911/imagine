@@ -864,6 +864,31 @@ static void testExif()
 
     // La densité : les deux sens ou rien, un bloc EXIF relu, le paquet XMP avec son unité (PhotoCraft codecs/resolution.rs)
     CHECK(exifDensity(densityExif(300)).x == 300 && std::abs(exifDensity(densityExif(149.9912)).y - 149.9912) < 1e-3 && densityExif(0).empty());
+    // Le bloc d'une photo remis dans un autre fichier : la résolution absente s'y ajoute, le reste ne bouge pas (PhotoCraft #7436)
+    const std::vector<uint8_t> kept = exportExif(t, 240, 10, 20), dense = exportExif(t, 240.5, 10, 20, true);
+    CHECK(kept == t && exifDensity(dense).y == 240.5 && readCameraInfo(dense).make == "Canon" && readCameraInfo(dense).focal35 == 38);
+    CHECK(exifDensity(exportExif(densityExif(72), 300, 1, 1)).x == 300 && exportExif(std::vector<uint8_t>{'I', 'I', 42, 0}, 72, 1, 1).empty());
+    // En morceaux puis d'un bloc, et dans les répertoires d'un TIFF, dans les deux ordres d'octets et en BigTIFF (PhotoCraft #4876)
+    const ExifFields parts = exifFields(t);
+    const std::vector<uint8_t> joined = exifBlock(parts);
+    CHECK(!parts.photo.empty() && readCameraInfo(joined).make == "Canon" && readCameraInfo(joined).focal35 == 38 && exifFields(densityExif(72)).photo.empty());
+    for (const bool mac : {false, true})
+        for (const bool wide : {false, true}) {
+            FlatImage flat;
+            CHECK(flat.allocate(3, 2, {}));
+            std::ranges::fill(flat.px, uint8_t{255});
+            flat.exif = t;
+            TiffLayout layout;
+            layout.byteOrder = mac ? TiffByteOrder::Macintosh : TiffByteOrder::Intel;
+            if (wide) layout.most = 1;
+            const std::vector<uint8_t> file = encodeTiff(flat, TiffCompression::Lzw, true, nullptr, layout);
+            FlatImage back;
+            std::string why;
+            CHECK(decodeTiff(file, back, why) && back.width == 3 && back.px == flat.px && file[0] == (mac ? 'M' : 'I'));
+            if (!wide) CHECK(readCameraInfo(file).make == "Canon" && readCameraInfo(file).focal35 == 38);
+        }
+    for (size_t n = 0; n < t.size(); ++n) exifBlock(exifFields(std::span(t).first(n)));
+    for (size_t n = 0; n < dense.size(); ++n) exportExif(std::span(dense).first(n), 72, 1, 1, true); // tronqué : rien hors du tampon
     const auto xmp = [](const char* x, const char* y, const char* unit) {
         return "<rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\"><rdf:Description xmlns:tiff=\"http://ns.adobe.com/tiff/1.0/\" tiff:XResolution=\"" + std::string(x) +
                "\" tiff:YResolution=\"" + y + "\" tiff:ResolutionUnit=\"" + unit + "\"/></rdf:RDF>";
@@ -26726,6 +26751,7 @@ static void testActionsModel()
     CHECK(back && *back == sets);
     CHECK(!actionsFromJson("{}"));
     CHECK(!actionsFromJson("pas du json"));
+    CHECK(!actionsFromJson(R"({"imagineActions":2,"sets":[]})")); // une version plus récente
     CHECK(!actionsFromJson(R"({"imagineActions":1,"sets":[{"name":"a","actions":[{"name":"b","steps":[{"label":"sans commande"}]}]}]})"));
     CHECK(nextActionName({"Action 1", "Action 3"}, "Action") == "Action 2");
     CHECK(nextActionName({}, "Ensemble") == "Ensemble 1");
