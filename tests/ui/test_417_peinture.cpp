@@ -189,6 +189,36 @@ private slots:
         w.command(QStringLiteral("image.adjustments.hueSaturation"))->trigger();
         QVERIFY(seen);
     }
+
+    // Gomme magique en CMJN et Lab 8 bits : la Tolérance se compare sur les couches du document (PhotoCraft #18066, #23972)
+    void magicEraserStoredLevels()
+    {
+        const auto erased = [](img::ColorMode mode, const std::vector<std::array<int, 4>>& patches, int tolerance) {
+            const int n = static_cast<int>(patches.size());
+            img::Document doc(n, 1);
+            doc.color.format = {mode, img::SampleType::U8};
+            doc.addLayer("Image");
+            img::Layer& layer = doc.layer(0);
+            layer.pixels.setColor(std::make_shared<const img::DocumentColor>(doc.color));
+            std::vector<float> px;
+            for (const auto& p : patches) {
+                for (int c = 0; c < doc.color.format.colors(); ++c) px.push_back(static_cast<float>(p[static_cast<size_t>(c)]) / 255);
+                px.push_back(1);
+            }
+            img::writeNative(layer.pixels, doc.color, {0, 0, n, 1}, px.data());
+            Session s(std::move(doc), QStringLiteral("Image"));
+            s.magicEraser({0, 0}, tolerance, false, false, false, 100, {255, 255, 255, 255});
+            QString out;
+            for (int x = 0; x < n; ++x) out += s.doc().layer(0).pixels.pixel(x, 0).a < 128 ? QLatin1Char('1') : QLatin1Char('0');
+            return out;
+        };
+        // Encres autour de (100, 80, 60, 40) : une encre seule, 58 est pris et 62 ne l'est pas à 50
+        QCOMPARE(erased(img::ColorMode::Cmyk, {{100, 80, 60, 40}, {100, 94, 60, 40}}, 10), QStringLiteral("10"));
+        QCOMPARE(erased(img::ColorMode::Cmyk, {{100, 80, 60, 40}, {158, 80, 60, 40}, {162, 80, 60, 40}, {42, 80, 60, 40}, {38, 80, 60, 40}, {100, 138, 60, 40}, {100, 142, 60, 40},
+                                               {100, 80, 118, 40}, {100, 80, 122, 40}, {100, 80, 2, 40}}, 50), QStringLiteral("1101010101"));
+        // Lab : 10 niveaux de clarté pris à 10, 11 non ; deux couches opposées comptent par leur demi-écart
+        QCOMPARE(erased(img::ColorMode::Lab, {{128, 128, 128, 0}, {138, 128, 128, 0}, {139, 128, 128, 0}, {128, 134, 122, 0}, {128, 132, 124, 0}}, 10), QStringLiteral("11001"));
+    }
 };
 
 static const UiTestsIn<UiTest417Peinture> registered;

@@ -4242,6 +4242,27 @@ void Session::combineSelection(const img::Mask& shape, img::Mask::Op op, const Q
     keepWholeOutline(std::move(whole), area.topLeft(), doc_.selection());
 }
 
+namespace {
+
+// Les couches (0 à 255, alpha en dernier) d'un calque à 8 bits dans le format du document, sur toute l'image
+std::vector<uint8_t> storedLevels(const img::Layer& layer, const img::DocumentColor& own, int w, int h)
+{
+    const auto n = static_cast<size_t>(own.format.channels());
+    std::vector<uint8_t> levels(static_cast<size_t>(w) * h * n);
+    constexpr int kBand = 64;
+    img::parallelFor(static_cast<size_t>((h + kBand - 1) / kBand), [&](size_t i) {
+        const int y = static_cast<int>(i) * kBand;
+        const img::Rect r{-layer.x, y - layer.y, w, std::min(kBand, h - y)};
+        std::vector<float> px(static_cast<size_t>(w) * r.h * n);
+        img::readNative(layer.pixels, own, r, px.data());
+        uint8_t* out = &levels[static_cast<size_t>(y) * w * n];
+        for (const float v : px) *out++ = static_cast<uint8_t>(std::clamp(v, 0.f, 1.f) * 255 + 0.5f);
+    });
+    return levels;
+}
+
+} // namespace
+
 bool Session::magicWand(QPoint at, int sampleSize, int tolerance, bool contiguous, bool antialias, bool allLayers, img::Mask::Op op)
 {
     if (!docRect().contains(at)) return false;
@@ -4260,16 +4281,7 @@ bool Session::magicWand(QPoint at, int sampleSize, int tolerance, bool contiguou
         (own->format.mode == img::ColorMode::Lab || own->format.mode == img::ColorMode::Cmyk)) {
         const auto n = static_cast<size_t>(own->format.channels());
         const int w = doc_.width();
-        std::vector<uint8_t> levels(static_cast<size_t>(w) * doc_.height() * n);
-        constexpr int kBand = 64;
-        img::parallelFor(static_cast<size_t>((doc_.height() + kBand - 1) / kBand), [&](size_t i) {
-            const int y = static_cast<int>(i) * kBand;
-            const img::Rect r{-layer->x, y - layer->y, w, std::min(kBand, doc_.height() - y)};
-            std::vector<float> px(static_cast<size_t>(w) * r.h * n);
-            img::readNative(layer->pixels, *own, r, px.data());
-            uint8_t* out = &levels[static_cast<size_t>(y) * w * n];
-            for (const float v : px) *out++ = static_cast<uint8_t>(std::clamp(v, 0.f, 1.f) * 255 + 0.5f);
-        });
+        const std::vector<uint8_t> levels = storedLevels(*layer, *own, w, doc_.height());
         return finish(img::wandRegionStored(levels.data(), static_cast<int>(n), w, doc_.height(), at.x(), at.y(), sampleSize, colorTarget(), tolerance,
                                             contiguous, antialias, within ? &doc_.selection() : nullptr));
     }
@@ -6812,7 +6824,28 @@ bool Session::magicEraser(QPoint at, int tolerance, bool antialias, bool contigu
     if (!layer || !layer->hasPixels() || grayTarget() || !docRect().contains(at) || targetLocked()) return false;
     const img::Rect bounds = doc_.bounds();
     QImage sample(doc_.width(), doc_.height(), QImage::Format_RGBA8888_Premultiplied);
-    if (allLayers) doc_.composite(bounds, sample.bits(), sample.bytesPerLine());
+    // CMJN 8 bits : les encres font directement le rouge, le vert et le bleu comparés, sans profil (PhotoCraft #18066) ; Lab 8 bits :
+    // ses trois couches (#18067, #23972)
+    const std::shared_ptr<const img::DocumentColor> own = allLayers ? nullptr : layer->pixels.color();
+    const bool stored = own && own->format == doc_.color.format && own->format.sample == img::SampleType::U8 &&
+                        (own->format.mode == img::ColorMode::Cmyk || own->format.mode == img::ColorMode::Lab);
+    if (stored) {
+        const auto n = static_cast<size_t>(own->format.channels());
+        const std::vector<uint8_t> levels = storedLevels(*layer, *own, doc_.width(), doc_.height());
+        const bool inks = own->format.mode == img::ColorMode::Cmyk;
+        const uint8_t* px = levels.data();
+        for (int y = 0; y < doc_.height(); ++y) {
+            uint8_t* out = sample.scanLine(y);
+            for (int x = 0; x < doc_.width(); ++x, px += n, out += 4) {
+                const int a = px[n - 1];
+                for (int c = 0; c < 3; ++c) {
+                    const int v = inks ? ((255 - px[c]) * (255 - px[3]) * 2 + 255) / 510 : px[c];
+                    out[c] = static_cast<uint8_t>((v * a + 127) / 255);
+                }
+                out[3] = static_cast<uint8_t>(a);
+            }
+        }
+    } else if (allLayers) doc_.composite(bounds, sample.bits(), sample.bytesPerLine());
     else layer->pixels.readRect(bounds.translated(-layer->x, -layer->y), sample.bits(), sample.bytesPerLine());
     // Avec une sélection nette (pixels tout ou rien), la zone contiguë se cherche dans son rectangle englobant,
     // pixels sélectionnés ou non ; un clic hors de ce rectangle ne trouve rien (mesuré par PhotoCraft)
@@ -6832,7 +6865,8 @@ bool Session::magicEraser(QPoint at, int tolerance, bool antialias, bool contigu
     // Écart des couleurs selon le document (PhotoCraft #18064, #18065), lissage propre au RVB 8 bits (#11996)
     const img::PixelFormat& f = doc_.color.format;
     const bool rgb = f.mode == img::ColorMode::Rgb, rgb8 = rgb && f.sample == img::SampleType::U8;
-    const img::WandDistance distance = !rgb                              ? img::WandDistance::LargestChannel
+    const img::WandDistance distance = stored                            ? img::WandDistance::HalvedPairs
+                                       : !rgb                            ? img::WandDistance::LargestChannel
                                        : f.sample == img::SampleType::F32 ? img::WandDistance::Spread
                                                                           : img::WandDistance::HalvedPairs;
     img::Mask local = img::wandRegion(origin, area.w, area.h, sample.bytesPerLine(), at.x() - area.x, at.y() - area.y, tolerance, contiguous,
