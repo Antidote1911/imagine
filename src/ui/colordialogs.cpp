@@ -29,13 +29,16 @@
 #include <QPointer>
 #include <QPushButton>
 #include <QRadioButton>
+#include <QSaveFile>
 #include <QSettings>
 #include <QSpinBox>
+#include <QStandardPaths>
 #include <QThreadPool>
 #include <QTimer>
 #include <QVBoxLayout>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -268,40 +271,126 @@ QString modeAndDepth(const img::DocumentColor& c)
 
 // ---------------------------------------------------------------- profils
 
-const std::vector<InstalledProfile>& installedProfiles()
+namespace {
+constexpr qint64 kMaxProfileBytes = 64 << 20;
+
+QString ownProfiles() { return QDir(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)).filePath(QStringLiteral("Profiles")); }
+
+InstalledProfile described(const QString& path, const img::IccProfile& p)
+{
+    const QString text = QString::fromStdString(p.description()).trimmed();
+    return {path, text.isEmpty() ? QFileInfo(path).completeBaseName() : text, p.space(), p.bytes().size() > 16 && std::equal(p.bytes().begin() + 12, p.bytes().begin() + 16, "prtr")};
+}
+
+bool usable(const img::IccProfilePtr& p) { return p && p->isOutputCapable() && (p->space() == IccSpace::Rgb || p->space() == IccSpace::Cmyk || p->space() == IccSpace::Gray); }
+
+bool listedBefore(const InstalledProfile& a, const InstalledProfile& b)
+{
+    const int c = a.description.compare(b.description, Qt::CaseInsensitive);
+    return c ? c < 0 : a.path < b.path;
+}
+
+std::vector<InstalledProfile>& profileList()
 {
     static std::vector<InstalledProfile> list;
     static bool done = false;
     if (done) return list;
     done = true;
     constexpr int kMaxFiles = 2000;
-    constexpr qint64 kMaxBytes = 64 << 20;
     QStringList files;
 #if defined(Q_OS_WIN)
-    const QStringList dirs{qEnvironmentVariable("SystemRoot", QStringLiteral("C:\\Windows")) + QStringLiteral("/System32/spool/drivers/color")};
+    QStringList dirs{qEnvironmentVariable("SystemRoot", QStringLiteral("C:\\Windows")) + QStringLiteral("/System32/spool/drivers/color")};
 #elif defined(Q_OS_MACOS)
-    const QStringList dirs{QStringLiteral("/System/Library/ColorSync/Profiles"), QStringLiteral("/Library/ColorSync/Profiles"), QDir::homePath() + QStringLiteral("/Library/ColorSync/Profiles")};
+    QStringList dirs{QStringLiteral("/System/Library/ColorSync/Profiles"), QStringLiteral("/Library/ColorSync/Profiles"), QDir::homePath() + QStringLiteral("/Library/ColorSync/Profiles")};
 #else
-    const QStringList dirs{QStringLiteral("/usr/share/color/icc"), QStringLiteral("/usr/local/share/color/icc"), QDir::homePath() + QStringLiteral("/.local/share/icc"), QDir::homePath() + QStringLiteral("/.color/icc")};
+    QStringList dirs{QStringLiteral("/usr/share/color/icc"), QStringLiteral("/usr/local/share/color/icc"), QDir::homePath() + QStringLiteral("/.local/share/icc"), QDir::homePath() + QStringLiteral("/.color/icc")};
 #endif
+    dirs.prepend(ownProfiles());
     for (const QString& dir : dirs) {
         QDirIterator it(dir, {QStringLiteral("*.icc"), QStringLiteral("*.icm"), QStringLiteral("*.ICC"), QStringLiteral("*.ICM")}, QDir::Files, QDirIterator::Subdirectories);
         while (it.hasNext() && files.size() < kMaxFiles) files << it.next();
     }
     files.removeDuplicates();
     for (const QString& path : files) {
-        if (!QFileInfo(path).isFile() || QFileInfo(path).size() > kMaxBytes) continue;
+        if (!QFileInfo(path).isFile() || QFileInfo(path).size() > kMaxProfileBytes) continue;
         const img::IccProfilePtr p = img::resolveProfile(path.toStdString());
-        if (!p || !p->isOutputCapable() || (p->space() != IccSpace::Rgb && p->space() != IccSpace::Cmyk && p->space() != IccSpace::Gray)) continue;
-        const QString text = QString::fromStdString(p->description()).trimmed();
-        list.push_back({path, text.isEmpty() ? QFileInfo(path).completeBaseName() : text, p->space(), p->bytes().size() > 16 && std::equal(p->bytes().begin() + 12, p->bytes().begin() + 16, "prtr")});
+        if (usable(p)) list.push_back(described(path, *p));
     }
-    std::sort(list.begin(), list.end(), [](const InstalledProfile& a, const InstalledProfile& b) {
-        const int c = a.description.compare(b.description, Qt::CaseInsensitive);
-        return c ? c < 0 : a.path < b.path;
-    });
+    std::sort(list.begin(), list.end(), listedBefore);
     return list;
 }
+} // namespace
+
+const std::vector<InstalledProfile>& installedProfiles() { return profileList(); }
+
+std::optional<InstalledProfile> loadProfile(const QString& path, QString& error)
+{
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly)) {
+        error = file.errorString();
+        return std::nullopt;
+    }
+    const QByteArray read = file.size() <= kMaxProfileBytes ? file.readAll() : QByteArray();
+    const std::vector<uint8_t> bytes(read.begin(), read.end());
+    const img::IccProfilePtr p = bytes.size() > 128 ? img::IccProfile::parse(bytes) : nullptr;
+    static constexpr std::array<std::string_view, 4> kClasses{"scnr", "mntr", "prtr", "spac"};
+    if (!usable(p) || std::ranges::find(kClasses, std::string_view(read.constData() + 12, 4)) == kClasses.end()) {
+        error = Couleur::tr("« %1 » n'est pas un profil ICC RVB, CMJN ou de niveaux de gris utilisable.").arg(QFileInfo(path).fileName());
+        return std::nullopt;
+    }
+    for (const std::string& id : img::IccProfile::builtinIds())
+        if (const img::IccProfilePtr own = img::IccProfile::builtin(id); own->bytes() == bytes) return described(QString::fromStdString(id), *own);
+    const auto same = [&](const QString& other) {
+        QFile f(other);
+        return f.size() == read.size() && f.open(QIODevice::ReadOnly) && f.readAll() == read;
+    };
+    std::vector<InstalledProfile>& list = profileList();
+    for (const InstalledProfile& one : list)
+        if (same(one.path)) return one;
+    const QDir dir(ownProfiles());
+    const QString stem = QFileInfo(path).completeBaseName();
+    QString to = dir.filePath(stem + QStringLiteral(".icc"));
+    for (int n = 2; QFileInfo::exists(to) && !same(to); ++n) to = dir.filePath(QStringLiteral("%1 %2.icc").arg(stem).arg(n));
+    if (!QFileInfo::exists(to)) {
+        QSaveFile out(to);
+        if (!QDir().mkpath(dir.path()) || !out.open(QIODevice::WriteOnly) || out.write(read) != read.size() || !out.commit()) {
+            error = out.errorString();
+            return std::nullopt;
+        }
+    }
+    const InstalledProfile made = described(to, *p);
+    list.insert(std::ranges::upper_bound(list, made, listedBefore), made);
+    return made;
+}
+
+namespace {
+// Une liste de profils et son bouton « Charger… »
+QWidget* withLoad(QComboBox* box, std::function<bool(const InstalledProfile&)> fits)
+{
+    auto* row = new QWidget;
+    auto* line = new QHBoxLayout(row);
+    line->setContentsMargins(0, 0, 0, 0);
+    line->addWidget(box, 1);
+    auto* load = new QPushButton(Couleur::tr("Charger…"));
+    load->setObjectName(box->objectName() + QStringLiteral("Load"));
+    load->setAutoDefault(false);
+    line->addWidget(load);
+    QObject::connect(load, &QPushButton::clicked, box, [box, fits = std::move(fits)] {
+        QSettings st;
+        const QString key = QStringLiteral("color/profileDir");
+        const QString path = QFileDialog::getOpenFileName(box->window(), Couleur::tr("Charger un profil"), st.value(key).toString(),
+                                                          Couleur::tr("Profils ICC (*.icc *.icm *.ICC *.ICM);;Tous les fichiers (*)"));
+        if (path.isEmpty()) return;
+        st.setValue(key, QFileInfo(path).absolutePath());
+        QString error;
+        const auto made = loadProfile(path, error);
+        if (made && fits(*made)) return selectSpec(box, made->path.toStdString());
+        if (made) error = Couleur::tr("Le profil « %1 » n'est pas de l'espace de couleurs demandé ici.").arg(made->description);
+        QMessageBox::warning(box->window(), Couleur::tr("Charger un profil"), error);
+    });
+    return row;
+}
+} // namespace
 
 QString profileLabel(const QString& spec)
 {
@@ -1129,9 +1218,10 @@ std::optional<img::ColorSettings> askColorSettings(QWidget* parent)
     spot->setRange(0, 49);
     spot->setDecimals(0);
     spot->setSuffix(QStringLiteral(" %"));
-    f->addRow(Couleur::tr("RVB :"), rgb);
-    f->addRow(Couleur::tr("CMJN :"), cmyk);
-    f->addRow(Couleur::tr("Gris :"), gray);
+    const auto inSpace = [](IccSpace space) { return [space](const InstalledProfile& p) { return p.space == space; }; };
+    f->addRow(Couleur::tr("RVB :"), withLoad(rgb, inSpace(IccSpace::Rgb)));
+    f->addRow(Couleur::tr("CMJN :"), withLoad(cmyk, inSpace(IccSpace::Cmyk)));
+    f->addRow(Couleur::tr("Gris :"), withLoad(gray, inSpace(IccSpace::Gray)));
     f->addRow(Couleur::tr("Ton direct (engraissement) :"), spot);
     f = group(right, Couleur::tr("Règles de gestion des couleurs"));
     const auto policies = [](const char* name, const char* convert) {
@@ -1173,7 +1263,7 @@ std::optional<img::ColorSettings> askColorSettings(QWidget* parent)
     gamma->setDecimals(2);
     gamma->setSingleStep(0.01);
     f->addRow(gammaOn, gamma);
-    f->addRow(Couleur::tr("Profil du moniteur :"), monitor);
+    f->addRow(Couleur::tr("Profil du moniteur :"), withLoad(monitor, inSpace(IccSpace::Rgb)));
     bool quiet = false;
     const auto show = [&] {
         quiet = true;
@@ -1264,7 +1354,7 @@ std::optional<img::ProofSetup> askProofSetup(QWidget* parent, const img::ProofSe
     };
     follow();
     QObject::connect(intent, &QComboBox::currentIndexChanged, &d, follow);
-    f->addRow(Couleur::tr("Périphérique à simuler :"), profile);
+    f->addRow(Couleur::tr("Périphérique à simuler :"), withLoad(profile, [](const InstalledProfile&) { return true; }));
     f->addRow(Couleur::tr("Mode de rendu :"), intent);
     f->addRow(QString(), bpc);
     f->addRow(QString(), paper);

@@ -31,6 +31,9 @@ struct InstalledProfile {
     bool output = false; // profil de sortie : une imprimante, un papier
 };
 const std::vector<InstalledProfile>& installedProfiles();
+// « Charger… » : copie un profil RVB, CMJN ou gris dans le dossier des profils d'Imagine et le rend ; un profil identique, fourni
+// ou installé, sert à sa place (PhotoCraft #21029, #28211). Rien, avec la raison, s'il est refusé
+std::optional<InstalledProfile> loadProfile(const QString& path, QString& error);
 QString profileLabel(const QString& spec); // la description d'un profil intégré ou d'un fichier
 // Ajoute les profils intégrés (ids) puis ceux du système acceptés par fits ; la donnée est ce que resolveProfile prend
 void addProfiles(QComboBox* box, const std::vector<std::string>& ids, const std::function<bool(const InstalledProfile&)>& fits);
