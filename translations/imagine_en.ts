@@ -3272,6 +3272,10 @@
         <translation>Slices are locked. To unlock them, turn off View › Lock Slices.</translation>
     </message>
     <message>
+        <source>ce mode de fusion n&apos;est pas disponible dans le mode de couleur actuel</source>
+        <translation>this blending mode is unavailable in the current color mode</translation>
+    </message>
+    <message>
         <source>Répéter la transformation</source>
         <translation>Transform Again</translation>
     </message>
@@ -17616,6 +17620,10 @@ Do you want to continue?</translation>
         <translation>Original Only</translation>
     </message>
     <message>
+        <source>Modifier la forme…</source>
+        <translation>Edit Brush…</translation>
+    </message>
+    <message>
         <source>Formes récentes</source>
         <translation>Recent brushes</translation>
     </message>
@@ -20645,6 +20653,22 @@ Use higher values to reduce the shakiness of brush strokes</translation>
 </context>
 <context>
     <name>Preferences</name>
+    <message>
+        <source>Varier la dureté de la forme ronde selon le mouvement vertical HUD</source>
+        <translation>Vary Round Brush Hardness based on HUD vertical movement</translation>
+    </message>
+    <message>
+        <source>Alt + clic droit glissé verticalement sur l’image règle la dureté d’une forme ronde. Décoché, il règle son opacité.</source>
+        <translation>Alt + right-dragging vertically on the image sets the hardness of a round brush. When off, it sets its opacity.</translation>
+    </message>
+    <message>
+        <source>Désactiver l’opacité de la forme selon le mouvement vertical HUD</source>
+        <translation>Disable brush opacity based on HUD vertical movement</translation>
+    </message>
+    <message>
+        <source>Alt + clic droit glissé verticalement sur l’image ne change jamais l’opacité.</source>
+        <translation>Alt + right-dragging vertically on the image never changes the opacity.</translation>
+    </message>
     <message>
         <source>Unités utilisées pour le texte</source>
         <translation>Units to use for type</translation>
