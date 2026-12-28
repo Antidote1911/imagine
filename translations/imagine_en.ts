@@ -1335,6 +1335,14 @@
         <source>Fichier : %1</source>
         <translation>File: %1</translation>
     </message>
+    <message>
+        <source>Cette touche est aussi celle de la commande « %1 » : elle lancera l&apos;action à la place.</source>
+        <translation>This key also belongs to the “%1” command: it will play the action instead.</translation>
+    </message>
+    <message>
+        <source>Cette touche est aussi celle de l&apos;action « %1 » : seule la première de la liste sera lancée.</source>
+        <translation>This key also belongs to the “%1” action: only the first one in the list will play.</translation>
+    </message>
 </context>
 <context>
     <name>AdjustDialog</name>
