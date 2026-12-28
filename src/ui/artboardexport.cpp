@@ -689,6 +689,7 @@ QStringList exportLayerCompsToFiles(const Session* s, const LayerCompExportOptio
             img::Document comp = s->doc();
             img::applyCompStates(comp, c, false);
             comp.comps.lastApplied = c.id;
+            comp.comps.layout.reset();
             QString why;
             if (!psdfiles::write(path, comp, why, nullptr, o.maximize, o.icc)) {
                 if (error) *error = ArtboardExport::tr("« %1 » n'a pas pu être exporté :\n%2").arg(QFileInfo(path).fileName(), why);
@@ -701,6 +702,7 @@ QStringList exportLayerCompsToFiles(const Session* s, const LayerCompExportOptio
             img::Document comp = s->doc();
             img::applyCompStates(comp, c, false);
             comp.comps.lastApplied = c.id;
+            comp.comps.layout.reset();
             imageio::WriteOptions settings;
             settings.embed = o.icc;
             settings.tiff = o.tiff;

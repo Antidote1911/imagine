@@ -429,8 +429,9 @@ LayerComps parseComps(View resource, const Document& doc)
     return out;
 }
 
-Bytes writeComps(const LayerComps& comps)
+Bytes writeComps(const Document& doc)
 {
+    const LayerComps& comps = doc.comps;
     std::vector<Value> list;
     for (const LayerComp& c : comps.list) {
         Descriptor d("Comp");
@@ -442,7 +443,7 @@ Bytes writeComps(const LayerComps& comps)
     }
     Descriptor d("CompList");
     d.with("list", Value::listOf(std::move(list)));
-    if (comps.lastApplied) d.with("lastAppliedComp", Value::integer(static_cast<int32_t>(comps.lastApplied)));
+    if (const uint32_t marked = markedForFile(doc)) d.with("lastAppliedComp", Value::integer(static_cast<int32_t>(marked)));
     return versionedBytes(d);
 }
 
@@ -1178,6 +1179,9 @@ Bytes layerCompsBlock(const Export& out, const Layer& l, uint32_t id, const Bloc
     const LayerComps& comps = out.doc.comps;
     if (!comps.list.empty()) {
         const auto here = compPosition(l);
+        // Le groupe et le contour qu'un cadre n'a que dans le fichier : aucune composition ne les retient, ils suivent le cadre
+        // au lieu d'être masqués (PhotoCraft #18786)
+        const bool known = out.doc.indexOfUid(l.uid) >= 0;
         std::vector<Value> settings;
         const auto add = [&](uint32_t comp, const CompLayerState* s, bool hides = false) {
             Descriptor d;
@@ -1188,7 +1192,7 @@ Bytes layerCompsBlock(const Export& out, const Layer& l, uint32_t id, const Bloc
             d.with("compList", Value::listOf({Value::integer(static_cast<int32_t>(comp))}));
             settings.push_back(Value::obj(std::move(d)));
         };
-        for (const LayerComp& c : comps.list) add(c.id, c.state(l.uid), c.visibility);
+        for (const LayerComp& c : comps.list) add(c.id, c.state(l.uid), c.visibility && known);
         add(0, comps.lastState ? comps.lastState->state(l.uid) : nullptr);
         Descriptor d;
         d.with("origFXRefPoint", Value::obj(Descriptor().with("Hrzn", Value::dbl(0)).with("Vrtc", Value::dbl(0))));
@@ -1622,7 +1626,7 @@ void writeDocumentExtras(Export& out, const MergedInfo& merged)
     }
     if (!scaleKept && !doc.scale.isDefault()) add(kScale, writeScale(doc.scale));
     if (!doc.countGroups.empty()) add(kCount, writeCounts(doc.countGroups));
-    if (out.freshComps && !doc.comps.list.empty()) add(kComps, writeComps(doc.comps));
+    if (out.freshComps && !doc.comps.list.empty()) add(kComps, writeComps(doc));
     if (!samplesKept && !doc.samplers.empty()) add(kSamplers, writeSamplers(doc, oldSamples));
     if (!slicesKept && !doc.slices.empty()) add(kSlices, writeSlices(out, oldSlices.value_or(SliceList{})));
     {

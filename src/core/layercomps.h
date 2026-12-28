@@ -53,6 +53,9 @@ struct LayerComps {
     // Les calques tels que la dernière application les a laissés, le temps de la session : tant qu'ils n'ont pas changé, le
     // dernier état du document reste celui d'avant (PhotoCraft #18786). Ni enregistré, ni comparé
     std::vector<CompLayerState> left;
+    // La composition d'où vient la disposition des calques, quand une copie a pris la marque sans être appliquée (0 : aucune) ;
+    // rien tant que c'est lastApplied (PhotoCraft #18786). Ni comparée, ni enregistrée : voir markedForFile()
+    std::optional<uint32_t> layout;
     int indexOf(uint32_t id) const;
     bool operator==(const LayerComps& o) const { return list == o.list && lastApplied == o.lastApplied && lastState == o.lastState; }
 };
@@ -79,6 +82,9 @@ bool updateLayerComp(Document& doc, uint32_t id, int what);
 bool deleteLayerComp(Document& doc, uint32_t id);
 uint32_t duplicateLayerComp(Document& doc, uint32_t id, const std::string& copySuffix);
 // Les calques retenus qui n'existent plus (le triangle d'avertissement de Photoshop)
+// La composition que le fichier donne comme appliquée : celle d'où viennent les calques, pas une copie jamais appliquée qui en
+// diffère (0 : aucune)
+uint32_t markedForFile(const Document& doc);
 int missingLayers(const Document& doc, const LayerComp& comp);
 // Effacer l'avertissement : oublie les calques supprimés (d'une composition, ou de toutes avec id 0)
 bool clearCompWarnings(Document& doc, uint32_t id);

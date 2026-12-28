@@ -91,28 +91,61 @@ std::optional<std::pair<int, int>> carriedPosition(const Document& doc, const La
     return kept;
 }
 
-// La disposition actuelle correspond-elle encore à la composition appliquée en dernier ? (ce qu'elle rétablit)
-bool matchesLastComp(const Document& doc, const std::vector<CompLayerState>& now)
+// La disposition now est-elle encore ce que comp rétablit ?
+bool matchesComp(const Document& doc, const LayerComp& comp, const std::vector<CompLayerState>& now)
 {
-    const LayerComp* comp = doc.comps.find(doc.comps.lastApplied);
-    if (!comp) return false;
     // Un calque retenu et supprimé depuis est une modification que le dernier état ne connaît pas
-    if (missingLayers(doc, *comp) > 0) return false;
+    if (missingLayers(doc, comp) > 0) return false;
     for (const CompLayerState& live : now) {
-        const CompLayerState* saved = comp->state(live.layer);
+        const CompLayerState* saved = comp.state(live.layer);
         if (!saved) {
             // Ajouté après la capture : masqué par l'application, et sinon tel que le dernier état le retient
             const CompLayerState* kept = doc.comps.lastState ? doc.comps.lastState->state(live.layer) : nullptr;
-            if (!kept || (comp->visibility && live.visible != false)) return false;
-            if (comp->position && carriedPosition(doc, *comp, *doc.comps.lastState, live.layer, kept->position) != live.position) return false;
-            if (comp->appearance && kept->appearance && kept->appearance != live.appearance) return false;
+            if (!kept || (comp.visibility && live.visible != false)) return false;
+            if (comp.position && carriedPosition(doc, comp, *doc.comps.lastState, live.layer, kept->position) != live.position) return false;
+            if (comp.appearance && kept->appearance && kept->appearance != live.appearance) return false;
             continue;
         }
-        if (comp->visibility && saved->visible && saved->visible != live.visible) return false;
-        if (comp->position && saved->position && saved->position != live.position) return false;
-        if (comp->appearance && saved->appearance && saved->appearance != live.appearance) return false;
+        if (comp.visibility && saved->visible && saved->visible != live.visible) return false;
+        if (comp.position && saved->position && saved->position != live.position) return false;
+        if (comp.appearance && saved->appearance && saved->appearance != live.appearance) return false;
     }
     return true;
+}
+
+// now est-elle exactement ce que comp retient, calque pour calque, pour ce qu'elle rétablit ?
+bool recordsLayout(const LayerComp& comp, const std::vector<CompLayerState>& now)
+{
+    return comp.states.size() == now.size() && std::ranges::all_of(now, [&](const CompLayerState& live) {
+        const CompLayerState* saved = comp.state(live.layer);
+        return saved && (!comp.visibility || !saved->visible || saved->visible == live.visible) && (!comp.position || !saved->position || saved->position == live.position) &&
+               (!comp.appearance || !saved->appearance || saved->appearance == live.appearance);
+    });
+}
+
+// comp rétablit-elle, pour chaque calque de states, toutes les propriétés demandées qu'ils retiennent ?
+bool recordsAll(const LayerComp& comp, bool visibility, bool position, bool appearance, const std::vector<CompLayerState>& states)
+{
+    return std::ranges::all_of(states, [&](const CompLayerState& held) {
+        const CompLayerState* own = comp.state(held.layer);
+        return own && (!visibility || !held.visible || (comp.visibility && own->visible)) && (!position || !held.position || (comp.position && own->position)) &&
+               (!appearance || !held.appearance || (comp.appearance && own->appearance));
+    });
+}
+
+// Une copie marquée sans être appliquée vaut la composition source si elle retient la disposition et tout ce que source rétablit
+bool standsInFor(const LayerComp* marked, const LayerComp& source, const std::vector<CompLayerState>& now)
+{
+    return marked && recordsLayout(*marked, now) && recordsAll(*marked, source.visibility, source.position, source.appearance, source.states);
+}
+
+// La disposition actuelle correspond-elle encore à la composition d'où elle vient ? (ce qu'elle rétablit)
+bool matchesLastComp(const Document& doc, const std::vector<CompLayerState>& now)
+{
+    const LayerComp* marked = doc.comps.find(doc.comps.lastApplied);
+    if (!doc.comps.layout) return marked && matchesComp(doc, *marked, now);
+    const LayerComp* source = doc.comps.find(*doc.comps.layout);
+    return source && (matchesComp(doc, *source, now) || standsInFor(marked, *source, now));
 }
 
 } // namespace
@@ -137,6 +170,7 @@ uint32_t newLayerComp(Document& doc, std::string name, std::string comment, bool
     c.states = captureStates(doc);
     doc.comps.list.push_back(std::move(c));
     doc.comps.lastApplied = doc.comps.list.back().id;
+    doc.comps.layout.reset();
     return doc.comps.lastApplied;
 }
 
@@ -186,6 +220,7 @@ bool applyLayerComp(Document& doc, uint32_t id)
     }
     applyCompStates(doc, comp, false);
     doc.comps.lastApplied = id;
+    doc.comps.layout.reset();
     doc.comps.left = captureStates(doc);
     return true;
 }
@@ -205,6 +240,7 @@ bool restoreLastDocumentState(Document& doc)
     const LayerComp last = *doc.comps.lastState;
     applyCompStates(doc, last, true);
     doc.comps.lastApplied = 0;
+    doc.comps.layout.reset();
     doc.comps.left.clear();
     return true;
 }
@@ -214,8 +250,14 @@ bool updateLayerComp(Document& doc, uint32_t id, int what)
     LayerComp* c = doc.comps.find(id);
     if (!c) return false;
     const std::vector<CompLayerState> now = captureStates(doc);
+    // Sans composition d'où viendraient les calques, celle qui a la marque en tient lieu dès qu'elle retient toute la disposition
+    const auto settle = [&] {
+        LayerComps& all = doc.comps;
+        if (all.layout && !all.find(*all.layout) && all.lastApplied == id && recordsLayout(*c, now) && recordsAll(*c, true, true, true, now)) all.layout.reset();
+    };
     if (what == 0) {
         c->states = now;
+        settle();
         return true;
     }
     // Une seule propriété : rafraîchie sur tous les calques, les autres gardées comme retenues
@@ -230,6 +272,7 @@ bool updateLayerComp(Document& doc, uint32_t id, int what)
         states.push_back(std::move(st));
     }
     c->states = std::move(states);
+    settle();
     return true;
 }
 
@@ -237,8 +280,20 @@ bool deleteLayerComp(Document& doc, uint32_t id)
 {
     const int k = doc.comps.indexOf(id);
     if (k < 0) return false;
-    doc.comps.list.erase(doc.comps.list.begin() + k);
-    if (doc.comps.lastApplied == id) doc.comps.lastApplied = 0;
+    LayerComps& comps = doc.comps;
+    if (comps.layout == id) {
+        // Une copie inchangée, qui a la marque, retient encore cette disposition ; sinon plus aucune
+        const LayerComp &gone = comps.list[static_cast<size_t>(k)], *marked = comps.find(comps.lastApplied);
+        const bool same = marked && gone.visibility == marked->visibility && gone.position == marked->position && gone.appearance == marked->appearance &&
+                          recordsLayout(gone, marked->states) && recordsLayout(*marked, gone.states);
+        comps.layout = same ? std::nullopt : std::optional(0u);
+    }
+    comps.list.erase(comps.list.begin() + k);
+    // La copie supprimée rend la marque à la composition d'où viennent les calques
+    if (comps.lastApplied == id) {
+        comps.lastApplied = comps.layout && comps.find(*comps.layout) ? *comps.layout : 0;
+        comps.layout.reset();
+    }
     return true;
 }
 
@@ -252,9 +307,26 @@ uint32_t duplicateLayerComp(Document& doc, uint32_t id, const std::string& copyS
     const std::string numbered = c.name + " 2";
     if (!copySuffix.empty() && c.name.ends_with(copySuffix) && std::ranges::none_of(doc.comps.list, [&](const LayerComp& o) { return o.name == numbered; })) c.name = numbered;
     else c.name += copySuffix;
+    // Marquée sans être appliquée : on garde d'où viennent les calques, sinon la prochaine application prendrait leur disposition
+    // pour une modification, ou raterait celle que la copie ne retient pas
+    if (!doc.comps.layout) doc.comps.layout = doc.comps.lastApplied;
+    if (!doc.comps.find(*doc.comps.layout)) doc.comps.layout = 0;
     doc.comps.lastApplied = c.id;
     doc.comps.list.insert(doc.comps.list.begin() + k + 1, std::move(c));
     return doc.comps.list[static_cast<size_t>(k) + 1].id;
+}
+
+uint32_t markedForFile(const Document& doc)
+{
+    const LayerComps& comps = doc.comps;
+    if (!comps.layout) return comps.lastApplied;
+    const LayerComp *source = comps.find(*comps.layout), *marked = comps.find(comps.lastApplied);
+    if (!source) return 0;
+    if (!marked) return source->id;
+    if (marked->visibility == source->visibility && marked->position == source->position && marked->appearance == source->appearance && marked->states == source->states)
+        return marked->id;
+    const std::vector<CompLayerState> now = captureStates(doc);
+    return !recordsLayout(*source, now) && standsInFor(marked, *source, now) ? marked->id : source->id;
 }
 
 int missingLayers(const Document& doc, const LayerComp& comp)
