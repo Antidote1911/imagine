@@ -274,6 +274,8 @@ private:
         std::optional<std::array<double, 9>> fromOpened = {};
         std::optional<Document::RulerLine> ruler = {};
         uint64_t rulerFrame = 0;
+        Document::FileInfo info = {};
+        std::string xmp = {};
         Change change = Change::Other; // nature de l’action, indépendante du libellé traduit
         std::optional<uint64_t> origin = {};
         std::vector<uint64_t> visibility = {}; // yeux modifiés par une étape enregistrée depuis la ligne précédente

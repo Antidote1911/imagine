@@ -136,14 +136,14 @@ public:
     // Fichier › Automatisation › Modules externes Generator › Fichiers d'image : activé pour ce document (hors historique, comme dans Photoshop)
     bool imageAssets() const { return imageAssets_; }
     void setImageAssets(bool on) { imageAssets_ = on; }
-    // Fichier › Informations : hors de l'historique, mais le document est à enregistrer
+    // Fichier › Informations : une étape de l'historique
     // xmp : le paquet où les données audio et vidéo ont changé ; sans lui, celui du document
     void setFileInfo(const img::Document::FileInfo& info, const std::optional<std::string>& xmp = {})
     {
         if (doc_.info == info && (!xmp || *xmp == doc_.xmp)) return;
         doc_.info = info;
         if (xmp) doc_.xmp = *xmp;
-        setModified(true);
+        commit(tr("Informations"));
     }
     // Couleur (alpha droit) moyennée sur un carré de size × size autour du pixel p, rognée au document : image
     // fusionnée, ou seulement le calque actif. Vide hors du document ou sur des pixels transparents.

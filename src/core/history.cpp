@@ -27,7 +27,7 @@ void restoreChannels(Document& doc, const std::vector<AlphaChannel>& saved)
 
 History::State History::capture(const Document& doc)
 {
-    State s{{}, 0, doc.layers(), doc.activeOrNone(), doc.selection(), doc.width(), doc.height(), doc.countGroups, doc.activeCountGroup, doc.notes, doc.samplers, doc.paths, doc.activePath, doc.symmetryLayer, doc.slices, doc.guides, doc.light, doc.channels, doc.resolution, doc.pixelAspect, doc.scale, doc.comps, doc.textStyles, doc.color, doc.variables, doc.timeline, doc.fromOpened, doc.ruler, doc.rulerFrame};
+    State s{{}, 0, doc.layers(), doc.activeOrNone(), doc.selection(), doc.width(), doc.height(), doc.countGroups, doc.activeCountGroup, doc.notes, doc.samplers, doc.paths, doc.activePath, doc.symmetryLayer, doc.slices, doc.guides, doc.light, doc.channels, doc.resolution, doc.pixelAspect, doc.scale, doc.comps, doc.textStyles, doc.color, doc.variables, doc.timeline, doc.fromOpened, doc.ruler, doc.rulerFrame, doc.info, doc.xmp};
     for (Layer& l : s.layers) doc.tagged(l); // relus tels quels : les formes d'historique y prennent les valeurs exactes
     return s;
 }
@@ -57,6 +57,8 @@ void History::apply(const State& s, Document& doc)
     doc.fromOpened = s.fromOpened;
     doc.ruler = s.ruler;
     doc.rulerFrame = s.rulerFrame;
+    doc.info = s.info;
+    doc.xmp = s.xmp;
     restoreChannels(doc, s.channels);
 }
 
@@ -1498,7 +1500,7 @@ bool sameButSelection(const Document& a, const Document& b)
         if (a.channels[i].name != b.channels[i].name) return false;
     return a.resolution == b.resolution && a.pixelAspect == b.pixelAspect && a.scale == b.scale && a.notes == b.notes && a.paths == b.paths &&
            a.symmetryLayer == b.symmetryLayer && a.countGroups == b.countGroups && a.samplers == b.samplers && a.slices == b.slices && a.guides == b.guides &&
-           a.comps == b.comps && a.textStyles == b.textStyles && a.variables == b.variables;
+           a.comps == b.comps && a.textStyles == b.textStyles && a.variables == b.variables && a.info == b.info && a.xmp == b.xmp;
 }
 
 bool History::onlySelectionChanged(const Document& doc) const

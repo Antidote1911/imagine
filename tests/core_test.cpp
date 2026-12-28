@@ -22532,7 +22532,7 @@ static void testMediaInfo()
 
 static void testFileInfo()
 {
-    // Les informations sur le fichier font l'aller-retour dans le format natif ; l'annulation n'y touche pas
+    // Les informations sur le fichier font l'aller-retour dans le format natif ; une étape d'historique les garde
     Document d(10, 10);
     d.addLayer("Calque 1");
     d.info.title = "Titre";
@@ -22551,7 +22551,8 @@ static void testFileInfo()
     h.reset(d, "Ouvrir");
     h.push(d, "Pinceau");
     d.info.title = "Autre";
-    CHECK(h.undo(d) && d.info.title == "Autre");
+    h.push(d, "Informations");
+    CHECK(h.undo(d) && d.info.title == "Titre" && h.redo(d) && d.info.title == "Autre");
     // Sans informations, pas de bloc INFO
     Document plain(10, 10);
     plain.addLayer("Calque 1");

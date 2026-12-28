@@ -7957,7 +7957,7 @@ private slots:
         QCOMPARE(s->doc().info.title, std::string("Lever de soleil"));
         QCOMPARE(s->doc().info.copyrightStatus, 1);
         QVERIFY(s->isModified());
-        QCOMPARE(s->history().count(), states); // hors de l'historique
+        QCOMPARE(s->history().count(), states + 1); // une étape de l'historique
         // Le paquet XMP se relit tel quel
         QVERIFY(fileInfoFromXmp(fileInfoXmp(s->doc().info)) == s->doc().info);
         QSettings().remove(QStringLiteral("fileInfo"));
