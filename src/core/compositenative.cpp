@@ -386,7 +386,9 @@ public:
             }
         } else if (strokedShape(l)) {
             auto [fill, stroke] = shapeParts(l, r);
-            return mergeStroke(l, std::move(fill), stroke, masks(l, r, use & 1), 1.f, masks(l, r, use & 2));
+            return mergeStroke(l, std::move(fill), stroke, masks(l, r, use & 1), l.unfilled() ? 0.f : 1.f, masks(l, r, use & 2));
+        } else if (l.unfilled()) {
+            // ni fond ni contour
         } else if (l.showsFillRendering()) {
             pixelsInto(renderedFillLayer(l), b);
         } else if (l.fill) {
@@ -402,7 +404,7 @@ public:
 private:
     const Layer& layer(int i) const { return doc_.layers_[static_cast<size_t>(i)]; }
     static float opacity(const Layer& l) { return l.opacity / 255.f; }
-    static float fill(const Layer& l) { return l.fillOpacity / 255.f; }
+    static float fill(const Layer& l) { return l.unfilled() ? 1.f : l.fillOpacity / 255.f; } // sans fond, le contour seul fait le contenu
     static BlendMode mode(const Layer& l) { return l.blend == BlendMode::PassThrough ? BlendMode::Normal : l.blend; }
     bool shown(int i) const { return layer(i).visible && layer(i).opacity > 0; }
     bool anyShown(const std::vector<int>& v) const
@@ -600,7 +602,7 @@ private:
         return fillPart;
     }
     // Le Fond ne dose que l'intérieur d'une forme à contour, sauf dans les huit modes spéciaux où il entre dans le mélange
-    static bool splitFill(const Layer& l) { return l.fillOpacity < 255 && (l.fillOpacity == 0 || !fillIsSpecial(l.blend)) && strokedShape(l); }
+    static bool splitFill(const Layer& l) { return !l.unfilled() && l.fillOpacity < 255 && (l.fillOpacity == 0 || !fillIsSpecial(l.blend)) && strokedShape(l); }
 
     // L'espace de mélange d'un calque : un texte s'y fond avec son gamma
     BlendSpace spaceOf(const Layer& l) const
@@ -1149,7 +1151,7 @@ private:
             styled(i, clipped, b);
             return;
         }
-        if (const bool split = splitFill(l); split || (strokedShape(l) && !clipped.empty())) {
+        if (const bool split = splitFill(l); split || (strokedShape(l) && !l.unfilled() && !clipped.empty())) {
             auto [inside, stroke] = shapeParts(l, r);
             applyMask(inside, masks(l, r, 2));
             clip(clipped, inside);
@@ -1222,7 +1224,7 @@ private:
             if (!own) own = render(r);
             // Le contour d'un calque de forme, repeint par-dessus les effets intérieurs (PhotoCraft #21901)
             std::vector<float> vstroke;
-            if (l.fill && l.shape && l.stroke && l.vmask && l.vmask->enabled && l.stroke->width > 0 && l.stroke->opacity > 0) {
+            if (!l.unfilled() && l.fill && l.shape && l.stroke && l.vmask && l.vmask->enabled && l.stroke->width > 0 && l.stroke->opacity > 0) {
                 const Buf st = strokeOf(l, r);
                 const std::vector<float> m = maskValues(l, r, 1 & use);
                 vstroke.resize(st.px.size() / static_cast<size_t>(halves_) * 4);

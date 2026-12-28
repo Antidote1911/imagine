@@ -316,7 +316,7 @@ void receive(Layer& b, const Layer& a, SharedProperty part)
     switch (part) {
     case ShareOpacity:
         b.opacity = a.opacity;
-        if (!a.group && !b.group) b.fillOpacity = a.fillOpacity;
+        if (!a.group && !b.group) b.fillOpacity = a.fillOpacity, b.noFill = a.noFill;
         break;
     case ShareBlend: b.blend = a.blend == BlendMode::PassThrough && !b.group ? BlendMode::Normal : a.blend; break;
     case ShareSettings:

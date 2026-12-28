@@ -414,7 +414,7 @@ std::vector<Block> Writing::content(const Layer& l)
             if (l.alignEdges) putBlock(raw, "sn2P", Bytes{0, 0, 0, 1});
             else dropBlocks(raw, [](std::string_view k) { return k == "sn2P"; });
         }
-        strokeBlock(l.fillOpacity != 0);
+        strokeBlock(!l.unfilled());
         // Origine de la forme dynamique : réécrite quand elle a changé, retirée d'un tracé devenu normal
         const Block* origin = find("vogk");
         const std::optional<LiveShape> current = origin ? liveFromVogk(*origin->data) : std::nullopt;
@@ -584,7 +584,7 @@ void Writing::record(const Layer& l)
         b[1] = kColors[std::min<uint8_t>(l.color, 11)];
         r.blocks.push_back({"8BIM", "lclr", share(std::move(b))});
     }
-    r.blocks.push_back({"8BIM", "iOpa", share(Bytes{l.fillOpacity, 0, 0, 0})});
+    r.blocks.push_back({"8BIM", "iOpa", share(Bytes{l.unfilled() ? uint8_t(255) : l.fillOpacity, 0, 0, 0})});
     if (l.group) {
         Writer w;
         w.u32(l.expanded ? 1 : 2);

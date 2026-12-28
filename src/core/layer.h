@@ -310,6 +310,15 @@ struct Layer : Plane {
     // en mode Forme). Son tracé se modifie avec les outils de tracé.
     bool shape = false;
     bool alignEdges = false; // Aligner les bords : ajuster le rendu, sans modifier le tracé
+    // Forme sans fond : son Fond est alors à 0, et son contour seul fait le calque (PhotoCraft #16271). Sans valeur dès que le Fond ne l'est plus
+    bool noFill = false;
+    bool unfilled() const { return noFill && shape && fillOpacity == 0; }
+    // Un Fond réglé à la main, même à 0 %, laisse à la forme son fond
+    void setFillOpacity(uint8_t v)
+    {
+        fillOpacity = v;
+        noFill = false;
+    }
     // Contour d'un calque de forme (barre d'options : Contour), peint par-dessus le fond le long du tracé
     std::optional<ShapeStroke> stroke;
     // Calque de texte : son texte modifiable ; ses pixels sont le rendu du texte (fait par l'interface)

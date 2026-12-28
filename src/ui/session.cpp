@@ -3563,7 +3563,10 @@ void Session::setStyleState(int i, std::optional<img::LayerStyle> style, img::Bl
             return static_cast<uint8_t>(qBound(0, percent, 100) * 255 / 100);
         };
         l.opacity = level(opacity, original ? original->opacity : -1);
-        if (!l.group) l.fillOpacity = level(fill, original ? original->fillOpacity : -1);
+        if (const uint8_t v = level(fill, original ? original->fillOpacity : -1); !l.group) {
+            l.fillOpacity = v;
+            l.noFill = original && original->noFill && v == original->fillOpacity;
+        }
         if (advanced) l.advanced = *advanced;
     }
     doc_.light = light;
@@ -3842,7 +3845,7 @@ void Session::setLayerFillOpacity(int i, int percent)
         unlockBackground(doc_.layer(i));
         emit layersChanged();
     }
-    doc_.layer(i).fillOpacity = v;
+    doc_.layer(i).setFillOpacity(v);
     emit pixelsChanged(docRect());
 }
 
@@ -12076,7 +12079,7 @@ int Session::newShapeLayer(const img::Path& shape, const img::ToolColor& color, 
     if (fill.paint) f = *fill.paint;
     f.color = img::codedRgb(color);
     l.fill = std::make_shared<const img::FillContent>(f);
-    if (fill.none) l.fillOpacity = 0; // sans fond, comme à la lecture d'un PSD
+    if (fill.none) l.fillOpacity = 0, l.noFill = true; // sans fond, comme à la lecture d'un PSD
     l.vmask = img::VectorMask{shape};
     if (live) l.vmask->live = live, l.vmask->liveStamp = shape;
     l.shape = true;
@@ -12277,8 +12280,9 @@ void Session::setShapeFill(int i, std::optional<img::FillContent> fill)
 {
     if (i < 0 || i >= doc_.layerCount() || !doc_.layer(i).shape || !doc_.layer(i).fill || doc_.layer(i).pixelsLocked()) return;
     img::Layer& l = doc_.layer(i);
-    if (fill ? l.fillOpacity != 0 && img::encodeFill(*fill) == img::encodeFill(*l.fill) : l.fillOpacity == 0) return;
+    if (fill ? l.fillOpacity != 0 && img::encodeFill(*fill) == img::encodeFill(*l.fill) : l.unfilled()) return;
     // Sans fond, comme à la lecture d'un PSD : une opacité de fond nulle ; un fond choisi la rend
+    l.noFill = !fill;
     if (!fill) l.fillOpacity = 0;
     else {
         if (l.fillOpacity == 0) l.fillOpacity = 255;
@@ -12392,6 +12396,7 @@ void Session::pasteShapeAttributes(const std::vector<int>& layers, const std::sh
         })) return;
     for (const int i : layers) {
         img::Layer& l = doc_.layer(i);
+        l.noFill = !fill;
         if (!fill) l.fillOpacity = 0;
         else {
             if (l.fillOpacity == 0) l.fillOpacity = 255;
@@ -13035,7 +13040,7 @@ void Session::setSelectedFillOpacity(int percent)
             unlockBackground(l);
             unlocked = true;
         }
-        l.fillOpacity = v;
+        l.setFillOpacity(v);
         changed = true;
     }
     if (unlocked) emit layersChanged();

@@ -57,7 +57,8 @@ std::shared_ptr<const Document> sourceImage(const Document& doc, int i, Source s
         for (int k = start; k <= i; ++k) add(doc.layer(k)).depth -= base;
         Layer& top = layers.back();
         top.visible = true;
-        top.opacity = top.fillOpacity = 255;
+        top.opacity = 255;
+        if (!top.unfilled()) top.fillOpacity = 255;
         top.blend = BlendMode::Normal;
         top.clipped = false;
         top.mask.reset();
