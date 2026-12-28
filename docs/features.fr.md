@@ -305,6 +305,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Affichage › Afficher : contours du calque et de la sélection, tracé cible, grille, repères et tranches se règlent pour chaque document. Un nouveau document reprend la dernière grille et les derniers repères choisis, même après un redémarrage
 - Chaque famille de modes de fusion a son signe, dans les listes et devant le nom des calques dont le mode n'est pas Normal
 - Pendant un recadrage (hors mode classique), le panneau Calques montre l'Aperçu du recadrage à la place des calques, et l'onglet porte ce nom
+- Maj tenue sur l'image avec un rectangle ou une ellipse de sélection montre **Ajouter à la sélection** dans la barre d'options
 - Quand **Extras** est désactivé, le menu **Affichage › Afficher** indique les éléments masqués par un tiret.
   Les limites des carreaux gardent leur coche, même pendant l’aperçu du motif.
 - Affichage › Format d'épreuve et Couleurs d'épreuve (`Ctrl+Y`) : CMJN de travail ou profil personnalisé, plaques CMJN, RVB Macintosh hérité (avec les primaires de cet écran en 8 bits), daltonisme (protanopie, deutéranopie), par fenêtre (règles de PhotoCraft)

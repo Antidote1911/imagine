@@ -162,7 +162,7 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       que Supprimer (ou la touche Suppr) retire en une étape (#31492) ; Charger les styles de paragraphe… depuis un PSD ou un PSB
       (#31490) ; Suppression de point d'ancrage : le premier clic sur la forme active ne fait que montrer ses points, et un clic
       dans le vide les cache (#33484, #12769). Déjà conformes : purge du presse-papiers (#29695), rayon de Médiane d'une action
-      (#30816). Reste : après une suppression sur un tracé enregistré, choisir le point suivant (#12769).
+      (#30816). Après une suppression sur un tracé enregistré, le point suivant est choisi (#12769, série 402).
       Essais `characterStylesLoad` et `removedAnchorLeavesSegment`.
 - [x] Formes, série 329 : après l'ajout d'un composant à un calque de forme, le cadre de redimensionnement de l'outil de forme
       n'entoure que lui, jusqu'au choix d'un autre calque (#34018). Essai `shapeBoxAndCorners`.
@@ -2176,6 +2176,9 @@ est terminée. Les écarts qui restent sont en section 7.
       (#18465). Essai `anchorSnapWheelAndContentsHint`.
 - [x] Un signe par famille de modes de fusion dans les listes et les rangées de calques (PhotoCraft #18374) : série 400, essai `blendGlyphsShowPerDocumentAndCropRows`.
 - [x] Les réglages d'Affichage › Afficher gardés par document (PhotoCraft #18534) : série 400, essai `blendGlyphsShowPerDocumentAndCropRows`.
+- [x] Flèches sur un calque verrouillé : une alerte (#18130) ; Maj sur l'image montre Ajouter dans la barre des rectangles de
+      sélection (#18124) ; Éditer le contenu ouvre l'objet du haut parmi ceux sélectionnés (#18464) ; la qualité des Options JPEG a
+      le clavier (#12423). Déjà conformes : #18141, #17812, #13026, #18094. Série 402, essai `lockedNudgeShiftAddsAndTopSmartObject`.
 - [x] Pointeur de la Sélection de tranche, flèche et couteau (#26587), boîte Diffusion rouverte où on l'a laissée (#29478). Déjà
       conforme : #19398 (tous les calques collés sont sélectionnés). Série 401, essai `sliceSelectPointerAndDiffusePlace`.
 - [ ] Sous-menu Groupe d'onglets dans le menu du panneau Calques pendant un recadrage (#17661)

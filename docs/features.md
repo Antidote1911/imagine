@@ -278,6 +278,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - View › Show: layer and selection edges, target path, grid, guides and slices are set for each document. A new document takes the last grid and guides you chose, even after a restart
 - Each family of blend modes has its own glyph, in the lists and before the name of layers whose mode is not Normal
 - While a crop is pending (outside Classic Mode), the Layers panel shows a Crop Preview in place of the layers, and the tab carries that name
+- Holding Shift over the image with a marquee tool shows **Add to selection** in the options bar
 - With **Extras** off, **View › Show** marks hidden items with a dash. Pattern Preview Tile Bounds keeps its checkmark
   even during Pattern Preview.
 - View › Proof Setup and Proof Colors (`Ctrl+Y`): working CMYK or a custom profile, CMYK plates, Legacy Macintosh RGB (with that monitor's primaries in 8 bits), colour blindness (protanopia, deuteranopia), per window (PhotoCraft's rules)

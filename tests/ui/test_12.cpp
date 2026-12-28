@@ -11905,6 +11905,73 @@ private slots:
         diffuse([&](QDialog* box) { again = box->pos(); });
         QCOMPARE(again, left);
     }
+
+    // Série 402 : alerte des flèches sur un calque verrouillé (PhotoCraft #18130), Maj qui montre Ajouter (#18124), objet dynamique
+    // du haut (#18464), point suivant après une suppression (#12769), qualité JPEG au clavier (#12423)
+    void lockedNudgeShiftAddsAndTopSmartObject()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* c = w.newDocument(300, 200, true);
+        Session* s = c->session();
+        s->addLayer();
+        s->doc().activeLayer()->pixels.fillRect({0, 0, 40, 40}, {200, 0, 0, 255});
+        s->doc().activeLayer()->locks = img::LockPosition;
+        w.setTool(Tool::Move);
+        c->setFocus();
+        for (int k = 0; k < 2; ++k) QTest::keyClick(c, Qt::Key_Right);
+        const auto boxes = c->findChildren<QMessageBox*>(QStringLiteral("lockedNudge"));
+        QCOMPARE(boxes.size(), 1);
+        QCOMPARE(s->doc().activeLayer()->x, 0);
+        boxes[0]->accept();
+        QTRY_VERIFY(!c->findChild<QMessageBox*>(QStringLiteral("lockedNudge")));
+        s->doc().activeLayer()->locks = 0;
+
+        // Maj sur l'image
+        w.setTool(Tool::RectMarquee);
+        QTest::qWait(50);
+        const auto add = [&] {
+            for (auto* b : w.findChildren<QToolButton*>())
+                if (b->isVisible() && b->toolTip().startsWith(QStringLiteral("Ajouter à la sélection"))) return b->isChecked();
+            return false;
+        };
+        QTest::mouseMove(c, c->fromDoc({100, 100}).toPoint());
+        QTest::mouseMove(c, c->fromDoc({101, 101}).toPoint());
+        QVERIFY(!add());
+        QTest::keyPress(c, Qt::Key_Shift);
+        QVERIFY(add());
+        QCOMPARE(w.tools().selectionOp, img::Mask::Op::Replace);
+        QTest::keyRelease(c, Qt::Key_Shift);
+        QVERIFY(!add());
+
+        // Un tracé enregistré : le point suivant celui qu'on supprime
+        s->newPath(QStringLiteral("Tracé 1"));
+        s->pathAt(0)->subpaths = img::rectShape(40, 40, 160, 120).subpaths;
+        s->pathEdited(QStringLiteral("Tracé"));
+        w.setTool(Tool::DeleteAnchorPoint);
+        const auto corner = s->pathAt(0)->subpaths[0].knots[1].anchor, next = s->pathAt(0)->subpaths[0].knots[2].anchor;
+        QTest::mouseClick(c, Qt::LeftButton, {}, c->fromDoc({corner.x, corner.y}).toPoint());
+        QCOMPARE(s->pathAt(0)->subpaths[0].knots.size(), size_t(3));
+        QCOMPARE(c->pathSelection(), (std::set<std::pair<int, int>>{{0, 1}}));
+        QVERIFY(s->pathAt(0)->subpaths[0].knots[1].anchor == next);
+        s->setActivePath(-1);
+
+        // Deux objets dynamiques : celui du haut s'ouvre, même si l'autre est actif
+        w.setTool(Tool::Move);
+        w.command(QStringLiteral("layer.smartObjects.convertToSmartObject"))->trigger();
+        s->doc().activeLayer()->name = "Bas";
+        s->addLayer();
+        s->doc().activeLayer()->pixels.fillRect({0, 0, 20, 20}, {0, 0, 200, 255});
+        w.command(QStringLiteral("layer.smartObjects.convertToSmartObject"))->trigger();
+        s->doc().activeLayer()->name = "Haut";
+        const int top = s->doc().active();
+        s->setLayerSelection({top - 1, top}, top - 1);
+        w.command(QStringLiteral("layer.smartObjects.editContents"))->trigger();
+        QVERIFY(w.currentCanvas() != c);
+        QVERIFY2(w.currentSession()->title().startsWith(QStringLiteral("Calque 2")), qPrintable(w.currentSession()->title())); // nommé à la conversion
+    }
 };
 
 static const UiTestsIn<UiTest12> registered;

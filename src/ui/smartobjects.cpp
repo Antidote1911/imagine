@@ -282,6 +282,14 @@ void MainWindow::newSmartObjectViaCopy()
 void MainWindow::editSmartContents()
 {
     Session* s = idleSession();
+    if (!activeSmart(s)) return;
+    // Plusieurs objets sélectionnés : celui du haut, quel que soit le calque actif (PhotoCraft #18464)
+    if (const std::vector<int> chosen = s->doc().selectedLayers(); chosen.size() > 1) {
+        int top = -1;
+        for (const int i : chosen)
+            if (s->doc().layer(i).smart) top = std::max(top, i);
+        if (top != s->doc().active()) s->setLayerSelection(chosen, top);
+    }
     const img::Layer* l = activeSmart(s);
     if (!l) return;
     if (l->smart->raw) {

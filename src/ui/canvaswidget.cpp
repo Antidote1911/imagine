@@ -9765,7 +9765,15 @@ void CanvasWidget::nudgeLayer(int dx, int dy, bool duplicate)
 {
     if (const img::Layer* l = session_->doc().activeLayer();
         l && session_->moveLocked(session_->doc().active()) && !moveTakesPixels()) {
-        emit message(tr("Impossible de déplacer le calque : sa position est verrouillée."));
+        const QString why = tr("Impossible de déplacer le calque : sa position est verrouillée.");
+        // Un seul calque, sans sélection : une alerte, qu'un second appui ne double pas (PhotoCraft #18130)
+        if (session_->doc().selectedLayers().size() == 1 && !session_->doc().hasSelection()) {
+            if (findChild<QMessageBox*>(QStringLiteral("lockedNudge"))) return;
+            auto* box = new QMessageBox(QMessageBox::Warning, tr("Imagine"), why, QMessageBox::Ok, this);
+            box->setObjectName(QStringLiteral("lockedNudge"));
+            box->setAttribute(Qt::WA_DeleteOnClose);
+            box->open();
+        } else emit message(why);
         return;
     }
     img::Layer* layer = session_->doc().activeLayer();
@@ -10564,6 +10572,9 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
         syncObjectFinder();
     }
     if (e->key() == Qt::Key_Shift) holdShift(true);
+    if (e->key() == Qt::Key_Shift || e->key() == Qt::Key_Alt || e->key() == Qt::Key_Control)
+        showShiftAdds((e->key() == Qt::Key_Shift || (e->modifiers() & Qt::ShiftModifier)) && e->key() != Qt::Key_Alt && e->key() != Qt::Key_Control &&
+                      !(e->modifiers() & (Qt::AltModifier | Qt::ControlModifier)));
     if ((e->key() == Qt::Key_Shift || e->key() == Qt::Key_Alt) && marksSelection() && drag_ == Drag::None) { // Maj, Alt : plus de contour à déplacer
         mods_.setFlag(e->key() == Qt::Key_Shift ? Qt::ShiftModifier : Qt::AltModifier, true);
         updateCursorShape();
@@ -10955,6 +10966,7 @@ void CanvasWidget::keyReleaseEvent(QKeyEvent* e)
         syncObjectFinder();
     }
     if (e->key() == Qt::Key_Shift) holdShift(false);
+    if (e->key() == Qt::Key_Shift) showShiftAdds(false);
     if (drag_ == Drag::BrushResize && (e->key() == Qt::Key_Alt || (resizeCtrl_ && e->key() == Qt::Key_Control))) {
         gestureRelease();
         return;
@@ -11018,8 +11030,18 @@ void CanvasWidget::enterEvent(QEnterEvent* e)
     update();
 }
 
+// Maj seule, sur l'image, avec un outil Rectangle, Ellipse ou ligne de sélection : la barre montre Ajouter jusqu'à ce qu'on la
+// lâche, sans changer le mode choisi (PhotoCraft #18124)
+void CanvasWidget::showShiftAdds(bool on)
+{
+    const Tool t = tools_->tool;
+    on = on && hover_ && !isTransforming() && (t == Tool::RectMarquee || t == Tool::EllipseMarquee || t == Tool::SingleRowMarquee || t == Tool::SingleColumnMarquee);
+    if (std::exchange(shiftAdds_, on) != on) emit shiftAddsChanged(on);
+}
+
 void CanvasWidget::leaveEvent(QEvent*)
 {
+    showShiftAdds(false);
     hover_ = false;
     syncBrushPreview(false);
     syncObjectFinder();
@@ -12347,9 +12369,18 @@ void CanvasWidget::pathPress(QPointF pos, QPointF docPos, Qt::KeyboardModifiers 
             if (!p) return;
             dropLiveShape();
             if (lastMaskKnot(*p)) return;
+            const size_t parts = p->subpaths.size();
             img::deleteKnot(p->subpaths[static_cast<size_t>(g.sub)], static_cast<size_t>(g.knot));
             img::dropEmptySubpaths(*p);
             pathSel_.clear();
+            // Sur un tracé enregistré, le point suivant est choisi (PhotoCraft #12769)
+            const int edited = session_->editedPath();
+            if (tool == Tool::DeleteAnchorPoint && edited >= 0 && !session_->paths()[static_cast<size_t>(edited)].work && p->subpaths.size() == parts) {
+                const img::Subpath& left = p->subpaths[static_cast<size_t>(g.sub)];
+                const int count = static_cast<int>(left.knots.size());
+                if (g.knot < count) pathSel_ = {{g.sub, g.knot}};
+                else if (left.closed && count > 0) pathSel_ = {{g.sub, 0}};
+            }
             session_->pathEdited(tr("Supprimer le point d'ancrage"));
             drag_ = Drag::None;
             update();

@@ -595,6 +595,7 @@ public:
     bool compareLineAt(QPointF widgetPos) const;
 
 signals:
+    void shiftAddsChanged(bool on); // Maj tenue : le prochain rectangle de sélection s'ajoute
     void compareEndRequested(); // Échap ou Entrée
     void pictureChanged(); // showReady a donné une autre image sans que le document change
     void rolloverChanged(int layer); // calque dont la vue montre le contour au survol (−1 : aucun)
@@ -2031,6 +2032,8 @@ private:
     bool penLeftSel_ = false; // le point choisi est resté d'un tracé que la plume vient de finir
     img::Knot penFirst_;      // premier point, avant l'appui qui ferme le tracé
     int freeformAt_ = -1;    // état d'historique du dernier trait de Plume libre dans le tracé de travail
+    bool shiftAdds_ = false;
+    void showShiftAdds(bool on);
     int anchorsHidden_ = -1; // tracé dont Échap a caché les points
     int anchorsHiddenAt_ = -1; // l'état d'historique où ils le sont (tracé de travail) ; -1 : tous
     bool anchorsAway() const;

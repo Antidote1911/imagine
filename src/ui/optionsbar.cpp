@@ -6095,6 +6095,13 @@ void OptionsBar::setObjectPreviewKey(const QString& key)
     objectShowAll_->setToolTip(key.isEmpty() ? tr("Afficher tous les objets") : tr("Afficher tous les objets (maintenir %1 pour un aperçu)").arg(key));
 }
 
+void OptionsBar::showShiftAdds(bool on)
+{
+    shiftAdds_ = on;
+    const QScopedValueRollback quiet(syncing_, true); // le mode choisi reste
+    marquee_.ops[static_cast<int>(on ? img::Mask::Op::Add : tools_->selectionOp)]->setChecked(true);
+}
+
 void OptionsBar::refresh()
 {
     if (gradientMenu_ && gradientMenu_->atPointer && tools_->tool != Tool::Gradient) gradientMenu_->close();
@@ -6282,7 +6289,7 @@ void OptionsBar::refresh()
     for (const auto& [box, setting] : viewChecks_) box->setChecked(tools_->*setting);
     rotateAll_->setChecked(tools_->rotateAll);
     contentMoveMode_->setCurrentIndex(tools_->patch.extend ? 1 : 0);
-    for (SelectPage* page : {&marquee_, &lasso_, &magnetic_, &wand_, &patch_, &contentMove_, &object_}) page->ops[static_cast<int>(tools_->selectionOp)]->setChecked(true);
+    for (SelectPage* page : {&marquee_, &lasso_, &magnetic_, &wand_, &patch_, &contentMove_, &object_}) page->ops[static_cast<int>(shiftAdds_ && page == &marquee_ ? img::Mask::Op::Add : tools_->selectionOp)]->setChecked(true);
     objectFinder_->setChecked(tools_->object.finder);
     objectShowAll_->setChecked(tools_->object.showAll);
     objectRefreshMode_->button(tools_->object.manualRefresh ? 1 : 0)->setChecked(true);

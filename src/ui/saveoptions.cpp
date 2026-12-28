@@ -209,6 +209,8 @@ bool askJpeg(QWidget* parent, const img::Document& doc, int fallbackPercent, ima
     QObject::connect(slider, &QSlider::valueChanged, dlg.get(), showQuality);
     QObject::connect(preset, &QComboBox::activated, dlg.get(), [=](int k) { showQuality(presets[std::clamp(k, 0, 3)]); });
     showQuality(start.quality);
+    quality->setFocus(); // les flèches et la frappe la règlent aussitôt (PhotoCraft #12423)
+    quality->selectAll();
 
     auto* formats = new QGroupBox(tr("Options de format"));
     auto* formatColumn = new QVBoxLayout(formats);

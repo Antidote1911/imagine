@@ -51,6 +51,7 @@ public:
     void setRuler(const QStringList& values);
     bool rulerUsesScale() const;
     void refresh();
+    void showShiftAdds(bool on); // Maj tenue sur l'image : Ajouter paraît choisi
     // Touche de mode de fusion de l'outil actif, dans son propre menu : un pas (1 ou -1), ou 0 et ce mode
     void pickBlendMode(int step, img::BlendMode mode);
     void loadMixer(bool clean); // Charger ou Nettoyer la forme du Pinceau mélangeur
@@ -251,6 +252,7 @@ private:
     QButtonGroup *objectRefreshMode_ = nullptr, *objectOverlayShow_ = nullptr;
     QComboBox *objectMode_ = nullptr, *objectOverlayColor_ = nullptr;
     QSpinBox *objectOverlayOpacity_ = nullptr, *objectOverlayOutline_ = nullptr;
+    bool shiftAdds_ = false;
     struct SelectPage {
         QWidget* widget = nullptr;
         QToolButton* ops[4] = {};
