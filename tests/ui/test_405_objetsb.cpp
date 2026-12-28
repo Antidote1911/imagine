@@ -129,6 +129,51 @@ private slots:
         QVERIFY(w.openFile(b));
         QCOMPARE(w.currentCanvas(), second);
     }
+
+    // Deux clics : le mot ; trois : la ligne ; quatre : le paragraphe ; cinq : tout ; le sixième recommence (PhotoCraft #3493)
+    void multiClickSelectsText()
+    {
+        MainWindow w;
+        QVERIFY(shown(w));
+        CanvasWidget* c = w.newDocument(500, 400, true);
+        Session* s = c->session();
+        img::TextContent t;
+        t.text = "alpha beta gamma delta\nomega zeta\nfin";
+        t.size = 40;
+        t.m = {1, 0, 0, 1, 40, 40};
+        t.box = true;
+        t.boxW = 260;
+        t.boxH = 320;
+        s->newTextLayer(t);
+        s->commitText(QStringLiteral("Texte"));
+        w.setTool(Tool::Type);
+        QVERIFY(c->editTextLayer(s->doc().active()));
+        QTest::qWait(50);                                 // les panneaux du texte ouverts, l'image a sa place
+        const QPoint at = c->fromDoc({75, 65}).toPoint(); // dans « alpha »
+        quint64 when = 10'000;
+        const auto click = [&](QPoint where, bool doubled) {
+            when += 20;
+            QMouseEvent press(doubled ? QEvent::MouseButtonDblClick : QEvent::MouseButtonPress, where, c->mapToGlobal(where), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+            press.setTimestamp(when);
+            QApplication::sendEvent(c, &press);
+            QMouseEvent up(QEvent::MouseButtonRelease, where, c->mapToGlobal(where), Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+            up.setTimestamp(when + 5);
+            QApplication::sendEvent(c, &up);
+            const auto [a, b] = c->textSelection();
+            return QString::fromStdString(s->doc().activeLayer()->text->text).mid(std::min(a, b), std::abs(b - a));
+        };
+        QCOMPARE(click(at, false), QString());
+        QCOMPARE(click(at, true), QStringLiteral("alpha"));
+        const QString line = click(at, false);
+        QVERIFY2(line.startsWith(QStringLiteral("alpha")) && line.size() > 5 && line.size() < 22, qPrintable(line)); // la ligne coupée du cadre
+        QCOMPARE(click(at, true), QStringLiteral("alpha beta gamma delta"));
+        QCOMPARE(click(at, false), QStringLiteral("alpha beta gamma delta\nomega zeta\nfin"));
+        QCOMPARE(click(at, true), QString());
+        QCOMPARE(click(at, false), QStringLiteral("alpha"));
+        when += 5000; // une pause : un point d'insertion
+        QCOMPARE(click(at, false), QString());
+        c->cancelText();
+    }
 };
 
 static const UiTestsIn<UiTest405ObjetsB> registered;

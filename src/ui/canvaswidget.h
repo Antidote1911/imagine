@@ -1153,6 +1153,14 @@ private:
     void paintSpelling(QPainter& p, const TextLayoutInfo& layout) const;
     void selectTextWord(QPointF widgetPos);
     // Outils de forme : départ et fin du glisser (document), touches pendant le glisser
+    int textClick(QPointF widgetPos, bool doubled); // le rang de ce clic dans une suite de clics au même endroit, 1 à 5
+    void selectTextRun(QPointF widgetPos, int clicks);
+    struct TextClicks {
+        QElapsedTimer since;
+        quint64 stamp = 0;
+        QPointF at;
+        int count = 0;
+    } textClicks_;
     QPointF shapeStart_, shapeEnd_;
     Qt::KeyboardModifiers shapeMods_;
     std::optional<std::pair<img::Path, size_t>> drawnWork_; // tracé de travail laissé par un outil de forme, et le premier sous-tracé ajouté
@@ -1523,6 +1531,7 @@ private:
     QElapsedTimer hoverClock_;
     QPointF hoverAt_;
     quint64 eventStamp_ = 0;  // heure de l'évènement en cours, en millisecondes
+    quint64 clickStamp_ = 0;  // heure du dernier appui de la souris
     std::optional<qint64> stampOffset_; // de cette heure à celle du trait (strokeClock_), en millisecondes
     qint64 moveTime();
     bool darkBrushCursor_ = false;

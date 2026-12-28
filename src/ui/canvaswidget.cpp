@@ -10273,6 +10273,7 @@ void CanvasWidget::contextMenuEvent(QContextMenuEvent* e)
         e->accept();
         return;
     }
+    clickStamp_ = e->timestamp();
     if (e->reason() == QContextMenuEvent::Mouse && rightTaken_) { // l'appui a réglé la forme ou choisi une couleur
         e->accept();
         return;
@@ -10326,7 +10327,7 @@ bool CanvasWidget::doubleClick(QPointF pos, Qt::MouseButton button, Qt::Keyboard
         return true;
     }
     if (button == Qt::LeftButton && text_) {
-        selectTextWord(pos); // double-clic : le mot
+        selectTextRun(pos, textClick(pos, true));
         return true;
     }
     if (button == Qt::LeftButton && tools_->tool == Tool::Frame && !isTransforming() && frameDoubleClick(pos)) return true;
@@ -10334,6 +10335,7 @@ bool CanvasWidget::doubleClick(QPointF pos, Qt::MouseButton button, Qt::Keyboard
     if (button == Qt::LeftButton && tools_->tool == Tool::Gradient && mods == Qt::NoModifier && liveDoubleClick(pos)) return true;
     // Outil Déplacement : un double-clic sur un texte le reprend en saisie, comme dans Photoshop
     if (button == Qt::LeftButton && tools_->tool == Tool::Move && !isTransforming()) {
+    clickStamp_ = e->timestamp();
         const QPointF d = toDoc(pos);
         if (const int i = textLayerAt(d); i >= 0) {
             drag_ = Drag::None;

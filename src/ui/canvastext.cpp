@@ -25,6 +25,7 @@
 #include <QMimeData>
 #include <QPainter>
 #include <QPromise>
+#include <QStyleHints>
 #include <QThreadPool>
 #include <QTextBoundaryFinder>
 #include <QTextLayout>
@@ -434,6 +435,10 @@ bool CanvasWidget::textPress(QPointF pos, Qt::KeyboardModifiers mods)
         if (own < 0 && inWarpedText(pos)) own = 1; // sur une lettre déformée, même loin de sa place droite
         const int other = text_->layer >= 0 ? textLayerAt(d) : -1;
         if (own >= 0 && (other < 0 || other == text_->layer)) {
+            if (const int clicks = mods & Qt::ShiftModifier ? 1 : textClick(pos, false); clicks > 1) {
+                selectTextRun(pos, clicks);
+                return true;
+            }
             textCaretTo(textIndexAt(pos), mods & Qt::ShiftModifier);
             drag_ = Drag::TextSelect;
             return true;
@@ -721,6 +726,42 @@ void CanvasWidget::selectTextWord(QPointF widgetPos)
     text_->anchor = static_cast<int>(std::max<qsizetype>(word.position(), 0));
     const qsizetype end = word.toNextBoundary();
     textCaretTo(end < 0 ? static_cast<int>(text_->s.size()) : static_cast<int>(end), true);
+}
+
+// Une suite de clics rapides au même endroit ; après cinq, elle recommence par un point d'insertion (PhotoCraft #3493)
+int CanvasWidget::textClick(QPointF pos, bool doubled)
+{
+    const int wait = QApplication::doubleClickInterval();
+    const bool follows = textClicks_.count > 0 && QLineF(pos, textClicks_.at).length() <= QGuiApplication::styleHints()->mouseDoubleClickDistance() &&
+                         textClicks_.since.isValid() && textClicks_.since.elapsed() <= wait &&
+                         (!clickStamp_ || !textClicks_.stamp || clickStamp_ - textClicks_.stamp <= quint64(wait));
+    const int count = follows ? textClicks_.count % 5 + 1 : doubled ? 2 : 1;
+    textClicks_.at = pos;
+    textClicks_.stamp = clickStamp_;
+    textClicks_.since.start();
+    textClicks_.count = count;
+    return count;
+}
+
+// Deux clics choisissent le mot, trois la ligne affichée (la colonne d'un texte vertical), quatre le paragraphe sans son retour,
+// cinq tout le texte
+void CanvasWidget::selectTextRun(QPointF pos, int clicks)
+{
+    if (!text_ || !textLayout_) return;
+    if (clicks == 2) return selectTextWord(pos);
+    const int at = textIndexAt(pos), size = static_cast<int>(text_->s.size());
+    int from = at, to = at;
+    if (clicks == 5) from = 0, to = size;
+    else if (clicks >= 3) {
+        from = at > 0 ? static_cast<int>(text_->s.lastIndexOf(QLatin1Char('\n'), at - 1)) + 1 : 0;
+        to = static_cast<int>(text_->s.indexOf(QLatin1Char('\n'), at));
+        if (to < 0) to = size;
+        if (clicks == 3) // au point de coupure de deux lignes, la seconde
+            for (const TextLayoutInfo::Line& l : textLayout_->lines)
+                if (l.start >= from && l.end <= to + 1 && l.start <= at && at <= l.end) from = l.start, to = std::min(l.end, to);
+    }
+    textCaretTo(from, false);
+    if (to > from) textCaretTo(to, true);
 }
 
 void CanvasWidget::insertText(const QString& s, bool typed, const std::function<img::CharPatch(const img::CharStyle&)>& change)
