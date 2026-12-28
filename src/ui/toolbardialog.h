@@ -8,9 +8,11 @@
 #include <QDialog>
 #include <QHash>
 
+#include <array>
 #include <map>
 
 class QCheckBox;
+class QToolButton;
 class QTreeWidget;
 
 class ToolbarDialog : public QDialog {
@@ -29,9 +31,17 @@ public:
     QTreeWidget* toolsList() const { return bar_; }
     QTreeWidget* extrasList() const { return extras_; }
 
+signals:
+    // Un bouton de la rangée « Afficher », ou Restaurer : la barre suit tout de suite. Un préréglage chargé attend Terminé
+    void shownChanged(ToolbarLayout::Shown shown);
+
 private:
     void normalize(); // après un dépôt : un groupe par élément de premier niveau, pas plus de deux niveaux
     std::map<Tool, char> letters_;
     QTreeWidget *bar_ = nullptr, *extras_ = nullptr;
+    void setShown(ToolbarLayout::Shown shown);
+    ToolbarLayout::Shown shown() const;
     QCheckBox* keysOff_ = nullptr;
+    bool ownKeysOff_ = false; // sa valeur à elle, quand le bouton « … » masqué la tient cochée
+    std::array<QToolButton*, 4> show_{};
 };

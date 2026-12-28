@@ -18,6 +18,7 @@
 #include <QSettings>
 #include <QSignalBlocker>
 #include <QTimer>
+#include <QToolButton>
 #include <QTreeWidget>
 #include <QVBoxLayout>
 
@@ -84,6 +85,29 @@ ToolbarDialog::ToolbarDialog(const ToolbarLayout& layout, QWidget* parent) : QDi
     keysOff_->setObjectName(QStringLiteral("toolbarExtrasKeysOff"));
     keysOff_->setToolTip(tr("Les outils supplémentaires ne répondent plus à leur touche"));
     main->addWidget(keysOff_);
+    connect(keysOff_, &QCheckBox::clicked, this, [this](bool on) { ownKeysOff_ = on; });
+    auto* show = new QHBoxLayout;
+    show->addWidget(new QLabel(tr("Afficher :")));
+    const std::pair<const char*, QString> toggles[] = {{"ellipsis", tr("Afficher les outils supplémentaires dans le dernier emplacement de la barre d'outils")},
+                                                       {"fg-bg-colors", tr("Afficher les couleurs de premier plan et d'arrière-plan")},
+                                                       {"circle-dot", tr("Afficher le mode Masque")},
+                                                       {"app-window", tr("Afficher le mode d'affichage")}};
+    for (size_t k = 0; k < show_.size(); ++k) {
+        auto* b = show_[k] = new QToolButton;
+        b->setObjectName(QStringLiteral("toolbarShow%1").arg(k));
+        b->setIcon(icons::get(QLatin1String(toggles[k].first)));
+        b->setToolTip(toggles[k].second);
+        b->setAccessibleName(toggles[k].second);
+        b->setCheckable(true);
+        b->setChecked(true);
+        connect(b, &QToolButton::clicked, this, [this] {
+            setShown(shown());
+            emit shownChanged(shown());
+        });
+        show->addWidget(b);
+    }
+    show->addStretch();
+    main->addLayout(show);
     auto* left = new QVBoxLayout;
     left->addWidget(new QLabel(tr("Barre d'outils")));
     bar_ = new ToolTree([this] { normalize(); });
@@ -143,10 +167,14 @@ ToolbarDialog::ToolbarDialog(const ToolbarLayout& layout, QWidget* parent) : QDi
     row->addLayout(buttons);
     connect(done, &QPushButton::clicked, this, &QDialog::accept);
     connect(cancel, &QPushButton::clicked, this, &QDialog::reject);
-    connect(restore, &QPushButton::clicked, this, [this] { setToolbarLayout(ToolbarLayout::defaults()); });
+    connect(restore, &QPushButton::clicked, this, [this] {
+        setToolbarLayout(ToolbarLayout::defaults());
+        emit shownChanged(shown());
+    });
     connect(clear, &QPushButton::clicked, this, [this] {
         // Effacer les outils : tous dans les outils supplémentaires
         ToolbarLayout l = toolbarLayout();
+        l.extrasKeysOff = ownKeysOff_;
         for (const auto& g : l.groups) l.extras.insert(l.extras.end(), g.begin(), g.end());
         l.groups.clear();
         setToolbarLayout(l);
@@ -167,7 +195,22 @@ void ToolbarDialog::setToolbarLayout(const ToolbarLayout& layout)
         top->setExpanded(true);
     }
     for (Tool t : layout.extras) extras_->addTopLevelItem(toolItem(t, letters_.at(t)));
-    keysOff_->setChecked(layout.extrasKeysOff);
+    ownKeysOff_ = layout.extrasKeysOff;
+    setShown(layout.shown);
+}
+
+ToolbarLayout::Shown ToolbarDialog::shown() const
+{
+    return {show_[0]->isChecked(), show_[1]->isChecked(), show_[2]->isChecked(), show_[3]->isChecked()};
+}
+
+// Sans le bouton « … », les outils supplémentaires ne répondent plus à leur touche : la case est cochée et grisée
+void ToolbarDialog::setShown(ToolbarLayout::Shown shown)
+{
+    const bool on[] = {shown.more, shown.colors, shown.quickMask, shown.screenMode};
+    for (size_t k = 0; k < show_.size(); ++k) show_[k]->setChecked(on[k]);
+    keysOff_->setEnabled(shown.more);
+    keysOff_->setChecked(ownKeysOff_ || !shown.more);
 }
 
 ToolbarLayout ToolbarDialog::toolbarLayout() const
@@ -180,10 +223,16 @@ ToolbarLayout ToolbarDialog::toolbarLayout() const
     }
     for (int i = 0; i < extras_->topLevelItemCount(); ++i) collect(extras_->topLevelItem(i), l.extras);
     l.extrasKeysOff = keysOff_->isChecked();
+    l.shown = shown();
     return l;
 }
 
-void ToolbarDialog::normalize() { setToolbarLayout(toolbarLayout()); }
+void ToolbarDialog::normalize()
+{
+    ToolbarLayout l = toolbarLayout();
+    l.extrasKeysOff = ownKeysOff_;
+    setToolbarLayout(l);
+}
 
 QString ToolbarDialog::setLetter(Tool tool, const QString& text)
 {
@@ -217,6 +266,10 @@ bool ToolbarDialog::savePreset(const QString& file) const
     }
     for (Tool t : l.extras) p.extras.push_back({tool(t)});
     p.extrasKeysOff = l.extrasKeysOff;
+    p.showMore = l.shown.more;
+    p.showColors = l.shown.colors;
+    p.showQuickMask = l.shown.quickMask;
+    p.showScreenMode = l.shown.screenMode;
     const std::vector<uint8_t> bytes = img::encodeToolbarPreset(p);
     QSaveFile f(file);
     return f.open(QIODevice::WriteOnly) && f.write(reinterpret_cast<const char*>(bytes.data()), static_cast<qint64>(bytes.size())) == static_cast<qint64>(bytes.size()) && f.commit();
@@ -233,6 +286,7 @@ bool ToolbarDialog::loadPreset(const QString& file)
     // la lettre de l'outil. Les outils que le fichier ne nomme pas vont dans les outils supplémentaires (PhotoCraft)
     ToolbarLayout l;
     l.extrasKeysOff = p.extrasKeysOff;
+    l.shown = {p.showMore, p.showColors, p.showQuickMask, p.showScreenMode};
     std::map<Tool, bool> seen;
     const auto take = [&](const img::ToolbarPreset::Tool& entry, std::vector<Tool>& out) {
         const auto t = toolOfFileKey(std::string(entry.key.data(), 4));

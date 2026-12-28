@@ -1089,7 +1089,7 @@ public:
     void setVectorMaskLinked(bool on, int layer = -1);
     // Calque › Pixellisation › Forme, Fond, Masque vectoriel
     enum class RasterizePart { Shape, Fill, VectorMask, Text, SmartObject };
-    bool rasterizePart(RasterizePart part, bool commitNow = true);
+    bool rasterizePart(RasterizePart part, bool commitNow = true, const QString& name = {}); // name : celui de l'étape
     void setActivePath(int index);
     // Le tracé de travail non choisi se montre et se modifie quand même par les outils de tracé (PhotoCraft work_path_shown),
     // sauf caché par forgetPath() : jusqu'à ce qu'il soit choisi ou modifié. −1 si aucun, caché ou déjà choisi.
@@ -1100,6 +1100,9 @@ public:
     // Celui que visent la Sélection de tracé, Suppr et Ctrl+T : la forme du calque actif passe devant le tracé de travail non
     // choisi (PhotoCraft target_path)
     int toolPath() const;
+    // Le tracé de travail ou enregistré choisi dans le panneau Tracés, que la Transformation manuelle prend avec tout outil ; −1
+    // avec une sélection, un masque ou une couche visés (PhotoCraft panel_path, #29673)
+    int panelPath() const;
     // Le tracé que les outils modifient : celui choisi, ou le tracé de travail quand editPath() le leur a donné. Modifier le
     // tracé de travail ne le choisit pas (PhotoCraft : direct_selection.target, à part de selected_path)
     int editedPath() const;

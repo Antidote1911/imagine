@@ -680,8 +680,9 @@ private:
     bool settleTransforms(CanvasWidget* except = nullptr); // valide les transformations en cours
     void transformStateChanged();
     void fillWith(bool background);
-    bool canPaint(Session* s, bool edits = false); // edits : Couper, Effacer, Remplir et Contour, que seul l'œil du calque retient
-    bool askRasterize(const QString& question);
+    // tool : un appui d'outil, qui propose aussi de pixelliser une forme ou un remplissage
+    bool canPaint(Session* s, bool edits = false, bool tool = false); // edits : Couper, Effacer, Remplir et Contour, que seul l'œil du calque retient
+    bool askRasterize(const QString& question, bool help = true); // help : le bouton En savoir plus
     QString strokePathRefusal(const Session* s) const;
     bool canTransform(Session* s, bool again = false, int mode = 0); // sinon, dit pourquoi ; again : Transformer à nouveau
     // Fichiers récents (Fichier › Ouvrir les fichiers récents)

@@ -5728,11 +5728,19 @@ int Session::targetPath() const
     return work < 0 && hasLayerPath() ? kLayerPath : work;
 }
 
-bool Session::turnsWorkPath() const
+int Session::panelPath() const
 {
     const int i = chosenPath();
-    return i >= 0 && doc_.paths[static_cast<size_t>(i)].work && doc_.paths[static_cast<size_t>(i)].path.controlBounds() && !floating_ && !doc_.hasSelection() &&
-           !grayTarget() && !editingVectorMask() && (img::panelColors(doc_) < 2 || allColorsTargeted());
+    return i >= 0 && size_t(i) < doc_.paths.size() && doc_.paths[size_t(i)].path.controlBounds() && !floating_ && !doc_.hasSelection() && !grayTarget() &&
+                   !editingVectorMask() && (img::panelColors(doc_) < 2 || allColorsTargeted())
+               ? i
+               : -1;
+}
+
+bool Session::turnsWorkPath() const
+{
+    const int i = panelPath();
+    return i >= 0 && doc_.paths[size_t(i)].work;
 }
 
 int Session::toolPath() const
@@ -10761,7 +10769,7 @@ bool Session::rasterizeTexts(const std::vector<int>& layers)
     return true;
 }
 
-bool Session::rasterizePart(RasterizePart part, bool commitNow)
+bool Session::rasterizePart(RasterizePart part, bool commitNow, const QString& name)
 {
     img::Layer* l = doc_.activeLayer();
     if (!l) return false;
@@ -10830,7 +10838,7 @@ bool Session::rasterizePart(RasterizePart part, bool commitNow)
     emit layersChanged();
     emit pathsChanged();
     emit pixelsChanged(docRect());
-    if (commitNow) commit(label);
+    if (commitNow) commit(name.isEmpty() ? label : name);
     return true;
 }
 

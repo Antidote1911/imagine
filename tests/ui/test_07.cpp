@@ -5413,6 +5413,7 @@ private slots:
         w.tools().shape.mode = ToolState::ShapeMode::Shape;
         // Transformation manuelle d'un calque de forme : son tracé se transforme (×2 depuis le coin haut gauche)
         s->setActiveLayer(layers - 1);
+        s->setActivePath(-1); // choisi, le tracé de travail passerait devant (PhotoCraft #29673)
         {
             const auto b0 = d.activeLayer()->vmask->path.controlBounds();
             QVERIFY(w.command(QStringLiteral("edit.freeTransform"))->isEnabled());
@@ -7911,6 +7912,103 @@ private slots:
             w.tools().createNewLayerWhenBrushing = false;
             s->doc().activeLayer()->visible = false;
             QVERIFY(!forbidden(Tool::Pencil));
+        }
+    }
+
+    // Un outil qui peint, pressé sur un texte, une forme, un remplissage ou un objet dynamique : la question de la pixellisation,
+    // une étape « Pixelliser le calque », et rien de peint par cet appui (PhotoCraft #12888, #17562, #27756)
+    void paintToolsAskToRasterize()
+    {
+        enum Kind { Text, Shape, Fill, Smart };
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        w.tools().createNewLayerWhenBrushing = false;
+        w.tools().gradient.classic = true;
+        const auto make = [&](Kind kind) {
+            CanvasWidget* canvas = w.newDocument(200, 150, true);
+            Session* s = canvas->session();
+            s->addLayer();
+            img::Layer& l = *s->doc().activeLayer();
+            l.pixels.fillRect({0, 0, 200, 150}, {90, 120, 150, 255});
+            if (kind == Text) {
+                img::TextContent text;
+                text.text = "Titre";
+                l.text = std::make_shared<const img::TextContent>(text);
+            } else if (kind == Smart) {
+                img::convertToSmartObject(s->doc());
+            } else {
+                l.fill = std::make_shared<const img::FillContent>();
+                if (kind == Shape) {
+                    l.shape = true;
+                    l.vmask = img::VectorMask{};
+                    l.vmask->path = img::rectShape(20, 20, 150, 100);
+                }
+            }
+            s->commit(QStringLiteral("Préparation"));
+            return canvas;
+        };
+        QString asked;
+        int buttons = 0;
+        const auto press = [&](CanvasWidget* canvas, bool ok) {
+            asked.clear();
+            buttons = 0;
+            QTimer::singleShot(0, &w, [&] {
+                if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+                    asked = box->text();
+                    buttons = int(box->buttons().size());
+                    QAbstractButton* yes = box->button(QMessageBox::Ok);
+                    if (ok && yes) yes->click();
+                    else box->reject();
+                }
+            });
+            QTest::mouseClick(canvas, Qt::LeftButton, {}, canvas->fromDoc({60., 60.}).toPoint());
+            QCoreApplication::processEvents();
+        };
+        for (const Kind kind : {Text, Shape, Fill, Smart})
+            for (const Tool t : {Tool::Brush, Tool::Eraser, Tool::PatternStamp, Tool::Blur, Tool::PaintBucket}) {
+                CanvasWidget* canvas = make(kind);
+                QTRY_VERIFY(canvas->width() > 100);
+                Session* s = canvas->session();
+                w.setTool(t);
+                const int before = s->history().index();
+                press(canvas, false);
+                QVERIFY2(asked.contains(QStringLiteral("doit être pixellisé")), qPrintable(QStringLiteral("%1/%2 : %3").arg(kind).arg(int(t)).arg(asked)));
+                QCOMPARE(buttons, kind == Text || kind == Smart ? 3 : 2);
+                QCOMPARE(s->history().index(), before);
+                press(canvas, true);
+                QCOMPARE(s->history().index(), before + 1);
+                QCOMPARE(QString::fromStdString(s->history().label(before + 1)), QStringLiteral("Pixelliser le calque"));
+                const img::Layer& l = *s->doc().activeLayer();
+                QVERIFY(l.hasPixels() && !l.text && !l.smart && !l.shape && !l.fill);
+            }
+        // Un verrou se dit avant la question, et le masque se peint sans elle
+        {
+            CanvasWidget* canvas = make(Shape);
+            QTRY_VERIFY(canvas->width() > 100);
+            Session* s = canvas->session();
+            w.setTool(Tool::Brush);
+            s->setLayerLocks(s->doc().active(), img::LockPixels);
+            press(canvas, false);
+            QVERIFY(!asked.contains(QStringLiteral("doit être pixellisé")));
+            QVERIFY(s->doc().activeLayer()->shape);
+        }
+        // Le Dégradé classique dit pourquoi il ne peut rien sur un texte ou un objet dynamique ; Retirer ignore un texte
+        for (const Kind kind : {Text, Smart}) {
+            CanvasWidget* canvas = make(kind);
+            QTRY_VERIFY(canvas->width() > 100);
+            const int before = canvas->session()->history().index();
+            w.setTool(Tool::Gradient);
+            QSignalSpy refused(canvas, &CanvasWidget::refused);
+            press(canvas, false);
+            QCOMPARE(refused.count(), 1);
+            if (kind == Text) {
+                w.setTool(Tool::Remove);
+                press(canvas, false);
+                QVERIFY(asked.isEmpty());
+            }
+            QCOMPARE(canvas->session()->history().index(), before);
         }
     }
 

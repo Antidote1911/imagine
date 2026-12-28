@@ -144,20 +144,20 @@ QString MainWindow::strokePathRefusal(const Session* s) const
 
 // La question des outils de peinture sur un texte ou un objet dynamique. En savoir plus ouvre la documentation et laisse le
 // document tel quel (PhotoCraft #28508)
-bool MainWindow::askRasterize(const QString& question)
+bool MainWindow::askRasterize(const QString& question, bool help)
 {
     QMessageBox box(QMessageBox::Question, tr("Imagine"), question, QMessageBox::Ok | QMessageBox::Cancel, this);
     box.setObjectName(QStringLiteral("rasterizeBox"));
     box.setDefaultButton(QMessageBox::Ok);
-    const QAbstractButton* more = box.addButton(tr("En savoir plus"), QMessageBox::HelpRole);
+    const QAbstractButton* more = help ? box.addButton(tr("En savoir plus"), QMessageBox::HelpRole) : nullptr;
     box.exec();
-    if (box.clickedButton() == more)
+    if (more && box.clickedButton() == more)
         QDesktopServices::openUrl(QUrl(QStringLiteral("https://github.com/Antidote1911/imagine/blob/HEAD/docs/") +
                                        (i18n::english() ? QStringLiteral("features.md") : QStringLiteral("features.fr.md"))));
     return box.clickedButton() == box.button(QMessageBox::Ok);
 }
 
-bool MainWindow::canPaint(Session* s, bool edits)
+bool MainWindow::canPaint(Session* s, bool edits, bool tool)
 {
     if (s->alphaTarget() >= 0) return true; // une couche alpha ou le mode Masque : le calque actif n'est pas touché (PhotoCraft edits_channel)
     if (edits && s->hiddenForEdits()) { // dit avant de proposer de pixelliser
@@ -168,7 +168,7 @@ bool MainWindow::canPaint(Session* s, bool edits)
     if (layer && layer->text && !s->editingMask()) {
         // Comme dans Photoshop : le texte doit devenir des pixels avant d'être peint
         if (!askRasterize(tr("Ce calque de texte doit être pixellisé avant de poursuivre. Son texte ne sera plus modifiable. Pixelliser le texte ?"))) return false;
-        s->rasterizePart(Session::RasterizePart::Text);
+        s->rasterizePart(Session::RasterizePart::Text, true, tool ? tr("Pixelliser le calque") : QString()); // (PhotoCraft #12888)
         layer = s->doc().activeLayer();
     }
     if (layer && layer->smart && !s->editingMask()) {
@@ -177,6 +177,14 @@ bool MainWindow::canPaint(Session* s, bool edits)
                              "Pixelliser l'objet dynamique ?")))
             return false;
         s->rasterizePart(Session::RasterizePart::SmartObject);
+        layer = s->doc().activeLayer();
+    }
+    if (tool && layer && layer->fill && !layer->group && !layer->adjustment && !layer->filterLayer && !s->editingMask()) { // (PhotoCraft #17562, #27756)
+        const QString question =
+            layer->shape ? tr("Ce calque de forme doit être pixellisé avant de poursuivre. Il ne sera plus modifiable en tant que forme. Pixelliser la forme ?")
+                         : tr("Le fond de ce calque doit être pixellisé avant de poursuivre. Il ne sera plus modifiable en tant que fond. Pixelliser le fond ?");
+        if (!askRasterize(question, false)) return false;
+        s->rasterizePart(layer->shape ? Session::RasterizePart::Shape : Session::RasterizePart::Fill, true, tr("Pixelliser le calque"));
         layer = s->doc().activeLayer();
     }
     if (layer && (layer->group || layer->adjustment || layer->filterLayer || layer->fill) && !s->editingMask()) {

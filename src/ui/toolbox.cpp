@@ -24,7 +24,9 @@
 
 ToolbarLayout ToolbarLayout::defaults()
 {
-    return {toolGroups(), {}};
+    ToolbarLayout l;
+    l.groups = toolGroups();
+    return l;
 }
 
 ToolbarLayout ToolbarLayout::load()
@@ -49,6 +51,9 @@ ToolbarLayout ToolbarLayout::load()
         if (auto tools = take(g); !tools.empty()) l.groups.push_back(std::move(tools));
     l.extras = take(s.value(QStringLiteral("toolbar/extras")).toString());
     l.extrasKeysOff = s.value(QStringLiteral("toolbar/extrasKeysOff")).toBool();
+    const QStringList hidden = s.value(QStringLiteral("toolbar/hidden")).toStringList();
+    l.shown = {!hidden.contains(QLatin1String("more")), !hidden.contains(QLatin1String("colors")), !hidden.contains(QLatin1String("quickMask")),
+               !hidden.contains(QLatin1String("screenMode"))};
     // Un outil que la disposition enregistrée ne connaît pas (nouvelle version) rejoint son groupe d'origine
     for (const auto& group : toolGroups())
         for (Tool t : group)
@@ -72,6 +77,7 @@ void ToolbarLayout::save() const
         s.remove(QStringLiteral("toolbar/groups")); // les lettres des outils restent
         s.remove(QStringLiteral("toolbar/extras"));
         s.remove(QStringLiteral("toolbar/extrasKeysOff"));
+        s.remove(QStringLiteral("toolbar/hidden"));
         return;
     }
     const auto text = [](const std::vector<Tool>& tools) {
@@ -85,6 +91,13 @@ void ToolbarLayout::save() const
     s.setValue(QStringLiteral("toolbar/extras"), text(extras));
     if (extrasKeysOff) s.setValue(QStringLiteral("toolbar/extrasKeysOff"), true);
     else s.remove(QStringLiteral("toolbar/extrasKeysOff"));
+    QStringList hidden;
+    if (!shown.more) hidden << QStringLiteral("more");
+    if (!shown.colors) hidden << QStringLiteral("colors");
+    if (!shown.quickMask) hidden << QStringLiteral("quickMask");
+    if (!shown.screenMode) hidden << QStringLiteral("screenMode");
+    if (hidden.isEmpty()) s.remove(QStringLiteral("toolbar/hidden"));
+    else s.setValue(QStringLiteral("toolbar/hidden"), hidden);
 }
 
 // ---------------------------------------------------------------- barre
@@ -224,6 +237,13 @@ void ToolBox::setToolbarLayout(const ToolbarLayout& layout)
     rebuild();
 }
 
+void ToolBox::setShown(ToolbarLayout::Shown shown)
+{
+    layout_.shown = shown;
+    flyout_->close();
+    arrange();
+}
+
 void ToolBox::setGroupsOnHover(bool on)
 {
     groupsOnHover_ = on;
@@ -350,16 +370,27 @@ void ToolBox::arrange()
             if (place) g.divider->setVisible(dividers);
             if (dividers) divider(g.divider);
         }
-        cell(extras_);
-        divider(footerDivider_);
-        if (place) well_->move((width - well.width()) / 2, y);
-        y += well.height() + 1;
+        const ToolbarLayout::Shown& shown = layout_.shown;
+        if (place) {
+            extras_->setVisible(shown.more);
+            footerDivider_->setVisible(shown.colors || shown.quickMask || shown.screenMode);
+            well_->setVisible(shown.colors);
+            quickMask_->setVisible(shown.quickMask);
+            screenMode_->setVisible(shown.screenMode);
+        }
+        if (shown.more) cell(extras_);
+        if (shown.colors || shown.quickMask || shown.screenMode) divider(footerDivider_);
+        if (shown.colors) {
+            if (place) well_->move((width - well.width()) / 2, y);
+            y += well.height() + 1;
+        }
         if (columns == 1) {
-            center(quickMask_);
-            center(screenMode_);
+            if (shown.quickMask) center(quickMask_);
+            if (shown.screenMode) center(screenMode_);
         } else {
             // Le mode Masque a sa rangée, le mode d'affichage la suivante, au début des colonnes d'outils (PhotoCraft #32153)
             for (QToolButton* button : {quickMask_, screenMode_}) {
+                if (button == quickMask_ ? !shown.quickMask : !shown.screenMode) continue;
                 if (place) button->move(left, y);
                 y += button->height() + 1;
             }
@@ -493,7 +524,7 @@ void ToolBox::selectByKey(char key, bool cycle)
             if (of(t) < usable.begin() + static_cast<std::ptrdiff_t>(count)) return t;
         return {};
     };
-    if (layout_.extrasKeysOff) {
+    if (layout_.extrasKeysOff || !layout_.shown.more) {
         const auto shown = usable.begin() + static_cast<std::ptrdiff_t>(visible);
         const auto now = of(tools_->tool), remembered = [&] { const auto t = newest(usable.size()); return t ? of(*t) : usable.end(); }();
         // D'un outil d'une autre lettre : rien quand le dernier employé est masqué

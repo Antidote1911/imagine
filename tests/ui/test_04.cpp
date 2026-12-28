@@ -7662,6 +7662,64 @@ private slots:
         QVERIFY(box->isChecked());
     }
 
+    // « Afficher : » dans Personnaliser la barre d'outils : la barre suit tout de suite, Annuler la rend, Terminé enregistre ; un
+    // préréglage chargé attend Terminé (PhotoCraft #28257)
+    void toolbarShowRow()
+    {
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        const auto restore = qScopeGuard([&] { w.setToolbarLayout(ToolbarLayout::defaults()); });
+        ToolBox* bar = w.toolBox();
+        const std::vector<QWidget*> items{bar->extrasButton(), bar->colorWell(), bar->quickMaskButton(), bar->findChild<QToolButton*>(QStringLiteral("screenMode"))};
+        const auto drawn = [&] {
+            QString s;
+            for (const QWidget* i : items) s += QLatin1Char(i->isHidden() ? '0' : '1');
+            return s;
+        };
+        QCOMPARE(drawn(), QStringLiteral("1111"));
+        QTemporaryDir dir;
+        const QString preset = dir.filePath(QStringLiteral("barre.tbr"));
+        const auto open = [&](const std::function<void(ToolbarDialog&)>& run) {
+            bool done = false;
+            QTimer::singleShot(0, &w, [&] {
+                auto* d = qobject_cast<ToolbarDialog*>(QApplication::activeModalWidget());
+                if (!d) return;
+                run(*d);
+                done = true;
+            });
+            w.command(QStringLiteral("edit.toolbar"))->trigger();
+            return done;
+        };
+        const auto toggle = [](ToolbarDialog& d, int k) { d.findChild<QToolButton*>(QStringLiteral("toolbarShow%1").arg(k))->click(); };
+        QVERIFY(open([&](ToolbarDialog& d) {
+            auto* keys = d.findChild<QCheckBox*>(QStringLiteral("toolbarExtrasKeysOff"));
+            toggle(d, 2);
+            QCOMPARE(drawn(), QStringLiteral("1101"));
+            toggle(d, 0);
+            QCOMPARE(drawn(), QStringLiteral("0101"));
+            QVERIFY(keys->isChecked() && !keys->isEnabled()); // sans « … », les outils supplémentaires n'ont plus de touche
+            QVERIFY(d.savePreset(preset));
+            toggle(d, 0);
+            QVERIFY(!keys->isChecked() && keys->isEnabled());
+            d.findChild<QPushButton*>(QStringLiteral("toolbarRestore"))->click();
+            QCOMPARE(drawn(), QStringLiteral("1111"));
+            toggle(d, 1);
+            QCOMPARE(drawn(), QStringLiteral("1011"));
+            QVERIFY(!QSettings().contains(QStringLiteral("toolbar/hidden")));
+            d.reject();
+        }));
+        QCOMPARE(drawn(), QStringLiteral("1111"));
+        QCOMPARE(bar->toolbarLayout(), ToolbarLayout::defaults());
+        QVERIFY(open([&](ToolbarDialog& d) {
+            QVERIFY(d.loadPreset(preset));
+            QCOMPARE(drawn(), QStringLiteral("1111"));
+            d.accept();
+        }));
+        QCOMPARE(drawn(), QStringLiteral("0101"));
+        QCOMPARE(ToolbarLayout::load(), bar->toolbarLayout());
+    }
+
     // Pastilles de la barre d'outils en gris (PhotoCraft #18311, #17567, #17490)
     void grayToolSwatches()
     {

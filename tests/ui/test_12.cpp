@@ -9833,6 +9833,47 @@ private slots:
         QCOMPARE(path().subpaths.size(), size_t(4));
     }
 
+    // Maj garde un segment tiré sur l'axe ou la diagonale, qu'elle soit enfoncée à l'appui ou en route (PhotoCraft #33465)
+    void shiftDragsSegmentOnAxis()
+    {
+        MainWindow w;
+        w.resize(1200, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(400, 300, true);
+        QTRY_VERIFY(canvas->width() > 100);
+        Session* s = canvas->session();
+        for (const Tool tool : {Tool::DeleteAnchorPoint, Tool::DirectSelection})
+            for (const auto& [press, to, moved] : {std::tuple{Qt::KeyboardModifiers(Qt::ShiftModifier), QPointF(230, 207), QPointF(30, 0)},
+                                                  std::tuple{Qt::KeyboardModifiers(Qt::NoModifier), QPointF(205, 240), QPointF(0, 40)},
+                                                  std::tuple{Qt::KeyboardModifiers(Qt::NoModifier), QPointF(230, 225), QPointF(25, 25)}}) {
+                w.setTool(Tool::Move);
+                s->newPath(QStringLiteral("Tracé"));
+                const int at = int(s->paths().size()) - 1;
+                s->pathAt(at)->subpaths = {img::Subpath{.closed = true, .knots = {img::Knot::corner(100, 100), img::Knot::corner(300, 100), img::Knot::corner(300, 200), img::Knot::corner(100, 200)}}};
+                s->pathEdited(QStringLiteral("Tracé"));
+                s->setActivePath(at);
+                w.setTool(tool);
+                const int before = s->history().index();
+                const auto screen = [&](QPointF p) { return canvas->fromDoc(p).toPoint(); };
+                QTest::mousePress(canvas, Qt::LeftButton, press, screen({200, 200}));
+                for (const QPointF p : {QPointF(200, 200) + (to - QPointF(200, 200)) / 2, to}) {
+                    QMouseEvent move(QEvent::MouseMove, screen(p), canvas->mapToGlobal(screen(p)), Qt::NoButton, Qt::LeftButton, Qt::ShiftModifier);
+                    QApplication::sendEvent(canvas, &move);
+                }
+                QTest::mouseRelease(canvas, Qt::LeftButton, Qt::ShiftModifier, screen(to));
+                const auto& k = s->paths()[size_t(at)].path.subpaths.at(0).knots;
+                QCOMPARE(k.size(), size_t(4));
+                const QPointF got(k[2].anchor.x - 300, k[2].anchor.y - 200), other(k[3].anchor.x - 100, k[3].anchor.y - 200);
+                const QString why = QStringLiteral("%1 : %2, %3").arg(int(tool)).arg(got.x()).arg(got.y());
+                QVERIFY2(std::hypot(got.x() - moved.x(), got.y() - moved.y()) < 1.5 && std::hypot(got.x() - other.x(), got.y() - other.y()) < 1e-6, qPrintable(why));
+                QVERIFY2(moved.x() != 0 || got.x() == 0, qPrintable(why));
+                QVERIFY2(moved.y() != 0 || got.y() == 0, qPrintable(why));
+                QCOMPARE(s->history().index(), before + 1);
+            }
+        s->setUnsaved(false);
+    }
+
     // Série 320 : une forme dans la couche alpha ou le mode Masque (PhotoCraft #33437), les points choisis avec Suppression de
     // point (#33464), Renommer le calque montre son panneau (#28438)
     void shapeIntoChannelAndRename()

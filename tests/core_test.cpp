@@ -21942,6 +21942,7 @@ static void testToolbarPreset()
     CHECK(!decodeToolbarPreset(bytes.data(), bytes.size() - 1, back) && back == p);
     ToolbarPreset off = p;
     off.extrasKeysOff = true; // « ddkb »
+    off.showMore = off.showQuickMask = false; // « shov », « qkmm »
     const std::vector<uint8_t> quiet = encodeToolbarPreset(off);
     CHECK(decodeToolbarPreset(quiet.data(), quiet.size(), back) && back == off);
     back = p;

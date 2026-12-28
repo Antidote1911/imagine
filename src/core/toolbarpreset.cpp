@@ -1,5 +1,6 @@
 #include "toolbarpreset.h"
 
+#include <utility>
 #include <algorithm>
 #include <string_view>
 
@@ -189,7 +190,11 @@ std::vector<uint8_t> encodeToolbarPreset(const ToolbarPreset& preset)
     w.object(11);
     w.integer("tver", 1);
     w.integer("tpad", 0);
-    for (const char* key : {"fgbg", "qkmm", "sImI", "scmd", "shov"}) w.flag(key, true);
+    w.flag("fgbg", preset.showColors);
+    w.flag("qkmm", preset.showQuickMask);
+    w.flag("sImI", true);
+    w.flag("scmd", preset.showScreenMode);
+    w.flag("shov", preset.showMore);
     w.flag("nana", false);
     w.flag("ddkb", preset.extrasKeysOff);
     w.groups("tlst", preset.toolbar);
@@ -211,7 +216,10 @@ bool decodeToolbarPreset(const uint8_t* data, size_t size, ToolbarPreset& out)
         else if (key == "oflt") extras = r.groups(preset.extras);
         else {
             const std::string type = r.raw(4);
-            if (key == "ddkb" && type == "bool" && r.need(1)) preset.extrasKeysOff = *r.p;
+            const std::pair<const char*, bool*> flags[] = {{"ddkb", &preset.extrasKeysOff}, {"fgbg", &preset.showColors}, {"qkmm", &preset.showQuickMask},
+                                                           {"scmd", &preset.showScreenMode}, {"shov", &preset.showMore}};
+            for (const auto& [name, flag] : flags)
+                if (key == name && type == "bool" && r.need(1)) *flag = *r.p;
             r.skip(type, 0);
         }
     }

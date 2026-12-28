@@ -89,7 +89,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Les groupes d'outils s'ouvrent au survol. Pour l'éviter : Préférences › Outils › « Afficher les groupes d’outils au survol dans la barre d’outils ».
 - La flèche de la barre d’outils permet de choisir une ou deux colonnes ; à deux, les carrés de couleur sont plus grands. Si la fenêtre est trop basse, des colonnes supplémentaires apparaissent jusqu’à ce que la hauteur suffise.
 - À deux colonnes, le mode Masque et le mode d'affichage ont chacun leur rangée.
-- Edition › Barre d'outils : groupes réordonnés, outils mis de côté dans les outils supplémentaires (bouton « … »)
+- Edition › Barre d'outils : groupes réordonnés, outils mis de côté dans les outils supplémentaires (bouton « … ») ; la rangée Afficher montre ou cache tout de suite le bouton « … », les couleurs, le mode Masque et le mode d'affichage
 - Les menus plus hauts que l'écran défilent (flèches en haut et en bas) au lieu de dépasser en bas
 - Barre d'état : champ de zoom modifiable et menu des informations du document (tailles, dimensions, outil actif, nombre de calques…)
 - Menus du clic droit : panneau Calques (calque, groupe, plusieurs calques, vignette, masque, masque vectoriel, effets), image (selon l'outil), onglet du document
@@ -1237,6 +1237,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Avec Pièce et Déplacement basé sur le contenu, Maj limite le glisser à un axe ; les flèches déplacent la sélection de
   Déplacement basé sur le contenu.
 - Sur un texte ou un objet dynamique, Pièce et Déplacement basé sur le contenu demandent d'abord de pixelliser le calque.
+- Sur un texte, une forme, un remplissage ou un objet dynamique, les outils qui peignent, le Pot de peinture, la Gomme magique et
+  Yeux rouges demandent aussi de pixelliser. L'appui qui ouvre la question ne peint rien : le suivant commence le trait.
 - Échap arrête un trait de Remplacement de couleur et le garde.
 - La Gomme magique, la Gomme d’arrière-plan et le Remplacement de couleur laissent les masques et les couches
   alpha intacts. En RVB 8 bits, le curseur interdit signale ces cibles sur les calques de pixels, de réglage
@@ -1944,7 +1946,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   point ou double-cliquez pour fermer le tracé. Alt + double-clic le ferme par une droite.
   Retour arrière retire le dernier point, Échap annule. La roue dentée règle la largeur de
   détection, le contraste, la fréquence et la pression du stylet, indépendamment du Lasso magnétique.
-- Tracés : Plume, Plume libre et Plume de courbure (`P`), ajout, suppression et conversion de point d'ancrage, sélection de tracé et sélection directe (`A`) ; panneau Tracés (tracé de travail, tracés enregistrés, fond, contour, sélection avec Ctrl + Entrée, tracé de travail d'après la sélection, Tracé de détourage… avec sa flèche, gardé dans les PSD) ; le tracé de travail se montre et se modifie sans être choisi, et Ctrl + Entrée le cache ; Transformation libre du tracé (avec la Sélection de tracé ou directe, Édition › Transformation manuelle et les commandes de Transformation agissent sur le tracé choisi seul, déformation et torsion comprises) ; la Sélection directe supprime un seul segment cliqué ; les tracés suivent le recadrage, la taille de l'image et les rotations
+- Tracés : Plume, Plume libre et Plume de courbure (`P`), ajout, suppression et conversion de point d'ancrage, sélection de tracé et sélection directe (`A`) ; panneau Tracés (tracé de travail, tracés enregistrés, fond, contour, sélection avec Ctrl + Entrée, tracé de travail d'après la sélection, Tracé de détourage… avec sa flèche, gardé dans les PSD) ; le tracé de travail se montre et se modifie sans être choisi, et Ctrl + Entrée le cache ; Transformation libre du tracé (avec la Sélection de tracé ou directe, ou un tracé choisi dans le panneau Tracés avec tout autre outil et sans sélection, Édition › Transformation manuelle et les commandes de Transformation agissent sur le tracé choisi seul, déformation et torsion comprises) ; la Sélection directe supprime un seul segment cliqué ; les tracés suivent le recadrage, la taille de l'image et les rotations
 - Le tracé d’un calque de forme actif se montre et se modifie sans être choisi : en mode Tracé, la Plume commence un tracé de
   travail. Choisissez sa ligne dans le panneau Tracés pour y dessiner. **Fusionner les composants de forme** agit aussi sur un
   masque vectoriel visé. La commande coupe les courbes exactement : les points d’origine restent en place et les pointes sont

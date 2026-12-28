@@ -3487,6 +3487,26 @@ bool CanvasWidget::awaitsPixels() const
     return layer && (layer->text || layer->smart);
 }
 
+// Un outil qui peint, pressé sur un texte, une forme, un objet dynamique ou un remplissage. Vrai : l'appui s'arrête là. Le
+// dialogue consomme le relâchement, et le prochain appui commencera le trait (PhotoCraft, rasterize_prompt::intercept)
+bool CanvasWidget::asksPixels(const img::Layer& layer, bool eraserTip)
+{
+    if (tools_->tool == Tool::Remove && !eraserTip) {
+        if (layer.text) return true;   // l'outil Retirer ne fait rien sur un texte (PhotoCraft #12553)
+        if (layer.smart) return false; // et remplit un nouveau calque au-dessus d'un objet dynamique (#12555)
+    }
+    if (tools_->tool == Tool::Gradient && layer.text) { // le Dégradé classique refuse, sans proposer de pixelliser (#12016)
+        emit refused(tr("Impossible d'utiliser l'outil Dégradé, car les pixels d'un calque de texte ne peuvent pas être modifiés sans pixelliser le calque."));
+        return true;
+    }
+    if (tools_->tool == Tool::Gradient && layer.smart) {
+        emit refused(tr("Impossible d'utiliser l'outil Dégradé, car l'objet dynamique n'est pas directement modifiable."));
+        return true;
+    }
+    emit brushRasterizationRequested();
+    return true;
+}
+
 // Pièce et Déplacement basé sur le contenu, lâchés sur un tel calque : la question de la pixellisation, sauf si le dépôt
 // serait refusé ensuite, ce qui coûterait son contenu au calque pour rien (PhotoCraft #33348). Vrai : il a ses pixels
 bool CanvasWidget::pixelsForDrop(QPoint offset)
@@ -4577,7 +4597,9 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
     // Un groupe n'a pas de pixels à peindre
     const bool fills = tools_->tool == Tool::PaintBucket || tools_->tool == Tool::Gradient || tools_->tool == Tool::MagicEraser ||
                        tools_->tool == Tool::RedEye;
-    if ((tools_->painting() || fills) && !layer->hasPixels() &&
+    // Une forme ou un calque de remplissage n'en a pas encore : la question de la pixellisation vient après les refus
+    const bool filled = layer->fill && !layer->group && !layer->adjustment && !layer->filterLayer;
+    if ((tools_->painting() || fills) && !layer->hasPixels() && !filled &&
         !session_->grayTarget()) { // une couche alpha ciblée se peint quel que soit le calque
         const bool shown = session_->doc().shown(session_->doc().active());
         if (shown && layer->group && tools_->tool == Tool::Remove && !tools_->remove.allLayers) {
@@ -4619,6 +4641,9 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
         refuse(tools_->tool, Refusal::Locked);
         return;
     }
+    if ((tools_->painting() || fills) && !session_->grayTarget() && (filled || layer->text || layer->smart) && (eraserTip || !brushesNewLayer()) &&
+        asksPixels(*layer, eraserTip))
+        return;
     // La Forme d'historique dit d'abord ce qui vaut pour le calque actif (PhotoCraft #33975)
     if (several && tools_->tool == Tool::HistoryBrush) {
         refuse(tools_->tool, Refusal::Several);
@@ -4716,11 +4741,6 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
         return;
     }
     if (tools_->tool == Tool::Brush && !eraserTip && !session_->grayTarget() && (layer->text || layer->smart)) {
-        if (!tools_->createNewLayerWhenBrushing) {
-            // Le dialogue consomme le relâchement. Le prochain appui commencera le trait.
-            emit brushRasterizationRequested();
-            return;
-        }
         // L’insertion peut déplacer tous les calques. Reprendre la cible avant de créer le trait.
         session_->beginBrushLayer();
         layer = session_->doc().activeLayer();
@@ -8048,6 +8068,11 @@ std::optional<img::Symmetry> CanvasWidget::activeSymmetry() const { return tools
 
 // Les outils dont la Transformation manuelle des points prend les points choisis (PhotoCraft #16902, #33087, #33464)
 static bool transformsPoints(Tool t) { return t == Tool::DirectSelection || t == Tool::AddAnchorPoint || t == Tool::DeleteAnchorPoint; }
+
+bool CanvasWidget::panelPathTarget() const
+{
+    return !isTransforming() && penSubpath() < 0 && session_->panelPath() >= 0;
+}
 
 bool CanvasWidget::pathTransformTarget() const
 {
@@ -12201,6 +12226,26 @@ void CanvasWidget::pathPress(QPointF pos, QPointF docPos, Qt::KeyboardModifiers 
             update();
             return;
         }
+        // Suppression de point d'ancrage : un segment droit se tire comme avec la Sélection directe, pas celui d'une forme dont la
+        // position est verrouillée ni d'un tracé aux points tous choisis (PhotoCraft #12767)
+        if (tool == Tool::DeleteAnchorPoint && g.part == 4 && !undrawn) {
+            const auto& knots = p->subpaths[static_cast<size_t>(g.sub)].knots;
+            const size_t from = static_cast<size_t>(g.knot), to = (from + 1) % knots.size();
+            const auto near = [](img::PathPoint a, img::PathPoint b) { return std::hypot(a.x - b.x, a.y - b.y) <= 1e-9; };
+            const img::Layer* l = session_->doc().activeLayer();
+            size_t all = 0;
+            for (const img::Subpath& sub : p->subpaths) all += sub.knots.size();
+            if (near(knots[from].out, knots[from].anchor) && near(knots[to].in, knots[to].anchor) && (pathSegment_ || pathSel_.size() < all) &&
+                !(session_->editedPath() == Session::kLayerPath && l && l->positionLocked())) {
+                pathGrab_ = g;
+                pathLiveAsk_ = editingLiveShape();
+                pathSel_ = {{g.sub, g.knot}, {g.sub, static_cast<int>(to)}};
+                pathSegment_ = std::pair{g.sub, g.knot};
+                pathLabel_ = tr("Faire glisser le segment");
+                update();
+                return;
+            }
+        }
         if (tool != Tool::Pen) {
             drag_ = Drag::None;
             return;
@@ -12411,6 +12456,12 @@ void CanvasWidget::pathDrag(QPointF docPos, Qt::KeyboardModifiers mods)
     if (pathGrab_.part == 3) {
         pathShift_ = delta = pathSelectionDelta(delta, mods);
         pathStill_ = !pathCopied_ && delta.isNull(); // revenu à son départ : aucun état d'historique
+    } else if (pathGrab_.part == 4 && (mods & Qt::ShiftModifier)) {
+        // Maj, même enfoncée en route : un segment reste sur l'axe, ou sur la diagonale près d'elle (PhotoCraft #33465)
+        const double x = std::abs(delta.x()), y = std::abs(delta.y()), lo = std::min(x, y);
+        if (std::max(x, y) < 2 * lo) delta = {std::copysign(lo, delta.x()), std::copysign(lo, delta.y())};
+        else if (x >= y) delta.setY(0);
+        else delta.setX(0);
     }
     img::Subpath& s = p->subpaths[static_cast<size_t>(pathGrab_.sub)];
     img::Knot& k = s.knots[static_cast<size_t>(pathGrab_.knot)];

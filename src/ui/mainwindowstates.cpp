@@ -1081,6 +1081,8 @@ void MainWindow::updateActions()
                                "edit.transform.perspective", "edit.transform.warp", "edit.transform.rotate180", "edit.transform.rotate90Cw",
                                "edit.transform.rotate90Ccw", "edit.transform.flipHorizontal", "edit.transform.flipVertical"})
             if (QAction* a = commands_.value(QLatin1String(id))) a->setEnabled(true);
+    // Avec un autre outil, celui choisi dans le panneau Tracés : seules les commandes qui ouvrent une boîte le prennent (PhotoCraft #29673)
+    const bool panelPath = currentCanvas() && currentCanvas()->panelPathTarget();
     // Le tracé de travail choisi dans le panneau tourne et se reflète seul avec tout outil (PhotoCraft #29734)
     const bool workTurns = s && currentCanvas() && !currentCanvas()->isTransforming() && s->turnsWorkPath();
     if (workTurns)
@@ -1091,8 +1093,8 @@ void MainWindow::updateActions()
         const CanvasWidget* c = currentCanvas();
         // Des points choisis avec la Sélection directe : eux seuls (PhotoCraft #13209, #16902)
         const bool points = pathTarget && !c->pathTransformKnots().empty();
-        if (transformMenu_) transformMenu_->setTitle(points ? tr("Transformation des points") : transformMenuTitle_);
-        a->setText(points ? tr("Transformation manuelle des points") : pathTarget ? tr("Transformation libre du tracé") : a->property("plainText").toString());
+        if (transformMenu_) transformMenu_->setTitle(points ? tr("Transformation des points") : pathTarget || panelPath ? tr("Transformation du tracé") : transformMenuTitle_);
+        a->setText(points ? tr("Transformation manuelle des points") : pathTarget || panelPath ? tr("Transformation libre du tracé") : a->property("plainText").toString());
     }
     // Un calque de texte ne se tord pas (Photoshop grise Torsion et Perspective)
     if ((layer && layer->text && !many && !pathTarget) || manyText)
@@ -1141,11 +1143,15 @@ void MainWindow::updateActions()
         for (const char* id : {"edit.transform.rotate180", "edit.transform.rotate90Cw", "edit.transform.rotate90Ccw", "edit.transform.flipHorizontal",
                                "edit.transform.flipVertical"})
             commands_[QLatin1String(id)]->setEnabled(!s->hiddenForTransform() && !(layer->allLocks() & img::LockAll));
+    if (panelPath)
+        for (const char* id : {"edit.freeTransform", "edit.transform.scale", "edit.transform.rotate", "edit.transform.skew", "edit.transform.distort",
+                               "edit.transform.perspective", "edit.transform.warp"})
+            commands_[QLatin1String(id)]->setEnabled(true);
     // Déformation de la marionnette : un calque de pixels ou un objet dynamique seul, ni arrière-plan ni verrouillé (PhotoCraft)
-    if (QAction* a = commands_.value(QStringLiteral("edit.puppetWarp"))) a->setEnabled(s && s->canPuppetWarp());
+    if (QAction* a = commands_.value(QStringLiteral("edit.puppetWarp"))) a->setEnabled(s && !panelPath && s->canPuppetWarp()); // elle travaille sur les pixels du calque, comme l'échelle ci-dessous
     if (QAction* a = commands_.value(QStringLiteral("edit.perspectiveWarp"))) a->setEnabled(s && s->canPuppetWarp(true));
     // Echelle basée sur le contenu : un calque de pixels seulement (PhotoCraft)
-    if (layer && (layer->shape || layer->text || layer->smart)) commands_[QStringLiteral("edit.contentAwareScale")]->setEnabled(false);
+    if (panelPath || (layer && (layer->shape || layer->text || layer->smart))) commands_[QStringLiteral("edit.contentAwareScale")]->setEnabled(false);
     // Afficher/masquer les repères : la grille de déformation ouverte, pas le cylindre, qui a ses propres lignes
     if (QAction* a = commands_.value(QStringLiteral("edit.transform.toggleWarpGuides"))) {
         const auto& w = tools_.transform.warp;

@@ -714,7 +714,7 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
         if (brushSettingsPanel_) brushSettingsPanel_->refresh();
         if (brushesPanel_) brushesPanel_->refresh();
     });
-    connect(canvas, &CanvasWidget::brushRasterizationRequested, this, [this, canvas] { canPaint(canvas->session()); });
+    connect(canvas, &CanvasWidget::brushRasterizationRequested, this, [this, canvas] { canPaint(canvas->session(), false, true); });
     canvas->refuseHiddenPick = [this, canvas] { return canvas == currentCanvas() && layersPanel_ && layersPanel_->refuseHiddenPick(); };
     connect(canvas, &CanvasWidget::refused, this, [this](const QString& text) {
         auto* box = new QMessageBox(QMessageBox::Information, tr("Imagine"), text, QMessageBox::Ok, this);
@@ -1102,6 +1102,11 @@ void MainWindow::startTransform(int mode, bool controls)
     // Transformation libre du tracé : le tracé choisi seul, quel que soit le calque (PhotoCraft free_transform_path)
     if (!c->isTransforming() && c->pathTransformTarget()) {
         c->beginTransform(static_cast<CanvasWidget::TransformMode>(mode));
+        return;
+    }
+    // Avec un autre outil, celui choisi dans le panneau Tracés ; les poignées de l'outil Déplacement gardent le calque (#29673)
+    if (!controls && c->panelPathTarget()) {
+        c->beginTransform(static_cast<CanvasWidget::TransformMode>(mode), false, true);
         return;
     }
     if (!c->isTransforming() && refusesHiddenTransform()) return;

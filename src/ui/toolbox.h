@@ -22,6 +22,11 @@ struct ToolbarLayout {
     std::vector<std::vector<Tool>> groups;
     std::vector<Tool> extras;
     bool extrasKeysOff = false; // « Désactiver les raccourcis des outils supplémentaires masqués » (PhotoCraft #12594)
+    // « Afficher : », les boutons du bas de la barre (PhotoCraft #28257)
+    struct Shown {
+        bool more = true, colors = true, quickMask = true, screenMode = true;
+        bool operator==(const Shown&) const = default;
+    } shown;
     static ToolbarLayout defaults();
     static ToolbarLayout load(); // la disposition enregistrée (les outils absents reviennent à leur place)
     void save() const;
@@ -44,6 +49,7 @@ public:
     QToolButton* quickMaskButton() const { return quickMask_; } // Mode Masque (Q)
     void setToolbarLayout(const ToolbarLayout& layout);
     const ToolbarLayout& toolbarLayout() const { return layout_; }
+    void setShown(ToolbarLayout::Shown shown); // sans rien enregistrer
     int groupCount() const { return static_cast<int>(groups_.size()); }
     // Info-bulles enrichies (PhotoCraft #17389) : la carte de l'outil (nom, lettre, ce qu'il fait) au lieu du libellé
     static inline bool richTooltips = true;

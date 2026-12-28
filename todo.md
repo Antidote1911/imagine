@@ -279,6 +279,17 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       sélection l'inversent, comme le passage de zones masquées à zones sélectionnées (#17641), essais `testChannels` et `channelsReorderAndNew` ;
       quitter le mode Masque remontre la seule couche d'une image multicouche (#28415). Déjà conforme : #26360.
       Un fichier .imagine d'avant la 0.45 qui a une telle couche la récupère inversée : la case Inverser de Récupérer la sélection la rend.
+- [x] Série 356 : peindre sur un texte, une forme, un remplissage ou un objet dynamique demande de pixelliser avec tous les outils qui
+      peignent, le Pot de peinture, la Gomme magique et Yeux rouges ; avant, seul le Pinceau posait la question et la Gomme changeait les
+      pixels d'un texte resté modifiable. L'étape s'appelle « Pixelliser le calque » (#12888, #17562, #27756). Le Dégradé classique
+      refuse un texte et un objet dynamique (#12016), Retirer ignore un texte (#12553). Essai `paintToolsAskToRasterize`.
+      Transformation libre du tracé et Transformation du tracé prennent le tracé choisi dans le panneau Tracés avec tout outil ; l'échelle
+      basée sur le contenu et la Déformation de la marionnette sont alors grisées (#29673), essai `panelPathFreeTransform`.
+- [x] Série 357 : Personnaliser la barre d'outils a la rangée « Afficher » (bouton « … », couleurs, mode Masque, mode d'affichage), que la
+      barre suit tout de suite, et ses drapeaux dans les fichiers .tbr (#28257), essai `toolbarShowRow` ; Maj garde un segment tiré sur l'axe ou
+      la diagonale (#33465), et Suppression de point d'ancrage tire un segment droit (#12767), essai `shiftDragsSegmentOnAxis`. Déjà conformes : #28365, #26519. Le cinquième bouton, Ajouter ou générer des images, n'existe pas ici.
+- [ ] Maj pendant le glisser d'un point d'ancrage avec la Sélection directe : aucune contrainte ici ; PhotoCraft n'en documente pas.
+- [ ] Dégradé classique sur un objet dynamique : le message de PhotoCraft a aussi En savoir plus (#12584).
 - [ ] Maximiser la compatibilité PSD : PhotoCraft part de Demander (#25904). Ici la question n'a pas de « Ne plus afficher » et viendrait
       à chaque enregistrement ; le départ reste Toujours.
 - [ ] Une couleur prélevée en Lab hors du sRVB (#28551) : Imagine garde les couleurs d'outil en RVB, le Crayon pose donc la plus proche.

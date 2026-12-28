@@ -82,7 +82,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Tool groups open on hover. To turn this off: Preferences › Tools › "Show Tool Groups on Hover in the Toolbar".
 - Use the toolbar arrow to choose one or two columns; the colour swatches are larger in two. Short windows temporarily show extra columns so the bottom buttons stay within reach.
 - In two columns, Quick Mask and Screen Mode each have their own row.
-- Edit › Toolbar: reorder tool groups, move tools to Extra Tools (the « … » button)
+- Edit › Toolbar: reorder tool groups, move tools to Extra Tools (the « … » button); the Show row shows or hides the « … » button, the colours, Quick Mask and Screen Mode at once
 - Menus taller than the screen scroll (arrows at the top and bottom) instead of running off the bottom
 - Status bar: editable zoom field and the document information menu (sizes, dimensions, current tool, layer count…)
 - Right-click menus: Layers panel (layer, group, several layers, thumbnail, mask, vector mask, effects), canvas (per tool), document tab
@@ -1142,6 +1142,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   The Background becomes Layer 0.
 - With Patch and Content-Aware Move, Shift keeps the drag on one axis; the arrow keys nudge the Content-Aware Move selection.
 - On a text layer or a smart object, Patch and Content-Aware Move first ask to rasterize the layer.
+- On a text, shape, fill or smart object layer, the painting tools, Paint Bucket, Magic Eraser and Red Eye also ask to rasterize.
+  The press that opens the question paints nothing; the next one starts the stroke.
 - Escape ends a Color Replacement stroke and keeps it.
 - Magic Eraser, Background Eraser and Color Replacement leave masks and alpha channels intact.
   In 8-bit RGB, the cursor shows when these targets are unavailable on pixel, adjustment and fill layers.
@@ -1792,7 +1794,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   or double-click to close the path. Alt-double-click closes it with a straight line. Backspace
   removes the last point and Escape cancels. Use the gear menu to set detection width, contrast,
   frequency and pen pressure independently of the Magnetic Lasso.
-- Paths: Pen, Freeform Pen and Curvature Pen (`P`), Add, Delete and Convert Anchor Point, Path Selection and Direct Selection (`A`); Paths panel (work path, saved paths, fill, stroke, load as selection with Ctrl+Enter, make work path from the selection, Clipping Path… with its flatness, kept in PSD files); the work path is shown and edited without being chosen, and Ctrl+Enter hides it; Free Transform Path (with Path Selection or Direct Selection, Edit › Free Transform and the Transform commands act on the chosen path alone, warp and distort included); Direct Selection deletes a single clicked segment; paths follow crops, resizes and rotations
+- Paths: Pen, Freeform Pen and Curvature Pen (`P`), Add, Delete and Convert Anchor Point, Path Selection and Direct Selection (`A`); Paths panel (work path, saved paths, fill, stroke, load as selection with Ctrl+Enter, make work path from the selection, Clipping Path… with its flatness, kept in PSD files); the work path is shown and edited without being chosen, and Ctrl+Enter hides it; Free Transform Path (with Path Selection or Direct Selection, or a path chosen in the Paths panel with any other tool and no selection, Edit › Free Transform and the Transform commands act on the chosen path alone, warp and distort included); Direct Selection deletes a single clicked segment; paths follow crops, resizes and rotations
 - The path of an active shape layer is shown and can be edited without being selected: in Path mode, the Pen starts a work
   path. Select its row in the Paths panel to draw into it. **Merge Shape Components** also works on a targeted vector mask.
   It cuts curves exactly: original points stay in place and corners are sharp.

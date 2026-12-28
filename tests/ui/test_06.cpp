@@ -1149,6 +1149,54 @@ private slots:
         s->setUnsaved(false);
     }
 
+    // Ctrl+T et les commandes qui ouvrent une boîte prennent le tracé choisi dans le panneau avec tout outil ; Rotation et
+    // Symétrie d'un tracé enregistré restent au calque, une sélection aussi (PhotoCraft #29673)
+    void panelPathFreeTransform()
+    {
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(200, 200, false);
+        Session* s = canvas->session();
+        s->addLayer();
+        img::Document& d = s->doc();
+        d.activeLayer()->pixels.fillRect({0, 0, 20, 20}, {255, 0, 0, 255});
+        s->commit(QStringLiteral("Carré"));
+        s->newPath(QStringLiteral("Tracé 1"));
+        s->pathAt(0)->subpaths = {img::Subpath{.closed = true, .knots = {img::Knot::corner(50, 50), img::Knot::corner(150, 50), img::Knot::corner(150, 120)}}};
+        s->pathEdited(QStringLiteral("Tracé"));
+        const auto action = [&](const char* id) { return w.command(QLatin1String(id)); };
+        const auto text = [&](const char* id) { return action(id)->text().remove(QLatin1Char('&')); };
+        w.setTool(Tool::Brush);
+        s->setActivePath(-1);
+        QCOMPARE(text("edit.freeTransform"), QStringLiteral("Transformation manuelle"));
+        QVERIFY(action("edit.contentAwareScale")->isEnabled() && action("edit.puppetWarp")->isEnabled());
+        s->setActivePath(0);
+        for (const Tool t : {Tool::Brush, Tool::Move, Tool::RectMarquee}) {
+            w.setTool(t);
+            QCOMPARE(text("edit.freeTransform"), QStringLiteral("Transformation libre du tracé"));
+            QVERIFY(!action("edit.contentAwareScale")->isEnabled() && !action("edit.puppetWarp")->isEnabled());
+            for (const char* id : {"edit.freeTransform", "edit.transform.warp"}) {
+                action(id)->trigger();
+                QVERIFY(canvas->isTransforming() && s->transformingPath());
+                canvas->cancelTransform();
+                QVERIFY(!canvas->isTransforming());
+            }
+        }
+        // Même sur l'arrière-plan ou un calque verrouillé
+        s->setLayerLocks(d.active(), img::LockAll);
+        QVERIFY(action("edit.freeTransform")->isEnabled() && !action("edit.transform.rotate90Cw")->isEnabled());
+        s->setLayerLocks(d.active(), 0);
+        // Avec une sélection, ses pixels
+        s->combineSelection(img::Mask::rect(200, 200, {0, 0, 10, 10}), img::Mask::Op::Replace, QStringLiteral("Rectangle de sélection"));
+        QCOMPARE(text("edit.freeTransform"), QStringLiteral("Transformation manuelle"));
+        QVERIFY(action("edit.contentAwareScale")->isEnabled());
+        action("edit.freeTransform")->trigger();
+        QVERIFY(canvas->isTransforming() && !s->transformingPath());
+        canvas->cancelTransform();
+        s->setUnsaved(false);
+    }
+
     // Alt + clic sur « Récupérer le tracé comme sélection » : la boîte propose Soustraire, avec Maj Intersection ; Maj + Ctrl +
     // Alt charge le tracé tout de suite (PhotoCraft #29278)
     void pathButtonOperations()

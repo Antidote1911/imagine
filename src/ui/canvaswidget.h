@@ -360,6 +360,7 @@ public:
     // directe, le tracé de travail ou enregistré choisi et montré se transforme seul, à la place du calque.
     // beginTransform(mode, false, true) le transforme quel que soit l'outil (menu du clic droit des plumes).
     bool pathTransformTarget() const;
+    bool panelPathTarget() const; // Édition › Transformation prend le tracé choisi dans le panneau, quel que soit l'outil (PhotoCraft #29673)
     // Le tracé transformé tel que la boîte le montre (aperçu ; celui de la validation)
     img::Path pathTransformPreview() const;
     // Transformation manuelle des points (#13209, #16902) : les points choisis par la Sélection directe, dans un ou
@@ -1027,6 +1028,7 @@ private:
     enum class Refusal { Hidden, Locked, Group, SourceGroup, TargetGroup, Content, NoLayer, Dynamic, Several };
     void refuse(Tool tool, Refusal why);
     bool awaitsPixels() const;
+    bool asksPixels(const img::Layer& layer, bool eraserTip);
     bool pixelsForDrop(QPoint offset);
     bool ownPalette() const;
     // Sélection d'objet : glisser en cours (document), points du lasso, mode de sélection au départ

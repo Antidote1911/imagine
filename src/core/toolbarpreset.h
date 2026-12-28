@@ -19,6 +19,8 @@ struct ToolbarPreset {
     };
     std::vector<std::vector<Tool>> toolbar, extras;
     bool extrasKeysOff = false; // « ddkb » : les outils supplémentaires ne répondent à aucune touche
+    // Ce que le bas de la barre montre : le bouton « … », les couleurs, le mode Masque, le mode d'affichage
+    bool showMore = true, showColors = true, showQuickMask = true, showScreenMode = true;
     bool operator==(const ToolbarPreset&) const = default;
 };
 

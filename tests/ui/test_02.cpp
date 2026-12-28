@@ -3757,7 +3757,7 @@ private slots:
         canvas.show();
         QVERIFY(QTest::qWaitForWindowExposed(&canvas));
         const auto at = [&](double x) { return canvas.fromDoc({x, 20}).toPoint(); };
-        QSignalSpy status(&canvas, &CanvasWidget::message), refused(&canvas, &CanvasWidget::refused);
+        QSignalSpy status(&canvas, &CanvasWidget::message), refused(&canvas, &CanvasWidget::refused), asked(&canvas, &CanvasWidget::brushRasterizationRequested);
         constexpr Tool paintTools[] = {Tool::Brush, Tool::Pencil, Tool::MixerBrush, Tool::Eraser, Tool::BackgroundEraser, Tool::MagicEraser,
                                        Tool::HistoryBrush, Tool::ArtHistoryBrush, Tool::PatternStamp, Tool::CloneStamp, Tool::Healing,
                                        Tool::SpotHealing, Tool::Remove, Tool::RedEye, Tool::Patch, Tool::ContentAwareMove, Tool::ColorReplacement,
@@ -3774,8 +3774,9 @@ private slots:
                 tools.tool = tool;
                 status.clear();
                 refused.clear();
+                asked.clear();
                 drag();
-                QVERIFY2(!refused.isEmpty() || !status.isEmpty(), qPrintable(toolName(tool)));
+                QVERIFY2(!refused.isEmpty() || !status.isEmpty() || !asked.isEmpty(), qPrintable(toolName(tool))); // un remplissage : la question de la pixellisation
                 QVERIFY2(!canvas.isStroking() && !canvas.contentMoveBoxUp() && !s.previewing(), qPrintable(toolName(tool)));
                 QCOMPARE(s.history().count(), states);
             }

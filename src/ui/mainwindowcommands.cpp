@@ -2161,7 +2161,10 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
                  for (const QString& id : std::as_const(done_))
                      if (const QString k = commands_.value(id) ? commands_.value(id)->shortcut().toString(QKeySequence::PortableText) : QString(); k.size() == 1)
                          dlg.taken.insert(k[0].toLatin1(), labels_.value(id));
-                 if (dlg.exec() != QDialog::Accepted) return;
+                 // La barre montre ou cache ses boutons pendant que la boîte est ouverte ; sans Terminé, elle revient (PhotoCraft #28257)
+                 const ToolbarLayout::Shown before = toolBox_->toolbarLayout().shown;
+                 connect(&dlg, &ToolbarDialog::shownChanged, toolBox_, &ToolBox::setShown);
+                 if (dlg.exec() != QDialog::Accepted) return toolBox_->setShown(before);
                  setToolKeys(dlg.letters());
                  setToolbarLayout(dlg.toolbarLayout());
              },

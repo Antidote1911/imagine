@@ -4091,6 +4091,14 @@
         <source>Annuler le collage de la mise en forme</source>
         <translation>Undo Paste Formatting</translation>
     </message>
+    <message>
+        <source>Impossible d&apos;utiliser l&apos;outil Dégradé, car les pixels d&apos;un calque de texte ne peuvent pas être modifiés sans pixelliser le calque.</source>
+        <translation>Could not use the gradient tool because the pixels in a type layer cannot be edited without first rasterizing the layer.</translation>
+    </message>
+    <message>
+        <source>Impossible d&apos;utiliser l&apos;outil Dégradé, car l&apos;objet dynamique n&apos;est pas directement modifiable.</source>
+        <translation>Could not use the gradient tool because the smart object is not directly editable.</translation>
+    </message>
 </context>
 <context>
     <name>CaptionButton</name>
@@ -15825,6 +15833,10 @@ Do you want to continue?</translation>
         <translation>Transform Points</translation>
     </message>
     <message>
+        <source>Transformation du tracé</source>
+        <translation>Transform Path</translation>
+    </message>
+    <message>
         <source>Appliquez ou réinitialisez d&apos;abord les traits de l&apos;outil Retirer.</source>
         <translation>Apply or reset the Remove strokes first.</translation>
     </message>
@@ -16560,6 +16572,14 @@ Do you want to continue?</translation>
     <message>
         <source>[mis à l&apos;échelle]</source>
         <translation>[scaled]</translation>
+    </message>
+    <message>
+        <source>Ce calque de forme doit être pixellisé avant de poursuivre. Il ne sera plus modifiable en tant que forme. Pixelliser la forme ?</source>
+        <translation>This shape layer must be rasterized before proceeding. It will no longer be editable as a shape. Rasterize the shape?</translation>
+    </message>
+    <message>
+        <source>Le fond de ce calque doit être pixellisé avant de poursuivre. Il ne sera plus modifiable en tant que fond. Pixelliser le fond ?</source>
+        <translation>The fill for this layer must be rasterized before proceeding. It will no longer be editable as a fill. Rasterize the fill?</translation>
     </message>
 </context>
 <context>
@@ -31582,6 +31602,26 @@ Do you want to continue?</translation>
     <message>
         <source>Les outils supplémentaires ne répondent plus à leur touche</source>
         <translation>Tools in Extra Tools do not answer their shortcut keys</translation>
+    </message>
+    <message>
+        <source>Afficher :</source>
+        <translation>Show:</translation>
+    </message>
+    <message>
+        <source>Afficher les outils supplémentaires dans le dernier emplacement de la barre d&apos;outils</source>
+        <translation>Toggle showing extra tools in the last toolbar slot</translation>
+    </message>
+    <message>
+        <source>Afficher les couleurs de premier plan et d&apos;arrière-plan</source>
+        <translation>Show Foreground/Background Colors</translation>
+    </message>
+    <message>
+        <source>Afficher le mode Masque</source>
+        <translation>Show Quick Mask Mode</translation>
+    </message>
+    <message>
+        <source>Afficher le mode d&apos;affichage</source>
+        <translation>Show Screen Mode</translation>
     </message>
 </context>
 <context>
