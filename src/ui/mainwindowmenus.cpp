@@ -490,6 +490,7 @@ void MainWindow::createMenus()
                 a->setChecked(screenMode_ == mode);
             });
             panels.insert(QLatin1String(id), a);
+            if (mode != 0) documentActions_ << a; // les deux pleins écrans montrent un document (PhotoCraft #9349)
             ++mode;
         }
     }
@@ -1399,8 +1400,8 @@ void MainWindow::openPreferences(int page)
         }
     }
     prefs_ = p;
-    prefs_.save();
     ColorMenu::showColors = prefs_.showMenuColors;
+    prefs_.save();
     applyPreferences();
     if (tools_.textUnits.kind != prefs_.typeUnit || tools_.textUnits.points != Preferences::pointsPerInch()) {
         syncTextOptions();

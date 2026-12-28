@@ -435,7 +435,7 @@ void MainWindow::setHomeVisible(bool visible)
 {
     if (!home_ || visible == (pages_->currentWidget() == home_)) return;
     if (visible) {
-        if (screenMode_ == 2) setScreenMode(0);
+        if (screenMode_ == 2 || tabs_->count() == 0) setScreenMode(0);
         homeHidden_ = panelsHidden_; // masqués par Tab : rendus, puis masqués de nouveau en quittant l'accueil
         if (panelsHidden_ != 0) {
             panelsHidden_ = 0;
@@ -1045,7 +1045,7 @@ void MainWindow::createBars()
     const auto cycle = [this](int step) {
         if (CanvasWidget* c = currentCanvas(); c && c->spaceHeld())
             setPasteboardChoice((prefs_.pasteboard[static_cast<size_t>(pasteboardSlot(c->session()))] + (step > 0 ? 1 : 5)) % 6);
-        else setScreenMode((screenMode_ + (step > 0 ? 1 : 2)) % 3);
+        else if (currentCanvas()) setScreenMode((screenMode_ + (step > 0 ? 1 : 2)) % 3); // sans document, rien (PhotoCraft #9349)
     };
     key("F", [cycle] { cycle(1); });
     key("Shift+F", [cycle] { cycle(-1); });
@@ -2387,7 +2387,7 @@ void MainWindow::showEvent(QShowEvent* e)
 
 void MainWindow::closeEvent(QCloseEvent* e)
 {
-    if (!closeAll()) {
+    if (!closeViews(nullptr, false, true)) {
         e->ignore();
         return;
     }

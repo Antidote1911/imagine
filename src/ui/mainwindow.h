@@ -31,6 +31,7 @@
 #include <QMainWindow>
 
 #include <QMap>
+#include <QMessageBox>
 #include <QPointer>
 
 #include "smartlink.h"
@@ -566,7 +567,14 @@ private:
     bool reloadDocument(Session* s, const QString& label, QString* failure = nullptr); // label : le nom de l'état d'historique
     // fromTab : depuis le menu d'un onglet, l'ordre des onglets ; sinon du dernier document ouvert au plus ancien
     void closeOthers(bool fromTab = false);
-    bool closeViews(QWidget* kept, bool fromTab); // faux si l'utilisateur annule ; kept reste ouvert
+    // Tout fermer et Fermer les autres : les documents modifiés, et la réponse donnée à tous (PhotoCraft #8983)
+    struct CloseAnswers {
+        std::vector<QPointer<Session>> asked;
+        std::optional<QMessageBox::StandardButton> all;
+        bool has(const Session* s) const { return std::ranges::any_of(asked, [s](const QPointer<Session>& o) { return o == s; }); }
+    };
+    // faux si l'utilisateur annule ; kept reste ouvert ; quitting : chaque document se demande seul (PhotoCraft #29991)
+    bool closeViews(QWidget* kept, bool fromTab, bool quitting = false);
     void layerVia(bool cut);
     // Sélection › Sélectionner et masquer… : needsSelection (le menu) demande une sélection ou un masque de fusion ;
     // targetMask : le masque de fusion est amélioré (ouvert depuis lui)
@@ -647,7 +655,7 @@ private:
     bool infoMeasured_ = false; // panneau Infos : tout sauf le pointeur
     void updateInfoPointer(std::optional<QPointF> docPos);
     void removeDocument(int index);
-    bool closeTab(int index, bool several = false); // several : un document parmi ceux qu'une commande ferme ; false si l'utilisateur annule
+    bool closeTab(int index, bool several = false, CloseAnswers* answers = nullptr); // several : un document parmi ceux qu'une commande ferme ; false si l'utilisateur annule
     bool closeAll(bool fromTab = false);
     int openedDocuments_ = 0; // rang d'ouverture du dernier document
     void resizeBrush(bool larger);
@@ -1113,7 +1121,6 @@ private:
     bool legacyUndo_ = false; // réglage au lancement, inchangé pendant la session
     QList<QAction*> documentActions_; // actives seulement quand un document est ouvert
     int untitledCounter_ = 0;
-    int panoramaCounter_ = 0;
     // Derniers réglages de la boîte Remplir
     int fillScript_ = 0;        // script du motif, le dernier choisi
     bool fillScripted_ = false; // « Script » coché

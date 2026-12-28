@@ -16757,6 +16757,10 @@ Do you want to continue?</translation>
         <source>Deutéranopie</source>
         <translation>Deuteranopia</translation>
     </message>
+    <message>
+        <source>Appliquer à tous</source>
+        <translation>Apply to All</translation>
+    </message>
 </context>
 <context>
     <name>MatchFontDialog</name>

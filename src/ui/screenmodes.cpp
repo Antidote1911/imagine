@@ -96,6 +96,7 @@ void MainWindow::setScreenMode(int mode)
 // Le menu et le bouton de la barre d'outils passent par ici : le plein écran s'annonce (la touche F y va tout droit)
 void MainWindow::chooseScreenMode(int mode)
 {
+    if (mode != 0 && !currentCanvas()) return; // PhotoCraft #9349
     if (mode == 2 && screenMode_ != 2 && !confirmFullScreen()) return;
     setScreenMode(mode);
 }

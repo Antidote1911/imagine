@@ -301,7 +301,7 @@ bool MainWindow::reloadDocument(Session* s, const QString& label, QString* failu
 // Le document à transformation ouverte passe en premier. Fichier, les raccourcis et Quitter vont ensuite du dernier document
 // ouvert au plus ancien, où que soient les onglets ; le menu d'un onglet prend l'actif, puis ceux de gauche en s'éloignant,
 // puis ceux de droite (PhotoCraft #30329, #27771). Un document sans modification se ferme à son tour, sans question.
-bool MainWindow::closeViews(QWidget* kept, bool fromTab)
+bool MainWindow::closeViews(QWidget* kept, bool fromTab, bool quitting)
 {
     struct View {
         QPointer<CanvasWidget> canvas;
@@ -323,6 +323,9 @@ bool MainWindow::closeViews(QWidget* kept, bool fromTab)
         setPencilNormal();
         optionsBar_->refresh();
     });
+    CloseAnswers answers;
+    for (const View& v : views)
+        if (Session* s = v.canvas->session(); s->isModified() && (!kept || static_cast<CanvasWidget*>(kept)->session() != s) && !answers.has(s)) answers.asked.emplace_back(s);
     // Le contenu ouvert d'un objet dynamique se ferme avant le document qui le porte : l'enregistrer demande ce document
     // (PhotoCraft)
     while (!views.empty()) {
@@ -334,7 +337,7 @@ bool MainWindow::closeViews(QWidget* kept, bool fromTab)
         const QPointer<CanvasWidget> canvas = next->canvas;
         views.erase(next);
         if (!canvas) continue;
-        if (const int at = area_->indexOf(canvas); at >= 0 && !closeTab(at, true)) return false;
+        if (const int at = area_->indexOf(canvas); at >= 0 && !closeTab(at, true, quitting ? nullptr : &answers)) return false;
     }
     return true;
 }
@@ -872,7 +875,7 @@ static img::atn::Op saveStep(const QString& path, const imageio::WriteOptions& o
     return {.kind = img::atn::Op::Kind::Save, .v = {double(copy), double(named), quality}, .text = img::atn::joined((named ? file.absolutePath() : file.absoluteFilePath()).toStdString(), suffix.toStdString())};
 }
 
-// Fichier › Enregistrer une copie : nom proposé « nom copie », comme dans Photoshop ; le document garde son fichier
+// Fichier › Enregistrer une copie : nom proposé « nom copie », comme dans Photoshop, ou le sien s'il n'a jamais été enregistré (PhotoCraft #14169) ; le document garde son fichier
 bool MainWindow::saveACopy(CanvasWidget* canvas)
 {
     if (!canvas) return false;
@@ -885,7 +888,7 @@ bool MainWindow::saveACopy(CanvasWidget* canvas)
     // Les types de Personnaliser les formats de fichier de la boîte Enregistrer ; un format désactivé devient psd
     QString filter, wanted = suffix;
     const QStringList filters = saveformats::dialogFilters(wanted, &filter);
-    const QString start = startFile(dir, (prefs_.doNotAppendCopy ? base : tr("%1 copie").arg(base)) + QLatin1Char('.') + wanted);
+    const QString start = startFile(dir, (prefs_.doNotAppendCopy || s->path().isEmpty() ? base : tr("%1 copie").arg(base)) + QLatin1Char('.') + wanted);
     QString path = QFileDialog::getSaveFileName(this, tr("Enregistrer une copie"), start, filters.join(QStringLiteral(";;")), &filter);
     if (path.isEmpty()) return false;
     if (QFileInfo(path).suffix().isEmpty()) {
@@ -1113,7 +1116,7 @@ bool MainWindow::closeDocumentView(CanvasWidget* canvas)
     return i < 0 || closeTab(i);
 }
 
-bool MainWindow::closeTab(int index, bool several)
+bool MainWindow::closeTab(int index, bool several, CloseAnswers* answers)
 {
     auto* canvas = canvasAt(index);
     if (!canvas) return true;
@@ -1144,14 +1147,31 @@ bool MainWindow::closeTab(int index, bool several)
         const QPointer<CanvasWidget> closing(canvas);
         auto answer = QMessageBox::Save;
         for (bool saved = false; answer == QMessageBox::Save && !saved;) {
-            answer = QMessageBox::question(this, tr("Fermer le document"), tr("Enregistrer les modifications de « %1 » ?").arg(canvas->session()->title()),
-                                           QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel, QMessageBox::Save);
-            if (answer == QMessageBox::Cancel) return false;
+            Session* s = canvas->session();
+            // « Appliquer à tous » répond pour les documents en question à l'ouverture ; celui dont l'enregistrement échoue est
+            // redemandé, et ceux d'après aussi (PhotoCraft #8983)
+            if (answers && answers->all && answers->has(s)) {
+                answer = *answers->all;
+            } else {
+                QMessageBox box(QMessageBox::Question, tr("Fermer le document"), tr("Enregistrer les modifications de « %1 » ?").arg(s->title()),
+                                QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel, this);
+                box.setDefaultButton(QMessageBox::Save);
+                QCheckBox* all = nullptr;
+                if (answers && std::ranges::count_if(answers->asked, [this](const QPointer<Session>& o) { return o && o->isModified() && !viewsOf(o).empty(); }) > 1) {
+                    all = new QCheckBox(tr("Appliquer à tous"));
+                    all->setObjectName(QStringLiteral("closeApplyToAll"));
+                    box.setCheckBox(all);
+                }
+                answer = static_cast<QMessageBox::StandardButton>(box.exec());
+                if (answer == QMessageBox::Cancel) return false;
+                if (answers) answers->all = all && all->isChecked() ? std::optional(answer) : std::nullopt;
+            }
             if (answer != QMessageBox::Save) break;
             saveAsCancelled_ = false;
             saved = save(canvas);
             if (!closing) return true; // un script l'a fermé pendant l'enregistrement
             if (!saved && saveAsCancelled_ && !several) return false;
+            if (!saved && answers) answers->all.reset();
         }
         index = area_->indexOf(canvas);
         // Ne pas enregistrer rend l'onglet d'avant
@@ -1803,5 +1823,6 @@ void MainWindow::removeDocument(int index)
             if (slot.owner == s) slot = {};
     area_->removeDocument(index);
     if (last) cloneSourcePanel_->refresh();
+    if (area_->count() == 0) setScreenMode(0); // le plein écran montre un document (PhotoCraft #9349)
     updateActions(); // l'onglet suivant était déjà montré : seul le nombre de documents vient de changer
 }
