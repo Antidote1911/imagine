@@ -320,6 +320,17 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
         updateTabTitle(canvas);
         updateSaveAll();
     });
+    // Les commandes d'un calque vidéo dépendent de l'image montrée ; pendant la lecture, dix fois par seconde au plus
+    auto* onFrame = new QTimer(canvas);
+    onFrame->setSingleShot(true);
+    onFrame->setInterval(100);
+    connect(onFrame, &QTimer::timeout, canvas, [this, canvas] {
+        if (canvas == currentCanvas()) updateActions();
+    });
+    connect(session, &Session::timelineChanged, onFrame, [session, onFrame] {
+        const img::Layer* l = session->doc().activeLayer();
+        if (l && img::isVideo(*l) && !onFrame->isActive()) onFrame->start();
+    });
     connect(session, &Session::historyChanged, canvas, [this, canvas] {
         updateActions();
         if (canvas == currentCanvas()) symmetryChanged();

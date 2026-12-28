@@ -789,22 +789,21 @@ void MainWindow::updateActions()
         commands_[QStringLiteral("layer.videoLayers.newBlankVideoLayer")]->setEnabled(layered); // PhotoCraft #30672
         if (!layered) // ces documents n'ont pas de calque où importer (PhotoCraft #30968)
             for (const char* id : {"file.placeEmbedded", "file.placeLinked"}) commands_[QLatin1String(id)]->setEnabled(false);
-        for (const char* id : {"insertBlankFrame", "duplicateFrame", "deleteFrame", "replaceFootage", "interpretFootage", "showAlteredVideo", "restoreFrame",
-                               "restoreAllFrames", "reloadFrame", "rasterize"})
-            commands_[QStringLiteral("layer.videoLayers.") + QLatin1String(id)]->setEnabled(active && img::isVideo(*active));
-        // Grisées tant qu'elles ne peuvent rien faire (PhotoCraft #30678)
-        if (active && img::isVideo(*active)) {
-            for (const auto& [id, what] : {std::pair("insertBlankFrame", img::VideoCommand::InsertBlank), std::pair("duplicateFrame", img::VideoCommand::Duplicate),
-                                           std::pair("deleteFrame", img::VideoCommand::Delete), std::pair("restoreFrame", img::VideoCommand::Restore),
-                                           std::pair("restoreAllFrames", img::VideoCommand::RestoreAll)})
-                commands_[QStringLiteral("layer.videoLayers.") + QLatin1String(id)]->setEnabled(img::canVideoCommand(s->doc(), what));
-            if (active->video->path.empty()) commands_[QStringLiteral("layer.videoLayers.reloadFrame")]->setEnabled(false);
-        }
+        const auto video = [this](const char* id) { return commands_[QStringLiteral("layer.videoLayers.") + QLatin1String(id)]; };
+        video("newVideoLayerFromFile")->setEnabled(layered); // PhotoCraft #31255
+        // Chacune selon ce qu'elle a à faire, sur un seul calque choisi (PhotoCraft #30678, #31792)
+        for (const auto& [id, command] : {std::pair{"insertBlankFrame", img::VideoCommand::InsertBlank}, {"duplicateFrame", img::VideoCommand::Duplicate}, {"deleteFrame", img::VideoCommand::Delete},
+                                          {"restoreFrame", img::VideoCommand::Restore}, {"restoreAllFrames", img::VideoCommand::RestoreAll}, {"showAlteredVideo", img::VideoCommand::ShowAltered}})
+            video(id)->setEnabled(s && img::canVideoCommand(s->doc(), command));
+        const bool film = active && img::isVideo(*active), oneFilm = film && s->doc().selectedLayers().size() < 2, started = film && !img::beforeClip(s->doc(), *active);
+        video("interpretFootage")->setEnabled(film);
+        video("replaceFootage")->setEnabled(oneFilm);
+        video("reloadFrame")->setEnabled(oneFilm && !active->video->path.empty());
+        video("rasterize")->setEnabled(oneFilm && started); // elle garde l'image de la tête de lecture
         // Nommée d'après ce qu'elle fera (PhotoCraft #30676)
         commands_[QStringLiteral("layer.videoLayers.showAlteredVideo")]->setText(
             active && img::isVideo(*active) && active->video->showAltered ? tr("Masquer la vidéo modifiée") : tr("Afficher la vidéo modifiée"));
-        if (s && s->doc().selectedLayers().size() > 1) commands_[QStringLiteral("layer.videoLayers.replaceFootage")]->setEnabled(false); // PhotoCraft #31792
-        commands_[QStringLiteral("layer.rasterize.video")]->setEnabled(active && img::isVideo(*active));
+        commands_[QStringLiteral("layer.rasterize.video")]->setEnabled(started);
         commands_[QStringLiteral("file.export.renderVideo")]->setEnabled(
             s && std::ranges::any_of(s->doc().layers(), [](const img::Layer& l) { return !l.background; }));
         commands_[QStringLiteral("layer.rasterize.layer")]->setEnabled(active && (active->fill || active->vmask || active->text || active->smart));

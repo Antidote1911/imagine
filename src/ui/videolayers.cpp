@@ -103,8 +103,7 @@ bool MainWindow::newVideoLayerFromFile(const QString& given)
     img::Footage footage;
     if (!loadFootage(s, absolute, title, footage)) return false;
     if (!editVideo(tr("Ajouter un calque vidéo"), [&](img::Document& d) { return img::addVideoLayer(d, footage, absolute.toStdString(), (stem.isEmpty() ? tr("Vidéo") : stem).toStdString()); }))
-        return false;
-    showPanel(QStringLiteral("timeline"));
+        return false; // le panneau Montage garde sa visibilité (PhotoCraft 7d8ea2ad34)
     footageWarnings(footage, title);
     return true;
 }
@@ -133,6 +132,10 @@ bool MainWindow::reloadVideoFrame()
     const img::Layer* l = s ? s->doc().activeLayer() : nullptr;
     if (!l || !img::isVideo(*l)) return false;
     const QString title = tr("Recharger l'image");
+    if (img::beforeClip(s->doc(), *l)) { // avant de lire le fichier
+        emit s->refused(QString::fromStdString(img::beforeClipRefusal()));
+        return false;
+    }
     img::Footage footage;
     if (!l->video->path.empty()) { // sinon la commande dit elle-même qu'il n'y a rien à relire
         const QString stored = QString::fromStdString(l->video->path), file = footage::resolve(stored, s->path());

@@ -1256,7 +1256,7 @@ void MainWindow::duplicateImage()
 void MainWindow::strokeDialog()
 {
     Session* s = currentSession();
-    if (!s || currentCanvas()->isStroking() || !canPaint(s, true) || !s->canStroke()) return;
+    if (!s || currentCanvas()->isStroking() || !canPaint(s, true) || !s->canStroke() || s->refusedBeforeClip()) return;
     // La boîte de Photoshop : Contour (Épaisseur, Couleur), Position, Fusion
     QDialog dlg(this);
     dlg.setWindowTitle(tr("Contour"));
@@ -1392,7 +1392,7 @@ void MainWindow::fillDialog(int wanted, FillStart start)
         statusBar()->showMessage(tr("Plusieurs calques sont sélectionnés : sélectionnez-en un seul pour le remplir."), 5000);
         return;
     }
-    if (!canPaint(s, true)) return;
+    if (!canPaint(s, true) || s->refusedBeforeClip()) return;
     using enum fillwith::FillContents;
     const auto restore = qScopeGuard([this, start, kept = std::tuple(fillContents_, fillMode_, fillOpacity_, fillPreserve_, fillAdapt_)] {
         if (start == FillStart::AtOnce || start == FillStart::Key) std::tie(fillContents_, fillMode_, fillOpacity_, fillPreserve_, fillAdapt_) = kept;

@@ -352,7 +352,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
          }}},
         {QStringLiteral("filter.render.fibers"), {[this] {
              Session* s = idleSession();
-             if (!s || !s->canAdjust()) return;
+             if (!s || !s->canAdjust() || s->refusedBeforeClip()) return;
              if (auto done = runFibers(this, s, tools_.foreground, tools_.background)) {
                  lastFilter_ = std::move(done);
                  updateActions();

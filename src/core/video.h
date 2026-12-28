@@ -48,6 +48,7 @@ struct VideoData {
     std::string path;                               // fichier ou dossier du métrage ; vide : calque vidéo vide
     float fps = 30.f;
     bool showAltered = true; // Afficher la vidéo altérée ; sinon, le métrage
+    int start = 0;           // image du montage où le plan commence ; avant elle, le calque ne montre rien
 
     int count() const { return static_cast<int>(frames.size()); }
     // Le calque montre-t-il ses images retouchées ? Un métrage gardé sans ses images d'origine les montre toujours
@@ -58,10 +59,16 @@ struct VideoData {
         static const std::vector<VideoFrame> nothing{std::make_shared<const Plane>()};
         return showsFrames() ? frames : originals ? *originals : nothing;
     }
+    // L'image du plan à la tête de lecture, qui peut dépasser la dernière ; rien avant le début du plan
+    std::optional<int> frameAt(const std::optional<Timeline>& t) const { return !t ? std::optional(0) : t->current < start ? std::nullopt : std::optional(t->current - start); }
 };
 
 // Le calque montre-t-il une vidéo ? (un calque vidéo devenu objet dynamique ou texte n'en est plus un)
 bool isVideo(const Layer& l);
+bool beforeClip(const Document& doc, const Layer& l); // calque vidéo dont le plan commence après la tête de lecture
+std::string beforeClipRefusal();
+// Pourquoi l'image montrée ne se retouche pas : avant le début du plan, ou vidéo altérée masquée (la retouche se perdrait) ; vide sinon
+std::string videoPaintRefusal(const Document& doc, const Layer& l);
 bool sameFrame(const Plane& a, const Plane& b); // mêmes pixels au même endroit
 
 void syncVideo(Document& doc);  // les calques vidéo montrent leur image à la tête de lecture
@@ -95,7 +102,7 @@ bool setTimelineProps(Document& doc, const TimelineProps& props);
 // ---- Calques vidéo : chaque commande rend un message d'erreur, vide si elle a réussi
 enum class VideoCommand { InsertBlank, Duplicate, Delete, Restore, RestoreAll, ShowAltered };
 std::string videoCommand(Document& doc, VideoCommand command); // sur le calque actif
-// Cette commande peut-elle agir sur le calque actif ? Dupliquer et Restaurer l'image demandent qu'elle soit retouchée, Restaurer
+// Cette commande peut-elle agir sur le seul calque choisi ? Dupliquer et Restaurer l'image demandent qu'elle soit retouchée, Restaurer
 // toutes les images qu'une le soit (PhotoCraft #30678)
 bool canVideoCommand(const Document& doc, VideoCommand command);
 std::string addBlankVideoLayer(Document& doc, const std::string& baseName);

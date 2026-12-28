@@ -2908,7 +2908,7 @@ bool Session::nothingToStroke() const
 bool Session::stroke(int width, int location, const img::ToolColor& color, const img::FillOptions& options)
 {
     img::Plane* target = paintTarget();
-    if (!target || targetLocked() || !canStroke() || nothingToStroke()) return false;
+    if (!target || targetLocked() || !canStroke() || nothingToStroke() || refusedBeforeClip()) return false;
     const img::Mask edge = doc_.hasSelection() ? doc_.selection() : img::selectionFromLayer(*doc_.activeLayer(), doc_.width(), doc_.height());
     const img::Mask band = img::strokeBand(edge, width, location, !doc_.hasSelection());
     img::FillOptions o = options;
@@ -5800,7 +5800,7 @@ bool Session::fill(const img::ToolColor& color, const img::FillOptions& options,
         return fillInks(pattern ? std::nullopt : std::optional(color), options, label, doc_.selection(),
                         [&](img::Plane& ink, const img::FillOptions& o) { return img::fillPattern(ink, doc_.bounds(), *pattern, doc_.selection(), o, true); });
     img::Plane* target = paintTarget();
-    if (!target || targetLocked()) return false;
+    if (!target || targetLocked() || refusedBeforeClip()) return false;
     img::FillOptions o = options;
     o.fillRule = true;
     o.lab8 = true;
@@ -5834,7 +5834,7 @@ bool Session::fill(const img::ToolColor& color, const img::FillOptions& options,
 bool Session::fillScripted(const img::Pattern& pattern, img::ScriptedPattern script, const img::FillOptions& options, const QString& label, QString* why)
 {
     img::Plane* target = paintTarget();
-    if (!target || targetLocked()) return false;
+    if (!target || targetLocked() || refusedBeforeClip()) return false;
     if (script.usesPath() && hasSelectedPath()) script.path = img::scriptLines(*pathAt(doc_.activePath));
     if (script.script == img::PatternScript::PlaceAlongPath && !script.path) {
         if (why) *why = tr("Aucun tracé n'est sélectionné. Sélectionnez au moins un tracé.");
@@ -5925,6 +5925,8 @@ QString Session::fillHistory(const img::FillOptions& options, const QString& lab
     const img::Mask& where = area ? *area : doc_.selection();
     img::Plane* target = paintTarget();
     if (!target || targetLocked()) return tr("La cible ne peut pas être remplie.");
+    if (!grayTarget())
+        if (const std::string why = img::videoPaintRefusal(doc_, *doc_.activeLayer()); !why.empty()) return QString::fromStdString(why);
     if (allInks()) return tr("Remplir avec l'historique ne va pas dans toutes les couches d'un document Multicouche : ciblez une couche.");
     const img::History& h = history_;
     if (!h.hasSource()) return tr("La source de la Forme d'historique a été supprimée : choisissez une nouvelle source dans le panneau Historique.");
@@ -6446,7 +6448,7 @@ bool Session::fillPath(int index, const img::ToolColor& color, const img::FillOp
 {
     const img::Mask area = pathArea(index, feather, antialias, subs);
     img::Plane* target = paintTarget();
-    if (area.empty() || !target || targetLocked()) return false;
+    if (area.empty() || !target || targetLocked() || refusedBeforeClip()) return false;
     if (allInks())
         return fillInks(pattern ? std::nullopt : std::optional(color), options, tr("Remplir le tracé"), area,
                         [&](img::Plane& ink, const img::FillOptions& o) { return img::fillPattern(ink, doc_.bounds(), *pattern, area, o, true); });
@@ -6653,7 +6655,7 @@ img::OutlineResult Session::outlineFill(const std::vector<img::PointF>& points, 
     if (options.paint.mode == img::BlendMode::Clear && (newLayer || grayTarget() || !targetHasTransparency())) return {};
     img::Plane fresh;
     if (newLayer && !doc_.color.format.plainRgb8()) fresh.pixels.setColor(std::make_shared<const img::DocumentColor>(doc_.color));
-    if (!newLayer && (targetLocked() || (alphaTarget() < 0 && (!doc_.hasActive() || !doc_.shown(doc_.active()))))) return {};
+    if (!newLayer && (targetLocked() || (alphaTarget() < 0 && (!doc_.hasActive() || !doc_.shown(doc_.active())))) || (!newLayer && refusedBeforeClip())) return {};
     img::Plane* target = newLayer ? &fresh : paintTarget();
     if (!target) return {};
     if (allInks() && !inkPass_) {
@@ -6695,7 +6697,7 @@ bool Session::bucketFill(QPoint at, const img::ToolColor& color, int tolerance, 
 {
     if (allInks() && !inkPass_) return eachInk([&] { return bucketFill(at, color, tolerance, contiguous, antialias, allLayers, options, pattern); });
     img::Plane* layer = paintTarget();
-    if (!layer || !docRect().contains(at) || targetLocked()) return false;
+    if (!layer || !docRect().contains(at) || targetLocked() || refusedBeforeClip()) return false;
     if (doc_.hasSelection() && doc_.selection().at(at.x(), at.y()) == 0) return false; // clic hors de la sélection
     const bool indexed = !grayTarget() && doc_.color.format.mode == img::ColorMode::Indexed;
     if (indexed && options.mode == img::BlendMode::Clear) return false;
@@ -6879,7 +6881,7 @@ bool Session::gradient(QPointF from, QPointF to, const img::GradientOptions& opt
         return classic ? tr("Dessiner un dégradé classique sur le masque") : tr("Dessiner un dégradé sur le masque");
     };
     img::Plane* layer = paintTarget();
-    if (!layer || from == to || targetLocked()) return false;
+    if (!layer || from == to || targetLocked() || refusedBeforeClip()) return false;
     const img::PointF a{static_cast<float>(from.x()), static_cast<float>(from.y())}, b{static_cast<float>(to.x()), static_cast<float>(to.y())};
     if (spotTarget()) { // de l'encre : le dégradé se pose sur son ton (img::fillGradientInk)
         img::GradientOptions o = options;
@@ -7500,7 +7502,7 @@ bool Session::contentAwareFill(img::BlendMode mode, float opacity, bool preserve
         return false;
     }
     img::Layer* layer = doc_.activeLayer();
-    if (!layer || !doc_.hasSelection() || targetLocked()) return false;
+    if (!layer || !doc_.hasSelection() || targetLocked() || refusedBeforeClip()) return false;
     img::Plane* target = paintTarget();
     if (!target) return false;
     const bool keepAlpha = !grayTarget() && (preserveTransparency || layer->transparencyLocked());
@@ -7630,7 +7632,7 @@ bool Session::removeStrokes(const std::vector<img::RemoveArea>& strokes, const R
     img::Layer* layer = doc_.activeLayer();
     const bool under = removeFillsPixels(), gray = grayTarget() && !under;
     img::Plane* target = under ? layer : paintTarget();
-    if (!target || (under ? layer->pixelsLocked() : targetLocked())) return false;
+    if (!target || (under ? layer->pixelsLocked() : targetLocked()) || refusedBeforeClip(under)) return false;
     img::PixelSource sample;
     if (settings.allLayers && !gray) {
         sample = imageSampler();
@@ -7703,7 +7705,7 @@ bool Session::contentAwareMove(QPoint offset, const PatchSettings& settings, con
             return contentAwareMove(offset, settings, transform, why);
         });
     img::Layer* layer = doc_.activeLayer();
-    if (!layer || !doc_.hasSelection() || targetLocked()) return false;
+    if (!layer || !doc_.hasSelection() || targetLocked() || refusedBeforeClip()) return false;
     img::Plane* target = paintTarget();
     if (!target) return false;
     const bool keepAlpha = !grayTarget() && layer->transparencyLocked();
@@ -7835,7 +7837,7 @@ bool Session::redEye(QPoint at, int pupil, int darken, QRect box)
 {
     img::Layer* layer = doc_.activeLayer();
     box = box.intersected(docRect());
-    if (!layer || !layer->hasPixels() || grayTarget() || targetLocked() || (box.isEmpty() && !docRect().contains(at))) return false;
+    if (!layer || !layer->hasPixels() || grayTarget() || targetLocked() || (box.isEmpty() && !docRect().contains(at)) || refusedBeforeClip()) return false;
     // Un clic hors de la sélection ne fait rien
     if (box.isEmpty() && doc_.hasSelection() && doc_.selection().at(at.x(), at.y()) == 0) return false;
     const bool keepClear = layer->transparencyLocked();
@@ -12126,7 +12128,7 @@ bool Session::combineShapes(std::optional<img::PathOp> op, const QString& label,
 bool Session::fillShapePixels(const img::Path& shape, const img::ToolColor& color, const img::FillOptions& options, bool antialias, const QString& label)
 {
     img::Plane* target = paintTarget();
-    if (shape.empty() || !target || targetLocked()) return false;
+    if (shape.empty() || !target || targetLocked() || refusedBeforeClip()) return false;
     img::Mask area = img::pathMask(shape, doc_.width(), doc_.height(), antialias);
     if (doc_.hasSelection()) area.combine(doc_.selection(), img::Mask::Op::Intersect);
     img::FillOptions o = options;
@@ -12792,6 +12794,15 @@ bool Session::endPreview(bool keep, const QString& label, bool layerCopy)
     preview_.reset();
     inksBefore_.clear();
     return painted(shown, label);
+}
+
+bool Session::refusedBeforeClip(bool pixels)
+{
+    const img::Layer* layer = doc_.activeLayer();
+    const std::string why = !layer || (!pixels && grayTarget()) ? std::string() : img::videoPaintRefusal(doc_, *layer);
+    if (why.empty()) return false;
+    emit refused(QString::fromStdString(why));
+    return true;
 }
 
 bool Session::targetLocked() const

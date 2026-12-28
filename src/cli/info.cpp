@@ -614,6 +614,7 @@ struct Tree {
             video.set("frames", l.video->count());
             video.set("fps", num(l.video->fps));
             video.set("showAltered", l.video->showAltered);
+            if (l.video->start) video.set("start", l.video->start);
             video.set("source", source);
             v.set("video", video);
         }

@@ -3811,8 +3811,7 @@ private slots:
         // Remplacer le métrage : un seul calque choisi (PhotoCraft #31792)
         const int only = s->doc().active();
         s->setLayerSelection({0, only}, only);
-        QTRY_VERIFY(!cmd("replaceFootage")->isEnabled() && cmd("insertBlankFrame")->isEnabled());
-        QVERIFY(!cmd("duplicateFrame")->isEnabled()); // image encore vide (PhotoCraft #30678)
+        QTRY_VERIFY(!cmd("replaceFootage")->isEnabled() && !cmd("insertBlankFrame")->isEnabled()); // PhotoCraft #30678
         s->setLayerSelection({only}, only);
         QTRY_VERIFY(cmd("replaceFootage")->isEnabled());
         const auto paint = [&](img::Rgba8 c) {
@@ -3865,7 +3864,11 @@ private slots:
         QTRY_COMPARE(cmd("showAlteredVideo")->text(), QStringLiteral("Afficher la vidéo modifiée"));
         s->undo();
         QVERIFY(video().showAltered);
-        QVERIFY(!cmd("reloadFrame")->isEnabled()); // sans métrage, rien à recharger (PhotoCraft #30678)
+        // Recharger un calque vide : refusé, sans état d'historique
+        const int before = s->history().index();
+        QVERIFY(!cmd("reloadFrame")->isEnabled());
+        cmd("reloadFrame")->trigger();
+        QCOMPARE(s->history().index(), before);
         w.command(QStringLiteral("layer.rasterize.video"))->trigger();
         QVERIFY(!s->doc().activeLayer()->video);
         QCOMPARE(shown(), red);
@@ -3964,7 +3967,7 @@ private slots:
         }
         QVERIFY(w.newVideoLayerFromFile(gif));
         QCOMPARE(w.currentSession()->history().label(w.currentSession()->history().index()), QStringLiteral("Ajouter un calque vidéo")); // PhotoCraft #31250
-        QVERIFY(panel->isChecked()); // le panneau Montage s'ouvre
+        QVERIFY(!panel->isChecked()); // le panneau Montage garde sa visibilité (PhotoCraft 7d8ea2ad34)
         const auto layer = [&]() -> const img::Layer& { return *s->doc().activeLayer(); };
         QCOMPARE(QString::fromStdString(layer().name), QStringLiteral("anim 1"));
         QCOMPARE(layer().video->count(), 3);

@@ -398,7 +398,7 @@ struct ChannelMaskGroup {
 void MainWindow::applyImageDialog()
 {
     Session* s = idleSession();
-    if (!s || !canPaint(s) || !s->paintTarget()) return;
+    if (!s || !canPaint(s) || !s->paintTarget() || s->refusedBeforeClip()) return;
     auto last = property("applyImage").value<ApplyImageMemory>();
     const bool gray = s->grayTarget(); // masque de fusion ou couche alpha : une seule couche
     // Les sources : les documents ouverts de la même taille et de la même profondeur (comme dans Photoshop)

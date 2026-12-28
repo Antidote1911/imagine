@@ -57,7 +57,7 @@ bool CanvasWidget::strokePath(const img::Path& path, Tool tool, bool simulatePre
     }
     if (session_->allInks() && !session_->inkPass()) return session_->eachInk([&] { return strokePath(path, tool, simulatePressure); });
     auto* layer = session_->doc().activeLayer();
-    if (drag_ != Drag::None || isStroking() || !layer || !session_->paintTarget() || session_->targetLocked() || !PathStrokeChoice::accepts(tool)) return false;
+    if (drag_ != Drag::None || isStroking() || !layer || !session_->paintTarget() || session_->targetLocked() || !PathStrokeChoice::accepts(tool) || session_->refusedBeforeClip()) return false;
     if (!session_->grayTarget()) {
         const auto reason = formatRefusal(tool, session_->doc().color.format);
         if (!reason.isEmpty() && !(tool == Tool::PatternStamp && ownPalette())) {
@@ -185,7 +185,7 @@ bool CanvasWidget::playTape(const std::string& text)
 {
     if (session_->allInks() && !session_->inkPass()) return session_->eachInk([&] { return playTape(text); });
     img::Layer* layer = session_->doc().activeLayer();
-    if (drag_ != Drag::None || isStroking() || !layer || !session_->paintTarget() || session_->targetLocked()) return false;
+    if (drag_ != Drag::None || isStroking() || !layer || !session_->paintTarget() || session_->targetLocked() || session_->refusedBeforeClip()) return false;
     const QByteArray bytes = qUncompress(QByteArray::fromBase64(QByteArray::fromStdString(text)));
     QDataStream in(bytes);
     in.setVersion(QDataStream::Qt_6_0);

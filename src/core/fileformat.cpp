@@ -1513,7 +1513,14 @@ void writeDocument(Writer& w, const Document& source, std::span<const uint8_t> t
             w.endChunk(c);
         }
 
-        if (isVideo(l)) writeVideo(w, *l.video, doc.color);
+        if (isVideo(l)) {
+            writeVideo(w, *l.video, doc.color);
+            if (l.video->start > 0) { // le début du plan (une ancienne version ignore le bloc)
+                c = w.beginChunk("LVST");
+                w.u32(static_cast<uint32_t>(l.video->start));
+                w.endChunk(c);
+            }
+        }
 
         // Masque de fusion du calque qui précède : une seule couche (le gris), tuiles compressées
         if (l.mask) {
@@ -2516,6 +2523,13 @@ bool readDocument(Reader r, Document& doc, std::string& error)
         } else if (is("LVID")) {
             if (layers.empty() || !(layers.back().video = readVideo(c, color)))
                 return fail(img::translate("core", "Le fichier est endommagé (images d'un calque vidéo illisibles)."));
+        } else if (is("LVST")) {
+            const uint32_t start = c.u32();
+            if (c.ok() && !layers.empty() && layers.back().video && start <= static_cast<uint32_t>(kMaxTimelineFrames)) {
+                VideoData v = *layers.back().video;
+                v.start = static_cast<int>(start);
+                layers.back().video = std::make_shared<const VideoData>(std::move(v));
+            }
         } else if (is("TIML") && c.left() >= 24) {
             Timeline t;
             const double fps = c.f64();

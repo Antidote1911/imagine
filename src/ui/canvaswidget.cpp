@@ -4650,6 +4650,7 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
                 refuse(tools_->tool, Refusal::Hidden);
                 return;
             }
+            if (session_->refusedBeforeClip()) return;
             // Avec Échantillonner tous les calques, le contenu d'un texte ou d'un objet dynamique n'est pas à écrire
             if (tools_->tool == Tool::ContentAwareMove && tools_->patch.moveAllLayers && awaitsPixels()) return refuse(tools_->tool, Refusal::Content);
             patchOffset_ = {};
@@ -4886,6 +4887,7 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
         return;
     }
     if (layerFirst && wrongFormat()) return;
+    if ((tools_->painting() || fills) && session_->refusedBeforeClip(removes)) return;
     if ((tools_->painting() || fills) && !session_->grayTarget() && (filled || layer->text || layer->smart) && (eraserTip || !brushesNewLayer()) &&
         asksPixels(*layer, eraserTip))
         return;

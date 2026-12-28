@@ -34935,6 +34935,51 @@ static void testVideoLayers()
     CHECK(rasterizeVideo(f) && !f.activeLayer()->video && int(f.activeLayer()->pixelAt(3, 3).r) == 1 && !rasterizeVideo(f));
     f.setActive(0);
     CHECK(addVideoLayer(f, footage, "", "clip").empty() && f.active() == 1); // au-dessus du calque actif
+
+    // Le plan commence à la tête de lecture : rien avant, ses images ensuite, la dernière après (PhotoCraft 9ca9b70e0b)
+    Document p(16, 16);
+    p.addLayer("Fond");
+    createTimeline(p, 6, 12);
+    setTimelineFrame(p, 4);
+    CHECK(addVideoLayer(p, footage, "/tmp/clip.gif", "clip").empty() && p.timeline->duration == 7 && p.timeline->workEnd == 7 && p.timeline->current == 4);
+    CHECK(p.activeLayer()->video->start == 4 && p.activeLayer()->pixelAt(3, 3).r == 50);
+    const auto see = [&](int n) {
+        setTimelineFrame(p, n);
+        return int(p.activeLayer()->pixelAt(3, 3).a ? p.activeLayer()->pixelAt(3, 3).r : 0);
+    };
+    CHECK(see(3) == 0 && beforeClip(p, *p.activeLayer()) && see(5) == 60 && see(6) == 70 && !beforeClip(p, *p.activeLayer()));
+    CHECK(timelineTracks(p)[0].start == 4 && timelineTracks(p)[0].length == 3);
+    see(3);
+    p.activeLayer()->pixels.fillRect({0, 0, 16, 16}, {9, 0, 0, 255}); // rien ne garde cette retouche
+    CHECK(see(4) == 50 && see(3) == 0);
+    for (const VideoCommand c : {VideoCommand::InsertBlank, VideoCommand::Duplicate, VideoCommand::Delete, VideoCommand::Restore}) CHECK(videoCommand(p, c) == beforeClipRefusal());
+    CHECK(reloadFrame(p, footage) == beforeClipRefusal() && !rasterizeVideo(p) && videoCommand(p, VideoCommand::RestoreAll).empty());
+    see(5);
+    CHECK(videoCommand(p, VideoCommand::Duplicate).empty() && p.timeline->current == 6 && p.timeline->duration == 8 && see(7) == 70 && see(6) == 60);
+    {
+        const auto bytes = encodeDocument(p);
+        Document back;
+        std::string error;
+        CHECK(decodeDocument(bytes.data(), bytes.size(), back, error) && back.activeLayer()->video->start == 4 && setTimelineFrame(back, 3) && back.activeLayer()->pixelAt(3, 3).a == 0);
+    }
+    setTimelineProps(p, {.duration = 2}); // un montage plus court que le début du plan
+    CHECK(timelineTracks(p)[0].start == 4 && timelineTracks(p)[0].length == 1);
+    setTimelineProps(p, {.duration = kMaxTimelineFrames});
+    setTimelineFrame(p, kMaxTimelineFrames - 1);
+    CHECK(!addVideoLayer(p, footage, "", "clip").empty() && p.layerCount() == 2 && p.timeline->duration == kMaxTimelineFrames);
+
+    // Masquer la vidéo altérée d'un calque vidéo vide ne montre rien, sans perdre les retouches (PhotoCraft #30675)
+    Document e(16, 16);
+    e.addLayer("Fond");
+    addBlankVideoLayer(e, "Vidéo");
+    CHECK(!canVideoCommand(e, VideoCommand::Restore) && !canVideoCommand(e, VideoCommand::Duplicate) && canVideoCommand(e, VideoCommand::InsertBlank)); // PhotoCraft #30678
+    e.activeLayer()->pixels.fillRect({0, 0, 16, 16}, {90, 0, 0, 255});
+    CHECK(canVideoCommand(e, VideoCommand::Restore) && canVideoCommand(e, VideoCommand::Duplicate) && canVideoCommand(e, VideoCommand::RestoreAll));
+    CHECK(videoCommand(e, VideoCommand::ShowAltered).empty() && e.activeLayer()->pixelAt(3, 3).a == 0);
+    setTimelineFrame(e, 0);
+    CHECK(videoCommand(e, VideoCommand::ShowAltered).empty() && e.activeLayer()->pixelAt(3, 3).r == 90);
+    e.activeLayer()->pixels.fillRect({0, 0, 16, 16}, {90, 0, 0, 0}); // gommée jusqu'au bout : vide
+    CHECK(!canVideoCommand(e, VideoCommand::Restore) && !canVideoCommand(e, VideoCommand::RestoreAll));
     // Un groupe actif, ouvert ou non : le métrage va au-dessus de lui ; un plan de travail le reçoit (PhotoCraft #31253)
     for (const bool open : {true, false})
         for (const bool board : {false, true}) {

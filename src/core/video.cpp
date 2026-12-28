@@ -2,6 +2,7 @@
 
 #include "colormode.h"
 #include "document.h"
+#include "geometry.h"
 #include "nativepixels.h"
 #include "translate.h"
 
@@ -41,6 +42,16 @@ void Timeline::step(int delta)
 double Timeline::time() const { return current / static_cast<double>(std::max(fps, 1e-3f)); }
 
 bool isVideo(const Layer& l) { return l.video && !l.video->frames.empty() && l.hasPixels() && !l.smart && !l.text; }
+
+bool beforeClip(const Document& doc, const Layer& l) { return isVideo(l) && !l.video->frameAt(doc.timeline); }
+
+std::string beforeClipRefusal() { return translate("core", "Le plan du calque vidéo n'a pas commencé à la tête de lecture."); }
+std::string videoPaintRefusal(const Document& doc, const Layer& l)
+{
+    if (beforeClip(doc, l)) return beforeClipRefusal();
+    if (isVideo(l) && !l.video->showsFrames()) return translate("core", "La vidéo modifiée de ce calque est masquée. Affichez-la pour la retoucher.");
+    return {};
+}
 
 bool sameFrame(const Plane& a, const Plane& b)
 {
@@ -84,10 +95,12 @@ bool sameFrame(const Plane& a, const Plane& b)
 
 namespace {
 
-size_t playhead(const Document& doc, size_t frames)
+// L'image montrée : la dernière, une fois le plan fini ; rien avant son début
+std::optional<size_t> playhead(const Document& doc, const VideoData& v, size_t frames)
 {
-    const size_t at = doc.timeline ? static_cast<size_t>(std::max(0, doc.timeline->current)) : 0;
-    return frames ? std::min(at, frames - 1) : 0;
+    const auto at = v.frameAt(doc.timeline);
+    if (!at || !frames) return std::nullopt;
+    return std::min(static_cast<size_t>(std::max(0, *at)), frames - 1);
 }
 
 VideoFrame blankFrame() { return std::make_shared<const Plane>(); }
@@ -103,21 +116,32 @@ void growDuration(Timeline& t, int frames)
     t.clamp();
 }
 
-// Retouche du calque vidéo actif à la tête de lecture, puis affichage de son image
+// Place pour un plan de frames images à partir de start. Refusé au-delà de la limite du montage, sauf si la fin du plan ne
+// recule pas : un plan enregistré déjà trop loin se raccourcit (wasEnd : sa fin d'avant, 0 pour un nouveau)
+std::string makeRoom(Timeline& t, int start, int frames, int64_t wasEnd)
+{
+    const int64_t end = static_cast<int64_t>(start) + frames;
+    if (end > wasEnd && end > std::max(kMaxTimelineFrames, t.duration))
+        return arg(arg(translate("core", "Le plan finirait à l'image %1, et un montage est limité à %2 images."), std::to_string(end)), std::to_string(kMaxTimelineFrames));
+    growDuration(t, static_cast<int>(std::min<int64_t>(end, std::max(kMaxTimelineFrames, t.duration))));
+    return {};
+}
+
+// Retouche du calque vidéo actif, puis affichage de son image. edit reçoit celle du plan à la tête de lecture, rien avant son début
 // seek, s'il est rempli par edit : l'image où aller avant de l'afficher, pour que le trait suivant la peigne (PhotoCraft #30673)
-std::string editVideo(Document& doc, const std::function<std::string(VideoData&, size_t)>& edit, const std::optional<int>* seek = nullptr)
+std::string editVideo(Document& doc, const std::function<std::string(VideoData&, std::optional<size_t>)>& edit, const std::optional<int>* seek = nullptr)
 {
     Layer* l = doc.activeLayer();
     if (!l || !isVideo(*l)) return translate("core", "Sélectionnez un calque vidéo.");
     storeVideo(doc);
     VideoData v = *l->video;
-    if (std::string error = edit(v, doc.timeline ? static_cast<size_t>(doc.timeline->current) : 0); !error.empty()) return error;
-    const int n = v.count();
-    l->video = std::make_shared<const VideoData>(std::move(v));
+    const int64_t wasEnd = static_cast<int64_t>(v.start) + v.count();
+    if (std::string error = edit(v, playhead(doc, v, v.frames.size())); !error.empty()) return error;
     if (doc.timeline) {
-        growDuration(*doc.timeline, n);
-        if (seek && *seek) doc.timeline->current = **seek;
+        if (std::string error = makeRoom(*doc.timeline, v.start, v.count(), wasEnd); !error.empty()) return error;
+        if (seek && *seek) doc.timeline->current = std::min(v.start + **seek, doc.timeline->duration - 1);
     }
+    l->video = std::make_shared<const VideoData>(std::move(v));
     syncVideo(doc);
     return {};
 }
@@ -156,7 +180,8 @@ void syncVideo(Document& doc)
         Layer& l = doc.layer(i);
         const std::vector<VideoFrame>& shown = l.video->shown();
         if (shown.empty()) continue;
-        static_cast<Plane&>(l) = *shown[playhead(doc, shown.size())];
+        const auto at = playhead(doc, *l.video, shown.size());
+        static_cast<Plane&>(l) = at ? *shown[*at] : Plane();
         doc.tagged(l);
     }
 }
@@ -166,10 +191,10 @@ void storeVideo(Document& doc)
     for (int i = 0; i < doc.layerCount(); ++i) {
         const Layer& l = doc.layers()[static_cast<size_t>(i)];
         if (!isVideo(l) || !l.video->showsFrames()) continue; // le métrage montré n'est pas une retouche, ni un calque vide masqué
-        const size_t at = playhead(doc, l.video->frames.size());
-        if (sameFrame(l, *l.video->frames[at])) continue;
+        const auto at = playhead(doc, *l.video, l.video->frames.size());
+        if (!at || sameFrame(l, *l.video->frames[*at])) continue;
         VideoData v = *l.video;
-        v.frames[at] = std::make_shared<const Plane>(static_cast<const Plane&>(l));
+        v.frames[*at] = std::make_shared<const Plane>(static_cast<const Plane&>(l));
         doc.layer(i).video = std::make_shared<const VideoData>(std::move(v));
     }
 }
@@ -228,7 +253,9 @@ std::vector<TimelineTrack> timelineTracks(const Document& doc)
     for (int i = doc.layerCount() - 1; i >= 0; --i) {
         const Layer& l = doc.layer(i);
         if (l.group || l.background) continue;
-        out.push_back({l.name, i, 0, l.video ? std::clamp(l.video->count(), 1, duration) : duration});
+        // Un montage raccourci peut finir avant le début d'un plan
+        const int start = l.video ? l.video->start : 0;
+        out.push_back({l.name, i, start, l.video ? std::clamp(l.video->count(), 1, std::max(1, duration - start)) : duration});
     }
     return out;
 }
@@ -309,33 +336,12 @@ bool setTimelineProps(Document& doc, const TimelineProps& p)
 
 // ---------------------------------------------------------------- calques vidéo
 
-bool canVideoCommand(const Document& doc, VideoCommand command)
-{
-    const Layer* l = doc.activeLayer();
-    if (!l || !isVideo(*l)) return false;
-    const VideoData& v = *l->video;
-    const bool shown = v.showsFrames(); // les pixels du calque sont l'image retouchée à la tête de lecture
-    const size_t at = std::min(static_cast<size_t>(doc.timeline ? doc.timeline->current : 0), v.frames.size() - 1);
-    const auto painted = [&](size_t i) {
-        const Plane& frame = shown && i == at ? static_cast<const Plane&>(*l) : *v.frames[i];
-        if (v.originals && i < v.originals->size()) return !sameFrame(frame, *(*v.originals)[i]);
-        return (!v.originals && !v.path.empty()) || !sameFrame(frame, Plane());
-    };
-    const bool footage = !v.path.empty(); // ses images viennent du métrage : ni ajout ni retrait
-    switch (command) {
-    case VideoCommand::InsertBlank:
-    case VideoCommand::Delete: return !footage;
-    case VideoCommand::Duplicate: return !footage && painted(at);
-    case VideoCommand::Restore: return painted(at);
-    case VideoCommand::RestoreAll: return std::ranges::any_of(std::views::iota(size_t{0}, v.frames.size()), painted);
-    default: return true;
-    }
-}
-
 std::string videoCommand(Document& doc, VideoCommand command)
 {
     std::optional<int> seek;
-    return editVideo(doc, [&](VideoData& v, size_t cur) -> std::string {
+    return editVideo(doc, [&](VideoData& v, std::optional<size_t> at) -> std::string {
+        if (!at && command != VideoCommand::RestoreAll && command != VideoCommand::ShowAltered) return beforeClipRefusal();
+        const size_t cur = at.value_or(0);
         const auto room = [&] {
             const size_t n = std::max(v.frames.size(), v.originals ? v.originals->size() : 0);
             return n < static_cast<size_t>(kMaxTimelineFrames);
@@ -347,14 +353,12 @@ std::string videoCommand(Document& doc, VideoCommand command)
         switch (command) {
         case VideoCommand::InsertBlank: {
             if (!room()) return frameLimit();
-            const size_t at = std::min(cur + 1, v.frames.size());
-            insert(v.frames, at, blankFrame());
-            if (v.originals) insert(*v.originals, at, blankFrame());
-            seek = static_cast<int>(at);
+            insert(v.frames, cur + 1, blankFrame());
+            if (v.originals) insert(*v.originals, cur + 1, blankFrame());
+            seek = static_cast<int>(cur) + 1;
             break;
         }
         case VideoCommand::Duplicate: {
-            if (cur >= v.frames.size()) break;
             if (!room()) return frameLimit();
             if (v.originals) insert(*v.originals, cur + 1, original(cur));
             insert(v.frames, cur + 1, VideoFrame(v.frames[cur]));
@@ -362,12 +366,12 @@ std::string videoCommand(Document& doc, VideoCommand command)
             break;
         }
         case VideoCommand::Delete:
-            if (v.frames.size() < 2 || cur >= v.frames.size()) break;
+            if (v.frames.size() < 2) break;
             v.frames.erase(v.frames.begin() + static_cast<std::ptrdiff_t>(cur));
             if (v.originals && cur < v.originals->size()) v.originals->erase(v.originals->begin() + static_cast<std::ptrdiff_t>(cur));
             break;
         case VideoCommand::Restore:
-            if (cur < v.frames.size()) v.frames[cur] = original(cur);
+            v.frames[cur] = original(cur);
             break;
         case VideoCommand::RestoreAll: {
             const VideoFrame blank = blankFrame();
@@ -378,6 +382,38 @@ std::string videoCommand(Document& doc, VideoCommand command)
         }
         return {};
     }, &seek);
+}
+
+// Ce que la commande a à faire (PhotoCraft #30678). Une image gommée jusqu'au bout compte comme vide
+bool canVideoCommand(const Document& doc, VideoCommand command)
+{
+    const Layer* l = doc.activeLayer();
+    if (!l || !isVideo(*l) || doc.selectedLayers().size() > 1) return false;
+    const VideoData& v = *l->video;
+    const bool footage = !v.path.empty();
+    const auto at = playhead(doc, v, v.frames.size());
+    // Les pixels du calque sont l'image montrée, avec la retouche pas encore rangée
+    const bool own = at && v.showsFrames();
+    const auto blank = [](const Plane& p) { return p.pixels.tiles().empty() || contentBounds(p).empty(); };
+    const auto painted = [&](size_t i) {
+        const Plane& frame = own && i == *at ? static_cast<const Plane&>(*l) : *v.frames[i];
+        if (!v.originals) return footage || !blank(frame);
+        if (i >= v.originals->size()) return !blank(frame);
+        const Plane& original = *(*v.originals)[i];
+        return &frame != &original && !sameFrame(frame, original);
+    };
+    switch (command) {
+    case VideoCommand::InsertBlank:
+    case VideoCommand::Delete: return !footage; // les images d'un métrage sont celles de son fichier
+    case VideoCommand::Duplicate: return !footage && at && painted(*at);
+    case VideoCommand::Restore: return at && painted(*at);
+    case VideoCommand::RestoreAll:
+        for (size_t i = 0; i < v.frames.size(); ++i)
+            if ((!i || (own && (i == *at || i - 1 == *at)) || v.originals || v.frames[i] != v.frames[i - 1]) && painted(i)) return true;
+        return false;
+    case VideoCommand::ShowAltered: return true;
+    }
+    return false;
 }
 
 std::string addBlankVideoLayer(Document& doc, const std::string& baseName)
@@ -396,7 +432,7 @@ std::string addBlankVideoLayer(Document& doc, const std::string& baseName)
 bool rasterizeVideo(Document& doc)
 {
     Layer* l = doc.activeLayer();
-    if (!l || !isVideo(*l)) return false;
+    if (!l || !isVideo(*l) || beforeClip(doc, *l)) return false;
     l->video.reset(); // ses pixels sont déjà l'image affichée
     return true;
 }
@@ -411,8 +447,10 @@ std::string addVideoLayer(Document& doc, const Footage& footage, const std::stri
     v.frames = footage.frames;
     v.originals = footage.frames;
     v.path = path;
-    if (doc.timeline) growDuration(*doc.timeline, n);
-    else doc.timeline = Timeline::make(n, v.fps);
+    if (doc.timeline) { // le plan commence à la tête de lecture
+        v.start = doc.timeline->current;
+        if (std::string error = makeRoom(*doc.timeline, v.start, n, 0); !error.empty()) return error;
+    } else doc.timeline = Timeline::make(n, v.fps);
     place(doc, nextName(doc, baseName), std::move(v));
     return {};
 }
@@ -420,7 +458,7 @@ std::string addVideoLayer(Document& doc, const Footage& footage, const std::stri
 std::string replaceFootage(Document& doc, const Footage& footage, const std::string& path)
 {
     if (footage.frames.empty()) return translate("core", "Le métrage n'a aucune image.");
-    return editVideo(doc, [&](VideoData& v, size_t) {
+    return editVideo(doc, [&](VideoData& v, std::optional<size_t>) {
         v.frames = footage.frames;
         v.originals = footage.frames;
         v.path = path;
@@ -432,7 +470,7 @@ std::string replaceFootage(Document& doc, const Footage& footage, const std::str
 std::string interpretFootage(Document& doc, double fps)
 {
     if (!validFps(fps)) return translate("core", "La cadence doit être supérieure à 0 et d'au plus 1000 images par seconde.");
-    return editVideo(doc, [&](VideoData& v, size_t) {
+    return editVideo(doc, [&](VideoData& v, std::optional<size_t>) {
         v.fps = static_cast<float>(fps);
         return std::string{};
     });
@@ -442,8 +480,9 @@ std::string reloadFrame(Document& doc, const Footage& footage)
 {
     if (const Layer* l = doc.activeLayer(); l && isVideo(*l) && l->video->path.empty())
         return translate("core", "Ce calque n'a pas de fichier à recharger.");
-    return editVideo(doc, [&](VideoData& v, size_t cur) -> std::string {
-        const size_t at = std::min(cur, v.frames.size() - 1);
+    return editVideo(doc, [&](VideoData& v, std::optional<size_t> cur) -> std::string {
+        if (!cur) return beforeClipRefusal();
+        const size_t at = *cur;
         if (at >= footage.frames.size())
             return arg(arg(translate("core", "Le métrage n'a plus que %1 images : il n'a pas d'image %2 à recharger."), std::to_string(footage.frames.size())),
                        std::to_string(at + 1));

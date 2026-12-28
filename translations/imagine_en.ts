@@ -38303,6 +38303,18 @@ Data points must be set before measurements can be recorded.</translation>
         <source>Les %1 bits par couche de l&apos;image seront réduits à %2.</source>
         <translation>The image&apos;s %1 bits per channel will be reduced to %2.</translation>
     </message>
+    <message>
+        <source>Le plan du calque vidéo n&apos;a pas commencé à la tête de lecture.</source>
+        <translation>The video layer&apos;s clip has not started at the playhead.</translation>
+    </message>
+    <message>
+        <source>La vidéo modifiée de ce calque est masquée. Affichez-la pour la retoucher.</source>
+        <translation>This layer&apos;s altered video is hidden. Show it to edit it.</translation>
+    </message>
+    <message>
+        <source>Le plan finirait à l&apos;image %1, et un montage est limité à %2 images.</source>
+        <translation>The clip would end at frame %1, and a timeline is limited to %2 frames.</translation>
+    </message>
 </context>
 <context>
     <name>dicom::Stack</name>

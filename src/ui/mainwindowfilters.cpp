@@ -113,6 +113,7 @@ void MainWindow::renderArt(bool (*run)(QWidget*, Session*))
         QMessageBox::warning(this, tr("Imagine"), s->editingMask() ? tr("Le rendu ne s'applique pas à un masque.") : tr("Impossible : le calque est verrouillé."));
         return;
     }
+    if (l && l->hasPixels() && s->refusedBeforeClip()) return;
     run(this, s);
 }
 
@@ -665,6 +666,7 @@ void MainWindow::runPlugin(const QString& id)
 
 void MainWindow::renderClouds(bool difference)
 {
+    if (Session* own = currentSession(); own && own->refusedBeforeClip()) return;
     // Entre la couleur de premier plan et celle d'arrière-plan ; un nouveau motif à chaque fois
     const uint32_t seed = filterSeed();
     const Session* s = currentSession();
