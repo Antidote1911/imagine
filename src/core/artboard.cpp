@@ -694,6 +694,44 @@ bool autoNest(Document& doc, const std::vector<int>& moved)
     return true;
 }
 
+int settleContent(Document& doc, int at)
+{
+    const int from = artboardOf(doc, at);
+    if (from < 0 || from == at || doc.layer(at).clipped) return at;
+    const Rect b = shownBounds(doc, at);
+    if (b.empty()) return at;
+    const int cx = static_cast<int>(std::floor((2.0 * b.x + b.w) / 2)), cy = static_cast<int>(std::floor((2.0 * b.y + b.h) / 2));
+    if (doc.layer(from).artboard->rect.contains(cx, cy)) return at;
+    int above = from;
+    bool inside = false;
+    for (int i = doc.layerCount() - 1; i > from && above == from; --i)
+        if (const Layer& l = doc.layer(i); l.artboard && l.visible && l.artboard->rect.contains(cx, cy)) {
+            above = i;
+            inside = !(l.locks & (LockTransparency | LockPixels | LockPosition | LockAll));
+        }
+    const uint64_t uid = doc.layer(at).uid, active = doc.activeLayer()->uid;
+    std::vector<Layer> layers = doc.layers();
+    const int first = doc.subtreeStart(at);
+    std::vector<Layer> block(std::make_move_iterator(layers.begin() + first), std::make_move_iterator(layers.begin() + at + 1));
+    layers.erase(layers.begin() + first, layers.begin() + at + 1);
+    above -= at + 1 - first;
+    int to = inside ? above : above + 1;
+    while (!inside && to < static_cast<int>(layers.size()) && (layers[static_cast<size_t>(to)].depth > 0 || layers[static_cast<size_t>(to)].clipped)) {
+        // au-dessus de ce qui est écrêté au plan
+        int root = to;
+        while (root + 1 < static_cast<int>(layers.size()) && layers[static_cast<size_t>(root)].depth > 0) ++root;
+        if (!layers[static_cast<size_t>(root)].clipped) break;
+        to = root + 1;
+    }
+    const int shift = (inside ? layers[static_cast<size_t>(above)].depth + 1 : 0) - block.back().depth;
+    for (Layer& l : block) l.depth += shift;
+    layers.insert(layers.begin() + to, std::make_move_iterator(block.begin()), std::make_move_iterator(block.end()));
+    const auto rank = [&](uint64_t id) { return static_cast<int>(std::ranges::find(layers, id, &Layer::uid) - layers.begin()); };
+    const int now = rank(uid), front = rank(active);
+    doc.restore(std::move(layers), front, doc.selection());
+    return now;
+}
+
 bool isArtboardGuide(const Document& doc, const Guide& g)
 {
     for (const Layer& l : doc.layers())

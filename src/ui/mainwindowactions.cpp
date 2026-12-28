@@ -244,6 +244,16 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op)
                : content == 'c' ? opColor(op.text).value_or(tools_.foreground)
                                 : tools_.foreground;
     };
+    // Derrière et Effacer changent la transparence : une étape Remplir qui la conserve, ou un calque qui la verrouille, les
+    // refuse au lieu de ne rien changer (PhotoCraft #16707)
+    const auto refusesAlphaFill = [&](const img::atn::Op& fill) {
+        const auto asked = static_cast<img::BlendMode>(static_cast<int>(fill.v[2]));
+        if (s->grayTarget() || (asked != img::BlendMode::Behind && asked != img::BlendMode::Clear)) return false;
+        const img::Layer* l = s->doc().activeLayer();
+        if (fill.v[3] == 0 && !(l && !l->background && l->transparencyLocked())) return false;
+        actionsPanel_->setStepRefusal(tr("Derrière et Effacer ne peuvent pas changer une transparence verrouillée ou conservée."));
+        return true;
+    };
     // « Contour progressif » d'un outil de sélection
     const auto soft = [](img::Mask shape, double feather) { return feather > 0 ? img::featherSelection(shape, static_cast<float>(feather), false) : shape; };
     switch (op.kind) {
@@ -1293,6 +1303,7 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op)
         const bool transparency = !s->grayTarget() && s->targetHasTransparency();
         // Un masque ou une couche alpha refuse les modes de couleur, Derrière, Effacer et la transparence conservée (PhotoCraft #27910)
         if (const auto asked = static_cast<img::BlendMode>(static_cast<int>(op.v[2])); s->grayTarget() && (op.v[3] != 0 || usableMode(asked, false, false) != asked)) return false;
+        if (refusesAlphaFill(op)) return false;
         img::FillOptions options;
         options.opacity = static_cast<float>(op.v[1]) / 100.0f;
         options.mode = usableMode(static_cast<img::BlendMode>(static_cast<int>(op.v[2])), transparency, !s->grayTarget());
@@ -1308,6 +1319,7 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op)
         if (!fill || !pattern || !currentCanvas() || currentCanvas()->isStroking() || s->severalToFill() || !canPaint(s, true)) return false;
         const auto asked = static_cast<img::BlendMode>(static_cast<int>(op.v[2]));
         if (s->grayTarget() && (op.v[3] != 0 || usableMode(asked, false, false) != asked)) return false;
+        if (refusesAlphaFill(op)) return false;
         img::FillOptions options;
         options.opacity = static_cast<float>(op.v[1]) / 100.0f;
         options.mode = usableMode(asked, !s->grayTarget() && s->targetHasTransparency(), !s->grayTarget());

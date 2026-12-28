@@ -5479,6 +5479,7 @@ void Session::pasteImage(const QImage& image, const PastePlacement& placement, i
         layer.mask = img::maskFromSelection(doc_.selection(), into > 0);
         layer.mask->linked = false; // comme dans Photoshop : l'image se déplace sous le masque
     }
+    img::settleContent(doc_, at);
     if (doc_.hasSelection()) {
         lastSelection_ = doc_.selection();
         doc_.clearSelection();
@@ -6458,6 +6459,13 @@ bool Session::bucketFill(QPoint at, const img::ToolColor& color, int tolerance, 
     }
     if (pattern) return painted(fillTarget(*layer, [&](const img::Rect& r) { return img::fillPattern(*layer, r, *pattern, region, o, grayTarget()); }, region), tr("Pot de peinture"));
     return painted(fillTarget(*layer, color, region, o), tr("Pot de peinture"));
+}
+
+bool Session::patternTooLarge() const
+{
+    constexpr int kMaxEdge = 8000;
+    const img::Rect r = doc_.hasSelection() ? doc_.selection().bounds().intersected(doc_.bounds()) : doc_.bounds();
+    return std::max(r.w, r.h) > kMaxEdge;
 }
 
 std::optional<img::Pattern> Session::patternFromImage() const
@@ -10648,6 +10656,7 @@ void Session::stagePlacement(img::Layer layer, bool deselect, const QString& lab
         const int i = doc_.addLayer(layer.name);
         layer.depth = doc_.layer(i).depth;
         doc_.layer(i) = std::move(layer);
+        img::settleContent(doc_, i); // hors du plan de travail du calque actif (PhotoCraft #22471)
         doc_.setActive(i);
     }
     if (deselect) doc_.clearSelection();
@@ -11507,13 +11516,14 @@ int Session::newShapeLayer(const img::Path& shape, const img::ToolColor& color, 
     l.alignEdges = alignEdges;
     if (stroke) stroke->color = docColor(stroke->color);
     l.stroke = std::move(stroke);
+    const int now = img::settleContent(doc_, at);
     editingMask_ = false;
     showShapePath();
     emit layersChanged();
     emit pathsChanged();
     emit pixelsChanged(docRect());
     if (commitNow) commit(label.isEmpty() ? tr("Nouveau calque de forme") : label);
-    return at;
+    return now;
 }
 
 bool Session::addToShapeLayer(const img::Path& shape, img::PathOp op, const QString& label)

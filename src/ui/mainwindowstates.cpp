@@ -423,7 +423,7 @@ void MainWindow::updateActions()
         // Grisés quand un masque de fusion est la cible (PhotoCraft #18232)
         for (const char* id : {"edit.defineBrushPreset", "edit.definePattern"}) commands_[QLatin1String(id)]->setEnabled(s && !s->editingMask());
     // Définir un motif : sans sélection ou avec un seul rectangle net (PhotoCraft)
-    if (s && s->doc().hasSelection() && !s->doc().selection().sharpRect()) commands_[QStringLiteral("edit.definePattern")]->setEnabled(false);
+    if (s && s->doc().hasSelection() && !s->patternTooLarge() && !s->doc().selection().sharpRect()) commands_[QStringLiteral("edit.definePattern")]->setEnabled(false);
         commands_[QStringLiteral("select.transformSelection")]->setEnabled(s && s->doc().hasSelection() && !s->isTransforming());
         // Flamme, Cadre photo et Arbre : pas sur un groupe visé lui-même, un plan de travail excepté (PhotoCraft #30208)
         const img::Layer* drawn = s ? s->doc().activeLayer() : nullptr;

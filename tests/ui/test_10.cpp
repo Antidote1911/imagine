@@ -2465,6 +2465,31 @@ private slots:
         QVERIFY(panel->findChild<QWidget*>(QStringLiteral("sizeMinimum"))->isEnabled()); // variation de la taille : 80 %
         QVERIFY(!panel->findChild<QComboBox*>(QStringLiteral("opacityControl"))->isEnabled());
         QVERIFY(!panel->findChild<QWidget*>(QStringLiteral("opacityMinimum"))->isEnabled());
+        {
+            // Dynamique de forme et Transfert se montrent cochés, pour le Pinceau aussi, sans changer les réglages (PhotoCraft #25342)
+            auto* list = panel->findChild<QListWidget*>(QStringLiteral("brushSettingsSections"));
+            const img::BrushSettings kept = w.tools().brush;
+            for (const Tool tool : {Tool::Pencil, Tool::Brush}) {
+                w.setTool(tool);
+                img::BrushSettings& b = w.tools().activeBrush();
+                b.shapeDynamics.enabled = b.transfer.enabled = false;
+                b.pressureSize = b.pressureOpacity = true;
+                panel->refresh();
+                for (const int row : {1, 6}) {
+                    QCOMPARE(list->item(row)->checkState(), Qt::Checked);
+                    list->item(row)->setCheckState(Qt::Unchecked);
+                    QCOMPARE(list->item(row)->checkState(), Qt::Checked);
+                }
+                QVERIFY(!b.shapeDynamics.enabled && !b.transfer.enabled);
+                QVERIFY(!control->isEnabled());
+                b.pressureSize = b.pressureOpacity = false;
+                panel->refresh();
+                for (const int row : {1, 6}) QCOMPARE(list->item(row)->checkState(), Qt::Unchecked);
+            }
+            w.tools().brush = kept;
+            w.setTool(Tool::Pencil);
+            w.tools().pencil.pressureOpacity = true;
+        }
         w.tools().pencil.pressureSize = false;
         panel->refresh();
         QVERIFY(!panel->findChild<QLabel*>(QStringLiteral("sizeControlOverride"))->isVisibleTo(panel) && control->isEnabled());

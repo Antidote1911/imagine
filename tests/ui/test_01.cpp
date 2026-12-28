@@ -2678,6 +2678,16 @@ private slots:
         QVERIFY(!play(Mode::Hue, false));
         QVERIFY(!play(Mode::Normal, true));
         QVERIFY(play(Mode::Normal, false));
+        // Derrière et Effacer : refusés si l'étape conserve la transparence ou si le calque la verrouille (PhotoCraft #16707)
+        s->setEditingMask(false);
+        s->addLayer();
+        for (const Mode m : {Mode::Behind, Mode::Clear}) {
+            QVERIFY(!play(m, true));
+            s->doc().activeLayer()->locks = img::LockTransparency;
+            QVERIFY(!play(m, false));
+            s->doc().activeLayer()->locks = 0;
+            QVERIFY(play(m, false));
+        }
         panel->askContinue = nullptr;
         panel->setSets(ActionsPanel::defaultSets());
         s->setUnsaved(false);

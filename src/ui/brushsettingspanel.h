@@ -66,8 +66,9 @@ private:
     // rotation : la liste propose la Rotation (partout sauf l'opacité et le flux)
     QWidget* control(const QString& objectName, bool angle, std::function<img::BrushDynamic&(img::BrushSettings&)> dynamic,
                      std::function<bool()> overridden = {}, bool rotation = true);
-    bool pencilPressureSize() const;
-    bool pencilPressureOpacity() const;
+    bool takesPressureSize() const;
+    bool takesPressureOpacity() const;
+    bool heldByPressure(int section) const; // Dynamique de forme ou Transfert, coché par un bouton de pression
     QWidget* check(const QString& objectName, const QString& label, std::function<bool(const img::BrushSettings&)> get,
                    std::function<void(img::BrushSettings&, bool)> set);
     void edit(const std::function<void(img::BrushSettings&)>& f);

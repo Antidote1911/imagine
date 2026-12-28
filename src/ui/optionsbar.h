@@ -438,6 +438,7 @@ private:
     // Transformation manuelle
     QWidget* transform_ = nullptr;
     QCheckBox* referenceShown_ = nullptr;
+    QWidget* toWarp_ = nullptr; // bascule Transformation manuelle / Déformation
     QWidget* referenceGrid_ = nullptr;
     QButtonGroup* referenceAnchors_ = nullptr;
     QToolButton* transformRelative_ = nullptr;

@@ -1433,6 +1433,7 @@ public:
     // Edition › Utiliser comme motif : l'image fusionnée dans le cadre de la sélection rectangulaire (sinon toute
     // l'image) ; vide si la sélection n'est pas un rectangle net
     std::optional<img::Pattern> patternFromImage() const;
+    bool patternTooLarge() const; // la zone que prendrait le motif dépasse 8 000 pixels de côté
     // Pièce, « Utiliser le motif » : la sélection est réparée avec le motif
     bool patchWithPattern(const img::Pattern& pattern);
     // Sélection rapide : la trace (pixels du document) d'une forme de diamètre size, combinée selon op

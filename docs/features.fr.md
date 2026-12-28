@@ -311,7 +311,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Grands pinceaux : la peinture, le clonage, les retouches, la Forme double et le raccord du Correcteur se calculent sur plusieurs cœurs, en 8,
   16 et 32 bits. Les effets d’un calque ne sont pas recalculés quand la peinture ne change pas sa forme.
   En 16 et 32 bits, Flou et le Pinceau mélangeur suivent le pointeur jusqu’à 1000 px.
-- Les pixels semi-transparents se mêlent au damier en lumière linéaire.
+- Les pixels semi-transparents se mêlent au damier en lumière linéaire. Dans Préférences, l’image montre tout de suite le damier choisi ; Annuler rend l’ancien.
 - Chaque volet de document a sa barre d'état.
 - **Zoomer toutes les fenêtres** multiplie le zoom de chaque vue par le même facteur.
 - **Mettre à jour automatiquement les documents ouverts** (Préférences) relit un fichier changé par une autre application ; un
@@ -324,7 +324,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Image › Mode : Bitmap, Niveaux de gris, Bichromie, Couleurs indexées, RVB, CMJN, Lab et Multicouche ; 8, 16 et 32 bits par
   couche ; Table des couleurs ; les valeurs exactes sont gardées dans le document, pas seulement une copie RVB, masques de
   fusion et couches alpha compris. Si le nouveau mode ne garde pas certains calques de réglage, Imagine demande s'il faut les
-  supprimer ou aplatir l'image ; une action enregistre ce choix
+  supprimer ou aplatir l'image ; une action enregistre ce choix.
+  Bitmap, Bichromie et Couleurs indexées sont grisés en Niveaux de gris 16 bits : passez d'abord en 8 bits
 - Fusion, réglages, transformations, remplissages, dégradés, pinceau, gomme, outils de retouche, filtres, texte,
   formes, objets dynamiques et modules WebAssembly sont calculés dans le mode et la profondeur du document ; seuls les
   filtres Filter Factory passent encore par 8 bits : voir [todo.md](../todo.md)
@@ -762,6 +763,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Hors du canevas, les fichiers s'ouvrent dans des onglets distincts, dans l'ordre naturel de leurs noms.
 - Dans un document à plans de travail, l'image déposée va au centre du plan actif, où que soit le pointeur. Pour choisir un autre plan,
   cliquez d'abord sur l'un de ses calques.
+- Une image collée ou importée, ou une nouvelle forme, dont le centre est hors du plan de travail du calque actif se place au-dessus de
+  ce plan, ou dans celui qu’elle recouvre : elle n’est plus coupée.
 - Une forme qui dépasse du canevas reste entière après **Convertir en objet dynamique**. Un dégradé ou un motif réglé sur le canevas garde
   sa place.
 - Déposez un PDF multipage sur le canevas pour placer chaque page sur son propre calque. Imagine
@@ -1023,7 +1026,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   composants de forme** demande des tracés fermés : fermez ou supprimez d’abord les sous-tracés ouverts.
 - Pinceau et gomme (taille, dureté, opacité, flux), pression du stylet sur la taille et l'opacité, pipette, main, zoom
 - Crayon à bord net avec effacement automatique. La pression d’opacité active temporairement le Transfert
-  et ses variations d’opacité. La gomme propose les modes Pinceau, Crayon et Pavé.
+  et ses variations d’opacité. Avec le Pinceau et le Crayon, les boutons de pression cochent Dynamique de forme et Transfert
+  dans Paramètres de forme et verrouillent leur Contrôle. La gomme propose les modes Pinceau, Crayon et Pavé.
   Pour les pointes rondes mesurées en RVB, le Crayon et la gomme en mode Crayon suivent le même contour
   pixel par pixel. En 8 bits, la dureté modifie aussi quelques pixels du bord.
 - Aérographe (accumulation pointeur immobile)
@@ -1132,6 +1136,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - La colonne Calques, Couches et Tracés descend à 208 pixels. Son en-tête passe sur plusieurs lignes quand la place manque.
 - Edition › Remplir › Motif › Script dispose le motif selon un script, avec ses réglages et un aperçu.
 - Préférences › Journal de l'historique écrit une ligne par état dans un fichier texte.
+- Un motif défini depuis l’image est limité à 8 000 pixels de côté.
 - Motifs : panneau Motifs, Edition › Utiliser comme motif, Remplir et Pot de peinture avec un motif, outil
   Tampon de motif (`S`), source « Motif » du Correcteur, calque de remplissage Motif.
   Si la barre d'options manque de place, utilisez les flèches pour voir les autres réglages du Tampon de motif,
@@ -1233,6 +1238,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   dans la colonne de gauche du panneau Historique (un état ou un instantané ; par défaut le document tel qu'il a été
   ouvert) ; Edition › Remplir › Historique (Ctrl+Alt+Retour arrière) remplit depuis la même source
 - La Forme d’historique restaure aussi le masque de fusion, la couche alpha ciblée et le mode Masque.
+- Une étape d’action qui remplit en mode Derrière ou Effacer est refusée si le calque verrouille sa transparence ou si l’étape la conserve.
   Pour une couche alpha, elle lit la même position dans la liste de l’état source, même après un changement de nom.
   Le masque temporaire possède sa propre source.
 - Dans Édition › Remplir, cliquez sur l’image pour choisir la couleur de premier plan. Le panneau Informations

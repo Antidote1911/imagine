@@ -236,10 +236,10 @@ private slots:
         panel->refresh();
         QVERIFY(click(20) > 25);
         QVERIFY(!pencil.transfer.enabled);
-        // Une forme à bord net ne suffit pas à activer le Transfert du Pinceau ou de la Gomme.
+        // Le bouton de pression coche aussi le Transfert du Pinceau (PhotoCraft #25342), mais n'active pas ses variations.
         tools.brush = pencil;
         w.setTool(Tool::Brush);
-        QCOMPARE(section->checkState(), Qt::Unchecked);
+        QCOMPARE(section->checkState(), Qt::Checked);
         QCOMPARE(click(45), 0);
         QCOMPARE(s->doc().layer(1).pixels.pixel(10, 45).a, 255);
         tools.eraser = pencil;

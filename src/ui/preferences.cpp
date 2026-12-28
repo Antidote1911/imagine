@@ -780,7 +780,7 @@ bool askScratchDisks(QWidget* parent, Preferences& prefs)
     return true;
 }
 
-bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::function<void(bool)>& largeTabs)
+bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::function<void(bool)>& largeTabs, const std::function<void(const Preferences&)>& checker)
 {
     QDialog dlg(parent);
     dlg.setWindowTitle(QCoreApplication::translate("Preferences", "Préférences"));
@@ -1620,7 +1620,7 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     preview->setObjectName(QStringLiteral("checkerPreview"));
     QToolButton* swatch[2];
     int lastColors = prefs.checkerColors; // le choix en vigueur, à reprendre si le sélecteur est annulé
-    const auto showChecker = [&prefs, preview, &swatch, checkerSize, checkerColors] {
+    const auto showChecker = [&prefs, &checker, preview, &swatch, checkerSize, checkerColors] {
         Preferences p = prefs;
         p.checkerSize = checkerSize->currentIndex();
         p.checkerColors = checkerColors->currentData().toInt();
@@ -1635,6 +1635,7 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
         c.paint(painter, pm.rect(), std::max(1, c.cell));
         painter.end();
         preview->setPixmap(pm);
+        if (checker) checker(p);
     };
     for (int i = 0; i < 2; ++i) {
         swatch[i] = new QToolButton;

@@ -61,6 +61,10 @@ int artboardOf(const Document& doc, int i);
 // d'un dixième. Les calques écrêtés suivent leur base ; Tout verrouiller garde un calque, ou ferme un plan. Vrai si un
 // calque a changé de place.
 bool autoNest(Document& doc, const std::vector<int>& moved);
+// Contenu neuf (importé, collé, forme) que sa place met hors de son plan de travail, le centre comptant : il passe au premier niveau,
+// juste au-dessus de ce plan, ou en haut du plan visible plus haut dans la pile qui le couvrirait, juste au-dessus de celui-ci s'il
+// est verrouillé (PhotoCraft off_board, above_board, #22471). Rend son nouveau rang
+int settleContent(Document& doc, int at);
 // Étendue de ce que montre le calque i (un groupe : ses enfants visibles ; un calque de forme ou de remplissage sans
 // forme : son tracé ou le canevas), vide s'il ne montre rien
 Rect shownBounds(const Document& doc, int i);

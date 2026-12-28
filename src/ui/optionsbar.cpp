@@ -3353,6 +3353,7 @@ QWidget* OptionsBar::transformPage()
         if (QWidget* item = l->itemAt(i)->widget()) objectHidden_ << item;
     QToolButton* toWarp = iconButton("spline", tr("Basculer entre les modes transformation libre et déformation"), true);
     toWarp->setObjectName(QStringLiteral("toWarp"));
+    toWarp_ = toWarp;
     connect(toWarp, &QToolButton::clicked, this, &OptionsBar::warpToggleRequested);
     l->addWidget(toWarp);
     for (int i = freeFrom; i < l->count(); ++i)
@@ -6401,6 +6402,8 @@ void OptionsBar::refresh()
     for (QAbstractButton* b : referenceAnchors_->buttons()) b->setChecked(referenceAnchors_->id(b) == (t.active ? anchor : 4));
     referenceAnchors_->setExclusive(true);
     transformRelative_->setEnabled(!t.active || anchor >= 0);
+    // Plusieurs calques ou un groupe : la bascule reste à sa place, grisée (PhotoCraft #18499)
+    toWarp_->setEnabled(!documentTarget_ || !documentTarget_->transformingMany());
     const TransformState::Readout shown = t.readout();
     transformW_->setValue(shown.scaleX * 100);
     transformH_->setValue(shown.scaleY * 100);

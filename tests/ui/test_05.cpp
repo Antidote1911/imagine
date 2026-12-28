@@ -7060,7 +7060,11 @@ private slots:
         QCOMPARE(mode(), img::ColorMode::Grayscale);
         QCOMPARE(s->doc().layerCount(), 2);
         QCOMPARE(s->history().count(), steps + 2);
-        QVERIFY(cmd("grayscale")->isChecked() && cmd("bitmap")->isEnabled() && cmd("duotone")->isEnabled());
+        // En gris 16 bits, Bitmap et Bichromie restent grisés ; en 8 bits, ils servent (PhotoCraft #25416)
+        QVERIFY(cmd("grayscale")->isChecked() && !cmd("bitmap")->isEnabled() && !cmd("duotone")->isEnabled());
+        cmd("bits8")->trigger();
+        QVERIFY(cmd("bitmap")->isEnabled() && cmd("duotone")->isEnabled());
+        s->undo();
         s->undo();
         QCOMPARE(mode(), img::ColorMode::Rgb);
         QVERIFY(cmd("rgb")->isChecked()); // le menu suit l'historique
@@ -7507,7 +7511,10 @@ private slots:
         QCOMPARE(s->history().label(s->history().index()), QStringLiteral("Niveaux de gris"));
         w.command(QStringLiteral("image.mode.bits16"))->trigger();
         QCOMPARE(s->history().label(s->history().index()), QStringLiteral("16 bits/couche"));
+        // Gris 16 bits : ni Bitmap, ni Bichromie, ni Couleurs indexées (PhotoCraft #25416)
+        for (const char* id : {"bitmap", "duotone", "indexedColor"}) QVERIFY2(!w.command(QStringLiteral("image.mode.") + QLatin1String(id))->isEnabled(), id);
         s->undo();
+        for (const char* id : {"bitmap", "duotone", "indexedColor"}) QVERIFY2(w.command(QStringLiteral("image.mode.") + QLatin1String(id))->isEnabled(), id);
         // Bichromie : le document se montre à travers ses encres, ses pixels restent en gris
         run(QStringLiteral("image.mode.duotone"), [](QDialog* d) { d->findChild<QComboBox*>(QStringLiteral("type"))->setCurrentIndex(1); });
         QCOMPARE(s->doc().color.format.mode, img::ColorMode::Duotone);

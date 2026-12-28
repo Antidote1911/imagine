@@ -1339,6 +1339,10 @@ void MainWindow::definePattern()
 {
     Session* s = currentSession();
     if (!s) return;
+    if (s->patternTooLarge()) { // quelle que soit la forme de la sélection (PhotoCraft #26221)
+        QMessageBox::warning(this, QStringLiteral("Imagine"), tr("Impossible d'utiliser comme motif : un motif est limité à 8 000 × 8 000 pixels."));
+        return;
+    }
     auto pattern = s->patternFromImage();
     if (!pattern) {
         QMessageBox::warning(this, QStringLiteral("Imagine"),

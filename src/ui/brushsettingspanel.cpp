@@ -281,7 +281,7 @@ BrushSettingsPanel::BrushSettingsPanel(ToolState* tools, QWidget* parent) : QWid
         if (syncing_) return;
         const int row = sections_->row(item);
         const bool on = item->checkState() == Qt::Checked;
-        if (row == 6 && pencilPressureOpacity()) {
+        if (heldByPressure(row)) {
             if (!on) item->setCheckState(Qt::Checked);
             return;
         }
@@ -328,7 +328,7 @@ void BrushSettingsPanel::refresh()
         QListWidgetItem* item = sections_->item(i);
         item->setFlags(item->flags().setFlag(Qt::ItemIsEnabled, sectionUsable(*tools_, i, bitmap)));
         if (bool* f = sectionFlag(b, i))
-            item->setCheckState(!sectionCleared(*tools_, i) && (*f || (i == 6 && pencilPressureOpacity())) ? Qt::Checked : Qt::Unchecked);
+            item->setCheckState(!sectionCleared(*tools_, i) && (*f || heldByPressure(i)) ? Qt::Checked : Qt::Unchecked);
         if (i > 0) {
             const bool locked = b.locked(sectionOf(i));
             item->setData(kLocked, locked);
@@ -384,8 +384,10 @@ QWidget* BrushSettingsPanel::slider(const QString& objectName, const QString& la
     return w;
 }
 
-bool BrushSettingsPanel::pencilPressureSize() const { return tools_->tool == Tool::Pencil && tools_->activeBrush().pressureSize; }
-bool BrushSettingsPanel::pencilPressureOpacity() const { return tools_->tool == Tool::Pencil && tools_->activeBrush().pressureOpacity; }
+// Le Pinceau et le Crayon montrent les boutons de pression de leur barre dans le panneau (PhotoCraft #25342)
+bool BrushSettingsPanel::takesPressureSize() const { return (tools_->tool == Tool::Pencil || tools_->tool == Tool::Brush) && tools_->activeBrush().pressureSize; }
+bool BrushSettingsPanel::takesPressureOpacity() const { return (tools_->tool == Tool::Pencil || tools_->tool == Tool::Brush) && tools_->activeBrush().pressureOpacity; }
+bool BrushSettingsPanel::heldByPressure(int section) const { return (section == 1 && takesPressureSize()) || (section == 6 && takesPressureOpacity()); }
 
 QWidget* BrushSettingsPanel::control(const QString& objectName, bool angle, std::function<img::BrushDynamic&(img::BrushSettings&)> dynamic,
                                      std::function<bool()> overridden, bool rotation)
@@ -565,21 +567,21 @@ QWidget* BrushSettingsPanel::shapeDynamicsPage()
                         [pct](const img::BrushSettings& b) { return pct(b.shapeDynamics.size.jitter); },
                         [](img::BrushSettings& b, int x) { b.shapeDynamics.size.jitter = static_cast<float>(x) / 100.0f; }));
     v->addWidget(control(QStringLiteral("sizeControl"), false, [](img::BrushSettings& b) -> img::BrushDynamic& { return b.shapeDynamics.size; },
-                         [this] { return pencilPressureSize(); }, false)); // sans Rotation (PhotoCraft #27448)
+                         [this] { return takesPressureSize(); }, false)); // sans Rotation (PhotoCraft #27448)
     QWidget* sizeMinimum = slider(QStringLiteral("sizeMinimum"), tr("Diamètre minimal"), 0, 100, QStringLiteral(" %"),
                                   [pct](const img::BrushSettings& b) { return pct(b.shapeDynamics.size.minimum); },
                                   [](img::BrushSettings& b, int x) { b.shapeDynamics.size.minimum = static_cast<float>(x) / 100.0f; });
     // La pression remplace le pilotage de la taille, mais une variation de la taille garde le minimum enregistré (PhotoCraft)
     readers_.push_back([this, sizeMinimum] {
         const img::BrushSettings& b = tools_->activeBrush();
-        sizeMinimum->setEnabled(pencilPressureSize() ? b.shapeDynamics.enabled && b.shapeDynamics.size.jitter > 0
+        sizeMinimum->setEnabled(takesPressureSize() ? b.shapeDynamics.enabled && b.shapeDynamics.size.jitter > 0
                                                      : b.shapeDynamics.size.control != img::BrushControl::Off);
     });
     v->addWidget(sizeMinimum);
     auto* tilt = slider(QStringLiteral("tiltScale"), tr("Échelle d'inclinaison"), 0, 200, QStringLiteral(" %"),
                         [pct](const img::BrushSettings& b) { return pct(b.shapeDynamics.tiltScale); },
                         [](img::BrushSettings& b, int x) { b.shapeDynamics.tiltScale = static_cast<float>(x) / 100.0f; });
-    readers_.push_back([this, tilt] { tilt->setEnabled(!pencilPressureSize() && tools_->activeBrush().shapeDynamics.size.control == img::BrushControl::PenTilt); });
+    readers_.push_back([this, tilt] { tilt->setEnabled(!takesPressureSize() && tools_->activeBrush().shapeDynamics.size.control == img::BrushControl::PenTilt); });
     v->addWidget(tilt);
     v->addWidget(slider(QStringLiteral("angleJitter"), tr("Variation de l'angle"), 0, 100, QStringLiteral(" %"),
                         [pct](const img::BrushSettings& b) { return pct(b.shapeDynamics.angle.jitter); },
@@ -672,12 +674,12 @@ QWidget* BrushSettingsPanel::transferPage()
                         [pct](const img::BrushSettings& b) { return pct(b.transfer.opacity.jitter); },
                         [](img::BrushSettings& b, int x) { b.transfer.opacity.jitter = static_cast<float>(x) / 100.0f; }));
     o->addWidget(control(QStringLiteral("opacityControl"), false, [](img::BrushSettings& b) -> img::BrushDynamic& { return b.transfer.opacity; },
-                         [this] { return pencilPressureOpacity(); }, false));
+                         [this] { return takesPressureOpacity(); }, false));
     QWidget* opacityMinimum = slider(QStringLiteral("opacityMinimum"), tr("Minimum"), 0, 100, QStringLiteral(" %"),
                                      [pct](const img::BrushSettings& b) { return pct(b.transfer.opacity.minimum); },
                                      [](img::BrushSettings& b, int x) { b.transfer.opacity.minimum = static_cast<float>(x) / 100.0f; });
     // Le bouton de pression ignore le minimum enregistré : grisé tant qu'il est actif (PhotoCraft)
-    readers_.push_back([this, opacityMinimum] { opacityMinimum->setEnabled(!pencilPressureOpacity()); });
+    readers_.push_back([this, opacityMinimum] { opacityMinimum->setEnabled(!takesPressureOpacity()); });
     o->addWidget(opacityMinimum);
     // Le Crayon et la Gomme en mode Crayon ou Pavé n'ont pas de flux : le groupe est grisé (PhotoCraft bae20359b5)
     auto* flow = new QWidget;

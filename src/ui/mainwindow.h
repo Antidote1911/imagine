@@ -696,6 +696,7 @@ private:
     // Préférences et raccourcis clavier
     void openPreferences(int page);
     void applyPreferences();
+    void showChecker(const Preferences& prefs);
     // La première lettre retient l’outil d’origine, les suivantes prolongent le maintien.
     struct ToolHold {
         Tool previous, active;

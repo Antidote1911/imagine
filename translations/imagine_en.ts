@@ -11475,6 +11475,10 @@ Fill: %3%</translation>
 <context>
     <name>MainWindow</name>
     <message>
+        <source>Derrière et Effacer ne peuvent pas changer une transparence verrouillée ou conservée.</source>
+        <translation>Behind and Clear cannot change locked or preserved transparency.</translation>
+    </message>
+    <message>
         <source>Impossible d&apos;utiliser la déformation de la marionnette : ce calque de texte n&apos;a aucun pixel opaque.</source>
         <translation>Could not use Puppet Warp: this type layer has no opaque pixels.</translation>
     </message>
@@ -14419,16 +14423,8 @@ Do you want to continue?</translation>
         <translation>Cannot crop: the whole image would be removed.</translation>
     </message>
     <message>
-        <source>Impossible de transformer : le calque « %1 » est verrouillé.</source>
-        <translation>Cannot transform: layer &quot;%1&quot; is locked.</translation>
-    </message>
-    <message>
         <source>Impossible de transformer : les calques sont vides.</source>
         <translation>Cannot transform: the layers are empty.</translation>
-    </message>
-    <message>
-        <source>Impossible de transformer : la position du calque « %1 » est verrouillée.</source>
-        <translation>Cannot transform: the position of layer &quot;%1&quot; is locked.</translation>
     </message>
     <message>
         <source>Impossible de transformer : le calque ou la zone sélectionnée est vide.</source>
@@ -16399,6 +16395,14 @@ Do you want to continue?</translation>
     <message>
         <source>Le presse-papiers contient un calque entier : copiez avec une sélection.</source>
         <translation>The clipboard holds a whole layer: copy with a selection instead.</translation>
+    </message>
+    <message>
+        <source>Impossible d&apos;exécuter la commande Transformation manuelle : le calque est verrouillé.</source>
+        <translation>Could not complete the Free Transform command: the layer is locked.</translation>
+    </message>
+    <message>
+        <source>Impossible d&apos;utiliser comme motif : un motif est limité à 8 000 × 8 000 pixels.</source>
+        <translation>Could not define the pattern: patterns are limited to 8000 × 8000 pixels.</translation>
     </message>
     <message>
         <source>Transformation impossible : le calque est verrouillé.</source>

@@ -243,19 +243,24 @@ bool MainWindow::canTransform(Session* s, bool again, int mode)
         return false;
     }
     if (s->alphaTarget() >= 0) return true;
-    // Homothétie et Rotation ont leur propre alerte pour l'arrière-plan choisi parmi d'autres (PhotoCraft #28316)
-    if (!again && (mode == int(CanvasWidget::TransformMode::Scale) || mode == int(CanvasWidget::TransformMode::Rotate)) && s->backgroundAmong()) {
-        QMessageBox::critical(this, tr("Imagine"), tr("Transformation impossible : le calque est verrouillé."));
+    // Homothétie et Rotation ont leur propre alerte pour l'arrière-plan choisi parmi d'autres (PhotoCraft #28316) ; Inclinaison,
+    // Torsion et Perspective, pour tout calque verrouillé parmi plusieurs (#25352). Ailleurs, celle de Transformation manuelle
+    const auto locked = [&](bool named) {
+        QMessageBox::critical(this, tr("Imagine"), named ? tr("Transformation impossible : le calque est verrouillé.")
+                                                         : tr("Impossible d'exécuter la commande Transformation manuelle : le calque est verrouillé."));
         return false;
-    }
+    };
+    using Mode = CanvasWidget::TransformMode;
+    const auto is = [&](std::initializer_list<Mode> modes) { return !again && std::ranges::any_of(modes, [&](Mode m) { return mode == int(m); }); };
+    if (is({Mode::Scale, Mode::Rotate}) && s->backgroundAmong()) return locked(true);
     const auto refuse = [this](const QString& why, const img::Layer& l) {
         QMessageBox::information(this, tr("Imagine"), why.arg(QString::fromStdString(l.name)));
         return false;
     };
     if (const std::vector<int> many = s->transformMembers(); !many.empty()) {
-        if (!again && s->backgroundAmong()) return refuse(tr("Impossible de transformer : le calque « %1 » est verrouillé."), s->doc().layer(0));
-        for (int k : many) // un seul verrouillé l'empêche
-            if (s->transformLocked(k)) return refuse(tr("Impossible de transformer : le calque « %1 » est verrouillé."), s->doc().layer(k));
+        // Un seul verrouillé l'empêche
+        if ((!again && s->backgroundAmong()) || std::ranges::any_of(many, [s](int k) { return s->transformLocked(k); }))
+            return locked(is({Mode::Skew, Mode::Distort, Mode::Perspective}));
         return true;
     }
     const img::Layer* layer = s->doc().activeLayer();
@@ -268,8 +273,7 @@ bool MainWindow::canTransform(Session* s, bool again, int mode)
         return false;
     }
     if (!(mask ? s->maskTransformLocked() : s->transformLocked(s->doc().active()))) return true;
-    return refuse(layer->allLocks() & (img::LockPosition | img::LockAll) ? tr("Impossible de transformer : la position du calque « %1 » est verrouillée.")
-                                                                        : tr("Impossible : les pixels du calque « %1 » sont verrouillés."), *layer);
+    return locked(false);
 }
 
 // Composants de tracé dans le presse-papiers
@@ -1498,13 +1502,17 @@ void MainWindow::fillDialog(int wanted, FillStart start)
         fillScript_ = scripts->currentIndex();
     }
     const bool scripted = fillContents_ == Pattern && fillScripted_;
+    img::FillOptions options;
+    options.opacity = static_cast<float>(fillOpacity_) / 100.0f;
+    options.mode = usableMode(chosen, transparency, !single);
+    options.preserveTransparency = (forced || preserve->isEnabled()) && preserve->isChecked();
     // L'étape enregistrée garde les réglages mêmes, sauf ceux que Photoshop n'a pas et un motif qui n'est pas dans la bibliothèque ;
     // ceux d'un script viennent de sa boîte, plus bas
     for (const auto& [code, what] : kinds) {
         if (what != fillContents_ || (what == Pattern && (scripted || !PatternLibrary::instance().find(pattern.name)))) continue;
         std::string text = what == Pattern ? pattern.name : std::string();
         if (what == Custom) text = img::atn::colorText({custom.red() / 255.0f, custom.green() / 255.0f, custom.blue() / 255.0f});
-        actionsPanel_->recordSettings({img::atn::value(img::atn::Op{.kind = img::atn::Op::Kind::Fill, .v = {double(code), double(fillOpacity_), double(chosen), double(preserve->isChecked())}, .text = std::move(text)})});
+        actionsPanel_->recordSettings({img::atn::value(img::atn::Op{.kind = img::atn::Op::Kind::Fill, .v = {double(code), double(fillOpacity_), double(chosen), double(options.preserveTransparency)}, .text = std::move(text)})});
     }
     QColor color;
     switch (fillContents_) {
@@ -1515,10 +1523,6 @@ void MainWindow::fillDialog(int wanted, FillStart start)
     case White: color = Qt::white; break;
     default: color = tools_.foreground; break;
     }
-    img::FillOptions options;
-    options.opacity = static_cast<float>(fillOpacity_) / 100.0f;
-    options.mode = usableMode(chosen, transparency, !single);
-    options.preserveTransparency = (forced || preserve->isEnabled()) && preserve->isChecked();
     if (fillContents_ == ContentAware) {
         QApplication::setOverrideCursor(Qt::WaitCursor);
         s->contentAwareFill(options.mode, options.opacity, options.preserveTransparency, tr("Remplir"), fillAdapt_);

@@ -45589,6 +45589,41 @@ void testAutoNest()
     CHECK(d.layer(at("d")).pixelAt(220, 10).r == 255 && d.layer(at("d")).pixelAt(20, 10).a == 0);
     d.layer(parent).locks = 0;
     CHECK(autoNest(d, {at("d")}) && d.layer(artboardOf(d, at("d"))).artboard->rect.x == 200);
+    // Contenu neuf hors du plan du calque actif : dans le plan plus haut qui le couvre, au-dessus de lui s'il est verrouillé, sinon
+    // au premier niveau (PhotoCraft #22471)
+    {
+        d = Document(400, 100);
+        board(0);
+        board(200);
+        const auto fresh = [&](int x, int locks) {
+            d.layer(d.layerCount() - 1).locks = locks;
+            Layer l;
+            l.name = "neuf";
+            l.depth = 1;
+            l.pixels.fillRect({x, 10, 20, 20}, {255, 0, 0, 255});
+            std::vector<Layer> layers = d.layers();
+            const auto first = std::ranges::find_if(layers, [](const Layer& k) { return k.artboard && k.artboard->rect.x == 0; });
+            const int to = static_cast<int>(first - layers.begin());
+            layers.insert(first, l);
+            d.restore(std::move(layers), to, {});
+            const int now = settleContent(d, to);
+            CHECK(d.validTree() && now == at("neuf") && d.active() == now);
+            const int in = artboardOf(d, now);
+            const std::pair result{in < 0 ? -1 : d.layer(in).artboard->rect.x, now};
+            std::vector<Layer> left = d.layers();
+            left.erase(left.begin() + now);
+            d.restore(std::move(left), d.layerCount() - 2, {});
+            return result;
+        };
+        const int top = d.layerCount(); // l'indice du dessus de la pile
+        CHECK(fresh(40, 0).first == 0);
+        CHECK(fresh(240, 0).first == 200);
+        const auto over = fresh(240, LockAll);
+        CHECK(over.first == -1 && over.second == top);
+        const auto beside = fresh(140, 0);
+        CHECK(beside.first == -1 && beside.second < top && beside.second > 0);
+        CHECK(fresh(95, 0).first == -1); // touche encore le plan, le centre dehors
+    }
 }
 
 // Nombres décimaux sous une langue à virgule (Qt règle la langue du programme d'après le système) : le JSON

@@ -2120,8 +2120,16 @@ est terminée. Les écarts qui restent sont en section 7.
       poserait à chaque enregistrement.
 - [x] Rapporteur au journal de mesures : total et deux branches (#16511) ; nom proposé d'un outil prédéfini d'après sa pointe (#25427),
       essai `toolPresetNames` ; groupe de formes réimporté « Encres 2 » (#25337) ; série 381.
-- [ ] Image importée, collée ou texte posé hors du plan de travail actif, sur un autre plan plus haut dans la pile : PhotoCraft le met dans
-      ce plan (#22471) ; ici, seul un plan actif verrouillé suit cette règle (#22485).
+- [x] Image importée ou collée, ou forme tracée, hors du plan de travail du calque actif : au premier niveau, ou dans le plan plus haut
+      qui la couvrirait (#22471), série 383, essais `testAutoNest` et `newContentLeavesBoard`.
+- [ ] La même règle pour un texte posé d'un clic, et pour des calques entiers collés.
+- [x] Série 384 : Bitmap, Bichromie et Couleurs indexées grisés en gris 16 bits (#25416), Dynamique de forme et Transfert cochés par les
+      boutons de pression du Pinceau (#25342), étape Remplir en Derrière ou Effacer refusée sur une transparence verrouillée ou conservée
+      (#16707). Essais `colorModeDialogs`, `brushSettingsPanel`, `pencilTransfer`, `fillOnMaskAndChannels`.
+- [x] Série 385 : alertes d'Inclinaison, Torsion et Perspective sur un calque verrouillé parmi plusieurs (#25352), damier montré pendant le choix
+      dans Préférences (#25998), motif limité à 8 000 pixels de côté (#26221), bascule Déformation grisée pour plusieurs calques ou un groupe
+      (#18499). Essai `transformAlertsCheckerAndPatternLimit`. Pendant une transformation, le panneau Calques reste grisé en entier, plus que
+      ne le demande #20038.
 - [x] Retrait des lignes suivantes d'une liste à puces ou numérotée dans un cadre (PhotoCraft #31460), série 378, essai `listHangingIndent`.
 - [x] Alertes du Crayon (#32950), coin de l'image gardé par le format des pixels (#32407), Conversion de point sur une forme verrouillée
       (#33383), méthode d'un nouveau dégradé dynamique (#32926). Série 376, essai `pencilAspectConvertPoint`.

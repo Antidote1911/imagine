@@ -278,10 +278,12 @@ void MainWindow::updateColorActions()
     const auto in = [&f](std::initializer_list<ColorMode> list) { return std::find(list.begin(), list.end(), f.mode) != list.end(); };
     using enum ColorMode;
     const auto mode = [&](const char* id, ColorMode m, bool on) { set(QStringLiteral("image.mode.") + QLatin1String(id), on, f.mode == m); };
-    mode("bitmap", Bitmap, in({Grayscale}));
+    // Bitmap, Bichromie et Couleurs indexées partent d'un gris 8 bits, pas 16 (PhotoCraft #25416)
+    const bool gray16 = f.mode == Grayscale && f.sample == SampleType::U16;
+    mode("bitmap", Bitmap, in({Grayscale}) && !gray16);
     mode("grayscale", Grayscale, true);
-    mode("duotone", Duotone, in({Grayscale, Duotone}));
-    mode("indexedColor", Indexed, in({Rgb, Grayscale, Indexed, Duotone, Cmyk, Lab}));
+    mode("duotone", Duotone, in({Grayscale, Duotone}) && !gray16);
+    mode("indexedColor", Indexed, in({Rgb, Grayscale, Indexed, Duotone, Cmyk, Lab}) && !gray16);
     mode("rgb", Rgb, true);
     mode("cmyk", Cmyk, true);
     mode("lab", Lab, true);

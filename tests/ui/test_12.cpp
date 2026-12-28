@@ -10782,6 +10782,54 @@ private slots:
         s->setUnsaved(false);
     }
 
+    // Une forme ou une image hors du plan de travail du calque actif n'y est pas coupée (PhotoCraft #22471)
+    void newContentLeavesBoard()
+    {
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* s = w.newDocument(400, 200, true)->session();
+        const auto board = [&](int x) {
+            img::Layer b;
+            b.group = true;
+            b.name = "Plan " + std::to_string(x);
+            b.artboard = img::Artboard{};
+            b.artboard->rect = {x, 0, 150, 200};
+            std::vector<img::Layer> layers = s->doc().layers();
+            layers.push_back(b);
+            s->doc().restore(std::move(layers), s->doc().layerCount(), {});
+        };
+        board(0);
+        board(200);
+        const auto boardOf = [&](int i) { const int b = img::artboardOf(s->doc(), i); return b < 0 ? -1 : s->doc().layer(b).artboard->rect.x; };
+        const auto first = [&] {
+            for (int i = 0; i < s->doc().layerCount(); ++i)
+                if (s->doc().layer(i).artboard && s->doc().layer(i).artboard->rect.x == 0) return i;
+            return -1;
+        };
+        s->commit(QStringLiteral("Plans"));
+        const auto shape = [&](double x) {
+            s->setActiveLayer(first());
+            img::LiveShape live;
+            live.rect = {x, 50, 30, 30};
+            return boardOf(s->newShapeLayer(img::livePath(live), {0, 255, 0, 255}, QStringLiteral("F"), std::nullopt, {}, true, live));
+        };
+        QCOMPARE(shape(50), 0);
+        QCOMPARE(shape(250), 200);
+        QCOMPARE(shape(160), -1);
+        QCOMPARE(s->doc().activeLayer()->name, std::string("F 3"));
+        QImage red(20, 20, QImage::Format_ARGB32);
+        red.fill(Qt::red);
+        s->setActiveLayer(first());
+        Session::PastePlacement at;
+        at.origin = QPoint(260, 60);
+        at.inPlace = true;
+        s->pasteImage(red, at, 0);
+        QCOMPARE(boardOf(s->doc().active()), 200);
+        s->undo();
+        s->setUnsaved(false);
+    }
+
     // Clic droit de l'Ellipse et du Trait en mode Tracé (PhotoCraft #33967)
     void ellipseLinePathMenu()
     {
@@ -10871,6 +10919,93 @@ private slots:
         b.tip.reset();
         QCOMPARE(lib.nextName(w.tools(), Tool::Lasso), toolName(Tool::Lasso) + QStringLiteral(" 1"));
         while (!lib.presets().empty()) lib.remove(0);
+    }
+
+    // Alertes d'une transformation refusée par un verrou (PhotoCraft #25352, #28316), bascule Déformation grisée pour plusieurs
+    // calques (#18499), damier montré pendant le choix (#25998), motif trop grand (#26221)
+    void transformAlertsCheckerAndPatternLimit()
+    {
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* c = w.newDocument(200, 200, true);
+        Session* s = c->session();
+        for (int i = 0; i < 2; ++i) {
+            s->addLayer();
+            s->doc().activeLayer()->pixels.fillRect({20 + 60 * i, 30, 40, 40}, {255, 0, 0, 255});
+        }
+        s->commit(QStringLiteral("Calques"));
+        const auto refused = [&](const char* id) {
+            QString said;
+            expectBox(w, &said);
+            w.command(QLatin1String(id))->trigger();
+            return c->isTransforming() ? QStringLiteral("ouverte") : said;
+        };
+        const QString free = QStringLiteral("Impossible d'exécuter la commande Transformation manuelle : le calque est verrouillé.");
+        const QString lone = QStringLiteral("Transformation impossible : le calque est verrouillé.");
+        for (const bool background : {true, false}) {
+            s->doc().layer(1).locks = background ? 0 : img::LockPosition;
+            s->setLayerSelection(background ? std::vector<int>{0, 2} : std::vector<int>{1, 2}, 2);
+            QTRY_VERIFY(w.command(QStringLiteral("edit.freeTransform"))->isEnabled());
+            for (const char* id : {"edit.transform.skew", "edit.transform.distort", "edit.transform.perspective"}) QCOMPARE(refused(id), lone);
+            for (const char* id : {"edit.transform.scale", "edit.transform.rotate"}) QCOMPARE(refused(id), background ? lone : free);
+            QCOMPARE(refused("edit.freeTransform"), free);
+        }
+        s->doc().layer(1).locks = 0;
+        auto* toWarp = w.findChild<QToolButton*>(QStringLiteral("toWarp"));
+        for (const bool several : {true, false}) {
+            s->setLayerSelection(several ? std::vector<int>{1, 2} : std::vector<int>{2}, 2);
+            w.command(QStringLiteral("edit.freeTransform"))->trigger();
+            QVERIFY(c->isTransforming());
+            QVERIFY(toWarp->isVisible());
+            QCOMPARE(toWarp->isEnabled(), !several);
+            c->cancelTransform();
+        }
+
+        // Le damier suit la boîte ouverte ; Annuler rend celui d'avant, OK le garde
+        const Checkerboard before = Checkerboard::current;
+        for (const bool accept : {false, true}) {
+            Checkerboard during;
+            QTimer::singleShot(0, this, [&] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                auto* colors = dlg->findChild<QComboBox*>(QStringLiteral("checkerColors"));
+                colors->setCurrentIndex(colors->findData(6));
+                during = Checkerboard::current;
+                accept ? dlg->accept() : dlg->reject();
+            });
+            w.command(QStringLiteral("edit.preferences.transparencyAndGamut"))->trigger();
+            QCOMPARE(during.dark, QColor(204, 224, 248));
+            QVERIFY(Checkerboard::current == (accept ? during : before));
+        }
+        QTimer::singleShot(0, this, [&] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dlg);
+            auto* colors = dlg->findChild<QComboBox*>(QStringLiteral("checkerColors"));
+            colors->setCurrentIndex(colors->findData(0));
+            dlg->accept();
+        });
+        w.command(QStringLiteral("edit.preferences.transparencyAndGamut"))->trigger();
+        QVERIFY(Checkerboard::current == before);
+
+        // 8 001 pixels de large : refusé, même avec une sélection qui n'est pas un rectangle ; 8 000 : accepté
+        Session* wide = w.newDocument(8001, 8, true)->session();
+        QAction* define = w.command(QStringLiteral("edit.definePattern"));
+        for (const bool shaped : {false, true}) {
+            if (shaped) {
+                wide->combineSelection(img::Mask::rect(8001, 8, {0, 0, 8001, 8}), img::Mask::Op::Replace, QStringLiteral("Rectangle"));
+                wide->combineSelection(img::Mask::rect(8001, 8, {100, 2, 50, 3}), img::Mask::Op::Subtract, QStringLiteral("Trou"));
+                QVERIFY(!wide->doc().selection().sharpRect());
+            }
+            QTRY_VERIFY(define->isEnabled());
+            QVERIFY(wide->patternTooLarge());
+            QString said;
+            expectBox(w, &said);
+            define->trigger();
+            QCOMPARE(said, QStringLiteral("Impossible d'utiliser comme motif : un motif est limité à 8 000 × 8 000 pixels."));
+        }
+        wide->combineSelection(img::Mask::rect(8001, 8, {0, 0, 8000, 8}), img::Mask::Op::Replace, QStringLiteral("Rectangle"));
+        QVERIFY(!wide->patternTooLarge() && wide->patternFromImage());
     }
 
     // Coller sur un calque de réglage dont le masque n'est pas choisi fait un calque (PhotoCraft #9863)

@@ -284,7 +284,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Large brushes: painting, cloning, retouching and the Healing Brush blend are computed on several cores, in 8, 16 and
   32 bits. Layer effects are not computed again when painting leaves the shape of the layer unchanged.
   In 16 and 32 bits, Blur and the Mixer Brush keep up with the pointer up to 1000 px.
-- Translucent pixels are mixed with the checkerboard in linear light.
+- Translucent pixels are mixed with the checkerboard in linear light. In Preferences, the image shows the chosen checkerboard at once; Cancel restores the old one.
 - Each document pane has its own status bar.
 - **Zoom All Windows** multiplies the zoom of every view by the same factor.
 - **Automatically Update Open Documents** (Preferences) reads a file again when another application changes it; a modified document asks
@@ -296,7 +296,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 
 - Image › Mode: Bitmap, Grayscale, Duotone, Indexed Color, RGB, CMYK, Lab and Multichannel; 8, 16 and 32 bits per channel;
   Color Table; the exact values are kept in the document, not just an RGB copy, layer masks and alpha channels included.
-  When the new mode cannot keep some adjustment layers, Imagine asks whether to discard them or flatten the image; an action records the choice
+  When the new mode cannot keep some adjustment layers, Imagine asks whether to discard them or flatten the image; an action records the choice.
+  Bitmap, Duotone and Indexed Color are grayed out in 16-bit Grayscale: switch to 8 bits first
 - Merging, adjustments, transforms, fills, gradients, brush, eraser, retouching tools, filters, type, shapes, smart
   objects and WebAssembly plug-ins are computed in the mode and depth of the document; only Filter Factory filters still
   go through 8 bits: see [todo.md](../todo.md)
@@ -699,6 +700,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   in separate tabs in natural filename order.
 - In a document with artboards, a dropped image goes to the center of the active artboard, wherever the pointer is. To use another
   artboard, click one of its layers first.
+- A pasted or placed image, or a new shape, centered outside the artboard of the active layer goes above that artboard, or onto the
+  artboard it covers, so it is not clipped.
 - A shape that extends past the canvas stays whole after **Convert to Smart Object**. A gradient or pattern laid out from the canvas keeps
   its place.
 - Drop a multipage PDF onto the canvas to place each page on its own layer. Imagine follows the
@@ -947,6 +950,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   needs closed paths: close or delete open subpaths first.
 - Brush and eraser (size, hardness, opacity, flow), pen pressure for size and opacity, eyedropper, hand, zoom
 - Hard-edged Pencil with Auto Erase. Pressure for Opacity temporarily enables Transfer and its Opacity Jitter.
+  With the Brush and the Pencil, the pressure buttons tick Shape Dynamics and Transfer in Brush Settings and lock their Control.
   The Eraser offers Brush, Pencil and Block modes. On measured round tips in RGB, the Pencil and the Eraser
   in Pencil mode share the same pixel outline. In 8-bit RGB, hardness also affects a few edge pixels.
 - Airbrush build-up
@@ -1047,6 +1051,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - The Layers, Channels and Paths column narrows to 208 pixels. Its header wraps onto more lines when space runs out.
 - Edit › Fill › Pattern › Script arranges the pattern with a script, with its settings and a preview.
 - Preferences › History Log writes one line per state to a text file.
+- A pattern defined from the image is limited to 8,000 pixels per side.
 - Patterns: Patterns panel, Edit › Define Pattern, Fill and Paint Bucket with a pattern, Pattern Stamp tool
   (`S`), pattern source of the Healing Brush, Pattern fill layer.
   If the options bar runs out of space, use the arrows to see the remaining settings for the Pattern Stamp,
@@ -1141,6 +1146,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   fills from the same source
 - The History Brush also restores layer masks, alpha channels and Quick Mask. For an alpha channel, it reads
   the channel at the same position in the source state, even after a rename. Quick Mask has its own source.
+- An action step that fills in Behind or Clear mode is refused when the layer locks its transparency or the step preserves it.
 - In Edit › Fill, click the image to sample the foreground colour. The Info panel shows a reminder.
   Lock Transparent Pixels forces Preserve Transparency on. Behind and Clear disable the checkbox
   without losing the choice made in Normal mode.

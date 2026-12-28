@@ -1347,7 +1347,8 @@ void MainWindow::openPreferences(int page)
     prefs_.pathColor = tools_.pathColor;
     prefs_.pathWidth = tools_.pathThickness;
     Preferences p = prefs_;
-    const bool accepted = askPreferences(this, p, page, [this](bool on) { area_->setLargeTabs(on); });
+    const bool accepted = askPreferences(this, p, page, [this](bool on) { area_->setLargeTabs(on); }, [this](const Preferences& draft) { showChecker(draft); });
+    showChecker(accepted ? p : prefs_);
     area_->setLargeTabs((accepted ? p : prefs_).largeTabs);
     prefs_.resetOnQuit = p.resetOnQuit; // confirmé dans sa propre boîte, même si celle-ci est annulée
     if (!accepted || p == prefs_) return;
@@ -1389,6 +1390,17 @@ public:
 };
 } // namespace
 
+// Le damier de la transparence, montré aussi pendant le choix dans la boîte ouverte (PhotoCraft #25998)
+void MainWindow::showChecker(const Preferences& prefs)
+{
+    const Checkerboard checker = Checkerboard::from(prefs);
+    if (checker == Checkerboard::current) return;
+    Checkerboard::current = checker;
+    for (int i = 0; i < tabs_->count(); ++i)
+        if (auto* c = canvasAt(i)) c->refreshChecker();
+    if (layersPanel_) layersPanel_->refresh();
+}
+
 void MainWindow::applyPreferences()
 {
     updateGalleryMenus();
@@ -1406,12 +1418,7 @@ void MainWindow::applyPreferences()
     img::History::defaultLimit = prefs_.historyStates;
     for (int i = 0; i < tabs_->count(); ++i)
         if (auto* c = canvasAt(i)) c->session()->setHistoryLimit(prefs_.historyStates);
-    if (const Checkerboard checker = Checkerboard::from(prefs_); !(checker == Checkerboard::current)) {
-        Checkerboard::current = checker;
-        for (int i = 0; i < tabs_->count(); ++i)
-            if (auto* c = canvasAt(i)) c->refreshChecker();
-        if (layersPanel_) layersPanel_->refresh();
-    }
+    showChecker(prefs_);
     LayersPanel::rolloverColor = prefs_.hoverPanelColor;
     if (ToolBox::richTooltips != prefs_.richTooltipsOn()) {
         ToolBox::richTooltips = prefs_.richTooltipsOn();
