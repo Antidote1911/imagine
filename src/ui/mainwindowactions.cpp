@@ -978,9 +978,14 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op)
     case Kind::Close: {
         CanvasWidget* c = currentCanvas();
         if (!c || c->session() != s) return false;
-        if (op.v[0] != 0 && !save(c)) return false;
         if (op.v[0] == 0) s->setUnsaved(false); // les modifications sont abandonnées, comme l'action le demande
-        return closeTab(tabs_->currentIndex());
+        const QPointer<CanvasWidget> closing(c);
+        const bool saved = op.v[0] == 0 || save(c);
+        // Un script des événements peut fermer le document qu'il vient de voir enregistrer, ou en montrer un autre :
+        // l'étape ne ferme que le sien (PhotoCraft #7367)
+        const int at = closing ? area_->indexOf(closing) : -1;
+        if (at < 0) actionsPanel_->setStepRefusal(tr("Le document enregistré n'est plus ouvert."));
+        return saved && at >= 0 && closeTab(at);
     }
     case Kind::ClearHistory: s->purgeHistory(true); return true;
     case Kind::PixelAspect: s->setPixelAspect(op.v[0], QString::fromStdString(op.text), tr("Format des pixels")); return true;
