@@ -2195,6 +2195,14 @@ est terminée. Les écarts qui restent sont en section 7.
       commandes toujours visibles (#14335), couleurs des menus (#25065), profils séparés (#9851), « Ne plus afficher » après la conversion
       (#23482). Série 403, essais de `test_403_fichiers.cpp`.
 - [ ] Édition › Menus : masquer ou colorer un sous-menu entier (#14338).
+- [x] Sélecteur de formes : disque d'angle et d'arrondi (#11821, #25080, #25081), taille d'origine d'une pointe échantillonnée (#25078),
+      clic droit au dehors (#23076). Panneau Formes : recherche (#17657), menu d'une ligne (#27165), alerte et champ vide de la Taille
+      (#17651, #17652, #17656), confirmation pour plusieurs formes (#27161). Série 403, essais `brushPickerTip`,
+      `rightClickClosesBrushPicker`, `brushesPanelSearch`, `brushesPanelSize`, `deleteSeveralBrushes`.
+- [x] Angle, Aire et Tolérance de la barre d'options (#27173, #12630, #32244), sélecteur d'outils prédéfinis (#19788, #16797), nombre de
+      segments d'une symétrie (#17375). Série 403, essais `artHistoryFields`, `toolPresetPickerBlank`, `symmetrySegments`.
+- [ ] Formes récentes dans le sélecteur (#11884, #25077) : demande un historique par outil. Espace de travail et Rechercher au bout de la
+      barre d'options (#16799, #16800) : à décider avec les pages étroites. Menu du clic droit de la Gomme en Carré (#11937).
 - [x] Pointeur de la Sélection de tranche, flèche et couteau (#26587), boîte Diffusion rouverte où on l'a laissée (#29478). Déjà
       conforme : #19398 (tous les calques collés sont sélectionnés). Série 401, essai `sliceSelectPointerAndDiffusePlace`.
 - [x] Menu du panneau Calques réduit au sous-menu Groupe d'onglets pendant un recadrage (#17661) ; barre des tâches sous la boîte de

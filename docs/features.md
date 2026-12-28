@@ -111,6 +111,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   Each preset changes only the options it stores. For example, Fill All Matching Pixels turns off Contiguous
   and keeps your current tolerance. Updates preserve your saved list, even if you removed every preset.
   The Brush tool remembers your last confirmed Include Color choice for the rest of the session.
+- The tool preset picker has an options button with the panel's menu.
 - In the panel menu, **Save Tool Presets…** writes the entire library to a PhotoCraft file (`.pcpresets`),
   including presets hidden by the filter. **Load Tool Presets…** appends a set; each preset keeps its name even if it is already in the list.
   **Replace Tool Presets…** offers to save your current list first. To restore the 21 starting presets,
@@ -998,6 +999,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   Click to try a brush, double-click or press Enter to keep it, or press Escape to restore the previous brush and settings.
   Invalid input keeps the last valid value. Out-of-range numbers are set to the nearest limit.
   Drag an edge or the corner of the picker to enlarge it; its size is remembered.
+- In this picker, the disc sets the angle (drag the arrow) and the roundness (drag either dot). Keyboard: arrows 1°, Shift 15°,
+  Alt for roundness. A sampled tip offers **Restore to original size**. Right-clicking outside the picker closes it.
 - With painting tools, including the Pencil, Mixer Brush and Pattern Stamp, right-click outside the image
   to change the pasteboard colour.
 - The brush outline switches between white and black according to the tones under the pointer, even
@@ -1016,6 +1019,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   Tips keep their 16 bits and are limited to 2,500 pixels per side. A warning reports a pattern or tip missing from the file.
   Response curves are not kept in this format.
 - The Brushes panel also offers the Dry Media Brushes, Wet Media Brushes and Special Effects Brushes groups.
+- In the Brushes panel, **Search Brushes** filters the list; right-click a row to rename or delete it. Deleting several brushes
+  asks for confirmation.
 - Edit › Presets › Preset Manager renames and deletes brushes, custom shapes and patterns; Migrate Presets adds the gradient, style and shape groups and the tool presets of another Imagine settings file
 - Brush Settings panel (F5): tip angle, roundness and flips, Shape Dynamics, Scattering, Texture, Dual Brush, Color Dynamics, Transfer and Brush Pose, with a stroke preview.
   A section's lock keeps its settings when you switch brushes. Protect Texture keeps the same pattern across brushes.

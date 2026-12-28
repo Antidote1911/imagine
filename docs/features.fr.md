@@ -122,6 +122,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   « Remplir tous les pixels similaires » décoche Pixels contigus et garde la tolérance en cours.
   Une mise à jour conserve votre liste, même si vous avez supprimé tous les outils prédéfinis.
   Le Pinceau garde le dernier choix « Inclure la couleur » validé pendant la séance.
+- Le sélecteur d'outils prédéfinis a un bouton d'options, avec le menu du panneau.
 - Dans le menu du panneau, **Enregistrer les outils prédéfinis…** écrit la bibliothèque entière dans un fichier
   PhotoCraft (`.pcpresets`), y compris les outils masqués par le filtre. **Charger des outils prédéfinis…** ajoute
   un jeu ; chaque outil garde son nom, même s'il est déjà dans la liste. **Remplacer les outils prédéfinis…** propose d'abord de sauvegarder la liste
@@ -1073,6 +1074,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Un clic essaie la forme. Un double-clic ou Entrée la valide. Échap rétablit la forme et les réglages de départ.
   Une saisie incorrecte conserve la dernière valeur valide. Un dépassement ramène la valeur à la limite du champ.
   Tirez un bord ou le coin du sélecteur pour l’agrandir ; sa taille est retenue.
+- Dans ce sélecteur, le disque règle l'angle (glissez la flèche) et l'arrondi (glissez un des deux points). Au clavier : flèches 1°,
+  Maj 15°, Alt pour l'arrondi. Une pointe échantillonnée propose **Rétablir la taille d'origine**. Un clic droit hors du sélecteur le ferme.
 - Avec les outils de peinture, y compris le Crayon, le Pinceau mélangeur et le Tampon de motif, faites un clic droit
   autour de l’image pour changer la couleur de la zone de travail.
 - Le contour du pointeur passe du blanc au noir selon les tons sous la pointe, y compris quand une seule
@@ -1093,6 +1096,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   à 2 500 pixels de côté. Un avertissement signale un motif ou une pointe absents du fichier.
   Les courbes de réponse ne sont pas gardées dans ce format.
 - Le panneau Formes propose aussi les groupes Formes sèches, Formes humides et Formes à effets spéciaux.
+- Dans le panneau Formes, **Rechercher une forme** filtre la liste ; un clic droit sur une ligne la renomme ou la supprime.
+  Supprimer plusieurs formes demande une confirmation.
 - Edition › Paramètres prédéfinis › Gestionnaire des paramètres prédéfinis renomme et supprime formes, formes personnalisées et motifs ; Migrer les paramètres prédéfinis ajoute les groupes de dégradés, de styles et de formes et les outils prédéfinis d'un autre fichier de réglages d'Imagine
   Il gère aussi les contours et importe les fichiers `.shc` de Photoshop. Un contour qui associe des angles et des points
   lissés garde les deux, aussi dans les PSD.
