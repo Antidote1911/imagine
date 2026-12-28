@@ -526,10 +526,10 @@ QSize svgPageSize(const QByteArray& bytes, QSize drawn)
     }
     QXmlStreamReader xml(text);
     if (!xml.readNextStartElement() || xml.name() != QLatin1String("svg")) return {};
-    // Un côté : sa longueur à 72 pixels par pouce ; 0 s'il manque ou s'il est en %, -1 en pixels
+    // Un côté : sa longueur à 72 pixels par pouce ; 0 s'il manque, -1 en pixels ou en % : la page garde alors sa taille (PhotoCraft #31734)
     const auto side = [&](const char* name) {
+        if (!xml.attributes().hasAttribute(QLatin1String(name))) return 0.0;
         const QString v = xml.attributes().value(QLatin1String(name)).toString().trimmed();
-        if (v.isEmpty() || v.endsWith(QLatin1Char('%'))) return 0.0;
         static constexpr std::pair<const char*, double> units[] = {{"in", 72}, {"cm", 72 / 2.54}, {"mm", 72 / 25.4}, {"pt", 1}, {"pc", 12}};
         for (const auto& [unit, scale] : units)
             if (v.endsWith(QLatin1String(unit), Qt::CaseInsensitive)) {
@@ -881,6 +881,13 @@ QByteArray writeRaster(const img::Document& doc, img::RasterFormat format, const
     }
     if (notes)
         for (const std::string& w : warnings) *notes << QString::fromStdString(w);
+    // Un PFM ne porte pas de profil : celui du document est perdu, sauf si le fichier se relit avec le même (PhotoCraft #30972)
+    if (notes && t.linear && doc.color.profile) {
+        const bool gray = flat.format.mode == img::ColorMode::Grayscale;
+        const auto plain = [&](const char* id) { return img::sameColors(doc.color.profile, img::IccProfile::builtin(id)); };
+        if (!plain(gray ? "linear-gray" : "linear-srgb") && !plain(gray ? "sgray" : "srgb"))
+            *notes << tr("Couleurs converties en lumière linéaire car ce format ne conserve pas le profil du document.");
+    }
     return arrayOf(bytes);
 }
 } // namespace
@@ -988,6 +995,7 @@ bool writeTo(const img::FileSink& to, const img::Document& doc, const QString& s
     if (!options.embed) flat.icc.clear();
     if (avif || jxl || jp2) {
         flat.exif.assign(options.exif.begin(), options.exif.end());
+        flat.xmp = img::documentXmp(doc);
         std::string why;
         const std::vector<uint8_t> bytes = jp2 ? img::encodeJp2(flat, options.jp2Quality, why) : jxl ? img::encodeJxl(flat, options.jxlQuality, why) : img::encodeAvif(flat, options.quality, why);
         return put(bytes) || fail(QString::fromStdString(why));
@@ -995,7 +1003,6 @@ bool writeTo(const img::FileSink& to, const img::Document& doc, const QString& s
     if (exr) return put(img::encodeExr(flat)) || fail(tr("Image trop grande."));
     if (hdr) return put(img::encodeHdr(flat)) || fail(tr("Image trop grande."));
     QImage image = imageOf(img::bandsOf(flat));
-        flat.xmp = img::documentXmp(doc);
     if (image.isNull()) return fail(tr("Image trop grande."));
     if (gif) {
         if (image.format() != QImage::Format_Indexed8) image = image.convertToFormat(QImage::Format_ARGB32).convertToFormat(QImage::Format_Indexed8, Qt::DiffuseDither);
