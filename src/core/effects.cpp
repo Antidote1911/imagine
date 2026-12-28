@@ -1745,6 +1745,27 @@ std::string effectName(FxKind k)
     return {};
 }
 
+bool severalEffects(FxKind kind)
+{
+    return kind == FxKind::Stroke || kind == FxKind::InnerShadow || kind == FxKind::ColorOverlay || kind == FxKind::GradientOverlay || kind == FxKind::DropShadow;
+}
+
+bool fullOfEffects(const LayerStyle& style, FxKind kind)
+{
+    return (kind == FxKind::Stroke || kind == FxKind::DropShadow) && std::ranges::count(style.items, kind, &Effect::kind) >= 10;
+}
+
+bool receiveEffect(LayerStyle& style, const Effect& effect)
+{
+    if (fullOfEffects(style, effect.kind)) return false;
+    const auto same = severalEffects(effect.kind) ? style.items.end() : std::ranges::find(style.items, effect.kind, &Effect::kind);
+    if (same != style.items.end()) *same = effect;
+    else style.items.push_back(effect);
+    style.enabled = true;
+    std::ranges::stable_sort(style.items, {}, [](const Effect& e) { return std::ranges::find(kEffectOrder, e.kind) - std::begin(kEffectOrder); });
+    return true;
+}
+
 Effect defaultEffect(FxKind kind)
 {
     // Valeurs de Photoshop (reprises de PhotoCraft, layer_style.rs effect_defaults)

@@ -121,6 +121,12 @@ public:
     // Suite du dépôt d'un calque sur « Créer un calque », « Créer un groupe » ou « Supprimer le calque »
     void droppedOnButton(int row, const QString& button, bool alt);
     void droppedMaskOnTrash(bool alt);
+    // Effets et filtres dynamiques glissés, de code −2 (tous les effets), −3 (tous les filtres), −10 − k (filtre k) ou un effet :
+    // le repère, vide si rien ne s'y pose, et le dépôt
+    QRect fxDropMark(uint64_t uid, int code, QPoint pos) const { return fxDrop(uid, code, pos).mark; }
+    bool dropFx(uint64_t uid, int code, QPoint pos, bool copy);
+    bool droppedFxOnTrash(uint64_t uid, int code);
+    void toggleFxList(uint64_t uid);
     bool dropMask(int from, int to, bool vector, bool copy); // avec la question quand un masque ou un tracé est déjà là
     QRect previewDrop(int row, QPoint pos, bool copy);
     void clearDropPreview();
@@ -227,6 +233,12 @@ private:
         Isolation isolation;
     };
     QHash<const QObject*, SessionFilter> filterStates_;
+    struct FxDrop {
+        int layer = -1;  // le calque d'arrivée
+        int filter = -1; // le nouveau rang du filtre dans sa propre pile
+        QRect mark;
+    };
+    FxDrop fxDrop(uint64_t uid, int code, QPoint pos) const;
     QSet<uint64_t> fxClosed_; // calques dont la liste des effets est fermée (uid)
     QToolButton* fx_ = nullptr;
     bool listsClosedContents() const;

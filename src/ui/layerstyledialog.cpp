@@ -64,21 +64,9 @@ constexpr int kBevelContour = kBlending + 1;
 constexpr int kBevelTexture = kBlending + 2;
 constexpr int kStyles = kBlending + 3; // liste des styles prédéfinis
 
-// Ordre de la liste de Photoshop
-constexpr FxKind kOrder[] = {FxKind::BevelEmboss,    FxKind::Stroke,          FxKind::InnerShadow,    FxKind::InnerGlow, FxKind::Satin,
-                             FxKind::ColorOverlay,   FxKind::GradientOverlay, FxKind::PatternOverlay, FxKind::OuterGlow, FxKind::DropShadow};
-
-// Les effets qui peuvent être plusieurs (bouton « + »)
-bool multiple(FxKind k)
-{
-    return k == FxKind::Stroke || k == FxKind::InnerShadow || k == FxKind::ColorOverlay || k == FxKind::GradientOverlay || k == FxKind::DropShadow;
-}
-
-// La limite de la boîte (PhotoCraft #15140, #14891) ; un calque qui en a déjà plus les garde
-bool full(FxKind k, const img::LayerStyle& style)
-{
-    return (k == FxKind::Stroke || k == FxKind::DropShadow) && std::ranges::count_if(style.items, [k](const Effect& e) { return e.kind == k; }) >= 10;
-}
+constexpr const auto& kOrder = img::kEffectOrder;
+bool multiple(FxKind k) { return img::severalEffects(k); } // bouton « + »
+bool full(FxKind k, const img::LayerStyle& style) { return img::fullOfEffects(style, k); }
 
 QString kindName(FxKind k) { return QString::fromStdString(img::effectName(k)); }
 

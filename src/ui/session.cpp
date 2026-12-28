@@ -3421,8 +3421,8 @@ void Session::setStyleState(int i, std::optional<img::LayerStyle> style, img::Bl
 bool Session::setLayerStyle(int i, std::optional<img::LayerStyle> style, const QString& label)
 {
     if (!canStyle(i)) return false;
-    const img::Layer& l = doc_.layer(i);
-    setStyleState(i, std::move(style), l.blend, l.opacity * 100 / 255, l.fillOpacity * 100 / 255, doc_.light);
+    const img::Layer was = doc_.layer(i); // les opacités gardent leur valeur exacte
+    setStyleState(i, std::move(style), was.blend, (was.opacity * 100 + 127) / 255, (was.fillOpacity * 100 + 127) / 255, doc_.light, std::nullopt, &was);
     if (!label.isEmpty()) commit(label);
     return true;
 }
@@ -3443,6 +3443,32 @@ bool Session::clearLayerStyles(const std::vector<int>& layers)
     }
     if (any) commit(tr("Effacer le style de calque"));
     return any;
+}
+
+bool Session::canTransferEffects(int from, int effect, int to) const
+{
+    if (from == to || !canStyle(from) || !canStyle(to) || effectsLocked(from) || effectsLocked(to)) return false;
+    const auto& style = doc_.layer(from).style;
+    if (!style || style->items.empty() || effect >= static_cast<int>(style->items.size())) return false;
+    const auto& there = doc_.layer(to).style;
+    return effect < 0 || !there || !img::fullOfEffects(*there, style->items[static_cast<size_t>(effect)].kind);
+}
+
+bool Session::transferEffects(int from, int effect, int to, bool copy)
+{
+    if (!canTransferEffects(from, effect, to)) return false;
+    img::LayerStyle moved = *doc_.layer(from).style, left = moved;
+    if (effect >= 0) {
+        const img::Effect one = moved.items[static_cast<size_t>(effect)];
+        moved = doc_.layer(to).style ? *doc_.layer(to).style : img::LayerStyle{};
+        img::receiveEffect(moved, one);
+        left.items.erase(left.items.begin() + effect);
+    } else left.items.clear();
+    setLayerStyle(to, std::move(moved), QString());
+    if (!copy) setLayerStyle(from, std::move(left), QString());
+    commit(effect >= 0 ? (copy ? tr("Copier les effets de calque") : tr("Déplacer les effets de calque"))
+                       : (copy ? tr("Dupliquer tous les effets de calque") : tr("Déplacer tous les effets de calque")));
+    return true;
 }
 
 bool Session::setGlobalLight(img::GlobalLight light, const QString& label)
@@ -12981,6 +13007,56 @@ bool Session::addFilterMask(int i)
         emit selectionChanged();
     }
     return editSmartFilters(i, tr("Ajouter un masque filtrant"), [mask](img::SmartObject& sm) { sm.filterMask = mask; });
+}
+
+bool Session::moveSmartFilter(int i, int from, int to)
+{
+    if (i < 0 || i >= doc_.layerCount() || !doc_.layer(i).smart || (doc_.layer(i).allLocks() & img::LockAll)) return false;
+    const int n = static_cast<int>(doc_.layer(i).smart->filters.size());
+    if (from == to || from < 0 || to < 0 || from >= n || to >= n) return false;
+    return editSmartFilters(i, tr("Déplacer le filtre dynamique"), [from, to](img::SmartObject& sm) {
+        const auto at = [&sm](int k) { return sm.filters.begin() + k; };
+        if (from < to) std::rotate(at(from), at(from + 1), at(to + 1));
+        else std::rotate(at(to), at(from), at(from + 1));
+    });
+}
+
+bool Session::canTransferSmartFilters(int from, int filter, int to) const
+{
+    const auto smart = [this](int i) { return i >= 0 && i < doc_.layerCount() && doc_.layer(i).smart && !(doc_.layer(i).allLocks() & img::LockAll); };
+    if (from == to || !smart(from) || !smart(to)) return false;
+    const auto& filters = doc_.layer(from).smart->filters;
+    if (filters.empty() || filter >= static_cast<int>(filters.size())) return false;
+    // Une maquette et un filtre lu sans son calcul ne valent que pour leur objet
+    const auto movable = [](const img::SmartFilter& f) { return !f.mockup && (f.fn || f.displacement); };
+    return filter >= 0 ? movable(filters[static_cast<size_t>(filter)]) : std::ranges::all_of(filters, movable);
+}
+
+bool Session::transferSmartFilters(int from, int filter, int to, bool copy)
+{
+    finishLate();
+    if (!canTransferSmartFilters(from, filter, to)) return false;
+    syncFilterMask();
+    const img::SmartObject source = *doc_.layer(from).smart;
+    img::Layer there = doc_.layer(to), here = doc_.layer(from);
+    img::editSmartFilters(there, doc_.bounds(), [&](img::SmartObject& sm) {
+        if (filter >= 0) sm.filters.push_back(source.filters[static_cast<size_t>(filter)]);
+        else sm.filters.insert(sm.filters.end(), source.filters.begin(), source.filters.end());
+        // Un premier filtre a toujours son masque : celui qui vient avec toute la pile, sinon blanc
+        if (!sm.filterMask) sm.filterMask = filter < 0 && source.filterMask ? source.filterMask : img::LayerMask(255);
+    });
+    if (!copy)
+        img::editSmartFilters(here, doc_.bounds(), [filter](img::SmartObject& sm) {
+            if (filter >= 0) sm.filters.erase(sm.filters.begin() + filter);
+            else sm.filters.clear();
+            if (sm.filters.empty()) sm.filterMask.reset();
+        });
+    showSmartFilters(to, there);
+    if (!copy) showSmartFilters(from, here);
+    emit layersChanged();
+    commit(filter >= 0 ? (copy ? tr("Copier le filtre dynamique") : tr("Déplacer le filtre dynamique"))
+                       : (copy ? tr("Copier les filtres dynamiques") : tr("Déplacer les filtres dynamiques")));
+    return true;
 }
 
 void Session::showSmartFilters(int i, const img::Layer& made)

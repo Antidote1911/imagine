@@ -479,6 +479,10 @@ public:
     // Effacer le style de calque : les effets, et les options de fusion de ce qui n'est pas un groupe (mode, opacités, fusion
     // avancée), un état (PhotoCraft #30517)
     bool clearLayerStyles(const std::vector<int>& layers);
+    // Effets glissés d'un calque à un autre dans le panneau Calques, copiés avec Alt : un effet, ou tous (−1), qui remplacent alors
+    // le style du calque d'arrivée. Une étape pour les deux calques (PhotoCraft #1719)
+    bool canTransferEffects(int from, int effect, int to) const;
+    bool transferEffects(int from, int effect, int to, bool copy);
     bool setGlobalLight(img::GlobalLight light, const QString& label);
     bool rasterizeStyle();
     // Fichier › Scripts › Aplatir tous les effets de calque : rend le nombre de calques aplatis ; kept : les bases d'écrêtage laissées telles quelles (PhotoCraft #30004)
@@ -1370,6 +1374,12 @@ public:
     bool editSmartFilters(int i, const QString& label, const std::function<void(img::SmartObject&)>& edit);
     // Le masque filtrant qui manque à l'objet dynamique i : la sélection, qui est alors retirée, sinon blanc (PhotoCraft #30607)
     bool addFilterMask(int i);
+    // Un filtre glissé à un autre rang de sa pile (0 : le premier appliqué, en bas) (PhotoCraft #4897)
+    bool moveSmartFilter(int i, int from, int to);
+    // Un filtre, ou tous (−1) avec leur masque si l'objet d'arrivée n'en a pas, glissés sur un autre objet dynamique, copiés avec
+    // Alt : ils se posent en haut de sa pile (PhotoCraft #4271)
+    bool canTransferSmartFilters(int from, int filter, int to) const;
+    bool transferSmartFilters(int from, int filter, int to, bool copy);
     // Le même changement, dont le rendu made est déjà fait (Options de fusion)
     bool keepSmartFilters(int i, const QString& label, const img::Layer& made);
     // L'objet dynamique changed après edit, à calculer dans un autre fil : la fonction ne lit plus la session. Vide si un de ses filtres

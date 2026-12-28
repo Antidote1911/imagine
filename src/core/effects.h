@@ -102,8 +102,18 @@ struct Effect {
     bool shapeBurst = false;           // contour en dégradé : Style « Forme éclatée »
 };
 
+struct LayerStyle;
 // Valeurs par défaut de Photoshop pour chaque effet
 Effect defaultEffect(FxKind kind);
+// Ordre de la liste de Photoshop, celui d'un style qui a reçu un effet
+inline constexpr FxKind kEffectOrder[] = {FxKind::BevelEmboss,  FxKind::Stroke,          FxKind::InnerShadow,    FxKind::InnerGlow, FxKind::Satin,
+                                          FxKind::ColorOverlay, FxKind::GradientOverlay, FxKind::PatternOverlay, FxKind::OuterGlow, FxKind::DropShadow};
+bool severalEffects(FxKind kind); // un style peut en avoir plusieurs de ce genre
+// Dix contours et dix ombres portées au plus (PhotoCraft #15140, #14891) ; un style qui en a déjà plus les garde
+bool fullOfEffects(const LayerStyle& style, FxKind kind);
+// Un effet glissé d'un autre calque s'ajoute au style, ou y remplace le seul de son genre (PhotoCraft #1719, #16909).
+// Faux : dix effets de ce genre déjà
+bool receiveEffect(LayerStyle& style, const Effect& effect);
 std::string effectName(FxKind kind); // nom du panneau Style de calque, traduit (UTF-8)
 
 // Style d'un calque : ses effets dans l'ordre du panneau (le premier d'un même type est au-dessus), et

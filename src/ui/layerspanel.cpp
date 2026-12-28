@@ -61,6 +61,14 @@ namespace {
 
 constexpr auto kMaskMime = "application/x-imagine-layer-mask";
 constexpr auto kVectorMaskMime = "application/x-imagine-vector-mask";
+constexpr auto kFxMime = "application/x-imagine-layer-effects"; // « uid code » : effets ou filtres dynamiques glissés
+
+std::optional<std::pair<uint64_t, int>> fxDragged(const QMimeData* data)
+{
+    const QList<QByteArray> parts = data->data(QLatin1String(kFxMime)).split(' ');
+    if (parts.size() != 2) return std::nullopt;
+    return std::pair{uint64_t(parts[0].toULongLong()), parts[1].toInt()};
+}
 constexpr int kLayerUidRole = Qt::UserRole;
 constexpr int kVisibleRole = Qt::UserRole + 1;
 constexpr int kMaskRole = Qt::UserRole + 2;      // vignette du masque (QPixmap), absente sans masque
@@ -1235,6 +1243,15 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
             if (plain && at.isValid() && at == currentIndex() && at.data(kEffectRole).toInt() == -1 &&
                 LayerDelegate::nameRect(visualRect(at), at).contains(event->position().toPoint()))
                 panel->targetComposite(true);
+            // Une ligne d'effet ou de filtre et l'icône fx ont leur propre glisser, vers un autre calque (PhotoCraft #1719, #4271)
+            fxPress_ = {};
+            if (const int code = at.data(kEffectRole).toInt(); plain && at.isValid() && !LayerDelegate::isMaskRow(at) &&
+                event->position().x() >= visualRect(at).left() + kEyeWidth) {
+                const int fx = at.data(kFxRole).toInt();
+                const bool badge = code == -1 && fx && LayerDelegate::fxBox(visualRect(at)).contains(event->position().toPoint());
+                if (code != -1 || badge) fxPress_ = {at.data(kLayerUidRole).toULongLong(), badge ? (fx > 2 ? -3 : -2) : code, badge};
+                maskOrigin_ = event->position().toPoint();
+            }
             QListWidget::mousePressEvent(event);
             if (frame && panel->session_) {
                 panel->session_->selectFrame(panel->layerIndexOfRow(at.row()), *frame);
@@ -1249,6 +1266,20 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
         }
         void mouseMoveEvent(QMouseEvent* event) override
         {
+            if (fxPress_.uid && event->buttons() & Qt::LeftButton) {
+                if ((event->position().toPoint() - maskOrigin_).manhattanLength() < QApplication::startDragDistance()) return;
+                const FxPress fx = std::exchange(fxPress_, {});
+                if (fx.badge) panel->toggleFxList(fx.uid); // l'appui avait ouvert ou fermé la liste
+                setState(NoState);
+                auto* drag = new QDrag(this);
+                auto* data = new QMimeData;
+                data->setData(QLatin1String(kFxMime), QByteArray::number(qulonglong(fx.uid)) + ' ' + QByteArray::number(fx.code));
+                drag->setMimeData(data);
+                drag->exec(Qt::CopyAction);
+                mark_ = {};
+                viewport()->update();
+                return;
+            }
             const bool vector = vectorPress_.isValid();
             if ((!maskPress_.isValid() && !vector) || !(event->buttons() & Qt::LeftButton)) return QListWidget::mouseMoveEvent(event);
             if ((event->position().toPoint() - maskOrigin_).manhattanLength() < QApplication::startDragDistance()) return;
@@ -1277,6 +1308,7 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
         void mouseReleaseEvent(QMouseEvent* event) override
         {
             vectorPress_ = QModelIndex();
+            fxPress_ = {};
             if (maskPress_.isValid() && event->button() == Qt::LeftButton) {
                 if (maskAlone_ && maskPress_ == indexAt(event->position().toPoint())) panel->clicked(maskPress_.row(), Click::MaskAlone);
                 maskPress_ = QModelIndex();
@@ -1320,6 +1352,10 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
                 mark_ = visualRect(indexAt(event->position().toPoint()));
                 event->setDropAction(Qt::CopyAction);
             }
+            if (const auto fx = fxOf(event)) {
+                mark_ = panel->fxDropMark(fx->first, fx->second, event->position().toPoint());
+                event->setDropAction(Qt::CopyAction);
+            }
             if (!mark_.isEmpty()) event->accept();
             viewport()->update();
         }
@@ -1345,6 +1381,14 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
                 });
                 return;
             }
+            if (const auto fx = fxOf(event)) {
+                event->setDropAction(Qt::CopyAction);
+                event->accept();
+                QTimer::singleShot(0, panel, [panel = panel, owner = panel->session_, fx = *fx, pos = event->position().toPoint(), copy = bool(event->modifiers() & Qt::AltModifier)] {
+                    if (owner && owner == panel->session_) panel->dropFx(fx.first, fx.second, pos, copy);
+                });
+                return;
+            }
             if (event->source() == this && event->mimeData()->hasFormat(QLatin1String(LayersPanel::kLayersMime))) {
                 panel->dropLayers(currentRow(), event->position().toPoint(), event->modifiers() & Qt::AltModifier);
                 QDragLeaveEvent leave;
@@ -1356,6 +1400,15 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
                 return;
             }
             QListWidget::dropEvent(event);
+        }
+        struct FxPress {
+            uint64_t uid = 0;
+            int code = 0;
+            bool badge = false;
+        } fxPress_;
+        std::optional<std::pair<uint64_t, int>> fxOf(const QDropEvent* event) const
+        {
+            return event->source() == this && panel->session_ ? fxDragged(event->mimeData()) : std::nullopt;
         }
         QRect mark_;
         // Un autre document reçoit le glisser grâce au type kLayersMime.
@@ -2075,6 +2128,15 @@ bool LayersPanel::eventFilter(QObject* watched, QEvent* event)
         }
         return true;
     }
+    if (const auto fx = fxDragged(drop->mimeData())) {
+        if (watched->objectName() != QLatin1String("deleteLayerButton")) return false;
+        drop->acceptProposedAction();
+        if (t == QEvent::Drop)
+            QTimer::singleShot(0, this, [this, owner = session_, fx = *fx] {
+                if (owner && owner == session_) droppedFxOnTrash(fx.first, fx.second);
+            });
+        return true;
+    }
     if (!drop->mimeData()->hasFormat(QLatin1String(kLayersMime))) return false;
     drop->setDropAction(Qt::CopyAction); // la ligne reste dans la liste
     drop->accept();
@@ -2281,6 +2343,74 @@ LayersPanel::DropTarget LayersPanel::dropTarget(QPoint pos) const
     const int indent = (pos.x() - r.left() - kEyeWidth - 6) / kIndent;
     const int landed = openAll ? depth : std::clamp(indent, std::min(next, depth), depth);
     return {at - 1, false, landed, line(y, landed)};
+}
+
+void LayersPanel::toggleFxList(uint64_t uid)
+{
+    if (!fxClosed_.remove(uid)) fxClosed_.insert(uid);
+    rebuild();
+}
+
+// Un filtre se pose au-dessus ou au-dessous d'un autre de sa pile, selon la moitié de la ligne visée, et tout en haut sur
+// « Filtres dynamiques » (PhotoCraft #4897). Sur un autre calque, les effets et les filtres visent le calque entier
+LayersPanel::FxDrop LayersPanel::fxDrop(uint64_t uid, int code, QPoint pos) const
+{
+    if (!session_ || !list_->viewport()->rect().contains(pos)) return {};
+    const auto& doc = session_->doc();
+    const int from = doc.indexOfUid(uid), row = list_->indexAt(pos).row(), to = row < 0 ? -1 : layerIndexOfRow(row);
+    if (from < 0 || to < 0 || to >= doc.layerCount()) return {};
+    const QRect r = list_->visualItemRect(list_->item(row));
+    if (from == to) {
+        const int over = effects_[static_cast<size_t>(row)], src = -10 - code;
+        const int n = doc.layer(from).smart ? static_cast<int>(doc.layer(from).smart->filters.size()) : 0;
+        if (code > -10 || src >= n || (over != -3 && over > -10) || over == code || (doc.layer(from).allLocks() & img::LockAll)) return {};
+        const bool above = over != -3 && pos.y() < r.center().y();
+        const int at = -10 - over;
+        // Le filtre quitte d'abord sa place : ceux du dessus descendent d'un rang
+        const int rank = over == -3 ? n - 1 : above ? (src < at ? at : at + 1) : (src < at ? at - 1 : at);
+        if (rank == src || rank < 0 || rank >= n) return {};
+        const int x = kEyeWidth + 6 + (doc.depth(from) + 1) * kIndent;
+        return {from, rank, QRect(x, above ? r.top() : r.bottom(), std::max(1, list_->viewport()->width() - x), 1)};
+    }
+    const bool takes = code <= -3 ? session_->canTransferSmartFilters(from, code == -3 ? -1 : -10 - code, to)
+                                  : session_->canTransferEffects(from, code == -2 ? -1 : code, to);
+    if (!takes) return {};
+    return {to, -1, r};
+}
+
+bool LayersPanel::dropFx(uint64_t uid, int code, QPoint pos, bool copy)
+{
+    const FxDrop drop = fxDrop(uid, code, pos);
+    if (drop.layer < 0) return false;
+    const int from = session_->doc().indexOfUid(uid);
+    if (drop.filter >= 0) {
+        const Session::Later later(session_);
+        return session_->moveSmartFilter(from, -10 - code, drop.filter);
+    }
+    return code <= -3 ? session_->transferSmartFilters(from, code == -3 ? -1 : -10 - code, drop.layer, copy)
+                      : session_->transferEffects(from, code == -2 ? -1 : code, drop.layer, copy);
+}
+
+bool LayersPanel::droppedFxOnTrash(uint64_t uid, int code)
+{
+    const int i = session_ ? session_->doc().indexOfUid(uid) : -1;
+    if (i < 0 || (session_->doc().layer(i).allLocks() & img::LockAll)) return false;
+    const img::Layer& l = session_->doc().layer(i);
+    if (code > -3) {
+        if (!l.style || code >= static_cast<int>(l.style->items.size())) return false;
+        img::LayerStyle left = *l.style;
+        if (code < 0) left.items.clear();
+        else left.items.erase(left.items.begin() + code);
+        return session_->setLayerStyle(i, std::move(left), code < 0 ? tr("Supprimer les effets de calque") : tr("Supprimer l'effet de calque"));
+    }
+    const int k = -10 - code;
+    if (!l.smart || k >= static_cast<int>(l.smart->filters.size())) return false;
+    const Session::Later later(session_);
+    return session_->editSmartFilters(i, code == -3 ? tr("Effacer les filtres dynamiques") : tr("Supprimer le filtre dynamique"), [code, k](img::SmartObject& o) {
+        if (code == -3) o.filters.clear();
+        else o.filters.erase(o.filters.begin() + k);
+        if (o.filters.empty()) o.filterMask.reset();
+    });
 }
 
 QRect LayersPanel::previewDrop(int row, QPoint pos, bool copy)
@@ -3040,9 +3170,7 @@ void LayersPanel::clicked(int row, Click what, Qt::KeyboardModifiers mods)
         return;
     }
     if (what == Click::FxExpand) {
-        const uint64_t uid = session_->doc().layer(i).uid;
-        if (!fxClosed_.remove(uid)) fxClosed_.insert(uid);
-        rebuild();
+        toggleFxList(session_->doc().layer(i).uid);
         return;
     }
     if (what == Click::Expand || what == Click::ExpandAll) {
@@ -3137,7 +3265,10 @@ void LayersPanel::smartFilterMenu(int layer, int code, QPoint globalPos)
                     if (session_ && layer < session_->doc().layerCount() && session_->doc().layer(layer).smart) recordFilterEye(session_->doc(), layer, k, !visible);
                 });
         connect(menu.addAction(tr("Supprimer le filtre dynamique")), &QAction::triggered, this, [edit, k] {
-            edit(tr("Supprimer le filtre dynamique"), [k](img::SmartObject& o) { o.filters.erase(o.filters.begin() + k); });
+            edit(tr("Supprimer le filtre dynamique"), [k](img::SmartObject& o) {
+                o.filters.erase(o.filters.begin() + k);
+                if (o.filters.empty()) o.filterMask.reset(); // le masque part avec le dernier filtre (PhotoCraft)
+            });
         });
     } else {
         const bool mask = sm.filterMask.has_value(), maskOn = mask && sm.filterMask->enabled;
