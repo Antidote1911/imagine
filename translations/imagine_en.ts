@@ -2759,6 +2759,18 @@
 <context>
     <name>BrushesPanel</name>
     <message>
+        <source>Vue en grille</source>
+        <translation>Grid View</translation>
+    </message>
+    <message>
+        <source>Vue en liste</source>
+        <translation>List View</translation>
+    </message>
+    <message>
+        <source>Taille des vignettes</source>
+        <translation>Thumbnail Size</translation>
+    </message>
+    <message>
         <source>Formes</source>
         <translation>Brushes</translation>
     </message>
@@ -16123,6 +16135,10 @@ Do you want to continue?</translation>
         <translation>The displacement map exceeds 512 MB.</translation>
     </message>
     <message>
+        <source>La carte de déplacement doit être en 8 bits par couche.</source>
+        <translation>The displacement map must be 8 bits per channel.</translation>
+    </message>
+    <message>
         <source>Choisir un fichier après OK…</source>
         <translation>Choose a file after OK…</translation>
     </message>
@@ -18570,6 +18586,10 @@ Use higher values to reduce the shakiness of brush strokes</translation>
     <message>
         <source>Un entier compris entre %1 et %2 est requis. La valeur la plus proche a été insérée.</source>
         <translation>An integer between %1 and %2 is required. Closest value inserted.</translation>
+    </message>
+    <message>
+        <source>Un nombre compris entre %1 et %2 est requis. La valeur la plus proche a été insérée.</source>
+        <translation>A number between %1 and %2 is required. Closest value inserted.</translation>
     </message>
     <message>
         <source>Une valeur comprise entre %1 et %2 est requise. La valeur la plus proche a été insérée.</source>
@@ -23308,6 +23328,10 @@ Use higher values to reduce the shakiness of brush strokes</translation>
 </context>
 <context>
     <name>PropertiesPanel</name>
+    <message>
+        <source>Réinitialiser la vibrance</source>
+        <translation>Reset Vibrance</translation>
+    </message>
     <message>
         <source>Impossible de modifier le texte : le calque est verrouillé.</source>
         <translation>Cannot edit the text: the layer is locked.</translation>
