@@ -336,15 +336,17 @@ private:
 // (PhotoCraft #30926)
 class AlertingPercent final : public PercentSpin {
 public:
+    bool alertsFraction = false; // un nombre à virgule prend aussi l'entier le plus proche avec l'alerte
     QValidator::State validate(QString& text, int& pos) const override
     {
+        if (alertsFraction && text.contains(locale().decimalPoint()) && digits(text)) return QValidator::Intermediate;
         return PercentSpin::validate(text, pos) == QValidator::Invalid && digits(text) ? QValidator::Intermediate : PercentSpin::validate(text, pos);
     }
     void fixup(QString& text) const override
     {
         const auto typed = digits(text);
         if (!typed) return PercentSpin::fixup(text);
-        text = textFromValue(static_cast<int>(std::clamp(*typed, double(minimum()), double(maximum())))) + suffix();
+        text = textFromValue(static_cast<int>(std::lround(std::clamp(*typed, double(minimum()), double(maximum()))))) + suffix();
         showFieldAlert(const_cast<AlertingPercent*>(this),
                        QCoreApplication::translate("OptionsBar", "Un entier compris entre %1 et %2 est requis. La valeur la plus proche a été insérée.").arg(minimum()).arg(maximum()));
     }
@@ -402,6 +404,28 @@ QSpinBox* percent(int value, bool enabled = true)
     s->setSuffix(QStringLiteral(" %"));
     s->setEnabled(enabled);
     s->setFixedWidth(64);
+    return s;
+}
+
+// Opacité, flux, tolérance ou intensité d'un outil de peinture : hors de la plage, la valeur la plus proche et son alerte
+// (PhotoCraft #16809, #11938, #11965, #12607, #11930, #12650, #12669, #12019, #12533)
+QSpinBox* alertingField(int value, int min = 1, int max = 100, const QString& unit = QStringLiteral(" %"))
+{
+    auto* s = new AlertingPercent;
+    s->setRange(min, max);
+    s->setValue(value);
+    s->setSuffix(unit);
+    s->setFixedWidth(unit.isEmpty() ? 56 : 64);
+    return s;
+}
+
+// Les mêmes avec la flèche qui ouvre un curseur, à la place des deux petites (PhotoCraft #16810, #12669, #17741, #18643)
+QSpinBox* sliderField(int value)
+{
+    QSpinBox* s = alertingField(value);
+    s->setButtonSymbols(QAbstractSpinBox::NoButtons);
+    addSliderArrow(s, true);
+    s->setFixedWidth(82); // « 100 % » en entier à côté de la flèche
     return s;
 }
 
@@ -797,7 +821,7 @@ QSpinBox* OptionsBar::angleField(std::function<img::BrushSettings*()> settings)
 
 void OptionsBar::smoothingControls(QHBoxLayout* l, const QString& objectName, std::function<img::BrushSettings*()> settings)
 {
-    QSpinBox* amount = percent(10);
+    QSpinBox* amount = sliderField(10);
     amount->setMinimum(0); // 0 % : sans lissage
     amount->setObjectName(objectName);
     l->addWidget(amount);
@@ -898,10 +922,11 @@ QWidget* OptionsBar::brushPage(BrushPage& page, img::BrushSettings* settings, To
         l->addWidget(page.mode);
     }
     l->addWidget(new QLabel(tr("Opacité :")));
-    l->addWidget(page.opacity = percent(100));
+    const bool alerts = tool == Tool::Brush || pencil || eraser; // les autres n'ont pas l'alerte dans PhotoCraft
+    l->addWidget(page.opacity = alerts ? sliderField(100) : percent(100));
     l->addWidget(pressureOpacityButton([&page] { return page.settings; }));
     // Le crayon n'a ni flux ni aérographe, comme dans Photoshop
-    page.flow = percent(100);
+    page.flow = alerts ? sliderField(100) : percent(100);
     if (art) {
         // Ni flux ni aérographe ; Style, Zone et Tolérance, dans l'ordre de Photoshop
         page.flow->setParent(w);
@@ -989,6 +1014,12 @@ QWidget* OptionsBar::brushPage(BrushPage& page, img::BrushSettings* settings, To
     if (art) page.pressureSize->setObjectName(QStringLiteral("artPressureSize"));
     l->addWidget(page.pressureSize);
     if (tool == Tool::Brush || pencil || eraser) l->addWidget(symmetryButton());
+    if (tool == Tool::Brush) { // PhotoCraft #11813
+        page.mode->setToolTip(tr("Mode de peinture"));
+        page.opacity->setToolTip(tr("Définir l'opacité du trait"));
+        page.flow->setToolTip(tr("Définir le flux du trait"));
+        w->findChild<QSpinBox*>(QStringLiteral("smoothing"))->setToolTip(tr("Définir le lissage du trait\nUne valeur plus élevée réduit le tremblement des traits"));
+    }
     l->addStretch();
 
     const auto apply = [this, &page] {
@@ -1078,7 +1109,7 @@ void OptionsBar::retouchPage(RetouchPage& page, Tool tool)
         for (const auto& [label, mode] : modes) page.mode->addItem(label, static_cast<int>(mode));
         l->addWidget(page.mode);
         l->addWidget(new QLabel(tr("Intensité :")));
-        l->addWidget(page.strength = percent(50));
+        l->addWidget(page.strength = alertingField(50));
         page.strength->setObjectName(QStringLiteral("retouchStrength"));
         if (tool != Tool::Blur) angle(); // PhotoCraft : pas d'Angle pour la Goutte d'eau
         l->addWidget(page.allLayers = new QCheckBox(tr("Échantillonner tous les calques")));
@@ -1115,7 +1146,7 @@ void OptionsBar::retouchPage(RetouchPage& page, Tool tool)
         page.limits->addItems({tr("Non contigu"), tr("Contigu"), tr("Détecter les contours")});
         l->addWidget(page.limits);
         l->addWidget(new QLabel(tr("Tolérance :")));
-        l->addWidget(page.tolerance = percent(eraser ? 50 : 30));
+        l->addWidget(page.tolerance = alertingField(eraser ? 50 : 30));
         if (eraser) angle(); // avant « Protéger » pour la gomme, après « Lissage » pour le remplacement
         // Dans le sélecteur de formes : la tolérance peut suivre la pression du stylet (PhotoCraft, bg_eraser_popup)
         auto* control = new QWidget;
@@ -1140,7 +1171,7 @@ void OptionsBar::retouchPage(RetouchPage& page, Tool tool)
         page.spongeMode->addItems({tr("Désaturer"), tr("Saturer")});
         l->addWidget(page.spongeMode);
         l->addWidget(new QLabel(tr("Flux :")));
-        l->addWidget(page.flow = percent(50));
+        l->addWidget(page.flow = sliderField(50));
         angle();
         l->addWidget(page.vibrance = new QCheckBox(tr("Vibrance")));
     } else {
@@ -1149,7 +1180,7 @@ void OptionsBar::retouchPage(RetouchPage& page, Tool tool)
         page.range->addItems({tr("Ombres"), tr("Tons moyens"), tr("Hautes lumières")});
         l->addWidget(page.range);
         l->addWidget(new QLabel(tr("Exposition :")));
-        l->addWidget(page.exposure = percent(50));
+        l->addWidget(page.exposure = sliderField(50));
         l->addWidget(airbrushButton([this, tool] { return &tools_->retouchSettings(tool).brush; }));
         angle();
         l->addWidget(page.protectTones = new QCheckBox(tr("Protéger les tons")));
@@ -4089,11 +4120,10 @@ QWidget* OptionsBar::bucketPage()
     bucketMode_->setObjectName(QStringLiteral("bucketMode"));
     fillBlendModes(bucketMode_, true, true);
     l->addWidget(new QLabel(tr("Opacité :")));
-    l->addWidget(bucketOpacity_ = percent(100));
+    l->addWidget(bucketOpacity_ = sliderField(100));
     l->addWidget(new QLabel(tr("Tolérance :")));
-    bucketTolerance_ = new QSpinBox;
-    bucketTolerance_->setRange(0, 255);
-    bucketTolerance_->setFixedWidth(56);
+    bucketTolerance_ = alertingField(32, 0, 255, {});
+    static_cast<AlertingPercent*>(bucketTolerance_)->alertsFraction = true;
     l->addWidget(bucketTolerance_);
     l->addWidget(bucketAntialias_ = new QCheckBox(tr("Lissage")));
     bucketAntialias_->setObjectName(QStringLiteral("bucketAntialias"));
@@ -4171,10 +4201,10 @@ QWidget* OptionsBar::cloneStampPage()
     l->addWidget(cloneMode_ = new QComboBox);
     fillBlendModes(cloneMode_, true, false); // Derrière, pas Effacer (PhotoCraft)
     l->addWidget(new QLabel(tr("Opacité :")));
-    l->addWidget(cloneOpacity_ = percent(100));
+    l->addWidget(cloneOpacity_ = alertingField(100));
     l->addWidget(pressureOpacityButton([this] { return &tools_->clone.brush; }));
     l->addWidget(new QLabel(tr("Flux :")));
-    l->addWidget(cloneFlow_ = percent(100));
+    l->addWidget(cloneFlow_ = alertingField(100));
     l->addWidget(airbrushButton([this] { return &tools_->clone.brush; }));
     l->addWidget(cloneAligned_ = new QCheckBox(tr("Aligné")));
     l->addWidget(new QLabel(tr("Échantillon :")));
@@ -4476,16 +4506,14 @@ QWidget* OptionsBar::magicEraserPage()
     auto* w = new QWidget;
     QHBoxLayout* l = row(w);
     l->addWidget(new QLabel(tr("Tolérance :")));
-    magicTolerance_ = new QSpinBox;
-    magicTolerance_->setRange(0, 255);
-    magicTolerance_->setFixedWidth(56);
+    magicTolerance_ = alertingField(32, 0, 255, {});
     l->addWidget(magicTolerance_);
     l->addWidget(magicAntialias_ = new QCheckBox(tr("Lissage")));
     l->addWidget(magicContiguous_ = new QCheckBox(tr("Pixels contigus")));
     l->addWidget(magicAllLayers_ = new QCheckBox(tr("Échantillonner tous les calques")));
     l->addWidget(separator());
     l->addWidget(new QLabel(tr("Opacité :")));
-    l->addWidget(magicOpacity_ = percent(100));
+    l->addWidget(magicOpacity_ = alertingField(100));
     magicOpacity_->setMinimum(1);
     l->addStretch();
     const auto apply = [this] {
@@ -4776,7 +4804,7 @@ QWidget* OptionsBar::mixerPage()
     l->addWidget(combination);
     const auto field = [&](const QString& label, const char* name) {
         l->addWidget(new QLabel(label));
-        QSpinBox* spin = percent(50);
+        QSpinBox* spin = sliderField(50);
         spin->setObjectName(QLatin1String(name));
         l->addWidget(spin);
         return spin;
@@ -5264,11 +5292,11 @@ QWidget* OptionsBar::adjustmentBrushPage()
     l->addWidget(adjBrushOverlay_);
     l->addWidget(separator());
     l->addWidget(new QLabel(tr("Opacité :")));
-    l->addWidget(adjBrushOpacity_ = percent(100));
+    l->addWidget(adjBrushOpacity_ = alertingField(100));
     adjBrushOpacity_->setMinimum(1);
     l->addWidget(pressureOpacityButton([this] { return &tools_->adjustmentBrush.brush; }));
     l->addWidget(new QLabel(tr("Flux :")));
-    l->addWidget(adjBrushFlow_ = percent(100));
+    l->addWidget(adjBrushFlow_ = alertingField(100));
     adjBrushFlow_->setMinimum(1);
     l->addWidget(airbrushButton([this] { return &tools_->adjustmentBrush.brush; }));
     l->addStretch();
@@ -5317,7 +5345,7 @@ QWidget* OptionsBar::selectionBrushPage()
     }
     l->addWidget(separator());
     l->addWidget(new QLabel(tr("Opacité :")));
-    l->addWidget(selBrushOpacity_ = percent(100));
+    l->addWidget(selBrushOpacity_ = sliderField(100));
     selBrushOpacity_->setMinimum(1);
     selBrushOpacity_->setObjectName(QStringLiteral("selectionBrushOpacity"));
     connect(selBrushOpacity_, &QSpinBox::valueChanged, this, [this](int v) {
@@ -5526,7 +5554,7 @@ QWidget* OptionsBar::gradientPage()
     l->addWidget(gradientMode_ = new QComboBox);
     fillBlendModes(gradientMode_, true, false);
     l->addWidget(gradientOpacityLabel_ = new QLabel(tr("Opacité :")));
-    l->addWidget(gradientOpacity_ = percent(100));
+    l->addWidget(gradientOpacity_ = sliderField(100));
     gradientOpacity_->setObjectName(QStringLiteral("gradientOpacity"));
     l->addWidget(gradientReverse_ = new QCheckBox(tr("Inverser l'ordre")));
     l->addWidget(gradientDither_ = new QCheckBox(tr("Tramage")));
@@ -5840,6 +5868,7 @@ void OptionsBar::showArtHistoryMode()
             model->item(i)->setEnabled(documentTarget_ && documentTarget_->artHistoryModeAllowed(mode));
         }
     }
+    nameNormalMode(box, true); // PhotoCraft #18509
     const int row = box->findData(static_cast<int>(tools_->artHistoryBrush.mode));
     box->setCurrentIndex(row > 0 && model && model->item(row)->isEnabled() ? row : 0);
 }
@@ -5992,6 +6021,14 @@ static bool brushOnInk(const Session& s)
     return s.doc().channels[static_cast<size_t>(s.alphaTarget())].spot;
 }
 
+// Couleurs indexées, et Bitmap pour les pinceaux qui y peignent : la première ligne se lit « Seuil » (PhotoCraft #11815)
+void OptionsBar::nameNormalMode(QComboBox* combo, bool inBitmap)
+{
+    const auto mode = documentTarget_ ? documentTarget_->doc().color.format.mode : img::ColorMode::Rgb;
+    const bool threshold = mode == img::ColorMode::Indexed || (inBitmap && mode == img::ColorMode::Bitmap);
+    combo->setItemText(combo->findData(int(img::BlendMode::Normal)), threshold ? tr("Seuil") : tr("Normal"));
+}
+
 void OptionsBar::setPaintTarget(bool transparency, bool colour, const std::vector<img::BlendMode>& greyedGradient, bool indexed)
 {
     setPaintModesEnabled(brush_.mode, transparency, colour);
@@ -6010,6 +6047,8 @@ void OptionsBar::setPaintTarget(bool transparency, bool colour, const std::vecto
     showPencilMode();
     setPaintModesEnabled(history_.mode, transparency, colour);
     setPaintModesEnabled(cloneMode_, transparency, colour);
+    for (QComboBox* mode : {brush_.mode, pencil_.mode, history_.mode}) nameNormalMode(mode, true);
+    for (QComboBox* mode : {cloneMode_, patternStamp_.mode}) nameNormalMode(mode, false);
     configureFillModes(bucketMode_, indexed, transparency, false);
     bucketAntialias_->setEnabled(!indexed);
     outline_.transparency = transparency;
@@ -6140,6 +6179,7 @@ void OptionsBar::showShiftAdds(bool on)
 
 void OptionsBar::refresh()
 {
+    tools_->noteRecentBrush();
     if (gradientMenu_ && gradientMenu_->atPointer && tools_->tool != Tool::Gradient) gradientMenu_->close();
     updateDocumentUnits();
     for (const auto& sync : styleSyncs_) sync();
@@ -6179,7 +6219,6 @@ void OptionsBar::refresh()
         }
         {
             const QSignalBlocker b(p.antialias);
-    tools_->noteRecentBrush();
             p.antialias->setCurrentIndex(static_cast<int>(t.antialias));
         }
         for (int i = 0; i < 3; ++i) p.align[i]->setChecked(tools_->textAlign() == i);

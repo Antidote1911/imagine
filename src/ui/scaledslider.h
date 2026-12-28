@@ -30,7 +30,7 @@ double trackValue(TrackScale scale, double position, double min, double max);
 
 class QSpinBox;
 // Flèche au bout d'un champ de pourcentage : elle ouvre un curseur sur la même plage, sans arrêt de tabulation (PhotoCraft)
-void addSliderArrow(QSpinBox* field);
+void addSliderArrow(QSpinBox* field, bool escapeRestores = false);
 
 class ScaledSlider : public QSlider {
     Q_OBJECT

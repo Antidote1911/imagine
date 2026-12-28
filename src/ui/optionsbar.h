@@ -632,6 +632,7 @@ private:
     // Crayon en Derrière ou Effacer sur une cible sans transparence : la liste montre Normal, le réglage reste (PhotoCraft #20490)
     bool pencilTransparency_ = true;
     void showArtHistoryMode();
+    void nameNormalMode(QComboBox* combo, bool inBitmap); // « Normal » ou « Seuil »
     void showAdjustmentBrushKinds();
     bool pencilShowsNormal() const;
     void showPencilMode();

@@ -189,15 +189,37 @@ void ScaledSlider::mouseReleaseEvent(QMouseEvent* e)
     update();
 }
 
-void addSliderArrow(QSpinBox* field)
+namespace {
+// Entrée ferme le curseur et garde la valeur ; Échap la remet comme à l'ouverture (PhotoCraft #16810)
+class PopupSlider final : public QSlider {
+public:
+    PopupSlider(QSpinBox* field, QMenu* menu) : QSlider(Qt::Horizontal), field_(field), menu_(menu), start_(field->value()) {}
+
+protected:
+    void keyPressEvent(QKeyEvent* e) override
+    {
+        const bool enter = e->key() == Qt::Key_Return || e->key() == Qt::Key_Enter;
+        if (!enter && e->key() != Qt::Key_Escape) return QSlider::keyPressEvent(e);
+        if (!enter) field_->setValue(start_);
+        menu_->close();
+    }
+
+private:
+    QSpinBox* field_;
+    QMenu* menu_;
+    int start_;
+};
+} // namespace
+
+void addSliderArrow(QSpinBox* field, bool escapeRestores)
 {
     auto* line = field->findChild<QLineEdit*>();
     QAction* arrow = line->addAction(icons::get(QStringLiteral("chevron-down")), QLineEdit::TrailingPosition);
     arrow->setObjectName(QStringLiteral("sliderArrow"));
-    QObject::connect(arrow, &QAction::triggered, field, [field] {
+    QObject::connect(arrow, &QAction::triggered, field, [field, escapeRestores] {
         auto* menu = new QMenu(field);
         menu->setAttribute(Qt::WA_DeleteOnClose);
-        auto* slider = new QSlider(Qt::Horizontal);
+        auto* slider = escapeRestores ? new PopupSlider(field, menu) : new QSlider(Qt::Horizontal);
         slider->setObjectName(QStringLiteral("popupSlider"));
         slider->setRange(field->minimum(), field->maximum());
         slider->setValue(field->value());
