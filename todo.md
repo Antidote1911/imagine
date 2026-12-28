@@ -40,6 +40,12 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 ### Après la version 0.47.0
 
+- [x] Calques (`test_417_calques.cpp`) : champ Opacité de Nouveau calque (#19641, #19642, #19644 à #19646) ; liste de dégradés
+      d'un effet (#14911) ; vignette d'un cadre (#20794) ; cadre d'après des calques (#21724) ; nom abrégé au milieu (#19638) ;
+      ligne d'un plan de travail (#19671) ; Entrée et Échap (#19861) ; masque lâché (#20875) ; question des menus Supprimer
+      (#30494) ; valeurs de départ des lueurs et du satin (#14917, #14944) ; échelle des effets à 100 % (#14991) ; étapes de style
+      refusées sur l'Arrière-plan.
+- [ ] Calque verrouillé tiré avec Déplacement : repères pendant le geste, message au relâchement (#19855).
 - [x] Peinture (`test_417_peinture.cpp`) : « Dégradés hérités » (#17550) ; roue dentée des sélecteurs de dégradé (#18646, #14911)
       ; pastilles de Teinte/Saturation (#14753) ; Gomme magique en CMJN et Lab 8 bits (#18066, #18067, #19760, #23972) ; pointe du
       Crayon en 32 bits (#17560) ; Doigt sous 100 % limité aux cas mesurés (#12956) ; nom de forme limité à 240 unités (#18231) ;
@@ -2310,7 +2316,7 @@ est terminée. Les écarts qui restent sont en section 7.
       #29472, #29291, #25706, #14588, #31998. Patchwork garde les mesures d'Imagine (#28851) ; Appliquer le masque vectoriel n'est dans aucun
       menu de PhotoCraft (#31380)
 - [x] SVG aux dégradés répétés (#31738), RAW vers le CMJN (#17772).
-- [ ] Reste de PhotoCraft : calque de motif listé pendant sa boîte (#25825).
+- [x] Reste de PhotoCraft : calque de motif listé pendant sa boîte (#25825), déjà fait.
 - [x] Objets, repères et tracés : magnétisme de la transformation manuelle, inclinaison par un coin (PhotoCraft #27062, #3437, #10085), unités des
       repères, de L et H et des sélections en Taille fixe (#7910), disposition de repères par plan de travail, document intact après une sélection
       (#6865), lignes du panneau Tracés glissées sur ses boutons (#6552, #6553), texte validé par un clic au panneau Calques (#5584), touches de
@@ -2350,7 +2356,7 @@ est terminée. Les écarts qui restent sont en section 7.
 - [x] Peinture (série 411, `test_408_peinture.cpp`) : couleur essayée en direct dans les boîtes (#9886), code hexadécimal collé (#5398), forme
       importée d'une image (#3279), touches des formes modifiables (#626), refus de la Gomme d'arrière-plan (#18096, #18094) et du Dégradé
       sur un masque (#18637), échelle du remplissage en dégradé dès 1 % (#6797), outils prédéfinis en colonnes (#19844).
-- [ ] PhotoCraft #31380 : Appliquer le masque vectoriel n'est qu'une commande de script, sans entrée de menu ; pas portée.
+- [x] PhotoCraft #31380, Appliquer le masque vectoriel : porté dans la série 416.
 - [x] Convertir en profil demande s'il faut pixelliser les objets dynamiques (PhotoCraft #14265), à la place de la case de la
       série 373 ; une action garde `rasterizePlaced` et ne demande rien. Essai `convertProfileFlattensSmartObjects`.
 - [x] « Masquer la vidéo modifiée » vide un calque vidéo vide, sans perdre sa peinture (PhotoCraft #30675). Essai dans `core_test`.
@@ -2471,7 +2477,8 @@ est terminée. Les écarts qui restent sont en section 7.
       `hideLayersKeepsIndexLayer` ; déplacement refusé en entier (#18138, #18139), essai `moveRefusedByInnerLock` ; réglages selon
       le mode (#28272, #25661), essai `adjustmentsNeedAMode` ; « Ne plus afficher » des filtres dynamiques (#30216), essai
       `smartFilterNoticeKeptAfterConversion`.
-- [ ] Forme sans fond : un état à part du Fond à 0 %, pour que les incrustations couvrent son contour (#16271).
+- [x] Forme sans fond : un état à part du Fond à 0 %, les incrustations couvrent son contour (PhotoCraft #16271), essai
+      `shapeWithoutFill`. Un ancien fichier garde son rendu.
 - [x] Série 416, peinture (`test_413_peinture.cpp`) : étape Flamme modifiée réécrite pour Photoshop (#30317) ; échelle de mesure
       en TIFF (#17416) ; même encre après le mode Masque (#27562) ; menu de Vibrance (#19661), Balance des couleurs réinitialisée
       (#25609) ; vue en grille des Pinceaux ; Changement de mode conditionnel retenu (#13680), limites de Supprimer la frange

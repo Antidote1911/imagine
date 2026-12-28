@@ -53,6 +53,7 @@ cycles through them in toolbar order. Set the delay in **Preferences › Tools**
 | Ctrl + Shift + X (while editing type) | horizontal scale to 100% |
 | Ctrl + Alt + Shift + X (while editing type) | vertical scale to 100% |
 | Ctrl + Alt + Shift + A (while editing type) | automatic leading |
+| Layers panel, Opacity and Fill: Enter, Escape | commit, cancel; the keyboard goes back to the image |
 | Shift + right-click | modes of the painting tool |
 | Alt + click a toolbar slot | next tool in the group |
 | Ctrl + Alt + Shift + N | new layer without a dialog |

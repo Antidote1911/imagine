@@ -2127,6 +2127,13 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - **Paramètres RAW par défaut** : **Rendu de l'appareil photo** approche les couleurs et les tons du JPEG que l'appareil a mis
   dans le fichier RAW.
 - Journal de l'historique **Détaillé** : chaque ligne donne aussi les réglages de la boîte.
+- Forme avec **Aucun** comme fond : les incrustations de couleur, de dégradé ou de motif couvrent son contour.
+- Panneau Calques : Entrée valide **Opacité** ou **Fond** et rend le clavier à l'image, Échap remet la valeur d'avant. Un nom trop
+  long est abrégé au milieu.
+- Avec l'outil **Déplacement**, un clic sur la ligne d'un plan de travail prend l'outil Plan de travail.
+- Supprimer un calque depuis un menu demande confirmation. **Ne plus afficher** la retire ; **Préférences › Général** la remet.
+- **Style de calque** : sous la liste du dégradé d'un effet, créez, supprimez ou importez des dégradés. Un nouveau satin part à
+  90°, 50 px de distance et 80 px de taille ; les lueurs partent en blanc.
 - Dans le panneau **Caractère**, une valeur hors plage est remplacée par la plus proche.
 - Texte : outils Texte horizontal et vertical et les deux Masques de texte (`T`) : un clic pose un texte de point, un glisser un cadre de paragraphe ; police, style, taille, lissage, alignement et couleur dans la barre d'options et dans la barre des tâches contextuelle qui flotte sous le texte saisi (police, corps, couleur, alignement, texte déformé ; déplacée par sa poignée, position épinglée ou réinitialisée, Fenêtre › Barre des tâches contextuelle) ; Ctrl + Entrée ou Échap valide, Ctrl + . annule ; les calques de texte restent modifiables après une taille d'image ou une transformation ; menu Texte : lissage, orientation, Créer un tracé de travail, Convertir en forme, conversion point/paragraphe, Pixelliser le calque de texte
 - Pendant la saisie d'un texte, Alt+Retour arrière et Alt+Suppr effacent un mot. Ctrl+Maj+L, C, R, J ou F aligne tout le
