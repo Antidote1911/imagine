@@ -44,6 +44,8 @@ cycles through them in toolbar order. Set the delay in **Preferences › Tools**
 | hold Alt + Shift (Clone Stamp) | show the source overlay |
 | Page Up, Page Down | scroll by one screen (Ctrl: sideways; Shift: 10 points) |
 | Home, End | go to the top left, bottom right corner of the image |
+| Key left of 1, held (Brush, Pencil) | erase |
+| Ctrl + Enter, with Shift, Alt or both (path tools) | path to selection: replace it, add, subtract, intersect |
 | Shift + right-click | modes of the painting tool |
 | Alt + click a toolbar slot | next tool in the group |
 | Ctrl + Alt + Shift + N | new layer without a dialog |

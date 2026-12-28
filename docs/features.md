@@ -1798,6 +1798,16 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Layers panel: with Ctrl held, the pointer becomes a hand over a thumbnail that loads as a selection, with +, − or × depending on Shift and Alt.
 - A new fill layer opens the Properties panel.
 - Layer Comps panel: double-clicking the name renames it in place; double-clicking beside it opens the options.
+- Patch tool: right-click inside the selection to repair it with the pattern, or to use it as source or destination.
+- Magic Wand: right-click for the sample sizes, the selection modes, **Grow** and **Similar**.
+- **View > New Guide** takes arithmetic, for example `100% / 3`, `100% - 50px` or `1in + 2`. A number without a unit that is added or subtracted takes the unit of the first one.
+- Brush and Pencil: hold the key to the left of 1 to erase with the tool's own tip.
+- Brushes panel: drag brushes and folders to arrange them; several selected brushes move together.
+- Toolbar: double-click a slot to open its list of tools.
+- Tool preset picker: a click applies a preset and keeps the picker open, a double-click closes it; the arrow keys step through the presets and a right-click opens the row's menu.
+- Options bar: drag the angle sign to turn the brush tip.
+- Color Picker: Only Web Colors is remembered, and the field shows only those colors.
+- Define Brush Preset follows the document's RGB profile.
 - In the **Character** panel, an out-of-range value is replaced by the closest one.
 - Type: Horizontal and Vertical Type and the two Type Mask tools (`T`): a click starts point text, a drag a paragraph box; font, style, size, anti-aliasing, alignment and colour in the options bar and in the floating Contextual Task Bar under the text being typed (font, size, colour, alignment, Warp Text; drag it by its grip, pin or reset its position, Window › Contextual Task Bar); Ctrl+Enter or Esc commits, Ctrl+. cancels; text layers stay editable through resizing and transforms; Type menu: anti-aliasing, orientation, Create Work Path, Convert to Shape, point/paragraph conversion, Rasterize Type Layer
 - While editing text, Alt+Backspace and Alt+Delete delete a word. Ctrl+Shift+L, C, R, J or F aligns the whole text left,

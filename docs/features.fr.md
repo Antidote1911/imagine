@@ -1949,6 +1949,16 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Panneau Calques : avec Ctrl, le pointeur devient une main au-dessus d'une vignette qui se charge en sélection, avec +, − ou × selon Maj et Alt.
 - Un nouveau calque de remplissage ouvre le panneau Propriétés.
 - Panneau Compositions de calques : un double-clic sur le nom le change sur place, à côté il ouvre les options.
+- Outil Pièce : un clic droit dans la sélection propose de la réparer avec le motif, ou de l'utiliser comme source ou comme destination.
+- Baguette magique : un clic droit donne les tailles d'échantillon, les modes de sélection, **Étendre** et **Généraliser**.
+- **Affichage › Nouveau repère** accepte un calcul, par exemple `100% / 3`, `100% - 50px` ou `1in + 2`. Un nombre sans unité ajouté ou retiré prend l'unité du premier.
+- Pinceau et Crayon : tenez la touche à gauche du 1 pour effacer avec la forme de l'outil.
+- Panneau Formes : glissez les formes et les dossiers pour les ranger ; plusieurs formes choisies vont ensemble.
+- Barre d'outils : double-cliquez sur une case pour ouvrir la liste de ses outils.
+- Sélecteur d'outils prédéfinis : un clic applique et le laisse ouvert, un double-clic le ferme ; les flèches passent d'un outil à l'autre, le clic droit ouvre le menu de la ligne.
+- Barre d'options : glissez sur le signe d'angle pour tourner la forme.
+- Sélecteur de couleurs : « Couleurs Web uniquement » est retenu, et le carré ne montre que ces couleurs.
+- Définir une forme prédéfinie suit le profil RVB du document.
 - Dans le panneau **Caractère**, une valeur hors plage est remplacée par la plus proche.
 - Texte : outils Texte horizontal et vertical et les deux Masques de texte (`T`) : un clic pose un texte de point, un glisser un cadre de paragraphe ; police, style, taille, lissage, alignement et couleur dans la barre d'options et dans la barre des tâches contextuelle qui flotte sous le texte saisi (police, corps, couleur, alignement, texte déformé ; déplacée par sa poignée, position épinglée ou réinitialisée, Fenêtre › Barre des tâches contextuelle) ; Ctrl + Entrée ou Échap valide, Ctrl + . annule ; les calques de texte restent modifiables après une taille d'image ou une transformation ; menu Texte : lissage, orientation, Créer un tracé de travail, Convertir en forme, conversion point/paragraphe, Pixelliser le calque de texte
 - Pendant la saisie d'un texte, Alt+Retour arrière et Alt+Suppr effacent un mot. Ctrl+Maj+L, C, R, J ou F aligne tout le

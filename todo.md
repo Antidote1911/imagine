@@ -2302,6 +2302,18 @@ est terminée. Les écarts qui restent sont en section 7.
 - [ ] Alignement des outils vectoriels et des transformations sur la grille de pixels (#5751)
 - [x] Série 410, calques : Remplir hors de la zone de travail (#17466), essai `fillPastCanvas` ; motif par script limité au plan de travail (#17467), essai `scriptedFillStaysOnArtboard` ; Remplir avec l'historique efface où la source est vide ; Pipette montrée pendant Remplir (#14654), essai `fillShowsEyedropper` ; vignettes (#7165, #7824), essai `thumbnailLoads` ; Propriétés après un calque de remplissage (#4028) ; nom d'une composition changé sur place (#6496), essai `compRenamedInPlace` ; Ctrl + clic sur Nouveau calque relu par une action (#4475), essai `newLayerBelowInActions`.
 - [ ] Remplir : au-delà de 2^27 pixels, la zone de travail seule est remplie (#17466) ; le pointeur de #7824 ne change qu'au mouvement de la souris.
+- [x] Clic droit : Pièce et Déplacement basé sur le contenu dans la sélection, Œil rouge, Masque de texte vertical, Baguette magique (PhotoCraft #12122, #12194, #12577, #12091, #11783)
+- [x] Champs hors limites : alerte du comptage, des côtés, des branches et de l'incrustation de Sélection d'objet ; valeur la plus proche pour l'adoucissement, la tolérance et le Lasso magnétique (PhotoCraft #11768, #13304, #16867, #12860, #19768)
+- [x] Ctrl + Entrée combine un tracé avec la sélection, nom au pluriel des ancrages glissés, Plume libre en couleurs indexées (PhotoCraft #8015, #7726, #13205, #12840)
+- [x] Nouveau repère calcule sur des longueurs ; boutons du Recadrage de perspective le temps d'un cadre (PhotoCraft #10440, #11978)
+- [ ] Garder la partie d'un lasso polygonal qui dépasse de l'image (PhotoCraft #18117)
+- [x] Pinceau et Crayon : touche ² tenue pour effacer (#3439, #12049). Panneau Formes rangé à la souris (#17658, #2014, #5862), Pas grisé
+      (#28357). Barre d'outils : double-clic sur une case (#17745). Sélecteur d'outils prédéfinis : clic, touches et clic droit (#16796,
+      #19787, #19790). Barre d'options : signe d'angle (#18226, #21520), listes des Couleurs indexées (#17537, #12613). Refus du Tampon de
+      motif (#12886), curseur du pot (#12534), Alt + clic du Correcteur localisé (#12563, #16323), source de l'historique artistique
+      (#21217). Forme définie selon le profil (#21125). Couleurs Web retenues et en aplats (#4995, #4138). Série 407, essais de
+      `test_407_peinture.cpp`.
+- [ ] Peinture : barre d'options flottante (#19792), outils prédéfinis en colonnes (#19844), vue en grille du panneau Formes.
 - [x] Pointeur de la Sélection de tranche, flèche et couteau (#26587), boîte Diffusion rouverte où on l'a laissée (#29478). Déjà
       conforme : #19398 (tous les calques collés sont sélectionnés). Série 401, essai `sliceSelectPointerAndDiffusePlace`.
 - [x] Menu du panneau Calques réduit au sous-menu Groupe d'onglets pendant un recadrage (#17661) ; barre des tâches sous la boîte de

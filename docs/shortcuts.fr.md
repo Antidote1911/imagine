@@ -44,6 +44,8 @@ parcourt alors dans l’ordre de la barre d’outils. Le délai se règle dans *
 | Alt + Maj tenues (Tampon) | montrer l'incrustation de la source |
 | Page haut, Page bas | défiler d'un écran (Ctrl : de côté ; Maj : 10 points) |
 | Origine, Fin | aller au coin haut gauche, bas droit de l'image |
+| Touche à gauche du 1, tenue (Pinceau, Crayon) | effacer |
+| Ctrl + Entrée, avec Maj, Alt ou les deux (outils de tracé) | tracé en sélection : la remplacer, y ajouter, en soustraire, ne garder que la partie commune |
 | Maj + clic droit | modes de l'outil de peinture |
 | Alt + clic sur une case de la barre d'outils | outil suivant du groupe |
 | Ctrl + Alt + Maj + N | nouveau calque sans boîte |
