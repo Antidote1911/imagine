@@ -1578,16 +1578,19 @@ void MainWindow::createDocks()
         Session* s = currentSession();
         if (!s || s->doc().active() < 0) return;
         const int i = s->doc().active();
-        // La coche est commune aux deux réglages. Filtre photo retrouve ses valeurs de départ, Isohélie les valeurs par défaut.
+        // La coche est commune aux trois réglages. Filtre photo retrouve ses valeurs de départ, Isohélie et Vibrance les valeurs
+        // par défaut (PhotoCraft #19661).
         if (const auto& a = s->doc().layer(i).adjustment; a && propertiesPanel_->adjustmentShown()) {
             if (!propertiesPanel_->hasAdjustmentMenu()) return;
-            const auto key = QStringLiteral("properties/autoSelectParameter");
-            auto* automatic = m.addAction(PropertiesPanel::tr("Sélection automatique du paramètre"), this, [key](bool on) { QSettings().setValue(key, on); });
+            auto* automatic = m.addAction(PropertiesPanel::tr("Sélection automatique du paramètre"), this, &PropertiesPanel::setAutoSelectParameter);
             automatic->setCheckable(true);
-            automatic->setChecked(QSettings().value(key, false).toBool());
+            automatic->setChecked(PropertiesPanel::autoSelectParameter());
             m.addSeparator();
             if (a->kind == img::Adjustment::Kind::PhotoFilter)
                 m.addAction(tr("Réinitialiser les filtres photo"), propertiesPanel_, &PropertiesPanel::restoreAdjustment);
+            else if (a->kind == img::Adjustment::Kind::Vibrance)
+                m.addAction(PropertiesPanel::tr("Réinitialiser la vibrance"), propertiesPanel_, &PropertiesPanel::resetToDefaults)
+                    ->setEnabled(img::encodeAdjustment(*a) != img::encodeAdjustment({.kind = img::Adjustment::Kind::Vibrance}));
             else
                 m.addAction(PropertiesPanel::tr("Réinitialiser l'isohélie"), propertiesPanel_, &PropertiesPanel::resetAdjustment)->setEnabled(a->levels != img::Adjustment{}.levels);
             return;

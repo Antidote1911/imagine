@@ -47,6 +47,7 @@
 #include <QPushButton>
 #include <QScrollArea>
 #include <QScrollBar>
+#include <QSettings>
 #include <QSlider>
 #include <QStandardItemModel>
 #include <QStatusTipEvent>
@@ -505,6 +506,7 @@ void PropertiesPanel::rebuild()
         l = s ? s->doc().activeLayer() : nullptr;
     }
     editor_ = nullptr;
+    const bool selected = s && target_.session == s && target_.layer != target.layer; // un calque vient d'être choisi
     target_ = target;
     character_ = nullptr;
     dynamicFit_ = nullptr;
@@ -577,7 +579,17 @@ void PropertiesPanel::rebuild()
     scroll_->horizontalScrollBar()->setValue(offset.x());
     scroll_->verticalScrollBar()->setValue(offset.y());
     rebuilding_ = false;
+    // Sélection automatique du paramètre : choisir un calque Vibrance donne le clavier à son premier champ ; l'effet sur les autres
+    // réglages n'est pas mesuré (PhotoCraft #19661)
+    if (selected && isVisible() && editor_ && l && l->adjustment && l->adjustment->kind == img::Adjustment::Kind::Vibrance && autoSelectParameter())
+        if (auto* first = editor_->findChild<QDoubleSpinBox*>(QStringLiteral("adjustTemperature"))) first->setFocus(Qt::OtherFocusReason), first->selectAll();
 }
+
+namespace {
+const auto kAutoSelect = QStringLiteral("properties/autoSelectParameter");
+}
+bool PropertiesPanel::autoSelectParameter() { return QSettings().value(kAutoSelect, false).toBool(); }
+void PropertiesPanel::setAutoSelectParameter(bool on) { QSettings().setValue(kAutoSelect, on); }
 
 bool PropertiesPanel::pagedAdjustment(const img::Adjustment& a)
 {
@@ -1006,12 +1018,12 @@ void PropertiesPanel::adjustmentBody(QVBoxLayout* v, int index)
 
 bool PropertiesPanel::adjustmentShown() const { return session_ && !maskPage_ && !session_->vectorMaskShown(); }
 
-// Seuls ces deux réglages ont un menu mesuré. La page du masque garde ses propres commandes (PhotoCraft #25851, #25890).
+// Seuls ces trois réglages ont un menu mesuré. La page du masque garde ses propres commandes (PhotoCraft #19661, #25851, #25890).
 bool PropertiesPanel::hasAdjustmentMenu() const
 {
     const img::Layer* layer = session_ ? session_->doc().activeLayer() : nullptr;
     if (!layer || !layer->adjustment || !adjustmentShown()) return false;
-    if (layer->adjustment->kind == img::Adjustment::Kind::PhotoFilter) return true;
+    if (layer->adjustment->kind == img::Adjustment::Kind::PhotoFilter || layer->adjustment->kind == img::Adjustment::Kind::Vibrance) return true;
     const auto mode = session_->doc().color.format.mode;
     return layer->adjustment->kind == img::Adjustment::Kind::Posterize &&
            mode != img::ColorMode::Cmyk && mode != img::ColorMode::Lab && mode != img::ColorMode::Indexed;
@@ -1020,6 +1032,12 @@ bool PropertiesPanel::hasAdjustmentMenu() const
 static bool vibranceSet(const img::Adjustment& a)
 {
     return a.kind == img::Adjustment::Kind::Vibrance && (a.vibrance != 0 || a.vibranceSaturation != 0 || a.temperature != 0 || a.tint != 0);
+}
+
+// Une des neuf valeurs de Balance des couleurs n'est pas nulle ; Conserver la luminosité, seul, ne compte pas (PhotoCraft #25609)
+static bool balanceSet(const img::Adjustment& a)
+{
+    return std::ranges::any_of(a.balance, [](const auto& tone) { return std::ranges::any_of(tone, [](float v) { return v != 0; }); });
 }
 
 // Une Vibrance modifiée revient d'abord aux valeurs trouvées par le panneau, si l'une n'est pas nulle (PhotoCraft #28971)
@@ -1047,6 +1065,15 @@ void PropertiesPanel::resetAdjustment()
         AdjustDialog::recordAdjustment(session_->doc(), i);
         return;
     }
+    resetToDefaults();
+}
+
+// Réinitialiser la vibrance, au menu du panneau, y va directement (PhotoCraft #19661)
+void PropertiesPanel::resetToDefaults()
+{
+    const int i = session_ ? session_->doc().active() : -1;
+    if (i < 0 || !session_->doc().layer(i).adjustment) return;
+    if (editor_) editor_->flush();
     const img::Adjustment& now = *session_->doc().layer(i).adjustment;
     img::Adjustment def{.kind = now.kind};
     if (now.kind == img::Adjustment::Kind::GradientMap) {
@@ -1057,7 +1084,7 @@ void PropertiesPanel::resetAdjustment()
         } else def.gradientStops = now.gradientStops;
     }
     if (now.kind == img::Adjustment::Kind::Grain) def.grainSeed = now.grainSeed;
-    if (now.kind == img::Adjustment::Kind::PhotoFilter) def.preserveLuminosity = now.preserveLuminosity; // PhotoCraft #25850
+    if (now.kind == img::Adjustment::Kind::PhotoFilter || now.kind == img::Adjustment::Kind::ColorBalance) def.preserveLuminosity = now.preserveLuminosity; // PhotoCraft #25850, #25609
     if (img::encodeAdjustment(def) == img::encodeAdjustment(now)) return;
     // Seuil et Isohélie se comparent ensuite à ces valeurs : les deux boutons se grisent (PhotoCraft #25889)
     if (now.kind == img::Adjustment::Kind::Threshold || now.kind == img::Adjustment::Kind::Posterize) resetTo_ = def;
@@ -1106,6 +1133,12 @@ void PropertiesPanel::updateAdjustmentRow()
         resetButton_->setAccessibleName(opened ? tr("Rétablir les valeurs d'ouverture du réglage") : tr("Rétablir les valeurs par défaut du réglage"));
         resetButton_->setToolTip(opened ? tr("Rétablit les valeurs qu'avait le réglage quand le panneau l'a montré. Le clic suivant rétablit ses valeurs par défaut.")
                                         : tr("Rétablir les valeurs par défaut du réglage"));
+    }
+    if (l->adjustment && l->adjustment->kind == img::Adjustment::Kind::ColorBalance) {
+        // Les valeurs du moment décident, même au premier affichage du calque (PhotoCraft #25609)
+        const bool set = balanceSet(*l->adjustment);
+        if (!previousButton_->isDown()) previousButton_->setEnabled(set);
+        resetButton_->setEnabled(set);
     }
     eyeButton_->setIcon(icons::get(l->visible ? QStringLiteral("eye") : QStringLiteral("eye-off")));
 }

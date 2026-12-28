@@ -57,7 +57,10 @@ public:
     void setAdjustmentEditor(AdjustmentEditor e) { adjustmentEditor_ = std::move(e); }
     bool adjustmentShown() const; // d'un calque de réglage : ses commandes, pas un masque
     bool hasAdjustmentMenu() const; // le panneau montre un réglage ayant ses propres commandes de menu
-    void resetAdjustment(); // valeurs par défaut du réglage
+    static bool autoSelectParameter(); // Sélection automatique du paramètre, au menu du panneau
+    static void setAutoSelectParameter(bool on);
+    void resetAdjustment(); // valeurs par défaut du réglage ; Vibrance passe d'abord par ses valeurs d'ouverture
+    void resetToDefaults();
     void restoreAdjustment(); // le réglage qu'avait le calque actif quand le panneau l'a montré, en un seul état d'historique
     AdjustDialog* adjustmentEditor() const; // pour les tests
 
