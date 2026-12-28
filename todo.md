@@ -2201,13 +2201,13 @@ est terminée. Les écarts qui restent sont en section 7.
       `rightClickClosesBrushPicker`, `brushesPanelSearch`, `brushesPanelSize`, `deleteSeveralBrushes`.
 - [x] Angle, Aire et Tolérance de la barre d'options (#27173, #12630, #32244), sélecteur d'outils prédéfinis (#19788, #16797), nombre de
       segments d'une symétrie (#17375). Série 403, essais `artHistoryFields`, `toolPresetPickerBlank`, `symmetrySegments`.
-- [ ] Espace de travail et Rechercher au bout de la barre d'options (#16799, #16800) : à décider avec les pages étroites. Menu du clic droit de la Gomme en Carré (#11937).
+- [ ] Espace de travail et Rechercher au bout de la barre d'options (#16799, #16800) : à décider avec les pages étroites.
 - [x] Calques : nouveau style hors des groupes (#32118), essai `newStyleOutsideGroups` ; mode de fusion survolé (#22767), essai
       `hoveredBlendModePreview` ; menu de l'œil et Alt + clic (#17359, #18489), essai `eyeMenuAndAltClick` ; arrière-plan masqué (#14822),
       effets à l'échelle (#14993), Calque par Couper (#18277) ; objets dynamiques sur toute la sélection (#18287, #18459, #18460, #18462,
       #18466, #18467, #18295, #26923), essais `smartObjectMenuStates`, `smartObjectCommandsOnSelection`, `linkedSmartObjectsHistory`,
       `testConvertSmartProperties` ; disposition de Remplacement de couleur (#26058), essai `replaceColorLayout`. Série 403.
-- [ ] Remplacement de couleur : montrer la Pipette dans la barre d'outils pendant la boîte (#26058). Libellés à vérifier sur Photoshop
+- [ ] Libellés à vérifier sur Photoshop
       français : « Groupe d'objets dynamiques », « Rendu de la pile d'images », les deux lignes du menu de l'œil.
 - [x] Couleur choisie vers les textes et les formes sélectionnés (#364, #5568, #9238, #5842), Alt/Ctrl + Retour arrière (#249, #4580), texte
       à Tout verrouiller (#4188, #7718), dégradés qui tournent avec l'image (#9239), repères de JPEG et de TIFF (#7300), deux résolutions
@@ -2242,13 +2242,26 @@ est terminée. Les écarts qui restent sont en section 7.
       #25355), menu de la Pipette (#19715, #11747), alertes et curseurs des champs (#16809, #16810, #12669, #17741, #18643), « Seuil » en
       Indexé et Bitmap (#11815, #18509), ordre des outils (#25168), une colonne (#13045), Rotation à 0° (#18744), motif gardé (#17753).
       Série 405, essais de `test_404_peinture.cpp`.
-- [ ] Modes grisés du pinceau d'historique en Indexé et Bitmap (#12849).
 - [x] Comparer avec l'original : trois vues, Zoom ou Main retenu (#28253) ; cadence du métrage remplacé (#31785) ; réglages d'export des
       ensembles de données retenus après une exportation finie ; tracé fermé d'un seul point. Série 406, essais `compareWithOriginal`, `testVideoLayers`.
 - [x] Fusion HDR Pro des séries de 4 IL au plus (#14021), lecture du montage arrêtée sous une boîte (#30095). Déjà conformes : boutons de
       Niveaux en colonne (#25727), limites d'un objet placé en CMJN et en Lab (#30969). Série 407, essais `testHdrShortBracket`,
       `testPlacedBoundsCmykLab`, `timelinePanel`.
 - [ ] « Appliquer l'effet aux limites de la zone de travail » dans les étapes Lisser et Contour progressif des fichiers .atn.
+- [x] Calques : effets et filtres dynamiques glissés d'un calque à l'autre (#1719, #16909, #4897, #4271), contour par défaut de 1 px intérieur
+      (#7765), remplissage limité au plan de travail (#17467), boîtes Nouveau calque et Cadre (#18168, #17372, #19639, #18316), pourcentages
+      dans Propriétés (#10784), Pipette pendant Remplacement de couleur (#26058), raccourcis et verrous du panneau (#4475, #4723, #4794),
+      #14006, #14546, #14579, #16761, #13885, #14108, #18136. Série 408, essais de `test_404_calques.cpp`.
+- [ ] Remplissage par script : s'arrêter au plan de travail du calque (#17467). Remplir : prélever une couleur dans l'image (#14654).
+- [x] Menus des outils de peinture : Gomme en Carré (#11937), Maj + clic droit, modes de la Forme d'historique en Indexé et Bitmap (#12849).
+      Alt + clic droit glissé : deux préférences (#17760, #25341), fraction du diamètre (#16793). Valeurs non touchées gardées (#16806). Barre
+      d'outils : « … » (#14620), Alt + clic (#10301), outils gardés (#3569). Afficher grisé (#18528), icônes de Réorganiser (#16889), étape de
+      la Pièce (#12117). Série 408, essais de `test_405_peinture.cpp`.
+- [x] Enregistrer une copie selon le mode (#14170), dossiers d'exportation (#1826, #10192), tailles d'Exporter sous (#13734, #13737, #15028,
+      #19404), Atténuer (#13811, #13815), Adapter l'image avec un côté à 0 (#6766), Correction de l'objectif par lots en gris (#13990), profil
+      demandé incorporé (#14261), couleur d'une étape Remplir (#17471), rayon du Flou par moyenne en ligne de commande (#27242), nom d'étape
+      (#17305). Série 408, essais de `test_405_fichiers.cpp`.
+- [ ] Correction de l'objectif par lots : garder les 16 bits (#13990). Nuance dans un document Monochrome (#17478) : à comparer.
 - [x] Pointeur de la Sélection de tranche, flèche et couteau (#26587), boîte Diffusion rouverte où on l'a laissée (#29478). Déjà
       conforme : #19398 (tous les calques collés sont sélectionnés). Série 401, essai `sliceSelectPointerAndDiffusePlace`.
 - [x] Menu du panneau Calques réduit au sous-menu Groupe d'onglets pendant un recadrage (#17661) ; barre des tâches sous la boîte de

@@ -38,6 +38,9 @@ parcourt alors dans l’ordre de la barre d’outils. Le délai se règle dans *
 | [ et ] ; avec Maj | taille du pinceau ; dureté |
 | Alt + glisser du bouton droit | taille et dureté du pinceau |
 | Maj + Alt + clic droit | sélecteur de couleurs sur l'image |
+| Maj + clic droit | modes de l'outil de peinture |
+| Alt + clic sur une case de la barre d'outils | outil suivant du groupe |
+| Ctrl + Alt + Maj + N | nouveau calque sans boîte |
 | , et . | forme prédéfinie précédente, suivante |
 | ← et → (outils de peinture) | tourner la pointe |
 | Maj + clic | segment droit depuis le dernier point |

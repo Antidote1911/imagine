@@ -1890,6 +1890,20 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 
 ## Texte
 
+- Dans le panneau Calques, glissez un effet, ou l'icône fx pour tous les effets, sur un autre calque. Alt les copie.
+- Glissez un filtre dynamique pour changer son ordre, ou sur un autre objet dynamique.
+- Ctrl + clic sur Nouveau calque crée le calque sous le calque actif. Ctrl + Alt + Maj + N le crée sans ouvrir de boîte.
+- Un clic sur le cadenas d'un calque ôte ses verrous.
+- Dans Propriétés, la largeur, la hauteur et la position d'un calque acceptent un pourcentage.
+- Maj + clic droit sur l'image avec un outil de peinture : ses modes de fusion ou sa gamme de tons, et « Modifier la forme… ». La Gomme en Carré montre ses trois modes au clic droit.
+- Alt + glisser du bouton droit : Préférences › Outils choisit si le mouvement vertical règle la dureté, l'opacité ou rien.
+- Barre d'outils : chaque case garde son dernier outil d'un lancement à l'autre ; Alt + clic passe au suivant. « … » reprend le dernier outil supplémentaire ; un clic droit en donne la liste.
+- Affichage › Afficher : les éléments absents du document sont grisés.
+- Enregistrer une copie n'offre que les types de fichier qui prennent le mode et la profondeur du document.
+- Les exportations commencent dans le dossier de la dernière réussie ; chaque document retient son dossier d'enregistrement pendant la session.
+- Exporter sous : dix tailles au plus, retenues d'une fois à l'autre ; plusieurs tailles ne remplacent jamais un fichier du dossier.
+- Adapter l'image : 0 laisse un côté libre.
+- Correction de l'objectif par lots : une image en niveaux de gris 8 bits est écrite en RVB.
 - Dans le panneau **Caractère**, une valeur hors plage est remplacée par la plus proche.
 - Texte : outils Texte horizontal et vertical et les deux Masques de texte (`T`) : un clic pose un texte de point, un glisser un cadre de paragraphe ; police, style, taille, lissage, alignement et couleur dans la barre d'options et dans la barre des tâches contextuelle qui flotte sous le texte saisi (police, corps, couleur, alignement, texte déformé ; déplacée par sa poignée, position épinglée ou réinitialisée, Fenêtre › Barre des tâches contextuelle) ; Ctrl + Entrée ou Échap valide, Ctrl + . annule ; les calques de texte restent modifiables après une taille d'image ou une transformation ; menu Texte : lissage, orientation, Créer un tracé de travail, Convertir en forme, conversion point/paragraphe, Pixelliser le calque de texte
 - Pendant la saisie d'un texte, Alt+Retour arrière et Alt+Suppr effacent un mot. Ctrl+Maj+L, C, R, J ou F aligne tout le

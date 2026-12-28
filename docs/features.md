@@ -1739,6 +1739,20 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 
 ## Type
 
+- In the Layers panel, drag an effect, or the fx icon for all effects, to another layer. Alt copies them.
+- Drag a Smart Filter to change its order, or drop it on another Smart Object.
+- Ctrl-click New Layer to create the layer below the active one. Ctrl+Alt+Shift+N creates it without a dialog.
+- Click a layer's lock icon to remove its locks.
+- In Properties, a layer's width, height and position accept a percentage.
+- Shift + right-click the image with a painting tool to list its blend modes or tonal range, and Edit Brush. With the Eraser in Block mode, a right-click lists its three modes.
+- Alt + right-drag: Preferences › Tools sets whether vertical movement changes the hardness, the opacity or nothing.
+- Toolbar: each slot keeps its last tool between sessions; Alt-click takes the next one. The "…" button selects the last extra tool; right-click it for the list.
+- View › Show: items the document does not contain are greyed.
+- Save a Copy lists only the file types that take the document's mode and depth.
+- Exports start in the folder of the last successful one; each document remembers its save folder during the session.
+- Export As: ten sizes at most, remembered; several sizes never replace a file in the folder.
+- Fit Image: 0 leaves a side free.
+- Lens Correction batch: an 8-bit grayscale image is written as RGB.
 - In the **Character** panel, an out-of-range value is replaced by the closest one.
 - Type: Horizontal and Vertical Type and the two Type Mask tools (`T`): a click starts point text, a drag a paragraph box; font, style, size, anti-aliasing, alignment and colour in the options bar and in the floating Contextual Task Bar under the text being typed (font, size, colour, alignment, Warp Text; drag it by its grip, pin or reset its position, Window › Contextual Task Bar); Ctrl+Enter or Esc commits, Ctrl+. cancels; text layers stay editable through resizing and transforms; Type menu: anti-aliasing, orientation, Create Work Path, Convert to Shape, point/paragraph conversion, Rasterize Type Layer
 - While editing text, Alt+Backspace and Alt+Delete delete a word. Ctrl+Shift+L, C, R, J or F aligns the whole text left,
