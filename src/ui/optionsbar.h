@@ -250,7 +250,7 @@ private:
     void smoothingControls(QHBoxLayout* l, const QString& objectName, std::function<img::BrushSettings*()> settings);
     QToolButton* airbrushButton(std::function<img::BrushSettings*()> settings); // Aérographe
     QToolButton* pressureOpacityButton(std::function<img::BrushSettings*()> settings); // pression pour l'opacité
-    QSpinBox* angleField(std::function<img::BrushSettings*()> settings); // « Angle » de la forme, en degrés
+    QSpinBox* angleField(QHBoxLayout* l, std::function<img::BrushSettings*()> settings); // « Angle » de la forme, en degrés
     QToolButton* symmetryButton(); // papillon : le menu des symétries de peinture
     // Page des outils de sélection : les quatre modes, puis les réglages de la famille d'outils.
     enum class SelectKind { Marquee, Lasso, Magnetic, Wand, Patch, ContentMove, Object };

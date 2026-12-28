@@ -908,7 +908,7 @@ QToolButton* OptionsBar::airbrushButton(std::function<img::BrushSettings*()> set
 }
 
 // « Angle » de la forme : celui du panneau Paramètres de forme, en degrés entiers
-QSpinBox* OptionsBar::angleField(std::function<img::BrushSettings*()> settings)
+QSpinBox* OptionsBar::angleField(QHBoxLayout* l, std::function<img::BrushSettings*()> settings)
 {
     // S'applique pendant la frappe ; un nombre hors de la plage attend la validation, qui le ramène au bord (PhotoCraft #27173)
     auto* angle = newBrushNumber(true);
@@ -926,6 +926,14 @@ QSpinBox* OptionsBar::angleField(std::function<img::BrushSettings*()> settings)
         const QSignalBlocker block(angle);
         angle->setValue(static_cast<int>(std::lround(settings()->angle)));
     });
+    // Le signe d'angle, avant le champ, règle la valeur en glissant : un degré par pixel (PhotoCraft #18226, #21520)
+    auto* sign = new QLabel;
+    sign->setObjectName(QStringLiteral("brushAngleSign"));
+    sign->setPixmap(icons::pixmap(QStringLiteral("angle"), 14, palette().color(QPalette::WindowText)));
+    sign->setToolTip(angle->toolTip());
+    sign->setBuddy(angle);
+    l->addWidget(sign);
+    l->addWidget(angle);
     return angle;
 }
 
@@ -1076,12 +1084,12 @@ QWidget* OptionsBar::brushPage(BrushPage& page, img::BrushSettings* settings, To
         page.artTolerance->setSuffix(QStringLiteral(" %"));
         page.artTolerance->setFixedWidth(64);
         page.artTolerance->setToolTip(tr("Tolérance de la peinture"));
-        l->addWidget(angleField([settings] { return settings; }));
+        angleField(l, [settings] { return settings; });
     } else if (!pencil) {
         l->addWidget(new QLabel(tr("Flux :")));
         l->addWidget(page.flow);
         l->addWidget(airbrushButton([settings] { return settings; }));
-        if (stamp || history) l->addWidget(angleField([settings] { return settings; }));
+        if (stamp || history) angleField(l, [settings] { return settings; });
     } else {
         page.flow->setParent(w); // garde le flux à 100 %, sans le montrer
         page.flow->hide();
@@ -1094,10 +1102,9 @@ QWidget* OptionsBar::brushPage(BrushPage& page, img::BrushSettings* settings, To
             new EmptiedAlert(w->findChild<QSpinBox*>(QStringLiteral("smoothing")), false);
         }
     }
-    if (tool == Tool::Brush || pencil) l->addWidget(angleField([settings] { return settings; }));
+    if (tool == Tool::Brush || pencil) angleField(l, [settings] { return settings; });
     if (eraser) { // l'angle, vide et grisé en Carré (PhotoCraft #25423)
-        QSpinBox* angle = angleField([settings] { return settings; });
-        l->addWidget(angle);
+        QSpinBox* angle = angleField(l, [settings] { return settings; });
         const auto block = [this, angle] {
             const bool on = tools_->eraserMode == EraserMode::Block;
             angle->setEnabled(!on);
@@ -1216,7 +1223,7 @@ void OptionsBar::retouchPage(RetouchPage& page, Tool tool)
     l->addWidget(page.preset);
     l->addWidget(brushSettingsButton());
     const auto angle = [&] {
-        l->addWidget(angleField([this, tool] { return &tools_->retouchSettings(tool).brush; }));
+        angleField(l, [this, tool] { return &tools_->retouchSettings(tool).brush; });
     };
     const bool focus = tool == Tool::Blur || tool == Tool::Sharpen || tool == Tool::Smudge;
     if (focus) {
@@ -4409,9 +4416,9 @@ QWidget* OptionsBar::cloneStampPage()
         c.brush.mode = blendModeOf(cloneMode_);
         if (c.aligned != cloneAligned_->isChecked()) c.slot().offset.reset();
         c.aligned = cloneAligned_->isChecked();
-        c.sample = static_cast<CloneSample>(cloneSample_->currentIndex());
+        if (cloneSample_->isEnabled()) c.sample = static_cast<CloneSample>(cloneSample_->currentIndex());
         // Sans effet avec « Calque actif », comme dans Photoshop (le bouton est alors grisé)
-        cloneIgnoreAdjustments_->setEnabled(c.sample != CloneSample::Current);
+        cloneIgnoreAdjustments_->setEnabled(cloneSample_->isEnabled() && c.sample != CloneSample::Current);
         c.ignoreAdjustments = cloneIgnoreAdjustments_->isChecked();
         clonePreset_->setText(QString::number(cloneSize_->value()));
         emit changed();
@@ -4625,7 +4632,7 @@ QWidget* OptionsBar::healingPage()
     healIgnoreAdjustments_->setCheckable(true);
     healPressure_ = iconButton("pen", tr("Toujours utiliser la pression pour la taille"), true);
     healPressure_->setCheckable(true);
-    l->addWidget(angleField([this] { return &tools_->heal.brush; }));
+    angleField(l, [this] { return &tools_->heal.brush; });
     l->addWidget(healPressure_);
     l->addStretch();
     const auto apply = [this] {
@@ -5000,7 +5007,7 @@ QWidget* OptionsBar::mixerPage()
     l->addWidget(airbrushButton(settings));
     l->addWidget(new QLabel(tr("Lissage :")));
     smoothingControls(l, QStringLiteral("smoothing"), settings);
-    l->addWidget(angleField(settings));
+    angleField(l, settings);
     l->addWidget(mixerSampleAll_ = new QCheckBox(tr("Échantillonner tous les calques")));
     mixerPressureSize_ = iconButton("pen", tr("Toujours utiliser la pression pour la taille"), true); // PhotoCraft #11948
     mixerPressureSize_->setObjectName(QStringLiteral("mixerPressureSize"));
@@ -5603,7 +5610,7 @@ QWidget* OptionsBar::quickSelectPage()
     QSlider* hardness = nullptr;
     l->addWidget(quickPreset_ = presetButton(&quickSize_, &hardness));
     hardness->setEnabled(false); // la forme de la sélection rapide est toujours dure
-    l->addWidget(angleField([this] { return &tools_->quick.brush; }));
+    angleField(l, [this] { return &tools_->quick.brush; });
     l->addWidget(separator());
     l->addWidget(quickAllLayers_ = new QCheckBox(tr("Échantillonner tous les calques")));
     quickAllLayers_->setObjectName(QStringLiteral("quickAllLayers"));
@@ -6332,6 +6339,13 @@ void OptionsBar::setPaintTarget(bool transparency, bool colour, const std::vecto
     for (QComboBox* mode : {cloneMode_, patternStamp_.mode}) nameNormalMode(mode, false);
     configureFillModes(bucketMode_, indexed, transparency, false);
     bucketAntialias_->setEnabled(!indexed);
+    {
+        // Tampon de duplication en Couleurs indexées : Échantillon grisé sur Calque actif, le choix reste (PhotoCraft #12613)
+        const QSignalBlocker block(cloneSample_);
+        cloneSample_->setEnabled(!indexed);
+        cloneSample_->setCurrentIndex(static_cast<int>(indexed ? CloneSample::Current : tools_->clone.sample));
+        cloneIgnoreAdjustments_->setEnabled(!indexed && tools_->clone.sample != CloneSample::Current);
+    }
     outline_.transparency = transparency;
     outline_.indexed = indexed;
     syncOutlineFill();
@@ -6341,6 +6355,15 @@ void OptionsBar::setPaintTarget(bool transparency, bool colour, const std::vecto
         const QSignalBlocker block(gradientMode_);
         selectBlendMode(gradientMode_, tools_->gradient.mode);
         greyBlendModes(gradientMode_, greyedGradient);
+        // Couleurs indexées : la liste du Dégradé classique n'offre que Seuil et Fondu (PhotoCraft #17537)
+        nameNormalMode(gradientMode_, false);
+        if (indexed) {
+            std::vector<img::BlendMode> others;
+            for (int i = 0; i < gradientMode_->count(); ++i)
+                if (const QVariant m = gradientMode_->itemData(i); m.isValid() && m.toInt() != int(img::BlendMode::Normal) && m.toInt() != int(img::BlendMode::Dissolve))
+                    others.push_back(static_cast<img::BlendMode>(m.toInt()));
+            greyBlendModes(gradientMode_, others);
+        }
     }
 }
 
@@ -6730,9 +6753,9 @@ void OptionsBar::refresh()
     clonePressure_->setChecked(cs.brush.pressureSize);
     selectBlendMode(cloneMode_, cs.brush.mode);
     cloneAligned_->setChecked(cs.aligned);
-    cloneSample_->setCurrentIndex(static_cast<int>(cs.sample));
+    cloneSample_->setCurrentIndex(static_cast<int>(cloneSample_->isEnabled() ? cs.sample : CloneSample::Current));
     cloneIgnoreAdjustments_->setChecked(cs.ignoreAdjustments);
-    cloneIgnoreAdjustments_->setEnabled(cs.sample != CloneSample::Current);
+    cloneIgnoreAdjustments_->setEnabled(cloneSample_->isEnabled() && cs.sample != CloneSample::Current);
     clonePreset_->setText(QString::number(cloneSize_->value()));
     const MagicEraserSettings& me = tools_->magicEraser;
     magicTolerance_->setValue(me.tolerance);
