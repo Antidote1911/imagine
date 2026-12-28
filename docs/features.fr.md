@@ -2137,6 +2137,13 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   toutes les images.
 - Un fichier RAW dont les données du capteur sont illisibles s'ouvre avec l'aperçu mis par l'appareil photo.
 - Les options d'une action disent si sa touche de fonction est déjà prise.
+- Une image garde son centre quand la fenêtre, un panneau ou la disposition change la taille de sa vue. Cliquer dans un autre
+  document ne déplace aucune image.
+- Outil **Tranche** : le pointeur devient une croix quand le calque actif ou son groupe a **Tout verrouiller**.
+- **Déformation**, grille personnalisée : de 1 à 50 lignes et colonnes. Une autre valeur est ramenée à la plus proche, avec une
+  alerte.
+- Après **Supprimer l'arrière-plan**, la barre des tâches contextuelle remplit l'arrière-plan d'une couleur, retouche le masque au
+  pinceau et règle son affichage. Son menu l'inverse, le réinitialise, le charge comme sélection ou le désactive.
 - Dans le panneau **Caractère**, une valeur hors plage est remplacée par la plus proche.
 - Texte : outils Texte horizontal et vertical et les deux Masques de texte (`T`) : un clic pose un texte de point, un glisser un cadre de paragraphe ; police, style, taille, lissage, alignement et couleur dans la barre d'options et dans la barre des tâches contextuelle qui flotte sous le texte saisi (police, corps, couleur, alignement, texte déformé ; déplacée par sa poignée, position épinglée ou réinitialisée, Fenêtre › Barre des tâches contextuelle) ; Ctrl + Entrée ou Échap valide, Ctrl + . annule ; les calques de texte restent modifiables après une taille d'image ou une transformation ; menu Texte : lissage, orientation, Créer un tracé de travail, Convertir en forme, conversion point/paragraphe, Pixelliser le calque de texte
 - Pendant la saisie d'un texte, Alt+Retour arrière et Alt+Suppr effacent un mot. Ctrl+Maj+L, C, R, J ou F aligne tout le

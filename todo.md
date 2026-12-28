@@ -40,6 +40,10 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 ### Après la version 0.47.0
 
+- [x] Affichage et sélection (`test_418_objetsb.cpp`) : une vue redimensionnée garde son centre, tous les pieds de fenêtre ont la
+      même hauteur (#28304) ; document caché resté visible après « 2 vues », corrigé ; croix de la Tranche sous Tout verrouiller
+      (#26608) ; menus Repères et Magnétisme grisés sans document (#31241) ; alerte de la grille de déformation personnalisée
+      (#12502) ; barre des tâches du calque détouré (#19674).
 - [x] Fichiers (`test_418_fichiers.cpp`) : un document avec des calques vidéo n'écrase plus son PSD, PSB ou TIFF (#30080) ; aperçu
       de l'appareil à la place d'un RAW illisible, essayé sur des fichiers fabriqués seulement ; touche de fonction d'une action
       déjà prise.
