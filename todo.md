@@ -40,6 +40,16 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 ### Après la version 0.47.0
 
+- [x] Peinture (`test_417_peinture.cpp`) : « Dégradés hérités » (#17550) ; roue dentée des sélecteurs de dégradé (#18646, #14911)
+      ; pastilles de Teinte/Saturation (#14753) ; Gomme magique en CMJN et Lab 8 bits (#18066, #18067, #19760, #23972) ; pointe du
+      Crayon en 32 bits (#17560) ; Doigt sous 100 % limité aux cas mesurés (#12956) ; nom de forme limité à 240 unités (#18231) ;
+      Atténuer d'un `.atn` hors bornes (#13816) ; changer d'outil oublie la fin du trait (#17669).
+- [x] Fichiers (`test_417_fichiers.cpp`) : Rendu de l'appareil photo dans les Paramètres RAW par défaut (#17780), essayé sur un
+      DNG fabriqué, pas sur une vraie photo ; réglages des boîtes dans le journal détaillé de l'historique.
+- [x] Texte vertical : son icône (#12062). Retour forcé des textes PSD, lu et réécrit (#644).
+- [ ] Gomme magique en 32 bits : niveaux au-dessus de 1 toujours bornés (#18065, #20165). Un groupe de dégradés ajouté deux fois
+      est numéroté, PhotoCraft répète le même nom.
+
 ### Version 0.47.0
 
 - [x] Compilation plus rapide : essais d'interface répartis en douze fichiers (`tests/ui`, base commune `common.h`, lancement dans `main.cpp`), essais du cœur sans
@@ -2279,7 +2289,7 @@ est terminée. Les écarts qui restent sont en section 7.
 - [ ] Disposition de repères : champs dans l'unité des règles, cible par plan de travail ; menu d'unités de L et H de la transformation
 - [x] Position ne va pas au groupe choisi avec un calque ; tons directs en 32 bits et en niveaux de gris ; Arbre sur un objet dynamique (PhotoCraft #30764, #32128, #32299)
 - [x] Lots de Correction de l'objectif en 16 bits, raccourci déjà pris qui attend d'être accepté, options du traitement par lots et du droplet, titre d'Informations, infobulles de l'espace de travail (PhotoCraft #13990, #14310, #14835, #14309, #14882, #13668, #13710, #13713, #13824, #26015)
-- [ ] Raccourcis dans l'ordre Alt, Maj, Ctrl dans tous les menus (PhotoCraft #14549) : Qt écrit ces touches
+- [x] Raccourcis montrés dans l'ordre Alt, Maj, Ctrl dans les menus et les boîtes, hors du Mac (PhotoCraft #14549).
 - [x] Traitement par lots : fichier non ouvert avant une étape « Ouvrir » qui a la priorité ; option lue par `imagine-cli droplet`
       ; étape Ouvrir d'un .atn reconnue.
 - [x] Lignes justifiées : espacements minimum et maximum des mots et des lettres (PhotoCraft #29162)
@@ -2351,7 +2361,7 @@ est terminée. Les écarts qui restent sont en section 7.
       #4876), relief des PNG (#6063), profil PNG abîmé (#8599), extension en minuscules ou majuscules (#1941, #25903), page Interface
       en trois groupes (#15554), résolution de Taille de l'image (#6979), actions et lots (#7207, #7367). Essais `test_408_fichiers`.
 - [x] EXIF en JPEG XL, JPEG 2000, AVIF et BigTIFF, commandes récentes de la recherche (PhotoCraft #1824) : série 413.
-- [ ] Noms d'actions `.atn` anciens sans Unicode, lus en Latin-1.
+- [x] Noms d'actions `.atn` anciens sans Unicode : page de code devinée (PhotoCraft #6743, #9698).
 - [x] Série 407, calques : effets déplacés dans l'image depuis Style de calque (#5701, #14985, #10763, #14904), essais
       `shadowDragOnImage`, `satinDragOnImage`, `gradientDragOnImage` ; signes du panneau Calques (#20350, #20351, #20347, #4619,
       #9038), essai `layerRowSigns` ; champs grisés quand le masque est affiché seul (#19801), essai `maskAloneGreysFields` ;
@@ -2391,8 +2401,8 @@ est terminée. Les écarts qui restent sont en section 7.
 - [x] Filtres et réglages récents de PhotoCraft : valeurs du dernier passage (Halo, Fibres, Cisaillement, étapes de script), bornes
       liées d'Onde, alerte d'Ondulation, Flamme des fichiers `.atn` (#30317), Vibrance en deux temps (#28971), refus par mode (#31870,
       #31998), place et suivi d'un nouveau ton direct (#27562). Essais de `test_411_peinture.cpp`.
-- [ ] Flamme `.atn` : réécrire une étape modifiée dans le format de Photoshop. Correction sélective en commande : comparer les modes
-      refusés. Dépôt d'un motif à travers une forme en dégradé à Fond 0 % (#31572) : porté, sans essai.
+- [ ] Flamme `.atn` : réécrire une étape modifiée dans le format de Photoshop. Dépôt d'un motif à travers une forme en dégradé à
+      Fond 0 % (#31572) : porté, sans essai.
 - [x] Fichiers et boîtes : EXIF en JPEG XL, JPEG 2000 et AVIF, relu d'un BigTIFF (#7436) ; commandes récentes de la recherche
       (#1824) ; Paramètres RAW par défaut (#17780) ; pages Audio et Vidéo d'Informations ; Dupliquer (#14588) ; Antipoussière
       (#29531), Correspondance de la couleur (#25758), Peinture à l'huile (#31304) ; filtres refusés selon le mode (#29593, #29824,
@@ -2408,19 +2418,21 @@ est terminée. Les écarts qui restent sont en section 7.
       d'un masque d'écrêtage (#14813, #15040), essai `exportTakesTheClippingGroup` ; identité après une fusion (#17802), essai
       `mergeKeepsALayer` ; ligne active en mode Masque (#17796), essai `quickMaskTintsTheActiveRow` ; état du Filtre photo
       (#20598), essai `photoFilterPickIsItsOwnStep`.
-- [ ] Incrustation en dégradé : Nouveau, Supprimer, Ajouter et Importer manquent à sa liste (#14911). Courbe de transfert de
-      dégradé : le préréglage n'a pas d'état d'historique à part (#20598). Exporter un motif depuis la boîte : un seul à la fois
-      (#16974).
+- [x] Incrustation en dégradé : roue dentée et bouton Nouveau dans sa liste (PhotoCraft #14911).
+- [ ] Courbe de transfert de dégradé : le préréglage n'a pas d'état d'historique à part (#20598). Exporter un motif depuis la
+      boîte : un seul à la fois (#16974).
 - [x] Fichiers et boîtes, nouveautés PhotoCraft du 28 décembre et suite de septembre à décembre : XMP en JPEG XL, JPEG 2000 et AVIF ;
       Paramètres RAW (#17772, #17770), étiquette DNG 0xC62F ; ensembles d'outils (#28404, #31884) ; SVG en % (#31734) ; étapes
       `.atn` Désentrelacement et TSL/TSI (#29756) ; étiquette imprimée (#14142, #27921) ; tables (#13749), Ouvrir sous (#14119),
       ensembles de données (#21725), table des couleurs (#14372), menus (#16888, #19606), droplet (#25039) ; 4 096 fichiers au plus
       pour Générer › Images ; Dupliquer supprime les tranches des calques fusionnés. Essais de `test_413_fichiers.cpp`.
-- [ ] `.atn` : affichage d'un nom en page de code ancienne (#9698) ; renommer une action ne change pas le nom gardé dans une étape
-      Traitement par lots. Non essayés : vraie AppImage, vrai Flatpak, vraie imprimante, vraies photos RAW, « Marquer pour
-      suppression ».
-- [ ] Plusieurs photos RAW : ni vue en grille, ni préréglages ou choix des métadonnées à l'enregistrement, ni écriture en DNG ;
-      les réglages d'un DNG ne sont pas gardés par Terminé ; un `.xmp` d'une autre application n'est pas remplacé.
+- [x] `.atn` : renommer une action change aussi le nom gardé dans une étape Traitement par lots ; « Marquer pour suppression »
+      essayé dans une corbeille temporaire.
+- [ ] Non essayés : vraie AppImage, vrai Flatpak, vraie imprimante, vraies photos RAW. La page de code d'un `.atn` est devinée
+      sans avertir quand elle est incertaine ; hors Linux et Windows, celles à deux octets restent en Latin-1.
+- [x] Plusieurs photos RAW : vue en grille, tris, filtres, préréglages d'enregistrement et choix des métadonnées (JPEG).
+- [ ] Plusieurs photos RAW : pas d'écriture en DNG ; les réglages d'un DNG ne sont pas gardés par Terminé. Le `.xmp` d'une autre
+      application n'est pas remplacé, comme dans PhotoCraft.
 - [x] Lassos : la partie hors de l'image se combine dans les quatre modes (PhotoCraft #18117, #34074)
 - [x] Plume et Conversion de point : bout le plus proche, segments, copie d'un sous-tracé, point lisse sur un segment droit
       (PhotoCraft #9396, #12741, #12742, #12706, #13205)
@@ -2473,8 +2485,8 @@ est terminée. Les écarts qui restent sont en section 7.
 - [x] Série 417 : Médiane sur un carré, coins compris (#30809), essai de `core_test` ; Retirer le cache noir ou blanc refusé avec
       l'arrière-plan parmi les calques choisis (#30604), dans `strokeDialog` ; table des ensembles de données triée et
       abrégée, essai `variablesAndDataSets`. Déjà conformes : #30578, #33069.
-- [ ] Ligne de commande : PhotoCraft joue un fichier de commandes JSONL (#3669, `docs/cli-command-files.md`). À comparer avec
-      `imagine-cli`.
+- [x] Ligne de commande : `imagine-cli run --control` joue un fichier de commandes JSONL dans la fenêtre ouverte (PhotoCraft
+      #3669).
 - [x] Série 417, texte et sélections (`test_415_objetsa.cpp`) : texte net après une transformation et dans son aperçu (#5901) ;
       tabulations tous les demi-pouces (#1881) ; cadre de texte PSD mis à l'échelle (#8314) ; tracé chargé sans lissage (#29291) ;
       pixels doux levés en entier en 16 et 32 bits (#7655) ; écart des points du Lasso magnétique (#11687) ; unités au clic droit

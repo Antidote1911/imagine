@@ -1957,6 +1957,17 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - With several **Count** groups, the options bar shows the visible markers, then those of the active group in parentheses.
 - **View › Pattern Preview** belongs to each document; a new document takes the setting of the current one.
 - **Color Decontaminate** needs an enabled layer mask. **Warp** is unavailable for a layer linked to the Background.
+- **Gradients** panel: the **Legacy Gradients** command adds the older gradients in eleven subgroups. The pickers of the Gradient
+  tool, the gradient fill layer and Gradient Overlay have a gear menu, a **New** button and five views.
+- **Hue/Saturation**: seven swatches choose the color range.
+- **Magic Eraser** on an 8-bit Lab or CMYK layer: **Tolerance** compares the document channels.
+- **Pencil** in 32-bit: the tip is slightly smaller; at sizes 2 and 4 it paints nothing.
+- After you change tools, Shift-click starts a new stroke instead of joining the last one.
+- **Shift + Enter** in text: this line break is kept in PSD files.
+- Several RAW photos: **G** switches to the grid. Sort and filter by rating, label, date, type, camera or lens. **Save Images**
+  keeps presets and lets you choose the JPEG metadata, with or without the location.
+- **RAW Defaults**: **Camera Rendering** approximates the colors and tones of the JPEG the camera stored in the RAW file.
+- **Detailed** history log: each line also gives the settings of the dialog.
 - In the **Character** panel, an out-of-range value is replaced by the closest one.
 - Type: Horizontal and Vertical Type and the two Type Mask tools (`T`): a click starts point text, a drag a paragraph box; font, style, size, anti-aliasing, alignment and colour in the options bar and in the floating Contextual Task Bar under the text being typed (font, size, colour, alignment, Warp Text; drag it by its grip, pin or reset its position, Window › Contextual Task Bar); Ctrl+Enter or Esc commits, Ctrl+. cancels; text layers stay editable through resizing and transforms; Type menu: anti-aliasing, orientation, Create Work Path, Convert to Shape, point/paragraph conversion, Rasterize Type Layer
 - While editing text, Alt+Backspace and Alt+Delete delete a word. Ctrl+Shift+L, C, R, J or F aligns the whole text left,
@@ -2295,6 +2306,10 @@ The `methods` method lists them all. With `--port`, the program listens on a por
 - A token is required. It is shown at startup, or kept in a file with `--control-token-file`.
 - Files are only read and written in the folders you give. Without a folder, no file at all.
 - Commands that open other files or change the preferences are refused.
+- `imagine-cli run --control PORT --control-token-file FILE script.jsonl` runs a command file in the open window. Each line is a
+  JSON object: `command`, plus `params` and `saveAs` if needed. `saveAs` keeps the result; `"$name"` or `"$name/field"` puts it
+  in a later line, and `"$$name"` writes a real dollar. The whole script is checked before connecting and stops at the first
+  error, giving its line. What is already done stays done.
 
 ## Files, export and printing
 
