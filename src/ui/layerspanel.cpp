@@ -1619,10 +1619,10 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
                 bool done = false;
                 if (k < 0) {
                     if (doc.layer(i).smart->filtersEnabled != on)
-                        done = session_->editSmartFilters(i, on ? tr("Activer les filtres dynamiques") : tr("Désactiver les filtres dynamiques"),
+                        done = session_->editSmartFilters(i, Session::filtersEyeLabel(on),
                                                           [on](img::SmartObject& sm) { sm.filtersEnabled = on; });
                 } else if (k < static_cast<int>(doc.layer(i).smart->filters.size())) {
-                    done = session_->editSmartFilters(i, on ? tr("Activer le filtre dynamique") : tr("Désactiver le filtre dynamique"),
+                    done = session_->editSmartFilters(i, Session::filterEyeLabel(doc.layer(i).smart->filters[static_cast<size_t>(k)], on),
                                                       [k, on](img::SmartObject& sm) { sm.filters[static_cast<size_t>(k)].visible = on; });
                 }
                 if (done) recordFilterEye(doc, i, k, on);
@@ -2409,7 +2409,7 @@ bool LayersPanel::droppedFxOnTrash(uint64_t uid, int code)
     const int k = -10 - code;
     if (!l.smart || k >= static_cast<int>(l.smart->filters.size())) return false;
     const Session::Later later(session_);
-    return session_->editSmartFilters(i, code == -3 ? tr("Effacer les filtres dynamiques") : tr("Supprimer le filtre dynamique"), [code, k](img::SmartObject& o) {
+    return session_->editSmartFilters(i, code == -3 ? Session::clearFiltersLabel() : tr("Supprimer le filtre dynamique"), [code, k](img::SmartObject& o) {
         if (code == -3) o.filters.clear();
         else o.filters.erase(o.filters.begin() + k);
         if (o.filters.empty()) o.filterMask.reset();
@@ -3268,8 +3268,8 @@ void LayersPanel::smartFilterMenu(int layer, int code, QPoint globalPos)
         connect(menu.addAction(tr("Modifier les options de fusion du filtre dynamique")), &QAction::triggered, this,
                 [this, layer, k] { emit smartFilterOptionsRequested(layer, k); });
         connect(menu.addAction(visible ? tr("Désactiver le filtre dynamique") : tr("Activer le filtre dynamique")), &QAction::triggered, this,
-                [this, edit, layer, k, visible] {
-                    edit(visible ? tr("Désactiver le filtre dynamique") : tr("Activer le filtre dynamique"),
+                [this, edit, layer, k, visible, step = Session::filterEyeLabel(sm.filters[static_cast<size_t>(k)], !visible)] {
+                    edit(step,
                          [k, visible](img::SmartObject& o) { o.filters[static_cast<size_t>(k)].visible = !visible; });
                     if (session_ && layer < session_->doc().layerCount() && session_->doc().layer(layer).smart) recordFilterEye(session_->doc(), layer, k, !visible);
                 });
@@ -3298,11 +3298,11 @@ void LayersPanel::smartFilterMenu(int layer, int code, QPoint globalPos)
         menu.addSeparator();
         const bool on = sm.filtersEnabled;
         connect(menu.addAction(on ? tr("Désactiver les filtres dynamiques") : tr("Activer les filtres dynamiques")), &QAction::triggered, this, [this, edit, layer, on] {
-            const bool edited = edit(on ? tr("Désactiver les filtres dynamiques") : tr("Activer les filtres dynamiques"), [on](img::SmartObject& o) { o.filtersEnabled = !on; });
+            const bool edited = edit(Session::filtersEyeLabel(!on), [on](img::SmartObject& o) { o.filtersEnabled = !on; });
             if (edited && session_) recordFilterEye(session_->doc(), layer, -1, !on);
         });
         connect(menu.addAction(tr("Effacer les filtres dynamiques")), &QAction::triggered, this, [edit] {
-            edit(tr("Effacer les filtres dynamiques"), [](img::SmartObject& o) {
+            edit(Session::clearFiltersLabel(), [](img::SmartObject& o) {
                 o.filters.clear();
                 o.filterMask.reset();
             });

@@ -30729,6 +30729,30 @@ Use higher values to reduce the shakiness of brush strokes</translation>
         <translation>Delete Artboard</translation>
     </message>
     <message>
+        <source>Activer l&apos;effet de filtre ( %1 )</source>
+        <translation>Enable Filter Effect ( %1 )</translation>
+    </message>
+    <message>
+        <source>Désactiver l&apos;effet de filtre ( %1 )</source>
+        <translation>Disable Filter Effect ( %1 )</translation>
+    </message>
+    <message>
+        <source>Activer tous les filtres dynamiques</source>
+        <translation>Enable All Smart Filters</translation>
+    </message>
+    <message>
+        <source>Désactiver tous les filtres dynamiques</source>
+        <translation>Disable All Smart Filters</translation>
+    </message>
+    <message>
+        <source>Supprimer tous les filtres dynamiques</source>
+        <translation>Delete All Smart Filters</translation>
+    </message>
+    <message>
+        <source>Paramètres de la maquette</source>
+        <translation>Mockup Settings</translation>
+    </message>
+    <message>
         <source>Modifier l&apos;effet de filtre ( %1 )</source>
         <translation>Edit Filter Effect ( %1 )</translation>
     </message>

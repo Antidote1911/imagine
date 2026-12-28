@@ -3886,6 +3886,7 @@ bool runMatchColor(QWidget* parent, Session* session, const std::vector<std::pai
     QDoubleSpinBox* luminance = dlg.addSlider(QObject::tr("Luminance :"), 1, 200, 100);
     QDoubleSpinBox* intensity = dlg.addSlider(QObject::tr("Intensité des couleurs :"), 1, 200, 100);
     QDoubleSpinBox* fade = dlg.addSlider(QObject::tr("Fondu :"), 0, 100, 0);
+    for (QDoubleSpinBox* field : {luminance, intensity, fade}) field->setProperty("rangeAlert", QObject::tr("Correspondance de la couleur")); // PhotoCraft #25778
     auto* neutralize = new QCheckBox(QObject::tr("Neutraliser"));
     neutralize->setObjectName(QStringLiteral("neutralize"));
     dlg.addRow(neutralize);

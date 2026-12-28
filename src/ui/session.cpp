@@ -13030,6 +13030,16 @@ QString Session::filterEditLabel(QString name)
     return tr("Modifier l'effet de filtre ( %1 )").arg(name);
 }
 
+QString Session::filterEyeLabel(const img::SmartFilter& f, bool on)
+{
+    QString name = f.mockup ? tr("Paramètres de la maquette") : f.command == "image.adjustments.vibrance" ? tr("Couleur et vibrance") : QString::fromStdString(f.name);
+    if (name.endsWith(QStringLiteral("…"))) name.chop(1);
+    return (on ? tr("Activer l'effet de filtre ( %1 )") : tr("Désactiver l'effet de filtre ( %1 )")).arg(name);
+}
+
+QString Session::filtersEyeLabel(bool on) { return on ? tr("Activer tous les filtres dynamiques") : tr("Désactiver tous les filtres dynamiques"); }
+QString Session::clearFiltersLabel() { return tr("Supprimer tous les filtres dynamiques"); }
+
 void Session::keepSmartFilter(const QString& label, int replace, const std::vector<std::string>& values)
 {
     img::Layer& l = doc_.layer(doc_.active());

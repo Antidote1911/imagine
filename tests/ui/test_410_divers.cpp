@@ -34,6 +34,18 @@ private slots:
         QVERIFY(l.mask && s->doc().activeLayer()->mask->value(1, 1) == 0);
     }
 
+    // L'étape de l'œil d'un filtre dynamique dit l'effet et l'état obtenu (PhotoCraft #30611)
+    void smartFilterEyeLabels()
+    {
+        img::SmartFilter f;
+        f.command = "filter.blur.gaussianBlur";
+        f.name = "Flou gaussien…";
+        QCOMPARE(Session::filterEyeLabel(f, false), QStringLiteral("Désactiver l'effet de filtre ( Flou gaussien )"));
+        f.command = "image.adjustments.vibrance";
+        QCOMPARE(Session::filterEyeLabel(f, true), QStringLiteral("Activer l'effet de filtre ( Couleur et vibrance )"));
+        QCOMPARE(Session::filtersEyeLabel(true), QStringLiteral("Activer tous les filtres dynamiques"));
+    }
+
     // Pendant la saisie d'un texte, le menu Image ne garde que Taille de la zone de travail (PhotoCraft #30411)
     void imageMenuWhileTyping()
     {

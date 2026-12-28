@@ -1436,7 +1436,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
          }}},
         {QStringLiteral("layer.smartFilter.clearSmartFilters"), {[this] {
              if (Session* s = idleSession())
-                 s->editSmartFilters(s->doc().active(), tr("Effacer les filtres dynamiques"), [](img::SmartObject& sm) {
+                 s->editSmartFilters(s->doc().active(), Session::clearFiltersLabel(), [](img::SmartObject& sm) {
                      sm.filters.clear();
                      sm.filterMask.reset();
                  });

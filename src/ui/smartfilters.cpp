@@ -809,13 +809,13 @@ void MainWindow::setSmartFilterVisible(int layer, int index, bool visible)
         if (visible)
             for (const img::SmartFilter& f : sm.filters)
                 if (f.visible && refused(f)) return;
-        s->editSmartFilters(layer, visible ? tr("Activer les filtres dynamiques") : tr("Désactiver les filtres dynamiques"),
+        s->editSmartFilters(layer, Session::filtersEyeLabel(visible),
                             [visible](img::SmartObject& o) { o.filtersEnabled = visible; });
         return;
     }
     if (index >= static_cast<int>(sm.filters.size()) || sm.filters[static_cast<size_t>(index)].visible == visible) return;
     if (visible && sm.filtersEnabled && refused(sm.filters[static_cast<size_t>(index)])) return;
-    s->editSmartFilters(layer, visible ? tr("Activer le filtre dynamique") : tr("Désactiver le filtre dynamique"),
+    s->editSmartFilters(layer, Session::filterEyeLabel(sm.filters[static_cast<size_t>(index)], visible),
                         [index, visible](img::SmartObject& o) { o.filters[static_cast<size_t>(index)].visible = visible; });
 }
 

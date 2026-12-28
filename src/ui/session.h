@@ -341,6 +341,10 @@ public:
     void toggleLinkLayers();
     void selectLinkedLayers(); // Calque › Sélectionner les calques liés
     static QString filterEditLabel(QString name); // l'étape de la modification d'un filtre dynamique
+    // L'œil d'un filtre dynamique, celui de tous, et leur suppression : l'étape dit l'effet et l'état obtenu (PhotoCraft #30611)
+    static QString filterEyeLabel(const img::SmartFilter& f, bool on);
+    static QString filtersEyeLabel(bool on);
+    static QString clearFiltersLabel();
     // Calques liés par propriété (core/propertylink.h) : les calques sélectionnés et ceux du groupe du calque actif
     std::vector<int> propertyLinkLayers() const { return img::propertyLinkTargets(doc_); }
     bool canLinkByProperty() const;
