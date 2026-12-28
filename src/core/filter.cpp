@@ -423,11 +423,11 @@ void addNoise(FloatImage& px, int w, int h, int x0, int y0, float amount, bool g
 
 namespace {
 // Médiane à toute profondeur (PhotoCraft, median_ranked) : chaque valeur devient son rang parmi celles de sa couche, et un
-// histogramme des rangs, compté aussi par blocs, glisse d'un pixel à l'autre. half : demi-largeur de la fenêtre par ligne
-// seen : l'alpha des pixels qui comptent, les autres restent et ne votent pas ; count : les pixels de la fenêtre ;
-// nearer : d'un nombre pair de pixels, des deux du milieu, celui du côté du pixel
-void medianRanked(FloatImage& px, int w, int h, const std::vector<int>& half, int radius, int count, const std::vector<float>& seen, bool nearer)
+// histogramme des rangs, compté aussi par blocs, glisse d'un pixel à l'autre
+// seen : l'alpha des pixels qui comptent, les autres restent et ne votent pas ; nearer : d'un nombre pair de pixels, des deux du milieu, celui du côté du pixel
+void medianRanked(FloatImage& px, int w, int h, int radius, const std::vector<float>& seen, bool nearer)
 {
+    const int count = (2 * radius + 1) * (2 * radius + 1);
     const size_t n = static_cast<size_t>(w) * static_cast<size_t>(h);
     parallelFor(seen.empty() ? 4 : 3, [&](size_t c) {
         std::vector<float> levels(n);
@@ -461,16 +461,15 @@ void medianRanked(FloatImage& px, int w, int h, const std::vector<int>& half, in
                 for (int step = 0; step < w; ++step) {
                     const int x = right ? step : w - 1 - step;
                     for (int d = -radius; d <= radius; ++d) {
-                        const int hw = half[static_cast<size_t>(d + radius)];
                         if (step == 0 && y == first) {
-                            for (int dx = -hw; dx <= hw; ++dx) move(at(x + dx, y + d), 1);
+                            for (int dx = -radius; dx <= radius; ++dx) move(at(x + dx, y + d), 1);
                         } else if (step == 0) {
-                            move(at(x + d, y - 1 - hw), -1);
-                            move(at(x + d, y + hw), 1);
+                            move(at(x + d, y - 1 - radius), -1);
+                            move(at(x + d, y + radius), 1);
                         } else {
                             const int dir = right ? 1 : -1;
-                            move(at(x - dir - dir * hw, y + d), -1);
-                            move(at(x + dir * hw, y + d), 1);
+                            move(at(x - dir - dir * radius, y + d), -1);
+                            move(at(x + dir * radius, y + d), 1);
                         }
                     }
                     const size_t here = static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x);
@@ -496,26 +495,12 @@ void medianRanked(FloatImage& px, int w, int h, const std::vector<int>& half, in
         });
     });
 }
-// La médiane d'un carré de 2 r + 1 pixels de côté, ou d'un disque ; seen et nearer comme medianRanked
-void medianOf(FloatImage& px, int w, int h, int radius, bool square, bool exact, const std::vector<float>& seen = {}, bool nearer = false)
+// La médiane d'un carré de 2 r + 1 pixels de côté ; seen et nearer comme medianRanked
+void medianOf(FloatImage& px, int w, int h, int radius, bool exact, const std::vector<float>& seen = {}, bool nearer = false)
 {
-    // Demi-largeur de la fenêtre sur chaque ligne ; pour un disque, le plus grand dx avec dx² + dy² <= r² + r
-    std::vector<int> half;
-    for (int dy = -radius; dy <= radius; ++dy) {
-        if (square) {
-            half.push_back(radius);
-            continue;
-        }
-        const int lim = radius * radius + radius - dy * dy;
-        int hw = static_cast<int>(std::sqrt(static_cast<double>(lim)));
-        while (hw * hw > lim) --hw;
-        while ((hw + 1) * (hw + 1) <= lim) ++hw;
-        half.push_back(hw);
-    }
-    int count = 0;
-    for (int hw : half) count += 2 * hw + 1;
+    const int side = 2 * radius + 1, count = side * side;
     if (exact && std::any_of(px.begin(), px.end(), [](float v) { return v != toByte(v) / 255.0f; })) {
-        medianRanked(px, w, h, half, radius, count, seen, nearer);
+        medianRanked(px, w, h, radius, seen, nearer);
         return;
     }
     // Niveaux 8 bits de chaque couche, puis histogramme glissant le long de chaque ligne (Huang)
@@ -527,10 +512,8 @@ void medianOf(FloatImage& px, int w, int h, int radius, bool square, bool exact,
         const int y = static_cast<int>(yy);
         for (int c = 0; c < (seen.empty() ? 4 : 3); ++c) {
             std::array<int, 257> hist{};
-            for (int dy = -radius; dy <= radius; ++dy) {
-                const int hw = half[static_cast<size_t>(dy + radius)];
-                for (int dx = -hw; dx <= hw; ++dx) ++hist[at(dx, y + dy, c)];
-            }
+            for (int dy = -radius; dy <= radius; ++dy)
+                for (int dx = -radius; dx <= radius; ++dx) ++hist[at(dx, y + dy, c)];
             for (int x = 0; x < w; ++x) {
                 if (at(x, y, c) != empty) {
                     int acc = 0, v = 0;
@@ -544,9 +527,8 @@ void medianOf(FloatImage& px, int w, int h, int radius, bool square, bool exact,
                 }
                 if (x + 1 == w) break;
                 for (int dy = -radius; dy <= radius; ++dy) {
-                    const int hw = half[static_cast<size_t>(dy + radius)];
-                    --hist[at(x - hw, y + dy, c)];
-                    ++hist[at(x + hw + 1, y + dy, c)];
+                    --hist[at(x - radius, y + dy, c)];
+                    ++hist[at(x + radius + 1, y + dy, c)];
                 }
             }
         }
@@ -560,8 +542,8 @@ void median(FloatImage& px, int w, int h, int radius, float threshold, bool exac
     if (threshold < 0) {
         std::vector<float> seen(visible ? px.size() / 4 : 0);
         for (size_t i = 0; i < seen.size(); ++i) seen[i] = px[i * 4 + 3];
-        medianOf(px, w, h, radius, false, exact, seen);
-        if (black) medianOf(*black, w, h, radius, false, exact, seen);
+        medianOf(px, w, h, radius, exact, seen);
+        if (black) medianOf(*black, w, h, radius, exact, seen);
         return;
     }
     // Antipoussière (PhotoCraft #29525, #29530) : dès qu'une couche de couleur s'écarte assez de sa médiane, le pixel les
@@ -570,8 +552,8 @@ void median(FloatImage& px, int w, int h, int radius, float threshold, bool exac
     const FloatImage old = px, oldBlack = black ? *black : FloatImage();
     std::vector<float> seen(px.size() / 4);
     for (size_t i = 0; i < seen.size(); ++i) seen[i] = px[i * 4 + 3];
-    medianOf(px, w, h, radius, true, exact, seen, true);
-    if (black) medianOf(*black, w, h, radius, true, exact, seen, true);
+    medianOf(px, w, h, radius, exact, seen, true);
+    if (black) medianOf(*black, w, h, radius, exact, seen, true);
     // Une petite marge sur les fractions arrondies ; au seuil 0, la moindre différence compte
     const float t = threshold > 0 ? threshold / 255 + 1e-6f : 0;
     const auto far = [&](float o, float m) { return std::abs((exact ? o : toByte(o) / 255.0f) - m) > t; };

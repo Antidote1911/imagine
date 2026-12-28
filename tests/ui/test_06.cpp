@@ -4757,7 +4757,25 @@ private slots:
             d->setValue(QStringLiteral("Titre"), QStringLiteral("Deux"));
             d->setValue(QStringLiteral("Vu"), false);
             d->setValue(QStringLiteral("Img"), bluePath);
-            QCOMPARE(d->findChild<QTreeWidget*>(QStringLiteral("variablesTable"))->topLevelItemCount(), 3);
+            {
+                // La table : triée par nom, la première ligne d'un texte, un chemin abrégé (PhotoCraft)
+                auto* table = d->findChild<QTreeWidget*>(QStringLiteral("variablesTable"));
+                QCOMPARE(table->topLevelItemCount(), 3);
+                const auto column = [table](int c) {
+                    QStringList out;
+                    for (int r = 0; r < table->topLevelItemCount(); ++r) out << table->topLevelItem(r)->text(c);
+                    return out;
+                };
+                QCOMPARE(column(0), (QStringList{"Img", "Titre", "Vu"}));
+                QCOMPARE(column(1), (QStringList{QStringLiteral("/.../") + QFileInfo(bluePath).fileName(), "Deux", "Invisible"}));
+                table->header()->setSortIndicator(0, Qt::DescendingOrder);
+                QCOMPARE(column(0), (QStringList{"Vu", "Titre", "Img"}));
+                d->setValue(QStringLiteral("Titre"), QStringLiteral("Zut\nsuite"));
+                QCOMPARE(column(1).at(1), QStringLiteral("Zut"));
+                d->setValue(QStringLiteral("Titre"), QStringLiteral("Deux"));
+                QCOMPARE(column(0), (QStringList{"Vu", "Titre", "Img"}));
+                table->header()->setSortIndicator(0, Qt::AscendingOrder);
+            }
             if (const QString cap = qEnvironmentVariable("IMAGINE_CAPTURES"); !cap.isEmpty()) {
                 d->grab().save(cap + QStringLiteral("/variables-ensembles.png"));
                 d->setPage(VariablesDialog::Page::Define);

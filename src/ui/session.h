@@ -1268,6 +1268,7 @@ public:
     bool nothingToStroke() const; // ni sélection ni pixel à entourer
     // Calque › Cache : Retirer le cache noir / blanc (white), Supprimer la frange (width pixels)
     bool canMatte() const;
+    bool canRemoveMatte() const; // le cache noir ou blanc
     bool removeMatte(bool white);
     bool defringe(int width);
     // Image › Recouvrement… (PhotoCraft) : document CMJN, pixels du calque actif ; width en pixels

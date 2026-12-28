@@ -2093,6 +2093,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   proche et le disent. Une image de Dispersion doit être en 8 bits par couche.
 - **Fichiers TIFF** : l'échelle de mesure du document est gardée.
 - **Changement de mode conditionnel** rouvre avec les derniers réglages utilisés.
+- **Médiane** prend la médiane d'un carré, coins compris, comme Antipoussière.
+- **Ensembles de données** : la table se trie par nom, valeur ou calque et abrège les textes et les chemins.
 - Dans le panneau **Caractère**, une valeur hors plage est remplacée par la plus proche.
 - Texte : outils Texte horizontal et vertical et les deux Masques de texte (`T`) : un clic pose un texte de point, un glisser un cadre de paragraphe ; police, style, taille, lissage, alignement et couleur dans la barre d'options et dans la barre des tâches contextuelle qui flotte sous le texte saisi (police, corps, couleur, alignement, texte déformé ; déplacée par sa poignée, position épinglée ou réinitialisée, Fenêtre › Barre des tâches contextuelle) ; Ctrl + Entrée ou Échap valide, Ctrl + . annule ; les calques de texte restent modifiables après une taille d'image ou une transformation ; menu Texte : lissage, orientation, Créer un tracé de travail, Convertir en forme, conversion point/paragraphe, Pixelliser le calque de texte
 - Pendant la saisie d'un texte, Alt+Retour arrière et Alt+Suppr effacent un mot. Ctrl+Maj+L, C, R, J ou F aligne tout le

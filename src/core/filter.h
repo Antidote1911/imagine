@@ -91,8 +91,8 @@ void unsharpMask(FloatImage& px, int w, int h, float amount, float radius, float
 // document (x0, y0 : coin de l'image) et de la graine. lightness : monochromatique, il ne touche que la première couche (L du Lab)
 void addNoise(FloatImage& px, int w, int h, int x0, int y0, float amount, bool gaussian, bool monochromatic, uint32_t seed, int first = 0,
               bool lightness = false);
-// Médiane sur un disque de rayon radius (chaque couche à part). Avec un seuil (Antipoussière), sur un carré : un pixel prend
-// la médiane de toutes ses couches si l'une s'en écarte de plus de threshold niveaux, sinon il les garde toutes.
+// Médiane d'un carré de 2 × radius + 1 pixels de côté, coins compris (chaque couche à part, PhotoCraft #30809). Avec un seuil
+// (Antipoussière), un pixel prend la médiane de toutes ses couches si l'une s'en écarte de plus de threshold niveaux, sinon il les garde toutes.
 // black : l'encre noire du CMJN, qui compte avec les autres ; separate : chaque couche décide seule (Multicouche)
 // exact : sans arrondir à 256 niveaux (document 16 ou 32 bits)
 // visible (sans threshold) : seuls les pixels visibles comptent, l'alpha et les pixels vides restent (transparence verrouillée, PhotoCraft #30812)

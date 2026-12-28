@@ -2865,9 +2865,15 @@ bool Session::canMatte() const
     return l && !isTransforming() && l->hasPixels() && !l->group && !l->background && !editingMask() && alphaTarget() < 0 && !targetLocked();
 }
 
+// L'arrière-plan parmi les calques choisis refuse aussi, quel que soit le calque actif (PhotoCraft #30604)
+bool Session::canRemoveMatte() const
+{
+    return canMatte() && std::ranges::none_of(doc_.selectedLayers(), [this](int i) { return doc_.layer(i).background; });
+}
+
 bool Session::removeMatte(bool white)
 {
-    if (!canMatte()) return false;
+    if (!canRemoveMatte()) return false;
     return painted(img::removeMatte(*doc_.activeLayer(), white ? img::Matte::White : img::Matte::Black, doc_.selection()),
                    white ? tr("Retirer le cache blanc") : tr("Retirer le cache noir"), img::History::Change::Other);
 }

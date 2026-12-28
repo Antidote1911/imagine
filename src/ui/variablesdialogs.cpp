@@ -25,6 +25,7 @@
 #include <QPainterPath>
 #include <QPushButton>
 #include <QRadioButton>
+#include <QRegularExpression>
 #include <QSettings>
 #include <QStackedWidget>
 #include <QToolButton>
@@ -403,6 +404,11 @@ void VariablesDialog::buildDataSets(QWidget* page)
     table_->setHeaderLabels({tr("Nom"), tr("Valeur"), tr("Calque")});
     table_->setRootIsDecorated(false);
     table_->setMinimumHeight(140);
+    // Triée par nom, puis par la colonne cliquée ; une saisie ne déplace pas la ligne
+    table_->header()->setSectionsClickable(true);
+    table_->header()->setSortIndicator(0, Qt::AscendingOrder);
+    table_->header()->setSortIndicatorShown(true);
+    connect(table_->header(), &QHeaderView::sortIndicatorChanged, this, [this](int column, Qt::SortOrder order) { table_->sortItems(column, order); });
     connect(table_, &QTreeWidget::currentItemChanged, this, [this](QTreeWidgetItem* it) {
         if (!syncing_ && it) valueVar_->setCurrentText(it->text(0));
     });
@@ -573,6 +579,16 @@ void VariablesDialog::fillValues()
     }
 }
 
+// Une valeur dans la table : la première ligne d'un texte, le premier dossier et le nom d'un fichier (PhotoCraft)
+static QString valueSummary(VarKind kind, const QString& text)
+{
+    if (kind != VarKind::Pixels) return text.section(QRegularExpression(QStringLiteral("[\\r\\n]")), 0, 0);
+    const auto slash = [](QChar c) { return c == QLatin1Char('/') || c == QLatin1Char('\\'); };
+    const auto first = std::find_if(text.begin(), text.end(), slash) - text.begin();
+    const auto last = text.size() - 1 - (std::find_if(text.rbegin(), text.rend(), slash) - text.rbegin());
+    return first < last ? text.left(first + 1) + QStringLiteral("...") + text.mid(last) : text;
+}
+
 void VariablesDialog::refreshDataSets()
 {
     fillValues();
@@ -598,11 +614,12 @@ void VariablesDialog::refreshDataSets()
     for (const img::VariableDef& d : state_.defs) {
         const img::DataValue* v = set ? set->get(d.name) : nullptr;
         QString value;
-        if (v) value = d.kind == VarKind::Visibility ? (v->visible ? tr("Visible") : tr("Invisible")) : qs(v->text);
+        if (v) value = d.kind == VarKind::Visibility ? (v->visible ? tr("Visible") : tr("Invisible")) : valueSummary(d.kind, qs(v->text));
         const int i = layerIndex(doc, d.layer);
         auto* it = new QTreeWidgetItem(table_, {qs(d.name), value, i >= 0 ? qs(doc.layer(i).name) : QString()});
         if (&d == chosen) table_->setCurrentItem(it);
     }
+    table_->sortItems(table_->header()->sortIndicatorSection(), table_->header()->sortIndicatorOrder());
     valueEdit_->setEnabled(set && chosen);
     if (chosen) {
         valueEdit_->setCurrentIndex(static_cast<int>(chosen->kind));
@@ -672,7 +689,10 @@ void VariablesDialog::setValue(const QString& variable, const QString& text)
         if (v.variable == ss(variable)) v.text = ss(text);
     // La table suit sans perdre la saisie en cours
     for (int r = 0; r < table_->topLevelItemCount(); ++r)
-        if (QTreeWidgetItem* it = table_->topLevelItem(r); it->text(0) == variable) it->setText(1, text);
+        if (QTreeWidgetItem* it = table_->topLevelItem(r); it->text(0) == variable) {
+            const img::VariableDef* d = state_.def(ss(variable));
+            it->setText(1, valueSummary(d ? d->kind : VarKind::Text, text));
+        }
 }
 
 void VariablesDialog::applyShown()

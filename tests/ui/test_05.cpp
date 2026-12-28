@@ -5363,6 +5363,18 @@ private slots:
         QCOMPARE(int(d.layer(1).pixelAt(8, 20).a), 0);
         // Calque › Cache : un état par commande ; grisées sur l'arrière-plan
         QTRY_VERIFY(w.command(QStringLiteral("layer.matting.removeBlackMatte"))->isEnabled());
+        // Avec l'arrière-plan parmi les calques choisis, retirer un cache est refusé ; Supprimer la frange suit le calque actif
+        // (PhotoCraft #30604)
+        QVERIFY(d.layer(0).background);
+        s->setActiveLayer(0);
+        s->toggleLayerSelected(1);
+        QCOMPARE(d.selectedLayers().size(), size_t(2));
+        QCOMPARE(d.active(), 1);
+        QTRY_VERIFY(!w.command(QStringLiteral("layer.matting.removeBlackMatte"))->isEnabled());
+        QVERIFY(!w.command(QStringLiteral("layer.matting.removeWhiteMatte"))->isEnabled() && !s->removeMatte(true));
+        QVERIFY(w.command(QStringLiteral("layer.matting.defringe"))->isEnabled());
+        s->setActiveLayer(1);
+        QTRY_VERIFY(w.command(QStringLiteral("layer.matting.removeBlackMatte"))->isEnabled());
         w.command(QStringLiteral("layer.matting.removeBlackMatte"))->trigger();
         QCOMPARE(QString::fromStdString(s->history().label(s->history().index())), QStringLiteral("Retirer le cache noir"));
         for (int i = 0; i < 2; ++i) { // toujours à 1 (PhotoCraft #30573)

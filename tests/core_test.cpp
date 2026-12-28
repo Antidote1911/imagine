@@ -16856,7 +16856,7 @@ static void testFilters()
             CHECK((px(own, 57, 27) == std::array<float, 4>{0, 0, 1, 1}));
             if (radius == 1) CHECK((px(own, 61, 11) == std::array<float, 4>{0, 1, 0, 1}) && px(own, 60, 10) == px(was, 60, 10));
         }
-    // Antipoussière prend la médiane d'un carré, Médiane celle d'un disque (PhotoCraft #29525)
+    // Antipoussière et Médiane prennent la médiane d'un carré, coins compris (PhotoCraft #29525, #30809)
     {
         constexpr int W = 48, H = 32;
         const auto level = [](int x, int y) { return static_cast<float>((x * 73 + y * 151 + x * y * 37) % 256) / 255.0f; };
@@ -16867,26 +16867,26 @@ static void testFilters()
                 for (int x = 0; x < W; ++x)
                     for (int c = 0; c < 3; ++c) source[static_cast<size_t>((y * W + x) * 4 + c)] = value(x, y);
             for (const int r : {1, 2, 5, 20}) {
-                const auto expected = [&](int x, int y, bool square) {
+                const auto expected = [&](int x, int y) {
                     std::vector<float> v;
                     for (int dy = -r; dy <= r; ++dy)
-                        for (int dx = -r; dx <= r; ++dx)
-                            if (square || dx * dx + dy * dy <= r * r + r) v.push_back(value(std::clamp(x + dx, 0, W - 1), std::clamp(y + dy, 0, H - 1)));
+                        for (int dx = -r; dx <= r; ++dx) v.push_back(value(std::clamp(x + dx, 0, W - 1), std::clamp(y + dy, 0, H - 1)));
                     std::nth_element(v.begin(), v.begin() + static_cast<std::ptrdiff_t>(v.size() / 2), v.end());
                     return v[v.size() / 2];
                 };
                 FloatImage cleaned = source, plain = source;
                 img::median(cleaned, W, H, r, 0, true);
                 img::median(plain, W, H, r, -1, true);
-                bool squares = true, discs = true;
+                bool dusts = true, medians = true;
                 for (int y = 0; y < H; ++y)
                     for (int x = 0; x < W; ++x) {
                         const size_t at = static_cast<size_t>((y * W + x) * 4);
-                        squares = squares && cleaned[at] == expected(x, y, true);
-                        discs = discs && plain[at] == expected(x, y, false);
+                        const float want = expected(x, y);
+                        dusts = dusts && cleaned[at] == want;
+                        medians = medians && plain[at] == want;
                     }
-                CHECK(squares);
-                CHECK(discs);
+                CHECK(dusts);
+                CHECK(medians);
             }
         }
     }

@@ -537,9 +537,8 @@ void MainWindow::updateActions()
                 for (int i : s->doc().selectedBlocks()) blocks += !s->doc().layer(i).background;
             commands_[QStringLiteral("layer.arrange.reverse")]->setEnabled(blocks >= 2 && s->doc().selectedShareParent());
         }
-        for (const char* id : {"layer.matting.removeBlackMatte", "layer.matting.removeWhiteMatte", "layer.matting.defringe",
-                               "layer.matting.colorDecontaminate"})
-            commands_[QLatin1String(id)]->setEnabled(s && s->canMatte());
+        for (const char* id : {"layer.matting.defringe", "layer.matting.colorDecontaminate"}) commands_[QLatin1String(id)]->setEnabled(s && s->canMatte());
+        for (const char* id : {"layer.matting.removeBlackMatte", "layer.matting.removeWhiteMatte"}) commands_[QLatin1String(id)]->setEnabled(s && s->canRemoveMatte());
         commands_[QStringLiteral("image.trap")]->setEnabled(s && s->canTrap());
         {
             // Ni en Couleurs indexées ou en Bitmap, ni l'arrière-plan seul (PhotoCraft #30552)

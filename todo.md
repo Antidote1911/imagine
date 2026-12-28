@@ -2466,6 +2466,11 @@ est terminée. Les écarts qui restent sont en section 7.
 - [ ] Calques, écarts gardés : menu Fenêtre, la coche suit le panneau ouvert (#19813) ; boîte Nouveau calque sans échantillon de
       couleur neutre (#17371) ; fichier lié modifié pendant que le document est fermé (#18180). À comparer : #15600, #19641 à
       #19645, #19891, #20030, #20794, #21724, #28097.
+- [x] Série 417 : Médiane sur un carré, coins compris (#30809), essai de `core_test` ; Retirer le cache noir ou blanc refusé avec
+      l'arrière-plan parmi les calques choisis (#30604), dans `strokeDialog` ; table des ensembles de données triée et
+      abrégée, essai `variablesAndDataSets`. Déjà conformes : #30578, #33069.
+- [ ] Ligne de commande : PhotoCraft joue un fichier de commandes JSONL (#3669, `docs/cli-command-files.md`). À comparer avec
+      `imagine-cli`.
 - [x] Pointeur de la Sélection de tranche, flèche et couteau (#26587), boîte Diffusion rouverte où on l'a laissée (#29478). Déjà
       conforme : #19398 (tous les calques collés sont sélectionnés). Série 401, essai `sliceSelectPointerAndDiffusePlace`.
 - [x] Menu du panneau Calques réduit au sous-menu Groupe d'onglets pendant un recadrage (#17661) ; barre des tâches sous la boîte de

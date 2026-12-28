@@ -267,6 +267,7 @@
 #include "hyphenation.h"
 #include "textrender.h"
 #include "toolbardialog.h"
+#include <QHeaderView>
 #include <QTreeWidget>
 #include "contactsheet.h"
 #include "i18n.h"
