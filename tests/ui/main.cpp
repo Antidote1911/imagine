@@ -34,7 +34,7 @@ static int runTests(int argc, char** argv)
         for (const auto& [tests, make] : all)
             for (int i = QObject::staticMetaObject.methodCount(); i < tests->methodCount(); ++i) {
                 const QByteArray name = tests->method(i).name();
-                if (tests->method(i).access() != QMetaMethod::Private || name.endsWith("_data") || name == "initTestCase" || name == "cleanup") continue;
+                if (tests->method(i).access() != QMetaMethod::Private || name.endsWith("_data") || name == "initTestCase" || name == "init" || name == "cleanup") continue;
                 std::printf("%s()\n", name.constData());
             }
         return 0;

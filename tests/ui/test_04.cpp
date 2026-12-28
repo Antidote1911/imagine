@@ -2981,9 +2981,9 @@ private slots:
             auto* scale = props->findChild<QDoubleSpinBox*>(QStringLiteral("propertiesGradientScale"));
             QCOMPARE(scale->minimum(), 10.0);
             QCOMPARE(scale->maximum(), 150.0);
-            scale->setValue(50);
+            scale->setValue(60); // le tracé en fait déjà 50
             QCOMPARE(label(), QStringLiteral("Modifier le remplissage en dégradé"));
-            QVERIFY(std::abs(s->doc().layer(1).fill->scale - 0.5f) < 1e-4f);
+            QVERIFY(std::abs(s->doc().layer(1).fill->scale - 0.6f) < 1e-4f);
             QTRY_VERIFY(props->findChild<QDoubleSpinBox*>(QStringLiteral("propertiesGradientAngle")));
             props->findChild<QDoubleSpinBox*>(QStringLiteral("propertiesGradientAngle"))->setValue(45);
             QCOMPARE(label(), QStringLiteral("Modifier l'angle du dégradé"));

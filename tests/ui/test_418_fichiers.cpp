@@ -67,9 +67,6 @@ public slots:
     void note(const QUrl& url) { pages_ << url; }
 
 private slots:
-    void init() { QSettings().clear(); }
-    void cleanup() { QSettings().clear(); }
-
     // Un PSD, un PSB ou un TIFF à calques n'a que l'image affichée d'un calque vidéo : l'enregistrement est une copie, et
     // Enregistrer propose le format d'Imagine sans toucher au fichier (PhotoCraft #30080)
     void saveVideoLayers()
