@@ -6552,6 +6552,7 @@ void CanvasWidget::pointerRelease()
     }
     if (drag_ == Drag::ContentMoveBox) {
         drag_ = Drag::None;
+        keepContentMoveStep();
         return;
     }
     if (drag_ == Drag::BrushResize || drag_ == Drag::ColorHud) {

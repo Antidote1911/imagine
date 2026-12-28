@@ -3,6 +3,111 @@
 class UiTest02 : public UiTests {
     Q_OBJECT
 private slots:
+    // Copier sans sélection prend les calques entiers (PhotoCraft #29629, #29650, #29661, #29692)
+    void copyWholeLayers()
+    {
+        MainWindow w;
+        w.resize(1430, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        const auto run = [&](const char* id) { w.command(QLatin1String(id))->trigger(); };
+        const auto names = [](Session* s) {
+            QStringList out;
+            for (const img::Layer& l : s->doc().layers()) out << QString::fromStdString(l.name);
+            return out;
+        };
+        const auto ink = [](Session* s) { return toQRect(img::contentBounds(*s->doc().activeLayer())); };
+        const auto label = [](Session* s) { return s->history().label(s->history().index()); };
+        auto* c = w.newDocument(100, 80, true);
+        Session* s = c->session();
+        const std::string ground = s->doc().layer(0).name;
+        const int blue = s->doc().addLayer("Bleu");
+        {
+            img::Layer& l = s->doc().layer(blue);
+            l.pixels.fillRect({60, 30, 20, 20}, {0, 0, 255, 255});
+            l.opacity = 128;
+            l.blend = img::BlendMode::Multiply;
+        }
+        s->doc().setActive(blue);
+        s->commit(QStringLiteral("Bleu"));
+        c->fitToWindow();
+        QVERIFY(w.command(QStringLiteral("edit.copy"))->isEnabled() && !w.command(QStringLiteral("edit.cut"))->isEnabled());
+        run("edit.copy");
+        run("edit.paste");
+        QCOMPARE(names(s), QStringList({QString::fromStdString(ground), QStringLiteral("Bleu"), QStringLiteral("Bleu")}));
+        QCOMPARE(s->doc().active(), 2);
+        QCOMPARE(ink(s), QRect(40, 30, 20, 20)); // au milieu de la zone de travail
+        QVERIFY(s->doc().activeLayer()->opacity == 128 && s->doc().activeLayer()->blend == img::BlendMode::Multiply);
+        QCOMPARE(label(s), QStringLiteral("Dupliquer le calque"));
+        // En place, il reste où il était
+        run("edit.pasteSpecial.pasteInPlace");
+        QCOMPARE(ink(s), QRect(60, 30, 20, 20));
+        s->undo();
+        s->undo();
+        // Un calque verrouillé garde son verrou ; Coller dedans le refuse, un calque entier n'étant pas des pixels
+        s->setLayerLocks(1, img::LockAll);
+        run("edit.copy");
+        run("edit.paste");
+        QVERIFY(s->doc().activeLayer()->locks & img::LockAll);
+        s->undo();
+        s->setLayerLocks(1, 0);
+        s->combineSelection(img::Mask::rect(100, 80, {10, 10, 20, 20}), img::Mask::Op::Replace, QStringLiteral("Sélection"));
+        QVERIFY(!w.command(QStringLiteral("edit.pasteSpecial.pasteInto"))->isEnabled() && !w.command(QStringLiteral("edit.pasteSpecial.pasteOutside"))->isEnabled());
+        s->undo();
+        // L'arrière-plan devient un calque ordinaire de son nom
+        s->setActiveLayer(0);
+        run("edit.copy");
+        run("edit.paste");
+        QCOMPARE(names(s), QStringList({QString::fromStdString(ground), QString::fromStdString(ground), QStringLiteral("Bleu")}));
+        QVERIFY(!s->doc().layer(1).background && s->doc().layer(1).locks == 0 && s->doc().layer(0).background);
+        s->undo();
+        // Plusieurs calques, dans leur ordre ; dans un autre document, le calque seul va au milieu de la sélection
+        s->setLayerSelection({0, 1}, 1);
+        run("edit.copy");
+        run("edit.paste");
+        QCOMPARE(s->doc().layerCount(), 4);
+        QCOMPARE(label(s), QStringLiteral("Coller"));
+        s->undo();
+        s->setLayerSelection({1}, 1);
+        run("edit.copy");
+        Session* other = w.newDocument(90, 60, false)->session();
+        other->combineSelection(img::Mask::rect(90, 60, {0, 0, 40, 30}), img::Mask::Op::Replace, QStringLiteral("Sélection"));
+        run("edit.paste");
+        QCOMPARE(other->doc().layerCount(), 2);
+        QCOMPARE(ink(other), QRect(10, 5, 20, 20));
+        QVERIFY(!other->doc().hasSelection() && other->doc().activeLayer()->opacity == 128);
+        other->undo();
+        QVERIFY(other->doc().hasSelection());
+        // Dans un masque ciblé, ce sont ses pixels
+        other->deselect();
+        other->doc().addLayer("Masqué");
+        other->commit(QStringLiteral("Masqué"));
+        run("layer.layerMask.revealAll");
+        QVERIFY(other->editingMask());
+        run("edit.paste");
+        QCOMPARE(other->doc().layerCount(), 2);
+        // Un texte copié entier reste un texte
+        other->deselect(); // le collage dans un masque laisse sa sélection
+        img::TextContent t;
+        t.text = "abc";
+        t.size = 20;
+        t.m = {1, 0, 0, 1, 20, 40};
+        other->newTextLayer(t);
+        other->commitText(QStringLiteral("Texte"));
+        run("edit.copy");
+        run("edit.paste");
+        QVERIFY(other->doc().layerCount() == 4 && other->doc().activeLayer()->text && other->doc().activeLayer()->text->text == "abc");
+        // Des pixels sélectionnés se collent comme avant
+        other->setActiveLayer(0);
+        other->doc().layer(0).pixels.fillRect({0, 0, 90, 60}, {255, 0, 0, 255});
+        other->commit(QStringLiteral("Rouge"));
+        other->combineSelection(img::Mask::rect(90, 60, {5, 5, 10, 10}), img::Mask::Op::Replace, QStringLiteral("Sélection"));
+        run("edit.copy");
+        run("edit.paste");
+        QCOMPARE(label(other), QStringLiteral("Coller"));
+        QCOMPARE(ink(other).size(), QSize(10, 10));
+    }
+
     // En mode Forme, un trait parti d'un bout de la forme ouverte la prolonge ; ailleurs, ou sur une forme verrouillée, il fait son
     // propre calque (PhotoCraft #33954)
     void freeformContinuesShape()

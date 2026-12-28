@@ -110,12 +110,40 @@ std::optional<std::pair<QPoint, ContentMoveTransform>> CanvasWidget::contentMove
     return placementOf(camBox_->offset, camBox_->t);
 }
 
+static bool sameBox(const TransformState& a, const TransformState& b)
+{
+    return a.x == b.x && a.y == b.y && a.scaleX == b.scaleX && a.scaleY == b.scaleY && a.angle == b.angle;
+}
+
 void CanvasWidget::turnContentMoveBox(img::Turn turn)
 {
     if (!camBox_ || drag_ != Drag::None) return;
+    camStart_ = camBox_->t;
     camBox_->t.preset(turn);
     contentMoveBoxEdited();
+    keepContentMoveStep();
     updateCursorShape();
+}
+
+// Un geste ou un quart de tour est fini : la boîte d'avant devient un pas
+void CanvasWidget::keepContentMoveStep()
+{
+    if (!camBox_ || sameBox(camStart_, camBox_->t)) return;
+    camBox_->undo.push_back(camStart_);
+    camBox_->redo.clear();
+    emit contentMoveBoxChanged(true);
+}
+
+void CanvasWidget::stepContentMove(int by)
+{
+    if (!canStepContentMove(by) || drag_ != Drag::None) return;
+    auto& from = by < 0 ? camBox_->undo : camBox_->redo;
+    (by < 0 ? camBox_->redo : camBox_->undo).push_back(camBox_->t);
+    camBox_->t = from.back();
+    from.pop_back();
+    contentMoveBoxEdited();
+    updateCursorShape();
+    emit contentMoveBoxChanged(true);
 }
 
 void CanvasWidget::cancelContentMoveBox()
@@ -294,8 +322,7 @@ void CanvasWidget::contentMoveDrag(QPointF mouse, Qt::KeyboardModifiers mods)
     }
     // Une boîte démesurée (échelle hors de 1 à 10 000 %) est refusée : la boîte garde celle qu'elle avait (PhotoCraft)
     if (!placementOf(camBox_->offset, t)) return;
-    if (t.x == camBox_->t.x && t.y == camBox_->t.y && t.scaleX == camBox_->t.scaleX && t.scaleY == camBox_->t.scaleY && t.angle == camBox_->t.angle)
-        return;
+    if (sameBox(t, camBox_->t)) return;
     camBox_->t = t;
     contentMoveBoxEdited();
 }

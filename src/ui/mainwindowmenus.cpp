@@ -685,11 +685,15 @@ void MainWindow::createMenus()
                 }
             }
             if (c && undo && c->undoRemove()) return; // traits de l'outil Retirer en attente : le dernier est repris
-            // Boîte de Transformer en cas de dépôt : une commande l'abandonne avec tout le déplacement, et Annuler
-            // ne fait que cela (PhotoCraft cancel_stale)
+            // Boîte de Transformer en cas de dépôt : Annuler et Rétablir en reprennent les pas, sans toucher au document
+            // (PhotoCraft #33337) ; une autre commande l'abandonne avec tout le déplacement (cancel_stale)
+            if (c && c->contentMoveBoxUp() && (undo || redo)) return c->stepContentMove(undo ? -1 : 1);
+            if (c && c->contentMoveBoxUp() && id == QLatin1String("edit.toggleLastState")) {
+                statusBar()->showMessage(tr("Validez ou annulez d'abord la transformation en cours."), 5000);
+                return;
+            }
             if (c && c->contentMoveBoxUp() && !id.startsWith(QLatin1String("view.")) && !id.startsWith(QLatin1String("window."))) {
                 c->cancelContentMoveBox();
-                if (undo) return;
             }
             // Recadrage en attente : Annuler et Rétablir reprennent les pas du cadre (PhotoCraft)
             if (c && (undo || redo) && (c->stepCrop(undo ? -1 : 1) || c->stepWarp(undo ? -1 : 1))) return;

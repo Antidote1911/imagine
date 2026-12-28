@@ -3046,9 +3046,10 @@ private slots:
             if (!image.isNull()) kept->setImageData(image);
             QApplication::clipboard()->setMimeData(kept);
         }
+        // Sans sélection, au milieu de la zone de travail quand elle est entière à l'écran (PhotoCraft #29661)
         s->deselect();
         run("edit.paste");
-        QCOMPARE(bounds(s), ink);
+        QCOMPARE(bounds(s), QRect(180, 140, 40, 20));
         s->undo();
 
         // Si la copie est hors champ, le centre de la vue prend le relais.

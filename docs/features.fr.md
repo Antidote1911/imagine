@@ -1244,7 +1244,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   y compris avec l’outil Pièce. Au dépôt, Déplacer remplit la zone d’origine avec les pixels voisins.
   Étendre laisse l’original en place.
   Avec Transformer en cas de dépôt, redimensionnez ou faites pivoter la zone dans son cadre. La modification
-  du cadre interrompt le calcul de l’aperçu précédent. Entrée ou ✓ valide, Échap annule le déplacement.
+  du cadre interrompt le calcul de l’aperçu précédent. Annuler et Rétablir reprennent les changements du cadre. Entrée ou ✓ valide, Échap annule le déplacement.
   Pour les grandes sélections, un premier aperçu plus doux s’affiche pendant le calcul du rendu complet.
   Dans une fenêtre étroite, les flèches font défiler les réglages. Annuler et Valider restent visibles à droite.
 - Supprimer : traits en attente, ajouter et soustraire, incrustation réglable, résultat sur un nouveau calque
@@ -1253,11 +1253,15 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 
 - Couper, copier, coller (presse-papiers du système), coller en place, coller dedans et dehors, effacer ; remplir, pot de peinture, dégradé
 - Dans le document d’origine, **Coller** centre les pixels peints sur la sélection active, même si
-  le rectangle copié comporte une marge transparente. Sans sélection, la copie garde sa position
-  si elle est encore visible et tient dans le document. Utilisez **Coller en place** pour retrouver
+  le rectangle copié comporte une marge transparente. Sans sélection, la copie va au milieu de la zone de
+  travail si celle-ci est entièrement à l’écran ; sinon elle garde sa position si elle est encore visible
+  et tient dans le document. Utilisez **Coller en place** pour retrouver
   sa position d’origine même après avoir fait défiler la vue.
   Entre deux documents de même résolution mais de tailles différentes, **Coller en place** conserve
   la taille des pixels copiés et la position relative de leur centre dans l’image.
+- Sans sélection, **Copier** prend les calques sélectionnés entiers : **Coller** les recrée avec leur nom, leur opacité, leur mode,
+  leur masque et leurs styles, un texte restant modifiable. L’arrière-plan devient un calque ordinaire. **Coller dedans** et
+  **Coller dehors** demandent des pixels, donc une copie faite avec une sélection. **Couper** demande toujours une sélection.
 - Dans un autre document, Imagine garde la marge transparente sur chaque axe où elle tient.
   Si les pixels peints dépassent eux-mêmes la largeur ou la hauteur disponible, le collage s’aligne
   sur le bord gauche ou supérieur.

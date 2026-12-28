@@ -2465,13 +2465,15 @@ bool Session::receiveLayers(const img::Document& from, const QString& name, std:
     // calque actif de ce document, sauf si ce calque est le plan lui-même ou si un plan est copié. Un glisser n'en
     // désigne pas
     int board = -1;
-    if (artboard && *artboard) {
+    if (landing && landing->board) {
+        for (int i = 0; i < doc_.layerCount() && board < 0; ++i)
+            if (doc_.layer(i).uid == landing->board && doc_.layer(i).artboard && doc_.parentOf(i) < 0) board = i;
+    } else if (artboard && *artboard) {
         for (int i = 0; i < doc_.layerCount() && board < 0; ++i)
             if (doc_.layer(i).uid == *artboard && doc_.layer(i).artboard && doc_.parentOf(i) < 0) board = i;
         if (board < 0 || !boards.empty()) return false; // un plan de travail reste au premier niveau : il n'entre pas dans un autre
     } else if (artboard && boards.empty() && doc_.hasActive() && !doc_.layer(doc_.active()).artboard) board = img::artboardOf(doc_, doc_.active());
     if (blocks.size() == 1 && !name.isEmpty()) copies.back().name = name.toStdString();
-    const size_t n = copies.size();
     // Au-dessus du calque actif s'il est dans ce plan, sinon en haut du contenu du plan
     const bool onBoard = board >= 0 && doc_.hasActive() && doc_.active() != board && img::artboardOf(doc_, doc_.active()) == board;
     img::Rect target = doc_.bounds();
@@ -2528,6 +2530,7 @@ bool Session::receiveLayers(const img::Document& from, const QString& name, std:
         }
     }
     const QSize before = docRect().size();
+    const QString step = landing && !landing->step.isEmpty() ? landing->step : copies.size() > 1 ? tr("Dupliquer les calques") : tr("Dupliquer le calque");
     std::optional<img::Document> undone;
     if (shifts) undone = doc_;
     // Les styles de texte que nomment les copies viennent avec elles ; ceux de ce document gardent leur définition
@@ -2545,6 +2548,11 @@ bool Session::receiveLayers(const img::Document& from, const QString& name, std:
     if (!doc_.insertLayers(std::move(copies), board >= 0 && !onBoard ? board : -1)) return false;
     if (numbered) ++layerCounter_;
     if (artboard) doc_.releaseAbove(doc_.active()); // la boîte, pas un glisser
+    if (landing && !landing->step.isEmpty() && doc_.hasSelection()) {
+        lastSelection_ = doc_.selection();
+        doc_.clearSelection();
+        emit selectionChanged();
+    }
     if (const img::TextStyles was = doc_.textStyles; img::addMissingTextStyles(doc_.textStyles, styles), !(doc_.textStyles == was)) emit textStylesChanged(was);
     // Ce qui tomberait hors du canevas est centré sur lui (PhotoCraft)
     if (shifts) {
@@ -2579,13 +2587,13 @@ bool Session::receiveLayers(const img::Document& from, const QString& name, std:
         }
         if (sx || sy) mapSamplers([&](QPoint p) { return p + QPoint(sx, sy); });
         editingMask_ = false;
-        geometryChanged(before, n > 1 ? tr("Dupliquer les calques") : tr("Dupliquer le calque"));
+        geometryChanged(before, step);
         return true;
     }
     editingMask_ = false;
     emit layersChanged();
     emit pixelsChanged(docRect());
-    commit(n > 1 ? tr("Dupliquer les calques") : tr("Dupliquer le calque"));
+    commit(step);
     return true;
 }
 
@@ -5058,6 +5066,125 @@ QImage Session::copyImage(bool merged, QPoint* topLeft) const
     return out;
 }
 
+static QPoint pastePosition(const Session::PastePlacement& p, const img::Layer& layer, QSize size, QRect canvas, QRect selection, bool masked, bool free, bool channel = false);
+static std::optional<QPoint> canvasCentre(const Session::PastePlacement& p, const img::Rect& ink, const img::Document& doc);
+static QPoint resizedPlace(const Session::PastePlacement& p, const img::Rect& ink, const img::Document& doc);
+static bool plainPixels(const img::Layer& l) { return l.hasPixels() && !l.text && !l.smart && !l.shape && !l.video; }
+
+bool Session::canCopyLayers() const { return !doc_.hasSelection() && doc_.activeLayer() && canPasteLayers(); }
+bool Session::canPasteLayers() const { return !grayTarget() && !colorsTargeted() && layerModeRefusal().isEmpty(); }
+
+bool Session::copiedAsLayer(const img::Document& copied)
+{
+    return copied.layerCount() == 1 && (plainPixels(copied.layer(0)) || copied.layer(0).text);
+}
+
+std::optional<std::pair<uint64_t, QPoint>> Session::copiedBoard() const
+{
+    int board = -1;
+    for (const int i : doc_.selectedBlocks()) {
+        const int at = doc_.layer(i).artboard ? -1 : img::artboardOf(doc_, i);
+        if (at < 0 || (board >= 0 && at != board)) return std::nullopt;
+        board = at;
+    }
+    if (board < 0) return std::nullopt;
+    const img::Rect& r = doc_.layer(board).artboard->rect;
+    return std::pair{doc_.layer(board).uid, QPoint(r.x, r.y)};
+}
+
+std::shared_ptr<const img::Document> Session::copyLayers(QImage* image, QPoint* topLeft, img::PixelClip* exact) const
+{
+    if (!canCopyLayers()) return {};
+    const std::vector<int> blocks = doc_.selectedBlocks();
+    std::vector<img::Layer> copies;
+    for (const int i : blocks) {
+        for (int k = doc_.subtreeStart(i); k <= i; ++k) {
+            copies.push_back(doc_.layer(k));
+            copies.back().depth -= doc_.depth(i);
+        }
+        img::Layer& l = copies.back();
+        if (l.background) { // un calque ordinaire, qui garde son nom s'il est seul
+            l.background = false;
+            l.locks = 0;
+            if (blocks.size() > 1) l.name = tr("Calque 0").toStdString();
+        }
+        if (l.clipped) { // écrêté, il ne le reste qu'avec sa base (PhotoCraft #9736)
+            int base = doc_.siblingBelow(i);
+            while (base >= 0 && doc_.layer(base).clipped) base = doc_.siblingBelow(base);
+            if (std::ranges::find(blocks, base) == blocks.end()) l.clipped = false;
+        }
+    }
+    auto out = std::make_shared<img::Document>(doc_.width(), doc_.height());
+    out->color = doc_.color;
+    out->resolution = doc_.resolution;
+    out->light = doc_.light;
+    out->textStyles = doc_.textStyles;
+    if (!out->insertLayers(std::move(copies))) return {};
+    // Un calque de pixels donne les siens ; les autres, ce qu'ils montrent
+    const img::Rect canvas = out->bounds();
+    QImage all(canvas.w, canvas.h, QImage::Format_RGBA8888_Premultiplied);
+    if (all.isNull()) return {};
+    const bool plain = out->layerCount() == 1 && plainPixels(out->layer(0));
+    if (plain) {
+        const img::Layer& l = out->layer(0);
+        l.pixels.readRect(canvas.translated(-l.x, -l.y), all.bits(), all.bytesPerLine());
+    } else {
+        img::Document shown = *out;
+        for (const int i : shown.selectedBlocks()) shown.layer(i).visible = true;
+        shown.composite(canvas, all.bits(), all.bytesPerLine());
+    }
+    int x0 = canvas.w, y0 = canvas.h, x1 = -1, y1 = -1;
+    for (int y = 0; y < canvas.h; ++y) {
+        const uchar* line = all.constScanLine(y);
+        for (int x = 0; x < canvas.w; ++x)
+            if (line[x * 4 + 3]) x0 = std::min(x0, x), x1 = std::max(x1, x), y0 = std::min(y0, y), y1 = std::max(y1, y);
+    }
+    if (x1 < 0) {
+        if (plain) return {};
+        x0 = y0 = 0, x1 = canvas.w - 1, y1 = canvas.h - 1; // un réglage ne montre rien seul : il vaut pour toute la zone de travail
+    }
+    *topLeft = {x0, y0};
+    *image = all.copy(x0, y0, x1 - x0 + 1, y1 - y0 + 1);
+    if (plain && !doc_.color.format.plainRgb8()) {
+        img::Layer layer = out->layer(0);
+        *exact = img::copyPixels(out->tagged(layer), toRect(QRect(*topLeft, image->size())), img::Mask::rect(canvas.w, canvas.h, canvas));
+    }
+    return out;
+}
+
+bool Session::pasteLayers(const img::Document& copied, const PastePlacement& placement, QSize size, QString* error)
+{
+    if (!canPasteLayers() || !copied.hasActive()) return false;
+    const std::vector<int> blocks = copied.selectedBlocks();
+    const bool one = blocks.size() == 1, plain = one && copied.layerCount() == 1 && plainPixels(copied.layer(0));
+    LayerLanding landing{.kind = LayerLanding::Kind::Offset, .step = copiedAsLayer(copied) ? tr("Dupliquer le calque") : tr("Coller")};
+    const int active = doc_.hasActive() ? doc_.active() : -1;
+    const int to = active < 0 ? -1 : doc_.layer(active).artboard ? active : img::artboardOf(doc_, active);
+    if (placement.sameDocument && placement.board && to >= 0 && doc_.layer(to).uid != placement.board->first) {
+        // Vers un autre plan de travail : à la même place dans lui (PhotoCraft #8788)
+        const img::Rect& r = doc_.layer(to).artboard->rect;
+        landing.at = QPointF(QPoint(r.x, r.y) - placement.board->second);
+        landing.board = doc_.layer(to).uid;
+    } else {
+        const QPoint origin = placement.origin.value_or(QPoint());
+        const img::Rect ink = plain ? img::contentBounds(copied.layer(0)) : img::copiedBounds(copied, blocks, false);
+        if (const auto by = canvasCentre(placement, ink, doc_)) landing.at = QPointF(*by);
+        else {
+            // Un calque de pixels se place comme des pixels copiés ; les autres, sans suivre la sélection
+            img::Layer pixels;
+            if (plain) {
+                pixels = copied.layer(0);
+                pixels.x -= origin.x();
+                pixels.y -= origin.y();
+            }
+            const QRect selection = plain && doc_.hasSelection() ? toQRect(doc_.selection().bounds()) : QRect();
+            landing.at = QPointF(pastePosition(placement, pixels, size, docRect(), selection, false, false) - origin);
+            if (one) landing.at += QPointF(resizedPlace(placement, ink, doc_));
+        }
+    }
+    return receiveLayers(copied, {}, std::nullopt, error, landing);
+}
+
 img::PixelClip Session::copyChannels(QImage* image, QPoint* topLeft) const
 {
     const img::Layer* layer = doc_.activeLayer();
@@ -5119,10 +5246,33 @@ bool Session::clearSelected(const QString& label, const img::ToolColor& backgrou
     return painted(changed, label, img::History::Change::Other);
 }
 
+// Copié dans ce document, sans sélection ni plan de travail, et la zone de travail entière à l'écran : au milieu d'elle, l'encre
+// seule comptée, un reste impair allant à gauche et en haut (PhotoCraft #29661). Rien : la place habituelle.
+static std::optional<QPoint> canvasCentre(const Session::PastePlacement& p, const img::Rect& ink, const img::Document& doc)
+{
+    const img::Rect canvas = doc.bounds();
+    if (p.inPlace || !p.sameDocument || !p.origin || doc.hasSelection() || ink.empty() || ink.w > canvas.w || ink.h > canvas.h) return std::nullopt;
+    if (!p.view.isEmpty() && !p.view.contains(QRectF(0, 0, canvas.w, canvas.h))) return std::nullopt;
+    if (std::ranges::any_of(doc.layers(), [](const img::Layer& l) { return bool(l.artboard); })) return std::nullopt;
+    const auto shift = [](int64_t at, int64_t span, int64_t extent) { return static_cast<int>((extent - 2 * at - span) >> 1); };
+    return QPoint(shift(ink.x, ink.w, canvas.w), shift(ink.y, ink.h, canvas.h));
+}
+
+// En place dans un document d'une autre taille : le milieu des pixels garde sa fraction de la largeur et de la hauteur,
+// tronqué vers zéro comme dans l'application de référence (PhotoCraft #29679)
+static QPoint resizedPlace(const Session::PastePlacement& p, const img::Rect& ink, const img::Document& doc)
+{
+    const QSize canvas(doc.width(), doc.height());
+    if (!p.inPlace || !p.origin || p.sameDocument || p.canvas.isEmpty() || p.canvas == canvas || ink.empty() ||
+        std::ranges::any_of(doc.layers(), [](const img::Layer& l) { return bool(l.artboard); })) return {};
+    const auto shift = [](int at, int span, int from, int to) { return static_cast<int>((at + span / 2.0) * to / from - span / 2.0) - at; };
+    return {shift(ink.x, ink.w, p.canvas.width(), canvas.width()), shift(ink.y, ink.h, p.canvas.height(), canvas.height())};
+}
+
 // Le rectangle de copie peut entourer les pixels peints d’une marge transparente.
 // Coller en place et les deux collages sous masque (masked) gardent ce rectangle tel quel.
 // free : centré sur la sélection, même hors de la zone de travail (vers une couche ou un masque, ou avec des plans de travail).
-static QPoint pastePosition(const Session::PastePlacement& p, const img::Layer& layer, QSize size, QRect canvas, QRect selection, bool masked, bool free, bool channel = false)
+static QPoint pastePosition(const Session::PastePlacement& p, const img::Layer& layer, QSize size, QRect canvas, QRect selection, bool masked, bool free, bool channel)
 {
     const QPoint origin = p.origin.value_or(QPoint());
     if (p.inPlace && p.origin) return origin;
@@ -5281,13 +5431,9 @@ void Session::pasteImage(const QImage& image, const PastePlacement& placement, i
     // Dedans et dehors, le calque reste dans la zone de travail, comme avec Coller (PhotoCraft #29682)
     const bool boards = std::ranges::any_of(doc_.layers(), [](const img::Layer& l) { return bool(l.artboard); });
     QPoint topLeft = pastePosition(placement, layer, rgba.size(), docRect(), selection, into != 0, into != 0 && boards);
-    // En place dans un document d'une autre taille : le milieu des pixels garde sa fraction de la largeur et de la hauteur,
-    // tronqué vers zéro comme dans l'application de référence (PhotoCraft #29679)
-    if (placement.inPlace && placement.origin && !placement.sameDocument && !boards && !placement.canvas.isEmpty() && placement.canvas != docRect().size())
-        if (const img::Rect ink = img::contentBounds(layer).translated(topLeft.x(), topLeft.y()); !ink.empty()) {
-            const auto shift = [](int at, int span, int from, int to) { return static_cast<int>((at + span / 2.0) * to / from - span / 2.0) - at; };
-            topLeft += QPoint(shift(ink.x, ink.w, placement.canvas.width(), doc_.width()), shift(ink.y, ink.h, placement.canvas.height(), doc_.height()));
-        }
+    topLeft += resizedPlace(placement, img::contentBounds(layer).translated(topLeft.x(), topLeft.y()), doc_);
+    if (const QPoint origin = placement.origin.value_or(QPoint()); into == 0)
+        if (const auto by = canvasCentre(placement, img::contentBounds(layer).translated(origin.x(), origin.y()), doc_)) topLeft = origin + *by;
     layer.x = topLeft.x();
     layer.y = topLeft.y();
     if (into != 0 && doc_.hasSelection()) {

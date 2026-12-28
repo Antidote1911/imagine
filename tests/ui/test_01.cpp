@@ -765,8 +765,9 @@ private slots:
         const auto run = [&](const char* id) { w.command(QLatin1String(id))->trigger(); };
         const QColor red(255, 0, 0), white(255, 255, 255), blue(0, 0, 255);
 
-        // Sans sélection : couper, copier et effacer sont grisés, comme dans Photoshop
-        for (const char* id : {"edit.cut", "edit.copy", "edit.copyMerged", "edit.clear"}) QVERIFY(!w.command(QLatin1String(id))->isEnabled());
+        // Sans sélection : couper et effacer sont grisés, comme dans Photoshop ; Copier prend le calque entier
+        QVERIFY(w.command(QStringLiteral("edit.copy"))->isEnabled());
+        for (const char* id : {"edit.cut", "edit.copyMerged", "edit.clear"}) QVERIFY(!w.command(QLatin1String(id))->isEnabled());
         QVERIFY(w.command(QStringLiteral("edit.fill"))->isEnabled());
 
         // Remplir la sélection avec la couleur de premier plan (Alt + Retour arrière)
@@ -803,9 +804,9 @@ private slots:
         for (int i = 0; i < 4; ++i) s->undo();
         QVERIFY(!s->doc().hasSelection());
 
-        // Sans sélection, une copie encore visible dans le document source garde sa position.
+        // Sans sélection, une copie va au milieu de la zone de travail, entière à l'écran (PhotoCraft #29661).
         run("edit.paste");
-        QCOMPARE(s->doc().layer(3).x, 100);
+        QCOMPARE(s->doc().layer(3).x, 150);
         QCOMPARE(s->doc().layer(3).y, 100);
         QCOMPARE(QString::fromStdString(s->history().label(s->history().index())), QStringLiteral("Coller"));
         run("edit.pasteSpecial.pasteInPlace");

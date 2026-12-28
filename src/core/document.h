@@ -287,6 +287,7 @@ public:
     // piles qui la contiennent, non écrêtés ou écrêtés avec lui, et ceux des groupes en passe-transmission
     std::vector<int> actingAbove(int i) const;
     int subtreeStart(int i) const;     // index le plus bas du bloc du calque i
+    int siblingBelow(int i) const; // le voisin du dessous dans le même groupe, -1 sans
     std::vector<int> childrenOf(int group) const; // enfants directs, du bas vers le haut ; -1 : niveau supérieur
     bool shown(int i) const;           // le calque et tous ses groupes sont visibles
     // Pour le rendu d'une copie du document, sans toucher à la pile d'origine.
@@ -426,7 +427,6 @@ private:
         std::vector<uint64_t> members;
     };
     int siblingAbove(int i) const; // -1 : le plus haut de son groupe
-    int siblingBelow(int i) const;
     ClipGroup clipGroupOf(int i) const;
     void settleClipped(int i, const ClipGroup& before); // i : le calque posé, -1 après une suppression
     int moveBlock(int i, int at, int newDepth);         // moveSubtree sans les règles d'écrêtage

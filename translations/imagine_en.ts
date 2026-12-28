@@ -16281,6 +16281,10 @@ Do you want to continue?</translation>
         <translation>Purge</translation>
     </message>
     <message>
+        <source>Le presse-papiers contient un calque entier : copiez avec une sélection.</source>
+        <translation>The clipboard holds a whole layer: copy with a selection instead.</translation>
+    </message>
+    <message>
         <source>Transformation impossible : le calque est verrouillé.</source>
         <translation>Could not transform: the layer is locked.</translation>
     </message>

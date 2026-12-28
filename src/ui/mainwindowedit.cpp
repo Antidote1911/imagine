@@ -303,6 +303,8 @@ struct ExactClip {
     int id = 0;
     QSize canvas;          // celui du document copié ; vide pour une couche, un masque ou des plans de travail
     double resolution = 0; // en ppp
+    std::shared_ptr<const img::Document> layers{}; // copiés entiers, sans sélection ; vide pour des pixels
+    std::optional<std::pair<uint64_t, QPoint>> board{};
 };
 static ExactClip& exactClip()
 {
@@ -345,6 +347,16 @@ static QImage clipboardImage(const QMimeData* data)
     return native.isNull() ? drawn(clipboardSvgText(data)) : native; // un SVG natif illisible laisse la place au texte
 }
 static QByteArray clipTag() { return QByteArray::number(QCoreApplication::applicationPid()) + '-' + QByteArray::number(exactClip().id); }
+// Le presse-papiers est la dernière copie d'Imagine, pas celle d'un autre logiciel
+static bool ownClip(const QMimeData* data)
+{
+    const QList<QByteArray> origin = data ? data->data(QLatin1String(kOriginMime)).split(' ') : QList<QByteArray>();
+    return origin.size() == 3 && origin[2] == clipTag();
+}
+bool mainwindow::clipboardIsLayer()
+{
+    return exactClip().layers && Session::copiedAsLayer(*exactClip().layers) && ownClip(QApplication::clipboard()->mimeData());
+}
 
 // Copier et Couper sur une sélection où le calque de pixels n'a que du vide : une alerte, et le presse-papiers reste. Une action
 // le dit dans la barre d'état (PhotoCraft #29664)
@@ -381,7 +393,12 @@ bool MainWindow::copy(bool merged)
     QPoint origin;
     QImage image;
     img::PixelClip exact;
-    if (!merged && s->colorsTargeted()) {
+    std::shared_ptr<const img::Document> whole;
+    const auto board = s->copiedBoard();
+    if (!merged && s->canCopyLayers()) {
+        whole = s->copyLayers(&image, &origin, &exact);
+        if (!whole) statusBar()->showMessage(tr("Impossible de copier : la zone sélectionnée est vide."), 5000);
+    } else if (!merged && s->colorsTargeted()) {
         exact = s->copyChannels(&image, &origin);
         if (image.isNull()) statusBar()->showMessage(tr("Impossible de copier : la zone sélectionnée est vide."), 5000);
     } else {
@@ -395,7 +412,7 @@ bool MainWindow::copy(bool merged)
     // Le troisième nombre dit quelles valeurs exactes vont avec l'image, si le presse-papiers n'a pas changé depuis
     const bool boards = std::ranges::any_of(s->doc().layers(), [](const img::Layer& l) { return bool(l.artboard); });
     const bool layers = merged || !(s->grayTarget() || s->colorsTargeted());
-    exactClip() = {std::move(exact), s, exactClip().id + 1, layers && !boards ? s->docRect().size() : QSize(), s->doc().resolution};
+    exactClip() = {std::move(exact), s, exactClip().id + 1, layers && !boards ? s->docRect().size() : QSize(), s->doc().resolution, whole, whole ? board : std::nullopt};
     data->setData(QLatin1String(kOriginMime), QByteArray::number(origin.x()) + ' ' + QByteArray::number(origin.y()) + ' ' + clipTag());
     QApplication::clipboard()->setMimeData(data);
     return true;
@@ -461,7 +478,12 @@ void MainWindow::paste(bool inPlace, int into)
     const QImage image = clipboardImage(data);
     if (image.isNull()) return;
     const QList<QByteArray> origin = data ? data->data(QLatin1String(kOriginMime)).split(' ') : QList<QByteArray>();
-    const bool own = origin.size() == 3 && origin[2] == clipTag();
+    const bool own = ownClip(data);
+    const bool layers = own && exactClip().layers && s->canPasteLayers();
+    if (into != 0 && layers && clipboardIsLayer()) {
+        statusBar()->showMessage(tr("Le presse-papiers contient un calque entier : copiez avec une sélection."), 5000);
+        return;
+    }
     if (into != 0 && !s->canPasteInto()) return;
     if ((s->colorsTargeted() || (s->editingMask() && !s->editingDynamicMask())) && !canPaint(s)) return; // le collage écrit dans le calque actif
     Session::PastePlacement placement;
@@ -470,6 +492,12 @@ void MainWindow::paste(bool inPlace, int into)
     placement.sameDocument = own && exactClip().source == s;
     placement.inPlace = inPlace;
     if (own && std::abs(exactClip().resolution - s->doc().resolution) < 0.05) placement.canvas = exactClip().canvas; // 72,009 ppp d'un PNG : 72
+    if (layers && into == 0) {
+        placement.board = exactClip().board;
+        QString error;
+        if (!s->pasteLayers(*exactClip().layers, placement, image.size(), &error) && !error.isEmpty()) statusBar()->showMessage(error, 5000);
+        return;
+    }
     s->pasteImage(image, placement, into, own ? &exactClip().pixels : nullptr);
 }
 
@@ -1543,6 +1571,7 @@ void MainWindow::purge(int what)
         if (const QMimeData* m = QApplication::clipboard()->mimeData(); m && m->hasImage()) QApplication::clipboard()->clear();
         exactClip().pixels = {};
         exactClip().source.clear();
+        exactClip().layers.reset();
     }
     if (what == 2 || what == 3)
         for (int i = 0; i < tabs_->count(); ++i)

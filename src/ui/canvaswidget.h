@@ -388,6 +388,9 @@ public:
     // double-clic dans la boîte calculent le déplacement transformé, Échap ou ⊘ abandonnent tout le déplacement. Le
     // document ne change qu'à la validation ; un aperçu se calcule quand la boîte reste immobile.
     bool contentMoveBoxUp() const { return camBox_.has_value(); }
+    // Annuler (-1) et Rétablir (1) portent sur la boîte tant qu'elle est là, jamais sur le document (PhotoCraft #33337)
+    bool canStepContentMove(int by) const { return camBox_ && !(by < 0 ? camBox_->undo : camBox_->redo).empty(); }
+    void stepContentMove(int by);
     bool beginContentMoveBox(QPoint offset); // false : rien à encadrer
     void commitContentMoveBox();
     void cancelContentMoveBox();
@@ -1845,6 +1848,7 @@ private:
     struct CamBox {
         QPoint offset;
         TransformState t;
+        std::vector<TransformState> undo{}, redo{}; // les pas de la boîte, qu'Annuler et Rétablir reprennent
     };
     std::optional<CamBox> camBox_;
     int camBoxes_ = 0;
@@ -1857,6 +1861,7 @@ private:
     bool camPending_ = false, camShown_ = false;
     int contentMovePartAt(QPointF pos) const;
     void contentMovePress(QPointF pos, Qt::KeyboardModifiers mods);
+    void keepContentMoveStep();
     void contentMoveDrag(QPointF mouse, Qt::KeyboardModifiers mods);
     void startContentMovePreview();
     void contentMovePreviewDone(uint64_t serial, std::shared_ptr<img::Plane> result, img::Rect changed);

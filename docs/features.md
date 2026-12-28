@@ -1148,7 +1148,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Content-Aware Move. The selected pixels follow the pointer. Esc cancels the drag in both Content-Aware Move
   and Patch. On drop, Move fills the original area from its surroundings. Extend keeps the original in place.
   With Transform On Drop, use the box to resize or rotate the content. Adjusting the box cancels the previous
-  preview calculation. Enter or ✓ applies the move, Esc cancels it. In narrow windows, use the arrows to scroll.
+  preview calculation. Undo and Redo step through the changes of the box. Enter or ✓ applies the move, Esc cancels it. In narrow windows, use the arrows to scroll.
   Cancel and Commit stay visible on the right.
   For large selections, a softer preview appears first while Imagine computes the full-resolution result.
 - Remove: pending strokes, add and subtract, adjustable overlay, result on a new layer
@@ -1157,11 +1157,15 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 
 - Cut, copy, paste (system clipboard), paste in place, paste into and outside a selection, clear; fill, paint bucket, gradient
 - In the source document, **Paste** centers the painted pixels on the active selection, even if the
-  copied rectangle has transparent margins. Without a selection, the copy keeps its position if it
-  is still in view and fits on the canvas. Use **Paste in Place** to restore its original position
+  copied rectangle has transparent margins. Without a selection, the copy goes to the middle of the canvas
+  if the whole canvas is in view; otherwise it keeps its position if it is still in view and fits on the
+  canvas. Use **Paste in Place** to restore its original position
   even after scrolling away.
   Between differently sized documents at the same resolution, **Paste in Place** keeps the copied
   pixels at their original size and their center at the same relative position in the image.
+- Without a selection, **Copy** takes the selected layers whole: **Paste** recreates them with their name, opacity, mode, mask
+  and styles, and type stays editable. The Background becomes an ordinary layer. **Paste Into** and **Paste Outside** need
+  pixels, so copy with a selection for those. **Cut** still requires a selection.
 - In another document, Imagine keeps the transparent margins on each axis where they fit. If the
   painted pixels themselves exceed the available width or height, the paste aligns with the left
   or top edge.

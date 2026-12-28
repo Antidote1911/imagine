@@ -182,6 +182,14 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 - [x] Ponctuation marginale romaine, série 336 (#31472, avec ses quatre relectures) : `ParaStyle::hangingPunctuation`, fichiers
       `.imagine` et PSD (« Hanging »), lignes et colonnes d'un cadre, césure, justification, menu du panneau Paragraphe (PhotoCraft
       n'a que la commande). Essais `hangingPunctuation` et `testPsdFixtures`.
+- [x] Boîte de Transformer en cas de dépôt, série 337 : Annuler et Rétablir en reprennent les pas au lieu de l'abandonner, et ne
+      touchent jamais au document (#33337). Essai `contentMoveTransform`.
+- [x] Copier sans sélection, série 338 : les calques sélectionnés se copient entiers et Coller les recrée, avec leur nom, leur opacité,
+      leur masque et leurs styles (#29629, #2478, #2670), « Dupliquer le calque » pour un calque de pixels ou de texte (#29650). Coller
+      dedans et dehors les refusent (#29692). Collé dans son document sans sélection, un calque ou des pixels vont au milieu de la zone
+      de travail quand elle est entière à l'écran (#29661) ; d'un plan de travail à un autre, à la même place (#8788). Essai
+      `copyWholeLayers`.
+- [ ] Copier sans sélection avec un masque ou une couche ciblés : PhotoCraft copie le masque entier (#2928), ici la commande est grisée.
 - [ ] Ponctuation marginale : un `.imagine` d'avant la série 336, tiré d'un PSD qui l'utilisait, ne la retrouve pas. PhotoCraft sait
       que le réglage manque ; ici rien ne le distingue d'un réglage ôté par l'utilisateur.
 - [ ] Espacements : plusieurs espaces de suite ne reçoivent l'espacement des mots qu'une fois (Qt) ; un texte venu d'un PSD et

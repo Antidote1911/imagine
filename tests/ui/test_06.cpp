@@ -1048,6 +1048,19 @@ private slots:
         QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(145, 85));
         place = canvas->contentMovePlacement();
         QVERIFY(place && place->first == QPoint(100, 0) && std::abs(place->second.rotate - 90) < 1e-3 && place->second.scaleX == 100);
+        // Annuler reprend les pas de la boîte ; sans pas, il ne fait rien, pas même au document (PhotoCraft #33337)
+        {
+            auto *undo = w.command(QStringLiteral("edit.undo")), *redo = w.command(QStringLiteral("edit.redo"));
+            QVERIFY(undo->isEnabled() && !redo->isEnabled() && !w.command(QStringLiteral("edit.toggleLastState"))->isEnabled());
+            for (int i = 0; i < 2; ++i) {
+                undo->trigger();
+                QVERIFY(canvas->contentMoveBoxUp() && canvas->contentMovePlacement()->second.plain());
+                QVERIFY(d.hasSelection() && s->history().index() == steps && !undo->isEnabled());
+            }
+            QVERIFY(redo->isEnabled());
+            redo->trigger();
+            QVERIFY(std::abs(canvas->contentMovePlacement()->second.rotate - 90) < 1e-3 && undo->isEnabled() && !redo->isEnabled());
+        }
         QTRY_VERIFY_WITH_TIMEOUT(canvas->contentMovePreviewShown(), 20000);
         QVERIFY(red(145, 52) && red(145, 58) && !red(139, 55) && !red(151, 55)); // le bord de la pièce, fondu, compté à part
         // Une lettre d'outil, seule ou avec Maj, laisse l'outil et la boîte (PhotoCraft #33347)
@@ -1075,12 +1088,7 @@ private slots:
         QCOMPARE(s->history().index(), steps + 1);
         QVERIFY(red(137, 55) && red(153, 55) && !red(45, 55)); // la barre de 14 px en fait 21
         s->undo();
-        // Annuler pendant la boîte ne fait que l'abandonner ; un autre outil aussi
-        drop();
-        QVERIFY(canvas->contentMoveBoxUp());
-        w.command(QStringLiteral("edit.undo"))->trigger();
-        QVERIFY(!canvas->contentMoveBoxUp() && red(45, 55));
-        QCOMPARE(s->history().index(), steps);
+        // Un autre outil l'abandonne
         drop();
         w.setTool(Tool::Patch);
         QVERIFY(!canvas->contentMoveBoxUp() && red(45, 55));

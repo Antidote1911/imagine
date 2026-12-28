@@ -371,6 +371,8 @@ public:
     struct LayerLanding {
         enum class Kind { Offset, At, Keep, Center } kind = Kind::Keep;
         QPointF at{};
+        QString step{};     // collés : le nom de l'état, et la sélection s'en va
+        uint64_t board = 0; // collés dans ce plan de travail
     };
     // Copie dans ce document les calques sélectionnés d'un autre. artboard, pour la boîte Dupliquer le calque :
     // l'identifiant du plan de travail qui les reçoit, 0 pour Zone de travail ; un glisser n'en donne pas
@@ -938,7 +940,17 @@ public:
         bool sameDocument = false;
         bool inPlace = false;
         QSize canvas = {}; // taille du document copié, à la même résolution ; vide : inconnue
+        std::optional<std::pair<uint64_t, QPoint>> board{}; // le plan de travail des calques copiés, et son origine
     };
+    // Copier sans sélection prend les calques sélectionnés entiers (PhotoCraft #29629) : un document qui ne contient qu'eux, et
+    // leur image pour les autres logiciels ; rien quand elle est vide
+    bool canCopyLayers() const;
+    std::shared_ptr<const img::Document> copyLayers(QImage* image, QPoint* topLeft, img::PixelClip* exact) const;
+    std::optional<std::pair<uint64_t, QPoint>> copiedBoard() const;
+    bool canPasteLayers() const; // vers une couche, un masque ou un mode sans calques, ce sont les pixels qui se collent
+    // Un seul calque de pixels ou de texte copié entier : Coller dedans et dehors le refusent (PhotoCraft #29692)
+    static bool copiedAsLayer(const img::Document& copied);
+    bool pasteLayers(const img::Document& copied, const PastePlacement& placement, QSize size, QString* error);
     // Colle l'image sur un nouveau calque, puis retire la sélection. Dans le masque ou la couche alpha ciblés, s'il y en a un.
     // into : Coller dedans (1) ou dehors (−1) : le nouveau calque reçoit un masque de fusion, non lié, qui fait
     // apparaître (ou masque) la sélection ; 0 : Coller

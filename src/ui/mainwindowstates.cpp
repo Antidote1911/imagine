@@ -244,6 +244,11 @@ void MainWindow::updateActions()
         commands_[QStringLiteral("edit.undo")]->setEnabled(!tools_.transform.perspective->undo.empty());
         commands_[QStringLiteral("edit.redo")]->setEnabled(!tools_.transform.perspective->redo.empty());
     }
+    const bool dropped = canvas && canvas->contentMoveBoxUp(); // ... ou sur la boîte de Transformer en cas de dépôt
+    if (dropped) {
+        commands_[QStringLiteral("edit.undo")]->setEnabled(canvas->canStepContentMove(-1));
+        commands_[QStringLiteral("edit.redo")]->setEnabled(canvas->canStepContentMove(1));
+    }
     auto* toggle = commands_[QStringLiteral("edit.toggleLastState")];
     if (legacyUndo_) {
         using Toggle = img::History::LegacyToggle;
@@ -264,6 +269,7 @@ void MainWindow::updateActions()
         }
         toggle->setText(label.replace(u'&', QStringLiteral("&&")));
     } else toggle->setEnabled(s && !s->undoOrRedoLast() && (s->history().canUndo() || s->history().canRedo()));
+    if (dropped) toggle->setEnabled(legacyUndo_ && canvas->canStepContentMove(-1));
     commands_[QStringLiteral("file.revert")]->setEnabled(s && !s->path().isEmpty() && s->isModified());
     updateSaveAll();
     commands_[QStringLiteral("file.closeOthers")]->setEnabled(tabs_->count() > 1);
@@ -285,8 +291,9 @@ void MainWindow::updateActions()
     commands_[QStringLiteral("window.arrange.floatInWindow")]->setEnabled(tabs_->count() > area_->floatingCount());
     const bool selected = s && s->doc().hasSelection();
     commands_[QStringLiteral("image.analysis.recordMeasurements")]->setEnabled(canRecordMeasurements());
-    // Comme dans Photoshop : couper, copier et effacer demandent une sélection
+    // Comme dans Photoshop : couper et effacer demandent une sélection ; sans elle, copier prend les calques entiers
     for (const char* id : {"edit.cut", "edit.copy", "edit.copyMerged", "edit.clear"}) commands_[QLatin1String(id)]->setEnabled(selected);
+    if (s && s->canCopyLayers()) commands_[QStringLiteral("edit.copy")]->setEnabled(true);
     if (!chosenComponents(currentCanvas(), tools_.tool).empty())
         for (const char* id : {"edit.cut", "edit.copy"}) commands_[QLatin1String(id)]->setEnabled(true);
     // La boîte de transformation ouverte grise Couper, Copier et Copier avec fusion (PhotoCraft #12876, #27059)
@@ -306,9 +313,10 @@ void MainWindow::updateActions()
     // Coller sans mise en forme : pendant la saisie d'un texte, avec du texte dans le presse-papiers (PhotoCraft)
     commands_[QStringLiteral("edit.pasteSpecial.pasteWithoutFormatting")]->setEnabled(typed);
     commands_[QStringLiteral("type.pasteTextAttributes")]->setEnabled(typing && !currentCanvas()->isTypingMask() && currentCanvas()->canPasteTextAttributes()); // PhotoCraft #29697
-    // Coller dedans et dehors demandent une sélection
-    commands_[QStringLiteral("edit.pasteSpecial.pasteInto")]->setEnabled(!typing && clip && s && s->canPasteInto());
-    commands_[QStringLiteral("edit.pasteSpecial.pasteOutside")]->setEnabled(!typing && clip && s && s->canPasteInto());
+    // Coller dedans et dehors demandent une sélection, et des pixels plutôt qu'un calque entier (PhotoCraft #29692)
+    const bool wholeLayer = s && s->canPasteLayers() && clipboardIsLayer();
+    commands_[QStringLiteral("edit.pasteSpecial.pasteInto")]->setEnabled(!typing && clip && s && s->canPasteInto() && !wholeLayer);
+    commands_[QStringLiteral("edit.pasteSpecial.pasteOutside")]->setEnabled(!typing && clip && s && s->canPasteInto() && !wholeLayer);
     commands_[QStringLiteral("image.crop")]->setEnabled(selected);
     commands_[QStringLiteral("image.trim")]->setEnabled(s && s->doc().color.format.mode != img::ColorMode::Bitmap); // PhotoCraft #26693
     // Alignement : un calque avec un contenu ; répartition : trois calques
