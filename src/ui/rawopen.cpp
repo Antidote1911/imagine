@@ -1,19 +1,29 @@
 #include "rawopen.h"
 #include "camerarawdialog.h"
+#include "core/camerasettings.h"
 #include "core/colormode.h"
+#include "core/exif.h"
 #include "core/geometry.h"
+#include "core/gps.h"
 #include "core/smartobject.h"
+#include "session.h"
 
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QDir>
 #include <QFile>
+#include <QFileDialog>
 #include <QFileInfo>
 #include <QFormLayout>
+#include <QHeaderView>
+#include <QLabel>
+#include <QMessageBox>
 #include <QPushButton>
 #include <QSettings>
 #include <QSpinBox>
+#include <QTableWidget>
+#include <QTimer>
 #include <QCoreApplication>
 
 namespace rawio
@@ -22,7 +32,71 @@ namespace
 {
 
 constexpr const char* spaces[] = {"prophoto-compat", "srgb", "adobe-rgb-compat", "display-p3", "rec2020", "lab-d50"};
+
+QString cameraName(const QString& make, const QString& model)
+{
+    return make.isEmpty() || model.startsWith(make, Qt::CaseInsensitive) ? model : make + QLatin1Char(' ') + model;
 }
+}
+
+QString OpenCamera::name() const { return cameraName(make, model); }
+
+const QString& Defaults::openingFor(const QString& make, const QString& model) const
+{
+    if (byCamera && !model.isEmpty())
+        for (const CameraDefault& c : cameras)
+            if (c.is(make, model)) return c.opening;
+    return opening;
+}
+
+QString Defaults::importPreset(const QString& path)
+{
+    const QString name = QFileInfo(path).completeBaseName().trimmed();
+    if (name.isEmpty()) return QCoreApplication::translate("RawOpen", "Un paramètre prédéfini RAW doit avoir un nom.");
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly)) return file.errorString();
+    QStringList ignored;
+    QString reason;
+    img::RawCrop crop;
+    int applied = 0;
+    const auto settings = loadCameraRawXmp(file.read(4 * 1024 * 1024 + 1), {}, &ignored, &reason, &crop, &applied);
+    if (!settings) return reason;
+    if (!applied || !ignored.isEmpty() || crop != img::RawCrop{}) return QCoreApplication::translate("RawOpen", "Choisissez un fichier de réglages Camera Raw dont tous les réglages sont pris en charge, sans recadrage.");
+    const auto same = std::ranges::find(presets, name, &DevelopPreset::name);
+    if (same != presets.end()) same->settings = *settings;
+    else presets.append({name, *settings});
+    return {};
+}
+
+void Defaults::removePreset(const QString& name)
+{
+    presets.removeIf([&](const DevelopPreset& p) { return p.name == name; });
+    if (opening == kPreset + name) opening = kFactory;
+    for (CameraDefault& c : cameras)
+        if (c.opening == kPreset + name) c.opening = kFactory;
+}
+
+QList<OpenCamera> openCameras(const QList<Session*>& sessions)
+{
+    QList<OpenCamera> out;
+    for (const Session* s : sessions) {
+        const img::Document& d = s->doc();
+        const bool raw = img::rawSuffix(QFileInfo(s->path()).suffix().toLower().toStdString()) || std::ranges::any_of(d.layers(), [](const img::Layer& l) { return l.smart && l.smart->raw; });
+        const QString make = QString::fromStdString(d.camera[0]), model = QString::fromStdString(d.camera[1]);
+        if (!raw || model.isEmpty()) continue;
+        auto at = std::ranges::find_if(out, [&](const OpenCamera& c) { return c.make == make && c.model == model; });
+        if (at == out.end()) at = out.insert(out.end(), {make, model, {}});
+        if (!d.exif) continue;
+        for (const img::ExifField& f : img::exifFields(*d.exif).photo)
+            if (f.tag == 0xA431 && f.type == 2)
+                if (const QString serial = QString::fromLatin1(QByteArray(reinterpret_cast<const char*>(f.value.data()), qsizetype(f.value.size())).constData()).trimmed().left(128);
+                    !serial.isEmpty() && !at->serials.contains(serial))
+                    at->serials << serial;
+    }
+    std::ranges::sort(out, {}, &OpenCamera::name);
+    return out;
+}
+
 Defaults Defaults::load()
 {
     Defaults d;
@@ -40,6 +114,13 @@ Defaults Defaults::load()
     d.autoTone = s.value("autoTone", false).toBool();
     d.readXmp = s.value("readXmp", true).toBool();
     d.smart = s.value("smart", false).toBool();
+    const auto known = [](const QString& v) { return v == kFactory || (v.size() > kPreset.size() && v.startsWith(kPreset)) ? v : kFactory; };
+    d.opening = known(s.value("opening").toString());
+    d.byCamera = s.value("byCamera", false).toBool();
+    const QStringList cameras = s.value("cameras").toStringList(), presets = s.value("presets").toStringList();
+    for (qsizetype i = 0; i + 2 < cameras.size(); i += 3) d.cameras.append({cameras[i], cameras[i + 1], known(cameras[i + 2])});
+    for (qsizetype i = 0; i + 1 < presets.size(); i += 2)
+        if (const auto settings = img::crDecode(presets[i + 1].toStdString()); settings && !presets[i].isEmpty()) d.presets.append({presets[i], *settings});
     return d;
 }
 void Defaults::save() const
@@ -57,15 +138,158 @@ void Defaults::save() const
     s.setValue("autoTone", autoTone);
     s.setValue("readXmp", readXmp);
     s.setValue("smart", smart);
+    s.setValue("opening", opening);
+    s.setValue("byCamera", byCamera);
+    QStringList models, saved;
+    for (const CameraDefault& c : cameras) models << c.make << c.model << c.opening;
+    for (const DevelopPreset& p : presets) saved << p.name << QString::fromStdString(img::crEncode(p.settings));
+    s.setValue("cameras", models);
+    s.setValue("presets", saved);
 }
 
-void preferences(QWidget* parent)
+// Réglages de départ, pour toutes les photos ou par modèle d'appareil
+static void openingRows(QDialog& dlg, QFormLayout* layout, Defaults& d, const QList<OpenCamera>& cameras)
+{
+    const auto choices = [&d](QComboBox* box, const QString& chosen, bool global) {
+        const QSignalBlocker quiet(box);
+        box->clear();
+        if (global) box->addItem(QCoreApplication::translate("RawOpen", "Utiliser le réglage global"), QString());
+        box->addItem(QCoreApplication::translate("RawOpen", "Réglages d'usine"), kFactory);
+        if (!d.presets.isEmpty()) box->insertSeparator(box->count());
+        for (const DevelopPreset& p : d.presets) box->addItem(p.name, kPreset + p.name);
+        if (box->findData(chosen) < 0 && !chosen.isEmpty()) box->addItem(QCoreApplication::translate("RawOpen", "%1 (introuvable)").arg(chosen.mid(kPreset.size())), chosen);
+        box->setCurrentIndex(std::max(0, box->findData(chosen)));
+    };
+    const auto button = [&dlg](const char* name, const QString& text, const QString& tip = {}) {
+        auto* b = new QPushButton(text, &dlg);
+        b->setObjectName(QLatin1String(name));
+        b->setAutoDefault(false);
+        b->setToolTip(tip);
+        return b;
+    };
+    const auto combo = [&dlg](const char* name) {
+        auto* box = new QComboBox(&dlg);
+        box->setObjectName(QLatin1String(name));
+        return box;
+    };
+    auto* opening = combo("rawOpening");
+    layout->addRow(QCoreApplication::translate("RawOpen", "Réglage d'ouverture global"), opening);
+    auto* row = new QHBoxLayout;
+    auto* import = button("rawImportPreset", QCoreApplication::translate("RawOpen", "Importer un paramètre prédéfini RAW…"), QCoreApplication::translate("RawOpen", "Ajoute un fichier XMP créé par Enregistrer les réglages dans Camera Raw."));
+    auto* remove = button("rawRemovePreset", QCoreApplication::translate("RawOpen", "Supprimer le paramètre sélectionné"), QCoreApplication::translate("RawOpen", "Supprime ce paramètre prédéfini ; les appareils qui l'utilisaient reviennent aux réglages d'usine."));
+    row->addWidget(import);
+    row->addWidget(remove);
+    layout->addRow(row);
+    auto* byCamera = new QCheckBox(QCoreApplication::translate("RawOpen", "Utiliser des réglages propres au modèle d'appareil photo"));
+    byCamera->setObjectName(QStringLiteral("rawByCamera"));
+    byCamera->setToolTip(QCoreApplication::translate("RawOpen", "Remplace le réglage global pour les modèles choisis."));
+    byCamera->setChecked(d.byCamera);
+    layout->addRow(byCamera);
+    auto* camera = combo("rawCamera");
+    layout->addRow(QCoreApplication::translate("RawOpen", "Modèles disponibles"), camera);
+    auto* serials = new QCheckBox(QCoreApplication::translate("RawOpen", "Afficher les numéros de série"));
+    serials->setObjectName(QStringLiteral("rawSerials"));
+    layout->addRow(serials);
+    auto* choice = combo("rawCameraDefault");
+    layout->addRow(QCoreApplication::translate("RawOpen", "Réglage de l'appareil sélectionné"), choice);
+    auto* set = button("rawSetCamera", QCoreApplication::translate("RawOpen", "Définir le réglage de l'appareil"));
+    layout->addRow(set);
+    auto* table = new QTableWidget(0, 2);
+    table->setObjectName(QStringLiteral("rawCameraTable"));
+    table->setHorizontalHeaderLabels({QCoreApplication::translate("RawOpen", "Modèle d'appareil photo"), QCoreApplication::translate("RawOpen", "Réglage d'ouverture")});
+    table->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+    table->verticalHeader()->hide();
+    table->setMaximumHeight(120);
+    layout->addRow(table);
+
+    const auto put = [&d, &cameras](int i, const QString& value) {
+        const auto same = [&](const CameraDefault& c) { return c.is(cameras[i].make, cameras[i].model); };
+        const auto at = std::ranges::find_if(d.cameras, same);
+        if (value.isEmpty()) d.cameras.removeIf(same);
+        else if (at != d.cameras.end()) at->opening = value;
+        else d.cameras.append({cameras[i].make, cameras[i].model, value});
+    };
+    const auto current = [&d, &cameras, camera] {
+        const int i = camera->currentIndex();
+        if (i >= 0 && i < cameras.size())
+            for (const CameraDefault& c : d.cameras)
+                if (c.is(cameras[i].make, cameras[i].model)) return c.opening;
+        return QString();
+    };
+    const auto names = [&cameras, camera, serials] {
+        const QSignalBlocker quiet(camera);
+        const int at = std::max(0, camera->currentIndex());
+        camera->clear();
+        for (const OpenCamera& c : cameras) camera->addItem(serials->isChecked() && !c.serials.isEmpty() ? QStringLiteral("%1 (%2)").arg(c.name(), c.serials.join(QStringLiteral(", "))) : c.name());
+        if (cameras.isEmpty()) camera->addItem(QCoreApplication::translate("RawOpen", "Aucune image RAW ouverte"));
+        camera->setCurrentIndex(std::min(at, camera->count() - 1));
+    };
+    // Relit tout : les paramètres prédéfinis et les appareils se citent les uns les autres
+    const auto refresh = std::make_shared<std::function<void()>>();
+    const std::weak_ptr<std::function<void()>> again = refresh;
+    *refresh = [=, &d, &cameras, &dlg] {
+        choices(opening, d.opening, false);
+        choices(choice, current(), true);
+        remove->setEnabled(d.opening.startsWith(kPreset));
+        const bool available = d.byCamera && !cameras.isEmpty();
+        for (QWidget* w : {static_cast<QWidget*>(camera), static_cast<QWidget*>(serials), static_cast<QWidget*>(choice), static_cast<QWidget*>(set), static_cast<QWidget*>(table)}) w->setEnabled(available);
+        table->setVisible(!d.cameras.isEmpty());
+        table->setRowCount(0);
+        table->setRowCount(int(d.cameras.size()));
+        for (int i = 0; i < d.cameras.size(); ++i) {
+            const QString name = cameraName(d.cameras[i].make, d.cameras[i].model);
+            auto* label = new QTableWidgetItem(name);
+            label->setFlags(Qt::ItemIsEnabled);
+            table->setItem(i, 0, label);
+            auto* box = new QComboBox;
+            box->setAccessibleName(QCoreApplication::translate("RawOpen", "Réglage d'ouverture de %1").arg(name));
+            choices(box, d.cameras[i].opening, true);
+            QObject::connect(box, &QComboBox::activated, &dlg, [&d, &dlg, box, again, i] {
+                const QString value = box->currentData().toString();
+                if (value.isEmpty()) d.cameras.removeAt(i);
+                else d.cameras[i].opening = value;
+                QTimer::singleShot(0, &dlg, [again] { if (const auto f = again.lock()) (*f)(); }); // la ligne qui répond s'en va
+            });
+            table->setCellWidget(i, 1, box);
+        }
+    };
+    QObject::connect(&dlg, &QObject::destroyed, [refresh] {}); // la boîte garde la fonction
+    names();
+    (*refresh)();
+    QObject::connect(opening, &QComboBox::activated, &dlg, [&d, opening, remove] {
+        d.opening = opening->currentData().toString();
+        remove->setEnabled(d.opening.startsWith(kPreset));
+    });
+    QObject::connect(import, &QPushButton::clicked, &dlg, [&d, &dlg, again] {
+        const QString path = QFileDialog::getOpenFileName(&dlg, QCoreApplication::translate("RawOpen", "Importer un paramètre prédéfini RAW"), {}, QCoreApplication::translate("RawOpen", "Réglages Camera Raw (*.xmp)"));
+        if (path.isEmpty()) return;
+        if (const QString why = d.importPreset(path); !why.isEmpty()) QMessageBox::warning(&dlg, dlg.windowTitle(), why);
+        else if (const auto f = again.lock()) (*f)();
+    });
+    QObject::connect(remove, &QPushButton::clicked, &dlg, [&d, again] {
+        d.removePreset(d.opening.mid(kPreset.size()));
+        if (const auto f = again.lock()) (*f)();
+    });
+    QObject::connect(byCamera, &QCheckBox::toggled, &dlg, [&d, again](bool on) {
+        d.byCamera = on;
+        if (const auto f = again.lock()) (*f)();
+    });
+    QObject::connect(serials, &QCheckBox::toggled, &dlg, names);
+    QObject::connect(camera, &QComboBox::activated, &dlg, [=] { choices(choice, current(), true); });
+    QObject::connect(set, &QPushButton::clicked, &dlg, [=] {
+        put(camera->currentIndex(), choice->currentData().toString());
+        if (const auto f = again.lock()) (*f)();
+    });
+}
+
+void preferences(QWidget* parent, const QList<OpenCamera>& cameras)
 {
     Defaults d = Defaults::load();
     QDialog dlg(parent);
     dlg.setObjectName("rawDefaults");
     dlg.setWindowTitle(QCoreApplication::translate("RawOpen", "Paramètres RAW par défaut"));
     auto* layout = new QFormLayout(&dlg);
+    openingRows(dlg, layout, d, cameras);
     auto combo = [&](const QString& name, const QString& label, const QStringList& items, int which) {
         auto* box = new QComboBox;
         box->setObjectName(name);
@@ -186,7 +410,18 @@ static bool develop(const QString& path, std::span<const uint8_t> bytes, img::Do
             }
         }
     }
-    if (!prior && defaults.autoTone) {
+    // Un paramètre prédéfini donne ses réglages tels quels, sans tonalités automatiques (PhotoCraft #17780)
+    bool preset = false;
+    if (!prior) {
+        const img::MetadataBlocks blocks = img::metadataBlocks(bytes);
+        const img::CameraRows camera = img::readCamera(blocks.exif, blocks.xmp);
+        if (const QString& opening = defaults.openingFor(QString::fromStdString(camera[0]), QString::fromStdString(camera[1])); opening.startsWith(kPreset)) {
+            const auto at = std::ranges::find(defaults.presets, opening.mid(kPreset.size()), &DevelopPreset::name);
+            if ((preset = at != defaults.presets.end())) settings = at->settings;
+            else warn(QCoreApplication::translate("RawOpen", "Le paramètre prédéfini RAW choisi est introuvable : il n'a pas été appliqué."));
+        }
+    }
+    if (!prior && !preset && defaults.autoTone) {
         const auto& layer = *result.activeLayer();
         const int stride = (std::max(result.width(), result.height()) + 511) / 512;
         std::vector<float> sample, line(size_t(result.width()) * 4);

@@ -2,6 +2,7 @@
 #pragma once
 #include "core/rawfile.h"
 #include <QByteArray>
+#include <QList>
 #include <QStringList>
 #include <optional>
 class QWidget;
@@ -9,15 +10,40 @@ class Session;
 
 namespace rawio
 {
+// Les réglages de départ d'une photo sans réglages à elle (PhotoCraft #17780) : ceux d'usine, ou un paramètre prédéfini
+// importé d'un .xmp de Camera Raw ; pour toutes, ou pour un modèle d'appareil
+struct DevelopPreset {
+    QString name;
+    img::CameraRaw settings;
+};
+struct CameraDefault {
+    QString make, model, opening;
+    bool is(const QString& a, const QString& b) const { return make == a && model == b; }
+};
+inline const QString kFactory = QStringLiteral("factory"), kPreset = QStringLiteral("preset:"); // « preset: » puis le nom
 struct Defaults {
     QString profile = QStringLiteral("prophoto-compat");
     img::RawDemosaic method = img::RawDemosaic::Ahd;
     int depth = 16, resolution = 300, sharpen = 0, amount = 1;
     bool cm = false, autoTone = false, interactive = true, readXmp = true, smart = false;
+    QString opening = kFactory;
+    bool byCamera = false;
+    QList<CameraDefault> cameras;
+    QList<DevelopPreset> presets;
+    const QString& openingFor(const QString& make, const QString& model) const;
+    // Lit un .xmp ; du même nom, il remplace l'ancien. Rend la raison d'un refus
+    QString importPreset(const QString& path);
+    void removePreset(const QString& name); // ce qui le désignait revient aux réglages d'usine
     static Defaults load();
     void save() const;
 };
-void preferences(QWidget* parent);
+struct OpenCamera { // l'appareil d'une photo RAW ouverte
+    QString make, model;
+    QStringList serials;
+    QString name() const;
+};
+QList<OpenCamera> openCameras(const QList<Session*>& sessions);
+void preferences(QWidget* parent, const QList<OpenCamera>& cameras = {});
 bool matches(const QString& path, const QByteArray& format, const QByteArray& data);
 // En série, seule la première photo demande les réglages. Ne jamais partager les données du capteur.
 struct Recipe {

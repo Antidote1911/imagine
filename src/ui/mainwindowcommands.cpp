@@ -1717,7 +1717,12 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
     h.insert(QStringLiteral("window.nextDocument"), {[this] { cycleDocuments(1); }});
     h.insert(QStringLiteral("window.previousDocument"), {[this] { cycleDocuments(-1); }});
     h.insert(QStringLiteral("window.home"), {[this] { setHomeVisible(tabs_->count() == 0 || pages_->currentWidget() != home_); }, false});
-    h.insert(QStringLiteral("edit.preferences.rawDefaults"), {[this] { rawio::preferences(this); }, false});
+    h.insert(QStringLiteral("edit.preferences.rawDefaults"), {[this] {
+                 QList<Session*> open;
+                 for (int i = 0; i < tabs_->count(); ++i)
+                     if (CanvasWidget* c = canvasAt(i)) open << c->session();
+                 rawio::preferences(this, rawio::openCameras(open));
+             }, false});
     const QStringList pages = preferencePageIds();
     for (int k = 0; k < pages.size(); ++k) h.insert(pages[k], {[this, k] { openPreferences(k); }, false});
     h.insert(QStringLiteral("edit.keyboardShortcuts"), {[this] { editShortcuts(); }, false});

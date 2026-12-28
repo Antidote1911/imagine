@@ -93,7 +93,8 @@ private:
 // Edition › Préférences › Paramètres RAW par défaut et Camera Raw .xmp (Charger et Enregistrer les paramètres) : les
 // réglages lus d'un fichier (par-dessus base, comme Charger les paramètres de Camera Raw) ; ignored : les réglages du
 // fichier qu'Imagine n'a pas (comme PhotoCraft). Vide en cas d'échec, avec la raison
-std::optional<img::CameraRaw> loadCameraRawXmp(const QByteArray& bytes, const img::CameraRaw& base, QStringList* ignored, QString* error, img::RawCrop* crop = nullptr);
+std::optional<img::CameraRaw> loadCameraRawXmp(const QByteArray& bytes, const img::CameraRaw& base, QStringList* ignored, QString* error, img::RawCrop* crop = nullptr,
+                                               int* applied = nullptr); // applied : nombre de réglages lus
 QByteArray saveCameraRawXmp(const img::CameraRaw& p, const img::RawCrop& crop = {});
 
 std::optional<LastFilter> runCameraRawFilter(QWidget* parent, Session* session);

@@ -727,7 +727,7 @@ bool neutralSetting(const QString& name, const QString& value)
 }
 } // namespace
 
-std::optional<img::CameraRaw> loadCameraRawXmp(const QByteArray& bytes, const img::CameraRaw& base, QStringList* ignored, QString* error, img::RawCrop* crop)
+std::optional<img::CameraRaw> loadCameraRawXmp(const QByteArray& bytes, const img::CameraRaw& base, QStringList* ignored, QString* error, img::RawCrop* crop, int* applied)
 {
     const auto fail = [&](const QString& why) -> std::optional<img::CameraRaw> {
         if (error) *error = why;
@@ -784,6 +784,7 @@ std::optional<img::CameraRaw> loadCameraRawXmp(const QByteArray& bytes, const im
     if (entries.empty()) return fail(QObject::tr("Aucun paramètre Camera Raw dans le fichier"));
     img::CameraRaw next = base;
     QStringList skipped;
+    int count = 0;
     for (const auto& [name, value] : entries) {
         const std::string key = name.toStdString();
         const auto curve = std::find_if(std::begin(kCurves), std::end(kCurves), [&](const auto& c) { return key == c.first; });
@@ -805,6 +806,7 @@ std::optional<img::CameraRaw> loadCameraRawXmp(const QByteArray& bytes, const im
             // La courbe linéaire de Camera Raw (ses deux extrémités) est la courbe vide
             if (pts == std::vector<std::array<float, 2>>{{0, 0}, {255, 255}}) pts.clear();
             next.*(curve->second) = pts;
+            ++count;
             continue;
         }
         const QString* text = std::get_if<QString>(&value);
@@ -816,10 +818,11 @@ std::optional<img::CameraRaw> loadCameraRawXmp(const QByteArray& bytes, const im
         if (std::any_of(std::begin(kCropKeys), std::end(kCropKeys), [&](const char* m) { return key == m; })) continue; // pas de recadrage dans le filtre
         const auto scalar = std::find_if(std::begin(kScalars), std::end(kScalars), [&](const XmpScalar& s) { return key == s.name; });
         if (scalar != std::end(kScalars)) {
-            if (const auto v = crNumber(*text)) *scalar->field(next) = std::clamp(*v, scalar->lo, scalar->hi);
+            if (const auto v = crNumber(*text)) *scalar->field(next) = std::clamp(*v, scalar->lo, scalar->hi), ++count;
             else skipped << name;
         } else if (name == QLatin1String("PostCropVignetteStyle")) {
             const QString t = text->trimmed();
+            count += t == QLatin1String("1") || t == QLatin1String("2") || t == QLatin1String("3");
             if (t == QLatin1String("1")) next.vignetteStyle = img::CrVignetteStyle::HighlightPriority;
             else if (t == QLatin1String("2")) next.vignetteStyle = img::CrVignetteStyle::ColorPriority;
             else if (t == QLatin1String("3")) next.vignetteStyle = img::CrVignetteStyle::PaintOverlay;
@@ -863,6 +866,7 @@ std::optional<img::CameraRaw> loadCameraRawXmp(const QByteArray& bytes, const im
         }
     }
     if (ignored) *ignored = skipped;
+    if (applied) *applied = count;
     return next;
 }
 
