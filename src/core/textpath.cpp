@@ -462,6 +462,49 @@ bool putTextInArea(TextContent& t, const Path& path)
     return true;
 }
 
+std::optional<Path> typePath(const TextContent& t)
+{
+    if (!t.shape) return std::nullopt;
+    Path p = t.shape->path;
+    if (!t.shape->area && p.subpaths.size() > 1) p.subpaths.resize(1);
+    mapPath(p, [&t](double x, double y) { return t.map(x, y); });
+    return p;
+}
+
+bool setTypePath(TextContent& t, Path edited, std::string& why)
+{
+    if (!t.shape) return false;
+    const auto& m = t.m;
+    const double det = m[0] * m[3] - m[1] * m[2];
+    if (!std::isfinite(det) || std::abs(det) < 1e-12) return false;
+    mapPath(edited, [&m, det](double x, double y) {
+        const double dx = x - m[4], dy = y - m[5];
+        return std::pair{(m[3] * dx - m[2] * dy) / det, (m[0] * dy - m[1] * dx) / det};
+    });
+    if (!t.shape->area) {
+        if (edited.subpaths.size() != 1 || edited.subpaths.front().knots.size() < 2 || !PathFrame::make(edited.subpaths.front())) {
+            why = translate("core", "Le texte a besoin d’un tracé d’au moins deux points.");
+            return false;
+        }
+        t.shape->path = std::move(edited);
+        return true;
+    }
+    const auto b = edited.controlBounds();
+    if (!b || !AreaShape::make(edited, t.vertical)) {
+        why = translate("core", "Le texte a besoin d’un tracé fermé qui entoure une surface.");
+        return false;
+    }
+    // Le cadre du texte reste celui de sa forme
+    const auto [x, y] = t.map((*b)[0], (*b)[1]);
+    translatePath(edited, -(*b)[0], -(*b)[1]);
+    t.shape->path = std::move(edited);
+    t.boxW = (*b)[2] - (*b)[0];
+    t.boxH = (*b)[3] - (*b)[1];
+    t.m[4] = x;
+    t.m[5] = y;
+    return true;
+}
+
 void releaseText(TextContent& t)
 {
     if (!t.shape) return;

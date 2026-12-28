@@ -95,6 +95,11 @@ private:
 // paragraphe, à son cadre). Faux, sans rien changer : tracé sans longueur ou forme sans surface
 bool putTextOnPath(TextContent& t, const Subpath& path, double start);
 bool putTextInArea(TextContent& t, const Path& path);
+// Le tracé que suit le texte, ou la forme qu'il remplit, dans l'image : ce que modifie la Sélection directe (PhotoCraft type_path)
+std::optional<Path> typePath(const TextContent& t);
+// Le remet modifié. Sur un tracé, le départ, la fin et le côté restent, et il lui faut un seul sous-tracé d'au moins deux points ;
+// une forme doit garder une surface. Faux sinon, avec la raison, sans rien changer (PhotoCraft #9114, #12313)
+bool setTypePath(TextContent& t, Path edited, std::string& why);
 // Libère le texte : de point, au départ du tracé ; de paragraphe, dans le cadre de la forme
 void releaseText(TextContent& t);
 

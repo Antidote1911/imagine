@@ -1441,7 +1441,8 @@ private:
     void perspectiveRelease();
     void paintPerspective(QPainter& p, const QTransform& view);
     std::optional<img::P2> warpClick_;              // dernier clic sur la grille (document)
-    QCursor transformCursor(int part) const;
+    QCursor transformCursor(int part, Qt::KeyboardModifiers mods) const;
+    bool nearTransform(QPointF pos) const;
     void pick(QPointF pos);
     std::optional<QColor> pickShown();
     void onPixelsChanged(const QRect& r);

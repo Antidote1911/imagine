@@ -1287,7 +1287,7 @@ void MainWindow::createToolPreset()
         return;
     }
     const Tool tool = tools_.tool;
-    ToolPreset preset{ToolPresetLibrary::instance().nextName(tool), tool, captureToolOptions(tools_, tool), std::nullopt};
+    ToolPreset preset{ToolPresetLibrary::instance().nextName(tools_, tool), tool, captureToolOptions(tools_, tool), std::nullopt};
     bool withColor = false;
     if (!toolPresetName_.isNull()) { // tests : sans boîte
         preset.name = toolPresetName_;

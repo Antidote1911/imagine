@@ -6,6 +6,7 @@
 #include "core/base64.h"
 #include "core/document.h"
 #include "core/livegradient.h"
+#include "core/textpath.h"
 #include "layercolors.h"
 #include "propertylinkdialog.h"
 #include "session.h"
@@ -141,6 +142,8 @@ void path(const img::Document& doc, const QString& label, int index, int chosen,
     if (!target) return;
     const img::Layer* l = doc.activeLayer();
     const bool saved = index >= 0 && index < static_cast<int>(doc.paths.size());
+    const auto type = !saved && index < -1 && l && !l->vmask && l->text ? img::typePath(*l->text) : std::nullopt;
+    if (type) return instead({img::atn::editPathOp(Op::LayerPath, {}, label.toStdString(), *type)});
     if (!saved && (index >= 0 || index == -1 || !l || !l->vmask)) return;
     if (!saved) return instead({img::atn::editPathOp(Op::LayerPath, {}, label.toStdString(), l->vmask->path)});
     const img::NamedPath& p = doc.paths[static_cast<size_t>(index)];

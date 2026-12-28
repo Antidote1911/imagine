@@ -5110,7 +5110,7 @@ bool Session::canCopyWholeTarget() const
     return grayTarget() || (colorsTargeted() && l && l->hasPixels());
 }
 img::Mask Session::copyArea() const { return doc_.hasSelection() ? doc_.selection() : img::Mask::all(doc_.width(), doc_.height()); }
-bool Session::canPasteLayers() const { return !grayTarget() && !colorsTargeted() && layerModeRefusal().isEmpty(); }
+bool Session::canPasteLayers() const { return (!grayTarget() || pastesAboveAdjustment()) && !colorsTargeted() && layerModeRefusal().isEmpty(); }
 
 bool Session::copiedAsLayer(const img::Document& copied)
 {
@@ -5451,9 +5451,9 @@ void Session::pasteImage(const QImage& image, const PastePlacement& placement, i
     const QImage rgba = image.convertToFormat(QImage::Format_RGBA8888_Premultiplied);
     const QString label = into > 0 ? tr("Coller dedans") : into < 0 ? tr("Coller dehors") : placement.inPlace ? tr("Coller en place") : tr("Coller");
     if (into != 0 && !doc_.hasSelection()) into = 0;
-    if (editingMask() && maskLocked()) return;
+    if (editingMask() && !pastesAboveAdjustment() && maskLocked()) return;
     // Toutes les encres ciblées tiennent lieu de composite : le collage fait un calque, comme dans PhotoCraft
-    const bool gray = grayTarget() && !allInks();
+    const bool gray = grayTarget() && !allInks() && !pastesAboveAdjustment();
     // Le calque collé entrerait avec un masque dans un groupe tout verrouillé, qui le refuse (PhotoCraft)
     if (into != 0 && !gray && !colorsTargeted() && doc_.hasActive() && (doc_.activeLayer()->groupLocks & img::LockAll)) {
         emit refused(tr("Impossible de coller : le groupe du calque est verrouillé."));
@@ -5708,6 +5708,23 @@ bool Session::hasLayerPath() const
     return l && l->vmask;
 }
 
+bool Session::hasTypePath() const
+{
+    const img::Layer* l = doc_.activeLayer();
+    return l && l->text && l->text->shape && !l->vmask && doc_.shown(doc_.active());
+}
+
+bool Session::replaceTypePath(img::Path path, const QString& label)
+{
+    if (!hasTypePath()) return false;
+    img::TextContent t = *doc_.activeLayer()->text;
+    std::string why;
+    if (!img::setTypePath(t, std::move(path), why)) return false;
+    setLayerText(doc_.active(), t);
+    commit(label);
+    return true;
+}
+
 QString Session::layerPathName() const
 {
     const img::Layer* l = doc_.activeLayer();
@@ -5778,6 +5795,7 @@ bool Session::turnsWorkPath() const
 
 int Session::toolPath() const
 {
+    if (editsTypePath()) return kLayerPath;
     const img::Layer* l = doc_.activeLayer();
     return doc_.activePath == -1 && !(l && l->shape) ? shownWorkPath() : doc_.activePath;
 }
@@ -5786,7 +5804,7 @@ int Session::editedPath() const
 {
     if (editsLayer_) return hasLayerPath() ? kLayerPath : doc_.activePath;
     const int work = editsWork_ == doc_.activePath ? shownWorkPath(true) : -1;
-    return work >= 0 ? work : doc_.activePath;
+    return work >= 0 ? work : editsTypePath() ? kLayerPath : doc_.activePath;
 }
 
 void Session::editPath(int index, bool draws)
@@ -5814,7 +5832,11 @@ img::Path* Session::pathAt(int index)
 {
     if (index == kLayerPath) {
         img::Layer* l = doc_.activeLayer();
-        return l && l->vmask ? &l->vmask->path : nullptr;
+        if (l && l->vmask) return &l->vmask->path;
+        if (!hasTypePath()) return nullptr;
+        if (const img::TextContent& t = *l->text; typePath_.uid != l->uid || !(typePath_.shape == *t.shape) || typePath_.m != t.m)
+            typePath_ = {l->uid, *t.shape, t.m, *img::typePath(t)};
+        return &typePath_.path;
     }
     return index >= 0 && index < static_cast<int>(doc_.paths.size()) ? &doc_.paths[static_cast<size_t>(index)].path : nullptr;
 }
@@ -5838,7 +5860,22 @@ int Session::drawingPath(bool shape)
 
 void Session::pathEdited(const QString& label, bool commitNow, bool recorded)
 {
-    if (editedPath() == kLayerPath) {
+    if (editedPath() == kLayerPath && hasTypePath()) {
+        const int i = doc_.active();
+        img::TextContent t = *doc_.layer(i).text;
+        std::string why;
+        if (typePath_.uid == doc_.layer(i).uid && img::setTypePath(t, typePath_.path, why)) {
+            typePath_.shape = *t.shape;
+            typePath_.m = t.m;
+            if (!(t == *doc_.layer(i).text)) setLayerText(i, t);
+        } else if (commitNow) { // le texte garde le tracé d'avant le geste
+            typePath_.uid = 0;
+            revert();
+            if (!why.empty()) emit refused(QString::fromStdString(why));
+            emit pathsChanged();
+            return;
+        }
+    } else if (editedPath() == kLayerPath) {
         // Le masque vectoriel change l'image ; une forme dynamique déplacée reste dynamique
         if (img::Layer* l = doc_.activeLayer(); l && l->vmask && commitNow) img::followLiveShape(*l->vmask);
         emit pixelsChanged(docRect());
@@ -6047,7 +6084,7 @@ void Session::deletePath(int index, const QString& label)
     if (index == kLayerPath) {
         // Le masque vectoriel du calque (un calque de forme garde sa forme : Photoshop ne la supprime pas ici)
         img::Layer* l = doc_.activeLayer();
-        if (l->shape) return;
+        if (l->shape || !l->vmask) return;
         l->vmask.reset();
         doc_.activePath = -1;
         emit pixelsChanged(docRect());
@@ -7577,7 +7614,7 @@ bool Session::beginPathTransform(int index, const std::vector<std::pair<int, int
     if (floating_) return false;
     const img::Path* target = pathAt(index);
     // Le tracé du calque actif, forme ou masque vectoriel, ne se transforme ici que par des points choisis (#16902)
-    if (!target || (index == kLayerPath && (knots.empty() || doc_.activeLayer()->positionLocked() || doc_.activeLayer()->pixelsLocked()))) return false;
+    if (!target || (index == kLayerPath && (hasTypePath() || knots.empty() || doc_.activeLayer()->positionLocked() || doc_.activeLayer()->pixelsLocked()))) return false;
     const img::Path& path = *target;
     const auto cb = path.controlBounds();
     if (!cb) return false;
@@ -9765,6 +9802,7 @@ void Session::setEditingVectorMask(bool on)
 
 void Session::setEditingMask(bool on)
 {
+    channelMask_ = 0;
     if (editingFilterMask_) setEditingFilterMask(false);
     const bool vector = editingVectorMask();
     vectorMaskTarget_ = 0;

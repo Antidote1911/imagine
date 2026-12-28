@@ -2341,6 +2341,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
                  if (auto* s = idleSession(); s && s->hasMask()) {
                      if (s->alphaTarget() >= 0) s->selectChannel(-1, false);
                      s->setEditingMask(true);
+                     s->maskChosenInChannels();
                  }
              }});
     for (int slot = 2; slot <= 11; ++slot)

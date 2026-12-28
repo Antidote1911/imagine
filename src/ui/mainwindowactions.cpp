@@ -618,6 +618,8 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op)
         auto edit = img::atn::pathEdit(op);
         if (!edit) return false;
         int index = Session::kLayerPath;
+        const QString label = edit->label.empty() ? tr("Modifier le tracé") : QString::fromStdString(edit->label);
+        if (edit->target == Op::LayerPath && s->hasTypePath()) return unlocked(active) && s->replaceTypePath(std::move(edit->path), label);
         if (edit->target == Op::LayerPath) {
             if (!s->hasLayerPath() || !unlocked(active)) return false;
         } else if (index = pathNamed(edit->target == Op::WorkPath ? std::string() : edit->name); index < 0) {
@@ -627,7 +629,7 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op)
         }
         s->setActivePath(index);
         *s->pathAt(index) = std::move(edit->path);
-        s->pathEdited(edit->label.empty() ? tr("Modifier le tracé") : QString::fromStdString(edit->label), true, false);
+        s->pathEdited(label, true, false);
         return true;
     }
     case Kind::EditFill: {

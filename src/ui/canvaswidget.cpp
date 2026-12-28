@@ -200,12 +200,15 @@ QPointF cropPreviewPoint(const img::CropFrame& frame, QPointF shift, QPointF poi
 }
 } // namespace
 
+static bool picksSegments(Tool t);
+
 CanvasWidget::CanvasWidget(Session* session, ToolState* tools, QWidget* parent)
     : QWidget(parent), session_(session), tools_(tools)
 {
     pyramid_.reset(session->doc().width(), session->doc().height());
     session->backgroundColor = [tools] { return toToolColor(tools->background); };
     session->imageInterpolation = [tools] { return tools->imageInterpolation; };
+    session->aimsTypePath = [tools] { return picksSegments(tools->tool); };
     connect(this, &CanvasWidget::transformChanged, this, &CanvasWidget::rememberWarpStep);
     // Verr. maj échange les curseurs précis et les autres (Préférences › Curseurs)
     connect(&CapsLock::instance(), &CapsLock::changed, this, [this] {
@@ -2989,7 +2992,7 @@ void CanvasWidget::updateCursorShape()
     } else if (isTransforming()) {
         // Dans la boîte, au repos et sans touche : la flèche noire (PhotoCraft #28312)
         if (const int part = hover_ ? transformPartAt(lastPos_, held) : int(TransformMove); drag_ == Drag::None)
-            setCursor(part == TransformMove && !tools_->transform.warp && held == Qt::NoModifier ? paintcursors::arrow(false, devicePixelRatioF()) : transformCursor(part));
+            setCursor(part == TransformMove && !tools_->transform.warp && held == Qt::NoModifier ? paintcursors::arrow(false, devicePixelRatioF()) : transformCursor(part, held));
     } else if (camBox_) {
         if (drag_ == Drag::None) setCursor(contentMoveCursor(lastPos_));
     } else if (const auto shape = drag_ == Drag::ShapeBox || (drag_ == Drag::None && hover_ && !(held & Qt::ControlModifier)) ? shapeBoxCursor(lastPos_) : std::nullopt) setCursor(*shape);
@@ -4067,9 +4070,7 @@ void CanvasWidget::transformPress(QPointF pos, Qt::KeyboardModifiers mods)
     // Un clic sans touche à plus de 200 pixels d'écran de la boîte valide la transformation ; plus près, il
     // tourne (PhotoCraft)
     if (transformPart_ == TransformRotate && !t.warp && transformMode_ == TransformMode::Free && mods == Qt::NoModifier) {
-        QPolygonF quad;
-        for (const QPointF& c : {t.box.topLeft(), t.box.topRight(), t.box.bottomRight(), t.box.bottomLeft()}) quad << fromDoc(t.map(c));
-        if (!quad.boundingRect().adjusted(-200, -200, 200, 200).contains(pos)) {
+        if (!nearTransform(pos)) {
             applyTransform();
             return;
         }
@@ -8141,6 +8142,7 @@ bool CanvasWidget::pathTransformTarget() const
 {
     if (tools_->tool != Tool::PathSelection && !transformsPoints(tools_->tool)) return false;
     const int active = session_->toolPath();
+    if (active == Session::kLayerPath && session_->editsTypePath()) return false; // le tracé d'un texte se transforme avec son calque
     // Le tracé du calque actif se transforme avec le calque, sauf quand des points y sont choisis (#16902)
     const bool points = transformsPoints(tools_->tool) && active == session_->editedPath() && !pathSegment_ && !pathSel_.empty();
     if ((tools_->tool == Tool::AddAnchorPoint || tools_->tool == Tool::DeleteAnchorPoint) && !points) return false; // sans point choisi, leur Ctrl+T vise le calque (PhotoCraft #33087)
@@ -8612,6 +8614,15 @@ void CanvasWidget::dragPivot(QPointF mouse)
     tools_->transform = t;
     update();
     emit transformChanged();
+}
+
+// À 200 points d'écran au plus du rectangle droit autour de la boîte
+bool CanvasWidget::nearTransform(QPointF pos) const
+{
+    const TransformState& t = tools_->transform;
+    QPolygonF quad;
+    for (const QPointF& c : {t.box.topLeft(), t.box.topRight(), t.box.bottomRight(), t.box.bottomLeft()}) quad << fromDoc(t.map(c));
+    return quad.boundingRect().adjusted(-200, -200, 200, 200).contains(pos);
 }
 
 int CanvasWidget::transformPartAt(QPointF pos, Qt::KeyboardModifiers mods) const
@@ -9192,7 +9203,7 @@ void CanvasWidget::paintWarpGrid(QPainter& p, const img::Warp& w)
 }
 
 // Curseur d'une poignée : flèche dans la direction de la poignée vue depuis le centre de la boîte.
-QCursor CanvasWidget::transformCursor(int part) const
+QCursor CanvasWidget::transformCursor(int part, Qt::KeyboardModifiers mods) const
 {
     if (tools_->transform.warp) { // Déformation : flèche, croix pour placer un fractionnement
         if (tools_->transform.pendingSplit) return QCursor(Qt::CrossCursor);
@@ -9222,6 +9233,10 @@ QCursor CanvasWidget::transformCursor(int part) const
         }();
         return cursor;
     }
+    // Plus loin, un clic valide la boîte : la flèche, sauf avec Ctrl ou Maj (PhotoCraft #19616)
+    if (part == TransformRotate && transformMode_ == TransformMode::Free && !tools_->transform.warp &&
+        !(mods & (Qt::ControlModifier | Qt::ShiftModifier)) && !nearTransform(lastPos_))
+        return QCursor(Qt::ArrowCursor);
     if (part == TransformRotate || transformMode_ == TransformMode::Rotate)
         return QCursor(icons::pixmap(QStringLiteral("rotate-cw"), 20, Qt::white), 10, 10);
     const TransformState& t = tools_->transform;
@@ -11028,7 +11043,7 @@ img::Path* CanvasWidget::currentPath() const
 void CanvasWidget::aimPath(QPointF pos, Tool tool, bool direct, Qt::KeyboardModifiers mods)
 {
     if (penSub_ >= 0 || !showTargetPath_) return;
-    const int active = session_->activePath(), target = session_->toolPath();
+    const int active = session_->editsTypePath() ? Session::kLayerPath : session_->activePath(), target = session_->toolPath();
     const bool aimed = session_->editedPath() != active, away = !direct && shapePutAway(), only = tool == Tool::PathSelection && !direct;
     const int work = !only ? session_->shownWorkPath(direct) : target == active ? -1 : target;
     const img::Path *p = session_->pathAt(work), *own = away ? nullptr : session_->pathAt(active);
@@ -11101,6 +11116,7 @@ std::vector<int> CanvasWidget::convertedShapes() const
 bool CanvasWidget::pathLocked() const
 {
     const img::Layer* l = session_->editedPath() == Session::kLayerPath ? session_->doc().activeLayer() : nullptr;
+    if (l && !l->vmask && l->text) return l->positionLocked() || l->pixelsLocked(); // le tracé d'un texte
     return l && l->shape && picksSegments(tools_->tool) && (l->pixelsLocked() || (l->locks == img::LockPosition && !l->groupLocks));
 }
 
@@ -11120,7 +11136,7 @@ void CanvasWidget::aimMarquee(const QRectF& box)
     session_->editPath(pathMarqueeTarget_);
     pathSel_ = pathMarqueeBase_;
     const img::Layer* l = session_->doc().activeLayer();
-    for (const int index : {session_->activePath(), session_->activePath() >= 0 && l && l->shape ? Session::kLayerPath : -1, session_->shownWorkPath(true)}) {
+    for (const int index : {session_->editsTypePath() ? Session::kLayerPath : session_->activePath(), session_->activePath() >= 0 && l && l->shape ? Session::kLayerPath : -1, session_->shownWorkPath(true)}) {
         const img::Path* p = session_->pathAt(index);
         std::set<std::pair<int, int>> inside;
         for (int si = 0; p && si < static_cast<int>(p->subpaths.size()); ++si) {

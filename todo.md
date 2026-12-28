@@ -2109,6 +2109,15 @@ est terminée. Les écarts qui restent sont en section 7.
       calques ou un calque tout verrouillé (#30653), Remplissage, Contour, L, lien et H dans la barre des deux Sélections de tracé
       (#13808, #22745, #33507). Déjà conformes : #27160, #27720, #27890, #28462, #29238, #30654. Série 377, essai
       `paintBeyondCanvasAndPathBar`.
+- [x] Tracé d'un texte modifié par la Sélection directe et les outils de point, dans une forme ou sur un tracé (PhotoCraft #9114, #12313),
+      série 380, essai `typePathEditing`.
+- [ ] Ce tracé n'a pas de ligne dans le panneau Tracés, et la Sélection de tracé ne le déplace pas seul.
+- [x] Collage sur un calque de réglage (#9863), pointeur de rotation à 200 points de la boîte au plus (#19616), série 379, essai
+      `pasteAboveAdjustment`.
+- [x] Rapporteur au journal de mesures : total et deux branches (#16511) ; nom proposé d'un outil prédéfini d'après sa pointe (#25427),
+      essai `toolPresetNames` ; groupe de formes réimporté « Encres 2 » (#25337) ; série 381.
+- [ ] Image importée, collée ou texte posé hors du plan de travail actif, sur un autre plan plus haut dans la pile : PhotoCraft le met dans
+      ce plan (#22471) ; ici, seul un plan actif verrouillé suit cette règle (#22485).
 - [x] Retrait des lignes suivantes d'une liste à puces ou numérotée dans un cadre (PhotoCraft #31460), série 378, essai `listHangingIndent`.
 - [x] Alertes du Crayon (#32950), coin de l'image gardé par le format des pixels (#32407), Conversion de point sur une forme verrouillée
       (#33383), méthode d'un nouveau dégradé dynamique (#32926). Série 376, essai `pencilAspectConvertPoint`.

@@ -7,7 +7,8 @@
 // Les formes acceptent 255 caractères et 256 octets UTF-8, suffixe compris.
 QString presetGroupName(PresetKind kind, const QString& base, int number)
 {
-    const QString suffix = number == 1 ? QString() : QStringLiteral(" (%1)").arg(number);
+    // « Encres 2 » pour les formes (PhotoCraft #25337), « Encres (2) » pour les dégradés
+    const QString suffix = number == 1 ? QString() : (kind == PresetKind::Brushes ? QStringLiteral(" %1") : QStringLiteral(" (%1)")).arg(number);
     if (kind == PresetKind::Gradients) return base + suffix;
     const auto bytes = base.toUtf8();
     qsizetype size = std::min(bytes.size(), 256 - suffix.size());

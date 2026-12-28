@@ -1006,7 +1006,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   disponible pour le prochain calque qui accepte cette option.
 - Un document a 56 couches au plus, mode Masque compris.
 - Coller dans un masque, une couche alpha, un ton direct ou le mode Masque ciblé y pose la luminosité des pixels,
-  qui restent sélectionnés.
+  qui restent sélectionnés. Sur un calque de réglage ou de remplissage, le collage fait un nouveau calque, sauf si le masque est
+  affiché seul ou choisi dans le panneau Couches.
 - Avec une couche de couleur ciblée (Rouge, Vert, Bleu, Cyan…), **Copier** la prend seule, en niveaux de gris, et
   **Coller** pose la luminosité des pixels dans cette couche du calque actif, sans nouveau calque. **Couper** et
   **Effacer** y mettent la couleur d'arrière-plan. Les autres couches et la transparence ne changent pas. Avec
@@ -1141,7 +1142,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   s'ajoutent à celles du nuancier. Les livres Adobe (`.acb`) conservent leurs couleurs
   RVB, CMJN ou Lab. Exportez en `.ase` pour garder les tons directs.
 - Si un groupe de formes ou de dégradés existe déjà, choisissez **Importer dans un nouveau groupe**
-  pour conserver les deux versions. Le nouveau nom reçoit un numéro, par exemple « Encres (2) ».
+  pour conserver les deux versions. Le nouveau nom reçoit un numéro, par exemple « Encres 2 » pour des formes et « Encres (2) » pour des dégradés.
   **Remplacer** supprime les anciens éléments du groupe après lecture du fichier. Cette suppression
   est irréversible. Les formes intégrées sont conservées.
 - Les panneaux Motifs et Dégradés s'ouvrent en grille. Utilisez les boutons du bas pour passer de la grille
@@ -1856,6 +1857,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Avec un outil Texte, cliquez sur un tracé pour écrire le long de la courbe, ou dans une forme fermée pour la remplir de
   texte. Avec Sélection de tracé ou Sélection directe, déplacez les repères de début et de fin, ou menez le texte de l’autre
   côté du tracé. **Libérer le texte du tracé**, au menu contextuel, le remet à plat.
+  La Sélection directe et les outils de point modifient aussi ce tracé ou cette forme, et le texte s’y replace.
 - Cliquez sur le repère de début ou de fin, ou sur le texte, puis utilisez les flèches : ils avancent d’une unité le long du
   tracé, de dix avec `Maj`.
 - Après un clic sur un repère, Tab et Maj+Tab passent d'un repère à l'autre, et Échap le lâche.

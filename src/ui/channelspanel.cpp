@@ -357,6 +357,7 @@ bool ChannelsPanel::aimMask(int k)
     if (session_->alphaTarget() >= 0) session_->selectChannel(-1, false);
     const bool other = k != session_->doc().chosenMaskIndex();
     session_->chooseMask(k);
+    session_->maskChosenInChannels();
     if (other) recorder::maskEdit(recorder::Op::MaskChosen, 0, k);
     else recorder::add({.kind = recorder::Kind::TargetMask, .v = {1}});
     return true;

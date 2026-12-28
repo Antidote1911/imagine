@@ -7950,15 +7950,15 @@ private slots:
         QCOMPARE(brushes.at(base)->name, std::string("Modifiée"));
         answer(QMessageBox::AcceptRole);
         QVERIFY(w.openFile(abr));
-        QCOMPARE(brushes.at(base + 2)->group, std::string("Encres (2)"));
+        QCOMPARE(brushes.at(base + 2)->group, std::string("Encres 2"));
         QCOMPARE(brushes.at(base)->name, std::string("Modifiée"));
-        QVERIFY(w.statusBar()->currentMessage().contains(QStringLiteral("Encres (2)")));
+        QVERIFY(w.statusBar()->currentMessage().contains(QStringLiteral("Encres 2")));
         w.tools().brushPresets[Tool::Eraser] = brushes.at(base + 1)->name;
         w.tools().brushPresets[Tool::Pencil] = brushes.at(base + 2)->name;
         answer(QMessageBox::DestructiveRole);
         QVERIFY(w.openFile(abr));
         QCOMPARE(brushes.count(), base + 4);
-        QCOMPARE(brushes.at(base)->group, std::string("Encres (2)"));
+        QCOMPARE(brushes.at(base)->group, std::string("Encres 2"));
         QCOMPARE(brushes.at(base + 2)->group, std::string("Encres"));
         QCOMPARE(brushes.at(base)->name, first);
         QVERIFY(!w.tools().brushPresets.contains(Tool::Eraser));
@@ -7999,9 +7999,9 @@ private slots:
         // Le suffixe d'un groupe de formes fait partie du budget UTF-8.
         const QString longName(128, QChar(0xe9));
         const auto numbered = choosePresetGroup(nullptr, PresetKind::Brushes, longName, {longName}, 0);
-        QCOMPARE(numbered.name, longName.left(126) + QStringLiteral(" (2)"));
+        QCOMPARE(numbered.name, longName.left(127) + QStringLiteral(" 2"));
         const QString ascii(260, QLatin1Char('A'));
-        QCOMPARE(presetGroupName(PresetKind::Brushes, ascii, 3), ascii.left(251) + QStringLiteral(" (3)"));
+        QCOMPARE(presetGroupName(PresetKind::Brushes, ascii, 3), ascii.left(253) + QStringLiteral(" 3"));
         QCOMPARE(presetGroupName(PresetKind::Brushes, ascii.left(254) + QStringLiteral("🦋")), ascii.left(254));
         QCOMPARE(presetGroupName(PresetKind::Gradients, ascii), ascii);
     }

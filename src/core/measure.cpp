@@ -486,10 +486,29 @@ std::string MeasurementLog::record(const Document& doc, const std::string& docum
     }
     case MeasureSource::Ruler: {
         if (!ruler) return img::translate("core", "Il n'y a pas de ligne de règle à mesurer.");
-        made.push_back(base(label));
-        if (!ruler->protractor) made.back().values[DataPoint::Count] = 1.0;
-        made.back().values[DataPoint::Length] = round4(std::hypot(ruler->end.x - ruler->start.x, ruler->end.y - ruler->start.y) * factor);
-        made.back().values[DataPoint::Angle] = round4(rulerAngle(*ruler));
+        const auto length = [&](const auto& end) { return std::hypot(end.x - ruler->start.x, end.y - ruler->start.y); };
+        const auto row = [&](const std::string& name, std::optional<double> count, double pixels, double angle) {
+            made.push_back(base(name));
+            if (count) made.back().values[DataPoint::Count] = *count;
+            made.back().values[DataPoint::Length] = round4(pixels * factor);
+            made.back().values[DataPoint::Angle] = angle;
+        };
+        if (!ruler->protractor) {
+            row(label, 1.0, length(ruler->end), round4(rulerAngle(*ruler)));
+            break;
+        }
+        // Rapporteur : le total et l'angle entre les branches, puis chaque branche et sa direction, à six décimales (PhotoCraft #16511)
+        const auto round6 = [](double v) { return std::round(v * 1e6) / 1e6; };
+        const auto& far = *ruler->protractor;
+        RulerLine second = *ruler, first = *ruler;
+        first.protractor.reset();
+        second.protractor.reset();
+        second.end.x = far.x;
+        second.end.y = far.y;
+        const auto leg = [&](int k) { return label + " - " + img::arg(img::translate("core", "Élément %1"), std::to_string(k)); };
+        row(label, 2.0, length(ruler->end) + length(far), round6(rulerAngle(*ruler)));
+        row(leg(1), std::nullopt, length(ruler->end), round6(rulerAngle(first)));
+        row(leg(2), std::nullopt, length(far), round6(rulerAngle(second)));
         break;
     }
     case MeasureSource::Count:

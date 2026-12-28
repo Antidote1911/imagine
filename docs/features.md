@@ -930,7 +930,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   **Preserve Transparency** is unavailable, Imagine saves your choice for the next eligible layer.
 - A document has at most 56 channels, including Quick Mask.
 - Pasting into a targeted mask, alpha channel, spot channel or Quick Mask places the pixels' luminosity there and
-  keeps them selected.
+  keeps them selected. On an adjustment or fill layer, pasting makes a new layer, unless the mask is shown alone or chosen in
+  the Channels panel.
 - With one color channel targeted (Red, Green, Blue, Cyan…), **Copy** takes that channel alone, in grayscale, and
   **Paste** places the pixels' luminosity in that channel of the active layer, without a new layer. **Cut** and
   **Clear** fill it with the background color. The other channels and the transparency do not change. With several
@@ -1055,7 +1056,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   panel. Imagine selects the first imported brush and adds swatches to your existing collection.
   Adobe color books (`.acb`) keep their RGB, CMYK or Lab values. Export as `.ase` to retain spot colors.
 - If a brush or gradient group already exists, choose **Import as New Group** to keep both versions.
-  The new group gets a number, such as “Inks (2)”. **Replace** removes the old entries after
+  The new group gets a number, such as “Inks 2” for brushes or “Inks (2)” for gradients. **Replace** removes the old entries after
   the file loads successfully. This cannot be undone. Built-in brushes are preserved.
 - The Patterns and Gradients panels open in grid view. Use the buttons at the bottom to switch between the
   grid and a list with names. The slider changes the thumbnail size from 20 to 96 pixels. Switching views
@@ -1706,6 +1707,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - With a Type tool, click a path to write along the curve, or click inside a closed shape to fill it with text. With Path
   Selection or Direct Selection, drag the start and end marks, or drag the text to the other side of the path.
   **Release Type from Path** in the context menu makes it straight again.
+  Direct Selection and the point tools also edit that path or shape, and the text reflows along it.
 - Click the start mark, the end mark or the text, then use the arrow keys to move it one unit along the path, or ten with
   Shift.
 - After you click a mark, Tab and Shift+Tab move between marks, and Esc releases it.

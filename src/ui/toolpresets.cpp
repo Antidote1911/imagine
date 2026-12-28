@@ -793,11 +793,25 @@ int ToolPresetLibrary::convertToBrushes(const img::BrushSettings& base, std::opt
     return count;
 }
 
-QString ToolPresetLibrary::nextName(Tool tool) const
+QString ToolPresetLibrary::nextName(const ToolState& tools, Tool tool) const
 {
-    const QString base = toolName(tool);
+    QString base = toolName(tool), size;
+    if (hasBrush(tool) && tool != Tool::PatternStamp && tool != Tool::Remove && tool != Tool::AdjustmentBrush) {
+        const img::BrushSettings& b = brushOf(const_cast<ToolState&>(tools), tool); // brushOf ne fait que lire
+        QString tip;
+        if (b.tip) { // une pointe échantillonnée porte le nom de sa forme, sans la taille
+            const auto it = tools.brushPresets.find(tool);
+            tip = it == tools.brushPresets.end() || it->second.empty() ? tr("Forme échantillonnée") : QString::fromStdString(it->second);
+        } else {
+            const bool hard = b.hardness >= 0.5f, round = b.roundness >= 1;
+            tip = round ? hard ? tr("Rond dur") : tr("Rond flou") : hard ? tr("Elliptique dur") : tr("Elliptique flou");
+            size = QLatin1Char(' ') + QString::number(b.size);
+        }
+        base += QLatin1Char(' ') + tip;
+    }
     for (int n = 1;; ++n) {
-        const QString name = QStringLiteral("%1 %2").arg(base, QString::number(n));
+        const QString suffix = size + QLatin1Char(' ') + QString::number(n);
+        const QString name = base.left(255 - suffix.size()).trimmed() + suffix; // la taille et le numéro restent lisibles
         if (std::none_of(presets_.begin(), presets_.end(), [&](const ToolPreset& p) { return !p.name.compare(name, Qt::CaseInsensitive); })) return name;
     }
 }

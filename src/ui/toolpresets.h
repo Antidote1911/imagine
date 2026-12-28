@@ -66,7 +66,8 @@ public:
     // sa place. Décochée, l'ordre actuel reste (PhotoCraft 12f7c21dbc)
     bool sortByTool() const { return sorted_; }
     void setSortByTool(bool on);
-    QString nextName(Tool tool) const; // « Pinceau 1 », « Pinceau 2 »…
+    // « Lasso 1 » ; un outil à forme y ajoute sa pointe et sa taille, « Pinceau Rond dur 37 1 » (PhotoCraft #25427)
+    QString nextName(const ToolState& tools, Tool tool) const;
     // Migrer les paramètres prédéfinis : les outils prédéfinis des réglages donnés dont le nom manque ici ; rend leur nombre
     int migrateFrom(QSettings& other);
 

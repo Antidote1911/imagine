@@ -24086,6 +24086,24 @@ static void testTextPaths()
     flat.subpaths = {Subpath{true, {Knot::corner(0, 0), Knot::corner(100, 100)}}};
     CHECK(!AreaShape::make(open) && !AreaShape::make(flat));
     CHECK(!putTextInArea(t, open) && putTextInArea(t, triangle) && t.inArea() && t.box);
+    // Le tracé d'un texte se lit et se remplace dans l'image, même tourné et agrandi (PhotoCraft #9114, #12313)
+    {
+        TextContent turned = t;
+        turned.m = {0, 2, -2, 0, 90, 10};
+        Path p = *typePath(turned);
+        p.subpaths[0].knots[1].anchor.x += 30;
+        p.subpaths[0].knots[1].in.x += 30;
+        p.subpaths[0].knots[1].out.x += 30;
+        std::string why;
+        CHECK(setTypePath(turned, p, why) && why.empty() && turned.inArea());
+        const Path back = *typePath(turned);
+        CHECK(back.subpaths.size() == p.subpaths.size());
+        for (size_t k = 0; k < p.subpaths[0].knots.size(); ++k)
+            CHECK(near(back.subpaths[0].knots[k].anchor.x, p.subpaths[0].knots[k].anchor.x) && near(back.subpaths[0].knots[k].anchor.y, p.subpaths[0].knots[k].anchor.y));
+        const TextContent kept = turned;
+        CHECK(!setTypePath(turned, Path{}, why) && !why.empty() && turned == kept);
+        CHECK(!typePath(TextContent{}));
+    }
     CHECK(near(t.boxW, 200) && near(t.boxH, 200) && near(t.m[4], 50) && near(t.m[5], 50));
     bytes = encodeText(t);
     CHECK(decodeText(bytes.data(), bytes.size()) == t);
@@ -35359,6 +35377,21 @@ static void testMeasurementLog()
     CHECK(!log.rows.back().values.contains(DataPoint::Area));
     // Chaque source a son compteur : « Règle 1 » après « Mesure 2 » (PhotoCraft #16648)
     CHECK(std::get<std::string>(log.rows.back().values.at(DataPoint::Label)) == "Règle 1");
+    // Rapporteur : le total des deux branches et l'angle entre elles, puis chaque branche (PhotoCraft #16511)
+    {
+        MeasurementLog legs;
+        RulerLine p{{0, 0}, {30, -40}, {}};
+        p.protractor = {0, 20};
+        CHECK(legs.record(doc, "doc", "t", p).empty() && legs.rows.size() == 3);
+        const double want[3][2] = {{35, 143.130102}, {25, 53.130102}, {10, -90}};
+        const char* names[3] = {"Règle 1", "Règle 1 - Élément 1", "Règle 1 - Élément 2"};
+        for (size_t i = 0; i < legs.rows.size() && i < 3; ++i) {
+            const auto& v = legs.rows[i].values;
+            CHECK(std::get<std::string>(v.at(DataPoint::Label)) == names[i]);
+            CHECK(std::get<double>(v.at(DataPoint::Length)) == want[i][0] && std::get<double>(v.at(DataPoint::Angle)) == want[i][1]);
+            CHECK(v.contains(DataPoint::Count) == (i == 0));
+        }
+    }
     // Comptage : « Comptage N », nombre de repères
     doc.countGroups.push_back({});
     doc.countGroups.back().points = {{1, 1}, {2, 2}, {3, 3}};

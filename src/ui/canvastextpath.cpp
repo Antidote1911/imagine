@@ -156,6 +156,9 @@ bool CanvasWidget::textPathPress(QPointF pos, Qt::KeyboardModifiers mods)
     bool either = false;
     const auto grab = textPathGrabAt(*marks, pos, &either);
     if (!grab) return false;
+    // Un point du tracé ou sa tangente, hors des repères : la Sélection directe le déplace (PhotoCraft #9114)
+    if (*grab == img::TextPathGrab::Body && tools_->tool == Tool::DirectSelection && session_->editsTypePath())
+        if (const int part = pathHit(pos, true).part; part >= 0 && part <= 2) return false;
     const QPointF q = marks->fromDoc.map(toDoc(pos));
     const bool flip = marks->range.flip;
     // Près d'un repère, la branche du tracé où il se trouve

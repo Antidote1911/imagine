@@ -961,6 +961,13 @@ public:
     img::Mask copyArea() const; // la sélection, ou toute la zone de travail pour cette cible
     std::shared_ptr<const img::Document> copyLayers(QImage* image, QPoint* topLeft, img::PixelClip* exact) const;
     std::optional<std::pair<uint64_t, QPoint>> copiedBoard() const;
+    // Calque de réglage ou de remplissage : le collage fait un calque au-dessus au lieu d'écrire dans son masque, sauf si ce masque
+    // est montré seul ou choisi dans le panneau Couches (PhotoCraft #9863)
+    bool pastesAboveAdjustment() const
+    {
+        return alphaTarget() < 0 && !editingFilterMask() && activeIsAdjustment() && maskView() != 1 && !(maskChosen() && channelMask_ == doc_.activeLayer()->uid);
+    }
+    void maskChosenInChannels() { channelMask_ = maskChosen() ? doc_.activeLayer()->uid : 0; } // jusqu'au prochain choix de cible
     bool canPasteLayers() const; // vers une couche, un masque ou un mode sans calques, ce sont les pixels qui se collent
     // Un seul calque de pixels ou de texte copié entier : Coller dedans et dehors le refusent (PhotoCraft #29692)
     static bool copiedAsLayer(const img::Document& copied);
@@ -994,6 +1001,12 @@ public:
     // Tracé du calque actif (masque vectoriel, forme d'un calque de forme), comme dernière ligne du panneau Tracés
     static constexpr int kLayerPath = -2;
     bool hasLayerPath() const;
+    // Le tracé d'un texte actif, sur un tracé ou dans une forme et sans masque vectoriel : pathAt(kLayerPath) le donne dans l'image, et
+    // pathEdited le remet dans le texte. Les outils de point le visent quand aucun tracé n'est choisi (PhotoCraft #9114, #12313)
+    bool hasTypePath() const;
+    bool replaceTypePath(img::Path path, const QString& label); // une étape, sans l'enregistrer dans une action
+    bool editsTypePath() const { return doc_.activePath == -1 && hasTypePath() && aimsTypePath && aimsTypePath(); }
+    std::function<bool()> aimsTypePath; // l'outil actif en modifie les points (posé par la vue)
     QString layerPathName() const; // « Rectangle 1 Tracé de forme », « Calque 1 Masque vectoriel »
     void syncLayerPath();          // tracé des outils d'après le calque actif (sa forme si c'est un calque de forme)
     // La forme du calque actif, pour les outils, sans la choisir dans le panneau Tracés si elle ne l'est pas déjà
@@ -2032,6 +2045,13 @@ private:
     std::optional<int> editsWork_;        // les outils modifient le tracé de travail, tant que ce tracé-ci reste choisi
     bool editsLayer_ = false;             // de même pour la forme du calque actif, un tracé enregistré restant choisi
     bool drawsWork_ = false;              // la Plume est en train de le dessiner
+    struct TypePath {
+        uint64_t uid = 0; // calque ; 0 : à relire
+        img::TextShape shape;
+        std::array<double, 6> m{};
+        img::Path path;
+    };
+    TypePath typePath_;
     bool layerPathChosen_ = false;        // la forme du calque actif est choisie dans le panneau Tracés, pas seulement montrée
     struct {
         uint64_t layer = 0;
@@ -2072,6 +2092,7 @@ private:
     int layerCounter_ = 0;
     std::optional<uint64_t> frameBoth_; // le cadre et son contenu partagent une seule ligne dans Calques
     bool editingMask_ = false;
+    uint64_t channelMask_ = 0; // calque dont le masque a été choisi dans le panneau Couches
     uint64_t contentsShown_ = 0;    // le calque de vectorMaskShown()
     img::LayerMask* maskAt(img::Layer* layer, int k); // k = -1 : le masque choisi du calque actif, le premier d'un autre
     bool changeMasks(const std::function<void(img::LayerMask& list, int chosen)>& change, const QString& label);

@@ -31291,6 +31291,26 @@ Do you want to continue?</translation>
 <context>
     <name>ToolPresetLibrary</name>
     <message>
+        <source>Forme échantillonnée</source>
+        <translation>Sampled Brush</translation>
+    </message>
+    <message>
+        <source>Rond dur</source>
+        <translation>Hard Round</translation>
+    </message>
+    <message>
+        <source>Rond flou</source>
+        <translation>Soft Round</translation>
+    </message>
+    <message>
+        <source>Elliptique dur</source>
+        <translation>Hard Elliptical</translation>
+    </message>
+    <message>
+        <source>Elliptique flou</source>
+        <translation>Soft Elliptical</translation>
+    </message>
+    <message>
         <source>Ce fichier ne contient que des outils inconnus d&apos;Imagine.</source>
         <translation>This file only contains tools unknown to Imagine.</translation>
     </message>
@@ -35836,6 +35856,14 @@ Data points must be set before measurements can be recorded.</translation>
     <message>
         <source>Mémoire insuffisante pour ouvrir cette image TIFF.</source>
         <translation>There is not enough memory to open this TIFF image.</translation>
+    </message>
+    <message>
+        <source>Le texte a besoin d’un tracé d’au moins deux points.</source>
+        <translation>The text needs a path with at least two points.</translation>
+    </message>
+    <message>
+        <source>Le texte a besoin d’un tracé fermé qui entoure une surface.</source>
+        <translation>The text needs a closed path that encloses an area.</translation>
     </message>
     <message>
         <source>Le texte n’est pas sur un tracé.</source>

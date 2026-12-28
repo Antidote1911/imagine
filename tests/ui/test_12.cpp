@@ -10692,6 +10692,170 @@ private slots:
         QTRY_VERIFY(constrain->isVisible());
         s->setUnsaved(false);
     }
+
+    // La Sélection directe modifie le tracé d'un texte, dans une forme ou sur un tracé (PhotoCraft #9114, #12313)
+    void typePathEditing()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* canvas = w.newDocument(400, 300, true);
+        QTRY_VERIFY(canvas->width() > 50);
+        auto* s = canvas->session();
+        auto& d = s->doc();
+        QSignalSpy refused(s, &Session::refused);
+        const auto at = [&](double x, double y) { return canvas->fromDoc({x, y}).toPoint(); };
+        const auto drag = [&](QPoint from, QPoint to) {
+            QTest::mousePress(canvas, Qt::LeftButton, {}, from);
+            for (int i = 1; i <= 6; ++i) QTest::mouseMove(canvas, from + (to - from) * i / 6);
+            QTest::mouseRelease(canvas, Qt::LeftButton, {}, to);
+        };
+        using img::Knot;
+        img::TextContent t;
+        t.text = "un texte assez long pour remplir plusieurs lignes de la forme";
+        t.size = 16;
+        QVERIFY(img::putTextInArea(t, img::Path{{img::Subpath{true, {Knot::corner(50, 50), Knot::corner(200, 50), Knot::corner(200, 250), Knot::corner(50, 250)}}}}));
+        const int area = s->newTextLayer(t);
+        s->commit(QStringLiteral("Texte"));
+        QVERIFY(area >= 0);
+        const auto text = [&](int i) -> const img::TextContent& { return *d.layer(i).text; };
+        const size_t lines = layoutText(text(area))->lines.size();
+        w.setTool(Tool::DirectSelection);
+        const int steps = s->history().index();
+        drag(at(200, 50), at(350, 50));
+        drag(at(200, 250), at(350, 250));
+        QCOMPARE(s->history().index(), steps + 2);
+        QVERIFY(s->activePath() == -1 && d.paths.empty());
+        const auto b = *img::typePath(text(area))->controlBounds();
+        QVERIFY2(std::abs(b[0] - 50) < 0.01 && std::abs(b[2] - 350) < 2, qPrintable(QString::number(b[2])));
+        QVERIFY(text(area).inArea() && std::abs(text(area).boxW - (b[2] - b[0])) < 0.01);
+        QVERIFY(layoutText(text(area))->lines.size() < lines);
+        s->undo();
+        s->undo();
+        QCOMPARE(layoutText(text(area))->lines.size(), lines);
+        // Sans surface, le texte garde sa forme
+        const img::TextShape kept = *text(area).shape;
+        QVERIFY(!canvas->isStroking());
+        *s->pathAt(-2) = img::Path{{img::Subpath{true, {Knot::corner(50, 50), Knot::corner(200, 50)}}}};
+        s->pathEdited(QStringLiteral("Aplatir"));
+        QCOMPARE(refused.count(), 1);
+        QVERIFY(*text(area).shape == kept && s->pathAt(-2)->subpaths.front().knots.size() == 4);
+        // Position verrouillée : rien ne bouge
+        s->setLayerLocks(area, img::LockPosition);
+        const int locked = s->history().index();
+        drag(at(200, 50), at(300, 50));
+        QCOMPARE(s->history().index(), locked);
+        s->setLayerLocks(area, 0);
+
+        // Sur un tracé : un point au milieu ; les repères et le corps du texte restent à eux
+        img::TextContent on;
+        on.text = "abc";
+        on.size = 20;
+        QVERIFY(img::putTextOnPath(on, img::Subpath{false, {Knot::corner(40, 150), Knot::corner(200, 150), Knot::corner(360, 150)}}, 20));
+        s->setLayerVisible(area, false);
+        const int line = s->newTextLayer(on);
+        s->commit(QStringLiteral("Texte"));
+        const double start = text(line).shape->start;
+        const int before = s->history().index();
+        drag(at(200, 150), at(200, 220));
+        QCOMPARE(s->history().index(), before + 1);
+        QVERIFY(std::abs(img::typePath(text(line))->subpaths.front().knots[1].anchor.y - 220) < 2);
+        QCOMPARE(text(line).shape->start, start);
+        // Ctrl + T vise le calque, et loin de la boîte le pointeur n'annonce plus la rotation (PhotoCraft #19616)
+        QVERIFY(!canvas->pathTransformTarget());
+        w.command(QStringLiteral("edit.freeTransform"))->trigger();
+        QVERIFY(canvas->isTransforming());
+        const QRectF frame = w.tools().transform.box;
+        canvas->zoomTo(0.25, QPointF(canvas->width() / 2.0, canvas->height() / 2.0));
+        const auto corner = [&] { return canvas->fromDoc(w.tools().transform.map(frame.topLeft())); };
+        const auto hover = [&](QPointF p) {
+            QEnterEvent enter(p, p, canvas->mapToGlobal(p));
+            QApplication::sendEvent(canvas, &enter);
+            QMouseEvent move(QEvent::MouseMove, p, canvas->mapToGlobal(p), Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+            QApplication::sendEvent(canvas, &move);
+            return canvas->cursor().shape();
+        };
+        QCOMPARE(hover(corner() - QPointF(40, 40)), Qt::BitmapCursor);
+        QCOMPARE(hover(corner() - QPointF(230, 40)), Qt::ArrowCursor);
+        QTest::keyClick(canvas, Qt::Key_Escape);
+        s->setUnsaved(false);
+    }
+
+    // Le nom proposé dit la pointe et la taille (PhotoCraft #25427)
+    void toolPresetNames()
+    {
+        MainWindow w;
+        auto& lib = ToolPresetLibrary::instance();
+        while (!lib.presets().empty()) lib.remove(0);
+        w.setTool(Tool::Brush);
+        img::BrushSettings& b = w.tools().activeBrush();
+        b.tip.reset();
+        b.size = 37;
+        const QString tool = toolName(Tool::Brush);
+        const auto name = [&](float hardness, float roundness) {
+            b.hardness = hardness;
+            b.roundness = roundness;
+            return lib.nextName(w.tools(), Tool::Brush);
+        };
+        QCOMPARE(name(0.8f, 0.6f), tool + QStringLiteral(" Elliptique dur 37 1"));
+        QCOMPARE(name(0, 0.6f), tool + QStringLiteral(" Elliptique flou 37 1"));
+        QCOMPARE(name(0, 1), tool + QStringLiteral(" Rond flou 37 1"));
+        QCOMPARE(name(0.5f, 1), tool + QStringLiteral(" Rond dur 37 1"));
+        w.toolPresetName_ = name(0.5f, 1);
+        w.createToolPreset();
+        QCOMPARE(name(0.5f, 1), tool + QStringLiteral(" Rond dur 37 2"));
+        auto tip = std::make_shared<img::BrushTip>();
+        tip->width = tip->height = 1;
+        b.tip = tip;
+        w.tools().brushPresets[Tool::Brush] = "Craie";
+        QCOMPARE(lib.nextName(w.tools(), Tool::Brush), tool + QStringLiteral(" Craie 1"));
+        b.tip.reset();
+        QCOMPARE(lib.nextName(w.tools(), Tool::Lasso), toolName(Tool::Lasso) + QStringLiteral(" 1"));
+        while (!lib.presets().empty()) lib.remove(0);
+    }
+
+    // Coller sur un calque de réglage dont le masque n'est pas choisi fait un calque (PhotoCraft #9863)
+    void pasteAboveAdjustment()
+    {
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* s = w.newDocument(60, 40, true)->session();
+        QImage red(10, 10, QImage::Format_ARGB32);
+        red.fill(Qt::red);
+        img::Adjustment a;
+        a.kind = img::Adjustment::Kind::Invert;
+        s->newAdjustmentLayer(a, QStringLiteral("Négatif"), QStringLiteral("Négatif"));
+        QVERIFY(s->hasMask() || s->addMask(Session::MaskKind::RevealAll));
+        const int adjustment = s->doc().active(), layers = s->doc().layerCount();
+        const auto paste = [&](const char* id) {
+            QApplication::clipboard()->setImage(red);
+            w.command(QString::fromLatin1(id))->trigger();
+        };
+        // Même la vignette du masque choisie au panneau Calques ; le nouveau calque vise ses pixels
+        for (const bool thumb : {false, true}) {
+            s->setEditingMask(thumb);
+            paste("edit.paste");
+            QCOMPARE(s->doc().layerCount(), layers + 1);
+            QVERIFY(s->doc().active() != adjustment && !s->maskChosen());
+            s->undo();
+            QCOMPARE(s->doc().active(), adjustment);
+        }
+        // Montré seul, ou choisi au panneau Couches, il prend les pixels
+        s->setMaskView(1);
+        paste("edit.paste");
+        QCOMPARE(s->doc().layerCount(), layers);
+        s->setMaskView(0);
+        s->undo();
+        w.command(QStringLiteral("channel.target.layerMask"))->trigger();
+        paste("edit.paste");
+        QCOMPARE(s->doc().layerCount(), layers);
+        s->setEditingMask(true);
+        paste("edit.paste");
+        QCOMPARE(s->doc().layerCount(), layers + 1);
+        s->setUnsaved(false);
+    }
 };
 
 static const UiTestsIn<UiTest12> registered;
