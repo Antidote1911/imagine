@@ -112,7 +112,7 @@ bool ContourLibrary::importFile(const QString& path, QString& error)
     const std::vector<img::FxContour> known = all();
     std::vector<img::FxContour> added;
     for (const img::FxContour& c : read.contours) // un contour standard, ou déjà chargé, n'est pas répété
-        if (!c.linear() && std::ranges::none_of(known, [&](const img::FxContour& k) { return k.points == c.points && k.corners == c.corners && k.name == c.name; })) added.push_back(c);
+        if (!c.linear() && std::ranges::none_of(known, [&](const img::FxContour& k) { return k.sameCurve(c) && k.name == c.name; })) added.push_back(c);
     if (contours_.size() + added.size() > static_cast<size_t>(kMax)) {
         error = tr("La bibliothèque ne garde pas plus de %1 contours.").arg(kMax);
         return false;
@@ -144,23 +144,9 @@ QIcon contourIcon(const img::FxContour& c)
     QPainter p(&pm);
     p.setRenderHint(QPainter::Antialiasing);
     QPainterPath path;
+    const std::vector<float> curve = img::contourSamples(c); // la même que le rendu
     for (int k = 0; k <= 26; ++k) {
-        const float x = k / 26.f;
-        float y = x;
-        if (!c.linear()) {
-            // Même lecture que le rendu : segments droits pour les contours prédéfinis
-            img::CurvePoints pts = c.points;
-            std::sort(pts.begin(), pts.end());
-            y = pts.back().second;
-            if (x <= pts.front().first) y = pts.front().second;
-            else
-                for (size_t i = 1; i < pts.size(); ++i)
-                    if (x <= pts[i].first) {
-                        const float u = pts[i].first > pts[i - 1].first ? (x - pts[i - 1].first) / (pts[i].first - pts[i - 1].first) : 0;
-                        y = pts[i - 1].second + (pts[i].second - pts[i - 1].second) * u;
-                        break;
-                    }
-        }
+        const float y = curve.empty() ? k / 26.f : curve[static_cast<size_t>(k) * (curve.size() - 1) / 26];
         const QPointF pt(1 + k, 27 - y * 26);
         if (k == 0) path.moveTo(pt);
         else path.lineTo(pt);

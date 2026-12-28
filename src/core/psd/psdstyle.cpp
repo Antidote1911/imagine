@@ -766,13 +766,15 @@ FxContour contourFrom(const Descriptor& d, std::string_view key)
             if (const size_t at = name->rfind('='); at != std::string::npos) name->erase(0, at + 1);
         if (!name->empty() && *name != "Linear") c.name = *name;
     }
+    std::vector<uint8_t> corners;
     if (const auto* l = s->list("Crv "))
         for (const Value& v : *l)
             if (const Descriptor* p = v.desc()) {
                 c.points.emplace_back(num(*p, "Hrzn", 0) / 255, num(*p, "Vrtc", 0) / 255);
-                c.corners |= !p->flag("Cnty", true);
+                corners.push_back(!p->flag("Cnty", true));
             }
-    if (c.linear()) c.points.clear();
+    if (c.linear()) c.points.clear(), corners.clear();
+    c.setCorners(corners);
     return c;
 }
 
@@ -814,7 +816,7 @@ Value contourValue(const FxContour& c)
     for (const size_t i : contourPoints(points)) {
         Descriptor p("CrPt");
         p.with("Hrzn", Value::dbl(points[i].first * 255)).with("Vrtc", Value::dbl(points[i].second * 255));
-        if (c.corners && !c.linear()) p.with("Cnty", Value::boolean(false));
+        if (c.corner(i) && !c.linear()) p.with("Cnty", Value::boolean(false));
         list.push_back(Value::obj(std::move(p)));
     }
     return Value::obj(Descriptor("ShpC").with("Nm  ", Value::str(c.linear() ? "Linear" : c.name)).with("Crv ", Value::listOf(std::move(list))));

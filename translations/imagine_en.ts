@@ -11615,6 +11615,22 @@ Fill: %3%</translation>
         <translation>32-bit Exposure</translation>
     </message>
     <message>
+        <source>L&apos;exposition n&apos;agit qu&apos;en 32 bits</source>
+        <translation>Exposure works in 32-bit only</translation>
+    </message>
+    <message>
+        <source>Exposition : %1</source>
+        <translation>Exposure: %1</translation>
+    </message>
+    <message>
+        <source>Compression des hautes lumières</source>
+        <translation>Highlight Compression</translation>
+    </message>
+    <message>
+        <source>Régler l&apos;exposition de l&apos;aperçu 32 bits, sans changer l&apos;image. Double-cliquez pour revenir à zéro</source>
+        <translation>Set the exposure of the 32-bit preview without changing the image. Double-click to return to zero</translation>
+    </message>
+    <message>
         <source>Progression de l&apos;enregistrement</source>
         <translation>Save Progress</translation>
     </message>

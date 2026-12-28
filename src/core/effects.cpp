@@ -604,6 +604,20 @@ Lut contourLut(const FxContour& c)
 {
     if (c.linear()) return std::nullopt;
     std::vector<float> l(kLutLen);
+    if (c.mixed.size() == c.points.size() && !c.mixed.empty()) {
+        // Chaque suite de points entre deux angles est sa propre courbe (PhotoCraft contour_curve_lut)
+        std::vector<std::pair<std::pair<float, float>, uint8_t>> sorted;
+        for (size_t i = 0; i < c.points.size(); ++i) sorted.push_back({c.points[i], c.mixed[i]});
+        std::ranges::stable_sort(sorted, {}, [](const auto& p) { return p.first.first; });
+        sorted.erase(std::unique(sorted.begin(), sorted.end(), [](const auto& a, const auto& b) { return std::abs(a.first.first - b.first.first) < 1e-6f; }), sorted.end());
+        CurvePoints p;
+        std::vector<uint8_t> flags;
+        for (const auto& [point, corner] : sorted) p.push_back(point), flags.push_back(corner);
+        const std::array<float, 256> s = hdrCurveSamples(p, flags);
+        const std::vector<float> sv(s.begin(), s.end());
+        for (int k = 0; k < kLutLen; ++k) l[static_cast<size_t>(k)] = lutAt(sv, static_cast<float>(k) / (kLutLen - 1));
+        return l;
+    }
     if (c.corners) {
         CurvePoints p = c.points;
         std::sort(p.begin(), p.end());
@@ -1704,6 +1718,14 @@ std::vector<FxContour> builtinContours()
     out.front().corners = false; // Linéaire
     return out;
 }
+
+void FxContour::setCorners(const std::vector<uint8_t>& flags)
+{
+    corners = std::ranges::any_of(flags, [](uint8_t v) { return v != 0; });
+    mixed = corners && flags.size() == points.size() && std::ranges::any_of(flags, [](uint8_t v) { return v == 0; }) ? flags : std::vector<uint8_t>{};
+}
+
+std::vector<float> contourSamples(const FxContour& c) { return contourLut(c).value_or(std::vector<float>{}); }
 
 std::string effectName(FxKind k)
 {
@@ -2872,8 +2894,10 @@ std::vector<uint8_t> encodeStyle(const LayerStyle& s, const GlobalLight*)
         w.contour(e.bevelContourCurve);
     }
     // Ajout en fin de bloc, que les versions d'avant ignorent : les décalages des motifs, puis leurs angles et leurs valeurs
-    // exactes, puis les encres de leurs couleurs, s'il y en a
-    const bool inks = std::any_of(s.items.begin(), s.items.end(), [](const Effect& e) { return !e.inks.all().empty(); });
+    // exactes, puis les encres de leurs couleurs, puis les points d'angle de leurs contours, s'il y en a
+    const auto curves = [](const Effect& e) { return std::array{&e.contour, &e.gloss, &e.bevelContourCurve}; };
+    const bool mixed = std::ranges::any_of(s.items, [&](const Effect& e) { return std::ranges::any_of(curves(e), [](const FxContour* c) { return !c->mixed.empty(); }); });
+    const bool inks = mixed || std::any_of(s.items.begin(), s.items.end(), [](const Effect& e) { return !e.inks.all().empty(); });
     const bool exact = inks || std::any_of(s.items.begin(), s.items.end(), [](const Effect& e) { return e.pattern.exact != nullptr; });
     const bool turned = exact || std::any_of(s.items.begin(), s.items.end(), [](const Effect& e) { return e.patternAngle != 0; });
     if (turned || std::any_of(s.items.begin(), s.items.end(), [](const Effect& e) { return e.phaseX != 0 || e.phaseY != 0; }))
@@ -2893,6 +2917,9 @@ std::vector<uint8_t> encodeStyle(const LayerStyle& s, const GlobalLight*)
                 for (float v : cmyk) w.f32(v);
             }
         }
+    if (mixed)
+        for (const Effect& e : s.items)
+            for (const FxContour* c : curves(e)) w.bytes(c->mixed);
     return w.o;
 }
 
@@ -2978,6 +3005,9 @@ std::optional<LayerStyle> decodeStyle(const uint8_t* data, size_t size)
             for (float& v : cmyk) v = std::clamp(r.f32(), 0.f, 1.f);
             if (r.ok && std::ranges::all_of(cmyk, [](float v) { return std::isfinite(v); })) e.inks.add(rgb, cmyk);
         }
+    for (Effect& e : s.items)
+        for (FxContour* c : {&e.contour, &e.gloss, &e.bevelContourCurve})
+            if (const std::vector<uint8_t> flags = r.bytes(); r.ok && !flags.empty() && flags.size() == c->points.size()) c->setCorners(flags);
     return s;
 }
 

@@ -69,6 +69,8 @@
 #include <DockWidgetTab.h>
 #include <FloatingDockContainer.h>
 
+#include <QSlider>
+#include <QMouseEvent>
 #include <QAbstractSpinBox>
 #include <QAction>
 #include <QActionGroup>
@@ -339,13 +341,33 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
             a->setCheckable(true);
             a->setChecked(info == statusInfo_);
             a->setActionGroup(group);
-            // L'exposition d'aperçu 32 bits n'a pas encore de commande.
-            a->setEnabled(info != StatusInfo::Exposure32);
             connect(a, &QAction::triggered, this, [this, info] { setStatusInfo(info); });
         }
         infoButton_->setMenu(menu);
     }
     statusBar()->addWidget(zoomField_);
+    // Exposition 32 bits : un curseur qui ne change que l'aperçu ; un double-clic le remet à zéro
+    struct ExposureSlider : QSlider {
+        ExposureSlider() : QSlider(Qt::Horizontal) {}
+        void mouseDoubleClickEvent(QMouseEvent*) override { setValue(0); }
+    };
+    exposureSlider_ = new ExposureSlider;
+    exposureSlider_->setObjectName(QStringLiteral("statusExposure"));
+    exposureSlider_->setAccessibleName(tr("Exposition 32 bits"));
+    exposureSlider_->setToolTip(tr("Régler l'exposition de l'aperçu 32 bits, sans changer l'image. Double-cliquez pour revenir à zéro"));
+    exposureSlider_->setRange(-2000, 2000);
+    exposureSlider_->setSingleStep(10);
+    exposureSlider_->setPageStep(100);
+    exposureSlider_->setFixedWidth(140);
+    connect(exposureSlider_, &QSlider::valueChanged, this, [this](int hundredths) {
+        CanvasWidget* c = currentCanvas();
+        if (!c) return;
+        img::ViewColor v = c->viewColor();
+        v.hdr.exposure = static_cast<float>(hundredths) / 100.f;
+        c->setViewColor(v);
+        updateStatus();
+    });
+    statusBar()->addWidget(exposureSlider_);
     statusBar()->addWidget(infoLabel_);
     statusBar()->addWidget(infoButton_);
 

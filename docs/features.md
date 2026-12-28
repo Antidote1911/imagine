@@ -85,6 +85,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Edit › Toolbar: reorder tool groups, move tools to Extra Tools (the « … » button); the Show row shows or hides the « … » button, the colours, Quick Mask and Screen Mode at once
 - Menus taller than the screen scroll (arrows at the top and bottom) instead of running off the bottom
 - Status bar: editable zoom field and the document information menu (sizes, dimensions, current tool, layer count…)
+- 32-bit Exposure, in that menu: a slider brightens or darkens the preview of a 32-bit document without changing the image. Double-click it to return to zero
 - Right-click menus: Layers panel (layer, group, several layers, thumbnail, mask, vector mask, effects), canvas (per tool), document tab
 - Without a selection, a right-click with a marquee, a lasso, Quick Selection or Patch opens the menu of the active pixel layer.
 - Tool options are kept from one launch to the next: active tool, colours, brushes (tip and dynamics included)
@@ -198,7 +199,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Preferences › Interface › Border: a drop shadow, a one-pixel black line or nothing around the image.
 - The **Preferences** search can show every setting it finds and outlines the one you choose.
 - The **Preset Manager** also organizes tool presets and contours, and imports Photoshop `.shc` files.
-  If a contour mixes corner points and smooth points, Imagine joins all its points with straight lines.
+  A contour that mixes corner points and smooth points keeps both, in PSD files too.
 - To reset preferences, close other instances of Imagine and hold **Ctrl+Alt+Shift** at launch on
   Windows or X11. On all platforms, including Wayland, you can also run `imagine --reset-preferences`.
   Imagine asks for confirmation and keeps recent files, presets and saved shortcut sets.

@@ -48,11 +48,13 @@ std::vector<FxContour> readContours(Reader r, size_t count, bool legacy)
             c.points.emplace_back(x / 255.f, y / 255.f);
         }
         if (curve == 2) {
+            std::vector<uint8_t> corners;
             for (size_t i = 0; i < points; ++i) {
                 const uint8_t smooth = r.u8();
                 if (smooth > 1) invalid();
-                c.corners |= smooth == 0;
+                corners.push_back(smooth == 0);
             }
+            c.setCorners(corners);
         }
         const uint32_t lo = r.u32(), hi = r.u32();
         // La plage constante permet de distinguer les anciens fichiers d'une courbe Photoshop tronquée.
@@ -106,7 +108,7 @@ Bytes writeShc(const std::vector<FxContour>& contours)
             w.u16(level(points[i].second));
             w.u16(level(points[i].first));
         }
-        for (size_t i = 0; i < n; ++i) w.u8(!c.corners);
+        for (size_t i = 0; i < n; ++i) w.u8(!c.corner(i));
         w.u32(0);
         w.u32(0);
     }

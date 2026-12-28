@@ -7261,6 +7261,36 @@ private slots:
         canvas->setViewColor(view);
         QVERIFY(std::abs(centre() - 188) <= 1);
         canvas->setViewColor({});
+        // Barre d'état › Exposition 32 bits : le même réglage, par un curseur qu'un double-clic remet à zéro ; aucun état
+        {
+            const int states = s->history().count();
+            w.setStatusInfo(MainWindow::StatusInfo::Exposure32);
+            auto* slider = w.findChild<QSlider*>(QStringLiteral("statusExposure"));
+            QVERIFY(slider && slider->isVisibleTo(&w) && slider->isEnabled() && slider->value() == 0);
+            QCOMPARE(w.statusInfoText(), QStringLiteral("Exposition : 0,00"));
+            slider->setValue(-300);
+            QCOMPARE(canvas->viewColor().hdr.exposure, -3.f);
+            QCOMPARE(w.statusInfoText(), QStringLiteral("Exposition : -3,00"));
+            QVERIFY(std::abs(centre() - 188) <= 1);
+            QTest::mouseDClick(slider, Qt::LeftButton);
+            QCOMPARE(canvas->viewColor().hdr.exposure, 0.f);
+            QCOMPARE(s->history().count(), states);
+            view.hdr = {};
+            view.hdr.highlights = true;
+            canvas->setViewColor(view);
+            w.setStatusInfo(MainWindow::StatusInfo::Exposure32);
+            QVERIFY(!slider->isEnabled());
+            QCOMPARE(w.statusInfoText(), QStringLiteral("Compression des hautes lumières"));
+            canvas->setViewColor({});
+            int back = 0; // de retour avant le passage en 32 bits : rien à régler
+            for (; s->doc().color.format.sample == img::SampleType::F32 && back < 50; ++back) s->undo();
+            w.setStatusInfo(MainWindow::StatusInfo::Exposure32);
+            QVERIFY(!slider->isVisibleTo(&w));
+            QCOMPARE(w.statusInfoText(), QStringLiteral("L'exposition n'agit qu'en 32 bits"));
+            while (back-- > 0) s->redo();
+            w.setStatusInfo(MainWindow::StatusInfo::DocumentSizes);
+            QVERIFY(!slider->isVisibleTo(&w));
+        }
         // Outils : refusés, avec la raison
         QSignalSpy spoken(canvas, &CanvasWidget::refused);
         disconnect(canvas, &CanvasWidget::refused, &w, nullptr); // pas de boîte

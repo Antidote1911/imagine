@@ -1068,6 +1068,7 @@ public:
 private:
     class QLineEdit* zoomField_ = nullptr;
     class QToolButton* infoButton_ = nullptr;
+    class QSlider* exposureSlider_ = nullptr; // « Exposition 32 bits » de la barre d'état, en centièmes de diaphragme
     StatusInfo statusInfo_ = StatusInfo::DocumentSizes;
     QString statusInfoText(StatusInfo info, const CanvasWidget* canvas) const;
     bool infoRow(StatusInfo info) const { return infoRows_ & (1 << static_cast<int>(info)); }

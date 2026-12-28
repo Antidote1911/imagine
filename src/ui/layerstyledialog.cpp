@@ -1046,7 +1046,7 @@ void LayerStyleDialog::buildPages()
             const img::FxContour& now = ref(*e);
             int found = 0;
             for (size_t i = 0; i < contours.size(); ++i)
-                if (contours[i].linear() ? now.linear() : contours[i].points == now.points && contours[i].corners == now.corners) {
+                if (contours[i].linear() ? now.linear() : contours[i].sameCurve(now)) {
                     found = static_cast<int>(i);
                     break;
                 }

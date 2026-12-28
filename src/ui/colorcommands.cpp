@@ -234,6 +234,7 @@ void MainWindow::addColorHandlers(QHash<QString, Handler>& h)
                      img::ViewColor v = c->viewColor();
                      v.hdr = *hdr;
                      c->setViewColor(v);
+                     updateStatus(); // Exposition 32 bits
                  }
              }});
     h.insert(QStringLiteral("file.automate.conditionalModeChange"), {[this] {

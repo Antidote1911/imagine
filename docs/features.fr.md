@@ -92,6 +92,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Edition › Barre d'outils : groupes réordonnés, outils mis de côté dans les outils supplémentaires (bouton « … ») ; la rangée Afficher montre ou cache tout de suite le bouton « … », les couleurs, le mode Masque et le mode d'affichage
 - Les menus plus hauts que l'écran défilent (flèches en haut et en bas) au lieu de dépasser en bas
 - Barre d'état : champ de zoom modifiable et menu des informations du document (tailles, dimensions, outil actif, nombre de calques…)
+- Exposition 32 bits, dans ce menu : un curseur éclaircit ou assombrit l’aperçu d’un document 32 bits, sans changer l’image. Un double-clic le remet à zéro
 - Menus du clic droit : panneau Calques (calque, groupe, plusieurs calques, vignette, masque, masque vectoriel, effets), image (selon l'outil), onglet du document
 - Sans sélection, un clic droit avec un rectangle de sélection, un lasso, Sélection rapide ou Pièce ouvre le menu du calque de
   pixels actif.
@@ -1067,8 +1068,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Les courbes de réponse ne sont pas gardées dans ce format.
 - Le panneau Formes propose aussi les groupes Formes sèches, Formes humides et Formes à effets spéciaux.
 - Edition › Paramètres prédéfinis › Gestionnaire des paramètres prédéfinis renomme et supprime formes, formes personnalisées et motifs ; Migrer les paramètres prédéfinis ajoute les groupes de dégradés, de styles et de formes et les outils prédéfinis d'un autre fichier de réglages d'Imagine
-  Il gère aussi les contours et importe les fichiers `.shc` de Photoshop. Si un contour associe des angles et des points
-  lissés, Imagine relie tous ses points par des segments droits.
+  Il gère aussi les contours et importe les fichiers `.shc` de Photoshop. Un contour qui associe des angles et des points
+  lissés garde les deux, aussi dans les PSD.
 - Panneau Paramètres de forme (F5) : angle, arrondi et retournements de la pointe, Dynamique de forme, Diffusion, Texture, Forme double, Dynamique de la couleur, Transfert et Pose du pinceau, avec un aperçu du trait.
   Le cadenas d'une section garde ses réglages quand vous changez de forme. Protéger la texture garde le même motif d'une forme à l'autre.
   Le bouton de courbe à côté de **Contrôle** règle la réponse à la pression, à l'inclinaison ou au fondu.

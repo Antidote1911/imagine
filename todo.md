@@ -789,7 +789,8 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 - [x] Import des deux bibliothèques `.shc` de Photoshop 28.1.0 (séries 282 et 314). Les 30 et 12 contours, soit 249 points,
       se relisent après enregistrement. La version propre à la courbe suit le nom. Les anciennes bibliothèques d’Imagine
       restent lisibles. Essai `testShc` avec plusieurs entrées, des noms localisés et des fichiers tronqués.
-- [ ] Garder le lissage par point d’un contour `.shc` mixte. Imagine applique pour l’instant le même réglage à toute la courbe.
+- [x] Contour de style à points lisses et à angles mêlés : chaque point garde son réglage dans le rendu, les PSD, les `.shc` et les
+  `.imagine` (en fin de bloc, une version d'avant montre des segments droits), série 371. Essai `testContourCorners`.
 - [x] Idées d'Affinity, série 283 (`affinity.md`, 1, 2 et 6) : aperçu du clic pour six outils ou cibles de plus et pour la ligne avec Maj ; calques liés, cartes
   et masques dynamiques suivent aussi dégradé classique, Marionnette, Perspective, échelle basée sur le contenu et glisser dans la pile ; filtres placés et masque
   filtrant partagés entre objets liés. Essais `brushResultPreviewMore`, `brushResultPreviewFilterMask`, `liveUnseenGestures`, `liveUnseenFollowers`,
@@ -1998,7 +1999,7 @@ est terminée. Les écarts qui restent sont en section 7.
 #### Panneaux et formes prédéfinies
 
 - [ ] Informations. La taille du document avec calques reste une estimation. « Exposition 32 bits »
-      reste grisé comme dans la barre d’état.
+      reste grisé : c’est un curseur de la barre d’état.
 - [ ] Panneaux Bibliothèques et Scripts
 - [x] Panneau Formes : Créer un groupe, Créer une forme et Supprimer, série 180. Supprimer ne s'annule pas, comme dans PhotoCraft.
 - [ ] Symétrie : Ondulation, Cercle, Spirale et Lignes parallèles sont grisés, PhotoCraft n'en donne pas la règle ;
@@ -2013,8 +2014,8 @@ est terminée. Les écarts qui restent sont en section 7.
 
 #### Affichage, déplacement et remplissage
 
-- [ ] Barre d'état : « Exposition 32 bits » grisé ; le texte de « Objets dynamiques » est traduit
-      de l'anglais ;
+- [x] Barre d'état : « Exposition 32 bits » a un curseur qui règle l'aperçu sans changer l'image, série 370 (essai `exactPrecision`).
+- [ ] Barre d'état : le texte de « Objets dynamiques » est traduit de l'anglais ;
       tailles du document estimées d'après les tuiles des calques ; la barre est
       au bas de la fenêtre, pas sous chaque document
 - [x] Trait blanc d'un pixel entre les panneaux et le bord où l'Historique est replié : disparu avec la barre d'ADS, remplacée par la

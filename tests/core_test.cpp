@@ -32088,6 +32088,59 @@ static void testShc()
     CHECK(!readShc(other).error.empty());
 }
 
+// Contour de style à angles et points lisses mêlés (Cnty des PSD, craft-psd) : rendu, .shc, descripteur, fichier d'Imagine
+static void testContourCorners()
+{
+    img::FxContour c{"Mêlé", {{0.f, 0.f}, {51 / 255.f, 204 / 255.f}, {153 / 255.f, 51 / 255.f}, {1.f, 1.f}}};
+    c.setCorners({0, 1, 0, 0});
+    CHECK(c.corners && c.mixed.size() == 4 && !c.corner(0) && c.corner(1) && !c.corner(2));
+    const std::vector<float> s = contourSamples(c);
+    const auto at = [](const std::vector<float>& v, double x) { return v[static_cast<size_t>(std::lround(x * double(v.size() - 1)))]; };
+    CHECK(std::abs(at(s, 0.1) - 0.4f) < 0.003f && std::abs(at(s, 0.2) - 0.8f) < 0.01f); // deux points : un segment
+    const auto run = curveSamples({c.points.begin() + 1, c.points.end()});             // après l'angle : sa propre courbe
+    for (const int k : {80, 120, 153, 200, 240}) CHECK(std::abs(at(s, k / 255.0) - run[static_cast<size_t>(k)]) < 0.003f);
+    CHECK(std::abs(at(s, 0.8) - 0.6f) > 0.02f); // ni un segment
+    img::FxContour smooth = c, sharp = c;
+    smooth.setCorners({0, 0, 0, 0});
+    sharp.setCorners({1, 1, 1, 1});
+    CHECK(!smooth.corners && smooth.mixed.empty() && sharp.corners && sharp.mixed.empty() && !c.sameCurve(sharp) && !c.sameCurve(smooth));
+    CHECK(std::abs(at(contourSamples(smooth), 0.1) - 0.4f) > 0.02f); // ni une courbe d'un seul tenant
+    CHECK(std::abs(at(contourSamples(sharp), 0.8) - 0.6f) < 0.003f);
+    // Les points dans le désordre gardent chacun leur réglage
+    img::FxContour shuffled{"Mêlé", {c.points[2], c.points[0], c.points[3], c.points[1]}};
+    shuffled.setCorners({0, 0, 0, 1});
+    CHECK(contourSamples(shuffled) == s);
+
+    const auto shc = img::psd::readShc(img::psd::writeShc({c, smooth, sharp}));
+    CHECK(shc.contours.size() == 3 && shc.contours[0].sameCurve(c) && shc.contours[1].sameCurve(smooth) && shc.contours[2].sameCurve(sharp));
+
+    LayerStyle style;
+    for (const FxKind kind : {FxKind::DropShadow, FxKind::BevelEmboss}) {
+        Effect e = defaultEffect(kind);
+        e.enabled = true;
+        e.contour = c;
+        e.bevelContour = true;
+        e.gloss = sharp;
+        e.bevelContourCurve = c;
+        style.items.push_back(e);
+    }
+    const auto bytes = encodeStyle(style);
+    const auto back = decodeStyle(bytes.data(), bytes.size());
+    CHECK(back && back->items.size() == 2);
+    for (const Effect& e : back->items) CHECK(e.contour.sameCurve(c) && e.gloss.sameCurve(sharp) && e.bevelContourCurve.sameCurve(c));
+    for (Effect& e : style.items) e.contour = e.bevelContourCurve = sharp;
+    const auto plain = encodeStyle(style); // sans mélange, le bloc ne change pas ; le nouveau n'y ajoute que sa fin
+    CHECK(plain.size() < bytes.size());
+    CHECK(decodeStyle(bytes.data(), plain.size())->items[0].contour.corners); // une version d'avant : des segments droits
+    for (Effect& e : style.items) e.contour = e.bevelContourCurve = c;
+    const auto described = img::atn::style(img::atn::styleOp(style));
+    CHECK(described && described->items.size() == 2);
+    for (const Effect& e : described->items) {
+        if (e.kind == FxKind::DropShadow) CHECK(e.contour.corner(1) && !e.contour.corner(0) && !e.contour.corner(2) && e.contour.points.size() == 4);
+        else CHECK(e.gloss.corners && e.gloss.mixed.empty() && e.bevelContourCurve.corner(1) && !e.bevelContourCurve.corner(2));
+    }
+}
+
 static void testPat()
 {
     using namespace img::psd;
@@ -55217,6 +55270,7 @@ static void testFrequencySeparation()
     X(testExactPatterns) \
     X(testPat) \
     X(testShc) \
+    X(testContourCorners) \
     X(testExactPatternLayers) \
     X(testExactSmartObjects) \
     X(testExactStacks) \

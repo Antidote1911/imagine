@@ -1532,7 +1532,7 @@ void MainWindow::editInfoOptions()
         const auto info = static_cast<StatusInfo>(action->data().toInt());
         auto* box = new QCheckBox(action->text());
         box->setObjectName(QStringLiteral("infoRow%1").arg(static_cast<int>(info)));
-        box->setEnabled(action->isEnabled());
+        box->setEnabled(info != StatusInfo::Exposure32); // un curseur de la barre d'état, pas une ligne du panneau
         box->setChecked(box->isEnabled() && infoRow(info));
         const int i = static_cast<int>(boxes.size());
         rows->addWidget(box, i % height, i / height);
@@ -1568,7 +1568,7 @@ void MainWindow::updateInfoStatus()
     if (currentCanvas() && infoButton_) {
         for (const auto* action : infoButton_->menu()->actions()) {
             const auto info = static_cast<StatusInfo>(action->data().toInt());
-            if (info == StatusInfo::DocumentSizes || info == StatusInfo::DocumentProfile || !infoRow(info) || !action->isEnabled()) continue;
+            if (info == StatusInfo::DocumentSizes || info == StatusInfo::DocumentProfile || !infoRow(info) || info == StatusInfo::Exposure32) continue;
             lines << statusInfoText(info, currentCanvas());
         }
     }
@@ -1806,7 +1806,12 @@ QString MainWindow::statusInfoText(StatusInfo info, const CanvasWidget* c) const
     case StatusInfo::Efficiency: return tr("Efficacité : 100 %");
     case StatusInfo::Timing: return lastDuration_ < 0 ? tr("Durée : —") : tr("%1 s").arg(QLocale().toString(lastDuration_, 'f', 1));
     case StatusInfo::CurrentTool: return toolName(tools_.tool);
-    case StatusInfo::Exposure32: return QString();
+    case StatusInfo::Exposure32: {
+        if (d.color.format.sample != img::SampleType::F32) return tr("L'exposition n'agit qu'en 32 bits");
+        const float exposure = c->viewColor().hdr.exposure;
+        return c->viewColor().hdr.highlights ? tr("Compression des hautes lumières")
+                                             : tr("Exposition : %1").arg((exposure > 0 ? QStringLiteral("+") : QString()) + QLocale().toString(exposure, 'f', 2));
+    }
     case StatusInfo::SmartObjects: {
         // Comme Photoshop : les objets liés dont le fichier manque ou a changé
         int missing = 0, changed = 0;
@@ -1905,6 +1910,13 @@ void MainWindow::updateStatus()
     if (!zoomField_->hasFocus()) zoomField_->setText(c ? percent(c) : QString());
     zoomField_->setEnabled(c != nullptr);
     infoLabel_->setText(statusInfoText());
+    const bool exposes = c && statusInfo_ == StatusInfo::Exposure32 && c->session()->doc().color.format.sample == img::SampleType::F32;
+    exposureSlider_->setVisible(exposes);
+    if (exposes) {
+        const QSignalBlocker block(exposureSlider_);
+        exposureSlider_->setEnabled(!c->viewColor().hdr.highlights); // l'autre méthode n'a pas d'exposition
+        exposureSlider_->setValue(static_cast<int>(std::lround(c->viewColor().hdr.exposure * 100)));
+    }
     infoButton_->setVisible(c != nullptr);
 }
 

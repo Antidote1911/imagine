@@ -29,8 +29,13 @@ struct FxContour {
     std::string name = "Linéaire";
     CurvePoints points{}; // entrée → sortie, 0 à 1
     bool corners = false; // segments droits entre les points (contours prédéfinis), sinon courbe lissée
+    std::vector<uint8_t> mixed{}; // un drapeau par point quand seuls certains sont des angles (corners est alors vrai), sinon vide
+    void setCorners(const std::vector<uint8_t>& flags); // un par point
+    bool corner(size_t i) const { return i < mixed.size() ? mixed[i] != 0 : corners; }
+    bool sameCurve(const FxContour& o) const { return points == o.points && corners == o.corners && mixed == o.mixed; }
     bool linear() const { return points.size() < 2 || (points.size() == 2 && points[0] == std::pair{0.f, 0.f} && points[1] == std::pair{1.f, 1.f}); }
 };
+std::vector<float> contourSamples(const FxContour& c); // la courbe tracée, à pas égaux de 0 à 1 ; vide : linéaire
 // Contours prédéfinis de Photoshop, dans l'ordre de son sélecteur
 std::vector<FxContour> builtinContours();
 
