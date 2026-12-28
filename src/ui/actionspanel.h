@@ -62,6 +62,9 @@ public:
     // Un geste d'un panneau ou d'un outil devient une étape (actionrecorder.h) ; listening : c'est le moment d'en relever
     bool listening() const { return recording_ && !playing_ && depth_ == 0 && !insertDialog_; }
     bool recordingStep() const { return pendingRecord_ || listening(); }
+    // Le journal détaillé de l'historique : les réglages d'une commande sont relevés même sans enregistrement
+    void noteValues(bool on) { noting_ = on; }
+    const img::ActionStep* notedStep() const { return pendingRecord_ ? &pending_ : nullptr; }
     void addStep(const img::ActionStep& step, recorder::Merge merge = recorder::Merge::None);
     void replaceCommand(const img::ActionStep& step); // la commande en cours s'enregistre comme cette étape
     void dropCommand() { pendingCancelled_ = true; }  // elle n'a rien fait : pas d'étape
@@ -183,7 +186,7 @@ private:
     std::string callingSet_; // ensemble de l'action en cours
     bool mergeable_ = false; // la dernière étape ajoutée peut recevoir la suivante (recorder::Merge)
     int depth_ = 0;          // commandes imbriquées : seule la première est enregistrée
-    bool pendingRecord_ = false;
+    bool pendingRecord_ = false, noting_ = false;
     img::ActionStep pending_;
     bool pendingCancelled_ = false;
     QString stepRefusal_;

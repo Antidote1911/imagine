@@ -750,7 +750,7 @@ bool ActionsPanel::beginCommand(const QString& id, const QString& label)
         return false;
     }
     ++depth_;
-    if (depth_ == 1 && ((recording_ && !playing_) || rerecord_)) {
+    if (depth_ == 1 && ((recording_ && !playing_) || rerecord_ || (noting_ && !playing_))) {
         pendingRecord_ = true;
         pending_ = img::ActionStep{};
         pending_.command = toStd(id);

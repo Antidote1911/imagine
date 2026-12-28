@@ -697,7 +697,15 @@ void MainWindow::logHistory(const QString& label, bool opening)
 {
     if (!prefs_.historyLog || prefs_.historyLogFile.isEmpty() || (prefs_.historyLogDetail == 0 && !opening)) return;
     QString line = label;
-    if (prefs_.historyLogDetail == 2 && !runningCommand_.isEmpty()) line += QStringLiteral("  ") + runningCommand_;
+    if (prefs_.historyLogDetail == 2 && !runningCommand_.isEmpty()) {
+        line += QStringLiteral("  ") + runningCommand_;
+        // Les réglages de sa boîte, comme le panneau Actions les écrit (PhotoCraft history_log : les paramètres)
+        if (const img::ActionStep* step = actionsPanel_->notedStep()) {
+            QStringList values;
+            for (const std::string& d : step->details) values << QString::fromStdString(d).simplified();
+            if (!values.isEmpty()) line += QStringLiteral("  ") + values.join(QStringLiteral(" ; "));
+        }
+    }
     // Un échec ne reprend ni le travail ni la ligne : il se dit une fois, avec le fichier et la raison (PhotoCraft)
     QFile file(prefs_.historyLogFile);
     if (!file.open(QIODevice::WriteOnly | QIODevice::Append | QIODevice::Text) || file.write(line.toUtf8() + '\n') < 0 || !file.flush())
