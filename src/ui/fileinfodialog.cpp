@@ -59,7 +59,10 @@ FileMetadata metadataOf(const QString& path)
     const std::span<const uint8_t> file(bytes, static_cast<size_t>(f.size()));
     if (img::isHeif(file.first(std::min<size_t>(file.size(), 65536)))) {
         std::vector<uint8_t> exif = img::heifExif(file);
-        return {{}, img::readGps(exif, {}), img::readCamera(exif, {}), std::move(exif)};
+        std::string xmp = img::heifXmp(file);
+        const img::GpsRows gps = img::readGps(exif, xmp);
+        const img::CameraRows camera = img::readCamera(exif, xmp);
+        return {std::move(xmp), gps, camera, std::move(exif)};
     }
     const img::MetadataBlocks blocks = img::metadataBlocks(file);
     std::vector<uint8_t> exif;

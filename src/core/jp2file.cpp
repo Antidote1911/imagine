@@ -115,7 +115,7 @@ std::vector<uint8_t> container(const FlatImage& f, std::span<const uint8_t> stre
     const uint32_t colr = f.icc.empty() ? 15 : uint32_t(11 + f.icc.size());
     const uint32_t cdef = f.alpha ? 10 + 6 * channels : 0;
     std::vector<uint8_t> bytes;
-    bytes.reserve(94 + colr + cdef + f.exif.size() + stream.size());
+    bytes.reserve(94 + colr + cdef + f.exif.size() + 24 + f.xmp.size() + stream.size());
     auto u16 = [&](uint32_t x) { bytes.push_back(uint8_t(x >> 8)); bytes.push_back(uint8_t(x)); };
     auto u32 = [&](uint32_t x) { u16(x >> 16); u16(x); };
     auto tag = [&](const char* s) { bytes.insert(bytes.end(), s, s + 4); };
@@ -137,6 +137,12 @@ std::vector<uint8_t> container(const FlatImage& f, std::span<const uint8_t> stre
         u32(uint32_t(24 + f.exif.size())); tag("uuid");
         bytes.insert(bytes.end(), kExif, kExif + 16);
         bytes.insert(bytes.end(), f.exif.begin(), f.exif.end());
+    }
+    if (!f.xmp.empty()) { // celle du paquet XMP, sous l'identifiant de la norme
+        static constexpr uint8_t kXmp[] = {0xBE, 0x7A, 0xCF, 0xCB, 0x97, 0xA9, 0x42, 0xE8, 0x9C, 0x71, 0x99, 0x94, 0x91, 0xE3, 0xAF, 0xAC};
+        u32(uint32_t(24 + f.xmp.size())); tag("uuid");
+        bytes.insert(bytes.end(), std::begin(kXmp), std::end(kXmp));
+        bytes.insert(bytes.end(), f.xmp.begin(), f.xmp.end());
     }
     u32(0); tag("jp2c"); // dernière boîte, jusqu'à la fin du fichier
     bytes.insert(bytes.end(), stream.begin(), stream.end());

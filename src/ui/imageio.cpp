@@ -995,6 +995,7 @@ bool writeTo(const img::FileSink& to, const img::Document& doc, const QString& s
     if (exr) return put(img::encodeExr(flat)) || fail(tr("Image trop grande."));
     if (hdr) return put(img::encodeHdr(flat)) || fail(tr("Image trop grande."));
     QImage image = imageOf(img::bandsOf(flat));
+        flat.xmp = img::documentXmp(doc);
     if (image.isNull()) return fail(tr("Image trop grande."));
     if (gif) {
         if (image.format() != QImage::Format_Indexed8) image = image.convertToFormat(QImage::Format_ARGB32).convertToFormat(QImage::Format_Indexed8, Qt::DiffuseDither);

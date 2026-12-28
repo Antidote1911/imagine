@@ -68,6 +68,22 @@ std::vector<uint8_t> heifExif(std::span<const uint8_t> data)
     return bytes;
 }
 
+std::string heifXmp(std::span<const uint8_t> data)
+{
+    Primary file;
+    if (!file.open(data)) return {};
+    std::vector<heif_item_id> ids(static_cast<size_t>(std::max(0, heif_image_handle_get_number_of_metadata_blocks(file.handle, "mime"))));
+    if (!ids.empty()) ids.resize(static_cast<size_t>(std::max(0, heif_image_handle_get_list_of_metadata_block_IDs(file.handle, "mime", ids.data(), int(ids.size())))));
+    for (const heif_item_id id : ids) {
+        const char* type = heif_image_handle_get_metadata_content_type(file.handle, id);
+        const size_t n = heif_image_handle_get_metadata_size(file.handle, id);
+        if (!type || std::string_view(type) != "application/rdf+xml" || !n || n > 16 * 1024 * 1024) continue;
+        std::string packet(n, '\0');
+        if (heif_image_handle_get_metadata(file.handle, id, packet.data()).code == heif_error_Ok) return packet;
+    }
+    return {};
+}
+
 CameraInfo heifCameraInfo(std::span<const uint8_t> data) { return readCameraInfo(heifExif(data)); }
 
 namespace
@@ -317,6 +333,7 @@ std::vector<uint8_t> encodeAvif(const FlatImage& f, int quality, std::string& er
     if (!ok(heif_context_encode_image(context.get(), raw, encoder, nullptr, &handle))) return {};
     const std::unique_ptr<heif_image_handle, decltype(&heif_image_handle_release)> written(handle, heif_image_handle_release);
     if (!f.exif.empty() && !ok(heif_context_add_exif_metadata(context.get(), handle, f.exif.data(), int(f.exif.size())))) return {};
+    if (!f.xmp.empty() && !ok(heif_context_add_XMP_metadata(context.get(), handle, f.xmp.data(), int(f.xmp.size())))) return {};
     std::vector<uint8_t> bytes;
     heif_writer writer{};
     writer.writer_api_version = 1;

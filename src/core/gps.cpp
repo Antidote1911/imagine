@@ -648,6 +648,10 @@ MetadataBlocks metadataBlocks(std::span<const uint8_t> f)
             // JPEG XL : quatre octets disent où commence le bloc TIFF ; JPEG 2000 : une boîte uuid
             if (std::memcmp(p + at + 4, "Exif", 4) == 0 && n > 4 && be32(body) < n - 4) exif(at + head + 4 + be32(body), n - 4 - be32(body));
             if (std::memcmp(p + at + 4, "uuid", 4) == 0 && n > 16 && std::memcmp(body, "JpgTiffExif->JP2", 16) == 0) exif(at + head + 16, n - 16);
+            // Le paquet XMP : une boîte xml dans le JPEG XL, une autre boîte uuid dans le JPEG 2000
+            static constexpr uint8_t kXmp[] = {0xBE, 0x7A, 0xCF, 0xCB, 0x97, 0xA9, 0x42, 0xE8, 0x9C, 0x71, 0x99, 0x94, 0x91, 0xE3, 0xAF, 0xAC};
+            if (out.xmp.empty() && n && p[4] == 'J' && std::memcmp(p + at + 4, "xml ", 4) == 0) out.xmp = text(at + head, n);
+            if (out.xmp.empty() && n > 16 && std::memcmp(p + at + 4, "uuid", 4) == 0 && std::memcmp(body, kXmp, 16) == 0) out.xmp = text(at + head + 16, n - 16);
             at += len;
         }
     } else if (p[0] == p[1] && (p[0] == 'I' || p[0] == 'M')) { // TIFF et fichiers RAW qui en ont la forme
