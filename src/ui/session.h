@@ -1760,6 +1760,11 @@ public:
     // transformation ; vide pour un autre calque, un cadre d'image, un objet déformé ou au contenu illisible (PhotoCraft)
     std::optional<std::pair<QRectF, img::Homography>> smartBox(int i) const;
     bool placing() const { return placement_.has_value(); } // une image importée attend sa boîte
+    bool transformingPixelLayer() const // un calque de pixels, seul
+    {
+        return floating_ && floating_->members.empty() && !floating_->outline && !floating_->maskOnly && !floating_->ofPath() && floating_->original.hasPixels() &&
+               !floating_->original.smart && !floating_->original.text && !floating_->original.shape && !floating_->original.fill;
+    }
     bool transformingSmartObject() const
     {
         return floating_ && floating_->members.empty() && !floating_->outline && !floating_->maskOnly && !floating_->ofPath() && floating_->original.smart &&

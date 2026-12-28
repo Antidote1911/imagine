@@ -3372,6 +3372,10 @@
         <translation>Type Layer</translation>
     </message>
     <message>
+        <source>Calque de texte vertical</source>
+        <translation>Vertical Type Layer</translation>
+    </message>
+    <message>
         <source>Aucun dictionnaire pour %1. L&apos;orthographe de ces mots n&apos;est pas vérifiée.</source>
         <translation>No spelling dictionary for %1. Words in these languages are not checked.</translation>
     </message>

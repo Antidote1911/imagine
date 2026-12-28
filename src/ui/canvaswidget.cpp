@@ -8382,6 +8382,7 @@ bool CanvasWidget::beginTransform(TransformMode mode, bool outline, bool path, s
             emit message(tr("Une symétrie droite ne peut pas être déformée."));
             return true;
         }
+    freeWarp_ = false;
         rememberWarpStep();
         if (mode == TransformMode::Warp ? !openStoredWarp() && !t.makeWarp() : !t.leaveWarp()) {
             emit message(tr("La boîte est trop déformée pour conserver la grille. Déplacez un coin."));
@@ -8516,7 +8517,10 @@ bool CanvasWidget::commitTransform(const QString& again)
     // image qu'on vient d'importer, qui a déjà la sienne
     const bool smartStep = session_->transformingSmartObject() && !session_->placing() && !t.warp && !t.held && !t.contentAware && t.isIdentity() &&
                            (transformMode_ == TransformMode::Free || transformMode_ == TransformMode::Scale);
-    const QString label = session_->transformingPath() ? QString() : again; // un tracé garde « Transformer le tracé »
+    QString label = session_->transformingPath() ? QString() : again; // un tracé garde « Transformer le tracé »
+    // La grille ouverte par le bouton de la barre depuis une boîte intacte reste une transformation manuelle, sur un calque de
+    // pixels ; Transformation › Déformation garde son nom (PhotoCraft #17579)
+    if (label.isEmpty() && std::exchange(freeWarp_, false) && t.warp && session_->transformingPixelLayer()) label = tr("Transformation manuelle");
     const img::Resample method = transformMethod(); // Bilinéaire à la place d'un bicubique grisé en RVB 32 bits
     const int recordedMethod = recorder::Op::MethodShift * (1 + static_cast<int>(method)); // pour l'étape d'une action
     t.active = false;
@@ -9183,7 +9187,11 @@ bool CanvasWidget::stepWarp(int by)
 
 void CanvasWidget::toggleWarp()
 {
-    if (isTransforming()) beginTransform(tools_->transform.warp ? TransformMode::Free : TransformMode::Warp);
+    if (!isTransforming()) return;
+    const TransformState& t = tools_->transform;
+    const bool leaves = t.warp.has_value(), untouched = t.isIdentity();
+    beginTransform(leaves ? TransformMode::Free : TransformMode::Warp);
+    freeWarp_ = leaves ? bool(t.held) : untouched && t.warp;
 }
 
 void CanvasWidget::warpSplit(img::WarpSplit how)
@@ -13429,6 +13437,11 @@ void CanvasWidget::commitShape(const img::Path& shape, std::optional<img::LiveSh
             one = img::asOneComponent(shape, l->vmask ? l->vmask->path.rule : shape.rule); // la règle du calque remplira le composant (#13469)
             const bool line = tools_->tool == Tool::Line;
             if (!one && (!line || joins == img::PathOp::Intersect)) {
+    // Un glisser est un état au nom de l'outil, pour un calque comme pour un tracé ; le Rectangle et l'Étoile gardent
+    // « Nouveau calque de forme » (PhotoCraft #13244, #13354, #13223, #13300, #13461)
+    const bool named = tools_->tool == Tool::Line || tools_->tool == Tool::Triangle || tools_->tool == Tool::EllipseShape || tools_->tool == Tool::Polygon ||
+                       tools_->tool == Tool::CustomShape;
+    const QString step = named ? toolName(tools_->tool) : QString();
                 emit message(line ? tr("Ce trait ne peut pas être intersecté d'un bloc avec le calque de forme : choisissez Nouveau calque.")
                              : shapePressOp_ ? tr("Cette forme personnalisée ne peut pas s'ajouter à un calque de forme avec une opération de tracé : choisissez Nouveau calque et commencez le glisser sans Maj ni Alt.")
                                              : tr("Cette forme personnalisée ne peut pas s'ajouter à un calque de forme avec une opération de tracé : choisissez Nouveau calque."));
@@ -13438,7 +13451,7 @@ void CanvasWidget::commitShape(const img::Path& shape, std::optional<img::LiveSh
         const img::Path& added = one ? *one : shape;
         if (joins && l->uid == placedCustomShape_) placedCustomShape_ = 0;
         // Avec Maj ou Alt à l'appui, l'état porte le nom de l'outil (PhotoCraft #13320, #25225, #25591)
-        const QString pressLabel = tools_->tool == Tool::Rectangle ? tr("Outil Rectangle") : tools_->tool == Tool::EllipseShape ? tr("Outil Ellipse") : tools_->tool == Tool::Triangle ? tr("Outil Triangle") : tools_->tool == Tool::Polygon ? tr("Outil Polygone") : tr("Ajouter une forme");
+        const QString pressLabel = tools_->tool == Tool::Rectangle ? tr("Outil Rectangle") : tools_->tool == Tool::EllipseShape ? tr("Outil Ellipse") : tools_->tool == Tool::Triangle ? tr("Outil Triangle") : tools_->tool == Tool::Polygon ? tr("Outil Polygone") : ownStep;
         const bool joining = joins.has_value();
         const uint64_t onto = joining ? l->uid : 0;
         const size_t before = joining && l->vmask ? l->vmask->path.subpaths.size() : 0;
@@ -13449,12 +13462,14 @@ void CanvasWidget::commitShape(const img::Path& shape, std::optional<img::LiveSh
             if (before > 0) update();
         });
         if (shapePressOp_ && l && l->shape) session_->addToShapeLayer(added, *shapePressOp_, pressLabel);
-        else if (!s.newLayer && l && l->shape) session_->addToShapeLayer(added, tools_->pathOp, tr("Ajouter une forme"));
+        else if (!s.newLayer && l && l->shape) session_->addToShapeLayer(added, tools_->pathOp, ownStep);
         else {
             // Les outils de forme (sauf Forme personnalisée) donnent une forme dynamique (PhotoCraft) : ses paramètres
             // restent modifiables
             if (live) live = img::liveIfMatches(*live, shape);
-            const int made = session_->newShapeLayer(shape, session_->docColor(toToolColor(fill)), base, ToolState::shapeStroke(s), {}, true, live, s.alignEdges, ToolState::shapeFill(s));
+        // Le Trait et la Forme personnalisée ajoutent toujours sous leur nom (PhotoCraft #13244, #13461)
+        const QString ownStep = tools_->tool == Tool::Line || tools_->tool == Tool::CustomShape ? step : tr("Ajouter une forme");
+            const int made = session_->newShapeLayer(shape, session_->docColor(toToolColor(fill)), base, ToolState::shapeStroke(s), step, true, live, s.alignEdges, ToolState::shapeFill(s));
             if (tools_->tool == Tool::CustomShape && made >= 0) placedCustomShape_ = session_->doc().layer(made).uid;
         }
         break;
@@ -13468,7 +13483,7 @@ void CanvasWidget::commitShape(const img::Path& shape, std::optional<img::LiveSh
         added.subpaths.front().op = shapePressOp_.value_or(tools_->pathOp);
         const size_t first = p->subpaths.size();
         p->subpaths.insert(p->subpaths.end(), std::make_move_iterator(added.subpaths.begin()), std::make_move_iterator(added.subpaths.end()));
-        session_->pathEdited(fresh ? tr("Nouveau tracé de travail") : base);
+        session_->pathEdited(!step.isEmpty() ? step : fresh ? tr("Nouveau tracé de travail") : base);
         if (const img::Path* left = session_->pathAt(session_->chosenPath())) drawnWork_.emplace(*left, first);
         break;
     }

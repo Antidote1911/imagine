@@ -1418,6 +1418,7 @@ private:
     void setWarpSelection(std::vector<size_t> anchors);
     void releaseWarp();
     // Déformation de la marionnette : maillage (et sa densité, son extension), résolution préparée pour les
+    bool freeWarp_ = false;             // la grille vient du bouton de la barre, sur une boîte intacte (PhotoCraft #17579)
     // épingles posées, sommets déformés, ordre de dessin, aperçu ; glissement en cours
     img::PuppetMesh puppetMesh_;
     std::optional<std::pair<int, double>> puppetMeshKey_;

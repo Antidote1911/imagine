@@ -1144,7 +1144,8 @@ void CanvasWidget::commitText()
         paintFlatText(*tools_, *session_, std::move(t));
     } else {
         if (e.isNew) session_->nameText(e.layer, e.firstName);
-        session_->commitText(e.isNew ? tr("Calque de texte") : tr("Modifier le calque de texte"));
+        const bool vertical = session_->doc().layer(e.layer).text && session_->doc().layer(e.layer).text->vertical;
+        session_->commitText(e.isNew ? (vertical ? tr("Calque de texte vertical") : tr("Calque de texte")) : tr("Modifier le calque de texte"));
         recordText(e.layer, e.isNew);
     }
     emit textEditChanged();
