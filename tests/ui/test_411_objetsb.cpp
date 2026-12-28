@@ -145,7 +145,7 @@ private slots:
         QCOMPARE(c->pathSelection(), all);
         drag(c, {{100, 200}, {100, 215}, {100, 220}});
         QVERIFY(same(now(), moved(path, all, 0, 20)));
-        QCOMPARE(step(), QStringLiteral("Faire glisser les tracés"));
+        QCOMPARE(step(), QStringLiteral("Faire glisser le tracé"));
         QCOMPARE(c->pathSelection(), all);
         s->undo();
         const std::set<std::pair<int, int>> first{{0, 0}, {0, 1}, {0, 2}, {0, 3}}, copy{{3, 0}, {3, 1}, {3, 2}, {3, 3}};
