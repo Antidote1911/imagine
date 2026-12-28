@@ -431,8 +431,9 @@ std::optional<ImageSizeChoice> askImageSize(QWidget* parent, const img::Document
         if (syncing) return;
         const double before = res;
         res = resolutionUnit->currentIndex() == 1 ? v * 2.54 : v;
-        // Avec rééchantillonnage, la taille physique reste et le nombre de pixels suit (Photoshop)
-        if (resample->isChecked() && before > 0) {
+        // Avec rééchantillonnage, dans une unité physique, la taille imprimée reste et le nombre de pixels suit ; en pixels ou en
+        // pourcentage, ce sont les pixels qui restent (PhotoCraft #6979)
+        if (resample->isChecked() && before > 0 && wUnit->currentIndex() >= 2) {
             pw = std::clamp(pw * res / before, 1.0, double(maxSide));
             ph = std::clamp(ph * res / before, 1.0, double(maxSide));
         }
