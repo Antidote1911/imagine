@@ -11744,6 +11744,72 @@ private slots:
         QCOMPARE(nested, 1);
         QVERIFY(d.validTree() && d.layer(1).name == "Libre" && d.layer(1).depth == 1 && d.parentOf(1) == 2);
     }
+
+    // Série 399 : ancrage aimanté aux repères (#19821), molette de la barre d'options (#19747), conseil d'Éditer le contenu (#18465)
+    void anchorSnapWheelAndContentsHint()
+    {
+        MainWindow w;
+        w.resize(1300, 850);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* c = w.newDocument(200, 200, false);
+        Session* s = c->session();
+        c->zoomTo(1.0, QPointF(c->width() / 2., c->height() / 2.));
+        img::Path path;
+        img::Subpath sub;
+        for (const auto& [x, y] : {std::pair{40., 40.}, {120., 40.}, {120., 120.}, {40., 120.}}) {
+            img::Knot k;
+            k.anchor = k.in = k.out = {x, y};
+            sub.knots.push_back(k);
+        }
+        sub.closed = true;
+        path.subpaths.push_back(sub);
+        s->newPath(QStringLiteral("Carré"));
+        s->pathAt(0)->subpaths = path.subpaths;
+        s->setGuides({img::Guide{true, 150.}}, QStringLiteral("Repère"));
+        w.setTool(Tool::DirectSelection);
+        const auto at = [&](double x, double y) { return c->fromDoc({x, y}).toPoint(); };
+        QTest::mouseClick(c, Qt::LeftButton, {}, at(80, 40)); // montre les points
+        QTest::mousePress(c, Qt::LeftButton, {}, at(120, 40));
+        QTest::mouseMove(c, at(135, 60));
+        QTest::mouseMove(c, at(147, 70));
+        QTest::mouseRelease(c, Qt::LeftButton, {}, at(147, 70));
+        QCOMPARE(s->paths()[0].path.subpaths[0].knots[1].anchor.x, 150.0);
+        QVERIFY(std::abs(s->paths()[0].path.subpaths[0].knots[1].anchor.y - 70) < 1.5);
+
+        // La molette sur un champ sans le clavier ne change rien
+        auto* bar = w.findChild<OptionsBar*>();
+        QAbstractSpinBox* field = nullptr;
+        for (const Tool tool : {Tool::PaintBucket, Tool::MagicWand, Tool::RectMarquee, Tool::Brush}) {
+            if (field) break;
+            w.setTool(tool);
+            QTest::qWait(50);
+            for (auto* f : bar->findChildren<QAbstractSpinBox*>())
+                if (f->isVisible() && f->isEnabled()) field = f;
+        }
+        QVERIFY(field);
+        const QString text = field->text();
+        const auto wheel = [&] {
+            const QPointF p(5, 5);
+            QWheelEvent e(p, field->mapToGlobal(p), {}, {0, -120}, Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+            QApplication::sendEvent(field, &e);
+        };
+        c->setFocus();
+        wheel();
+        QCOMPARE(field->text(), text);
+        QVERIFY(!field->hasFocus());
+
+        // Éditer le contenu : le conseil, une fois
+        s->addLayer();
+        s->doc().layer(s->doc().active()).pixels.fillRect({0, 0, 50, 50}, {200, 0, 0, 255});
+        w.command(QStringLiteral("layer.smartObjects.convertToSmartObject"))->trigger();
+        QSettings().remove(QStringLiteral("dialogs/editContentsSkip"));
+        w.command(QStringLiteral("layer.smartObjects.editContents"))->trigger();
+        auto* box = w.findChild<QMessageBox*>(QStringLiteral("editContentsBox"));
+        QVERIFY(box && box->isVisible() && box->checkBox()->isChecked());
+        box->accept();
+        QVERIFY(QSettings().value(QStringLiteral("dialogs/editContentsSkip")).toBool());
+    }
 };
 
 static const UiTestsIn<UiTest12> registered;

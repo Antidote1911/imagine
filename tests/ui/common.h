@@ -955,6 +955,7 @@ private slots:
         QSettings().clear();
         // Une machine lente ferait passer une touche d’outil brève pour une touche maintenue (200 ms par défaut)
         QSettings().setValue(QStringLiteral("prefs/springTimingMs"), 2000);
+        QSettings().setValue(QStringLiteral("dialogs/editContentsSkip"), true); // le conseil d'Éditer le contenu, vu par son seul essai
         if (const QString dir = qEnvironmentVariable("IMAGINE_CAPTURES"); !dir.isEmpty())
             QVERIFY2(QDir().mkpath(dir), qPrintable(dir));
     }

@@ -1140,6 +1140,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Un calque Flou de l'objectif suit sa carte de profondeur pendant que vous la peignez.
 - La colonne Calques, Couches et Tracés descend à 208 pixels. Son en-tête passe sur plusieurs lignes quand la place manque.
 - `Alt` + glisser avec l'outil Déplacement copie aussi les calques liés ; les copies ne sont liées qu'entre elles.
+- Dans la barre d'options, la molette ne change un nombre qu'après un clic dans son champ.
 - Pendant un recadrage, un clic dans le panneau Calques valide d'abord le cadre.
 - `Suppr` ou `Retour arrière` avec une sélection sur l'arrière-plan ouvre Remplir sur **Contenu pris en compte** ; Edition › Effacer remplit tout de suite.
 - Edition › Remplir › Motif › Script dispose le motif selon un script, avec ses réglages et un aperçu.

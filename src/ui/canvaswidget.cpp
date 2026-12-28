@@ -12647,6 +12647,16 @@ void CanvasWidget::pathDrag(QPointF docPos, Qt::KeyboardModifiers mods)
             if (ml > 1e-9) other = {k.anchor.x - dx / ml * l, k.anchor.y - dy / ml * l};
         }
     } else {
+        // L'ancrage saisi avec la Sélection directe se pose sur les repères et la grille, pas sur les calques ni les bords du
+        // document (PhotoCraft #19821)
+        if (pathGrab_.part == 0 && tools_->tool == Tool::DirectSelection && !(mods & Qt::ControlModifier) &&
+            pathGrab_.sub < static_cast<int>(pathStart_.subpaths.size()) &&
+            pathGrab_.knot < static_cast<int>(pathStart_.subpaths[static_cast<size_t>(pathGrab_.sub)].knots.size())) {
+            const img::PathPoint from = pathStart_.subpaths[static_cast<size_t>(pathGrab_.sub)].knots[static_cast<size_t>(pathGrab_.knot)].anchor;
+            const double tx = from.x + delta.x(), ty = from.y + delta.y();
+            if (const auto x = snapValue(tx, true, SnapGuides | SnapGrid, {{ty, ty}})) delta.setX(*x - from.x);
+            if (const auto y = snapValue(ty, false, SnapGuides | SnapGrid, {{tx, tx}})) delta.setY(*y - from.y);
+        }
         // Ancrages choisis, segment ou sous-tracés : tout ce qui est choisi se déplace
         for (const auto& [si, ki] : pathSel_) {
             if (si >= static_cast<int>(p->subpaths.size()) || si >= static_cast<int>(pathStart_.subpaths.size())) continue;

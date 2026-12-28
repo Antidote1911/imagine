@@ -2171,6 +2171,11 @@ est terminée. Les écarts qui restent sont en section 7.
       (#19649) ; la touche « \ » rend l'image depuis le masque en noir et blanc (#19800) ; un appui dans le panneau Calques valide le
       recadrage en attente (#17660) ; son remplissage revient au choix par défaut (#17687) ; numéro des formes échantillon (#18228).
       Essai `linkedCopyNeutralBoardAndCropFirst`.
+- [x] Série 399 : un ancrage glissé avec la Sélection directe se pose sur les repères et la grille (#19821) ; la molette ne change un
+      nombre de la barre d'options qu'une fois le champ cliqué (#19747) ; conseil à l'ouverture du contenu d'un objet dynamique
+      (#18465). Essai `anchorSnapWheelAndContentsHint`.
+- [ ] Un signe par famille de modes de fusion dans les listes et les rangées de calques (PhotoCraft #18374)
+- [ ] Les réglages d'Affichage › Afficher gardés par document (PhotoCraft #18534)
 - [ ] Rangées « Aperçu du recadrage » du panneau Calques et titre de l'onglet pendant un recadrage (#17661, #17662).
 - [x] Retrait des lignes suivantes d'une liste à puces ou numérotée dans un cadre (PhotoCraft #31460), série 378, essai `listHangingIndent`.
 - [x] Alertes du Crayon (#32950), coin de l'image gardé par le format des pixels (#32407), Conversion de point sur une forme verrouillée

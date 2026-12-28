@@ -1,5 +1,6 @@
 // Calque › Objets dynamiques, Fichier › Importer et incorporer / Importer et lier, Fichier › Ouvrir en tant
 // qu'objet dynamique : les commandes de la fenêtre principale (le modèle est dans core/smartobject.h)
+#include "actionspanel.h"
 #include "mainwindow.h"
 #include "layerspanel.h"
 #include "affinityfile.h"
@@ -314,6 +315,20 @@ void MainWindow::editSmartContents()
     child->setUntitledName(QString::fromStdString(l->smart->fileName.empty() ? l->name + "." + kNative : l->smart->fileName));
     child->setSmartParent(s, id);
     addCanvas(child);
+    // Comment rendre les modifications à l'objet ; la case est cochée d'avance (PhotoCraft #18465)
+    const QString key = QStringLiteral("dialogs/editContentsSkip");
+    if (QSettings().value(key).toBool() || actionsPanel_->playing()) return;
+    auto* box = new QMessageBox(QMessageBox::Information, tr("Imagine"),
+                                tr("Enregistrez ce document pour appliquer vos modifications à l'objet dynamique de « %1 ».").arg(s->title()), QMessageBox::Ok, this);
+    box->setObjectName(QStringLiteral("editContentsBox"));
+    box->setAttribute(Qt::WA_DeleteOnClose);
+    auto* skip = new QCheckBox(tr("Ne plus afficher"));
+    skip->setChecked(true);
+    box->setCheckBox(skip);
+    connect(box, &QMessageBox::finished, this, [key, skip] {
+        if (skip->isChecked()) QSettings().setValue(key, true);
+    });
+    box->open();
 }
 
 // Le nom d'un contenu modifié : un PNG le reste tant qu'un PNG garde tout ; une autre image à plat, ou un PNG qui n'y suffit

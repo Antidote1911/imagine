@@ -1060,6 +1060,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - A Lens Blur layer follows its depth map while you paint it.
 - The Layers, Channels and Paths column narrows to 208 pixels. Its header wraps onto more lines when space runs out.
 - `Alt`-dragging with the Move tool also copies linked layers; the copies are linked only with each other.
+- In the options bar, the wheel changes a number only after a click in its field.
 - While a crop is pending, a click in the Layers panel commits it first.
 - `Delete` or `Backspace` with a selection on the Background opens Fill on **Content-Aware**; Edit › Clear fills at once.
 - Edit › Fill › Pattern › Script arranges the pattern with a script, with its settings and a preview.

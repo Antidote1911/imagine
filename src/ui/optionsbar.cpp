@@ -496,8 +496,33 @@ static void addShapePicker(QMenu* menu, ShapePicker* picker)
     QObject::connect(menu, &QMenu::aboutToShow, resizer, &PopupResizer::restore);
 }
 
+namespace {
+// Un champ de nombre de la barre ne suit la molette qu'une fois cliqué : la survoler ne change pas l'outil (PhotoCraft #19747)
+class WheelAfterClick final : public QObject {
+public:
+    explicit WheelAfterClick(QWidget* bar) : QObject(bar), bar_(bar) { qApp->installEventFilter(this); }
+
+protected:
+    bool eventFilter(QObject* o, QEvent* e) override
+    {
+        if ((e->type() != QEvent::Wheel && e->type() != QEvent::Enter) || !o->isWidgetType()) return false;
+        auto* field = qobject_cast<QAbstractSpinBox*>(o);
+        if (!field) field = qobject_cast<QAbstractSpinBox*>(o->parent());
+        if (!field || !bar_->isAncestorOf(field)) return false;
+        if (field->focusPolicy() == Qt::WheelFocus) field->setFocusPolicy(Qt::StrongFocus); // la molette ne donne pas le clavier
+        if (e->type() == QEvent::Enter || field->hasFocus()) return false;
+        e->ignore();
+        return true;
+    }
+
+private:
+    QWidget* bar_;
+};
+} // namespace
+
 OptionsBar::OptionsBar(ToolState* tools, QWidget* parent) : QToolBar(tr("Options"), parent), tools_(tools)
 {
+    new WheelAfterClick(this);
     setObjectName(QStringLiteral("options"));
     setMovable(false);
     setFixedHeight(36);
