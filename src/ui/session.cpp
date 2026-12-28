@@ -60,6 +60,7 @@
 #include <limits>
 #include <map>
 #include <optional>
+#include <set>
 #include <tuple>
 #include <vector>
 
@@ -2119,7 +2120,20 @@ void Session::syncLayerPath()
 // Sans calque actif, le groupe ouvert tout en haut de la pile compte pour lui : le nouveau calque y entre (PhotoCraft #32063)
 void Session::anchorNewLayer()
 {
-    if (doc_.hasActive() || !doc_.layerCount()) return;
+    if (!doc_.layerCount()) return;
+    if (doc_.hasActive()) {
+        // De plusieurs calques choisis, le plus haut (PhotoCraft #19635) ; répartis entre plus de deux groupes, ou entre
+        // un plan de travail et un groupe, le calque actif
+        const std::vector<int> chosen = doc_.selectedLayers();
+        if (chosen.size() < 2) return;
+        std::set<int> groups;
+        for (const int i : chosen)
+            if (const int p = doc_.parentOf(i); p >= 0 && !doc_.layer(p).artboard && !doc_.layer(p).frame) groups.insert(p);
+        if (groups.size() > 1 && (groups.size() != 2 || std::ranges::any_of(chosen, [&](int i) { return groups.contains(i) || img::artboardOf(doc_, i) >= 0; }))) return;
+        const std::vector<int> blocks = doc_.selectedBlocks();
+        doc_.setActive(*std::ranges::max_element(blocks));
+        return;
+    }
     const img::Layer& top = doc_.layer(doc_.layerCount() - 1);
     if (top.group && top.expanded && !top.artboard && !top.frame) doc_.setActive(doc_.layerCount() - 1);
 }
@@ -2127,7 +2141,7 @@ void Session::anchorNewLayer()
 void Session::beginBrushLayer(bool below)
 {
     beforeTargetChange();
-    anchorNewLayer();
+    if (!below || !doc_.hasActive()) anchorNewLayer();
     img::Layer made;
     made.name = tr("Calque %1").arg(++layerCounter_).toStdString();
     const int index = below ? doc_.insertLayerBelow(std::move(made)) : doc_.insertNewLayer(std::move(made));

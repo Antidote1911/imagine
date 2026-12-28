@@ -912,17 +912,34 @@ std::optional<GroupChoice> askNameModeOpacity(QWidget* parent, const QString& ti
     layout->addLayout(form);
     auto* neutral = new QCheckBox(&dlg);
     neutral->setObjectName(QStringLiteral("fillNeutral"));
+    auto* swatch = new QLabel(&dlg); // la couleur neutre du mode, barrée s'il n'en a pas (PhotoCraft #17371)
+    swatch->setObjectName(QStringLiteral("neutralSwatch"));
+    swatch->setAttribute(Qt::WA_TransparentForMouseEvents);
     const auto updateNeutral = [&] {
         const auto n = neutralColor(blendModeOf(mode));
         neutral->setEnabled(n.has_value());
         if (!n) neutral->setChecked(false);
         neutral->setText(n ? QCoreApplication::translate("ImageDialogs", "&Remplir avec une couleur neutre pour le mode %1 (%2)").arg(mode->currentText(), n->second)
                            : QCoreApplication::translate("ImageDialogs", "(Il n'existe aucune couleur neutre pour le mode %1.)").arg(mode->currentText()));
+        const qreal scale = dlg.devicePixelRatioF();
+        QPixmap chip(QSize(16, 16) * scale);
+        chip.setDevicePixelRatio(scale);
+        chip.fill(n ? QColor(n->first.r, n->first.g, n->first.b) : dlg.palette().color(QPalette::Window));
+        QPainter p(&chip);
+        p.setPen(dlg.palette().color(n ? QPalette::Active : QPalette::Disabled, QPalette::Text));
+        p.drawRect(0, 0, 15, 15);
+        if (!n) p.setRenderHint(QPainter::Antialiasing), p.drawLine(1, 15, 15, 1);
+        swatch->setPixmap(chip);
     };
     clip->setVisible(full >= 1);
     neutral->setVisible(full >= 2);
+    swatch->setVisible(full >= 2);
     if (full >= 2) {
-        layout->addWidget(neutral);
+        auto* row = new QHBoxLayout;
+        row->addWidget(neutral);
+        row->addWidget(swatch);
+        row->addStretch();
+        layout->addLayout(row);
         updateNeutral();
         QObject::connect(mode, &QComboBox::currentIndexChanged, &dlg, updateNeutral);
     }
