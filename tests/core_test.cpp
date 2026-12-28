@@ -33272,7 +33272,7 @@ static void testExactFilterModes()
                               }, ColorMode::Cmyk};
     const auto nl = run(lab, {.5f, .7f, .3f, 1}, {.5f, .7f, .3f, 1}, denoise)[9];
     CHECK(near(nl[0], .5f, 1e-4f) && near(nl[1], .7f, 1e-4f) && near(nl[2], .3f, 1e-4f));
-    // Médiane : le rang exact, comme un tri direct du disque, au-delà de 256 niveaux
+    // Médiane : le rang exact, comme un tri direct du carré, au-delà de 256 niveaux
     FloatImage m(31 * 23 * 4, 1);
     for (size_t i = 0; i < m.size(); ++i)
         if (i % 4 != 3) m[i] = .4f + static_cast<float>(i * 7919 % 1013) * 1e-4f;
@@ -33280,12 +33280,12 @@ static void testExactFilterModes()
     median(m, 31, 23, 4, -1, true);
     for (const auto [x, y] : {std::pair{0, 0}, std::pair{30, 0}, std::pair{15, 11}, std::pair{3, 22}, std::pair{30, 22}, std::pair{17, 5}})
         for (int c = 0; c < 3; ++c) {
-            std::vector<float> disc;
+            std::vector<float> square;
             for (int dy = -4; dy <= 4; ++dy)
                 for (int dx = -4; dx <= 4; ++dx)
-                    if (dx * dx + dy * dy <= 20) disc.push_back(before[static_cast<size_t>((std::clamp(y + dy, 0, 22) * 31 + std::clamp(x + dx, 0, 30)) * 4 + c)]);
-            std::nth_element(disc.begin(), disc.begin() + static_cast<std::ptrdiff_t>(disc.size() / 2), disc.end());
-            CHECK(m[static_cast<size_t>((y * 31 + x) * 4 + c)] == disc[disc.size() / 2]);
+                    square.push_back(before[static_cast<size_t>((std::clamp(y + dy, 0, 22) * 31 + std::clamp(x + dx, 0, 30)) * 4 + c)]);
+            std::nth_element(square.begin(), square.begin() + static_cast<std::ptrdiff_t>(square.size() / 2), square.end());
+            CHECK(m[static_cast<size_t>((y * 31 + x) * 4 + c)] == square[square.size() / 2]);
         }
     // Halo : une valeur 32 bits au-delà du blanc n'est pas ramenée vers lui
     for (const auto& p : run(rgb32, {4, 0, 0, 1}, {4, 0, 0, 1}, rgb, [](FloatImage& px, int w, int h, int, int) { lensFlare(px, w, h, 100, .5f, .5f, FlareLens{}); }))

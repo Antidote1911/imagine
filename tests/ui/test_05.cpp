@@ -5373,7 +5373,8 @@ private slots:
         QTRY_VERIFY(!w.command(QStringLiteral("layer.matting.removeBlackMatte"))->isEnabled());
         QVERIFY(!w.command(QStringLiteral("layer.matting.removeWhiteMatte"))->isEnabled() && !s->removeMatte(true));
         QVERIFY(w.command(QStringLiteral("layer.matting.defringe"))->isEnabled());
-        s->setActiveLayer(1);
+        s->setActiveLayer(0);
+        s->setActiveLayer(1); // seul choisi
         QTRY_VERIFY(w.command(QStringLiteral("layer.matting.removeBlackMatte"))->isEnabled());
         w.command(QStringLiteral("layer.matting.removeBlackMatte"))->trigger();
         QCOMPARE(QString::fromStdString(s->history().label(s->history().index())), QStringLiteral("Retirer le cache noir"));
