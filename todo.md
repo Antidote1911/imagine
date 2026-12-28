@@ -2326,7 +2326,8 @@ est terminée. Les écarts qui restent sont en section 7.
       −360 à 360 (#29756) ; Moyenne des couches mêmes en CMJN et Lab (#30049) ; Correction de l'objectif sur le calque entier (#30703) ; ton et
       contraste automatiques sur les encres (#30437) ; vignette d'un style sans effet, fond gardé (#32108), style par défaut (#32106, #32109) ; SVG à
       sa taille physique (#31734) ; plans de travail choisis ajustés à l'écran ; alertes de Densité et Contour progressif (#31690) ; Diffusion
-      sur un calque vide (#29484) ; mode Masque dans Récupérer la sélection (#30738) ; champs vidés (#28401).
+      sur un calque vide (#29484) ; mode Masque dans Récupérer la sélection (#30738) ; champs vidés (#28401) ; calque vide ou débordant ajusté comme Taille
+      écran ; invites du panneau Annotations.
 - [x] Objets et repères (série 411, `test_407_objetsb.cpp`) : point zéro des règles (#2955, #19589, #19590), outils vectoriels sur la grille de
       pixels (#5751, #19006), polices récentes (#9160, #17343), repères d'une transformation, pourcentages par plan de travail, recadrage de
       perspective (#7061), brouillons abandonnés au changement de document (#7130, #5015), zoom hors de l'image (#3720), historique sur la

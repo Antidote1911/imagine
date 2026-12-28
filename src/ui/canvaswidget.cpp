@@ -3553,8 +3553,10 @@ void CanvasWidget::fitLayersToWindow()
     }
     if (onlyBoards && !boards.empty()) return fitRectToWindow(boards, true, 20);
     for (int i : doc.selectedLayers())
-        if (doc.layer(i).hasPixels()) box = box.united(img::contentBounds(doc.layer(i)).intersected(doc.bounds()));
-    if (box.empty()) return fitToWindow();
+        if (doc.layer(i).hasPixels()) box = box.united(img::contentBounds(doc.layer(i)));
+    // Rien à montrer, ou un seul calque qui dépasse en partie du document : comme Taille écran (PhotoCraft)
+    const img::Rect page = doc.bounds(), seen = box.intersected(page);
+    if (box.empty() || (doc.selectedLayers().size() == 1 && !seen.empty() && seen != box && seen != page)) return fitOnScreen();
     fitRectToWindow(box, true, 20);
 }
 

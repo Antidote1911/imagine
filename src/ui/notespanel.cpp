@@ -18,7 +18,6 @@ NotesPanel::NotesPanel(QWidget* parent) : QWidget(parent)
     layout->setContentsMargins(8, 8, 8, 8);
     layout->addWidget(author_ = new QLabel);
     layout->addWidget(text_ = new QPlainTextEdit, 1);
-    text_->setPlaceholderText(tr("Cliquez sur une annotation pour l'afficher ou la modifier"));
     text_->installEventFilter(this);
     auto* row = new QHBoxLayout;
     const auto button = [this, row](const char* icon, const QString& tip) {
@@ -105,6 +104,9 @@ void NotesPanel::refresh()
     const int n = session_ ? static_cast<int>(session_->doc().notes.size()) : 0;
     const int i = session_ ? session_->selectedNote() : -1;
     if (editing_ >= 0 && editing_ != i) flush(); // une autre note est choisie : la saisie en cours va à la sienne
+    // Une annotation choisie mais vide n'a pas d'invite (PhotoCraft)
+    text_->setPlaceholderText(i >= 0 ? QString() : session_ && !n ? tr("Ajoutez une annotation avec l'outil Annotation")
+                                                                  : tr("Cliquez sur une annotation pour l'afficher ou la modifier"));
     const img::Note* note = i >= 0 ? &session_->doc().notes[static_cast<size_t>(i)] : nullptr;
     author_->setText(note ? QString::fromStdString(note->author) : QString());
     if (editing_ < 0) {

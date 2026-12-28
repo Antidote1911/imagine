@@ -286,6 +286,49 @@ private slots:
         QVERIFY2(shown > 300 && shown < std::max(c->width(), c->height()), qPrintable(QString::number(shown)));
     }
 
+    // Ajuster les calques : un calque vide, ou seul et débordant en partie, comme Taille écran ; à plusieurs, leur contenu
+    void fitLayersFallsBack()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* c = w.newDocument(400, 300, true);
+        Session* s = c->session();
+        w.command(QStringLiteral("view.fitOnScreen"))->trigger();
+        const double whole = c->zoom();
+        QAction* fit = w.command(QStringLiteral("view.fitLayersOnScreen"));
+        s->addLayer();
+        c->zoomTo(0.2, QPointF(10, 10));
+        fit->trigger();
+        QCOMPARE(c->zoom(), whole);
+        s->doc().activeLayer()->pixels.fillRect({380, 100, 40, 20}, {200, 0, 0, 255});
+        c->zoomTo(0.2, QPointF(10, 10));
+        fit->trigger();
+        QCOMPARE(c->zoom(), whole);
+        s->doc().activeLayer()->pixels = {};
+        s->doc().activeLayer()->pixels.fillRect({100, 100, 40, 20}, {200, 0, 0, 255});
+        fit->trigger();
+        QVERIFY(c->zoom() > whole * 3);
+    }
+
+    // Panneau Annotations : l'invite dit d'en ajouter une, ou d'en choisir une ; une annotation vide n'en a pas
+    void notesHint()
+    {
+        Session s(img::Document(40, 40), QStringLiteral("Nouveau"));
+        s.doc().addLayer("A");
+        NotesPanel p;
+        auto* text = p.findChild<QPlainTextEdit*>();
+        p.setSession(&s);
+        QCOMPARE(text->placeholderText(), QStringLiteral("Ajoutez une annotation avec l'outil Annotation"));
+        s.addNote({5, 5}, QString(), {255, 255, 0, 255});
+        QVERIFY(s.selectedNote() >= 0);
+        QCOMPARE(text->placeholderText(), QString());
+        s.selectNote(-1);
+        QCOMPARE(text->placeholderText(), QStringLiteral("Cliquez sur une annotation pour l'afficher ou la modifier"));
+        p.setSession(nullptr);
+    }
+
     // Propriétés › Masques : Densité et Contour progressif tapés hors plage ou sans nombre, une alerte chacun (PhotoCraft #31690)
     void maskEntryAlerts()
     {

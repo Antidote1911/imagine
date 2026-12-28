@@ -17729,6 +17729,10 @@ Do you want to continue?</translation>
         <translation>Click a note to view or edit it</translation>
     </message>
     <message>
+        <source>Ajoutez une annotation avec l&apos;outil Annotation</source>
+        <translation>Use the Note tool to add a note</translation>
+    </message>
+    <message>
         <source>Annotation précédente</source>
         <translation>Previous Note</translation>
     </message>
