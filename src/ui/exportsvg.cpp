@@ -76,7 +76,7 @@ bool empty(const QImage& image)
 Artwork artwork(const img::Document& doc, const Session::LayerAsset& asset, QRect target, QSize canvas)
 {
     const bool single = asset.layer >= 0;
-    if (asset.layer >= doc.layerCount() || (!single && asset.image.size() != QSize(doc.width(), doc.height()))) return {asset.image, {}};
+    if (asset.clipping || asset.layer >= doc.layerCount() || (!single && asset.image.size() != QSize(doc.width(), doc.height()))) return {asset.image, {}};
     const auto profile = imageio::shownProfile(doc);
     if (doc.color.format.mode != img::ColorMode::Rgb || doc.color.format.sample == img::SampleType::F32
         || (profile && profile->hash() != img::IccProfile::builtin("srgb")->hash()) || !img::artboardArea(doc).empty())

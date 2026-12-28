@@ -316,6 +316,9 @@ public:
     // Rien n'est montré de plus ; un calque que known n'a pas (celui d'un aperçu) reste. Rend les calques masqués.
     std::vector<uint64_t> hideBeside(uint64_t active, const Document& known);
     void isolateLayer(int i);    // montre le calque seul, avec son contenu et ses groupes parents
+    // Montre le masque d'écrêtage entier dont le calque i est la base ou un membre : sa base et lui visibles, la base en Normal, les autres
+    // tels quels. Rend faux, sans rien changer, quand il n'en a pas (PhotoCraft #14813)
+    bool isolateClipping(int i);
     int groupLayers(int lo, int hi, std::string name); // regroupe les blocs frères [lo, hi] ; renvoie le groupe
     bool ungroup(int group);
     bool validTree() const; // imbrication des groupes, et arrière-plan seulement en bas de la pile

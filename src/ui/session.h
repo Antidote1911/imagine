@@ -274,6 +274,7 @@ public:
         QImage image;
         int layer = -1; // document entier sinon indice du calque dans la pile
         QPoint origin{}; // coin supérieur gauche après rognage, dans le document
+        bool clipping = false; // l'image est celle de tout son masque d'écrêtage
     };
     std::vector<LayerAsset> selectedAssets() const;
     // Sélection › Plage de couleurs : sur l'image fusionnée ; une sélection active limite le résultat
@@ -282,7 +283,8 @@ public:
     // Image › Opérations : result 0 nouvelle couche, 2 sélection (le nouveau document est fait par la fenêtre)
     bool applyCalculations(const std::vector<float>& values, int result);
     // Le calque i seul, dans ses groupes (leur opacité et leur mode comptent) ; trim : rogné à ses pixels
-    QImage renderLayerAlone(int i, bool trim, QPoint* corner = nullptr) const; // corner : place du coin de l'image rognée
+    // corner : place du coin de l'image rognée ; clipping : son masque d'écrêtage entier, s'il en a un, et le dit
+    QImage renderLayerAlone(int i, bool trim, QPoint* corner = nullptr, bool* clipping = nullptr) const;
     // Fichier › Exportation › Calques vers fichiers (règle de PhotoCraft) : un fichier par calque (pas par
     // groupe), numérotés du haut vers le bas, les calques et les groupes comptés à part à chaque niveau ;
     // nom « préfixe_0000_nom », « préfixe_0000s_0000_nom » dans un groupe. visibleOnly : les calques masqués

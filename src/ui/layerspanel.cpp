@@ -90,6 +90,7 @@ constexpr int kBackgroundRole = Qt::UserRole + 9; // calque Arrière-plan
 constexpr int kIndexRole = Qt::UserRole + 75; // calque d'index transparent (Couleurs indexées)
 constexpr int kAdjustmentRole = Qt::UserRole + 10; // calque de réglage
 constexpr int kMissingFontRole = Qt::UserRole + 40; // calque de texte dont la police manque (triangle d'alerte)
+constexpr int kQuickMaskRole = Qt::UserRole + 80;  // mode Masque : le voile posé sur la ligne du calque actif
 constexpr int kRolloverRole = Qt::UserRole + 41;    // calque survolé dans la vue avec l'outil Déplacement
 constexpr int kClipRole = Qt::UserRole + 11;       // 1 : calque écrêté ; 2 : base d'un masque d'écrêtage
 constexpr int kVMaskRole = Qt::UserRole + 12;      // vignette du masque vectoriel (QPixmap), absente sans lui
@@ -313,6 +314,12 @@ void frameThumbnails(QListWidgetItem* item, const img::Document& doc, int frame,
 void rowThumbnails(QListWidgetItem* item, const img::Document& doc, int index, int side, bool clip, double stretch)
 {
     const auto& layer = doc.layer(index);
+    // En mode Masque, la ligne du calque actif prend la couleur du masque à son opacité ; pas avec plusieurs calques (PhotoCraft #17796)
+    QVariant veil;
+    if (const auto quick = std::ranges::find_if(doc.channels, &img::AlphaChannel::quickMask);
+        quick != doc.channels.end() && index == doc.activeOrNone() && doc.selectedLayers().size() == 1)
+        veil = QColor::fromRgbF(quick->color[0], quick->color[1], quick->color[2], quick->opacity);
+    if (item->data(kQuickMaskRole) != veil) item->setData(kQuickMaskRole, veil);
     item->setData(kThumbSideRole, side);
     item->setData(kThumbClipRole, clip);
     if (!side) {
@@ -617,6 +624,7 @@ public:
         const QRect r = opt.rect;
         const bool selected = (opt.state & QStyle::State_Selected) || index.data(kSelectedRole).toBool();
         p->fillRect(r, selected ? QColor(82, 82, 82) : QColor(50, 50, 50));
+        if (const QVariant veil = index.data(kQuickMaskRole); veil.isValid()) p->fillRect(r, veil.value<QColor>());
         // Ligne survolée, dans le panneau ou dans la vue : couleur du panneau des préférences à 40 % (PhotoCraft #18994)
         if ((opt.state & QStyle::State_MouseOver) || index.data(kRolloverRole).toBool()) {
             QColor tint = LayersPanel::rolloverColor;

@@ -650,7 +650,8 @@ std::vector<Session::LayerAsset> Session::selectedAssets() const
     QSet<QString> used;
     for (int i : chosen) {
         QPoint origin;
-        QImage image = renderLayerAlone(i, true, &origin);
+        bool clipping = false; // avec les calques écrêtés, comme l'original (PhotoCraft #14813)
+        QImage image = renderLayerAlone(i, true, &origin, &clipping);
         if (image.isNull()) continue;
         QString stem = QString::fromStdString(doc_.layer(i).name);
         for (QChar& ch : stem)
@@ -659,7 +660,7 @@ std::vector<Session::LayerAsset> Session::selectedAssets() const
         QString name = stem;
         for (int n = 1; used.contains(name.toCaseFolded()); ++n) name = QStringLiteral("%1-%2").arg(stem, QString::number(n));
         used.insert(name.toCaseFolded());
-        out.push_back({name, std::move(image), i, origin});
+        out.push_back({name, std::move(image), i, origin, clipping});
     }
     return out;
 }
@@ -693,11 +694,12 @@ std::vector<Session::LayerFile> Session::layerFileNames(const QString& prefix, b
     return out;
 }
 
-QImage Session::renderLayerAlone(int layer, bool trim, QPoint* corner) const
+QImage Session::renderLayerAlone(int layer, bool trim, QPoint* corner, bool* clipping) const
 {
     if (layer < 0 || layer >= doc_.layerCount()) return {};
     img::Document solo = doc_;
-    solo.isolateLayer(layer);
+    if (clipping) *clipping = solo.isolateClipping(layer);
+    if (!clipping || !*clipping) solo.isolateLayer(layer);
     solo.clearSelection();
     QImage out(solo.width(), solo.height(), QImage::Format_RGBA8888_Premultiplied);
     out.fill(Qt::transparent);
@@ -3182,6 +3184,14 @@ void Session::mergeDown()
         const std::string top = doc_.layer(doc_.selectedBlocks().back()).name;
         const std::vector<img::Layer> before = doc_.layers();
         const int active = doc_.active();
+        // Des calques simples et visibles : le résultat reste le calque du haut, que la Forme d'historique et Remplir ›
+        // Historique retrouvent dans les états d'avant (PhotoCraft #17802)
+        const std::vector<int> chosen = doc_.selectedLayers();
+        const bool keeps = std::ranges::all_of(chosen, [this](int k) {
+            const img::Layer& l = doc_.layer(k);
+            return !l.group && !l.clipped && !l.background && doc_.shown(k);
+        });
+        const uint64_t topUid = doc_.layer(doc_.selectedBlocks().back()).uid;
         const int g = doc_.groupSelected(top);
         if (g < 0) return;
         doc_.layer(g).blend = img::BlendMode::Normal;
@@ -3189,6 +3199,7 @@ void Session::mergeDown()
             doc_.restore(before, active);
             return;
         }
+        if (keeps && doc_.hasActive()) doc_.activeLayer()->uid = topUid;
         label = tr("Fusionner les calques");
     } else if (activeIsGroup()) {
         if (!doc_.mergeDown(doc_.active())) return;

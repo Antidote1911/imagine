@@ -1164,6 +1164,28 @@ void Document::isolateLayer(int i)
     for (int k = i; k >= 0; k = parentOf(k)) layers_[static_cast<size_t>(k)].visible = true;
 }
 
+bool Document::isolateClipping(int i)
+{
+    if (i < 0 || i >= layerCount()) return false;
+    const std::vector<int> kids = childrenOf(parentOf(i));
+    const int at = static_cast<int>(std::ranges::find(kids, i) - kids.begin());
+    const auto clipped = [&](int k) { return layers_[static_cast<size_t>(kids[static_cast<size_t>(k)])].clipped; };
+    int base = at, end = at + 1;
+    while (base > 0 && clipped(base)) --base;
+    while (end < static_cast<int>(kids.size()) && clipped(end)) ++end;
+    if (clipped(base) || end == base + 1) return false;
+    const int bottom = kids[static_cast<size_t>(base)], top = kids[static_cast<size_t>(end - 1)];
+    std::vector<bool> shown;
+    for (int k = subtreeStart(bottom); k <= top; ++k) shown.push_back(layers_[static_cast<size_t>(k)].visible);
+    isolateLayer(top);
+    for (int k = subtreeStart(bottom); k <= top; ++k) layers_[static_cast<size_t>(k)].visible = shown[static_cast<size_t>(k - subtreeStart(bottom))];
+    Layer& b = layers_[static_cast<size_t>(bottom)];
+    b.visible = true;
+    layers_[static_cast<size_t>(i)].visible = true; // le calque exporté se voit, même masqué (PhotoCraft #15040)
+    b.blend = b.group ? BlendMode::PassThrough : BlendMode::Normal;
+    return true;
+}
+
 int Document::groupLayers(int lo, int hi, std::string name)
 {
     if (lo < 0 || hi >= layerCount() || lo > hi) return -1;
@@ -1359,6 +1381,7 @@ bool Document::mergeDownNative(int i)
     Layer& base = group ? part.back() : part.front();
     merged.name = base.name;
     merged.depth = d;
+    if (!group) merged.uid = base.uid; // le calque du bas reste, pour la Forme d'historique (PhotoCraft #17802)
     merged.visible = base.visible;
     merged.locks = base.locks;
     merged.color = base.color;
