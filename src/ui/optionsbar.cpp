@@ -4561,12 +4561,12 @@ void OptionsBar::showCount(const img::Document* doc)
     countVisible_->setIcon(icons::get(g->visible ? QStringLiteral("eye") : QStringLiteral("eye-off")));
     countDelete_->setEnabled(doc && doc->countGroups.size() >= 2);
     countClear_->setEnabled(groups && g->visible && !g->points.empty());
-    countColor_->setEnabled(groups);
+    countColor_->setEnabled(doc); // sans groupe, la couleur et les tailles créent le premier (PhotoCraft #33358)
     countColor_->setStyleSheet(QStringLiteral("background: rgb(%1, %2, %3); border: 1px solid #222;").arg(g->color.r).arg(g->color.g).arg(g->color.b));
     countMarker_->setValue(g->markerSize);
     countLabel_->setValue(g->labelSize);
-    countMarker_->setEnabled(groups);
-    countLabel_->setEnabled(groups);
+    countMarker_->setEnabled(doc);
+    countLabel_->setEnabled(doc);
 }
 
 // Sélection rapide, dans l'ordre de Photoshop : Nouvelle sélection, Ajouter, Soustraire ; forme ; « Échantillonner

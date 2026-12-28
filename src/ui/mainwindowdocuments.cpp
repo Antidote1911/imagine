@@ -37,6 +37,7 @@
 #include "textrender.h"
 #include "textstylespanel.h"
 #include "timelinepanel.h"
+#include "typefields.h"
 
 #include <DockWidget.h>
 
@@ -46,6 +47,7 @@
 #include <QCheckBox>
 #include <QColor>
 #include <QComboBox>
+#include <QCoreApplication>
 #include <QDateTime>
 #include <QDialog>
 #include <QDialogButtonBox>
@@ -99,6 +101,68 @@
 #include <string>
 #include <utility>
 #include <vector>
+
+namespace {
+
+// Taille du texte de paragraphe : tout se tape. Au-delà de la plage, la borne la plus proche ; ce qui n'est pas un nombre rend la
+// valeur d'avant ; un champ vidé garde la sienne. Une alerte le dit et la boîte reste ouverte (PhotoCraft #29450)
+class SizeField final : public QDoubleSpinBox {
+public:
+    explicit SizeField(double value)
+    {
+        setRange(0, 300000);
+        setDecimals(1);
+        setSuffix(MainWindow::tr(" px"));
+        setKeyboardTracking(false); // la valeur reste celle d'avant la saisie jusqu'à sa validation
+        setValue(value);
+    }
+    bool alerting() const { return alerting_; }
+
+    QValidator::State validate(QString& text, int& pos) const override
+    {
+        return QDoubleSpinBox::validate(text, pos) == QValidator::Acceptable ? QValidator::Acceptable : QValidator::Intermediate;
+    }
+    void fixup(QString& text) const override
+    {
+        QString typed = text.trimmed();
+        if (typed.endsWith(suffix().trimmed())) typed = typed.chopped(suffix().trimmed().size()).trimmed();
+        const bool percent = typed.endsWith(QLatin1Char('%'));
+        if (percent) typed = typed.chopped(1).trimmed();
+        bool number = false;
+        const double read = locale().toDouble(typed, &number);
+        number = number && std::isfinite(read);
+        const double kept = number ? std::clamp(read, minimum(), maximum()) : value();
+        const QString low = QStringLiteral("0") + suffix(), high = QStringLiteral("300000") + suffix();
+        if ((!number && !typed.isEmpty()) || percent)
+            alert(QCoreApplication::translate("TypeFields", "Saisie numérique incorrecte. Un nombre compris entre %1 et %2 est requis. La dernière valeur valide a été rétablie.")
+                      .arg(low, high));
+        else if (!number || kept != read)
+            alert(TypeFields::rangeWarning(low, high));
+        text = textFromValue(kept) + suffix();
+    }
+
+private:
+    void alert(const QString& message) const
+    {
+        if (alerting_) return;
+        alerting_ = true;
+        auto* box = const_cast<SizeField*>(this);
+        QTimer::singleShot(0, box, [box, message] {
+            auto* shown = new QMessageBox(QMessageBox::Warning, box->window()->windowTitle(), message, QMessageBox::Ok, box->window());
+            shown->setAttribute(Qt::WA_DeleteOnClose);
+            shown->setObjectName(QStringLiteral("emptiedFieldAlert"));
+            connect(shown, &QDialog::finished, box, [box] {
+                box->alerting_ = false;
+                box->setFocus();
+                box->selectAll();
+            });
+            shown->open();
+        });
+    }
+    mutable bool alerting_ = false;
+};
+
+} // namespace
 
 void MainWindow::matchViews(bool zoom, bool location, bool rotation)
 {
@@ -455,22 +519,26 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
         dlg.setWindowTitle(tr("Taille du texte de paragraphe"));
         auto* form = new QFormLayout(&dlg);
         const auto field = [&](const QString& label, double value) {
-            auto* f = new QDoubleSpinBox;
-            f->setRange(1, 300000);
-            f->setDecimals(1);
-            f->setSuffix(tr(" px"));
-            f->setValue(value);
+            auto* f = new SizeField(value);
             form->addRow(label, f);
             return f;
         };
-        QDoubleSpinBox* width = field(tr("Largeur :"), box.width());
-        QDoubleSpinBox* height = field(tr("Hauteur :"), box.height());
+        SizeField* width = field(tr("Largeur :"), box.width());
+        SizeField* height = field(tr("Hauteur :"), box.height());
         auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
-        connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
+        connect(buttons, &QDialogButtonBox::accepted, &dlg, [&dlg, width, height] {
+            width->interpretText();
+            height->interpretText();
+            if (!width->alerting() && !height->alerting()) dlg.accept();
+        });
         connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
         form->addRow(buttons);
         width->selectAll();
         if (dlg.exec() != QDialog::Accepted) return;
+        if (width->value() <= 0 || height->value() <= 0) {
+            statusBar()->showMessage(tr("Impossible de créer un cadre de texte sans largeur ou sans hauteur."), 4000);
+            return;
+        }
         canvas->newParagraph(QRectF(box.topLeft(), QSizeF(width->value(), height->value())));
     });
     connect(canvas, &CanvasWidget::moveToolRequested, this, [this, canvas] {

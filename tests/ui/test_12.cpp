@@ -4106,6 +4106,21 @@ private slots:
         const int locked = s->history().index();
         drag({300, 150}, {400, 150});
         QVERIFY(live()->rect[2] == 200 && s->history().index() == locked && told.count() == 1);
+        // Masqué ou tout verrouillé, un outil de forme trace par-dessus les poignées ; la Sélection de tracé les garde (#33963)
+        for (const bool hidden : {true, false}) {
+            for (const Tool tool : {Tool::Rectangle, Tool::PathSelection}) {
+                put(img::liveRect(100, 100, 200, 100, {}));
+                if (hidden) s->doc().layer(0).visible = false;
+                else s->setLayerLocks(0, img::LockAll);
+                w.setTool(tool);
+                const auto count = s->doc().layerCount();
+                const auto radius = live()->radii;
+                drag({110, 110}, {130, 130}); // une pastille de coin
+                QVERIFY(s->doc().layerCount() == count + (tool == Tool::Rectangle ? 1 : 0));
+                if (tool == Tool::Rectangle) QVERIFY(img::liveShape(*s->doc().layer(0).vmask)->radii == radius);
+            }
+        }
+        w.setTool(Tool::PathSelection);
         // Polygone : une seule pastille, le rayon s'arrête au maximum (#13314)
         put(img::livePolygon(100, 100, 200, 200, 4, 1, 0, false));
         const auto corner = img::shapeCorners(*live())->corners;
@@ -9871,6 +9886,51 @@ private slots:
                 QVERIFY2(moved.y() != 0 || got.y() == 0, qPrintable(why));
                 QCOMPARE(s->history().index(), before + 1);
             }
+        s->setUnsaved(false);
+    }
+
+    // Copier sans sélection avec un masque, ou une couche, ciblé : lui en entier, qui se colle dans un autre masque (PhotoCraft #2928)
+    void copyWholeMask()
+    {
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        const auto run = [&](const char* id) { w.command(QLatin1String(id))->trigger(); };
+        Session* s = w.newDocument(60, 40, true)->session();
+        s->addLayer();
+        QVERIFY(s->addMask(Session::MaskKind::RevealAll));
+        s->doc().activeLayer()->mask->pixels.fillRect({10, 10, 20, 15}, {64, 64, 64, 255});
+        s->setEditingMask(true);
+        s->commit(QStringLiteral("Masque"));
+        QVERIFY(w.command(QStringLiteral("edit.copy"))->isEnabled());
+        QVERIFY(!w.command(QStringLiteral("edit.cut"))->isEnabled() && !w.command(QStringLiteral("edit.copyMerged"))->isEnabled());
+        const int states = s->history().index();
+        run("edit.copy");
+        QCOMPARE(s->history().index(), states);
+        const QImage copied = QApplication::clipboard()->image();
+        QCOMPARE(copied.size(), QSize(60, 40)); // le blanc de départ compris
+        QCOMPARE(copied.pixelColor(0, 0), QColor(Qt::white));
+        QCOMPARE(copied.pixelColor(15, 15), QColor(64, 64, 64));
+        // Dans le masque d'un autre calque
+        s->addLayer();
+        QVERIFY(s->addMask(Session::MaskKind::HideAll));
+        s->setEditingMask(true);
+        run("edit.paste");
+        const auto& mask = *s->doc().activeLayer()->mask;
+        QCOMPARE(int(mask.pixels.pixel(0 - mask.x, 0 - mask.y).r), 255);
+        QCOMPARE(int(mask.pixels.pixel(15 - mask.x, 15 - mask.y).r), 64);
+        // Une couche de couleur seule
+        s->setActiveLayer(0);
+        s->setEditingMask(false);
+        s->doc().activeLayer()->pixels.fillRect({0, 0, 30, 40}, {200, 10, 20, 255});
+        s->commit(QStringLiteral("Rouge"));
+        s->selectChannel(0, false);
+        QVERIFY(w.command(QStringLiteral("edit.copy"))->isEnabled());
+        run("edit.copy");
+        const QImage red = QApplication::clipboard()->image();
+        QCOMPARE(red.size(), QSize(60, 40));
+        QCOMPARE(red.pixelColor(5, 5), QColor(200, 200, 200));
+        QCOMPARE(red.pixelColor(50, 5), QColor(Qt::white));
         s->setUnsaved(false);
     }
 

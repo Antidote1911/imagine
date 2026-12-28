@@ -738,6 +738,84 @@ private slots:
         QVERIFY(w.command(QStringLiteral("window.panel.notes"))->isEnabled());
     }
 
+    // Sans groupe de comptage, une taille ou la couleur crée le premier, en une étape (PhotoCraft #33358)
+    void countFirstGroup()
+    {
+        MainWindow w;
+        w.show();
+        auto* canvas = w.newDocument(240, 160, true);
+        auto* s = canvas->session();
+        w.setTool(Tool::Count);
+        QApplication::processEvents();
+        auto* bar = w.findChild<OptionsBar*>();
+        const auto& groups = s->doc().countGroups;
+        const int start = s->history().index();
+        const img::CountGroup fresh = Session::countDefaults();
+        emit bar->countSizesEdited(fresh.markerSize, fresh.labelSize); // champ quitté sans rien changer
+        QVERIFY(groups.empty() && s->history().index() == start);
+        const int marker = fresh.markerSize == 7 ? 6 : 7;
+        emit bar->countSizesEdited(marker, fresh.labelSize);
+        QCOMPARE(groups.size(), size_t(1));
+        QCOMPARE(groups[0].markerSize, marker);
+        QCOMPARE(QString::fromStdString(groups[0].name), QStringLiteral("Groupe de comptage 1"));
+        QVERIFY(groups[0].points.empty());
+        QCOMPARE(s->history().index(), start + 1);
+        QCOMPARE(QString::fromStdString(s->history().label(start + 1)), QStringLiteral("Taille du comptage"));
+        s->undo();
+        QVERIFY(groups.empty());
+        s->editCountGroup([](img::CountGroup& g) { g.visible = false; }, QStringLiteral("Visibilité")); // le reste n'en crée pas
+        QVERIFY(groups.empty() && s->history().index() == start);
+        s->markSaved({});
+    }
+
+    // Taille du texte de paragraphe : chaque saisie refusée alerte et laisse la boîte ouverte (PhotoCraft #29450)
+    void paragraphSizeAlerts()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* canvas = w.newDocument(400, 300, true);
+        auto* s = canvas->session();
+        const int layers = s->doc().layerCount();
+        QStringList problems;
+        int seen = 0;
+        const auto open = [&](const std::function<void(QDialog*, QDoubleSpinBox*)>& body) {
+            QTimer::singleShot(0, &w, [&, body] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if (!dlg || dlg->objectName() != QStringLiteral("paragraphSizeDialog")) return void(problems << QStringLiteral("boîte absente"));
+                body(dlg, dlg->findChildren<QDoubleSpinBox*>()[0]);
+            });
+            emit canvas->paragraphSizeRequested(QRectF(20, 20, 120, 60));
+        };
+        open([&](QDialog* dlg, QDoubleSpinBox* width) {
+            struct Case { const char* typed; double kept; const char* says; };
+            for (const Case& c : {Case{"400000", 300000, "la plus proche"}, Case{"abc", 300000, "rétablie"}, Case{"-5", 0, "la plus proche"},
+                                  Case{"50%", 50, "rétablie"}, Case{"", 50, "la plus proche"}}) {
+                width->findChild<QLineEdit*>()->setText(QString::fromUtf8(c.typed));
+                dlg->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+                QMessageBox* alert = nullptr;
+                for (int i = 0; i < 50 && !alert; ++i) {
+                    QTest::qWait(10);
+                    alert = dlg->findChild<QMessageBox*>(QStringLiteral("emptiedFieldAlert"));
+                }
+                if (!alert || !dlg->isVisible()) return void(problems << QStringLiteral("sans alerte : ") + QString::fromUtf8(c.typed)), dlg->reject();
+                if (!alert->text().contains(QString::fromUtf8(c.says)) || width->value() != c.kept)
+                    problems << QStringLiteral("%1 : %2, %3").arg(QString::fromUtf8(c.typed), alert->text()).arg(width->value());
+                ++seen;
+                alert->accept();
+                QTest::qWait(10);
+            }
+            width->findChild<QLineEdit*>()->setText(QStringLiteral("0")); // accepté, mais aucun cadre n'en sort
+            dlg->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+            if (dlg->isVisible()) problems << QStringLiteral("0 refusé"), dlg->reject();
+        });
+        QVERIFY2(problems.isEmpty(), qPrintable(problems.join(QLatin1Char('\n'))));
+        QCOMPARE(seen, 5);
+        QVERIFY(!canvas->isEditingText() && s->doc().layerCount() == layers);
+        s->markSaved({});
+    }
+
     void countMarkerFeedback()
     {
         MainWindow w;

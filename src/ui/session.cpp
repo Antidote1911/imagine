@@ -1336,9 +1336,15 @@ void Session::setActiveCountGroup(int group)
     emit countsChanged();
 }
 
-void Session::editCountGroup(const std::function<void(img::CountGroup&)>& change, const QString& label)
+void Session::editCountGroup(const std::function<void(img::CountGroup&)>& change, const QString& label, bool first)
 {
-    if (doc_.countGroups.empty()) return;
+    if (doc_.countGroups.empty()) {
+        if (!first) return;
+        img::CountGroup made = countDefaults();
+        made.name = tr("Groupe de comptage 1").toStdString();
+        doc_.countGroups.push_back(std::move(made));
+        doc_.activeCountGroup = 0;
+    }
     img::CountGroup& g = doc_.countGroups[static_cast<size_t>(std::clamp(doc_.activeCountGroup, 0, static_cast<int>(doc_.countGroups.size()) - 1))];
     const img::CountGroup old = g;
     change(g);
@@ -2785,7 +2791,7 @@ bool Session::stroke(int width, int location, const img::ToolColor& color, const
     o.fillRule = true;
     if (grayTarget()) o.preserveTransparency = false;
     else if (doc_.activeLayer()->transparencyLocked()) o.preserveTransparency = true;
-    return painted(img::fillColor(*target, doc_.bounds(), targetColor(color), band, o), tr("Contour"));
+    return painted(fillTarget(*target, color, band, o), tr("Contour"));
 }
 
 // L'historique identifie la nature de l'opération. Son nom, traduit ou choisi par l'utilisateur,
@@ -5060,8 +5066,9 @@ QImage Session::copyImage(bool merged, QPoint* topLeft) const
 {
     const img::Layer* layer = doc_.activeLayer();
     // Copier avec fusion n'a pas besoin d'un calque actif (PhotoCraft)
-    if ((!layer && !merged && !grayTarget()) || !doc_.hasSelection()) return {};
-    const img::Rect r = doc_.selection().bounds();
+    if ((!layer && !merged && !grayTarget()) || (!doc_.hasSelection() && (merged || !canCopyWholeTarget()))) return {};
+    const img::Mask area = copyArea();
+    const img::Rect r = area.bounds();
     QImage out(r.w, r.h, QImage::Format_RGBA8888_Premultiplied);
     if (out.isNull()) return {};
     if (merged) doc_.composite(r, out.bits(), out.bytesPerLine());
@@ -5070,10 +5077,10 @@ QImage Session::copyImage(bool merged, QPoint* topLeft) const
         g->pixels.readRect(r.translated(-g->x, -g->y), out.bits(), out.bytesPerLine());
     }
     else layer->pixels.readRect(r.translated(-layer->x, -layer->y), out.bits(), out.bytesPerLine());
-    img::maskPixels(out.bits(), r, out.bytesPerLine(), doc_.selection());
+    img::maskPixels(out.bits(), r, out.bytesPerLine(), area);
     // Une sélection rectangulaire nette, plus petite que la zone de travail, garde sa marge transparente (PhotoCraft
     // #12522) ; Tout sélectionner et les sélections progressives ou irrégulières prennent les bornes des pixels copiés
-    const bool marquee = r != doc_.bounds() && doc_.selection().sharpRect();
+    const bool marquee = r != doc_.bounds() && area.sharpRect();
     if (!marquee) {
         int x0 = r.w, y0 = r.h, x1 = -1, y1 = -1;
         for (int y = 0; y < r.h; ++y) {
@@ -5096,6 +5103,13 @@ static QPoint resizedPlace(const Session::PastePlacement& p, const img::Rect& in
 static bool plainPixels(const img::Layer& l) { return l.hasPixels() && !l.text && !l.smart && !l.shape && !l.video; }
 
 bool Session::canCopyLayers() const { return !doc_.hasSelection() && doc_.activeLayer() && canPasteLayers(); }
+bool Session::canCopyWholeTarget() const
+{
+    if (doc_.hasSelection() || allInks()) return false;
+    const img::Layer* l = doc_.activeLayer();
+    return grayTarget() || (colorsTargeted() && l && l->hasPixels());
+}
+img::Mask Session::copyArea() const { return doc_.hasSelection() ? doc_.selection() : img::Mask::all(doc_.width(), doc_.height()); }
 bool Session::canPasteLayers() const { return !grayTarget() && !colorsTargeted() && layerModeRefusal().isEmpty(); }
 
 bool Session::copiedAsLayer(const img::Document& copied)
@@ -5212,9 +5226,10 @@ bool Session::pasteLayers(const img::Document& copied, const PastePlacement& pla
 img::PixelClip Session::copyChannels(QImage* image, QPoint* topLeft) const
 {
     const img::Layer* layer = doc_.activeLayer();
-    if (!layer || !doc_.hasSelection() || !colorsTargeted()) return {};
-    const img::Rect r = doc_.selection().bounds().intersected(doc_.bounds());
-    img::PixelClip clip = img::copyChannels(*layer, doc_.color, r, doc_.selection(), colorTarget());
+    if (!layer || !(doc_.hasSelection() || canCopyWholeTarget()) || !colorsTargeted()) return {};
+    const img::Mask area = copyArea();
+    const img::Rect r = area.bounds().intersected(doc_.bounds());
+    img::PixelClip clip = img::copyChannels(*layer, doc_.color, r, area, colorTarget());
     if (clip.empty()) return clip;
     // L'image pour les autres logiciels ; la zone garde sa marge vide, qui place le collage dans un autre document
     *image = QImage(r.w, r.h, QImage::Format_RGBA8888_Premultiplied);
@@ -5226,10 +5241,10 @@ img::PixelClip Session::copyChannels(QImage* image, QPoint* topLeft) const
 
 img::PixelClip Session::copyExact(bool merged, const QRect& copied) const
 {
-    if (doc_.color.format.plainRgb8() || doc_.layers().empty() || !doc_.hasSelection() || copied.isEmpty()) return {};
+    if (doc_.color.format.plainRgb8() || doc_.layers().empty() || !(doc_.hasSelection() || (!merged && canCopyWholeTarget())) || copied.isEmpty()) return {};
     const img::Rect r = toRect(copied); // reprendre le rectangle déjà calculé par copyImage
     if (merged) return img::copyPixels(visibleImage(), r, doc_.selection());
-    if (grayTarget()) return img::copyPixels(*const_cast<Session*>(this)->paintTarget(), r, doc_.selection());
+    if (grayTarget()) return img::copyPixels(*const_cast<Session*>(this)->paintTarget(), r, copyArea());
     img::Layer layer = doc_.layers()[static_cast<size_t>(doc_.active())];
     return img::copyPixels(doc_.tagged(layer), r, doc_.selection());
 }
@@ -5509,6 +5524,19 @@ bool Session::fillInks(const std::optional<img::ToolColor>& color, img::FillOpti
     });
 }
 
+img::Rect Session::fillTarget(img::Plane& target, const std::function<img::Rect(const img::Rect&)>& paint, const img::Mask& area)
+{
+    return spotTarget() ? img::paintInkTone(target, doc_.bounds(), area, doc_.color.format.sample, paint) : paint(doc_.bounds());
+}
+
+img::Rect Session::fillTarget(img::Plane& target, const img::ToolColor& color, const img::Mask& area, const img::FillOptions& options)
+{
+    if (!spotTarget() || options.mode == img::BlendMode::Normal || options.mode == img::BlendMode::Dissolve)
+        return img::fillColor(target, doc_.bounds(), targetColor(color), area, options);
+    const img::ToolColor gray = img::maskGray(static_cast<const img::Rgba8&>(color));
+    return fillTarget(target, [&](const img::Rect& r) { return img::fillColor(target, r, gray, area, options); }, area);
+}
+
 bool Session::fill(const img::ToolColor& color, const img::FillOptions& options, const QString& label, const img::Pattern* pattern)
 {
     if (allInks())
@@ -5538,8 +5566,9 @@ bool Session::fill(const img::ToolColor& color, const img::FillOptions& options,
         o.belowZero = !deep;
         if (o.mode == img::BlendMode::Normal && (!doc_.hasSelection() || doc_.selection().sharpRect())) o.opacity = std::round(o.opacity * 255) / 255;
     }
-    const img::Rect changed = pattern ? img::fillPattern(*target, doc_.bounds(), *pattern, doc_.selection(), o, grayTarget())
-                                      : img::fillColor(*target, doc_.bounds(), ink, doc_.selection(), o);
+    const img::Rect changed = pattern ? fillTarget(*target, [&](const img::Rect& r) { return img::fillPattern(*target, r, *pattern, doc_.selection(), o, grayTarget()); }, doc_.selection())
+                              : spotTarget() ? fillTarget(*target, color, doc_.selection(), o)
+                                             : img::fillColor(*target, doc_.bounds(), ink, doc_.selection(), o);
     return painted(changed, label);
 }
 
@@ -5564,7 +5593,11 @@ bool Session::fillScripted(const img::Pattern& pattern, img::ScriptedPattern scr
         paint(trial, o);
         if (!tooMany) return fillInks({}, options, label, doc_.selection(), paint);
     } else {
+        // La mise en place d'un script dépend de l'image entière : l'encre s'inverse d'un bloc
+        const img::Adjustment invert{.kind = img::Adjustment::Kind::Invert};
+        if (spotTarget()) img::applyAdjustment(*target, doc_.bounds(), invert, {});
         const img::Rect area = paint(*target, o);
+        if (spotTarget()) img::applyAdjustment(*target, doc_.bounds(), invert, {});
         done = !tooMany && painted(area, label);
     }
     if (tooMany) {
@@ -6110,8 +6143,8 @@ bool Session::fillPath(int index, const img::ToolColor& color, const img::FillOp
     o.fillRule = o.lab8 = o.preserveTransparency; // avec les zones transparentes conservées, comme Edition › Remplir (PhotoCraft #29234)
     if (grayTarget()) o.preserveTransparency = false;
     else if (doc_.activeLayer()->transparencyLocked()) o.preserveTransparency = true;
-    const img::Rect changed = pattern ? img::fillPattern(*target, doc_.bounds(), *pattern, area, o, grayTarget())
-                                      : img::fillColor(*target, doc_.bounds(), targetColor(color), area, o);
+    const img::Rect changed = pattern ? fillTarget(*target, [&](const img::Rect& r) { return img::fillPattern(*target, r, *pattern, area, o, grayTarget()); }, area)
+                                      : fillTarget(*target, color, area, o);
     return painted(changed, tr("Remplir le tracé"));
 }
 
@@ -6189,7 +6222,7 @@ img::TextStyles Session::loadTextStyles(const img::TextStyles& saved)
     return added;
 }
 
-bool Session::editTextStyles(const std::function<bool(img::Document&)>& f, const QString& label)
+bool Session::restyleTexts(const std::function<bool(img::Document&)>& f)
 {
     std::vector<std::shared_ptr<const img::TextContent>> before;
     for (const img::Layer& l : doc_.layers()) before.push_back(l.text);
@@ -6204,8 +6237,20 @@ bool Session::editTextStyles(const std::function<bool(img::Document&)>& f, const
     }
     if (!(doc_.textStyles == styles)) emit textStylesChanged(styles);
     emit layersChanged();
+    return true;
+}
+
+bool Session::editTextStyles(const std::function<bool(img::Document&)>& f, const QString& label)
+{
+    if (!restyleTexts(f)) return false;
     commit(label);
     return true;
+}
+
+void Session::previewTextStyles(const img::Document& original, const std::function<bool(img::Document&)>& f)
+{
+    previewDocument(original);
+    if (!f || !restyleTexts(f)) emit layersChanged();
 }
 
 bool Session::editTextStyleList(const std::function<bool(img::Document&)>& f)
@@ -6374,8 +6419,8 @@ bool Session::bucketFill(QPoint at, const img::ToolColor& color, int tolerance, 
         o.opacity = 1;
         o.mode = img::BlendMode::Normal;
     }
-    if (pattern) return painted(img::fillPattern(*layer, doc_.bounds(), *pattern, region, o, grayTarget()), tr("Pot de peinture"));
-    return painted(img::fillColor(*layer, doc_.bounds(), targetColor(color), region, o), tr("Pot de peinture"));
+    if (pattern) return painted(fillTarget(*layer, [&](const img::Rect& r) { return img::fillPattern(*layer, r, *pattern, region, o, grayTarget()); }, region), tr("Pot de peinture"));
+    return painted(fillTarget(*layer, color, region, o), tr("Pot de peinture"));
 }
 
 std::optional<img::Pattern> Session::patternFromImage() const
@@ -8693,6 +8738,13 @@ bool Session::canPuppetWarp(bool whole) const
     if (!l || !l->visible || floating_ || l->background || l->group || l->text || l->shape || l->fill || l->adjustment || l->filterLayer || l->frame) return false;
     if (positionLockedByUser(*l) || l->pixelsLocked() || (editingMask() && l->mask) || doc_.selectedBlocks().size() > 1) return false;
     return !img::contentBounds(*l).empty();
+}
+
+bool Session::puppetWarpNeedsPixels() const
+{
+    const img::Layer* l = doc_.activeLayer();
+    return l && l->text && !floating_ && !doc_.hasSelection() && doc_.shown(doc_.active()) && !l->allLocks() && !grayTarget() && !editingVectorMask() &&
+           doc_.selectedBlocks().size() <= 1;
 }
 
 // Ce que reçoit le filtre replace (−1 : un nouveau, en dernier) de l'objet l : la pile jusqu'à lui, sans le masque filtrant
@@ -11532,7 +11584,7 @@ bool Session::fillShapePixels(const img::Path& shape, const img::ToolColor& colo
     img::FillOptions o = options;
     if (grayTarget()) o.preserveTransparency = false;
     else if (doc_.activeLayer()->transparencyLocked()) o.preserveTransparency = true;
-    return painted(img::fillColor(*target, doc_.bounds(), targetColor(color), area, o), label);
+    return painted(fillTarget(*target, color, area, o), label);
 }
 
 void Session::setShapeColor(int i, const img::ToolColor& color)

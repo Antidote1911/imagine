@@ -877,6 +877,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 ## Channels and calculations
 
 - Spot channels (New Spot Channel, Merge Spot Channel), Split Channels and Merge Channels
+- On a spot channel or a single Multichannel ink, black lays down full ink: Brush, Paint Bucket, Fill, Stroke and the shape tools
+  in pixels
 - When painting on selected colour channels with the composite visible, the live stroke preview preserves
   the other channels and transparency, just like the finished stroke.
 - **Select › Load Selection…** can use the composite image’s brightness or an individual colour channel
@@ -1716,6 +1718,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   paragraphs you selected, or to the one with the insertion point.
 - Glyphs panel: the font's characters by category, each followed by its OpenType alternates, alternates for the selected
   character, recently used glyphs, double-click to insert. Alternates set by Photoshop in a PSD are read and kept
+- In the Essentials workspace, Window › Glyphs gives the panel its own icon below the others and opens it beside the column. In
+  the other workspaces it opens in a floating window.
 - Type › OpenType offers ligatures, alternates, swashes, ordinals, fractions, numerals and stylistic sets supported by the font, language and script. A feature is available if any selected text range or layer supports it. The usual options remain available if a range has no language or needs a fallback font.
 - For Japanese text, the menu also offers Kana, Roman Italics and the Japanese 78, Expert and Traditional forms when the font supports them. Justification Alternates stays disabled.
 - PSD and PSB type layers retain their fractional widths setting. When the file disables it, Imagine rounds character advances to document pixels using the layer transform. The Imagine format also preserves this setting.

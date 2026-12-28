@@ -11427,6 +11427,14 @@ Fill: %3%</translation>
 <context>
     <name>MainWindow</name>
     <message>
+        <source>Impossible d&apos;utiliser la déformation de la marionnette : ce calque de texte n&apos;a aucun pixel opaque.</source>
+        <translation>Could not use Puppet Warp: this type layer has no opaque pixels.</translation>
+    </message>
+    <message>
+        <source>Impossible de créer un cadre de texte sans largeur ou sans hauteur.</source>
+        <translation>Could not create a text box with no width or no height.</translation>
+    </message>
+    <message>
         <source>L'original est à gauche de la ligne. Échap quitte la comparaison.</source>
         <translation>The original is left of the line. Press Esc to leave the comparison.</translation>
     </message>
@@ -30708,6 +30716,26 @@ Do you want to continue?</translation>
 </context>
 <context>
     <name>TextStylesPanel</name>
+    <message>
+        <source>Aperçu</source>
+        <translation>Preview</translation>
+    </message>
+    <message>
+        <source>Il n&apos;y a pas encore de réglages OpenType ici.</source>
+        <translation>There are no OpenType settings here yet.</translation>
+    </message>
+    <message>
+        <source>Fonctions OpenType</source>
+        <translation>OpenType Features</translation>
+    </message>
+    <message>
+        <source>Formats de caractères avancés</source>
+        <translation>Advanced Character Formats</translation>
+    </message>
+    <message>
+        <source>Formats de caractères de base</source>
+        <translation>Basic Character Formats</translation>
+    </message>
     <message>
         <source>Appliquer le style de caractère nommé</source>
         <translation>Apply Named Character Style</translation>

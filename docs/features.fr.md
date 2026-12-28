@@ -945,6 +945,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 ## Couches et opérations
 
 - Couches de ton direct (Nouvelle couche de ton direct, Fusionner la couche de ton direct), Diviser et Fusionner les couches
+- Sur une couche de ton direct ou une encre Multicouche, le noir pose l’encre pleine : Pinceau, Pot de peinture, Remplir, Contour
+  et outils de forme en pixels
 - Si vous peignez sur une ou plusieurs couches de couleur avec le composite visible, l’aperçu pendant le trait
   conserve les autres composantes et la transparence, comme le résultat après relâchement.
 - **Sélection › Récupérer la sélection…** peut utiliser la luminosité de l’image composite ou une composante
@@ -1867,6 +1869,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   paragraphes de la sélection, ou à celui du point d’insertion.
 - Panneau Glyphes : les caractères de la police par catégorie, chacun suivi de ses variantes OpenType, les variantes du
   caractère sélectionné, glyphes récents, double-clic pour insérer. Les variantes posées par Photoshop dans un PSD sont lues et gardées
+- Dans « Les indispensables », Fenêtre › Glyphes ajoute au panneau sa propre icône sous les autres et l’ouvre à côté. Dans les
+  autres espaces de travail, il s’ouvre dans une fenêtre flottante.
 - Texte › OpenType propose les ligatures, variantes, lettres ornées, ordinaux, fractions, chiffres et jeux stylistiques disponibles pour la police, la langue et l’écriture du texte. Une seule plage compatible suffit dans une sélection de caractères ou de calques. Sans langue définie ou en cas de police de repli, le menu garde ses choix habituels.
 - Pour le japonais, le menu propose aussi Kana, Italiques romains et les formes Japonais 78, expert et traditionnel si la police les prend en charge. Variantes de justification reste grisée.
 - Les calques de texte PSD et PSB conservent leurs largeurs fractionnaires. Quand le fichier les désactive, Imagine arrondit les avances au pixel du document en tenant compte de la transformation du calque. Le format Imagine conserve aussi ce réglage.

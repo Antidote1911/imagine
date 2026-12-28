@@ -47,7 +47,7 @@ struct PaintPlan {
     Kind kind = Kind::Stroke;
     img::BrushSettings brush;
     img::ToolColor color;
-    bool erase = false, keepAlpha = false, lab8 = false, channelMultiply = false;
+    bool erase = false, keepAlpha = false, lab8 = false, channelMultiply = false, ink = false, toneSource = false;
     std::optional<img::Symmetry> symmetry;
     std::function<img::ToolColor(const img::ToolColor&)> target; // BrushStroke::setTargetColor
     std::function<std::optional<float>(const img::ToolColor&)> level; // BrushStroke::setComponentLevel

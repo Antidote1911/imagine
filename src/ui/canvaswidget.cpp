@@ -2367,24 +2367,25 @@ std::optional<CanvasWidget::StrokePoint> CanvasWidget::lineStart() const
     if (strokeStepsBack_ == h.stepsBack()) return strokeEnd_;
     if (tools_->tool == Tool::Pencil || tools_->tool == Tool::Eraser || tools_->tool == Tool::CloneStamp || tools_->tool == Tool::Dodge ||
         tools_->tool == Tool::Healing) return std::nullopt;
-    if (tools_->tool != Tool::Brush) return strokeEnd_;
-    // Le Pinceau repart du dernier trait encore en vigueur ; sans trait, le clic pose un seul tampon
+    if (tools_->tool != Tool::Brush && tools_->tool != Tool::HistoryBrush) return strokeEnd_;
+    // Le Pinceau et la Forme d'historique (#33985) repartent du dernier trait encore en vigueur, chacun le sien ; sans trait, le clic pose un seul tampon
     for (int i = h.index(); i >= 0; --i)
-        if (const auto it = std::ranges::find(brushEnds_, h.stateId(i), &std::pair<uint64_t, StrokePoint>::first); it != brushEnds_.end()) return it->second;
+        for (const BrushEnd& end : brushEnds_)
+            if (end.state == h.stateId(i) && end.tool == tools_->tool) return end.at;
     return std::nullopt;
 }
 
-// Un trait du Pinceau vient de former l'état courant
+// Un trait du Pinceau ou de la Forme d'historique vient de former l'état courant
 void CanvasWidget::noteBrushEnd()
 {
     const img::History& h = session_->history();
     if (!strokeEnd_ || h.index() < 0) return;
     std::erase_if(brushEnds_, [&](const auto& end) {
         for (int i = 0; i < h.count(); ++i)
-            if (h.stateId(i) == end.first) return end.first == h.stateId(h.index());
+            if (h.stateId(i) == end.state) return end.state == h.stateId(h.index()) && end.tool == tools_->tool;
         return true;
     });
-    brushEnds_.emplace_back(h.stateId(h.index()), *strokeEnd_);
+    brushEnds_.push_back({h.stateId(h.index()), tools_->tool, *strokeEnd_});
 }
 
 std::optional<QLineF> CanvasWidget::linePreview() const
@@ -4617,10 +4618,10 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
         emit refused(why);
         return;
     }
-    // Plusieurs calques choisis ne donnent ni au Pinceau, ni à la Gomme, ni à la Gomme d'arrière-plan, ni au Tampon de duplication, ni à
-    // Densité − ou + ni à la Goutte d'eau un calque à peindre ; une couche alpha, le mode Masque et un masque filtrant se peignent quand même (PhotoCraft #31937, #28517, #33250, #33251, #33264, #33526, #33407)
+    // Plusieurs calques choisis ne donnent ni au Pinceau, ni à la Gomme, ni à la Gomme d'arrière-plan, ni au Tampon de duplication, ni au
+    // Correcteur, ni à Densité − ou +, ni à la Goutte d'eau un calque à peindre ; une couche alpha, le mode Masque et un masque filtrant se peignent quand même (PhotoCraft #31937, #28517, #33250, #33251, #33264, #33526, #33407, #33978)
     const bool several = session_->alphaTarget() < 0 && !session_->editingFilterMask() && session_->doc().selectedLayers().size() > 1;
-    if (several && (eraserTip || tools_->tool == Tool::Brush || tools_->tool == Tool::Eraser || tools_->tool == Tool::BackgroundEraser || tools_->tool == Tool::CloneStamp || tools_->tool == Tool::Dodge || tools_->tool == Tool::Burn || tools_->tool == Tool::Blur)) {
+    if (several && (eraserTip || tools_->tool == Tool::Brush || tools_->tool == Tool::Eraser || tools_->tool == Tool::BackgroundEraser || tools_->tool == Tool::CloneStamp || tools_->tool == Tool::Healing || tools_->tool == Tool::Dodge || tools_->tool == Tool::Burn || tools_->tool == Tool::Blur)) {
         refuse(eraserTip ? Tool::Eraser : tools_->tool, Refusal::Several);
         return;
     }
@@ -4934,6 +4935,7 @@ std::optional<PaintPlan> CanvasWidget::clonePlan(const img::Layer& layer, const 
     plan.brush = healing ? tools_->heal.brush : c.brush;
     plan.brush.mode = usableMode(plan.brush.mode, session_->targetHasTransparency(), !mask);
     plan.keepAlpha = !mask && layer.transparencyLocked();
+    plan.ink = !healing && session_->spotTarget();
     if (healing) {
         plan.kind = PaintPlan::Kind::Heal;
         plan.healMode = std::exchange(plan.brush.mode, img::BlendMode::Normal);
@@ -5184,6 +5186,7 @@ PaintPlan CanvasWidget::strokePlan(const img::Layer& layer, const img::Plane& de
     plan.color = paint;
     plan.erase = erases && !mask && !keepAlpha && !history;
     plan.keepAlpha = keepAlpha;
+    plan.ink = session_->spotTarget();
     plan.lab8 = pencil && !mask && session_->allColorsTargeted();
     plan.channelMultiply = pencil && !mask && !session_->allColorsTargeted() && std::popcount(session_->colorTarget()) > 1 && (dc.format.mode == img::ColorMode::Cmyk || dc.format.mode == img::ColorMode::Lab) &&
                            dc.format.sample != img::SampleType::F32;
@@ -5211,6 +5214,7 @@ PaintPlan CanvasWidget::strokePlan(const img::Layer& layer, const img::Plane& de
             place.y = img::patternStrokeOrigin(std::floor(docPos.y()), pattern.height);
         }
         plan.source = patternInk(pattern, place, destination.pixels.color(), mask, quiet, &plan.sourceKey, tools_->patternImpressionist ? &plan.dabs : nullptr);
+        plan.toneSource = true;
     }
     plan.brush = std::move(brush);
     return plan;
@@ -5940,7 +5944,7 @@ void CanvasWidget::finishPaint(bool commit)
         // Une action enregistrée ou jouée attend chaque étape
         if (recorder::on() || playedMs_) session_->commit(strokeLabel_, img::History::Change::PixelEdit);
         else session_->commitStroke(strokeLabel_);
-        if (tools_->tool == Tool::Brush && !strokeErases_ && !playedMs_) noteBrushEnd();
+        if ((tools_->tool == Tool::Brush || tools_->tool == Tool::HistoryBrush) && !strokeErases_ && !playedMs_) noteBrushEnd();
         recordTape();
     } else {
         session_->endLiveFilterMask();

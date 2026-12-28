@@ -2,6 +2,7 @@
 
 #include "core/document.h"
 #include "core/textstyles.h"
+#include "adjustdialogs.h"
 #include "colorpicker.h"
 #include "icons.h"
 #include "psdfiles.h"
@@ -13,6 +14,8 @@
 #include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
+#include <QDialog>
+#include <QDialogButtonBox>
 #include <QDoubleSpinBox>
 #include <QFileDialog>
 #include <QFileInfo>
@@ -32,6 +35,7 @@
 #include <QSettings>
 #include <QShortcut>
 #include <QSignalBlocker>
+#include <QStackedWidget>
 #include <QToolButton>
 #include <QVBoxLayout>
 #include <algorithm>
@@ -53,6 +57,19 @@ bool oneLook(const img::TextContent& t)
 }
 }
 
+struct TextStylesPanel::Pending {
+    img::Document original; // rendu à la fin de l'aperçu
+    img::TextStyles styles; // ceux du document, le style ouvert modifié
+    bool previewed = false;
+};
+
+TextStylesPanel::~TextStylesPanel() = default;
+
+const img::TextStyles& TextStylesPanel::shownStyles() const
+{
+    return pending_ ? pending_->styles : session_->doc().textStyles;
+}
+
 TextStylesPanel::TextStylesPanel(ToolState* tools, bool paragraph, QWidget* parent) : QWidget(parent), tools_(tools), paragraph_(paragraph)
 {
     auto* layout = new QVBoxLayout(this);
@@ -72,7 +89,7 @@ TextStylesPanel::TextStylesPanel(ToolState* tools, bool paragraph, QWidget* pare
     });
     connect(list_, &QListWidget::itemDoubleClicked, this, [this](QListWidgetItem* item) { editOptions(item->data(kNameRole).toString().toStdString()); });
     buildOptions();
-    layout->addWidget(options_, 2);
+    if (paragraph) layout->addWidget(options_, 2);
     auto* row = new QHBoxLayout;
     row->setSpacing(0);
     row->addStretch();
@@ -101,6 +118,7 @@ TextStylesPanel::TextStylesPanel(ToolState* tools, bool paragraph, QWidget* pare
 
 void TextStylesPanel::setSession(Session* session)
 {
+    if (session_ != session && pending_) closeOptions();
     if (session_) disconnect(session_, nullptr, this, nullptr);
     if (session_ != session) list_->clearSelection(); // plusieurs styles choisis le sont dans un seul document
     session_ = session;
@@ -279,7 +297,7 @@ void TextStylesPanel::createStyle()
 {
     if (!session_) return;
     // D'après le texte en saisie ; sinon, un style qui ne fixe encore rien, même si un calque de texte est choisi (PhotoCraft
-    // #27572, #31487). Ses options s'ouvrent
+    // #27572, #31487)
     const bool edited = editing_.text && editing_.text();
     const std::vector<img::TextContent> targets = edited ? texts() : std::vector<img::TextContent>{};
     const std::optional<img::TextContent> from = targets.empty() ? std::nullopt : std::optional(targets.front());
@@ -293,7 +311,7 @@ void TextStylesPanel::createStyle()
     for (int k = 0; k < list_->count(); ++k)
         if (list_->item(k)->data(kNameRole).toString().toStdString() == name) list_->setCurrentRow(k, QItemSelectionModel::ClearAndSelect);
     delete_->setEnabled(true);
-    editOptions(name);
+    if (paragraph_) editOptions(name); // un style de caractère n'ouvre pas sa boîte (PhotoCraft #28050)
 }
 
 void TextStylesPanel::deleteSelected()
@@ -421,12 +439,22 @@ bool TextStylesPanel::styleUsed(const std::string& name, bool active) const
 void TextStylesPanel::editOptions(const std::string& name)
 {
     if (!session_ || (name.empty() && !paragraph_)) return; // Aucun : pas d'options
+    if (pending_) return;
     open_ = name;
+    if (!paragraph_) {
+        if (!img::findTextStyle(session_->doc().textStyles, false, name)) return open_.reset();
+        pending_ = std::make_unique<Pending>(Pending{session_->doc(), session_->doc().textStyles});
+        name_->setText(QString::fromStdString(name));
+        pageList_->setCurrentRow(0);
+        const QSignalBlocker b(preview_);
+        preview_->setChecked(true); // à chaque ouverture
+    }
     showOptions();
 }
 
 void TextStylesPanel::closeOptions()
 {
+    endDialog();
     open_.reset();
     showOptions();
 }
@@ -435,6 +463,16 @@ void TextStylesPanel::closeOptions()
 void TextStylesPanel::changeOptions(const std::function<void(img::TextStyle&)>& change)
 {
     if (filling_ || !session_ || !open_) return;
+    if (pending_) {
+        const auto style = std::ranges::find(pending_->styles.character, *open_, &img::TextStyle::name);
+        if (style == pending_->styles.character.end()) return;
+        const img::TextStyle before = *style;
+        change(*style);
+        style->name = before.name; // le nom se lit dans son champ, à OK
+        showOptions();
+        if (!(*style == before)) showPreview();
+        return;
+    }
     const img::TextStyles& styles = session_->doc().textStyles;
     const img::TextStyle* found = open_->empty() ? &styles.basic : img::findTextStyle(styles, paragraph_, *open_);
     if (!found) return;
@@ -458,15 +496,114 @@ void TextStylesPanel::changeOptions(const std::function<void(img::TextStyle&)>& 
 void TextStylesPanel::showOptions()
 {
     const img::TextStyles empty;
-    const img::TextStyles& styles = session_ ? session_->doc().textStyles : empty;
+    const img::TextStyles& styles = session_ ? shownStyles() : empty;
     if (open_ && (!session_ || (!open_->empty() && !img::findTextStyle(styles, paragraph_, *open_)))) open_.reset();
     options_->setVisible(open_.has_value());
     if (!open_) return;
     filling_ = true;
-    name_->setText(open_->empty() ? tr("Style de paragraphe de base") : QString::fromStdString(*open_));
+    if (!pending_) name_->setText(open_->empty() ? tr("Style de paragraphe de base") : QString::fromStdString(*open_));
     name_->setEnabled(!open_->empty());
     for (const auto& fill : fillRows_) fill();
     filling_ = false;
+}
+
+void TextStylesPanel::showPreview()
+{
+    if (!pending_ || !session_ || (editing_.text && editing_.text())) return; // la saisie en cours garde son calque
+    const img::TextStyle* now = img::findTextStyle(pending_->styles, false, *open_);
+    const img::TextStyle* was = img::findTextStyle(pending_->original.textStyles, false, *open_);
+    const bool shows = preview_->isChecked() && now && was && !(*now == *was);
+    if (!shows && !pending_->previewed) return;
+    pending_->previewed = shows;
+    session_->previewTextStyles(pending_->original, shows ? [this, style = *now](img::Document& d) { return img::setTextStyle(d, false, *open_, style); }
+                                                          : std::function<bool(img::Document&)>());
+}
+
+void TextStylesPanel::endDialog()
+{
+    if (!pending_) return;
+    const std::unique_ptr<Pending> done = std::move(pending_);
+    if (done->previewed) session_->previewTextStyles(done->original, {});
+}
+
+void TextStylesPanel::acceptDialog()
+{
+    if (!pending_ || !open_) return;
+    const std::string text = name_->text().trimmed().toStdString();
+    const bool renamed = text != *open_ && name_->text().toStdString() != *open_;
+    // Un nom vide, ou celui d'un autre style de caractère, est refusé avec un message (PhotoCraft #28056)
+    if (renamed && (text.empty() || img::findTextStyle(pending_->original.textStyles, false, text))) {
+        const QString why = text.empty() ? tr("Le style doit avoir un nom.") : tr("Un autre style de caractère s'appelle déjà « %1 ».").arg(QString::fromStdString(text));
+        QMessageBox::warning(dialog_, dialog_->windowTitle(), why);
+        return;
+    }
+    img::TextStyle style = *img::findTextStyle(pending_->styles, false, *open_);
+    if (renamed) style.name = text;
+    endDialog();
+    changeOptions([&](img::TextStyle& s) { s = style; }); // tout en une étape
+    closeOptions();
+}
+
+// Options d'un style de caractère : trois pages, Aperçu en bas à gauche, OK et Annuler (PhotoCraft #28050, #28051)
+QWidget* TextStylesPanel::buildDialog(const std::vector<QGridLayout*>& pages)
+{
+    dialog_ = new QDialog(this);
+    dialog_->setObjectName(QStringLiteral("characterStyleOptions"));
+    dialog_->setWindowTitle(tr("Options de style de caractère"));
+    dialog_->setModal(true);
+    dialog_->resize(760, 480);
+    auto* all = new QHBoxLayout(dialog_);
+    auto* left = new QVBoxLayout;
+    all->addLayout(left, 1);
+    auto* named = new QHBoxLayout;
+    named->addWidget(new QLabel(tr("Nom du style :")));
+    named->addWidget(name_, 1);
+    left->addLayout(named);
+    auto* middle = new QHBoxLayout;
+    left->addLayout(middle, 1);
+    pageList_ = new QListWidget;
+    pageList_->setObjectName(QStringLiteral("stylePages"));
+    pageList_->setMaximumWidth(230);
+    middle->addWidget(pageList_);
+    auto* stack = new QStackedWidget;
+    middle->addWidget(stack, 1);
+    const QStringList titles{tr("Formats de caractères de base"), tr("Formats de caractères avancés"), tr("Fonctions OpenType")};
+    for (int i = 0; i < titles.size(); ++i) {
+        pageList_->addItem(titles[i]);
+        auto* page = new QWidget;
+        auto* column = new QVBoxLayout(page);
+        auto* title = new QLabel(titles[i]);
+        QFont bold = title->font();
+        bold.setBold(true);
+        title->setFont(bold);
+        column->addWidget(title);
+        if (i < static_cast<int>(pages.size())) column->addLayout(pages[static_cast<size_t>(i)]);
+        else column->addWidget(new QLabel(tr("Il n'y a pas encore de réglages OpenType ici.")));
+        column->addStretch(1);
+        auto* scroll = new QScrollArea;
+        scroll->setWidgetResizable(true);
+        scroll->setFrameShape(QFrame::NoFrame);
+        scroll->setWidget(page);
+        stack->addWidget(scroll);
+    }
+    connect(pageList_, &QListWidget::currentRowChanged, stack, &QStackedWidget::setCurrentIndex);
+    preview_ = new QCheckBox(tr("Aperçu"));
+    preview_->setObjectName(QStringLiteral("stylePreview"));
+    connect(preview_, &QCheckBox::toggled, this, &TextStylesPanel::showPreview);
+    left->addWidget(preview_);
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, Qt::Vertical);
+    all->addWidget(buttons, 0, Qt::AlignTop);
+    connect(buttons, &QDialogButtonBox::accepted, this, &TextStylesPanel::acceptDialog);
+    connect(dialog_, &QDialog::rejected, this, &TextStylesPanel::closeOptions);
+    // Alt : Annuler devient Réinitialiser, les options telles qu'à l'ouverture
+    bindResetButton(dialog_, buttons->button(QDialogButtonBox::Cancel), [this] {
+        if (!pending_) return;
+        pending_->styles = pending_->original.textStyles;
+        name_->setText(QString::fromStdString(*open_));
+        showOptions();
+        showPreview();
+    });
+    return dialog_;
 }
 
 // Une ligne par réglage : la case dit si le style le fixe ; décochée, la valeur héritée est montrée grisée (PhotoCraft,
@@ -475,54 +612,59 @@ void TextStylesPanel::buildOptions()
 {
     using C = img::CharPatch;
     using P = img::ParaPatch;
-    auto* scroll = new QScrollArea;
-    options_ = scroll;
-    scroll->setObjectName(QStringLiteral("textStyleOptions"));
-    scroll->setWidgetResizable(true);
-    scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff); // les champs se resserrent avec le panneau
-    scroll->setFrameShape(QFrame::NoFrame);
-    auto* page = new QWidget;
-    auto* grid = new QGridLayout(page);
-    grid->setContentsMargins(0, 4, 0, 4);
-    grid->setColumnStretch(2, 1);
-    auto* title = new QLabel(tr("Options de style"));
-    auto* close = new QToolButton;
-    close->setObjectName(QStringLiteral("styleOptionsClose"));
-    close->setIcon(icons::get(QStringLiteral("x")));
-    close->setToolTip(tr("Fermer"));
-    close->setAutoRaise(true);
-    connect(close, &QToolButton::clicked, this, &TextStylesPanel::closeOptions);
-    grid->addWidget(title, 0, 0, 1, 2);
-    grid->addWidget(close, 0, 2, Qt::AlignRight);
     name_ = new QLineEdit;
     name_->setObjectName(QStringLiteral("styleName"));
-    grid->addWidget(new QLabel(tr("Nom du style :")), 1, 0, 1, 2);
-    grid->addWidget(name_, 1, 2);
-    connect(name_, &QLineEdit::editingFinished, this, [this] {
-        const std::string text = name_->text().trimmed().toStdString();
-        // Un nom vide, ou celui d'un autre style de caractère, est refusé avec un message (PhotoCraft #28056)
-        if (!paragraph_ && !filling_ && session_ && open_ && !open_->empty() && text != *open_ &&
-            (text.empty() || img::findTextStyle(session_->doc().textStyles, false, text))) {
-            const QString why = text.empty() ? tr("Le style doit avoir un nom.") : tr("Un autre style de caractère s'appelle déjà « %1 ».").arg(QString::fromStdString(text));
-            showOptions(); // le nom d'avant ; le message prend le focus, le champ ne doit pas redemander
-            QMessageBox::warning(this, tr("Styles de caractères"), why);
-            return;
+    QScrollArea* scroll = nullptr;
+    QWidget* page = nullptr;
+    QGridLayout* grid = nullptr;
+    std::vector<QGridLayout*> pages; // d'un style de caractère : base et avancés
+    if (!paragraph_) {
+        for (int i = 0; i < 2; ++i) {
+            pages.push_back(new QGridLayout);
+            pages.back()->setColumnStretch(2, 1);
         }
-        changeOptions([&](img::TextStyle& s) {
-            if (!text.empty() && !s.name.empty()) s.name = text;
+        options_ = buildDialog(pages);
+        grid = pages[0];
+    } else {
+        scroll = new QScrollArea;
+        options_ = scroll;
+        scroll->setObjectName(QStringLiteral("textStyleOptions"));
+        scroll->setWidgetResizable(true);
+        scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff); // les champs se resserrent avec le panneau
+        scroll->setFrameShape(QFrame::NoFrame);
+        page = new QWidget;
+        grid = new QGridLayout(page);
+        grid->setContentsMargins(0, 4, 0, 4);
+        grid->setColumnStretch(2, 1);
+        auto* title = new QLabel(tr("Options de style"));
+        auto* close = new QToolButton;
+        close->setObjectName(QStringLiteral("styleOptionsClose"));
+        close->setIcon(icons::get(QStringLiteral("x")));
+        close->setToolTip(tr("Fermer"));
+        close->setAutoRaise(true);
+        connect(close, &QToolButton::clicked, this, &TextStylesPanel::closeOptions);
+        grid->addWidget(title, 0, 0, 1, 2);
+        grid->addWidget(close, 0, 2, Qt::AlignRight);
+        grid->addWidget(new QLabel(tr("Nom du style :")), 1, 0, 1, 2);
+        grid->addWidget(name_, 1, 2);
+        connect(name_, &QLineEdit::editingFinished, this, [this] {
+            const std::string text = name_->text().trimmed().toStdString();
+            changeOptions([&](img::TextStyle& s) {
+                if (!text.empty() && !s.name.empty()) s.name = text;
+            });
         });
-    });
+    }
 
     const auto style = [this]() -> const img::TextStyle& {
-        const img::TextStyles& all = session_->doc().textStyles;
+        const img::TextStyles& all = shownStyles();
         const img::TextStyle* s = open_->empty() ? nullptr : img::findTextStyle(all, paragraph_, *open_);
         return s ? *s : all.basic;
     };
     const auto chars = [this] {
-        const img::TextStyles& all = session_->doc().textStyles;
+        const img::TextStyles& all = shownStyles();
         return paragraph_ ? img::resolvedCharacter(all, *open_, {}) : img::resolvedCharacter(all, {}, *open_);
     };
-    const auto paras = [this] { return img::resolvedParagraph(session_->doc().textStyles, *open_); };
+    const auto paras = [this] { return img::resolvedParagraph(shownStyles(), *open_); };
     int row = 2;
     // has : le style fixe-t-il ce réglage ; include : l'y mettre avec sa valeur héritée, ou l'en retirer
     const auto line = [&](const QString& label, const char* key, QWidget* field, std::function<bool(const img::TextStyle&)> has,
@@ -637,18 +779,21 @@ void TextStylesPanel::buildOptions()
     connect(tracking, &QDoubleSpinBox::valueChanged, this, [=](double v) { setChars(C::Tracking, [&](img::CharStyle& c) { c.tracking = static_cast<int>(v); }); });
     character(tr("Approche :"), "Tracking", tracking, {.fields = C::Tracking}, [=] { tracking->setValue(chars().tracking); });
 
+    if (!paragraph_) grid = pages[1];
     auto* shift = spin(-1296, 1296, true);
     connect(shift, &QDoubleSpinBox::valueChanged, this, [=] { setChars(C::Shift, [&](img::CharStyle& c) { c.baselineShift = points(shift); }); });
     character(tr("Décalage vertical :"), "Shift", shift, {.fields = C::Shift}, [=] { showLength(shift, -1296, 1296, chars().baselineShift); });
 
+    if (!paragraph_) grid = pages[0];
     auto* swatch = new QPushButton;
+    swatch->setAutoDefault(false);
     swatch->setFixedSize(44, 18);
     const auto shownColor = [chars] {
         const auto c = chars().color;
         return QColor::fromRgbF(c[0], c[1], c[2]);
     };
     connect(swatch, &QPushButton::clicked, this, [=, this] {
-        const QColor c = ColorPickerDialog::getColor(shownColor(), window(), tr("Sélecteur de couleurs (couleur du texte)"), true);
+        const QColor c = ColorPickerDialog::getColor(shownColor(), options_->window(), tr("Sélecteur de couleurs (couleur du texte)"), true);
         if (!c.isValid() || c == shownColor()) return; // la même couleur garde ses valeurs exactes
         setChars(C::Color, [&](img::CharStyle& s) {
             s.color = {static_cast<float>(c.redF()), static_cast<float>(c.greenF()), static_cast<float>(c.blueF())};
@@ -732,9 +877,11 @@ void TextStylesPanel::buildOptions()
         });
         paragraph(tr("Interlignage auto :"), "AutoLeading", automatic, P::AutoLeading, [=] { automatic->setValue(paras().autoLeading); });
     }
-    grid->setRowStretch(row, 1);
-    scroll->setWidget(page);
-    scroll->hide();
+    if (paragraph_) {
+        grid->setRowStretch(row, 1);
+        scroll->setWidget(page);
+    }
+    options_->hide();
 }
 
 void TextStylesPanel::duplicateSelected()

@@ -315,10 +315,12 @@ std::optional<OpenTypeFeatures> offeredOpenType(const std::vector<OpenTypeTarget
             if (a >= b && !layer->text.empty()) continue;
             const auto& style = runs[i].style;
             const QByteArray primary = QByteArray::fromStdString(style.language).trimmed().replace('_', '-').split('-').first();
-            if (primary.isEmpty() || (!style.family.empty() && !QFontDatabase::hasFamily(QString::fromStdString(style.family)))) return std::nullopt;
+            if (!style.family.empty() && !QFontDatabase::hasFamily(QString::fromStdString(style.family)))
+                return std::nullopt;
             QRawFont font = QRawFont::fromFont(textFont(style, img::TextContent::AntiAlias::Smooth, false));
             if (!font.isValid()) return std::nullopt;
-            const hb_language_t language = hb_language_from_string(primary.constData(), -1);
+            // Sans langue, comme dans un PSD ouvert : tout ce que la police sait faire (PhotoCraft #32343)
+            const hb_language_t language = primary.isEmpty() ? HB_LANGUAGE_INVALID : hb_language_from_string(primary.constData(), -1);
             if (!chars && !layer->text.empty()) {
                 hb_buffer_add_utf8(buffer.get(), layer->text.data(), static_cast<int>(layer->text.size()), 0, -1);
                 if (!hb_buffer_allocation_successful(buffer.get())) return std::nullopt;
@@ -333,7 +335,7 @@ std::optional<OpenTypeFeatures> offeredOpenType(const std::vector<OpenTypeTarget
             const auto add = [&](const hb_glyph_info_t* ch) {
                 if (ch && !font.supportsCharacter(ch->codepoint)) return false;
                 const auto script = ch ? scriptOf(*ch) : HB_SCRIPT_INVALID;
-                if (seen.insert(script).second) includeTags(out, tagsFor(font, script, language));
+                if (seen.insert(script).second) includeTags(out, tagsFor(font, language ? script : HB_SCRIPT_INVALID, language));
                 return true;
             };
             if (!add(neighbour(chars, at, chars + count))) return std::nullopt;

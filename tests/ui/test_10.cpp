@@ -1826,6 +1826,69 @@ private slots:
         forget();
     }
 
+    // Glyphes : sa propre icône à la première ouverture dans « Les indispensables », une fenêtre flottante ailleurs (PhotoCraft #30298)
+    void glyphsIcon()
+    {
+        const auto forget = [] {
+            for (const char* k : {"window/docks", "window/icons", "window/iconColumns", "workspace/current", "workspace/modified", "workspace/custom", "workspace/saved"})
+                QSettings().remove(QLatin1String(k));
+        };
+        forget();
+        const auto dockOf = [](MainWindow& w, const char* id) { return w.findChild<ads::CDockManager*>()->findDockWidget(QLatin1String(id)); };
+        const QString id = QStringLiteral("glyphs");
+        {
+            MainWindow w;
+            w.resize(1400, 850);
+            w.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&w));
+            w.newDocument(100, 80, true)->session()->markSaved(QStringLiteral("/tmp/essai.png"));
+            PanelIcons* column = w.panelIcons();
+            QAction* a = w.command(QStringLiteral("window.panel.glyphs"));
+            QVERIFY(!column->contains(id) && !a->isChecked());
+            a->trigger();
+            QCOMPARE(column->openPanel(), id);
+            QCOMPARE(column->groups().back(), QStringList{id});
+            QCOMPARE(column->groups().size(), size_t(4));
+            QVERIFY(a->isChecked() && w.glyphsPanel()->isVisible() && dockOf(w, "glyphs")->isClosed());
+            // La même commande referme le volet, et l'icône reste
+            a->trigger();
+            QVERIFY(column->openPanel().isEmpty() && !a->isChecked() && column->isRevealed(id));
+            w.command(QStringLiteral("type.panels.glyphs"))->trigger();
+            QCOMPARE(column->openPanel(), id);
+            // Peinture : flottant, et la colonne n'y change pas
+            w.command(QStringLiteral("window.workspace.painting"))->trigger();
+            QVERIFY(!column->contains(id) && dockOf(w, "glyphs")->isClosed());
+            a->trigger();
+            QVERIFY(!column->contains(id) && dockOf(w, "glyphs")->isFloating() && w.glyphsPanel()->isVisible());
+            // De retour, l'icône est là ; Réinitialiser l'ôte, et la commande la rend
+            w.command(QStringLiteral("window.workspace.essentials"))->trigger();
+            QVERIFY(column->isRevealed(id) && dockOf(w, "glyphs")->isClosed());
+            w.resetWorkspace();
+            QVERIFY(!column->contains(id));
+            a->trigger();
+            QCOMPARE(column->openPanel(), id);
+            w.close();
+        }
+        {
+            // Relancé : l'icône est gardée. Posé à part puis fermé, le panneau se rouvre à part
+            MainWindow w;
+            w.resize(1400, 850);
+            w.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&w));
+            w.newDocument(100, 80, true)->session()->markSaved(QStringLiteral("/tmp/essai.png"));
+            QVERIFY(w.panelIcons()->isRevealed(id));
+            dockOf(w, "glyphs")->toggleView(true);
+            QVERIFY(!w.panelIcons()->contains(id) && w.glyphsPanel()->isVisible());
+            QAction* a = w.command(QStringLiteral("window.panel.glyphs"));
+            a->trigger();
+            QVERIFY(dockOf(w, "glyphs")->isClosed());
+            a->trigger();
+            QVERIFY(!w.panelIcons()->contains(id) && !dockOf(w, "glyphs")->isClosed());
+            w.close();
+        }
+        forget();
+    }
+
     // Entre les panneaux et la colonne où l'Historique est réduit, rien que des gris sombres : la barre d'ADS qui le portait
     // au début y laissait un trait blanc
     void noLightLineByIconColumn()
@@ -6163,6 +6226,28 @@ private slots:
         };
         QCOMPARE(healed([] {}), QStringLiteral("1"));
         QCOMPARE(healed([&] { s->undo(); }), QStringLiteral("0"));
+        // La Forme d'historique repart de son dernier trait encore en vigueur, pas de celui du Pinceau (PhotoCraft #33985)
+        const int red = s->history().index();
+        QVERIFY(s->setHistorySource(red));
+        s->doc().activeLayer()->pixels.fillRect(s->doc().bounds(), {0, 200, 0, 255});
+        s->commit(QStringLiteral("Vert"));
+        const int green = s->history().index();
+        const auto at = [&](double x, Qt::KeyboardModifiers mods = {}) {
+            QTest::mouseClick(canvas, Qt::LeftButton, mods, canvas->fromDoc({x, 50.75}).toPoint());
+            QApplication::processEvents();
+        };
+        const auto back = [&](int x) { return s->doc().activeLayer()->pixelAt(x, 50).g != 200; };
+        w.setTool(Tool::HistoryBrush);
+        w.tools().historyBrush = {.size = 20, .hardness = 1};
+        at(200.75); // reste
+        at(380.75); // annulé
+        QVERIFY(back(200) && back(380) && s->history().index() == green + 2);
+        s->undo();
+        at(300.75, Qt::ShiftModifier);
+        QVERIFY(back(250) && back(300) && !back(340) && !back(150));
+        s->jumpTo(green); // plus aucun trait : un seul tampon
+        at(100.75, Qt::ShiftModifier);
+        QVERIFY(back(100) && !back(150) && !back(200));
         s->markSaved(QStringLiteral("/tmp/essai.png"));
         w.close();
     }
@@ -8658,6 +8743,69 @@ private slots:
         QCOMPARE(ink(50), 255);
         QCOMPARE(ink(750), 0);
         QVERIFY(std::abs(ink(400) - 128) <= 1);
+    }
+
+    // Le noir est de l'encre pleine : modes de fusion et motifs se posent sur le ton d'un ton direct (PhotoCraft #28466)
+    void spotPaintTone()
+    {
+        for (const img::SampleType sample : {img::SampleType::U8, img::SampleType::U16}) {
+            MainWindow w;
+            w.resize(1200, 800);
+            w.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&w));
+            CanvasWidget* canvas = w.newDocument(80, 40, false);
+            Session* s = canvas->session();
+            if (sample == img::SampleType::U16) {
+                w.command(QStringLiteral("image.mode.bits16"))->trigger();
+                QCOMPARE(s->doc().color.format.sample, sample);
+            }
+            QVERIFY(s->newChannel(QStringLiteral("Encre")));
+            s->doc().channels[0].spot = true;
+            s->selectChannel(img::alphaBase(s->doc()), false);
+            QVERIFY(s->spotTarget());
+            const auto ink = [&](int x = 40, int y = 20) { return int(s->doc().channels[0].plane.value(x, y)); };
+            constexpr img::Rgba8 black{0, 0, 0, 255}, white{255, 255, 255, 255}, light{191, 191, 191, 255};
+            const auto start = [&] { return s->fill(light, {}, QStringLiteral("Départ")) && std::abs(ink() - 64) <= 1; };
+            using M = img::BlendMode;
+            struct Case { M mode; img::Rgba8 color; int want; };
+            const Case cases[] = {{M::Darken, black, 255}, {M::Darken, white, 64}, {M::Lighten, white, 0}, {M::Lighten, black, 64}, {M::Multiply, black, 255}, {M::Screen, white, 0}, {M::Normal, black, 255}};
+            for (const Case& c : cases) {
+                QVERIFY(start());
+                img::FillOptions o;
+                o.mode = c.mode;
+                s->fill(c.color, o, QStringLiteral("Remplir"));
+                QVERIFY2(std::abs(ink() - c.want) <= 1, qPrintable(QStringLiteral("remplir %1 : %2, attendu %3").arg(int(c.mode)).arg(ink()).arg(c.want)));
+                QVERIFY(start());
+                w.setTool(Tool::Brush);
+                w.tools().brush = {.size = 20, .hardness = 1};
+                w.tools().brush.mode = c.mode;
+                w.tools().foreground = QColor(c.color.r, c.color.g, c.color.b);
+                QTest::mouseClick(canvas, Qt::LeftButton, {}, canvas->fromDoc({40, 20}).toPoint());
+                QVERIFY2(std::abs(ink() - c.want) <= 1, qPrintable(QStringLiteral("pinceau %1 : %2, attendu %3").arg(int(c.mode)).arg(ink()).arg(c.want)));
+                QVERIFY(std::abs(ink(5, 5) - 64) <= 1);
+            }
+            // Un motif noir et blanc : le noir en encre pleine
+            img::Pattern p;
+            p.width = 2;
+            p.height = 1;
+            p.rgba = {0, 0, 0, 255, 255, 255, 255, 255};
+            QVERIFY(start());
+            QVERIFY(s->fill(black, {}, QStringLiteral("Motif"), &p));
+            QCOMPARE(ink(40), 255);
+            QCOMPARE(ink(41), 0);
+            // Le Tampon de motif aussi, en Normal comme en Obscurcir
+            for (const M mode : {M::Normal, M::Darken}) {
+                QVERIFY(start());
+                w.setTool(Tool::PatternStamp);
+                w.tools().patternStampPattern = p;
+                w.tools().patternStamp = {.size = 20, .hardness = 1};
+                w.tools().patternStamp.mode = mode;
+                QTest::mouseClick(canvas, Qt::LeftButton, {}, canvas->fromDoc({40, 20}).toPoint());
+                QCOMPARE(ink(40), 255);
+                QVERIFY(std::abs(ink(41) - (mode == M::Normal ? 0 : 64)) <= 1);
+            }
+            s->markSaved({});
+        }
     }
 
     void brushGestures()

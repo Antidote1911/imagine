@@ -318,7 +318,7 @@ void MainWindow::updateActions()
     commands_[QStringLiteral("image.analysis.recordMeasurements")]->setEnabled(canRecordMeasurements());
     // Comme dans Photoshop : couper et effacer demandent une sélection ; sans elle, copier prend les calques entiers
     for (const char* id : {"edit.cut", "edit.copy", "edit.copyMerged", "edit.clear"}) commands_[QLatin1String(id)]->setEnabled(selected);
-    if (s && s->canCopyLayers()) commands_[QStringLiteral("edit.copy")]->setEnabled(true);
+    if (s && (s->canCopyLayers() || s->canCopyWholeTarget())) commands_[QStringLiteral("edit.copy")]->setEnabled(true);
     if (!chosenComponents(currentCanvas(), tools_.tool).empty())
         for (const char* id : {"edit.cut", "edit.copy"}) commands_[QLatin1String(id)]->setEnabled(true);
     // La boîte de transformation ouverte grise Couper, Copier et Copier avec fusion (PhotoCraft #12876, #27059)
@@ -423,8 +423,11 @@ void MainWindow::updateActions()
     // Définir un motif : sans sélection ou avec un seul rectangle net (PhotoCraft)
     if (s && s->doc().hasSelection() && !s->doc().selection().sharpRect()) commands_[QStringLiteral("edit.definePattern")]->setEnabled(false);
         commands_[QStringLiteral("select.transformSelection")]->setEnabled(s && s->doc().hasSelection() && !s->isTransforming());
+        // Flamme, Cadre photo et Arbre : pas sur un groupe visé lui-même, un plan de travail excepté (PhotoCraft #30208)
+        const img::Layer* drawn = s ? s->doc().activeLayer() : nullptr;
+        const bool drawsOnGroup = drawn && drawn->group && !s->grayTarget() && img::artboardOf(s->doc(), s->doc().active()) != s->doc().active();
         for (const char* id : {"filter.render.flame", "filter.render.pictureFrame", "filter.render.tree"})
-            commands_[QLatin1String(id)]->setEnabled(s && !s->isTransforming());
+            commands_[QLatin1String(id)]->setEnabled(s && !s->isTransforming() && !drawsOnGroup);
         for (const char* id : {"layer.combineShapes.unite", "layer.combineShapes.subtractFrontShape", "layer.combineShapes.intersectShapeAreas",
                                "layer.combineShapes.excludeOverlappingShapes"})
             commands_[QLatin1String(id)]->setEnabled(s && !s->isTransforming() && s->canCombineShapes());
@@ -1148,7 +1151,7 @@ void MainWindow::updateActions()
                                "edit.transform.perspective", "edit.transform.warp"})
             commands_[QLatin1String(id)]->setEnabled(true);
     // Déformation de la marionnette : un calque de pixels ou un objet dynamique seul, ni arrière-plan ni verrouillé (PhotoCraft)
-    if (QAction* a = commands_.value(QStringLiteral("edit.puppetWarp"))) a->setEnabled(s && !panelPath && s->canPuppetWarp()); // elle travaille sur les pixels du calque, comme l'échelle ci-dessous
+    if (QAction* a = commands_.value(QStringLiteral("edit.puppetWarp"))) a->setEnabled(s && !panelPath && (s->canPuppetWarp() || (s->puppetWarpNeedsPixels() && !currentCanvas()->isEditingText()))); // elle travaille sur les pixels du calque, comme l'échelle ci-dessous
     if (QAction* a = commands_.value(QStringLiteral("edit.perspectiveWarp"))) a->setEnabled(s && s->canPuppetWarp(true));
     // Echelle basée sur le contenu : un calque de pixels seulement (PhotoCraft)
     if (panelPath || (layer && (layer->shape || layer->text || layer->smart))) commands_[QStringLiteral("edit.contentAwareScale")]->setEnabled(false);

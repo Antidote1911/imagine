@@ -6370,16 +6370,24 @@ private slots:
 
         // Densité − et +, la Goutte d'eau et la Forme d'historique aussi (#33526, #33250, #33407, #33975), l'œil éteint du calque actif passant avant pour celle-ci
         refused.clear();
-        for (const Tool tool : {Tool::Dodge, Tool::Burn, Tool::Blur, Tool::HistoryBrush}) {
+        for (const Tool tool : {Tool::Dodge, Tool::Burn, Tool::Healing, Tool::Blur, Tool::HistoryBrush}) {
             w.setTool(tool);
             d.layer(0).selected = d.layer(1).selected = true;
             click(20, 40);
         }
-        QCOMPARE(refused.count(), 4);
+        QCOMPARE(refused.count(), 5);
         for (const auto& why : refused) QVERIFY(why[0].toString().contains(QStringLiteral("plusieurs calques sont sélectionnés")));
+        // Alt + clic définit quand même la source du Correcteur (#33978)
+        w.setTool(Tool::Healing);
+        d.layer(0).selected = d.layer(1).selected = true;
+        click(20, 40, Qt::AltModifier);
+        QCOMPARE(refused.count(), 5);
+        QVERIFY(w.tools().clone.slot().source.has_value());
+        w.setTool(Tool::HistoryBrush);
+        d.layer(0).selected = d.layer(1).selected = true;
         d.layer(d.active()).visible = false;
         click(20, 40);
-        QVERIFY(refused.count() < 5 || !refused[4][0].toString().contains(QStringLiteral("plusieurs calques")));
+        QVERIFY(refused.count() < 6 || !refused[5][0].toString().contains(QStringLiteral("plusieurs calques")));
         d.layer(d.active()).visible = true;
 
         // Remplacement de couleur : seulement si chaque calque choisi a des pixels affichés et libres (#33324)
@@ -9196,6 +9204,47 @@ private slots:
             QTest::keyClick(canvas, Qt::Key_Escape);
         }
         QSettings().remove(QStringLiteral("puppet"));
+
+        // Un calque de texte demande d'abord à être pixellisé ; Annuler le garde, un texte sans pixel ne demande rien (PhotoCraft #29675)
+        {
+            const int start = s->history().index();
+            img::TextContent t;
+            t.text = "Texte";
+            t.size = 60;
+            t.m = {1, 0, 0, 1, 30, 150};
+            s->newTextLayer(t);
+            s->commitText(QStringLiteral("Texte"));
+            QTRY_VERIFY(cmd("edit.puppetWarp")->isEnabled());
+            QVERIFY(!cmd("edit.perspectiveWarp")->isEnabled());
+            const int typed = s->history().index();
+            QString box;
+            const auto answer = [&](QMessageBox::StandardButton which) {
+                box.clear();
+                QTimer::singleShot(0, &w, [&, which] {
+                    if (auto* m = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) box = m->objectName(), m->button(which)->click();
+                });
+                cmd("edit.puppetWarp")->trigger();
+            };
+            answer(QMessageBox::Cancel);
+            QCOMPARE(box, QStringLiteral("rasterizeBox"));
+            QVERIFY(s->doc().activeLayer()->text && !canvas->isPuppetWarping() && s->history().index() == typed);
+            answer(QMessageBox::Ok);
+            QVERIFY(!s->doc().activeLayer()->text && canvas->isPuppetWarping() && s->history().index() == typed + 1);
+            QTest::keyClick(canvas, Qt::Key_Escape);
+            s->undo();
+            QVERIFY(s->doc().activeLayer()->text);
+            s->setLayerLocks(s->doc().active(), img::LockPosition);
+            QApplication::processEvents();
+            QVERIFY(!cmd("edit.puppetWarp")->isEnabled());
+            s->setLayerLocks(s->doc().active(), 0);
+            t.text = " ";
+            s->setLayerText(s->doc().active(), t);
+            s->commit(QStringLiteral("Espace"));
+            QApplication::processEvents();
+            answer(QMessageBox::Ok);
+            QVERIFY(box != QStringLiteral("rasterizeBox") && s->doc().activeLayer()->text && !canvas->isPuppetWarping());
+            while (s->history().index() > start) s->undo();
+        }
 
         // Échap : rien ne change ; Supprimer toutes les épingles vide la liste
         cmd("edit.puppetWarp")->trigger();

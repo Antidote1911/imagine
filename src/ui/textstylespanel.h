@@ -1,7 +1,8 @@
 // Panneaux Styles de caractères et Styles de paragraphes, comme ceux de PhotoCraft (core/textstyles.h) : la liste des
 // styles (en tête « Aucun » ou « Style de paragraphe de base »), le style du texte choisi, suivi de « + » s'il est
 // remplacé. Un clic applique le style en gardant les remplacements, Alt + clic les efface (sans calque de texte : aux
-// réglages de l'outil Texte) ; un double clic ouvre sous la liste les options du style, dont chaque ligne dit si le
+// réglages de l'outil Texte) ; un double clic ouvre les options du style, sous la liste pour un paragraphe, dans une boîte pour
+// un style de caractère (PhotoCraft #28050) ; chaque ligne dit si le
 // style fixe ce réglage ou en hérite ; en bas Effacer le remplacement, Redéfinir, Créer, Supprimer.
 #pragma once
 
@@ -9,10 +10,14 @@
 
 #include <QWidget>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
 
+class QCheckBox;
+class QDialog;
+class QGridLayout;
 class QLineEdit;
 class QListWidget;
 class QMenu;
@@ -21,12 +26,14 @@ class Session;
 struct ToolState;
 namespace img {
 struct TextStyle;
+struct TextStyles;
 }
 
 class TextStylesPanel : public QWidget {
     Q_OBJECT
 public:
     TextStylesPanel(ToolState* tools, bool paragraph, QWidget* parent = nullptr);
+    ~TextStylesPanel() override;
     void setSession(Session* session);
     void refresh();
 
@@ -53,8 +60,8 @@ public:
     static Duplicates askDuplicates(QWidget* parent, const QString& title, const QString& text, int fresh, const QString& effect);
     // Ces styles du document prennent ces réglages, et le texte qui les utilise suit, en une étape
     static bool replaceStyles(Session& session, bool paragraph, const std::vector<img::TextStyle>& with, const QString& label);
-    void editOptions(const std::string& name); // sous la liste ; « Aucun » n'en a pas
-    void closeOptions();
+    void editOptions(const std::string& name); // sous la liste, ou dans une boîte ; « Aucun » n'en a pas
+    void closeOptions(); // la boîte d'un style de caractère : comme Annuler
     QWidget* options() const { return options_; }
     void duplicateSelected();
     void fillMenu(QMenu& menu);
@@ -73,6 +80,11 @@ private:
     std::vector<img::TextContent> texts() const; // le texte visé : les caractères en cours de saisie, sinon les calques
     void buildOptions();
     void showOptions();
+    QWidget* buildDialog(const std::vector<QGridLayout*>& pages); // Options de style de caractère
+    void acceptDialog();
+    void endDialog(); // rend le document d'avant l'aperçu
+    void showPreview();
+    const img::TextStyles& shownStyles() const; // ceux du document, ou la copie que modifie la boîte
     bool styleUsed(const std::string& name, bool active) const; // par un texte du document, ou du seul calque actif
     bool atCaret() const;
     bool inNamedParagraphStyles(const std::vector<int>& layers) const;
@@ -87,6 +99,11 @@ private:
     QLineEdit* name_ = nullptr;
     std::vector<std::function<void()>> fillRows_; // chaque ligne reprend l'état du style
     std::optional<std::string> open_;             // style dont les options sont ouvertes
+    struct Pending;                               // la boîte d'un style de caractère en modifie une copie
+    std::unique_ptr<Pending> pending_;
+    QDialog* dialog_ = nullptr;
+    QListWidget* pageList_ = nullptr;
+    QCheckBox* preview_ = nullptr;
     bool filling_ = false;
     QToolButton *clear_ = nullptr, *redefine_ = nullptr, *new_ = nullptr, *delete_ = nullptr;
     bool overridden_ = false;

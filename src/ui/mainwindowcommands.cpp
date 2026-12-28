@@ -1137,7 +1137,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
         {QStringLiteral("edit.puppetWarp"), {[this] {
              CanvasWidget* c = currentCanvas();
              Session* s = idleSession();
-             if (!c || !s || c->isStroking() || !s->canPuppetWarp()) return;
+             if (!c || !s || c->isStroking() || (s->puppetWarpNeedsPixels() ? !rasterizeForPuppet(*s) : !s->canPuppetWarp())) return;
              c->beginPuppetWarp();
          }}},
         {QStringLiteral("edit.perspectiveWarp"), {[this] {

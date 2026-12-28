@@ -682,6 +682,7 @@ private:
     void fillWith(bool background);
     // tool : un appui d'outil, qui propose aussi de pixelliser une forme ou un remplissage
     bool canPaint(Session* s, bool edits = false, bool tool = false); // edits : Couper, Effacer, Remplir et Contour, que seul l'œil du calque retient
+    bool rasterizeForPuppet(Session& s); // Déformation de la marionnette sur un texte
     bool askRasterize(const QString& question, bool help = true); // help : le bouton En savoir plus
     QString strokePathRefusal(const Session* s) const;
     bool canTransform(Session* s, bool again = false, int mode = 0); // sinon, dit pourquoi ; again : Transformer à nouveau
@@ -853,6 +854,7 @@ private:
     QVariantList captureIconColumns() const;
     void restoreIconColumns(const QVariantList& state);
     void syncIconPanel(const QString& id);
+    void giveIconToGlyphs(const QString& id);
     void updateIconPanelAction(const QString& id);
     void dragIconPanel(PanelIcons* column, const QString& id, const QPoint& globalPress);
     void syncIconPanels();

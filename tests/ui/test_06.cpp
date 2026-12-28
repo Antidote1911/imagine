@@ -6642,6 +6642,24 @@ private slots:
             const char* title;
             const char* label;
         };
+        // Grisés sur un groupe, pas sur son masque ni sur un plan de travail (PhotoCraft #30208)
+        {
+            const auto enabled = [&](bool want) {
+                emit s->layersChanged();
+                QApplication::processEvents();
+                return std::ranges::all_of(std::array{"filter.render.flame", "filter.render.pictureFrame", "filter.render.tree"},
+                                           [&](const char* id) { return w.command(QLatin1String(id))->isEnabled() == want; });
+            };
+            const img::Document kept = s->doc();
+            s->newGroup(QStringLiteral("Groupe"));
+            QVERIFY(s->doc().activeLayer()->group && enabled(false));
+            s->doc().activeLayer()->mask.emplace(255);
+            s->setEditingMask(true);
+            QVERIFY(enabled(true));
+            s->setEditingMask(false);
+            s->undo();
+            QVERIFY(s->doc().layerCount() == kept.layerCount() && enabled(true));
+        }
         for (const Case& c : {Case{"filter.render.tree", "Arbre", "Arbre"}, Case{"filter.render.pictureFrame", "Cadre", "Cadre photo"},
                               Case{"filter.render.flame", "Flamme", "Flamme"}}) {
             QTRY_VERIFY(w.command(QLatin1String(c.id))->isEnabled());
@@ -6664,9 +6682,9 @@ private slots:
             QCOMPARE(s->doc().layerCount(), layers); // le calque de pixels actif reçoit le dessin
             QVERIFY(opaque() > before);
         }
-        // Sur un calque sans pixels (un groupe), le rendu va dans un nouveau calque
-        s->doc().addLayer("Groupe");
-        s->doc().activeLayer()->group = true;
+        // Sur un calque sans pixels (un fond), le rendu va dans un nouveau calque
+        s->doc().addLayer("Fond");
+        s->doc().activeLayer()->fill = std::make_shared<const img::FillContent>();
         const int layers = s->doc().layerCount();
         const QImage before = s->render();
         const int states = s->history().count();

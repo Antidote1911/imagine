@@ -77,6 +77,15 @@ std::optional<CanvasWidget::ShapeBox> CanvasWidget::workEllipse() const
     return box;
 }
 
+// Sur un calque masqué ou tout verrouillé, par lui-même ou par ses groupes, un outil de forme trace par-dessus les poignées.
+// Sélection de tracé et Déplacement les gardent (PhotoCraft #33963)
+bool CanvasWidget::shapeDrawsOver(int layer) const
+{
+    if (tools_->tool == Tool::PathSelection || tools_->tool == Tool::Move) return false;
+    const img::Document& doc = session_->doc();
+    return !doc.shown(layer) || (doc.layer(layer).allLocks() & img::LockAll);
+}
+
 std::optional<CanvasWidget::ShapeBox> CanvasWidget::shapeBox() const
 {
     if (isTransforming() || isPuppetWarping() || isPerspectiveWarping() || editBox_ || !showTargetPath_) return std::nullopt;
@@ -88,7 +97,7 @@ std::optional<CanvasWidget::ShapeBox> CanvasWidget::shapeBox() const
     for (int i = 0; i < doc.layerCount(); ++i) {
         if (!doc.isSelected(i)) continue;
         const img::Layer& l = doc.layer(i);
-        if (!l.shape || !l.vmask) return std::nullopt;
+        if (!l.shape || !l.vmask || shapeDrawsOver(i)) return std::nullopt;
         const auto& subpaths = l.vmask->path.subpaths;
         const bool part = ToolState::shapeTool(tools_->tool) && l.uid == addedComponent_.layer && addedComponent_.end == subpaths.size() && doc.selectedLayers().size() <= 1;
         if (part) box.first = addedComponent_.first;
@@ -123,14 +132,14 @@ int CanvasWidget::lineEndPart(const std::array<double, 2>& end, const std::array
     return dy < 0 ? 1 : 5;
 }
 
-std::vector<CanvasWidget::CornerWidget> CanvasWidget::cornerWidgets() const
+std::vector<CanvasWidget::CornerWidget> CanvasWidget::cornerWidgets(bool all) const
 {
     std::vector<CornerWidget> out;
     if (!shapeCornersShown()) return out;
     const img::Document& doc = session_->doc();
     for (int i = doc.layerCount() - 1; i >= 0; --i) { // la forme du dessus d'abord
         const img::Layer& l = doc.layer(i);
-        if (!doc.isSelected(i) || !l.shape || !l.vmask) continue;
+        if (!doc.isSelected(i) || !l.shape || !l.vmask || (!all && shapeDrawsOver(i))) continue;
         const img::LiveShape* live = img::liveShape(*l.vmask);
         const auto set = live ? img::shapeCorners(*live) : std::nullopt;
         if (!set) continue;
@@ -159,7 +168,7 @@ bool CanvasWidget::rectangleMenuAt(QPointF docPos) const
     const auto [x, y, w, h] = live->rect;
     const bool inside = QRectF(x, y, w, h).contains(docPos);
     if (picked < 0 && !inside) return true;
-    for (const CornerWidget& c : cornerWidgets())
+    for (const CornerWidget& c : cornerWidgets(true)) // le menu demande où elles seraient
         if (c.layer == doc.active() && QLineF(fromDoc(docPos), c.at).length() <= kReach) return true;
     return !inside && picked != doc.active();
 }

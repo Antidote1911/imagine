@@ -817,7 +817,8 @@ private:
     std::optional<ShapeBox> shapeBox() const;
     std::optional<ShapeBox> workEllipse() const;
     static int lineEndPart(const std::array<double, 2>& end, const std::array<double, 2>& other);
-    std::vector<CornerWidget> cornerWidgets() const;
+    std::vector<CornerWidget> cornerWidgets(bool all = false) const; // `all` : aussi sur les calques qu'un outil de forme recouvre
+    bool shapeDrawsOver(int layer) const; // calque masqué ou tout verrouillé : l'outil de forme y trace une nouvelle forme
     int shapeBoxPartAt(QPointF pos) const;
     bool shapeBoxPress(QPointF pos, Qt::KeyboardModifiers mods);
     void shapeBoxDrag(QPointF pos, Qt::KeyboardModifiers mods);
@@ -1783,7 +1784,12 @@ private:
     void cancelStroke();
     void settleSymmetryAlert();
     // Fins des traits du Pinceau, par état de l'historique : annuler ou rétablir remet la bonne (PhotoCraft #31941)
-    std::vector<std::pair<uint64_t, StrokePoint>> brushEnds_;
+    struct BrushEnd {
+        uint64_t state;
+        Tool tool;
+        StrokePoint at;
+    };
+    std::vector<BrushEnd> brushEnds_; // celles du Pinceau et de la Forme d'historique, par état
     void noteBrushEnd();
     std::optional<StrokePoint> lineStart() const; // d'où part la ligne du Maj + clic
     bool brushesNewLayer() const; // le Pinceau peint un nouveau calque au-dessus du calque actif, au lieu de demander à le pixelliser

@@ -1198,8 +1198,14 @@ inline void BrushStroke::compose(TilePaint& t, int x, int y, float k, unsigned s
     if (s_.opacitySwitch) k = k < 0.5f ? 0.0f : 1.0f;
     const bool dissolve = !erase_ && s_.mode == BlendMode::Dissolve; // Fondu : des pixels entiers, tirés par trait
     if (dissolve) k = brushNoise(docX, docY, s_.seed) < k ? 1.0f : 0.0f;
+    // Encre d'un ton direct : une fusion la lit comme un ton ; ailleurs, un ton devient de l'encre
+    const bool tone = ink_ && !erase_ && s_.mode != BlendMode::Normal && !dissolve;
+    const bool turned = ink_ && tone != (toneSource_ && (source_ || mixed)); // la couleur à poser
     if (exact_) {
         std::array<float, 5> px{};
+        const auto turn = [n = static_cast<size_t>(exact_->format.colors())](float* v) {
+            for (size_t i = 0; i < n; ++i) v[i] = 1 - v[i];
+        };
         if (t.exactBase) {
             const uint8_t* from = t.exactBase->at(lx, ly);
             for (int n = 0; n < exact_->format.channels(); ++n) px[static_cast<size_t>(n)] = readSample(from, exact_->format.sample, n);
@@ -1212,7 +1218,14 @@ inline void BrushStroke::compose(TilePaint& t, int x, int y, float k, unsigned s
                 std::copy_n(mixed, 4, own.rgba.begin());
                 std::copy_n(mixed + 4, 5, own.native.begin());
             }
-            paintExact(px.data(), docX, docY, std::min(k, 1.0f), source_ || mixed ? own : paint_);
+            if (turned) {
+                if (!source_ && !mixed) own = paint_;
+                turn(own.native.data());
+                for (size_t c = 0; c < 3; ++c) own.rgba[c] = 1 - own.rgba[c];
+            }
+            if (tone) turn(px.data());
+            paintExact(px.data(), docX, docY, std::min(k, 1.0f), source_ || mixed || turned ? own : paint_);
+            if (tone) turn(px.data());
         }
         t.set(*this, lx, ly, px.data());
         return;
@@ -1222,6 +1235,15 @@ inline void BrushStroke::compose(TilePaint& t, int x, int y, float k, unsigned s
     if (k <= 0) {
         std::memcpy(px, bp, 4);
         return;
+    }
+    const auto turn = [](uint8_t* v) {
+        for (int c = 0; c < 3; ++c) v[c] = static_cast<uint8_t>(255 - v[c]);
+    };
+    std::array<uint8_t, 4> under{};
+    if (tone) {
+        std::memcpy(under.data(), bp, 4);
+        turn(under.data());
+        bp = under.data();
     }
     // Tramage de l'arrondi à 8 bits (PhotoCraft, dither8) : un bruit d'un demi-niveau au plus, propre à
     // chaque trait ; une valeur entière reste exacte
@@ -1243,11 +1265,13 @@ inline void BrushStroke::compose(TilePaint& t, int x, int y, float k, unsigned s
         const auto straight = [&p](uint8_t v) { return p.a ? static_cast<uint8_t>(std::min(255, (v * 255 + p.a / 2) / p.a)) : uint8_t(0); };
         col = {straight(p.r), straight(p.g), straight(p.b), p.a};
     }
+    if (turned) col = {static_cast<uint8_t>(255 - col.r), static_cast<uint8_t>(255 - col.g), static_cast<uint8_t>(255 - col.b), col.a};
     if (!erase_ && s_.mode != BlendMode::Normal && !dissolve) {
         if (k < 1 && fillIsSpecial(s_.mode)) { // la force du trait entre dans la fusion, comme le Fond d'un calque (PhotoCraft #31888)
             const uint8_t whole[4] = {mul255(col.r, col.a), mul255(col.g, col.a), mul255(col.b, col.a), col.a};
             std::memcpy(px, bp, 4);
             blendPixelFill(px, whole, std::clamp(k + noise / 255, 0.0f, 1.0f), s_.mode, preserve_);
+            if (tone) turn(px);
             return;
         }
         // Autre mode : la couleur, à la couverture du trait, fusionnée sur le calque d'origine
@@ -1265,6 +1289,7 @@ inline void BrushStroke::compose(TilePaint& t, int x, int y, float k, unsigned s
                 px[3] = static_cast<uint8_t>(was);
             }
         }
+        if (tone) turn(px);
     } else if (preserve_) {
         // La couleur à l'alpha du pixel, mélangée selon la couverture ; l'alpha ne change pas
         const float kk = source_ ? k * static_cast<float>(col.a) / 255.0f : k; // une source transparente ne peint rien

@@ -11,6 +11,7 @@
 #include "core/artboard.h"
 #include "core/blendnative.h"
 #include "core/psd/atn.h"
+#include "core/puppet.h"
 #include "core/smartobject.h"
 #include "i18n.h"
 #include "imagedialogs.h"
@@ -155,6 +156,19 @@ bool MainWindow::askRasterize(const QString& question, bool help)
         QDesktopServices::openUrl(QUrl(QStringLiteral("https://github.com/Antidote1911/imagine/blob/HEAD/docs/") +
                                        (i18n::english() ? QStringLiteral("features.md") : QStringLiteral("features.fr.md"))));
     return box.clickedButton() == box.button(QMessageBox::Ok);
+}
+
+// Un texte sans pixel, ou sans pixel assez opaque pour un maillage, reste un texte : le refus passe avant la question (PhotoCraft #29675)
+bool MainWindow::rasterizeForPuppet(Session& s)
+{
+    const img::Layer& layer = *s.doc().activeLayer();
+    const img::PuppetWarp fresh;
+    if (img::contentBounds(layer).empty() || img::buildPuppetMesh(layer, fresh.density, fresh.expansion).tris.empty()) {
+        QMessageBox::warning(this, tr("Imagine"), tr("Impossible d'utiliser la déformation de la marionnette : ce calque de texte n'a aucun pixel opaque."));
+        return false;
+    }
+    if (!askRasterize(tr("Ce calque de texte doit être pixellisé avant de poursuivre. Son texte ne sera plus modifiable. Pixelliser le texte ?"))) return false;
+    return s.rasterizePart(Session::RasterizePart::Text) && s.canPuppetWarp();
 }
 
 bool MainWindow::canPaint(Session* s, bool edits, bool tool)

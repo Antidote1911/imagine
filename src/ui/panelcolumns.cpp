@@ -32,6 +32,7 @@ namespace {
 
 constexpr int kHeaderHeight = 14; // comme la bande de tête d'une colonne d'icônes
 constexpr int kStrips = 4;
+constexpr const char* kPlacedApart = "placedApart"; // Glyphes a été ouvert hors de la colonne d'icônes
 
 // Les groupes de départ de la colonne d'icônes de « Les indispensables »
 const std::vector<QStringList>& homeGroups()
@@ -267,7 +268,10 @@ void MainWindow::createIconStrips()
     }
     for (auto it = docks_.cbegin(); it != docks_.cend(); ++it) {
         const QString id = it.key();
-        connect(it.value(), &ads::CDockWidget::viewToggled, this, [this, id] { syncIconPanel(id); });
+        connect(it.value(), &ads::CDockWidget::viewToggled, this, [this, id, d = it.value()](bool open) {
+            if (open) d->setProperty(kPlacedApart, true);
+            syncIconPanel(id);
+        });
         if (iconPanels().contains(id)) continue;
         // La commande du menu Fenêtre est l'action d'ADS : pour un panneau réduit, elle ouvre ou referme son volet
         QAction* a = it.value()->toggleViewAction();
@@ -314,10 +318,24 @@ void MainWindow::closeFlyouts()
     for (const IconStrip& s : strips_) s.icons->close();
 }
 
+// Dans « Les indispensables », Glyphes reçoit à sa première ouverture sa propre icône, sous les autres ; ailleurs, ou une fois
+// posé à part, il s'ouvre où il était (PhotoCraft #30298)
+void MainWindow::giveIconToGlyphs(const QString& id)
+{
+    ads::CDockWidget* d = docks_.value(id);
+    if (id != QLatin1String("glyphs") || workspace_ != QLatin1String("essentials") || !d->isClosed() || d->property(kPlacedApart).toBool() ||
+        (d->dockContainer() && !d->dockContainer()->isFloating())) return;
+    if (std::ranges::any_of(strips_, [&](const IconStrip& s) { return s.icons->contains(id); })) return;
+    const PanelIcons::Panel panel = stripPanel(id);
+    panel.content->hide();
+    panelIcons_->addGroup({panel});
+}
+
 void MainWindow::showPanel(const QString& id)
 {
     ads::CDockWidget* d = docks_.value(id);
     if (!d) return;
+    giveIconToGlyphs(id);
     bringDocksBack();
     if (IconStrip* s = stripOf(id)) {
         // Dans une colonne : son icône reparaît si son groupe ou la colonne étaient masqués, puis le volet s'ouvre à
@@ -343,6 +361,7 @@ void MainWindow::togglePanel(const QString& id)
         showPanel(id);
         return;
     }
+    giveIconToGlyphs(id);
     if (IconStrip* s = stripOf(id)) {
         if (s->icons->isRevealed(id) && !s->dock->isClosed()) s->icons->toggle(id);
         else showPanel(id);
@@ -714,6 +733,7 @@ QVariantList MainWindow::captureIconColumns() const
 void MainWindow::restoreIconColumns(const QVariantList& state)
 {
     closeFlyouts();
+    docks_[QStringLiteral("glyphs")]->setProperty(kPlacedApart, false);
     std::vector<std::vector<QStringList>> wanted(strips_.size());
     QSet<QString> used;
     for (size_t i = 0; i < strips_.size(); ++i) {

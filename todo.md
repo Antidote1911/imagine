@@ -189,7 +189,24 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       dedans et dehors les refusent (#29692). Collé dans son document sans sélection, un calque ou des pixels vont au milieu de la zone
       de travail quand elle est entière à l'écran (#29661) ; d'un plan de travail à un autre, à la même place (#8788). Essai
       `copyWholeLayers`.
-- [ ] Copier sans sélection avec un masque ou une couche ciblés : PhotoCraft copie le masque entier (#2928), ici la commande est grisée.
+- [x] Copier sans sélection avec un masque ou une couche ciblés : le masque ou la couche entiers, valeur de départ comprise (#2928),
+      série 361, essai `copyWholeMask`.
+- [x] Série 362 : outil Comptage sans groupe, où la couleur et les tailles créent le premier en une étape (#33358, essai `countFirstGroup`) ;
+      un outil de forme trace par-dessus les poignées d'une forme masquée ou tout verrouillée (#33963, `shapeBoxAndCorners`) ; Correcteur
+      refusé avec plusieurs calques, Alt + clic excepté (#33978) ; Taille du texte de paragraphe, de 0 à 300000 px, dont chaque saisie
+      refusée alerte sans fermer la boîte (#29450, `paragraphSizeAlerts`).
+- [x] Série 363 : Options de style de caractère dans une boîte à trois pages, qui modifie une copie : Aperçu, OK en une étape,
+      Annuler, Alt pour Réinitialiser (#28050, #28051, essai `textStylesPanels`). Un nouveau style n'ouvre plus ses options.
+      Écart gardé : pas d'aperçu pendant une saisie de texte, dont le calque appartient à l'éditeur ; OK l'applique.
+- [x] Série 364 : Flamme, Cadre photo et Arbre grisés sur un groupe (#30208, `renderArt`) ; Déformation de la marionnette sur un texte, qui
+      demande d'abord à le pixelliser (#29675, `puppetWarp`) ; entrées OpenType d'un texte sans langue comparées à tout ce que la police
+      sait faire (#32343, `openTypeByLanguage`).
+- [x] Série 365 : Forme d'historique, dont un trait à Maj + clic après Annuler part du dernier trait qui reste (#33985, `lineAfterUndo`).
+- [x] Série 366 : sur un ton direct ou une encre de Multicouche, le noir est l'encre pleine pour le Pinceau, le Pot de peinture, Remplir,
+      Contour et les formes (#28466, `spotPaintTone`).
+- [x] Série 367 : dans « Les indispensables », Glyphes s'ouvre depuis sa propre icône, sous les autres ; ailleurs, en fenêtre flottante
+      (#30298, `glyphsIcon`).
+- [ ] Options de style de caractère : la page OpenType est vide, comme dans PhotoCraft. À voir aussi sur un écran.
 - [ ] Ponctuation marginale : un `.imagine` d'avant la série 336, tiré d'un PSD qui l'utilisait, ne la retrouve pas. PhotoCraft sait
       que le réglage manque ; ici rien ne le distingue d'un réglage ôté par l'utilisateur.
 - [ ] Espacements : plusieurs espaces de suite ne reçoivent l'espacement des mots qu'une fois (Qt) ; un texte venu d'un PSD et
@@ -7599,7 +7616,9 @@ La série 315 reprend les calculs de filtres de `ddaf9d7ebd` à `d91b3ffe44` (98
 La série 316 reprend des refus selon le document et des règles de calques et de couches.
 Les séries 317 à 321 reprennent des règles de peinture, de sélection, de masques, de presse-papiers et de menus.
 Déjà conformes : boîtes d’Ajout de bruit (#27292), de Demi-teintes couleur (#27321), de Lisser (#32008) et de Coordonnées
-polaires (#31640), filtres dynamiques d’un calque tout verrouillé (#30610).
+polaires (#31640), filtres dynamiques d’un calque tout verrouillé (#30610), damier d'une vue pivotée (#34342),
+Suppression de point d'ancrage dans un groupe (#33480).
+Vérification mémoire (AddressSanitizer) du 28 décembre 2026, série 360 : 1955 essais, aucune erreur.
 - [ ] Le reste de cet intervalle est à comparer : autres refus selon le mode et la profondeur, boîtes de dialogue, calques et masques,
       presse-papiers, Lasso, formes, Cadre, peinture, texte et plans de travail. Pour les calculs, restent Moyenne, Fluidité,
       Pixellisation et Marionnette.

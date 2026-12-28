@@ -188,7 +188,8 @@ public:
     void newCountGroup(const QString& name);
     void deleteCountGroup();
     void setActiveCountGroup(int group);
-    void editCountGroup(const std::function<void(img::CountGroup&)>& change, const QString& label);
+    // Sans groupe, rien ; avec `first`, le premier est créé, la modification comprise, en une seule étape (PhotoCraft #33358)
+    void editCountGroup(const std::function<void(img::CountGroup&)>& change, const QString& label, bool first = false);
     int countTotal() const;
     // Un trait du Pinceau de sélection produit un seul état d'historique au relâchement.
     void selectionBrush(img::Mask result);
@@ -951,6 +952,8 @@ public:
     // Copier sans sélection prend les calques sélectionnés entiers (PhotoCraft #29629) : un document qui ne contient qu'eux, et
     // leur image pour les autres logiciels ; rien quand elle est vide
     bool canCopyLayers() const;
+    bool canCopyWholeTarget() const; // sans sélection : le masque ou les couches ciblés, en entier (PhotoCraft #2928)
+    img::Mask copyArea() const; // la sélection, ou toute la zone de travail pour cette cible
     std::shared_ptr<const img::Document> copyLayers(QImage* image, QPoint* topLeft, img::PixelClip* exact) const;
     std::optional<std::pair<uint64_t, QPoint>> copiedBoard() const;
     bool canPasteLayers() const; // vers une couche, un masque ou un mode sans calques, ce sont les pixels qui se collent
@@ -1173,6 +1176,8 @@ public:
     // calques de texte touchés sont redessinés, puis un état d'historique
     void addTextStyles(const img::TextStyles& styles); // les styles de caractères que le document n'a pas, sans état d'historique
     bool editTextStyles(const std::function<bool(img::Document&)>& f, const QString& label);
+    // Aperçu de la boîte d'un style : le document d'origine, avec ce changement s'il y en a un, sans étape
+    void previewTextStyles(const img::Document& original, const std::function<bool(img::Document&)>& f);
     // f ne change que la liste des styles, sans changer l'aspect d'un texte (ajout, copie, nom, suppression, options d'un
     // style inutilisé) : ni étape d'historique, ni nouveau dessin (PhotoCraft #27593)
     bool editTextStyleList(const std::function<bool(img::Document&)>& f);
@@ -1764,6 +1769,8 @@ public:
     // un objet dynamique seul les reçoit comme filtre dynamique, même verrouillé en position. whole : la perspective, qui prend
     // le calque entier ; un objet dynamique la refuse tant qu'il y a une sélection (PhotoCraft #25055)
     bool canPuppetWarp(bool whole = false) const;
+    // Un calque de texte à qui il ne manque que d'être pixellisé : affiché, sans verrou, visé lui-même, sans sélection (PhotoCraft #29675)
+    bool puppetWarpNeedsPixels() const;
     // Les mêmes, en filtre dynamique (core/smartwarp.h) : floatingSource() est ce que reçoit le filtre replace (−1 : un nouveau).
     // Valider passe par endTransformPuppet ou endTransformPerspective
     bool beginSmartWarp(const QString& command, int replace);
@@ -1850,6 +1857,7 @@ private:
         bool operator==(const LayerDrop&) const = default;
     };
     std::optional<LayerDrop> dropTarget_;
+    bool restyleTexts(const std::function<bool(img::Document&)>& f); // refait le rendu des textes que f change
     std::unique_ptr<img::Document> dropPreview_;
     struct DrawnArt {
         img::Rect area{};
@@ -2000,6 +2008,10 @@ private:
     void setSelection(img::Mask mask, const QString& label);
     void makeSelection(img::Mask mask, const QString& label); // setSelection, d'un outil, d'une couche ou d'un tracé
     void applyLoadedSelection(img::Mask source, img::Mask::Op op, const QString& label);
+    // Une couleur ou un motif sur la cible. Un ton direct garde de l'encre : le motif et les modes de fusion se posent sur son ton
+    // (PhotoCraft #28466)
+    img::Rect fillTarget(img::Plane& target, const std::function<img::Rect(const img::Rect&)>& paint, const img::Mask& area);
+    img::Rect fillTarget(img::Plane& target, const img::ToolColor& color, const img::Mask& area, const img::FillOptions& options);
     bool painted(const img::Rect& changed, const QString& label, img::History::Change change = img::History::Change::PixelEdit);
     struct FadeSource {
         int step;

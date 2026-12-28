@@ -391,6 +391,9 @@ public:
     void setLab8Levels(bool on) { lab8_ = on; }
     // Crayon sur plusieurs couches, pas toutes, d'un document CMJN ou Lab de 8 ou 16 bits : Produit mélange leurs valeurs mêmes
     void setChannelMultiply(bool on) { channelMultiply_ = on; }
+    // Un ton direct ou une encre Multicouche garde l'encre : les modes de fusion se posent sur son ton. La couleur donnée est déjà
+    // de l'encre ; toneSource : la source (un motif) est, elle, un ton (PhotoCraft #28466)
+    void setInk(bool on, bool toneSource) { ink_ = on, toneSource_ = on && toneSource; }
     // Dynamique de la couleur : la couleur tirée des deux couleurs choisies passe par target, comme le gris que le Crayon
     // écrit sur un masque
     void setTargetColor(std::function<ToolColor(const ToolColor&)> target) { targetColor_ = std::move(target); }
@@ -480,7 +483,7 @@ private:
     BrushSettings s_;
     ToolColor color_;
     bool erase_;
-    bool lab8_ = false, channelMultiply_ = false;
+    bool lab8_ = false, channelMultiply_ = false, ink_ = false, toneSource_ = false;
     std::function<ToolColor(const ToolColor&)> targetColor_;
     std::function<std::optional<float>(const ToolColor&)> componentLevel_;
     bool preserve_ = false;

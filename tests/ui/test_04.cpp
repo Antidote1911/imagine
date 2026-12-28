@@ -103,7 +103,8 @@ private slots:
         QVERIFY(swash->isEnabled() && !frac->isEnabled());
         QVERIFY(numerals->isEnabled() && !sets->isEnabled());
         canvas->commitText();
-        // Une plage sans langue ou dont la police ne couvre pas le caractère laisse les lignes disponibles.
+        // Une plage sans langue offre tout ce que la police sait faire, et rien d'autre (PhotoCraft #32343) ; un caractère que la
+        // police ne couvre pas laisse les lignes disponibles.
         for (const bool language : {false, true}) {
             t.text = language ? "AЖ" : "AB";
             t.runs.clear();
@@ -112,6 +113,7 @@ private slots:
             s->setLayerText(dutch, t);
             s->commitText(QStringLiteral("Repli"));
             QTRY_VERIFY(swash->isEnabled() && frac->isEnabled() && sets->isEnabled());
+            QCOMPARE(command("titlingAlternates")->isEnabled(), language);
         }
     }
 
@@ -208,7 +210,14 @@ private slots:
             s->setActiveLayer(layer);
             QApplication::processEvents();
         }
-        // Chiffres : un choix parmi neuf, qui remplace le précédent
+        // Chiffres : un choix parmi neuf, qui remplace le précédent. La police, que le poste n'a pas, laisse toutes les lignes
+        {
+            img::TextContent absent = *s->doc().layer(layer).text;
+            absent.family = "Imagine Police Absente";
+            s->setLayerText(layer, absent);
+            s->commitText(QStringLiteral("Police absente"));
+            QApplication::processEvents();
+        }
         w.command(QStringLiteral("type.openType.numerals.tabularOldstyle"))->trigger();
         QCOMPARE(s->doc().layer(layer).text->openType & ~uint32_t(img::TextContent::Liga | img::TextContent::Calt), uint32_t(img::TextContent::Tnum | img::TextContent::Onum));
         w.command(QStringLiteral("type.openType.numerals.lining"))->trigger();

@@ -1197,7 +1197,9 @@ private slots:
         chars->findChild<QToolButton*>(QStringLiteral("styleClearOverride"))->click();
         QCOMPARE(s->doc().layer(b).text->size, 40.f);
         QCOMPARE(chars->list()->currentItem()->text(), QStringLiteral("Style de caractère 1"));
-        // Options du style (double clic), sous la liste : renommer, changer la taille ; les calques suivent
+        // Options du style (double clic), dans une boîte à trois pages : une copie, montrée par Aperçu, validée en une étape
+        // par OK, oubliée par Annuler (PhotoCraft #28050, #28051)
+        const int optionsStart = s->history().index();
         emit chars->list()->itemDoubleClicked(chars->list()->item(1));
         QVERIFY(chars->options()->isVisibleTo(chars));
         const auto option = [](TextStylesPanel* p, const char* name) { return p->options()->findChild<QWidget*>(QLatin1String(name)); };
@@ -1205,26 +1207,49 @@ private slots:
         // Le style ne fixe que ce qui différait du texte ordinaire : le corps et le soulignement
         QVERIFY(include(chars, "includeSize")->isChecked() && include(chars, "includeUnderline")->isChecked());
         QVERIFY(!include(chars, "includeTracking")->isChecked() && !option(chars, "styleTracking")->isEnabled() && !option(chars, "styleAlign"));
+        QVERIFY(QApplication::activeModalWidget() == chars->options());
+        const auto press = [&](QDialogButtonBox::StandardButton which) { chars->options()->findChild<QDialogButtonBox*>()->button(which)->click(); };
+        const auto* pages = chars->options()->findChild<QListWidget*>(QStringLiteral("stylePages"));
+        QVERIFY(pages && pages->count() == 3 && pages->currentRow() == 0);
+        auto* shown = qobject_cast<QCheckBox*>(option(chars, "stylePreview"));
+        QVERIFY(shown && shown->isChecked());
         qobject_cast<QDoubleSpinBox*>(option(chars, "styleSize"))->setValue(50);
-        auto* styleName = qobject_cast<QLineEdit*>(option(chars, "styleName"));
-        styleName->setText(QStringLiteral("Grand"));
-        emit styleName->editingFinished();
+        QCOMPARE(s->doc().layer(b).text->size, 50.f);
+        shown->click();
+        QCOMPARE(s->doc().layer(b).text->size, 40.f);
+        shown->click();
+        QCOMPARE(s->doc().layer(b).text->size, 50.f);
+        QCOMPARE(s->history().index(), optionsStart);
+        press(QDialogButtonBox::Cancel);
+        QVERIFY(!chars->options()->isVisible());
+        QCOMPARE(s->doc().layer(b).text->size, 40.f);
+        QCOMPARE(s->history().index(), optionsStart);
+        emit chars->list()->itemDoubleClicked(chars->list()->item(1));
+        QCOMPARE(qobject_cast<QDoubleSpinBox*>(option(chars, "styleSize"))->value(), 40.);
+        qobject_cast<QDoubleSpinBox*>(option(chars, "styleSize"))->setValue(50);
+        qobject_cast<QLineEdit*>(option(chars, "styleName"))->setText(QStringLiteral("Grand"));
+        press(QDialogButtonBox::Ok);
+        QVERIFY(!chars->options()->isVisible());
+        QCOMPARE(s->history().index(), optionsStart + 1);
         QCOMPARE(s->doc().layer(b).text->charStyle, std::string("Grand"));
         QCOMPARE(s->doc().layer(b).text->size, 50.f);
         QCOMPARE(s->doc().layer(a).text->size, 40.f); // le titre n'utilisait pas le style
-        // Une case décochée rend le réglage hérité, recochée elle fixe cette valeur ; chaque changement s'annule
+        emit chars->list()->itemDoubleClicked(chars->list()->item(1));
+        // Une case décochée rend le réglage hérité, recochée elle fixe cette valeur
         include(chars, "includeUnderline")->click();
         QVERIFY(!s->doc().layer(b).text->has(img::TextContent::Underline) && !option(chars, "styleUnderline")->isEnabled());
         include(chars, "includeTracking")->click();
         QVERIFY(option(chars, "styleTracking")->isEnabled());
         qobject_cast<QDoubleSpinBox*>(option(chars, "styleTracking"))->setValue(75);
         QCOMPARE(s->doc().layer(b).text->tracking, 75);
-        QCOMPARE(s->history().label(s->history().index()), QStringLiteral("Modifier le style de caractère nommé"));
         if (const QString out = qEnvironmentVariable("IMAGINE_CAPTURES"); !out.isEmpty()) {
-            chars->resize(280, 620);
-            chars->grab().save(out + QStringLiteral("/styles-options.png"));
+            chars->options()->grab().save(out + QStringLiteral("/styles-options.png"));
         }
-        for (int i = 0; i < 3; ++i) s->undo();
+        press(QDialogButtonBox::Ok);
+        QCOMPARE(s->history().index(), optionsStart + 2);
+        QCOMPARE(s->history().label(s->history().index()), QStringLiteral("Modifier le style de caractère nommé"));
+        QCOMPARE(s->doc().layer(b).text->tracking, 75);
+        s->undo();
         // Annuler : le nom et la taille reviennent
         s->undo();
         QCOMPARE(s->doc().layer(b).text->charStyle, std::string("Style de caractère 1"));
@@ -1287,6 +1312,7 @@ private slots:
             QCOMPARE(c->selectedText().charStyle, style);
             chars->editOptions(style);
             qobject_cast<QDoubleSpinBox*>(option(chars, "styleSize"))->setValue(33);
+            press(QDialogButtonBox::Ok);
             QCOMPARE(c->selectedText().size, 33.f);
             c->commitText();
             QCOMPARE(s->doc().layer(b).text->styleAt(0).size, 33.f);
@@ -1340,7 +1366,7 @@ private slots:
             chars->editOptions(name);
             auto* field = qobject_cast<QLineEdit*>(option(chars, "styleName"));
             field->setText(QStringLiteral("Autre nom"));
-            emit field->editingFinished();
+            press(QDialogButtonBox::Ok);
             QCOMPARE(text(a).charStyle, std::string("Autre nom"));
             QVERIFY(s->isModified() && s->history().index() == kept && s->history().count() == states);
             // Annuler puis Rétablir : chaque état nomme un style de sa propre liste
@@ -1377,13 +1403,16 @@ private slots:
             chars->editOptions(loose);
             if (!include(chars, "includeSize")->isChecked()) include(chars, "includeSize")->click();
             qobject_cast<QDoubleSpinBox*>(option(chars, "styleSize"))->setValue(61);
+            press(QDialogButtonBox::Ok);
             QCOMPARE(style().chars.value.size, 61.f);
             QCOMPARE(s->history().index(), kept);
             // Utilisé par un calque qui n'est pas actif, l'étape garde son nom
             s->setActiveLayer(b);
             chars->applyStyle(loose, true);
             s->setActiveLayer(0);
+            chars->editOptions(loose);
             qobject_cast<QDoubleSpinBox*>(option(chars, "styleSize"))->setValue(62);
+            press(QDialogButtonBox::Ok);
             QCOMPARE(label(), QStringLiteral("Options de style"));
             s->setActiveLayer(a);
             s->setUnsaved(false);
@@ -1684,6 +1713,7 @@ private slots:
             // Un nom de style de caractère vide ou déjà pris est refusé avec un message (PhotoCraft #28056)
             s->setActiveLayer(0);
             chars->createStyle();
+            QVERIFY(!chars->options()->isVisible()); // un nouveau style de caractère n'ouvre pas sa boîte
             const QString first = QString::fromStdString(s->doc().textStyles.character.back().name);
             chars->createStyle();
             const std::string second = s->doc().textStyles.character.back().name;
@@ -1692,7 +1722,11 @@ private slots:
                 QTimer::singleShot(0, &w, [&] {
                     if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) why = box->text(), box->accept();
                 });
+                chars->editOptions(second);
                 rename(chars, name);
+                chars->options()->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+                QVERIFY(chars->options()->isVisible()); // la boîte reste ouverte
+                chars->closeOptions();
                 QVERIFY(name.isEmpty() ? !why.isEmpty() : why.contains(first));
                 QCOMPARE(s->doc().textStyles.character.back().name, second);
             }

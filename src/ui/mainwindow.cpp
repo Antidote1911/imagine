@@ -148,6 +148,13 @@ const QStringList kBuiltinWorkspaces = {QStringLiteral("coreTools"), QStringLite
 } // namespace mainwindow
 
 namespace {
+// Le groupe de comptage que montre la barre d'options : l'actif, ou celui qui serait créé en premier
+img::CountGroup shownCountGroup(const img::Document& doc)
+{
+    if (doc.countGroups.empty()) return Session::countDefaults();
+    return doc.countGroups[static_cast<size_t>(std::clamp(doc.activeCountGroup, 0, static_cast<int>(doc.countGroups.size()) - 1))];
+}
+
 constexpr int kLayoutVersion = 15; // à augmenter quand les panneaux changent : l'ancienne disposition est ignorée
 
 // Fenêtres flottantes d'ADS rattachées à la fenêtre principale (fenêtre parente : xdg_toplevel.set_parent
@@ -841,22 +848,22 @@ void MainWindow::createBars()
     });
     connect(optionsBar_, &OptionsBar::countColorRequested, this, [this] {
         Session* s = currentSession();
-        if (!s || s->doc().countGroups.empty()) return;
-        const img::CountGroup& g = s->doc().countGroups[static_cast<size_t>(std::clamp(s->doc().activeCountGroup, 0, static_cast<int>(s->doc().countGroups.size()) - 1))];
+        if (!s) return;
+        const img::CountGroup g = shownCountGroup(s->doc());
         const QColor c = ColorPickerDialog::getColor(toolColor(g.color), this, tr("Couleur du comptage"), true);
         if (c.isValid())
             s->editCountGroup([color = s->keptColor(toToolColor(c))](img::CountGroup& grp) { grp.color = color; },
-                              tr("Couleur du groupe de comptage"));
+                              tr("Couleur du groupe de comptage"), true);
     });
     connect(optionsBar_, &OptionsBar::countSizesEdited, this, [this](int marker, int label) {
         Session* s = currentSession();
-        if (!s || s->doc().countGroups.empty()) return;
-        const img::CountGroup& g = s->doc().countGroups[static_cast<size_t>(std::clamp(s->doc().activeCountGroup, 0, static_cast<int>(s->doc().countGroups.size()) - 1))];
+        if (!s) return;
+        const img::CountGroup g = shownCountGroup(s->doc());
         if (g.markerSize == marker && g.labelSize == label) return;
         s->editCountGroup([marker, label](img::CountGroup& grp) {
             grp.markerSize = marker;
             grp.labelSize = label;
-        }, tr("Taille du comptage"));
+        }, tr("Taille du comptage"), true);
     });
     // Outil Annotation
     connect(optionsBar_, &OptionsBar::notesClearAllRequested, this, [this] {
