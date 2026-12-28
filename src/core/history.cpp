@@ -1489,9 +1489,11 @@ bool sameButSelection(const Document& a, const Document& b)
     if (!paintedArea(a, b)) return false; // les réglages des calques, les couches et le mode
     for (int i = 0; i < a.layerCount(); ++i) {
         const Layer &p = a.layer(i), &q = b.layer(i);
-        if (!p.pixels.sameTiles(q.pixels)) return false;
-        for (int k = 0; p.mask && k < p.mask->count(); ++k)
-            if (!p.mask->at(k).pixels.sameTiles(q.mask->at(k).pixels)) return false;
+        if (!p.pixels.sameTiles(q.pixels) || p.video != q.video) return false;
+        for (int k = 0; p.mask && k < p.mask->count(); ++k) {
+            const LayerMask &m = p.mask->at(k), &n = q.mask->at(k);
+            if (!m.pixels.sameTiles(n.pixels) || m.id != n.id || m.name != n.name || m.dynamic != n.dynamic) return false;
+        }
     }
     for (size_t i = 0; i < a.channels.size(); ++i)
         if (a.channels[i].name != b.channels[i].name) return false;

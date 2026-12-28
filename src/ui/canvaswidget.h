@@ -920,6 +920,22 @@ private:
     double guidePosition(QPointF docPos, Qt::KeyboardModifiers mods) const;
     std::optional<double> snapValue(double v, bool vertical, int kinds, const std::vector<Reach>& along = {}) const;
     QPointF snapMove(QPointF delta) const;
+    int drawnSnapKinds() const; // ce qui aimante un point, ou le cadre que l'on dessine, avec l'outil en main
+    // Déplacement by d'un cadre tracé, corrigé pour qu'un bord ou le centre se pose sur la cible la plus proche de chaque axe
+    QPointF snapBox(const QRectF& box, QPointF by, int kinds) const;
+    QPointF snapTransformMove(QPointF by, Qt::KeyboardModifiers mods) const;
+    // Une poignée d'échelle tirée depuis fixed : le point où elle se pose ; path : sa droite, quand elle n'en sort pas
+    QPointF snapTransformHandle(QPointF at, QPointF fixed, QPointF path, bool edge) const;
+    bool transformSnaps(Qt::KeyboardModifiers mods) const;
+    // Barre d'espace pendant un tracé : le pointeur, le cadre et ses deux coins à la prise
+    struct SpaceMove {
+        QPointF pointer, start, end;
+        QRectF box;
+    };
+    std::optional<SpaceMove> spaceMove_;
+    bool moveDrawn(QPointF to, QPointF& start, QPointF& end, const std::function<QRectF()>& box);
+    int wheelRest_ = 0; // la part d'un cran de molette pas encore comptée (Maj)
+    bool pageKey(const QKeyEvent* e); // Page haut, Page bas, Origine et Fin sur l'image
     bool useEqualGaps() const;
     bool showEqualGaps() const;
     void appendLayerTargets(std::vector<QRectF>& targets, bool movingLayer) const;

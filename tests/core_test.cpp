@@ -29415,6 +29415,12 @@ static void testSelectionOnlySteps()
     d.layer(0).name = "B";
     CHECK(!h.onlySelectionChanged(d));
     d = before;
+    d.layer(0).mask.emplace();
+    h.push(d, "Masque");
+    CHECK(h.onlySelectionChanged(d));
+    d.layer(0).mask->name = "Bord";
+    CHECK(!h.onlySelectionChanged(d));
+    d = before;
     d.resolution = 300;
     CHECK(!h.onlySelectionChanged(d));
 }

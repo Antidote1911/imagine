@@ -349,7 +349,9 @@ bool CanvasWidget::snapSkips(int layer) const
     // Recadrage en perspective : les plans de travail seuls (PhotoCraft #18087)
     if (tools_->tool == Tool::PerspectiveCrop && !doc.layer(layer).artboard) return true;
     // Tout ce que le glisser déplace : calques choisis ou liés, contenu des groupes
-    if (drag_ == Drag::MoveLayer || drag_ == Drag::Transform)
+    // Le contour d'une sélection et un tracé du panneau ne sont pas le calque : il reste une cible
+    if (drag_ == Drag::Transform && session_->transformingPath()) return session_->transformingPathIndex() == Session::kLayerPath && layer == doc.activeOrNone();
+    if (drag_ == Drag::MoveLayer || (drag_ == Drag::Transform && !session_->transformingOutline()))
         for (const int b : session_->movedBlocks())
             if (layer <= b && layer >= doc.subtreeStart(b)) return true;
     if (drag_ == Drag::ShapeBox) return doc.isSelected(layer);
@@ -547,14 +549,19 @@ std::vector<img::Rect> CanvasWidget::sliceTargets() const
     return out;
 }
 
+int CanvasWidget::drawnSnapKinds() const
+{
+    const bool row = tools_->tool == Tool::SingleRowMarquee || tools_->tool == Tool::SingleColumnMarquee;
+    return row ? SnapGuides | SnapGrid : ToolState::shapeTool(tools_->tool) || tools_->marquee() ? SnapGuides | SnapGrid | SnapSlices : SnapAll;
+}
+
 QPointF CanvasWidget::snapPoint(QPointF d) const
 {
     if (!extras_.snap) return d;
     // Rangée et Colonne : les repères et la grille seulement (PhotoCraft #28579). Un rectangle ou une ellipse de sélection et une
     // forme que l'on dessine : aussi les tranches ; ni les bords ni le centre du document, ni les autres calques, ni la sélection
     // (#16862, #16864, #19816, #28094, #32904)
-    const bool row = tools_->tool == Tool::SingleRowMarquee || tools_->tool == Tool::SingleColumnMarquee;
-    const int kinds = row ? SnapGuides | SnapGrid : ToolState::shapeTool(tools_->tool) || tools_->marquee() ? SnapGuides | SnapGrid | SnapSlices : SnapAll;
+    const int kinds = drawnSnapKinds();
     const auto x = snapValue(d.x(), true, kinds, {{d.y(), d.y()}}), y = snapValue(d.y(), false, kinds, {{d.x(), d.x()}});
     return {x.value_or(d.x()), y.value_or(d.y())};
 }
@@ -810,6 +817,81 @@ QPointF CanvasWidget::snapMovedType(QPointF delta) const
         if (p && p->line && extras_.smartGuides) typeLines_.push_back(*p->line);
     if (!extras_.snap) return delta;
     return delta + QPointF(pulls[0] ? pulls[0]->by : 0, pulls[1] ? pulls[1]->by : 0);
+}
+
+QPointF CanvasWidget::snapBox(const QRectF& box, QPointF by, int kinds) const
+{
+    const QRectF r = box.translated(by);
+    const auto pull = [&](bool vertical) {
+        const double lo = vertical ? r.left() : r.top(), hi = vertical ? r.right() : r.bottom();
+        const std::vector<Reach> along{vertical ? Reach{r.top(), r.bottom()} : Reach{r.left(), r.right()}};
+        std::optional<double> best;
+        for (const double edge : {lo, hi, (lo + hi) / 2}) // à distance égale, un bord l'emporte sur le centre
+            if (const auto t = snapValue(edge, vertical, kinds, along); t && (!best || std::abs(*t - edge) < std::abs(*best))) best = *t - edge;
+        return best.value_or(0);
+    };
+    return by + QPointF(pull(true), pull(false));
+}
+
+// Un clic sur la boîte ne l'aimante pas ; Ctrl arrête le magnétisme le temps du glisser
+bool CanvasWidget::transformSnaps(Qt::KeyboardModifiers mods) const
+{
+    return extras_.snap && !(mods & Qt::ControlModifier) && drag_ == Drag::Transform && (transformDragged_ || frameTransform_);
+}
+
+// La boîte déplacée se pose par ses bords ou son centre, Torsion exceptée ; Maj ne garde qu'un axe (PhotoCraft)
+QPointF CanvasWidget::snapTransformMove(QPointF by, Qt::KeyboardModifiers mods) const
+{
+    const bool shift = mods & Qt::ShiftModifier, across = std::abs(by.x()) >= std::abs(by.y());
+    const auto oneAxis = [&](QPointF d) {
+        if (shift) (across ? d.ry() : d.rx()) = 0;
+        return d;
+    };
+    by = oneAxis(by);
+    if (!transformSnaps(mods) || transformMode_ == TransformMode::Distort) return by;
+    const QRectF& b = transformStart_.box;
+    QPolygonF quad;
+    for (const QPointF c : {b.topLeft(), b.topRight(), b.bottomRight(), b.bottomLeft()}) quad << transformStart_.map(c);
+    return oneAxis(snapBox(quad.boundingRect(), by, SnapAll));
+}
+
+// Proportions libres : le coin se pose sur chaque axe. Liées, ou le milieu d'un côté : il reste sur sa droite et tombe
+// exactement sur la ligne la plus proche (PhotoCraft #27062)
+QPointF CanvasWidget::snapTransformHandle(QPointF at, QPointF fixed, QPointF path, bool edge) const
+{
+    const auto target = [&](QPointF p, bool vertical) {
+        const double across = vertical ? p.y() : p.x();
+        return snapValue(vertical ? p.x() : p.y(), vertical, SnapAll, {{across, across}});
+    };
+    if (path.isNull()) return {target(at, true).value_or(at.x()), target(at, false).value_or(at.y())};
+    at = fixed + path * (QPointF::dotProduct(at - fixed, path) / QPointF::dotProduct(path, path));
+    std::optional<double> best;
+    QPointF to = at;
+    for (const bool vertical : {true, false}) {
+        const double along = vertical ? path.x() : path.y(), other = vertical ? path.y() : path.x();
+        if (std::abs(along) < 1e-6 || (edge && std::abs(along) < std::abs(other))) continue;
+        const double here = vertical ? at.x() : at.y();
+        if (const auto t = target(at, vertical); t && (!best || std::abs(*t - here) < *best)) {
+            best = std::abs(*t - here);
+            to = fixed + path * ((*t - (vertical ? fixed.x() : fixed.y())) / along);
+        }
+    }
+    return to;
+}
+
+// Barre d'espace pendant le tracé d'un cadre : il suit le pointeur en entier, et ce sont ses bords et son centre qui
+// s'aimantent, pas le coin tenu (PhotoCraft #5748)
+bool CanvasWidget::moveDrawn(QPointF to, QPointF& start, QPointF& end, const std::function<QRectF()>& box)
+{
+    if (!spaceDown_) {
+        spaceMove_.reset();
+        return false;
+    }
+    if (!spaceMove_) spaceMove_ = SpaceMove{end, start, end, box()};
+    const QPointF by = snapBox(spaceMove_->box, to - spaceMove_->pointer, drawnSnapKinds());
+    start = spaceMove_->start + by;
+    end = spaceMove_->end + by;
+    return true;
 }
 
 QPointF CanvasWidget::snapMove(QPointF delta) const

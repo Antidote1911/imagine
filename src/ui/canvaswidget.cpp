@@ -3313,6 +3313,31 @@ void CanvasWidget::panBy(QPointF screenDelta)
     emit viewChanged();
 }
 
+// Page haut et Page bas : un écran de défilement, de côté avec Ctrl, dix points avec Maj. Origine et Fin : le coin haut
+// gauche ou bas droit de l'image dans celui de la vue. Le zoom ne change pas (PhotoCraft #8057)
+bool CanvasWidget::pageKey(const QKeyEvent* e)
+{
+    const Qt::KeyboardModifiers mods = e->modifiers() & ~Qt::KeypadModifier;
+    const int key = e->key();
+    const bool page = key == Qt::Key_PageUp || key == Qt::Key_PageDown;
+    if ((!page && key != Qt::Key_Home && key != Qt::Key_End) || drag_ != Drag::None || text_ || (mods & ~(Qt::ShiftModifier | Qt::ControlModifier)) || (!page && mods))
+        return false;
+    const QSizeF size(width() - (vbar_ && vbar_->isVisible() ? vbar_->width() : 0), height() - (hbar_ && hbar_->isVisible() ? hbar_->height() : 0));
+    if (page) {
+        const bool sideways = mods & Qt::ControlModifier;
+        const double step = (key == Qt::Key_PageUp ? 1 : -1) * ((mods & Qt::ShiftModifier) ? 10 : sideways ? size.width() : size.height());
+        panBy(sideways ? QPointF(step, 0) : QPointF(0, step));
+        return true;
+    }
+    // Dans une vue tournée ou en miroir, le coin de la vue d'où l'image s'étend
+    const bool end = key == Qt::Key_End;
+    const img::Document& doc = session_->doc();
+    const QPointF corner = end ? QPointF(doc.width(), doc.height()) : QPointF(0, 0), inward = end ? QPointF(-1, -1) : QPointF(1, 1);
+    const QPointF at = viewRotation().map(fromDoc(corner)), dir = viewRotation().map(fromDoc(corner + inward)) - at;
+    panBy(QPointF(dir.x() >= 0 ? 0 : size.width(), dir.y() >= 0 ? 0 : size.height()) - at);
+    return true;
+}
+
 void CanvasWidget::endFlick()
 {
     flickTimer_.stop();
@@ -3588,7 +3613,21 @@ void CanvasWidget::wheelEvent(QWheelEvent* e)
     const QPoint d = e->angleDelta();
     const int steps = d.y() != 0 ? d.y() : d.x();
     if (steps == 0) return;
-    if (bool(e->modifiers() & Qt::AltModifier) != tools_->wheelZooms) {
+    const bool zooms = bool(e->modifiers() & Qt::AltModifier) != tools_->wheelZooms;
+    const bool shift = e->modifiers() & Qt::ShiftModifier, ctrl = e->modifiers() & Qt::ControlModifier;
+    if (shift && (zooms || ctrl)) {
+        // Cran par cran : Maj passe au palier de zoom suivant ; Ctrl + Maj fait défiler d'une page de côté, sauf 16 points
+        // (PhotoCraft #3695, #16778)
+        if (steps > 0 != wheelRest_ > 0) wheelRest_ = 0;
+        wheelRest_ += steps;
+        const int notches = wheelRest_ / 120;
+        wheelRest_ -= notches * 120;
+        if (zooms) {
+            for (int i = 0; i < std::abs(notches); ++i) zoomStep(notches > 0, unrotate(e->position()));
+        } else if (notches) {
+            panBy(QPointF(notches * (width() - 16.0), 0));
+        }
+    } else if (zooms) {
         zoomTo(zoom_ * std::pow(1.2, steps / 120.0), unrotate(e->position()));
     } else {
         // Défilement selon les axes de l'écran, même quand l'affichage est tourné
@@ -11205,7 +11244,7 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
         if (drag_ == Drag::None) emit toolOpacityRequested(); // rien pendant un trait (PhotoCraft #17611)
         return;
     }
-    if (digitKey(e) || blendKey(e)) return;
+    if (digitKey(e) || blendKey(e) || pageKey(e)) return;
     if ((e->key() == Qt::Key_Delete || e->key() == Qt::Key_Backspace) && !(e->modifiers() & ~Qt::KeypadModifier) && !e->isAutoRepeat() && drag_ == Drag::None &&
         !isTransforming() && !isEditingText() && (e->key() == Qt::Key_Backspace || !session_->doc().hasSelection())) {
         emit deletePressed();

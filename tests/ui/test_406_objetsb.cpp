@@ -25,6 +25,72 @@ class UiTest406ObjetsB : public UiTests {
     }
 
 private slots:
+    // Page haut, Page bas, Origine et Fin font défiler l'image, à zoom constant (PhotoCraft #8057)
+    void pageKeysScroll()
+    {
+        MainWindow w;
+        QVERIFY(shown(w));
+        w.setTool(Tool::Move);
+        CanvasWidget* c = w.newDocument(4000, 4000, true);
+        c->zoomTo(1, QPointF());
+        QCoreApplication::processEvents();
+        c->setFocus();
+        const auto step = [&](Qt::Key key, Qt::KeyboardModifiers mods = Qt::NoModifier) {
+            const QPointF before = c->fromDoc({0, 0});
+            QTest::keyClick(c, key, mods);
+            return c->fromDoc({0, 0}) - before;
+        };
+        const double zoom = c->zoom();
+        const QPointF down = step(Qt::Key_PageDown);
+        QVERIFY(down.x() == 0 && down.y() < -c->height() * 0.8 && down.y() >= -c->height());
+        QCOMPARE(step(Qt::Key_PageUp), -down);
+        QCOMPARE(step(Qt::Key_PageDown, Qt::ShiftModifier), QPointF(0, -10));
+        const QPointF right = step(Qt::Key_PageDown, Qt::ControlModifier);
+        QVERIFY(right.y() == 0 && right.x() < -c->width() * 0.8);
+        QCOMPARE(step(Qt::Key_PageUp, Qt::ControlModifier | Qt::ShiftModifier), QPointF(10, 0));
+        QVERIFY(step(Qt::Key_PageDown, Qt::AltModifier).isNull());
+        step(Qt::Key_Home);
+        QVERIFY(QLineF(c->fromDoc({0, 0}), {0, 0}).length() < 0.01);
+        QVERIFY(step(Qt::Key_End, Qt::ShiftModifier).isNull());
+        step(Qt::Key_End);
+        const QPointF corner = c->fromDoc({4000, 4000});
+        QVERIFY(std::abs(corner.x() - c->width()) < 30 && std::abs(corner.y() - c->height()) < 30);
+        QCOMPARE(c->zoom(), zoom);
+    }
+
+    // Maj avec la molette qui zoome : le palier suivant ; Ctrl + Maj : une page de côté, sauf 16 points (PhotoCraft #3695, #16778)
+    void shiftWheelSteps()
+    {
+        MainWindow w;
+        QVERIFY(shown(w));
+        CanvasWidget* c = w.newDocument(3000, 3000, true);
+        const auto wheel = [&](int notch, Qt::KeyboardModifiers mods) {
+            const QPointF at(100, 100);
+            QWheelEvent e(at, c->mapToGlobal(at), {}, {0, notch}, Qt::NoButton, mods, Qt::NoScrollPhase, false);
+            QApplication::sendEvent(c, &e);
+        };
+        const bool before = w.tools().wheelZooms;
+        const auto back = qScopeGuard([&] { w.tools().wheelZooms = before; });
+        w.tools().wheelZooms = false;
+        c->zoomTo(0.9, QPointF());
+        wheel(120, Qt::AltModifier | Qt::ShiftModifier);
+        QCOMPARE(c->zoom(), 1.0);
+        wheel(120, Qt::AltModifier | Qt::ShiftModifier);
+        QCOMPARE(c->zoom(), 2.0);
+        wheel(-60, Qt::AltModifier | Qt::ShiftModifier);
+        QCOMPARE(c->zoom(), 2.0); // un demi-cran attend l'autre
+        wheel(-60, Qt::AltModifier | Qt::ShiftModifier);
+        QCOMPARE(c->zoom(), 1.0);
+        const QPointF from = c->fromDoc({0, 0});
+        wheel(-120, Qt::ControlModifier | Qt::ShiftModifier);
+        QCOMPARE(c->fromDoc({0, 0}) - from, QPointF(16 - c->width(), 0));
+        w.tools().wheelZooms = true;
+        wheel(120, Qt::ShiftModifier);
+        QCOMPARE(c->zoom(), 2.0);
+        wheel(120, Qt::ControlModifier | Qt::ShiftModifier);
+        QCOMPARE(c->zoom(), CanvasWidget::nextZoomStop(2.0, true));
+    }
+
     // Faire, changer ou abandonner une sélection ne modifie pas le document ; un trait, si (PhotoCraft #6865)
     void selectionKeepsDocumentClean()
     {
