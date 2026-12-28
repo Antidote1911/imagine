@@ -513,13 +513,13 @@ public:
     // Document::moveLocked, et l'arrière-plan d'un document Multicouche dont une seule encre, une couche alpha ou le Masque est
     // ciblé : ses encres ne se déplacent qu'ensemble (PhotoCraft #25413)
     bool moveLocked(int i) const { return doc_.moveLocked(i) || (doc_.movesInks(i) && alphaTarget_ >= 0); }
-    // Pourquoi le déplacement des calques choisis est refusé en entier : l'un d'eux, un calque lié ou un enfant direct d'un groupe est
-    // verrouillé (PhotoCraft #18138, #18139) ; vide : il peut commencer
-    QString moveRefusal() const;
     // Fin d'un déplacement : dans un document à plans de travail, un calque libre qui sort du canevas l'agrandit
     // (PhotoCraft)
     void commitMove(const QString& label, bool nest = false); // nest : les calques rejoignent le plan de travail sous eux
     std::vector<int> movedBlocks() const;
+    // Ce qui retient le déplacement de toute la sélection de calques : l'un d'eux, un calque lié (PhotoCraft #18139) ou un
+    // calque rangé juste sous un groupe déplacé (PhotoCraft #18138 ; plus profond, il suit). Vide : rien
+    QString moveRefusal() const;
     bool movesMaskAlone() const; // le masque de fusion délié, sans son calque
     // Affichage › Aperçu du motif : les déplacements font revenir les pixels par le bord opposé
     void setWrapMoves(bool on) { wrapMoves_ = on; }

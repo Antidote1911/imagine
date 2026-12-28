@@ -81,7 +81,7 @@ bool MainWindow::playPhotoshopTransform(Session* s, const img::atn::Op& op)
     const bool perspective = ph != 0 || pv != 0;
     const bool moves = op.v[0] == 100 && op.v[1] == 100 && op.v[2] == 0 && !perspective;
     if ((flags & 15) == Op::WithSelection) { // les calques entiers et la sélection, en un seul état (PhotoCraft #27053)
-        if (!moves || s->moveLocked(d.active()) || ((flags & Op::Copy) && !s->duplicateForMove())) return false;
+        if (!moves || !s->moveRefusal().isEmpty() || ((flags & Op::Copy) && !s->duplicateForMove())) return false;
         const QPoint by(qRound(dx), qRound(dy));
         const img::Mask outline = d.selection();
         s->moveActiveLayerBy(by.x(), by.y());
@@ -97,7 +97,7 @@ bool MainWindow::playPhotoshopTransform(Session* s, const img::atn::Op& op)
     }
     if (!outline && moves && !d.hasSelection() && dx == std::round(dx) && dy == std::round(dy)) {
         if (dx == 0 && dy == 0) return true;
-        if (s->moveLocked(d.active())) return false;
+        if (!s->moveRefusal().isEmpty()) return false;
         s->moveActiveLayerBy(static_cast<int>(dx), static_cast<int>(dy));
         s->commitMove(tr("Déplacement"));
         return true;

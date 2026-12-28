@@ -252,6 +252,74 @@ private slots:
         QVERIFY(near(places(*s->doc().layer(layer).text), {72, 144, 216}));
         s->setUnsaved(false);
     }
+
+    // Un calque lié verrouillé, ou rangé juste sous un groupe déplacé, retient tout le déplacement et le dit
+    // (PhotoCraft #18138, #18139)
+    void moveRefusedByLinkedOrInner415()
+    {
+        MainWindow w;
+        CanvasWidget* c = open(w);
+        QVERIFY(c);
+        Session* s = c->session();
+        img::Document& d = s->doc();
+        const auto square = [&](int x) {
+            s->addLayer();
+            d.activeLayer()->pixels.fillRect({x, 20, 10, 10}, img::Rgba8{255, 0, 0, 255});
+            s->commit(QStringLiteral("Carré"));
+            return d.active();
+        };
+        const int a = square(20), b = square(60);
+        w.setTool(Tool::Move);
+        QStringList said;
+        connect(c, &CanvasWidget::message, &w, [&](const QString& text) { said << text; });
+        const auto left = [&](int i) { return img::contentBounds(d.layer(i)).x; };
+        const auto nudge = [&] {
+            said.clear();
+            c->setFocus();
+            QTest::keyClick(c, Qt::Key_Right);
+            if (auto* box = c->findChild<QMessageBox*>(QStringLiteral("lockedNudge"))) {
+                said << box->text();
+                box->accept();
+                QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+            }
+        };
+        d.layer(a).link = d.layer(b).link = 1;
+        d.layer(b).locks = img::LockAll;
+        s->setActiveLayer(a);
+        nudge();
+        QVERIFY(left(a) == 20 && left(b) == 60);
+        QVERIFY(said.size() == 1 && said[0].contains(QStringLiteral("lié")));
+        d.layer(b).locks = 0;
+        nudge();
+        QVERIFY(left(a) == 21 && left(b) == 61 && said.isEmpty());
+        // Dans un groupe
+        d.layer(a).link = d.layer(b).link = 0;
+        s->setActiveLayer(b);
+        QVERIFY(s->groupSelected(QStringLiteral("Groupe")));
+        int group = -1;
+        for (int i = 0; i < d.layerCount(); ++i)
+            if (d.layer(i).group) group = i;
+        QVERIFY(group > 0);
+        const int inner = group - 1;
+        d.layer(inner).locks = img::LockPosition;
+        s->setActiveLayer(group);
+        nudge();
+        QCOMPARE(left(inner), 61);
+        QVERIFY(said.size() == 1 && said[0].contains(QStringLiteral("groupe")));
+        const auto at = [&](int x, int y) { return c->fromDoc({double(x), double(y)}).toPoint(); };
+        w.tools().move.autoSelect = false;
+        said.clear();
+        QTest::mousePress(c, Qt::LeftButton, {}, at(65, 25));
+        QTest::mouseMove(c, at(85, 25));
+        QTest::mouseRelease(c, Qt::LeftButton, {}, at(85, 25));
+        QCOMPARE(left(inner), 61);
+        QVERIFY(said.size() == 1 && said[0].contains(QStringLiteral("groupe")));
+        // Le seul verrou des pixels ne retient rien
+        d.layer(inner).locks = img::LockPixels;
+        nudge();
+        QVERIFY(left(inner) == 62 && said.isEmpty());
+        s->setUnsaved(false);
+    }
 };
 
 static const UiTestsIn<UiTest415ObjetsA> registered;
