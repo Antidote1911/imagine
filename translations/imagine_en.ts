@@ -16631,8 +16631,16 @@ Do you want to continue?</translation>
         <translation>A color lookup table can&apos;t hold a Clarity and Dehaze layer: hide it and export again.</translation>
     </message>
     <message>
-        <source>« %1 » ne peut pas tout garder de ce document : objets dynamiques emboîtés sur plus de 8 niveaux. Choisissez un format qui les garde, comme Imagine (.imagine), ou enregistrez une copie.</source>
-        <translation>“%1” can&apos;t keep everything in this document: smart objects nested more than 8 deep. Choose a format that keeps them, such as Imagine (.imagine), or save a copy.</translation>
+        <source>« %1 » ne peut pas tout garder de ce document : %2. Choisissez un format qui les garde, comme Imagine (.imagine), ou enregistrez une copie.</source>
+        <translation>“%1” can&apos;t keep everything in this document: %2. Choose a format that keeps them, such as Imagine (.imagine), or save a copy.</translation>
+    </message>
+    <message>
+        <source>les images des calques vidéo</source>
+        <translation>the frames of video layers</translation>
+    </message>
+    <message>
+        <source>objets dynamiques emboîtés sur plus de 8 niveaux</source>
+        <translation>smart objects nested more than 8 deep</translation>
     </message>
     <message>
         <source>Plusieurs calques sont sélectionnés : sélectionnez-en un seul pour le remplir.</source>
@@ -36449,6 +36457,14 @@ Data points must be set before measurements can be recorded.</translation>
     <message>
         <source>Les styles de paragraphes ne sont pas enregistrés : un PSD les garde dans ses calques de texte, et ce document n&apos;en a pas.</source>
         <translation>The paragraph styles are not saved: a PSD keeps them in its type layers, and this document has none.</translation>
+    </message>
+    <message>
+        <source>Les calques vidéo n&apos;enregistrent que leur image affichée. Enregistrez au format .imagine pour garder toutes les images.</source>
+        <translation>Video layers are saved as their current frame. Save as .imagine to keep every frame.</translation>
+    </message>
+    <message>
+        <source>Les calques vidéo des objets dynamiques n&apos;enregistrent que leur image affichée. Enregistrez au format .imagine pour garder toutes les images.</source>
+        <translation>Video layers inside smart objects are saved as their current frame. Save as .imagine to keep every frame.</translation>
     </message>
     <message>
         <source>Un document multicouche n&apos;a pas de calques : seules ses couches sont enregistrées.</source>

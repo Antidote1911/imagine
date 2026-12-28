@@ -1326,4 +1326,19 @@ bool psdFlattensNested(const Document& doc)
     return nestedPast(doc, 0, seen);
 }
 
+bool holdsVideo(const Document& doc) { return std::ranges::any_of(doc.layers(), isVideo); }
+
+static bool videoInside(const Document& doc, int depth, std::set<std::pair<const Document*, int>>& seen)
+{
+    return depth < psd::kMaxNesting && std::ranges::any_of(doc.layers(), [&](const Layer& l) {
+        return l.smart && l.smart->contents && !l.smart->linked() && seen.emplace(l.smart->contents.get(), depth).second &&
+               (holdsVideo(*l.smart->contents) || videoInside(*l.smart->contents, depth + 1, seen));
+    });
+}
+bool contentsHoldVideo(const Document& doc)
+{
+    std::set<std::pair<const Document*, int>> seen;
+    return videoInside(doc, 0, seen);
+}
+
 } // namespace img

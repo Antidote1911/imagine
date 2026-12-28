@@ -630,9 +630,15 @@ static bool mockupLosesEditability(const Session* s, const QString& path)
 // Un PSD écrit comme des pixels les objets dynamiques emboîtés sur plus de 8 niveaux : il ne garde pas tout le document
 // (PhotoCraft holds_at et losses_at, #22746). L'enregistrement n'est alors qu'une copie, et Enregistrer passe par
 // Enregistrer sous pour ne pas remplacer le fichier du document par moins que ce qu'il contient.
-static bool psdLosesNested(const Session* s, const QString& path)
+// De même pour les images des calques vidéo, dans un TIFF à calques aussi (#30080).
+static QStringList layeredLosses(const Session* s, const QString& path)
 {
-    return psdfiles::isSuffix(QFileInfo(path).suffix().toLower()) && img::psdFlattensNested(s->doc());
+    const QString suffix = QFileInfo(path).suffix().toLower();
+    const bool psd = psdfiles::isSuffix(suffix), tiff = (suffix == QLatin1String("tif") || suffix == QLatin1String("tiff")) && imageio::tiffCanKeepLayers(s->doc());
+    QStringList lost;
+    if ((psd || tiff) && (img::holdsVideo(s->doc()) || img::contentsHoldVideo(s->doc()))) lost << MainWindow::tr("les images des calques vidéo");
+    if (psd && img::psdFlattensNested(s->doc())) lost << MainWindow::tr("objets dynamiques emboîtés sur plus de 8 niveaux");
+    return lost;
 }
 
 bool MainWindow::refuseMockupExport(const Session* s, const QString& path, QString* failure)
@@ -660,7 +666,7 @@ bool MainWindow::writeFile(CanvasWidget* canvas, const QString& path, bool copy,
         if (refuseMockupExport(canvas->session(), path, failure)) return false;
         copy = true;
     }
-    if (psdLosesNested(canvas->session(), path)) copy = true;
+    if (!layeredLosses(canvas->session(), path).isEmpty()) copy = true;
     if (canvas->isTransforming()) {
         const bool applied = canvas->commitTransform();
         if (canvas->isTransforming()) {
@@ -1036,14 +1042,14 @@ bool mainwindow::savesCopy(const Session* s, const QString& path, const imageio:
 {
     const QString suffix = QFileInfo(path).suffix().toLower();
     if (suffix == QLatin1String(kNativeSuffix)) return false;
-    if (img::hasMockups(s->doc()) || psdLosesNested(s, path)) return true;
+    if (img::hasMockups(s->doc()) || !layeredLosses(s, path).isEmpty()) return true;
     if (psdfiles::isSuffix(suffix) || orafile::isSuffix(suffix)) return false;
     if ((suffix == QLatin1String("tif") || suffix == QLatin1String("tiff")) && imageio::tiffCanKeepLayers(s->doc()))
         return !options.tiffLayers;
     const QString own = QFileInfo(s->path()).suffix().toLower();
     if (own == QLatin1String(kNativeSuffix) || psdfiles::isSuffix(own) || orafile::isSuffix(own) || s->doc().layerCount() != 1) return true;
     const auto& l = s->doc().layer(0);
-    return !l.hasPixels() || l.text || l.smart || !l.visible || l.opacity != 255 || l.fillOpacity != 255 || l.mask || l.vmask ||
+    return !l.hasPixels() || l.text || l.smart || l.video || !l.visible || l.opacity != 255 || l.fillOpacity != 255 || l.mask || l.vmask ||
            (l.style && !l.style->items.empty()) || l.blend != img::BlendMode::Normal || !l.advanced.isDefault() || l.clipped;
 }
 
@@ -1072,11 +1078,11 @@ bool MainWindow::save(CanvasWidget* canvas, QString* failure)
     if (path.isEmpty() || isPostScriptFile(path) || (suffix != QLatin1String(kNativeSuffix) && !psdfiles::isSuffix(suffix) && !orafile::isSuffix(suffix) && !imageio::writableSuffixes().contains(suffix)))
         return saveAs(canvas, failure, true);
     if (refuseMockupExport(canvas->session(), path, failure)) return false;
-    if (psdLosesNested(canvas->session(), path)) {
+    if (const QStringList lost = layeredLosses(canvas->session(), path); !lost.isEmpty()) {
         // Son propre fichier ne garderait pas tout : dire ce qui s'y perdrait, puis demander où enregistrer
-        statusBar()->showMessage(tr("« %1 » ne peut pas tout garder de ce document : objets dynamiques emboîtés sur plus de 8 niveaux. "
+        statusBar()->showMessage(tr("« %1 » ne peut pas tout garder de ce document : %2. "
                                     "Choisissez un format qui les garde, comme Imagine (.imagine), ou enregistrez une copie.")
-                                     .arg(QFileInfo(path).fileName()),
+                                     .arg(QFileInfo(path).fileName(), lost.join(QStringLiteral(", "))),
                                  10000);
         return saveAs(canvas, failure, true);
     }
@@ -1118,7 +1124,7 @@ bool MainWindow::saveAs(CanvasWidget* canvas, QString* failure, bool fromSave)
         (s->doc().layerCount() > 1 && !psdfiles::isSuffix(suffix) && !orafile::isSuffix(suffix) && !layeredTiff))
         suffix = QLatin1String(kNativeSuffix);
     if (img::hasMockups(s->doc())) suffix = QLatin1String(kNativeSuffix); // le seul format qui garde une maquette (PhotoCraft)
-    if (psdLosesNested(s, QStringLiteral("x.") + suffix)) suffix = QLatin1String(kNativeSuffix);
+    if (!layeredLosses(s, QStringLiteral("x.") + suffix).isEmpty()) suffix = QLatin1String(kNativeSuffix);
     // Les types de Personnaliser les formats de fichier de la boîte Enregistrer ; un format désactivé devient psd
     QString filter;
     // Enregistrer sous n'offre que les types qui gardent tout le document ; Enregistrer qui doit demander un nom les garde tous
