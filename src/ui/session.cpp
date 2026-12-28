@@ -1087,7 +1087,7 @@ void Session::commitNewChannel(img::AlphaChannel channel, const QString& label)
 
 Session::ChannelView Session::channelView() const
 {
-    ChannelView v{alphaTarget_, colorTarget_, doc_.colorShown, {}, img::colorsShown(doc_) == 0, quickHiddenByAlpha_};
+    ChannelView v{alphaTarget_, colorTarget_, doc_.colorShown, {}, img::colorsShown(doc_) == 0, quickHiddenByAlpha_, maskChosen()};
     for (const img::AlphaChannel& a : doc_.channels) v.alphas.push_back(a.visible);
     return v;
 }
@@ -1885,6 +1885,7 @@ void Session::stepHistory(const std::function<bool()>& step, bool keepWorkChosen
         alphaTarget_ = v.alpha;
         colorTarget_ = v.color;
         doc_.colorShown = v.shown;
+        editingMask_ = v.mask && hasMask();
         for (size_t k = 0; k < doc_.channels.size() && k < v.alphas.size(); ++k) doc_.channels[k].visible = v.alphas[k];
     };
     const auto undone = std::ranges::find_if(modeViews_, [&](const ModeView& v) { return v.to == left && v.from == now && v.before; });
@@ -9346,6 +9347,8 @@ void Session::toggleQuickMask(const img::AlphaChannel* defaults)
     quickHiddenByAlpha_ = false;
     const auto it = std::find_if(channels.begin(), channels.end(), [](const img::AlphaChannel& c) { return c.quickMask; });
     if (it == channels.end()) {
+        const uint64_t from = history_.stateId(history_.index());
+        if (view.mask) setEditingMask(false); // le mode Masque prend la place du masque de fusion : en sortir vise les pixels
         // La seule couche d'un document Multicouche se voyait sans son œil : elle reste sous le voile (PhotoCraft #28416)
         if (const int lone = img::loneChannel(doc_); lone >= 0) channels[static_cast<size_t>(lone)].visible = true;
         img::AlphaChannel c;
@@ -9372,6 +9375,7 @@ void Session::toggleQuickMask(const img::AlphaChannel* defaults)
         emit pixelsChanged(docRect());
         emit layersChanged();
         commit(tr("Mode Masque"));
+        if (view.mask) keepStepView({.from = from, .before = view, .after = channelView()});
         return;
     }
     // Règle de PhotoCraft : tout blanc donne Tout sélectionner, sauf si l'on était entré sans sélection

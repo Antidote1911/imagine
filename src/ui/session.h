@@ -2183,6 +2183,7 @@ private:
         std::vector<bool> alphas;
         bool hidden = false; // aucune couche de couleur montrée
         bool quickByAlpha = false; // quickHiddenByAlpha_
+        bool mask = false; // le masque de fusion était la cible (PhotoCraft #27478)
     };
     struct ModeView {
         uint64_t from = 0, to = 0; // états de l'historique, avant et après

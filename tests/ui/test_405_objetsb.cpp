@@ -64,6 +64,44 @@ private slots:
         QCOMPARE(QDir(out.path()).entryList(QDir::Files), QStringList{QStringLiteral("x.PNG")});
     }
 
+    // Le mode Masque prend la place du masque de fusion : en sortir vise les pixels, aussi après Annuler puis Rétablir ; annuler
+    // l'entrée rend le masque (PhotoCraft #27478)
+    void quickMaskGivesUpLayerMask()
+    {
+        MainWindow w;
+        Session* s = w.newDocument(60, 40, true)->session();
+        s->addLayer();
+        w.command(QStringLiteral("layer.layerMask.revealAll"))->trigger();
+        QVERIFY(s->editingMask());
+        s->toggleQuickMask();
+        QVERIFY(s->quickMaskTargeted() && !s->editingMask());
+        s->undo();
+        QVERIFY(!s->inQuickMask() && s->editingMask());
+        s->redo();
+        QVERIFY(s->quickMaskTargeted());
+        s->toggleQuickMask();
+        QVERIFY(!s->inQuickMask() && !s->editingMask() && s->allColorsTargeted());
+        // Dans le mode Masque : annuler la copie d'une couche rend le masque, ou la couche, ciblé avant elle
+        s->selectMask(img::Mask::rect(60, 40, {5, 5, 20, 20}), QStringLiteral("Sélection"));
+        s->saveSelection(-1, QStringLiteral("Forme"), img::Mask::Op::Replace);
+        s->toggleQuickMask();
+        s->selectChannel(-1, false);
+        s->setEditingMask(true);
+        QVERIFY(s->editingMask());
+        const int saved = img::alphaBase(s->doc());
+        QVERIFY(s->duplicateChannel(saved, QStringLiteral("Copie")));
+        QVERIFY(!s->editingMask() && s->alphaTarget() >= 0);
+        s->undo();
+        QVERIFY(s->inQuickMask() && s->editingMask());
+        s->selectChannel(saved, false);
+        QVERIFY(s->duplicateChannel(saved, QStringLiteral("Copie")));
+        s->selectChannel(-1, false);
+        s->setEditingMask(true);
+        s->undo();
+        QVERIFY(!s->editingMask());
+        QCOMPARE(s->alphaTarget(), 0);
+    }
+
     // Un texte repris par double-clic avec le Déplacement, ou par sa vignette, rend l'outil d'avant à la fin de la saisie ; un
     // outil choisi entre-temps reste (PhotoCraft #5528)
     void textEditReturnsTool()
