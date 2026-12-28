@@ -3969,7 +3969,8 @@ void OptionsBar::openCustomWarpGrid()
     dlg.setWindowTitle(tr("Taille de grille personnalisée"));
     auto* form = new QFormLayout;
     const auto count = [&](const char* name) {
-        auto* f = new QSpinBox;
+        auto* f = new AlertingPercent; // hors de la plage, la valeur la plus proche et l'alerte
+        f->alertsFraction = true;
         f->setObjectName(QLatin1String(name));
         f->setRange(1, 50);
         f->setValue(3);
