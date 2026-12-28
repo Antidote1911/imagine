@@ -1539,7 +1539,7 @@ std::optional<bool> MainWindow::playPhotoshopStep(const img::ActionStep& step)
     if (clip || release) {
         // Déjà dans l'état demandé : rien à faire
         const img::Layer* l = s->doc().activeLayer();
-        return l && (l->clipped == clip || s->toggleClipping());
+        return l && (s->clippingReleases() == clip || s->toggleClipping());
     }
     if (size) {
         const auto to = img::atn::resolve(*size, s->doc().width(), s->doc().height(), s->doc().resolution);

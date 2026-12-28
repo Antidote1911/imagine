@@ -3255,10 +3255,15 @@ void LayersPanel::clicked(int row, Click what, Qt::KeyboardModifiers mods)
         return;
     }
     if (what == Click::ToggleClip) {
-        target(i);
-        session_->setActiveLayer(i);
-        session_->toggleClipping();
-        recorder::command("layer.createClippingMask", {session_->doc().layer(i).clipped ? img::atn::kClippingOn : img::atn::kClippingOff});
+        // Écrêter garde le calque actif, libérer choisit celui du dessus (PhotoCraft #1642)
+        const int active = session_->doc().activeOrNone();
+        const auto before = recorder::picked(session_->doc());
+        const auto line = recorder::layer(session_->doc(), i);
+        if (!session_->toggleClippingAt(i)) return;
+        const bool on = session_->doc().layer(i).clipped;
+        if (i != active) on ? recorder::add(line) : recorder::selection(session_->doc(), before);
+        recorder::command("layer.createClippingMask", {on ? img::atn::kClippingOn : img::atn::kClippingOff});
+        if (on && i != active && active >= 0) recorder::add(recorder::layer(session_->doc(), active));
         return;
     }
     if (what == Click::EditText) {

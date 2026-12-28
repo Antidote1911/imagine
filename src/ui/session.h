@@ -887,6 +887,9 @@ public:
     bool rasterize(bool all);
     // Calque › Créer un masque d'écrêtage / Annuler le masque d'écrêtage (Ctrl+Alt+G) sur le calque actif
     bool toggleClipping();
+    bool toggleClippingAt(int i); // la ligne sous le calque i, dans le panneau Calques
+    std::vector<int> clipTargets() const;
+    bool clippingReleases() const;
     // La cible des outils peut-elle devenir transparente ? Non pour un masque, l'arrière-plan ou des pixels
     // transparents verrouillés (« Derrière » et « Effacer » sont alors grisés, comme dans Photoshop).
     // L'outil Retirer remplit les pixels d'un calque dont le masque n'est que choisi : ni montré seul, ni celui d'un autre genre de

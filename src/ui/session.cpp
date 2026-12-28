@@ -11491,20 +11491,52 @@ int Session::newFillBehind(const img::FillContent& fill, const QString& name)
     return at;
 }
 
+// La commande annule quand tous ceux qu'elle écrêterait le sont déjà
+bool Session::clippingReleases() const
+{
+    std::vector<int> chosen = doc_.selectedBlocks();
+    std::ranges::sort(chosen);
+    if (chosen.size() < 2) return doc_.hasActive() && doc_.activeLayer()->clipped;
+    return std::all_of(chosen.begin() + 1, chosen.end(), [this](int k) { return doc_.layer(k).clipped; });
+}
+
+// Les calques qu'écrête la commande : celui qui est choisi ou, de plusieurs, tous sauf le plus bas, qui leur sert de base (PhotoCraft #1248)
+std::vector<int> Session::clipTargets() const
+{
+    std::vector<int> out = doc_.selectedBlocks();
+    std::ranges::sort(out);
+    if (out.size() > 1) out.erase(out.begin());
+    else if (out.empty() && doc_.hasActive()) out = {doc_.active()};
+    std::erase_if(out, [this](int k) { return !doc_.canClip(k); });
+    return out;
+}
+
 bool Session::toggleClipping()
 {
     const int i = doc_.activeOrNone();
     if (i < 0 || i >= doc_.layerCount()) return false;
-    const bool release = doc_.layer(i).clipped;
-    if (release) {
+    const bool release = clippingReleases();
+    if (release) { // tous les calques choisis (PhotoCraft #1248)
+        for (const int k : doc_.selectedLayers()) doc_.setClipped(k, false);
         doc_.setClipped(i, false);
     } else {
-        // Le calque actif et les autres calques sélectionnés, comme Photoshop
-        bool any = false;
-        for (int k = 0; k < doc_.layerCount(); ++k)
-            if ((k == i || doc_.isSelected(k)) && doc_.canClip(k)) any = doc_.setClipped(k, true) || any;
-        if (!any) return false;
+        const std::vector<int> clips = clipTargets();
+        if (clips.empty()) return false;
+        for (const int k : clips) doc_.setClipped(k, true);
     }
+    emit layersChanged();
+    emit pixelsChanged(docRect());
+    commit(release ? tr("Annuler le masque d'écrêtage") : tr("Créer un masque d'écrêtage"));
+    return true;
+}
+
+// La ligne entre deux calques : écrêter garde le calque actif ; libérer prend i, avec ceux écrêtés au-dessus, et le rend actif
+bool Session::toggleClippingAt(int i)
+{
+    if (i < 0 || i >= doc_.layerCount()) return false;
+    const bool release = doc_.layer(i).clipped;
+    if (!doc_.setClipped(i, !release)) return false;
+    if (release) setActiveLayer(i);
     emit layersChanged();
     emit pixelsChanged(docRect());
     commit(release ? tr("Annuler le masque d'écrêtage") : tr("Créer un masque d'écrêtage"));

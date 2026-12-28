@@ -1131,10 +1131,10 @@ void MainWindow::updateActions()
             for (const img::Layer& l : s->doc().layers()) anyText = anyText || l.text || l.vmask || l.smart;
         commands_[QStringLiteral("layer.rasterize.allLayers")]->setEnabled(anyFill || anyText);
         // Même commande, libellé selon le calque actif, comme dans Photoshop
-        const bool clipped = active && active->clipped;
+        const bool clipped = active && s->clippingReleases();
         QAction* clip = commands_[QStringLiteral("layer.createClippingMask")];
         clip->setText(clipped ? tr("Annuler le masque d'écrêtage") : tr("Créer un masque d'écrêtage"));
-        clip->setEnabled(s && (clipped || s->doc().canClip(s->doc().active())));
+        clip->setEnabled(s && (clipped || !s->clipTargets().empty()));
     }
     // Masque de fusion : on en ajoute un au calque qui n'en a pas ; les autres commandes demandent un masque.
     // Comme dans Photoshop, les libellés disent ce que la commande va faire.
