@@ -3328,9 +3328,11 @@ private slots:
                     const float first = img::readSample(decoded.at(0), SampleType::F32, 0);
                     const float second = img::readSample(decoded.at(1), SampleType::F32, 0);
                     QVERIFY(second > first && second - first < 0.00001f);
-                    if (tagged) {
+                    if (tagged && suffix == QLatin1String("fits")) {
                         QVERIFY(first > 0.48f && first < 0.56f);
                         QVERIFY(!notes.isEmpty());
+                    } else if (tagged) { // un PFM porte la lumière linéaire (PhotoCraft #30972)
+                        QVERIFY(std::abs(first - 0.25f) < 0.0001f);
                     } else {
                         QCOMPARE(first, 0.25f);
                         QCOMPARE(second, 0.250001f);

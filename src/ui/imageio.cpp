@@ -848,6 +848,11 @@ QByteArray writeRaster(const img::Document& doc, img::RasterFormat format, const
     t.deep32 = format == F::Fits || format == F::Netpbm;
     t.cmyk = format == F::Netpbm; // PAM CMYK
     t.icc = doc.color.format.mode == img::ColorMode::Cmyk && t.cmyk; // le PAM garde les valeurs CMJN
+    // Un PFM, le Netpbm à virgule flottante, porte la lumière linéaire sans transparence, posée sur du blanc (PhotoCraft #30972, #30974)
+    if (format == F::Netpbm && doc.color.format.sample == img::SampleType::F32) {
+        t.alpha = false;
+        t.linear = !t.icc;
+    }
     img::FlatImage flat = img::forFile(doc, t);
     flat.icc.clear();
     if (flat.px.empty()) {
@@ -978,12 +983,12 @@ bool writeTo(const img::FileSink& to, const img::Document& doc, const QString& s
     }
     if (!options.embed) flat.icc.clear();
     if (avif || jxl || jp2) {
+        flat.exif.assign(options.exif.begin(), options.exif.end());
         std::string why;
         const std::vector<uint8_t> bytes = jp2 ? img::encodeJp2(flat, options.jp2Quality, why) : jxl ? img::encodeJxl(flat, options.jxlQuality, why) : img::encodeAvif(flat, options.quality, why);
         return put(bytes) || fail(QString::fromStdString(why));
     }
     if (exr) return put(img::encodeExr(flat)) || fail(tr("Image trop grande."));
-        flat.exif.assign(options.exif.begin(), options.exif.end());
     if (hdr) return put(img::encodeHdr(flat)) || fail(tr("Image trop grande."));
     QImage image = imageOf(img::bandsOf(flat));
     if (image.isNull()) return fail(tr("Image trop grande."));

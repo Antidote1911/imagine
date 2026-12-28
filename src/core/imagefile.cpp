@@ -885,7 +885,7 @@ static void prepareFlat(FlatImage& image, const Document& doc, const FileTraits&
         image.table.reset();
         return;
     }
-    // FITS et PFM ne portent pas de profil. PhotoCraft (prepare_flat) convertit les nombres du profil
+    // Un FITS ne porte pas de profil. PhotoCraft (prepare_flat) convertit les nombres du profil
     // en sRVB ou sGray sans passer par des entiers. Sans profil source, les mesures restent inchangées.
     if (!traits.icc && traits.deep32 && linearLight(image.format)) {
         if (!image.icc.empty()) {
