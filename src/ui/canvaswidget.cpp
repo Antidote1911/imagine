@@ -12764,7 +12764,8 @@ void CanvasWidget::pathPress(QPointF pos, QPointF docPos, Qt::KeyboardModifiers 
         if (g.part < 0) {
             // Clic dans le vide : plus aucun point choisi ; la Sélection directe commence un rectangle
             if (!(mods & Qt::ShiftModifier)) pathSel_.clear();
-            drag_ = tool == Tool::DirectSelection && (p || session_->shownWorkPath(true) >= 0) ? Drag::PathMarquee : tool == Tool::PathSelection && !direct ? Drag::PathClick : Drag::None;
+            // Ctrl prête la Sélection directe à Conversion de point, son rectangle compris (PhotoCraft #12741)
+            drag_ = (tool == Tool::DirectSelection || tool == Tool::ConvertPoint) && (p || session_->shownWorkPath(true) >= 0) ? Drag::PathMarquee : tool == Tool::PathSelection && !direct ? Drag::PathClick : Drag::None;
             pathMissed_ = tool == Tool::DirectSelection && penSub_ < 0;
             pathMarqueeBase_ = pathSel_;
             pathMarqueeTarget_ = session_->editedPath();
@@ -12812,7 +12813,7 @@ void CanvasWidget::pathPress(QPointF pos, QPointF docPos, Qt::KeyboardModifiers 
             if (picksSegments(tool)) pathSegment_ = std::pair{g.sub, g.knot};
             pathLabel_ = tr("Faire glisser le segment");
         } else {
-            pathLabel_ = tr("Faire glisser la tangente");
+            pathLabel_ = tr("Faire glisser le point de contrôle");
         }
         update();
         return;
@@ -12859,7 +12860,7 @@ void CanvasWidget::pathPress(QPointF pos, QPointF docPos, Qt::KeyboardModifiers 
 
     if (const PathGrab g = penHandleAt(pos, mods); g.part > 0) {
         pathGrab_ = g;
-        pathLabel_ = tr("Faire glisser la tangente");
+        pathLabel_ = tr("Faire glisser le point de contrôle");
         update();
         return;
     }
@@ -12906,6 +12907,28 @@ void CanvasWidget::pathPress(QPointF pos, QPointF docPos, Qt::KeyboardModifiers 
     if (tool == Tool::ConvertPoint || (tool == Tool::Pen && penSub_ < 0 && p && (mods & Qt::AltModifier) && pathHit(pos, true).part >= 0 &&
                                        pathHit(pos, true).part != 4)) { // Alt donne la Conversion de point à la Plume
         const PathGrab g = pathHit(pos, true);
+        if (g.part == 4 && tool == Tool::ConvertPoint) {
+            // Un segment : Alt prend son sous-tracé, qu'un glisser copie (PhotoCraft #12742) ; sinon le segment se déplace comme
+            // avec la Sélection directe, ou tout le tracé si tous ses points sont choisis (PhotoCraft #12741)
+            const int n = static_cast<int>(p->subpaths[static_cast<size_t>(g.sub)].knots.size());
+            const bool alt = mods & Qt::AltModifier;
+            size_t all = 0;
+            for (const img::Subpath& sub : p->subpaths) all += sub.knots.size();
+            const bool whole = !alt && pathSel_.size() == all;
+            pathGrab_ = {g.sub, g.knot, alt || whole ? 3 : 4};
+            pathDuplicate_ = alt;
+            pathLiveAsk_ = !alt && editingLiveShape();
+            pathLabel_ = alt || whole ? tr("Faire glisser le tracé") : tr("Faire glisser le segment");
+            if (alt) {
+                pathSel_.clear();
+                for (int ki = 0; ki < n; ++ki) pathSel_.insert({g.sub, ki});
+            } else if (!whole) {
+                pathSel_ = {{g.sub, g.knot}, {g.sub, (g.knot + 1) % n}};
+                pathSegment_ = std::pair{g.sub, g.knot};
+            }
+            update();
+            return;
+        }
         if (g.part < 0 || g.part == 4) {
             drag_ = Drag::None;
             if (g.part < 0 && !pathSel_.empty()) { // dans le vide : plus de point choisi, le tracé reste visé (PhotoCraft #33113)
@@ -12932,7 +12955,7 @@ void CanvasWidget::pathPress(QPointF pos, QPointF docPos, Qt::KeyboardModifiers 
             session_->pathEdited(pathLabel_, false);
         } else {
             k.smooth = false; // une tangente tirée seule casse le point lisse
-            pathLabel_ = tr("Faire glisser la tangente");
+            pathLabel_ = tr("Faire glisser le point de contrôle");
         }
         update();
         return;
@@ -13248,7 +13271,7 @@ void CanvasWidget::pathDrag(QPointF docPos, Qt::KeyboardModifiers mods)
         std::set<int> subs;
         for (const auto& [si, ki] : pathSel_)
             if (si < static_cast<int>(p->subpaths.size())) subs.insert(si);
-        pathSel_.clear();
+        pathSources_ = std::exchange(pathSel_, {});
         const std::vector<size_t> sources(subs.begin(), subs.end()), copies = img::duplicateSubpaths(*p, sources);
         const int grabbed = pathGrab_.sub;
         for (size_t n = 0; n < copies.size(); ++n) {
@@ -13293,7 +13316,7 @@ void CanvasWidget::pathDrag(QPointF docPos, Qt::KeyboardModifiers mods)
             k.out = {a.x + dx / len * reach, a.y + dy / len * reach};
         }
     } else if (pathRetract_) {
-        pathLabel_ = tr("Faire glisser la tangente");
+        pathLabel_ = tr("Faire glisser le point de contrôle");
         k.out = constrain(k.anchor, at);
     } else if (pathOutOnly_) {
         k.out = pulled(k.anchor, at);
@@ -13405,16 +13428,20 @@ CanvasWidget::PathGrab CanvasWidget::penEndAt(QPointF pos, Qt::KeyboardModifiers
     if (tools_->tool != Tool::Pen || (mods & (Qt::AltModifier | Qt::ControlModifier))) return {};
     const img::Path* p = penResumable();
     if (!p) return {};
+    // Le bout le plus proche de tous les sous-tracés, pas le premier à portée (PhotoCraft #9396)
+    PathGrab best;
+    double reach = 5;
     for (int si = 0; si < static_cast<int>(p->subpaths.size()); ++si) {
         const img::Subpath& s = p->subpaths[static_cast<size_t>(si)];
         if (s.closed) continue;
         for (const int ki : {static_cast<int>(s.knots.size()) - 1, 0}) {
             if (ki < 0) continue;
             const img::PathPoint at = s.knots[static_cast<size_t>(ki)].anchor;
-            if (QLineF(fromDoc({at.x, at.y}), pos).length() <= 5) return {si, ki, 0};
+            const double d = QLineF(fromDoc({at.x, at.y}), pos).length();
+            if (d <= reach && (best.part < 0 || d < reach)) best = {si, ki, 0}, reach = d;
         }
     }
-    return {};
+    return best;
 }
 
 // La Plume montre, du tracé en cours, les tangentes du dernier point et la sortie du précédent, qui forme le dernier segment
@@ -13645,6 +13672,17 @@ void CanvasWidget::pathRelease()
             pathMoved_ = false;
         }
     }
+    // Une copie ramenée à son départ n'est pas gardée ; le sous-tracé d'origine reste choisi (PhotoCraft #12742). La Sélection de
+    // tracé, elle, la laisse sur place
+    if (img::Path* p = currentPath(); p && pathMoved_ && pathCopied_ && pathGrab_.part == 3 && pathShift_.isNull() && tools_->tool != Tool::PathSelection) {
+        std::set<int> copies;
+        for (const auto& [si, ki] : pathSel_) copies.insert(si);
+        p->subpaths.resize(p->subpaths.size() - std::min(copies.size(), p->subpaths.size()));
+        pathSel_ = pathSources_;
+        pathStill_ = true;
+        session_->pathEdited(pathLabel_, false);
+    }
+    pathCopied_ = false;
     if (pathMoved_ && !pathStill_ && !pathLabel_.isEmpty()) session_->pathEdited(pathLabel_);
     pathMoved_ = pathStill_ = false;
     if (std::exchange(pathLent_, false)) { // l'outil de forme ne garde pas de composant choisi

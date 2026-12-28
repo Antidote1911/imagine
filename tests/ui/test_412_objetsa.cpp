@@ -1,0 +1,151 @@
+#include "common.h"
+
+#include "textstylespanel.h"
+
+class UiTest412ObjetsA : public UiTests {
+    Q_OBJECT
+    static CanvasWidget* open(MainWindow& w, int width = 400, int height = 300)
+    {
+        w.resize(1800, 900);
+        w.show();
+        if (!QTest::qWaitForWindowExposed(&w)) return nullptr;
+        CanvasWidget* c = w.newDocument(width, height, true);
+        if (!QTest::qWaitFor([&] { return c->width() > 100; })) return nullptr;
+        w.command(QStringLiteral("view.actualPixels"))->trigger();
+        c->setFocus();
+        return c;
+    }
+    static void mouse(CanvasWidget* c, QEvent::Type type, QPointF doc, Qt::KeyboardModifiers mods = {})
+    {
+        const QPointF p = c->fromDoc(doc);
+        const bool move = type == QEvent::MouseMove;
+        QMouseEvent e(type, p, c->mapToGlobal(p), move ? Qt::NoButton : Qt::LeftButton, type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton, mods);
+        QApplication::sendEvent(c, &e);
+    }
+    static void drag(CanvasWidget* c, QPointF a, QPointF b, Qt::KeyboardModifiers mods = {})
+    {
+        mouse(c, QEvent::MouseButtonPress, a, mods);
+        mouse(c, QEvent::MouseMove, (a + b) / 2, mods);
+        mouse(c, QEvent::MouseMove, b, mods);
+        mouse(c, QEvent::MouseButtonRelease, b, mods);
+    }
+    static QString label(Session* s) { return QString::fromStdString(s->history().label(s->history().index())); }
+    static void select(Session* s, QRect r)
+    {
+        s->combineSelection(img::Mask::rect(s->doc().width(), s->doc().height(), {r.x(), r.y(), r.width(), r.height()}), img::Mask::Op::Replace, QStringLiteral("Rectangle"));
+    }
+    static QRect bounds(Session* s)
+    {
+        const img::Rect b = s->doc().selection().bounds();
+        return QRect(b.x, b.y, b.w, b.h);
+    }
+    static img::TextContent content(const std::string& text, double x = 40, double y = 100, float size = 40)
+    {
+        img::TextContent t;
+        t.text = text;
+        t.size = size;
+        t.m = {1, 0, 0, 1, x, y};
+        return t;
+    }
+    static int addText(Session* s, const img::TextContent& t)
+    {
+        const int i = s->newTextLayer(t);
+        s->commitText(QStringLiteral("Texte"));
+        return i;
+    }
+    // Ce que dit la boîte de message modale que ferait ouvrir act, refermée ; vide si aucune
+    static QString said(const std::function<void()>& act)
+    {
+        QString text;
+        QTimer timer;
+        QObject::connect(&timer, &QTimer::timeout, &timer, [&] {
+            if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+                text += box->text();
+                box->accept();
+            }
+        });
+        timer.start(10);
+        act();
+        QTest::qWait(50);
+        return text;
+    }
+    static void fill(QLineEdit* field, const QString& text)
+    {
+        field->setFocus();
+        field->selectAll();
+        if (text.isEmpty()) QTest::keyClick(field, Qt::Key_Delete);
+        else QTest::keyClicks(field, text);
+        QTest::keyClick(field, Qt::Key_Return);
+    }
+
+private slots:
+    // La Plume reprend le bout le plus proche de tous les sous-tracés, pas le premier à portée (PhotoCraft #9396)
+    void penNearestEnd412()
+    {
+        MainWindow w;
+        CanvasWidget* c = open(w);
+        QVERIFY(c);
+        Session* s = c->session();
+        img::Path p;
+        for (const double y : {100., 106.}) {
+            img::Subpath sub;
+            for (const double x : {50., 150.}) sub.knots.push_back({{x, y}, {x, y}, {x, y}});
+            p.subpaths.push_back(sub);
+        }
+        s->workPathFromPath(p, QStringLiteral("Tracé"));
+        w.setTool(Tool::Pen);
+        drag(c, {150, 104}, {150, 104}); // à portée des deux bouts, plus près du second
+        drag(c, {220, 160}, {220, 160});
+        QCOMPARE(s->pathAt(s->editedPath())->subpaths.size(), size_t(2));
+        QCOMPARE(s->pathAt(s->editedPath())->subpaths[0].knots.size(), size_t(2));
+        QCOMPARE(s->pathAt(s->editedPath())->subpaths[1].knots.size(), size_t(3));
+    }
+
+    // Conversion de point sur un segment : il se déplace seul, avec tout le tracé quand tous les points sont choisis, et Alt prend
+    // son sous-tracé, qu'un glisser copie (PhotoCraft #12741, #12742)
+    void convertPointSegments412()
+    {
+        MainWindow w;
+        CanvasWidget* c = open(w);
+        QVERIFY(c);
+        Session* s = c->session();
+        img::Path p;
+        for (const double x : {50., 200.}) {
+            img::Subpath sub;
+            sub.closed = true;
+            for (const QPointF q : {QPointF(x, 50), QPointF(x + 100, 50), QPointF(x + 100, 150), QPointF(x, 150)}) sub.knots.push_back(img::Knot::corner(q.x(), q.y()));
+            p.subpaths.push_back(sub);
+        }
+        s->workPathFromPath(p, QStringLiteral("Tracé"));
+        const auto path = [s] { return *s->pathAt(s->editedPath()); };
+        const auto near = [](img::PathPoint a, double x, double y) { return std::abs(a.x - x) < 0.6 && std::abs(a.y - y) < 0.6; };
+        w.setTool(Tool::ConvertPoint);
+        drag(c, {100, 150}, {100, 190});
+        QCOMPARE(label(s), QStringLiteral("Faire glisser le segment"));
+        QVERIFY(near(path().subpaths[0].knots[2].anchor, 150, 190) && near(path().subpaths[0].knots[3].anchor, 50, 190));
+        QVERIFY(near(path().subpaths[0].knots[0].anchor, 50, 50) && path().subpaths[1] == p.subpaths[1]);
+        s->undo();
+        const int states = s->history().index();
+        drag(c, {100, 150}, {100, 150}, Qt::AltModifier); // un clic choisit le sous-tracé, sans rien changer
+        QCOMPARE(s->history().index(), states);
+        QVERIFY(path() == p);
+        mouse(c, QEvent::MouseButtonPress, {100, 150}, Qt::AltModifier); // ramenée à son départ : pas de copie
+        for (const double y : {190., 150.}) mouse(c, QEvent::MouseMove, {100, y}, Qt::AltModifier);
+        mouse(c, QEvent::MouseButtonRelease, {100, 150}, Qt::AltModifier);
+        QCOMPARE(s->history().index(), states);
+        QVERIFY(path() == p);
+        drag(c, {100, 150}, {100, 190}, Qt::AltModifier);
+        QCOMPARE(label(s), QStringLiteral("Faire glisser le tracé"));
+        QCOMPARE(path().subpaths.size(), size_t(3));
+        QVERIFY(path().subpaths[0] == p.subpaths[0] && near(path().subpaths[2].knots[0].anchor, 50, 90));
+        s->undo();
+        drag(c, {10, 10}, {390, 290}, Qt::ControlModifier); // tous les points, comme avec la Sélection directe
+        drag(c, {100, 150}, {100, 190});
+        QCOMPARE(label(s), QStringLiteral("Faire glisser le tracé"));
+        QCOMPARE(path().subpaths.size(), size_t(2));
+        QVERIFY(near(path().subpaths[0].knots[0].anchor, 50, 90) && near(path().subpaths[1].knots[0].anchor, 200, 90));
+    }
+};
+
+static const UiTestsIn<UiTest412ObjetsA> registered;
+#include "test_412_objetsa.moc"

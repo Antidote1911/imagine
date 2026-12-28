@@ -3324,6 +3324,10 @@
         <translation>Drag Paths</translation>
     </message>
     <message>
+        <source>Faire glisser le tracé</source>
+        <translation>Drag Path</translation>
+    </message>
+    <message>
         <source>Définir l&apos;opération</source>
         <translation>Set Operation</translation>
     </message>
@@ -3600,8 +3604,8 @@
         <translation>Drag Segment</translation>
     </message>
     <message>
-        <source>Faire glisser la tangente</source>
-        <translation>Drag Direction Line</translation>
+        <source>Faire glisser le point de contrôle</source>
+        <translation>Drag Control Point</translation>
     </message>
     <message>
         <source>Convertir le point d&apos;ancrage</source>

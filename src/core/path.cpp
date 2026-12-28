@@ -418,12 +418,10 @@ size_t insertKnot(Subpath& s, size_t seg, double t)
     const auto lerp = [](PathPoint p, PathPoint q, double u) { return PathPoint{p.x + (q.x - p.x) * u, p.y + (q.y - p.y) * u}; };
     const PathPoint p01 = lerp(a.anchor, a.out, t), p12 = lerp(a.out, b.in, t), p23 = lerp(b.in, b.anchor, t);
     const PathPoint p012 = lerp(p01, p12, t), p123 = lerp(p12, p23, t), mid = lerp(p012, p123, t);
-    const bool straight = a.out == a.anchor && b.in == b.anchor;
-    Knot k{mid, straight ? mid : p012, straight ? mid : p123, !straight};
-    if (!straight) {
-        a.out = p01;
-        b.in = p23;
-    }
+    // Un segment droit se coupe de même : point lisse avec ses tangentes, celles des voisins restent rentrées (PhotoCraft #12706)
+    const Knot k{mid, p012, p123, true};
+    a.out = p01;
+    b.in = p23;
     const size_t at = seg + 1;
     s.knots.insert(s.knots.begin() + static_cast<std::ptrdiff_t>(at), k);
     return at;

@@ -1452,7 +1452,7 @@ private slots:
         drag({120, 190}, {130, 170});
         const img::Knot& last = s->paths()[static_cast<size_t>(work)].path.subpaths[0].knots.back();
         QVERIFY(std::abs(last.out.x - 130) < 1 && std::abs(last.out.y - 170) < 1 && std::abs(last.anchor.x - 100) < 1e-6);
-        QCOMPARE(label(), QStringLiteral("Faire glisser la tangente"));
+        QCOMPARE(label(), QStringLiteral("Faire glisser le point de contrôle"));
 
         // Créer un tracé de symétrie (clic droit d'une ligne) : le pinceau peint aussi de l'autre côté du tracé
         s->newPath(QStringLiteral("Axe"));

@@ -23744,12 +23744,14 @@ static void testPaths()
             deleteKnot(ring, 0);
             CHECK(close(ring.knots[1].out, j.newOut) && close(ring.knots[0].in, j.newIn));
         }
-        // Segment droit : le point ajouté est un sommet, là où le paramètre place le point de la courbe
+        // Segment droit : le point ajouté est lisse, là où le paramètre place le point de la courbe (PhotoCraft #12706)
         Subpath line;
         line.knots = {Knot::corner(0, 0), Knot::corner(10, 0)};
         const PathPoint at = segmentPoint(line, 0, 0.3);
         insertKnot(line, 0, 0.3);
-        CHECK(!line.knots[1].smooth && line.knots[1].anchor == at && at.y == 0 && line.knots[1].in == line.knots[1].anchor);
+        CHECK(line.knots[1].smooth && line.knots[1].anchor == at && at.y == 0);
+        CHECK(line.knots[1].in.x < at.x && line.knots[1].out.x > at.x && line.knots[1].in.y == 0 && line.knots[1].out.y == 0);
+        CHECK(line.knots[0] == Knot::corner(0, 0) && line.knots[2] == Knot::corner(10, 0));
     }
     // Plume libre : un L tracé à main levée garde son sommet, une courbe douce reste avec peu de points
     {
