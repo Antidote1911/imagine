@@ -217,11 +217,11 @@ bool MainWindow::refusesEmptyLayer(const QString& command)
     const bool posterize = id == QLatin1String("image.adjustments.posterize"); // PhotoCraft #25893
     const bool replace = id == QLatin1String("image.adjustments.replaceColor");
     const bool selective = id == QLatin1String("image.adjustments.selectiveColor"), box = id == QLatin1String("filter.blur.boxBlur");
-    // Une seule couche reste permise ; les autres filtres passent sur un calque vide : Nuages le remplit (PhotoCraft #27243, #27719, #31760, #30223, #32197)
+    // Une seule couche reste permise ; les autres filtres passent sur un calque vide : Nuages le remplit (PhotoCraft #27243, #27719, #31760, #30223, #32197, #31939)
     static const QSet<QString> needPixels{
         QStringLiteral("filter.blur.radialBlur"),     QStringLiteral("filter.blur.smartBlur"),           QStringLiteral("filter.distort.pinch"),
         QStringLiteral("filter.distort.ripple"),      QStringLiteral("filter.distort.spherize"),         QStringLiteral("filter.distort.twirl"),
-        QStringLiteral("filter.distort.wave"),        QStringLiteral("filter.distort.zigZag"),           QStringLiteral("filter.noise.median"),
+        QStringLiteral("filter.distort.shear"),       QStringLiteral("filter.distort.wave"),             QStringLiteral("filter.distort.zigZag"),           QStringLiteral("filter.noise.median"),
         QStringLiteral("filter.noise.reduceNoise"),   QStringLiteral("filter.other.hsbHsl"),             QStringLiteral("filter.pixelate.crystallize"),
         QStringLiteral("filter.pixelate.facet"),      QStringLiteral("filter.pixelate.fragment"),        QStringLiteral("filter.pixelate.mezzotint"),
         QStringLiteral("filter.pixelate.pointillize"), QStringLiteral("filter.render.differenceClouds"), QStringLiteral("filter.render.lensFlare"),

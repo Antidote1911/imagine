@@ -278,6 +278,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - With **Extras** off, **View › Show** marks hidden items with a dash. Pattern Preview Tile Bounds keeps its checkmark
   even during Pattern Preview.
 - View › Proof Setup and Proof Colors (`Ctrl+Y`): working CMYK or a custom profile, CMYK plates, Legacy Macintosh RGB, colour blindness (protanopia, deuteranopia), per window (PhotoCraft's rules)
+- With Proof Colors on, the tab title names the proof, for example “RGB/8/Cyan”.
 - A single ink plate is shown in neutral gray.
 - GPU display (OpenGL), merged image computed in tiles on several cores and at several scales: smooth zoom
   and scrolling on large images
@@ -393,6 +394,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   on screen until you quit Imagine.
 - In the Measurement Log, select the rows to export or leave them all unselected to export the entire log.
   Choose tab-delimited text (`.txt`, `.tsv`) or CSV (`.csv`). Both formats include the columns used by the exported rows.
+- In the Measurement Log, the trash button asks for confirmation. Right-click a row to **Export…** or **Delete** that row alone. The Histogram column shows a check mark.
 - In the Measurement Log, the rows you just recorded are already selected.
 - In the Measurement Log, white reads as 255 in 8-bit documents, 32,768 in 16-bit documents and 1 in 32-bit
   documents. Measurements in 32-bit documents keep values above 1.
@@ -507,7 +509,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - **Color Decontaminate** also corrects fringes outside the canvas while preserving layer transparency.
   Both this command and **Decontaminate Colors** in Select and Mask retain the document’s precision,
   including individual CMYK inks and 32-bit highlights.
-- Layer › Delete › Hidden Layers
+- Layer › Delete › Hidden Layers, including layers clipped to a hidden layer
 - Layer Comps panel: layer visibility, position and appearance recorded and restored, Last Document State, update one
   property, warning for deleted layers; File › Export › Layer Comps to Files
 - Layer › Duplicate Layer: name, destination document and chosen artboard, for one or several layers (dimmed in Indexed Color, Bitmap and Multichannel); the source document stays active after a copy to another one; an action finds that document by name and, if it isn't open, makes the copy in the active document; an artboard copied to another document lands beside what is there and grows its canvas; a single layer can also be copied into an artboard of the same document

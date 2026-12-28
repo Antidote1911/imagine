@@ -2147,6 +2147,16 @@ est terminée. Les écarts qui restent sont en section 7.
       remise aux premiers outils par Réinitialiser tous les outils (#18193), Incorporer pour tous les objets liés au même fichier (#18182),
       question avant la corbeille d'un réglage dans Propriétés (#20725). Essai `cropModeToolSlotsEmbedAndTrash`. Déjà conformes :
       paliers de dureté (#17694), recherche dans les calques choisis (#18272).
+- [x] Série 393 : filtres selon les nouvelles mesures de PhotoCraft. Tourbillon dans le sens horaire, au carré de la distance (#32296) ;
+      Carrelage en cases entières, carreaux déplacés vers la droite et le bas, opacité gardée (#32164 à #32168) ; Cisaillement toujours en
+      demi-hauteurs et en spline naturelle (#31925, #31926) ; Courbes de niveau s'ouvre sur Supérieur, Flou optimisé sur Basse (#31994) ; orange de départ de Flamme (#30283).
+      Essais du cœur. Une ancienne action qui enregistre un Cisaillement rejoue désormais cette courbe. Déjà conformes : Exporter la vidéo
+      grisé avec le seul arrière-plan (#18258), espace d'une ligne repliée (#18340), Aperçu de Table des couleurs (#14368).
+- [x] Série 394 : Supprimer les calques masqués emporte les calques écrêtés sur eux (#30499) ; nom de l'épreuve dans le titre de l'onglet ;
+      Zone de mise au point grisée en Couleurs indexées et en Bitmap (#27013) ; message de Cadre sous 32 px (#31608) ; Cisaillement refusé
+      sur un calque vide (#31939) ; journal des mesures : question de la corbeille, menu d'une ligne, coche de l'histogramme ; un fichier
+      `.asl` rechargé donne un groupe numéroté (#30935). Essai `proofTitleFrameAndMeasurementMenu`. Déjà conformes : noms des étapes du
+      cadre (#31351), modes grisés de la page Document (#30116), curseur N en mode Masque (#31904).
 - [ ] Rangées « Aperçu du recadrage » du panneau Calques et titre de l'onglet pendant un recadrage (#17661, #17662).
 - [x] Retrait des lignes suivantes d'une liste à puces ou numérotée dans un cadre (PhotoCraft #31460), série 378, essai `listHangingIndent`.
 - [x] Alertes du Crayon (#32950), coin de l'image gardé par le format des pixels (#32407), Conversion de point sur une forme verrouillée

@@ -30,6 +30,7 @@ signals:
     void deleteRequested(const std::vector<uint64_t>& ids);
 
 private:
+    bool askDelete();
     void updateButtons();
     void saveJournal();
 

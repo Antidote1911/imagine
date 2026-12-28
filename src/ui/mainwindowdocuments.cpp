@@ -337,6 +337,7 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
         updateProperties();
         if (canvas == currentCanvas() || area_->frameCount() > 0) updateStatus(); // tailles du document, nombre de calques
     });
+    connect(canvas, &CanvasWidget::viewColorChanged, this, [this, canvas] { updateTabTitle(canvas); });
     connect(canvas, &CanvasWidget::zoomChanged, this, [this, canvas] {
         if (canvas == currentCanvas() && ToolState::typeTool(tools_.tool) && !canvas->textTarget()) syncTextOptions(); // corps d'un nouveau texte
         updateTabTitle(canvas);
@@ -1696,6 +1697,27 @@ void MainWindow::updateInfo()
     if (infoMeasured_ || (tools_.tool == Tool::Ruler && s->doc().ruler)) updateInfoMeasure();
 }
 
+// Nom court de l'épreuve dans le titre de l'onglet
+static QString proofName(const img::ViewColor& view)
+{
+    using enum img::ProofKind;
+    switch (view.setup.kind) {
+    case WorkingCmyk: return MainWindow::tr("CMJN");
+    case CyanPlate: return MainWindow::tr("Cyan");
+    case MagentaPlate: return MainWindow::tr("Magenta");
+    case YellowPlate: return MainWindow::tr("Jaune");
+    case BlackPlate: return MainWindow::tr("Noir");
+    case CmyPlate: return MainWindow::tr("CMJ");
+    case LegacyMacRgb: return QStringLiteral("Macintosh");
+    case InternetSrgb: return QStringLiteral("sRGB");
+    case MonitorRgb: return MainWindow::tr("Moniteur");
+    case Protanopia: return MainWindow::tr("Protanopie");
+    case Deuteranopia: return MainWindow::tr("Deutéranopie");
+    case Custom: break;
+    }
+    return colorui::profileLabel(QString::fromStdString(view.setup.profile));
+}
+
 // Onglet comme dans Photoshop : « photo.jpg @ 33,3 % (Calque 1, RVB/8) * »
 void MainWindow::updateTabTitle(CanvasWidget* canvas)
 {
@@ -1729,6 +1751,8 @@ void MainWindow::updateTabTitle(CanvasWidget* canvas)
     const bool mask = s->editingMask();
     target = target.isEmpty() ? colorui::modeAndDepth(color) : QStringLiteral("%1/%2").arg(target).arg(bits) + dots;
     if (!mask && color.format.mode == img::ColorMode::Rgb && color.format.sample != img::SampleType::F32 && img::differsFromWorking(color)) target += QLatin1Char('*');
+    // Couleurs d'épreuve : son nom suit le mode et la profondeur de l'image entière (PhotoCraft)
+    if (canvas->proofColors() && !mask && !s->editingFilterMask() && s->alphaTarget() < 0 && s->allColorsTargeted()) target += QLatin1Char('/') + proofName(canvas->viewColor());
     // L'arrière-plan n'est nommé que parmi d'autres calques, l'image entière pour cible (PhotoCraft #27816)
     const bool unnamed = layer && layer->background && !mask && !s->editingFilterMask() && (s->doc().layerCount() == 1 || !s->allColorsTargeted());
     // Seule la vue étirée porte la mention, jamais le nom du document imprimé (PhotoCraft #27921).

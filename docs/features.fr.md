@@ -305,6 +305,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Quand **Extras** est désactivé, le menu **Affichage › Afficher** indique les éléments masqués par un tiret.
   Les limites des carreaux gardent leur coche, même pendant l’aperçu du motif.
 - Affichage › Format d'épreuve et Couleurs d'épreuve (`Ctrl+Y`) : CMJN de travail ou profil personnalisé, plaques CMJN, RVB Macintosh hérité, daltonisme (protanopie, deutéranopie), par fenêtre (règles de PhotoCraft)
+- Avec Couleurs d'épreuve, le titre de l'onglet nomme l'épreuve, par exemple « RVB/8/Cyan ».
 - La plaque d'une seule encre s'affiche en gris neutre.
 - Affichage par la carte graphique (OpenGL), image fusionnée calculée par tuiles sur plusieurs cœurs et à
   plusieurs échelles : zoom et défilement fluides sur les grandes images
@@ -435,6 +436,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Dans le Journal des mesures, sélectionnez les lignes à exporter ou laissez la sélection vide pour
   exporter le journal entier. Choisissez le texte séparé par des tabulations (`.txt`, `.tsv`) ou le CSV
   (`.csv`). Les deux formats conservent les colonnes utilisées par les lignes exportées.
+- Dans le Journal des mesures, la corbeille demande confirmation. Un clic droit sur une ligne propose **Exporter…** et **Supprimer** pour elle seule. La colonne Histogramme montre une coche.
 - Dans le Journal des mesures, les lignes que vous venez d'enregistrer sont déjà sélectionnées.
 - Dans le Journal des mesures, le blanc vaut 255 en 8 bits, 32 768 en 16 bits et 1 en 32 bits. Les mesures
   en 32 bits conservent les valeurs supérieures à 1.
@@ -555,7 +557,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - **Décontamination des couleurs** corrige aussi les franges qui dépassent du document. La transparence du
   calque reste intacte. La commande et l’option **Décontaminer les couleurs** de Sélectionner et masquer
   conservent la précision du document, y compris les encres CMJN et les hautes lumières en 32 bits.
-- Calque › Supprimer › Calques masqués
+- Calque › Supprimer › Calques masqués, avec les calques écrêtés sur un calque masqué
 - Panneau Compositions de calques : visibilité, position et apparence des calques retenues et rétablies, dernier état
   du document, mise à jour par propriété, avertissement des calques supprimés ; Fichier › Exportation › Compositions
   de calques vers fichiers

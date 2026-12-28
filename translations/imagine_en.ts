@@ -16689,6 +16689,26 @@ Do you want to continue?</translation>
         <source>Le fond de ce calque doit être pixellisé avant de poursuivre. Il ne sera plus modifiable en tant que fond. Pixelliser le fond ?</source>
         <translation>The fill for this layer must be rasterized before proceeding. It will no longer be editable as a fill. Rasterize the fill?</translation>
     </message>
+    <message>
+        <source>CMJN</source>
+        <translation>CMYK</translation>
+    </message>
+    <message>
+        <source>CMJ</source>
+        <translation>CMY</translation>
+    </message>
+    <message>
+        <source>Moniteur</source>
+        <translation>Monitor</translation>
+    </message>
+    <message>
+        <source>Protanopie</source>
+        <translation>Protanopia</translation>
+    </message>
+    <message>
+        <source>Deutéranopie</source>
+        <translation>Deuteranopia</translation>
+    </message>
 </context>
 <context>
     <name>MatchFontDialog</name>
@@ -16802,6 +16822,34 @@ Do you want to continue?</translation>
     <message>
         <source>Supprimer les mesures sélectionnées</source>
         <translation>Delete Selected Measurements</translation>
+    </message>
+    <message>
+        <source>Journal des mesures</source>
+        <translation>Measurement Log</translation>
+    </message>
+    <message>
+        <source>Supprimer les mesures sélectionnées ?</source>
+        <translation>Delete the selected measurements?</translation>
+    </message>
+    <message>
+        <source>Oui</source>
+        <translation>Yes</translation>
+    </message>
+    <message>
+        <source>Non</source>
+        <translation>No</translation>
+    </message>
+    <message>
+        <source>Ne plus afficher</source>
+        <translation>Don&apos;t show again</translation>
+    </message>
+    <message>
+        <source>Exporter…</source>
+        <translation>Export…</translation>
+    </message>
+    <message>
+        <source>Supprimer</source>
+        <translation>Delete</translation>
     </message>
 </context>
 <context>
@@ -27760,6 +27808,10 @@ Do you want to continue?</translation>
     <message>
         <source>la Correction de l&apos;objectif ne prend pas les images en couleurs Lab</source>
         <translation>Lens Correction does not support Lab Color images</translation>
+    </message>
+    <message>
+        <source>Cadre demande une image ou une sélection d&apos;au moins 32 × 32 pixels.</source>
+        <translation>Picture Frame needs a canvas or selection of at least 32 × 32 pixels.</translation>
     </message>
 </context>
 <context>

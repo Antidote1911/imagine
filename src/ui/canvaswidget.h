@@ -633,6 +633,7 @@ signals:
     void canvasPressed();
     void canvasReleased();
     void viewChanged(); // zoom, défilement, rotation ou taille de la vue
+    void viewColorChanged(); // épreuve et Couleurs non imprimables de la vue
     void textCaretMoved();    // le point d'insertion ou la sélection du texte a bougé, ou les réglages montrés
     void textLayoutChanged(); // le texte en cours de saisie a changé de forme (la barre des tâches le suit)
     void hoverChanged(std::optional<QPointF> docPos); // position du pointeur dans le document (vide : hors de la vue)

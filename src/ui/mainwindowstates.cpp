@@ -186,6 +186,8 @@ void MainWindow::greyByMode()
                                "layer.mergeLayers"})
             commands_[QLatin1String(id)]->setEnabled(false);
     }
+    if (const auto mode = s->doc().color.format.mode; mode == img::ColorMode::Indexed || mode == img::ColorMode::Bitmap)
+        commands_[QStringLiteral("select.focusArea")]->setEnabled(false); // PhotoCraft #27013
     // Multicouche n'a pas d'image composite à lire ; Plage de couleurs reste (PhotoCraft #28417), sauf en Bitmap (#26952)
     if (s->doc().color.format.mode == img::ColorMode::Multichannel)
         for (const char* id : {"select.focusArea", "select.subject", "select.sky", "select.selectAndMask"}) commands_[QLatin1String(id)]->setEnabled(false);

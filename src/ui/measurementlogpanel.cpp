@@ -7,12 +7,15 @@
 #include <QDir>
 #include <QFile>
 #include <QLabel>
+#include <QSettings>
 #include <QSignalBlocker>
 #include <QStandardPaths>
 
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLocale>
+#include <QMenu>
+#include <QMessageBox>
 #include <QPushButton>
 #include <QTableWidget>
 #include <QToolButton>
@@ -21,8 +24,10 @@
 namespace {
 
 // Valeur d'une cellule : nombres à 4 décimales au plus, à la française ; textes tels quels
+// ; un histogramme, une coche : ses niveaux restent dans le journal (PhotoCraft)
 QString cellText(const img::MeasureValue& v)
 {
+    if (const auto* channels = std::get_if<std::vector<std::vector<uint64_t>>>(&v)) return channels->empty() ? QString() : QStringLiteral("✓");
     if (const double* d = std::get_if<double>(&v)) {
         QString s = QLocale().toString(*d, 'f', 4);
         const QChar point = QLocale().decimalPoint().at(0);
@@ -90,7 +95,23 @@ MeasurementLogPanel::MeasurementLogPanel(img::MeasurementLog* log, const QString
     // Comme Photoshop : sans ligne sélectionnée, l'export porte sur tout le journal
     connect(export_, &QToolButton::clicked, this, [this] { emit exportRequested(selectedIds()); });
     connect(delete_, &QToolButton::clicked, this, [this] {
-        if (const auto ids = selectedIds(); !ids.empty()) emit deleteRequested(ids);
+        if (const auto ids = selectedIds(); !ids.empty() && askDelete()) emit deleteRequested(ids);
+    });
+    // Le menu d'une ligne la choisit seule et ne vaut que pour elle ; sa suppression ne pose pas la question
+    table_->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(table_, &QWidget::customContextMenuRequested, this, [this](const QPoint& at) {
+        const QTableWidgetItem* item = table_->itemAt(at);
+        if (!item) return;
+        const std::vector<uint64_t> row{item->data(Qt::UserRole).toULongLong()};
+        table_->selectRow(item->row());
+        QMenu menu(this);
+        menu.setObjectName(QStringLiteral("measurementLogMenu"));
+        const QAction* save = menu.addAction(tr("Exporter…"));
+        const QAction* remove = menu.addAction(tr("Supprimer"));
+        const QAction* chosen = menu.exec(table_->viewport()->mapToGlobal(at));
+        if (!chosen) return;
+        if (chosen == save) emit exportRequested(row);
+        else if (chosen == remove) emit deleteRequested(row);
     });
     connect(table_, &QTableWidget::itemSelectionChanged, this, &MeasurementLogPanel::updateButtons);
     const bool saved = QFile::exists(storage_);
@@ -114,6 +135,22 @@ MeasurementLogPanel::MeasurementLogPanel(img::MeasurementLog* log, const QString
             warning_->show();
         } else warning_->hide();
     });
+}
+
+// Supprimer ne s'annule pas : la corbeille demande d'abord (PhotoCraft)
+bool MeasurementLogPanel::askDelete()
+{
+    const QString key = QStringLiteral("dialogs/deleteMeasurementsSkip");
+    if (QSettings().value(key).toBool()) return true;
+    QMessageBox box(QMessageBox::Question, tr("Journal des mesures"), tr("Supprimer les mesures sélectionnées ?"), QMessageBox::Yes | QMessageBox::No, this);
+    box.setObjectName(QStringLiteral("deleteMeasurementsBox"));
+    box.button(QMessageBox::Yes)->setText(tr("Oui"));
+    box.button(QMessageBox::No)->setText(tr("Non"));
+    auto* skip = new QCheckBox(tr("Ne plus afficher"));
+    box.setCheckBox(skip);
+    if (box.exec() != QMessageBox::Yes) return false;
+    if (skip->isChecked()) QSettings().setValue(key, true);
+    return true;
 }
 
 void MeasurementLogPanel::saveJournal()

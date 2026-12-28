@@ -12,6 +12,7 @@
 #include "core/renderart.h"
 #include "core/smartobject.h"
 
+#include <QMessageBox>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDialog>
@@ -376,7 +377,7 @@ bool runFlame(QWidget* parent, Session* session)
     quality = dlg.choice(basic, QObject::tr("Qualité :"), QStringLiteral("flameQuality"),
                          {QObject::tr("Brouillon (rapide)"), QObject::tr("Faible"), QObject::tr("Moyenne"), QObject::tr("Elevée"), QObject::tr("Très élevée")}, 2);
     custom = dlg.check(basic, QObject::tr("Utiliser une couleur personnalisée pour les flammes"), QStringLiteral("flameCustomColor"), false);
-    color = dlg.swatch(basic, QObject::tr("Couleur :"), QStringLiteral("flameColor"), QColor(255, 128, 0));
+    color = dlg.swatch(basic, QObject::tr("Couleur :"), QStringLiteral("flameColor"), QColor(255, 110, 28));
     QFormLayout* adv = dlg.page(QObject::tr("Avancé"));
     turbulent = dlg.slider(adv, QObject::tr("Turbulence :"), QStringLiteral("flameTurbulent"), 0, 100, 25);
     jag = dlg.slider(adv, QObject::tr("Irrégularité :"), QStringLiteral("flameJag"), 0, 100, 25);
@@ -405,6 +406,13 @@ bool runFlame(QWidget* parent, Session* session)
 
 bool runPictureFrame(QWidget* parent, Session* session)
 {
+    // Le cadre demande au moins 32 px de côté, dans la sélection s'il y en a une (PhotoCraft #31608)
+    const img::Document& doc = session->doc();
+    const img::Rect area = doc.hasSelection() ? doc.selection().bounds().intersected(doc.bounds()) : doc.bounds();
+    if (std::min(area.w, area.h) < 32) {
+        QMessageBox::warning(parent, QObject::tr("Cadre"), QObject::tr("Cadre demande une image ou une sélection d'au moins 32 × 32 pixels."));
+        return false;
+    }
     img::art::FrameSpec spec;
     QComboBox* frame;
     QDoubleSpinBox *margin, *size, *arrangement, *lines, *thickness, *fade, *seed;

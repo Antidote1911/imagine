@@ -1855,7 +1855,7 @@ std::optional<Displacement> pendingDisplacement(const SmartFilter& f)
 // ---------- évènements d'action ----------
 
 // Cisaillement : des points (Hrzn, Vrtc) sur une grille de 128, le premier en haut et le dernier en bas quoi qu'ils disent.
-// Leur position et la courbe (img::shear, natural) sont mesurées dans Photoshop 28.1.
+// Leur position et la courbe (img::shear) sont mesurées dans Photoshop 28.1.
 static std::optional<std::vector<std::string>> shearFields(const Descriptor& d)
 {
     const auto* points = d.list("ShrP");

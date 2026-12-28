@@ -633,6 +633,14 @@ private slots:
         QCOMPARE(run(1, {3}, {4}), std::string("B:BD")); // rien de choisi ne part
         QCOMPARE(run(3, {0, 4}, {3, 2}), std::string("A:AE")); // l'actif part : le choisi le plus proche dessous
         QCOMPARE(run(1, {4}, {1}), std::string("E:E")); // aucun dessous, celui du dessus
+        // Les calques écrêtés sur un calque masqué partent avec lui, sauf tout verrouillés (PhotoCraft #30499)
+        s.doc().layer(2).clipped = s.doc().layer(3).clipped = true;
+        s.doc().layer(3).locks = img::LockAll;
+        Session t(s.doc(), QStringLiteral("Nouveau"));
+        t.doc().layer(1).visible = false;
+        t.removeHiddenLayers();
+        QCOMPARE(t.doc().layerCount(), 3);
+        QCOMPARE(t.doc().layer(1).name, std::string("D"));
     }
 
     // Tout verrouiller : un style n'atteint pas un calque verrouillé seul (PhotoCraft #32107)
@@ -7989,7 +7997,16 @@ private slots:
         }
         // Supprimer les mesures sélectionnées, puis exporter en CSV
         panel->table()->selectRow(0);
-        panel->findChild<QToolButton*>(QStringLiteral("measurementLogDelete"))->click();
+        const int rowsBefore = panel->table()->rowCount();
+        for (const auto answer : {QMessageBox::No, QMessageBox::Yes}) {
+            QTimer::singleShot(0, &w, [answer] {
+                auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                QVERIFY(box && box->objectName() == QStringLiteral("deleteMeasurementsBox"));
+                box->button(answer)->click();
+            });
+            panel->findChild<QToolButton*>(QStringLiteral("measurementLogDelete"))->click();
+            QCOMPARE(panel->table()->rowCount(), answer == QMessageBox::No ? rowsBefore : rowsBefore - 1);
+        }
         QCOMPARE(panel->table()->rowCount(), static_cast<int>(log.rows.size()));
         QTemporaryDir dir;
         const QString csv = dir.filePath(QStringLiteral("m.csv"));

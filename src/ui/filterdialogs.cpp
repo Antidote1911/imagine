@@ -1274,7 +1274,7 @@ static std::optional<LastFilter> configureTraceContour(QWidget* parent, Session*
     QDoubleSpinBox* level = dlg.addSlider(QObject::tr("Niveau :"), 0, 255, remembered(QStringLiteral("contourLevel"), 128), 0, AdjustDialog::Readout::Standard, TrackScale::Levels);
     level->setProperty("rangeAlert", QObject::tr("Courbes de niveau")); // l'alerte porte le nom du filtre (PhotoCraft #32272)
     const Choice edge = addChoice(dlg, QObject::tr("Contour"), {QObject::tr("Inférieur"), QObject::tr("Supérieur")},
-                                  static_cast<int>(remembered(QStringLiteral("contourUpper"), 0)));
+                                  static_cast<int>(remembered(QStringLiteral("contourUpper"), 1)));
     resetsToOpening(dlg);
     const auto r = runFilter(dlg, session, QObject::tr("Courbes de niveau"), [level, edge] {
         const float l = static_cast<float>(level->value());
@@ -2833,23 +2833,20 @@ public:
     void reset()
     {
         points = {{0, 0}, {1, 0}};
-        natural = false;
         update();
         changed_();
     }
-    // La courbe en texte, pour les actions : « t;x;t;x… », précédée de « n; » si c'est celle de Photoshop
+    // La courbe en texte, pour les actions : « t;x;t;x… » ; un « n; » devant, d'anciennes actions, ne change rien
     QString text() const
     {
         QStringList out;
-        if (natural) out << QStringLiteral("n");
         for (const auto& p : points) out << QString::number(p[0]) << QString::number(p[1]);
         return out.join(QLatin1Char(';'));
     }
     void setText(const QString& text)
     {
         QStringList parts = text.split(QLatin1Char(';'));
-        const bool first = parts.first() == QLatin1String("n");
-        if (first) parts.removeFirst();
+        if (parts.first() == QLatin1String("n")) parts.removeFirst();
         std::vector<std::array<float, 2>> read;
         for (qsizetype i = 0; i + 1 < parts.size(); i += 2) {
             bool a = false, b = false;
@@ -2858,12 +2855,10 @@ public:
         }
         if (read.size() < 2 || parts.size() % 2) return;
         points = std::move(read);
-        natural = first;
         update();
         changed_();
     }
     std::vector<std::array<float, 2>> points;
-    bool natural = false; // la courbe des actions de Photoshop (img::shear)
 
 protected:
     QPointF toWidget(const std::array<float, 2>& p) const { return {(p[1] + 1) / 2 * (width() - 1), p[0] * (height() - 1)}; }
@@ -2882,7 +2877,7 @@ protected:
         QPainterPath path;
         for (int i = 0; i <= height(); ++i) {
             const float t = static_cast<float>(i) / height();
-            const QPointF q = toWidget({t, std::clamp(img::shearCurveAt(points, t, natural), -1.0f, 1.0f)}); // la courbe du calcul
+            const QPointF q = toWidget({t, std::clamp(img::shearCurveAt(points, t), -1.0f, 1.0f)}); // la courbe du calcul
             i == 0 ? path.moveTo(q) : path.lineTo(q);
         }
         p.drawPath(path);
@@ -2959,8 +2954,8 @@ std::optional<LastFilter> runShear(QWidget* parent, Session* session)
     resetsToOpening(dlg);
     const auto r = runFilter(dlg, session, QObject::tr("Cisaillement"), [curve, undefined, frame] {
         const auto pts = curve->points;
-        const bool wrap = undefined.index() == 0, natural = curve->natural;
-        return Fn([pts, wrap, natural, frame](img::FloatImage& px, int w, int h, int x0, int y0) { img::shear(px, w, h, frame.translated(-x0, -y0), pts, wrap, natural); }, img::FilterReach::Canvas, kChannels);
+        const bool wrap = undefined.index() == 0;
+        return Fn([pts, wrap, frame](img::FloatImage& px, int w, int h, int x0, int y0) { img::shear(px, w, h, frame.translated(-x0, -y0), pts, wrap); }, img::FilterReach::Canvas, kChannels);
     });
     if (r) remember(QStringLiteral("shearUndefined"), undefined.index());
     return r;
@@ -2999,7 +2994,7 @@ static std::optional<LastFilter> configureSmartBlur(QWidget* parent, Session* se
     QDoubleSpinBox* threshold = dlg.addSlider(QObject::tr("Seuil"), 0.1, 100, remembered(QStringLiteral("smartBlurThreshold"), 25), 1);
     auto* quality = new QComboBox;
     quality->addItems({QObject::tr("Basse"), QObject::tr("Moyenne"), QObject::tr("Elevée")});
-    quality->setCurrentIndex(static_cast<int>(remembered(QStringLiteral("smartBlurQuality"), 2)));
+    quality->setCurrentIndex(static_cast<int>(remembered(QStringLiteral("smartBlurQuality"), 0)));
     auto* mode = new QComboBox;
     mode->addItems({QObject::tr("Normal"), QObject::tr("Contour seul"), QObject::tr("Contour en incrustation")});
     mode->setCurrentIndex(static_cast<int>(remembered(QStringLiteral("smartBlurMode"), 0)));

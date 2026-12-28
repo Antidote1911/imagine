@@ -7712,13 +7712,14 @@ private slots:
         QCOMPARE(lib.groups().back().name, std::string("Mes effets"));
         QCOMPARE(lib.groups().back().items.size(), size_t(2));
         QCOMPARE(lib.groups().back().items[0].name, two[0].name + " 2");
-        // Un second chargement remplace le groupe du même nom
+        // Un second chargement garde le groupe du même nom et numérote le nouveau (PhotoCraft #30935)
         const size_t count = lib.groups().size();
         QVERIFY(lib.importFile(path).isEmpty());
-        QCOMPARE(lib.groups().size(), count);
+        QCOMPARE(lib.groups().size(), count + 1);
+        QCOMPARE(lib.groups().back().name, std::string("Mes effets 2"));
         QVERIFY(!lib.importFile(dir.filePath(QStringLiteral("absent.asl"))).isEmpty());
         // Les groupes de l'utilisateur sont gardés dans les réglages
-        QCOMPARE(QSettings().value(QStringLiteral("styles/groups")).toList().size(), 3);
+        QCOMPARE(QSettings().value(QStringLiteral("styles/groups")).toList().size(), 4);
         lib.resetForTests();
         QCOMPARE(lib.groups().size(), builtin);
     }

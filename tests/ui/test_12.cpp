@@ -11471,6 +11471,64 @@ private slots:
             QCOMPARE(s->doc().layerCount(), yes ? count - 1 : count);
         }
     }
+
+    // Série 394 : nom de l'épreuve dans l'onglet, Zone de mise au point en Couleurs indexées (#27013), Cadre sous 32 px (#31608),
+    // menu d'une ligne du journal des mesures, fichier de styles rechargé (#30935)
+    void proofTitleFrameAndMeasurementMenu()
+    {
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* c = w.newDocument(100, 80, false);
+        Session* s = c->session();
+        auto* tabs = w.findChild<QTabWidget*>();
+        const auto title = [&] { return tabs->tabText(tabs->currentIndex()); };
+        w.command(QStringLiteral("view.proofSetup.workingCyanPlate"))->trigger();
+        QVERIFY2(title().contains(QStringLiteral("RVB/8")) && title().contains(QStringLiteral("/Cyan)")), qPrintable(title()));
+        w.command(QStringLiteral("view.proofColors"))->trigger();
+        QVERIFY(!title().contains(QStringLiteral("Cyan")));
+
+        QVERIFY(w.command(QStringLiteral("select.focusArea"))->isEnabled());
+        QVERIFY(s->editLayers([](img::Document& d) { return img::convertToIndexed(d, img::IndexedOptions{}, "Index", "Fond"); }, QStringLiteral("Couleurs indexées")));
+        QTRY_VERIFY(!w.command(QStringLiteral("select.focusArea"))->isEnabled());
+        s->undo();
+
+        s->selectMask(img::Mask::rect(100, 80, {10, 10, 31, 40}), QStringLiteral("Sélection"));
+        bool said = false;
+        QTimer::singleShot(0, &w, [&said] {
+            auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+            said = box && box->text().contains(QStringLiteral("32 × 32"));
+            if (auto* any = QApplication::activeModalWidget()) any->close();
+        });
+        w.command(QStringLiteral("filter.render.pictureFrame"))->trigger();
+        QVERIFY(said);
+
+        QVERIFY(w.recordMeasurements() && w.recordMeasurements());
+        auto* panel = qobject_cast<MeasurementLogPanel*>(w.panel(QStringLiteral("measurementLog")));
+        QVERIFY(panel);
+        const int rows = panel->table()->rowCount();
+        QVERIFY(rows >= 2);
+        QTimer::singleShot(0, &w, [] {
+            auto* menu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+            QVERIFY(menu && menu->objectName() == QStringLiteral("measurementLogMenu") && menu->actions().size() == 2);
+            menu->setActiveAction(menu->actions().at(1));
+            QTest::keyClick(menu, Qt::Key_Return);
+        });
+        emit panel->table()->customContextMenuRequested(panel->table()->visualItemRect(panel->table()->item(0, 0)).center());
+        QCOMPARE(panel->table()->rowCount(), rows - 1);
+
+        QTemporaryDir dir;
+        const QString asl = dir.filePath(QStringLiteral("d.asl"));
+        img::StylePreset preset;
+        preset.name = "Ombre";
+        preset.style.items.push_back(img::Effect{});
+        QVERIFY(StyleLibrary::exportFile(asl, {preset}).isEmpty());
+        const size_t groups = StyleLibrary::instance().groups().size();
+        for (int i = 0; i < 2; ++i) QCOMPARE(StyleLibrary::instance().importFile(asl, nullptr), QString());
+        QCOMPARE(StyleLibrary::instance().groups().size(), groups + 2);
+        QCOMPARE(StyleLibrary::instance().groups().back().name, StyleLibrary::instance().groups()[groups].name + " 2");
+        StyleLibrary::instance().resetForTests();
+    }
 };
 
 static const UiTestsIn<UiTest12> registered;

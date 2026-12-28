@@ -1088,14 +1088,19 @@ void radialBlur(FloatImage& px, int w, int h, Rect frame, float amount, RadialMe
 
 void twirl(FloatImage& px, int w, int h, Rect frame, float angle)
 {
-    const Ellipse e = ellipseOf(frame);
+    if (angle == 0) return; // relire chaque pixel à sa place l'arrondirait encore
+    // Sens horaire pour un angle positif, tout l'angle au centre et le carré de la distance au bord ailleurs ; le centre est
+    // le milieu du pixel central, celui de droite et du bas d'un côté pair (mesures de PhotoCraft, #32296)
+    Ellipse e = ellipseOf(frame);
+    e.cx = static_cast<float>(frame.x + frame.w / 2) + 0.5f;
+    e.cy = static_cast<float>(frame.y + frame.h / 2) + 0.5f;
     const float a = angle * 3.14159265f / 180;
     remap(px, w, h, frame, false, [&](float x, float y) -> std::pair<float, float> {
         if (e.hx <= 0 || e.hy <= 0) return {x, y};
         const float u = (x - e.cx) / e.hx, v = (y - e.cy) / e.hy, r = std::sqrt(u * u + v * v);
         if (r >= 1) return {x, y};
-        const float t = a * (1 - r), s = std::sin(t), c = std::cos(t);
-        return {e.cx + (u * c - v * s) * e.hx, e.cy + (u * s + v * c) * e.hy};
+        const float t = a * (1 - r) * (1 - r), s = std::sin(t), c = std::cos(t);
+        return {e.cx + (u * c + v * s) * e.hx, e.cy + (v * c - u * s) * e.hy};
     });
 }
 
@@ -2150,27 +2155,6 @@ void colorHalftone(FloatImage& px, int w, int h, float maxRadius, const float an
 
 namespace {
 
-// Catmull-Rom non uniforme passant par des points triés (extrémités prolongées)
-float curveAt(const std::vector<std::array<float, 2>>& pts, float t)
-{
-    if (pts.empty()) return 0;
-    if (pts.size() == 1) return pts[0][1];
-    if (t <= pts[0][0]) return pts[0][1];
-    const size_t last = pts.size() - 1;
-    if (t >= pts[last][0]) return pts[last][1];
-    size_t i = 0;
-    while (i + 1 < pts.size() && !(t >= pts[i][0] && t <= pts[i + 1][0])) ++i;
-    const auto& p1 = pts[i];
-    const auto& p2 = pts[i + 1];
-    const auto& p0 = i > 0 ? pts[i - 1] : p1;
-    const auto& p3 = i + 2 <= last ? pts[i + 2] : p2;
-    const float span = std::max(p2[0] - p1[0], 1e-6f), s = (t - p1[0]) / span;
-    const float m1 = i > 0 ? (p2[1] - p0[1]) / std::max(p2[0] - p0[0], 1e-6f) * span : p2[1] - p1[1];
-    const float m2 = i + 2 <= last ? (p3[1] - p1[1]) / std::max(p3[0] - p1[0], 1e-6f) * span : p2[1] - p1[1];
-    const float s2 = s * s, s3 = s2 * s;
-    return (2 * s3 - 3 * s2 + 1) * p1[1] + (s3 - 2 * s2 + s) * m1 + (-2 * s3 + 3 * s2) * p2[1] + (s3 - s2) * m2;
-}
-
 // Dérivées secondes de la spline cubique naturelle qui passe par des points triés
 std::vector<float> naturalSpline(const std::vector<std::array<float, 2>>& p)
 {
@@ -2217,24 +2201,24 @@ float valueNoise(float x, float y, uint32_t seed)
 
 } // namespace
 
-void shear(FloatImage& px, int w, int h, Rect frame, std::vector<std::array<float, 2>> points, bool wrap, bool natural)
+void shear(FloatImage& px, int w, int h, Rect frame, std::vector<std::array<float, 2>> points, bool wrap)
 {
     for (auto& p : points) {
         p[0] = std::clamp(p[0], 0.0f, 1.0f);
         p[1] = std::clamp(p[1], -1.0f, 1.0f);
     }
     sortCurve(points);
-    const float bw = std::max(1, frame.w), bh = std::max(1, frame.h);
-    if (natural) {
-        const std::vector<float> m = naturalSpline(points);
-        std::vector<float> rows(static_cast<size_t>(h));
-        for (int y = 0; y < h; ++y) rows[static_cast<size_t>(y)] = naturalAt(points, m, (y + 0.5f - frame.y) / bh) * bh / 2;
-        remap(px, w, h, frame, wrap, [&](float x, float y) -> std::pair<float, float> { return {x - rows[static_cast<size_t>(std::clamp(static_cast<int>(y), 0, h - 1))], y}; });
-        return;
+    const std::vector<float> m = naturalSpline(points);
+    const double half = std::max(1, frame.h) / 2.0;
+    const float last = static_cast<float>(std::max(1, frame.h - 1));
+    // Des largeurs entières ne changent rien à une image qui reboucle, et les colonnes restent exactes sans elles
+    const double turn = std::max(1, frame.w);
+    std::vector<float> rows(static_cast<size_t>(h));
+    for (int y = 0; y < h; ++y) {
+        const double by = naturalAt(points, m, static_cast<float>(y - frame.y) / last) * half;
+        rows[static_cast<size_t>(y)] = static_cast<float>(wrap ? std::fmod(by, turn) : by);
     }
-    remap(px, w, h, frame, wrap, [&](float x, float y) -> std::pair<float, float> {
-        return {x - curveAt(points, (y - frame.y) / bh) * bw / 2, y};
-    });
+    remap(px, w, h, frame, wrap, [&](float x, float y) -> std::pair<float, float> { return {x - rows[static_cast<size_t>(std::clamp(static_cast<int>(y), 0, h - 1))], y}; });
 }
 
 // Reboucler : entre une copie de la dernière colonne (ou ligne) et la première qui la suit, Photoshop lit la dernière seule,
@@ -2356,14 +2340,10 @@ void displaceBySelf(FloatImage& px, int w, int h, SampleType sample, float scale
     displaceAt(px, w, h, all, all, w, h, scaleX, scaleY, false, 1, [&](size_t i, int c) { return shift[i * 2 + static_cast<size_t>(c)]; });
 }
 
-float shearCurveAt(std::vector<std::array<float, 2>> points, float t, bool natural)
+float shearCurveAt(std::vector<std::array<float, 2>> points, float t)
 {
-    if (natural) {
-        sortCurve(points);
-        return naturalAt(points, naturalSpline(points), t);
-    }
-    std::sort(points.begin(), points.end(), [](const auto& a, const auto& b) { return a[0] < b[0]; });
-    return curveAt(points, t);
+    sortCurve(points);
+    return naturalAt(points, naturalSpline(points), t);
 }
 
 void zigzag(FloatImage& px, int w, int h, Rect frame, float amount, float ridges, ZigZagStyle style)
@@ -2592,42 +2572,40 @@ void smartSharpen(FloatImage& px, int w, int h, float amount, float radius, floa
 void tiles(FloatImage& px, int w, int h, int count, float maxOffset, TileFill fill, const float fg[3], const float bg[3], uint32_t seed)
 {
     if (w <= 0 || h <= 0) return;
-    const float ts = std::max(1.0f, static_cast<float>(std::min(w, h)) / std::clamp(count, 1, 99));
-    const float m = std::clamp(maxOffset, 0.0f, 99.0f) / 100 * ts;
-    const auto offset = [&](int gx, int gy) {
-        return std::pair{(hash01(gx, gy, 31, seed) * 2 - 1) * m, (hash01(gx, gy, 32, seed) * 2 - 1) * m};
-    };
+    const int cell = std::min(w, h) / std::clamp(count, 1, 99);
+    const double limit = std::floor(double(cell) * std::clamp(maxOffset, 0.0f, 99.0f) / 100);
+    const auto shift = [&](int cx, int cy, int axis) { return static_cast<int>(std::min(std::floor(double(hash01(cx, cy, axis, seed)) * (limit + 1)), limit)); };
+    // Ce qu'un carreau garde de sa case, qui commence à at sur un côté de len px : deux pixels de moins que la case, ou un de
+    // moins que ce qui reste d'une case coupée par le bord, s'il en reste 5
+    const auto length = [cell](int at, int len) { return len - at >= cell ? cell - 2 : len - at >= 5 ? len - at - 1 : 0; };
     const FloatImage src = px;
     parallelFor(static_cast<size_t>(h), [&](size_t yy) {
         const int y = static_cast<int>(yy);
         for (int x = 0; x < w; ++x) {
-            const float fx = x + 0.5f, fy = y + 0.5f;
-            const int gx = static_cast<int>(std::floor(fx / ts)), gy = static_cast<int>(std::floor(fy / ts));
-            // Le carreau le plus haut (dessiné en dernier, ordre des lignes) qui couvre le pixel
-            bool hit = false;
-            std::pair<int, int> order{};
-            float hox = 0, hoy = 0;
-            for (int dy = -1; dy <= 1; ++dy)
-                for (int dx = -1; dx <= 1; ++dx) {
-                    const int cx = gx + dx, cy = gy + dy;
-                    const auto [ox, oy] = offset(cx, cy);
-                    const float u = fx - ox - cx * ts, v = fy - oy - cy * ts;
-                    if (u >= 0 && v >= 0 && u < ts && v < ts && cx * ts < w && cy * ts < h && cx >= 0 && cy >= 0 && (!hit || std::pair{cy, cx} > order)) {
-                        hit = true;
-                        order = {cy, cx};
-                        hox = ox;
-                        hoy = oy;
-                    }
+            float* o = &px[(yy * static_cast<size_t>(w) + static_cast<size_t>(x)) * 4];
+            if (o[3] <= 0) continue; // chaque pixel garde son opacité
+            // Le dernier carreau dessiné sur ce pixel ; aucun ne va à gauche, vers le haut ni aussi loin qu'une case. Avec des
+            // cases de 5 px ou moins, il n'y a que le premier
+            const float* tile = nullptr;
+            if (cell > 0) {
+                const int gx = x / cell, gy = y / cell;
+                for (const auto& [cx, cy] : {std::pair{gx, gy}, std::pair{gx - 1, gy}, std::pair{gx, gy - 1}, std::pair{gx - 1, gy - 1}}) {
+                    if (cx < 0 || cy < 0 || (cell <= 5 && (cx || cy))) continue;
+                    const int fx = x - shift(cx, cy, 31), fy = y - shift(cx, cy, 32), u = fx - cx * cell, v = fy - cy * cell;
+                    if (u < 0 || v < 0 || u >= length(cx * cell, w) || v >= length(cy * cell, h)) continue;
+                    tile = &src[(static_cast<size_t>(fy) * static_cast<size_t>(w) + static_cast<size_t>(fx)) * 4];
+                    break;
                 }
-            float* o = &px[(static_cast<size_t>(y) * w + x) * 4];
-            if (hit) {
-                const int sx = std::clamp(static_cast<int>(std::floor(fx - hox)), 0, w - 1), sy = std::clamp(static_cast<int>(std::floor(fy - hoy)), 0, h - 1);
-                std::copy_n(&src[(static_cast<size_t>(sy) * w + sx) * 4], 4, o);
+            }
+            if (tile) {
+                if (tile == &src[(yy * static_cast<size_t>(w) + static_cast<size_t>(x)) * 4]) continue;
+                // L'arrière-plan paraît là où le carreau apporte de la transparence
+                for (int c = 0; c < 3; ++c) o[c] = tile[3] >= 1 ? tile[c] : bg[c] + (tile[c] - bg[c]) * tile[3];
                 continue;
             }
             switch (fill) {
-            case TileFill::Background: std::copy(bg, bg + 3, o), o[3] = 1; break;
-            case TileFill::Foreground: std::copy(fg, fg + 3, o), o[3] = 1; break;
+            case TileFill::Background: std::copy(bg, bg + 3, o); break;
+            case TileFill::Foreground: std::copy(fg, fg + 3, o); break;
             case TileFill::Inverse:
                 for (int c = 0; c < 3; ++c) o[c] = 1 - o[c];
                 break;

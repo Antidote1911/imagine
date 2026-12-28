@@ -2358,7 +2358,15 @@ void Session::removeHiddenLayers()
     }
     // Du haut vers le bas ; un groupe masqué part avec son contenu, ce qui ne change pas les index du dessous
     for (int i = doc_.layerCount() - 1; i >= 0; --i) {
-        if (i >= doc_.layerCount() || doc_.layer(i).visible) continue;
+        if (i >= doc_.layerCount()) continue;
+        if (const img::Layer& l = doc_.layer(i); l.visible) {
+            // Écrêté sur un calque masqué, il ne paraît pas non plus et part avec lui, sauf tout verrouillé (PhotoCraft #30499)
+            if (!l.clipped || (l.allLocks() & img::LockAll)) continue;
+            int base = -1;
+            for (int k = i - 1; k >= 0 && base < 0; --k)
+                if (doc_.parentOf(k) == doc_.parentOf(i) && !doc_.layer(k).clipped) base = k;
+            if (base < 0 || doc_.layer(base).visible) continue;
+        }
         removed = doc_.removeLayer(i) || removed;
     }
     if (!removed) return;

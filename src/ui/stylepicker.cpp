@@ -181,10 +181,9 @@ QString StyleLibrary::importFile(const QString& path, QStringList* notes)
     // Les motifs du fichier entrent dans la bibliothèque des motifs (ceux qui n'y sont pas déjà)
     for (img::psd::NamedPattern& p : r.patterns)
         if (!PatternLibrary::instance().find(p.pattern.name)) PatternLibrary::instance().add(std::move(p.pattern));
-    // Un groupe de l'utilisateur du même nom est remplacé ; le nouveau va à la fin
-    const std::string name = r.group.name;
-    groups_.erase(std::remove_if(groups_.begin() + static_cast<std::ptrdiff_t>(builtin_), groups_.end(), [&](const img::StyleGroup& g) { return g.name == name; }),
-                  groups_.end());
+    // Un groupe du même nom reste tel quel ; celui du fichier va à la fin, numéroté « nom 2 » (PhotoCraft #30935)
+    std::string name = r.group.name;
+    for (int k = 2; std::ranges::any_of(groups_, [&](const img::StyleGroup& g) { return g.name == name; }); ++k) name = r.group.name + " " + std::to_string(k);
     img::StyleGroup group{name, {}};
     std::set<std::string> taken;
     for (const auto& g : groups_)

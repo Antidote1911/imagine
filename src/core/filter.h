@@ -388,10 +388,10 @@ void mezzotint(FloatImage& px, int w, int h, int x0, int y0, MezzotintType type,
 void colorHalftone(FloatImage& px, PixelFormat format, int w, int h, float maxRadius, const std::array<float, 4>& angles, int x0 = 0, int y0 = 0);
 void colorHalftone(FloatImage& px, int w, int h, float maxRadius, const float angles[3], int x0 = 0, int y0 = 0);
 
-// Cisaillement : chaque ligne glisse de la courbe (Catmull-Rom) passant par points (t de haut en bas, 0 à 1 ;
-// décalage en demi-largeurs, -1 à 1) ; zones non définies : boucler, sinon répéter les pixels du bord
-// natural : la courbe des actions de Photoshop, une spline cubique naturelle, en demi-hauteurs (mesurée dans Photoshop 28.1)
-void shear(FloatImage& px, int w, int h, Rect frame, std::vector<std::array<float, 2>> points, bool wrap, bool natural = false);
+// Cisaillement : chaque ligne glisse de la courbe, une spline cubique naturelle passant par points (t de la première ligne à la
+// dernière, 0 à 1 ; décalage en demi-hauteurs, -1 à 1), mesurée dans Photoshop (PhotoCraft #31925, #31926) ; zones non
+// définies : boucler, sinon répéter les pixels du bord
+void shear(FloatImage& px, int w, int h, Rect frame, std::vector<std::array<float, 2>> points, bool wrap);
 // Filtre › Torsion › Dispersion (PhotoCraft, distort2.rs) : la première couche de la carte (rouge) décale
 // horizontalement, la deuxième (vert) verticalement ; le gris moyen ne décale pas ; 100 % et un contraste
 // plein décalent de 128 px. La carte (mw × mh, RGBA non prémultiplié) est étirée sur le cadre ou juxtaposée.
@@ -468,7 +468,7 @@ void displaceBySelf(FloatImage& px, int w, int h, SampleType sample, float scale
 inline uint8_t mapLevel8(float v, float a) { return static_cast<uint8_t>(std::lround(128 + (std::isfinite(v) ? std::clamp(v, 0.f, 1.f) * 255 - 128 : 0.f) * std::clamp(a, 0.f, 1.f))); }
 inline uint16_t mapLevel16(float v, float a) { return static_cast<uint16_t>(std::lround(32768 + (std::isfinite(v) ? std::clamp(v, 0.f, 1.f) * 65535 - 32768 : 0.f) * std::clamp(a, 0.f, 1.f))); }
 inline float mapValue(float v, float a) { return 0.5f + (std::isfinite(v) ? std::clamp(v, 0.f, 1.f) - 0.5f : 0.f) * std::clamp(a, 0.f, 1.f); }
-float shearCurveAt(std::vector<std::array<float, 2>> points, float t, bool natural = false); // la courbe du Cisaillement (pour l'afficher)
+float shearCurveAt(std::vector<std::array<float, 2>> points, float t); // la courbe du Cisaillement (pour l'afficher)
 enum class ZigZagStyle { AroundCenter, OutFromCenter, PondRipples };
 void zigzag(FloatImage& px, int w, int h, Rect frame, float amount, float ridges, ZigZagStyle style); // Zigzag
 // Flou optimisé : moyenne des voisins (disque de rayon radius) proches de la couleur du pixel (seuil en niveaux) ;
@@ -482,7 +482,8 @@ void fibers(FloatImage& px, int w, int h, float variance, float strength, uint32
 // Netteté optimisée : réduction du bruit et estompage séparé dans les tons foncés et clairs.
 void smartSharpen(FloatImage& px, int w, int h, float amount, float radius, float reduceNoise, const SharpenTones& tones = {},
                   SharpenBlur remove = SharpenBlur::Gaussian, int angle = 0);
-// Carrelage : count carreaux sur le plus petit côté, décalés au hasard jusqu'à maxOffset % ; les vides prennent
+// Carrelage : count cases sur le plus petit côté, en pixels entiers, dont l'image sans ses deux dernières lignes et colonnes
+// glisse au hasard vers la droite et le bas jusqu'à maxOffset % (PhotoCraft #32164 à #32168) ; les vides prennent
 // l'arrière-plan, le premier plan, l'image inversée ou l'image d'origine
 enum class TileFill { Background, Foreground, Inverse, Unaltered };
 void tiles(FloatImage& px, int w, int h, int count, float maxOffset, TileFill fill, const float fg[3], const float bg[3], uint32_t seed);

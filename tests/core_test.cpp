@@ -16705,6 +16705,14 @@ static void testFilters()
     FloatImage tw0 = tw;
     img::twirl(tw, 11, 11, {0, 0, 11, 11}, 90);
     CHECK(tw[0] == tw0[0] && tw[(5 * 11 + 5) * 4] > 0.5f && tw[(5 * 11 + 3) * 4] < 1);
+    // Le quart de tour va dans le sens horaire : le blanc du haut passe à droite du centre ; l'angle suit le carré (#32296)
+    FloatImage half = flat(101, 101, 0, 0, 0);
+    for (int i = 0; i < 50 * 101; ++i) half[i * 4] = 1;
+    img::twirl(half, 101, 101, {0, 0, 101, 101}, 90);
+    CHECK(half[(50 * 101 + 55) * 4] > 0.9f && half[(50 * 101 + 45) * 4] < 0.1f);
+    FloatImage still = half;
+    img::twirl(still, 101, 101, {0, 0, 101, 101}, 0);
+    CHECK(still == half);
     FloatImage sph = flat(11, 11, 0.4f, 0.4f, 0.4f);
     img::spherize(sph, 11, 11, {0, 0, 11, 11}, 100, img::SpherizeMode::Normal);
     img::pinch(sph, 11, 11, {0, 0, 11, 11}, 50);
@@ -16972,17 +16980,17 @@ static void testFilters()
         someBlack = someBlack || po[i] < 0.1f; // points
     }
     CHECK(someWhite && someBlack);
-    // Cisaillement : un décalage constant d'une demi-largeur déplace chaque ligne de w / 4 ; Zigzag garde un aplat
-    FloatImage sh = flat(8, 2, 0, 0, 0);
+    // Cisaillement : un décalage constant de 0,5 déplace chaque ligne d'un quart de la hauteur ; Zigzag garde un aplat
+    FloatImage sh = flat(8, 4, 0, 0, 0);
     sh[0] = 1;
-    img::shear(sh, 8, 2, {0, 0, 8, 2}, {{0, 0.5f}, {1, 0.5f}}, true);
-    CHECK(sh[2 * 4] > 0.9f && sh[0] < 0.1f);
-    // La courbe des actions de Photoshop : la même droite par deux points, et des demi-hauteurs au lieu de demi-largeurs
-    sh = flat(8, 4, 0, 0, 0);
-    sh[0] = 1;
-    img::shear(sh, 8, 4, {0, 0, 8, 4}, {{0, 0.5f}, {1, 0.5f}}, true, true);
+    img::shear(sh, 8, 4, {0, 0, 8, 4}, {{0, 0.5f}, {1, 0.5f}}, true);
     CHECK(sh[1 * 4] > 0.9f && sh[0] < 0.1f);
-    CHECK(std::abs(img::shearCurveAt({{0, 0}, {0.5f, 1}, {1, 0}}, 0.25f, true) - 0.6875f) < 1e-4f);
+    // La droite va de la première ligne à la dernière : aux deux bouts, tout le décalage
+    sh = flat(8, 5, 0, 0, 0);
+    for (int y = 0; y < 5; ++y) sh[(y * 8 + 4) * 4] = 1;
+    img::shear(sh, 8, 5, {0, 0, 8, 5}, {{0, -0.8f}, {1, 0.8f}}, false);
+    CHECK(sh[(0 * 8 + 2) * 4] > 0.99f && sh[(2 * 8 + 4) * 4] > 0.99f && sh[(4 * 8 + 6) * 4] > 0.99f);
+    CHECK(std::abs(img::shearCurveAt({{0, 0}, {0.5f, 1}, {1, 0}}, 0.25f) - 0.6875f) < 1e-4f);
     FloatImage zz = flat(9, 9, 0.6f, 0.6f, 0.6f);
     img::zigzag(zz, 9, 9, {0, 0, 9, 9}, 50, 5, img::ZigZagStyle::PondRipples);
     CHECK(std::abs(zz[(4 * 9 + 2) * 4] - 0.6f) < 1e-4f);
@@ -17080,15 +17088,22 @@ static void testFilters()
         for (const auto& pixels : {h, v, d, lens})
             for (size_t i = 0; i < pixels.size(); i += 4) CHECK(pixels[i + 3] == 1);
     }
-    // Carrelage sans décalage : l'image ne change pas ; avec décalage, des vides prennent l'arrière-plan
-    FloatImage ti = flat(20, 20, 0.2f, 0.2f, 0.2f), ti0 = ti;
+    // Carrelage : une case de 5 px ou moins ne garde que le premier carreau ; une case de 10 px perd ses deux derniers pixels, et
+    // un décalage va vers la droite et le bas sans toucher à l'opacité (PhotoCraft #32164 à #32168)
     const float red[3] = {1, 0, 0};
-    img::tiles(ti, 20, 20, 4, 0, img::TileFill::Background, black, red, 1);
-    CHECK(ti == ti0);
-    img::tiles(ti, 20, 20, 4, 30, img::TileFill::Background, black, red, 1);
-    bool gap = false;
-    for (size_t i = 0; i < ti.size(); i += 4) gap = gap || ti[i] == 1;
-    CHECK(gap);
+    FloatImage ti = flat(20, 20, 0.2f, 0.2f, 0.2f);
+    ti[3] = 0;
+    img::tiles(ti, 20, 20, 2, 0, img::TileFill::Background, black, red, 1);
+    const auto tileAt = [&ti](int x, int y) { return ti[static_cast<size_t>(y * 20 + x) * 4]; };
+    CHECK(tileAt(0, 0) == 0.2f && ti[3] == 0 && tileAt(7, 7) == 0.2f && tileAt(8, 0) == 1 && tileAt(0, 9) == 1 && tileAt(10, 10) == 0.2f && tileAt(18, 18) == 1);
+    ti = flat(20, 20, 0.2f, 0.2f, 0.2f);
+    img::tiles(ti, 20, 20, 5, 0, img::TileFill::Background, black, red, 1);
+    CHECK(tileAt(1, 1) == 0.2f && tileAt(2, 0) == 1 && tileAt(5, 5) == 1);
+    ti = flat(20, 20, 0.2f, 0.2f, 0.2f);
+    img::tiles(ti, 20, 20, 2, 50, img::TileFill::Background, black, red, 1);
+    int gaps = 0;
+    for (size_t i = 0; i < ti.size(); i += 4) gaps += ti[i] == 1;
+    CHECK(gaps > 0 && gaps < 400);
     // Moyenne
     FloatImage two = flat(2, 1, 0, 0, 0);
     two[0] = 1;

@@ -642,6 +642,7 @@ void CanvasWidget::setViewColor(const img::ViewColor& v)
     viewColor_ = v;
     update();
     emit viewChanged();
+    emit viewColorChanged();
 }
 
 // Le mode, le profil, l'épreuve ou Couleurs… ont-ils changé depuis la dernière image ? Rien à faire d'ordinaire
