@@ -317,8 +317,12 @@ void addProfiles(QComboBox* box, const std::vector<std::string>& ids, const std:
         box->addItem(profileLabel(q), q);
     }
     if (!fits) return;
-    for (const InstalledProfile& p : installedProfiles())
-        if (fits(p)) box->addItem(p.description, p.path);
+    bool apart = !ids.empty(); // un trait sépare les profils fournis de ceux de l'ordinateur (PhotoCraft #9851)
+    for (const InstalledProfile& p : installedProfiles()) {
+        if (!fits(p)) continue;
+        if (std::exchange(apart, false)) box->insertSeparator(box->count());
+        box->addItem(p.description, p.path);
+    }
 }
 
 std::vector<std::string> builtinsOf(IccSpace space)

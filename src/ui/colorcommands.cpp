@@ -67,8 +67,13 @@ void MainWindow::changeMode(ColorMode mode, bool ask, bool flatten, bool askChan
     if (!s->admitMode(mode)) return;
     const ColorMode from = s->doc().color.format.mode;
     const bool loses = from == ColorMode::Rgb || from == ColorMode::Cmyk || from == ColorMode::Lab || from == ColorMode::Indexed;
+    // « Ne plus afficher » n'est retenu qu'une fois la conversion faite (PhotoCraft #23482)
+    QString skipLater;
+    const auto keepSkip = [](const QString& key) {
+        if (!key.isEmpty()) QSettings().setValue(key, true);
+    };
     if (const auto only = mode == ColorMode::Grayscale ? s->onlyChannelTarget() : std::nullopt) {
-        const auto agreed = [this](const QString& question, const QString& yes, const char* skipKey) {
+        const auto agreed = [this, &skipLater](const QString& question, const QString& yes, const char* skipKey) {
             if (skipKey && QSettings().value(QLatin1String(skipKey)).toBool()) return true;
             QMessageBox box(QMessageBox::Warning, tr("Imagine"), question, QMessageBox::Cancel, this);
             const QPushButton* ok = box.addButton(yes, QMessageBox::AcceptRole);
@@ -78,7 +83,7 @@ void MainWindow::changeMode(ColorMode mode, bool ask, bool flatten, bool askChan
             if (skip) box.setCheckBox(skip);
             box.exec();
             if (box.clickedButton() != ok) return false;
-            if (skip && skip->isChecked()) QSettings().setValue(QLatin1String(skipKey), true);
+            if (skip && skip->isChecked()) skipLater = QLatin1String(skipKey);
             return true;
         };
         if (askChannel) {
@@ -88,7 +93,10 @@ void MainWindow::changeMode(ColorMode mode, bool ask, bool flatten, bool askChan
         const WaitCursor wait;
         colorui::awaitWorking(ColorMode::Grayscale);
         img::Document doc = s->doc();
-        if (img::extractChannel(doc, only->first, only->second, tr("Arrière-plan").toStdString())) s->extractChannel(std::move(doc), tr("Extraire la couche"));
+        if (img::extractChannel(doc, only->first, only->second, tr("Arrière-plan").toStdString())) {
+            s->extractChannel(std::move(doc), tr("Extraire la couche"));
+            keepSkip(skipLater);
+        }
         return;
     }
     const bool lossy = mode == ColorMode::Grayscale ? img::losesAdjustments(s->doc(), img::LossyMode::Grayscale)
@@ -122,7 +130,7 @@ void MainWindow::changeMode(ColorMode mode, bool ask, bool flatten, bool askChan
             box.setCheckBox(skip);
             box.exec();
             if (box.clickedButton() != yes) return;
-            if (skip->isChecked()) QSettings().setValue(QStringLiteral("color/skipDiscard"), true);
+            if (skip->isChecked()) skipLater = QStringLiteral("color/skipDiscard");
         }
     }
     if (flatten) actionsPanel_->recordSettings({img::atn::kModeFlatten});
@@ -131,7 +139,10 @@ void MainWindow::changeMode(ColorMode mode, bool ask, bool flatten, bool askChan
     colorui::awaitWorking(mode);
     const QString label = modeStepLabel(mode);
     s->changeWhole(label, [mode, flatten, name = tr("Arrière-plan").toStdString()](img::Document& doc) { return img::convertMode(doc, mode, flatten, name); },
-                   [s, label](img::Document doc) { s->replaceColors(std::move(doc), label); });
+                   [s, label, keepSkip, skipLater](img::Document doc) {
+                       s->replaceColors(std::move(doc), label);
+                       keepSkip(skipLater);
+                   });
 }
 
 void MainWindow::changeDepth(SampleType depth)
