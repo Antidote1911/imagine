@@ -4867,7 +4867,7 @@ private slots:
         import->trigger();
         QVERIFY(seen);
         QTRY_VERIFY(!alert.isEmpty());
-        QVERIFY2(alert.contains(QStringLiteral("plus de noms")), qPrintable(alert));
+        QVERIFY2(alert.contains(QStringLiteral("trop de noms")), qPrintable(alert));
         QCOMPARE(s->doc().variables.dataSets.size(), size_t(2));
         {
             QFile f(csv);

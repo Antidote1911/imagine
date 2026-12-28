@@ -1461,18 +1461,19 @@ private slots:
             t.brushPresets = known;
         }
         QCOMPARE(t.heal.brush.hardness, 1.0f);
-        QCOMPARE(t.heal.brush.opacity, 0.4f);
-        QVERIFY(tip && t.heal.brush.tip == tip);
+        // Un outil prédéfini fourni remet d'abord l'outil à ses réglages de départ (PhotoCraft #31884)
+        QCOMPARE(t.heal.brush.opacity, 1.0f);
+        QVERIFY(tip && t.heal.brush.tip != tip);
         w.chooseToolPreset(1);
         QCOMPARE(t.tool, Tool::RectMarquee);
-        const auto& style = t.selectionSettings().style;
-        QCOMPARE(style.kind, int(RectStyle::FixedRatio));
-        QCOMPARE(style.ratioW, 1.0);
-        QCOMPARE(style.ratioH, 1.0);
+        const auto style = [&]() -> const auto& { return t.selectionSettings().style; };
+        QCOMPARE(style().kind, int(RectStyle::FixedRatio));
+        QCOMPARE(style().ratioW, 1.0);
+        QCOMPARE(style().ratioH, 1.0);
         w.chooseToolPreset(2);
-        QCOMPARE(style.kind, int(RectStyle::FixedSize));
-        QCOMPARE(style.sizeW, 1920);
-        QCOMPARE(style.sizeH, 1080);
+        QCOMPARE(style().kind, int(RectStyle::FixedSize));
+        QCOMPARE(style().sizeW, 1920);
+        QCOMPARE(style().sizeH, 1080);
         w.chooseToolPreset(3);
         QCOMPARE(t.tool, Tool::MagneticLasso);
         QCOMPARE(t.selectionSettings().feather, 2.0);
@@ -1487,7 +1488,7 @@ private slots:
         QVERIFY(!t.bucket.antialias && t.bucket.contiguous && t.bucket.tolerance == 0);
         t.bucket.tolerance = 19;
         w.chooseToolPreset(6);
-        QVERIFY(!t.bucket.contiguous && t.bucket.tolerance == 19);
+        QVERIFY(!t.bucket.contiguous && t.bucket.tolerance == 32);
         w.chooseToolPreset(7);
         QVERIFY(t.tool == Tool::Pen && t.penShape);
         w.chooseToolPreset(8);
@@ -1508,7 +1509,7 @@ private slots:
         w.chooseToolPreset(15);
         QVERIFY(t.tool == Tool::Line && t.shape.weight == 3 && t.shape.arrowEnd);
         w.chooseToolPreset(16);
-        QVERIFY(t.shape.weight == 8 && t.shape.arrowEnd); // le trait ne change que l'épaisseur
+        QVERIFY(t.shape.weight == 8 && !t.shape.arrowEnd); // la flèche ne reste pas
         t.shape.mode = ToolState::ShapeMode::Shape;
         w.chooseToolPreset(17);
         QVERIFY(t.tool == Tool::CustomShape && t.shape.mode == ToolState::ShapeMode::Path);
