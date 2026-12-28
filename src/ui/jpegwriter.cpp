@@ -1,5 +1,7 @@
 #include "jpegwriter.h"
 
+#include "core/exif.h"
+
 #include <algorithm>
 #include <array>
 #include <csetjmp>
@@ -69,7 +71,7 @@ struct Encoder {
     uint64_t written = 0;
     img::FlatImage band;
     std::vector<JSAMPLE> row;
-    QByteArray comment;
+    QByteArray comment, exif;
 
     ~Encoder() { jpeg_destroy_compress(&jpeg); }
 
@@ -86,17 +88,18 @@ struct Encoder {
     bool run(const img::FlatBands& image, const img::FileSink& to, const WriteOptions& options)
     {
         const img::FlatImage& f = image.head;
-        const int step = img::bandRows(f);
+        const int step = img::bandRows(f), n = f.format.colors();
         sink = &to;
         output.resize(size_t{1} << 18);
         row.resize(size_t(f.width) * f.format.colors());
         if (!options.comment.isEmpty()) comment = "Copyright: " + options.comment.toUtf8();
+        if (const std::vector<uint8_t> density = img::densityExif(f.dpi); n == 4 && !density.empty())
+            exif = QByteArray("Exif\0\0", 6) + QByteArray(reinterpret_cast<const char*>(density.data()), qsizetype(density.size()));
         jpeg.err = jpeg_std_error(&errors);
         jpeg.client_data = this;
         errors.error_exit = [](j_common_ptr c) { std::longjmp(static_cast<Encoder*>(c->client_data)->jump, 1); };
         errors.output_message = [](j_common_ptr) {};
         if (setjmp(jump)) return false;
-        const int n = f.format.colors();
         jpeg_create_compress(&jpeg);
         destination.init_destination = [](j_compress_ptr c) { of(c).send(0); };
         destination.empty_output_buffer = [](j_compress_ptr c) -> boolean {
@@ -127,6 +130,8 @@ struct Encoder {
         if (options.jpegFormat == JpegFormat::Progressive) progression.setup(jpeg, std::clamp(options.jpegScans, 3, 5));
         else jpeg.restart_in_rows = 1;
         jpeg_start_compress(&jpeg, TRUE);
+        // Sans bloc JFIF en CMJN, la résolution va dans un bloc EXIF (PhotoCraft #8008)
+        if (n == 4 && !exif.isEmpty()) jpeg_write_marker(&jpeg, JPEG_APP0 + 1, reinterpret_cast<const JOCTET*>(exif.constData()), unsigned(exif.size()));
         if (!comment.isEmpty())
             jpeg_write_marker(&jpeg, JPEG_COM, reinterpret_cast<const JOCTET*>(comment.constData()), unsigned(std::min<qsizetype>(65533, comment.size())));
         while (jpeg.next_scanline < jpeg.image_height) {

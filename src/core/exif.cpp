@@ -1,5 +1,6 @@
 #include "exif.h"
 
+#include <cmath>
 #include <cstring>
 #include <limits>
 
@@ -103,6 +104,53 @@ CameraInfo readTiff(const uint8_t* p, size_t n)
 }
 
 } // namespace
+
+Density checkedDensity(double x, double y)
+{
+    const auto good = [](double v) { return v > 0 && v <= 1e6; };
+    return good(x) && good(y) ? Density{x, y} : Density{};
+}
+
+Density exifDensity(std::span<const uint8_t> b)
+{
+    if (b.size() >= 6 && std::memcmp(b.data(), "Exif\0\0", 6) == 0) b = b.subspan(6);
+    if (b.size() < 8) return {};
+    const Tiff t{b.data(), b.size(), b[0] == 'I'};
+    if (b[0] != b[1] || (b[0] != 'I' && b[0] != 'M') || t.u16(2) != 42) return {};
+    const size_t ifd = t.u32(4);
+    double x = 0, y = 0;
+    int unit = 2;
+    for (uint16_t k = 0, count = t.u16(ifd); k < count; ++k) {
+        const size_t e = ifd + 2 + static_cast<size_t>(k) * 12;
+        if (!t.has(e, 12)) break;
+        const uint16_t tag = t.u16(e), type = t.u16(e + 2);
+        if ((tag == 282 || tag == 283) && type == 5) {
+            const size_t at = t.valueAt(e, 8);
+            const uint32_t num = t.u32(at), den = t.u32(at + 4);
+            if (den) (tag == 282 ? x : y) = static_cast<double>(num) / den;
+        } else if (tag == 296 && type == 3) unit = t.u16(e + 8);
+    }
+    const double scale = unit == 3 ? 2.54 : unit == 2 ? 1 : 0;
+    return checkedDensity(x * scale, y * scale);
+}
+
+std::vector<uint8_t> densityExif(double ppi)
+{
+    if (!checkedDensity(ppi, ppi)) return {};
+    std::vector<uint8_t> out{'I', 'I', 42, 0, 8, 0, 0, 0, 3, 0};
+    const auto put = [&out](uint32_t v, int bytes) {
+        for (int i = 0; i < bytes; ++i) out.push_back(static_cast<uint8_t>(v >> 8 * i));
+    };
+    const auto entry = [&](uint32_t tag, uint32_t type, uint32_t value) { put(tag, 2), put(type, 2), put(1, 4), put(value, 4); };
+    constexpr uint32_t kValues = 8 + 2 + 3 * 12 + 4; // après le répertoire et le lien vers le suivant
+    entry(282, 5, kValues);
+    entry(283, 5, kValues + 8);
+    entry(296, 3, 2);
+    put(0, 4);
+    const uint32_t den = ppi == std::floor(ppi) ? 1 : ppi < 4e5 ? 10000 : 1000;
+    for (int i = 0; i < 2; ++i) put(static_cast<uint32_t>(std::llround(ppi * den)), 4), put(den, 4);
+    return out;
+}
 
 CameraInfo readCameraInfo(const uint8_t* p, size_t n)
 {

@@ -351,6 +351,12 @@ std::optional<std::string> xmpValue(const std::string& xmp, std::string_view pro
     return v.empty() ? std::nullopt : std::optional(v);
 }
 
+Density xmpDensity(const std::string& xmp)
+{
+    const double unit = number(xmp, "tiff:ResolutionUnit").value_or(2), scale = unit == 3 ? 2.54 : unit == 2 ? 1 : 0;
+    return checkedDensity(number(xmp, "tiff:XResolution").value_or(0) * scale, number(xmp, "tiff:YResolution").value_or(0) * scale);
+}
+
 Document::FileInfo readFileInfo(const std::string& xmp)
 {
     Document::FileInfo f;

@@ -96,7 +96,8 @@ public:
         if (!n || !bytes) return false;
         const QByteArray profile = image.colorSpace().iccProfile();
         const QByteArray xmp = image.text(kWebpXmp).toUtf8();
-        if (profile.isEmpty() && xmp.isEmpty()) return writeBytes({bytes, n});
+        const std::vector<uint8_t> exif = img::densityExif(image.text(QString::fromLatin1(imageio::kDensityKey)).toDouble());
+        if (profile.isEmpty() && xmp.isEmpty() && exif.empty()) return writeBytes({bytes, n});
         const WebPData encoded{bytes, n}, icc{reinterpret_cast<const uint8_t*>(profile.constData()), static_cast<size_t>(profile.size())};
         std::unique_ptr<WebPMux, decltype(&WebPMuxDelete)> mux(WebPMuxCreate(&encoded, 0), WebPMuxDelete);
         if (!mux || (!profile.isEmpty() && WebPMuxSetChunk(mux.get(), "ICCP", &icc, 0) != WEBP_MUX_OK)) return false;
@@ -104,6 +105,7 @@ public:
             const WebPData packet{reinterpret_cast<const uint8_t*>(xmp.constData()), static_cast<size_t>(xmp.size())};
             if (WebPMuxSetChunk(mux.get(), "XMP ", &packet, 0) != WEBP_MUX_OK) return false;
         }
+        if (const WebPData block{exif.data(), exif.size()}; !exif.empty() && WebPMuxSetChunk(mux.get(), "EXIF", &block, 0) != WEBP_MUX_OK) return false;
         WebPData joined{};
         if (WebPMuxAssemble(mux.get(), &joined) != WEBP_MUX_OK) return false;
         const bool ok = writeBytes(joined);

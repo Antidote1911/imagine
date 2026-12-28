@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <algorithm>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -27,6 +28,18 @@ struct CameraInfo {
     // La focale équivalente 24 × 36 si elle est connue, sinon la focale réelle, sinon 0 (règle de PhotoCraft)
     double bestFocal() const { return focal35 > 0 ? focal35 : focal; }
 };
+
+// La densité dite par des métadonnées, en pixels par pouce ; 0 : non dite. Elle ne vaut qu'avec ses deux sens, chacun entre 0
+// et un million (PhotoCraft)
+struct Density {
+    double x = 0, y = 0;
+    explicit operator bool() const { return x > 0; }
+};
+Density checkedDensity(double x, double y);
+// Un bloc TIFF, avec ou sans l'en-tête « Exif\0\0 » : XResolution, YResolution et ResolutionUnit de son premier répertoire
+Density exifDensity(std::span<const uint8_t> exif);
+// Le plus petit bloc EXIF qui dit cette densité, pour un format qui n'a pas d'autre champ
+std::vector<uint8_t> densityExif(double ppi);
 
 CameraInfo readCameraInfo(const uint8_t* data, size_t size);
 inline CameraInfo readCameraInfo(const std::vector<uint8_t>& file) { return readCameraInfo(file.data(), file.size()); }

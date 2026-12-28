@@ -1656,7 +1656,9 @@ void writeDocumentExtras(Export& out, const MergedInfo& merged)
 
 } // namespace img::psd
 
-std::vector<img::Guide> img::resourceGuides(std::span<const uint8_t> resources)
+namespace {
+// Le contenu d'un bloc de ressources, le premier de ce numéro
+std::optional<std::span<const uint8_t>> resourceOf(std::span<const uint8_t> resources, uint32_t wanted)
 {
     size_t at = 0;
     const auto number = [&](int n) {
@@ -1671,8 +1673,26 @@ std::vector<img::Guide> img::resourceGuides(std::span<const uint8_t> resources)
         if (at + 4 > resources.size()) break;
         const uint32_t size = number(4);
         if (size > resources.size() - at) break;
-        if (id == 1032) return psd::parseGuides(resources.subspan(at, size));
+        if (id == wanted) return resources.subspan(at, size);
         at += size + size % 2;
     }
-    return {};
+    return std::nullopt;
+}
+} // namespace
+
+std::vector<img::Guide> img::resourceGuides(std::span<const uint8_t> resources)
+{
+    const auto guides = resourceOf(resources, 1032);
+    return guides ? psd::parseGuides(*guides) : std::vector<Guide>{};
+}
+
+img::Density img::resourceDensity(std::span<const uint8_t> resources)
+{
+    const auto info = resourceOf(resources, 1005);
+    if (!info || info->size() < 16) return {};
+    const auto fixed = [&](size_t at) { // 16.16, en points par pouce quelle que soit l'unité affichée
+        const auto& b = *info;
+        return (static_cast<uint32_t>(b[at]) << 24 | static_cast<uint32_t>(b[at + 1]) << 16 | static_cast<uint32_t>(b[at + 2]) << 8 | b[at + 3]) / 65536.0;
+    };
+    return checkedDensity(fixed(0), fixed(8));
 }

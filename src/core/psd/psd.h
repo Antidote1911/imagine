@@ -4,6 +4,7 @@
 #pragma once
 
 #include "../document.h"
+#include "../exif.h"
 #include "psdsource.h"
 
 #include <cstdint>
@@ -62,6 +63,8 @@ bool writePsd(const Document& doc, const PsdSink& sink, std::string& error, std:
               const PsdWriteOptions& options = {});
 // Les repères des ressources Photoshop d'un JPEG (segments APP13) ou d'un TIFF (PhotoCraft #7300)
 std::vector<Guide> resourceGuides(std::span<const uint8_t> resources);
+// La densité de leur bloc ResolutionInfo (1005)
+Density resourceDensity(std::span<const uint8_t> resources);
 // Le document porte-t-il des objets dynamiques emboîtés au-delà de ce qu'un PSD convertit (8 niveaux) ? Le contenu
 // des plus profonds y est écrit comme des pixels (PhotoCraft NESTED_CONTENTS, #22746). Un fichier lié garde le sien.
 bool psdFlattensNested(const Document& doc);

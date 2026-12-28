@@ -11,6 +11,7 @@
 
 #include "core/xmp.h"
 #include "core/gif.h"
+#include "core/gps.h"
 #include "core/heiffile.h"
 #include "core/jp2file.h"
 #include "core/jxlfile.h"
@@ -58,6 +59,12 @@ struct PngHead {
     QByteArray icc; // bloc iCCP : QImage refuse le profil gris d'un PNG gris avec transparence, qu'il lit en RVB
     double dpi = 0, dpiY = 0;
 };
+// Des points par mètre en ppp : 300 ppp s'écrivent 11811 et se relisent 300, pas 299,9994 (PhotoCraft #4857)
+double perInch(double perMeter)
+{
+    const double ppi = perMeter * 0.0254, whole = std::round(ppi);
+    return whole > 0 && std::round(whole / 0.0254) == perMeter ? whole : ppi;
+}
 PngHead pngHead(const QByteArray& b)
 {
     PngHead h;
@@ -72,18 +79,29 @@ PngHead pngHead(const QByteArray& b)
         if (kind == "iCCP")
             if (const qsizetype name = b.indexOf('\0', at + 8); name > 0 && name + 2 < at + 8 + n) // qUncompress attend la taille devant, il s'en passe si elle est fausse
                 h.icc = qUncompress(QByteArray("\0\0\x10\0", 4) + b.mid(name + 2, at + 8 + n - name - 2));
-        if (kind == "pHYs" && n == 9 && b[at + 16] == 1) h.dpi = u32(at + 8) * 0.0254, h.dpiY = u32(at + 12) * 0.0254;
+        if (kind == "pHYs" && n == 9 && b[at + 16] == 1) h.dpi = perInch(u32(at + 8)), h.dpiY = perInch(u32(at + 12));
         at += n + 12;
     }
     return h;
 }
 
-// Densité d'un JPEG (bloc JFIF) ; 0 : non dite
-double jpegDpi(const QByteArray& b, bool vertical = false)
+// Densité que disent les métadonnées d'un JPEG, d'un PNG ou d'un WebP : le paquet XMP, puis le bloc EXIF
+img::Density metadataDensity(const QByteArray& b)
 {
-    if (b.size() < 20 || !b.startsWith("\xff\xd8") || std::memcmp(b.constData() + 6, "JFIF", 5) != 0) return 0;
-    const int unit = static_cast<uchar>(b[13]), x = static_cast<uchar>(b[vertical ? 16 : 14]) << 8 | static_cast<uchar>(b[vertical ? 17 : 15]);
-    return unit == 1 ? x : unit == 2 ? x * 2.54 : 0;
+    const img::MetadataBlocks blocks = img::metadataBlocks({reinterpret_cast<const uint8_t*>(b.constData()), static_cast<size_t>(b.size())});
+    const img::Density found = img::xmpDensity(blocks.xmp);
+    return found ? found : img::exifDensity(blocks.exif);
+}
+
+// Un PNG sans bloc pHYs a la densité de ses métadonnées
+PngHead openedPng(const QByteArray& b)
+{
+    PngHead h = pngHead(b);
+    if (h.type >= 0 && h.dpi <= 0) {
+        const img::Density found = metadataDensity(b);
+        h.dpi = found.x, h.dpiY = found.y;
+    }
+    return h;
 }
 
 // Profil d'un JPEG, en segments APP2 numérotés : Qt ne l'écrit ni ne le rend pour une image en gris
@@ -113,17 +131,35 @@ QByteArray jpegIcc(const QByteArray& b)
     for (const auto& [i, part] : parts) out += part;
     return out;
 }
-// Ce que Photoshop range dans les segments APP13 : les repères, et l'avertissement des deux résolutions
-void readJpegExtras(const QByteArray& b, img::Document& doc, QStringList* warnings)
+// Ce que Photoshop range dans les segments APP13
+std::vector<uint8_t> jpegResources(const QByteArray& b)
 {
     constexpr char kTag[] = "Photoshop 3.0"; // avec son zéro final
     QByteArray resources;
     eachJpegSegment(b, [&](int marker, qsizetype at, qsizetype n) {
         if (marker == 0xed && n > 14 && !std::memcmp(b.constData() + at, kTag, 14)) resources += b.mid(at + 14, n - 14);
     });
-    doc.guides = img::resourceGuides(bytesOf(resources));
+    return bytesOf(resources);
+}
+// Densité d'un JPEG : celle de Photoshop, puis les paquets XMP et EXIF, puis le bloc JFIF (PhotoCraft codecs/resolution.rs)
+img::Density jpegDensity(const QByteArray& b, const std::vector<uint8_t>& resources)
+{
+    if (const auto found = img::resourceDensity(resources)) return found;
+    if (const auto found = metadataDensity(b)) return found;
+    if (b.size() < 20 || !b.startsWith("\xff\xd8") || std::memcmp(b.constData() + 6, "JFIF", 5) != 0) return {};
+    const auto u16 = [&](qsizetype i) { return static_cast<uchar>(b[i]) << 8 | static_cast<uchar>(b[i + 1]); };
+    const double unit = b[13] == 1 ? 1 : b[13] == 2 ? 2.54 : 0;
+    return {u16(14) * unit, u16(16) * unit};
+}
+// Les repères, la résolution et l'avertissement de ses deux sens
+void readJpegExtras(const QByteArray& b, img::Document& doc, QStringList* warnings)
+{
+    const std::vector<uint8_t> resources = jpegResources(b);
+    doc.guides = img::resourceGuides(resources);
+    const img::Density density = jpegDensity(b, resources);
+    if (density) doc.resolution = density.x;
     if (warnings)
-        if (const auto note = img::unequalResolution(jpegDpi(b), jpegDpi(b, true))) *warnings << QString::fromStdString(*note);
+        if (const auto note = img::unequalResolution(density.x, density.y)) *warnings << QString::fromStdString(*note);
 }
 QByteArray jpegWithIcc(const QByteArray& b, const QByteArray& icc)
 {
@@ -639,7 +675,6 @@ bool read(const QString& path, const QByteArray& wanted, img::Document& doc, QSt
             const auto profile = icc.isEmpty() ? img::IccProfilePtr{} : img::IccProfile::parse(bytesOf(icc));
             const auto result = readJpegBands(data, doc, background, profile, pixelBudget());
             if (result == JpegRead::Read) {
-                if (const double dpi = jpegDpi(data); dpi > 0) doc.resolution = dpi;
                 doc.sourceJpegQuality = img::jpegFileQuality(bytes);
                 readJpegExtras(data, doc, warnings);
                 if (shown) *shown = {};
@@ -655,7 +690,7 @@ bool read(const QString& path, const QByteArray& wanted, img::Document& doc, QSt
         const QSize size = reader.size();
         if (size.isValid() && uint64_t(size.width()) * size.height() * 4 >= (32u << 20) &&
             (!turned || reader.transformation() == QImageIOHandler::TransformationNone)) {
-            const PngHead png = pngHead(data);
+            const PngHead png = openedPng(data);
             const auto result = readPngBands(data, doc, background, layer, png.icc, png.dpi, pixelBudget());
             if (result == PngRead::Read) {
                 if (const auto note = img::unequalResolution(png.dpi, png.dpiY); note && warnings) *warnings << QString::fromStdString(*note);
@@ -682,10 +717,11 @@ bool read(const QString& path, const QByteArray& wanted, img::Document& doc, QSt
             for (const QRect& r : QRegion(all) - frame) p.fillRect(r, Qt::black);
         }
     if (shown) *shown = image;
-    const PngHead png = pngHead(data);
-    double dpi = png.type >= 0 ? png.dpi : jpeg ? jpegDpi(data) : 0;
+    const PngHead png = openedPng(data);
+    const img::Density webp = isWebp(data) ? metadataDensity(data) : img::Density{};
+    double dpi = png.type >= 0 ? png.dpi : webp.x; // celle d'un JPEG : readJpegExtras
     // Les autres formats : la densité que Qt a lue, sauf celle qu'il met quand le fichier n'en dit rien
-    if (png.type < 0 && !jpeg && image.dotsPerMeterX() != QImage(1, 1, QImage::Format_RGB32).dotsPerMeterX()) dpi = image.dotsPerMeterX() * 0.0254;
+    if (png.type < 0 && !jpeg && !webp && image.dotsPerMeterX() != QImage(1, 1, QImage::Format_RGB32).dotsPerMeterX()) dpi = perInch(image.dotsPerMeterX());
     const QByteArray icc = jpeg ? jpegIcc(data) : png.type < 0 ? image.colorSpace().iccProfile() : png.icc; // un PNG qui n'a que le bloc « sRGB » est sans profil
 
     // Palette : couleurs indexées, avec sa table (PhotoCraft)
@@ -747,7 +783,7 @@ bool read(const QString& path, const QByteArray& wanted, img::Document& doc, QSt
     if (jpeg) {
         doc.sourceJpegQuality = img::jpegFileQuality({reinterpret_cast<const uint8_t*>(data.constData()), static_cast<size_t>(data.size())});
         readJpegExtras(data, doc, warnings);
-    } else if (const auto note = img::unequalResolution(dpi, png.type >= 0 ? png.dpiY : image.dotsPerMeterY() * 0.0254); note && dpi > 0 && warnings) {
+    } else if (const auto note = img::unequalResolution(dpi, png.type >= 0 ? png.dpiY : webp ? webp.y : image.dotsPerMeterY() * 0.0254); note && dpi > 0 && warnings) {
         *warnings << QString::fromStdString(*note);
     }
     return true;
@@ -885,7 +921,8 @@ bool writeTo(const img::FileSink& to, const img::Document& doc, const QString& s
     img::FlatImage flat = img::forFile(doc, t);
     if (flat.px.empty()) return fail(tr("Image trop grande."));
     // L'AVIF est toujours RVB. Les gris passent en sGray et les couleurs sans profil en sRVB.
-    if (avif && (flat.format.colors() == 1 || !options.embed)) {
+    // Un WebP aussi, dont le profil de gris se perdrait (PhotoCraft #5875).
+    if ((avif && (flat.format.colors() == 1 || !options.embed)) || (suffix == QLatin1String("webp") && flat.format.colors() == 1 && !flat.icc.empty())) {
         img::convertFlatToSrgb(flat);
         // La conversion retire le profil source. Les gris sont ensuite répétés sur les trois composantes.
         if (options.embed) flat.icc = img::IccProfile::builtin("srgb")->bytes();
@@ -921,6 +958,8 @@ bool writeTo(const img::FileSink& to, const img::Document& doc, const QString& s
     if (webp) {
         writer.setQuality(options.quality);
         if (const std::string xmp = img::documentXmp(doc); !xmp.empty()) image.setText(QString::fromLatin1(kXmpKey), QString::fromStdString(xmp));
+        // Un WebP n'a pas d'autre champ que l'EXIF pour sa résolution (PhotoCraft #8775)
+        if (std::isfinite(doc.resolution) && doc.resolution > 0 && doc.resolution != 72) image.setText(QString::fromLatin1(kDensityKey), QString::number(doc.resolution, 'g', 12));
     }
     if (!options.comment.isEmpty()) writer.setText(QStringLiteral("Copyright"), options.comment);
     if (!writer.write(image)) return fail(writer.errorString());

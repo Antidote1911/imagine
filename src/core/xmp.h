@@ -4,6 +4,7 @@
 #pragma once
 
 #include "document.h"
+#include "exif.h"
 
 #include <optional>
 #include <string>
@@ -33,5 +34,7 @@ std::string xmpText(const std::string& packet);
 std::string flatXmp(std::string xmp);
 // Une propriété simple : premier rdf:li d'une liste, texte d'un élément ou attribut. Jamais vide
 std::optional<std::string> xmpValue(const std::string& xmp, std::string_view property);
+// tiff:XResolution, tiff:YResolution et tiff:ResolutionUnit
+Density xmpDensity(const std::string& xmp);
 
 } // namespace img
