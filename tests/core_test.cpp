@@ -35710,6 +35710,7 @@ static void testBevelLightAndTexture()
             e.texture = true;
             e.textureDepth = texture;
             e.textureInvert = invert;
+            e.pattern = {};
             e.pattern.width = 16, e.pattern.height = 1; // des colonnes noires et blanches de 8 pixels
             for (int x = 0; x < 16; ++x) {
                 const uint8_t v = x < 8 ? 0 : 255;

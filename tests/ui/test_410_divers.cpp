@@ -104,7 +104,7 @@ private slots:
         Session* s = w.newDocument(60, 60, false)->session();
         s->doc().layer(0).pixels.fillRect(s->doc().bounds(), {200, 80, 40, 255});
         QVERIFY(s->addMask(Session::MaskKind::RevealAll) && s->editingMask());
-        s->setSelection(img::Mask::rect(60, 60, {10, 10, 20, 20}), QStringLiteral("Rectangle"));
+        s->selectMask(img::Mask::rect(60, 60, {10, 10, 20, 20}), QStringLiteral("Rectangle"));
         QVERIFY(s->editingMask());
         bool seen = false;
         QTimer::singleShot(0, &w, [&] {

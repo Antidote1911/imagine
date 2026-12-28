@@ -1158,7 +1158,7 @@ private slots:
                 QStringList bounds;
                 if (auto* q = qobject_cast<QSpinBox*>(s)) bounds << q->prefix() + QString::number(q->minimum()) + q->suffix() << q->prefix() + QString::number(q->maximum()) + q->suffix();
                 if (auto* q = qobject_cast<QDoubleSpinBox*>(s))
-                    for (const double v : {q->minimum(), q->maximum()}) bounds << q->prefix() + QString::number(v, 'f', q->decimals()) + q->suffix();
+                    for (const double v : {q->minimum(), q->maximum()}) bounds << q->prefix() + q->textFromValue(v) + q->suffix();
                 for (const QString& b : bounds)
                     if (edit->fontMetrics().horizontalAdvance(b) > edit->fontMetrics().horizontalAdvance(text)) text = b;
                 const int need = edit->fontMetrics().horizontalAdvance(text);

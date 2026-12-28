@@ -59,6 +59,9 @@ private slots:
         QVERIFY(op && op->kind == Op::Kind::Open);
         QCOMPARE(QString::fromStdString(img::atn::parted(op->text).first), path);
         QCOMPARE(w.findChildren<CanvasWidget*>().size(), qsizetype(1));
+        QVERIFY(panel->playAction(0, 0)); // encore ouvert : son onglet (PhotoCraft #6598)
+        QCOMPARE(w.findChildren<CanvasWidget*>().size(), qsizetype(1));
+        w.currentSession()->markSaved(QString());
         QVERIFY(panel->playAction(0, 0));
         QCOMPARE(w.findChildren<CanvasWidget*>().size(), qsizetype(2));
         QCOMPARE(w.currentSession()->path(), path);

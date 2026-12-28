@@ -3811,7 +3811,8 @@ private slots:
         // Remplacer le métrage : un seul calque choisi (PhotoCraft #31792)
         const int only = s->doc().active();
         s->setLayerSelection({0, only}, only);
-        QTRY_VERIFY(!cmd("replaceFootage")->isEnabled() && cmd("duplicateFrame")->isEnabled());
+        QTRY_VERIFY(!cmd("replaceFootage")->isEnabled() && cmd("insertBlankFrame")->isEnabled());
+        QVERIFY(!cmd("duplicateFrame")->isEnabled()); // image encore vide (PhotoCraft #30678)
         s->setLayerSelection({only}, only);
         QTRY_VERIFY(cmd("replaceFootage")->isEnabled());
         const auto paint = [&](img::Rgba8 c) {
@@ -3864,13 +3865,7 @@ private slots:
         QTRY_COMPARE(cmd("showAlteredVideo")->text(), QStringLiteral("Afficher la vidéo modifiée"));
         s->undo();
         QVERIFY(video().showAltered);
-        // Recharger un calque vide : refusé, sans état d'historique
-        const int before = s->history().index();
-        QString said;
-        answerBox(&said);
-        cmd("reloadFrame")->trigger();
-        QVERIFY(!said.isEmpty());
-        QCOMPARE(s->history().index(), before);
+        QVERIFY(!cmd("reloadFrame")->isEnabled()); // sans métrage, rien à recharger (PhotoCraft #30678)
         w.command(QStringLiteral("layer.rasterize.video"))->trigger();
         QVERIFY(!s->doc().activeLayer()->video);
         QCOMPARE(shown(), red);
