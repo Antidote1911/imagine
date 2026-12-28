@@ -1001,19 +1001,24 @@ namespace {
 // minimum, sans alerte (PhotoCraft #18316)
 class FrameSideField final : public QDoubleSpinBox {
 public:
-    explicit FrameSideField(double ppi) : ppi_(ppi) {}
+    FrameSideField(double ppi, double own) : ppi_(ppi), own_(own) {}
 
 protected:
     QValidator::State validate(QString&, int&) const override { return QValidator::Acceptable; }
     double valueFromText(const QString& text) const override
     {
         // « px » reste au bout du champ quand on tape une autre unité
-        const CropLength l = CropSettings::parseLength(text.endsWith(suffix()) ? text.chopped(suffix().size()) : text, 0);
+        const QString typed = (text.endsWith(suffix()) ? text.chopped(suffix().size()) : text).trimmed();
+        if (typed.endsWith(QLatin1Char('%'))) { // de la taille du calque (PhotoCraft #20578)
+            const double share = CropSettings::parseLength(typed.chopped(1), 0).value;
+            return std::isfinite(share) ? std::round(share / 100 * own_) : minimum();
+        }
+        const CropLength l = CropSettings::parseLength(typed, 0);
         return std::isfinite(l.value) ? std::round(l.value * Preferences::unitPixels(l.unit, 0, ppi_)) : minimum();
     }
 
 private:
-    double ppi_;
+    double ppi_, own_;
 };
 } // namespace
 
@@ -1027,7 +1032,7 @@ std::optional<FrameChoice> askFrame(QWidget* parent, const QString& name, QSizeF
     nameEdit->setObjectName(QStringLiteral("frameName"));
     form->addRow(QCoreApplication::translate("ImageDialogs", "Nom :"), nameEdit);
     const auto side = [ownSize, ppi](const QString& objectName, double v) {
-        auto* sp = new FrameSideField(ppi);
+        auto* sp = new FrameSideField(ppi, v);
         sp->setObjectName(objectName);
         sp->setRange(4, 32000);
         sp->setDecimals(0);

@@ -287,7 +287,10 @@ int MainWindow::exportLayers(Session* s, const QString& dir, const QString& pref
                              img::TiffCompression tiff, fileexport::Options options)
 {
     int written = 0;
-    for (const Session::LayerFile& f : s->layerFileNames(prefix, visibleOnly)) {
+    std::vector<Session::LayerFile> files = s->layerFileNames(prefix, visibleOnly);
+    if (fileexport::suffix(format) == QLatin1String("png")) // un PNG a des tirets pour les espaces (PhotoCraft)
+        for (Session::LayerFile& f : files) f.name.replace(QLatin1Char(' '), QLatin1Char('-'));
+    for (const Session::LayerFile& f : files) {
         if (s->doc().layer(f.layer).adjustment) continue; // un calque de réglage n'a pas de pixels à lui (PhotoCraft)
         if (format == QLatin1String("psd")) { // le calque lui-même, dans ses groupes (PhotoCraft)
             const auto one = psdfiles::layerDocument(s->doc(), f.layer, trim);
@@ -929,10 +932,10 @@ int MainWindow::runBatch(const BatchSettings& st, QStringList* errorsOut, bool i
         QPointer<CanvasWidget> own(c);
         saved.reset();
         savedCanvas = nullptr;
+        const auto outer = outOfPlay_;
         if (files) outOfPlay_ = before;
         const auto inPlay = qScopeGuard([this, &outer] { outOfPlay_ = outer; });
         openInput = [&] {
-        const auto outer = outOfPlay_;
             if (readFailed) return;
             img::Document doc;
             QString why;

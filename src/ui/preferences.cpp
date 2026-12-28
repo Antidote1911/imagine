@@ -60,7 +60,19 @@ namespace {
 constexpr double kColumnWidthMin = 0.1, kColumnMax = 600;
 std::atomic<double> currentPoints = 72; // Preferences::pointsPerInch()
 
-// Champ sans zéros de fin : 180, pas 180,000 (PhotoCraft #26003)
+void numberAlert(QWidget* field, const QString& text)
+{
+    QTimer::singleShot(0, field, [field, text] {
+        if (!field->window()->isVisible()) return;
+        auto* box = new QMessageBox(QMessageBox::Critical, QCoreApplication::translate("Preferences", "Préférences"), text, QMessageBox::Ok, field->window());
+        box->setObjectName(QStringLiteral("prefsNumberAlert"));
+        box->setAttribute(Qt::WA_DeleteOnClose);
+        box->open();
+    });
+}
+
+// Champ sans zéros de fin : 180, pas 180,000 (PhotoCraft #26003). Un nombre hors des bornes devient la plus proche, avec une
+// alerte ; Entrée laisse alors les Préférences ouvertes (#26006)
 class TrimmedSpin final : public QDoubleSpinBox {
 public:
     using QDoubleSpinBox::QDoubleSpinBox;
@@ -72,6 +84,40 @@ public:
         while (out.endsWith(locale().zeroDigit())) out.chop(1);
         if (out.endsWith(point)) out.chop(point.size());
         return out;
+    }
+
+protected:
+    QValidator::State validate(QString& text, int& pos) const override
+    {
+        bool number = false;
+        const double typed = locale().toDouble(text.trimmed(), &number);
+        return number && (typed < minimum() || typed > maximum()) ? QValidator::Intermediate : QDoubleSpinBox::validate(text, pos);
+    }
+    void focusOutEvent(QFocusEvent* event) override
+    {
+        submit();
+        QDoubleSpinBox::focusOutEvent(event);
+    }
+    void keyPressEvent(QKeyEvent* event) override
+    {
+        if ((event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter) && !submit()) event->accept();
+        else QDoubleSpinBox::keyPressEvent(event);
+    }
+
+private:
+    // Faux quand une alerte s'ouvre
+    bool submit()
+    {
+        bool number = false;
+        const double typed = locale().toDouble(lineEdit()->text().trimmed(), &number);
+        if (!lineEdit()->isModified() || !number || (typed >= minimum() && typed <= maximum())) return true;
+        lineEdit()->setModified(false);
+        const double kept = std::clamp(typed, minimum(), maximum());
+        setValue(kept);
+        lineEdit()->setText(textFromValue(kept));
+        numberAlert(this, QCoreApplication::translate("Preferences", "Une valeur comprise entre %1 et %2 est requise. La valeur la plus proche a été insérée.")
+                              .arg(textFromValue(minimum()), textFromValue(maximum())));
+        return false;
     }
 };
 
@@ -228,13 +274,7 @@ private:
         const QString text = (number ? QCoreApplication::translate("Preferences", "Un entier compris entre %1 et %2 est requis. La valeur la plus proche a été insérée.")
                                      : QCoreApplication::translate("Preferences", "Saisie numérique incorrecte. Un entier compris entre %1 et %2 est requis. La dernière valeur valide a été rétablie."))
                                  .arg(minimum()).arg(maximum());
-        QTimer::singleShot(0, this, [this, text] {
-            if (!window()->isVisible()) return;
-            auto* box = new QMessageBox(QMessageBox::Critical, QCoreApplication::translate("Preferences", "Préférences"), text, QMessageBox::Ok, window());
-            box->setObjectName(QStringLiteral("prefsNumberAlert"));
-            box->setAttribute(Qt::WA_DeleteOnClose);
-            box->open();
-        });
+        numberAlert(this, text);
         return false;
     }
 };
@@ -1400,10 +1440,11 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
         memoryLine->addStretch();
         memoryBox->addRow(QCoreApplication::translate("Preferences", "Utilisation de la mémoire :"), memoryRow);
     }
-    auto* history = spin(1, 1000, prefs.historyStates);
+    auto* history = new WholeField(1, 1000, prefs.historyStates); // et son alerte (PhotoCraft #25960)
+    history->setObjectName(QStringLiteral("historyStates"));
     auto* cache = new QFormLayout;
     cache->addRow(QCoreApplication::translate("Preferences", "États d'historique :"), history);
-    auto* cacheLevels = spin(1, img::kMaxHistogramLevel, prefs.cacheLevels);
+    auto* cacheLevels = new WholeField(1, img::kMaxHistogramLevel, prefs.cacheLevels);
     cacheLevels->setObjectName(QStringLiteral("cacheLevels"));
     cache->addRow(QCoreApplication::translate("Preferences", "Niveaux de cache :"), cacheLevels);
     // Taille des tuiles et boutons d'optimisation (PhotoCraft #25958) : ils ne changent que ces deux réglages de la boîte
