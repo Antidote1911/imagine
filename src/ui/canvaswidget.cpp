@@ -4184,6 +4184,10 @@ void CanvasWidget::movePress(QPointF pos, Qt::KeyboardModifiers mods, bool stand
         emit message(tr("Impossible de déplacer le calque : sa position est verrouillée."));
         return;
     }
+    if (const QString why = takesPixels ? QString() : session_->moveRefusal(); !why.isEmpty()) {
+        emit message(why);
+        return;
+    }
     // Plusieurs calques choisis se déplacent même si le calque actif est masqué (PhotoCraft #18136)
     if ((takesPixels || doc.selectedLayers().size() < 2) && !doc.shown(doc.active())) {
         emit message(tr("Le calque actif est masqué : impossible de le déplacer."));
@@ -10275,6 +10279,10 @@ void CanvasWidget::nudgeLayer(int dx, int dy, bool duplicate)
     img::Layer* layer = session_->doc().activeLayer();
     if (!layer || drag_ != Drag::None) return;
     if ((moveTakesPixels() || session_->doc().selectedLayers().size() < 2) && !session_->doc().shown(session_->doc().active())) return; // PhotoCraft #18136
+    if (const QString why = moveTakesPixels() ? QString() : session_->moveRefusal(); !why.isEmpty()) {
+        emit message(why);
+        return;
+    }
     if (moveTakesPixels()) { // les pixels sélectionnés, comme dans Photoshop
         // La mise en mouvement actualise déjà la sélection. Elle fait partie du même appui.
         session_->nudge(QStringLiteral("pixels/%1").arg(layer->uid), nudgePause(), [&] {

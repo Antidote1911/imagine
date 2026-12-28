@@ -2205,6 +2205,8 @@ bool Session::selectedLayersHidden() const
 void Session::toggleSelectedLayersVisible()
 {
     const bool show = selectedLayersHidden();
+    // Le calque d'index ne se masque pas : avec lui, rien ne change (PhotoCraft #26992)
+    if (!show && std::ranges::any_of(doc_.selectedLayers(), [this](int i) { return doc_.layer(i).visible && img::isIndexLayer(doc_, i); })) return;
     bool changed = false;
     for (int i : doc_.selectedLayers())
         if (doc_.layer(i).visible != show) {
@@ -3909,6 +3911,26 @@ void Session::commitMove(const QString& label, bool nest)
     const QSize before = docRect().size();
     img::growCanvasBySteps(doc_, loose);
     geometryChanged(before, label);
+}
+
+QString Session::moveRefusal() const
+{
+    if (movesVectorMask() || movesMaskAlone()) return {};
+    const std::vector<int> blocks = movedBlocks();
+    bool linked = false;
+    for (const int i : blocks) {
+        if (!moveLocked(i)) continue;
+        const std::vector<int> chosen = doc_.selectedBlocks();
+        if (std::ranges::find(chosen, i) != chosen.end()) return tr("Impossible de déplacer le calque : sa position est verrouillée.");
+        linked = true;
+    }
+    if (linked) return tr("Impossible de déplacer les calques : des calques liés sont verrouillés.");
+    for (const int i : blocks) {
+        if (!doc_.isGroup(i) || doc_.layer(i).artboard) continue; // un plan de travail emporte tout
+        for (const int c : doc_.childrenOf(i))
+            if (doc_.layer(c).locks & (img::LockPosition | img::LockAll)) return tr("Impossible de déplacer le groupe : il contient un calque verrouillé.");
+    }
+    return {};
 }
 
 void Session::moveActiveLayerBy(int dx, int dy)

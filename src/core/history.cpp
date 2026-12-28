@@ -1,4 +1,5 @@
 #include "history.h"
+#include "colormode.h"
 #include "depthlink.h"
 #include "displacelink.h"
 #include "dynamicmask.h"
@@ -138,8 +139,8 @@ int History::newSnapshot(const Document& doc, std::string name, SnapshotFrom fro
         } else {
             // Calques fusionnés : l'image fusionnée sur un seul calque (transparence gardée), comme flattened() de PhotoCraft
             layer.name = mergedName;
-            // Un arrière-plan visible le reste, sous son nom (PhotoCraft #30373)
-            if (doc.hasBackground() && doc.layer(0).visible && doc.color.format.mode != ColorMode::Indexed) {
+            // Un arrière-plan visible le reste, sous son nom (PhotoCraft #30373), sauf le calque d'index, qui a de la transparence
+            if (doc.hasBackground() && doc.layer(0).visible && !isIndexLayer(doc, 0)) {
                 layer.name = doc.layer(0).name;
                 layer.background = true;
             }

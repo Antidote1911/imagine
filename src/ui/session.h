@@ -513,6 +513,9 @@ public:
     // Document::moveLocked, et l'arrière-plan d'un document Multicouche dont une seule encre, une couche alpha ou le Masque est
     // ciblé : ses encres ne se déplacent qu'ensemble (PhotoCraft #25413)
     bool moveLocked(int i) const { return doc_.moveLocked(i) || (doc_.movesInks(i) && alphaTarget_ >= 0); }
+    // Pourquoi le déplacement des calques choisis est refusé en entier : l'un d'eux, un calque lié ou un enfant direct d'un groupe est
+    // verrouillé (PhotoCraft #18138, #18139) ; vide : il peut commencer
+    QString moveRefusal() const;
     // Fin d'un déplacement : dans un document à plans de travail, un calque libre qui sort du canevas l'agrandit
     // (PhotoCraft)
     void commitMove(const QString& label, bool nest = false); // nest : les calques rejoignent le plan de travail sous eux
