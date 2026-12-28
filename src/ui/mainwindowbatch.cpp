@@ -547,23 +547,51 @@ QStringList MainWindow::generateImageAssets(Session* s, const QString& given, QS
         byLayer.push_back(std::move(specs));
     }
     if (variants.empty()) variants.emplace_back();
+    const auto relative = [](const img::web::AssetSpec& spec, const img::web::AssetDefault& v) {
+        const QString file = QString::fromStdString(spec.file);
+        const qsizetype dot = file.lastIndexOf(QLatin1Char('.'));
+        return QString::fromStdString(v.folder) + file.left(dot) + QString::fromStdString(v.suffix) + file.mid(dot);
+    };
+    const auto fileKey = [](const QString& rel) { return rel.toLower().replace(QLatin1Char('\\'), QLatin1Char('/')); };
+    // Les noms se multiplient par les variantes : 4 096 fichiers et 65 536 noms au plus, sinon rien n'est écrit (PhotoCraft)
+    constexpr size_t mostFiles = 4096, mostNames = 16 * mostFiles;
+    size_t names = 0;
+    for (const auto& layer : byLayer) names += layer.size() * variants.size();
+    QString limit = names > mostNames ? tr("les noms des calques demandent plus de %1 noms de fichiers en une fois").arg(mostNames) : QString();
+    if (limit.isEmpty() && names > mostFiles) {
+        QSet<QString> distinct;
+        for (const auto& layer : byLayer)
+            for (const auto& [index, spec] : layer)
+                for (const img::web::AssetDefault& v : variants)
+                    if (const QString rel = relative(spec, v); img::web::assetPathSafe(rel.toStdString())) distinct.insert(fileKey(rel));
+        if (distinct.size() > qsizetype(mostFiles)) limit = tr("les noms des calques demandent plus de %1 fichiers en une fois").arg(mostFiles);
+    }
+    if (!limit.isEmpty()) {
+        errors.prepend(limit);
+        if (errorsOut) *errorsOut = errors;
+        return files;
+    }
     QSet<QString> written;
+    size_t tried = 0;
     const QDir root(dir);
     for (const auto& layer : byLayer)
         for (const auto& [index, spec] : layer)
             for (const img::web::AssetDefault& v : variants) {
                 const QString file = QString::fromStdString(spec.file);
                 const auto fail = [&](const QString& why) { errors << tr("%1 : %2").arg(file, why); };
-                const qsizetype dot = file.lastIndexOf(QLatin1Char('.'));
-                const QString rel = QString::fromStdString(v.folder) + file.left(dot) + QString::fromStdString(v.suffix) + file.mid(dot);
+                const QString rel = relative(spec, v);
                 std::vector<std::string> parts;
                 if (!img::web::assetPathSafe(rel.toStdString(), &parts)) {
                     fail(tr("chemin dangereux"));
                     continue;
                 }
-                const QString key = rel.toLower().replace(QLatin1Char('\\'), QLatin1Char('/'));
+                const QString key = fileKey(rel);
                 if (written.contains(key)) {
                     fail(tr("un autre calque écrit déjà ce fichier ; renommez l'un des calques"));
+                    continue;
+                }
+                if (++tried > mostFiles) { // un nom dont le rendu a échoué est réessayé pour le calque suivant
+                    fail(tr("laissé de côté : %1 fichiers ont déjà été essayés").arg(mostFiles));
                     continue;
                 }
                 // Un plan de travail garde tout son plan, bords transparents compris ; un calque est rogné à ses pixels
