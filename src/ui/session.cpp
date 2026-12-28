@@ -11010,6 +11010,18 @@ bool Session::rasterizeTexts(const std::vector<int>& layers)
     return true;
 }
 
+bool Session::rasterizeSmartObjects(const std::vector<int>& layers)
+{
+    bool any = false;
+    for (const int i : layers)
+        if (img::Layer& l = doc_.layer(i); l.smart) l.smart.reset(), any = true;
+    if (!any) return false;
+    emit layersChanged();
+    emit pixelsChanged(docRect());
+    commit(tr("Pixelliser le calque"));
+    return true;
+}
+
 bool Session::rasterizePart(RasterizePart part, bool commitNow, const QString& name)
 {
     img::Layer* l = doc_.activeLayer();

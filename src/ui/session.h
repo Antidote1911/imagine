@@ -1114,6 +1114,7 @@ public:
     // Calque › Pixellisation › Forme, Fond, Masque vectoriel
     enum class RasterizePart { Shape, Fill, VectorMask, Text, SmartObject };
     bool rasterizePart(RasterizePart part, bool commitNow = true, const QString& name = {}); // name : celui de l'étape
+    bool rasterizeSmartObjects(const std::vector<int>& layers); // en une étape
     void setActivePath(int index);
     // Le tracé de travail non choisi se montre et se modifie quand même par les outils de tracé (PhotoCraft work_path_shown),
     // sauf caché par forgetPath() : jusqu'à ce qu'il soit choisi ou modifié. −1 si aucun, caché ou déjà choisi.

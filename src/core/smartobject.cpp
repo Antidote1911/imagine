@@ -1468,7 +1468,16 @@ bool rasterizeSmartObjects(Document& doc)
     return any;
 }
 
-int convertSmartToLayers(Document& doc, int i, bool keepFilters, int* discarded, bool retainTransform)
+// Le calque c, seul dans l'objet so, en prend les masques, le style et l'opacité du fond sans changer l'image : des pixels sans
+// masque ni style à eux ; le style lit l'image de l'objet, donc c à pleine opacité (PhotoCraft #18467)
+static bool takesSmartProperties(const Layer& so, const Layer& c)
+{
+    const bool pixels = !c.group && !c.fill && !c.text && !c.smart && !c.adjustment && !c.filterLayer && !c.video;
+    return pixels && !c.mask && !c.vmask && (!c.style || c.style->items.empty()) &&
+           (!(so.style && so.style->active()) || (c.opacity == 255 && c.fillOpacity == 255));
+}
+
+int convertSmartToLayers(Document& doc, int i, bool keepFilters, int* discarded, bool retainTransform, const std::string& groupName)
 {
     if (i < 0 || i >= doc.layerCount() || !doc.layer(i).smart || !doc.layer(i).smart->contents) return -1;
     const Layer so = doc.layer(i);
@@ -1545,20 +1554,26 @@ int convertSmartToLayers(Document& doc, int i, bool keepFilters, int* discarded,
             fitFilterMask(l, doc.color.format.sample);
         }
     }
-    // Un seul calque, sans rien sur l'objet qui agisse sur son image : il prend la place de l'objet ; sinon un groupe
+    // Un seul calque, qui peut porter ce que l'objet a sur son image : il prend la place de l'objet ; sinon un groupe
     // du nom de l'objet, qui en garde les propriétés
-    const bool foldable = layers.size() == 1 && !so.mask && !so.vmask && (!so.style) && so.fillOpacity == 255 && so.advanced.isDefault() &&
+    const bool carries = so.mask || so.vmask || (so.style && so.style->active()) || so.fillOpacity < 255;
+    const bool foldable = layers.size() == 1 && (!carries || takesSmartProperties(so, layers.front())) && so.advanced.isDefault() &&
                           !layers.front().clipped && layers.front().advanced.isDefault() &&
                           // Le mode de l'objet resté dans le contenu (#18463) se replie aussi, sauf sous un style : dans l'objet,
                           // les effets se posent sur du transparent
                           (layers.front().blend == BlendMode::Normal ||
-                           (layers.front().blend == so.blend && !(layers.front().style && layers.front().style->active())));
+                           (layers.front().blend == so.blend && so.blend != BlendMode::Dissolve && layers.front().fillOpacity == 255 &&
+                            !(layers.front().style && layers.front().style->active())));
     std::vector<Layer> replacement;
     if (foldable) {
         Layer l = std::move(layers.front());
         l.name = so.name;
         l.visible = l.visible && so.visible;
         l.opacity = static_cast<uint8_t>((l.opacity * so.opacity + 127) / 255);
+        l.fillOpacity = static_cast<uint8_t>((l.fillOpacity * so.fillOpacity + 127) / 255);
+        if (so.mask) l.mask = so.mask;
+        if (so.vmask) l.vmask = so.vmask;
+        if (so.style && !so.style->items.empty() && (!l.style || l.style->items.empty())) l.style = so.style;
         l.blend = so.blend;
         l.clipped = so.clipped;
         l.locks = so.locks;
@@ -1570,6 +1585,8 @@ int convertSmartToLayers(Document& doc, int i, bool keepFilters, int* discarded,
     } else {
         Layer g = so;
         g.uid = newLayerUid();
+        g.name = groupName;
+        if (const size_t at = g.name.find("%1"); at != std::string::npos) g.name.replace(at, 2, so.name);
         g.smart.reset();
         g.pixels.clear();
         g.x = g.y = 0;
@@ -1591,7 +1608,7 @@ int convertSmartToLayers(Document& doc, int i, bool keepFilters, int* discarded,
     return result;
 }
 
-bool convertSelectedSmartToLayers(Document& doc, bool keepFilters, int* discarded, bool retainTransform, bool dropWarp)
+bool convertSelectedSmartToLayers(Document& doc, bool keepFilters, int* discarded, bool retainTransform, bool dropWarp, const std::string& groupName)
 {
     std::vector<int> smart;
     for (int i : doc.selectedLayers())
@@ -1605,7 +1622,7 @@ bool convertSelectedSmartToLayers(Document& doc, bool keepFilters, int* discarde
         const int count = out.layerCount();
         const Layer& l = out.layer(*it);
         const bool retain = retainTransform && !(dropWarp && placementWarps(l) && !loneSmartContents(l));
-        const int at = convertSmartToLayers(out, *it, keepFilters, discarded, retain);
+        const int at = convertSmartToLayers(out, *it, keepFilters, discarded, retain, groupName);
         if (at < 0) return false;
         top = top < 0 ? at : top + out.layerCount() - count;
     }

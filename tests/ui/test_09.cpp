@@ -327,7 +327,7 @@ private slots:
         // Mode d'empilement : coché selon l'objet
         cmd("layer.smartObjects.stackMode.maximum")->trigger();
         QVERIFY(active().smart->stackMode == img::StackStat::Maximum && cmd("layer.smartObjects.stackMode.maximum")->isChecked());
-        QCOMPARE(label(s), QStringLiteral("Mode d'empilement"));
+        QCOMPARE(label(s), QStringLiteral("Rendu de la pile d'images Maximum")); // PhotoCraft #18295
         cmd("layer.smartObjects.stackMode.none")->trigger();
         QVERIFY(!active().smart->stackMode && cmd("layer.smartObjects.stackMode.none")->isChecked());
 
@@ -446,7 +446,7 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(w.statusInfoText(), QStringLiteral("Objets dynamiques : 1 manquant(s), 0 modifié(s)"), 6000);
         QVERIFY(QFile::rename(linkPath + QStringLiteral(".bak"), linkPath));
         cmd("layer.smartObjects.convertToEmbedded")->trigger();
-        QVERIFY(active().smart->linkedPath.empty() && !cmd("layer.smartObjects.embedAllLinked")->isEnabled());
+        QVERIFY(active().smart->linkedPath.empty() && cmd("layer.smartObjects.embedAllLinked")->isEnabled()); // dès un objet (PhotoCraft #18459)
 
         // Convertir en calques : un calque de pixels à la place de l'objet (l'objet est à l'échelle : la transformation
         // est gardée sans question, comme après Oui et « Ne plus afficher »)

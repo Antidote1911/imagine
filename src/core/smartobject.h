@@ -226,12 +226,14 @@ bool convertToSmartObject(Document& doc, const std::string& backgroundName = "Ca
 // taille, droit, centré sur la moyenne des quatre coins placés. Objet déformé, que PhotoCraft refuse : avec retainTransform,
 // un contenu d'un seul calque devient ses pixels déformés, sans les filtres, et plusieurs calques sont refusés (-1) ; sans,
 // les calques reviennent droits, centrés sur l'objet (Adobe : les transformations sont abandonnées).
-int convertSmartToLayers(Document& doc, int i, bool keepFilters = false, int* discarded = nullptr, bool retainTransform = true);
+// groupName : le nom du groupe, où « %1 » est celui de l'objet (PhotoCraft #18467).
+int convertSmartToLayers(Document& doc, int i, bool keepFilters = false, int* discarded = nullptr, bool retainTransform = true, const std::string& groupName = "%1");
 // Convertir en profil › « Aplatir les objets dynamiques » : chacun devient ses pixels affichés ; faux s'il n'y en a pas
 bool rasterizeSmartObjects(Document& doc);
 // La même chose pour tous les objets dynamiques sélectionnés (ou le calque actif), d'un coup ; faux : rien n'a changé.
 // dropWarp : un objet déformé de plusieurs calques se convertit sans sa déformation au lieu d'être refusé
-bool convertSelectedSmartToLayers(Document& doc, bool keepFilters, int* discarded = nullptr, bool retainTransform = true, bool dropWarp = false);
+bool convertSelectedSmartToLayers(Document& doc, bool keepFilters, int* discarded = nullptr, bool retainTransform = true, bool dropWarp = false,
+                                  const std::string& groupName = "%1");
 // Le placement de l'objet fait plus que le déplacer (échelle, rotation, inclinaison, perspective) : Convertir en calques
 // demande s'il faut garder la transformation. Faux pour un objet déformé ou sans contenu.
 bool placementTransforms(const Layer& l);

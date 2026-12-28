@@ -50176,6 +50176,90 @@ void testMockup()
     CHECK(!mockupRefusal(hidden).empty() && convertToMockup(hidden, &why) < 0 && !why.empty() && hidden.layerCount() == 2 && !hidden.layer(1).smart);
 }
 
+// Convertir en calques : un seul calque de pixels prend les masques, le style et le fond de l'objet, sans changer l'image ; plusieurs
+// vont dans un groupe au nom donné (PhotoCraft #18467)
+void testConvertSmartProperties()
+{
+    const auto make = [](bool several) {
+        Document d(40, 30);
+        d.layer(d.addLayer("Fond")).pixels.fillRect({0, 0, 40, 30}, {40, 160, 220, 255});
+        d.setActive(d.addLayer("Rouge"));
+        d.layer(1).pixels.fillRect({10, 8, 14, 10}, {200, 60, 20, 255});
+        if (several) {
+            d.setActive(d.addLayer("Vert"));
+            d.layer(2).pixels.fillRect({12, 10, 4, 4}, {20, 200, 20, 255});
+            d.setLayerSelected(1, true);
+        }
+        CHECK(convertToSmartObject(d));
+        d.layer(1).name = "SO-PSD";
+        return d;
+    };
+    const auto flat = [](const Document& d) {
+        std::vector<uint8_t> px(40 * 30 * 4);
+        d.composite(d.bounds(), px.data(), 40 * 4);
+        return px;
+    };
+    const auto worst = [&](const Document& a, const Document& b) {
+        const auto p = flat(a), q = flat(b);
+        int gap = 0;
+        for (size_t i = 0; i < p.size(); ++i) gap = std::max(gap, std::abs(p[i] - q[i]));
+        return gap;
+    };
+    const auto dress = [](Layer& l) {
+        LayerMask m(0);
+        m.pixels.fillRect({10, 8, 9, 10}, {255, 255, 255, 255});
+        l.mask = m;
+        l.fillOpacity = 128;
+        l.opacity = 200;
+        auto style = std::make_shared<LayerStyle>();
+        style->items.push_back(Effect{.kind = FxKind::Stroke, .color = {0, 0, 0}, .size = 2});
+        l.style = style;
+    };
+    const std::string group = "%1 - Groupe d'objets dynamiques";
+    Document one = make(false);
+    dress(one.layer(1));
+    const Document before = one;
+    CHECK(convertSmartToLayers(one, 1, false, nullptr, true, group) == 1 && one.layerCount() == 2);
+    const Layer& l = one.layer(1);
+    CHECK(!l.group && !l.smart && l.name == "SO-PSD" && l.mask && l.style && l.fillOpacity == 128 && l.opacity == 200);
+    CHECK(worst(before, one) <= 1);
+    // Le calque du contenu a déjà un masque : le groupe garde ceux de l'objet
+    Document inner = make(false);
+    {
+        SmartObject sm = *inner.layer(1).smart;
+        Document contents = *sm.contents;
+        contents.layer(0).mask = LayerMask(255);
+        sm.contents = std::make_shared<const Document>(std::move(contents));
+        inner.layer(1).smart = std::make_shared<const SmartObject>(std::move(sm));
+    }
+    inner.layer(1).fillOpacity = 128;
+    CHECK(convertSmartToLayers(inner, 1, false, nullptr, true, group) == 2 && inner.layer(2).group && inner.layer(2).fillOpacity == 128);
+    Document many = make(true);
+    CHECK(convertSmartToLayers(many, 1, false, nullptr, true, group) == 3);
+    CHECK(many.layer(3).group && many.layer(3).name == "SO-PSD - Groupe d'objets dynamiques" && many.layer(3).blend == BlendMode::Normal);
+}
+
+// Un objet agrandi, réduit ou décalé d'une fraction de pixel ne dessine rien hors de sa boîte prise au pixel (PhotoCraft #13273)
+void testScaledSmartStaysInBox()
+{
+    for (const Resample method : {Resample::Bicubic, Resample::Bilinear, Resample::Nearest})
+        for (const double scale : {0.555, 1.0, 1.37, 3.2}) {
+            Document d(200, 200);
+            d.addLayer("Carré");
+            d.layer(0).pixels.fillRect({0, 0, 40, 40}, {255, 0, 0, 255});
+            CHECK(convertToSmartObject(d));
+            SmartObject sm = *d.layer(0).smart;
+            sm.steps = {homographyOf(Affine{scale, 0, 0, scale, 20.3, 20.3})};
+            sm.method = method;
+            d.layer(0).smart = std::make_shared<const SmartObject>(std::move(sm));
+            renderSmartObject(d.layer(0));
+            const Rect b = contentBounds(d.layer(0));
+            const int end = static_cast<int>(std::ceil(20.3 + 40 * scale - 1e-6));
+            CHECK(b.x >= 20 && b.y >= 20 && b.right() <= end && b.bottom() <= end && b.w > 20);
+            if (method != Resample::Nearest) CHECK(b == (Rect{20, 20, end - 20, end - 20}));
+        }
+}
+
 // Convertir en objet dynamique : l'opacité et le mode d'un calque seul restent dans le contenu (PhotoCraft #18463)
 void testConvertKeepsOpacity()
 {
@@ -55840,6 +55924,8 @@ static void testFrequencySeparation()
     X(testSmartFilters) \
     X(testFilterMaskRender) \
     X(testConvertKeepsOpacity) \
+    X(testConvertSmartProperties) \
+    X(testScaledSmartStaysInBox) \
     X(testConvertToLayersDropsTransform) \
     X(testFilterGallery) \
     X(testHueRangeEdges) \

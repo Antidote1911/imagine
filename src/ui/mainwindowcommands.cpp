@@ -54,6 +54,7 @@
 #include "savewebdialog.h"
 #include "scriptevents.h"
 #include "session.h"
+#include "smartlink.h"
 #include "shapepicker.h"
 #include "spellingdialog.h"
 #include "startfolder.h"
@@ -1437,10 +1438,10 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
         {QStringLiteral("layer.smartObjects.convertToLinked"), {[this] { convertToLinked(); }}},
         {QStringLiteral("layer.smartObjects.convertToLayers"), {[this] { convertSmartToLayers(); }}},
         {QStringLiteral("layer.smartObjects.rasterize"), {[this] {
-             if (Session* s = idleSession()) s->rasterizePart(Session::RasterizePart::SmartObject);
+             if (Session* s = idleSession()) s->rasterizeSmartObjects(smartPick(s->doc()).smart);
          }}},
         {QStringLiteral("layer.rasterize.smartObject"), {[this] {
-             if (Session* s = idleSession()) s->rasterizePart(Session::RasterizePart::SmartObject);
+             if (Session* s = idleSession()) s->rasterizeSmartObjects(smartPick(s->doc()).smart);
          }}},
         {QStringLiteral("file.openAsSmartObject"), {[this] { openAsSmartObject(); }, false}},
         {QStringLiteral("file.placeEmbedded"), {[this] { placeFile(false); }}},

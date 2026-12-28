@@ -129,6 +129,32 @@ LinkState linkState(const img::SmartObject& sm, const Session* session)
     return sm.linkedStamp.matches(now) ? LinkState::UpToDate : LinkState::Modified;
 }
 
+SmartPick smartPick(const img::Document& doc)
+{
+    SmartPick pick;
+    pick.layers = doc.selectedLayers();
+    std::ranges::sort(pick.layers);
+    const bool inGroup = std::ranges::any_of(pick.layers, [&](int g) {
+        if (!doc.layer(g).group) return false;
+        for (int k = doc.subtreeStart(g); k < g; ++k)
+            if (doc.layer(k).smart) return true;
+        return false;
+    });
+    if (inGroup || pick.layers.empty()) {
+        pick.layers.clear();
+        if (const int active = doc.activeOrNone(); active >= 0) pick.layers.push_back(active);
+    }
+    for (const int i : pick.layers) {
+        const img::Layer& l = doc.layer(i);
+        if (!l.smart) continue;
+        pick.smart.push_back(i);
+        pick.locked = pick.locked || (l.allLocks() & img::LockAll);
+    }
+    if (!pick.layers.empty()) pick.top = pick.layers.back();
+    pick.mixed = !pick.smart.empty() && pick.smart.size() < pick.layers.size();
+    return pick;
+}
+
 std::shared_ptr<const img::Document> MainWindow::readContents(const QString& path, QString* why)
 {
     img::Document doc;
@@ -282,14 +308,10 @@ void MainWindow::newSmartObjectViaCopy()
 void MainWindow::editSmartContents()
 {
     Session* s = idleSession();
-    if (!activeSmart(s)) return;
+    if (!s) return;
     // Plusieurs objets sélectionnés : celui du haut, quel que soit le calque actif (PhotoCraft #18464)
-    if (const std::vector<int> chosen = s->doc().selectedLayers(); chosen.size() > 1) {
-        int top = -1;
-        for (const int i : chosen)
-            if (s->doc().layer(i).smart) top = std::max(top, i);
-        if (top != s->doc().active()) s->setLayerSelection(chosen, top);
-    }
+    if (const SmartPick pick = smartPick(s->doc()); !pick.smart.empty() && pick.smart.back() != s->doc().activeOrNone())
+        s->setLayerSelection(s->doc().selectedLayers(), pick.smart.back());
     const img::Layer* l = activeSmart(s);
     if (!l) return;
     if (l->smart->raw) {
@@ -448,9 +470,10 @@ void MainWindow::exportSmartContents(const QString& given)
 void MainWindow::convertSmartToLayers()
 {
     Session* s = idleSession();
-    if (!activeSmart(s)) return;
+    const std::vector<int> chosen = s ? smartPick(s->doc()).smart : std::vector<int>();
+    if (chosen.empty()) return;
     bool keep = false;
-    if (!s->doc().activeLayer()->smart->filters.empty()) {
+    if (std::ranges::any_of(chosen, [s](int i) { return !s->doc().layer(i).smart->filters.empty(); })) {
         // Photoshop demande s'il faut garder les filtres dynamiques ; la réponse peut être retenue
         QSettings settings;
         const QString skipKey = QStringLiteral("dialogs/convertToLayersSkip"), keepKey = QStringLiteral("dialogs/convertToLayersKeep");
@@ -482,8 +505,7 @@ void MainWindow::convertSmartToLayers()
         const QString skipKey = QStringLiteral("dialogs/convertToLayersRetainSkip");
         const img::Document& d = s->doc();
         bool transformed = false;
-        for (int i = 0; i < d.layerCount(); ++i) {
-            if (!d.isSelected(i) && i != d.activeOrNone()) continue;
+        for (const int i : chosen) {
             // Un objet déformé d'un seul calque peut garder sa déformation, dans ses pixels ; pas plusieurs calques
             const img::Layer& l = d.layer(i);
             const bool warped = img::placementWarps(l), lone = img::loneSmartContents(l);
@@ -518,7 +540,8 @@ void MainWindow::convertSmartToLayers()
     }
     colorui::awaitUntagged(s->doc().color);
     int lost = 0;
-    if (s->editLayers([&](img::Document& d) { return img::convertSelectedSmartToLayers(d, keep, &lost, retain, dropWarp); }, tr("Convertir l'objet dynamique en calques"))) {
+    const std::string groupName = tr("%1 - Groupe d'objets dynamiques").toStdString();
+    if (s->editLayers([&](img::Document& d) { return img::convertSelectedSmartToLayers(d, keep, &lost, retain, dropWarp, groupName); }, tr("Convertir l'objet dynamique en calques"))) {
         if (keep && lost > 0) statusBar()->showMessage(tr("Converti en calques. Filtres dynamiques impossibles à conserver, supprimés : %1").arg(lost), 8000);
     } else
         QMessageBox::information(this, tr("Imagine"), tr("Impossible de convertir cet objet dynamique en calques."));
@@ -591,7 +614,7 @@ void MainWindow::setSmartStackMode(int mode)
             img::renderSmartObject(l);
             return true;
         },
-        tr("Mode d'empilement"));
+        mode < 0 ? tr("Mode d'empilement : Aucun") : tr("Rendu de la pile d'images %1").arg(stackModeNames().value(mode))); // PhotoCraft #18295
     QApplication::restoreOverrideCursor();
     updateActions();
 }
@@ -850,7 +873,11 @@ void MainWindow::updateLinkedContent(bool all)
     } else if (const img::Layer* l = activeSmart(s); l && !l->smart->linkedPath.empty()) {
         paths << QString::fromStdString(l->smart->linkedPath);
     }
-    if (paths.isEmpty()) return;
+    const QString label = all ? tr("Mettre à jour tous les objets dynamiques modifiés") : tr("Mettre à jour l'objet dynamique modifié"); // PhotoCraft #18466
+    if (paths.isEmpty()) { // rien de lié : l'étape seule
+        if (all && std::ranges::any_of(s->doc().layers(), [](const img::Layer& l) { return l.smart != nullptr; })) s->noteStep(label);
+        return;
+    }
     std::vector<std::tuple<std::string, std::shared_ptr<const img::Document>, img::LinkedFileStamp>> read;
     for (const QString& p : paths) {
         QString why;
@@ -871,7 +898,7 @@ void MainWindow::updateLinkedContent(bool all)
             for (const auto& [p, c, stamp] : read) n += img::relinkSmartObjects(d, p, c, stamp);
             return n > 0;
         },
-        all ? tr("Mettre à jour tout le contenu modifié") : tr("Mettre à jour le contenu modifié"));
+        label);
 }
 
 void MainWindow::relinkSmartObject(const QString& given)
@@ -919,18 +946,18 @@ void MainWindow::embedLinked(bool all)
 {
     Session* s = idleSession();
     if (!s) return;
-    const img::Layer* l = activeSmart(s);
-    if (!all && (!l || !l->smart->linked())) return;
-    // Tous les objets liés au même fichier, copies ou non, en une étape (PhotoCraft #18182)
-    const uint64_t id = all ? 0 : l->smart->contentsId;
-    const std::string path = all ? std::string() : l->smart->linkedPath;
-    s->editLayers(
+    // Tous les objets liés aux mêmes fichiers que ceux choisis, copies ou non, en une étape (PhotoCraft #18182, #18460)
+    std::vector<std::pair<uint64_t, std::string>> chosen;
+    for (const int i : smartPick(s->doc()).smart)
+        if (const auto& sm = s->doc().layer(i).smart; sm->linked()) chosen.emplace_back(sm->contentsId, sm->linkedPath);
+    const QString label = all ? tr("Incorporer tous les objets dynamiques liés") : tr("Incorporer l'objet lié");
+    const bool embedded = s->editLayers(
         [&](img::Document& d) {
             bool any = false;
             std::vector<img::Layer> layers = d.layers();
             for (img::Layer& x : layers) {
                 if (!x.smart || !x.smart->linked()) continue;
-                if (!all && x.smart->contentsId != id && (path.empty() || x.smart->linkedPath != path)) continue;
+                if (!all && std::ranges::none_of(chosen, [&](const auto& c) { return c.first == x.smart->contentsId || (!c.second.empty() && c.second == x.smart->linkedPath); })) continue;
                 img::SmartObject sm = *x.smart;
                 sm.pendingLink = false;
                 sm.linkedPath.clear();
@@ -940,13 +967,17 @@ void MainWindow::embedLinked(bool all)
             if (any) d.restore(std::move(layers), d.activeOrNone(), d.selection(), false);
             return any;
         },
-        all ? tr("Incorporer tous les objets liés") : tr("Incorporer l'objet lié"));
+        label);
+    // Rien de lié : l'étape seule (PhotoCraft #18459)
+    if (!embedded && all && std::ranges::any_of(s->doc().layers(), [](const img::Layer& l) { return l.smart != nullptr; })) s->noteStep(label);
 }
 
 void MainWindow::convertToLinked(const QString& given)
 {
     Session* s = idleSession();
     const img::Layer* l = activeSmart(s);
+    if (!l && s) // le plus haut des objets choisis avec le calque actif (PhotoCraft #18462)
+        if (const SmartPick pick = smartPick(s->doc()); pick.mixed) l = &s->doc().layer(pick.smart.back());
     if (!l || !l->smart->linkedPath.empty()) return;
     QString name = QString::fromStdString(l->smart->fileName);
     if (name.isEmpty()) name = QString::fromStdString(l->name) + QLatin1Char('.') + QLatin1String(kNative);

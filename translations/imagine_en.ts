@@ -11551,6 +11551,14 @@ Fill: %3%</translation>
 <context>
     <name>MainWindow</name>
     <message>
+        <source>Rendu de la pile d&apos;images %1</source>
+        <translation>Rendering Image Stack %1</translation>
+    </message>
+    <message>
+        <source>%1 - Groupe d&apos;objets dynamiques</source>
+        <translation>%1 - Smart Object Group</translation>
+    </message>
+    <message>
         <source>Aperçu du recadrage</source>
         <translation>Crop Preview</translation>
     </message>
@@ -15451,8 +15459,8 @@ Do you want to continue?</translation>
         <translation>Smart Object Interpolation</translation>
     </message>
     <message>
-        <source>Mode d&apos;empilement</source>
-        <translation>Stack Mode</translation>
+        <source>Mode d&apos;empilement : Aucun</source>
+        <translation>Stack Mode: None</translation>
     </message>
     <message>
         <source>Importer et lier</source>
@@ -15485,12 +15493,12 @@ Do you want to continue?</translation>
 %2</translation>
     </message>
     <message>
-        <source>Mettre à jour tout le contenu modifié</source>
-        <translation>Update All Modified Content</translation>
+        <source>Mettre à jour tous les objets dynamiques modifiés</source>
+        <translation>Update All Modified Smart Objects</translation>
     </message>
     <message>
-        <source>Mettre à jour le contenu modifié</source>
-        <translation>Update Modified Content</translation>
+        <source>Mettre à jour l&apos;objet dynamique modifié</source>
+        <translation>Update Modified Smart Object</translation>
     </message>
     <message>
         <source>Rééditer le lien au fichier</source>
@@ -15501,8 +15509,8 @@ Do you want to continue?</translation>
         <translation>Some placements or filters for this object could not be restored. All previews have been kept.</translation>
     </message>
     <message>
-        <source>Incorporer tous les objets liés</source>
-        <translation>Embed All Linked</translation>
+        <source>Incorporer tous les objets dynamiques liés</source>
+        <translation>Embed All Linked Smart Objects</translation>
     </message>
     <message>
         <source>Incorporer l&apos;objet lié</source>

@@ -24,6 +24,7 @@
 #include "lensbatch.h"
 #include "optionsbar.h"
 #include "session.h"
+#include "smartlink.h"
 #include "stylepicker.h"
 #include "toolbox.h"
 
@@ -718,9 +719,6 @@ void MainWindow::updateActions()
         // Objets dynamiques : la plupart des commandes demandent un objet actif ; les objets liés, un objet lié
         const img::SmartObject* sm = active ? active->smart.get() : nullptr;
         const bool linked = sm && !sm->linkedPath.empty();
-        bool anyLinked = false;
-        if (s)
-            for (const img::Layer& l : s->doc().layers()) anyLinked = anyLinked || (l.smart && l.smart->linked());
         // « Tout verrouiller » sur un calque à convertir, ou sur une instance du même contenu, les grise (PhotoCraft #26177)
         const auto locked = [](const img::Layer& l) { return (l.allLocks() & img::LockAll) != 0; };
         const bool convertible = active && std::ranges::none_of(s->doc().selectedLayers(), [&](int i) { return locked(s->doc().layer(i)); });
@@ -750,22 +748,29 @@ void MainWindow::updateActions()
             commands_[QStringLiteral("layer.smartFilter.blendingOptions")]->setEnabled(filtered);
             commands_[QStringLiteral("layer.smartFilter.clearSmartFilters")]->setEnabled(filtered);
         }
-        for (const char* id : {"layer.smartObjects.newSmartObjectViaCopy", "layer.smartObjects.editContents", "layer.smartObjects.resetTransform",
-                               "layer.smartObjects.convertToLayers", "layer.smartObjects.rasterize", "layer.rasterize.smartObject"})
-            commands_[QLatin1String(id)]->setEnabled(sm);
+        // Chaque commande selon les calques choisis (PhotoCraft #18287, #18459, #18460, #18462)
+        const SmartPick pick = s ? smartPick(s->doc()) : SmartPick();
+        const img::Layer* top = pick.top >= 0 ? &s->doc().layer(pick.top) : nullptr;
+        const bool one = pick.layers.size() == 1, all = !pick.smart.empty() && !pick.mixed;
+        commands_[QStringLiteral("layer.smartObjects.newSmartObjectViaCopy")]->setEnabled(one && all && !pick.locked && !top->smart->linked());
+        commands_[QStringLiteral("layer.smartObjects.editContents")]->setEnabled(top && top->smart && !locked(*top));
+        commands_[QStringLiteral("layer.smartObjects.resetTransform")]->setEnabled(one && all && !(top->locks & img::LockAll));
+        commands_[QStringLiteral("layer.smartObjects.convertToLayers")]->setEnabled(!pick.smart.empty() && !pick.locked);
+        for (const char* id : {"layer.smartObjects.rasterize", "layer.rasterize.smartObject"}) commands_[QLatin1String(id)]->setEnabled(all && !pick.locked);
         commands_[QStringLiteral("layer.smartObjects.replaceContents")]->setEnabled(sm && replaceable && s->doc().selectedLayers().size() == 1); // PhotoCraft #31773
         // Un calque de réglage ou de filtre, seul, n'a rien à exporter (PhotoCraft #30550)
         commands_[QStringLiteral("layer.quickExportAsPng")]->setEnabled(
             s && !(active && (active->adjustment || active->filterLayer) && s->doc().selectedLayers().size() == 1));
         commands_[QStringLiteral("layer.smartObjects.relinkToFile")]->setEnabled(s && s->doc().selectedLayers().size() <= 1 && // un seul à rattacher (PhotoCraft #31763)
             replaceable && (sm || (active && !locked(*active) && img::psd::cachedSmartSource(*active) == img::psd::SmartSource::Linked)));
-        for (const char* id : {"layer.smartObjects.revealInFinder", "layer.smartObjects.updateModifiedContent"})
-            commands_[QLatin1String(id)]->setEnabled(linked);
+        commands_[QStringLiteral("layer.smartObjects.revealInFinder")]->setEnabled(linked);
+        commands_[QStringLiteral("layer.smartObjects.updateModifiedContent")]->setEnabled(linked && !pick.mixed);
         commands_[QStringLiteral("layer.smartObjects.exportContents")]->setEnabled(sm && !sm->linked() && s->doc().selectedLayers().size() == 1);
-        commands_[QStringLiteral("layer.smartObjects.convertToEmbedded")]->setEnabled(sm && sm->linked());
-        commands_[QStringLiteral("layer.smartObjects.convertToLinked")]->setEnabled(sm && !sm->linked());
-        commands_[QStringLiteral("layer.smartObjects.embedAllLinked")]->setEnabled(anyLinked);
-        commands_[QStringLiteral("layer.smartObjects.updateAllModifiedContent")]->setEnabled(anyLinked);
+        commands_[QStringLiteral("layer.smartObjects.convertToEmbedded")]->setEnabled(top && top->smart && top->smart->linked());
+        commands_[QStringLiteral("layer.smartObjects.convertToLinked")]->setEnabled(sm ? !sm->linked() : pick.mixed && !s->doc().layer(pick.smart.back()).smart->linked());
+        // Dès que le document a un objet, même incorporé (PhotoCraft #18459)
+        const bool anySmart = s && std::ranges::any_of(s->doc().layers(), [](const img::Layer& l) { return l.smart != nullptr; });
+        for (const char* id : {"layer.smartObjects.embedAllLinked", "layer.smartObjects.updateAllModifiedContent"}) commands_[QLatin1String(id)]->setEnabled(anySmart);
         {
             int mode = -1;
             for (const char* id : {"layer.smartObjects.stackMode.none", "layer.smartObjects.stackMode.entropy", "layer.smartObjects.stackMode.kurtosis",
