@@ -42,6 +42,8 @@
 #include <mutex>
 #include <optional>
 
+#include <zlib.h>
+
 namespace imageio {
 
 namespace {
@@ -76,7 +78,8 @@ PngHead pngHead(const QByteArray& b)
         const qsizetype n = u32(at);
         const QByteArray kind = b.mid(at + 4, 4);
         if (n > b.size() - at - 12 || kind == "IDAT") break;
-        if (kind == "iCCP")
+        // Un bloc iCCP abîmé (somme de contrôle fausse) ne compte pas : le premier sain donne le profil (PhotoCraft #8599)
+        if (kind == "iCCP" && h.icc.isEmpty() && crc32(0, reinterpret_cast<const Bytef*>(b.constData()) + at + 4, static_cast<uInt>(n + 4)) == u32(at + 8 + n))
             if (const qsizetype name = b.indexOf('\0', at + 8); name > 0 && name + 2 < at + 8 + n) // qUncompress attend la taille devant, il s'en passe si elle est fausse
                 h.icc = qUncompress(QByteArray("\0\0\x10\0", 4) + b.mid(name + 2, at + 8 + n - name - 2));
         if (kind == "pHYs" && n == 9 && b[at + 16] == 1) h.dpi = perInch(u32(at + 8)), h.dpiY = perInch(u32(at + 12));
