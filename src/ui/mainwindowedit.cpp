@@ -193,6 +193,12 @@ QString MainWindow::strokePathRefusal(const Session* s) const
     return l && !l->visible ? tr("Impossible de tracer le contour : le calque cible est masqué.") : QString();
 }
 
+void mainwindow::openHelpPage()
+{
+    QDesktopServices::openUrl(QUrl(QStringLiteral("https://github.com/Antidote1911/imagine/blob/HEAD/docs/") +
+                                   (i18n::english() ? QStringLiteral("features.md") : QStringLiteral("features.fr.md"))));
+}
+
 // La question des outils de peinture sur un texte ou un objet dynamique. En savoir plus ouvre la documentation et laisse le
 // document tel quel (PhotoCraft #28508)
 bool MainWindow::askRasterize(const QString& question, bool help)
@@ -202,9 +208,7 @@ bool MainWindow::askRasterize(const QString& question, bool help)
     box.setDefaultButton(QMessageBox::Ok);
     const QAbstractButton* more = help ? box.addButton(tr("En savoir plus"), QMessageBox::HelpRole) : nullptr;
     box.exec();
-    if (more && box.clickedButton() == more)
-        QDesktopServices::openUrl(QUrl(QStringLiteral("https://github.com/Antidote1911/imagine/blob/HEAD/docs/") +
-                                       (i18n::english() ? QStringLiteral("features.md") : QStringLiteral("features.fr.md"))));
+    if (more && box.clickedButton() == more) mainwindow::openHelpPage();
     return box.clickedButton() == box.button(QMessageBox::Ok);
 }
 

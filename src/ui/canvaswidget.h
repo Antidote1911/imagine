@@ -682,7 +682,7 @@ signals:
     void objectLayerHint(bool show);
     void brushResized(); // taille, dureté ou opacité changées en glissant sur l'image
     void brushRasterizationRequested(); // la cible doit devenir des pixels, ou un masque peint, avant d'être peinte
-    void refused(const QString& text); // l'outil ne peut pas peindre : alerte avec OK (PhotoCraft, brush_refusal)
+    void refused(const QString& text, bool help = false); // help : avec En savoir plus (#12584) ; l'outil ne peut pas peindre : alerte avec OK (PhotoCraft, brush_refusal)
     void transformChanged(); // début, fin ou nouvelles valeurs de la transformation manuelle
     void transformCancelled(); // la transformation manuelle est annulée (Echap)
     void gradientGestureChanged();

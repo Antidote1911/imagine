@@ -3730,7 +3730,7 @@ bool CanvasWidget::asksPixels(const img::Layer& layer, bool eraserTip)
         return true;
     }
     if (tools_->tool == Tool::Gradient && layer.smart) {
-        emit refused(tr("Impossible d'utiliser l'outil Dégradé, car l'objet dynamique n'est pas directement modifiable."));
+        emit refused(tr("Impossible d'utiliser l'outil Dégradé, car l'objet dynamique n'est pas directement modifiable."), true);
         return true;
     }
     emit brushRasterizationRequested();
