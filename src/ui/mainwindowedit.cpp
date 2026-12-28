@@ -1534,7 +1534,9 @@ void MainWindow::fillDialog(int wanted, FillStart start)
     }
     if (start != FillStart::AtOnce) {
         infoPanel_->showColorHint(infoHints_);
+        lendTool(Tool::Eyedropper); // la boîte prélève dans l'image (PhotoCraft #14654)
         const int answer = dlg.exec();
+        lendTool({});
         infoPanel_->showColorHint(false);
         if (answer != QDialog::Accepted) return;
     }

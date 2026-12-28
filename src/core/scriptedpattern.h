@@ -53,8 +53,9 @@ inline constexpr size_t kMaxPathTiles = 100'000; // au plus, le long d'un tracé
 // de travail ; (cx, cy) : le centre d'une symétrie. Vide si le tracé demande plus de kMaxPathTiles carreaux.
 std::optional<std::vector<std::array<float, 4>>> renderScripted(const ScriptedPattern& fill, const Pattern& pattern, const DocumentColor* c, Rect rect, Rect canvas,
                                                                 double cx, double cy);
-// Comme fillPattern : canvas ou, avec une sélection, son cadre. tooMany : rien n'est peint, le tracé demande trop de carreaux
+// Comme fillPattern : canvas ou, avec une sélection, son cadre. tooMany : rien n'est peint, le tracé demande trop de carreaux.
+// area : la zone peinte sans sélection, si ce n'est pas canvas
 Rect fillScripted(Plane& layer, Rect canvas, const Pattern& pattern, const ScriptedPattern& script, const Mask& selection, const FillOptions& options, bool gray,
-                  bool* tooMany = nullptr);
+                  bool* tooMany = nullptr, std::optional<Rect> area = {});
 
 } // namespace img

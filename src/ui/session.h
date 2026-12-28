@@ -1010,7 +1010,8 @@ public:
     // pattern : remplit avec ce motif au lieu de la couleur
     bool fill(const img::ToolColor& color, const img::FillOptions& options, const QString& label, const img::Pattern* pattern = nullptr);
     // Remplir › Motif › Script. Le tracé sélectionné sert aux scripts qui en suivent un ; why : la raison d'un refus
-    // La zone d'un remplissage sans sélection : le plan de travail qui contient tout le calque, sinon la zone de travail
+    // La zone d'un remplissage sans sélection : le plan de travail qui contient tout le calque, sinon la zone de travail et
+    // les pixels du calque hors d'elle
     img::Rect unselectedFillArea() const;
     bool fillScripted(const img::Pattern& pattern, img::ScriptedPattern script, const img::FillOptions& options, const QString& label, QString* why = nullptr);
     bool hasSelectedPath() const;

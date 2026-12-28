@@ -5608,10 +5608,16 @@ img::Rect Session::fillTarget(img::Plane& target, const img::ToolColor& color, c
 
 img::Rect Session::unselectedFillArea() const
 {
-    const img::Rect whole = doc_.bounds();
-    const int board = grayTarget() || doc_.hasSelection() || !doc_.hasActive() ? -1 : img::artboardOf(doc_, doc_.active());
+    if (grayTarget() || doc_.hasSelection() || !doc_.hasActive()) return doc_.bounds();
+    // Les pixels du calque hors de la zone de travail aussi (PhotoCraft #17466), sauf s'ils sont si loin que la zone ne tiendrait
+    // pas en mémoire
+    const auto size = [](const img::Rect& r) { return int64_t(r.w) * r.h; };
+    const img::Rect own = img::contentBounds(*doc_.activeLayer());
+    img::Rect whole = doc_.bounds().united(own);
+    if (size(whole) > std::max<int64_t>(size(doc_.bounds()), int64_t(1) << 27)) whole = doc_.bounds();
+    const int board = img::artboardOf(doc_, doc_.active());
     if (board < 0 || !doc_.layer(board).artboard) return whole;
-    const img::Rect r = doc_.layer(board).artboard->rect, own = img::contentBounds(*doc_.activeLayer());
+    const img::Rect r = doc_.layer(board).artboard->rect;
     // Un calque qui dépasse de son plan, et des plans qui se recouvrent, ne sont pas mesurés
     if (!own.empty() && own.intersected(r) != own) return whole;
     for (int i = 0; i < doc_.layerCount(); ++i)
@@ -5649,7 +5655,8 @@ bool Session::fill(const img::ToolColor& color, const img::FillOptions& options,
         if (o.mode == img::BlendMode::Normal && (!doc_.hasSelection() || doc_.selection().sharpRect())) o.opacity = std::round(o.opacity * 255) / 255;
     }
     const img::Rect area = unselectedFillArea(); // le motif garde l'origine de la zone de travail (PhotoCraft #17467)
-    const img::Rect changed = pattern ? fillTarget(*target, [&](const img::Rect& r) { return img::fillPattern(*target, r.intersected(area), *pattern, doc_.selection(), o, grayTarget()); }, doc_.selection())
+    const auto tiles = [&](const img::Rect& r) { return img::fillPattern(*target, r, *pattern, doc_.selection(), o, grayTarget()); };
+    const img::Rect changed = pattern ? (spotTarget() ? fillTarget(*target, tiles, doc_.selection()) : tiles(area))
                               : spotTarget() ? fillTarget(*target, color, doc_.selection(), o)
                                              : img::fillColor(*target, area, ink, doc_.selection(), o);
     return painted(changed, label);
@@ -5669,7 +5676,7 @@ bool Session::fillScripted(const img::Pattern& pattern, img::ScriptedPattern scr
     if (grayTarget()) o.preserveTransparency = false;
     else if (doc_.activeLayer()->transparencyLocked()) o.preserveTransparency = true;
     bool tooMany = false, done = false;
-    const auto paint = [&](img::Plane& p, const img::FillOptions& how) { return img::fillScripted(p, doc_.bounds(), pattern, script, doc_.selection(), how, grayTarget(), &tooMany); };
+    const auto paint = [&](img::Plane& p, const img::FillOptions& how) { return img::fillScripted(p, doc_.bounds(), pattern, script, doc_.selection(), how, grayTarget(), &tooMany, unselectedFillArea()); };
     if (allInks()) {
         // Un tracé qui demande trop de carreaux se sait avant de toucher aux encres
         img::Plane trial = *target;
@@ -5758,8 +5765,10 @@ QString Session::fillHistory(const img::FillOptions& options, const QString& lab
     if (!fillHistoryUsable())
         return tr("Remplir avec l'historique demande une source dans le mode colorimétrique et la profondeur du document : choisissez-en une "
                   "dans le panneau Historique.");
+    const img::Rect zone = area ? doc_.bounds() : unselectedFillArea();
     img::FillOptions o = options;
     o.fillRule = true;
+    o.restore = true;
     if (grayTarget()) o.preserveTransparency = false;
     else if (doc_.activeLayer()->transparencyLocked()) o.preserveTransparency = true;
     // Ce que la cible était dans la source : couche alpha, masque filtrant, masque de fusion ou pixels du calque
@@ -5773,7 +5782,7 @@ QString Session::fillHistory(const img::FillOptions& options, const QString& lab
     } else if (!src) {
         // Un calque de pixels que la source n'a pas y est transparent ; l'arrière-plan (après Aplatir l'image) y est blanc
         const img::Rgba8 none = layer->background ? img::Rgba8{255, 255, 255, 255} : img::Rgba8{0, 0, 0, 0};
-        painted(img::fillColor(*target, doc_.bounds(), none, where, o), label);
+        painted(img::fillColor(*target, zone, none, where, o), label);
         return {};
     }
     if (!from) return tr("La cible n'existait pas (pixels, masque ou couche) dans cet état d'historique.");
@@ -5781,7 +5790,7 @@ QString Session::fillHistory(const img::FillOptions& options, const QString& lab
         history_.takeUnreadable();
         return tr("Cet état d'historique n'a pas pu être relu sur le disque de travail. Le document n'a pas changé.");
     }
-    painted(img::fillFromPlane(*target, doc_.bounds(), *from, where, o), label);
+    painted(img::fillFromPlane(*target, zone, *from, where, o), label);
     return {};
 }
 

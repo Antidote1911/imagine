@@ -814,9 +814,10 @@ std::optional<std::vector<std::array<float, 4>>> renderScripted(const ScriptedPa
     return scripted.take();
 }
 
-Rect fillScripted(Plane& layer, Rect canvas, const Pattern& pattern, const ScriptedPattern& script, const Mask& selection, const FillOptions& options, bool gray, bool* tooMany)
+Rect fillScripted(Plane& layer, Rect canvas, const Pattern& pattern, const ScriptedPattern& script, const Mask& selection, const FillOptions& options, bool gray, bool* tooMany,
+                  std::optional<Rect> where)
 {
-    const Rect frame = selection.empty() ? canvas : selection.bounds(), area = frame.intersected(canvas);
+    const Rect frame = selection.empty() ? canvas : selection.bounds(), area = selection.empty() ? where.value_or(canvas) : frame.intersected(canvas);
     const std::shared_ptr<const DocumentColor> c = layer.pixels.color();
     const auto tiles = renderScripted(script, pattern, c.get(), area, canvas, frame.x + frame.w / 2.0, frame.y + frame.h / 2.0);
     if (tooMany) *tooMany = !tiles;

@@ -26,6 +26,9 @@ struct FillOptions {
     // Remplir et Contour : dans les huit modes qui ont leur règle de Fond, l'opacité et la couverture de la sélection
     // entrent dans le mélange, comme le Fond d'un calque, sauf en 32 bits (PhotoCraft #27894)
     bool fillRule = false;
+    // Remplir avec l'historique, en Normal : le pixel va vers celui de la source, transparence comprise ; là où elle est vide,
+    // il s'efface (PhotoCraft, Blend::restore)
+    bool restore = false;
     bool belowZero = false; // mode Masque d'un document RVB 32 bits : Soustraction garde les valeurs négatives (PhotoCraft #28221)
     bool halfGray = false; // Edition › Remplir, « 50 % gris » : la valeur du milieu, sans la convertir dans l'espace de gris
     // Remplir par la couleur choisie : ses valeurs mêmes, L, a et b ou encres ramenés de 0 à 1, dans un document de ce mode ;

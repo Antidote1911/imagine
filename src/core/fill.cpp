@@ -26,6 +26,19 @@ Rect usefulArea(Rect area, const Mask& selection)
     return selection.empty() ? area : area.intersected(selection.bounds());
 }
 
+// Le pixel d va vers s (prémultipliés) de k, transparence comprise ; keep garde son alpha
+void restorePixel(uint8_t* d, const uint8_t* s, float k, bool keep)
+{
+    const float was = d[3], now = was + (static_cast<float>(s[3]) - was) * k;
+    if (keep && (was <= 0 || now <= 0)) return;
+    const float scale = keep ? was / now : 1.f, top = keep ? was : std::floor(now + 0.5f);
+    for (int c = 0; c < 3; ++c) {
+        const float v = static_cast<float>(d[c]) + (static_cast<float>(s[c]) - static_cast<float>(d[c])) * k;
+        d[c] = static_cast<uint8_t>(std::clamp(v * scale + 0.5f, 0.f, top));
+    }
+    d[3] = static_cast<uint8_t>(top);
+}
+
 } // namespace
 
 Rect paintRows(Plane& layer, Rect area, const Mask& selection, const FillOptions& o, const RowSource& source)
@@ -47,7 +60,8 @@ Rect paintRows(Plane& layer, Rect area, const Mask& selection, const FillOptions
     const size_t n = static_cast<size_t>(area.w);
     std::vector<uint8_t> src(n * 4), sel(n), saved(static_cast<size_t>(kTile) * 4);
     // Règle de Fond : la force de chaque pixel (opacité × sélection) entre dans le mélange ; à pleine force, rien ne change
-    const bool inBlend = o.fillRule && fillIsSpecial(o.mode);
+    const bool restore = o.restore && o.mode == BlendMode::Normal;
+    const bool inBlend = (o.fillRule && fillIsSpecial(o.mode)) || restore; // restore se sert aussi de la source entière et de la force
     std::vector<uint8_t> whole(inBlend ? n * 4 : 0);
     std::vector<float> force(inBlend ? n : 0, std::clamp(o.opacity, 0.0f, 1.0f));
 
@@ -90,9 +104,16 @@ Rect paintRows(Plane& layer, Rect area, const Mask& selection, const FillOptions
             const uint8_t* s = src.data() + static_cast<size_t>(a - lx0) * 4;
             bool any = false;
             for (int i = 0; i < b - a && !any; ++i) any = s[i * 4 + 3] != 0;
-            if (!any) continue;
+            if (!any && !(restore && layer.pixels.tile(tx, ty))) continue;
             if (o.preserveTransparency && !layer.pixels.tile(tx, ty)) continue; // rien à conserver : tout est transparent
             uint8_t* dst = layer.pixels.writable(tx, ty).at(a - tx * kTile, ly - ty * kTile);
+            if (restore) {
+                for (int i = 0; i < b - a; ++i) {
+                    const size_t at = static_cast<size_t>(a - lx0 + i);
+                    if (force[at] > 0) restorePixel(dst + i * 4, whole.data() + at * 4, force[at], o.preserveTransparency);
+                }
+                continue;
+            }
             if (inBlend && std::any_of(force.begin() + (a - lx0), force.begin() + (b - lx0), [](float k) { return k < 1; })) {
                 for (int i = 0; i < b - a; ++i) {
                     const size_t at = static_cast<size_t>(a - lx0 + i);
@@ -150,6 +171,7 @@ Rect paintRowsExact(Plane& layer, Rect area, const Mask& selection, const FillOp
     const auto n = static_cast<size_t>(c->format.channels());
     const bool dissolve = o.mode == BlendMode::Dissolve;
     const bool inBlend = o.fillRule && mix == PaintMix::Fill && fillIsSpecial(o.mode) && c->format.sample != SampleType::F32;
+    const bool restore = o.restore && o.mode == BlendMode::Normal && !bitmap;
     const bool belowZero = o.belowZero && o.mode == BlendMode::Subtract && c->format.sample == SampleType::F32;
     // Une couleur opaque qui remplace tout : les tuiles entières en partagent une seule
     std::shared_ptr<Tile> whole;
@@ -199,8 +221,23 @@ Rect paintRowsExact(Plane& layer, Rect area, const Mask& selection, const FillOp
                     k = 1;
                     s.rgba[3] = s.native[n - 1] = 1;
                 }
-                if (k <= 0 || s.rgba[3] <= 0) continue;
+                const bool toClear = restore && k > 0 && s.native[n - 1] < 1; // une source opaque se pose comme toute couleur
+                if (k <= 0 || (s.rgba[3] <= 0 && !toClear)) continue;
                 for (size_t i = 0; i < n; ++i) px[i] = readSample(p, c->format.sample, static_cast<int>(i));
+                if (toClear) {
+                    // Le reste du pixel, (1 - k) de son alpha, passe sous la source : le mélange ordinaire fait la moyenne voulue
+                    const float was = px[n - 1], over = std::max(s.native[n - 1], 0.f) * k, left = was * (1 - k);
+                    if (was <= 0 && over <= 0) continue;
+                    if (o.preserveTransparency && was <= 0) continue;
+                    px[n - 1] = left / (1 - over);
+                    if (over > 0) paintPixel(*c, px.data(), s, k, o.mode, false, mix);
+                    if (o.preserveTransparency && left + over > 0) px[n - 1] = was;
+                    else if (o.preserveTransparency) continue;
+                    else if (px[n - 1] <= 0) px.fill(0);
+                    for (size_t i = 0; i < n; ++i) writeSample(p, c->format.sample, static_cast<int>(i), px[i]);
+                    any = true;
+                    continue;
+                }
                 if (belowZero && k >= 1 && s.rgba[3] >= 1) // la simple différence, bornée pour que des remplissages répétés restent finis
                     for (size_t i = 0; i + 1 < n; ++i) px[i] = std::clamp(px[i] - s.native[i], -std::numeric_limits<float>::max(), std::numeric_limits<float>::max());
                 else if (inBlend && k < 1) paintPixelFill(*c, px.data(), s, k, o.mode, o.preserveTransparency);
