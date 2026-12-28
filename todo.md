@@ -2010,7 +2010,6 @@ est terminée. Les écarts qui restent sont en section 7.
       Seuls les réglages pris en charge dans la barre d'options sont appliqués.
 - [ ] Menus des panneaux. « Réduire » reste grisé car ADS ne réduit pas une zone à sa barre d’onglets.
       Dans Calques, distinguer le calque d’index transparent.
-      « Sélectionner tous les styles inutilisés » reste grisé.
 
 #### Affichage, déplacement et remplissage
 
@@ -2049,8 +2048,13 @@ est terminée. Les écarts qui restent sont en section 7.
 - [ ] Mélangeur de couches par encres : son étape d'action s'écrit en évènement Photoshop, avec des clés déduites d'autres
       réglages, à vérifier dans Photoshop. En Lab, elle reste propre à Imagine
 - [x] Couleurs : « Fondre le texte avec un gamma » (1,45 au départ) ; l'aperçu d'un texte en cours de transformation ne l'a pas.
-- [ ] Gestion des couleurs : « Demander lors du collage » grisé ; Convertir en profil sans « Aplatir les objets
-      dynamiques » ; profil de l'écran à choisir à la main (« Automatique » :
+- [x] « Demander lors du collage » (série 372) : entre deux documents du même mode aux profils incorporés différents, convertir ou
+      garder les valeurs, pour des calques comme pour des pixels. Rien n'est demandé pour une couche, un masque ou une action en
+      lecture, ni quand la règle du mode est désactivée. Les trois règles désactivées grisent la case, avec Profils manquants
+      (PhotoCraft #14245, qui garde la case sans s'en servir). Essai `pasteProfileQuestion`.
+- [x] Convertir en profil : « Aplatir les objets dynamiques » (série 373), dans la boîte et les actions (`rasterizePlaced`). « Aplatir
+      l'image » l'emporte. Essai `convertProfileFlattensSmartObjects`.
+- [ ] Gestion des couleurs : profil de l'écran à choisir à la main (« Automatique » :
       sRVB) ; Appliquer une image : 3 cas comparés sur 280 diffèrent de PhotoCraft (RVB 8 bits semi-transparent)
 - [x] Calques, compositions de calques et plans de travail vers fichiers. Les huit formats sont actifs,
       dont PNG-8 avec transparence et entrelacement et Targa 24 ou 32 bits.

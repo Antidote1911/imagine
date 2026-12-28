@@ -8,8 +8,11 @@
 #include "blendcombo.h"
 #include "canvaswidget.h"
 #include "colorpicker.h"
+#include "colordialogs.h"
 #include "core/artboard.h"
 #include "core/blendnative.h"
+#include "core/colormode.h"
+#include "core/pixelsource.h"
 #include "core/psd/atn.h"
 #include "core/puppet.h"
 #include "core/smartobject.h"
@@ -328,6 +331,7 @@ struct ExactClip {
     double resolution = 0; // en ppp
     std::shared_ptr<const img::Document> layers{}; // copiés entiers, sans sélection ; vide pour des pixels
     std::optional<std::pair<uint64_t, QPoint>> board{};
+    std::optional<img::DocumentColor> color{}; // couleurs du document copié ; vide pour une couche ou un masque
 };
 static ExactClip& exactClip()
 {
@@ -435,7 +439,8 @@ bool MainWindow::copy(bool merged)
     // Le troisième nombre dit quelles valeurs exactes vont avec l'image, si le presse-papiers n'a pas changé depuis
     const bool boards = std::ranges::any_of(s->doc().layers(), [](const img::Layer& l) { return bool(l.artboard); });
     const bool layers = merged || !(s->grayTarget() || s->colorsTargeted());
-    exactClip() = {std::move(exact), s, exactClip().id + 1, layers && !boards ? s->docRect().size() : QSize(), s->doc().resolution, whole, whole ? board : std::nullopt};
+    exactClip() = {std::move(exact), s, exactClip().id + 1, layers && !boards ? s->docRect().size() : QSize(), s->doc().resolution, whole, whole ? board : std::nullopt,
+                   layers ? std::optional(s->doc().color) : std::nullopt};
     data->setData(QLatin1String(kOriginMime), QByteArray::number(origin.x()) + ' ' + QByteArray::number(origin.y()) + ' ' + clipTag());
     QApplication::clipboard()->setMimeData(data);
     return true;
@@ -485,6 +490,31 @@ void MainWindow::cut()
     s->clearSelected(tr("Couper"), s->docColor(toToolColor(tools_.background)), true);
 }
 
+// Pixels copiés dans les couleurs from, passés dans celles de to : convertis, ou leurs valeurs gardées sous l'autre profil
+static bool recolorClip(QImage& image, img::PixelClip& exact, const img::DocumentColor& from, const img::DocumentColor& to, bool convert)
+{
+    const img::Rect area{0, 0, image.width(), image.height()};
+    img::Document work(area.w, area.h);
+    work.color = from;
+    work.addLayer("");
+    if (from.format.plainRgb8() || exact.empty()) {
+        const QImage rgba = image.convertToFormat(QImage::Format_RGBA8888_Premultiplied);
+        work.layer(0).pixels.writeRect(area, rgba.constBits(), rgba.bytesPerLine());
+    } else img::pastePixels(work.layer(0), work.color, exact);
+    if (!convert) img::assignProfile(work, to.profile);
+    std::vector<img::Layer> layers = work.layers();
+    if (!img::convertLayers(layers, {area.w, area.h}, work.color, to)) return false;
+    img::Document out(area.w, area.h);
+    out.color = to;
+    out.restore(std::move(layers), 0);
+    const img::Layer& layer = out.layer(0);
+    image = QImage(area.w, area.h, QImage::Format_RGBA8888_Premultiplied);
+    if (image.isNull()) return false;
+    layer.pixels.readRect(area.translated(-layer.x, -layer.y), image.bits(), image.bytesPerLine());
+    exact = to.format.plainRgb8() ? img::PixelClip{} : img::copyPixels(layer, area, img::Mask::rect(area.w, area.h, area));
+    return true;
+}
+
 void MainWindow::paste(bool inPlace, int into)
 {
     CanvasWidget* c = currentCanvas();
@@ -498,7 +528,7 @@ void MainWindow::paste(bool inPlace, int into)
         return;
     }
     const QMimeData* data = QApplication::clipboard()->mimeData();
-    const QImage image = clipboardImage(data);
+    QImage image = clipboardImage(data);
     if (image.isNull()) return;
     const QList<QByteArray> origin = data ? data->data(QLatin1String(kOriginMime)).split(' ') : QList<QByteArray>();
     const bool own = ownClip(data);
@@ -515,13 +545,29 @@ void MainWindow::paste(bool inPlace, int into)
     placement.sameDocument = own && exactClip().source == s;
     placement.inPlace = inPlace;
     if (own && std::abs(exactClip().resolution - s->doc().resolution) < 0.05) placement.canvas = exactClip().canvas; // 72,009 ppp d'un PNG : 72
+    // Des profils différents : convertir ou garder les valeurs. Une couche ou un masque n'ont pas de profil, et une action ne
+    // s'arrête pas
+    auto colors = colorui::PasteColors::Usual;
+    if (own && exactClip().color && !s->colorsTargeted() && !s->grayTarget() && !(actionsPanel_ && actionsPanel_->playing())) {
+        const auto answer = colorui::askPasteProfile(this, *exactClip().color, s->doc().color);
+        if (!answer) return;
+        colors = *answer;
+    }
     if (layers && into == 0) {
         placement.board = exactClip().board;
         QString error;
-        if (!s->pasteLayers(*exactClip().layers, placement, image.size(), &error) && !error.isEmpty()) statusBar()->showMessage(error, 5000);
+        std::shared_ptr<const img::Document> copied = exactClip().layers;
+        if (colors == colorui::PasteColors::Keep) {
+            auto kept = std::make_shared<img::Document>(*copied);
+            img::assignProfile(*kept, s->doc().color.profile);
+            copied = std::move(kept);
+        }
+        if (!s->pasteLayers(*copied, placement, image.size(), &error) && !error.isEmpty()) statusBar()->showMessage(error, 5000);
         return;
     }
-    s->pasteImage(image, placement, into, own ? &exactClip().pixels : nullptr);
+    img::PixelClip exact = own ? exactClip().pixels : img::PixelClip{};
+    if (colors != colorui::PasteColors::Usual && !recolorClip(image, exact, *exactClip().color, s->doc().color, colors == colorui::PasteColors::Convert)) return;
+    s->pasteImage(image, placement, into, own ? &exact : nullptr);
 }
 
 // Calque › Cache › Décontamination des couleurs… (PhotoCraft) : Quantité et Rayon, avec aperçu ; la sélection n'y
@@ -1604,6 +1650,7 @@ void MainWindow::purge(int what)
         exactClip().pixels = {};
         exactClip().source.clear();
         exactClip().layers.reset();
+        exactClip().color.reset();
     }
     if (what == 2 || what == 3)
         for (int i = 0; i < tabs_->count(); ++i)

@@ -2042,9 +2042,9 @@ Mapped map(const Item& it)
         const std::string how = d.enumValue("Inte");
         const auto intent = std::ranges::find(intents, how, [](const auto& p) { return std::string_view(p.first); });
         if (!profile || (!how.empty() && intent == std::end(intents)) || (d.get("null") && !is(refOf(d, "null"), "Dcmn"))) return {};
-        if (!only(d, {"null", "T   ", "Inte", "MpBl", "Dthr", "Fltt", "rasterizePlaced", "sdwM"}) || d.flag("rasterizePlaced", false) || num(d, "sdwM", -1) != -1) return {};
+        if (!only(d, {"null", "T   ", "Inte", "MpBl", "Dthr", "Fltt", "rasterizePlaced", "sdwM"}) || num(d, "sdwM", -1) != -1) return {};
         return playable({.kind = Op::Kind::ConvertProfile,
-                         .v = {double(static_cast<int>(how.empty() ? RenderingIntent::RelativeColorimetric : intent->second)), double(d.flag("MpBl", true)), double(d.flag("Dthr", false)), double(d.flag("Fltt", false))},
+                         .v = {double(static_cast<int>(how.empty() ? RenderingIntent::RelativeColorimetric : intent->second)), double(d.flag("MpBl", true)), double(d.flag("Dthr", false)), double(d.flag("Fltt", false)), double(d.flag("rasterizePlaced", false))},
                          .text = profile});
     }
     if (code == "newGuideLayout") {

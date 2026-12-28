@@ -77,6 +77,11 @@ std::optional<ConditionalMode> askConditionalMode(QWidget* parent);
 // change le document, à enregistrer (attribuer l'espace de travail, ou convertir quand la règle est de garder les profils)
 bool askOpenProfile(QWidget* parent, const QString& name, img::Document& doc, bool* modified = nullptr);
 
+// Coller entre deux documents du même mode aux profils différents, « Demander lors du collage » cochée : convertir les
+// couleurs ou garder leurs valeurs. Usual : rien à demander, le collage suit sa règle ; vide si l'utilisateur annule
+enum class PasteColors : uint8_t { Usual, Convert, Keep };
+std::optional<PasteColors> askPasteProfile(QWidget* parent, const img::DocumentColor& from, const img::DocumentColor& to);
+
 // Fichier .act (palette de 256 couleurs, 768 ou 772 octets), .aco ou .pal (texte JASC ou RIFF) ; vide s'il est illisible
 std::optional<img::ColorTable> readTable(const QByteArray& bytes, const QString& suffix);
 QByteArray writeAct(const img::ColorTable& table);

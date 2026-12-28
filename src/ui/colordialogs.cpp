@@ -7,6 +7,7 @@
 #include "core/paintnative.h"
 #include "core/parallel.h"
 #include "core/silentpath.h"
+#include "core/smartobject.h"
 #include "patternpicker.h"
 #include "session.h"
 
@@ -1014,22 +1015,29 @@ bool runConvertProfile(QWidget* parent, Session* s)
     dither->setEnabled(eight);
     auto* flatten = check(Couleur::tr("Aplatir l'image pour conserver l'aspect"), "flatten", false);
     flatten->setEnabled(layered(start));
+    // Aplatir l'image l'emporte (PhotoCraft)
+    auto* placed = check(Couleur::tr("Aplatir les objets dynamiques"), "rasterizePlaced", false);
+    const bool smart = std::ranges::any_of(start.layers(), [](const img::Layer& l) { return bool(l.smart); });
+    placed->setEnabled(smart);
+    QObject::connect(flatten, &QCheckBox::toggled, placed, [placed, smart](bool on) { placed->setEnabled(smart && !on); });
     d.form->addRow(Couleur::tr("Espace source :"), new QLabel(QString::fromStdString(img::documentProfile(start.color)->description())));
     d.form->addRow(Couleur::tr("Espace de destination :"), profile);
     d.form->addRow(Couleur::tr("Mode :"), intent);
     d.form->addRow(QString(), bpc);
     d.form->addRow(QString(), dither);
     d.form->addRow(QString(), flatten);
+    d.form->addRow(QString(), placed);
     for (QComboBox* b : {profile, intent}) watch(d, b, &QComboBox::currentIndexChanged);
-    for (QCheckBox* b : {bpc, dither, flatten}) watch(d, b, &QCheckBox::toggled);
+    for (QCheckBox* b : {bpc, dither, flatten, placed}) watch(d, b, &QCheckBox::toggled);
     const auto convert = [&](bool flat, bool discard) -> Session::WholeWork {
-        return [p = img::resolveProfile(specOf(profile)), name = backgroundName().toStdString(), flat, discard,
+        return [p = img::resolveProfile(specOf(profile)), name = backgroundName().toStdString(), flat, discard, freeze = placed->isChecked(),
                 o = img::ConvertOptions{intentOf(intent), bpc->isChecked(), dither->isChecked()}](img::Document& doc) {
             if (!p) return false;
             if (flat) img::flattenNative(doc, name);
             if (discard) img::discardColorAdjustments(doc);
+            const bool frozen = !flat && freeze && img::rasterizeSmartObjects(doc);
             // Le document est déjà dans ce profil, aux mêmes couleurs : rien à convertir
-            if (const img::IccProfilePtr own = img::embeddedProfile(doc.color); own && doc.color.format.mode != ColorMode::Indexed && img::sameColors(own, p)) return flat || discard;
+            if (const img::IccProfilePtr own = img::embeddedProfile(doc.color); own && doc.color.format.mode != ColorMode::Indexed && img::sameColors(own, p)) return flat || discard || frozen;
             return img::convertToProfile(doc, p, o);
         };
     };
@@ -1132,7 +1140,6 @@ std::optional<img::ColorSettings> askColorSettings(QWidget* parent)
     f->addRow(Couleur::tr("Gris :"), pGray);
     QCheckBox* mismatch = check(Couleur::tr("Demander à l'ouverture"), "askMismatch", true);
     QCheckBox* paste = check(Couleur::tr("Demander lors du collage"), "askPaste", true);
-    paste->setEnabled(false); // le collage garde les valeurs, sans regarder les profils
     QCheckBox* missing = check(Couleur::tr("Demander à l'ouverture"), "askMissing", false);
     f->addRow(Couleur::tr("Non-concordances des profils :"), mismatch);
     f->addRow(QString(), paste);
@@ -1160,6 +1167,9 @@ std::optional<img::ColorSettings> askColorSettings(QWidget* parent)
     bool quiet = false;
     const auto show = [&] {
         quiet = true;
+        // Les trois règles désactivées : ni collage ni profil manquant à demander, les cases gardent leur valeur (PhotoCraft #14245)
+        const bool managed = now.policyRgb != img::ColorPolicy::Off || now.policyCmyk != img::ColorPolicy::Off || now.policyGray != img::ColorPolicy::Off;
+        paste->setEnabled(managed), missing->setEnabled(managed);
         selectSpec(rgb, now.rgb), selectSpec(cmyk, now.cmyk), selectSpec(gray, now.gray), selectSpec(monitor, now.monitor);
         spot->setValue(now.spotDotGain);
         pRgb->setCurrentIndex(pRgb->findData(static_cast<int>(now.policyRgb)));
@@ -1388,6 +1398,40 @@ bool askOpenProfile(QWidget* parent, const QString& name, img::Document& doc, bo
             if (modified) *modified = a == img::OpenAction::AssignWorking || (a == img::OpenAction::Convert && q->suggested == img::OpenAction::Preserve);
         }
     return true;
+}
+
+// ---------------------------------------------------------------- au collage
+
+std::optional<PasteColors> askPasteProfile(QWidget* parent, const img::DocumentColor& from, const img::DocumentColor& to)
+{
+    const img::ColorSettings& set = img::colorSettings();
+    const IccSpace space = img::spaceOf(to.format.mode);
+    const auto policy = space == IccSpace::Cmyk ? set.policyCmyk : space == IccSpace::Gray ? set.policyGray : set.policyRgb;
+    const img::IccProfilePtr source = img::embeddedProfile(from), target = img::embeddedProfile(to);
+    if (!set.askPaste || policy == img::ColorPolicy::Off || from.format.mode != to.format.mode || space == IccSpace::Lab || !source || !target ||
+        img::sameColors(source, target)) return PasteColors::Usual;
+    QDialog d(parent);
+    d.setObjectName(QStringLiteral("pasteProfileDialog"));
+    d.setWindowTitle(Couleur::tr("Non-concordance des profils au collage"));
+    auto* outer = new QVBoxLayout(&d);
+    auto* text = new QLabel(Couleur::tr("Le profil colorimétrique du contenu à coller ne correspond pas à celui du document.\nSource : %1\nDestination : %2")
+                                .arg(QString::fromStdString(source->description()), QString::fromStdString(target->description())));
+    text->setTextFormat(Qt::PlainText);
+    text->setWordWrap(true);
+    outer->addWidget(text);
+    auto* convert = new QRadioButton(Couleur::tr("Convertir (conserver l'apparence des couleurs)"));
+    convert->setObjectName(QStringLiteral("pasteConvert"));
+    convert->setChecked(true);
+    auto* keep = new QRadioButton(Couleur::tr("Ne pas convertir (conserver les valeurs des couleurs)"));
+    keep->setObjectName(QStringLiteral("pasteKeep"));
+    outer->addWidget(convert);
+    outer->addWidget(keep);
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    outer->addWidget(buttons);
+    QObject::connect(buttons, &QDialogButtonBox::accepted, &d, &QDialog::accept);
+    QObject::connect(buttons, &QDialogButtonBox::rejected, &d, &QDialog::reject);
+    if (d.exec() != QDialog::Accepted) return std::nullopt;
+    return keep->isChecked() ? PasteColors::Keep : PasteColors::Convert;
 }
 
 } // namespace colorui

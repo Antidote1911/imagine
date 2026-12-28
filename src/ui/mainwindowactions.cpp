@@ -948,10 +948,11 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op)
         img::Document doc = d;
         const bool flatten = op.v[3] != 0 && d.layerCount() > 1;
         if (flatten) img::flattenNative(doc, tr("Arrière-plan").toStdString());
+        const bool frozen = !flatten && op.v.size() > 4 && op.v[4] != 0 && img::rasterizeSmartObjects(doc);
         const auto own = img::embeddedProfile(doc.color);
         const bool same = own && doc.color.format.mode != img::ColorMode::Indexed && img::sameColors(own, profile);
         if (!same && !img::convertToProfile(doc, profile, {static_cast<img::RenderingIntent>(static_cast<int>(op.v[0])), op.v[1] != 0, op.v[2] != 0 && doc.color.format.sample == img::SampleType::U8})) return false;
-        if (!same || flatten) s->replaceColors(std::move(doc), tr("Convertir en profil"));
+        if (!same || flatten || frozen) s->replaceColors(std::move(doc), tr("Convertir en profil"));
         return true;
     }
     case Kind::Close: {

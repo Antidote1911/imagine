@@ -1457,6 +1457,17 @@ bool loneSmartContents(const Layer& l)
     return l.smart && l.smart->contents && l.smart->contents->layerCount() == 1 && !l.smart->contents->layer(0).group;
 }
 
+bool rasterizeSmartObjects(Document& doc)
+{
+    bool any = false;
+    for (int i = 0; i < doc.layerCount(); ++i)
+        if (doc.layer(i).smart) {
+            doc.layer(i).smart.reset();
+            any = true;
+        }
+    return any;
+}
+
 int convertSmartToLayers(Document& doc, int i, bool keepFilters, int* discarded, bool retainTransform)
 {
     if (i < 0 || i >= doc.layerCount() || !doc.layer(i).smart || !doc.layer(i).smart->contents) return -1;

@@ -227,6 +227,8 @@ bool convertToSmartObject(Document& doc, const std::string& backgroundName = "Ca
 // un contenu d'un seul calque devient ses pixels déformés, sans les filtres, et plusieurs calques sont refusés (-1) ; sans,
 // les calques reviennent droits, centrés sur l'objet (Adobe : les transformations sont abandonnées).
 int convertSmartToLayers(Document& doc, int i, bool keepFilters = false, int* discarded = nullptr, bool retainTransform = true);
+// Convertir en profil › « Aplatir les objets dynamiques » : chacun devient ses pixels affichés ; faux s'il n'y en a pas
+bool rasterizeSmartObjects(Document& doc);
 // La même chose pour tous les objets dynamiques sélectionnés (ou le calque actif), d'un coup ; faux : rien n'a changé.
 // dropWarp : un objet déformé de plusieurs calques se convertit sans sa déformation au lieu d'être refusé
 bool convertSelectedSmartToLayers(Document& doc, bool keepFilters, int* discarded = nullptr, bool retainTransform = true, bool dropWarp = false);

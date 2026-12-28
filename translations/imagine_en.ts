@@ -6338,6 +6338,30 @@ D: default colors — X: swap</translation>
         <translation>Embedded Profile Mismatch</translation>
     </message>
     <message>
+        <source>Aplatir les objets dynamiques</source>
+        <translation>Flatten Smart Objects</translation>
+    </message>
+    <message>
+        <source>Non-concordance des profils au collage</source>
+        <translation>Paste Profile Mismatch</translation>
+    </message>
+    <message>
+        <source>Le profil colorimétrique du contenu à coller ne correspond pas à celui du document.
+Source : %1
+Destination : %2</source>
+        <translation>The color profile of the pasted content does not match the document’s color profile.
+Source: %1
+Destination: %2</translation>
+    </message>
+    <message>
+        <source>Convertir (conserver l&apos;apparence des couleurs)</source>
+        <translation>Convert (preserve color appearance)</translation>
+    </message>
+    <message>
+        <source>Ne pas convertir (conserver les valeurs des couleurs)</source>
+        <translation>Don’t convert (preserve color numbers)</translation>
+    </message>
+    <message>
         <source>Le document « %1 » ne contient aucun profil colorimétrique incorporé.
 Espace de travail : %2</source>
         <translation>The document “%1” does not have an embedded color profile.

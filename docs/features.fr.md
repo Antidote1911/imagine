@@ -330,7 +330,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   filtres Filter Factory passent encore par 8 bits : voir [todo.md](../todo.md)
 - Comme dans PhotoCraft, les commandes sans objet dans un mode ou une profondeur sont grisées
 - Profils ICC : Edition › Couleurs (`Ctrl+Maj+K`), Attribuer un profil, Convertir en profil ; questions à l'ouverture quand
-  le profil manque ou diffère ; image affichée par le profil du document et celui de l'écran
+  le profil manque ou diffère, et au collage entre deux profils différents (convertir ou garder les valeurs) ; image affichée par le profil du document et celui de l'écran
 - Edition › Couleurs › Fondre le texte avec un gamma : adoucit les bords du texte avec un gamma (1,45, actif au départ)
 - Affichage › Couleurs non imprimables (`Ctrl+Maj+Y`) et Options d'aperçu 32 bits ; Fichier › Automatisation › Changement de
   mode conditionnel

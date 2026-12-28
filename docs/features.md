@@ -302,7 +302,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   go through 8 bits: see [todo.md](../todo.md)
 - As in PhotoCraft, commands that make no sense in a mode or depth are greyed out
 - ICC profiles: Edit › Color Settings (`Ctrl+Shift+K`), Assign Profile, Convert to Profile; questions about missing or
-  mismatched profiles when opening; image shown through the profile of the document and of the screen
+  mismatched profiles when opening, and when pasting between two different profiles (convert or keep the values); image shown through the profile of the document and of the screen
 - Edit › Color Settings › Blend Text Colors Using Gamma: smooths text edges with a gamma (1.45, on by default)
 - View › Gamut Warning (`Ctrl+Shift+Y`) and 32-bit Preview Options; File › Automate › Conditional Mode Change
 - In Bitmap mode, Fill and Fill Path stay black and white; opacity is a 50% threshold.

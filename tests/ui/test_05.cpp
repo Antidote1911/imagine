@@ -7659,6 +7659,137 @@ private slots:
         QSettings().remove(QStringLiteral("color"));
     }
 
+    // Convertir en profil › « Aplatir les objets dynamiques » : pixels affichés, une seule étape (série 373) ; l'action aussi
+    void convertProfileFlattensSmartObjects()
+    {
+        MainWindow w;
+        CanvasWidget* c = w.newDocument(40, 30, true);
+        Session* s = c->session();
+        s->doc().layer(0).pixels.fillRect({0, 0, 40, 30}, {200, 60, 40, 255});
+        s->commit(QStringLiteral("x"));
+        const auto open = [&](bool freeze, bool enabled) {
+            QTimer::singleShot(60, &w, [=] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                auto* box = dlg->findChild<QCheckBox*>(QStringLiteral("rasterizePlaced"));
+                QCOMPARE(box->isEnabled(), enabled);
+                box->setChecked(freeze);
+                auto* p = dlg->findChild<QComboBox*>(QStringLiteral("profile"));
+                p->setCurrentIndex(p->findData(QStringLiteral("display-p3")));
+                dlg->accept();
+            });
+            w.command(QStringLiteral("edit.convertToProfile"))->trigger();
+        };
+        open(false, false); // aucun objet dynamique : case grisée
+        s->undo();
+        w.command(QStringLiteral("layer.smartObjects.convertToSmartObject"))->trigger();
+        QVERIFY(s->doc().layer(0).smart);
+        const img::Rgba8 before = s->doc().layer(0).pixels.pixel(5, 5);
+        open(false, true);
+        QVERIFY(s->doc().layer(0).smart && s->doc().color.profile->description() == "Display P3");
+        const img::Rgba8 converted = s->doc().layer(0).pixels.pixel(5, 5);
+        s->undo();
+        open(true, true);
+        QVERIFY(!s->doc().layer(0).smart && s->doc().color.profile->description() == "Display P3");
+        QCOMPARE(s->doc().layer(0).pixels.pixel(5, 5), converted);
+        s->undo(); // une étape
+        QVERIFY(s->doc().layer(0).smart);
+        QCOMPARE(s->doc().layer(0).pixels.pixel(5, 5), before);
+        // L'étape d'une action
+        using Op = img::atn::Op;
+        img::ActionStep step{.command = img::kActionPhotoshopStep};
+        step.values = {img::atn::value(Op{.kind = Op::Kind::ConvertProfile, .v = {1, 1, 0, 0, 1}, .text = "display-p3"})};
+        w.findChild<ActionsPanel*>()->playSteps({step});
+        QTRY_VERIFY(!s->doc().layer(0).smart);
+        QCOMPARE(s->doc().layer(0).pixels.pixel(5, 5), converted);
+    }
+
+    // « Demander lors du collage » : deux profils RVB, convertir ou garder les valeurs, avec et sans sélection (série 372)
+    void pasteProfileQuestion()
+    {
+        const img::ColorSettings was = img::colorSettings();
+        const auto back = qScopeGuard([&] { img::colorSettings() = was; });
+        img::colorSettings().askPaste = true;
+        MainWindow w;
+        const auto add = [&](const char* profile, img::Rgba8 color, img::SampleType depth = img::SampleType::U8) {
+            img::Document d(20, 20);
+            d.color.format.sample = depth;
+            d.color.setProfile(img::IccProfile::builtin(profile));
+            d.addLayer("a");
+            img::fillColor(d.layer(0), d.bounds(), color, {}, {});
+            Session* s = w.newDocument(20, 20, true)->session();
+            s->doc() = std::move(d);
+            s->commit(QStringLiteral("p"));
+            return s;
+        };
+        const img::Rgba8 red{200, 60, 40, 255};
+        int asked = 0;
+        const auto paste = [&](const char* button) {
+            asked = 0;
+            QTimer timer;
+            QObject::connect(&timer, &QTimer::timeout, &w, [&, button] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if (!dlg || dlg->objectName() != QStringLiteral("pasteProfileDialog")) return;
+                ++asked;
+                if (!button) return dlg->reject();
+                dlg->findChild<QRadioButton*>(QLatin1String(button))->setChecked(true);
+                dlg->accept();
+            });
+            timer.start(20);
+            w.command(QStringLiteral("edit.paste"))->trigger();
+        };
+        for (const auto depth : {img::SampleType::U8, img::SampleType::U16})
+            for (const bool selected : {false, true}) {
+                Session* from = add("adobe-rgb-compat", red, depth);
+                if (selected) from->selectAll();
+                w.command(QStringLiteral("edit.copy"))->trigger();
+                Session* to = add("srgb", {255, 255, 255, 255}, depth);
+                const auto top = [&] {
+                    const img::Layer& l = *to->doc().activeLayer();
+                    return l.pixels.pixel(10 - l.x, 10 - l.y);
+                };
+                paste(nullptr); // Annuler : rien
+                QCOMPARE(asked, 1);
+                QCOMPARE(to->doc().layerCount(), 1);
+                paste("pasteKeep");
+                QCOMPARE(asked, 1);
+                QCOMPARE(to->doc().layerCount(), 2);
+                QCOMPARE(top(), red);
+                paste("pasteConvert");
+                QCOMPARE(to->doc().layerCount(), 3);
+                QVERIFY2(top().r > 210, qPrintable(QString::number(top().r))); // même apparence : plus de rouge en sRVB
+                // Décochée, ou la règle RVB désactivée : pas de question
+                img::colorSettings().askPaste = false;
+                paste("pasteKeep");
+                QCOMPARE(asked, 0);
+                img::colorSettings().askPaste = true;
+                img::colorSettings().policyRgb = img::ColorPolicy::Off;
+                paste("pasteKeep");
+                QCOMPARE(asked, 0);
+                img::colorSettings().policyRgb = was.policyRgb;
+                QCOMPARE(to->doc().layerCount(), 5);
+                // Le même profil : pas de question
+                add("adobe-rgb-compat", red, depth);
+                paste("pasteKeep");
+                QCOMPARE(asked, 0);
+            }
+        // Les trois règles désactivées grisent Collage et Profils manquants (PhotoCraft #14245)
+        QTimer::singleShot(60, &w, [] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dlg);
+            const auto on = [&](const char* name) { return dlg->findChild<QCheckBox*>(QLatin1String(name))->isEnabled(); };
+            for (const char* name : {"policyRgb", "policyCmyk", "policyGray"}) {
+                QVERIFY(on("askPaste") && on("askMissing"));
+                dlg->findChild<QComboBox*>(QLatin1String(name))->setCurrentIndex(0);
+            }
+            QVERIFY(!on("askPaste") && !on("askMissing") && on("askMismatch"));
+            QVERIFY(dlg->findChild<QCheckBox*>(QStringLiteral("askPaste"))->isChecked());
+            dlg->reject();
+        });
+        img::colorSettings().policyCmyk = img::colorSettings().policyGray = img::colorSettings().policyRgb = img::ColorPolicy::Preserve;
+        w.command(QStringLiteral("edit.colorSettings"))->trigger();
+    }
+
     // Edition › Couleurs… : réglages gardés, questions à l'ouverture ; Nouveau document dans un autre mode
     void colorSettingsAndNew()
     {
