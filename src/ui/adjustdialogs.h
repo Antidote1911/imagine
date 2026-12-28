@@ -223,6 +223,7 @@ public:
     static void recordAdjustment(const img::Document& doc, int layer); // étape du panneau Actions
     // La retouche qui vient aura son propre état d'historique (un préréglage, Auto)
     void startStep();
+    bool joinsStep() const; // la prochaine modification du calque rejoindrait celle-ci dans l'historique
     void flush(); // inscrit dans l'historique le réglage appliqué, s'il ne l'est pas encore
     // Le réglage que la boîte a mis sur le calque (encodé), pour savoir si le calque l'a toujours
     const std::vector<uint8_t>& applied() const { return applied_; }

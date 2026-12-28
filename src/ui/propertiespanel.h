@@ -168,6 +168,7 @@ private:
     std::optional<std::pair<uint64_t, img::Adjustment>> start_; // réglage du calque quand le panneau l'a montré
     // Seuil rétabli : le bouton d'état précédent reste grisé jusqu'au changement suivant (PhotoCraft #26662)
     std::optional<img::Adjustment> resetTo_;
+    const img::Adjustment* openedVibrance() const; // où revient d'abord Réinitialiser, sinon nullptr : les valeurs par défaut
     QPointer<QToolButton> clipButton_, previousButton_, resetButton_, eyeButton_;
     std::optional<img::Adjustment> held_; // « état précédent » maintenu : le réglage à rendre
 };

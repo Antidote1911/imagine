@@ -114,12 +114,16 @@ void AdjustDialog::flush()
     if (img::encodeAdjustment(*guard_->doc().layer(i).adjustment) != applied_) return;
     committed_ = applied_;
     // Les retouches successives d'un calque ne font qu'un état, tant que rien d'autre ne s'est passé (PhotoCraft #25854, #25613)
-    const img::History& h = guard_->history();
-    const bool joined = step_ && !h.canRedo() && !guard_->undoOrRedoLast() && h.stateId(h.index()) == *step_;
-    if (joined) guard_->amendLast();
+    if (joinsStep()) guard_->amendLast();
     else guard_->commit(label_);
-    if (guard_) step_ = h.stateId(h.index());
+    if (guard_) step_ = guard_->history().stateId(guard_->history().index());
     recordAdjustment(guard_->doc(), i);
+}
+
+bool AdjustDialog::joinsStep() const
+{
+    const img::History* h = guard_ ? &guard_->history() : nullptr;
+    return h && step_ && !h->canRedo() && !guard_->undoOrRedoLast() && h->stateId(h->index()) == *step_;
 }
 
 void AdjustDialog::startStep()

@@ -23786,6 +23786,14 @@ Use higher values to reduce the shakiness of brush strokes</translation>
         <source>Transformation manuelle</source>
         <translation>Free Transform</translation>
     </message>
+    <message>
+        <source>Rétablir les valeurs d&apos;ouverture du réglage</source>
+        <translation>Reset to opened settings</translation>
+    </message>
+    <message>
+        <source>Rétablit les valeurs qu&apos;avait le réglage quand le panneau l&apos;a montré. Le clic suivant rétablit ses valeurs par défaut.</source>
+        <translation>Returns this adjustment to its settings from when the panel opened the layer. The next click returns it to its default settings.</translation>
+    </message>
 </context>
 <context>
     <name>QObject</name>

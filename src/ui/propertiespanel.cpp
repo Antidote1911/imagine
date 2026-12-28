@@ -1017,12 +1017,36 @@ bool PropertiesPanel::hasAdjustmentMenu() const
            mode != img::ColorMode::Cmyk && mode != img::ColorMode::Lab && mode != img::ColorMode::Indexed;
 }
 
+static bool vibranceSet(const img::Adjustment& a)
+{
+    return a.kind == img::Adjustment::Kind::Vibrance && (a.vibrance != 0 || a.vibranceSaturation != 0 || a.temperature != 0 || a.tint != 0);
+}
+
+// Une Vibrance modifiée revient d'abord aux valeurs trouvées par le panneau, si l'une n'est pas nulle (PhotoCraft #28971)
+const img::Adjustment* PropertiesPanel::openedVibrance() const
+{
+    const img::Layer* l = session_ ? session_->doc().activeLayer() : nullptr;
+    if (!l || !l->adjustment || !start_ || start_->first != l->uid || !vibranceSet(*l->adjustment) || !vibranceSet(start_->second)) return nullptr;
+    const img::Adjustment& a = start_->second;
+    const bool finite = std::isfinite(a.vibrance) && std::isfinite(a.vibranceSaturation) && std::isfinite(a.temperature) && std::isfinite(a.tint);
+    return finite && img::encodeAdjustment(a) != img::encodeAdjustment(*l->adjustment) ? &a : nullptr;
+}
+
 // Le bouton du bas et la commande Réinitialiser l'isohélie rendent les mêmes valeurs, en un état d'historique.
 void PropertiesPanel::resetAdjustment()
 {
     const int i = session_ ? session_->doc().active() : -1;
     if (i < 0 || !session_->doc().layer(i).adjustment) return;
     if (editor_) editor_->flush();
+    if (const img::Adjustment* opened = openedVibrance()) {
+        const bool join = editor_ && editor_->joinsStep(); // dans l'état de la modification
+        const QString title = editor_ ? editor_->windowTitle() : QString::fromStdString(session_->doc().layer(i).name);
+        session_->setLayerAdjustment(i, img::Adjustment(*opened));
+        if (join) session_->amendLast();
+        else session_->commit(tr("Modifier le calque %1").arg(title));
+        AdjustDialog::recordAdjustment(session_->doc(), i);
+        return;
+    }
     const img::Adjustment& now = *session_->doc().layer(i).adjustment;
     img::Adjustment def{.kind = now.kind};
     if (now.kind == img::Adjustment::Kind::GradientMap) {
@@ -1075,6 +1099,14 @@ void PropertiesPanel::updateAdjustmentRow()
     // La valeur de départ d'une courbe de transfert de dégradé suit les couleurs du moment : toujours proposée en RVB 8 bits
     const bool swatches = l->adjustment && neutral.kind == img::Adjustment::Kind::GradientMap && session_->doc().color.format == img::PixelFormat{};
     resetButton_->setEnabled(swatches || (l->adjustment && img::encodeAdjustment(*l->adjustment) != img::encodeAdjustment(neutral)));
+    if (l->adjustment && l->adjustment->kind == img::Adjustment::Kind::Vibrance) {
+        // Utiliser l'ancienne version, seul, ne se réinitialise pas ; le nom et l'info-bulle disent ce que fait le clic
+        resetButton_->setEnabled(vibranceSet(*l->adjustment));
+        const bool opened = openedVibrance();
+        resetButton_->setAccessibleName(opened ? tr("Rétablir les valeurs d'ouverture du réglage") : tr("Rétablir les valeurs par défaut du réglage"));
+        resetButton_->setToolTip(opened ? tr("Rétablit les valeurs qu'avait le réglage quand le panneau l'a montré. Le clic suivant rétablit ses valeurs par défaut.")
+                                        : tr("Rétablir les valeurs par défaut du réglage"));
+    }
     eyeButton_->setIcon(icons::get(l->visible ? QStringLiteral("eye") : QStringLiteral("eye-off")));
 }
 
