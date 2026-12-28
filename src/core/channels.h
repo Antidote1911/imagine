@@ -81,7 +81,11 @@ Rect keepChannels(Layer& now, const Layer& before, uint8_t targets);
 Rect keepChannels(Layer& now, const Layer& before, uint8_t targets, const DocumentColor& color);
 
 // Sélection d'après une couche alpha, et couche d'après une sélection
+// Une couche alpha garde le gris qu'elle montre. En « Zones sélectionnées », le noir y est sélectionné (PhotoCraft #17641) ; le mode Masque
+// garde toujours la force de la sélection, un ton direct son encre.
+bool blackSelects(const AlphaChannel& c);
 Mask selectionFromChannel(const AlphaChannel& c, int width, int height);
+void storeSelection(AlphaChannel& c, Mask selection); // l'inverse de selectionFromChannel
 LayerMask channelFromSelection(const Mask& selection);
 // Ctrl + clic sur une couche de couleur : sélection d'après ses valeurs dans l'image (sur blanc là où elle est
 // transparente, une encre en ton) ; channel −1 (composite) : la luminosité (0,3 R + 0,59 V + 0,11 B)

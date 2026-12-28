@@ -346,7 +346,7 @@ void compositeView(const Document& doc, Rect r, uint8_t* out, std::ptrdiff_t str
             uint8_t* p = out + y * stride;
             for (int x = 0; x < r.w; ++x, p += 4) {
                 const int m = row[static_cast<size_t>(x)];
-                const int a = (c.selectedAreas ? m : 255 - m) * op / 255;
+                const int a = (c.selectedAreas && c.quickMask ? m : 255 - m) * op / 255;
                 if (!a) continue;
                 const int keep = 255 - a;
                 p[0] = static_cast<uint8_t>((cr * a + p[0] * keep + 127) / 255);
@@ -432,7 +432,20 @@ Rect keepChannels(Layer& now, const Layer& before, uint8_t targets, const Docume
     return changed.translated(now.x, now.y);
 }
 
-Mask selectionFromChannel(const AlphaChannel& c, int width, int height) { return selectionFromMask(c.plane, width, height); }
+bool blackSelects(const AlphaChannel& c) { return c.selectedAreas && !c.quickMask && !c.spot; }
+
+Mask selectionFromChannel(const AlphaChannel& c, int width, int height)
+{
+    Mask m = selectionFromMask(c.plane, width, height);
+    if (blackSelects(c)) m.invert();
+    return m;
+}
+
+void storeSelection(AlphaChannel& c, Mask selection)
+{
+    if (blackSelects(c)) selection.invert();
+    c.plane = channelFromSelection(selection);
+}
 
 LayerMask channelFromSelection(const Mask& selection) { return maskFromSelection(selection, true); }
 

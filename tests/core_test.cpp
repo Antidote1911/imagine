@@ -25914,8 +25914,18 @@ static void testChannels()
     compositeView(d, d.bounds(), out.data(), 40 * 4);
     CHECK(out[0] == 228 && out[1] == 50 && out[2] == 25);
     CHECK(out[(10 * 40 + 15) * 4] == 200 && out[(10 * 40 + 15) * 4 + 1] == 100);
-    // « Zones sélectionnées » : l'inverse
-    d.channels[0].selectedAreas = true;
+    // « Zones sélectionnées » : la même sélection donne le gris inverse, et la couleur couvre toujours le noir (PhotoCraft #17641)
+    {
+        const Mask kept = selectionFromChannel(d.channels[0], 40, 30);
+        d.channels[0].selectedAreas = true;
+        storeSelection(d.channels[0], kept);
+        CHECK(d.channels[0].plane.value(15, 10) == 0 && d.channels[0].plane.value(35, 25) == 255);
+        CHECK(selectionFromChannel(d.channels[0], 40, 30).at(15, 10) == 255 && selectionFromChannel(d.channels[0], 40, 30).at(35, 25) == 0);
+        AlphaChannel quick = d.channels[0];
+        quick.quickMask = true; // le mode Masque garde la force de la sélection
+        storeSelection(quick, kept);
+        CHECK(quick.plane.value(15, 10) == 255 && selectionFromChannel(quick, 40, 30).at(15, 10) == 255);
+    }
     compositeView(d, d.bounds(), out.data(), 40 * 4);
     CHECK(out[0] == 200 && out[(10 * 40 + 15) * 4 + 1] == 50);
     // Enregistrement natif et historique

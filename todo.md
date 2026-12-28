@@ -275,8 +275,10 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 - [ ] Courbes de niveau : un niveau hors plage ouvre une alerte au nom du filtre chez PhotoCraft (#32272) ; ici les boîtes de filtre ramènent
       la valeur sans rien dire.
 - [ ] Remplir : Entrée sur une liste fermée ou une case valide la boîte (#27857) ; à vérifier par un essai.
-- [ ] Couche « Zones sélectionnées » : le gris montré devrait être l'inverse de la sélection enregistrée (#17641) ; ici `selectedAreas` ne change
-      que la teinte, et une telle couche neuve, blanche, se charge comme une sélection pleine.
+- [x] Série 355 : une couche alpha en « Zones sélectionnées » garde le gris qu'elle montre, noir où c'est sélectionné ; mémoriser et récupérer la
+      sélection l'inversent, comme le passage de zones masquées à zones sélectionnées (#17641), essais `testChannels` et `channelsReorderAndNew` ;
+      quitter le mode Masque remontre la seule couche d'une image multicouche (#28415). Déjà conforme : #26360.
+      Un fichier .imagine d'avant la 0.45 qui a une telle couche la récupère inversée : la case Inverser de Récupérer la sélection la rend.
 - [ ] Maximiser la compatibilité PSD : PhotoCraft part de Demander (#25904). Ici la question n'a pas de « Ne plus afficher » et viendrait
       à chaque enregistrement ; le départ reste Toujours.
 - [ ] Une couleur prélevée en Lab hors du sRVB (#28551) : Imagine garde les couleurs d'outil en RVB, le Crayon pose donc la plus proche.

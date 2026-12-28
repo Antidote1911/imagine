@@ -8135,8 +8135,9 @@ private slots:
         QCOMPARE(s.alphaTarget(), 1);
         QVERIFY(!s.doc().channels[0].visible && s.doc().channels[1].visible);
         QVERIFY(!s.doc().alphaPicture);
-        // Quitter puis revenir au mode Masque la montre sous le voile (PhotoCraft #28416)
+        // Quitter puis revenir au mode Masque la montre sous le voile (PhotoCraft #28416), et le quitter suffit (#28415)
         s.toggleQuickMask();
+        QVERIFY(s.doc().channels[0].visible);
         s.toggleQuickMask();
         QVERIFY(s.doc().channels[0].visible);
     }

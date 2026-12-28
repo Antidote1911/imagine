@@ -3113,6 +3113,26 @@ private slots:
         QTRY_COMPARE(d.channels.size(), size_t(1));
         QVERIFY(d.channels[0].selectedAreas && std::abs(d.channels[0].opacity - 0.7f) < 1e-3f);
         QCOMPARE(int(d.channels[0].plane.value(5, 5)), 255); // zones sélectionnées, rien de sélectionné : blanche (PhotoCraft #17641)
+        QVERIFY(img::selectionFromChannel(d.channels[0], d.width(), d.height()).empty());
+        {
+            // Y mémoriser une sélection la rend noire ; passer aux zones masquées inverse le gris, et la même sélection se récupère
+            const int step = s->history().index();
+            s->combineSelection(img::Mask::rect(d.width(), d.height(), {2, 2, 6, 6}), img::Mask::Op::Replace, QStringLiteral("Sélection"));
+            QVERIFY(s->saveSelection(0, {}, img::Mask::Op::Replace));
+            QCOMPARE(int(d.channels[0].plane.value(5, 5)), 0);
+            QCOMPARE(int(d.channels[0].plane.value(10, 10)), 255);
+            for (const bool selected : {false, true}) {
+                img::AlphaChannel options = d.channels[0];
+                options.selectedAreas = selected;
+                QVERIFY(s->setChannelOptions(0, options, QStringLiteral("Options de couche")));
+                QCOMPARE(int(d.channels[0].plane.value(5, 5)), selected ? 0 : 255);
+                s->deselect();
+                QVERIFY(s->loadSelection(Session::SelectionSource::Channel, 0, false, img::Mask::Op::Replace));
+                QCOMPARE(int(d.selection().at(5, 5)), 255);
+                QCOMPARE(int(d.selection().at(10, 10)), 0);
+            }
+            s->jumpTo(step);
+        }
         QCOMPARE(s->history().label(s->history().index()), QStringLiteral("Nouvelle couche"));
         // Un clic simple : tout de suite, sans boîte
         add->click();

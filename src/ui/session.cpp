@@ -9118,6 +9118,8 @@ void Session::toggleQuickMask(const img::AlphaChannel* defaults)
     if (back.empty()) doc_.clearSelection();
     else doc_.setSelection(std::move(back));
     channels.erase(it);
+    // La seule couche d'un document Multicouche se remontre, même si son œil a été fermé en mode Masque (PhotoCraft #28415)
+    if (const int lone = img::loneChannel(doc_); lone >= 0) channels[static_cast<size_t>(lone)].visible = true;
     // Une image multicouche retrouve l'encre ciblée avant le masque (PhotoCraft). Ailleurs, une couche ciblée à la place du
     // masque le reste, et annuler la remontre (PhotoCraft #28367)
     const int ink = std::exchange(quickMaskInk_, -1);
@@ -9382,9 +9384,7 @@ bool Session::saveSelection(const img::AlphaChannel& options)
     c.color = options.color;
     c.opacity = options.opacity;
     c.selectedAreas = options.selectedAreas;
-    img::Mask m = doc_.selection();
-    if (c.selectedAreas) m.invert(); // noire où c'est sélectionné
-    c.plane = img::channelFromSelection(m);
+    img::storeSelection(c, doc_.selection());
     insertChannel(std::move(c));
     emit pixelsChanged(docRect());
     emit layersChanged();
@@ -9410,7 +9410,7 @@ bool Session::saveSelection(int into, const QString& name, img::Mask::Op op)
         img::Mask m = img::selectionFromChannel(c, doc_.width(), doc_.height());
         if (c.spot) m.combine(doc_.selection(), op);
         else m.combineScaled(doc_.selection(), op); // les forces partielles se mêlent comme mesuré (PhotoCraft #31815)
-        c.plane = img::channelFromSelection(m);
+        img::storeSelection(c, std::move(m));
     }
     emit pixelsChanged(docRect());
     emit layersChanged();
@@ -9540,6 +9540,11 @@ std::optional<img::AlphaChannel> Session::channelCopy(int c, const QString& name
     if (const int base = img::alphaBase(doc_); c >= base) {
         copy = doc_.channels[static_cast<size_t>(c - base)];
         copy.visible = false;
+        if (copy.quickMask) { // la copie du masque est une couche alpha ordinaire, qui garde la même sélection (PhotoCraft #17641)
+            img::Mask kept = img::selectionFromChannel(copy, doc_.width(), doc_.height());
+            copy.quickMask = copy.fromNothing = false;
+            img::storeSelection(copy, std::move(kept));
+        }
     } else if (c == kMaskChannel) {
         const img::LayerMask& mask = *doc_.chosenMask();
         copy.plane = img::LayerMask(mask.outside());
@@ -9625,13 +9630,15 @@ bool Session::setChannelOptions(int k, const img::AlphaChannel& options, const Q
     if (c.quickMask && c.fromNothing && c.selectedAreas && !options.selectedAreas &&
         img::selectionFromChannel(c, doc_.width(), doc_.height()).empty())
         c.plane = img::LayerMask(255);
+    // Entre zones masquées et zones sélectionnées, le gris s'inverse et la sélection mémorisée reste (PhotoCraft #17641)
+    const bool turned = !c.quickMask && !c.spot && !options.spot && c.selectedAreas != options.selectedAreas;
     if (!c.quickMask) c.name = options.name;
     c.color = options.color;
     c.opacity = options.opacity;
     c.selectedAreas = options.selectedAreas;
     // Un ton direct garde de l'encre, une couche alpha un gris : passer de l'un à l'autre inverse les valeurs, et le gris montré reste
     // (PhotoCraft #23040)
-    if (const bool ink = options.spot && !c.quickMask; ink != c.spot) {
+    if (const bool ink = options.spot && !c.quickMask; ink != c.spot || turned) {
         c.spot = ink;
         c.plane.inverted = true;
         c.plane = img::mergedMask(c.plane, doc_.bounds());
