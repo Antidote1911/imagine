@@ -424,10 +424,11 @@ void addNoise(FloatImage& px, int w, int h, int x0, int y0, float amount, bool g
 namespace {
 // Médiane à toute profondeur (PhotoCraft, median_ranked) : chaque valeur devient son rang parmi celles de sa couche, et un
 // histogramme des rangs, compté aussi par blocs, glisse d'un pixel à l'autre. half : demi-largeur de la fenêtre par ligne
-void medianRanked(FloatImage& px, int w, int h, const std::vector<int>& half, int radius, int mid)
+// seen : l'alpha des pixels qui comptent, les autres restent et ne votent pas ; count : les pixels de la fenêtre
+void medianRanked(FloatImage& px, int w, int h, const std::vector<int>& half, int radius, int count, const std::vector<float>& seen)
 {
     const size_t n = static_cast<size_t>(w) * static_cast<size_t>(h);
-    parallelFor(4, [&](size_t c) {
+    parallelFor(seen.empty() ? 4 : 3, [&](size_t c) {
         std::vector<float> levels(n);
         for (size_t i = 0; i < n; ++i) levels[i] = px[i * 4 + c];
         std::sort(levels.begin(), levels.end());
@@ -435,12 +436,15 @@ void medianRanked(FloatImage& px, int w, int h, const std::vector<int>& half, in
         if (levels.size() == 1) return;
         std::vector<uint32_t> rank(n);
         for (size_t i = 0; i < n; ++i) rank[i] = static_cast<uint32_t>(std::lower_bound(levels.begin(), levels.end(), px[i * 4 + c]) - levels.begin());
+        const size_t empty = levels.size(); // un dernier rang, pour les pixels transparents
+        for (size_t i = 0; i < seen.size(); ++i)
+            if (seen[i] <= 0) rank[i] = static_cast<uint32_t>(empty);
         size_t shift = 1;
         while ((size_t{1} << (2 * shift)) < levels.size()) ++shift; // blocs d'environ √n rangs
         const auto at = [&](int x, int y) { return rank[static_cast<size_t>(std::clamp(y, 0, h - 1)) * static_cast<size_t>(w) + static_cast<size_t>(std::clamp(x, 0, w - 1))]; };
         const size_t strips = static_cast<size_t>(std::min(h, 16));
         parallelFor(strips, [&](size_t s) {
-            std::vector<int> hist(levels.size()), blocks((levels.size() >> shift) + 1);
+            std::vector<int> hist(empty + 1), blocks((empty >> shift) + 1);
             size_t m = 0; // rang de la médiane, et nombre de valeurs de rang inférieur
             int below = 0;
             const auto move = [&](uint32_t k, int by) {
@@ -468,6 +472,9 @@ void medianRanked(FloatImage& px, int w, int h, const std::vector<int>& half, in
                             move(at(x + dir * hw, y + d), 1);
                         }
                     }
+                    const size_t here = static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x);
+                    if (rank[here] == empty) continue;
+                    const int mid = (count - hist[empty]) / 2;
                     while (below > mid) {
                         if ((m & (size - 1)) == 0 && below - blocks[(m >> shift) - 1] > mid) below -= blocks[(m >> shift) - 1], m -= size;
                         else below -= hist[--m];
@@ -477,14 +484,14 @@ void medianRanked(FloatImage& px, int w, int h, const std::vector<int>& half, in
                         else if (below + hist[m] <= mid) below += hist[m++];
                         else break;
                     }
-                    px[(static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x)) * 4 + c] = levels[m];
+                    px[here * 4 + c] = levels[m];
                 }
             }
         });
     });
 }
-// La médiane d'un carré de 2 r + 1 pixels de côté, ou d'un disque
-void medianOf(FloatImage& px, int w, int h, int radius, bool square, bool exact)
+// La médiane d'un carré de 2 r + 1 pixels de côté, ou d'un disque ; seen comme medianRanked
+void medianOf(FloatImage& px, int w, int h, int radius, bool square, bool exact, const std::vector<float>& seen = {})
 {
     // Demi-largeur de la fenêtre sur chaque ligne ; pour un disque, le plus grand dx avec dx² + dy² <= r² + r
     std::vector<int> half;
@@ -501,27 +508,30 @@ void medianOf(FloatImage& px, int w, int h, int radius, bool square, bool exact)
     }
     int count = 0;
     for (int hw : half) count += 2 * hw + 1;
-    const int mid = count / 2;
     if (exact && std::any_of(px.begin(), px.end(), [](float v) { return v != toByte(v) / 255.0f; })) {
-        medianRanked(px, w, h, half, radius, mid);
+        medianRanked(px, w, h, half, radius, count, seen);
         return;
     }
     // Niveaux 8 bits de chaque couche, puis histogramme glissant le long de chaque ligne (Huang)
-    std::vector<uint8_t> levels(static_cast<size_t>(w) * h * 4);
-    eachPixel(levels.size(), [&](size_t i) { levels[i] = toByte(px[i]); });
+    constexpr uint16_t empty = 256; // un dernier niveau, pour les pixels transparents
+    std::vector<uint16_t> levels(static_cast<size_t>(w) * h * 4);
+    eachPixel(levels.size(), [&](size_t i) { levels[i] = seen.empty() || seen[i / 4] > 0 ? toByte(px[i]) : empty; });
     const auto at = [&](int x, int y, int c) { return levels[(static_cast<size_t>(std::clamp(y, 0, h - 1)) * w + std::clamp(x, 0, w - 1)) * 4 + c]; };
     parallelFor(static_cast<size_t>(h), [&](size_t yy) {
         const int y = static_cast<int>(yy);
-        for (int c = 0; c < 4; ++c) {
-            std::array<int, 256> hist{};
+        for (int c = 0; c < (seen.empty() ? 4 : 3); ++c) {
+            std::array<int, 257> hist{};
             for (int dy = -radius; dy <= radius; ++dy) {
                 const int hw = half[static_cast<size_t>(dy + radius)];
                 for (int dx = -hw; dx <= hw; ++dx) ++hist[at(dx, y + dy, c)];
             }
             for (int x = 0; x < w; ++x) {
-                int acc = 0, v = 0;
-                while (v < 255 && acc + hist[static_cast<size_t>(v)] <= mid) acc += hist[static_cast<size_t>(v++)];
-                px[(static_cast<size_t>(y) * w + x) * 4 + c] = v / 255.0f;
+                if (at(x, y, c) != empty) {
+                    int acc = 0, v = 0;
+                    const int mid = (count - hist[empty]) / 2;
+                    while (v < 255 && acc + hist[static_cast<size_t>(v)] <= mid) acc += hist[static_cast<size_t>(v++)];
+                    px[(static_cast<size_t>(y) * w + x) * 4 + c] = v / 255.0f;
+                }
                 if (x + 1 == w) break;
                 for (int dy = -radius; dy <= radius; ++dy) {
                     const int hw = half[static_cast<size_t>(dy + radius)];
@@ -534,12 +544,14 @@ void medianOf(FloatImage& px, int w, int h, int radius, bool square, bool exact)
 }
 } // namespace
 
-void median(FloatImage& px, int w, int h, int radius, float threshold, bool exact, FloatImage* black, bool separate)
+void median(FloatImage& px, int w, int h, int radius, float threshold, bool exact, FloatImage* black, bool separate, bool visible)
 {
     if (w <= 0 || h <= 0 || radius < 1) return;
     if (threshold < 0) {
-        medianOf(px, w, h, radius, false, exact);
-        if (black) medianOf(*black, w, h, radius, false, exact);
+        std::vector<float> seen(visible ? px.size() / 4 : 0);
+        for (size_t i = 0; i < seen.size(); ++i) seen[i] = px[i * 4 + 3];
+        medianOf(px, w, h, radius, false, exact, seen);
+        if (black) medianOf(*black, w, h, radius, false, exact, seen);
         return;
     }
     // Antipoussière (PhotoCraft #29525, #29530) : dès qu'une couche de couleur s'écarte assez de sa médiane, le pixel les

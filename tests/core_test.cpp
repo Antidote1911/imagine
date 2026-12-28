@@ -16664,6 +16664,30 @@ static void testFilters()
     spot[(4 * 9 + 4) * 4] = 1;
     img::median(spot, 9, 9, 1);
     CHECK(spot[(4 * 9 + 4) * 4] == 0);
+    // Transparence verrouillée : les pixels vides ne votent pas et restent, ceux à demi transparents comptent (PhotoCraft #30812)
+    for (const bool exact : {false, true})
+        for (const int radius : {1, 3}) {
+            FloatImage own(40 * 32 * 4);
+            const auto put = [&](int x0, int y0, int x1, int y1, std::array<float, 4> v) {
+                for (int y = y0; y < y1; ++y)
+                    for (int x = x0; x < x1; ++x) std::ranges::copy(v, own.begin() + (y * 40 + x) * 4);
+            };
+            put(4, 4, 12, 12, {1, 0, 0, 1});
+            put(20, 4, 28, 12, {0, 0, 1, 0.5f});
+            put(4, 20, 12, 28, {exact ? 0.123f : 1, 1, 1, 0.3f});
+            put(24, 23, 25, 24, {0, 1, 0, 1});
+            put(31, 22, 34, 23, {0, 1, 0, 0.3f});
+            put(32, 22, 33, 23, {0, 0, 1, 1});
+            const FloatImage was = own;
+            img::median(own, 40, 32, radius, -1, exact, nullptr, false, true);
+            const auto px = [](const FloatImage& m, int x, int y) { return std::array<float, 4>{m[(y * 40 + x) * 4], m[(y * 40 + x) * 4 + 1], m[(y * 40 + x) * 4 + 2], m[(y * 40 + x) * 4 + 3]}; };
+            for (const auto& [x, y] : {std::pair{4, 4}, {20, 4}, {4, 20}, {24, 23}, {0, 0}}) CHECK(px(own, x, y) == px(was, x, y));
+            CHECK((px(own, 32, 22) == std::array<float, 4>{0, 1, 0, 1}));
+            for (size_t i = 3; i < own.size(); i += 4) CHECK(own[i] == was[i]);
+            own = was;
+            img::median(own, 40, 32, 1, -1, exact);
+            CHECK(px(own, 4, 4)[3] == 0 && px(own, 24, 23)[3] == 0); // sinon un coin se vide
+        }
     // Antipoussière : sous le seuil, le point reste
     FloatImage dust = flat(9, 9, 0, 0, 0);
     dust[(4 * 9 + 4) * 4] = 20 / 255.0f;

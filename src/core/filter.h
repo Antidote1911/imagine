@@ -95,7 +95,9 @@ void addNoise(FloatImage& px, int w, int h, int x0, int y0, float amount, bool g
 // la médiane de toutes ses couches si l'une s'en écarte de plus de threshold niveaux, sinon il les garde toutes.
 // black : l'encre noire du CMJN, qui compte avec les autres ; separate : chaque couche décide seule (Multicouche)
 // exact : sans arrondir à 256 niveaux (document 16 ou 32 bits)
-void median(FloatImage& px, int w, int h, int radius, float threshold = -1, bool exact = false, FloatImage* black = nullptr, bool separate = false);
+// visible (sans threshold) : seuls les pixels visibles comptent, l'alpha et les pixels vides restent (transparence verrouillée, PhotoCraft #30812)
+void median(FloatImage& px, int w, int h, int radius, float threshold = -1, bool exact = false, FloatImage* black = nullptr, bool separate = false,
+            bool visible = false);
 // Flou de surface : moyenne sur un carré de rayon radius, pondérée par max(0, 1 - |v - v0| / t), t = seuil × 2,5
 // (Flou intérieur : rayon 2, seuil 12)
 // exact : sans ranger les valeurs en 256 niveaux (couches 16 et 32 bits)

@@ -408,6 +408,7 @@ void clearFilterSeed() { seedLast.reset(); }
 
 Session::Filter makeFilter(bool keepAlpha, FilterFn fn)
 {
+    if (keepAlpha && fn.locked) return makeFilter(keepAlpha, FilterFn(*fn.locked));
     if (fn.whole) {
         fn.whole = false;
         return [apply = makeFilter(keepAlpha, std::move(fn))](img::Plane& plane, const img::FilterArea& doc, const img::Mask& sel) { return apply(plane, doc, sel.hardened()); };
@@ -576,11 +577,11 @@ std::optional<LastFilter> runAddNoise(QWidget* parent, Session* session)
 
 namespace {
 // À la profondeur du document : sans arrondir à 256 niveaux au-delà de 8 bits
-img::FilterExact exactMedian(int radius, float threshold)
+img::FilterExact exactMedian(int radius, float threshold, bool visible = false)
 {
-    return {img::FilterSamples::Together, [radius, threshold](Px& px, Px& black, const DocColor& c, int w, int h, int, int) {
+    return {img::FilterSamples::Together, [radius, threshold, visible](Px& px, Px& black, const DocColor& c, int w, int h, int, int) {
                 img::median(px, w, h, radius, threshold, c.format.sample != img::SampleType::U8, black.empty() ? nullptr : &black,
-                            c.format.mode == img::ColorMode::Multichannel);
+                            c.format.mode == img::ColorMode::Multichannel, visible);
             }, {}, {}, threshold >= 0};
 }
 } // namespace
@@ -594,7 +595,10 @@ static std::optional<LastFilter> configureMedian(QWidget* parent, Session* sessi
         const int v = static_cast<int>(radius->value());
         return scalable([v](double scale) {
             const int r = scaledRadius(v, scale);
-            return Fn([r](img::FloatImage& px, int w, int h, int, int) { img::median(px, w, h, r); }, kLayer, exactMedian(r, -1));
+            Fn made([r](img::FloatImage& px, int w, int h, int, int) { img::median(px, w, h, r); }, kLayer, exactMedian(r, -1));
+            made.locked = std::make_shared<const Fn>([r](img::FloatImage& px, int w, int h, int, int) { img::median(px, w, h, r, -1, false, nullptr, false, true); }, kLayer,
+                                                     exactMedian(r, -1, true));
+            return made;
         }, v + 1, 1.0 / v);
     }, layer, {radius});
     if (r) remember(QStringLiteral("medianRadius"), radius->value());

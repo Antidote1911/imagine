@@ -49,6 +49,7 @@ struct FilterFn {
     int overlap = -1;
     bool whole = false; // un pixel un peu sélectionné prend le résultat entier
     bool clears = false; // laisse des pixels vides même si les pixels transparents sont verrouillés (Translation)
+    std::shared_ptr<const FilterFn> locked; // à sa place quand les pixels transparents sont verrouillés (Médiane)
     FilterFn() = default;
     template <class F>
         requires std::is_invocable_v<F&, img::FloatImage&, int, int, int, int>
