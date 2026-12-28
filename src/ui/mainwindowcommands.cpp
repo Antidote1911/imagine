@@ -581,6 +581,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
              for (const double y : {by0, by1}) add(false, y);
              const std::vector<img::Guide> placed(guides.begin() + std::ptrdiff_t(s->doc().guides.size()), guides.end());
              const bool visible = guidesVisible();
+             if (placed.empty()) return s->commit(tr("Nouveaux repères d'après la forme")); // l'étape vient quand même (PhotoCraft #30850)
              s->setGuides(std::move(guides), tr("Nouveaux repères d'après la forme"));
              if (visible) revealGuides(placed);
          }}},

@@ -1838,8 +1838,9 @@ QString MainWindow::tabTitle(CanvasWidget* canvas, bool printed) const
     if (crop) shown.format.sample = img::SampleType::U8;
     target = target.isEmpty() ? colorui::modeAndDepth(shown) : QStringLiteral("%1/%2").arg(target).arg(bits) + dots;
     if (!mask && color.format.mode == img::ColorMode::Rgb && color.format.sample != img::SampleType::F32 && img::differsFromWorking(color)) target += QLatin1Char('*');
-    // Couleurs d'épreuve : son nom suit le mode et la profondeur de l'image entière (PhotoCraft)
-    if (!printed && canvas->proofColors() && !mask && !s->editingFilterMask() && s->alphaTarget() < 0 && s->allColorsTargeted()) target += QLatin1Char('/') + proofName(canvas->viewColor());
+    // Couleurs d'épreuve : son nom suit le mode et la profondeur de l'image entière, sauf dans l'aperçu d'un recadrage
+    // (PhotoCraft #27962)
+    if (!printed && !crop && canvas->proofColors() && !mask && !s->editingFilterMask() && s->alphaTarget() < 0 && s->allColorsTargeted()) target += QLatin1Char('/') + proofName(canvas->viewColor());
     // L'arrière-plan n'est nommé que parmi d'autres calques, l'image entière pour cible (PhotoCraft #27816)
     const bool unnamed = layer && layer->background && !mask && !s->editingFilterMask() && (s->doc().layerCount() == 1 || !s->allColorsTargeted());
     // Seule la vue étirée porte la mention, jamais le nom du document imprimé (PhotoCraft #27921).

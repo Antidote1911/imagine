@@ -132,6 +132,52 @@ private slots:
         QVERIFY(actions->playSteps({steps[3]}));
         QCOMPARE(middle(), QPoint(105, 100));
     }
+
+    // L'aperçu d'un recadrage ne porte pas le nom de l'épreuve (PhotoCraft #27962)
+    void proofNameDuringCrop()
+    {
+        MainWindow w;
+        QVERIFY(shown(w));
+        CanvasWidget* c = w.newDocument(100, 80, true);
+        auto* tabs = w.findChild<QTabWidget*>();
+        const auto title = [&] { return tabs->tabText(tabs->currentIndex()); };
+        w.command(QStringLiteral("view.proofSetup.workingCyanPlate"))->trigger();
+        QVERIFY(title().contains(QStringLiteral("/Cyan)")));
+        w.setTool(Tool::Crop);
+        auto& crop = w.tools().crop;
+        const CropSettings kept = crop;
+        const auto restore = qScopeGuard([&] { crop = kept; });
+        crop.ratio = CropSettings::Size;
+        crop.width = {50, 0};
+        crop.height = {40, 0};
+        c->refitCrop();
+        QVERIFY(c->cropPending());
+        QTRY_VERIFY2(!title().contains(QStringLiteral("Cyan")), qPrintable(title()));
+        c->cancelCrop();
+        QTRY_VERIFY(title().contains(QStringLiteral("/Cyan)")));
+    }
+
+    // Repères d'après une forme, tous déjà posés : aucun de plus, mais l'étape vient (PhotoCraft #30850)
+    void shapeGuidesTwice()
+    {
+        MainWindow w;
+        Session* s = w.newDocument(100, 100, true)->session();
+        img::Path path;
+        img::Subpath sub;
+        sub.closed = true;
+        for (const auto [x, y] : {std::pair{20., 30.}, std::pair{80., 30.}, std::pair{80., 70.}, std::pair{20., 70.}})
+            sub.knots.push_back({.anchor = {x, y}, .in = {x, y}, .out = {x, y}});
+        path.subpaths = {sub};
+        QVERIFY(s->newShapeLayer(path, {}, QStringLiteral("Forme"), std::nullopt, QStringLiteral("Forme")) >= 0);
+        QAction* guides = w.command(QStringLiteral("view.newGuidesFromShape"));
+        QTRY_VERIFY(guides->isEnabled());
+        const int before = s->history().count();
+        for (int i = 1; i <= 2; ++i) {
+            guides->trigger();
+            QCOMPARE(int(s->doc().guides.size()), 4);
+            QCOMPARE(s->history().count(), before + i);
+        }
+    }
 };
 static const UiTestsIn<UiTest414ObjetsB> registered;
 #include "test_414_objetsb.moc"
