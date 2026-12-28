@@ -402,7 +402,9 @@ void MainWindow::updateActions()
     // Styles de calque
     {
         const int active = s ? s->doc().active() : -1;
-        const bool styleable = s && s->canStyle(active);
+        // L'Arrière-plan actif ne prend pas de style (PhotoCraft enable_rules.rs) ; Coller et Effacer valent si un des calques
+        // sélectionnés le peut. Copier et Éclairage global restent
+        const bool copyable = s && s->canStyle(active), styleable = copyable && !s->doc().layer(active).background;
         const img::Layer* l = s ? s->doc().activeLayer() : nullptr;
         const bool styled = styleable && l && l->style && !l->style->items.empty();
         commands_[QStringLiteral("layer.layerStyle.blendingOptions")]->setEnabled(styleable);
@@ -417,12 +419,14 @@ void MainWindow::updateActions()
         }
         // Copier, Créer des calques et Éclairage global ne valent que pour un calque (PhotoCraft #30520)
         const bool several = s && s->doc().selectedLayers().size() > 1;
-        commands_[QStringLiteral("layer.layerStyle.copyLayerStyle")]->setEnabled(styleable && !several);
+        commands_[QStringLiteral("layer.layerStyle.copyLayerStyle")]->setEnabled(copyable && !several);
         commands_[QStringLiteral("layer.blendIntoScene")]->setEnabled(blendIntoSceneAllowed());
-        commands_[QStringLiteral("layer.layerStyle.pasteLayerStyle")]->setEnabled(styleable && styleClipboard_.has_value());
+        commands_[QStringLiteral("layer.layerStyle.pasteLayerStyle")]->setEnabled(s && styleClipboard_.has_value() && std::ranges::any_of(s->doc().selectedLayers(), [s](int i) {
+            return s->canStyle(i) && !s->doc().layer(i).background;
+        }));
         // Un des calques sélectionnés a un effet (PhotoCraft Targets::Any)
         commands_[QStringLiteral("layer.layerStyle.clear")]->setEnabled(s && std::ranges::any_of(s->doc().selectedLayers(), [s](int i) {
-            return s->canStyle(i) && s->doc().layer(i).style && !s->doc().layer(i).style->items.empty();
+            return s->canStyle(i) && !s->doc().layer(i).background && s->doc().layer(i).style && !s->doc().layer(i).style->items.empty();
         }));
         commands_[QStringLiteral("layer.layerStyle.scaleEffects")]->setEnabled(styled && !several); // PhotoCraft #14993
         commands_[QStringLiteral("layer.rasterize.layerStyle")]->setEnabled(s && std::ranges::any_of(s->doc().selectedLayers(), [s](int i) {
@@ -430,7 +434,7 @@ void MainWindow::updateActions()
         }));
         commands_[QStringLiteral("layer.layerStyle.createLayer")]->setEnabled(styled && l->style->enabled && !l->group && !several);
         commands_[QStringLiteral("layer.layerStyle.globalLight")]->setEnabled(!currentCanvas() || (s && !several && (s->doc().layerCount() > 1 || !s->doc().hasBackground())));
-        stylesPanel_->setStyleable(styleable);
+        stylesPanel_->setStyleable(copyable);
         commands_[QStringLiteral("select.saveSelection")]->setEnabled(s && s->doc().hasSelection());
         commands_[QStringLiteral("layer.copyCSS")]->setEnabled(s && img::canCopyCss(s->doc()));
         commands_[QStringLiteral("layer.copySvg")]->setEnabled(s && img::canCopyCss(s->doc()));

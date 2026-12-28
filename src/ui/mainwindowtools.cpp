@@ -265,7 +265,7 @@ void MainWindow::openLayerStyle(std::optional<img::FxKind> page)
     Session* s = idleSession();
     if (!s) return;
     const int i = s->doc().active();
-    if (!s->canStyle(i)) return;
+    if (!s->canStyle(i) || s->doc().layer(i).background) return; // pas de style sur l'Arrière-plan
     const img::Layer& l = s->doc().layer(i);
     LayerStyleDialog::State start;
     if (l.style) start.style = *l.style;
