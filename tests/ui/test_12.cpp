@@ -9874,6 +9874,69 @@ private slots:
         s->setUnsaved(false);
     }
 
+    // L'élan de la Main : une vue lâchée en mouvement continue de glisser, ralentit et s'arrête (PhotoCraft #32944, #32982, #32983)
+    void handFlickGlides()
+    {
+        {   // La loi du mouvement, sans horloge : 1 000 points par seconde, freinés en 0,18 s
+            FlickPan pan;
+            pan.press(0);
+            for (int k = 1; k <= 5; ++k) pan.drag(k * 0.01, {10, 0});
+            QVERIFY(pan.release(0.05) && pan.gliding());
+            double x = 0, now = 0.05;
+            while (const auto step = pan.advance(now += 0.016)) x += step->x();
+            QVERIFY2(std::abs(x - 1000 * 0.18) < 5, qPrintable(QString::number(x)));
+            pan.press(2);
+            pan.drag(2.01, {10, 0});
+            QVERIFY(!pan.release(2.2)); // arrêtée avant d'être lâchée
+            pan.press(3);
+            pan.drag(3.05, {5, 0});
+            QVERIFY(!pan.release(3.05)); // trop lente
+        }
+        MainWindow w;
+        w.resize(1200, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(3000, 2000, true);
+        QTRY_VERIFY(canvas->width() > 100);
+        canvas->zoomActual();
+        w.setTool(Tool::Hand);
+        const auto flick = [&](Qt::KeyboardModifiers mods = {}) {
+            canvas->centerOn({1500, 1000});
+            QPoint at = canvas->rect().center() + QPoint(100, 0);
+            QTest::mousePress(canvas, Qt::LeftButton, mods, at);
+            for (int k = 0; k < 5; ++k) {
+                QTest::qWait(10);
+                at -= QPoint(20, 0);
+                QMouseEvent move(QEvent::MouseMove, QPointF(at), canvas->mapToGlobal(QPointF(at)), Qt::NoButton, Qt::LeftButton, mods);
+                QApplication::sendEvent(canvas, &move);
+            }
+            QTest::mouseRelease(canvas, Qt::LeftButton, mods, at);
+            return canvas->fromDoc({0, 0}).x();
+        };
+        const auto left = [&] { return canvas->fromDoc({0, 0}).x(); };
+        double from = flick();
+        QTRY_VERIFY(left() < from - 20);
+        QTest::mouseClick(canvas, Qt::LeftButton, {}, canvas->rect().center()); // un appui l'arrête
+        double held = left();
+        QTest::qWait(80);
+        QCOMPARE(left(), held);
+        from = flick();
+        QTRY_VERIFY(left() < from - 20);
+        canvas->centerOn({1500, 1000}); // une vue placée autrement aussi
+        held = left();
+        QTest::qWait(80);
+        QCOMPARE(left(), held);
+        for (const int k : {0, 1, 2}) { // Maj, toutes les fenêtres, préférence décochée
+            w.tools().handScrollAll = k == 1;
+            w.tools().flickPanning = k != 2;
+            from = flick(k == 0 ? Qt::ShiftModifier : Qt::NoModifier);
+            QTest::qWait(80);
+            QCOMPARE(left(), from);
+        }
+        w.tools().handScrollAll = false;
+        canvas->session()->setUnsaved(false);
+    }
+
     // Largeurs fractionnaires du menu de Caractère : cochée dès qu'un des calques de texte choisis l'a (PhotoCraft #29630)
     void fractionalWidthsOfSelectedTexts()
     {

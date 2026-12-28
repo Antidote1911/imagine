@@ -126,7 +126,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   Conversion supports Brush, Pencil, Eraser, Mixer Brush, Clone Stamp, History Brush, Blur and Dodge.
   The 21 starting presets use other tools. To try conversion, create a tool preset with the Brush tool.
 - Modifier Keys panel: latch Shift, Ctrl and Alt for touch and pen input on the image
-- Recent files, preferences (tooltips, wheel zoom, animated zoom, zoom resizes windows, zoom clicked point to center, recent file list length, history states, GPU), editable
+- Recent files, preferences (tooltips, wheel zoom, animated zoom, flick panning, zoom resizes windows, zoom clicked point to center, recent file list length, history states, GPU), editable
   keyboard shortcuts and menus, saved as named sets (Edit > Keyboard Shortcuts…, Edit > Menus…); rich tool tooltips and
   quiet mode (Preferences > Notifications)
 - Preferences › General › Image Interpolation: the starting method for Free Transform, Image Rotation, Crop

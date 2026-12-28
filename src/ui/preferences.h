@@ -49,6 +49,7 @@ struct Preferences {
     int springTimingMs = 200;
     bool wheelZooms = false; // « Zoom avec la molette de défilement »
     bool animatedZoom = true;          // « Zoom animé »
+    bool flickPanning = true;          // la vue lâchée en mouvement avec la Main continue de glisser
     bool zoomResizesWindows = false;   // « Le zoom redimensionne les fenêtres »
     // « Afficher les valeurs de transformation » : 0 jamais, sinon le coin du pointeur, 1 haut gauche, 2 haut droite,
     // 3 bas gauche, 4 bas droite (PhotoCraft #18999)

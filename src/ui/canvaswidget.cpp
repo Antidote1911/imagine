@@ -418,6 +418,10 @@ CanvasWidget::CanvasWidget(Session* session, ToolState* tools, QWidget* parent)
     connect(session_, &Session::samplersChanged, this, [this] { update(); });
     connect(session_, &Session::sizeChanged, this, &CanvasWidget::onSizeChanged);
     // Outil Zoom, « Zoom animé » : le bouton maintenu sans bouger zoome en continu après un court instant
+    flickClock_.start();
+    flickTimer_.setInterval(16);
+    flickTimer_.setTimerType(Qt::PreciseTimer);
+    connect(&flickTimer_, &QTimer::timeout, this, &CanvasWidget::flickStep);
     zoomHoldTimer_.setInterval(16);
     connect(&zoomHoldTimer_, &QTimer::timeout, this, [this] {
         if (drag_ != Drag::Zoom || (zoomGesture_ != ZoomGesture::Click && zoomGesture_ != ZoomGesture::Hold)) {
@@ -3201,6 +3205,30 @@ void CanvasWidget::panBy(QPointF screenDelta)
     emit viewChanged();
 }
 
+void CanvasWidget::endFlick()
+{
+    flickTimer_.stop();
+    flick_.stop();
+}
+
+// Un pas de l'élan, en pixels entiers de l'écran ; ce qui reste attend le pas suivant. Une vue changée entre-temps (zoom,
+// centrage, limite de défilement) ou un autre onglet l'arrête (PhotoCraft #32944, #32983)
+void CanvasWidget::flickStep()
+{
+    const auto step = flick_.advance(flickNow());
+    if (!step || !isVisible() || drag_ != Drag::None || offset_ != flickOffset_ || zoom_ != flickZoom_) return endFlick();
+    const double ratio = devicePixelRatioF();
+    const QPointF wanted = flickRest_ + *step * ratio, whole(std::round(wanted.x()), std::round(wanted.y()));
+    flickRest_ = wanted - whole;
+    if (!whole.isNull()) {
+        const QPointF before = offset_;
+        panBy(whole / ratio);
+        flickOffset_ = offset_;
+        if (offset_ == before) return endFlick();
+    }
+    if (!flick_.gliding()) endFlick();
+}
+
 void CanvasWidget::zoomToolAt(double zoom, QPointF anchor)
 {
     const double before = zoom_;
@@ -4079,6 +4107,7 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
     diagnostics::input("pointer.press", session_, tools_, button, mods, eraserTip, zoom_, pen_);
     holdBrushPreview();
     session_->endNudges();
+    endFlick();
     if (drag_ != Drag::None) return;
     emit canvasPressed();
     lastPos_ = pos;
@@ -4114,6 +4143,7 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
     }
     if (button == Qt::MiddleButton || (button == Qt::LeftButton && (spaceDown_ || tools_->tool == Tool::Hand))) {
         drag_ = Drag::Pan;
+        flick_.press(flickNow());
         if (button == Qt::LeftButton && !spaceDown_ && !pen_ && tools_->handKeyHeld) beginBirdsEye(pos);
         updateCursorShape();
         return;
@@ -6194,6 +6224,7 @@ void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifie
         }
         const QPointF screen = viewRotation().map(pos), screenDelta = screen - viewRotation().map(lastPos_);
         panBy(screenDelta);
+        flick_.drag(flickNow(), screenDelta);
         pos = unrotate(screen);
         // « Défilement de toutes les fenêtres », ou Maj : les autres documents défilent d'autant
         if ((tools_->tool == Tool::Hand || spaceDown_) && (tools_->handScrollAll || (mods & Qt::ShiftModifier))) emit panned(screenDelta);
@@ -6593,6 +6624,14 @@ void CanvasWidget::pointerRelease()
         return;
     }
     if (birdsEye_) endBirdsEye(true);
+    // La Main lâchée en mouvement : la vue continue. Pas quand toutes les fenêtres défilent (PhotoCraft #32982)
+    if (const bool all = (tools_->tool == Tool::Hand || spaceDown_) && (tools_->handScrollAll || ((mods_ | pressMods_) & Qt::ShiftModifier));
+        drag_ == Drag::Pan && tools_->flickPanning && !cropPending() && !all && flick_.release(flickNow())) {
+        flickRest_ = {};
+        flickOffset_ = offset_;
+        flickZoom_ = zoom_;
+        flickTimer_.start();
+    } else if (drag_ == Drag::Pan) flick_.stop();
     if (drag_ == Drag::MoveControl) {
         // Un simple clic sur une poignée ou dans la bande de rotation ouvre la boîte telle quelle, à tout zoom (PhotoCraft #26897) ;
         // des pixels qui flottent, eux, attendent un glisser
@@ -10400,6 +10439,7 @@ void CanvasWidget::selectionBrushModifier(int key, bool down)
 
 void CanvasWidget::keyPressEvent(QKeyEvent* e)
 {
+    endFlick();
     if (compare_ && drag_ == Drag::None && !(e->modifiers() & ~Qt::KeypadModifier)) {
         if (e->key() == Qt::Key_Escape || e->key() == Qt::Key_Return || e->key() == Qt::Key_Enter) return emit compareEndRequested();
     }

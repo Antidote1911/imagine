@@ -137,7 +137,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Les 21 préréglages de départ concernent d'autres outils. Créez par exemple un préréglage du Pinceau
   pour essayer la conversion.
 - Panneau Touches de modification : Maj, Ctrl et Alt gardés enfoncés pour le tactile et le stylet sur l'image
-- Fichiers récents, préférences (info-bulles, zoom à la molette, zoom animé, le zoom redimensionne les fenêtres,
+- Fichiers récents, préférences (info-bulles, zoom à la molette, zoom animé, élan de la Main, le zoom redimensionne les fenêtres,
   zoomer sur le point cliqué, longueur de la liste des fichiers récents,
   états d'historique, processeur graphique), raccourcis clavier et menus modifiables, enregistrés en ensembles nommés
   (Edition › Raccourcis clavier…, Edition › Menus…) ; info-bulles enrichies des outils et mode silencieux

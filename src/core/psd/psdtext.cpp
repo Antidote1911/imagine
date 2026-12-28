@@ -332,6 +332,16 @@ Sheet charSheet(const E* run, const Bases& bases, const std::vector<std::string>
 // Entrée des feuilles de caractères nommées : les réglages que fixe le style, sous les noms de PhotoCraft, qui la lit et
 // l'écrit aussi. Les données ne le disent pas : un nom de police tient la famille, la graisse et la pente (PhotoCraft #27571)
 constexpr const char* kSetAttrs = "PhotoCraftSetAttributes";
+// Une feuille de caractères qui ne porte que les formats de caractères d'un style de paragraphe, désignée par la feuille de
+// celui-ci : elle n'est pas un style de caractère du document (PhotoCraft #31481)
+constexpr const char* kParagraphSheet = "PhotoCraftParagraphStyleSheet";
+// Les réglages de paragraphe sous les mêmes noms
+constexpr std::pair<std::string_view, uint32_t> kParaAttrs[] = {
+    {"align", ParaPatch::Alignment}, {"first_line_indent_pt", ParaPatch::IndentFirst}, {"start_indent_pt", ParaPatch::IndentLeft}, {"end_indent_pt", ParaPatch::IndentRight},
+    {"space_before_pt", ParaPatch::SpaceBefore}, {"space_after_pt", ParaPatch::SpaceAfter}, {"auto_leading", ParaPatch::AutoLeading}, {"hyphenate", ParaPatch::Hyphenate},
+    {"hanging_punctuation", ParaPatch::Hanging}, {"hyphenate_word_size", ParaPatch::HyphenLimits}, {"hyphenate_after_first", ParaPatch::HyphenLimits},
+    {"hyphenate_before_last", ParaPatch::HyphenLimits}, {"hyphenate_limit", ParaPatch::HyphenLimits}, {"hyphenation_zone", ParaPatch::HyphenLimits},
+    {"hyphenate_capitalized", ParaPatch::HyphenLimits}, {"word_spacing", ParaPatch::Spacings}, {"letter_spacing", ParaPatch::Spacings}, {"glyph_scaling", ParaPatch::Spacings}};
 
 // Ce que fixe une feuille qui le nomme ; rien pour celle d'une autre application ou d'une version antérieure
 std::optional<CharPatch> namedAttrs(const E* sheet, const std::vector<std::string>& fonts, const CmykSpace* cmyk)
@@ -964,7 +974,7 @@ std::optional<Parsed> parseText(View data, const E* txt2, const CmykSpace* cmyk)
         // Feuilles de style nommées
         const auto named = [&](const std::vector<E>& set, const E* normal, bool paragraphStyle, std::vector<TextStyle>& to) {
             for (const E& s : set) {
-                if (&s == normal || to.size() >= 1000) continue;
+                if (&s == normal || to.size() >= 1000 || (!paragraphStyle && s.get(kParagraphSheet))) continue;
                 TextStyle style{Sheets::nameOf(&s, normal), {}, {}};
                 if (style.name.empty()) continue;
                 // Le style fixe ce qui y diffère de la feuille de base ; un style de paragraphe, aussi la feuille de caractères
@@ -977,9 +987,20 @@ std::optional<Parsed> parseText(View data, const E* txt2, const CmykSpace* cmyk)
                     ParaStyle base, own;
                     paragraphSheet(base, normal ? normal->get("Properties") : nullptr, {nullptr, nullptr, nullptr});
                     paragraphSheet(own, s.get("Properties"), {normal ? normal->get("Properties") : nullptr, nullptr, nullptr});
-                    style.paras.add(ParaPatch::between(base, own));
+                    // Ce que la feuille dit fixer, sinon ce qui diffère (PhotoCraft #31481)
+                    if (const E* set = s.get(kSetAttrs); set && set->list()) {
+                        ParaPatch p;
+                        p.value = own;
+                        for (const E& e : *set->list())
+                            for (const auto& [name, field] : kParaAttrs)
+                                if (e.str() && *e.str() == name) p.fields |= field;
+                        style.paras.add(p);
+                    } else style.paras.add(ParaPatch::between(base, own));
                     const E* under = s.get("DefaultStyleSheet");
-                    if (const E* sheet = under ? at(*sheets.chars, under->whole()) : nullptr; sheet && sheet != sheets.normalChar) chars(sheet);
+                    if (const E* sheet = under ? at(*sheets.chars, under->whole()) : nullptr; sheet && sheet != sheets.normalChar) {
+                        if (const auto set = namedAttrs(sheet, sheets.fonts, cmyk)) style.chars.add(*set);
+                        else chars(sheet);
+                    }
                 } else if (const auto set = namedAttrs(&s, sheets.fonts, cmyk)) style.chars.add(*set);
                 else chars(&s);
                 to.push_back(std::move(style));
@@ -1259,6 +1280,9 @@ E buildEngine(const TextContent& t, const std::optional<E>& old, const TextStyle
         return 0;
     };
     const bool named = !styles.character.empty() || !styles.paragraph.empty();
+    // La feuille de caractères de chaque style de paragraphe, après celles des styles de caractères ; 0 : celle de base
+    std::vector<int64_t> paragraphChars;
+    for (int64_t next = static_cast<int64_t>(styles.character.size()) + 1; const TextStyle& s : styles.paragraph) paragraphChars.push_back(s.chars.empty() ? 0 : next++);
     std::vector<E> sheets, lengths;
     {
         const OldRuns before(e, "StyleRun", units);
@@ -1296,8 +1320,9 @@ E buildEngine(const TextContent& t, const std::optional<E>& old, const TextStyle
                 else continue;
                 if (kept == style.spacing.*k.range) data.erase(k.engine);
             }
-            E sheet = E::dict({{"DefaultStyleSheet", E::of(0)}, {"Properties", over(properties, std::move(data))}});
-            if (const int64_t k = index(styles.paragraph, style.paraStyle)) sheet.set("Parent", E::of(k));
+            const int64_t k = index(styles.paragraph, style.paraStyle);
+            E sheet = E::dict({{"DefaultStyleSheet", E::of(k ? paragraphChars[static_cast<size_t>(k) - 1] : 0)}, {"Properties", over(properties, std::move(data))}});
+            if (k) sheet.set("Parent", E::of(k));
             paragraphs.push_back(E::dict({{"ParagraphSheet", std::move(sheet)}}));
             paragraphLengths.push_back(E::of(static_cast<int64_t>(i) + 1 - from));
             from = static_cast<int64_t>(i) + 1;
@@ -1354,10 +1379,45 @@ E buildEngine(const TextContent& t, const std::optional<E>& old, const TextStyle
     if (named || !normalChar || !normalParagraph || listOf(res.get("StyleSheetSet")).size() > 1 || listOf(res.get("ParagraphSheetSet")).size() > 1) {
         std::vector<E> set{normalChar ? *normalChar : E::dict({{"Name", E::string("Normal RGB")}, {"StyleSheetData", styleData(runs.front().style, 0)}})};
         for (const TextStyle& s : styles.character) set.push_back(namedCharSheet(s, resolvedCharacter(styles, {}, s.name), fontIndex));
+        for (const TextStyle& s : styles.paragraph)
+            if (!s.chars.empty()) {
+                E sheet = namedCharSheet(s, resolvedCharacter(styles, s.name, {}), fontIndex);
+                sheet.set(kParagraphSheet, E::of(true));
+                set.push_back(std::move(sheet));
+            }
+        // Une plage ne dit que les fonctions OpenType qui s'écartent du départ : les autres viendraient de ces feuilles
+        if (const E* list = dict.path({"StyleRun", "RunArray"}); list && list->list()) {
+            std::vector<E> filled = *list->list();
+            for (const auto& [key, bit] : kEngineFeatures) {
+                const auto holds = [&, key = key](const E& s) {
+                    const E* data = s.get("StyleSheetData");
+                    return data && data->get(key);
+                };
+                if (std::ranges::none_of(set, holds)) continue;
+                for (E& run : filled) {
+                    const E* data = run.path({"StyleSheet", "StyleSheetData"});
+                    if (!data || data->get(key)) continue;
+                    E whole = *data, sheet = *run.get("StyleSheet");
+                    whole.set(key, E::of(bit == CharStyle::Calt));
+                    sheet.set("StyleSheetData", std::move(whole));
+                    run.set("StyleSheet", std::move(sheet));
+                }
+            }
+            part("StyleRun").set("RunArray", E::list(std::move(filled)));
+        }
         res.set("StyleSheetSet", E::list(std::move(set)));
         std::vector<E> pset{normalParagraph ? *normalParagraph : E::dict({{"Name", E::string("Normal RGB")}, {"DefaultStyleSheet", E::of(0)}, {"Properties", paragraphData(ParaStyle{})}})};
-        for (const TextStyle& s : styles.paragraph)
-            pset.push_back(E::dict({{"Name", E::string(s.name)}, {"DefaultStyleSheet", E::of(0)}, {"Parent", E::of(0)}, {"Properties", paragraphData(resolvedParagraph(styles, s.name))}}));
+        if (pset.front().get("DefaultStyleSheet")) pset.front().set("DefaultStyleSheet", E::of(0)); // les feuilles ont changé de rang
+        // Le style de paragraphe de base n'est pas dans le fichier : ce qu'un style en tient reste avec lui
+        const uint32_t inherited = ParaPatch::between(ParaStyle{}, resolvedParagraph(styles, {})).fields;
+        for (size_t i = 0; i < styles.paragraph.size(); ++i) {
+            const TextStyle& s = styles.paragraph[i];
+            std::vector<E> names;
+            for (const auto& [name, field] : kParaAttrs)
+                if ((s.paras.fields | inherited) & field) names.push_back(E::string(std::string(name)));
+            pset.push_back(E::dict({{"Name", E::string(s.name)}, {"DefaultStyleSheet", E::of(paragraphChars[i])}, {"Parent", E::of(0)},
+                                    {"Properties", paragraphData(resolvedParagraph(styles, s.name))}, {kSetAttrs, E::list(std::move(names))}}));
+        }
         res.set("ParagraphSheetSet", E::list(std::move(pset)));
         res.set("TheNormalStyleSheet", E::of(0));
         res.set("TheNormalParagraphSheet", E::of(0));

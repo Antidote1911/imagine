@@ -12,6 +12,7 @@
 #include "core/textpath.h"
 #include "core/pyramid.h"
 #include "core/transform.h"
+#include "flickpan.h"
 #include "session.h"
 #include "spellcheck.h"
 #include "textrender.h"
@@ -1604,6 +1605,15 @@ private:
     QPointF zoomStartDoc_, zoomEndDoc_; // rectangle de zoom, dans le document
     QElapsedTimer zoomClock_;
     QTimer zoomHoldTimer_;
+    // L'élan de la Main : lancé au relâchement, arrêté par un appui, une touche ou tout autre changement de la vue
+    FlickPan flick_;
+    QTimer flickTimer_;
+    QElapsedTimer flickClock_;
+    QPointF flickRest_, flickOffset_; // la part de pixel pas encore parcourue, et la vue que l'élan a laissée
+    double flickZoom_ = 0;
+    double flickNow() const { return static_cast<double>(flickClock_.nsecsElapsed()) * 1e-9; }
+    void flickStep();
+    void endFlick();
     QRect hoverOutline_;
     int panelHover_ = -1;
     int rollover_ = -1; // calque survolé dans la vue (outil Déplacement), signalé au panneau Calques

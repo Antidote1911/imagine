@@ -52065,6 +52065,67 @@ void testPsdStyleSetAttributes()
     CHECK(same && !(same->chars.fields & (P::Size | P::Color)) && !(same->chars.styles & S::Underline));
 }
 
+// Un style de paragraphe garde dans un PSD ses formats de caractères, sans devenir aussi un style de caractère (PhotoCraft #31481)
+void testPsdParagraphStyleCharacters()
+{
+    using P = CharPatch;
+    using S = CharStyle;
+    using Q = ParaPatch;
+    Document d(200, 80);
+    const auto style = [](const char* name, uint32_t chars, int styles, uint32_t openType, uint32_t paras) {
+        TextStyle s{name, {}, {}};
+        CharPatch p;
+        p.fields = chars, p.styles = static_cast<uint8_t>(styles), p.openType = openType;
+        p.value.family = "Georgia", p.value.style = "Bold", p.value.size = 30, p.value.color = {0, 0, 1}, p.value.tracking = 50, p.value.styles = S::Underline, p.value.openType |= S::Salt;
+        s.chars.add(p);
+        ParaPatch q;
+        q.fields = paras;
+        q.value.align = TextContent::Align::Center, q.value.indentLeft = 12, q.value.hyphenate = true, q.value.hyphenation.limit = 5;
+        s.paras.add(q);
+        return s;
+    };
+    d.textStyles.character.push_back(style("Caractère", P::Size, 0, 0, 0));
+    d.textStyles.paragraph.push_back(style("Sans caractères", 0, 0, 0, Q::Alignment | Q::HyphenLimits));
+    d.textStyles.paragraph.push_back(style("Titre", P::Family | P::FontStyle | P::Size | P::Color | P::Tracking, S::Underline, S::Salt, Q::Alignment | Q::IndentLeft));
+    d.textStyles.paragraph.push_back(style("Corps", P::Size, 0, 0, 0));
+    TextContent t;
+    t.text = "Un\nDeux";
+    t.family = "Arial";
+    t.size = 48;
+    TextContent titled = withTextStyle(d.textStyles, t, true, "Titre", true);
+    CHECK(titled.size == 30 && titled.hasFeature(S::Salt));
+    titled.openType &= ~uint32_t(S::Salt); // un remplacement : le texte n'a pas cette fonction, son style si
+    d.layer(d.addLayer("Titre")).text = std::make_shared<const TextContent>(titled);
+    d.layer(d.addLayer("Texte")).text = std::make_shared<const TextContent>(t);
+    Document back = d;
+    for (int again = 0; again < 2; ++again) {
+        std::string error;
+        const std::vector<uint8_t> bytes = writePsd(back, error);
+        CHECK(!bytes.empty() && error.empty());
+        Document read(1, 1);
+        CHECK(readPsd(bytes, read, error));
+        back = std::move(read);
+        CHECK(back.textStyles.character.size() == 1 && back.textStyles.paragraph.size() == 3);
+        for (const TextStyle& s : d.textStyles.paragraph) {
+            const TextStyle* r = findTextStyle(back.textStyles, true, s.name);
+            CHECK(r);
+            if (!r) continue;
+            CHECK(r->chars.fields == s.chars.fields && r->chars.styles == s.chars.styles && r->chars.openType == s.chars.openType && r->paras.fields == s.paras.fields);
+            CharStyle a, b;
+            s.chars.apply(a), r->chars.apply(b);
+            ParaStyle pa, pb;
+            s.paras.apply(pa), r->paras.apply(pb);
+            CHECK(a == b && pa == pb);
+        }
+        CHECK(back.layerCount() == 2 && back.layer(0).text && back.layer(1).text);
+        if (back.layerCount() != 2 || !back.layer(0).text || !back.layer(1).text) return;
+        const TextContent &first = *back.layer(0).text, &second = *back.layer(1).text;
+        CHECK(first.paraStyle == "Titre" && first.charStyle.empty() && first.size == 30 && first.align == TextContent::Align::Center);
+        CHECK(!first.hasFeature(S::Salt));
+        CHECK(second.paraStyle.empty() && second.charStyle.empty() && second.size == 48 && !second.has(S::Underline));
+    }
+}
+
 void testTextStyles()
 {
     Document d(100, 50);
@@ -55177,6 +55238,7 @@ static void testFrequencySeparation()
     X(testPsdTextAlternates) \
     X(testPsdStylesWithoutText) \
     X(testPsdStyleSetAttributes) \
+    X(testPsdParagraphStyleCharacters) \
     X(testFillInks) \
     X(testDynamicText) \
     X(testTextNamesAndScale) \

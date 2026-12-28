@@ -293,6 +293,12 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       contour, boîte et pastilles cachés, lignes de tracé du menu grisées (#27735), essai `otherShapeClickDeselectsPath`.
       Largeurs fractionnaires cochée dès qu'un calque de texte choisi l'a (#29630), essai `fractionalWidthsOfSelectedTexts`.
       Déjà conformes : le corps dans une boîte sur plusieurs textes (#25390), les champs d'une boîte déformée (#28330).
+- [x] Série 360 : élan de l'outil Main : la vue lâchée en mouvement continue et ralentit, sauf quand toutes les fenêtres défilent (#32944, #32982, #32983) ;
+      préférence « Activer le panoramique par balayage » (nom français non vérifié), essai `handFlickGlides`.
+      PSD : un style de paragraphe garde sa police, son corps, sa couleur et ses autres formats de caractères (#31481) ; une fonction OpenType
+      coupée dans un texte ne revient plus par son style ; essai `testPsdParagraphStyleCharacters`. Le style de paragraphe de base n'est
+      toujours pas dans le fichier.
+- [ ] Contour de l'outil Cadre : PhotoCraft montre un nuancier sous « Aucune couleur » (#33937) ; ici aucune pastille de contour n'en a.
 - [ ] Maj pendant le glisser d'un point d'ancrage avec la Sélection directe : aucune contrainte ici ; PhotoCraft n'en documente pas.
 - [ ] Dégradé classique sur un objet dynamique : le message de PhotoCraft a aussi En savoir plus (#12584).
 - [ ] Maximiser la compatibilité PSD : PhotoCraft part de Demander (#25904). Ici la question n'a pas de « Ne plus afficher » et viendrait

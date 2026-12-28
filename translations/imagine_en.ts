@@ -20398,6 +20398,10 @@ Do you want to continue?</translation>
         <translation>Animated Zoom</translation>
     </message>
     <message>
+        <source>Activer le panoramique par balayage</source>
+        <translation>Enable Flick Panning</translation>
+    </message>
+    <message>
         <source>Notifications</source>
         <translation>Notifications</translation>
     </message>

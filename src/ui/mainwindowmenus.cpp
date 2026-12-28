@@ -1427,6 +1427,7 @@ void MainWindow::applyPreferences()
     toolBox_->shiftKeyForSwitch = prefs_.shiftKeyForTools;
     toolBox_->setGroupsOnHover(prefs_.toolGroupsOnHover);
     tools_.animatedZoom = prefs_.animatedZoom;
+    tools_.flickPanning = prefs_.flickPanning;
     tools_.zoomResizesWindows = prefs_.zoomResizesWindows;
     tools_.zoomClickedToCenter = prefs_.zoomClickedToCenter;
     tools_.textPrefs = {prefs_.textAutoSize, prefs_.textEscCommits, prefs_.textPlaceholder, prefs_.textAlternates, prefs_.textSpelling,

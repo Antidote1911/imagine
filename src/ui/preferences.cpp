@@ -368,6 +368,7 @@ Preferences Preferences::load()
     p.springTimingMs = std::clamp(s.value(QStringLiteral("prefs/springTimingMs"), p.springTimingMs).toInt(), 200, 2000);
     p.wheelZooms = s.value(QStringLiteral("prefs/wheelZooms"), p.wheelZooms).toBool();
     p.animatedZoom = s.value(QStringLiteral("prefs/animatedZoom"), p.animatedZoom).toBool();
+    p.flickPanning = s.value(QStringLiteral("prefs/flickPanning"), p.flickPanning).toBool();
     p.zoomResizesWindows = s.value(QStringLiteral("prefs/zoomResizesWindows"), p.zoomResizesWindows).toBool();
     p.showReferencePoint = s.value(QStringLiteral("prefs/showReferencePoint"), p.showReferencePoint).toBool();
     p.toolGroupsOnHover = s.value(QStringLiteral("prefs/toolGroupsOnHover"), p.toolGroupsOnHover).toBool();
@@ -525,6 +526,7 @@ void Preferences::save() const
     s.setValue(QStringLiteral("prefs/springTimingMs"), springTimingMs);
     s.setValue(QStringLiteral("prefs/wheelZooms"), wheelZooms);
     s.setValue(QStringLiteral("prefs/animatedZoom"), animatedZoom);
+    s.setValue(QStringLiteral("prefs/flickPanning"), flickPanning);
     s.setValue(QStringLiteral("prefs/zoomResizesWindows"), zoomResizesWindows);
     s.setValue(QStringLiteral("prefs/arrowsRotateTip"), arrowsRotateTip);
     s.setValue(QStringLiteral("prefs/transformationValues"), transformationValues);
@@ -1030,6 +1032,9 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     tools->addLayout(sensitivity);
     sensitivity->setRowVisible(timing, spring->isChecked());
     QObject::connect(spring, &QCheckBox::toggled, sensitivity, [=](bool on) { sensitivity->setRowVisible(timing, on); });
+    auto* flick = check(QCoreApplication::translate("Preferences", "Activer le panoramique par balayage"), prefs.flickPanning);
+    flick->setObjectName(QStringLiteral("flickPanning"));
+    tools->addWidget(flick);
     tools->addWidget(animated);
     tools->addWidget(resizes);
     tools->addWidget(wheel);
@@ -2311,6 +2316,7 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     prefs.ignoreRotation = ignoreRotation->isChecked();
     prefs.wheelZooms = wheel->isChecked();
     prefs.animatedZoom = animated->isChecked();
+    prefs.flickPanning = flick->isChecked();
     prefs.zoomResizesWindows = resizes->isChecked();
     prefs.zoomClickedToCenter = clicked->isChecked();
     prefs.arrowsRotateTip = arrows->isChecked();
