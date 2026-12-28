@@ -782,9 +782,11 @@ Rect RetouchStroke::stamp(const BrushStroke::Dab& tipDab, float pressure, bool t
     if (protect) prepareDetail(box, std::hypot(cx - lastX_, cy - lastY_), r);
     const bool repeat = !firstDab && !timed && cx == lastX_ && cy == lastY_;
     first_ = false;
-    lastX_ = cx;
-    lastY_ = cy;
-    if (box.empty()) return {};
+    const float fromX = std::exchange(lastX_, cx), fromY = std::exchange(lastY_, cy);
+    if (box.empty()) {
+        lastBox_ = {};
+        return {};
+    }
     const int ox = layer_.x, oy = layer_.y;
     const auto readPx = [&](const TileBuffer& t, int x, int y, float* o) {
         const Rgba8 p = t.pixel(x - from.x, y - from.y);
@@ -849,6 +851,15 @@ Rect RetouchStroke::stamp(const BrushStroke::Dab& tipDab, float pressure, bool t
     });
     if (!covered) return {};
     if (exact_) return dabExact(box, cov, mods, {cx, cy, pressure, firstDab, timed, repeat});
+    if (s_.kind == RetouchKind::Smudge && !seen_ && !dynamics_ && !texture_ && !bitmap && !s_.singleChannel && s_.mode == BlendMode::Normal && s_.strength > 0 &&
+        s_.strength < 1 && !b_.pressureSize && b_.roundness >= 1 && b_.angle == 0 && !onePixelTip(b_)) {
+        if (!selection_.empty()) rows([&](int y) { // la pointe seule : la sélection dose à sa place chaque pixel touché
+            for (int x = 0; x < bw; ++x) cov[static_cast<size_t>(y) * bw + x] = tipAt(box.x + x, box.y + y);
+        });
+        const Rect before = std::exchange(lastBox_, box);
+        if (const auto done = smudgeAlong(before.empty() ? box : before.united(box), cov, firstDab ? cx : fromX, firstDab ? cy : fromY, r, firstDab)) return *done;
+        if (!selection_.empty()) rows([&](int y) { coverRow(y, 0, bw); });
+    }
 
     // Pixels de travail : le tampon et ses voisins (bords du document répétés)
     int halo = 0;
@@ -1332,6 +1343,92 @@ Rect RetouchStroke::stamp(const BrushStroke::Dab& tipDab, float pressure, bool t
         for (int c = 0; c < 4; ++c) q[c] = static_cast<uint8_t>(std::lround(was[c] + (q[c] - was[c]) * w));
     });
     return box;
+}
+
+// Doigt : la couleur se porte par pas d'un vingtième de la pointe et non d'un tampon à l'autre, et reprend chaque pixel d'avant son
+// dépôt : les tampons qui se recouvrent ne la renforcent plus (PhotoCraft #12956). swept : les deux tampons ; (fromX, fromY) : le
+// centre de celui d'avant ; cov : la pointe en (lastX_, lastY_), sans la sélection. Mesuré en RVB 8 bits, loin des bords de l'image
+std::optional<Rect> RetouchStroke::smudgeAlong(Rect swept, const std::vector<float>& cov, float fromX, float fromY, float r, bool start)
+{
+    const float dx = lastX_ - fromX, dy = lastY_ - fromY, distance = std::hypot(dx, dy);
+    const int R = carryRadius_, side = 2 * R + 1;
+    if (!(distance <= static_cast<float>(R))) return std::nullopt;
+    const auto square = [&](float x, float y) { return Rect{static_cast<int>(std::floor(x)) - R, static_cast<int>(std::floor(y)) - R, side, side}; };
+    const Rect area = swept.united(square(fromX, fromY)).united(square(lastX_, lastY_));
+    if (area.intersected(clip_) != area) return std::nullopt;
+    const size_t aw = static_cast<size_t>(area.w), count = aw * static_cast<size_t>(area.h);
+    std::vector<uint8_t> bytes(count * 4), touched(count);
+    layer_.pixels.readRect(area.translated(-layer_.x, -layer_.y), bytes.data(), static_cast<std::ptrdiff_t>(aw * 4));
+    std::vector<float>& work = working_;
+    if (work.size() < count * 4) work.resize(count * 4);
+    parallelRows(area.h, count, [&](int y) {
+        for (size_t i = static_cast<size_t>(y) * aw; i < static_cast<size_t>(y + 1) * aw; ++i) toStraight(&bytes[i * 4], &work[i * 4]);
+    });
+    const auto index = [&](int x, int y) { return static_cast<size_t>(y - area.y) * aw + static_cast<size_t>(x - area.x); };
+    if (carry_.empty()) {
+        carry_.resize(static_cast<size_t>(side) * static_cast<size_t>(side) * 4);
+        const Rect at = square(lastX_, lastY_);
+        const float finger[4] = {s_.finger.r / 255.0f, s_.finger.g / 255.0f, s_.finger.b / 255.0f, s_.finger.a / 255.0f};
+        for (int qy = 0; qy < side; ++qy)
+            for (int qx = 0; qx < side; ++qx) {
+                const float* p = s_.fingerPainting ? finger : &work[index(at.x + qx, at.y + qy) * 4];
+                float* q = &carry_[(static_cast<size_t>(qy) * side + qx) * 4];
+                for (int k = 0; k < 3; ++k) q[k] = p[k] * p[3];
+                q[3] = p[3];
+            }
+    }
+    // La pointe du tampon, lue entre ses pixels aux places d'avant
+    const Rect box = lastBox_;
+    const auto tip = [&](int x, int y) {
+        return box.contains(x, y) ? cov[static_cast<size_t>(y - box.y) * static_cast<size_t>(box.w) + static_cast<size_t>(x - box.x)] : 0.0f;
+    };
+    const float unit = std::max(b_.size, 20.0f) / 20;
+    const int steps = std::clamp(static_cast<int>(std::ceil(distance / unit)), 1, 8);
+    const float share = distance > 0 ? distance / (static_cast<float>(steps) * unit) : 1.0f;
+    const float deposit = 1 - std::pow(1 - s_.strength, share), keep = std::pow(s_.strength, share);
+    const bool disc = start && s_.fingerPainting && b_.hardness >= 1; // la peinture au doigt commence pleine dans une pointe nette
+    for (int step = 1; step <= steps; ++step) {
+        const float t = static_cast<float>(step) / static_cast<float>(steps), ax = fromX + dx * t, ay = fromY + dy * t;
+        const float ox = lastX_ - ax, oy = lastY_ - ay;
+        const int ix = static_cast<int>(std::floor(ox)), iy = static_cast<int>(std::floor(oy));
+        const float tx = ox - static_cast<float>(ix), ty = oy - static_cast<float>(iy);
+        const Rect at = square(ax, ay);
+        parallelRows(side, static_cast<size_t>(side) * static_cast<size_t>(side), [&](int qy) {
+            const int y = at.y + qy;
+            for (int qx = 0; qx < side; ++qx) {
+                const int x = at.x + qx;
+                const size_t i = index(x, y);
+                float *px = &work[i * 4], *q = &carry_[(static_cast<size_t>(qy) * side + qx) * 4];
+                const float before[4] = {px[0] * px[3], px[1] * px[3], px[2] * px[3], px[3]};
+                float k;
+                if (disc && std::hypot(static_cast<float>(x) + 0.5f - ax, static_cast<float>(y) + 0.5f - ay) <= r) k = 1;
+                else if (tx == 0 && ty == 0) k = tip(x + ix, y + iy);
+                else k = std::lerp(std::lerp(tip(x + ix, y + iy), tip(x + ix + 1, y + iy), tx), std::lerp(tip(x + ix, y + iy + 1), tip(x + ix + 1, y + iy + 1), tx), ty);
+                if (k > 0 && !selection_.empty()) k *= selection_.at(x, y) / 255.0f;
+                if (k > 0) {
+                    float src[4] = {0, 0, 0, q[3]};
+                    for (int c = 0; c < 3; ++c) src[c] = q[3] > 1e-6f ? q[c] / q[3] : 0.0f;
+                    mixPremultiplied(px, src, k * deposit);
+                    touched[i] = 1;
+                }
+                for (int c = 0; c < 4; ++c) q[c] = q[c] * keep + before[c] * (1 - keep);
+            }
+        });
+    }
+    Rect changed;
+    for (int y = 0; y < area.h; ++y)
+        for (int x = 0; x < area.w; ++x) {
+            const size_t i = static_cast<size_t>(y) * aw + static_cast<size_t>(x);
+            if (!touched[i]) continue;
+            uint8_t q[4];
+            if (keepAlpha_) work[i * 4 + 3] = bytes[i * 4 + 3] / 255.0f;
+            toPremultiplied(&work[i * 4], q);
+            if (std::memcmp(q, &bytes[i * 4], 4) == 0) continue;
+            std::memcpy(&bytes[i * 4], q, 4);
+            changed = changed.united({area.x + x, area.y + y, 1, 1});
+        }
+    if (!changed.empty()) layer_.pixels.writeRect(changed.translated(-layer_.x, -layer_.y), &bytes[index(changed.x, changed.y) * 4], static_cast<std::ptrdiff_t>(aw * 4));
+    return changed;
 }
 
 float gradedWeightForTest(float d, float tol)

@@ -125,6 +125,8 @@ private:
     // vrai si elle n'est pas nulle
     Rect blurExact(Rect box, const std::vector<float>& cov, const std::function<bool(Rect)>& cover);
     void smudgeExact(Rect box, const std::vector<float>& cov, const DabAt& at, std::vector<float>& out);
+    // Doigt sous 100 % d'intensité ; rien où ce n'est pas mesuré, et le tampon ordinaire le remplace
+    std::optional<Rect> smudgeAlong(Rect box, const std::vector<float>& cov, float cx, float cy, float r, bool start);
     void readWork(Rect r, float* out); // coordonnées du document
     void writeWork(Rect r, const float* in);
     void readBase(Rect r, float* out) const;
@@ -148,6 +150,7 @@ private:
     std::vector<uint8_t> underTip_; // Remplacement de couleur aux limites reliées : les pixels sous la pointe, même hors de la sélection
     std::vector<float> carry_;                                             // Doigt : couleur portée (prémultipliée)
     int carryRadius_ = 0;
+    Rect lastBox_; // Doigt : le tampon d'avant
     // Remplacement de couleur : un tampon que l'espacement met au bout du trait attend que le pointeur le dépasse
     // (PhotoCraft #12524), à sa place et dans la direction qu'il avait
     struct Held {
