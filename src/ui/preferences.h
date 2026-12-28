@@ -248,7 +248,8 @@ QStringList preferencePageIds();
 // Ouvre la boîte à la page demandée ; vrai si l'utilisateur a validé (prefs contient alors les réglages).
 // largeTabs : suit « Grands onglets » tant que la boîte est ouverte (PhotoCraft #26017)
 bool askPreferences(QWidget* parent, Preferences& prefs, int page, const std::function<void(bool)>& largeTabs = {},
-                    const std::function<void(const Preferences&)>& checker = {}); // checker : le damier choisi, montré tout de suite
+                    const std::function<void(const Preferences&)>& checker = {}, // le damier choisi, montré tout de suite
+                    const std::function<void()>& workspacesRestored = {}); // les espaces prédéfinis supprimés viennent de revenir
 // La seule liste des disques de travail, ouverte par Ctrl+Alt au lancement (PhotoCraft #25984) ; vrai si elle a changé
 bool askScratchDisks(QWidget* parent, Preferences& prefs);
 // Général › Réinitialiser toutes les boîtes d'avertissement : les « Ne plus afficher » cochés sont oubliés

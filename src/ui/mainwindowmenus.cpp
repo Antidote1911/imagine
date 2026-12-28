@@ -1420,8 +1420,8 @@ void MainWindow::openPreferences(int page)
     prefs_.pathColor = tools_.pathColor;
     prefs_.pathWidth = tools_.pathThickness;
     Preferences p = prefs_;
-    const bool accepted = askPreferences(this, p, page, [this](bool on) { area_->setLargeTabs(on); }, [this](const Preferences& draft) { showChecker(draft); });
-    refreshWorkspaceMenu(); // Restaurer les espaces de travail par défaut agit tout de suite
+    const bool accepted = askPreferences(this, p, page, [this](bool on) { area_->setLargeTabs(on); }, [this](const Preferences& draft) { showChecker(draft); },
+                                         [this] { refreshWorkspaceMenu(); });
     showChecker(accepted ? p : prefs_);
     area_->setLargeTabs((accepted ? p : prefs_).largeTabs);
     prefs_.resetOnQuit = p.resetOnQuit; // confirmé dans sa propre boîte, même si celle-ci est annulée
@@ -1749,11 +1749,15 @@ std::vector<ShortcutEntry> MainWindow::shortcutEntries() const
         QAction* a = commands_.value(id);
         if (!a) continue;
         const QString keys = primaryKeys_.value(id);
+        // Un espace de travail prédéfini supprimé quitte l'onglet Menus, et la liste s'il n'a pas de touche (PhotoCraft #26020)
+        const bool deleted = id.startsWith(QLatin1String("window.workspace.")) && deletedWorkspaces().contains(id.mid(17));
+        if (deleted && keys.isEmpty() && alternateKeys_.value(id).isEmpty()) continue;
         entries.push_back({id, e.path(), labels_.value(id), defaultKeys_.value(id), keys, a->property(ColorMenu::kHidden).toBool(),
                            a->property(ColorMenu::kColor).toInt()});
         entries.back().importNames = {QString::fromUtf8(e.labelEn), QString::fromUtf8(e.labelFr)};
         if (legacyUndo_ && id == "edit.toggleLastState") entries.back().importNames << "Toggle Last State" << QStringLiteral("Basculer vers le dernier état");
         entries.back().shortcutOnly = e.hidden();
+        entries.back().panelOnly = deleted;
         entries.back().toolCommand = id.startsWith(QLatin1String("brush.mixer.")) || id.startsWith(QLatin1String("tools."));
         if (layersPanelCommands().contains(id)) entries.back().panel = tr("Calques");
         for (const PanelCommand& row : panelCommands())

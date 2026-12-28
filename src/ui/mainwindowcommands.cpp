@@ -2332,7 +2332,14 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
                  form->addRow(buttons);
                  connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
                  connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
-                 connect(name, &QLineEdit::textChanged, buttons, [buttons](const QString& t) { buttons->button(QDialogButtonBox::Ok)->setEnabled(!t.trimmed().isEmpty()); });
+                 connect(name, &QLineEdit::textChanged, buttons, [this, buttons](const QString& t) {
+                     // Le nom d'un espace prédéfini, même supprimé, reste pris (PhotoCraft #26020)
+                     const QString wanted = t.trimmed();
+                     const bool taken = std::ranges::any_of(kBuiltinWorkspaces, [&](const QString& id) {
+                         return !wanted.compare(id, Qt::CaseInsensitive) || !wanted.compare(workspaceTitle(id), Qt::CaseInsensitive);
+                     });
+                     buttons->button(QDialogButtonBox::Ok)->setEnabled(!wanted.isEmpty() && !taken);
+                 });
                  if (dlg.exec() != QDialog::Accepted) return;
                  const QString n = name->text().trimmed();
                  if (customWorkspaces().contains(n) &&

@@ -2165,9 +2165,12 @@ bool MainWindow::deleteWorkspace(const QString& name)
         QStringList deleted = deletedWorkspaces();
         if (!kBuiltinWorkspaces.contains(name) || workspace_ == name || deleted.contains(name)) return false;
         s.setValue(QStringLiteral("workspace/deletedBuiltin"), deleted << name);
-        QVariantMap modified = s.value(QStringLiteral("workspace/modified")).toMap();
-        modified.remove(name);
-        s.setValue(QStringLiteral("workspace/modified"), modified);
+        for (const QString& key : {QStringLiteral("workspace/modified"), QStringLiteral("workspace/ownToolbars")}) {
+            QVariantMap kept = s.value(key).toMap();
+            if (kept.remove(name)) s.setValue(key, kept);
+        }
+        QStringList bars = s.value(QStringLiteral("workspace/optionsHidden")).toStringList();
+        if (bars.removeAll(name)) s.setValue(QStringLiteral("workspace/optionsHidden"), bars);
         refreshWorkspaceMenu();
         return true;
     }
@@ -2235,8 +2238,11 @@ void MainWindow::refreshWorkspaceMenu()
     for (const QString& id : kBuiltinWorkspaces)
         if (QAction* a = commands_.value(QStringLiteral("window.workspace.") + id)) {
             a->setChecked(id == workspace_);
-            a->setVisible(!deleted.contains(id));
-            a->setEnabled(!deleted.contains(id));
+            const bool absent = deleted.contains(id);
+            a->setEnabled(!absent);
+            if (a->property(ColorMenu::kAbsent).toBool() == absent) continue; // la personnalisation des menus garde son choix
+            a->setProperty(ColorMenu::kAbsent, absent);
+            a->setVisible(!absent);
         }
     for (QAction* a : customWorkspaceActions_) a->setChecked(QStringLiteral("custom:") + a->text() == workspace_);
     if (QAction* reset = commands_.value(QStringLiteral("workspace.reset"))) reset->setText(tr("Réinitialiser %1").arg(workspaceTitle(workspace_)));

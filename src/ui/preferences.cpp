@@ -792,7 +792,8 @@ bool askScratchDisks(QWidget* parent, Preferences& prefs)
     return true;
 }
 
-bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::function<void(bool)>& largeTabs, const std::function<void(const Preferences&)>& checker)
+bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::function<void(bool)>& largeTabs, const std::function<void(const Preferences&)>& checker,
+                    const std::function<void()>& workspacesRestored)
 {
     QDialog dlg(parent);
     dlg.setWindowTitle(QCoreApplication::translate("Preferences", "Préférences"));
@@ -992,8 +993,9 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     // Remet tout de suite dans les listes les espaces prédéfinis supprimés (PhotoCraft #26020)
     auto* restoreWorkspaces = new QPushButton(QCoreApplication::translate("Preferences", "Restaurer les espaces de travail par défaut"));
     restoreWorkspaces->setObjectName(QStringLiteral("prefsRestoreWorkspaces"));
-    QObject::connect(restoreWorkspaces, &QPushButton::clicked, &dlg, [&dlg] {
+    QObject::connect(restoreWorkspaces, &QPushButton::clicked, &dlg, [&dlg, workspacesRestored] {
         QSettings().remove(QStringLiteral("workspace/deletedBuiltin"));
+        if (workspacesRestored) workspacesRestored();
         QMessageBox::information(&dlg, QCoreApplication::translate("Preferences", "Préférences"), QCoreApplication::translate("Preferences", "Tous les espaces de travail prédéfinis sont de nouveau disponibles."));
     });
     auto* restoreRow = new QHBoxLayout;
@@ -2457,8 +2459,8 @@ bool resetSavedSettings()
     static const QSet<QString> kept{
         QStringLiteral("files/recent"), QStringLiteral("files/recentOpened"), QStringLiteral("prefs/userDictionary"),
         QStringLiteral("view/pixelAspects"), QStringLiteral("view/pixelAspectList"), QStringLiteral("view/pixelAspectsDeleted"), QStringLiteral("view/pixelAspectsRenamed"),
-        // Les espaces de travail créés ; sans la version de la disposition, le prochain lancement les ignorerait
-        QStringLiteral("workspace/custom"), QStringLiteral("workspace/saved"), QStringLiteral("window/layoutVersion"),
+        // Les espaces de travail créés, et les prédéfinis supprimés (PhotoCraft #26020) ; sans la version de la disposition, le prochain lancement les ignorerait
+        QStringLiteral("workspace/custom"), QStringLiteral("workspace/saved"), QStringLiteral("workspace/deletedBuiltin"), QStringLiteral("window/layoutVersion"),
         QStringLiteral("brushes/library"), QStringLiteral("brushes/custom"), QStringLiteral("brushes/builtinSet"),
         QStringLiteral("toolPresets/list"), QStringLiteral("toolPresets/sets"), QStringLiteral("shapes/library"), QStringLiteral("shapes/custom"),
         QStringLiteral("styles/custom"), QStringLiteral("styles/groups"), QStringLiteral("gradientLibrary"), QStringLiteral("gradientEmptyFolders"),
