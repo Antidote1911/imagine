@@ -34815,6 +34815,67 @@ static img::FlatImage flatSample(img::ColorMode mode, img::SampleType sample, bo
     return f;
 }
 
+// Le dégradé d'un remplissage, d'une forme et de son contour tourne avec l'image entière (PhotoCraft #9239)
+static void testGradientsTurnWithCanvas()
+{
+    const auto made = [](float angle, GradientType style) {
+        FillContent f;
+        f.kind = FillContent::Kind::Gradient;
+        f.stops = {{0.f, {1, 0, 0}}, {1.f, {0, 0, 1}}};
+        f.angle = angle;
+        f.style = style;
+        f.offsetX = 0.25f;
+        f.offsetY = -0.1f;
+        return std::make_shared<const FillContent>(f);
+    };
+    const auto document = [&](float angle, GradientType style = GradientType::Linear) {
+        Document d(40, 20);
+        d.addLayer("Dégradé");
+        d.layer(0).fill = made(angle, style);
+        d.layer(0).stroke = ShapeStroke{};
+        d.layer(0).stroke->paint = made(angle, style);
+        return d;
+    };
+    const auto is = [](const Document& d, float angle, float x, float y, bool reverse = false) {
+        for (const auto& f : {d.layer(0).fill, std::shared_ptr<const FillContent>(d.layer(0).stroke->paint)})
+            if (std::abs(f->angle - angle) > 1e-3 || std::abs(f->offsetX - x) > 1e-5 || std::abs(f->offsetY - y) > 1e-5 || f->reverse != reverse) return false;
+        return true;
+    };
+    Document d = document(90);
+    turnDocument(d, Turn::Rotate90Cw);
+    CHECK(is(d, 0, 0.1f, 0.25f));
+    turnDocument(d, Turn::Rotate90Ccw);
+    CHECK(is(d, 90, 0.25f, -0.1f));
+    d = document(0);
+    turnDocument(d, Turn::FlipHorizontal);
+    CHECK(is(d, 180, -0.25f, -0.1f));
+    d = document(30);
+    turnDocument(d, Turn::FlipVertical);
+    CHECK(is(d, -30, 0.25f, 0.1f));
+    d = document(30, GradientType::Angle); // en angle, un miroir inverse le balayage
+    turnDocument(d, Turn::FlipVertical);
+    CHECK(is(d, -30, 0.25f, 0.1f, true));
+    d = document(0);
+    rotateDocument(d, 30, Resample::Bilinear);
+    CHECK(std::abs(d.layer(0).fill->angle + 30) < 1e-3);
+    // Taille de l'image : l'angle suit les proportions, le centre reste la même fraction
+    d = document(45);
+    const auto before = d.layer(0).fill;
+    resizeDocument(d, 80, 40, Resample::Bilinear);
+    CHECK(d.layer(0).fill == before);
+    resizeDocument(d, 80, 80, Resample::Bilinear);
+    CHECK(is(d, 63.4349f, 0.25f, -0.1f));
+    // À l'écran : la moitié rouge, en haut, passe à droite
+    FillContent plain = *made(90, GradientType::Linear);
+    plain.offsetX = plain.offsetY = 0;
+    d = Document(40, 20);
+    d.addLayer("Dégradé");
+    d.layer(0).fill = std::make_shared<const FillContent>(plain);
+    const bool redOnTop = compositeAt(d, 20, 1).r > 128;
+    turnDocument(d, Turn::Rotate90Cw);
+    CHECK((compositeAt(d, 18, 20).r > 128) == redOnTop && (compositeAt(d, 1, 20).r > 128) != redOnTop);
+}
+
 static void testFlatImageFiles()
 {
     using img::ColorMode;
@@ -55519,6 +55580,7 @@ static void testFrequencySeparation()
     X(testMeasureShapes) \
     X(testColorLookupExport) \
     X(testColorLookupStack) \
+    X(testGradientsTurnWithCanvas) \
     X(testFlatImageFiles) \
     X(testHeifFiles) X(testHeifGrids) \
     X(testJp2Files) \

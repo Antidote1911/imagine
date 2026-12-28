@@ -20,6 +20,8 @@
 
 namespace img {
 
+struct Layer;
+
 struct DocumentColor;
 struct PixelClip;
 
@@ -66,6 +68,10 @@ GradientPreset fillGradientPreset(const FillContent& f);
 // Un calque Dégradé d'un document en gris 8 ou 16 bits prend, pour chaque couleur, le gris qu'Édition › Remplir pose, au
 // niveau entier ; before : le dégradé modifié, dont les couleurs gardent leur gris (PhotoCraft #32934). Rien ailleurs
 void toneFillGradient(FillContent& f, const DocumentColor& c, const FillContent* before = nullptr);
+
+// L'image entière tourne, se retourne ou change de proportions (partie linéaire a, b, c, d) : l'angle et le centre des dégradés d'un
+// calque, fond et contour de forme compris, la suivent (PhotoCraft #9239)
+void turnGradients(Layer& l, double a, double b, double c, double d);
 
 // Calque de motif non lié, à 100 %, sans décalage et tourné d'un quart de tour (±90°) : le pixel du motif que montre le
 // pixel (x, y) du document. La grille tourne autour de son premier pixel ; selon la parité des côtés, un axe de longueur

@@ -509,6 +509,7 @@ void rotateDocument(Document& doc, double degrees, Resample method, bool flush)
     for (Layer& l : layers) {
         std::optional<LayerMask> mask = std::move(l.mask);
         l.fillRendering.reset();
+        turnGradients(l, m.a, m.b, m.c, m.d);
         if (!transformSmartObject(l, homographyOf(m))) l = transformedLayer(l, m, method); // un objet dynamique : depuis son contenu
         if (mask) mask->each([&](LayerMask& one) { transformMask(one, m, method); });
         l.mask = std::move(mask);

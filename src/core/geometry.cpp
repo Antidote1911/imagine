@@ -898,6 +898,7 @@ void resizeLayers(Document& doc, int width, int height, Resample method, bool sc
         throughRendering(l, [&](Layer& d) { resize(d, method, true); });
         resizePattern(l.fill, sx, sy);
         if (l.stroke) resizePattern(l.stroke->paint, sx, sy);
+        if (sx != sy) turnGradients(l, sx, 0, 0, sy);
         // Le contour d'une forme fait partie de l'image, pas de son style : il suit toujours (PhotoCraft #8341)
         if (l.shape && l.stroke) l.stroke->width *= k;
         if (scaleStyles && l.style) l.style = std::make_shared<const LayerStyle>(scaleStyle(*l.style, k));
@@ -1004,16 +1005,18 @@ void turnDocument(Document& doc, Turn turn)
     const bool quarter = turn == Turn::Rotate90Cw || turn == Turn::Rotate90Ccw;
     const int nw = quarter ? h : w, nh = quarter ? w : h;
     std::vector<Layer> layers = doc.layers();
+    const Affine m = [&]() -> Affine {
+        switch (turn) {
+        case Turn::Rotate180: return {-1, 0, 0, -1, double(w), double(h)};
+        case Turn::Rotate90Cw: return {0, 1, -1, 0, double(h), 0};
+        case Turn::Rotate90Ccw: return {0, -1, 1, 0, 0, double(w)};
+        case Turn::FlipHorizontal: return {-1, 0, 0, 1, double(w), 0};
+        case Turn::FlipVertical: return {1, 0, 0, -1, 0, double(h)};
+        }
+        return {};
+    }();
     const auto apply = [&](Layer& l) {
         if (l.smart) { // un objet dynamique tourne par son placement
-            Affine m;
-            switch (turn) {
-            case Turn::Rotate180: m = {-1, 0, 0, -1, double(w), double(h)}; break;
-            case Turn::Rotate90Cw: m = {0, 1, -1, 0, double(h), 0}; break;
-            case Turn::Rotate90Ccw: m = {0, -1, 1, 0, 0, double(w)}; break;
-            case Turn::FlipHorizontal: m = {-1, 0, 0, 1, double(w), 0}; break;
-            case Turn::FlipVertical: m = {1, 0, 0, -1, 0, double(h)}; break;
-            }
             transformSmartObject(l, homographyOf(m));
             return;
         }
@@ -1037,6 +1040,7 @@ void turnDocument(Document& doc, Turn turn)
     };
     for (Layer& l : layers) {
         throughRendering(l, apply);
+        turnGradients(l, m.a, m.b, m.c, m.d);
         apply(l);
         throughMask(l, apply);
         if (l.style && std::ranges::any_of(l.style->items, [](const Effect& e) { return e.kind == FxKind::DropShadow && !e.globalLight; })) {

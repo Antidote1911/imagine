@@ -1,12 +1,14 @@
 #include "filllayer.h"
 
 #include "colormanage.h"
+#include "layer.h"
 #include "pattern.h"
 #include "pixelsource.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <numbers>
 
 namespace img {
 
@@ -203,6 +205,34 @@ void renderFillRow(const FillContent& f, Rect frame, int x, int y, int count, ui
         const auto a = static_cast<uint8_t>(std::clamp(std::lround(alphaAt(t) * 255), 0L, 255L));
         for (int k = 0; k < 4; ++k) out[i * 4 + k] = mul255(out[i * 4 + k], a);
     }
+}
+
+void turnGradients(Layer& l, double a, double b, double c, double d)
+{
+    const auto turn = [&](std::shared_ptr<const FillContent>& fill) {
+        if (!fill || fill->kind != FillContent::Kind::Gradient) return;
+        auto f = std::make_shared<FillContent>(*fill);
+        const double r = f->angle * std::numbers::pi / 180, dx = std::cos(r), dy = -std::sin(r); // y vers le bas
+        const double nx = a * dx + c * dy, ny = b * dx + d * dy;
+        if (std::abs(nx) >= 1e-9 || std::abs(ny) >= 1e-9) {
+            double out = std::atan2(-ny, nx) * 180 / std::numbers::pi;
+            if (std::abs(out - std::round(out)) < 1e-4) out = std::round(out); // un angle entier le reste
+            if (out <= -180) out += 360;
+            if (std::abs(std::remainder(out - f->angle, 360)) >= 1e-3) f->angle = static_cast<float>(out);
+        }
+        if (f->style == GradientType::Angle && a * d - b * c < 0) f->reverse = !f->reverse; // il balaie dans l'autre sens
+        // Le centre, une fraction du cadre : seul le sens de chaque axe compte, le cadre change déjà de taille
+        const double u = std::hypot(a, b), v = std::hypot(c, d), x = f->offsetX, y = f->offsetY;
+        if (u >= 1e-9 && v >= 1e-9) {
+            f->offsetX = static_cast<float>(a / u * x + c / v * y);
+            f->offsetY = static_cast<float>(b / u * x + d / v * y);
+        }
+        if (encodeFill(*f) != encodeFill(*fill)) fill = std::move(f);
+    };
+    const bool shown = l.showsFillRendering();
+    turn(l.fill);
+    if (shown) l.fillRendering = std::make_shared<const Layer::FillRendering>(Layer::FillRendering{l.fill, l.fillRendering->pixels});
+    if (l.stroke) turn(l.stroke->paint);
 }
 
 void setFillGradient(FillContent& f, const GradientPreset& preset, std::array<float, 3> foreground, std::array<float, 3> background)
