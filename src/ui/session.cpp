@@ -6866,9 +6866,9 @@ int Session::gradientDropTarget(QPoint p) const
         bool hit = false;
         if (l.filterLayer || l.isAdjustment()) hit = true; // non mesuré (#17723) : un réglage arrête la recherche
         else if (l.text) hit = img::contentBounds(l).contains(p.x(), p.y()); // entre les lettres aussi
-        else if (l.fill && l.fill->kind == img::FillContent::Kind::Gradient) {
+        else if (l.fill && !l.shape && l.fill->kind == img::FillContent::Kind::Gradient) { // une forme à Fond nul ne se voit que par ses effets
             uint8_t px[4]{};
-            img::renderFillRow(*l.fill, img::fillFrame(l, doc_.bounds()), p.x(), p.y(), 1, px, static_cast<bool>(l.shape));
+            img::renderFillRow(*l.fill, img::fillFrame(l, doc_.bounds()), p.x(), p.y(), 1, px, false);
             hit = px[3] > 0;
         } else if (l.fill) hit = paints(i);
         else if (!l.smart && l.hasPixels() && !l.fillOpacity && l.blend == img::BlendMode::Normal && !l.advanced.knockout)
