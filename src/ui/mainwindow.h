@@ -307,7 +307,7 @@ public:
     QAction* command(const QString& id) const { return commands_.value(id); }
     QString waitingRefusal(const QString& id) const; // pourquoi des traits en attente de l'outil Retirer retiennent cette commande ; vide sinon
     QStringList commandIds() const { return commands_.keys(); } // toutes les commandes du catalogue
-    // Fenêtre › Espace de travail : les espaces prédéfinis (essentials, photography, painting, pixelArt,
+    // Fenêtre › Espace de travail : les espaces prédéfinis (coreTools, essentials, photography, painting, pixelArt,
     // graphicAndWeb, motion) et ceux de l'utilisateur ; chacun garde ses modifications jusqu'à Réinitialiser
     QString workspace() const { return workspace_; }
     void selectWorkspace(const QString& id);
@@ -860,6 +860,7 @@ private:
     QVariantList captureWorkspace(WorkspaceCapture capture) const; // panneaux, icônes et réglages facultatifs
     void applyWorkspaceState(const QVariantList& state);
     void applyWorkspacePreset(const QString& id);
+    void switchToolbar(const QString& left, const QString& id);
     void applyWorkspace(const QString& id);         // l'état modifié s'il y en a un, sinon l'original
     void storeWorkspaceChanges();                   // garde les modifications de l'espace actif
     void refreshWorkspaceMenu();

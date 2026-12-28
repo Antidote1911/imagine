@@ -142,7 +142,7 @@ using namespace mainwindow;
 namespace mainwindow {
 
 // Espaces de travail prédéfinis, dans l'ordre du menu Fenêtre › Espace de travail
-const QStringList kBuiltinWorkspaces = {QStringLiteral("essentials"), QStringLiteral("graphicAndWeb"), QStringLiteral("motion"),
+const QStringList kBuiltinWorkspaces = {QStringLiteral("coreTools"), QStringLiteral("essentials"), QStringLiteral("graphicAndWeb"), QStringLiteral("motion"),
                                         QStringLiteral("painting"), QStringLiteral("photography"), QStringLiteral("pixelArt")};
 
 } // namespace mainwindow
@@ -1762,6 +1762,7 @@ namespace {
 // Panneaux de chaque espace prédéfini, par groupe (règle de PhotoCraft) ; les autres groupes sont fermés
 QStringList workspaceGroups(const QString& id)
 {
+    if (id == QLatin1String("coreTools")) return {QStringLiteral("properties"), QStringLiteral("layers"), QStringLiteral("history")};
     if (id == QLatin1String("photography")) return {QStringLiteral("navigator"), QStringLiteral("history"), QStringLiteral("properties"), QStringLiteral("layers")};
     if (id == QLatin1String("painting")) return {QStringLiteral("color"), QStringLiteral("layers")};
     if (id == QLatin1String("graphicAndWeb")) return {QStringLiteral("properties"), QStringLiteral("character"), QStringLiteral("layers")};
@@ -1785,10 +1786,70 @@ namespace {
 
 // Les lettres des outils suivent les raccourcis. La barre ne contient que les groupes et les outils supplémentaires.
 const QStringList kWorkspaceMenus{QStringLiteral("menus/hidden"), QStringLiteral("menus/colors"), QStringLiteral("menus/set")};
-const QStringList kWorkspaceToolbar{QStringLiteral("toolbar/groups"), QStringLiteral("toolbar/extras"), QStringLiteral("toolbar/extrasKeysOff")};
+const QStringList kWorkspaceToolbar{QStringLiteral("toolbar/groups"), QStringLiteral("toolbar/extras"), QStringLiteral("toolbar/extrasKeysOff"),
+                                    QStringLiteral("toolbar/hidden")};
 const QStringList kWorkspaceKeyboard{QStringLiteral("keyboard/set"), QStringLiteral("prefs/useLegacyChannelShortcuts")};
 
+// La barre d'outils qu'un espace prédéfini apporte : ses cases, et tous les autres outils parmi les supplémentaires (PhotoCraft #27197)
+std::optional<ToolbarLayout> ownToolbar(const QString& id)
+{
+    if (id != QLatin1String("coreTools")) return std::nullopt;
+    ToolbarLayout l;
+    l.groups = {{Tool::Move}, {Tool::RectMarquee}, {Tool::SelectionBrush, Tool::Lasso}, {Tool::Crop}, {Tool::ObjectSelection, Tool::QuickSelection},
+                {Tool::Eyedropper}, {Tool::Remove, Tool::SpotHealing, Tool::Healing}, {Tool::Brush, Tool::AdjustmentBrush}, {Tool::CloneStamp}, {Tool::Gradient},
+                {Tool::Dodge, Tool::Burn}, {Tool::Pen}, {Tool::Type},
+                {Tool::Rectangle, Tool::EllipseShape, Tool::Triangle, Tool::Polygon, Tool::Star, Tool::Line, Tool::CustomShape}, {Tool::Hand}, {Tool::Zoom}};
+    for (const auto& group : ToolbarLayout::defaults().groups)
+        for (const Tool t : group)
+            if (std::ranges::none_of(l.groups, [t](const auto& slot) { return std::ranges::find(slot, t) != slot.end(); })) l.extras.push_back(t);
+    return l;
+}
+
+QVariantMap storedToolbar()
+{
+    const QSettings s;
+    QVariantMap out{{QStringLiteral("kept"), true}}; // la barre par défaut n'a rien d'autre
+    for (const QString& key : kWorkspaceToolbar)
+        if (s.contains(key)) out.insert(key, s.value(key));
+    return out;
+}
+
 } // namespace
+
+// Un espace qui a sa propre barre d'outils la montre telle qu'on l'a laissée ; celle que les autres se partagent attend, et
+// revient avec le prochain qui n'en a pas ni n'en a enregistré une
+void MainWindow::switchToolbar(const QString& left, const QString& id)
+{
+    if (left == id) return;
+    QSettings s;
+    const QString ownKey = QStringLiteral("workspace/ownToolbars"), sharedKey = QStringLiteral("workspace/sharedToolbar");
+    const auto show = [&](const QVariantMap& values) {
+        for (const QString& key : kWorkspaceToolbar) {
+            if (values.contains(key)) s.setValue(key, values.value(key));
+            else s.remove(key);
+        }
+        setToolbarLayout(ToolbarLayout::load());
+    };
+    QVariantMap own = s.value(ownKey).toMap();
+    const bool leavesOwn = ownToolbar(left).has_value();
+    if (leavesOwn) {
+        own[left] = storedToolbar();
+        s.setValue(ownKey, own);
+    }
+    if (const auto fresh = ownToolbar(id)) {
+        // Une barre qui attend déjà est la partagée : celle du moment vient d'un espace enregistré avec la sienne
+        if (!leavesOwn && !s.contains(sharedKey)) s.setValue(sharedKey, storedToolbar());
+        if (own.contains(id)) show(own.value(id).toMap());
+        else setToolbarLayout(*fresh);
+        return;
+    }
+    const bool captured = id.startsWith(QLatin1String("custom:")) &&
+                          s.value(QStringLiteral("workspace/saved")).toMap().value(id.mid(7)).toList().value(2).toMap().contains(QStringLiteral("toolbar"));
+    if (captured || !s.contains(sharedKey)) return;
+    const QVariantMap shared = s.value(sharedKey).toMap();
+    s.remove(sharedKey);
+    show(shared);
+}
 
 QVariantList MainWindow::captureWorkspace(WorkspaceCapture capture) const
 {
@@ -1869,6 +1930,8 @@ void MainWindow::applyWorkspacePreset(const QString& id)
     for (const auto& [group, panels] : docked)
         if (!groups.contains(QLatin1String(group)))
             for (const char* p : panels) docks_[QLatin1String(p)]->toggleView(false);
+    if (id == QLatin1String("coreTools")) // les Calques seuls
+        for (const char* p : {"channels", "paths"}) docks_[QLatin1String(p)]->toggleView(false);
     if (groups.contains(QStringLiteral("timeline"))) docks_[QStringLiteral("timeline")]->toggleView(true);
     QStringList icons;
     for (const char* g : {"navigator", "history", "brushes"})
@@ -1910,8 +1973,9 @@ void MainWindow::selectWorkspace(const QString& id)
         // Chaque espace garde sa barre d'options, montrée ou masquée, même après Réinitialiser (PhotoCraft #31226)
         keepOptionsBarShown();
         storeWorkspaceChanges(); // Photoshop garde les changements d'un espace jusqu'à Réinitialiser
-        workspace_ = id;
+        const QString left = std::exchange(workspace_, id);
         QSettings().setValue(QStringLiteral("workspace/current"), id);
+        switchToolbar(left, id); // avant la barre qu'un espace de l'utilisateur a enregistrée
         applyWorkspace(id);
         optionsBar_->setVisible(!QSettings().value(QStringLiteral("workspace/optionsHidden")).toStringList().contains(id));
     }
@@ -1934,6 +1998,7 @@ void MainWindow::resetWorkspace()
     modified.remove(workspace_);
     s.setValue(QStringLiteral("workspace/modified"), modified);
     applyWorkspace(workspace_);
+    if (const auto own = ownToolbar(workspace_)) setToolbarLayout(*own);
 }
 
 QStringList MainWindow::customWorkspaces() const { return QSettings().value(QStringLiteral("workspace/custom")).toStringList(); }
@@ -1952,8 +2017,9 @@ void MainWindow::newWorkspace(const QString& name, WorkspaceCapture capture)
     QVariantMap modified = s.value(QStringLiteral("workspace/modified")).toMap();
     modified.remove(QStringLiteral("custom:") + name);
     s.setValue(QStringLiteral("workspace/modified"), modified);
-    workspace_ = QStringLiteral("custom:") + name;
+    const QString left = std::exchange(workspace_, QStringLiteral("custom:") + name);
     s.setValue(QStringLiteral("workspace/current"), workspace_);
+    switchToolbar(left, workspace_); // sans la barre d'outils, il prend la partagée
     if (panelsHidden_ == 0) keepOptionsBarShown(); // le nouvel espace prend la barre du moment
     refreshWorkspaceMenu();
 }
@@ -1989,7 +2055,7 @@ void MainWindow::setWorkspaceLocked(bool locked)
 // prédéfinis, avec un séparateur (PhotoCraft #29132)
 void MainWindow::refreshWorkspaceMenu()
 {
-    QAction* first = commands_.value(QStringLiteral("window.workspace.essentials"));
+    QAction* first = commands_.value(QStringLiteral("window.workspace.") + kBuiltinWorkspaces.front());
     if (!first) return;
     QMenu* menu = nullptr; // le sous-menu Espace de travail, où l'action est placée
     for (QObject* o : first->associatedObjects())

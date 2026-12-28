@@ -1272,6 +1272,7 @@ static std::optional<LastFilter> configureTraceContour(QWidget* parent, Session*
 {
     AdjustDialog dlg(parent, session, QObject::tr("Courbes de niveau"));
     QDoubleSpinBox* level = dlg.addSlider(QObject::tr("Niveau :"), 0, 255, remembered(QStringLiteral("contourLevel"), 128), 0, AdjustDialog::Readout::Standard, TrackScale::Levels);
+    level->setProperty("rangeAlert", QObject::tr("Courbes de niveau")); // l'alerte porte le nom du filtre (PhotoCraft #32272)
     const Choice edge = addChoice(dlg, QObject::tr("Contour"), {QObject::tr("Inférieur"), QObject::tr("Supérieur")},
                                   static_cast<int>(remembered(QStringLiteral("contourUpper"), 0)));
     resetsToOpening(dlg);

@@ -452,7 +452,26 @@ protected:
     QValidator::State validate(QString& text, int& pos) const override
     {
         const auto state = QDoubleSpinBox::validate(text, pos);
+        if (state == QValidator::Invalid && outside(text)) return QValidator::Intermediate; // fixup() le ramène et le dit
         return state == QValidator::Invalid && finer(text) ? QValidator::Acceptable : state;
+    }
+
+    // « rangeAlert », le titre d'une alerte : un nombre hors plage donne le plus proche, et l'alerte le dit
+    void fixup(QString& text) const override
+    {
+        const auto typed = outside(text);
+        if (!typed) return QDoubleSpinBox::fixup(text);
+        text = prefix() + textFromValue(std::clamp(*typed, minimum(), maximum())) + suffix();
+        auto* self = const_cast<AdjustmentField*>(this);
+        const QString message = QCoreApplication::translate("OptionsBar", "Un entier compris entre %1 et %2 est requis. La valeur la plus proche a été insérée.")
+                                    .arg(minimum()).arg(maximum());
+        QTimer::singleShot(0, self, [self, message] {
+            if (!self->window()->isVisible()) return;
+            auto* box = new QMessageBox(QMessageBox::Warning, self->property("rangeAlert").toString(), message, QMessageBox::Ok, self->window());
+            box->setObjectName(QStringLiteral("rangeAlert"));
+            box->setAttribute(Qt::WA_DeleteOnClose);
+            box->open();
+        });
     }
 
     double valueFromText(const QString& text) const override
@@ -464,6 +483,14 @@ protected:
     }
 
 private:
+    std::optional<double> outside(QString text) const
+    {
+        if (property("rangeAlert").toString().isEmpty()) return std::nullopt;
+        if (!suffix().isEmpty() && text.endsWith(suffix())) text.chop(suffix().size());
+        bool ok = false;
+        const double v = locale().toDouble(text.trimmed(), &ok);
+        return ok && std::isfinite(v) && (v < minimum() || v > maximum()) ? std::optional(v) : std::nullopt;
+    }
     // Un nombre de la plage tapé avec plus de décimales que le champ n'en montre, arrondi aux siennes
     std::optional<double> finer(QString text) const
     {

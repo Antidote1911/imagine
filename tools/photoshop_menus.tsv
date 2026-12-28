@@ -851,6 +851,7 @@ Window/Arrange	Match Rotation		window.arrange.matchRotation
 Window/Arrange	Match All		window.arrange.matchAll
 Window/Arrange	---		---
 Window/Arrange	New Window		window.arrange.newWindowForDocument
+Window/Workspace	Core Tools		window.workspace.coreTools
 Window/Workspace	Essentials		window.workspace.essentials
 Window/Workspace	Graphic and Web		window.workspace.graphicAndWeb
 Window/Workspace	Motion		window.workspace.motion

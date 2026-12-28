@@ -46,7 +46,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   the top of a column collapses it to icons or expands it); PhotoCraft's look: its own title bar holding the menus, flat fields, drop shadow
   under the image
 - Right-click the header strip of a panel column for its settings and **Interface Options…**.
-- Workspaces: Essentials, Photography, Painting, Pixel Art, Graphic and Web, Motion; each keeps its changes until reset; new, delete and lock
+- Workspaces: Core Tools (a toolbar of its own with sixteen slots, the other tools behind « … »), Essentials, Photography, Painting, Pixel Art, Graphic and Web, Motion; each keeps its changes until reset; new, delete and lock
 - In **Window › Workspace › New Workspace**, choose what to save with the panels.
   **Keyboard Shortcuts** includes tool keys, **Menus** stores colours and hidden commands,
   and **Toolbar** remembers tool groups and extra tools. Unchecked settings stay unchanged

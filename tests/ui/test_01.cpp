@@ -2560,6 +2560,64 @@ private slots:
         }
     }
 
+    // Remplir : Entrée sur une liste fermée ou sur la case valide la boîte (PhotoCraft #27857). Courbes de niveau : un niveau hors
+    // plage donne le plus proche, et une alerte au nom du filtre le dit (#32272)
+    void fillEnterAndContourRange()
+    {
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        Session* s = w.newDocument(40, 30, true)->session();
+        s->addLayer(); // l'Arrière-plan grise Conserver les zones transparentes
+        for (int k = 0; k < 3; ++k) {
+            const int before = s->history().index();
+            bool focused = false;
+            QTimer::singleShot(0, &w, [&, k] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if (!dlg) return;
+                const auto close = qScopeGuard([dlg] { if (dlg->isVisible()) dlg->reject(); });
+                QWidget* field = k == 0 ? static_cast<QWidget*>(dlg->findChildren<QComboBox*>().first())
+                                 : k == 1 ? static_cast<QWidget*>(dlg->findChild<QComboBox*>(QStringLiteral("fillMode")))
+                                          : static_cast<QWidget*>(dlg->findChild<QCheckBox*>(QStringLiteral("fillPreserve")));
+                field->setFocus();
+                focused = field->isEnabled();
+                QTest::keyClick(field, Qt::Key_Return);
+            });
+            w.command(QStringLiteral("edit.fill"))->trigger();
+            QVERIFY(focused);
+            QCOMPARE(s->history().index(), before + 1);
+        }
+        QString title, text;
+        double held = -1;
+        QTimer::singleShot(0, &w, [&] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if (!dlg) return;
+            const auto close = qScopeGuard([dlg] { dlg->reject(); });
+            QDoubleSpinBox* level = nullptr;
+            for (auto* f : dlg->findChildren<QDoubleSpinBox*>())
+                if (f->accessibleName() == QStringLiteral("Niveau :")) level = f;
+            if (!level) return;
+            dlg->activateWindow();
+            level->setFocus();
+            QTRY_VERIFY(level->hasFocus());
+            level->selectAll();
+            QTest::keyClicks(level, QStringLiteral("300"));
+            QCOMPARE(level->text(), QStringLiteral("300"));
+            QTest::keyClick(level, Qt::Key_Tab);
+            QTRY_VERIFY(dlg->findChild<QMessageBox*>(QStringLiteral("rangeAlert")));
+            auto* box = dlg->findChild<QMessageBox*>(QStringLiteral("rangeAlert"));
+            title = box->windowTitle();
+            text = box->text();
+            held = level->value();
+            box->accept();
+        });
+        w.command(QStringLiteral("filter.stylize.traceContour"))->trigger();
+        QCOMPARE(title, QStringLiteral("Courbes de niveau"));
+        QCOMPARE(text, QStringLiteral("Un entier compris entre 0 et 255 est requis. La valeur la plus proche a été insérée."));
+        QCOMPARE(held, 255.0);
+        s->setUnsaved(false);
+    }
+
     // Remplir sur un masque, une couche alpha ou une seule couche de couleur : ni modes de couleur, ni Derrière, ni Effacer,
     // ni transparence conservée ; le mode retenu sert encore sur un calque (PhotoCraft #27910)
     void fillOnMaskAndChannels()

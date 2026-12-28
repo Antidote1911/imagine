@@ -51,7 +51,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   icônes ou la rouvre) ; aspect de PhotoCraft : barre de titre d'Imagine portant les menus,
   champs plats, ombre portée sous l'image
 - Clic droit sur la bande de tête d'une colonne de panneaux : ses réglages et **Options d'interface…**.
-- Espaces de travail : Les indispensables, Photographie, Peinture, Pixel art, Graphisme et Web, Animation ; chacun garde ses modifications jusqu'à Réinitialiser ; nouveau, supprimer, verrouiller
+- Espaces de travail : Outils de base (seize cases dans la barre d'outils, les autres outils derrière « … »), Les indispensables, Photographie, Peinture, Pixel art, Graphisme et Web, Animation ; chacun garde ses modifications jusqu'à Réinitialiser ; nouveau, supprimer, verrouiller
 - Dans **Fenêtre › Espace de travail › Nouvel espace de travail**, choisissez les réglages
   à conserver avec les panneaux. **Raccourcis clavier** inclut les lettres des outils,
   **Menus** garde les couleurs et les commandes masquées, et **Barre d’outils** conserve

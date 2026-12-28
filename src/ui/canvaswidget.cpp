@@ -6699,8 +6699,15 @@ void CanvasWidget::pointerRelease()
         drag_ = Drag::None;
         pathLent_ = false;
         if (std::abs(travel.x()) + std::abs(travel.y()) < 0.5) {
+            const img::Layer* own = session_->doc().activeLayer();
             if (const int hit = shapeLayerAt(pressDoc_); hit >= 0) session_->setActiveLayer(hit);
-            else if (tools_->pathAllLayers && !(pressMods_ & Qt::ShiftModifier)) session_->deselectLayers();
+            else if (!tools_->pathAllLayers && !(pressMods_ & (Qt::ShiftModifier | Qt::AltModifier)) && own && own->shape &&
+                     session_->editedPath() == Session::kLayerPath && shapeLayerAt(pressDoc_, true, true) >= 0) {
+                // « Calques actifs » : la forme d'un autre calque ne devient pas active, mais le tracé de celle qui l'est n'est
+                // plus sélectionné (PhotoCraft #27735)
+                putShapeAway(own->uid);
+                emit pathSelectionChanged();
+            } else if (tools_->pathAllLayers && !(pressMods_ & Qt::ShiftModifier)) session_->deselectLayers();
         }
         updateCursorShape();
         update();
@@ -11201,7 +11208,7 @@ bool CanvasWidget::pathEndKey(QKeyEvent* e)
     if (escape && tool == Tool::AddAnchorPoint && active == Session::kLayerPath && showTargetPath_ && !pathLocked() && !shapePutAway()) {
         const img::Layer* l = session_->doc().activeLayer();
         if (!l || !l->shape) return false;
-        if (pathSel_.empty()) shapeAway_ = l->uid;
+        if (pathSel_.empty()) shapeAway_ = l->uid, shapeAwayTool_ = tool;
         pathSel_.clear();
         pathSegment_.reset();
         updateCursorShape();
@@ -11216,6 +11223,8 @@ uint64_t CanvasWidget::awayShape() const { return shapePutAway() ? shapeAway_ : 
 void CanvasWidget::putShapeAway(uint64_t layer)
 {
     shapeAway_ = layer;
+    shapeAwayTool_ = tools_->tool;
+    shapeAwayAt_ = session_->history().index();
     if (!shapePutAway() || !pathSel_.empty()) shapeAway_ = 0; // une partie prise entre-temps la remontre
     if (!shapeAway_) return;
     updateCursorShape();
@@ -11247,7 +11256,11 @@ bool CanvasWidget::anchorsAway() const
 
 bool CanvasWidget::shapePutAway() const
 {
-    const img::Layer* l = shapeAway_ && tools_->tool == Tool::AddAnchorPoint && session_->activePath() == Session::kLayerPath ? session_->doc().activeLayer() : nullptr;
+    if (!shapeAway_ || tools_->tool != shapeAwayTool_ || session_->activePath() != Session::kLayerPath) return false;
+    // Un clic de la Sélection de tracé : jusqu'à une modification, un autre réglage ou des points choisis (PhotoCraft #27735)
+    if (tools_->tool == Tool::PathSelection &&
+        (tools_->pathAllLayers || !pathSel_.empty() || shapeAwayAt_ != session_->history().index() || session_->doc().selectedLayers().size() > 1)) return false;
+    const img::Layer* l = session_->doc().activeLayer();
     return l && l->shape && l->uid == shapeAway_;
 }
 
@@ -11333,13 +11346,13 @@ std::vector<int> CanvasWidget::offeredShapes() const
 
 // Le calque de forme visible le plus haut dont le contour (à 6 points d'écran près) ou l'intérieur est en d. L'intérieur est
 // celui d'un sous-tracé, ouvert ou non : un trou en fait partie (PhotoCraft pick_shape_at)
-int CanvasWidget::shapeLayerAt(QPointF d, bool outline) const
+int CanvasWidget::shapeLayerAt(QPointF d, bool outline, bool everyLayer) const
 {
     const img::Document& doc = session_->doc();
     const std::vector<int> offered = offeredShapes();
     for (int i = doc.layerCount() - 1; i >= 0; --i) {
         const img::Layer& l = doc.layer(i);
-        if (!l.shape || !l.vmask || !doc.shown(i) || !std::ranges::binary_search(offered, i)) continue;
+        if (!l.shape || !l.vmask || !doc.shown(i) || (!everyLayer && !std::ranges::binary_search(offered, i))) continue;
         QPainterPath edges;
         for (const img::Subpath& s : l.vmask->path.subpaths) {
             QPolygonF poly;
@@ -11935,7 +11948,10 @@ void CanvasWidget::pathPress(QPointF pos, QPointF docPos, Qt::KeyboardModifiers 
     const bool undrawn = !direct && tool == Tool::DeleteAnchorPoint && (hidden || shapeUndrawn());
     img::Path* p = currentPath();
     if (p) pathStart_ = *p;
-    if (!direct && session_->editedPath() == Session::kLayerPath && shapePutAway()) { // Échap a caché ce tracé
+    // Un appui sur sa propre forme choisit à nouveau le tracé qu'un clic avait désélectionné (PhotoCraft #27735)
+    if (tool == Tool::PathSelection && !direct && shapePutAway() &&
+        (componentAt(pos).part >= 0 || shapeLayerAt(docPos) == session_->doc().activeOrNone())) shapeAway_ = 0;
+    if (!direct && tool != Tool::PathSelection && session_->editedPath() == Session::kLayerPath && shapePutAway()) { // Échap a caché ce tracé
         drag_ = Drag::None;
         return;
     }

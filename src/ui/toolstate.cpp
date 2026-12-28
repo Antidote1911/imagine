@@ -1296,6 +1296,7 @@ void ToolState::showText(const img::TextContent& t, size_t from, size_t to, cons
         using S = img::CharStyle;
         // Gras, italique et soulignement : enfoncés dès qu'un caractère les a ; un clic les retire partout (PhotoCraft #25366)
         const auto any = [&](const img::TextContent& of) {
+            text.fractionalWidths |= of.fractionalWidths; // (PhotoCraft #29630)
             for (const auto& r : of.charRuns()) text.styles |= r.style.styles & (S::FauxBold | S::FauxItalic | S::Underline);
         };
         any(t);

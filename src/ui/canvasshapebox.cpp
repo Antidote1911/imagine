@@ -35,6 +35,7 @@ bool CanvasWidget::shapePaintsChannel() const
 bool CanvasWidget::shapeCornersShown() const
 {
     if (shapePaintsChannel()) return false;
+    if (tools_->tool == Tool::PathSelection && shapePutAway()) return false; // partis avec le tracé désélectionné (PhotoCraft #27735)
     if (isTransforming() || isPuppetWarping() || isPerspectiveWarping() || editBox_) return false;
     switch (tools_->tool) {
     case Tool::PathSelection:
@@ -80,7 +81,7 @@ std::optional<CanvasWidget::ShapeBox> CanvasWidget::shapeBox() const
 {
     if (isTransforming() || isPuppetWarping() || isPerspectiveWarping() || editBox_ || !showTargetPath_) return std::nullopt;
     if (tools_->tool != Tool::PathSelection && !ToolState::shapeTool(tools_->tool)) return std::nullopt;
-    if (shapePaintsChannel()) return std::nullopt;
+    if (shapePaintsChannel() || (tools_->tool == Tool::PathSelection && shapePutAway())) return std::nullopt;
     if (auto work = workEllipse()) return work;
     const img::Document& doc = session_->doc();
     ShapeBox box;

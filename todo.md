@@ -7,7 +7,7 @@ Imagine porte PhotoCraft 0.24.6 en C++ 20 et Qt 6. PhotoCraft reste la référen
 réglages, les calculs et l’organisation de l’interface. Voir le [guide de contribution](CONTRIBUTING.md)
 et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
 
-- Avancement : menus 713/721, outils 72/72.
+- Avancement : menus 714/722, outils 72/72.
 - Les sections 0 et 1 détaillent les écarts de l’interface et du moteur. Les sections 2 et 3
   conservent le catalogue complet, avec `[x]` pour les fonctions disponibles et `[ ]` pour celles à faire.
 - Les sections 4 à 7 couvrent les formats, les autres chantiers et les écarts avec PhotoCraft.
@@ -272,9 +272,6 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       supprimé (#31560) ; un nom de style de caractère vide ou déjà pris est refusé avec un message (#28056), essai `paragraphStyleStates` ;
       « Tout verrouiller » grise Convertir en objet dynamique, Rééditer le lien au fichier et Remplacer le contenu, aussi sur une copie du même
       contenu (#26177), essai `layerMenuStates`.
-- [ ] Courbes de niveau : un niveau hors plage ouvre une alerte au nom du filtre chez PhotoCraft (#32272) ; ici les boîtes de filtre ramènent
-      la valeur sans rien dire.
-- [ ] Remplir : Entrée sur une liste fermée ou une case valide la boîte (#27857) ; à vérifier par un essai.
 - [x] Série 355 : une couche alpha en « Zones sélectionnées » garde le gris qu'elle montre, noir où c'est sélectionné ; mémoriser et récupérer la
       sélection l'inversent, comme le passage de zones masquées à zones sélectionnées (#17641), essais `testChannels` et `channelsReorderAndNew` ;
       quitter le mode Masque remontre la seule couche d'une image multicouche (#28415). Déjà conforme : #26360.
@@ -288,6 +285,14 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 - [x] Série 357 : Personnaliser la barre d'outils a la rangée « Afficher » (bouton « … », couleurs, mode Masque, mode d'affichage), que la
       barre suit tout de suite, et ses drapeaux dans les fichiers .tbr (#28257), essai `toolbarShowRow` ; Maj garde un segment tiré sur l'axe ou
       la diagonale (#33465), et Suppression de point d'ancrage tire un segment droit (#12767), essai `shiftDragsSegmentOnAxis`. Déjà conformes : #28365, #26519. Le cinquième bouton, Ajouter ou générer des images, n'existe pas ici.
+- [x] Série 358 : espace de travail Outils de base, avec une barre d'outils à lui ; celle des autres espaces attend et revient (#27197), essai
+      `coreToolsWorkspace`. Écart : l'icône Compositions de calques reste à côté d'Historique et d'Actions. Nom français déduit de l'anglais.
+      Courbes de niveau : un niveau hors plage donne le plus proche et une alerte au nom du filtre le dit (#32272) ; Entrée sur une liste ou une
+      case de Remplir valide la boîte, déjà conforme (#27857) ; essai `fillEnterAndContourRange`.
+- [x] Série 359 : avec « Calques actifs », un clic de Sélection de tracé sur la forme d'un autre calque désélectionne le tracé du calque actif :
+      contour, boîte et pastilles cachés, lignes de tracé du menu grisées (#27735), essai `otherShapeClickDeselectsPath`.
+      Largeurs fractionnaires cochée dès qu'un calque de texte choisi l'a (#29630), essai `fractionalWidthsOfSelectedTexts`.
+      Déjà conformes : le corps dans une boîte sur plusieurs textes (#25390), les champs d'une boîte déformée (#28330).
 - [ ] Maj pendant le glisser d'un point d'ancrage avec la Sélection directe : aucune contrainte ici ; PhotoCraft n'en documente pas.
 - [ ] Dégradé classique sur un objet dynamique : le message de PhotoCraft a aussi En savoir plus (#12584).
 - [ ] Maximiser la compatibilité PSD : PhotoCraft part de Demander (#25904). Ici la question n'a pas de « Ne plus afficher » et viendrait

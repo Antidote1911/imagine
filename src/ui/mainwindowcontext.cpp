@@ -653,7 +653,9 @@ std::vector<MainWindow::ContextItem> MainWindow::pathContextItems(QPointF docPos
     const int target = s->targetPath(); // le tracé choisi, le tracé de travail montré ou celui du calque
     if (s->chosenPath() == -1 && canvas->penSubpath() < 0) s->editPath(target);
     const img::Layer* l = s->doc().activeLayer();
-    const img::Path* path = s->pathAt(target);
+    // Le tracé de la forme active, désélectionné par un clic sur une autre : ses lignes sont grisées (PhotoCraft #27735)
+    const bool unselected = tools_.tool == Tool::PathSelection && target == Session::kLayerPath && canvas->awayShape();
+    const img::Path* path = unselected ? nullptr : s->pathAt(target);
     const bool has = path && !path->empty();
     const bool pixels = l && l->hasPixels() && !l->text && !l->shape && !l->group;
     std::vector<ContextItem> v;
@@ -684,7 +686,8 @@ std::vector<MainWindow::ContextItem> MainWindow::pathContextItems(QPointF docPos
                  },
                  target >= 0 || (target == Session::kLayerPath && twoShapesPicked() && !l->allLocks())});
     v.push_back({});
-    v.push_back({QStringLiteral("edit.defineCustomShape"), {}});
+    if (unselected) v.push_back({QString(), commands_[QStringLiteral("edit.defineCustomShape")]->text(), {}, false});
+    else v.push_back({QStringLiteral("edit.defineCustomShape"), {}});
     v.push_back({});
     // Un sous-tracé pointé : la forme entière, avec le trou qu'un autre y fait (PhotoCraft)
     std::vector<int> shape;

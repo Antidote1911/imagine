@@ -852,6 +852,7 @@
 {"Fenêtre/Disposition", "Tout faire correspondre", "", "window.arrange.matchAll", "Window/Arrange", "Match All"},
 {"Fenêtre/Disposition", "---", "", "---", "Window/Arrange", "---"},
 {"Fenêtre/Disposition", "Nouvelle fenêtre", "", "window.arrange.newWindowForDocument", "Window/Arrange", "New Window"},
+{"Fenêtre/Espace de travail", "Outils de base", "", "window.workspace.coreTools", "Window/Workspace", "Core Tools"},
 {"Fenêtre/Espace de travail", "Les indispensables", "", "window.workspace.essentials", "Window/Workspace", "Essentials"},
 {"Fenêtre/Espace de travail", "Graphisme et Web", "", "window.workspace.graphicAndWeb", "Window/Workspace", "Graphic and Web"},
 {"Fenêtre/Espace de travail", "Animation", "", "window.workspace.motion", "Window/Workspace", "Motion"},

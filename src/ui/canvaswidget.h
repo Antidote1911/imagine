@@ -214,7 +214,7 @@ public:
     // Sélection directe : un point montré sous le pointeur, dans le seul sous-tracé dont des points sont choisis. Le menu
     // ne porte alors que sur lui (PhotoCraft #13210) ; −1 sinon
     int pointMenuSubpath(QPointF docPos) const;
-    int shapeLayerAt(QPointF docPos, bool outline = true) const;
+    int shapeLayerAt(QPointF docPos, bool outline = true, bool everyLayer = false) const;
     std::vector<int> offeredShapes() const;
     // Outil Rectangle : le clic droit ouvre le menu des formes à cet endroit (PhotoCraft #27746)
     bool rectangleMenuAt(QPointF docPos) const;
@@ -2014,6 +2014,8 @@ private:
     // Calque de forme dont Échap, avec Ajout de point d'ancrage, a caché le tracé : ni montré ni modifié jusqu'à un autre outil,
     // calque ou tracé, ou un de ses points pris avec Ctrl (PhotoCraft #33102) ; 0 : aucun
     uint64_t shapeAway_ = 0;
+    Tool shapeAwayTool_ = Tool::AddAnchorPoint; // l'outil qui l'a caché, et pour la Sélection de tracé l'étape où elle l'a fait
+    int shapeAwayAt_ = -1;
     bool shapePutAway() const;
     uint64_t drawnShape_ = 0; // calque de forme dont un outil de tracé a montré les points
     void trackDrawnShape();

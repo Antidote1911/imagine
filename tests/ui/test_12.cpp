@@ -9874,6 +9874,77 @@ private slots:
         s->setUnsaved(false);
     }
 
+    // Largeurs fractionnaires du menu de Caractère : cochée dès qu'un des calques de texte choisis l'a (PhotoCraft #29630)
+    void fractionalWidthsOfSelectedTexts()
+    {
+        for (const bool first : {false, true})
+            for (const bool second : {false, true}) {
+                ToolState tools;
+                img::TextContent a = ToolState::startText(), b = a;
+                a.text = b.text = "Texte";
+                a.fractionalWidths = first;
+                b.fractionalWidths = second;
+                tools.showText(a, 0, a.text.size(), {&b});
+                QCOMPARE(tools.text.fractionalWidths, first || second);
+                tools.showText(a, 0, a.text.size());
+                QCOMPARE(tools.text.fractionalWidths, first);
+            }
+    }
+
+    // « Calques actifs » : un clic de Sélection de tracé sur la forme d'un autre calque garde le calque actif et désélectionne son
+    // tracé, jusqu'à un clic sur sa forme, un autre outil ou une modification (PhotoCraft #27735)
+    void otherShapeClickDeselectsPath()
+    {
+        MainWindow w;
+        w.resize(1200, 900);
+        w.show();
+        CanvasWidget* canvas = w.newDocument(400, 200, true);
+        Session* s = canvas->session();
+        QTRY_VERIFY(canvas->width() > 100);
+        for (const double x : {30., 230.})
+            s->newShapeLayer({{img::Subpath{.closed = true, .knots = {img::Knot::corner(x, 50), img::Knot::corner(x + 100, 50), img::Knot::corner(x + 100, 150), img::Knot::corner(x, 150)}}}},
+                             {32, 80, 192, 255}, QStringLiteral("Forme"));
+        const int active = s->doc().active(), states = s->history().index();
+        w.setTool(Tool::PathSelection);
+        w.tools().pathAllLayers = false;
+        const auto click = [&](double x, Qt::KeyboardModifiers mods = {}) { QTest::mouseClick(canvas, Qt::LeftButton, mods, canvas->fromDoc({x, 100}).toPoint()); };
+        const auto row = [&](const QString& label) {
+            for (const auto& item : w.canvasContextItems({280, 100}))
+                if (item.label == label) return item.enabled ? 1 : 0;
+            return -1;
+        };
+        const QString selection = QStringLiteral("Créer une sélection…"), fill = QStringLiteral("Copier le remplissage");
+        click(280);
+        QVERIFY(!canvas->awayShape());
+        const QImage shown = canvas->grab().toImage();
+        QCOMPARE(row(selection), 1);
+        click(80, Qt::ShiftModifier);
+        QVERIFY(!canvas->awayShape());
+        click(280);
+        click(80);
+        QVERIFY(canvas->awayShape());
+        QVERIFY(s->doc().active() == active && s->history().index() == states);
+        QVERIFY(canvas->grab().toImage() != shown);
+        QCOMPARE(row(selection), 0);
+        QCOMPARE(row(QStringLiteral("Supprimer le tracé")), 0);
+        QCOMPARE(row(QStringLiteral("Transformation manuelle")), 0);
+        QCOMPARE(row(fill), 1);
+        click(280); // sa propre forme
+        QVERIFY(!canvas->awayShape());
+        QCOMPARE(row(selection), 1);
+        click(80);
+        QVERIFY(canvas->awayShape());
+        w.setTool(Tool::Move);
+        w.setTool(Tool::PathSelection);
+        QVERIFY(!canvas->awayShape());
+        click(80);
+        QVERIFY(canvas->awayShape());
+        s->setLayerOpacity(active, 50);
+        s->commit(QStringLiteral("Opacité"));
+        QVERIFY(!canvas->awayShape());
+        s->setUnsaved(false);
+    }
+
     // Série 320 : une forme dans la couche alpha ou le mode Masque (PhotoCraft #33437), les points choisis avec Suppression de
     // point (#33464), Renommer le calque montre son panneau (#28438)
     void shapeIntoChannelAndRename()

@@ -273,6 +273,71 @@ private slots:
         QVERIFY(s->doc().hasSelection());
     }
 
+    // Outils de base : une barre d'outils à elle, gardée avec ses changements ; celle des autres espaces revient ensuite
+    // (PhotoCraft #27197)
+    void coreToolsWorkspace()
+    {
+        QSettings().remove(QStringLiteral("workspace"));
+        QSettings().remove(QStringLiteral("window/docks"));
+        QSettings().remove(QStringLiteral("window/icons"));
+        MainWindow w;
+        w.resize(1300, 850);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        const auto restore = qScopeGuard([&] {
+            w.selectWorkspace(QStringLiteral("essentials"));
+            w.setToolbarLayout(ToolbarLayout::defaults());
+            QSettings().remove(QStringLiteral("workspace"));
+        });
+        const auto without = [](Tool hidden) {
+            ToolbarLayout l = ToolbarLayout::defaults();
+            for (auto& g : l.groups) std::erase(g, hidden);
+            std::erase_if(l.groups, [](const auto& g) { return g.empty(); });
+            l.extras = {hidden};
+            return l;
+        };
+        const auto now = [&] { return w.toolBox()->toolbarLayout(); };
+        const auto choose = [&](const char* id) { w.selectWorkspace(QLatin1String(id)); };
+        const auto count = [](const ToolbarLayout& l) {
+            size_t n = l.extras.size();
+            for (const auto& g : l.groups) n += g.size();
+            return n;
+        };
+        const auto open = [&](const char* id) { return w.command(QStringLiteral("window.panel.") + QLatin1String(id))->isChecked(); };
+        const ToolbarLayout mine = without(Tool::Frame), edited = without(Tool::Crop);
+        w.setToolbarLayout(mine);
+        w.command(QStringLiteral("window.workspace.coreTools"))->trigger();
+        const ToolbarLayout core = now();
+        QCOMPARE(core.groups.size(), size_t(16));
+        QCOMPARE(count(core), count(mine));
+        QVERIFY(std::ranges::find(core.extras, Tool::Eraser) != core.extras.end());
+        QVERIFY(open("properties") && open("adjustments") && open("layers") && !open("channels") && !open("paths") && !open("color"));
+        QVERIFY(w.shownIconPanels().contains(QStringLiteral("history")) && !w.shownIconPanels().contains(QStringLiteral("navigator")));
+        w.setToolbarLayout(edited);
+        choose("coreTools");
+        QCOMPARE(now(), edited);
+        choose("painting"); // la barre partagée avec Les indispensables
+        QCOMPARE(now(), mine);
+        choose("essentials");
+        QCOMPARE(now(), mine);
+        choose("coreTools");
+        QCOMPARE(now(), edited);
+        w.resetWorkspace();
+        QCOMPARE(now(), core);
+        // Un espace enregistré ici, avec ou sans sa barre, laisse la barre partagée intacte
+        for (const bool captures : {false, true}) {
+            choose("coreTools");
+            w.newWorkspace(QStringLiteral("Petit"), {false, false, captures});
+            QCOMPARE(now(), captures ? core : mine);
+            choose("coreTools");
+            QCOMPARE(now(), core);
+            choose("custom:Petit");
+            QCOMPARE(now(), captures ? core : mine);
+            choose("essentials");
+            QCOMPARE(now(), mine);
+        }
+    }
+
     void workspaces()
     {
         QSettings().remove(QStringLiteral("workspace"));
@@ -366,15 +431,15 @@ private slots:
             if (auto* m = qobject_cast<QMenu*>(o)) menu = m;
         QVERIFY(menu);
         const QList<QAction*> items = menu->actions();
-        // Les indispensables d'abord, puis l'ordre alphabétique (PhotoCraft #27190)
+        // L'ordre de Photoshop (PhotoCraft #27190, #27197)
         qsizetype previous = -1;
-        for (const char* id : {"essentials", "graphicAndWeb", "motion", "painting", "photography", "pixelArt"}) {
+        for (const char* id : {"coreTools", "essentials", "graphicAndWeb", "motion", "painting", "photography", "pixelArt"}) {
             const qsizetype here = items.indexOf(w.command(QStringLiteral("window.workspace.") + QLatin1String(id)));
             QVERIFY(here > previous);
             previous = here;
         }
         // Au-dessus des prédéfinis, avec un séparateur (PhotoCraft #29132)
-        const qsizetype at = items.indexOf(w.command(QStringLiteral("window.workspace.essentials"))) - 2;
+        const qsizetype at = items.indexOf(w.command(QStringLiteral("window.workspace.coreTools"))) - 2;
         QCOMPARE(items.value(at)->text(), QStringLiteral("Retouche"));
         QVERIFY(items.value(at)->isChecked() && items.value(at + 1)->isSeparator());
         QVERIFY(!w.command(QStringLiteral("window.workspace.photography"))->isChecked());
@@ -389,7 +454,7 @@ private slots:
         QVERIFY(w.command(QStringLiteral("workspace.delete"))->isEnabled());
         QVERIFY(w.deleteWorkspace(QStringLiteral("Retouche")));
         QVERIFY(w.customWorkspaces().isEmpty());
-        QCOMPARE(menu->actions().value(at), w.command(QStringLiteral("window.workspace.essentials"))); // plus de séparateur
+        QCOMPARE(menu->actions().value(at), w.command(QStringLiteral("window.workspace.coreTools"))); // plus de séparateur
         // Verrouiller
         w.command(QStringLiteral("workspace.lock"))->trigger();
         QVERIFY(w.workspaceLocked());
