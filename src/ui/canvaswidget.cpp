@@ -12759,6 +12759,15 @@ static img::PathPoint penShifted(img::PathPoint from, img::PathPoint at)
     return {from.x + std::copysign(shorter, dx), from.y + std::copysign(shorter, dy)};
 }
 
+// Un segment dont les deux tangentes sont rentrées
+static bool straightSegment(const img::Path& path, int sub, int knot)
+{
+    const auto& knots = path.subpaths[static_cast<size_t>(sub)].knots;
+    const img::Knot &a = knots[static_cast<size_t>(knot)], &b = knots[static_cast<size_t>(knot + 1) % knots.size()];
+    const auto near = [](img::PathPoint p, img::PathPoint q) { return std::hypot(p.x - q.x, p.y - q.y) <= 1e-9; };
+    return near(a.out, a.anchor) && near(b.in, b.anchor);
+}
+
 void CanvasWidget::pathPress(QPointF pos, QPointF docPos, Qt::KeyboardModifiers mods)
 {
     pathLent_ = lendsPathSelection(mods);
@@ -12771,7 +12780,7 @@ void CanvasWidget::pathPress(QPointF pos, QPointF docPos, Qt::KeyboardModifiers 
     pathGrab_ = {};
     pathLabel_.clear();
     pathLiveAsk_ = false;
-    pathSegment_.reset();
+    const bool segmentWas = std::exchange(pathSegment_, std::nullopt).has_value(); // un segment était choisi seul
     pathMissed_ = false;
     drag_ = Drag::PathEdit;
     // Ctrl avec une Plume : la Sélection directe, le temps du clic
@@ -12968,30 +12977,32 @@ void CanvasWidget::pathPress(QPointF pos, QPointF docPos, Qt::KeyboardModifiers 
         drag_ = Drag::None;
         return;
     }
-    if (tool == Tool::ConvertPoint || (tool == Tool::Pen && penSub_ < 0 && p && (mods & Qt::AltModifier) && pathHit(pos, true).part >= 0 &&
-                                       pathHit(pos, true).part != 4)) { // Alt donne la Conversion de point à la Plume
+    // Alt donne la Conversion de point à la Plume, qui ne fait rien sur un segment (PhotoCraft #12742)
+    if (tool == Tool::ConvertPoint || (tool == Tool::Pen && penSub_ < 0 && p && (mods & Qt::AltModifier) && pathHit(pos, true).part >= 0)) {
         const PathGrab g = pathHit(pos, true);
         if (g.part == 4 && tool == Tool::ConvertPoint) {
-            // Un segment : Alt prend son sous-tracé, qu'un glisser copie (PhotoCraft #12742) ; sinon le segment se déplace comme
-            // avec la Sélection directe, ou tout le tracé si tous ses points sont choisis (PhotoCraft #12741)
+            // Un segment : Alt prend son sous-tracé, qu'un glisser copie (PhotoCraft #12742) ; sinon, sans Maj, un segment droit se
+            // déplace seul quand rien n'est choisi, avec tout le tracé quand tous ses points le sont, et rien sinon (PhotoCraft #12741)
             const int n = static_cast<int>(p->subpaths[static_cast<size_t>(g.sub)].knots.size());
             const bool alt = mods & Qt::AltModifier;
             size_t all = 0;
             for (const img::Subpath& sub : p->subpaths) all += sub.knots.size();
-            const bool whole = !alt && pathSel_.size() == all;
-            pathGrab_ = {g.sub, g.knot, alt || whole ? 3 : 4};
-            pathDuplicate_ = alt;
-            pathLiveAsk_ = !alt && editingLiveShape();
-            pathLabel_ = alt || whole ? tr("Faire glisser le tracé") : tr("Faire glisser le segment");
-            if (alt) {
-                pathSel_.clear();
-                for (int ki = 0; ki < n; ++ki) pathSel_.insert({g.sub, ki});
-            } else if (!whole) {
-                pathSel_ = {{g.sub, g.knot}, {g.sub, (g.knot + 1) % n}};
-                pathSegment_ = std::pair{g.sub, g.knot};
+            const bool none = segmentWas || pathSel_.empty(), whole = !alt && !none && pathSel_.size() == all;
+            if (alt || (!(mods & Qt::ShiftModifier) && (none || whole) && straightSegment(*p, g.sub, g.knot))) {
+                pathGrab_ = {g.sub, g.knot, alt ? 3 : 4};
+                pathDuplicate_ = alt;
+                pathLiveAsk_ = !alt && editingLiveShape();
+                pathLabel_ = alt || whole ? tr("Faire glisser le tracé") : tr("Faire glisser le segment");
+                if (alt) {
+                    pathSel_.clear();
+                    for (int ki = 0; ki < n; ++ki) pathSel_.insert({g.sub, ki});
+                } else if (!whole) {
+                    pathSel_ = {{g.sub, g.knot}, {g.sub, (g.knot + 1) % n}};
+                    pathSegment_ = std::pair{g.sub, g.knot};
+                }
+                update();
+                return;
             }
-            update();
-            return;
         }
         if (g.part < 0 || g.part == 4) {
             drag_ = Drag::None;
@@ -13119,13 +13130,11 @@ void CanvasWidget::pathPress(QPointF pos, QPointF docPos, Qt::KeyboardModifiers 
         // Suppression de point d'ancrage : un segment droit se tire comme avec la Sélection directe, pas celui d'une forme dont la
         // position est verrouillée ni d'un tracé aux points tous choisis (PhotoCraft #12767)
         if (tool == Tool::DeleteAnchorPoint && g.part == 4 && !undrawn) {
-            const auto& knots = p->subpaths[static_cast<size_t>(g.sub)].knots;
-            const size_t from = static_cast<size_t>(g.knot), to = (from + 1) % knots.size();
-            const auto near = [](img::PathPoint a, img::PathPoint b) { return std::hypot(a.x - b.x, a.y - b.y) <= 1e-9; };
+            const size_t to = static_cast<size_t>(g.knot + 1) % p->subpaths[static_cast<size_t>(g.sub)].knots.size();
             const img::Layer* l = session_->doc().activeLayer();
             size_t all = 0;
             for (const img::Subpath& sub : p->subpaths) all += sub.knots.size();
-            if (near(knots[from].out, knots[from].anchor) && near(knots[to].in, knots[to].anchor) && (pathSegment_ || pathSel_.size() < all) &&
+            if (straightSegment(*p, g.sub, g.knot) && (segmentWas || pathSel_.size() < all) &&
                 !(session_->editedPath() == Session::kLayerPath && l && l->positionLocked())) {
                 pathGrab_ = g;
                 pathLiveAsk_ = editingLiveShape();
