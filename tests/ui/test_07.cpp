@@ -6718,7 +6718,8 @@ private slots:
             QCOMPARE(s->history().index(), before + 1);
             QTest::mouseMove(canvas, at(80, 50));
             QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(80, 50));
-            QVERIFY(painted(10) && painted(28) && !painted(60) && !painted(80));
+            QVERIFY2(painted(10) && painted(28) && !painted(60) && !painted(80),
+                     qPrintable(QStringLiteral("%1 : %2 %3 %4 %5").arg(toolShortName(tool)).arg(painted(10)).arg(painted(28)).arg(painted(60)).arg(painted(80))));
             QCOMPARE(s->history().index(), before + 1);
             s->undo();
         }

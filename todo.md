@@ -2306,7 +2306,6 @@ est terminée. Les écarts qui restent sont en section 7.
 - [x] Champs hors limites : alerte du comptage, des côtés, des branches et de l'incrustation de Sélection d'objet ; valeur la plus proche pour l'adoucissement, la tolérance et le Lasso magnétique (PhotoCraft #11768, #13304, #16867, #12860, #19768)
 - [x] Ctrl + Entrée combine un tracé avec la sélection, nom au pluriel des ancrages glissés, Plume libre en couleurs indexées (PhotoCraft #8015, #7726, #13205, #12840)
 - [x] Nouveau repère calcule sur des longueurs ; boutons du Recadrage de perspective le temps d'un cadre (PhotoCraft #10440, #11978)
-- [ ] Garder la partie d'un lasso polygonal qui dépasse de l'image (PhotoCraft #18117)
 - [x] Pinceau et Crayon : touche ² tenue pour effacer (#3439, #12049). Panneau Formes rangé à la souris (#17658, #2014, #5862), Pas grisé
       (#28357). Barre d'outils : double-clic sur une case (#17745). Sélecteur d'outils prédéfinis : clic, touches et clic droit (#16796,
       #19787, #19790). Barre d'options : signe d'angle (#18226, #21520), listes des Couleurs indexées (#17537, #12613). Refus du Tampon de
@@ -2357,6 +2356,26 @@ est terminée. Les écarts qui restent sont en section 7.
 - [ ] Derniers réglages par Alt pour Tons foncés/Tons clairs, Remplacement de couleur, Tons HDR et Correspondance de la couleur
       (#8900).
 - [ ] Calques, à vérifier : #22233, #18166, #18167, #17622, #9681, #24209, #18479, #18480, #16974, #17342, #4837, #17361, #16710.
+- [x] Lasso polygonal : la partie hors de l'image revient quand on déplace le contour (PhotoCraft #18117). Seulement la nouvelle
+      sélection sans contour progressif
+- [x] Petites ellipses, menus grisés selon le calque, défilement du Lasso magnétique, pointillés au-dessus des repères (PhotoCraft
+      #18105, #19571, #17239, #10671)
+- [x] Recadrage de perspective : désélectionne d'abord, aperçu dès deux coins, coins gardés ; cadre du Recadrage sur le document
+      actif seul (PhotoCraft #11975, #11804, #13065, #18368)
+- [x] Texte vertical et masques de texte : curseurs, clic sur un texte existant (PhotoCraft #12063, #12075)
+- [x] Formes, Plume et repères : alerte du triangle, Trait avec Maj, boutons Créer, Annuler rend le tracé, couleur gardée
+      (PhotoCraft #13509, #13243, #13582, #6619, #18988)
+- [x] Notes, échantillonnages et mesures : icône, menu grisé, panneau Informations, alertes (PhotoCraft #11794, #11733, #11745,
+      #11743, #17406, #17407)
+- [ ] Un nouveau repère sur un plan de travail suit la couleur des repères de plan de travail ; PhotoCraft lui donne celle des
+      repères ordinaires (#18988) : choix gardé, Imagine a les deux préférences.
+- [ ] Objets, à vérifier : #13595, #13063, #11729, #8653, #9396, #18533, #10888, #11011, #11247, #11252, #11392, #9731, #9798,
+      #16776, #12590.
+- [ ] Un recadrage de perspective non rectangulaire garde la forme vectorielle ; PhotoCraft la pixellise (#11800).
+- [x] Vérification mémoire de la série 410 : 2267 essais sur 2270 réussis, aucune erreur d'AddressSanitizer. Deux des trois échecs
+      venaient de la charge (ils passent seuls).
+- [ ] `paintSmallRules`, trait arrêté par Échap : échoue une fois sur deux en version de vérification mémoire, plus lente. L'essai
+      dit maintenant quel point est faux.
 - [x] Pointeur de la Sélection de tranche, flèche et couteau (#26587), boîte Diffusion rouverte où on l'a laissée (#29478). Déjà
       conforme : #19398 (tous les calques collés sont sélectionnés). Série 401, essai `sliceSelectPointerAndDiffusePlace`.
 - [x] Menu du panneau Calques réduit au sous-menu Groupe d'onglets pendant un recadrage (#17661) ; barre des tâches sous la boîte de

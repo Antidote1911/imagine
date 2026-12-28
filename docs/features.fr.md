@@ -2007,6 +2007,13 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - L'outil Déplacement tient compte de la densité et du contour progressif du masque pour choisir un calque dans l'image.
 - Courbes : Ctrl + clic dans l'image pose un point sur la courbe à la valeur cliquée.
 - Un réglage choisi avec Alt s'ouvre avec les valeurs de son dernier OK, jusqu'à la fermeture d'Imagine.
+- Lasso polygonal : un contour qui sort de l'image garde sa partie extérieure. Elle reparaît quand on déplace la sélection.
+- Recadrage de perspective : dès le deuxième coin cliqué, le cadre suit le pointeur avec sa grille.
+- Plume : **Annuler** après la fin d'un tracé le rend à la Plume, qui le continue. Les annulations suivantes ôtent ses points un à
+  un.
+- Outils de forme en mode **Tracé** : **Créer : Sélection…**, **Masque** ou **Forme** à partir du tracé.
+- Un repère garde la couleur choisie dans les préférences au moment de sa création.
+- Un clic avec un outil Masque de texte sur un calque de texte modifie ce texte. Avec Maj, il commence un masque.
 - Dans le panneau **Caractère**, une valeur hors plage est remplacée par la plus proche.
 - Texte : outils Texte horizontal et vertical et les deux Masques de texte (`T`) : un clic pose un texte de point, un glisser un cadre de paragraphe ; police, style, taille, lissage, alignement et couleur dans la barre d'options et dans la barre des tâches contextuelle qui flotte sous le texte saisi (police, corps, couleur, alignement, texte déformé ; déplacée par sa poignée, position épinglée ou réinitialisée, Fenêtre › Barre des tâches contextuelle) ; Ctrl + Entrée ou Échap valide, Ctrl + . annule ; les calques de texte restent modifiables après une taille d'image ou une transformation ; menu Texte : lissage, orientation, Créer un tracé de travail, Convertir en forme, conversion point/paragraphe, Pixelliser le calque de texte
 - Pendant la saisie d'un texte, Alt+Retour arrière et Alt+Suppr effacent un mot. Ctrl+Maj+L, C, R, J ou F aligne tout le

@@ -48,6 +48,7 @@ parcourt alors dans l’ordre de la barre d’outils. Le délai se règle dans *
 | Ctrl + Entrée, avec Maj, Alt ou les deux (outils de tracé) | tracé en sélection : la remplacer, y ajouter, en soustraire, ne garder que la partie commune |
 | Ctrl + clic dans l'image, Courbes ouvertes | Ajouter un point à la courbe ; avec Maj, sur Rouge, Vert et Bleu |
 | Alt + un réglage du menu Image | L'ouvrir avec ses derniers réglages |
+| Maj, outil Trait | Garder la ligne sur l'axe à 30° ou moins, sinon à 45° |
 | Maj + clic droit | modes de l'outil de peinture |
 | Alt + clic sur une case de la barre d'outils | outil suivant du groupe |
 | Ctrl + Alt + Maj + N | nouveau calque sans boîte |

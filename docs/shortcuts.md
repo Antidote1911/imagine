@@ -48,6 +48,7 @@ cycles through them in toolbar order. Set the delay in **Preferences › Tools**
 | Ctrl + Enter, with Shift, Alt or both (path tools) | path to selection: replace it, add, subtract, intersect |
 | Ctrl + click on the image, with Curves open | Add a point to the curve; with Shift, to Red, Green and Blue |
 | Alt + an adjustment in the Image menu | Open it with its last settings |
+| Shift, Line tool | Keep the line on the axis within 30°, otherwise at 45° |
 | Shift + right-click | modes of the painting tool |
 | Alt + click a toolbar slot | next tool in the group |
 | Ctrl + Alt + Shift + N | new layer without a dialog |
