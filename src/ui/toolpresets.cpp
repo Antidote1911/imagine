@@ -377,7 +377,7 @@ QString applyToolOptions(ToolState& tools, Tool tool, const QVariantMap& m)
         if (tool == Tool::Rectangle) {
             const auto radii = m.value(QStringLiteral("radii")).toList();
             for (int i = 0; i < 4; ++i)
-                real(radii.size() == 4 ? radii[i] : m.value(QStringLiteral("radius")), tools.shape.radii[static_cast<size_t>(i)], 0, 10000);
+                real(radii.size() == 4 ? radii[i] : m.value(QStringLiteral("radius")), tools.shape.radii[static_cast<size_t>(i)], 0, ToolState::kMaxRadius);
         }
         if (tool == Tool::Polygon) number("sides", tools.shape.sides, 3, 100);
         if (tool == Tool::CustomShape && m.contains(QStringLiteral("shapePath"))) {
@@ -536,7 +536,9 @@ void resetTool(ToolState& t, Tool tool)
     case Tool::Rectangle: case Tool::EllipseShape: case Tool::Triangle: case Tool::Polygon: case Tool::Star: case Tool::Line: case Tool::CustomShape: {
         const auto custom = t.shape.custom;
         const ToolState::ShapeStroke live = t.shape;
+        const auto units = std::pair(t.shape.strokeWidthUnit, t.shape.radiusUnit); // gardées (PhotoCraft #16812)
         t.shape = d.shape;
+        std::tie(t.shape.strokeWidthUnit, t.shape.radiusUnit) = units;
         t.shape.custom = custom;
         if (t.penStroke) { // une plume en main garde son contour
             t.otherStroke = d.shape;

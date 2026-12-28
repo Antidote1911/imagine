@@ -253,6 +253,79 @@ private slots:
         s->setUnsaved(false);
     }
 
+    // Épaisseur du contour, Rayon, L et H du Recadrage : un clic droit choisit l'unité du champ, sans changer la longueur ;
+    // une unité tapée devient la sienne (PhotoCraft #16812, #13336)
+    void lengthFieldUnits415()
+    {
+        MainWindow w;
+        CanvasWidget* c = open(w);
+        QVERIFY(c);
+        c->session()->doc().resolution = 300;
+        w.setTool(Tool::Rectangle);
+        w.tools().shape.radii = {300, 300, 300, 300};
+        w.tools().shape.strokeWidth = 6;
+        w.setTool(Tool::EllipseShape);
+        w.setTool(Tool::Rectangle);
+        const auto shown = [&](const char* name) {
+            QDoubleSpinBox* found = nullptr;
+            for (auto* f : w.findChildren<QDoubleSpinBox*>(QLatin1String(name)))
+                if (f->isVisible()) found = f;
+            return found;
+        };
+        const auto pick = [&](QWidget* field, int unit, int before) {
+            emit field->customContextMenuRequested(QPoint(3, 3));
+            auto* menu = field->findChild<QMenu*>(QStringLiteral("lengthUnits"));
+            if (!menu || menu->actions().size() != 6 || !menu->actions()[before]->isChecked()) return false;
+            menu->actions()[unit]->trigger();
+            menu->close();
+            QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+            return true;
+        };
+        QTRY_VERIFY(shown("shapeRadius") && shown("shapeStrokeWidth"));
+        QDoubleSpinBox* radius = shown("shapeRadius");
+        QDoubleSpinBox* stroke = shown("shapeStrokeWidth");
+        QTRY_COMPARE(radius->text(), QStringLiteral("300 px"));
+        QVERIFY(pick(radius, 2, 0));
+        QCOMPARE(radius->text(), QLocale().toString(2.54) + QStringLiteral(" cm"));
+        QCOMPARE(w.tools().shape.radii[0], 300.0);
+        QCOMPARE(w.tools().shape.radiusUnit, 2);
+        QCOMPARE(w.tools().shape.strokeWidthUnit, 0);
+        const auto type = [](QDoubleSpinBox* f, const QString& text) {
+            f->setFocus();
+            f->selectAll();
+            QTest::keyClicks(f, text);
+            QTest::keyClick(f, Qt::Key_Return);
+        };
+        type(stroke, QStringLiteral("1 cm"));
+        QCOMPARE(w.tools().shape.strokeWidthUnit, 2);
+        QVERIFY(std::abs(w.tools().shape.strokeWidth - 300 / 2.54) < 1e-3);
+        QCOMPARE(stroke->text(), QStringLiteral("1 cm"));
+        type(radius, QStringLiteral("100 px"));
+        QCOMPARE(w.tools().shape.radii[0], 100.0);
+        QCOMPARE(radius->text(), QStringLiteral("100 px"));
+        // Le rayon va jusqu'à 150 000 px ; au-delà, la limite et une alerte
+        type(radius, QStringLiteral("200000"));
+        QCOMPARE(w.tools().shape.radii[0], 150000.0);
+        QTRY_VERIFY(w.findChild<QMessageBox*>(QStringLiteral("emptiedFieldAlert")));
+        w.findChild<QMessageBox*>(QStringLiteral("emptiedFieldAlert"))->accept();
+
+        w.setTool(Tool::Crop);
+        CropSettings& crop = w.tools().crop;
+        crop.ratio = CropSettings::Size;
+        crop.width = {4, 1};
+        crop.height = {6, 1};
+        crop.resolution = 0;
+        w.setTool(Tool::Rectangle);
+        w.setTool(Tool::Crop);
+        auto* width = w.findChild<QLineEdit*>(QStringLiteral("cropWidth"));
+        QVERIFY(width);
+        QVERIFY(pick(width, 2, 1));
+        QVERIFY(crop.width.unit == 2 && std::abs(crop.width.value - 10.16) < 1e-9);
+        QVERIFY(crop.height == (CropLength{6, 1}));
+        QCOMPARE(width->text(), QStringLiteral("10.16 cm"));
+        c->session()->setUnsaved(false);
+    }
+
     // Un calque lié verrouillé, ou rangé juste sous un groupe déplacé, retient tout le déplacement et le dit
     // (PhotoCraft #18138, #18139)
     void moveRefusedByLinkedOrInner415()

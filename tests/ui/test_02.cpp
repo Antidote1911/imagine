@@ -1376,7 +1376,7 @@ private slots:
         for (const bool leave : {false, true}) {
             QCOMPARE(check(Tool::Brush, "smoothing", "0", "100", leave), QString());
             QCOMPARE(check(Tool::Rectangle, "shapeStrokeWidth", "0", "1000", leave), QString());
-            QCOMPARE(check(Tool::Rectangle, "shapeRadius", "0", "10000", leave), QString());
+            QCOMPARE(check(Tool::Rectangle, "shapeRadius", "0", "150000", leave), QString());
             QCOMPARE(check(Tool::Line, "shapeWeight", "1", "1000", leave), QStringLiteral("0 alertes")); // il prend 1 px (#28401)
             QCOMPARE(check(Tool::Polygon, "shapeSides", "3", "100", leave), QString());
         }

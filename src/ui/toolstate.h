@@ -786,7 +786,9 @@ struct ToolState {
         std::vector<float> customDashes{4, 2};
         float dashOffset = 0;
     };
+    static constexpr double kMaxRadius = 150000; // rayon des angles (px)
     struct ShapeSettings : ShapeStroke {
+        int strokeWidthUnit = 0, radiusUnit = 0; // unités montrées dans la barre ; les valeurs restent en pixels (PhotoCraft #16812)
         ShapeMode mode = ShapeMode::Shape;
         bool newLayer = true;     // opération « Nouveau calque » (mode Forme) ; sinon pathOp sur le calque de forme actif
         bool alignEdges = true; // Aligner les bords sur la grille des pixels à l’affichage
