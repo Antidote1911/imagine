@@ -2299,7 +2299,7 @@ est terminée. Les écarts qui restent sont en section 7.
       repères, de L et H et des sélections en Taille fixe (#7910), disposition de repères par plan de travail, document intact après une sélection
       (#6865), lignes du panneau Tracés glissées sur ses boutons (#6552, #6553), texte validé par un clic au panneau Calques (#5584), touches de
       page (#8057), Maj et la molette (#3695, #16778), barre d'espace pendant un tracé (#5748)
-- [ ] Alignement des outils vectoriels et des transformations sur la grille de pixels (#5751)
+- [x] Alignement des outils vectoriels et des transformations sur la grille de pixels (#5751)
 - [x] Série 410, calques : Remplir hors de la zone de travail (#17466), essai `fillPastCanvas` ; motif par script limité au plan de travail (#17467), essai `scriptedFillStaysOnArtboard` ; Remplir avec l'historique efface où la source est vide ; Pipette montrée pendant Remplir (#14654), essai `fillShowsEyedropper` ; vignettes (#7165, #7824), essai `thumbnailLoads` ; Propriétés après un calque de remplissage (#4028) ; nom d'une composition changé sur place (#6496), essai `compRenamedInPlace` ; Ctrl + clic sur Nouveau calque relu par une action (#4475), essai `newLayerBelowInActions`.
 - [ ] Remplir : au-delà de 2^27 pixels, la zone de travail seule est remplie (#17466) ; le pointeur de #7824 ne change qu'au mouvement de la souris.
 - [x] Clic droit : Pièce et Déplacement basé sur le contenu dans la sélection, Œil rouge, Masque de texte vertical, Baguette magique (PhotoCraft #12122, #12194, #12577, #12091, #11783)
