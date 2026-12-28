@@ -6315,10 +6315,12 @@ private slots:
         s->commit(QStringLiteral("Masque"));
         s->setEditingMask(true);
         visit();
-        // Filtre photo et Isohélie ont chacun leur ligne de réinitialisation.
+        // Filtre photo, Isohélie et Vibrance ont chacun leur ligne de réinitialisation.
         s->newAdjustmentLayer(img::Adjustment{.kind = img::Adjustment::Kind::PhotoFilter}, QStringLiteral("Filtre"), QStringLiteral("Filtre photo"));
         visit();
         s->newAdjustmentLayer(img::Adjustment{.kind = img::Adjustment::Kind::Posterize}, QStringLiteral("Isohélie"), QStringLiteral("Isohélie"));
+        visit();
+        s->newAdjustmentLayer(img::Adjustment{.kind = img::Adjustment::Kind::Vibrance, .vibrance = 10}, QStringLiteral("Vibrance"), QStringLiteral("Vibrance"));
         visit();
         QStringList missing;
         for (const PanelCommand& c : panelCommands())
