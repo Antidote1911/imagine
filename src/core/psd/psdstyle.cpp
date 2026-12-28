@@ -179,8 +179,12 @@ int midpoint(const std::vector<float>& mids, size_t stop)
     return static_cast<int>(std::lround(std::clamp(m, 0.05f, 0.95f) * 100));
 }
 
-Descriptor gradientDesc(const FillContent& f)
+// Les arrêts s'écrivent dans l'ordre des positions, comme le rendu les lit ; les milieux vont déjà par rang (PhotoCraft #24795)
+Descriptor gradientDesc(const FillContent& given)
 {
+    FillContent f = given;
+    std::ranges::stable_sort(f.stops, {}, &decltype(f.stops)::value_type::first);
+    std::ranges::stable_sort(f.opacity, {}, &decltype(f.opacity)::value_type::first);
     std::vector<Value> colors, opacities;
     for (size_t i = 0; i < f.stops.size(); ++i)
         colors.push_back(Value::obj(Descriptor("Clrt")

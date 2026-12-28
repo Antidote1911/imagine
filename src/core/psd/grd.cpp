@@ -242,7 +242,10 @@ std::optional<File> parseWithFolders(View data, std::string* error)
 Bytes write(const std::vector<Gradient>& gradients)
 {
     std::vector<Value> items;
-    for (const Gradient& g : gradients) {
+    for (Gradient g : gradients) {
+        // Par position, le milieu suivant son arrêt (PhotoCraft #24795)
+        std::ranges::stable_sort(g.stops, {}, &Stop::location);
+        std::ranges::stable_sort(g.opacity, {}, [](const auto& o) { return o[0]; });
         std::vector<Value> stops;
         for (const Stop& s : g.stops) {
             const char* type = "UsrS";
