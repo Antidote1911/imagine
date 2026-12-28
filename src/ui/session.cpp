@@ -9642,9 +9642,18 @@ int Session::insertChannel(img::AlphaChannel channel)
     return k;
 }
 
+// Pas de couche de ton direct en 32 bits, et pas d'encre à fondre dans des niveaux de gris (PhotoCraft #32128)
+bool Session::canNewSpot() const { return doc_.color.format.mode != img::ColorMode::Bitmap && doc_.color.format.sample != img::SampleType::F32; }
+
+bool Session::canMergeSpot(int k) const
+{
+    return k >= 0 && k < static_cast<int>(doc_.channels.size()) && doc_.channels[static_cast<size_t>(k)].spot && doc_.color.format.mode != img::ColorMode::Grayscale &&
+           img::hasComposite(doc_);
+}
+
 bool Session::newSpotChannel(const img::AlphaChannel& options)
 {
-    if (!admitChannel()) return false;
+    if (!canNewSpot() || !admitChannel()) return false;
     img::AlphaChannel c = options;
     c.spot = true;
     c.visible = true;
@@ -9658,7 +9667,7 @@ bool Session::newSpotChannel(const img::AlphaChannel& options)
 
 bool Session::mergeSpotChannel(int k)
 {
-    if (!img::mergeSpotChannel(doc_, k, tr("Arrière-plan").toStdString())) return false;
+    if (!canMergeSpot(k) || !img::mergeSpotChannel(doc_, k, tr("Arrière-plan").toStdString())) return false;
     selectChannel(-1, false);
     commit(tr("Fusionner la couche de ton direct"));
     return true;
@@ -12684,11 +12693,25 @@ void Session::setSelectedLocks(uint8_t mask, uint8_t values)
 {
     if (doc_.color.format.mode == img::ColorMode::Indexed) return; // aucun verrou en Couleurs indexées (PhotoCraft #17606)
     if (mask & values & img::LockAll) emit aboutToLockAll();
+    // Avec un groupe et un calque choisis, Position ne va qu'au calque ; l'ôter atteint aussi le groupe (PhotoCraft #30764)
+    std::vector<int> skipped;
+    if (mask & values & img::LockPosition) {
+        bool plain = false;
+        for (int i : doc_.selectedLayers()) {
+            bool inside = false;
+            for (int p = doc_.parentOf(i); p >= 0 && !inside; p = doc_.parentOf(p)) inside = doc_.isSelected(p);
+            if (inside) continue;
+            if (doc_.layer(i).group) skipped.push_back(i);
+            else plain = true;
+        }
+        if (!plain) skipped.clear();
+    }
     bool changed = false;
     for (int i : doc_.selectedLayers()) {
         img::Layer& l = doc_.layer(i);
         if (l.background) continue;
-        const uint8_t locks = (l.locks & ~mask) | (values & mask);
+        const uint8_t own = std::ranges::count(skipped, i) ? mask & ~img::LockPosition : mask;
+        const uint8_t locks = (l.locks & ~own) | (values & own);
         if (locks == l.locks) continue;
         l.locks = locks;
         changed = true;

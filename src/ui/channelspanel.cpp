@@ -646,7 +646,7 @@ void ChannelsPanel::fillMenu(QMenu& menu, int row)
         })->setEnabled(k >= 0 ? session_->canDeleteChannel(k) : mask);
         menu.addSeparator();
         menu.addAction(tr("Nouvelle couche…"), this, [this] { emit newChannelRequested(); })->setEnabled(add_->isEnabled());
-        menu.addAction(tr("Nouvelle couche de ton direct…"), this, [this] { emit newSpotRequested(); })->setEnabled(add_->isEnabled());
+        menu.addAction(tr("Nouvelle couche de ton direct…"), this, [this] { emit newSpotRequested(); })->setEnabled(session_->canNewSpot());
         menu.addSeparator();
         // Sur la ligne du mode Masque, l'entrée porte le nom de la boîte qu'elle ouvre (PhotoCraft #28366)
         const bool quick = k >= 0 && session_->doc().channels[static_cast<size_t>(k)].quickMask;
@@ -659,7 +659,7 @@ void ChannelsPanel::fillMenu(QMenu& menu, int row)
         const img::Document& doc = session_->doc();
         const int target = k >= 0 ? k : session_->alphaRow();
         menu.addAction(tr("Fusionner la couche de ton direct"), this, [this, target] { emit mergeSpotRequested(target); })
-            ->setEnabled(target >= 0 && doc.channels[static_cast<size_t>(target)].spot && img::hasComposite(doc));
+            ->setEnabled(session_->canMergeSpot(target));
         menu.addAction(tr("Diviser les couches"), this, [this] { emit splitRequested(); })->setEnabled(img::canSplit(doc) && !session_->inQuickMask());
         menu.addAction(tr("Fusionner les couches…"), this, [this] { emit mergeRequested(); })->setEnabled(img::canMergeChannels(doc, doc));
     }

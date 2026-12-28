@@ -763,6 +763,8 @@ public:
     static std::optional<qulonglong> alphaNumber(const QString& name); // le N de « Alpha N », sinon rien
     QString nextSpotName() const;                 // « Ton direct 1 »…
     // Nouvelle couche de ton direct : l'encre de options là où c'est sélectionné ; la cible ne change pas
+    bool canNewSpot() const;
+    bool canMergeSpot(int k) const;
     bool newSpotChannel(const img::AlphaChannel& options);
     bool mergeSpotChannel(int k); // aplatit l'image avec l'encre de la couche
     // Le masque est la seule cible, sauf sur un Dégradé dont on peut éditer la ligne directement.

@@ -1525,7 +1525,7 @@ void MainWindow::createDocks()
     });
     connect(channelsPanel_, &ChannelsPanel::newSpotRequested, this, [this] {
         Session* s = idleSession();
-        if (!s || !s->admitChannel()) return;
+        if (!s || !s->canNewSpot() || !s->admitChannel()) return;
         // Le nom suivant, et l'encre de la dernière fois (PhotoCraft)
         QSettings settings;
         img::AlphaChannel start;

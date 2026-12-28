@@ -443,6 +443,8 @@ void MainWindow::updateActions()
         const bool drawsOnGroup = drawn && drawn->group && !s->grayTarget() && img::artboardOf(s->doc(), s->doc().active()) != s->doc().active();
         for (const char* id : {"filter.render.flame", "filter.render.pictureFrame", "filter.render.tree"})
             commands_[QLatin1String(id)]->setEnabled(s && !s->isTransforming() && !drawsOnGroup);
+        // Arbre : pas sur un objet dynamique, sauf son masque de fusion visé (PhotoCraft #32299)
+        if (drawn && drawn->smart && (!s->editingMask() || s->editingFilterMask() || s->alphaTarget() >= 0)) commands_[QStringLiteral("filter.render.tree")]->setEnabled(false);
         for (const char* id : {"layer.combineShapes.unite", "layer.combineShapes.subtractFrontShape", "layer.combineShapes.intersectShapeAreas",
                                "layer.combineShapes.excludeOverlappingShapes"})
             commands_[QLatin1String(id)]->setEnabled(s && !s->isTransforming() && s->canCombineShapes());

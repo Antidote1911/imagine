@@ -2274,6 +2274,7 @@ est terminée. Les écarts qui restent sont en section 7.
 - [x] Aimantation du recadrage et des coins tordus, Maj pendant le déplacement d'un contour (PhotoCraft #8580, #3928, #6231)
 - [ ] Transformation manuelle : aimanter la boîte déplacée et les poignées d'échelle (suite de PhotoCraft #3928)
 - [ ] Disposition de repères : champs dans l'unité des règles, cible par plan de travail ; menu d'unités de L et H de la transformation
+- [x] Position ne va pas au groupe choisi avec un calque ; tons directs en 32 bits et en niveaux de gris ; Arbre sur un objet dynamique (PhotoCraft #30764, #32128, #32299)
 - [x] Pointeur de la Sélection de tranche, flèche et couteau (#26587), boîte Diffusion rouverte où on l'a laissée (#29478). Déjà
       conforme : #19398 (tous les calques collés sont sélectionnés). Série 401, essai `sliceSelectPointerAndDiffusePlace`.
 - [x] Menu du panneau Calques réduit au sous-menu Groupe d'onglets pendant un recadrage (#17661) ; barre des tâches sous la boîte de
