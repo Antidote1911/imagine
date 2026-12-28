@@ -949,9 +949,18 @@ void MainWindow::exportColorLookupDialog()
     const auto selectedScope = [scope] { return scope->currentIndex() == 1 ? img::LutScope::Selected : img::LutScope::All; };
     auto* quality = new QGroupBox(tr("Qualité"));
     auto* ql = new QFormLayout(quality);
-    auto* grid = new QSpinBox;
+    // Une fraction saisie reste affichée, et la table n'en prend que la partie entière (PhotoCraft #13749)
+    class GridField final : public QDoubleSpinBox {
+    public:
+        QString textFromValue(double v) const override { return locale().toString(v, 'g', 6); }
+        int points() const { return static_cast<int>(value()); }
+    };
+    auto* grid = new GridField;
+    grid->setObjectName(QStringLiteral("lutGrid"));
+    grid->setGroupSeparatorShown(false);
+    grid->setDecimals(2);
     grid->setRange(7, 256);
-    grid->setValue(settings.value(QStringLiteral("lut/grid"), 32).toInt());
+    grid->setValue(settings.value(QStringLiteral("lut/grid"), 32).toDouble());
     ql->addRow(tr("Points de grille :"), grid);
     form->addRow(quality);
     auto* formats = new QGroupBox(tr("Formats"));
@@ -982,7 +991,7 @@ void MainWindow::exportColorLookupDialog()
     const auto refresh = [&] {
         const auto checked = selected();
         const bool iccOnly = checked.size() == 1 && checked.first() == QLatin1String("ICC");
-        const int n = iccOnly ? std::min(grid->value(), 255) : grid->value();
+        const int n = iccOnly ? std::min(grid->points(), 255) : grid->points();
         const bool fits = s && img::lutGridFits(s->doc(), n, selectedScope());
         const bool spatial = s && img::lutReadsNeighbours(s->doc(), selectedScope());
         buttons->button(QDialogButtonBox::Ok)->setEnabled(!checked.isEmpty() && fits && !spatial);
@@ -991,7 +1000,7 @@ void MainWindow::exportColorLookupDialog()
         if (!fits) notes << tr("L’image est trop petite pour cette grille. Réduisez le nombre de points ou agrandissez l’image.");
         if (checked.contains(QStringLiteral("3DL")))
             notes << tr("Certains lecteurs 3DL éclaircissent ou refusent les tables sombres. Pour ces tables, choisissez CUBE ou CSP.");
-        if (checked.contains(QStringLiteral("ICC")) && grid->value() == 256)
+        if (checked.contains(QStringLiteral("ICC")) && grid->points() == 256)
             notes << tr("Le profil ICC utilisera 255 points par axe.");
         if (s && !img::lutGrainLayers(s->doc(), selectedScope()).empty()) notes << tr("Une table ne peut pas garder le grain : il en sera absent.");
         hint->setText(notes.join(QLatin1Char('\n')));
@@ -999,7 +1008,7 @@ void MainWindow::exportColorLookupDialog()
         dlg.adjustSize();
     };
     for (auto* box : choices) connect(box, &QCheckBox::toggled, &dlg, refresh);
-    connect(grid, &QSpinBox::valueChanged, &dlg, refresh);
+    connect(grid, &QDoubleSpinBox::valueChanged, &dlg, refresh);
     connect(scope, &QComboBox::currentIndexChanged, &dlg, refresh);
     refresh();
     connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
@@ -1034,7 +1043,7 @@ void MainWindow::exportColorLookupDialog()
     if (!s || idleSession() != s) return;
     QString failed;
     QApplication::setOverrideCursor(Qt::WaitCursor);
-    const bool ok = exportColorLookup(files, grid->value(), description->text(), copyright->text(), &failed, selectedScope());
+    const bool ok = exportColorLookup(files, grid->points(), description->text(), copyright->text(), &failed, selectedScope());
     QApplication::restoreOverrideCursor();
     if (!ok) {
         QMessageBox::warning(this, tr("Imagine"), tr("Impossible d'enregistrer « %1 ».").arg(QFileInfo(failed).fileName()));

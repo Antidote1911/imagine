@@ -514,6 +514,9 @@ void MainWindow::updateActions()
                                                      : prefs_.quickFormat == 4 ? QStringLiteral("WebP")
                                                      : prefs_.quickFormat == 5 ? QStringLiteral("OpenEXR") : prefs_.quickSuffix().toUpper()) +
             (prefs_.quickAskLocation ? QStringLiteral("…") : QString())); // des points quand une boîte s'ouvre
+        // Fenêtre › Disposition : le nom du document que montrera la nouvelle fenêtre (PhotoCraft #16888)
+        commands_[QStringLiteral("window.arrange.newWindowForDocument")]->setText(
+            s ? tr("Nouvelle fenêtre pour %1").arg(QString(s->title()).replace(QLatin1Char('&'), QStringLiteral("&&"))) : tr("Nouvelle fenêtre"));
         commands_[QStringLiteral("edit.fade")]->setText(fade ? tr("Atténuer %1…").arg(*fade) : tr("Atténuer…"));
         // Mode Masque : la commande est cochée, le bouton de la barre d'outils aussi
         QAction* quick = commands_[QStringLiteral("select.editInQuickMaskMode")];
@@ -548,6 +551,9 @@ void MainWindow::updateActions()
         for (const char* id : {"view.snapTo.guides", "view.snapTo.grid", "view.snapTo.layers", "view.snapTo.slices", "view.snapTo.documentBounds",
                                "view.snapTo.all", "view.snapTo.none"})
             commands_[QLatin1String(id)]->setEnabled(viewExtras_.snap);
+        // Sans : seulement s'il reste une cible à décocher (PhotoCraft #19606)
+        commands_[QStringLiteral("view.snapTo.none")]->setEnabled(
+            viewExtras_.snap && (viewExtras_.snapGuides || viewExtras_.snapGrid || viewExtras_.snapLayers || viewExtras_.snapSlices || viewExtras_.snapBounds));
         // Magnétisme décoché : les cibles choisies gardent un tiret à la place de la coche (PhotoCraft #19608, #23447)
         for (QObject* o : commands_[QStringLiteral("view.snapTo.guides")]->associatedObjects())
             if (auto* m = qobject_cast<QMenu*>(o)) {

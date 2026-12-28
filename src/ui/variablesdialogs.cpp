@@ -861,17 +861,17 @@ void ImportDataSetDialog::accept()
 QString dataImportProblemText(const img::DataImportProblem& p)
 {
     using K = img::DataImportProblem::Kind;
-    QString why;
+    QString why; // les phrases de Photoshop (PhotoCraft #21725)
     switch (p.kind) {
     case K::EmptyFile: why = ImportDataSetDialog::tr("Le fichier est vide : il n'a pas de première ligne de noms de variables."); break;
-    case K::TooManyNames: why = ImportDataSetDialog::tr("La première ligne contient plus de noms que le document n'a de variables."); break;
-    case K::TooFewNames: why = ImportDataSetDialog::tr("La première ligne contient moins de noms que le document n'a de variables."); break;
-    case K::UnknownName: why = ImportDataSetDialog::tr("« %1 », dans la première ligne, n'est pas une variable de ce document.").arg(QString::fromStdString(p.name)); break;
+    case K::TooManyNames: why = ImportDataSetDialog::tr("Il y a trop de noms de variables dans la première ligne du fichier texte."); break;
+    case K::TooFewNames: why = ImportDataSetDialog::tr("Il n'y a pas assez de noms de variables dans la première ligne du fichier texte."); break;
+    case K::UnknownName: why = ImportDataSetDialog::tr("Le nom « %1 » n'est pas une variable du document actif.").arg(QString::fromStdString(p.name)); break;
     case K::DuplicateName: why = ImportDataSetDialog::tr("« %1 » apparaît plusieurs fois dans la première ligne.").arg(QString::fromStdString(p.name)); break;
-    case K::MissingValue: why = ImportDataSetDialog::tr("Il manque une valeur à l'ensemble de données %1 pour au moins une variable.").arg(p.set); break;
-    case K::ExtraValues: why = ImportDataSetDialog::tr("L'ensemble de données %1 a plus de valeurs que la première ligne n'a de noms.").arg(p.set); break;
+    case K::MissingValue: why = ImportDataSetDialog::tr("L'ensemble de données %1 est incomplet.").arg(p.set); break;
+    case K::ExtraValues: why = ImportDataSetDialog::tr("Trop de valeurs sont indiquées pour l'ensemble de données %1.").arg(p.set); break;
     }
-    return ImportDataSetDialog::tr("Ce fichier ne peut pas être importé en tant qu'ensembles de données.") + QLatin1Char(' ') + why;
+    return ImportDataSetDialog::tr("Impossible de lire le contenu du fichier en tant qu'ensemble de données.") + QLatin1Char(' ') + why;
 }
 
 // -------------------------------------------------------------------------------------------------- Exporter

@@ -668,21 +668,14 @@ std::optional<img::ColorTable> readTable(const QByteArray& b, const QString& suf
         for (int i = 0; i < n; ++i) t.colors.push_back({at(i * 3), at(i * 3 + 1), at(i * 3 + 2)});
         return t;
     }
-    if (suffix == QLatin1String("aco")) { // nuancier version 1 : les couleurs RVB et TSL s'y lisent directement
+    if (suffix == QLatin1String("aco")) { // nuancier version 1 : ses couleurs RVB seules (PhotoCraft #14372)
         if (b.size() < 4) return std::nullopt;
         const int n = u16(2);
         if (b.size() < 4 + n * 10) return std::nullopt;
         for (int i = 0; i < n && t.colors.size() < 256; ++i) {
             const qsizetype o = 4 + i * 10;
             const int v[3] = {u16(o + 2), u16(o + 4), u16(o + 6)};
-            if (const int space = u16(o); space == 0) t.colors.push_back({static_cast<uint8_t>(v[0] / 257), static_cast<uint8_t>(v[1] / 257), static_cast<uint8_t>(v[2] / 257)});
-            else if (space == 1) {
-                const QColor c = QColor::fromHsvF(static_cast<float>(v[0]) / 65536.f, static_cast<float>(v[1]) / 65535.f, static_cast<float>(v[2]) / 65535.f).toRgb();
-                t.colors.push_back({static_cast<uint8_t>(c.red()), static_cast<uint8_t>(c.green()), static_cast<uint8_t>(c.blue())});
-            } else if (space == 8) {
-                const auto g = static_cast<uint8_t>(std::clamp(255 - v[0] * 255 / 10000, 0, 255));
-                t.colors.push_back({g, g, g});
-            }
+            if (u16(o) == 0) t.colors.push_back({static_cast<uint8_t>(v[0] / 257), static_cast<uint8_t>(v[1] / 257), static_cast<uint8_t>(v[2] / 257)});
         }
         return t.colors.empty() ? std::nullopt : std::optional(t);
     }

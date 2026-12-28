@@ -156,11 +156,19 @@ CanvasWidget* MainWindow::newDocument(int width, int height, bool whiteBackgroun
     return addCanvas(session);
 }
 
+// Ouvrir sous : le format demandé est nommé (PhotoCraft #14119)
+static QString openFailure(const QString& path, const QString& format, const QString& why)
+{
+    const QString name = QFileInfo(path).fileName();
+    return format.isEmpty() ? MainWindow::tr("« %1 » n'a pas pu être ouvert :\n%2").arg(name, why)
+                            : MainWindow::tr("« %1 » n'a pas pu être ouvert au format %2 :\n%3").arg(name, format.toUpper(), why);
+}
+
 bool MainWindow::readDocument(const QString& path, img::Document& doc, const QString& format, QString* failure, bool asStored, bool preview, bool placed)
 {
     const auto refuse = [&](const QString& why) {
         if (failure) *failure = why;
-        else QMessageBox::warning(this, tr("Ouverture impossible"), tr("« %1 » n'a pas pu être ouvert :\n%2").arg(QFileInfo(path).fileName(), why));
+        else QMessageBox::warning(this, tr("Ouverture impossible"), openFailure(path, format, why));
         return false;
     };
     QString error;
@@ -216,7 +224,7 @@ std::optional<bool> MainWindow::readPdf(const QString& path, img::Document& doc,
     if (!found) return std::nullopt;
     if (!*found) {
         if (failure) *failure = error;
-        else QMessageBox::warning(this, tr("Ouverture impossible"), tr("« %1 » n'a pas pu être ouvert :\n%2").arg(QFileInfo(path).fileName(), error));
+        else QMessageBox::warning(this, tr("Ouverture impossible"), openFailure(path, format, error));
         return false;
     }
     return readPdfData(path, bytes, doc, 0, failure);

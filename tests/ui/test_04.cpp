@@ -8080,14 +8080,15 @@ private slots:
                     auto* scope = dlg->findChild<QComboBox*>("lutScope");
                     QVERIFY(scope && scope->count() == 2);
                     QCOMPARE(scope->currentIndex(), 1);
-                    auto* grid = dlg->findChild<QSpinBox*>();
+                    auto* grid = dlg->findChild<QDoubleSpinBox*>("lutGrid");
                     auto* ok = dlg->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok);
                     auto* hint = dlg->findChild<QLabel*>("lutHint");
                     auto* def = dlg->findChild<QCheckBox*>("lutFormatCUBE");
                     QVERIFY(grid && ok && hint && def && def->isChecked());
-                    QCOMPARE(grid->minimum(), 7);
-                    QCOMPARE(grid->maximum(), 256);
-                    QCOMPARE(grid->value(), 32);
+                    QCOMPARE(grid->minimum(), 7.);
+                    QCOMPARE(grid->maximum(), 256.);
+                    QCOMPARE(grid->value(), 32.);
+                    QCOMPARE(grid->text(), QStringLiteral("32"));
                     def->setChecked(false);
                     QVERIFY(!ok->isEnabled());
                     const auto choices = dlg->findChildren<QCheckBox*>();
@@ -8103,7 +8104,8 @@ private slots:
                     QVERIFY(ok->isEnabled() && hint->isVisible() && hint->text().contains("255") && hint->text().contains("3DL"));
                     if (const auto shots = qEnvironmentVariable("IMAGINE_CAPTURES"); !shots.isEmpty())
                         dlg->grab().save(shots + QStringLiteral("/export-tables.png"));
-                    grid->setValue(7);
+                    grid->setValue(7.6); // gardé tel quel, et 7 points dans la table (PhotoCraft #13749)
+                    QCOMPARE(grid->value(), 7.6);
                     QVERIFY(!hint->text().contains("255"));
                     dlg->findChild<QLineEdit*>("lutDescription")->setText(QStringLiteral("Crépuscule"));
                     dlg->findChild<QLineEdit*>("lutCopyright")->setText(QStringLiteral("© Chloé"));
@@ -8128,7 +8130,7 @@ private slots:
         QVERIFY(read(csp).startsWith("CSPLUTV100\n3D\n") && read(csp).contains("Copyright © Chloé\n"));
         QVERIFY(read(threeDl).contains("# Crépuscule\n") && read(threeDl).endsWith("0 0 0\n"));
         QCOMPARE(read(icc).mid(12, 12), QByteArray("linkRGB RGB "));
-        QCOMPARE(QSettings().value("lut/grid").toInt(), 7);
+        QCOMPARE(QSettings().value("lut/grid").toDouble(), 7.6);
         QCOMPARE(QSettings().value("lut/copyright").toString(), QStringLiteral("© Chloé"));
         QCOMPARE(QSettings().value("lut/formats").toStringList(), (QStringList{"3DL", "CUBE", "CSP", "ICC"}));
         QCOMPARE(session->history().index(), history);
@@ -8142,7 +8144,7 @@ private slots:
             auto* scope = dlg->findChild<QComboBox*>("lutScope");
             QVERIFY(scope && scope->currentIndex() == 0);
             QVERIFY(!(scope->model()->flags(scope->model()->index(1, 0)) & Qt::ItemIsEnabled));
-            QCOMPARE(dlg->findChild<QSpinBox*>()->value(), 7);
+            QCOMPARE(dlg->findChild<QDoubleSpinBox*>("lutGrid")->value(), 7.6);
             for (auto* choice : dlg->findChildren<QCheckBox*>()) QVERIFY(choice->isChecked());
             shown = true;
         });
