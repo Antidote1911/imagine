@@ -3029,8 +3029,10 @@ std::optional<QCursor> CanvasWidget::otherCursor(bool precise, Qt::KeyboardModif
         if (precise || extras_.prefs.otherCursors == 1) return paintcursors::sampleTarget(ratio);
         return std::nullopt;
     case Tool::Slice: // la pointe de la lame, même avec Maj ou Alt ; la croix avec Ctrl et pendant un glisser, la flèche quand les
-        // tranches sont verrouillées (PhotoCraft #26608)
+        // tranches sont verrouillées ; la croix aussi quand le calque actif, ou un groupe qui le tient, a Tout verrouiller
+        // (PhotoCraft #26608)
         if (session_->slicesLocked()) return QCursor(Qt::ArrowCursor);
+        if (const img::Layer* l = session_->doc().activeLayer(); l && (l->allLocks() & img::LockAll)) return paintcursors::cross(ratio);
         if (precise || ctrl || drag_ != Drag::None) return paintcursors::cross(ratio);
         return paintcursors::iconAt(icon(), {2, 20}, ratio);
     case Tool::ColorSampler: case Tool::RedEye:
