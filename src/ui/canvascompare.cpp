@@ -11,8 +11,10 @@
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
 
 QBrush checkerBrush();
+void paintOverChecker(QPainter& p, const QRectF& visible, QPointF origin, const std::function<void(QPainter&)>& paint);
 
 namespace {
 
@@ -59,6 +61,10 @@ bool CanvasWidget::startCompare()
     Compare c;
     c.before = picture(session_->opened(), img::displayFilter(session_->opened().color, viewColor_));
     if (c.before.isNull()) return false;
+    for (int y = 0; y < c.before.height() && !c.clear; ++y) {
+        const uchar* line = c.before.constScanLine(y);
+        for (int x = 0; x < c.before.width() && !c.clear; ++x) c.clear = line[4 * x + 3] != 255;
+    }
     c.view = compareShown();
     c.at = compareCentre(c.view);
     compare_ = std::move(c);
@@ -141,8 +147,14 @@ void CanvasWidget::paintCompare(QPainter& p)
         p.fillRect(frame, checkerBrush());
         p.setRenderHint(QPainter::SmoothPixmapTransform, zoom_ < 1 || !toDocument.isAffine() || toDocument.isRotating());
         const QPointF origin = fromDoc(QPointF(0, 0)), unit = fromDoc(QPointF(1, 1)) - origin;
-        p.setTransform(kept * toDocument * QTransform(unit.x(), 0, 0, unit.y(), origin.x(), origin.y()) * p.transform());
-        p.drawImage(0, 0, before);
+        const auto paint = [&](QPainter& q) {
+            q.setTransform(kept * toDocument * QTransform(unit.x(), 0, 0, unit.y(), origin.x(), origin.y()) * q.transform());
+            q.drawImage(0, 0, before);
+        };
+        // Ses pixels transparents se mêlent au damier comme ceux du canevas (PhotoCraft #28255)
+        const QRectF visible = frame.intersected(viewRotation().inverted().mapRect(QRectF(rect())));
+        if (!compare_->clear) paint(p);
+        else if (!visible.isEmpty()) paintOverChecker(p, visible, frame.topLeft(), paint);
         p.restore();
     }
     if (compare_->view == CompareView::Single) return;

@@ -1,6 +1,6 @@
 #include "common.h"
 
-// Règles reprises de PhotoCraft : espaces de travail supprimés, répartition enregistrée
+// Règles reprises de PhotoCraft : espaces de travail supprimés, répartition enregistrée, Comparer avec l'original
 class UiTest414ObjetsB : public UiTests {
     Q_OBJECT
 
@@ -177,6 +177,92 @@ private slots:
             QCOMPARE(int(s->doc().guides.size()), 4);
             QCOMPARE(s->history().count(), before + i);
         }
+    }
+
+    // Comparer avec l'original : ses pixels transparents se mêlent au damier comme ceux du canevas, vue tournée comprise
+    // (PhotoCraft #28255)
+    void compareMixesWithChecker()
+    {
+        QSettings().remove(QStringLiteral("compare/view"));
+        MainWindow w;
+        w.resize(1100, 760);
+        QVERIFY(shown(w));
+        img::Document doc(200, 100);
+        doc.addLayer("Voile");
+        doc.activeLayer()->pixels.fillRect({0, 0, 200, 100}, {255, 0, 0, 128});
+        CanvasWidget* c = w.addDocument(std::move(doc), {}, QStringLiteral("Voile"));
+        QVERIFY(c);
+        c->zoomActual();
+        c->centerOn({100, 50});
+        c->clearFocus();
+        const auto shot = [&](QPointF at) {
+            const QImage image = c->grab().toImage();
+            return image.pixelColor((c->viewRotation().map(c->fromDoc(at)) * image.devicePixelRatio()).toPoint());
+        };
+        for (const double turn : {0., 30.}) {
+            c->setViewAngle(turn);
+            std::vector<QColor> plain;
+            const QPointF spots[] = {{44.5, 44.5}, {52.5, 44.5}, {60.5, 52.5}};
+            for (const QPointF at : spots) plain.push_back(shot(at));
+            c->setCompareView(CanvasWidget::CompareView::Single);
+            QVERIFY(c->startCompare());
+            for (size_t i = 0; i < 3; ++i) {
+                const QColor now = shot(spots[i]);
+                QVERIFY2(std::abs(now.green() - plain[i].green()) <= 1 && std::abs(now.red() - plain[i].red()) <= 1, qPrintable(now.name() + plain[i].name()));
+            }
+            c->endCompare();
+        }
+        c->setCompareView(CanvasWidget::CompareView::LeftRight);
+    }
+
+    // Comparer avec l'original retient les retouches : Propriétés attend, un appui dans Calques la finit et rien d'autre
+    void comparePanelsWait()
+    {
+        MainWindow w;
+        QVERIFY(shown(w));
+        CanvasWidget* c = w.newDocument(80, 60, true);
+        Session* s = c->session();
+        s->addLayer();
+        s->commit(QStringLiteral("Calque"));
+        const int active = s->doc().active(), states = s->history().count();
+        QAction* compare = w.command(QStringLiteral("view.compareWithOriginal"));
+        QVERIFY(w.propertiesPanel()->isEnabled());
+        compare->trigger();
+        QVERIFY(c->comparing() && !w.propertiesPanel()->isEnabled());
+        auto* list = w.findChild<LayersPanel*>()->findChild<QAbstractItemView*>();
+        QVERIFY(list);
+        const QModelIndex paper = list->model()->index(list->model()->rowCount() - 1, 0);
+        QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, list->visualRect(paper).center());
+        QVERIFY(!c->comparing() && w.propertiesPanel()->isEnabled());
+        QCOMPARE(s->doc().active(), active);
+        QCOMPARE(s->history().count(), states);
+        // Passer à un autre document et revenir la finit (PhotoCraft #28253)
+        CanvasWidget* other = w.newDocument(20, 20, true);
+        QVERIFY(other);
+        compare->trigger();
+        QVERIFY(other->comparing());
+        w.command(QStringLiteral("window.nextDocument"))->trigger();
+        w.command(QStringLiteral("window.previousDocument"))->trigger();
+        QVERIFY(w.currentCanvas() == other && !other->comparing() && !c->comparing());
+    }
+
+    // Une copie écrite sur le fichier du document : Version précédente reprend le canevas de la copie (PhotoCraft #28255)
+    void copyOverOwnFileThenRevert()
+    {
+        QTemporaryDir dir;
+        const QString path = dir.filePath(QStringLiteral("a.psd"));
+        MainWindow w;
+        CanvasWidget* c = w.newDocument(80, 60, true);
+        Session* s = c->session();
+        QVERIFY(w.writeFile(c, path));
+        s->turn(img::Turn::FlipHorizontal);
+        const auto turned = s->doc().fromOpened;
+        QVERIFY(turned && *turned != (std::array<double, 9>{1, 0, 0, 0, 1, 0, 0, 0, 1}));
+        QVERIFY(w.writeFile(c, path, true));
+        QVERIFY(s->isModified()); // le document reste à enregistrer
+        s->turn(img::Turn::FlipVertical);
+        w.command(QStringLiteral("file.revert"))->trigger();
+        QCOMPARE(s->doc().fromOpened, turned);
     }
 };
 static const UiTestsIn<UiTest414ObjetsB> registered;

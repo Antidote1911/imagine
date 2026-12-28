@@ -1176,6 +1176,11 @@ void MainWindow::createDocks()
                 if (e->type() != QEvent::MouseButtonPress || !o->isWidgetType() || !panel_ || !panel_->isAncestorOf(static_cast<QWidget*>(o))) return false;
                 noMenu_ = false;
                 CanvasWidget* c = w_->currentCanvas();
+                if (w_->comparing()) { // l'appui finit seulement la comparaison (PhotoCraft #28255)
+                    noMenu_ = static_cast<QMouseEvent*>(e)->button() == Qt::RightButton;
+                    w_->endCompare();
+                    return true;
+                }
                 if (!c || !c->cropPending() || w_->tools().crop.classic) return false;
                 const QPointer<QObject> still(o);
                 const bool right = static_cast<QMouseEvent*>(e)->button() == Qt::RightButton;

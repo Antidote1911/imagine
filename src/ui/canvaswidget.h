@@ -1661,6 +1661,7 @@ private:
         double at = 0.5;
         CompareView view = CompareView::LeftRight;
         QImage before;
+        bool clear = false; // elle a des pixels transparents
     };
     std::optional<Compare> compare_;
     bool compareDrag_ = false;

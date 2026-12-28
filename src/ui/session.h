@@ -238,6 +238,7 @@ public:
     // Montre doc sans état d'historique (aperçu d'une boîte ; même taille que le document)
     void previewDocument(const img::Document& doc);
     void markSaved(const QString& path);
+    void noteOwnCopy(); // une copie écrite sur le fichier du document : Version précédente reprend ce canevas (PhotoCraft #28255)
     // Affichage › Afficher le calque actif seul (PhotoCraft #9705) : pour toutes les vues du document, ni étape ni enregistrement
     bool activeLayerOnly() const { return activeLayerOnly_; }
     void setActiveLayerOnly(bool on);

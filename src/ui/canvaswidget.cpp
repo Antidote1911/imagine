@@ -1290,6 +1290,34 @@ static void mixOverChecker(QImage& under, const QImage& over)
     }
 }
 
+// En pixels de l'écran : le damier et l'image à part, puis leur mélange
+void paintOverChecker(QPainter& p, const QRectF& visible, QPointF origin, const std::function<void(QPainter&)>& paint)
+{
+    const QTransform to = p.deviceTransform(), base = p.worldTransform().inverted() * to; // to compte aussi la densité de l'écran
+    const QRect area = to.mapRect(visible).toAlignedRect();
+    QImage under(area.size(), QImage::Format_ARGB32_Premultiplied), over(under.size(), under.format());
+    for (QImage* image : {&under, &over}) {
+        image->fill(Qt::transparent);
+        QPainter q(image);
+        q.setRenderHints(p.renderHints());
+        q.setTransform(to * QTransform::fromTranslate(-area.x(), -area.y()));
+        if (image == &under) {
+            q.setBrushOrigin(origin);
+            q.fillRect(visible, checkerBrush());
+        } else {
+            q.setClipRect(visible);
+            paint(q);
+        }
+    }
+    mixOverChecker(under, over);
+    p.save();
+    p.setViewTransformEnabled(false);
+    p.setTransform(base.inverted());
+    p.setRenderHint(QPainter::SmoothPixmapTransform, false);
+    p.drawImage(area.topLeft(), under);
+    p.restore();
+}
+
 // Le canevas et le voile du masque de texte partagent les mêmes tuiles et le même damier.
 void CanvasWidget::paintPicture(QPainter& p, const Frame& f, const QRect& shown)
 {
@@ -1301,30 +1329,7 @@ void CanvasWidget::paintPicture(QPainter& p, const Frame& f, const QRect& shown)
         return false;
     };
     if (!visible.isEmpty() && std::ranges::any_of(f.tiles, clear)) {
-        // En pixels de l'écran : le damier et l'image à part, puis leur mélange
-        const QTransform to = p.deviceTransform(), base = p.worldTransform().inverted() * to; // to compte aussi la densité de l'écran
-        const QRect area = to.mapRect(visible).toAlignedRect();
-        QImage under(area.size(), QImage::Format_ARGB32_Premultiplied), over(under.size(), under.format());
-        for (QImage* image : {&under, &over}) {
-            image->fill(Qt::transparent);
-            QPainter q(image);
-            q.setRenderHints(p.renderHints());
-            q.setTransform(to * QTransform::fromTranslate(-area.x(), -area.y()));
-            if (image == &under) {
-                q.setBrushOrigin(f.document.topLeft());
-                q.fillRect(visible, checkerBrush());
-            } else {
-                q.setClipRect(visible);
-                paintTiles(q, f);
-            }
-        }
-        mixOverChecker(under, over);
-        p.save();
-        p.setViewTransformEnabled(false);
-        p.setTransform(base.inverted());
-        p.setRenderHint(QPainter::SmoothPixmapTransform, false);
-        p.drawImage(area.topLeft(), under);
-        p.restore();
+        paintOverChecker(p, visible, f.document.topLeft(), [&f](QPainter& q) { paintTiles(q, f); });
     } else if (!visible.isEmpty()) {
         // Damier de transparence, aligné sur le document
         p.setBrushOrigin(f.document.topLeft());

@@ -245,6 +245,13 @@ std::optional<std::array<double, 9>> Session::savedGeometry(const img::Document&
     return QSize(file.width(), file.height()) == savedSize_ ? savedFrom_ : std::nullopt; // un autre logiciel l'a remplacé
 }
 
+void Session::noteOwnCopy()
+{
+    savedFrom_ = doc_.fromOpened;
+    savedSize_ = docRect().size();
+    stampFile();
+}
+
 void Session::markSaved(const QString& path)
 {
     savedFrom_ = doc_.fromOpened;

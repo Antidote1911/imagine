@@ -649,7 +649,7 @@ bool MainWindow::writeFile(CanvasWidget* canvas, const QString& path, bool copy,
     const QPointer<Session> session = canvas->session();
     if (!writeSessionFile(session, path, copy, failure, options)) return false;
     wrote_ = true;
-    if (copy && session && isOwnFile(session, path)) session->stampFile(); // la copie posée sur le fichier du document vient d'ici
+    if (copy && session && isOwnFile(session, path)) session->noteOwnCopy(); // la copie posée sur le fichier du document vient d'ici
     // Un autre document ouvert sur le même fichier n'est plus celui du disque (#6597).
     const QFileInfo target(path);
     for (int i = 0; i < area_->count(); ++i) {

@@ -152,6 +152,7 @@ void MainWindow::startCompare()
     compareTool_ = before;
     optionsBar_->showCompareView(static_cast<int>(c->compareShown()), c->compareSplits());
     optionsBar_->setComparing(true);
+    propertiesPanel_->setEnabled(false); // la retouche attend : ses curseurs ne montrent rien (PhotoCraft #28255)
     setTool(QSettings().value(QStringLiteral("compare/zoom"), false).toBool() ? Tool::Zoom : Tool::Hand); // celui de la dernière fois
     const auto view = c->compareShown();
     statusBar()->showMessage(view == CanvasWidget::CompareView::LeftRight   ? tr("L'original est à gauche de la ligne. Échap quitte la comparaison.")
@@ -193,6 +194,7 @@ void MainWindow::endCompare(bool restoreTool)
     if (restoreTool && (tools_.tool == Tool::Hand || tools_.tool == Tool::Zoom)) QSettings().setValue(QStringLiteral("compare/zoom"), tools_.tool == Tool::Zoom);
     c->endCompare();
     optionsBar_->setComparing(false);
+    propertiesPanel_->setEnabled(true);
     if (restoreTool && (tools_.tool == Tool::Hand || tools_.tool == Tool::Zoom)) setTool(compareTool_);
     updateActions();
 }
