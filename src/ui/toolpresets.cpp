@@ -7,6 +7,7 @@
 #include "popupresize.h"
 #include "shapepicker.h"
 #include "toolsettings.h"
+#include "presetguard.h"
 
 #include <QCheckBox>
 #include <QDialog>
@@ -600,14 +601,17 @@ void ToolPresetLibrary::setSortByTool(bool on)
 
 namespace {
 
-std::vector<ToolPreset> readToolPresets(const QSettings& settings)
+std::vector<ToolPreset> readToolPresets(const QSettings& settings, bool* lost = nullptr)
 {
     std::vector<ToolPreset> presets;
     for (const QVariant& v : settings.value(QStringLiteral("toolPresets/list")).toList()) {
         const QVariantMap m = v.toMap();
         const int tool = m.value(QStringLiteral("tool"), -1).toInt();
         const QString name = m.value(QStringLiteral("name")).toString().trimmed();
-        if (tool < 0 || tool > static_cast<int>(Tool::OutlineFill) || name.isEmpty()) continue;
+        if (tool < 0 || tool > static_cast<int>(Tool::OutlineFill) || name.isEmpty()) {
+            if (lost) *lost = true;
+            continue;
+        }
         ToolPreset p{name, static_cast<Tool>(tool), m.value(QStringLiteral("options")).toMap(), std::nullopt};
         p.sourceOptions = m.value(QStringLiteral("sourceOptions")).toByteArray();
         if (const QColor c(m.value(QStringLiteral("color")).toString()); c.isValid()) p.color = c;
@@ -651,14 +655,17 @@ std::vector<ToolPreset> ToolPresetLibrary::defaults()
     };
 }
 
-ToolPresetLibrary::ToolPresetLibrary()
+void ToolPresetLibrary::reload()
 {
     const QSettings settings;
     sorted_ = settings.value(QStringLiteral("toolPresets/sortByTool"), false).toBool();
     // Une liste enregistrée vide est le choix de l'utilisateur. Seule l'absence de liste donne le jeu de départ.
-    presets_ = settings.contains(QStringLiteral("toolPresets/list")) ? readToolPresets(settings) : defaults();
+    bool lost = false;
+    presets_ = settings.contains(QStringLiteral("toolPresets/list")) ? readToolPresets(settings, &lost) : defaults();
+    if (lost) presetguard::keep(QStringLiteral("toolPresets/list"), QCoreApplication::translate("PresetGuard", "Outils prédéfinis"));
     for (ToolPreset& p : presets_) p.id = ++lastId_;
     sort();
+    emit changed();
 }
 
 const ToolPreset* ToolPresetLibrary::find(quint64 id) const
@@ -704,7 +711,7 @@ void ToolPresetLibrary::save() const
         if (!p.sourceOptions.isEmpty()) m.insert(QStringLiteral("sourceOptions"), p.sourceOptions);
         out << m;
     }
-    QSettings().setValue(QStringLiteral("toolPresets/list"), out);
+    if (presetguard::mayWrite(QStringLiteral("toolPresets/list"))) QSettings().setValue(QStringLiteral("toolPresets/list"), out);
     QSettings().setValue(QStringLiteral("toolPresets/sortByTool"), sorted_);
 }
 

@@ -1,5 +1,7 @@
 #include "shapepicker.h"
+#include "presetguard.h"
 
+#include <QCoreApplication>
 #include <QKeyEvent>
 #include <QMenu>
 #include <QMessageBox>
@@ -36,21 +38,31 @@ ShapeLibrary& ShapeLibrary::instance()
 namespace {
 
 // Formes gardées dans des réglages : toute la liste retouchée par le Gestionnaire (« groupe », « nom », « tracé »), ou
-// les seules formes créées (« nom », « tracé »), dans « Mes formes ». edited : la liste entière a été lue
-std::vector<img::ShapeGroup> readShapes(const QSettings& settings, bool* edited)
+// les seules formes créées (« nom », « tracé »), dans « Mes formes ». edited : la liste entière a été lue ; lost : des lignes
+// sont illisibles
+std::vector<img::ShapeGroup> readShapes(const QSettings& settings, bool* edited, bool* lost = nullptr)
 {
+    const auto skip = [lost] {
+        if (lost) *lost = true;
+    };
     std::vector<img::ShapeGroup> groups;
     *edited = settings.contains(QStringLiteral("shapes/library"));
     if (*edited) {
         for (const QString& line : settings.value(QStringLiteral("shapes/library")).toStringList()) {
             const QStringList f = line.split(QLatin1Char('\t'));
-            if (f.size() != 3) continue;
+            if (f.size() != 3) {
+                skip();
+                continue;
+            }
             if (f[1].isEmpty() && f[2].isEmpty() && !f[0].isEmpty()) {
                 groups.push_back({f[0].toStdString(), {}}); // dossier vide
                 continue;
             }
             auto path = img::parseShape(f[2].toStdString());
-            if (!path) continue;
+            if (!path) {
+                skip();
+                continue;
+            }
             if (groups.empty() || groups.back().name != f[0].toStdString()) groups.push_back({f[0].toStdString(), {}});
             groups.back().items.push_back({f[1].toStdString(), std::move(*path)});
         }
@@ -59,8 +71,9 @@ std::vector<img::ShapeGroup> readShapes(const QSettings& settings, bool* edited)
     img::ShapeGroup mine{mineName().toStdString(), {}};
     for (const QString& line : settings.value(QStringLiteral("shapes/custom")).toStringList()) {
         const qsizetype tab = line.indexOf(QLatin1Char('\t'));
-        if (tab <= 0) continue;
-        if (auto p = img::parseShape(line.mid(tab + 1).toStdString())) mine.items.push_back({line.left(tab).toStdString(), std::move(*p)});
+        auto p = tab > 0 ? img::parseShape(line.mid(tab + 1).toStdString()) : std::nullopt;
+        if (p) mine.items.push_back({line.left(tab).toStdString(), std::move(*p)});
+        else skip();
     }
     if (!mine.items.empty()) groups.push_back(std::move(mine));
     return groups;
@@ -68,15 +81,19 @@ std::vector<img::ShapeGroup> readShapes(const QSettings& settings, bool* edited)
 
 } // namespace
 
-ShapeLibrary::ShapeLibrary() : groups_(img::builtinShapes())
+void ShapeLibrary::reload()
 {
-    bool edited = false;
-    std::vector<img::ShapeGroup> saved = readShapes(QSettings(), &edited);
+    groups_ = img::builtinShapes();
+    edited_ = false;
+    bool edited = false, lost = false;
+    std::vector<img::ShapeGroup> saved = readShapes(QSettings(), &edited, &lost);
+    if (lost) presetguard::keep(edited ? QStringLiteral("shapes/library") : QStringLiteral("shapes/custom"), QCoreApplication::translate("PresetGuard", "Formes personnalisées"));
     if (edited) {
         groups_ = std::move(saved);
         edited_ = true;
     } else
         for (img::ShapeGroup& g : saved) groups_.push_back(std::move(g));
+    emit changed();
 }
 
 int ShapeLibrary::migrateFrom(QSettings& other)
@@ -108,6 +125,7 @@ void ShapeLibrary::add(img::ShapePreset shape)
 
 void ShapeLibrary::save() const
 {
+    if (!presetguard::mayWrite(QStringLiteral("shapes/library")) || !presetguard::mayWrite(QStringLiteral("shapes/custom"))) return;
     QSettings settings;
     if (edited_) {
         QStringList lines;

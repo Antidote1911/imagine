@@ -2,7 +2,9 @@
 
 #include "core/psd/grd.h"
 #include "gradienteditor.h"
+#include "presetguard.h"
 
+#include <QCoreApplication>
 #include <QFile>
 #include <QFileInfo>
 #include <QHeaderView>
@@ -62,13 +64,16 @@ GradientStore& GradientStore::instance()
 
 namespace {
 
-std::vector<img::GradientGroup> readGradients(const QSettings& settings)
+std::vector<img::GradientGroup> readGradients(const QSettings& settings, bool* lost = nullptr)
 {
     const auto saved = QByteArray::fromBase64(settings.value(QStringLiteral("gradientLibrary")).toByteArray());
     std::vector<img::GradientGroup> groups;
     if (!saved.isEmpty()) {
         groups = img::grd::readLibrary({reinterpret_cast<const uint8_t*>(saved.data()), static_cast<size_t>(saved.size())});
-        if (groups.empty()) return {}; // bibliothèque illisible
+        if (groups.empty()) { // bibliothèque illisible
+            if (lost) *lost = true;
+            return {};
+        }
     }
     // Un .grd ne décrit que les dossiers traversés par un dégradé. Réinsérer les dossiers vides à leur rang.
     for (const auto& entry : settings.value(QStringLiteral("gradientEmptyFolders")).toList()) {
@@ -90,9 +95,10 @@ GradientStore::GradientStore() { reload(); }
 void GradientStore::reload()
 {
     const QSettings settings;
-    groups_ = readGradients(settings);
-    if (groups_.empty() && (!settings.contains(QStringLiteral("gradientLibrary")) || !settings.value(QStringLiteral("gradientLibrary")).toByteArray().isEmpty()))
-        groups_ = img::builtinGradients();
+    bool lost = false;
+    groups_ = readGradients(settings, &lost);
+    if (lost) presetguard::keep(QStringLiteral("gradientLibrary"), QCoreApplication::translate("PresetGuard", "Dégradés"));
+    if (groups_.empty() && (lost || !settings.contains(QStringLiteral("gradientLibrary")))) groups_ = img::builtinGradients();
     emit changed();
 }
 
@@ -113,6 +119,7 @@ int GradientStore::migrateFrom(QSettings& other)
 
 void GradientStore::save()
 {
+    if (!presetguard::mayWrite(QStringLiteral("gradientLibrary"))) return;
     // Les dégradés par défaut ne sont pas écrits : ils suivent la langue de l'interface
     QSettings settings;
     if (groups_ == img::builtinGradients()) {

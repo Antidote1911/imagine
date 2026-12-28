@@ -4,6 +4,7 @@
 
 #include "icons.h"
 #include "preferences.h"
+#include "presetguard.h"
 
 #include <QBoxLayout>
 #include <QCheckBox>
@@ -154,11 +155,17 @@ bool nameTaken(const Library& saved, const QString& name, int except = -1)
 }
 
 // Chaque entrée est indépendante. Les anciens récents n'avaient que largeur, hauteur et résolution.
-Library readLibrary(const QVariant& data, bool saved)
+Library readLibrary(const QVariant& data, bool saved, bool* lost = nullptr)
 {
     Library out;
+    const auto skip = [lost] {
+        if (lost) *lost = true;
+    };
     for (const auto& entry : data.toList()) {
-        if (int(out.size()) == (saved ? kMaxSaved : kMaxRecent)) break;
+        if (int(out.size()) == (saved ? kMaxSaved : kMaxRecent)) {
+            skip();
+            break;
+        }
         const auto m = entry.toMap();
         DocumentPreset p{m.value("name").toString().trimmed(), m.value("width").toInt(), m.value("height").toInt(),
                          m.value("resolution").toDouble(), m.value("options").toMap()};
@@ -169,8 +176,14 @@ Library readLibrary(const QVariant& data, bool saved)
             p.h = parts[1].toInt();
             p.ppi = parts[2].toDouble();
         }
-        if (p.w < 1 || p.h < 1 || p.w > 300000 || p.h > 300000 || !std::isfinite(p.ppi) || p.ppi < 1 || p.ppi > 30000) continue;
-        if (saved && (p.name.isEmpty() || p.name.size() > kMaxName || nameTaken(out, p.name))) continue;
+        if (p.w < 1 || p.h < 1 || p.w > 300000 || p.h > 300000 || !std::isfinite(p.ppi) || p.ppi < 1 || p.ppi > 30000) {
+            skip();
+            continue;
+        }
+        if (saved && (p.name.isEmpty() || p.name.size() > kMaxName || nameTaken(out, p.name))) {
+            skip();
+            continue;
+        }
         if (!saved) p.name = QStringLiteral("%1 x %2").arg(p.w).arg(p.h);
         p.pixelSized = p.ppi == 72; // anciens récents sans unité
         out.push_back(std::move(p));
@@ -963,7 +976,9 @@ std::optional<NewDocumentSpec> askNewDocument(QWidget* parent, const QString& na
         show();
     });
 
-    Library saved = readLibrary(settings.value(QStringLiteral("new/presets")), true);
+    bool lost = false;
+    Library saved = readLibrary(settings.value(QStringLiteral("new/presets")), true, &lost);
+    if (lost) presetguard::keep(QStringLiteral("new/presets"), QCoreApplication::translate("PresetGuard", "Paramètres prédéfinis de document"));
     Library recents = readLibrary(settings.value(QStringLiteral("new/recents")), false);
     const auto snapshot = [&](const QString& title) {
         return DocumentPreset{title, pxW, pxH, ppi,
@@ -1015,7 +1030,7 @@ std::optional<NewDocumentSpec> askNewDocument(QWidget* parent, const QString& na
         if (tabs->currentIndex() != 1 || row < 0 || row >= int(saved.size())) return;
         saved.erase(saved.begin() + row);
         items.erase(items.begin() + row);
-        settings.setValue(QStringLiteral("new/presets"), writeLibrary(saved));
+        if (presetguard::mayWrite(QStringLiteral("new/presets"))) settings.setValue(QStringLiteral("new/presets"), writeLibrary(saved));
         const QSignalBlocker block(list);
         delete list->takeItem(row);
         list->setCurrentRow(-1);
@@ -1137,7 +1152,7 @@ std::optional<NewDocumentSpec> askNewDocument(QWidget* parent, const QString& na
         else {
             if (editing < 0) saved.push_back(snapshot(key));
             else saved[editing].name = key;
-            settings.setValue(QStringLiteral("new/presets"), writeLibrary(saved));
+            if (presetguard::mayWrite(QStringLiteral("new/presets"))) settings.setValue(QStringLiteral("new/presets"), writeLibrary(saved));
             endName();
             if (tabs->currentIndex() == 1) fill(1);
             else tabs->setCurrentIndex(1);

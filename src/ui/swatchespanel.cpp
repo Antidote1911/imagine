@@ -3,7 +3,9 @@
 #include "icons.h"
 #include "toolcolor.h"
 #include "toolstate.h"
+#include "presetguard.h"
 
+#include <QCoreApplication>
 #include <QWidgetAction>
 #include <QApplication>
 #include <QFile>
@@ -93,13 +95,18 @@ SwatchStore& SwatchStore::instance()
     return store;
 }
 
-SwatchStore::SwatchStore()
+void SwatchStore::reload()
 {
+    groups_.clear();
     QSettings s;
     const QByteArray saved = QByteArray::fromBase64(s.value(kLibraryKey).toByteArray());
     if (!saved.isEmpty()) {
         img::SwatchReadResult r = img::readSwatches(std::vector<uint8_t>(saved.begin(), saved.end()), "nuancier.ase");
         if (!r.error) groups_ = std::move(r.groups);
+        else {
+            presetguard::keep(kLibraryKey, QCoreApplication::translate("PresetGuard", "Nuancier"));
+            groups_ = img::defaultSwatches();
+        }
     }
     if (groups_.empty() && !s.contains(kLibraryKey)) {
         groups_ = img::defaultSwatches();
@@ -114,12 +121,13 @@ SwatchStore::SwatchStore()
         }
         s.endArray();
     }
+    emit changed();
 }
 
 void SwatchStore::save()
 {
     const img::SwatchWriteResult w = img::writeSwatches(groups_, img::SwatchFormat::Ase);
-    if (!w.error) QSettings().setValue(kLibraryKey, QByteArray(reinterpret_cast<const char*>(w.bytes.data()), static_cast<qsizetype>(w.bytes.size())).toBase64());
+    if (!w.error && presetguard::mayWrite(kLibraryKey)) QSettings().setValue(kLibraryKey, QByteArray(reinterpret_cast<const char*>(w.bytes.data()), static_cast<qsizetype>(w.bytes.size())).toBase64());
     emit changed();
 }
 

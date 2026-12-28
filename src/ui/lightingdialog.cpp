@@ -8,7 +8,9 @@
 #include "imagepick.h"
 #include "startfolder.h"
 #include "tonalpresetrow.h"
+#include "presetguard.h"
 
+#include <QCoreApplication>
 #include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
@@ -452,7 +454,7 @@ void LightingEditor::storePresets() const
     QVariantList list;
     for (int i = firstUser; i < presets_.names->count(); ++i)
         list.push_back(QVariantMap{{QStringLiteral("name"), presets_.names->itemText(i)}, {QStringLiteral("data"), presets_.names->itemData(i)}});
-    QSettings().setValue(QStringLiteral("filter/lightingPresets"), list);
+    if (presetguard::mayWrite(QStringLiteral("filter/lightingPresets"))) QSettings().setValue(QStringLiteral("filter/lightingPresets"), list);
 }
 
 void LightingEditor::bindPresets()
@@ -460,11 +462,14 @@ void LightingEditor::bindPresets()
     auto* names = presets_.names;
     names->addItem(QObject::tr("Par défaut"), Setup().look());
     names->addItem(QObject::tr("Personnalisé"));
+    bool lost = false;
     for (const auto& entry : QSettings().value(QStringLiteral("filter/lightingPresets")).toList()) {
         const auto map = entry.toMap();
         const auto name = map.value(QStringLiteral("name")).toString();
         if (const auto saved = Setup::decode(map.value(QStringLiteral("data")).toString()); saved && !name.isEmpty()) addPreset(name, saved->look());
+        else lost = true;
     }
+    if (lost) presetguard::keep(QStringLiteral("filter/lightingPresets"), QCoreApplication::translate("PresetGuard", "Eclairage"));
     connect(names, &QComboBox::currentIndexChanged, this, [this, names](int i) {
         if (syncing_ || i < 0) return;
         if (const auto saved = Setup::decode(names->itemData(i).toString())) {

@@ -5,7 +5,9 @@
 #include "recordedstate.h"
 #include "lensdialog.h"
 #include "startfolder.h"
+#include "presetguard.h"
 
+#include <QCoreApplication>
 #include <QAbstractSpinBox>
 #include <algorithm>
 #include <QApplication>
@@ -286,7 +288,10 @@ ActionsPanel::ActionsPanel(QWidget* parent) : QWidget(parent)
     QSettings st;
     const QByteArray data = st.value(QStringLiteral("actions/sets")).toByteArray();
     if (auto loaded = data.isEmpty() ? std::nullopt : img::actionsFromJson(data.toStdString())) sets_ = std::move(*loaded);
-    else sets_ = defaultSets();
+    else {
+        if (!data.isEmpty()) presetguard::keep(QStringLiteral("actions/sets"), QCoreApplication::translate("PresetGuard", "Actions"), true);
+        sets_ = defaultSets();
+    }
     speed_ = static_cast<Speed>(std::clamp(st.value(QStringLiteral("actions/speed"), 0).toInt(), 0, 2));
     pauseSeconds_ = std::clamp(st.value(QStringLiteral("actions/pause"), 1).toInt(), 1, 60);
     buttonMode_ = st.value(QStringLiteral("actions/buttonMode"), false).toBool();
@@ -383,6 +388,7 @@ std::vector<img::ActionSet> ActionsPanel::libraryDefaults() const
 
 void ActionsPanel::save() const
 {
+    if (!presetguard::mayWrite(QStringLiteral("actions/sets"))) return;
     QSettings().setValue(QStringLiteral("actions/sets"), QByteArray::fromStdString(img::actionsToJson(sets_)));
 }
 

@@ -48,6 +48,7 @@ class ToolPresetLibrary : public QObject {
     Q_OBJECT
 public:
     static ToolPresetLibrary& instance();
+    void reload(); // relit ce qui est enregistré
     const std::vector<ToolPreset>& presets() const { return presets_; }
     const ToolPreset* find(quint64 id) const;
     void add(ToolPreset preset);
@@ -78,7 +79,7 @@ signals:
     void changed();
 
 private:
-    ToolPresetLibrary();
+    ToolPresetLibrary() { reload(); }
     static std::vector<ToolPreset> defaults();
     bool installSet(std::vector<ToolPreset> next, Mode mode, QString& error);
     void sort();

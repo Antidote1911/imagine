@@ -77,6 +77,7 @@ std::optional<std::vector<ActionSet>> actionsFromJson(const std::string& text)
     const Value* version = root->find("imagineActions");
     const Value* sets = root->find("sets");
     if (!version || !sets || !sets->isArray()) return std::nullopt;
+    if (version->isNumber() && version->toNumber() > 1) return std::nullopt; // une version plus récente : des étapes se perdraient
     const auto str = [](const Value& o, const char* key) {
         const Value* v = o.find(key);
         return v && v->isString() ? v->toString() : std::string();

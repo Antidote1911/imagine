@@ -8,7 +8,9 @@
 #include "toolsettings.h"
 #include "brushsettingspanel.h"
 #include "core/psd/abr.h"
+#include "presetguard.h"
 
+#include <QCoreApplication>
 #include <QContextMenuEvent>
 #include <QDir>
 #include <QFileDialog>
@@ -629,6 +631,10 @@ void BrushLibrary::reload()
 void BrushLibrary::readSettings()
 {
     QSettings settings;
+    bool lost = false; // des formes illisibles : l'original est gardé avant tout enregistrement
+    const auto guard = [&lost](const QString& key) {
+        if (lost) presetguard::keep(key, QCoreApplication::translate("PresetGuard", "Formes"));
+    };
     if (settings.contains(QStringLiteral("brushes/library"))) {
         // Liste retouchée par le Gestionnaire : formes intégrées par leur nom d'origine, formes de l'utilisateur entières
         QHash<int, std::shared_ptr<const img::BrushTip>> tips;
@@ -645,13 +651,16 @@ void BrushLibrary::readSettings()
                         for (const QString& name : m.value(QStringLiteral("folder")).toStringList()) e.preset.folder.push_back(name.toStdString());
                     }
                     all_.push_back(std::move(e));
-                }
+                } else if (settings.value(QStringLiteral("brushes/builtinSet")).toInt() > kBuiltinSet) lost = true; // d'une version plus récente
                 continue;
             }
             if (m.contains(QStringLiteral("brush"))) {
                 img::BrushPreset p;
                 p.name = m.value(QStringLiteral("name")).toString().toStdString();
-                if (p.name.empty()) continue;
+                if (p.name.empty()) {
+                    lost = true;
+                    continue;
+                }
                 p.group = m.value(QStringLiteral("group")).toString().toStdString();
                 for (const QString& name : m.value(QStringLiteral("folder")).toStringList()) p.folder.push_back(name.toStdString());
                 p.capturesSize = m.value(QStringLiteral("capturesSize"), true).toBool();
@@ -671,8 +680,9 @@ void BrushLibrary::readSettings()
                     return tip != nullptr;
                 };
                 const bool whole = shared(QStringLiteral("tipId"), p.brush.tip);
-                shared(QStringLiteral("dualTipId"), p.brush.dualBrush.tip);
-                shared(QStringLiteral("textureTileId"), p.brush.texture.pattern.tile);
+                const bool dual = shared(QStringLiteral("dualTipId"), p.brush.dualBrush.tip);
+                const bool tile = shared(QStringLiteral("textureTileId"), p.brush.texture.pattern.tile);
+                lost |= !whole || !dual || !tile;
                 if (!whole) continue;
                 all_.push_back({std::move(p), {}});
                 continue;
@@ -680,7 +690,9 @@ void BrushLibrary::readSettings()
             bool ok = false;
             img::BrushPreset p = readUserBrush(m, &ok);
             if (ok) all_.push_back({std::move(p), {}});
+            else lost = true;
         }
+        guard(QStringLiteral("brushes/library"));
         // Une liste retouchée avant l'arrivée des Formes sèches, humides et à effets spéciaux les reçoit une fois, après
         // ses autres formes intégrées
         if (settings.value(QStringLiteral("brushes/builtinSet")).toInt() < kBuiltinSet) {
@@ -698,11 +710,14 @@ void BrushLibrary::readSettings()
         bool ok = false;
         img::BrushPreset p = readUserBrush(v.toMap(), &ok);
         if (ok) all_.push_back({std::move(p), {}});
+        else lost = true;
     }
+    guard(QStringLiteral("brushes/custom"));
 }
 
 void BrushLibrary::save() const
 {
+    if (!presetguard::mayWrite(QStringLiteral("brushes/library")) || !presetguard::mayWrite(QStringLiteral("brushes/custom"))) return;
     QVariantList out;
     QHash<const img::BrushTip*, int> tips;
     for (const Entry& e : all_) {

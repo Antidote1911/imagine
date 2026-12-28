@@ -3,6 +3,7 @@
 #include "kys.h"
 #include "launchkeys.h"
 #include "mainwindow.h"
+#include "presetguard.h"
 #include "recovery.h"
 #include "remote/appcontrol.h"
 #include "theme.h"
@@ -231,6 +232,7 @@ int main(int argc, char** argv)
         QMessageBox::warning(&window, QCoreApplication::translate("main", "Diagnostic"), QCoreApplication::translate("main", "Impossible de démarrer le journal de diagnostic. Vérifiez les droits d’écriture et l’espace disponible."));
     if (interactive && !recovered.isEmpty())
         QTimer::singleShot(0, &window, [&window, file = recovered.last()] { diagnostics::showReports(&window, file); });
+    if (interactive) presetguard::showWith(&window);
     if (interactive && scratchKeys) window.askScratchDisks();
     if (interactive) window.startScratch();
     if (interactive) window.startRecovery(RecoveryStore::folder());

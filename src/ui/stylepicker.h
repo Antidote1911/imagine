@@ -24,6 +24,7 @@ class StyleLibrary : public QObject {
     Q_OBJECT
 public:
     static StyleLibrary& instance();
+    void reload(); // relit ce qui est enregistré
     const std::vector<img::StyleGroup>& groups() const { return groups_; }
     // Après les groupes, hors d'eux (PhotoCraft #32118) : dans un groupe sans nom, toujours le dernier, retiré une fois vide
     void add(img::StylePreset preset);
@@ -47,7 +48,7 @@ signals:
     void changed();
 
 private:
-    StyleLibrary();
+    StyleLibrary() { reload(); }
     void save() const;
     void changedLibrary();
     size_t insertGroup(img::StyleGroup group); // après les autres groupes, avant les styles hors d'eux ; rend sa place

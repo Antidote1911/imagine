@@ -2,7 +2,9 @@
 
 #include "curveeditor.h"
 #include "icons.h"
+#include "presetguard.h"
 
+#include <QCoreApplication>
 #include <QCheckBox>
 #include <QHBoxLayout>
 #include <QMenu>
@@ -33,7 +35,7 @@ void persist(const QComboBox* names)
     QVariantList list;
     for (int i = firstUser; i < names->count(); ++i)
         list.push_back(QVariantMap{{QStringLiteral("name"), names->itemText(i)}, {QStringLiteral("data"), names->itemData(i)}});
-    QSettings().setValue(library, list);
+    if (presetguard::mayWrite(library)) QSettings().setValue(library, list);
 }
 
 } // namespace
@@ -90,12 +92,15 @@ void bind(const Controls& controls, std::function<img::HdrPreset()> current, std
     auto* load = controls.load;
     auto* remove = controls.remove;
     const auto list = QSettings().value(library).toList();
+    bool lost = false;
     for (const auto& entry : list) {
         const auto info = entry.toMap();
         const auto name = info.value(QStringLiteral("name")).toString();
         const auto bytes = info.value(QStringLiteral("data")).toByteArray();
         if (!name.isEmpty() && decode(bytes)) names->addItem(name, bytes);
+        else lost = true;
     }
+    if (lost) presetguard::keep(library, QCoreApplication::translate("PresetGuard", "Virage HDR"));
     QObject::connect(names, &QComboBox::currentIndexChanged, names, [=](int index) {
         remove->setEnabled(index >= firstUser);
         if (index == 0) apply(defaults);

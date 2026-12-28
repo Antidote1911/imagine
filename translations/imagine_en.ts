@@ -22481,6 +22481,10 @@ Use higher values to reduce the shakiness of brush strokes</translation>
         <source>Resserre les commandes de la barre d&apos;options pour laisser plus de place à l&apos;espace de travail.</source>
         <translation>Uses compact options bar controls to leave more room in the workspace.</translation>
     </message>
+    <message>
+        <source>Présentation</source>
+        <translation>Presentation</translation>
+    </message>
 </context>
 <context>
     <name>PresetManagerDialog</name>
@@ -42697,6 +42701,81 @@ Data points must be set before measurements can be recorded.</translation>
     <message>
         <source>Angle et arrondi</source>
         <translation>Angle and roundness</translation>
+    </message>
+</context>
+<context>
+    <name>PresetGuard</name>
+    <message>
+        <source>%1 : une partie de ce qui est enregistré est illisible (réglages abîmés, ou écrits par une version plus récente d&apos;Imagine). L&apos;original est gardé dans « %2 » ; Imagine reprend ce qui a pu être lu.</source>
+        <translation>%1: part of what is saved cannot be read (damaged settings, or settings written by a newer version of Imagine). The original is kept in “%2”; Imagine uses what it could read.</translation>
+    </message>
+    <message>
+        <source>%1 : une partie de ce qui est enregistré est illisible, et l&apos;original n&apos;a pas pu être copié dans « %2 ». Il reste en place : vos modifications ne seront pas enregistrées.</source>
+        <translation>%1: part of what is saved cannot be read, and the original could not be copied to “%2”. It stays in place: your changes will not be saved.</translation>
+    </message>
+    <message>
+        <source>Préréglages illisibles</source>
+        <translation>Unreadable Presets</translation>
+    </message>
+    <message>
+        <source>Actions</source>
+        <translation>Actions</translation>
+    </message>
+    <message>
+        <source>Dégradés</source>
+        <translation>Gradients</translation>
+    </message>
+    <message>
+        <source>Nuancier</source>
+        <translation>Swatches</translation>
+    </message>
+    <message>
+        <source>Formes personnalisées</source>
+        <translation>Custom Shapes</translation>
+    </message>
+    <message>
+        <source>Styles</source>
+        <translation>Styles</translation>
+    </message>
+    <message>
+        <source>Formes</source>
+        <translation>Brushes</translation>
+    </message>
+    <message>
+        <source>Outils prédéfinis</source>
+        <translation>Tool Presets</translation>
+    </message>
+    <message>
+        <source>Contours</source>
+        <translation>Contours</translation>
+    </message>
+    <message>
+        <source>Motifs</source>
+        <translation>Patterns</translation>
+    </message>
+    <message>
+        <source>Virage HDR</source>
+        <translation>HDR Toning</translation>
+    </message>
+    <message>
+        <source>Eclairage</source>
+        <translation>Lighting</translation>
+    </message>
+    <message>
+        <source>Paramètres prédéfinis de document</source>
+        <translation>Document Presets</translation>
+    </message>
+    <message>
+        <source>Recadrage</source>
+        <translation>Crop</translation>
+    </message>
+    <message>
+        <source>Echelle de mesure</source>
+        <translation>Measurement Scale</translation>
+    </message>
+    <message>
+        <source>Points de données</source>
+        <translation>Data Points</translation>
     </message>
 </context>
 </TS>

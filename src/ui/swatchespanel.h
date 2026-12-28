@@ -26,6 +26,7 @@ class SwatchStore : public QObject {
     Q_OBJECT
 public:
     static SwatchStore& instance();
+    void reload(); // relit ce qui est enregistré
     const std::vector<img::SwatchGroup>& groups() const { return groups_; }
     void setGroups(std::vector<img::SwatchGroup> groups);
     int count() const;
@@ -51,7 +52,7 @@ signals:
     void changed();
 
 private:
-    SwatchStore();
+    SwatchStore() { reload(); }
     void save();
     std::vector<img::SwatchGroup> groups_;
 };

@@ -4,7 +4,9 @@
 #include "patternpicker.h"
 
 #include "core/psd/asl.h"
+#include "presetguard.h"
 
+#include <QCoreApplication>
 #include <QActionGroup>
 #include <QApplication>
 #include <QComboBox>
@@ -48,12 +50,14 @@ StyleLibrary& StyleLibrary::instance()
 namespace {
 
 // Groupes de l'utilisateur gardés dans des réglages
-std::vector<img::StyleGroup> readUserStyles(const QSettings& settings)
+std::vector<img::StyleGroup> readUserStyles(const QSettings& settings, bool* lost = nullptr)
 {
     std::vector<img::StyleGroup> groups;
-    const auto decode = [](const QString& line) {
+    const auto decode = [lost](const QString& line) {
         const QByteArray bytes = QByteArray::fromBase64(line.toLatin1());
-        return img::decodeStylePreset(reinterpret_cast<const uint8_t*>(bytes.constData()), static_cast<size_t>(bytes.size()));
+        auto preset = img::decodeStylePreset(reinterpret_cast<const uint8_t*>(bytes.constData()), static_cast<size_t>(bytes.size()));
+        if (!preset && lost) *lost = true;
+        return preset;
     };
     if (settings.contains(QStringLiteral("styles/groups"))) {
         // Groupes de l'utilisateur : nom et styles
@@ -76,9 +80,17 @@ std::vector<img::StyleGroup> readUserStyles(const QSettings& settings)
 
 } // namespace
 
-StyleLibrary::StyleLibrary() : groups_(img::builtinStyles()), builtin_(groups_.size())
+void StyleLibrary::reload()
 {
-    for (img::StyleGroup& g : readUserStyles(QSettings())) insertGroup(std::move(g));
+    groups_ = img::builtinStyles();
+    builtin_ = groups_.size();
+    const QSettings settings;
+    bool lost = false;
+    for (img::StyleGroup& g : readUserStyles(settings, &lost)) insertGroup(std::move(g));
+    if (lost)
+        presetguard::keep(settings.contains(QStringLiteral("styles/groups")) ? QStringLiteral("styles/groups") : QStringLiteral("styles/custom"),
+                          QCoreApplication::translate("PresetGuard", "Styles"));
+    emit changed();
 }
 
 size_t StyleLibrary::namedGroups() const { return groups_.size() - (groups_.size() > builtin_ && groups_.back().name.empty()); }
@@ -233,6 +245,7 @@ void StyleLibrary::resetForTests()
 
 void StyleLibrary::save() const
 {
+    if (!presetguard::mayWrite(QStringLiteral("styles/groups")) || !presetguard::mayWrite(QStringLiteral("styles/custom"))) return;
     QVariantList list;
     for (size_t g = builtin_; g < groups_.size(); ++g) {
         QStringList lines;

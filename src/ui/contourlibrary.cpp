@@ -1,6 +1,7 @@
 #include "contourlibrary.h"
 
 #include "core/psd/shc.h"
+#include "presetguard.h"
 
 #include <QCoreApplication>
 #include <QDir>
@@ -84,12 +85,17 @@ void ContourLibrary::reset()
 void ContourLibrary::reload()
 {
     contours_.clear();
-    if (QFile file(libraryPath()); file.open(QIODevice::ReadOnly)) contours_ = readFile(file).contours;
+    if (QFile file(libraryPath()); file.open(QIODevice::ReadOnly)) {
+        img::psd::ShcRead read = readFile(file);
+        if (!read.error.empty()) presetguard::keepFile(libraryPath(), QCoreApplication::translate("PresetGuard", "Contours"));
+        contours_ = std::move(read.contours);
+    }
 }
 
 void ContourLibrary::save()
 {
     const QString path = libraryPath();
+    if (!presetguard::mayWrite(path)) return;
     const img::psd::Bytes bytes = img::psd::writeShc(contours_);
     QSaveFile file(path);
     if (!QDir().mkpath(QFileInfo(path).absolutePath()) || !file.open(QIODevice::WriteOnly) ||

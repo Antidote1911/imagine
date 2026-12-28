@@ -3,7 +3,9 @@
 #include "core/nativepixels.h"
 #include "core/pixelsource.h"
 #include "core/psd/pat.h"
+#include "presetguard.h"
 
+#include <QCoreApplication>
 #include <QDataStream>
 #include <QDir>
 #include <QFileDialog>
@@ -103,7 +105,7 @@ bool readLibrary(QFile& file, std::vector<img::PatternGroup>& groups)
 bool PatternLibrary::save() const
 {
     const QString path = libraryPath();
-    if (!QDir().mkpath(QFileInfo(path).absolutePath())) return false;
+    if (!presetguard::mayWrite(path) || !QDir().mkpath(QFileInfo(path).absolutePath())) return false;
     QSaveFile file(path);
     if (!file.open(QIODevice::WriteOnly) || file.write("IMPT1", 5) != 5) return false;
     QDataStream out(&file);
@@ -140,7 +142,9 @@ void PatternLibrary::reload()
 {
     QFile file(libraryPath());
     std::vector<img::PatternGroup> groups;
-    groups_ = readLibrary(file, groups) ? std::move(groups) : defaults();
+    const bool read = readLibrary(file, groups);
+    if (!read && file.exists()) presetguard::keepFile(file.fileName(), QCoreApplication::translate("PresetGuard", "Motifs"));
+    groups_ = read ? std::move(groups) : defaults();
 }
 
 PatternLibrary& PatternLibrary::instance()

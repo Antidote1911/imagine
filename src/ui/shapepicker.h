@@ -17,6 +17,7 @@ class ShapeLibrary : public QObject {
     Q_OBJECT
 public:
     static ShapeLibrary& instance();
+    void reload(); // relit ce qui est enregistré
     const std::vector<img::ShapeGroup>& groups() const { return groups_; }
     void add(img::ShapePreset shape);
     QString nextName() const; // « Forme 1 », « Forme 2 »…
@@ -39,7 +40,7 @@ signals:
     void renamed(const img::ShapePreset& previous, const QString& name);
 
 private:
-    ShapeLibrary();
+    ShapeLibrary() { reload(); }
     void save() const;
     void saveLibrary();
     std::vector<img::ShapeGroup> groups_;

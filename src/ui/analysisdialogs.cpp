@@ -4,7 +4,9 @@
 #include "rulerline.h"
 
 #include "core/document.h"
+#include "presetguard.h"
 
+#include <QCoreApplication>
 #include <QApplication>
 #include <QCheckBox>
 #include <QKeyEvent>
@@ -94,15 +96,22 @@ bool validPreset(PresetKind kind, const QVariantMap& data)
 using NamedPresets = QList<std::pair<QString, QVariantMap>>;
 NamedPresets savedPresets(PresetKind kind)
 {
+    bool lost = false;
     NamedPresets result;
     QStringList names{QObject::tr("Par défaut"), QObject::tr("Personnalisé")};
     for (const auto& entry : QSettings().value(presetKey(kind)).toList()) {
         auto data = entry.toMap();
         const auto name = data.take(QStringLiteral("name")).toString().trimmed();
-        if (name.isEmpty() || names.contains(name) || !validPreset(kind, data)) continue;
+        if (name.isEmpty() || names.contains(name) || !validPreset(kind, data)) {
+            lost = true;
+            continue;
+        }
         names.append(name);
         result.emplaceBack(name, data);
     }
+    if (lost)
+        presetguard::keep(presetKey(kind), kind == PresetKind::Scale ? QCoreApplication::translate("PresetGuard", "Echelle de mesure")
+                                                                     : QCoreApplication::translate("PresetGuard", "Points de données"));
     return result;
 }
 
@@ -157,7 +166,7 @@ void presetControls(QDialog& dlg, QVBoxLayout* column, QComboBox* preset, Preset
             data.insert(QStringLiteral("name"), preset->itemText(i));
             entries.append(data);
         }
-        QSettings().setValue(key, entries);
+        if (presetguard::mayWrite(key)) QSettings().setValue(key, entries);
     };
     remove->setEnabled(preset->currentIndex() >= kFirstSaved);
     QObject::connect(preset, &QComboBox::currentIndexChanged, &dlg, [preset, remove, apply](int index) {

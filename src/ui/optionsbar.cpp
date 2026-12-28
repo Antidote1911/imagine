@@ -72,6 +72,7 @@
 #include "gradienteditor.h"
 #include "gradientpicker.h"
 #include "patternpicker.h"
+#include "presetguard.h"
 
 #include <bit>
 #include <cmath>
@@ -3293,8 +3294,11 @@ QWidget* OptionsBar::cropPage()
 QList<QStringList> OptionsBar::cropUserPresets() const
 {
     QList<QStringList> out;
+    bool lost = false;
     for (const QVariant& v : QSettings().value(QStringLiteral("crop/presets")).toList())
         if (const QStringList p = v.toStringList(); p.size() == 10) out << p;
+        else lost = true;
+    if (lost) presetguard::keep(QStringLiteral("crop/presets"), QCoreApplication::translate("PresetGuard", "Recadrage"));
     return out;
 }
 
@@ -3411,7 +3415,7 @@ void OptionsBar::cropPresetChosen(int index)
     const auto store = [&] {
         QVariantList list;
         for (const QStringList& p : std::as_const(saved)) list << p;
-        QSettings().setValue(QStringLiteral("crop/presets"), list);
+        if (presetguard::mayWrite(QStringLiteral("crop/presets"))) QSettings().setValue(QStringLiteral("crop/presets"), list);
     };
     if (id == 50) {
         c.ratio = CropSettings::Size;
