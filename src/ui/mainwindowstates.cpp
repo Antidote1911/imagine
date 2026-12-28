@@ -713,6 +713,16 @@ void MainWindow::updateActions()
         const img::ColorMode mode = s->doc().color.format.mode;
         refuse("filter.video.deInterlace", !s->grayTarget() && (mode == img::ColorMode::Cmyk || mode == img::ColorMode::Indexed));
         refuse("filter.other.hsbHsl", one || (s->editingMask() && !s->editingFilterMask()));
+        // Six filtres que l'application de référence n'offre pas dans ces modes et ces profondeurs ; un masque ou une couche alpha
+        // les prend encore (PhotoCraft #29593, #29824, #30240, #30255, #30719, #30822, #31313)
+        const img::SampleType depth = s->doc().color.format.sample;
+        const bool pixels = !s->grayTarget(), rgb = pixels && mode == img::ColorMode::Rgb, lab = pixels && mode == img::ColorMode::Lab;
+        const bool other = lab || (pixels && (mode == img::ColorMode::Grayscale || mode == img::ColorMode::Cmyk));
+        const bool deep = rgb && depth == img::SampleType::F32;
+        for (const char* id : {"filter.noise.dustAndScratches", "filter.noise.median"}) refuse(id, deep);
+        for (const char* id : {"filter.render.lensFlare", "filter.stylize.oilPaint", "filter.video.ntscColors"}) refuse(id, other);
+        refuse("filter.other.hsbHsl", other || deep);
+        refuse("filter.stylize.extrude", lab || (rgb && depth != img::SampleType::U8));
     }
     // Couleur en transparence : les pixels d'un calque RVB ou en niveaux de gris, dont la transparence peut changer (l'arrière-plan
     // devient un calque) ; ni masque, ni couche (PhotoCraft #1576)

@@ -3560,6 +3560,17 @@ private slots:
                         continue;
                     }
                 }
+                { // PhotoCraft #29593, #29824, #30240, #30255, #30719, #30822, #31313
+                    const QLatin1String id(f.id);
+                    const bool rgb = m.mode == ColorMode::Rgb, deep = rgb && m.sample == SampleType::F32;
+                    const bool median = id == QLatin1String("filter.noise.dustAndScratches") || id == QLatin1String("filter.noise.median"), hsb = id == QLatin1String("filter.other.hsbHsl");
+                    const bool colorOnly = hsb || id == QLatin1String("filter.render.lensFlare") || id == QLatin1String("filter.stylize.oilPaint") || id == QLatin1String("filter.video.ntscColors");
+                    if ((deep && (median || hsb)) || (!rgb && colorOnly) || (id == QLatin1String("filter.stylize.extrude") && (rgb || m.mode == ColorMode::Lab))) {
+                        QVERIFY2(action && !action->isEnabled(), f.id);
+                        s->doc().setSelection(img::Mask{});
+                        continue;
+                    }
+                }
                 QVERIFY2(action && action->isEnabled(), f.id);
                 action->trigger();
                 QVERIFY2(closed, f.id);
