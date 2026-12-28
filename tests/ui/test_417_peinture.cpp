@@ -430,6 +430,77 @@ private slots:
         dialog.findChild<QAction*>(QStringLiteral("overlayGradientDefaults"))->trigger();
         QCOMPARE(store.groups().size(), 2 * groups);
     }
+
+    // Soufflerie, Extrusion, Pointillisme, Mezzo-tinto et Carrelage se rouvrent sur leur dernier passage, même joué par une action
+    // (PhotoCraft #29822, #31661, #32176, #30880, #27720)
+    void seededFiltersFollowActions()
+    {
+        QSettings().remove(QStringLiteral("filter"));
+        MainWindow w;
+        w.show();
+        Session* s = w.newDocument(60, 40, false)->session();
+        s->doc().layer(0).pixels.fillRect({10, 5, 30, 20}, {200, 90, 30, 255});
+        s->commit(QStringLiteral("Motif"));
+        auto* panel = w.findChild<ActionsPanel*>();
+        const auto sets = panel->sets();
+        const auto restore = qScopeGuard([&] {
+            panel->stop();
+            panel->setSets(sets);
+            QSettings().remove(QStringLiteral("filter"));
+        });
+        // Les réglages de la boîte ouverte ; « shift » les change tous d'un nombre de crans
+        const auto fields = [](QDialog* dlg, int shift) {
+            QStringList out;
+            for (auto* f : dlg->findChildren<QDoubleSpinBox*>()) {
+                if (f->objectName() == QLatin1String("filterPaneZoom")) continue;
+                if (shift) f->setValue(f->minimum() + 10 + shift);
+                out << QString::number(f->value());
+            }
+            for (auto* f : dlg->findChildren<QSpinBox*>()) {
+                if (shift) f->setValue(f->minimum() + 10 + shift);
+                out << QString::number(f->value());
+            }
+            for (auto* f : dlg->findChildren<QComboBox*>()) {
+                if (f->objectName().startsWith(QLatin1String("filterPane"))) continue;
+                if (shift) f->setCurrentIndex(shift % f->count());
+                out << QString::number(f->currentIndex());
+            }
+            QHash<QObject*, QList<QRadioButton*>> choices;
+            for (auto* b : dlg->findChildren<QRadioButton*>()) choices[b->group() ? static_cast<QObject*>(b->group()) : b->parent()] << b;
+            if (shift)
+                for (const auto& group : std::as_const(choices)) group[shift % group.size()]->setChecked(true);
+            for (auto* b : dlg->findChildren<QRadioButton*>()) out << QString::number(b->isChecked());
+            return out;
+        };
+        for (const char* id : {"filter.stylize.wind", "filter.stylize.extrude", "filter.pixelate.pointillize", "filter.pixelate.mezzotint", "filter.stylize.tiles"}) {
+            const auto answer = [&](int shift, bool ok, QStringList* shown) {
+                QTimer::singleShot(100, &w, [&fields, shift, ok, shown] {
+                    auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                    QVERIFY(dlg);
+                    *shown = fields(dlg, shift);
+                    if (ok) dlg->accept();
+                    else dlg->reject();
+                });
+            };
+            const auto run = [&](int shift, bool ok) {
+                QStringList shown;
+                answer(shift, ok, &shown);
+                w.command(QLatin1String(id))->trigger();
+                return shown;
+            };
+            panel->setSets({img::ActionSet{.name = "Essai", .actions = {img::Action{.name = "Filtre"}}}});
+            panel->select({0, 0, -1});
+            panel->startRecording();
+            const QStringList recorded = run(1, true);
+            panel->stop();
+            const QStringList last = run(2, true);
+            QVERIFY2(!recorded.isEmpty() && last != recorded, id);
+            run(3, false); // annulé : ne compte pas
+            QCOMPARE(run(0, false), last);
+            QVERIFY(panel->playAction(0, 0));
+            QCOMPARE(run(0, false), recorded);
+        }
+    }
 };
 
 static const UiTestsIn<UiTest417Peinture> registered;
