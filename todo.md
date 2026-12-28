@@ -40,6 +40,9 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 ### Après la version 0.47.0
 
+- [x] Fichiers (`test_418_fichiers.cpp`) : un document avec des calques vidéo n'écrase plus son PSD, PSB ou TIFF (#30080) ; aperçu
+      de l'appareil à la place d'un RAW illisible, essayé sur des fichiers fabriqués seulement ; touche de fonction d'une action
+      déjà prise.
 - [x] Calques (`test_417_calques.cpp`) : champ Opacité de Nouveau calque (#19641, #19642, #19644 à #19646) ; vignette d'un cadre (#20794) ; cadre d'après des calques (#21724) ; nom abrégé au milieu (#19638) ;
       ligne d'un plan de travail (#19671) ; Entrée et Échap (#19861) ; masque lâché (#20875) ; question des menus Supprimer
       (#30494) ; valeurs de départ des lueurs et du satin (#14917, #14944) ; échelle des effets à 100 % (#14991) ; étapes de style
@@ -335,7 +338,7 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 - [x] Série 368 : les menus de fond et de contour (Cadre, formes, Propriétés, barre des tâches) montrent les nuances du Nuancier (#33937, essais
       `frameToolLocksAndStroke` et `shapeFillPaint`). Les couleurs récentes de PhotoCraft n'y sont pas : Imagine n'en garde pas la liste.
 - [x] Maj pendant le glisser d'un point d'ancrage avec la Sélection directe : retenu sur 45° (PhotoCraft #5475)
-- [ ] Dégradé classique sur un objet dynamique : le message de PhotoCraft a aussi En savoir plus (#12584).
+- [x] Dégradé classique sur un objet dynamique : bouton En savoir plus dans l'alerte (PhotoCraft #12584).
 - [ ] Maximiser la compatibilité PSD : PhotoCraft part de Demander (#25904). Ici la question n'a pas de « Ne plus afficher » et viendrait
       à chaque enregistrement ; le départ reste Toujours.
 - [ ] Une couleur prélevée en Lab hors du sRVB (#28551) : Imagine garde les couleurs d'outil en RVB, le Crayon pose donc la plus proche.
@@ -2406,8 +2409,8 @@ est terminée. Les écarts qui restent sont en section 7.
 - [x] Filtres et réglages récents de PhotoCraft : valeurs du dernier passage (Halo, Fibres, Cisaillement, étapes de script), bornes
       liées d'Onde, alerte d'Ondulation, Flamme des fichiers `.atn` (#30317), Vibrance en deux temps (#28971), refus par mode (#31870,
       #31998), place et suivi d'un nouveau ton direct (#27562). Essais de `test_411_peinture.cpp`.
-- [ ] Flamme `.atn` : réécrire une étape modifiée dans le format de Photoshop. Dépôt d'un motif à travers une forme en dégradé à
-      Fond 0 % (#31572) : porté, sans essai.
+- [x] Flamme `.atn` : une étape modifiée se réécrit dans le format de Photoshop, essai dans `test_413_peinture.cpp`.
+- [ ] Dépôt d'un motif à travers une forme en dégradé à Fond 0 % (#31572) : porté, sans essai.
 - [x] Fichiers et boîtes : EXIF en JPEG XL, JPEG 2000 et AVIF, relu d'un BigTIFF (#7436) ; commandes récentes de la recherche
       (#1824) ; Paramètres RAW par défaut (#17780) ; pages Audio et Vidéo d'Informations ; Dupliquer (#14588) ; Antipoussière
       (#29531), Correspondance de la couleur (#25758), Peinture à l'huile (#31304) ; filtres refusés selon le mode (#29593, #29824,
@@ -7877,7 +7880,7 @@ la 0.37.0.
       de la résolution, du dématriçage, de la netteté et de l’ouverture comme objet dynamique.
 - [ ] Écarts RAW. LibRaw décode les conteneurs et assure la calibration et le dématriçage AHD.
       Les noyaux Bayer bilinéaire et Malvar–He–Cutler et le gamma ProPhoto viennent de PhotoCraft.
-      Les réglages s’appliquent après dématriçage. Pas de repli sur la vignette JPEG ni d’ajustement des
+      Les réglages s’appliquent après dématriçage. Repli sur l’aperçu JPEG : série 418. Pas d’ajustement des
       couleurs sur celle-ci. Le profil de sortie par défaut est ProPhoto. Le fichier XMP est lu sans réécriture
       automatique. Le cadre se règle par les quatre bords et un angle de −45 à +45°. Hors du format
       Imagine, l’objet dynamique conserve le rendu sans la source RAW.
