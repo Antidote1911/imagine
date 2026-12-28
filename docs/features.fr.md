@@ -2039,6 +2039,15 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - En mode Masque, la ligne du calque actif prend la couleur du masque dans le panneau Calques.
 - Tons foncés/Tons clairs, Remplacement de couleur, Correspondance de la couleur et Tons HDR s'ouvrent aussi à leurs derniers
   réglages avec Alt.
+- Les **Informations** (XMP) d'un document restent aussi dans les fichiers JPEG XL, JPEG 2000 et AVIF.
+- **Paramètres RAW par défaut** : tout profil installé peut servir de sortie, même CMJN, avec un mode de rendu. Le numéro de série
+  d'un DNG est reconnu.
+- **Outils prédéfinis** : le menu du panneau liste les ensembles présents dans leur dossier. Un outil prédéfini fourni avec Imagine
+  remet d'abord l'outil à ses réglages de départ.
+- L'étiquette imprimée est le titre de l'onglet. **Ouvrir sous** nomme le format refusé.
+- Fichiers `.atn` : les étapes Désentrelacement et TSL/TSI se lisent et s'écrivent.
+- **Créer un droplet** sous Linux : le lanceur fonctionne aussi pour Imagine en AppImage ou en Flatpak.
+- **Générer › Images** écrit 4 096 fichiers au plus en une fois.
 - Dans le panneau **Caractère**, une valeur hors plage est remplacée par la plus proche.
 - Texte : outils Texte horizontal et vertical et les deux Masques de texte (`T`) : un clic pose un texte de point, un glisser un cadre de paragraphe ; police, style, taille, lissage, alignement et couleur dans la barre d'options et dans la barre des tâches contextuelle qui flotte sous le texte saisi (police, corps, couleur, alignement, texte déformé ; déplacée par sa poignée, position épinglée ou réinitialisée, Fenêtre › Barre des tâches contextuelle) ; Ctrl + Entrée ou Échap valide, Ctrl + . annule ; les calques de texte restent modifiables après une taille d'image ou une transformation ; menu Texte : lissage, orientation, Créer un tracé de travail, Convertir en forme, conversion point/paragraphe, Pixelliser le calque de texte
 - Pendant la saisie d'un texte, Alt+Retour arrière et Alt+Suppr effacent un mot. Ctrl+Maj+L, C, R, J ou F aligne tout le

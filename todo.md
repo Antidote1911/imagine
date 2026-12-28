@@ -2391,10 +2391,8 @@ est terminée. Les écarts qui restent sont en section 7.
       (#29531), Correspondance de la couleur (#25758), Peinture à l'huile (#31304) ; filtres refusés selon le mode (#29593, #29824,
       #30240, #30255, #30719, #30822, #31313) ; PFM en lumière linéaire (#30972, #30974, #31002) ; section `Crv ` des courbes PSD
       (#16448) ; espaces de travail prédéfinis supprimables (#26020, #28119). Essais de `test_412_fichiers.cpp`.
-- [ ] Paquet XMP absent des JPEG XL, JPEG 2000 et AVIF. Numéro de série d'un RAW lu dans l'EXIF seulement (pas l'étiquette DNG
-      0xC62F). Rendu adapté à l'appareil photo : non fait. RAW propres aux marques et vrai HEIC : non essayés.
-- [ ] Informations : une modification n'est pas une étape d'historique. Dupliquer, calques fusionnés seulement : les tranches de
-      calque ne deviennent pas des tranches de l'utilisateur.
+- [ ] RAW : rendu adapté à l'appareil photo : non fait. RAW propres aux marques et vrai HEIC : non essayés.
+- [ ] Informations : une modification n'est pas une étape d'historique.
 - [x] Série 412, calques : derniers réglages par Alt pour quatre boîtes de plus (#8900), essai `dialogsAtLastSettings` ; icônes
       des réglages sans vignettes (#9038), essai `adjustmentGlyphsWithoutThumbnails` ; compositions et calques ajoutés ensuite
       (#18786), essais `testLayerComps`, `compSelectionStaysInItsDocument` ; styles grisés sur l'Arrière-plan, essai
@@ -2406,6 +2404,15 @@ est terminée. Les écarts qui restent sont en section 7.
 - [ ] Incrustation en dégradé : Nouveau, Supprimer, Ajouter et Importer manquent à sa liste (#14911). Courbe de transfert de
       dégradé : le préréglage n'a pas d'état d'historique à part (#20598). Exporter un motif depuis la boîte : un seul à la fois
       (#16974). Calques vers fichiers exporte chaque calque d'un masque d'écrêtage seul (#14813).
+- [x] Fichiers et boîtes, nouveautés PhotoCraft du 28 décembre et suite de septembre à décembre : XMP en JPEG XL, JPEG 2000 et AVIF ;
+      Paramètres RAW (#17772, #17770), étiquette DNG 0xC62F ; ensembles d'outils (#28404, #31884) ; SVG en % (#31734) ; étapes
+      `.atn` Désentrelacement et TSL/TSI (#29756) ; étiquette imprimée (#14142, #27921) ; tables (#13749), Ouvrir sous (#14119),
+      ensembles de données (#21725), table des couleurs (#14372), menus (#16888, #19606), droplet (#25039) ; 4 096 fichiers au plus
+      pour Générer › Images ; Dupliquer supprime les tranches des calques fusionnés. Essais de `test_413_fichiers.cpp`.
+- [ ] `.atn` : étape Traitement par lots (#17198), nom en page de code ancienne (#9698), recadrage en perspective à boîte (#18090).
+      Résolutions des préférences sous 1 ppp (#26006), alerte « valeur la plus proche insérée » (#25960). XMP d'un JPEG XL en boîte
+      compressée. À comparer : #23742, #20578, #10518, #11631, #19681, #30609, développement RAW (#21760 à #21763). Non essayés :
+      vraie AppImage, vrai Flatpak, vraie imprimante.
 - [x] Pointeur de la Sélection de tranche, flèche et couteau (#26587), boîte Diffusion rouverte où on l'a laissée (#29478). Déjà
       conforme : #19398 (tous les calques collés sont sélectionnés). Série 401, essai `sliceSelectPointerAndDiffusePlace`.
 - [x] Menu du panneau Calques réduit au sous-menu Groupe d'onglets pendant un recadrage (#17661) ; barre des tâches sous la boîte de

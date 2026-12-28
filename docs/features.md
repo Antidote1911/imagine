@@ -1886,6 +1886,14 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Exporting a layer of a clipping mask exports the base and every clipped layer.
 - In Quick Mask mode, the active layer's row takes the mask color in the Layers panel.
 - Shadows/Highlights, Replace Color, Match Color and HDR Toning also open with their last settings with Alt.
+- A document's **File Info** (XMP) also stays in JPEG XL, JPEG 2000 and AVIF files.
+- **Default RAW Settings**: any installed profile can be the output, even CMYK, with a rendering intent. The serial number of a DNG
+  is recognized.
+- **Tool Presets**: the panel menu lists the sets found in their folder. A preset that comes with Imagine first resets the tool.
+- The printed label is the tab title. **Open As** names the format it refuses.
+- `.atn` files: De-Interlace and HSB/HSL steps are read and written.
+- **Create Droplet** on Linux: the launcher also works when Imagine is an AppImage or a Flatpak.
+- **Generate › Image Assets** writes at most 4,096 files at once.
 - In the **Character** panel, an out-of-range value is replaced by the closest one.
 - Type: Horizontal and Vertical Type and the two Type Mask tools (`T`): a click starts point text, a drag a paragraph box; font, style, size, anti-aliasing, alignment and colour in the options bar and in the floating Contextual Task Bar under the text being typed (font, size, colour, alignment, Warp Text; drag it by its grip, pin or reset its position, Window › Contextual Task Bar); Ctrl+Enter or Esc commits, Ctrl+. cancels; text layers stay editable through resizing and transforms; Type menu: anti-aliasing, orientation, Create Work Path, Convert to Shape, point/paragraph conversion, Rasterize Type Layer
 - While editing text, Alt+Backspace and Alt+Delete delete a word. Ctrl+Shift+L, C, R, J or F aligns the whole text left,
