@@ -21953,6 +21953,14 @@ Do you want to continue?</translation>
         <source>Zone de travail :</source>
         <translation>Canvas:</translation>
     </message>
+    <message>
+        <source>Afficher les couleurs des menus</source>
+        <translation>Show Menu Colors</translation>
+    </message>
+    <message>
+        <source>Montre les couleurs données aux commandes par Édition › Menus.</source>
+        <translation>Shows the colors given to commands in Edit › Menus.</translation>
+    </message>
 </context>
 <context>
     <name>PresetManagerDialog</name>
@@ -30595,6 +30603,10 @@ Do you want to continue?</translation>
     <message>
         <source>Pour masquer une commande, décochez sa case Visibilité. Les commandes masquées réapparaissent par « Afficher tous les éléments de menu » au bas de leur menu.</source>
         <translation>To hide a command, uncheck its Visibility box. Hidden commands reappear through &quot;Show All Menu Items&quot; at the bottom of their menu.</translation>
+    </message>
+    <message>
+        <source>Pour ne plus montrer les couleurs des menus, décochez « Afficher les couleurs des menus » dans Préférences › Interface.</source>
+        <translation>To turn off menu colors, go to the Interface Preference panel and uncheck Show Menu Colors.</translation>
     </message>
 </context>
 <context>

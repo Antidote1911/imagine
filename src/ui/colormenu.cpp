@@ -3,6 +3,7 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPaintEvent>
+#include <QSet>
 #include <QStyleOptionMenuItem>
 #include <QTimer>
 
@@ -47,6 +48,14 @@ QColor ColorMenu::swatch(int index)
     static const QColor colors[] = {QColor(), QColor(243, 197, 198), QColor(243, 223, 197), QColor(237, 243, 197), QColor(198, 243, 197), QColor(197, 217, 243),
                                     QColor(218, 197, 243), QColor(221, 221, 221), QColor(205, 255, 252), QColor(183, 185, 247), QColor(233, 161, 193), QColor(221, 172, 221)};
     return index > 0 && index < static_cast<int>(std::size(colors)) ? colors[index] : QColor();
+}
+
+// Photoshop n'offre pas de masquer ces commandes ; leur couleur se choisit (PhotoCraft #14335)
+bool ColorMenu::hideable(const QString& id)
+{
+    static const QSet<QString> kept{QStringLiteral("file.close"), QStringLiteral("file.save"), QStringLiteral("file.saveAs"), QStringLiteral("file.saveACopy"),
+                                    QStringLiteral("file.exit"), QStringLiteral("file.openRecent.clear"), QStringLiteral("edit.menus")};
+    return !kept.contains(id);
 }
 
 const QList<int>& ColorMenu::colorOrder()
@@ -114,6 +123,7 @@ void ColorMenu::initStyleOption(QStyleOptionMenuItem* option, const QAction* act
 void ColorMenu::paintEvent(QPaintEvent* e)
 {
     QMenu::paintEvent(e);
+    if (!showColors) return; // PhotoCraft #25065
     QPainter p(this);
     for (QAction* a : actions()) {
         const int c = a->property(kColor).toInt();

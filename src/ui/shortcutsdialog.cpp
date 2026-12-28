@@ -1003,7 +1003,7 @@ std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vec
             auto* item = new QTreeWidgetItem(parentItem, {e.label, QString(), ColorMenu::colorNames().value(e.color)});
             item->setData(0, kEntryRole, i);
             item->setFlags(item->flags() | Qt::ItemIsEditable | Qt::ItemIsUserCheckable);
-            item->setCheckState(1, e.hidden ? Qt::Unchecked : Qt::Checked);
+            if (ColorMenu::hideable(e.id)) item->setCheckState(1, e.hidden ? Qt::Unchecked : Qt::Checked); // PhotoCraft #14335
             seen.insert(e.id, item);
         }
         QObject::connect(menuTree, &QTreeWidget::itemChanged, &dlg, [&list](QTreeWidgetItem* item, int column) {
@@ -1012,7 +1012,7 @@ std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vec
             const QString id = list[static_cast<size_t>(i)].id;
             for (ShortcutEntry& e : list) { // la même commande dans un autre menu
                 if (e.id != id) continue;
-                if (column == 1) e.hidden = item->checkState(1) != Qt::Checked;
+                if (column == 1) e.hidden = ColorMenu::hideable(id) && item->checkState(1) != Qt::Checked;
                 if (column == 2) e.color = std::max<int>(0, static_cast<int>(ColorMenu::colorNames().indexOf(item->text(2))));
             }
         });
@@ -1029,7 +1029,7 @@ std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vec
         for (const auto* list : {&entries, &panelRows})
             for (const ShortcutEntry& e : *list) {
                 if (e.inTools()) continue;
-                if (e.hidden) rows[e.id][QStringLiteral("visible")] = QStringLiteral("false");
+                if (e.hidden && ColorMenu::hideable(e.id)) rows[e.id][QStringLiteral("visible")] = QStringLiteral("false");
                 if (e.color > 0) rows[e.id][QStringLiteral("color")] = QString::number(e.color);
             }
         return rows;
@@ -1039,7 +1039,7 @@ std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vec
             for (ShortcutEntry& e : *list) {
                 if (e.inTools()) continue;
                 const auto it = rows.find(e.id);
-                e.hidden = it != rows.end() && it->second.count(QStringLiteral("visible")) && it->second.at(QStringLiteral("visible")) == QLatin1String("false");
+                e.hidden = ColorMenu::hideable(e.id) && it != rows.end() && it->second.count(QStringLiteral("visible")) && it->second.at(QStringLiteral("visible")) == QLatin1String("false");
                 e.color = it != rows.end() && it->second.count(QStringLiteral("color")) ? std::clamp(it->second.at(QStringLiteral("color")).toInt(), 0, static_cast<int>(ColorMenu::colorNames().size()) - 1) : 0;
             }
             const QSignalBlocker block(shown);
@@ -1047,7 +1047,7 @@ std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vec
                 const int i = (*it)->data(0, kEntryRole).toInt();
                 if (i < 0) continue;
                 const ShortcutEntry& e = (*list)[static_cast<size_t>(i)];
-                (*it)->setCheckState(1, e.hidden ? Qt::Unchecked : Qt::Checked);
+                if (ColorMenu::hideable(e.id)) (*it)->setCheckState(1, e.hidden ? Qt::Unchecked : Qt::Checked);
                 (*it)->setText(2, ColorMenu::colorNames().value(e.color));
             }
         }
@@ -1089,6 +1089,10 @@ std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vec
                                     "« Afficher tous les éléments de menu » au bas de leur menu."));
     menusNote->setWordWrap(true);
     menusLayout->addWidget(menusNote);
+    auto* colorsNote = new QLabel(QCoreApplication::translate("ShortcutsDialog", "Pour ne plus montrer les couleurs des menus, décochez « Afficher les couleurs des menus » dans Préférences › Interface."));
+    colorsNote->setObjectName(QStringLiteral("menuColorsNote"));
+    colorsNote->setWordWrap(true);
+    menusLayout->addWidget(colorsNote);
     tabs->setCurrentIndex(std::clamp(tab, 0, 1));
 
     auto* root = new QHBoxLayout(&dlg);

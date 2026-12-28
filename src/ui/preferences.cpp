@@ -346,6 +346,7 @@ Preferences Preferences::load()
     p.autoUpdateDocuments = s.value(QStringLiteral("prefs/autoUpdateDocuments"), p.autoUpdateDocuments).toBool();
     p.autoShowHome = s.value(QStringLiteral("prefs/autoShowHome"), p.autoShowHome).toBool();
     p.showHomeRecentFiles = s.value(QStringLiteral("prefs/showHomeRecentFiles"), p.showHomeRecentFiles).toBool();
+    p.showMenuColors = s.value(QStringLiteral("prefs/showMenuColors"), p.showMenuColors).toBool();
     p.simplifiedLayerMenus = s.value(QStringLiteral("prefs/simplifiedLayerMenus"), p.simplifiedLayerMenus).toBool();
     p.autoShowHiddenPanels = s.value(QStringLiteral("prefs/autoShowHiddenPanels"), p.autoShowHiddenPanels).toBool();
     p.autoCollapseIconPanels = s.value(QStringLiteral("prefs/autoCollapseIconPanels"), p.autoCollapseIconPanels).toBool();
@@ -505,6 +506,7 @@ void Preferences::save() const
     s.setValue(QStringLiteral("prefs/autoUpdateDocuments"), autoUpdateDocuments);
     s.setValue(QStringLiteral("prefs/autoShowHome"), autoShowHome);
     s.setValue(QStringLiteral("prefs/showHomeRecentFiles"), showHomeRecentFiles);
+    s.setValue(QStringLiteral("prefs/showMenuColors"), showMenuColors);
     s.setValue(QStringLiteral("prefs/simplifiedLayerMenus"), simplifiedLayerMenus);
     s.setValue(QStringLiteral("prefs/autoShowHiddenPanels"), autoShowHiddenPanels);
     s.setValue(QStringLiteral("prefs/autoCollapseIconPanels"), autoCollapseIconPanels);
@@ -942,6 +944,10 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     simplified->setObjectName(QStringLiteral("prefsSimplifiedLayerMenus"));
     simplified->setToolTip(QCoreApplication::translate("Preferences", "Raccourcit les menus du panneau Calques pour un calque de pixels ; décochée, ils montrent toutes les commandes."));
     look->addRow(simplified);
+    auto* menuColors = check(QCoreApplication::translate("Preferences", "Afficher les couleurs des menus"), prefs.showMenuColors);
+    menuColors->setObjectName(QStringLiteral("prefsShowMenuColors"));
+    menuColors->setToolTip(QCoreApplication::translate("Preferences", "Montre les couleurs données aux commandes par Édition › Menus."));
+    look->addRow(menuColors);
     stack->addWidget(page({group(QCoreApplication::translate("Preferences", "Apparence"), look)}));
 
     // Espace de travail : les options de Photoshop, dans l'ordre de PhotoCraft
@@ -2292,6 +2298,7 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     prefs.autoUpdateDocuments = autoUpdate->isChecked();
     prefs.autoShowHome = autoHome->isChecked();
     prefs.showHomeRecentFiles = homeRecent->isChecked();
+    prefs.showMenuColors = menuColors->isChecked();
     prefs.simplifiedLayerMenus = simplified->isChecked();
     prefs.autoCollapseIconPanels = autoCollapse->isChecked();
     prefs.autoShowHiddenPanels = autoShow->isChecked();

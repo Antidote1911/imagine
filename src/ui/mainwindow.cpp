@@ -286,6 +286,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
     }
 
     prefs_ = Preferences::load();
+    ColorMenu::showColors = prefs_.showMenuColors;
     legacyChannels_ = QSettings().value(QStringLiteral("prefs/useLegacyChannelShortcuts")).toBool();
     legacyUndo_ = QSettings().value(QStringLiteral("prefs/useLegacyUndoShortcuts")).toBool();
     if (keepToolSettings) loadToolSettings(QSettings(), tools_); // réglages des outils du lancement précédent

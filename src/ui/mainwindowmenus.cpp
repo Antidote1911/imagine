@@ -1400,6 +1400,7 @@ void MainWindow::openPreferences(int page)
     }
     prefs_ = p;
     prefs_.save();
+    ColorMenu::showColors = prefs_.showMenuColors;
     applyPreferences();
     if (tools_.textUnits.kind != prefs_.typeUnit || tools_.textUnits.points != Preferences::pointsPerInch()) {
         syncTextOptions();
@@ -1624,7 +1625,7 @@ void MainWindow::applyMenuCustomization()
     const QVariantMap colors = s.value(QStringLiteral("menus/colors")).toMap();
     for (auto it = commands_.constBegin(); it != commands_.constEnd(); ++it) {
         QAction* a = it.value();
-        const bool hide = hidden.contains(it.key());
+        const bool hide = hidden.contains(it.key()) && ColorMenu::hideable(it.key());
         if (a->property(ColorMenu::kHidden).toBool() != hide) {
             a->setProperty(ColorMenu::kHidden, hide);
             a->setVisible(!hide);

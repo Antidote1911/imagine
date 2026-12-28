@@ -27,6 +27,8 @@ public:
     static constexpr const char* kHidden = "imagineHidden";
     static constexpr const char* kColor = "imagineColor";
     static constexpr const char* kDash = "imagineDash"; // case cochée dont Extras cache le contenu
+    static bool hideable(const QString& id); // Fermer, Enregistrer, Quitter… restent toujours dans leur menu
+    static inline bool showColors = true; // Préférences › Interface › Afficher les couleurs des menus
     void revealAll(); // Afficher tous les éléments de menu
     void revealForOpening();
     void prepare(); // masque les commandes qui doivent l'être ; à rappeler si aboutToShow a rempli le menu
