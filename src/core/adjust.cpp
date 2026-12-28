@@ -2490,6 +2490,15 @@ Rect matchColor(Plane& layer, const Rect& docBounds, const LabStats& target, con
             return fromOpponent(to);
         });
     }
+    // La Luminance seule, en RVB 8 bits : le même décalage de l'axe achromatique, sur la couleur du pixel (PhotoCraft #25758)
+    if (!source && target.rgb8 && o.intensity == 100 && !o.neutralize && o.luminance != 100) {
+        const float lift = std::log(std::max(lum, 0.01f));
+        return map([lift](const float c[3]) -> std::array<float, 3> {
+            std::array<float, 3> v = toOpponent(toCones({c[0], c[1], c[2]}));
+            v[0] += lift;
+            return fromOpponent(v);
+        });
+    }
     // Une source uniforme déplace la moyenne sans écraser les écarts de la cible (#25755).
     const auto spread = [](float own, float wanted) {
         constexpr float lowSpread = 1e-4f;

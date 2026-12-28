@@ -13307,6 +13307,18 @@ static void testMatchColorIntensityAndNeutralize()
         for (size_t i = 0; i < strips.size(); ++i) CHECK(near(got[i], intensities[i][k + 1]));
     }
     CHECK(run(strips, false, {}) == strips);
+    // La Luminance seule, relevée elle aussi à 1, 50, 150 et 200 (PhotoCraft #25758)
+    const std::vector<std::array<C, 5>> luminances{
+        {{{255, 0, 0}, {75, 0, 0}, {214, 0, 0}, {255, 0, 0}, {255, 0, 0}}},
+        {{{255, 255, 0}, {75, 75, 0}, {214, 214, 0}, {255, 252, 54}, {255, 253, 76}}},
+        {{{0, 0, 255}, {0, 0, 75}, {0, 0, 214}, {55, 0, 255}, {96, 0, 255}}},
+        {{{200, 50, 50}, {57, 7, 7}, {167, 40, 40}, {222, 57, 57}, {239, 62, 62}}},
+        {{{30, 60, 90}, {3, 10, 20}, {23, 49, 74}, {34, 68, 101}, {38, 73, 109}}},
+        {{{64, 64, 64}, {12, 12, 12}, {52, 52, 52}, {72, 72, 72}, {78, 78, 78}}},
+        {{{128, 128, 128}, {33, 33, 33}, {106, 106, 106}, {143, 143, 143}, {154, 154, 154}}},
+        {{{240, 230, 220}, {70, 67, 63}, {201, 193, 184}, {255, 255, 244}, {255, 255, 255}}}};
+    for (size_t k = 0; k < settings.size(); ++k)
+        for (const auto& row : luminances) CHECK(near(run({row[0]}, false, {.luminance = settings[k]})[0], row[k + 1]));
     // Avec la source : 1 et 50 donnent la même teinte bleue, 200 écarte plus les couleurs que 100
     const auto low = run(strips, true, {.intensity = 1});
     CHECK(low == run(strips, true, {.intensity = 50}) && std::ranges::all_of(low, [](const C& c) { return c[2] > c[0]; }));
@@ -16816,6 +16828,34 @@ static void testFilters()
     dust[(4 * 9 + 4) * 4] = 20 / 255.0f;
     img::median(dust, 9, 9, 1, 30);
     CHECK(dust[(4 * 9 + 4) * 4] > 0);
+    // Antipoussière ne change que les couleurs : l'alpha et les pixels vides restent, et un pixel vide ne vote pas
+    // (relevé par PhotoCraft au rayon 1 et au seuil 0, #29531)
+    for (const bool exact : {false, true})
+        for (const int radius : {1, 3, 9}) {
+            constexpr int W = 100, H = 60;
+            FloatImage own(W * H * 4);
+            const auto put = [&](int x0, int y0, int x1, int y1, std::array<float, 4> v) {
+                for (int y = y0; y < y1; ++y)
+                    for (int x = x0; x < x1; ++x) std::ranges::copy(v, own.begin() + (y * W + x) * 4);
+            };
+            const auto px = [](const FloatImage& m, int x, int y) { return std::array<float, 4>{m[(y * W + x) * 4], m[(y * W + x) * 4 + 1], m[(y * W + x) * 4 + 2], m[(y * W + x) * 4 + 3]}; };
+            put(10, 10, 40, 40, {1, 0, 0, 1});
+            put(60, 10, 61, 11, {0, 1, 0, 1});
+            put(61, 11, 62, 12, {0, 0, 1, 1});
+            put(62, 10, 63, 11, {0, 1, 0, 1});
+            put(90, 5, 91, 6, {exact ? 0.123f : 1, 1, 1, 0.5f});
+            put(50, 20, 65, 35, {0, 0, 1, 0.5f});
+            put(57, 27, 58, 28, {1, 1, 0, 1});
+            const FloatImage was = own;
+            img::median(own, W, H, radius, 0, exact);
+            for (size_t i = 0; i < own.size(); i += 4) {
+                CHECK(own[i + 3] == was[i + 3]);
+                if (was[i + 3] == 0) CHECK(std::equal(&own[i], &own[i] + 4, &was[i]));
+            }
+            CHECK(px(own, 90, 5) == px(was, 90, 5) && px(own, 10, 10) == px(was, 10, 10));
+            CHECK((px(own, 57, 27) == std::array<float, 4>{0, 0, 1, 1}));
+            if (radius == 1) CHECK((px(own, 61, 11) == std::array<float, 4>{0, 1, 0, 1}) && px(own, 60, 10) == px(was, 60, 10));
+        }
     // Antipoussière prend la médiane d'un carré, Médiane celle d'un disque (PhotoCraft #29525)
     {
         constexpr int W = 48, H = 32;
@@ -29770,6 +29810,38 @@ static void testOilPaint()
         const double mean = sum / (160 * 120), deviation = std::sqrt(squares / (160 * 120) - mean * mean), within = 2 + m.deviation * 0.12;
         CHECK(std::abs(mean - m.mean) < within && std::abs(deviation - m.deviation) < within);
     }
+    // L'Échelle grossit le relief à force à peu près égale, et ne change rien sans éclairage (PhotoCraft #31304)
+    const auto scaled = [](float scale, bool lighting) {
+        img::FloatImage px(160 * 120 * 4, 1);
+        for (int y = 0; y < 120; ++y)
+            for (int x = 0; x < 160; ++x) {
+                float* v = &px[static_cast<size_t>(y * 160 + x) * 4];
+                v[0] = lighting ? 0.5f : float((x / 8 + y / 8) % 2) * 0.7f;
+                v[1] = lighting ? 0.5f : std::sin(float(x) * 0.31f + float(y) * 0.17f) * 0.5f + 0.5f;
+                v[2] = lighting ? 0.5f : float(y) / 120;
+            }
+        img::OilSpec s;
+        s.stylization = 4, s.cleanliness = 2.3f, s.scale = scale, s.bristleDetail = 10, s.shine = 1.3f, s.lighting = lighting;
+        img::oilPaint(px, 160, 120, 0, 0, s);
+        return px;
+    };
+    CHECK(scaled(0.1f, false) == scaled(0.8f, false) && scaled(0.8f, false) == scaled(10, false));
+    std::vector<std::pair<double, double>> reliefs; // écart entre voisins sur l'étendue, et l'étendue
+    for (const float scale : {0.8f, 0.1f, 3.f, 10.f}) {
+        const img::FloatImage px = scaled(scale, true);
+        const auto at = [&](int x, int y) { return double(px[static_cast<size_t>(y * 160 + x) * 4]); };
+        double mean = 0, spread = 0, steps = 0;
+        for (int y = 30; y < 90; ++y)
+            for (int x = 30; x < 130; ++x) mean += at(x, y) / 6000;
+        for (int y = 30; y < 90; ++y)
+            for (int x = 30; x < 130; ++x) {
+                spread += (at(x, y) - mean) * (at(x, y) - mean) / 6000;
+                steps += (std::pow(at(x + 1, y) - at(x, y), 2) + std::pow(at(x, y + 1) - at(x, y), 2)) / 12000;
+            }
+        reliefs.emplace_back(std::sqrt(steps / spread), std::sqrt(spread));
+        CHECK(std::abs(reliefs.back().second / reliefs[0].second - 1) < 0.3);
+    }
+    CHECK(reliefs[0].first < reliefs[1].first * 0.97 && reliefs[2].first < reliefs[0].first * 0.97 && reliefs[3].first < reliefs[2].first * 0.97);
     const img::FloatImage red = relief({200, 50, 50}, 4, 10);
     int lit = 0;
     for (size_t i = 0; i < red.size(); i += 4) {
@@ -34256,7 +34328,7 @@ static void testMeasuredFilters()
             CHECK(level(px, 3, 3, 0) == want);
         }
     }
-    // Antipoussière : l'écart exactement au seuil est gardé, au-delà toutes les couches changent ; l'alpha décide pour lui seul
+    // Antipoussière : l'écart exactement au seuil est gardé, au-delà toutes les couches changent ; l'alpha reste (PhotoCraft #29531)
     {
         const auto speck = [&](std::array<float, 4> ground, std::array<float, 4> v, float threshold, bool separate = false) {
             FloatImage px = flat(7, 7, ground);
@@ -34274,7 +34346,7 @@ static void testMeasuredFilters()
         CHECK(kept && taken);
         const std::array<float, 4> ground{.5f, .5f, .5f, 1};
         CHECK((speck(ground, {.9f, .52f, .52f, .98f}, 25) == std::array<float, 4>{.5f, .5f, .5f, .98f}));
-        CHECK((speck(ground, {.52f, .52f, .52f, .2f}, 25) == std::array<float, 4>{.52f, .52f, .52f, 1}));
+        CHECK((speck(ground, {.52f, .52f, .52f, .2f}, 25) == std::array<float, 4>{.52f, .52f, .52f, .2f}));
         CHECK((speck(ground, {.9f, .52f, .52f, 1}, 25, true) == std::array<float, 4>{.5f, .52f, .52f, 1}));
         // À travers une sélection douce, un pixel à peine sélectionné est nettoyé en entier
         Document d(24, 11);

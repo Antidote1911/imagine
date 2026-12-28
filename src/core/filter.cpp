@@ -424,8 +424,9 @@ void addNoise(FloatImage& px, int w, int h, int x0, int y0, float amount, bool g
 namespace {
 // Médiane à toute profondeur (PhotoCraft, median_ranked) : chaque valeur devient son rang parmi celles de sa couche, et un
 // histogramme des rangs, compté aussi par blocs, glisse d'un pixel à l'autre. half : demi-largeur de la fenêtre par ligne
-// seen : l'alpha des pixels qui comptent, les autres restent et ne votent pas ; count : les pixels de la fenêtre
-void medianRanked(FloatImage& px, int w, int h, const std::vector<int>& half, int radius, int count, const std::vector<float>& seen)
+// seen : l'alpha des pixels qui comptent, les autres restent et ne votent pas ; count : les pixels de la fenêtre ;
+// nearer : d'un nombre pair de pixels, des deux du milieu, celui du côté du pixel
+void medianRanked(FloatImage& px, int w, int h, const std::vector<int>& half, int radius, int count, const std::vector<float>& seen, bool nearer)
 {
     const size_t n = static_cast<size_t>(w) * static_cast<size_t>(h);
     parallelFor(seen.empty() ? 4 : 3, [&](size_t c) {
@@ -474,7 +475,9 @@ void medianRanked(FloatImage& px, int w, int h, const std::vector<int>& half, in
                     }
                     const size_t here = static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x);
                     if (rank[here] == empty) continue;
-                    const int mid = (count - hist[empty]) / 2;
+                    const int voters = count - hist[empty];
+                    const bool pair = nearer && voters % 2 == 0;
+                    const int mid = pair ? voters / 2 - 1 : voters / 2;
                     while (below > mid) {
                         if ((m & (size - 1)) == 0 && below - blocks[(m >> shift) - 1] > mid) below -= blocks[(m >> shift) - 1], m -= size;
                         else below -= hist[--m];
@@ -484,14 +487,17 @@ void medianRanked(FloatImage& px, int w, int h, const std::vector<int>& half, in
                         else if (below + hist[m] <= mid) below += hist[m++];
                         else break;
                     }
-                    px[here * 4 + c] = levels[m];
+                    size_t value = m;
+                    if (pair && below + hist[m] == mid + 1 && rank[here] > m)
+                        for (++value; hist[value] == 0;) value += (value & (size - 1)) == 0 && blocks[value >> shift] == 0 ? size : 1;
+                    px[here * 4 + c] = levels[value];
                 }
             }
         });
     });
 }
-// La médiane d'un carré de 2 r + 1 pixels de côté, ou d'un disque ; seen comme medianRanked
-void medianOf(FloatImage& px, int w, int h, int radius, bool square, bool exact, const std::vector<float>& seen = {})
+// La médiane d'un carré de 2 r + 1 pixels de côté, ou d'un disque ; seen et nearer comme medianRanked
+void medianOf(FloatImage& px, int w, int h, int radius, bool square, bool exact, const std::vector<float>& seen = {}, bool nearer = false)
 {
     // Demi-largeur de la fenêtre sur chaque ligne ; pour un disque, le plus grand dx avec dx² + dy² <= r² + r
     std::vector<int> half;
@@ -509,7 +515,7 @@ void medianOf(FloatImage& px, int w, int h, int radius, bool square, bool exact,
     int count = 0;
     for (int hw : half) count += 2 * hw + 1;
     if (exact && std::any_of(px.begin(), px.end(), [](float v) { return v != toByte(v) / 255.0f; })) {
-        medianRanked(px, w, h, half, radius, count, seen);
+        medianRanked(px, w, h, half, radius, count, seen, nearer);
         return;
     }
     // Niveaux 8 bits de chaque couche, puis histogramme glissant le long de chaque ligne (Huang)
@@ -528,8 +534,12 @@ void medianOf(FloatImage& px, int w, int h, int radius, bool square, bool exact,
             for (int x = 0; x < w; ++x) {
                 if (at(x, y, c) != empty) {
                     int acc = 0, v = 0;
-                    const int mid = (count - hist[empty]) / 2;
+                    const int voters = count - hist[empty];
+                    const bool pair = nearer && voters % 2 == 0;
+                    const int mid = pair ? voters / 2 - 1 : voters / 2;
                     while (v < 255 && acc + hist[static_cast<size_t>(v)] <= mid) acc += hist[static_cast<size_t>(v++)];
+                    if (pair && acc + hist[static_cast<size_t>(v)] == mid + 1 && at(x, y, c) > v)
+                        for (++v; v < 255 && hist[static_cast<size_t>(v)] == 0;) ++v;
                     px[(static_cast<size_t>(y) * w + x) * 4 + c] = v / 255.0f;
                 }
                 if (x + 1 == w) break;
@@ -555,10 +565,13 @@ void median(FloatImage& px, int w, int h, int radius, float threshold, bool exac
         return;
     }
     // Antipoussière (PhotoCraft #29525, #29530) : dès qu'une couche de couleur s'écarte assez de sa médiane, le pixel les
-    // prend toutes, sinon il les garde toutes ; l'alpha, et chaque couche en Multicouche, décide seul
+    // prend toutes, sinon il les garde toutes ; en Multicouche, chaque couche décide seule. L'alpha reste, et un pixel
+    // transparent ne vote pas : sa couleur cachée ne salit pas le bord (PhotoCraft #29531)
     const FloatImage old = px, oldBlack = black ? *black : FloatImage();
-    medianOf(px, w, h, radius, true, exact);
-    if (black) medianOf(*black, w, h, radius, true, exact);
+    std::vector<float> seen(px.size() / 4);
+    for (size_t i = 0; i < seen.size(); ++i) seen[i] = px[i * 4 + 3];
+    medianOf(px, w, h, radius, true, exact, seen, true);
+    if (black) medianOf(*black, w, h, radius, true, exact, seen, true);
     // Une petite marge sur les fractions arrondies ; au seuil 0, la moindre différence compte
     const float t = threshold > 0 ? threshold / 255 + 1e-6f : 0;
     const auto far = [&](float o, float m) { return std::abs((exact ? o : toByte(o) / 255.0f) - m) > t; };
@@ -569,7 +582,6 @@ void median(FloatImage& px, int w, int h, int radius, float threshold, bool exac
         for (size_t c = 0; c < 3 && !separate; ++c) any = any || far(o[c], m[c]);
         for (size_t c = 0; c < 3; ++c)
             if (!(separate ? far(o[c], m[c]) : any)) m[c] = o[c];
-        if (!far(o[3], m[3])) m[3] = o[3];
         if (black && !(separate ? far(oldBlack[i * 4], (*black)[i * 4]) : any)) std::copy_n(&oldBlack[i * 4], 4, &(*black)[i * 4]);
     });
 }
@@ -2929,6 +2941,28 @@ namespace {
 
 // ink : l'encre noire d'un document CMJN, dont les quatre couches font ensemble l'intensité et le relief ; lab : seule la
 // clarté est éclairée
+// Les poils avant l'étalement : un bruit lisse autour de 0, plus gros avec l'Échelle, qui ne règle rien d'autre dans le filtre
+// (PhotoCraft #31304). Un gros bruit résiste mieux à la moyenne le long de la touche : le facteur garde un relief à peu près égal
+std::vector<float> bristleNoise(int w, int h, int x0, int y0, float scale)
+{
+    const float cell = 1 + std::clamp(scale, 0.1f, 10.0f) * 0.4f, strength = 2.3f * std::pow(cell, -0.2f);
+    const auto split = [cell](int at) {
+        const double v = at / static_cast<double>(cell), whole = std::floor(v);
+        const float t = static_cast<float>(v - whole);
+        return std::pair{static_cast<int>(whole), t * t * (3 - 2 * t)};
+    };
+    std::vector<float> noise(static_cast<size_t>(w) * static_cast<size_t>(h));
+    parallelFor(static_cast<size_t>(h), [&](size_t y) {
+        const auto [j, t] = split(y0 + static_cast<int>(y));
+        for (int x = 0; x < w; ++x) {
+            const auto [i, s] = split(x0 + x);
+            const auto row = [&, i = i, s = s](int k) { return hash01(i, k, 71, 0) * (1 - s) + hash01(i + 1, k, 71, 0) * s; };
+            noise[y * static_cast<size_t>(w) + static_cast<size_t>(x)] = (row(j) * (1 - t) + row(j + 1) * t - 0.5f) * strength;
+        }
+    });
+    return noise;
+}
+
 void oilPaintOn(FloatImage& src, FloatImage* ink, ColorMode mode, int w, int h, int x0, int y0, const OilSpec& spec)
 {
     if (w <= 0 || h <= 0) return;
@@ -2957,7 +2991,7 @@ void oilPaintOn(FloatImage& src, FloatImage* ink, ColorMode mode, int w, int h, 
             efg[o + 1] = gx * gy;
             efg[o + 2] = gy * gy;
         }
-    blurRaw(efg, w, h, 0.8f + std::clamp(spec.scale, 0.1f, 10.0f) * 0.6f + cleanliness * 0.25f);
+    blurRaw(efg, w, h, 1.4f + cleanliness * 0.25f);
     const auto larger = [](float e, float f, float g) { return 0.5f * (e + g + std::sqrt((e - g) * (e - g) + 4 * f * f)); }; // la plus grande valeur propre
     // La Propreté ne lisse la couleur que là où des bords de directions différentes se rencontrent, dans une texture ou à un
     // coin : un bord droit et un trait fin restent nets (PhotoCraft #31303). Une place sans bord compte aussi, ce peut être une
@@ -2992,6 +3026,7 @@ void oilPaintOn(FloatImage& src, FloatImage* ink, ColorMode mode, int w, int h, 
     const int steps = static_cast<int>(std::ceil(len / step));
     FloatImage col(n * 4);
     std::vector<float> bristle(n), colInk(ink ? n : 0);
+    const std::vector<float> noise = spec.lighting ? bristleNoise(w, h, x0, y0, spec.scale) : std::vector<float>();
     // La touche se compte depuis son pixel : les mêmes arrondis où que commence la zone lue, donc sans couture entre les
     // tuiles d'un calque de filtre
     const auto nearest = [](float v) { return static_cast<int>(std::floor(v + 0.5f)); };
@@ -3000,7 +3035,7 @@ void oilPaintOn(FloatImage& src, FloatImage* ink, ColorMode mode, int w, int h, 
         const int i = at + static_cast<int>(whole);
         return i < 0 ? std::pair{0, 0.0f} : i >= count - 1 ? std::pair{count - 1, 0.0f} : std::pair{i, d - whole};
     };
-    const auto sample = [&](int x, int y, float dx, float dy, float* acc, float& accInk, float k) {
+    const auto sample = [&](int x, int y, float dx, float dy, float* acc, float& accInk, float k) { // rend les poils
         const auto [xa, ax] = split(x, dx, w);
         const auto [ya, ay] = split(y, dy, h);
         const int xb = std::min(xa + 1, w - 1), yb = std::min(ya + 1, h - 1);
@@ -3009,13 +3044,13 @@ void oilPaintOn(FloatImage& src, FloatImage* ink, ColorMode mode, int w, int h, 
         const size_t i00 = at(xa, ya), i10 = at(xb, ya), i01 = at(xa, yb), i11 = at(xb, yb);
         for (size_t c = 0; c < 4; ++c) acc[c] += p[i00 + c] * w00 + p[i10 + c] * w10 + p[i01 + c] * w01 + p[i11 + c] * w11;
         if (ink) accInk += pk[i00] * w00 + pk[i10] * w10 + pk[i01] * w01 + pk[i11] * w11;
+        return noise.empty() ? 0.0f : noise[i00 / 4] * w00 + noise[i10 / 4] * w10 + noise[i01 / 4] * w01 + noise[i11 / 4] * w11;
     };
     parallelFor(static_cast<size_t>(h), [&](size_t yy) {
         const int y = static_cast<int>(yy);
         for (int x = 0; x < w; ++x) {
             float acc[4] = {}, accInk = 0;
-            float wsum = 1, nsum = hash01(x0 + x, y0 + y, 71, 0);
-            sample(x, y, 0, 0, acc, accInk, 1);
+            float wsum = 1, nsum = sample(x, y, 0, 0, acc, accInk, 1);
             for (const float dir : {1.0f, -1.0f}) {
                 float qx = 0, qy = 0, px = 0, py = 0;
                 for (int k = 1; k <= steps; ++k) {
@@ -3032,15 +3067,14 @@ void oilPaintOn(FloatImage& src, FloatImage* ink, ColorMode mode, int w, int h, 
                     qx += tx * step;
                     qy += ty * step;
                     const float wk = 1 - static_cast<float>(k) / static_cast<float>(steps + 1);
-                    sample(x, y, qx, qy, acc, accInk, wk);
+                    nsum += sample(x, y, qx, qy, acc, accInk, wk);
                     wsum += wk;
-                    nsum += wk * hash01(x0 + x + nearest(qx), y0 + y + nearest(qy), 71, 0);
                 }
             }
             const size_t i = static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x);
             for (size_t c = 0; c < 4; ++c) col[i * 4 + c] = acc[c] / wsum;
             if (ink) colInk[i] = accInk / wsum;
-            bristle[i] = nsum / wsum - 0.5f;
+            bristle[i] = nsum / wsum;
         }
     });
     // 6. Relief éclairé
