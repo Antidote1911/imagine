@@ -28,6 +28,7 @@ public:
     static constexpr const char* kColor = "imagineColor";
     static constexpr const char* kDash = "imagineDash"; // case cochée dont Extras cache le contenu
     static bool hideable(const QString& id); // Fermer, Enregistrer, Quitter… restent toujours dans leur menu
+    static bool isSubmenu(const QString& id) { return id.contains(QLatin1String(" > ")); } // « Edit > Paste Special » (PhotoCraft #14338)
     static inline bool showColors = true; // Préférences › Interface › Afficher les couleurs des menus
     void revealAll(); // Afficher tous les éléments de menu
     void revealForOpening();
@@ -42,4 +43,6 @@ private:
     QPointer<QAction> showAll_; // un menu rempli à chaque ouverture les perd
     QPointer<QAction> showAllSeparator_;
     bool revealed_ = false;
+    // Une ligne masquée ne l'est que le temps de l'ouverture : invisible, l'action perdrait son raccourci
+    static void putAway(QAction* action, bool away);
 };

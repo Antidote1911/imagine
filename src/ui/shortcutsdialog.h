@@ -53,6 +53,7 @@ QString shortcutsSummary(const std::vector<ShortcutEntry>& entries);
 struct PanelMenuRows {
     std::vector<ShortcutEntry> rows;
     int shown = 0;
+    std::vector<ShortcutEntry> submenus{}; // sous-menus de l'application (PhotoCraft #14338) : id « Edit > Paste Special », path du menu affiché
 };
 
 // Renvoie les entrées avec leurs nouveaux raccourcis, ou rien si l'utilisateur annule.

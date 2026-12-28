@@ -21,12 +21,17 @@ ColorMenu::ColorMenu(const QString& title, QWidget* parent) : QMenu(title, paren
 {
     connect(this, &QMenu::aboutToShow, this, &ColorMenu::prepare);
     connect(this, &QMenu::aboutToHide, this, [this] {
-        if (!revealed_) return;
-        // Refermé : les commandes masquées le redeviennent
         revealed_ = false;
-        for (QAction* a : actions())
-            if (a->property(kHidden).toBool()) a->setVisible(false);
+        for (QAction* a : actions()) putAway(a, false);
     });
+}
+
+void ColorMenu::putAway(QAction* action, bool away)
+{
+    static constexpr const char* kAway = "imagineAway";
+    if (away == action->property(kAway).toBool() || (away && !action->isVisible())) return;
+    action->setProperty(kAway, away);
+    action->setVisible(!away);
 }
 
 QStringList ColorMenu::colorNames()
@@ -54,7 +59,8 @@ QColor ColorMenu::swatch(int index)
 bool ColorMenu::hideable(const QString& id)
 {
     static const QSet<QString> kept{QStringLiteral("file.close"), QStringLiteral("file.save"), QStringLiteral("file.saveAs"), QStringLiteral("file.saveACopy"),
-                                    QStringLiteral("file.exit"), QStringLiteral("file.openRecent.clear"), QStringLiteral("edit.menus")};
+                                    QStringLiteral("file.exit"), QStringLiteral("file.openRecent.clear"), QStringLiteral("edit.menus"),
+                                    QStringLiteral("File > Open Recent")}; // Effacer la liste partirait avec lui (#14338)
     return !kept.contains(id);
 }
 
@@ -73,7 +79,7 @@ void ColorMenu::prepare()
         if (a == showAll_ || a == showAllSeparator_) continue;
         // Les actions masquées par le document ou par un préréglage supprimé gardent leur visibilité.
         if (a->property(kHidden).toBool()) {
-            a->setVisible(revealed_);
+            putAway(a, !revealed_);
             hidden = true;
         }
     }
@@ -92,7 +98,7 @@ void ColorMenu::revealForOpening()
 {
     revealed_ = true;
     for (QAction* a : actions())
-        if (a->property(kHidden).toBool()) a->setVisible(true);
+        putAway(a, false);
     if (showAll_) {
         showAll_->setVisible(false);
         showAllSeparator_->setVisible(false);

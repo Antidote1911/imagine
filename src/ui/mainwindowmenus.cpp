@@ -537,16 +537,19 @@ void MainWindow::createMenus()
                          settings.value(QStringLiteral("alternateShortcuts/") + kPreviewMode).toStringList());
 
     QHash<QString, QMenu*> menus;
-    const auto menuFor = [&](const QString& path) {
+    const auto menuFor = [&](const QString& path, const char* pathEn) {
+        const QStringList english = QString::fromUtf8(pathEn).split(QLatin1Char('/'));
+        QStringList id; // du sous-menu, la même dans toutes les langues : « Edit > Paste Special » (PhotoCraft #14338)
         QMenu* menu = nullptr;
         QString sofar;
         for (const QString& part : path.split(QLatin1Char('/'))) {
             sofar += QLatin1Char('/') + part;
             QMenu*& slot = menus[sofar];
+            id << english.value(id.size());
             if (!slot) {
                 // Menus qui suivent l'onglet Menus (commandes masquées, colorées)
                 slot = new ColorMenu(part, menu ? static_cast<QWidget*>(menu) : static_cast<QWidget*>(menuBar_));
-                if (menu) menu->addMenu(slot);
+                if (menu) submenus_.push_back({id.join(QLatin1String(" > ")), sofar.mid(1), menu->addMenu(slot)});
                 else menuBar_->addMenu(slot);
             }
             menu = slot;
@@ -555,7 +558,7 @@ void MainWindow::createMenus()
     };
 
     for (const MenuEntry& e : menusForRun(legacyUndo_)) {
-        QMenu* menu = e.hidden() ? nullptr : menuFor(e.path());
+        QMenu* menu = e.hidden() ? nullptr : menuFor(e.path(), e.pathEn);
         if (qstrcmp(e.label(), "---") == 0) {
             menu->addSeparator();
             continue;
@@ -1629,12 +1632,12 @@ void MainWindow::applyMenuCustomization()
     const QVariantMap colors = s.value(QStringLiteral("menus/colors")).toMap();
     for (auto it = commands_.constBegin(); it != commands_.constEnd(); ++it) {
         QAction* a = it.value();
-        const bool hide = hidden.contains(it.key()) && ColorMenu::hideable(it.key());
-        if (a->property(ColorMenu::kHidden).toBool() != hide) {
-            a->setProperty(ColorMenu::kHidden, hide);
-            a->setVisible(!hide);
-        }
+        a->setProperty(ColorMenu::kHidden, hidden.contains(it.key()) && ColorMenu::hideable(it.key()));
         a->setProperty(ColorMenu::kColor, colors.value(it.key(), 0).toInt());
+    }
+    for (const Submenu& m : submenus_) {
+        m.action->setProperty(ColorMenu::kHidden, hidden.contains(m.id) && ColorMenu::hideable(m.id));
+        m.action->setProperty(ColorMenu::kColor, colors.value(m.id, 0).toInt());
     }
 }
 
@@ -1789,13 +1792,15 @@ void MainWindow::editShortcuts(int tab, const kys::Set* incoming)
         // Les panneaux dans l'ordre alphabétique (PhotoCraft)
         std::ranges::stable_sort(panelMenus.rows, [](const ShortcutEntry& a, const ShortcutEntry& b) { return QString::localeAwareCompare(a.path.section(u'/', 0, 0), b.path.section(u'/', 0, 0)) < 0; });
     }
+    for (const Submenu& m : submenus_)
+        panelMenus.submenus.push_back({m.id, m.path, m.path.section(u'/', -1), {}, {}, m.action->property(ColorMenu::kHidden).toBool(), m.action->property(ColorMenu::kColor).toInt()});
     const auto result = askShortcuts(this, shortcutEntries(), tab, shortcutCategory_, incoming, legacyUndo_, &panelMenus);
     menusKind_ = panelMenus.shown;
     if (!result) return;
     // Onglet Menus : seules les commandes masquées et colorées sont enregistrées
     QStringList hidden;
     QVariantMap colors;
-    for (const auto* list : {&*result, &std::as_const(panelMenus.rows)})
+    for (const auto* list : {&*result, &std::as_const(panelMenus.rows), &std::as_const(panelMenus.submenus)})
         for (const ShortcutEntry& e : *list) {
             if (e.hidden && !hidden.contains(e.id)) hidden << e.id;
             if (e.color > 0) colors.insert(e.id, e.color);

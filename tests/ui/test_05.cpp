@@ -184,30 +184,30 @@ private slots:
         QCOMPARE(w.workspace(), custom);
         w.selectWorkspace(base);
         QCOMPARE(w.command(rulers)->shortcuts(), QList<QKeySequence>{QKeySequence(QStringLiteral("Ctrl+R"))});
-        QVERIFY(!w.command(open)->shortcuts().isEmpty() && w.command(duplicate)->isVisible());
+        QVERIFY(!w.command(open)->shortcuts().isEmpty() && !w.command(duplicate)->property(ColorMenu::kHidden).toBool());
         QCOMPARE(toolBindings(Tool::Move), move);
         QCOMPARE(w.toolBox()->toolbarLayout(), ToolbarLayout::defaults());
         w.selectWorkspace(QStringLiteral("custom:Menus"));
-        QVERIFY(!w.command(duplicate)->isVisible());
+        QVERIFY(w.command(duplicate)->property(ColorMenu::kHidden).toBool());
         QCOMPARE(w.command(open)->property(ColorMenu::kColor).toInt(), 2);
         QCOMPARE(w.command(rulers)->shortcuts().size(), 1);
         QCOMPARE(w.toolBox()->toolbarLayout(), ToolbarLayout::defaults());
         w.selectWorkspace(base);
         w.selectWorkspace(QStringLiteral("custom:Touches"));
         QCOMPARE(w.command(rulers)->shortcuts(), keys);
-        QVERIFY(w.command(open)->shortcuts().isEmpty() && w.command(duplicate)->isVisible());
+        QVERIFY(w.command(open)->shortcuts().isEmpty() && !w.command(duplicate)->property(ColorMenu::kHidden).toBool());
         QVERIFY(toolBindings(Tool::Move).isEmpty());
         QCOMPARE(w.toolBox()->toolbarLayout(), ToolbarLayout::defaults());
         w.selectWorkspace(base);
         w.selectWorkspace(QStringLiteral("custom:Barre"));
         QCOMPARE(w.toolBox()->toolbarLayout(), bar);
         QCOMPARE(w.command(rulers)->shortcuts().size(), 1);
-        QVERIFY(w.command(duplicate)->isVisible());
+        QVERIFY(!w.command(duplicate)->property(ColorMenu::kHidden).toBool());
         w.selectWorkspace(custom);
         QCOMPARE(w.command(rulers)->shortcuts(), keys);
         QCOMPARE(settings.value(QStringLiteral("keyboard/set")).toString(), QStringLiteral("Touches photo"));
         QCOMPARE(settings.value(QStringLiteral("menus/set")).toString(), QStringLiteral("Photo"));
-        QVERIFY(!w.command(duplicate)->isVisible());
+        QVERIFY(w.command(duplicate)->property(ColorMenu::kHidden).toBool());
         QCOMPARE(w.toolBox()->toolbarLayout(), bar);
         w.setToolbarLayout(ToolbarLayout::defaults());
         w.selectWorkspace(base);
@@ -221,7 +221,7 @@ private slots:
         w.selectWorkspace(custom);
         QCOMPARE(w.toolBox()->toolbarLayout(), ToolbarLayout::defaults());
         QCOMPARE(w.command(rulers)->shortcuts().size(), 1);
-        QVERIFY(w.command(duplicate)->isVisible());
+        QVERIFY(!w.command(duplicate)->property(ColorMenu::kHidden).toBool());
     }
 
     // Chaque espace garde sa barre d'options, montrée ou masquée (PhotoCraft #31226) ; Échap après un clic dans le panneau

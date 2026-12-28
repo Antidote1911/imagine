@@ -1114,6 +1114,11 @@ private:
     bool legacyChannels_ = false;
     QHash<QString, QString> defaultKeys_; // raccourcis de Photoshop, par commande
     QHash<QString, QString> labels_;      // libellé de chaque commande
+    struct Submenu {
+        QString id, path; // « Edit > Paste Special », et le chemin affiché
+        QAction* action;
+    };
+    std::vector<Submenu> submenus_; // que l'onglet Menus peut masquer et colorer (PhotoCraft #14338)
     QSet<QString> done_;                  // commandes faites (les autres sont grisées)
     QMenu* recentMenu_ = nullptr;
     QMenu* layerMenu_ = nullptr; // Calque : ses sous-menus se grisent pendant la saisie d'un texte

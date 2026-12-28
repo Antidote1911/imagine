@@ -5247,18 +5247,23 @@ private slots:
         auto* file = owner(fileNew);
         QVERIFY(edit && transform && file);
         const auto title = bar->actionGeometry(edit->menuAction()).center();
-        QVERIFY(!fade->isVisible() && !skew->isVisible() && !fileNew->isVisible());
+        QVERIFY(fade->property(ColorMenu::kHidden).toBool() && skew->property(ColorMenu::kHidden).toBool() && fileNew->property(ColorMenu::kHidden).toBool());
+        QVERIFY(fileNew->isEnabled()); // une commande masquée garde son raccourci
         QTest::mouseClick(bar, Qt::LeftButton, Qt::ControlModifier, title);
         QTRY_VERIFY(edit->isVisible());
         QVERIFY(fade->isVisible());
+        emit file->aboutToShow();
         QVERIFY(!fileNew->isVisible());
+        emit file->aboutToHide();
         QVERIFY(!edit->showAllAction() || !edit->showAllAction()->isVisible());
         emit transform->aboutToShow();
         QVERIFY(skew->isVisible());
         emit transform->aboutToHide();
         QTest::keyClick(edit, Qt::Key_Escape);
         QTRY_VERIFY(!edit->isVisible());
-        QVERIFY(!fade->isVisible() && !skew->isVisible());
+        emit transform->aboutToShow();
+        QVERIFY(!skew->isVisible());
+        emit transform->aboutToHide();
         QTest::mouseClick(bar, Qt::LeftButton, {}, title);
         QTRY_VERIFY(edit->isVisible());
         QVERIFY(!fade->isVisible());
@@ -5275,7 +5280,9 @@ private slots:
         QTRY_VERIFY(edit->isVisible() && fade->isVisible());
         QVERIFY(!edit->showAllAction()->isVisible());
         edit->close();
+        emit edit->aboutToShow();
         QVERIFY(!fade->isVisible());
+        emit edit->aboutToHide();
         QCOMPARE(QSettings().value(key).toStringList(), hidden);
     }
 
@@ -6515,7 +6522,7 @@ private slots:
         });
         w.command(QStringLiteral("edit.menus"))->trigger();
         QAction* duplicate = w.command(QStringLiteral("image.duplicate"));
-        QVERIFY(!duplicate->isVisible());
+        QVERIFY(duplicate->property(ColorMenu::kHidden).toBool());
         QCOMPARE(w.command(QStringLiteral("file.open"))->property(ColorMenu::kColor).toInt(), 1);
         // « Afficher tous les éléments de menu » au bas du menu Image, qui fait revenir la commande
         ColorMenu* image = nullptr;
@@ -6527,7 +6534,9 @@ private slots:
         image->revealAll();
         QVERIFY(duplicate->isVisible());
         emit image->aboutToHide();
+        emit image->aboutToShow();
         QVERIFY(!duplicate->isVisible());
+        emit image->aboutToHide();
         if (const QString out = qEnvironmentVariable("IMAGINE_CAPTURES"); !out.isEmpty()) {
             QMenu* file = nullptr;
             for (QObject* o : w.command(QStringLiteral("file.open"))->associatedObjects())
@@ -6544,12 +6553,12 @@ private slots:
         // Enregistré : une nouvelle fenêtre le reprend
         {
             MainWindow other;
-            QVERIFY(!other.command(QStringLiteral("image.duplicate"))->isVisible());
+            QVERIFY(other.command(QStringLiteral("image.duplicate"))->property(ColorMenu::kHidden).toBool());
             QCOMPARE(other.command(QStringLiteral("file.open"))->property(ColorMenu::kColor).toInt(), 1);
         }
         QSettings().remove(QStringLiteral("menus"));
         w.applyMenuCustomization();
-        QVERIFY(duplicate->isVisible());
+        QVERIFY(!duplicate->property(ColorMenu::kHidden).toBool());
 
         // Ensembles de menus (PhotoCraft #14450) : Nouveau enregistre les menus sous un nom (fichier .mnu à l'OK)
         QDir(menuSetsFolder()).removeRecursively();
@@ -6586,7 +6595,7 @@ private slots:
         QCOMPARE(QSettings().value(QStringLiteral("menus/set")).toString(), QStringLiteral("Masqué"));
         const auto rows = readSetFile(QDir(menuSetsFolder()).filePath(QStringLiteral("Masqué.mnu")), QStringLiteral("imagine-menu-settings"));
         QVERIFY(rows && rows->size() == 1 && rows->at(QStringLiteral("image.duplicate")).at(QStringLiteral("visible")) == QStringLiteral("false"));
-        QVERIFY(!duplicate->isVisible());
+        QVERIFY(duplicate->property(ColorMenu::kHidden).toBool());
         // Passer à l'ensemble par défaut avec des changements : la question ; Non perd les changements
         dialog([&](QDialog*, QTreeWidget* tree, QComboBox* set) {
             QCOMPARE(set->currentText(), QStringLiteral("Masqué"));
@@ -6601,7 +6610,7 @@ private slots:
             QCOMPARE(set->currentIndex(), 0);
             QCOMPARE(itemOf(tree, QStringLiteral("Dupliquer…"))->checkState(1), Qt::Checked);
         });
-        QVERIFY(duplicate->isVisible());
+        QVERIFY(!duplicate->property(ColorMenu::kHidden).toBool());
         QVERIFY(!QSettings().contains(QStringLiteral("menus/set")));
         // Reprendre l'ensemble (sans changement : sans question), puis le supprimer : il part à l'OK
         dialog([&](QDialog* dlg, QTreeWidget* tree, QComboBox* set) {
