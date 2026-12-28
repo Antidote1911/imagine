@@ -491,7 +491,7 @@ void compositeOver(Plane& dest, const Plane& source)
     }
 }
 
-void rotateDocument(Document& doc, double degrees, Resample method)
+void rotateDocument(Document& doc, double degrees, Resample method, bool flush)
 {
     doc.color.indices.reset(); // Couleurs indexées : les pixels changent de place
     const double r = degrees * 3.14159265358979323846 / 180, cs = std::cos(r), sn = std::sin(r);
@@ -499,6 +499,10 @@ void rotateDocument(Document& doc, double degrees, Resample method)
     // Rotation autour du centre du document (y vers le bas : angle positif = sens horaire)
     Affine m{cs, sn, -sn, cs, 0, 0};
     m = Affine::translation(cx, cy) * m * Affine::translation(-cx, -cy);
+    if (flush) {
+        const double w = doc.width() * std::abs(cs) + doc.height() * std::abs(sn), h = doc.width() * std::abs(sn) + doc.height() * std::abs(cs);
+        m = Affine::translation(w / 2 - cx, h / 2 - cy) * m;
+    }
     const Rect b = mappedBounds(doc.bounds(), m); // aux angles droits, la marge d'arrondi de mappedBounds garde la taille exacte
     m = Affine::translation(-b.x, -b.y) * m;
     std::vector<Layer> layers = doc.layers();

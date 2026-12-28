@@ -11211,6 +11211,103 @@ private slots:
         QCOMPARE(label(), QStringLiteral("Modifier le dégradé prédéfini"));
         s->setUnsaved(false);
     }
+
+    // Série 389 : des fichiers copiés dans le gestionnaire de fichiers se collent (#21741, #25471) ; Styles de caractères et Styles
+    // de paragraphes partagent un groupe d'onglets (#27594)
+    void pasteCopiedFilesAndStyleTabs()
+    {
+        QTemporaryDir dir;
+        QImage picture(30, 20, QImage::Format_RGB32);
+        picture.fill(QColor(0, 0, 255));
+        const QString png = dir.filePath(QStringLiteral("bleu.png")), text = dir.filePath(QStringLiteral("note.zzz")), broken = dir.filePath(QStringLiteral("faux.png"));
+        QVERIFY(picture.save(png));
+        for (const QString& path : {text, broken}) {
+            QFile f(path);
+            QVERIFY(f.open(QIODevice::WriteOnly) && f.write("rien") == 4);
+        }
+        QVERIFY(QDir(dir.path()).mkdir(QStringLiteral("dossier.png")));
+        const auto clip = [](const QStringList& files) {
+            auto* data = new QMimeData;
+            QList<QUrl> urls;
+            for (const QString& f : files) urls << QUrl::fromLocalFile(f);
+            data->setUrls(urls);
+            QApplication::clipboard()->setMimeData(data);
+        };
+        const auto clean = qScopeGuard([] { QApplication::clipboard()->clear(); });
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* c = w.newDocument(200, 100, true);
+        Session* s = c->session();
+        QAction* paste = w.command(QStringLiteral("edit.paste"));
+        clip({text});
+        QTRY_VERIFY(!paste->isEnabled());
+        // Le premier qui se lit : ni la note, ni le dossier, ni le fichier abîmé
+        clip({text, dir.filePath(QStringLiteral("dossier.png")), broken, png});
+        QTRY_VERIFY(paste->isEnabled());
+        const int layers = s->doc().layerCount();
+        paste->trigger();
+        QCOMPARE(s->doc().layerCount(), layers + 1);
+        const QRect box = [&] { const img::Rect b = img::shownBounds(s->doc(), s->doc().active()); return QRect(b.x, b.y, b.w, b.h); }();
+        QCOMPARE(box.size(), QSize(30, 20));
+        const img::Rgba8 pixel = s->doc().activeLayer()->pixelAt(box.x() + 5, box.y() + 5);
+        QVERIFY(pixel.r == 0 && pixel.g == 0 && pixel.b == 255 && pixel.a == 255);
+        // Rien de lisible : rien ne se colle, et la barre d'état nomme le fichier
+        clip({broken});
+        QTRY_VERIFY(paste->isEnabled());
+        paste->trigger();
+        QCOMPARE(s->doc().layerCount(), layers + 1);
+        QVERIFY(w.statusBar()->currentMessage().contains(QStringLiteral("faux.png")));
+        s->setUnsaved(false);
+
+        w.command(QStringLiteral("window.panel.characterStyles"))->trigger();
+        w.command(QStringLiteral("window.panel.paragraphStyles"))->trigger();
+        // Le panneau de derrière n'a plus de parent : la zone de celui de devant les nomme tous les deux
+        const auto tabs = [&] {
+            QWidget* p = w.panel(QStringLiteral("paragraphStyles"));
+            while (p && !qobject_cast<ads::CDockAreaWidget*>(p)) p = p->parentWidget();
+            QStringList names;
+            if (p)
+                for (const ads::CDockWidget* d : qobject_cast<ads::CDockAreaWidget*>(p)->dockWidgets()) names << d->objectName();
+            return names;
+        };
+        QTRY_VERIFY(tabs().contains(QStringLiteral("characterStyles")) && tabs().contains(QStringLiteral("paragraphStyles")));
+    }
+
+    // Série 390 : Ctrl + Tab passe d'un point de la courbe au suivant, Suppr sur un bout le garde sans le choisir (#14438)
+    void curvePointKeys()
+    {
+        CurveEditor curve([] {});
+        curve.resize(280, 280);
+        curve.setPoints({{0.f, 0.f}, {0.5f, 0.6f}, {1.f, 1.f}});
+        curve.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&curve));
+        const auto override = [&](Qt::Key key, Qt::KeyboardModifiers mods) {
+            QKeyEvent e(QEvent::ShortcutOverride, key, mods);
+            e.ignore();
+            QApplication::sendEvent(&curve, &e);
+            return e.isAccepted();
+        };
+        // Sans point choisi, la touche change de document comme ailleurs
+        QVERIFY(!override(Qt::Key_Tab, Qt::ControlModifier));
+        curve.setFocus();
+        for (int y = 0; y < curve.height() && curve.selected() < 0; y += 3) // le bout gauche, où qu'il soit dessiné
+            for (int x = 0; x < 30 && curve.selected() < 0; x += 3)
+                if (curve.points().size() == 3) QTest::mouseClick(&curve, Qt::LeftButton, {}, QPoint(x, curve.height() - 1 - y));
+        QCOMPARE(curve.points().size(), size_t(3));
+        QCOMPARE(curve.selected(), 0);
+        QVERIFY(override(Qt::Key_Tab, Qt::ControlModifier));
+        for (const int next : {1, 2, 0}) {
+            QTest::keyClick(&curve, Qt::Key_Tab, Qt::ControlModifier);
+            QCOMPARE(curve.selected(), next);
+        }
+        QTest::keyClick(&curve, Qt::Key_Backtab, Qt::ControlModifier | Qt::ShiftModifier);
+        QCOMPARE(curve.selected(), 2);
+        QTest::keyClick(&curve, Qt::Key_Delete);
+        QCOMPARE(curve.selected(), -1);
+        QCOMPARE(curve.points().size(), size_t(3));
+    }
 };
 
 static const UiTestsIn<UiTest12> registered;

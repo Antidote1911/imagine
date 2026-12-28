@@ -22,6 +22,7 @@
 #include "imagepick.h"
 #include "infopanel.h"
 #include "patternpicker.h"
+#include "psdfiles.h"
 #include "scriptedfilldialog.h"
 #include "selectmaskdialog.h"
 #include "session.h"
@@ -353,13 +354,47 @@ static QByteArray clipboardSvgText(const QMimeData* data)
     text = text.trimmed();
     return text.size() <= kMaxClipboardSvg && text.startsWith('<') && text.contains("<svg") ? text : QByteArray();
 }
+// Fichiers copiés dans le gestionnaire de fichiers, ceux au nom d'image ou de document lisible (PhotoCraft #338, #21741)
+static QStringList copiedImageFiles(const QMimeData* data)
+{
+    QStringList files;
+    if (!data || !data->hasUrls()) return files;
+    const QStringList known = imageio::readableSuffixes();
+    for (const QUrl& url : data->urls()) {
+        const QString path = url.toLocalFile(), suffix = QFileInfo(path).suffix().toLower();
+        if (!path.isEmpty() && (known.contains(suffix) || suffix == QLatin1String("psd") || suffix == QLatin1String("psb"))) files << path;
+    }
+    return files;
+}
+// Le premier qui se lit, aplati ; un fichier ordinaire seulement, d'un gibioctet au plus (PhotoCraft #25471). why : pourquoi le
+// premier illisible l'est, quand aucun ne se lit
+static QImage copiedFileImage(const QMimeData* data, QString* why)
+{
+    constexpr qint64 kMaxCopiedFile = 1LL << 30;
+    for (const QString& path : copiedImageFiles(data)) {
+        const QFileInfo info(path);
+        if (info.isDir()) continue;
+        QString error;
+        if (!info.exists()) error = MainWindow::tr("le fichier n'existe pas");
+        else if (!info.isFile()) error = MainWindow::tr("ce n'est pas un fichier ordinaire");
+        else if (info.size() > kMaxCopiedFile) error = MainWindow::tr("il dépasse 1 Gio");
+        else {
+            img::Document doc;
+            if (psdfiles::matches(path) ? psdfiles::read(path, doc, error) : imageio::read(path, {}, doc, error))
+                if (QImage image = imageio::filePreview(doc, std::max(doc.width(), doc.height())); !image.isNull()) return image;
+        }
+        if (why && why->isEmpty()) *why = MainWindow::tr("Impossible de lire « %1 » : %2.").arg(info.fileName(), error);
+    }
+    return {};
+}
 bool mainwindow::clipboardHasImage(const QMimeData* data)
 {
-    return data && (data->hasImage() || data->hasFormat(QStringLiteral("image/svg+xml")) || !clipboardSvgText(data).isEmpty());
+    return data && (!copiedImageFiles(data).isEmpty() || data->hasImage() || data->hasFormat(QStringLiteral("image/svg+xml")) || !clipboardSvgText(data).isEmpty());
 }
-static QImage clipboardImage(const QMimeData* data)
+static QImage clipboardImage(const QMimeData* data, QString* why = nullptr)
 {
     if (!data) return {};
+    if (const QImage file = copiedFileImage(data, why); !file.isNull()) return file; // avant l'icône que le gestionnaire y joint
     if (data->hasImage())
         if (const QImage image = QApplication::clipboard()->image(); !image.isNull()) return image;
     const auto drawn = [](const QByteArray& svg) -> QImage {
@@ -454,8 +489,12 @@ bool MainWindow::copy(bool merged)
 bool MainWindow::pasteAsDocument()
 {
     const QMimeData* data = QApplication::clipboard()->mimeData();
-    const QImage image = clipboardImage(data);
-    if (image.isNull()) return false;
+    QString why;
+    const QImage image = clipboardImage(data, &why);
+    if (image.isNull()) {
+        if (!why.isEmpty()) statusBar()->showMessage(why, 8000);
+        return false;
+    }
     img::Document doc = Session::documentFromImage(image);
     doc.light = newDocumentLight();
     doc.layer(0).background = false;
@@ -532,8 +571,12 @@ void MainWindow::paste(bool inPlace, int into)
         return;
     }
     const QMimeData* data = QApplication::clipboard()->mimeData();
-    QImage image = clipboardImage(data);
-    if (image.isNull()) return;
+    QString why;
+    QImage image = clipboardImage(data, &why);
+    if (image.isNull()) {
+        if (!why.isEmpty()) statusBar()->showMessage(why, 8000);
+        return;
+    }
     const QList<QByteArray> origin = data ? data->data(QLatin1String(kOriginMime)).split(' ') : QList<QByteArray>();
     const bool own = ownClip(data);
     const bool layers = own && exactClip().layers && s->canPasteLayers();

@@ -11422,6 +11422,15 @@ static void testLayerMasks()
     d.layer(1).mask = maskFromSelection(Mask::rect(100, 80, {0, 0, 10, 10}), true);
     rotateDocument(d, 180, Resample::Bilinear);
     CHECK(d.width() == 100 && (compositeAt(d, 95, 75) == red) && (compositeAt(d, 5, 5) == white));
+    // 359,99° : le pixel ajouté par l'arrondi va à droite et en bas, et le coin garde sa couleur (PhotoCraft #14471)
+    Document corner(400, 300);
+    corner.addLayer("Fond");
+    corner.layer(0).pixels.fillRect({0, 0, 400, 300}, {255, 255, 255, 255});
+    corner.layer(0).pixels.fillRect({0, 0, 40, 40}, {255, 0, 0, 255});
+    rotateDocument(corner, 359.99, Resample::Bicubic, true);
+    CHECK(corner.width() == 401 && corner.height() == 301);
+    const Rgba8 first = corner.layer(0).pixelAt(1, 1);
+    CHECK(first.r > 250 && first.g < 5 && first.b < 5 && first.a > 250);
     LayerMask moved = maskFromSelection(Mask::rect(100, 80, {0, 0, 10, 10}), true);
     transformMask(moved, Affine::translation(30, 0), Resample::Bilinear);
     CHECK(moved.value(35, 5) == 255 && moved.value(5, 5) == 0 && moved.outside() == 0);

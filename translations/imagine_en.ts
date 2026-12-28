@@ -11483,6 +11483,22 @@ Fill: %3%</translation>
 <context>
     <name>MainWindow</name>
     <message>
+        <source>le fichier n&apos;existe pas</source>
+        <translation>the file does not exist</translation>
+    </message>
+    <message>
+        <source>ce n&apos;est pas un fichier ordinaire</source>
+        <translation>it is not a regular file</translation>
+    </message>
+    <message>
+        <source>il dépasse 1 Gio</source>
+        <translation>it is larger than 1 GiB</translation>
+    </message>
+    <message>
+        <source>Impossible de lire « %1 » : %2.</source>
+        <translation>Can&apos;t read “%1”: %2.</translation>
+    </message>
+    <message>
         <source>Combiner les composants du tracé</source>
         <translation>Combine Path Components</translation>
     </message>

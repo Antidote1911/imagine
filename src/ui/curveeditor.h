@@ -199,10 +199,37 @@ protected:
         update();
         changed_();
     }
+    // Ctrl + Tab et Ctrl + Maj + Tab passent d'un point au suivant, au lieu de changer de document (PhotoCraft #14438)
+    static bool steps(const QKeyEvent& e)
+    {
+        return (e.modifiers() & Qt::ControlModifier) && !(e.modifiers() & (Qt::AltModifier | Qt::MetaModifier)) && (e.key() == Qt::Key_Tab || e.key() == Qt::Key_Backtab);
+    }
+    bool event(QEvent* e) override
+    {
+        if (e->type() == QEvent::ShortcutOverride && selected_ >= 0 && !pencil_ && steps(*static_cast<QKeyEvent*>(e))) {
+            e->accept();
+            return true;
+        }
+        return QWidget::event(e);
+    }
     void keyPressEvent(QKeyEvent* e) override
     {
+        if (selected_ >= 0 && !pencil_ && steps(*e)) {
+            const int n = static_cast<int>(points_.size());
+            const bool back = e->key() == Qt::Key_Backtab || (e->modifiers() & Qt::ShiftModifier);
+            selected_ = (selected_ + (back ? n - 1 : 1)) % n;
+            if (selectionChanged) selectionChanged();
+            update();
+            return;
+        }
         const bool end = selected_ == 0 || selected_ == static_cast<int>(points_.size()) - 1;
-        if ((e->key() == Qt::Key_Delete || e->key() == Qt::Key_Backspace) && selected_ >= 0 && !end) {
+        if ((e->key() == Qt::Key_Delete || e->key() == Qt::Key_Backspace) && selected_ >= 0 && end) {
+            selected_ = -1; // un bout reste, sans être choisi (PhotoCraft #14438)
+            if (selectionChanged) selectionChanged();
+            update();
+            return;
+        }
+        if ((e->key() == Qt::Key_Delete || e->key() == Qt::Key_Backspace) && selected_ >= 0) {
             points_.erase(points_.begin() + selected_);
             if (!corners_.empty()) corners_.erase(corners_.begin() + selected_);
             selected_ = -1;

@@ -56,7 +56,8 @@ Resample withoutVariants(Resample method);
 Mask transformedMask(const Mask& mask, const Affine& m, Resample method, int width, int height);
 // Image › Rotation de l'image › Paramétrée : tout le document tourne de degrees (sens horaire) autour de son
 // centre, et la zone de travail s'agrandit pour contenir l'image entière.
-void rotateDocument(Document& doc, double degrees, Resample method);
+// flush : l'image part du coin de sa boîte non arrondie, et le pixel de l'arrondi va à droite et en bas (PhotoCraft #14471)
+void rotateDocument(Document& doc, double degrees, Resample method, bool flush = false);
 // Transforme un masque de fusion (même convention que transformedLayer).
 void transformMask(LayerMask& mask, const Affine& m, Resample method, const Rect& canvas = {});
 // Seule la partie sélectionnée du masque se transforme ; le reste reste en place, et la place quittée prend la valeur

@@ -7138,7 +7138,8 @@ void Session::rotateImage(double degrees, img::Rgba8 fill, img::Resample method)
     if (std::fmod(degrees, 360.0) == 0) return;
     changeWhole(tr("Rotation de l'image"), [=](img::Document& doc) {
         doc.clearSelection(); // PhotoCraft #30408
-        img::rotateDocument(doc, degrees, img::withoutVariants(method));
+        const bool boards = std::ranges::any_of(doc.layers(), [](const img::Layer& l) { return bool(l.artboard); });
+        img::rotateDocument(doc, degrees, img::withoutVariants(method), !boards && doc.color.format.mode != img::ColorMode::Indexed);
         if (doc.hasBackground()) img::fillBehind(doc.layer(0), doc.bounds(), fill);
         return true;
     }, [this](img::Document made) {

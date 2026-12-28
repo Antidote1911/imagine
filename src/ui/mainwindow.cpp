@@ -1720,9 +1720,10 @@ void MainWindow::createDocks()
                        }});
     ads::CDockWidget* charStylesDock = dock("characterStyles", tr("Styles de caractères"), characterStylesPanel_);
     dm_->addDockWidgetFloating(charStylesDock);
-    charStylesDock->toggleView(false);
     ads::CDockWidget* paraStylesDock = dock("paragraphStyles", tr("Styles de paragraphes"), paragraphStylesPanel_);
-    dm_->addDockWidgetFloating(paraStylesDock);
+    dm_->addDockWidgetTabToArea(paraStylesDock, charStylesDock->dockAreaWidget()); // un seul groupe (PhotoCraft #27594)
+    charStylesDock->setAsCurrentTab();
+    charStylesDock->toggleView(false);
     paraStylesDock->toggleView(false);
     ads::CDockWidget* notes = dock("notes", tr("Annotations"), notesPanel_);
     connect(notes, &ads::CDockWidget::visibilityChanged, optionsBar_, &OptionsBar::setNotesPanelVisible);

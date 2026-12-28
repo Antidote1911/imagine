@@ -2137,6 +2137,10 @@ est terminée. Les écarts qui restent sont en section 7.
 - [x] Série 388 : noms d'étape de la Sélection de tracé (#13290), Règles et Extras grisés sans document (#19551), table de couleurs pleine
       enregistrée en 768 octets (#14375), préréglage refusé sur un calque Dégradé aux pixels verrouillés (#24982). Essai
       `pathStepNamesActAndGradientLock`.
+- [x] Série 389 : Coller prend les fichiers copiés dans le gestionnaire de fichiers, le premier qui se lit (#21741, #25471), et les panneaux
+      Styles de caractères et Styles de paragraphes s'ouvrent dans un même groupe (#27594). Essai `pasteCopiedFilesAndStyleTabs`.
+- [x] Série 390 : Ctrl + Tab entre les points d'une courbe et Suppr sur un bout (#14438), rotation arbitraire posée au coin de la boîte non
+      arrondie (#14471). Essais `curvePointKeys` et rotation dans les essais du cœur.
 - [x] Retrait des lignes suivantes d'une liste à puces ou numérotée dans un cadre (PhotoCraft #31460), série 378, essai `listHangingIndent`.
 - [x] Alertes du Crayon (#32950), coin de l'image gardé par le format des pixels (#32407), Conversion de point sur une forme verrouillée
       (#33383), méthode d'un nouveau dégradé dynamique (#32926). Série 376, essai `pencilAspectConvertPoint`.
