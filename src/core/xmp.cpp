@@ -3,7 +3,10 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
+#include <functional>
 #include <map>
+#include <tuple>
 #include <vector>
 
 namespace img {
@@ -687,5 +690,401 @@ std::optional<std::string> indented(std::string_view rest)
 } // namespace
 
 std::string xmpText(const std::string& packet) { return indented(packet).value_or(packet); }
+
+// ---------------------------------------------------------------- Pages audio et vidéo
+
+namespace {
+
+constexpr std::string_view kDm = "http://ns.adobe.com/xmp/1.0/DynamicMedia/", kXmpNs = "http://ns.adobe.com/xap/1.0/", kDim = "http://ns.adobe.com/xap/1.0/sType/Dimensions#";
+
+struct XmlAttribute {
+    std::string space, name, value;
+    size_t from = 0, to = 0;
+};
+struct XmlNode {
+    std::string space, name;
+    size_t from = 0, to = 0;
+    std::vector<XmlAttribute> attributes;
+    std::vector<int> children;
+    std::string text; // le sien, sans celui de ses enfants
+};
+using XmlTree = std::vector<XmlNode>; // la racine d'abord
+
+// Le paquet lu avec ses espaces de noms : une propriété se reconnaît sous n'importe quel préfixe, et une propriété d'une autre
+// structure ne passe pas pour elle. Rien pour un paquet mal formé
+std::optional<XmlTree> xmlTree(std::string_view x)
+{
+    constexpr size_t kMaxNodes = 250000, kMaxDepth = 256;
+    if (!xmlText(x)) return std::nullopt;
+    struct Open {
+        int node;
+        std::string_view name;
+        std::vector<std::pair<std::string, std::string>> spaces;
+    };
+    std::vector<Open> open;
+    XmlTree tree;
+    const auto resolve = [&](std::string_view name, bool attribute, std::string& space, std::string& local) {
+        const size_t colon = name.find(':');
+        const std::string_view prefix = colon == npos ? std::string_view() : name.substr(0, colon);
+        local = name.substr(colon == npos ? 0 : colon + 1);
+        if (local.empty() || local.find(':') != std::string::npos || colon == 0) return false;
+        if (prefix == "xml") {
+            space = "http://www.w3.org/XML/1998/namespace";
+            return true;
+        }
+        if (prefix.empty() && attribute) return true;
+        for (auto o = open.rbegin(); o != open.rend(); ++o)
+            for (const auto& [p, uri] : o->spaces)
+                if (p == prefix) {
+                    space = uri;
+                    return true;
+                }
+        return prefix.empty();
+    };
+    size_t at = x.starts_with("\xEF\xBB\xBF") ? 3 : 0;
+    while (at < x.size()) {
+        const size_t tag = std::min(x.find('<', at), x.size());
+        if (const std::string_view text = x.substr(at, tag - at); !text.empty()) {
+            if (open.empty() ? !blank(text) : !references(text)) return std::nullopt;
+            if (!open.empty()) tree[size_t(open.back().node)].text += unescaped(text);
+        }
+        if (tag == x.size()) break;
+        const std::string_view rest = x.substr(tag);
+        if (rest.starts_with("<!--") || rest.starts_with("<![CDATA[") || rest.starts_with("<?")) {
+            const std::string_view close = rest[1] == '?' ? "?>" : rest[2] == '-' ? "-->" : "]]>";
+            const size_t head = rest[1] == '?' ? 2 : rest[2] == '-' ? 4 : 9, end = rest.find(close, head);
+            if (end == npos || (head == 9 && open.empty())) return std::nullopt;
+            if (head == 9) tree[size_t(open.back().node)].text += rest.substr(9, end - 9);
+            at = tag + end + close.size();
+            continue;
+        }
+        if (rest.starts_with("<!")) return std::nullopt;
+        size_t end = 1;
+        for (char quote = 0; end < rest.size(); ++end) {
+            const char c = rest[end];
+            if (quote) quote = c == quote ? 0 : quote;
+            else if (c == '"' || c == '\'') quote = c;
+            else if (c == '>') break;
+        }
+        if (end >= rest.size()) return std::nullopt;
+        const std::string_view item = rest.substr(0, end + 1);
+        at = tag + end + 1;
+        if (item.starts_with("</")) {
+            if (open.empty() || trimmed(item.substr(2, item.size() - 3)) != open.back().name) return std::nullopt;
+            tree[size_t(open.back().node)].to = at;
+            open.pop_back();
+            continue;
+        }
+        if (!startTag(item) || (open.empty() && !tree.empty()) || open.size() >= kMaxDepth || tree.size() >= kMaxNodes) return std::nullopt;
+        Open one{int(tree.size()), item.substr(1, item.find_first_of(" \t\r\n>/", 1) - 1), {}};
+        struct Raw {
+            std::string_view name;
+            std::string value;
+            size_t from, to;
+        };
+        std::vector<Raw> raw;
+        for (size_t p = 1 + one.name.size(); p < item.size();) {
+            if (space(item[p]) || item[p] == '/' || item[p] == '>') {
+                ++p;
+                continue;
+            }
+            const size_t name = item.find_first_of(" \t\r\n=", p), quote = item.find_first_of("\"'", name), close = item.find(item[quote], quote + 1);
+            std::string value(item.substr(quote + 1, close - quote - 1));
+            for (char& c : value)
+                if (space(c)) c = ' ';
+            raw.push_back({item.substr(p, name - p), unescaped(value), tag + p, tag + close + 1});
+            p = close + 1;
+        }
+        for (const Raw& r : raw)
+            if (r.name == "xmlns" || r.name.starts_with("xmlns:")) one.spaces.emplace_back(r.name == "xmlns" ? "" : r.name.substr(6), r.value);
+        const int parent = open.empty() ? -1 : open.back().node;
+        open.push_back(one);
+        XmlNode node;
+        node.from = tag;
+        node.to = at;
+        if (!resolve(one.name, false, node.space, node.name)) return std::nullopt;
+        for (Raw& r : raw) {
+            if (r.name == "xmlns" || r.name.starts_with("xmlns:")) continue;
+            XmlAttribute a{{}, {}, std::move(r.value), r.from, r.to};
+            if (!resolve(r.name, true, a.space, a.name)) return std::nullopt;
+            node.attributes.push_back(std::move(a));
+        }
+        if (parent >= 0) tree[size_t(parent)].children.push_back(one.node);
+        tree.push_back(std::move(node));
+        if (item.ends_with("/>")) open.pop_back();
+    }
+    return open.empty() && !tree.empty() ? std::optional(std::move(tree)) : std::nullopt;
+}
+
+struct MediaPacket {
+    XmlTree tree;
+    int rdf = -1;
+    std::vector<int> descriptions;
+    struct Property {
+        const XmlAttribute* attribute = nullptr;
+        int node = -1;
+        size_t from = 0, to = 0;
+    };
+
+    const XmlNode& at(int i) const { return tree[size_t(i)]; }
+    bool is(int i, std::string_view space, std::string_view name) const { return at(i).space == space && at(i).name == name; }
+    std::vector<Property> properties(int resource, std::string_view space, std::string_view name) const
+    {
+        std::vector<Property> out;
+        for (const XmlAttribute& a : at(resource).attributes)
+            if (a.space == space && a.name == name) out.push_back({&a, -1, a.from, a.to});
+        for (const int c : at(resource).children)
+            if (is(c, space, name)) out.push_back({nullptr, c, at(c).from, at(c).to});
+        return out;
+    }
+    const std::string& value(const Property& p) const { return p.attribute ? p.attribute->value : at(p.node).text; }
+    int resource(int node) const
+    {
+        for (const int c : at(node).children)
+            if (is(c, kRdf, "Description")) return c;
+        return node;
+    }
+    std::string text(std::string_view space, std::string_view name) const
+    {
+        for (const int d : descriptions)
+            if (const auto list = properties(d, space, name); !list.empty()) return value(list.front());
+        return {};
+    }
+    std::string member(std::string_view property, std::string_view space, std::string_view name) const
+    {
+        for (const int d : descriptions)
+            for (const Property& p : properties(d, kDm, property))
+                if (p.node >= 0)
+                    if (const auto list = properties(resource(p.node), space, name); !list.empty()) return value(list.front());
+        return {};
+    }
+};
+
+std::optional<MediaPacket> mediaPacket(std::string_view xmp)
+{
+    auto tree = xmlTree(xmp);
+    if (!tree) return std::nullopt;
+    MediaPacket p;
+    p.tree = std::move(*tree);
+    if (p.is(0, kRdf, "RDF")) p.rdf = 0;
+    else if (p.is(0, "adobe:ns:meta/", "xmpmeta") || p.is(0, "adobe:ns:meta/", "xapmeta"))
+        for (const int c : p.at(0).children)
+            if (p.rdf < 0 && p.is(c, kRdf, "RDF")) p.rdf = c;
+    if (p.rdf >= 0)
+        for (const int c : p.at(p.rdf).children)
+            if (p.is(c, kRdf, "Description")) p.descriptions.push_back(c);
+    return p;
+}
+
+struct Replacement {
+    size_t from, to;
+    std::string text;
+};
+
+std::string mediaElement(std::string_view name, const std::string& value)
+{
+    std::string v = escaped(value);
+    for (size_t at = 0; (at = v.find('\r', at)) != npos; at += 5) v.replace(at, 1, "&#13;");
+    return "<xmpDM:" + std::string(name) + " xmlns:xmpDM=\"" + std::string(kDm) + "\">" + v + "</xmpDM:" + std::string(name) + ">";
+}
+
+std::string mediaAttribute(const std::string& value)
+{
+    std::string out;
+    for (const char c : escaped(value)) out += c == '\r' ? "&#13;" : c == '\n' ? "&#10;" : c == '\t' ? "&#9;" : std::string(1, c);
+    return out;
+}
+
+// child à la fin de l'élément, même écrit « <a/> »
+Replacement inserted(std::string_view xmp, const XmlNode& node, const std::string& child)
+{
+    const std::string_view xml = xmp.substr(node.from, node.to - node.from);
+    if (xml.ends_with("/>")) return {node.to - 2, node.to, ">" + child + "</" + std::string(xml.substr(1, xml.find_first_of(" \t\r\n/>", 1) - 1)) + ">"};
+    const size_t end = node.from + xml.rfind("</");
+    return {end, end, child};
+}
+
+// Le timecode de remplacement : seule sa valeur change, le format et les données d'un autre logiciel restent. Faux si sa forme
+// n'est pas une structure XMP connue
+bool placeTimecode(std::string_view xmp, const MediaPacket& p, const std::string& value, std::vector<Replacement>& changes)
+{
+    bool found = false;
+    for (const int d : p.descriptions)
+        for (const auto& property : p.properties(d, kDm, "altTimecode")) {
+            if (property.node < 0) {
+                changes.push_back({property.from, property.to, {}});
+                continue;
+            }
+            const XmlNode& node = p.at(property.node);
+            const int container = p.resource(property.node);
+            const bool own = container == property.node;
+            const auto isValue = [](const auto& a) { return a.space == kDm && a.name == "timeValue"; };
+            if (value.empty() && own && blank(node.text) && std::ranges::all_of(node.attributes, isValue) && std::ranges::all_of(node.children, [&](int c) { return isValue(p.at(c)); })) {
+                changes.push_back({node.from, node.to, {}}); // vidé, il ne pourrait plus recevoir de valeur
+                continue;
+            }
+            for (const auto& field : p.properties(container, kDm, "timeValue")) {
+                std::string text;
+                if (!found && !value.empty()) {
+                    found = true;
+                    if (field.attribute) text = std::string(xmp.substr(field.from, xmp.find('=', field.from) - field.from)) + "=\"" + mediaAttribute(value) + "\"";
+                    else text = mediaElement("timeValue", value);
+                }
+                changes.push_back({field.from, field.to, std::move(text)});
+            }
+            if (found || value.empty()) continue;
+            const auto type = std::ranges::find_if(node.attributes, [](const XmlAttribute& a) { return a.space == kRdf && a.name == "parseType"; });
+            if (!own || (type != node.attributes.end() && type->value == "Resource")) changes.push_back(inserted(xmp, p.at(container), mediaElement("timeValue", value)));
+            else {
+                // Une structure abrégée garde ses champs en attributs de la propriété
+                const auto format = std::ranges::find_if(node.attributes, [](const XmlAttribute& a) { return a.space == kDm && a.name == "timeFormat"; });
+                if (format == node.attributes.end()) return false;
+                const std::string prefix(xmp.substr(format->from, xmp.find(':', format->from) - format->from));
+                changes.push_back({format->from, format->from, prefix + ":timeValue=\"" + mediaAttribute(value) + "\" "});
+            }
+            found = true;
+        }
+    if (!found && !value.empty()) changes.push_back({npos, npos, "<xmpDM:altTimecode xmlns:xmpDM=\"" + std::string(kDm) + "\" rdf:parseType=\"Resource\">" + mediaElement("timeValue", value) + "</xmpDM:altTimecode>"});
+    return true;
+}
+
+} // namespace
+
+bool validXmpText(std::string_view text) { return xmlText(text); }
+
+std::optional<std::string> mediaDate(std::string_view typed)
+{
+    std::string s(trimmed(typed));
+    if (s.empty()) return s;
+    if (s.size() > 40) return std::nullopt;
+    for (char& c : s) c = c == '/' ? '-' : c == ' ' ? 'T' : c;
+    const auto number = [&](size_t at, size_t n) {
+        int v = 0;
+        for (size_t i = at; i < at + n; ++i) {
+            if (i >= s.size() || s[i] < '0' || s[i] > '9') return -1;
+            v = v * 10 + s[i] - '0';
+        }
+        return v;
+    };
+    const auto is = [&](size_t at, char c) { return at < s.size() && s[at] == c; };
+    const int year = number(0, 4), month = s.size() > 4 ? number(5, 2) : 1, day = s.size() > 7 ? number(8, 2) : 1;
+    constexpr int kDays[] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+    if (year < 0 || month < 1 || month > 12 || day < 1 || (s.size() > 4 && !is(4, '-')) || (s.size() > 7 && !is(7, '-'))) return std::nullopt;
+    if (day > kDays[month - 1] + (month == 2 && year % 4 == 0 && (year % 100 != 0 || year % 400 == 0))) return std::nullopt;
+    if (s.size() == 4 || s.size() == 7 || s.size() == 10) return s;
+    const int hour = number(11, 2), minute = number(14, 2);
+    if (!is(10, 'T') || !is(13, ':') || hour < 0 || hour > 23 || minute < 0 || minute > 59) return std::nullopt;
+    size_t at = 16;
+    if (is(at, ':')) {
+        if (const int second = number(17, 2); second < 0 || second > 60) return std::nullopt;
+        at = 19;
+        if (is(at, '.')) {
+            const size_t from = ++at;
+            while (number(at, 1) >= 0) ++at;
+            if (at == from) return std::nullopt;
+        }
+    }
+    if (at == s.size() || (is(at, 'Z') && at + 1 == s.size())) return s;
+    if ((!is(at, '+') && !is(at, '-')) || at + 6 != s.size() || !is(at + 3, ':')) return std::nullopt;
+    const int zone = number(at + 1, 2), part = number(at + 4, 2);
+    return zone >= 0 && zone <= 23 && part >= 0 && part <= 59 ? std::optional(s) : std::nullopt;
+}
+
+MediaInfo readMediaInfo(const std::string& xmp)
+{
+    const auto p = mediaPacket(xmp);
+    const auto text = [&](std::string_view space, std::string_view name) { return p ? p->text(space, name) : std::string(); };
+    const auto member = [&](std::string_view property, std::string_view space, std::string_view name) { return p ? p->member(property, space, name) : std::string(); };
+    MediaInfo out;
+    for (const MediaField& f : kMediaFields) out[f.key] = f.kind == MediaField::Timecode ? member(f.property, kDm, "timeValue") : text(kDm, f.property);
+    if (out["shotTake"].empty()) out["shotTake"] = text(kDm, "takeNumber");
+    for (const auto& [key, space, name] : {std::tuple{"trackNumber", kDm, "trackNumber"}, {"creationDate", kXmpNs, "CreateDate"}, {"creatorTool", kXmpNs, "CreatorTool"},
+                                           {"sampleRate", kDm, "audioSampleRate"}, {"sampleType", kDm, "audioSampleType"}, {"channels", kDm, "audioChannelType"},
+                                           {"audioFormat", kDm, "audioCompressor"}, {"stretchMode", kDm, "stretchMode"}, {"frameRate", kDm, "videoFrameRate"},
+                                           {"compressor", kDm, "videoCompressor"}, {"fieldOrder", kDm, "videoFieldOrder"}, {"alphaMode", kDm, "videoAlphaMode"},
+                                           {"pixelAspectRatio", kDm, "videoPixelAspectRatio"}})
+        out[key] = text(space, name);
+    for (const auto& [key, property, space, name] : {std::tuple{"durationValue", "duration", kDm, "value"}, {"durationScale", "duration", kDm, "scale"},
+                                                     {"frameWidth", "videoFrameSize", kDim, "w"}, {"frameHeight", "videoFrameSize", kDim, "h"}, {"startTimecode", "startTimecode", kDm, "timeValue"}})
+        out[key] = member(property, space, name);
+    const std::string loop = text(kDm, "loop");
+    out["loop"] = loop == "True" || loop == "true" || loop == "1" ? "1" : loop == "False" || loop == "false" || loop == "0" ? "0" : "";
+    return out;
+}
+
+std::optional<std::string> writeMediaInfo(const std::string& xmp, const MediaInfo& edits, std::string& refused)
+{
+    constexpr size_t kMost = 64 * 1024;
+    constexpr std::string_view kNotes[] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
+    const MediaInfo now = readMediaInfo(xmp);
+    std::vector<std::pair<const MediaField*, std::string>> asked;
+    for (const MediaField& f : kMediaFields) {
+        const auto edit = edits.find(f.key);
+        if (edit == edits.end() || edit->second == now.at(f.key)) continue; // une valeur que rien ne change n'est pas jugée
+        std::string v = edit->second;
+        refused = f.key;
+        if (v.size() > kMost || !xmlText(v)) return std::nullopt;
+        if (f.kind == MediaField::Date) {
+            const auto date = mediaDate(v);
+            if (!date) return std::nullopt;
+            v = *date;
+        }
+        if (f.kind == MediaField::Number && !v.empty()) {
+            char* end = nullptr;
+            const double n = std::strtod(v.c_str(), &end);
+            if (*end || !std::isfinite(n) || v.find_first_not_of("0123456789+-.eE") != npos) return std::nullopt;
+        }
+        if (f.kind == MediaField::Note && !v.empty() && std::ranges::find(kNotes, v) == std::end(kNotes)) return std::nullopt;
+        asked.emplace_back(&f, std::move(v));
+    }
+    refused.clear();
+    if (asked.empty()) return xmp;
+    const std::string packet = blank(xmp) ? std::string(kEmptyPacket) : xmp;
+    const auto p = mediaPacket(packet);
+    if (!p || p->rdf < 0) {
+        refused = "xmp";
+        return std::nullopt;
+    }
+    std::vector<Replacement> changes;
+    std::string added;
+    for (const auto& [f, v] : asked) {
+        if (f->kind == MediaField::Timecode) {
+            if (now.at(f->key) == v) continue;
+            if (!placeTimecode(packet, *p, v, changes)) {
+                refused = f->key;
+                return std::nullopt;
+            }
+            if (!changes.empty() && changes.back().from == npos) {
+                added += changes.back().text;
+                changes.pop_back();
+            }
+            continue;
+        }
+        const std::string current = p->text(kDm, f->property);
+        const std::string fallback = std::string_view(f->property) == "shotName" && current.empty() ? p->text(kDm, "takeNumber") : std::string();
+        if ((fallback.empty() ? current : fallback) == v) continue;
+        for (const int d : p->descriptions) {
+            for (const auto& one : p->properties(d, kDm, f->property)) changes.push_back({one.from, one.to, {}});
+            // Un numéro de prise seul s'affiche à la place du nom : vider la ligne l'ôte aussi
+            if (!fallback.empty() && v.empty())
+                for (const auto& one : p->properties(d, kDm, "takeNumber")) changes.push_back({one.from, one.to, {}});
+        }
+        if (!v.empty()) added += mediaElement(f->property, v);
+    }
+    if (!added.empty()) {
+        std::string about;
+        for (const int d : p->descriptions)
+            if (const auto a = std::ranges::find_if(p->at(d).attributes, [](const XmlAttribute& one) { return one.space == kRdf && one.name == "about"; }); a != p->at(d).attributes.end()) {
+                about = a->value;
+                break;
+            }
+        changes.push_back(inserted(packet, p->at(p->rdf), "<rdf:Description xmlns:rdf=\"" + std::string(kRdf) + "\" rdf:about=\"" + escaped(about) + "\">" + added + "</rdf:Description>"));
+    }
+    if (changes.empty()) return xmp;
+    std::string out = packet;
+    std::ranges::stable_sort(changes, std::ranges::greater{}, &Replacement::from);
+    for (const Replacement& r : changes) out.replace(r.from, r.to - r.from, r.text);
+    return out;
+}
 
 } // namespace img

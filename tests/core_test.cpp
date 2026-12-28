@@ -22476,6 +22476,60 @@ static void testPrintLayout()
     CHECK(l && std::abs(l->image.w - 172.8) < 1e-9 && std::abs(l->image.h - 86.4) < 1e-9);
     // Mise à l'échelle du support : la feuille moins 18 pt (36 pt avec des repères)
     s.scaleToFit = true;
+// Données audio et vidéo (PhotoCraft, file_info_media_tests.rs) : lues sous tout préfixe, modifiées sans toucher au reste du paquet
+static void testMediaInfo()
+{
+    const std::string foreign = "<keep:property keep:note='untouched'><!-- retain -->  value &amp; more </keep:property>";
+    const std::string timecode = "<dm:altTimecode><r:Description dm:timeFormat='25Timecode' dm:timeValue='00:09:00:03'/></dm:altTimecode>";
+    const auto packet = [&](const std::string& alternate) {
+        return "<m:xmpmeta xmlns:m=\"adobe:ns:meta/\">\n<r:RDF xmlns:r=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">\n<r:Description r:about=\"\" "
+               "xmlns:dm=\"http://ns.adobe.com/xmp/1.0/DynamicMedia/\"\n xmlns:dim=\"http://ns.adobe.com/xap/1.0/sType/Dimensions#\" xmlns:keep=\"urn:essai\" dm:artist='Prior artist' "
+               "dm:loop=\"True\"\n dm:trackNumber='4' dm:audioSampleRate=\"48000\" dm:takeNumber=\"14\">\n " + foreign +
+               "\n <dm:duration r:parseType=\"Resource\"><dm:value>320</dm:value><dm:scale>1/25</dm:scale></dm:duration>\n"
+               " <dm:videoFrameSize><r:Description dim:w=\"2048\" dim:h=\"1080\"/></dm:videoFrameSize>\n"
+               " <dm:startTimecode r:parseType=\"Resource\"><dm:timeValue>01:00:00:04</dm:timeValue></dm:startTimecode>\n " + alternate + "\n</r:Description></r:RDF></m:xmpmeta>";
+    };
+    const std::string before = packet(timecode);
+    MediaInfo m = readMediaInfo(before);
+    for (const auto& [key, value] : {std::pair{"artist", "Prior artist"}, {"sampleRate", "48000"}, {"trackNumber", "4"}, {"shotTake", "14"}, {"loop", "1"}, {"durationValue", "320"},
+                                     {"durationScale", "1/25"}, {"frameWidth", "2048"}, {"frameHeight", "1080"}, {"startTimecode", "01:00:00:04"}, {"alternateTimecode", "00:09:00:03"}, {"sampleType", ""}})
+        CHECK(m[key] == value);
+    std::string refused;
+    CHECK(writeMediaInfo(before, m, refused) == before);
+    const auto after = writeMediaInfo(before, {{"artist", "A < B"}, {"comments", "First\nSecond"}, {"releaseDate", "2024/05/06 07:08:09"}, {"shotTake", "Workshop"}, {"alternateTimecode", "00:19:12:02"}}, refused);
+    if (!after) { CHECK(false); return; }
+    m = readMediaInfo(*after);
+    CHECK(m["artist"] == "A < B" && m["comments"] == "First\nSecond" && m["releaseDate"] == "2024-05-06T07:08:09" && m["shotTake"] == "Workshop" && m["alternateTimecode"] == "00:19:12:02");
+    CHECK(after->find(foreign) != std::string::npos && after->find("dm:timeFormat='25Timecode'") != std::string::npos && after->find("dm:takeNumber=\"14\"") != std::string::npos);
+    CHECK(after->find("Prior artist") == std::string::npos && writeMediaInfo(*after, {{"releaseDate", "2024-05-06T07:08:09"}}, refused) == after);
+    // Le numéro de prise affiché s'en va quand la ligne est vidée
+    CHECK(readMediaInfo(writeMediaInfo(before, {{"shotTake", ""}}, refused).value_or(before))["shotTake"].empty());
+    // Une valeur refusée ne change rien et dit laquelle ; celle du paquet, intacte, n'est pas jugée
+    for (const auto& [key, value] : {std::pair<std::string, std::string>{"releaseDate", "2025/02/30"}, {"shotDate", "2024-05-06 07:8:09"}, {"tempo", "NaN"}, {"numberOfBeats", "4x"}, {"rootNote", "H"},
+                                     {"comments", std::string("a\x01z")}, {"album", std::string(128 * 1024, 'x')}})
+        CHECK(!writeMediaInfo(before, {{key, value}, {"scene", "Non"}}, refused) && refused == key);
+    const std::string odd = "<r:RDF xmlns:r=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\"><r:Description xmlns:dm=\"http://ns.adobe.com/xmp/1.0/DynamicMedia/\" dm:tempo=\"120 BPM\"/></r:RDF>";
+    CHECK(writeMediaInfo(odd, {{"tempo", "120 BPM"}, {"album", "X"}}, refused).value_or("").find("dm:tempo=\"120 BPM\"") != std::string::npos);
+    for (const char* date : {"2024", "2024-05", "2024-05-06", "2024-05-06T07:08", "2024-05-06T07:08:09.123Z", "2024-02-29T07:08+02:00", ""}) CHECK(mediaDate(date) == date);
+    for (const char* date : {"2023-02-29", "2024-13", "24", "2024-05-06T7:08", "2024-05-06T07:08:9", "2024-05-06T07:08:09.", "2024-05-06T07:08+0200", "lettres"}) CHECK(!mediaDate(date));
+    // Sans paquet, ou dans un RDF vide écrit « <r:RDF/> »
+    for (const std::string& start : {std::string(), std::string(" \n"), std::string("<r:RDF xmlns:r=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\"/>")}) {
+        const auto x = writeMediaInfo(start, {{"album", "Sessions"}, {"alternateTimecode", "00:01:00:01"}}, refused);
+        CHECK(x && readMediaInfo(*x)["album"] == "Sessions" && readMediaInfo(*x)["alternateTimecode"] == "00:01:00:01");
+        CHECK(writeMediaInfo(start, {{"album", ""}}, refused) == start);
+    }
+    CHECK(!writeMediaInfo("<r:RDF xmlns:r=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\"><unclosed>", {{"album", "X"}}, refused) && refused == "xmp");
+    // Le timecode de remplacement abrégé reçoit sa valeur sur place ; vidé seul il s'en va ; une forme inconnue est refusée
+    const std::string abbreviated = packet("<dm:altTimecode xmlns:tc='http://ns.adobe.com/xmp/1.0/DynamicMedia/' tc:timeFormat='25Timecode' keep:note='retain'/>");
+    const auto filled = writeMediaInfo(abbreviated, {{"alternateTimecode", "00:19:12:02"}}, refused);
+    CHECK(filled && filled->find("tc:timeValue=\"00:19:12:02\" tc:timeFormat='25Timecode' keep:note='retain'") != std::string::npos);
+    const auto cleared = writeMediaInfo(packet("<dm:altTimecode dm:timeValue='00:09:00:03'/>"), {{"alternateTimecode", ""}}, refused);
+    CHECK(cleared && cleared->find("altTimecode") == std::string::npos);
+    for (const char* unknown : {"<dm:altTimecode/>", "<dm:altTimecode>01:02:03:04</dm:altTimecode>"})
+        CHECK(!writeMediaInfo(packet(unknown), {{"alternateTimecode", "00:19:12:02"}}, refused) && refused == "alternateTimecode");
+    for (size_t n = 0; n < before.size(); ++n) readMediaInfo(before.substr(0, n));
+}
+
     l = printLayout(720, 360, 72, 612, 792, s);
     CHECK(l && std::abs(l->image.w - 576) < 1e-9 && std::abs(l->image.x - 18) < 1e-9);
     s.marks.cornerCrop = true;
@@ -56607,6 +56661,7 @@ static void testTinyEllipses()
     X(testGradientToolRules) \
     X(testPencilTips) \
     X(testHardEllipseTip) \
+    X(testMediaInfo) \
     X(testBrushKeySteps) \
     X(testSmallDabsAndDither) \
     X(testBackgroundEraserRules) \

@@ -6,6 +6,7 @@
 #include "core/xmp.h"
 #include "session.h"
 
+#include <QCheckBox>
 #include <QComboBox>
 #include <QCoreApplication>
 #include <QDateTime>
@@ -21,8 +22,10 @@
 #include <QListWidget>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QScrollArea>
 #include <QSettings>
 #include <QStackedWidget>
+#include <QTimer>
 #include <QVBoxLayout>
 #include <QXmlStreamReader>
 #include <QtEndian>
@@ -378,17 +381,25 @@ FileInfoDialog::FileInfoDialog(QWidget* parent, const img::Document& doc, const 
     auto* history = new QPlainTextEdit(xmpHistory(QString::fromStdString(doc.xmp)));
     history->setObjectName(QStringLiteral("fileInfoHistory"));
     history->setReadOnly(true);
-    for (int i = 1; i < names.size() - 1; ++i) pages->addWidget(i == 1 ? cameraPage : i == 5 ? gpsPage : i == 8 ? static_cast<QWidget*>(history) : new QWidget);
+    const img::MediaInfo media = img::readMediaInfo(doc.xmp);
+    for (int i = 1; i < names.size() - 1; ++i) pages->addWidget(i == 1 ? cameraPage : i == 5 ? gpsPage : i == 6 ? audioPage(media) : i == 7 ? videoPage(media) : i == 8 ? static_cast<QWidget*>(history) : new QWidget);
     raw_ = new QPlainTextEdit;
     raw_->setObjectName(QStringLiteral("fileInfoRaw"));
     raw_->setReadOnly(true);
     raw_->setLineWrapMode(QPlainTextEdit::NoWrap);
     pages->addWidget(raw_);
     connect(categories, &QListWidget::currentRowChanged, this, [this, pages](int r) {
-        if (r == pages->count() - 1) raw_->setPlainText(QString::fromStdString(img::xmpText(img::fileInfoPreview(xmp_, info()))));
+        if (refusedDates_.isEmpty()) error_->hide();
+        if (r == pages->count() - 1) showRaw();
         pages->setCurrentIndex(std::max(0, r));
         QSettings().setValue(QStringLiteral("fileInfo/category"), r);
     });
+    error_ = new QLabel;
+    error_->setObjectName(QStringLiteral("fileInfoError"));
+    error_->setWordWrap(true);
+    error_->setTextFormat(Qt::PlainText);
+    error_->hide();
+    main->addWidget(error_);
     // La boîte se rouvre sur la dernière page montrée
     categories->setCurrentRow(std::clamp(QSettings().value(QStringLiteral("fileInfo/category")).toInt(), 0, categories->count() - 1));
 
@@ -421,10 +432,209 @@ img::Document::FileInfo FileInfoDialog::info() const
     return f;
 }
 
+QString FileInfoDialog::MediaRow::now() const { return line ? line->text() : text->toPlainText(); }
+
+// Une ligne des pages audio et vidéo : modifiable si PhotoCraft la modifie, sinon en lecture seule
+void FileInfoDialog::mediaRow(QFormLayout* form, const QString& label, const char* key, const img::MediaInfo& media, bool tall)
+{
+    const auto at = media.find(std::string_view(key));
+    const QString value = at == media.end() ? QString() : QString::fromStdString(at->second), name = QStringLiteral("fileInfoMedia.") + QLatin1String(key);
+    MediaRow row;
+    row.label = label;
+    if (tall) {
+        row.text = new QPlainTextEdit(value);
+        row.text->setObjectName(name);
+        row.text->setFixedHeight(64);
+        form->addRow(tr("%1 :").arg(label), row.text);
+    } else {
+        row.line = new QLineEdit(value);
+        row.line->setObjectName(name);
+        row.line->setCursorPosition(0);
+        form->addRow(tr("%1 :").arg(label), row.line);
+    }
+    row.opening = row.now();
+    if (std::ranges::any_of(img::kMediaFields, [&](const img::MediaField& f) { return std::string_view(f.key) == key; })) media_.insert(QLatin1String(key), row);
+    else if (row.line) row.line->setReadOnly(true);
+}
+
+// Une date incomplète est admise (2024, 2024-05). Une date fausse s'efface à l'écran, et celle du paquet reste
+void FileInfoDialog::mediaDateRow(QFormLayout* form, const QString& label, const char* key, const img::MediaInfo& media)
+{
+    mediaRow(form, label, key, media);
+    MediaRow& row = media_[QLatin1String(key)];
+    const auto shown = [](const std::string& date) { return QString::fromStdString(date).replace(QLatin1Char('T'), QLatin1Char(' ')); };
+    if (const auto date = img::mediaDate(row.opening.toStdString())) row.line->setText(shown(*date));
+    row.opening = row.line->text();
+    row.line->setMaxLength(std::max<int>(40, int(row.opening.size())));
+    connect(row.line, &QLineEdit::textEdited, this, [this, id = QString::fromLatin1(key)] { refusedDates_.remove(id); });
+    connect(row.line, &QLineEdit::editingFinished, this, [this, shown, line = row.line, id = QString::fromLatin1(key), opening = row.opening] {
+        if (line->text() == opening || refusedDates_.contains(id)) return;
+        if (const auto date = img::mediaDate(line->text().toStdString())) {
+            line->setText(shown(*date));
+            return;
+        }
+        line->clear();
+        refusedDates_.insert(id);
+        dateJustRefused_ = true; // Entrée dans la ligne ne ferme pas la boîte sur une date effacée
+        QTimer::singleShot(0, this, [this] { dateJustRefused_ = false; });
+        error_->setText(tr("Entrez une date valide, par exemple 2024, 2024-05 ou 2024-05-06."));
+        error_->show();
+    });
+}
+
+static QFormLayout* mediaForm(QWidget*& page)
+{
+    auto* scroll = new QScrollArea;
+    scroll->setWidgetResizable(true);
+    scroll->setFrameShape(QFrame::NoFrame);
+    auto* body = new QWidget;
+    scroll->setWidget(body);
+    page = scroll;
+    return new QFormLayout(body);
+}
+
+static QFrame* mediaRule()
+{
+    auto* rule = new QFrame;
+    rule->setFrameShape(QFrame::HLine);
+    return rule;
+}
+
+QWidget* FileInfoDialog::audioPage(const img::MediaInfo& media)
+{
+    QWidget* page = nullptr;
+    QFormLayout* form = mediaForm(page);
+    // Le titre et la mention de copyright sont ceux d'Élémentaire
+    auto* title = new QLineEdit(title_->text());
+    title->setObjectName(QStringLiteral("fileInfoAudioTitle"));
+    connect(title, &QLineEdit::textEdited, title_, &QLineEdit::setText);
+    connect(title_, &QLineEdit::textEdited, title, &QLineEdit::setText);
+    form->addRow(tr("Titre :"), title);
+    mediaRow(form, tr("Artiste"), "artist", media);
+    mediaRow(form, tr("Album"), "album", media);
+    mediaRow(form, tr("Numéro de piste"), "trackNumber", media);
+    mediaRow(form, tr("Genre"), "genre", media);
+    mediaRow(form, tr("Compositeur"), "composer", media);
+    mediaRow(form, tr("Ingénieur"), "engineer", media);
+    mediaDateRow(form, tr("Date de sortie"), "releaseDate", media);
+    mediaRow(form, tr("Date de création"), "creationDate", media);
+    auto* rights = new QPlainTextEdit;
+    rights->setObjectName(QStringLiteral("fileInfoAudioCopyright"));
+    rights->setFixedHeight(64);
+    rights->setPlainText(copyright_->toPlainText());
+    const auto follow = [this](QPlainTextEdit* from, QPlainTextEdit* to) {
+        connect(from, &QPlainTextEdit::textChanged, to, [from, to] {
+            if (const QString text = from->toPlainText(); text != to->toPlainText()) to->setPlainText(text);
+        });
+    };
+    follow(copyright_, rights);
+    follow(rights, copyright_);
+    form->addRow(tr("Mention de copyright :"), rights);
+    mediaRow(form, tr("Outil de création"), "creatorTool", media);
+    mediaRow(form, tr("Commentaires"), "comments", media, true);
+    form->addRow(mediaRule());
+    mediaRow(form, tr("Fréquence d'échantillonnage"), "sampleRate", media);
+    mediaRow(form, tr("Type d'échantillon"), "sampleType", media);
+    mediaRow(form, tr("Canaux"), "channels", media);
+    form->addRow(new QLabel(QStringLiteral("<b>%1</b>").arg(tr("Durée"))));
+    mediaRow(form, tr("Valeur"), "durationValue", media);
+    mediaRow(form, tr("Échelle"), "durationScale", media);
+    form->addRow(mediaRule());
+    mediaRow(form, tr("Format"), "audioFormat", media);
+    auto* loop = new QCheckBox(tr("Boucle"));
+    loop->setObjectName(QStringLiteral("fileInfoMedia.loop"));
+    loop->setChecked(media.at("loop") == "1");
+    loop->setEnabled(false);
+    form->addRow(QString(), loop);
+    mediaRow(form, tr("Nombre de temps"), "numberOfBeats", media);
+    mediaRow(form, tr("Tempo"), "tempo", media);
+    mediaRow(form, tr("Note fondamentale"), "rootNote", media);
+    mediaRow(form, tr("Mode d'étirement"), "stretchMode", media);
+    mediaRow(form, tr("Instrument"), "instrument", media);
+    return page;
+}
+
+QWidget* FileInfoDialog::videoPage(const img::MediaInfo& media)
+{
+    QWidget* page = nullptr;
+    QFormLayout* form = mediaForm(page);
+    mediaRow(form, tr("Cadence d'images"), "frameRate", media);
+    mediaRow(form, tr("Compresseur"), "compressor", media);
+    mediaRow(form, tr("Ordre des trames"), "fieldOrder", media);
+    mediaRow(form, tr("Mode alpha"), "alphaMode", media);
+    mediaRow(form, tr("Largeur de l'image vidéo"), "frameWidth", media);
+    mediaRow(form, tr("Hauteur de l'image vidéo"), "frameHeight", media);
+    mediaRow(form, tr("Rapport L/H des pixels"), "pixelAspectRatio", media);
+    form->addRow(mediaRule());
+    mediaRow(form, tr("Nom de la bande"), "tapeName", media);
+    mediaRow(form, tr("Scène"), "scene", media);
+    mediaRow(form, tr("Plan/Prise"), "shotTake", media);
+    mediaDateRow(form, tr("Date de tournage"), "shotDate", media);
+    mediaRow(form, tr("Commentaire du journal"), "logComment", media, true);
+    form->addRow(mediaRule());
+    mediaRow(form, tr("Nom de la bande de remplacement"), "alternateTapeName", media);
+    mediaRow(form, tr("Timecode de début"), "startTimecode", media);
+    mediaRow(form, tr("Timecode de remplacement"), "alternateTimecode", media);
+    return page;
+}
+
+img::MediaInfo FileInfoDialog::mediaEdits() const
+{
+    img::MediaInfo edits;
+    for (auto row = media_.cbegin(); row != media_.cend(); ++row)
+        if (const QString now = row->now(); now != row->opening && !refusedDates_.contains(row.key())) edits[row.key().toStdString()] = now.toStdString();
+    return edits;
+}
+
+QString FileInfoDialog::refusal(std::string& packet) const
+{
+    const img::Document::FileInfo now = info();
+    for (const std::string* text : {&now.title, &now.author, &now.authorTitle, &now.description, &now.keywords, &now.copyright, &now.copyrightUrl})
+        if (!img::validXmpText(*text)) return tr("Une ligne d'Élémentaire contient un caractère qu'un paquet XMP ne peut pas garder.");
+    packet = img::fileInfoPreview(xmp_, now);
+    const img::MediaInfo edits = mediaEdits();
+    if (edits.empty()) return {};
+    std::string refused;
+    if (auto next = img::writeMediaInfo(packet, edits, refused)) {
+        packet = std::move(*next);
+        return {};
+    }
+    if (refused == "xmp") return tr("Le paquet XMP de ce fichier est illisible : ses données audio et vidéo ne peuvent pas être modifiées.");
+    const MediaRow row = media_.value(QString::fromStdString(refused));
+    if (refused == "alternateTimecode" && row.now().size() <= 1000) return tr("%1 : le paquet garde déjà cette valeur sous une forme inconnue.").arg(row.label);
+    if (refused == "releaseDate" || refused == "shotDate") return tr("Entrez une date valide, par exemple 2024, 2024-05 ou 2024-05-06.");
+    if (refused == "tempo" || refused == "numberOfBeats") return tr("%1 : entrez un nombre.").arg(row.label);
+    if (refused == "rootNote") return tr("%1 : entrez une note de C à B, avec # pour un dièse.").arg(row.label);
+    return tr("%1 : le texte est trop long, ou contient un caractère qu'un paquet XMP ne peut pas garder.").arg(row.label);
+}
+
+// Données brutes : le paquet qu'écrirait OK, ou la raison de son refus, sans paquet partiel
+void FileInfoDialog::showRaw()
+{
+    std::string packet;
+    const QString why = refusal(packet);
+    raw_->setPlainText(why.isEmpty() ? QString::fromStdString(img::xmpText(packet)) : QString());
+    error_->setText(why);
+    error_->setVisible(!why.isEmpty());
+}
+
+void FileInfoDialog::accept()
+{
+    if (dateJustRefused_) return;
+    std::string packet;
+    if (const QString why = refusal(packet); !why.isEmpty()) {
+        error_->setText(why);
+        error_->show();
+        return;
+    }
+    if (!mediaEdits().empty()) packet_ = std::move(packet);
+    QDialog::accept();
+}
+
 bool runFileInfo(QWidget* parent, Session* session)
 {
     FileInfoDialog dlg(parent, session->doc(), session->title());
     if (dlg.exec() != QDialog::Accepted) return false;
-    session->setFileInfo(dlg.info());
+    session->setFileInfo(dlg.info(), dlg.packet());
     return true;
 }

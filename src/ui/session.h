@@ -137,10 +137,12 @@ public:
     bool imageAssets() const { return imageAssets_; }
     void setImageAssets(bool on) { imageAssets_ = on; }
     // Fichier › Informations : hors de l'historique, mais le document est à enregistrer
-    void setFileInfo(const img::Document::FileInfo& info)
+    // xmp : le paquet où les données audio et vidéo ont changé ; sans lui, celui du document
+    void setFileInfo(const img::Document::FileInfo& info, const std::optional<std::string>& xmp = {})
     {
-        if (doc_.info == info) return;
+        if (doc_.info == info && (!xmp || *xmp == doc_.xmp)) return;
         doc_.info = info;
+        if (xmp) doc_.xmp = *xmp;
         setModified(true);
     }
     // Couleur (alpha droit) moyennée sur un carré de size × size autour du pixel p, rognée au document : image

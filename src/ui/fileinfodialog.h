@@ -1,13 +1,20 @@
 // Fichier › Informations… : la boîte de Photoshop, ses douze catégories à gauche. Comme dans PhotoCraft, Élémentaire se
-// modifie, Données de l'appareil photo, Données GPS et Historique se lisent, Données brutes montre le paquet XMP que
-// laisserait OK, et les pages Origine, IPTC, Extension IPTC, audio, vidéo, DICOM et Balises de ressource sont vides.
+// modifie, Données audio et Données vidéo en partie, Données de l'appareil photo, Données GPS et Historique se lisent, Données
+// brutes montre le paquet XMP que laisserait OK, et les pages Origine, IPTC, Extension IPTC, DICOM et Balises de ressource sont vides.
 #pragma once
 
 #include "core/document.h"
+#include "core/xmp.h"
 
 #include <QDialog>
+#include <QMap>
+#include <QSet>
+
+#include <optional>
 
 class QComboBox;
+class QFormLayout;
+class QLabel;
 class QLineEdit;
 class QListWidget;
 class QPlainTextEdit;
@@ -18,8 +25,30 @@ class FileInfoDialog : public QDialog {
 public:
     FileInfoDialog(QWidget* parent, const img::Document& doc, const QString& documentName);
     img::Document::FileInfo info() const;
+    // Le paquet où des lignes audio ou vidéo ont changé ; rien si elles sont intactes
+    std::optional<std::string> packet() const { return packet_; }
+    void accept() override;
 
 private:
+    struct MediaRow {
+        QLineEdit* line = nullptr;
+        QPlainTextEdit* text = nullptr;
+        QString label, opening;
+        QString now() const;
+    };
+    QWidget* audioPage(const img::MediaInfo& media);
+    QWidget* videoPage(const img::MediaInfo& media);
+    void mediaRow(QFormLayout* form, const QString& label, const char* key, const img::MediaInfo& media, bool tall = false);
+    void mediaDateRow(QFormLayout* form, const QString& label, const char* key, const img::MediaInfo& media);
+    img::MediaInfo mediaEdits() const;
+    QString refusal(std::string& packet) const; // la raison qui empêche OK, ou le paquet qu'il écrirait
+    void showRaw();
+
+    QMap<QString, MediaRow> media_;
+    QSet<QString> refusedDates_; // montrées vides, sans effacer la date du paquet
+    bool dateJustRefused_ = false;
+    QLabel* error_ = nullptr;
+    std::optional<std::string> packet_;
     QLineEdit *title_ = nullptr, *author_ = nullptr, *authorTitle_ = nullptr, *copyrightUrl_ = nullptr;
     QPlainTextEdit *description_ = nullptr, *keywords_ = nullptr, *copyright_ = nullptr, *raw_ = nullptr;
     QComboBox* status_ = nullptr;

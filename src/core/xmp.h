@@ -6,6 +6,7 @@
 #include "document.h"
 #include "exif.h"
 
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -19,6 +20,26 @@ Document::FileInfo readFileInfo(const std::string& xmp);
 std::string writeFileInfo(const std::string& xmp, const Document::FileInfo& info);
 // Ce que montre Données brutes : le paquet que donnerait OK, ou le paquet illisible tel quel tant que rien n'a changé
 std::string fileInfoPreview(const std::string& xmp, const Document::FileInfo& info);
+// Les pages Données audio et Données vidéo (PhotoCraft, file_cmds/info/media.rs) : les propriétés XMP Dynamic Media qui se
+// modifient, sous le nom que leur donne la boîte. readMediaInfo donne aussi celles qui ne font que se lire
+struct MediaField {
+    enum Kind { Text, Date, Number, Note, Timecode };
+    const char *key, *property;
+    Kind kind = Text;
+};
+inline constexpr MediaField kMediaFields[] = {
+    {"artist", "artist"}, {"album", "album"}, {"genre", "genre"}, {"composer", "composer"}, {"engineer", "engineer"}, {"releaseDate", "releaseDate", MediaField::Date},
+    {"comments", "comment"}, {"numberOfBeats", "numberOfBeats", MediaField::Number}, {"tempo", "tempo", MediaField::Number}, {"rootNote", "key", MediaField::Note},
+    {"instrument", "instrument"}, {"tapeName", "tapeName"}, {"scene", "scene"}, {"shotTake", "shotName"}, {"shotDate", "shotDate", MediaField::Date},
+    {"logComment", "logComment"}, {"alternateTapeName", "altTapeName"}, {"alternateTimecode", "altTimecode", MediaField::Timecode}};
+using MediaInfo = std::map<std::string, std::string, std::less<>>;
+MediaInfo readMediaInfo(const std::string& xmp);
+// Le paquet avec ces valeurs, le reste caractère pour caractère. Rien si une valeur est refusée : refused dit laquelle, « xmp »
+// pour un paquet illisible
+std::optional<std::string> writeMediaInfo(const std::string& xmp, const MediaInfo& edits, std::string& refused);
+// Une date XMP : l'année, le mois, le jour, ou le jour et l'heure ; « / » et l'espace y valent « - » et « T ». Rien si elle est fausse
+std::optional<std::string> mediaDate(std::string_view typed);
+bool validXmpText(std::string_view text); // sans caractère interdit en XML
 // Le paquet à enregistrer avec le document : à l'endroit et à sa résolution. Vide sans paquet ni information
 std::string documentXmp(const Document& doc);
 // Le paquet d'un nouveau document : logiciel, dates (toutes égales à now, ISO 8601), format, mode RVB et profil
