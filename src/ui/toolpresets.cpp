@@ -904,6 +904,7 @@ ToolPresetList::ToolPresetList(ToolState* tools, bool compact, QWidget* parent) 
     connect(delete_, &QToolButton::clicked, this, [this] {
         if (QListWidgetItem* item = list_->currentItem()) ToolPresetLibrary::instance().remove(item->data(Qt::UserRole).toInt());
     });
+    if (compact) list_->viewport()->installEventFilter(this);
     connect(list_, &QListWidget::itemClicked, this, [this](QListWidgetItem* item) { emit chosen(item->data(Qt::UserRole).toInt()); });
     connect(list_, &QListWidget::itemChanged, this, [this](QListWidgetItem* item) {
         const int index = item->data(Qt::UserRole).toInt();
@@ -1139,11 +1140,31 @@ void ToolPresetList::refresh()
         if (currentOnly_->isChecked() && p.tool != tools_->tool) continue;
         auto* item = new QListWidgetItem(icons::get(QLatin1String(toolInfo(p.tool).icon)), p.name, list_);
         item->setData(Qt::UserRole, static_cast<int>(i));
+        item->setToolTip(p.name); // en entier, même coupé (PhotoCraft #19788)
         item->setFlags(item->flags() | Qt::ItemIsEditable);
     }
     delete_->setEnabled(list_->count() > 0);
     marked_ = 0;
     mark();
+}
+
+// Dans le sélecteur, un clic sous les lignes retire le surlignage sans rien appliquer, et la liste reste ouverte (PhotoCraft #19788)
+bool ToolPresetList::eventFilter(QObject* watched, QEvent* event)
+{
+    if (event->type() == QEvent::MouseButtonPress || event->type() == QEvent::MouseButtonRelease) {
+        const auto* e = static_cast<QMouseEvent*>(event);
+        const QPoint at = e->position().toPoint();
+        if (e->button() == Qt::LeftButton && !list_->itemAt(at)) {
+            if (event->type() == QEvent::MouseButtonPress) emptyPress_ = at;
+            else if (emptyPress_ && (at - *emptyPress_).manhattanLength() <= 6) {
+                tools_->toolPreset.clear();
+                mark();
+                list_->setCurrentItem(nullptr);
+            }
+        }
+        if (event->type() == QEvent::MouseButtonRelease || list_->itemAt(at)) emptyPress_.reset();
+    }
+    return QWidget::eventFilter(watched, event);
 }
 
 void ToolPresetList::mark()

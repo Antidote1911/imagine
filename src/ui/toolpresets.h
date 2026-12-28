@@ -6,6 +6,7 @@
 #include "toolstate.h"
 
 #include <QColor>
+#include <QPoint>
 #include <QObject>
 #include <QVariantMap>
 #include <QWidget>
@@ -105,6 +106,9 @@ signals:
     void createRequested();    // « Créer un outil prédéfini »
     void managerRequested();   // « Gestionnaire des paramètres prédéfinis… »
 
+protected:
+    bool eventFilter(QObject* watched, QEvent* event) override;
+
 private:
     void askConvertAll();
     bool askSaveSet();
@@ -118,4 +122,5 @@ private:
     QCheckBox* currentOnly_ = nullptr;
     QToolButton* delete_ = nullptr;
     quint64 marked_ = 0;
+    std::optional<QPoint> emptyPress_; // clic commencé sous les lignes du sélecteur
 };
