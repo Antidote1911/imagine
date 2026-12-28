@@ -8844,7 +8844,7 @@ private slots:
         QVERIFY(w.command(QStringLiteral("view.clearGuides"))->isEnabled());
         w.command(QStringLiteral("view.clearGuides"))->trigger();
         QVERIFY(d.guides.empty());
-        QCOMPARE(s->history().label(s->history().index()), QStringLiteral("Effacer tous les repères"));
+        QCOMPARE(s->history().label(s->history().index()), std::string("Effacer tous les repères"));
         s->undo();
         QCOMPARE(d.guides.size(), size_t(5));
         // Choisir un repère (outil Déplacement) puis Effacer les repères sélectionnés

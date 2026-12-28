@@ -2342,6 +2342,11 @@ est terminée. Les écarts qui restent sont en section 7.
 - [x] Supprimer une composition de calques demande confirmation, avec « Ne plus afficher » (PhotoCraft #30484), puis plus
       aucune n'est choisie. La lecture du montage n'est pas arrêtée puis reprise autour de la question.
 - [x] Effacer les repères s'appelle « Effacer tous les repères » dans l'historique (PhotoCraft #30843).
+- [x] Fichiers, second passage : actions et préréglages illisibles gardés de côté (PhotoCraft #3346), EXIF et GPS de la photo (#7436,
+      #4876), relief des PNG (#6063), profil PNG abîmé (#8599), extension en minuscules ou majuscules (#1941, #25903), page Interface
+      en trois groupes (#15554), résolution de Taille de l'image (#6979), actions et lots (#7207, #7367). Essais `test_408_fichiers`.
+- [ ] EXIF : pas écrit en JPEG XL, JPEG 2000 ni AVIF, pas relu d'un BigTIFF ; lecture depuis un RAW ou un HEIF sans essai. Commandes
+      récentes de la recherche (PhotoCraft #1824). Noms d'actions `.atn` anciens sans Unicode, lus en Latin-1.
 - [x] Pointeur de la Sélection de tranche, flèche et couteau (#26587), boîte Diffusion rouverte où on l'a laissée (#29478). Déjà
       conforme : #19398 (tous les calques collés sont sélectionnés). Série 401, essai `sliceSelectPointerAndDiffusePlace`.
 - [x] Menu du panneau Calques réduit au sous-menu Groupe d'onglets pendant un recadrage (#17661) ; barre des tâches sous la boîte de

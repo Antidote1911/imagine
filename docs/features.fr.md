@@ -1991,6 +1991,13 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   « Aplatir l'image » n'est pas cochée. Une action rejouée ne demande rien.
 - **Masquer la vidéo modifiée** vide un calque vidéo sans métrage ; sa peinture revient quand on l'affiche à nouveau.
 - Supprimer une composition de calques demande confirmation ; « Ne plus afficher » passe la question les fois suivantes.
+- Un fichier d'actions ou de préréglages illisible n'est jamais écrasé : l'original est gardé dans le dossier `Unreadable` des
+  données d'Imagine, et un message le signale.
+- Les données EXIF et GPS d'une photo restent dans les fichiers JPEG, PNG, WebP, TIFF, PSD et `.imagine` enregistrés. **Enregistrer
+  pour le web** ne les écrit qu'avec Toutes les métadonnées. JPEG XL, JPEG 2000 et AVIF ne les gardent pas.
+- **Préférences › Gestion des fichiers** choisit l'extension en minuscules ou en majuscules.
+- **Taille de l'image** : avec le rééchantillonnage, changer la résolution garde la taille d'impression quand l'unité est physique.
+- Un traitement par lots qui écrit ses fichiers passe les étapes Exporter sous.
 - Dans le panneau **Caractère**, une valeur hors plage est remplacée par la plus proche.
 - Texte : outils Texte horizontal et vertical et les deux Masques de texte (`T`) : un clic pose un texte de point, un glisser un cadre de paragraphe ; police, style, taille, lissage, alignement et couleur dans la barre d'options et dans la barre des tâches contextuelle qui flotte sous le texte saisi (police, corps, couleur, alignement, texte déformé ; déplacée par sa poignée, position épinglée ou réinitialisée, Fenêtre › Barre des tâches contextuelle) ; Ctrl + Entrée ou Échap valide, Ctrl + . annule ; les calques de texte restent modifiables après une taille d'image ou une transformation ; menu Texte : lissage, orientation, Créer un tracé de travail, Convertir en forme, conversion point/paragraphe, Pixelliser le calque de texte
 - Pendant la saisie d'un texte, Alt+Retour arrière et Alt+Suppr effacent un mot. Ctrl+Maj+L, C, R, J ou F aligne tout le

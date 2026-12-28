@@ -1840,6 +1840,13 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   replayed action never asks.
 - **Hide Altered Video** empties a video layer without footage; its paint returns when shown again.
 - Deleting a layer comp asks for confirmation; **Don't show again** skips the question next time.
+- An unreadable actions or presets file is never overwritten: the original is kept in the `Unreadable` folder of Imagine's data, and
+  a message says so.
+- A photo's EXIF and GPS data stays in the JPEG, PNG, WebP, TIFF, PSD and `.imagine` files you save. **Save for Web** writes it only
+  with All metadata. JPEG XL, JPEG 2000 and AVIF do not keep it.
+- **Preferences › File Handling** sets a lower- or upper-case file extension.
+- **Image Size**: with resampling on, changing the resolution keeps the print size when the unit is physical.
+- A batch that writes its files skips Export As steps.
 - In the **Character** panel, an out-of-range value is replaced by the closest one.
 - Type: Horizontal and Vertical Type and the two Type Mask tools (`T`): a click starts point text, a drag a paragraph box; font, style, size, anti-aliasing, alignment and colour in the options bar and in the floating Contextual Task Bar under the text being typed (font, size, colour, alignment, Warp Text; drag it by its grip, pin or reset its position, Window › Contextual Task Bar); Ctrl+Enter or Esc commits, Ctrl+. cancels; text layers stay editable through resizing and transforms; Type menu: anti-aliasing, orientation, Create Work Path, Convert to Shape, point/paragraph conversion, Rasterize Type Layer
 - While editing text, Alt+Backspace and Alt+Delete delete a word. Ctrl+Shift+L, C, R, J or F aligns the whole text left,
