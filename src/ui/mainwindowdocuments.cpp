@@ -1292,6 +1292,46 @@ void MainWindow::startTransform(int mode, bool controls)
     else if (!open) noticeSmartFilters(c);
 }
 
+// Ctrl+Alt+T, sans article de menu : la boîte s'ouvre sur une copie des calques choisis ou, d'une sélection, de ses pixels ;
+// Échap retire la copie, valider n'ajoute qu'un état. Un calque lié n'est pas copié : la boîte prend tous ceux du lien
+// (PhotoCraft #352, #11243)
+void MainWindow::startTransformCopy()
+{
+    CanvasWidget* c = currentCanvas();
+    Session* s = idleSession();
+    if (!c || !s || c->isStroking() || c->isTransforming() || !s->doc().hasActive()) return;
+    if (c->pathTransformTarget() && s->toolPath() != Session::kLayerPath) return; // un tracé seul n'a pas de calque à copier
+    if (!s->doc().hasSelection() && !s->maskTransformTarget() && (s->linkedToBackground() || s->movedBlocks().size() > s->doc().selectedBlocks().size()))
+        return startTransform(int(CanvasWidget::TransformMode::Free));
+    if (refusesHiddenTransform()) return;
+    if (!s->stageCopy()) {
+        if (s->doc().hasSelection())
+            QMessageBox::warning(this, QStringLiteral("Imagine"), tr("Impossible d'exécuter la commande : la zone sélectionnée est vide."));
+        return;
+    }
+    if (!canTransform(s)) return s->finishPlacement(false);
+    if (!c->beginTransform()) {
+        s->finishPlacement(false);
+        QMessageBox::information(this, tr("Imagine"), tr("Impossible de transformer : le calque ou la zone sélectionnée est vide."));
+        return;
+    }
+    noticeSmartFilters(c);
+}
+
+// Ctrl+Alt+Maj+T : la dernière transformation, répétée sur une copie, en un état ; refusée, elle ne laisse pas de copie
+void MainWindow::repeatTransformCopy()
+{
+    CanvasWidget* c = currentCanvas();
+    Session* s = idleSession();
+    if (!c || !s || c->isStroking() || c->isTransforming() || !s->doc().hasActive() || c->pathTransformTarget()) return;
+    const bool turned = tools_.turnFor(s, s->docRect().size()).has_value();
+    if ((!turned && !tools_.lastTransform) || refusesHiddenTransform() || !s->stageCopy(true)) return;
+    if (!canTransform(s, true)) return s->finishPlacement(false);
+    if (turned ? c->repeatTurn() : c->repeatTransform(*tools_.lastTransform)) return;
+    s->finishPlacement(false);
+    statusBar()->showMessage(tr("Rien à transformer : le calque ou la sélection est vide."), 5000);
+}
+
 // Les filtres dynamiques sont désactivés pendant l'aperçu (PhotoCraft #17909, #21137) ; sous un bouton tenu, l'avis attend
 // le relâchement
 void MainWindow::noticeSmartFilters(CanvasWidget* c)

@@ -731,6 +731,8 @@ private:
     void modifySelection(int kind, const char* key, const QString& title, const QString& label, double min, double max, int decimals, bool boundsOption);
     // Transformation manuelle
     void startTransform(int mode, bool controls = false); // controls : par les poignées de l'outil Déplacement
+    void startTransformCopy();
+    void repeatTransformCopy();
     void noticeSmartFilters(CanvasWidget* c);
     void showFilterNotice(int notice);
     void changeWarpGrid(int columns, int rows); // Session::FilterNotice
@@ -802,6 +804,7 @@ private:
     void updateZoomVariants();
     QAction* zoomVariants_[2] = {nullptr, nullptr};
     QAction* newLayerAtOnce_ = nullptr;
+    std::array<QAction*, 2> transformCopies_{}; // Transformation manuelle et Répéter, sur une copie
     QHash<QString, QAction*> adjustAgain_; // raccourci d'un réglage avec Alt en plus
     bool lastAdjustment_ = false;
     void deleteKey(); // Suppr sans sélection dans la vue, ou Retour arrière

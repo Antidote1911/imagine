@@ -1706,6 +1706,23 @@ void MainWindow::updateZoomVariants()
         if (!taken.contains(chord)) keys << QKeySequence(chord);
     }
     newLayerAtOnce_->setShortcuts(keys);
+    // Transformation manuelle et Répéter, avec Alt en plus : sur une copie (PhotoCraft #352)
+    for (const bool again : {false, true}) {
+        QAction*& copy = transformCopies_[again];
+        if (!copy) {
+            copy = new QAction(this);
+            copy->setObjectName(again ? QStringLiteral("transformAgainCopy") : QStringLiteral("freeTransformCopy"));
+            addAction(copy);
+            connect(copy, &QAction::triggered, this, [this, again] { again ? repeatTransformCopy() : startTransformCopy(); });
+        }
+        QList<QKeySequence> chords;
+        for (const QKeySequence& k : commands_.value(again ? QStringLiteral("edit.transform.again") : QStringLiteral("edit.freeTransform"))->shortcuts()) {
+            if (k.count() != 1 || (k[0].keyboardModifiers() & Qt::AltModifier)) continue;
+            const QKeyCombination chord(k[0].keyboardModifiers() | Qt::AltModifier, k[0].key());
+            if (!taken.contains(chord)) chords << QKeySequence(chord);
+        }
+        copy->setShortcuts(chords);
+    }
     // Le raccourci d'un réglage avec Alt en plus ouvre sa boîte aux derniers réglages (PhotoCraft #8900)
     for (const char* name : {"levels", "curves", "hueSaturation", "colorBalance", "brightnessContrast", "exposure", "vibrance", "photoFilter", "channelMixer",
                              "selectiveColor", "colorLookup", "gradientMap", "threshold", "posterize", "shadowsHighlights", "hdrToning", "replaceColor", "matchColor"}) {

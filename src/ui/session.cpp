@@ -1716,8 +1716,8 @@ void Session::commit(const QString& label, img::History::Change change)
         const img::Layer* was = history_.currentLayer(bottom.uid);
         backgroundChanged = was && was->background != bottom.background;
     }
-    // Si la transformation a déplacé l'image, sa validation est aussi celle du placement.
-    const std::string name = (placement_ ? placement_->label : label).toStdString();
+    // Si la transformation a déplacé l'image, sa validation est aussi celle du placement ; une copie prend le nom de la transformation.
+    const std::string name = (placement_ && placement_->copy == StagedCopy::None ? placement_->label : label).toStdString();
     placement_.reset();
     img::numberChannels(doc_.channels);
     const bool changed = modified_ || !history_.onlySelectionChanged(doc_); // choisir une zone ne modifie pas le document (PhotoCraft #6865)
@@ -10558,6 +10558,14 @@ bool Session::viaLocked(bool cut) const
 
 bool Session::layerVia(bool cut, img::Rgba8 background, bool pixels, const ViaLook& look)
 {
+    const QString label = makeLayerVia(cut, background, pixels, look);
+    if (label.isEmpty()) return false;
+    commit(label);
+    return true;
+}
+
+QString Session::makeLayerVia(bool cut, img::Rgba8 background, bool pixels, const ViaLook& look)
+{
     const auto dress = [&look](img::Layer& l) {
         if (!look.name.isEmpty()) l.name = look.name.toStdString();
         if (look.opacity >= 0) l.opacity = static_cast<uint8_t>(qRound(std::min(look.opacity, 100.) * 2.55));
@@ -10565,19 +10573,18 @@ bool Session::layerVia(bool cut, img::Rgba8 background, bool pixels, const ViaLo
         if (look.color >= 0) l.color = static_cast<uint8_t>(look.color);
     };
     img::Layer* layer = doc_.activeLayer();
-    if (!layer || (cut && doc_.selectedLayers().size() > 1)) return false; // Couper ne prend qu'un calque (PhotoCraft #30560)
+    if (!layer || (cut && doc_.selectedLayers().size() > 1)) return {}; // Couper ne prend qu'un calque (PhotoCraft #30560)
     const bool wholeShape = doc_.hasSelection() && !cut && !pixels && layer->shape && doc_.selectedLayers().size() == 1;
     // Plusieurs calques, ou un groupe, se dupliquent : l'état porte ce nom (PhotoCraft #30551)
     const bool several = doc_.selectedLayers().size() > 1, group = layer->group && !layer->artboard && !layer->frame;
     const QString label = cut ? tr("Calque par Couper") : wholeShape ? tr("Calque de forme par Copier") : several ? tr("Dupliquer les calques") : group ? tr("Dupliquer le calque") : tr("Calque par Copier");
     if ((!doc_.hasSelection() || wholeShape) && !cut) {
-        if (!doc_.duplicateSelected(copySuffix())) return false;
+        if (!doc_.duplicateSelected(copySuffix())) return {};
         for (const int i : doc_.selectedLayers()) doc_.layer(i).locks = 0; // la copie n'est pas verrouillée (PhotoCraft)
         dress(*doc_.activeLayer());
         emit layersChanged();
         emit pixelsChanged(docRect());
-        commit(label);
-        return true;
+        return label;
     }
     std::optional<img::Layer> drawn; // une forme n'a pas de pixels à elle : ceux qu'elle montre
     if (layer->shape && !cut) {
@@ -10586,16 +10593,16 @@ bool Session::layerVia(bool cut, img::Rgba8 background, bool pixels, const ViaLo
         img::rasterizeShapeStroke(*drawn, doc_.bounds());
         layer = &*drawn;
     }
-    if (!layer->hasPixels() || (cut && layer->pixelsLocked()) || viaLocked(cut)) return false;
+    if (!layer->hasPixels() || (cut && layer->pixelsLocked()) || viaLocked(cut)) return {};
     const img::Mask sel = doc_.selection();
     const img::Rect area = (sel.empty() ? layer->bounds() : sel.bounds()).intersected(doc_.bounds());
-    if (area.empty()) return false;
+    if (area.empty()) return {};
     std::vector<uint8_t> px(static_cast<size_t>(area.w) * area.h * 4);
     layer->pixels.readRect(area.translated(-layer->x, -layer->y), px.data(), area.w * 4);
     if (!sel.empty()) img::maskPixels(px.data(), area, area.w * 4, sel);
     bool any = false;
     for (size_t i = 3; i < px.size() && !any; i += 4) any = px[i] > 0;
-    if (!any) return false;
+    if (!any) return {};
     img::Plane exact;
     if (layer->pixels.color()) exact = img::selectedPixels(*layer, sel, area, false);
     if (cut) {
@@ -10628,8 +10635,7 @@ bool Session::layerVia(bool cut, img::Rgba8 background, bool pixels, const ViaLo
     editingMask_ = false;
     emit layersChanged();
     emit pixelsChanged(toQRect(area));
-    commit(label);
-    return true;
+    return label;
 }
 
 bool Session::canApplyMask() const
@@ -11278,6 +11284,19 @@ void Session::stagePlacement(img::Layer layer, bool deselect, const QString& lab
     emit selectionChanged();
 }
 
+bool Session::stageCopy(bool whole)
+{
+    if (placement_ || !duplicateRefusal().isEmpty()) return false;
+    const bool via = !whole && doc_.hasSelection();
+    Placement staged{doc_, tr("Dupliquer le calque"), editingMask_, via ? StagedCopy::Via : StagedCopy::Duplicate, layerCounter_};
+    if (via) {
+        staged.label = makeLayerVia(false, {}, false, ViaLook());
+        if (staged.label.isEmpty()) return false;
+    } else if (!duplicateForMove()) return false;
+    placement_.emplace(std::move(staged));
+    return true;
+}
+
 void Session::finishPlacement(bool keep)
 {
     if (!placement_) return; // une transformation non identique a déjà validé le placement
@@ -11287,6 +11306,7 @@ void Session::finishPlacement(bool keep)
     }
     doc_ = std::move(placement_->before);
     editingMask_ = placement_->editingMask;
+    if (placement_->copy != StagedCopy::None) layerCounter_ = placement_->counter;
     placement_.reset();
     emit layersChanged();
     emit pixelsChanged(docRect());

@@ -8813,6 +8813,8 @@ bool CanvasWidget::commitTransform(const QString& again)
         return false;
     }
     transformedPoints_.clear();
+    if (session_->stagedCopy() == Session::StagedCopy::Via) recorder::command("layer.new.layerViaCopy");
+    else if (session_->stagedCopy() == Session::StagedCopy::Duplicate) recorder::add({.kind = recorder::Kind::DuplicateLayer});
     // La boîte d'un objet dynamique appliquée sans être touchée ajoute quand même une étape (PhotoCraft #17911) ; pas une
     // image qu'on vient d'importer, qui a déjà la sienne
     const bool smartStep = session_->transformingSmartObject() && !session_->placing() && !t.warp && !t.held && !t.contentAware && t.isIdentity() &&

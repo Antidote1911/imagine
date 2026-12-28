@@ -599,6 +599,7 @@ public:
     bool viaLocked(bool cut) const; // Calque par Copier refusé : le calque verrouille tout
     bool layerVia(bool cut, img::Rgba8 background, bool pixels = false) { return layerVia(cut, background, pixels, ViaLook()); }
     bool layerVia(bool cut, img::Rgba8 background, bool pixels, const ViaLook& look);
+    QString makeLayerVia(bool cut, img::Rgba8 background, bool pixels, const ViaLook& look); // sans l'état, dont elle rend le nom
     // Fichier › Scripts : rend le nombre de calques supprimés ou de masques aplatis (rien : pas d'état d'historique)
     int deleteEmptyLayers();
     int flattenAllMasks();
@@ -829,6 +830,11 @@ public:
     // artboard : le plan qui reçoit le calque, au-dessus du calque actif s'il y est déjà ; 0, la place d'un nouveau calque
     void stagePlacement(img::Layer layer, bool deselect, const QString& label, uint64_t artboard = 0);
     void finishPlacement(bool keep);
+    // Transformation manuelle d'une copie (Ctrl+Alt+T) : la copie des calques choisis ou, d'une sélection, de ses pixels
+    // attend sa boîte ; finishPlacement() la garde ou la retire. whole : sans regarder la sélection
+    enum class StagedCopy { None, Duplicate, Via };
+    bool stageCopy(bool whole = false);
+    StagedCopy stagedCopy() const { return placement_ ? placement_->copy : StagedCopy::None; }
     // Une modification de la pile qui peut agrandir le canevas (plans de travail, cadres) : edit rend faux si rien n'a
     // été fait ; sinon un état d'historique label
     // whole : chaque calque y reçoit sa propre valeur, sans copie sur les calques liés par propriété
@@ -2178,6 +2184,8 @@ private:
         img::Document before;
         QString label;
         bool editingMask;
+        StagedCopy copy = StagedCopy::None;
+        int counter = 0; // les noms « Calque N » d'avant
     };
     std::optional<Placement> placement_;
     QList<PendingPlace> pendingPlaces_; // les chemins attendent leur tour dans le document destinataire
