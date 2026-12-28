@@ -317,7 +317,7 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       toujours pas dans le fichier.
 - [x] Série 368 : les menus de fond et de contour (Cadre, formes, Propriétés, barre des tâches) montrent les nuances du Nuancier (#33937, essais
       `frameToolLocksAndStroke` et `shapeFillPaint`). Les couleurs récentes de PhotoCraft n'y sont pas : Imagine n'en garde pas la liste.
-- [ ] Maj pendant le glisser d'un point d'ancrage avec la Sélection directe : aucune contrainte ici ; PhotoCraft n'en documente pas.
+- [x] Maj pendant le glisser d'un point d'ancrage avec la Sélection directe : retenu sur 45° (PhotoCraft #5475)
 - [ ] Dégradé classique sur un objet dynamique : le message de PhotoCraft a aussi En savoir plus (#12584).
 - [ ] Maximiser la compatibilité PSD : PhotoCraft part de Demander (#25904). Ici la question n'a pas de « Ne plus afficher » et viendrait
       à chaque enregistrement ; le départ reste Toujours.
@@ -2237,7 +2237,7 @@ est terminée. Les écarts qui restent sont en section 7.
       menu de la Main (#12022), échelle de mesure cochée (#18888), sens du Zoom gardé (#12066, #18191), prise des rectangles à 100 % (#18123),
       limites de la Pièce (#12453), proportions jusqu'à 999,999 (#18148), Maj sur une poignée (#12739), nom des symétries (#17898), point
       d'insertion après Annuler (#16374), limites du panneau Caractère (#17864). Série 405, essais de `test_404_objetsa.cpp`.
-- [ ] La règle suit les rotations, symétries et recadrages de l'image, avec l'historique.
+- [x] La règle suit les rotations, symétries, recadrages et la zone de travail, avec l'historique ; ses bouts ne sont plus marqués (PhotoCraft #11988)
 - [x] Formes récentes dans le sélecteur (#11884, #25077), Pot de peinture au relâchement (#17744), sélecteur de couleur en Lab (#19716, #19720,
       #25355), menu de la Pipette (#19715, #11747), alertes et curseurs des champs (#16809, #16810, #12669, #17741, #18643), « Seuil » en
       Indexé et Bitmap (#11815, #18509), ordre des outils (#25168), une colonne (#13045), Rotation à 0° (#18744), motif gardé (#17753).
@@ -2262,6 +2262,18 @@ est terminée. Les écarts qui restent sont en section 7.
       demandé incorporé (#14261), couleur d'une étape Remplir (#17471), rayon du Flou par moyenne en ligne de commande (#27242), nom d'étape
       (#17305). Série 408, essais de `test_405_fichiers.cpp`.
 - [ ] Correction de l'objectif par lots : garder les 16 bits (#13990). Nuance dans un document Monochrome (#17478) : à comparer.
+- [x] Noms d'historique des outils de forme, du texte vertical et de la déformation ouverte par la barre (PhotoCraft #13244, #13354, #13223, #13300, #13461, #12058, #17579)
+- [x] Ctrl + clic droit : calques sous le pointeur avec tous les outils ; Ctrl sans cadre de perspective ; Ctrl + Alt des outils d'analyse (PhotoCraft #307, #20622, #17509, #18083, #13457)
+- [x] Touches de zoom et d'épreuve pendant une boîte, molette de Sélectionner et masquer (PhotoCraft #14022, #21311)
+- [x] Flèches d'un pixel d'écran, flèche noire du Lasso, icône de la question sur la forme dynamique (PhotoCraft #9511, #19884, #13175)
+- [ ] Retourner une boîte de transformation tournée et déformée selon ses propres axes (PhotoCraft #20787)
+- [x] L'extension tapée est gardée, un fichier déjà ouvert montre son onglet (PhotoCraft #29967, #6598)
+- [x] Texte : l'outil d'avant revient après la saisie, trois à cinq clics (PhotoCraft #5528, #3493)
+- [x] Mode Masque et cible du masque de fusion ; Ctrl et les repères ; extras et poignées du Déplacement (PhotoCraft #27478, #6294, #6699)
+- [x] Unités dans la transformation et les boîtes de repères, étiquette en pourcentage (PhotoCraft #6293, #6082, #8719, #9400)
+- [x] Aimantation du recadrage et des coins tordus, Maj pendant le déplacement d'un contour (PhotoCraft #8580, #3928, #6231)
+- [ ] Transformation manuelle : aimanter la boîte déplacée et les poignées d'échelle (suite de PhotoCraft #3928)
+- [ ] Disposition de repères : champs dans l'unité des règles, cible par plan de travail ; menu d'unités de L et H de la transformation
 - [x] Pointeur de la Sélection de tranche, flèche et couteau (#26587), boîte Diffusion rouverte où on l'a laissée (#29478). Déjà
       conforme : #19398 (tous les calques collés sont sélectionnés). Série 401, essai `sliceSelectPointerAndDiffusePlace`.
 - [x] Menu du panneau Calques réduit au sous-menu Groupe d'onglets pendant un recadrage (#17661) ; barre des tâches sous la boîte de

@@ -1753,6 +1753,19 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Export As: ten sizes at most, remembered; several sizes never replace a file in the folder.
 - Fit Image: 0 leaves a side free.
 - Lens Correction batch: an 8-bit grayscale image is written as RGB.
+- Save As, Save a Copy and image assets keep the extension as typed ("Foo.PNG").
+- Opening a file that is already open shows its tab. File › Open As opens a second copy.
+- Text: two clicks select the word, three the line, four the paragraph, five all the text.
+- Double-clicking a text with another tool opens it for editing; the previous tool comes back when the edit is committed or cancelled.
+- The transform fields X, Y, W and H and the guide dialogs accept a unit ("2 cm", "1 in", "300 px"); the guide dialogs also accept a percentage of the image.
+- Ctrl moves a guide with the tools that Ctrl turns into the Move tool, not with the pen, shape, crop or slice tools.
+- Hiding extras also hides the Move tool's transform controls.
+- The crop frame snaps by its edges and centre; a distorted corner snaps to guides.
+- Shift keeps an anchor point on 45°.
+- The ruler follows the image when you rotate, flip or crop it, or change the canvas size. **Image Size** and **Straighten** clear it; Undo brings it back.
+- Move tool: an arrow key moves the layer by one screen pixel, which is 2 image pixels at 50%. Shift + arrow always moves it by 10 pixels.
+- Ctrl + right-click on the image lists the layers under the pointer, with every tool.
+- In an adjustment or filter dialog, the zoom, **Proof Colors** and **Gamut Warning** shortcuts act on the image.
 - In the **Character** panel, an out-of-range value is replaced by the closest one.
 - Type: Horizontal and Vertical Type and the two Type Mask tools (`T`): a click starts point text, a drag a paragraph box; font, style, size, anti-aliasing, alignment and colour in the options bar and in the floating Contextual Task Bar under the text being typed (font, size, colour, alignment, Warp Text; drag it by its grip, pin or reset its position, Window › Contextual Task Bar); Ctrl+Enter or Esc commits, Ctrl+. cancels; text layers stay editable through resizing and transforms; Type menu: anti-aliasing, orientation, Create Work Path, Convert to Shape, point/paragraph conversion, Rasterize Type Layer
 - While editing text, Alt+Backspace and Alt+Delete delete a word. Ctrl+Shift+L, C, R, J or F aligns the whole text left,

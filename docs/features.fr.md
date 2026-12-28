@@ -1904,6 +1904,19 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Exporter sous : dix tailles au plus, retenues d'une fois à l'autre ; plusieurs tailles ne remplacent jamais un fichier du dossier.
 - Adapter l'image : 0 laisse un côté libre.
 - Correction de l'objectif par lots : une image en niveaux de gris 8 bits est écrite en RVB.
+- Enregistrer sous, Enregistrer une copie et les composants d'image gardent l'extension telle qu'elle est tapée (« Foo.PNG »).
+- Ouvrir un fichier déjà ouvert montre son onglet. Fichier › Ouvrir en tant que en ouvre une seconde copie.
+- Texte : deux clics choisissent le mot, trois la ligne, quatre le paragraphe, cinq tout le texte.
+- Double-cliquer sur un texte avec un autre outil ouvre la saisie ; l'outil d'avant revient quand elle est validée ou annulée.
+- Les champs X, Y, L et H de la transformation et les boîtes des repères acceptent une unité (« 2 cm », « 1 in », « 300 px ») ; celles des repères, aussi un pourcentage de l'image.
+- Ctrl déplace un repère avec les outils dont Ctrl donne l'outil Déplacement, pas avec les plumes, les formes, le recadrage ni les tranches.
+- Masquer les extras cache aussi les poignées de l'outil Déplacement.
+- Le cadre de recadrage s'aimante par ses bords et son centre ; un coin tordu s'aimante aux repères.
+- Maj retient un point d'ancrage sur 45°.
+- La règle suit l'image quand vous la faites pivoter, la retournez, la recadrez ou changez la zone de travail. **Taille de l'image** et **Redresser** l'effacent ; Annuler la rend.
+- Outil Déplacement : une flèche déplace le calque d'un pixel d'écran, soit 2 pixels de l'image à 50 %. Maj + flèche le déplace toujours de 10 pixels.
+- Ctrl + clic droit sur l'image liste les calques sous le pointeur, avec tous les outils.
+- Dans une boîte de réglage ou de filtre, les raccourcis de zoom, **Couleurs d'épreuve** et **Couleurs non imprimables** agissent sur l'image.
 - Dans le panneau **Caractère**, une valeur hors plage est remplacée par la plus proche.
 - Texte : outils Texte horizontal et vertical et les deux Masques de texte (`T`) : un clic pose un texte de point, un glisser un cadre de paragraphe ; police, style, taille, lissage, alignement et couleur dans la barre d'options et dans la barre des tâches contextuelle qui flotte sous le texte saisi (police, corps, couleur, alignement, texte déformé ; déplacée par sa poignée, position épinglée ou réinitialisée, Fenêtre › Barre des tâches contextuelle) ; Ctrl + Entrée ou Échap valide, Ctrl + . annule ; les calques de texte restent modifiables après une taille d'image ou une transformation ; menu Texte : lissage, orientation, Créer un tracé de travail, Convertir en forme, conversion point/paragraphe, Pixelliser le calque de texte
 - Pendant la saisie d'un texte, Alt+Retour arrière et Alt+Suppr effacent un mot. Ctrl+Maj+L, C, R, J ou F aligne tout le

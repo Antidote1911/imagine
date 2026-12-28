@@ -38,6 +38,7 @@ cycles through them in toolbar order. Set the delay in **Preferences › Tools**
 | [ and ]; with Shift | brush size; hardness |
 | Alt + right-drag | brush size and hardness |
 | Shift + Alt + right-click | color picker on the image |
+| Ctrl + right-click | layers under the pointer, with every tool |
 | Shift + right-click | modes of the painting tool |
 | Alt + click a toolbar slot | next tool in the group |
 | Ctrl + Alt + Shift + N | new layer without a dialog |
