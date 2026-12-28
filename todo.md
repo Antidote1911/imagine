@@ -2218,8 +2218,11 @@ est terminée. Les écarts qui restent sont en section 7.
       seulement (#30440), lien L et H de l'Échelle basée sur le contenu (#30922), aperçu des polices Grande (#32327), repères d'après la
       forme, Étendre et les pixels transparents, Alt + Réinitialiser de Dispersion (#29516). Déjà conforme : #31842. Série 404, essais de
       `test_404_divers.cpp`, `fontPreviewSize`, `contentAwareScale`.
-- [ ] Médiane et pixels transparents verrouillés (#30812) ; tracé de travail en Exclure (#29303) ; mode Masque, annulation et couche
-      dupliquée (#27478) ; Derrière et Effacer dans Contour ; X et Y d'un objet dynamique (#31368) ; renommer un motif du document (#31586).
+- [x] Médiane et pixels transparents verrouillés (#30812), tracé de travail en Exclure (#29303), couche dupliquée active (#27478), Derrière
+      et Effacer dans Contour, X et Y d'un objet dynamique (#31368), motif du document renommé (#31586), valeurs impossibles des composants
+      d'image (#29962), contour de sélection à 125 et 150 % (#7489), Lasso en trait plein (#7495), grille et repères pendant une
+      transformation (#5086, #7781), Enregistrer pour le web grisé alors (#6737), unité de Créer un rectangle (#7786). Série 407, essais de
+      `test_404_objetsb.cpp`, `testFilters`, `testPaths`, `testImageAssetNames`.
 - [x] Égaliser au milieu des classes en 8 bits (#30380), générateurs d'Onde ajoutés (#32440), instantané fusionné qui garde l'arrière-plan
       (#30373), calques vides masqués ou stylés (#30021), Contour sans rien à entourer, nom proposé par Convertir en objet lié (#26920), clic
       sur des tranches verrouillées (#26589), annotation rétablie (#31274), Cristallisation et Dernier filtre (#27685), bulles du Journal des
@@ -2242,8 +2245,10 @@ est terminée. Les écarts qui restent sont en section 7.
 - [ ] Modes grisés du pinceau d'historique en Indexé et Bitmap (#12849).
 - [x] Comparer avec l'original : trois vues, Zoom ou Main retenu (#28253) ; cadence du métrage remplacé (#31785) ; réglages d'export des
       ensembles de données retenus après une exportation finie ; tracé fermé d'un seul point. Série 406, essais `compareWithOriginal`, `testVideoLayers`.
-- [ ] Convergence HDR Pro manuelle (#14021), boîte Niveaux en colonne (#25727), pixels transparents d'un objet placé en CMJN et Lab (#30969),
-      « Appliquer l'effet aux limites de la zone de travail » dans les étapes Lisser et Contour progressif des fichiers .atn.
+- [x] Fusion HDR Pro des séries de 4 IL au plus (#14021), lecture du montage arrêtée sous une boîte (#30095). Déjà conformes : boutons de
+      Niveaux en colonne (#25727), limites d'un objet placé en CMJN et en Lab (#30969). Série 407, essais `testHdrShortBracket`,
+      `testPlacedBoundsCmykLab`, `timelinePanel`.
+- [ ] « Appliquer l'effet aux limites de la zone de travail » dans les étapes Lisser et Contour progressif des fichiers .atn.
 - [x] Pointeur de la Sélection de tranche, flèche et couteau (#26587), boîte Diffusion rouverte où on l'a laissée (#29478). Déjà
       conforme : #19398 (tous les calques collés sont sélectionnés). Série 401, essai `sliceSelectPointerAndDiffusePlace`.
 - [x] Menu du panneau Calques réduit au sous-menu Groupe d'onglets pendant un recadrage (#17661) ; barre des tâches sous la boîte de

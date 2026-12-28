@@ -355,6 +355,11 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 
 ## Règles, repères, mesures et informations
 
+- Une couche dupliquée dans son document devient la couche active.
+- Créer un rectangle (et les autres formes) : un clic droit sur la largeur ou la hauteur choisit l'unité.
+- La grille et les repères restent visibles pendant une transformation ou une déformation.
+- Générer › Composants d'image signale une qualité JPEG hors de 1 à 10 et une échelle de 0 % dans un nom de calque.
+- Renommer un motif le renomme aussi dans le document ouvert qui l'utilise.
 - Règle : glissez sa ligne ou le sommet du rapporteur pour la déplacer en entier, ou utilisez les flèches (Maj : 10 pixels). Suppr l'efface. Elle reste
   visible sous les autres outils ; **Extras** la cache.
 - Affichage › Extras cache aussi les repères des échantillonnages de couleur ; leurs valeurs restent dans le panneau Informations.

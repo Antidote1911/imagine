@@ -87,6 +87,7 @@ private slots:
         w.show();
         Session* s = w.newDocument(80, 80, false)->session();
         for (int x = 0; x < 80; x += 2) s->doc().layer(0).pixels.fillRect({x, 0, 1, 80}, {uint8_t(x * 3), 40, uint8_t(255 - x), 255});
+        s->commit(QStringLiteral("Rayures")); // l'annulation y revient
         QTimer::singleShot(0, &w, [] {
             auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
             QVERIFY(dlg);
@@ -100,7 +101,7 @@ private slots:
         QTRY_VERIFY(last->isEnabled());
         last->trigger();
         s->finishLate();
-        QCOMPARE(s->history().count(), 2);
+        QCOMPARE(s->history().count(), 3);
         QVERIFY(s->render() != first);
     }
 

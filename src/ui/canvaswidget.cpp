@@ -807,6 +807,7 @@ bool CanvasWidget::composesPlainly() const
 
 CanvasWidget::~CanvasWidget()
 {
+    disconnect(qApp, nullptr, this, nullptr); // ~QWidget rend la saisie : focusChanged lirait une vue déjà détruite
     brushPreview_.reset(); // attend son fil
     if (apart_) stopping_.push_back(std::move(apart_));
     for (const auto& job : stopping_) job->cancel = true;

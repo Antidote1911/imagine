@@ -324,6 +324,11 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 
 ## Rulers, guides, measuring and information
 
+- A channel duplicated inside its document becomes the active channel.
+- Create Rectangle (and the other shapes): right-click Width or Height to choose the unit.
+- The grid and guides stay visible during a transform or a warp.
+- Generate › Image Assets reports a JPEG quality outside 1 to 10 and a scale of 0% in a layer name.
+- Renaming a pattern also renames it in the open document that uses it.
 - Ruler: drag its line or the protractor's vertex to move all of it, or use the arrow keys (Shift: 10 pixels). Delete clears it. It stays visible
   under other tools; **Extras** hides it.
 - View › Extras also hides the color sampler marks; their values stay in the Info panel.

@@ -6122,6 +6122,7 @@ static void testPlacedBoundsCmykLab()
 {
     for (const ColorMode mode : {ColorMode::Cmyk, ColorMode::Lab}) {
         Document inside(200, 150);
+        inside.addLayer("fond");
         inside.layer(0).pixels.fillRect(inside.bounds(), {210, 65, 40, 255});
         DocumentColor host;
         host.format = {mode, SampleType::U8, false};
