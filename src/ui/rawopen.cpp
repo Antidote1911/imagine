@@ -1,6 +1,8 @@
 #include "rawopen.h"
 #include "camerarawdialog.h"
+#include "colordialogs.h"
 #include "core/camerasettings.h"
+#include "core/color.h"
 #include "core/colormode.h"
 #include "core/exif.h"
 #include "core/geometry.h"
@@ -31,7 +33,16 @@ namespace rawio
 namespace
 {
 
-constexpr const char* spaces[] = {"prophoto-compat", "srgb", "adobe-rgb-compat", "display-p3", "rec2020", "lab-d50"};
+// Dans l'ordre de la liste (PhotoCraft #17770)
+constexpr const char* spaces[] = {"adobe-rgb-compat", "display-p3", "prophoto-compat", "srgb", "rec2020", "lab-d50", "coated-cmyk"};
+// Les espaces de sortie de Convertir en profil que l'ordinateur a : RVB et CMJN
+bool outputSpace(const colorui::InstalledProfile& p) { return p.space == img::IccSpace::Rgb || p.space == img::IccSpace::Cmyk; }
+bool builtinSpace(const QString& id) { return std::ranges::any_of(spaces, [&](const char* v) { return id == QLatin1String(v); }); }
+bool cmykSpace(const QString& id)
+{
+    const auto p = builtinSpace(id) ? img::IccProfile::builtin(id.toStdString()) : img::resolveProfile(id.toStdString());
+    return p && p->space() == img::IccSpace::Cmyk;
+}
 
 QString cameraName(const QString& make, const QString& model)
 {
@@ -87,11 +98,16 @@ QList<OpenCamera> openCameras(const QList<Session*>& sessions)
         auto at = std::ranges::find_if(out, [&](const OpenCamera& c) { return c.make == make && c.model == model; });
         if (at == out.end()) at = out.insert(out.end(), {make, model, {}});
         if (!d.exif) continue;
-        for (const img::ExifField& f : img::exifFields(*d.exif).photo)
-            if (f.tag == 0xA431 && f.type == 2)
-                if (const QString serial = QString::fromLatin1(QByteArray(reinterpret_cast<const char*>(f.value.data()), qsizetype(f.value.size())).constData()).trimmed().left(128);
-                    !serial.isEmpty() && !at->serials.contains(serial))
-                    at->serials << serial;
+        // CameraSerialNumber d'un DNG, dans son premier répertoire, sinon BodySerialNumber de l'EXIF (PhotoCraft)
+        const img::ExifFields fields = img::exifFields(*d.exif);
+        const auto serialIn = [](const std::vector<img::ExifField>& list, uint16_t tag) {
+            const auto f = std::ranges::find_if(list, [&](const img::ExifField& one) { return one.tag == tag && (one.type == 2 || (tag == 0xC62F && one.type == 1)); });
+            if (f == list.end()) return QString();
+            return QString::fromLatin1(QByteArray(reinterpret_cast<const char*>(f->value.data()), qsizetype(f->value.size())).constData()).trimmed().left(128);
+        };
+        QString serial = serialIn(fields.main, 0xC62F);
+        if (serial.isEmpty()) serial = serialIn(fields.photo, 0xA431);
+        if (!serial.isEmpty() && !at->serials.contains(serial)) at->serials << serial;
     }
     std::ranges::sort(out, {}, &OpenCamera::name);
     return out;
@@ -103,7 +119,8 @@ Defaults Defaults::load()
     QSettings s;
     s.beginGroup("rawDefaults");
     const auto profile = s.value("profile", d.profile).toString();
-    if (std::ranges::any_of(spaces, [&](const char* v) { return profile == QLatin1String(v); })) d.profile = profile;
+    if (builtinSpace(profile) || QFileInfo(profile).isAbsolute()) d.profile = profile; // un profil installé qui manque reste choisi
+    d.perceptual = s.value("perceptual", false).toBool();
     d.method = img::RawDemosaic(std::clamp(s.value("method", 0).toInt(), 0, 2));
     d.depth = s.value("depth", 16).toInt() == 8 ? 8 : 16;
     d.resolution = std::clamp(s.value("resolution", 300).toInt(), 1, 999);
@@ -128,6 +145,7 @@ void Defaults::save() const
     QSettings s;
     s.beginGroup("rawDefaults");
     s.setValue("profile", profile);
+    s.setValue("perceptual", perceptual);
     s.setValue("method", int(method));
     s.setValue("depth", depth);
     s.setValue("resolution", resolution);
@@ -299,9 +317,23 @@ void preferences(QWidget* parent, const QList<OpenCamera>& cameras)
         return box;
     };
     auto* profile = combo("rawProfile", QCoreApplication::translate("RawOpen", "Espace colorimétrique"),
-                          {"ProPhoto RGB", "sRGB", "Adobe RGB", "Display P3", "Rec. 2020", "Lab D50"}, 0);
-    for (int i = 0; i < profile->count(); ++i)
-        if (d.profile == QLatin1String(spaces[i])) profile->setCurrentIndex(i);
+                          {"Adobe RGB (1998)", "Display P3", "ProPhoto RGB", "sRGB", "Rec. 2020", "Lab D50"}, 0);
+    for (int i = 0; i < profile->count(); ++i) profile->setItemData(i, QLatin1String(spaces[i]));
+    colorui::addProfiles(profile, {"coated-cmyk"}, outputSpace);
+    if (profile->findData(d.profile) < 0) profile->addItem(QCoreApplication::translate("RawOpen", "%1 (introuvable)").arg(QFileInfo(d.profile).completeBaseName()), d.profile);
+    profile->setCurrentIndex(profile->findData(d.profile));
+    // Le mode de rendu ne sert que vers le CMJN : ailleurs il est grisé et vide (PhotoCraft #17772)
+    auto* intent = combo("rawIntent", QCoreApplication::translate("RawOpen", "Mode de rendu"),
+                         {QCoreApplication::translate("RawOpen", "Perception"), QCoreApplication::translate("RawOpen", "Colorimétrie relative")}, 0);
+    const auto offer = [=, chosen = std::make_shared<int>(d.perceptual ? 0 : 1)] {
+        const bool cmyk = cmykSpace(profile->currentData().toString());
+        if (intent->isEnabled() && intent->currentIndex() >= 0 && intent->property("offered").toBool()) *chosen = intent->currentIndex();
+        intent->setEnabled(cmyk);
+        intent->setProperty("offered", cmyk);
+        intent->setCurrentIndex(cmyk ? *chosen : -1);
+    };
+    QObject::connect(profile, &QComboBox::currentIndexChanged, intent, offer);
+    offer();
     auto* depth =
         combo("rawDepth", QCoreApplication::translate("RawOpen", "Profondeur"),
               {QCoreApplication::translate("RawOpen", "8 bits/couche"), QCoreApplication::translate("RawOpen", "16 bits/couche")}, d.depth == 16);
@@ -345,7 +377,8 @@ void preferences(QWidget* parent, const QList<OpenCamera>& cameras)
     QObject::connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
     QObject::connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
     if (dlg.exec() != QDialog::Accepted) return;
-    d.profile = QLatin1String(spaces[profile->currentIndex()]);
+    d.profile = profile->currentData().toString();
+    if (intent->currentIndex() >= 0) d.perceptual = intent->currentIndex() == 0;
     d.method = img::RawDemosaic(method->currentIndex());
     d.depth = depth->currentIndex() == 1 ? 16 : 8;
     d.resolution = resolution->value();
@@ -458,8 +491,21 @@ static bool develop(const QString& path, std::span<const uint8_t> bytes, img::Do
         img::cameraRawDevelop(pixels, w, h, settings, {0, 1, 1.8f});
         img::writeRgba(layer.pixels, &result.color, area, pixels.data());
     }
-    const auto profile = previous ? previous->color.profile : img::IccProfile::builtin(defaults.profile.toStdString());
-    if (profile && profile->bytes() != result.color.profile->bytes() && !img::convertToProfile(result, profile, {})) {
+    img::IccProfilePtr profile;
+    if (previous) profile = previous->color.profile;
+    else if (builtinSpace(defaults.profile)) profile = img::IccProfile::builtin(defaults.profile.toStdString());
+    else {
+        const auto& installed = colorui::installedProfiles();
+        if (std::ranges::any_of(installed, [&](const auto& p) { return p.path == defaults.profile && outputSpace(p); })) profile = img::resolveProfile(defaults.profile.toStdString());
+        if (!profile) {
+            profile = img::IccProfile::builtin("display-p3");
+            warn(QCoreApplication::translate("RawOpen", "Le profil choisi pour les photos RAW est introuvable : l'image s'ouvre en Display P3."));
+        }
+    }
+    // Le mode de rendu choisi vers le CMJN, la colorimétrie relative ailleurs
+    img::ConvertOptions how;
+    if (profile && profile->space() == img::IccSpace::Cmyk && (previous ? Defaults::load() : defaults).perceptual) how.intent = img::RenderingIntent::Perceptual;
+    if (profile && profile->bytes() != result.color.profile->bytes() && !img::convertToProfile(result, profile, how)) {
         error = QCoreApplication::translate("RawOpen", "Conversion du profil RAW impossible.");
         return false;
     }

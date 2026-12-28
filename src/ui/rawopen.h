@@ -22,7 +22,8 @@ struct CameraDefault {
 };
 inline const QString kFactory = QStringLiteral("factory"), kPreset = QStringLiteral("preset:"); // « preset: » puis le nom
 struct Defaults {
-    QString profile = QStringLiteral("prophoto-compat");
+    QString profile = QStringLiteral("prophoto-compat"); // un profil intégré, ou le chemin d'un profil installé RVB ou CMJN
+    bool perceptual = false; // mode de rendu vers le CMJN : Perception, sinon Colorimétrie relative (PhotoCraft #17772)
     img::RawDemosaic method = img::RawDemosaic::Ahd;
     int depth = 16, resolution = 300, sharpen = 0, amount = 1;
     bool cm = false, autoTone = false, interactive = true, readXmp = true, smart = false;

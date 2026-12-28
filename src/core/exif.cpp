@@ -203,7 +203,7 @@ ExifFields exifFields(std::span<const uint8_t> b)
     if (photo != first) out.photo = read(photo, [](uint16_t) { return true; });
     if (gps != first) out.gps = read(gps, [](uint16_t) { return true; });
     if (out.photo.empty() && out.gps.empty()) return out;
-    out.main = read(first, [](uint16_t tag) { return tag == 270 || tag == 271 || tag == 272 || tag == 305 || tag == 306 || tag == 315 || tag == 33432; });
+    out.main = read(first, [](uint16_t tag) { return tag == 270 || tag == 271 || tag == 272 || tag == 305 || tag == 306 || tag == 315 || tag == 33432 || tag == 0xC62F; }); // 0xC62F : le numéro de série d'un DNG
     return out;
 }
 
