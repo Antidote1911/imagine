@@ -2035,19 +2035,21 @@ void Session::anchorNewLayer()
     if (top.group && top.expanded && !top.artboard && !top.frame) doc_.setActive(doc_.layerCount() - 1);
 }
 
-void Session::beginBrushLayer()
+void Session::beginBrushLayer(bool below)
 {
     beforeTargetChange();
     anchorNewLayer();
-    const int index = doc_.addLayer(tr("Calque %1").arg(++layerCounter_).toStdString());
+    img::Layer made;
+    made.name = tr("Calque %1").arg(++layerCounter_).toStdString();
+    const int index = below ? doc_.insertLayerBelow(std::move(made)) : doc_.insertNewLayer(std::move(made));
     if (!doc_.color.format.plainRgb8()) doc_.layer(index).pixels.setColor(std::make_shared<const img::DocumentColor>(doc_.color));
     doc_.refreshGroupLocks();
     emit layersChanged();
 }
 
-void Session::addLayer()
+void Session::addLayer(bool below)
 {
-    beginBrushLayer();
+    beginBrushLayer(below);
     commit(tr("Nouveau calque"));
 }
 
@@ -10812,7 +10814,13 @@ void Session::stagePlacement(img::Layer layer, bool deselect, const QString& lab
         }
         doc_.insertLayers({std::move(layer)}, into);
     } else {
+        // Un groupe ouvert actif garde son contenu : l'image se pose juste au-dessus de lui (PhotoCraft #14108)
+        const int open = doc_.activeOrNone();
+        const bool above = open >= 0 && doc_.isGroup(open) && doc_.layer(open).expanded && !doc_.layer(open).frame &&
+                           std::ranges::none_of(doc_.layers(), [](const img::Layer& l) { return l.artboard.has_value(); });
+        if (above) doc_.layer(open).expanded = false;
         const int i = doc_.addLayer(layer.name);
+        if (above) doc_.layer(open).expanded = true;
         layer.depth = doc_.layer(i).depth;
         doc_.layer(i) = std::move(layer);
         img::settleContent(doc_, i); // hors du plan de travail du calque actif (PhotoCraft #22471)
@@ -12654,6 +12662,14 @@ void Session::setSelectedLocks(uint8_t mask, uint8_t values)
         changed = true;
     }
     if (!changed) return;
+    emit layersChanged();
+    commit(tr("Verrouillage du calque"));
+}
+
+void Session::unlockLayer(int i)
+{
+    if (i < 0 || i >= doc_.layerCount() || !doc_.layer(i).locks || doc_.color.format.mode == img::ColorMode::Indexed) return;
+    doc_.layer(i).locks = 0;
     emit layersChanged();
     commit(tr("Verrouillage du calque"));
 }

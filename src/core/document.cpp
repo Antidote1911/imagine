@@ -545,14 +545,19 @@ int Document::addGroup(std::string name, bool below)
     g.name = std::move(name);
     g.group = true;
     g.blend = BlendMode::PassThrough;
+    return below ? insertLayerBelow(std::move(g)) : insertNewLayer(std::move(g));
+}
+
+int Document::insertLayerBelow(Layer l)
+{
     int at = activeOrNone();
     for (int p = at; p >= 0; p = parentOf(p))
         if (layers_[static_cast<size_t>(p)].frame) at = p; // l'image d'un cadre reste seule : sous le cadre
-    if (!below || at < 0 || layers_[static_cast<size_t>(at)].background) return insertNewLayer(std::move(g));
-    g.depth = depth(at);
+    if (at < 0 || layers_[static_cast<size_t>(at)].background) return insertNewLayer(std::move(l));
+    l.depth = depth(at);
     at = subtreeStart(at);
     clearSelected();
-    layers_.insert(layers_.begin() + at, std::move(g));
+    layers_.insert(layers_.begin() + at, std::move(l));
     active_ = at;
     settleClipped(at, {});
     return at;

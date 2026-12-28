@@ -5,6 +5,7 @@
 #include "mainwindowaspects_p.h"
 
 #include "aboutdialog.h"
+#include "actionrecorder.h"
 #include "actionspanel.h"
 #include "analysisdialogs.h"
 #include "brushespanel.h"
@@ -1640,6 +1641,25 @@ void MainWindow::updateZoomVariants()
         }
         variant->setShortcuts(keys);
     }
+    // Le raccourci de Nouveau calque avec Alt en plus fait le calque sans la boîte (PhotoCraft #4794)
+    if (!newLayerAtOnce_) {
+        newLayerAtOnce_ = new QAction(this);
+        newLayerAtOnce_->setObjectName(QStringLiteral("newLayerAtOnce"));
+        addAction(newLayerAtOnce_);
+        connect(newLayerAtOnce_, &QAction::triggered, this, [this] {
+            Session* s = idleSession();
+            if (!s || !commands_.value(QStringLiteral("layer.new.layer"))->isEnabled() || !s->layerModeRefusal().isEmpty()) return;
+            s->addLayer();
+            recorder::command("layer.new.layer", {img::atn::value({.kind = recorder::Kind::NewLayer, .v = {double(img::BlendMode::Normal), 100}})}, true);
+        });
+    }
+    QList<QKeySequence> keys;
+    for (const QKeySequence& k : commands_.value(QStringLiteral("layer.new.layer"))->shortcuts()) {
+        if (k.count() != 1 || (k[0].keyboardModifiers() & Qt::AltModifier)) continue;
+        const QKeyCombination chord(k[0].keyboardModifiers() | Qt::AltModifier, k[0].key());
+        if (!taken.contains(chord)) keys << QKeySequence(chord);
+    }
+    newLayerAtOnce_->setShortcuts(keys);
 }
 
 void MainWindow::applyMenuCustomization()

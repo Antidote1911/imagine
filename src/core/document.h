@@ -229,6 +229,8 @@ public:
     // Nouveau calque transparent au-dessus du calque actif (en haut du groupe si c'est un groupe ; en haut de la pile
     // sans calque actif) ; il devient actif. Renvoie son index.
     int addLayer(std::string name, std::shared_ptr<const FilterLayer> filter = {});
+    int insertNewLayer(Layer layer);   // au-dessus du calque actif, dans le groupe ouvert actif
+    int insertLayerBelow(Layer layer); // sous lui, au-dessus de l'arrière-plan
     // Groupe vide au-dessus de la sélection, sans couper le masque d'écrêtage.
     int addGroup(std::string name, bool below = false); // below : sous le calque actif, sauf l'arrière-plan
     // Calque › Style de calque › Créer un calque : chaque effet visible du calque i devient un calque de pixels
@@ -404,7 +406,6 @@ private:
     bool moveInks(int dx, int dy, bool wrap);
     friend class NativeCompositor;
     bool buildingEffectShape() const;
-    int insertNewLayer(Layer layer);
     using CompositePixels = std::vector<std::array<float, 4>>;
     struct SpatialEntry;
     std::shared_ptr<SpatialEntry> spatialEntry() const;

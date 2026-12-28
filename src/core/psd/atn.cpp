@@ -2813,7 +2813,7 @@ std::optional<Event> settingsEvent(const ActionStep& s)
     }
     const auto o = op(s.values);
     // Groupe et copie d'un calque, au nom donné ou à celui de Photoshop
-    if (s.command == "layer.new.group" && !s.values.empty() && s.values[0] == kGroupBelow) return std::nullopt; // Photoshop le poserait au-dessus
+    if ((s.command == "layer.new.group" || s.command == "layer.new.layer") && !s.values.empty() && s.values[0] == kGroupBelow) return std::nullopt; // Photoshop le poserait au-dessus
     if ((s.command == "layer.new.layerViaCopy" || s.command == "layer.new.layerViaCut") && !s.values.empty() && s.values[0] == kSelectedPixels) {
         Descriptor d, layer("Lyr ");
         if (const auto look = s.values.size() > 1 ? op({s.values[1]}) : std::nullopt; look && look->kind == Op::Kind::NewLayer) {

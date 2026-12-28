@@ -350,10 +350,10 @@ public:
     bool selectedLayersHidden() const;
     void toggleSelectedLayersVisible(); // Sélection › Tous les calques : tous sauf l'arrière-plan, comme dans Photoshop
     void selectLayerRange(int i, const std::vector<int>& rows);
-    void addLayer();
+    void addLayer(bool below = false); // below : sous le calque actif, au-dessus de l'arrière-plan
     bool canGroupLayers() const;
     void anchorNewLayer();
-    void beginBrushLayer(); // le premier trait valide la création dans le même état d’historique
+    void beginBrushLayer(bool below = false); // le premier trait valide la création dans le même état d’historique
     // Supprime les calques sélectionnés ; withContent faux : un groupe actif est seulement dissocié.
     // toColors : touche Suppr en mode Masque, les couches de couleur deviennent actives ; Annuler rend le Masque actif
     // byKey : la touche Suppr nomme l'état « Supprimer le calque », même pour un groupe (PhotoCraft #30498)
@@ -467,6 +467,7 @@ public:
     void setSelectedOpacity(int percent);
     void setSelectedFillOpacity(int percent);
     void setSelectedLocks(uint8_t mask, uint8_t values);
+    void unlockLayer(int i); // tous ses verrous, qu'il soit choisi ou non
     void setSelectedLock(uint8_t bit, bool on) { setSelectedLocks(bit, on ? bit : 0); }
     // Styles de calque (Calque › Style de calque) : pas sur un calque de réglage ; l'arrière-plan
     // devient « Calque 0 ». Un nom vide : aperçu, sans état d'historique (la boîte Style de calque)

@@ -846,7 +846,7 @@ public:
                 // celui du dessous, ou libéré
                 clicked_(pos.y() >= r.bottom() - 4 ? index.row() : index.row() - 1, LayersPanel::Click::ToggleClip, me->modifiers());
                 return true;
-            } else if (background && lockBox(r).contains(pos)) {
+            } else if ((background || index.data(kLockRole).toInt()) && lockBox(r).contains(pos)) {
                 what = LayersPanel::Click::Unlock;
             } else if (background && e->type() == QEvent::MouseButtonDblClick && !layerBox(r, index).contains(pos)) {
                 what = LayersPanel::Click::FromBackground; // au lieu de renommer
@@ -1562,8 +1562,11 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
         // Alt + clic : la boîte Nouveau calque, comme dans Photoshop ; dans un mode sans calques, elle dit pourquoi elle refuse
         if ((QGuiApplication::keyboardModifiers() & Qt::AltModifier) || !session_->layerModeRefusal().isEmpty()) emit newLayerDialog();
         else {
-            session_->addLayer();
-            recorder::command("layer.new.layer", {img::atn::value({.kind = recorder::Kind::NewLayer, .v = {double(img::BlendMode::Normal), 100}})}, true);
+            // Ctrl + clic : sous le calque actif, au-dessus de l'arrière-plan (PhotoCraft #4475)
+            const bool below = QGuiApplication::keyboardModifiers() & Qt::ControlModifier;
+            session_->addLayer(below);
+            if (below) recorder::command("layer.new.layer", {img::atn::kGroupBelow}, true);
+            else recorder::command("layer.new.layer", {img::atn::value({.kind = recorder::Kind::NewLayer, .v = {double(img::BlendMode::Normal), 100}})}, true);
         }
     });
     connect(addGroup, &QToolButton::clicked, this, [this] {
@@ -3099,6 +3102,12 @@ void LayersPanel::clicked(int row, Click what, Qt::KeyboardModifiers mods)
         QAction* chosen = colorChoice_ >= 0 ? menu.actions().value(colorChoice_) : menu.exec(QCursor::pos());
         menu_ = nullptr;
         if (chosen) chosen->trigger();
+        return;
+    }
+    if (what == Click::Unlock && !session_->doc().layer(i).background) { // le cadenas d'un autre calque ôte ses verrous (PhotoCraft #4723)
+        const uint8_t locks = session_->doc().layer(i).locks;
+        session_->unlockLayer(i);
+        if (i == session_->doc().activeOrNone()) recorder::add({.kind = recorder::Kind::Lock, .v = {double(locks), 0}});
         return;
     }
     if (what == Click::Unlock || what == Click::FromBackground)

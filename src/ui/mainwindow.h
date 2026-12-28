@@ -758,6 +758,7 @@ private:
     // raccourci que l'utilisateur a donné à une autre commande (#21635)
     void updateZoomVariants();
     QAction* zoomVariants_[2] = {nullptr, nullptr};
+    QAction* newLayerAtOnce_ = nullptr;
     void deleteKey(); // Suppr sans sélection dans la vue, ou Retour arrière
     // Suppr avec une sélection sur l'arrière-plan : la boîte Remplir ; faux quand c'est Edition › Effacer qui répond
     bool fillByDelete();
