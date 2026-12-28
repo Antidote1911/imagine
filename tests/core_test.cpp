@@ -27449,6 +27449,13 @@ static void testActionsAtn()
         o = op(item("Strk", object().with("Wdth", px(3)).with("Lctn", Value::enumeration("StrL", "Insd")).with("Opct", Value::unit("#Prc", 80)).with("Md  ", Value::enumeration("BlnM", "Nrml"))));
         CHECK(o.kind == Op::Kind::Stroke && o.v[0] == 3 && o.v[1] == 0 && o.v[2] == 80 && o.text.empty());
         CHECK(op(item("Fade", object().with("Opct", Value::unit("#Prc", 40)))).kind == Op::Kind::Fade);
+        // Sans réglage : 100 %, Normal ; une opacité hors de 0 à 100 repart de l'autre bout, bornée au-delà de 100 d'écart (PhotoCraft #13816)
+        o = op(item("Fade", object()));
+        CHECK(o.kind == Op::Kind::Fade && o.v[0] == 100 && o.v[1] == static_cast<int>(BlendMode::Normal));
+        for (const auto& [recorded, played] : {std::pair{150., 50.}, {-5., 95.}, {50.5, 51.}, {0., 0.}, {100., 100.}, {-0.4, 0.}, {199., 99.}, {200., 100.}, {1e9, 100.}, {-100., 0.}, {-105., 0.}}) {
+            o = op(item("Fade", object().with("Opct", Value::unit("#Prc", recorded))));
+            CHECK(o.kind == Op::Kind::Fade && o.v[0] == played);
+        }
 
         // Styles de calque : relus par le même code que ceux d'un PSD
         const auto effects = [&](bool pattern) {

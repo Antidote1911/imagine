@@ -2308,9 +2308,13 @@ Mapped map(const Item& it)
     }
     if (code == "Fade") {
         const int mode = modeOf(d, static_cast<int>(BlendMode::Normal));
-        const double opacity = percentOf(d, "Opct", 100);
-        if (!only(d, {"Opct", "Md  "}) || mode < 0 || mode == static_cast<int>(BlendMode::PassThrough) || opacity < 0) return {};
-        return playable({.kind = Op::Kind::Fade, .v = {std::round(opacity), double(mode)}});
+        const Value* v = d.get("Opct");
+        if (!only(d, {"Opct", "Md  "}) || mode < 0 || mode == static_cast<int>(BlendMode::PassThrough) || (v && (!v->isNumber() || !std::isfinite(v->number)))) return {};
+        // Moins de 100 au-delà d'un bout : l'opacité repart de l'autre (150 joue 50, −5 joue 95) ; plus loin, bornée (PhotoCraft #13816)
+        double opacity = v ? std::round(v->number) : 100;
+        if (opacity > 100 && opacity < 200) opacity -= 100;
+        else if (opacity < 0 && opacity > -100) opacity += 100;
+        return playable({.kind = Op::Kind::Fade, .v = {std::clamp(opacity, 0.0, 100.0) + 0.0, double(mode)}});
     }
     if (code == "Grow") {
         const double tolerance = num(d, "Tlrn", -1);
