@@ -153,7 +153,7 @@ public:
     std::vector<std::array<int, 3>> samplers;
     static constexpr int kSamplerRange = 16, kSamplerModes = 11, kSamplerRanges = 3;
     // Ligne de l'outil Règle (pixels du document) : début, fin et, avec un rapporteur, le bout du second bras.
-    // Gardée dans le fichier, hors de l'historique (règle de PhotoCraft)
+    // Gardée dans le fichier ; la poser ou la déplacer ne fait pas d'étape (règle de PhotoCraft)
     struct RulerLine {
         double x1 = 0, y1 = 0, x2 = 0, y2 = 0;
         bool protractor = false;
@@ -161,6 +161,10 @@ public:
         bool operator==(const RulerLine&) const = default;
     };
     std::optional<RulerLine> ruler;
+    // Le repère où la règle est placée : il change avec la géométrie du document. Les états d'un même repère ont tous la même
+    // règle (History::updateRuler), et Annuler n'en rend une autre qu'en changeant de repère
+    uint64_t rulerFrame = 0;
+    void newRulerFrame();
     // « Options d'affichage du masque de fusion » : couleur et opacité (%) de cette surimpression, une seule pour tous
     // les masques du document (règle de PhotoCraft ; gardées dans le fichier, hors de l'historique)
     std::array<uint8_t, 3> maskOverlayColor{255, 0, 0};

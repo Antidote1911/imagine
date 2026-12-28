@@ -253,16 +253,15 @@ CanvasWidget::CanvasWidget(Session* session, ToolState* tools, QWidget* parent)
     grabGesture(Qt::PinchGesture);
     setAcceptDrops(true); // dégradés du panneau Dégradés (canvasgradient.cpp)
     // Ligne de la règle gardée dans le document ; chaque changement y retourne
-    if (const auto& r = session->doc().ruler)
-        ruler_ = Ruler{QPointF(r->x1, r->y1), QPointF(r->x2, r->y2), r->protractor ? std::optional<QPointF>(QPointF(r->px, r->py)) : std::nullopt};
+    readRuler();
     connect(this, &CanvasWidget::rulerChanged, this, [this] {
         if (drag_ == Drag::Ruler) return; // au relâchement
         storeRuler();
     });
-    connect(session, &Session::rulerCleared, this, [this] {
-        ruler_.reset();
-        update();
-    });
+    for (const auto moved : {&Session::rulerCleared, &Session::rulerMoved})
+        connect(session, moved, this, [this] {
+            if (drag_ != Drag::Ruler) readRuler();
+        });
     connect(session, &Session::clippingPreviewChanged, this, [this](img::ClippingPreview mode) {
         if (mode == clippingPreview_) return;
         clippingPreview_ = mode;
@@ -11330,6 +11329,18 @@ void CanvasWidget::clearRuler()
     update();
     emit rulerChanged();
 }
+void CanvasWidget::readRuler()
+{
+    std::optional<Ruler> now;
+    if (const auto& r = session_->doc().ruler)
+        now = Ruler{QPointF(r->x1, r->y1), QPointF(r->x2, r->y2), r->protractor ? std::optional<QPointF>(QPointF(r->px, r->py)) : std::nullopt};
+    const auto same = [](const Ruler& a, const Ruler& b) { return a.start == b.start && a.end == b.end && a.protractor == b.protractor; };
+    if (now.has_value() == ruler_.has_value() && (!now || same(*now, *ruler_))) return;
+    ruler_ = now;
+    update();
+    emit rulerChanged();
+}
+
 
 bool CanvasWidget::straightenLayer(bool keepSize)
 {

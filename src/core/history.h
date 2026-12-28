@@ -50,6 +50,8 @@ public:
     // Le mode d'affichage d'un échantillonnage de couleur ne crée pas d'étape et reste quand on annule : les états voisins de
     // même taille qui ont ce point le prennent.
     void updateSamplerModes(const Document& doc);
+    // La règle posée, déplacée ou retirée ne crée pas d'étape : tous les états du même repère la prennent
+    void updateRuler(const Document& doc);
     // Charger les styles de texte par défaut ne crée pas d'étape : chaque état où Annuler, Rétablir ou la fin d'une saisie
     // peuvent mener reçoit les styles, sauf ceux dont il a déjà le nom (PhotoCraft #27923). Les instantanés n'en changent pas
     void addTextStyles(const TextStyles& styles);
@@ -228,6 +230,7 @@ public:
 
 private:
     void updateView(const Document& doc, bool groups);
+    template <class F> void eachState(F&& f);
     // Change dès qu'un état naît, disparaît, est copié ou remplacé : un compte fait avant ne vaut plus. Rien d'autre ne change les
     // tuiles d'un état
     struct Stamp {
@@ -268,6 +271,8 @@ private:
         Variables variables;
         std::optional<Timeline> timeline;
         std::optional<std::array<double, 9>> fromOpened = {};
+        std::optional<Document::RulerLine> ruler = {};
+        uint64_t rulerFrame = 0;
         Change change = Change::Other; // nature de l’action, indépendante du libellé traduit
         std::optional<uint64_t> origin = {};
         std::vector<uint64_t> visibility = {}; // yeux modifiés par une étape enregistrée depuis la ligne précédente

@@ -3755,8 +3755,23 @@ int flattenAllMasks(Document& doc)
     return n;
 }
 
+void Document::newRulerFrame()
+{
+    static std::atomic<uint64_t> last = 0;
+    rulerFrame = ++last;
+}
+
 void mapDocumentPoints(Document& doc, const std::function<std::pair<double, double>(double, double)>& f, const std::optional<std::array<double, 9>>& projection)
 {
+    if (projection || f(0, 0) != std::pair(0., 0.) || f(1, 0) != std::pair(1., 0.) || f(0, 1) != std::pair(0., 1.)) {
+        doc.newRulerFrame();
+        if (doc.ruler) {
+            Document::RulerLine& r = *doc.ruler;
+            std::tie(r.x1, r.y1) = f(r.x1, r.y1);
+            std::tie(r.x2, r.y2) = f(r.x2, r.y2);
+            if (r.protractor) std::tie(r.px, r.py) = f(r.px, r.py);
+        }
+    }
     if (doc.fromOpened) {
         std::array<double, 9> by{};
         if (projection) by = *projection;

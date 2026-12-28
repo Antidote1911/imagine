@@ -28,16 +28,17 @@ inline void drawRulerLine(QPainter& p, QPointF a, QPointF b, std::optional<QPoin
         p.setPen(QPen(QColor(255, 255, 255, 230), 1));
         p.drawLine(from, to);
     };
-    const auto cross = [&](QPointF c) {
-        line(c + QPointF(-5, 0), c + QPointF(5, 0));
-        line(c + QPointF(0, -5), c + QPointF(0, 5));
-    };
+    // Une règle simple n'a pas de marque à ses bouts ; un rapporteur, un point au sommet et une croix au bout de sa branche
+    // (PhotoCraft #11988)
     line(a, b);
-    cross(a);
-    cross(b);
     if (protractor) {
         const QPointF q = *protractor;
         line(a, q);
-        cross(q);
+        line(q + QPointF(-5, 0), q + QPointF(5, 0));
+        line(q + QPointF(0, -5), q + QPointF(0, 5));
+        p.setPen(QPen(QColor(0, 0, 0, 160), 1));
+        p.setBrush(QColor(255, 255, 255, 230));
+        p.drawEllipse(a, 3, 3);
+        p.setBrush(Qt::NoBrush);
     }
 }

@@ -34301,6 +34301,47 @@ static void testExactMerge()
     CHECK(!d.layer(0).fill && near(exactAt(d.layer(0), d.color, 3, 3)[0], srgbToLinear(188 / 255.f), 1e-4f));
 }
 
+// La règle est du repère de l'image : la même dans tous les états d'un repère, sans étape, et Annuler une rotation rend l'autre
+static void testRulerHistory()
+{
+    using Line = Document::RulerLine;
+    Document d(40, 20);
+    d.addLayer("Fond");
+    History h;
+    h.reset(d, "Ouverture");
+    const auto place = [&](std::optional<Line> r) {
+        d.ruler = r;
+        h.updateRuler(d);
+    };
+    place(Line{1, 2, 11, 2, true, 1, 12});
+    CHECK(h.count() == 1);
+    d.layer(0).name = "Autre";
+    h.push(d, "Nom");
+    d.setSize(20, 40); // un quart de tour
+    mapDocumentPoints(d, [](double x, double y) { return std::pair(20 - y, x); });
+    h.push(d, "Rotation");
+    CHECK(d.ruler == (Line{18, 1, 18, 11, true, 8, 1}) && h.count() == 3);
+    place(Line{5, 6, 7, 8});
+    CHECK(h.undo(d) && d.ruler == (Line{1, 2, 11, 2, true, 1, 12}));
+    place(Line{3, 4, 9, 4}); // vaut aussi pour l'état d'avant, qui est du même repère
+    CHECK(h.undo(d) && d.ruler == (Line{3, 4, 9, 4}));
+    CHECK(h.redo(d) && h.redo(d) && d.ruler == (Line{5, 6, 7, 8}) && d.width() == 20);
+    place({});
+    CHECK(h.jumpTo(0, d) && d.ruler == (Line{3, 4, 9, 4}) && h.jumpTo(2, d) && !d.ruler);
+    // Une application qui ne bouge rien garde le repère
+    const auto frame = d.rulerFrame;
+    mapDocumentPoints(d, [](double x, double y) { return std::pair(x, y); });
+    CHECK(d.rulerFrame == frame);
+    // Relu d'un fichier, les états retrouvent leurs repères
+    CHECK(h.jumpTo(1, d));
+    History again;
+    again.reset(d, "Ouvrir");
+    CHECK(again.adopt(h.store()) && again.index() == 1);
+    d.ruler = Line{0, 0, 4, 4};
+    again.updateRuler(d);
+    CHECK(again.undo(d) && d.ruler == (Line{0, 0, 4, 4}) && again.jumpTo(2, d) && !d.ruler);
+}
+
 static void testNonLinearHistory()
 {
     Document d(8, 8);
@@ -56075,6 +56116,7 @@ static void testFrequencySeparation()
     X(testHistoryDropFrom) \
     X(testHistoryBranches) \
     X(testPaintedArea) \
+    X(testRulerHistory) \
     X(testNonLinearHistory) \
     X(testTimeline) \
     X(testVideoLayers) \

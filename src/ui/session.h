@@ -1878,6 +1878,7 @@ signals:
     void pathsChanged(); // tracés, tracé choisi ou points d'un tracé
     void slicesChanged();
     void guidesChanged();
+    void rulerMoved();    // elle a pu suivre la géométrie du document, ou revenir avec un état de l'historique
     void paintTargetChanging(); // la vue termine le trait sur sa cible et abandonne les aperçus différés
     void textStylesChanged(const img::TextStyles& before); // le texte en cours de saisie suit aussi
     void aboutToLockAll(); // les calques choisis vont être entièrement verrouillés

@@ -29,7 +29,7 @@ void restoreChannels(Document& doc, const std::vector<AlphaChannel>& saved)
 
 History::State History::capture(const Document& doc)
 {
-    State s{{}, 0, doc.layers(), doc.activeOrNone(), doc.selection(), doc.width(), doc.height(), doc.countGroups, doc.activeCountGroup, doc.notes, doc.samplers, doc.paths, doc.activePath, doc.symmetryLayer, doc.slices, doc.guides, doc.light, doc.channels, doc.resolution, doc.pixelAspect, doc.scale, doc.comps, doc.textStyles, doc.color, doc.variables, doc.timeline, doc.fromOpened};
+    State s{{}, 0, doc.layers(), doc.activeOrNone(), doc.selection(), doc.width(), doc.height(), doc.countGroups, doc.activeCountGroup, doc.notes, doc.samplers, doc.paths, doc.activePath, doc.symmetryLayer, doc.slices, doc.guides, doc.light, doc.channels, doc.resolution, doc.pixelAspect, doc.scale, doc.comps, doc.textStyles, doc.color, doc.variables, doc.timeline, doc.fromOpened, doc.ruler, doc.rulerFrame};
     for (Layer& l : s.layers) doc.tagged(l); // relus tels quels : les formes d'historique y prennent les valeurs exactes
     return s;
 }
@@ -57,6 +57,8 @@ void History::apply(const State& s, Document& doc)
     doc.timeline = s.timeline;
     doc.color = s.color;
     doc.fromOpened = s.fromOpened;
+    doc.ruler = s.ruler;
+    doc.rulerFrame = s.rulerFrame;
     restoreChannels(doc, s.channels);
 }
 
@@ -500,6 +502,29 @@ void History::updateSamplerModes(const Document& doc)
         for (auto& sampler : states_[static_cast<size_t>(i)].samplers)
             for (const auto& changed : doc.samplers)
                 if (sampler[0] == changed[0] && sampler[1] == changed[1]) sampler[2] = changed[2];
+}
+
+template <class F> void History::eachState(F&& f)
+{
+    for (State& s : states_) f(s);
+    for (Snapshot& s : snapshots_) f(s.state);
+    if (held_) f(*held_);
+    const auto branches = [&](std::vector<Branch>& list) {
+        for (Branch& b : list)
+            for (State& s : b.states) f(s);
+    };
+    branches(branches_);
+    if (cleared_) {
+        for (State& s : cleared_->states) f(s);
+        branches(cleared_->branches);
+    }
+}
+
+void History::updateRuler(const Document& doc)
+{
+    eachState([&](State& s) {
+        if (s.rulerFrame == doc.rulerFrame) s.ruler = doc.ruler;
+    });
 }
 
 void History::updateLayers(const Document& before, const Document& made)
@@ -1012,6 +1037,31 @@ bool History::adopt(StoredHistory h)
     keptSource_ = h.keptSource;
     stored_ = true;
     spilled_ = spilled_ || h.spilled;
+    // Le fichier ne garde pas les repères : les états de même taille et de même règle sont du même. D'une version qui ne
+    // gardait pas la règle des états, la taille seule compte
+    {
+        struct Frame {
+            int width, height;
+            std::optional<Document::RulerLine> ruler;
+            uint64_t id;
+        };
+        const State* now = &states_[static_cast<size_t>(index_)];
+        bool known = !now->ruler;
+        eachState([&](State& s) { known = known || (&s != now && s.ruler); });
+        std::vector<Frame> frames{{now->width, now->height, now->ruler, now->rulerFrame}};
+        eachState([&](State& s) {
+            const auto same = std::ranges::find_if(frames, [&](const Frame& f) { return f.width == s.width && f.height == s.height && (!known || f.ruler == s.ruler); });
+            if (same != frames.end()) {
+                s.rulerFrame = same->id;
+                s.ruler = same->ruler;
+                return;
+            }
+            Document frame(1, 1);
+            frame.newRulerFrame();
+            s.rulerFrame = frame.rulerFrame;
+            frames.push_back({s.width, s.height, s.ruler, s.rulerFrame});
+        });
+    }
     kept_.clear();
     restartColdTiles();
     trim();

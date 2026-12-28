@@ -337,6 +337,7 @@ public:
     const std::optional<Ruler>& ruler() const { return ruler_; }
     void clearRuler();
     void storeRuler(); // la ligne vers le document (enregistrée avec lui)
+    void readRuler();  // la règle du document, après un changement qui ne vient pas de cette vue
     // « Redresser le calque » ; keepSize (Alt) : sans recadrer le document
     bool straightenLayer(bool keepSize);
     void cancelCrop();

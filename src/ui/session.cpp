@@ -934,6 +934,7 @@ void Session::setRuler(const std::optional<img::Document::RulerLine>& r)
 {
     if (r == doc_.ruler) return;
     doc_.ruler = r;
+    history_.updateRuler(doc_);
     setModified(true);
 }
 
@@ -1815,6 +1816,7 @@ void Session::afterRestore(QSize before, std::optional<bool> workChosen, std::op
     dropFloating();
     dropLive();
     readSamplers();
+    emit rulerMoved();
     setModified(true);
     // Masque filtrant en cours de modification : la copie repart de l'état rétabli
     if (editingFilterMask_) {
@@ -6940,6 +6942,7 @@ void Session::geometryChanged(QSize before, const QString& label, bool whole)
     emit notesChanged();
     emit countsChanged();
     commit(label);
+    emit rulerMoved();
 }
 
 void Session::mapSamplers(const std::function<QPoint(QPoint)>& f)
@@ -7055,6 +7058,7 @@ void Session::resizeImage(int width, int height, img::Resample method, double re
     if (width < 1 || height < 1 || (sameSize && sameRes)) return;
     // La ligne de la Règle part, rééchantillonnage ou résolution seule ; l'échelle de mesure et le journal restent (PhotoCraft #16575)
     const auto clearRuler = [this] {
+        doc_.newRulerFrame(); // Annuler la rend
         if (!doc_.ruler) return;
         doc_.ruler.reset();
         emit rulerCleared();
@@ -7074,6 +7078,7 @@ void Session::resizeImage(int width, int height, img::Resample method, double re
     }, [=, this](img::Document made) {
         clearRuler();
         made.ruler.reset();
+        made.newRulerFrame();
         const QSize before = docRect().size();
         doc_ = std::move(made);
         mapSamplers([&](QPoint p) {
@@ -7693,9 +7698,16 @@ bool Session::straighten(QPointF start, QPointF end, bool crop, img::Resample me
         ch = std::clamp(std::floor(ch), 1.0, nh);
         img::cropDocument(doc_, {static_cast<int>(std::lround((nw - cw) / 2)), static_cast<int>(std::lround((nh - ch) / 2)), static_cast<int>(cw), static_cast<int>(ch)},
                           true);
+        doc_.newRulerFrame();
+        doc_.ruler.reset(); // elle part avec le redressement et revient avec Annuler, comme dans PhotoCraft
         geometryChanged(before, tr("Redresser le calque"), true);
         return true;
     }
+    const auto dropRuler = [this] {
+        doc_.newRulerFrame();
+        doc_.ruler.reset();
+        emit rulerMoved();
+    };
     img::Layer* layer = doc_.activeLayer();
     if (!layer || layer->group) return false;
     const double cx = doc_.width() / 2.0, cy = doc_.height() / 2.0;
@@ -7725,10 +7737,12 @@ bool Session::straighten(QPointF start, QPointF end, bool crop, img::Resample me
         img::transformText(*layer, m);
         emit pixelsChanged(old.united(toQRect(layer->bounds())));
         emit layersChanged();
+        dropRuler();
         commit(tr("Redresser le calque"));
         return true;
     }
     if (!beginTransform()) return false;
+    dropRuler();
     endTransform(&m, method, tr("Redresser le calque"));
     return true;
 }
