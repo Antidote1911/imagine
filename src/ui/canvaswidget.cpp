@@ -6588,7 +6588,7 @@ void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifie
         }
         if (tools_->tool == Tool::Gradient && !spaceDown_ && !(mods & (Qt::AltModifier | Qt::ControlModifier)) && !isTransforming())
             setCursor(liveCursor(pos)); // parties de la ligne du dégradé dynamique
-        if (extras_.guides && !extras_.lockGuides && (tools_->tool == Tool::Move || (mods & Qt::ControlModifier))) {
+        if (extras_.guides && !extras_.lockGuides && grabsGuides(mods)) {
             // Sur un repère : le curseur de déplacement de repère
             const int g = guideAt(pos);
             if (g >= 0) setCursor(session_->doc().guides[static_cast<size_t>(g)].vertical ? Qt::SplitHCursor : Qt::SplitVCursor);
@@ -13631,7 +13631,7 @@ std::optional<std::array<QPointF, 4>> CanvasWidget::moveControlsBox() const
     // La boîte que la Transformation manuelle ouvrirait sur les calques choisis, à l'écran (PhotoCraft transform_controls.rs)
     const img::Document& doc = session_->doc();
     const int a = doc.activeOrNone();
-    if (a < 0 || isTransforming()) return std::nullopt;
+    if (a < 0 || isTransforming() || !extras_.transformControls) return std::nullopt;
     const std::vector<int> chosen = doc.selectedLayers();
     const bool several = chosen.size() > 1, limited = doc.hasSelection();
     const auto whole = [](const img::Layer& l) { return l.group || l.text || l.shape || l.smart; };
@@ -13800,7 +13800,7 @@ void CanvasWidget::updateHoverOutline()
 
 std::optional<QRectF> CanvasWidget::quickMaskControlsRect() const
 {
-    if (isTransforming() || drag_ != Drag::None) return std::nullopt;
+    if (isTransforming() || drag_ != Drag::None || !extras_.transformControls) return std::nullopt;
     const img::Document& doc = session_->doc();
     const auto q = std::find_if(doc.channels.begin(), doc.channels.end(), [](const img::AlphaChannel& c) { return c.quickMask; });
     if (q == doc.channels.end() || !q->visible) return std::nullopt;

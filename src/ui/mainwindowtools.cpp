@@ -485,6 +485,7 @@ void MainWindow::applyExtras()
         // Limites des carreaux : un choix par document (PhotoCraft), retenu par sa session
         e.tileBounds = extrasOn_ && !c->session()->property("tileBoundsHidden").toBool();
         e.selectionEdges = selectionEdgesShown(c->session());
+        e.transformControls = extrasOn_;
         c->setExtras(e);
         c->setShowSlices(flags & ShowSlices && extrasOn_);
         c->setShowNotes(showNotes_ && extrasOn_);

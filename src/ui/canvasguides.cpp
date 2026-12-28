@@ -199,6 +199,13 @@ int CanvasWidget::guideAt(QPointF pos) const
     return -1;
 }
 
+// Ctrl prend un repère avec les outils à qui il donne l'outil Déplacement ; les plumes, les formes, la sélection de tracé, le
+// recadrage et les tranches gardent leur propre Ctrl (PhotoCraft #6294)
+bool CanvasWidget::grabsGuides(Qt::KeyboardModifiers mods) const
+{
+    return tools_->tool == Tool::Move || moveStandIn(mods & ~Qt::AltModifier);
+}
+
 bool CanvasWidget::guidePress(QPointF pos, Qt::KeyboardModifiers mods)
 {
     // Tirer un repère depuis une règle : la règle du haut donne un repère horizontal, celle de gauche un vertical
@@ -213,9 +220,8 @@ bool CanvasWidget::guidePress(QPointF pos, Qt::KeyboardModifiers mods)
         return true;
     }
     if (rulerAt(pos)) return true;
-    // Un repère existant : avec l'outil Déplacement, ou Ctrl avec un autre outil
-    const bool canGrab = tools_->tool == Tool::Move || (mods & Qt::ControlModifier);
-    if (!canGrab || extras_.lockGuides) return false;
+    // Un repère existant : avec l'outil Déplacement, ou Ctrl avec un outil dont Ctrl est ce Déplacement
+    if (!grabsGuides(mods) || extras_.lockGuides) return false;
     const int hit = guideAt(pos);
     if (hit < 0) {
         if (!selectedGuides_.empty()) {

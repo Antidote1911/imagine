@@ -102,6 +102,34 @@ private slots:
         QCOMPARE(s->alphaTarget(), 0);
     }
 
+    // Ctrl prend un repère avec les outils à qui il donne le Déplacement, Cadre, Plan de travail et Dégradé compris ; la Plume, les
+    // formes et le Recadrage gardent leur Ctrl (PhotoCraft #6294)
+    void ctrlDragsGuides()
+    {
+        MainWindow w;
+        QVERIFY(shown(w));
+        CanvasWidget* c = w.newDocument(400, 300, true);
+        Session* s = c->session();
+        for (const auto& [tool, moves] : std::vector<std::pair<Tool, bool>>{{Tool::Brush, true}, {Tool::Frame, true}, {Tool::Artboard, true}, {Tool::Gradient, true},
+                                                                            {Tool::Pen, false}, {Tool::Rectangle, false}, {Tool::Crop, false}}) {
+            s->setGuides({img::Guide{.vertical = true, .position = 200}}, QStringLiteral("Repères"));
+            w.setTool(tool);
+            const auto at = [&](double x) { return c->fromDoc({x, 150}).toPoint(); };
+            QTest::mouseMove(c, at(300));
+            QMouseEvent over(QEvent::MouseMove, at(200), c->mapToGlobal(at(200)), Qt::NoButton, Qt::NoButton, Qt::ControlModifier);
+            QApplication::sendEvent(c, &over);
+            QCOMPARE(c->cursor().shape() == Qt::SplitHCursor, moves);
+            QTest::mousePress(c, Qt::LeftButton, Qt::ControlModifier, at(200));
+            for (const double x : {220.0, 250.0}) {
+                QMouseEvent move(QEvent::MouseMove, at(x), c->mapToGlobal(at(x)), Qt::NoButton, Qt::LeftButton, Qt::ControlModifier);
+                QApplication::sendEvent(c, &move);
+            }
+            QTest::mouseRelease(c, Qt::LeftButton, Qt::ControlModifier, at(250));
+            QVERIFY2(std::abs(s->doc().guides.at(0).position - (moves ? 250 : 200)) <= 2, qPrintable(QStringLiteral("outil %1 : %2").arg(int(tool)).arg(s->doc().guides[0].position)));
+            QTest::keyClick(c, Qt::Key_Escape);
+        }
+    }
+
     // Un texte repris par double-clic avec le Déplacement, ou par sa vignette, rend l'outil d'avant à la fin de la saisie ; un
     // outil choisi entre-temps reste (PhotoCraft #5528)
     void textEditReturnsTool()
@@ -147,6 +175,32 @@ private slots:
         QVERIFY(c->editTextLayer(layer));
         c->commitText();
         QCOMPARE(w.tools().tool, Tool::Type);
+    }
+
+    // Extras masqués : les poignées de l'outil Déplacement se cachent et ne répondent plus ; leur option reste (PhotoCraft #6699)
+    void extrasHideTransformControls()
+    {
+        MainWindow w;
+        QVERIFY(shown(w));
+        CanvasWidget* c = w.newDocument(300, 200, true);
+        Session* s = c->session();
+        s->addLayer();
+        s->doc().activeLayer()->pixels.fillRect({50, 50, 80, 60}, {255, 0, 0, 255});
+        s->notifyPixels(QRect(0, 0, 300, 200));
+        w.setTool(Tool::Move);
+        w.tools().move.transformControls = true;
+        QVERIFY(c->moveControlsRect());
+        w.command(QStringLiteral("view.extras"))->trigger();
+        QVERIFY(!c->moveControlsRect());
+        QVERIFY(w.tools().move.transformControls);
+        const QPoint handle = c->fromDoc({130, 110}).toPoint();
+        QTest::mousePress(c, Qt::LeftButton, Qt::NoModifier, handle);
+        QMouseEvent move(QEvent::MouseMove, handle + QPoint(30, 20), c->mapToGlobal(handle + QPoint(30, 20)), Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(c, &move);
+        QVERIFY(!c->isTransforming());
+        QTest::mouseRelease(c, Qt::LeftButton, Qt::NoModifier, handle + QPoint(30, 20));
+        w.command(QStringLiteral("view.extras"))->trigger();
+        QVERIFY(c->moveControlsRect());
     }
 
     // Ouvrir un fichier déjà ouvert montre son onglet (PhotoCraft #6598)
