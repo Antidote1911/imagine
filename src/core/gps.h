@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <span>
 #include <string>
+#include <vector>
 
 namespace img {
 
@@ -27,6 +28,7 @@ CameraRows readCamera(std::span<const uint8_t> exif, const std::string& xmp);
 struct MetadataBlocks {
     std::span<const uint8_t> exif;
     std::string xmp;
+    std::vector<uint8_t> unpacked = {}; // ce qu'exif lit quand le fichier l'a compressé : l'ensemble se déplace, il ne se copie pas
 };
 MetadataBlocks metadataBlocks(std::span<const uint8_t> file);
 

@@ -57,6 +57,42 @@ bool isJxl(std::span<const uint8_t> data)
     return signature == JXL_SIG_CODESTREAM || signature == JXL_SIG_CONTAINER;
 }
 
+// libjxl a déjà de quoi la décompresser
+std::vector<uint8_t> jxlPackedBox(std::span<const uint8_t> data, const char* type)
+{
+    if (!isJxl(data)) return {};
+    std::unique_ptr<JxlDecoder, decltype(&JxlDecoderDestroy)> dec(JxlDecoderCreate(nullptr), JxlDecoderDestroy);
+    if (!dec || JxlDecoderSubscribeEvents(dec.get(), JXL_DEC_BOX) != JXL_DEC_SUCCESS || JxlDecoderSetDecompressBoxes(dec.get(), JXL_TRUE) != JXL_DEC_SUCCESS ||
+        JxlDecoderSetInput(dec.get(), data.data(), data.size()) != JXL_DEC_SUCCESS)
+        return {};
+    JxlDecoderCloseInput(dec.get());
+    constexpr size_t kMost = size_t(64) << 20;
+    std::vector<uint8_t> out;
+    size_t used = 0;
+    bool reading = false;
+    const auto room = [&](size_t more) {
+        out.resize(used + more);
+        return JxlDecoderSetBoxBuffer(dec.get(), out.data() + used, more) == JXL_DEC_SUCCESS;
+    };
+    for (;;) {
+        const auto status = JxlDecoderProcessInput(dec.get());
+        if (reading && (status == JXL_DEC_BOX || status == JXL_DEC_SUCCESS)) {
+            out.resize(out.size() - JxlDecoderReleaseBoxBuffer(dec.get()));
+            return out;
+        }
+        if (status == JXL_DEC_BOX) {
+            JxlBoxType raw{}, real{};
+            if (JxlDecoderGetBoxType(dec.get(), raw, JXL_FALSE) != JXL_DEC_SUCCESS || JxlDecoderGetBoxType(dec.get(), real, JXL_TRUE) != JXL_DEC_SUCCESS) return {};
+            if (std::memcmp(raw, "brob", 4) != 0 || std::memcmp(real, type, 4) != 0) continue;
+            reading = true;
+            if (!room(65536)) return {};
+        } else if (status == JXL_DEC_BOX_NEED_MORE_OUTPUT && reading) {
+            used = out.size() - JxlDecoderReleaseBoxBuffer(dec.get());
+            if (used > kMost || !room(std::max<size_t>(used, 65536))) return {};
+        } else return {}; // la fin, ou un fichier abîmé
+    }
+}
+
 bool decodeJxl(std::span<const uint8_t> data, FlatImage& out, std::string& error)
 {
     const auto bad = [&] {

@@ -1,4 +1,5 @@
 #include "gps.h"
+#include "jxlfile.h"
 
 #include "pngtext.h"
 #include "translate.h"
@@ -652,6 +653,17 @@ MetadataBlocks metadataBlocks(std::span<const uint8_t> f)
             static constexpr uint8_t kXmp[] = {0xBE, 0x7A, 0xCF, 0xCB, 0x97, 0xA9, 0x42, 0xE8, 0x9C, 0x71, 0x99, 0x94, 0x91, 0xE3, 0xAF, 0xAC};
             if (out.xmp.empty() && n && p[4] == 'J' && std::memcmp(p + at + 4, "xml ", 4) == 0) out.xmp = text(at + head, n);
             if (out.xmp.empty() && n > 16 && std::memcmp(p + at + 4, "uuid", 4) == 0 && std::memcmp(body, kXmp, 16) == 0) out.xmp = text(at + head + 16, n - 16);
+            // Une boîte compressée du JPEG XL : le type de son contenu, puis lui
+            if (p[4] == 'J' && n > 4 && std::memcmp(p + at + 4, "brob", 4) == 0) {
+                if (out.xmp.empty() && std::memcmp(body, "xml ", 4) == 0) {
+                    const auto packed = jxlPackedBox(f, "xml ");
+                    out.xmp.assign(packed.begin(), packed.end());
+                } else if (out.exif.empty() && std::memcmp(body, "Exif", 4) == 0) {
+                    out.unpacked = jxlPackedBox(f, "Exif");
+                    const std::span<const uint8_t> box(out.unpacked);
+                    if (box.size() > 4 && be32(box.data()) < box.size() - 4) out.exif = box.subspan(4 + be32(box.data()));
+                }
+            }
             at += len;
         }
     } else if (p[0] == p[1] && (p[0] == 'I' || p[0] == 'M')) { // TIFF et fichiers RAW qui en ont la forme
