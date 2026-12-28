@@ -774,6 +774,8 @@ private:
     void updateZoomVariants();
     QAction* zoomVariants_[2] = {nullptr, nullptr};
     QAction* newLayerAtOnce_ = nullptr;
+    QHash<QString, QAction*> adjustAgain_; // raccourci d'un réglage avec Alt en plus
+    bool lastAdjustment_ = false;
     void deleteKey(); // Suppr sans sélection dans la vue, ou Retour arrière
     // Suppr avec une sélection sur l'arrière-plan : la boîte Remplir ; faux quand c'est Edition › Effacer qui répond
     bool fillByDelete();
@@ -928,6 +930,7 @@ private:
     QString viewTitle(CanvasWidget* canvas) const; // « photo.png », ou « photo.png:2 » pour la deuxième vue d'un document qui en a plusieurs
     void adjustNow(img::Adjustment::Kind kind, const QString& label);
     void adjustDialog(bool (*run)(QWidget*, Session*));
+    bool wantsLastAdjustment() const;
     // Filtre avec boîte de dialogue, filtre sans réglage, Filtre › Dernier filtre
     bool blendIntoSceneAllowed() const;
     void filterDialog(const std::function<std::optional<LastFilter>(QWidget*, Session*)>& run);

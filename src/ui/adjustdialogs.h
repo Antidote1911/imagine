@@ -176,6 +176,7 @@ public:
     bool run(const QString& label, bool layerCopy = false);
     // Réglages de départ : ceux du calque de réglage modifié, sinon ceux de Photoshop
     img::Adjustment start(img::Adjustment::Kind kind) const;
+    bool reopens(img::Adjustment::Kind kind) const; // start() rend les réglages du dernier OK
     bool editingLayer() const { return layer_ >= 0; }
     // Ouverture depuis le menu : ni calque, ni filtre dynamique, ni action enregistrée. Elle seule garde des choix.
     bool ordinary() const { return !editingLayer() && !fromState() && !property("recordedValues").toBool(); }
@@ -184,6 +185,12 @@ public:
     bool fromState() const { return initial_.has_value(); }
     int editedLayer() const { return layer_; }
 
+    // Le temps de sa portée, une boîte ouverte du menu part des réglages de son dernier OK (PhotoCraft #8900)
+    class AtLast {
+    public:
+        explicit AtLast(bool on);
+        ~AtLast();
+    };
     // Le temps de sa portée, la boîte ouverte modifie le réglage du calque index (Propriétés d'un calque de
     // réglage) au lieu des pixels du calque actif
     class LayerEdit {

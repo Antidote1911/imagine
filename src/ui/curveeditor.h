@@ -69,6 +69,24 @@ public:
         update();
     }
     int selected() const { return selected_; }
+    void select(int point)
+    {
+        selected_ = !pencil_ && point < static_cast<int>(points_.size()) ? point : -1;
+        if (selectionChanged) selectionChanged();
+        update();
+    }
+    // Un point sur la courbe à cette entrée (0 à 255), à sa sortie au niveau entier ; celui qui s'y trouve reste. Son rang
+    static int addPoint(img::CurvePoints& points, int input)
+    {
+        if (points.empty()) points = {{0, 0}, {1, 1}};
+        const auto at = [&] { return std::ranges::find_if(points, [&](const auto& p) { return std::lround(p.first * 255) == input; }); };
+        if (at() == points.end()) {
+            const float out = std::round(img::curveOutputs(points, false)[static_cast<size_t>(input)] * 255) / 255;
+            points.push_back({static_cast<float>(input) / 255, out});
+            std::ranges::sort(points);
+        }
+        return static_cast<int>(at() - points.begin());
+    }
     void setSelectedValue(float in, float out)
     {
         if (selected_ < 0) return;

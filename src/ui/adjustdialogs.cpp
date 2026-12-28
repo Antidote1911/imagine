@@ -71,6 +71,7 @@
 #include <cmath>
 #include <cstring>
 #include <functional>
+#include <map>
 #include <memory>
 
 using img::Adjustment;
@@ -264,6 +265,14 @@ void AdjustDialog::setAdjustmentValue(const img::Adjustment& a)
     flush();
 }
 
+// Les réglages du dernier OK de chaque boîte, jusqu'à la fermeture d'Imagine
+static bool atLast = false;
+static std::map<img::Adjustment::Kind, img::Adjustment>& lastSettings()
+{
+    static std::map<img::Adjustment::Kind, img::Adjustment> settings;
+    return settings;
+}
+
 img::Adjustment AdjustDialog::start(img::Adjustment::Kind kind) const
 {
     if (initial_ && initial_->kind == kind) return *initial_;
@@ -276,8 +285,14 @@ img::Adjustment AdjustDialog::start(img::Adjustment::Kind kind) const
         if (mode == img::ColorMode::Cmyk) a.toneSpace = img::Adjustment::ToneSpace::Cmyk;
         if (mode == img::ColorMode::Lab) a.toneSpace = img::Adjustment::ToneSpace::Lab;
     }
+    if (reopens(kind) && lastSettings()[kind].toneSpace == a.toneSpace) return lastSettings()[kind];
     return a;
 }
+
+bool AdjustDialog::reopens(img::Adjustment::Kind kind) const { return atLast && ordinary() && lastSettings().contains(kind); }
+
+AdjustDialog::AtLast::AtLast(bool on) { atLast = on; }
+AdjustDialog::AtLast::~AtLast() { atLast = false; }
 
 AdjustDialog::AdjustDialog(QWidget* parent, Session* session, const QString& title) : QDialog(parent), session_(session)
 {
@@ -776,6 +791,10 @@ bool AdjustDialog::run(const QString& label, bool layerCopy)
     if (build_) previewNow();
     if (build_ && !preview_->isChecked()) hidePreview(); // la boîte rouvre sans aperçu
     const bool ok = exec() == QDialog::Accepted;
+    if (ok && adjustment_ && ordinary()) {
+        const img::Adjustment last = adjustment_();
+        lastSettings().insert_or_assign(last.kind, last);
+    }
     if (ok && liveBuild_ && session_->capturingFilter()) {
         LiveFilter live = liveBuild_();
         session_->capturePartial({std::move(live.partial), live.smallest, live.overlap});
@@ -2133,6 +2152,35 @@ bool runCurves(QWidget* parent, Session* session)
         record();
         dlg.changed();
     };
+    // Ctrl + clic sur l'image : un point au ton de ce pixel sur la courbe montrée ; avec Maj, un sur chacune des trois couches
+    // (PhotoCraft #7473, #7325)
+    if (rgb && !dlg.embedded() && !session->grayTarget()) {
+        const auto pick = [=, &dlg](QPointF at, Qt::KeyboardModifiers mods) {
+            if (!(mods & Qt::ControlModifier)) return;
+            const auto c = dlg.sampleImage({static_cast<int>(std::floor(at.x())), static_cast<int>(std::floor(at.y()))});
+            if (!c) return;
+            const auto level = [](double v) { return static_cast<int>(std::lround(std::clamp(v, 0.0, 1.0) * 255)); };
+            const int k = channel->currentData().toInt();
+            int point = -1;
+            if ((mods & Qt::ShiftModifier) && channel->count() > 3) {
+                for (int i = 0; i < 3; ++i) {
+                    const int added = CurveEditor::addPoint(state->curveChannels[static_cast<size_t>(i)], level((*c)[static_cast<size_t>(i)]));
+                    if (k == i + 1) point = added;
+                }
+            } else {
+                const double tone = k >= 1 && k <= 3 ? (*c)[static_cast<size_t>(k - 1)] : 0.2126 * (*c)[0] + 0.7152 * (*c)[1] + 0.0722 * (*c)[2];
+                point = CurveEditor::addPoint(current(), level(tone));
+            }
+            editor->setPoints(current());
+            editor->select(point);
+            edited();
+            dlg.changed();
+        };
+        imagepick::attachDrag(&dlg, {[editor] { return !editor->pencil(); }, pick, [](QPointF) {}, {}, {}, [](QPointF) {
+                                         return QApplication::keyboardModifiers() & Qt::ControlModifier ? QCursor(icons::pixmap(QStringLiteral("pipette"), 22, Qt::white), 2, 20)
+                                                                                                        : QCursor(Qt::ArrowCursor);
+                                     }});
+    }
     curvepresets::populate(presets, channel, [state] { return *state; }, applyPreset);
     QObject::connect(recorded, &QLineEdit::textChanged, &dlg, [=, &dlg](const QString& text) {
         const auto a = img::storedSmartAdjustment({text.toStdString()});
@@ -2584,7 +2632,11 @@ bool runPhotoFilter(QWidget* parent, Session* session)
     QDoubleSpinBox* density = dlg.addSlider(QObject::tr("Densité :"), 0, 100, std::lround(init.density * 100));
     density->setSuffix(QStringLiteral(" %"));
     auto* preserve = new QCheckBox(QObject::tr("Conserver la luminosité"));
-    preserve->setChecked(init.preserveLuminosity);
+    // D'une ouverture à l'autre, la boîte ne garde que cette case (PhotoCraft #9970)
+    const bool ordinary = dlg.ordinary();
+    static bool preserved = true;
+    preserve->setObjectName(QStringLiteral("photoFilterLuminosity"));
+    preserve->setChecked(ordinary ? preserved : init.preserveLuminosity);
     dlg.addRow(preserve);
     QObject::connect(preserve, &QCheckBox::toggled, &dlg, &AdjustDialog::changed);
     if (dlg.embedded()) QObject::connect(preserve, &QCheckBox::clicked, &dlg, [](bool on) { photoFilterKeepsLuminosity = on; });
@@ -2608,7 +2660,9 @@ bool runPhotoFilter(QWidget* parent, Session* session)
         a.preserveLuminosity = preserve->isChecked();
         return a;
     });
-    return dlg.run(QObject::tr("Filtre photo"));
+    const bool ok = dlg.run(QObject::tr("Filtre photo"));
+    if (ok && ordinary && dlg.ordinary()) preserved = preserve->isChecked();
+    return ok;
 }
 
 bool runChannelMixer(QWidget* parent, Session* session)
@@ -2786,7 +2840,7 @@ bool runGradientMap(QWidget* parent, Session* session, const QColor& from, const
     const Adjustment init = dlg.start(Adjustment::Kind::GradientMap);
     auto state = std::make_shared<Adjustment>(init);
     const auto swatches = [=] { img::setGradientMapColors(*state, toFloats(from), toFloats(to)); };
-    if (!dlg.fromState() || init.gradientStops.empty()) swatches();
+    if ((!dlg.fromState() && !dlg.reopens(init.kind)) || init.gradientStops.empty()) swatches();
     const QString title = QObject::tr("Dégradé utilisé pour le mappage des niveaux de gris");
     auto* used = new QGroupBox(dlg.embedded() ? QObject::tr("Dégradé") : title);
     if (dlg.embedded()) used->setToolTip(title);

@@ -1665,6 +1665,30 @@ void MainWindow::updateZoomVariants()
         if (!taken.contains(chord)) keys << QKeySequence(chord);
     }
     newLayerAtOnce_->setShortcuts(keys);
+    // Le raccourci d'un réglage avec Alt en plus ouvre sa boîte aux derniers réglages (PhotoCraft #8900)
+    for (const char* name : {"levels", "curves", "hueSaturation", "colorBalance", "brightnessContrast", "exposure", "vibrance", "photoFilter", "channelMixer",
+                             "selectiveColor", "colorLookup", "gradientMap", "threshold", "posterize"}) {
+        const QString id = QStringLiteral("image.adjustments.") + QLatin1String(name);
+        QAction* command = commands_.value(id);
+        if (!command) continue;
+        QAction*& again = adjustAgain_[id];
+        if (!again) {
+            again = new QAction(this);
+            again->setObjectName(QStringLiteral("lastSettings.") + QLatin1String(name));
+            addAction(again);
+            connect(again, &QAction::triggered, this, [this, id] {
+                const QScopedValueRollback last(lastAdjustment_, true);
+                if (QAction* a = commands_.value(id); a && a->isEnabled()) a->trigger();
+            });
+        }
+        QList<QKeySequence> chords;
+        for (const QKeySequence& k : command->shortcuts()) {
+            if (k.count() != 1 || !(k[0].keyboardModifiers() & Qt::ControlModifier) || (k[0].keyboardModifiers() & Qt::AltModifier)) continue;
+            const QKeyCombination chord(k[0].keyboardModifiers() | Qt::AltModifier, k[0].key());
+            if (!taken.contains(chord)) chords << QKeySequence(chord);
+        }
+        again->setShortcuts(chords);
+    }
 }
 
 void MainWindow::applyMenuCustomization()

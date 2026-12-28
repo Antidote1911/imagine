@@ -94,9 +94,13 @@ void MainWindow::adjustNow(img::Adjustment::Kind kind, const QString& label)
     if (s && s->canAdjust()) s->adjust(img::Adjustment{.kind = kind}, label);
 }
 
+// Alt pendant le choix dans le menu (seul : le raccourci de Noir et blanc le contient), ou avec le raccourci
+bool MainWindow::wantsLastAdjustment() const { return lastAdjustment_ || QApplication::keyboardModifiers() == Qt::AltModifier; }
+
 void MainWindow::adjustDialog(bool (*run)(QWidget*, Session*))
 {
     Session* s = idleSession();
+    const AdjustDialog::AtLast last(wantsLastAdjustment());
     if (s && s->canAdjust()) run(this, s);
 }
 

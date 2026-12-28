@@ -401,6 +401,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
         {QStringLiteral("image.adjustments.gradientMap"), {[this] {
              Session* s = idleSession();
              const auto colors = tools_.pairColors(ToolState::ColorPair::Pixels);
+             const AdjustDialog::AtLast last(wantsLastAdjustment());
              if (s && s->canAdjust()) runGradientMap(this, s, colors[0], colors[1]);
          }}},
         {QStringLiteral("layer.createClippingMask"), {[this] { if (Session* s = idleSession()) s->toggleClipping(); }}},
