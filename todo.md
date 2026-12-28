@@ -2141,6 +2141,13 @@ est terminée. Les écarts qui restent sont en section 7.
       Styles de caractères et Styles de paragraphes s'ouvrent dans un même groupe (#27594). Essai `pasteCopiedFilesAndStyleTabs`.
 - [x] Série 390 : Ctrl + Tab entre les points d'une courbe et Suppr sur un bout (#14438), rotation arbitraire posée au coin de la boîte non
       arrondie (#14471). Essais `curvePointKeys` et rotation dans les essais du cœur.
+- [x] Série 391 : Copier et Coller les attributs de forme dans le menu d'un calque (#18487), refus d'un outil par le verrou du groupe qui
+      nomme le groupe (#20890). Essai `shapeAttributesAndGroupLock`. Une action n'enregistre pas ces deux commandes.
+- [x] Série 392 : « Supprimer les pixels recadrés » coché et grisé en Couleurs indexées, Bitmap et Multicouche (#17676), barre d'outils
+      remise aux premiers outils par Réinitialiser tous les outils (#18193), Incorporer pour tous les objets liés au même fichier (#18182),
+      question avant la corbeille d'un réglage dans Propriétés (#20725). Essai `cropModeToolSlotsEmbedAndTrash`. Déjà conformes :
+      paliers de dureté (#17694), recherche dans les calques choisis (#18272).
+- [ ] Rangées « Aperçu du recadrage » du panneau Calques et titre de l'onglet pendant un recadrage (#17661, #17662).
 - [x] Retrait des lignes suivantes d'une liste à puces ou numérotée dans un cadre (PhotoCraft #31460), série 378, essai `listHangingIndent`.
 - [x] Alertes du Crayon (#32950), coin de l'image gardé par le format des pixels (#32407), Conversion de point sur une forme verrouillée
       (#33383), méthode d'un nouveau dégradé dynamique (#32926). Série 376, essai `pencilAspectConvertPoint`.

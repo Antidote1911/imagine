@@ -2088,15 +2088,7 @@ void LayersPanel::deleteTarget()
         if (!answer) return;
         withContent = *answer;
     } else if (!(QGuiApplication::keyboardModifiers() & Qt::AltModifier)) {
-        const QString question = selection.size() > 1 ? tr("Supprimer les calques sélectionnés ?")
-                                                      : tr("Supprimer le calque « %1 » ?").arg(QString::fromStdString(layer->name));
-        QMessageBox box(QMessageBox::Question, tr("Calques"), question, QMessageBox::NoButton, this);
-        box.setTextFormat(Qt::PlainText);
-        box.setObjectName(QStringLiteral("layerTrashPrompt"));
-        auto* remove = box.addButton(tr("Supprimer"), QMessageBox::DestructiveRole);
-        box.setDefaultButton(box.addButton(tr("Annuler"), QMessageBox::RejectRole));
-        box.exec();
-        if (box.clickedButton() != remove) return;
+        if (!askDeleteLayers(this, owner->doc())) return;
     }
     if (owner && owner == session_ && owner->doc().activeLayer() && owner->doc().activeLayer()->uid == uid && owner->doc().selectedLayers() == selection) {
         const bool group = owner->doc().activeLayer()->group && selection.size() == 1;

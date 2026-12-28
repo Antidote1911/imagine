@@ -11308,6 +11308,169 @@ private slots:
         QCOMPARE(curve.selected(), -1);
         QCOMPARE(curve.points().size(), size_t(3));
     }
+
+    // Série 391 : Copier et Coller les attributs de forme du menu d'un calque (#18487) ; un outil refusé par le verrou du groupe
+    // nomme le groupe (#20890)
+    void shapeAttributesAndGroupLock()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* c = w.newDocument(200, 100, true);
+        Session* s = c->session();
+        QTRY_VERIFY(c->width() > 200);
+        const auto shape = [&](double x, const img::ToolColor& color, std::optional<img::ShapeStroke> stroke) {
+            img::Subpath p;
+            p.closed = true;
+            p.knots = {img::Knot::corner(x, 20), img::Knot::corner(x + 30, 20), img::Knot::corner(x + 30, 50), img::Knot::corner(x, 50)};
+            img::Path path;
+            path.subpaths = {p};
+            return s->doc().layer(s->newShapeLayer(path, color, QStringLiteral("Forme"), std::move(stroke))).uid;
+        };
+        img::ShapeStroke stroke;
+        stroke.width = 4;
+        stroke.dashes = {2, 1};
+        const auto red = toToolColor(QColor(255, 0, 0)), blue = toToolColor(QColor(0, 0, 255));
+        const uint64_t a = shape(10, red, stroke), b = shape(60, blue, std::nullopt), z = shape(110, blue, std::nullopt);
+        const auto at = [&](uint64_t uid) {
+            for (int i = 0; i < s->doc().layerCount(); ++i)
+                if (s->doc().layer(i).uid == uid) return i;
+            return -1;
+        };
+        const QString copy = QStringLiteral("Copier les attributs de forme"), paste = QStringLiteral("Coller les attributs de forme");
+        const auto run = [&](uint64_t uid, const QString& label) {
+            for (const auto& item : w.layerContextItems(at(uid), int(LayersPanel::MenuPart::Layer)))
+                if (item.label == label && item.enabled) {
+                    if (item.run) item.run();
+                    return true;
+                }
+            return false;
+        };
+        const auto offered = [&](uint64_t uid, const QString& label) {
+            const auto items = w.layerContextItems(at(uid), int(LayersPanel::MenuPart::Layer));
+            return std::ranges::any_of(items, [&](const auto& item) { return item.label == label && item.enabled; });
+        };
+        s->setActiveLayer(at(a));
+        QVERIFY(!offered(a, paste));
+        const int states = s->history().count();
+        QVERIFY(run(a, copy));
+        QCOMPARE(s->history().count(), states); // copier ne fait pas d'étape
+        // Deux formes choisies : une seule étape
+        s->setLayerSelection({at(b), at(z)}, at(z));
+        QVERIFY(!offered(z, copy));
+        const float opacity = s->doc().layer(at(b)).opacity;
+        QVERIFY(run(z, paste));
+        QCOMPARE(s->history().count(), states + 1);
+        QCOMPARE(QString::fromStdString(s->history().label(s->history().index())), QStringLiteral("Définir le remplissage du calque de forme"));
+        for (const uint64_t uid : {b, z}) {
+            const img::Layer& l = s->doc().layer(at(uid));
+            QVERIFY(l.stroke == s->doc().layer(at(a)).stroke);
+            QVERIFY(img::encodeFill(*l.fill) == img::encodeFill(*s->doc().layer(at(a)).fill));
+        }
+        QCOMPARE(float(s->doc().layer(at(b)).opacity), opacity);
+        s->undo();
+        QVERIFY(!s->doc().layer(at(b)).stroke && !s->doc().layer(at(z)).stroke);
+        // « Sans contour » se copie aussi ; un calque verrouillé n'offre pas Coller
+        s->setActiveLayer(at(b));
+        QVERIFY(run(b, copy));
+        s->setActiveLayer(at(a));
+        s->doc().layer(at(a)).locks = img::LockPixels;
+        QVERIFY(!offered(a, paste));
+        s->doc().layer(at(a)).locks = 0;
+        QVERIFY(run(a, paste));
+        QVERIFY(!s->doc().layer(at(a)).stroke);
+
+        // Le verrou est celui du groupe
+        s->addLayer();
+        s->groupSelected(QStringLiteral("Groupe"), img::BlendMode::PassThrough, 100, true);
+        const int group = s->doc().active();
+        s->setLayerLocks(group, img::LockAll);
+        s->setActiveLayer(group - 1);
+        QVERIFY(!s->doc().activeLayer()->locks && s->doc().activeLayer()->groupLocks);
+        w.setTool(Tool::Brush);
+        QString said;
+        expectBox(w, &said);
+        QTest::mousePress(c, Qt::LeftButton, {}, c->fromDoc({150, 80}).toPoint());
+        QTest::mouseRelease(c, Qt::LeftButton, {}, c->fromDoc({150, 80}).toPoint());
+        QTRY_COMPARE(said, QStringLiteral("Impossible d'utiliser l'outil Pinceau, car le groupe du calque est verrouillé."));
+        s->setUnsaved(false);
+    }
+
+    // Série 392 : recadrage qui supprime toujours en Couleurs indexées (#17676), barre d'outils après Réinitialiser tous les
+    // outils (#18193), Incorporer pour tous les objets du même fichier (#18182), question de la corbeille de Propriétés (#20725)
+    void cropModeToolSlotsEmbedAndTrash()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        Session* s = w.newDocument(80, 60, false)->session();
+        w.setTool(Tool::Crop);
+        w.tools().cropDelete = false;
+        auto* bar = w.findChild<OptionsBar*>();
+        bar->refresh();
+        QCheckBox* box = nullptr;
+        for (auto* b : bar->findChildren<QCheckBox*>())
+            if (b->text() == QStringLiteral("Supprimer les pixels recadrés")) box = b;
+        QVERIFY(box && box->isEnabled() && !box->isChecked());
+        QVERIFY(s->editLayers([](img::Document& d) { return img::convertToIndexed(d, img::IndexedOptions{}, "Index", "Fond"); }, QStringLiteral("Couleurs indexées")));
+        QTRY_VERIFY(!box->isEnabled() && box->isChecked());
+        QVERIFY(!w.tools().cropDelete && s->cropAlwaysDeletes());
+        s->undo();
+        QTRY_VERIFY(box->isEnabled() && !box->isChecked());
+
+        // Une case montre de nouveau le premier outil de son groupe, sauf celle de l'outil en main
+        auto* tools = w.findChild<ToolBox*>();
+        w.setTool(Tool::EllipseMarquee);
+        w.setTool(Tool::EllipseShape);
+        bool front = false;
+        QVERIFY(tools->buttonOf(Tool::EllipseMarquee, front) && front);
+        bar->resetTools(true);
+        QVERIFY(tools->buttonOf(Tool::RectMarquee, front) && front);
+        QVERIFY(tools->buttonOf(Tool::EllipseShape, front) && front);
+        w.setTool(Tool::Move);
+
+        // Deux objets sans parenté, liés au même fichier, et un troisième lié ailleurs
+        const auto contents = std::make_shared<const img::Document>([] { img::Document d(10, 10); d.addLayer("Fond"); return d; }());
+        QVERIFY(s->editLayers([&](img::Document& d) {
+            for (const char* path : {"/absent/a.png", "/absent/a.png", "/absent/b.png"}) {
+                d.addLayer(path);
+                img::SmartObject sm;
+                sm.contents = contents;
+                sm.linkedPath = path;
+                d.layer(d.active()).smart = std::make_shared<const img::SmartObject>(std::move(sm));
+            }
+            return true;
+        }, QStringLiteral("Objets")));
+        const int top = s->doc().layerCount() - 1;
+        QVERIFY(s->doc().layer(top - 1).smart->contentsId != s->doc().layer(top - 2).smart->contentsId);
+        s->setLayerSelection({top - 2}, top - 2);
+        const int before = s->history().index();
+        w.command(QStringLiteral("layer.smartObjects.convertToEmbedded"))->trigger();
+        QCOMPARE(s->history().index(), before + 1);
+        QVERIFY(!s->doc().layer(top - 2).smart->linked() && !s->doc().layer(top - 1).smart->linked() && s->doc().layer(top).smart->linked());
+
+        // La corbeille de Propriétés demande avant de supprimer un réglage
+        s->newAdjustmentLayer(img::Adjustment{.kind = img::Adjustment::Kind::Invert}, QStringLiteral("Négatif 1"), QStringLiteral("Négatif"));
+        const int count = s->doc().layerCount();
+        for (const bool yes : {false, true}) {
+            auto* del = w.propertiesPanel()->findChild<QToolButton*>(QStringLiteral("adjustDelete"));
+            QVERIFY(del);
+            bool asked = false;
+            QTimer::singleShot(0, &w, [&asked, yes] {
+                auto* ask = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                if (!ask) return;
+                asked = ask->objectName() == QStringLiteral("layerTrashPrompt");
+                if (!yes) return ask->reject();
+                for (auto* b : ask->buttons())
+                    if (ask->buttonRole(b) == QMessageBox::DestructiveRole) return b->click();
+            });
+            del->click();
+            QVERIFY(asked);
+            QCOMPARE(s->doc().layerCount(), yes ? count - 1 : count);
+        }
+    }
 };
 
 static const UiTestsIn<UiTest12> registered;

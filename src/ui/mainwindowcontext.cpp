@@ -406,8 +406,15 @@ std::vector<MainWindow::ContextItem> MainWindow::layerContextItems(int i, int pa
     if (multi || (!l.text && l.style && !l.style->items.empty())) cmd("layer.rasterize.layerStyle", tr("Pixelliser le style de calque"));
     if (l.shape) {
         sep();
-        if (!multi) greyed(tr("Copier les attributs de forme"));
-        greyed(tr("Coller les attributs de forme"));
+        // Copier : le remplissage et tout le contour, « sans contour » compris ; Coller n'est là qu'ensuite, et si tous les calques
+        // choisis sont des formes sans verrou (PhotoCraft #18487)
+        if (!multi) v.push_back({QString(), tr("Copier les attributs de forme"), [this, s, i] {
+                                     const img::Layer& from = s->doc().layer(i);
+                                     shapeClipboard_.emplace(from.fillOpacity ? from.fill : nullptr, from.stroke);
+                                 }, true});
+        const std::vector<int> targets = multi ? d.selectedLayers() : std::vector<int>{i};
+        if (shapeClipboard_ && std::ranges::all_of(targets, [&](int k) { return d.layer(k).shape && d.layer(k).fill && !d.layer(k).pixelsLocked(); }))
+            v.push_back({QString(), tr("Coller les attributs de forme"), [this, s, targets] { s->pasteShapeAttributes(targets, shapeClipboard_->first, shapeClipboard_->second); }, true});
     }
     sep();
     if (l.mask && !multi) {

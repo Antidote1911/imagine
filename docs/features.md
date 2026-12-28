@@ -353,6 +353,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   Polygonal Lasso, Magnetic Lasso, Horizontal Type, Rotate View and Zoom tools. With the Eyedropper,
   Ctrl-drag a color sampler to move it. In the foreground or background Color Picker, click the photo to
   sample a color. Click OK to apply it or Cancel to keep the original color.
+- In Indexed Color, Bitmap and Multichannel, **Delete Cropped Pixels** stays checked and dimmed.
 - With **Crop** active, **W** and **H** in the Info panel show the crop box dimensions on the photo in ruler
   units. They update as you drag and measure the sides of the box even when you rotate it. The output size
   you choose takes effect when you apply the crop.
@@ -686,7 +687,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 ## Smart Objects and Smart Filters
 
 - Smart Objects, embedded or linked: Layer › Smart Objects (convert, New Smart Object via Copy, Edit Contents in its
-  own tab, Replace and Export Contents, Relink, Update Modified Content, Embed, Convert to Linked (this layer only), Convert to Layers,
+  own tab, Replace and Export Contents, Relink, Update Modified Content, Embed (every layer linked to the same file), Convert to Linked (this layer only), Convert to Layers,
   Reset Transform, Stack Mode), File › Open as Smart Object, Place Embedded and Place Linked; transforms are lossless
   (always resampled from the contents). Copies share their contents.
   Convert to Layers also accepts a warped object: a single-layer content can keep its warp, several layers return without it. The Layers panel shows a badge and
@@ -952,6 +953,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   needs closed paths: close or delete open subpaths first.
 - A gradient preset does not change a Gradient Fill layer whose pixels are locked: a message says so.
 - In a curve, `Ctrl+Tab` and `Ctrl+Shift+Tab` step through the points while one is selected.
+- Right-click a shape layer in the Layers panel to **Copy Shape Attributes** (fill and stroke), then **Paste Shape
+  Attributes** onto one or several shape layers.
 - **Paste** also takes files copied in your file manager: the first one Imagine can read becomes a layer.
 - Brush and eraser (size, hardness, opacity, flow), pen pressure for size and opacity, eyedropper, hand, zoom
 - Hard-edged Pencil with Auto Erase. Pressure for Opacity temporarily enables Transfer and its Opacity Jitter.

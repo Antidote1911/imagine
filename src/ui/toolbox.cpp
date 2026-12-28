@@ -503,6 +503,13 @@ void ToolBox::setCurrent(Tool tool)
     }
 }
 
+void ToolBox::showDefaults()
+{
+    recent_.clear();
+    for (Group& g : groups_) showGroupTool(g, g.tools.front());
+    setCurrent(tools_->tool); // l'outil en main reste montré
+}
+
 void ToolBox::selectByKey(char key, bool cycle)
 {
     // Tous les outils de la lettre, dans l'ordre de la barre puis des outils supplémentaires

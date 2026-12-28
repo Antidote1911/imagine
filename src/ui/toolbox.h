@@ -39,6 +39,7 @@ public:
     explicit ToolBox(ToolState* tools, QWidget* parent = nullptr);
 
     void setCurrent(Tool tool);
+    void showDefaults(); // Réinitialiser tous les outils : chaque case remontre le premier outil de son groupe (PhotoCraft #18193)
     // Raccourci clavier : prend le dernier outil employé parmi ceux de cette lettre ; avec cycle = true (Maj + lettre),
     // ou s'il est déjà actif quand Maj n'est pas exigée (préférence), passe au suivant. Quand les raccourcis des outils
     // supplémentaires sont désactivés, seuls les outils de la barre sont pris ; la lettre dont le dernier outil employé

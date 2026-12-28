@@ -257,7 +257,7 @@ void MainWindow::updateActions()
     }
     const auto* canvas = currentCanvas();
     const bool selectionFrame = canvas && canvas->session() == s && canvas->cropFromSelection();
-    optionsBar_->setCropState(s && s->doc().hasBackground(), s ? s->contentAwareCropRefusal() : QString(), selectionFrame);
+    optionsBar_->setCropState(s && s->doc().hasBackground(), s ? s->contentAwareCropRefusal() : QString(), selectionFrame, s && s->cropAlwaysDeletes());
     // Déformation de la marionnette : Annuler et Rétablir portent sur les épingles
     if (CanvasWidget* c = currentCanvas(); c && (c->canStepWarp(-1) || c->canStepWarp(1))) {
         commands_[QStringLiteral("edit.undo")]->setEnabled(true);

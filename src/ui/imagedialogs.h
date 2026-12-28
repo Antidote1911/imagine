@@ -102,3 +102,5 @@ std::optional<GroupChoice> askNewLayer(QWidget* parent, const QString& name, int
 
 // Supprimer un groupe : true pour le groupe et son contenu, false pour le groupe seul.
 std::optional<bool> askDeleteGroup(QWidget* parent);
+// La question de la corbeille pour les calques choisis
+bool askDeleteLayers(QWidget* parent, const img::Document& doc);

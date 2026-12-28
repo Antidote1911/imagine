@@ -3573,8 +3573,11 @@ bool CanvasWidget::pixelsForDrop(QPoint offset)
 void CanvasWidget::refuse(Tool tool, Refusal why)
 {
     if (diagnostics::enabled()) diagnostics::record("tool.refused", session_, tools_, {{"reason", int(why)}});
+    // Le calque n'a pas de verrou à lui : c'est son groupe qu'il faut déverrouiller (PhotoCraft #20890)
+    const img::Layer* held = session_->doc().activeLayer();
+    const bool byGroup = held && (held->groupLocks & img::LockAll) && !(held->locks & (img::LockAll | img::LockPixels));
     const QString reason = why == Refusal::Hidden        ? tr("le calque cible est masqué")
-                           : why == Refusal::Locked      ? tr("le calque est verrouillé")
+                           : why == Refusal::Locked      ? (byGroup ? tr("le groupe du calque est verrouillé") : tr("le calque est verrouillé"))
                            : why == Refusal::SourceGroup ? tr("la source est un groupe")
                            : why == Refusal::TargetGroup ? tr("la cible est un groupe")
                            : why == Refusal::Content     ? tr("le contenu du calque n'est pas directement modifiable")
@@ -7634,6 +7637,7 @@ img::CropFrame CanvasWidget::cropFrame() const
     return img::cropAtRatio(f, tools_->crop.ratioOf(QSize(d.width(), d.height()), d.resolution));
 }
 
+bool CanvasWidget::cropDeletes() const { return tools_->cropDelete || session_->cropAlwaysDeletes(); }
 QRect CanvasWidget::cropRect() const { return toQRect(cropFrame().rounded()); }
 
 bool CanvasWidget::cropHidden() const { return !cropEdited_ && cropHiddenAt_.isValid() && cropHiddenAt_ == session_->docRect().size(); }
@@ -7680,7 +7684,7 @@ void CanvasWidget::dragCrop(QPointF docPos, Qt::KeyboardModifiers mods)
         const QPointF a = near(snapPoint(cropPress_)), b = near(snapPoint(docPos));
         if (a == b) return;
         next = img::drawnCrop({a.x(), a.y()}, {b.x(), b.y()}, ratio, shift, alt);
-        if (tools_->cropDelete) { // un cadre tracé reste dans l'image
+        if (cropDeletes()) { // un cadre tracé reste dans l'image
             const img::CropFrame cut{std::max(next.x0, 0.0), std::max(next.y0, 0.0), std::min<double>(next.x1, d.width()), std::min<double>(next.y1, d.height())};
             if ((ratio > 0 || shift) && !(cut == next)) return;
             next = cut;
@@ -7690,7 +7694,7 @@ void CanvasWidget::dragCrop(QPointF docPos, Qt::KeyboardModifiers mods)
         next = img::turnedCrop(cropStart_, image ? b : a, image ? a : b, shift ? 15 : 0);
         // Tourner l'image ne découvre pas les coins, sauf si le cadre débordait déjà,
         // si le remplissage est prévu ou si Ctrl est enfoncé en cours de geste (#10869).
-        if (image && tools_->cropDelete && !tools_->crop.contentAware && !(mods & Qt::ControlModifier) &&
+        if (image && cropDeletes() && !tools_->crop.contentAware && !(mods & Qt::ControlModifier) &&
             img::cropKeptInside(cropStart_, d.width(), d.height()) == cropStart_)
             next = img::cropKeptInside(next, d.width(), d.height());
         whole = false;
@@ -7903,7 +7907,7 @@ void CanvasWidget::commitCrop()
     const img::Document& d = session_->doc();
     if (!cropEdited_ && !d.hasSelection()) {
         // Le cadre de départ ne recadre que pour supprimer ce qui dépasse du document (PhotoCraft)
-        if (tools_->crop.ratio != CropSettings::Free || !tools_->cropDelete) return;
+        if (tools_->crop.ratio != CropSettings::Free || !cropDeletes()) return;
         bool outside = false;
         for (int i = 0; i < d.layerCount() && !outside; ++i) {
             const img::Layer& l = d.layer(i);
@@ -7915,7 +7919,7 @@ void CanvasWidget::commitCrop()
     }
     const auto target = cropFromSelection() ? std::nullopt : tools_->crop.target(d.resolution);
     Session::CropOptions o;
-    o.deletePixels = tools_->cropDelete;
+    o.deletePixels = cropDeletes();
     o.fill = session_->docColor(toRgba8(tools_->background));
     o.resample = tools_->imageInterpolation;
     o.contentAware = tools_->crop.contentAware && session_->contentAwareCropRefusal().isEmpty();
@@ -7979,7 +7983,7 @@ void CanvasWidget::paintCropOutside(QPainter& p, const QPolygonF& frame)
     p.setClipPath(outside, Qt::IntersectClip);
     // L'aire ajoutée montre le fond prévu à la validation, ou le damier de transparence.
     // Avec « Contenu pris en compte » aussi : ses pixels ne se calculent qu'à la validation (PhotoCraft #28488)
-    const bool fill = tools_->cropDelete && d.hasBackground() && d.layer(0).visible;
+    const bool fill = cropDeletes() && d.hasBackground() && d.layer(0).visible;
     p.setBrushOrigin(offset_);
     QPainterPath added;
     added.addPolygon(frame);

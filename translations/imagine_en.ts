@@ -3224,6 +3224,10 @@
 <context>
     <name>CanvasWidget</name>
     <message>
+        <source>le groupe du calque est verrouillé</source>
+        <translation>the layer&apos;s group is locked</translation>
+    </message>
+    <message>
         <source>Faire glisser les tracés</source>
         <translation>Drag Paths</translation>
     </message>

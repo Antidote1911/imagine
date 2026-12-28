@@ -2425,6 +2425,7 @@ void OptionsBar::resetTools(bool all)
 {
     if (all) resetAllTools(*tools_);
     else resetTool(*tools_, tools_->tool);
+    if (all) emit allToolsReset();
     refresh();
     emit changed();
 }
@@ -3117,7 +3118,9 @@ void OptionsBar::syncCrop()
     cropUnit_->setCurrentIndex(c.perCentimeter ? 1 : 0);
     for (QWidget* w : {static_cast<QWidget*>(cropResolution_), static_cast<QWidget*>(cropUnit_)}) w->setVisible(sized);
     cropStraighten_->setChecked(c.straighten);
-    cropFill_->setItemText(0, tools_->cropDelete && cropBackground_ ? tr("Arrière-plan (par défaut)") : tr("Transparent (par défaut)"));
+    cropDelete_->setChecked(tools_->cropDelete || cropForced_); // le réglage gardé vaut pour le document suivant
+    cropDelete_->setEnabled(!cropForced_);
+    cropFill_->setItemText(0, cropDelete_->isChecked() && cropBackground_ ? tr("Arrière-plan (par défaut)") : tr("Transparent (par défaut)"));
     if (auto* model = qobject_cast<QStandardItemModel*>(cropFill_->model())) {
         model->item(1)->setEnabled(cropRefusal_.isEmpty());
         model->item(1)->setToolTip(cropRefusal_);
@@ -3126,9 +3129,10 @@ void OptionsBar::syncCrop()
     syncing_ = was;
 }
 
-void OptionsBar::setCropState(bool background, const QString& refusal, bool selectionFrame)
+void OptionsBar::setCropState(bool background, const QString& refusal, bool selectionFrame, bool deleteForced)
 {
-    if (background == cropBackground_ && refusal == cropRefusal_ && selectionFrame == cropSelection_) return;
+    if (background == cropBackground_ && refusal == cropRefusal_ && selectionFrame == cropSelection_ && deleteForced == cropForced_) return;
+    cropForced_ = deleteForced;
     cropBackground_ = background;
     cropRefusal_ = refusal;
     cropSelection_ = selectionFrame;
@@ -6296,7 +6300,7 @@ void OptionsBar::refresh()
     wandAllLayers_->setChecked(w.allLayers);
     // Comme dans Photoshop : le lissage ne concerne pas les rectangles
     marquee_.antialias->setEnabled(tools_->tool == Tool::EllipseMarquee);
-    cropDelete_->setChecked(tools_->cropDelete);
+    cropDelete_->setChecked(tools_->cropDelete || cropForced_);
     if (tools_->tool == Tool::Crop) syncCrop();
     const BucketSettings& b = tools_->bucket;
     selectBlendMode(bucketMode_, b.mode);

@@ -190,6 +190,7 @@ public:
     // Outil Recadrage : cadre en cours (tout le document tant qu'il n'a pas été modifié)
     // Cadre de recadrage : celui qu'on a tracé, sinon la sélection ou tout le document, aux proportions choisies
     img::CropFrame cropFrame() const;
+    bool cropDeletes() const; // « Supprimer les pixels recadrés », ou un mode qui l'impose
     QRect cropRect() const;
     bool cropPending() const { return tools_->tool == Tool::Crop && cropEdited_; }
     // Un cadre dessiné ou modifié, pas seulement mis aux proportions ou à la taille choisies dans la barre (PhotoCraft #31225)

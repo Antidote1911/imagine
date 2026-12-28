@@ -1023,6 +1023,20 @@ std::optional<std::pair<img::Rgba8, QString>> neutralColor(img::BlendMode mode)
     }
 }
 
+bool askDeleteLayers(QWidget* parent, const img::Document& doc)
+{
+    const QString question = doc.selectedLayers().size() > 1
+                                 ? QCoreApplication::translate("LayersPanel", "Supprimer les calques sélectionnés ?")
+                                 : QCoreApplication::translate("LayersPanel", "Supprimer le calque « %1 » ?").arg(QString::fromStdString(doc.activeLayer()->name));
+    QMessageBox box(QMessageBox::Question, QCoreApplication::translate("LayersPanel", "Calques"), question, QMessageBox::NoButton, parent);
+    box.setTextFormat(Qt::PlainText);
+    box.setObjectName(QStringLiteral("layerTrashPrompt"));
+    auto* remove = box.addButton(QCoreApplication::translate("LayersPanel", "Supprimer"), QMessageBox::DestructiveRole);
+    box.setDefaultButton(box.addButton(QCoreApplication::translate("LayersPanel", "Annuler"), QMessageBox::RejectRole));
+    box.exec();
+    return box.clickedButton() == remove;
+}
+
 std::optional<bool> askDeleteGroup(QWidget* parent)
 {
     // Même question et mêmes boutons que Photoshop

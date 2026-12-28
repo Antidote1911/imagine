@@ -6819,6 +6819,12 @@ void Session::mapSamplers(const std::function<QPoint(QPoint)>& f)
     syncSamplers();
 }
 
+bool Session::cropAlwaysDeletes() const
+{
+    const img::ColorMode m = doc_.color.format.mode;
+    return m == img::ColorMode::Indexed || m == img::ColorMode::Bitmap || m == img::ColorMode::Multichannel;
+}
+
 void Session::crop(const QRect& r, bool deletePixels, const QString& label, img::Rgba8 fill)
 {
     if (r.isEmpty() || (r == docRect() && !deletePixels)) return;
@@ -11749,6 +11755,25 @@ void Session::setShapeStroke(int i, std::optional<img::ShapeStroke> stroke)
     emit pixelsChanged(docRect());
     emit layersChanged();
     commit(tr("Modifier le calque de forme"));
+}
+
+void Session::pasteShapeAttributes(const std::vector<int>& layers, const std::shared_ptr<const img::FillContent>& fill, const std::optional<img::ShapeStroke>& stroke)
+{
+    if (layers.empty() || !std::ranges::all_of(layers, [this](int i) {
+            return i >= 0 && i < doc_.layerCount() && doc_.layer(i).shape && doc_.layer(i).fill && !doc_.layer(i).pixelsLocked();
+        })) return;
+    for (const int i : layers) {
+        img::Layer& l = doc_.layer(i);
+        if (!fill) l.fillOpacity = 0;
+        else {
+            if (l.fillOpacity == 0) l.fillOpacity = 255;
+            l.fill = std::make_shared<const img::FillContent>(layerFill(i, *fill));
+        }
+        l.stroke = stroke;
+    }
+    emit pixelsChanged(docRect());
+    emit layersChanged();
+    commit(tr("Définir le remplissage du calque de forme"));
 }
 
 void Session::resizeShape(int i, double width, double height)

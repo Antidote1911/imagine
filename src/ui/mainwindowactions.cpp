@@ -526,7 +526,7 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op)
     case Kind::Crop: {
         Session::CropOptions o;
         o.fitArtboard = false;
-        o.deletePixels = static_cast<int>(op.v[5]) & 1;
+        o.deletePixels = (static_cast<int>(op.v[5]) & 1) || s->cropAlwaysDeletes();
         o.contentAware = (static_cast<int>(op.v[5]) & 2) && s->contentAwareCropRefusal().isEmpty();
         o.fitArtboard = static_cast<int>(op.v[5]) & 4;
         o.fill = s->docColor(toRgba8(tools_.background));

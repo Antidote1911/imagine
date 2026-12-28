@@ -777,6 +777,7 @@ private:
     };
     std::optional<CopiedStyle> styleClipboard_;
     std::shared_ptr<const img::FillContent> fillClipboard_; // « Copier le remplissage » d'une forme
+    std::optional<std::pair<std::shared_ptr<const img::FillContent>, std::optional<img::ShapeStroke>>> shapeClipboard_; // « Copier les attributs de forme » ; remplissage nul : aucun
     std::optional<std::optional<img::ShapeStroke>> strokeClipboard_;       // « Copier le contour complet »
     class StylePicker* stylesPanel_ = nullptr;
     class ChannelsPanel* channelsPanel_ = nullptr;   // Affichage › Extras

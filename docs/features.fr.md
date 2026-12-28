@@ -388,6 +388,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   la Rotation de l’affichage et le Zoom. Avec la Pipette, Ctrl + glisser sur un échantillon déplace ce point.
   Dans le sélecteur de couleur de premier plan ou d’arrière-plan, cliquez sur la photo pour prélever une
   couleur. Validez avec OK ou choisissez Annuler pour garder la couleur de départ.
+- En Couleurs indexées, Bitmap et Multicouche, **Supprimer les pixels recadrés** reste coché et grisé.
 - Avec **Recadrage**, les champs **L** et **H** du panneau Informations indiquent en direct les dimensions
   du cadre sur la photo, dans l’unité des règles. Même si vous inclinez le cadre, ils mesurent ses côtés.
   La taille de sortie choisie prend effet à la validation.
@@ -747,7 +748,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 
 - Objets dynamiques incorporés ou liés : Calque › Objets dynamiques (convertir, Nouvel objet dynamique par Copier,
   Modifier le contenu dans son propre onglet, Remplacer et Exporter le contenu, Rééditer le lien, Mettre à jour le
-  contenu modifié, Incorporer, Convertir en objet lié (ce calque seul), Convertir en calques, Réinitialiser la transformation, Mode
+  contenu modifié, Incorporer (tous les calques liés au même fichier), Convertir en objet lié (ce calque seul), Convertir en calques, Réinitialiser la transformation, Mode
   d'empilement), Fichier › Ouvrir en tant qu'objet dynamique, Importer et incorporer, Importer et lier ;
   transformations sans perte (toujours recalculées depuis le contenu). Les copies partagent leur contenu.
   Convertir en calques accepte aussi un objet déformé : un contenu d'un seul calque peut garder sa déformation, plusieurs calques reviennent sans elle.
@@ -1972,6 +1973,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   nettes.
 - Un dégradé prédéfini ne change pas un calque Dégradé dont les pixels sont verrouillés : un message le dit.
 - Dans une courbe, `Ctrl + Tab` et `Ctrl + Maj + Tab` passent d’un point à l’autre tant qu’un point est choisi.
+- Clic droit sur un calque de forme du panneau Calques : **Copier les attributs de forme** (remplissage et contour), puis
+  **Coller les attributs de forme** sur un ou plusieurs calques de forme.
 - **Coller** prend aussi les fichiers copiés dans le gestionnaire de fichiers : le premier qu’Imagine sait lire devient un calque.
 - Formes : Rectangle, Ellipse, Triangle, Polygone (et étoiles), Étoile, Trait (avec pointes de flèche) et Forme personnalisée (34 formes prédéfinies reprises de PhotoCraft, panneau Formes, Edition › Créer une forme personnalisée) (`U`), en mode Forme (calques de forme), Tracé ou Pixels ; Maj pour les carrés, cercles et traits à 45°, Alt pour partir du centre, un clic ouvre « Créer un rectangle » ; Rectangle, Ellipse, Triangle, Polygone, Étoile et Trait donnent des formes dynamiques : taille, rayons des angles, côtés, rapport de l'étoile et épaisseur du trait restent modifiables dans le panneau Propriétés (section Forme ; Transformer montre la longueur, l'épaisseur et l'angle d'un trait), déplacements et mises à l'échelle les gardent, les outils de tracé demandent avant d'en faire un tracé normal, les PSD les gardent (vogk) ; les calques de forme se modifient avec les outils de tracé et la transformation manuelle
 - Dans Propriétés, les boutons de symétrie du trait retournent le trait et les calques qui lui sont liés autour

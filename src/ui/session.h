@@ -1025,6 +1025,8 @@ public:
     void setShapeAlignEdges(int i, bool on);
     // Contour d'un calque de forme (barre d'options), un état « Modifier le calque de forme »
     void setShapeStroke(int i, std::optional<img::ShapeStroke> stroke);
+    // Coller les attributs de forme : le remplissage (nul : aucun) et le contour, sur tous ces calques en une étape
+    void pasteShapeAttributes(const std::vector<int>& layers, const std::shared_ptr<const img::FillContent>& fill, const std::optional<img::ShapeStroke>& stroke);
     // L et H de la barre d'options : le tracé du calque de forme mis à cette taille, depuis son coin haut gauche
     void resizeShape(int i, double width, double height);
     // Forme dynamique d'un calque de forme (panneau Propriétés, barre des tâches) : le tracé refait d'après s, un état
@@ -1567,6 +1569,8 @@ public:
     void cropFrame(const img::CropFrame& frame, const CropOptions& options);
     // Pourquoi « Remplissage d'après le contenu » ne peut pas servir avec le calque actif (vide : il peut)
     QString contentAwareCropRefusal() const;
+    // Couleurs indexées, Bitmap et Multicouche suppriment toujours les pixels recadrés (PhotoCraft #17676)
+    bool cropAlwaysDeletes() const;
     void crop(const QRect& r, bool deletePixels, const QString& label, img::Rgba8 fill = {255, 255, 255, 255});
     // Correction de perspective par recadrage : le quadrilatère q devient la zone de travail width × height ; ce que
     // l'arrière-plan gagne hors de l'image prend la couleur fill

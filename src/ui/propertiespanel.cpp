@@ -22,6 +22,7 @@
 #include "colorpicker.h"
 
 #include "icons.h"
+#include "imagedialogs.h"
 #include "imagepick.h"
 #include "session.h"
 
@@ -970,7 +971,13 @@ void PropertiesPanel::adjustmentBody(QVBoxLayout* v, int index)
     row->addStretch(1);
     QToolButton* del = button("adjustDelete", "trash-2", tr("Supprimer ce calque de réglage"));
     connect(del, &QToolButton::clicked, this, [this] {
-        if (QAction* a = commands_ ? commands_(QStringLiteral("layer.delete")) : nullptr) a->trigger();
+        // Même question que la corbeille du panneau Calques, qu'Alt évite (PhotoCraft #20725)
+        const QPointer<QAction> a = commands_ ? commands_(QStringLiteral("layer.delete")) : nullptr;
+        if (!a || !a->isEnabled() || !session_ || !session_->doc().activeLayer()) return;
+        const QPointer<Session> owner(session_);
+        const uint64_t uid = owner->doc().activeLayer()->uid;
+        if (!(QGuiApplication::keyboardModifiers() & Qt::AltModifier) && !askDeleteLayers(this, owner->doc())) return;
+        if (a && owner && owner == session_ && owner->doc().activeLayer() && owner->doc().activeLayer()->uid == uid) a->trigger();
     });
     v->addLayout(row);
     updateAdjustmentRow();

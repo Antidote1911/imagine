@@ -1776,6 +1776,7 @@ void MainWindow::createDocks()
     connect(toolPresetsPanel_, &ToolPresetList::createRequested, this, &MainWindow::createToolPreset);
     connect(toolPresetsPanel_, &ToolPresetList::managerRequested, this, [this] { presetManager(PresetManagerDialog::Tools); });
     connect(toolPresetsPanel_, &ToolPresetList::resetRequested, this, [this](bool all) { all ? optionsBar_->askResetTools() : optionsBar_->resetTools(false); });
+    connect(optionsBar_, &OptionsBar::allToolsReset, toolBox_, &ToolBox::showDefaults);
     ads::CDockWidget* presetsDock = dock("toolPresets", tr("Outils prédéfinis"), toolPresetsPanel_);
     dm_->addDockWidgetFloating(presetsDock);
     presetsDock->toggleView(false);

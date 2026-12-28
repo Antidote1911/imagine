@@ -890,13 +890,16 @@ void MainWindow::embedLinked(bool all)
     if (!s) return;
     const img::Layer* l = activeSmart(s);
     if (!all && (!l || !l->smart->linked())) return;
+    // Tous les objets liés au même fichier, copies ou non, en une étape (PhotoCraft #18182)
     const uint64_t id = all ? 0 : l->smart->contentsId;
+    const std::string path = all ? std::string() : l->smart->linkedPath;
     s->editLayers(
         [&](img::Document& d) {
             bool any = false;
             std::vector<img::Layer> layers = d.layers();
             for (img::Layer& x : layers) {
-                if (!x.smart || !x.smart->linked() || (!all && x.smart->contentsId != id)) continue;
+                if (!x.smart || !x.smart->linked()) continue;
+                if (!all && x.smart->contentsId != id && (path.empty() || x.smart->linkedPath != path)) continue;
                 img::SmartObject sm = *x.smart;
                 sm.pendingLink = false;
                 sm.linkedPath.clear();
