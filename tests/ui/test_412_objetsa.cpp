@@ -145,6 +145,71 @@ private slots:
         QCOMPARE(path().subpaths.size(), size_t(2));
         QVERIFY(near(path().subpaths[0].knots[0].anchor, 50, 90) && near(path().subpaths[1].knots[0].anchor, 200, 90));
     }
+
+    // Le mode Masque attend la fin d'une transformation (PhotoCraft #17799), et l'outil Tranche montre sa lame, sauf tranches
+    // verrouillées ou avec Précis (PhotoCraft #26608)
+    void quickMaskWaitsTransform412()
+    {
+        MainWindow w;
+        CanvasWidget* c = open(w);
+        QVERIFY(c);
+        Session* s = c->session();
+        s->addLayer();
+        select(s, QRect(20, 20, 60, 50));
+        s->fill({10, 20, 30, 255}, {}, QStringLiteral("Remplir"));
+        QAction* quick = w.command(QStringLiteral("select.editInQuickMaskMode"));
+        w.command(QStringLiteral("edit.freeTransform"))->trigger();
+        QVERIFY(c->isTransforming());
+        quick->trigger();
+        QVERIFY(c->isTransforming());
+        QVERIFY(!s->inQuickMask());
+        QVERIFY(!quick->isChecked());
+        c->cancelTransform();
+        quick->trigger();
+        QVERIFY(s->inQuickMask());
+        quick->trigger();
+        w.setTool(Tool::Slice);
+        const auto hover = [c] {
+            const QPointF p = c->fromDoc({200, 150});
+            QEnterEvent in(p, p, c->mapToGlobal(p));
+            QApplication::sendEvent(c, &in);
+            QMouseEvent move(QEvent::MouseMove, p, c->mapToGlobal(p), Qt::NoButton, Qt::NoButton, {});
+            QApplication::sendEvent(c, &move);
+            return c->cursor();
+        };
+        const QCursor blade = paintcursors::iconAt(QLatin1String(toolInfo(Tool::Slice).icon), {2, 20}, c->devicePixelRatioF());
+        QVERIFY(hover() == blade);
+        s->setSlicesLocked(true);
+        QVERIFY(hover() != blade);
+    }
+
+    // Échantillonnage : un point part de la table de montage et se pose où le bouton se relâche ; Échap l'abandonne ou le rend à sa
+    // place (PhotoCraft #11729)
+    void samplerFromOutside412()
+    {
+        MainWindow w;
+        CanvasWidget* c = open(w);
+        QVERIFY(c);
+        Session* s = c->session();
+        w.setTool(Tool::ColorSampler);
+        drag(c, {-30, 50}, {60, 70});
+        QCOMPARE(s->samplers(), (std::vector<QPoint>{{60, 70}}));
+        drag(c, {-30, 50}, {-20, 60}); // relâché dehors : rien
+        QCOMPARE(s->samplers().size(), size_t(1));
+        mouse(c, QEvent::MouseButtonPress, {60, 70});
+        mouse(c, QEvent::MouseMove, {120, 90});
+        QVERIFY(s->samplers() != (std::vector<QPoint>{{60, 70}}));
+        QTest::keyClick(c, Qt::Key_Escape);
+        QCOMPARE(s->samplers(), (std::vector<QPoint>{{60, 70}}));
+        mouse(c, QEvent::MouseButtonRelease, {120, 90});
+        QCOMPARE(s->samplers(), (std::vector<QPoint>{{60, 70}}));
+        mouse(c, QEvent::MouseButtonPress, {200, 200});
+        mouse(c, QEvent::MouseMove, {220, 210});
+        QCOMPARE(s->samplers().size(), size_t(2));
+        QTest::keyClick(c, Qt::Key_Escape);
+        mouse(c, QEvent::MouseButtonRelease, {220, 210});
+        QCOMPARE(s->samplers(), (std::vector<QPoint>{{60, 70}}));
+    }
 };
 
 static const UiTestsIn<UiTest412ObjetsA> registered;

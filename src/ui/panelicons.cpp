@@ -1,5 +1,6 @@
 #include "panelicons.h"
 
+#include "canvaswidget.h"
 #include "icons.h"
 
 #include <QAbstractItemView>
@@ -490,6 +491,13 @@ static bool namesInPlace(const QWidget* w)
 }
 
 // Volet ouvert : un clic hors du volet et de la colonne, ou Échap, le referme
+// Échap pendant un geste dans l'image abandonne le geste, pas le volet (PhotoCraft #11729 : poser un échantillonnage ouvre Infos)
+static bool gestureOn(const QObject* watched)
+{
+    const auto* canvas = qobject_cast<const CanvasWidget*>(watched);
+    return canvas && canvas->pointerBusy();
+}
+
 bool PanelIcons::eventFilter(QObject* watched, QEvent* event)
 {
     if (trackDrag(watched, event)) return true;
@@ -499,7 +507,7 @@ bool PanelIcons::eventFilter(QObject* watched, QEvent* event)
         if (autoCollapse_ && !inside && w->window() == window()) close();
     } else if (event->type() == QEvent::KeyPress && static_cast<QKeyEvent*>(event)->key() == Qt::Key_Escape && flyout()
                && watched->isWidgetType() && static_cast<QWidget*>(watched)->window() == window()
-               && !namesInPlace(static_cast<QWidget*>(watched))) {
+               && !namesInPlace(static_cast<QWidget*>(watched)) && !gestureOn(watched)) {
         close();
         return true;
     } else if ((event->type() == QEvent::Resize && watched == window()) ||

@@ -671,7 +671,8 @@ void MainWindow::createMenus()
                                     id == QLatin1String("edit.transform.rotate180") || id == QLatin1String("edit.transform.rotate90Cw") ||
                                     id == QLatin1String("edit.transform.rotate90Ccw") || id.startsWith(QLatin1String("edit.transform.flip")) ||
                                     // Rotation de l'image : sans effet, la boîte reste (PhotoCraft #30410)
-                                    id.startsWith(QLatin1String("image.imageRotation.")) || id == QLatin1String("image.rotation.arbitrary");
+                                    id.startsWith(QLatin1String("image.imageRotation.")) || id == QLatin1String("image.rotation.arbitrary") ||
+                                    id == QLatin1String("select.editInQuickMaskMode"); // attend la fin (PhotoCraft #17799)
         const bool id_keeps_text = mixer || id.startsWith(QLatin1String("view.")) || id.startsWith(QLatin1String("type.antiAlias.")) || id.startsWith(QLatin1String("window.")) ||
                                    id.startsWith(QLatin1String("type.openType.")) || id.startsWith(QLatin1String("type.orientation.")) ||
                                    id == QLatin1String("type.saveDefaultTypeStyles") || id == QLatin1String("type.loadDefaultTypeStyles") ||

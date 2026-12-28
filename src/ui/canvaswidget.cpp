@@ -3017,7 +3017,11 @@ std::optional<QCursor> CanvasWidget::otherCursor(bool precise, Qt::KeyboardModif
     case Tool::Eyedropper: // en Précis, la cible de prélèvement, que Verr. maj n'enlève pas (PhotoCraft #28262)
         if (precise || extras_.prefs.otherCursors == 1) return paintcursors::sampleTarget(ratio);
         return std::nullopt;
-    case Tool::ColorSampler: case Tool::RedEye: case Tool::Slice:
+    case Tool::Slice: // la pointe de la lame, même avec Maj ou Alt ; pas pendant un glisser, ni tranches verrouillées (PhotoCraft #26608)
+        if (precise) return paintcursors::cross(ratio);
+        if (ctrl || drag_ != Drag::None || session_->slicesLocked()) return std::nullopt;
+        return paintcursors::iconAt(icon(), {2, 20}, ratio);
+    case Tool::ColorSampler: case Tool::RedEye:
         if (precise) return paintcursors::cross(ratio);
         return std::nullopt;
     default: return std::nullopt;
@@ -4407,7 +4411,8 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
         if (hit >= 0) {
             samplerDrag_ = hit;
         } else {
-            if (!session_->docRect().contains(px)) return;
+            // L'Échantillonnage part aussi de la table de montage : le relâchement décide (PhotoCraft #11729)
+            if (tools_->tool != Tool::ColorSampler && !session_->docRect().contains(px)) return;
             if (static_cast<int>(points.size()) >= Session::kMaxSamplers) {
                 // Une alerte, et non un mot dans la barre d'état (PhotoCraft #11743)
                 auto* box = new QMessageBox(QMessageBox::Warning, QStringLiteral("Imagine"),
@@ -6766,7 +6771,7 @@ void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifie
     if (tools_->tool == Tool::Move && drag_ == Drag::None && !isTransforming() && !spaceDown_ && cursor().shape() != Qt::SplitHCursor &&
         cursor().shape() != Qt::SplitVCursor)
         updateCursorShape();
-    if ((tools_->tool == Tool::Count || tools_->tool == Tool::SliceSelect || (ToolState::typeTool(tools_->tool) && !text_) || (outlineTool() && !(mods & Qt::ControlModifier))) && drag_ == Drag::None) updateCursorShape();
+    if ((tools_->tool == Tool::Count || tools_->tool == Tool::Slice || tools_->tool == Tool::SliceSelect || (ToolState::typeTool(tools_->tool) && !text_) || (outlineTool() && !(mods & Qt::ControlModifier))) && drag_ == Drag::None) updateCursorShape();
     // Un repère survolé avec Ctrl garde son curseur
     else if ((otherCursorFollows() || outlineTool() || lineMarquee()) && drag_ == Drag::None && !spaceDown_ && cursor().shape() != Qt::SplitHCursor && cursor().shape() != Qt::SplitVCursor) updateCursorShape();
     // Alt tenu avec un outil de forme : la Pipette vient et part avec les pixels à prélever
@@ -10092,7 +10097,7 @@ bool CanvasWidget::event(QEvent* e)
             return true;
         }
     }
-    if (e->type() == QEvent::ShortcutOverride && (drag_ == Drag::ShapeBox || drag_ == Drag::TextPath || drag_ == Drag::Quick || drag_ == Drag::Count || drag_ == Drag::Ruler || drag_ == Drag::Bucket || pathLent_) && static_cast<QKeyEvent*>(e)->key() == Qt::Key_Escape) {
+    if (e->type() == QEvent::ShortcutOverride && (drag_ == Drag::ShapeBox || drag_ == Drag::TextPath || drag_ == Drag::Quick || drag_ == Drag::Count || drag_ == Drag::Sampler || drag_ == Drag::Ruler || drag_ == Drag::Bucket || pathLent_) && static_cast<QKeyEvent*>(e)->key() == Qt::Key_Escape) {
         e->accept();
         return true;
     }
@@ -11139,6 +11144,19 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
     if (textPathNudge(e, true)) return;
     if (e->key() == Qt::Key_Escape && drag_ == Drag::Quick) { // le trait est abandonné (PhotoCraft)
         path_.clear();
+        drag_ = Drag::None;
+        updateCursorShape();
+        update();
+        return;
+    }
+    if (e->key() == Qt::Key_Escape && drag_ == Drag::Sampler) { // aucun point nouveau, ou le point à sa place (PhotoCraft #11729)
+        std::vector<QPoint> points = session_->samplers();
+        if (samplerDrag_ >= 0 && samplerDrag_ < static_cast<int>(points.size())) {
+            if (samplerNew_) points.erase(points.begin() + samplerDrag_);
+            else points[static_cast<size_t>(samplerDrag_)] = samplerAnchor_;
+            session_->setSamplers(std::move(points), false);
+        }
+        samplerDrag_ = -1;
         drag_ = Drag::None;
         updateCursorShape();
         update();

@@ -1684,6 +1684,11 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
              CanvasWidget* c = currentCanvas();
              if (!c || c->isStroking()) return;
              Session* s = c->session();
+             if (c->isTransforming()) { // Q attend la fin de la transformation (PhotoCraft #17799)
+                 commands_[QStringLiteral("select.editInQuickMaskMode")]->setChecked(s->inQuickMask());
+                 toolBox_->quickMaskButton()->setChecked(s->inQuickMask());
+                 return;
+             }
              // Un document Bitmap n'a pas de couches : on n'y entre pas, l'alerte le dit ; en sortir reste permis (PhotoCraft #25432)
              if (!s->inQuickMask() && s->doc().color.format.mode == img::ColorMode::Bitmap) {
                  QMessageBox box(QMessageBox::Warning, tr("Imagine"), tr("Le mode Masque demande des couches, et les documents Bitmap n'en ont pas."), QMessageBox::Ok, this);
