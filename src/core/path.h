@@ -132,7 +132,8 @@ std::vector<float> maskPathCoverage8(const Path& p, Rect r);
 // La même chose en masque de width × height (sélection d'après un tracé)
 Mask pathMask(const Path& p, int width, int height, bool antialias = true);
 // Avec un contour progressif : le flou voit aussi la partie du tracé hors du document. Un tracé qui ne couvre aucun pixel du
-// document ne sélectionne rien (PhotoCraft #29268)
+// document ne sélectionne rien (PhotoCraft #29268). Sans lissage, un centre de pixel posé sur le tracé est pris par ses bords de
+// droite et du bas, pas par ceux de gauche et du haut (#29291)
 Mask featheredPathMask(const Path& p, int width, int height, float feather, bool antialias = true);
 // Édition des points (Plume, Ajout et Suppression de point d'ancrage)
 // Point de la courbe du segment seg (de knots[seg] à knots[seg + 1]) au paramètre t

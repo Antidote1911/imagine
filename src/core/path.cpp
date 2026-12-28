@@ -163,7 +163,9 @@ std::optional<std::array<double, 4>> Path::curveBounds() const
 
 namespace {
 
-enum class Sampling { Center, Smooth, Mask8 };
+// Edge : le centre des pixels aussi, comme Créer une sélection de Photoshop sans lissage. Un centre posé sur un bord n'est pris
+// que par celui de droite et celui du bas, et les courbes sont suivies au plus près (PhotoCraft #29291)
+enum class Sampling { Center, Edge, Smooth, Mask8 };
 
 std::vector<PathPoint> flattenPath(const Subpath& s, double tol, Sampling mode)
 {
@@ -206,6 +208,7 @@ std::vector<float> rasterizeEdges(std::vector<PathEdge>& edges, const Path* path
     std::sort(edges.begin(), edges.end(), [](const PathEdge& a, const PathEdge& b) { return a.y0 < b.y0; });
     const int subRows = mode == Sampling::Mask8 ? maskRows : mode == Sampling::Smooth ? kSubRows : 1;
     const double start = mode == Sampling::Mask8 ? 0.5 - maskOffset : 0.5;
+    const bool edge = mode == Sampling::Edge;
     const auto fillRow = [&](size_t row) {
         const int py = r.y + static_cast<int>(row);
         float* line = out.data() + row * static_cast<size_t>(r.w);
@@ -216,9 +219,10 @@ std::vector<float> rasterizeEdges(std::vector<PathEdge>& edges, const Path* path
             const double sy = py + (sr + start) * inv;
             xs.clear();
             for (const PathEdge& e : edges) {
-                if (e.y0 > sy) break;
-                if (sy >= e.y1) continue;
-                double x = e.x0 + (sy - e.y0) * (e.x1 - e.x0) / (e.y1 - e.y0);
+                if (edge ? e.y0 >= sy : e.y0 > sy) break;
+                if (edge ? sy > e.y1 : sy >= e.y1) continue;
+                double x = edge && e.y1 - sy < sy - e.y0 ? e.x1 + (e.x1 - e.x0) * (sy - e.y1) / (e.y1 - e.y0) // depuis le bout le plus proche
+                                                         : e.x0 + (sy - e.y0) * (e.x1 - e.x0) / (e.y1 - e.y0);
                 if (mode == Sampling::Mask8) x = std::floor(x * maskCols + 0.5) / maskCols;
                 xs.emplace_back(x, &e);
             }
@@ -229,6 +233,11 @@ std::vector<float> rasterizeEdges(std::vector<PathEdge>& edges, const Path* path
                 wind[static_cast<size_t>(xs[i].second->comp)] += xs[i].second->dir;
                 if (path ? !pathInterior(*path, wind) : !wind[0]) continue;
                 double a = xs[i].first - r.x, b = xs[i + 1].first - r.x;
+                if (edge) {
+                    const auto first = [&](double v) { return static_cast<int>(std::clamp(std::floor(v - 0.5) + 1, 0.0, double(r.w))); };
+                    std::fill(line + first(a), line + std::max(first(a), first(b)), 1.0f);
+                    continue;
+                }
                 if (mode == Sampling::Center) {
                     // Pixels dont le centre est dans l'intervalle
                     const int i0 = std::max(0, static_cast<int>(std::ceil(a - 0.5))), i1 = std::min(r.w, static_cast<int>(std::ceil(b - 0.5)));
@@ -266,7 +275,7 @@ std::vector<float> rasterizePath(const Path& p, Rect r, Sampling mode)
     if (r.empty()) return {};
     std::vector<PathEdge> edges;
     for (size_t i = 0; i < p.subpaths.size(); ++i)
-        appendEdges(edges, flattenPath(p.subpaths[i], 0.05, mode), static_cast<int>(i), r);
+        appendEdges(edges, flattenPath(p.subpaths[i], mode == Sampling::Edge ? 1e-4 : 0.05, mode), static_cast<int>(i), r);
     return rasterizeEdges(edges, &p, r, mode);
 }
 
@@ -669,25 +678,32 @@ std::optional<Path> asOneComponent(const Path& outline, FillRule rule)
     return joined;
 }
 
-Mask pathMask(const Path& p, int width, int height, bool antialias)
+static Mask maskOf(const std::vector<float>& cov, int width, int height)
 {
-    if (width <= 0 || height <= 0) return {};
-    const std::vector<float> cov = pathCoverage(p, {0, 0, width, height}, antialias);
     std::vector<uint8_t> bytes(cov.size());
     for (size_t i = 0; i < cov.size(); ++i) bytes[i] = static_cast<uint8_t>(std::lround(std::clamp(cov[i], 0.0f, 1.0f) * 255));
     return Mask::fromBytes(width, height, bytes.data(), width);
 }
 
+Mask pathMask(const Path& p, int width, int height, bool antialias)
+{
+    if (width <= 0 || height <= 0) return {};
+    return maskOf(pathCoverage(p, {0, 0, width, height}, antialias), width, height);
+}
+
 Mask featheredPathMask(const Path& p, int width, int height, float feather, bool antialias)
 {
-    const Mask inside = pathMask(p, width, height, antialias);
+    const auto maskFor = [antialias](const Path& path, int w, int h) {
+        return antialias || w <= 0 || h <= 0 ? pathMask(path, w, h) : maskOf(rasterizePath(path, {0, 0, w, h}, Sampling::Edge), w, h);
+    };
+    const Mask inside = maskFor(p, width, height);
     if (inside.empty() || feather <= 0) return inside;
     const auto box = p.controlBounds();
     if (!box || ((*box)[0] >= 0 && (*box)[1] >= 0 && (*box)[2] <= width && (*box)[3] <= height)) return featherSelection(inside, feather, false);
     const int pad = featherSelectionReach(feather), w = width + 2 * pad, h = height + 2 * pad;
     Path moved = p;
     mapPath(moved, [&](double x, double y) { return std::pair{x + pad, y + pad}; });
-    const Mask wide = featherSelection(pathMask(moved, w, h, antialias), feather, false);
+    const Mask wide = featherSelection(maskFor(moved, w, h), feather, false);
     std::vector<uint8_t> bytes(static_cast<size_t>(width) * static_cast<size_t>(height));
     for (int y = 0; y < height; ++y) wide.readRow(y + pad, pad, width, bytes.data() + static_cast<size_t>(y) * static_cast<size_t>(width));
     return Mask::fromBytes(width, height, bytes.data(), width);

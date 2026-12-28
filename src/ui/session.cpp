@@ -4408,7 +4408,7 @@ bool Session::selectAndMask(const RefineEdgeOptions& o, std::optional<img::Docum
         const img::Rect area = region.bounds().intersected(doc_.bounds());
         if (!area.empty()) {
             if (pixels.pixels.color()) {
-                img::Plane exact = img::selectedPixels(pixels, region, area);
+                img::Plane exact = img::selectedPixels(pixels, region, area, false);
                 layer.x = exact.x;
                 layer.y = exact.y;
                 layer.pixels = std::move(exact.pixels);
@@ -10455,7 +10455,7 @@ bool Session::layerVia(bool cut, img::Rgba8 background, bool pixels, const ViaLo
     for (size_t i = 3; i < px.size() && !any; i += 4) any = px[i] > 0;
     if (!any) return false;
     img::Plane exact;
-    if (layer->pixels.color()) exact = img::selectedPixels(*layer, sel, area);
+    if (layer->pixels.color()) exact = img::selectedPixels(*layer, sel, area, false);
     if (cut) {
         if (layer->transparencyLocked()) {
             img::FillOptions keep;

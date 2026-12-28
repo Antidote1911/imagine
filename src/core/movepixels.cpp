@@ -9,7 +9,7 @@
 
 namespace img {
 
-Plane selectedPixels(const Plane& layer, const Mask& selection, Rect b)
+Plane selectedPixels(const Plane& layer, const Mask& selection, Rect b, bool coverage)
 {
     Plane out;
     if (b.empty()) return out;
@@ -25,7 +25,7 @@ Plane selectedPixels(const Plane& layer, const Mask& selection, Rect b)
             else selection.readRow(b.y + y, b.x, b.w, cover.data());
             float* o = px.data() + static_cast<size_t>(y) * static_cast<size_t>(b.w) * n;
             for (size_t x = 0; x < cover.size(); ++x, o += n) {
-                if (cover[x]) o[n - 1] *= cover[x] / 255.f;
+                if (cover[x]) o[n - 1] = coverage ? std::min(o[n - 1], cover[x] / 255.f) : o[n - 1] * (cover[x] / 255.f);
                 else std::fill_n(o, n, 0.f);
             }
         }
@@ -33,7 +33,7 @@ Plane selectedPixels(const Plane& layer, const Mask& selection, Rect b)
     } else {
         std::vector<uint8_t> px(static_cast<size_t>(b.w) * b.h * 4);
         layer.pixels.readRect(b.translated(-layer.x, -layer.y), px.data(), static_cast<std::ptrdiff_t>(b.w) * 4);
-        maskPixels(px.data(), b, static_cast<std::ptrdiff_t>(b.w) * 4, selection, true);
+        maskPixels(px.data(), b, static_cast<std::ptrdiff_t>(b.w) * 4, selection, coverage);
         out.pixels.writeRect(b, px.data(), static_cast<std::ptrdiff_t>(b.w) * 4);
     }
     out.pixels.pruneEmpty();

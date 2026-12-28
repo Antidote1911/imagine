@@ -6768,7 +6768,7 @@ void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifie
         } else if (polygon_) {
             currentDoc_ = toDoc(pos);
             if (magnetic_) magnetic_->move({currentDoc_.x(), currentDoc_.y()}, magneticSettings(pressure),
-                                             img::MagneticOutline::spacing(tools_->magneticSettings().frequency, zoom_));
+                                             img::MagneticOutline::spacing(tools_->magneticSettings().frequency, zoom_, magnetic_->down()));
             update();
         }
         if (tools_->tool == Tool::PerspectiveCrop && pclicks_.size() >= 2) update(); // l'aperçu suit le pointeur

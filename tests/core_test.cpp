@@ -14015,6 +14015,27 @@ static void testSelectionCoverage()
         CHECK(piece[3] == alphas[x] - left[x] && piece[0] == piece[3] && under[3] == left[x]);
     }
 
+    // De même aux valeurs exactes d'un document 32 bits (PhotoCraft #7655) ; une copie, elle, multiplie
+    {
+        Document hdr(3, 1);
+        hdr.addLayer("Doux");
+        CHECK(convertDepth(hdr, SampleType::F32, false, "Fond", "Fusion"));
+        fillColor(hdr.layer(0), {0, 0, 2, 1}, {128, 0, 0, 128}, {}, {});
+        fillColor(hdr.layer(0), {2, 0, 1, 1}, {255, 0, 0, 255}, {}, {});
+        const uint8_t own[3] = {128, 128, 100};
+        const Mask chosenHere = Mask::fromBytes(3, 1, own, 3);
+        const LiftedPixels piece = liftSelection(hdr.layer(0), chosenHere, false, std::nullopt, hdr.bounds());
+        const auto alpha = [](const Plane& p, int x) {
+            float px[4] = {};
+            if (p.pixels.color()) readNative(p.pixels, *p.pixels.color(), {x - p.x, -p.y, 1, 1}, px);
+            return px[3];
+        };
+        CHECK(std::abs(alpha(piece.lifted, 0) - 128 / 255.f) < 1e-4f && std::abs(alpha(piece.lifted, 2) - 100 / 255.f) < 1e-4f);
+        CHECK(alpha(piece.rest, 0) < 1e-4f && std::abs(alpha(piece.rest, 2) - 155 / 255.f) < 1e-4f);
+        const Plane copy = selectedPixels(hdr.layer(0), chosenHere, hdr.bounds(), false);
+        CHECK(std::abs(alpha(copy, 0) - 128.f * 128 / 65025) < 1e-3f);
+    }
+
     // Atténuer en Produit : gris moyen inchangé hors de la sélection, à moitié à demi sélectionné
     Layer before;
     fillColor(before, {0, 0, 8, 1}, {128, 128, 128, 255}, {}, {});
@@ -20387,8 +20408,9 @@ static void testMagnetic()
     CHECK(std::abs(polylineLength({{0, 0}, {3, 4}}) - 5) < 1e-9);
 
     // La fréquence règle un espacement à l'écran. Un seul mouvement peut fixer plusieurs ancres.
-    CHECK(std::abs(MagneticOutline::spacing(57, 1) - 46.7) < 1e-8);
-    CHECK(MagneticOutline::spacing(100, 2) == 4 && MagneticOutline::spacing(0, 0.5) == 196);
+    CHECK(MagneticOutline::spacing(57, 1) == 84 && MagneticOutline::spacing(0, 1) == 164 && MagneticOutline::spacing(100, 1) == 24);
+    CHECK(MagneticOutline::spacing(100, 2) == 12 && MagneticOutline::spacing(0, 0.5) == 164); // la moitié sous 100 %
+    CHECK(MagneticOutline::spacing(57, 3, true) == 20 && MagneticOutline::spacing(100, 0.5, true) == 5); // bouton enfoncé
     CHECK(s.withPressure(0).width == 10 && s.withPressure(0.5).width == 5.5 && s.withPressure(1).width == 1);
     MagneticOutline fast(t, {20, 20}, s);
     fast.release(false, {20, 20});
@@ -23582,6 +23604,31 @@ static void testPaths()
         out.subpaths.push_back(rectPath(-20, 20, -2, 44));
         CHECK(featheredPathMask(out, 64, 64, 6).empty());
         CHECK(featheredPathMask(p, 64, 64, 0) == pathMask(p, 64, 64));
+    }
+    // Créer une sélection sans lissage : un centre posé sur le tracé compte à droite et en bas seulement (PhotoCraft #29291)
+    {
+        const auto hard = [](std::initializer_list<PathPoint> points) {
+            Subpath s;
+            s.closed = true;
+            for (const PathPoint& at : points) s.knots.push_back(Knot{at, at, at, false});
+            Path p;
+            p.subpaths.push_back(std::move(s));
+            return featheredPathMask(p, 400, 300, 0, false);
+        };
+        CHECK(hard({{100.5, 100.5}, {300.5, 100.5}, {300.5, 200.5}, {100.5, 200.5}}).bounds() == (Rect{101, 101, 200, 100}));
+        CHECK(hard({{100.3, 100.3}, {100.7, 100.3}, {100.7, 100.7}, {100.3, 100.7}}).bounds() == (Rect{100, 100, 1, 1}));
+        const Mask point = hard({{100, 60}, {300, 60}, {200, 240}});
+        CHECK(point.bounds() == (Rect{100, 60, 200, 179}));
+        CHECK(point.at(176, 200) == 0 && point.at(177, 200) == 0 && point.at(178, 200) == 255 && point.at(179, 200) == 255);
+        const Mask slope = hard({{0, 0}, {11, 11}, {0, 11}});
+        for (int y = 0; y < 11; ++y) CHECK(slope.at(y, y) == 255 && slope.at(y + 1, y) == 0);
+        // Des bords entiers donnent la même sélection que le lissage
+        Path whole;
+        whole.subpaths = {rectPath(10, 20, 60, 50), rectPath(30, 30, 90, 80)};
+        for (const PathOp op : {PathOp::Combine, PathOp::Subtract, PathOp::Intersect, PathOp::Exclude}) {
+            whole.subpaths[1].op = op;
+            CHECK(featheredPathMask(whole, 100, 100, 0, false) == pathMask(whole, 100, 100));
+        }
     }
     // Rectangle des courbes, sans les tangentes qui dépassent (PhotoCraft #33438)
     {
