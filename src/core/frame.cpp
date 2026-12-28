@@ -1,7 +1,9 @@
 #include "frame.h"
 
 #include "artboard.h"
+#include "blend.h"
 #include "document.h"
+#include "effects.h"
 #include "geometry.h"
 #include "perspective.h"
 #include "shapes.h"
@@ -107,7 +109,10 @@ int frameFromLayers(Document& doc, std::string name, double w, double h)
         for (int b : blocks) doc.layer(b).visible = true;
     // Une image seule garde son mode de fusion, que le cadre applique sur ce qui est dessous (PhotoCraft #30564)
     const Layer& only = doc.layer(blocks.front());
-    const BlendMode blend = blocks.size() == 1 && !only.group && only.blend != BlendMode::PassThrough ? only.blend : BlendMode::Normal;
+    // Des effets se fondent à part, et un mode spécial fond aussi le Fond : le cadre ne porte ni l'un ni l'autre, il reste Normal
+    const bool effects = only.style && only.style->enabled && std::ranges::any_of(only.style->items, &Effect::enabled);
+    const bool carried = !effects && (!fillIsSpecial(only.blend) || (only.fillOpacity == 255 && only.advanced.transparencyShapes));
+    const BlendMode blend = blocks.size() == 1 && !only.group && only.blend != BlendMode::PassThrough && carried ? only.blend : BlendMode::Normal;
     if (convertToSmartObject(doc)) {
         content = doc.active();
         doc.layer(content).visible = true;

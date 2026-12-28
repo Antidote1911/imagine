@@ -1111,7 +1111,7 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
             smartButtons_[k]->setCheckable(true);
             connect(smartButtons_[k], &QToolButton::toggled, this, [this] { rebuild(); });
             connect(smartButtons_[k], &QToolButton::clicked, this, [this] { deselectHidden(); });
-            sl->addWidget(smartButtons_[k]);
+            sl->insertWidget(k == 4 ? 0 : k, smartButtons_[k]); // celui des bibliothèques en premier (PhotoCraft #18181)
         }
         sl->addStretch();
         filterPages_->addWidget(smart);
