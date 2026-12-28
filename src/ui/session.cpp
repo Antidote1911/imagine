@@ -1087,7 +1087,6 @@ void Session::followChannels(const std::vector<img::AlphaChannel>& was)
     const int count = static_cast<int>(was.size());
     const auto place = [&](int k) { return k >= 0 && k < count ? img::channelPlace(doc_.channels, was[static_cast<size_t>(k)].id) : -1; };
     jointAlpha_ = place(jointAlpha_);
-    if (quickMaskInk_ >= 0) quickMaskInk_ = place(quickMaskInk_);
     if (alphaTarget_ < 0 || alphaTarget_ >= count) return;
     const int at = place(alphaTarget_);
     alphaTarget_ = at >= 0 ? at : static_cast<int>(doc_.channels.size()); // partie : l'appelant choisit la suivante
@@ -9595,7 +9594,10 @@ void Session::toggleQuickMask(const img::AlphaChannel* defaults)
         c.plane = doc_.hasSelection() ? img::channelFromSelection(doc_.selection()) : img::LayerMask(c.selectedAreas ? 0 : 255);
         c.fromNothing = !doc_.hasSelection();
         channels.push_back(std::move(c));
-        quickMaskInk_ = doc_.color.format.mode == img::ColorMode::Multichannel ? alphaTarget_ : -1;
+        // L'encre se retrouve par son identifiant, même partie puis revenue par une annulation (PhotoCraft #27562)
+        quickMaskInk_ = {};
+        if (doc_.color.format.mode == img::ColorMode::Multichannel && alphaTarget_ >= 0 && alphaTarget_ < static_cast<int>(channels.size()) - 1)
+            quickMaskInk_ = channels[static_cast<size_t>(alphaTarget_)].id;
         alphaTarget_ = static_cast<int>(channels.size()) - 1;
         colorTarget_ = 0; // les couches de couleur restent affichées : l'image sous le voile rouge
         if (doc_.hasSelection()) {
@@ -9628,10 +9630,10 @@ void Session::toggleQuickMask(const img::AlphaChannel* defaults)
     if (const int lone = img::loneChannel(doc_); lone >= 0) channels[static_cast<size_t>(lone)].visible = true;
     // Une image multicouche retrouve l'encre ciblée avant le masque (PhotoCraft). Ailleurs, une couche ciblée à la place du
     // masque le reste, et annuler la remontre (PhotoCraft #28367)
-    const int ink = std::exchange(quickMaskInk_, -1);
+    const int ink = img::channelPlace(channels, std::exchange(quickMaskInk_, {}));
     const bool inks = doc_.color.format.mode == img::ColorMode::Multichannel;
     if (inks || onQuick) {
-        alphaTarget_ = inks && ink < static_cast<int>(channels.size()) ? ink : -1;
+        alphaTarget_ = inks ? ink : -1;
         colorTarget_ = alphaTarget_ < 0 ? kAllColors : 0;
     }
     const uint64_t from = history_.stateId(history_.index());
@@ -9859,7 +9861,6 @@ int Session::insertChannel(img::AlphaChannel channel, bool inkFirst)
     img::numberChannels(channels);
     if (alphaTarget_ >= k) ++alphaTarget_;
     if (jointAlpha_ >= k) ++jointAlpha_;
-    if (quickMaskInk_ >= k) ++quickMaskInk_;
     return k;
 }
 
@@ -10146,6 +10147,7 @@ bool Session::deleteChannel(int k)
     const bool shown = doc_.channels[static_cast<size_t>(k)].visible;
     const uint64_t from = history_.stateId(history_.index());
     const ChannelView view = channelView();
+    const bool ink = img::channelPlace(doc_.channels, quickMaskInk_) == k;
     doc_.channels.erase(doc_.channels.begin() + k);
     // Un document Multicouche n'a pas de composite : l'encre qui prend la place de la couche ciblée, sinon la dernière, ou à
     // défaut d'encre une autre couche, devient la cible, montrée si la couche supprimée l'était (PhotoCraft #28413)
@@ -10158,13 +10160,12 @@ bool Session::deleteChannel(int k)
             if (c.spot && next < k) next = i;
         }
         if (next < 0) next = std::min(k, others - 1);
-        if (next >= 0 && shown && (alphaTarget_ == k || quickMaskInk_ == k)) doc_.channels[static_cast<size_t>(next)].visible = true;
+        if (next >= 0 && shown && (alphaTarget_ == k || ink)) doc_.channels[static_cast<size_t>(next)].visible = true;
         if (const int lone = img::loneChannel(doc_); lone >= 0) doc_.channels[static_cast<size_t>(lone)].visible = true;
     }
     if (jointAlpha_ == k) jointAlpha_ = -1;
     else if (jointAlpha_ > k) --jointAlpha_;
-    if (quickMaskInk_ == k) quickMaskInk_ = next;
-    else if (quickMaskInk_ > k) --quickMaskInk_;
+    if (ink) quickMaskInk_ = next >= 0 ? doc_.channels[static_cast<size_t>(next)].id : img::ChannelId{};
     if (alphaTarget_ == k && next >= 0) alphaTarget_ = next;
     else if (alphaTarget_ == k) selectChannel(quickRow() >= 0 ? img::alphaBase(doc_) + quickRow() : -1, false); // en mode Masque, sa couche
     else if (alphaTarget_ > k) --alphaTarget_;

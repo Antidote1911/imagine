@@ -2190,7 +2190,7 @@ private:
     bool nameFollowsText(const img::Layer& l) const;
     uint64_t provisionalText_ = 0; // calque dont le nom « Calque N » attend la fin de la saisie
     int insertChannel(img::AlphaChannel channel, bool inkFirst = false); // inkFirst : avant les couches alpha ; toujours avant la couche temporaire du mode Masque
-    int quickMaskInk_ = -1;    // encre ciblée avant le mode Masque
+    img::ChannelId quickMaskInk_{}; // encre ciblée avant le mode Masque
     // Cibler une couche alpha a masqué l'œil du mode Masque : il revient quand elle n'est plus la cible. Masqué à la main, il
     // le reste (PhotoCraft #28367)
     bool quickHiddenByAlpha_ = false;
