@@ -408,6 +408,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
 
 MainWindow::~MainWindow()
 {
+    BrushLibrary::instance().importImage = nullptr;
     img::silentpath::onLateAnswer(this, {});
     for (int i = 0; i < area_->count(); ++i)
         if (auto* canvas = canvasAt(i)) canvas->session()->dropLate(); // plus personne pour en recevoir le résultat
@@ -1324,6 +1325,7 @@ void MainWindow::createDocks()
                             layerCompsPanel_ = new LayerCompsPanel}});
     // Formes et Paramètres de forme : la forme de l'outil actif ; le panneau suit l'outil et la barre d'options
     brushSettingsPanel_ = new BrushSettingsPanel(&tools_);
+    BrushLibrary::instance().importImage = [this](const QString& path) { return importBrushImage(path); };
     brushSettingsPanel_->inBitmap = [this] {
         const Session* s = currentSession();
         return s && s->doc().color.format.mode == img::ColorMode::Bitmap;

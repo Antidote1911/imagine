@@ -601,6 +601,8 @@ public:
     void renameLayersDialog(Session& s);
     void definePattern();
     void defineBrushPreset();
+    QString importBrushImage(const QString& path); // le message d'erreur, vide si la forme est là
+    void takeNewBrush(img::BrushPreset preset);    // l'ajoute à la bibliothèque et la choisit
     void migratePresets(); // Edition › Paramètres prédéfinis › Migrer les paramètres prédéfinis
     void presetManager(int kind = 0); // PresetManagerDialog::Kind ; Edition › Paramètres prédéfinis › Gestionnaire des paramètres prédéfinis…
     void chooseToolPreset(int index);  // l'outil et ses options ; sa couleur avec « Inclure la couleur »

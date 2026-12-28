@@ -1378,6 +1378,45 @@ void MainWindow::defineBrushPreset()
     }
     if (name0.isEmpty() && name == BrushLibrary::instance().nextName()) BrushLibrary::instance().countSampled();
     preset.name = preset.brush.tipName = name.toStdString();
+    takeNewBrush(std::move(preset));
+}
+
+// Le noir de l'image, dans son opacité, devient la pointe : elle porte le nom du fichier (PhotoCraft #3279)
+QString MainWindow::importBrushImage(const QString& path)
+{
+    img::Document doc(1, 1);
+    QString failure;
+    if (!readDocument(path, doc, {}, &failure)) return failure.isEmpty() ? tr("Impossible de lire l'image « %1 ».").arg(QFileInfo(path).fileName()) : failure;
+    const int w = doc.width(), h = doc.height();
+    if (static_cast<int64_t>(w) * h > int64_t{1} << 28) return tr("L'image est trop grande pour en faire une forme (%1 × %2 pixels).").arg(w).arg(h);
+    QImage image(w, h, QImage::Format_RGBA8888_Premultiplied);
+    if (image.isNull()) return tr("L'image est trop grande pour en faire une forme (%1 × %2 pixels).").arg(w).arg(h);
+    doc.composite(doc.bounds(), image.bits(), image.bytesPerLine());
+    std::vector<float> amount(static_cast<size_t>(w) * static_cast<size_t>(h));
+    for (int y = 0; y < h; ++y) {
+        const uchar* p = image.constScanLine(y);
+        float* to = amount.data() + static_cast<size_t>(y) * static_cast<size_t>(w);
+        // (1 − luminosité) × opacité, les couleurs étant déjà multipliées par l'opacité
+        for (int x = 0; x < w; ++x, p += 4) to[x] = std::clamp((p[3] - (0.3f * p[0] + 0.59f * p[1] + 0.11f * p[2])) / 255.0f, 0.0f, 1.0f);
+    }
+    for (float& v : amount) v = v < 0.5f / 255 ? 0 : v; // l'arrondi d'un blanc n'est pas de la peinture
+    img::BrushPreset preset;
+    preset.brush.tip = img::makeBrushTip(amount, w, h);
+    if (!preset.brush.tip) return tr("L'image ne contient aucune peinture : elle est toute blanche ou transparente.");
+    const int side = std::max(preset.brush.tip->width, preset.brush.tip->height);
+    if (side > img::kMaxDefinedTip) return tr("Impossible de définir la forme : elle est trop grande (%1 pixels au plus).").arg(img::kMaxDefinedTip);
+    preset.brush.size = static_cast<float>(side);
+    preset.brush.spacing = 0.25f;
+    preset.brush.pressureSize = false;
+    const QString base = QFileInfo(path).completeBaseName().trimmed();
+    preset.brush.tipName = base.toStdString();
+    preset.name = BrushLibrary::instance().nextName(base.isEmpty() ? tr("Forme importée") : base).toStdString();
+    takeNewBrush(std::move(preset));
+    return {};
+}
+
+void MainWindow::takeNewBrush(img::BrushPreset preset)
+{
     // La nouvelle forme devient celle de l'outil s'il prend une pointe échantillonnée, sinon du Pinceau, avec sa taille ;
     // la Gomme en mode Pavé passe en mode Pinceau. Un outil prédéfini choisi garde son outil (règles de PhotoCraft, #18237)
     if (!tools_.takesSampledTip() && (tools_.toolPreset.isEmpty() || !tools_.hasBrush()))

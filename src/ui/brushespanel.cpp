@@ -859,9 +859,22 @@ bool BrushLibrary::exportAbr(const QString& path, const QList<int>& indices, QSt
 bool BrushLibrary::askImport(QWidget* parent)
 {
     const QString title = tr("Importer des formes");
+    static const QString images = [] {
+        QString all;
+        for (const char* e : {"png", "jpg", "jpeg", "tif", "tiff", "psd", "psb", "bmp", "gif", "webp", "tga"})
+            all += QStringLiteral("*.%1 *.%2 ").arg(QLatin1String(e), QString::fromLatin1(e).toUpper());
+        return all;
+    }();
     const auto path = QFileDialog::getOpenFileName(parent, title, QSettings().value(QStringLiteral("brushes/lastDir")).toString(),
-                                                   tr("Formes Photoshop (*.abr *.ABR)"));
+                                                   importImage ? tr("Formes et images (%1);;Formes Photoshop (*.abr *.ABR);;Images (%2)").arg(QStringLiteral("*.abr *.ABR ") + images, images)
+                                                               : tr("Formes Photoshop (*.abr *.ABR)"));
     if (path.isEmpty()) return false;
+    if (importImage && QFileInfo(path).suffix().compare(QLatin1String("abr"), Qt::CaseInsensitive) != 0 && images.contains(QLatin1String("*.") + QFileInfo(path).suffix().toLower() + QLatin1Char(' '))) {
+        const QString error = importImage(path);
+        if (!error.isEmpty()) QMessageBox::warning(parent, title, error);
+        else QSettings().setValue(QStringLiteral("brushes/lastDir"), QFileInfo(path).absolutePath());
+        return error.isEmpty();
+    }
     const auto result = importAbr(path, parent);
     if (result.count) QSettings().setValue(QStringLiteral("brushes/lastDir"), QFileInfo(path).absolutePath());
     if (!result.error.isEmpty()) QMessageBox::warning(parent, title, result.error);

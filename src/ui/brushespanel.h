@@ -41,6 +41,9 @@ public:
     PresetImport importAbr(const QString& path, QWidget* parent = nullptr);
     bool exportAbr(const QString& path, const QList<int>& indices, QString& message) const;
     bool askImport(QWidget* parent);
+    // Une image devient une pointe à son nom : la fenêtre principale, qui sait la lire, le fait (PhotoCraft #3279). Rend le
+    // message d'erreur, vide si la forme est ajoutée
+    std::function<QString(const QString& path)> importImage;
     void askExport(QWidget* parent, const QList<int>& indices) const;
     void reload(); // recharge les formes enregistrées, pointes partagées comprises
     QIcon thumbnail(int index, int width, int height) const;

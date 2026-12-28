@@ -2280,6 +2280,10 @@
         <source>D&apos;autres logiciels peuvent changer les réglages de l&apos;outil en choisissant une forme pâle.</source>
         <translation>Other applications may change the tool settings when a faint brush is picked.</translation>
     </message>
+    <message>
+        <source>Formes et images (%1);;Formes Photoshop (*.abr *.ABR);;Images (%2)</source>
+        <translation>Brushes and Images (%1);;Photoshop Brushes (*.abr *.ABR);;Images (%2)</translation>
+    </message>
 </context>
 <context>
     <name>BrushSettingsPanel</name>
@@ -17015,6 +17019,22 @@ Do you want to continue?</translation>
         <translation>Match Font</translation>
     </message>
     <message>
+    <message>
+        <source>Impossible de lire l&apos;image « %1 ».</source>
+        <translation>Could not read the image “%1”.</translation>
+    </message>
+    <message>
+        <source>L&apos;image est trop grande pour en faire une forme (%1 × %2 pixels).</source>
+        <translation>The image is too large to make a brush from (%1 × %2 pixels).</translation>
+    </message>
+    <message>
+        <source>L&apos;image ne contient aucune peinture : elle est toute blanche ou transparente.</source>
+        <translation>The image contains no paint: it is all white or transparent.</translation>
+    </message>
+    <message>
+        <source>Forme importée</source>
+        <translation>Imported Brush</translation>
+    </message>
         <source>Résultats pour les polices similaires :</source>
         <translation>Results for similar fonts:</translation>
     </message>
