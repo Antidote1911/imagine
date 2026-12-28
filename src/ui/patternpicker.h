@@ -26,6 +26,7 @@ public:
     void remove(int index);
     void removeSelected(const QList<int>& indices);
     void reset();
+    void appendDefaults(); // remet les motifs intégrés qui manquent, dans leurs groupes
     void reload(); // relire la bibliothèque sur disque
     bool importFile(const QString& path, QString& error);
     bool exportFile(const QString& path, const QList<int>& indices, QString& error) const;

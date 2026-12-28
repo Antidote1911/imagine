@@ -16,6 +16,7 @@
 #include "contourlibrary.h"
 #include "core/gradientpresets.h"
 
+#include <QActionGroup>
 #include <QButtonGroup>
 #include <QCheckBox>
 #include <QLinearGradient>
@@ -26,9 +27,11 @@
 #include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QHeaderView>
+#include <QInputDialog>
 #include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
+#include <QListView>
 #include <QSignalBlocker>
 #include <QWheelEvent>
 #include <QMenu>
@@ -45,6 +48,7 @@
 #include <QSlider>
 #include <QStackedWidget>
 #include <QToolButton>
+#include <QStyledItemDelegate>
 #include <QTimer>
 #include <QTreeWidget>
 #include <QVBoxLayout>
@@ -85,6 +89,38 @@ QIcon swatchIcon(const QColor& c)
 }
 
 // Même ordre que dans la bibliothèque de motifs.
+// La vue de la liste des motifs, gardée tant qu'Imagine est ouvert : texte seul, vignettes petites ou grandes, listes
+int patternView = 1;
+
+class PatternRows : public QStyledItemDelegate {
+public:
+    explicit PatternRows(QListView* view) : QStyledItemDelegate(view), view_(view) {}
+    void show(int look)
+    {
+        look_ = look;
+        const bool grid = look == 1 || look == 2;
+        const int side = look == 2 || look == 4 ? 64 : 32;
+        view_->setViewMode(grid ? QListView::IconMode : QListView::ListMode);
+        view_->setMovement(QListView::Static);
+        view_->setResizeMode(QListView::Adjust);
+        view_->setIconSize({side, side});
+        view_->setGridSize(grid ? QSize(side + 8, side + 8) : QSize());
+        view_->setMinimumWidth(320);
+    }
+
+protected:
+    void initStyleOption(QStyleOptionViewItem* option, const QModelIndex& index) const override
+    {
+        QStyledItemDelegate::initStyleOption(option, index);
+        if (look_ == 0) option->features &= ~QStyleOptionViewItem::HasDecoration, option->icon = {}, option->decorationSize = {};
+        if (look_ == 1 || look_ == 2) option->text.clear(), option->features &= ~QStyleOptionViewItem::HasDisplay;
+    }
+
+private:
+    QListView* view_;
+    int look_ = 1;
+};
+
 std::vector<const img::Pattern*> flatPatterns()
 {
     std::vector<const img::Pattern*> v;
@@ -1089,7 +1125,8 @@ void LayerStyleDialog::buildPages()
     // Dégradé : l'aperçu ouvre l'éditeur de dégradé (l'effet suit en direct), la flèche les dégradés prédéfinis,
     // comme Photoshop
     // Sans grille (g nul), seulement le bouton, que l'appelant place lui-même
-    const auto gradientRow = [this, edited](QGridLayout* g) {
+    // overlay : le dégradé d'usine de l'Incrustation, « Gris, blanc », vient avant les dossiers (PhotoCraft #16710, #14911)
+    const auto gradientRow = [this, edited](QGridLayout* g, bool overlay = false) {
         const int row = g ? g->rowCount() : 0;
         auto* b = new QToolButton;
         b->setObjectName(QStringLiteral("effectGradient"));
@@ -1109,30 +1146,28 @@ void LayerStyleDialog::buildPages()
         }
         const auto take = [edited](const img::GradientPreset& p) {
             edited([&](Effect& e) {
-                e.gradient.kind = img::FillContent::Kind::Gradient;
-                e.gradient.stops.clear();
                 // Les effets gardent des couleurs : premier plan noir, arrière-plan blanc (les dégradés prédéfinis
-                // de Photoshop dans cette boîte)
-                for (const auto& c : p.colors)
-                    e.gradient.stops.push_back({c.location, c.source == img::GradientPreset::Source::Foreground   ? std::array<float, 3>{0, 0, 0}
-                                                            : c.source == img::GradientPreset::Source::Background ? std::array<float, 3>{1, 1, 1}
-                                                                                                                  : c.rgb});
-                e.gradient.midpoints = p.colorMidpoints;
-                e.gradient.smoothness = p.smoothness;
+                // de Photoshop dans cette boîte). Points médians et transparence viennent avec elles (PhotoCraft #14911)
+                img::setFillGradient(e.gradient, p, {0, 0, 0}, {1, 1, 1});
             });
         };
         connect(picker, &GradientPicker::chosen, this, [take, menu](const img::GradientPreset& p) {
             take(p);
             menu->close();
         });
-        connect(b, &QToolButton::clicked, this, [this, take] {
+        const QString factoryName = tr("Gris, blanc");
+        if (overlay) {
+            const img::GradientPreset factory = img::fillGradientPreset(img::defaultEffect(FxKind::GradientOverlay).gradient);
+            auto* first = new QAction(gradientPresetIcon(img::resolveGradient(factory, {0, 0, 0}, {1, 1, 1}, img::GradientMethod::Classic), {90, 16}), factoryName, menu);
+            first->setObjectName(QStringLiteral("overlayFactoryGradient"));
+            menu->insertAction(action, first);
+            connect(first, &QAction::triggered, this, [take, factory] { take(factory); });
+        }
+        connect(b, &QToolButton::clicked, this, [this, take, overlay, factoryName] {
             Effect* e = current();
             if (!e) return;
-            img::GradientPreset p;
-            p.name = tr("Personnalisé").toStdString();
-            for (const auto& [t, c] : e->gradient.stops) p.colors.push_back({t, img::GradientPreset::Source::Rgb, c});
-            p.colorMidpoints = e->gradient.midpoints;
-            p.smoothness = e->gradient.smoothness;
+            img::GradientPreset p = img::fillGradientPreset(e->gradient);
+            p.name = (overlay && e->gradient.stops == img::defaultEffect(FxKind::GradientOverlay).gradient.stops ? factoryName : tr("Personnalisé")).toStdString();
             const img::FillContent before = e->gradient;
             if (!editGradient(this, p, Qt::black, Qt::white, e->gradient.method, take)) {
                 if (Effect* again = current()) again->gradient = before;
@@ -1143,17 +1178,24 @@ void LayerStyleDialog::buildPages()
         loaders_.push_back([this, b] {
             Effect* e = current();
             if (!e) return;
-            img::GradientStops stops;
-            for (const auto& [t, c] : img::bakeGradientColors(e->gradient.stops, e->gradient.midpoints, e->gradient.smoothness, e->gradient.method))
-                stops.push_back({t, {c[0], c[1], c[2], 1}});
-            b->setIcon(gradientPresetIcon(stops, {90, 16}));
+            b->setIcon(gradientPresetIcon(img::resolveGradient(img::fillGradientPreset(e->gradient), {0, 0, 0}, {1, 1, 1}, e->gradient.method), {90, 16}));
         });
         return b;
     };
     const auto patternRow = [this, edited](QGridLayout* g, bool overlay = false) {
         const int row = g->rowCount();
         auto* c = new QComboBox;
-        c->setIconSize({24, 24});
+        // La page Incrustation montre son motif en 60 × 60 ; la liste a ses propres vues (PhotoCraft #16974)
+        c->setIconSize(overlay ? QSize(60, 60) : QSize(24, 24));
+        PatternRows* rows = nullptr;
+        if (overlay) {
+            auto* view = new QListView;
+            c->setView(view); // la liste déroulante le prend
+            auto* delegate = new PatternRows(view);
+            view->setItemDelegate(delegate);
+            delegate->show(patternView);
+            rows = delegate;
+        }
         c->setObjectName(QStringLiteral("effectPattern"));
         g->addWidget(new QLabel(tr("Motif :")), row, 0);
         g->addWidget(c, row, 1);
@@ -1193,6 +1235,27 @@ void LayerStyleDialog::buildPages()
         g->addWidget(gear, row, 2);
         auto* menu = new QMenu(gear);
         gear->setMenu(menu);
+        // Le motif montré entre dans la bibliothèque sous un nouveau nom
+        auto* create = menu->addAction(tr("Nouveau motif…"), this, [this] {
+            const Effect* e = current();
+            if (!showsPattern() || !e || !e->pattern.valid()) return;
+            img::Pattern made = e->pattern;
+            bool ok = false;
+            const QString name = QInputDialog::getText(this, tr("Nouveau motif"), tr("Nom :"), QLineEdit::Normal, QString::fromStdString(made.name), &ok).trimmed();
+            if (!ok || name.isEmpty()) return;
+            made.name = name.toStdString();
+            PatternLibrary::instance().add(std::move(made));
+        });
+        create->setObjectName(QStringLiteral("overlayPatternNew"));
+        auto* rename = menu->addAction(tr("Renommer le motif…"), this, [this, c] {
+            const int index = c->currentIndex();
+            if (!showsPattern() || !c->currentData().isValid()) return;
+            const QVariant id = c->currentData();
+            bool ok = false;
+            const QString name = QInputDialog::getText(this, tr("Renommer le motif"), tr("Nom :"), QLineEdit::Normal, c->currentText(), &ok);
+            if (ok && c->itemData(index) == id) PatternLibrary::instance().rename(index, name);
+        });
+        rename->setObjectName(QStringLiteral("overlayPatternRename"));
         auto* remove = menu->addAction(tr("Supprimer le motif…"), this, [this, c] {
             const auto all = flatPatterns();
             const int index = c->currentIndex();
@@ -1227,7 +1290,30 @@ void LayerStyleDialog::buildPages()
             }
         });
         remove->setObjectName(QStringLiteral("overlayPatternDelete"));
-        connect(menu, &QMenu::aboutToShow, menu, [c, remove] { remove->setEnabled(c->currentData().isValid()); });
+        menu->addSeparator();
+        auto* looks = new QActionGroup(menu);
+        const QString lookNames[] = {tr("Texte seul"), tr("Petite vignette"), tr("Grande vignette"), tr("Petite liste"), tr("Grande liste")};
+        for (int k = 0; k < 5; ++k) {
+            auto* look = menu->addAction(lookNames[k], this, [k, rows] {
+                patternView = k;
+                rows->show(k);
+            });
+            look->setObjectName(QStringLiteral("overlayPatternView%1").arg(k));
+            look->setCheckable(true);
+            look->setChecked(k == patternView);
+            looks->addAction(look);
+        }
+        menu->addSeparator();
+        menu->addAction(tr("Ajouter les motifs par défaut"), this, [] { PatternLibrary::instance().appendDefaults(); })->setObjectName(QStringLiteral("overlayPatternDefaults"));
+        menu->addAction(tr("Importer des motifs…"), this, [this] { PatternLibrary::instance().askImport(this); });
+        auto* save = menu->addAction(tr("Exporter le motif sélectionné…"), this, [this, c] {
+            if (c->currentData().isValid()) PatternLibrary::instance().askExport(this, {c->currentIndex()});
+        });
+        connect(menu, &QMenu::aboutToShow, menu, [this, c, create, rename, remove, save] {
+            const Effect* e = current();
+            create->setEnabled(e && e->pattern.valid());
+            for (QAction* a : {rename, remove, save}) a->setEnabled(c->currentData().isValid());
+        });
     };
     const auto gradientMethod = [&](QGridLayout* g, const char* name) {
         // Méthode, dans l'ordre de la liste de Photoshop
@@ -1719,7 +1805,7 @@ void LayerStyleDialog::buildPages()
         modeRow(g, tr("Mode de fusion :"), [](Effect& e) -> img::BlendMode& { return e.blend; }, nullptr);
         g->addWidget(check(tr("Simuler"), [](Effect& e) -> bool& { return e.gradient.dither; }), g->rowCount() - 1, 2, 1, 2);
         slider(g, tr("Opacité :"), 0, 100, QStringLiteral("%"), [](Effect& e) -> float& { return e.opacity; }, 0.01);
-        gradientRow(g);
+        gradientRow(g, true);
         g->addWidget(check(tr("Inverser"), [](Effect& e) -> bool& { return e.gradient.reverse; }), g->rowCount() - 1, 2, 1, 2);
         combo(g, tr("Style :"), gradientStyles, [gradientType](const Effect& e) { return gradientType(e.gradient.style); },
               [types](Effect& e, int i) { e.gradient.style = types[i]; });

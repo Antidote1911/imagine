@@ -225,6 +225,24 @@ void PatternLibrary::reset()
     emit changed();
 }
 
+void PatternLibrary::appendDefaults()
+{
+    std::vector<std::string> held;
+    for (const img::PatternGroup& g : groups_)
+        for (const img::Pattern& p : g.items) held.push_back(p.id);
+    const std::string mine = tr("Mes motifs").toStdString();
+    bool added = false;
+    for (img::PatternGroup& g : defaults()) {
+        std::erase_if(g.items, [&](const img::Pattern& p) { return std::ranges::find(held, p.id) != held.end(); });
+        if (g.items.empty()) continue;
+        added = true;
+        const auto at = std::ranges::find(groups_, g.name, &img::PatternGroup::name);
+        if (at != groups_.end()) at->items.insert(at->items.end(), g.items.begin(), g.items.end());
+        else groups_.insert(!groups_.empty() && groups_.back().name == mine ? groups_.end() - 1 : groups_.end(), std::move(g));
+    }
+    if (added) emit changed();
+}
+
 bool PatternLibrary::importFile(const QString& path, QString& error)
 {
     error.clear();
