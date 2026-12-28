@@ -2278,6 +2278,8 @@ est terminée. Les écarts qui restent sont en section 7.
 - [x] Lots de Correction de l'objectif en 16 bits, raccourci déjà pris qui attend d'être accepté, options du traitement par lots et du droplet, titre d'Informations, infobulles de l'espace de travail (PhotoCraft #13990, #14310, #14835, #14309, #14882, #13668, #13710, #13713, #13824, #26015)
 - [ ] Raccourcis dans l'ordre Alt, Maj, Ctrl dans tous les menus (PhotoCraft #14549) : Qt écrit ces touches
 - [ ] Traitement par lots : ne pas ouvrir le fichier avant une étape « Ouvrir » qui a la priorité ; lire cette option dans `imagine-cli droplet` ; reconnaître l'étape Ouvrir d'un .atn
+- [x] Lignes justifiées : espacements minimum et maximum des mots et des lettres (PhotoCraft #29162)
+- [ ] Lignes justifiées : bornes de la largeur des glyphes, et ces bornes avec la ponctuation marginale ou des tabulations
 - [x] Pointeur de la Sélection de tranche, flèche et couteau (#26587), boîte Diffusion rouverte où on l'a laissée (#29478). Déjà
       conforme : #19398 (tous les calques collés sont sélectionnés). Série 401, essai `sliceSelectPointerAndDiffusePlace`.
 - [x] Menu du panneau Calques réduit au sous-menu Groupe d'onglets pendant un recadrage (#17661) ; barre des tâches sous la boîte de

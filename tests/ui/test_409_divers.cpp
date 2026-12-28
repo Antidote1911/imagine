@@ -68,6 +68,53 @@ private slots:
         QVERIFY(s->editingMask());
         QTRY_VERIFY(tree->isEnabled());
     }
+
+    // Une ligne justifiée se serre jusqu'au minimum pour un mot de plus, et s'étire par ses lettres jusqu'au maximum (PhotoCraft #29162)
+    void justifiedLineLimits()
+    {
+        for (const bool fractional : {true, false}) {
+            img::TextContent t;
+            t.firstStyle().size = 20;
+            t.fractionalWidths = fractional;
+            t.justify = img::ParaStyle::Justify::LastLeft;
+            t.box = true;
+            t.boxH = 400;
+            t.text = "nn nn nn nn nn nn nn nn nn nn nn nn";
+            t.spacing.word = {1, 1, 1};
+            // La largeur de six mots, sans la dernière demi-espace qu'il leur faudrait
+            t.boxW = 2000;
+            const auto whole = layoutText(t);
+            QCOMPARE(int(whole->lines.size()), 1);
+            const auto& c = whole->lines[0].carets;
+            const double six = c[17] - c[0], space = c[3] - c[2];
+            t.boxW = float(six - space / 2);
+            const auto plain = layoutText(t);
+            QCOMPARE(plain->lines[0].end, 15); // cinq mots et leur espace
+            t.spacing.word = {0.8f, 1, 1};
+            const auto tight = layoutText(t);
+            QCOMPARE(tight->lines[0].end, 18);
+            const auto& l = tight->lines[0].carets;
+            QVERIFY2(std::abs(l[17] - l[0] - t.boxW) < 1.01, qPrintable(QString::number(l[17] - l[0])));
+            QVERIFY(l[3] - l[2] < space);
+            t.spacing.word = {0.95f, 1, 1}; // pas assez
+            QCOMPARE(layoutText(t)->lines[0].end, 15);
+            // Un retour forcé finit toujours la ligne
+            t.spacing.word = {0.8f, 1, 1};
+            t.text = "nn nn\xE2\x80\xA8nn nn nn nn nn nn nn nn";
+            QCOMPARE(layoutText(t)->lines[0].end, 5);
+
+            // Étirée : les lettres s'écartent, la ligne remplit toujours son cadre
+            t.text = "nn nn nn nn nn nn nn nn nn nn nn nn";
+            t.spacing.word = {1, 1, 1};
+            t.spacing.letter = {0, 0, 0.5f};
+            const auto wide = layoutText(t);
+            QCOMPARE(wide->lines[0].end, 15);
+            const auto &w = wide->lines[0].carets, &p = plain->lines[0].carets;
+            QVERIFY(w[1] - w[0] > p[1] - p[0]);
+            QVERIFY(w[3] - w[2] < p[3] - p[2]);
+            QVERIFY2(std::abs(w[14] - w[0] - t.boxW) < 1.01, qPrintable(QString::number(w[14] - w[0])));
+        }
+    }
 };
 
 static const UiTestsIn<UiTest409Divers> registered;
