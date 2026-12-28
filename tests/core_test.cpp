@@ -1110,6 +1110,12 @@ static void testRawFiles()
         CHECK(gone > dng.size() && gone < alone + dng.size() / 2); // et son contenu
     }
     CHECK(!decodeRaw(std::span(dng).first(50), image, RawDemosaic::Ahd, error) && !error.empty());
+    // Pourquoi les données du capteur ne sont pas lues ; sans JPEG de l'appareil, rien ne les remplace
+    RawFailure failure{};
+    auto other = dng;
+    other[10 + 12 * 4 + 8] = 0x50, other[10 + 12 * 4 + 9] = 0xC3; // compression 50000
+    CHECK(!decodeRaw(other, image, RawDemosaic::Ahd, error, nullptr, nullptr, &failure) && failure == RawFailure::Unsupported);
+    CHECK(rawIsDng(dng) && !rawIsDng({}) && !rawPreview(other, image) && !rawPreview({}, image));
 }
 
 static void testCameraRaw()
@@ -45433,6 +45439,26 @@ static void testPsdNestedSmartObjects()
     sm.linkedPath = "/tmp/ailleurs.imagine";
     linked.layer(0).smart = std::make_shared<const SmartObject>(sm);
     CHECK(!psdFlattensNested(linked));
+    // Un calque vidéo n'écrit que son image affichée : l'écriture le dit, aussi du contenu d'un objet dynamique (PhotoCraft #30080)
+    {
+        Document video(4, 4);
+        video.addLayer("Fond");
+        CHECK(!holdsVideo(video) && !contentsHoldVideo(video));
+        addBlankVideoLayer(video, "Vidéo");
+        CHECK(holdsVideo(video) && !contentsHoldVideo(video));
+        const auto told = [](const Document& d) {
+            std::string why;
+            std::vector<std::string> notes;
+            CHECK(!writePsd(d, why, &notes).empty());
+            return std::ranges::count_if(notes, [](const std::string& n) { return n.find("calques vidéo") != std::string::npos; });
+        };
+        CHECK(told(video) == 1);
+        Document outer(4, 4);
+        outer.restore({smartLayerFromDocument(video, "Objet", "objet.psb")}, 0);
+        CHECK(!holdsVideo(outer) && contentsHoldVideo(outer) && told(outer) >= 1);
+        outer.restore({smartLayerFromDocument(video, "Objet", "objet.psb", {}, "/ailleurs/objet.psb")}, 0);
+        CHECK(!contentsHoldVideo(outer)); // lié : ses images sont dans son fichier
+    }
 }
 
 // Convertir en objet dynamique : une forme qui dépasse du canevas reste entière (PhotoCraft #22093) ; un dégradé, un
