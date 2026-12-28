@@ -2434,8 +2434,10 @@ est terminée. Les écarts qui restent sont en section 7.
       Sélection ou Canevas (#10337, #10358). Comparer après un changement de mode (#28254, #28255). Journal des mesures, une
       colonne par point de données (#30403). Vignettes de motif dans leur forme (#31105). Éditeur de contour (#30621). Espaces
       prédéfinis supprimés : nom refusé dans Nouvel espace, absents des menus et des raccourcis. Essais de `test_411_objetsb.cpp`.
-- [ ] Aligner sur est dans l'engrenage de l'outil Déplacement, faute de place dans la barre ; ses boutons de répartition ne sont
-      pas enregistrés par les actions. Comparer : ligne au clavier et damier mêlé en lumière linéaire non repris.
+- [ ] Aligner sur est dans l'engrenage de l'outil Déplacement, faute de place dans la barre. Comparer : ligne au clavier
+      non reprise ; une retouche depuis Historique, Couches ou Tracés finit la comparaison au lieu d'être refusée.
+- [x] Boutons de répartition enregistrés par les actions, épreuve absente de l'onglet pendant un recadrage (PhotoCraft #27962), étape
+      de Nouveaux repères d'après la forme (#30850), damier de Comparer. Essais de `test_414_objetsb.cpp`.
 - [ ] Boîte Césure ouverte depuis Propriétés : sans aperçu (#29152). Champs de la barre pour une boîte distordue (#28330), étapes
       de texte (#12048, #12326) : à comparer.
 - [x] Pointeur de la Sélection de tranche, flèche et couteau (#26587), boîte Diffusion rouverte où on l'a laissée (#29478). Déjà
