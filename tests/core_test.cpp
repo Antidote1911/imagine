@@ -29778,6 +29778,220 @@ static void testSelectionOnlySteps()
     CHECK(!h.onlySelectionChanged(d));
 }
 
+// Lot du 28 décembre : Doigt sous 100 % (PhotoCraft #12956, mesuré dans l'application de référence)
+static void testSmudgeDecay()
+{
+    const Rgba8 black{0, 0, 0, 255}, white{255, 255, 255, 255}, red{200, 40, 40, 255}, blue{40, 40, 200, 255}, green{0, 160, 0, 255};
+    const auto drag = [&](float x, float y, float strength, bool finger, bool alphaSquare = false, float hardness = 1) {
+        Plane p;
+        if (alphaSquare) p.pixels.fillRect({600, 100, 100, 100}, {255, 0, 0, 255});
+        else {
+            p.pixels.fillRect({0, 0, 800, 600}, white);
+            p.pixels.fillRect({0, 0, 400, 450}, black);
+            p.pixels.fillRect({0, 450, 400, 150}, red);
+            p.pixels.fillRect({400, 450, 400, 150}, blue);
+        }
+        RetouchSettings r;
+        r.kind = RetouchKind::Smudge;
+        r.strength = strength;
+        r.fingerPainting = finger;
+        r.finger = green;
+        RetouchStroke s(p, BrushSettings{.size = 20, .hardness = hardness, .spacing = 0.25f, .pressureSize = false}, r, {0, 0, 800, 600});
+        s.begin(x, y, 1);
+        for (int i = 1; i <= 20; ++i) s.lineTo(x + static_cast<float>(i) * 5, y, 1);
+        return p;
+    };
+    const auto near = [](int got, int wanted, int within) { return std::abs(got - wanted) <= within; };
+    const Plane half = drag(350, 300, 0.5f, false), quarter = drag(350, 300, 0.25f, false), one = drag(350, 300, 0.01f, false);
+    for (int x = 350; x <= 405; ++x) CHECK(half.pixelAt(x, 300).r <= 3);
+    CHECK(near(half.pixelAt(419, 300).r, 128, 10) && half.pixelAt(434, 300).r >= 245);
+    for (int x = 350; x <= 399; ++x) CHECK(quarter.pixelAt(x, 300).r <= 3);
+    CHECK(near(quarter.pixelAt(406, 300).r, 128, 10));
+    for (int x = 403; x < 500; ++x) CHECK(one.pixelAt(x, 300) == white);
+    const Plane colors = drag(350, 520, 0.5f, false);
+    const std::pair<int, Rgba8> tail[] = {{400, {200, 40, 40, 255}}, {410, {191, 40, 48, 255}}, {420, {108, 40, 133, 255}}, {430, {49, 40, 191, 255}}, {440, {42, 40, 197, 255}}, {455, {41, 40, 200, 255}}};
+    for (const auto& [x, want] : tail) {
+        const Rgba8 c = colors.pixelAt(x, 520);
+        CHECK(near(c.r, want.r, 6) && near(c.g, want.g, 6) && near(c.b, want.b, 6));
+    }
+    const Plane finger = drag(500, 300, 0.5f, true);
+    for (int x = 490; x <= 512; ++x) {
+        const Rgba8 c = finger.pixelAt(x, 300);
+        CHECK(near(c.r, 127, 4) && near(c.g, 207, 4) && near(c.b, 127, 4));
+    }
+    // L'alpha s'étale de même, et la couleur ne pâlit pas
+    const Plane alpha = drag(650, 150, 0.5f, false, true);
+    const std::pair<int, int> fading[] = {{702, 254}, {706, 252}, {710, 239}, {714, 200}, {718, 138}, {722, 77}, {726, 44}, {730, 17}, {735, 3}};
+    for (const auto& [x, want] : fading) {
+        const Rgba8 c = alpha.pixelAt(x, 150);
+        CHECK(near(c.a, want, 8) && c.r == c.a && c.g == 0 && c.b == 0);
+    }
+    // Un clic sans peinture au doigt ne change rien ; à 100 %, la couleur suit jusqu'au bout
+    Plane still;
+    still.pixels.fillRect({0, 0, 100, 100}, white);
+    still.pixels.fillRect({0, 0, 50, 100}, black);
+    const Plane before = still;
+    RetouchSettings r;
+    r.kind = RetouchKind::Smudge;
+    r.strength = 0.5f;
+    RetouchStroke(still, BrushSettings{.size = 20, .hardness = 1, .spacing = 0.25f, .pressureSize = false}, r, {0, 0, 100, 100}).begin(50, 50, 1);
+    for (int x = 30; x < 70; ++x) CHECK(still.pixelAt(x, 50) == before.pixelAt(x, 50));
+    CHECK(drag(350, 300, 1, false).pixelAt(445, 300).r <= 3);
+    // Pointe douce : jamais plus loin que la nette
+    const Plane soft = drag(350, 300, 0.5f, false, false, 0);
+    CHECK(soft.pixelAt(395, 300).r <= 8 && soft.pixelAt(434, 300).r >= 245);
+}
+
+// Antipoussière : les pixels transparents restent et ne comptent pas parmi les voisins (PhotoCraft #29531)
+static void testDustAndScratchesAlpha()
+{
+    constexpr int w = 100, h = 60;
+    using Px = std::array<float, 4>;
+    const auto set = [](img::FloatImage& p, int x, int y, Px c) { std::copy(c.begin(), c.end(), p.begin() + (y * w + x) * 4); };
+    const auto rect = [&](img::FloatImage& p, int x0, int y0, int x1, int y1, Px c) {
+        for (int y = y0; y < y1; ++y)
+            for (int x = x0; x < x1; ++x) set(p, x, y, c);
+    };
+    img::FloatImage before(w * h * 4, 0.f);
+    const float half = 128 / 255.f, faint = 77 / 255.f;
+    rect(before, 10, 10, 40, 40, {1, 0, 0, 1});
+    set(before, 60, 10, {0, 1, 0, 1}), set(before, 61, 11, {0, 0, 1, 1}), set(before, 62, 10, {0, 1, 0, 1}), set(before, 90, 5, {1, 1, 1, half});
+    rect(before, 50, 20, 65, 35, {0, 0, 1, half});
+    set(before, 57, 27, {1, 1, 0, 1});
+    rect(before, 75, 20, 90, 35, {1, 1, 1, faint});
+    const float grey = 105 / 255.f, dose = 131 / 255.f;
+    set(before, 82, 27, {grey, grey, grey, dose});
+    const auto at = [](const img::FloatImage& p, int x, int y) { return Px{p[(y * w + x) * 4], p[(y * w + x) * 4 + 1], p[(y * w + x) * 4 + 2], p[(y * w + x) * 4 + 3]}; };
+    for (const bool exact : {false, true})
+        for (const int radius : {1, 2, 3, 9}) {
+            img::FloatImage p = before;
+            img::median(p, w, h, radius, 0, exact);
+            for (int y = 0; y < h; ++y)
+                for (int x = 0; x < w; ++x) {
+                    CHECK(at(p, x, y)[3] == at(before, x, y)[3]);
+                    if (at(before, x, y)[3] == 0) CHECK(at(p, x, y) == at(before, x, y));
+                }
+            CHECK(at(p, 90, 5) == at(before, 90, 5));
+            CHECK(at(p, 57, 27) == (Px{0, 0, 1, 1}));
+            if (radius > 1) continue;
+            for (const int x : {60, 61, 62}) CHECK(at(p, x, 10) == at(before, x, 10));
+            CHECK(at(p, 10, 10) == at(before, 10, 10));
+            CHECK(at(p, 61, 11) == (Px{0, 1, 0, 1}));
+            CHECK(at(p, 82, 27) == (Px{1, 1, 1, dose}));
+        }
+}
+
+// Correspondance de la couleur, Luminance seule sans source, en RVB 8 bits : tableaux mesurés (PhotoCraft #25758)
+static void testMatchColorLuminance()
+{
+    using C3 = std::array<int, 3>;
+    const float luminances[4] = {1, 50, 150, 200};
+    const std::pair<C3, std::array<C3, 4>> colours[] = {
+        {{255, 0, 0}, {{{75, 0, 0}, {214, 0, 0}, {255, 0, 0}, {255, 0, 0}}}},
+        {{255, 255, 0}, {{{75, 75, 0}, {214, 214, 0}, {255, 252, 54}, {255, 253, 76}}}},
+        {{0, 255, 0}, {{{0, 75, 0}, {0, 214, 0}, {0, 255, 0}, {94, 255, 34}}}},
+        {{0, 255, 255}, {{{0, 75, 75}, {0, 214, 214}, {88, 255, 253}, {178, 255, 254}}}},
+        {{0, 0, 255}, {{{0, 0, 75}, {0, 0, 214}, {55, 0, 255}, {96, 0, 255}}}},
+        {{255, 0, 255}, {{{75, 0, 75}, {214, 0, 214}, {255, 0, 255}, {255, 0, 255}}}},
+        {{200, 50, 50}, {{{57, 7, 7}, {167, 40, 40}, {222, 57, 57}, {239, 62, 62}}}},
+        {{220, 200, 40}, {{{63, 57, 5}, {184, 167, 32}, {244, 222, 46}, {255, 239, 50}}}},
+        {{40, 190, 210}, {{{5, 53, 60}, {32, 159, 176}, {46, 211, 233}, {50, 227, 251}}}},
+        {{255, 128, 0}, {{{75, 33, 0}, {214, 106, 0}, {255, 143, 0}, {255, 154, 0}}}},
+        {{30, 60, 90}, {{{3, 10, 20}, {23, 49, 74}, {34, 68, 101}, {38, 73, 109}}}},
+        {{128, 128, 128}, {{{33, 33, 33}, {106, 106, 106}, {143, 143, 143}, {154, 154, 154}}}},
+        {{240, 230, 220}, {{{70, 67, 63}, {201, 193, 184}, {255, 255, 244}, {255, 255, 255}}}},
+        {{64, 64, 64}, {{{12, 12, 12}, {52, 52, 52}, {72, 72, 72}, {78, 78, 78}}}},
+        {{240, 240, 240}, {{{70, 70, 70}, {201, 201, 201}, {255, 255, 255}, {255, 255, 255}}}},
+    };
+    const int count = int(std::size(colours));
+    const Rect all{0, 0, count, 1};
+    Plane start;
+    for (int i = 0; i < count; ++i) start.pixels.fillRect({i, 0, 1, 1}, {uint8_t(colours[i].first[0]), uint8_t(colours[i].first[1]), uint8_t(colours[i].first[2]), 255});
+    const auto stats = img::labStats(start, all, nullptr);
+    CHECK(stats && stats->rgb8);
+    for (size_t column = 0; column < 4; ++column) {
+        Plane p = start;
+        img::matchColor(p, all, *stats, std::nullopt, {.luminance = luminances[column]}, {});
+        for (int i = 0; i < count; ++i) {
+            const Rgba8 got = p.pixelAt(i, 0);
+            const C3& want = colours[i].second[column];
+            const bool ok = std::abs(got.r - want[0]) <= 2 && std::abs(got.g - want[1]) <= 2 && std::abs(got.b - want[2]) <= 2;
+            if (!ok) std::printf("luminance %g, couleur %d : %d %d %d au lieu de %d %d %d\n", luminances[column], i, got.r, got.g, got.b, want[0], want[1], want[2]);
+            CHECK(ok);
+        }
+    }
+    Plane same = start;
+    img::matchColor(same, all, *stats, std::nullopt, {.luminance = 100}, {});
+    for (int i = 0; i < count; ++i) CHECK(same.pixelAt(i, 0) == start.pixelAt(i, 0));
+}
+
+// L'Échelle de la Peinture à l'huile ne règle que la grosseur du relief (PhotoCraft #31304)
+static void testOilPaintScale()
+{
+    constexpr int w = 160, h = 120;
+    const auto painted = [](float scale, bool lighting) {
+        img::FloatImage p(w * h * 4, 1);
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x) {
+                float* q = &p[(y * w + x) * 4];
+                if (lighting) q[0] = q[1] = q[2] = 0.5f;
+                else q[0] = (x / 8 + y / 8) % 2 ? 0.7f : 0.f, q[1] = std::sin(float(x) * 0.31f + float(y) * 0.17f) * 0.5f + 0.5f, q[2] = float(y) / h;
+            }
+        img::OilSpec s;
+        s.stylization = 4, s.cleanliness = 2.3f, s.scale = scale, s.bristleDetail = 10, s.shine = 1.3f, s.lighting = lighting;
+        img::oilPaint(p, w, h, 0, 0, s);
+        return p;
+    };
+    CHECK(painted(0.1f, false) == painted(0.8f, false) && painted(0.8f, false) == painted(10, false));
+    // Un aplat éclairé : l'écart entre voisins rapporté à la dispersion, et cette dispersion
+    const auto relief = [&](float scale) {
+        const img::FloatImage p = painted(scale, true);
+        const auto at = [&](int x, int y) { return double(p[(y * w + x) * 4]); };
+        double mean = 0, square = 0, steps = 0;
+        int n = 0;
+        for (int y = 30; y < h - 30; ++y)
+            for (int x = 30; x < w - 30; ++x, ++n) mean += at(x, y);
+        mean /= n;
+        for (int y = 30; y < h - 30; ++y)
+            for (int x = 30; x < w - 30; ++x) {
+                square += (at(x, y) - mean) * (at(x, y) - mean);
+                steps += (std::pow(at(x + 1, y) - at(x, y), 2) + std::pow(at(x, y + 1) - at(x, y), 2)) / 2;
+            }
+        const double spread = std::sqrt(square / n);
+        return std::pair{std::sqrt(steps / n) / spread, spread};
+    };
+    const std::pair<double, double> r[] = {relief(0.1f), relief(0.8f), relief(3), relief(10)};
+    for (size_t i = 0; i < 4; ++i) {
+        if (i) CHECK(r[i].first < r[i - 1].first * 0.97);
+        CHECK(std::abs(r[i].second / r[1].second - 1) < 0.3);
+    }
+}
+
+// Patchwork : un pixel transparent ne noircit pas son carreau (PhotoCraft #28851)
+static void testPatchworkTransparent()
+{
+    namespace g = img::gallery;
+    constexpr int w = 36;
+    auto e = g::makeEffect(g::find("patchwork"));
+    e.set("relief", 8);
+    const auto run = [&](float hidden, int width = 23) {
+        img::FloatImage p(4 * w * w, 0.5f);
+        for (int j = 0; j < w * w; ++j) {
+            const bool shown = j % w < width; // la couche finit cinq colonnes après le bord d'un carreau de neuf
+            for (int c = 0; c < 3; ++c) p[j * 4 + c] = shown ? 0.5f : hidden;
+            p[j * 4 + 3] = shown ? 1.f : 0.f;
+        }
+        g::apply({e}, p, w, w, 0, 0, {0, 0, w, w});
+        return p;
+    };
+    const auto black = run(0), white = run(1), whole = run(0, w);
+    for (int y = 0; y < w; ++y)
+        for (int x = 18; x < 23; ++x) {
+            CHECK(std::abs(black[(y * w + x) * 4] - whole[(y * w + x) * 4]) < 0.03f); // comme un carreau entier
+            CHECK(std::abs(black[(y * w + x) * 4] - white[(y * w + x) * 4]) < 0.001f);
+        }
+}
+
 static void testHistoryAmend()
 {
     // amend() remplace l'état courant, sans état vide ni état rétablissable
@@ -57259,7 +57473,12 @@ static void testTinyEllipses()
     X(testLiveLinks) \
     X(testLiveShares) \
     X(testMockup) \
-    X(testFrequencySeparation)
+    X(testFrequencySeparation) \
+    X(testSmudgeDecay) \
+    X(testDustAndScratchesAlpha) \
+    X(testMatchColorLuminance) \
+    X(testOilPaintScale) \
+    X(testPatchworkTransparent)
 
 // Sans argument : tous les essais, à la suite. -functions les nomme ; des noms ne jouent que ceux-là
 int main(int argc, char** argv)
