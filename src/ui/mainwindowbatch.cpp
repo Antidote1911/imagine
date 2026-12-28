@@ -1130,7 +1130,7 @@ void MainWindow::loadFilesIntoStackDialog(bool statistics)
     auto* main = new QVBoxLayout(&dlg);
     QComboBox* stackMode = nullptr;
     if (statistics) {
-        // Statistiques de l'image : le mode d'empilement d'abord, Médiane par défaut
+        // Statistiques de l'image : le mode d'empilement d'abord, Moyenne par défaut
         auto* modeRow = new QHBoxLayout;
         modeRow->addWidget(new QLabel(tr("Choisir le mode d'empilement :")));
         stackMode = new QComboBox;
@@ -1138,7 +1138,7 @@ void MainWindow::loadFilesIntoStackDialog(bool statistics)
         // Un ordre à elle, différent du menu Mode d'empilement (PhotoCraft #26636)
         const QStringList names = stackModeNames();
         for (const int mode : {3, 9, 5, 2, 4, 10, 8, 7, 1, 6, 0}) stackMode->addItem(names[mode], mode);
-        stackMode->setCurrentIndex(std::max(0, stackMode->findData(std::clamp(QSettings().value(QStringLiteral("statistics/mode"), 4).toInt(), 0, 10))));
+        stackMode->setCurrentIndex(std::max(0, stackMode->findData(std::clamp(QSettings().value(QStringLiteral("statistics/mode"), 3).toInt(), 0, 10))));
         modeRow->addWidget(stackMode);
         modeRow->addStretch();
         main->addLayout(modeRow);

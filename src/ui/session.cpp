@@ -1416,6 +1416,7 @@ void Session::deleteNote(int index)
     selectedNote_ = doc_.notes.empty() ? -1 : std::min(index, static_cast<int>(doc_.notes.size()) - 1);
     emit notesChanged();
     commit(tr("Supprimer l'annotation"));
+    deletedNotes_.emplace_back(history_.stateId(history_.index()), index);
 }
 
 void Session::clearNotes()
@@ -1857,6 +1858,7 @@ void Session::stepHistory(const std::function<bool()>& step, bool keepWorkChosen
     const img::Document was = doc_;
     const ChannelView view = channelView();
     const uint64_t left = history_.stateId(history_.index());
+    const int leftIndex = history_.index();
     const int quickBefore = quickRow();
     const bool onQuick = quickMaskTargeted(), quickEye = quickBefore >= 0 && doc_.channels[static_cast<size_t>(quickBefore)].visible;
     if (!step()) { // rien n'a bougé : Basculer vers le dernier état garde ce qu'il avait
@@ -1864,6 +1866,9 @@ void Session::stepHistory(const std::function<bool()>& step, bool keepWorkChosen
         return;
     }
     undoOrRedoLast_ = command;
+    // L'annotation que rend l'annulation de sa suppression redevient la choisie (PhotoCraft #31274)
+    if (doc_.notes.size() == was.notes.size() + 1 && history_.index() == leftIndex - 1)
+        if (const auto it = std::ranges::find(deletedNotes_, left, &std::pair<uint64_t, int>::first); it != deletedNotes_.end()) selectedNote_ = it->second;
     // Un changement de mode annulé rend les couches ciblées et montrées avant lui ; rétabli, il revient à la composite
     const uint64_t now = history_.stateId(history_.index());
     bool shown = false;
@@ -2797,13 +2802,20 @@ bool Session::trap(int width)
 bool Session::canStroke() const
 {
     const img::Layer* l = doc_.activeLayer();
-    return l && !isTransforming() && (doc_.hasSelection() || (l->hasPixels() && !l->pixels.bounds().empty()));
+    // Un calque de pixels vide ouvre la boîte ; OK dit alors qu'il n'y a rien à entourer (nothingToStroke)
+    return l && !isTransforming() && (doc_.hasSelection() || (l->hasPixels() && (!grayTarget() || !l->pixels.bounds().empty())));
+}
+
+bool Session::nothingToStroke() const
+{
+    const img::Layer* l = doc_.activeLayer();
+    return l && !doc_.hasSelection() && !grayTarget() && l->hasPixels() && l->pixels.bounds().empty();
 }
 
 bool Session::stroke(int width, int location, const img::ToolColor& color, const img::FillOptions& options)
 {
     img::Plane* target = paintTarget();
-    if (!target || targetLocked() || !canStroke()) return false;
+    if (!target || targetLocked() || !canStroke() || nothingToStroke()) return false;
     const img::Mask edge = doc_.hasSelection() ? doc_.selection() : img::selectionFromLayer(*doc_.activeLayer(), doc_.width(), doc_.height());
     const img::Mask band = img::strokeBand(edge, width, location, !doc_.hasSelection());
     img::FillOptions o = options;

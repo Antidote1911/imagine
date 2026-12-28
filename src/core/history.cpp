@@ -136,6 +136,11 @@ int History::newSnapshot(const Document& doc, std::string name, SnapshotFrom fro
         } else {
             // Calques fusionnés : l'image fusionnée sur un seul calque (transparence gardée), comme flattened() de PhotoCraft
             layer.name = mergedName;
+            // Un arrière-plan visible le reste, sous son nom (PhotoCraft #30373)
+            if (doc.hasBackground() && doc.layer(0).visible && doc.color.format.mode != ColorMode::Indexed) {
+                layer.name = doc.layer(0).name;
+                layer.background = true;
+            }
             if (!doc.color.format.plainRgb8()) {
                 layer.pixels = doc.nativePixels(doc.bounds(), false);
             } else {

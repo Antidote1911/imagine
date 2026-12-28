@@ -972,6 +972,26 @@ void MainWindow::embedLinked(bool all)
     if (!embedded && all && std::ranges::any_of(s->doc().layers(), [](const img::Layer& l) { return l.smart != nullptr; })) s->noteStep(label);
 }
 
+// Le nom proposé : celui du calque, avec l'extension du contenu. Un contenu vectoriel, PDF ou brut, sans extension, ou un
+// calque qui porte déjà cette extension : le nom du contenu (PhotoCraft #26920)
+QString MainWindow::linkedFileName(const QString& layer, const QString& contents)
+{
+    const QString lower = contents.toLower();
+    const qsizetype cut = lower.endsWith(QLatin1String(".xcf.gz")) ? contents.size() - 7 : contents.lastIndexOf(QLatin1Char('.'));
+    if (cut <= 0 || cut + 1 == contents.size()) return contents;
+    const QString extension = contents.mid(cut), key = extension.mid(1).toLower();
+    static const QStringList kept{QStringLiteral("svg"), QStringLiteral("svgz"), QStringLiteral("ai"),  QStringLiteral("eps"), QStringLiteral("pdf"),
+                                  QStringLiteral("dng"), QStringLiteral("cr2"),  QStringLiteral("cr3"), QStringLiteral("nef"), QStringLiteral("arw"),
+                                  QStringLiteral("orf"), QStringLiteral("rw2"),  QStringLiteral("raf"), QStringLiteral("pef"), QStringLiteral("srw")};
+    if (kept.contains(key) || layer.endsWith(extension, Qt::CaseInsensitive)) return contents;
+    QString stem = layer;
+    for (QChar& c : stem)
+        if (c.category() == QChar::Other_Control || QStringLiteral("<>:\"/\\|?*").contains(c)) c = QLatin1Char('_');
+    if (std::ranges::all_of(stem, [](QChar c) { return c.isSpace() || c == QLatin1Char('.'); })) stem = tr("calque");
+    while (stem.toUtf8().size() > 200) stem.chop(stem.back().isLowSurrogate() ? 2 : 1); // un nom de fichier tient en 255 octets
+    return QString::fromStdString(img::portableDeviceName(stem.toStdString())) + extension;
+}
+
 void MainWindow::convertToLinked(const QString& given)
 {
     Session* s = idleSession();
@@ -980,7 +1000,8 @@ void MainWindow::convertToLinked(const QString& given)
         if (const SmartPick pick = smartPick(s->doc()); pick.mixed) l = &s->doc().layer(pick.smart.back());
     if (!l || !l->smart->linkedPath.empty()) return;
     QString name = QString::fromStdString(l->smart->fileName);
-    if (name.isEmpty()) name = QString::fromStdString(l->name) + QLatin1Char('.') + QLatin1String(kNative);
+    if (name.isEmpty()) name = QStringLiteral("x.") + QLatin1String(kNative);
+    if (!l->smart->raw) name = linkedFileName(QString::fromStdString(l->name), name);
     QString path = !given.isEmpty() ? given
                    : QFileDialog::getSaveFileName(this, tr("Convertir en objet lié"), lastDir() + QLatin1Char('/') + name,
                                                   tr("Imagine (*.imagine);;Photoshop (*.psd);;Format de document volumineux (*.psb);;PNG (*.png);;JPEG (*.jpg *.jpeg);;WebP (*.webp);;TIFF (*.tif *.tiff);;BMP (*.bmp)"));

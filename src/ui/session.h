@@ -1223,6 +1223,7 @@ public:
     bool autoAdjust(img::AutoLevels kind);
     // Edition › Contour : bande le long de la sélection (sans sélection : du bord opaque du calque)
     bool canStroke() const;
+    bool nothingToStroke() const; // ni sélection ni pixel à entourer
     // Calque › Cache : Retirer le cache noir / blanc (white), Supprimer la frange (width pixels)
     bool canMatte() const;
     bool removeMatte(bool white);
@@ -1881,6 +1882,7 @@ private:
     bool vectorMaskEdit_ = false;  // … ceux du masque vectoriel
     bool vectorDensityEdit_ = false, vectorFeatherEdit_ = false; // lequel des deux, pour nommer l'étape
     int selectedNote_ = -1;
+    std::vector<std::pair<uint64_t, int>> deletedNotes_; // états nés d'une suppression d'annotation, et son rang
     bool imageAssets_ = false;
     bool upright_ = false;
     std::vector<uint32_t> selectedSlices_;

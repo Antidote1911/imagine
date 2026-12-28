@@ -67,7 +67,11 @@ bool CanvasWidget::slicePress(QPointF pos, Qt::KeyboardModifiers mods)
         update();
         return true;
     }
-    if (const int h = session_->slicesLocked() ? -1 : sliceHandleAt(pos); h >= 0) {
+    if (session_->slicesLocked()) { // l'alerte, et la tranche choisie le reste (PhotoCraft #26589)
+        emit refused(tr("Les tranches sont verrouillées. Pour les déverrouiller, désactivez Affichage › Verrouiller les tranches."));
+        return true;
+    }
+    if (const int h = sliceHandleAt(pos); h >= 0) {
         sliceDrag_ = SliceDrag::Resize;
         sliceHandle_ = h;
         sliceOrig_ = toQRect(session_->slice(session_->selectedSlices()[0])->rect);

@@ -3688,16 +3688,19 @@ bool emptyPixels(const Layer& l)
 
 int deleteEmptyLayers(Document& doc)
 {
-    // Vide : calque de pixels sans pixel, masque ni style ; groupe dont tous les enfants sont vides. Tout verrouiller garde
+    // Vide : calque de pixels sans pixel ; groupe dont tous les enfants sont vides. Tout verrouiller garde
     // le calque, et sur un groupe tout ce qu'il contient ; un groupe sans aucun calque part même verrouillé (PhotoCraft #30018)
+    // Un masque ou un style ne sont pas un contenu, sauf avec des plans de travail, en 32 bits, Lab ou Couleurs indexées (PhotoCraft #30021)
     const int n = doc.layerCount();
+    bool dressed = doc.color.format.sample == SampleType::F32 || doc.color.format.mode == ColorMode::Lab || doc.color.format.mode == ColorMode::Indexed;
+    for (int i = 0; i < n; ++i) dressed = dressed || doc.layer(i).artboard;
     std::vector<uint8_t> empty(static_cast<size_t>(n), 0);
     for (int i = 0; i < n; ++i) {
         const Layer& l = doc.layer(i);
         if (l.group) continue;
         // Un objet dynamique incorporé et sans filtre dont le rendu n'a aucun pixel part aussi (PhotoCraft #30024)
         const bool candidate = l.smart ? l.smart->contents && !l.smart->linked() && l.smart->filters.empty()
-                                       : l.hasPixels() && !l.text && !l.shape && !l.video && !l.mask && !l.style;
+                                       : l.hasPixels() && !l.text && !l.shape && !l.video && (!dressed || (!l.mask && !l.style));
         empty[static_cast<size_t>(i)] = candidate && !(l.allLocks() & LockAll) && emptyPixels(l);
     }
     // Groupes : leurs enfants sont plus bas dans la pile ; du bas vers le haut, un groupe vient après eux

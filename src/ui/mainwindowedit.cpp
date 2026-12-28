@@ -1373,6 +1373,10 @@ void MainWindow::strokeDialog()
     options.opacity = static_cast<float>(strokeOpacity_) / 100.0f;
     options.mode = usableMode(strokeMode_, s->targetHasTransparency(), true);
     options.preserveTransparency = strokePreserve_;
+    if (s->nothingToStroke()) {
+        QMessageBox::information(this, tr("Imagine"), tr("Il n'y a rien à entourer sur ce calque."));
+        return;
+    }
     s->stroke(strokeWidth_, strokeLocation_, toToolColor(color), options);
     // La couleur choisie dans la boîte devient celle de premier plan (PhotoCraft #26645)
     if (color != tools_.foreground) {

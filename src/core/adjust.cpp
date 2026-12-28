@@ -1666,9 +1666,10 @@ Rect equalize(Plane& layer, const Rect& docBounds, const Mask& selection, bool w
             hist[p.b] += 1;
         }
     }
-    double total = 0, first = 0;
+    double total = 0, first = 0, last = 0;
     for (double h : hist) {
         if (first == 0 && h > 0) first = h;
+        if (h > 0) last = h;
         total += h;
     }
     if (total == 0) return {};
@@ -1679,7 +1680,10 @@ Rect equalize(Plane& layer, const Rect& docBounds, const Mask& selection, bool w
         acc += hist[i];
         const double v = total > first ? std::clamp((acc - first) / (total - first), 0.0, 1.0) : i / 255.0;
         exact[i] = static_cast<float>(v);
-        lut[i] = static_cast<uint8_t>(std::lround(v * 255));
+        // En 8 bits, une classe prend le milieu de sa marche, du centre de la première à celui de la dernière (PhotoCraft #30380)
+        const double span = total - (first + last) / 2;
+        const double middle = total > first ? std::clamp((acc - hist[i] / 2 - first / 2) / span, 0.0, 1.0) : i / 255.0;
+        lut[i] = static_cast<uint8_t>(std::lround(middle * 255));
     }
     if (color) // les mêmes 256 classes à toutes les profondeurs, comme Photoshop
         return mapRgbaRows(layer, docBounds, wholeLayer ? Mask() : selection, [&exact](float* px, int n, int, int) {

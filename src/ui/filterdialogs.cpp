@@ -2667,13 +2667,17 @@ static std::optional<LastFilter> configureCrystallize(QWidget* parent, Session* 
     AdjustDialog dlg(parent, session, QObject::tr("Cristallisation"));
     QDoubleSpinBox* cell = field(dlg, QObject::tr("Taille de la cellule :"), 3, 300, remembered(QStringLiteral("crystallizeCell"), 10), 0, QString());
     const uint32_t seed = layer ? layer->filter.seed : filterSeed();
-    const auto r = runFilter(dlg, session, QObject::tr("Cristallisation"), [cell, seed] {
-        const float c = static_cast<float>(cell->value());
+    const auto make = [](float c, uint32_t seed) {
         return scalable([c, seed](double scale) {
             return Fn([k = c * static_cast<float>(scale), seed](img::FloatImage& px, int w, int h, int x0, int y0) { img::crystallize(px, w, h, x0, y0, k, seed); }, kLayer, kChannels);
         }, static_cast<int>(std::ceil(2.6f * c)) + 2, 3.0 / c);
-    }, layer, {cell});
-    if (r) remember(QStringLiteral("crystallizeCell"), cell->value());
+    };
+    auto r = runFilter(dlg, session, QObject::tr("Cristallisation"), [cell, seed, make] { return make(static_cast<float>(cell->value()), seed); }, layer, {cell});
+    if (r) {
+        remember(QStringLiteral("crystallizeCell"), cell->value());
+        // Dernier filtre : de nouvelles cellules (PhotoCraft #27685)
+        r->renew = [make, c = static_cast<float>(cell->value())](Session*) { return make(c, filterSeed()); };
+    }
     return r;
 }
 

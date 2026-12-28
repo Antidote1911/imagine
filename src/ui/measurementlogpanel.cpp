@@ -167,6 +167,36 @@ void MeasurementLogPanel::saveJournal()
 
 void MeasurementLogPanel::setCanRecord(bool on) { record_->setEnabled(on); }
 
+// Ce que contient une colonne (PhotoCraft column_tip)
+QString MeasurementLogPanel::columnTip(img::DataPoint p)
+{
+    using D = img::DataPoint;
+    switch (p) {
+    case D::Label: return tr("Étiquette – le nom de la mesure.");
+    case D::DateTime: return tr("Date et heure – le moment de la mesure.");
+    case D::Document: return tr("Document – le document mesuré.");
+    case D::Source: return tr("Source – ce qui a été mesuré : une sélection, la règle ou le comptage.");
+    case D::Scale: return tr("Échelle – l'échelle de mesure du document.");
+    case D::ScaleUnits: return tr("Unités d'échelle – l'unité de l'échelle de mesure.");
+    case D::ScaleFactor: return tr("Facteur d'échelle – le facteur de l'échelle de mesure.");
+    case D::Count: return tr("Nombre – combien d'éléments ont été trouvés.");
+    case D::Area: return tr("Surface – la taille de l'élément, en unités d'échelle au carré.");
+    case D::Perimeter: return tr("Périmètre – la longueur du contour de l'élément, en unités d'échelle.");
+    case D::Circularity: return tr("Circularité – à quel point la forme de l'élément est proche d'un cercle.");
+    case D::Height: return tr("Hauteur – la hauteur de l'élément, en unités d'échelle.");
+    case D::Width: return tr("Largeur – la largeur de l'élément, en unités d'échelle.");
+    case D::GrayMin: return tr("Valeur de gris (minimale) – le gris le plus foncé de l'élément.");
+    case D::GrayMax: return tr("Valeur de gris (maximale) – le gris le plus clair de l'élément.");
+    case D::GrayMean: return tr("Valeur de gris (moyenne) – le gris moyen de l'élément.");
+    case D::GrayMedian: return tr("Valeur de gris (médiane) – le gris médian de l'élément.");
+    case D::IntegratedDensity: return tr("Densité intégrée – la somme des valeurs de gris de l'élément.");
+    case D::Histogram: return tr("Histogramme – la répartition des valeurs de gris de l'élément.");
+    case D::Length: return tr("Longueur – la longueur de la ligne mesurée, en unités d'échelle.");
+    case D::Angle: return tr("Angle – la direction de la ligne mesurée, ou l'angle entre les deux lignes du rapporteur, en degrés.");
+    }
+    return {};
+}
+
 void MeasurementLogPanel::refresh()
 {
     const std::vector<img::DataPoint> cols = log_->columns();
@@ -176,6 +206,7 @@ void MeasurementLogPanel::refresh()
     QStringList headers;
     for (img::DataPoint p : cols) headers << QString::fromStdString(img::dataPointName(p));
     table_->setHorizontalHeaderLabels(headers);
+    for (int c = 0; c < static_cast<int>(cols.size()); ++c) table_->horizontalHeaderItem(c)->setToolTip(columnTip(cols[static_cast<size_t>(c)]));
     for (int r = 0; r < static_cast<int>(log_->rows.size()); ++r) {
         const img::LogRow& row = log_->rows[static_cast<size_t>(r)];
         for (int c = 0; c < static_cast<int>(cols.size()); ++c) {

@@ -2424,6 +2424,16 @@ static void testHistorySnapshots()
         // Calques fusionnés : un seul calque, l'image fusionnée
         CHECK(h.restoreSnapshot(2, back) && back.layerCount() == 1 && back.layer(0).name == "Calques fusionnés");
         CHECK(back.layer(0).pixelAt(2, 2) == (Rgba8{255, 0, 0, 255}) && !back.layer(0).background);
+        // Un arrière-plan visible le reste ; masqué, non (PhotoCraft #30373)
+        for (const bool shown : {true, false}) {
+            Document flat = d;
+            flat.layer(0).background = true;
+            flat.layer(0).visible = shown;
+            History own;
+            own.reset(flat, "Nouveau", "Sans titre-1");
+            CHECK(own.newSnapshot(flat, "Fusion", History::SnapshotFrom::MergedLayers) == 1 && own.restoreSnapshot(1, flat) && flat.layerCount() == 1);
+            CHECK(flat.layer(0).background == shown && flat.layer(0).name == (shown ? "Arrière-plan" : "Calques fusionnés"));
+        }
         // Calque actif : seulement lui, avec son identifiant (une source pour ce calque)
         CHECK(h.restoreSnapshot(3, back) && back.layerCount() == 1 && back.layer(0).uid == d.layer(1).uid);
         CHECK(h.renameSnapshot(1, "Rouge") && h.snapshotName(1) == "Rouge" && !h.renameSnapshot(1, {}));
@@ -12820,6 +12830,16 @@ static void testAdjustments()
     eq.pixels.fillRect({0, 0, 5, 10}, {50, 50, 50, 255});
     CHECK(!equalize(eq, {0, 0, 10, 10}, Mask(), true).empty());
     CHECK(eq.pixels.pixel(1, 1).r == 0 && eq.pixels.pixel(8, 1).r == 255);
+    // Chaque niveau prend le milieu de sa marche (PhotoCraft #30380)
+    Plane steps;
+    steps.pixels.fillRect({0, 0, 40, 1}, {0, 0, 0, 255});
+    for (int i = 0; i < 4; ++i) {
+        const auto v = static_cast<uint8_t>(50 * (i + 1));
+        steps.pixels.fillRect({40 + 10 * i, 0, 10, 1}, {v, v, v, 255});
+    }
+    CHECK(!equalize(steps, {0, 0, 80, 1}, Mask(), true).empty());
+    const std::array<int, 5> spread{0, 116, 162, 209, 255};
+    for (int i = 0; i < 5; ++i) CHECK(std::abs(int(steps.pixels.pixel(35 + 10 * i, 0).r) - spread[static_cast<size_t>(i)]) <= 1);
 }
 
 static void testHdrPresets()
@@ -19341,6 +19361,16 @@ static void testScripts()
     k.refreshGroupLocks();
     CHECK(k.layerCount() == 5 && img::deleteEmptyLayers(k) == 1 && k.layerCount() == 4);
     for (int i = 0; i < k.layerCount(); ++i) CHECK(k.layer(i).name != "groupe sans calque");
+    // Un masque ne retient pas un calque vide, sauf en Lab, en 32 bits, en Couleurs indexées ou avec un plan de travail (PhotoCraft #30021)
+    for (const bool lab : {false, true}) {
+        img::Document m(10, 10);
+        m.addLayer("fond");
+        m.layer(0).pixels.fillRect({0, 0, 10, 10}, {255, 0, 0, 255});
+        m.addLayer("masqué");
+        m.layer(1).mask = img::LayerMask(255);
+        if (lab) m.color.format.mode = img::ColorMode::Lab;
+        CHECK(img::deleteEmptyLayers(m) == (lab ? 0 : 1));
+    }
     // Un objet dynamique incorporé sans aucun pixel part aussi (PhotoCraft #30024) ; lié, filtré ou verrouillé, il reste
     for (const int kept : {0, 1, 2, 3, 4, 5}) {
         img::Document o(10, 10);
@@ -47244,6 +47274,13 @@ void testWaveMeasured()
     for (size_t i = 0; i < 16; ++i) CHECK(std::abs(wrapped[i * 4] - repeated[i * 4]) < 1e-6f);
     CHECK(std::abs(wrapped[4] - (85 + 0.25f * 85) / 255) < 1e-4f && wrapped[12] == 1 && shifted(true, -0.32f)[0] == 1);
     CHECK(shifted(true, -1e-9f)[0] == 0);
+    // Deux générateurs en phase déplacent deux fois plus (PhotoCraft #32440)
+    const auto moved = [&](int generators) {
+        img::FloatImage px = src;
+        img::wave(px, side, side, {0, 0, side, side}, {generators, 999, 999, 10, 10, img::WaveType::Square, false, 7});
+        return px[(64 * side + 64) * 4] * 127 - 64;
+    };
+    CHECK(moved(1) > 1 && std::abs(moved(2) - 2 * moved(1)) < 0.01f);
 }
 
 namespace {

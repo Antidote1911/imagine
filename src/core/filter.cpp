@@ -1265,7 +1265,7 @@ void wave(FloatImage& px, int w, int h, Rect frame, const WaveSpec& spec)
             const float pos = (start + i + .5f) - origin;
             float sum = 0;
             for (const Gen& g : gens) sum += g.amp * shape(pos, g.len, g.*phase);
-            result[i] = sum / n * scale;
+            result[i] = sum * scale; // les générateurs s'ajoutent (PhotoCraft #32440)
         }
         return result;
     };

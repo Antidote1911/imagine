@@ -5302,7 +5302,6 @@ private slots:
         };
         QAction* stroke = w.command(QStringLiteral("edit.stroke"));
         s->addLayer();
-        QTRY_VERIFY(!stroke->isEnabled()); // ni sélection ni pixels
         s->combineSelection(img::Mask::rect(40, 40, {10, 10, 20, 20}), img::Mask::Op::Replace, QStringLiteral("Rectangle de sélection"));
         QTRY_VERIFY(stroke->isEnabled());
         whenDialog(QStringLiteral("Contour"), [](QDialog* dlg) {
