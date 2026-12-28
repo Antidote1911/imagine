@@ -436,6 +436,7 @@ public:
     // calque, document, enregistrement) passe par commitTransform() et ne demande rien (PhotoCraft #25350).
     bool applyTransform();
     void cancelTransform();
+    int transformHandleAt(QPointF pos) const { const int part = transformPartAt(pos); return part < 8 ? part : -1; } // tests
     // Edition › Transformation › Répéter : la dernière transformation validée, sur les pixels actuels.
     // samePoint : autour du même point de l'image, sans chercher celui de la nouvelle boîte
     bool repeatTransform(const TransformState& last, bool samePoint = false);
