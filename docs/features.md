@@ -1894,6 +1894,22 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - `.atn` files: De-Interlace and HSB/HSL steps are read and written.
 - **Create Droplet** on Linux: the launcher also works when Imagine is an AppImage or a Flatpak.
 - **Generate › Image Assets** writes at most 4,096 files at once.
+- Polygonal Lasso: the part outside the image also counts when you add to, subtract from or intersect a selection.
+- Convert Point: drag a segment to move it. Alt-click selects its subpath, Alt-drag copies it.
+- Perspective Crop: **W** and **H** take a unit, and **Resolution** sets that of the result.
+- A ratio picked while the frame comes from a selection gives the largest frame centered in the image.
+- **Hyphenation…** (Paragraph panel menu) turns hyphenation on and shows its settings live while you type.
+- Type › Warp Text applies to every selected type layer. A layer with a locked position prevents it.
+- Glyphs panel: the font you pick goes to the type layer or to the Type tool.
+- Character styles: **Rename Style** (panel menu) changes the name in the list.
+- In Multichannel mode, type prints into the targeted inks and becomes the selection.
+- A video file opened as a layer starts at the playhead. Before that point the layer is empty and cannot be painted.
+- Align To (the Move tool's gear menu, or Properties) aligns layers to each other or to the canvas. Actions and `.atn` files keep
+  the choice.
+- Compare with Original: the contextual task bar offers the views and Done. After a mode or bit depth change, only the original is
+  shown.
+- The Measurement Log shows one column per chosen data point.
+- Layer styles: Edit Contour… opens the contour editor, which loads and saves `.shc` files.
 - In the **Character** panel, an out-of-range value is replaced by the closest one.
 - Type: Horizontal and Vertical Type and the two Type Mask tools (`T`): a click starts point text, a drag a paragraph box; font, style, size, anti-aliasing, alignment and colour in the options bar and in the floating Contextual Task Bar under the text being typed (font, size, colour, alignment, Warp Text; drag it by its grip, pin or reset its position, Window › Contextual Task Bar); Ctrl+Enter or Esc commits, Ctrl+. cancels; text layers stay editable through resizing and transforms; Type menu: anti-aliasing, orientation, Create Work Path, Convert to Shape, point/paragraph conversion, Rasterize Type Layer
 - While editing text, Alt+Backspace and Alt+Delete delete a word. Ctrl+Shift+L, C, R, J or F aligns the whole text left,

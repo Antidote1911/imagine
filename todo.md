@@ -2413,6 +2413,31 @@ est terminée. Les écarts qui restent sont en section 7.
       Résolutions des préférences sous 1 ppp (#26006), alerte « valeur la plus proche insérée » (#25960). XMP d'un JPEG XL en boîte
       compressée. À comparer : #23742, #20578, #10518, #11631, #19681, #30609, développement RAW (#21760 à #21763). Non essayés :
       vraie AppImage, vrai Flatpak, vraie imprimante.
+- [x] Lassos : la partie hors de l'image se combine dans les quatre modes (PhotoCraft #18117, #34074)
+- [x] Plume et Conversion de point : bout le plus proche, segments, copie d'un sous-tracé, point lisse sur un segment droit
+      (PhotoCraft #9396, #12741, #12742, #12706, #13205)
+- [x] Recadrage : proportion sur une sélection, unités et résolution du Recadrage de perspective, Couleurs indexées et 32 bits
+      (PhotoCraft #11011, #11977, #10888, #17677, #17681)
+- [x] Boîte Césure : case, aperçu, bornes (PhotoCraft #29152)
+- [x] Texte : raccourcis de remise à zéro, texte inchangé sans étape, Multicouche (PhotoCraft #28588, #12050, #13097, #17919,
+      #19757)
+- [x] Déformer le texte : plusieurs calques, verrou, icônes, cadre d'une ligne (PhotoCraft #32434, #3656, #32423)
+- [x] Glyphes et styles : police du panneau, renommer dans la ligne, nouveau style appliqué (PhotoCraft #30288, #30291, #30292,
+      #27589, #31488)
+- [x] Transformation manuelle : zones de prise mesurées, glisser sans saut (PhotoCraft #28326 à #28328)
+- [x] Échantillonnage depuis la table de montage, lame de l'outil Tranche, mode Masque pendant une transformation (PhotoCraft
+      #11729, #26608, #17799)
+- [ ] Césure : ne changer que la limite touchée quand les paragraphes diffèrent (PhotoCraft #29152)
+- [ ] Texte dont la police manque : transformer ses pixels (PhotoCraft #7278)
+- [ ] Transformation › Déformation sur un calque de texte (PhotoCraft #12499, #3004, #20542)
+- [x] Calques vidéo : début du plan à la tête de lecture, refus de peindre avant (PhotoCraft #30675, #30678). Aligner sur
+      Sélection ou Canevas (#10337, #10358). Comparer après un changement de mode (#28254, #28255). Journal des mesures, une
+      colonne par point de données (#30403). Vignettes de motif dans leur forme (#31105). Éditeur de contour (#30621). Espaces
+      prédéfinis supprimés : nom refusé dans Nouvel espace, absents des menus et des raccourcis. Essais de `test_411_objetsb.cpp`.
+- [ ] Aligner sur est dans l'engrenage de l'outil Déplacement, faute de place dans la barre ; ses boutons de répartition ne sont
+      pas enregistrés par les actions. Comparer : ligne au clavier et damier mêlé en lumière linéaire non repris.
+- [ ] Boîte Césure ouverte depuis Propriétés : sans aperçu (#29152). Champs de la barre pour une boîte distordue (#28330), étapes
+      de texte (#12048, #12326) : à comparer.
 - [x] Pointeur de la Sélection de tranche, flèche et couteau (#26587), boîte Diffusion rouverte où on l'a laissée (#29478). Déjà
       conforme : #19398 (tous les calques collés sont sélectionnés). Série 401, essai `sliceSelectPointerAndDiffusePlace`.
 - [x] Menu du panneau Calques réduit au sous-menu Groupe d'onglets pendant un recadrage (#17661) ; barre des tâches sous la boîte de

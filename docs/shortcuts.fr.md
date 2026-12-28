@@ -49,6 +49,10 @@ parcourt alors dans l’ordre de la barre d’outils. Le délai se règle dans *
 | Ctrl + clic dans l'image, Courbes ouvertes | Ajouter un point à la courbe ; avec Maj, sur Rouge, Vert et Bleu |
 | Alt + un réglage du menu Image | L'ouvrir avec ses derniers réglages |
 | Maj, outil Trait | Garder la ligne sur l'axe à 30° ou moins, sinon à 45° |
+| Ctrl + Maj + Q (saisie d'un texte) | approche à 0 |
+| Ctrl + Maj + X (saisie d'un texte) | échelle horizontale à 100 % |
+| Ctrl + Alt + Maj + X (saisie d'un texte) | échelle verticale à 100 % |
+| Ctrl + Alt + Maj + A (saisie d'un texte) | interligne automatique |
 | Maj + clic droit | modes de l'outil de peinture |
 | Alt + clic sur une case de la barre d'outils | outil suivant du groupe |
 | Ctrl + Alt + Maj + N | nouveau calque sans boîte |

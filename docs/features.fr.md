@@ -2048,6 +2048,22 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Fichiers `.atn` : les étapes Désentrelacement et TSL/TSI se lisent et s'écrivent.
 - **Créer un droplet** sous Linux : le lanceur fonctionne aussi pour Imagine en AppImage ou en Flatpak.
 - **Générer › Images** écrit 4 096 fichiers au plus en une fois.
+- Lasso polygonal : la partie hors de l'image compte aussi quand vous ajoutez, retirez ou croisez une sélection.
+- Conversion de point : glissez un segment pour le déplacer. Alt + clic choisit son sous-tracé, Alt + glisser le copie.
+- Recadrage de perspective : **L** et **H** acceptent une unité, et **Résolution** fixe celle du résultat.
+- Une proportion choisie quand le cadre vient d'une sélection donne le plus grand cadre centré dans l'image.
+- **Césure…** (menu du panneau Paragraphe) active la césure et montre ses réglages en direct pendant la saisie.
+- Texte › Déformer le texte s'applique à tous les calques de texte choisis. Un calque verrouillé en position l'empêche.
+- Panneau Glyphes : la police choisie va au calque de texte ou à l'outil Texte.
+- Styles de caractères : **Renommer le style** (menu du panneau) change le nom dans la liste.
+- En mode Multicouche, un texte s'imprime dans les encres visées et devient la sélection.
+- Un fichier vidéo ouvert comme calque commence à la tête de lecture. Avant ce début, le calque est vide et ne se peint pas.
+- Aligner sur (engrenage de l'outil Déplacement, ou Propriétés) aligne les calques entre eux ou sur le canevas. Les actions et les
+  fichiers `.atn` gardent ce choix.
+- Comparer avec l'original : la barre des tâches contextuelle propose les vues et Terminé. Après un changement de mode ou de bits,
+  seul l'original est montré.
+- Le journal des mesures montre une colonne par point de données choisi.
+- Styles de calque : Modifier le contour… ouvre l'éditeur de contour, qui charge et enregistre des fichiers `.shc`.
 - Dans le panneau **Caractère**, une valeur hors plage est remplacée par la plus proche.
 - Texte : outils Texte horizontal et vertical et les deux Masques de texte (`T`) : un clic pose un texte de point, un glisser un cadre de paragraphe ; police, style, taille, lissage, alignement et couleur dans la barre d'options et dans la barre des tâches contextuelle qui flotte sous le texte saisi (police, corps, couleur, alignement, texte déformé ; déplacée par sa poignée, position épinglée ou réinitialisée, Fenêtre › Barre des tâches contextuelle) ; Ctrl + Entrée ou Échap valide, Ctrl + . annule ; les calques de texte restent modifiables après une taille d'image ou une transformation ; menu Texte : lissage, orientation, Créer un tracé de travail, Convertir en forme, conversion point/paragraphe, Pixelliser le calque de texte
 - Pendant la saisie d'un texte, Alt+Retour arrière et Alt+Suppr effacent un mot. Ctrl+Maj+L, C, R, J ou F aligne tout le
