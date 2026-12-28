@@ -1987,6 +1987,11 @@ void MainWindow::placeStatusBars()
     for (size_t i = 0; i < feet.size(); ++i)
         if (feet[i].view && feet[i].view == currentCanvas()) main = i;
     QWidget* home = feet.empty() ? documents_ : feet[main].foot;
+    // Tous les pieds ont la hauteur de statusBar_, qui passe de l'un à l'autre : changer de document actif ne redimensionne aucune
+    // vue, pas même le temps de la déplacer, et l'image reste en place (PhotoCraft, pane_bar_heights)
+    const int height = statusBar_->isHidden() ? 0 : statusBar_->sizeHint().height();
+    for (const DocumentArea::Foot& f : feet)
+        if (f.foot->minimumHeight() != height || f.foot->maximumHeight() != height) f.foot->setFixedHeight(height);
     if (statusBar_->parentWidget() != home) {
         const bool shown = !statusBar_->isHidden();
         home->layout()->addWidget(statusBar_);

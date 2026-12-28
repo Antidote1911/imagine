@@ -125,7 +125,6 @@ public:
     QPolygonF visibleDocArea() const;
     void centerOn(QPointF docPoint);
     void scrollBy(QPointF docDelta); // d'autant de pixels du document, selon ses axes
-    void keepCentre() { centredSize_ = size(), ++centredTurn_; } // au prochain changement de taille, même pour un onglet caché
     void zoomToRect(const QRectF& box, bool fill = false); // fill : la vue remplie, au lieu de tout montrer // zone du document sans marge, ou un cran de plus pour un point
     void keepInEdges(); // une image plus grande que la vue la couvre, une plus petite y reste entière
     bool strokePath(const img::Path& path, Tool tool, bool simulatePressure);
@@ -1700,8 +1699,8 @@ private:
     double rotateStartAngle_ = 0; // outil Rotation de l'affichage : angle et point de départ (à l'écran)
     QPointF rotateStart_;
     std::optional<QPointF> lockedPull_; // appui de Conversion de point sur une forme verrouillée : le glisser alerte
-    QSize centredSize_; // la taille où le centre de la vue était juste (keepCentre)
-    int centredTurn_ = 0;
+    QSize centredSize_; // la taille où le centre de la vue est juste
+    void followSize();
     QPointF offset_; // position du coin haut gauche du document dans la vue
     std::pair<double, QPointF> fittedView(const img::Rect& box, bool enlarge, double margin) const; // zoom et décalage qui montrent le rectangle entier
     // Vue d'ensemble de l'outil Main : la vue d'avant, et le centre (à l'écran) de la partie qu'elle montrera au relâchement

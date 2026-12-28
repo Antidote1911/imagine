@@ -1061,6 +1061,9 @@ void DocumentArea::buildTiles(const std::vector<Group>* preset, bool byRows)
             for (QTabWidget* p : panes_) p->setCurrentIndex(0);
         }
     }
+    // Un cadre ne montre que son document affiché : un autre laissé visible garderait une taille périmée sous celui-ci
+    for (QTabWidget* p : panes_)
+        for (int i = 0; i < p->count(); ++i) p->widget(i)->setVisible(i == p->currentIndex());
     tabs_->setCurrentIndex(current);
     rebuilding_ = false;
     showCurrent();

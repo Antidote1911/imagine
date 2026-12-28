@@ -2307,8 +2307,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
     // Fenêtre › Disposition : mosaïques, onglets, fenêtres flottantes
     for (const auto& [id, layout] : arrangeLayouts())
         h.insert(QLatin1String(id), {[this, layout] {
-                                             for (CanvasWidget* c : findChildren<CanvasWidget*>()) c->keepCentre(); // et le zoom (PhotoCraft #16885)
-                                             area_->arrange(layout);
+                                             area_->arrange(layout); // chaque vue garde son centre et son zoom (PhotoCraft #16885)
                                              updateActions();
                                          }});
     h.insert(QStringLiteral("window.arrange.floatInWindow"), {[this] {
