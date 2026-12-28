@@ -17401,6 +17401,18 @@ Do you want to continue?</translation>
         <source>Impossible de déformer le texte, car l&apos;un des calques est verrouillé.</source>
         <translation>Warp Text can&apos;t change these layers because one of the layers is locked.</translation>
     </message>
+    <message>
+        <source>Comparer avec l&apos;original</source>
+        <translation>Compare with Original</translation>
+    </message>
+    <message>
+        <source>Comparer</source>
+        <translation>Compare</translation>
+    </message>
+    <message>
+        <source>Les vues divisées ne sont pas disponibles : le mode de couleur ou le nombre de bits de ce document a changé depuis son ouverture. Seul l&apos;original est affiché.</source>
+        <translation>The split views are unavailable because this document&apos;s color mode or bit depth has changed since it was opened. Only the original is shown.</translation>
+    </message>
 </context>
 <context>
     <name>MatchFontDialog</name>

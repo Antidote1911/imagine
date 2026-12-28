@@ -30,6 +30,9 @@
 #include "stylepicker.h"
 #include "toolbox.h"
 
+#include <QCheckBox>
+#include <QMessageBox>
+#include <QTimer>
 #include <QSettings>
 #include <QAction>
 #include <QApplication>
@@ -147,13 +150,40 @@ void MainWindow::startCompare()
     const Tool before = tools_.tool;
     compareCanvas_ = c;
     compareTool_ = before;
+    optionsBar_->showCompareView(static_cast<int>(c->compareShown()), c->compareSplits());
     optionsBar_->setComparing(true);
     setTool(QSettings().value(QStringLiteral("compare/zoom"), false).toBool() ? Tool::Zoom : Tool::Hand); // celui de la dernière fois
-    const auto view = CanvasWidget::compareView();
+    const auto view = c->compareShown();
     statusBar()->showMessage(view == CanvasWidget::CompareView::LeftRight   ? tr("L'original est à gauche de la ligne. Échap quitte la comparaison.")
                              : view == CanvasWidget::CompareView::TopBottom ? tr("L'original est au-dessus de la ligne. Échap quitte la comparaison.")
                                                                             : tr("L'original est affiché seul. Échap quitte la comparaison."), 5000);
     updateActions();
+    // Un document converti n'a pas la vue divisée choisie : dit une fois par séance (PhotoCraft #28254)
+    const QString key = QStringLiteral("dialogs/compareConvertedSkip");
+    if (CanvasWidget::compareView() == CanvasWidget::CompareView::Single || !c->compareConverted() || compareConvertedTold_ || QSettings().value(key).toBool()) return;
+    compareConvertedTold_ = true;
+    auto* box = new QMessageBox(QMessageBox::Information, tr("Comparer avec l'original"),
+                                tr("Les vues divisées ne sont pas disponibles : le mode de couleur ou le nombre de bits de ce document a changé depuis son ouverture. "
+                                   "Seul l'original est affiché."),
+                                QMessageBox::Ok, this);
+    box->setObjectName(QStringLiteral("compareConverted"));
+    box->setAttribute(Qt::WA_DeleteOnClose);
+    auto* skip = new QCheckBox(tr("Ne plus afficher"));
+    box->setCheckBox(skip);
+    connect(box, &QDialog::finished, this, [this, skip, key] {
+        if (skip->isChecked()) QSettings().setValue(key, true);
+        QTimer::singleShot(0, this, &MainWindow::updateTaskBar); // la boîte cachait la barre
+    });
+    box->open();
+}
+
+void MainWindow::chooseCompareView(int view)
+{
+    if (!compareCanvas_) return;
+    compareCanvas_->setCompareView(static_cast<CanvasWidget::CompareView>(view));
+    const int shown = static_cast<int>(compareCanvas_->compareShown());
+    optionsBar_->showCompareView(shown, compareCanvas_->compareSplits());
+    updateTaskBar();
 }
 
 void MainWindow::endCompare(bool restoreTool)
@@ -169,7 +199,12 @@ void MainWindow::endCompare(bool restoreTool)
 
 QString MainWindow::waitingRefusal(const QString& id) const
 {
-    if (comparing() && (heldByRemove(id) || id == QLatin1String("edit.undo") || id == QLatin1String("edit.toggleLastState")))
+    // La comparaison laisse les panneaux, la barre des tâches, les autres documents et l'aide (PhotoCraft #28255)
+    const auto free = [&id] {
+        return id.startsWith(QLatin1String("window.panel.")) || id.startsWith(QLatin1String("help.")) || id == QLatin1String("window.nextDocument") ||
+               id == QLatin1String("window.previousDocument");
+    };
+    if (comparing() && ((heldByRemove(id) && !free()) || id == QLatin1String("edit.undo") || id == QLatin1String("edit.toggleLastState")))
         return tr("Cette commande attend la fin de la comparaison avec l'original : Échap la quitte.");
     const CanvasWidget* c = currentCanvas();
     return c && c->removeWaiting() > 0 && heldByRemove(id) ? tr("Appliquez ou réinitialisez d'abord les traits de l'outil Retirer.") : QString();

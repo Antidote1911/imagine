@@ -1885,6 +1885,20 @@ ContextTaskBar* MainWindow::buildTaskBar(const QString& kind, CanvasWidget* c)
             if (CanvasWidget* v = currentCanvas()) v->applyTransform();
         });
         bar = b;
+    } else if (kind == QLatin1String("compare")) {
+        // Comparer avec l'original : sa liste suit celle de la barre d'options (PhotoCraft #28255)
+        auto* b = new CommandTaskBar(QStringLiteral("compareTaskBar"), c);
+        b->addWidget(new QLabel(tr("Comparer")));
+        auto* view = new QComboBox;
+        view->setObjectName(QStringLiteral("compareTaskBarView"));
+        view->setAccessibleName(tr("Comparer"));
+        connect(view, &QComboBox::activated, this, &MainWindow::chooseCompareView);
+        b->addWidget(view);
+        auto* props = new QAction(tr("Plus de propriétés"), b);
+        connect(props, &QAction::triggered, this, [this] { showProperties(); });
+        b->more({}, {props});
+        connect(b->addText(tr("Terminé"), QStringLiteral("compareTaskBarDone")), &QToolButton::clicked, this, [this] { endCompare(); }, Qt::QueuedConnection);
+        bar = b;
     } else if (kind == QLatin1String("patch")) {
         // Déplacement basé sur le contenu, Transformer en cas de dépôt : la même barre, dont les boutons tournent et reflètent
         // la boîte de la pièce, pas le calque (PhotoCraft #33101)
@@ -2380,7 +2394,12 @@ void MainWindow::updateTaskBar()
         const QTransform view = QTransform(c->zoom(), 0, 0, c->zoom(), c->fromDoc({0, 0}).x(), c->fromDoc({0, 0}).y()) * c->viewRotation();
         const TransformState& t = tools_.transform;
         const img::Rect chosen = d.hasSelection() ? d.selection().bounds().intersected(d.bounds()) : img::Rect{};
-        if (tools_.tool == Tool::Crop) {
+        if (comparing() && c == compareCanvas_) {
+            // La seule barre pendant la comparaison : les autres retouchent (PhotoCraft #28255)
+            kind = QStringLiteral("compare");
+            anchor = view.mapRect(QRectF(0, 0, d.width(), d.height()));
+            context = QStringLiteral("compare %1").arg(quintptr(s));
+        } else if (tools_.tool == Tool::Crop) {
             // Recadrage : sous le cadre, centrée ; un recadrage appliqué ou abandonné ouvre un autre contexte
             const img::CropFrame f = c->cropFrame();
             QPolygonF quad;
@@ -2499,6 +2518,7 @@ void MainWindow::updateTaskBar()
         taskBar_->setProperty("build", build);
     }
     if (TypeTaskBar* t = typeTaskBar()) t->refresh(c->editingTextMask());
+    if (auto* list = taskBar_->findChild<QComboBox*>(QStringLiteral("compareTaskBarView"))) OptionsBar::fillCompareViews(list, static_cast<int>(c->compareShown()), c->compareSplits());
     if (auto* g = qobject_cast<GradientTaskBar*>(taskBar_.data())) {
         g->refresh();
         anchor = g->anchor();

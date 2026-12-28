@@ -3591,14 +3591,25 @@ QWidget* OptionsBar::comparePage()
     l->addWidget(new QLabel(tr("Affichage :")));
     auto* view = new QComboBox;
     view->setObjectName(QStringLiteral("compareView"));
-    view->addItems({tr("Divisé gauche/droite"), tr("Divisé haut/bas"), tr("Original seul")});
-    view->setCurrentIndex(static_cast<int>(CanvasWidget::compareView()));
+    fillCompareViews(view, static_cast<int>(CanvasWidget::compareView()), true);
     connect(view, &QComboBox::activated, this, &OptionsBar::compareViewChosen);
     l->addWidget(view);
     l->addWidget(separator());
     connect(button(QStringLiteral("check"), tr("Fermer la comparaison"), "compareClose"), &QToolButton::clicked, this, &OptionsBar::compareClosed);
     l->addStretch();
     return page;
+}
+
+void OptionsBar::showCompareView(int view, bool splits)
+{
+    if (auto* c = findChild<QComboBox*>(QStringLiteral("compareView"))) fillCompareViews(c, view, splits);
+}
+
+void OptionsBar::fillCompareViews(QComboBox* list, int view, bool splits)
+{
+    if (list->count() == 0) list->addItems({tr("Divisé gauche/droite"), tr("Divisé haut/bas"), tr("Original seul")});
+    for (int i : {0, 1}) static_cast<QStandardItemModel*>(list->model())->item(i)->setEnabled(splits);
+    list->setCurrentIndex(view);
 }
 
 void OptionsBar::setComparing(bool on)

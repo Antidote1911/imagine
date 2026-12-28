@@ -368,6 +368,103 @@ private slots:
         QCOMPARE(c->transformHandleAt(side + QPointF(10, 32)), -1);
         c->cancelTransform();
     }
+
+    // Comparer avec l'original : un document converti n'a que la vue seule, et la vue choisie reste pour les autres (PhotoCraft #28254)
+    void compareConverted()
+    {
+        using View = CanvasWidget::CompareView;
+        QSettings().remove(QStringLiteral("compare/view"));
+        QSettings().remove(QStringLiteral("dialogs/compareConvertedSkip"));
+        MainWindow w;
+        QVERIFY(shown(w));
+        CanvasWidget* c = w.newDocument(80, 60, true);
+        QAction* compare = w.command(QStringLiteral("view.compareWithOriginal"));
+        auto* list = w.findChild<OptionsBar*>()->findChild<QComboBox*>(QStringLiteral("compareView"));
+        const auto open = [&](int i) { return (list->model()->index(i, 0).flags() & Qt::ItemIsEnabled) != 0; };
+        const auto box = [&] { return w.findChild<QMessageBox*>(QStringLiteral("compareConverted")); };
+        compare->trigger();
+        QVERIFY(c->compareShown() == View::LeftRight && open(0) && open(1) && !box());
+        compare->trigger();
+
+        c->session()->doc().color.format.mode = img::ColorMode::Lab;
+        compare->trigger();
+        QVERIFY(c->comparing() && c->compareShown() == View::Single);
+        QVERIFY(list->currentIndex() == 2 && !open(0) && !open(1) && open(2));
+        QVERIFY(box() && box()->isVisible());
+        box()->done(QMessageBox::Ok);
+        QTRY_VERIFY(!box());
+        c->setCompareView(View::TopBottom); // sans choix : rien n'est retenu
+        QVERIFY(c->compareShown() == View::Single && CanvasWidget::compareView() == View::LeftRight);
+        compare->trigger();
+        compare->trigger(); // le message ne revient pas dans la séance
+        QVERIFY(c->comparing() && !box());
+        compare->trigger();
+
+        // Le nombre de bits compte aussi ; Couleurs indexées et Bitmap n'ont jamais de vue divisée
+        c->session()->doc().color.format = {img::ColorMode::Rgb, img::SampleType::U16};
+        QVERIFY(c->compareConverted() && !c->compareSplits());
+        c->session()->doc().color.format = c->session()->opened().color.format;
+        QVERIFY(c->compareSplits());
+        compare->trigger();
+        QVERIFY(c->compareShown() == View::LeftRight && open(0));
+        compare->trigger();
+    }
+
+    // Comparer avec l'original : sa barre des tâches, la seule, dont la liste suit celle de la barre d'options (PhotoCraft #28255)
+    void compareTaskBar()
+    {
+        QSettings().remove(QStringLiteral("compare/view"));
+        MainWindow w;
+        w.resize(1200, 800);
+        QVERIFY(shown(w));
+        CanvasWidget* c = w.newDocument(200, 120, true);
+        QAction* bars = w.command(QStringLiteral("window.panel.contextualTaskBar"));
+        if (!bars->isChecked()) bars->trigger();
+        w.setTool(Tool::Brush);
+        const auto bar = [&] {
+            ContextTaskBar* found = nullptr;
+            for (auto* b : c->findChildren<ContextTaskBar*>())
+                if (b->isVisible()) found = b;
+            return found;
+        };
+        QTRY_VERIFY(bar());
+        const QString before = bar()->findChild<QToolButton*>()->objectName();
+        QAction* compare = w.command(QStringLiteral("view.compareWithOriginal"));
+        compare->trigger();
+        QTRY_VERIFY(bar() && bar()->findChild<QComboBox*>(QStringLiteral("compareTaskBarView")));
+        auto* mine = bar()->findChild<QComboBox*>(QStringLiteral("compareTaskBarView"));
+        auto* other = w.findChild<OptionsBar*>()->findChild<QComboBox*>(QStringLiteral("compareView"));
+        const auto pick = [](QComboBox* list, int i) {
+            list->setCurrentIndex(i);
+            emit list->activated(i);
+        };
+        QCOMPARE(mine->count(), 3);
+        pick(mine, 1);
+        QVERIFY(c->compareShown() == CanvasWidget::CompareView::TopBottom && other->currentIndex() == 1);
+        pick(other, 2);
+        QVERIFY(c->compareShown() == CanvasWidget::CompareView::Single && mine->currentIndex() == 2);
+        pick(mine, 0);
+        QCOMPARE(other->currentIndex(), 0);
+        // De gauche à droite : la liste, ⋯, Terminé
+        auto* more = bar()->findChild<QToolButton*>(QStringLiteral("compareTaskBarMore"));
+        auto* done = bar()->findChild<QToolButton*>(QStringLiteral("compareTaskBarDone"));
+        QVERIFY(more && done && mine->x() < more->x() && more->x() < done->x());
+        QCOMPARE(bar()->findChild<QMenu*>(QStringLiteral("compareTaskBarMenu"))->actions().front()->text(), QStringLiteral("Plus de propriétés"));
+        QTest::mouseClick(done, Qt::LeftButton);
+        QTRY_VERIFY(!c->comparing());
+        QCOMPARE(w.tools().tool, Tool::Brush);
+        QTRY_VERIFY(bar() && !bar()->findChild<QComboBox*>(QStringLiteral("compareTaskBarView")));
+        QCOMPARE(bar()->findChild<QToolButton*>()->objectName(), before);
+        // Masquée, elle le reste ; la comparaison continue
+        compare->trigger();
+        QTRY_VERIFY(bar());
+        bars->trigger();
+        QVERIFY(c->comparing() && !bar());
+        bars->trigger();
+        QTRY_VERIFY(bar());
+        QTest::keyClick(c, Qt::Key_Return);
+        QVERIFY(!c->comparing());
+    }
 };
 static const UiTestsIn<UiTest411ObjetsB> registered;
 #include "test_411_objetsb.moc"

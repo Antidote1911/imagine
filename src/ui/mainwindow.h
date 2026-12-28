@@ -434,6 +434,8 @@ private:
     bool comparing() const;
     void startCompare();
     void endCompare(bool restoreTool = true);
+    void chooseCompareView(int view); // les deux listes se suivent (PhotoCraft #28255)
+    bool compareConvertedTold_ = false; // une fois par séance (PhotoCraft #28254)
     QPointer<CanvasWidget> compareCanvas_;
     Tool compareTool_{};
     QList<QAction*> heldByRemove_; // grisées par les traits en attente de l'outil Retirer, à rendre ensuite

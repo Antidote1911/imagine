@@ -59,7 +59,7 @@ bool CanvasWidget::startCompare()
     Compare c;
     c.before = picture(session_->opened(), img::displayFilter(session_->opened().color, viewColor_));
     if (c.before.isNull()) return false;
-    c.view = compareView();
+    c.view = compareShown();
     c.at = compareCentre(c.view);
     compare_ = std::move(c);
     update();
@@ -78,8 +78,21 @@ CanvasWidget::CompareView CanvasWidget::compareView()
     return static_cast<CompareView>(std::clamp(QSettings().value(QStringLiteral("compare/view"), 0).toInt(), 0, 2));
 }
 
+bool CanvasWidget::compareConverted() const
+{
+    const img::PixelFormat &now = session_->doc().color.format, &was = session_->opened().color.format;
+    return now.mode != was.mode || now.sample != was.sample;
+}
+
+bool CanvasWidget::compareSplits() const
+{
+    const img::ColorMode mode = session_->doc().color.format.mode;
+    return !compareConverted() && mode != img::ColorMode::Indexed && mode != img::ColorMode::Bitmap;
+}
+
 void CanvasWidget::setCompareView(CompareView view)
 {
+    if (!compareSplits()) return; // sans choix, rien n'est retenu
     QSettings().setValue(QStringLiteral("compare/view"), static_cast<int>(view));
     if (!compare_ || compare_->view == view) return;
     compare_->view = view;

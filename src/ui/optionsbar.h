@@ -89,6 +89,9 @@ public:
     // « Effacer de l'historique » grisé (coche gardée) quand l'état source n'a pas le calque actif (PhotoCraft #17692)
     void setEraseHistoryAvailable(bool available);
     void setRemoveWaiting(bool waiting);
+    void showCompareView(int view, bool splits);
+    // Les trois vues, ici et dans la barre des tâches ; sans vues divisées, les deux premières sont grisées (PhotoCraft #28254)
+    static void fillCompareViews(QComboBox* list, int view, bool splits);
     void setComparing(bool on); // Comparer avec l'original : Zoom, Main et Fermer la comparaison remplacent la barre
     void setContentMoveBox(bool up); // Déplacement basé sur le contenu : boîte de Transformer en cas de dépôt posée
 

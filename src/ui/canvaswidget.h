@@ -610,6 +610,10 @@ public:
     void endCompare();
     enum class CompareView { LeftRight, TopBottom, Single }; // l'original à gauche, en haut, ou seul (PhotoCraft #28253)
     static CompareView compareView(); // retenue d'une fois sur l'autre
+    CompareView compareShown() const { return compare_ ? compare_->view : compareSplits() ? compareView() : CompareView::Single; }
+    // Mode ou nombre de bits changé depuis l'ouverture, ou Couleurs indexées et Bitmap : l'original seul (PhotoCraft #28254)
+    bool compareConverted() const;
+    bool compareSplits() const;
     void setCompareView(CompareView view);
     double comparePosition() const { return compare_ ? compare_->at : -1; } // part de la largeur de la vue, ou de sa hauteur
     void setComparePosition(double share);
