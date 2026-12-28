@@ -34,6 +34,56 @@ private slots:
         QVERIFY(l.mask && s->doc().activeLayer()->mask->value(1, 1) == 0);
     }
 
+    // Pendant la saisie d'un texte, le menu Image ne garde que Taille de la zone de travail (PhotoCraft #30411)
+    void imageMenuWhileTyping()
+    {
+        MainWindow w;
+        w.show();
+        CanvasWidget* c = w.newDocument(200, 200, true);
+        const auto on = [&](const char* id) { return w.command(QLatin1String(id))->isEnabled(); };
+        QTRY_VERIFY(on("image.imageSize") && on("image.duplicate"));
+        w.setTool(Tool::Type);
+        QTest::mouseClick(c, Qt::LeftButton, {}, c->fromDoc({80, 80}).toPoint());
+        QVERIFY(c->isEditingText());
+        QTest::keyClicks(c, QStringLiteral("Mot"));
+        QTRY_VERIFY(!on("image.imageSize"));
+        QVERIFY(!on("image.duplicate") && !on("image.adjustments.levels") && on("image.canvasSize"));
+        c->commitText();
+        QTRY_VERIFY(on("image.imageSize"));
+    }
+
+    // Tampon : Alt + Maj tenues montrent l'incrustation masquée, le temps de l'appui (PhotoCraft #27608)
+    void cloneOverlayWhileHeld()
+    {
+        MainWindow w;
+        w.show();
+        CanvasWidget* canvas = w.newDocument(100, 60, true);
+        Session* s = canvas->session();
+        s->doc().layer(0).pixels.fillRect({0, 0, 40, 60}, {200, 0, 0, 255});
+        emit s->pixelsChanged({0, 0, 100, 60});
+        w.setTool(Tool::CloneStamp);
+        CloneSettings& c = w.tools().clone;
+        c.overlay.show = false;
+        c.overlay.clipped = false;
+        c.overlay.opacity = 100;
+        const auto at = [&](double x, double y) { return canvas->fromDoc({x, y}).toPoint(); };
+        QTest::mouseClick(canvas, Qt::LeftButton, Qt::AltModifier, at(20, 30));
+        QTest::mouseMove(canvas, at(70, 30));
+        QEnterEvent enter(QPointF(at(70, 30)), QPointF(at(70, 30)), QPointF(canvas->mapToGlobal(at(70, 30))));
+        QApplication::sendEvent(canvas, &enter);
+        const auto seen = [&] { return canvasView(canvas).pixelColor(at(88, 30) * canvas->devicePixelRatioF()); };
+        const QColor without = seen();
+        canvas->setFocus();
+        QTest::keyPress(canvas, Qt::Key_Shift, Qt::ShiftModifier);
+        QCOMPARE(seen(), without);
+        QTest::keyPress(canvas, Qt::Key_Alt, Qt::ShiftModifier | Qt::AltModifier);
+        QVERIFY(seen() != without || canvasView(canvas).pixelColor(at(60, 30) * canvas->devicePixelRatioF()) != QColor(Qt::white));
+        QTest::keyRelease(canvas, Qt::Key_Alt, Qt::ShiftModifier);
+        QTest::keyRelease(canvas, Qt::Key_Shift);
+        QCOMPARE(seen(), without);
+        QVERIFY(!c.overlay.show);
+    }
+
     // Sélectionner et masquer part de la sélection, même quand un masque de fusion est ciblé (PhotoCraft #31862)
     void selectAndMaskPrefersSelection()
     {

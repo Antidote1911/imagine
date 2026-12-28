@@ -75,6 +75,13 @@ void MainWindow::greyLayerMenu()
     if (typing)
         for (const auto& [id, action] : commands_.asKeyValueRange())
             if (greyedWhileTyping(id)) action->setEnabled(false);
+    // Le menu Image ne garde que Taille de la zone de travail (PhotoCraft #30411)
+    if (typing)
+        for (const MenuEntry& e : menusForRun()) {
+            const std::string_view path(e.hidden() ? e.pathEn + 1 : e.pathEn);
+            if ((path != "Image" && !path.starts_with("Image/")) || std::string_view(e.id) == "image.canvasSize") continue;
+            if (QAction* a = commands_.value(QLatin1String(e.id))) a->setEnabled(false);
+        }
     if (!layerMenu_) return;
     const std::function<bool(const QMenu*)> live = [&](const QMenu* menu) {
         return std::ranges::any_of(menu->actions(), [&](const QAction* a) { return a->menu() ? live(a->menu()) : !a->isSeparator() && a->isEnabled(); });
@@ -735,6 +742,14 @@ void MainWindow::updateActions()
         for (const char* id : {"insertBlankFrame", "duplicateFrame", "deleteFrame", "replaceFootage", "interpretFootage", "showAlteredVideo", "restoreFrame",
                                "restoreAllFrames", "reloadFrame", "rasterize"})
             commands_[QStringLiteral("layer.videoLayers.") + QLatin1String(id)]->setEnabled(active && img::isVideo(*active));
+        // Grisées tant qu'elles ne peuvent rien faire (PhotoCraft #30678)
+        if (active && img::isVideo(*active)) {
+            for (const auto& [id, what] : {std::pair("insertBlankFrame", img::VideoCommand::InsertBlank), std::pair("duplicateFrame", img::VideoCommand::Duplicate),
+                                           std::pair("deleteFrame", img::VideoCommand::Delete), std::pair("restoreFrame", img::VideoCommand::Restore),
+                                           std::pair("restoreAllFrames", img::VideoCommand::RestoreAll)})
+                commands_[QStringLiteral("layer.videoLayers.") + QLatin1String(id)]->setEnabled(img::canVideoCommand(s->doc(), what));
+            if (active->video->path.empty()) commands_[QStringLiteral("layer.videoLayers.reloadFrame")]->setEnabled(false);
+        }
         // Nommée d'après ce qu'elle fera (PhotoCraft #30676)
         commands_[QStringLiteral("layer.videoLayers.showAlteredVideo")]->setText(
             active && img::isVideo(*active) && active->video->showAltered ? tr("Masquer la vidéo modifiée") : tr("Afficher la vidéo modifiée"));

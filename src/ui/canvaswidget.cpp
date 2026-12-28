@@ -1412,6 +1412,12 @@ void CanvasWidget::paintOverlay(QPainter& p, const QRect& exposed, const Frame& 
 // Incrustation (panneau Source de duplication) : la source transformée, placée comme le prochain trait la dupliquera,
 // à l'opacité et dans le mode choisis, dans la forme (« Ecrêté ») ou sur toute la vue ; « Masquer automatiquement »
 // la cache pendant le trait
+bool CanvasWidget::cloneOverlayHeld() const
+{
+    return tools_->tool == Tool::CloneStamp && drag_ != Drag::Paint && !tools_->clone.overlay.show &&
+           (mods_ & (Qt::AltModifier | Qt::ShiftModifier | Qt::ControlModifier)) == (Qt::AltModifier | Qt::ShiftModifier);
+}
+
 void CanvasWidget::paintCloneOverlay(QPainter& p)
 {
     const bool healing = tools_->tool == Tool::Healing;
@@ -1420,7 +1426,7 @@ void CanvasWidget::paintCloneOverlay(QPainter& p)
     const CloneOverlay& o = c.overlay;
     const CloneSlot& slot = c.slot();
     auto* src = qobject_cast<Session*>(slot.owner.data());
-    if (!o.show || !slot.source || !src || !hover_ || spaceDown_ || drag_ == Drag::Pan) return;
+    if ((!o.show && !cloneOverlayHeld()) || !slot.source || !src || !hover_ || spaceDown_ || drag_ == Drag::Pan) return;
     const bool painting = drag_ == Drag::Paint;
     if (painting && o.autoHide) return;
     if (!painting && drag_ != Drag::None) return;
@@ -1446,7 +1452,7 @@ void CanvasWidget::paintCloneOverlay(QPainter& p)
         // y compris si le prélèvement se fait dans un autre document.
         cloneOverlayChanges_ = connect(src, &Session::pixelsChanged, this, [this](QRect r) {
             cloneOverlayDirty_ |= r;
-            if (hover_ && (tools_->tool == Tool::CloneStamp || tools_->tool == Tool::Healing) && tools_->clone.overlay.show) update();
+            if (hover_ && (tools_->tool == Tool::CloneStamp || tools_->tool == Tool::Healing) && (tools_->clone.overlay.show || cloneOverlayHeld())) update();
         });
     }
     const QRect bounds = src->docRect();
@@ -2632,7 +2638,7 @@ void CanvasWidget::updateBrushOutline(QPointF pos)
     if (!showsBrush()) return;
     syncBrushPointer(pos);
     // Incrustation de la source sur toute la vue : elle suit le pointeur
-    if ((tools_->tool == Tool::CloneStamp || tools_->tool == Tool::Healing) && tools_->clone.overlay.show && tools_->clone.slot().source) {
+    if ((tools_->tool == Tool::CloneStamp || tools_->tool == Tool::Healing) && (tools_->clone.overlay.show || cloneOverlayHeld()) && tools_->clone.slot().source) {
         update();
         return;
     }
@@ -10767,6 +10773,12 @@ bool CanvasWidget::gradientPickerKey(const QKeyEvent* e) const
 
 void CanvasWidget::selectionBrushModifier(int key, bool down)
 {
+    if (tools_->tool == Tool::CloneStamp && (key == Qt::Key_Alt || key == Qt::Key_Shift || key == Qt::Key_Control)) {
+        const bool was = cloneOverlayHeld();
+        mods_.setFlag(key == Qt::Key_Alt ? Qt::AltModifier : key == Qt::Key_Shift ? Qt::ShiftModifier : Qt::ControlModifier, down);
+        if (cloneOverlayHeld() != was) update();
+        return;
+    }
     if (tools_->tool != Tool::QuickSelection && tools_->tool != Tool::SelectionBrush) return;
     if (key != Qt::Key_Alt && key != Qt::Key_Shift && key != Qt::Key_Control) return;
     mods_.setFlag(key == Qt::Key_Alt ? Qt::AltModifier : key == Qt::Key_Shift ? Qt::ShiftModifier : Qt::ControlModifier, down);

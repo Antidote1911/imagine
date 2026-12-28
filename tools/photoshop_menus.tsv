@@ -199,6 +199,7 @@ Image/Adjustments	Brightness/Contrast…		image.adjustments.brightnessContrast
 Image/Adjustments	Levels…	Ctrl+L	image.adjustments.levels
 Image/Adjustments	Curves…	Ctrl+M	image.adjustments.curves
 Image/Adjustments	Exposure…		image.adjustments.exposure
+Image/Adjustments	---		---
 Image/Adjustments	Vibrance…		image.adjustments.vibrance
 Image/Adjustments	Hue/Saturation…	Ctrl+U	image.adjustments.hueSaturation
 Image/Adjustments	Color Balance…	Ctrl+B	image.adjustments.colorBalance

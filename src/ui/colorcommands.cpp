@@ -138,7 +138,7 @@ void MainWindow::changeMode(ColorMode mode, bool ask, bool flatten, bool askChan
     colorui::awaitUntagged(s->doc().color);
     colorui::awaitWorking(mode);
     const QString label = modeStepLabel(mode);
-    s->changeWhole(label, [mode, flatten, name = tr("Arrière-plan").toStdString()](img::Document& doc) { return img::convertMode(doc, mode, flatten, name); },
+    s->changeWhole(label, [mode, flatten, name = tr("Arrière-plan").toStdString()](img::Document& doc) { return img::convertMode(doc, mode, flatten, name, img::colorSettings().dither); },
                    [s, label, keepSkip, skipLater](img::Document doc) {
                        s->replaceColors(std::move(doc), label);
                        keepSkip(skipLater);

@@ -2289,6 +2289,14 @@ est terminée. Les écarts qui restent sont en section 7.
 - [x] Pipettes noire et blanche de Courbes, Remplacement de couleur, nom et place de Fusionner les calques visibles, Renommer grisé, Magnétisme sans
       document, calque opaque sous un masque d'après la transparence, Sélectionner et masquer part de la sélection (PhotoCraft #14377, #26043,
       #30582, #30552, #32394, #30516, #31862)
+- [x] Biseau interne : pas d'ombre à l'horizon, texture à la pente du biseau (PhotoCraft #25690, #14841) ; corps de la flamme (#30299) ; simulation
+      vers le gris (#30401) ; densité exacte en gris 8 bits (#30403) ; commandes d'images vidéo grisées (#30678) ; menu Image pendant la saisie
+      d'un texte (#30411) ; incrustation du Tampon sous Alt + Maj (#27608) ; séparateur après Exposition (#14360). Déjà conformes : #30594,
+      #29472, #29291, #25706, #14588, #31998. Patchwork garde les mesures d'Imagine (#28851) ; Appliquer le masque vectoriel n'est dans aucun
+      menu de PhotoCraft (#31380)
+- [ ] Reste de PhotoCraft : SVG aux dégradés répétés (#31738), RAW vers le CMJN (#17772), noms des étapes de filtres dynamiques (#30611),
+      calque de motif listé pendant sa boîte (#25825), Vibrance : menu et réinitialisation en deux temps (#19661, #28971), nombres entiers de
+      Correspondance de la couleur (#25778)
 - [x] Pointeur de la Sélection de tranche, flèche et couteau (#26587), boîte Diffusion rouverte où on l'a laissée (#29478). Déjà
       conforme : #19398 (tous les calques collés sont sélectionnés). Série 401, essai `sliceSelectPointerAndDiffusePlace`.
 - [x] Menu du panneau Calques réduit au sous-menu Groupe d'onglets pendant un recadrage (#17661) ; barre des tâches sous la boîte de

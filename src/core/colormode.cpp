@@ -514,7 +514,7 @@ bool losesAdjustments(const Document& doc, LossyMode to)
     return doc.color.format == PixelFormat{ColorMode::Rgb, SampleType::U8} && anyAdjustment(doc, discardedBy(to));
 }
 
-bool convertMode(Document& doc, ColorMode wanted, bool flatten, const std::string& background)
+bool convertMode(Document& doc, ColorMode wanted, bool flatten, const std::string& background, bool dither)
 {
     const ColorMode mode = targetMode(wanted), from = doc.color.format.mode;
     if (from == mode) {
@@ -569,7 +569,7 @@ bool convertMode(Document& doc, ColorMode wanted, bool flatten, const std::strin
     }
     // Image › Mode › Niveaux de gris prend les couleurs imprimées d'une bichromie (PhotoCraft #29017) ; Convertir en profil et
     // l'ouverture d'un fichier gardent le gris sous les encres
-    if (!convertToProfile(work, workingProfile(mode), {colorSettings().intent, colorSettings().blackPoint, false, true})) return false;
+    if (!convertToProfile(work, workingProfile(mode), {colorSettings().intent, colorSettings().blackPoint, dither && from == ColorMode::Rgb && mode == ColorMode::Grayscale, true})) return false;
     doc = std::move(work);
     return true;
 }

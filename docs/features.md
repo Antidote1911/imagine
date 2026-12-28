@@ -1778,6 +1778,11 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - With the Color Picker open, click or drag on the image or beside it to sample a color.
 - Paint Bucket: Shift-click beside the image to give the pasteboard the foreground color.
 - New Tool Preset with the Brush first offers a brush preset.
+- **Select and Mask** starts from the selection when there is one, even if a layer mask is targeted.
+- **Merge Visible**, without a background, keeps the name and place of the active layer.
+- **Grayscale** uses the dither option of **Color Settings** for the tones an 8-bit RGB document loses.
+- While text is being typed, the **Image** menu only keeps **Canvas Size**.
+- The frame commands of **video layers** are greyed while they have nothing to do.
 - In the **Character** panel, an out-of-range value is replaced by the closest one.
 - Type: Horizontal and Vertical Type and the two Type Mask tools (`T`): a click starts point text, a drag a paragraph box; font, style, size, anti-aliasing, alignment and colour in the options bar and in the floating Contextual Task Bar under the text being typed (font, size, colour, alignment, Warp Text; drag it by its grip, pin or reset its position, Window › Contextual Task Bar); Ctrl+Enter or Esc commits, Ctrl+. cancels; text layers stay editable through resizing and transforms; Type menu: anti-aliasing, orientation, Create Work Path, Convert to Shape, point/paragraph conversion, Rasterize Type Layer
 - While editing text, Alt+Backspace and Alt+Delete delete a word. Ctrl+Shift+L, C, R, J or F aligns the whole text left,

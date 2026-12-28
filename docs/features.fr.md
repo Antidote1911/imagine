@@ -1929,6 +1929,11 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Sélecteur de couleurs ouvert : cliquez ou glissez sur l'image ou à côté pour prélever une couleur.
 - Pot de peinture : Maj + clic à côté de l'image donne la couleur de premier plan à la zone de travail.
 - Nouvel outil prédéfini avec le Pinceau : Imagine propose d'abord une forme prédéfinie.
+- **Sélectionner et masquer** part de la sélection quand il y en a une, même si un masque de fusion est ciblé.
+- **Fusionner les calques visibles**, sans arrière-plan, garde le nom et la place du calque actif.
+- **Niveaux de gris** utilise la simulation des **Couleurs** pour les tons perdus d'un document RVB 8 bits.
+- Pendant la saisie d'un texte, le menu **Image** ne garde que **Taille de la zone de travail**.
+- Les commandes d'images des **calques vidéo** sont grisées tant qu'elles n'ont rien à faire.
 - Dans le panneau **Caractère**, une valeur hors plage est remplacée par la plus proche.
 - Texte : outils Texte horizontal et vertical et les deux Masques de texte (`T`) : un clic pose un texte de point, un glisser un cadre de paragraphe ; police, style, taille, lissage, alignement et couleur dans la barre d'options et dans la barre des tâches contextuelle qui flotte sous le texte saisi (police, corps, couleur, alignement, texte déformé ; déplacée par sa poignée, position épinglée ou réinitialisée, Fenêtre › Barre des tâches contextuelle) ; Ctrl + Entrée ou Échap valide, Ctrl + . annule ; les calques de texte restent modifiables après une taille d'image ou une transformation ; menu Texte : lissage, orientation, Créer un tracé de travail, Convertir en forme, conversion point/paragraphe, Pixelliser le calque de texte
 - Pendant la saisie d'un texte, Alt+Retour arrière et Alt+Suppr effacent un mot. Ctrl+Maj+L, C, R, J ou F aligne tout le

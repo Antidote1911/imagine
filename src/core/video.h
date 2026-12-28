@@ -88,6 +88,9 @@ bool setTimelineProps(Document& doc, const TimelineProps& props);
 // ---- Calques vidéo : chaque commande rend un message d'erreur, vide si elle a réussi
 enum class VideoCommand { InsertBlank, Duplicate, Delete, Restore, RestoreAll, ShowAltered };
 std::string videoCommand(Document& doc, VideoCommand command); // sur le calque actif
+// Cette commande peut-elle agir sur le calque actif ? Dupliquer et Restaurer l'image demandent qu'elle soit retouchée, Restaurer
+// toutes les images qu'une le soit (PhotoCraft #30678)
+bool canVideoCommand(const Document& doc, VideoCommand command);
 std::string addBlankVideoLayer(Document& doc, const std::string& baseName);
 bool rasterizeVideo(Document& doc); // garde l'image affichée du calque actif
 

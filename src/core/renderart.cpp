@@ -327,7 +327,9 @@ void drawFlame(std::vector<Prim>& out, const Spine& spine, float width, const Fl
             if (hasPrev) {
                 // Apparition sur le premier dixième (base douce) et disparition vers la pointe de la ligne
                 const auto f = [&](Rgba c, float uu, float t) {
-                    c[3] = c[3] * opacity * (1 - t * t * t) * std::sqrt(std::clamp((uu - start) / 0.08f, 0.0f, 1.0f));
+                    // Même peu opaques, les lignes donnent du corps à la flamme (PhotoCraft #30299)
+                    const float coverage = std::clamp(opacity * c[3] * (1 - t * t * t), 0.0f, 1.0f);
+                    c[3] = (1 - std::pow(1 - coverage, 12.0f)) * std::sqrt(std::clamp((uu - start) / 0.08f, 0.0f, 1.0f)) * std::sqrt(std::max(1 - uu, 0.0f));
                     return c;
                 };
                 out.push_back(lighten(withSoft(capsule(q, p, rq, r, f(flameColour(uq, spec), uq, fadeT), f(flameColour(u, spec), u, fadeT)), 1 + lr * 0.6f)));

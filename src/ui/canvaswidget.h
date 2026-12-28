@@ -1291,6 +1291,7 @@ private:
     void paintOverlayUnrotated(QPainter& p, const QRect& exposed, const Frame& picture);
     void paintCloneOverlay(QPainter& p); // incrustation de la source du Tampon de duplication et du Correcteur
     QImage selectionPreview_; // aperçu temporaire de Plage de couleurs et Zone de mise au point
+    bool cloneOverlayHeld() const; // Tampon, Alt+Maj tenues : l'incrustation se montre le temps de l'appui (PhotoCraft #27608)
     QImage cloneOverlay_;
     QString cloneOverlayKey_;
     QPointer<Session> cloneOverlaySource_;

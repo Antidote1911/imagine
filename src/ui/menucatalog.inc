@@ -200,6 +200,7 @@
 {"Image/Réglages", "Niveaux…", "Ctrl+L", "image.adjustments.levels", "Image/Adjustments", "Levels…"},
 {"Image/Réglages", "Courbes…", "Ctrl+M", "image.adjustments.curves", "Image/Adjustments", "Curves…"},
 {"Image/Réglages", "Exposition…", "", "image.adjustments.exposure", "Image/Adjustments", "Exposure…"},
+{"Image/Réglages", "---", "", "---", "Image/Adjustments", "---"},
 {"Image/Réglages", "Vibrance…", "", "image.adjustments.vibrance", "Image/Adjustments", "Vibrance…"},
 {"Image/Réglages", "Teinte/Saturation…", "Ctrl+U", "image.adjustments.hueSaturation", "Image/Adjustments", "Hue/Saturation…"},
 {"Image/Réglages", "Balance des couleurs…", "Ctrl+B", "image.adjustments.colorBalance", "Image/Adjustments", "Color Balance…"},

@@ -1184,7 +1184,9 @@ Map bevelHeight(const Map& shape, const Effect& b, const BevelGeom& g, Rect rect
     }
     h = applyLut(std::move(h), bevelContourLut(b));
     if (b.texture && b.pattern.valid()) {
-        const float unit = std::abs(b.depth) > 1e-6f ? std::max(std::abs(g.depth / b.depth), 1e-3f) : std::max(g.width, 1.f);
+        // Un biseau interne Lisse, sans contour ni flou : la texture a la pente du biseau, ses clairs en creux (mesuré, PhotoCraft #14841)
+        const bool measured = g.paint == BevelPaint::Inner && b.technique == BevelTechnique::Smooth && !b.bevelContour && b.soften < 1;
+        const float unit = measured ? -1.f : std::abs(b.depth) > 1e-6f ? std::max(std::abs(g.depth / b.depth), 1e-3f) : std::max(g.width, 1.f);
         const float k = b.textureDepth / unit;
         const PatternPaint texture(b.pattern, place);
         parallelRows(h.h, h.v.size(), [&](int y) {
@@ -1215,6 +1217,7 @@ std::pair<std::vector<Map>, BevelPaint> bevelMaps(const Map& shape, const Effect
         return hmap.get(x + 1, y) > kBevelHEps || hmap.get(x - 1, y) > kBevelHEps || hmap.get(x, y + 1) > kBevelHEps || hmap.get(x, y - 1) > kBevelHEps;
     };
     const Lut gloss = contourLut(b.gloss);
+    const bool noShadow = g.paint == BevelPaint::Inner && se <= 1e-3f; // éclairé à l'horizon, il n'a pas d'ombre (PhotoCraft #25690)
     const auto shade = [&](float depth, bool outer) {
         Map hi(shape.w, shape.h, 0), sh(shape.w, shape.h, 0);
         parallelRows(shape.h, shape.v.size(), [&](long y) {
@@ -1227,7 +1230,7 @@ std::pair<std::vector<Map>, BevelPaint> bevelMaps(const Map& shape, const Effect
                 const float region = !outer ? shape.v[i] : static_cast<float>(shape.v[i] < 1 - kInsideEps && onBevel(x, y));
                 const float k = (gloss ? lutAt(*gloss, s) : s) - se;
                 if (k > 0) hi.v[i] = std::clamp(k / std::max(1 - se, 1e-3f), 0.f, 1.f) * region;
-                else sh.v[i] = std::clamp(-k / std::max(se, 1e-3f), 0.f, 1.f) * region;
+                else if (!noShadow) sh.v[i] = std::clamp(-k / std::max(se, 1e-3f), 0.f, 1.f) * region;
             }
         });
         return std::pair{std::move(hi), std::move(sh)};

@@ -216,6 +216,7 @@ std::vector<Feature> measureFeatures(const std::vector<bool>& mask, const std::v
     // Surface, cadre et valeurs de gris
     std::vector<double> sums(n, 0);
     const double range = grayRange(format.sample);
+    const bool bytes = format.mode == ColorMode::Grayscale && format.sample == SampleType::U8; // sommes exactes, en niveaux (PhotoCraft #30403)
     std::vector<std::vector<float>> values(n);
     for (Feature& f : feats) {
         f.grayMin = std::numeric_limits<double>::max();
@@ -236,7 +237,7 @@ std::vector<Feature> measureFeatures(const std::vector<bool>& mask, const std::v
                 const double g = format.sample == SampleType::U16 ? std::round(std::clamp(raw, 0.f, 1.f) * range) / range : raw;
                 f.grayMin = std::min(f.grayMin, g);
                 f.grayMax = std::max(f.grayMax, g);
-                sums[l] += g;
+                sums[l] += bytes ? std::round(g * range) : g;
                 if (levels.empty()) f.histograms[0][grayBin(raw, format)]++;
                 values[l].push_back(raw);
             }
@@ -248,7 +249,7 @@ std::vector<Feature> measureFeatures(const std::vector<bool>& mask, const std::v
             f.grayMin = f.grayMax = 0;
             continue;
         }
-        f.grayMean = sums[i] / std::max(1.0, f.area) * range;
+        f.grayMean = sums[i] / std::max(1.0, f.area) * (bytes ? 1 : range);
         f.grayMin *= range;
         f.grayMax *= range;
         f.grayMedian = median(values[i], format);

@@ -34,7 +34,8 @@ void discardColorAdjustments(Document& doc);
 
 // Image › Mode › Niveaux de gris, RVB, CMJN, Lab. flatten (vers le gris, le CMJN et le Lab) : aplatit d'abord, même dans un
 // document déjà dans ce mode. Faux si rien ne change. background : nom de l'arrière-plan créé.
-bool convertMode(Document& doc, ColorMode mode, bool flatten, const std::string& background);
+// dither : du RVB 8 bits vers le gris, simule les tons perdus (Couleurs › Utiliser la simulation, PhotoCraft #30401)
+bool convertMode(Document& doc, ColorMode mode, bool flatten, const std::string& background, bool dither = false);
 // Un document RVB 8 bits perd certains calques de réglage en passant en gris, CMJN, Lab ou 32 bits ; lesquels dépend du mode
 // d'arrivée (mesuré, PhotoCraft #28454). Dans un groupe, seule la Vibrance part.
 enum class LossyMode : uint8_t { Grayscale, Cmyk, Lab, Bits32 };

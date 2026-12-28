@@ -34475,7 +34475,11 @@ static void testVideoLayers()
     CHECK(videoCommand(d, VideoCommand::Delete).empty() && d.activeLayer()->video->count() == 2 && red() == 20 && d.timeline->duration == 3); // la durée ne diminue pas
     CHECK(videoCommand(d, VideoCommand::Restore).empty() && red() == 0 && setTimelineFrame(d, 1) && red() == 20);
     CHECK(setTimelineFrame(d, 2) && red() == 20); // au-delà du plan : sa dernière image
+    // Grisées quand elles n'ont rien à faire (PhotoCraft #30678)
+    CHECK(canVideoCommand(d, VideoCommand::Duplicate) && canVideoCommand(d, VideoCommand::Restore) && canVideoCommand(d, VideoCommand::RestoreAll));
     CHECK(videoCommand(d, VideoCommand::RestoreAll).empty() && red() == 0);
+    CHECK(!canVideoCommand(d, VideoCommand::Duplicate) && !canVideoCommand(d, VideoCommand::Restore) && !canVideoCommand(d, VideoCommand::RestoreAll));
+    CHECK(canVideoCommand(d, VideoCommand::InsertBlank) && canVideoCommand(d, VideoCommand::Delete));
     CHECK(!reloadFrame(d, {{frame(9)}, {}, {}}).empty()); // un calque vide n'a pas de fichier
 
     // Métrage : les images d'origine restent à côté des images retouchées
@@ -34490,6 +34494,10 @@ static void testVideoLayers()
     CHECK(at(0) == 50 && at(1) == 60 && at(2) == 70);
     at(1);
     f.activeLayer()->pixels.fillRect({0, 0, 16, 16}, {200, 0, 0, 255});
+    CHECK(canVideoCommand(f, VideoCommand::Restore) && !canVideoCommand(f, VideoCommand::Duplicate) && !canVideoCommand(f, VideoCommand::Delete));
+    at(0);
+    CHECK(!canVideoCommand(f, VideoCommand::Restore) && canVideoCommand(f, VideoCommand::RestoreAll));
+    at(1);
     CHECK(videoCommand(f, VideoCommand::ShowAltered).empty() && at(1) == 60 && at(0) == 50 && at(1) == 60); // le métrage
     CHECK(videoCommand(f, VideoCommand::ShowAltered).empty() && at(1) == 200);
     // Recharger : une image peinte reste, son métrage change ; une image intacte suit le fichier
@@ -35507,6 +35515,70 @@ static void testColorLookupStack()
     CHECK(lutGridFits(small, 256, LutScope::Selected));
     small.setSize(200000, 150000);
     CHECK(bakeLut(small, 7) == inverse);
+}
+
+static void testBevelLightAndTexture()
+{
+    // Un carré gris de 10 à 30, éclairé d'en haut
+    const auto shown = [](BevelStyle style, float altitude, float texture, bool invert) {
+        Document d(40, 40);
+        d.addLayer("Carré");
+        d.layer(0).pixels.fillRect({10, 10, 20, 20}, {128, 128, 128, 255});
+        Effect e = defaultEffect(FxKind::BevelEmboss);
+        e.style = style;
+        e.technique = BevelTechnique::Smooth;
+        e.size = 5;
+        e.soften = 0;
+        e.globalLight = false;
+        e.angle = 90;
+        e.altitude = altitude;
+        if (texture != 0) {
+            e.texture = true;
+            e.textureDepth = texture;
+            e.textureInvert = invert;
+            e.pattern.width = 16, e.pattern.height = 1; // des colonnes noires et blanches de 8 pixels
+            for (int x = 0; x < 16; ++x) {
+                const uint8_t v = x < 8 ? 0 : 255;
+                e.pattern.rgba.insert(e.pattern.rgba.end(), {v, v, v, 255});
+            }
+            e.angle = 0;
+        }
+        LayerStyle st;
+        st.items.push_back(e);
+        d.layer(0).style = std::make_shared<const LayerStyle>(st);
+        std::vector<uint8_t> px(40 * 40 * 4);
+        d.composite(d.bounds(), px.data(), 160);
+        return px;
+    };
+    const auto at = [](const std::vector<uint8_t>& px, int x, int y) { return int(px[static_cast<size_t>(y) * 160 + static_cast<size_t>(x) * 4]); };
+    // À l'horizon, un biseau interne n'a pas d'ombre au bord opposé ; plus haut, si (PhotoCraft #25690)
+    const auto horizon = shown(BevelStyle::InnerBevel, 0, 0, false), high = shown(BevelStyle::InnerBevel, 30, 0, false);
+    CHECK(at(horizon, 20, 29) == 128 && at(horizon, 20, 10) > 128);
+    CHECK(at(high, 20, 29) < 128 && at(high, 20, 10) > 128);
+    // La texture en creux : le bord d'une colonne passe à l'ombre d'un côté, Inverser échange les côtés (PhotoCraft #14841)
+    const auto plain = shown(BevelStyle::InnerBevel, 30, 1, false), swapped = shown(BevelStyle::InnerBevel, 30, 1, true), less = shown(BevelStyle::InnerBevel, 30, -1, false);
+    CHECK(plain != swapped);
+    CHECK(swapped == less);
+    CHECK(at(plain, 20, 20) == 128);
+    bool dark = false, light = false;
+    for (int x = 13; x < 27; ++x) dark |= at(plain, x, 20) < 100, light |= at(plain, x, 20) > 128;
+    CHECK(dark && light);
+}
+
+static void testGrayDither()
+{
+    // Vers le gris, la simulation des Couleurs garde la moyenne d'un ton entre deux niveaux (PhotoCraft #30401)
+    const auto levels = [](bool dither) {
+        Document d(64, 64);
+        d.addLayer("Fond");
+        d.layer(0).pixels.fillRect(d.bounds(), {90, 131, 44, 255});
+        CHECK(convertMode(d, ColorMode::Grayscale, false, "Fond", dither));
+        std::set<int> seen;
+        for (int y = 0; y < 64; ++y)
+            for (int x = 0; x < 64; ++x) seen.insert(d.layer(0).pixelAt(x, y).r);
+        return seen;
+    };
+    CHECK(levels(false).size() == 1 && levels(true).size() > 1);
 }
 
 static void testMeasureFeatures()
@@ -55952,6 +56024,8 @@ static void testFrequencySeparation()
     X(testStackStats) \
     X(testMergeVisible) \
     X(testCurveEndpoints) \
+    X(testBevelLightAndTexture) \
+    X(testGrayDither) \
     X(testExactMerge) \
     X(testPencilFiles) \
     X(testCurveFiles) \

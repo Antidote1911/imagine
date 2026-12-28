@@ -5,6 +5,7 @@
 #include "nativepixels.h"
 #include "translate.h"
 
+#include <ranges>
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -307,6 +308,29 @@ bool setTimelineProps(Document& doc, const TimelineProps& p)
 }
 
 // ---------------------------------------------------------------- calques vidéo
+
+bool canVideoCommand(const Document& doc, VideoCommand command)
+{
+    const Layer* l = doc.activeLayer();
+    if (!l || !isVideo(*l)) return false;
+    const VideoData& v = *l->video;
+    const bool shown = v.showAltered || !v.originals; // les pixels du calque sont l'image retouchée à la tête de lecture
+    const size_t at = std::min(static_cast<size_t>(doc.timeline ? doc.timeline->current : 0), v.frames.size() - 1);
+    const auto painted = [&](size_t i) {
+        const Plane& frame = shown && i == at ? static_cast<const Plane&>(*l) : *v.frames[i];
+        if (v.originals && i < v.originals->size()) return !sameFrame(frame, *(*v.originals)[i]);
+        return (!v.originals && !v.path.empty()) || !sameFrame(frame, Plane());
+    };
+    const bool footage = !v.path.empty(); // ses images viennent du métrage : ni ajout ni retrait
+    switch (command) {
+    case VideoCommand::InsertBlank:
+    case VideoCommand::Delete: return !footage;
+    case VideoCommand::Duplicate: return !footage && painted(at);
+    case VideoCommand::Restore: return painted(at);
+    case VideoCommand::RestoreAll: return std::ranges::any_of(std::views::iota(size_t{0}, v.frames.size()), painted);
+    default: return true;
+    }
+}
 
 std::string videoCommand(Document& doc, VideoCommand command)
 {
