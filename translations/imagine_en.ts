@@ -9712,32 +9712,32 @@ or drop a file in the window.</translation>
         <translation>The file is empty: it has no first line of variable names.</translation>
     </message>
     <message>
-        <source>La première ligne contient plus de noms que le document n&apos;a de variables.</source>
-        <translation>The first line lists more names than the document has variables.</translation>
+        <source>Il y a trop de noms de variables dans la première ligne du fichier texte.</source>
+        <translation>There were too many variable names in the first line of the text file.</translation>
     </message>
     <message>
-        <source>La première ligne contient moins de noms que le document n&apos;a de variables.</source>
-        <translation>The first line lists fewer names than the document has variables.</translation>
+        <source>Il n&apos;y a pas assez de noms de variables dans la première ligne du fichier texte.</source>
+        <translation>There were not enough variable names in the first line of the text file.</translation>
     </message>
     <message>
-        <source>« %1 », dans la première ligne, n&apos;est pas une variable de ce document.</source>
-        <translation>&apos;%1&apos; in the first line is not a variable in this document.</translation>
+        <source>Le nom « %1 » n&apos;est pas une variable du document actif.</source>
+        <translation>The name &apos;%1&apos; is not a variable in the current document.</translation>
     </message>
     <message>
         <source>« %1 » apparaît plusieurs fois dans la première ligne.</source>
         <translation>&apos;%1&apos; appears more than once in the first line.</translation>
     </message>
     <message>
-        <source>Il manque une valeur à l&apos;ensemble de données %1 pour au moins une variable.</source>
-        <translation>Data set %1 lacks a value for at least one variable.</translation>
+        <source>L&apos;ensemble de données %1 est incomplet.</source>
+        <translation>Data set %1 was incomplete.</translation>
     </message>
     <message>
-        <source>L&apos;ensemble de données %1 a plus de valeurs que la première ligne n&apos;a de noms.</source>
-        <translation>Data set %1 has more values than the first line has names.</translation>
+        <source>Trop de valeurs sont indiquées pour l&apos;ensemble de données %1.</source>
+        <translation>Too many values were listed for data set %1.</translation>
     </message>
     <message>
-        <source>Ce fichier ne peut pas être importé en tant qu&apos;ensembles de données.</source>
-        <translation>This file can&apos;t be imported as data sets.</translation>
+        <source>Impossible de lire le contenu du fichier en tant qu&apos;ensemble de données.</source>
+        <translation>Could not parse the file contents as a data set.</translation>
     </message>
 </context>
 <context>
@@ -17330,6 +17330,36 @@ Do you want to continue?</translation>
     <message>
         <source>Supprimer l&apos;espace de travail « %1 » ? Les changements de sa disposition sont perdus. Restaurer les espaces de travail par défaut, dans Préférences › Espace de travail, le rétablit.</source>
         <translation>Delete the workspace “%1”? Changes to its layout are discarded. Restore Default Workspaces in Preferences › Workspace brings it back.</translation>
+    </message>
+    <message>
+        <source>Couleurs converties en lumière linéaire car ce format ne conserve pas le profil du document.</source>
+        <translation>Colors converted to linear light because this format does not keep the document profile.</translation>
+    </message>
+    <message>
+        <source>les noms des calques demandent plus de %1 noms de fichiers en une fois</source>
+        <translation>the layer names ask for more than %1 file names at once</translation>
+    </message>
+    <message>
+        <source>les noms des calques demandent plus de %1 fichiers en une fois</source>
+        <translation>the layer names ask for more than %1 files at once</translation>
+    </message>
+    <message>
+        <source>laissé de côté : %1 fichiers ont déjà été essayés</source>
+        <translation>left out: %1 files have already been tried</translation>
+    </message>
+    <message>
+        <source>Nouvelle fenêtre</source>
+        <translation>New Window</translation>
+    </message>
+    <message>
+        <source>Nouvelle fenêtre pour %1</source>
+        <translation>New Window for %1</translation>
+    </message>
+    <message>
+        <source>« %1 » n&apos;a pas pu être ouvert au format %2 :
+%3</source>
+        <translation>&quot;%1&quot; could not be opened as %2:
+%3</translation>
     </message>
 </context>
 <context>
@@ -32773,6 +32803,10 @@ Use higher values to reduce the shakiness of brush strokes</translation>
         <source>Grande liste</source>
         <translation>Large List</translation>
     </message>
+    <message>
+        <source>Outils prédéfinis sans titre</source>
+        <translation>Untitled Tool Presets</translation>
+    </message>
 </context>
 <context>
     <name>ToolState</name>
@@ -40059,6 +40093,22 @@ Data points must be set before measurements can be recorded.</translation>
     <message>
         <source>Le paramètre prédéfini RAW choisi est introuvable : il n&apos;a pas été appliqué.</source>
         <translation>The selected RAW preset is missing and could not be applied.</translation>
+    </message>
+    <message>
+        <source>Mode de rendu</source>
+        <translation>Rendering Intent</translation>
+    </message>
+    <message>
+        <source>Perception</source>
+        <translation>Perceptual</translation>
+    </message>
+    <message>
+        <source>Colorimétrie relative</source>
+        <translation>Relative Colorimetric</translation>
+    </message>
+    <message>
+        <source>Le profil choisi pour les photos RAW est introuvable : l&apos;image s&apos;ouvre en Display P3.</source>
+        <translation>The profile chosen for RAW photos is missing: the image opens in Display P3.</translation>
     </message>
 </context>
 <context>
