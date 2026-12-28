@@ -1,6 +1,7 @@
 #include "smartobject.h"
 
 #include "colormanage.h"
+#include "colormode.h"
 #include "depthlink.h"
 #include "displacelink.h"
 #include "propertylink.h"
@@ -172,10 +173,30 @@ void compositeDeep(const Document& doc, const DocumentColor& to, Rect r, float* 
 
 // L'image du contenu (au format from) dans celui du document qui porte l'objet (PhotoCraft, convert_source) : les mêmes
 // valeurs dans le même format ; vers le gris, par les profils ; ailleurs, les formules sans profil
-void toHost(TileBuffer& b, const DocumentColor& from, const std::shared_ptr<const DocumentColor>& host)
+// Le profil des valeurs d'un document : un document 32 bits sans profil est aussi en lumière linéaire
+IccProfilePtr valuesProfile(const DocumentColor& c)
+{
+    const IccProfilePtr p = documentProfile(c);
+    return linearLight(c.format) ? linearVariant(p) : p;
+}
+bool sameProfile(const IccProfilePtr& a, const IccProfilePtr& b) { return a == b || (a && b && a->bytes() == b->bytes()); }
+
+// source, wanted : les profils des deux côtés, quand ils sont connus ; différents, les couleurs sont converties (#23742)
+void toHost(TileBuffer& b, const DocumentColor& from, const std::shared_ptr<const DocumentColor>& host, const IccProfilePtr& source = nullptr, const IccProfilePtr& wanted = nullptr)
 {
     static const DocumentColor plain;
     const DocumentColor& to = host ? *host : plain;
+    if (source && wanted && !sameColors(source, wanted)) {
+        // Le sRVB et sa forme linéaire ne diffèrent que par la courbe : les formules la suivent exactement
+        const auto srgb = [](const IccProfilePtr& p) { return sameColors(p, IccProfile::builtin("srgb")) || sameColors(p, IccProfile::builtin("linear-srgb")); };
+        const bool curveOnly = from.format.mode == ColorMode::Rgb && to.format.mode == ColorMode::Rgb && srgb(source) && srgb(wanted);
+        if (const auto t = curveOnly ? nullptr : ColorTransform::make(source, wanted, RenderingIntent::RelativeColorimetric, true)) {
+            const bool exact = from.format.sample == SampleType::F32 && to.format.sample == SampleType::F32; // les tons au-delà du blanc restent
+            convertNative(b, from, to, [&](const float* in, float* out) { exact ? t->exact(in, out) : t->fast(in, out); });
+            b.setColor(to.format.plainRgb8() ? nullptr : host);
+            return;
+        }
+    }
     if (!(from.format == to.format) || (from.format.mode == ColorMode::Cmyk && from.cmyk != to.cmyk)) {
         if (from.format == to.format) { // mêmes encres, montrées par un autre profil
             TileBuffer same;
@@ -294,6 +315,7 @@ struct CacheEntry {
     std::weak_ptr<const Document> contents;
     std::optional<StackStat> stack;
     std::shared_ptr<const DocumentColor> host;
+    IccProfilePtr profile; // celui du document qui porte l'objet
     Layer image;
 };
 std::mutex cacheMutex;
@@ -368,6 +390,27 @@ TileBuffer flattenedFor(const Document& doc, const std::shared_ptr<const Documen
     return std::move(image.pixels);
 }
 
+// Le profil des valeurs de l'image d'un contenu, faite au format image par contentsColor
+static IccProfilePtr contentsProfile(const DocumentColor& c, const DocumentColor& image)
+{
+    if (c.format.mode == ColorMode::Duotone || c.format.mode == ColorMode::Multichannel) return IccProfile::builtin(linearLight(image.format) ? "linear-srgb" : "srgb");
+    return valuesProfile(c);
+}
+
+void adoptSmartProfiles(Document& doc)
+{
+    IccProfilePtr profile;
+    for (int i = 0; i < doc.layerCount(); ++i) {
+        const auto& smart = std::as_const(doc).layer(i).smart;
+        if (!smart) continue;
+        if (!profile) profile = valuesProfile(doc.color);
+        if (sameProfile(smart->hostProfile, profile)) continue;
+        auto next = std::make_shared<SmartObject>(*smart);
+        next->hostProfile = profile;
+        doc.layer(i).smart = std::move(next);
+    }
+}
+
 Layer smartContentsImage(const SmartObject& sm, const std::shared_ptr<const DocumentColor>& host)
 {
     if (!sm.contents) return {};
@@ -375,7 +418,7 @@ Layer smartContentsImage(const SmartObject& sm, const std::shared_ptr<const Docu
     {
         const std::lock_guard lock(cacheMutex);
         for (auto it = cache.begin(); it != cache.end(); ++it)
-            if (it->contents.lock() == sm.contents && it->stack == sm.stackMode && sameHost(it->host)) {
+            if (it->contents.lock() == sm.contents && it->stack == sm.stackMode && sameProfile(it->profile, sm.hostProfile) && sameHost(it->host)) {
                 CacheEntry e = std::move(*it);
                 cache.erase(it);
                 cache.push_back(std::move(e));
@@ -384,10 +427,10 @@ Layer smartContentsImage(const SmartObject& sm, const std::shared_ptr<const Docu
     }
     DocumentColor from = contentsColor(sm.contents->color, host.get());
     Layer image = sm.stackMode ? stackLayer(*sm.contents, *sm.stackMode, host.get(), from) : compositeLayer(*sm.contents, host.get());
-    toHost(image.pixels, from, host);
+    toHost(image.pixels, from, host, sm.hostProfile ? contentsProfile(sm.contents->color, from) : nullptr, sm.hostProfile);
     const std::lock_guard lock(cacheMutex);
     std::erase_if(cache, [](const CacheEntry& e) { return e.contents.expired(); });
-    cache.push_back({sm.contents, sm.stackMode, host, image});
+    cache.push_back({sm.contents, sm.stackMode, host, sm.hostProfile, image});
     if (cache.size() > 16) cache.erase(cache.begin());
     return image;
 }
@@ -1549,7 +1592,8 @@ int convertSmartToLayers(Document& doc, int i, bool keepFilters, int* discarded,
     if (!(sm.contents->color == doc.color)) {
         const auto host = doc.color.format.plainRgb8() ? nullptr : std::make_shared<const DocumentColor>(doc.color);
         for (Layer& l : layers) {
-            if (l.pixels.color()) toHost(l.pixels, *l.pixels.color(), host);
+            static const DocumentColor plain;
+            if (l.hasPixels()) toHost(l.pixels, l.pixels.color() ? *l.pixels.color() : plain, host, valuesProfile(sm.contents->color), valuesProfile(doc.color));
             if (l.mask) l.mask->each([&](LayerMask& m) { fitCoverage(m.pixels, doc.color.format.sample); });
             fitFilterMask(l, doc.color.format.sample);
         }
@@ -1672,6 +1716,7 @@ Layer smartLayerFromDocument(Document contents, const std::string& name, const s
     sm.linkedPath = linkedPath;
     sm.linkedStamp = linkedStamp;
     sm.steps.emplace_back(snapped(placement));
+    if (host) sm.hostProfile = valuesProfile(*host);
     out.smart = std::make_shared<const SmartObject>(std::move(sm));
     out.x = out.smart->originX;
     out.y = out.smart->originY;

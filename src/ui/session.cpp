@@ -101,6 +101,7 @@ bool positionLockedByUser(const img::Layer& layer)
 Session::Session(img::Document doc, const QString& firstStateLabel, QObject* parent) : QObject(parent), doc_(std::move(doc))
 {
     doc_.refreshGroupLocks();
+    img::adoptSmartProfiles(doc_);
     img::refreshMockups(doc_); // les rendus que lisent les maquettes, qui ne sont pas dans le fichier
     img::adoptDynamicMasks(doc_);  // de même, l'image que suivent les masques dynamiques
     img::adoptDisplaceLinks(doc_); // et les calques que suivent les cartes de Dispersion
@@ -1677,6 +1678,7 @@ void Session::commit(const QString& label, img::History::Change change)
             }
     };
     const bool plain = doc_.color.format.plainRgb8();
+    img::adoptSmartProfiles(doc_);
     if (plain) keepOthers();
     // Document 16 ou 32 bits, CMJN, Lab ou gris : les pixels changés prennent leur valeur exacte dans ce format
     if (const img::Rect r = img::settle(doc_, history_.layersAt(history_.index()), history_.channelsAt(history_.index())); !r.empty()) emit pixelsChanged(QRect(r.x, r.y, r.w, r.h));

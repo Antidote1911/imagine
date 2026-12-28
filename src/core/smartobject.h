@@ -100,6 +100,9 @@ struct SmartObject {
     // Du contenu (son pixel (0, 0) à l'origine) vers le document, dans l'ordre : homographies (une transformation
     // affine en est une) et déformations (coordonnées du document au moment où elles ont été faites)
     std::vector<std::variant<Homography, Warp>> steps;
+    // Le profil du document qui porte l'objet : le contenu y est converti à chaque rendu (PhotoCraft #23742). nullptr : inconnu, les
+    // valeurs du contenu servent telles quelles
+    IccProfilePtr hostProfile;
     // Position du calque au dernier rendu : un déplacement entier du calque (outil Déplacement, recadrage…) décale
     // le placement d'autant sans rien recalculer
     int originX = 0, originY = 0;
@@ -124,6 +127,8 @@ struct SmartObject {
 // gardés en cache pour les rendus suivants
 // host : le format du document qui porte l'objet (nullptr : RVB 8 bits) ; l'image y est convertie
 Layer smartContentsImage(const SmartObject& sm, const std::shared_ptr<const DocumentColor>& host = nullptr);
+// Dit à chaque objet dynamique le profil de doc, qui a pu changer ; à appeler avant qu'un rendu en dépende
+void adoptSmartProfiles(Document& doc);
 // Oublie l'image gardée d'un contenu : la prochaine demande la recalcule. Rend ce qu'elle tenait, à libérer
 std::vector<std::shared_ptr<const void>> forgetSmartContents(const std::vector<const Document*>& contents);
 // L'image d'un document entier, au format host
