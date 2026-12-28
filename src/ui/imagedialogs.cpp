@@ -717,7 +717,7 @@ std::optional<TrimChoice> askTrim(QWidget* parent, bool transparentOff)
     return c;
 }
 
-std::optional<double> askRotation(QWidget* parent)
+std::optional<double> askRotation(QWidget* parent, double start)
 {
     QDialog dlg(parent);
     dlg.setWindowTitle(QCoreApplication::translate("ImageDialogs", "Rotation de la zone de travail"));
@@ -728,10 +728,12 @@ std::optional<double> askRotation(QWidget* parent)
     angle->setRange(-359.99, 359.99);
     angle->setDecimals(2);
     angle->setSuffix(QStringLiteral(" °"));
+    angle->setValue(std::abs(start));
+    angle->selectAll();
     row->addWidget(angle);
     auto* cw = new QRadioButton(QCoreApplication::translate("ImageDialogs", "Horaire"));
     auto* ccw = new QRadioButton(QCoreApplication::translate("ImageDialogs", "Antihoraire"));
-    cw->setChecked(true);
+    (start < 0 ? ccw : cw)->setChecked(true);
     row->addWidget(cw);
     row->addWidget(ccw);
     layout->addLayout(row);

@@ -13,6 +13,7 @@
 #include "colorpicker.h"
 #include "core/artboard.h"
 #include "core/colormode.h"
+#include "core/lens.h"
 #include "core/psd/atn.h"
 #include "core/smartobject.h"
 #include "diagnostics.h"
@@ -1144,7 +1145,13 @@ void MainWindow::rotateDialog()
 {
     Session* s = sessionToTurn();
     if (!s) return;
-    if (const auto angle = askRotation(this)) s->rotateImage(*angle, s->docColor(toRgba8(tools_.background)), tools_.imageInterpolation);
+    // La boîte propose l'angle qui redresse la ligne de la Règle, au centième (PhotoCraft #660, #12035)
+    double start = 0;
+    if (const CanvasWidget* c = currentCanvas(); c && c->session() == s && c->ruler()) {
+        const QPointF a = c->ruler()->start, b = c->ruler()->end;
+        if (const double turn = img::straightenAngle({a.x(), a.y()}, {b.x(), b.y()}); std::isfinite(turn)) start = std::round(turn * 100) / 100;
+    }
+    if (const auto angle = askRotation(this, start)) s->rotateImage(*angle, s->docColor(toRgba8(tools_.background)), tools_.imageInterpolation);
 }
 
 void MainWindow::modifySelection(int kind, const char* key, const QString& title, const QString& label, double min, double max, int decimals,

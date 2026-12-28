@@ -21,8 +21,9 @@ std::string MeasurementScale::describe() const
 {
     // Comme PhotoCraft : la longueur en pixels sans décimales inutiles, la longueur logique à 4 décimales ; point décimal
     // quelle que soit la langue (std::to_chars ne suit pas la locale)
-    char a[64], b[64];
-    const auto ea = std::to_chars(a, a + sizeof a, pixelLength).ptr;
+    // (« 100000 », jamais « 1e+05 » : PhotoCraft #7016)
+    char a[400], b[400];
+    const auto ea = std::to_chars(a, a + sizeof a, pixelLength, std::chars_format::fixed).ptr;
     const auto eb = std::to_chars(b, b + sizeof b, logicalLength, std::chars_format::fixed, 4).ptr;
     return std::string(a, ea) + " pixels = " + std::string(b, eb) + " " + units;
 }

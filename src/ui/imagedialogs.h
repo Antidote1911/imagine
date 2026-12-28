@@ -46,7 +46,7 @@ struct TrimChoice {
 std::optional<TrimChoice> askTrim(QWidget* parent, bool transparentOff = false);
 
 // Image › Rotation de l'image › Paramétrée : angle en degrés, positif dans le sens horaire.
-std::optional<double> askRotation(QWidget* parent);
+std::optional<double> askRotation(QWidget* parent, double angle = 0); // angle proposé, horaire
 
 // La boîte montre les verrous du calque sélectionné le plus haut ; les cinq cases rendues valent pour tous (PhotoCraft #30761).
 std::optional<uint8_t> askLocks(QWidget* parent, const img::Document& doc);

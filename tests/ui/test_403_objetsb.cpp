@@ -27,6 +27,48 @@ class UiTest403ObjetsB : public UiTests {
     }
 
 private slots:
+    // Rotation › Paramétrée reprend l'angle qui redresse la ligne de la Règle (PhotoCraft #660, #12035)
+    void rotationStartsFromRuler()
+    {
+        MainWindow w;
+        w.resize(1430, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* c = w.newDocument(500, 400, true);
+        c->zoomActual();
+        c->centerOn({250, 200});
+        double angle = -1;
+        bool clockwise = false;
+        const auto open = [&] {
+            QTimer::singleShot(0, &w, [&] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                angle = dlg->findChild<QDoubleSpinBox*>()->value();
+                clockwise = dlg->findChildren<QRadioButton*>()[0]->isChecked();
+                dlg->reject();
+            });
+            w.command(QStringLiteral("image.rotation.arbitrary"))->trigger();
+        };
+        open();
+        QCOMPARE(angle, 0.);
+        QVERIFY(clockwise);
+        const auto measure = [&](QPointF from, QPointF to) {
+            w.setTool(Tool::Ruler);
+            QTest::mousePress(c, Qt::LeftButton, {}, c->fromDoc(from).toPoint());
+            QTest::mouseMove(c, c->fromDoc((from + to) / 2).toPoint());
+            QTest::mouseMove(c, c->fromDoc(to).toPoint());
+            QTest::mouseRelease(c, Qt::LeftButton, {}, c->fromDoc(to).toPoint());
+        };
+        measure({100, 100}, {400, 300});
+        QVERIFY(c->ruler());
+        open();
+        QVERIFY2(std::abs(angle - 33.69) < 0.3 && !clockwise, qPrintable(QString::number(angle)));
+        measure({100, 350}, {400, 300}); // dans l'autre sens, loin de la première ligne
+        open();
+        QVERIFY2(std::abs(angle - 9.46) < 0.3 && clockwise, qPrintable(QString::number(angle)));
+        w.currentSession()->setUnsaved(false);
+    }
+
     // Un JPEG de Photoshop garde ses repères, et deux résolutions différentes se disent (PhotoCraft #7300, #1018)
     void jpegGuidesAndResolutions()
     {

@@ -35352,6 +35352,8 @@ static void testMeasureFeatures()
     sc = {50, 2, "cm"};
     CHECK(std::abs(sc.factor() - 0.04) < 1e-12);
     CHECK(sc.describe() == "50 pixels = 2.0000 cm");
+    sc = {100000, 1, "m"};
+    CHECK(sc.describe() == "100000 pixels = 1.0000 m"); // jamais « 1e+05 » (PhotoCraft #7016)
     // Sélection d'un document : deux rectangles, gris de l'image fusionnée
     Document doc(40, 30);
     doc.addLayer("Calque 1");
