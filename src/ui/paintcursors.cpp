@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <cmath>
 #include <functional>
+#include <vector>
 
 #ifdef Q_OS_WIN
 #include <windows.h>
@@ -378,6 +379,31 @@ QCursor objectSelection(qreal ratio)
             for (double t = 0; t < side.length(); t += 3) stroke(side.pointAt(t / side.length()), side.pointAt(std::min(t + 2, side.length()) / side.length()));
         }
         paintStrokes(p, path);
+    });
+}
+
+// Le texte vertical descend dans le cadre, sous la barre (PhotoCraft #12063)
+QCursor verticalType(bool boxed, qreal ratio)
+{
+    return kept(boxed ? QStringLiteral("texte-vertical") : QStringLiteral("masque-vertical"), boxed ? QRect(-12, -7, 25, 23) : QRect(-9, -6, 19, 13), ratio, [boxed](QPainter& p) {
+        QPainterPath beam;
+        beam.moveTo(-5.5, 0);
+        beam.lineTo(5.5, 0);
+        for (const double x : {-5.5, 5.5}) {
+            beam.moveTo(x, -2.5);
+            beam.lineTo(x, 2.5);
+        }
+        std::vector<QPointF> dots; // quatre par côté, les coins compris
+        if (boxed) {
+            for (int i = 0; i < 4; ++i)
+                for (const double y : {-4., 12.}) dots.emplace_back(-9 + 6 * i, y);
+            for (int i = 1; i < 3; ++i)
+                for (const double x : {-9., 9.}) dots.emplace_back(x, -4 + 16 * i / 3.);
+        }
+        p.setPen(Qt::NoPen);
+        for (const auto& [color, half] : {std::pair(Qt::white, 1.5), std::pair(Qt::black, 0.5)})
+            for (const QPointF& d : dots) p.fillRect(QRectF(d - QPointF(half, half), QSizeF(2 * half, 2 * half)), color);
+        paintStrokes(p, beam);
     });
 }
 

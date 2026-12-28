@@ -8822,7 +8822,7 @@ private slots:
         // Masque de texte : le tracé des lettres, et la saisie continue
         s->setActiveLayer(0); // aucun calque de texte choisi
         w.setTool(Tool::HorizontalTypeMask);
-        click(30, 60);
+        click(30, 140); // à côté du texte : sur lui, le clic le modifie (PhotoCraft #12075)
         QTest::keyClicks(canvas, QStringLiteral("HIH"));
         QVERIFY(canvas->isTypingMask());
         QTRY_VERIFY(make->isEnabled());

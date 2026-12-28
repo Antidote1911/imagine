@@ -79,6 +79,7 @@ QCursor iconAt(const QString& icon, QPointF tip, qreal ratio, Mark mark = Mark::
                                                                                        // sur le point actif
 QCursor arrow(bool hollow, qreal ratio, Mark mark = Mark::None); // flèche pleine ou creuse des outils de tracé
 QCursor objectSelection(qreal ratio);    // croix et petit rectangle pointillé
+QCursor verticalType(bool boxed, qreal ratio); // barre en I couchée, dans un cadre pointillé ou seule
 QCursor noteSheet(qreal ratio);          // feuille au coin plié
 QCursor fourDots(qreal ratio);           // Lasso magnétique, Précis, largeur 1
 QCursor circle(double radius, qreal ratio); // Lasso magnétique, Précis : sa largeur, avec la croix au centre

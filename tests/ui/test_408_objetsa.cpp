@@ -149,6 +149,69 @@ private slots:
         QVERIFY(!c->perspectiveQuad());
     }
 
+    // Texte vertical : la barre en I couchée dans un cadre pointillé, sur l'image, à côté et sur un texte ; Masque de texte vertical :
+    // sans cadre (PhotoCraft #12063)
+    void verticalTypeCursor408()
+    {
+        MainWindow w;
+        CanvasWidget* c = open(w);
+        QVERIFY(c);
+        addText(c->session(), 200, 150);
+        const qreal ratio = c->devicePixelRatioF();
+        const auto over = [&](QPointF doc) {
+            QTest::mouseMove(c, c->fromDoc(doc).toPoint());
+            return c->cursor();
+        };
+        for (const auto& [tool, boxed] : {std::pair(Tool::VerticalType, true), std::pair(Tool::VerticalTypeMask, false)}) {
+            w.setTool(tool);
+            const QCursor want = paintcursors::verticalType(boxed, ratio);
+            for (const QPointF at : {QPointF(50, 50), QPointF(-30, 50), QPointF(220, 140)}) {
+                const QCursor now = over(at);
+                QCOMPARE(now.hotSpot(), want.hotSpot());
+                QCOMPARE(now.pixmap().toImage(), want.pixmap().toImage());
+            }
+        }
+        const QCursor boxed = paintcursors::verticalType(true, 1), bare = paintcursors::verticalType(false, 1);
+        QVERIFY(boxed.pixmap().height() > bare.pixmap().height());
+        w.setTool(Tool::Type);
+        QCOMPARE(over({50, 50}).shape(), Qt::IBeamCursor);
+        w.setTool(Tool::HorizontalTypeMask);
+        QCOMPARE(over({60, 60}).shape(), Qt::IBeamCursor);
+    }
+
+    // Masque de texte : un clic sur un texte le reprend avec l'outil Texte de son sens, et le masque revient après ; Maj, ou un
+    // verrou partiel, commencent un masque (PhotoCraft #12075)
+    void typeMaskEditsText408()
+    {
+        MainWindow w;
+        CanvasWidget* c = open(w);
+        QVERIFY(c);
+        Session* s = c->session();
+        addText(s, 100, 150);
+        const int layer = s->doc().active();
+        const auto click = [&](Qt::KeyboardModifiers mods = {}) { drag(c, {130, 140}, {130, 140}, mods); };
+        for (const Tool tool : {Tool::HorizontalTypeMask, Tool::VerticalTypeMask}) {
+            w.setTool(tool);
+            click();
+            QVERIFY(c->isEditingText() && !c->isTypingMask());
+            QCOMPARE(w.tools().tool, Tool::Type);
+            QCOMPARE(s->doc().active(), layer);
+            c->cancelText();
+            QCOMPARE(w.tools().tool, tool);
+        }
+        click(Qt::ShiftModifier);
+        QVERIFY(c->isTypingMask());
+        c->cancelText();
+        s->setLayerLocks(layer, img::LockPosition);
+        click();
+        QVERIFY(c->isTypingMask());
+        c->cancelText();
+        s->setLayerLocks(layer, 0);
+        drag(c, {300, 40}, {300, 40});
+        QVERIFY(c->isTypingMask());
+        c->cancelText();
+    }
+
     // Menu d'une sélection, rectangles et lassos : l'état du calque actif grise des lignes (PhotoCraft #19571)
     void selectionMenuLayerState408()
     {

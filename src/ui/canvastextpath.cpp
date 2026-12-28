@@ -5,6 +5,7 @@
 #include "canvaswidget.h"
 
 #include "icons.h"
+#include "paintcursors.h"
 #include "session.h"
 #include "textrender.h"
 #include "theme.h"
@@ -67,10 +68,15 @@ std::optional<CanvasWidget::TextPathTarget> CanvasWidget::textPathTarget(QPointF
 
 QCursor CanvasWidget::typeCursor(QPointF pos) const
 {
-    if (text_ || !hover_ || drag_ != Drag::None) return Qt::IBeamCursor;
+    // Les outils verticaux couchent la barre en I ; celui du texte y ajoute un cadre pointillé (PhotoCraft #12063)
+    const auto plain = [this]() -> QCursor {
+        if (tools_->tool == Tool::VerticalType || tools_->tool == Tool::VerticalTypeMask) return paintcursors::verticalType(tools_->tool == Tool::VerticalType, devicePixelRatioF());
+        return Qt::IBeamCursor;
+    };
+    if (text_ || !hover_ || drag_ != Drag::None) return plain();
     const QPointF doc = toDoc(pos);
     const auto target = textPathTarget(doc);
-    if (!target || (!(QGuiApplication::keyboardModifiers() & Qt::ShiftModifier) && textLayerAt(doc) >= 0)) return Qt::IBeamCursor;
+    if (!target || (!(QGuiApplication::keyboardModifiers() & Qt::ShiftModifier) && textLayerAt(doc) >= 0)) return plain();
     // La barre en I sur une vague (texte sur le tracé) ou dans un cercle (texte dans la forme)
     const auto marked = [](bool area) {
         QPixmap icon(32, 32);

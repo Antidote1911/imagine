@@ -451,9 +451,11 @@ bool CanvasWidget::textPress(QPointF pos, Qt::KeyboardModifiers mods)
         drag_ = Drag::TextBox;
         return true;
     }
-    if (!ToolState::typeMaskTool(tools_->tool) && !(mods & Qt::ShiftModifier)) { // Maj : un nouveau texte par-dessus l'ancien
-        // Un calque de texte sous le pointeur : on le reprend
-        if (const int i = textLayerAt(d); i >= 0) {
+    if (!(mods & Qt::ShiftModifier)) { // Maj : un nouveau texte par-dessus l'ancien
+        // Un calque de texte sous le pointeur : on le reprend. Les Masques de texte aussi, sauf s'il est verrouillé en partie
+        // (PhotoCraft #12075)
+        const bool mask = ToolState::typeMaskTool(tools_->tool);
+        if (const int i = textLayerAt(d); i >= 0 && !(mask && session_->doc().layer(i).allLocks() && !(session_->doc().layer(i).allLocks() & img::LockAll))) {
             if (session_->doc().layer(i).allLocks() & img::LockAll) {
                 session_->setActiveLayer(i); // le calque cliqué devient actif, avec une alerte (PhotoCraft #12040)
                 emit refused(tr("Impossible d'utiliser l'outil Texte, car le calque est verrouillé."));
@@ -462,6 +464,10 @@ bool CanvasWidget::textPress(QPointF pos, Qt::KeyboardModifiers mods)
             const QStringList missing = missingTextFonts(*session_->doc().layer(i).text);
             if (!missing.isEmpty()) {
                 emit editMissingFontsRequested(i, d, missing);
+                return true;
+            }
+            if (mask) { // avec l'outil Texte ; le masque revient après la saisie
+                emit editTextRequested(i, d);
                 return true;
             }
             session_->setActiveLayer(i);
