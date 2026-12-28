@@ -1889,20 +1889,44 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
                  const int i = s ? s->doc().active() : -1;
                  if (i < 0 || !s->doc().layer(i).text) return;
                  img::TextContent t = *s->doc().layer(i).text;
+                 // Tous les calques de texte choisis prennent la déformation ; un seul à la position verrouillée la refuse
+                 // (PhotoCraft #32434)
+                 std::vector<std::pair<int, img::TextContent>> texts;
+                 for (const int k : textCommandLayers()) texts.emplace_back(k, *s->doc().layer(k).text);
+                 if (std::ranges::none_of(texts, [i](const auto& l) { return l.first == i; })) texts.assign(1, {i, t});
+                 if (std::ranges::any_of(texts, [s](const auto& l) { return (s->doc().layer(l.first).locks & img::LockPosition) != 0; })) {
+                     updateActions(); // le clic a changé la coche
+                     QMessageBox::warning(this, QStringLiteral("Imagine"),
+                                          texts.size() == 1 ? tr("Impossible de déformer le texte, car le calque est verrouillé.")
+                                                            : tr("Impossible de déformer le texte, car l'un des calques est verrouillé."));
+                     return;
+                 }
+                 const auto put = [s, &texts](const img::TextContent& p) {
+                     bool changed = false;
+                     for (const auto& [k, was] : texts) {
+                         img::TextContent n = was;
+                         n.warpStyle = p.warpStyle;
+                         n.warpVertical = p.warpVertical;
+                         n.warpBend = p.warpBend;
+                         n.warpHDistort = p.warpHDistort;
+                         n.warpVDistort = p.warpVDistort;
+                         changed = changed || n != was;
+                         s->setLayerText(k, n);
+                     }
+                     return changed;
+                 };
                  // Comme Photoshop : pas de déformation d'un texte en faux gras
-                 if (t.has(img::TextContent::FauxBold)) {
+                 if (std::ranges::any_of(texts, [](const auto& l) { return l.second.has(img::TextContent::FauxBold); })) {
                      QMessageBox::warning(this, QStringLiteral("Imagine"),
                                           tr("Impossible de terminer votre requête, car le calque de texte utilise un style Faux gras."));
                      return;
                  }
-                 const img::TextContent before = t;
-                 if (!askWarpText(this, t, [s, i](const img::TextContent& p) { s->setLayerText(i, p); })) {
+                 if (!askWarpText(this, t, put)) {
                      s->cancelText(); // retour au texte d'avant l'aperçu
                      updateActions(); // le clic a changé la coche
                      return;
                  }
-                 s->setLayerText(i, t);
-                 if (t != before) s->commitText(tr("Déformer le texte"));
+                 if (put(t)) s->commitText(tr("Déformer le texte"));
                  else s->cancelText();
                  updateActions();
              }});

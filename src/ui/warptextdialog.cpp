@@ -34,7 +34,11 @@ bool askWarpText(QWidget* parent, img::TextContent& t, const std::function<void(
                              QT_TRANSLATE_NOOP("QObject", "Renflement"),    QT_TRANSLATE_NOOP("QObject", "Coquille inférieure"), QT_TRANSLATE_NOOP("QObject", "Coquille supérieure"),
                              QT_TRANSLATE_NOOP("QObject", "Drapeau"),       QT_TRANSLATE_NOOP("QObject", "Onde"),                QT_TRANSLATE_NOOP("QObject", "Poisson"),      QT_TRANSLATE_NOOP("QObject", "Montée"),
                              QT_TRANSLATE_NOOP("QObject", "Œil de poisson"), QT_TRANSLATE_NOOP("QObject", "Gonflement"),         QT_TRANSLATE_NOOP("QObject", "Compression"),  QT_TRANSLATE_NOOP("QObject", "Torsion")};
-    for (int k = 0; k < 15; ++k) style->addItem(QObject::tr(names[k]), k + 2);
+    // Une icône par style, en groupes séparés comme dans la barre de Déformation (PhotoCraft #3656)
+    for (int k = 0; k < 15; ++k) {
+        if (k == 0 || k == 3 || k == 7 || k == 11) style->insertSeparator(style->count());
+        style->addItem(warpIcon(static_cast<img::WarpStyle>(k + 2)), QObject::tr(names[k]), k + 2);
+    }
     style->setCurrentIndex(std::max(0, style->findData(int(t.warped() ? t.warpStyle : 0))));
     styleRow->addWidget(style, 1);
     left->addLayout(styleRow);

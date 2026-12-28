@@ -17365,6 +17365,14 @@ Do you want to continue?</translation>
         <translation>&quot;%1&quot; could not be opened as %2:
 %3</translation>
     </message>
+    <message>
+        <source>Impossible de déformer le texte, car le calque est verrouillé.</source>
+        <translation>Warp Text can&apos;t change this layer because the layer is locked.</translation>
+    </message>
+    <message>
+        <source>Impossible de déformer le texte, car l&apos;un des calques est verrouillé.</source>
+        <translation>Warp Text can&apos;t change these layers because one of the layers is locked.</translation>
+    </message>
 </context>
 <context>
     <name>MatchFontDialog</name>

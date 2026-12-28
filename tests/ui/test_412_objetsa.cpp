@@ -487,6 +487,66 @@ private slots:
         QCOMPARE(s->history().count(), states + 1); // une seule étape pour toute la saisie
     }
 
+    // Déformer le texte : une ligne de texte de point se courbe sur le cadre de ses polices, plusieurs lignes sur celui des lignes
+    // (PhotoCraft #32423)
+    void warpTextBox412()
+    {
+        img::TextContent t = content("Hxg", 0, 0);
+        const auto frame = textFrame(t, true);
+        QVERIFY(frame);
+        t.warpStyle = static_cast<uint8_t>(img::WarpStyle::Arc);
+        t.warpBend = 50;
+        const auto info = layoutText(t);
+        const auto one = textWarp(t, *info);
+        QVERIFY(one);
+        QVERIFY(std::abs(one->bounds[1] - frame->top()) < 0.01 && std::abs(one->bounds[3] - frame->bottom()) < 0.01);
+        QVERIFY(std::abs(one->bounds[0] - frame->left()) < 0.01 && std::abs(one->bounds[2] - frame->right()) < 0.01);
+        t.text = "Hxg\nHxg";
+        const auto lines = layoutText(t);
+        const auto two = textWarp(t, *lines);
+        QVERIFY(two && std::abs(two->bounds[1] - lines->bounds.top()) < 0.01);
+    }
+
+    // Déformer le texte sur plusieurs calques : tous la prennent en une étape ; une position verrouillée la refuse avec une alerte
+    // (PhotoCraft #32434)
+    void warpTextLocked412()
+    {
+        MainWindow w;
+        CanvasWidget* c = open(w);
+        QVERIFY(c);
+        Session* s = c->session();
+        const int a = addText(s, content("Un", 20, 60)), b = addText(s, content("Deux", 20, 160));
+        s->setActiveLayer(a);
+        s->toggleLayerSelected(b);
+        QCOMPARE(s->selectedTextLayers().size(), size_t(2));
+        QAction* warp = w.command(QStringLiteral("type.warpText"));
+        const auto bend = [&] {
+            QTimer::singleShot(0, this, [&] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if (!dlg || dlg->objectName() != QLatin1String("warpTextDialog")) return;
+                auto* style = dlg->findChild<QComboBox*>(QStringLiteral("warpTextStyle"));
+                style->setCurrentText(QStringLiteral("Drapeau"));
+                QVERIFY(!style->itemIcon(style->currentIndex()).isNull()); // une icône par style (#3656)
+                dlg->accept();
+            });
+            warp->trigger();
+        };
+        const int states = s->history().count();
+        bend();
+        QCOMPARE(int(s->doc().layer(a).text->warpStyle), int(img::WarpStyle::Flag));
+        QCOMPARE(int(s->doc().layer(b).text->warpStyle), int(img::WarpStyle::Flag));
+        QCOMPARE(s->history().count(), states + 1);
+        s->undo();
+        QVERIFY(!s->doc().layer(a).text->warped() && !s->doc().layer(b).text->warped());
+        s->setLayerLocks(b, img::LockPosition);
+        QVERIFY(warp->isEnabled());
+        QCOMPARE(said([&] { warp->trigger(); }), QStringLiteral("Impossible de déformer le texte, car l'un des calques est verrouillé."));
+        s->toggleLayerSelected(a);
+        QCOMPARE(s->selectedTextLayers().size(), size_t(1));
+        QCOMPARE(said([&] { warp->trigger(); }), QStringLiteral("Impossible de déformer le texte, car le calque est verrouillé."));
+        QVERIFY(!s->doc().layer(b).text->warped());
+    }
+
     // Un texte ouvert et laissé tel quel : validé sur place, une étape ; quitté pour un autre outil, calque ou document, aucune
     // (PhotoCraft #12050) ; un Masque de texte fait l'étape « Outil Masque de texte » (#13097)
     void unchangedTextEdit412()

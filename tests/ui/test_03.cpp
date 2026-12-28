@@ -9342,7 +9342,7 @@ private slots:
             QVERIFY(dlg && dlg->objectName() == QStringLiteral("warpTextDialog"));
             auto* style = dlg->findChild<QComboBox*>(QStringLiteral("warpTextStyle"));
             QVERIFY(!dlg->findChild<QSpinBox*>(QStringLiteral("warpTextBend"))->isEnabled()); // Aucun : grisé
-            style->setCurrentIndex(1); // Arc
+            style->setCurrentText(QStringLiteral("Arc"));
             QCOMPARE(dlg->findChild<QSpinBox*>(QStringLiteral("warpTextBend"))->value(), 50);
             during = img::contentBounds(s->doc().layer(layer));
             seen = true;
@@ -9374,7 +9374,7 @@ private slots:
         QTimer::singleShot(0, [&] {
             auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
             QVERIFY(dlg);
-            dlg->findChild<QComboBox*>(QStringLiteral("warpTextStyle"))->setCurrentIndex(9); // Onde
+            dlg->findChild<QComboBox*>(QStringLiteral("warpTextStyle"))->setCurrentText(QStringLiteral("Onde"));
             dlg->findChild<QRadioButton*>(QStringLiteral("warpTextVertical"))->setChecked(true);
             dlg->reject();
         });
@@ -9464,13 +9464,13 @@ private slots:
             QList<int> kept, reset;
             bool horizontal = false, vertical = false;
             dialog([&](QDialog* d) {
-                style(d)->setCurrentIndex(1);
+                style(d)->setCurrentText(QStringLiteral("Arc"));
                 number(d, "warpTextBend")->setValue(-20);
                 number(d, "warpTextHDistort")->setValue(30);
                 number(d, "warpTextVDistort")->setValue(-40);
                 d->findChild<QRadioButton*>(QStringLiteral("warpTextVertical"))->setChecked(true);
                 const auto read = [&] { return QList<int>{number(d, "warpTextBend")->value(), number(d, "warpTextHDistort")->value(), number(d, "warpTextVDistort")->value()}; };
-                style(d)->setCurrentIndex(4);
+                style(d)->setCurrentText(QStringLiteral("Arche"));
                 kept = read();
                 vertical = d->findChild<QRadioButton*>(QStringLiteral("warpTextVertical"))->isChecked();
                 style(d)->setCurrentIndex(0);
@@ -9486,7 +9486,7 @@ private slots:
             dialog([&](QDialog* d) { d->reject(); });
             QVERIFY(seen && !warp->isChecked());
             dialog([&](QDialog* d) {
-                style(d)->setCurrentIndex(1);
+                style(d)->setCurrentText(QStringLiteral("Arc"));
                 d->accept();
             });
             QVERIFY(seen && s->doc().layer(first).text->warped());

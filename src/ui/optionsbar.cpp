@@ -1,4 +1,5 @@
 #include "optionsbar.h"
+#include "warptextdialog.h"
 #include "angledial.h"
 #include "unitspin.h"
 #include "popupresize.h"
@@ -3832,7 +3833,7 @@ void OptionsBar::setAlphaChannels(const QStringList& names)
 // Déformation (Edition › Transformation › Déformation), dans l'ordre de Photoshop : Fractionner, Grille, le style
 // et ses valeurs, puis le retour à la transformation manuelle, Annuler et Valider.
 // Icône d'un style de déformation : une grille 3 × 3 passée par le style à 50 % d'inflexion (PhotoCraft #12500)
-static QIcon warpIcon(img::WarpStyle style)
+QIcon warpIcon(img::WarpStyle style)
 {
     img::Warp w;
     w.style = style;

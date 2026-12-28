@@ -3164,7 +3164,10 @@ std::unique_ptr<TextLayoutInfo> layoutText(const img::TextContent& t)
     return layoutLines(t, t.listMarkers());
 }
 
-// Déformation du texte (Texte › Déformer le texte) sur la boîte de ses lignes ; rien si elle ne change rien
+static std::optional<QRectF> typeBox(const TextLayoutInfo& info);
+
+// Déformation du texte (Texte › Déformer le texte) sur la boîte de ses lignes ; rien si elle ne change rien. Une seule ligne
+// de texte de point : sur le cadre du texte, celui de Transformation manuelle (PhotoCraft #32423)
 std::optional<img::Warp> textWarp(const img::TextContent& t, const TextLayoutInfo& info)
 {
     if (!t.warped() || info.onPath || info.bounds.isEmpty()) return std::nullopt;
@@ -3174,8 +3177,9 @@ std::optional<img::Warp> textWarp(const img::TextContent& t, const TextLayoutInf
     w.hDistort = t.warpHDistort;
     w.vDistort = t.warpVDistort;
     w.vertical = t.warpVertical;
-    w.bounds = {info.bounds.left(), info.bounds.top(), info.bounds.right(), info.bounds.bottom()};
     if (w.isIdentity()) return std::nullopt;
+    const QRectF box = t.box || t.shape || info.vertical ? info.bounds : typeBox(info).value_or(info.bounds);
+    w.bounds = {box.left(), box.top(), box.right(), box.bottom()};
     return w;
 }
 
@@ -3692,6 +3696,28 @@ static std::optional<std::pair<double, double>> runReach(const QRawFont& font, c
     return std::isfinite(up) && std::isfinite(down) ? std::optional(std::pair{up, down}) : std::nullopt;
 }
 
+// Le cadre d'une seule ligne horizontale : l'étendue de ses avances et ce que prennent ses polices ; rien pour plusieurs lignes
+static std::optional<QRectF> typeBox(const TextLayoutInfo& info)
+{
+    if (info.lines.size() != 1) return std::nullopt;
+    const auto& l = info.lines.front();
+    double right = l.origin;
+    for (double c : l.carets) right = std::max(right, c);
+    // La plage qui va le plus loin de chaque côté compte (#20136) ; sans mesure de police, la hauteur de la ligne
+    std::optional<std::pair<double, double>> reach;
+    std::pair<QString, const Span*> last;
+    forEachRunGlyph(info, [&](const QRawFont& font, quint32, QPointF, const QString&, const Span& span) {
+        std::pair<QString, const Span*> run{font.familyName() + font.styleName(), &span};
+        if (run == last) return;
+        last = std::move(run);
+        if (const auto r = runReach(font, span)) reach = reach ? std::pair{std::max(reach->first, r->first), std::max(reach->second, r->second)} : *r;
+    });
+    const auto [up, down] = reach.value_or(std::pair{l.ascent, l.descent});
+    QRectF box(l.origin, l.base - up, right - l.origin, up + down);
+    l.forEachExtra([&](const TextLayoutInfo& extra, QPointF at) { box = box.united(extra.bounds.translated(at)); });
+    return box.isEmpty() ? std::nullopt : std::optional(box);
+}
+
 namespace {
 // Le cadre des lettres seules, sans souligné ni barré, et la première ligne de base ; vide sans encre
 std::pair<QRectF, double> letterInk(img::TextContent plain)
@@ -3735,22 +3761,6 @@ std::optional<QRectF> textFrame(const img::TextContent& t, bool alone)
     // Texte de point : une seule ligne, ni tournée, ni inclinée, ni déformée
     const bool upright = t.m[1] == 0 && t.m[2] == 0, quarter = t.m[0] == 0 && t.m[3] == 0;
     if (!alone || (t.text.empty() && t.lists.empty()) || t.warped() || t.shape || !(upright || quarter)) return std::nullopt;
-    const auto info = layoutText(t);
-    if (info->lines.size() != 1) return std::nullopt;
-    const auto& l = info->lines.front();
-    double right = l.origin;
-    for (double c : l.carets) right = std::max(right, c);
-    // La plage qui va le plus loin de chaque côté compte (#20136) ; sans mesure de police, la hauteur de la ligne
-    std::optional<std::pair<double, double>> reach;
-    std::pair<QString, const Span*> last;
-    forEachRunGlyph(*info, [&](const QRawFont& font, quint32, QPointF, const QString&, const Span& span) {
-        std::pair<QString, const Span*> run{font.familyName() + font.styleName(), &span};
-        if (run == last) return;
-        last = std::move(run);
-        if (const auto r = runReach(font, span)) reach = reach ? std::pair{std::max(reach->first, r->first), std::max(reach->second, r->second)} : *r;
-    });
-    const auto [up, down] = reach.value_or(std::pair{l.ascent, l.descent});
-    QRectF box(l.origin, l.base - up, right - l.origin, up + down);
-    l.forEachExtra([&](const TextLayoutInfo& extra, QPointF at) { box = box.united(extra.bounds.translated(at)); });
-    return box.isEmpty() ? std::nullopt : std::optional(m.mapRect(box));
+    const auto box = typeBox(*layoutText(t));
+    return box ? std::optional(m.mapRect(*box)) : std::nullopt;
 }

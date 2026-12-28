@@ -3,10 +3,16 @@
 #pragma once
 
 #include "core/textlayer.h"
+#include "core/warp.h"
+
+#include <QIcon>
 
 #include <functional>
 
 class QWidget;
+
+// Une grille déformée par style, pour les listes de styles (optionsbar.cpp)
+QIcon warpIcon(img::WarpStyle style);
 
 // Change les réglages de déformation de t ; preview reçoit chaque essai (aperçu en direct). Faux si annulé.
 bool askWarpText(QWidget* parent, img::TextContent& t, const std::function<void(const img::TextContent&)>& preview);
