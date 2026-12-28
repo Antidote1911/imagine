@@ -1793,8 +1793,8 @@ Effect defaultEffect(FxKind kind)
         e.gradient.stops = {{0.f, {1, 1, 190 / 255.f}}, {1.f, {1, 1, 1}}};
         break;
     case FxKind::Stroke:
-        e.size = 3;
-        e.position = StrokePosition::Outside;
+        e.size = 1; // 1 px à l'intérieur, en noir (PhotoCraft #7765)
+        e.position = StrokePosition::Inside;
         e.color = {0, 0, 0};
         e.gradient.kind = FillContent::Kind::Gradient;
         e.gradient.stops = {{0.f, {0, 0, 0}}, {1.f, {1, 1, 1}}};

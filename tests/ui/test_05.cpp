@@ -2261,7 +2261,11 @@ private slots:
         QCOMPARE(d.layer(layer).style->items.size(), size_t(1));
         // Contour en plus : deux effets
         QTimer::singleShot(0, &w, [] {
-            if (auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget())) dlg->accept();
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if (!dlg) return;
+            dlg->findChild<QDoubleSpinBox*>(QStringLiteral("strokeSize"))->setValue(3);
+            dlg->findChild<QComboBox*>(QStringLiteral("strokePosition"))->setCurrentIndex(int(img::StrokePosition::Outside));
+            dlg->accept();
         });
         w.command(QStringLiteral("layer.layerStyle.stroke"))->trigger();
         QCOMPARE(d.layer(layer).style->items.size(), size_t(2));

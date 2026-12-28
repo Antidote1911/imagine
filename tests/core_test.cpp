@@ -15921,6 +15921,7 @@ static void testShapeStroke()
         Effect st = defaultEffect(FxKind::Stroke);
         st.color = {0, 0, 1};
         st.position = StrokePosition::Inside;
+        st.size = 3;
         fd.layer(0).style = std::make_shared<const LayerStyle>(LayerStyle{true, {st}});
         CHECK((compositeAt(fd, 0, 20) == Rgba8{0, 0, 255, 255}) && (compositeAt(fd, 2, 20) == Rgba8{0, 0, 255, 255}) && (compositeAt(fd, 39, 39) == Rgba8{0, 0, 255, 255}));
         CHECK((compositeAt(fd, 20, 20) == Rgba8{255, 0, 0, 255}) && (compositeAt(fd, 4, 20) == Rgba8{255, 0, 0, 255}));
@@ -16377,6 +16378,7 @@ static void testAdvancedBlending()
         Effect stroke = img::defaultEffect(FxKind::Stroke);
         stroke.color = {0, 0, 0};
         stroke.size = 1;
+        stroke.position = img::StrokePosition::Outside;
         st.items = {stroke};
         d.layer(sq).style = std::make_shared<const img::LayerStyle>(st);
         img::LayerMask m(255);
@@ -29001,6 +29003,7 @@ static void testLayerStyles()
         Effect stroke = defaultEffect(FxKind::Stroke);
         stroke.color = {1, 0, 0};
         stroke.size = static_cast<float>(width);
+        stroke.position = StrokePosition::Outside;
         const Document d = make(stroke);
         const auto corner = pixel(d, 96, 75 - width);
         CHECK(corner.r == 255 && corner.g == green && corner.g == corner.b);
@@ -29009,7 +29012,10 @@ static void testLayerStyles()
     // Contour extérieur de 3 px, rouge, opaque
     {
         Effect st = defaultEffect(FxKind::Stroke);
+        CHECK(st.size == 1 && st.position == StrokePosition::Inside); // PhotoCraft #7765
         st.color = {1, 0, 0};
+        st.size = 3;
+        st.position = StrokePosition::Outside;
         const Document d = make(st);
         CHECK((pixel(d, 98, 150) == Rgba8{255, 0, 0, 255}));
         CHECK((pixel(d, 97, 150) == Rgba8{255, 0, 0, 255}));
