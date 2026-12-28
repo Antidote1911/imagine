@@ -135,6 +135,7 @@ Session::Session(img::Document doc, const QString& firstStateLabel, QObject* par
     history_.reset(doc_, firstStateLabel.toStdString());
     opened_ = doc_;
     savedFrom_ = doc_.fromOpened;
+    savedOpenedSize_ = doc_.openedSize;
     savedSize_ = docRect().size();
     readSamplers();
     // Les noms des nouveaux calques continuent la numérotation du document (« Calque 1 », …)
@@ -241,14 +242,17 @@ void Session::setRecovered(const QString& name, const QString& path, const std::
     setModified(true);
 }
 
-std::optional<std::array<double, 9>> Session::savedGeometry(const img::Document& file) const
+void Session::takeSavedGeometry(img::Document& file) const
 {
-    return QSize(file.width(), file.height()) == savedSize_ ? savedFrom_ : std::nullopt; // un autre logiciel l'a remplacé
+    const bool same = QSize(file.width(), file.height()) == savedSize_; // sinon un autre logiciel l'a remplacé
+    file.fromOpened = same ? savedFrom_ : std::nullopt;
+    file.openedSize = same ? savedOpenedSize_ : img::Document::OpenedSize{};
 }
 
 void Session::noteOwnCopy()
 {
     savedFrom_ = doc_.fromOpened;
+    savedOpenedSize_ = doc_.openedSize;
     savedSize_ = docRect().size();
     stampFile();
 }
@@ -256,6 +260,7 @@ void Session::noteOwnCopy()
 void Session::markSaved(const QString& path)
 {
     savedFrom_ = doc_.fromOpened;
+    savedOpenedSize_ = doc_.openedSize;
     savedSize_ = docRect().size();
     noteSavedChannels();
     dropFloating(); // l'état enregistré n'est plus remplacé

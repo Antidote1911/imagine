@@ -436,6 +436,9 @@ private:
     void holdForRemove();
     // Affichage › Comparer avec l'original : la Main et le Zoom seulement, tout ce qui retouche attend ; l'outil d'avant revient
     bool comparing() const;
+    void holdPanels(bool on);
+    bool heldPanelPressed(const QWidget* at);
+    QList<QPointer<QWidget>> heldPanels_;
     void startCompare();
     void endCompare(bool restoreTool = true);
     void chooseCompareView(int view); // les deux listes se suivent (PhotoCraft #28255)

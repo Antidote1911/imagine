@@ -10579,7 +10579,8 @@ void CanvasWidget::paintSamplers(QPainter& p)
 void CanvasWidget::mousePressEvent(QMouseEvent* e)
 {
     if (e->button() == Qt::LeftButton && drag_ == Drag::None && !spaceDown_ && compareLineAt(e->position())) {
-        compareDrag_ = true;
+        compareDrag_ = compare_->focus = true;
+        update();
         return;
     }
     if (penDown_) {
@@ -10596,6 +10597,7 @@ void CanvasWidget::mousePressEvent(QMouseEvent* e)
     // Clic droit entre deux clics : le dernier sommet s'en va, sans menu ; du Lasso, seulement un sommet cliqué (PhotoCraft)
     draftRetracted_ = e->button() == Qt::RightButton && draft_.betweenClicks();
     if (draftRetracted_) {
+    if (compare_ && std::exchange(compare_->focus, false)) update();
         draftStep(draft_.retractClicked());
         return;
     }
@@ -11113,6 +11115,7 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
         mods_.setFlag(Qt::ControlModifier, true);
         update();
     }
+    if (compareKey(*e)) return e->accept();
     if (magnetic_ && e->key() == Qt::Key_Alt && !e->isAutoRepeat()) {
         mods_.setFlag(Qt::AltModifier, true);
         magnetic_->altChanged(true);

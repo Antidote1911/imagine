@@ -4,7 +4,9 @@
 #include "canvaswidget.h"
 
 #include "session.h"
+#include "core/channels.h"
 #include "core/colormanage.h"
+#include "core/geometry.h"
 
 #include <QPainter>
 #include <QSettings>
@@ -22,8 +24,13 @@ constexpr double kReach = 8;               // de chaque côté de la ligne, en p
 constexpr double kMostPixels = 64'000'000; // une image plus grande est gardée réduite
 
 // Le document composé, réduit d'un facteur entier au besoin, par bandes
-QImage picture(const img::Document& doc, const img::DisplayFilter& filter)
+QImage picture(const img::Document& doc, const img::ViewColor& view)
 {
+    // Aperçu 32 bits : l'exposition se règle sur les valeurs exactes, comme dans la vue
+    const bool exposed = doc.color.format.sample == img::SampleType::F32 && !view.hdr.identity() && img::viewIsPlain(doc);
+    img::ViewColor plain = view;
+    if (exposed) plain.hdr = {};
+    const img::DisplayFilter filter = img::displayFilter(doc.color, plain);
     const int k = std::max(1, static_cast<int>(std::ceil(std::sqrt(double(doc.width()) * doc.height() / kMostPixels))));
     const QSize size((doc.width() + k - 1) / k, (doc.height() + k - 1) / k);
     QImage out(size, QImage::Format_RGBA8888_Premultiplied);
@@ -38,7 +45,8 @@ QImage picture(const img::Document& doc, const img::DisplayFilter& filter)
         QImage part(r.w, r.h, QImage::Format_RGBA8888_Premultiplied);
         if (part.isNull()) return {};
         part.fill(Qt::transparent);
-        doc.composite(r, part.bits(), part.bytesPerLine());
+        if (exposed) img::compositeExposed(doc, view.hdr, r, part.bits(), part.bytesPerLine());
+        else img::compositeView(doc, r, part.bits(), part.bytesPerLine()); // les couches montrées
         if (filter) filter(part.bits(), part.width(), part.height(), part.bytesPerLine());
         if (k == 1) p.drawImage(0, y, part);
         else p.drawImage(QRectF(0, double(y) / k, double(r.w) / k, double(r.h) / k), part);
@@ -59,17 +67,46 @@ bool CanvasWidget::startCompare()
 {
     if (compare_ || !canCompare()) return false;
     Compare c;
-    c.before = picture(session_->opened(), img::displayFilter(session_->opened().color, viewColor_));
-    if (c.before.isNull()) return false;
+    c.view = compareShown();
+    c.at = compareCentre(c.view);
+    compare_ = std::move(c);
+    refreshCompared();
+    if (compare_->before.isNull()) {
+        compare_.reset();
+        return false;
+    }
+    update();
+    return true;
+}
+
+// L'original, vu comme l'image courante : épreuve, couleurs non imprimables, aperçu 32 bits et couches montrées ; ses styles et ses
+// textes sont refaits à la nouvelle taille (PhotoCraft #28255)
+void CanvasWidget::refreshCompared()
+{
+    Compare& c = *compare_;
+    const img::Document &now = session_->doc(), &was = session_->opened();
+    std::vector<bool> alphas;
+    if (!compareConverted())
+        for (const auto& channel : now.channels) alphas.push_back(channel.visible);
+    const auto colors = compareConverted() ? was.colorShown : now.colorShown;
+    if (!c.before.isNull() && c.viewColor == viewColor_ && c.colors == colors && c.alphas == alphas) return;
+    c.viewColor = viewColor_;
+    c.colors = colors;
+    c.alphas = alphas;
+    img::Document doc = was;
+    doc.colorShown = colors;
+    doc.maskView = 0;
+    for (size_t i = 0; i < doc.channels.size(); ++i) doc.channels[i].visible = i < alphas.size() && alphas[i];
+    const auto& size = now.openedSize;
+    const double w = std::round(was.width() * size.x), h = std::round(was.height() * size.y);
+    if ((w != was.width() || h != was.height()) && w >= 1 && h >= 1 && w * h <= kMostPixels)
+        img::resizeDocument(doc, static_cast<int>(w), static_cast<int>(h), static_cast<img::Resample>(size.method), size.scaleStyles, size.noise);
+    c.before = picture(doc, viewColor_);
+    c.clear = false;
     for (int y = 0; y < c.before.height() && !c.clear; ++y) {
         const uchar* line = c.before.constScanLine(y);
         for (int x = 0; x < c.before.width() && !c.clear; ++x) c.clear = line[4 * x + 3] != 255;
     }
-    c.view = compareShown();
-    c.at = compareCentre(c.view);
-    compare_ = std::move(c);
-    update();
-    return true;
 }
 
 double CanvasWidget::compareCentre(CompareView view) const
@@ -128,11 +165,31 @@ bool CanvasWidget::compareLineAt(QPointF widgetPos) const
     return compare_->view == CompareView::TopBottom ? std::abs(widgetPos.y() - compare_->at * height()) <= kReach : std::abs(widgetPos.x() - compare_->at * width()) <= kReach;
 }
 
+// Les touches de la ligne, une fois saisie : flèches selon sa pose, 1 % de la vue, 10 % avec Maj ou Page ; Début et Fin aux bords
+bool CanvasWidget::compareKey(const QKeyEvent& e)
+{
+    if (!compare_ || !compare_->focus || compareDrag_ || drag_ != Drag::None || compare_->view == CompareView::Single || (e.modifiers() & ~(Qt::ShiftModifier | Qt::KeypadModifier))) return false;
+    const bool level = compare_->view == CompareView::TopBottom;
+    const double step = e.modifiers() & Qt::ShiftModifier ? 0.1 : 0.01, at = compare_->at;
+    switch (e.key()) {
+    case Qt::Key_Right: if (!level) setComparePosition(at + step); return true;
+    case Qt::Key_Left: if (!level) setComparePosition(at - step); return true;
+    case Qt::Key_Down: if (level) setComparePosition(at + step); return true;
+    case Qt::Key_Up: if (level) setComparePosition(at - step); return true;
+    case Qt::Key_PageDown: setComparePosition(level ? at + 0.1 : at - 0.1); return true;
+    case Qt::Key_PageUp: setComparePosition(level ? at - 0.1 : at + 0.1); return true;
+    case Qt::Key_Home: setComparePosition(0); return true;
+    case Qt::Key_End: setComparePosition(1); return true;
+    default: return false;
+    }
+}
+
 void CanvasWidget::paintCompare(QPainter& p)
 {
     if (!compare_) return;
     const img::Document& doc = session_->doc();
-    if (doc.fromOpened) {
+    refreshCompared();
+    if (doc.fromOpened && !compare_->before.isNull()) {
         const std::array<double, 9>& m = *doc.fromOpened;
         const QImage& before = compare_->before;
         const QTransform kept = QTransform::fromScale(double(session_->opened().width()) / before.width(), double(session_->opened().height()) / before.height());
@@ -169,7 +226,7 @@ void CanvasWidget::paintCompare(QPainter& p)
     p.fillRect(QRectF(x - 1.5, 0, 3, length), QColor(0, 0, 0, 110));
     p.fillRect(QRectF(x - 0.5, 0, 1, length), Qt::white);
     p.setRenderHint(QPainter::Antialiasing);
-    p.setPen(QPen(QColor(0, 0, 0, 160), 1));
+    p.setPen(compare_->focus ? QPen(palette().color(QPalette::Highlight), 2) : QPen(QColor(0, 0, 0, 160), 1));
     p.setBrush(Qt::white);
     const QPointF grip(x, length / 2.0);
     p.drawEllipse(grip, 9, 9);

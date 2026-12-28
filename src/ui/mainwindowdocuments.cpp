@@ -1557,7 +1557,7 @@ void MainWindow::transformStateChanged()
     }
     if (on && !enterHold_ && propertiesPanel_) enterHold_ = new EnterHold(c, propertiesPanel_, this);
     layersPanel_->setEnabled(!on);
-    historyPanel_->setEnabled(!on);
+    historyPanel_->setEnabled(!on && !comparing());
     optionsBar_->refresh();
     optionsBar_->setContentMoveBox(c && c->contentMoveBoxUp());
     updateActions();

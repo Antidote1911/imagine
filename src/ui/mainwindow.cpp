@@ -1173,6 +1173,7 @@ void MainWindow::createDocks()
             bool eventFilter(QObject* o, QEvent* e) override
             {
                 if (e->type() == QEvent::ContextMenu && std::exchange(noMenu_, false)) return true;
+                if (e->type() == QEvent::MouseButtonPress && o->isWidgetType() && w_->heldPanelPressed(static_cast<QWidget*>(o))) return true;
                 if (e->type() != QEvent::MouseButtonPress || !o->isWidgetType() || !panel_ || !panel_->isAncestorOf(static_cast<QWidget*>(o))) return false;
                 noMenu_ = false;
                 CanvasWidget* c = w_->currentCanvas();

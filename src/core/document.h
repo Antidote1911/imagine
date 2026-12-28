@@ -196,6 +196,16 @@ public:
     // Affichage › Comparer avec l'original : l'homographie qui mène du document ouvert au canevas courant (rotations, tailles,
     // recadrages) ; dans l'historique, pas dans le fichier. Vide : inconnue (état relu d'un historique enregistré)
     std::optional<std::array<double, 9>> fromOpened = std::array<double, 9>{1, 0, 0, 0, 1, 0, 0, 0, 1};
+    // La taille donnée à l'image ouverte par les changements de taille faits depuis, le long de ses propres axes, et leurs
+    // réglages : Comparer refait ainsi ses styles et ses textes au lieu de l'étirer (PhotoCraft #28255). method : un Resample
+    struct OpenedSize {
+        double x = 1, y = 1;
+        uint8_t method = 0;
+        bool scaleStyles = true;
+        int noise = 0;
+        bool operator==(const OpenedSize&) const = default;
+    };
+    OpenedSize openedSize;
     std::optional<Timeline> timeline; // Fenêtre › Montage (dans l'historique et le fichier)
     int activeCountGroup = 0;
     // Lu dans un format qu'Imagine n'écrit pas (Affinity) : Enregistrer demande un autre fichier ; previewOnly : seul son

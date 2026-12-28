@@ -1682,10 +1682,16 @@ private:
         bool clear = false; // elle a des pixels transparents
     };
     std::optional<Compare> compare_;
+        bool focus = false; // la ligne a été saisie : les touches la déplacent
+        img::ViewColor viewColor; // la vue où before a été dessinée
+        std::array<bool, 4> colors{};
+        std::vector<bool> alphas;
     bool compareDrag_ = false;
     void paintCompare(QPainter& p);
     double compareCentre(CompareView view) const; // la ligne au milieu de l'image
     bool patternPreview_ = false;
+    void refreshCompared();
+    bool compareKey(const QKeyEvent& e);
     bool pixelArt_ = false;
     const img::Document& alone(const img::Document& doc, std::optional<img::Document>& copy);
     std::vector<uint64_t> besideHidden_; // ce que masque « Afficher le calque actif seul » dans les tuiles

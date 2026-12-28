@@ -272,6 +272,7 @@ private:
         Variables variables;
         std::optional<Timeline> timeline;
         std::optional<std::array<double, 9>> fromOpened = {};
+        Document::OpenedSize openedSize = {};
         std::optional<Document::RulerLine> ruler = {};
         uint64_t rulerFrame = 0;
         Document::FileInfo info = {};

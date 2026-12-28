@@ -244,7 +244,7 @@ public:
     void setActiveLayerOnly(bool on);
     // Le document tel qu'il a été ouvert ou créé (Comparer avec l'original), et la géométrie que le fichier enregistré en garde
     const img::Document& opened() const { return opened_; }
-    std::optional<std::array<double, 9>> savedGeometry(const img::Document& file) const;
+    void takeSavedGeometry(img::Document& file) const;
     // Fichier d'un objet lié : Version précédente le redresse aussi, comme l'objet placé
     bool upright() const { return upright_; }
     void setUpright(bool on) { upright_ = on; }
@@ -2204,6 +2204,7 @@ private:
     bool activeLayerOnly_ = false;
     std::optional<std::array<double, 9>> savedFrom_;
     QSize savedSize_;
+    img::Document::OpenedSize savedOpenedSize_;
     int alphaTarget_ = -1;     // couche alpha ciblée (panneau Couches)
     bool inkPass_ = false;     // eachInk en cours : ses états attendent la dernière encre
     std::optional<std::pair<QString, img::History::Change>> inkStep_;
