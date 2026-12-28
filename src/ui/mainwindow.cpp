@@ -1220,6 +1220,12 @@ void MainWindow::createDocks()
         if (CanvasWidget* c = currentCanvas()) c->setPanelHover(layer);
     });
     connect(layersPanel_, &LayersPanel::artboardLockClicked, this, [this] { setTool(Tool::Artboard); });
+    connect(layersPanel_, &LayersPanel::artboardRowClicked, this, [this] {
+        if (tools_.tool == Tool::Move) setTool(Tool::Artboard);
+    });
+    connect(layersPanel_, &LayersPanel::fieldLeft, this, [this] {
+        if (CanvasWidget* c = currentCanvas()) c->setFocus();
+    });
     connect(layersPanel_, &LayersPanel::editAdjustment, this, &MainWindow::editAdjustmentLayer);
     connect(layersPanel_, &LayersPanel::editContentsRequested, this, [this](int) { editSmartContents(); });
     connect(layersPanel_, &LayersPanel::editSmartFilterRequested, this, [this](int layer, int k) {

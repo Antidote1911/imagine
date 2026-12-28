@@ -1391,7 +1391,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
                  return std::any_of(d.layers().begin(), d.layers().end(), [&](const img::Layer& l) { return QString::fromStdString(l.name) == tr("Cadre") + QLatin1Char(' ') + QString::number(k); });
              };
              while (used(n)) ++n;
-             const auto c = askFrame(this, tr("Cadre") + QLatin1Char(' ') + QString::number(n), QSizeF(b.w, b.h), d.resolution);
+             const auto c = askFrame(this, tr("Cadre") + QLatin1Char(' ') + QString::number(n), QSizeF(b.w, b.h), d.resolution, true); // une taille laissée suit les calques, aussi dans une action (PhotoCraft #21724)
              if (!c) return;
              const std::string name = c->name.toStdString();
              s->editLayers([&](img::Document& doc) { return img::frameFromLayers(doc, name, c->width, c->height) >= 0; },
