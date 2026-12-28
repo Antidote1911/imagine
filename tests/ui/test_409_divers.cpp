@@ -29,7 +29,7 @@ private slots:
         QCOMPARE(int(d.layer(group).locks), 0);
         QCOMPARE(int(d.layer(plain).locks), int(img::LockPixels));
         // Le groupe seul prend Position
-        s->setActiveLayer(group);
+        s->setLayerSelection({group}, group);
         s->setSelectedLocks(img::LockPosition, img::LockPosition);
         QCOMPARE(int(d.layer(group).locks), int(img::LockPosition));
     }
@@ -57,6 +57,7 @@ private slots:
         MainWindow w;
         w.show();
         Session* s = w.newDocument(40, 40, false)->session();
+        s->doc().layer(0).pixels.fillRect(s->doc().bounds(), {200, 80, 40, 255}); // un calque vide ouvrirait une question
         QAction* tree = w.command(QStringLiteral("filter.render.tree"));
         QAction* flame = w.command(QStringLiteral("filter.render.pictureFrame"));
         QTRY_VERIFY(tree->isEnabled());
