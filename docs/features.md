@@ -1792,6 +1792,12 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - **Paths**: drag a row onto a button at the bottom of the panel to load the path as a selection, copy it or delete it.
 - **Type**: clicking a row in the Layers panel commits the text being typed.
 - **Saving**: changing only the selection no longer marks the document as modified.
+- Without a selection, Edit › Fill also covers the layer's pixels outside the canvas. On an artboard, the fill stops at its edge, scripted patterns included.
+- Filling with History also restores the transparency of the source: where it was empty, the layer is erased.
+- While the Fill dialog is open, the Eyedropper is shown and a click in the image picks the color; the chosen tool returns when the dialog closes.
+- Layers panel: with Ctrl held, the pointer becomes a hand over a thumbnail that loads as a selection, with +, − or × depending on Shift and Alt.
+- A new fill layer opens the Properties panel.
+- Layer Comps panel: double-clicking the name renames it in place; double-clicking beside it opens the options.
 - In the **Character** panel, an out-of-range value is replaced by the closest one.
 - Type: Horizontal and Vertical Type and the two Type Mask tools (`T`): a click starts point text, a drag a paragraph box; font, style, size, anti-aliasing, alignment and colour in the options bar and in the floating Contextual Task Bar under the text being typed (font, size, colour, alignment, Warp Text; drag it by its grip, pin or reset its position, Window › Contextual Task Bar); Ctrl+Enter or Esc commits, Ctrl+. cancels; text layers stay editable through resizing and transforms; Type menu: anti-aliasing, orientation, Create Work Path, Convert to Shape, point/paragraph conversion, Rasterize Type Layer
 - While editing text, Alt+Backspace and Alt+Delete delete a word. Ctrl+Shift+L, C, R, J or F aligns the whole text left,

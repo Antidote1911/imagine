@@ -2252,7 +2252,6 @@ est terminée. Les écarts qui restent sont en section 7.
       (#7765), remplissage limité au plan de travail (#17467), boîtes Nouveau calque et Cadre (#18168, #17372, #19639, #18316), pourcentages
       dans Propriétés (#10784), Pipette pendant Remplacement de couleur (#26058), raccourcis et verrous du panneau (#4475, #4723, #4794),
       #14006, #14546, #14579, #16761, #13885, #14108, #18136. Série 408, essais de `test_404_calques.cpp`.
-- [ ] Remplissage par script : s'arrêter au plan de travail du calque (#17467). Remplir : prélever une couleur dans l'image (#14654).
 - [x] Menus des outils de peinture : Gomme en Carré (#11937), Maj + clic droit, modes de la Forme d'historique en Indexé et Bitmap (#12849).
       Alt + clic droit glissé : deux préférences (#17760, #25341), fraction du diamètre (#16793). Valeurs non touchées gardées (#16806). Barre
       d'outils : « … » (#14620), Alt + clic (#10301), outils gardés (#3569). Afficher grisé (#18528), icônes de Réorganiser (#16889), étape de
@@ -2301,6 +2300,8 @@ est terminée. Les écarts qui restent sont en section 7.
       (#6865), lignes du panneau Tracés glissées sur ses boutons (#6552, #6553), texte validé par un clic au panneau Calques (#5584), touches de
       page (#8057), Maj et la molette (#3695, #16778), barre d'espace pendant un tracé (#5748)
 - [ ] Alignement des outils vectoriels et des transformations sur la grille de pixels (#5751)
+- [x] Série 410, calques : Remplir hors de la zone de travail (#17466), essai `fillPastCanvas` ; motif par script limité au plan de travail (#17467), essai `scriptedFillStaysOnArtboard` ; Remplir avec l'historique efface où la source est vide ; Pipette montrée pendant Remplir (#14654), essai `fillShowsEyedropper` ; vignettes (#7165, #7824), essai `thumbnailLoads` ; Propriétés après un calque de remplissage (#4028) ; nom d'une composition changé sur place (#6496), essai `compRenamedInPlace` ; Ctrl + clic sur Nouveau calque relu par une action (#4475), essai `newLayerBelowInActions`.
+- [ ] Remplir : au-delà de 2^27 pixels, la zone de travail seule est remplie (#17466) ; le pointeur de #7824 ne change qu'au mouvement de la souris.
 - [x] Pointeur de la Sélection de tranche, flèche et couteau (#26587), boîte Diffusion rouverte où on l'a laissée (#29478). Déjà
       conforme : #19398 (tous les calques collés sont sélectionnés). Série 401, essai `sliceSelectPointerAndDiffusePlace`.
 - [x] Menu du panneau Calques réduit au sous-menu Groupe d'onglets pendant un recadrage (#17661) ; barre des tâches sous la boîte de

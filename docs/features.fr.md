@@ -1943,6 +1943,12 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - **Tracés** : glissez une ligne sur un bouton du bas du panneau pour récupérer le tracé comme sélection, le copier ou le supprimer.
 - **Texte** : un clic sur une ligne du panneau Calques valide la saisie.
 - **Enregistrement** : changer seulement la sélection ne marque plus le document comme modifié.
+- Sans sélection, Édition › Remplir prend aussi les pixels du calque situés hors de la zone de travail. Sur un plan de travail, le remplissage s'arrête à son bord, motifs par script compris.
+- Remplir avec l'historique rend aussi la transparence de la source : là où elle était vide, le calque s'efface.
+- Pendant la boîte Remplir, la Pipette est montrée et un clic dans l'image prélève la couleur ; l'outil choisi revient à la fermeture.
+- Panneau Calques : avec Ctrl, le pointeur devient une main au-dessus d'une vignette qui se charge en sélection, avec +, − ou × selon Maj et Alt.
+- Un nouveau calque de remplissage ouvre le panneau Propriétés.
+- Panneau Compositions de calques : un double-clic sur le nom le change sur place, à côté il ouvre les options.
 - Dans le panneau **Caractère**, une valeur hors plage est remplacée par la plus proche.
 - Texte : outils Texte horizontal et vertical et les deux Masques de texte (`T`) : un clic pose un texte de point, un glisser un cadre de paragraphe ; police, style, taille, lissage, alignement et couleur dans la barre d'options et dans la barre des tâches contextuelle qui flotte sous le texte saisi (police, corps, couleur, alignement, texte déformé ; déplacée par sa poignée, position épinglée ou réinitialisée, Fenêtre › Barre des tâches contextuelle) ; Ctrl + Entrée ou Échap valide, Ctrl + . annule ; les calques de texte restent modifiables après une taille d'image ou une transformation ; menu Texte : lissage, orientation, Créer un tracé de travail, Convertir en forme, conversion point/paragraphe, Pixelliser le calque de texte
 - Pendant la saisie d'un texte, Alt+Retour arrière et Alt+Suppr effacent un mot. Ctrl+Maj+L, C, R, J ou F aligne tout le
