@@ -2,6 +2,7 @@
 #include "startfolder.h"
 
 #include <QCheckBox>
+#include <QMessageBox>
 #include <QComboBox>
 #include <QDate>
 #include <QDialogButtonBox>
@@ -254,6 +255,12 @@ BatchDialog::BatchDialog(QWidget* parent, const std::vector<img::ActionSet>& set
     connect(box, &QDialogButtonBox::accepted, this, [this, box] {
         Q_UNUSED(box);
         const BatchSettings s = settings();
+        // Un dossier qui manque se dit ; la boîte reste ouverte avec ses choix (PhotoCraft #13669)
+        const bool noSource = !droplet_ && s.source == BatchSettings::Source::Folder && s.inputDir.trimmed().isEmpty();
+        if (noSource || (!droplet_ && s.destination == BatchSettings::Destination::Folder && s.outputDir.trimmed().isEmpty())) {
+            QMessageBox::warning(this, tr("Traitement par lots"), noSource ? tr("Vous devez choisir un dossier source.") : tr("Vous devez choisir un dossier de destination."));
+            return;
+        }
         QSettings st;
         st.beginGroup(droplet_ ? QStringLiteral("droplet") : QStringLiteral("batch"));
         if (droplet_) {
@@ -315,9 +322,9 @@ void BatchDialog::updateState()
     const bool log = errors_->currentIndex() == 1;
     chooseLog_->setEnabled(log);
     logLabel_->setText(log ? logFile_ : QString());
-    // OK : une action, un dossier source s'il le faut, un dossier de destination s'il le faut, un journal s'il le faut
+    // OK : une action et un journal s'il le faut ; un droplet attend aussi ses dossiers, que le traitement par lots réclame à OK
     if (auto* box = findChild<QDialogButtonBox*>())
-        box->button(QDialogButtonBox::Ok)->setEnabled(action_->count() > 0 && (!folder || !inputDir_.isEmpty()) && (!toFolder || !outputDir_.isEmpty()) &&
+        box->button(QDialogButtonBox::Ok)->setEnabled(action_->count() > 0 && (!droplet_ || !toFolder || !outputDir_.isEmpty()) &&
                                                       (!log || !logFile_.isEmpty()) && (!droplet_ || !dropletPath_.isEmpty()));
     updateExample();
 }

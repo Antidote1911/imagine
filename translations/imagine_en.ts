@@ -1985,6 +1985,14 @@
         <source>Choisissez un dossier pour la sortie du droplet…</source>
         <translation>Choose a folder for the droplet output…</translation>
     </message>
+    <message>
+        <source>Vous devez choisir un dossier source.</source>
+        <translation>You must choose a source folder.</translation>
+    </message>
+    <message>
+        <source>Vous devez choisir un dossier de destination.</source>
+        <translation>You must choose a destination folder.</translation>
+    </message>
 </context>
 <context>
     <name>BlendIfSlider</name>
@@ -15581,8 +15589,8 @@ Do you want to continue?</translation>
         <translation>Move</translation>
     </message>
     <message>
-        <source>Panorama sans titre %1</source>
-        <translation>Untitled_Panorama%1</translation>
+        <source>Panorama_sans_titre-%1</source>
+        <translation>Untitled_Panorama-%1</translation>
     </message>
     <message>
         <source>Certaines images n&apos;ont pas pu être alignées automatiquement.</source>

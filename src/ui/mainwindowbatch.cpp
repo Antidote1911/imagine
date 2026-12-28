@@ -1030,7 +1030,15 @@ CanvasWidget* MainWindow::photomerge(const PhotomergeChoice& choice, QString& er
     auto* session = new Session(std::move(*r.doc), !blended ? tr("Déplacement") : filled ? tr("Remplir") : tr("Fusion automatique des calques"));
     session->setUnsaved(true); // jamais enregistré : le fermer demande de l'enregistrer (PhotoCraft #29212)
     if (r.before) session->setSnapshot(*r.before);
-    session->setUntitledName(tr("Panorama sans titre %1").arg(++panoramaCounter_));
+    // Le premier numéro qu'aucun document ouvert ne porte (PhotoCraft #14093)
+    int number = 1;
+    const auto taken = [this](const QString& name) {
+        for (int i = 0; i < area_->count(); ++i)
+            if (canvasAt(i)->session()->title() == name) return true;
+        return false;
+    };
+    while (taken(tr("Panorama_sans_titre-%1").arg(number))) ++number;
+    session->setUntitledName(tr("Panorama_sans_titre-%1").arg(number));
     if (warning && r.unplaced > 0) *warning = tr("Certaines images n'ont pas pu être alignées automatiquement.");
     return addCanvas(session);
 }

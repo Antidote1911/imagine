@@ -4170,7 +4170,7 @@ private slots:
         });
         w.command(QStringLiteral("file.automate.photomerge"))->trigger();
         s = w.currentSession();
-        QVERIFY(s->title().startsWith(QStringLiteral("Panorama sans titre 1")));
+        QVERIFY(s->title().startsWith(QStringLiteral("Panorama_sans_titre-1")));
         QCOMPARE(s->doc().layerCount(), 3);
         QCOMPARE(s->doc().selectedLayers().size(), size_t(3));
         QCOMPARE(s->doc().layer(2).name, std::string("a.png"));
@@ -4191,6 +4191,7 @@ private slots:
         auto* fallback = w.photomerge(choice, failed, &warning);
         QVERIFY(fallback && !warning.isEmpty());
         Session* merged = fallback->session();
+        QCOMPARE(merged->title(), QStringLiteral("Panorama_sans_titre-2")); // le premier numéro libre (PhotoCraft #14093)
         const auto& top = merged->doc().layer(1);
         QVERIFY(top.mask && top.mask->value(0, 0) == 0);
         QCOMPARE(merged->doc().selectedLayers().size(), size_t(2));

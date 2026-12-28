@@ -5047,7 +5047,7 @@ private slots:
         QVERIFY(red.save(in.filePath(QStringLiteral("a.png"))));
         QVERIFY(QFile(in.filePath(QStringLiteral("notes.txt"))).open(QIODevice::WriteOnly));
 
-        // La boîte : Exécuter, Source, Destination, Dénomination ; OK attend un dossier source
+        // La boîte : Exécuter, Source, Destination, Dénomination ; OK dit quel dossier manque (PhotoCraft #13669)
         QTimer::singleShot(0, &w, [&] {
             auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
             QVERIFY(dlg);
@@ -5055,7 +5055,7 @@ private slots:
             QCOMPARE(dlg->findChild<QComboBox*>(QStringLiteral("batchAction"))->count(), 2);
             QCOMPARE(dlg->findChild<QComboBox*>(QStringLiteral("batchSource"))->currentText(), QStringLiteral("Dossier"));
             QCOMPARE(dlg->findChild<QLabel*>(QStringLiteral("batchExample"))->text(), QStringLiteral("Exemple : MonFichier.gif"));
-            QVERIFY(!dlg->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->isEnabled());
+            QVERIFY(dlg->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->isEnabled());
             dlg->reject();
         });
         w.command(QStringLiteral("file.automate.batch"))->trigger();
