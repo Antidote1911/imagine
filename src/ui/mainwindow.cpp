@@ -1315,7 +1315,7 @@ void MainWindow::createDocks()
                               if (!c) return std::nullopt;
                               return c->toDoc(c->unrotate(c->mapFromGlobal(global)));
                           },
-                          [this]() -> QWidget* { return currentCanvas(); }});
+                          [this]() -> QWidget* { return currentCanvas(); }, [this](const QKeyEvent& e) { return viewKeyUnderDialog(e); }});
     connect(propertiesPanel_, &PropertiesPanel::canvasSizeRequested, this, [this](const QRect& r) {
         // Sans avertissement, même si l'image est rognée (règle de PhotoCraft pour ce panneau)
         if (Session* s = idleSession()) s->resizeCanvas(r, s->docColor(toRgba8(tools_.background)));

@@ -368,10 +368,26 @@ QWidget* attach(QWidget* dialog, Drag d, Pick picked)
         }
     };
     dialog->installEventFilter(new Shown(o));
+    takeViewKeys(dialog);
     return o;
 }
 
 } // namespace
+
+void takeViewKeys(QWidget* dialog)
+{
+    struct Keys : QObject {
+        using QObject::QObject;
+        bool eventFilter(QObject*, QEvent* e) override
+        {
+            return e->type() == QEvent::KeyPress && source().viewKey && source().viewKey(*static_cast<QKeyEvent*>(e));
+        }
+    };
+    if (dialog->findChild<QObject*>(QStringLiteral("viewKeys"), Qt::FindDirectChildrenOnly)) return;
+    auto* keys = new Keys(dialog);
+    keys->setObjectName(QStringLiteral("viewKeys"));
+    dialog->installEventFilter(keys);
+}
 
 void placeBeside(QWidget* dialog, QWidget* view)
 {

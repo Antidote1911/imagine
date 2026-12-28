@@ -142,6 +142,24 @@ void MainWindow::triggerByKey(QAction* a)
     if (a != commands_.value(QStringLiteral("edit.clear")) || !fillByDelete()) a->trigger();
 }
 
+bool MainWindow::viewKeyUnderDialog(const QKeyEvent& e)
+{
+    if (!currentCanvas()) return false;
+    QList<QKeySequence> keys{QKeySequence(e.keyCombination())};
+    // « + » se tape avec Maj sur certains claviers
+    if (const QString text = e.text(); text.size() == 1 && text[0].isPrint() && !text[0].isLetter())
+        keys << QKeySequence(QKeyCombination(e.modifiers() & ~Qt::ShiftModifier, static_cast<Qt::Key>(text[0].unicode())));
+    QList<QAction*> views{zoomVariants_[0], zoomVariants_[1]};
+    for (const char* id : {"view.zoomIn", "view.zoomOut", "view.fitOnScreen", "view.actualPixels", "view.proofColors", "view.gamutWarning"})
+        views << commands_.value(QLatin1String(id));
+    for (QAction* a : std::as_const(views)) {
+        if (!a || !a->isEnabled() || std::ranges::none_of(keys, [a](const QKeySequence& k) { return a->shortcuts().contains(k); })) continue;
+        if (!e.isAutoRepeat() || a->autoRepeat()) a->trigger();
+        return true;
+    }
+    return false;
+}
+
 void MainWindow::deleteKey()
 {
     Session* s = idleSession();

@@ -1,4 +1,6 @@
 #include "selectmaskdialog.h"
+#include "fullwindow.h"
+#include "preferences.h"
 
 #include "icons.h"
 
@@ -384,10 +386,12 @@ protected:
     }
     void wheelEvent(QWheelEvent* e) override
     {
-        if (e->modifiers() & (Qt::ControlModifier | Qt::AltModifier)) {
-            zoomAt(e->position(), e->angleDelta().y() > 0 ? 1.25 : 0.8);
+        // Comme sur l'image : Alt zoome, ou la molette seule avec « Zoom avec la molette de défilement » (PhotoCraft #21311)
+        QPointF pan;
+        if (const double factor = fullwindow::wheel(e, wheelZooms_, pan); factor != 1) {
+            zoomAt(e->position(), factor);
         } else {
-            origin_ += QPointF(e->angleDelta().x(), e->angleDelta().y()) / 2;
+            origin_ += pan / 2;
             fitted_ = false;
             update();
         }
@@ -400,6 +404,7 @@ private:
     double scale_ = 1;
     QPointF origin_;
     bool fitted_ = true, first_ = true, space_ = false, panning_ = false, resizing_ = false;
+    const bool wheelZooms_ = Preferences::load().wheelZooms;
     QPointF panFrom_, mouse_, resizeAt_;
     double resizeSize_ = 30, resizeHardness_ = 100;
 };

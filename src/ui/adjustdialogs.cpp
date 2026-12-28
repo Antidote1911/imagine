@@ -739,6 +739,7 @@ QCursor AdjustDialog::locatorCursor()
 
 bool AdjustDialog::run(const QString& label, bool layerCopy)
 {
+    if (!embedded_) imagepick::takeViewKeys(this);
     if (pane_ && !findChild<QWidget*>(QStringLiteral("canvasDrag"), Qt::FindDirectChildrenOnly) &&
         !findChild<QWidget*>(QStringLiteral("canvasPick"), Qt::FindDirectChildrenOnly))
         imagepick::attachDrag(this, {[this] { return pane_ != nullptr; }, [this](QPointF p, Qt::KeyboardModifiers) { centerPane(p); }, [](QPointF) {}, {}, {},

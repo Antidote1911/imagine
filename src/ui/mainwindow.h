@@ -219,6 +219,8 @@ public:
     std::vector<ContextItem> layerContextItems(int layer, int part); // part : LayersPanel::MenuPart
     std::vector<ContextItem> canvasContextItems(QPointF docPos);
     std::vector<ContextItem> eyedropperItems(QPoint docPixel); // Pipette : taille de l'échantillon et copie de la couleur
+    std::vector<ContextItem> layerPickItems(QPointF docPos);
+    bool viewKeyUnderDialog(const QKeyEvent& e); // la touche a zoomé l'image derrière la boîte
     bool twoShapesPicked() const; // Sélection de tracé, avec deux calques de forme choisis et rien d'autre
     std::vector<ContextItem> textContextItems(CanvasWidget* canvas, QPointF docPos); // pendant la saisie d'un texte
     std::vector<ContextItem> textLayerContextItems(CanvasWidget* canvas, int layer); // outils Texte, sur un texte validé

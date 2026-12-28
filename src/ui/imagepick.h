@@ -11,6 +11,7 @@
 #include <functional>
 #include <optional>
 
+class QKeyEvent;
 class QObject;
 class QWidget;
 class QPainter;
@@ -24,6 +25,7 @@ struct Source {
     std::function<int()> sampleSize;                              // « Taille d'échantillonnage » de la Pipette
     std::function<std::optional<QPointF>(QPoint global)> docPointF; // le point du document, sans arrondi
     std::function<QWidget*()> view;                               // la vue (reçoit la molette pendant un glisser)
+    std::function<bool(const QKeyEvent&)> viewKey = {};           // une touche de zoom ou d'épreuve, prise par la vue
 };
 void setSource(QObject* owner, Source s); // jusqu'à la destruction de owner ; la fenêtre précédente reprend alors la main
 int sampleSize();
@@ -51,6 +53,8 @@ struct Drag {
     std::function<void(QPainter&)> paint = {}; // poignées en coordonnées de la vue
     std::function<QCursor(QPointF)> cursor = {};
 };
+// Ce qu'aucun champ de la boîte n'a pris : zoom, Épreuvage et Couleurs non imprimables agissent sur l'image (PhotoCraft #14022)
+void takeViewKeys(QWidget* dialog);
 QWidget* attachDrag(QWidget* dialog, Drag d);
 void placeBeside(QWidget* dialog, QWidget* view);
 // Pipette disponible tant que la boîte reste ouverte, sans intercepter les clics dans celle-ci.
