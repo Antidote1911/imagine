@@ -17063,6 +17063,10 @@ Do you want to continue?</translation>
         <source>Forme importée</source>
         <translation>Imported Brush</translation>
     </message>
+    <message>
+        <source>Le document enregistré n&apos;est plus ouvert.</source>
+        <translation>The saved document is no longer open.</translation>
+    </message>
 </context>
 <context>
     <name>MatchFontDialog</name>
@@ -22484,6 +22488,10 @@ Use higher values to reduce the shakiness of brush strokes</translation>
     <message>
         <source>Présentation</source>
         <translation>Presentation</translation>
+    </message>
+    <message>
+        <source>Majuscules</source>
+        <translation>Uppercase</translation>
     </message>
 </context>
 <context>

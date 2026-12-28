@@ -933,6 +933,15 @@ static QString typedFilter(QString filter, const QString& typed)
     return filter.insert(at, first + QLatin1Char(' '));
 }
 
+// Préférences › Extension de fichier : en minuscules, l'extension tapée le devient ; en majuscules, elle reste comme elle est
+// tapée et seul le nom proposé change (PhotoCraft #1941, #25909). Un fichier qui existe garde son nom : l'écrire à côté en
+// ferait un second
+static QString withExtensionCase(const QString& path, bool lower)
+{
+    const qsizetype n = QFileInfo(path).suffix().size();
+    return lower && !QFileInfo::exists(path) ? path.chopped(n) + path.last(n).toLower() : path;
+}
+
 // Fichier › Enregistrer une copie : nom proposé « nom copie », comme dans Photoshop, ou le sien s'il n'a jamais été enregistré (PhotoCraft #14169) ; le document garde son fichier
 bool MainWindow::saveACopy(CanvasWidget* canvas)
 {
@@ -948,17 +957,19 @@ bool MainWindow::saveACopy(CanvasWidget* canvas)
     QString filter, wanted = suffix;
     // et, d'eux, ceux qui prennent le mode et la profondeur du document (PhotoCraft #14170)
     QStringList filters = saveformats::dialogFilters(wanted, &filter, nullptr, &s->doc().color.format);
-    const QString typed = typedSuffix(wanted, s->path());
+    const QString typed = prefs_.lowercaseExtension ? typedSuffix(wanted, s->path()) : wanted.toUpper();
     filters.replaceInStrings(filter, typedFilter(filter, typed));
     filter = typedFilter(filter, typed);
     const QString start = startFile(dir, (prefs_.doNotAppendCopy || s->path().isEmpty() ? base : tr("%1 copie").arg(base)) + QLatin1Char('.') + typed);
     QString path = QFileDialog::getSaveFileName(this, tr("Enregistrer une copie"), start, filters.join(QStringLiteral(";;")), &filter);
     if (path.isEmpty()) return false;
-    if (const QString chosen = path; QFileInfo(path).suffix().isEmpty()) {
+    const QString chosen = path;
+    if (QFileInfo(path).suffix().isEmpty()) {
         const qsizetype star = filter.indexOf(QStringLiteral("*."));
         path += QLatin1Char('.') + filter.mid(star + 2).section(QRegularExpression(QStringLiteral("[ )]")), 0, 0);
-        if (!mayReplace(this, chosen, path)) return false;
     }
+    path = withExtensionCase(path, prefs_.lowercaseExtension);
+    if (path != chosen && !mayReplace(this, chosen, path)) return false;
     if (!saveformats::copyTakes(s->doc().color.format, QFileInfo(path).suffix().toLower())) { // une extension tapée à la main
         QMessageBox::warning(this, tr("Enregistrer une copie"), tr("Choisissez un type de fichier qui prend le mode colorimétrique et la profondeur de ce document."));
         return false;
@@ -1079,10 +1090,10 @@ bool MainWindow::saveAs(CanvasWidget* canvas, QString* failure, bool fromSave)
     // Enregistrer sous n'offre que les types qui gardent tout le document ; Enregistrer qui doit demander un nom les garde tous
     // (PhotoCraft #26060)
     QStringList filters = saveformats::dialogFilters(suffix, &filter, fromSave ? nullptr : &s->doc());
-    const QString typed = typedSuffix(suffix, start);
+    const QString typed = s->path().isEmpty() && !prefs_.lowercaseExtension ? suffix.toUpper() : typedSuffix(suffix, start);
     filters.replaceInStrings(filter, typedFilter(filter, typed));
     filter = typedFilter(filter, typed);
-    if (s->path().isEmpty()) start += QLatin1Char('.') + suffix;
+    if (s->path().isEmpty()) start += QLatin1Char('.') + typed;
     else start = startFile(info.path(), info.completeBaseName() + QLatin1Char('.') + typed);
 
     QString path = QFileDialog::getSaveFileName(this, tr("Enregistrer sous"), start, filters.join(QStringLiteral(";;")), &filter);
@@ -1090,14 +1101,16 @@ bool MainWindow::saveAs(CanvasWidget* canvas, QString* failure, bool fromSave)
         saveAsCancelled_ = true;
         return false;
     }
-    if (const QString chosen = path; QFileInfo(path).suffix().isEmpty()) {
+    const QString chosen = path;
+    if (QFileInfo(path).suffix().isEmpty()) {
         // Pas d'extension saisie : celle du format choisi dans la liste
         const qsizetype star = filter.indexOf(QStringLiteral("*."));
         path += QLatin1Char('.') + filter.mid(star + 2).section(QRegularExpression(QStringLiteral("[ )]")), 0, 0);
-        if (!mayReplace(this, chosen, path)) {
-            saveAsCancelled_ = true;
-            return false;
-        }
+    }
+    path = withExtensionCase(path, prefs_.lowercaseExtension);
+    if (path != chosen && !mayReplace(this, chosen, path)) {
+        saveAsCancelled_ = true;
+        return false;
     }
     QSettings().setValue(QStringLiteral("files/lastDir"), QFileInfo(path).absolutePath());
     s->setSaveFolder(QFileInfo(path).absolutePath());

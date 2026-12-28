@@ -401,6 +401,7 @@ Preferences Preferences::load()
     p.autoRecovery = s.value(QStringLiteral("prefs/autoRecovery"), p.autoRecovery).toBool();
     p.recoveryMinutes = nearestRecoveryMinutes(s.value(QStringLiteral("prefs/recoveryMinutes"), p.recoveryMinutes).toInt());
     p.recoverOnLaunch = s.value(QStringLiteral("prefs/recoverOnLaunch"), p.recoverOnLaunch).toBool();
+    p.lowercaseExtension = s.value(QStringLiteral("prefs/lowercaseExtension"), p.lowercaseExtension).toBool();
     p.maximizePsd = std::clamp(s.value(QStringLiteral("prefs/maximizePsd"), p.maximizePsd).toInt(), 0, 2);
     p.pdfFirstPage = std::max(0, s.value(QStringLiteral("prefs/pdfFirstPage"), p.pdfFirstPage).toInt());
     p.pdfLastPage = std::max(0, s.value(QStringLiteral("prefs/pdfLastPage"), p.pdfLastPage).toInt());
@@ -560,6 +561,7 @@ void Preferences::save() const
     s.setValue(QStringLiteral("prefs/lutFolder"), lutFolder);
     s.setValue(QStringLiteral("prefs/imagePreviews"), imagePreviews);
     s.setValue(QStringLiteral("prefs/maximizePsd"), maximizePsd);
+    s.setValue(QStringLiteral("prefs/lowercaseExtension"), lowercaseExtension);
     s.setValue(QStringLiteral("prefs/autoRecovery"), autoRecovery);
     s.setValue(QStringLiteral("prefs/recoveryMinutes"), recoveryMinutes);
     s.setValue(QStringLiteral("prefs/recoverOnLaunch"), recoverOnLaunch);
@@ -1209,7 +1211,11 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     auto* maximize = askCombo(QStringLiteral("prefsMaximizePsd"), prefs.maximizePsd);
     auto* files = new QFormLayout;
     files->addRow(QCoreApplication::translate("Preferences", "Aperçus d'image :"), previews);
-    files->addRow(QCoreApplication::translate("Preferences", "Extension de fichier :"), greyedCombo({QCoreApplication::translate("Preferences", "Minuscules")}));
+    auto* extension = new QComboBox; // PhotoCraft #1941, #25903
+    extension->setObjectName(QStringLiteral("prefsFileExtension"));
+    extension->addItems({QCoreApplication::translate("Preferences", "Minuscules"), QCoreApplication::translate("Preferences", "Majuscules")});
+    extension->setCurrentIndex(prefs.lowercaseExtension ? 0 : 1);
+    files->addRow(QCoreApplication::translate("Preferences", "Extension de fichier :"), extension);
     auto* recovery = check(QCoreApplication::translate("Preferences", "Enregistrer automatiquement les informations de récupération toutes les"), prefs.autoRecovery);
     recovery->setObjectName(QStringLiteral("prefsAutoRecovery"));
     auto* recoveryEvery = new QComboBox;
@@ -2405,6 +2411,7 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     prefs.lutFolder = lutFolder->text();
     prefs.imagePreviews = previews->currentIndex();
     prefs.maximizePsd = maximize->currentIndex();
+    prefs.lowercaseExtension = extension->currentIndex() == 0;
     prefs.autoRecovery = recovery->isChecked();
     prefs.recoveryMinutes = recoveryEvery->currentData().toInt();
     prefs.recoverOnLaunch = recoverOnLaunch->isChecked();
