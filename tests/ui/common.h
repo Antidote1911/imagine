@@ -762,6 +762,8 @@ struct ResultPreview {
         const Tool tool = w.tools().tool;
         const bool overlay = tool == Tool::CloneStamp || tool == Tool::Healing || tool == Tool::BackgroundEraser || tool == Tool::AdjustmentBrush || (mods & Qt::ShiftModifier) || s->doc().hasSelection();
         if (seen == clicked) return overlay || drawn == redrawn ? QString() : QStringLiteral("la vue dessine autre chose");
+        // Tenue, la Forme d'historique artistique fait partir d'autres traits : sur une machine lente, le clic dure assez pour cela
+        if (tool == Tool::ArtHistoryBrush && seen == pressed) return {};
         int wrong = 0, most = 0, tiles = 0;
         for (const auto& [key, px] : clicked) {
             const auto it = seen.find(key);

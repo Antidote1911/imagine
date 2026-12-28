@@ -6708,6 +6708,7 @@ private slots:
         for (const Tool tool : {Tool::Brush, Tool::Pencil}) {
             w.setTool(tool);
             w.tools().pencil = {.size = 5, .hardness = 1};
+            w.tools().pencil.smoothing.amount = 0; // lissé, le trait attend un second point après une pause
             w.tools().foreground = tool == Tool::Pencil ? Qt::green : Qt::blue;
             const auto painted = [&](int x) { return d.layer(d.active()).pixelAt(x, 50) == img::Rgba8{0, uint8_t(tool == Tool::Pencil ? 255 : 0), uint8_t(tool == Tool::Pencil ? 0 : 255), 255}; };
             const int before = s->history().index();

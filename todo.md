@@ -2374,8 +2374,9 @@ est terminée. Les écarts qui restent sont en section 7.
 - [ ] Un recadrage de perspective non rectangulaire garde la forme vectorielle ; PhotoCraft la pixellise (#11800).
 - [x] Vérification mémoire de la série 410 : 2267 essais sur 2270 réussis, aucune erreur d'AddressSanitizer. Deux des trois échecs
       venaient de la charge (ils passent seuls).
-- [ ] `paintSmallRules`, trait arrêté par Échap : échoue une fois sur deux en version de vérification mémoire, plus lente. L'essai
-      dit maintenant quel point est faux.
+- [x] `paintSmallRules` et `brushResultPreviewModes` échouaient parfois en version de vérification mémoire, plus lente : le Crayon y
+      gardait son lissage, et un clic lent sur la Forme d'historique artistique devenait un appui prolongé. Essais corrigés.
+- [x] Vérification mémoire de la série 412 : 2351 essais sur 2353 réussis (les deux ci-dessus), aucune erreur d'AddressSanitizer.
 - [x] Echelle basée sur le contenu retient Quantité, Protéger et les tons chair jusqu'à la fermeture d'Imagine (PhotoCraft #30921).
       Essai `casAmountAlerts`.
 - [x] Récupérer la sélection : la couche du mode Masque ne finit la liste, choisie, que si le calque actif n'a pas de source à lui
