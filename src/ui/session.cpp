@@ -12709,7 +12709,7 @@ bool Session::backgroundFromLayer(img::Rgba8 fill)
     editingMask_ = false;
     emit layersChanged();
     emit pixelsChanged(docRect());
-    commit(tr("Arrière-plan d'après un calque"));
+    commit(tr("Convertir en arrière-plan")); // PhotoCraft #17305
     return true;
 }
 

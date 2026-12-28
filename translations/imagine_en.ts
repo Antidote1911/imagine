@@ -6762,6 +6762,14 @@ or drop a file in the window.</translation>
         <source>Deux tailles donneraient le même fichier « %1 » ; donnez un suffixe à chacune.</source>
         <translation>Two sizes would make the same file “%1”; give each its own suffix.</translation>
     </message>
+    <message>
+        <source>« %1 » existe déjà ; rien n&apos;a été écrit. Choisissez un autre dossier ou changez le suffixe.</source>
+        <translation>“%1” already exists; nothing was written. Choose another folder or change the suffix.</translation>
+    </message>
+    <message>
+        <source>« %1 » existe déjà.</source>
+        <translation>“%1” already exists.</translation>
+    </message>
 </context>
 <context>
     <name>ExportDataSetsDialog</name>
@@ -16870,6 +16878,10 @@ Do you want to continue?</translation>
     <message>
         <source>Le Presse-papiers ne contient aucune image.</source>
         <translation>The clipboard contains no image.</translation>
+    </message>
+    <message>
+        <source>Choisissez un type de fichier qui prend le mode colorimétrique et la profondeur de ce document.</source>
+        <translation>Choose a file type that supports this document&apos;s color mode and bit depth.</translation>
     </message>
 </context>
 <context>
@@ -30228,10 +30240,6 @@ Use higher values to reduce the shakiness of brush strokes</translation>
         <translation>Layer from Background</translation>
     </message>
     <message>
-        <source>Arrière-plan d&apos;après un calque</source>
-        <translation>Background from Layer</translation>
-    </message>
-    <message>
         <source>Groupe %1</source>
         <translation>Group %1</translation>
     </message>
@@ -30663,6 +30671,10 @@ Use higher values to reduce the shakiness of brush strokes</translation>
     <message>
         <source>Ajouter un masque filtrant</source>
         <translation>Add Filter Mask</translation>
+    </message>
+    <message>
+        <source>Convertir en arrière-plan</source>
+        <translation>Convert to Background</translation>
     </message>
 </context>
 <context>

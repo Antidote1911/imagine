@@ -1041,8 +1041,13 @@ bool runConvertProfile(QWidget* parent, Session* s)
             if (flat) img::flattenNative(doc, name);
             if (discard) img::discardColorAdjustments(doc);
             const bool frozen = !flat && freeze && img::rasterizeSmartObjects(doc);
-            // Le document est déjà dans ce profil, aux mêmes couleurs : rien à convertir
-            if (const img::IccProfilePtr own = img::embeddedProfile(doc.color); own && doc.color.format.mode != ColorMode::Indexed && img::sameColors(own, p)) return flat || discard || frozen;
+            // Le document est déjà dans ce profil, aux mêmes couleurs : rien à convertir. Aplati ou pixellisé, il prend quand même
+            // le profil demandé (PhotoCraft #14261)
+            if (const img::IccProfilePtr own = img::embeddedProfile(doc.color); own && doc.color.format.mode != ColorMode::Indexed && img::sameColors(own, p)) {
+                if (!flat && !discard && !frozen) return false;
+                doc.color.setProfile(p);
+                return true;
+            }
             return img::convertToProfile(doc, p, o);
         };
     };

@@ -835,6 +835,9 @@ void resizeCanvas(Document& doc, Rect r)
 std::pair<int, int> fitSize(int width, int height, int boxW, int boxH, bool enlarge)
 {
     if (width <= 0 || height <= 0) return {width, height};
+    // Un côté à 0 ne contraint pas : il vaut celui de l'image (PhotoCraft #6766)
+    if (boxW <= 0) boxW = width;
+    if (boxH <= 0) boxH = height;
     const double k = std::min(double(boxW) / width, double(boxH) / height);
     if (k > 1.0 && !enlarge) return {width, height};
     return {std::max(1, int(std::lround(width * k))), std::max(1, int(std::lround(height * k)))};

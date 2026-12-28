@@ -20,6 +20,7 @@
 #include "filtergallery.h"
 #include "icons.h"
 #include "imagedialogs.h"
+#include "opacityfield.h"
 #include "optionsbar.h"
 #include "patternpicker.h"
 #include "propertiespanel.h"
@@ -1176,10 +1177,12 @@ void MainWindow::fadeDialog()
     if (!s) return;
     const std::optional<QString> what = s->fadeable();
     if (!what) return;
-    // La boîte de Photoshop : Opacité, Mode, Aperçu
+    // La boîte de Photoshop : Opacité et Mode ; à droite OK, Annuler et Aperçu, de haut en bas (PhotoCraft #13815)
     QDialog dlg(this);
     dlg.setWindowTitle(tr("Atténuer"));
-    auto* form = new QFormLayout(&dlg);
+    auto* across = new QHBoxLayout(&dlg);
+    auto* form = new QFormLayout;
+    across->addLayout(form, 1);
     auto* opacityRow = new QHBoxLayout;
     auto* slider = new QSlider(Qt::Horizontal);
     // La boîte repart de la dernière atténuation validée (PhotoCraft)
@@ -1187,11 +1190,8 @@ void MainWindow::fadeDialog()
     static img::BlendMode lastMode = img::BlendMode::Normal;
     slider->setRange(0, 100);
     slider->setValue(lastOpacity);
-    auto* opacity = new QSpinBox;
+    auto* opacity = new OpacityField(lastOpacity, true);
     opacity->setObjectName(QStringLiteral("fadeOpacity"));
-    opacity->setRange(0, 100);
-    opacity->setValue(lastOpacity);
-    opacity->setSuffix(QStringLiteral(" %"));
     opacityRow->addWidget(slider, 1);
     opacityRow->addWidget(opacity);
     connect(slider, &QSlider::valueChanged, opacity, &QSpinBox::setValue);
@@ -1205,9 +1205,12 @@ void MainWindow::fadeDialog()
     preview->setChecked(true);
     form->addRow(tr("Opacité :"), opacityRow);
     form->addRow(tr("Mode :"), mode);
-    form->addRow(QString(), preview);
-    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
-    form->addRow(buttons);
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, Qt::Vertical);
+    auto* column = new QVBoxLayout;
+    column->addWidget(buttons);
+    column->addWidget(preview);
+    column->addStretch(1);
+    across->addLayout(column);
     connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
     const auto update = [&] {
         if (preview->isChecked()) s->fadePreview(opacity->value(), blendModeOf(mode));

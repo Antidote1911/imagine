@@ -2097,7 +2097,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
                  const auto field = [&](const char* name, int value) {
                      auto* spin = new QSpinBox;
                      spin->setObjectName(QLatin1String(name));
-                     spin->setRange(1, kMaxSide);
+                     spin->setRange(0, kMaxSide); // 0 : ce côté ne contraint pas (PhotoCraft #6766)
                      spin->setSuffix(tr(" pixels"));
                      spin->setValue(value);
                      return spin;

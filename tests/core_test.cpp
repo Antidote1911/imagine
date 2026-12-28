@@ -34877,6 +34877,9 @@ static void testFitSize()
     CHECK((fitSize(3000, 4000, 1000, 1000, false) == std::pair<int, int>{750, 1000}));
     CHECK((fitSize(400, 300, 1000, 1000, false) == std::pair<int, int>{400, 300}));
     CHECK((fitSize(400, 300, 1000, 1000, true) == std::pair<int, int>{1000, 750}));
+    CHECK((fitSize(400, 300, 0, 150, true) == std::pair<int, int>{200, 150})); // un côté à 0 ne contraint pas (PhotoCraft #6766)
+    CHECK((fitSize(400, 300, 100, 0, false) == std::pair<int, int>{100, 75}));
+    CHECK((fitSize(400, 300, 0, 0, true) == std::pair<int, int>{400, 300}));
     CHECK((fitSize(1000, 1, 10, 10, false) == std::pair<int, int>{10, 1}));
 }
 

@@ -7,6 +7,7 @@
 #include "session.h"
 #include "psdfiles.h"
 
+#include "core/colormode.h"
 #include "core/exif.h"
 #include "core/lens.h"
 #include "imageio.h"
@@ -42,12 +43,20 @@ struct FileType {
 };
 constexpr FileType kTypes[] = {{"jpg", "JPEG"}, {"png", "PNG"}, {"psd", "PSD"}, {"tif", "TIFF"}};
 
+// Une source en niveaux de gris 8 bits s'écrit en RVB 8 bits, quel que soit le type de fichier (PhotoCraft #13990)
+void inRgb(img::Document& doc)
+{
+    if (doc.color.format.mode == img::ColorMode::Grayscale && doc.color.format.sample == img::SampleType::U8)
+        img::convertMode(doc, img::ColorMode::Rgb, false, {});
+}
+
 QImage loadFlat(const QString& path, QString& error)
 {
     if (QFileInfo(path).suffix().toLower() == QLatin1String("imagine")) {
         img::Document doc;
         if (!Session::readNative(path, doc, error)) return {};
         if (error = lensModeRefusal(doc.color.format); !error.isEmpty()) return {};
+        inRgb(doc);
         QImage image(doc.width(), doc.height(), QImage::Format_RGBA8888_Premultiplied);
         doc.composite(doc.bounds(), image.bits(), image.bytesPerLine());
         return image;
@@ -55,6 +64,7 @@ QImage loadFlat(const QString& path, QString& error)
     img::Document doc;
     if (!(psdfiles::matches(path) ? psdfiles::read(path, doc, error) : imageio::read(path, {}, doc, error))) return {};
     if (error = lensModeRefusal(doc.color.format); !error.isEmpty()) return {};
+    inRgb(doc);
     QImage image(doc.width(), doc.height(), QImage::Format_RGBA8888_Premultiplied);
     doc.composite(doc.bounds(), image.bits(), image.bytesPerLine());
     imageio::tag(image, imageio::shownProfile(doc)); // le profil suit l'image jusqu'au fichier écrit

@@ -1315,6 +1315,10 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op)
         options.halfGray = content == 'g';
         if (content != 'w' && content != 'k' && content != 'g' && content != 'c' && content != 'p') options.exact = tools_.pickedValues(content == 'b', d.color.format.mode);
         s->fill(toToolColor(color), options, tr("Remplir"), pattern);
+        if (content == 'c' && opColor(op.text)) { // la boîte Remplir s'ouvrira sur cette couleur (PhotoCraft #17471)
+            fillCustom_ = color;
+            fillCustomPick_.reset();
+        }
         return true;
     }
     case Kind::ScriptFill: {
