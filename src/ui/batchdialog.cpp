@@ -401,6 +401,38 @@ QString shellQuote(const QString& s)
     out.replace(QLatin1Char('\\'), QStringLiteral("\\\\")).replace(QLatin1Char('"'), QStringLiteral("\\\""));
     return QLatin1Char('"') + out + QLatin1Char('"');
 }
+
+#if !defined(Q_OS_WIN) && !defined(Q_OS_MACOS)
+// Une valeur d'une entrée de bureau, sur sa ligne
+QString desktopValue(QString s)
+{
+    return s.replace(QLatin1Char('\\'), QStringLiteral("\\\\")).replace(QLatin1Char('\n'), QStringLiteral("\\n")).replace(QLatin1Char('\r'), QStringLiteral("\\r"))
+        .replace(QLatin1Char('\t'), QStringLiteral("\\t"));
+}
+
+// Un mot de sa ligne Exec : entre guillemets, « " ` $ \ » précédés d'une barre oblique et « % » doublé (PhotoCraft #25039)
+QString execWord(const QString& s)
+{
+    QString out;
+    for (const QChar c : s) {
+        if (QStringLiteral("\"`$\\").contains(c)) out += QLatin1Char('\\');
+        out += c;
+        if (c == QLatin1Char('%')) out += c;
+    }
+    return desktopValue(QLatin1Char('"') + out + QLatin1Char('"'));
+}
+
+// La ligne Exec d'un lanceur : l'AppImage en cours, dont le programme est dans un dossier qui part avec elle, ou le Flatpak, dont
+// le chemin ne dit rien au gestionnaire de fichiers ; sinon le programme lui-même (PhotoCraft #25039)
+QString execLine(const QString& program, const QString& droplet)
+{
+    const QString last = QStringLiteral(" --droplet ") + execWord(droplet) + QStringLiteral(" %F");
+    if (const QString id = qEnvironmentVariable("FLATPAK_ID"); !id.isEmpty())
+        return QStringLiteral("flatpak run --file-forwarding ") + execWord(id) + QStringLiteral(" --droplet ") + execWord(droplet) + QStringLiteral(" @@ %F @@");
+    const QFileInfo image(qEnvironmentVariable("APPIMAGE"));
+    return execWord(image.isFile() && image.isExecutable() ? image.absoluteFilePath() : program) + last;
+}
+#endif
 } // namespace
 
 bool writeDroplet(const BatchSettings& s, const img::Action& action, const QString& program, QString& launcher, QString& error, const std::vector<img::ActionSet>& library)
@@ -455,8 +487,8 @@ bool writeDroplet(const BatchSettings& s, const img::Action& action, const QStri
 #else
     launcher = stem + QStringLiteral(".desktop");
     text = QStringLiteral("[Desktop Entry]\nType=Application\nName=%1\nComment=Droplet d'Imagine : exécute l'action sur les fichiers déposés.\n"
-                          "Exec=%2 --droplet %3 %F\nIcon=imagine\nTerminal=false\n")
-               .arg(QFileInfo(absolute).completeBaseName(), shellQuote(program), shellQuote(absolute))
+                          "Exec=%2\nIcon=imagine\nTerminal=false\n")
+               .arg(desktopValue(QFileInfo(absolute).completeBaseName()), execLine(program, absolute))
                .toUtf8();
 #endif
     QFile shim(launcher);
