@@ -317,6 +317,16 @@ PathPoint lockHandle(PathPoint anchor, PathPoint p)
     return {p.x, anchor.y + std::copysign(ax, dy)};
 }
 
+// Le x du pointeur reste, sur l'horizontale ou la diagonale, la plus proche des deux ; près de la verticale, rien n'est retenu
+// (PhotoCraft #12739, handle_step_keep_x)
+PathPoint lockPulledHandle(PathPoint anchor, PathPoint p)
+{
+    const double dx = p.x - anchor.x, dy = p.y - anchor.y, ax = std::abs(dx), ay = std::abs(dy);
+    if (2 * ay <= ax) return {p.x, anchor.y};
+    if (2 * ax <= ay) return p;
+    return {p.x, anchor.y + std::copysign(ax, dy)};
+}
+
 std::optional<std::pair<size_t, double>> hitSegment(const Subpath& s, PathPoint p, double tol)
 {
     const size_t n = s.knots.size();

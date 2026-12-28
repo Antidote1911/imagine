@@ -23335,6 +23335,9 @@ static void testPaths()
         CHECK((lockHandle({300, 300}, {360, 325}) == PathPoint{360, 360}));
         CHECK((lockHandle({300, 300}, {222, 440}) == PathPoint{222, 378}));
         CHECK((lockHandle({300, 300}, {360, 310}) == PathPoint{360, 300}) && (lockHandle({300, 300}, {310, 360}) == PathPoint{300, 360}));
+        // Tirée du point : le x reste, et rien n'est retenu près de la verticale (PhotoCraft #12739)
+        CHECK((lockPulledHandle({300, 300}, {360, 325}) == PathPoint{360, 300}) && (lockPulledHandle({300, 300}, {222, 440}) == PathPoint{222, 378}));
+        CHECK((lockPulledHandle({300, 300}, {310, 360}) == PathPoint{310, 360}));
         Subpath split = s;
         const size_t k = insertKnot(split, 0, 0.5);
         CHECK(k == 1 && split.knots.size() == 3 && split.knots[1].smooth);

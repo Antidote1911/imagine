@@ -7122,6 +7122,16 @@ void Session::turnVectorMask(img::Turn turn)
     commit(tr("Transformer le tracé"));
 }
 
+// Le nom de l'étape est celui de la commande (PhotoCraft #17898)
+static QString turnLabel(img::Turn turn)
+{
+    switch (turn) {
+    case img::Turn::FlipHorizontal: return Session::tr("Symétrie axe horizontal");
+    case img::Turn::FlipVertical: return Session::tr("Symétrie axe vertical");
+    default: return Session::tr("Rotation");
+    }
+}
+
 std::optional<std::pair<QPointF, QPointF>> Session::turnLayer(img::Turn turn)
 {
     if (editingVectorMask()) {
@@ -7153,8 +7163,7 @@ std::optional<std::pair<QPointF, QPointF>> Session::turnLayer(img::Turn turn)
             img::turnLayer(l, turn, &frame, drawnMethod());
             linkMoment_.together.push_back(l.uid);
         }
-        const bool flip = turn == img::Turn::FlipHorizontal || turn == img::Turn::FlipVertical;
-        geometryChanged(docRect().size(), flip ? tr("Symétrie") : tr("Rotation"));
+        geometryChanged(docRect().size(), turnLabel(turn));
         return moved(frame);
     }
     img::Layer* layer = doc_.activeLayer();
@@ -7179,7 +7188,8 @@ std::optional<std::pair<QPointF, QPointF>> Session::turnLayer(img::Turn turn)
         case img::Turn::FlipVertical: m = {1, 0, 0, -1, 0, oy + b.h + b.y}; break;
         }
         const bool flip = turn == img::Turn::FlipHorizontal || turn == img::Turn::FlipVertical;
-        endTransform(&m, img::Resample::Nearest, flip ? tr("Symétrie") : tr("Rotation"));
+        // Un masque ou une couche visés n'ont pas été mesurés
+        endTransform(&m, img::Resample::Nearest, flip && (mask || grayTarget()) ? tr("Symétrie") : turnLabel(turn));
         return whole ? std::optional(moved(b)) : std::nullopt;
     }
     if (img::contentBounds(*layer).empty() && !(layer->shape && layer->vmask && !layer->vmask->path.empty()) && !((layer->adjustment || layer->filterLayer) && layer->mask)) return std::nullopt;
@@ -7205,8 +7215,7 @@ std::optional<std::pair<QPointF, QPointF>> Session::turnLayer(img::Turn turn)
         if (!content.empty() && allColorsTargeted()) about = moved(content);
         img::turnLayer(*layer, turn, frame ? &box : nullptr, drawnMethod());
     }
-    const bool flip = turn == img::Turn::FlipHorizontal || turn == img::Turn::FlipVertical;
-    geometryChanged(docRect().size(), flip ? tr("Symétrie") : tr("Rotation"));
+    geometryChanged(docRect().size(), turnLabel(turn));
     return about;
 }
 
@@ -11986,7 +11995,7 @@ void Session::flipLine(img::Turn turn)
         img::turnLayer(l, turn, &frame, drawnMethod());
         linkMoment_.together.push_back(l.uid);
     }
-    geometryChanged(docRect().size(), tr("Symétrie"));
+    geometryChanged(docRect().size(), turnLabel(turn));
 }
 
 bool Session::resizeLine(int i, double length, double thickness)

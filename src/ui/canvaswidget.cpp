@@ -12824,6 +12824,11 @@ void CanvasWidget::pathDrag(QPointF docPos, Qt::KeyboardModifiers mods)
         const double a = std::round(std::atan2(dy, dx) / (M_PI / 4)) * (M_PI / 4);
         return img::PathPoint{origin.x + len * std::cos(a), origin.y + len * std::sin(a)};
     };
+    // Maj, les tangentes tirées d'un point avec l'outil Conversion de point (PhotoCraft #12739)
+    const auto pulled = [&](img::PathPoint origin, img::PathPoint q) {
+        if (tools_->tool != Tool::ConvertPoint) return constrain(origin, q);
+        return mods & Qt::ShiftModifier ? img::lockPulledHandle(origin, q) : q;
+    };
     if (pathClosing_) {
         // La fermeture : la tangente d'arrivée à l'opposé du pointeur ; la sortie ne tourne que sur un point lisse, et Alt la fige
         const img::PathPoint to = constrain(k.anchor, at), a = k.anchor;
@@ -12838,12 +12843,12 @@ void CanvasWidget::pathDrag(QPointF docPos, Qt::KeyboardModifiers mods)
         pathLabel_ = tr("Faire glisser la tangente");
         k.out = constrain(k.anchor, at);
     } else if (pathOutOnly_) {
-        k.out = constrain(k.anchor, at);
+        k.out = pulled(k.anchor, at);
         k.in = pathIn_;
         k.smooth = false;
     } else if (pathNewKnot_) {
         // Le point posé : on en tire la tangente de sortie, l'entrée suit à l'opposé (Alt : elle reste)
-        k.out = !pathAdded_ ? constrain(k.anchor, at) : mods & Qt::ShiftModifier ? penShifted(k.anchor, at) : at;
+        k.out = !pathAdded_ ? pulled(k.anchor, at) : mods & Qt::ShiftModifier ? penShifted(k.anchor, at) : at;
         if (!(mods & Qt::AltModifier)) k.in = {2 * k.anchor.x - k.out.x, 2 * k.anchor.y - k.out.y};
         k.smooth = !(mods & Qt::AltModifier);
     } else if (pathGrab_.part == 1 || pathGrab_.part == 2) {

@@ -28872,6 +28872,14 @@ Do you want to continue?</translation>
 <context>
     <name>Session</name>
     <message>
+        <source>Symétrie axe horizontal</source>
+        <translation>Flip Horizontal</translation>
+    </message>
+    <message>
+        <source>Symétrie axe vertical</source>
+        <translation>Flip Vertical</translation>
+    </message>
+    <message>
         <source>Modifier le calque de motif</source>
         <translation>Modify Pattern Fill Layer</translation>
     </message>

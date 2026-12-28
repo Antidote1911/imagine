@@ -8242,7 +8242,7 @@ private slots:
         w.command(QStringLiteral("edit.transform.flipHorizontal"))->trigger();
         QCOMPARE(px(50, 20), QColor(255, 0, 0));
         QCOMPARE(px(20, 20), QColor(0, 0, 255));
-        QCOMPARE(QString::fromStdString(s->history().label(s->history().index())), QStringLiteral("Symétrie"));
+        QCOMPARE(QString::fromStdString(s->history().label(s->history().index())), QStringLiteral("Symétrie axe horizontal"));
         s->undo();
         QCOMPARE(px(20, 20), QColor(255, 0, 0));
         // Transformation manuelle : le cadre est celui des deux calques ; échelle 2 autour du centre (35, 20)
@@ -8529,7 +8529,7 @@ private slots:
         w.command(QStringLiteral("edit.transform.flipHorizontal"))->trigger();
         QCOMPARE(d.layer(0).pixelAt(10, 10), (img::Rgba8{255, 0, 0, 255}));
         QCOMPARE(d.layer(0).pixelAt(65, 15), (img::Rgba8{0, 0, 255, 255}));
-        QCOMPARE(QString::fromStdString(s->history().label(s->history().index())), QStringLiteral("Symétrie"));
+        QCOMPARE(QString::fromStdString(s->history().label(s->history().index())), QStringLiteral("Symétrie axe horizontal"));
     }
 
     void stationarySelectionEdges()

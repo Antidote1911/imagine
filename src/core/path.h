@@ -137,6 +137,7 @@ PathPoint segmentPoint(const Subpath& s, size_t seg, double t);
 // Maj sur une tangente tirée seule : l'axe ou la diagonale le plus proche de l'ancrage, en gardant le x de p (règle
 // mesurée de PhotoCraft), ou son y sur la verticale
 PathPoint lockHandle(PathPoint anchor, PathPoint p);
+PathPoint lockPulledHandle(PathPoint anchor, PathPoint p); // tirée du point lui-même
 // Segment le plus proche de p à moins de tol pixels : son numéro et le paramètre t du point le plus proche
 std::optional<std::pair<size_t, double>> hitSegment(const Subpath& s, PathPoint p, double tol);
 // Où Ajouter un point d'ancrage coupe le tracé quand le clic p tombe sur le point k (PhotoCraft split_beside_anchor,

@@ -6191,7 +6191,7 @@ private slots:
         // Une symétrie, autour du centre de cette boîte
         s->turnLayer(img::Turn::FlipVertical);
         QVERIFY(alpha(d, red, 20, 15) == 0 && alpha(d, red, 40, 15) == 255 && alpha(d, red, 20, 185) == 255 && alpha(d, red, 20, 169) == 0);
-        QCOMPARE(QString::fromStdString(s->history().label(s->history().index())), QStringLiteral("Symétrie"));
+        QCOMPARE(QString::fromStdString(s->history().label(s->history().index())), QStringLiteral("Symétrie axe vertical"));
         QVERIFY(d.selection().bounds() == (img::Rect{0, 0, 30, 200}));
         s->undo();
         s->setLayerSelection({red, blue}, blue);
