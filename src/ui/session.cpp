@@ -11400,6 +11400,28 @@ int Session::newFillLayer(const img::FillContent& fill, const QString& name, con
                            commitNow, byPath);
 }
 
+int Session::newFillBehind(const img::FillContent& fill, const QString& name)
+{
+    int at = doc_.activeOrNone();
+    if (at < 0) return -1;
+    beforeTargetChange();
+    // Sous un calque écrêté, il entrerait dans le groupe d'écrêtage : il passe sous la base (PhotoCraft, layer.fillBehind)
+    while (doc_.layer(at).clipped) {
+        const int below = doc_.subtreeStart(at) - 1;
+        if (below < 0 || doc_.parentOf(below) != doc_.parentOf(at)) break;
+        at = below;
+    }
+    doc_.setActive(at);
+    img::Layer l;
+    l.name = name.toStdString();
+    l.fill = std::make_shared<const img::FillContent>(fill);
+    at = doc_.insertLayerBelow(std::move(l));
+    editingMask_ = false;
+    emit layersChanged();
+    emit pixelsChanged(docRect());
+    return at;
+}
+
 bool Session::toggleClipping()
 {
     const int i = doc_.activeOrNone();

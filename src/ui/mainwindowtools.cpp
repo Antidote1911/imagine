@@ -1857,9 +1857,49 @@ TypeTaskBar* MainWindow::typeTaskBar() const
     return qobject_cast<TypeTaskBar*>(taskBar_.data());
 }
 
+// Le calque que Supprimer l'arrière-plan vient de masquer, seul choisi : tant que c'est l'état d'historique présent, ou depuis que
+// sa barre s'est ouverte (PhotoCraft #19674, cutout_layer)
+int MainWindow::cutoutLayer(const Session& s) const
+{
+    const img::Document& d = s.doc();
+    const img::Layer* l = d.activeLayer();
+    if (!l || d.selectedLayers().size() != 1 || !l->hasPixels() || l->text || l->smart || l->shape || l->artboard || l->background || img::isVideo(*l) || !l->mask) return -1;
+    const bool ours = cutout_ == std::pair(&s, l->uid);
+    return ours || s.history().label(s.history().index()) == Session::tr("Supprimer l'arrière-plan").toStdString() ? d.active() : -1;
+}
+
 ContextTaskBar* MainWindow::buildTaskBar(const QString& kind, CanvasWidget* c)
 {
     const auto cmd = [this](const char* id) { return commands_.value(QLatin1String(id)); };
+    // Barres d'un masque et d'un calque détouré : l'outil Pinceau, noir sur blanc pour retirer, blanc sur noir pour ajouter ; pas
+    // d'état d'historique
+    const auto paintMask = [this](bool subtract) {
+        setTool(Tool::Brush);
+        tools_.foreground = subtract ? Qt::black : Qt::white;
+        tools_.background = subtract ? Qt::white : Qt::black;
+        colorsChanged();
+    };
+    // Densité et Contour progressif, comme le panneau Propriétés
+    const auto addMaskSliders = [this](QMenu* popup, const QString& name) {
+        const Session* s = currentCanvas() ? currentCanvas()->session() : nullptr;
+        const img::Layer* l = s ? s->doc().activeLayer() : nullptr;
+        if (!l || !l->mask) return false;
+        auto* box = new QWidget;
+        auto* v = new QVBoxLayout(box);
+        v->setContentsMargins(10, 8, 10, 4);
+        PropertiesPanel::maskSliders(box, v, name, s->chosenMask()->density, s->chosenMask()->feather, true,
+                                     [this](float d, float f, bool validate) {
+                                         if (CanvasWidget* v2 = currentCanvas()) v2->session()->setMaskProperties(d, f, validate);
+                                     }, [this] {
+                                         if (CanvasWidget* v2 = currentCanvas()) v2->session()->commitMaskEdit();
+                                     });
+        box->setMinimumWidth(320);
+        auto* w = new QWidgetAction(popup);
+        w->setDefaultWidget(box);
+        popup->addAction(w);
+        popup->addSeparator();
+        return true;
+    };
     ContextTaskBar* bar = nullptr;
     if (kind == QLatin1String("type")) {
         auto* t = new TypeTaskBar(&tools_, dynamicText_, c);
@@ -2299,39 +2339,15 @@ ContextTaskBar* MainWindow::buildTaskBar(const QString& kind, CanvasWidget* c)
         // Masque de fusion (PhotoCraft #16753) : Soustraire du masque, Ajouter au masque, Propriétés du masque, Activer ou
         // Désactiver le masque, Affichage du masque, puis ⋯ (Réinitialiser, Inverser, Charger comme sélection, Propriétés)
         auto* b = new CommandTaskBar(QStringLiteral("maskTaskBar"), c);
-        const auto paint = [this](bool subtract) {
-            // L'outil Pinceau, noir sur blanc pour retirer, blanc sur noir pour ajouter ; pas d'état d'historique
-            setTool(Tool::Brush);
-            tools_.foreground = subtract ? Qt::black : Qt::white;
-            tools_.background = subtract ? Qt::white : Qt::black;
-            colorsChanged();
-        };
-        connect(b->addText(tr("Soustraire du masque"), QStringLiteral("maskTaskBarSubtract"), "minus"), &QToolButton::clicked, this, [paint] { paint(true); });
-        connect(b->addText(tr("Ajouter au masque"), QStringLiteral("maskTaskBarAdd"), "plus"), &QToolButton::clicked, this, [paint] { paint(false); });
+        connect(b->addText(tr("Soustraire du masque"), QStringLiteral("maskTaskBarSubtract"), "minus"), &QToolButton::clicked, this, [paintMask] { paintMask(true); });
+        connect(b->addText(tr("Ajouter au masque"), QStringLiteral("maskTaskBarAdd"), "plus"), &QToolButton::clicked, this, [paintMask] { paintMask(false); });
         // Propriétés du masque : Densité et Contour progressif (comme le panneau Propriétés), puis Sélectionner et masquer
         QToolButton* props = b->addMenu("sliders-horizontal", tr("Propriétés du masque"), {});
         props->setObjectName(QStringLiteral("maskTaskBarProperties"));
         QMenu* popup = props->menu();
-        connect(popup, &QMenu::aboutToShow, this, [this, popup] {
+        connect(popup, &QMenu::aboutToShow, this, [this, popup, addMaskSliders] {
             popup->clear();
-            Session* s = currentCanvas() ? currentCanvas()->session() : nullptr;
-            const img::Layer* l = s ? s->doc().activeLayer() : nullptr;
-            if (!l || !l->mask) return;
-            auto* box = new QWidget;
-            auto* v = new QVBoxLayout(box);
-            v->setContentsMargins(10, 8, 10, 4);
-            PropertiesPanel::maskSliders(box, v, QStringLiteral("maskTaskBar"), s->chosenMask()->density, s->chosenMask()->feather, true,
-                                         [this](float d, float f, bool validate) {
-                                             if (CanvasWidget* v2 = currentCanvas()) v2->session()->setMaskProperties(d, f, validate);
-                                         }, [this] {
-                                             if (CanvasWidget* v2 = currentCanvas()) v2->session()->commitMaskEdit();
-                                         });
-            box->setMinimumWidth(320);
-            auto* w = new QWidgetAction(popup);
-            w->setDefaultWidget(box);
-            popup->addAction(w);
-            popup->addSeparator();
-            popup->addAction(commands_[QStringLiteral("select.selectAndMask")]);
+            if (addMaskSliders(popup, QStringLiteral("maskTaskBar"))) popup->addAction(commands_[QStringLiteral("select.selectAndMask")]);
         });
         QToolButton* toggle = b->addCommand(cmd("layer.layerMask.enabled"), "layer-mask-slash", tr("Désactiver le masque"));
         toggle->setObjectName(QStringLiteral("maskTaskBarToggle"));
@@ -2366,6 +2382,76 @@ ContextTaskBar* MainWindow::buildTaskBar(const QString& kind, CanvasWidget* c)
                      if (Session* s = idleSession()) s->loadSelection(Session::SelectionSource::LayerMask, -1, false, img::Mask::Op::Replace);
                  }),
                  row(tr("Plus de propriétés"), [this] { showProperties(); })});
+        bar = b;
+    } else if (kind == QLatin1String("cutout")) {
+        // Calque que Supprimer l'arrière-plan vient de masquer (PhotoCraft #19674) : Remplir l'arrière-plan d'une couleur,
+        // Soustraire, Ajouter, Réglages, puis ⋯ ; à la place de la barre du masque
+        auto* b = new CommandTaskBar(QStringLiteral("cutoutTaskBar"), c);
+        const auto button = [b](const char* icon, const QString& tip, const char* name) {
+            QToolButton* t = ContextTaskBar::iconButton(icon, tip);
+            t->setObjectName(QLatin1String(name));
+            b->addWidget(t);
+            return t;
+        };
+        // Le Sélecteur de couleurs part du premier plan ; OK pose un calque de couleur unie sous le calque, en une étape
+        connect(button("paint-bucket", tr("Remplir l'arrière-plan d'une couleur"), "cutoutTaskBarFill"), &QToolButton::clicked, this, [this] {
+            Session* s = idleSession();
+            if (!s || !fillLayerAllowed(s) || cutoutLayer(*s) < 0) return;
+            const img::FillContent fill{.kind = img::FillContent::Kind::Solid, .color = toolRgb(tools_.foreground, img::linearLight(s->doc().color.format))};
+            const bool target = s->editingMask();
+            const auto held = cutout_;
+            const int at = s->newFillBehind(fill, nextLayerName(s->doc(), tr("Arrière-plan")));
+            if (at < 0 || runSolidColorFill(this, s, at, tr("Arrière-plan de couleur unie"))) return;
+            s->revert();
+            if (target) s->setEditingMask(true);
+            cutout_ = held; // Annuler ne finit pas l'état du calque détouré
+            updateTaskBar();
+        }, Qt::QueuedConnection); // la barre change de forme dès que le calque est là
+        connect(button("minus", tr("Soustraire du masque"), "cutoutTaskBarSubtract"), &QToolButton::clicked, this, [paintMask] { paintMask(true); });
+        connect(button("plus", tr("Ajouter au masque"), "cutoutTaskBarAdd"), &QToolButton::clicked, this, [paintMask] { paintMask(false); });
+        QToolButton* settings = b->addMenu("settings", tr("Réglages"), {});
+        settings->setObjectName(QStringLiteral("cutoutTaskBarSettings"));
+        connect(settings->menu(), &QMenu::aboutToShow, this, [this, popup = settings->menu(), addMaskSliders] {
+            popup->clear();
+            if (!addMaskSliders(popup, QStringLiteral("cutoutTaskBar"))) return;
+            auto* views = new QActionGroup(popup);
+            const int now = currentCanvas()->session()->maskView();
+            for (const auto& [view, text] : {std::pair(2, tr("Afficher l'incrustation")), std::pair(1, tr("Noir et blanc")), std::pair(0, tr("Sur les calques"))}) {
+                QAction* a = popup->addAction(text);
+                a->setCheckable(true);
+                a->setChecked(view == now);
+                a->setData(view);
+                views->addAction(a);
+                connect(a, &QAction::triggered, this, [this, view] {
+                    if (CanvasWidget* v = currentCanvas()) v->session()->setMaskView(view);
+                });
+            }
+            popup->addSeparator();
+            popup->addAction(commands_[QStringLiteral("select.selectAndMask")]);
+        });
+        const auto row = [b](const QString& text, auto run) {
+            auto* a = new QAction(text, b);
+            connect(a, &QAction::triggered, b, run);
+            return a;
+        };
+        QAction* enabled = row(tr("Désactiver le masque"), [this] { commands_[QStringLiteral("layer.layerMask.enabled")]->trigger(); });
+        b->more({}, {row(tr("Réinitialiser le masque de fusion"), [this] { if (Session* s = idleSession()) s->resetMask(); }),
+                 // Le masque, jamais les pixels, quelle que soit la cible
+                 row(tr("Inverser le masque"), [this] {
+                     Session* s = idleSession();
+                     if (!s) return;
+                     const bool target = s->editingMask();
+                     s->setEditingMask(true);
+                     commands_[QStringLiteral("image.adjustments.invert")]->trigger();
+                     if (!target) s->setEditingMask(false);
+                 }),
+                 row(tr("Charger comme sélection"), [this] {
+                     if (Session* s = idleSession()) s->loadSelection(Session::SelectionSource::LayerMask, -1, false, img::Mask::Op::Replace);
+                 }), enabled, row(tr("Plus de propriétés"), [this] { showProperties(); })});
+        connect(b->findChild<QMenu*>(QStringLiteral("cutoutTaskBarMenu")), &QMenu::aboutToShow, b, [this, enabled] {
+            const img::LayerMask* m = currentCanvas() ? currentCanvas()->session()->chosenMask() : nullptr;
+            enabled->setText(m && !m->enabled ? tr("Activer le masque") : tr("Désactiver le masque"));
+        });
         bar = b;
     } else if (kind == QLatin1String("image") || kind == QLatin1String("emptyImage")) {
         // Calque d'image (PhotoCraft, place_action_bar) : Supprimer l'arrière-plan, Sélectionner le sujet,
@@ -2410,6 +2496,7 @@ void MainWindow::updateTaskBar()
 {
     updateAdjustmentButtons();
     CanvasWidget* c = currentCanvas();
+    if (cutout_.first && (!c || cutout_.first != c->session() || cutoutLayer(*c->session()) < 0)) cutout_ = {}; // un autre calque : revenir ne la rouvre pas
     QAction* toggle = commands_.value(QStringLiteral("window.panel.contextualTaskBar"));
     QString kind, context, build;
     QRectF anchor;
@@ -2514,6 +2601,14 @@ void MainWindow::updateTaskBar()
                 anchor = view.mapRect(QRectF(b.x, b.y, b.w, b.h));
                 context = QStringLiteral("selection %1 %2 %3 %4 %5").arg(quintptr(s)).arg(b.x).arg(b.y).arg(b.w).arg(b.h);
             }
+        } else if (const int cut = cutoutLayer(*s); cut >= 0 && !s->inQuickMask() && !s->editingFilterMask()) {
+            // Calque détouré : sa barre prend la place de celle du masque ; un calque masqué n'en a pas (PhotoCraft #19674)
+            if (d.shown(cut)) {
+                kind = QStringLiteral("cutout");
+                anchor = view.mapRect(QRectF(0, 0, d.width(), d.height()));
+                context = QStringLiteral("cutout %1 %2").arg(quintptr(s)).arg(d.layer(cut).uid);
+                cutout_ = {s, d.layer(cut).uid};
+            }
         } else if (const img::Layer* l = d.activeLayer(); tools_.tool != Tool::Crop && l && l->mask && s->editingMask() && !s->editingFilterMask() &&
                                                            !s->inQuickMask() && d.selectedLayers().size() == 1 &&
                                                            ((l->hasPixels() && !l->text && !l->smart && !img::isVideo(*l)) || l->isAdjustment() || (l->group && !l->frame) ||
@@ -2537,6 +2632,7 @@ void MainWindow::updateTaskBar()
         if (taskBar_) taskBar_->hide();
         return;
     }
+    if (kind != QLatin1String("cutout")) cutout_ = {}; // une autre barre finit la sienne
     // Les barres d'image et de cadre sont refaites pour un autre calque (leur contenu en dépend)
     if (kind == QLatin1String("image")) build = context + (barTransformHeld(c->session()) ? QStringLiteral(" held") : QString()) + (barTransformPath(c->session()) >= 0 ? QStringLiteral(" path") : QString());
     if (!taskBar_ || taskBar_->parentWidget() != c || taskBarKind_ != kind || taskBar_->property("build").toString() != build) {

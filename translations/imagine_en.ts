@@ -13482,6 +13482,18 @@ Fill: %3%</translation>
         <translation>Bottom Right</translation>
     </message>
     <message>
+        <source>Remplir l&apos;arrière-plan d&apos;une couleur</source>
+        <translation>Fill Background with Color</translation>
+    </message>
+    <message>
+        <source>Arrière-plan de couleur unie</source>
+        <translation>Background Solid Fill</translation>
+    </message>
+    <message>
+        <source>Afficher l&apos;incrustation</source>
+        <translation>Show Overlay</translation>
+    </message>
+    <message>
         <source>Soustraire du masque</source>
         <translation>Subtract from Mask</translation>
     </message>
