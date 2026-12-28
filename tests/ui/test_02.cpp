@@ -5249,6 +5249,7 @@ private slots:
             {Tool::DirectSelection, paintcursors::arrow(true, ratio), cross},
             {Tool::MagicEraser, paintcursors::iconAt(icon(Tool::MagicEraser), {4.6, 18.4}, ratio), cross},
             {Tool::Note, paintcursors::noteSheet(ratio), cross},
+            {Tool::Slice, paintcursors::iconAt(icon(Tool::Slice), {2.3, 19.7}, ratio), cross}, // PhotoCraft #26608
             {Tool::ObjectSelection, paintcursors::objectSelection(ratio), cross},
             {Tool::Artboard, paintcursors::crossWithIcon(icon(Tool::Artboard), ratio), cross},
             {Tool::RectMarquee, system, system}, // les cadres de sélection et les formes ne changent pas
