@@ -551,8 +551,6 @@ protected:
 private:
     QWidget* bar_;
 };
-} // namespace
-
 
 bool modeGreyed(const img::PixelFormat& format, img::BlendMode mode)
 {
@@ -616,12 +614,14 @@ private:
     double before_ = 0;
     int presses_ = 0;
 };
+} // namespace
+
 OptionsBar::OptionsBar(ToolState* tools, QWidget* parent) : QToolBar(tr("Options"), parent), tools_(tools)
 {
     new WheelAfterClick(this);
+    new FieldKeys(this, [this](const QWidget* field) { return transform_ && transform_->isAncestorOf(field); });
     setObjectName(QStringLiteral("options"));
     setMovable(false);
-    new FieldKeys(this, [this](const QWidget* field) { return transform_ && transform_->isAncestorOf(field); });
     setFixedHeight(36);
 
     home_ = iconButton("house", tr("Accueil"), true);
@@ -6078,6 +6078,12 @@ bool OptionsBar::updateDocumentUnits()
 
 void OptionsBar::setDocumentTarget(Session* session)
 {
+    // Un document qui devient actif et n'a pas le mode du Dégradé classique le remet à Normal, pour de bon (PhotoCraft #17543)
+    if (session && session != documentTarget_ && modeGreyed(session->doc().color.format, tools_->gradient.mode)) {
+        tools_->gradient.mode = img::BlendMode::Normal;
+        const QSignalBlocker block(gradientMode_);
+        selectBlendMode(gradientMode_, img::BlendMode::Normal);
+    }
     documentTarget_ = session;
     if (const bool into = session && session->alphaTarget() >= 0; into != std::exchange(intoChannel_, into) && ToolState::shapeTool(tools_->tool)) refresh();
     if (updateDocumentUnits() && syncMarquee_ && tools_->marquee()) syncMarquee_();
@@ -6508,13 +6514,13 @@ void OptionsBar::refresh()
         mixerLoadAfter_->setChecked(tools_->mixer.loadAfterStroke);
         mixerCleanAfter_->setChecked(tools_->mixer.cleanAfterStroke);
         mixerSampleAll_->setChecked(tools_->mixerSampleAll);
+        mixerPressureSize_->setChecked(tools_->mixerBrush.pressureSize);
         if (tools_->tool == Tool::MixerBrush) refreshMixerLoad();
     }
     refreshFramePage();
     refreshArtboardPage();
     if (adjBrushPage_) {
         const auto& ab = tools_->adjustmentBrush;
-        mixerPressureSize_->setChecked(tools_->mixerBrush.pressureSize);
         const QSignalBlocker b1(adjBrushKind_), b2(adjBrushSize_), b3(adjBrushHardness_), b4(adjBrushPressureSize_), b5(adjBrushChoose_),
             b6(adjBrushOverlay_), b7(adjBrushOpacity_), b8(adjBrushFlow_), b9(adjBrushOps_[0]), b10(adjBrushOps_[1]);
         showAdjustmentBrushKinds();
