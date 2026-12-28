@@ -1149,8 +1149,8 @@ QWidget* OptionsBar::brushPage(BrushPage& page, img::BrushSettings* settings, To
         keepPercent(page.settings->opacity, page.opacity->value());
         keepPercent(page.settings->flow, page.flow->value());
         page.settings->pressureSize = page.pressureSize->isChecked();
-        // Normal montré à la place de Derrière ou Effacer n'est pas un choix : le réglage reste
-        if (page.mode && &page != &artHistory_ &&
+        // Normal montré à la place de Derrière ou Effacer, ou Effacer pendant la touche qui gomme, n'est pas un choix : le réglage reste
+        if (page.mode && &page != &artHistory_ && !tools_->erasesByKey() &&
             !(&page == &pencil_ && pencilShowsNormal() && blendModeOf(page.mode) == img::BlendMode::Normal))
             page.settings->mode = blendModeOf(page.mode);
         if (page.eraserMode) {
@@ -5986,7 +5986,7 @@ void OptionsBar::syncBrush(BrushPage& page)
     page.flow->setValue(static_cast<int>(std::lround(b.flow * 100)));
     page.pressureSize->setChecked(b.pressureSize);
     page.preset->setText(QString::number(page.size->value()));
-    if (page.mode) selectBlendMode(page.mode, b.mode);
+    if (page.mode) selectBlendMode(page.mode, &page == &brush_ && tools_->erasesByKey() ? img::BlendMode::Clear : b.mode);
     if (&page == &pencil_) showPencilMode();
     if (&page == &artHistory_) showArtHistoryMode();
     if (page.eraserMode) {
@@ -6081,7 +6081,7 @@ void OptionsBar::showPencilMode()
 {
     if (!pencil_.mode) return;
     const QSignalBlocker block(pencil_.mode);
-    selectBlendMode(pencil_.mode, pencilShowsNormal() ? img::BlendMode::Normal : tools_->pencil.mode);
+    selectBlendMode(pencil_.mode, tools_->erasesByKey() ? img::BlendMode::Clear : pencilShowsNormal() ? img::BlendMode::Normal : tools_->pencil.mode);
 }
 
 // Les deux outils partagent les noms et l'ordre des couleurs, mais leurs teintes diffèrent.

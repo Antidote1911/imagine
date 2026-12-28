@@ -5201,7 +5201,8 @@ bool CanvasWidget::takesHistory(Qt::KeyboardModifiers mods, bool eraserTip) cons
 PaintPlan CanvasWidget::strokePlan(const img::Layer& layer, const img::Plane& destination, QPointF docPos, bool eraserTip, const img::PixelSource& history,
                                    quint64 seed, bool quiet, double pressure)
 {
-    const bool erases = eraserTip || tools_->tool == Tool::Eraser;
+    const bool byKey = !eraserTip && tools_->erasesByKey(); // la forme de l'outil, sans le mode de la Gomme
+    const bool erases = eraserTip || byKey || tools_->tool == Tool::Eraser;
     // Sur un masque, le pinceau peint le gris de la couleur de premier plan, la gomme celui de l'arrière-plan
     const bool mask = session_->grayTarget();
     // Le Crayon écrit sur un masque le gris exact de la couleur ; la Dynamique de la couleur tire d'abord la sienne des
@@ -5275,13 +5276,14 @@ PaintPlan CanvasWidget::strokePlan(const img::Layer& layer, const img::Plane& de
     // Le mode du pinceau, Normal à la place d'un mode que la cible ne peut pas prendre (grisé dans la barre)
     img::BrushSettings brush = eraserTip ? tools_->eraser : tools_->strokeBrush();
     brush.mode = erases ? img::BlendMode::Normal : usableMode(brush.mode, session_->targetHasTransparency(), !mask);
-    if (erases && tools_->eraserMode == EraserMode::Pencil) {
+    if (byKey && tools_->tool == Tool::Pencil) brush.pointerGrid = !tools_->ignoreSymmetry;
+    if (erases && !byKey && tools_->eraserMode == EraserMode::Pencil) {
         brush.aliased = true;
         brush.pointerGrid = !tools_->ignoreSymmetry; // un Contour du tracé suit son tracé
         if (history) brush.hardness = 1; // la gomme d’historique garde le contour dur
     }
     if (pencil) brush.pointerGrid = !tools_->ignoreSymmetry;
-    if (erases && tools_->eraserMode == EraserMode::Block) {
+    if (erases && !byKey && tools_->eraserMode == EraserMode::Block) {
         // Pavé : 16 pixels d'écran, quel que soit le zoom ; taille, opacité, flux et pression ne comptent pas
         brush.square = true;
         brush.size = img::blockEdge(zoom_, devicePixelRatioF());
@@ -5293,7 +5295,7 @@ PaintPlan CanvasWidget::strokePlan(const img::Layer& layer, const img::Plane& de
     // d'opacité, à bord net et sans lissage (sinon les bords prendraient d'autres entrées de la table) ; flux sous 100 %
     // non mesuré (PhotoCraft #17683)
     const img::DocumentColor& dc = session_->doc().color;
-    if (erases && keepAlpha && !history && tools_->eraserMode != EraserMode::Block && dc.format.mode == img::ColorMode::Indexed && dc.table &&
+    if (erases && keepAlpha && !history && (byKey || tools_->eraserMode != EraserMode::Block) && dc.format.mode == img::ColorMode::Indexed && dc.table &&
         dc.table->transparent < 0 && brush.flow >= 1) {
         brush.selectionSwitch = std::exchange(brush.opacity, 1.0f);
         brush.hardness = 1;
@@ -5499,7 +5501,8 @@ void CanvasWidget::beginPaint(img::Layer* layer, QPointF docPos, double pressure
         if (brush.buildUp) airTimer_.start();
         return;
     }
-    strokeErases_ = eraserTip || tools_->tool == Tool::Eraser;
+    const bool byKey = !eraserTip && tools_->erasesByKey();
+    strokeErases_ = eraserTip || byKey || tools_->tool == Tool::Eraser;
     if (tools_->tool == Tool::MixerBrush && !eraserTip) {
         // Alt + clic charge l'image sous la forme ou la seule couleur du point cliqué.
         const img::Plane& target = *destination;
@@ -5549,7 +5552,7 @@ void CanvasWidget::beginPaint(img::Layer* layer, QPointF docPos, double pressure
                    : art ? tr("Forme d'historique artistique")
                    : tools_->tool == Tool::HistoryBrush && !eraserTip ? tr("Forme d'historique")
                    : tools_->tool == Tool::PatternStamp && !eraserTip ? tr("Tampon de motif")
-                   : strokeErases_ ? tr("Gomme")
+                   : strokeErases_ && !byKey ? tr("Gomme")
                                    : tr("Pinceau");
     // Forme d'historique, et gomme avec « Effacer de l'historique » (Alt l'inverse) : le pixel revient vers le même
     // calque (ou son masque) dans la source choisie dans le panneau Historique (par défaut l'instantané d'ouverture)
@@ -6795,6 +6798,7 @@ void CanvasWidget::pointerRelease()
     }
     if (drag_ == Drag::EditBox) {
         drag_ = Drag::None;
+    const auto erase = qScopeGuard([self = QPointer(this)] { if (self && self->tools_->heldErase != self->eraseHeld_) self->holdErase(self->eraseHeld_); });
         if (editBox_ && *editBox_ != editFrom_ && editBoxChanged_) editBoxChanged_(*editBox_);
         return;
     }
@@ -9938,6 +9942,11 @@ bool CanvasWidget::event(QEvent* e)
             return true;
         }
     }
+    if (e->type() == QEvent::ShortcutOverride && eraseKey(*static_cast<QKeyEvent*>(e))) { // elle n'affiche ni ne masque les couches
+        e->accept();
+        return true;
+    }
+    if (e->type() == QEvent::FocusOut) holdErase(false);
     if (e->type() == QEvent::ShortcutOverride && isTransforming()) {
         const int key = static_cast<QKeyEvent*>(e)->key();
         if (key == Qt::Key_Return || key == Qt::Key_Enter || key == Qt::Key_Escape || key == Qt::Key_Left || key == Qt::Key_Right ||
@@ -10718,6 +10727,7 @@ void CanvasWidget::cancelStroke()
     indexedSource_.reset();
     stroke_.reset();
     jointStrokes_.clear();
+    const auto erase = qScopeGuard([self = QPointer(this)] { if (self && self->tools_->heldErase != self->eraseHeld_) self->holdErase(self->eraseHeld_); });
     retouch_.reset();
     const bool removing = heal_ && heal_->remove; // Retirer n'a rien peint ; ses traits en attente restent
     heal_.reset();
@@ -10891,9 +10901,29 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
         endBirdsEye(false);
         return;
     }
+// La touche à gauche du 1, tenue avec le Pinceau ou le Crayon : le trait efface avec la forme de l'outil (PhotoCraft #3439)
+bool CanvasWidget::eraseKey(const QKeyEvent& e) const
+{
+    return (e.key() == Qt::Key_QuoteLeft || e.key() == Qt::Key_AsciiTilde || e.key() == Qt::Key_twosuperior) &&
+           (tools_->tool == Tool::Brush || tools_->tool == Tool::Pencil) && !(e.modifiers() & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier));
+}
+
+void CanvasWidget::holdErase(bool held)
+{
+    eraseHeld_ = held;
+    if (drag_ == Drag::Paint || tools_->heldErase == held) return; // un trait commencé reste ce qu'il est
+    tools_->heldErase = held;
+    emit toolOptionsChanged(); // Mode montre Effacer
+    update();
+}
+
     selectionBrushModifier(e->key(), true);
     if (e->key() == Qt::Key_Control && shapeAway_) { // la Sélection directe prêtée remontre le tracé caché par Échap
         mods_.setFlag(Qt::ControlModifier, true);
+    if (eraseKey(*e)) {
+        if (!e->isAutoRepeat()) holdErase(true);
+        return e->accept();
+    }
         update();
     }
     if (magnetic_ && e->key() == Qt::Key_Alt && !e->isAutoRepeat()) {
@@ -11321,6 +11351,10 @@ void CanvasWidget::keyReleaseEvent(QKeyEvent* e)
     if (magnetic_ && e->key() == Qt::Key_Alt && !e->isAutoRepeat()) {
         mods_.setFlag(Qt::AltModifier, false);
         magnetic_->altChanged(false);
+    if (eraseHeld_ && (e->key() == Qt::Key_QuoteLeft || e->key() == Qt::Key_AsciiTilde || e->key() == Qt::Key_twosuperior)) {
+        if (!e->isAutoRepeat()) holdErase(false);
+        return e->accept();
+    }
         update();
     }
     if ((tools_->tool == Tool::Count || isPuppetWarping()) && e->key() == Qt::Key_Alt) mods_.setFlag(Qt::AltModifier, false);

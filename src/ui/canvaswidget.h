@@ -1703,6 +1703,10 @@ private:
     QString zoomPressHint_;
     bool strokeErases_ = false, strokeFromHistory_ = false;
     std::optional<img::BrushStroke> stroke_;
+    bool eraseHeld_ = false; // la touche qui efface, tenue
+    bool eraseKey(const QKeyEvent& e) const;
+    void holdErase(bool held);
+    void spotSourceAlert();
     // Le même trait sur une autre couche : l'alpha ciblée avec les couleurs, ou chaque autre encre d'un document Multicouche
     struct JointStroke {
         int channel;
