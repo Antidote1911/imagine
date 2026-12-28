@@ -260,12 +260,12 @@ Merged merge(int w, int h, const std::vector<const std::vector<Px>*>& imgs, cons
         for (size_t j = 0; j < p; ++j)
             if (const size_t c = well(*imgs[j]); j == 0 || c >= bestWell) bestWell = c, base = j; // le dernier à égalité
     }
+    std::vector<size_t> order(p);
+    std::iota(order.begin(), order.end(), 0);
+    std::stable_sort(order.begin(), order.end(), [&](size_t a, size_t b) { return opts.exposures[a] < opts.exposures[b]; });
+    const size_t mid = order[p / 2];
     // Courbes de réponse, une par couche, sur les échantillons de l'exposition médiane
     {
-        std::vector<size_t> order(p);
-        std::iota(order.begin(), order.end(), 0);
-        std::stable_sort(order.begin(), order.end(), [&](size_t a, size_t b) { return opts.exposures[a] < opts.exposures[b]; });
-        const size_t mid = order[p / 2];
         const std::vector<size_t> samples = samplePixels(w, h, *imgs[mid], 160);
         for (int c = 0; c < 3; ++c) {
             std::vector<std::vector<uint8_t>> z(p);
@@ -376,8 +376,25 @@ Merged merge(int w, int h, const std::vector<const std::vector<Px>*>& imgs, cons
         }
     std::sort(r.begin(), r.end());
     const double k = (r.empty() ? 1.0 : r[r.size() / 2]) * opts.exposures[base];
-    for (Px& q : px)
-        for (int c = 0; c < 3; ++c) q[c] = static_cast<float>(q[c] * k);
+    // Une série courte peut prendre sa photo la plus sombre pour base : le blanc tomberait à 0,25 pour −2 IL. Monter k
+    // éclaircirait aussi le gris moyen ; le contraste est donc ajouté aux deux bouts, dans l'échelle de la photo du
+    // milieu, et s'efface quand la base s'en approche. Les séries de plus de 4 IL restent linéaires.
+    const double gap = (logDt[order[(p - 1) / 2]] + logDt[mid]) / 2 - logDt[base];
+    const double contrast = opts.exposures[order[p - 1]] <= 16 * opts.exposures[order[0]] ? std::clamp(gap / (2 * std::numbers::ln2), 0.0, 1.0) : 0.0;
+    const double toMiddle = k * std::exp(gap), grey = srgbToLinear(128.0f / 255);
+    const auto ease = [](double from, double to, double v) {
+        const double t = std::clamp((v - from) / (to - from), 0.0, 1.0);
+        return t * t * (3 - 2 * t);
+    };
+    for (Px& q : px) {
+        double gain = k;
+        if (contrast > 0) {
+            // Un seul gain, d'après la couche la plus forte : les rapports entre couches sont gardés
+            const double peak = std::max({q[0], q[1], q[2]}) * toMiddle;
+            gain *= 1 + contrast * (4.36 * ease(0.5, 1, peak) - 0.72 * (1 - ease(0, grey, peak)));
+        }
+        for (int c = 0; c < 3; ++c) q[c] = static_cast<float>(q[c] * gain);
+    }
     std::vector<float> l;
     for (size_t i = 0; i < count; i += 13)
         if (px[i][3] > 0) l.push_back(std::max(luma(px[i]), 1e-9f));

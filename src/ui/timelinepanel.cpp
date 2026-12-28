@@ -3,6 +3,7 @@
 #include "icons.h"
 #include "session.h"
 
+#include <QApplication>
 #include <QFontDatabase>
 #include <QHBoxLayout>
 #include <QHelpEvent>
@@ -314,6 +315,13 @@ void TimelinePanel::advance()
 {
     if (!playing_ || !session_ || !session_->doc().timeline) return;
     const img::Timeline& t = *session_->doc().timeline;
+    // Sous une boîte, un aperçu ou un tracé, la tête attend sur son image, et l'horloge avec elle : la lecture repart de
+    // là sans sauter d'images (PhotoCraft #30095)
+    if ((ready && !ready()) || session_->previewing() || QApplication::activeModalWidget()) {
+        startedAt_ = clock();
+        startedFrom_ = t.time();
+        return schedule();
+    }
     const int frame = std::clamp(static_cast<int>(std::floor(position() * static_cast<double>(t.fps) + 1e-6)), 0, t.duration - 1);
     if (frame != t.current) change([frame](img::Document& d) { return img::setTimelineFrame(d, frame); });
     if (playing_) schedule();

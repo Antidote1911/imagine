@@ -6117,6 +6117,56 @@ static void testWideAngle()
     CHECK(wideAngleWithCamera(given, 10, 15).focalLength == 30 && wideAngleWithCamera(given, 10, 15).scale == 150);
 }
 
+// Une image opaque de 200 × 150 placée en CMJN ou en Lab garde ses limites, sans pixels autour (PhotoCraft #30969)
+static void testPlacedBoundsCmykLab()
+{
+    for (const ColorMode mode : {ColorMode::Cmyk, ColorMode::Lab}) {
+        Document inside(200, 150);
+        inside.layer(0).pixels.fillRect(inside.bounds(), {210, 65, 40, 255});
+        DocumentColor host;
+        host.format = {mode, SampleType::U8, false};
+        Layer l = smartLayerFromDocument(inside, "Objet", "objet.png", homographyOf({1, 0, 0, 1, 300, 225}), {}, {}, &host);
+        CHECK(l.pixels.color() && l.pixels.color()->format.mode == mode);
+        CHECK((contentBounds(l) == Rect{300, 225, 200, 150}));
+    }
+}
+
+// Série de −2, 0 et +2 IL : le blanc dépasse 1 sans que le gris moyen s'éclaircisse, et les primaires restent pures
+static void testHdrShortBracket()
+{
+    namespace hdr = img::hdr;
+    const int w = 300, h = 200;
+    const auto shot = [&](float k) {
+        std::vector<hdr::Px> im(static_cast<size_t>(w) * h);
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x) {
+                std::array<float, 3> v{};
+                if (y < 100) v.fill(std::round(static_cast<float>(x / 10) / 29 * 255));
+                else if (y < 120) v.fill(128);
+                else if (y < 180 && x / 60 < 3) v[x / 60] = 255;
+                else if (y < 180 && x / 60 == 3) v.fill(255);
+                hdr::Px& q = im[static_cast<size_t>(y) * w + x];
+                for (int c = 0; c < 3; ++c) q[c] = std::round(linearToSrgb(std::min(srgbToLinear(v[c] / 255) * k, 1.0f)) * 255) / 255;
+                q[3] = 1;
+            }
+        return im;
+    };
+    const auto a = shot(0.25f), b = shot(1), c = shot(4);
+    for (const bool ghosts : {false, true}) {
+        hdr::MergeOptions o;
+        o.exposures = {0.25, 1, 4};
+        o.removeGhosts = ghosts;
+        const hdr::Merged m = hdr::merge(w, h, {&a, &b, &c}, o);
+        const auto at = [&](int x, int y) { return m.px[static_cast<size_t>(y) * w + x]; };
+        for (int i = 0; i < 3; ++i) {
+            const float grey = at(150, 110)[i], light = at(285, 50)[i], white = at(210, 150)[i];
+            CHECK(std::abs(grey - 0.053f) <= 0.053f * 0.15f);
+            CHECK(white >= 1 && light >= 0.9f && white > light);
+            CHECK(at(30 + 60 * i, 150)[i] >= 0.95f);
+        }
+    }
+}
+
 static void testHdrMerge()
 {
     namespace hdr = img::hdr;
@@ -55900,6 +55950,8 @@ static void testFrequencySeparation()
     X(testParseScript) \
     X(testImageAssetNames) \
     X(testHdrMerge) \
+    X(testPlacedBoundsCmykLab) \
+    X(testHdrShortBracket) \
     X(testWideAngle) \
     X(testZip) \
     X(testWarpUnmap) \

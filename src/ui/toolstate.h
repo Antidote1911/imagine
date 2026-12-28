@@ -768,7 +768,7 @@ struct ToolState {
     // Contour des calques de forme : noir, 1 px, à l'intérieur, extrémités plates, angles en onglet ; stroke non valide : aucun
     struct ShapeStroke {
         QColor stroke = Qt::black;
-        std::shared_ptr<const img::FillContent> strokePaint; // dégradé du contour, ou motif lu du calque choisi
+        std::shared_ptr<const img::FillContent> strokePaint = nullptr; // dégradé du contour, ou motif lu du calque choisi
         double strokeWidth = 1;
         img::StrokeAlign strokeAlign = img::StrokeAlign::Inside;
         img::LineCap strokeCap = img::LineCap::Butt;

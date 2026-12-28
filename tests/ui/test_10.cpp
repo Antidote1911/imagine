@@ -4155,8 +4155,22 @@ private slots:
         now = 1'000'000'000; // 31 images après le départ de la deuxième
         panel->advance();
         QCOMPARE(frame(), 1);
+        // Sous une boîte ouverte, la tête attend sur son image et repart de là, sans rattraper le temps passé
+        {
+            QDialog box;
+            box.setModal(true);
+            box.show();
+            QCOMPARE(QApplication::activeModalWidget(), &box);
+            now = 1'400'000'000;
+            panel->advance();
+            QVERIFY(panel->playing());
+            QCOMPARE(frame(), 1);
+        }
+        now = 1'450'000'000;
+        panel->advance();
+        QCOMPARE(frame(), 2);
         // Arrêter une fois arrête, deux fois revient au début
-        now = 1'100'000'000;
+        now = 1'600'000'000;
         panel->advance();
         const int at = frame();
         QVERIFY(at > 1);
