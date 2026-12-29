@@ -10484,7 +10484,11 @@ void CanvasWidget::paintTransform(QPainter& p)
         return;
     }
     p.save();
+    // Au-delà du document, seules la boîte et ses poignées se montrent (PhotoCraft #2027)
+    p.save();
+    p.setClipRect(view.mapRect(QRectF(session_->docRect())), Qt::IntersectClip);
     paintTransformImage(p, view, size());
+    p.restore();
     // Grille et repères par-dessus l'aperçu, sous la boîte (PhotoCraft #5086, #7781)
     paintGrid(p, rect());
     paintTileBounds(p);
