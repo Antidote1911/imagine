@@ -40,6 +40,21 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 ### Après la version 0.47.0
 
+- [x] Fichiers et boîtes (`test_424_fichiers.cpp`, `testScanCropSizes`) : Rogner et désincliner garde la photo entière et laisse
+      l'ombre du couvercle (#29943) ; Camera Raw développé d'abord à la taille de l'écran (#33211) ; alertes au nom d'Estampage et
+      de Dispersion (#29756) ; étapes `.atn` jouées et réécrites : Tons foncés/Tons clairs, Peinture à l'huile, Correspondance de
+      la couleur sans source, Recouvrement, Zone de mise au point, Sélectionner le ciel, Supprimer l'arrière-plan (#5830, #10609,
+      #10610, #25767) ; échantillons de couleur qui suivent la rotation paramétrée (#7372).
+- [ ] Étapes `.atn` encore gardées sans être jouées : Séparer les couches, Fusionner la couche de ton direct, Flou de forme,
+      Remplacement de couleur, Correspondance de couleurs, Recouvrement à largeur fractionnaire.
+- [ ] Exporter sous n'a pas le format ICO (#4744). Pas comparés : #2393, #6595, #5806, #1114, #2383, #11229.
+- [x] Panneaux et vue (`test_424_objetsb.cpp`) : Navigation garde son image pendant un trait (#1631) ; compte sans cache de
+      l'Histogramme gardé d'un calque à l'autre (#125) ; Suppr et Renommer dans l'Historique ; molette avec Maj, Alt ou Ctrl et
+      geste qui sort d'un champ de la barre d'options (#19749, #5473) ; ajustement d'ouverture refait si la fenêtre change encore
+      (#24491) ; clic du milieu sur un onglet (#2570) ; dernier onglet d'Enregistrer pour le Web (#9174) ; message de Sélection
+      d'objet sur un endroit vide (#6549).
+- [ ] Barre d'options : les morceaux de cran d'une souris à défilement fin ne changent pas un champ et ne s'additionnent pas,
+      comme dans PhotoCraft (#19749). À essayer avec une vraie souris de ce type.
 - [x] Nouveautés de PhotoCraft, série 425 (`test_422_nouveautes.cpp`) : Renforcement, Plus net et Contours plus nets arrêtés sur
       un calque vide (#30252) ; un saut dans l'historique rend la couche ciblée et les yeux comme Annuler et Rétablir pas à pas
       (#28048) ; trois polices et des tailles fixes au marqueur d'échelle (#25869). Fragment en diagonale, Pixelliser › Tous les
@@ -93,7 +108,8 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       un JPEG coupé venus d'un autre logiciel : à essayer.
 - [x] OpenEXR : un fichier qui déclare d'autres primaires que celles d'ACEScg s'ouvre en sRVB linéaire (#4908), série 423,
       `test_423_fichiers.cpp`.
-- [ ] OpenEXR : d'autres primaires déclarées (Rec. 2020, P3…) sont prises pour du sRVB linéaire, sans conversion.
+- [ ] OpenEXR : d'autres primaires déclarées (Rec. 2020, P3…) sont prises pour du sRVB linéaire, sans conversion. PhotoCraft fait
+      de même ; une conversion serait propre à Imagine.
 - [x] Nouveautés de PhotoCraft du 29 décembre 2026 (`test_422_nouveautes.cpp`, `core_test`) : courbes de Densité − sans Protéger
       les tons en RVB 8 bits, à deux niveaux des mesures (#12679) ; flammes multiples qui suivent les virages (#30290) ; Maj +
       clic du Pinceau sur un calque neuf (#32202) ; calque de texte vidé (#33088) ; taille nulle ignorée par l'Échelle basée sur
@@ -156,8 +172,8 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       change de taille (#14539) ; attributs étendus gardés sous Linux et macOS (#6603, #7073) ; OpenEXR à une couche (#16149) et
       TIFF YCbCr (#10319) en RVB ; Alt+1 à Alt+8 et 30 000 ppp dans Taille de l'image (#14789, #9260) ; formats de papier (#3893).
 - [ ] Fichiers, reste : les attributs étendus sous Windows (#7073).
-- [ ] Filtres : l'alerte de plage ne couvre pas les champs entiers sans curseur (Translation, Demi-teintes, Carrelage,
-      Personnalisé, Onde) ni les tons de Netteté optimisée ; à comparer : la disposition de la boîte Niveaux (#25727).
+- [x] Filtres : l'alerte de plage couvre aussi les champs entiers sans curseur et les tons de Netteté optimisée ; les niveaux sont
+      encadrés dans la boîte Niveaux (#25727), série 425.
 - [x] Affichage et sélection (`test_418_objetsb.cpp`) : une vue redimensionnée garde son centre, tous les pieds de fenêtre ont la
       même hauteur (#28304) ; document caché resté visible après « 2 vues », corrigé ; croix de la Tranche sous Tout verrouiller
       (#26608) ; menus Repères et Magnétisme grisés sans document (#31241) ; alerte de la grille de déformation personnalisée

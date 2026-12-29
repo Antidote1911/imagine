@@ -2233,6 +2233,20 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Les sélecteurs du premier plan et de l'arrière-plan s'ouvrent là où le dernier des deux s'est fermé.
 - **Paramètres de forme** avertit quand la taille suit la pression et qu'aucun stylet n'a servi.
 - **Effacer de l'historique** est grisé quand la source d'historique a une autre taille d'image.
+- **Historique** : quand le pointeur est sur la liste, Suppr supprime la ligne choisie. Un clic droit sur un instantané
+  propose Renommer. Revenir plusieurs états en arrière rend aussi la couche ciblée et les yeux.
+- **Onglets** : un clic du milieu ferme le document.
+- **Barre d'options** : dans un champ cliqué, la molette avec Maj avance de dix pas.
+- **Navigation** : l'aperçu se met à jour à la fin d'un trait. **Histogramme** : un compte sans cache reste quand vous
+  choisissez un autre calque.
+- **Enregistrer pour le Web** se rouvre sur le dernier onglet choisi. **Sélection d'objet** : si le calque actif est
+  vide sous le clic, la barre d'état le dit.
+- **Rogner et désincliner les photos** garde la photo entière et laisse de côté l'ombre du couvercle. L'aperçu de
+  **Camera Raw** s'affiche d'abord à la taille de l'écran, puis en entier.
+- **Renforcement**, **Plus net** et **Contours plus nets** s'arrêtent sur un calque vide, avec un message. Le **marqueur
+  d'échelle** propose trois polices et des tailles fixes.
+- Les **actions Photoshop** jouent aussi Tons foncés/Tons clairs, Peinture à l'huile, Correspondance de la couleur sans
+  source, Recouvrement, Zone de mise au point, Sélectionner le ciel et Supprimer l'arrière-plan.
 - Dans le panneau **Caractère**, une valeur hors plage est remplacée par la plus proche.
 - Texte : outils Texte horizontal et vertical et les deux Masques de texte (`T`) : un clic pose un texte de point, un glisser un cadre de paragraphe ; police, style, taille, lissage, alignement et couleur dans la barre d'options et dans la barre des tâches contextuelle qui flotte sous le texte saisi (police, corps, couleur, alignement, texte déformé ; déplacée par sa poignée, position épinglée ou réinitialisée, Fenêtre › Barre des tâches contextuelle) ; Ctrl + Entrée ou Échap valide, Ctrl + . annule ; les calques de texte restent modifiables après une taille d'image ou une transformation ; menu Texte : lissage, orientation, Créer un tracé de travail, Convertir en forme, conversion point/paragraphe, Pixelliser le calque de texte
 - Pendant la saisie d'un texte, Alt+Retour arrière et Alt+Suppr effacent un mot. Ctrl+Maj+L, C, R, J ou F aligne tout le

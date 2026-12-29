@@ -2066,6 +2066,20 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - The foreground and background color pickers open where the last of the two was closed.
 - **Brush Settings** warns when the size follows pen pressure and no pen has been used.
 - **Erase to History** is grayed when the history source has another canvas size.
+- **History**: with the pointer over the list, Delete removes the selected row. Right-click a snapshot to rename it.
+  Going back several states also restores the targeted channel and the eyes.
+- **Tabs**: a middle click closes the document.
+- **Options bar**: in a clicked field, the wheel with Shift moves ten steps.
+- **Navigator**: the preview updates when a stroke ends. **Histogram**: an uncached count stays when you select another
+  layer.
+- **Save for Web** reopens on the last tab used. **Object Selection**: if the active layer is empty under the click, the
+  status bar says so.
+- **Crop and Straighten Photos** keeps the whole photo and leaves the lid shadow out. The **Camera Raw** preview appears
+  at screen size first, then at full size.
+- **Sharpen**, **Sharpen More** and **Sharpen Edges** stop on an empty layer with a message. The **scale marker** offers
+  three fonts and fixed sizes.
+- **Photoshop actions** also play Shadows/Highlights, Oil Paint, Match Color without a source, Trap, Focus Area, Select
+  Sky and Remove Background.
 - In the **Character** panel, an out-of-range value is replaced by the closest one.
 - Type: Horizontal and Vertical Type and the two Type Mask tools (`T`): a click starts point text, a drag a paragraph box; font, style, size, anti-aliasing, alignment and colour in the options bar and in the floating Contextual Task Bar under the text being typed (font, size, colour, alignment, Warp Text; drag it by its grip, pin or reset its position, Window › Contextual Task Bar); Ctrl+Enter or Esc commits, Ctrl+. cancels; text layers stay editable through resizing and transforms; Type menu: anti-aliasing, orientation, Create Work Path, Convert to Shape, point/paragraph conversion, Rasterize Type Layer
 - While editing text, Alt+Backspace and Alt+Delete delete a word. Ctrl+Shift+L, C, R, J or F aligns the whole text left,
