@@ -3440,7 +3440,8 @@ QWidget* OptionsBar::cropPage()
             } else {
                 const double low = resolution ? 0 : 1, high = resolution ? 1e9 : 300000;
                 bool ok = false;
-                const double v = QString(text).replace(QLatin1Char(','), QLatin1Char('.')).toDouble(&ok);
+                double v = QString(text).replace(QLatin1Char(','), QLatin1Char('.')).toDouble(&ok);
+                if (!resolution && !ok) v = CropSettings::parseLength(text, 0).value, ok = !std::isnan(v); // « 400 px » : 400 (PhotoCraft #32966)
                 const bool valid = text.isEmpty() || (ok && std::isfinite(v));
                 if (valid) {
                     const double value = text.isEmpty() ? 0 : std::clamp(v, low, high);
