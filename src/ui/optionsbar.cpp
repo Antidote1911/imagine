@@ -6706,12 +6706,68 @@ void OptionsBar::lend(std::optional<Tool> shown)
     refresh();
 }
 
+// Préférences › Espace de travail › Activer la barre d'options étroite : ces commandes ne montrent plus que leur icône, leur
+// texte passe dans l'info-bulle (PhotoCraft #26019)
+void OptionsBar::setNarrow(bool on)
+{
+    if (std::exchange(narrow_, on) == on) return;
+    narrowButtons();
+    refresh();
+}
+
+void OptionsBar::narrowButtons()
+{
+    static const std::pair<const char*, const char*> icons[] = {
+        {"selectSubject", "square-dashed-mouse-pointer"}, {"selectAndMask", "layer-mask"}, {"notesClearAll", "eraser"}, {"countClear", "eraser"},
+        {"MakeSelection", "square-dashed"}, {"MakeMask", "layer-mask"}, {"MakeShape", "shapes"},
+    };
+    constexpr const char* kText = "wideText";
+    for (QPushButton* b : findChildren<QPushButton*>())
+        for (const auto& [name, icon] : icons) {
+            if (!b->objectName().endsWith(QLatin1String(name)) || b->property(kText).isValid() == narrow_) continue;
+            if (narrow_) {
+                b->setProperty(kText, b->text());
+                b->setProperty("wideTip", b->toolTip());
+                b->setAccessibleName(b->text());
+                if (b->toolTip().isEmpty()) b->setToolTip(b->text());
+                b->setIcon(icons::get(QLatin1String(icon)));
+                b->setText({});
+            } else {
+                b->setText(b->property(kText).toString());
+                b->setToolTip(b->property("wideTip").toString());
+                b->setIcon({});
+                b->setProperty(kText, QVariant());
+            }
+        }
+    if (!moveAuto_) return;
+    const std::pair<QCheckBox*, const char*> boxes[] = {{moveAuto_, "layers"}, {moveControls_, "frame"}};
+    for (const auto& [box, icon] : boxes) {
+        const QString name = box->objectName() + QStringLiteral("Narrow");
+        auto* button = box->parentWidget()->findChild<QToolButton*>(name);
+        if (!button && !narrow_) continue;
+        if (!button) {
+            button = iconButton(icon, box->text(), true);
+            button->setObjectName(name);
+            button->setAccessibleName(box->text());
+            button->setCheckable(true);
+            button->setChecked(box->isChecked());
+            connect(box, &QCheckBox::toggled, button, &QToolButton::setChecked);
+            connect(button, &QToolButton::toggled, box, &QCheckBox::setChecked);
+            auto* l = static_cast<QHBoxLayout*>(box->parentWidget()->layout());
+            l->insertWidget(l->indexOf(box), button);
+        }
+        button->setVisible(narrow_);
+        box->setVisible(!narrow_);
+    }
+}
+
 void OptionsBar::refresh()
 {
     tools_->noteRecentBrush();
     if (gradientMenu_ && gradientMenu_->atPointer && tools_->tool != Tool::Gradient) gradientMenu_->close();
     updateDocumentUnits();
     for (const auto& sync : styleSyncs_) sync();
+    if (narrow_) narrowButtons(); // une page faite depuis
     if (moveAuto_) {
         syncing_ = true;
         moveAuto_->setChecked(tools_->move.autoSelect);

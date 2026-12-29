@@ -1508,7 +1508,7 @@ void MainWindow::applyPreferences()
     }
     applyPasteboards();
     if (propertiesPanel_) propertiesPanel_->setRulerUnit(prefs_.rulerUnit);
-    if (optionsBar_) optionsBar_->setRulerUnit(prefs_.rulerUnit);
+    if (optionsBar_) optionsBar_->setRulerUnit(prefs_.rulerUnit), optionsBar_->setNarrow(prefs_.narrowOptions);
     if (histogramPanel_) histogramPanel_->setCacheLevels(prefs_.cacheLevels);
     img::History::defaultLimit = prefs_.historyStates;
     for (int i = 0; i < tabs_->count(); ++i)

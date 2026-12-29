@@ -52,6 +52,7 @@ public:
     void setRuler(const QStringList& values);
     bool rulerUsesScale() const;
     void refresh();
+    void setNarrow(bool on); // « Activer la barre d'options étroite »
     void setRulerUnit(int unit); // X et Y de la transformation s'y montrent
     void lend(std::optional<Tool> shown); // montre la page d'un autre outil le temps d'une boîte ; vide : celle de l'outil en main
     void showShiftAdds(bool on); // Maj tenue sur l'image : Ajouter paraît choisi
@@ -67,6 +68,8 @@ public:
     void setShapeSize(std::optional<QSizeF> size, bool line = false, bool pathEdited = true); // pathEdited : le tracé de la forme est visé
     enum class StrokeChange { Color, Width, Style };
 private:
+    void narrowButtons();
+    bool narrow_ = false;
     void pathOptionsRows(class QFormLayout* form); // Options de tracé : épaisseur et couleur
 public:
     static std::vector<std::pair<QString, QColor>> pathColors(); // couleurs nommées des tracés, « Par défaut » en tête

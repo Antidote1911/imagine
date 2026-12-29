@@ -380,6 +380,7 @@ Preferences Preferences::load()
     QSettings s;
     Preferences p;
     p.dockFloatingWindows = s.value(QStringLiteral("prefs/dockFloatingWindows"), p.dockFloatingWindows).toBool();
+    p.narrowOptions = s.value(QStringLiteral("prefs/narrowOptions"), p.narrowOptions).toBool();
     p.largeTabs = s.value(QStringLiteral("prefs/largeTabs"), p.largeTabs).toBool();
     p.doNotAppendCopy = s.value(QStringLiteral("prefs/doNotAppendCopy"), p.doNotAppendCopy).toBool();
     p.legacyNewDocument = s.value(QStringLiteral("prefs/legacyNewDocument"), p.legacyNewDocument).toBool();
@@ -545,6 +546,7 @@ void Preferences::save() const
 {
     QSettings s;
     s.setValue(QStringLiteral("prefs/dockFloatingWindows"), dockFloatingWindows);
+    s.setValue(QStringLiteral("prefs/narrowOptions"), narrowOptions);
     s.setValue(QStringLiteral("prefs/largeTabs"), largeTabs);
     s.setValue(QStringLiteral("prefs/doNotAppendCopy"), doNotAppendCopy);
     s.setValue(QStringLiteral("prefs/legacyNewDocument"), legacyNewDocument);
@@ -1026,7 +1028,7 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     if (largeTabs) QObject::connect(large, &QCheckBox::toggled, &dlg, largeTabs);
     workspace->addWidget(large);
     auto* moreWorkspace = new QVBoxLayout;
-    auto* narrow = check(QCoreApplication::translate("Preferences", "Activer la barre d'options étroite"), false, false);
+    auto* narrow = check(QCoreApplication::translate("Preferences", "Activer la barre d'options étroite"), prefs.narrowOptions);
     narrow->setObjectName(QStringLiteral("prefsNarrowOptions"));
     narrow->setToolTip(QCoreApplication::translate("Preferences", "Resserre les commandes de la barre d'options pour laisser plus de place à l'espace de travail."));
     moreWorkspace->addWidget(narrow);
@@ -2422,6 +2424,7 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     prefs.springTools = spring->isChecked();
     prefs.springTimingMs = timing->value();
     prefs.largeTabs = large->isChecked();
+    prefs.narrowOptions = narrow->isChecked();
     prefs.doNotAppendCopy = noCopy->isChecked();
     prefs.ignoreRotation = ignoreRotation->isChecked();
     prefs.wheelZooms = wheel->isChecked();

@@ -21,6 +21,7 @@ struct Preferences {
     // Général
     bool dockFloatingWindows = true; // une fenêtre flottante glissée sur la barre d'onglets s'y ancre
     bool largeTabs = true; // « Grands onglets » des documents
+    bool narrowOptions = false; // « Activer la barre d'options étroite »
     bool doNotAppendCopy = false; // Enregistrer une copie propose le nom d'origine, sans « copie »
     bool resetOnQuit = false; // « Réinitialiser les préférences à la fermeture » : pour ce lancement, jamais enregistré
     bool legacyNewDocument = false; // l'ancienne boîte Nouveau (PhotoCraft #25926)
