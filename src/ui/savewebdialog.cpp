@@ -1236,7 +1236,7 @@ bool SaveForWebDialog::saveTo(const QString& path, QString* error)
         return false;
     };
     const auto write = [&](const QString& file, const QByteArray& bytes) {
-        if (QFileInfo(file) != QFileInfo(path)) kept = documentio::keptOriginal(session_, file);
+        kept = documentio::keptOriginal(QFileInfo(file) == QFileInfo(path) ? nullptr : session_, file);
         if (!kept.isEmpty()) return false;
         QDir().mkpath(QFileInfo(file).absolutePath());
         QFile f(file);

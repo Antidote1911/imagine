@@ -6,6 +6,7 @@
 #include "../../src/ui/lensbatch.h"
 #include "../../src/ui/rawopen.h"
 #include "../../src/ui/recovery.h"
+#include "../../src/ui/savewebdialog.h"
 
 // Une photo RAW au suffixe d'une image : rien ne la remplace sans demander, lot 430
 class UiTest430Relecture : public UiTests {
@@ -157,6 +158,38 @@ private slots:
             QVERIFY2(yes.replaced == 1 && readBytes(other) != before, id);
             w.dropDocuments();
         }
+    }
+
+    // De même pour les exportations vers un fichier choisi
+    void chosenExportsKeepTheRaw()
+    {
+        QTemporaryDir dir;
+        const QByteArray original = rawBytes();
+        const QString path = dir.filePath(QStringLiteral("photo.png")), fine = dir.filePath(QStringLiteral("rendu.png"));
+        QVERIFY(writeText(path, original));
+        MainWindow w;
+        w.show();
+        Session* s = w.newDocument(40, 30, true)->session();
+        QStringList lost;
+        {
+            ExportAsDialog dlg(&w, s);
+            auto* format = dlg.findChild<QComboBox*>(QStringLiteral("exportFormat"));
+            format->setCurrentIndex(format->findData(QStringLiteral("png")));
+            QString why;
+            if (dlg.exportTo(path, &why) || readBytes(path) != original) lost << QStringLiteral("Exporter sous");
+            QVERIFY(writeText(path, original) && dlg.exportTo(fine) && dlg.exportTo(fine));
+        }
+        {
+            SaveForWebDialog dlg(&w, s);
+            QString why;
+            if (dlg.saveTo(path, &why) || readBytes(path) != original) lost << QStringLiteral("Enregistrer pour le web");
+            QVERIFY(writeText(path, original) && dlg.saveTo(fine));
+        }
+        Answers ok;
+        if (w.quickExportPng(w.currentCanvas(), path) || readBytes(path) != original) lost << QStringLiteral("Exportation rapide");
+        QVERIFY(w.quickExportPng(w.currentCanvas(), fine));
+        QVERIFY2(lost.isEmpty(), qPrintable(lost.join(QStringLiteral(", "))));
+        w.dropDocuments();
     }
 
     // Ce que le contenu ne dit pas, Ouvrir sous le retient jusqu'à l'enregistrement ; Version précédente ne l'oublie pas

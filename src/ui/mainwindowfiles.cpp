@@ -933,6 +933,10 @@ bool MainWindow::quickExportPng(CanvasWidget* canvas, QString path, bool layer)
         }
         e.progressive = e.format == QLatin1String("jpg"); // à toutes les qualités (PhotoCraft #13825)
     }
+    if (const QString kept = documentio::keptOriginal(nullptr, path); !kept.isEmpty()) {
+        QMessageBox::warning(this, tr("Exportation impossible"), kept);
+        return false;
+    }
     QSaveFile out(path);
     QString error;
     QByteArray bytes;
