@@ -311,6 +311,9 @@ public:
     bool mergeVisible();
     // Un seul calque visible, hors de tout groupe, parmi des calques masqués : la commande n'a rien à changer (PhotoCraft #30583)
     bool mergedVisible() const;
+    // Le calque actif, s'il est un calque de pixels vide et simple : affiché, sans verrou, masque ni écrêtage. Le Tampon des calques
+    // visibles et un remplissage de motif le prennent au lieu d'en ajouter un. Sinon -1
+    int emptyPixelLayer() const;
     // Tampon des calques visibles : leur image dans le calque actif s'il est vide, sinon dans un calque neuf au-dessus
     bool stampVisible(std::string name);
 

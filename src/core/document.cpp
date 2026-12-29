@@ -1563,14 +1563,23 @@ TileBuffer Document::visiblePixels(bool background) const
     return out;
 }
 
+// Règle de PhotoCraft (is_empty_pixel_layer)
+int Document::emptyPixelLayer() const
+{
+    const Layer* l = activeLayer();
+    if (!l || l->background || l->group || !l->hasPixels() || l->text || l->smart || l->shape || l->frame || l->artboard || l->video) return -1;
+    if (!l->visible || l->mask || l->vmask || l->clipped || (l->allLocks() & (LockAll | LockPixels | LockTransparency))) return -1;
+    return contentBounds(*l).empty() ? active() : -1;
+}
+
 bool Document::stampVisible(std::string name)
 {
     bool any = false;
     for (int i = 0; i < layerCount() && !any; ++i) any = shown(i) && !layers_[static_cast<size_t>(i)].group;
     if (!any) return false;
     TileBuffer image = visiblePixels(false);
-    const Layer* l = activeLayer();
-    const int at = l && !l->background && l->hasPixels() && !l->text && !l->smart && !l->video && !l->pixelsLocked() && contentBounds(*l).empty() ? active() : addLayer(std::move(name));
+    const int empty = emptyPixelLayer();
+    const int at = empty >= 0 ? empty : addLayer(std::move(name));
     Layer& to = layer(at);
     to.x = to.y = 0;
     to.pixels = std::move(image);

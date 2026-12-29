@@ -35882,6 +35882,26 @@ static void testVideoFollowsDocument()
     CHECK(d.stampVisible("Tampon") && d.layerCount() == n + 1);
 }
 
+// Le Tampon des calques visibles prend le calque vide actif, sauf masqué, verrouillé, écrêté ou avec un masque (PhotoCraft, is_empty_pixel_layer)
+static void testStampVisibleEmptyLayer()
+{
+    const auto stamped = [](const std::function<void(Layer&)>& change) {
+        Document d(20, 10);
+        d.addLayer("Fond");
+        d.layer(0).pixels.fillRect({0, 0, 20, 10}, {200, 0, 0, 255});
+        d.addLayer("Vide");
+        change(d.layer(1));
+        CHECK(d.stampVisible("Tampon"));
+        CHECK(d.activeLayer()->pixelAt(5, 5).r == 200);
+        return d.layerCount();
+    };
+    CHECK(stamped([](Layer&) {}) == 2);
+    CHECK(stamped([](Layer& l) { l.visible = false; }) == 3);
+    CHECK(stamped([](Layer& l) { l.clipped = true; }) == 3);
+    CHECK(stamped([](Layer& l) { l.locks = LockPixels; }) == 3);
+    CHECK(stamped([](Layer& l) { l.mask.emplace(); }) == 3);
+}
+
 // Annuler, rétablir et l'enregistrement .imagine gardent le montage et les images
 static void testVideoHistoryAndFile()
 {
@@ -58054,6 +58074,7 @@ static void testTinyEllipses()
     X(testTimeline) \
     X(testVideoLayers) \
     X(testVideoFollowsDocument) \
+    X(testStampVisibleEmptyLayer) \
     X(testVideoHistoryAndFile) \
     X(testHistoryVisibility) \
     X(testFlatRows) \
