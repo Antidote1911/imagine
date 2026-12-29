@@ -541,6 +541,37 @@ private slots:
         check(true);
         s->setUnsaved(false);
     }
+
+    // Le masque filtrant suit Taille de l'image et la rotation de l'image
+    void filterMaskFollowsTheImage()
+    {
+        MainWindow w;
+        w.show();
+        Session* s = w.newDocument(40, 30, true)->session();
+        s->doc().activeLayer()->pixels.fillRect({0, 0, 40, 30}, {200, 40, 40, 255});
+        s->commit(QStringLiteral("Remplir"));
+        w.command(QStringLiteral("layer.smartObjects.convertToSmartObject"))->trigger();
+        s->combineSelection(img::Mask::rect(40, 30, {0, 0, 10, 30}), img::Mask::Op::Replace, QStringLiteral("Rectangle de sélection"));
+        w.command(QStringLiteral("image.adjustments.invert"))->trigger();
+        s->deselect();
+        const auto red = [](const img::Document& d, int x, int y) { return int(mergedAt(d, x, y).r); };
+        QVERIFY(s->doc().activeLayer()->smart->filterMask);
+        QCOMPARE(red(s->doc(), 5, 15), 55); // inversé dans la sélection seulement
+        QCOMPARE(red(s->doc(), 15, 15), 200);
+        img::Document large = s->doc();
+        img::resizeDocument(large, 80, 60, img::Resample::Bicubic);
+        QCOMPARE(red(large, 15, 30), 55);
+        QCOMPARE(red(large, 30, 30), 200);
+        img::Document turned = s->doc();
+        img::turnDocument(turned, img::Turn::FlipHorizontal);
+        QCOMPARE(red(turned, 35, 15), 55);
+        QCOMPARE(red(turned, 5, 15), 200);
+        img::Document tilted = s->doc();
+        img::rotateDocument(tilted, 90, img::Resample::Bicubic);
+        QCOMPARE(red(tilted, tilted.width() / 2, 5), 55);
+        QCOMPARE(red(tilted, tilted.width() / 2, tilted.height() - 5), 200);
+        s->setUnsaved(false);
+    }
 };
 
 static const UiTestsIn<UiTest434Calques> registered;

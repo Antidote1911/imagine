@@ -851,6 +851,18 @@ LayerMask placedFilterMask(const Layer& l)
     return m;
 }
 
+void mapFilterMask(Layer& l, const std::function<void(LayerMask&)>& map)
+{
+    if (!l.smart || !l.smart->filterMask) return;
+    LayerMask m = placedFilterMask(l);
+    map(m);
+    auto sm = std::make_shared<SmartObject>(*l.smart);
+    m.x -= l.x - sm->originX;
+    m.y -= l.y - sm->originY;
+    sm->filterMask = std::move(m);
+    l.smart = std::move(sm);
+}
+
 bool changeSmartFilters(Layer& l, const Rect& canvas, const std::function<void(SmartObject&)>& edit)
 {
     if (!l.smart) return false;

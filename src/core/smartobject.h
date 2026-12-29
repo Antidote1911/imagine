@@ -194,6 +194,9 @@ bool changeSmartFilters(Layer& l, const Rect& canvas, const std::function<void(S
 void applySmartFilters(Layer& placed, const SmartObject& sm);
 // Le masque filtrant (présent) de l'objet là où il est à présent : il suit un déplacement que le rendu n'a pas encore repris
 LayerMask placedFilterMask(const Layer& l);
+// Taille de l'image, rotation, symétrie et recadrage en perspective emportent le masque filtrant, qui est dans les coordonnées du
+// document (PhotoCraft #3195) : map le change, avant que l'objet soit transformé. Sans nouveau rendu
+void mapFilterMask(Layer& l, const std::function<void(LayerMask&)>& map);
 // L'objet dynamique du calque l et le résultat de ses filtres, gardés pendant qu'on peint son masque filtrant : chaque trait ne
 // dose alors que ce qu'il a changé, sans refaire les filtres. Les pixels rendus sont ceux d'editSmartFilters
 class FilterMaskRender {
