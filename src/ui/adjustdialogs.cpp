@@ -3281,7 +3281,8 @@ bool runShadowsHighlights(QWidget* parent, Session* session)
                             bool extra) {
         const double scale = std::pow(10.0, decimals);
         auto* name = new QLabel(label);
-        auto* field = decimals == 3 ? new ClipSpin : new QDoubleSpinBox;
+        // Couleur et Ton moyen s'écrivent avec leur signe : +20 (PhotoCraft #26567)
+        auto* field = decimals == 3 ? static_cast<QDoubleSpinBox*>(new ClipSpin) : new AdjustmentField(min < 0 ? Readout::Signed : Readout::Standard);
         field->setDecimals(decimals);
         field->setRange(min, max);
         field->setValue(value);
