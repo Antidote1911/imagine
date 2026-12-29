@@ -4,10 +4,11 @@
 #include <cstddef>
 #include <vector>
 
-inline std::vector<uint8_t> bayerDng()
+// list2 et list3 : les listes d'opérations du fichier (OpcodeList2 et 3), si elles ne sont pas vides
+inline std::vector<uint8_t> bayerDng(const std::vector<uint8_t>& list2 = {}, const std::vector<uint8_t>& list3 = {})
 {
     constexpr unsigned w = 128, h = 96, data = 1024;
-    std::vector<uint8_t> bytes(data + w * h * 2);
+    std::vector<uint8_t> bytes(data + w * h * 2 + list2.size() + list3.size());
     auto put = [&](size_t at, unsigned v, int n = 4) {
         for (int i = 0; i < n; ++i)
             bytes[at + i] = uint8_t(v >> (8 * i));
@@ -48,6 +49,10 @@ inline std::vector<uint8_t> bayerDng()
     tag(50721, 10, 9, 600);
     tag(50728, 5, 3, 700);
     tag(50778, 3, 1, 21);
+    if (!list2.empty()) tag(51009, 7, unsigned(list2.size()), data + w * h * 2);
+    if (!list3.empty()) tag(51022, 7, unsigned(list3.size()), unsigned(data + w * h * 2 + list2.size()));
+    for (size_t i = 0; i < list2.size(); ++i) bytes[data + w * h * 2 + i] = list2[i];
+    for (size_t i = 0; i < list3.size(); ++i) bytes[data + w * h * 2 + list2.size() + i] = list3[i];
     put(8, count, 2);
     for (unsigned i = 0; i < 7; ++i) {
         bytes[512 + i] = "Imagine"[i];
