@@ -19,6 +19,7 @@
 
 #include <algorithm>
 #include <map>
+#include <set>
 #include <type_traits>
 #include <unordered_map>
 #include <unordered_set>
@@ -1588,6 +1589,10 @@ void writeDocument(Writer& w, const Document& source, std::span<const uint8_t> t
             const std::vector<uint8_t> bytes = encodeText(*l.text);
             w.bytes(bytes.data(), bytes.size());
             w.endChunk(c);
+            if (l.psd) { // césure et espacements de départ voulus : la relecture ne reprend pas ceux du PSD (psd::restoreHyphenation)
+                c = w.beginChunk("LTXK");
+                w.endChunk(c);
+            }
         }
         // Contenu du calque qui précède (calque de remplissage)
         if (l.fill) {
@@ -2355,6 +2360,7 @@ bool readDocument(Reader r, Document& doc, std::string& error)
     std::vector<Reader> outer;                               // un état de l'historique : d'où l'on est entré dans un de ses calques
     std::vector<std::pair<uint32_t, size_t>> freshLayers;    // ses calques lus ici pour la première fois : rang dans la table, et ici
     std::unordered_set<uint64_t> uids;
+    std::set<size_t> settledTexts; // les textes enregistrés avec leur césure et leurs espacements
     std::vector<uint64_t> layerUids; // de ses calques, dans l'ordre
     std::vector<std::pair<uint32_t, Layer>> keptLayers;
     // Une tuile de l'historique garde ses valeurs exactes si elles sont du format attendu, et le tampon prend sa couleur
@@ -2627,6 +2633,8 @@ bool readDocument(Reader r, Document& doc, std::string& error)
             const auto text = decodeText(c.take(c.left()), static_cast<size_t>(len));
             if (!text) return fail(img::translate("core", "Le fichier est endommagé (calque de texte illisible)."));
             layers.back().text = std::make_shared<const TextContent>(*text);
+        } else if (is("LTXK")) {
+            if (!layers.empty()) settledTexts.insert(layers.size() - 1);
         } else if (is("LFIL")) {
             if (layers.empty()) return fail(img::translate("core", "Le fichier est endommagé (remplissage sans calque)."));
             const auto fill = decodeFill(c.take(c.left()), static_cast<size_t>(len));
@@ -3425,7 +3433,7 @@ bool readDocument(Reader r, Document& doc, std::string& error)
     doc.restore(std::move(layers), active, std::move(selection), false);
     if (noActiveLayer) doc.deselectLayers();
     doc.psd = std::move(psdData);
-    psd::restoreHyphenation(doc);
+    psd::restoreHyphenation(doc, settledTexts);
     doc.info = std::move(info);
     doc.textMetadata = std::move(textMetadata);
     doc.exif = std::move(exif);

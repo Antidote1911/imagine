@@ -1820,13 +1820,13 @@ void finishText(Export& out)
 
 // Un document enregistré avant les limites de la césure les retrouve dans les données gardées de son PSD (PhotoCraft
 // legacy_hyphenation.rs) ; sans elles, l'export prendrait celles de départ pour une modification
-void restoreHyphenation(Document& doc)
+void restoreHyphenation(Document& doc, const std::set<size_t>& settled)
 {
     std::shared_ptr<const E> txt2;
     bool read = false;
     for (int i = 0; i < doc.layerCount(); ++i) {
         const Layer& l = doc.layers()[static_cast<size_t>(i)];
-        const Block* block = l.text && l.psd ? typeBlock(l.psd->blocks) : nullptr;
+        const Block* block = l.text && l.psd && !settled.contains(static_cast<size_t>(i)) ? typeBlock(l.psd->blocks) : nullptr;
         if (!block) continue;
         std::vector<ParaStyle> styles = l.text->paraStyles();
         const auto unset = [&styles](auto member) { return std::ranges::all_of(styles, [&](const ParaStyle& p) { return p.*member == ParaStyle{}.*member; }); };

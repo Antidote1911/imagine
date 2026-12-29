@@ -41442,9 +41442,15 @@ static void testPsdFixtures()
             TextContent t = *old.layer(0).text;
             t.restyleParagraphs(0, t.text.size(), [](ParaStyle& s) { s.hyphenation = {}; });
             old.layer(0).text = std::make_shared<const TextContent>(t);
-            const auto native = encodeDocument(old);
+            auto native = encodeDocument(old);
             Document back(1, 1);
             std::string why;
+            // Remises aux valeurs de départ depuis, elles y restent ; un document d'avant n'a pas ce repère
+            CHECK(decodeDocument(native.data(), native.size(), back, why) && back.layer(0).text->paraStyles() == t.paraStyles());
+            constexpr std::string_view settled = "LTXK";
+            const auto mark = std::search(native.begin(), native.end(), settled.begin(), settled.end());
+            CHECK(mark != native.end());
+            *mark = 'X';
             CHECK(decodeDocument(native.data(), native.size(), back, why) && back.layer(0).text->paraStyles() == out.paraStyles());
         }
         CHECK(encodeText(TextContent{}).size() < encodeText([] { TextContent t; t.hyphenation.limit = 1; return t; }()).size());
@@ -41501,9 +41507,15 @@ static void testPsdFixtures()
             TextContent t = *old.layer(0).text;
             t.restyleParagraphs([](ParaStyle& s) { s.spacing = {}; });
             old.layer(0).text = std::make_shared<const TextContent>(t);
-            const auto native = encodeDocument(old);
+            auto native = encodeDocument(old);
             Document back(1, 1);
             std::string why;
+            // Remises aux valeurs de départ depuis, elles y restent ; un document d'avant n'a pas ce repère
+            CHECK(decodeDocument(native.data(), native.size(), back, why) && back.layer(0).text->paraStyles() == t.paraStyles());
+            constexpr std::string_view settled = "LTXK";
+            const auto mark = std::search(native.begin(), native.end(), settled.begin(), settled.end());
+            CHECK(mark != native.end());
+            *mark = 'X';
             CHECK(decodeDocument(native.data(), native.size(), back, why) && back.layer(0).text->paraStyles() == out.paraStyles());
             const auto word = find("/WordSpacing [ .5 1.5");
             if (word == bytes.end()) continue;
