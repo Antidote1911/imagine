@@ -148,15 +148,32 @@ RulerTicks CanvasWidget::shownTicks(bool top) const
     const img::Document& doc = session_->doc();
     const int unit = extras_.prefs.rulerUnit;
     const double px = Preferences::unitPixels(unit, top ? doc.width() : doc.height(), doc.resolution);
-    if (top) return rulerTicks(unit, zoom_ * px);
+    if (top) return rulerTicks(unit, zoom_ * viewStretch() * px);
     const double zero = doc.rulerZero[1];
-    const double far = std::max({std::abs(zero), std::abs(doc.height() - zero), std::abs(toDoc(QPointF(0, 0)).y() - zero), std::abs(toDoc(QPointF(0, height())).y() - zero)});
+    const double far = std::max({std::abs(zero), std::abs(doc.height() - zero), std::abs(rulerDoc(0, false) - zero), std::abs(rulerDoc(height(), false) - zero)});
     return rulerTicks(unit, zoom_ * px, static_cast<int>(std::floor(std::log10(std::max(far / px, 1.)))) + 1);
+}
+
+// Les règles restent droites sur une vue tournée, à l'échelle de l'image, leur zéro là où elle montre le point zéro ; elles suivent sa
+// symétrie et le format de ses pixels (PhotoCraft #1835, #3233)
+double CanvasWidget::rulerScreen(double v, bool top) const
+{
+    const auto& zero = session_->doc().rulerZero;
+    const QPointF at = viewRotation().map(fromDoc(QPointF(zero[0], zero[1])));
+    return top ? at.x() + (v - zero[0]) * zoom_ * viewStretch() * (viewFlipped_ ? -1 : 1) : at.y() + (v - zero[1]) * zoom_;
+}
+
+double CanvasWidget::rulerDoc(double screen, bool top) const
+{
+    const auto& zero = session_->doc().rulerZero;
+    const QPointF at = viewRotation().map(fromDoc(QPointF(zero[0], zero[1])));
+    return top ? zero[0] + (screen - at.x()) / (zoom_ * viewStretch() * (viewFlipped_ ? -1 : 1)) : zero[1] + (screen - at.y()) / zoom_;
 }
 
 int CanvasWidget::rulerAt(QPointF pos) const
 {
     if (!extras_.rulers) return 0;
+    pos = viewRotation().map(pos); // elles ne tournent pas avec l'image
     const bool top = pos.y() < kRuler, left = pos.x() < kRuler;
     if (top && left) return 3;
     return top ? 1 : left ? 2 : 0;
@@ -331,7 +348,7 @@ void CanvasWidget::guideRelease(QPointF pos)
 {
     drag_ = Drag::None;
     // Ramené sur une règle, ou hors de la vue : supprimé (un nouveau repère n'est pas créé)
-    const bool out = rulerAt(pos) || !rect().contains(pos.toPoint());
+    const bool out = rulerAt(pos) || !rect().contains(viewRotation().map(pos).toPoint());
     if (guideDrag_ >= 0) {
         if (out) {
             selectedGuides_.clear();
@@ -1629,8 +1646,7 @@ void CanvasWidget::paintRulers(QPainter& p)
     p.setFont(f);
     const int unit = extras_.prefs.rulerUnit;
     for (const bool top : {true, false}) {
-        const double lo = top ? toDoc(QPointF(kRuler, 0)).x() : toDoc(QPointF(0, kRuler)).y();
-        const double hi = top ? toDoc(QPointF(width(), 0)).x() : toDoc(QPointF(0, height())).y();
+        const double a = rulerDoc(kRuler, top), b = rulerDoc(top ? width() : height(), top), lo = std::min(a, b), hi = std::max(a, b);
         const double px = Preferences::unitPixels(unit, top ? session_->doc().width() : session_->doc().height(), session_->doc().resolution);
         const auto [step, parts] = shownTicks(top);
         const double minor = step / parts;
@@ -1639,7 +1655,7 @@ void CanvasWidget::paintRulers(QPainter& p)
         for (double k = std::floor((lo - zero) / px / minor); zero + k * minor * px <= hi; ++k) {
             const double v = zero + k * minor * px;
             const bool major = std::fmod(std::abs(k), parts) < 0.5, half = std::fmod(std::abs(k), parts / 2) < 0.5;
-            const double s = top ? fromDoc(QPointF(v, 0)).x() : fromDoc(QPointF(0, v)).y();
+            const double s = rulerScreen(v, top);
             const int len = major ? kRuler : half ? 6 : 3;
             p.setPen(fg);
             if (top) p.drawLine(QPointF(std::round(s) + 0.5, kRuler - len), QPointF(std::round(s) + 0.5, kRuler));
@@ -1657,8 +1673,9 @@ void CanvasWidget::paintRulers(QPainter& p)
     // Position du pointeur sur les règles
     if (hover_) {
         p.setPen(QColor(230, 230, 230));
-        p.drawLine(QPointF(lastPos_.x(), 0), QPointF(lastPos_.x(), kRuler));
-        p.drawLine(QPointF(0, lastPos_.y()), QPointF(kRuler, lastPos_.y()));
+        const QPointF at = viewRotation().map(lastPos_);
+        p.drawLine(QPointF(at.x(), 0), QPointF(at.x(), kRuler));
+        p.drawLine(QPointF(0, at.y()), QPointF(kRuler, at.y()));
     }
     p.fillRect(QRect(0, 0, kRuler, kRuler), bg.darker(120));
     p.setPen(fg); // un « + » marque le point zéro que l'on tire de là

@@ -1400,6 +1400,8 @@ private:
     static void paintPicture(QPainter& p, const Frame& picture, const QRect& exposed);
     Border border_ = Border::Shadow;
     void paintBorderLine(QPainter& p, const QRectF& document) const;
+    double rulerScreen(double v, bool top) const; // place à l'écran, le long d'une règle, d'une coordonnée du document
+    double rulerDoc(double screen, bool top) const;
     void paintOverlayUnrotated(QPainter& p, const QRect& exposed, const Frame& picture);
     void paintCloneOverlay(QPainter& p); // incrustation de la source du Tampon de duplication et du Correcteur
     QImage selectionPreview_; // aperçu temporaire de Plage de couleurs et Zone de mise au point
