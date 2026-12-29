@@ -13857,7 +13857,8 @@ bool Session::editSmartFilters(int i, const QString& label, const std::function<
 {
     finishLate();
     if (i < 0 || i >= doc_.layerCount() || !doc_.layer(i).smart) return false;
-    {
+    // La pile d'après n'est faite d'avance que pour un tel filtre : edit peut céder ses données
+    if (std::ranges::any_of(doc_.layer(i).smart->filters, [](const img::SmartFilter& f) { return f.command == "psd.unsupportedFilter"; })) {
         img::SmartObject next = *doc_.layer(i).smart;
         edit(next);
         if (keptFilterStays(i, &next)) return false;
