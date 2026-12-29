@@ -89,6 +89,7 @@ void ColorWell::mousePressEvent(QMouseEvent* e)
         picker.useLight();
         if (preparePicker) preparePicker(picker);
         if (const auto& pick = tools_->picks[fg ? 0 : 1]; pick && pick->shown == target) pick->showIn(picker);
+        picker.shareToolPlace();
         if (picker.exec() != QDialog::Accepted) return;
         target = picker.color();
         tools_->picks[fg ? 0 : 1] = ToolState::PickedValues::of(picker);

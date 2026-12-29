@@ -182,6 +182,44 @@ private slots:
         w.tools().gradient.opacity = 100;
     }
 
+    // Les sélecteurs du premier plan et de l'arrière-plan s'ouvrent où le dernier des deux s'est fermé, OK ou Annuler
+    // (PhotoCraft #19689)
+    void toolColourPickersShareTheirPlace()
+    {
+        MainWindow w;
+        QVERIFY(open(w));
+        ColorWell* well = nullptr;
+        for (auto* c : w.findChildren<ColorWell*>())
+            if (c->isVisible()) well = c;
+        QVERIFY(well);
+        const auto visit = [&](bool foreground, QPoint to, bool accept) {
+            QPoint at;
+            QTimer::singleShot(50, &w, [&] {
+                auto* dlg = qobject_cast<ColorPickerDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                at = dlg->pos();
+                dlg->move(to);
+                accept ? dlg->accept() : dlg->reject();
+            });
+            QTest::mouseClick(well, Qt::LeftButton, {}, foreground ? QPoint(6, 6) : (well->width() > 45 ? QPoint(54, 54) : QPoint(37, 37)));
+            return at;
+        };
+        visit(true, {40, 30}, true);
+        QCOMPARE(visit(false, {70, 50}, false), QPoint(40, 30));
+        QCOMPARE(visit(true, {100000, 100000}, true), QPoint(70, 50));
+        const QRect room = w.screen()->availableGeometry();
+        const QPoint back = visit(true, {40, 30}, true);
+        QVERIFY(back.x() < room.right() && back.y() < room.bottom()); // ramenée dans l'écran
+        // Une autre couleur garde sa place à elle
+        QPoint other;
+        QTimer::singleShot(50, &w, [&] {
+            other = QApplication::activeModalWidget()->pos();
+            qobject_cast<QDialog*>(QApplication::activeModalWidget())->reject();
+        });
+        ColorPickerDialog::getColor(Qt::red, &w, QStringLiteral("Couleur"));
+        QVERIFY(other != QPoint(40, 30));
+    }
+
     // « Effacer de l'historique » avec une source d'une autre taille d'image : grisée et décochée, choix gardé ; la gomme
     // efface, Alt reçoit l'alerte, Annuler rend tout (PhotoCraft #17691)
     void eraseToHistoryNeedsTheSameSize()

@@ -66,6 +66,10 @@ public:
     static QColor getColor(const QColor& initial, QWidget* parent, const QString& title, const Live& live, Light light = Light::No);
     static QColor getColor(const QColor& initial, QWidget* parent, const QString& title, bool light) { return getColor(initial, parent, title, light ? Light::Free : Light::No); }
 
+    // Le premier plan et l'arrière-plan ont une même place : la boîte s'ouvre où la dernière des deux s'est fermée, ramenée
+    // dans l'écran (PhotoCraft #19689)
+    void shareToolPlace();
+
 signals:
     void currentColorChanged(const QColor& color);
 

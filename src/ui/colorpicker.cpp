@@ -21,6 +21,7 @@
 #include <QPushButton>
 #include <QRadioButton>
 #include <QScopedValueRollback>
+#include <QScreen>
 #include <QSettings>
 #include <QSignalBlocker>
 #include <QSpinBox>
@@ -601,6 +602,20 @@ void ColorPickerDialog::showEvent(QShowEvent* e)
         hex_->setFocus();
         hex_->selectAll();
     }
+}
+
+void ColorPickerDialog::shareToolPlace()
+{
+    static std::optional<QPoint> place;
+    connect(this, &QDialog::finished, this, [this] { place = pos(); });
+    if (!place) return;
+    adjustSize();
+    const QWidget* over = parentWidget() ? parentWidget()->window() : nullptr;
+    const QScreen* screen = QGuiApplication::screenAt(*place);
+    if (!screen) screen = over ? over->screen() : QGuiApplication::primaryScreen();
+    const QRect room = screen->availableGeometry();
+    move(std::clamp(place->x(), room.left(), std::max(room.left(), room.right() + 1 - width())),
+         std::clamp(place->y(), room.top(), std::max(room.top(), room.bottom() + 1 - height())));
 }
 
 void ColorPickerDialog::setCmyk(std::shared_ptr<const img::CmykSpace> space) { documentInks() = std::move(space); }
