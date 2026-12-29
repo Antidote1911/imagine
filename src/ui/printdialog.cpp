@@ -66,8 +66,48 @@ constexpr LengthUnit kUnits[] = {{"in", QT_TRANSLATE_NOOP("PrintDialog", "Pouces
 // Formats de papier proposés
 const QPageSize::PageSizeId kPapers[] = {QPageSize::A4, QPageSize::A3, QPageSize::A5, QPageSize::Letter, QPageSize::Legal, QPageSize::Tabloid};
 
+// Les autres formats de PhotoCraft, en points
+struct OtherPaper {
+    const char *key, *name;
+    double w, h;
+};
+constexpr OtherPaper kOtherPapers[] = {{"4x6", QT_TRANSLATE_NOOP("PrintDialog", "4 × 6 po"), 288, 432},
+                                       {"5x7", QT_TRANSLATE_NOOP("PrintDialog", "5 × 7 po"), 360, 504},
+                                       {"postcard", QT_TRANSLATE_NOOP("PrintDialog", "Carte postale japonaise (100 × 148 mm)"), 283.46, 419.53},
+                                       {"double-postcard", QT_TRANSLATE_NOOP("PrintDialog", "Carte postale japonaise double (148 × 200 mm)"), 419.53, 566.93},
+                                       {"b5", QT_TRANSLATE_NOOP("PrintDialog", "JIS B5 (182 × 257 mm)"), 515.91, 728.50},
+                                       {"b4", QT_TRANSLATE_NOOP("PrintDialog", "JIS B4 (257 × 364 mm)"), 728.50, 1031.81},
+                                       {"a6", "A6", 297.64, 419.53},
+                                       {"l", QT_TRANSLATE_NOOP("PrintDialog", "Photo L (89 × 127 mm)"), 252.28, 360},
+                                       {"2l", QT_TRANSLATE_NOOP("PrintDialog", "Photo 2L (127 × 178 mm)"), 360, 504.57},
+                                       {"kg", QT_TRANSLATE_NOOP("PrintDialog", "Photo KG (102 × 152 mm)"), 289.13, 430.87},
+                                       {"6cut", QT_TRANSLATE_NOOP("PrintDialog", "Photo 6-cut (203 × 254 mm)"), 575.43, 720},
+                                       {"4cut", QT_TRANSLATE_NOOP("PrintDialog", "Photo 4-cut (254 × 305 mm)"), 720, 864.57}};
+constexpr double kMinPaper = 36.01, kMaxPaper = 14400; // points
+
+// Une taille personnalisée s'écrit « custom:largeurxhauteur », en points (PhotoCraft #3893)
+QString customPaper(const QSizeF& s) { return QStringLiteral("custom:%1x%2").arg(s.width(), 0, 'f', 2).arg(s.height(), 0, 'f', 2); }
+
+// Le format de cette taille, à l'arrondi d'un pilote près, sinon la taille personnalisée
+QString paperKey(const QSizeF& s)
+{
+    const auto near = [&](double w, double h) { return std::abs(w - s.width()) <= 0.3 && std::abs(h - s.height()) <= 0.3; };
+    for (QPageSize::PageSizeId id : kPapers)
+        if (const QSizeF q = QPageSize(id).definitionSize() * (QPageSize(id).definitionUnits() == QPageSize::Millimeter ? 72 / 25.4 : 72.0); near(q.width(), q.height())) return QPageSize::key(id);
+    for (const OtherPaper& p : kOtherPapers)
+        if (near(p.w, p.h)) return QString::fromLatin1(p.key);
+    return customPaper(s);
+}
+
 QPageSize pageSize(const QString& key)
 {
+    if (key.startsWith(QLatin1String("custom:"))) {
+        const QStringList sides = key.mid(7).split(QLatin1Char('x'));
+        const double w = sides.value(0).toDouble(), h = sides.value(1).toDouble();
+        if (w >= kMinPaper && h >= kMinPaper && w <= kMaxPaper && h <= kMaxPaper) return QPageSize(QSizeF(w, h), QPageSize::Point, QString(), QPageSize::ExactMatch);
+    }
+    for (const OtherPaper& p : kOtherPapers)
+        if (key == QLatin1String(p.key)) return QPageSize(QSizeF(p.w, p.h), QPageSize::Point, QCoreApplication::translate("PrintDialog", p.name), QPageSize::ExactMatch);
     for (QPageSize::PageSizeId id : kPapers)
         if (QPageSize::key(id) == key) return QPageSize(id);
     return QPageSize(QPageSize::A4);
@@ -76,7 +116,9 @@ QPageSize pageSize(const QString& key)
 // Taille de la feuille en points, orientation comprise
 QSizeF paperPoints(const PrintOptions& o)
 {
-    const QSizeF s = pageSize(o.paper).size(QPageSize::Point);
+    const bool exact = o.paper.startsWith(QLatin1String("custom:")) || std::any_of(std::begin(kOtherPapers), std::end(kOtherPapers), [&](const OtherPaper& p) { return o.paper == QLatin1String(p.key); });
+    const QPageSize page = pageSize(o.paper);
+    const QSizeF s = exact && page.definitionUnits() == QPageSize::Point ? page.definitionSize() : page.size(QPageSize::Point);
     return o.orientation == QPageLayout::Landscape ? s.transposed() : s;
 }
 
@@ -638,8 +680,20 @@ PrintDialog::PrintDialog(QWidget* parent, Session* session) : QDialog(parent), s
     paper_ = new QComboBox;
     paper_->setObjectName(QStringLiteral("printPaper"));
     for (QPageSize::PageSizeId id : kPapers) paper_->addItem(QPageSize::name(id), QPageSize::key(id));
-    paper_->setCurrentIndex(std::max(0, paper_->findData(o.paper)));
+    for (const OtherPaper& p : kOtherPapers) paper_->addItem(tr(p.name), QString::fromLatin1(p.key));
+    paper_->addItem(tr("Personnalisé"), QStringLiteral("custom"));
     setupForm->addRow(tr("Format du papier :"), paper_);
+    setupForm_ = setupForm;
+    for (QDoubleSpinBox** side : {&paperWidth_, &paperHeight_}) {
+        *side = new QDoubleSpinBox;
+        (*side)->setDecimals(2);
+        (*side)->setKeyboardTracking(false);
+    }
+    paperWidth_->setObjectName(QStringLiteral("printPaperWidth"));
+    paperHeight_->setObjectName(QStringLiteral("printPaperHeight"));
+    setupForm->addRow(tr("Largeur du papier :"), paperWidth_);
+    setupForm->addRow(tr("Hauteur du papier :"), paperHeight_);
+    setPaper(o.paper);
     portrait_ = new QRadioButton(tr("Portrait"));
     landscape_ = new QRadioButton(tr("Paysage"));
     landscape_->setObjectName(QStringLiteral("printLandscape"));
@@ -838,13 +892,14 @@ PrintDialog::PrintDialog(QWidget* parent, Session* session) : QDialog(parent), s
         // La boîte de mise en page du système : format et orientation
         QPrinter printer;
         if (printer_->currentData().toString() != QLatin1String(kPdfPrinter)) printer.setPrinterName(printer_->currentData().toString());
-        printer.setPageLayout(QPageLayout(pageSize(paper_->currentData().toString()),
+        printer.setPageLayout(QPageLayout(pageSize(paperChoice()),
                                           landscape_->isChecked() ? QPageLayout::Landscape : QPageLayout::Portrait, QMarginsF()));
         QPageSetupDialog dlg(&printer, this);
         if (dlg.exec() != QDialog::Accepted) return;
         const QPageLayout l = printer.pageLayout();
-        const int i = paper_->findData(l.pageSize().key());
-        if (i >= 0) paper_->setCurrentIndex(i);
+        setPaper(paperKey(l.pageSize().size(QPageSize::Point)));
+        showPaperSize();
+        updatePreview();
         (l.orientation() == QPageLayout::Landscape ? landscape_ : portrait_)->setChecked(true);
     });
     connect(background, &QPushButton::clicked, this, [this] {
@@ -907,7 +962,20 @@ PrintDialog::PrintDialog(QWidget* parent, Session* session) : QDialog(parent), s
     connect(scale_, &QDoubleSpinBox::valueChanged, this, [this] { scaleEdited(0); });
     connect(height_, &QDoubleSpinBox::valueChanged, this, [this] { scaleEdited(1); });
     connect(width_, &QDoubleSpinBox::valueChanged, this, [this] { scaleEdited(2); });
-    connect(paper_, &QComboBox::currentIndexChanged, this, &PrintDialog::updatePreview);
+    connect(paper_, &QComboBox::currentIndexChanged, this, [this] {
+        // Personnalisé part du format montré jusque-là
+        if (paper_->currentData().toString() != QLatin1String("custom")) customPaper_ = pageSize(paperChoice()).size(QPageSize::Point);
+        showPaperSize();
+        updatePreview();
+    });
+    for (QDoubleSpinBox* side : {paperWidth_, paperHeight_})
+        connect(side, &QDoubleSpinBox::valueChanged, this, [this, side](double v) {
+            if (syncing_) return;
+            const double points = std::clamp(v * unitPoints(), kMinPaper, kMaxPaper);
+            if (side == paperWidth_) customPaper_.setWidth(points);
+            else customPaper_.setHeight(points);
+            updatePreview();
+        });
     connect(printer_, &QComboBox::currentIndexChanged, this, &PrintDialog::updatePreview);
     connect(portrait_, &QRadioButton::toggled, this, &PrintDialog::updatePreview);
     connect(handling_, &QComboBox::currentIndexChanged, this, &PrintDialog::colorsChanged);
@@ -949,7 +1017,7 @@ PrintOptions PrintDialog::options() const
     o.printer = printer_->currentData().toString();
     o.copies = copies_->value();
     o.orientation = landscape_->isChecked() ? QPageLayout::Landscape : QPageLayout::Portrait;
-    o.paper = paper_->currentData().toString();
+    o.paper = paperChoice();
     o.settings.center = center_->isChecked();
     o.settings.top = topInches_;
     o.settings.left = leftInches_;
@@ -980,6 +1048,32 @@ void PrintDialog::unitChanged()
     top_->setValue(topInches_ * 72 / u.points);
     left_->setValue(leftInches_ * 72 / u.points);
     syncing_ = false;
+    showPaperSize();
+}
+
+QString PrintDialog::paperChoice() const
+{
+    const QString key = paper_->currentData().toString();
+    return key == QLatin1String("custom") ? customPaper(customPaper_) : key;
+}
+
+void PrintDialog::setPaper(const QString& key)
+{
+    customPaper_ = pageSize(key).definitionUnits() == QPageSize::Point ? pageSize(key).definitionSize() : pageSize(key).size(QPageSize::Point);
+    paper_->setCurrentIndex(std::max(0, paper_->findData(key.startsWith(QLatin1String("custom:")) ? QStringLiteral("custom") : key)));
+}
+
+void PrintDialog::showPaperSize()
+{
+    const LengthUnit& u = kUnits[std::max(0, units_->currentIndex())];
+    const bool was = std::exchange(syncing_, true);
+    for (QDoubleSpinBox* side : {paperWidth_, paperHeight_}) {
+        side->setSuffix(tr(u.suffix));
+        side->setRange(std::ceil(kMinPaper / u.points * 100) / 100, std::floor(kMaxPaper / u.points * 100) / 100);
+        side->setValue((side == paperWidth_ ? customPaper_.width() : customPaper_.height()) / u.points);
+        setupForm_->setRowVisible(side, paper_->currentData().toString() == QLatin1String("custom"));
+    }
+    syncing_ = was;
 }
 
 void PrintDialog::positionChanged()

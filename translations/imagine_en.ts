@@ -23109,6 +23109,62 @@ Use higher values to reduce the shakiness of brush strokes</translation>
 <context>
     <name>PrintDialog</name>
     <message>
+        <source>4 × 6 po</source>
+        <translation>4 × 6 in</translation>
+    </message>
+    <message>
+        <source>5 × 7 po</source>
+        <translation>5 × 7 in</translation>
+    </message>
+    <message>
+        <source>Carte postale japonaise (100 × 148 mm)</source>
+        <translation>Japanese Postcard (100 × 148 mm)</translation>
+    </message>
+    <message>
+        <source>Carte postale japonaise double (148 × 200 mm)</source>
+        <translation>Japanese Double Postcard (148 × 200 mm)</translation>
+    </message>
+    <message>
+        <source>JIS B5 (182 × 257 mm)</source>
+        <translation>JIS B5 (182 × 257 mm)</translation>
+    </message>
+    <message>
+        <source>JIS B4 (257 × 364 mm)</source>
+        <translation>JIS B4 (257 × 364 mm)</translation>
+    </message>
+    <message>
+        <source>Photo L (89 × 127 mm)</source>
+        <translation>Photo L (89 × 127 mm)</translation>
+    </message>
+    <message>
+        <source>Photo 2L (127 × 178 mm)</source>
+        <translation>Photo 2L (127 × 178 mm)</translation>
+    </message>
+    <message>
+        <source>Photo KG (102 × 152 mm)</source>
+        <translation>Photo KG (102 × 152 mm)</translation>
+    </message>
+    <message>
+        <source>Photo 6-cut (203 × 254 mm)</source>
+        <translation>Photo 6-Cut (203 × 254 mm)</translation>
+    </message>
+    <message>
+        <source>Photo 4-cut (254 × 305 mm)</source>
+        <translation>Photo 4-Cut (254 × 305 mm)</translation>
+    </message>
+    <message>
+        <source>Personnalisé</source>
+        <translation>Custom</translation>
+    </message>
+    <message>
+        <source>Largeur du papier :</source>
+        <translation>Paper Width:</translation>
+    </message>
+    <message>
+        <source>Hauteur du papier :</source>
+        <translation>Paper Height:</translation>
+    </message>
+    <message>
         <source>Enregistrer au format PDF</source>
         <translation>Save as PDF</translation>
     </message>

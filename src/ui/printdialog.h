@@ -38,7 +38,7 @@ struct PrintOptions {
     QString printer;                                       // vide : l'imprimante par défaut ; kPdfPrinter : un fichier PDF
     int copies = 1;
     QPageLayout::Orientation orientation = QPageLayout::Portrait;
-    QString paper = QStringLiteral("A4");                  // nom de QPageSize
+    QString paper = QStringLiteral("A4");                  // nom de QPageSize, clé d'un autre format, ou « custom:largeurxhauteur » en points
     bool labels = false, description = false, emulsionDown = false, negative = false, selectionOnly = false;
     PrintColors colors = PrintColors::Printer;
     QString profile = QStringLiteral("coated-cmyk"); // profil de l'imprimante : intégré ou fichier (img::resolveProfile)
@@ -79,12 +79,17 @@ private:
     void colorsChanged();
     QImage shownImage(const PrintOptions& o, QColor& paper) const; // réduite, en couleurs de l'écran
     void unitChanged(); // Unités : les mêmes longueurs, écrites autrement
+    QString paperChoice() const; // la clé du format, ou « custom:largeurxhauteur »
+    void setPaper(const QString& key);
+    void showPaperSize(); // Largeur et Hauteur du format Personnalisé
     double unitPoints() const; // points dans l'unité choisie
     void scaleEdited(int which); // 0 : échelle, 1 : hauteur, 2 : largeur
 
     Session* session_;
     QComboBox *printer_ = nullptr, *paper_ = nullptr, *handling_ = nullptr, *profile_ = nullptr, *intent_ = nullptr, *units_ = nullptr;
-    QFormLayout* colorForm_ = nullptr;
+    QFormLayout *colorForm_ = nullptr, *setupForm_ = nullptr;
+    QDoubleSpinBox *paperWidth_ = nullptr, *paperHeight_ = nullptr;
+    QSizeF customPaper_; // en points
     QLabel *colorNote_ = nullptr, *documentProfile_ = nullptr;
     QCheckBox *blackPoint_ = nullptr, *match_ = nullptr, *gamut_ = nullptr, *paperWhite_ = nullptr;
     bool blackPointKept_ = true; // choix gardé pendant que la case est grisée
