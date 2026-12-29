@@ -715,7 +715,13 @@ std::vector<MainWindow::ContextItem> MainWindow::pathContextItems(QPointF docPos
     v.push_back({QString(), tr("Créer une sélection…"), [this, subs = path && subs.size() == path->subpaths.size() ? std::vector<int>() : subs, pointed, current] {
                      if (pointed < 0 || current()) pathAction(PathsPanel::Action::Selection, true, subs);
                  }, has});
-    v.push_back({QStringLiteral("view.newGuidesFromShape"), {}});
+    // Repères d'après une forme : offerts avec la Sélection de tracé, tracé choisi ou non (PhotoCraft #13289), et avec la Plume sur un
+    // tracé enregistré ou sans tracé de travail (#27723). Sans calque de forme, la ligne dit pourquoi elle ne fait rien
+    const bool savedTarget = target >= 0 && !s->paths()[static_cast<size_t>(target)].work;
+    if (canvas->penSubpath() < 0 && !commands_[QStringLiteral("view.newGuidesFromShape")]->isEnabled() &&
+        (tool == Tool::PathSelection || (tool == Tool::Pen && (savedTarget || std::ranges::none_of(s->paths(), &img::NamedPath::work)))))
+        v.push_back({QString(), commands_[QStringLiteral("view.newGuidesFromShape")]->text(), [this] { statusBar()->showMessage(tr("Le calque actif n'est pas un calque de forme."), 5000); }});
+    else v.push_back({QStringLiteral("view.newGuidesFromShape"), {}});
     // Ajout de point d'ancrage : Remplir et Contourner prennent les sous-tracés dont un point est choisi (PhotoCraft #33081)
     std::vector<int> painted = subs;
     if (tool == Tool::AddAnchorPoint && canvas->penSubpath() < 0 && s->editedPath() == target)
@@ -732,10 +738,9 @@ std::vector<MainWindow::ContextItem> MainWindow::pathContextItems(QPointF docPos
                  }, has && pixels});
     v.push_back({});
     // Tracé de détourage… : sur un tracé enregistré, ou avec la Sélection de tracé (PhotoCraft)
-    const bool saved = target >= 0 && !s->paths()[static_cast<size_t>(target)].work;
     const bool anySaved = std::any_of(s->paths().begin(), s->paths().end(), [](const img::NamedPath& p) { return !p.work; });
     v.push_back({QString(), tr("Tracé de détourage…"), [this] { pathAction(PathsPanel::Action::Clipping, true); },
-                 anySaved && (saved || tool == Tool::PathSelection ||
+                 anySaved && (savedTarget || tool == Tool::PathSelection ||
                               // la Plume, sans tracé de travail, n'a pas besoin que le tracé enregistré soit choisi (PhotoCraft #27723)
                               (tool == Tool::Pen && canvas->penSubpath() < 0 && std::ranges::none_of(s->paths(), &img::NamedPath::work)))});
     v.push_back({});
