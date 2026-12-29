@@ -1216,7 +1216,8 @@ private:
     };
     void syncTextMarks();
     const uint64_t serial_ = [] { static uint64_t last = 0; return ++last; }();
-    std::optional<float> textSize_; // corps choisi dans ce document
+    double textPoints() const; // points d'un pixel du document (img::pointsPerPixel)
+    std::optional<float> textSize_; // corps choisi dans ce document, en points
     std::optional<TextEdit> text_;
     std::shared_ptr<TextLayoutInfo> textLayout_;
     // Aperçu de police : la vue seule voit cette copie du document, dont les tuiles non modifiées restent partagées.

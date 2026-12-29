@@ -338,6 +338,7 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
         if (l && img::isVideo(*l) && !onFrame->isActive()) onFrame->start();
     });
     connect(session, &Session::historyChanged, canvas, [this, canvas] {
+        if (canvas == currentCanvas() && tools_.textUnits.dpi != canvas->session()->doc().resolution) syncTextOptions(); // le même texte fait d'autres points
         updateActions();
         if (canvas == currentCanvas()) symmetryChanged();
         if (canvas == currentCanvas()) updateProperties(); // bornes du calque, taille du document
@@ -1013,6 +1014,7 @@ void MainWindow::currentChanged()
         c->toolChanged();
         c->takeTextEdit();
     }
+    syncTextOptions(); // le texte actif de ce document, à sa résolution
     updateWindowTitle();
     updateStatus();
     updateActions();

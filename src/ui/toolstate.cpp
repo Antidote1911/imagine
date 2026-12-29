@@ -1368,7 +1368,7 @@ img::TextContent ToolState::startText()
     return t;
 }
 
-void ToolState::showText(const img::TextContent& t, size_t from, size_t to, const std::vector<const img::TextContent*>& others, const img::TextContent* bottom,
+void ToolState::showText(const img::TextContent& t, size_t from, size_t to, double points, const std::vector<const img::TextContent*>& others, const img::TextContent* bottom,
                          std::optional<Range> paragraphs)
 {
     // Plusieurs calques dans une boîte de transformation modifiée : le corps vu une fois la boîte appliquée (PhotoCraft #26497)
@@ -1381,25 +1381,20 @@ void ToolState::showText(const img::TextContent& t, size_t from, size_t to, cons
     const double s = scaleOf(t);
     const std::string sheet = text.charStyle;
     text.runs.clear();
-    text.firstStyle() = t.styleAt(from);
+    text.firstStyle() = t.styleAt(from).shown(s, points);
     text.charStyle = sheet;
-    text.size = static_cast<float>(text.size * s);
-    text.leading = static_cast<float>(text.leading * s);
     text.antialias = t.antialias;
     text.vertical = t.vertical; // le bouton d'orientation, masque de texte compris (PhotoCraft #34015)
     text.fractionalWidths = t.fractionalWidths;
     const auto [pFrom, pTo] = paragraphs.value_or(Range{from, to});
     const img::ParaStyle& para = t.paraAt(t.paragraphsIn(pFrom, pTo).first);
-    img::ParaPatch::all(para).apply(text);
+    img::ParaPatch::all(para.scaled(points)).apply(text);
     paraMixed = t.mixedParagraphs(pFrom, pTo);
     paraChosen = 0;
     textMixed = t.mixed(from, to);
     // Comparer les tailles affichées : les calques choisis peuvent avoir des échelles différentes.
     for (const img::TextContent* other : others) {
-        img::CharStyle shown = other->firstStyle();
-        shown.size = static_cast<float>(shown.size * scaleOf(*other));
-        shown.leading = static_cast<float>(shown.leading * scaleOf(*other));
-        textMixed.add(img::CharPatch::between(text, shown));
+        textMixed.add(img::CharPatch::between(text, other->firstStyle().shown(scaleOf(*other), points)));
         textMixed.add(other->mixed(0, other->text.size()));
         paraMixed |= img::ParaPatch::between(para, other->firstPara()).fields | other->mixedParagraphs(0, other->text.size());
     }
@@ -1588,13 +1583,13 @@ img::CharPatch ToolState::textChange() const
     return p;
 }
 
-static void applyCharChange(img::TextContent& t, size_t from, size_t to, img::CharPatch p)
+static void applyCharChange(img::TextContent& t, size_t from, size_t to, img::CharPatch p, double points = 1)
 {
     p.fields &= ~img::CharPatch::Sheet;
     const QStringList styles = p.fields & img::CharPatch::Family ? QFontDatabase::styles(QString::fromStdString(p.value.family)) : QStringList();
     if (!p.empty())
         t.restyle(from, to, [&, s = t.shownScale()](img::CharStyle& c) {
-            p.apply(c, s);
+            p.apply(c, s, points);
             if (!styles.isEmpty()) c.style = styleIn(styles, c.style); // chaque plage garde son style s'il existe
         });
 }
@@ -1632,18 +1627,21 @@ img::atn::TextOptions ToolState::chosenTextOptions() const
     return o;
 }
 
-void ToolState::applyTextOptions(img::TextContent& t, size_t from, size_t to, const img::atn::TextOptions& o, std::optional<Range> paragraphs)
+void ToolState::applyTextOptions(img::TextContent& t, size_t from, size_t to, const img::atn::TextOptions& o, double points, std::optional<Range> paragraphs)
 {
-    applyCharChange(t, from, to, o.chars);
+    applyCharChange(t, from, to, o.chars, points);
     const img::ParaPatch& p = o.paras;
     const auto [pFrom, pTo] = paragraphs.value_or(Range{from, to});
-    if (p.fields) t.restyleParagraphs(pFrom, pTo, [&p](img::ParaStyle& s) { p.apply(s); });
+    if (p.fields) t.restyleParagraphs(pFrom, pTo, [&](img::ParaStyle& s) { p.apply(s, points); });
     if (o.list)
         for (auto [i, last] = t.paragraphsIn(pFrom, pTo); i <= last; ++i) t.setList(i, *o.list);
     if (o.antialias) t.antialias = *o.antialias;
 }
 
-void ToolState::applyTextChange(img::TextContent& t, size_t from, size_t to, std::optional<Range> paragraphs) const { applyTextOptions(t, from, to, chosenTextOptions(), paragraphs); }
+void ToolState::applyTextChange(img::TextContent& t, size_t from, size_t to, double points, std::optional<Range> paragraphs) const
+{
+    applyTextOptions(t, from, to, chosenTextOptions(), points, paragraphs);
+}
 
 void ToolState::setTextList(img::TextContent::List list)
 {

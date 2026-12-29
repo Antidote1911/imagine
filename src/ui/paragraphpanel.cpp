@@ -394,7 +394,9 @@ void ParagraphPanel::editHyphenation()
         form->addRow(rows[k].label, f);
     }
     fields[0]->selectAll();
-    const auto& units = tools_->textUnits;
+    // La zone se compte en pixels du document, quelle que soit sa résolution (comme PhotoCraft) : ses points valent un pixel
+    TypeFields::Units units = tools_->textUnits;
+    units.dpi = 72;
     auto* zone = new TypeFields::LimitSpin;
     zone->setObjectName(QStringLiteral("hyphenZone"));
     zone->setDecimals(units.kind == 0 ? 1 : 3);

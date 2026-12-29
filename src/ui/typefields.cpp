@@ -33,7 +33,7 @@ namespace TypeFields {
 
 double Units::scale() const
 {
-    if (kind == 1) return std::max(1., dpi) / 72.;
+    if (kind == 1) return 1 / img::pointsPerPixel(dpi);
     if (kind == 2) return 25.4 / 72.;
     return points / 72.; // le calque garde des points PostScript (PhotoCraft #26009)
 }

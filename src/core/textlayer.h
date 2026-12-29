@@ -18,6 +18,10 @@
 
 namespace img {
 
+// Points par pixel du document : le modèle garde les longueurs du texte en pixels, l'interface les montre et les lit en points
+// (comme PhotoCraft et Photoshop, 24 pt font 100 px à 300 ppp)
+inline double pointsPerPixel(double resolution) { return resolution > 0 ? 72 / std::max(1., resolution) : 1; }
+
 // Coordonnée d'un axe de police variable (« wght », « wdth », « opsz »…) choisie pour des caractères
 struct FontVariation {
     std::string axis;
@@ -95,6 +99,8 @@ struct CharStyle {
 
     bool has(Style s) const { return styles & s; }
     bool hasFeature(OpenType f) const { return openType & f; }
+    // Tel que les panneaux le montrent : corps et interligne à l'échelle du calque (TextContent::shownScale), longueurs en points
+    CharStyle shown(double scale, double points) const;
     bool japanese() const; // langue japonaise (« ja », « ja-JP »…)
     bool operator==(const CharStyle&) const = default;
 };
@@ -112,8 +118,8 @@ struct CharPatch {
     CharStyle value{};
     bool empty() const { return !fields && !styles && !openType && !stylisticSets && axes.empty() && !everyAxis; }
     void addAxis(std::string_view tag);
-    // scale : celle du calque (TextContent::shownScale), value donnant les tailles montrées
-    void apply(CharStyle& to, double scale = 1) const;
+    // value donne les tailles montrées (CharStyle::shown)
+    void apply(CharStyle& to, double scale = 1, double points = 1) const;
     // Tous les réglages de value
     static CharPatch all(const CharStyle& value);
     // Ce qui diffère de before à after
@@ -138,8 +144,8 @@ struct ParaStyle {
     // centre, à droite, ou justifiée aussi (Tout justifier)
     enum class Justify : uint8_t { None, LastLeft, LastCenter, LastRight, All };
     Justify justify = Justify::None;
-    float indentLeft = 0, indentRight = 0, indentFirst = 0; // retraits en points
-    float spaceBefore = 0, spaceAfter = 0;                  // espace avant et après un paragraphe, en points
+    float indentLeft = 0, indentRight = 0, indentFirst = 0; // retraits, dans l'espace du texte
+    float spaceBefore = 0, spaceAfter = 0;                  // espace avant et après un paragraphe, de même
     bool hyphenate = false;                                 // Césure
     // Ce que la césure a le droit de couper (PhotoCraft #29151), avec les réglages de départ de Photoshop
     struct Hyphenation {
@@ -185,6 +191,7 @@ struct ParaStyle {
     std::string paraStyle; // style du panneau Styles de paragraphes (vide : celui de base)
     // Alignement de la dernière ligne d'un paragraphe
     Align lastAlign() const { return justify == Justify::None ? align : justify == Justify::LastCenter ? Align::Center : justify == Justify::LastRight ? Align::Right : Align::Left; }
+    ParaStyle scaled(double k) const; // retraits et espaces ; la zone de césure se compte en pixels, quelle que soit la résolution
     bool operator==(const ParaStyle&) const = default;
 };
 
@@ -199,7 +206,7 @@ struct ParaPatch {
     static uint32_t read(uint32_t fields) { return (fields & OldHyphenLimits ? fields | HyphenLimits : fields) & kSettings; }
     uint32_t fields = 0;
     ParaStyle value;
-    void apply(ParaStyle& to) const;
+    void apply(ParaStyle& to, double points = 1) const; // points : ceux d'un pixel, value donnant les longueurs en points
     static ParaPatch between(const ParaStyle& before, const ParaStyle& after); // ce qui diffère
     static ParaPatch all(const ParaStyle& value); // tous, sauf le nom du style
     void add(const ParaPatch& o);
@@ -338,6 +345,7 @@ struct TextContent : CharStyle, ParaStyle {
     // Réglages de caractère tels que les panneaux les montrent, et leur retour dans ce texte
     void showCharacterOf(const TextContent& layer);
     void takeShownCharacter(const TextContent& shown);
+    void scaleLengths(double k); // des points aux pixels, et retour
     // La transformation a ensuite celle de b (b appliquée après)
     void transform(const std::array<double, 6>& b);
     std::pair<double, double> map(double x, double y) const { return {m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]}; }

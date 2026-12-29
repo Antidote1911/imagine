@@ -74,15 +74,25 @@ void CharPatch::addAxis(std::string_view tag)
     if (std::ranges::find(axes, tag) == axes.end()) axes.emplace_back(tag);
 }
 
-void CharPatch::apply(CharStyle& to, double scale) const
+// Une valeur inchangée à l'affichage garde celle du texte, sans l'arrondi des deux conversions
+static float fromShown(float v, float before, double scale) { return v == static_cast<float>(before * scale) ? before : static_cast<float>(v / scale); }
+
+CharStyle CharStyle::shown(double scale, double points) const
 {
-    // Une valeur inchangée à l'affichage garde celle du texte, sans l'arrondi des deux conversions
-    const auto back = [scale](float v, float before) { return v == static_cast<float>(before * scale) ? before : static_cast<float>(v / scale); };
+    CharStyle c = *this;
+    c.size = static_cast<float>(size * (scale * points));
+    c.leading = static_cast<float>(leading * (scale * points));
+    c.baselineShift = static_cast<float>(baselineShift * points);
+    return c;
+}
+
+void CharPatch::apply(CharStyle& to, double scale, double points) const
+{
     if (fields & Family) to.family = value.family;
     if (fields & FontStyle) to.style = value.style;
-    if (fields & Size) to.size = back(value.size, to.size);
+    if (fields & Size) to.size = fromShown(value.size, to.size, scale * points);
     if (fields & Color) to.color = value.color, to.inks = value.inks;
-    if (fields & Leading) to.leading = back(value.leading, to.leading);
+    if (fields & Leading) to.leading = fromShown(value.leading, to.leading, scale * points);
     if (fields & Tracking) to.tracking = value.tracking;
     if (fields & Kern) {
         to.kerning = value.kerning;
@@ -90,7 +100,7 @@ void CharPatch::apply(CharStyle& to, double scale) const
     }
     if (fields & HScale) to.hscale = value.hscale;
     if (fields & VScale) to.vscale = value.vscale;
-    if (fields & Shift) to.baselineShift = value.baselineShift;
+    if (fields & Shift) to.baselineShift = fromShown(value.baselineShift, to.baselineShift, points);
     if (fields & Sheet) to.charStyle = value.charStyle;
     if (fields & Language) to.language = value.language;
     if (fields & Digits) to.digits = value.digits;
@@ -392,17 +402,24 @@ uint32_t TextContent::mixedParagraphs(size_t from, size_t to) const
     return fields;
 }
 
-void ParaPatch::apply(ParaStyle& to) const
+ParaStyle ParaStyle::scaled(double k) const
+{
+    ParaStyle p = *this;
+    for (float* v : {&p.indentLeft, &p.indentRight, &p.indentFirst, &p.spaceBefore, &p.spaceAfter}) *v = static_cast<float>(*v * k);
+    return p;
+}
+
+void ParaPatch::apply(ParaStyle& to, double points) const
 {
     if (fields & Alignment) {
         to.align = value.align;
         to.justify = value.justify;
     }
-    if (fields & IndentLeft) to.indentLeft = value.indentLeft;
-    if (fields & IndentRight) to.indentRight = value.indentRight;
-    if (fields & IndentFirst) to.indentFirst = value.indentFirst;
-    if (fields & SpaceBefore) to.spaceBefore = value.spaceBefore;
-    if (fields & SpaceAfter) to.spaceAfter = value.spaceAfter;
+    if (fields & IndentLeft) to.indentLeft = fromShown(value.indentLeft, to.indentLeft, points);
+    if (fields & IndentRight) to.indentRight = fromShown(value.indentRight, to.indentRight, points);
+    if (fields & IndentFirst) to.indentFirst = fromShown(value.indentFirst, to.indentFirst, points);
+    if (fields & SpaceBefore) to.spaceBefore = fromShown(value.spaceBefore, to.spaceBefore, points);
+    if (fields & SpaceAfter) to.spaceAfter = fromShown(value.spaceAfter, to.spaceAfter, points);
     if (fields & Hyphenate) to.hyphenate = value.hyphenate;
     if (fields & Direction) to.direction = value.direction;
     if (fields & AutoLeading) to.autoLeading = value.autoLeading;
@@ -513,6 +530,13 @@ void TextContent::takeShownCharacter(const TextContent& shown)
     p.fields &= ~CharPatch::Sheet;
     restyle([&, s = shownScale()](CharStyle& c) { p.apply(c, s); });
     antialias = shown.antialias;
+}
+
+void TextContent::scaleLengths(double k)
+{
+    if (k == 1) return;
+    restyle([k](CharStyle& c) { c = c.shown(1, k); });
+    restyleParagraphs([k](ParaStyle& p) { p = p.scaled(k); });
 }
 
 void TextContent::transform(const std::array<double, 6>& b)

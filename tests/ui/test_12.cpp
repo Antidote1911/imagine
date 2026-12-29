@@ -10095,9 +10095,9 @@ private slots:
                 a.text = b.text = "Texte";
                 a.fractionalWidths = first;
                 b.fractionalWidths = second;
-                tools.showText(a, 0, a.text.size(), {&b});
+                tools.showText(a, 0, a.text.size(), 1, {&b});
                 QCOMPARE(tools.text.fractionalWidths, first || second);
-                tools.showText(a, 0, a.text.size());
+                tools.showText(a, 0, a.text.size(), 1);
                 QCOMPARE(tools.text.fractionalWidths, first);
             }
     }

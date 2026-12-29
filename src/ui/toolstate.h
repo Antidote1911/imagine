@@ -932,9 +932,10 @@ struct ToolState {
     std::optional<ChosenType> chosenType;
     // Les réglages des caractères [from, to[ de t (octets) ; ceux de l'outil, au corps size
     // others : les autres calques de texte choisis ; bottom : le plus bas de tous
+    // points : ceux d'un pixel du document (img::pointsPerPixel) ; text donne ses longueurs en points
     // paragraphs : les octets des paragraphes visés, quand ce ne sont pas ceux des caractères (point d'insertion)
     using Range = std::pair<size_t, size_t>;
-    void showText(const img::TextContent& t, size_t from, size_t to, const std::vector<const img::TextContent*>& others = {}, const img::TextContent* bottom = nullptr,
+    void showText(const img::TextContent& t, size_t from, size_t to, double points, const std::vector<const img::TextContent*>& others = {}, const img::TextContent* bottom = nullptr,
                   std::optional<Range> paragraphs = std::nullopt);
     std::optional<std::array<double, 4>> textBox; // partie linéaire de la boîte de transformation ouverte sur plusieurs calques
     void showTextDefaults(float size);
@@ -952,9 +953,9 @@ struct ToolState {
     QColor textColor() const; // blanc pour des couleurs différentes (départ du sélecteur, PhotoCraft)
     void setTextColor(const QColor& c);
     img::CharPatch textChange() const; // ce que l'utilisateur a choisi depuis showText
-    void applyTextChange(img::TextContent& t, size_t from, size_t to, std::optional<Range> paragraphs = std::nullopt) const;
-    img::atn::TextOptions chosenTextOptions() const; // tout ce que l'utilisateur a choisi, tailles montrées
-    static void applyTextOptions(img::TextContent& t, size_t from, size_t to, const img::atn::TextOptions& o, std::optional<Range> paragraphs = std::nullopt);
+    void applyTextChange(img::TextContent& t, size_t from, size_t to, double points, std::optional<Range> paragraphs = std::nullopt) const;
+    img::atn::TextOptions chosenTextOptions() const; // tout ce que l'utilisateur a choisi, longueurs en points
+    static void applyTextOptions(img::TextContent& t, size_t from, size_t to, const img::atn::TextOptions& o, double points, std::optional<Range> paragraphs = std::nullopt);
     void keepTextChange(uint32_t fields = ~0u); // ces réglages choisis deviennent aussi ceux de l'outil
     // Préférences › Texte (valeurs de départ de PhotoCraft)
     struct TextPrefs {
