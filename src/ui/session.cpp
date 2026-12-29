@@ -8381,8 +8381,8 @@ static bool fixedTransformMask(const img::Document& doc, int index)
     return false;
 }
 
-// Ce que l'aperçu d'un groupe, fusionné à part, ne montrerait pas : un mode de fusion, un réglage, une fusion avancée ou un
-// effet fondu dans les calques de dessous (PhotoCraft #17296). Un groupe hors du mode Transfert garde ses calques entre eux.
+// Ce que l'aperçu d'un calque ou d'un groupe, fusionné à part, ne montrerait pas : un mode de fusion, un réglage, une fusion
+// avancée ou un effet fondu dans les calques de dessous (PhotoCraft #17296, #11588). Un groupe hors du mode Transfert garde ses calques entre eux.
 static bool meetsLayersBelow(const img::Document& doc, int index)
 {
     const img::Layer& l = doc.layer(index);
@@ -8665,7 +8665,7 @@ bool Session::beginTransform(bool outline, bool whole, bool blank, bool bare, bo
         f.shape = true;
         f.selection = {}; // la sélection de pixels reste en place, même sur une forme masquée
         f.fixedMask = (layer->mask && layer->mask->shown()) || fixedTransformMask(doc_, f.layer);
-        f.inPlace = int64_t(b.w) * b.h <= kInPlacePixels && drawnOver(doc_, f.layer);
+        f.inPlace = int64_t(b.w) * b.h <= kInPlacePixels && (drawnOver(doc_, f.layer) || meetsLayersBelow(doc_, f.layer));
         if (!f.fixedMask) renderClipGroup(f);
         layer->vmask = img::VectorMask{{}, true}; // la forme est cachée pendant la transformation
         floating_ = std::move(f);
@@ -8719,7 +8719,7 @@ bool Session::beginTransform(bool outline, bool whole, bool blank, bool bare, bo
         }
     }
     f.fixedMask = fixedTransformMask(doc_, f.layer);
-    f.inPlace = int64_t(b.w) * b.h <= kInPlacePixels && drawnOver(doc_, f.layer);
+    f.inPlace = int64_t(b.w) * b.h <= kInPlacePixels && (drawnOver(doc_, f.layer) || meetsLayersBelow(doc_, f.layer));
     if (!f.fixedMask && f.selection.empty()) renderClipGroup(f);
     const QRect changed = toQRect(layer->bounds());
     *layer = std::move(rest);
@@ -8898,7 +8898,8 @@ bool Session::beginTransformMany(const std::vector<int>& members, bool whole, bo
     }
     // Un calque limité garde sa partie immobile dans la pile : l'aperçu la recompose
     f.inPlace = !f.selection.empty() || std::ranges::any_of(transformBlocks(), [&](int b) {
-        return (doc_.layer(b).group && meetsLayersBelow(doc_, b)) || (int64_t(frame.w) * frame.h <= kInPlacePixels && drawnOver(doc_, b));
+        const bool meets = meetsLayersBelow(doc_, b);
+        return (doc_.layer(b).group && meets) || (int64_t(frame.w) * frame.h <= kInPlacePixels && (meets || drawnOver(doc_, b)));
     });
     // L'aperçu : ces calques seuls, fusionnés (leurs groupes compris), sur du transparent
     img::Document only = doc_;
