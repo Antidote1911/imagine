@@ -67,7 +67,7 @@ struct Decoder {
         return jpeg_finish_decompress(&jpeg) && !errors.num_warnings;
     }
 
-    bool small(std::span<const uint8_t> data, int longSide, SmallJpeg& out)
+    bool small(std::span<const uint8_t> data, int longSide, SmallJpeg& out, bool grey)
     {
         jpeg.err = jpeg_std_error(&errors);
         jpeg.client_data = this;
@@ -77,7 +77,9 @@ struct Decoder {
         jpeg_create_decompress(&jpeg);
         jpeg_save_markers(&jpeg, JPEG_APP0 + 2, 0xFFFF);
         jpeg_mem_src(&jpeg, data.data(), static_cast<unsigned long>(data.size()));
-        if (jpeg_read_header(&jpeg, TRUE) != JPEG_HEADER_OK || jpeg.num_components != 3 || jpeg.data_precision != 8) return false;
+        if (jpeg_read_header(&jpeg, TRUE) != JPEG_HEADER_OK || jpeg.data_precision != 8) return false;
+        out.grey = jpeg.num_components == 1;
+        if (jpeg.num_components != 3 && !(grey && out.grey)) return false;
         if (uint64_t(jpeg.image_width) * jpeg.image_height > 256ull * 1024 * 1024) return false;
         jpeg.out_color_space = JCS_RGB;
         while (jpeg.scale_denom < 8 && std::max(jpeg.image_width, jpeg.image_height) / (jpeg.scale_denom * 2) >= unsigned(longSide)) jpeg.scale_denom *= 2;
@@ -152,11 +154,11 @@ bool decodeDicomJpeg(std::span<const uint8_t> data, int width, int height, int c
     return decoder.read(data, {}, width, height, channels, ycbcr, {}, &frame);
 }
 
-bool decodeSmallJpeg(std::span<const uint8_t> data, int longSide, SmallJpeg& out)
+bool decodeSmallJpeg(std::span<const uint8_t> data, int longSide, SmallJpeg& out, bool grey)
 {
     if (data.empty() || data.size() > ULONG_MAX) return false;
     Decoder decoder;
-    return decoder.small(data, longSide, out);
+    return decoder.small(data, longSide, out, grey);
 }
 
 bool supportsTiffJpeg(PixelFormat format, int width)

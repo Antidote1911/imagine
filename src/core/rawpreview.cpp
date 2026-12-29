@@ -19,7 +19,7 @@ namespace
 {
 using Bytes = std::span<const uint8_t>;
 
-// La taille d'un JPEG en couleurs lue dans son en-tête ; 0 pour un JPEG sans perte, qui serait l'image du capteur
+// La taille d'un JPEG lue dans son en-tête ; 0 pour un JPEG sans perte, qui serait l'image du capteur
 uint64_t jpegArea(Bytes b)
 {
     if (b.size() < 4 || b[0] != 0xFF || b[1] != 0xD8) return 0;
@@ -159,15 +159,16 @@ bool rawPreview(Bytes bytes, FlatImage& out, bool* jpegXl)
         image.icc = space ? IccProfile::builtin(space)->bytes() : std::vector<uint8_t>{};
     } else {
         SmallJpeg jpeg;
-        if (!dirs.jpeg.area || !decodeSmallJpeg(dirs.jpeg.bytes, INT_MAX / 2, jpeg)) return false;
+        if (!dirs.jpeg.area || !decodeSmallJpeg(dirs.jpeg.bytes, INT_MAX / 2, jpeg, true)) return false;
         image = {};
-        if (!image.allocate(jpeg.width, jpeg.height, {ColorMode::Rgb, SampleType::U8})) return false;
+        if (!image.allocate(jpeg.width, jpeg.height, {jpeg.grey ? ColorMode::Grayscale : ColorMode::Rgb, SampleType::U8})) return false;
+        const size_t colors = jpeg.grey ? 1 : 3;
         for (size_t i = 0; i < image.pixels(); ++i) {
-            std::memcpy(image.at(i), jpeg.rgb.data() + i * 3, 3);
-            image.at(i)[3] = 255;
+            std::memcpy(image.at(i), jpeg.rgb.data() + i * 3, colors);
+            image.at(i)[colors] = 255;
         }
         image.icc = std::move(jpeg.icc);
-        if (const char* space = image.icc.empty() ? builtinOf(dirs.jpeg.space, dirs.adobe) : nullptr) image.icc = IccProfile::builtin(space)->bytes();
+        if (const char* space = image.icc.empty() && !jpeg.grey ? builtinOf(dirs.jpeg.space, dirs.adobe) : nullptr) image.icc = IccProfile::builtin(space)->bytes();
         // Son orientation à lui passe avant celle du RAW
         const MetadataBlocks own = metadataBlocks(dirs.jpeg.bytes);
         if (const int o = own.exif.empty() ? 1 : readCameraInfo(own.exif.data(), own.exif.size()).orientation; o > 1) turn = o;
