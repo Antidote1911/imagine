@@ -126,6 +126,7 @@ public:
     TextMetadata textMetadata; // en-têtes FITS et DPX, indépendants de Fichier › Informations
     // Qualité estimée du JPEG à l'ouverture, sur l'échelle 1 à 100 du codeur. Zéro si elle est inconnue.
     int sourceJpegQuality = 0;
+    int sourceWebpQuality = -1; // de même pour un WebP : 0 à 99 avec perte, 100 sans perte ; -1 : pas un WebP
     int pngStereo = -1; // bloc sTER du PNG ouvert : 0 vues côte à côte, 1 l'une sur l'autre ; -1 : aucun
     std::vector<Note> notes;
     // Panneau Tracés : les tracés enregistrés et le tracé de travail ; activePath : le tracé choisi (-1 : aucun)

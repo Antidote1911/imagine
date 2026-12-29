@@ -811,10 +811,12 @@ bool MainWindow::writeSessionFile(Session* s, const QString& path, bool copy, QS
     // Le mode, la profondeur et le profil du document, autant que le format les garde (src/ui/imageio.h)
     QString error;
     QStringList notes;
-    imageio::WriteOptions defaults;
+    imageio::WriteOptions defaults = options ? *options : imageio::WriteOptions();
+    // Un WebP reste comme il est venu, sans perte ou à sa qualité ; un autre document s'enregistre sans perte (PhotoCraft #4032)
+    if (suffix == QLatin1String("webp") && !defaults.qualityAsked) defaults.quality = s->doc().sourceWebpQuality >= 0 ? s->doc().sourceWebpQuality : 100;
     if (!options && s->doc().sourceJpegQuality && saveoptions::kindFor(s->doc(), suffix) == saveoptions::Kind::Jpeg)
         defaults.quality = s->doc().sourceJpegQuality;
-    if (!documentio::saveImage(path, doc, suffix, options ? *options : defaults, s->doc(), error, &notes)) return refuse(error);
+    if (!documentio::saveImage(path, doc, suffix, defaults, s->doc(), error, &notes)) return refuse(error);
     const bool tiff = suffix == QLatin1String("tif") || suffix == QLatin1String("tiff");
     const bool layeredTiff = tiff && imageio::tiffCanKeepLayers(s->doc());
     const bool kept = layeredTiff && (!options || options->tiffLayers);

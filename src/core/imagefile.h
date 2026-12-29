@@ -219,6 +219,8 @@ int jpegQualityPreset(int quality); // la qualité du préréglage où tombe qua
 // La qualité (1 à 100, échelle de l'IJG) à laquelle un JPEG a le plus probablement été enregistré, d'après ses tables
 // de quantification (craft jpeg_quality) ; 0 sans table de luminance utilisable ou hors JPEG
 int jpegFileQuality(std::span<const uint8_t> file);
+// La compression de la première image d'un WebP : 100 sans perte, sinon sa qualité probable de 1 à 99 ; -1 hors WebP
+int webpFileQuality(std::span<const uint8_t> file);
 // Options Targa : la résolution proposée d'abord, 32 bits avec une couche alpha (hors tons directs), sinon 24
 // (PhotoCraft tga_default_bits)
 int tgaDefaultBits(const Document& doc);

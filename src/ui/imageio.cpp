@@ -924,6 +924,7 @@ bool read(const QString& path, const QByteArray& wanted, img::Document& doc, QSt
         doc = img::documentFromFlat(flat, background, layer);
     }
     doc.pngStereo = png.stereo;
+    if (isWebp(data)) doc.sourceWebpQuality = img::webpFileQuality({reinterpret_cast<const uint8_t*>(data.constData()), static_cast<size_t>(data.size())});
     if (jpeg) {
         doc.sourceJpegQuality = img::jpegFileQuality({reinterpret_cast<const uint8_t*>(data.constData()), static_cast<size_t>(data.size())});
         readJpegExtras(data, doc, warnings);

@@ -1466,6 +1466,11 @@ void writeDocument(Writer& w, const Document& source, std::span<const uint8_t> t
         w.u8(static_cast<uint8_t>(doc.sourceJpegQuality));
         w.endChunk(c);
     }
+    if (doc.sourceWebpQuality >= 0 && doc.sourceWebpQuality <= 100) {
+        c = w.beginChunk("WEBQ");
+        w.u8(static_cast<uint8_t>(doc.sourceWebpQuality));
+        w.endChunk(c);
+    }
     if (!(doc.color == DocumentColor{})) { // une ancienne version ignore le bloc : elle lit l'image 8 bits
         c = w.beginChunk("COLR");
         writeColor(w, doc.color);
@@ -2364,7 +2369,7 @@ bool readDocument(Reader r, Document& doc, std::string& error)
     CameraRows camera;
     std::shared_ptr<const std::vector<uint8_t>> exif;
     std::string xmp;
-    int sourceJpegQuality = 0, pngStereo = -1;
+    int sourceJpegQuality = 0, sourceWebpQuality = -1, pngStereo = -1;
     std::vector<NamedPath> paths;
     int activePathRead = -1;
     int64_t clipRead = -1; // tracé de détourage
@@ -2453,6 +2458,9 @@ bool readDocument(Reader r, Document& doc, std::string& error)
         } else if (is("JPGQ") && c.left()) {
             const int quality = c.u8();
             if (quality >= 1 && quality <= 100) sourceJpegQuality = quality;
+        } else if (is("WEBQ") && c.left()) {
+            const int quality = c.u8();
+            if (quality <= 100) sourceWebpQuality = quality;
         } else if (is("COLR")) {
             if (!readColor(c, color)) return fail(img::translate("core", "Le fichier est endommagé (mode de couleur illisible)."));
         } else if (is("LNAT")) {
@@ -3469,6 +3477,7 @@ bool readDocument(Reader r, Document& doc, std::string& error)
     doc.camera = std::move(camera);
     doc.xmp = xmp.empty() && doc.psd ? doc.psd->xmp : std::move(xmp);
     doc.sourceJpegQuality = sourceJpegQuality;
+    doc.sourceWebpQuality = sourceWebpQuality;
     doc.pngStereo = pngStereo;
     doc.countGroups = std::move(counts);
     doc.notes = std::move(notes);

@@ -1053,6 +1053,110 @@ int jpegFileQuality(std::span<const uint8_t> b)
     return best;
 }
 
+namespace {
+
+// Décodeur booléen de VP8 (RFC 6386, 7), avec des zéros au-delà des données
+struct Vp8Bits {
+    std::span<const uint8_t> data;
+    size_t at = 0, over = 0;
+    uint32_t value = 0, range = 255;
+    int shifted = 0;
+
+    explicit Vp8Bits(std::span<const uint8_t> d) : data(d)
+    {
+        value = next() << 8;
+        value |= next();
+    }
+    uint32_t next()
+    {
+        if (at < data.size()) return data[at++];
+        ++over;
+        return 0;
+    }
+    bool flag()
+    {
+        const uint32_t split = 1 + (((range - 1) * 128) >> 8), big = split << 8;
+        const bool bit = value >= big;
+        if (bit) range -= split, value -= big;
+        else range = split;
+        while (range < 128) {
+            value <<= 1;
+            range <<= 1;
+            if (++shifted == 8) {
+                shifted = 0;
+                value |= next();
+            }
+        }
+        return bit;
+    }
+    int bits(int n)
+    {
+        int v = 0;
+        while (n--) v = v << 1 | int(flag());
+        return v;
+    }
+    int withSign(int n)
+    {
+        const int v = bits(n);
+        return flag() ? -v : v;
+    }
+};
+
+// La qualité du codeur de libwebp dont l'indice de quantification est celui de cette image clé (RFC 6386, 9.2 à 9.6)
+int vp8Quality(std::span<const uint8_t> frame)
+{
+    if (frame.size() < 10 || (frame[0] & 1) || frame[3] != 0x9D || frame[4] != 0x01 || frame[5] != 0x2A) return -1;
+    Vp8Bits d(frame.subspan(10));
+    d.bits(2);
+    int segments = 0;
+    bool absolute = false;
+    if (d.flag()) {
+        const bool map = d.flag();
+        if (d.flag()) {
+            absolute = d.flag();
+            for (int i = 0; i < 4; ++i) segments += d.flag() ? d.withSign(7) : 0;
+            for (int i = 0; i < 4; ++i)
+                if (d.flag()) d.withSign(6);
+        }
+        for (int i = 0; map && i < 3; ++i)
+            if (d.flag()) d.bits(8);
+    }
+    d.bits(10); // filtre : sorte, force, netteté
+    if (d.flag() && d.flag())
+        for (int i = 0; i < 8; ++i)
+            if (d.flag()) d.withSign(6);
+    d.bits(2);
+    if (d.over > 2) return -1;
+    const int base = d.bits(7), index = std::clamp(absolute ? segments / 4 : base + segments / 4, 0, 127);
+    const double linear = std::pow(1 - index / 127., 3); // réciproque de QualityToCompression
+    return std::clamp(static_cast<int>(std::lround(100 * (linear < .5 ? linear * 1.5 : (linear + 1) / 2))), 1, 99);
+}
+
+int webpImage(std::span<const uint8_t> b, bool inFrame)
+{
+    while (b.size() >= 8) {
+        const auto is = [&](const char* tag) { return std::memcmp(b.data(), tag, 4) == 0; };
+        const uint64_t size = uint64_t{b[4]} | uint64_t{b[5]} << 8 | uint64_t{b[6]} << 16 | uint64_t{b[7]} << 24;
+        const auto body = b.subspan(8, static_cast<size_t>(std::min<uint64_t>(size, b.size() - 8)));
+        if (is("VP8L")) return 100;
+        if (is("VP8 ")) return vp8Quality(body);
+        if (is("ANMF") && !inFrame && body.size() > 16)
+            if (const int q = webpImage(body.subspan(16), true); q >= 0) return q;
+        const uint64_t step = 8 + size + size % 2;
+        if (step >= b.size()) break;
+        b = b.subspan(static_cast<size_t>(step));
+    }
+    return -1;
+}
+
+} // namespace
+
+int webpFileQuality(std::span<const uint8_t> b)
+{
+    if (b.size() < 12 || std::memcmp(b.data(), "RIFF", 4) || std::memcmp(b.data() + 8, "WEBP", 4)) return -1;
+    return webpImage(b.subspan(12), false);
+}
+
 int tgaDefaultBits(const Document& doc)
 {
     for (const AlphaChannel& c : doc.channels)

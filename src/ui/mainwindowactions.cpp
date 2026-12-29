@@ -1146,7 +1146,7 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op, bool dialog)
         }
         if (op.v[0] != 0 && op.v[1] != 0) options.tiffLayers = false; // une copie dans un dossier est aplatie, sauf réponse contraire
         if (!answers.isEmpty() && !saveoptions::setAnswers(options, answers)) return false;
-        if (op.v[2] >= 0) options.quality = std::clamp(qRound(op.v[2] * 100 / 12), 1, 100);
+        if (op.v[2] >= 0) options.quality = std::clamp(qRound(op.v[2] * 100 / 12), 1, 100), options.qualityAsked = true;
         const int left = static_cast<int>(op.v[4]);
         options.copyLayers = !(left & 1), options.copyAlpha = !(left & 2);
         QString failure;
