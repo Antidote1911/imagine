@@ -2480,6 +2480,16 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Ils sont grisés si l'objet a déjà d'autres filtres dynamiques.
 - **Préférences › Interface › Afficher les couches en couleur** : une couche montrée seule prend sa couleur au lieu
   d'être en gris, sur l'image et dans le panneau Couches.
+- **Actions** : une étape conditionnelle importée de Photoshop joue l'une ou l'autre action selon le document (« Si », «
+  Alors », « Sinon ») ; `imagine-cli` la propose sous le nom `actions.conditional`. **Enregistrer pour le web**
+  s'enregistre et se rejoue dans une action ; si le nom proposé est gardé, seul le dossier est retenu et chaque document
+  prend son propre nom. L'étape ne remplace jamais le fichier du document. Vérifier l'orthographe et Enregistrer les
+  mesures se jouent aussi.
+- **Préférences › Interface** : « Curseurs de couleur dynamiques » (panneau Couleur), « Utiliser la barre de titre du
+  système » (au prochain lancement) et « Afficher le nom du fichier dans la barre de titre ».
+- **Enregistrer pour le web** commence dans le dossier de la dernière exportation réussie, sinon à côté du document. Un
+  **TIFF** de plus de 53 couches supplémentaires dit combien n'ont pas été importées. **Rechercher** place en premier la
+  commande dont le nom est exactement celui tapé.
 - Dans le panneau **Caractère**, une valeur hors plage est remplacée par la plus proche.
 - Texte : outils Texte horizontal et vertical et les deux Masques de texte (`T`) : un clic pose un texte de point, un glisser un cadre de paragraphe ; police, style, taille, lissage, alignement et couleur dans la barre d'options et dans la barre des tâches contextuelle qui flotte sous le texte saisi (police, corps, couleur, alignement, texte déformé ; déplacée par sa poignée, position épinglée ou réinitialisée, Fenêtre › Barre des tâches contextuelle) ; Ctrl + Entrée ou Échap valide, Ctrl + . annule ; les calques de texte restent modifiables après une taille d'image ou une transformation ; menu Texte : lissage, orientation, Créer un tracé de travail, Convertir en forme, conversion point/paragraphe, Pixelliser le calque de texte
 - Pendant la saisie d'un texte, Alt+Retour arrière et Alt+Suppr effacent un mot. Ctrl+Maj+L, C, R, J ou F aligne tout le

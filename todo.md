@@ -40,6 +40,15 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 ### Après la version 0.48.0
 
+- [x] Fichiers et préférences, série 435 (`test_431_reglages.cpp`) : curseurs de couleur dynamiques (#2531), barre de titre du
+      système (#1271, #1316), nom du fichier dans la barre de titre (#5037), dossier d'Enregistrer pour le web (#1866), couches
+      d'un TIFF au-delà de 53 (#7415), nom exact d'abord dans Rechercher (#2160).
+- [x] Historique plein : Dernier filtre, module externe en erreur et étape Placer comparent l'identifiant de l'état et non son
+      rang, série 435.
+- [ ] Barre de titre du système : à voir sous un vrai bureau (X11, Wayland, Windows).
+- [ ] Rendu vidéo en GIF, WebP ou avec alpha (#3061) : non porté.
+- [ ] Anciens numéros PhotoCraft du domaine fichiers et boîtes : 409 titres pas encore comparés au code, et 371 écartés d'après
+      leur seul titre.
 - [x] Peinture, série 434 (`test_431_peinture.cpp`) : Tampon des calques visibles, Estampiller vers le bas et Estampiller les
       calques (#217, #6999) ; « Afficher les couches en couleur » (#2385) ; tuiles 32 bits deux fois plus rapides.
 - [ ] Ctrl + Alt + E sur un groupe seul : à vérifier dans Photoshop. Il va dans le calque du dessous, comme dans PhotoCraft.
@@ -126,8 +135,12 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       d'après des groupes, fond de plan, compositions de calques et Réduire tous les groupes sont lus, joués et réécrits.
 - [x] Exporter le contenu et Convertir en objet lié refusent une photo RAW ou un fichier PostScript, quel que soit son nom. Une
       étape d'action refuse aussi le fichier d'un document ouvert et ceux dont viennent ses objets liés et ses métrages.
-- [ ] Étapes Photoshop encore gardées sans être jouées : Dispersion en Juxtaposer ou Boucler, Enregistrer pour le Web, étape
-      conditionnelle, orthographe, relevé de mesures, images d'animation d'après les calques (#34810).
+- [x] Étapes d'action Photoshop jouées : conditionnelle (33 conditions ; `actions.conditional` en ligne de commande), Enregistrer
+      pour le web, orthographe, relevé de mesures, fond d'un plan de travail. Série 435, essais de `test_431_fichiers.cpp`.
+- [ ] Dispersion en Juxtaposer ou Boucler reste gardée sans être jouée, comme dans PhotoCraft ; une branche conditionnelle
+      désignée autrement que par un nom aussi. Images d'animation d'après les calques (#34810) : importée, décochée.
+- [ ] Enregistrer pour le web ne s'écrit en `.atn` que si les clés de Photoshop disent tout : ni WebP, ni taille, tranches ou
+      tramage choisis.
 - [ ] Changer le fond d'un plan de travail dans Propriétés ne s'enregistre pas dans une action.
 - [x] Tracés, formes et panneaux, série 430 (`test_430_objetsb.cpp`) : Alt + glisser d'un segment copie le sous-tracé (#13211,
       #13216) ; rotation avec Maj par pas de 15° depuis l'angle du départ (#11099) ; L et H au centième et avec une unité pour
