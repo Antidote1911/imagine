@@ -46,11 +46,13 @@ struct BatchReport {
 };
 
 // Le fichier d'un droplet (JSON : l'action et les réglages du traitement) et son lanceur à côté (.desktop sous Linux,
-// .command sous macOS, .cmd sous Windows), qui lance « imagine --droplet fichier » sur les fichiers déposés.
+// .command sous macOS, raccourci .lnk sous Windows), qui lance « imagine --droplet fichier » sur les fichiers déposés.
 // Rend faux avec la raison ; launcher reçoit le chemin du lanceur écrit.
 // library : les actions que celle-ci appelle, gardées avec elle.
 bool writeDroplet(const BatchSettings& settings, const img::Action& action, const QString& program, QString& launcher, QString& error,
                   const std::vector<img::ActionSet>& library = {});
+// Un raccourci de Windows (format MS-SHLLINK) qui lance target avec ces arguments ; vide si l'un d'eux est trop long
+QByteArray shellLink(const QString& target, const QString& arguments);
 // anyFolder : un droplet « Dossier » sans dossier est rendu tel quel, son appelant en choisit un
 std::optional<BatchSettings> readDroplet(const QString& path, QString& error, bool anyFolder = false);
 

@@ -63,6 +63,39 @@ private slots:
         QCOMPARE(s->docRect().size(), QSize(32, 24));
     }
 
+    // Le lanceur d'un droplet : un raccourci sous Windows (PhotoCraft #13718), un fichier pour soi seul ailleurs (#8870)
+    void dropletLauncherTakesNamesAsTheyAre()
+    {
+        const QString target = QStringLiteral("C:\\Imagine\\é&x.exe"), args = QStringLiteral("--droplet \"C:\\a&calc&b.droplet\"");
+        const QByteArray link = shellLink(target, args);
+        const auto u16 = [&](qsizetype at) { return static_cast<ushort>(static_cast<uchar>(link[at]) | static_cast<uchar>(link[at + 1]) << 8); };
+        const auto text = [&](qsizetype at, qsizetype n) {
+            QString out;
+            for (qsizetype i = 0; i < n; ++i) out += QChar(u16(at + 2 * i));
+            return out;
+        };
+        QCOMPARE(link.left(20).toHex(), QByteArray("4c0000000114020000000000c000000000000046"));
+        QCOMPARE(link.size(), 0x4c + 2 + 2 * args.size() + 0x314 + 4);
+        QCOMPARE(u16(20), ushort(0x2a0));
+        QCOMPARE(u16(60), ushort(1));
+        QCOMPARE(qsizetype(u16(0x4c)), args.size());
+        QCOMPARE(text(0x4e, args.size()), args);
+        const qsizetype block = 0x4e + 2 * args.size();
+        QCOMPARE(link.mid(block, 8).toHex(), QByteArray("14030000010000a0"));
+        QCOMPARE(link.mid(block + 8, target.size()), QByteArray("C:\\Imagine\\?&x.exe"));
+        QCOMPARE(text(block + 268, target.size() + 1), target + QChar());
+        QVERIFY(shellLink(QString(260, u'a'), args).isEmpty());
+#ifndef Q_OS_WIN
+        QTemporaryDir dir;
+        BatchSettings st;
+        st.dropletPath = dir.filePath(QStringLiteral("a.droplet"));
+        QString launcher, error;
+        QVERIFY(writeDroplet(st, {.name = "A", .steps = {{.command = "image.adjustments.invert", .label = "x"}}}, QStringLiteral("imagine"), launcher, error));
+        QVERIFY(QFileInfo(launcher).isExecutable());
+        QVERIFY(!(QFile::permissions(launcher) & (QFile::ReadGroup | QFile::ExeGroup | QFile::ReadOther | QFile::ExeOther)));
+#endif
+    }
+
     // Le dossier pas mis sur disque : le fichier est enregistré, et la barre d'état le dit (PhotoCraft #5420, #9440)
     void folderNotOnDiskIsTold()
     {
