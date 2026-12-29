@@ -9,6 +9,8 @@
 #include <QWidget>
 
 #include <cstdint>
+#include <functional>
+#include <memory>
 
 class QListWidget;
 class QListWidgetItem;
@@ -20,6 +22,7 @@ class HistoryPanel : public QWidget {
     Q_OBJECT
 public:
     explicit HistoryPanel(QWidget* parent = nullptr);
+    ~HistoryPanel() override;
     void setSession(Session* session);
     std::function<bool()> held; // vrai (la raison est dite) : l'historique ne bouge pas pour l'instant
     int contextChoice_ = -1; // pour les tests : l'entrée du menu du clic droit à lancer sans l'ouvrir
@@ -69,6 +72,10 @@ private:
     QToolButton* newDocument_;
     QToolButton* newSnapshot_;
     QToolButton* delete_;
+    class HoverKeys;
+    std::unique_ptr<HoverKeys> hoverKeys_; // le pointeur est sur la liste : Suppr est pour elle
+    bool tabbed_ = false;                  // la liste a pris le clavier par Tab
+    bool deleteKey(QEvent* event);
     // Où l'historique était à la dernière liste : elle ne défile jusqu'à l'état actuel que s'il a bougé
     struct Mark {
         const Session* session = nullptr;

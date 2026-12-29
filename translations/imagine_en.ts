@@ -8994,6 +8994,10 @@ or drop a file in the window.</translation>
         <translation>Step Forward</translation>
     </message>
     <message>
+        <source>Renommer</source>
+        <translation>Rename</translation>
+    </message>
+    <message>
         <source>Reculer d&apos;un pas</source>
         <translation>Step Backward</translation>
     </message>

@@ -85,6 +85,83 @@ private slots:
         s.notifyPixels(s.docRect());
         QTRY_COMPARE(p.histogram().cacheLevel, 4);
     }
+
+    // Suppr, le pointeur sur la liste, supprime la ligne choisie ; ailleurs la touche garde son rôle
+    void historyDeleteKey()
+    {
+        MainWindow w;
+        QVERIFY(shown(w));
+        CanvasWidget* c = w.newDocument(40, 40, true);
+        Session* s = c->session();
+        s->commit(QStringLiteral("Un"));
+        s->commit(QStringLiteral("Deux"));
+        auto* history = panel<HistoryPanel>(w, "history");
+        QVERIFY(history);
+        auto* list = history->findChild<QListWidget*>(QStringLiteral("historyList"));
+        QTRY_COMPARE(list->currentRow(), history->stateRow(2));
+        const auto over = [&](bool on) {
+            if (on) {
+                QEnterEvent e({5, 5}, {5, 5}, {5, 5});
+                QApplication::sendEvent(list->viewport(), &e);
+            } else {
+                QEvent e(QEvent::Leave);
+                QApplication::sendEvent(list->viewport(), &e);
+            }
+        };
+        c->setFocus();
+        over(true);
+        QTest::keyClick(c, Qt::Key_Delete);
+        QCOMPARE(s->history().index(), 1);
+        QCOMPARE(s->history().count(), 2);
+        // Une saisie garde la touche
+        QLineEdit edit(&w);
+        edit.setText(QStringLiteral("ab"));
+        edit.show();
+        edit.setFocus();
+        edit.setCursorPosition(0);
+        QTest::keyClick(&edit, Qt::Key_Delete);
+        QCOMPARE(edit.text(), QStringLiteral("b"));
+        QCOMPARE(s->history().count(), 2);
+        // Le premier état ne part pas
+        c->setFocus();
+        over(true);
+        QTRY_COMPARE(list->currentRow(), history->stateRow(1)); // la liste se refait après coup
+        QTest::keyClick(c, Qt::Key_Backspace);
+        QCOMPARE(s->history().count(), 1);
+        QTest::keyClick(c, Qt::Key_Delete);
+        QCOMPARE(s->history().count(), 1);
+        over(false);
+        s->addLayer(); // sur l'arrière-plan, Suppr ouvrirait Remplir
+        s->doc().layer(1).pixels.fillRect({0, 0, 40, 40}, {255, 0, 0, 255});
+        s->commit(QStringLiteral("Trois"));
+        s->combineSelection(img::Mask::rect(40, 40, {0, 0, 10, 10}), img::Mask::Op::Replace, QStringLiteral("Rectangle de sélection"));
+        const int count = s->history().count();
+        QTest::keyClick(c, Qt::Key_Delete);
+        QVERIFY(s->history().count() >= count);
+        s->setUnsaved(false);
+    }
+
+    // Clic droit sur un instantané : Renommer ouvre le champ sur sa ligne ; un état n'a pas cette entrée
+    void historyRenameRow()
+    {
+        MainWindow w;
+        QVERIFY(shown(w));
+        Session* s = w.newDocument(40, 40, true)->session();
+        auto* history = panel<HistoryPanel>(w, "history");
+        QVERIFY(history);
+        auto* list = history->findChild<QListWidget*>(QStringLiteral("historyList"));
+        QVERIFY(s->newSnapshot(QStringLiteral("Avant")) >= 0);
+        const int row = s->history().snapshotCount() - 1;
+        QTRY_COMPARE(list->item(row)->text(), QStringLiteral("Avant"));
+        history->contextChoice_ = 5; // Avancer, Reculer, ---, Nouveau document, Nouvel instantané, Renommer
+        emit list->customContextMenuRequested(list->visualItemRect(list->item(row)).center());
+        auto* field = list->viewport()->findChild<QLineEdit*>();
+        QVERIFY(field);
+        field->setText(QStringLiteral("Après"));
+        QTest::keyClick(field, Qt::Key_Return);
+        QTRY_COMPARE(s->history().snapshotName(row), std::string("Après"));
+        s->setUnsaved(false);
+    }
 };
 static const UiTestsIn<UiTest424ObjetsB> registered;
 #include "test_424_objetsb.moc"

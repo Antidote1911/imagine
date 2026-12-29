@@ -15,6 +15,7 @@
 #include <QFormLayout>
 #include <QFutureWatcher>
 #include <QInputDialog>
+#include <QKeyEvent>
 #include <QLocale>
 #include <QMessageBox>
 #include <QSpinBox>
@@ -133,6 +134,20 @@ QIcon sourceIcon(bool on)
 
 } // namespace
 
+// Les touches de toute l'application, le temps que le pointeur est sur la liste
+class HistoryPanel::HoverKeys final : public QObject {
+public:
+    explicit HoverKeys(std::function<bool(QEvent*)> key) : key_(std::move(key)) { qApp->installEventFilter(this); }
+
+protected:
+    bool eventFilter(QObject*, QEvent* e) override { return key_(e); }
+
+private:
+    std::function<bool(QEvent*)> key_;
+};
+
+HistoryPanel::~HistoryPanel() = default;
+
 HistoryPanel::HistoryPanel(QWidget* parent) : QWidget(parent)
 {
     auto* root = new QVBoxLayout(this);
@@ -143,6 +158,7 @@ HistoryPanel::HistoryPanel(QWidget* parent) : QWidget(parent)
     list_->setItemDelegate(new HistoryDelegate(list_));
     list_->setEditTriggers(QAbstractItemView::DoubleClicked | QAbstractItemView::EditKeyPressed); // nom d'un instantané
     list_->viewport()->installEventFilter(this);
+    list_->installEventFilter(this);
     root->addWidget(list_);
     connect(list_, &QListWidget::currentRowChanged, this, [this](int row) { rowClicked(row); });
     // Double-clic sur le nom d'un instantané : il est renommé
@@ -260,8 +276,32 @@ void HistoryPanel::setSourceAt(int row)
     else session_->setHistorySource(indexOfRow(row));
 }
 
+// Suppr ou Retour arrière, le pointeur sur la liste ou la liste atteinte par Tab : la ligne choisie part, comme avec la corbeille
+// (PhotoCraft, clavier des listes). Ailleurs, et pendant une saisie, la touche garde son rôle
+bool HistoryPanel::deleteKey(QEvent* event)
+{
+    if (event->type() != QEvent::ShortcutOverride && event->type() != QEvent::KeyPress) return false;
+    auto* e = static_cast<QKeyEvent*>(event);
+    if ((e->key() != Qt::Key_Delete && e->key() != Qt::Key_Backspace) || (e->modifiers() & ~Qt::KeypadModifier)) return false;
+    const QWidget* focus = QApplication::focusWidget();
+    if (!session_ || QApplication::activePopupWidget() || QApplication::activeModalWidget() || !(hoverKeys_ || (tabbed_ && focus == list_))) return false;
+    if (focus && focus != list_ && focus->testAttribute(Qt::WA_InputMethodEnabled)) return false; // une saisie de texte
+    e->accept();
+    if (event->type() == QEvent::KeyPress && !e->isAutoRepeat()) deleteRow(list_->currentRow());
+    return true;
+}
+
 bool HistoryPanel::eventFilter(QObject* watched, QEvent* event)
 {
+    if (watched == list_ && event->type() == QEvent::FocusIn) {
+        const auto reason = static_cast<QFocusEvent*>(event)->reason();
+        tabbed_ = reason == Qt::TabFocusReason || reason == Qt::BacktabFocusReason;
+    }
+    if (watched == list_->viewport()) {
+        if (event->type() == QEvent::Enter && !hoverKeys_) hoverKeys_.reset(new HoverKeys([this](QEvent* e) { return deleteKey(e); }));
+        else if (event->type() == QEvent::Leave || event->type() == QEvent::Hide) hoverKeys_.reset();
+    }
+    if (watched == list_ && deleteKey(event)) return true;
     if (watched == list_->viewport() && event->type() == QEvent::Paint) requestThumbnail();
     // Clic dans la colonne de gauche : la ligne devient la source, sans changer d'état
     if (watched == list_->viewport() && (event->type() == QEvent::MouseButtonPress || event->type() == QEvent::MouseButtonDblClick)) {
@@ -530,6 +570,7 @@ void HistoryPanel::fillMenu(QMenu& menu, int row)
     menu.addSeparator();
     menu.addAction(tr("Nouveau document"), this, [this, row, snapshot] { emit copyRequested(indexOfRow(row), snapshot); });
     menu.addAction(tr("Nouvel instantané…"), this, [this] { newSnapshotDialog(); });
+    if (snapshot) menu.addAction(tr("Renommer"), this, [this, row] { if (QListWidgetItem* item = list_->item(row)) list_->editItem(item); }); // sur la ligne
     // Seul le mode non linéaire autorise à supprimer une ligne grisée.
     menu.addAction(tr("Supprimer"), this, [this, row] { deleteRow(row); })->setEnabled(canDelete(row));
     menu.addAction(tr("Effacer l'historique"), this, &HistoryPanel::purge)->setEnabled(h.count() > 1 || h.branchCount() > 0);
