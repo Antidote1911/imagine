@@ -65,7 +65,7 @@ struct ToolDef {
     const char* object;
 };
 const ToolDef kTools[] = {
-    {Tool::Quick, QT_TRANSLATE_NOOP("SelectMaskDialog", "Outil Sélection rapide"), "scan", 'W', "selectMaskQuick"},
+    {Tool::Quick, QT_TRANSLATE_NOOP("SelectMaskDialog", "Outil Sélection rapide"), "quick-selection", 'W', "selectMaskQuick"},
     {Tool::RefineEdge, QT_TRANSLATE_NOOP("SelectMaskDialog", "Outil Pinceau Améliorer le contour"), "sparkles", 'R', "selectMaskRefineEdge"},
     {Tool::Brush, QT_TRANSLATE_NOOP("SelectMaskDialog", "Outil Pinceau"), "brush", 'B', "selectMaskBrush"},
     {Tool::Object, QT_TRANSLATE_NOOP("SelectMaskDialog", "Outil Sélection d'objet"), "square-dashed-mouse-pointer", 'W', "selectMaskObject"},

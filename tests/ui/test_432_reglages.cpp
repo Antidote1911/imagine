@@ -210,6 +210,23 @@ private slots:
         QVERIFY(Preferences::load().outlineLayerDrags);
         w.dropDocuments();
     }
+
+    // Sélection elliptique : une ellipse large ; Sélection rapide : un C en tirets et son pinceau (PhotoCraft #6917)
+    void selectionToolIcons()
+    {
+        const auto box = [](Tool tool) {
+            const QImage image = icons::pixmap(QString::fromLatin1(toolInfo(tool).icon), 48, Qt::black).toImage().scaled(48, 48);
+            QRect r;
+            for (int y = 0; y < 48; ++y)
+                for (int x = 0; x < 48; ++x)
+                    if (image.pixelColor(x, y).alpha() > 100) r |= QRect(x, y, 1, 1);
+            return r;
+        };
+        const QRect ellipse = box(Tool::EllipseMarquee), quick = box(Tool::QuickSelection);
+        QVERIFY(ellipse.width() > ellipse.height() + 8);
+        QVERIFY(quick.width() > 30 && quick.height() > 30);
+        QVERIFY(qstrcmp(toolInfo(Tool::EllipseMarquee).icon, toolInfo(Tool::QuickSelection).icon) != 0);
+    }
 };
 
 static const UiTestsIn<UiTest432Reglages> registered;
