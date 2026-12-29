@@ -12539,6 +12539,14 @@ Fill: %3%</translation>
 <context>
     <name>MainWindow</name>
     <message>
+        <source>Créer un groupe</source>
+        <translation>Create New Group</translation>
+    </message>
+    <message>
+        <source>Créer une forme</source>
+        <translation>Create New Shape</translation>
+    </message>
+    <message>
         <source>« %1 » est le fichier d&apos;un document ouvert, que l&apos;action ne remplace pas.</source>
         <translation>“%1” is the file of an open document, which the action does not replace.</translation>
     </message>
@@ -21930,6 +21938,26 @@ Use higher values to reduce the shakiness of brush strokes</translation>
 </context>
 <context>
     <name>PresetPanel</name>
+    <message>
+        <source>Créer un groupe</source>
+        <translation>Create New Group</translation>
+    </message>
+    <message>
+        <source>Groupe</source>
+        <translation>Group</translation>
+    </message>
+    <message>
+        <source>Créer un dégradé</source>
+        <translation>Create New Gradient</translation>
+    </message>
+    <message>
+        <source>Créer un motif</source>
+        <translation>Create New Pattern</translation>
+    </message>
+    <message>
+        <source>Supprimer</source>
+        <translation>Delete</translation>
+    </message>
     <message>
         <source>Grille</source>
         <translation>Grid</translation>

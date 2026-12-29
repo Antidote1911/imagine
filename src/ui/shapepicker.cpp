@@ -333,16 +333,19 @@ void ShapePicker::enablePanelActions()
     });
 }
 
+void ShapePicker::newGroup()
+{
+    const int row = ShapeLibrary::instance().addGroup();
+    if (auto* folder = topLevelItem(row)) {
+        setCurrentItem(folder);
+        editItem(folder);
+    }
+}
+
 void ShapePicker::fillMenu(QMenu& menu)
 {
     if (!dragEnabled()) return;
-    menu.addAction(tr("Nouveau groupe…"), this, [this] {
-        const int row = ShapeLibrary::instance().addGroup();
-        if (auto* folder = topLevelItem(row)) {
-            setCurrentItem(folder);
-            editItem(folder);
-        }
-    })->setObjectName(QStringLiteral("newShapeGroup"));
+    menu.addAction(tr("Nouveau groupe…"), this, &ShapePicker::newGroup)->setObjectName(QStringLiteral("newShapeGroup"));
     const auto* item = currentItem();
     if (!item) return;
     const bool group = !item->parent();

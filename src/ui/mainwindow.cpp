@@ -1485,6 +1485,7 @@ void MainWindow::createDocks()
         if (gradientPresetClicked(preset)) recorder::add(img::atn::gradientPresetOp(preset, std::nullopt));
     });
     auto* gradientsView = new PresetPanel(gradientsPanel_);
+    gradientsView->addGradientButtons([this] { return tools_.gradient.preset; });
     dm_->addDockWidgetTabToArea(dock("gradients", tr("Dégradés"), gradientsView), top);
     // Panneau Motifs : un clic choisit le motif des outils et de la boîte Remplir
     auto* patterns = new PatternPicker;
@@ -1493,6 +1494,16 @@ void MainWindow::createDocks()
     patterns->offerNew([this] { return commands_.value(QStringLiteral("edit.definePattern"))->isEnabled(); });
     connect(patterns, &PatternPicker::newRequested, this, [this, patterns] { definePattern(patterns->selectedId()); });
     auto* patternsView = new PresetPanel(patterns);
+    // Un bouton grisé avec sa commande, créée après les panneaux
+    const auto followCommand = [this](QToolButton* button, const QString& id) {
+        QTimer::singleShot(0, button, [this, button, id] {
+            const auto* command = commands_.value(id);
+            const auto follow = [button, command] { button->setEnabled(command->isEnabled()); };
+            connect(command, &QAction::changed, button, follow);
+            follow();
+        });
+    };
+    followCommand(patternsView->addPatternButtons(), QStringLiteral("edit.definePattern"));
     panelRows_.insert(QStringLiteral("patterns"), [patternsView](QMenu& menu) { patternsView->fillMenu(menu); });
     connect(&PatternLibrary::instance(), &PatternLibrary::storageError, this, [this](const QString& text) { statusBar()->showMessage(text, 8000); });
     connect(patterns, &PatternPicker::chosen, this, [this](const img::Pattern& pattern) {
@@ -1930,7 +1941,37 @@ void MainWindow::createDocks()
         setTool(Tool::CustomShape);
         optionsBar_->refresh();
     });
-    ads::CDockWidget* shapesDock = dock("shapes", tr("Formes"), shapes);
+    // Nouveau groupe, Créer une forme et Supprimer sous la liste (PhotoCraft #10656)
+    auto* shapesView = new QWidget;
+    auto* shapesColumn = new QVBoxLayout(shapesView);
+    shapesColumn->setContentsMargins(0, 0, 0, 0);
+    shapesColumn->setSpacing(2);
+    shapesColumn->addWidget(shapes, 1);
+    auto* shapesFoot = new QHBoxLayout;
+    shapesFoot->setContentsMargins(4, 0, 4, 2);
+    shapesFoot->setSpacing(2);
+    shapesFoot->addStretch();
+    shapesColumn->addLayout(shapesFoot);
+    const auto shapeButton = [shapesFoot](const char* name, const char* icon, const QString& title) {
+        auto* b = new QToolButton;
+        b->setObjectName(QLatin1String(name));
+        b->setIcon(icons::get(QLatin1String(icon)));
+        b->setToolTip(title);
+        b->setAccessibleName(title);
+        b->setAutoRaise(true);
+        shapesFoot->addWidget(b);
+        return b;
+    };
+    connect(shapeButton("shapesNewGroup", "folder", tr("Créer un groupe")), &QToolButton::clicked, shapes, &ShapePicker::newGroup);
+    auto* newShape = shapeButton("shapesNew", "square-plus", tr("Créer une forme"));
+    connect(newShape, &QToolButton::clicked, this, [this] { commands_.value(QStringLiteral("edit.defineCustomShape"))->trigger(); });
+    followCommand(newShape, QStringLiteral("edit.defineCustomShape"));
+    auto* removeShape = shapeButton("shapesDelete", "trash-2", tr("Supprimer"));
+    connect(removeShape, &QToolButton::clicked, shapes, &ShapePicker::deleteRow);
+    const auto refreshShapes = [shapes, removeShape] { removeShape->setEnabled(shapes->currentItem()); };
+    connect(shapes, &QTreeWidget::currentItemChanged, this, refreshShapes);
+    refreshShapes();
+    ads::CDockWidget* shapesDock = dock("shapes", tr("Formes"), shapesView);
     dm_->addDockWidgetFloating(shapesDock);
     shapesDock->toggleView(false);
     // Source de duplication : panneau flottant, fermé par défaut

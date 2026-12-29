@@ -59,6 +59,8 @@ public:
     void enableLibraryActions(); // panneau Motifs
     void fillMenu(QMenu& menu);
     void offerNew(std::function<bool()> enabled) { canDefine_ = std::move(enabled); } // « Nouveau motif… » : Utiliser comme motif
+    void deleteSelected(); // après question
+    bool hasSelectedPatterns() const { return !selectedPatterns().isEmpty(); }
     std::string selectedId() const; // du seul motif choisi, vide sinon
     // Panneau Motifs : un motif se glisse sur l'image, qui le dépose (CanvasWidget, Session::dropPattern)
     static constexpr const char* kMime = "application/x-imagine-pattern";
@@ -79,5 +81,4 @@ private:
     void rebuild();
     QList<int> selectedPatterns() const;
     void renameSelected();
-    void deleteSelected();
 };

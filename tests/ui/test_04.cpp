@@ -9344,7 +9344,7 @@ private slots:
         MainWindow w;
         w.show();
         QVERIFY(QTest::qWaitForWindowExposed(&w));
-        auto* panel = qobject_cast<ShapePicker*>(w.panel(QStringLiteral("shapes")));
+        auto* panel = w.panel(QStringLiteral("shapes"))->findChild<ShapePicker*>();
         QVERIFY(panel);
         ShapePicker picker;
         const auto first = [&] { return panel->topLevelItem(0)->child(0); };
@@ -9405,7 +9405,7 @@ private slots:
         w.setTool(Tool::Move);
         w.tools().shape.fill = QColor(16, 49, 201);
         w.tools().shape.mode = ToolState::ShapeMode::Pixels;
-        auto* panel = qobject_cast<ShapePicker*>(w.panel(QStringLiteral("shapes")));
+        auto* panel = w.panel(QStringLiteral("shapes"))->findChild<ShapePicker*>();
         QVERIFY(panel && panel->dragEnabled());
         const auto group = panel->model()->index(0, 0);
         const auto row = panel->model()->index(0, 0, group);

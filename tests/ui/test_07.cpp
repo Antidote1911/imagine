@@ -5286,7 +5286,7 @@ private slots:
         w.setTool(Tool::Star);
         // Forme personnalisée : la forme choisie dans le panneau Formes, posée dans le cadre du glisser
         {
-            auto* picker = qobject_cast<ShapePicker*>(w.panel(QStringLiteral("shapes")));
+            auto* picker = w.panel(QStringLiteral("shapes"))->findChild<ShapePicker*>();
             QVERIFY(picker);
             // Une forme à trou s'ajoute à un calque de forme en un seul composant (PhotoCraft PathOp::Join)
             {

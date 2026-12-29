@@ -471,7 +471,7 @@ private slots:
             for (size_t g = 0; g < all.size(); ++g)
                 for (size_t k = 0; k < all[g].items.size(); ++k)
                     if (all[g].items[k].name == name.toStdString()) {
-                        qobject_cast<ShapePicker*>(w.panel(QStringLiteral("shapes")))->choose(int(g), int(k));
+                        w.panel(QStringLiteral("shapes"))->findChild<ShapePicker*>()->choose(int(g), int(k));
                         return true;
                     }
             return false;

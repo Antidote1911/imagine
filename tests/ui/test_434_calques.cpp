@@ -135,6 +135,75 @@ private slots:
                 for (size_t k = 0; k < i; ++k) QVERIFY2(image != iconOf(group[k]), toolInfo(group[i]).icon);
             }
     }
+
+    // Bas des panneaux Dégradés, Motifs et Formes : Créer un groupe, Créer et Supprimer
+    void presetPanelsCreateAndDelete()
+    {
+        auto& store = GradientStore::instance();
+        store.reset();
+        const auto restore = qScopeGuard([&] { store.reset(); });
+        {
+            auto* gradients = new GradientPicker;
+            gradients->enablePanelActions();
+            PresetPanel panel(gradients);
+            img::GradientPreset mine = store.groups()[1].items[0];
+            panel.addGradientButtons([&] { return mine; });
+            panel.resize(320, 360);
+            panel.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&panel));
+            const auto button = [&](const char* name) { return panel.findChild<QToolButton*>(QLatin1String(name)); };
+            auto *group = button("presetNewGroup"), *create = button("presetNew"), *remove = button("presetDelete");
+            QVERIFY(group && create && remove && group->isVisible() && create->isVisible() && remove->isVisible());
+            QVERIFY(!remove->isEnabled());
+            const size_t before = store.groups().size();
+            group->click();
+            QCOMPARE(store.groups().size(), before + 1);
+            QCOMPARE(store.groups().back().name, std::string("Groupe"));
+            QCOMPARE(gradients->currentItem()->text(0), QStringLiteral("Groupe"));
+            QVERIFY(!remove->isEnabled()); // un groupe se supprime par son menu
+            const size_t count = store.groups()[0].items.size();
+            create->click();
+            QCOMPARE(store.groups()[0].items.size(), count + 1);
+            QCOMPARE(gradients->currentItem()->text(0), QStringLiteral("Personnalisé"));
+            QVERIFY(store.groups()[0].items.back().colors == mine.colors);
+            auto* name = panel.findChild<QLineEdit*>(); // aussitôt à renommer
+            QVERIFY(name);
+            name->setText(QStringLiteral("Le mien"));
+            QTest::keyClick(name, Qt::Key_Return);
+            QTRY_COMPARE(store.groups()[0].items.back().name, std::string("Le mien"));
+            gradients->showPreset(QStringLiteral("Le mien"));
+            QVERIFY(remove->isEnabled());
+            QTimer::singleShot(0, &panel, [] {
+                if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) box->button(QMessageBox::Yes)->click();
+            });
+            remove->click();
+            QCOMPARE(store.groups()[0].items.size(), count);
+        }
+        MainWindow w;
+        w.show();
+        auto* patterns = w.panel(QStringLiteral("patterns"));
+        auto* create = patterns->findChild<QToolButton*>(QStringLiteral("presetNew"));
+        auto* remove = patterns->findChild<QToolButton*>(QStringLiteral("presetDelete"));
+        QVERIFY(create && remove);
+        QTRY_VERIFY(!create->isEnabled()); // comme Utiliser comme motif, sans image
+        w.newDocument(40, 40, false);
+        QTRY_VERIFY(create->isEnabled());
+        auto* picker = patterns->findChild<PatternPicker*>();
+        picker->clearSelection();
+        QVERIFY(!remove->isEnabled());
+        picker->showPattern(PatternLibrary::instance().groups()[0].items[0]);
+        QVERIFY(remove->isEnabled());
+        auto* shapes = w.panel(QStringLiteral("shapes"));
+        auto* list = shapes->findChild<ShapePicker*>();
+        auto* newShape = shapes->findChild<QToolButton*>(QStringLiteral("shapesNew"));
+        QVERIFY(list && newShape && shapes->findChild<QToolButton*>(QStringLiteral("shapesDelete")));
+        QVERIFY(!newShape->isEnabled()); // aucun tracé
+        const int groups = list->topLevelItemCount();
+        shapes->findChild<QToolButton*>(QStringLiteral("shapesNewGroup"))->click();
+        QCOMPARE(list->topLevelItemCount(), groups + 1);
+        ShapeLibrary::instance().removeGroup(groups);
+        w.dropDocuments();
+    }
 };
 
 static const UiTestsIn<UiTest434Calques> registered;
