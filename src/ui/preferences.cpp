@@ -1155,7 +1155,7 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     });
     stack->addWidget(page({group(QString(), notifications)}));
 
-    // Outils
+    // Outils : chaque réglage a son explication au survol (PhotoCraft #19008)
     auto* wheel = check(QCoreApplication::translate("Preferences", "Zoom avec la molette de défilement"), prefs.wheelZooms);
     auto* animated = check(QCoreApplication::translate("Preferences", "Zoom animé"), prefs.animatedZoom);
     auto* resizes = check(QCoreApplication::translate("Preferences", "Le zoom redimensionne les fenêtres"), prefs.zoomResizesWindows);
@@ -1165,13 +1165,16 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     auto* tools = new QVBoxLayout;
     auto* gestures = check(QCoreApplication::translate("Preferences", "Activer les gestes"), prefs.touchGestures);
     gestures->setObjectName(QStringLiteral("touchGestures"));
+    gestures->setToolTip(QCoreApplication::translate("Preferences", "Le pincement et le balayage sur un écran tactile ou un pavé tactile zooment et déplacent le document."));
     tools->addWidget(gestures);
     auto* spring = check(QCoreApplication::translate("Preferences", "Raccourcis d’outils temporaires"), prefs.springTools);
     spring->setObjectName(QStringLiteral("springTools"));
+    spring->setToolTip(QCoreApplication::translate("Preferences", "Un raccourci d’outil maintenu ne prend cet outil que le temps de l’appui."));
     tools->addWidget(spring);
     auto* timing = spin(200, 2000, prefs.springTimingMs);
     timing->setSingleStep(50);
     timing->setSuffix(QStringLiteral(" ms"));
+    timing->setToolTip(QCoreApplication::translate("Preferences", "Au-delà de cette durée, relâcher la touche rend l’outil d’avant."));
     timing->setObjectName(QStringLiteral("springTimingMs"));
     auto* sensitivity = new QFormLayout;
     sensitivity->addRow(QCoreApplication::translate("Preferences", "Durée de maintien de la touche"), timing);
@@ -1180,15 +1183,21 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     QObject::connect(spring, &QCheckBox::toggled, sensitivity, [=](bool on) { sensitivity->setRowVisible(timing, on); });
     auto* flick = check(QCoreApplication::translate("Preferences", "Activer le panoramique par balayage"), prefs.flickPanning);
     flick->setObjectName(QStringLiteral("flickPanning"));
+    flick->setToolTip(QCoreApplication::translate("Preferences", "Un document lancé avec l’outil Main continue de glisser après le relâchement."));
     tools->addWidget(flick);
     auto* overscroll = check(QCoreApplication::translate("Preferences", "Défilement au-delà des bords"), prefs.overscroll);
     overscroll->setObjectName(QStringLiteral("overscroll"));
     overscroll->setToolTip(QCoreApplication::translate("Preferences", "Permet de faire défiler le document au-delà des bords de la fenêtre."));
     tools->addWidget(overscroll);
+    animated->setToolTip(QCoreApplication::translate("Preferences", "Le zoom rejoint son nouveau taux en douceur au lieu d’y sauter ; bouton maintenu avec l’outil Zoom, il est continu."));
     tools->addWidget(animated);
+    resizes->setToolTip(QCoreApplication::translate("Preferences", "Zoom avant et Zoom arrière, au clavier ou par le menu, ajustent aussi la fenêtre flottante du document."));
     tools->addWidget(resizes);
+    wheel->setToolTip(QCoreApplication::translate("Preferences", "Tourner la molette zoome le document au lieu de le faire défiler."));
     tools->addWidget(wheel);
+    clicked->setToolTip(QCoreApplication::translate("Preferences", "Un clic avec l’outil Zoom amène aussi le point cliqué au centre de la vue."));
     tools->addWidget(clicked);
+    arrows->setToolTip(QCoreApplication::translate("Preferences", "Avec un outil de peinture, les flèches gauche et droite tournent la pointe. Décoché, elles ne la tournent pas."));
     tools->addWidget(arrows);
     auto* hudHardness = check(QCoreApplication::translate("Preferences", "Varier la dureté de la forme ronde selon le mouvement vertical HUD"), prefs.hudVariesHardness);
     hudHardness->setObjectName(QStringLiteral("hudVariesHardness"));
@@ -1209,6 +1218,7 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     QObject::connect(onPixels, &QCheckBox::toggled, &dlg, [&prefs](bool on) { prefs.vectorsOnPixels = on; });
     auto* reference = check(QCoreApplication::translate("Preferences", "Afficher le point de référence lors de l’utilisation de la commande Transformation"), prefs.showReferencePoint);
     reference->setObjectName(QStringLiteral("showReferencePoint"));
+    reference->setToolTip(QCoreApplication::translate("Preferences", "Montre le point autour duquel une transformation tourne et change d’échelle."));
     tools->addWidget(reference);
     auto* hoverGroups = check(QCoreApplication::translate("Preferences", "Afficher les groupes d’outils au survol dans la barre d’outils"), prefs.toolGroupsOnHover);
     hoverGroups->setObjectName(QStringLiteral("toolGroupsOnHover"));
@@ -1251,8 +1261,10 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     QObject::connect(tablet, &QCheckBox::toggled, pressureRow, &QWidget::setVisible);
     auto* bundle = check(QCoreApplication::translate("Preferences", "Regrouper les déplacements avec les flèches dans l’historique"), prefs.bundleNudges);
     bundle->setObjectName(QStringLiteral("bundleNudges"));
+    bundle->setToolTip(QCoreApplication::translate("Preferences", "Des déplacements rapprochés avec les flèches ne font qu’une étape de l’historique."));
     tools->addWidget(bundle);
     auto* pause = spin(100, 10000, prefs.nudgeBundlePauseMs);
+    pause->setToolTip(QCoreApplication::translate("Preferences", "La plus longue pause entre deux déplacements qui les laisse dans la même étape de l’historique."));
     pause->setObjectName(QStringLiteral("nudgeBundlePauseMs"));
     pause->setSuffix(QStringLiteral(" ms"));
     auto* delay = new QFormLayout;
@@ -1260,7 +1272,9 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     tools->addLayout(delay);
     delay->setRowVisible(pause, bundle->isChecked());
     QObject::connect(bundle, &QCheckBox::toggled, delay, [=](bool on) { delay->setRowVisible(pause, on); });
-    tools->addWidget(check(QCoreApplication::translate("Preferences", "Activer le zoom par glissement"), true, false));
+    auto* scrubby = check(QCoreApplication::translate("Preferences", "Activer le zoom par glissement"), true, false);
+    scrubby->setToolTip(QCoreApplication::translate("Preferences", "Glisser avec l’outil Zoom change le taux en continu. Toujours actif."));
+    tools->addWidget(scrubby);
     auto* values = new QComboBox;
     values->setObjectName(QStringLiteral("transformationValues"));
     values->addItem(QCoreApplication::translate("Preferences", "Jamais"), 0);

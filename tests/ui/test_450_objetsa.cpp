@@ -318,6 +318,32 @@ private slots:
         QVERIFY(!apply());
         QCOMPARE(s->doc().activeLayer()->pixelAt(5, 5), (img::Rgba8{255, 0, 0, 255}));
     }
+
+    // Préférences › Outils : chaque réglage s'explique au survol (PhotoCraft #19008)
+    void toolsPageTooltips450()
+    {
+        Preferences prefs;
+        QStringList bare;
+        int seen = 0;
+        QTimer::singleShot(0, this, [&] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dlg);
+            const auto close = qScopeGuard([dlg] { dlg->reject(); });
+            auto* one = dlg->findChild<QCheckBox*>(QStringLiteral("touchGestures"));
+            QVERIFY(one);
+            QWidget* page = one;
+            while (page->parentWidget() && !qobject_cast<QStackedWidget*>(page->parentWidget())) page = page->parentWidget();
+            for (QWidget* field : page->findChildren<QWidget*>()) {
+                if (!qobject_cast<QCheckBox*>(field) && !qobject_cast<QAbstractSpinBox*>(field) && !qobject_cast<QComboBox*>(field)) continue;
+                ++seen;
+                const auto* box = qobject_cast<QCheckBox*>(field);
+                if (field->toolTip().isEmpty()) bare << (box ? box->text() : field->objectName());
+            }
+        });
+        askPreferences(nullptr, prefs, int(preferencePageIds().indexOf(QStringLiteral("edit.preferences.tools"))));
+        QCOMPARE(bare, QStringList());
+        QVERIFY(seen >= 20);
+    }
 };
 
 static const UiTestsIn<UiTest450ObjetsA> registered;

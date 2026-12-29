@@ -23918,6 +23918,58 @@ Use higher values to reduce the shakiness of brush strokes</translation>
         <source>Les pixels copiés peuvent aussi être collés dans les autres applications.</source>
         <translation>Copied pixels can be pasted into other apps too.</translation>
     </message>
+    <message>
+        <source>Le pincement et le balayage sur un écran tactile ou un pavé tactile zooment et déplacent le document.</source>
+        <translation>Pinching and swiping on a touch screen or trackpad zoom and pan the document.</translation>
+    </message>
+    <message>
+        <source>Un raccourci d’outil maintenu ne prend cet outil que le temps de l’appui.</source>
+        <translation>Holding a tool’s shortcut switches to that tool only until the key is released.</translation>
+    </message>
+    <message>
+        <source>Au-delà de cette durée, relâcher la touche rend l’outil d’avant.</source>
+        <translation>Past this time, releasing the key brings the previous tool back.</translation>
+    </message>
+    <message>
+        <source>Un document lancé avec l’outil Main continue de glisser après le relâchement.</source>
+        <translation>A quick throw with the Hand tool keeps the document gliding after you let go.</translation>
+    </message>
+    <message>
+        <source>Le zoom rejoint son nouveau taux en douceur au lieu d’y sauter ; bouton maintenu avec l’outil Zoom, il est continu.</source>
+        <translation>Zooming eases to the new magnification instead of jumping to it; holding the button with the Zoom tool zooms continuously.</translation>
+    </message>
+    <message>
+        <source>Zoom avant et Zoom arrière, au clavier ou par le menu, ajustent aussi la fenêtre flottante du document.</source>
+        <translation>Zoom In and Zoom Out, from the keyboard or the menu, also resize the document’s floating window to fit.</translation>
+    </message>
+    <message>
+        <source>Tourner la molette zoome le document au lieu de le faire défiler.</source>
+        <translation>Turning the scroll wheel zooms the document instead of scrolling it.</translation>
+    </message>
+    <message>
+        <source>Un clic avec l’outil Zoom amène aussi le point cliqué au centre de la vue.</source>
+        <translation>A click with the Zoom tool also moves the clicked point to the middle of the view.</translation>
+    </message>
+    <message>
+        <source>Avec un outil de peinture, les flèches gauche et droite tournent la pointe. Décoché, elles ne la tournent pas.</source>
+        <translation>With a painting tool, the Left and Right arrow keys rotate the brush tip. When off, they don’t.</translation>
+    </message>
+    <message>
+        <source>Montre le point autour duquel une transformation tourne et change d’échelle.</source>
+        <translation>Shows the point a transform turns and scales around.</translation>
+    </message>
+    <message>
+        <source>Des déplacements rapprochés avec les flèches ne font qu’une étape de l’historique.</source>
+        <translation>Arrow-key nudges made in quick succession become one History step.</translation>
+    </message>
+    <message>
+        <source>La plus longue pause entre deux déplacements qui les laisse dans la même étape de l’historique.</source>
+        <translation>The longest pause between two nudges that still joins them into one History step.</translation>
+    </message>
+    <message>
+        <source>Glisser avec l’outil Zoom change le taux en continu. Toujours actif.</source>
+        <translation>Dragging with the Zoom tool changes the magnification continuously. Always on.</translation>
+    </message>
 </context>
 <context>
     <name>PresetManagerDialog</name>
