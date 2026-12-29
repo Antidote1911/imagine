@@ -1596,10 +1596,12 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
     layers->emptyMessage = tr("Aucun calque ne correspond au filtre.");
     list_ = layers;
     stopEyes_ = [layers] { layers->stopEyes(); };
-    // Les actions des vignettes passent après le changement de calque actif que le clic provoque
+    // Les actions des vignettes passent après le changement de calque actif que le clic provoque, dans le document cliqué
     list_->setItemDelegate(new LayerDelegate(list_, [this, layers](int row, Click what, Qt::KeyboardModifiers mods) {
         if (what == Click::LayerThumb) layers->layerThumb = row;
-        else QTimer::singleShot(0, this, [this, row, what, mods] { clicked(row, what, mods); });
+        else QTimer::singleShot(0, this, [this, owner = session_, row, what, mods] {
+                if (owner == session_) clicked(row, what, mods);
+            });
     }));
     list_->setEditTriggers(QAbstractItemView::DoubleClicked);
     list_->setDragDropMode(QAbstractItemView::InternalMove);
@@ -1799,8 +1801,8 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
         if (const int effect = effects_[static_cast<size_t>(row)]; effect == -3 || effect <= -10) { // œil d'un filtre dynamique, ou de tous
             const bool on = item->data(kVisibleRole).toBool();
             const int k = effect == -3 ? -1 : -10 - effect;
-            QTimer::singleShot(0, this, [this, i, k, on] { // pas pendant la mise à jour de la ligne
-                if (!session_ || i >= session_->doc().layerCount() || !session_->doc().layer(i).smart) return;
+            QTimer::singleShot(0, this, [this, owner = session_, i, k, on] { // pas pendant la mise à jour de la ligne
+                if (!session_ || owner != session_ || i >= session_->doc().layerCount() || !session_->doc().layer(i).smart) return;
                 const img::Document& doc = session_->doc();
                 const Session::Later later(session_);
                 bool done = false;
@@ -1818,7 +1820,8 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
         }
         if (const int effect = effects_[static_cast<size_t>(row)]; effect >= kMaskRowBase) { // œil d'un masque composé
             const bool on = item->data(kVisibleRole).toBool();
-            QTimer::singleShot(0, this, [this, i, k = effect - kMaskRowBase, on] {
+            QTimer::singleShot(0, this, [this, owner = session_, i, k = effect - kMaskRowBase, on] {
+                if (owner != session_) return;
                 if (session_ && i < session_->doc().layerCount()) session_->setMaskEnabled(on, i, k);
                 if (session_ && i == session_->doc().activeOrNone()) recorder::maskEdit(recorder::Op::MaskEnabled, on, k);
             });
@@ -2419,7 +2422,9 @@ bool LayersPanel::eventFilter(QObject* watched, QEvent* event)
     const int row = list_->currentRow();
     const bool alt = drop->modifiers() & Qt::AltModifier;
     const QString name = watched->objectName();
-    QTimer::singleShot(0, this, [this, row, alt, name] { droppedOnButton(row, name, alt); });
+    QTimer::singleShot(0, this, [this, owner = session_, row, alt, name] {
+        if (owner == session_) droppedOnButton(row, name, alt);
+    });
     return true;
 }
 
