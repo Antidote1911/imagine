@@ -17,6 +17,8 @@
 #include <QDateTime>
 #include <QFile>
 #include <QFileInfo>
+#include <QFontDatabase>
+#include <QGuiApplication>
 #include <QImageReader>
 #include <QLocale>
 
@@ -79,6 +81,28 @@ void tell(QStringList* notes, const std::vector<std::string>& warnings)
         for (const std::string& w : warnings) *notes << QString::fromStdString(w);
 }
 
+// Une police variable qui a aussi des italiques nomme ses instances droites « JosefinSansRoman-Bold » : la famille installée est
+// « Josefin Sans » (PhotoCraft #11527)
+void findVariableFamilies(img::Document& doc)
+{
+    static constexpr std::string_view kRoman = " Roman";
+    const auto fix = [](std::string& family) {
+        if (!family.ends_with(kRoman) || QFontDatabase::hasFamily(QString::fromStdString(family))) return;
+        const std::string own = family.substr(0, family.size() - kRoman.size());
+        if (QFontDatabase::hasFamily(QString::fromStdString(own))) family = own;
+    };
+    for (int i = 0; i < doc.layerCount(); ++i) {
+        if (!doc.layer(i).text) continue;
+        img::TextContent t = *doc.layer(i).text;
+        fix(t.family);
+        for (img::CharRun& r : t.runs) fix(r.style.family);
+        if (t != *doc.layer(i).text) doc.layer(i).text = std::make_shared<const img::TextContent>(std::move(t));
+    }
+    for (auto* styles : {&doc.textStyles.character, &doc.textStyles.paragraph})
+        for (img::TextStyle& s : *styles) fix(s.chars.value.family);
+    fix(doc.textStyles.basic.chars.value.family);
+}
+
 } // namespace
 
 void setReadBudget(uint64_t bytes) { fixedBudget = bytes; }
@@ -132,6 +156,7 @@ bool read(const QString& path, img::Document& doc, QString& error, QStringList* 
         return false;
     }
     doc = std::move(opened);
+    if (qGuiApp) findVariableFamilies(doc);
     doc.xmp = img::psdXmp(doc);
     doc.info = img::readFileInfo(doc.xmp);
     if (const auto exif = img::psdExif(doc); !exif.empty()) doc.exif = std::make_shared<const std::vector<uint8_t>>(exif.begin(), exif.end());

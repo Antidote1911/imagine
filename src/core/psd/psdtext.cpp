@@ -222,6 +222,9 @@ std::string postScriptName(const CharStyle& s, const std::vector<std::string>& k
     const std::string style = s.style.empty() ? "Regular" : s.style;
     for (const std::string& k : known)
         if (fontFromPostScript(k) == std::pair(s.family, style)) return k;
+    // L'instance droite d'une police variable, ouverte sous sa famille : « JosefinSansRoman-Bold » (PhotoCraft #11527)
+    for (const std::string& k : known)
+        if (fontFromPostScript(k) == std::pair(s.family + " Roman", style)) return k;
     std::string out;
     for (const char c : s.family.empty() ? std::string("Inter") : s.family)
         if (c != ' ') out.push_back(c);

@@ -473,6 +473,55 @@ private slots:
         s->setUnsaved(false);
     }
 
+    // Un PSD qui nomme l'instance droite d'une police variable (« InterRoman-Bold ») s'ouvre avec la famille installée, et
+    // s'enregistre sous le même nom (PhotoCraft #11527)
+    void psdVariableFontName432()
+    {
+        std::string family;
+        for (const char* f : {"Inter", "Cantarell", "Liberation Sans"})
+            if (family.empty() && QFontDatabase::hasFamily(QLatin1String(f)) && !QFontDatabase::hasFamily(QLatin1String(f) + QStringLiteral(" Roman"))) family = f;
+        if (family.empty()) QSKIP("aucune des polices attendues");
+        QTemporaryDir dir;
+        const QString path = dir.filePath(QStringLiteral("a.psd"));
+        QString error;
+        {
+            MainWindow w;
+            CanvasWidget* c = open(w);
+            QVERIFY(c);
+            img::TextContent t = content("Titre");
+            t.family = family + " Roman", t.style = "Bold";
+            addText(c->session(), t);
+            t.family = "Introuvable Roman";
+            addText(c->session(), t);
+            QVERIFY(psdfiles::write(path, c->session()->doc(), error));
+            c->session()->setUnsaved(false);
+        }
+        const auto families = [](const img::Document& d) {
+            std::vector<std::string> out;
+            for (const img::Layer& l : d.layers())
+                if (l.text) out.push_back(l.text->family + "/" + l.text->style);
+            return out;
+        };
+        img::Document d(1, 1);
+        QVERIFY(psdfiles::read(path, d, error));
+        QCOMPARE(families(d), (std::vector<std::string>{family + "/Bold", "Introuvable Roman/Bold"}));
+        // Modifié puis enregistré : le nom du fichier d'origine reste
+        for (int i = 0; i < d.layerCount(); ++i)
+            if (d.layer(i).text) {
+                img::TextContent t = *d.layer(i).text;
+                t.text = "Titres";
+                d.layer(i).text = std::make_shared<const img::TextContent>(std::move(t));
+            }
+        QVERIFY(psdfiles::write(path, d, error));
+        QFile f(path);
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        const QByteArray bytes = f.readAll();
+        img::Document raw(1, 1);
+        std::string why;
+        QVERIFY(img::readPsd({reinterpret_cast<const uint8_t*>(bytes.constData()), size_t(bytes.size())}, raw, why));
+        QCOMPARE(families(raw), (std::vector<std::string>{family + " Roman/Bold", "Introuvable Roman/Bold"}));
+    }
+
     // Le Trait d'un pixel, posé entre deux pixels, remplit une seule rangée ; à 45°, il garde son angle (PhotoCraft #9506)
     void onePixelLineFillsOneRow432()
     {
