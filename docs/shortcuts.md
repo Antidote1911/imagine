@@ -147,6 +147,7 @@ and the state you reached.
 | Arrows (move) | 1 px; with Shift: 10 px |
 | Ctrl+arrows (tools that Ctrl turns into Move) | move the layer by 1 px; with Shift: 10 px |
 | Ctrl+T, Ctrl+Shift+T | free transform, repeat the last transform |
+| Ctrl+Alt+T, Ctrl+Alt+Shift+T | transform a copy, repeat the last transform on a copy |
 | Shift, Alt, Ctrl (free transform) | toggle proportions or 15° steps, from the center, skew on a side handle |
 | Enter or double-click, Esc, arrows (free transform) | commit, cancel, move by 1 px (10 with Shift) |
 | Insert, H (Puppet Warp) | place a pin under the pointer or at the mesh center, hide or show the pins |

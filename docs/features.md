@@ -2004,6 +2004,11 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - A PSD keeps the settings of the basic paragraph style.
 - Spaces at the end of point type no longer shift its alignment. Centered or right-aligned text that ends with a space therefore
   moves slightly when it is redrawn.
+- `Ctrl+Alt+T` opens Free Transform on a copy of the layer or of the selected pixels; Esc removes the copy. `Ctrl+Alt+Shift+T`
+  repeats the last transform on a new copy.
+- With several layers selected, **Create Clipping Mask** clips them to the lowest one.
+- Dragging a locked layer shows its guides without moving it; a message explains why when you release.
+- Applying a disabled mask still cuts the layer.
 - In the **Character** panel, an out-of-range value is replaced by the closest one.
 - Type: Horizontal and Vertical Type and the two Type Mask tools (`T`): a click starts point text, a drag a paragraph box; font, style, size, anti-aliasing, alignment and colour in the options bar and in the floating Contextual Task Bar under the text being typed (font, size, colour, alignment, Warp Text; drag it by its grip, pin or reset its position, Window › Contextual Task Bar); Ctrl+Enter or Esc commits, Ctrl+. cancels; text layers stay editable through resizing and transforms; Type menu: anti-aliasing, orientation, Create Work Path, Convert to Shape, point/paragraph conversion, Rasterize Type Layer
 - While editing text, Alt+Backspace and Alt+Delete delete a word. Ctrl+Shift+L, C, R, J or F aligns the whole text left,

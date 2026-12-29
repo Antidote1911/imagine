@@ -2167,6 +2167,11 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Un PSD garde les réglages du style de paragraphe de base.
 - Les espaces à la fin d'un texte de point ne décalent plus son alignement. Un texte centré ou aligné à droite qui finit par une
   espace se déplace donc un peu quand il est redessiné.
+- `Ctrl+Alt+T` ouvre la transformation manuelle sur une copie du calque ou des pixels sélectionnés ; Échap retire la copie.
+  `Ctrl+Alt+Maj+T` répète la dernière transformation sur une nouvelle copie.
+- Avec plusieurs calques choisis, **Créer un masque d'écrêtage** les écrête sur le plus bas d'entre eux.
+- Un calque verrouillé que vous tirez montre ses repères sans bouger ; un message explique le refus au relâchement.
+- Appliquer un masque désactivé coupe quand même le calque.
 - Dans le panneau **Caractère**, une valeur hors plage est remplacée par la plus proche.
 - Texte : outils Texte horizontal et vertical et les deux Masques de texte (`T`) : un clic pose un texte de point, un glisser un cadre de paragraphe ; police, style, taille, lissage, alignement et couleur dans la barre d'options et dans la barre des tâches contextuelle qui flotte sous le texte saisi (police, corps, couleur, alignement, texte déformé ; déplacée par sa poignée, position épinglée ou réinitialisée, Fenêtre › Barre des tâches contextuelle) ; Ctrl + Entrée ou Échap valide, Ctrl + . annule ; les calques de texte restent modifiables après une taille d'image ou une transformation ; menu Texte : lissage, orientation, Créer un tracé de travail, Convertir en forme, conversion point/paragraphe, Pixelliser le calque de texte
 - Pendant la saisie d'un texte, Alt+Retour arrière et Alt+Suppr effacent un mot. Ctrl+Maj+L, C, R, J ou F aligne tout le

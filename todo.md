@@ -40,6 +40,12 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 ### Après la version 0.47.0
 
+- [x] Calques (`test_418_calques.cpp`) : filtres non recalculés nommés (#19463) ; composants d'une forme parmi d'autres calques
+      (#18450) ; écrêtage de plusieurs calques et ligne entre deux calques (#1248, #1642) ; masque désactivé appliqué (#30521) ;
+      place de la liste par document (#5522) ; nouveau calque au-dessus du plus haut (#19635) ; transformation d'une copie (#352,
+      #11243) ; pastille de couleur neutre (#17371).
+- [ ] Calques, à comparer : #10422, #16770, #30664, #21667, #23867, #5561, #20355, aperçu du panneau Styles pour un style sans
+      effet.
 - [x] Texte et transformation (`test_418_objetsa.cpp`) : Déformation cochée sur un objet dynamique déformé (#9798) ; boîte d'un
       texte masqué (#20036) ; symétries d'une boîte déformée (#20787) ; Colonnes dans le Recadrage (#16812) ; style de paragraphe
       de base gardé dans un PSD (#31482), pas relu dans Photoshop ; césure et espacements de départ gardés dans le `.imagine` ; un
@@ -77,7 +83,8 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       ligne d'un plan de travail (#19671) ; Entrée et Échap (#19861) ; masque lâché (#20875) ; question des menus Supprimer
       (#30494) ; valeurs de départ des lueurs et du satin (#14917, #14944) ; échelle des effets à 100 % (#14991) ; étapes de style
       refusées sur l'Arrière-plan.
-- [ ] Calque verrouillé tiré avec Déplacement : repères pendant le geste, message au relâchement (#19855).
+- [x] Calque verrouillé tiré avec Déplacement : repères pendant le geste, message au relâchement (#19855), série 420, essai
+      `lockedLayerDrag`.
 - [x] Peinture (`test_417_peinture.cpp`) : « Dégradés hérités » (#17550) ; roue dentée des sélecteurs de dégradé (#18646, #14911)
       ; pastilles de Teinte/Saturation (#14753) ; Gomme magique en CMJN et Lab 8 bits (#18066, #18067, #19760, #23972) ; pointe du
       Crayon en 32 bits (#17560) ; Doigt sous 100 % limité aux cas mesurés (#12956) ; nom de forme limité à 240 unités (#18231) ;
@@ -2514,9 +2521,7 @@ est terminée. Les écarts qui restent sont en section 7.
       #32364, #30717, #32306, #31157, #31639, #29854) ; image de Dispersion en 8 bits (#29512).
 - [ ] Doigt sous 100 % : mesuré seulement en RVB 8 bits avec une forme ronde simple ; les autres cas gardent l'ancien calcul
       (#12956).
-- [ ] Calques, écarts gardés : menu Fenêtre, la coche suit le panneau ouvert (#19813) ; boîte Nouveau calque sans échantillon de
-      couleur neutre (#17371) ; fichier lié modifié pendant que le document est fermé (#18180). À comparer : #15600, #19641 à
-      #19645, #19891, #20030, #20794, #21724, #28097.
+- [ ] Calques, écarts gardés : menu Fenêtre, la coche suit le panneau ouvert (#19813).
 - [x] Série 417 : Médiane sur un carré, coins compris (#30809), essai de `core_test` ; Retirer le cache noir ou blanc refusé avec
       l'arrière-plan parmi les calques choisis (#30604), dans `strokeDialog` ; table des ensembles de données triée et
       abrégée, essai `variablesAndDataSets`. Déjà conformes : #30578, #33069.
