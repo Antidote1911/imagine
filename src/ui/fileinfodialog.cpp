@@ -133,12 +133,19 @@ QByteArray documentExif(const img::Document& doc, int width, int height, bool ad
     return QByteArray(reinterpret_cast<const char*>(out.data()), qsizetype(out.size()));
 }
 
+static bool fitsJpeg(const std::string& xmp) { return qsizetype(xmp.size()) <= kMaxSegment - xmpTag.size(); }
+
+bool jpegKeepsXmp(const img::Document& doc)
+{
+    std::string xmp = img::documentXmp(doc);
+    return fitsJpeg(xmp) || fitsJpeg(img::flatXmp(std::move(xmp)));
+}
+
 QByteArray jpegWithDocumentXmp(QByteArray jpeg, const img::Document& doc, QString* error)
 {
-    const auto fits = [](const std::string& x) { return qsizetype(x.size()) <= kMaxSegment - xmpTag.size(); };
     std::string xmp = img::documentXmp(doc);
-    if (!fits(xmp)) xmp = img::flatXmp(std::move(xmp));
-    if (!fits(xmp)) xmp = doc.info.empty() ? std::string() : fileInfoXmp(doc.info).toStdString();
+    if (!fitsJpeg(xmp)) xmp = img::flatXmp(std::move(xmp));
+    if (!fitsJpeg(xmp)) xmp = doc.info.empty() ? std::string() : fileInfoXmp(doc.info).toStdString();
     return jpegWithXmp(std::move(jpeg), QByteArray::fromStdString(xmp), error);
 }
 

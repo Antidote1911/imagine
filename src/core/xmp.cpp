@@ -428,6 +428,8 @@ std::string fileInfoPreview(const std::string& xmp, const Document::FileInfo& in
     return writeFileInfo(xmp, info);
 }
 
+bool xmpReplaced(const Document& doc) { return !blank(doc.xmp) && readFileInfo(doc.xmp) != doc.info && !rdfEnd(doc.xmp); }
+
 std::string documentXmp(const Document& doc)
 {
     if (doc.xmp.empty() && doc.info.empty()) return {};

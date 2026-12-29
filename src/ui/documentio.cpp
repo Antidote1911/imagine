@@ -218,6 +218,13 @@ static bool encodeTo(const img::FileSink& sink, const img::Document& doc, const 
         const std::vector<uint8_t> less = img::exifBlock(fields);
         with.exif = static_cast<qsizetype>(less.size()) > kSegment ? QByteArray() : QByteArray(reinterpret_cast<const char*>(less.data()), static_cast<qsizetype>(less.size()));
     }
+    // Le paquet XMP d'origine que le fichier n'aura pas : à dire, plutôt que de le perdre en silence
+    if (notes && !tiff) {
+        if (img::xmpReplaced(source))
+            *notes << QCoreApplication::translate("MainWindow", "Les métadonnées XMP d'origine, mal formées, ne sont pas gardées : seuls les champs d'Informations sont écrits.");
+        else if (jpeg && !jpegKeepsXmp(source))
+            *notes << QCoreApplication::translate("MainWindow", "Les métadonnées XMP d'origine sont trop longues pour un JPEG : seuls les champs d'Informations sont écrits.");
+    }
     if (!jpeg && suffix != QLatin1String("png")) return imageio::writeTo(sink, doc, suffix, with, error, notes);
     filebands::HeadEditor head(sink, jpeg ? 64 : 33, [&](const QByteArray& start) {
         if (jpeg) return jpegWithExif(jpegWithDocumentXmp(start, source, &error), with.exif);

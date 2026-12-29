@@ -116,6 +116,45 @@ private slots:
         QCOMPARE(w.exportLayers(s, dir.path(), QStringLiteral("p"), QStringLiteral("png"), false, false), 3);
         QCOMPARE(QDir(dir.path()).entryList({QStringLiteral("*.png")}).size(), 3);
     }
+
+    // Les métadonnées d'origine qu'un JPEG ne peut pas garder : un message le dit
+    void lostMetadataIsTold()
+    {
+        img::Document doc(8, 6);
+        doc.addLayer("Fond");
+        doc.layer(0).pixels.fillRect({0, 0, 8, 6}, {20, 90, 160, 255});
+        const std::string open = "<x:xmpmeta xmlns:x=\"adobe:ns:meta/\"><rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\"><rdf:Description rdf:about=\"\" xmlns:mine=\"urn:a\">";
+        const std::string close = "</rdf:Description></rdf:RDF></x:xmpmeta>";
+        const auto told = [&](const char* suffix) {
+            QString error;
+            QStringList notes;
+            const QByteArray bytes = documentio::encodeImage(doc, QLatin1String(suffix), {}, doc, error, &notes);
+            if (bytes.isEmpty()) qWarning("%s", qPrintable(error));
+            return notes.join(u' ');
+        };
+        doc.xmp = open + "<mine:note>gardé</mine:note>" + close;
+        QCOMPARE(told("jpg"), QString());
+        doc.info.title = "Titre";
+        QCOMPARE(told("jpg"), QString());
+        // Trop long pour un segment, même allégé
+        doc.xmp = open + "<mine:note>" + std::string(70000, 'x') + "</mine:note>" + close;
+        QVERIFY(told("jpg").contains(QStringLiteral("XMP")));
+        QCOMPARE(told("png"), QString());
+        // Mal formé : il ne se complète pas, et les champs d'Informations le remplacent
+        doc.xmp = "<x:xmpmeta><rdf:RDF><mine:note>perdu</mine:note>";
+        for (const char* suffix : {"jpg", "png", "webp"}) QVERIFY2(told(suffix).contains(QStringLiteral("XMP")), suffix);
+        doc.info = {};
+        QCOMPARE(told("jpg"), QString()); // sans champ à écrire, il part tel quel
+        // Dans la fenêtre, avec le message de l'enregistrement
+        doc.info.title = "Titre";
+        QTemporaryDir dir;
+        MainWindow w;
+        w.addDocument(doc, {}, QStringLiteral("a"));
+        QString error;
+        QVERIFY2(w.writeFile(w.currentCanvas(), dir.filePath(QStringLiteral("a.jpg")), true, &error), qPrintable(error));
+        QVERIFY(w.statusBar()->currentMessage().contains(QStringLiteral("XMP")));
+        w.dropDocuments();
+    }
 };
 
 static const UiTestsIn<UiTest431Pertes> registered;

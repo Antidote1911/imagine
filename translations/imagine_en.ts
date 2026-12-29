@@ -16983,6 +16983,14 @@ Do you want to continue?</translation>
         <translation>“%1” is the file of another open document: close it or choose another folder.</translation>
     </message>
     <message>
+        <source>Les métadonnées XMP d&apos;origine, mal formées, ne sont pas gardées : seuls les champs d&apos;Informations sont écrits.</source>
+        <translation>The original XMP metadata is malformed and is not kept: only the File Info fields are written.</translation>
+    </message>
+    <message>
+        <source>Les métadonnées XMP d&apos;origine sont trop longues pour un JPEG : seuls les champs d&apos;Informations sont écrits.</source>
+        <translation>The original XMP metadata is too long for a JPEG: only the File Info fields are written.</translation>
+    </message>
+    <message>
         <source>« %1 » est un fichier PostScript, qu&apos;Imagine n&apos;écrit pas. Enregistrez dans un autre fichier.</source>
         <translation>“%1” is a PostScript file, which Imagine cannot write. Save to another file.</translation>
     </message>

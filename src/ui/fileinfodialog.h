@@ -82,6 +82,7 @@ QByteArray jpegWithXmp(QByteArray jpeg, const QByteArray& xmp, QString* error);
 QByteArray documentExif(const img::Document& doc, int width, int height, bool addDensity = false);
 QByteArray jpegWithExif(QByteArray jpeg, const QByteArray& exif);
 QByteArray jpegWithDocumentXmp(QByteArray jpeg, const img::Document& doc, QString* error);
+bool jpegKeepsXmp(const img::Document& doc); // le paquet y tient-il, au moins sans ce qui ne décrit que les calques ?
 // Copyright et coordonnées seulement (Exporter sous)
 img::Document::FileInfo copyrightAndContact(const img::Document::FileInfo& info);
 // La clé des textes PNG qui porte le paquet XMP
