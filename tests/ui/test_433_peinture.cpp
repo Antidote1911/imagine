@@ -3,9 +3,14 @@
 #include "mainwindow_p.h"
 
 #include "adjustdialogs.h"
+#include "brushsettingspanel.h"
 #include "documentarea.h"
+#include "gradientpicker.h"
+#include "mergehdr.h"
 #include "optionsbar.h"
 #include "panelicons.h"
+#include "patternpicker.h"
+#include "scaledslider.h"
 
 #include <DockAreaTitleBar.h>
 
@@ -273,6 +278,25 @@ private slots:
         object->click();
         QVERIFY(w.tools().adjustmentBrush.chooseObject);
         QVERIFY(w.findChild<QToolButton*>(QStringLiteral("adjustmentBrushChooseObject"))->isChecked());
+    }
+
+    // Un bouton du stylet tenu sans toucher la tablette : la position du stylet laisse la souris bouger, et Alt redimensionne la
+    // forme (PhotoCraft #24831)
+    void penHoverWithAButtonLeavesTheMouse()
+    {
+        MainWindow w;
+        QVERIFY(shown(w));
+        w.newDocument(200, 160, true);
+        w.setTool(Tool::Brush);
+        CanvasWidget* canvas = w.currentCanvas();
+        const QPointF at = canvas->fromDoc({60, 60});
+        const auto taken = [&](Qt::MouseButtons buttons) {
+            QTabletEvent e(QEvent::TabletMove, QPointingDevice::primaryPointingDevice(), at, canvas->mapToGlobal(at), 0, 0, 0, 0, 0, 0, Qt::AltModifier, Qt::NoButton, buttons);
+            QApplication::sendEvent(canvas, &e);
+            return e.isAccepted();
+        };
+        QVERIFY(!taken(Qt::RightButton));
+        QVERIFY(!w.currentSession()->isModified());
     }
 };
 
