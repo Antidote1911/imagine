@@ -6074,6 +6074,11 @@ void OptionsBar::syncGradientCells()
 {
     if (!gradientKind_) return;
     const bool classic = tools_->gradient.classic && !gradientForced_;
+    // En Dégradé classique, l'aperçu suit le champ Opacité (PhotoCraft #18644)
+    img::GradientStops stops = tools_->gradientStops();
+    if (classic)
+        for (auto& stop : stops) stop.second[3] *= static_cast<float>(tools_->gradient.opacity) / 100;
+    gradientPreview_->setIcon(gradientPresetIcon(stops, QSize(72, 16)));
     {
         const QSignalBlocker block(gradientKind_);
         gradientKind_->setCurrentIndex(classic ? 1 : 0);
@@ -7169,7 +7174,6 @@ void OptionsBar::refresh()
         b->setIcon(patternIcon(p, b->iconSize(), p.width != p.height));
         b->setToolTip(tr("%1 (%2 x %3 pixels)").arg(QString::fromStdString(p.name), QString::number(p.width), QString::number(p.height)));
     }
-    gradientPreview_->setIcon(gradientPresetIcon(tools_->gradientStops(), QSize(72, 16)));
     gradientPreview_->setToolTip(tr("Cliquez pour modifier le dégradé (%1)").arg(QString::fromStdString(tools_->gradient.preset.name)));
     gradientPicker_->setColors(tools_->foreground, tools_->background);
     const TransformState& t = tools_->transform;

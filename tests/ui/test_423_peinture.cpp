@@ -151,6 +151,37 @@ private slots:
         QVERIFY(!shown("sizeControlOverride"));
     }
 
+    // Dégradé classique : l'aperçu de la barre suit l'Opacité ; le mode Dégradé, sans ce champ, ne change pas (PhotoCraft #18644)
+    void classicGradientSwatchFollowsOpacity()
+    {
+        MainWindow w;
+        QVERIFY(open(w));
+        w.setTool(Tool::Gradient);
+        auto* bar = w.findChild<OptionsBar*>();
+        auto* preview = bar->findChild<QToolButton*>(QStringLiteral("gradientPreview"));
+        auto* kind = bar->findChild<QComboBox*>(QStringLiteral("gradientKind"));
+        const auto picture = [&] { return preview->icon().pixmap(72, 16).toImage(); };
+        w.tools().foreground = Qt::black;
+        w.tools().gradient.opacity = 100;
+        w.tools().gradient.classic = false;
+        bar->refresh();
+        const QImage full = picture();
+        w.tools().gradient.opacity = 20;
+        bar->refresh();
+        QCOMPARE(picture(), full);
+        kind->setCurrentIndex(1);
+        const QImage faint = picture();
+        QVERIFY(faint.pixelColor(3, 8).lightness() > 140 && full.pixelColor(3, 8).lightness() < 60);
+        w.tools().gradient.opacity = 100;
+        bar->refresh();
+        QCOMPARE(picture(), full);
+        w.tools().gradient.opacity = 20;
+        bar->refresh();
+        kind->setCurrentIndex(0);
+        QCOMPARE(picture(), full);
+        w.tools().gradient.opacity = 100;
+    }
+
     // « Effacer de l'historique » avec une source d'une autre taille d'image : grisée et décochée, choix gardé ; la gomme
     // efface, Alt reçoit l'alerte, Annuler rend tout (PhotoCraft #17691)
     void eraseToHistoryNeedsTheSameSize()
