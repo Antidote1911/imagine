@@ -930,6 +930,11 @@ public:
                 what = LayersPanel::Click::Link;
             } else if (hasVectorMask(index) && linkBox(r, index, true).contains(pos)) {
                 what = LayersPanel::Click::VectorMaskLink;
+            } else if (ctrl && isGroup(index) && !isFrame(index) && layerBox(r, index).contains(pos)) {
+                // Le dossier n'a pas de pixels à récupérer ; un plan de travail entre dans les calques choisis ou en sort
+                // (PhotoCraft #16785, #20363)
+                if (!index.data(kArtboardRole).toBool() || shift || alt) return true;
+                what = LayersPanel::Click::Toggle;
             } else if (ctrl || shift) { // reste de la ligne : sélection de plusieurs calques
                 what = ctrl ? LayersPanel::Click::Toggle : LayersPanel::Click::Range;
             } else if (isGroup(index) && layerBox(r, index).contains(pos)) {
