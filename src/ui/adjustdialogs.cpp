@@ -464,14 +464,15 @@ using Readout = AdjustDialog::Readout;
 
 // L'alerte d'un champ dont le nombre tapé, hors plage, vient d'être remplacé par le plus proche ; « rangeAlert » en est le titre.
 // « rangeUnit » : l'unité écrite avec les limites ; « rangeValue » : la phrase demande une valeur, pas un entier. Les limites sont
-// écrites sans séparateur de milliers
-void tellRange(QWidget* field, double min, double max, int decimals)
+// écrites sans séparateur de milliers. emptied : le champ a été vidé, et garde sa valeur. « holdsEnter » : OK y rend le curseur
+void tellRange(QAbstractSpinBox* field, double min, double max, int decimals, bool emptied = false)
 {
     QLocale plain = field->locale();
     plain.setNumberOptions(plain.numberOptions() | QLocale::OmitGroupSeparator);
     const QString unit = field->property("rangeUnit").toString();
     const bool value = field->property("rangeValue").toBool() || (decimals && !unit.isEmpty());
-    const QString message = (value      ? QCoreApplication::translate("OptionsBar", "Une valeur comprise entre %1 et %2 est requise. La valeur la plus proche a été insérée.")
+    const QString message = (emptied    ? QCoreApplication::translate("OptionsBar", "Saisie numérique incorrecte. Un entier compris entre %1 et %2 est requis. La dernière valeur valide a été rétablie.")
+                             : value    ? QCoreApplication::translate("OptionsBar", "Une valeur comprise entre %1 et %2 est requise. La valeur la plus proche a été insérée.")
                              : decimals ? QCoreApplication::translate("OptionsBar", "Un nombre compris entre %1 et %2 est requis. La valeur la plus proche a été insérée.")
                                         : QCoreApplication::translate("OptionsBar", "Un entier compris entre %1 et %2 est requis. La valeur la plus proche a été insérée."))
                                 .arg(plain.toString(min, 'f', decimals) + unit, plain.toString(max, 'f', decimals) + unit);
@@ -480,6 +481,10 @@ void tellRange(QWidget* field, double min, double max, int decimals)
         auto* box = new QMessageBox(QMessageBox::Warning, field->property("rangeAlert").toString(), message, QMessageBox::Ok, field->window());
         box->setObjectName(QStringLiteral("rangeAlert"));
         box->setAttribute(Qt::WA_DeleteOnClose);
+        if (field->property("holdsEnter").toBool()) QObject::connect(box, &QDialog::finished, field, [field] {
+            field->setFocus();
+            field->selectAll();
+        });
         box->open();
     });
 }
@@ -510,17 +515,33 @@ protected:
     QValidator::State validate(QString& text, int& pos) const override
     {
         const auto state = QDoubleSpinBox::validate(text, pos);
-        if (state == QValidator::Invalid && outside(text)) return QValidator::Intermediate; // fixup() le ramène et le dit
+        if (state == QValidator::Invalid && (outside(text) || (holds() && (bare(text) == locale().negativeSign() || bare(text) == QLatin1String("-"))))) return QValidator::Intermediate; // fixup() le ramène et le dit
         return state == QValidator::Invalid && finer(text) ? QValidator::Acceptable : state;
     }
 
-    // « rangeAlert », le titre d'une alerte : un nombre hors plage donne le plus proche, et l'alerte le dit
+    // « rangeAlert », le titre d'une alerte : un nombre hors plage donne le plus proche, et l'alerte le dit, sauf avec
+    // « quietRange ». « emptyAlert » : un champ vidé garde sa valeur et le dit aussi
     void fixup(QString& text) const override
     {
         const auto typed = outside(text);
-        if (!typed) return QDoubleSpinBox::fixup(text);
-        text = prefix() + textFromValue(std::clamp(*typed, minimum(), maximum())) + suffix();
-        tellRange(const_cast<AdjustmentField*>(this), minimum(), maximum(), decimals());
+        const bool emptied = !typed && property("emptyAlert").toBool() && bare(text).isEmpty();
+        if (typed) text = prefix() + textFromValue(std::clamp(*typed, minimum(), maximum())) + suffix();
+        else if (emptied) text = prefix() + textFromValue(value()) + suffix();
+        else return QDoubleSpinBox::fixup(text);
+        if (property("quietRange").toBool()) return;
+        told_ = true;
+        tellRange(const_cast<AdjustmentField*>(this), minimum(), maximum(), decimals(), emptied);
+    }
+
+    // « holdsEnter » : Entrée ne valide pas la boîte tant que l'alerte n'est pas lue
+    void keyPressEvent(QKeyEvent* event) override
+    {
+        if (holds() && (event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter)) {
+            told_ = false;
+            interpretText();
+            if (told_) return;
+        }
+        QDoubleSpinBox::keyPressEvent(event);
     }
 
     double valueFromText(const QString& text) const override
@@ -532,6 +553,16 @@ protected:
     }
 
 private:
+    bool holds() const { return property("holdsEnter").toBool(); }
+    // Le texte tapé, sans le préfixe ni l'unité
+    QString bare(QString text) const
+    {
+        if (!prefix().isEmpty() && text.startsWith(prefix())) text.remove(0, prefix().size());
+        const QString unit = suffix().trimmed();
+        text = text.trimmed();
+        if (!unit.isEmpty() && text.endsWith(unit)) text.chop(unit.size());
+        return text.trimmed();
+    }
     std::optional<double> outside(QString text) const
     {
         if (property("rangeAlert").toString().isEmpty()) return std::nullopt;
@@ -547,13 +578,15 @@ private:
         if (!suffix().isEmpty() && text.endsWith(suffix())) text.chop(suffix().size());
         text = text.trimmed();
         const auto point = text.indexOf(locale().decimalPoint());
-        if (point < 0 || text.size() - point - 1 <= decimals()) return std::nullopt;
+        if (point < 0 || (decimals() && text.size() - point - 1 <= decimals())) return std::nullopt;
+        if (point == text.size() - 1) text.chop(1); // la virgule d'un nombre entier, avant ses décimales
         bool ok = false;
         const double scale = std::pow(10.0, decimals()), v = std::floor(locale().toDouble(text, &ok) * scale + 0.5 + 1e-9) / scale;
         return ok && v >= minimum() && v <= maximum() ? std::optional(v) : std::nullopt;
     }
     bool truncated() const { return format_ == Readout::Integer || format_ == Readout::Hundredths; }
     Readout format_;
+    mutable bool told_ = false; // fixup() vient de prévenir
 };
 } // namespace
 

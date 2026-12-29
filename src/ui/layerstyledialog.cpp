@@ -1,4 +1,5 @@
 #include "layerstyledialog.h"
+#include "adjustdialogs.h"
 #include "angledial.h"
 #include "channeldialogs.h"
 #include "colorpicker.h"
@@ -956,15 +957,24 @@ void LayerStyleDialog::buildPages()
         set(ensure());
         changed();
     };
+    // Champ : un nombre hors plage donne le plus proche, une alerte au nom de la boîte le dit et rend le curseur au champ ; une
+    // fraction s'arrondit (PhotoCraft #14842, #14854)
+    const auto number = [title = windowTitle()] {
+        QDoubleSpinBox* f = AdjustDialog::numberField();
+        f->setDecimals(0);
+        f->setProperty("rangeAlert", title);
+        f->setProperty("holdsEnter", true);
+        f->setProperty("roundsTyped", true);
+        return f;
+    };
     // Curseur et champ : valeur = champ × scale (pourcentages : scale 0,01)
-    const auto slider = [this, edited](QGridLayout* g, const QString& label, double min, double max, const QString& unit, FloatRef ref, double scale = 1,
+    const auto slider = [this, edited, number](QGridLayout* g, const QString& label, double min, double max, const QString& unit, FloatRef ref, double scale = 1,
                                        const char* name = nullptr, double typedMax = 0) {
         const int row = g->rowCount();
         auto* s = new ScaledSlider(TrackScale::Linear);
         s->setRange(static_cast<int>(min), static_cast<int>(max));
-        auto* f = new QDoubleSpinBox;
+        QDoubleSpinBox* f = number();
         f->setRange(min, std::max(max, typedMax)); // la saisie peut dépasser la piste
-        f->setDecimals(0);
         f->setMaximumWidth(70);
         if (name) {
             f->setObjectName(QLatin1String(name));
@@ -1051,13 +1061,12 @@ void LayerStyleDialog::buildPages()
     };
     // Angle : le cadran, le champ et « Utiliser l'éclairage global » (l'angle global change alors pour tous)
     // typed : une ombre accepte −360 à 360 au clavier, ramené entre −180 et 180 (200 devient −160, PhotoCraft)
-    const auto angleRow = [this, edited](QGridLayout* g, bool global, bool typed = false) {
+    const auto angleRow = [this, edited, number](QGridLayout* g, bool global, bool typed = false) {
         const int row = g->rowCount();
         auto* dial = new AngleDial;
-        auto* f = new QDoubleSpinBox;
+        QDoubleSpinBox* f = number();
         f->setRange(typed ? -360 : -180, typed ? 360 : 180);
         if (typed) connect(f, &QDoubleSpinBox::editingFinished, f, [f] { f->setValue(f->value() - 360 * std::round(f->value() / 360 * 0.9999)); });
-        f->setDecimals(0);
         f->setSuffix(QStringLiteral(" °"));
         f->setObjectName(QStringLiteral("effectAngle"));
         auto* line = new QHBoxLayout;
@@ -1475,9 +1484,10 @@ void LayerStyleDialog::buildPages()
             const int row = grid->rowCount();
             auto* s = new QSlider(Qt::Horizontal);
             s->setRange(0, 100);
-            auto* f = new QDoubleSpinBox;
+            QDoubleSpinBox* f = number();
             f->setRange(0, 100);
-            f->setDecimals(0);
+            // L'opacité le dit aussi quand on la vide ; celle du fond se borne sans rien dire
+            f->setProperty(value == &state_.opacity ? "emptyAlert" : "quietRange", true);
             f->setObjectName(QLatin1String(name));
             grid->addWidget(new QLabel(label), row, 0);
             grid->addWidget(s, row, 1);
@@ -1638,7 +1648,7 @@ void LayerStyleDialog::buildPages()
               [](const Effect& e) { return static_cast<int>(e.style); }, [](Effect& e, int i) { e.style = static_cast<img::BevelStyle>(i); }, "bevelStyle");
         combo(g, tr("Technique :"), {tr("Lisse"), tr("Ciselé dur"), tr("Ciselé doux")}, [](const Effect& e) { return static_cast<int>(e.technique); },
               [](Effect& e, int i) { e.technique = static_cast<img::BevelTechnique>(i); });
-        slider(g, tr("Profondeur :"), 1, 1000, QStringLiteral("%"), [](Effect& e) -> float& { return e.depth; }, 0.01);
+        slider(g, tr("Profondeur :"), 1, 1000, QStringLiteral("%"), [](Effect& e) -> float& { return e.depth; }, 0.01, "bevelDepth");
         {
             const int row = g->rowCount();
             auto* upB = new QRadioButton(tr("Haut"));
@@ -1655,23 +1665,23 @@ void LayerStyleDialog::buildPages()
             });
         }
         slider(g, tr("Taille :"), 0, 250, tr("px"), [](Effect& e) -> float& { return e.size; }, 1, "bevelSize");
-        slider(g, tr("Flou :"), 0, 16, tr("px"), [](Effect& e) -> float& { return e.soften; });
+        slider(g, tr("Flou :"), 0, 16, tr("px"), [](Effect& e) -> float& { return e.soften; }, 1, "bevelSoften");
         QGridLayout* s = group(v, tr("Ombrage"));
         angleRow(s, true);
-        slider(s, tr("Altitude :"), 0, 90, QStringLiteral("°"), [this](Effect& e) -> float& { return e.globalLight ? state_.light.altitude : e.altitude; });
+        slider(s, tr("Altitude :"), 0, 90, QStringLiteral("°"), [this](Effect& e) -> float& { return e.globalLight ? state_.light.altitude : e.altitude; }, 1, "bevelAltitude");
         contourRow(s, tr("Contour brillant :"), [](Effect& e) -> img::FxContour& { return e.gloss; }, [](Effect& e) -> bool& { return e.glossAntiAlias; });
         modeRow(s, tr("Mode tons clairs :"), [](Effect& e) -> img::BlendMode& { return e.blend; }, [](Effect& e) -> std::array<float, 3>& { return e.color; });
-        slider(s, tr("Opacité :"), 0, 100, QStringLiteral("%"), [](Effect& e) -> float& { return e.opacity; }, 0.01);
+        slider(s, tr("Opacité :"), 0, 100, QStringLiteral("%"), [](Effect& e) -> float& { return e.opacity; }, 0.01, "bevelHighlight");
         modeRow(s, tr("Mode tons foncés :"), [](Effect& e) -> img::BlendMode& { return e.shadowBlend; },
                 [](Effect& e) -> std::array<float, 3>& { return e.shadowColor; });
-        slider(s, tr("Opacité :"), 0, 100, QStringLiteral("%"), [](Effect& e) -> float& { return e.shadowOpacity; }, 0.01);
+        slider(s, tr("Opacité :"), 0, 100, QStringLiteral("%"), [](Effect& e) -> float& { return e.shadowOpacity; }, 0.01, "bevelShadow");
         defaults(v);
     }
     {
         QVBoxLayout* v = page(kBevelContour, tr("Contour"));
         QGridLayout* g = group(v, tr("Éléments"));
         contourRow(g, tr("Contour :"), [](Effect& e) -> img::FxContour& { return e.bevelContourCurve; }, nullptr);
-        slider(g, tr("Étendue :"), 1, 100, QStringLiteral("%"), [](Effect& e) -> float& { return e.bevelRange; }, 0.01);
+        slider(g, tr("Étendue :"), 1, 100, QStringLiteral("%"), [](Effect& e) -> float& { return e.bevelRange; }, 0.01, "bevelRange");
         v->addStretch();
     }
     {
