@@ -40,6 +40,12 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 ### Après la version 0.48.0
 
+- [x] Déformation ou transformation ouverte à la fermeture d'une fenêtre : le filtre des touches ne lit plus une vue en cours de
+      destruction (défaut de la 430, vu par la vérification mémoire, `puppetOnBackground`).
+- [ ] Jouer dans Photoshop un `.atn` écrit par Imagine avec « set textStyle » et « set paragraphStyle » : leur forme n'a pas été
+      vérifiée.
+- [ ] Styles nommés dans `Txt2` : relever la forme de `/0 /5` dans un PSD de Photoshop qui en contient.
+- [ ] Texte copié vers un document d'une autre résolution : mettre ses styles à l'échelle (#10500) ?
 - [x] Calques et couches, série 432 (`test_431_calques.cpp`) : Suppr et Retour arrière dans la liste des calques (#1534) ; la
       ligne de filtre dynamique choisie s'efface seule (#4751) ; couche alpha gardée en quittant Multicouche (#7002) ;
       Remplacement de couleur nomme la cible refusée (#17782, #17783).
@@ -85,10 +91,10 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 - [x] Texte et navigation, série 430 (`test_429_objetsa.cpp`) : une liste posée hors saisie s'enregistre dans une action (#26175)
       ; barre d'espace tenue, le clic droit ouvre le menu de la Main, ou du Zoom avec Ctrl ou Alt (#11271, #20622) ; le curseur de
       l'outil Texte annonce un nouveau texte (#12060). Plume Courbure et changement de document : déjà conforme (#33419).
-- [ ] Enregistrer dans les actions les autres réglages de texte faits hors saisie : police, corps, couleur, alignement.
+- [x] Réglages de texte faits hors saisie enregistrés dans les actions, série 432 (`actionRecordsTextOptions430`).
 - [ ] Défilement : arrêter une image plus grande que la vue à ses bords quand « Défilement au-delà des bords » est décoché
       (#10488, #1718) ? À décider, car le geste habituel changerait.
-- [ ] Dupliquer le document vers un nouveau document : ne copier que les styles de texte utilisés (#10500).
+- [x] Dupliquer vers un nouveau document ne copie que les styles de texte utilisés (#10500, `newDocumentTakesUsedStyles430`).
 - [x] Transformation, cadres et tracés, série 430 (`test_429_objetsb.cpp`) : pendant une transformation, seule une partie de
       l'en-tête du panneau Calques est grisée, l'opacité et le fond se règlent, l'Historique reste clair (#17889, #20038) ;
       Contours du calque pour chaque calque choisi (#2413) ; alerte d'une saisie illisible dans les champs des formes (#28395) ;
@@ -209,7 +215,8 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       sans suggestion (#14181) ; unité tapée en Taille fixe (#18146) ; Rangée et Colonne d'un pixel (#18177).
 - [ ] Mesurer dans Photoshop le cadre de plusieurs calques dont l'un a un masque lié : PhotoCraft le coupe par ce masque (#25373),
       Imagine non, comme pour un calque seul (#28490).
-- [ ] Texte : pas portés, polices similaires (#17347).
+- [x] Polices similaires sous la liste des familles (#17347, `similarFamilies430`), sans modèle appris : l'ordre peut différer de
+      PhotoCraft.
 - [x] Panneaux et vue, série 426 (`test_425_objetsb.cpp`) : flèches des poignées selon l'affichage tourné ou en miroir (#5188) ;
       menu court des onglets de panneau et des icônes de panneaux réduits (#11405, #28301) ; Ctrl+D pour « Ne pas enregistrer »
       (#533) ; « Ajouter un plan de travail » fini avec l'outil (#11386) ; cadre de recadrage à la proportion de l'outil prédéfini
@@ -2632,7 +2639,8 @@ est terminée. Les écarts qui restent sont en section 7.
 - [x] Traitement par lots : fichier non ouvert avant une étape « Ouvrir » qui a la priorité ; option lue par `imagine-cli droplet`
       ; étape Ouvrir d'un .atn reconnue.
 - [x] Lignes justifiées : espacements minimum et maximum des mots et des lettres (PhotoCraft #29162)
-- [ ] Lignes justifiées : bornes de la largeur des glyphes, et ces bornes avec la ponctuation marginale ou des tabulations
+- [x] Lignes justifiées : bornes de la largeur des glyphes, ponctuation marginale comprise (#29162, `justifiedGlyphWidths430`).
+      Avec une tabulation, rien ne change, comme PhotoCraft.
 - [x] Barre d'options : Échap et Entrée dans les champs (#16808), Entrée sur l'image pour l'Opacité (#17611), Pinceau mélangeur complet
       (#11948), cadran de rotation (#19013). Croix précise au-delà de 2 000 pixels (#25361, #25589). Forme prédéfinie : question avant un
       outil prédéfini (#17816, #19842), outil masqué (#17653, #18237). Zone de travail : prélèvement par le sélecteur de couleurs

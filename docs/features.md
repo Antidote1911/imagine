@@ -2238,6 +2238,12 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - A message tells you when a saved file does not keep the original XMP metadata.
 - In the **Layers** panel, Delete or Backspace deletes the chosen layer. When a smart filter row is chosen, only that
   filter is deleted; on **Smart Filters**, all of them are.
+- An action records text settings changed outside of typing (font, size, colour, alignment, indents, list…) and applies
+  them to the type layers selected when it plays.
+- **Show Similar Fonts**, under the font list, shows only the installed fonts closest to the one you last pointed at, or
+  to the font of the text.
+- In the **Justification** box, the minimum and maximum glyph width are also used to fill lines.
+- **Duplicate Layer** to a new document brings only the text styles in use.
 - In the **Character** panel, an out-of-range value is replaced by the closest one.
 - Type: Horizontal and Vertical Type and the two Type Mask tools (`T`): a click starts point text, a drag a paragraph box; font, style, size, anti-aliasing, alignment and colour in the options bar and in the floating Contextual Task Bar under the text being typed (font, size, colour, alignment, Warp Text; drag it by its grip, pin or reset its position, Window › Contextual Task Bar); Ctrl+Enter or Esc commits, Ctrl+. cancels; text layers stay editable through resizing and transforms; Type menu: anti-aliasing, orientation, Create Work Path, Convert to Shape, point/paragraph conversion, Rasterize Type Layer
 - While editing text, Alt+Backspace and Alt+Delete delete a word. Ctrl+Shift+L, C, R, J or F aligns the whole text left,

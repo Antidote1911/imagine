@@ -2427,6 +2427,13 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Un message prévient quand un fichier enregistré ne garde pas les métadonnées XMP d'origine.
 - Dans le panneau **Calques**, Suppr ou Retour arrière supprime le calque choisi. Si une ligne de filtre dynamique est
   choisie, seul ce filtre est supprimé ; sur **Filtres dynamiques**, ils le sont tous.
+- Une action enregistre les réglages de texte faits sans saisie en cours (police, corps, couleur, alignement, retraits,
+  liste…) et les applique aux calques de texte sélectionnés à la lecture.
+- **Afficher les polices similaires**, sous la liste des polices, ne montre que les polices installées les plus proches
+  de celle que vous venez de survoler, ou de celle du texte.
+- Dans la boîte **Justification**, le minimum et le maximum de la largeur des glyphes servent aussi à remplir les
+  lignes.
+- **Dupliquer le calque** vers un nouveau document n'emporte que les styles de texte utilisés.
 - Dans le panneau **Caractère**, une valeur hors plage est remplacée par la plus proche.
 - Texte : outils Texte horizontal et vertical et les deux Masques de texte (`T`) : un clic pose un texte de point, un glisser un cadre de paragraphe ; police, style, taille, lissage, alignement et couleur dans la barre d'options et dans la barre des tâches contextuelle qui flotte sous le texte saisi (police, corps, couleur, alignement, texte déformé ; déplacée par sa poignée, position épinglée ou réinitialisée, Fenêtre › Barre des tâches contextuelle) ; Ctrl + Entrée ou Échap valide, Ctrl + . annule ; les calques de texte restent modifiables après une taille d'image ou une transformation ; menu Texte : lissage, orientation, Créer un tracé de travail, Convertir en forme, conversion point/paragraphe, Pixelliser le calque de texte
 - Pendant la saisie d'un texte, Alt+Retour arrière et Alt+Suppr effacent un mot. Ctrl+Maj+L, C, R, J ou F aligne tout le
