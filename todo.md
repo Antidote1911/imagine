@@ -40,6 +40,9 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 ### Après la version 0.47.0
 
+- [ ] Jeux de données : PhotoCraft montre les valeurs dans une table triable par variable, valeur et calque (6a3b7af51b).
+- [x] Autres branches fusionnées jusqu'à `5e297bf107` : lues, déjà conformes (miroir par vue #8461, titre au format local #27811, Version
+      précédente grisée #29981, Pixelliser tous les calques grisé #30595).
 - [x] Nouveautés de PhotoCraft lues jusqu'à `eb02e04349`, série 424 (`test_422_nouveautes.cpp`) : Extrusion arrêtée sur un calque
       vide (#29825) ; alerte de plage au nom de Flou de forme (#31917) ; journal de l'historique sur « Sessions seulement » au
       départ (#25939). Flèche d'écrêtage vers le bas (#23071) : déjà conforme. #16488 et #34773 : vitesse seulement, propres à son
