@@ -2219,6 +2219,12 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Le panneau **Styles de paragraphes** demande avant de supprimer un style.
 - Glissez le long des yeux du panneau **Calques** pour afficher ou masquer plusieurs lignes d'un coup : chacune prend l'état de la
   première, en une seule étape d'historique.
+- Échap pendant ce glisser rend à chaque ligne son état d'avant.
+- Glissez des filtres dynamiques sur un calque de pixels, de texte, de forme ou de remplissage : il devient un objet
+  dynamique et les reçoit, en une seule étape. Avec Alt, ils sont copiés.
+- Panneau **Compositions de calques** : trois marques à droite de chaque ligne disent si elle applique la visibilité, la
+  position et l'apparence. Un clic en change une, un glisser la change sur plusieurs lignes.
+- Un cadre fait d'un calque vide garde un contenu modifiable, à peindre plus tard.
 - Avec **Alt** sur la ligne entre deux calques, le pointeur montre si le clic va écrêter le calque ou le libérer.
 - Un plan de travail replié reçoit les nouveaux calques de réglage, de remplissage et les groupes quand il est actif.
 - **Navigation** : la molette sur l'aperçu zoome autour du centre de la vue. Faites glisser le cadre pour déplacer la vue, ou

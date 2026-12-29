@@ -148,8 +148,17 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       (#18450) ; écrêtage de plusieurs calques et ligne entre deux calques (#1248, #1642) ; masque désactivé appliqué (#30521) ;
       place de la liste par document (#5522) ; nouveau calque au-dessus du plus haut (#19635) ; transformation d'une copie (#352,
       #11243) ; pastille de couleur neutre (#17371).
-- [ ] Calques : pendant un glisser sur les yeux, Échap ne l'annule pas, et le panneau Compositions de calques n'a pas ce geste ; à
-      comparer : #26256, #20019, #8065, #10553, #23864, #7321, #28187, #17842, #9477, #7261.
+- [x] Calques (`test_424_calques.cpp`) : filtres dynamiques glissés sur un calque ordinaire, qui devient un objet dynamique
+      (#12991) ; Échap pendant un glisser sur les yeux ; marques des compositions de calques, d'un clic ou d'un glisser ; menu du
+      calque sur la vignette des cadres, plans de travail et calques masqués, verrouillés ou écrêtés (#16777, #23461) ; mode
+      Masque dans Récupérer la sélection (d0631c75e2) ; Définir une forme ou un motif depuis l'icône d'un réglage (#18822) ; cadre
+      d'après un calque vide (#19479) ; conversion d'un calque en Fondu ; cadre d'un calque gardé quand un PSD est réenregistré
+      (#10809). #20019, #10553, #7321, #17842, #9477, #7261 : déjà conformes.
+- [x] PSD : déformation personnalisée ou en cylindre posée en perspective, lue et écrite dans le cadre de ses points de contrôle
+      (#16445). Un PSD écrit par Imagine jusqu'à la série 424 avec une telle déformation peut se rouvrir à une autre taille ou
+      place.
+- [ ] PSD : #10809 et #16445 pas essayés avec un fichier de Photoshop.
+- [ ] Calques, à comparer : #26256, #2144, #21144, #4892 ; Échap pendant le glisser sur les yeux du panneau Couches.
 - [x] Texte et transformation (`test_418_objetsa.cpp`) : Déformation cochée sur un objet dynamique déformé (#9798) ; boîte d'un
       texte masqué (#20036) ; symétries d'une boîte déformée (#20787) ; Colonnes dans le Recadrage (#16812) ; style de paragraphe
       de base gardé dans un PSD (#31482), pas relu dans Photoshop ; césure et espacements de départ gardés dans le `.imagine` ; un

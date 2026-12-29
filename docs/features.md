@@ -2052,6 +2052,12 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - The **Paragraph Styles** panel asks before it deletes a style.
 - Drag along the eyes in the **Layers** panel to show or hide several rows at once: each takes the state of the first one, in a
   single history step.
+- Esc during that drag gives each row back its previous state.
+- Drag smart filters onto a pixel, type, shape or fill layer: it becomes a smart object and takes them, in a single
+  step. With Alt, they are copied.
+- **Layer Comps** panel: three marks at the right of each row show whether it applies visibility, position and
+  appearance. A click changes one, a drag changes it on several rows.
+- A frame made from an empty layer keeps editable contents, to paint later.
 - With **Alt** held over the line between two layers, the pointer shows whether a click will clip the layer or release it.
 - A collapsed artboard takes new adjustment layers, fill layers and groups when it is active.
 - **Navigator**: the wheel over the preview zooms about the center of the view. Drag the frame to move the view, or click
