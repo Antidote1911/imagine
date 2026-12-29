@@ -2,6 +2,8 @@
 // sa place le long de la piste change. Un clic sur la piste y amène la valeur.
 #pragma once
 
+#include <QColor>
+#include <QList>
 #include <QSlider>
 
 enum class TrackScale {
@@ -35,6 +37,9 @@ class QSpinBox;
 // bouton sous la flèche, et Entrée rend le champ au clavier (LastStep). pageKeys faux : Page précédente et suivante n'y font rien
 enum class SliderEscape { Closes, Start, LastStep };
 void addSliderArrow(QSpinBox* field, SliderEscape escape = SliderEscape::Closes, bool pageKeys = true);
+
+// Le rail du curseur prend ces couleurs, de gauche à droite (propriété « trackColors »)
+void colorSliderTrack(QSlider* slider, const QList<QColor>& colors);
 
 class ScaledSlider : public QSlider {
     Q_OBJECT

@@ -1697,6 +1697,9 @@ bool runHueSaturation(QWidget* parent, Session* session)
     auto* saturation = dlg.addSlider(QObject::tr("Saturation :"), -100, 100, 0);
     auto* satSlider = qobject_cast<QSlider*>(dlg.form()->itemAtPosition(dlg.rowCount() - 1, 0)->widget());
     auto* lightness = dlg.addSlider(QObject::tr("Luminosité :"), -100, 100, 0);
+    // Les rails montrent ce que fait chaque curseur : les teintes, du gris à la teinte réglée, du noir au blanc
+    // (PhotoCraft #1863, #6539)
+    colorSliderTrack(qobject_cast<QSlider*>(dlg.form()->itemAtPosition(dlg.rowCount() - 1, 0)->widget()), {Qt::black, QColor(128, 128, 128), Qt::white});
     auto* bars = new HueBars(state);
     dlg.addRow(bars);
     auto* bounds = new QLabel;
@@ -1731,6 +1734,11 @@ bool runHueSaturation(QWidget* parent, Session* session)
             bounds->setText(QStringLiteral("%1°  /  %2°     —     %3°  /  %4°")
                                 .arg(angle(b[0])).arg(angle(b[1])).arg(angle(b[2])).arg(angle(b[3])));
         }
+        QList<QColor> hues;
+        for (int i = 0; i <= 6; ++i) hues << QColor::fromHsv((i * 60 + (state->colorize ? 0 : 180)) % 360, 255, 255);
+        colorSliderTrack(hueSlider, hues);
+        const int shown = qRound(r > 0 ? rangeCentre(state->ranges[r - 1]) + state->ranges[r - 1].hue : state->hue);
+        colorSliderTrack(satSlider, {QColor(128, 128, 128), QColor::fromHsv((shown % 360 + 360) % 360, 255, 255)});
         bars->update();
         const QSignalBlocker block(recorded);
         recorded->setText(QString::fromStdString(img::smartAdjustmentValue(*state)));

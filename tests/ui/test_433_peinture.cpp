@@ -359,6 +359,44 @@ private slots:
         }));
         s->setUnsaved(false);
     }
+
+    // Teinte/Saturation : les rails montrent les teintes, du gris à la teinte réglée, du noir au blanc (PhotoCraft #1863, #6539)
+    void hueSaturationTracksAreColored()
+    {
+        MainWindow w;
+        QVERIFY(shown(w));
+        w.newDocument(100, 80, true);
+        bool seen = false;
+        QTimer::singleShot(0, &w, [&] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if (!dlg) return;
+            const auto done = qScopeGuard([dlg] { dlg->reject(); });
+            const auto track = [dlg](const QString& name) {
+                QStringList out;
+                for (auto* s : dlg->findChildren<ScaledSlider*>())
+                    if (s->accessibleName() == name)
+                        for (const QColor& c : s->property("trackColors").value<QList<QColor>>()) out << c.name();
+                return out;
+            };
+            const auto field = [dlg](const QString& name) {
+                for (auto* f : dlg->findChildren<QDoubleSpinBox*>())
+                    if (f->accessibleName() == name) return f;
+                return static_cast<QDoubleSpinBox*>(nullptr);
+            };
+            const QString saturation = QStringLiteral("Saturation :"), hue = QStringLiteral("Teinte :");
+            const QStringList hues = track(hue);
+            QCOMPARE(hues.size(), 7);
+            QCOMPARE(hues[3], QStringLiteral("#ff0000")); // 0, au milieu
+            QCOMPARE(track(saturation), (QStringList{QStringLiteral("#808080"), QStringLiteral("#ff0000")}));
+            field(hue)->setValue(120);
+            QCOMPARE(track(saturation).last(), QStringLiteral("#00ff00"));
+            QCOMPARE(track(QStringLiteral("Luminosité :")), (QStringList{QStringLiteral("#000000"), QStringLiteral("#808080"), QStringLiteral("#ffffff")}));
+            seen = true;
+        });
+        w.command(QStringLiteral("image.adjustments.hueSaturation"))->trigger();
+        QVERIFY(seen);
+        w.currentSession()->setUnsaved(false);
+    }
 };
 
 static const UiTestsIn<UiTest433Peinture> registered;
