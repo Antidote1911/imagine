@@ -510,6 +510,35 @@ private slots:
         QVERIFY(icon().pixelColor(11, 4).alpha() > 200);
         w.currentSession()->setUnsaved(false);
     }
+
+    // Paramètres de forme : toute la ligne de Bruit coche la case et laisse les réglages montrés (PhotoCraft #4463) ; les curseurs
+    // ont un nom pour les lecteurs d'écran (#5224)
+    void switchRowsToggleAndKeepThePage()
+    {
+        ToolState tools;
+        tools.tool = Tool::Brush;
+        BrushSettingsPanel panel(&tools);
+        panel.resize(420, 620);
+        panel.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&panel));
+        panel.showSection(2);
+        auto* list = panel.findChild<QListWidget*>(QStringLiteral("brushSettingsSections"));
+        auto* pages = panel.findChild<QStackedWidget*>(QStringLiteral("brushSettingsPages"));
+        tools.brush.noise = false;
+        panel.refresh();
+        auto* row = list->item(8);
+        list->scrollToItem(row);
+        const QPoint name = list->visualItemRect(row).center();
+        QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, name);
+        QVERIFY(tools.brush.noise && row->checkState() == Qt::Checked);
+        QCOMPARE(pages->currentIndex(), 2);
+        QCOMPARE(list->currentRow(), 2);
+        QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, name);
+        QVERIFY(!tools.brush.noise);
+        const auto* spacing = panel.findChild<QSpinBox*>(QStringLiteral("tipSpacing"));
+        QCOMPARE(spacing->accessibleName(), spacing->parentWidget()->findChild<ScaledSlider*>()->accessibleName());
+        QVERIFY(!spacing->accessibleName().isEmpty());
+    }
 };
 
 static const UiTestsIn<UiTest433Peinture> registered;

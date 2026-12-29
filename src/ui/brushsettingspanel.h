@@ -56,7 +56,6 @@ private:
     QWidget* dualBrushPage();
     QWidget* posePage();
     QWidget* maskMode(const QString& objectName, std::function<img::MaskMode&(img::BrushSettings&)> mode, bool dual = false);
-    QWidget* emptyPage(const QString& note);
     // Un curseur en % (ou en unités) relié à un réglage de la forme
     QWidget* slider(const QString& objectName, const QString& label, int min, int max, const QString& suffix,
                     std::function<int(const img::BrushSettings&)> get, std::function<void(img::BrushSettings&, int)> set);
