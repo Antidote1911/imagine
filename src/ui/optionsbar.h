@@ -360,7 +360,7 @@ public:
     // Clic droit dans l'image avec un outil de peinture : le sélecteur de formes prédéfinies de la page affichée
     bool popupBrushPreset(QPoint globalPos);
     // Maj + clic droit : « Modifier la forme… », puis le réglage Mode (ou Gamme) de l'outil ; faux pour un outil sans ce menu
-    bool popupPaintModes(QPoint globalPos);
+    bool popupPaintModes(QPoint globalPos, bool marked = true); // marked : le mode choisi est coché
     void popupShapePicker(QPoint globalPos); // outil Forme personnalisée : le sélecteur de formes, au pointeur
 private:
     void retouchPage(RetouchPage& page, Tool tool);

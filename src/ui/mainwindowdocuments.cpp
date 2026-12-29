@@ -751,6 +751,8 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
             optionsBar_->popupBrushPreset(global);
             return;
         }
+        // Pot de peinture : ses modes, aucun coché (PhotoCraft #12530)
+        if (!canvas->isTransforming() && t == Tool::PaintBucket && !canvas->menuModifiers && optionsBar_->popupPaintModes(global, false)) return;
         if (!canvas->isTransforming() && t == Tool::CustomShape) { // le sélecteur de formes, jamais un menu (PhotoCraft)
             optionsBar_->popupShapePicker(global);
             return;

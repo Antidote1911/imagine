@@ -6326,7 +6326,7 @@ QComboBox* OptionsBar::blendModeCombo() const
 }
 
 // Le menu de PhotoCraft (28185d6dc3) reprend la liste de la barre d'options, ses lignes grisées comprises
-bool OptionsBar::popupPaintModes(QPoint globalPos)
+bool OptionsBar::popupPaintModes(QPoint globalPos, bool marked)
 {
     const Tool t = tools_->tool;
     QComboBox* combo = blendModeCombo();
@@ -6356,8 +6356,8 @@ bool OptionsBar::popupPaintModes(QPoint globalPos)
             continue;
         }
         QAction* a = menu->addAction(combo->itemText(i), combo, [combo, i] { combo->setCurrentIndex(i); });
-        a->setCheckable(true);
-        a->setChecked(i == combo->currentIndex());
+        a->setCheckable(marked);
+        a->setChecked(marked && i == combo->currentIndex());
         if (const QStandardItem* item = model ? model->item(i) : nullptr) a->setEnabled(item->isEnabled());
     }
     menu->popup(globalPos);

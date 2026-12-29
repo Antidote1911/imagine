@@ -286,6 +286,49 @@ private slots:
         QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(320, 200).toPoint());
         QTRY_VERIFY(std::abs(text("infoX").toInt() - 320) <= 1 && std::abs(text("infoY").toInt() - 200) <= 1);
     }
+
+    // Pot de peinture : le clic droit montre ses modes, aucun coché ; un mode choisi ne remplit rien. Maj + clic droit garde la
+    // liste cochée (PhotoCraft #12530)
+    void bucketRightClickModes()
+    {
+        MainWindow w;
+        CanvasWidget* canvas = open(w);
+        QVERIFY(canvas);
+        w.setTool(Tool::PaintBucket);
+        w.tools().bucket.mode = img::BlendMode::Normal;
+        w.findChild<OptionsBar*>()->refresh();
+        const int states = canvas->session()->history().index();
+        const auto rightClick = [&](Qt::KeyboardModifiers mods) {
+            const QPoint at = canvas->fromDoc({200, 150}).toPoint();
+            QContextMenuEvent e(QContextMenuEvent::Mouse, at, canvas->mapToGlobal(at), mods);
+            QApplication::sendEvent(canvas, &e);
+        };
+        const auto checked = [](const QMenu* menu) {
+            return std::ranges::count_if(menu->actions(), [](const QAction* a) { return a->isChecked(); });
+        };
+        rightClick({});
+        QMenu* menu = modeMenu();
+        QVERIFY(menu);
+        QCOMPARE(checked(menu), 0);
+        QAction* multiply = nullptr;
+        for (QAction* a : menu->actions())
+            if (a->text() == QStringLiteral("Produit")) multiply = a;
+        QVERIFY(multiply);
+        multiply->trigger();
+        QPointer<QMenu> gone(menu);
+        menu->close();
+        QTRY_VERIFY(!gone);
+        QCOMPARE(w.tools().bucket.mode, img::BlendMode::Multiply);
+        QCOMPARE(canvas->session()->history().index(), states);
+        rightClick(Qt::ShiftModifier);
+        menu = modeMenu();
+        QVERIFY(menu);
+        QCOMPARE(checked(menu), 1);
+        gone = menu;
+        menu->close();
+        QTRY_VERIFY(!gone);
+        w.tools().bucket.mode = img::BlendMode::Normal;
+    }
 };
 
 static const UiTestsIn<UiTest423Peinture> registered;
