@@ -67,6 +67,106 @@ private slots:
         QTRY_COMPARE(count.load(), 1);
     }
 
+    // Un fichier lié enregistré, ou changé par une autre application, se relit et se calcule dans un autre fil
+    void linksRefreshAside()
+    {
+        QTemporaryDir dir;
+        const QString linked = dir.filePath(QStringLiteral("lie.png")), big = dir.filePath(QStringLiteral("grand.png")), small = dir.filePath(QStringLiteral("petit.png"));
+        flat(linked, 100, 80, Qt::red);
+        flat(small, 60, 50, Qt::red);
+        flat(big, 5000, 4000, Qt::blue);
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        w.newDocument(900, 700, true);
+        Session* s = w.currentSession();
+        w.placeFile(true, linked);
+        w.currentCanvas()->commitTransform();
+        const auto width = [&] { return s->doc().activeLayer()->smart->contents->width(); };
+        QCOMPARE(width(), 100);
+        const int before = s->history().index();
+        const auto put = [&](const QString& from) { return QFile::remove(linked) && QFile::copy(from, linked); };
+
+        w.newDocument(20, 20, true); // le document qui utilise le lien n'est pas devant
+        QVERIFY(put(big));
+        bool working = true, answered = false;
+        QTimer::singleShot(0, &w, [&] { answered = working; });
+        w.refreshLinked(linked);
+        working = false;
+        QVERIFY(answered);
+        QCOMPARE(width(), 5000);
+        QCOMPARE(s->history().index(), before + 1);
+
+        // Retouché pendant le calcul : rien n'est écrasé, et la veille des liens reprend une fois ce document devant
+        QVERIFY(put(small));
+        w.refreshLinked(linked);
+        QCOMPARE(width(), 60);
+        QVERIFY(put(big));
+        QTimer::singleShot(0, &w, [&] {
+            s->doc().layer(0).pixels.fillRect({0, 0, 5, 5}, {0, 0, 255, 255});
+            s->commit(QStringLiteral("Autre"));
+        });
+        w.refreshLinked(linked);
+        QVERIFY(width() == 5000 || width() == 60); // la retouche peut être passée avant le calcul, pendant la lecture
+        QCOMPARE(s->doc().layer(0).pixelAt(2, 2), (img::Rgba8{0, 0, 255, 255}));
+        bool aside = false;
+        QTimer look;
+        connect(&look, &QTimer::timeout, &w, [&] { aside |= w.findChild<QProgressDialog*>(QStringLiteral("asideDialog")) != nullptr; });
+        look.start(5);
+        w.findChild<DocumentArea*>()->tabs()->setCurrentIndex(0);
+        QTRY_COMPARE_WITH_TIMEOUT(width(), 5000, 20000);
+        QVERIFY(put(small));
+        QTRY_COMPARE_WITH_TIMEOUT(width(), 60, 20000);
+        aside = false;
+        QVERIFY(put(big));
+        QTRY_COMPARE_WITH_TIMEOUT(width(), 5000, 20000);
+        QVERIFY(aside);
+    }
+
+    // Annuler la mise à jour d'un lien la laisse de côté jusqu'au prochain changement du fichier
+    void linkRefreshCanBeCancelled()
+    {
+        QTemporaryDir dir;
+        const QString linked = dir.filePath(QStringLiteral("lie.png")), big = dir.filePath(QStringLiteral("grand.png")), small = dir.filePath(QStringLiteral("petit.png"));
+        flat(linked, 100, 80, Qt::red);
+        flat(small, 60, 50, Qt::red);
+        flat(big, 5000, 4000, Qt::blue);
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        w.newDocument(900, 700, true);
+        Session* s = w.currentSession();
+        w.placeFile(true, linked);
+        w.currentCanvas()->commitTransform();
+        const auto width = [&] { return s->doc().activeLayer()->smart->contents->width(); };
+        const int before = s->history().index();
+        const auto put = [&](const QString& from) { return QFile::remove(linked) && QFile::copy(from, linked); };
+        int stopped = 0;
+        QTimer press;
+        connect(&press, &QTimer::timeout, &w, [&] {
+            if (auto* box = w.findChild<QProgressDialog*>(QStringLiteral("asideDialog")); box && !box->wasCanceled()) box->cancel(), ++stopped;
+        });
+        press.start(5);
+        for (const bool saved : {true, false}) { // après un enregistrement, puis par la veille
+            stopped = 0;
+            QVERIFY(put(saved ? big : small) && (saved || put(big)));
+            if (saved) w.refreshLinked(linked);
+            else {
+                QFile file(linked);
+                QVERIFY(file.open(QIODevice::ReadWrite) && file.setFileTime(QDateTime::currentDateTime().addSecs(30), QFileDevice::FileModificationTime));
+            }
+            QTRY_VERIFY_WITH_TIMEOUT(stopped > 0, 20000);
+            const int once = stopped;
+            QTest::qWait(4500);
+            QCOMPARE(stopped, once); // pas redemandé toutes les deux secondes
+            QCOMPARE(width(), 100);
+            QCOMPARE(s->history().index(), before);
+        }
+        press.stop();
+        QVERIFY(put(small));
+        QTRY_COMPARE_WITH_TIMEOUT(width(), 60, 20000);
+    }
+
     // Un fichier « portable.txt » à côté du programme garde réglages et données dans ImagineData (PhotoCraft #228)
     void portableCopyKeepsItsSettings()
     {
