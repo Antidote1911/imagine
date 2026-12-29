@@ -82,7 +82,10 @@ float quickMaskGray16(const std::array<float, 3>& srgb);
 // gris des Couleurs (200, 30, 30 donne 82 ; PhotoCraft #17479, #25358) ; le Pinceau, le Crayon et la Gomme, celui de Gain de
 // points 20 %, en 8 bits (#17684, #27178). Rien : la conversion a échoué
 std::optional<float> inkFillGray(Rgba8 color);
-std::optional<float> inkBrushGray(Rgba8 color);
+// Le ton (0 à 1) qu'une couleur pose sur un ton direct ou sur une encre Multicouche : les poids du RVB dans un document RVB ou en
+// Couleurs indexées, l'espace de gris des Couleurs dans les autres modes (PhotoCraft #28466, #28467). Vide où ce n'est pas mesuré :
+// Bichromie, CMJN et Lab au-delà de 8 bits, Niveaux de gris et Multicouche en 32 bits
+std::optional<float> spotTone(const DocumentColor& c, const ToolColor& color);
 // Le gris (0 à 1, en sRVB) que montrent les pastilles de couleur : le niveau 8 bits de la couleur dans l'espace de travail
 // de gris, ou celui qu'elle écrit dans une seule couche de couleur (channel), vu en sRVB (PhotoCraft #18311, #17567).
 // Vide si le profil ne se relie pas au sRVB

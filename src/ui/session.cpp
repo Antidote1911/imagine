@@ -1224,9 +1224,18 @@ img::ToolColor Session::pencilColor(const img::ToolColor& c) const
 
 img::ToolColor Session::inkDensity(const img::ToolColor& c) const
 {
-    const std::optional<float> gray = img::inkBrushGray(c);
+    const std::optional<float> gray = img::inkFillGray(c);
     return gray ? grayLevel(doc_.color, 1 - std::round(*gray * 255) / 255) : targetColor(c);
 }
+
+// Le ton ; où il n'est pas mesuré, les poids du RVB
+static float spotLevel(const img::DocumentColor& color, const img::ToolColor& c)
+{
+    const float tone = img::spotTone(color, c).value_or(static_cast<float>(img::maskGray(c).r) / 255.f);
+    return color.format.sample == img::SampleType::U8 ? std::round(tone * 255) / 255 : tone;
+}
+
+img::ToolColor Session::spotInk(const img::DocumentColor& color, const img::ToolColor& c) { return grayLevel(color, 1 - spotLevel(color, c)); }
 
 img::ToolColor Session::brushColor(const img::ToolColor& c) const
 {
@@ -1237,7 +1246,7 @@ img::ToolColor Session::brushColor(const img::ToolColor& c) const
 
 std::function<img::ToolColor(const img::ToolColor&)> Session::pencilMaskColors() const
 {
-    // Le repli est targetColor : pencilMaskTarget exclut le ton direct
+    if (spotTarget()) return [color = doc_.color](const img::ToolColor& c) { return spotInk(color, c); };
     return [color = doc_.color, mask = editingMask()](const img::ToolColor& c) {
         const std::optional<img::ToolColor> gray = pencilGray(color, c);
         const img::Rgba8 plain = c;
@@ -5849,7 +5858,7 @@ img::Rect Session::fillTarget(img::Plane& target, const img::ToolColor& color, c
 {
     if (!spotTarget() || options.mode == img::BlendMode::Normal || options.mode == img::BlendMode::Dissolve)
         return img::fillColor(target, doc_.bounds(), targetColor(color), area, options);
-    const img::ToolColor gray = img::maskGray(static_cast<const img::Rgba8&>(color));
+    const img::ToolColor gray = grayLevel(doc_.color, spotLevel(doc_.color, color));
     return fillTarget(target, [&](const img::Rect& r) { return img::fillColor(target, r, gray, area, options); }, area);
 }
 

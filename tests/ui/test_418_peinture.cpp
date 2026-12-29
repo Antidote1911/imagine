@@ -1,0 +1,129 @@
+#include "common.h"
+
+#include "core/colormanage.h"
+#include "core/colormode.h"
+#include "core/nativepixels.h"
+#include "core/renderart.h"
+#include "mainwindow_p.h"
+#include "toolpresets.h"
+
+class UiTest418Peinture : public UiTests {
+    Q_OBJECT
+
+    static bool convert(Session* s, img::ColorMode mode, img::SampleType sample)
+    {
+        img::Document& d = s->doc();
+        if (sample != img::SampleType::U8 && !img::convertDepth(d, sample, false, "Fond", "Fond")) return false;
+        if (mode != img::ColorMode::Rgb && !img::convertMode(d, mode, false, "Fond")) return false;
+        s->commit(QStringLiteral("Mode"));
+        return true;
+    }
+
+private slots:
+    // Une couleur peinte sur un ton direct ou une encre y met le gris de l'espace de travail, ou les poids du RVB dans un
+    // document RVB, avec chaque outil (PhotoCraft #28467)
+    void inkTakesTheWorkingGray()
+    {
+        const auto settings = img::colorSettings();
+        const auto restore = qScopeGuard([&] { img::colorSettings() = settings; });
+        const QColor colors[] = {{220, 30, 30}, {0, 200, 0}, {0, 0, 255}, {30, 120, 200}, {128, 128, 128}};
+        const std::array gamma{114., 171., 71., 115., 127.}, dots{92., 153., 51., 93., 105.}, rgb{87., 118., 28., 102., 128.};
+        const std::array deep{29226 / 257., 43887 / 257., 18318 / 257., 29476 / 257., 32638 / 257.};
+        using enum img::ColorMode;
+        using enum img::SampleType;
+        struct Case {
+            img::ColorMode mode;
+            img::SampleType sample;
+            const char* space;
+            std::array<double, 5> want;
+        };
+        const char *g22 = "gray-gamma-2.2", *dot = "dot-gain-20-compat";
+        for (const Case& k : {Case{Rgb, U8, g22, rgb}, Case{Multichannel, U8, g22, gamma}, Case{Multichannel, U8, dot, dots}, Case{Multichannel, U16, g22, deep},
+                              Case{Cmyk, U8, g22, gamma}, Case{Lab, U8, dot, dots}, Case{Grayscale, U8, g22, gamma}, Case{Grayscale, U8, dot, dots}}) {
+            img::colorSettings() = settings;
+            MainWindow w;
+            w.resize(1200, 800);
+            w.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&w));
+            CanvasWidget* canvas = w.newDocument(60, 60, true);
+            QTRY_VERIFY(canvas->width() > 50);
+            Session* s = canvas->session();
+            QVERIFY(convert(s, k.mode == Multichannel ? Rgb : k.mode, k.sample));
+            if (k.mode == Multichannel) {
+                w.command(QStringLiteral("image.mode.multichannel"))->trigger();
+                QCOMPARE(s->doc().color.format.mode, Multichannel);
+            } else {
+                QVERIFY(s->newChannel(QStringLiteral("Encre")));
+                s->doc().channels[0].spot = true;
+            }
+            s->selectChannel(img::alphaBase(s->doc()), false);
+            QVERIFY(s->spotTarget());
+            img::colorSettings().gray = k.space;
+            const auto tone = [&] {
+                const auto& pixels = s->doc().channels[0].plane.pixels;
+                if (const auto c = pixels.color()) {
+                    std::array<float, 5> v{};
+                    img::readNative(pixels, *c, {30, 30, 1, 1}, v.data());
+                    return 255 - 255. * v[0];
+                }
+                return 255. - s->doc().channels[0].plane.value(30, 30);
+            };
+            for (size_t i = 0; i < std::size(colors); ++i) {
+                w.tools().foreground = w.tools().background = colors[i];
+                const auto click = [&](Tool tool) {
+                    w.setTool(tool);
+                    w.tools().foreground = w.tools().background = colors[i];
+                    img::BrushSettings& b = tool == Tool::Eraser ? w.tools().eraser : tool == Tool::Pencil ? w.tools().pencil : w.tools().brush;
+                    b = img::BrushSettings{.size = 21, .hardness = 1};
+                    b.smoothing.amount = 0;
+                    QTest::mouseClick(canvas, Qt::LeftButton, {}, canvas->fromDoc({30.5, 30.5}).toPoint());
+                };
+                const std::pair<const char*, std::function<void()>> steps[] = {
+                    {"pinceau", [&] { click(Tool::Brush); }},
+                    {"crayon", [&] { click(Tool::Pencil); }},
+                    {"gomme", [&] { click(Tool::Eraser); }},
+                    {"remplir", [&] { s->fill(toToolColor(colors[i]), {}, QStringLiteral("Remplir")); }},
+                    {"pot", [&] { s->bucketFill({30, 30}, toToolColor(colors[i]), 32, true, false, false, {}); }},
+                    {"effacer", [&] {
+                         s->selectAll();
+                         s->clearSelected(QStringLiteral("Effacer"), toToolColor(colors[i]));
+                         s->deselect();
+                     }}};
+                for (const auto& [name, run] : steps) {
+                    s->fill(toToolColor(Qt::white), {}, QStringLiteral("Blanc"));
+                    QVERIFY(tone() > 254);
+                    run();
+                    QVERIFY2(std::abs(tone() - k.want[i]) <= 1.1, qPrintable(QStringLiteral("mode %1, %2 bits %3, %4, couleur %5 : %6 au lieu de %7")
+                                                                               .arg(int(k.mode)).arg(k.sample == U8 ? 8 : 16).arg(QLatin1String(k.space), QLatin1String(name))
+                                                                               .arg(i).arg(tone()).arg(k.want[i])));
+                }
+            }
+            s->markSaved({});
+        }
+    }
+
+    // La Gomme sur toutes les encres suit aussi l'espace de gris (PhotoCraft #28467)
+    void eraserOnEveryInkFollowsTheGray()
+    {
+        const auto settings = img::colorSettings();
+        const auto restore = qScopeGuard([&] { img::colorSettings() = settings; });
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(60, 60, true);
+        Session* s = canvas->session();
+        w.command(QStringLiteral("image.mode.multichannel"))->trigger();
+        QVERIFY(s->allInks());
+        img::colorSettings().gray = "gray-gamma-2.2";
+        w.setTool(Tool::Eraser);
+        w.tools().eraser = {.size = 21, .hardness = 1};
+        w.tools().background = QColor(220, 30, 30);
+        QTest::mouseClick(canvas, Qt::LeftButton, {}, canvas->fromDoc({30.5, 30.5}).toPoint());
+        for (int k = 0; k < 3; ++k) QVERIFY2(std::abs(255 - s->doc().channels[size_t(k)].plane.value(30, 30) - 114) <= 1, qPrintable(QString::number(k)));
+        s->markSaved({});
+    }
+};
+
+static const UiTestsIn<UiTest418Peinture> registered;
+
+#include "test_418_peinture.moc"

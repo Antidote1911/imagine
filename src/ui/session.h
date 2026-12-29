@@ -930,7 +930,11 @@ public:
     uint64_t changes() const { return changes_; }
     // La cible, avec ses pixels d'avant l'aperçu en cours (copie : tuiles partagées)
     std::optional<img::Plane> paintTargetBeforePreview();
-    img::ToolColor targetColor(const img::ToolColor& c) const { return grayTarget() || spotTarget() ? img::ToolColor(targetColor(static_cast<const img::Rgba8&>(c))) : docColor(c); }
+    img::ToolColor targetColor(const img::ToolColor& c) const
+    {
+        if (spotTarget()) return spotInk(c);
+        return grayTarget() ? img::ToolColor(targetColor(static_cast<const img::Rgba8&>(c))) : docColor(c);
+    }
     img::Rgba8 targetColor(img::Rgba8 straight) const
     {
         if (editingMask() || spotTarget()) return targetGray(straight);
@@ -940,10 +944,11 @@ public:
     // Gris d'une couleur dans la cible ; une couche de ton direct garde de l'encre : le noir en met, le blanc l'enlève
     img::Rgba8 targetGray(img::Rgba8 straight) const
     {
-        img::Rgba8 g = img::maskGray(straight);
-        if (spotTarget()) g.r = g.g = g.b = static_cast<uint8_t>(255 - g.r);
-        return g;
+        return spotTarget() ? static_cast<img::Rgba8>(spotInk(straight)) : img::maskGray(straight);
     }
+    img::ToolColor spotInk(const img::ToolColor& c) const { return spotInk(doc_.color, c); }
+    // Le ton de la couleur (img::spotTone), en encre, à la précision du document
+    static img::ToolColor spotInk(const img::DocumentColor& color, const img::ToolColor& c);
     bool spotTarget() const { return alphaTarget() >= 0 && doc_.channels[static_cast<size_t>(alphaTarget())].spot; }
     // Couleur que pose le Crayon : sur le masque d'un calque, une couche alpha ou en mode Masque, le gris de pencilMaskGray, à
     // la précision du document ; ailleurs (masque de groupe ou filtrant, ton direct), targetColor

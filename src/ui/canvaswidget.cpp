@@ -5340,8 +5340,10 @@ PaintPlan CanvasWidget::strokePlan(const img::Layer& layer, const img::Plane& de
     // Une seule couche de couleur : le Crayon y met aussi un niveau de gris (#28557, #28558)
     const int component = pencil ? session_->singleComponent() : -1;
     const bool componentGray = component >= 0 && session_->doc().color.format.mode == img::ColorMode::Rgb;
-    const bool dynamicGray = (pencilMask || componentGray) && tools_->strokeBrush().colorDynamics.enabled;
-    const bool rawColors = (pencilMask || component >= 0) && tools_->strokeBrush().colorDynamics.enabled;
+    // Un ton direct ou une encre, au Pinceau aussi (#28467)
+    const bool spot = !erases && (pencil || tools_->tool == Tool::Brush) && session_->spotTarget();
+    const bool dynamicGray = (pencilMask || componentGray || spot) && tools_->strokeBrush().colorDynamics.enabled;
+    const bool rawColors = (pencilMask || component >= 0 || spot) && tools_->strokeBrush().colorDynamics.enabled;
     const auto plainOf = [this, pencil, componentGray](const QColor& c) {
         if (componentGray) return session_->pencilComponentColors()(toToolColor(c));
         if (tools_->tool == Tool::Brush) return session_->brushColor(toToolColor(c));

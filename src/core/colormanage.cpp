@@ -511,7 +511,25 @@ std::optional<float> eraserMaskGray(const DocumentColor& c, Rgba8 color)
 }
 
 std::optional<float> inkFillGray(Rgba8 color) { return grayIn(workingProfile(ColorMode::Grayscale), color); }
-std::optional<float> inkBrushGray(Rgba8 color) { return grayIn(IccProfile::builtin("dot-gain-20-compat"), color); }
+
+std::optional<float> spotTone(const DocumentColor& c, const ToolColor& color)
+{
+    using enum ColorMode;
+    const SampleType sample = c.format.sample;
+    const std::array<float, 3> v = codedRgb(color);
+    if (c.format.mode == Rgb || c.format.mode == Indexed) {
+        if (sample == SampleType::U8) return static_cast<float>(maskGray(color).r) / 255.f;
+        if (v[0] == v[1] && v[1] == v[2]) return v[0];
+        return std::clamp(static_cast<float>(0.30 * v[0] + 0.59 * v[1] + 0.11 * v[2]), 0.f, 1.f);
+    }
+    const bool deep = c.format.mode == Grayscale || c.format.mode == Multichannel;
+    if (deep ? sample == SampleType::F32 : (c.format.mode != Cmyk && c.format.mode != Lab) || sample != SampleType::U8) return {};
+    const auto t = ColorTransform::make(IccProfile::builtin("srgb"), workingProfile(Grayscale));
+    if (!t) return {};
+    float out[4] = {};
+    t->exact(v.data(), out);
+    return std::isfinite(out[0]) ? std::optional(std::clamp(out[0], 0.f, 1.f)) : std::nullopt;
+}
 
 float quickMaskGray16(const std::array<float, 3>& srgb)
 {
