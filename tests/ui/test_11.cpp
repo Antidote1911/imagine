@@ -8660,6 +8660,7 @@ private slots:
 
         // Les pixels du fond sont incorporés. Quand un masque est progressif, on garde le rendu fusionné.
         s->doc().layer(0).pixels.fillRect({0, 0, 10, 80}, {0, 255, 0, 255});
+        QSettings().remove("exportAs/scaleAll"); // les deux tailles d'au-dessus demanderaient un dossier
         {
             ExportAsDialog dlg(&w, s);
             QImage preview;
