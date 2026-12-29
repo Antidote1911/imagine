@@ -2206,6 +2206,17 @@ void writeDocument(Writer& w, const Document& source, std::span<const uint8_t> t
         for (const double v : doc.rulerZero) w.f64(v);
         w.endChunk(c);
     }
+    // Un état de l'historique : d'où vient sa géométrie, pour Comparer avec l'original (une ancienne version ignore le bloc)
+    if (w.history && doc.fromOpened) {
+        c = w.beginChunk("FROM");
+        for (const double v : *doc.fromOpened) w.f64(v);
+        w.f64(doc.openedSize.x);
+        w.f64(doc.openedSize.y);
+        w.u8(doc.openedSize.method);
+        w.u8(doc.openedSize.scaleStyles ? 1 : 0);
+        w.i32(doc.openedSize.noise);
+        w.endChunk(c);
+    }
     // Points d'échantillonnage de couleur (comme les PSD de Photoshop)
     if (!doc.samplers.empty()) {
         c = w.beginChunk("SMPL");
@@ -2339,6 +2350,8 @@ bool readDocument(Reader r, Document& doc, std::string& error)
     std::shared_ptr<const Mask> entries;
     MeasurementScale scale;
     std::optional<Document::RulerLine> ruler;
+    std::optional<std::array<double, 9>> fromOpened; // d'un état de l'historique
+    Document::OpenedSize openedSize;
     std::array<double, 2> rulerZero{0, 0};
     std::array<uint8_t, 3> overlayColor{255, 0, 0}; // options d'affichage du masque de fusion
     std::vector<std::array<int, 3>> samplers;       // échantillonnages de couleur
@@ -3292,6 +3305,18 @@ bool readDocument(Reader r, Document& doc, std::string& error)
             bool fine = c.ok();
             for (double v : {r.x1, r.y1, r.x2, r.y2, r.px, r.py}) fine = fine && std::isfinite(v) && std::abs(v) <= kMaxCoord;
             if (fine) ruler = r; // une ligne illisible est ignorée : ce n'est qu'une mesure
+        } else if (is("FROM") && r.history) {
+            std::array<double, 9> m;
+            for (double& v : m) v = c.f64();
+            Document::OpenedSize size;
+            size.x = c.f64(), size.y = c.f64();
+            size.method = std::min(c.u8(), static_cast<uint8_t>(Resample::Automatic));
+            size.scaleStyles = c.u8() != 0;
+            size.noise = std::clamp(c.i32(), 0, 100);
+            if (c.ok() && std::ranges::all_of(m, [](double v) { return std::isfinite(v); }) && size.x > 0 && size.y > 0 && std::isfinite(size.x) && std::isfinite(size.y)) {
+                fromOpened = m;
+                openedSize = size;
+            }
         } else if (is("RZRO")) {
             const double x = c.f64(), y = c.f64();
             if (c.ok() && std::isfinite(x) && std::isfinite(y) && std::max(std::abs(x), std::abs(y)) <= Document::kMaxRulerZero) rulerZero = {x, y};
@@ -3486,6 +3511,7 @@ bool readDocument(Reader r, Document& doc, std::string& error)
     doc.scale = scale;
     doc.ruler = ruler;
     doc.rulerZero = rulerZero;
+    if (r.history) doc.fromOpened = fromOpened, doc.openedSize = openedSize;
     doc.samplers = std::move(samplers);
     doc.maskOverlayColor = overlayColor;
     doc.maskOverlayOpacity = overlayOpacity;

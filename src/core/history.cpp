@@ -4,6 +4,7 @@
 #include "displacelink.h"
 #include "dynamicmask.h"
 #include "parallel.h"
+#include "perspective.h"
 #include "smartobject.h"
 
 #include <algorithm>
@@ -988,7 +989,19 @@ StoredHistory History::store() const
 bool History::adopt(StoredHistory h)
 {
     if (count() != 1 || !branches_.empty() || cleared_ || held_ || !h.valid()) return false;
-    const auto state = [](StoredState& from) {
+    // L'original est désormais le document qui s'ouvre, l'état courant : la géométrie des autres se compte depuis lui. Un fichier d'une
+    // version qui ne la gardait pas n'en a aucune, et ses états n'ont pas de comparaison
+    const Document& opened = h.states[static_cast<size_t>(h.index)].doc;
+    const auto back = opened.fromOpened ? Homography{*opened.fromOpened}.inverted() : std::nullopt;
+    Document::OpenedSize was = opened.openedSize;
+    const bool turned = back && std::abs((*opened.fromOpened)[1]) > std::abs((*opened.fromOpened)[0]); // ses axes ont changé de sens
+    const auto state = [&back, was, turned](StoredState& from) {
+        if (from.doc.fromOpened) {
+            from.doc.fromOpened = back ? std::optional((Homography{*from.doc.fromOpened} * *back).m) : std::nullopt;
+            Document::OpenedSize& size = from.doc.openedSize;
+            size.x /= was.x, size.y /= was.y;
+            if (turned) std::swap(size.x, size.y);
+        }
         State s = capture(from.doc);
         s.label = std::move(from.label);
         s.id = from.id;
@@ -996,7 +1009,6 @@ bool History::adopt(StoredHistory h)
         s.origin = from.origin;
         s.visibility = std::move(from.visibility);
         s.symmetryLayer = from.symmetryLayer;
-        s.fromOpened.reset(); // le fichier ne garde pas la géométrie de ses états
         return s;
     };
     std::vector<State> states;

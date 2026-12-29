@@ -194,7 +194,7 @@ public:
     MeasurementScale scale;   // Image › Analyse › Définir l'échelle de mesure (dans l'historique et le fichier)
     Variables variables;      // Image › Variables : variables et ensembles de données (dans l'historique et le fichier)
     // Affichage › Comparer avec l'original : l'homographie qui mène du document ouvert au canevas courant (rotations, tailles,
-    // recadrages) ; dans l'historique, pas dans le fichier. Vide : inconnue (état relu d'un historique enregistré)
+    // recadrages) ; dans l'historique, enregistré ou non, pas avec le document. Vide : inconnue (état d'un ancien fichier)
     std::optional<std::array<double, 9>> fromOpened = std::array<double, 9>{1, 0, 0, 0, 1, 0, 0, 0, 1};
     // La taille donnée à l'image ouverte par les changements de taille faits depuis, le long de ses propres axes, et leurs
     // réglages : Comparer refait ainsi ses styles et ses textes au lieu de l'étirer (PhotoCraft #28255). method : un Resample
