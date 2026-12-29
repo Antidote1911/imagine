@@ -493,6 +493,17 @@ private:
 public:
     static bool hasStyle(const QModelIndex& index) { const int fx = index.data(kFxRole).toInt(); return fx == 1 || fx == 2; }
     static bool isMaskRow(const QModelIndex& index) { return index.data(kEffectRole).toInt() >= kMaskRowBase; }
+    // L'œil d'un effet ou d'un filtre est en retrait sous la vignette de son calque, un cran de plus sous « Effets » (PhotoCraft
+    // #4627) ; à sa gauche, la ligne le bascule aussi
+    static int eyeLeft(const QRect& row, const QModelIndex& index)
+    {
+        if (!isEffect(index) || isMaskRow(index)) return row.left() + (kEyeWidth - 14) / 2;
+        return left(row, index) + (index.data(kEffectRole).toInt() <= -10 || index.data(kEffectRole).toInt() >= 0 ? 21 : 3);
+    }
+    static int eyeEnd(const QRect& row, const QModelIndex& index)
+    {
+        return isEffect(index) && !isMaskRow(index) ? eyeLeft(row, index) + 16 : row.left() + kEyeWidth;
+    }
     // Partie de la ligne sous pos, pour le menu du clic droit
     static LayersPanel::MenuPart menuPartAt(const QRect& r, const QModelIndex& index, QPoint pos)
     {
@@ -597,7 +608,7 @@ public:
         p->setPen(QColor(30, 30, 30));
         p->drawLine(r.left() + kEyeWidth, r.top(), r.left() + kEyeWidth, r.bottom());
         if (index.data(kVisibleRole).toBool())
-            p->drawPixmap(r.left() + (kEyeWidth - 14) / 2, r.center().y() - 7,
+            p->drawPixmap(eyeLeft(r, index), r.center().y() - 7,
                           icons::pixmap(QStringLiteral("eye"), 14, index.data(kShownRole).toBool() ? QColor(0xd2, 0xd2, 0xd6) : QColor(0x6a, 0x6a, 0x70)));
         const QRect name = nameRect(r, index);
         const int code = index.data(kEffectRole).toInt();
@@ -614,8 +625,6 @@ public:
             p->drawPixmap(link.center().x() - 5, r.center().y() - 5, icons::pixmap((state & 2) ? QStringLiteral("link") : QStringLiteral("unlink"), 10, (state & 2) ? light : QColor(0x8a, 0x8a, 0x90)));
             if (state & 8) p->drawPixmap(link.left() - 16, r.center().y() - 7, icons::pixmap(QStringLiteral("contrast"), 14, light));
         }
-        if (code == -2) // icône des effets devant « Effets »
-            p->drawPixmap(name.left() - 18, r.center().y() - 7, icons::pixmap(QStringLiteral("sparkles"), 14, QColor(0xd2, 0xd2, 0xd6)));
         if (code == -3) { // vignette du masque filtrant (blanche sans masque), cadre blanc quand elle est la cible
             const QRect box = filterMaskBox(r, index);
             const QPixmap thumb = index.data(kFilterMaskRole).value<QPixmap>();
@@ -860,7 +869,7 @@ public:
                 return true;
             }
             if (me->button() == Qt::RightButton) return true; // le menu du clic droit choisit lui-même le calque
-            if (me->button() == Qt::LeftButton && me->position().x() < opt.rect.left() + kEyeWidth) {
+            if (me->button() == Qt::LeftButton && me->position().x() < eyeEnd(opt.rect, index)) {
                 if (e->type() != QEvent::MouseButtonPress) return true;
                 if ((me->modifiers() & Qt::AltModifier) && !isEffect(index)) clicked_(index.row(), LayersPanel::Click::ShowOnly, me->modifiers());
                 else model->setData(index, !index.data(kVisibleRole).toBool(), kVisibleRole);
@@ -1305,7 +1314,7 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
             }
             pressed_ = indexAt(event->position().toPoint()).data(kLayerUidRole).toULongLong(); // la liste peut se refaire avant le relâchement
             if (const QModelIndex row = indexAt(event->position().toPoint()); row.isValid() && event->button() == Qt::LeftButton && panel->session_ &&
-                event->position().x() >= visualRect(row).left() + kEyeWidth) {
+                event->position().x() >= LayerDelegate::eyeEnd(visualRect(row), row)) {
                 const uint64_t uid = row.data(kLayerUidRole).toULongLong();
                 const QPointer<Session> session = panel->session_;
                 const int count = session->doc().layerCount();
@@ -1319,7 +1328,7 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
             eyeRow_ = -1;
             eyesDropped_ = false;
             if (const QModelIndex row = indexAt(event->position().toPoint()); row.isValid() && event->button() == Qt::LeftButton && panel->session_ &&
-                event->position().x() < visualRect(row).left() + kEyeWidth && (!(event->modifiers() & Qt::AltModifier) || LayerDelegate::isEffect(row))) {
+                event->position().x() < LayerDelegate::eyeEnd(visualRect(row), row) && (!(event->modifiers() & Qt::AltModifier) || LayerDelegate::isEffect(row))) {
                 eyeRow_ = row.row();
                 eyeOn_ = !row.data(kVisibleRole).toBool();
                 eyesPassed_ = {{eyeRow_, !eyeOn_}};
@@ -1375,7 +1384,7 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
             // Une ligne d'effet ou de filtre et l'icône fx ont leur propre glisser, vers un autre calque (PhotoCraft #1719, #4271)
             fxPress_ = {};
             if (const int code = at.data(kEffectRole).toInt(); plain && at.isValid() && !LayerDelegate::isMaskRow(at) &&
-                event->position().x() >= visualRect(at).left() + kEyeWidth) {
+                event->position().x() >= LayerDelegate::eyeEnd(visualRect(at), at)) {
                 const int fx = at.data(kFxRole).toInt();
                 const bool badge = code == -1 && fx && LayerDelegate::fxBox(visualRect(at)).contains(event->position().toPoint());
                 if (code != -1 || badge) fxPress_ = {at.data(kLayerUidRole).toULongLong(), badge ? (fx > 2 ? -3 : -2) : code, badge};
@@ -3484,7 +3493,7 @@ void LayersPanel::updateLoadCursor(std::optional<QPoint> over, Qt::KeyboardModif
 int LayersPanel::clipLineRow(QPoint pos) const
 {
     const QModelIndex at = list_->indexAt(pos);
-    if (!session_ || !at.isValid() || pos.x() < list_->visualRect(at).left() + kEyeWidth) return -1;
+    if (!session_ || !at.isValid() || pos.x() < LayerDelegate::eyeEnd(list_->visualRect(at), at)) return -1;
     const QRect r = list_->visualRect(at);
     const int above = pos.y() > r.bottom() - 3 ? at.row() : pos.y() < r.top() + 5 ? at.row() - 1 : -1;
     if (above < 0 || above + 1 >= list_->count()) return -1;

@@ -293,6 +293,45 @@ private slots:
         w.dropDocuments();
     }
 
+    // L'œil d'un effet est sous la vignette du calque, pas dans la colonne des yeux des calques
+    void effectEyesAreIndented()
+    {
+        MainWindow w;
+        w.show();
+        Session* s = w.newDocument(80, 60, true)->session();
+        s->addLayer();
+        s->editLayers([](img::Document& d) {
+            d.activeLayer()->style = std::make_shared<const img::LayerStyle>(img::LayerStyle{true, {img::defaultEffect(img::FxKind::ColorOverlay)}});
+            return true;
+        }, QStringLiteral("Style"));
+        auto* list = w.findChild<LayersPanel*>()->findChild<QListWidget*>();
+        const auto row = [&](const QString& text) {
+            for (int i = 0; i < list->count(); ++i)
+                if (list->item(i)->text() == text) return i;
+            return -1;
+        };
+        QTRY_VERIFY(row(QStringLiteral("Incrustation couleur")) > 0);
+        // Les pixels clairs de l'œil, de la gauche de la ligne à son nom
+        const auto eye = [&](int i) {
+            const QRect r = list->visualItemRect(list->item(i));
+            const QImage image = list->viewport()->grab(r).toImage().convertToFormat(QImage::Format_RGB32);
+            for (int x = 0; x < image.width(); ++x)
+                for (int y = 2; y < image.height() - 2; ++y)
+                    if (qGray(image.pixel(x, y)) > 120) return int(x / image.devicePixelRatio());
+            return -1;
+        };
+        const int header = row(QStringLiteral("Effets")), item = row(QStringLiteral("Incrustation couleur"));
+        const int first = eye(header), second = eye(item);
+        QVERIFY2(first >= 36 && second >= first + 12, qPrintable(QStringLiteral("%1 %2").arg(first).arg(second)));
+        const auto shown = [&] { return s->doc().activeLayer()->style->items[0].enabled; };
+        const QRect r = list->visualItemRect(list->item(item));
+        QTest::mouseClick(list->viewport(), Qt::LeftButton, Qt::NoModifier, {r.left() + second + 5, r.center().y()});
+        QTRY_VERIFY(!shown());
+        QTest::mouseClick(list->viewport(), Qt::LeftButton, Qt::NoModifier, {r.left() + second + 5, r.center().y()});
+        QTRY_VERIFY(shown());
+        w.dropDocuments();
+    }
+
     // Un paquet XMP mal formé remplacé se dit aussi en TIFF et en PSD, sans faire passer l'enregistrement pour une copie
     void lostMetadataIsToldInLayeredFiles()
     {
