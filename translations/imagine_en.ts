@@ -3948,6 +3948,10 @@
         <translation>Drag to apply a gradient.</translation>
     </message>
     <message>
+        <source>Cliquez et faites glisser pour marquer une zone avec le Pinceau de sélection. Maj, Alt et Ctrl modifient les options de sélection.</source>
+        <translation>Click and drag to mark an area with the Selection Brush. Shift, Alt and Ctrl change the selection options.</translation>
+    </message>
+    <message>
         <source>Faites glisser pour faire pivoter la vue. Maintenez Alt ou Ctrl pour accéder à d’autres options.</source>
         <translation>Drag to rotate the view. Hold Alt or Ctrl for more options.</translation>
     </message>

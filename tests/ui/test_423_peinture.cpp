@@ -325,6 +325,20 @@ private slots:
         QTRY_VERIFY(std::abs(text("infoX").toInt() - 320) <= 1 && std::abs(text("infoY").toInt() - 200) <= 1);
     }
 
+    // Aide du Pinceau de sélection, dans l'image et autour (PhotoCraft #25439)
+    void selectionBrushHint()
+    {
+        MainWindow w;
+        CanvasWidget* canvas = open(w);
+        QVERIFY(canvas);
+        w.setTool(Tool::SelectionBrush);
+        QVERIFY(canvas->infoHint().contains(QStringLiteral("Pinceau de sélection")));
+        QTranslator english;
+        QVERIFY(english.load(QStringLiteral(":/i18n/imagine_en.qm")));
+        QCOMPARE(english.translate("CanvasWidget", canvas->infoHint().toUtf8().constData()),
+                 QStringLiteral("Click and drag to mark an area with the Selection Brush. Shift, Alt and Ctrl change the selection options."));
+    }
+
     // Pot de peinture : le clic droit montre ses modes, aucun coché ; un mode choisi ne remplit rien. Maj + clic droit garde la
     // liste cochée (PhotoCraft #12530)
     void bucketRightClickModes()

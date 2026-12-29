@@ -2756,6 +2756,8 @@ QString CanvasWidget::infoHint() const
     case Tool::Move: // au repos seulement (PhotoCraft #25469)
         if (!hintMods_ && !isTransforming()) return move();
         break;
+    case Tool::SelectionBrush: // PhotoCraft #25439
+        return tr("Cliquez et faites glisser pour marquer une zone avec le Pinceau de sélection. Maj, Alt et Ctrl modifient les options de sélection.");
     case Tool::Gradient:
         if (ctrl) return move();
         if (!hintMods_) return tr("Faites glisser pour appliquer un dégradé.");
