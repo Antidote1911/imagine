@@ -657,7 +657,7 @@ void CanvasWidget::newText(const QRectF& r)
         showTextOptions();
         return;
     }
-    const int at = session_->newTextLayer(t, true);
+    const int at = session_->newTextLayer(t, true, r.isEmpty() && (textMods_ & Qt::ShiftModifier));
     const QString name = QString::fromStdString(session_->doc().layer(at).name);
     if (target) session_->setActivePath(-1); // les Sélections de tracé visent alors le tracé du texte
     startText(std::move(t), at, true, end);

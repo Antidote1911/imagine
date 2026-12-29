@@ -1113,7 +1113,7 @@ public:
     // Calques de texte. newTextLayer ajoute le calque au-dessus du calque actif sans valider : la saisie se fait
     // par setLayerText (pixels redessinés, nom qui suit le texte tant qu'il n'a pas été changé, « Calque N » pour un texte vide), puis commitText
     // ou cancelText (retour à l'état validé)
-    int newTextLayer(const img::TextContent& t, bool provisionalName = false);
+    int newTextLayer(const img::TextContent& t, bool provisionalName = false, bool aboveSelected = false);
     // Couleurs indexées et Bitmap n'ont pas de calque de texte : un texte de point horizontal y devient, à la validation, une
     // sélection à la forme de ses lettres, peintes à bords nets dans l'image (PhotoCraft #12041, #17918)
     bool textBecomesPixels(const img::TextContent& t) const;

@@ -226,6 +226,119 @@ private slots:
         QVERIFY(written(2).contains("200.0000 250.0000 m") && !written(2).contains("10.0000 290.0000 m"));
         QVERIFY(written(3).contains("10.0000 290.0000 m") && !written(3).contains("200.0000 250.0000 m"));
     }
+
+    // Maj-clic de l'outil Texte : au-dessus du plus haut des calques choisis à la racine (#17916)
+    void shiftClickAboveTopmost422()
+    {
+        MainWindow w;
+        CanvasWidget* c = open(w);
+        QVERIFY(c);
+        Session* s = c->session();
+        for (const char* n : {"A", "B", "C", "D"}) addLayer(s, QString::fromLatin1(n));
+        const auto find = [&](const std::string& n) {
+            for (int i = 0; i < s->doc().layerCount(); ++i)
+                if (s->doc().layer(i).name == n) return i;
+            return -1;
+        };
+        w.setTool(Tool::Type);
+        const auto below = [&](Qt::KeyboardModifiers mods) { // le calque sous le nouveau texte
+            drag(c, {250, 200}, {250, 200}, mods);
+            const std::string name = c->isEditingText() ? s->doc().layer(s->doc().active() - 1).name : std::string();
+            c->cancelText();
+            return name;
+        };
+        for (const bool topActive : {false, true}) {
+            s->setLayerSelection({find("A"), find("C")}, find(topActive ? "C" : "A"));
+            QCOMPARE(below(Qt::ShiftModifier), std::string("C"));
+            s->setLayerSelection({find("A"), find("C")}, find(topActive ? "C" : "A"));
+            QCOMPARE(below({}), std::string(topActive ? "C" : "A"));
+        }
+        s->setLayerSelection({}, find("A"));
+        QCOMPARE(below(Qt::ShiftModifier), std::string("A"));
+        // Une sélection de part et d'autre d'un groupe : le calque actif reste l'ancre
+        s->setLayerSelection({}, find("A"));
+        s->groupSelected(QStringLiteral("G"));
+        s->setLayerSelection({find("A"), find("C")}, find("A"));
+        QCOMPARE(below(Qt::ShiftModifier), std::string("A"));
+    }
+
+    // Texte › Orientation : la coche suit le plus haut des textes choisis, et la commande les tourne tous (#32349)
+    void orientationOfTopmost422()
+    {
+        MainWindow w;
+        CanvasWidget* c = open(w);
+        QVERIFY(c);
+        Session* s = c->session();
+        const int low = addText(s, content("Bas", 40, 80));
+        img::TextContent t = content("Haut", 200, 80);
+        t.vertical = true;
+        const int high = addText(s, t);
+        addLayer(s, QStringLiteral("Pixels"));
+        const int pixels = s->doc().active();
+        QAction *h = w.command(QStringLiteral("type.orientation.horizontal")), *v = w.command(QStringLiteral("type.orientation.vertical"));
+        const std::vector<std::pair<std::vector<int>, int>> choices{{{low, high}, high}, {{low, high}, low}, {{high, pixels}, pixels}, {{low, high, pixels}, pixels}};
+        for (const auto& [chosen, active] : choices) {
+            s->setLayerSelection(chosen, active);
+            QApplication::processEvents();
+            QVERIFY(h->isEnabled() && v->isEnabled());
+            QVERIFY(v->isChecked() && !h->isChecked());
+        }
+        s->setLayerSelection({}, pixels);
+        QApplication::processEvents();
+        QVERIFY(!h->isEnabled() && !v->isEnabled() && !v->isChecked());
+        // Tous les textes choisis, en un état
+        s->setLayerSelection({low, high, pixels}, pixels);
+        QApplication::processEvents();
+        const int before = s->history().index();
+        h->trigger();
+        QVERIFY(!s->doc().layer(low).text->vertical && !s->doc().layer(high).text->vertical);
+        QCOMPARE(s->history().index(), before + 1);
+        // Le bouton de la barre d'options, sans que le calque actif soit un texte
+        w.setTool(Tool::Type);
+        QApplication::processEvents();
+        QToolButton* button = nullptr;
+        for (QToolButton* b : w.findChildren<QToolButton*>(QStringLiteral("textOrientation")))
+            if (b->isVisible()) button = b;
+        QVERIFY(button && button->isEnabled());
+        button->click();
+        QVERIFY(s->doc().layer(low).text->vertical && s->doc().layer(high).text->vertical);
+        // Un seul verrouillé les refuse tous
+        s->doc().layer(low).locks = img::LockAll;
+        h->trigger();
+        QVERIFY(s->doc().layer(low).text->vertical && s->doc().layer(high).text->vertical);
+    }
+
+    // Convertir en texte de paragraphe ou de point : grisé pendant la saisie, pas les autres (#18339)
+    void convertGreyedWhileTyping422()
+    {
+        MainWindow w;
+        CanvasWidget* c = open(w);
+        QVERIFY(c);
+        Session* s = c->session();
+        for (const bool box : {false, true}) {
+            img::TextContent t = content("Bonjour", 60, 80);
+            if (box) {
+                t.box = true;
+                t.boxW = 200;
+                t.boxH = 80;
+            }
+            const int i = addText(s, t);
+            w.setTool(Tool::Type);
+            const QString id = box ? QStringLiteral("type.convertToPointText") : QStringLiteral("type.convertToParagraphText");
+            QApplication::processEvents();
+            QVERIFY(w.command(id)->isEnabled());
+            c->editTextLayer(i);
+            QVERIFY(c->isEditingText());
+            QApplication::processEvents();
+            for (const char* off : {"type.convertToParagraphText", "type.convertToPointText", "type.convertTextShape"})
+                QVERIFY2(!w.command(QLatin1String(off))->isEnabled(), off);
+            for (const char* on : {"type.createWorkPath", "type.convertToShape", "type.rasterizeTypeLayer", "type.warpText", "type.togglePointParagraph"})
+                QVERIFY2(w.command(QLatin1String(on))->isEnabled(), on);
+            c->cancelText();
+            QApplication::processEvents();
+            QVERIFY(w.command(id)->isEnabled());
+        }
+    }
 };
 
 static const UiTestsIn<UiTest422ObjetsA> registered;

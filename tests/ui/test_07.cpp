@@ -1749,12 +1749,13 @@ private slots:
         QVERIFY(scroll);
         // Les actions rapides se répartissent sur une ou deux colonnes selon la place disponible.
         auto* convert = panel->findChild<QPushButton*>(QStringLiteral("type.convertToShape"));
-        auto* paragraph = panel->findChild<QPushButton*>(QStringLiteral("type.convertToParagraphText"));
-        QVERIFY(convert && paragraph);
+        auto* warp = panel->findChild<QPushButton*>(QStringLiteral("type.warpText"));
+        QVERIFY(!panel->findChild<QPushButton*>(QStringLiteral("type.convertToParagraphText"))); // pas pendant la saisie (PhotoCraft #18339)
+        QVERIFY(convert && warp);
         panel->setFixedWidth(720);
-        QTRY_VERIFY(convert->x() < paragraph->x());
+        QTRY_VERIFY(convert->x() < warp->x());
         panel->setFixedWidth(315);
-        QTRY_VERIFY(convert->y() < paragraph->y());
+        QTRY_VERIFY(convert->y() < warp->y());
         QTRY_COMPARE(scroll->horizontalScrollBar()->maximum(), 0);
         scroll->setFixedHeight(120);
         QTRY_VERIFY(scroll->verticalScrollBar()->maximum() > 0);

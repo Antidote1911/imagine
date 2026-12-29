@@ -11969,8 +11969,11 @@ int Session::newContentLayer(const std::function<void(img::Layer&)>& content, co
     return at;
 }
 
-int Session::newTextLayer(const img::TextContent& t, bool provisionalName)
+int Session::newTextLayer(const img::TextContent& t, bool provisionalName, bool aboveSelected)
 {
+    // Maj-clic : au-dessus du plus haut des calques choisis, s'ils sont tous à la racine (PhotoCraft #17916)
+    if (const std::vector<int> chosen = doc_.selectedLayers(); aboveSelected && chosen.size() > 1 &&
+        std::ranges::all_of(chosen, [&](int i) { return doc_.depth(i) == 0; })) doc_.setActive(std::ranges::max(chosen));
     int at = doc_.addLayer(t.text.empty() || provisionalName ? nextLayerName().toStdString() : t.layerName());
     doc_.layer(at).text = std::make_shared<const img::TextContent>(docText(t));
     provisionalText_ = provisionalName ? doc_.layer(at).uid : 0;

@@ -961,13 +961,14 @@ void MainWindow::updateActions()
         // Un seul calque entièrement verrouillé les refuse tous. Pixelliser ne regarde que le verrou du calque, pas celui de
         // son groupe ; le tracé de travail, qui ne fait que lire, reste permis (PhotoCraft #27912)
         const std::vector<int> texts = textCommandLayers();
+        const bool typed = currentCanvas() && currentCanvas()->isEditingText(); // la saisie grise la conversion (PhotoCraft #18339)
         const auto free = [this](const std::vector<int>& layers, bool ownOnly = false) { return !layers.empty() && !textsLocked(layers, ownOnly); };
         commands_[QStringLiteral("type.rasterizeTypeLayer")]->setEnabled(free(texts, true));
         commands_[QStringLiteral("type.convertToShape")]->setEnabled(free(texts));
         commands_[QStringLiteral("type.createWorkPath")]->setEnabled(texts.size() == 1 || (currentCanvas() && currentCanvas()->isTypingMask()));
         // Sur un tracé ou dans une forme, il faut d'abord libérer le texte (PhotoCraft)
-        commands_[QStringLiteral("type.convertToParagraphText")]->setEnabled(free(textsToConvert(TextConversion::Paragraph)));
-        commands_[QStringLiteral("type.convertToPointText")]->setEnabled(free(textsToConvert(TextConversion::Point)));
+        commands_[QStringLiteral("type.convertToParagraphText")]->setEnabled(!typed && free(textsToConvert(TextConversion::Paragraph)));
+        commands_[QStringLiteral("type.convertToPointText")]->setEnabled(!typed && free(textsToConvert(TextConversion::Point)));
         bool toParagraph = false;
         const std::vector<int> toggled = textsToConvert(TextConversion::Toggle, &toParagraph);
         const bool toggles = free(toggled);
@@ -978,7 +979,7 @@ void MainWindow::updateActions()
             if (!toggled.empty()) convertToParagraph_ = toParagraph;
             QAction* slot = commands_[QStringLiteral("type.convertTextShape")];
             slot->setText(convertToParagraph_ ? tr("Convertir en texte de paragraphe") : tr("Convertir en texte de point"));
-            slot->setEnabled(toggles);
+            slot->setEnabled(toggles && !typed);
         }
         // Texte dynamique : un seul calque de texte, celui qui est actif ; la disposition qu'il a est cochée (PhotoCraft #16203)
         const int dynamicLayer = dynamicTextLayer();
@@ -1009,7 +1010,7 @@ void MainWindow::updateActions()
         for (const char* name : {"textWarp", "textOrientation"})
             for (QToolButton* b : optionsBar_->findChildren<QToolButton*>(QLatin1String(name)))
                 b->setEnabled((currentCanvas() && currentCanvas()->isEditingText()) ||
-                              (QLatin1String(name) == QLatin1String("textWarp") ? commands_[QStringLiteral("type.warpText")]->isEnabled() : text != nullptr));
+                              (QLatin1String(name) == QLatin1String("textWarp") ? commands_[QStringLiteral("type.warpText")]->isEnabled() : !textCommandLayers().empty()));
         // Affichage › Format des pixels : le préréglage du document actif ; Correction grisée pour des pixels carrés
         {
             CanvasWidget* c = currentCanvas();
@@ -1120,9 +1121,10 @@ void MainWindow::updateActions()
         for (const bool v : {false, true}) {
             QAction* a = commands_[v ? QStringLiteral("type.orientation.vertical") : QStringLiteral("type.orientation.horizontal")];
             a->setCheckable(true);
-            const img::TextContent* turned = typing ? currentCanvas()->editedContent() : text;
+            // Sur tous les textes choisis ; la coche suit le plus haut (PhotoCraft #32349)
+            const img::TextContent* turned = typing ? currentCanvas()->editedContent() : aaTexts.empty() ? nullptr : s->doc().layer(aaTexts.back()).text.get();
             // Seul choisi et tout verrouillé par lui-même, le texte la grise (PhotoCraft #32350)
-            a->setEnabled(turned && (typing || aaTexts.size() != 1 || !textsLocked(aaTexts, true)));
+            a->setEnabled(turned && (typing || s->doc().selectedLayers().size() != 1 || !textsLocked(aaTexts, true)));
             a->setChecked(turned && turned->vertical == v);
         }
         // Un texte et une forme choisis ensemble : ni l'un ni l'autre actif ne la propose (PhotoCraft #30596)

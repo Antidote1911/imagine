@@ -651,10 +651,11 @@ void MainWindow::createBars()
     });
     connect(optionsBar_, &OptionsBar::textOrientationRequested, this, [this] {
         CanvasWidget* c = currentCanvas();
-        const img::Layer* l = c ? c->session()->doc().activeLayer() : nullptr;
+        const std::vector<int> texts = textCommandLayers();
+        const img::Layer* l = texts.empty() ? nullptr : &c->session()->doc().layer(texts.back());
         // Le texte en cours tourne sans finir sa saisie (PhotoCraft #34015) ; bouton grisé sans calque de texte
         if (c && c->isEditingText()) setTextVertical(!c->editedContent()->vertical);
-        else if (l && l->text) setTextVertical(!l->text->vertical);
+        else if (l) setTextVertical(!l->text->vertical);
     });
     connect(optionsBar_, &OptionsBar::transformCommitRequested, this, [this] {
         if (CanvasWidget* c = currentCanvas()) c->applyTransform();

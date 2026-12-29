@@ -1011,9 +1011,12 @@ void MainWindow::setTextVertical(bool vertical)
         c->turnText(vertical);
         optionsBar_->refresh(); // le masque de texte n'a pas de calque pour signaler le changement d'orientation (PhotoCraft #34015)
         updateActions();
-    } else if (Session* s = idleSession())
-        s->changeActiveText([vertical](img::TextContent t) { t.vertical = vertical; return t; },
+    } else if (Session* s = idleSession()) {
+        const std::vector<int> texts = textCommandLayers(); // tous les textes choisis (PhotoCraft #32349)
+        if (textsLocked(texts)) statusBar()->showMessage(tr("Impossible de modifier le texte : le calque est verrouillé."), 5000);
+        else s->changeTexts(texts, [vertical](img::TextContent t) { t.vertical = vertical; return t; },
                             vertical ? tr("Orientation verticale") : tr("Orientation horizontale")); // PhotoCraft #12048
+    }
 }
 
 void MainWindow::syncArtboardOptions()
