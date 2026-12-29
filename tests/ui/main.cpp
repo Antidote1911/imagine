@@ -70,7 +70,7 @@ static int runTests(int argc, char** argv)
 
 int main(int argc, char** argv)
 {
-    qputenv("QT_QPA_PLATFORM", "offscreen");
+    if (!qgetenv("QT_QPA_PLATFORM").startsWith("offscreen:")) qputenv("QT_QPA_PLATFORM", "offscreen"); // un essai peut décrire ses écrans
     // Hors écran, garder aussi les polices, les boutons et les boîtes de Qt, quel que soit le thème du bureau.
     qunsetenv("QT_QPA_PLATFORMTHEME");
     QApplication app(argc, argv);
