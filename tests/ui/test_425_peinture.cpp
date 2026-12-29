@@ -130,7 +130,6 @@ private slots:
         QTRY_COMPARE(greyed(), 0);
         QVERIFY(s->addMask(Session::MaskKind::RevealAll));
         s->setEditingMask(true);
-        
         QTRY_COMPARE(greyed(), 6);
         QVERIFY(!offers(modeList(w), Behind) && offers(modeList(w), Multiply) && offers(modeList(w), Difference));
         s->setEditingMask(false);
