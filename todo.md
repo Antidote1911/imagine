@@ -40,6 +40,10 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 ### Après la version 0.48.0
 
+- [x] Texte, série 437 (`test_434_objetsa.cpp`) : boîte Justification avec aperçu, valeur optimale entraînée par ses bornes et
+      refus sur un calque verrouillé (#29164) ; alertes et infobulles du panneau Paragraphe (#31463, #31467) ; Taille de l'aperçu
+      de la police › Aucune (#32324) ; champs vides de Déformer le texte sur Aucun (#32425). Écart voulu : un ordre invalide grise
+      OK au lieu de borner la saisie.
 - [x] Formes, tranches et recadrage, série 437 (`test_435_objetsb.cpp`) : poignées de côté d'un trait et masque lié qui suit le
       cadre d'une forme (#33981) ; tranche tracée aimantée aux autres, choisie d'un clic (#26602) ; « 400 px » dans les
       proportions du Recadrage (#32966) ; hauteur des lignes de la liste des polices (#32325) ; formes créées à la fin du
@@ -78,8 +82,10 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       débordement (#8311) ; Yeux rouges refusé en CMJN, gris et indexé (#12575) ; polices variables d'un PSD (#11527) ; Supprimer
       de Charger les calques (#14004). Échantillon pris en vue agrandie (#33272) et tracé gardé à l'enregistrement : déjà
       conformes, essais ajoutés.
-- [ ] Taille du texte en points selon la résolution du document : 24 pt doivent faire 100 px à 300 ppp, comme Photoshop et
-      PhotoCraft ; aujourd'hui un point vaut un pixel. En cours.
+- [x] Taille du texte en points selon la résolution du document : 24 pt font 100 px à 300 ppp, comme Photoshop et PhotoCraft
+      (corps, interligne, décalage vertical, retraits, espaces ; `imagine-cli info` aussi). Les fichiers gardent des pixels ; la
+      zone de césure reste en pixels, comme PhotoCraft. Hors de 72 ppp, un outil Texte prédéfini et les longueurs d'une étape
+      d'action enregistrés avant sont lus en points. Série 437, `test_434_objetsa.cpp`.
 - [ ] Barre des tâches du Pinceau de réglage : Réglage, « Appliquer à l'objet », taille (#17621).
 - [x] Calques et réglages, série 434 (`test_432_calques.cpp`, `test_432_reglages.cpp`, `test_432_pilotage.cpp`) : fondu de
       Teinte/Saturation (#9252), tracé de Courbes agrandi (#8984), curseurs de Balance des couleurs (#1256), Répartir l'espacement

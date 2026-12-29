@@ -360,8 +360,10 @@ Value effectData(const img::Effect& e)
     return v;
 }
 
-Value textDetail(const img::TextContent& t, Value v)
+// Longueurs en points à la résolution du document, comme les panneaux ; la zone de césure reste en pixels
+Value textDetail(img::TextContent t, Value v, double points)
 {
+    t.scaleLengths(points);
     static const char* const smoothing[] = {"None", "Sharp", "Crisp", "Strong", "Smooth", "WindowsLcd", "Windows"};
     v.set("antialias", named(smoothing, static_cast<size_t>(t.antialias)));
     v.set("fractionalWidths", t.fractionalWidths);
@@ -540,8 +542,9 @@ struct Tree {
             Value t = Value::object();
             t.set("text", l.text->text);
             t.set("font", l.text->family);
-            t.set("sizePt", num(l.text->size));
-            v.set("text", detail ? textDetail(*l.text, t) : t);
+            const double points = img::pointsPerPixel(doc.resolution);
+            t.set("sizePt", num(l.text->size * points));
+            v.set("text", detail ? textDetail(*l.text, t, points) : t);
         }
         const img::AdvancedBlending& b = l.advanced;
         if (b.excluded) {

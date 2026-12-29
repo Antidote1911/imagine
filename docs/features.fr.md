@@ -2510,6 +2510,13 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - **Liste des polices** : les lignes sont à peine plus hautes que l'exemple ; la liste montre plus de polices aux
   grandes tailles.
 - **Forme personnalisée** : les formes que vous créez apparaissent à la fin du sélecteur de la barre d'options.
+- Corps, interligne, décalage vertical, retraits et espaces du texte se comptent en points à la résolution du document :
+  24 pt font 100 px à 300 ppp. Les textes existants gardent leur aspect ; un outil Texte prédéfini enregistré avant
+  garde son nombre de points. `imagine-cli info` donne aussi ces longueurs en points.
+- La boîte **Justification** montre son aperçu pendant la saisie d'un texte ; la valeur optimale suit le minimum et le
+  maximum qui la dépassent.
+- Une valeur refusée dans le panneau **Paragraphe** est signalée.
+- Texte › Taille de l'aperçu de la police › **Aucune** retire l'exemple de la liste des polices.
 - Dans le panneau **Caractère**, une valeur hors plage est remplacée par la plus proche.
 - Texte : outils Texte horizontal et vertical et les deux Masques de texte (`T`) : un clic pose un texte de point, un glisser un cadre de paragraphe ; police, style, taille, lissage, alignement et couleur dans la barre d'options et dans la barre des tâches contextuelle qui flotte sous le texte saisi (police, corps, couleur, alignement, texte déformé ; déplacée par sa poignée, position épinglée ou réinitialisée, Fenêtre › Barre des tâches contextuelle) ; Ctrl + Entrée ou Échap valide, Ctrl + . annule ; les calques de texte restent modifiables après une taille d'image ou une transformation ; menu Texte : lissage, orientation, Créer un tracé de travail, Convertir en forme, conversion point/paragraphe, Pixelliser le calque de texte
 - Pendant la saisie d'un texte, Alt+Retour arrière et Alt+Suppr effacent un mot. Ctrl+Maj+L, C, R, J ou F aligne tout le

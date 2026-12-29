@@ -7085,6 +7085,8 @@ private slots:
         content->text = "Bonjour";
         content->family = "Police Absente";
         content->size = 18;
+        content->baselineShift = 3;
+        content->indentLeft = 10;
         doc.layer(words).text = content;
         Q_UNUSED(group)
         QString error;
@@ -7128,14 +7130,19 @@ private slots:
         QCOMPARE(curve.value(QLatin1String("adjustment")).toObject().value(QLatin1String("kind")).toString(), QStringLiteral("levels"));
         QCOMPARE(curve.value(QLatin1String("adjustment")).toObject().value(QLatin1String("params")).toObject().value(QLatin1String("inBlack")).toDouble(), 10.0);
         const QJsonObject t = text.value(QLatin1String("text")).toObject();
-        QVERIFY(t.value(QLatin1String("text")).toString() == QLatin1String("Bonjour") && t.value(QLatin1String("sizePt")).toDouble() == 18 && !t.contains(QLatin1String("runs")));
+        QVERIFY(t.value(QLatin1String("text")).toString() == QLatin1String("Bonjour") && qAbs(t.value(QLatin1String("sizePt")).toDouble() - 8.64) < 1e-3 && // 18 px à 150 ppp
+                !t.contains(QLatin1String("runs")));
         // Une police absente est signalée ; --compact tient en une ligne, --detail ajoute passages et réglages
         QVERIFY(o.value(QLatin1String("warnings")).toArray().first().toString().contains(QStringLiteral("Police Absente")));
         const CliRun compact = imagineCli(dir.path(), {QStringLiteral("info"), QStringLiteral("--compact"), QStringLiteral("--detail"), QStringLiteral("d.imagine")});
         QCOMPARE(compact.out.count(QLatin1Char('\n')), 1);
         QVERIFY(r.out.contains(QStringLiteral("\n  \"width\": 30,\n")));
         const QJsonArray detailed = compact.json().value(QLatin1String("layers")).toArray();
-        QCOMPARE(named(detailed, "texte").value(QLatin1String("text")).toObject().value(QLatin1String("runs")).toArray().first().toObject().value(QLatin1String("len")).toInt(), 7);
+        const QJsonObject words1 = named(detailed, "texte").value(QLatin1String("text")).toObject();
+        const QJsonObject run1 = words1.value(QLatin1String("runs")).toArray().first().toObject();
+        QCOMPARE(run1.value(QLatin1String("len")).toInt(), 7);
+        QVERIFY(qAbs(run1.value(QLatin1String("sizePt")).toDouble() - 8.64) < 1e-3 && qAbs(run1.value(QLatin1String("baselineShift")).toDouble() - 1.44) < 1e-3);
+        QVERIFY(qAbs(words1.value(QLatin1String("paragraphs")).toArray().first().toObject().value(QLatin1String("indentLeft")).toDouble() - 4.8) < 1e-3);
         QVERIFY(named(detailed, "groupe").value(QLatin1String("children")).toArray().first().toObject().value(QLatin1String("effects")).toObject().contains(QLatin1String("data")));
         QCOMPARE(imagineCli(dir.path(), {QStringLiteral("info"), QStringLiteral("absent.psd")}).code, 1);
     }

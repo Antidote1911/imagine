@@ -2313,6 +2313,12 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - **Transform**: on a large layer, a dialog shows the progress. Cancel or Esc returns to the transform box.
 - **Font list**: rows are only a little higher than the sample, so the list shows more fonts at the large sizes.
 - **Custom Shape**: the shapes you create appear at the end of the options bar picker.
+- Type size, leading, baseline shift, indents and paragraph spaces are in points at the document's resolution: 24 pt is
+  100 px at 300 ppi. Existing text keeps its look; a Type tool preset saved earlier keeps its number of points.
+  `imagine-cli info` gives these lengths in points too.
+- The **Justification** box previews while you edit text; the desired value follows a minimum or maximum that passes it.
+- A refused value in the **Paragraph** panel is reported.
+- Type › Font Preview Size › **None** removes the sample from the font list.
 - In the **Character** panel, an out-of-range value is replaced by the closest one.
 - Type: Horizontal and Vertical Type and the two Type Mask tools (`T`): a click starts point text, a drag a paragraph box; font, style, size, anti-aliasing, alignment and colour in the options bar and in the floating Contextual Task Bar under the text being typed (font, size, colour, alignment, Warp Text; drag it by its grip, pin or reset its position, Window › Contextual Task Bar); Ctrl+Enter or Esc commits, Ctrl+. cancels; text layers stay editable through resizing and transforms; Type menu: anti-aliasing, orientation, Create Work Path, Convert to Shape, point/paragraph conversion, Rasterize Type Layer
 - While editing text, Alt+Backspace and Alt+Delete delete a word. Ctrl+Shift+L, C, R, J or F aligns the whole text left,
