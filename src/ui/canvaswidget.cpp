@@ -9896,6 +9896,16 @@ std::optional<size_t> CanvasWidget::pickedSplitPoint() const
     return sel.front();
 }
 
+bool CanvasWidget::pickedWarpCrossing() const
+{
+    if (!isTransforming()) return false;
+    const std::vector<size_t> sel = warpSelection();
+    if (sel.size() != 1) return false;
+    const img::BezierMesh& mesh = *tools_->transform.warp->mesh;
+    const size_t nx = mesh.nx(), ny = mesh.points.size() / nx, x = sel.front() % nx, y = sel.front() / nx;
+    return x % 3 == 0 && y % 3 == 0 && x > 0 && y > 0 && x + 1 < nx && y + 1 < ny;
+}
+
 bool CanvasWidget::convertWarpAnchor()
 {
     const auto picked = pickedSplitPoint();

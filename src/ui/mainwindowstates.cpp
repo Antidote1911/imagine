@@ -1384,11 +1384,9 @@ void MainWindow::updateActions()
         const auto& w = tools_.transform.warp;
         a->setEnabled(currentCanvas() && currentCanvas()->isTransforming() && w && w->style != img::WarpStyle::Cylinder);
     }
-    // Supprimer le fractionnement : seulement pendant une déformation fractionnée
-    if (CanvasWidget* c = currentCanvas(); QAction* a = commands_.value(QStringLiteral("edit.transform.removeWarpSplit"))) {
-        const auto& w = tools_.transform.warp;
-        a->setEnabled(a->isEnabled() && c && c->isTransforming() && w && w->mesh && (w->mesh->us.size() > 2 || w->mesh->vs.size() > 2));
-    }
+    // Supprimer le fractionnement : un seul point choisi au croisement de deux lignes, hors du bord (PhotoCraft #12942)
+    if (QAction* a = commands_.value(QStringLiteral("edit.transform.removeWarpSplit")))
+        a->setEnabled(a->isEnabled() && currentCanvas() && currentCanvas()->pickedWarpCrossing());
     // Convertir le point d'ancrage : un seul point de fractionnement choisi, bord compris (PhotoCraft #28381)
     if (QAction* a = commands_.value(QStringLiteral("edit.transform.convertWarpAnchorPoint")))
         a->setEnabled(currentCanvas() && currentCanvas()->pickedSplitPoint().has_value());

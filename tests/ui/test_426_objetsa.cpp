@@ -277,6 +277,40 @@ private slots:
         c->cancelTransform();
     }
 
+    // Supprimer le fractionnement : actif au seul croisement de deux lignes, hors du bord (PhotoCraft #12942)
+    void removeSplitNeedsCrossing426()
+    {
+        MainWindow w;
+        CanvasWidget* c = open(w);
+        QVERIFY(c);
+        Session* s = c->session();
+        block(s, QStringLiteral("Bloc"), {100, 60, 200, 180});
+        QTRY_VERIFY(cmd(w, "edit.transform.warp")->isEnabled());
+        cmd(w, "edit.transform.warp")->trigger();
+        const TransformState& t = w.tools().transform;
+        QVERIFY(t.warp && t.warp->mesh);
+        QAction* remove = cmd(w, "edit.transform.removeWarpSplit");
+        QTRY_VERIFY(!remove->isEnabled());
+        c->setWarpGrid(3);
+        const size_t nx = t.warp->mesh->nx();
+        const auto pick = [&](size_t column, size_t row) {
+            const img::P2 p = t.warp->mesh->points[row * nx + column];
+            drag(c, {p[0], p[1]}, {p[0], p[1]});
+        };
+        QTRY_VERIFY(!remove->isEnabled()); // fractionnée, sans point choisi
+        pick(3, 0);
+        QTRY_VERIFY(!remove->isEnabled()); // sur le bord
+        pick(0, 0);
+        QTRY_VERIFY(!remove->isEnabled());
+        pick(6, 3);
+        QCOMPARE(c->warpSelectedAnchors().size(), size_t(1));
+        QTRY_VERIFY(remove->isEnabled());
+        remove->trigger();
+        QCOMPARE(t.warp->mesh->us.size(), size_t(3));
+        QCOMPARE(t.warp->mesh->vs.size(), size_t(3));
+        c->cancelTransform();
+    }
+
     // Une étape d'action Transformation manuelle, jouée sur plusieurs calques avec une sélection, tourne autour du centre de la
     // boîte : les calques entiers. PhotoCraft prend le centre de leurs seuls pixels choisis.
     void actionStepTurnsAboutTheBox426()

@@ -2351,9 +2351,10 @@ private slots:
         QVERIFY(!t.pendingSplit);
         QCOMPARE(t.warp->mesh->us.size(), size_t(3));
         QCOMPARE(t.warp->mesh->vs.size(), size_t(3));
-        QVERIFY(w.command(QStringLiteral("edit.transform.removeWarpSplit"))->isEnabled());
+        // Sans point choisi à un croisement, la commande est grisée (PhotoCraft #12942)
+        QTRY_VERIFY(!w.command(QStringLiteral("edit.transform.removeWarpSplit"))->isEnabled());
         // Supprimer le fractionnement au point cliqué
-        w.command(QStringLiteral("edit.transform.removeWarpSplit"))->trigger();
+        canvas->warpSplit(img::WarpSplit::Remove);
         QVERIFY(t.warp->mesh->us.size() == 2 || t.warp->mesh->vs.size() == 2);
         // Une ancre choisie à un croisement retire ses deux lignes, où qu'elles soient par rapport au centre ; une ancre
         // du bord, la sienne seule (PhotoCraft #27818)
@@ -2389,7 +2390,8 @@ private slots:
             size->setCurrentIndex(size->findData(3));
             QVERIFY(t.warp->mesh->us == us && t.warp->mesh->vs == vs);
             pick(1, 0);
-            w.command(QStringLiteral("edit.transform.removeWarpSplit"))->trigger();
+            QTRY_VERIFY(!w.command(QStringLiteral("edit.transform.removeWarpSplit"))->isEnabled()); // sur le bord : grisée aussi
+            canvas->warpSplit(img::WarpSplit::Remove);
             QCOMPARE(t.warp->mesh->us, (std::vector<double>{us[0], us[2], us[3]}));
             QCOMPARE(t.warp->mesh->vs, vs);
         }

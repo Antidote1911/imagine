@@ -492,6 +492,7 @@ public:
     // fractionnement retire celui du dernier point cliqué, sinon celui du milieu
     void warpSplit(img::WarpSplit how);
     std::optional<size_t> pickedSplitPoint() const; // la seule ancre choisie de la grille, si une ligne y passe
+    bool pickedWarpCrossing() const;                // la seule ancre choisie est au croisement de deux lignes, hors du bord
     bool convertWarpAnchor(); // cette ancre passe de lisse à angle, ou l'inverse
     std::vector<size_t> warpSelectedAnchors() const { return warpSelection(); } // ancres choisies de la grille
     // Edition › Déformation de la marionnette (canvaspuppet.cpp) : false si le calque actif ne s'y prête pas ou
