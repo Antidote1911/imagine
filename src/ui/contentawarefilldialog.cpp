@@ -50,7 +50,7 @@ using Output = ContentAwareFillDialog::Output;
 using Op = img::CafFillEdit::Op;
 
 constexpr int kProxySide = 1600;    // plus grand côté de l'image réduite de la vue
-constexpr int kPreviewSide = 4096;  // l'aperçu rempli est réduit au-delà
+constexpr int kPreviewSide = 4096;  // au-delà, l'aperçu rempli a aussi une image réduite, pour la vue d'ensemble
 constexpr double kFreehandStep = 0.5;
 
 struct ToolDef {
@@ -197,7 +197,16 @@ protected:
         if (preview_) {
             if (dlg_->previewReady()) {
                 const img::Rect r = dlg_->previewRect();
-                p.drawImage(QRectF(toView(QPointF(r.x, r.y)), QSizeF(r.w, r.h) * scale_), dlg_->previewImage());
+                // Les pixels mêmes qu'Appliquer écrit, sauf quand l'image réduite en montre déjà assez (PhotoCraft #6530)
+                const QImage &full = dlg_->previewImage(), &small = dlg_->smallPreview();
+                const QImage& im = !small.isNull() && scale_ * devicePixelRatioF() * r.w <= small.width() ? small : full;
+                const QRectF whole(toView(QPointF(r.x, r.y)), QSizeF(r.w, r.h) * scale_);
+                const double kx = im.width() / whole.width(), ky = im.height() / whole.height();
+                // La seule partie visible, par pixels entiers
+                const QRectF seen = whole & QRectF(rect());
+                const QRect from = QRectF((seen.x() - whole.x()) * kx, (seen.y() - whole.y()) * ky, seen.width() * kx, seen.height() * ky)
+                                       .toAlignedRect().adjusted(-1, -1, 1, 1) & im.rect();
+                if (!seen.isEmpty()) p.drawImage(QRectF(whole.x() + from.x() / kx, whole.y() + from.y() / ky, from.width() / kx, from.height() / ky), im, from);
             }
             p.restore();
             return;
@@ -345,7 +354,7 @@ ContentAwareFillDialog* currentContentAwareFillDialog() { return gCurrent; }
 struct ContentAwareFillDialog::PreviewResult {
     bool cancelled = false, unfilled = false;
     QString error;
-    QImage image;
+    QImage image, small;
     img::Rect rect;
 };
 
@@ -1563,7 +1572,7 @@ void ContentAwareFillDialog::startPreview()
                         row[x * 4] = p.r, row[x * 4 + 1] = p.g, row[x * 4 + 2] = p.b, row[x * 4 + 3] = p.a;
                     }
                 }
-                if (std::max(rect.w, rect.h) > kPreviewSide) im = im.scaled(kPreviewSide, kPreviewSide, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+                if (std::max(rect.w, rect.h) > kPreviewSide) r->small = im.scaled(kPreviewSide, kPreviewSide, Qt::KeepAspectRatio, Qt::SmoothTransformation);
                 r->image = std::move(im);
                 r->rect = rect;
             }
@@ -1591,9 +1600,11 @@ void ContentAwareFillDialog::finishPreview(int run, std::shared_ptr<PreviewResul
         setHint(tr(kCustomHint));
     } else if (!r->error.isEmpty()) {
         preview_ = {};
+        smallPreview_ = {};
         setHint(r->error);
     } else {
         preview_ = std::move(r->image);
+        smallPreview_ = std::move(r->small);
         previewRect_ = r->rect;
         setHint({});
     }
