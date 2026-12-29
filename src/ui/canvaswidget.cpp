@@ -3320,6 +3320,39 @@ void CanvasWidget::endPatchDrag()
     update();
 }
 
+bool CanvasWidget::cancelFrameGesture()
+{
+    if (drag_ == Drag::Crop) {
+        crop_ = cropStart_;
+        cropEdited_ = cropStartEdited_;
+        cropShift_ = cropStartShift_;
+    } else if (drag_ == Drag::Perspective) {
+        if (pquadPart_ >= 0) pquad_ = pquadStart_;
+        else pquad_.reset();
+        pquadPart_ = -1;
+    } else {
+        return false;
+    }
+    drag_ = Drag::None;
+    updateCursorShape();
+    update();
+    emit transformChanged();
+    return true;
+}
+
+// Un autre outil choisi bouton tenu (sa lettre) abandonne le geste, sans rien valider (PhotoCraft #9223, tool_changed)
+void CanvasWidget::cancelToolGesture()
+{
+    if (cancelFrameGesture()) return;
+    if (drag_ == Drag::LayerMarquee) return endLayerMarquee();
+    if (drag_ != Drag::Marquee) return;
+    drag_ = Drag::None;
+    outlineGesture_.reset();
+    showAlignmentGuides({}, false);
+    updateCursorShape();
+    update();
+}
+
 void CanvasWidget::toolChanged()
 {
     emit infoHintChanged();
@@ -11752,26 +11785,7 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
         endLayerMarquee();
         return;
     }
-    if (drag_ == Drag::Crop && e->key() == Qt::Key_Escape) {
-        crop_ = cropStart_;
-        cropEdited_ = cropStartEdited_;
-        cropShift_ = cropStartShift_;
-        drag_ = Drag::None;
-        updateCursorShape();
-        update();
-        emit transformChanged();
-        return;
-    }
-    if (drag_ == Drag::Perspective && e->key() == Qt::Key_Escape) {
-        if (pquadPart_ >= 0) pquad_ = pquadStart_;
-        else pquad_.reset();
-        pquadPart_ = -1;
-        drag_ = Drag::None;
-        updateCursorShape();
-        update();
-        emit transformChanged();
-        return;
-    }
+    if (e->key() == Qt::Key_Escape && cancelFrameGesture()) return;
     if ((tools_->tool == Tool::Crop || tools_->tool == Tool::PerspectiveCrop) && drag_ == Drag::None) {
         if (e->key() == Qt::Key_Return || e->key() == Qt::Key_Enter) {
             commitCrop();

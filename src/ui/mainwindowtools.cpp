@@ -179,6 +179,7 @@ void MainWindow::setTool(Tool tool)
     textReturn_.reset();
     if (!toolKeyDown_ && !penFlipping_) tools_.penTool.reset(); // de même pour la Gomme du stylet retourné
     setHomeVisible(false);
+    if (CanvasWidget* c = currentCanvas(); c && tool != tools_.tool) c->cancelToolGesture(); // avant de valider le cadre de recadrage
     if (!settleTransforms()) return; // changer d'outil valide la transformation en cours, comme dans Photoshop
     if (tool != Tool::ObjectSelection) {
         objectPreviewHeld_.clear();

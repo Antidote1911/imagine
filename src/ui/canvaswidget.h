@@ -383,6 +383,9 @@ public:
     // « Redresser le calque » ; keepSize (Alt) : sans recadrer le document
     bool straightenLayer(bool keepSize);
     void cancelCrop();
+    // Un cadre en cours de glisser revient où le glisser l'a pris : Échap, ou un autre outil choisi bouton tenu
+    bool cancelFrameGesture();
+    void cancelToolGesture(); // à appeler avant de changer d'outil
     // Reprend le calque de texte i en saisie (l'outil Texte doit être actif) ; docPos : le point d'insertion sous ce
     // point, sinon tout le texte est sélectionné (double-clic sur la vignette, comme dans Photoshop)
     bool editTextLayer(int i, std::optional<QPointF> docPos = std::nullopt);
