@@ -9,8 +9,46 @@
 #else
 #include <unistd.h>
 #endif
+#if defined(Q_OS_LINUX) || defined(Q_OS_MACOS)
+#include <fcntl.h>
+#include <sys/xattr.h>
+
+#include <vector>
+#endif
 
 namespace filebands {
+
+void keepAttributes(const QString& path, int to)
+{
+#if defined(Q_OS_LINUX) || defined(Q_OS_MACOS)
+#ifdef Q_OS_MACOS
+    const auto list = [](int f, char* out, size_t n) { return ::flistxattr(f, out, n, 0); };
+    const auto get = [](int f, const char* name, void* out, size_t n) { return ::fgetxattr(f, name, out, n, 0, 0); };
+    const auto set = [](int f, const char* name, const void* v, size_t n) { return ::fsetxattr(f, name, v, n, 0, 0); };
+#else
+    const auto list = [](int f, char* out, size_t n) { return ::flistxattr(f, out, n); };
+    const auto get = [](int f, const char* name, void* out, size_t n) { return ::fgetxattr(f, name, out, n); };
+    const auto set = [](int f, const char* name, const void* v, size_t n) { return ::fsetxattr(f, name, v, n, 0); };
+#endif
+    const int from = to < 0 ? -1 : ::open(QFile::encodeName(path).constData(), O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+    if (from < 0) return;
+    if (const auto size = list(from, nullptr, 0); size > 0) {
+        std::vector<char> names(static_cast<size_t>(size) + 1, 0), value;
+        const auto got = list(from, names.data(), static_cast<size_t>(size));
+        for (const char* name = names.data(); got > 0 && name < names.data() + got; name += std::strlen(name) + 1) {
+            if (std::strcmp(name, "com.apple.decmpfs") == 0) continue; // dit comment les anciens octets étaient compressés
+            const auto n = get(from, name, nullptr, 0);
+            if (n < 0) continue;
+            value.resize(static_cast<size_t>(n) + 1);
+            if (const auto read = get(from, name, value.data(), static_cast<size_t>(n)); read >= 0) set(to, name, value.data(), static_cast<size_t>(read));
+        }
+    }
+    ::close(from);
+#else
+    Q_UNUSED(path)
+    Q_UNUSED(to)
+#endif
+}
 
 bool Input::open(QString& error)
 {
@@ -45,7 +83,10 @@ bool save(const QString& path, QString& error, const std::function<bool(const im
                                  return out.write(reinterpret_cast<const char*>(bytes.data()), size) == size;
                              },
                              [&](uint64_t size) { return out.flush() && out.resize(static_cast<qint64>(size)); }};
-    if (fill(sink) && out.commit()) return true;
+    if (fill(sink)) {
+        if (!ownerOnly) keepAttributes(path, out.handle());
+        if (out.commit()) return true;
+    }
     if (error.isEmpty()) error = out.errorString();
     return false;
 }

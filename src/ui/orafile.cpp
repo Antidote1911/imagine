@@ -1,5 +1,6 @@
 #include "orafile.h"
 
+#include "filebands.h"
 #include "imageio.h"
 
 #include "core/color.h"
@@ -659,7 +660,9 @@ bool write(const QString& path, const img::Document& doc, QString& error, QStrin
     const QByteArray bytes = encode(doc, error, warnings);
     if (bytes.isEmpty()) return false;
     QSaveFile out(path);
-    if (!out.open(QIODevice::WriteOnly) || out.write(bytes) != bytes.size() || !out.commit()) {
+    const bool written = out.open(QIODevice::WriteOnly) && out.write(bytes) == bytes.size();
+    if (written) filebands::keepAttributes(path, out.handle());
+    if (!written || !out.commit()) {
         error = out.errorString();
         return false;
     }

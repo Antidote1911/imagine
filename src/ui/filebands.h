@@ -31,7 +31,10 @@ private:
 // Écrit path d'un coup : fill remplit un fichier temporaire, qui ne prend la place de l'ancien qu'une fois complet. En cas
 // d'échec l'ancien reste entier ; error garde ce que fill a dit, sinon ce que dit le disque
 // ownerOnly : lisible par l'utilisateur seul, dès sa création
+// Les attributs étendus de l'ancien fichier (étiquettes, provenance, listes d'accès) passent au nouveau (PhotoCraft #6603, #7073)
 bool save(const QString& path, QString& error, const std::function<bool(const img::FileSink&)>& fill, bool ownerOnly = false);
+// Les mêmes, de path vers un fichier ouvert ; ceux que le système refuse sont passés
+void keepAttributes(const QString& path, int to);
 
 // Un fichier existant, lu et modifié sur place (core/copyfile.h) ; faux s'il ne s'ouvre pas. Rien n'y change avant use
 bool edit(const QString& path, QString& error, const std::function<bool(const img::FileSource&, const img::FileSink&, const std::function<bool()>& sync)>& use);
