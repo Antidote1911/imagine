@@ -239,6 +239,68 @@ private slots:
         QVERIFY(rows().contains(QStringLiteral("Transformation libre du tracé")));
     }
 
+    // Rangée et Colonne d'un pixel : style Normal, L et H vides, Lissage décoché, tout grisé ; les réglages restent (#18177).
+    // Taille fixe : l'unité tapée devient celle du champ (#18146)
+    void marqueeFixedSizeFields424()
+    {
+        MainWindow w;
+        CanvasWidget* c = open(w, 800, 600);
+        QVERIFY(c);
+        c->session()->doc().resolution = 72;
+        w.setTool(Tool::RectMarquee);
+        auto* bar = w.findChild<OptionsBar*>();
+        auto* width = bar->findChild<QDoubleSpinBox*>(QStringLiteral("marqueeStyleWidth"));
+        auto* height = bar->findChild<QDoubleSpinBox*>(QStringLiteral("marqueeStyleHeight"));
+        auto* style = bar->findChild<QComboBox*>(QStringLiteral("marqueeStyle"));
+        QVERIFY(width && height && style);
+        QCheckBox* smooth = nullptr;
+        for (auto* b : style->parentWidget()->findChildren<QCheckBox*>())
+            if (b->text() == QLatin1String("Lissage")) smooth = b;
+        QVERIFY(smooth);
+        style->setCurrentIndex(RectStyle::FixedSize);
+        width->setValue(31);
+        height->setValue(17);
+        const auto settings = [&] { return w.tools().selectionSettings(); };
+        QCOMPARE(settings().style.sizeW, 31.);
+        for (const Tool t : {Tool::SingleRowMarquee, Tool::SingleColumnMarquee}) {
+            w.setTool(t);
+            QVERIFY(!smooth->isEnabled() && !smooth->isChecked());
+            QVERIFY(!style->isEnabled());
+            QCOMPARE(style->currentText(), QStringLiteral("Normal"));
+            for (auto* f : {width, height}) {
+                QVERIFY(!f->isEnabled());
+                QCOMPARE(f->text(), QString());
+            }
+        }
+        w.setTool(Tool::RectMarquee);
+        QVERIFY(smooth->isChecked() && settings().antialias);
+        QCOMPARE(style->currentIndex(), int(RectStyle::FixedSize));
+        QCOMPARE(width->text(), QStringLiteral("31 px"));
+        QCOMPARE(settings().style.sizeH, 17.);
+        const auto type = [&](QDoubleSpinBox* f, const QString& text) {
+            f->setFocus();
+            f->selectAll();
+            QTest::keyClicks(f, text);
+            QTest::keyClick(f, Qt::Key_Return);
+        };
+        type(width, QStringLiteral("3 in"));
+        QCOMPARE(settings().style.unitW, 1);
+        QCOMPARE(settings().style.sizeW, 216.);
+        QCOMPARE(width->value(), 3.);
+        QCOMPARE(settings().style.unitH, 0); // chaque champ a la sienne
+        QCOMPARE(settings().style.sizeH, 17.);
+        type(width, QStringLiteral("2")); // un nombre seul garde l'unité
+        QCOMPARE(settings().style.unitW, 1);
+        QCOMPARE(settings().style.sizeW, 144.);
+        type(width, QStringLiteral("50%"));
+        QCOMPARE(settings().style.unitW, 6);
+        QCOMPARE(settings().style.sizeW, 400.);
+        QCOMPARE(width->value(), 50.);
+        type(width, QStringLiteral("120px"));
+        QCOMPARE(settings().style.unitW, 0);
+        QCOMPARE(settings().style.sizeW, 120.);
+    }
+
     // Vérifier l'orthographe : sans suggestion, Remplacer par contient le mot ; taper le remplace aussitôt (PhotoCraft #14181)
     void spellingChangeTo424()
     {

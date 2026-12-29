@@ -6734,6 +6734,7 @@ void OptionsBar::styleControls(QHBoxLayout* l, const char* name, std::function<R
         const auto dimension = [&](QDoubleSpinBox* f, double pixels, int unit, double ratio) {
             const double scale = scaleOf(f, unit);
             static_cast<UnitSpin*>(f)->showDecimals(size && unit == 0 ? 0 : 3);
+            static_cast<UnitSpin*>(f)->blank = !s; // Rangée et Colonne d'un pixel (PhotoCraft #18177)
             f->setRange(size ? 1 / scale : 0.001, size ? 30000 / scale : 999.999); // PhotoCraft #18148
             f->setSuffix(size ? (unit == 6 ? QStringLiteral(" %") : CropSettings::unitSuffix(unit)) : QString());
             f->setFixedWidth(size && unit ? 102 : 72); // « 999.999 » en entier
@@ -6765,6 +6766,21 @@ void OptionsBar::styleControls(QHBoxLayout* l, const char* name, std::function<R
                     }
                 });
             }
+    }
+    // Une unité tapée devient celle du champ (PhotoCraft #18146)
+    for (UnitSpin* f : {width, height}) {
+        if (!marquee) break;
+        f->whole = [this, f, width] { return double(f == width ? documentSize_.width() : documentSize_.height()); };
+        f->unitTyped = [=, this](int typed) {
+            RectStyle* s = target();
+            if (!s || s->kind != RectStyle::FixedSize) return;
+            int& unit = f == width ? s->unitW : s->unitH;
+            if (typed == unit) return;
+            (f == width ? s->sizeW : s->sizeH) = std::clamp(f->value() * scaleOf(f, unit), 1., 30000.); // sans l'arrondi des pixels
+            unit = typed;
+            sync();
+            emit changed();
+        };
     }
     connect(kind, &QComboBox::currentIndexChanged, this, [=, this](int i) {
         if (RectStyle* s = target(); s && !syncing_) {
@@ -7115,6 +7131,8 @@ void OptionsBar::refresh()
     wandAllLayers_->setChecked(w.allLayers);
     // Comme dans Photoshop : le lissage ne concerne pas les rectangles
     marquee_.antialias->setEnabled(tools_->tool == Tool::EllipseMarquee);
+    // Rangée et Colonne d'un pixel : décoché, le réglage gardé reste (PhotoCraft #18177)
+    if (tools_->tool == Tool::SingleRowMarquee || tools_->tool == Tool::SingleColumnMarquee) marquee_.antialias->setChecked(false);
     cropDelete_->setChecked(tools_->cropDelete || cropForced_);
     if (tools_->tool == Tool::Crop) syncCrop();
     const BucketSettings& b = tools_->bucket;

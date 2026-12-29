@@ -22,6 +22,8 @@ public:
     std::function<double()> side;       // champ en % : les pixels de 100 %
     std::function<double()> whole;      // champ en pixels : ceux de 100 %, quand un pourcentage tapé y est permis
     bool trimmed = false;               // sans les zéros de la fin
+    bool blank = false;                 // le champ grisé ne montre rien
+    std::function<void(int)> unitTyped; // une valeur tapée avec une autre unité que celle montrée
     // Champ en pixels : l'unité montrée (Preferences::unitPixels ; 6 : % de whole). La valeur reste en pixels
     void setUnit(int unit)
     {
@@ -41,10 +43,12 @@ public:
         connect(this, &QAbstractSpinBox::editingFinished, this, [this] {
             const auto typed = std::exchange(typed_, std::nullopt);
             if (keepsPercent && typed && *typed != unit_ && (*typed == 6 || unit_ == 6)) setUnit(*typed);
+            if (unitTyped && typed) unitTyped(*typed);
         });
     }
     QString textFromValue(double v) const override
     {
+        if (blank) return {};
         QLocale numbers = locale();
         numbers.setNumberOptions(QLocale::OmitGroupSeparator);
         QString text = numbers.toString(v / per(), 'f', unit_ ? std::max(shown_, Preferences::unitDecimals(unit_)) : shown_);
@@ -157,13 +161,16 @@ private:
             const CropLength part = CropSettings::parseLength(n.chopped(1), 0);
             if (std::isnan(part.value)) return std::nullopt;
             if (unit) *unit = 6;
-            return part.value * whole() / 100;
+            return shown(part.value * whole() / 100);
         }
         CropLength l = CropSettings::parseLength(number(text), -1);
         if (l.unit < 0) l = CropSettings::parseLength(text, -1); // « 40px » dans un champ en pixels
         if (l.unit < 0 || std::isnan(l.value)) return std::nullopt;
         if (unit) *unit = l.unit;
-        const double px = l.value * Preferences::unitPixels(l.unit, 0, std::max(1.0, resolution ? resolution() : 72.0));
+        return shown(l.value * Preferences::unitPixels(l.unit, 0, std::max(1.0, resolution ? resolution() : 72.0)));
+    }
+    std::optional<double> shown(double px) const // ces pixels, dans l'unité du champ
+    {
         if (!side) return px;
         const double full = std::abs(side());
         return full > 1e-9 && std::isfinite(px / full) ? std::optional(px * 100 / full) : std::nullopt;
