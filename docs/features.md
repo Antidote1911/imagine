@@ -2353,6 +2353,11 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Small Caps: the font's own small capitals when it has them.
 - Glyphs panel: recent glyphs keep their size.
 - PSD: names of fonts such as Arial Rounded MT Bold are read correctly.
+- Number fields in dialogs and panels: Shift + arrow moves by ten steps, Ctrl + arrow by a tenth of a step.
+- Keyboard Shortcuts › Taskspaces: the keys of Select and Mask and Content-Aware Fill can be changed. Apply to All
+  Commands gives a tool's key to the same tool in these taskspaces.
+- Brush Settings: double-clicking a slider restores the value of a new brush.
+- A layer at 0% Fill in a special mode (Color Burn, Difference…) leaves the colors underneath untouched.
 - In the **Character** panel, an out-of-range value is replaced by the closest one.
 - Type: Horizontal and Vertical Type and the two Type Mask tools (`T`): a click starts point text, a drag a paragraph box; font, style, size, anti-aliasing, alignment and colour in the options bar and in the floating Contextual Task Bar under the text being typed (font, size, colour, alignment, Warp Text; drag it by its grip, pin or reset its position, Window › Contextual Task Bar); Ctrl+Enter or Esc commits, Ctrl+. cancels; text layers stay editable through resizing and transforms; Type menu: anti-aliasing, orientation, Create Work Path, Convert to Shape, point/paragraph conversion, Rasterize Type Layer
 - While editing text, Alt+Backspace and Alt+Delete delete a word. Ctrl+Shift+L, C, R, J or F aligns the whole text left,

@@ -113,6 +113,7 @@ cycles through them in toolbar order. Set the delay in **Preferences › Tools**
 | W, R, B, L, H, Z (Select and Mask) | Quick Selection and Object Selection, Refine Edge Brush, Brush, Lasso and Polygonal Lasso, Hand, Zoom |
 | O, M, V, A, T, K, Y, F (Select and Mask) | Onion Skin, Marching Ants, Overlay, On Black, On White, Black & White, On Layers, next view |
 | J, P, X held, E, [ and ] (Select and Mask) | show edge, show original, image without the view, add or subtract, brush size |
+| Shift + ↑ or ↓, Ctrl + ↑ or ↓ (number field in a dialog or panel) | ten steps, a tenth of a step |
 | B, L, H, Z (Content-Aware Fill) | Sampling Brush, Lasso, Hand, Zoom |
 | E, [ and ], Ctrl+H (Content-Aware Fill) | next tool mode, brush size, hide the sampling area tint |
 
