@@ -1634,7 +1634,7 @@ void halftone(Win& win, const Effect& e, const Rect& bounds, SampleType sample)
 // diffuse le masque avant le grain et la mise en couleur.
 constexpr int diffuseRadius = 12;
 
-void diffuseGlow(Win& win, const Effect& e, const Rect& bounds)
+void diffuseGlow(Win& win, const Effect& e, const Rect& bounds, const FloatImage& px)
 {
     static constexpr double gain[] = {0, 0.75, 1, 1.05, 1.1, 1.15, 1.2, 1.25, 1.3, 1.35, 1.4,
                                       1.45, 1.5, 1.6, 1.7, 1.8, 2, 2.5, 3, 3.5, 4};
@@ -1661,9 +1661,30 @@ void diffuseGlow(Win& win, const Effect& e, const Rect& bounds)
             for (int x = 0; x < w; ++x)
                 mask[y * w + x] = static_cast<float>(sketchTone(src[std::clamp(x - diffuseRadius, 0, win.w - 1)]));
         });
-        squareAverage(mask, w, h, side, 1);
+        // La couleur cachée d'un pixel transparent ne luit pas sur ses voisins : chaque pixel compte
+        // selon son opacité. Une opacité partout égale ne change rien (PhotoCraft #28660).
+        std::vector<float> cover, weight;
+        const auto alphaAt = [&](size_t i) { const float a = px[4 * i + 3]; return a > 0 ? std::min(a, 1.0f) : 0.0f; };
+        for (size_t i = 1; i < win.c.size() && cover.empty(); ++i)
+            if (alphaAt(i) != alphaAt(0)) cover.resize(mask.size());
+        if (!cover.empty()) {
+            parallelFor(static_cast<size_t>(h), [&](size_t y) {
+                const size_t row = static_cast<size_t>(std::clamp(static_cast<int>(y) - diffuseRadius, 0, win.h - 1)) * win.w;
+                for (int x = 0; x < w; ++x) cover[y * w + x] = alphaAt(row + static_cast<size_t>(std::clamp(x - diffuseRadius, 0, win.w - 1)));
+            });
+            weight = cover;
+            squareAverage(weight, w, h, side, 1, SampleType::F32);
+        }
+        const auto average = [&] {
+            if (cover.empty()) return squareAverage(mask, w, h, side, 1);
+            for (size_t i = 0; i < mask.size(); ++i) mask[i] *= cover[i];
+            squareAverage(mask, w, h, side, 1, SampleType::F32);
+            for (size_t i = 0; i < mask.size(); ++i)
+                mask[i] = weight[i] > 0 ? std::clamp(std::floor(mask[i] / weight[i] + 1e-3f), 0.0f, 255.0f) : 0.0f;
+        };
+        average();
         for (auto& v : mask) v = curve[static_cast<int>(v)];
-        squareAverage(mask, w, h, side, 1);
+        average();
     }
     each(win, [&](size_t i, int x, int y) {
         const size_t j = static_cast<size_t>(y - win.y0 + diffuseRadius) * w + (x - win.x0 + diffuseRadius);
@@ -3335,7 +3356,7 @@ void applyEffect(const Effect& e, Win& win, const std::vector<uint8_t>& hidden, 
     }
     case SumiE: sumiE(win, e); break;
     // ---- Distorsion
-    case DiffuseGlow: diffuseGlow(win, e, bounds); break;
+    case DiffuseGlow: diffuseGlow(win, e, bounds, px); break;
     case Glass: glass(win, e, bounds); break;
     case OceanRipple: {
         const float s = 2 * e.scale + g("rippleSize") * 1.2f, mag = oceanAmplitude(e), drift = oceanDrift(e);

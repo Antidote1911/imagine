@@ -2423,26 +2423,33 @@ float shearCurveAt(std::vector<std::array<float, 2>> points, float t)
     return naturalAt(points, naturalSpline(points), t);
 }
 
+// Le déplacement se compte en pixels le long du grand axe : il ne dépend pas de la taille de l'image (PhotoCraft #32472).
 void zigzag(FloatImage& px, int w, int h, Rect frame, float amount, float ridges, ZigZagStyle style)
 {
-    const float cx = frame.x + frame.w / 2.0f, cy = frame.y + frame.h / 2.0f, rr = std::min(frame.w, frame.h) / 2.0f;
-    const float a = std::clamp(amount / 100, -1.0f, 1.0f), k = std::max(0.5f, std::clamp(ridges, 0.0f, 20.0f));
+    const float a = std::clamp(amount / 100, -1.0f, 1.0f), k = std::clamp(ridges, 0.0f, 20.0f);
+    if (frame.empty() || a == 0 || k == 0) return;
+    const Ellipse e = ellipseOf(frame);
+    const float scale = std::max(e.hx, e.hy);
     constexpr float pi = 3.14159265f;
-    remap(px, w, h, frame, false, [&](float x, float y) -> std::pair<float, float> {
-        const float dx = x - cx, dy = y - cy, r = std::sqrt(dx * dx + dy * dy);
-        if (r >= rr || r <= 0 || a == 0) return {x, y};
-        const float rn = r / rr, wv = std::sin(2 * pi * k * rn) * (1 - rn);
-        float radial = 0, angular = 0;
+    remap(px, w, h, frame, false, [&](float sx, float sy) -> std::pair<float, float> {
+        // La formule suit les positions entières des pixels, pas leur centre
+        const float x = sx - 0.5f, y = sy - 0.5f;
+        const float p = (x - e.cx) / e.hx, q = (y - e.cy) / e.hy, u = std::hypot(p, q);
+        if (u >= 1 || u == 0) return {sx, sy};
+        const float s = std::sin(pi * k * u), wave = a * (1 - u) * s * s;
         switch (style) {
-        case ZigZagStyle::OutFromCenter: radial = a * wv * rr / (4 * k); break;
-        case ZigZagStyle::AroundCenter: angular = a * wv * pi / (2 * k); break;
-        case ZigZagStyle::PondRipples:
-            radial = a * wv * rr / (8 * k);
-            angular = a * wv * pi / (4 * k);
-            break;
+        case ZigZagStyle::OutFromCenter: {
+            const float shift = 50 * wave / (scale * u);
+            return {sx - shift * e.hx * p, sy - shift * e.hy * q};
         }
-        const float th = std::atan2(dy, dx) + angular, rs = std::max(0.0f, r + radial);
-        return {cx + rs * std::cos(th), cy + rs * std::sin(th)};
+        case ZigZagStyle::PondRipples: {
+            const float shift = 200 * wave / scale;
+            return {sx + shift * e.hx, sy + shift * e.hy};
+        }
+        case ZigZagStyle::AroundCenter: break;
+        }
+        const float turn = -200 * wave / 57, c = std::cos(turn), d = std::sin(turn);
+        return {e.cx + e.hx * (p * c - q * d) + 0.5f, e.cy + e.hy * (p * d + q * c) + 0.5f};
     });
 }
 

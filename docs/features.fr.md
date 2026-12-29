@@ -1770,6 +1770,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Dans Lueur diffuse, les tons clairs répandent la couleur d’arrière-plan sur les zones
   voisines. Augmentez l’atténuation pour limiter cette lumière aux reflets les plus vifs.
   La granularité ajoute du bruit au masque après la diffusion.
+  La couleur cachée des pixels transparents ne luit pas sur leurs voisins.
   Dans Grain photo, Zone de lumière choisit les tons à éclaircir en fonction de l’image.
   Le réglage Intensité dose cet éclaircissement. Le grain modifie la luminosité sans
   déplacer les seuils. Réduisez le grain à zéro pour ne garder que les hautes lumières.

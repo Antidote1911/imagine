@@ -40,6 +40,10 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 ### Après la version 0.47.0
 
+- [x] Série 427 : Zigzag déplace les pixels d'un nombre de pixels mesuré, dans l'ellipse du cadre, avec une formule par style ;
+  Replis à 0 ne change rien et l'aperçu se calcule en taille réelle (PhotoCraft #32472).
+- [x] Série 427 : dans Lueur diffuse, la couleur cachée des pixels transparents ne luit plus sur leurs voisins (PhotoCraft #28660).
+  Les tons restent ceux réglés sur nos 79 rendus de référence, pas ceux de PhotoCraft (#28598).
 - [x] Calques et sélections, série 427 (`test_426_calques.cpp`) : Sélection d'objet et Sélection rapide sur un groupe ou un calque
       uni (#12863, #12933) ; mode Masque en Multicouche, annuler, rétablir et Ctrl+2 gardent la bonne cible (#20747, #20748,
       #19850) ; refus de ce qui perdrait l'effet d'un filtre dynamique non pris en charge (#15448) ; aperçu de transformation dans

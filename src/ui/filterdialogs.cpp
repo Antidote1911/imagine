@@ -3229,9 +3229,8 @@ std::optional<LastFilter> runZigZag(QWidget* parent, Session* session)
     const auto r = runFilter(dlg, session, QObject::tr("Zigzag"), [amount, ridges, style, frame] {
         const float a = static_cast<float>(amount->value()), k = static_cast<float>(ridges->value());
         const auto st = static_cast<img::ZigZagStyle>(style->currentIndex());
-        return scalable([a, k, st, frame](double scale) {
-            return Fn([a, k, st, box = scaledRect(frame, scale)](img::FloatImage& px, int w, int h, int x0, int y0) { img::zigzag(px, w, h, box.translated(-x0, -y0), a, k, st); }, img::FilterReach::Canvas, kChannels);
-        }, -1);
+        // Des ondes de quelques pixels : l'aperçu se calcule en taille réelle (PhotoCraft #32472)
+        return Fn([a, k, st, frame](img::FloatImage& px, int w, int h, int x0, int y0) { img::zigzag(px, w, h, frame.translated(-x0, -y0), a, k, st); }, img::FilterReach::Canvas, kChannels);
     });
     if (r) {
         remember(QStringLiteral("zigzagAmount"), amount->value());

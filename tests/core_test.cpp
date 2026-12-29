@@ -17414,6 +17414,36 @@ static void testFilters()
     FloatImage zz = flat(9, 9, 0.6f, 0.6f, 0.6f);
     img::zigzag(zz, 9, 9, {0, 0, 9, 9}, 50, 5, img::ZigZagStyle::PondRipples);
     CHECK(std::abs(zz[(4 * 9 + 2) * 4] - 0.6f) < 1e-4f);
+    // Où chaque style lit l'image, sur une rampe de coordonnées (PhotoCraft #32472)
+    {
+        using Z = img::ZigZagStyle;
+        const auto ramp = [](int w, int h) {
+            FloatImage p(static_cast<size_t>(w * h) * 4, 1.0f);
+            for (int i = 0; i < w * h; ++i) p[i * 4] = float(i % w) / 255, p[i * 4 + 1] = float(i / w) / 255;
+            return p;
+        };
+        struct Read { Z style; float amount; int x, y; float sx, sy; };
+        for (const Read& r : {Read{Z::OutFromCenter, 50, 192, 128, 179.5f, 128}, Read{Z::OutFromCenter, -50, 192, 128, 204.5f, 128},
+                              Read{Z::PondRipples, 100, 136, 128, 255, 255}, Read{Z::PondRipples, -50, 192, 128, 142, 78},
+                              Read{Z::AroundCenter, 50, 192, 128, 168.9f, 78.8f}, Read{Z::AroundCenter, -50, 192, 128, 168.9f, 177.2f},
+                              Read{Z::PondRipples, 50, 151, 151, 192.9f, 192.9f}, Read{Z::OutFromCenter, 50, 170, 150, 167.1f, 148.5f},
+                              Read{Z::AroundCenter, 50, 100, 120, 98.9f, 126.4f}}) {
+            FloatImage p = ramp(256, 256);
+            img::zigzag(p, 256, 256, {0, 0, 256, 256}, r.amount, 5, r.style);
+            const float near = r.y == 128 ? 0.5f : 1.5f;
+            const float* at = &p[static_cast<size_t>(r.y * 256 + r.x) * 4];
+            CHECK(std::abs(at[0] * 255 - r.sx) < near && std::abs(at[1] * 255 - r.sy) < near);
+        }
+        // Les ondes remplissent l'ellipse du cadre ; à zéro, rien ne bouge
+        const FloatImage flatRamp = ramp(512, 256);
+        FloatImage wide = flatRamp;
+        img::zigzag(wide, 512, 256, {0, 0, 512, 256}, 0, 5, Z::OutFromCenter);
+        img::zigzag(wide, 512, 256, {0, 0, 512, 256}, 50, 0, Z::OutFromCenter);
+        CHECK(wide == flatRamp);
+        img::zigzag(wide, 512, 256, {0, 0, 512, 256}, 50, 5, Z::OutFromCenter);
+        CHECK(std::abs(wide[(128 * 512 + 384) * 4] * 255 - 371.5f) < 0.5f);
+        CHECK(wide[0] == flatRamp[0] && wide[(128 * 512 + 256) * 4] == flatRamp[(128 * 512 + 256) * 4]);
+    }
     // Flou optimisé : le bruit faible est lissé, un bord franc reste ; Contour seul : blanc sur le bord, noir ailleurs
     FloatImage sb = flat(10, 1, 0.2f, 0.2f, 0.2f);
     for (int x = 5; x < 10; ++x) sb[x * 4] = 0.9f;
@@ -50275,6 +50305,17 @@ void testFilterGallery()
             return p;
         };
         CHECK(g::reach({e}) == 24);
+        // La couleur cachée des pixels transparents ne luit pas sur les autres (PhotoCraft #28660)
+        {
+            img::FloatImage half(4 * 81, 0.0f);
+            for (int j = 0; j < 40; ++j) half[4 * j + 3] = 1;
+            img::FloatImage black = half;
+            for (int j = 40; j < 81; ++j) std::fill_n(&half[4 * j], 3, 1.f);
+            g::apply({e}, half, 81, 1, area.x, area.y, area);
+            g::apply({e}, black, 81, 1, area.x, area.y, area);
+            CHECK(std::equal(half.begin(), half.begin() + 4 * 40, black.begin()));
+            CHECK(half[39 * 4] == 0);
+        }
         auto p = line(0, 81);
         CHECK(p[24 * 4] == 0 && p[25 * 4] == 1.f / 255 && p[39 * 4] == 112.f / 255);
         CHECK(p[39 * 4 + 3] == 0.75f && p[40 * 4] == 1);
