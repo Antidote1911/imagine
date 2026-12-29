@@ -345,7 +345,7 @@ private slots:
     void historyLogInMetadata()
     {
         const Preferences saved = Preferences::load();
-        const auto restore = qScopeGuard([&] { saved.save(); });
+        const auto restore = qScopeGuard([&] { restorePreferences(saved); });
         QTemporaryDir dir;
         MainWindow w;
         CanvasWidget* canvas = open(w, 40, 30);

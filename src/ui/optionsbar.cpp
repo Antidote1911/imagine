@@ -1081,8 +1081,9 @@ QToolButton* OptionsBar::symmetryButton()
     styleSyncs_.push_back([this, b, menu, off, transform] {
         const std::optional<img::Symmetry> s = symmetryInForce ? symmetryInForce() : std::nullopt;
         b->setChecked(s.has_value());
+        const int type = !s ? -1 : s->curve ? recorder::Op::SymmetryCurves + static_cast<int>(*s->curve) : static_cast<int>(s->mode);
         for (QAction* a : menu->actions())
-            if (a->data().isValid()) a->setChecked(s && a->data().toInt() == static_cast<int>(s->mode));
+            if (a->data().isValid()) a->setChecked(a->data().toInt() == type);
         off->setEnabled(s.has_value());
         transform->setEnabled(s.has_value());
     });

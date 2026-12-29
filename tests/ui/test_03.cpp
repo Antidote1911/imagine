@@ -432,7 +432,7 @@ private slots:
     void arrowBundlePreferences()
     {
         const Preferences saved = Preferences::load();
-        const auto restore = qScopeGuard([&] { saved.save(); });
+        const auto restore = qScopeGuard([&] { restorePreferences(saved); });
         MainWindow w;
         w.resize(1200, 800);
         w.show();
@@ -6024,7 +6024,7 @@ private slots:
     {
         using List = img::TextContent::List;
         const Preferences saved = Preferences::load();
-        const auto restore = qScopeGuard([&] { saved.save(); });
+        const auto restore = qScopeGuard([&] { restorePreferences(saved); });
         Preferences prefs;
         QVERIFY(prefs.textAutoLists);
         QTimer::singleShot(0, this, [] {

@@ -128,7 +128,7 @@ private slots:
     void psdKeepsItsMergedImage()
     {
         const Preferences saved = Preferences::load();
-        const auto restore = qScopeGuard([saved] { saved.save(); });
+        const auto restore = qScopeGuard([saved] { restorePreferences(saved); });
         const auto prefer = [](int choice) {
             Preferences p = Preferences::load();
             p.maximizePsd = choice;

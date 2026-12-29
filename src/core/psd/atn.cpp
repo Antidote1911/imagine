@@ -2150,14 +2150,15 @@ constexpr const char* kCafColor[] = {"cafColorAdaptationNone", "cafColorAdaptati
 constexpr const char* kCafRotation[] = {"cafRotationAmountNone", "cafRotationAmountLow", "cafRotationAmountMedium", "cafRotationAmountHigh", "cafRotationAmountFull"};
 constexpr const char* kCafOutput[] = {"cafOutputToCurrentLayer", "cafOutputToNewLayer", "cafOutputToDuplicateLayer"};
 
-// Dispersion, dans la seule forme relevée : Adapter et Répéter les pixels de bord (PhotoCraft #10603). Les réglages de la boîte,
-// puis la carte, comme les écrit imagine-cli
+// Dispersion (PhotoCraft #10603, qui ne joue qu'Adapter et Répéter les pixels de bord). Juxtaposer et Boucler s'écrivent comme dans
+// le filtre dynamique d'un PSD (psdfilters.cpp). Les réglages de la boîte, puis la carte, comme les écrit imagine-cli
 constexpr std::string_view kMapKey = "x:map=";
-std::vector<std::string> displaceValues(int across, int down, const std::string& path)
+std::vector<std::string> displaceValues(int across, int down, bool tile, bool wrap, const std::string& path)
 {
+    const auto choice = [](bool on) { return on ? "b:1" : "b:0"; };
     json::Value map = json::Value::object();
     map.set("path", path);
-    return {"-", "s:" + std::to_string(across), "-", "s:" + std::to_string(down), "-", "b:1", "b:0", "b:0", "b:1", "c:0", std::string(kMapKey) + map.dump()};
+    return {"-", "s:" + std::to_string(across), "-", "s:" + std::to_string(down), "-", choice(!tile), choice(tile), choice(wrap), choice(!wrap), "c:0", std::string(kMapKey) + map.dump()};
 }
 Mapped displaceStep(const Descriptor& d)
 {
@@ -2165,8 +2166,9 @@ Mapped displaceStep(const Descriptor& d)
     const auto whole = [](const Value* v) { return v && v->type == Value::Type::Integer && std::abs(v->number) <= 999; };
     const std::string path = localPath(d.get("DspF"));
     if (!only(d, {"HrzS", "VrtS", "DspM", "UndA", "DspF"}) || !whole(across) || !whole(down) || path.empty()) return {};
-    if (d.enumValue("DspM") != "StrF" || d.enumValue("UndA") != "RptE") return {};
-    return {stepOf("filter.distort.displace", displaceValues(static_cast<int>(across->number), static_cast<int>(down->number), path), true)};
+    const std::string fit = d.enumValue("DspM"), edges = d.enumValue("UndA");
+    if ((fit != "StrF" && fit != "Tile") || (edges != "RptE" && edges != "WrpA")) return {};
+    return {stepOf("filter.distort.displace", displaceValues(static_cast<int>(across->number), static_cast<int>(down->number), fit == "Tile", edges == "WrpA", path), true)};
 }
 
 // Importer et incorporer, Importer et lier : le fichier, et sa place autour du centre (PhotoCraft #10603)
@@ -3555,9 +3557,11 @@ std::optional<Descriptor> displaceTo(const std::vector<std::string>& values)
     const auto f = fieldsOf({values.begin(), values.end() - 1});
     if (!path || !path->isString() || !f || f->numbers.size() != 2) return std::nullopt;
     const int across = static_cast<int>(f->numbers[0]), down = static_cast<int>(f->numbers[1]);
-    if (displaceValues(across, down, path->toString()) != values) return std::nullopt; // Juxtaposer et Boucler ne sont pas relevés
-    return std::move(Descriptor().with("HrzS", Value::integer(across)).with("VrtS", Value::integer(down)).with("DspM", Value::enumeration("DspM", "StrF"))
-                         .with("UndA", Value::enumeration("UndA", "RptE")).with("DspF", pathValue(path->toString())));
+    int form = 0;
+    while (form < 4 && displaceValues(across, down, form & 1, form & 2, path->toString()) != values) ++form;
+    if (form == 4) return std::nullopt;
+    return std::move(Descriptor().with("HrzS", Value::integer(across)).with("VrtS", Value::integer(down)).with("DspM", Value::enumeration("DspM", form & 1 ? "Tile" : "StrF"))
+                         .with("UndA", Value::enumeration("UndA", form & 2 ? "WrpA" : "RptE")).with("DspF", pathValue(path->toString())));
 }
 
 std::optional<Descriptor> boardTo(const Op& o)

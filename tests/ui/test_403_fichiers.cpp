@@ -138,7 +138,7 @@ private slots:
     {
         const Preferences saved = Preferences::load();
         const auto restore = qScopeGuard([saved] {
-            saved.save();
+            restorePreferences(saved);
             ColorMenu::showColors = saved.showMenuColors;
         });
         QVERIFY(Preferences().showMenuColors);
@@ -341,7 +341,7 @@ private slots:
         const Preferences saved = Preferences::load();
         const auto clean = qScopeGuard([saved] {
             QSettings().remove(QStringLiteral("dialogs/fullScreenSkip"));
-            saved.save();
+            restorePreferences(saved);
         });
         for (const bool home : {true, false}) {
             Preferences p = saved;

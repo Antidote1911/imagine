@@ -2466,7 +2466,7 @@ private slots:
     void springToolKeys()
     {
         const auto prefs = Preferences::load();
-        const auto restore = qScopeGuard([&] { prefs.save(); });
+        const auto restore = qScopeGuard([&] { restorePreferences(prefs); });
         auto brief = prefs;
         brief.springTimingMs = Preferences{}.springTimingMs; // le délai par défaut, allongé pour les autres essais
         brief.save();
@@ -2629,7 +2629,7 @@ private slots:
     void rotatedFitAndGestures()
     {
         const auto prefs = Preferences::load();
-        const auto restore = qScopeGuard([&] { prefs.save(); });
+        const auto restore = qScopeGuard([&] { restorePreferences(prefs); });
         MainWindow w;
         w.resize(1200, 800);
         w.show();
@@ -4362,7 +4362,7 @@ private slots:
     void historyBrushIndexed()
     {
         const Preferences saved = Preferences::load();
-        const auto restore = qScopeGuard([&] { saved.save(); });
+        const auto restore = qScopeGuard([&] { restorePreferences(saved); });
         Preferences prefs = saved;
         prefs.quickFormat = 0;
         prefs.quickSmaller = true;

@@ -1724,7 +1724,7 @@ private slots:
         QVERIFY(askPreferences(nullptr, edited, 0));
         QVERIFY(edited.ignoreRotation);
         const Preferences kept = Preferences::load();
-        const auto restore = qScopeGuard([&] { kept.save(); });
+        const auto restore = qScopeGuard([&] { restorePreferences(kept); });
         edited = kept;
         edited.ignoreRotation = true;
         edited.save();
@@ -2650,7 +2650,7 @@ private slots:
     {
         const auto initial = Preferences::load();
         const auto restore = qScopeGuard([&] {
-            initial.save();
+            restorePreferences(initial);
             QSettings().remove(QStringLiteral("filter/gallery"));
             QSettings().remove(QStringLiteral("filter/galleryPreset/chrome"));
         });

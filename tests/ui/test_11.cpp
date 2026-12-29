@@ -3492,7 +3492,7 @@ private slots:
         };
         // Les effets de la galerie par leur nom, au menu Filtre
         const auto initial = Preferences::load();
-        const auto restore = qScopeGuard([&] { initial.save(); });
+        const auto restore = qScopeGuard([&] { restorePreferences(initial); });
         auto prefs = initial;
         prefs.galleryMenus = true;
         prefs.save();
@@ -4813,7 +4813,7 @@ private slots:
         const auto words = SpellingDialog::userWords();
         const auto restore = qScopeGuard([&] {
             SpellingDialog::setUserWords(words);
-            saved.save();
+            restorePreferences(saved);
         });
         SpellingDialog::setUserWords({});
         Preferences prefs;

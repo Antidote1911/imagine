@@ -137,7 +137,7 @@ private slots:
         const Preferences prefs = Preferences::load();
         const auto restore = qScopeGuard([&] {
             img::colorSettings() = kept;
-            prefs.save();
+            restorePreferences(prefs);
         });
         img::colorSettings() = {};
         img::colorSettings().rgb = "display-p3";
@@ -241,7 +241,7 @@ private slots:
     {
         const Preferences prefs = Preferences::load();
         const auto restore = qScopeGuard([&] {
-            prefs.save();
+            restorePreferences(prefs);
             CapsLock::instance().force(std::nullopt);
         });
         const auto kinds = [](bool precise) {

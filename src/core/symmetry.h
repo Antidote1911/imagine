@@ -36,6 +36,7 @@ struct Symmetry {
     std::string source;
     uint64_t layer = 0; // numéro du calque de forme ou du masque vectoriel d'où vient l'axe ; 0 : un tracé du panneau
     std::vector<std::array<double, 4>> axis;
+    std::optional<SymmetryCurve> curve; // mode Path : le type courbe qui a fait ce tracé
 
     // Le mode pour un document : centré ; le diagonal suit la diagonale du document
     static Symmetry forDocument(SymmetryMode mode, int width, int height);

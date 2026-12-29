@@ -169,7 +169,7 @@ private slots:
         QVERIFY(step.values == usual.values);
     }
 
-    // Dispersion avec sa carte, un fichier local ; seule la forme Adapter et Répéter les pixels de bord se joue (PhotoCraft #10603)
+    // Dispersion avec sa carte, un fichier local (PhotoCraft #10603) ; les autres formes que les quatre de la boîte sont gardées
     void displaceStep()
     {
         const auto displace = [](const QString& path, const char* fit = "StrF", const char* edge = "RptE") {
@@ -181,7 +181,8 @@ private slots:
         const auto step = displace(white);
         QCOMPARE(QString::fromStdString(step.command), QStringLiteral("filter.distort.displace"));
         QVERIFY(same(step, "displace"));
-        QVERIFY(kept(displace(white, "Tile")) && kept(displace(white, "StrF", "WrpA")));
+        QVERIFY(same(displace(white, "Tile"), "displace") && same(displace(white, "StrF", "WrpA"), "displace"));
+        QVERIFY(kept(displace(white, "Autr")) && kept(displace(white, "StrF", "Autr")));
         for (const QString& path : elsewhere()) QVERIFY2(kept(displace(path)), qPrintable(path));
         MainWindow w;
         w.newDocument(40, 20, true);

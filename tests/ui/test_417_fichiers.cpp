@@ -335,7 +335,7 @@ private slots:
     void historyLogValues()
     {
         const Preferences saved = Preferences::load();
-        const auto restore = qScopeGuard([&] { saved.save(); });
+        const auto restore = qScopeGuard([&] { restorePreferences(saved); });
         QTemporaryDir dir;
         const QString path = dir.filePath("journal.txt");
         Preferences prefs = saved;

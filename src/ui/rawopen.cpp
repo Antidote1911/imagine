@@ -10,6 +10,7 @@
 #include "core/gps.h"
 #include "core/smartobject.h"
 #include "session.h"
+#include "windowplace.h"
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -563,6 +564,7 @@ static bool develop(const QString& path, std::span<const uint8_t> bytes, img::Do
     if (parent && (previous || defaults.interactive)) {
         Session temp(result, Session::tr("Ouvrir"));
         CameraRawDialog dlg(parent, &temp);
+        keepWindowPlace(dlg, QStringLiteral("cameraRaw/geometry"));
         dlg.opening(path, settings, source.crop, previous != nullptr);
         if (dlg.exec() != QDialog::Accepted) {
             error.clear();

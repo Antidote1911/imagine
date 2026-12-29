@@ -7,6 +7,7 @@
 #include "scaledslider.h"
 #include "startfolder.h"
 #include "undokeys.h"
+#include "windowplace.h"
 
 #include <QApplication>
 #include <QButtonGroup>
@@ -971,6 +972,7 @@ std::optional<LastFilter> runCameraRawFilter(QWidget* parent, Session* session)
 {
     if (!session->canAdjust()) return std::nullopt;
     CameraRawDialog dlg(parent, session);
+    keepWindowPlace(dlg, QStringLiteral("cameraRaw/geometry"));
     if (dlg.exec() != QDialog::Accepted) return std::nullopt;
     const img::CameraRaw p = dlg.settings();
     if (p.isIdentity()) return std::nullopt; // rien à faire (PhotoCraft)

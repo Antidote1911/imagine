@@ -234,7 +234,7 @@ private slots:
     {
         QFETCH(QString, suffix);
         const Preferences before = Preferences::load();
-        const auto restore = qScopeGuard([&] { before.save(); });
+        const auto restore = qScopeGuard([&] { restorePreferences(before); });
         Preferences prefs = before;
         prefs.autoUpdateDocuments = true;
         prefs.save();

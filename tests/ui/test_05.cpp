@@ -4004,7 +4004,7 @@ private slots:
     void columnSizeUnits()
     {
         const auto initial = Preferences::load();
-        const auto restore = qScopeGuard([&] { initial.save(); });
+        const auto restore = qScopeGuard([&] { restorePreferences(initial); });
         Preferences start = initial;
         start.columnWidth = 180;
         start.columnGutter = 11.99927;
@@ -4108,7 +4108,7 @@ private slots:
     {
         const auto initial = Preferences::load();
         const auto restore = qScopeGuard([&] {
-            initial.save();
+            restorePreferences(initial);
             QSettings().remove(QStringLiteral("new"));
             QApplication::clipboard()->clear();
         });
