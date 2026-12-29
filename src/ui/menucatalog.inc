@@ -598,6 +598,7 @@
 {"Texte", "Déformer le texte…", "", "type.warpText", "Type", "Warp Text…"},
 {"Texte", "Correspondance de police…", "", "type.matchFont", "Type", "Match Font…"},
 {"Texte", "---", "", "---", "Type", "---"},
+{"Texte/Taille de l'aperçu de la police", "Aucune", "", "type.fontPreviewSize.off", "Type/Font Preview Size", "None"},
 {"Texte/Taille de l'aperçu de la police", "Petite", "", "type.fontPreviewSize.small", "Type/Font Preview Size", "Small"},
 {"Texte/Taille de l'aperçu de la police", "Moyenne", "", "type.fontPreviewSize.medium", "Type/Font Preview Size", "Medium"},
 {"Texte/Taille de l'aperçu de la police", "Grande", "", "type.fontPreviewSize.large", "Type/Font Preview Size", "Large"},

@@ -32,7 +32,7 @@ private:
 class TitleBar : public QWidget {
     Q_OBJECT
 public:
-    TitleBar(QWidget* window, QMenuBar* menus);
+    TitleBar(QWidget* window, QMenuBar* menus, bool system = false); // system : la fenêtre a le cadre du système, la barre ne garde que les menus
     QMenuBar* menus() const { return menus_; }
     QString title() const;
     // Agrandie ou non : le bouton du milieu dessine « Agrandir » ou « Restaurer »
@@ -50,6 +50,7 @@ private:
 
     QWidget* window_;
     QMenuBar* menus_;
+    const bool system_;
     QLabel* title_;
     CaptionButton* minimize_;
     CaptionButton* maximize_;

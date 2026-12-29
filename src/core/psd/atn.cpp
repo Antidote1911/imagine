@@ -395,6 +395,7 @@ constexpr Plain kPlain[] = {
     {"", "placedLayerConvertToEmbedded", "Convert to Embedded", "layer.smartObjects.convertToEmbedded", true},
     {"", "imageStackConvertSmartObject", "Stack Mode", "layer.smartObjects.stackMode.none"},
     {"", "artboardFromLayerGroupEvent", "Artboard from Group", "layer.new.artboardFromGroup", true},
+    {"", "recordMeasurements", "Record Measurements", "image.analysis.recordMeasurements", true},
 };
 
 // Mode d'empilement d'un objet dynamique : la classe du module et le nom que Photoshop écrit à côté (PhotoCraft 05d3c0bf27)
@@ -423,6 +424,7 @@ constexpr const char* kTrimSides[] = {"Top ", "Left", "Btom", "Rght"};
 
 // Les noms des évènements dont le code est aussi la classe d'un filtre ou d'un réglage, ou lu plus bas
 constexpr std::pair<const char*, const char*> kNames[] = {
+    {"Expr", "export"},
     {"GsnB", "gaussianBlur"}, {"MtnB", "motionBlur"}, {"SmrB", "smartBlur"}, {"RdlB", "radialBlur"}, {"UnsM", "unsharpMask"},
     {"AdNs", "addNoise"}, {"Mdn ", "median"}, {"DstS", "dustAndScratches"}, {"HghP", "highPass"}, {"Mxm ", "maximum"},
     {"Mnm ", "minimum"}, {"Ofst", "offset"}, {"Msc ", "mosaic"}, {"Mztn", "mezzotint"}, {"ClrH", "colorHalftone"},
@@ -2190,6 +2192,78 @@ Mapped placeStep(const Descriptor& d)
     return std::isfinite(o.v[5]) && std::abs(o.v[5]) <= 360 ? playable(o) : Mapped{};
 }
 
+// Une action par son nom, seule ou dans son ensemble : le texte d'un Op::Play ; vide : autre chose
+std::string actionTarget(const Refs& r)
+{
+    const auto named = [](const Ref& f, std::string_view cls) { return f.kind == "name" && f.classId == cls && !f.value.empty(); };
+    if (r.empty() || r.size() > 2 || !named(r[0], "Actn") || (r.size() == 2 && !named(r[1], "ASet"))) return {};
+    return joined(r[0].value, r.size() == 2 ? r[1].value : std::string());
+}
+
+// Insérer une condition. Photoshop n'a qu'un code à quatre lettres (PhotoCraft CONDITION_CODES)
+constexpr const char* kConditions[] = {"always", "never", "isOpen", "landscape", "square", "portrait", "modeIsRGB", "modeIsCMYK", "modeIsGrayscale", "modeIsLab", "modeIsBitmap",
+                                       "modeIsIndexed", "modeIsDuotone", "modeIsMultichannel", "depth8", "depth16", "depth32", "unsaved", "hasSelection", "hasLayers",
+                                       "hasAlphaChannels", "isBackground", "isPixelLayer", "isAdjustmentLayer", "isShapeLayer", "isTypeLayer", "isSmartObject", "isLayerGroup",
+                                       "isLocked", "isVisible", "hasPixelMask", "hasVectorMask", "hasEffects"};
+constexpr const char* kHasLayers = "Lyrs";
+Mapped conditionalStep(const Descriptor& d)
+{
+    Conditional c{.condition = d.enumValue("null") == kHasLayers ? std::string("hasLayers") : d.enumValue("null"), .then = {}, .otherwise = {}};
+    if (!only(d, {"null", "then", "else"}) || std::ranges::find(kConditions, c.condition, [](const char* s) { return std::string_view(s); }) == std::end(kConditions)) return {};
+    for (const auto& [key, to] : {std::pair{"then", &c.then}, std::pair{"else", &c.otherwise}})
+        if (d.get(key) && (*to = actionTarget(refsOf(d, key))).empty()) return {};
+    return playable(conditionalOp(c));
+}
+
+// Enregistrer pour le web (Expr) : le fichier, ou le dossier où chaque document garde son nom, et ce que Photoshop dit des
+// réglages ; le reste est celui de départ (PhotoCraft export_from)
+constexpr std::pair<const char*, web::Format> kWebFormats[] = {{"PN24", web::Format::Png24}, {"PN8 ", web::Format::Png8}, {"JPEG", web::Format::Jpeg}, {"GIFf", web::Format::Gif}, {"WBMP", web::Format::Wbmp}};
+constexpr std::pair<const char*, bool web::Settings::*> kWebFlags[] = {{"Intr", &web::Settings::interlaced}, {"Trns", &web::Settings::transparency}, {"EICC", &web::Settings::embedIcc},
+                                                                       {"Prgr", &web::Settings::progressive}, {"Optm", &web::Settings::optimized}};
+constexpr const char* kWebMatte[] = {"MttR", "MttG", "MttB"};
+Mapped webStep(const Descriptor& d)
+{
+    const Descriptor* u = d.obj("Usng");
+    if (!u) return {};
+    WebExport w;
+    w.path = localPath(d.get("In  ") ? d.get("In  ") : u->get("In  "));
+    w.folder = u->flag("DIDr", false);
+    if (w.path.empty()) return {};
+    web::Settings& s = w.settings;
+    if (u->get("Fmt ")) {
+        std::string code = u->enumValue("Fmt ");
+        code.resize(4, ' ');
+        const auto at = std::ranges::find(kWebFormats, code, [](const auto& f) { return std::string_view(f.first); });
+        if (at == std::end(kWebFormats)) return {};
+        s.format = at->second;
+    }
+    for (const auto& [key, field] : kWebFlags) s.*field = u->flag(key, s.*field);
+    const auto whole = [&](const char* key, int now, int from, int to) {
+        const double v = num(*u, key, now);
+        return std::isfinite(v) ? static_cast<int>(std::lround(std::clamp(v, double(from), double(to)))) : now;
+    };
+    s.quality = whole("Qlty", s.quality, 0, 100);
+    if (whole("NCol", 0, 0, 256) > 0) s.colors = whole("NCol", 256, 2, 256);
+    if (u->flag("Mtt ", true) && std::ranges::all_of(kWebMatte, [&](const char* key) { return u->get(key); })) {
+        Rgb8 matte{};
+        for (size_t k = 0; k < 3; ++k) matte[k] = static_cast<uint8_t>(whole(kWebMatte[k], 255, 0, 255));
+        s.matte = matte;
+    }
+    return playable(webOp(w));
+}
+
+// Vérifier l'orthographe : la propriété de tous les calques de texte, et « Vérifier tous les calques » (PhotoCraft spell_check_from)
+constexpr const char* kSpelling[] = {"x:allLayers=0", "x:allLayers=1"};
+Mapped spellingStep(const Descriptor& d)
+{
+    const Refs r = refsOf(d, "null");
+    const Descriptor* u = d.obj("Usng");
+    const Value* all = u ? u->get("checkAll") : nullptr;
+    if (d.items.size() != 2 || r.size() != 2 || r[0].kind != "prop" || r[0].classId != "Prpr" || r[0].value != "spellCheck" || !is(r[1], "TxLr", "Al  ")) return {};
+    if (!all || u->classId != "spellCheck" || u->items.size() != 1 || all->type != Value::Type::Boolean) return {};
+    return {stepOf("edit.checkSpelling", {kSpelling[all->number != 0]}, true)};
+}
+
 // Le fond d'un plan de travail, et sa taille prédéfinie : un plan d'après un groupe, ou un changement de fond dans les Propriétés.
 // Les repères du plan et un cadre qui ne change pas ne se jouent pas (PhotoCraft #10603)
 Mapped boardStep(const Descriptor& d, bool edits)
@@ -2838,11 +2912,13 @@ Mapped map(const Item& it)
     if (code == kContentFillEvent) return contentFillStep(d);
     if (code == kPerspectiveWarpEvent) return perspectiveWarpStep(d);
     if (code == "Ply ") {
-        const Refs r = refsOf(d, "null");
-        const auto named = [](const Ref& f, std::string_view cls) { return f.kind == "name" && f.classId == cls && !f.value.empty(); };
-        if (!only(d, {"null"}) || r.empty() || r.size() > 2 || !named(r[0], "Actn") || (r.size() == 2 && !named(r[1], "ASet"))) return {};
-        return playable({.kind = Op::Kind::Play, .text = joined(r[0].value, r.size() == 2 ? r[1].value : std::string())});
+        const std::string target = actionTarget(refsOf(d, "null"));
+        return only(d, {"null"}) && !target.empty() ? playable({.kind = Op::Kind::Play, .text = target}) : Mapped{};
     }
+    if (code == "conditional") return conditionalStep(d);
+    if (code == "Expr") return webStep(d);
+    if (code == "spellCheck") return spellingStep(d);
+    if (code == "animationFramesFromLayers") return {{}, true}; // une animation d'images, qu'Imagine n'a pas : le document n'y perd rien
     if (const int combine = combineOf(code); combine != Op::Replace) {
         if (code == "AddT" || code == "SbtF" || code == "IntW") return shapeStep(d, combine);
         const char* other = code == "Add " ? "T   " : code == "Sbtr" ? "From" : "With";
@@ -3473,6 +3549,7 @@ std::optional<Descriptor> displaceTo(const std::vector<std::string>& values)
 std::optional<Descriptor> boardTo(const Op& o)
 {
     const bool edits = o.kind == Op::Kind::BoardBackground;
+    if (edits && o.v[4] != 0) return std::nullopt; // Photoshop ne change que le plan actif
     const auto [preset, frame] = edits ? parted(o.text) : std::pair{o.text, std::string()};
     const auto edges = numbersFrom(frame);
     if (edits && edges.size() != 4) return std::nullopt;
@@ -3491,6 +3568,30 @@ std::optional<Descriptor> boardTo(const Op& o)
     if (edits) d.with("changeSizes", Value::integer(8));
     d.with("changeBackground", Value::integer(1));
     return d;
+}
+
+Value actionReference(const std::string& target)
+{
+    const auto [name, set] = parted(target);
+    Refs to{{"name", "Actn", "", name}};
+    if (!set.empty()) to.push_back({"name", "ASet", "", set});
+    return reference(to);
+}
+
+std::optional<Descriptor> webTo(const Op& o)
+{
+    const auto w = webExport(o);
+    if (!w || w->path.empty()) return std::nullopt;
+    const web::Settings& s = w->settings;
+    const auto format = std::ranges::find(kWebFormats, s.format, [](const auto& f) { return f.second; });
+    if (format == std::end(kWebFormats)) return std::nullopt; // WebP
+    Descriptor u("SaveForWeb");
+    u.with("Op  ", Value::enumeration("SWOp", "OpSa")).with("Fmt ", Value::enumeration("IRFm", format->first));
+    if (w->folder) u.with("DIDr", Value::boolean(true));
+    for (const auto& [key, field] : kWebFlags) u.with(key, Value::boolean(s.*field));
+    u.with("Qlty", Value::integer(s.quality)).with("NCol", Value::integer(s.colors)).with("Mtt ", Value::boolean(s.matte.has_value()));
+    for (size_t k = 0; s.matte && k < 3; ++k) u.with(kWebMatte[k], Value::integer((*s.matte)[k]));
+    return std::move(Descriptor().with("Usng", Value::obj(std::move(u))).with("In  ", pathValue(w->path)));
 }
 
 // L'évènement d'un geste enregistré dans Imagine ; rien : Photoshop n'en a pas. L'appelant vérifie qu'il se relit tel quel.
@@ -3780,12 +3881,21 @@ std::optional<Event> opEvent(const std::vector<Op>& all)
         return Event{"Opn ", "open", "Open", std::move(Descriptor().with("null", pathValue(path)))};
     }
     case K::Play: {
-        const auto [name, set] = parted(o.text);
-        if (name.empty()) return std::nullopt;
-        Refs to{{"name", "Actn", "", name}};
-        if (!set.empty()) to.push_back({"name", "ASet", "", set});
-        return Event{"Ply ", "play", "Play", std::move(Descriptor().with("null", reference(to)))};
+        if (parted(o.text).first.empty()) return std::nullopt;
+        return Event{"Ply ", "play", "Play", std::move(Descriptor().with("null", actionReference(o.text)))};
     }
+    case K::Conditional: {
+        const auto c = conditional(o);
+        if (!c) return std::nullopt;
+        Descriptor d;
+        d.with("null", Value::enumeration("Cndt", c->condition == "hasLayers" ? kHasLayers : c->condition.c_str()));
+        if (!c->then.empty()) d.with("then", actionReference(c->then));
+        if (!c->otherwise.empty()) d.with("else", actionReference(c->otherwise));
+        return Event{"", "conditional", "If", std::move(d)};
+    }
+    case K::WebFile:
+        if (auto d = webTo(o)) return Event{"Expr", "export", "Export", std::move(*d)};
+        return std::nullopt;
     case K::PerspectiveCrop: {
         const auto n = numbersFrom(o.text);
         if (n.size() != 10) return std::nullopt; // sans son centre optique
@@ -4129,6 +4239,10 @@ std::optional<Event> eventOf(const ActionStep& s)
         for (const StackEvent& m : kStackModes)
             if (std::string_view(s.command).substr(kStackCommand.size()) == m.mode)
                 return Event{"", "applyImageStackPluginRenderer", "Stack Mode", std::move(Descriptor().with("imageStackPlugin", objectClass(m.id)).with("Nm  ", Value::str(m.label)))};
+    if (s.command == "edit.checkSpelling" && s.values.size() == 1 && s.values[0].starts_with("x:"))
+        return Event{"", "spellCheck", "Check Spelling",
+                     std::move(Descriptor().with("null", reference({{"prop", "Prpr", "", "spellCheck"}, {"Enmr", "TxLr", "Ordn", "Al  "}}))
+                                   .with("Usng", Value::obj(std::move(Descriptor("spellCheck").with("checkAll", Value::boolean(s.values[0] == kSpelling[1]))))))};
     if (s.command == "filter.distort.displace")
         if (auto d = displaceTo(s.values)) return Event{"", "displace", "Displace", std::move(*d)};
     if (s.command == "image.trap")
@@ -5314,26 +5428,133 @@ std::optional<ActionPlace> called(const std::vector<ActionSet>& sets, const std:
     return own ? own : matches == 1 ? found : std::nullopt;
 }
 
+Op conditionalOp(const Conditional& c) { return {.kind = Op::Kind::Conditional, .text = c.condition + '\x1e' + c.then + '\x1e' + c.otherwise}; }
+
+std::optional<Conditional> conditional(const Op& o)
+{
+    if (o.kind != Op::Kind::Conditional) return std::nullopt;
+    const auto f = split(o.text, '\x1e');
+    if (f.size() != 3) return std::nullopt;
+    return Conditional{std::string(f[0]), std::string(f[1]), std::string(f[2])};
+}
+
+bool holds(std::string_view c, const Document* doc, bool unsaved)
+{
+    if (!doc || c == "always") return c == "always";
+    const int w = doc->width(), h = doc->height();
+    if (c == "isOpen") return true;
+    if (c == "landscape") return w > h;
+    if (c == "square") return w == h;
+    if (c == "portrait") return h > w;
+    static constexpr std::pair<std::string_view, ColorMode> modes[] = {{"modeIsRGB", ColorMode::Rgb}, {"modeIsCMYK", ColorMode::Cmyk}, {"modeIsGrayscale", ColorMode::Grayscale},
+                                                                       {"modeIsLab", ColorMode::Lab}, {"modeIsBitmap", ColorMode::Bitmap}, {"modeIsIndexed", ColorMode::Indexed},
+                                                                       {"modeIsDuotone", ColorMode::Duotone}, {"modeIsMultichannel", ColorMode::Multichannel}};
+    for (const auto& [name, mode] : modes)
+        if (c == name) return doc->color.format.mode == mode;
+    if (c == "depth8") return doc->color.format.sample == SampleType::U8;
+    if (c == "depth16") return doc->color.format.sample == SampleType::U16;
+    if (c == "depth32") return doc->color.format.sample == SampleType::F32;
+    if (c == "unsaved") return unsaved;
+    if (c == "hasSelection") return doc->hasSelection();
+    if (c == "hasLayers") return std::ranges::any_of(doc->layers(), [](const Layer& l) { return !l.background; }); // autre chose que le seul Arrière-plan
+    if (c == "hasAlphaChannels") return std::ranges::any_of(doc->channels, [](const AlphaChannel& a) { return !a.quickMask; });
+    const Layer* l = doc->activeLayer();
+    if (!l) return false;
+    if (c == "isBackground") return l->background;
+    if (c == "isPixelLayer") return l->hasPixels() && !l->text && !l->smart && !l->video && !l->background;
+    if (c == "isAdjustmentLayer") return l->isAdjustment();
+    if (c == "isShapeLayer") return l->shape;
+    if (c == "isTypeLayer") return l->text != nullptr;
+    if (c == "isSmartObject") return l->smart != nullptr;
+    if (c == "isLayerGroup") return l->group && !l->frame;
+    if (c == "isLocked") return l->locks != 0 || l->background;
+    if (c == "isVisible") return l->visible;
+    if (c == "hasPixelMask") return l->mask.has_value();
+    if (c == "hasVectorMask") return l->vmask && !l->shape && !l->frame; // non la forme elle-même
+    if (c == "hasEffects") return l->style && !l->style->items.empty();
+    return false;
+}
+
+Op webOp(const WebExport& w)
+{
+    const web::Settings& s = w.settings;
+    const auto rgb = [](const Rgb8& c) { return c[0] * 65536.0 + c[1] * 256.0 + c[2]; };
+    std::vector<double> n{double(s.format), double(s.table), double(s.colors), double(s.dither), double(s.ditherAmount), double(s.transparency), double(s.transparencyDither),
+                          double(s.transparencyAmount), s.matte ? rgb(*s.matte) : -1.0, double(s.interlaced), double(s.webSnap), double(s.lossy), double(s.quality), double(s.lossless),
+                          double(s.progressive), double(s.optimized), double(s.embedIcc), double(s.metadata), double(s.convertToSrgb), double(w.width), double(w.height), double(w.resample),
+                          double(w.slices), double(w.html)};
+    for (const auto& [from, to] : w.shifted) n.push_back(rgb(from)), n.push_back(rgb(to));
+    std::string text;
+    for (const double x : n) text += (text.empty() ? "" : ";") + numberText(x);
+    return {.kind = Op::Kind::WebFile, .v = {double(w.folder)}, .text = joined(w.path, text)};
+}
+
+std::optional<WebExport> webExport(const Op& o)
+{
+    if (o.kind != Op::Kind::WebFile) return std::nullopt;
+    const auto [path, settings] = parted(o.text);
+    const std::vector<double> n = numbersFrom(settings);
+    constexpr size_t kFields = 24;
+    if (n.size() < kFields || n.size() % 2 || n.size() > kFields + 512 || !std::ranges::all_of(n, [](double x) { return x >= -1 && x <= 0xffffff; })) return std::nullopt;
+    const auto rgb = [](double x) { const auto c = static_cast<uint32_t>(std::max(x, 0.0)); return Rgb8{static_cast<uint8_t>(c >> 16), static_cast<uint8_t>(c >> 8), static_cast<uint8_t>(c)}; };
+    const auto at = [&n](size_t i, int from, int to) { return static_cast<int>(std::clamp(n[i], double(from), double(to))); };
+    WebExport w{.path = path, .folder = o.v[0] != 0};
+    web::Settings& s = w.settings;
+    s.format = static_cast<web::Format>(at(0, 0, static_cast<int>(web::Format::Wbmp)));
+    s.table = static_cast<web::Table>(at(1, 0, static_cast<int>(web::Table::Grayscale)));
+    s.colors = at(2, 2, 256);
+    s.dither = static_cast<DitherKind>(at(3, 0, 3));
+    s.ditherAmount = at(4, 0, 100);
+    s.transparency = at(5, 0, 1);
+    s.transparencyDither = static_cast<DitherKind>(at(6, 0, 3));
+    s.transparencyAmount = at(7, 0, 100);
+    if (n[8] >= 0) s.matte = rgb(n[8]);
+    s.interlaced = at(9, 0, 1);
+    s.webSnap = at(10, 0, 100);
+    s.lossy = at(11, 0, 100);
+    s.quality = at(12, 0, 100);
+    s.lossless = at(13, 0, 1);
+    s.progressive = at(14, 0, 1);
+    s.optimized = at(15, 0, 1);
+    s.embedIcc = at(16, 0, 1);
+    s.metadata = static_cast<web::Metadata>(at(17, 0, static_cast<int>(web::Metadata::All)));
+    s.convertToSrgb = at(18, 0, 1);
+    w.width = at(19, 0, kMaxDocumentSide), w.height = at(20, 0, kMaxDocumentSide), w.resample = at(21, 0, 4), w.slices = at(22, -1, 2);
+    w.html = at(23, 0, 1);
+    for (size_t k = kFields; k < n.size(); k += 2) w.shifted.emplace_back(rgb(n[k]), rgb(n[k + 1]));
+    return w;
+}
+
 namespace {
-// L'action qu'appelle une étape Exécuter ou Traitement par lots (PhotoCraft actions.rename, called_actions)
+// Une action qu'appelle une étape Exécuter, Traitement par lots ou une condition (PhotoCraft actions.rename, called_actions)
 struct Call {
     Op op;
     std::string target; // « action, ensemble », comme le texte d'un Op::Play
+    bool otherwise = false; // la branche « sinon » d'une condition
 };
-std::optional<Call> callOf(const ActionStep& s)
+std::vector<Call> callsOf(const ActionStep& s)
 {
     auto o = s.command == kActionPhotoshopStep || s.command == "file.automate.batch" ? op(s.values) : std::nullopt;
-    if (!o) return std::nullopt;
-    if (o->kind == Op::Kind::Play) return Call{*o, o->text};
-    if (const auto b = batch(*o)) return Call{*o, joined(b->action, b->set)};
-    return std::nullopt;
+    if (!o) return {};
+    if (o->kind == Op::Kind::Play) return {{*o, o->text}};
+    if (const auto b = batch(*o)) return {{*o, joined(b->action, b->set)}};
+    std::vector<Call> out;
+    if (const auto c = conditional(*o)) {
+        if (!c->then.empty()) out.push_back({*o, c->then});
+        if (!c->otherwise.empty()) out.push_back({*o, c->otherwise, true});
+    }
+    return out;
 }
 
-void retarget(ActionStep& s, Op o, const std::string& name, const std::string& set)
+void retarget(ActionStep& s, const Call& call, const std::string& name, const std::string& set)
 {
+    Op o = call.op;
     if (auto b = batch(o)) {
         b->action = name, b->set = set;
         o = batchOp(*b);
+    } else if (auto c = conditional(o)) {
+        (call.otherwise ? c->otherwise : c->then) = joined(name, set);
+        o = conditionalOp(*c);
     } else o.text = joined(name, set);
     s.values = {value(o)};
     s.photoshop.clear(); // l'évènement d'origine garde l'ancien nom
@@ -5342,17 +5563,19 @@ void retarget(ActionStep& s, Op o, const std::string& name, const std::string& s
 // Les étapes qui jouent une action de reached, avant que rename ne change son nom ; follow les réécrit après
 template <class Reached, class Rename, class Follow> void renamed(std::vector<ActionSet>& sets, const Reached& reached, const Rename& rename, const Follow& follow)
 {
-    std::vector<ActionStep*> calls;
+    std::vector<std::pair<ActionStep*, size_t>> calls; // et le rang de l'appel dans l'étape
     for (ActionSet& s : sets)
         for (Action& a : s.actions)
             for (ActionStep& step : a.steps)
-                if (const auto call = callOf(step))
-                    if (const auto to = called(sets, call->target, s.name); to && reached(*to)) calls.push_back(&step);
+                for (size_t k = 0; const Call& call : callsOf(step)) {
+                    if (const auto to = called(sets, call.target, s.name); to && reached(*to)) calls.emplace_back(&step, k);
+                    ++k;
+                }
     rename();
-    for (ActionStep* step : calls) {
-        const Call call = *callOf(*step);
+    for (const auto& [step, k] : calls) {
+        const Call call = callsOf(*step)[k];
         const auto [name, set] = parted(call.target);
-        follow(*step, call.op, name, set);
+        follow(*step, call, name, set);
     }
 }
 } // namespace
@@ -5362,7 +5585,7 @@ void renameAction(std::vector<ActionSet>& sets, ActionPlace at, const std::strin
     std::string& now = sets[at.set].actions[at.action].name;
     if (now == name) return;
     renamed(sets, [&](ActionPlace to) { return to == at; }, [&] { now = name; },
-            [&](ActionStep& step, const Op& o, const std::string&, const std::string& set) { retarget(step, o, name, set); });
+            [&](ActionStep& step, const Call& call, const std::string&, const std::string& set) { retarget(step, call, name, set); });
 }
 
 void renameSet(std::vector<ActionSet>& sets, size_t set, const std::string& name)
@@ -5370,8 +5593,8 @@ void renameSet(std::vector<ActionSet>& sets, size_t set, const std::string& name
     std::string& now = sets[set].name;
     if (now == name) return;
     renamed(sets, [&](ActionPlace to) { return to.set == set; }, [&] { now = name; },
-            [&](ActionStep& step, const Op& o, const std::string& action, const std::string& where) {
-                if (!where.empty()) retarget(step, o, action, name);
+            [&](ActionStep& step, const Call& call, const std::string& action, const std::string& where) {
+                if (!where.empty()) retarget(step, call, action, name);
             });
 }
 
@@ -5381,11 +5604,13 @@ CarriedAction carried(const std::vector<ActionSet>& sets, ActionPlace at)
     const auto packed = [&](ActionPlace from) {
         Action a = sets[from.set].actions[from.action];
         for (ActionStep& step : a.steps)
-            if (const auto call = callOf(step))
-                if (const auto to = called(sets, call->target, sets[from.set].name)) {
+            for (size_t k = 0; k < callsOf(step).size(); ++k) {
+                const Call call = callsOf(step)[k]; // relu : le premier appel peut venir de changer
+                if (const auto to = called(sets, call.target, sets[from.set].name)) {
                     if (std::ranges::find(reached, *to) == reached.end()) reached.push_back(*to);
-                    if (const std::string& set = sets[to->set].name; !set.empty() && parted(call->target).second != set) retarget(step, call->op, parted(call->target).first, set);
+                    if (const std::string& set = sets[to->set].name; !set.empty() && parted(call.target).second != set) retarget(step, call, parted(call.target).first, set);
                 }
+            }
         return a;
     };
     CarriedAction out{packed(at), {}};

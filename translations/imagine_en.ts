@@ -239,6 +239,154 @@
 <context>
     <name>ActionsPanel</name>
     <message>
+        <source>Toujours</source>
+        <translation>Always</translation>
+    </message>
+    <message>
+        <source>Jamais</source>
+        <translation>Never</translation>
+    </message>
+    <message>
+        <source>Un document est ouvert</source>
+        <translation>A document is open</translation>
+    </message>
+    <message>
+        <source>Le document est en paysage</source>
+        <translation>Document is landscape</translation>
+    </message>
+    <message>
+        <source>Le document est carré</source>
+        <translation>Document is square</translation>
+    </message>
+    <message>
+        <source>Le document est en portrait</source>
+        <translation>Document is portrait</translation>
+    </message>
+    <message>
+        <source>Le document est en Couleurs RVB</source>
+        <translation>Document is RGB Color</translation>
+    </message>
+    <message>
+        <source>Le document est en Couleurs CMJN</source>
+        <translation>Document is CMYK Color</translation>
+    </message>
+    <message>
+        <source>Le document est en Niveaux de gris</source>
+        <translation>Document is Grayscale</translation>
+    </message>
+    <message>
+        <source>Le document est en Couleurs Lab</source>
+        <translation>Document is Lab Color</translation>
+    </message>
+    <message>
+        <source>Le document est en Bitmap</source>
+        <translation>Document is Bitmap</translation>
+    </message>
+    <message>
+        <source>Le document est en Couleurs indexées</source>
+        <translation>Document is Indexed Color</translation>
+    </message>
+    <message>
+        <source>Le document est en Bichromie</source>
+        <translation>Document is Duotone</translation>
+    </message>
+    <message>
+        <source>Le document est en Multicouche</source>
+        <translation>Document is Multichannel</translation>
+    </message>
+    <message>
+        <source>Le document est en 8 bits par couche</source>
+        <translation>Document is 8 Bits/Channel</translation>
+    </message>
+    <message>
+        <source>Le document est en 16 bits par couche</source>
+        <translation>Document is 16 Bits/Channel</translation>
+    </message>
+    <message>
+        <source>Le document est en 32 bits par couche</source>
+        <translation>Document is 32 Bits/Channel</translation>
+    </message>
+    <message>
+        <source>Le document a des modifications non enregistrées</source>
+        <translation>Document has unsaved changes</translation>
+    </message>
+    <message>
+        <source>Le document a une sélection</source>
+        <translation>Document has a selection</translation>
+    </message>
+    <message>
+        <source>Le document a des calques</source>
+        <translation>Document has layers</translation>
+    </message>
+    <message>
+        <source>Le document a des couches alpha</source>
+        <translation>Document has alpha channels</translation>
+    </message>
+    <message>
+        <source>Le calque est l&apos;arrière-plan</source>
+        <translation>Layer is the background</translation>
+    </message>
+    <message>
+        <source>Le calque est un calque de pixels</source>
+        <translation>Layer is a pixel layer</translation>
+    </message>
+    <message>
+        <source>Le calque est un calque de réglage</source>
+        <translation>Layer is an adjustment layer</translation>
+    </message>
+    <message>
+        <source>Le calque est un calque de forme</source>
+        <translation>Layer is a shape layer</translation>
+    </message>
+    <message>
+        <source>Le calque est un calque de texte</source>
+        <translation>Layer is a type layer</translation>
+    </message>
+    <message>
+        <source>Le calque est un objet dynamique</source>
+        <translation>Layer is a smart object</translation>
+    </message>
+    <message>
+        <source>Le calque est un groupe</source>
+        <translation>Layer is a group</translation>
+    </message>
+    <message>
+        <source>Le calque est verrouillé</source>
+        <translation>Layer is locked</translation>
+    </message>
+    <message>
+        <source>Le calque est visible</source>
+        <translation>Layer is visible</translation>
+    </message>
+    <message>
+        <source>Le calque a un masque de fusion</source>
+        <translation>Layer has a layer mask</translation>
+    </message>
+    <message>
+        <source>Le calque a un masque vectoriel</source>
+        <translation>Layer has a vector mask</translation>
+    </message>
+    <message>
+        <source>Le calque a des effets</source>
+        <translation>Layer has effects</translation>
+    </message>
+    <message>
+        <source>Si</source>
+        <translation>If</translation>
+    </message>
+    <message>
+        <source>Enregistrer pour le web</source>
+        <translation>Save for Web</translation>
+    </message>
+    <message>
+        <source>Alors : %1</source>
+        <translation>Then: %1</translation>
+    </message>
+    <message>
+        <source>Sinon : %1</source>
+        <translation>Else: %1</translation>
+    </message>
+    <message>
         <source>Attribuer un profil</source>
         <translation>Assign Profile</translation>
     </message>
@@ -3814,10 +3962,6 @@
     <message>
         <source>Aucune zone peinte à soustraire. Décochez d&apos;abord « Supprimer après chaque trait » pour en peindre une.</source>
         <translation>No brushed area to subtract from. Turn off &quot;Remove after each stroke&quot; to brush one first.</translation>
-    </message>
-    <message>
-        <source>Impossible d&apos;utiliser l&apos;outil Pièce : la zone sélectionnée est vide.</source>
-        <translation>Could not use the Patch Tool because the selected area is empty.</translation>
     </message>
     <message>
         <source>Déplacer l&apos;annotation</source>
@@ -12391,6 +12535,14 @@ Fill: %3%</translation>
 <context>
     <name>MainWindow</name>
     <message>
+        <source>Créer un groupe</source>
+        <translation>Create New Group</translation>
+    </message>
+    <message>
+        <source>Créer une forme</source>
+        <translation>Create New Shape</translation>
+    </message>
+    <message>
         <source>« %1 » est le fichier d&apos;un document ouvert, que l&apos;action ne remplace pas.</source>
         <translation>“%1” is the file of an open document, which the action does not replace.</translation>
     </message>
@@ -12907,10 +13059,6 @@ Fill: %3%</translation>
     <message>
         <source>Caractère</source>
         <translation>Character</translation>
-    </message>
-    <message>
-        <source>Impossible d&apos;utiliser l&apos;outil Pièce : la zone sélectionnée est vide.</source>
-        <translation>Could not use the Patch Tool because the selected area is empty.</translation>
     </message>
     <message>
         <source>Paragraphe</source>
@@ -16367,6 +16515,10 @@ Do you want to continue?</translation>
     <message>
         <source>Le fichier lié « %1 » est introuvable.</source>
         <translation>The linked file “%1” could not be found.</translation>
+    </message>
+    <message>
+        <source>Le contenu de l&apos;objet dynamique n&apos;a aucun calque visible à combiner.</source>
+        <translation>The smart object&apos;s contents have no visible layers to combine.</translation>
     </message>
     <message>
         <source>Mettre à jour les objets dynamiques</source>
@@ -21787,6 +21939,26 @@ Use higher values to reduce the shakiness of brush strokes</translation>
 <context>
     <name>PresetPanel</name>
     <message>
+        <source>Créer un groupe</source>
+        <translation>Create New Group</translation>
+    </message>
+    <message>
+        <source>Groupe</source>
+        <translation>Group</translation>
+    </message>
+    <message>
+        <source>Créer un dégradé</source>
+        <translation>Create New Gradient</translation>
+    </message>
+    <message>
+        <source>Créer un motif</source>
+        <translation>Create New Pattern</translation>
+    </message>
+    <message>
+        <source>Supprimer</source>
+        <translation>Delete</translation>
+    </message>
+    <message>
         <source>Grille</source>
         <translation>Grid</translation>
     </message>
@@ -21926,6 +22098,30 @@ Use higher values to reduce the shakiness of brush strokes</translation>
 </context>
 <context>
     <name>Preferences</name>
+    <message>
+        <source>Curseurs de couleur dynamiques</source>
+        <translation>Dynamic Color Sliders</translation>
+    </message>
+    <message>
+        <source>Les curseurs du panneau Couleur montrent la couleur que donnerait chaque position.</source>
+        <translation>The Color panel&apos;s sliders show the color each position would give.</translation>
+    </message>
+    <message>
+        <source>Utiliser la barre de titre du système</source>
+        <translation>Use System Title Bar</translation>
+    </message>
+    <message>
+        <source>Remplace la barre de titre d&apos;Imagine par celle du système. Prend effet au prochain lancement.</source>
+        <translation>Replaces Imagine&apos;s title bar with the system&apos;s. Takes effect at the next launch.</translation>
+    </message>
+    <message>
+        <source>Afficher le nom du fichier dans la barre de titre</source>
+        <translation>Show File Name in Title Bar</translation>
+    </message>
+    <message>
+        <source>Décochée, la barre de titre ne montre que le nom de l&apos;application ; les onglets donnent déjà celui du fichier.</source>
+        <translation>When off, the title bar shows only the application&apos;s name; the tabs already show the file&apos;s.</translation>
+    </message>
     <message>
         <source>Ouvrir les EXR sans espace colorimétrique en ACEScg</source>
         <translation>Open color-less EXR as ACEScg</translation>
@@ -35238,6 +35434,14 @@ Use higher values to reduce the shakiness of brush strokes</translation>
 <context>
     <name>core</name>
     <message>
+        <source>Une couche supplémentaire du TIFF n&apos;a pas été importée : un document en garde 53.</source>
+        <translation>One extra TIFF channel was not imported: a document keeps 53.</translation>
+    </message>
+    <message>
+        <source>%1 couches supplémentaires du TIFF n&apos;ont pas été importées : un document en garde 53.</source>
+        <translation>%1 extra TIFF channels were not imported: a document keeps 53.</translation>
+    </message>
+    <message>
         <source>un PSD ne connaît pas les calques liés par propriété : ce calque y a son propre contenu. Conservez un fichier Imagine pour garder le lien</source>
         <translation>a PSD has no layers linked by property: this layer has its own content there. Keep an Imagine file to keep the link</translation>
     </message>
@@ -42231,6 +42435,10 @@ Data points must be set before measurements can be recorded.</translation>
 </context>
 <context>
     <name>cli</name>
+    <message>
+        <source>« actions.conditional » demande {&quot;if&quot;: condition}</source>
+        <translation>“actions.conditional” needs {&quot;if&quot;: condition}</translation>
+    </message>
     <message>
         <source>un nombre entier est attendu</source>
         <translation>a whole number is expected</translation>

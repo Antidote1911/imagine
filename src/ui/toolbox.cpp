@@ -453,6 +453,18 @@ bool ToolBox::eventFilter(QObject* watched, QEvent* event)
             return event->type() == QEvent::ToolTip;
         }
     }
+    // Bouton d'un groupe tenu puis quitté : sa liste s'ouvre sans attendre, et le relâchement sur une ligne choisit l'outil (PhotoCraft #2301)
+    if (auto* button = qobject_cast<QToolButton*>(watched); button && event->type() == QEvent::MouseMove && button->isDown() && button->menu()) {
+        const auto* e = static_cast<QMouseEvent*>(event);
+        if ((e->buttons() & Qt::LeftButton) && !button->rect().contains(e->position().toPoint()) &&
+            std::ranges::any_of(groups_, [&](const Group& g) { return g.button == button; })) {
+            flyout_->close(true);
+            cardTimer_->stop();
+            button->setDown(false);
+            button->menu()->popup(button->mapToGlobal(QPoint(button->width() + 1, 0)));
+            return true;
+        }
+    }
     // La carte d'un outil attend que le pointeur s'arrête un moment ; un appui ou la sortie du bouton l'annule
     if (auto* button = qobject_cast<QToolButton*>(watched); button && richTooltips) {
         const auto type = event->type();

@@ -83,7 +83,7 @@ QString stepRefusal(const MainWindow& window, const img::ActionStep& step)
         for (const img::atn::Op& op : img::atn::ops(step.values)) {
             const QString text = QString::fromStdString(op.text);
             // Toute étape qui lit ou écrit un fichier, à compléter avec chaque nouveau genre d'étape à chemin
-            const bool files = op.kind == Kind::Save || op.kind == Kind::Open || op.kind == Kind::Batch || op.kind == Kind::VideoFile || op.kind == Kind::PlaceFile || op.kind == Kind::SmartFile || (op.kind == Kind::Close && op.v[0] != 0);
+            const bool files = op.kind == Kind::Save || op.kind == Kind::Open || op.kind == Kind::Batch || op.kind == Kind::VideoFile || op.kind == Kind::PlaceFile || op.kind == Kind::SmartFile || op.kind == Kind::WebFile || (op.kind == Kind::Close && op.v[0] != 0);
             const bool profile = op.kind == Kind::ConvertProfile && !img::IccProfile::builtin(op.text); // un autre nom se lirait dans le dossier courant
             if (files || profile || (op.kind == Kind::ScreenView && !commandAllowed(text))) return commandRefusal(id);
         }

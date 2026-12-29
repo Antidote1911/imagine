@@ -721,14 +721,14 @@ std::optional<LastFilter> runFilterGallery(QWidget* parent, Session* session, co
     grid->setContentsMargins(0, 6, 0, 6);
     grid->setColumnStretch(0, 1);
     rightColumn->addWidget(settings);
-    rightColumn->addStretch(1);
+    rightColumn->addStretch(45);
     auto* effects = new EffectList;
     effects->setObjectName(QStringLiteral("galleryEffects"));
     effects->setIconSize(QSize(16, 16));
     effects->setDragDropMode(QAbstractItemView::InternalMove);
     effects->setDefaultDropAction(Qt::MoveAction);
-    effects->setMinimumHeight(140);
-    rightColumn->addWidget(effects);
+    effects->setMinimumHeight(190);
+    rightColumn->addWidget(effects, 55); // un peu plus de la moitié de la place restante (PhotoCraft #10335)
     auto* effectButtons = new QHBoxLayout;
     const auto moveButton = [&](const char* object, const char* icon, const QString& tip) {
         auto* b = new QToolButton;

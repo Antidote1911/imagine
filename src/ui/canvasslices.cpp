@@ -53,6 +53,21 @@ int CanvasWidget::sliceHandleAt(QPointF pos) const
     return -1;
 }
 
+std::optional<img::ResolvedSlice> CanvasWidget::sliceUnder(QPointF docPos) const
+{
+    const QPoint p(static_cast<int>(std::floor(docPos.x())), static_cast<int>(std::floor(docPos.y())));
+    for (const img::ResolvedSlice& r : session_->resolvedSlices())
+        if (toQRect(r.rect).contains(p)) return r;
+    return std::nullopt;
+}
+
+// Le pointeur, avant l'aimantation, décide si c'est un clic : 2 pixels de l'image au plus. Une taille fixe se trace d'un clic
+// (PhotoCraft #26602)
+bool CanvasWidget::sliceClicked() const
+{
+    return !sliceMoved_ && tools_->slice.style.kind != RectStyle::FixedSize;
+}
+
 bool CanvasWidget::slicePress(QPointF pos, Qt::KeyboardModifiers mods)
 {
     if (!sliceToolActive()) return false;
@@ -63,6 +78,7 @@ bool CanvasWidget::slicePress(QPointF pos, Qt::KeyboardModifiers mods)
     if (!sliceSelectMode(mods)) {
         // Outil Tranche : une nouvelle tranche utilisateur
         if (session_->slicesLocked()) return true;
+        slicePress_ = d;
         sliceStart_ = sliceEnd_ = snapPoint(d);
         sliceDrag_ = SliceDrag::Create;
         drag_ = Drag::Slice;
@@ -121,7 +137,13 @@ void CanvasWidget::sliceMove(QPointF pos)
 {
     sliceEnd_ = sliceDrag_ == SliceDrag::Create ? snapPoint(toDoc(pos)) : toDoc(pos);
     switch (sliceDrag_) {
-    case SliceDrag::Create: update(); break;
+    case SliceDrag::Create: {
+        const QPointF at = toDoc(pos);
+        const auto far = [](double a, double b) { return std::abs(std::round(a) - std::round(b)) > 2; };
+        sliceMoved_ = sliceMoved_ || far(at.x(), slicePress_.x()) || far(at.y(), slicePress_.y());
+        update();
+        break;
+    }
     case SliceDrag::Move: {
         const QPoint at(static_cast<int>(std::lround(sliceEnd_.x())), static_cast<int>(std::lround(sliceEnd_.y())));
         if (session_->moveSlicesBy(at - sliceLast_, QString())) sliceMoved_ = true;
@@ -154,7 +176,12 @@ void CanvasWidget::sliceRelease()
     drag_ = Drag::None;
     if (kind == SliceDrag::Create) {
         const QRect r = sliceDragRect();
-        if (r.width() > 0 && r.height() > 0 && (r.width() > 1 || r.height() > 1 || tools_->slice.style.kind == RectStyle::FixedSize))
+        if (sliceClicked()) { // un clic choisit la tranche sous le pointeur
+            const auto s = sliceUnder(slicePress_);
+            if (s && s->id) session_->selectSlices({*s->id});
+            else if (s && !tools_->slice.hideAuto) session_->selectSlices({}, toQRect(s->rect));
+            else session_->selectSlices({});
+        } else if (r.width() > 0 && r.height() > 0 && (r.width() > 1 || r.height() > 1 || tools_->slice.style.kind == RectStyle::FixedSize))
             if (const uint32_t id = session_->addSlice(r, tr("Nouvelle tranche"))) session_->selectSlices({id});
     } else if (kind == SliceDrag::Move && sliceMoved_) {
         session_->commitSlices(tr("Déplacer la tranche"));
@@ -195,19 +222,15 @@ bool CanvasWidget::sliceKey(QKeyEvent* e)
 
 bool CanvasWidget::sliceDoubleClick(QPointF pos)
 {
-    if (!sliceToolActive() || !sliceSelectMode(mods_)) return false;
-    const QPointF d = toDoc(pos);
-    const QPoint p(static_cast<int>(std::floor(d.x())), static_cast<int>(std::floor(d.y())));
-    for (const img::ResolvedSlice& r : session_->resolvedSlices())
-        if (toQRect(r.rect).contains(p)) {
-            // Double-clic : Options de tranche ; une tranche automatique n'est promue que si elles changent (PhotoCraft #29408)
-            if (!r.id && session_->slicesLocked()) return true;
-            if (r.id) session_->selectSlices({*r.id});
-            else session_->selectSlices({}, toQRect(r.rect));
-            emit sliceOptionsRequested();
-            return true;
-        }
-    return false;
+    if (!sliceToolActive() || (!sliceSelectMode(mods_) && tools_->slice.style.kind == RectStyle::FixedSize)) return false;
+    const auto r = sliceUnder(toDoc(pos));
+    if (!r) return false;
+    // Double-clic : Options de tranche ; une tranche automatique n'est promue que si elles changent (PhotoCraft #29408)
+    if (!r->id && session_->slicesLocked()) return true;
+    if (r->id) session_->selectSlices({*r->id});
+    else session_->selectSlices({}, toQRect(r->rect));
+    emit sliceOptionsRequested();
+    return true;
 }
 
 void CanvasWidget::paintSlices(QPainter& p)

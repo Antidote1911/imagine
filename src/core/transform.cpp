@@ -560,6 +560,7 @@ void rotateDocument(Document& doc, double degrees, Resample method, bool flush)
         std::optional<LayerMask> mask = std::move(l.mask);
         l.fillRendering.reset();
         turnGradients(l, m.a, m.b, m.c, m.d);
+        mapFilterMask(l, [&](LayerMask& one) { transformMask(one, m, method); });
         if (!transformSmartObject(l, homographyOf(m))) { // un objet dynamique : depuis son contenu
             Layer turned = transformedLayer(l, m, method);
             if (method != Resample::Nearest && method != Resample::Bilinear) holdFloatTones(l, turned, m);

@@ -13,6 +13,7 @@
 #include "canvaswidget.h"
 #include "channelspanel.h"
 #include "colormenu.h"
+#include "colorpanel.h"
 #include "core/filtergallery.h"
 #include "core/history.h"
 #include "diagnostics.h"
@@ -964,6 +965,10 @@ void MainWindow::createMenus()
         return s ? s->pathAt(s->activePath()) : nullptr;
     };
     actionsPanel_->stepValues = [this](const img::ActionStep& step) { return actionValues(step); };
+    actionsPanel_->conditionHolds = [this](const std::string& condition) {
+        const Session* s = currentSession();
+        return img::atn::holds(condition, s ? &s->doc() : nullptr, s && s->isModified());
+    };
     actionsPanel_->playHeld = [this] { return removeHolds(); };
     actionsPanel_->stepHeld = [this](const img::ActionStep& step) {
         // Une étape de Photoshop, sans commande de menu, compte comme une commande qui change l'image
@@ -1189,9 +1194,9 @@ void MainWindow::installUpdate(const updater::Release& release)
 
 void MainWindow::setFontPreviewSize(int size)
 {
-    size = std::clamp(size, 0, 4);
+    size = std::clamp(size, -1, 4);
     optionsBar_->setFontPreviewSize(size);
-    commands_[QLatin1String(kFontPreviewIds[size])]->setChecked(true);
+    commands_[QLatin1String(kFontPreviewIds[size + 1])]->setChecked(true);
     if (size == 2) QSettings().remove(QStringLiteral("type/fontPreview"));
     else QSettings().setValue(QStringLiteral("type/fontPreview"), size);
 }
@@ -1638,6 +1643,8 @@ void MainWindow::applyPreferences()
         heldTool_.reset();
         dropOtherToolPreset();
     }
+    if (std::exchange(ColorPanel::dynamicSliders, prefs_.dynamicColorSliders) != prefs_.dynamicColorSliders && colorPanel_) colorPanel_->update();
+    updateWindowTitle();
     tools_.wheelZooms = prefs_.wheelZooms;
     toolBox_->shiftKeyForSwitch = prefs_.shiftKeyForTools;
     toolBox_->setGroupsOnHover(prefs_.toolGroupsOnHover);

@@ -561,7 +561,7 @@ void PropertiesPanel::rebuild()
     } else {
         if (l->adjustment && pagedAdjustment(*l->adjustment)) kindText = tr("Réglage"), iconName = adjustmentIcon(l->adjustment->kind);
         else if (l->adjustment) kindText = QString::fromStdString(l->name), iconName = adjustmentIcon(l->adjustment->kind);
-        else if (l->shape) kindText = tr("Calque de forme"), iconName = QStringLiteral("shapes");
+        else if (l->shape) kindText = tr("Calque de forme"), iconName = QStringLiteral("vector-shape"); // PhotoCraft #10787
         else if (l->fill) kindText = tr("Calque de remplissage"), iconName = QStringLiteral("paint-bucket");
         else if (l->frame) kindText = tr("Cadre"), iconName = QStringLiteral("image");
         else if (l->group) kindText = tr("Groupe"), iconName = QStringLiteral("folder");
@@ -734,7 +734,7 @@ void PropertiesPanel::artboardBody(QVBoxLayout* v)
             next.color = toToolColor(picked);
         }
         // Les propriétés ciblent le seul plan actif, même avec plusieurs plans sélectionnés.
-        session_->setArtboardBackground(next, session_->doc().active());
+        recorder::boardBackground(*session_, next, false);
     };
     connect(background, &QComboBox::activated, this, choose);
     connect(color, &QToolButton::clicked, this, [choose] { choose(int(Background::Custom)); });
@@ -2174,10 +2174,10 @@ void PropertiesPanel::liveShapeSection(QVBoxLayout* v, int index)
         return;
     }
     auto* size = new QHBoxLayout;
-    auto* w = field("liveShapeWidth", live.rect[2], 1, 300000, 0, tr("Largeur"));
-    auto* h = field("liveShapeHeight", live.rect[3], 1, 300000, 0, tr("Hauteur"));
-    connect(w, &QDoubleSpinBox::valueChanged, this, [edit](double x) { edit([x](img::LiveShape& n) { n.rect[2] = std::round(x); }); });
-    connect(h, &QDoubleSpinBox::valueChanged, this, [edit](double x) { edit([x](img::LiveShape& n) { n.rect[3] = std::round(x); }); });
+    auto* w = field("liveShapeWidth", live.rect[2], 1, 300000, 2, tr("Largeur"));
+    auto* h = field("liveShapeHeight", live.rect[3], 1, 300000, 2, tr("Hauteur"));
+    connect(w, &QDoubleSpinBox::valueChanged, this, [edit](double x) { edit([x](img::LiveShape& n) { n.rect[2] = x; }); });
+    connect(h, &QDoubleSpinBox::valueChanged, this, [edit](double x) { edit([x](img::LiveShape& n) { n.rect[3] = x; }); });
     size->addWidget(new QLabel(tr("L :")));
     size->addWidget(w, 1);
     size->addWidget(new QLabel(tr("H :")));

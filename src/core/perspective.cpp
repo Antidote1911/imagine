@@ -186,6 +186,7 @@ bool perspectiveCrop(Document& doc, const Quad& q, int width, int height, std::o
         std::optional<LayerMask> mask = std::move(l.mask);
         l.fillRendering.reset();
         if (l.smart) {
+            mapFilterMask(l, [&](LayerMask& m) { setMaskFromLayer(m, project(maskAsLayer(m))); });
             transformSmartObject(l, *forward);
         } else {
             l = project(l);

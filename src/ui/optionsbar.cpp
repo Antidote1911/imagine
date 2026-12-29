@@ -281,17 +281,28 @@ public:
         p->setPen(o.state & QStyle::State_Selected ? o.palette.highlightedText().color() : o.palette.text().color());
         const QRect r = o.rect.adjusted(6, 0, -6, 0);
         p->drawText(r, Qt::AlignLeft | Qt::AlignVCenter, family);
-        QFont sample(family);
-        sample.setPixelSize(OptionsBar::fontPreviewPixels(*size_));
-        p->setFont(sample);
-        p->drawText(r, Qt::AlignRight | Qt::AlignVCenter, QCoreApplication::translate("OptionsBar", "Exemple"));
+        if (*size_ >= 0) {
+            const QString words = QCoreApplication::translate("OptionsBar", "Exemple");
+            QFont sample(family);
+            sample.setPixelSize(OptionsBar::fontPreviewPixels(*size_));
+            QRect ink = QFontMetrics(sample, p->device()).tightBoundingRect(words);
+            if (const int room = r.height() - 2; ink.height() > room && room > 0) { // hautes montantes, longues descendantes : jamais rogné
+                sample.setPixelSize(std::max(1, sample.pixelSize() * room / ink.height()));
+                ink = QFontMetrics(sample, p->device()).tightBoundingRect(words);
+            }
+            p->setFont(sample);
+            p->drawText(QPointF(r.right() - ink.right(), r.top() + (r.height() - ink.height()) / 2. - ink.top()), words);
+        }
         p->restore();
     }
     QSize sizeHint(const QStyleOptionViewItem& option, const QModelIndex& index) const override
     {
         QSize s = QStyledItemDelegate::sizeHint(option, index);
-        s.setHeight(std::max(s.height(), OptionsBar::fontPreviewPixels(*size_) * 3 / 2));
-        s.setWidth(std::max(s.width(), 320));
+        if (*size_ < 0) return s;
+        // Hauteurs mesurées : une ligne ordinaire jusqu'à Moyenne, puis à peine plus que l'exemple (PhotoCraft #32325)
+        static constexpr int rows[] = {19, 19, 25, 33, 49};
+        s.setHeight(s.height() * rows[std::clamp(*size_, 0, 4)] / rows[0]);
+        s.setWidth(std::max(s.width() + 4 * OptionsBar::fontPreviewPixels(*size_), 320));
         return s;
     }
 
@@ -3440,7 +3451,8 @@ QWidget* OptionsBar::cropPage()
             } else {
                 const double low = resolution ? 0 : 1, high = resolution ? 1e9 : 300000;
                 bool ok = false;
-                const double v = QString(text).replace(QLatin1Char(','), QLatin1Char('.')).toDouble(&ok);
+                double v = QString(text).replace(QLatin1Char(','), QLatin1Char('.')).toDouble(&ok);
+                if (!resolution && !ok) v = CropSettings::parseLength(text, 0).value, ok = !std::isnan(v); // « 400 px » : 400 (PhotoCraft #32966)
                 const bool valid = text.isEmpty() || (ok && std::isfinite(v));
                 if (valid) {
                     const double value = text.isEmpty() ? 0 : std::clamp(v, low, high);
@@ -7562,13 +7574,13 @@ void OptionsBar::refresh()
 
 int OptionsBar::fontPreviewPixels(int size)
 {
-    static constexpr int px[] = {11, 14, 18, 24, 32};
+    static constexpr int px[] = {11, 14, 21, 31, 46}; // des capitales de 8, 10, 15, 22 et 33 px (PhotoCraft #32325)
     return px[std::clamp(size, 0, 4)];
 }
 
 void OptionsBar::setFontPreviewSize(int size)
 {
-    fontPreview_ = std::clamp(size, 0, 4);
+    fontPreview_ = std::clamp(size, -1, 4);
     for (const TypePage& page : typePages_)
         if (page.family) page.family->view()->reset(); // les lignes reprennent leur hauteur
 }

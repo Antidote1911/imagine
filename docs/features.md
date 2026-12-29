@@ -2048,7 +2048,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - In filter dialogs, **Alt** + Reset restores the factory values, and an out-of-range number is set to the closest allowed value,
   with an alert.
 - **Posterize**, **Threshold** and the Use Legacy option of **Brightness/Contrast** always open at their starting values.
-- An **OpenEXR** file that declares primaries other than those of ACEScg opens in linear sRGB.
+- An **OpenEXR** file that declares its primaries (Rec. 2020, Display P3, ACES2065-1, ACEScg…) opens with the matching linear
+  profile; its pixels are unchanged.
 - **Merge to HDR Pro** opens its list again when the chosen images differ in size.
 - A click inside the selection with a selection tool, in New Selection mode, removes it, except with the Magnetic Lasso.
 - An empty frame snaps by its edges. Paths to Illustrator lists saved paths before the work path.
@@ -2120,6 +2121,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   and opacity, except for what you change in the dialog.
 - **Stamp Visible**: the image goes into the active layer if it is empty, visible, unlocked, unmasked and not clipped;
   otherwise into a new layer.
+- **Stamp Visible** (Ctrl+Alt+Shift+E) merges a copy of all visible layers. **Ctrl+Alt+E** merges a copy of the active
+  layer into the pixel layer below or, with several layers selected, into a new layer. The original layers do not
+  change. Alt with a Merge command in the Layer menu does the same.
 - A panel icon you close stays closed at the next launch and in the saved workspace.
 - Changing tools during a drag drops that drag. A crop already pending goes back to its frame from before it.
 - **Pixel Aspect Ratio Correction**: the stretch is only a preview. A note says so when you turn the correction back on.
@@ -2216,7 +2220,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - In Edit › Fill › Content-Aware, **Rotation Adaptation**, **Scale** and **Mirror** let the copied parts turn, change
   size or flip.
 - **Minimize**, in a panel tab's menu, keeps only the tabs of the group. Click a tab to open it again.
-- A panel dragged out of an icon column and then closed leaves the column. The **Window** menu brings it back.
+- A panel closed in its floating window reopens at the same place from the **Window** menu, even after restarting
+  Imagine. Resetting the workspace puts it back in its icon column.
 - Alt-click **Filter › Last Filter** to reopen a plug-in's dialog too, with its last settings.
 - Photoshop actions play the steps that place, replace, relink or export a local file.
 - An action never replaces a RAW photo or the file of an open document with smart object contents.
@@ -2278,6 +2283,42 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - **Shortcuts**: if the command is greyed out, the status bar says why.
 - **Type › Language Options**: Arabic, Hindi or Farsi digits, and standard vertical Roman alignment.
 - **Perspective Crop**: the stroke of shapes follows the scaling.
+- Collapse as many panel columns as you like: each one keeps its own icon column.
+- **Auto Tone**, **Auto Contrast** and **Auto Color** work on smart objects, as an editable smart filter. They are
+  grayed out if the object already has other smart filters.
+- **Preferences › Interface › Show Channels in Color**: a channel shown alone takes its color instead of gray, on the
+  image and in the Channels panel.
+- **Actions**: a conditional step imported from Photoshop plays one action or another depending on the document (If,
+  Then, Else); `imagine-cli` offers it as `actions.conditional`. **Save for Web** is recorded and played back in an
+  action; when the suggested name is kept, only the folder is stored and each document uses its own name. The step never
+  replaces the document's own file. Check Spelling and Record Measurements play too.
+- **Preferences › Interface**: Dynamic Color Sliders (Color panel), Use System Title Bar (from the next launch) and Show
+  File Name in Title Bar.
+- **Save for Web** starts in the folder of the last successful export, otherwise next to the document. A **TIFF** with
+  more than 53 extra channels says how many were not imported. **Search** lists first the command whose name is exactly
+  what was typed.
+- Esc while dragging with the Move tool puts the layer back; while drawing a rectangular or elliptical marquee, it drops
+  it.
+- Holding a tool group button, then leaving it, opens its list.
+- Gradients, Patterns and Shapes have create and delete buttons under their list.
+- A displayed mask shows its feather and density.
+- Magic Wand: when a mask or channel is displayed instead of the image, it selects from that.
+- The filter mask follows Image Size, image rotation and Perspective Crop.
+- Lens Correction, Adaptive Wide Angle and Vanishing Point are unavailable while a mask or channel is targeted.
+- **Line**: drag a side handle to change the weight and the arrowhead width; Alt keeps the axis in place. A linked mask
+  follows the shape.
+- **Slice**: a drawn slice snaps to the edges of the others. A click selects the slice under the pointer, a double-click
+  opens its options.
+- **Crop**: the ratio fields accept a number followed by a unit, such as "400 px".
+- **Transform**: on a large layer, a dialog shows the progress. Cancel or Esc returns to the transform box.
+- **Font list**: rows are only a little higher than the sample, so the list shows more fonts at the large sizes.
+- **Custom Shape**: the shapes you create appear at the end of the options bar picker.
+- Type size, leading, baseline shift, indents and paragraph spaces are in points at the document's resolution: 24 pt is
+  100 px at 300 ppi. Existing text keeps its look; a Type tool preset saved earlier keeps its number of points.
+  `imagine-cli info` gives these lengths in points too.
+- The **Justification** box previews while you edit text; the desired value follows a minimum or maximum that passes it.
+- A refused value in the **Paragraph** panel is reported.
+- Type › Font Preview Size › **None** removes the sample from the font list.
 - In the **Character** panel, an out-of-range value is replaced by the closest one.
 - Type: Horizontal and Vertical Type and the two Type Mask tools (`T`): a click starts point text, a drag a paragraph box; font, style, size, anti-aliasing, alignment and colour in the options bar and in the floating Contextual Task Bar under the text being typed (font, size, colour, alignment, Warp Text; drag it by its grip, pin or reset its position, Window › Contextual Task Bar); Ctrl+Enter or Esc commits, Ctrl+. cancels; text layers stay editable through resizing and transforms; Type menu: anti-aliasing, orientation, Create Work Path, Convert to Shape, point/paragraph conversion, Rasterize Type Layer
 - While editing text, Alt+Backspace and Alt+Delete delete a word. Ctrl+Shift+L, C, R, J or F aligns the whole text left,

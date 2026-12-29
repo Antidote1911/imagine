@@ -65,7 +65,8 @@ protected:
     {
         QPainter p(this);
         const QRect r(5, 2, width() - 10, 8);
-        for (int x = 0; x < r.width(); ++x) p.fillRect(r.x() + x, r.y(), 1, r.height(), color(x / double(std::max(1, r.width() - 1))));
+        if (!ColorPanel::dynamicSliders) p.fillRect(r, QColor(70, 70, 70)); // piste unie
+        else for (int x = 0; x < r.width(); ++x) p.fillRect(r.x() + x, r.y(), 1, r.height(), color(x / double(std::max(1, r.width() - 1))));
         p.setPen(QColor(0, 0, 0, 90));
         p.drawRect(r.adjusted(0, 0, -1, -1));
         const double x = r.x() + position() * (r.width() - 1) + 0.5;

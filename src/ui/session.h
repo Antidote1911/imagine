@@ -1152,7 +1152,8 @@ public:
     QString lineSizeRefusal(int layer, double length, double thickness) const;
     // Cadre et pastilles de rayon sur l'image : un état pour toutes les formes. Faux si un calque est verrouillé
     bool scaleShapes(const std::vector<int>& layers, const img::Affine& m, size_t first = 0);
-    bool dragLineEnd(int layer, const img::LiveShape& line); // outil Trait : une extrémité tirée le long du trait
+    // Outil Trait : une extrémité tirée le long du trait, ou un côté en travers. turned : il est passé de l'autre côté de lui-même
+    bool dragLine(int layer, const img::LiveShape& line, bool turned = false);
     bool editShapeCorners(const std::vector<std::pair<int, img::LiveShape>>& edits);
     bool canFlipLine() const;
     void flipLine(img::Turn turn);
@@ -2432,6 +2433,15 @@ private:
     bool staysBackground(const img::Layer& l, const Floating& f) const { return l.background && f.hole && !f.selection.empty(); }
     void endSmartWarp(Floating f, std::string value);
     void endBent(const Floating& f, const std::function<std::optional<img::Rect>(img::Layer&)>& bend, const QString& label);
+    // Une transformation d'un calque de pixels, dite par ses fonctions, qui ne lisent pas la session
+    struct Bend {
+        std::function<img::Layer(const img::Layer&)> pixels, maskPart; // des pixels ; la partie sélectionnée d'un masque
+        std::function<void(img::LayerMask&)> mask;                     // un masque lié entier
+        std::function<void(img::Layer&)> vector;                       // le masque vectoriel lié
+        std::function<img::Mask(const img::Mask&, int, int)> selection;
+    };
+    void bendPixels(Floating f, const QString& name, Bend bend);
+    void carryLinkedMasks(img::Layer& l, const img::Affine& m) const;
     void vacate(img::Layer& l, const Floating& f) const; // retire de l la partie qui se transforme
     void renderClipGroup(Floating& f) const;
     std::optional<img::Resample> drawnMethod() const; // avec quoi un objet dynamique se dessine à neuf

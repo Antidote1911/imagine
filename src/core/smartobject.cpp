@@ -249,12 +249,7 @@ Layer compositeLayer(const Document& doc, const DocumentColor* host = nullptr)
 // host : format du document qui porte l'objet, s'il n'est pas en RVB 8 bits ; from reçoit le format du résultat
 Layer stackLayer(const Document& doc, StackStat stat, const DocumentColor* host, DocumentColor& from)
 {
-    std::vector<int> tops = doc.childrenOf(-1);
-    int parentGroup = -1;
-    if (tops.size() == 1 && doc.isGroup(tops.front())) {
-        parentGroup = tops.front();
-        tops = doc.childrenOf(parentGroup);
-    }
+    const std::vector<int> tops = stackFrames(doc);
     const int w = doc.width(), h = doc.height();
     const size_t pixels = static_cast<size_t>(w) * static_cast<size_t>(h);
     // En 8 bits de bout en bout, sinon en flottant dans les couleurs du contenu
@@ -268,6 +263,8 @@ Layer stackLayer(const Document& doc, StackStat stat, const DocumentColor* host,
         std::vector<Layer> block(doc.layers().begin() + s, doc.layers().begin() + t + 1);
         const int base = doc.depth(t);
         for (Layer& l : block) l.depth -= base;
+        block.back().clipped = false; // chacun pour lui-même (PhotoCraft #770)
+        block.back().blend = BlendMode::Normal;
         Document one = doc;
         one.restore(std::move(block), t - s);
         if (exact || fused) {
@@ -433,6 +430,14 @@ Layer smartContentsImage(const SmartObject& sm, const std::shared_ptr<const Docu
     cache.push_back({sm.contents, sm.stackMode, host, sm.hostProfile, image});
     if (cache.size() > 16) cache.erase(cache.begin());
     return image;
+}
+
+std::vector<int> stackFrames(const Document& doc)
+{
+    std::vector<int> tops = doc.childrenOf(-1);
+    if (tops.size() == 1 && doc.isGroup(tops.front())) tops = doc.childrenOf(tops.front());
+    std::erase_if(tops, [&](int i) { return !doc.layer(i).visible; });
+    return tops;
 }
 
 std::vector<std::shared_ptr<const void>> forgetSmartContents(const std::vector<const Document*>& contents)
@@ -844,6 +849,18 @@ LayerMask placedFilterMask(const Layer& l)
     m.x += l.x - l.smart->originX;
     m.y += l.y - l.smart->originY;
     return m;
+}
+
+void mapFilterMask(Layer& l, const std::function<void(LayerMask&)>& map)
+{
+    if (!l.smart || !l.smart->filterMask) return;
+    LayerMask m = placedFilterMask(l);
+    map(m);
+    auto sm = std::make_shared<SmartObject>(*l.smart);
+    m.x -= l.x - sm->originX;
+    m.y -= l.y - sm->originY;
+    sm->filterMask = std::move(m);
+    l.smart = std::move(sm);
 }
 
 bool changeSmartFilters(Layer& l, const Rect& canvas, const std::function<void(SmartObject&)>& edit)

@@ -2216,7 +2216,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   valeur permise, avec une alerte.
 - **Isohélie**, **Seuil** et l'option Utiliser l'ancienne version de **Luminosité/Contraste** s'ouvrent toujours aux valeurs de
   départ.
-- Un fichier **OpenEXR** qui déclare d'autres primaires que celles d'ACEScg s'ouvre en sRVB linéaire.
+- Un fichier **OpenEXR** qui déclare ses primaires (Rec. 2020, Display P3, ACES2065-1, ACEScg…) s'ouvre avec le profil linéaire
+  correspondant, sans changer ses pixels.
 - **Fusion HDR Pro** rouvre sa liste quand les images choisies n'ont pas la même taille.
 - Un clic dans la sélection avec un outil de sélection, en mode Nouvelle sélection, la supprime, sauf avec le Lasso magnétique.
 - Un cadre vide s'aligne par ses bords. Dans Tracés vers Illustrator, les tracés enregistrés viennent avant le tracé de travail.
@@ -2289,6 +2290,10 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   nom, son mode et son opacité, sauf ce que vous changez dans la boîte.
 - **Tampon des calques visibles** : l'image va dans le calque actif s'il est vide, affiché, sans verrou, masque ni
   écrêtage ; sinon dans un nouveau calque.
+- **Tampon des calques visibles** (Ctrl+Alt+Maj+E) fusionne une copie de tous les calques visibles. **Ctrl+Alt+E**
+  fusionne une copie du calque actif dans le calque de pixels du dessous ou, si plusieurs calques sont sélectionnés,
+  dans un nouveau calque. Les calques d'origine ne changent pas. Alt avec une commande Fusionner du menu Calque fait la
+  même chose.
 - Une icône de panneau fermée le reste au lancement suivant et dans l'espace de travail enregistré.
 - Changer d'outil pendant un glisser abandonne ce geste. Un recadrage déjà en attente reprend son cadre d'avant le
   geste.
@@ -2404,7 +2409,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   permettent de tourner, redimensionner ou retourner les parties copiées.
 - **Réduire**, dans le menu d'un onglet de panneau, ne garde que les onglets du groupe. Cliquez sur un onglet pour le
   rouvrir.
-- Un panneau sorti d'une colonne d'icônes puis fermé quitte la colonne. Le menu **Fenêtre** l'y ramène.
+- Un panneau fermé dans sa fenêtre flottante se rouvre à la même place avec le menu **Fenêtre**, même après avoir
+  relancé Imagine. Réinitialiser l'espace de travail le remet dans sa colonne d'icônes.
 - Alt + clic sur **Filtre › Dernier filtre** rouvre aussi la boîte d'un module externe, sur ses derniers réglages.
 - Les actions Photoshop jouent les étapes qui importent, remplacent, relient ou exportent un fichier local.
 - Une action ne remplace jamais une photo RAW ni le fichier d'un document ouvert par le contenu d'un objet dynamique.
@@ -2470,6 +2476,47 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - **Raccourcis** : si la commande est grisée, la barre d'état dit pourquoi.
 - **Texte › Options de langue** : chiffres arabes, hindi ou farsi, et alignement vertical des caractères romains.
 - **Recadrage en perspective** : le contour des formes suit la mise à l'échelle.
+- Réduisez autant de colonnes de panneaux que vous voulez : chacune garde sa propre colonne d'icônes.
+- **Ton**, **Contraste** et **Couleur automatiques** s'appliquent aux objets dynamiques, en filtre dynamique modifiable.
+  Ils sont grisés si l'objet a déjà d'autres filtres dynamiques.
+- **Préférences › Interface › Afficher les couches en couleur** : une couche montrée seule prend sa couleur au lieu
+  d'être en gris, sur l'image et dans le panneau Couches.
+- **Actions** : une étape conditionnelle importée de Photoshop joue l'une ou l'autre action selon le document (« Si », «
+  Alors », « Sinon ») ; `imagine-cli` la propose sous le nom `actions.conditional`. **Enregistrer pour le web**
+  s'enregistre et se rejoue dans une action ; si le nom proposé est gardé, seul le dossier est retenu et chaque document
+  prend son propre nom. L'étape ne remplace jamais le fichier du document. Vérifier l'orthographe et Enregistrer les
+  mesures se jouent aussi.
+- **Préférences › Interface** : « Curseurs de couleur dynamiques » (panneau Couleur), « Utiliser la barre de titre du
+  système » (au prochain lancement) et « Afficher le nom du fichier dans la barre de titre ».
+- **Enregistrer pour le web** commence dans le dossier de la dernière exportation réussie, sinon à côté du document. Un
+  **TIFF** de plus de 53 couches supplémentaires dit combien n'ont pas été importées. **Rechercher** place en premier la
+  commande dont le nom est exactement celui tapé.
+- Échap pendant un glisser avec Déplacement remet le calque en place ; pendant le tracé d'un rectangle ou d'une ellipse
+  de sélection, il l'abandonne.
+- Tenir le bouton d'un groupe d'outils puis le quitter ouvre sa liste.
+- Dégradés, Motifs et Formes ont sous leur liste des boutons pour créer et supprimer.
+- Un masque affiché montre son contour progressif et sa densité.
+- Baguette magique : quand un masque ou une couche est affiché à la place de l'image, elle sélectionne d'après lui.
+- Le masque filtrant suit Taille de l'image, la rotation de l'image et le recadrage en perspective.
+- Correction de l'objectif, Grand-angle adaptatif et Point de fuite sont indisponibles quand un masque ou une couche est
+  ciblé.
+- **Trait** : tirez une poignée de côté pour changer l'épaisseur et la largeur des pointes ; Alt garde l'axe en place.
+  Le masque lié suit la forme.
+- **Tranche** : une tranche tracée s'aimante aux bords des autres. Un clic choisit la tranche sous le pointeur, un
+  double-clic ouvre ses options.
+- **Recadrage** : les champs de proportions acceptent un nombre suivi d'une unité, par exemple « 400 px ».
+- **Transformation** : sur un grand calque, une boîte montre l'avancement. Annuler ou Échap revient à la boîte de
+  transformation.
+- **Liste des polices** : les lignes sont à peine plus hautes que l'exemple ; la liste montre plus de polices aux
+  grandes tailles.
+- **Forme personnalisée** : les formes que vous créez apparaissent à la fin du sélecteur de la barre d'options.
+- Corps, interligne, décalage vertical, retraits et espaces du texte se comptent en points à la résolution du document :
+  24 pt font 100 px à 300 ppp. Les textes existants gardent leur aspect ; un outil Texte prédéfini enregistré avant
+  garde son nombre de points. `imagine-cli info` donne aussi ces longueurs en points.
+- La boîte **Justification** montre son aperçu pendant la saisie d'un texte ; la valeur optimale suit le minimum et le
+  maximum qui la dépassent.
+- Une valeur refusée dans le panneau **Paragraphe** est signalée.
+- Texte › Taille de l'aperçu de la police › **Aucune** retire l'exemple de la liste des polices.
 - Dans le panneau **Caractère**, une valeur hors plage est remplacée par la plus proche.
 - Texte : outils Texte horizontal et vertical et les deux Masques de texte (`T`) : un clic pose un texte de point, un glisser un cadre de paragraphe ; police, style, taille, lissage, alignement et couleur dans la barre d'options et dans la barre des tâches contextuelle qui flotte sous le texte saisi (police, corps, couleur, alignement, texte déformé ; déplacée par sa poignée, position épinglée ou réinitialisée, Fenêtre › Barre des tâches contextuelle) ; Ctrl + Entrée ou Échap valide, Ctrl + . annule ; les calques de texte restent modifiables après une taille d'image ou une transformation ; menu Texte : lissage, orientation, Créer un tracé de travail, Convertir en forme, conversion point/paragraphe, Pixelliser le calque de texte
 - Pendant la saisie d'un texte, Alt+Retour arrière et Alt+Suppr effacent un mot. Ctrl+Maj+L, C, R, J ou F aligne tout le

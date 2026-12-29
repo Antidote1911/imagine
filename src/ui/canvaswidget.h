@@ -151,6 +151,7 @@ public:
         return pressDoc_;
     }
     bool gradientGesture() const { return drag_ == Drag::LiveGradient || (drag_ == Drag::Gradient && gradientLive_); }
+    bool refusedEmptyArea(QPoint offset); // Pièce et Déplacement basé sur le contenu, avec leur alerte
     bool isStroking() const { return stroke_.has_value() || retouch_.has_value() || art_.has_value() || mixer_.has_value(); }
 
     // L'aperçu du prochain clic est montré et à jour, et combien ont été calculés
@@ -402,6 +403,7 @@ public:
     // Un cadre en cours de glisser revient où le glisser l'a pris : Échap, ou un autre outil choisi bouton tenu
     bool cancelFrameGesture();
     void cancelToolGesture(); // à appeler avant de changer d'outil
+    bool cancelMoveGesture(); // Échap pendant un déplacement ou une sélection à la souris
     // Reprend le calque de texte i en saisie (l'outil Texte doit être actif) ; docPos : le point d'insertion sous ce
     // point, sinon tout le texte est sélectionné (double-clic sur la vignette, comme dans Photoshop)
     bool editTextLayer(int i, std::optional<QPointF> docPos = std::nullopt);
@@ -897,7 +899,8 @@ private:
         QPointF press, screen;
         ShapeBox box;
         img::Affine map;
-        std::optional<img::LiveShape> line; // le trait dont une extrémité est tirée ; vide : inchangé
+        std::optional<img::LiveShape> line; // le trait dont une extrémité ou un côté est tiré ; vide : inchangé
+        bool turned = false;                // passé de l'autre côté de lui-même
         CornerWidget grabbed;
         std::vector<Shape> shapes;
         double radius = 0;
@@ -1095,7 +1098,7 @@ private:
     // Tranches (canvasslices.cpp)
     enum class SliceDrag { None, Create, Move, Resize };
     SliceDrag sliceDrag_ = SliceDrag::None;
-    QPointF sliceStart_, sliceEnd_;
+    QPointF sliceStart_, sliceEnd_, slicePress_; // slicePress_ : l'appui, avant l'aimantation
     QPoint sliceLast_;
     QRect sliceOrig_;
     int sliceHandle_ = -1;
@@ -1106,6 +1109,8 @@ private:
     bool sliceSelectMode(Qt::KeyboardModifiers mods) const;
     QRectF sliceScreenRect(const QRect& r) const;
     int sliceHandleAt(QPointF pos) const;
+    std::optional<img::ResolvedSlice> sliceUnder(QPointF docPos) const; // que l'outil peut choisir
+    bool sliceClicked() const; // l'outil Tranche a cliqué, sans tracer
     bool slicePress(QPointF pos, Qt::KeyboardModifiers mods);
     void sliceMove(QPointF pos);
     void sliceRelease();
@@ -1211,7 +1216,8 @@ private:
     };
     void syncTextMarks();
     const uint64_t serial_ = [] { static uint64_t last = 0; return ++last; }();
-    std::optional<float> textSize_; // corps choisi dans ce document
+    double textPoints() const; // points d'un pixel du document (img::pointsPerPixel)
+    std::optional<float> textSize_; // corps choisi dans ce document, en points
     std::optional<TextEdit> text_;
     std::shared_ptr<TextLayoutInfo> textLayout_;
     // Aperçu de police : la vue seule voit cette copie du document, dont les tuiles non modifiées restent partagées.

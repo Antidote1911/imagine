@@ -905,9 +905,15 @@ void resizeLayers(Document& doc, int width, int height, Resample method, bool sc
         // Le contour d'une forme fait partie de l'image, pas de son style : il suit toujours (PhotoCraft #8341)
         if (l.shape && l.stroke) l.stroke->width *= k;
         if (scaleStyles && l.style) l.style = std::make_shared<const LayerStyle>(scaleStyle(*l.style, k));
-        resize(l, method, true);
         // Le contour progressif se dessine en pixels du document : il suit l'échelle, dans la plage du panneau (PhotoCraft #33667)
         const auto soften = [k](float& feather) { feather = std::clamp(feather * k, 0.f, 1000.f); };
+        mapFilterMask(l, [&](LayerMask& m) {
+            Layer d = maskAsLayer(m);
+            resize(d, Resample::Bilinear, false);
+            setMaskFromLayer(m, d);
+            soften(m.feather);
+        });
+        resize(l, method, true);
         if (l.mask) l.mask->each([&](LayerMask& m) { soften(m.feather); });
         if (l.vmask) soften(l.vmask->feather);
         if (cancel && cancel->load(std::memory_order_relaxed)) return;
@@ -1053,6 +1059,11 @@ void turnDocument(Document& doc, Turn turn)
     for (Layer& l : layers) {
         throughRendering(l, apply);
         turnGradients(l, m.a, m.b, m.c, m.d);
+        mapFilterMask(l, [&](LayerMask& mask) {
+            Layer d = maskAsLayer(mask);
+            apply(d);
+            setMaskFromLayer(mask, d);
+        });
         apply(l);
         throughMask(l, apply);
         if (l.style && std::ranges::any_of(l.style->items, [](const Effect& e) { return e.kind == FxKind::DropShadow && !e.globalLight; })) {

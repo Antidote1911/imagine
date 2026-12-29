@@ -15,6 +15,7 @@
 #include <QDialog>
 #include <QImage>
 
+#include <algorithm>
 #include <array>
 #include <memory>
 #include <optional>
@@ -92,6 +93,8 @@ public:
     const QImage& preview() const { return image_; }
     const img::Mask& coverage() const { return coverage_; } // ce que l'aperçu montre, à la taille de l'aperçu
     const std::vector<img::Edge>& ants() const { return ants_; }
+    // Point de l'aperçu réduit, dans le document : son dernier pixel peut dépasser de l'image, pas le contour (PhotoCraft #10506)
+    QPointF antPoint(int x, int y) const { return QPointF(std::min(x * k_, w_), std::min(y * k_, h_)); }
     QString errorText() const;
     int documentWidth() const { return w_; }
     int documentHeight() const { return h_; }

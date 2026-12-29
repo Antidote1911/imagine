@@ -9,11 +9,14 @@
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QDoubleSpinBox>
+#include <QEvent>
 #include <QFormLayout>
+#include <QFrame>
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QMenu>
+#include <QMessageBox>
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QSpinBox>
@@ -29,9 +32,10 @@
 
 namespace {
 // OK, dans une boîte à champs bornés : la valeur ramenée dans ses bornes et son alerte se voient d'abord (PhotoCraft #29152)
-void acceptWithin(QDialog& d, QDialogButtonBox* buttons)
+// Un texte verrouillé garde la boîte ouverte, avec ses valeurs (PhotoCraft #29164)
+void acceptWithin(QDialog& d, QDialogButtonBox* buttons, const std::function<QString()>& refusal, const std::function<bool()>& changes)
 {
-    QObject::connect(buttons, &QDialogButtonBox::accepted, &d, [&d] {
+    QObject::connect(buttons, &QDialogButtonBox::accepted, &d, [&d, buttons, refusal, changes] {
         bool owed = false;
         for (QDoubleSpinBox* box : d.findChildren<QDoubleSpinBox*>()) {
             auto* f = dynamic_cast<TypeFields::LimitSpin*>(box);
@@ -39,11 +43,26 @@ void acceptWithin(QDialog& d, QDialogButtonBox* buttons)
             f->interpretText();
             owed = owed || f->owed;
         }
-        if (!owed) d.accept();
+        if (owed || !buttons->button(QDialogButtonBox::Ok)->isEnabled()) return; // la valeur lue à l'instant peut l'avoir grisé
+        if (const QString why = refusal && changes() ? refusal() : QString(); !why.isEmpty()) QMessageBox::warning(&d, QStringLiteral("Imagine"), why);
+        else d.accept();
     });
     QObject::connect(buttons, &QDialogButtonBox::rejected, &d, &QDialog::reject);
 }
+
+// Aperçu : le texte en cours de saisie montre les valeurs de la boîte, le document ne change qu'avec OK
+QCheckBox* previewBox(const char* name, bool editing)
+{
+    auto* preview = new QCheckBox(ParagraphPanel::tr("Aperçu"));
+    preview->setObjectName(QLatin1String(name));
+    preview->setEnabled(editing);
+    preview->setChecked(editing);
+    if (!editing) preview->setToolTip(ParagraphPanel::tr("Disponible pendant la saisie d'un texte"));
+    return preview;
+}
 } // namespace
+
+QDoubleSpinBox* ParagraphPanel::field(int k) const { return fields_[k]; }
 
 ParagraphPanel::ParagraphPanel(ToolState* tools, QWidget* parent, bool properties) : QWidget(parent), tools_(tools)
 {
@@ -114,8 +133,10 @@ ParagraphPanel::ParagraphPanel(ToolState* tools, QWidget* parent, bool propertie
                                   tr("Ajouter un espace après le paragraphe")};
     const int at[5][2] = {{0, 0}, {0, 1}, {1, 0}, {2, 0}, {2, 1}};
     for (int k = 0; k < 5; ++k) {
-        auto* s = new QDoubleSpinBox;
+        auto* s = new TypeFields::LimitSpin;
+        s->alertEmpty = true;
         s->setToolTip(fieldTips[k]);
+        s->installEventFilter(this);
         if (properties) s->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
         s->setKeyboardTracking(false);
         fields_[k] = s;
@@ -182,6 +203,13 @@ void ParagraphPanel::setTarget(bool point, bool vertical)
     align_[2]->setToolTip(vertical ? tr("Aligner le texte en bas") : tr("Aligner le texte à droite"));
 }
 
+// Le nom d'un champ se lit au survol, pas pendant la saisie, qu'il cacherait (PhotoCraft #31467)
+bool ParagraphPanel::eventFilter(QObject* object, QEvent* event)
+{
+    const auto* field = event->type() == QEvent::ToolTip ? qobject_cast<QWidget*>(object) : nullptr;
+    return (field && field->hasFocus()) || QWidget::eventFilter(object, event);
+}
+
 void ParagraphPanel::refresh()
 {
     syncing_ = true;
@@ -208,6 +236,10 @@ void ParagraphPanel::refresh()
         fields_[i]->setDecimals(units.kind == 0 ? 1 : 3);
         // Paragraphes différents : la plus petite valeur, montrée par un champ vide
         const bool mixed = tools_->mixedParagraph(P::IndentLeft << i);
+        // Une saisie refusée le dit, comme dans le panneau Caractère ; dans une autre unité que les points, la borne se pose
+        // sans un mot (PhotoCraft #31463)
+        fields_[i]->alerts = units.kind == 0;
+        fields_[i]->least = -1296 * units.scale();
         fields_[i]->setRange(-1296 * units.scale() - (mixed ? 1 : 0), // espaces avant et après compris (PhotoCraft #31462)
                              1296 * units.scale());
         fields_[i]->setSuffix(units.suffix());
@@ -245,17 +277,6 @@ void ParagraphPanel::editJustification()
     d.setObjectName(QStringLiteral("justificationDialog"));
     d.setWindowTitle(tr("Justification"));
     auto* form = new QFormLayout(&d);
-    auto* field = new TypeFields::LimitSpin;
-    field->setObjectName(QStringLiteral("autoLeading"));
-    field->setDecimals(1);
-    field->setSuffix(tr(" %"));
-    const bool mixed = tools_->mixedParagraph(P::AutoLeading); // valeurs différentes : un champ vide, qui les garde
-    field->setRange(mixed ? -1 : 0, img::ParaStyle::kMaxAutoLeading);
-    if (mixed) field->setSpecialValueText(QStringLiteral(" "));
-    field->setValue(mixed ? -1 : double{tools_->text.autoLeading});
-    const double shown = field->value();
-    field->selectAll();
-    form->addRow(tr("Interlignage auto :"), field);
     using Spacing = img::ParaStyle::Spacing;
     using Range = Spacing::Range;
     const Spacing start = tools_->text.spacing;
@@ -281,6 +302,7 @@ void ParagraphPanel::editJustification()
             auto* f = fields[r][k] = new TypeFields::LimitSpin;
             f->setObjectName(QLatin1String(rows[r].name) + QLatin1String(parts[k].first));
             f->setAccessibleName(rows[r].label + QLatin1Char(' ') + heads[k]);
+            f->setKeyboardTracking(k == 1); // un maximum à demi tapé entraînerait la valeur optimale
             f->setDecimals(1);
             f->setSuffix(tr(" %"));
             f->setRange(std::min(rows[r].limits[0] * 100.0, value), std::max(rows[r].limits[1] * 100.0, value));
@@ -289,6 +311,21 @@ void ParagraphPanel::editJustification()
             grid->addWidget(f, static_cast<int>(r) + 1, static_cast<int>(k) + 1);
         }
     }
+    auto* line = new QFrame;
+    line->setFrameShape(QFrame::HLine);
+    line->setFrameShadow(QFrame::Sunken);
+    grid->addWidget(line, 4, 0, 1, 4);
+    auto* field = new TypeFields::LimitSpin;
+    field->setObjectName(QStringLiteral("autoLeading"));
+    field->setDecimals(1);
+    field->setSuffix(tr(" %"));
+    const bool mixed = tools_->mixedParagraph(P::AutoLeading); // valeurs différentes : un champ vide, qui les garde
+    field->setRange(mixed ? -1 : 0, img::ParaStyle::kMaxAutoLeading);
+    if (mixed) field->setSpecialValueText(QStringLiteral(" "));
+    field->setValue(mixed ? -1 : double{tools_->text.autoLeading});
+    const double shown = field->value();
+    grid->addWidget(new QLabel(tr("Interlignage auto :")), 5, 0);
+    grid->addWidget(field, 5, 1);
     form->addRow(grid);
     if (tools_->mixedParagraph(P::Spacings)) {
         auto* note = new QLabel(tr("Les paragraphes sélectionnés ont des espacements différents. Une modification leur donne à tous ceux-ci."));
@@ -302,33 +339,53 @@ void ParagraphPanel::editJustification()
     order->hide();
     form->addRow(order);
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
-    const auto check = [=] {
-bool changed = false;
+    const bool editing = editingText && editingText();
+    auto* preview = previewBox("justificationPreview", editing);
+    form->addRow(preview);
+    form->addRow(buttons);
+    // Ce que la boîte change depuis son ouverture, sans réécrire arrondies les valeurs laissées
+    const auto edited = [&] {
+        P change;
+        change.value.spacing = start;
+        for (size_t r = 0; r < 3; ++r)
+            for (size_t k = 0; k < 3; ++k)
+                if (fields[r][k]->value() != before[r][k]) change.value.spacing.*rows[r].range.*parts[k].second = static_cast<float>(fields[r][k]->value() / 100);
+        if (change.value.spacing != start) change.fields |= P::Spacings;
+        change.value.autoLeading = static_cast<float>(field->value());
+        if (field->value() != shown && field->value() >= 0) change.fields |= P::AutoLeading;
+        return change;
+    };
+    const auto show = [&] {
+        bool changed = false;
         for (size_t r = 0; r < 3; ++r)
             for (size_t k = 0; k < 3; ++k) changed = changed || fields[r][k]->value() != before[r][k];
         const bool sorted = std::ranges::all_of(fields, [](const auto& f) { return f[0]->value() <= f[1]->value() && f[1]->value() <= f[2]->value(); });
         order->setVisible(changed && !sorted);
         buttons->button(QDialogButtonBox::Ok)->setEnabled(!changed || sorted);
+        if (editing) emit previewRequested(preview->isChecked() && (!changed || sorted) ? edited() : P{});
     };
-    for (const auto& line : fields)
-        for (QDoubleSpinBox* f : line) connect(f, &QDoubleSpinBox::valueChanged, &d, check);
-    acceptWithin(d, buttons);
-    form->addRow(buttons);
-    if (d.exec() != QDialog::Accepted) return;
-    Spacing spacing = start;
-    for (size_t r = 0; r < 3; ++r)
-        for (size_t k = 0; k < 3; ++k) // sans réécrire arrondies les valeurs laissées
-            if (fields[r][k]->value() != before[r][k]) spacing.*rows[r].range.*parts[k].second = static_cast<float>(fields[r][k]->value() / 100);
-    const bool leading = field->value() != shown && field->value() >= 0;
-    if (!leading && spacing == start) return;
-    if (leading) {
-        tools_->text.autoLeading = static_cast<float>(field->value());
-        tools_->paraChosen |= P::AutoLeading;
+    // Un minimum ou un maximum qui dépasse la valeur optimale l'entraîne ; elle revient avec lui, Échap d'un glissement compris
+    // (PhotoCraft #29164)
+    std::array<double, 3> wanted{};
+    for (size_t r = 0; r < 3; ++r) {
+        wanted[r] = fields[r][1]->value();
+        connect(fields[r][1], &QDoubleSpinBox::valueChanged, &d, [&, r](double v) { wanted[r] = v, show(); });
+        for (const size_t k : {size_t{0}, size_t{2}})
+            connect(fields[r][k], &QDoubleSpinBox::valueChanged, &d, [&, r] {
+                const QSignalBlocker quiet(fields[r][1]);
+                if (fields[r][0]->value() <= fields[r][2]->value()) fields[r][1]->setValue(std::clamp(wanted[r], fields[r][0]->value(), fields[r][2]->value()));
+                show();
+            });
     }
-    if (spacing != start) {
-        tools_->text.spacing = spacing;
-        tools_->paraChosen |= P::Spacings;
-    }
+    connect(field, &QDoubleSpinBox::valueChanged, &d, show);
+    connect(preview, &QCheckBox::toggled, &d, show);
+    acceptWithin(d, buttons, refusal, [&] { return edited().fields != 0; });
+    const bool ok = d.exec() == QDialog::Accepted;
+    if (editing) emit previewRequested({});
+    const P change = edited();
+    if (!ok || !change.fields) return;
+    change.apply(tools_->text);
+    tools_->paraChosen |= change.fields;
     emit changed();
 }
 
@@ -394,7 +451,9 @@ void ParagraphPanel::editHyphenation()
         form->addRow(rows[k].label, f);
     }
     fields[0]->selectAll();
-    const auto& units = tools_->textUnits;
+    // La zone se compte en pixels du document, quelle que soit sa résolution (comme PhotoCraft) : ses points valent un pixel
+    TypeFields::Units units = tools_->textUnits;
+    units.dpi = 72;
     auto* zone = new TypeFields::LimitSpin;
     zone->setObjectName(QStringLiteral("hyphenZone"));
     zone->setDecimals(units.kind == 0 ? 1 : 3);
@@ -418,13 +477,8 @@ void ParagraphPanel::editHyphenation()
     const Qt::CheckState wereCapitals = capitals->checkState();
     form->addRow(capitals);
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
-    acceptWithin(d, buttons);
-    auto* preview = new QCheckBox(tr("Aperçu"));
-    preview->setObjectName(QStringLiteral("hyphenPreview"));
     const bool editing = editingText && editingText();
-    preview->setEnabled(editing);
-    preview->setChecked(editing);
-    if (!editing) preview->setToolTip(tr("Disponible pendant la saisie d'un texte"));
+    auto* preview = previewBox("hyphenPreview", editing);
     form->addRow(preview);
     form->addRow(buttons);
     const auto grey = [&] {
@@ -456,6 +510,7 @@ void ParagraphPanel::editHyphenation()
     };
     for (QDoubleSpinBox* f : d.findChildren<QDoubleSpinBox*>()) connect(f, &QDoubleSpinBox::valueChanged, &d, show);
     for (QCheckBox* box : {on, capitals, preview}) connect(box, &QCheckBox::stateChanged, &d, show);
+    acceptWithin(d, buttons, refusal, [&] { return edited().fields != 0; });
     const bool ok = d.exec() == QDialog::Accepted;
     if (editing) emit previewRequested({});
     const P change = edited();

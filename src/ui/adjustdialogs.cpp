@@ -600,6 +600,7 @@ QValidator::State WholeFilterField::validate(QString& text, int& pos) const
 
 void WholeFilterField::fixup(QString& text) const
 {
+    if (blank_) return;
     const auto typed = outside(text);
     if (!typed && emptied(text)) {
         text = prefix() + textFromValue(value()) + suffix();
@@ -623,6 +624,16 @@ bool WholeFilterField::refusesEmpty()
     if (!emptied(lineEdit()->text())) return false;
     interpretText();
     return true;
+}
+
+void WholeFilterField::showValue(bool shown)
+{
+    if (shown != blank_) return;
+    if (shown) return blank_ = false, setSuffix(unit_);
+    setMinimumWidth(sizeHint().width()); // la boîte garde sa mise en page
+    unit_ = suffix();
+    blank_ = true;
+    setSuffix({});
 }
 
 void WholeFilterField::keyPressEvent(QKeyEvent* event)
@@ -940,7 +951,10 @@ namespace {
 
 // Ce que règle la boîte, sans son aperçu. Un filtre dynamique rouvert se règle sur ce qui lui arrive, pas sur ce qu'il a
 // déjà changé (PhotoCraft #9301)
-std::optional<img::Plane> adjustmentInput(Session* s) { return s->smartFilterPending() ? s->filterInput() : s->paintTargetBeforePreview(); }
+std::optional<img::Plane> adjustmentInput(Session* s)
+{
+    return s->smartFilterPending() && s->smartFilterTarget() ? s->filterInput() : s->paintTargetBeforePreview();
+}
 
 // Histogramme de la luminosité (30 R + 59 G + 11 B) des pixels du calque cible, dans la sélection
 std::array<int, 256> luminosityHistogram(Session* s)
@@ -1522,6 +1536,10 @@ bool runExposure(QWidget* parent, Session* session)
     auto* exposure = dlg.addSlider(QObject::tr("Exposition :"), -20, 20, state->exposure, 2);
     auto* offset = dlg.addSlider(QObject::tr("Décalage :"), -0.5, 0.5, state->offset, 4);
     auto* gamma = dlg.addSlider(QObject::tr("Correction gamma :"), 0.01, 9.99, state->gamma, 2);
+    // Une flèche change la dernière décimale montrée (PhotoCraft #5914)
+    exposure->setSingleStep(.01);
+    offset->setSingleStep(.0001);
+    gamma->setSingleStep(.01);
     const Shared<bool> loading(false);
     const auto current = [state] { return *state; };
     auto* recorded = new QLineEdit(&dlg);
@@ -2506,7 +2524,7 @@ bool runLight(QWidget* parent, Session* session)
     const AdjustDialog::Owner owner(dlg);
     const auto init = dlg.start(Adjustment::Kind::Light);
     auto* exposure = dlg.addSlider(QObject::tr("Exposition"), -5, 5, init.exposure, 2, Readout::Signed);
-    exposure->setSingleStep(.05);
+    exposure->setSingleStep(.01);
     exposure->setObjectName("adjustLightExposure");
     auto* contrast = dlg.addSlider(QObject::tr("Contraste"), -100, 100, init.contrast, 0, Readout::Signed);
     auto* highlights = dlg.addSlider(QObject::tr("Tons clairs"), -100, 100, init.highlights, 0, Readout::Signed);
@@ -4589,6 +4607,9 @@ bool runHdrToning(QWidget* parent, Session* session)
     const int gammaRows = dlg.rowCount();
     QDoubleSpinBox* gamma = dlg.addSlider(QObject::tr("Gamma :"), 0.01, 9.99, defaults.gamma, 2);
     QDoubleSpinBox* exposure = dlg.addSlider(QObject::tr("Exposition :"), -5, 5, defaults.exposure, 2);
+    strength->setSingleStep(.01);
+    gamma->setSingleStep(.01);
+    exposure->setSingleStep(.1);
     const int detailRows = dlg.rowCount();
     QDoubleSpinBox* detail = dlg.addSlider(QObject::tr("Détails :"), -100, 300, defaults.detail);
     detail->setSuffix(QStringLiteral(" %"));

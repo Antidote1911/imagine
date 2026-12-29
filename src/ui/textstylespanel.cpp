@@ -74,6 +74,8 @@ const img::TextStyles& TextStylesPanel::shownStyles() const
     return pending_ ? pending_->styles : session_->doc().textStyles;
 }
 
+double TextStylesPanel::textPoints() const { return session_ ? img::pointsPerPixel(session_->doc().resolution) : 1; }
+
 TextStylesPanel::TextStylesPanel(ToolState* tools, bool paragraph, QWidget* parent) : QWidget(parent), tools_(tools), paragraph_(paragraph)
 {
     auto* layout = new QVBoxLayout(this);
@@ -238,7 +240,11 @@ void TextStylesPanel::applyStyle(const std::string& name, bool clear)
     if (!session_ || layers.empty()) {
         // Sans calque de texte : le style va aux réglages de l'outil Texte (le prochain texte)
         const img::TextStyles empty;
-        tools_->text = img::withTextStyle(session_ ? session_->doc().textStyles : empty, tools_->text, paragraph_, name, clear);
+        img::TextContent t = tools_->text; // en points, le style en pixels
+        t.scaleLengths(1 / textPoints());
+        t = img::withTextStyle(session_ ? session_->doc().textStyles : empty, t, paragraph_, name, clear);
+        t.scaleLengths(textPoints());
+        tools_->text = t;
         emit toolTextChanged();
         refresh();
         return;
@@ -767,15 +773,15 @@ void TextStylesPanel::buildOptions()
         b->setDecimals(length ? 2 : 0);
         return b;
     };
-    // Une longueur : gardée en points, montrée dans l'unité du texte
-    const auto showLength = [this](QDoubleSpinBox* b, double low, double high, double points) {
+    // Une longueur : montrée dans l'unité du texte, bornes en points
+    const auto showLength = [this](QDoubleSpinBox* b, double low, double high, double length) {
         const auto& units = tools_->textUnits;
         b->setDecimals(units.kind == 0 ? 2 : 3);
         b->setRange(low * units.scale(), high * units.scale());
         b->setSuffix(units.suffix());
-        b->setValue(points * units.scale());
+        b->setValue(length * textPoints() * units.scale());
     };
-    const auto points = [this](const QDoubleSpinBox* b) { return static_cast<float>(b->value() / tools_->textUnits.scale()); };
+    const auto length = [this](const QDoubleSpinBox* b) { return static_cast<float>(b->value() / tools_->textUnits.scale() / textPoints()); };
 
     auto* font = new QWidget;
     auto* fontBox = new QHBoxLayout(font);
@@ -807,7 +813,7 @@ void TextStylesPanel::buildOptions()
     });
 
     auto* size = spin(0.1, 1296, true);
-    connect(size, &QDoubleSpinBox::valueChanged, this, [=] { setChars(C::Size, [&](img::CharStyle& c) { c.size = points(size); }); });
+    connect(size, &QDoubleSpinBox::valueChanged, this, [=] { setChars(C::Size, [&](img::CharStyle& c) { c.size = length(size); }); });
     character(tr("Taille :"), "Size", size, {.fields = C::Size}, [=] { showLength(size, 0.1, 1296, chars().size); });
 
     auto* leading = new QComboBox;
@@ -816,7 +822,7 @@ void TextStylesPanel::buildOptions()
     leading->addItem(tr("(Auto)"));
     const auto readLeading = [=, this] {
         const double v = tools_->textUnits.readLength(leading).value_or(0.);
-        setChars(C::Leading, [&](img::CharStyle& c) { c.leading = v > 0 ? static_cast<float>(std::clamp(v, 0.1, 5000.0)) : 0.f; });
+        setChars(C::Leading, [&](img::CharStyle& c) { c.leading = v > 0 ? static_cast<float>(std::clamp(v, 0.1, 5000.0) / textPoints()) : 0.f; });
     };
     connect(leading, &QComboBox::activated, this, readLeading);
     connect(leading->lineEdit(), &QLineEdit::editingFinished, this, [=, this] {
@@ -825,7 +831,7 @@ void TextStylesPanel::buildOptions()
     character(tr("Interlignage :"), "Leading", leading, {.fields = C::Leading}, [=, this] {
         const float v = chars().leading;
         tools_->textUnits.choices(leading, 1, 5000);
-        const QString shown = v > 0 ? tools_->textUnits.format(v) : tr("(Auto)");
+        const QString shown = v > 0 ? tools_->textUnits.format(v * textPoints()) : tr("(Auto)");
         leading->setProperty("shown", shown);
         leading->setEditText(shown);
     });
@@ -836,7 +842,7 @@ void TextStylesPanel::buildOptions()
 
     if (!paragraph_) grid = pages[1];
     auto* shift = spin(-1296, 1296, true);
-    connect(shift, &QDoubleSpinBox::valueChanged, this, [=] { setChars(C::Shift, [&](img::CharStyle& c) { c.baselineShift = points(shift); }); });
+    connect(shift, &QDoubleSpinBox::valueChanged, this, [=] { setChars(C::Shift, [&](img::CharStyle& c) { c.baselineShift = length(shift); }); });
     character(tr("Décalage vertical :"), "Shift", shift, {.fields = C::Shift}, [=] { showLength(shift, -1296, 1296, chars().baselineShift); });
 
     if (!paragraph_) grid = pages[0];
@@ -914,7 +920,7 @@ void TextStylesPanel::buildOptions()
             connect(b, &QDoubleSpinBox::valueChanged, this, [=, this] {
                 changeOptions([&](img::TextStyle& s) {
                     img::ParaStyle v;
-                    v.*member = points(b);
+                    v.*member = length(b);
                     s.paras.add({part, v});
                 });
             });

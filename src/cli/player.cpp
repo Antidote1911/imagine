@@ -62,6 +62,20 @@ img::ActionStep stepFor(const QString& id, const img::json::Value& params, const
             step.values = {img::atn::value(img::atn::Op{.kind = img::atn::Op::Kind::Play, .text = img::atn::joined(name->toString(), set && set->isString() ? set->toString() : std::string())})};
             return step;
         }
+        if (id == QLatin1String("actions.conditional")) { // une branche absente ou vide ne joue rien ; set vaut pour les deux
+            const auto given = [&](const char* key) {
+                const img::json::Value* v = params.find(key);
+                return v && v->isString() ? v->toString() : std::string();
+            };
+            const auto branch = [&](const char* key, const char* scope) {
+                const std::string action = given(key), set = given(scope);
+                return action.empty() ? std::string() : img::atn::joined(action, set.empty() ? given("set") : set);
+            };
+            if (given("if").empty()) throw Error{text(QT_TRANSLATE_NOOP("cli", "« actions.conditional » demande {\"if\": condition}"))};
+            step.command = img::kActionPhotoshopStep;
+            step.values = {img::atn::value(img::atn::conditionalOp({given("if"), branch("then", "thenSet"), branch("else", "elseSet")}))};
+            return step;
+        }
         values = params.find("values");
         if (!values || params.members().size() > 1)
             throw Error{text(QT_TRANSLATE_NOOP("cli", "cette commande n'a pas de réglages nommés : donnez la liste des valeurs de sa boîte, dans l'ordre de ses champs ; « imagine-cli commands %1 » les montre")).arg(id)};

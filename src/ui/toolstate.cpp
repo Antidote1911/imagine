@@ -53,26 +53,26 @@ const std::array kTools{
     ToolInfo{Tool::Note, QT_TRANSLATE_NOOP("Tools", "Outil Note"), "sticky-note", 'I', true},
     ToolInfo{Tool::Count, QT_TRANSLATE_NOOP("Tools", "Outil Compteur"), "hash", 'I', true},
     ToolInfo{Tool::SpotHealing, QT_TRANSLATE_NOOP("Tools", "Outil Correcteur localisé"), "bandage", 'J', true},
-    ToolInfo{Tool::Remove, QT_TRANSLATE_NOOP("Tools", "Outil Retirer"), "sparkles", 'J', true},
+    ToolInfo{Tool::Remove, QT_TRANSLATE_NOOP("Tools", "Outil Retirer"), "bandage-sparkle", 'J', true},
     ToolInfo{Tool::Healing, QT_TRANSLATE_NOOP("Tools", "Outil Pinceau correcteur"), "bandage", 'J', true},
     ToolInfo{Tool::Patch, QT_TRANSLATE_NOOP("Tools", "Outil Pièce"), "puzzle", 'J', true},
     ToolInfo{Tool::ContentAwareMove, QT_TRANSLATE_NOOP("Tools", "Outil Déplacement selon le contenu"), "move-diagonal", 'J', true},
-    ToolInfo{Tool::RedEye, QT_TRANSLATE_NOOP("Tools", "Outil Yeux rouges"), "eye", 'J', true},
+    ToolInfo{Tool::RedEye, QT_TRANSLATE_NOOP("Tools", "Outil Yeux rouges"), "red-eye", 'J', true},
     ToolInfo{Tool::Brush, QT_TRANSLATE_NOOP("Tools", "Outil Pinceau"), "brush", 'B', true},
     ToolInfo{Tool::Pencil, QT_TRANSLATE_NOOP("Tools", "Outil Crayon"), "pencil", 'B', true},
     ToolInfo{Tool::ColorReplacement, QT_TRANSLATE_NOOP("Tools", "Outil Remplacement de couleur"), "palette", 'B', true},
     ToolInfo{Tool::MixerBrush, QT_TRANSLATE_NOOP("Tools", "Outil Pinceau mélangeur"), "paintbrush", 'B', true},
     ToolInfo{Tool::AdjustmentBrush, QT_TRANSLATE_NOOP("Tools", "Outil Pinceau de réglage"), "sliders-horizontal", 0, true},
     ToolInfo{Tool::CloneStamp, QT_TRANSLATE_NOOP("Tools", "Outil Tampon de clonage"), "stamp", 'S', true},
-    ToolInfo{Tool::PatternStamp, QT_TRANSLATE_NOOP("Tools", "Outil Tampon de motif"), "stamp", 'S', true},
-    ToolInfo{Tool::HistoryBrush, QT_TRANSLATE_NOOP("Tools", "Outil Pinceau d'historique"), "history", 'Y', true},
-    ToolInfo{Tool::ArtHistoryBrush, QT_TRANSLATE_NOOP("Tools", "Outil Pinceau d'historique artistique"), "history", 'Y', true},
+    ToolInfo{Tool::PatternStamp, QT_TRANSLATE_NOOP("Tools", "Outil Tampon de motif"), "grid-3x3", 'S', true},
+    ToolInfo{Tool::HistoryBrush, QT_TRANSLATE_NOOP("Tools", "Outil Pinceau d'historique"), "history-brush", 'Y', true},
+    ToolInfo{Tool::ArtHistoryBrush, QT_TRANSLATE_NOOP("Tools", "Outil Pinceau d'historique artistique"), "sparkles", 'Y', true},
     ToolInfo{Tool::Eraser, QT_TRANSLATE_NOOP("Tools", "Outil Gomme"), "eraser", 'E', true},
-    ToolInfo{Tool::BackgroundEraser, QT_TRANSLATE_NOOP("Tools", "Outil Gomme d'arrière-plan"), "eraser", 'E', true},
-    ToolInfo{Tool::MagicEraser, QT_TRANSLATE_NOOP("Tools", "Outil Gomme magique"), "eraser", 'E', true},
+    ToolInfo{Tool::BackgroundEraser, QT_TRANSLATE_NOOP("Tools", "Outil Gomme d'arrière-plan"), "eraser-background", 'E', true},
+    ToolInfo{Tool::MagicEraser, QT_TRANSLATE_NOOP("Tools", "Outil Gomme magique"), "eraser-magic", 'E', true},
     ToolInfo{Tool::Gradient, QT_TRANSLATE_NOOP("Tools", "Outil Dégradé"), "blend", 'G', true},
     ToolInfo{Tool::PaintBucket, QT_TRANSLATE_NOOP("Tools", "Outil Pot de peinture"), "paint-bucket", 'G', true},
-    ToolInfo{Tool::OutlineFill, QT_TRANSLATE_NOOP("Tools", "Outil Remplissage de contour"), "lasso", 'G', true},
+    ToolInfo{Tool::OutlineFill, QT_TRANSLATE_NOOP("Tools", "Outil Remplissage de contour"), "outline-fill", 'G', true},
     ToolInfo{Tool::Blur, QT_TRANSLATE_NOOP("Tools", "Outil Flou"), "droplet", 0, true},
     ToolInfo{Tool::Sharpen, QT_TRANSLATE_NOOP("Tools", "Outil Netteté"), "triangle", 0, true},
     ToolInfo{Tool::Smudge, QT_TRANSLATE_NOOP("Tools", "Outil Doigt"), "pointer", 0, true},
@@ -87,8 +87,8 @@ const std::array kTools{
     ToolInfo{Tool::ConvertPoint, QT_TRANSLATE_NOOP("Tools", "Outil Conversion de point"), "chevron-up", 0, true},
     ToolInfo{Tool::Type, QT_TRANSLATE_NOOP("Tools", "Outil Texte horizontal"), "type", 'T', true},
     ToolInfo{Tool::VerticalType, QT_TRANSLATE_NOOP("Tools", "Outil Texte vertical"), "type-vertical", 'T', true},
-    ToolInfo{Tool::VerticalTypeMask, QT_TRANSLATE_NOOP("Tools", "Outil Masque de texte vertical"), "type-outline", 'T', true},
-    ToolInfo{Tool::HorizontalTypeMask, QT_TRANSLATE_NOOP("Tools", "Outil Masque de texte horizontal"), "type-outline", 'T', true},
+    ToolInfo{Tool::VerticalTypeMask, QT_TRANSLATE_NOOP("Tools", "Outil Masque de texte vertical"), "type-mask-vertical", 'T', true},
+    ToolInfo{Tool::HorizontalTypeMask, QT_TRANSLATE_NOOP("Tools", "Outil Masque de texte horizontal"), "type-mask", 'T', true},
     ToolInfo{Tool::PathSelection, QT_TRANSLATE_NOOP("Tools", "Outil Sélection de tracé"), "mouse-pointer-2", 'A', true},
     ToolInfo{Tool::DirectSelection, QT_TRANSLATE_NOOP("Tools", "Outil Sélection directe"), "mouse-pointer", 'A', true},
     ToolInfo{Tool::Rectangle, QT_TRANSLATE_NOOP("Tools", "Outil Rectangle"), "square", 'U', true},
@@ -1368,7 +1368,7 @@ img::TextContent ToolState::startText()
     return t;
 }
 
-void ToolState::showText(const img::TextContent& t, size_t from, size_t to, const std::vector<const img::TextContent*>& others, const img::TextContent* bottom,
+void ToolState::showText(const img::TextContent& t, size_t from, size_t to, double points, const std::vector<const img::TextContent*>& others, const img::TextContent* bottom,
                          std::optional<Range> paragraphs)
 {
     // Plusieurs calques dans une boîte de transformation modifiée : le corps vu une fois la boîte appliquée (PhotoCraft #26497)
@@ -1381,25 +1381,20 @@ void ToolState::showText(const img::TextContent& t, size_t from, size_t to, cons
     const double s = scaleOf(t);
     const std::string sheet = text.charStyle;
     text.runs.clear();
-    text.firstStyle() = t.styleAt(from);
+    text.firstStyle() = t.styleAt(from).shown(s, points);
     text.charStyle = sheet;
-    text.size = static_cast<float>(text.size * s);
-    text.leading = static_cast<float>(text.leading * s);
     text.antialias = t.antialias;
     text.vertical = t.vertical; // le bouton d'orientation, masque de texte compris (PhotoCraft #34015)
     text.fractionalWidths = t.fractionalWidths;
     const auto [pFrom, pTo] = paragraphs.value_or(Range{from, to});
     const img::ParaStyle& para = t.paraAt(t.paragraphsIn(pFrom, pTo).first);
-    img::ParaPatch::all(para).apply(text);
+    img::ParaPatch::all(para.scaled(points)).apply(text);
     paraMixed = t.mixedParagraphs(pFrom, pTo);
     paraChosen = 0;
     textMixed = t.mixed(from, to);
     // Comparer les tailles affichées : les calques choisis peuvent avoir des échelles différentes.
     for (const img::TextContent* other : others) {
-        img::CharStyle shown = other->firstStyle();
-        shown.size = static_cast<float>(shown.size * scaleOf(*other));
-        shown.leading = static_cast<float>(shown.leading * scaleOf(*other));
-        textMixed.add(img::CharPatch::between(text, shown));
+        textMixed.add(img::CharPatch::between(text, other->firstStyle().shown(scaleOf(*other), points)));
         textMixed.add(other->mixed(0, other->text.size()));
         paraMixed |= img::ParaPatch::between(para, other->firstPara()).fields | other->mixedParagraphs(0, other->text.size());
     }
@@ -1588,13 +1583,13 @@ img::CharPatch ToolState::textChange() const
     return p;
 }
 
-static void applyCharChange(img::TextContent& t, size_t from, size_t to, img::CharPatch p)
+static void applyCharChange(img::TextContent& t, size_t from, size_t to, img::CharPatch p, double points = 1)
 {
     p.fields &= ~img::CharPatch::Sheet;
     const QStringList styles = p.fields & img::CharPatch::Family ? QFontDatabase::styles(QString::fromStdString(p.value.family)) : QStringList();
     if (!p.empty())
         t.restyle(from, to, [&, s = t.shownScale()](img::CharStyle& c) {
-            p.apply(c, s);
+            p.apply(c, s, points);
             if (!styles.isEmpty()) c.style = styleIn(styles, c.style); // chaque plage garde son style s'il existe
         });
 }
@@ -1632,18 +1627,21 @@ img::atn::TextOptions ToolState::chosenTextOptions() const
     return o;
 }
 
-void ToolState::applyTextOptions(img::TextContent& t, size_t from, size_t to, const img::atn::TextOptions& o, std::optional<Range> paragraphs)
+void ToolState::applyTextOptions(img::TextContent& t, size_t from, size_t to, const img::atn::TextOptions& o, double points, std::optional<Range> paragraphs)
 {
-    applyCharChange(t, from, to, o.chars);
+    applyCharChange(t, from, to, o.chars, points);
     const img::ParaPatch& p = o.paras;
     const auto [pFrom, pTo] = paragraphs.value_or(Range{from, to});
-    if (p.fields) t.restyleParagraphs(pFrom, pTo, [&p](img::ParaStyle& s) { p.apply(s); });
+    if (p.fields) t.restyleParagraphs(pFrom, pTo, [&](img::ParaStyle& s) { p.apply(s, points); });
     if (o.list)
         for (auto [i, last] = t.paragraphsIn(pFrom, pTo); i <= last; ++i) t.setList(i, *o.list);
     if (o.antialias) t.antialias = *o.antialias;
 }
 
-void ToolState::applyTextChange(img::TextContent& t, size_t from, size_t to, std::optional<Range> paragraphs) const { applyTextOptions(t, from, to, chosenTextOptions(), paragraphs); }
+void ToolState::applyTextChange(img::TextContent& t, size_t from, size_t to, double points, std::optional<Range> paragraphs) const
+{
+    applyTextOptions(t, from, to, chosenTextOptions(), points, paragraphs);
+}
 
 void ToolState::setTextList(img::TextContent::List list)
 {

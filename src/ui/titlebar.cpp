@@ -56,7 +56,7 @@ void CaptionButton::paintEvent(QPaintEvent*)
     }
 }
 
-TitleBar::TitleBar(QWidget* window, QMenuBar* menus) : QWidget(window), window_(window), menus_(menus)
+TitleBar::TitleBar(QWidget* window, QMenuBar* menus, bool system) : QWidget(window), window_(window), menus_(menus), system_(system)
 {
     setObjectName(QStringLiteral("titleBar"));
     setAttribute(Qt::WA_StyledBackground);
@@ -89,6 +89,8 @@ TitleBar::TitleBar(QWidget* window, QMenuBar* menus) : QWidget(window), window_(
     title_->setStyleSheet(QStringLiteral("color: #dedede;"));
     title_->setAttribute(Qt::WA_TransparentForMouseEvents);
     connect(window_, &QWidget::windowTitleChanged, this, [this] { placeTitle(); });
+    if (system_)
+        for (QWidget* w : std::initializer_list<QWidget*>{icon, title_, minimize_, maximize_, close}) w->hide();
 }
 
 QString TitleBar::title() const
@@ -118,6 +120,7 @@ void TitleBar::placeTitle()
         const int wanted = titles.width() + 2 * menus_->style()->pixelMetric(QStyle::PM_MenuBarHMargin, nullptr, menus_) + 12;
         if (menus_->minimumWidth() != wanted) menus_->setMinimumWidth(wanted);
     }
+    if (system_) return;
     const QString text = title();
     const QFontMetrics fm(title_->font());
     const bool rtl = isRightToLeft();
@@ -140,18 +143,18 @@ void TitleBar::resizeEvent(QResizeEvent*)
 
 void TitleBar::mousePressEvent(QMouseEvent* e)
 {
-    if (e->button() == Qt::LeftButton && window_->windowHandle()) window_->windowHandle()->startSystemMove();
+    if (!system_ && e->button() == Qt::LeftButton && window_->windowHandle()) window_->windowHandle()->startSystemMove();
 }
 
 void TitleBar::mouseDoubleClickEvent(QMouseEvent* e)
 {
-    if (e->button() == Qt::LeftButton) toggleMaximized();
+    if (!system_ && e->button() == Qt::LeftButton) toggleMaximized();
 }
 
 // La partie vide de la barre de menus déplace aussi la fenêtre
 bool TitleBar::eventFilter(QObject* watched, QEvent* event)
 {
-    if (watched == menus_ && (event->type() == QEvent::MouseButtonPress || event->type() == QEvent::MouseButtonDblClick)) {
+    if (!system_ && watched == menus_ && (event->type() == QEvent::MouseButtonPress || event->type() == QEvent::MouseButtonDblClick)) {
         auto* e = static_cast<QMouseEvent*>(event);
         if (e->button() == Qt::LeftButton && !menus_->actionAt(e->position().toPoint())) {
             if (event->type() == QEvent::MouseButtonDblClick) toggleMaximized();

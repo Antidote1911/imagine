@@ -87,6 +87,7 @@ private:
     void endDialog(); // rend le document d'avant l'aperçu
     void showPreview();
     const img::TextStyles& shownStyles() const; // ceux du document, ou la copie que modifie la boîte
+    double textPoints() const; // les styles gardent des pixels, comme les textes du document ; leurs champs montrent des points
     bool styleUsed(const std::string& name, bool active) const; // par un texte du document, ou du seul calque actif
     bool atCaret() const;
     void renameSelected(); // le nom se change dans sa ligne (PhotoCraft #27589)

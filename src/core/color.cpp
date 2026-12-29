@@ -306,6 +306,53 @@ IccProfilePtr linearGray()
     return p;
 }
 
+IccProfilePtr linearRgb(const std::array<float, 8>& xy)
+{
+    const auto near = [&](const std::array<float, 8>& known) {
+        for (size_t i = 0; i < 8; ++i)
+            if (!(std::fabs(xy[i] - known[i]) < 0.002f)) return false;
+        return true;
+    };
+    if (near({0.64f, 0.33f, 0.3f, 0.6f, 0.15f, 0.06f, 0.3127f, 0.329f})) return IccProfile::builtin("linear-srgb");
+    if (near({0.713f, 0.293f, 0.165f, 0.83f, 0.128f, 0.044f, 0.32168f, 0.33767f})) return IccProfile::builtin("aces-cg");
+    for (size_t i = 0; i < 8; ++i)
+        if (!std::isfinite(xy[i]) || std::fabs(xy[i]) > 2 || (i % 2 && std::fabs(xy[i]) < 1e-3f)) return nullptr;
+    // Un triangle plat, ou un blanc en dehors, ne décrit aucun espace
+    const auto side = [&](size_t a, size_t b, size_t c) {
+        return (double(xy[b]) - xy[a]) * (double(xy[c + 1]) - xy[a + 1]) - (double(xy[b + 1]) - xy[a + 1]) * (double(xy[c]) - xy[a]);
+    };
+    const double area = side(0, 2, 4);
+    if (std::fabs(area) < 1e-4) return nullptr;
+    for (const auto& [a, b] : {std::pair<size_t, size_t>{0, 2}, {2, 4}, {4, 0}})
+        if (side(a, b, 6) / area < 1e-3) return nullptr;
+    const cmsCIExyY white{xy[6], xy[7], 1};
+    const cmsCIExyYTRIPLE primaries{{xy[0], xy[1], 1}, {xy[2], xy[3], 1}, {xy[4], xy[5], 1}};
+    cmsToneCurve* line = cmsBuildGamma(nullptr, 1.0);
+    cmsToneCurve* curves[3] = {line, line, line};
+    const cmsHPROFILE h = cmsCreateRGBProfile(&white, &primaries, curves);
+    cmsFreeToneCurve(line);
+    if (!h) return nullptr;
+    const char* name = "OpenEXR Primaries (Linear RGB Profile)";
+    if (near({0.708f, 0.292f, 0.17f, 0.797f, 0.131f, 0.046f, 0.3127f, 0.329f})) name = "Rec. 2020 (Linear RGB Profile)";
+    else if (near({0.68f, 0.32f, 0.265f, 0.69f, 0.15f, 0.06f, 0.3127f, 0.329f})) name = "Display P3 (Linear RGB Profile)";
+    else if (near({0.7347f, 0.2653f, 0.f, 1.f, 0.0001f, -0.077f, 0.32168f, 0.33767f})) name = "ACES2065-1 (Linear RGB Profile)";
+    cmsMLU* text = cmsMLUalloc(nullptr, 1);
+    cmsMLUsetASCII(text, "en", "US", name);
+    cmsWriteTag(h, cmsSigProfileDescriptionTag, text);
+    cmsMLUfree(text);
+    cmsUInt32Number size = 0;
+    std::vector<uint8_t> bytes;
+    if (cmsSaveProfileToMem(h, nullptr, &size)) {
+        bytes.resize(size);
+        if (!cmsSaveProfileToMem(h, bytes.data(), &size)) bytes.clear();
+    }
+    cmsCloseProfile(h);
+    // Une date fixe : les mêmes primaires donnent toujours les mêmes octets, donc le même profil
+    static constexpr uint8_t date[12] = {0x07, 0xEA, 0, 1, 0, 1, 0, 0, 0, 0, 0, 0};
+    if (bytes.size() >= 128) std::copy(std::begin(date), std::end(date), bytes.begin() + 24);
+    return IccProfile::parse(bytes);
+}
+
 IccProfilePtr IccProfile::builtin(const std::string& id)
 {
     static std::mutex lock;

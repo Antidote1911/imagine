@@ -3339,6 +3339,30 @@ bool CanvasWidget::cancelFrameGesture()
     return true;
 }
 
+// Échap, bouton tenu, abandonne le geste sans rien valider : les calques, les pixels ou la sélection reviennent à leur place, la
+// copie d'Alt s'en va, le rectangle ou l'ellipse de sélection s'efface (PhotoCraft, ToolHost::cancel)
+bool CanvasWidget::cancelMoveGesture()
+{
+    if (drag_ == Drag::Marquee) {
+        cancelToolGesture();
+        return true;
+    }
+    if (drag_ == Drag::MoveOutline) {
+        session_->moveOutlineTo(std::exchange(outlineStart_, {}), 0, 0);
+    } else if (drag_ == Drag::MoveLayer && lockedDrag_ != LockedDrag::None) {
+        lockedDrag_ = LockedDrag::None;
+    } else if (drag_ == Drag::MoveLayer || drag_ == Drag::MoveSelected || drag_ == Drag::BackgroundMove) {
+        abandonLayerDrag();
+        return true;
+    } else return false;
+    drag_ = Drag::None;
+    moved_ = {};
+    outlineDragged_ = false;
+    updateCursorShape();
+    update();
+    return true;
+}
+
 // Un autre outil choisi bouton tenu (sa lettre) abandonne le geste, sans rien valider (PhotoCraft #9223, tool_changed)
 void CanvasWidget::cancelToolGesture()
 {
@@ -3987,14 +4011,22 @@ bool CanvasWidget::pixelsForDrop(QPoint offset)
             emit message(why);
             return false;
         }
-    if (session_->patchAreaEmpty(!moves && tools_->patch.destination ? offset : QPoint())) {
-        QString name = toolName(tools_->tool);
-        name[0] = name[0].toLower();
-        emit refused(tr("Impossible d'utiliser l'%1 : la zone sélectionnée est vide.").arg(name));
-        return false;
-    }
+    if (refusedEmptyArea(offset)) return false;
     emit brushRasterizationRequested();
     return !awaitsPixels();
+}
+
+// Une sélection posée sur du vide : une alerte (PhotoCraft #12120, #12181). La Pièce en Destination ne refuse que si la sélection
+// et l'endroit du dépôt sont vides tous les deux (#24835) ; le Déplacement qui lit tous les calques ne refuse pas
+bool CanvasWidget::refusedEmptyArea(QPoint offset)
+{
+    if (tools_->tool == Tool::ContentAwareMove && tools_->patch.moveAllLayers) return false;
+    if (!session_->patchAreaEmpty(QPoint())) return false;
+    if (tools_->tool != Tool::ContentAwareMove && tools_->patch.destination && !session_->patchAreaEmpty(offset)) return false;
+    QString name = toolName(tools_->tool);
+    name[0] = name[0].toLower();
+    emit refused(tr("Impossible d'utiliser l'%1 : la zone sélectionnée est vide.").arg(name));
+    return true;
 }
 
 void CanvasWidget::refuse(Tool tool, Refusal why)
@@ -4036,7 +4068,11 @@ void CanvasWidget::refuse(Tool tool, Refusal why)
     // Le Dégradé classique alerte sur les pixels verrouillés d'un calque de pixels (PhotoCraft #32954)
     const bool classic = tool == Tool::Gradient && tools_->gradient.classic && why == Refusal::Locked && raster;
     const bool status = why == Refusal::NoLayer || (tool == Tool::Gradient && !classic && !heldMask) || tool == Tool::OutlineFill ||
-                        (tool == Tool::Eraser && !erases) || (tool == Tool::Remove && why != Refusal::Locked);
+                        (tool == Tool::Eraser && !erases) || (tool == Tool::Remove && why != Refusal::Locked) ||
+                        // Les pixels d'un groupe masqué, au Correcteur et au Tampon (PhotoCraft #12111, #12608)
+                        (why == Refusal::Hidden && target && target->group && (tool == Tool::Healing || tool == Tool::CloneStamp)) ||
+                        // Un masque ou une couche : l'alerte ne vaut que pour les pixels (PhotoCraft #12653, #12685)
+                        (why == Refusal::Hidden && !target && (tool == Tool::Blur || tool == Tool::Dodge));
     if (status) emit message(text);
     else emit refused(text);
 }
@@ -7522,7 +7558,7 @@ void CanvasWidget::pointerRelease()
             } else if (awaitsPixels() && !pixelsForDrop(off)) { // un texte ou un objet dynamique, resté tel quel
             } else if (tools_->tool == Tool::ContentAwareMove) {
                 // Transformer en cas de dépôt : une boîte sur la pièce d'abord ; sinon le déplacement tout de suite
-                if (!tools_->patch.transformOnDrop || !beginContentMoveBox(off)) {
+                if ((!tools_->patch.transformOnDrop || !beginContentMoveBox(off)) && !refusedEmptyArea(off)) {
                     QString why;
                     QApplication::setOverrideCursor(Qt::WaitCursor);
                     const bool done = session_->contentAwareMove(off, tools_->patch, {}, &why);
@@ -7530,10 +7566,7 @@ void CanvasWidget::pointerRelease()
                     if (!done && !why.isEmpty()) emit message(why);
                 }
             } else {
-                if (!tools_->patch.contentAware && session_->patchAreaEmpty(tools_->patch.destination ? off : QPoint()))
-                    emit message(tr("Impossible d'utiliser l'outil Pièce : la zone sélectionnée est vide."));
-                else
-                    session_->patch(off, tools_->patch);
+                if (tools_->patch.contentAware || !refusedEmptyArea(off)) session_->patch(off, tools_->patch);
             }
         } else {
             emit message(tr("Faites maintenant glisser la sélection sur une autre zone.")); // un clic seul ne change rien (PhotoCraft #1715)
@@ -9160,9 +9193,11 @@ bool CanvasWidget::applyTransform()
         cancelTransform();
         return false;
     }
-    // La déformation d'un grand calque se calcule à part, sauf pour une étape qui s'enregistre, une copie ou un fichier importé, qui
-    // attendent la leur. Abandonnée, la grille se rouvre telle qu'elle était (PhotoCraft #1015)
-    const bool apart = isTransforming() && tools_->transform.warp && !recorder::on() && !session_->placing() && session_->stagedCopy() == Session::StagedCopy::None;
+    // Un grand calque se calcule à part, sauf pour une étape qui s'enregistre, une copie ou un fichier importé, qui attendent la leur.
+    // Abandonnée, la boîte ou la grille se rouvre telle qu'elle était (PhotoCraft #1015)
+    const TransformState& t = tools_->transform;
+    const bool apart = isTransforming() && session_->transformingPixelLayer() && !t.puppet && !t.perspective && !t.contentAware && !frameTransform_ && !recorder::on() &&
+                       !session_->placing() && session_->stagedCopy() == Session::StagedCopy::None;
     if (!apart) return commitTransform();
     const TransformState kept = tools_->transform;
     const TransformMode mode = transformMode_;
@@ -12104,7 +12139,7 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
         endLayerMarquee();
         return;
     }
-    if (e->key() == Qt::Key_Escape && cancelFrameGesture()) return;
+    if (e->key() == Qt::Key_Escape && (cancelMoveGesture() || cancelFrameGesture())) return;
     if ((tools_->tool == Tool::Crop || tools_->tool == Tool::PerspectiveCrop) && drag_ == Drag::None) {
         if (e->key() == Qt::Key_Return || e->key() == Qt::Key_Enter) {
             commitCrop();

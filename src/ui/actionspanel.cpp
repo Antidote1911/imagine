@@ -1285,6 +1285,11 @@ int ActionsPanel::playStep(const img::ActionStep& s)
         if (const auto call = s.command == img::kActionPhotoshopStep ? img::atn::op(s.values) : std::nullopt; call && call->kind == img::atn::Op::Kind::Play) {
             if (const auto done = playOther(call->text)) return *done;
             ran = false;
+        } else if (const auto branch = call ? img::atn::conditional(*call) : std::nullopt) {
+            const std::string& target = conditionHolds && conditionHolds(branch->condition) ? branch->then : branch->otherwise;
+            if (target.empty()) return 0; // rien à jouer de ce côté
+            if (const auto done = playOther(target)) return *done;
+            ran = false;
         } else if (runRecorded) ran = runRecorded(s);
         if (!ran) {
             applyPending_ = s.hasDialog || s.dialog;

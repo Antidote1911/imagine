@@ -450,6 +450,9 @@ double CanvasWidget::textDistance(const img::TextContent& t, const img::Layer* l
     return d * zoom_ <= 6 ? 2 + d : -1;
 }
 
+// Le texte garde ses longueurs en pixels ; tools_->text et le style en attente les ont en points, comme les panneaux
+double CanvasWidget::textPoints() const { return img::pointsPerPixel(session_->doc().resolution); }
+
 void CanvasWidget::startText(img::TextContent t, int layer, bool isNew, int caret)
 {
     TextEdit e;
@@ -695,9 +698,10 @@ void CanvasWidget::newText(const QRectF& r)
     tools_->keepTextChange();
     const auto target = r.isEmpty() ? textPathTarget(textStart_) : std::nullopt; // un clic sur un tracé ou dans une forme
     const img::Layer* model = r.isEmpty() && !(target && target->area) ? newTextModel() : nullptr;
-    const float size = model ? static_cast<float>(model->text->size * model->text->shownScale()) : newTextSize();
+    const float size = model ? model->text->firstStyle().shown(model->text->shownScale(), textPoints()).size : newTextSize();
     tools_->showTextDefaults(size);
     img::TextContent t = tools_->text;
+    t.scaleLengths(1 / textPoints());
     t.dynamic.reset(); // la disposition est celle d'un calque
     if (model) {
         t.family = model->text->family;
@@ -859,7 +863,7 @@ void CanvasWidget::insertText(const QString& s, bool typed, const std::function<
     replaceText(a, b, clean);
     const int end = a + static_cast<int>(clean.size());
     if (pending)
-        text_->t.restyle(from, bytes(text_->s, end), [&, scale = text_->t.shownScale()](img::CharStyle& c) { pending->apply(c, scale); });
+        text_->t.restyle(from, bytes(text_->s, end), [&, scale = text_->t.shownScale()](img::CharStyle& c) { pending->apply(c, scale, textPoints()); });
     if (change)
         text_->t.restyle(from, bytes(text_->s, end), [&, scale = text_->t.shownScale()](img::CharStyle& c) { change(c).apply(c, scale); });
     text_->pending.reset();
@@ -887,10 +891,7 @@ void CanvasWidget::detectList()
     t.setList(paragraph, type);
     text_->caret = text_->anchor = start;
     // Le style choisi au point d'insertion reste celui du premier caractère après le marqueur.
-    const double scale = t.shownScale();
-    style.size = static_cast<float>(style.size * scale);
-    style.leading = static_cast<float>(style.leading * scale);
-    text_->pending = img::CharPatch::all(style);
+    text_->pending = img::CharPatch::all(style.shown(t.shownScale(), textPoints()));
     text_->pendingAt = start;
 }
 
@@ -1046,11 +1047,8 @@ void CanvasWidget::pasteTextAttributes()
         const size_t steps = text_->undo.size();
         editText(alike);
         if (text_ && text_->undo.size() != steps) nameTextPaste(tr("Annuler le collage de la mise en forme"));
-        const auto scale = static_cast<float>(part->shownScale()); // le style en attente porte les tailles montrées
-        source.size *= scale;
-        source.leading *= scale;
         text_->pending.reset();
-        setPendingStyle(img::CharPatch::all(source));
+        setPendingStyle(img::CharPatch::all(source.shown(part->shownScale(), textPoints())));
         showTextOptions();
         return;
     }
@@ -1324,8 +1322,8 @@ float CanvasWidget::newTextSize() const
 {
     if (tools_->tool != Tool::Type || !tools_->textPrefs.autoSize) return tools_->textDefault.size;
     if (textSize_) return *textSize_;
-    // 50 pixels d'écran au zoom de la vue ; un point vaut un pixel, quelle que soit la résolution du document
-    return static_cast<float>(std::clamp(std::round(50 / (zoom_ * devicePixelRatioF())), 1.0, 1296.0));
+    // 50 pixels d'écran au zoom de la vue, en points entiers à la résolution du document
+    return static_cast<float>(std::clamp(std::round(50 / (zoom_ * devicePixelRatioF()) * textPoints()), 1.0, 1296.0));
 }
 
 void showLayerTextOptions(ToolState& tools, const img::Document& doc)
@@ -1338,7 +1336,7 @@ void showLayerTextOptions(ToolState& tools, const img::Document& doc)
         if (!bottom) bottom = doc.layer(i).text.get();
         if (i != doc.active()) others.push_back(doc.layer(i).text.get());
     }
-    tools.showText(t, 0, t.text.size(), others, bottom);
+    tools.showText(t, 0, t.text.size(), img::pointsPerPixel(doc.resolution), others, bottom);
 }
 
 void CanvasWidget::showTextOptions()
@@ -1349,7 +1347,7 @@ void CanvasWidget::showTextOptions()
         const std::pair paragraphs(from, to);
         // Sans sélection : le caractère avant le point d'insertion
         if (from == to && text_->caret > 0) from = bytes(text_->s, previousCharacter(text_->s, text_->caret));
-        tools_->showText(text_->t, from, to, {}, nullptr, paragraphs);
+        tools_->showText(text_->t, from, to, textPoints(), {}, nullptr, paragraphs);
         if (const img::CharPatch* p = pendingStyle()) {
             p->apply(tools_->text);
             tools_->textShown = tools_->text;
@@ -1577,7 +1575,7 @@ void CanvasWidget::applyTextOptions(const QString& label)
             }
             from = 0, to = t.text.size(); // les autres : à tout le texte
         }
-        tools_->applyTextChange(t, from, to, paragraphs);
+        tools_->applyTextChange(t, from, to, textPoints(), paragraphs);
         if (t != text_->t) {
             pushTextUndo();
             text_->t = std::move(t);
@@ -1592,34 +1590,26 @@ void CanvasWidget::applyTextOptions(const QString& label)
     showTextOptions();
 }
 
-// Les réglages posés hors saisie, en une étape (PhotoCraft #26175 pour les listes) ; une liste seule garde la sienne. Corps et
-// interligne en points, pour un document d'une autre résolution
-static void recordTextOptions(img::atn::TextOptions o, double resolution)
+// Les réglages posés hors saisie, en une étape (PhotoCraft #26175 pour les listes) ; une liste seule garde la sienne
+static void recordTextOptions(const img::atn::TextOptions& o)
 {
     if (!recorder::on() || o.empty()) return; // rien de choisi : une étape vide ne se jouerait pas
     if (o.list && o.chars.empty() && !o.paras.fields && !o.antialias) return recorder::add({.kind = recorder::Kind::TextList, .v = {double(*o.list)}});
-    scaleTextOptions(o, resolution > 0 ? 72 / resolution : 1);
     recorder::add(img::atn::textOptionsOp(o), recorder::Merge::Replace); // une valeur glissée ne laisse que la dernière
-}
-
-void scaleTextOptions(img::atn::TextOptions& o, double k)
-{
-    const auto scaled = [k](float v) { return static_cast<float>(std::round(v * k * 1e4) / 1e4); };
-    if (o.chars.fields & img::CharPatch::Size) o.chars.value.size = scaled(o.chars.value.size);
-    if (o.chars.fields & img::CharPatch::Leading) o.chars.value.leading = scaled(o.chars.value.leading);
 }
 
 bool applyLayerTextOptions(const ToolState& tools, Session& session, const QString& label)
 {
     const img::Document& doc = session.doc();
+    const double points = img::pointsPerPixel(doc.resolution);
     std::vector<std::pair<int, img::TextContent>> changed;
     for (int i = 0; i < doc.layerCount(); ++i) {
         if (!doc.layer(i).text || (i != doc.activeOrNone() && !doc.isSelected(i))) continue;
         img::TextContent t = *doc.layer(i).text;
-        tools.applyTextChange(t, 0, t.text.size());
+        tools.applyTextChange(t, 0, t.text.size(), points);
         // Le corps de l'outil va de 0,01 à 1 296 pt ; sous le minimum d'un calque agrandi, le minimum (PhotoCraft #12053)
-        if (tools.resetText && t.size > 1296) return true;
-        if (tools.resetText && t.size < 0.01f) t.restyle([](img::CharStyle& c) { c.size = 0.01f; });
+        if (tools.resetText && t.size * points > 1296) return true;
+        if (tools.resetText && t.size * points < 0.01f) t.restyle([points](img::CharStyle& c) { c.size = static_cast<float>(0.01 / points); });
         if (t != *doc.layer(i).text) changed.emplace_back(i, std::move(t));
     }
     if (std::ranges::any_of(changed, [&](const auto& c) { return (doc.layer(c.first).allLocks() & img::LockAll) != 0; })) return false;
@@ -1633,7 +1623,7 @@ bool applyLayerTextOptions(const ToolState& tools, Session& session, const QStri
     }
     const img::atn::TextOptions chosen = tools.chosenTextOptions(); // le calque changé remet les réglages choisis à zéro
     for (const auto& [i, t] : changed) session.setLayerText(i, t);
-    recordTextOptions(chosen, doc.resolution);
+    recordTextOptions(chosen);
     session.commitText(!label.isEmpty()            ? label
                        : characters == paragraphs ? CanvasWidget::tr("Modifier le calque de texte")
                        : characters               ? CanvasWidget::tr("Définir le style de caractère")
@@ -1723,7 +1713,7 @@ void CanvasWidget::stepTextSize(int by)
         return;
     }
     editText([&](img::TextContent& t, size_t a, size_t b) {
-        t.restyle(a, b, [&, scale = t.shownScale()](img::CharStyle& c) { c.size = static_cast<float>(step(static_cast<float>(c.size * scale), by) / scale); });
+        t.restyle(a, b, [&, scale = t.shownScale() * textPoints()](img::CharStyle& c) { c.size = static_cast<float>(step(static_cast<float>(c.size * scale), by) / scale); });
     });
     textSize_ = tools_->textDefault.size = tools_->text.size;
 }
@@ -1847,7 +1837,7 @@ bool CanvasWidget::textStyleKey(QKeyEvent* e)
     }
     // Une sélection d'une seule valeur, en texte horizontal : 1 point (5 avec Ctrl) ; sinon 2 (10)
     const img::TextContent& t = text_->t;
-    const double scale = t.shownScale();
+    const double points = textPoints(), scale = t.shownScale() * points;
     const auto leading = [](const img::TextContent& of, size_t at) { return of.paraAt(of.paragraphAt(at)).leadingStepBase(of.styleAt(at)); };
     bool uniform = !bare && !t.vertical;
     for (const img::CharRun& r : t.charRuns())
@@ -1865,7 +1855,7 @@ bool CanvasWidget::textStyleKey(QKeyEvent* e)
             showTextOptions();
         } else {
             editText([&](img::TextContent& to_, size_t a, size_t b) {
-                to_.restyle(a, b, [&](S& c) { c.baselineShift = std::clamp(c.baselineShift + (less ? by : -by), -5000.f, 5000.f); });
+                to_.restyle(a, b, [&](S& c) { c.baselineShift = static_cast<float>(std::clamp(c.baselineShift * points + (less ? by : -by), -5000., 5000.) / points); });
             });
         }
     } else if (!bare) {
@@ -1912,7 +1902,7 @@ void CanvasWidget::pendTextStyle(uint8_t bit)
     const double scale = text_->t.shownScale();
     const S& inherited = text_->t.styleAt(bytes(text_->s, text_->caret > 0 ? previousCharacter(text_->s, text_->caret) : 0));
     S now = inherited;
-    if (const img::CharPatch* p = pendingStyle()) p->apply(now, scale);
+    if (const img::CharPatch* p = pendingStyle()) p->apply(now, scale, textPoints());
     img::CharPatch change;
     change.styles = bit | rivalStyle(bit);
     change.value.styles = now.styles & bit ? 0 : bit;
@@ -1924,7 +1914,7 @@ void CanvasWidget::pendReset(const img::CharPatch& change)
     const img::CharStyle& inherited = text_->t.styleAt(bytes(text_->s, text_->caret > 0 ? previousCharacter(text_->s, text_->caret) : 0));
     setPendingStyle(change);
     img::CharStyle next = inherited;
-    text_->pending->apply(next, text_->t.shownScale());
+    text_->pending->apply(next, text_->t.shownScale(), textPoints());
     if (next == inherited) text_->pending.reset(); // revenu à ce qu'il hérite : la frappe rejoint ses voisins
     showTextOptions();
 }

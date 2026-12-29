@@ -139,6 +139,9 @@ bool sameColors(const IccProfilePtr& a, const IccProfilePtr& b);
 IccProfilePtr withCurve(const IccProfilePtr& p, bool linear, const std::string& description);
 // Gris en lumière linéaire (documents 32 bits)
 IccProfilePtr linearGray();
+// RVB en lumière linéaire d'après ses primaires et son blanc : x et y du rouge, du vert, du bleu et du blanc. Le profil intégré
+// quand elles sont les siennes (sRVB, ACEScg) ; nullptr si elles ne décrivent aucun espace
+IccProfilePtr linearRgb(const std::array<float, 8>& xy);
 
 // Conversion d'un profil à un autre. Les valeurs sont normalisées de 0 à 1 (Lab : L / 100, (a + 128) / 255).
 class ColorTransform {

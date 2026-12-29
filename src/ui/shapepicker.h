@@ -56,6 +56,8 @@ public:
     explicit ShapePicker(QWidget* parent = nullptr, bool folded = false);
     void enablePanelActions();
     void fillMenu(QMenu& menu);
+    void newGroup(); // aussitôt à renommer
+    void deleteRow(); // après question
     static const img::ShapePreset* presetFromMime(const QMimeData* data);
     void choose(int group, int index); // pour les tests
 
@@ -73,6 +75,5 @@ private:
     void rebuild();
     bool moveShape(QModelIndex source, int destination, int before);
     void renameRow(QTreeWidgetItem* item);
-    void deleteRow();
     bool foldedAtFirst_ = false;
 };

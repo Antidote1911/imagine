@@ -326,7 +326,7 @@ PresetPanel::PresetPanel(QTreeWidget* list, bool gradients) : list_(list)
         menu.exec(grid->viewport()->mapToGlobal(at));
     });
 
-    auto* footer = new QHBoxLayout;
+    auto* footer = footer_ = new QHBoxLayout;
     footer->setContentsMargins(4, 0, 4, 2);
     footer->setSpacing(2);
     layout->addLayout(footer);
@@ -369,6 +369,56 @@ PresetPanel::PresetPanel(QTreeWidget* list, bool gradients) : list_(list)
     connect(rows, &QToolButton::toggled, this, updateView);
     connect(size, &QSlider::valueChanged, this, updateView);
     updateView();
+}
+
+QToolButton* PresetPanel::footerButton(const QString& name, const QString& icon, const QString& title)
+{
+    auto* b = new QToolButton;
+    b->setObjectName(name);
+    b->setIcon(icons::get(icon));
+    b->setToolTip(title);
+    b->setAccessibleName(title);
+    b->setAutoRaise(true);
+    footer_->addWidget(b);
+    return b;
+}
+
+void PresetPanel::addGradientButtons(std::function<img::GradientPreset()> current)
+{
+    auto* gradients = static_cast<GradientPicker*>(list_);
+    findChild<QSlider*>(QStringLiteral("presetSize"))->setMinimumWidth(30);
+    connect(footerButton(QStringLiteral("presetNewGroup"), QStringLiteral("folder"), tr("Créer un groupe")), &QToolButton::clicked, this, [=, this] {
+        GradientStore::instance().append({{tr("Groupe").toStdString(), {}, {}}});
+        gradients->setCurrentItem(gradients->topLevelItem(gradients->topLevelItemCount() - 1));
+        active_->scrollTo(active_->currentIndex());
+    });
+    connect(footerButton(QStringLiteral("presetNew"), QStringLiteral("square-plus"), tr("Créer un dégradé")), &QToolButton::clicked, this, [=, this] {
+        gradients->showPreset(GradientStore::instance().add(current(), {}));
+        active_->scrollTo(active_->currentIndex());
+        active_->edit(active_->currentIndex());
+    });
+    auto* remove = footerButton(QStringLiteral("presetDelete"), QStringLiteral("trash-2"), tr("Supprimer"));
+    connect(remove, &QToolButton::clicked, this, [gradients] { gradients->deleteRow(); });
+    // Un dégradé, pas un groupe
+    const auto refresh = [=] { remove->setEnabled(gradients->selectedPreset().has_value()); };
+    connect(gradients, &QTreeWidget::currentItemChanged, this, refresh);
+    connect(&GradientStore::instance(), &GradientStore::changed, this, refresh);
+    refresh();
+}
+
+QToolButton* PresetPanel::addPatternButtons()
+{
+    auto* patterns = static_cast<PatternPicker*>(list_);
+    findChild<QSlider*>(QStringLiteral("presetSize"))->setMinimumWidth(30);
+    auto* create = footerButton(QStringLiteral("presetNew"), QStringLiteral("square-plus"), tr("Créer un motif"));
+    connect(create, &QToolButton::clicked, patterns, &PatternPicker::newRequested);
+    auto* remove = footerButton(QStringLiteral("presetDelete"), QStringLiteral("trash-2"), tr("Supprimer"));
+    connect(remove, &QToolButton::clicked, patterns, &PatternPicker::deleteSelected);
+    const auto refresh = [=] { remove->setEnabled(patterns->hasSelectedPatterns()); };
+    connect(patterns, &QTreeWidget::itemSelectionChanged, this, refresh);
+    connect(&PatternLibrary::instance(), &PatternLibrary::changed, this, refresh);
+    refresh();
+    return create;
 }
 
 void PresetPanel::setLook(int look)

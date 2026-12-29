@@ -597,6 +597,7 @@ Type/Convert to Dynamic Text	Bow		type.dynamicText.bow
 Type	Warp Text…		type.warpText
 Type	Match Font…		type.matchFont
 Type	---		---
+Type/Font Preview Size	None		type.fontPreviewSize.off
 Type/Font Preview Size	Small		type.fontPreviewSize.small
 Type/Font Preview Size	Medium		type.fontPreviewSize.medium
 Type/Font Preview Size	Large		type.fontPreviewSize.large

@@ -3,6 +3,7 @@
 #include "mainwindow_p.h"
 
 #include "actionrecorder.h"
+#include "savewebdialog.h"
 #include "actionspanel.h"
 #include "adjustdialogs.h"
 #include "batchdialog.h"
@@ -1198,6 +1199,22 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op, bool dialog)
         statusBar()->showMessage(failure, 10000);
         return false;
     }
+    case Kind::WebFile: {
+        const auto web = img::atn::webExport(op);
+        if (!web) return false;
+        updateActions();
+        const QFileInfo to(QString::fromStdString(web->path));
+        if (!commands_.value(QStringLiteral("file.export.saveForWebLegacy"))->isEnabled() || !(web->folder ? to.isDir() : to.absoluteDir().exists())) return false;
+        s->finishLate();
+        SaveForWebDialog dialog(this, s);
+        QString error;
+        if (!dialog.play(*web, &error)) {
+            actionsPanel_->setStepRefusal(error);
+            return false;
+        }
+        fireScriptEvent(QStringLiteral("export"));
+        return true;
+    }
     case Kind::ScreenView: return (op.text.starts_with("view.") || op.text.starts_with("window.panel.")) && run(op.text.c_str());
     case Kind::CopySelected: {
         const QPoint by(qRound(length(op.v[0], op.v[2], d.width())), qRound(length(op.v[1], op.v[2], d.height())));
@@ -1406,10 +1423,10 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op, bool dialog)
         const double unit = flags & 2 ? d.resolution / 72 : 1;
         const PlacePose pose{op.v[1], op.v[2], op.v[3] * unit, op.v[4] * unit, op.v[5]};
         QString failure;
-        const int before = s->history().index();
+        const uint64_t before = s->history().currentId();
         placeOne(c, {path}, flags & 1, &failure, &pose);
         if (!failure.isEmpty()) actionsPanel_->setStepRefusal(failure);
-        return failure.isEmpty() && s->history().index() != before;
+        return failure.isEmpty() && s->history().currentId() != before;
     }
     case Kind::SmartFile: {
         const QString path = QString::fromStdString(op.text);
@@ -1428,7 +1445,7 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op, bool dialog)
         if (op.kind == Kind::BoardBackground) { // le fond seul : le cadre enregistré ne change pas la taille
             const int at = active < 0 ? -1 : img::artboardOf(d, active);
             if (at < 0) return false;
-            s->setArtboardBackground(board, at);
+            s->setArtboardBackground(board, op.v[4] != 0 ? -1 : at);
             return true;
         }
         if (active < 0) return false;
@@ -1446,11 +1463,10 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op, bool dialog)
         auto o = img::atn::textOptions(op);
         const std::vector<int> texts = s->selectedTextLayers();
         if (!o || texts.empty() || !std::ranges::all_of(texts, unlocked)) return false;
-        scaleTextOptions(*o, d.resolution > 0 ? d.resolution / 72 : 1);
         const bool characters = !o->chars.empty(), paragraphs = o->paras.fields || o->list;
-        s->changeTexts(texts, [&o](const img::TextContent& was) {
+        s->changeTexts(texts, [&o, points = img::pointsPerPixel(d.resolution)](const img::TextContent& was) {
             img::TextContent t = was;
-            ToolState::applyTextOptions(t, 0, t.text.size(), *o);
+            ToolState::applyTextOptions(t, 0, t.text.size(), *o, points);
             return t;
         }, characters == paragraphs || o->antialias ? CanvasWidget::tr("Modifier le calque de texte") : characters ? CanvasWidget::tr("Définir le style de caractère") : CanvasWidget::tr("Définir le style de paragraphe"));
         return true;

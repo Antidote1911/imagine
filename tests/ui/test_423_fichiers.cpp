@@ -2,6 +2,7 @@
 
 #include "actionspanel.h"
 #include "core/imagefile.h"
+#include "core/nativepixels.h"
 #include "imagedialogs.h"
 #include "imageio.h"
 #include "mergehdr.h"
@@ -115,12 +116,11 @@ class UiTest423Fichiers : public UiTests {
     }
 
 private slots:
-    // La préférence « en ACEScg » ne vise que les OpenEXR sans espace déclaré : un fichier aux primaires Rec. 709 reste en sRVB linéaire
-    // (PhotoCraft #4908)
+    // Un OpenEXR qui déclare ses primaires s'ouvre dans leur espace, pixels intacts ; la préférence « en ACEScg » ne vise que les
+    // fichiers sans espace déclaré (PhotoCraft #4908, qui prend toute autre déclaration pour du sRVB linéaire)
     void exrDeclaredPrimaries()
     {
         const QString key = QStringLiteral("prefs/exrAcesCg");
-        QSettings().setValue(key, true);
         const auto clean = qScopeGuard([key] { QSettings().remove(key); });
         QTemporaryDir dir;
         QImage image(40, 40, QImage::Format_RGB32);
@@ -130,16 +130,51 @@ private slots:
         QVERIFY(!plain.isEmpty() && !plain.contains("chromaticities"));
         const QByteArray rec709 = declaring(plain, {0.64f, 0.33f, 0.3f, 0.6f, 0.15f, 0.06f, 0.3127f, 0.329f});
         const QByteArray ap1 = declaring(plain, {0.713f, 0.293f, 0.165f, 0.83f, 0.128f, 0.044f, 0.32168f, 0.33767f});
-        const auto linear = img::IccProfile::builtin("linear-srgb")->hash(), aces = img::IccProfile::builtin("aces-cg")->hash();
-        MainWindow w;
-        for (const auto& [name, bytes, wanted] : {std::tuple{"sans.exr", plain, aces}, {"rec709.exr", rec709, linear}, {"ap1.exr", ap1, aces}}) {
-            const QString path = put(dir.filePath(QLatin1String(name)), bytes);
+        const QByteArray ap0 = declaring(plain, {0.7347f, 0.2653f, 0.f, 1.f, 0.0001f, -0.077f, 0.32168f, 0.33767f});
+        const QByteArray rec2020 = declaring(plain, {0.708f, 0.292f, 0.17f, 0.797f, 0.131f, 0.046f, 0.3127f, 0.329f});
+        const QByteArray p3 = declaring(plain, {0.68f, 0.32f, 0.265f, 0.69f, 0.15f, 0.06f, 0.3127f, 0.329f});
+        const QByteArray flat = declaring(plain, {0.3f, 0.3f, 0.3f, 0.3f, 0.3f, 0.3f, 0.3127f, 0.329f});
+        const auto linear = img::IccProfile::builtin("linear-srgb"), aces = img::IccProfile::builtin("aces-cg");
+        const auto wide = img::withCurve(img::IccProfile::builtin("rec2020"), true, "x"), display = img::withCurve(img::IccProfile::builtin("display-p3"), true, "x");
+        QVERIFY(linear && aces && wide && display);
+        const auto open = [&](const char* name, const QByteArray& bytes) {
             img::Document doc(1, 1);
-            QVERIFY2(imageio::read(path, {}, doc, error), qPrintable(error));
-            QCOMPARE(doc.width(), 40);
-            QVERIFY(doc.color.profile);
-            QVERIFY2(doc.color.profile->hash() == wanted, name);
+            if (!imageio::read(put(dir.filePath(QLatin1String(name)), bytes), {}, doc, error)) qWarning() << error;
+            return doc;
+        };
+        MainWindow w;
+        std::array<float, 4> kept{};
+        for (const bool preferred : {true, false}) {
+            QSettings().setValue(key, preferred);
+            for (const auto& [name, bytes, wanted] : {std::tuple{"sans.exr", plain, preferred ? aces : linear}, {"rec709.exr", rec709, linear}, {"ap1.exr", ap1, aces}, {"rec2020.exr", rec2020, wide},
+                                                      {"p3.exr", p3, display}, {"plat.exr", flat, linear}}) {
+                const img::Document doc = open(name, bytes);
+                QCOMPARE(doc.width(), 40);
+                QVERIFY2(img::sameColors(doc.color.profile, wanted), name);
+                // Les nombres du fichier ne changent pas
+                std::array<float, 4> px;
+                img::readNative(doc.layer(0).pixels, doc.color, {20, 20, 1, 1}, px.data());
+                if (bytes == plain && preferred) kept = px;
+                QVERIFY2(px == kept, name);
+            }
         }
+        QVERIFY(kept[0] > kept[1] && kept[1] > kept[2]);
+        // ACES2065-1, au bleu imaginaire : un espace plus large que le sRVB, et le même profil d'une ouverture à l'autre
+        const img::Document archive = open("ap0.exr", ap0), again = open("ap0bis.exr", ap0);
+        QVERIFY(archive.color.profile && !img::sameColors(archive.color.profile, linear) && !img::sameColors(archive.color.profile, aces));
+        QVERIFY(archive.color.profile->hash() == again.color.profile->hash());
+        QCOMPARE(QString::fromStdString(archive.color.profile->description()), QStringLiteral("ACES2065-1 (Linear RGB Profile)"));
+        // Enregistré, il redevient du sRVB linéaire non déclaré : les mêmes couleurs relues
+        const QByteArray saved = imageio::write(open("p3.exr", p3), QStringLiteral("exr"), {}, error);
+        QVERIFY(!saved.isEmpty() && !saved.contains("chromaticities"));
+        const img::Document back = open("relu.exr", saved);
+        const auto turn = img::ColorTransform::make(display, linear, img::RenderingIntent::RelativeColorimetric, false);
+        QVERIFY(turn && img::sameColors(back.color.profile, linear));
+        float wantedPx[3];
+        turn->exact(kept.data(), wantedPx);
+        std::array<float, 4> backPx;
+        img::readNative(back.layer(0).pixels, back.color, {20, 20, 1, 1}, backPx.data());
+        for (size_t c = 0; c < 3; ++c) QVERIFY(std::abs(backPx[c] - wantedPx[c]) < 2e-3f);
         // Fichier › Ouvrir les parties EXR… suit la même règle
         std::vector<img::NamedFlat> layers;
         std::vector<std::string> warnings;
@@ -151,6 +186,10 @@ private slots:
         all.parts = {entries[0].name};
         QVERIFY(img::importExrParts(file, all, layers, warnings, why));
         QVERIFY(layers.size() == 1 && layers[0].image.ownPrimaries);
+        QVERIFY(img::sameColors(img::IccProfile::parse(layers[0].image.icc), linear));
+        layers.clear();
+        QVERIFY(img::importExrParts({rec2020.begin(), rec2020.end()}, all, layers, warnings, why));
+        QVERIFY(layers.size() == 1 && img::sameColors(img::IccProfile::parse(layers[0].image.icc), wide));
     }
 
     // Alt + Réinitialiser rend les valeurs d'usine d'un filtre, non celles du dernier passage (PhotoCraft reset_values)

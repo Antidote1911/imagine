@@ -11,6 +11,11 @@ class QMenu;
 class QAbstractItemView;
 class QMimeData;
 class QTreeWidgetItem;
+class QHBoxLayout;
+class QToolButton;
+namespace img {
+struct GradientPreset;
+}
 
 // Un dossier de la bibliothèque glissé dans sa liste ou sa grille change de place (PhotoCraft #3658). type : la bibliothèque,
 // pour qu'un dossier de motifs ne tombe pas parmi les dégradés ; from : le rang du dossier glissé
@@ -27,10 +32,16 @@ public:
     void fillMenu(QMenu& menu);
     // Une des cinq vues d'un sélecteur (Texte seul, Petite et Grande vignette, Petite et Grande liste), sans les boutons du bas
     void setLook(int look);
+    // Panneaux, à droite du réglage de taille (PhotoCraft #10656) : Nouveau groupe et Nouveau dégradé (celui de l'outil,
+    // aussitôt à renommer), ou Nouveau motif, rendu à l'appelant qui le grise ; puis Supprimer
+    void addGradientButtons(std::function<img::GradientPreset()> current);
+    QToolButton* addPatternButtons();
 
 private:
     explicit PresetPanel(QTreeWidget* list, bool gradients);
+    QToolButton* footerButton(const QString& name, const QString& icon, const QString& title);
     QTreeWidget* list_;
+    QHBoxLayout* footer_ = nullptr;
     QAbstractItemView* active_ = nullptr;
 };
 

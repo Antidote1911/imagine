@@ -870,7 +870,7 @@ private slots:
         if (!show->isChecked()) show->trigger();
         const auto at = [&](double x, double y) { return c->fromDoc({x, y}).toPoint(); };
         const auto snapped = [&](double x) { return c->snapPoint({x, 40}).x(); };
-        for (const Tool t : {Tool::RectMarquee, Tool::Rectangle, Tool::Crop, Tool::Move, Tool::EllipseMarquee, Tool::EllipseShape, Tool::Line}) {
+        for (const Tool t : {Tool::RectMarquee, Tool::Rectangle, Tool::Crop, Tool::Move, Tool::EllipseMarquee, Tool::EllipseShape, Tool::Line, Tool::Slice}) {
             w.setTool(t);
             QCOMPARE(snapped(104), 100.0); // tranche utilisateur
             QCOMPARE(snapped(256), 260.0); // d'après un calque
@@ -881,11 +881,9 @@ private slots:
             w.setTool(t);
             QCOMPARE(snapped(104), 104.0);
         }
-        // Les outils de tranche ne s'aimantent à aucune tranche
-        for (const Tool t : {Tool::Slice, Tool::SliceSelect}) {
-            w.setTool(t);
-            QCOMPARE(snapped(104), 104.0);
-        }
+        // La Sélection de tranche ne s'aimante à aucune tranche ; l'outil Tranche si (PhotoCraft #26602)
+        w.setTool(Tool::SliceSelect);
+        QCOMPARE(snapped(104), 104.0);
         // Tranches masquées : plus de cible
         w.setTool(Tool::RectMarquee);
         QCOMPARE(snapped(104), 100.0);
@@ -1689,14 +1687,14 @@ private slots:
         low.align = img::TextContent::Align::Right;
         top.text = "Haut";
         top.styles = S::FauxBold;
-        tools.showText(top, 0, top.text.size(), {&low}, &low);
+        tools.showText(top, 0, top.text.size(), 1, {&low}, &low);
         QVERIFY(tools.text.styles & S::AllCaps);
         QVERIFY(tools.text.styles & S::FauxBold);
         QCOMPARE(tools.text.align, img::TextContent::Align::Right);
         // Boîte de transformation étirée : le corps une fois appliquée (#26497)
         tools.textBox = std::array<double, 4>{2, 0, 0, 2};
         const float size = top.size;
-        tools.showText(top, 0, top.text.size(), {&low}, &low);
+        tools.showText(top, 0, top.text.size(), 1, {&low}, &low);
         QCOMPARE(tools.text.size, size * 2);
         tools.textBox.reset();
 
@@ -2449,6 +2447,20 @@ private slots:
         w.command(QStringLiteral("edit.undo"))->trigger();
         live = img::liveShape(*s->doc().layer(index).vmask);
         QVERIFY(live && live->rect[2] == w0);
+        // Une taille au centième se saisit et se relit telle quelle, comme dans la section Transformer
+        props->refresh();
+        for (const auto& [name, side] : {std::pair("liveShapeWidth", 2), std::pair("liveShapeHeight", 3)}) {
+            auto* field = props->findChild<QDoubleSpinBox*>(QLatin1String(name));
+            QVERIFY(field);
+            field->setValue(40.25);
+            live = img::liveShape(*s->doc().layer(index).vmask);
+            QVERIFY(live && live->rect[size_t(side)] == 40.25);
+            QTRY_VERIFY(props->findChild<QDoubleSpinBox*>(QLatin1String(name)) && props->findChild<QDoubleSpinBox*>(QLatin1String(name))->value() == 40.25);
+            w.command(QStringLiteral("edit.undo"))->trigger();
+            props->refresh();
+        }
+        live = img::liveShape(*s->doc().layer(index).vmask);
+        QVERIFY(live && live->rect[2] == w0 && live->rect[3] == h0);
         // Sélection de tracé : le rectangle déplacé reste dynamique
         live = img::liveShape(*s->doc().layer(index).vmask);
         const double cx = live->rect[0] + live->rect[2] / 2, cy = live->rect[1] + live->rect[3] / 2, left = live->rect[0];
@@ -3141,10 +3153,10 @@ private slots:
         t.boxW = 400;
         t.boxH = 180;
         t.m = {1, 0, 0, 1, 20, 90};
-        t.size = 36;
-        t.leading = 45;
-        t.baselineShift = 2.25f;
-        t.indentLeft = 18;
+        t.size = 72; // en pixels du document, comme le calque les garde
+        t.leading = 90;
+        t.baselineShift = 4.5f;
+        t.indentLeft = 36;
         t.indentRight = 5.246f;
         s->newTextLayer(t);
         s->commitText(QStringLiteral("A"));
@@ -3188,34 +3200,34 @@ private slots:
         QCOMPARE(para->field(0)->value(), 36.);
         QCOMPARE(para->field(0)->suffix(), QStringLiteral(" px"));
         enter(bar, "48");
-        QCOMPARE(text().size, 24.f);
+        QCOMPARE(text().size, 48.f);
         enter(size, "16 pt");
-        QCOMPARE(text().size, 16.f);
+        QCOMPARE(text().size, 32.f);
         QCOMPARE(bar->currentText(), QStringLiteral("32 px"));
         enter(leading, "40");
-        QCOMPARE(text().leading, 20.f);
+        QCOMPARE(text().leading, 40.f);
         shift->setValue(-10);
-        QCOMPARE(text().baselineShift, -5.f);
+        QCOMPARE(text().baselineShift, -10.f);
         para->field(0)->setValue(12);
-        QCOMPARE(text().indentLeft, 6.f);
+        QCOMPARE(text().indentLeft, 12.f);
         QCOMPARE(text().indentRight, t.indentRight);
         s->doc().resolution = 216;
         emit s->layersChanged();
-        QCOMPARE(bar->currentText(), QStringLiteral("48 px"));
-        QCOMPARE(shift->value(), -15.);
-        QCOMPARE(para->field(0)->value(), 18.);
+        QCOMPARE(bar->currentText(), QStringLiteral("32 px")); // les pixels ne dépendent pas de la résolution
+        QCOMPARE(shift->value(), -10.);
+        QCOMPARE(para->field(0)->value(), 12.);
         const auto snapshot = text();
         setUnit(2);
         QCOMPARE(text(), snapshot);
         QCOMPARE(shift->suffix(), QStringLiteral(" mm"));
         QCOMPARE(para->field(0)->suffix(), QStringLiteral(" mm"));
         enter(size, QLocale().toString(25.4, 'f', 1));
-        QCOMPARE(text().size, 72.f);
+        QCOMPARE(text().size, 216.f);
         const int row = bar->findData(12);
         QVERIFY(row >= 0);
         bar->setCurrentIndex(row);
         emit bar->activated(row);
-        QCOMPARE(text().size, 12.f); // les choix arrondis en mm gardent le corps exact en points
+        QCOMPARE(text().size, 36.f); // les choix arrondis en mm gardent le corps exact en points
         QCOMPARE(text().indentRight, t.indentRight);
         QAction dynamic;
         TypeTaskBar task(&w.tools(), &dynamic, &w);
@@ -3281,24 +3293,24 @@ private slots:
         s->doc().resolution = 144;
         emit s->layersChanged();
         enter(panel, QStringLiteral("20px"));
-        QCOMPARE(size(), 10.f);
+        QCOMPARE(size(), 20.f); // le calque garde des pixels
         QVERIFY(warnings.isEmpty());
         for (QComboBox* box : {bar, panel}) {
             const int index = s->history().index();
             enter(box, QStringLiteral("2000"));
-            QCOMPARE(size(), 1296.f);
+            QCOMPARE(size(), 2592.f);
             QCOMPARE(warnings.size(), 1);
             QVERIFY(warnings.first().contains(QStringLiteral("1296 pt")) && warnings.first().contains(QStringLiteral("plus proche")));
             QCOMPARE(s->history().index(), index + 1);
             enter(box, QStringLiteral("0"));
-            QCOMPARE(size(), 0.01f);
+            QCOMPARE(size(), 0.02f);
             QCOMPARE(warnings.size(), 1);
             QCOMPARE(s->history().index(), index + 2);
         }
         const auto restore = qScopeGuard([locale = QLocale()] { QLocale::setDefault(locale); });
         QLocale::setDefault(QLocale::c());
         enter(panel, QStringLiteral("12.5 pt"));
-        QCOMPARE(size(), 12.5f);
+        QCOMPARE(size(), 25.f);
         QVERIFY(warnings.isEmpty());
     }
 
@@ -5272,7 +5284,7 @@ private slots:
         w.setTool(Tool::Star);
         // Forme personnalisée : la forme choisie dans le panneau Formes, posée dans le cadre du glisser
         {
-            auto* picker = qobject_cast<ShapePicker*>(w.panel(QStringLiteral("shapes")));
+            auto* picker = w.panel(QStringLiteral("shapes"))->findChild<ShapePicker*>();
             QVERIFY(picker);
             // Une forme à trou s'ajoute à un calque de forme en un seul composant (PhotoCraft PathOp::Join)
             {

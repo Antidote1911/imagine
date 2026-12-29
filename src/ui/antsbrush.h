@@ -44,9 +44,10 @@ struct AntsScale {
         b.setTransform(QTransform::fromScale(line, line));
         return b;
     }
-    QRect edge(const img::Edge& e, double zoom, QPointF offset) const
+    QRect edge(const img::Edge& e, double zoom, QPointF offset) const { return edge(QPointF(e.x0, e.y0), QPointF(e.x1, e.y1), zoom, offset); }
+    QRect edge(QPointF from, QPointF until, double zoom, QPointF offset) const
     {
-        const QPointF a = to.map(QPointF(e.x0 * zoom, e.y0 * zoom) + offset), b = to.map(QPointF(e.x1 * zoom, e.y1 * zoom) + offset);
+        const QPointF a = to.map(from * zoom + offset), b = to.map(until * zoom + offset);
         const int x0 = static_cast<int>(std::floor(a.x())), y0 = static_cast<int>(std::floor(a.y()));
         const int x1 = static_cast<int>(std::floor(b.x())), y1 = static_cast<int>(std::floor(b.y()));
         return {x0, y0, x1 - x0 + line, y1 - y0 + line};

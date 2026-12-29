@@ -9,6 +9,7 @@
 #include "../refineedge.h"
 #include "../scriptedpattern.h"
 #include "../warp.h"
+#include "../webexport.h"
 
 #include <array>
 #include <cstdint>
@@ -217,13 +218,15 @@ struct Op {
         PlaceFile,
         SmartFile, // le contenu de l'objet dynamique actif ; text : un chemin ; v[0] : SmartFileAction
         // Plan de travail d'après un groupe, et le fond du plan actif ; v[0] : Artboard::Background, v[1] à v[3] : sa couleur, de 0 à
-        // 255 ; text : la taille prédéfinie, puis pour BoardBackground le cadre du plan, haut;gauche;bas;droite (joined)
+        // 255 ; v[4] : 1 tous les plans choisis (Imagine seulement) ; text : la taille prédéfinie, puis pour BoardBackground le cadre du plan, haut;gauche;bas;droite (joined)
         BoardFromGroup,
         BoardBackground,
         CollapseGroups, // Réduire tous les groupes
         TextOptions, // les mêmes calques ; v[0] : la liste, v[1] : le lissage, −1 : gardés ; text : les réglages choisis (textOptions)
         StampDown, // Estampiller vers le bas, ou les calques choisis dans un nouveau calque
-        Last = StampDown
+        Conditional, // Insérer une condition ; text : conditionalOp
+        WebFile, // Exportation › Enregistrer pour le web ; text : webOp
+        Last = WebFile
     };
     static constexpr double kKept = 5e8;
     enum MaskPart { MaskChosen, MaskOperation, MaskInverted, MaskMoved, MaskNamed, MaskEnabled, MaskLinked, MaskDynamic }; // MaskMoved : le décalage ; MaskDynamic : ses réglages dans text (writeDynamicSettings)
@@ -274,6 +277,28 @@ struct BatchStep {
 };
 Op batchOp(const BatchStep& b);
 std::optional<BatchStep> batch(const Op& o);
+// Insérer une condition : l'action jouée si elle est vraie, et sinon, comme le texte d'un Op::Play ; vide : aucune
+struct Conditional {
+    std::string condition, then, otherwise;
+    bool operator==(const Conditional&) const = default;
+};
+Op conditionalOp(const Conditional& c);
+std::optional<Conditional> conditional(const Op& o);
+// La condition, vue du document actif (nullptr : aucun) ; unsaved : il a des modifications à enregistrer (PhotoCraft evaluate)
+bool holds(std::string_view condition, const Document* doc, bool unsaved);
+// Enregistrer pour le web : le fichier, ou le dossier où chaque document garde son nom (PhotoCraft #5305), et les réglages
+struct WebExport {
+    std::string path;
+    bool folder = false;
+    web::Settings settings{.matte = std::nullopt};
+    int width = 0, height = 0, resample = 2; // 0 : la taille du document
+    int slices = -1;                         // −1 l'image entière ; 0 toutes, 1 celles de l'utilisateur, 2 celles choisies
+    bool html = false;
+    std::vector<std::pair<Rgb8, Rgb8>> shifted; // couleurs décalées de la table
+    bool operator==(const WebExport&) const = default;
+};
+Op webOp(const WebExport& w);
+std::optional<WebExport> webExport(const Op& o);
 // Une action du panneau : le rang de son ensemble, puis le sien
 struct ActionPlace {
     size_t set = 0, action = 0;

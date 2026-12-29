@@ -338,6 +338,7 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
         if (l && img::isVideo(*l) && !onFrame->isActive()) onFrame->start();
     });
     connect(session, &Session::historyChanged, canvas, [this, canvas] {
+        if (canvas == currentCanvas() && tools_.textUnits.dpi != canvas->session()->doc().resolution) syncTextOptions(); // le même texte fait d'autres points
         updateActions();
         if (canvas == currentCanvas()) symmetryChanged();
         if (canvas == currentCanvas()) updateProperties(); // bornes du calque, taille du document
@@ -953,7 +954,9 @@ QString MainWindow::viewTitle(CanvasWidget* canvas) const
 void MainWindow::updateWindowTitle()
 {
     Session* s = currentSession();
-    setWindowTitle(s ? viewTitle(currentCanvas()) + (s->isModified() ? QStringLiteral("  \u2022") : QString()) : QStringLiteral("Imagine"));
+    // Sans le nom du fichier, que l'onglet donne déjà : l'application, © et le point restent (PhotoCraft #5037)
+    const auto plain = [&] { return (s->doc().info.copyrightStatus == 1 ? QStringLiteral("© ") : QString()) + QStringLiteral("Imagine"); };
+    setWindowTitle(s ? (prefs_.showFileNameInTitle ? viewTitle(currentCanvas()) : plain()) + (s->isModified() ? QStringLiteral("  \u2022") : QString()) : QStringLiteral("Imagine"));
 }
 
 // L'auteur et la couleur de la note choisie dans la barre de l'outil Annotation
@@ -1011,6 +1014,7 @@ void MainWindow::currentChanged()
         c->toolChanged();
         c->takeTextEdit();
     }
+    syncTextOptions(); // le texte actif de ce document, à sa résolution
     updateWindowTitle();
     updateStatus();
     updateActions();

@@ -6466,6 +6466,25 @@ static void testHdrMerge()
     CHECK(hdr::shift(one, 2, 1, 1, 0)[1][0] == 0 && hdr::shift(one, 2, 1, 1, 0)[0][0] == 0);
 }
 
+// Un clic sur un carré vert à peine distinct de son fond : le bord ne se voit que dans le Lab de PhotoCraft (blanc D65)
+static void testObjectClickWhitePoint()
+{
+    const int w = 240, h = 180;
+    const Rect square{80, 60, 80, 60};
+    const QuickSampler sampler([&](Rect r, std::vector<std::array<float, 4>>& out) {
+        out.resize(static_cast<size_t>(r.w) * r.h);
+        for (int y = 0; y < r.h; ++y)
+            for (int x = 0; x < r.w; ++x)
+                out[static_cast<size_t>(y) * r.w + x] = square.contains(x + r.x, y + r.y) ? std::array<float, 4>{19 / 255.f, 162 / 255.f, 7 / 255.f, 1}
+                                                                                          : std::array<float, 4>{94 / 255.f, 160 / 255.f, 73 / 255.f, 1};
+    });
+    const auto found = img::objectAt(sampler, w, h, 120, 90);
+    CHECK(found.has_value());
+    if (!found) return;
+    const Rect b = found->bounds;
+    CHECK(std::abs(b.x - square.x) <= 3 && std::abs(b.y - square.y) <= 3 && std::abs(b.right() - square.right()) <= 3 && std::abs(b.bottom() - square.bottom()) <= 3);
+}
+
 static void testSelectSky()
 {
     // Les cas de PhotoCraft : ciel bleu en dégradé au-dessus d'un sol texturé, avec un arbre rond sur un tronc
@@ -23522,6 +23541,7 @@ struct Part {
     std::string name, view;
     int w = 4, h = 4;
     std::vector<std::pair<std::string, float>> channels; // triées par nom, comme OpenEXR les écrit
+    std::vector<float> primaries = {}; // rouge, vert, bleu et blanc ; vide : non déclarées
 };
 void put32(std::vector<uint8_t>& v, uint32_t x)
 {
@@ -23560,6 +23580,15 @@ std::vector<uint8_t> file(std::vector<Part> parts)
         attr(v, "dataWindow", "box2i", box);
         attr(v, "displayWindow", "box2i", box);
         attr(v, "lineOrder", "lineOrder", {0});
+        if (!p.primaries.empty()) {
+            std::vector<uint8_t> xy;
+            for (const float x : p.primaries) {
+                uint32_t u;
+                std::memcpy(&u, &x, 4);
+                put32(xy, u);
+            }
+            attr(v, "chromaticities", "chromaticities", xy);
+        }
         if (!p.name.empty()) attr(v, "name", "string", std::vector<uint8_t>(p.name.begin(), p.name.end()));
         if (!p.view.empty()) attr(v, "view", "string", std::vector<uint8_t>(p.view.begin(), p.view.end()));
         if (multi) {
@@ -23750,6 +23779,32 @@ static void testExrParts()
     CHECK(layers.size() == 1 && layers[0].name == "beauty (precomp)" && !warnings.empty());
     px = reinterpret_cast<const float*>(layers[0].image.at(0));
     CHECK(near(px[3], .5f, 1e-6f) && near(px[0], .5f / .5f, 1e-5f)); // somme .5, alpha la plus grande couverture
+
+    // Des parties aux primaires différentes : la première qui en déclare donne l'espace, l'autre y est convertie ; une partie muette
+    // garde ses nombres. Une couleur au-delà du petit espace y devient négative, sans être coupée
+    {
+        const std::vector<float> p3 = {.68f, .32f, .265f, .69f, .15f, .06f, .3127f, .329f}, rec709 = {.64f, .33f, .3f, .6f, .15f, .06f, .3127f, .329f};
+        const std::vector<std::pair<std::string, float>> red = {{"R", 2.f}, {"G", 0.f}, {"B", 0.f}, {"A", .5f}};
+        const auto mixed = exrfix::file({Part{"muette", "", 2, 2, red}, Part{"a", "", 2, 2, red, rec709}, Part{"b", "", 2, 2, red, p3}});
+        sel = {};
+        sel.parts = {"muette", "a", "b"};
+        CHECK(img::importExrParts(mixed, sel, layers, warnings, error) && layers.size() == 3);
+        const auto linear = img::IccProfile::builtin("linear-srgb"), wide = img::withCurve(img::IccProfile::builtin("display-p3"), true, "x");
+        CHECK(!layers[0].image.ownPrimaries && layers[1].image.icc == linear->bytes() && layers[2].image.icc == linear->bytes());
+        for (const size_t i : {0, 1}) {
+            px = reinterpret_cast<const float*>(layers[i].image.at(3));
+            CHECK(px[0] == 2.f && px[1] == 0.f && px[3] == .5f);
+        }
+        px = reinterpret_cast<const float*>(layers[2].image.at(3));
+        float want[3];
+        const float from[3] = {2.f, 0.f, 0.f};
+        img::ColorTransform::make(wide, linear, img::RenderingIntent::RelativeColorimetric, false)->exact(from, want);
+        for (int c = 0; c < 3; ++c) CHECK(near(px[c], want[c], 5e-3f));
+        CHECK(px[0] > 2.2f && px[1] < -.05f && px[3] == .5f);
+        // Des primaires impossibles ne donnent aucun profil
+        CHECK(!img::linearRgb({.3f, .3f, .3f, .3f, .3f, .3f, .3127f, .329f}) && !img::linearRgb({.64f, .33f, .3f, .6f, .15f, .06f, .9f, .9f}));
+        CHECK(!img::linearRgb({std::nanf(""), .33f, .3f, .6f, .15f, .06f, .3127f, .329f}));
+    }
 
     // Vues stéréo : le filtre écarte l'autre vue
     const auto stereo = exrfix::file({Part{"gauche", "left", 2, 2, {{"R", 1.f}, {"G", 0.f}, {"B", 0.f}}}, Part{"droite", "right", 2, 2, {{"R", 0.f}, {"G", 1.f}, {"B", 0.f}}}});
@@ -24984,6 +25039,50 @@ static void testLiveShapes()
             CHECK(got && got->weight == 20 && got->arrowWidth == want.arrowWidth && std::abs(got->arrowLength - want.arrowLength) < 0.05);
             CHECK(!img::lineEndDragged(was, true, to, false) && !img::lineEndDragged(was, true, {std::nan(""), 400}, false));
         }
+        // Un côté tiré ne change que l'épaisseur et la largeur des pointes, 0,1 px au moins ; Alt garde l'axe (PhotoCraft #33981)
+        const auto across = [&](double by) { return P{500 - uy * by, 350 + ux * by}; };
+        const LiveShape plain = img::liveLine(from, to, 20), pointed = arrow(to, true, 40), narrow = img::liveLine(from, to, 20, false, true, 1, 40, 0);
+        const auto held = [&](const LiveShape& s, bool right) { return (*img::lineSides(s))[right]; };
+        const P handle = held(pointed, true);
+        CHECK(std::hypot(handle[0] - across(30)[0], handle[1] - across(30)[1]) < 1e-9);
+        struct Side {
+            LiveShape was;
+            bool right;
+            P at;
+            bool alt;
+            double weight, width, moved; // l'axe, vers la droite du trait
+        };
+        const Side sides[] = {
+            {pointed, true, {handle[0] - 14, handle[1] + 27}, false, 30.14, 90.41, 15.2},
+            {plain, true, across(25), false, 35, 0, 7.5},
+            {plain, false, across(-25), false, 35, 0, -7.5},
+            {plain, true, across(25), true, 50, 0, 0},
+            {plain, true, across(-40), false, 30, 0, -25}, // au-delà de l'autre côté
+            {plain, true, across(-9.99), false, 0.1, 0, -9.95},
+            {pointed, true, across(-29.99), false, 0.1, 0.1, -29.95},
+            {narrow, true, across(-9), false, 1, 0.1, -9.5},
+        };
+        for (const Side& c : sides) {
+            const auto got = img::lineSideDragged(c.was, c.right, c.at, c.alt);
+            CHECK(got && std::abs(got->line.weight - c.weight) < 0.01 && (!c.was.arrows() || std::abs(got->line.arrowWidth - c.width) < 0.01));
+            CHECK(got && got->line.arrowLength == c.was.arrowLength && got->turned == (c.weight == 30));
+            const P by{-uy * c.moved, ux * c.moved};
+            CHECK(got && std::hypot(got->line.from[0] - from[0] - by[0], got->line.from[1] - from[1] - by[1]) < 0.01 &&
+                  std::hypot(got->line.to[0] - to[0] - by[0], got->line.to[1] - to[1] - by[1]) < 0.01);
+            CHECK(!img::lineSideDragged(c.was, c.right, held(c.was, c.right), c.alt) && !img::lineSideDragged(c.was, c.right, {std::nan(""), 0}, c.alt));
+        }
+        // Avec Alt, jamais retourné, même tiré au-delà de l'axe ; l'autre côté tiré jusqu'au bord en place non plus
+        for (const double by : {0.0, -30.0}) CHECK(!img::lineSideDragged(plain, true, across(by), true)->turned);
+        CHECK(!img::lineSideDragged(plain, true, across(-10), false)->turned);
+        CHECK(!img::lineSides(img::liveLine(from, to, 0)) && !img::lineSideDragged(img::liveLine(from, to, 0), true, across(20), false));
+        // L'application du trait tiré mène ses points et son épaisseur ; retourné, un côté passe de l'autre
+        for (const bool turned : {false, true}) {
+            const LiveShape now = img::lineSideDragged(plain, true, across(turned ? -40 : 25), false)->line;
+            const auto m = img::lineResizeMap(plain, now, turned);
+            const auto map = [&](P p) { return P{(*m)[0] * p[0] + (*m)[2] * p[1] + (*m)[4], (*m)[1] * p[0] + (*m)[3] * p[1] + (*m)[5]}; };
+            const auto near = [](P a, P b) { return std::hypot(a[0] - b[0], a[1] - b[1]) < 1e-9; };
+            CHECK(m && near(map(from), now.from) && near(map(to), now.to) && near(map(held(plain, true)), held(now, !turned)));
+        }
     }
     const LiveShape arrow = img::liveLine({0, 0}, {100, 0}, 4, false, true, 20, 30, 10);
     {
@@ -25968,6 +26067,28 @@ static void testTextRanges()
 
 static void testObjectSelection()
 {
+    // Un fond de studio plus clair vers le sujet : chaque passe n'en rend qu'une bande au fond, et huit ne suffisent pas (PhotoCraft
+    // #6975)
+    {
+        constexpr int w = 200, h = 300;
+        const auto figure = [](int x, int y) { return std::abs((x + .5) / w - .5) < .1 && (y + .5) / h > .25 && (y + .5) / h < .9; };
+        const QuickSampler studio = [&](Rect r, std::vector<std::array<float, 4>>& out) {
+            out.clear();
+            for (int y = r.y; y < r.bottom(); ++y)
+                for (int x = r.x; x < r.right(); ++x) {
+                    const float dx = (x - w / 2.f) / (w / 2.f), dy = (y - h / 2.f) / (h / 2.f);
+                    const float grain = .01f * float(std::sin(x * 12.9898 + y * 78.233) * std::cos(x * 3.7 - y * 9.1)), g = .55f + .2f * (1 - dx * dx - dy * dy) + grain;
+                    if (!figure(x, y)) out.push_back({g, g, g * .99f, 1});
+                    else if (y < h / 2) out.push_back({.82f, .62f, .52f, 1});
+                    else out.push_back({.1f, .1f, .12f, 1});
+                }
+        };
+        const auto found = objectSelect(studio, w, h, {20, 30, 160, 240});
+        int wrong = 0;
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x) wrong += (found && objectCovers(*found, x, y)) != figure(x, y);
+        CHECK(found && wrong < 100);
+    }
     // Un disque rouge de rayon 30 sur un fond gris légèrement bruité, image de 200 × 200
     const int W = 200, H = 200;
     std::vector<std::array<float, 4>> image(static_cast<size_t>(W) * H);
@@ -58974,6 +59095,7 @@ static void testEllipseEdge()
     X(testLiquify) \
     X(testFocusArea) \
     X(testSelectSky) \
+    X(testObjectClickWhitePoint) \
     X(testExif) \
     X(testLensDistortionStrength) X(testDodgeProtectTones) \
     X(testWrapMove) \

@@ -742,7 +742,7 @@ SwatchesPanel::SwatchesPanel(ToolState* tools, QWidget* parent) : QWidget(parent
         foot->addWidget(b);
         return b;
     };
-    connect(button("folder-plus", tr("Créer un groupe"), "swatchNewGroup"), &QToolButton::clicked, this, &SwatchesPanel::newGroup);
+    connect(button("folder", tr("Créer un groupe"), "swatchNewGroup"), &QToolButton::clicked, this, &SwatchesPanel::newGroup);
     connect(button("square-plus", tr("Créer une nuance"), "swatchNew"), &QToolButton::clicked, this, &SwatchesPanel::newSwatch);
     delete_ = button("trash-2", tr("Supprimer"), "swatchDelete");
     connect(delete_, &QToolButton::clicked, this, &SwatchesPanel::deleteSelected);

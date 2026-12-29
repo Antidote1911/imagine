@@ -43,18 +43,22 @@ struct Units {
     bool operator==(const Units&) const = default;
 };
 
+QString invalidEntry(const QString& low, const QString& high); // « Saisie numérique incorrecte… »
 QString rangeWarning(const QString& low, const QString& high); // « Une valeur comprise entre… »
 
 // Un champ où tout se tape : un nombre hors plage donne la borne la plus proche et l'alerte le dit, une fois (PhotoCraft #17864)
 class LimitSpin final : public QDoubleSpinBox {
 public:
     bool alertUnit = true;     // l'alerte nomme l'unité des bornes
+    bool alerts = true;        // sinon la borne se pose sans un mot
+    bool alertEmpty = false;   // un champ vidé reprend sa valeur et l'alerte le dit
     mutable bool owed = false; // une alerte attend d'être montrée
     std::optional<double> least; // la borne du bas quand le minimum ne montre qu'un champ vide
     QValidator::State validate(QString& text, int& pos) const override;
     void fixup(QString& text) const override;
 
 private:
+    void warn(const QString& warning) const;
     std::optional<double> outside(QString text) const;
 };
 

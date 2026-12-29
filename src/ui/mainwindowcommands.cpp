@@ -806,7 +806,10 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
          }, false}},
         {QStringLiteral("edit.checkSpelling"), {[this] {
              // Aussi pendant la saisie d'un texte : ce texte seul
-             if (CanvasWidget* c = currentCanvas(); c && !c->isStroking()) runSpelling(this, c->session(), c);
+             std::optional<bool> all;
+             if (const auto step = actionsPanel_->takeSettings(); !step.empty()) all = step[0] == "x:allLayers=1";
+             else if (const auto quiet = actionsPanel_->takeStepValues(); quiet && !quiet->empty() && quiet->front().starts_with("x:")) return; // sans sa boîte, l'étape ne corrige rien
+             if (CanvasWidget* c = currentCanvas(); c && !c->isStroking()) runSpelling(this, c->session(), c, all);
          }}},
         {QStringLiteral("edit.findAndReplaceText"), {[this] {
              // Aussi pendant la saisie d'un texte : ce texte seul
@@ -1689,6 +1692,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
         {QStringLiteral("type.languageOptions.ltrArabicDigits"), {[this] { chooseDigits(img::CharStyle::Digits::Western); }}},
         {QStringLiteral("type.languageOptions.hindiDigits"), {[this] { chooseDigits(img::CharStyle::Digits::ArabicIndic); }}},
         {QStringLiteral("type.languageOptions.farsiDigits"), {[this] { chooseDigits(img::CharStyle::Digits::Persian); }}},
+        {QStringLiteral("type.fontPreviewSize.off"), {[this] { setFontPreviewSize(-1); }, false}}, // PhotoCraft #32324
         {QStringLiteral("type.fontPreviewSize.small"), {[this] { setFontPreviewSize(0); }, false}},
         {QStringLiteral("type.fontPreviewSize.medium"), {[this] { setFontPreviewSize(1); }, false}},
         {QStringLiteral("type.fontPreviewSize.large"), {[this] { setFontPreviewSize(2); }, false}},

@@ -173,6 +173,7 @@ void CanvasWidget::commitContentMoveBox()
         emit message(Session::contentMoveRefusal(img::ContentMoveCheck::NoMove));
         return;
     }
+    if (refusedEmptyArea({})) return;
     QString why;
     QApplication::setOverrideCursor(Qt::WaitCursor);
     const bool done = session_->contentAwareMove(place->first, tools_->patch, place->second, &why);

@@ -252,9 +252,11 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
     setWindowTitle(QStringLiteral("Imagine"));
     resize(1500, 920);
     // Sans cadre du système : la barre de titre d'Imagine porte les menus, le titre et les boutons (PhotoCraft)
-    setWindowFlag(Qt::FramelessWindowHint);
+    // ou, au choix des préférences, le cadre du système (PhotoCraft #1271)
+    systemTitleBar_ = QSettings().value(QStringLiteral("prefs/systemTitleBar")).toBool();
+    setWindowFlag(Qt::FramelessWindowHint, !systemTitleBar_);
     menuBar_ = new ColorMenuBar;
-    titleBar_ = new TitleBar(this, menuBar_);
+    titleBar_ = new TitleBar(this, menuBar_, systemTitleBar_);
     setMenuWidget(titleBar_);
     setAcceptDrops(true);
 
@@ -558,7 +560,7 @@ void MainWindow::createBars()
     connect(optionsBar_, &OptionsBar::mixerCommand, this, [this](const QString& id) { commands_[id]->trigger(); });
     connect(optionsBar_, &OptionsBar::colorsChanged, this, &MainWindow::colorsChanged);
     connect(optionsBar_, &OptionsBar::artboardBackgroundChosen, this, [this] {
-        if (Session* s = idleSession()) s->setArtboardBackground(tools_.artboard.next);
+        if (Session* s = idleSession()) recorder::boardBackground(*s, tools_.artboard.next, true);
     });
     // Outil Plan de travail : la taille va au plan choisi (son coin haut gauche reste), sinon au prochain plan
     connect(optionsBar_, &OptionsBar::artboardSizeChosen, this, [this](int width, int height, const QString& preset) {
@@ -957,10 +959,7 @@ void MainWindow::createBars()
     connect(optionsBar_, &OptionsBar::usePatternRequested, this, [this] {
         Session* s = currentSession();
         if (!s || currentCanvas()->isStroking() || !canPaint(s)) return;
-        if (s->patchAreaEmpty({})) {
-            statusBar()->showMessage(tr("Impossible d'utiliser l'outil Pièce : la zone sélectionnée est vide."), 5000);
-            return;
-        }
+        if (currentCanvas()->refusedEmptyArea({})) return;
         QApplication::setOverrideCursor(Qt::WaitCursor);
         s->patchWithPattern(tools_.pattern);
         QApplication::restoreOverrideCursor();
@@ -1487,6 +1486,7 @@ void MainWindow::createDocks()
         if (gradientPresetClicked(preset)) recorder::add(img::atn::gradientPresetOp(preset, std::nullopt));
     });
     auto* gradientsView = new PresetPanel(gradientsPanel_);
+    gradientsView->addGradientButtons([this] { return tools_.gradient.preset; });
     dm_->addDockWidgetTabToArea(dock("gradients", tr("Dégradés"), gradientsView), top);
     // Panneau Motifs : un clic choisit le motif des outils et de la boîte Remplir
     auto* patterns = new PatternPicker;
@@ -1495,6 +1495,16 @@ void MainWindow::createDocks()
     patterns->offerNew([this] { return commands_.value(QStringLiteral("edit.definePattern"))->isEnabled(); });
     connect(patterns, &PatternPicker::newRequested, this, [this, patterns] { definePattern(patterns->selectedId()); });
     auto* patternsView = new PresetPanel(patterns);
+    // Un bouton grisé avec sa commande, créée après les panneaux
+    const auto followCommand = [this](QToolButton* button, const QString& id) {
+        QTimer::singleShot(0, button, [this, button, id] {
+            const auto* command = commands_.value(id);
+            const auto follow = [button, command] { button->setEnabled(command->isEnabled()); };
+            connect(command, &QAction::changed, button, follow);
+            follow();
+        });
+    };
+    followCommand(patternsView->addPatternButtons(), QStringLiteral("edit.definePattern"));
     panelRows_.insert(QStringLiteral("patterns"), [patternsView](QMenu& menu) { patternsView->fillMenu(menu); });
     connect(&PatternLibrary::instance(), &PatternLibrary::storageError, this, [this](const QString& text) { statusBar()->showMessage(text, 8000); });
     connect(patterns, &PatternPicker::chosen, this, [this](const img::Pattern& pattern) {
@@ -1762,6 +1772,10 @@ void MainWindow::createDocks()
     connect(characterPanel_, &CharacterPanel::orientationRequested, optionsBar_, &OptionsBar::textOrientationRequested);
     connect(paragraphPanel_, &ParagraphPanel::changed, this, [this] { applyTextOptions(); });
     paragraphPanel_->editingText = [this] { return currentCanvas() && currentCanvas()->isEditingText(); };
+    paragraphPanel_->refusal = [this] {
+        const CanvasWidget* c = currentCanvas();
+        return c && !c->isEditingText() && textsLocked(c->session()->selectedTextLayers()) ? tr("Impossible de modifier le texte : le calque est verrouillé.") : QString();
+    };
     connect(paragraphPanel_, &ParagraphPanel::previewRequested, this, [this](const img::ParaPatch& change) {
         if (CanvasWidget* c = currentCanvas()) c->previewParagraphs(change);
     });
@@ -1932,7 +1946,37 @@ void MainWindow::createDocks()
         setTool(Tool::CustomShape);
         optionsBar_->refresh();
     });
-    ads::CDockWidget* shapesDock = dock("shapes", tr("Formes"), shapes);
+    // Nouveau groupe, Créer une forme et Supprimer sous la liste (PhotoCraft #10656)
+    auto* shapesView = new QWidget;
+    auto* shapesColumn = new QVBoxLayout(shapesView);
+    shapesColumn->setContentsMargins(0, 0, 0, 0);
+    shapesColumn->setSpacing(2);
+    shapesColumn->addWidget(shapes, 1);
+    auto* shapesFoot = new QHBoxLayout;
+    shapesFoot->setContentsMargins(4, 0, 4, 2);
+    shapesFoot->setSpacing(2);
+    shapesFoot->addStretch();
+    shapesColumn->addLayout(shapesFoot);
+    const auto shapeButton = [shapesFoot](const char* name, const char* icon, const QString& title) {
+        auto* b = new QToolButton;
+        b->setObjectName(QLatin1String(name));
+        b->setIcon(icons::get(QLatin1String(icon)));
+        b->setToolTip(title);
+        b->setAccessibleName(title);
+        b->setAutoRaise(true);
+        shapesFoot->addWidget(b);
+        return b;
+    };
+    connect(shapeButton("shapesNewGroup", "folder", tr("Créer un groupe")), &QToolButton::clicked, shapes, &ShapePicker::newGroup);
+    auto* newShape = shapeButton("shapesNew", "square-plus", tr("Créer une forme"));
+    connect(newShape, &QToolButton::clicked, this, [this] { commands_.value(QStringLiteral("edit.defineCustomShape"))->trigger(); });
+    followCommand(newShape, QStringLiteral("edit.defineCustomShape"));
+    auto* removeShape = shapeButton("shapesDelete", "trash-2", tr("Supprimer"));
+    connect(removeShape, &QToolButton::clicked, shapes, &ShapePicker::deleteRow);
+    const auto refreshShapes = [shapes, removeShape] { removeShape->setEnabled(shapes->currentItem()); };
+    connect(shapes, &QTreeWidget::currentItemChanged, this, refreshShapes);
+    refreshShapes();
+    ads::CDockWidget* shapesDock = dock("shapes", tr("Formes"), shapesView);
     dm_->addDockWidgetFloating(shapesDock);
     shapesDock->toggleView(false);
     // Source de duplication : panneau flottant, fermé par défaut
@@ -2571,7 +2615,7 @@ void MainWindow::showEvent(QShowEvent* e)
 {
     QMainWindow::showEvent(e);
     if (!edgesInstalled_ && windowHandle()) {
-        windowHandle()->installEventFilter(new FrameEdges(this));
+        if (!systemTitleBar_) windowHandle()->installEventFilter(new FrameEdges(this));
         edgesInstalled_ = true;
         QTimer::singleShot(0, this, [this] {
             fitIconColumn(); // tailles du séparateur connues après la mise en page

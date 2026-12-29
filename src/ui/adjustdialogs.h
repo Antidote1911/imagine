@@ -119,13 +119,17 @@ enum class TrackScale; // scaledslider.h
 class WholeFilterField : public QSpinBox {
 public:
     bool refusesEmpty(); // OK sur le champ vidé : l'alerte, et la valeur d'avant
+    void showValue(bool shown); // un réglage sans objet : le champ est vide et garde sa valeur
 
 protected:
     QValidator::State validate(QString& text, int& pos) const override;
     void fixup(QString& text) const override;
     void keyPressEvent(QKeyEvent* event) override;
+    QString textFromValue(int value) const override { return blank_ ? QString() : QSpinBox::textFromValue(value); }
 
 private:
+    bool blank_ = false;
+    QString unit_; // le suffixe d'un champ vidé
     std::optional<qlonglong> outside(QString text) const;
     bool emptied(QString text) const;
 };

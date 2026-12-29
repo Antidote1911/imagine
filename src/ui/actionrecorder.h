@@ -17,6 +17,7 @@ class ActionsPanel;
 class Session;
 namespace img {
 class Document;
+struct Artboard;
 struct FillContent;
 struct Layer;
 }
@@ -42,7 +43,9 @@ void instead(const std::vector<Op>& ops);
 // La commande de menu en cours ne s'enregistre pas : le geste qui la termine le fera
 void drop();
 // De même, comme la commande id avec ces réglages : une boîte dont des champs ne valent que pour ce document
-void insteadCommand(const char* id, std::vector<std::string> values);
+void insteadCommand(const char* id, std::vector<std::string> values, bool dialog = false); // dialog : l'étape rouvre sa boîte
+// Le fond du plan de travail actif, ou de tous les plans choisis, et son étape s'il change (PhotoCraft layer.artboard.set)
+void boardBackground(Session& s, const img::Artboard& next, bool chosen);
 // Dupliquer le calque actif sous le nom name dans le plan de travail board (son identifiant) de doc
 std::optional<Op> boardCopyOp(const img::Document& doc, uint64_t board, const std::string& name);
 // La couche c (Session::channelCopy) de s vient d'être dupliquée : to : Op::ChannelTo, document : le nom de l'ouvert

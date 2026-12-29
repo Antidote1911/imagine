@@ -313,7 +313,8 @@ private slots:
             w.setTool(Tool::Type);
             w.documentArea()->tabs()->setCurrentIndex(w.documentArea()->indexOf(d));
             if (!w.characterPanel()->isVisible()) w.command(QStringLiteral("window.panel.character"))->trigger();
-            QCOMPARE(w.characterPanel()->sizeBox()->currentText(), QStringLiteral("24 pt"));
+            // 24 pixels à 300 ppp font 5,76 points, comme dans PhotoCraft et Photoshop (lot 434)
+            QCOMPARE(w.characterPanel()->sizeBox()->currentText(), QLocale().toString(5.76, 'f', 2) + QStringLiteral(" pt"));
             to->setUnsaved(false);
         }
         s->setUnsaved(false);

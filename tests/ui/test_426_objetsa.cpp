@@ -176,7 +176,7 @@ private slots:
         // Le nom de la famille en entier : la famille seule, dans son style de départ
         w.tools().setTextFamily(family);
         const std::string start = w.tools().text.style;
-        w.tools().showText(*shown(), 0, 1);
+        w.tools().showText(*shown(), 0, 1, 1);
         bar->lineEdit()->selectAll();
         QTest::keyClicks(bar->lineEdit(), family.toLower());
         QTest::keyClick(bar->lineEdit(), Qt::Key_Return);

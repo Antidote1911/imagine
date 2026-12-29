@@ -39,6 +39,8 @@ public:
     Mode mode() const { return alphaTarget_ ? GrayscaleSlider : mode_; }
     Ramp ramp() const { return alphaTarget_ ? GrayscaleRamp : ramp_; }
     bool webSafeRamp() const { return webRamp_; }
+    // Préférences › Interface › « Curseurs de couleur dynamiques » : les pistes montrent la couleur de chaque place (PhotoCraft #2531)
+    static inline bool dynamicSliders = true;
     // Profil CMJN du document (nullptr : celui de travail) et couche alpha ciblée
     void setDocument(std::shared_ptr<const img::CmykSpace> space, bool alphaTarget);
 

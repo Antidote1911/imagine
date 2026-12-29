@@ -21,7 +21,8 @@ constexpr double kSideBand = 11; // portée d'un côté, en dehors du cadre
 constexpr double kInset = 10;    // retrait minimal d'une pastille
 constexpr double kMinSide = 30;  // côté le plus court qui montre des pastilles
 constexpr double kMinScale = 0.01, kMaxScale = 100;
-constexpr int kCorners = 8;      // les parties 0 à 7 sont les poignées du cadre, les suivantes les pastilles
+constexpr int kSides = 8;        // les parties 0 à 7 sont les poignées du cadre, les deux suivantes les côtés gauche et droit d'un trait
+constexpr int kCorners = 10;     // puis les pastilles
 
 } // namespace
 
@@ -191,6 +192,8 @@ int CanvasWidget::shapeBoxPartAt(QPointF pos) const
         const auto& [from, to] = std::pair{box->line->from, box->line->to};
         consider(lineEndPart(from, to), fromDoc(QPointF(from[0], from[1])));
         consider(lineEndPart(to, from), fromDoc(QPointF(to[0], to[1])));
+        if (const auto sides = img::lineSides(*box->line))
+            for (size_t k = 0; k < 2; ++k) consider(kSides + int(k), fromDoc(QPointF((*sides)[k][0], (*sides)[k][1])));
         return best;
     }
     for (int i = 0; i < 8; ++i) consider(i, fromDoc(boxHandle(box->bounds, i)));
@@ -223,6 +226,7 @@ bool CanvasWidget::shapeBoxPress(QPointF pos, Qt::KeyboardModifiers mods)
                 if (const img::LiveShape* live = img::liveShape(*l.vmask); live && img::shapeCorners(*live)) shapeDrag_.shapes.push_back({i, *live, *live});
     } else {
         shapeDrag_.box = *shapeBox();
+        if (shapeDrag_.box.line) snapSkipLayer_ = shapeDrag_.box.layers.front(); // le trait ne s'aimante pas à lui-même
     }
     drag_ = Drag::ShapeBox;
     return true;
@@ -254,11 +258,12 @@ void CanvasWidget::shapeBoxDrag(QPointF pos, Qt::KeyboardModifiers mods)
         update();
         return;
     }
-    if (d.box.line) { // une extrémité ne change que la longueur du trait ; Alt garde son milieu (PhotoCraft #33235)
-        const img::LiveShape& line = *d.box.line;
-        const bool end = d.part == lineEndPart(line.to, line.from);
-        const auto& held = end ? line.to : line.from;
-        const QPointF from(line.from[0], line.from[1]), axis = QPointF(line.to[0], line.to[1]) - from;
+    if (d.box.line) { // une extrémité ne change que la longueur du trait, un côté que son épaisseur ; Alt garde son milieu ou son axe
+        const img::LiveShape& line = *d.box.line; // (PhotoCraft #33235, #33981)
+        const bool side = d.part >= kSides, end = d.part == lineEndPart(line.to, line.from);
+        const auto held = side ? (*img::lineSides(line))[static_cast<size_t>(d.part - kSides)] : end ? line.to : line.from;
+        const QPointF start(line.from[0], line.from[1]), along = QPointF(line.to[0], line.to[1]) - start;
+        const QPointF from = side ? start + along / 2 : start, axis = side ? QPointF(-along.y(), along.x()) : along;
         const QPointF to = QPointF(held[0], held[1]) + (at - d.press);
         QPointF on = from + axis * (QPointF::dotProduct(to - from, axis) / QPointF::dotProduct(axis, axis));
         if (extras_.snap && !(mods & Qt::ControlModifier)) { // là où le trait croise un repère proche
@@ -273,7 +278,13 @@ void CanvasWidget::shapeBoxDrag(QPointF pos, Qt::KeyboardModifiers mods)
             }
             on = best.value_or(on);
         }
-        d.line = img::lineEndDragged(line, end, {on.x(), on.y()}, alt);
+        if (side) {
+            const auto dragged = img::lineSideDragged(line, d.part == kSides + 1, {on.x(), on.y()}, alt);
+            d.line = dragged ? std::optional(dragged->line) : std::nullopt;
+            d.turned = dragged && dragged->turned;
+        } else {
+            d.line = img::lineEndDragged(line, end, {on.x(), on.y()}, alt);
+        }
         update();
         return;
     }
@@ -321,6 +332,7 @@ void CanvasWidget::shapeBoxRelease()
 {
     const ShapeBoxDrag d = std::exchange(shapeDrag_, {});
     drag_ = Drag::None;
+    snapSkipLayer_ = -1;
     update();
     if (!d.moved) return; // un clic ne change rien
     if (d.part >= kCorners) {
@@ -329,7 +341,7 @@ void CanvasWidget::shapeBoxRelease()
             if (!(s.now == s.was)) edits.emplace_back(s.layer, s.now);
         if (!session_->editShapeCorners(edits)) emit message(tr("Impossible de modifier la forme : un calque est verrouillé."));
     } else if (d.box.line) {
-        if (d.line && !session_->dragLineEnd(d.box.layers.front(), *d.line)) emit message(tr("Impossible de transformer le tracé : un calque est verrouillé."));
+        if (d.line && !session_->dragLine(d.box.layers.front(), *d.line, d.turned)) emit message(tr("Impossible de transformer le tracé : un calque est verrouillé."));
     } else if (std::abs(d.map.a - 1) > 1e-9 || std::abs(d.map.d - 1) > 1e-9) {
         if (d.box.path >= 0) {
             img::Path* path = session_->pathAt(d.box.path);
@@ -348,6 +360,7 @@ void CanvasWidget::shapeBoxCancel()
 {
     if (drag_ != Drag::ShapeBox) return;
     shapeDrag_ = {};
+    snapSkipLayer_ = -1;
     drag_ = Drag::None;
     update();
 }
@@ -357,6 +370,11 @@ std::optional<QCursor> CanvasWidget::shapeBoxCursor(QPointF pos) const
     const int part = drag_ == Drag::ShapeBox ? shapeDrag_.part : shapeBoxPartAt(pos);
     if (part < 0) return std::nullopt;
     if (part >= kCorners) return QCursor(Qt::ArrowCursor);
+    if (part >= kSides) { // en travers du trait
+        const auto box = drag_ == Drag::ShapeBox ? shapeDrag_.box : shapeBox().value_or(ShapeBox());
+        if (!box.line) return std::nullopt;
+        return QCursor(resizeShape({box.line->from[1] - box.line->to[1], box.line->to[0] - box.line->from[0]}));
+    }
     return QCursor(resizeShape(handleDirection(part)));
 }
 
@@ -411,8 +429,9 @@ void CanvasWidget::paintShapeBox(QPainter& p)
             p.setPen(QPen(blue, 1));
             p.setBrush(Qt::NoBrush);
             p.drawPolygon(frame);
-            for (int i = 0; i < 4; ++i) handle((frame[i] + frame[(i + 1) % 4]) / 2);
         }
+        if (const auto sides = img::lineSides(s))
+            for (const auto& side : *sides) handle(fromDoc(QPointF(side[0], side[1])));
         handle(fromDoc(from));
         handle(fromDoc(to));
         widget(fromDoc((from + to) / 2));
