@@ -194,20 +194,21 @@ private slots:
         s->selectMask(img::Mask::rect(100, 80, {60, 40, 20, 20}), QStringLiteral("Sélection"));
         w.setTool(Tool::Move);
         const int step = s->history().index();
-        const auto alerted = [&] {
+        const auto alert = [&]() -> QMessageBox* {
             for (auto* box : w.findChildren<QMessageBox*>())
-                if (box->isVisible() && box->text() == Session::emptyMoveWhy()) {
-                    box->button(QMessageBox::Ok)->click();
-                    return true;
-                }
-            return false;
+                if (box->isVisible() && box->text() == Session::emptyMoveWhy()) return box;
+            return nullptr;
         };
         canvas->setFocus();
         QTest::keyClick(canvas, Qt::Key_Right);
-        QTRY_VERIFY(alerted());
+        QTRY_VERIFY(alert());
+        alert()->button(QMessageBox::Ok)->click();
+        QTRY_VERIFY(!alert());
         const QPoint at = canvas->fromDoc({70.5, 50.5}).toPoint();
         QTest::mousePress(canvas, Qt::LeftButton, {}, at);
-        QTRY_VERIFY(alerted());
+        QTRY_VERIFY(alert());
+        alert()->button(QMessageBox::Ok)->click();
+        QTRY_VERIFY(!alert());
         QTest::mouseRelease(canvas, Qt::LeftButton, {}, at);
         QCOMPARE(s->history().index(), step);
         QCOMPARE(s->doc().selection().bounds().x, 60);
@@ -215,7 +216,7 @@ private slots:
         s->selectMask(img::Mask::rect(100, 80, {15, 15, 30, 20}), QStringLiteral("Sélection"));
         QTest::keyClick(canvas, Qt::Key_Right);
         QCoreApplication::processEvents();
-        QVERIFY(!alerted());
+        QVERIFY(!alert());
         QCOMPARE(int(s->doc().activeLayer()->pixelAt(15, 20).a), 0);
         s->setUnsaved(false);
     }
