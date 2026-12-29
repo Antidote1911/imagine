@@ -195,6 +195,8 @@ private slots:
         all << Try{QStringLiteral("filter.lensCorrection"), values({QStringLiteral("s:absent.lcp")})} << Try{QStringLiteral("filter.lensCorrection"), {}};
         int opens = 0;
         for (const Try& t : all) {
+            // Les calques de réglage ajoutés plus haut ciblent leur masque, où Correction de l'objectif est grisée
+            if (t.command == QLatin1String("filter.lensCorrection")) w.currentCanvas()->session()->setActiveLayer(0);
             const QJsonObject r = s.send(requestLine("engine.execute", {{QStringLiteral("command"), t.command}, {QStringLiteral("params"), t.params}}));
             const QString code = r.value(QLatin1String("errorCode")).toString();
             const QStringList near = here.opened();
