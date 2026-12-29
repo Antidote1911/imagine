@@ -19124,6 +19124,14 @@ static void testHeal()
         dl.pixels.fillRect({20, 30, 10, 10}, {250, 20, 20, 255});
         img::patchSelection(dl, sel, {0, 0, 120, 80}, 50, 0, true, false);
         CHECK(dl.pixels.pixel(75, 35).r > 180 && dl.pixels.pixel(25, 35).r == 250);
+        // Sur une zone toute transparente, la pièce posée garde ses pixels, alpha compris (PhotoCraft 1e0e2d6cb2)
+        img::Layer alone;
+        alone.pixels.fillRect({0, 0, 60, 80}, {90, 140, 90, 255});
+        alone.pixels.fillRect({20, 30, 10, 10}, {250, 20, 20, 255});
+        alone.pixels.fillRect({17, 27, 3, 3}, {5, 100, 30, 128});
+        img::patchSelection(alone, sel, {0, 0, 120, 80}, 60, 0, true, false);
+        CHECK((alone.pixels.pixel(85, 35) == img::Rgba8{250, 20, 20, 255}) && (alone.pixels.pixel(78, 28) == alone.pixels.pixel(18, 28)));
+        CHECK(alone.pixels.pixel(100, 35).a == 0);
     }
     // Aperçu de la Pièce. Une grille réduite ne doit pas réduire la texture source.
     {

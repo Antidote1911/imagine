@@ -1769,7 +1769,13 @@ Rect patchSelection(Plane& layer, const Mask& selection, Rect canvas, int dx, in
             cov[i] = mx >= 0 && my >= 0 && mx < selection.width() && my < selection.height() ? selection.at(mx, my) / 255.0f : 0.0f;
             mask[i] = cov[i] > 0;
         }
+    // Destination : la pièce posée sur un pixel transparent y reste telle quelle, alpha compris (PhotoCraft 1e0e2d6cb2)
+    std::vector<size_t> bare;
+    if (destination)
+        for (size_t i = 0; i < n; ++i)
+            if (mask[i] && dst[(i + 1) * ch - 1] <= 0 && src[(i + 1) * ch - 1] > 0) bare.push_back(i);
     blendPatch(w, h, ch, src, dst, mask, previewCells);
+    for (const size_t i : bare) std::copy_n(&src[i * ch], ch, &dst[i * ch]);
     return applyCoverage(layer, before, g, dst, cov, keepAlpha, BlendMode::Normal);
 }
 
