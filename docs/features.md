@@ -1001,7 +1001,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   The Eraser offers Brush, Pencil and Block modes. On measured round tips in RGB, the Pencil and the Eraser
   in Pencil mode share the same pixel outline. In 8-bit RGB, hardness also affects a few edge pixels.
 - Airbrush build-up
-- Paint symmetry (vertical, horizontal, dual axis, diagonal, radial, mandala), or across any path (Make Symmetry Path from the Paths panel or the Pen's context menu: strokes mirror across the nearest stretch of the path, curves included, and follow its edits), a shape layer or a vector mask. The butterfly menu also offers Last Used Symmetry and Selected Path.
+- Paint symmetry (vertical, horizontal, dual axis, diagonal, wavy, circle, spiral, parallel lines, radial, mandala), or across any path (Make Symmetry Path from the Paths panel or the Pen's context menu: strokes mirror across the nearest stretch of the path, curves included, and follow its edits), a shape layer or a vector mask. The butterfly menu also offers Last Used Symmetry and Selected Path.
   Choosing a type there creates its path in the Paths panel and opens the transform box; Transform Symmetry reopens it.
   Symmetry follows the history and is saved in Imagine and PSD files, except when taken from a layer.
   Hide Symmetry hides the axis; strokes are still mirrored
@@ -1105,7 +1105,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - While a crop is pending, a click in the Layers panel commits it first.
 - `Delete` or `Backspace` with a selection on the Background opens Fill on **Content-Aware**; Edit › Clear fills at once.
 - Edit › Fill › Pattern › Script arranges the pattern with a script, with its settings and a preview.
-- Preferences › History Log writes one line per state to a text file.
+- Preferences › History Log writes one line per state to a text file, to the document metadata, or to both.
 - A pattern defined from the image is limited to 8,000 pixels per side.
 - Patterns: Patterns panel, Edit › Define Pattern, Fill and Paint Bucket with a pattern, Pattern Stamp tool
   (`S`), pattern source of the Healing Brush, Pattern fill layer.
@@ -2177,6 +2177,14 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - **Channels**: undoing a channel's deletion or move also brings back the targeted channel and the visible channels.
 - **Layer Style**: a number out of range takes the closest allowed value, and an alert says so. An emptied Opacity keeps
   its value. Fill Opacity is limited without an alert.
+- Gradient Editor, **Noise** type: roughness, color model, a range for each component, restricted colors, transparency
+  and Randomize. `.grd` files keep these settings. The colors differ from Photoshop's for the same settings.
+- In **Pattern Preview**, a Healing Brush stroke that crosses an edge blends without a seam when you release it.
+- In CMYK, a **Classic** gradient keeps the inks picked in the Color Picker, even when dithered, with several colors or
+  in a blend mode other than Normal.
+- At the end of the **options bar**, a magnifier opens the search and a second button lists the workspaces. Both hide
+  when the tool needs the room.
+- **Blur Gallery**: Grain, Gaussian and Uniform each keep their settings while the dialog is open.
 - In the **Character** panel, an out-of-range value is replaced by the closest one.
 - Type: Horizontal and Vertical Type and the two Type Mask tools (`T`): a click starts point text, a drag a paragraph box; font, style, size, anti-aliasing, alignment and colour in the options bar and in the floating Contextual Task Bar under the text being typed (font, size, colour, alignment, Warp Text; drag it by its grip, pin or reset its position, Window › Contextual Task Bar); Ctrl+Enter or Esc commits, Ctrl+. cancels; text layers stay editable through resizing and transforms; Type menu: anti-aliasing, orientation, Create Work Path, Convert to Shape, point/paragraph conversion, Rasterize Type Layer
 - While editing text, Alt+Backspace and Alt+Delete delete a word. Ctrl+Shift+L, C, R, J or F aligns the whole text left,

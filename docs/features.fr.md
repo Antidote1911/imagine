@@ -1076,7 +1076,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Pour les pointes rondes mesurées en RVB, le Crayon et la gomme en mode Crayon suivent le même contour
   pixel par pixel. En 8 bits, la dureté modifie aussi quelques pixels du bord.
 - Aérographe (accumulation pointeur immobile)
-- Symétrie de peinture (verticale, horizontale, double axe, diagonale, radiale, mandala), ou d'après un tracé quelconque (Créer un tracé de symétrie, dans le panneau Tracés ou le menu du clic droit de la Plume : le trait se reflète par rapport à la partie la plus proche du tracé, courbes comprises, et suit ses retouches), d'un calque de forme ou d'un masque vectoriel. Le menu du papillon propose aussi Dernière symétrie utilisée et Tracé sélectionné.
+- Symétrie de peinture (verticale, horizontale, double axe, diagonale, ondulation, cercle, spirale, lignes parallèles, radiale, mandala), ou d'après un tracé quelconque (Créer un tracé de symétrie, dans le panneau Tracés ou le menu du clic droit de la Plume : le trait se reflète par rapport à la partie la plus proche du tracé, courbes comprises, et suit ses retouches), d'un calque de forme ou d'un masque vectoriel. Le menu du papillon propose aussi Dernière symétrie utilisée et Tracé sélectionné.
   Un type choisi dans ce menu crée son tracé dans le panneau Tracés et ouvre la boîte de transformation ; Transformer la
   symétrie la rouvre. La symétrie suit l'historique et s'enregistre dans les fichiers Imagine et PSD, sauf celle
   prise d'un calque. Masquer la symétrie cache l'axe ; les traits restent reflétés
@@ -1188,7 +1188,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Pendant un recadrage, un clic dans le panneau Calques valide d'abord le cadre.
 - `Suppr` ou `Retour arrière` avec une sélection sur l'arrière-plan ouvre Remplir sur **Contenu pris en compte** ; Edition › Effacer remplit tout de suite.
 - Edition › Remplir › Motif › Script dispose le motif selon un script, avec ses réglages et un aperçu.
-- Préférences › Journal de l'historique écrit une ligne par état dans un fichier texte.
+- Préférences › Journal de l'historique écrit une ligne par état dans un fichier texte, dans les métadonnées du document, ou dans les deux.
 - Un motif défini depuis l’image est limité à 8 000 pixels de côté.
 - Motifs : panneau Motifs, Edition › Utiliser comme motif, Remplir et Pot de peinture avec un motif, outil
   Tampon de motif (`S`), source « Motif » du Correcteur, calque de remplissage Motif.
@@ -2358,6 +2358,16 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   affichées.
 - **Style de calque** : un nombre hors plage prend la valeur permise la plus proche, et une alerte le signale. Une
   opacité effacée garde sa valeur. L'opacité du fond se borne sans alerte.
+- Éditeur de dégradé, type **Bruit** : rugosité, modèle de couleur, bornes de chaque composante, couleurs restreintes,
+  transparence et Aléatoire. Les fichiers `.grd` gardent ces réglages. Les couleurs diffèrent de celles de Photoshop
+  pour les mêmes réglages.
+- En **Aperçu du motif**, un trait du Correcteur qui passe un bord se raccorde sans couture quand vous relâchez.
+- En CMJN, un dégradé **Classique** garde les encres choisies dans le Sélecteur, même tramé, à plusieurs couleurs ou
+  dans un autre mode que Normal.
+- Au bout de la **barre d'options**, une loupe ouvre la recherche et un second bouton donne la liste des espaces de
+  travail. Ils se cachent quand l'outil a besoin de la place.
+- **Galerie d'effets de flou** : Grain, Gaussien et Uniforme gardent chacun leurs réglages tant que la boîte est
+  ouverte.
 - Dans le panneau **Caractère**, une valeur hors plage est remplacée par la plus proche.
 - Texte : outils Texte horizontal et vertical et les deux Masques de texte (`T`) : un clic pose un texte de point, un glisser un cadre de paragraphe ; police, style, taille, lissage, alignement et couleur dans la barre d'options et dans la barre des tâches contextuelle qui flotte sous le texte saisi (police, corps, couleur, alignement, texte déformé ; déplacée par sa poignée, position épinglée ou réinitialisée, Fenêtre › Barre des tâches contextuelle) ; Ctrl + Entrée ou Échap valide, Ctrl + . annule ; les calques de texte restent modifiables après une taille d'image ou une transformation ; menu Texte : lissage, orientation, Créer un tracé de travail, Convertir en forme, conversion point/paragraphe, Pixelliser le calque de texte
 - Pendant la saisie d'un texte, Alt+Retour arrière et Alt+Suppr effacent un mot. Ctrl+Maj+L, C, R, J ou F aligne tout le

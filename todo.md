@@ -40,6 +40,12 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 ### Après la version 0.48.0
 
+- [x] Peinture, dégradés et barre d'options, série 430 (`test_428_peinture.cpp`, `core_test`) : symétries Ondulation, Cercle,
+      Spirale et Lignes parallèles ; dégradé de bruit, lu et écrit en `.grd` ; encres choisies gardées par tout dégradé Classique
+      ; Correcteur raccordé par-delà le bord en Aperçu du motif (#8883) ; réglages retenus par type de bruit dans la Galerie de
+      flou ; Journal de l'historique dans les métadonnées. Essais ajoutés pour #5783 et #22204, déjà conformes.
+- [ ] Dégradé de bruit : le tirage est celui d'Imagine, les couleurs diffèrent de Photoshop pour les mêmes réglages. Un calque et
+      un PSD ne gardent que les arrêts calculés, pas les réglages.
 - [x] Style de calque, série 430 (`test_429_calques.cpp`) : un nombre hors plage prend le plus proche et une opacité vidée garde
       sa valeur, avec une alerte (#14842, #14854). Essais ajoutés : effet d'un filtre non pris en charge gardé dans l'aperçu d'une
       transformation (#15448), appui au loin (#23555), dépôt d'effets sur un calque verrouillé (#26024), Copier le SVG (#18300),
@@ -87,7 +93,6 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       (#12879, #18634) ; Effacement automatique (#20512) ; Retirer avec Ctrl + Alt (#25462) ; bouton d'outil maintenu (#4453) ;
       arrêt de dégradé tiré des deux côtés (#10823) ; Gomme d'arrière-plan et encres choisies (#12352) ; Pipette sur le masque
       d'une autre fenêtre (#19484) ; sélecteur en Multicouche (#25359).
-- [ ] Pixels transparents verrouillés : le Correcteur en 16 et 32 bits ne suit pas encore #5783.
 - [x] Recadrage, mesures et champs, série 428 (`test_427_objetsb.cpp`) : Annuler, Valider et Réinitialiser du recadrage seulement
       s'ils servent ; clic droit dans le panneau Calques pendant un recadrage (#17660) ; largeurs des colonnes du Journal des
       mesures (#30817) ; fraction abandonnée en glissant un libellé avec Alt (#19750) ; alerte de Sélection d'objet sans résultat
@@ -147,9 +152,10 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       Contour et le dégradé classique de deux couleurs (#4344, #4351, #13060, #28532) ; Tampon et Correcteur d'un bord à l'autre
       en Aperçu du motif (#8883, #4997) ; Fond du tracé avec les valeurs CMJN ou Lab exactes (#29204, #29250) ; `.act` sans
       couleur (#14374).
-- [ ] Correcteur en Aperçu du motif : raccorder la zone d'un seul tenant par-delà le bord (#8883). Hors « Remplacer », une couture
-      peut se voir.
-- [ ] Encres choisies : les dégradés tramés, à plus de deux couleurs ou dans un autre mode que Normal passent encore par l'écran.
+- [ ] Correcteur en Aperçu du motif : l'aperçu pendant le trait et le Correcteur localisé ne se raccordent pas encore par-delà le
+      bord ; le résultat au relâchement, si.
+- [ ] Encres choisies : les méthodes de dégradé autres que Classique passent encore par l'écran. Le mélange tramé, à plusieurs
+      arrêts ou transparent n'a pas été mesuré dans Photoshop.
 - [x] Fichiers et boîtes (`test_424_fichiers.cpp`, `testScanCropSizes`) : Rogner et désincliner garde la photo entière et laisse
       l'ombre du couvercle (#29943) ; Camera Raw développé d'abord à la taille de l'écran (#33211) ; alertes au nom d'Estampage et
       de Dispersion (#29756) ; étapes `.atn` jouées et réécrites : Tons foncés/Tons clairs, Peinture à l'huile, Correspondance de
@@ -2062,8 +2068,6 @@ est terminée. Les écarts qui restent sont en section 7.
 - [x] Teinte/Saturation. Quatre préréglages Imagine, pipettes de centrage, ajout et retrait,
       quatre poignées de plage et déplacement sur la rampe dans la boîte et les Propriétés.
 - [ ] Réglages : bouton « Auto » de Luminosité/Contraste grisé (ni Photoshop ni PhotoCraft ne donnent la méthode) ;
-      Niveaux et Courbes : « Améliorer la luminosité et le contraste »
-      (algorithme par défaut d'Auto dans Photoshop, méthode inconnue) grisé, Auto part du contraste par couche ;
       « Aligner les tons moyens neutres » suit la règle de Couleur automatique (médianes des couches).
       Courbes au crayon :
       Lisser et le retour aux points suivent PhotoCraft (moyenne sur ±3 niveaux, au plus 16 points ajustés sur la
@@ -2198,7 +2202,7 @@ est terminée. Les écarts qui restent sont en section 7.
 #### Préférences et commandes
 
 - [ ] Préférences. La page Intégrations IA ne contient qu’une note. Journal de l’historique :
-      fichier texte, série 202 ; « Métadonnées » et « Les deux » grisés (PhotoCraft n’écrit rien dans les métadonnées).
+      fichier texte, série 202 ; métadonnées, série 430, sans la fermeture du document, déjà enregistré.
       L’ancienne fonction « Exporter sous » reste grisée.
 - [x] Le SVG, le WebP et l’OpenEXR sont disponibles dans les préférences
       d’exportation rapide du document.
@@ -2276,8 +2280,8 @@ est terminée. Les écarts qui restent sont en section 7.
       reste grisé : c’est un curseur de la barre d’état.
 - [ ] Panneaux Bibliothèques et Scripts
 - [x] Panneau Formes : Créer un groupe, Créer une forme et Supprimer, série 180. Supprimer ne s'annule pas, comme dans PhotoCraft.
-- [ ] Symétrie : Ondulation, Cercle, Spirale et Lignes parallèles sont grisés, PhotoCraft n'en donne pas la règle ;
-      la symétrie d'après un calque n'est écrite dans aucun fichier
+- [ ] Symétrie : les formes d'Ondulation, Cercle, Spirale et Lignes parallèles sont propres à Imagine, à comparer à Photoshop ; le
+      menu ne coche pas le type courbe en vigueur ; la symétrie d'après un calque n'est écrite dans aucun fichier.
 - [x] Paramètres de forme : Créer une forme, courbes de réponse et Pinceau mélangeur, série 180.
 - [x] Pinceau mélangeur en 8 bits : calcul en flottants, sélection appliquée une fois au trait, série 291.
 - [ ] Jeux PhotoCraft. Un outil inconnu d'Imagine est laissé de côté et nommé (série 291).
@@ -2295,7 +2299,7 @@ est terminée. Les écarts qui restent sont en section 7.
 - [x] Outil Déplacement : avec une sélection, les pixels déplacés restent flottants, série 187
 - [ ] Remplir : « Script » du motif fait, série 202, réglages gardés par une action si le motif est dans la bibliothèque.
       Avec « Contenu pris en compte », pas de rotation, d'échelle ni de symétrie des sources
-- [ ] Éditeur de dégradé : type Bruit grisé, PhotoCraft ne l'a pas (Nouveau : le dégradé entre dans le premier groupe ; Importer et
+- [ ] Éditeur de dégradé (Nouveau : le dégradé entre dans le premier groupe ; Importer et
       Exporter : fichiers .grd) ;
       lissage à 0 % par défaut hors Courbe de transfert du menu Image (Photoshop ouvre ses dégradés à 100 %) ;
       dans la Courbe de transfert et les calques de remplissage, premier plan et arrière-plan deviennent des couleurs fixes
@@ -2474,7 +2478,8 @@ est terminée. Les écarts qui restent sont en section 7.
       `rightClickClosesBrushPicker`, `brushesPanelSearch`, `brushesPanelSize`, `deleteSeveralBrushes`.
 - [x] Angle, Aire et Tolérance de la barre d'options (#27173, #12630, #32244), sélecteur d'outils prédéfinis (#19788, #16797), nombre de
       segments d'une symétrie (#17375). Série 403, essais `artHistoryFields`, `toolPresetPickerBlank`, `symmetrySegments`.
-- [ ] Espace de travail et Rechercher au bout de la barre d'options (#16799, #16800) : à décider avec les pages étroites.
+- [x] Espace de travail et Rechercher au bout de la barre d'options (#16799, #16800), série 430 : cachés quand la page de l'outil
+      a besoin de la place, alors que PhotoCraft les garde toujours.
 - [x] Calques : nouveau style hors des groupes (#32118), essai `newStyleOutsideGroups` ; mode de fusion survolé (#22767), essai
       `hoveredBlendModePreview` ; menu de l'œil et Alt + clic (#17359, #18489), essai `eyeMenuAndAltClick` ; arrière-plan masqué (#14822),
       effets à l'échelle (#14993), Calque par Couper (#18277) ; objets dynamiques sur toute la sélection (#18287, #18459, #18460, #18462,
@@ -2784,7 +2789,7 @@ est terminée. Les écarts qui restent sont en section 7.
       libellés des réglages et des choix restent à vérifier sur un Photoshop français. La
       première ouverture montre Crayon de couleur.
 - [ ] Galerie d'effets de flou. Les réglages restent dans une boîte à côté de l'image. Distorsion reste à faire, comme la
-      courbure des flèches de Modifier les formes de flou et les réglages retenus par type de bruit. Bokeh et grain
+      courbure des flèches de Modifier les formes de flou. Bokeh et grain
       (série 248), Flou centré, formes de flou, point de rotation, effets de mouvement, bruits Gaussien et Uniforme
       (série 251) : formules d'Imagine, à comparer à Photoshop. Rotation à 100 flashs : 2,9 s à 24 Mpx au lieu de 8,4, série 255.
 - [ ] Eclairage garde une boîte de réglages à côté de l’image. On enregistre ses propres paramètres prédéfinis et on
