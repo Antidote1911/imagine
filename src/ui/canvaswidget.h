@@ -435,6 +435,7 @@ public:
     bool menuPicksLayers() const { return (menuModifiers & Qt::ControlModifier) && !spaceDown_ && !isTransforming() && !isEditingText(); }
     static bool liveShapeQuestionOpen() { return liveQuestions_ > 0; }
     bool isTransforming() const { return session_->isTransforming(); }
+    std::vector<img::Rect> layerEdges() const; // Affichage › Afficher › Contours du calque : les cadres montrés
     // L'interpolation que la transformation en cours montre et applique : le choix de la barre d'options, ou Bilinéaire
     // quand le document le grise (RVB 32 bits)
     img::Resample transformMethod() const;

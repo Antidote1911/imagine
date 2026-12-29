@@ -1403,19 +1403,47 @@ void CanvasWidget::paintPixelGrid(QPainter& p, const QRect& exposed)
     p.restore();
 }
 
+// Le contenu d'un calque : la zone de travail d'un remplissage, le plan de travail, ou les calques visibles d'un groupe
+static img::Rect edgesOf(const img::Document& doc, int i)
+{
+    const img::Layer& l = doc.layer(i);
+    if (l.artboard) return l.artboard->rect;
+    if (l.group) {
+        img::Rect r;
+        for (const int k : doc.childrenOf(i))
+            if (doc.layer(k).visible) r = r.united(edgesOf(doc, k));
+        return r;
+    }
+    if (l.hasPixels()) return img::contentBounds(l);
+    if (l.shape) return img::layerFrame(l);
+    return l.fill || l.filterLayer ? doc.bounds() : img::Rect{};
+}
+
+std::vector<img::Rect> CanvasWidget::layerEdges() const
+{
+    // Le cadre du contenu de chaque calque choisi, sauf l'arrière-plan. Un calque masqué n'a que celui de ses pixels
+    // (PhotoCraft layer_edges, #2413)
+    std::vector<img::Rect> out;
+    if (!extras_.layerEdges || isTransforming()) return out; // la boîte de transformation montre le calque où il est
+    const img::Document& doc = session_->doc();
+    for (const int i : doc.selectedLayers()) {
+        const img::Layer& l = doc.layer(i);
+        if (l.background || (!l.visible && !l.hasPixels())) continue;
+        if (const img::Rect r = edgesOf(doc, i); !r.empty()) out.push_back(r);
+    }
+    return out;
+}
+
 void CanvasWidget::paintLayerEdges(QPainter& p)
 {
-    // Contours du calque : le cadre des pixels du calque actif, en bleu comme dans Photoshop
-    if (!extras_.layerEdges || isTransforming()) return; // la boîte de transformation montre le calque où il est
-    const img::Layer* l = session_->doc().activeLayer();
-    if (!l || !l->hasPixels()) return;
-    const img::Rect r = img::contentBounds(*l);
-    if (r.empty()) return;
+    // Contours du calque, en bleu comme dans Photoshop
+    const std::vector<img::Rect> edges = layerEdges();
+    if (edges.empty()) return;
     p.save();
     p.setRenderHint(QPainter::Antialiasing, false);
     p.setPen(QPen(QColor(0, 120, 255), 1));
     p.setBrush(Qt::NoBrush);
-    p.drawRect(QRectF(fromDoc(QPointF(r.x, r.y)), fromDoc(QPointF(r.x + r.w, r.y + r.h))).adjusted(0.5, 0.5, -0.5, -0.5));
+    for (const img::Rect& r : edges) p.drawRect(QRectF(fromDoc(QPointF(r.x, r.y)), fromDoc(QPointF(r.x + r.w, r.y + r.h))).adjusted(0.5, 0.5, -0.5, -0.5));
     p.restore();
 }
 
