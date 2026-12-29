@@ -943,6 +943,8 @@ private:
     class QTimer* columnsTimer_ = nullptr;
     QObject* panelDrag_ = nullptr;
     void createIconStrips();
+    IconStrip& addStrip(bool placed = false);
+    void connectStrip(size_t i);
     static const QStringList& iconPanels(); // panneaux rangés dans la première colonne au départ
     bool isIconsDock(const ads::CDockWidget* d) const;
     IconStrip* stripOf(const QString& id);

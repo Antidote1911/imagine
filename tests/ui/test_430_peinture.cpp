@@ -391,9 +391,9 @@ private slots:
         QVERIFY(!icons->isDetached(history) && !icons->isRevealed(history) && !icon->isVisible());
         QVERIFY(icons->isRevealed(QStringLiteral("actions")));
         QVERIFY(!w.command(QStringLiteral("window.panel.history"))->isChecked());
+        // Fenêtre le ramène où il flottait (lot 431)
         w.command(QStringLiteral("window.panel.history"))->trigger();
-        QVERIFY(icon->isVisible());
-        QCOMPARE(icons->openPanel(), history);
+        QVERIFY(icons->isDetached(history) && !icon->isVisible());
         w.close();
     }
 

@@ -1584,6 +1584,10 @@ private slots:
         QVERIFY(!icons->isDetached(QStringLiteral("navigator")));
         QVERIFY(!navigatorIcon->isVisible());
         QVERIFY(!w.command(QStringLiteral("window.panel.navigator"))->isChecked());
+        w.command(QStringLiteral("window.panel.navigator"))->trigger(); // rouvert, il revient où il flottait
+        QVERIFY(navigatorDock->isFloating() && !navigatorDock->isClosed() && navigatorDock->widget()->isVisible());
+        navigatorDock->toggleView(false);
+        icons->reveal(QStringLiteral("navigator")); // son icône a reparu : il s'ouvre à côté d'elle
         w.command(QStringLiteral("window.panel.navigator"))->trigger();
         QCOMPARE(icons->openPanel(), QStringLiteral("navigator"));
         QCOMPARE(icons->flyout()->findChild<QTabBar*>()->count(), 2); // Navigation, Histogramme

@@ -31,8 +31,8 @@
 namespace {
 
 constexpr int kHeaderHeight = 14; // comme la bande de tête d'une colonne d'icônes
-constexpr int kStrips = 4;
 constexpr const char* kReduced = "reducedFrom"; // hauteur d'un groupe avant « Réduire » ; absente : il est développé
+constexpr const char* kFloated = "floated"; // fermé dans une fenêtre flottante : il s'y rouvre, et non en icône
 constexpr const char* kPlacedApart = "placedApart"; // Glyphes a été ouvert hors de la colonne d'icônes
 
 // Les groupes de départ de la colonne d'icônes de « Les indispensables »
@@ -235,47 +235,62 @@ bool MainWindow::isIconsDock(const ads::CDockWidget* d) const
     return false;
 }
 
+// Une colonne d'icônes de plus, vide. ADS la connaît, fermée, sauf si placed : elle va être posée tout de suite
+MainWindow::IconStrip& MainWindow::addStrip(bool placed)
+{
+    auto* column = new PanelIcons;
+    auto* d = new ads::CDockWidget(dm_, tr("Panneaux réduits"));
+    d->setObjectName(QStringLiteral("panelIcons%1").arg(strips_.size() + 1));
+    d->setWidget(column, ads::CDockWidget::ForceNoScrollArea);
+    d->setFeatures(ads::CDockWidget::NoTab);
+    if (!placed) {
+        if (dm_->isVisible()) dm_->addDockWidget(ads::RightDockWidgetArea, d); // une fenêtre flottante paraîtrait un instant
+        else dm_->addDockWidgetFloating(d);
+        d->toggleView(false);
+    }
+    column->setDragEnabled(!workspaceLocked_);
+    column->setAutoCollapse(prefs_.autoCollapseIconPanels);
+    strips_.push_back({column, d, {}});
+    connectStrip(strips_.size() - 1);
+    return strips_.back();
+}
+
+void MainWindow::connectStrip(size_t i)
+{
+    PanelIcons* column = strips_[i].icons;
+    connect(column, &PanelIcons::dragOut, this, [this, column](const QString& id, const QPoint& press) { dragIconPanel(column, id, press); });
+    connect(column, &PanelIcons::expandRequested, this, [this, i] { QTimer::singleShot(0, this, [this, i] { expandStrip(static_cast<int>(i)); }); });
+    connect(column, &PanelIcons::headerMenuRequested, this, [this, i](QPoint at) { columnMenu(at, tr("Développer les panneaux"), [this, i] { expandStrip(static_cast<int>(i)); }); });
+    connect(column, &PanelIcons::iconMenuRequested, this, [this, i](const QString& id, QPoint at) { panelIconMenu(at, static_cast<int>(i), id); });
+    connect(column, &PanelIcons::floatingDropped, this, [this, column](const QByteArray& data, QPoint at) {
+        // Glisser mené par le compositeur (Wayland) : les données portent l'adresse de la fenêtre flottante
+        qintptr address = 0;
+        QDataStream(data) >> address;
+        for (ads::CFloatingDockContainer* f : dm_->floatingWidgets())
+            if (reinterpret_cast<qintptr>(f) == address)
+                QTimer::singleShot(0, this, [this, f = QPointer(f), column, at] { if (f) dropOnIcons(f, column, at); });
+    });
+    connect(column, &PanelIcons::openChanged, this, [this, column](const QString& id) {
+        if (!id.isEmpty()) // un seul volet ouvert à la fois
+            for (const IconStrip& other : strips_)
+                if (other.icons != column) other.icons->close();
+        for (const QString& panel : column->allPanels()) updateIconPanelAction(panel);
+    });
+}
+
 // À la fin de createDocks : les colonnes de réserve, et les panneaux ordinaires qui peuvent s'y ranger
 void MainWindow::createIconStrips()
 {
     strips_.push_back({panelIcons_, iconsDock_, {}});
-    for (int i = 2; i <= kStrips; ++i) {
-        auto* column = new PanelIcons;
-        auto* d = new ads::CDockWidget(dm_, tr("Panneaux réduits"));
-        d->setObjectName(QStringLiteral("panelIcons%1").arg(i));
-        d->setWidget(column, ads::CDockWidget::ForceNoScrollArea);
-        d->setFeatures(ads::CDockWidget::NoTab);
-        dm_->addDockWidgetFloating(d);
-        d->toggleView(false);
-        strips_.push_back({column, d, {}});
-    }
-    for (size_t i = 0; i < strips_.size(); ++i) {
-        PanelIcons* column = strips_[i].icons;
-        connect(column, &PanelIcons::dragOut, this, [this, column](const QString& id, const QPoint& press) { dragIconPanel(column, id, press); });
-        connect(column, &PanelIcons::expandRequested, this, [this, i] { QTimer::singleShot(0, this, [this, i] { expandStrip(static_cast<int>(i)); }); });
-        connect(column, &PanelIcons::headerMenuRequested, this, [this, i](QPoint at) { columnMenu(at, tr("Développer les panneaux"), [this, i] { expandStrip(static_cast<int>(i)); }); });
-        connect(column, &PanelIcons::iconMenuRequested, this, [this, i](const QString& id, QPoint at) { panelIconMenu(at, static_cast<int>(i), id); });
-        connect(column, &PanelIcons::floatingDropped, this, [this, column](const QByteArray& data, QPoint at) {
-            // Glisser mené par le compositeur (Wayland) : les données portent l'adresse de la fenêtre flottante
-            qintptr address = 0;
-            QDataStream(data) >> address;
-            for (ads::CFloatingDockContainer* f : dm_->floatingWidgets())
-                if (reinterpret_cast<qintptr>(f) == address)
-                    QTimer::singleShot(0, this, [this, f = QPointer(f), column, at] { if (f) dropOnIcons(f, column, at); });
-        });
-        connect(column, &PanelIcons::openChanged, this, [this, column](const QString& id) {
-            if (!id.isEmpty()) // un seul volet ouvert à la fois
-                for (const IconStrip& other : strips_)
-                    if (other.icons != column) other.icons->close();
-            for (const QString& panel : column->allPanels()) updateIconPanelAction(panel);
-        });
-    }
+    connectStrip(0);
+    while (strips_.size() < 4) addStrip();
     for (auto it = docks_.cbegin(); it != docks_.cend(); ++it) {
         const QString id = it.key();
         connect(it.value(), &ads::CDockWidget::viewToggled, this, [this, id, d = it.value()](bool open) {
             if (open) d->setProperty(kPlacedApart, true);
             if (open && d->dockAreaWidget()) reduceGroup(d->dockAreaWidget(), false);
             // Fermé, un panneau sorti de sa colonne d'icônes quitte l'espace de travail (Photoshop) : Fenêtre l'y ramène
+            if (!open && !columnBusy_ && !dm_->isRestoringState()) d->setProperty(kFloated, d->dockContainer() && d->dockContainer()->isFloating());
             const IconStrip* own = nullptr;
             for (const IconStrip& s : strips_)
                 if (!open && !columnBusy_ && !dm_->isRestoringState() && s.icons->isDetached(id)) own = &s;
@@ -369,7 +384,10 @@ void MainWindow::showPanel(const QString& id)
     if (!d) return;
     giveIconToGlyphs(id);
     bringDocksBack();
-    if (IconStrip* s = stripOf(id)) {
+    IconStrip* s = stripOf(id);
+    // Flottant quand on l'a fermé, il revient à sa dernière place (Photoshop), sauf si son icône a reparu entre-temps
+    if (s && !s->icons->isRevealed(id) && d->property(kFloated).toBool() && d->dockContainer() && d->dockContainer()->isFloating()) s = nullptr;
+    if (s) {
         // Dans une colonne : son icône reparaît si son groupe ou la colonne étaient masqués, puis le volet s'ouvre à
         // côté d'elle (PhotoCraft : le panneau d'une colonne d'icônes s'ouvre dans son volet)
         s->icons->reveal(id);
@@ -469,48 +487,41 @@ void MainWindow::collapseColumn(QWidget* column)
     IconStrip* strip = nullptr;
     for (IconStrip& s : strips_)
         if (!strip && s.dock->isClosed()) strip = &s;
-    const bool fresh = strip != nullptr;
-    if (!strip) strip = &strips_.back(); // les quatre colonnes servent déjà : la dernière reçoit ces groupes
+    if (!strip) strip = &addStrip(true); // toutes les colonnes servent déjà
     dm_->setUpdatesEnabled(false);
     columnBusy_ = true;
     QHash<QWidget*, int> widths = widthsOf(split);
     const int documents = documentsIndex(split), width = column->width();
-    if (fresh) {
-        strip->icons->setShown({}); // les groupes masqués de cette colonne le restent
-        strip->memo = {{QStringLiteral("width"), width}, {QStringLiteral("heights"), heights}, {QStringLiteral("current"), current}};
-    }
+    strip->icons->setShown({}); // les groupes masqués de cette colonne le restent
+    strip->memo = {{QStringLiteral("width"), width}, {QStringLiteral("heights"), heights}, {QStringLiteral("current"), current}};
     for (const QStringList& ids : groups) {
         std::vector<PanelIcons::Panel> panels;
         for (const QString& id : ids) panels.push_back(stripPanel(id));
         strip->icons->addGroup(panels);
     }
-    if (fresh) {
-        openSilently(strip->dock);
-        ads::CDockAreaWidget* beside = nullptr; // une zone voisine, pour que la colonne d'icônes entre dans ce séparateur
-        for (int i = 0; i < split->count() && !beside; ++i) {
-            beside = qobject_cast<ads::CDockAreaWidget*>(split->widget(i));
-            if (beside && beside == strip->dock->dockAreaWidget()) beside = nullptr; // sa propre zone disparaît en la quittant
-        }
-        // Avec un panneau sous les documents (Montage), leur zone n'est plus dans ce séparateur : celui du cadre se passe de voisine
-        if (!beside && split->parentWidget() != dm_) beside = dm_->centralWidget()->dockAreaWidget();
-        ads::CDockAreaWidget* area = dm_->addDockWidget(ads::RightDockWidgetArea, strip->dock, beside);
-        const int from = split->indexOf(area), to = split->indexOf(column);
-        split->insertWidget(from >= 0 && from < to ? to - 1 : to, area);
-        area->show();
-        stretchDocuments(split);
+    openSilently(strip->dock);
+    ads::CDockAreaWidget* beside = nullptr; // une zone voisine, pour que la colonne d'icônes entre dans ce séparateur
+    for (int i = 0; i < split->count() && !beside; ++i) {
+        beside = qobject_cast<ads::CDockAreaWidget*>(split->widget(i));
+        if (beside && beside == strip->dock->dockAreaWidget()) beside = nullptr; // sa propre zone disparaît en la quittant
     }
+    // Avec un panneau sous les documents (Montage), leur zone n'est plus dans ce séparateur : celui du cadre se passe de voisine
+    if (!beside && split->parentWidget() != dm_) beside = dm_->centralWidget()->dockAreaWidget();
+    ads::CDockAreaWidget* area = dm_->addDockWidget(ads::RightDockWidgetArea, strip->dock, beside);
+    const int from = split->indexOf(area), to = split->indexOf(column);
+    split->insertWidget(from >= 0 && from < to ? to - 1 : to, area);
+    area->show();
+    stretchDocuments(split);
     for (const QStringList& ids : groups)
         for (const QString& id : ids) docks_[id]->toggleView(false);
     columnBusy_ = false;
     fitIconColumn();
-    if (fresh) {
-        // La largeur libérée revient aux documents, les autres colonnes gardent la leur
-        if (documents >= 0) {
-            widths[column] = 0;
-            widths[strip->dock->dockAreaWidget()] = strip->icons->width();
-            widths[split->widget(documentsIndex(split))] += width - strip->icons->width();
-            setWidths(split, widths);
-        }
+    // La largeur libérée revient aux documents, les autres colonnes gardent la leur
+    if (documents >= 0) {
+        widths[column] = 0;
+        widths[strip->dock->dockAreaWidget()] = strip->icons->width();
+        widths[split->widget(documentsIndex(split))] += width - strip->icons->width();
+        setWidths(split, widths);
     }
     for (const QStringList& ids : groups)
         for (const QString& id : ids) updateIconPanelAction(id);
@@ -928,9 +939,13 @@ QVariantList MainWindow::captureIconColumns() const
     QVariantMap reduced;
     for (const ads::CDockWidget* d : docks_)
         if (const auto* area = d->dockAreaWidget(); area && !d->isClosed() && area->currentDockWidget() == d && isReduced(area)) reduced.insert(d->objectName(), area->property(kReduced));
-    if (!out.isEmpty() && !reduced.isEmpty()) {
+    QStringList floated; // et les panneaux fermés dans une fenêtre flottante
+    for (const ads::CDockWidget* d : docks_)
+        if (d->isClosed() && d->property(kFloated).toBool()) floated << d->objectName();
+    if (!out.isEmpty() && !(reduced.isEmpty() && floated.isEmpty())) {
         QVariantMap first = out.first().toMap();
-        first.insert(QStringLiteral("reduced"), reduced);
+        if (!reduced.isEmpty()) first.insert(QStringLiteral("reduced"), reduced);
+        if (!floated.isEmpty()) first.insert(QStringLiteral("floated"), floated);
         out.first() = first;
     }
     return out;
@@ -963,6 +978,9 @@ void MainWindow::restoreIconColumns(const QVariantList& state)
 {
     closeFlyouts();
     docks_[QStringLiteral("glyphs")]->setProperty(kPlacedApart, false);
+    const QStringList floated = state.value(0).toMap().value(QStringLiteral("floated")).toStringList();
+    for (ads::CDockWidget* d : std::as_const(docks_)) d->setProperty(kFloated, floated.contains(d->objectName()));
+    while (strips_.size() < static_cast<size_t>(std::min(state.size(), docks_.size()))) addStrip(); // avant que ADS relise leurs places
     std::vector<std::vector<QStringList>> wanted(strips_.size());
     QSet<QString> used;
     for (size_t i = 0; i < strips_.size(); ++i) {
