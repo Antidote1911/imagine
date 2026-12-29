@@ -127,8 +127,9 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       fichiers non-images (#13717) ; Exportation rapide en JPEG progressif (#13825) ; sélection retirée quand la zone de travail
       change de taille (#14539) ; attributs étendus gardés sous Linux et macOS (#6603, #7073) ; OpenEXR à une couche (#16149) et
       TIFF YCbCr (#10319) en RVB ; Alt+1 à Alt+8 et 30 000 ppp dans Taille de l'image (#14789, #9260) ; formats de papier (#3893).
-- [ ] Fichiers, reste : les attributs étendus sous Windows (#7073) ; à comparer : #14484, #14515, #14523, #14528, #14229, #14230,
-      #6601.
+- [ ] Fichiers, reste : les attributs étendus sous Windows (#7073).
+- [ ] Filtres : l'alerte de plage ne couvre pas les champs entiers sans curseur (Translation, Demi-teintes, Carrelage,
+      Personnalisé, Onde) ni les tons de Netteté optimisée ; à comparer : la disposition de la boîte Niveaux (#25727).
 - [x] Affichage et sélection (`test_418_objetsb.cpp`) : une vue redimensionnée garde son centre, tous les pieds de fenêtre ont la
       même hauteur (#28304) ; document caché resté visible après « 2 vues », corrigé ; croix de la Tranche sous Tout verrouiller
       (#26608) ; menus Repères et Magnétisme grisés sans document (#31241) ; alerte de la grille de déformation personnalisée
@@ -2342,7 +2343,7 @@ est terminée. Les écarts qui restent sont en section 7.
       Ajouter un masque filtrant (#30607), unités et échelle d'impression (#14136, #14135), JPG progressif d'Exporter sous (#13724), Rogner en
       16 et 32 bits (#9299), étape Remplir en Fondu (#17480). Série 405, essais de `test_404_fichiers.cpp`, `testColorToAlpha`, `testRelight`.
 - [ ] Ton et Contraste automatiques sur le rendu d'un objet dynamique (#30443) : le rendu refait efface la correction, à
-      concevoir. Séparations CMJN à l'impression (#14125) : à comparer.
+      concevoir.
 - [x] Règle : clic sans effet, déplacement entier, flèches, Suppr, Échap, visible sous tous les outils (#11980, #11981, #11985, #11986, #11987) ;
       menu de la Main (#12022), échelle de mesure cochée (#18888), sens du Zoom gardé (#12066, #18191), prise des rectangles à 100 % (#18123),
       limites de la Pièce (#12453), proportions jusqu'à 999,999 (#18148), Maj sur une poignée (#12739), nom des symétries (#17898), point
