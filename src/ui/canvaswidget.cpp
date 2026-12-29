@@ -3339,6 +3339,30 @@ bool CanvasWidget::cancelFrameGesture()
     return true;
 }
 
+// Échap, bouton tenu, abandonne le geste sans rien valider : les calques, les pixels ou la sélection reviennent à leur place, la
+// copie d'Alt s'en va, le rectangle ou l'ellipse de sélection s'efface (PhotoCraft, ToolHost::cancel)
+bool CanvasWidget::cancelMoveGesture()
+{
+    if (drag_ == Drag::Marquee) {
+        cancelToolGesture();
+        return true;
+    }
+    if (drag_ == Drag::MoveOutline) {
+        session_->moveOutlineTo(std::exchange(outlineStart_, {}), 0, 0);
+    } else if (drag_ == Drag::MoveLayer && lockedDrag_ != LockedDrag::None) {
+        lockedDrag_ = LockedDrag::None;
+    } else if (drag_ == Drag::MoveLayer || drag_ == Drag::MoveSelected || drag_ == Drag::BackgroundMove) {
+        abandonLayerDrag();
+        return true;
+    } else return false;
+    drag_ = Drag::None;
+    moved_ = {};
+    outlineDragged_ = false;
+    updateCursorShape();
+    update();
+    return true;
+}
+
 // Un autre outil choisi bouton tenu (sa lettre) abandonne le geste, sans rien valider (PhotoCraft #9223, tool_changed)
 void CanvasWidget::cancelToolGesture()
 {
@@ -12102,7 +12126,7 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
         endLayerMarquee();
         return;
     }
-    if (e->key() == Qt::Key_Escape && cancelFrameGesture()) return;
+    if (e->key() == Qt::Key_Escape && (cancelMoveGesture() || cancelFrameGesture())) return;
     if ((tools_->tool == Tool::Crop || tools_->tool == Tool::PerspectiveCrop) && drag_ == Drag::None) {
         if (e->key() == Qt::Key_Return || e->key() == Qt::Key_Enter) {
             commitCrop();

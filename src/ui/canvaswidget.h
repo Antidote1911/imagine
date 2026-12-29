@@ -402,6 +402,7 @@ public:
     // Un cadre en cours de glisser revient où le glisser l'a pris : Échap, ou un autre outil choisi bouton tenu
     bool cancelFrameGesture();
     void cancelToolGesture(); // à appeler avant de changer d'outil
+    bool cancelMoveGesture(); // Échap pendant un déplacement ou une sélection à la souris
     // Reprend le calque de texte i en saisie (l'outil Texte doit être actif) ; docPos : le point d'insertion sous ce
     // point, sinon tout le texte est sélectionné (double-clic sur la vignette, comme dans Photoshop)
     bool editTextLayer(int i, std::optional<QPointF> docPos = std::nullopt);
