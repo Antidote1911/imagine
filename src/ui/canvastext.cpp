@@ -1216,7 +1216,7 @@ void CanvasWidget::commitText(bool byUser)
     if (e.mask) {
         // Masque de texte : la sélection prend la forme du texte
         if (!e.s.isEmpty() || !e.t.lists.empty())
-            session_->combineSelection(textMask(e.t, session_->doc().width(), session_->doc().height()), e.op, tr("Outil Masque de texte"));
+            session_->combineText(e.t, e.op, tr("Outil Masque de texte"));
     } else if (!byUser && !e.isNew && !e.stepped) {
         // rien à valider
     } else if (e.t.lists.empty() && (e.isNew ? e.s.trimmed().isEmpty() : e.s.isEmpty())) {
