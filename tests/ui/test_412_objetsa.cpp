@@ -246,7 +246,7 @@ private slots:
         for (const QPointF from : {QPointF(412, 300), QPointF(401, 300), QPointF(390, 275)}) { // hors du côté droit, et dedans près de sa poignée
             const TransformState t = after(from, {30, 0});
             QCOMPARE(t.angle, 0.);
-            QVERIFY(near(box(t), QRectF(200, 200, 230, 150)));
+            QVERIFY(near(box(t), QRectF(200, 188.75, 230, 172.5))); // la hauteur suit, autour du milieu (PhotoCraft #1873)
         }
         QVERIFY(after({413.5, 300}, {0, 60}).angle != 0);
         const TransformState moved = after({385, 300}, {30, 0});
