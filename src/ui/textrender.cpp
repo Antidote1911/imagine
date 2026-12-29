@@ -515,7 +515,12 @@ QList<QTextLayout::FormatRange> formatsOf(const TextLayoutInfo& info, const QStr
             i = next;
         }
     }
-    for (const int at : cuts)
+    // Qt n'ajoute l'espacement des mots qu'une fois à des espaces de suite : un format par espace, et chacune le reçoit
+    std::set<int> parts = cuts;
+    const auto blank = [&](int i) { return para[i] == u' ' || para[i] == QChar::Nbsp; };
+    for (int i = 1; i < size; ++i)
+        if (blank(i) && blank(i - 1) && info.spanAt(offset + i).font.wordSpacing() != 0) parts.insert(i);
+    for (const int at : parts)
         for (qsizetype k = 0; k < out.size(); ++k) {
             QTextLayout::FormatRange tail = out[k];
             if (tail.start >= at || tail.start + tail.length <= at) continue;
@@ -2024,9 +2029,14 @@ static std::unique_ptr<TextLayoutInfo> layoutLines(const img::TextContent& t, co
                     newColumn = true; // une colonne de plus, même vide
                 }
                 const bool last = i >= para.size() && !newColumn;
-                // Le texte va jusqu'à la dernière lettre : les espaces de fin dépassent
+                // Le texte va jusqu'à la dernière lettre : les espaces de fin dépassent, et hors d'un cadre les liants invisibles
+                // qui les suivent (PhotoCraft #12326)
                 size_t cells = info->glyphs.size();
-                while (cells > firstCell && para[info->glyphs[cells - 1].start - offset].isSpace()) --cells;
+                for (size_t g = cells; g > firstCell; --g) {
+                    const QChar c = para[info->glyphs[g - 1].start - offset];
+                    if (c.isSpace()) cells = g - 1;
+                    else if (t.box || !invisibleJoiner(c)) break;
+                }
                 const double extent = (cells > firstCell ? info->glyphs[cells - 1].cell.bottom() : t.box ? lead : y) + hyphenLength;
                 using A = img::TextContent::Align;
                 using J = img::TextContent::Justify;
@@ -2434,8 +2444,8 @@ void forEachLetter(const TextLayoutInfo& info, const std::function<void(const QP
             forEachLetter(extra, [&](const QPainterPath& p, const Span& s) { fn(info.onPath ? p : p.translated(at), s); });
         });
     }
+    GlyphOutlines outlines;
     if (!info.vertical) {
-        GlyphOutlines outlines;
         forEachRunGlyph(info, [&](const QRawFont& font, quint32 glyph, QPointF at, const QString&, const Span& span) {
             const QPainterPath p = bitmapFont(font) ? QPainterPath() : outlines.path(font, glyph);
             if (p.isEmpty()) return;
@@ -2448,11 +2458,27 @@ void forEachLetter(const TextLayoutInfo& info, const std::function<void(const QP
         if (vanished(s.style)) continue;
         const QFontMetricsF fm(s.font, device72());
         const QString ch = info.text.mid(g.start, g.length);
-        QPainterPath p;
-        QFont large = layoutFont(undecorated(s.font)); // à la résolution de Qt, sans surface, et en grand comme GlyphOutlines
+        // À la résolution de Qt, sans surface, et en grand pour des positions exactes ; chaque contour vient d'une police neuve
+        QFont large = layoutFont(undecorated(s.font));
         const double k = std::max(1.0, 2048 / std::max(1.0, large.pointSizeF()));
         large.setPointSizeF(large.pointSizeF() * k);
-        p.addText(QPointF(), large, ch);
+        QTextLayout one(ch, large);
+        one.beginLayout();
+        const QTextLine line = one.createLine();
+        one.endLayout();
+        if (!line.isValid()) continue;
+        QPainterPath p;
+        for (const QGlyphRun& run : one.glyphRuns()) {
+            const QRawFont font = run.rawFont();
+            if (bitmapFont(font)) continue;
+            const QList<quint32> glyphs = run.glyphIndexes();
+            const QList<QPointF> positions = run.positions();
+            for (qsizetype i = 0; i < glyphs.size(); ++i) {
+                const QPainterPath outline = outlines.path(font, glyphs[i]);
+                p.setFillRule(outline.fillRule());
+                p.addPath(outline.translated(positions[i] - QPointF(0, line.ascent())));
+            }
+        }
         p = QTransform::fromScale(1 / k, 1 / k).map(p);
         if (p.isEmpty()) continue;
         if (const auto place = info.glyphPlace(g.cell.center().y(), 0)) fn((slantOf(s.style) * verticalPlacement(g, fm, ch) * *place).map(p), s);
