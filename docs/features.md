@@ -2319,6 +2319,17 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - The **Justification** box previews while you edit text; the desired value follows a minimum or maximum that passes it.
 - A refused value in the **Paragraph** panel is reported.
 - Type › Font Preview Size › **None** removes the sample from the font list.
+- Indexed Color: the transparent entry holds the matte colour, white without a matte, and no opaque pixel takes it.
+- Saving a PSD keeps its merged image choice; Save As, a copy and a PSB follow the preference.
+- Close All and Close Others offer Apply to All on every question, the last one included.
+- Data Sets: the chosen row stays after a rename or a removal.
+- Delete Workspace: Alt+E and Alt+S in French, Alt+W and Alt+D in English.
+- Layer › New Adjustment Layer: an access key on each row.
+- Number fields accept calculations: 1920/2, 30+15, (2+3)*4.
+- Double-clicking an adjustment, filter or mask slider restores its default value.
+- Liquify: Undo and Redo also work from a number field.
+- Flatten Image works on a single ordinary layer.
+- Menus from the keyboard: Alt and a letter, F10, then a row's letter; the letters are underlined.
 - In the **Character** panel, an out-of-range value is replaced by the closest one.
 - Type: Horizontal and Vertical Type and the two Type Mask tools (`T`): a click starts point text, a drag a paragraph box; font, style, size, anti-aliasing, alignment and colour in the options bar and in the floating Contextual Task Bar under the text being typed (font, size, colour, alignment, Warp Text; drag it by its grip, pin or reset its position, Window › Contextual Task Bar); Ctrl+Enter or Esc commits, Ctrl+. cancels; text layers stay editable through resizing and transforms; Type menu: anti-aliasing, orientation, Create Work Path, Convert to Shape, point/paragraph conversion, Rasterize Type Layer
 - While editing text, Alt+Backspace and Alt+Delete delete a word. Ctrl+Shift+L, C, R, J or F aligns the whole text left,

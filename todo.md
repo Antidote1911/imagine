@@ -40,6 +40,17 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 ### Après la version 0.48.0
 
+- [x] Fichiers et boîtes, série 438 (`test_433_fichiers.cpp`) : couleur de l'entrée transparente d'une image indexée (#29063) ;
+      image fusionnée d'un PSD gardée à l'enregistrement (#28449) ; « Appliquer à tous » à chaque question de Tout fermer (#29990)
+      ; ligne choisie des Ensembles de données ; lettres d'accès (#30180, #28268) ; calculs dans les champs (#2252, #10729,
+      #28392) ; double-clic d'un curseur (#3099) ; Annuler depuis un champ de Fluidité (#4134) ; Aplatir un seul calque (#1238) ;
+      menus au clavier (#4988, #8679). Déjà conformes : #33325, #29141.
+- [ ] Relevés des Couleurs indexées à refaire dans PhotoCraft avec l'entrée transparente d'aujourd'hui (#29063) : la bibliothèque
+      craft-libs manque ici.
+- [ ] Fusionner les calques visibles et Aplatir l'image ne se grisent pas sur un Arrière-plan seul (#1238).
+- [ ] Absents d'Imagine : dessin à faible latence (#1343), profil ICC automatique du moniteur (#2963, #569), paliers d'échelle de
+      l'interface (#611, #2678), fermeture automatique des avis (#2022).
+- [x] Vérification mémoire de la série 436 (AddressSanitizer) : 3 149 essais, aucun échec.
 - [x] Texte, série 437 (`test_434_objetsa.cpp`) : boîte Justification avec aperçu, valeur optimale entraînée par ses bornes et
       refus sur un calque verrouillé (#29164) ; alertes et infobulles du panneau Paragraphe (#31463, #31467) ; Taille de l'aperçu
       de la police › Aucune (#32324) ; champs vides de Déformer le texte sur Aucun (#32425). Écart voulu : un ordre invalide grise

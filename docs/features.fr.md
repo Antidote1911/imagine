@@ -2517,6 +2517,18 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   maximum qui la dépassent.
 - Une valeur refusée dans le panneau **Paragraphe** est signalée.
 - Texte › Taille de l'aperçu de la police › **Aucune** retire l'exemple de la liste des polices.
+- Couleurs indexées : l'entrée transparente a la couleur du cache, blanche sans cache, et aucun pixel opaque ne la
+  prend.
+- Enregistrer un PSD garde son choix d'image fusionnée ; Enregistrer sous, une copie et un PSB suivent la préférence.
+- Tout fermer et Fermer les autres proposent « Appliquer à tous » à chaque question, la dernière comprise.
+- Ensembles de données : la ligne choisie reste après un renommage ou une suppression.
+- Supprimer l'espace de travail : Alt+E et Alt+S en français, Alt+W et Alt+D en anglais.
+- Calque › Nouveau calque de réglage : une lettre d'accès par ligne.
+- Un calcul se tape dans un champ numérique : 1920/2, 30+15, (2+3)*4.
+- Un double-clic sur un curseur de réglage, de filtre ou de masque remet la valeur d'origine.
+- Fluidité : Annuler et Rétablir agissent aussi depuis un champ de nombre.
+- Aplatir l'image agit sur un seul calque ordinaire.
+- Menus au clavier : Alt et une lettre, F10, puis la lettre d'une ligne ; les lettres se soulignent.
 - Dans le panneau **Caractère**, une valeur hors plage est remplacée par la plus proche.
 - Texte : outils Texte horizontal et vertical et les deux Masques de texte (`T`) : un clic pose un texte de point, un glisser un cadre de paragraphe ; police, style, taille, lissage, alignement et couleur dans la barre d'options et dans la barre des tâches contextuelle qui flotte sous le texte saisi (police, corps, couleur, alignement, texte déformé ; déplacée par sa poignée, position épinglée ou réinitialisée, Fenêtre › Barre des tâches contextuelle) ; Ctrl + Entrée ou Échap valide, Ctrl + . annule ; les calques de texte restent modifiables après une taille d'image ou une transformation ; menu Texte : lissage, orientation, Créer un tracé de travail, Convertir en forme, conversion point/paragraphe, Pixelliser le calque de texte
 - Pendant la saisie d'un texte, Alt+Retour arrière et Alt+Suppr effacent un mot. Ctrl+Maj+L, C, R, J ou F aligne tout le

@@ -37,6 +37,8 @@ parcourt alors dans l’ordre de la barre d’outils. Le délai se règle dans *
 |---|---|
 | [ et ] ; avec Maj | taille du pinceau ; dureté |
 | Alt + glisser du bouton droit | taille et dureté du pinceau |
+| Alt + lettre, F10 | ouvrir un menu ou passer aux menus ; la lettre soulignée d'une ligne la choisit |
+| Double-clic sur un curseur de réglage | rendre sa valeur d'origine |
 | Maj + Alt + clic droit | sélecteur de couleurs sur l'image |
 | Ctrl + clic droit | calques sous le pointeur, avec tous les outils |
 | Entrée (Pinceau) | champ Opacité |

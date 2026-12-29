@@ -37,6 +37,8 @@ cycles through them in toolbar order. Set the delay in **Preferences › Tools**
 |---|---|
 | [ and ]; with Shift | brush size; hardness |
 | Alt + right-drag | brush size and hardness |
+| Alt + letter, F10 | open a menu or move to the menus; a row's underlined letter picks it |
+| Double-click an adjustment slider | restore its default value |
 | Shift + Alt + right-click | color picker on the image |
 | Ctrl + right-click | layers under the pointer, with every tool |
 | Enter (Brush) | Opacity field |
