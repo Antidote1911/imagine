@@ -194,6 +194,48 @@ private slots:
         }
         w.tools().pencil.mode = img::BlendMode::Normal;
     }
+
+    // Pinceau de réglage : le masque d'un calque de réglage masqué ne se peint pas, avec ou sans « Choisir un objet »
+    // (PhotoCraft #31672)
+    void adjustmentBrushRefusesAHiddenLayer()
+    {
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(80, 60, true);
+        QTRY_VERIFY(canvas->width() > 50);
+        Session* s = canvas->session();
+        img::Document& d = s->doc();
+        w.setTool(Tool::AdjustmentBrush);
+        w.tools().adjustmentBrush.brush.size = 9;
+        w.tools().adjustmentBrush.brush.hardness = 1;
+        const auto choose = qScopeGuard([&] { w.tools().adjustmentBrush.chooseObject = false; });
+        const auto click = [&](double x, Qt::KeyboardModifiers mods = {}) { QTest::mouseClick(canvas, Qt::LeftButton, mods, canvas->fromDoc({x, 30}).toPoint()); };
+        w.tools().adjustmentBrush.chooseObject = false;
+        click(20);
+        QCOMPARE(d.layerCount(), 2);
+        const int own = d.active();
+        QVERIFY(d.layer(own).adjustment && d.layer(own).mask->value(20, 30) > 250);
+        s->setLayerVisible(own, false);
+        const int step = s->history().index();
+        QSignalSpy refused(canvas, &CanvasWidget::refused);
+        for (const bool object : {false, true}) {
+            w.tools().adjustmentBrush.chooseObject = object;
+            click(60);
+            QCOMPARE(refused.count(), object ? 2 : 1);
+            QVERIFY(refused.last()[0].toString().contains(QStringLiteral("masqué")));
+            QCOMPARE(d.layerCount(), 2);
+            QCOMPARE(s->history().index(), step);
+            QCOMPARE(int(d.layer(own).mask->value(60, 30)), 0);
+        }
+        click(20, Qt::AltModifier); // prélève seulement : le blanc du masque
+        QCOMPARE(refused.count(), 2);
+        w.tools().adjustmentBrush.chooseObject = false;
+        s->setLayerVisible(own, true);
+        click(60);
+        QVERIFY(d.layer(own).mask->value(60, 30) > 250);
+        s->markSaved({});
+    }
 };
 
 static const UiTestsIn<UiTest418Peinture> registered;

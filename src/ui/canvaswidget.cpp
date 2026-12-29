@@ -4868,6 +4868,16 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
             emit refused(tr("Impossible de terminer votre requête, car le type de réglage sélectionné pour l'outil n'est pas disponible dans le mode d'image actuel."));
             return;
         }
+        // Le calque de réglage dont le trait peindrait le masque est masqué (PhotoCraft #31672)
+        if (const img::Document& d = session_->doc(); d.hasActive() && !d.shown(d.active())) {
+            const auto& entries = adjustmentBrushEntries();
+            const int used = adjustmentBrushEntryIn(tools_->adjustmentBrush.entry, d.color.format);
+            if (used >= 0 && used < static_cast<int>(entries.size()) && adjustmentBrushPaints(entries[static_cast<size_t>(used)], d.activeLayer()) &&
+                !session_->chosenMask()->dynamic) {
+                refuse(tools_->tool, Refusal::Hidden);
+                return;
+            }
+        }
         if (tools_->adjustmentBrush.chooseObject) {
             objStart_ = objEnd_ = toDoc(pos);
             drag_ = Drag::AdjustObject;
