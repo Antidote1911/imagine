@@ -66,12 +66,12 @@ int qtQuality(double quality) { return std::clamp(static_cast<int>(std::lround(q
 
 // Réglages des images déjà rendues, communs aux plans et aux compositions.
 template<class Export>
-bool writeFile(const Session* s, QImage image, const QString& path, const Export& o, QString* error)
+bool writeFile(const img::Document& doc, QImage image, const QString& path, const Export& o, QString* error)
 {
     imageio::WriteOptions settings;
     settings.quality = qtQuality(o.quality);
     settings.embed = o.icc;
-    return fileexport::write(s->doc(), std::move(image), path, o.format, settings, o.options, error);
+    return fileexport::write(doc, std::move(image), path, o.format, settings, o.options, error);
 }
 
 // La largeur de la bordure du nom autour d'un plan de w × h
@@ -226,12 +226,21 @@ QStringList exportArtboardsToFiles(const Session* s, const ArtboardExportOptions
     const std::vector<int> boards = exportedArtboards(s, o.selectedOnly);
     const bool psd = o.format == QLatin1String("psd"); // garde les calques, le fond et les espaces du nom ; pas de nom du plan (PhotoCraft)
     const std::vector<std::string> names = img::artboardFileNames(s->doc(), boards, o.prefix.toStdString(), !psd);
+    // Inclure le profil ICC : un document RVB ou gris sans profil reçoit celui de l'espace de travail (PhotoCraft #19312)
+    const img::DocumentColor& color = s->doc().color;
+    const bool untagged = o.icc && !color.profile && !img::linearLight(color.format) &&
+                          (color.format.mode == img::ColorMode::Rgb || color.format.mode == img::ColorMode::Grayscale);
+    const auto tagged = [&](img::Document doc) {
+        if (untagged) doc.color.setProfile(img::workingProfile(color.format.mode));
+        return doc;
+    };
+    const std::optional<img::Document> source = untagged && !psd ? std::optional(tagged(s->doc())) : std::nullopt;
     QStringList files;
     for (std::size_t k = 0; k < boards.size(); ++k) {
         if (psd) {
             const QString target = o.dir + QLatin1Char('/') + QString::fromStdString(names[k]) + QStringLiteral(".psd");
             QString why;
-            if (!psdfiles::write(target, img::artboardDocument(s->doc(), boards[k], o.overlapping, ArtboardExport::tr("Arrière-plan de %1").toStdString()), why)) {
+            if (!psdfiles::write(target, tagged(img::artboardDocument(s->doc(), boards[k], o.overlapping, ArtboardExport::tr("Arrière-plan de %1").toStdString())), why, nullptr, std::nullopt, o.icc)) {
                 if (error) *error = ArtboardExport::tr("« %1 » n'a pas pu être exporté :\n%2").arg(QFileInfo(target).fileName(), why);
                 return {};
             }
@@ -240,7 +249,7 @@ QStringList exportArtboardsToFiles(const Session* s, const ArtboardExportOptions
         }
         QImage image = artboardImage(s, boards[k], o);
         const QString path = o.dir + QLatin1Char('/') + QString::fromStdString(names[k]) + QLatin1Char('.') + fileexport::suffix(o.format);
-        if (!writeFile(s, std::move(image), path, o, error)) return {};
+        if (!writeFile(source ? *source : s->doc(), std::move(image), path, o, error)) return {};
         files << path;
     }
     return files;
@@ -753,7 +762,7 @@ QStringList exportLayerCompsToFiles(const Session* s, const LayerCompExportOptio
                 return {};
             }
         } else {
-            if (!writeFile(s, std::move(image), path, o, error)) return {};
+            if (!writeFile(s->doc(), std::move(image), path, o, error)) return {};
         }
         files << path;
     }
