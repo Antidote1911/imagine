@@ -1656,6 +1656,7 @@ void MainWindow::fillDialog(int wanted, FillStart start)
     options.halfGray = fillContents_ == Gray;
     if (fillContents_ == Foreground || fillContents_ == Background) options.exact = tools_.pickedValues(fillContents_ == Background, s->doc().color.format.mode);
     else if (fillContents_ == Custom && customPick && customPick->shown == custom && customPick->mode == s->doc().color.format.mode) options.exact = customPick->v;
+    const QScopedValueRollback tool(s->toolColors, fillContents_ == Foreground || fillContents_ == Background);
     s->fill(ink, options, tr("Remplir"), fillContents_ == Pattern ? &pattern : nullptr);
 }
 

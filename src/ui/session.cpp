@@ -1290,7 +1290,13 @@ img::ToolColor Session::eraserColor(const img::ToolColor& c) const
     return gray ? img::ToolColor(*gray) : docColor(c);
 }
 
-img::Rgba8 Session::docColor(img::Rgba8 straight) const { return img::swatchInDocument(doc_.color, straight); }
+img::Rgba8 Session::docColor(img::Rgba8 straight) const
+{
+    // Un premier plan ou un arrière-plan choisi en CMJN pose ses encres mêmes (PhotoCraft #4344, #4351, #13060)
+    if (doc_.color.format.mode == img::ColorMode::Cmyk && toolColors && pickedInks)
+        if (const auto inks = pickedInks(straight)) return img::inksInDocument(doc_.color, *inks, straight.a);
+    return img::swatchInDocument(doc_.color, straight);
+}
 
 img::ToolColor Session::docColor(const img::ToolColor& c) const
 {

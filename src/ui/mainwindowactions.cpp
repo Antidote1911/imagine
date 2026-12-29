@@ -44,6 +44,7 @@
 #include <QPoint>
 #include <QTimer>
 #include <QPointF>
+#include <QScopedValueRollback>
 #include <QRect>
 #include <QRectF>
 #include <QSize>
@@ -1419,7 +1420,9 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op, bool dialog)
         options.mode = usableMode(static_cast<img::BlendMode>(static_cast<int>(op.v[2])), transparency, !s->grayTarget());
         options.preserveTransparency = locked ? !layer->background : op.v[3] != 0;
         options.halfGray = content == 'g';
-        if (content != 'w' && content != 'k' && content != 'g' && content != 'c' && content != 'p') options.exact = tools_.pickedValues(content == 'b', d.color.format.mode);
+        const bool own = content != 'w' && content != 'k' && content != 'g' && content != 'c' && content != 'p';
+        const QScopedValueRollback tool(s->toolColors, own);
+        if (own) options.exact = tools_.pickedValues(content == 'b', d.color.format.mode);
         s->fill(toToolColor(color), options, tr("Remplir"), pattern);
         if (content == 'c' && opColor(op.text)) { // la boîte Remplir s'ouvrira sur cette couleur (PhotoCraft #17471)
             fillCustom_ = color;

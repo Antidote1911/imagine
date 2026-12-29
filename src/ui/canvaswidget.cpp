@@ -266,6 +266,14 @@ CanvasWidget::CanvasWidget(Session* session, ToolState* tools, QWidget* parent)
 {
     pyramid_.reset(session->doc().width(), session->doc().height());
     session->backgroundColor = [tools] { return toToolColor(tools->background); };
+    session->pickedInks = [tools](img::Rgba8 c) -> std::optional<std::array<float, 4>> {
+        for (const bool background : {false, true}) {
+            const img::Rgba8 shown = toRgba8(background ? tools->background : tools->foreground);
+            if (shown.r != c.r || shown.g != c.g || shown.b != c.b) continue;
+            if (const auto inks = tools->pickedValues(background, img::ColorMode::Cmyk)) return inks;
+        }
+        return std::nullopt;
+    };
     session->imageInterpolation = [tools] { return tools->imageInterpolation; };
     session->aimsTypePath = [tools] { return picksSegments(tools->tool); };
     connect(this, &CanvasWidget::transformChanged, this, &CanvasWidget::rememberWarpStep);
@@ -7578,8 +7586,13 @@ img::GradientOptions CanvasWidget::gradientOptions() const
     o.fill.mode = usableMode(g.mode, session_->targetHasTransparency(), true);
     const std::vector<img::BlendMode> greyed = img::greyedLayerModes(session_->doc().color.format);
     if (std::find(greyed.begin(), greyed.end(), o.fill.mode) != greyed.end()) o.fill.mode = img::BlendMode::Normal;
-    if (g.classic && !session_->grayTarget() && !session_->inQuickMask() && !session_->spotTarget())
-        img::setInkToolGradient(o, session_->doc().color, preset, rgb(tools_->foreground), rgb(tools_->background), g.method, g.transparency);
+    if (g.classic && !session_->grayTarget() && !session_->inQuickMask() && !session_->spotTarget()) {
+        // Choisies en CMJN, elles gardent leurs encres : la couleur d'écran que docColor leur donne les retrouve (PhotoCraft #28532)
+        const auto ink = [&](const QColor& c, bool background) {
+            return tools_->pickedValues(background, img::ColorMode::Cmyk) ? img::codedRgb(session_->docColor(toToolColor(c))) : rgb(c);
+        };
+        img::setInkToolGradient(o, session_->doc().color, preset, ink(tools_->foreground, false), ink(tools_->background, true), g.method, g.transparency);
+    }
     // Masque de fusion : les niveaux de gris de la méthode, tables mesurées de PhotoCraft (#17547, #17548, #18672, #18673)
     if (session_->editingMask() && session_->alphaTarget() < 0 && !session_->inQuickMask()) {
         if (!g.transparency) preset.opacity.clear(); // « Transparence » décochée : opaque partout

@@ -1790,6 +1790,9 @@ public:
     FilterNotice transformFilterNotice() const;
     std::function<img::Resample()> imageInterpolation; // Préférences › Interpolation de l'image, donnée par la vue
     std::function<img::ToolColor()> backgroundColor; // couleur d'arrière-plan du moment, donnée par la vue
+    // Les encres dans lesquelles le premier plan ou l'arrière-plan qui montre cette couleur a été choisi, données par la vue
+    std::function<std::optional<std::array<float, 4>>(img::Rgba8)> pickedInks;
+    bool toolColors = true; // faux le temps d'un remplissage d'une autre couleur : pickedInks n'y compte pas
     bool isTransforming() const { return floating_.has_value(); }
     // Un groupe, ou plusieurs calques sélectionnés : la transformation emporte tous leurs calques, comme Photoshop
     bool transformingMany() const { return floating_ && !floating_->members.empty(); }

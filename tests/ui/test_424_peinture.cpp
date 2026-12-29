@@ -111,6 +111,92 @@ private slots:
         QCOMPARE(colorui::readTable(file(3, 1).first(768), QStringLiteral("act"))->colors.size(), size_t(256));
     }
 
+    // Un premier plan choisi en CMJN : le Pinceau, le Crayon, le Pot de peinture et Édition › Contour posent ses encres mêmes
+    // (PhotoCraft #4344, #4351)
+    void pickedInksArePaintedAsTheyAre()
+    {
+        MainWindow w;
+        CanvasWidget* canvas = open(w, 200, 120);
+        QVERIFY(canvas);
+        Session* s = canvas->session();
+        QVERIFY(toCmyk(s));
+        ToolState& t = w.tools();
+        pick(t);
+        const auto at = [&](double x, double y) { return canvas->fromDoc({x, y}).toPoint(); };
+        for (const Tool tool : {Tool::Brush, Tool::Pencil}) {
+            w.setTool(tool);
+            t.activeBrush().size = 20;
+            t.activeBrush().hardness = 1;
+            QTest::mouseClick(canvas, Qt::LeftButton, {}, at(50, 50));
+            QCOMPARE(inksAt(s, 50, 50), kFore);
+            s->undo();
+        }
+        w.setTool(Tool::PaintBucket);
+        QTest::mouseClick(canvas, Qt::LeftButton, {}, at(150, 60));
+        QCOMPARE(inksAt(s, 150, 60), kFore);
+        s->undo();
+        s->doc().setSelection(img::Mask::rect(200, 120, {40, 30, 60, 40}));
+        QVERIFY(s->stroke(4, 0, toRgba8(t.foreground), {}));
+        QCOMPARE(inksAt(s, 42, 50), kFore);
+        s->undo();
+        // Une couleur qui n'est plus celle qui a été choisie passe par son profil
+        t.foreground = QColor(204, 51, 52);
+        w.setTool(Tool::Brush);
+        s->deselect();
+        QTest::mouseClick(canvas, Qt::LeftButton, {}, at(50, 50));
+        QVERIFY(inksAt(s, 50, 50) != kFore);
+        // Remplir de noir ne prend pas les encres d'un premier plan noir
+        t.foreground = Qt::black;
+        t.picks[0] = ToolState::PickedValues{t.foreground, img::ColorMode::Cmyk, {0.0f, 0.0f, 0.0f, 1.0f}};
+        const QScopedValueRollback other(s->toolColors, false);
+        QVERIFY(s->fill(img::Rgba8{0, 0, 0, 255}, {}, QStringLiteral("Remplir")));
+        QVERIFY(inksAt(s, 150, 60) != (std::array<int, 4>{0, 0, 0, 100}));
+    }
+
+    // « Effacement automatique » reconnaît un trait posé avec ces encres et peint l'arrière-plan, avec les siennes (#13060)
+    void autoEraseKnowsPickedInks()
+    {
+        MainWindow w;
+        CanvasWidget* canvas = open(w, 200, 120);
+        QVERIFY(canvas);
+        Session* s = canvas->session();
+        QVERIFY(toCmyk(s));
+        ToolState& t = w.tools();
+        pick(t);
+        w.setTool(Tool::Pencil);
+        t.pencil.size = 20;
+        t.autoErase = true;
+        const QPoint at = canvas->fromDoc({50, 50}).toPoint();
+        QTest::mouseClick(canvas, Qt::LeftButton, {}, at);
+        QCOMPARE(inksAt(s, 50, 50), kFore);
+        QTest::mouseClick(canvas, Qt::LeftButton, {}, at);
+        QCOMPARE(inksAt(s, 50, 50), kBack);
+        QTest::mouseClick(canvas, Qt::LeftButton, {}, at);
+        QCOMPARE(inksAt(s, 50, 50), kFore);
+    }
+
+    // Dégradé classique du premier plan à l'arrière-plan : ses bouts ont les encres choisies (PhotoCraft #28532)
+    void classicGradientEndsOnPickedInks()
+    {
+        MainWindow w;
+        CanvasWidget* canvas = open(w, 200, 120);
+        QVERIFY(canvas);
+        Session* s = canvas->session();
+        QVERIFY(toCmyk(s));
+        ToolState& t = w.tools();
+        pick(t);
+        w.setTool(Tool::Gradient);
+        t.gradient = {};
+        t.gradient.classic = true;
+        t.gradient.dither = false;
+        t.gradient.method = img::GradientMethod::Classic;
+        QTest::mousePress(canvas, Qt::LeftButton, {}, canvas->fromDoc({60, 60}).toPoint());
+        QTest::mouseMove(canvas, canvas->fromDoc({140, 60}).toPoint());
+        QTest::mouseRelease(canvas, Qt::LeftButton, {}, canvas->fromDoc({140, 60}).toPoint());
+        QCOMPARE(inksAt(s, 5, 60), kFore);
+        QCOMPARE(inksAt(s, 195, 60), kBack);
+    }
+
     // Aperçu du motif : le Tampon et le Correcteur, seuls, passent d'un bord de l'image à l'autre, et leur source se répète
     // (PhotoCraft #8883, #4997)
     void cloneStrokesWrapInPatternPreview()

@@ -648,6 +648,15 @@ Rgba8 swatchInDocument(const DocumentColor& c, Rgba8 color)
     return o;
 }
 
+Rgba8 inksInDocument(const DocumentColor& c, const std::array<float, 4>& inks, uint8_t alpha)
+{
+    const float px[5] = {inks[0], inks[1], inks[2], inks[3], 1};
+    Rgba8 o = proxyPixel(c, px);
+    if (keptInk(c, o) != inks) keepInk(c, o, px);
+    o.a = alpha;
+    return o;
+}
+
 // ---------------------------------------------------------------- ouverture
 
 std::optional<OpenQuestion> openQuestion(const DocumentColor& c)
