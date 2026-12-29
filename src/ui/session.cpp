@@ -8607,6 +8607,12 @@ Session::FilterNotice Session::transformFilterNotice() const
     return blocks.size() > 1 ? FilterNotice::Several : doc_.layer(blocks.front()).group ? FilterNotice::Group : FilterNotice::One;
 }
 
+// L'objet qui garde l'effet d'un filtre non pris en charge se transforme avec lui : l'aperçu le montre
+static std::optional<img::Layer> unfiltered(const img::Layer& l)
+{
+    return l.smart && img::keptFilter(*l.smart) ? std::nullopt : img::withoutSmartFilters(l);
+}
+
 bool Session::beginTransform(bool outline, bool whole, bool blank, bool bare, bool clear)
 {
     if (outline) {
@@ -8716,7 +8722,7 @@ bool Session::beginTransform(bool outline, bool whole, bool blank, bool bare, bo
         rest.pixels.clear();
     }
     img::Rect b = img::contentBounds(f.source); // les pixels que cache un masque aussi (PhotoCraft #28490)
-    if (auto plain = bare ? img::withoutSmartFilters(*layer) : std::nullopt) {
+    if (auto plain = bare ? unfiltered(*layer) : std::nullopt) {
         // La boîte reste sur le résultat filtré, ou se pose sur la source quand il n'en reste rien
         if (const img::Rect area = img::contentBounds(*plain); !area.empty()) {
             f.box = toQRect(b.empty() ? area : b);
@@ -8920,7 +8926,7 @@ bool Session::beginTransformMany(const std::vector<int>& members, bool whole, bo
     img::Rect sources; // les objets dynamiques visibles, sans leurs filtres
     if (bare)
         for (const int i : members) {
-            f.bares.push_back(doc_.shown(i) ? img::withoutSmartFilters(doc_.layer(i)) : std::nullopt);
+            f.bares.push_back(doc_.shown(i) ? unfiltered(doc_.layer(i)) : std::nullopt);
             if (f.bares.back()) sources = sources.united(img::contentBounds(*f.bares.back()));
         }
     if (frame.empty() && sources.empty()) return false; // rien à transformer
@@ -14016,15 +14022,25 @@ bool Session::canTransferSmartFilters(int from, int filter, int to) const
     if (!target.smart && (target.group || target.adjustment || target.filterLayer || mode == img::ColorMode::Bitmap || mode == img::ColorMode::Indexed)) return false;
     const auto& filters = doc_.layer(from).smart->filters;
     if (filters.empty() || filter >= static_cast<int>(filters.size())) return false;
-    // Une maquette et un filtre lu sans son calcul ne valent que pour leur objet
-    const auto movable = [](const img::SmartFilter& f) { return !f.mockup && (f.fn || f.displacement); };
+    // Une maquette et un filtre lu sans son calcul ne valent que pour leur objet ; un filtre non pris en charge garde ses réglages
+    const auto movable = [](const img::SmartFilter& f) { return !f.mockup && (f.fn || f.displacement || f.command == "psd.unsupportedFilter"); };
     return filter >= 0 ? movable(filters[static_cast<size_t>(filter)]) : std::ranges::all_of(filters, movable);
 }
 
 bool Session::transferSmartFilters(int from, int filter, int to, bool copy)
 {
     finishLate();
-    if (!canTransferSmartFilters(from, filter, to) || keptFilterStays(to) || (!copy && filter >= 0 && keptFilterStays(from))) return false;
+    if (!canTransferSmartFilters(from, filter, to) || keptFilterStays(to) || (!copy && keptFilterStays(from))) return false;
+    // Montré ailleurs, un filtre non pris en charge n'aurait pas d'effet ; masqué, il se copie (PhotoCraft refuse_unrenderable_filters)
+    if (const auto& there = doc_.layer(to).smart; !there || there->filtersEnabled) {
+        img::SmartObject moved = *doc_.layer(from).smart;
+        moved.filtersEnabled = true;
+        if (filter >= 0) moved.filters = {moved.filters[static_cast<size_t>(filter)]};
+        if (const img::SmartFilter* f = img::keptFilter(moved)) {
+            emit refused(tr("Le filtre dynamique « %1 » n'est pas pris en charge : Imagine ne peut pas le rendre une fois activé.").arg(QString::fromStdString(f->name)));
+            return false;
+        }
+    }
     // Un refus ne touche pas au document : une pièce qui flotte flotte encore
     if (!doc_.layer(to).smart) {
         const img::Layer& target = doc_.layer(to);

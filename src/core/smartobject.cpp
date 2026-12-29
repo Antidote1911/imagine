@@ -1086,6 +1086,37 @@ std::optional<Warp> evenGrid(const Warp& w, const Homography& place, const Box& 
 }
 } // namespace
 
+// Les pixels gardés de l'objet sans sa dernière déformation w : dans la boîte de w, ou, avec placed, là où le placement la pose.
+// Le contenu ne sait plus donner l'effet d'un filtre non pris en charge : on relit celui des pixels déformés
+static Layer unwarpedPixels(const Layer& l, const Warp& w, const Homography& t, bool placed)
+{
+    const auto back = t.inverted();
+    if (!back) return l;
+    const Box& b = w.bounds;
+    Box to = b;
+    if (placed) {
+        to = {std::numeric_limits<double>::max(), std::numeric_limits<double>::max(), std::numeric_limits<double>::lowest(), std::numeric_limits<double>::lowest()};
+        for (const P2 corner : {P2{b[0], b[1]}, P2{b[2], b[1]}, P2{b[2], b[3]}, P2{b[0], b[3]}}) {
+            const P2 p = through(t, corner);
+            to = {std::min(to[0], p[0]), std::min(to[1], p[1]), std::max(to[2], p[0]), std::max(to[3], p[1])};
+        }
+    }
+    constexpr double kLimit = 1 << 15;
+    for (double& v : to) v = std::isfinite(v) ? std::clamp(v, -kLimit, kLimit) : 0;
+    const int x0 = static_cast<int>(std::floor(to[0] + 1e-6)), y0 = static_cast<int>(std::floor(to[1] + 1e-6));
+    const Rect dst{x0, y0, static_cast<int>(std::ceil(to[2] - 1e-6)) - x0, static_cast<int>(std::ceil(to[3] - 1e-6)) - y0};
+    if (dst.empty()) return l;
+    Layer flat = warpedLayer(l, dst, [&](double x, double y) {
+        const P2 q = placed ? through(*back, P2{x, y}) : P2{x, y};
+        const auto [u, v] = w.map(q[0], q[1]);
+        const P2 p = through(t, P2{u, v});
+        return std::pair{p[0], p[1]};
+    }, l.smart->sampling() == Resample::Nearest ? Resample::Nearest : Resample::Bicubic);
+    Layer out = l;
+    keepPixels(out, flat);
+    return out;
+}
+
 std::optional<StoredWarp> storedWarp(const Layer& l)
 {
     if (!l.smart || !l.smart->contents) return std::nullopt;
@@ -1135,12 +1166,14 @@ std::optional<StoredWarp> storedWarp(const Layer& l)
     out.plain = BezierMesh::fit([&b](double s, double v) { return P2{b[0] + s * (b[2] - b[0]), b[1] + v * (b[3] - b[1])}; },
                                 grid ? w.mesh->us : one, grid ? w.mesh->vs : one);
     for (P2& p : out.plain.points) p = through(t, p);
-    const auto flatten = [&l](SmartObject object, size_t steps, const Homography* placed) {
-        Layer flat = l;
+    const bool effect = keptFilter(sm); // seuls les pixels gardés le portent
+    const auto flatten = [&](SmartObject object, size_t steps, const Homography* placed) {
+        Layer flat = effect ? unwarpedPixels(l, w, t, placed != nullptr) : l;
         object.steps.resize(steps);
         if (placed) appendStep(object.steps, *placed);
+        if (effect) object.originX = flat.x, object.originY = flat.y;
         flat.smart = std::make_shared<const SmartObject>(std::move(object));
-        renderSmartObject(flat);
+        if (!effect) renderSmartObject(flat);
         return flat;
     };
     if (out.overSource) {
@@ -1182,6 +1215,13 @@ bool replaceStoredWarp(Layer& l, const Warp& w, bool overSource)
     const auto last = lastWarp(sm);
     if (!last) return false;
     const Homography& t = last->second;
+    // Avec un filtre non pris en charge, les pixels gardés quittent l'ancienne déformation et prennent la nouvelle (PhotoCraft
+    // garde aussi leur effet, mais déforme une seconde fois des pixels déjà déformés)
+    std::optional<Layer> kept;
+    if (keptFilter(sm)) {
+        kept = unwarpedPixels(l, std::get<Warp>(sm.steps[last->first]), t, !overSource);
+        if (overSource || !w.isIdentity()) keepPixels(*kept, warpedLayerMesh(*kept, w, sm.sampling()));
+    }
     sm.steps.resize(last->first);
     if (overSource) {
         const auto inverse = t.inverted();
@@ -1198,7 +1238,8 @@ bool replaceStoredWarp(Layer& l, const Warp& w, bool overSource)
         if (!w.isIdentity()) sm.steps.emplace_back(w);
     }
     l.smart = std::make_shared<const SmartObject>(std::move(sm));
-    renderSmartObject(l);
+    if (kept) keepPixels(l, *kept);
+    else renderSmartObject(l);
     return true;
 }
 
