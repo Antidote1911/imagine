@@ -3,6 +3,7 @@
 #include "colorpicker.h"
 #include "fullwindow.h"
 #include "preferences.h"
+#include "screenzoom.h"
 
 #include "icons.h"
 
@@ -189,7 +190,7 @@ public:
     {
         const QSizeF doc(dlg_->documentWidth(), dlg_->documentHeight());
         if (doc.isEmpty() || width() < 10) return;
-        scale_ = std::min({(width() - 20) / doc.width(), (height() - 20) / doc.height(), 1.0});
+        scale_ = std::min({(width() - 20) / doc.width(), (height() - 20) / doc.height(), screenzoom::scale(1, *this)});
         origin_ = QPointF((width() - doc.width() * scale_) / 2, (height() - doc.height() * scale_) / 2);
         fitted_ = true;
         changed();
@@ -197,7 +198,7 @@ public:
     void zoomAt(QPointF at, double factor)
     {
         const QPointF doc = toDoc(at);
-        scale_ = std::clamp(scale_ * factor, 0.01, 32.0);
+        scale_ = screenzoom::scale(std::clamp(screenzoom::shown(scale_ * factor, *this), 0.01, 32.0), *this);
         origin_ = at - doc * scale_;
         fitted_ = false;
         changed();
@@ -220,8 +221,14 @@ public:
 protected:
     void changed()
     {
-        dlg_->updateTitle(scale_ * 100);
+        dlg_->updateTitle(screenzoom::shown(scale_, *this) * 100);
         update();
+    }
+    // Un écran d'une autre densité change le pourcentage montré
+    bool event(QEvent* e) override
+    {
+        if (e->type() == QEvent::DevicePixelRatioChange) fitted_ ? fit() : changed();
+        return QWidget::event(e);
     }
     void resizeEvent(QResizeEvent*) override
     {
@@ -246,7 +253,7 @@ protected:
         }
         const QImage& img = dlg_->preview();
         const int k = dlg_->reduction();
-        p.setRenderHint(QPainter::SmoothPixmapTransform, scale_ * k < 2);
+        p.setRenderHint(QPainter::SmoothPixmapTransform, screenzoom::shown(scale_, *this) * k < 2);
         if (!img.isNull()) p.drawImage(QRectF(origin_, QSizeF(img.width() * k, img.height() * k) * scale_), img);
         // Tracés de sélection : le contour de la sélection améliorée
         if (!dlg_->ants().empty()) {

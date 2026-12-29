@@ -1,6 +1,8 @@
 // Aperçus synchronisés d’Exporter sous et d’Enregistrer pour le web.
 #pragma once
 
+#include "screenzoom.h"
+
 #include <QMouseEvent>
 #include <QPainter>
 #include <QWheelEvent>
@@ -15,7 +17,7 @@ namespace exportui {
 
 struct ViewState {
     bool fit = true;
-    double zoom = 1, cx = 0, cy = 0;
+    double zoom = 1, cx = 0, cy = 0; // zoom : celui qui est montré
 };
 
 inline constexpr double kZooms[] = {0.125, 0.25, 0.333, 0.5, 0.667, 1, 2, 3, 4, 8, 16};
@@ -51,12 +53,12 @@ public:
     QString caption() const { return first_ + QLatin1Char('\n') + second_; }
     QSize output() const { return output_; }
 
-    double scale() const
+    double scale() const // points de Qt par pixel de l'image
     {
         const ViewState& v = state_;
-        if (!v.fit || output_.isEmpty()) return v.zoom;
+        if (!v.fit || output_.isEmpty()) return screenzoom::scale(v.zoom, *this);
         const QRect area = imageArea();
-        return std::min({1.0, double(area.width()) / output_.width(), double(area.height()) / output_.height()});
+        return std::min({screenzoom::scale(1, *this), double(area.width()) / output_.width(), double(area.height()) / output_.height()});
     }
 
 protected:
@@ -82,7 +84,7 @@ protected:
                 for (int x = board.left() - board.left() % 8; x <= board.right(); x += 8)
                     p.fillRect(QRect(x, y, 8, 8).intersected(board), ((x / 8 + y / 8) % 2) ? QColor(204, 204, 204) : QColor(255, 255, 255));
             if (!picture_.isNull()) {
-                p.setRenderHint(QPainter::SmoothPixmapTransform, k * output_.width() / std::max(1, picture_.width()) < 1);
+                p.setRenderHint(QPainter::SmoothPixmapTransform, screenzoom::shown(k, *this) * output_.width() / std::max(1, picture_.width()) < 1 - 1e-8);
                 p.drawImage(target, picture_);
             }
         }
@@ -109,7 +111,7 @@ protected:
         if (!dragging_ || output_.isEmpty()) return;
         ViewState& v = state_;
         const double k = scale();
-        if (v.fit) v = {false, k, output_.width() / 2.0, output_.height() / 2.0};
+        if (v.fit) v = {false, screenzoom::shown(k, *this), output_.width() / 2.0, output_.height() / 2.0};
         const QPointF d = e->position() - last_;
         last_ = e->position();
         v.cx = std::clamp(v.cx - d.x() / k, 0., double(output_.width()));
@@ -131,13 +133,13 @@ protected:
         if ((select_ && !(e->modifiers() & Qt::ControlModifier)) || output_.isEmpty() || !e->angleDelta().y()) return QWidget::wheelEvent(e);
         ViewState& v = state_;
         const double k = scale();
-        if (v.fit) v = {false, k, output_.width() / 2.0, output_.height() / 2.0};
+        if (v.fit) v = {false, screenzoom::shown(k, *this), output_.width() / 2.0, output_.height() / 2.0};
         // Zoom autour du pointeur
         const QRect area = imageArea();
         const QPointF at = e->position();
         const double ox = v.cx + (at.x() - area.center().x()) / k, oy = v.cy + (at.y() - area.center().y()) / k;
-        const double nk = std::clamp(k * (e->angleDelta().y() > 0 ? 1.25 : 0.8), 0.01, 32.0);
-        v.zoom = nk;
+        v.zoom = std::clamp(screenzoom::shown(k, *this) * (e->angleDelta().y() > 0 ? 1.25 : 0.8), 0.01, 32.0);
+        const double nk = scale();
         v.cx = std::clamp(ox - (at.x() - area.center().x()) / nk, 0., double(output_.width()));
         v.cy = std::clamp(oy - (at.y() - area.center().y()) / nk, 0., double(output_.height()));
         changed_();

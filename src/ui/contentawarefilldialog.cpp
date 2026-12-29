@@ -2,6 +2,7 @@
 
 #include "colorpicker.h"
 #include "icons.h"
+#include "screenzoom.h"
 
 #include "core/geometry.h"
 
@@ -107,7 +108,6 @@ public:
 
     QPointF toView(QPointF doc) const { return origin_ + doc * scale_; }
     QPointF toDoc(QPointF v) const { return (v - origin_) / scale_; }
-    double scale() const { return scale_; }
     // L'espace : toute l'image ; l'aperçu : la fenêtre d'échantillonnage
     void fit()
     {
@@ -117,17 +117,17 @@ public:
             r = QRectF(w.x, w.y, w.w, w.h);
         }
         if (r.isEmpty() || width() < 10) return;
-        scale_ = std::clamp(std::min({(width() - 20) / r.width(), (height() - 20) / r.height(), preview_ ? 32.0 : 1.0}), minScale(), 32.0);
+        scale_ = bounded(std::min({(width() - 20) / r.width(), (height() - 20) / r.height(), screenzoom::scale(preview_ ? 32 : 1, *this)}));
         origin_ = QPointF(width() / 2.0, height() / 2.0) - r.center() * scale_;
         fitted_ = true;
         changed();
     }
-    double minScale() const { return preview_ ? 0.1 : 0.01; }
-    void setZoom(double s)
+    double bounded(double scale) const { return screenzoom::scale(std::clamp(screenzoom::shown(scale, *this), preview_ ? 0.1 : 0.01, 32.0), *this); }
+    void setZoom(double shown)
     {
         const QPointF c(width() / 2.0, height() / 2.0);
         const QPointF doc = toDoc(c);
-        scale_ = std::clamp(s, minScale(), 32.0);
+        scale_ = bounded(screenzoom::scale(shown, *this));
         origin_ = c - doc * scale_;
         fitted_ = false;
         changed();
@@ -135,7 +135,7 @@ public:
     void zoomAt(QPointF at, double factor)
     {
         const QPointF doc = toDoc(at);
-        scale_ = std::clamp(scale_ * factor, minScale(), 32.0);
+        scale_ = bounded(scale_ * factor);
         origin_ = at - doc * scale_;
         fitted_ = false;
         changed();
@@ -158,8 +158,14 @@ public:
 protected:
     void changed()
     {
-        if (onZoom) onZoom(scale_ * 100);
+        if (onZoom) onZoom(screenzoom::shown(scale_, *this) * 100);
         update();
+    }
+    // Un écran d'une autre densité change le pourcentage montré
+    bool event(QEvent* e) override
+    {
+        if (e->type() == QEvent::DevicePixelRatioChange) fitted_ ? fit() : changed();
+        return QWidget::event(e);
     }
     void resizeEvent(QResizeEvent*) override
     {
@@ -183,7 +189,7 @@ protected:
                     p.fillRect(x, y, c, c, QColor(204, 204, 204));
         }
         const int k = dlg_->reduction();
-        p.setRenderHint(QPainter::SmoothPixmapTransform, scale_ * k < 2);
+        p.setRenderHint(QPainter::SmoothPixmapTransform, screenzoom::shown(scale_, *this) * k < 2);
         const QImage& img = dlg_->image();
         if (!img.isNull()) p.drawImage(QRectF(origin_, QSizeF(img.width() * k, img.height() * k) * scale_), img);
         if (preview_) {

@@ -1,6 +1,7 @@
 #include "vanishingdialog.h"
 
 #include "icons.h"
+#include "screenzoom.h"
 
 #include <QApplication>
 #include <QButtonGroup>
@@ -121,19 +122,19 @@ public:
     }
     QPointF toView(QPointF doc) const { return origin_ + doc * scale_; }
     QPointF toDoc(QPointF v) const { return (v - origin_) / scale_; }
-    double scale() const { return scale_; }
+    double shownZoom() const { return screenzoom::shown(scale_, *this); }
     void fit()
     {
         const QSize doc = dlg_->docSize();
         if (doc.isEmpty() || width() < 10) return;
-        scale_ = std::min({(width() - 20.0) / doc.width(), (height() - 20.0) / doc.height(), 1.0});
+        scale_ = std::min({(width() - 20.0) / doc.width(), (height() - 20.0) / doc.height(), screenzoom::scale(1, *this)});
         origin_ = QPointF((width() - doc.width() * scale_) / 2, (height() - doc.height() * scale_) / 2);
         update();
     }
     void zoomAt(QPointF at, double factor)
     {
         const QPointF doc = toDoc(at);
-        scale_ = std::clamp(scale_ * factor, 0.02, 32.0);
+        scale_ = screenzoom::scale(std::clamp(screenzoom::shown(scale_ * factor, *this), 0.02, 32.0), *this);
         origin_ = at - doc * scale_;
         moved_ = true;
         dlg_->updateTitle();
@@ -156,10 +157,21 @@ public:
     }
 
 protected:
+    // Un écran d'une autre densité change le pourcentage montré
+    bool event(QEvent* e) override
+    {
+        if (e->type() == QEvent::DevicePixelRatioChange) {
+            if (!moved_) fit();
+            dlg_->updateTitle();
+        }
+        return QWidget::event(e);
+    }
     void resizeEvent(QResizeEvent*) override
     {
         if (!moved_) fit();
+        if (isVisible()) dlg_->updateTitle();
     }
+    void showEvent(QShowEvent*) override { dlg_->updateTitle(); }
     void paintEvent(QPaintEvent*) override
     {
         QPainter p(this);
@@ -173,7 +185,7 @@ protected:
             for (int x = static_cast<int>(target.left()); x < target.right(); x += c)
                 p.fillRect(x, y, c, c, ((x / c + y / c) & 1) ? QColor(204, 204, 204) : Qt::white);
         p.restore();
-        p.setRenderHint(QPainter::SmoothPixmapTransform, scale_ < 1);
+        p.setRenderHint(QPainter::SmoothPixmapTransform, shownZoom() < 1 - 1e-8);
         p.drawImage(target, dlg_->image());
         p.setRenderHint(QPainter::Antialiasing);
         drawPlanes(p);
@@ -1058,7 +1070,7 @@ void VanishingDialog::updateTitle()
     // « Point de fuite (calque, 66 %) »
     const img::Layer* layer = session_->doc().activeLayer();
     const QString name = layer ? QString::fromStdString(layer->name) : QString();
-    setWindowTitle(tr("Point de fuite (%1, %2 %)").arg(name, QString::number(std::lround(view_->scale() * 100))));
+    setWindowTitle(tr("Point de fuite (%1, %2 %)").arg(name, QString::number(std::lround(view_->shownZoom() * 100))));
 }
 
 VanishingDialog* currentVanishingDialog() { return gCurrent; }

@@ -6,6 +6,7 @@
 #include "preferences.h"
 #include "recordedstate.h"
 #include "scaledslider.h"
+#include "screenzoom.h"
 #include "session.h"
 
 #include "core/document.h"
@@ -229,27 +230,27 @@ public:
     // Repère : point du document → point de la vue
     QPointF toView(QPointF doc) const { return origin_ + doc * scale_; }
     QPointF toDoc(QPointF v) const { return (v - origin_) / scale_; }
-    double scale() const { return scale_; }
+    double shownZoom() const { return screenzoom::shown(scale_, *this); }
     QSizeF docSize() const { return {static_cast<double>(dlg_->bounds().w), static_cast<double>(dlg_->bounds().h)}; }
     void fit()
     {
         const QSizeF doc = docSize();
         if (doc.isEmpty() || width() < 30 || height() < 30) return;
-        scale_ = std::min({(width() - 20) / doc.width(), (height() - 20) / doc.height(), fullwindow::kMaxFit});
+        scale_ = std::min({(width() - 20) / doc.width(), (height() - 20) / doc.height(), screenzoom::scale(fullwindow::kMaxFit, *this)});
         origin_ = QPointF((width() - doc.width() * scale_) / 2, (height() - doc.height() * scale_) / 2);
         fitted_ = true;
         viewMoved();
     }
-    void zoomTo(double zoom, QPointF at)
+    void zoomTo(double zoom, QPointF at) // le zoom montré
     {
         const QPointF doc = toDoc(at);
-        scale_ = std::clamp(zoom, 0.01, 32.0);
+        scale_ = screenzoom::scale(std::clamp(zoom, 0.01, 32.0), *this);
         origin_ = at - doc * scale_;
         fitted_ = false;
         viewMoved();
     }
     void zoomTo(double zoom) { zoomTo(zoom, QRectF(rect()).center()); }
-    void zoomStep(bool in, QPointF at) { zoomTo(CanvasWidget::nextZoomStop(scale_, in), at); }
+    void zoomStep(bool in, QPointF at) { zoomTo(CanvasWidget::nextZoomStop(shownZoom(), in), at); }
     void zoomStep(bool in) { zoomStep(in, QRectF(rect()).center()); }
     void panBy(QPointF d)
     {
@@ -262,7 +263,7 @@ public:
     {
         dlg_->updateTitle();
         if (dlg_->proxyScale() < 1) {
-            if (scale_ * devicePixelRatioF() > dlg_->proxyScale()) settle_.start();
+            if (shownZoom() > dlg_->proxyScale()) settle_.start();
             else {
                 settle_.stop();
                 dlg_->dropDetail();
@@ -301,6 +302,12 @@ public:
     }
 
 protected:
+    // Un écran d'une autre densité change le pourcentage montré
+    bool event(QEvent* e) override
+    {
+        if (e->type() == QEvent::DevicePixelRatioChange) fitted_ ? fit() : viewMoved();
+        return QWidget::event(e);
+    }
     void resizeEvent(QResizeEvent*) override
     {
         if (fitted_) fit();
@@ -327,7 +334,7 @@ protected:
             p.fillRect(target & QRectF(rect()), checker);
             p.setBrushOrigin(0, 0);
         }
-        p.setRenderHint(QPainter::SmoothPixmapTransform, scale_ < 2);
+        p.setRenderHint(QPainter::SmoothPixmapTransform, shownZoom() < 2);
         const img::Rect dr = dlg_->detailRect();
         const QRectF detailTarget(toView(QPointF(dr.x, dr.y)), QSizeF(dr.w, dr.h) * scale_);
         // Chaque couche en aperçu réduit, puis sa partie en pleine résolution à la place de l'aperçu
@@ -452,7 +459,7 @@ protected:
             gesture_ = Gesture::Zoom;
             zoomOut_ = alt;
             scrubbing_ = false;
-            zoomFrom_ = scale_;
+            zoomFrom_ = shownZoom();
         } else if (e->button() == Qt::MiddleButton || (left && (space_ || t == LiquifyUiTool::Hand))) {
             gesture_ = Gesture::Pan;
         } else if (brushTool(t) && alt && (e->button() == Qt::RightButton || (left && ctrl))) {
@@ -536,7 +543,7 @@ protected:
         e->accept();
         QPointF pan;
         const double factor = fullwindow::wheel(e, wheelZooms_, pan);
-        if (factor != 1) zoomTo(scale_ * factor, e->position());
+        if (factor != 1) zoomTo(shownZoom() * factor, e->position());
         else if (!pan.isNull()) panBy(pan);
     }
     void enterEvent(QEnterEvent*) override
@@ -1164,7 +1171,7 @@ void LiquifyDialog::maskOp(void (img::LiquifyField::*fn)())
 void LiquifyDialog::updateTitle()
 {
     const img::Layer* layer = session_->doc().activeLayer();
-    setWindowTitle(fullwindow::title(tr("Fluidité"), layer ? QString::fromStdString(layer->name) : QString(), view_->scale()));
+    setWindowTitle(fullwindow::title(tr("Fluidité"), layer ? QString::fromStdString(layer->name) : QString(), view_->shownZoom()));
 }
 
 void LiquifyDialog::reject()

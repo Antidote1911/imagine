@@ -2,6 +2,7 @@
 #include "actionspanel.h"
 #include "filterdialogs.h"
 #include "scaledslider.h"
+#include "screenzoom.h"
 #include "newdocdialog.h"
 #include "preferences.h"
 #include "imageio.h"
@@ -115,7 +116,7 @@ struct SizeUnits {
 };
 
 // Un seul calcul à la fois sur un instantané. Le zoom agrandit les pixels d’arrivée,
-// sans changer ni leur position dans le document ni le filtre de rééchantillonnage.
+// sans changer ni leur position dans le document ni le filtre de rééchantillonnage. Tout se compte en pixels de l'écran.
 class SizePreview final : public QWidget {
 public:
     explicit SizePreview(const img::Document& doc) : doc_(doc)
@@ -162,6 +163,11 @@ public:
     }
 
 protected:
+    bool event(QEvent* e) override
+    {
+        if (e->type() == QEvent::DevicePixelRatioChange) schedule(0);
+        return QWidget::event(e);
+    }
     void mousePressEvent(QMouseEvent* e) override
     {
         if (e->button() != Qt::LeftButton) return;
@@ -171,7 +177,7 @@ protected:
     void mouseMoveEvent(QMouseEvent* e) override
     {
         if (!(e->buttons() & Qt::LeftButton)) return;
-        const auto delta = (last_ - e->position()) / (1 << zoom_);
+        const auto delta = (last_ - e->position()) / screenzoom::scale(1 << zoom_, *this);
         last_ = e->position();
         center_ += QPointF(delta.x() / size_.width(), delta.y() / size_.height());
         schedule(16);
@@ -187,9 +193,10 @@ protected:
         QPainter p(this);
         p.fillRect(rect(), palette().dark());
         if (result_.isNull()) return;
-        const QRect bounds = destination_.intersected(rect());
-        Checkerboard::current.paint(p, bounds);
-        p.drawImage(destination_, result_);
+        const double point = screenzoom::scale(1, *this);
+        const QRectF at(QPointF(destination_.topLeft()) * point, QSizeF(destination_.size()) * point);
+        Checkerboard::current.paint(p, at.toAlignedRect().intersected(rect()));
+        p.drawImage(at, result_);
         const QRect badge(6, height() - 28, 58, 22);
         p.fillRect(badge, QColor(0, 0, 0, 180));
         p.setPen(Qt::white);
@@ -206,16 +213,16 @@ private:
     void renderArea()
     {
         if (cancel_ || size_.isEmpty()) return;
-        const int zoom = 1 << zoom_;
+        const int zoom = 1 << zoom_, wide = qRound(screenzoom::shown(width(), *this)), high = qRound(screenzoom::shown(height(), *this));
         const auto clampCenter = [](double fraction, int extent, int visible) {
             const double half = std::min(.5, double(visible) / (2 * extent));
             return std::clamp(fraction, half, 1 - half);
         };
-        center_ = {clampCenter(center_.x(), size_.width(), width() / zoom), clampCenter(center_.y(), size_.height(), height() / zoom)};
-        const QPoint origin(qRound(width() * .5 - center_.x() * size_.width() * zoom),
-                            qRound(height() * .5 - center_.y() * size_.height() * zoom));
+        center_ = {clampCenter(center_.x(), size_.width(), wide / zoom), clampCenter(center_.y(), size_.height(), high / zoom)};
+        const QPoint origin(qRound(wide * .5 - center_.x() * size_.width() * zoom),
+                            qRound(high * .5 - center_.y() * size_.height() * zoom));
         const QPoint first(img::floorDiv(-origin.x(), zoom), img::floorDiv(-origin.y(), zoom));
-        const QPoint last(img::floorDiv(width() - 1 - origin.x(), zoom), img::floorDiv(height() - 1 - origin.y(), zoom));
+        const QPoint last(img::floorDiv(wide - 1 - origin.x(), zoom), img::floorDiv(high - 1 - origin.y(), zoom));
         const QRect view = QRect(first, last).intersected(QRect(QPoint(), size_));
         if (view.isEmpty()) return;
         pending_ = QRect(origin + view.topLeft() * zoom, view.size() * zoom);
