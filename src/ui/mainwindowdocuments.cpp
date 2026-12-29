@@ -727,7 +727,6 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
             execContextMenu(items, global);
             return;
         }
-        if (canvas->magneticDrawing()) return; // le contour en cours reste, sans menu (PhotoCraft #11689)
         // Outil Dégradé : ses paramètres prédéfinis, dans l'image et autour ; sinon rien dans l'image (PhotoCraft #12013, #17508, #32952)
         if (t == Tool::Gradient && !canvas->isTransforming()) {
             if (gradientRightClickPicks()) {

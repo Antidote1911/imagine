@@ -97,9 +97,10 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       gardée (#19762) ; pointeur de la Tranche (#26608), division refusée au-delà de 10 000 morceaux (#1020) ; zoom tapé, avec
       rapports et alerte ; Règle (#12033, #11989) ; noms d'historique du comptage (#11763) ; menu des onglets flottants (#20773) ;
       préférence Défilement au-delà des bords.
-- [ ] Défilement au-delà des bords : désactivé par défaut, activé dans PhotoCraft ; mesurer l'effet avant de changer. Libellé
-      français à vérifier dans Photoshop.
-- [ ] Titres de PhotoCraft repérés, pas encore comparés : #20771, #18533, #9731, #11252, #12590.
+- [ ] Défilement au-delà des bords : désactivé par défaut, activé dans PhotoCraft. Mesuré : 12 essais sur 140 échouent s'il est
+      activé, dont 10 d'un pixel au plus, car une image entière n'est plus centrée sur un pixel entier (`canvaswidget.cpp`,
+      `followSize`). Libellé français à vérifier dans Photoshop.
+- [ ] À comparer : #3389 (progression de l'enregistrement dans le titre), #1285, #5473, #26256, #17487, #7038, #7135.
 - [x] Fichiers (`test_419_fichiers.cpp`) : Ouvrir sous › Photoshop Raw (#14051) ; Alignement automatique dans un `.atn` (#14201),
       pas essayé sur un fichier de Photoshop ; Calques vers fichiers (#13966, #13967, #13968, #15201) ; droplet qui passe les
       fichiers non-images (#13717) ; Exportation rapide en JPEG progressif (#13825) ; sélection retirée quand la zone de travail
@@ -416,7 +417,8 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 - [x] Afficher le calque actif seul : le Navigateur ne montre que lui, pendant une transformation aussi, série 368 (`showActiveLayerOnly`).
 - [x] Comparer avec l'original : Zoom, Main et Fermer la comparaison remplacent la barre d'options, série 369 (`compareWithOriginal`).
 - [x] Comparer avec l'original : les styles et les textes de l'original sont refaits à la nouvelle taille (#28255).
-- [ ] Comparer avec l'original : un état relu d'un historique enregistré n'a pas de comparaison.
+- [x] Comparer avec l'original : les états d'un historique enregistré gardent leur géométrie (bloc `FROM`), série 422, essai
+      `compareInStoredHistory`. Un fichier d'avant n'en a pas.
 - Contrôle avant publication de la 0.47.0 : 1821 essais ui et 542 essais du cœur ; 2504 essais (interface et cœur) sous AddressSanitizer et UBSan : un
   seul défaut, dans deux essais qui relisaient un PSD libéré, corrigé ; cinq délais dépassés, réussis une fois rejoués. ThreadSanitizer : 535 des
   542 essais du cœur sans conflit ; les sept autres touchent à ce que l'outil ne suit pas (PDFium, `longjmp` de libjpeg, `mremap`, mémoire mesurée).
@@ -1816,7 +1818,8 @@ est terminée. Les écarts qui restent sont en section 7.
       « Rétablir les valeurs par défaut » retrouve le réglage de l’effet courant.
 - [x] Repères. Ctrl + clic ou Maj + clic avec l’outil Déplacement permet d’en choisir plusieurs.
 - [x] Les règles bordent la vue, comme dans Photoshop : série 419, `test_419_objetsb.cpp`.
-- [ ] Le magnétisme ne s'applique pas encore au lasso ni au pinceau.
+- [x] Magnétisme : comme dans PhotoCraft, seul le Crayon suit les repères parmi les outils de peinture, et le lasso ne s'aligne
+      sur rien.
 - [x] Tranches. Le type « Tableau » est conservé et exporté comme une image, règle de PhotoCraft.
 - [ ] Sélection d'objet et Sujet utilisent GrabCut et la saillance de PhotoCraft. Photoshop emploie un modèle appris.
 
@@ -2459,7 +2462,8 @@ est terminée. Les écarts qui restent sont en section 7.
       #11743, #17406, #17407)
 - [ ] Un nouveau repère sur un plan de travail suit la couleur des repères de plan de travail ; PhotoCraft lui donne celle des
       repères ordinaires (#18988) : choix gardé, Imagine a les deux préférences.
-- [ ] Objets, à vérifier : #13063, #11729, #9396, #18533, #10888, #11011, #11252, #9731, #9798, #12590.
+- [x] Objets comparés : #13063, #11729, #9396, #18533, #10888, #11011, #11252, #9731, #9798, #12590. Écart gardé (#13595) : une
+      forme ouverte de la Plume reste sans contour ; PhotoCraft lui en donne un d'un pixel.
 - [x] Un recadrage de perspective non rectangulaire pixellise formes, remplissages et textes (#11800), essais de `core_test`. Un
       cadre rectangulaire, même tourné, les garde ; un objet dynamique reste modifiable dans tous les cas.
 - [x] Vérification mémoire de la série 410 : 2267 essais sur 2270 réussis, aucune erreur d'AddressSanitizer. Deux des trois échecs
