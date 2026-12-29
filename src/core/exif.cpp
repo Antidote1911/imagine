@@ -41,7 +41,9 @@ std::string ascii(const Tiff& t, size_t entry)
     return s;
 }
 
-void readIfd(const Tiff& t, size_t ifd, CameraInfo& info, int depth)
+// left : les octets d'entrées et de textes encore à lire. Dans un fichier correct ils sont distincts : jamais plus que sa taille, même
+// si des milliers d'entrées désignent les mêmes (PhotoCraft #3683, #5982)
+void readIfd(const Tiff& t, size_t ifd, CameraInfo& info, int depth, size_t& left)
 {
     if (depth > 2 || !t.has(ifd, 2)) return;
     const uint16_t count = t.u16(ifd);
@@ -49,6 +51,13 @@ void readIfd(const Tiff& t, size_t ifd, CameraInfo& info, int depth)
         const size_t e = ifd + 2 + static_cast<size_t>(k) * 12;
         if (!t.has(e, 12)) return;
         const uint16_t tag = t.u16(e), type = t.u16(e + 2);
+        const bool text = tag == 0x010F || tag == 0x0110 || tag == 0xA433 || tag == 0xA434;
+        const size_t cost = 12 + (text && t.u32(e + 4) > 4 ? size_t{t.u32(e + 4)} : 0);
+        if (cost > left) {
+            if (left < 12) return;
+            continue;
+        }
+        left -= cost;
         switch (tag) {
         case 0x010F: info.make = ascii(t, e); break;
         case 0x0110: info.model = ascii(t, e); break;
@@ -57,7 +66,7 @@ void readIfd(const Tiff& t, size_t ifd, CameraInfo& info, int depth)
             break;
         case 0xA433: if (type == 2) info.lensMake = ascii(t, e); break;
         case 0xA434: if (type == 2) info.lensModel = ascii(t, e); break;
-        case 0x8769: readIfd(t, t.u32(e + 8), info, depth + 1); break; // répertoire EXIF
+        case 0x8769: readIfd(t, t.u32(e + 8), info, depth + 1, left); break; // répertoire EXIF
         case 0x9206: // SubjectDistance, en mètres. Le numérateur seul signale l'infini.
             if (type == 5 && t.u32(e + 4) == 1) {
                 const size_t at = t.valueAt(e, 8);
@@ -105,7 +114,8 @@ CameraInfo readTiff(const uint8_t* p, size_t n)
         return block.empty() ? info : readTiff(block.data(), block.size());
     }
     if (t.u16(2) != 42) return info;
-    readIfd(t, t.u32(4), info, 0);
+    size_t left = n;
+    readIfd(t, t.u32(4), info, 0, left);
     return info;
 }
 
@@ -185,6 +195,7 @@ ExifFields exifFields(std::span<const uint8_t> b)
     const auto entries = [&](size_t ifd) { return !t.has(ifd, head) ? size_t{0} : wide ? std::min<size_t>(address(ifd), 0xffff) : size_t{t.u16(ifd)}; };
     constexpr size_t kMost = 1024;      // entrées gardées d'un répertoire
     constexpr uint64_t kLarge = 1 << 24; // au-delà, une valeur n'est pas une donnée de prise de vue
+    size_t left = std::min<size_t>(b.size(), 4 << 20); // à copier en tout : des entrées peuvent désigner les mêmes octets (PhotoCraft #5982)
     const auto read = [&](size_t ifd, auto&& keep) {
         std::vector<ExifField> fields;
         for (size_t i = 0, n = entries(ifd); ifd >= 8 && i < n && fields.size() < kMost && t.has(ifd + head + i * step, step); ++i) {
@@ -196,7 +207,9 @@ ExifFields exifFields(std::span<const uint8_t> b)
             const size_t count = address(e + 4);
             if (count == 0 || count > kLarge / kWidths[type]) continue;
             const size_t bytes = count * kWidths[type], at = bytes <= room ? e + 4 + room : address(e + 4 + room);
-            if (t.has(at, bytes)) fields.push_back({tag, type, static_cast<uint32_t>(count), {t.p + at, t.p + at + bytes}});
+            if (bytes > left || !t.has(at, bytes)) continue; // une valeur plus petite peut suivre
+            left -= bytes;
+            fields.push_back({tag, type, static_cast<uint32_t>(count), {t.p + at, t.p + at + bytes}});
         }
         return fields;
     };
@@ -209,10 +222,11 @@ ExifFields exifFields(std::span<const uint8_t> b)
         if (t.u16(e) == 34665) photo = to;
         if (t.u16(e) == 34853) gps = to;
     }
-    if (photo != first) out.photo = read(photo, [](uint16_t) { return true; });
+    // Les petits répertoires d'abord : une énorme note du fabricant ne prend pas la place du lieu
     if (gps != first) out.gps = read(gps, [](uint16_t) { return true; });
-    if (out.photo.empty() && out.gps.empty()) return out;
     out.main = read(first, [](uint16_t tag) { return tag == 270 || tag == 271 || tag == 272 || tag == 305 || tag == 306 || tag == 315 || tag == 33432 || tag == 0xC62F; }); // 0xC62F : le numéro de série d'un DNG
+    if (photo != first) out.photo = read(photo, [](uint16_t) { return true; });
+    if (out.photo.empty() && out.gps.empty()) out.main.clear();
     return out;
 }
 

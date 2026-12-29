@@ -201,11 +201,16 @@ bool pnmBinary(const std::vector<uint8_t>& b, size_t pos, PnmSamples& s, size_t 
     return true;
 }
 
-bool pnmAllocate(RasterImage& out, uint32_t w, uint32_t h, RasterImage::Layout l, uint32_t maxval, std::string& error)
+// left : les octets qui suivent l'en-tête ; perSample : le moins qu'une valeur en prend (0 : le PBM brut, un bit).
+// Un petit fichier n'obtient pas la mémoire de l'image énorme qu'il annonce (PhotoCraft #1110)
+bool pnmAllocate(RasterImage& out, uint32_t w, uint32_t h, RasterImage::Layout l, uint32_t maxval, size_t left, size_t perSample, std::string& error)
 {
     if (maxval < 1 || maxval > 65535) return fail(error, "Netpbm : maxval " + std::to_string(maxval) + " invalide.");
     const RasterImage::Sample s = maxval <= 255 ? RasterImage::Sample::U8 : RasterImage::Sample::U16;
     if (!rasterSizeOk(w, h, RasterImage::channels(l) * RasterImage::sampleBytes(s), error)) return false;
+    const uint64_t n = uint64_t(w) * h * static_cast<uint64_t>(RasterImage::channels(l));
+    const uint64_t need = perSample ? n * perSample : (uint64_t(w) + 7) / 8 * h;
+    if (left < need) return fail(error, "Netpbm : données tronquées.");
     if (!out.allocate(static_cast<int>(w), static_cast<int>(h), l, s)) return fail(error, "Image trop grande.");
     return true;
 }
@@ -645,7 +650,7 @@ bool decodePnm(const std::vector<uint8_t>& b, RasterImage& out, std::string& err
     if (kind == '1' || kind == '4') {
         uint32_t w = 0, h = 0;
         if (!r.uint(w) || !r.uint(h)) return fail(error, badHeader);
-        if (!pnmAllocate(out, w, h, L::Gray, 255, error)) return false;
+        if (!pnmAllocate(out, w, h, L::Gray, 255, b.size() - r.pos, kind == '1' ? 1 : 0, error)) return false;
         if (kind == '4') {
             if (!r.rawSeparator()) return fail(error, "Netpbm : il manque l'espace après l'en-tête.");
             const size_t row = (w + 7) / 8;
@@ -667,7 +672,8 @@ bool decodePnm(const std::vector<uint8_t>& b, RasterImage& out, std::string& err
         uint32_t w = 0, h = 0, maxval = 0;
         if (!r.uint(w) || !r.uint(h) || !r.uint(maxval)) return fail(error, badHeader);
         const L layout = kind == '2' || kind == '5' ? L::Gray : L::Rgb;
-        if (!pnmAllocate(out, w, h, layout, maxval, error)) return false;
+        // En ASCII, un chiffre et un espace par valeur
+        if (!pnmAllocate(out, w, h, layout, maxval, b.size() - r.pos + 1, kind <= '3' || maxval > 255 ? 2 : 1, error)) return false;
         PnmSamples s{maxval, &out};
         const size_t n = out.samples();
         if (kind == '5' || kind == '6') {
@@ -711,7 +717,7 @@ bool decodePnm(const std::vector<uint8_t>& b, RasterImage& out, std::string& err
         else if (t == "CMYK" && depth == 4) layout = L::Cmyk;
         else if (t == "CMYK_ALPHA" && depth == 5) layout = L::CmykA;
         else return fail(error, "Netpbm : type PAM « " + t + " » de profondeur " + std::to_string(depth) + " non pris en charge.");
-        if (!pnmAllocate(out, w, h, layout, maxval, error)) return false;
+        if (!pnmAllocate(out, w, h, layout, maxval, b.size() - r.pos, maxval > 255 ? 2 : 1, error)) return false;
         PnmSamples s{maxval, &out};
         return pnmBinary(b, r.pos, s, out.samples(), error);
     }
@@ -726,6 +732,7 @@ bool decodePnm(const std::vector<uint8_t>& b, RasterImage& out, std::string& err
         if (!r.singleSpace()) return fail(error, "Netpbm : il manque l'espace après l'en-tête.");
         const L layout = kind == 'F' ? L::Rgb : L::Gray;
         if (!rasterSizeOk(w, h, RasterImage::channels(layout) * 4, error)) return false;
+        if ((b.size() - r.pos) / 4 / static_cast<size_t>(RasterImage::channels(layout)) < size_t(w) * h) return fail(error, "Netpbm : données tronquées.");
         if (!out.allocate(static_cast<int>(w), static_cast<int>(h), layout, RasterImage::Sample::F32)) return fail(error, "Image trop grande.");
         const size_t row = static_cast<size_t>(w) * static_cast<size_t>(out.channels());
         if ((b.size() - r.pos) / 4 < row * h) return fail(error, "Netpbm : données tronquées.");

@@ -124,6 +124,7 @@ std::optional<std::vector<uint8_t>> ZipReader::read(const std::string& name, siz
         if (it->compressed != it->size) return fail("taille incohérente");
         out.assign(b.begin() + static_cast<std::ptrdiff_t>(data), b.begin() + static_cast<std::ptrdiff_t>(data + it->size));
     } else if (it->method == 8) {
+        if (it->size / 1032 > it->compressed) return fail("taille incohérente"); // plus que Deflate ne peut gagner : ne rien réserver (PhotoCraft #1956)
         out.resize(static_cast<size_t>(it->size));
         z_stream s{};
         if (inflateInit2(&s, -MAX_WBITS) != Z_OK) return fail("décompression impossible");
