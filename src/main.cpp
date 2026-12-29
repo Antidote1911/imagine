@@ -7,6 +7,7 @@
 #include "presetguard.h"
 #include "recovery.h"
 #include "remote/appcontrol.h"
+#include "singleinstance.h"
 #include "theme.h"
 
 #include <QIcon>
@@ -157,6 +158,8 @@ int main(int argc, char** argv)
     const auto tokenFile = option("control-token-file", QCoreApplication::translate("main", "Le fichier du jeton, lisible de son seul propriétaire ; créé s'il manque."), "PATH");
     const auto readRoot = option("automation-read-root", QCoreApplication::translate("main", "Un dossier où le pilotage peut lire des fichiers (répétable)."), "DIR");
     const auto writeRoot = option("automation-write-root", QCoreApplication::translate("main", "Le dossier où le pilotage peut écrire des fichiers."), "DIR");
+    const QCommandLineOption another(QStringLiteral("new-instance"), QCoreApplication::translate("main", "Ouvre une autre fenêtre d'Imagine au lieu de donner les fichiers à celle qui tourne."));
+    parser.addOption(another);
     parser.process(app);
     const bool interactive = !parser.isSet(screenshot) && !parser.isSet(droplet);
     const bool manual = interactive && !parser.isSet(control);
@@ -217,6 +220,11 @@ int main(int argc, char** argv)
         i18n::install(app);
         app.setLayoutDirection(QLocale().textDirection());
     }
+    // Un fichier ouvert du bureau va dans l'Imagine déjà là. Un mode portable ou des dossiers choisis peuvent servir à plusieurs :
+    // chacun a sa fenêtre, comme avec --new-instance (PhotoCraft #3708)
+    const bool shared = manual && !askReset && place.dir.isEmpty() && !parser.isSet(another) && qEnvironmentVariableIntValue("IMAGINE_NEW_INSTANCE") == 0;
+    SingleInstance single(shared ? SingleInstance::folder() : QString());
+    if (shared && single.claim(parser.positionalArguments()) == SingleInstance::Launch::Forwarded) return 0;
     const bool diagnostic = QSettings().value(QStringLiteral("prefs/crashReports"), false).toBool();
     const bool started = diagnostic && diagnostics::start();
     const auto stop = qScopeGuard([] { diagnostics::stop(); });
@@ -248,6 +256,7 @@ int main(int argc, char** argv)
     if (interactive && scratchKeys) window.askScratchDisks();
     if (interactive) window.startScratch();
     if (interactive) window.startRecovery(RecoveryStore::folder());
+    single.setOpener([&window](const QStringList& files) { window.openFromLaunch(files); });
     window.fireScriptEvent(QStringLiteral("startApplication"));
     if (parser.isSet(droplet)) {
         const QString path = parser.value(droplet);

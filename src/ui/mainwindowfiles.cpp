@@ -493,6 +493,25 @@ bool MainWindow::showIfOpen(const QString& path)
     return false;
 }
 
+void MainWindow::openFromLaunch(const QStringList& files)
+{
+    if (isMinimized()) setWindowState((windowState() & ~Qt::WindowMinimized) | Qt::WindowActive);
+    raise();
+    activateWindow();
+    launched_ += files;
+    if (launched_.isEmpty() || launchTimer_) return;
+    const auto open = [this] {
+        if (QApplication::activeModalWidget() || QApplication::activePopupWidget() || QApplication::mouseButtons() != Qt::NoButton || asides_ > 0 || actionsPanel_->playing()) return;
+        launchTimer_->deleteLater();
+        launchTimer_ = nullptr;
+        for (const QString& path : std::exchange(launched_, {})) openFile(path);
+    };
+    launchTimer_ = new QTimer(this);
+    connect(launchTimer_, &QTimer::timeout, this, open);
+    launchTimer_->start(200);
+    open();
+}
+
 bool MainWindow::openFile(const QString& path, const QString& format, bool upright, const rawio::Recipe* recipe)
 {
     if (diagnostics::enabled()) diagnostics::record("file.open.begin", nullptr, nullptr, {{"type", diagnostics::fileType(path)}, {"forced", !format.isEmpty()}});

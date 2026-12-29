@@ -152,6 +152,8 @@ public:
     CanvasWidget* imageStatistics(const QStringList& paths, int mode, bool align = false);
     // Fichier › Automatisation › Traitement par lots… ; rend le nombre de documents traités ; errors reçoit les erreurs
     int runBatch(const BatchSettings& settings, QStringList* errors = nullptr, bool interactive = false, BatchReport* report = nullptr);
+    // Les fichiers d'un autre lancement du programme : la fenêtre passe devant et les ouvre, une fois la boîte ou l'action en cours finie
+    void openFromLaunch(const QStringList& files);
     // Objets dynamiques (smartobjects.cpp)
     bool convertToSmartObject(); // faux : rien n'a été converti
     // Calque › Convertir en maquette, et la boîte Paramètres de la maquette de son filtre dynamique (smartobjects.cpp)
@@ -1187,6 +1189,8 @@ private:
     void toggleMixer(bool& setting);
     void runFilterCommand(const QString& id, const std::function<void()>& run, const std::vector<std::string>& values = {});
     QString filterLabel(const QString& id) const;
+    QStringList launched_;           // d'openFromLaunch, encore à ouvrir
+    QTimer* launchTimer_ = nullptr;
     void runSmartFilter(const QString& id, int replace, const std::vector<std::string>& values);
     bool repeatSmartFilter();
     Session::Filter rebuildSmartFilter(Session* s, int layer, const img::SmartFilter& f, Session::PartialFilter* partial = nullptr);
