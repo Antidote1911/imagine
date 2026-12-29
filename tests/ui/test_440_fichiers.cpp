@@ -113,6 +113,29 @@ private slots:
         QTest::keyClick(&real, Qt::Key_Down, Qt::ShiftModifier);
         QCOMPARE(real.value(), -8.7);
     }
+
+    // Paramètres de forme : le double-clic d'un curseur remet la valeur d'une forme neuve (PhotoCraft #3099)
+    void doubleClickBringsABrushSliderHome()
+    {
+        MainWindow w;
+        w.resize(1300, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        w.newDocument(40, 40, true);
+        auto* panel = w.findChild<BrushSettingsPanel*>();
+        QVERIFY(panel);
+        auto* spin = panel->findChild<QSpinBox*>(QStringLiteral("tipRoundness"));
+        QVERIFY(spin);
+        QCOMPARE(spin->property("homeValue").toInt(), 100);
+        QCOMPARE(panel->findChild<QSpinBox*>(QStringLiteral("dualSpacing"))->property("homeValue").toInt(), 25);
+        auto* slider = spin->parentWidget()->findChild<ScaledSlider*>();
+        QVERIFY(slider);
+        spin->setValue(40);
+        QCOMPARE(slider->value(), 40);
+        QTest::mouseDClick(slider, Qt::LeftButton, {}, QPoint(2, slider->height() / 2));
+        QTest::mouseRelease(slider, Qt::LeftButton, {}, QPoint(2, slider->height() / 2));
+        QCOMPARE(spin->value(), 100);
+    }
 };
 
 static const UiTestsIn<UiTest440Fichiers> registered;
