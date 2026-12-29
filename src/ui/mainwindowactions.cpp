@@ -1259,10 +1259,11 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op, bool dialog)
         return board && s->duplicateLayer(as, board);
     }
     case Kind::ApplyMerged: {
+        const Session::ImageApplied through(s);
         if (!currentCanvas() || currentCanvas()->isStroking() || d.color.format.mode != img::ColorMode::Rgb || !canPaint(s) || !s->paintTarget() || s->grayTarget() || !s->allColorsTargeted()) return false;
         const auto planes = std::make_shared<const img::SourcePlanes>(img::sourcePlanes(d, -1, 0, false));
         const img::Layer* l = d.activeLayer();
-        const bool keep = l->background || l->transparencyLocked();
+        const bool keep = l->background || l->transparencyLocked() || l->pixelsLocked();
         s->previewFilter([planes, color = d.color, w = d.width(), keep](img::Plane& plane, const img::Rect& area, const img::Mask& sel) {
             img::ApplyBlend b;
             b.mode = img::BlendMode::Normal;

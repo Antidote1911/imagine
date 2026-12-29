@@ -270,6 +270,54 @@ private slots:
         QVERIFY(dockOf(w, "channels")->isClosed());
         QTRY_VERIFY(w.iconColumn(1)->window()->width() <= w.iconColumn(1)->width() + 8);
     }
+
+    // Appliquer une image passe outre les verrous du calque lui-même et garde sa transparence, mais pas ceux de son groupe
+    // (PhotoCraft #14474, #14476)
+    void applyImageLocked450()
+    {
+        MainWindow w;
+        Session* s = w.newDocument(20, 20, true)->session();
+        s->addLayer();
+        s->doc().activeLayer()->pixels.fillRect({0, 0, 10, 20}, {255, 0, 0, 255});
+        s->commit(QStringLiteral("Moitié"));
+        const int layer = s->doc().active();
+        const auto apply = [&] {
+            bool opened = false;
+            QTimer::singleShot(0, this, [&] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                if (auto* source = dlg->findChild<QComboBox*>(QStringLiteral("applyLayer"))) {
+                    opened = true;
+                    source->setCurrentIndex(source->findData(0)); // l'arrière-plan blanc
+                    auto* mode = dlg->findChild<QComboBox*>(QStringLiteral("applyMode"));
+                    mode->setCurrentIndex(mode->findData(int(img::BlendMode::Normal)));
+                    dlg->accept();
+                } else dlg->reject();
+            });
+            w.command(QStringLiteral("image.applyImage"))->trigger();
+            return opened;
+        };
+        for (const int lock : {int(img::LockPixels), int(img::LockAll)}) {
+            s->setLayerLocks(layer, uint8_t(lock));
+            const int steps = s->history().index();
+            QVERIFY(s->targetLocked());
+            QVERIFY(apply());
+            QCOMPARE(s->history().index(), steps + 1);
+            QCOMPARE(s->doc().layer(layer).pixelAt(5, 5), (img::Rgba8{255, 255, 255, 255}));
+            QCOMPARE(s->doc().layer(layer).pixelAt(15, 5).a, 0);
+            QVERIFY(s->targetLocked()); // le Pinceau reste refusé
+            s->undo();
+        }
+        s->setLayerLocks(layer, 0);
+        QVERIFY(s->groupSelected(QStringLiteral("Groupe")));
+        const int group = s->doc().parentOf(0) < 0 && s->doc().layer(s->doc().layerCount() - 1).group ? s->doc().layerCount() - 1 : -1;
+        QVERIFY(group > 0);
+        s->setLayerLocks(group, img::LockAll);
+        s->setActiveLayer(group - 1);
+        QVERIFY(s->doc().activeLayer()->hasPixels() && s->doc().activeLayer()->groupLocks);
+        QVERIFY(!apply());
+        QCOMPARE(s->doc().activeLayer()->pixelAt(5, 5), (img::Rgba8{255, 0, 0, 255}));
+    }
 };
 
 static const UiTestsIn<UiTest450ObjetsA> registered;

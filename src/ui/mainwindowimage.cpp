@@ -412,7 +412,9 @@ struct ChannelMaskGroup {
 void MainWindow::applyImageDialog()
 {
     Session* s = idleSession();
-    if (!s || !canPaint(s) || !s->paintTarget() || s->refusedBeforeClip()) return;
+    if (!s) return;
+    const Session::ImageApplied through(s);
+    if (!canPaint(s) || !s->paintTarget() || s->refusedBeforeClip()) return;
     auto last = property("applyImage").value<ApplyImageMemory>();
     const bool gray = s->grayTarget(); // masque de fusion ou couche alpha : une seule couche
     const img::PixelFormat format = s->doc().color.format;
@@ -576,7 +578,7 @@ void MainWindow::applyImageDialog()
             std::call_once(weight->read, [&f = *weight] { f.weight = img::grayPlane(*f.from.doc, f.from.layer, f.from.channel, f.from.invert); });
             return &weight->weight;
         };
-        const bool keep = gray || preserve->isChecked() || s->doc().activeLayer()->transparencyLocked() || s->doc().activeLayer()->background;
+        const bool keep = gray || preserve->isChecked() || s->doc().activeLayer()->transparencyLocked() || s->doc().activeLayer()->pixelsLocked() || s->doc().activeLayer()->background;
         const int w = s->doc().width();
         if (gray) {
             return [source, b, op, keep, w, ink = s->spotTarget(), weights](img::Plane& plane, const img::Rect& area, const img::Mask& sel) {

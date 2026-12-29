@@ -501,6 +501,13 @@ public:
     bool showOnly(int i);
     std::optional<std::pair<uint8_t, uint8_t>> lockToggle() const; // Ctrl+/ : les verrous à changer et leur valeur
     void setLayerLocks(int i, uint8_t locks); // bits de img::Lock
+    // Appliquer une image passe outre les verrous du calque lui-même, dont la transparence reste, pas ceux de son groupe (PhotoCraft #14476)
+    struct ImageApplied {
+        explicit ImageApplied(Session* s) : session(s) { s->appliesImage_ = true; }
+        ~ImageApplied() { if (session) session->appliesImage_ = false; }
+        Q_DISABLE_COPY_MOVE(ImageApplied)
+        QPointer<Session> session;
+    };
     // Les outils de peinture peuvent-ils modifier la cible ? (pixels verrouillés : non, sauf sur le masque)
     bool targetLocked() const;
     // Vrai, avec la raison dans la barre d'état : peindre un calque vidéo avant le début de son plan ne garderait rien
@@ -2128,6 +2135,7 @@ private:
     bool dataSetPreview_ = false; // Appliquer l'ensemble de données : l'aperçu est montré
     img::ApplyResult applyDataSetNow(int index, const img::ImageLoader& load, QString& error); // document d'avant l'aplatissement de Virage HDR
     std::optional<Preview> preview_;
+    bool appliesImage_ = false;
     std::vector<img::TileBuffer> inksBefore_; // aperçu d'un filtre sur toutes les encres : les couches d'avant
     void restoreInks();
     bool inkFilter_ = false; // la commande en cours est un filtre qui prend toutes les encres

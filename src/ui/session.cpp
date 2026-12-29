@@ -13724,6 +13724,7 @@ bool Session::targetLocked() const
     const img::Layer* layer = doc_.activeLayer();
     if (editingDynamicMask()) return true; // ses valeurs se calculent d'après l'image
     if (editingMask()) return maskLocked(); // le verrou des pixels laisse le masque, « Tout verrouiller » non (PhotoCraft)
+    if (appliesImage_ && layer && !(layer->groupLocks & (img::LockPixels | img::LockAll))) return false;
     return layer && !grayTarget() && layer->pixelsLocked();
 }
 
