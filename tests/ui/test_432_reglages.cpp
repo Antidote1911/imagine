@@ -151,6 +151,32 @@ private slots:
         QCOMPARE(slider->value(), 20);
         w.dropDocuments();
     }
+
+    // Propriétés, Aligner et répartir : les deux boutons qui répartissent l'espace entre les calques (PhotoCraft #2349)
+    void propertiesDistributeTheSpace()
+    {
+        for (const bool across : {true, false}) {
+            MainWindow w;
+            w.show();
+            Session* s = w.newDocument(200, 200, true)->session();
+            for (const int at : {10, 40, 160}) {
+                s->addLayer();
+                s->doc().activeLayer()->pixels.fillRect(across ? img::Rect{at, 10, 10, 10} : img::Rect{10, at, 10, 10}, {40, 90, 150, 255});
+                s->commit(QStringLiteral("Remplir"));
+            }
+            s->selectLayerRange(1, {1, 2, 3});
+            QCOMPARE(s->doc().selectedLayers().size(), size_t(3));
+            auto* panel = w.findChild<PropertiesPanel*>();
+            QVERIFY(panel);
+            QToolButton* b = nullptr;
+            QTRY_VERIFY((b = panel->findChild<QToolButton*>(across ? QStringLiteral("layer.distribute.horizontally") : QStringLiteral("layer.distribute.vertically"))) && b->isEnabled());
+            QVERIFY(!b->icon().isNull());
+            b->click();
+            const img::Rect r = img::contentBounds(s->doc().layer(2));
+            QCOMPARE(across ? r.x : r.y, 85);
+            w.dropDocuments();
+        }
+    }
 };
 
 static const UiTestsIn<UiTest432Reglages> registered;

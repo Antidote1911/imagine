@@ -1479,11 +1479,12 @@ void PropertiesPanel::transformComponents(int field, double value)
 
 void PropertiesPanel::alignmentSection(QVBoxLayout* v)
 {
-    const char* keys[] = {"topEdges", "verticalCenters", "bottomEdges", "leftEdges", "horizontalCenters", "rightEdges"};
+    const char* keys[] = {"topEdges", "verticalCenters", "bottomEdges", "leftEdges", "horizontalCenters", "rightEdges", "horizontally", "vertically"};
     const char* alignIcons[] = {"align-start-horizontal", "align-center-horizontal", "align-end-horizontal",
                                 "align-start-vertical", "align-center-vertical", "align-end-vertical"};
     const char* distIcons[] = {"align-vertical-distribute-start", "align-vertical-distribute-center", "align-vertical-distribute-end",
-                               "align-horizontal-distribute-start", "align-horizontal-distribute-center", "align-horizontal-distribute-end"};
+                               "align-horizontal-distribute-start", "align-horizontal-distribute-center", "align-horizontal-distribute-end",
+                               "align-horizontal-space-between", "align-vertical-space-between"};
     auto* row = new QHBoxLayout;
     row->setSpacing(0);
     // Les alignements suivent Aligner sur, contrairement aux commandes du menu Calque (PhotoCraft #10337)
@@ -1523,6 +1524,8 @@ void PropertiesPanel::alignmentSection(QVBoxLayout* v)
     });
     toRow->addWidget(alignTo_);
     toRow->addStretch();
+    // La rangée du dessus est pleine à la largeur habituelle du panneau
+    for (int i = 6; i < 8; ++i) commandButton(toRow, (QByteArray("layer.distribute.") + keys[i]).constData(), distIcons[i]);
     body->addLayout(toRow);
     setAlignState(alignState_.first, alignState_.second);
 }
