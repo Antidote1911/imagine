@@ -614,6 +614,8 @@ void LayerStyleDialog::rebuildList()
         if (checked) {
             it->setFlags(it->flags() | Qt::ItemIsUserCheckable);
             it->setCheckState(0, *checked ? Qt::Checked : Qt::Unchecked);
+            // Nom atténué sans la coche, même choisi, et davantage pour un effet que le calque n'a pas (PhotoCraft #2288)
+            if (!*checked) it->setForeground(0, index < 0 ? palette().brush(QPalette::Disabled, QPalette::Text) : palette().brush(QPalette::PlaceholderText));
         }
         if (kind >= 0 && multiple(static_cast<FxKind>(kind))) {
             it->setText(1, QStringLiteral("+"));

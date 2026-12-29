@@ -572,6 +572,34 @@ private slots:
         QCOMPARE(red(tilted, tilted.width() / 2, tilted.height() - 5), 200);
         s->setUnsaved(false);
     }
+
+    // Style de calque : le nom d'un effet décoché est atténué, et davantage si le calque ne l'a pas
+    void uncheckedEffectsAreDimmed()
+    {
+        MainWindow w;
+        w.show();
+        Session* s = w.newDocument(40, 30, false)->session();
+        s->doc().activeLayer()->pixels.fillRect({5, 5, 20, 20}, {200, 40, 40, 255});
+        s->commit(QStringLiteral("Remplir"));
+        bool ran = false;
+        QTimer::singleShot(0, &w, [&] {
+            QWidget* dlg = QApplication::activeModalWidget();
+            if (!dlg) return;
+            auto* list = dlg->findChild<QTreeWidget*>();
+            const auto row = [&](const char* name) { return list->findItems(QString::fromUtf8(name), Qt::MatchExactly).value(0); };
+            const QBrush off = dlg->palette().brush(QPalette::PlaceholderText), absent = dlg->palette().brush(QPalette::Disabled, QPalette::Text);
+            QCOMPARE(row("Ombre portée")->foreground(0).style(), Qt::NoBrush); // l'effet ouvert, coché
+            QCOMPARE(row("Satin")->foreground(0).color(), absent.color());
+            row("Ombre portée")->setCheckState(0, Qt::Unchecked);
+            QTRY_COMPARE(row("Ombre portée")->foreground(0).color(), off.color());
+            QVERIFY(row("Ombre portée")->isSelected() || list->currentItem() == row("Ombre portée"));
+            ran = true;
+            static_cast<QDialog*>(dlg)->reject();
+        });
+        w.command(QStringLiteral("layer.layerStyle.dropShadow"))->trigger();
+        QVERIFY(ran);
+        s->setUnsaved(false);
+    }
 };
 
 static const UiTestsIn<UiTest434Calques> registered;
