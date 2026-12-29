@@ -2185,7 +2185,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
                              tools_.textShown.openType = on ? tools_.textShown.openType & ~bit : tools_.textShown.openType | bit; // toujours un changement
                          }
                      }
-                     changeTextFeatures([bit, on](img::TextContent& t) { t.openType = on ? t.openType | bit : t.openType & ~bit; });
+                     toggleTextFeature(bit, 0, on);
                  }});
     // Kana et Italiques romains : dans le texte japonais seulement ; le sens suit sa première plage visée (PhotoCraft)
     for (const auto& [id, bit, tag] : kJapaneseToggles)
@@ -2193,14 +2193,16 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
                      if (!japaneseFeatureOffered(tag)) return;
                      const bool on = !japaneseFeature(bit).value_or(false);
                      tools_.textShown.openType = on ? tools_.textShown.openType & ~bit : tools_.textShown.openType | bit; // toujours un changement
-                     changeTextFeatures([bit, on](img::TextContent& t) { t.openType = on ? t.openType | bit : t.openType & ~bit; });
+                     toggleTextFeature(bit, 0, on);
                  }});
     // Formes japonaises : une au plus ; choisir celle en place revient à la forme par défaut
     for (const auto& [id, bit, tag] : kJapaneseForms)
         h.insert(QLatin1String(id), {[this, bit] {
                      const uint32_t form = (tools_.text.openType & OT::JapaneseForms) == bit ? 0 : bit;
                      tools_.textShown.openType = (tools_.textShown.openType & ~OT::JapaneseForms) | (~form & OT::JapaneseForms);
-                     changeTextFeatures([form](img::TextContent& t) { t.openType = (t.openType & ~OT::JapaneseForms) | form; });
+                     img::CharPatch set;
+                     set.openType = OT::JapaneseForms, set.value.openType = form;
+                     changeTextFeatures([form](img::TextContent& t) { t.openType = (t.openType & ~OT::JapaneseForms) | form; }, set);
                  }});
     for (int i = 0; i < 9; ++i)
         h.insert(QLatin1String(kNumeralIds[i]), {[this, bits = kNumeralBits[i]] {
@@ -2209,7 +2211,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
     for (int n = 0; n < 20; ++n)
         h.insert(QStringLiteral("type.openType.stylisticSets.set%1").arg(n + 1), {[this, bit = 1u << n] {
                      const bool on = !(tools_.text.stylisticSets & bit);
-                     changeTextFeatures([bit, on](img::TextContent& t) { t.stylisticSets = on ? t.stylisticSets | bit : t.stylisticSets & ~bit; });
+                     toggleTextFeature(0, bit, on);
                  }});
     // Fichier › Ouvrir sous… : le fichier lu dans le format choisi, quelle que soit son extension
     h.insert(QStringLiteral("file.openAs"), {[this] {

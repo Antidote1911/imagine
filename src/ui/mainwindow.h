@@ -490,7 +490,10 @@ private:
     void runTextCommand(const QString& id, uint64_t layer); // la commande sur ce seul calque ; rien s'il n'existe plus
     void releaseTextFromPath();
     void updateOpenTypeActions();
-    void changeTextFeatures(const std::function<void(img::TextContent&)>& change); // OpenType : réglages et texte ciblé
+    // OpenType : réglages et texte ciblé. set : ce que l'action en cours enregistre à la place de la commande, quand celle-ci
+    // est une bascule
+    void changeTextFeatures(const std::function<void(img::TextContent&)>& change, const img::CharPatch& set = {});
+    void toggleTextFeature(uint32_t openType, uint32_t stylisticSets, bool on);
     // Texte › OpenType, lignes du japonais (PhotoCraft #18312) : les textes visés et leurs plages (en octets) ; la
     // fonction bit de la première plage japonaise visée (nullopt : pas de texte japonais) ; les plages qui l'offrent
     std::vector<std::tuple<const img::TextContent*, size_t, size_t>> openTypeTargets() const;

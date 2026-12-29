@@ -197,6 +197,76 @@ private slots:
         s->setUnsaved(false);
     }
 
+    // Une bascule de Texte › OpenType enregistrée garde sa valeur : rejouée là où la fonction est déjà active, elle ne l'ôte pas.
+    // Pendant la saisie, le texte validé dit tout
+    void actionKeepsTextToggleValue432()
+    {
+        using Kind = img::atn::Op::Kind;
+        using OT = img::CharStyle;
+        MainWindow w;
+        CanvasWidget* c = open(w);
+        QVERIFY(c);
+        Session* s = c->session();
+        const int i = addText(s, content("1/2 st"));
+        w.setTool(Tool::Type);
+        auto* panel = w.findChild<ActionsPanel*>();
+        const auto record = [&](const std::function<void()>& run) {
+            panel->setSets({img::ActionSet{"Essai", {img::Action{.name = "Texte"}}}});
+            panel->select({0, 0, -1});
+            panel->startRecording();
+            run();
+            panel->stop();
+            return panel->sets()[0].actions[0].steps;
+        };
+        const auto run = [&](const char* id) {
+            QAction* a = w.command(QLatin1String(id));
+            a->setEnabled(true); // même si la police d'essai n'a pas la fonction
+            a->trigger();
+        };
+        // Un calque où la fonction est déjà posée, et un où elle ne l'est pas
+        const auto replay = [&](uint32_t openType, uint32_t sets) {
+            img::TextContent t = content("3/4");
+            t.openType = openType, t.stylisticSets = sets;
+            const int k = addText(s, t);
+            const bool played = panel->playAction(0, 0);
+            const auto out = std::pair{played ? s->doc().layer(k).text->openType : ~0u, s->doc().layer(k).text->stylisticSets};
+            s->setActiveLayer(i);
+            return out;
+        };
+        const uint32_t start = s->doc().layer(i).text->openType;
+        auto steps = record([&] { run("type.openType.fractions"); });
+        QCOMPARE(s->doc().layer(i).text->openType, start | OT::Frac);
+        QCOMPARE(steps.size(), size_t(1));
+        const auto op = img::atn::op(steps[0].values);
+        QVERIFY(op && op->kind == Kind::TextOptions);
+        QCOMPARE(QString::fromStdString(steps[0].label), QStringLiteral("Définir le style de caractère"));
+        QCOMPARE(replay(OT::Liga | OT::Frac, 0).first, OT::Liga | OT::Frac);
+        QCOMPARE(replay(OT::Onum, 0).first, OT::Onum | OT::Frac);
+        steps = record([&] { run("type.openType.fractions"); }); // et de même pour l'ôter
+        QCOMPARE(replay(OT::Onum, 0).first, uint32_t(OT::Onum));
+        QCOMPARE(replay(OT::Frac, 0).first, 0u);
+        steps = record([&] { run("type.openType.stylisticSets.set2"); });
+        QCOMPARE(steps.size(), size_t(1));
+        QCOMPARE(replay(0, 2).second, 2u);
+        QCOMPARE(replay(0, 5).second, 7u);
+        // Ce qui pose déjà une valeur reste la commande
+        steps = record([&] { run("type.openType.numerals.lining"); run("type.antiAlias.strong"); });
+        QCOMPARE(steps.size(), size_t(2));
+        QCOMPARE(QString::fromStdString(steps[0].command), QStringLiteral("type.openType.numerals.lining"));
+        QCOMPARE(QString::fromStdString(steps[1].command), QStringLiteral("type.antiAlias.strong"));
+        // Pendant la saisie : la seule étape est celle du texte
+        steps = record([&] {
+            QVERIFY(c->editTextLayer(i));
+            c->setTextSelection(0, 3);
+            for (const char* id : {"type.openType.swash", "type.openType.numerals.oldstyle", "type.antiAlias.crisp", "type.orientation.vertical", "type.orientation.horizontal"}) run(id);
+            c->commitText();
+        });
+        QCOMPARE(steps.size(), size_t(1));
+        const auto text = img::atn::op(steps[0].values);
+        QVERIFY(text && text->kind == Kind::AddText);
+        s->setUnsaved(false);
+    }
+
     // Le Trait d'un pixel, posé entre deux pixels, remplit une seule rangée ; à 45°, il garde son angle (PhotoCraft #9506)
     void onePixelLineFillsOneRow432()
     {

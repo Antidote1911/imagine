@@ -640,6 +640,7 @@ void MainWindow::setTextAntialias(img::TextContent::AntiAlias aa)
     CanvasWidget* c = currentCanvas();
     tools_.text.antialias = aa;
     const std::vector<int> layers = textCommandLayers();
+    if (c && c->isEditingText()) recorder::drop();
     if (!c || c->isEditingText() || c->isStroking() || layers.empty()) return applyTextOptions();
     if (lockedTextAlert()) return;
     // Tous les calques de texte choisis, même quand un autre calque est actif ; l'état porte le nom du lissage, « Système »
@@ -920,11 +921,26 @@ void MainWindow::updateOpenTypeActions()
     openTypeMenu_->setEnabled(ot && (any || japanese));
 }
 
-void MainWindow::changeTextFeatures(const std::function<void(img::TextContent&)>& change)
+void MainWindow::changeTextFeatures(const std::function<void(img::TextContent&)>& change, const img::CharPatch& set)
 {
     if (lockedTextAlert()) return;
     change(tools_.text);
     applyTextOptions(tr("Définir le style de caractère"));
+    if (const CanvasWidget* c = currentCanvas(); c && c->isEditingText()) recorder::drop(); // le texte validé dira tout
+    else if (!set.empty() && !openTypeTargets().empty()) recorder::instead({img::atn::textOptionsOp({.chars = set, .paras = {}, .list = {}, .antialias = {}})});
+}
+
+// Rejouée sur un autre texte, une bascule pourrait ôter ce qu'elle a posé : l'action garde la valeur
+void MainWindow::toggleTextFeature(uint32_t openType, uint32_t stylisticSets, bool on)
+{
+    img::CharPatch set;
+    set.openType = openType, set.stylisticSets = stylisticSets;
+    set.value.openType = on ? set.value.openType | openType : set.value.openType & ~openType;
+    set.value.stylisticSets = on ? stylisticSets : 0;
+    changeTextFeatures([&set](img::TextContent& t) {
+        t.openType = (t.openType & ~set.openType) | (set.value.openType & set.openType);
+        t.stylisticSets = (t.stylisticSets & ~set.stylisticSets) | set.value.stylisticSets;
+    }, set);
 }
 
 std::vector<std::tuple<const img::TextContent*, size_t, size_t>> MainWindow::openTypeTargets() const
@@ -1025,6 +1041,7 @@ void MainWindow::replaceFonts(const std::function<std::optional<std::string>(con
 void MainWindow::setTextVertical(bool vertical)
 {
     if (CanvasWidget* c = currentCanvas(); c && c->isEditingText()) {
+        recorder::drop();
         c->turnText(vertical);
         optionsBar_->refresh(); // le masque de texte n'a pas de calque pour signaler le changement d'orientation (PhotoCraft #34015)
         updateActions();
