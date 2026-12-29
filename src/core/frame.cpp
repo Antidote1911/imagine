@@ -253,6 +253,30 @@ bool frameTakesLayer(const Document& doc, int i, Rect box)
     return !b.empty() && !box.intersected(b).empty() && box.w * int64_t{3} >= b.w && box.h * int64_t{3} >= b.h;
 }
 
+int frameContentUnder(const Document& doc, Rect box)
+{
+    for (int i = doc.layerCount() - 1; i >= 0; --i) {
+        const Layer& l = doc.layer(i);
+        if (l.background || l.group || l.adjustment || l.filterLayer || l.text || l.shape || l.fill || !(l.smart || l.hasPixels())) continue;
+        // Seuls « Tout verrouiller » et un groupe à la position verrouillée le laissent dehors (PhotoCraft #33938)
+        if (!doc.shown(i) || (l.allLocks() & LockAll) || (l.groupLocks & LockPosition) || frameOf(doc, i) >= 0 || !frameTakesLayer(doc, i, box)) continue;
+        if (!l.smart) {
+            Rect seen = contentBounds(l);
+            if (l.mask && l.mask->enabled && l.mask->count() == 1 && l.mask->density >= 1.f) { // ce que le masque cache tout entier ne se prend pas
+                const uint8_t hidden = l.mask->inverted ? 255 : 0;
+                bool any = false;
+                for (int y = seen.y; y < seen.bottom() && !any; ++y)
+                    for (int x = seen.x; x < seen.right() && !any; ++x) any = l.mask->value(x, y) != hidden;
+                if (!any) continue;
+            }
+            if (doc.hasSelection()) seen = seen.intersected(doc.selection().bounds());
+            if (seen.intersected(box).empty()) continue;
+        }
+        return i;
+    }
+    return -1;
+}
+
 bool frameLocked(const Document& doc, int frame)
 {
     for (int k = frame; k >= 0; k = doc.parentOf(k))

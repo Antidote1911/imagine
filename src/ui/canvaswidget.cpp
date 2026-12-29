@@ -5955,22 +5955,12 @@ void CanvasWidget::commitFrame(const img::Path& outline)
         if (std::max(side((*drawn)[0], (*drawn)[2]), side((*drawn)[1], (*drawn)[3])) < 4) return;
     }
     const img::Document& d = session_->doc();
-    // Le calque actif devient l'image du cadre s'il a des pixels sous sa forme (calque de pixels, de texte, de forme ou de
-    // remplissage, hors Arrière-plan et calque déjà pris dans un cadre) ; sinon le cadre est vide (PhotoCraft)
+    // Le calque le plus haut sous sa forme devient l'image du cadre, quel que soit le calque actif ; sinon le cadre est vide
+    // (PhotoCraft #13860)
     int content = -1;
-    const int a = d.active();
-    // Pixels et objets dynamiques : seuls Tout verrouiller et un groupe à la position verrouillée les laissent dehors (#33938)
-    const auto kept = [](const img::Layer& l) {
-        return l.hasPixels() || l.smart ? (l.allLocks() & img::LockAll) || (l.groupLocks & img::LockPosition) : l.pixelsLocked();
-    };
-    if (const img::Layer* l = d.activeLayer(); l && !l->group && !l->adjustment && !l->filterLayer && !l->background && img::frameOf(d, a) < 0 && !kept(*l)) {
-        const auto cb = outline.controlBounds();
-        if (cb) {
-            const img::Rect box{static_cast<int>(std::floor((*cb)[0])), static_cast<int>(std::floor((*cb)[1])),
-                                static_cast<int>(std::ceil((*cb)[2]) - std::floor((*cb)[0])), static_cast<int>(std::ceil((*cb)[3]) - std::floor((*cb)[1]))};
-            if (img::frameTakesLayer(d, a, box)) content = a;
-        }
-    }
+    if (const auto cb = outline.controlBounds())
+        content = img::frameContentUnder(d, {static_cast<int>(std::floor((*cb)[0])), static_cast<int>(std::floor((*cb)[1])),
+                                             static_cast<int>(std::ceil((*cb)[2]) - std::floor((*cb)[0])), static_cast<int>(std::ceil((*cb)[3]) - std::floor((*cb)[1]))});
     const QString name = content >= 0 ? tr("Cadre %1").arg(QString::fromStdString(d.layer(content).name)) : numberedLayerName(d, tr("Cadre"));
     session_->makeFrame(outline, ToolState::shapeStroke(tools_->frame.s), name, content);
 }

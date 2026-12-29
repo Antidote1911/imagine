@@ -42,6 +42,10 @@ int shapeAboveFrame(const Document& doc, int frame, double x, double y);
 // Un cadre tracé de la taille box prend le calque i comme image : il le touche et fait au moins le tiers de sa largeur
 // et de sa hauteur (PhotoCraft)
 bool frameTakesLayer(const Document& doc, int i, Rect box);
+// Le calque qu'un cadre tracé dans box prend comme image, ou -1 : le calque de pixels ou l'objet dynamique le plus haut sous sa
+// forme, quel que soit le calque actif. Un calque masqué, verrouillé, déjà dans un cadre ou l'arrière-plan laisse celui de
+// dessous ; une sélection limite un calque de pixels, pas un objet dynamique (PhotoCraft #13860)
+int frameContentUnder(const Document& doc, Rect box);
 // Le cadre qui contient le calque i (lui-même s'il est un cadre), ou -1
 int frameOf(const Document& doc, int i);
 
