@@ -1204,7 +1204,9 @@ void MainWindow::createDocks()
                 const bool right = static_cast<QMouseEvent*>(e)->button() == Qt::RightButton;
                 c->commitCrop();
                 noMenu_ = right;
-                return right || !still;
+                if (right || !still) return true;
+                w_->syncCropPreview();
+                return w_->layersPanel_->clickPastCrop(o, static_cast<QMouseEvent*>(e));
             }
 
         private:

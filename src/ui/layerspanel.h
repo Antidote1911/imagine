@@ -93,6 +93,9 @@ public:
     // (PhotoCraft #17661). `background` : la couleur de sa ligne, s'il y en a une
     void setCropPreview(bool on, const QImage& image = {}, const std::optional<QColor>& background = {});
     bool cropPreview() const { return cropPreview_; }
+    // L'appui sur une ligne de cet aperçu a validé le cadre : la ligne de calque qui a pris sa place reçoit le clic (PhotoCraft
+    // #21144). Faux ailleurs
+    bool clickPastCrop(QObject* target, const QMouseEvent* press);
     void collapseEffects(const img::Document& doc); // un fichier s'ouvre avec ses listes d'effets et de filtres fermées
 
     // Filtre de la liste, comme Photoshop : Type (boutons), Nom, Effet, Mode, Attribut, Couleur, Objet dynamique,

@@ -3102,6 +3102,19 @@ void LayersPanel::rebuild()
     }
 }
 
+bool LayersPanel::clickPastCrop(QObject* target, const QMouseEvent* press)
+{
+    if (target != cropRows_->viewport() || cropPreview_) return false;
+    layout()->activate();
+    QWidget* rows = list_->viewport();
+    const QPointF at = rows->mapFromGlobal(press->globalPosition());
+    for (const QEvent::Type type : {QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {
+        QMouseEvent e(type, at, press->globalPosition(), press->button(), type == QEvent::MouseButtonPress ? press->buttons() : Qt::NoButton, press->modifiers());
+        QApplication::sendEvent(rows, &e);
+    }
+    return true;
+}
+
 void LayersPanel::setCropPreview(bool on, const QImage& image, const std::optional<QColor>& background)
 {
     const bool was = std::exchange(cropPreview_, on);
