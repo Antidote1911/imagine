@@ -86,6 +86,13 @@ std::vector<img::GradientGroup> readGradients(const QSettings& settings, bool* l
         if (index >= 0 && index <= static_cast<int>(folders.size()))
             folders.insert(folders.begin() + index, img::GradientGroup{row[2].toString().toStdString(), {}});
     }
+    // Un .grd réunit les dossiers de même nom : le second y est numéroté, et retrouve ici le sien
+    for (const auto& entry : settings.value(QStringLiteral("gradientSameNames")).toList()) {
+        const auto row = entry.toList();
+        const int index = row.size() == 3 ? row[0].toInt() : -1;
+        if (index >= 0 && index < static_cast<int>(groups.size()) && groups[static_cast<size_t>(index)].name == row[1].toString().toStdString())
+            groups[static_cast<size_t>(index)].name = row[2].toString().toStdString();
+    }
     return groups;
 }
 
@@ -126,12 +133,25 @@ void GradientStore::save()
     if (groups_ == img::builtinGradients()) {
         settings.remove(QStringLiteral("gradientLibrary"));
         settings.remove(QStringLiteral("gradientEmptyFolders"));
+        settings.remove(QStringLiteral("gradientSameNames"));
         return;
     }
-    QVariantList empty;
+    QVariantList empty, same;
     bool any = false;
-    for (int i = 0; i < static_cast<int>(groups_.size()); ++i) {
-        const auto& group = groups_[static_cast<size_t>(i)];
+    std::vector<img::GradientGroup> written = groups_;
+    for (size_t i = 1; i < written.size(); ++i) {
+        const std::string name = written[i].name;
+        const auto taken = [&] {
+            for (size_t k = 0; k < written.size(); ++k)
+                if (k != i && (k < i ? written[k].name : groups_[k].name) == written[i].name) return true;
+            return false;
+        };
+        if (std::none_of(written.begin(), written.begin() + static_cast<std::ptrdiff_t>(i), [&](const auto& g) { return g.name == name; })) continue;
+        for (int n = 1; taken(); ++n) written[i].name = name + " " + std::to_string(n);
+        same.push_back(QVariantList{static_cast<int>(i), QString::fromStdString(written[i].name), QString::fromStdString(name)});
+    }
+    for (int i = 0; i < static_cast<int>(written.size()); ++i) {
+        const auto& group = written[static_cast<size_t>(i)];
         const bool hasItems = !group.items.empty() || std::any_of(group.subgroups.begin(), group.subgroups.end(), [](const auto& sub) { return !sub.items.empty(); });
         if (!hasItems) empty.push_back(QVariantList{-1, i, QString::fromStdString(group.name)});
         any |= hasItems;
@@ -142,13 +162,15 @@ void GradientStore::save()
     }
     QByteArray data;
     if (any) {
-        const auto bytes = img::grd::writeLibrary(groups_);
+        const auto bytes = img::grd::writeLibrary(written);
         if (!bytes) return;
         data = QByteArray(reinterpret_cast<const char*>(bytes->data()), static_cast<qsizetype>(bytes->size())).toBase64();
     }
     settings.setValue(QStringLiteral("gradientLibrary"), data);
     if (empty.isEmpty()) settings.remove(QStringLiteral("gradientEmptyFolders"));
     else settings.setValue(QStringLiteral("gradientEmptyFolders"), empty);
+    if (same.isEmpty()) settings.remove(QStringLiteral("gradientSameNames"));
+    else settings.setValue(QStringLiteral("gradientSameNames"), same);
 }
 
 void GradientStore::setGroups(std::vector<img::GradientGroup> groups)
@@ -163,10 +185,14 @@ void GradientStore::reset()
     setGroups(img::builtinGradients());
 }
 
-void GradientStore::append(std::vector<img::GradientGroup> groups)
+void GradientStore::append(std::vector<img::GradientGroup> groups, bool sameName)
 {
     auto lib = groups_;
     for (img::GradientGroup& g : groups) {
+        if (sameName) {
+            lib.push_back(std::move(g));
+            continue;
+        }
         const std::string base = g.name;
         const auto taken = [&] { return std::ranges::any_of(lib, [&](const img::GradientGroup& e) { return e.name == g.name; }); };
         for (int k = 1; taken(); ++k) g.name = base + " " + std::to_string(k);
@@ -254,13 +280,20 @@ GradientPicker::GradientPicker(QWidget* parent) : QTreeWidget(parent)
     rebuild();
     if (topLevelItemCount() > 0) topLevelItem(0)->setExpanded(true); // Basiques ouvert, comme dans Photoshop
     connect(&GradientStore::instance(), &GradientStore::changed, this, [this] {
-        // Les groupes ouverts le restent
-        std::set<QString> open;
+        // Les groupes ouverts le restent ; deux groupes du même nom se distinguent par leur ordre
+        std::multiset<QString> seen;
+        std::set<std::pair<QString, size_t>> open;
+        const auto place = [&](int g) {
+            const QString name = topLevelItem(g)->text(0);
+            seen.insert(name);
+            return std::pair(name, seen.count(name));
+        };
         for (int g = 0; g < topLevelItemCount(); ++g)
-            if (topLevelItem(g)->isExpanded()) open.insert(topLevelItem(g)->text(0));
+            if (const auto at = place(g); topLevelItem(g)->isExpanded()) open.insert(at);
         rebuild();
+        seen.clear();
         for (int g = 0; g < topLevelItemCount(); ++g)
-            if (open.count(topLevelItem(g)->text(0))) topLevelItem(g)->setExpanded(true);
+            if (open.contains(place(g))) topLevelItem(g)->setExpanded(true);
     });
     connect(this, &QAbstractItemView::iconSizeChanged, this, &GradientPicker::rebuildIcons);
     connect(this, &QTreeWidget::itemClicked, this, [this](QTreeWidgetItem* item) {
@@ -540,8 +573,8 @@ void GradientPicker::fillMenu(QMenu& menu, QAbstractItemView* view)
     save->setObjectName(QStringLiteral("gradientsExport"));
     save->setEnabled(!selectedGradients().empty());
     menu.addSeparator();
-    // Ajouté à la suite, encore une fois s'il y est déjà (PhotoCraft #17550)
-    auto* legacy = menu.addAction(tr("Dégradés hérités"), this, [] { GradientStore::instance().append({img::legacyGradients()}); });
+    // Ajouté à la suite, encore une fois et sous le même nom s'il y est déjà (PhotoCraft #17550)
+    auto* legacy = menu.addAction(tr("Dégradés hérités"), this, [] { GradientStore::instance().append({img::legacyGradients()}, true); });
     legacy->setObjectName(QStringLiteral("gradientsAppendLegacy"));
 }
 

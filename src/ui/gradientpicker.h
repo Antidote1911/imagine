@@ -25,7 +25,8 @@ public:
     static GradientStore& instance();
     const std::vector<img::GradientGroup>& groups() const { return groups_; }
     void setGroups(std::vector<img::GradientGroup> groups);
-    void append(std::vector<img::GradientGroup> groups); // à la fin, renommés (« Bleus 1 ») si leur nom est pris
+    // À la fin, renommés (« Bleus 1 ») si leur nom est pris, sauf avec sameName
+    void append(std::vector<img::GradientGroup> groups, bool sameName = false);
     void reset(); // les dégradés par défaut
     void reload();
     // Migrer les paramètres prédéfinis : les groupes des réglages donnés dont le nom manque ici, ajoutés à la fin ; rend leur nombre

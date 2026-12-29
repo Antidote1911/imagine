@@ -103,7 +103,7 @@ private slots:
             append->trigger();
             QCOMPARE(store.groups().size(), before + n);
             QCOMPARE(store.groups().back().subgroups, legacy.subgroups);
-            QCOMPARE(store.groups().back().name, n == 1 ? legacy.name : legacy.name + " 1");
+            QCOMPARE(store.groups().back().name, legacy.name); // sans numéro, à la différence des dégradés par défaut
         }
         // Gardés d'une séance à l'autre, sous-groupes compris
         store.reload();

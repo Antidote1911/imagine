@@ -56,6 +56,40 @@ class UiTest424Peinture : public UiTests {
     }
 
 private slots:
+    // « Dégradés hérités » ajouté deux fois garde son nom, les dégradés par défaut sont numérotés ; le groupe fermé le reste
+    // (PhotoCraft #17550)
+    void legacyGradientsTwiceKeepTheirName()
+    {
+        GradientStore& store = GradientStore::instance();
+        store.reset();
+        const auto restore = qScopeGuard([&] { store.reset(); });
+        const size_t defaults = store.groups().size();
+        const std::string first = store.groups().front().name;
+        store.append(img::builtinGradients());
+        QCOMPARE(store.groups()[defaults].name, first + " 1");
+        store.reset();
+        MainWindow w;
+        auto* panel = w.panel(QStringLiteral("gradients"))->findChild<GradientPicker*>();
+        QVERIFY(panel);
+        const auto append = [&] {
+            QMenu menu;
+            panel->fillMenu(menu);
+            menu.findChild<QAction*>(QStringLiteral("gradientsAppendLegacy"))->trigger();
+        };
+        append();
+        panel->topLevelItem(static_cast<int>(defaults))->setExpanded(true);
+        append();
+        QCOMPARE(store.groups().size(), defaults + 2);
+        QCOMPARE(store.groups()[defaults].name, img::legacyGradients().name);
+        QCOMPARE(store.groups()[defaults + 1].name, img::legacyGradients().name);
+        QVERIFY(panel->topLevelItem(static_cast<int>(defaults))->isExpanded());
+        QVERIFY(!panel->topLevelItem(static_cast<int>(defaults) + 1)->isExpanded());
+        // Et d'une séance à l'autre, les deux groupes restent deux
+        store.reload();
+        QCOMPARE(store.groups().size(), defaults + 2);
+        QCOMPARE(store.groups()[defaults + 1].name, img::legacyGradients().name);
+    }
+
     // Un .act de 772 octets qui dit « 0 couleur » : une seule entrée, blanche, sans transparence (PhotoCraft #14374)
     void actWithoutColoursIsOneWhiteEntry()
     {
