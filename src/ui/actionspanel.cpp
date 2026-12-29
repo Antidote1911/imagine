@@ -50,7 +50,7 @@
 
 namespace {
 
-constexpr int kSetRole = Qt::UserRole + 1, kActionRole = Qt::UserRole + 2, kStepRole = Qt::UserRole + 3;
+constexpr int kSetRole = Qt::UserRole + 1, kActionRole = Qt::UserRole + 2, kStepRole = Qt::UserRole + 3, kNameRole = Qt::UserRole + 4;
 constexpr int kColCheck = 0, kColDialog = 1, kColName = 2;
 constexpr int kMaxKey = 12; // touches de fonction F2 à F12, comme Photoshop
 
@@ -164,8 +164,23 @@ public:
     // Une ligne glissée : over la suit, la dépose quand done, et rend l'ordonnée du trait à montrer (-1 : aucun)
     std::function<bool()> mayDrag;
     std::function<int(const QPoint& at, bool done)> over;
+    std::function<bool(QTreeWidgetItem*)> rename; // double clic sur le nom d'une ligne ; faux : le double clic ordinaire
+
+    // La place du nom affiché, sans son raccourci
+    QRect nameRect(const QTreeWidgetItem* item, const QString& name) const
+    {
+        const QRect cell = visualRect(indexFromItem(item, kColName));
+        return cell.intersected(QRect(cell.topLeft(), QSize(fontMetrics().horizontalAdvance(name) + 8, cell.height())));
+    }
 
 protected:
+    void mouseDoubleClickEvent(QMouseEvent* e) override
+    {
+        QTreeWidgetItem* item = itemAt(e->position().toPoint());
+        const QString name = item ? item->data(kColName, kNameRole).toString() : QString();
+        if (e->button() == Qt::LeftButton && !name.isEmpty() && nameRect(item, name).contains(e->position().toPoint()) && rename(item)) return;
+        QTreeWidget::mouseDoubleClickEvent(e);
+    }
     void mousePressEvent(QMouseEvent* e) override
     {
         QTreeWidgetItem* item = itemAt(e->position().toPoint());
@@ -212,6 +227,39 @@ private:
     QPoint at_;
 };
 
+// Le nom d'une action, à sa place dans la liste : Entrée, Tab ou un clic ailleurs le prend, Échap le laisse
+class NameField : public QLineEdit {
+public:
+    using QLineEdit::QLineEdit;
+    std::function<void(bool taken)> done;
+
+protected:
+    bool event(QEvent* e) override
+    {
+        const int key = e->type() == QEvent::KeyPress || e->type() == QEvent::ShortcutOverride ? static_cast<QKeyEvent*>(e)->key() : 0;
+        const bool take = key == Qt::Key_Return || key == Qt::Key_Enter || key == Qt::Key_Tab;
+        if (!take && key != Qt::Key_Escape) return QLineEdit::event(e);
+        e->accept();
+        if (e->type() == QEvent::KeyPress) end(take);
+        return true;
+    }
+    void focusOutEvent(QFocusEvent* e) override
+    {
+        QLineEdit::focusOutEvent(e);
+        if (e->reason() != Qt::PopupFocusReason) end(true);
+    }
+
+private:
+    void end(bool take)
+    {
+        if (std::exchange(ended_, true)) return;
+        hide();
+        deleteLater();
+        done(take);
+    }
+    bool ended_ = false;
+};
+
 } // namespace
 
 ActionsPanel::ActionsPanel(QWidget* parent) : QWidget(parent)
@@ -254,6 +302,30 @@ ActionsPanel::ActionsPanel(QWidget* parent) : QWidget(parent)
         else if (drop.on) duplicateSelected();
         else if (drop.line >= 0) moveSelected(drop.to);
         return -1;
+    };
+    // Double clic sur le nom d'une action : il se modifie sur place, comme dans Photoshop (PhotoCraft #2769)
+    tree->rename = [this, tree](QTreeWidgetItem* item) {
+        const Pos p{item->data(0, kSetRole).toInt(), item->data(0, kActionRole).toInt(), item->data(0, kStepRole).toInt()};
+        if (recording_ || playing_ || p.action < 0 || p.step >= 0) return false;
+        const std::string old = sets_[static_cast<size_t>(p.set)].actions[static_cast<size_t>(p.action)].name;
+        auto* field = new NameField(fromStd(old), tree->viewport());
+        field->setObjectName(QStringLiteral("actionNameField"));
+        const QRect cell = tree->visualRect(tree->indexFromItem(item, kColName));
+        field->setGeometry(cell.adjusted(0, 0, 0, 2));
+        field->done = [this, p, old, field](bool taken) {
+            const std::string name = toStd(field->text());
+            if (!taken || field->text().trimmed().isEmpty() || name == old || recording_ || playing_) return;
+            // La liste a pu changer pendant la saisie
+            if (p.set >= static_cast<int>(sets_.size()) || p.action >= static_cast<int>(sets_[static_cast<size_t>(p.set)].actions.size())) return;
+            if (sets_[static_cast<size_t>(p.set)].actions[static_cast<size_t>(p.action)].name != old) return;
+            img::atn::renameAction(sets_, {static_cast<size_t>(p.set), static_cast<size_t>(p.action)}, name);
+            save();
+            refresh();
+        };
+        field->show();
+        field->setFocus();
+        field->selectAll();
+        return true;
     };
     connect(tree_, &QTreeWidget::customContextMenuRequested, this, &ActionsPanel::showMenu);
     connect(tree_, &QTreeWidget::itemDoubleClicked, this, [this](QTreeWidgetItem* item, int) {
@@ -506,6 +578,7 @@ void ActionsPanel::refresh()
             auto* actionItem = new QTreeWidgetItem(setItem);
             QString name = fromStd(img::atn::shownName(a.name));
             if (const QString k = keyText(a); !k.isEmpty()) name += QStringLiteral("  ") + k;
+            actionItem->setData(kColName, kNameRole, fromStd(img::atn::shownName(a.name)));
             actionItem->setText(kColName, name);
             actionItem->setData(0, kSetRole, static_cast<int>(si));
             actionItem->setData(0, kActionRole, static_cast<int>(ai));
