@@ -130,6 +130,16 @@ public:
     double brushDensity() const { return density_->value(); }
     void setBrushDensity(double v) { density_->setValue(v); }
     void updateTitle();
+    // Annuler et Rétablir défont la déformation même depuis un champ de nombre (PhotoCraft #4134)
+    bool eventFilter(QObject* object, QEvent* event) override
+    {
+        if (event->type() != QEvent::KeyPress && event->type() != QEvent::ShortcutOverride) return QDialog::eventFilter(object, event);
+        auto* key = static_cast<QKeyEvent*>(event);
+        if (!qobject_cast<QAbstractSpinBox*>(object) || !(key->matches(QKeySequence::Undo) || key->matches(QKeySequence::Redo))) return QDialog::eventFilter(object, event);
+        event->accept();
+        if (event->type() == QEvent::KeyPress) keyPressEvent(key);
+        return true;
+    }
     bool useStylus() const { return stylus_->isChecked(); }
     void undo();
     void redo();
@@ -1000,6 +1010,7 @@ LiquifyDialog::LiquifyDialog(QWidget* parent, Session* session) : QDialog(parent
     updateTitle();
     setTool(static_cast<LiquifyUiTool>(st.value(QStringLiteral("tool"), 0).toInt()));
     view_->setFocus();
+    for (QAbstractSpinBox* field : findChildren<QAbstractSpinBox*>()) field->installEventFilter(this);
     st.endGroup();
 
     connect(this, &QDialog::finished, this, [this] {
