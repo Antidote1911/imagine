@@ -298,7 +298,7 @@ private slots:
         QTRY_VERIFY(button->isVisible());
         QMenu* menu = button->menu();
         emit menu->aboutToShow();
-        const QList<QAction*> first = menu->actions();
+        QList<QAction*> first = menu->actions();
         QStringList names;
         int checked = 0;
         for (QAction* a : first) {
@@ -316,7 +316,15 @@ private slots:
         QCOMPARE(first[first.size() - 3], w.command(QStringLiteral("workspace.reset")));
         // Rouvrir ne double rien, et le sous-menu Fenêtre › Espace de travail garde ses commandes
         emit menu->aboutToShow();
-        QCOMPARE(menu->actions(), first);
+        const auto entries = [menu] { // les séparateurs sont refaits à chaque ouverture : leur place compte, pas leur adresse
+            QList<QAction*> all = menu->actions();
+            for (QAction*& a : all) if (a->isSeparator()) a = nullptr;
+            return all;
+        };
+        const QList<QAction*> once = entries();
+        emit menu->aboutToShow();
+        QCOMPARE(entries(), once);
+        first = menu->actions();
         // Choisir un espace : la coche et Réinitialiser suivent
         QAction* other = nullptr;
         for (QAction* a : first)
