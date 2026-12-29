@@ -11,6 +11,7 @@
 #include "projection.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <type_traits>
 #include <vector>
@@ -19,7 +20,9 @@ namespace img {
 
 bool Affine::invertible() const
 {
-    return std::fabs(determinant()) > 1e-12 && std::isfinite(determinant());
+    if (!(std::fabs(determinant()) > 1e-12) || !std::isfinite(determinant())) return false;
+    const Affine back = inverted(); // une translation démesurée peut déborder (PhotoCraft #8651)
+    return std::ranges::all_of(std::array{back.a, back.b, back.c, back.d, back.tx, back.ty}, [](double v) { return std::isfinite(v); });
 }
 
 Affine Affine::inverted() const

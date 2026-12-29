@@ -11574,6 +11574,8 @@ static void testTransform()
     CHECK((mappedBounds({10, 20, 40, 30}, r90) == Rect{-50, 10, 30, 40}));
     CHECK((mappedBounds({0, 0, 10, 10}, Affine{0.5, 0, 0, 0.5, 0, 0}) == Rect{0, 0, 5, 5}));
     CHECK(!(Affine{1, 2, 2, 4, 0, 0}.invertible()));
+    // Un inverse qui déborde n'en est pas un ; une grande translation reste permise (PhotoCraft #8651)
+    CHECK(!(Affine{1e-5, 0, 0, 1, 1e305, 0}.invertible()) && !(Affine{1, 0, 0, 1, std::nan(""), 0}.invertible()) && Affine::translation(1e300, 0).invertible());
     const Affine t = Affine::translation(5, 0) * Affine{2, 0, 0, 2, 0, 0}; // agrandir puis déplacer
     CHECK(t.map(1, 1).x == 7 && t.map(1, 1).y == 2);
 
