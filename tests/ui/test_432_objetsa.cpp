@@ -445,6 +445,34 @@ private slots:
         s->setUnsaved(false);
     }
 
+    // Yeux rouges en CMJN, en niveaux de gris et en couleurs indexées : une alerte, et rien ne change (PhotoCraft #12575)
+    void redEyeRefusedModes432()
+    {
+        MainWindow w;
+        CanvasWidget* c = open(w, 100, 100);
+        QVERIFY(c);
+        Session* s = c->session();
+        s->doc().layer(0).pixels.fillRect({40, 40, 20, 20}, {240, 20, 20, 255});
+        s->commit(QStringLiteral("Pinceau"));
+        w.setTool(Tool::RedEye);
+        const int states = s->history().count();
+        const auto rgb = s->doc().color.format.mode;
+        for (const auto mode : {img::ColorMode::Cmyk, img::ColorMode::Grayscale, img::ColorMode::Indexed}) {
+            s->doc().color.format.mode = mode;
+            click(c, {50, 50});
+            auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+            s->doc().color.format.mode = rgb;
+            QVERIFY(box && box->text().contains(QStringLiteral("Yeux rouges")));
+            const QPointer<QMessageBox> gone(box);
+            box->accept();
+            QTRY_VERIFY(!gone);
+            QCOMPARE(s->history().count(), states);
+        }
+        click(c, {50, 50});
+        QCOMPARE(s->history().count(), states + 1);
+        s->setUnsaved(false);
+    }
+
     // Le Trait d'un pixel, posé entre deux pixels, remplit une seule rangée ; à 45°, il garde son angle (PhotoCraft #9506)
     void onePixelLineFillsOneRow432()
     {

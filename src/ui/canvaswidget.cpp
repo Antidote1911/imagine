@@ -5177,6 +5177,11 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
     }
     if (tools_->tool == Tool::RedEye) {
         // Un clic, ou un rectangle tracé autour de l'œil (Photoshop) : appliqué au relâchement
+        // Le mode d'abord : ces trois n'ont pas la pupille rouge que l'outil cherche (PhotoCraft #12575)
+        if (const auto mode = session_->doc().color.format.mode; mode == img::ColorMode::Cmyk || mode == img::ColorMode::Grayscale || mode == img::ColorMode::Indexed) {
+            emit refused(tr("L'outil Yeux rouges ne fonctionne que dans les modes en couleurs, pas en CMJN, en niveaux de gris ni en couleurs indexées. Convertissez l'image en couleurs RVB pour l'utiliser."));
+            return;
+        }
         // Refus de PhotoCraft (target_refusal) : masque ou calque de réglage, plusieurs calques
         const img::Layer* target = session_->doc().activeLayer();
         if (session_->grayTarget() || (target && (target->adjustment || target->filterLayer))) {

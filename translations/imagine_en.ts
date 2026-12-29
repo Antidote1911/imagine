@@ -3552,6 +3552,10 @@
 <context>
     <name>CanvasWidget</name>
     <message>
+        <source>L&apos;outil Yeux rouges ne fonctionne que dans les modes en couleurs, pas en CMJN, en niveaux de gris ni en couleurs indexées. Convertissez l&apos;image en couleurs RVB pour l&apos;utiliser.</source>
+        <translation>The Red Eye Tool only works in full color modes, not in CMYK, Grayscale or Indexed Color. Convert the image to RGB Color to use it.</translation>
+    </message>
+    <message>
         <source>Modifier le point d&apos;ancrage</source>
         <translation>Change Anchor Point</translation>
     </message>
