@@ -1431,12 +1431,15 @@ private slots:
         s->combineSelection(img::Mask::rect(200, 100, {100, 50, 2, 2}), img::Mask::Op::Replace, QStringLiteral("Rectangle"));
         answer(10);
         QString warning;
-        QTimer::singleShot(50, &w, [&warning] {
+        QTimer watch; // l'avertissement suit la boîte, plus ou moins vite selon la machine
+        connect(&watch, &QTimer::timeout, &w, [&warning, &watch] {
             if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+                watch.stop();
                 warning = box->text();
                 box->accept();
             }
         });
+        watch.start(20);
         run("select.modify.feather");
         QVERIFY(warning.contains(QStringLiteral("aucun pixel n'est sélectionné à plus de 50 %")));
         QVERIFY(d.hasSelection() && d.selection().at(101, 51) > 0);
