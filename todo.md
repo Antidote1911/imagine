@@ -40,6 +40,20 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 ### Après la version 0.48.0
 
+- [x] Peinture, panneaux et réglages, série 438 (`test_433_peinture.cpp`, `testMergedTilesMatchTheView`) : menus de la barre de
+      titre d'une fenêtre flottante, du vide des rangées d'onglets et des groupes d'icônes (#27778, #27813, #27814, #27822,
+      #27828) ; rangées du bas redimensionnées ensemble (#28300) ; Aplatir, Fusionner et Tampon sur tous les cœurs, 0,2 à 0,4 s à
+      100 Mpx (#32770) ; Conserver la luminosité retenu ; Remplir sur Contenu pris en compte (#14642, #17461) ; rails colorés de
+      Teinte/Saturation (#1863, #6539) ; filtre dynamique réglé sur ce qu'il reçoit (#9301) ; dossiers de dégradés et de motifs
+      déplacés (#3658) ; pointe sur le bouton de forme (#8936) ; cases de Paramètres de forme (#4463, #5224) ; #3304, #14016,
+      #24831.
+- [x] Un calcul dont le premier nombre dépasse la limite du champ (« 1920/2 » dans un champ limité à 1000), série 438
+      (`test_440_fichiers.cpp`).
+- [ ] Panneau flottant réduit en icônes, comme PhotoCraft (#27828).
+- [ ] Dossiers du panneau Styles : ordre fixe, les styles intégrés ne sont pas enregistrés (#3658).
+- [ ] Atténuer : pas de 0,1 % avec Ctrl + flèche (#15106).
+- [ ] Peinture : environ 445 anciens numéros PhotoCraft à comparer. Vitrail garde sa formule, mesurée sur Photoshop ; PhotoCraft
+      (#28857) en diffère.
 - [x] Fichiers et boîtes, série 438 (`test_433_fichiers.cpp`) : couleur de l'entrée transparente d'une image indexée (#29063) ;
       image fusionnée d'un PSD gardée à l'enregistrement (#28449) ; « Appliquer à tous » à chaque question de Tout fermer (#29990)
       ; ligne choisie des Ensembles de données ; lettres d'accès (#30180, #28268) ; calculs dans les champs (#2252, #10729,
@@ -97,7 +111,7 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       (corps, interligne, décalage vertical, retraits, espaces ; `imagine-cli info` aussi). Les fichiers gardent des pixels ; la
       zone de césure reste en pixels, comme PhotoCraft. Hors de 72 ppp, un outil Texte prédéfini et les longueurs d'une étape
       d'action enregistrés avant sont lus en points. Série 437, `test_434_objetsa.cpp`.
-- [ ] Barre des tâches du Pinceau de réglage : Réglage, « Appliquer à l'objet », taille (#17621).
+- [ ] Barre des tâches du Pinceau de réglage : Réglage et taille (#17621).
 - [x] Calques et réglages, série 434 (`test_432_calques.cpp`, `test_432_reglages.cpp`, `test_432_pilotage.cpp`) : fondu de
       Teinte/Saturation (#9252), tracé de Courbes agrandi (#8984), curseurs de Balance des couleurs (#1256), Répartir l'espacement
       dans Propriétés (#2349), cadre d'un calque glissé (#484), yeux des effets en retrait (#4627), Supprimer et remplir sur un
