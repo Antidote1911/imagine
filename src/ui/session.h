@@ -1258,6 +1258,7 @@ public:
     // « Masquer la symétrie » (PhotoCraft #17380) : l'axe quitte le canevas, les traits restent reflétés. Un réglage de la vue,
     // sans état d'historique ; « Dernière symétrie utilisée » montre l'axe à nouveau.
     bool symmetryHidden() const { return symmetryHidden_; }
+    bool newSymmetryCurve(img::SymmetryCurve curve); // Ondulation, Cercle, Spirale, Lignes parallèles
     void setSymmetryHidden(bool hidden);
     // « Tracé de détourage… » : le tracé enregistré index devient le tracé de détourage, avec sa flèche (0 à 100 pixels
     // de périphérique) ; index < 0 : plus de tracé de détourage. Un état d'historique (PhotoCraft : « Tracé de
@@ -2278,6 +2279,7 @@ private:
     // le reste (PhotoCraft #28367)
     bool quickHiddenByAlpha_ = false;
     int quickRow() const; // le rang de la couche du mode Masque, -1 sans elle
+    void addSymmetryPath(const QString& type, img::Path path, std::optional<img::SymmetryMode> mode);
     void leaveAlphaTarget();
     img::Document opened_;
     bool activeLayerOnly_ = false;

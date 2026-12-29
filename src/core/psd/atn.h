@@ -222,6 +222,7 @@ struct Op {
     enum ChannelTo { ThisDocument, OpenDocument, FreshDocument };
     // Transform : point de référence (0 centre, 1 à 4 les coins depuis le haut gauche, 5 à 8 les côtés depuis le haut), puis
     enum PathTarget { WorkPath, SavedPath, LayerPath, SymmetryAxes }; // SymmetryAxes : PathTransform seulement
+    static constexpr int SymmetryCurves = 16; // v[1] de SymmetryPreset : un axe courbe (SymmetryCurve) à partir de ce rang
     enum SymmetryAction { SymmetryOff, SymmetryPreset, SymmetryOfPath, SymmetryLast, SymmetryHide };
     enum GradientParts { Line = 1, Stops = 2, Ratio = 4, Style = 8, Reversed = 16, Dither = 32, Angle = 64, Scale = 128, Aligned = 256, Offset = 512 };
     enum ObjectFlags { SampleAll = 1, HardEdge = 2, ObjectSubtract = 4, AtPoint = 8, Lassoed = 16 };

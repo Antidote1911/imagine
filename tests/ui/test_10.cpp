@@ -5927,7 +5927,7 @@ private slots:
         const QList<QAction*> acts = butterfly->menu()->actions();
         QCOMPARE(acts[0]->text(), QStringLiteral("Vertical"));
         QCOMPARE(acts[9]->text(), QStringLiteral("Mandala…"));
-        QVERIFY(!acts[4]->isEnabled()); // Ondulation : pas encore faite
+        QVERIFY(acts[4]->isEnabled()); // Ondulation
         acts[0]->trigger();
         // Un nouveau tracé dans le panneau, et la boîte de transformation ouverte sur l'axe
         QVERIFY(s->symmetry() && s->symmetry()->mode == img::SymmetryMode::Vertical);

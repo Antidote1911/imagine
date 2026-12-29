@@ -4,6 +4,7 @@
 #include "unitspin.h"
 #include "popupresize.h"
 #include "dashdialog.h"
+#include "actionrecorder.h"
 #include "adjustdialogs.h"
 #include "contexttaskbar.h"
 #include "preferences.h"
@@ -958,18 +959,19 @@ QToolButton* OptionsBar::symmetryButton()
     b->setPopupMode(QToolButton::InstantPopup);
     b->setCheckable(true);
     auto* menu = new QMenu(b);
-    // Dans l'ordre de Photoshop ; Ondulation, Cercle, Spirale et Lignes parallèles ne sont pas encore faits
+    // Dans l'ordre de Photoshop
+    using img::SymmetryCurve;
+    const auto curve = [](SymmetryCurve c) { return recorder::Op::SymmetryCurves + static_cast<int>(c); };
     const struct {
         QString text;
         int mode;
     } items[] = {{tr("Vertical"), static_cast<int>(img::SymmetryMode::Vertical)}, {tr("Horizontal"), static_cast<int>(img::SymmetryMode::Horizontal)},
                  {tr("Deux axes"), static_cast<int>(img::SymmetryMode::Dual)},      {tr("Diagonale"), static_cast<int>(img::SymmetryMode::Diagonal)},
-                 {tr("Ondulation"), -2},                                              {tr("Cercle"), -2},
-                 {tr("Spirale"), -2},                                                 {tr("Lignes parallèles"), -2},
+                 {tr("Ondulation"), curve(SymmetryCurve::Wavy)},                                              {tr("Cercle"), curve(SymmetryCurve::Circle)},
+                 {tr("Spirale"), curve(SymmetryCurve::Spiral)},                                                 {tr("Lignes parallèles"), curve(SymmetryCurve::Parallel)},
                  {tr("Radial…"), static_cast<int>(img::SymmetryMode::Radial)},      {tr("Mandala…"), static_cast<int>(img::SymmetryMode::Mandala)}};
     for (const auto& item : items) {
         QAction* a = menu->addAction(item.text);
-        a->setEnabled(item.mode >= 0);
         a->setCheckable(true);
         a->setData(item.mode);
         const int mode = item.mode;

@@ -1280,6 +1280,14 @@ void MainWindow::chooseSymmetry(int mode, int axes, bool place)
         if (s->disableSymmetry()) recorder::add({.kind = recorder::Kind::Symmetry, .v = {recorder::Op::SymmetryOff}});
         return;
     }
+    if (mode >= recorder::Op::SymmetryCurves) {
+        if (s->newSymmetryCurve(static_cast<img::SymmetryCurve>(mode - recorder::Op::SymmetryCurves))) {
+            recorder::add({.kind = recorder::Kind::Symmetry, .v = {recorder::Op::SymmetryPreset, double(mode), 1}});
+            if (place) c->beginSymmetryTransform();
+        }
+        optionsBar_->refresh();
+        return;
+    }
     const auto m = static_cast<img::SymmetryMode>(mode);
     img::Symmetry chosen = img::Symmetry::forDocument(m, s->doc().width(), s->doc().height());
     if (const auto range = img::Symmetry::axesRange(m); range[1] > range[0]) {

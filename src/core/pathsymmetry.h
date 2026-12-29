@@ -30,6 +30,9 @@ void dropLostSymmetry(Document& doc);
 // Le tracé d'une symétrie droite : chaque axe passe par le centre, coupé à un cadre des trois quarts de la zone de
 // travail centré sur lui. Vide si aucun axe ne traverse le cadre.
 Path presetPath(const Symmetry& s, int width, int height);
+// Le tracé d'un axe courbe, dans le même cadre au centre de la zone de travail : une onde verticale, un cercle, une spirale de
+// trois tours, deux droites verticales
+Path curvePath(SymmetryCurve curve, int width, int height);
 // Le tracé dessine-t-il les axes de cette symétrie droite, dans n'importe quel ordre ?
 bool drawsSymmetry(const Symmetry& s, const NamedPath& path);
 // La symétrie droite déplacée par m : son centre, et la direction de son premier axe. Les deux axes d'une symétrie à deux

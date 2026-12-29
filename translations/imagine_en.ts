@@ -31977,6 +31977,22 @@ Use higher values to reduce the shakiness of brush strokes</translation>
         <source>Dupliquer</source>
         <translation>Duplicate</translation>
     </message>
+    <message>
+        <source>Symétrie en ondulation</source>
+        <translation>Wavy Symmetry</translation>
+    </message>
+    <message>
+        <source>Symétrie en cercle</source>
+        <translation>Circle Symmetry</translation>
+    </message>
+    <message>
+        <source>Symétrie en spirale</source>
+        <translation>Spiral Symmetry</translation>
+    </message>
+    <message>
+        <source>Symétrie en lignes parallèles</source>
+        <translation>Parallel Lines Symmetry</translation>
+    </message>
 </context>
 <context>
     <name>SetRow</name>

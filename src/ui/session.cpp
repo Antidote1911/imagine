@@ -6441,6 +6441,22 @@ bool Session::newSymmetryPath(const img::Symmetry& symmetry)
         default: return tr("Symétrie verticale");
         }
     }();
+    addSymmetryPath(type, std::move(path), symmetry.mode);
+    return true;
+}
+
+bool Session::newSymmetryCurve(img::SymmetryCurve curve)
+{
+    if (isTransforming()) return false;
+    img::Path path = img::curvePath(curve, doc_.width(), doc_.height());
+    if (path.subpaths.empty()) return false;
+    const QString names[] = {tr("Symétrie en ondulation"), tr("Symétrie en cercle"), tr("Symétrie en spirale"), tr("Symétrie en lignes parallèles")};
+    addSymmetryPath(names[static_cast<size_t>(curve)], std::move(path), std::nullopt);
+    return true;
+}
+
+void Session::addSymmetryPath(const QString& type, img::Path path, std::optional<img::SymmetryMode> mode)
+{
     // Un de plus que le plus grand numéro de ce type
     qulonglong highest = 0;
     for (const img::NamedPath& p : doc_.paths)
@@ -6450,7 +6466,7 @@ bool Session::newSymmetryPath(const img::Symmetry& symmetry)
             if (number) highest = std::max(highest, n);
         }
     img::NamedPath named{QStringLiteral("%1 %2").arg(type).arg(highest + 1).toStdString(), std::move(path), false};
-    named.symmetry = img::PathSymmetry{symmetry.mode, std::nullopt, true};
+    named.symmetry = img::PathSymmetry{mode, std::nullopt, true};
     img::deactivateSymmetry(doc_);
     // Les tracés enregistrés passent avant le tracé de travail ; le tracé choisi le reste
     const auto at = std::find_if(doc_.paths.begin(), doc_.paths.end(), [](const img::NamedPath& p) { return p.work; });
@@ -6458,7 +6474,6 @@ bool Session::newSymmetryPath(const img::Symmetry& symmetry)
     doc_.paths.insert(at, std::move(named));
     emit pathsChanged();
     commit(tr("Nouveau tracé de symétrie"));
-    return true;
 }
 
 bool Session::makeSymmetryPath(int index, QString* why)

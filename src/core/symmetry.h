@@ -17,6 +17,9 @@ struct Path;
 // chaque point se reflète par rapport au segment le plus proche du tracé aplati, courbes comprises
 enum class SymmetryMode : uint8_t { Vertical, Horizontal, Dual, Diagonal, Radial, Mandala, Path };
 
+// Les axes courbes du papillon. Ni Photoshop ni PhotoCraft n'en donnent le dessin : ceux d'Imagine, un tracé ordinaire (mode Path)
+enum class SymmetryCurve : uint8_t { Wavy, Circle, Spiral, Parallel };
+
 // Copie d'un point : x' = a x + b y + tx, y' = c x + d y + ty (document, y vers le bas)
 struct Mirror {
     double a = 1, b = 0, c = 0, d = 1, tx = 0, ty = 0;

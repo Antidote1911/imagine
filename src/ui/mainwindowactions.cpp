@@ -800,6 +800,8 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op, bool dialog)
         switch (static_cast<int>(op.v[0])) {
         case Op::SymmetryOff: return s->disableSymmetry();
         case Op::SymmetryPreset: {
+            if (mode >= Op::SymmetryCurves && mode <= Op::SymmetryCurves + static_cast<int>(img::SymmetryCurve::Parallel))
+                return s->newSymmetryCurve(static_cast<img::SymmetryCurve>(mode - Op::SymmetryCurves));
             if (mode < 0 || mode >= static_cast<int>(img::SymmetryMode::Path)) return false;
             auto chosen = img::Symmetry::forDocument(static_cast<img::SymmetryMode>(mode), d.width(), d.height());
             const auto range = img::Symmetry::axesRange(chosen.mode);

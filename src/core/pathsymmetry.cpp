@@ -108,6 +108,51 @@ Path presetPath(const Symmetry& s, int width, int height)
     return out;
 }
 
+Path curvePath(SymmetryCurve curve, int width, int height)
+{
+    const double cx = width / 2.0, cy = height / 2.0, w = width * 0.75, h = height * 0.75, side = std::min(w, h);
+    if (!(side > 0)) return {};
+    // Une courbe paramétrée, un nœud par pas : ses poignées suivent la dérivée (Hermite)
+    const auto drawn = [&](int steps, bool closed, auto point, auto slope) {
+        Subpath sub;
+        sub.closed = closed;
+        for (int i = 0; i < steps + !closed; ++i) {
+            const double t = static_cast<double>(i) / steps;
+            const auto [x, y] = point(t);
+            const auto [dx, dy] = slope(t);
+            Knot k = Knot::corner(cx + x, cy + y);
+            const double third = 1.0 / (3 * steps);
+            if (i > 0 || closed) k.in = {cx + x - dx * third, cy + y - dy * third};
+            if (i < steps || closed) k.out = {cx + x + dx * third, cy + y + dy * third};
+            k.smooth = true;
+            sub.knots.push_back(k);
+        }
+        return Path{.subpaths = {std::move(sub)}};
+    };
+    using P = std::pair<double, double>;
+    switch (curve) {
+    case SymmetryCurve::Wavy: {
+        const double turn = 4 * kPi, wide = side / 8; // deux ondes
+        return drawn(16, false, [=](double t) { return P{wide * std::sin(turn * t), (t - 0.5) * h}; },
+                     [=](double t) { return P{wide * turn * std::cos(turn * t), h}; });
+    }
+    case SymmetryCurve::Circle: {
+        const double r = side / 2, turn = 2 * kPi;
+        return drawn(8, true, [=](double t) { return P{r * std::sin(turn * t), -r * std::cos(turn * t)}; },
+                     [=](double t) { return P{r * turn * std::cos(turn * t), r * turn * std::sin(turn * t)}; });
+    }
+    case SymmetryCurve::Spiral: {
+        const double r = side / 2, turn = 6 * kPi;
+        return drawn(36, false, [=](double t) { return P{r * t * std::cos(turn * t), r * t * std::sin(turn * t)}; },
+                     [=](double t) { return P{r * (std::cos(turn * t) - turn * t * std::sin(turn * t)), r * (std::sin(turn * t) + turn * t * std::cos(turn * t))}; });
+    }
+    case SymmetryCurve::Parallel: break;
+    }
+    Path out;
+    for (const double x : {cx - w / 6, cx + w / 6}) out.subpaths.push_back({false, {Knot::corner(x, cy - h / 2), Knot::corner(x, cy + h / 2)}});
+    return out;
+}
+
 bool drawsSymmetry(const Symmetry& s, const NamedPath& path)
 {
     const auto drawn = presetOfPath(path);
