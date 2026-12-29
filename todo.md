@@ -40,6 +40,9 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 ### Après la version 0.48.0
 
+- [x] Nouveautés de PhotoCraft jusqu'à `d948cdacd7`, série 445 : Soufflerie sur toutes les encres (#32467), Désentrelacement
+      refusé sur
+      un calque vide (#28016). Carrelage en nombres entiers (#32174) : déjà conforme.
 - [x] Importation des formes `.csh` (#5493), série 445. À essayer avec un fichier de Photoshop.
 - [x] Mode portable (#228), série 444.
 - [ ] Mode portable : jamais essayé sous Windows. À décider : livrer `portable.txt` dans l'archive Windows, comme PhotoCraft ; les

@@ -109,7 +109,8 @@ inline constexpr const char* kInkFilters[] = {"filter.blur.boxBlur", "filter.blu
                                               // PhotoCraft 0.26
                                               "filter.other.offset", "filter.other.maximum", "filter.other.minimum", "filter.pixelate.facet",
                                               "filter.pixelate.fragment", "filter.pixelate.mosaic", "filter.sharpen.unsharpMask", "filter.stylize.emboss",
-                                              "filter.stylize.traceContour", "filter.noise.dustAndScratches", "filter.noise.median"};
+                                              "filter.stylize.traceContour", "filter.noise.dustAndScratches", "filter.noise.median",
+                                              "filter.stylize.wind"}; // #32467
 
 // Calque › Style de calque : la commande de chaque effet
 inline constexpr std::pair<const char*, img::FxKind> kStyleCommands[] = {

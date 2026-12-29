@@ -942,7 +942,7 @@ private slots:
         const int states = s->history().count();
         for (const auto& [id, why] : {std::pair{"image.adjustments.selectiveColor", "le calque actif est vide"}, {"filter.pixelate.crystallize", "commande : la zone sélectionnée est vide"},
                                       {"filter.pixelate.facet", "commande : la zone sélectionnée est vide"}, {"filter.pixelate.fragment", "commande : la zone sélectionnée est vide"},
-                                      {"filter.noise.reduceNoise", "commande : la zone sélectionnée est vide"}, {"filter.blur.boxBlur", "Flou uniforme : la zone sélectionnée est vide"},
+                                      {"filter.noise.reduceNoise", "commande : la zone sélectionnée est vide"}, {"filter.video.deInterlace", "commande : la zone sélectionnée est vide"}, {"filter.blur.boxBlur", "Flou uniforme : la zone sélectionnée est vide"},
                                       {"filter.blur.radialBlur", why18}, {"filter.blur.smartBlur", why18}, {"filter.distort.pinch", why18}, {"filter.distort.ripple", why18},
                                       {"filter.distort.spherize", why18}, {"filter.distort.twirl", why18}, {"filter.distort.wave", why18}, {"filter.distort.zigZag", why18},
                                       {"filter.noise.median", why18}, {"filter.other.hsbHsl", why18}, {"filter.pixelate.mezzotint", why18}, {"filter.pixelate.pointillize", why18},
@@ -8629,6 +8629,19 @@ private slots:
         s->undo();
         s->undo();
         QCOMPARE(ink(2), 255);
+        // Soufflerie aussi (PhotoCraft #32467) : un seul état, et la même graine pour chaque encre
+        const int still = s->history().index();
+        const QList<int> before = row(0);
+        QTimer::singleShot(0, &w, [&] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dlg);
+            dlg->accept();
+        });
+        w.command(QStringLiteral("filter.stylize.wind"))->trigger();
+        QCOMPARE(s->history().index(), still + 1);
+        QVERIFY(row(0) != before);
+        QCOMPARE(row(1), row(0));
+        QCOMPARE(row(2), row(0));
     }
 
     // Vignettes des calques de pixels : à la largeur des pixels tant que la correction du format est active (PhotoCraft #27931)
