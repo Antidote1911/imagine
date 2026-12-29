@@ -632,12 +632,40 @@ protected:
         if (!field) field = qobject_cast<QAbstractSpinBox*>(o->parent());
         if (!field || !bar_->isAncestorOf(field)) return false;
         if (field->focusPolicy() == Qt::WheelFocus) field->setFocusPolicy(Qt::StrongFocus); // la molette ne donne pas le clavier
-        if (e->type() == QEvent::Enter || field->hasFocus()) return false;
+        if (e->type() == QEvent::Enter) return false;
+        if (field->hasFocus()) return step(field, static_cast<QWheelEvent*>(e));
         e->ignore();
         return true;
     }
 
 private:
+    // Maj, avec ou sans Ctrl, avance de dix pas ; Alt ou Ctrl d'un pas entier, et ne change pas un champ au dixième. Un morceau de
+    // cran ne fait rien, sauf d'un pavé tactile, que Qt additionne (PhotoCraft #19749). Un geste du pavé qui sort du champ est à la
+    // vue jusqu'à sa fin (PhotoCraft #5473) ; Qt l'enverrait encore au champ
+    bool step(QAbstractSpinBox* field, QWheelEvent* e)
+    {
+        if (e->phase() == Qt::ScrollBegin) gone_ = false;
+        if (e->phase() != Qt::NoScrollPhase) {
+            gone_ = gone_ || !field->rect().contains(field->mapFromGlobal(e->globalPosition().toPoint()));
+            if (gone_) {
+                if (QWidget* under = QApplication::widgetAt(e->globalPosition().toPoint()); under && !under->isAncestorOf(field) && !bar_->isAncestorOf(under)) {
+                    QWheelEvent moved(under->mapFromGlobal(e->globalPosition()), e->globalPosition(), e->pixelDelta(), e->angleDelta(), e->buttons(), e->modifiers(), e->phase(), e->inverted(), e->source());
+                    QApplication::sendEvent(under, &moved);
+                }
+                if (e->phase() == Qt::ScrollEnd) gone_ = false;
+                e->accept();
+                return true;
+            }
+            return false;
+        }
+        const int notches = (e->angleDelta().y() ? e->angleDelta().y() : e->angleDelta().x()) / 120;
+        const bool shift = e->modifiers() & Qt::ShiftModifier, other = e->modifiers() & (Qt::AltModifier | Qt::ControlModifier);
+        const auto* real = qobject_cast<const QDoubleSpinBox*>(field);
+        e->accept();
+        if (notches && (shift || !other || !real || real->singleStep() >= 1)) field->stepBy(shift ? notches * 10 : notches);
+        return true;
+    }
+    bool gone_ = false; // le geste en cours a quitté le champ
     QWidget* bar_;
 };
 

@@ -162,6 +162,52 @@ private slots:
         QTRY_COMPARE(s->history().snapshotName(row), std::string("Après"));
         s->setUnsaved(false);
     }
+
+    // Champ cliqué de la barre d'options : Maj avance de dix, Alt et Ctrl laissent un champ au dixième ; un geste du pavé tactile qui
+    // sort du champ est à la vue jusqu'à sa fin (PhotoCraft #19749, #5473)
+    void wheelInClickedField()
+    {
+        MainWindow w;
+        QVERIFY(shown(w));
+        CanvasWidget* c = w.newDocument(400, 300, true);
+        w.setTool(Tool::RectMarquee);
+        QDoubleSpinBox* field = nullptr;
+        for (auto* f : w.findChild<OptionsBar*>()->findChildren<QDoubleSpinBox*>())
+            if (f->isVisible() && f->isEnabled() && f->singleStep() < 1) field = f;
+        QVERIFY(field);
+        field->setFocus();
+        field->setValue(0.5);
+        const auto wheel = [&](int angle, Qt::KeyboardModifiers mods, Qt::ScrollPhase phase = Qt::NoScrollPhase, QPoint global = {}) {
+            const QPointF p(5, 5);
+            QWheelEvent e(p, global.isNull() ? field->mapToGlobal(p) : QPointF(global), {}, {0, angle}, Qt::NoButton, mods, phase, false);
+            QApplication::sendEvent(field, &e);
+        };
+        const auto near = [&](double v) { return std::abs(field->value() - v) < 1e-6; };
+        wheel(120, Qt::AltModifier);
+        wheel(1200, Qt::ControlModifier);
+        QVERIFY(near(0.5));
+        wheel(120, {});
+        QVERIFY(near(0.6));
+        wheel(120, Qt::ShiftModifier);
+        QVERIFY(near(1.6));
+        for (int i = 0; i < 3; ++i) wheel(40, {});
+        QVERIFY(near(1.6));
+        wheel(240, {});
+        QVERIFY(near(1.8));
+        // Le geste commence sur le champ, puis en sort
+        c->zoomTo(8, QRectF(c->viewRect()).center());
+        const QPointF at = c->fromDoc({0, 0});
+        const QPoint out = c->mapToGlobal(c->rect().center());
+        wheel(120, {}, Qt::ScrollBegin);
+        const double value = field->value();
+        wheel(-120, {}, Qt::ScrollUpdate, out);
+        QCOMPARE(field->value(), value);
+        QVERIFY(c->fromDoc({0, 0}).y() < at.y());
+        wheel(120, {}, Qt::ScrollUpdate); // revenu sur le champ, le geste reste à la vue
+        QCOMPARE(field->value(), value);
+        wheel(0, {}, Qt::ScrollEnd);
+        c->session()->setUnsaved(false);
+    }
 };
 static const UiTestsIn<UiTest424ObjetsB> registered;
 #include "test_424_objetsb.moc"
