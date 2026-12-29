@@ -8160,7 +8160,7 @@ private slots:
         w.show();
         CanvasWidget* c = w.newDocument(100, 50, true);
         Session* s = c->session();
-        QCOMPARE(w.illustratorPathChoices(), (QStringList{QStringLiteral("Limites du document"), QStringLiteral("Tous les tracés")}));
+        QCOMPARE(w.illustratorPathChoices(), QStringList{QStringLiteral("Limites du document")});
         QVERIFY(w.command(QStringLiteral("file.export.pathsToIllustrator"))->isEnabled()); // sans tracé : les limites du document
         img::Path rect;
         img::Subpath sp;

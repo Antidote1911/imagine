@@ -883,10 +883,12 @@ void MainWindow::calculationsDialog()
 QStringList MainWindow::illustratorPathChoices() const
 {
     Session* s = currentSession();
-    QStringList out{tr("Limites du document"), tr("Tous les tracés")};
+    QStringList out{tr("Limites du document")};
     if (!s) return out;
-    for (const img::NamedPath& p : s->doc().paths) out << QString::fromStdString(p.name);
-    if (const QString layer = s->layerPathName(); !layer.isEmpty()) out << layer;
+    QStringList paths;
+    for (const img::NamedPath& p : s->doc().paths) paths << QString::fromStdString(p.name);
+    if (const QString layer = s->layerPathName(); !layer.isEmpty()) paths << layer;
+    if (!paths.isEmpty()) out << tr("Tous les tracés") << paths; // sans tracé, les limites seules (PhotoCraft #13776)
     return out;
 }
 

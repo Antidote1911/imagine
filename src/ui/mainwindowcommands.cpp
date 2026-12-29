@@ -2281,10 +2281,15 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
                  auto* form = new QFormLayout(&dlg);
                  auto* which = new QComboBox;
                  which->setObjectName(QStringLiteral("illustratorPath"));
-                 which->addItems(illustratorPathChoices());
+                 // Un filet sous Limites du document et sous Tous les tracés (PhotoCraft #13776) : la donnée porte le rang du choix
+                 const QStringList choices = illustratorPathChoices();
+                 for (int i = 0; i < choices.size(); ++i) {
+                     if (i == 1 || i == 2) which->insertSeparator(which->count());
+                     which->addItem(choices[i], i);
+                 }
                  // Le tracé choisi dans le panneau Tracés, sinon tous
-                 const int row = s->activePath() >= 0 ? 2 + s->activePath() : s->activePath() == Session::kLayerPath && s->hasLayerPath() ? which->count() - 1 : 1;
-                 which->setCurrentIndex(std::min(row, which->count() - 1));
+                 const int row = s->activePath() >= 0 ? 2 + s->activePath() : s->activePath() == Session::kLayerPath && s->hasLayerPath() ? int(choices.size()) - 1 : 1;
+                 which->setCurrentIndex(which->findData(std::min(row, int(choices.size()) - 1)));
                  form->addRow(tr("Tracé :"), which);
                  auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
                  form->addRow(buttons);
@@ -2296,7 +2301,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
                                                                    QDir(dir).filePath(QFileInfo(s->title()).completeBaseName() + QStringLiteral(".ai")),
                                                                    tr("Adobe Illustrator (*.ai)"));
                  if (file.isEmpty()) return;
-                 if (!exportPathsToIllustrator(which->currentIndex(), file))
+                 if (!exportPathsToIllustrator(which->currentData().toInt(), file))
                      QMessageBox::warning(this, tr("Imagine"), tr("Impossible d'enregistrer « %1 ».").arg(QFileInfo(file).fileName()));
              }});
     h.insert(QStringLiteral("file.export.colorLookupTables"), {[this] { exportColorLookupDialog(); }});
