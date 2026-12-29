@@ -30629,6 +30629,10 @@ Use higher values to reduce the shakiness of brush strokes</translation>
         <source>Raccourcis clavier</source>
         <translation>Keyboard Shortcuts</translation>
     </message>
+    <message>
+        <source>Formes personnalisées</source>
+        <translation>Custom Shapes</translation>
+    </message>
 </context>
 <context>
     <name>ScriptEventsDialog</name>
@@ -32872,6 +32876,22 @@ Use higher values to reduce the shakiness of brush strokes</translation>
         <source>Forme %1</source>
         <translation>Shape %1</translation>
     </message>
+    <message>
+        <source>Importer des formes</source>
+        <translation>Import Shapes</translation>
+    </message>
+    <message>
+        <source>Formes personnalisées (*.csh *.CSH)</source>
+        <translation>Custom Shapes (*.csh *.CSH)</translation>
+    </message>
+    <message>
+        <source>Formes importées</source>
+        <translation>Imported Shapes</translation>
+    </message>
+    <message>
+        <source>Forme</source>
+        <translation>Shape</translation>
+    </message>
 </context>
 <context>
     <name>ShapePicker</name>
@@ -32910,6 +32930,10 @@ Use higher values to reduce the shakiness of brush strokes</translation>
     <message>
         <source>Supprimer le groupe « %1 » et ses formes ?</source>
         <translation>Delete the group “%1” and its shapes?</translation>
+    </message>
+    <message>
+        <source>Importer des formes…</source>
+        <translation>Import Shapes…</translation>
     </message>
 </context>
 <context>
@@ -40142,6 +40166,10 @@ Data points must be set before measurements can be recorded.</translation>
     <message>
         <source>Spectre pastel</source>
         <translation>Pastel Spectrum</translation>
+    </message>
+    <message>
+        <source>ce n&apos;est pas un fichier de formes personnalisées</source>
+        <translation>this is not a custom shapes file</translation>
     </message>
 </context>
 <context>

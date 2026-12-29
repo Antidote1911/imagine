@@ -48,6 +48,7 @@
 #include "saveoptions.h"
 #include "scratchdisk.h"
 #include "session.h"
+#include "shapepicker.h"
 #include "shortcutsdialog.h"
 #include "startfolder.h"
 #include "stylepicker.h"
@@ -396,6 +397,7 @@ static const QMap<QString, QString> presetPanels{
     {QStringLiteral("abr"), QStringLiteral("brushes")},
     {QStringLiteral("grd"), QStringLiteral("gradients")},
     {QStringLiteral("asl"), QStringLiteral("styles")},
+    {QStringLiteral("csh"), QStringLiteral("shapes")},
     {QStringLiteral("atn"), QStringLiteral("actions")},
     {QStringLiteral("pat"), QStringLiteral("patterns")},
     {QStringLiteral("acb"), QStringLiteral("swatches")},
@@ -441,6 +443,10 @@ bool MainWindow::openPresetFile(const QString& path, const QString& panel)
         error = StyleLibrary::instance().importFile(path, &notes);
     } else if (panel == QLatin1String("patterns")) {
         PatternLibrary::instance().importFile(path, error);
+    } else if (panel == QLatin1String("shapes")) {
+        QString group;
+        error = ShapeLibrary::instance().importFile(path, &group);
+        status = tr("Groupe « %1 » importé depuis « %2 ».").arg(group, QFileInfo(path).fileName());
     } else if (panel == QLatin1String("actions")) {
         if (actionsPanel_->recording() || actionsPanel_->playing() || !actionsPanel_->loadFile(path, false)) return false;
     } else {

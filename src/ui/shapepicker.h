@@ -20,6 +20,10 @@ public:
     void reload(); // relit ce qui est enregistré
     const std::vector<img::ShapeGroup>& groups() const { return groups_; }
     void add(img::ShapePreset shape);
+    // Un fichier .csh dans un groupe à son nom ; rend l'erreur, vide si tout va bien
+    QString importFile(const QString& path, QString* group = nullptr);
+    void askImport(QWidget* parent);
+    const img::ShapePreset* withId(const std::string& id) const; // la forme qu'une action de Photoshop désigne ; nullptr : aucune, ou plusieurs
     QString nextName() const; // « Forme 1 », « Forme 2 »…
     // Gestionnaire des paramètres prédéfinis : les formes numérotées dans l'ordre de la liste, groupes à la suite ; un
     // groupe vidé disparaît. Toute la liste est alors gardée d'une séance à l'autre

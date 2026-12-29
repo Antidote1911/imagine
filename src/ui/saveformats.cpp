@@ -268,6 +268,7 @@ QStringList openFilters(const QStringList& patterns)
         {QT_TRANSLATE_NOOP("SaveFormats", "Dégradés"), "grd"},
         {QT_TRANSLATE_NOOP("SaveFormats", "Styles"), "asl"},
         {QT_TRANSLATE_NOOP("SaveFormats", "Motifs"), "pat"},
+        {QT_TRANSLATE_NOOP("SaveFormats", "Formes personnalisées"), "csh"},
         {QT_TRANSLATE_NOOP("SaveFormats", "Nuancier"), "aco act ase acb"},
         {QT_TRANSLATE_NOOP("SaveFormats", "Actions"), "atn"},
         {QT_TRANSLATE_NOOP("SaveFormats", "Raccourcis clavier"), "kys psp"},

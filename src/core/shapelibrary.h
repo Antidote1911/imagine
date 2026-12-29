@@ -18,6 +18,7 @@ namespace img {
 struct ShapePreset {
     std::string name;
     Path path;
+    std::string id = {}; // celui d'un fichier .csh, par lequel une action de Photoshop la désigne
 };
 
 struct ShapeGroup {

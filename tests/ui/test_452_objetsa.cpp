@@ -1,0 +1,157 @@
+#include "common.h"
+
+#include "actionspanel.h"
+#include "core/base64.h"
+#include "core/color.h"
+#include "core/lutexport.h"
+#include "core/psd/atn.h"
+#include "core/psd/csh.h"
+#include "core/psd/descriptor.h"
+#include "core/psd/psdstyle.h"
+#include "core/shapes.h"
+#include "core/smartadjustment.h"
+#include "preferences.h"
+#include "shapepicker.h"
+
+class UiTest452ObjetsA : public UiTests {
+    Q_OBJECT
+    using Descriptor = img::psd::Descriptor;
+    using Value = img::psd::Value;
+
+    static bool shown(MainWindow& w)
+    {
+        w.resize(1600, 900);
+        w.show();
+        return QTest::qWaitForWindowExposed(&w);
+    }
+
+    struct Shape {
+        std::string name, id;
+        img::Path path; // dans un cadre de 200 × 100
+    };
+    // Un fichier .csh comme Photoshop l'écrit
+    static QByteArray csh(const std::vector<Shape>& shapes)
+    {
+        img::psd::Writer w;
+        w.tag("cush");
+        w.u32(2);
+        w.u32(uint32_t(shapes.size()));
+        for (const Shape& s : shapes) {
+            const QString name = QString::fromStdString(s.name);
+            w.u32(uint32_t(name.size()) + 1);
+            for (const QChar c : name) w.u16(c.unicode());
+            w.u16(0);
+            while (w.out.size() % 4) w.u8(0);
+            img::psd::Writer body;
+            body.u8(uint8_t(s.id.size()));
+            for (const char c : s.id) body.u8(uint8_t(c));
+            for (const int v : {10, 20, 110, 220}) body.i32(v); // haut, gauche, bas, droite
+            for (const uint8_t b : img::psd::writePath(s.path, 200, 100)) body.u8(b);
+            while (body.out.size() % 4) body.u8(0);
+            w.u32(1);
+            w.u32(uint32_t(body.out.size()));
+            for (const uint8_t b : body.out) w.u8(b);
+        }
+        return {reinterpret_cast<const char*>(w.out.data()), qsizetype(w.out.size())};
+    }
+    static QString file(const QTemporaryDir& dir, const QString& name, const QByteArray& bytes)
+    {
+        QFile f(dir.filePath(name));
+        return f.open(QIODevice::WriteOnly) && f.write(bytes) == bytes.size() ? f.fileName() : QString();
+    }
+
+    static std::optional<img::ActionStep> through(const img::ActionStep& step)
+    {
+        img::atn::Report report, back;
+        const auto bytes = img::atn::write({{"Ensemble", {{.name = "Script", .steps = {step}}}}}, report);
+        if (!report.own.empty()) return {};
+        const auto sets = img::atn::read(bytes, back);
+        if (sets.size() != 1 || sets[0].actions.size() != 1 || sets[0].actions[0].steps.size() != 1) return {};
+        return sets[0].actions[0].steps[0];
+    }
+    // L'étape que donne un évènement de Photoshop, nommé
+    static img::ActionStep event(const char* name, const Descriptor& d)
+    {
+        img::psd::Writer raw;
+        for (const int b : {0, 1, 0, 0}) raw.u8(uint8_t(b));
+        raw.tag("TEXT");
+        for (int i = 0; i < 2; ++i) {
+            raw.u32(uint32_t(std::strlen(name)));
+            raw.tag(name);
+        }
+        raw.i32(-1);
+        img::psd::writeDescriptor(raw, d);
+        img::ActionStep kept{.command = img::kActionPhotoshopStep};
+        kept.photoshop = img::base64Encode(raw.out);
+        return through(kept).value_or(img::ActionStep{});
+    }
+    static bool kept(const img::ActionStep& s) { return s.command == img::kActionPhotoshopStep && s.values.empty(); }
+    static Descriptor blur(const char* name, const char* id)
+    {
+        Descriptor d;
+        d.with("Rds ", Value::unit("#Pxl", 12)).with("customShape", Value::obj(std::move(Descriptor("customShape").with("Nm  ", Value::str(name)).with("Idnt", Value::str(id)))));
+        return std::move(d.with("keyOriginType", Value::integer(9)));
+    }
+
+private slots:
+    // Les formes d'un fichier .csh de Photoshop : leur nom, leur identifiant, leurs proportions ; un fichier abîmé ne change rien
+    // (PhotoCraft #5493)
+    void customShapeFiles452()
+    {
+        auto& library = ShapeLibrary::instance();
+        library.reset();
+        const auto clean = qScopeGuard([&] { library.reset(); });
+        img::Path ring = img::rectShape(0, 0, 200, 100);
+        img::Path hole = img::rectShape(50, 25, 100, 50);
+        hole.subpaths[0].op = img::PathOp::Subtract;
+        ring.subpaths.push_back(hole.subpaths[0]);
+        const QByteArray good = csh({{"$$$/Shapes/Plaque=Plaque", "id-1", img::rectShape(0, 0, 200, 100)}, {"Cœur", "id-2", ring}});
+        const auto bytes = [](const QByteArray& b) { return img::psd::View(reinterpret_cast<const uint8_t*>(b.constData()), size_t(b.size())); };
+        const auto read = img::psd::readCsh(bytes(good));
+        QVERIFY2(read.error.empty(), read.error.c_str());
+        QCOMPARE(read.shapes.size(), size_t(2));
+        QCOMPARE(read.shapes[0].name, std::string("Plaque"));
+        QCOMPARE(read.shapes[0].id, std::string("id-1"));
+        const auto box = read.shapes[0].path.controlBounds();
+        QVERIFY(box);
+        for (int i = 0; i < 4; ++i) QVERIFY(std::abs((*box)[size_t(i)] - std::array{0., 25., 100., 75.}[size_t(i)]) < 0.01);
+        QCOMPARE(read.shapes[1].path.subpaths.size(), size_t(2));
+        QCOMPARE(int(read.shapes[1].path.subpaths[1].op), int(img::PathOp::Subtract));
+
+        QTemporaryDir dir;
+        const size_t before = library.groups().size();
+        QByteArray other = good, loose = good;
+        other[7] = 3;           // une autre version
+        loose += '\0';          // un octet de trop
+        for (const QByteArray& bad : {good.left(good.size() - 5), other, loose, QByteArray("cush"), QByteArray()}) {
+            const QString path = file(dir, QStringLiteral("abîmé.csh"), bad);
+            QCOMPARE(library.importFile(path), QStringLiteral("ce n'est pas un fichier de formes personnalisées"));
+            QCOMPARE(library.groups().size(), before);
+        }
+        // Fichier › Ouvrir le reconnaît
+        MainWindow w;
+        QVERIFY(shown(w));
+        const QString path = file(dir, QStringLiteral("Plaques.csh"), good);
+        QVERIFY(w.openFile(path));
+        QCOMPARE(library.groups().size(), before + 1);
+        QCOMPARE(library.groups().back().name, std::string("Plaques"));
+        QVERIFY(!w.currentSession());
+        // Importé de nouveau : un autre groupe, d'autres noms, le même identifiant pour la même forme
+        QString group;
+        QCOMPARE(library.importFile(path, &group), QString());
+        QCOMPARE(group, QStringLiteral("Plaques 2"));
+        QCOMPARE(library.groups().back().items[0].name, std::string("Plaque 2"));
+        QVERIFY(library.withId("id-1") && library.withId("id-1")->name == "Plaque");
+        // Une autre forme au même identifiant : laquelle ne se devine pas
+        QCOMPARE(library.importFile(file(dir, QStringLiteral("Autre.csh"), csh({{"Autre", "id-1", ring}}))), QString());
+        QVERIFY(!library.withId("id-1") && library.withId("id-2") && !library.withId("") && !library.withId("Cœur"));
+        // Gardées d'une séance à l'autre
+        library.reload();
+        QCOMPARE(library.groups().size(), before + 3);
+        QVERIFY(library.withId("id-2"));
+        QCOMPARE(library.withId("id-2")->path.subpaths.size(), size_t(2));
+    }
+};
+
+static const UiTestsIn<UiTest452ObjetsA> registered;
+#include "test_452_objetsa.moc"
