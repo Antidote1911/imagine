@@ -300,6 +300,44 @@ private slots:
         c->cancelText();
         s->setUnsaved(false);
     }
+
+    // « ArialRoundedMTBold » : le style après la marque MT reste dans le nom de la famille (PhotoCraft #608)
+    void psdFontNames439()
+    {
+        MainWindow w;
+        CanvasWidget* c = open(w);
+        QVERIFY(c);
+        Session* s = c->session();
+        img::TextContent t = content("Titre", 40, 40, 150);
+        t.family = "Abcdefghij", t.style = "Regular";
+        s->newTextLayer(t);
+        s->commitText(QStringLiteral("Texte"));
+        QTemporaryDir dir;
+        const QString path = dir.filePath(QStringLiteral("a.psd"));
+        QString error;
+        QVERIFY(psdfiles::write(path, s->doc(), error));
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        const QByteArray bytes = file.readAll();
+        const auto wide = [](const char* name) {
+            QByteArray out;
+            for (const char* p = name; *p; ++p) out.append('\0').append(*p);
+            return out;
+        };
+        const auto read = [&](const char* name) {
+            QByteArray changed = bytes;
+            changed.replace(wide("Abcdefghij-Regular"), wide(name));
+            img::Document d(1, 1);
+            std::string why;
+            if (changed == bytes || !img::readPsd({reinterpret_cast<const uint8_t*>(changed.constData()), size_t(changed.size())}, d, why)) return std::string("illisible");
+            for (const img::Layer& l : d.layers())
+                if (l.text) return l.text->family + "/" + l.text->style;
+            return std::string();
+        };
+        QCOMPARE(read("ArialRoundedMTBold"), std::string("Arial Rounded MT Bold/Regular"));
+        QCOMPARE(read("AbcGmarketSansBold"), std::string("Abc Gmarket Sans/Bold"));
+        s->setUnsaved(false);
+    }
 };
 
 static const UiTestsIn<UiTest439ObjetsA> registered;

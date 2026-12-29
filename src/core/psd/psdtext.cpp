@@ -150,6 +150,19 @@ bool notoCjkRegion(std::string_view name)
     return name.starts_with("Noto") && name.size() > 5 && name.substr(name.size() - 5, 3) == "CJK";
 }
 
+// « TimesNewRoman » : des mots séparés
+std::string spacedName(std::string_view f)
+{
+    std::string spaced;
+    const auto upper = [](char c) { return c >= 'A' && c <= 'Z'; };
+    const auto lower = [](char c) { return c >= 'a' && c <= 'z'; };
+    for (size_t i = 0; i < f.size(); ++i) {
+        if (i && upper(f[i]) && (lower(f[i - 1]) || (i + 1 < f.size() && lower(f[i + 1]) && upper(f[i - 1])))) spaced.push_back(' ');
+        spaced.push_back(f[i]);
+    }
+    return spaced;
+}
+
 // « MyriadPro-BoldIt » : Myriad Pro, Bold Italic. Le fichier ne donne que le nom PostScript.
 std::pair<std::string, std::string> fontFromPostScript(const std::string& name)
 {
@@ -173,6 +186,8 @@ std::pair<std::string, std::string> fontFromPostScript(const std::string& name)
                 f.remove_suffix(s.size());
                 break;
             }
+        // « ArialRoundedMTBold » : un style après la marque MT fait partie du nom de la famille (PhotoCraft #608)
+        if (f.size() < base.size() && endsWith(f, "MT")) return {spacedName(name), "Regular"};
         if (f.size() < base.size()) {
             style = name.substr(f.size());
             family = std::string(f);
@@ -187,14 +202,9 @@ std::pair<std::string, std::string> fontFromPostScript(const std::string& name)
         region = f.substr(f.size() - 2);
         f.remove_suffix(2);
     }
-    // « TimesNewRoman » : des mots séparés
-    std::string spaced;
+    std::string spaced = spacedName(f);
     const auto upper = [](char c) { return c >= 'A' && c <= 'Z'; };
     const auto lower = [](char c) { return c >= 'a' && c <= 'z'; };
-    for (size_t i = 0; i < f.size(); ++i) {
-        if (i && upper(f[i]) && (lower(f[i - 1]) || (i + 1 < f.size() && lower(f[i + 1]) && upper(f[i - 1])))) spaced.push_back(' ');
-        spaced.push_back(f[i]);
-    }
     if (!region.empty()) {
         spaced.push_back(' ');
         for (char c : region) spaced.push_back(lower(c) ? static_cast<char>(c - 32) : c);
