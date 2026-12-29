@@ -1,5 +1,7 @@
 #include "common.h"
 
+#include "../../src/ui/layercompspanel.h"
+
 // Un geste ou une saisie des panneaux quand le document change : lot 430
 class UiTest430AutreDocument : public UiTests {
     Q_OBJECT
@@ -62,6 +64,39 @@ private slots:
         QCOMPARE(one->history().index(), steps + 2);
         one->undo();
         QVERIFY(one->doc().layerCount() == 3 && !one->doc().layer(2).visible);
+    }
+
+    // De même pour les marques des compositions de calques
+    void compSweepEndsWithItsDocument()
+    {
+        MainWindow w;
+        w.show();
+        const auto make = [&] {
+            Session* s = filled(w);
+            s->editLayers([](img::Document& d) { return img::newLayerComp(d, "Un", "", true, true, true) && img::newLayerComp(d, "Deux", "", true, true, true); }, QStringLiteral("Test"));
+            return s;
+        };
+        Session *one = make(), *two = make();
+        LayerCompsPanel panel;
+        panel.resize(320, 200);
+        panel.setSession(one);
+        panel.show();
+        QListWidget* list = panel.list();
+        const auto mark = [&](int row) { // la marque Visibilité, là où un appui change la composition
+            const QRect r = list->visualItemRect(list->item(row));
+            return QPoint(r.right() - 58, r.center().y());
+        };
+        const int steps = one->history().index(), other = two->history().index();
+        const int last = list->count() - 1;
+        mouse(list, QEvent::MouseButtonPress, mark(last));
+        QVERIFY2(one->history().index() == steps + 1, "la marque n'est pas sous l'appui");
+        panel.setSession(two);
+        mouse(list, QEvent::MouseMove, mark(last - 1));
+        escape(list);
+        mouse(list, QEvent::MouseButtonRelease, mark(last - 1));
+        QCOMPARE(two->history().index(), other);
+        one->addLayer();
+        QCOMPARE(one->history().index(), steps + 2);
     }
 };
 

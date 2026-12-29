@@ -60,6 +60,13 @@ public:
     std::function<void(uint32_t, int, bool)> optionChanged;
     enum class Sweep { Begin, End, Drop };
     std::function<void(Sweep)> sweeping; // glisser sur les marques ; Drop : Échap
+    // Le document change pendant un glisser : le glisser finit dans le sien
+    void stop()
+    {
+        if (option_ < 0) return;
+        endSweep();
+        dropped_ = true;
+    }
 
 protected:
     // Clic sur une marque, puis glisser : chaque composition passée prend l'état donné à la première, en un seul état
@@ -274,6 +281,7 @@ LayerCompsPanel::LayerCompsPanel(QWidget* parent) : QWidget(parent)
 
 void LayerCompsPanel::setSession(Session* session)
 {
+    if (session_ != session) static_cast<CompList*>(list_)->stop();
     if (session_) disconnect(session_, nullptr, this, nullptr);
     if (session_ != session) { // la composition choisie l'est dans son document : les numéros se répètent d'un document à l'autre
         const QSignalBlocker block(list_);
