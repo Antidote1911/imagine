@@ -264,7 +264,7 @@ protected:
             p.setBrushOrigin(antsPhase_ * ants.line, 0);
             const QRect clip = ants.to.mapRect(QRectF(rect())).toAlignedRect();
             for (const img::Edge& e : dlg_->ants())
-                if (const QRect r = ants.edge(e, scale_ * k, origin_); r.intersects(clip)) p.fillRect(r, brush);
+                if (const QRect r = ants.edge(dlg_->antPoint(e.x0, e.y0), dlg_->antPoint(e.x1, e.y1), scale_, origin_); r.intersects(clip)) p.fillRect(r, brush);
             if (!antsTimer_.isActive()) antsTimer_.start();
         } else {
             antsTimer_.stop();

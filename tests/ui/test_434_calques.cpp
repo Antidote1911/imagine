@@ -263,6 +263,30 @@ private slots:
         const auto same = row(1);
         QVERIFY(std::abs(same[25] - soft[25]) <= 2 && std::abs(same[35] - soft[35]) <= 2);
     }
+
+    // Améliorer le contour : aperçu réduit, le contour ne dépasse pas l'image
+    void selectAndMaskAntsStayOnTheImage()
+    {
+        MainWindow w;
+        w.show();
+        Session* s = w.newDocument(1663, 47, false)->session();
+        s->selectAll();
+        SelectMaskDialog d(&w, s, false);
+        d.resize(1000, 700);
+        d.show();
+        d.setView(SelectMaskDialog::View::MarchingAnts);
+        QTRY_VERIFY(!d.previewPending() && !d.ants().empty());
+        QCOMPARE(d.reduction(), 2);
+        QCOMPARE(d.preview().size(), QSize(832, 24)); // 1664 × 48 : un pixel de trop
+        qreal right = 0, bottom = 0;
+        for (const img::Edge& e : d.ants()) {
+            right = std::max(right, d.antPoint(e.x1, e.y1).x());
+            bottom = std::max(bottom, d.antPoint(e.x1, e.y1).y());
+        }
+        QCOMPARE(right, 1663.0);
+        QCOMPARE(bottom, 47.0);
+        s->setUnsaved(false);
+    }
 };
 
 static const UiTestsIn<UiTest434Calques> registered;
