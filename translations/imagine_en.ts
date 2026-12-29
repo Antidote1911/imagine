@@ -23824,12 +23824,12 @@ Use higher values to reduce the shakiness of brush strokes</translation>
         <translation>Color Picker (Artboard Background Color)</translation>
     </message>
     <message>
-        <source>Portrait</source>
-        <translation>Portrait</translation>
+        <source>Passer la zone de travail en orientation portrait</source>
+        <translation>Change the canvas to portrait orientation</translation>
     </message>
     <message>
-        <source>Paysage</source>
-        <translation>Landscape</translation>
+        <source>Passer la zone de travail en orientation paysage</source>
+        <translation>Change the canvas to landscape orientation</translation>
     </message>
     <message>
         <source>Résolution : %1 pixels/pouce</source>
@@ -24356,8 +24356,16 @@ Use higher values to reduce the shakiness of brush strokes</translation>
         <translation>Merge Shape Components</translation>
     </message>
     <message>
-        <source>Unités</source>
-        <translation>Units</translation>
+        <source>Unités des règles</source>
+        <translation>Units the rulers use</translation>
+    </message>
+    <message>
+        <source>Couleur du calque d&apos;arrière-plan du document</source>
+        <translation>Color of the document&apos;s Background layer</translation>
+    </message>
+    <message>
+        <source>Profondeur des couches du document</source>
+        <translation>Channel depth of the document</translation>
     </message>
     <message>
         <source>Contour</source>

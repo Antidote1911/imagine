@@ -801,7 +801,7 @@ void PropertiesPanel::documentBody(QVBoxLayout* v)
             auto* b = new QToolButton;
             b->setObjectName(k == 0 ? QStringLiteral("canvasPortrait") : QStringLiteral("canvasLandscape"));
             b->setIcon(icons::get(k == 0 ? QStringLiteral("rectangle-vertical") : QStringLiteral("rectangle-horizontal")));
-            b->setToolTip(k == 0 ? tr("Portrait") : tr("Paysage"));
+            b->setToolTip(k == 0 ? tr("Passer la zone de travail en orientation portrait") : tr("Passer la zone de travail en orientation paysage"));
             b->setCheckable(true);
             b->setChecked(k == 0 ? portrait : !portrait);
             b->setAutoRaise(true);
@@ -842,10 +842,12 @@ void PropertiesPanel::documentBody(QVBoxLayout* v)
         form->addWidget(new QLabel(tr("Profondeur")), 1, 0);
         QComboBox* depth = commandCombo({tr("8 bits/couche"), tr("16 bits/couche"), tr("32 bits/couche")}, {QStringLiteral("bits8"), QStringLiteral("bits16"), QStringLiteral("bits32")}, static_cast<int>(format.sample));
         depth->setObjectName(QStringLiteral("docDepth"));
+        depth->setToolTip(tr("Profondeur des couches du document"));
         form->addWidget(depth, 1, 1);
         form->addWidget(new QLabel(tr("Remplissage")), 2, 0);
         QComboBox* fill = combo({tr("Couleur d'arrière-plan")}, 0, {0});
         fill->setObjectName(QStringLiteral("canvasFill"));
+        fill->setToolTip(tr("Couleur du calque d'arrière-plan du document"));
         fill->setEnabled(!d.hasBackground());
         for (auto* c : {mode, depth, fill}) c->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
         form->addWidget(fill, 2, 1);
@@ -860,7 +862,7 @@ void PropertiesPanel::documentBody(QVBoxLayout* v)
         commandButton(row, "view.show.pixelGrid", "grid-3x3");
         auto* units = new QComboBox;
         units->setObjectName(QStringLiteral("propertiesRulerUnit"));
-        units->setToolTip(tr("Unités"));
+        units->setToolTip(tr("Unités des règles"));
         units->addItems(Preferences::unitNames());
         units->setCurrentIndex(unit_);
         connect(units, &QComboBox::activated, this, &PropertiesPanel::rulerUnitRequested);
