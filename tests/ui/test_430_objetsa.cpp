@@ -1,6 +1,7 @@
 #include "common.h"
 
 #include "textlayeroptions.h"
+#include "textrender.h"
 
 class UiTest430ObjetsA : public UiTests {
     Q_OBJECT
@@ -223,6 +224,74 @@ private slots:
         QCOMPARE(names(s->doc().textStyles.character).size(), 3); // la source garde les siens
         d->setUnsaved(false);
         s->setUnsaved(false);
+    }
+
+    // Une ligne justifiée prend aussi sur la largeur de ses glyphes, après les mots et les lettres, et le dessin suit ; avec une
+    // ponctuation marginale, elle s'étire sans se serrer (PhotoCraft #29162)
+    void justifiedGlyphWidths430()
+    {
+        img::TextContent t;
+        t.firstStyle().size = 20;
+        t.justify = img::ParaStyle::Justify::LastLeft;
+        t.box = true;
+        t.boxH = 400;
+        t.boxW = 2000;
+        t.text = "nn nn nn nn nn nn nn nn nn nn nn nn";
+        t.spacing.word = {1, 1, 1};
+        const auto whole = layoutText(t);
+        const auto& c = whole->lines[0].carets;
+        const double six = c[17] - c[0], space = c[3] - c[2], letter = c[1] - c[0];
+        t.boxW = float(six - space / 2);
+        const auto plain = layoutText(t);
+        QCOMPARE(plain->lines[0].end, 15);
+        QCOMPARE(plain->lines[0].widen, 1.);
+        // Serrée : un mot de plus, des lettres plus étroites
+        t.spacing.glyph = {0.9f, 1, 1};
+        const auto tight = layoutText(t);
+        QCOMPARE(tight->lines[0].end, 18);
+        const auto& l = tight->lines[0];
+        QVERIFY2(l.widen < 1 && std::abs(l.widen - t.boxW / six) < 0.01, qPrintable(QString::number(l.widen)));
+        QVERIFY(std::abs(l.carets[17] - l.carets[0] - t.boxW) < 0.05);
+        QVERIFY(std::abs(l.carets[1] - l.carets[0] - letter * l.widen) < 0.05);
+        // Étirée : jusqu'au plus, le reste va aux espaces
+        t.spacing.glyph = {1, 1, 1.05f};
+        const auto wide = layoutText(t);
+        const auto& m = wide->lines[0];
+        QCOMPARE(m.end, 15);
+        QVERIFY(std::abs(m.widen - 1.05) < 1e-6);
+        QVERIFY(std::abs(m.carets[14] - m.carets[0] - t.boxW) < 0.05 && m.carets[3] - m.carets[2] > space * 1.05);
+        // Le dessin et les contours remplissent la même largeur
+        for (const auto* info : {tight.get(), wide.get()}) {
+            const auto& line = info->lines[0];
+            QRectF drawn;
+            for (const TextGlyph& g : textGlyphs(*info))
+                if (g.path.boundingRect().bottom() < line.base + 1) drawn |= g.path.boundingRect();
+            QImage im(int(t.boxW) + 40, int(line.base) + 6, QImage::Format_ARGB32_Premultiplied);
+            im.fill(Qt::transparent);
+            {
+                QPainter p(&im);
+                p.translate(20, 0);
+                img::TextContent flat = t;
+                flat.m = {1, 0, 0, 1, 0, 0};
+                paintText(p, flat, *info);
+            }
+            int left = im.width(), right = -1;
+            for (int y = 0; y < im.height(); ++y)
+                for (int x = 0; x < im.width(); ++x)
+                    if (qAlpha(im.pixel(x, y)) > 100) left = std::min(left, x), right = std::max(right, x);
+            QVERIFY2(std::abs(left - 20 - drawn.left()) < 2 && std::abs(right + 1 - 20 - drawn.right()) < 2, qPrintable(QStringLiteral("%1 %2 / %3 %4").arg(left - 20).arg(right - 19).arg(drawn.left()).arg(drawn.right())));
+            QVERIFY(drawn.right() > t.boxW - 4 && drawn.right() < t.boxW + 1);
+        }
+        // Ponctuation marginale
+        t.hangingPunctuation = true;
+        t.spacing.glyph = {0.9f, 1, 1.05f};
+        const auto hung = layoutText(t);
+        QCOMPARE(hung->lines[0].end, 15);
+        QVERIFY(std::abs(hung->lines[0].widen - 1.05) < 1e-6);
+        // Une tabulation : les espacements restent ceux de l'idéal
+        t.hangingPunctuation = false;
+        t.text = "nn\tnn nn nn nn nn nn nn nn nn nn nn";
+        QCOMPARE(layoutText(t)->lines[0].widen, 1.);
     }
 };
 

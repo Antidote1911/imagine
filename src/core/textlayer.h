@@ -163,8 +163,8 @@ struct ParaStyle {
     double leadingStepBase(const CharStyle& c) const { return c.leading > 0 ? c.leading : (autoLeading > 0 ? autoLeading : kAutoLeading) / 100.0 * c.size; }
     // Espacements de la boîte Justification (PhotoCraft #29156), en fractions : le moins, l'idéal, le plus. Mots : de l'espace de
     // la police ; lettres : de cette espace aussi, ajoutée après chaque caractère ; glyphes : de leur largeur. Les lignes prennent
-    // l'idéal ; une ligne justifiée se serre jusqu'au moins pour un mot de plus et s'étire jusqu'au plus (PhotoCraft #29162), sauf ses
-    // glyphes, dont les bornes sont gardées pour le fichier
+    // l'idéal ; une ligne justifiée se serre jusqu'au moins pour un mot de plus et s'étire jusqu'au plus : les mots, les lettres, puis
+    // la largeur des glyphes (PhotoCraft #29162)
     struct Spacing {
         struct Range {
             float least = 0, ideal = 0, most = 0;
