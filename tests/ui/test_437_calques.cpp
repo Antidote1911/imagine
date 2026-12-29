@@ -12,6 +12,7 @@
 #include "../../src/core/smartobject.h"
 #include "../../src/core/tifflayers.h"
 #include "../../src/core/transform.h"
+#include "../../src/core/warp.h"
 
 // Méthode de dessin des objets dynamiques, leurs masques, lot 437
 class UiTest437Calques : public UiTests {
@@ -500,14 +501,85 @@ private slots:
         w.command(QStringLiteral("layer.groupLayers"))->trigger();
         QVERIFY(s->doc().activeLayer()->group);
         QVERIFY(canvas->beginTransform());
-        w.tools().transform.scaleX = 0.5;
+        // En perspective : une échelle l'enlevait déjà
+        TransformState& t = w.tools().transform;
+        t.makeQuad();
+        (*t.quad)[0] += QPointF(4, 0);
+        (*t.quad)[1] -= QPointF(4, 0);
         emit canvas->transformChanged();
         canvas->commitTransform();
         QVERIFY(!s->doc().layer(1).showsFillRendering());
-        const auto shown = mergedAt(s->doc(), 14, 20);
+        const auto shown = mergedAt(s->doc(), 12, 25);
         QVERIFY(shown.a > 0 && shown.r == shown.g && shown.g == shown.b); // le dégradé noir et blanc
         s->undo();
         QVERIFY(s->doc().layer(1).showsFillRendering());
+        s->setUnsaved(false);
+    }
+
+    // Un objet dynamique et ses masques, seul ou avec un dégradé, transformés à part ou tout de suite : le même document
+    void smartObjectMasksAreTheSameApart_data()
+    {
+        QTest::addColumn<QByteArray>("how");
+        QTest::addColumn<bool>("several");
+        for (const char* how : {"echelle", "perspective", "grille"})
+            for (const bool several : {false, true})
+                if (!several || how != QByteArray("grille")) // la Déformation ne prend qu'un calque
+                    QTest::newRow(QByteArray(how) + (several ? " a plusieurs" : " seul")) << QByteArray(how) << several;
+    }
+    void smartObjectMasksAreTheSameApart()
+    {
+        QFETCH(QByteArray, how);
+        QFETCH(bool, several);
+        const auto clean = qScopeGuard([wait = Session::wholeWaitMs] { Session::wholeWaitMs = wait; });
+        MainWindow w;
+        w.show();
+        CanvasWidget* canvas = w.newDocument(900, 700, false); // assez grand pour un calcul à part
+        Session* s = canvas->session();
+        w.tools().imageInterpolation = R::BicubicSharper;
+        s->editLayers([](img::Document& d) {
+            const img::Document made = lined();
+            img::Layer l = made.layer(0), fill;
+            maskAll(l, {100, 75, 200, 150});
+            fill.name = "Dégradé", fill.uid = l.uid + 1;
+            img::FillContent f;
+            f.kind = img::FillContent::Kind::Gradient;
+            fill.fill = std::make_shared<const img::FillContent>(f);
+            fill.mask = *l.mask;
+            img::Plane p;
+            p.pixels.fillRect({0, 0, 900, 700}, {0, 200, 0, 255});
+            fill.fillRendering = std::make_shared<const img::Layer::FillRendering>(img::Layer::FillRendering{fill.fill, p});
+            d.restore({fill, l}, 1);
+            return true;
+        }, QStringLiteral("Objet"));
+        QVERIFY(s->doc().layer(0).showsFillRendering() && s->doc().layer(1).smart);
+        if (several) s->setLayerSelection({0, 1}, 1);
+        TransformState& t = w.tools().transform;
+        const auto bend = [&] {
+            w.command(QLatin1String(how == "grille" ? "edit.transform.warp" : how == "perspective" ? "edit.transform.perspective" : "edit.transform.scale"))->trigger();
+            if (!canvas->isTransforming()) return false;
+            if (how == "echelle") t.scaleX = 0.573, t.scaleY = 0.731;
+            else if (how == "perspective") t.makeQuad(), (*t.quad)[0] += QPointF(30, 0), (*t.quad)[1] -= QPointF(30, 0);
+            else t.warp->style = img::WarpStyle::Arc, t.warp->bend = 25, emit canvas->transformChanged();
+            return canvas->applyTransform();
+        };
+        const auto start = img::encodeDocument(s->doc());
+        Session::wholeWaitMs = 60000;
+        QVERIFY(bend());
+        QVERIFY(!s->isLate());
+        const auto wanted = img::encodeDocument(s->doc());
+        QVERIFY(wanted != start);
+        QCOMPARE(s->doc().layer(0).showsFillRendering(), !several);
+        if (how == "echelle") {
+            QVERIFY(s->doc().layer(1).smart->drawn == R::BicubicSharper);
+            QVERIFY(masksOnTheObject(s->doc().layer(1)));
+        }
+        s->undo();
+        QVERIFY(img::encodeDocument(s->doc()) == start);
+        Session::wholeWaitMs = 0;
+        QVERIFY(bend());
+        QVERIFY(s->isLate());
+        QTRY_VERIFY_WITH_TIMEOUT(!s->isLate(), 60000);
+        QVERIFY(img::encodeDocument(s->doc()) == wanted);
         s->setUnsaved(false);
     }
 
