@@ -36,6 +36,220 @@ private slots:
     void init() { QSettings().clear(); }
     void cleanup() { QSettings().clear(); }
 
+    // Couches : la couche alpha choisie part, même avec une sélection ; ni une couche de couleur, ni le calque. La ligne du mode
+    // Masque laisse la touche à l'image (PhotoCraft #28364)
+    void deleteInChannels()
+    {
+        MainWindow w;
+        w.show();
+        Session* s = w.newDocument(80, 60, true)->session();
+        s->addLayer();
+        s->doc().activeLayer()->pixels.fillRect({0, 0, 80, 60}, {200, 40, 30, 255});
+        s->commit(QStringLiteral("Remplir"));
+        QVERIFY(s->newChannel(QStringLiteral("A")) && s->newChannel(QStringLiteral("B")) && s->newChannel(QStringLiteral("C")));
+        showPanel(w, "window.panel.channels");
+        auto* list = anywhere<QListWidget>("channelList");
+        QVERIFY(list);
+        QTRY_COMPARE(list->count(), 7);
+        const auto names = [&] {
+            QString out;
+            for (const auto& c : s->doc().channels) out += QString::fromStdString(c.name);
+            return out;
+        };
+        clickRow(list, 4);
+        QCOMPARE(s->alphaTarget(), 0);
+        QTest::keyClick(list, Qt::Key_Delete);
+        QCOMPARE(names(), QStringLiteral("BC"));
+        QTRY_COMPARE(list->count(), 6);
+        s->selectAll();
+        clickRow(list, 5);
+        QTest::keyClick(list, Qt::Key_Delete);
+        QCOMPARE(names(), QStringLiteral("B"));
+        QTRY_COMPARE(list->count(), 5);
+        s->deselect();
+        for (const int row : {0, 1}) {
+            clickRow(list, row);
+            const int step = s->history().index();
+            QTest::keyClick(list, Qt::Key_Delete);
+            QTest::keyClick(list, Qt::Key_Backspace);
+            QVERIFY(s->history().index() == step && names() == QStringLiteral("B") && s->doc().layerCount() == 2);
+        }
+        clickRow(list, 0);
+        s->toggleQuickMask();
+        QTRY_COMPARE(list->count(), 6);
+        clickRow(list, 5);
+        QVERIFY(s->quickMaskTargeted());
+        QTest::keyClick(list, Qt::Key_Backspace);
+        QVERIFY(s->inQuickMask() && names().startsWith(u'B'));
+        QCOMPARE(s->doc().layerCount(), 1); // comme dans l'image (PhotoCraft #28363)
+        w.dropDocuments();
+    }
+
+    // Tracés : le tracé visé, avec un outil de tracé ; avec un autre, le tracé de travail seul, et jamais le calque
+    void deleteInPaths()
+    {
+        MainWindow w;
+        w.show();
+        Session* s = w.newDocument(80, 60, true)->session();
+        s->addLayer();
+        for (int i = 0; i < 2; ++i) {
+            s->selectMask(img::Mask::rect(80, 60, {10 + i, 10, 30, 20}), QStringLiteral("Sélection"));
+            showPanel(w, "window.panel.paths");
+            anywhere<QToolButton>("pathFromSelection")->click();
+            s->deselect();
+        }
+        QCOMPARE(s->paths().size(), size_t(1));
+        auto* list = anywhere<QListWidget>("pathsList");
+        QVERIFY(list);
+        QTRY_COMPARE(list->count(), 1);
+        w.setTool(Tool::Brush);
+        for (const Qt::Key key : {Qt::Key_Delete, Qt::Key_Backspace}) {
+            clickRow(list, 0);
+            QCOMPARE(s->chosenPath(), 0);
+            QTest::keyClick(list, key);
+            QVERIFY(s->paths().empty() && s->doc().layerCount() == 2);
+            s->undo();
+            QTRY_COMPARE(list->count(), 1);
+        }
+        s->savePath(0, QStringLiteral("Contour"));
+        QTRY_COMPARE(list->count(), 1);
+        clickRow(list, 0);
+        for (const Qt::Key key : {Qt::Key_Delete, Qt::Key_Backspace}) QTest::keyClick(list, key);
+        QCOMPARE(s->paths().size(), size_t(1));
+        QCOMPARE(s->doc().layerCount(), 2);
+        for (const Tool tool : {Tool::PathSelection, Tool::DirectSelection}) {
+            w.setTool(tool);
+            list->setFocus();
+            QTest::keyClick(list, tool == Tool::DirectSelection ? Qt::Key_Backspace : Qt::Key_Delete);
+            QVERIFY(s->paths().empty() && s->doc().layerCount() == 2);
+            QTest::keyClick(list, Qt::Key_Delete); // plus de tracé : toujours pas le calque
+            QCOMPARE(s->doc().layerCount(), 2);
+            s->undo();
+            QTRY_COMPARE(list->count(), 1);
+            clickRow(list, 0);
+        }
+        w.dropDocuments();
+    }
+
+    // Actions : l'action ou l'étape choisie, pas l'ensemble
+    void deleteInActions()
+    {
+        ActionsPanel box;
+        img::ActionStep step;
+        step.command = "select.all";
+        img::Action action;
+        action.steps = {step, step};
+        img::ActionSet one, two;
+        one.name = "Un";
+        two.name = "Deux";
+        two.actions = {action, action};
+        box.setSets({one, two});
+        box.show();
+        box.activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(&box));
+        auto* tree = box.findChild<QTreeWidget*>(QStringLiteral("actionsTree"));
+        tree->setFocus();
+        const size_t sets = box.sets().size(), mine = sets - 1, actions = box.sets()[mine].actions.size();
+        QVERIFY(actions >= 2);
+        box.select({int(mine), 0, 0});
+        const size_t steps = box.sets()[mine].actions[0].steps.size();
+        QTest::keyClick(tree, Qt::Key_Delete);
+        QCOMPARE(box.sets()[mine].actions[0].steps.size(), steps - 1);
+        box.select({int(mine), 0, -1});
+        QTest::keyClick(tree, Qt::Key_Backspace);
+        QCOMPARE(box.sets()[mine].actions.size(), actions - 1);
+        box.select({int(mine), -1, -1});
+        QTest::keyClick(tree, Qt::Key_Delete);
+        QVERIFY(box.sets().size() == sets && box.sets()[mine].actions.size() == actions - 1);
+    }
+
+    // Styles de caractères : Retour arrière aussi, et Suppr même avec une sélection, que la touche ne vide pas
+    void deleteInTextStyles()
+    {
+        QSettings().setValue(QStringLiteral("dialogs/characterStyleDeleteSkip"), true);
+        MainWindow w;
+        w.show();
+        Session* s = w.newDocument(80, 60, true)->session();
+        s->addLayer();
+        s->doc().activeLayer()->pixels.fillRect({0, 0, 80, 60}, {200, 40, 30, 255});
+        s->commit(QStringLiteral("Remplir"));
+        for (const char* name : {"Fort", "Doux"}) s->editTextStyleList([&](img::Document& d) { return img::createTextStyle(d, false, name, std::nullopt); });
+        showPanel(w, "window.panel.characterStyles");
+        auto* list = anywhere<QListWidget>("characterStylesList");
+        QVERIFY(list);
+        QTRY_COMPARE(list->count(), 3);
+        QVERIFY(list->isVisible());
+        s->selectAll();
+        for (const Qt::Key key : {Qt::Key_Delete, Qt::Key_Backspace}) {
+            const size_t before = s->doc().textStyles.character.size();
+            list->setFocus();
+            list->setCurrentRow(1, QItemSelectionModel::ClearAndSelect);
+            QTest::keyClick(list, key);
+            QCOMPARE(s->doc().textStyles.character.size(), before - 1);
+            QTRY_COMPARE(list->count(), int(before));
+            QCOMPARE(int(s->doc().activeLayer()->pixelAt(5, 5).a), 255);
+        }
+        w.dropDocuments();
+    }
+
+    // Styles de calque : comme la corbeille, un style livré reste
+    void deleteInStyles()
+    {
+        auto& library = StyleLibrary::instance();
+        library.resetForTests();
+        const auto restore = qScopeGuard([&] { library.resetForTests(); });
+        auto preset = library.groups().front().items.front();
+        preset.name = "Ciel de nuit";
+        library.add(preset);
+        const auto count = [&] {
+            size_t n = 0;
+            for (const auto& g : library.groups()) n += g.items.size();
+            return n;
+        };
+        StylePicker picker;
+        picker.show();
+        picker.activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(&picker));
+        auto* tree = picker.findChild<QTreeWidget*>();
+        tree->setFocus();
+        const size_t all = count();
+        tree->setCurrentItem(tree->topLevelItem(0)->child(0));
+        QTest::keyClick(tree, Qt::Key_Delete);
+        QCOMPARE(count(), all);
+        QTreeWidgetItem* mine = nullptr;
+        for (QTreeWidgetItemIterator it(tree); *it; ++it)
+            if ((*it)->text(0) == QStringLiteral("Ciel de nuit")) mine = *it;
+        QVERIFY(mine);
+        tree->setCurrentItem(mine);
+        QTest::keyClick(tree, Qt::Key_Backspace);
+        QCOMPARE(count(), all - 1);
+    }
+
+    // Nuancier : Suppr ôte la nuance, sans vider la sélection de l'image
+    void deleteInSwatches()
+    {
+        MainWindow w;
+        w.show();
+        Session* s = w.newDocument(80, 60, true)->session();
+        s->addLayer();
+        s->doc().activeLayer()->pixels.fillRect({0, 0, 80, 60}, {200, 40, 30, 255});
+        s->commit(QStringLiteral("Remplir"));
+        s->selectAll();
+        showPanel(w, "window.panel.swatches");
+        auto* grid = anywhere<QWidget>("swatchGrid");
+        QVERIFY(grid);
+        const auto count = [] { return SwatchStore::instance().groups().front().entries.size(); };
+        const auto kept = SwatchStore::instance().groups().front().entries.front();
+        const size_t before = count();
+        QTest::mouseClick(grid, Qt::LeftButton, {}, QPoint(4 + 9, 4 + 22 + 9));
+        grid->setFocus();
+        QTest::keyClick(grid, Qt::Key_Delete);
+        const auto back = qScopeGuard([&] { SwatchStore::instance().reset(); });
+        QCOMPARE(count(), before - 1);
+        QCOMPARE(int(s->doc().activeLayer()->pixelAt(5, 5).a), 255);
+        w.dropDocuments();
+    }
+
     // Un paquet XMP mal formé remplacé se dit aussi en TIFF et en PSD, sans faire passer l'enregistrement pour une copie
     void lostMetadataIsToldInLayeredFiles()
     {

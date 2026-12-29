@@ -1605,6 +1605,15 @@ void MainWindow::createDocks()
     connect(pathsPanel_, &PathsPanel::enterPressed, this, [this] {
         if (CanvasWidget* c = currentCanvas()) c->putPathAway();
     });
+    // Suppr dans Tracés : un outil de tracé supprime le tracé visé, tout autre outil le tracé de travail seul. PhotoCraft y supprime
+    // le calque, pas Imagine
+    pathsPanel_->deleteKey = [this](bool press) {
+        CanvasWidget* c = currentCanvas();
+        return c && c->deletePathByKey(press);
+    };
+    connect(channelsPanel_, &ChannelsPanel::deletePressed, this, [this] {
+        if (const CanvasWidget* c = currentCanvas(); c && !c->isTransforming() && !c->isEditingText()) deleteKey();
+    });
     connect(pathsPanel_, &PathsPanel::actionRequested, this, [this](PathsPanel::Action a, bool dialog, int operation) {
         // Contour du tracé : les composants choisis avec Sélection de tracé, s'il y en a, sinon tout le tracé (PhotoCraft e2005ee944)
         const Session* s = currentSession();

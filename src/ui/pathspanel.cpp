@@ -1,6 +1,7 @@
 #include "pathspanel.h"
 
 #include "actionrecorder.h"
+#include "deletekey.h"
 
 #include "icons.h"
 #include "session.h"
@@ -95,6 +96,7 @@ PathsPanel::PathsPanel(QWidget* parent) : QWidget(parent)
     list_ = new QListWidget;
     list_->setItemDelegate(new PathDelegate(list_));
     list_->setObjectName(QStringLiteral("pathsList"));
+    new DeleteKey(list_, [this](bool press) { return deleteKey && deleteKey(press); });
     const int size = QSettings().value(QStringLiteral("paths/thumbnailSize"), 2).toInt();
     const int side = kThumbSides[size >= 0 && size < int(kThumbSides.size()) ? size : 2];
     list_->setIconSize({side, side});

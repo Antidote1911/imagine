@@ -263,11 +263,12 @@ public:
     // Supprime les points ou sous-tracés choisis (Suppr)
     bool deleteSelectedPathParts();
     bool deletableTargetPath() const; // Suppr retire le tracé visé
+    bool deletePathByKey(bool press); // Suppr ou Retour arrière pour l'outil de tracé ou de forme ; sans press : la prend-il ?
     // Édition › Effacer supprime le tracé de travail choisi dans le panneau Tracés, sans sélection (PhotoCraft #29600)
     bool clearsWorkPath() const;
     // Suppr avec un outil de forme en mode Tracé : la forme qu'il vient de dessiner s'en va, puis le reste du tracé de travail
     // (PhotoCraft #33236). Faux si la touche garde son effet sur le calque.
-    bool deleteDrawnPath();
+    bool deleteDrawnPath(bool press = true);
     // Opération des sous-tracés choisis (barre d'options des outils de tracé)
     void setSelectedSubpathsOp(img::PathOp op);
     // Une forme validée selon le mode de l'outil : calque de forme, tracé ou pixels (glisser ou boîte de dialogue)

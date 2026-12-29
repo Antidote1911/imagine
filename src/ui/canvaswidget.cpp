@@ -13100,13 +13100,14 @@ bool CanvasWidget::clearsWorkPath() const
            session_->allColorsTargeted() && penSub_ < 0 && pathSel_.empty() && !session_->editingMask() && !session_->editingVectorMask();
 }
 
-bool CanvasWidget::deleteDrawnPath()
+bool CanvasWidget::deleteDrawnPath(bool press)
 {
     const int chosen = session_->chosenPath();
     if (!ToolState::shapeTool(tools_->tool) || tools_->shape.mode != ToolState::ShapeMode::Path || drag_ != Drag::None || chosen < 0 ||
         !session_->paths()[static_cast<size_t>(chosen)].work || !showTargetPath_ || penSub_ >= 0 || isTransforming() || session_->doc().hasSelection() ||
         session_->inQuickMask() || session_->alphaTarget() >= 0 || !session_->allColorsTargeted() || session_->editingMask() || session_->editingVectorMask())
         return false;
+    if (!press) return true;
     img::Path* p = session_->pathAt(chosen);
     // Toute autre retouche du tracé, Annuler compris, n'y laisse plus de forme juste dessinée
     const bool drawn = drawnWork_ && drawnWork_->first == *p;
@@ -13121,6 +13122,21 @@ bool CanvasWidget::deleteDrawnPath()
     }
     emit pathSelectionChanged();
     update();
+    return true;
+}
+
+bool CanvasWidget::deletePathByKey(bool press)
+{
+    if (drag_ != Drag::None || isTransforming() || isEditingText()) return false;
+    if (!ToolState::pathTool(tools_->tool) || (pathSel_.empty() && !deletableTargetPath())) {
+        if (!clearsWorkPath()) return deleteDrawnPath(press);
+        if (press && !deleteDrawnPath()) session_->deletePath(session_->chosenPath(), tr("Supprimer la sélection")); // comme Édition › Effacer
+        return true;
+    }
+    if (press && !deleteSelectedPathParts() && deletableTargetPath()) {
+        session_->deletePath(session_->toolPath(), tr("Supprimer le tracé"));
+        update();
+    }
     return true;
 }
 

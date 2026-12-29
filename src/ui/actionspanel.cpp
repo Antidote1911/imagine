@@ -1,6 +1,7 @@
 #include "actionspanel.h"
 #include "adjustdialogs.h"
 #include "core/smartadjustment.h"
+#include "deletekey.h"
 #include "filterdialogs.h"
 #include "icons.h"
 #include "recordedstate.h"
@@ -405,6 +406,11 @@ ActionsPanel::ActionsPanel(QWidget* parent) : QWidget(parent)
     connect(newSet_, &QToolButton::clicked, this, &ActionsPanel::newSet);
     connect(newAction_, &QToolButton::clicked, this, &ActionsPanel::newAction);
     connect(delete_, &QToolButton::clicked, this, &ActionsPanel::deleteSelected);
+    // Suppr et Retour arrière : l'action ou l'étape choisie, jamais un ensemble entier (PhotoCraft)
+    new DeleteKey(tree_, [this](bool press) {
+        if (press && selected().action >= 0) deleteSelected();
+        return selected().set >= 0 || press;
+    });
     layout->addWidget(bottom_);
 
     QSettings st;

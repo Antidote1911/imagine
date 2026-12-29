@@ -516,7 +516,7 @@ add_library(imagine_ui STATIC
     src/ui/layerspanel.h  src/ui/layerspanel.cpp src/ui/layerpaneloptions.cpp src/ui/layercolors.h
     src/ui/newdocdialog.h src/ui/newdocdialog.cpp
     src/ui/colorrangedialog.h src/ui/colorrangedialog.cpp src/ui/selectionpreview.h
-    src/ui/historypanel.h src/ui/historypanel.cpp
+    src/ui/historypanel.h src/ui/historypanel.cpp src/ui/deletekey.h
     src/ui/brushsettingspanel.h src/ui/brushsettingspanel.cpp
     src/ui/brushespanel.h src/ui/brushespanel.cpp
     src/ui/flickpan.h src/ui/newbrushdialog.h src/ui/newbrushdialog.cpp

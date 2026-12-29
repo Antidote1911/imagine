@@ -1,5 +1,6 @@
 #include "stylepicker.h"
 
+#include "deletekey.h"
 #include "icons.h"
 #include "patternpicker.h"
 
@@ -478,6 +479,12 @@ StylePicker::StylePicker(QWidget* parent, bool panel) : QWidget(parent)
         if (v.isValid()) StyleLibrary::instance().remove(v.toPoint().x(), v.toPoint().y());
     });
     remove_->setEnabled(false);
+    // Suppr et Retour arrière : comme la corbeille, un style livré reste
+    for (QWidget* list : {static_cast<QWidget*>(tree_), static_cast<QWidget*>(grid_)})
+        new DeleteKey(list, [this](bool press) {
+            if (press) remove_->click();
+            return press || tree_->currentItem();
+        });
     // La liste reste la référence pour la sélection, la suppression et l'export.
     connect(groupFilter_, &QComboBox::currentIndexChanged, this, [this](int index) {
         tree_->setCurrentItem(index > 0 ? tree_->topLevelItem(index - 1) : nullptr);

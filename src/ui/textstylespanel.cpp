@@ -4,6 +4,7 @@
 #include "core/textstyles.h"
 #include "adjustdialogs.h"
 #include "colorpicker.h"
+#include "deletekey.h"
 #include "icons.h"
 #include "psdfiles.h"
 #include "session.h"
@@ -81,8 +82,11 @@ TextStylesPanel::TextStylesPanel(ToolState* tools, bool paragraph, QWidget* pare
     list_->setObjectName(paragraph ? QStringLiteral("paragraphStylesList") : QStringLiteral("characterStylesList"));
     list_->setSelectionMode(QAbstractItemView::ExtendedSelection);
     layout->addWidget(list_, 1);
-    auto* erase = new QShortcut(QKeySequence::Delete, list_, nullptr, nullptr, Qt::WidgetShortcut);
-    connect(erase, &QShortcut::activated, this, &TextStylesPanel::deleteSelected);
+    new DeleteKey(list_, [this](bool press) {
+        const bool any = session_ && !selectedNames().empty();
+        if (press && any) deleteSelected();
+        return any || press;
+    });
     connect(list_, &QListWidget::itemClicked, this, [this](QListWidgetItem* item) {
         if (QApplication::keyboardModifiers() & (Qt::ControlModifier | Qt::ShiftModifier)) return updateButtons(); // choisir, sans appliquer
         // Hors d'une saisie, Alt + clic sur un style de caractère ne fait rien à un calque de texte (PhotoCraft #27583)

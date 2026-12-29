@@ -37,6 +37,7 @@ public:
     void fillPanelMenu(QMenu& menu); // lignes du menu du panneau
 
 signals:
+    void deletePressed(); // Suppr ou Retour arrière sur la ligne du mode Masque : comme dans l'image
     void newSpotRequested();
     void duplicateRequested(int channel, const QString& name); // Dupliquer la couche… : Session::channelCopy, sous le nom de sa ligne
     void newChannelRequested(); // Nouvelle couche… : sa boîte d'options

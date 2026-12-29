@@ -4,6 +4,7 @@
 
 #include "channeldialogs.h"
 #include "colordialogs.h"
+#include "deletekey.h"
 #include "escapewatch.h"
 #include "icons.h"
 #include "imagedialogs.h"
@@ -216,6 +217,17 @@ ChannelsPanel::ChannelsPanel(QWidget* parent) : QWidget(parent)
     }));
     root->addWidget(list_, 1);
     list_->viewport()->installEventFilter(this);
+    // La couche alpha choisie part, même avec une sélection ; le mode Masque reste, et la touche agit comme dans l'image. Les
+    // couches de couleur et le masque du calque n'y répondent pas (PhotoCraft #28364)
+    new DeleteKey(list_, [this](bool press) {
+        if (!session_) return false;
+        const int k = session_->alphaRow();
+        const bool quick = session_->quickMaskTargeted();
+        if (k < 0 && !quick) return false;
+        if (press && quick) emit deletePressed();
+        else if (press && session_->deleteChannel(session_->alphaTarget())) recorder::add({.kind = recorder::Kind::DeleteChannel});
+        return true;
+    });
     dropLine_ = new QWidget(list_->viewport());
     dropLine_->setObjectName(QStringLiteral("channelDropLine"));
     dropLine_->setStyleSheet(QStringLiteral("background: #4a90e2;"));

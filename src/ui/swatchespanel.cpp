@@ -505,6 +505,12 @@ protected:
     bool event(QEvent* e) override
     {
         if (e->type() == QEvent::Hide || e->type() == QEvent::WindowDeactivate) cancelGesture();
+        // Suppr avant Edition › Effacer, qui viderait la sélection de l'image
+        if (const auto* k = e->type() == QEvent::ShortcutOverride ? static_cast<QKeyEvent*>(e) : nullptr;
+            k && k->key() == Qt::Key_Delete && !(k->modifiers() & ~Qt::KeypadModifier) && panel_->selected().group >= 0) {
+            e->accept();
+            return true;
+        }
         if (e->type() == QEvent::ToolTip) {
             if (dragging_) return true;
             auto* h = static_cast<QHelpEvent*>(e);
