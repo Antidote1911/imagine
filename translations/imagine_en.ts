@@ -10963,6 +10963,10 @@ or drop a file in the window.</translation>
 <context>
     <name>LayersPanel</name>
     <message>
+        <source>Incrustation</source>
+        <translation>Overlay</translation>
+    </message>
+    <message>
         <source>Masquer ce calque</source>
         <translation>Hide this layer</translation>
     </message>

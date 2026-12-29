@@ -64,6 +64,9 @@
 #include <optional>
 
 namespace {
+// Les effets du filtre des calques, dans l'ordre de Photoshop ; ColorOverlay y tient lieu des trois incrustations
+constexpr std::array kFilteredEffects = {img::FxKind::BevelEmboss, img::FxKind::Stroke, img::FxKind::InnerShadow, img::FxKind::InnerGlow,
+                                         img::FxKind::Satin, img::FxKind::ColorOverlay, img::FxKind::OuterGlow, img::FxKind::DropShadow};
 
 constexpr auto kMaskMime = "application/x-imagine-layer-mask";
 constexpr auto kVectorMaskMime = "application/x-imagine-vector-mask";
@@ -1098,7 +1101,8 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
         return c;
     };
     QStringList effects;
-    for (int k = 0; k < int(img::FxKind::Count); ++k) effects << QString::fromStdString(img::effectName(static_cast<img::FxKind>(k)));
+    for (const img::FxKind k : kFilteredEffects)
+        effects << (k == img::FxKind::ColorOverlay ? tr("Incrustation") : QString::fromStdString(img::effectName(k)));
     effectFilter_ = valueCombo(effects);
     modeFilter_ = new QComboBox;
     fillBlendModes(modeFilter_);
@@ -1991,10 +1995,11 @@ bool LayersPanel::passes(int i) const
     const img::Layer& l = doc.layer(i);
     switch (filter()) {
     case Filter::Kind: {
-        // Un calque passe s'il est d'un des types cochés ; un groupe ne passe jamais
+        // Un calque passe s'il est d'un des types cochés ; un groupe ne passe jamais. Un fond non plus, sauf la couleur unie qu'un
+        // masque vectoriel découpe : une forme (PhotoCraft #10878)
         const bool smart = l.smart || img::psd::cachedSmartSource(l) != img::psd::SmartSource::None;
         const bool kind[5] = {l.hasPixels() && !l.text && !l.shape && !smart, l.adjustment != nullptr || l.filterLayer != nullptr,
-                              l.text != nullptr, l.shape, smart};
+                              l.text != nullptr, l.shape || (l.fill && l.fill->kind == img::FillContent::Kind::Solid && l.vmask), smart};
         for (int k = 0; k < 5; ++k)
             if (kindButtons_[k]->isChecked() && kind[k] && !l.group) return true;
         return false;
@@ -2002,8 +2007,12 @@ bool LayersPanel::passes(int i) const
     case Filter::Name: return QString::fromStdString(l.name).contains(nameFilter_->text(), Qt::CaseInsensitive); // les espaces comptent (PhotoCraft #27829)
     case Filter::Effect: {
         if (!l.style) return false;
-        const auto kind = static_cast<img::FxKind>(effectFilter_->currentIndex());
-        return std::any_of(l.style->items.begin(), l.style->items.end(), [&](const img::Effect& e) { return e.kind == kind; });
+        // Seulement un effet activé ; Incrustation prend couleur, dégradé et motif (PhotoCraft #10880)
+        const img::FxKind kind = kFilteredEffects[static_cast<size_t>(std::max(0, effectFilter_->currentIndex()))];
+        return std::ranges::any_of(l.style->items, [&](const img::Effect& e) {
+            const bool overlay = e.kind == img::FxKind::GradientOverlay || e.kind == img::FxKind::PatternOverlay;
+            return e.enabled && (overlay ? img::FxKind::ColorOverlay : e.kind) == kind;
+        });
     }
     case Filter::Mode: return int(l.blend) == modeFilter_->currentData().toInt();
     case Filter::Attribute: {
