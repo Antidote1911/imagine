@@ -40,6 +40,16 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 ### Après la version 0.47.0
 
+- [x] Peinture, série 424 (`test_423_peinture.cpp`) : Crayon sur le calque d'index (#28573) ; Pièce en Destination sur du vide ;
+      avertissement de pression sans stylet (#27466) ; « Effacer de l'historique » selon la taille de la source (#17691) ; dégradé
+      en cours de tracé dans Informations (#17535), Maj à 45° ; aperçu du Dégradé classique (#18644) ; modes du Pot de peinture au
+      clic droit (#12530) ; place commune des sélecteurs de couleurs (#19689) ; aide du Pinceau de sélection (#25439) ; couleur de
+      la barre des tâches du texte.
+- [x] Panneaux, série 424 (`test_423_objetsb.cpp`) : Navigation, molette, cadre, clavier et vignette (#2724) ; Historique, place
+      de la liste et icônes (#5909) ; Histogramme, source de la vue compacte et compte pendant les retouches ; Couches, composite
+      et couleurs comme sélection, glisser sur les yeux, tons directs en italique ; gris du mode Masque (#17487).
+- [ ] Historique : hors du français et de l'anglais, toutes les étapes ont l'icône générale. Sélecteurs de couleurs : place
+      commune sans effet probable sous Wayland, non essayé.
 - [x] Calques, série 423 (`test_420_calques.cpp`) : ligne entre deux calques, zone et pointeur (#1642, #7824) ; vignettes au
       profil de l'écran (#20355) ; séparateur décimal des champs d'un masque (#31690) ; aperçu d'un style sans effet ; glisser sur
       les yeux en un seul état ; « Dupliquer le calque » pour plusieurs calques (#14611) ; plan de travail replié (#9147) ; phase
@@ -118,10 +128,13 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       gardée (#19762) ; pointeur de la Tranche (#26608), division refusée au-delà de 10 000 morceaux (#1020) ; zoom tapé, avec
       rapports et alerte ; Règle (#12033, #11989) ; noms d'historique du comptage (#11763) ; menu des onglets flottants (#20773) ;
       préférence Défilement au-delà des bords.
-- [ ] Défilement au-delà des bords : désactivé par défaut, activé dans PhotoCraft. Mesuré : 12 essais sur 140 échouent s'il est
-      activé, dont 10 d'un pixel au plus, car une image entière n'est plus centrée sur un pixel entier (`canvaswidget.cpp`,
-      `followSize`). Libellé français à vérifier dans Photoshop.
-- [ ] À comparer : #3389 (progression de l'enregistrement dans le titre), #1285, #5473, #26256, #17487, #7038, #7135.
+- [ ] Défilement au-delà des bords : désactivé par défaut, activé dans PhotoCraft. Une image entière au centre se pose maintenant
+      sur un pixel entier : activé, 3 essais de vue sur 140 échouent au lieu de 12. `aspectScrollBounds` et `imageScrollBounds`
+      vérifient le comportement désactivé ; `newWindowForDocument` attend le centre de la zone sans les barres de défilement, à
+      trancher avant de changer le défaut. Libellé français à vérifier dans Photoshop.
+- [ ] #3389 : la progression de l'enregistrement dans le titre demanderait un enregistrement en arrière-plan.
+- [x] #1285 : écart gardé, Tab passe par toutes les commandes d'une boîte. #26256 : sans effet visible ici. #7038 et #7135 : déjà
+      conformes. #17487 : porté.
 - [x] Fichiers (`test_419_fichiers.cpp`) : Ouvrir sous › Photoshop Raw (#14051) ; Alignement automatique dans un `.atn` (#14201),
       pas essayé sur un fichier de Photoshop ; Calques vers fichiers (#13966, #13967, #13968, #15201) ; droplet qui passe les
       fichiers non-images (#13717) ; Exportation rapide en JPEG progressif (#13825) ; sélection retirée quand la zone de travail
@@ -150,8 +163,7 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 - [x] Fichiers (`test_417_fichiers.cpp`) : Rendu de l'appareil photo dans les Paramètres RAW par défaut (#17780), essayé sur un
       DNG fabriqué, pas sur une vraie photo ; réglages des boîtes dans le journal détaillé de l'historique.
 - [x] Texte vertical : son icône (#12062). Retour forcé des textes PSD, lu et réécrit (#644).
-- [ ] Gomme magique en 32 bits : niveaux au-dessus de 1 toujours bornés (#18065, #20165). Un groupe de dégradés ajouté deux fois
-      est numéroté, PhotoCraft répète le même nom.
+- [ ] Un groupe de dégradés ajouté deux fois est numéroté, PhotoCraft répète le même nom.
 
 ### Version 0.47.0
 

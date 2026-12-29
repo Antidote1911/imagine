@@ -2221,6 +2221,18 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   première, en une seule étape d'historique.
 - Avec **Alt** sur la ligne entre deux calques, le pointeur montre si le clic va écrêter le calque ou le libérer.
 - Un plan de travail replié reçoit les nouveaux calques de réglage, de remplissage et les groupes quand il est actif.
+- **Navigation** : la molette sur l'aperçu zoome autour du centre de la vue. Faites glisser le cadre pour déplacer la vue, ou
+  cliquez ailleurs pour l'y centrer ; Échap annule le déplacement. Au clavier (Tab jusqu'à l'aperçu), les flèches déplacent la vue
+  d'un dixième, de la moitié avec Maj ; Début centre le document, + et − changent le zoom.
+- **Historique** : chaque état a l'icône de sa sorte d'étape. **Histogramme** : la vue compacte garde la source choisie.
+- **Couches** : Récupérer la couche comme sélection marche aussi sur la composite et les couches de couleur ; faites glisser sur
+  les yeux pour afficher ou masquer plusieurs couches.
+- Le panneau **Informations** montre la ligne du dégradé en cours de tracé. Avec Maj, sa fin suit le pointeur sur l'angle à 45° le
+  plus proche.
+- **Pot de peinture** : un clic droit sur l'image ouvre ses modes.
+- Les sélecteurs du premier plan et de l'arrière-plan s'ouvrent là où le dernier des deux s'est fermé.
+- **Paramètres de forme** avertit quand la taille suit la pression et qu'aucun stylet n'a servi.
+- **Effacer de l'historique** est grisé quand la source d'historique a une autre taille d'image.
 - Dans le panneau **Caractère**, une valeur hors plage est remplacée par la plus proche.
 - Texte : outils Texte horizontal et vertical et les deux Masques de texte (`T`) : un clic pose un texte de point, un glisser un cadre de paragraphe ; police, style, taille, lissage, alignement et couleur dans la barre d'options et dans la barre des tâches contextuelle qui flotte sous le texte saisi (police, corps, couleur, alignement, texte déformé ; déplacée par sa poignée, position épinglée ou réinitialisée, Fenêtre › Barre des tâches contextuelle) ; Ctrl + Entrée ou Échap valide, Ctrl + . annule ; les calques de texte restent modifiables après une taille d'image ou une transformation ; menu Texte : lissage, orientation, Créer un tracé de travail, Convertir en forme, conversion point/paragraphe, Pixelliser le calque de texte
 - Pendant la saisie d'un texte, Alt+Retour arrière et Alt+Suppr effacent un mot. Ctrl+Maj+L, C, R, J ou F aligne tout le
