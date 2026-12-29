@@ -407,6 +407,7 @@ add_library(imagine_ui STATIC
     src/ui/contentawarefilldialog.h src/ui/contentawarefilldialog.cpp
     src/ui/scriptedfilldialog.h src/ui/scriptedfilldialog.cpp
     src/ui/matchfontdialog.h src/ui/matchfontdialog.cpp
+    src/ui/similarfonts.h src/ui/similarfonts.cpp
     src/ui/documentfonts.h src/ui/documentfonts.cpp
     src/ui/variablesdialogs.h src/ui/variablesdialogs.cpp
     src/ui/lensdialog.h src/ui/lensdialog.cpp

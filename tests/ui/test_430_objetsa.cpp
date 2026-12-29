@@ -1,7 +1,9 @@
 #include "common.h"
 
+#include "similarfonts.h"
 #include "textlayeroptions.h"
 #include "textrender.h"
+#include "typefields.h"
 
 class UiTest430ObjetsA : public UiTests {
     Q_OBJECT
@@ -224,6 +226,62 @@ private slots:
         QCOMPARE(names(s->doc().textStyles.character).size(), 3); // la source garde les siens
         d->setUnsaved(false);
         s->setUnsaved(false);
+    }
+
+    // Afficher les polices similaires : le menu des familles ne montre que les plus proches de la famille survolée, sinon de celle
+    // du texte, jusqu'à sa fermeture (PhotoCraft #17347)
+    void similarFamilies430()
+    {
+        const auto restore = qScopeGuard([] { QSettings().remove(QStringLiteral("fonts/recent")); });
+        QSettings().remove(QStringLiteral("fonts/recent"));
+        TypeFields::FamilyBox box;
+        const int all = box.count();
+        std::atomic<bool> cancel{false};
+        QString reference;
+        QStringList near;
+        for (int i = 0; i < all && near.size() < 3; ++i) near = similarfonts::nearest(reference = box.itemText(i), cancel);
+        if (near.size() < 3) QSKIP("moins de quatre polices latines");
+        QVERIFY(!near.contains(reference) && near.size() <= similarfonts::kMost);
+        QCOMPARE(similarfonts::nearest(reference, cancel), near); // toujours le même ordre
+        box.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&box));
+        box.setCurrentFont(QFont(reference));
+        QCOMPARE(box.currentText(), reference);
+        box.showPopup();
+        auto* list = qobject_cast<QListView*>(box.view());
+        auto* similar = box.view()->window()->findChild<QCheckBox*>(QStringLiteral("similarFonts"));
+        auto* named = box.view()->window()->findChild<QLabel*>(QStringLiteral("similarFontsTo"));
+        QVERIFY(list && similar && named && similar->isVisible() && !similar->isChecked() && named->text().isEmpty());
+        const auto visible = [&] {
+            QStringList out;
+            for (int i = 0; i < box.count(); ++i)
+                if (!list->isRowHidden(i)) out << box.itemText(i);
+            return out;
+        };
+        QTest::mouseClick(similar, Qt::LeftButton);
+        QTRY_COMPARE_WITH_TIMEOUT(visible(), QStringList{reference} + near, 30000);
+        QVERIFY(box.view()->isVisible());
+        QCOMPARE(named->text(), QStringLiteral("Similaires à %1").arg(reference));
+        QCOMPARE(box.currentText(), reference); // rien n'est choisi
+        QTest::mouseClick(similar, Qt::LeftButton);
+        QCOMPARE(visible().size(), all);
+        QVERIFY(named->text().isEmpty());
+        // La ligne survolée en dernier sert de référence ; le choix d'une police similaire ferme le menu, qui revient entier
+        const QString other = near[0];
+        const QModelIndex row = box.model()->index(box.findText(other), 0);
+        list->scrollTo(row);
+        const QPointF at = list->visualRect(row).center();
+        QMouseEvent move(QEvent::MouseMove, at, list->viewport()->mapToGlobal(at), Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+        QApplication::sendEvent(list->viewport(), &move);
+        QTest::mouseClick(similar, Qt::LeftButton);
+        QTRY_COMPARE_WITH_TIMEOUT(named->text(), QStringLiteral("Similaires à %1").arg(other), 30000);
+        const QString picked = box.itemText(1);
+        box.view()->setCurrentIndex(box.model()->index(1, 0));
+        QTest::keyClick(box.view(), Qt::Key_Return);
+        QTRY_COMPARE(box.count(), all);
+        QCOMPARE(box.currentText(), picked);
+        QVERIFY(!list->isRowHidden(all - 1));
+        QCOMPARE(QSettings().value(QStringLiteral("fonts/recent")).toStringList(), QStringList{picked});
     }
 
     // Une ligne justifiée prend aussi sur la largeur de ses glyphes, après les mots et les lettres, et le dessin suit ; avec une

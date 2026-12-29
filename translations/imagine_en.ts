@@ -34596,6 +34596,22 @@ Use higher values to reduce the shakiness of brush strokes</translation>
 <context>
     <name>TypeFields</name>
     <message>
+        <source>Afficher les polices similaires</source>
+        <translation>Show Similar Fonts</translation>
+    </message>
+    <message>
+        <source>Recherche…</source>
+        <translation>Searching…</translation>
+    </message>
+    <message>
+        <source>Aucune police comparable</source>
+        <translation>No comparable font</translation>
+    </message>
+    <message>
+        <source>Similaires à %1</source>
+        <translation>Similar to %1</translation>
+    </message>
+    <message>
         <source>Saisie numérique incorrecte. Un nombre compris entre %1 et %2 est requis. La dernière valeur valide a été rétablie.</source>
         <translation>Invalid numeric entry. A number between %1 and %2 is required. Restored last valid value.</translation>
     </message>

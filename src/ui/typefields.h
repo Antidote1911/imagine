@@ -6,9 +6,13 @@
 #include <QString>
 #include <QStringList>
 
+#include <atomic>
 #include <functional>
 #include <optional>
+#include <thread>
 
+class QCheckBox;
+class QLabel;
 class QComboBox;
 class QCompleter;
 class QWidget;
@@ -67,6 +71,7 @@ void showMissingStyle(QComboBox* box, const ToolState& tools);     // le style e
 class FamilyBox final : public QFontComboBox {
 public:
     explicit FamilyBox(QWidget* parent = nullptr);
+    ~FamilyBox() override;
     void showPopup() override;
     void hidePopup() override;
     std::function<void(const QString& family, const QString& style)> facePicked; // un choix de la recherche
@@ -80,12 +85,26 @@ protected:
 
 private:
     void dropRecents();
+    void showHead(const QStringList& families); // des lignes de tête, sous un trait
+    void showRecents();
+    void placeLine();
+    void showSimilar(bool on);
+    void stopSearch();
     static void noteRecent(const QString& family);
     void pickFace(const QString& face);
     bool enterPicks(); // Entrée après une frappe
     QCompleter* search_;
     bool typed_ = false; // le texte du champ est une recherche
     QStringList recents_; // les lignes de tête du moment
+    // Afficher les polices similaires (PhotoCraft #17347) : à la famille survolée en dernier, sinon à celle du texte. La liste ne
+    // montre alors qu'elles, jusqu'à la fermeture du menu
+    QCheckBox* similar_;
+    QLabel* similarTo_;
+    QString under_;
+    bool onlyHead_ = false; // les autres lignes sont masquées
+    std::thread finder_;
+    int searches_ = 0; // la réponse d'une recherche remplacée ne compte pas
+    std::atomic<bool> cancel_{false};
     QWidget* line_;       // le trait qui les sépare de la liste
     bool stepping_ = false; // une flèche ou la molette passe d'une famille à l'autre : ce n'est pas un choix
 };
