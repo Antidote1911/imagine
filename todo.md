@@ -40,6 +40,16 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 ### Après la version 0.47.0
 
+- [x] Texte et transformation, série 429 (`test_426_objetsa.cpp`) : flèches et touches de page dans la barre d'options (#16807,
+      #16811) ; recherche de police par famille et style (#17345) ; menu du placement vers le haut (#27208) ; paragraphe compté
+      par sa boîte dans un cadre commun ; Supprimer le fractionnement au seul croisement choisi (#12942) ; Transformer à nouveau
+      et texte modifiable (#19416) ; boutons de liste du panneau Paragraphe (#26175) ; raccourci d'une commande sous un menu
+      ouvert (#9065). Déjà conforme : décalage vertical sans texte sélectionné (#17902). Sans objet : police de la langue de
+      l'interface (#15305).
+- [ ] Une étape d'action ne garde pas la liste à puces ou numérotée d'un paragraphe. Un texte avec la puce « • » du bouton n'est
+      pas modifiable dans Imagine 0.47 ou plus ancien.
+- [ ] Étape d'action Transformation manuelle relative, avec plusieurs calques et une sélection : centre à mesurer dans Photoshop
+      (PhotoCraft : contenu coupé par la sélection ; Imagine : calques entiers).
 - [x] Calques, série 428 (`test_427_calques.cpp`) : un filtre dynamique non pris en charge garde son effet quand on transforme ou
       déforme l'objet ; son masque filtrant ne se peint plus (#15448) ; Fusion automatique annulée en entier si le remplissage
       échoue (#21279) ; pipette du Sélecteur de couleurs selon l'option Échantillon (#16746) ; filtre des calques, effets activés,
@@ -101,9 +111,8 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       de zoom (#17927) ; premier style d'une autre famille (#17344) ; bouton des panneaux de texte (#12054) ; « Remplacer par »
       sans suggestion (#14181) ; unité tapée en Taille fixe (#18146) ; Rangée et Colonne d'un pixel (#18177).
 - [ ] Mesurer dans Photoshop le cadre de plusieurs calques dont l'un a un masque lié : PhotoCraft le coupe par ce masque (#25373),
-      Imagine non, comme pour un calque seul (#28490). Un paragraphe y compte par ses lettres, et non par sa boîte.
-- [ ] Texte : pas portés, polices similaires (#17347) et polices de la langue de l'interface en tête (#15305). Pas comparés :
-      #17345, #16811, #16807, #27208, décalage vertical sans texte sélectionné (#17902).
+      Imagine non, comme pour un calque seul (#28490).
+- [ ] Texte : pas portés, polices similaires (#17347).
 - [x] Panneaux et vue, série 426 (`test_425_objetsb.cpp`) : flèches des poignées selon l'affichage tourné ou en miroir (#5188) ;
       menu court des onglets de panneau et des icônes de panneaux réduits (#11405, #28301) ; Ctrl+D pour « Ne pas enregistrer »
       (#533) ; « Ajouter un plan de travail » fini avec l'outil (#11386) ; cadre de recadrage à la proportion de l'outil prédéfini

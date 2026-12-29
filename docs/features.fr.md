@@ -370,7 +370,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   sont repris à l'ouverture. Nouveaux repères d'après la forme suit les bords de la forme.
 - Nouvelle disposition de repères : paramètres prédéfinis (5 colonnes et 3 lignes, 8 colonnes, 12 colonnes) ; la dernière disposition validée revient à l'ouverture
 - Préférences › Interface : couleur et bordure de la zone de travail propres à chaque mode d'affichage et aux documents à plans de travail
-- Transformer à nouveau répète aussi une rotation ou une symétrie du menu Transformation
+- Transformer à nouveau répète aussi une rotation ou une symétrie du menu Transformation.
+  Elle est grisée si la dernière transformation est une perspective ou une torsion et que la cible contient du texte modifiable.
 - Enregistrer pour le Web : la page HTML n'a d'images d'espacement que si le tableau en a besoin
 - Le filtre Couleurs NTSC est lu et écrit comme filtre dynamique dans les PSD
 - **Affichage › Afficher › Repères commentés** signale les alignements des bords et des centres
@@ -1979,6 +1980,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - **Grille de pixels** : Préférences › Outils › « Aligner les outils vectoriels et les transformations sur la grille de pixels » (cochée au
   départ) place sur des pixels entiers les points de Plume et de Trait, les formes tracées et la transformation d'une forme ou d'un tracé.
 - **Polices récentes** : les dernières polices choisies viennent en tête du menu. Préférences › Texte règle leur nombre (10 au départ).
+- **Recherche de police** : tapez quelques lettres de la famille et du style (`gras deja`), dans n'importe quel ordre.
+  La liste montre chaque style trouvé ; **Entrée** prend le premier.
 - **Transformation manuelle** : les repères commentés montrent sur quoi la boîte ou la poignée s'aimante.
 - **Disposition de repères** : une valeur en % se calcule sur chaque plan de travail choisi.
 - **Recadrage de perspective** : en traçant le cadre, Maj donne un carré et Alt part du centre.
@@ -2327,6 +2330,11 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - **Sélecteur de couleurs** : sur l'image, la pipette suit la Taille et l'Échantillon de l'outil Pipette.
 - **Filtre des calques** : « Effet » ne liste que les calques dont l'effet est activé ; « Incrustation » regroupe
   couleur, dégradé et motif. Une couleur unie avec un masque vectoriel compte comme une forme.
+- Les boutons **Liste à puces** et **Liste numérotée** du panneau Paragraphe s'appliquent aux paragraphes sélectionnés.
+  Cliquez de nouveau pour retirer la liste.
+- **Déformation** : pour supprimer un fractionnement, choisissez d'abord un point où deux lignes se croisent, hors du
+  bord.
+- Avec plusieurs calques, un texte de paragraphe compte par sa boîte de texte dans le cadre de transformation.
 - Dans le panneau **Caractère**, une valeur hors plage est remplacée par la plus proche.
 - Texte : outils Texte horizontal et vertical et les deux Masques de texte (`T`) : un clic pose un texte de point, un glisser un cadre de paragraphe ; police, style, taille, lissage, alignement et couleur dans la barre d'options et dans la barre des tâches contextuelle qui flotte sous le texte saisi (police, corps, couleur, alignement, texte déformé ; déplacée par sa poignée, position épinglée ou réinitialisée, Fenêtre › Barre des tâches contextuelle) ; Ctrl + Entrée ou Échap valide, Ctrl + . annule ; les calques de texte restent modifiables après une taille d'image ou une transformation ; menu Texte : lissage, orientation, Créer un tracé de travail, Convertir en forme, conversion point/paragraphe, Pixelliser le calque de texte
 - Pendant la saisie d'un texte, Alt+Retour arrière et Alt+Suppr effacent un mot. Ctrl+Maj+L, C, R, J ou F aligne tout le

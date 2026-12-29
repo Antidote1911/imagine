@@ -339,7 +339,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   opening. New Guides From Shape follows the edges of the shape.
 - New Guide Layout: presets (5 columns and 3 rows, 8 columns, 12 columns); the last accepted layout comes back when the dialog opens
 - Preferences › Interface: canvas color and border for each screen mode and for documents with artboards
-- Transform Again also repeats a rotation or flip from the Transform menu
+- Transform Again also repeats a rotation or flip from the Transform menu.
+  It is unavailable when the last transform is a perspective or a distortion and the target contains editable text.
 - Save for Web: the HTML page has spacer images only when the table needs them
 - The NTSC Colors filter is read and written as a smart filter in PSD files
 - **View › Show › Smart Guides** highlights matching edges and centres as you draw shapes,
@@ -1827,6 +1828,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - **Pixel grid**: Preferences › Tools › "Snap Vector Tools and Transforms to Pixel Grid" (on by default) puts Pen and Line points, drawn
   shapes and the transform of a shape or path on whole pixels.
 - **Recent fonts**: the fonts chosen last come at the top of the font menu. Preferences › Type sets how many (10 by default).
+- **Font search**: type a few letters of the family and the style (`bold deja`), in any order.
+  The list shows every style found; **Enter** takes the first one.
 - **Free Transform**: smart guides show what the box or the handle snaps to.
 - **Guide layout**: a value in % is taken from each chosen artboard.
 - **Perspective Crop**: while drawing the frame, Shift makes a square and Alt draws from the centre.
@@ -2151,6 +2154,10 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - **Color Picker**: on the image, the eyedropper follows the Eyedropper tool's Sample Size and Sample options.
 - **Layer filter**: Effect lists only layers whose effect is turned on; Overlay covers color, gradient and pattern. A
   solid color with a vector mask counts as a shape.
+- The **Bulleted list** and **Numbered list** buttons in the Paragraph panel apply to the selected paragraphs. Click
+  again to remove the list.
+- **Warp**: to remove a split, first select a point where two lines cross, away from the edge.
+- With several layers, paragraph type counts by its text box in the transform frame.
 - In the **Character** panel, an out-of-range value is replaced by the closest one.
 - Type: Horizontal and Vertical Type and the two Type Mask tools (`T`): a click starts point text, a drag a paragraph box; font, style, size, anti-aliasing, alignment and colour in the options bar and in the floating Contextual Task Bar under the text being typed (font, size, colour, alignment, Warp Text; drag it by its grip, pin or reset its position, Window › Contextual Task Bar); Ctrl+Enter or Esc commits, Ctrl+. cancels; text layers stay editable through resizing and transforms; Type menu: anti-aliasing, orientation, Create Work Path, Convert to Shape, point/paragraph conversion, Rasterize Type Layer
 - While editing text, Alt+Backspace and Alt+Delete delete a word. Ctrl+Shift+L, C, R, J or F aligns the whole text left,

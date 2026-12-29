@@ -181,6 +181,8 @@ and the state you reached.
 | Esc (Count tool, button held) | cancel the marker being placed or moved |
 | Assign in Keyboard Shortcuts › Type | toggle point/paragraph text |
 | Arrows, Shift + arrows (Path Selection) | move selected components by 1 or 10 px |
+| Shift + Up or Down (options bar field) | move by ten steps |
+| Shortcut of a command while a menu is open | close the menu and run the command |
 | Enter, Esc (pen) | finish the path, give it up |
 | Click an end of an open path (Pen) | continue that path |
 | Esc, then Esc (Freeform Pen) | hide the anchor points of the path, then leave it |
