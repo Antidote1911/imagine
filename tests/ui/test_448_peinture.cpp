@@ -139,19 +139,19 @@ private slots:
                     states.push_back(now());
                     fields.push_back(shown());
                 }
-                const auto at = [&](size_t i) { return qPrintable(QStringLiteral("%1 : pas %2").arg(QLatin1String(id)).arg(i)); };
+                const auto at = [&](size_t i) { return QStringLiteral("%1 : pas %2").arg(QLatin1String(id)).arg(i); };
                 for (size_t i = states.size() - 1; i-- > 0;) {
                     key(dlg, true);
                     rest();
-                    QVERIFY2(now() == states[i], at(i));
+                    QVERIFY2(now() == states[i], qPrintable(at(i)));
                 }
                 QCOMPARE(shown(), fields[0]);
                 key(dlg, true); // plus rien à défaire
-                QVERIFY2(now() == states[0], at(0));
+                QVERIFY2(now() == states[0], qPrintable(at(0)));
                 for (size_t i = 1; i < states.size(); ++i) {
                     key(dlg, false);
                     rest();
-                    QVERIFY2(now() == states[i], at(i));
+                    QVERIFY2(now() == states[i], qPrintable(at(i)));
                 }
                 QCOMPARE(shown(), fields.back());
             });

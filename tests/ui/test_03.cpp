@@ -5827,7 +5827,7 @@ private slots:
                     t.justify = justify;
                     t.boxW = w;
                     const auto info = layoutText(t);
-                    const auto name = [&](size_t i) { return qPrintable(QStringLiteral("largeur %1, ligne %2, justifié %3, %4").arg(w).arg(i).arg(int(justify)).arg(fractional)); };
+                    const auto name = [&](size_t i) { return QStringLiteral("largeur %1, ligne %2, justifié %3, %4").arg(w).arg(i).arg(int(justify)).arg(fractional); };
                     int at = 0;
                     for (size_t i = 0; i < info->lines.size(); ++i) {
                         const auto& l = info->lines[i];
@@ -5848,16 +5848,16 @@ private slots:
                         const double hyphen = l.hyphen ? l.hyphen->lines.front().carets.back() : 0;
                         if (l.hyphen) right = std::max(right, l.hyphenAt.x() + hyphen);
                         const double left = std::min_element(pens.begin(), pens.end(), [](const auto& a, const auto& b) { return a.second < b.second; })->second;
-                        QVERIFY2(std::abs(right - w) < 1.6, name(i)); // la ligne part de la droite
-                        QVERIFY2(left > -1.6, name(i));
-                        if (justify == J::All && text.trimmed().contains(u' ')) QVERIFY2(std::abs(left) < 1.6, name(i));
+                        QVERIFY2(std::abs(right - w) < 1.6, qPrintable(name(i))); // la ligne part de la droite
+                        QVERIFY2(left > -1.6, qPrintable(name(i)));
+                        if (justify == J::All && text.trimmed().contains(u' ')) QVERIFY2(std::abs(left) < 1.6, qPrintable(name(i)));
                         if (!l.hyphen) continue;
                         // Le trait d'union entre la dernière lettre et le mot hébreu à sa droite
                         const double last = pens.at(l.end - 1);
-                        QVERIFY2(l.hyphenAt.x() > last && l.hyphenAt.x() - last < 20, name(i));
+                        QVERIFY2(l.hyphenAt.x() > last && l.hyphenAt.x() - last < 20, qPrintable(name(i)));
                         const bool hebrew = info->text[l.start].unicode() > 0x500;
                         (hebrew ? mixed : alone)++;
-                        if (hebrew) QVERIFY2(pens.at(l.start) > l.hyphenAt.x() + hyphen, name(i));
+                        if (hebrew) QVERIFY2(pens.at(l.start) > l.hyphenAt.x() + hyphen, qPrintable(name(i)));
                     }
                     QCOMPARE(at, int(info->text.size()));
                 }
