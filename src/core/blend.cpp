@@ -348,6 +348,7 @@ void blendTextRow(uint8_t* d, const uint8_t* s, int n, uint8_t opacity, uint8_t 
     }
     const bool other = mode == BlendMode::Dissolve || mode == BlendMode::Behind || mode == BlendMode::Clear, normal = mode == BlendMode::Normal || mode == BlendMode::PassThrough;
     const bool special = fill < 255 && fillIsSpecial(mode);
+    if (special && fill == 0) return; // un Fond nul laisse le dessous tel quel (PhotoCraft #10985)
     const float f = special ? fill / 255.f : 1.f, op = opacity / 255.f * (special ? 1.f : fill / 255.f);
     // Les niveaux de 8 bits dans l'espace du mélange : un texte et un fond opaque n'en ont pas d'autres
     thread_local std::array<float, 256> table;
@@ -412,6 +413,7 @@ void blendRowFill(uint8_t* d, const uint8_t* s, int n, uint8_t opacity, uint8_t 
         blendRow(d, s, n, mul255(opacity, fill), mode, x0, y);
         return;
     }
+    if (fill == 0) return; // le dessous tel quel (PhotoCraft #10985)
     const float f = fill / 255.0f, op = opacity / 255.0f;
     for (int i = 0; i < n; ++i, d += 4, s += 4) {
         if (s[3] == 0) continue;

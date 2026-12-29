@@ -1081,6 +1081,7 @@ private:
         const Rect r = b.rect;
         const float op = opacity(l) * fill(l);
         const bool special = l.fillOpacity < 255 && fillIsSpecial(l.blend);
+        if (special && l.fillOpacity == 0) return; // le dessous tel quel (PhotoCraft #10985)
         const float k0 = special ? opacity(l) : op, f = special ? fill(l) : 1.f;
         for (size_t p = 0; p < b.px.size(); ++p) {
             const float k = k0 * at(m, p);
