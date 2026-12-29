@@ -30107,6 +30107,46 @@ static void testOutsideStrokeEmboss()
     CHECK(render(10, 1, true, true, BlendMode::Normal, 0) == render(10, 1, false, true, BlendMode::Normal, 0));
 }
 
+// Fondu avec la Forme d'historique : un pixel tiré prend la couleur entière de l'état source ; sous Verrouiller la transparence, son
+// alpha reste, même si la source est en partie transparente (PhotoCraft #19483)
+static void testDissolveHistoryLock()
+{
+    for (SampleType depth : {SampleType::U8, SampleType::U16, SampleType::F32})
+        for (bool lock : {false, true}) {
+            Document d(40, 40);
+            d.color.format = {ColorMode::Rgb, depth};
+            d.addLayer("Calque");
+            std::vector<float> now(40 * 40 * 4), then(now);
+            for (size_t i = 0; i < now.size(); i += 4) {
+                now[i + 1] = now[i + 3] = 1;
+                then[i] = 1;
+                then[i + 3] = 0.4f;
+            }
+            Plane past = d.layer(0);
+            writeNative(d.layer(0).pixels, d.color, d.bounds(), now.data());
+            writeNative(past.pixels, d.color, d.bounds(), then.data());
+            BrushSettings b;
+            b.size = 24;
+            b.hardness = 1;
+            b.opacity = 0.5f;
+            b.mode = BlendMode::Dissolve;
+            b.seed = 7;
+            BrushStroke s(d.layer(0), b, Rgba8{0, 0, 0, 255}, false, d.bounds());
+            s.setPreserveTransparency(lock);
+            s.setSource(PixelSource::of(past), true);
+            s.begin(20, 20, 1);
+            int taken = 0, other = 0;
+            for (int y = 10; y < 30; ++y)
+                for (int x = 10; x < 30; ++x) {
+                    const Rgba8 p = d.layer(0).pixels.pixel(x, y);
+                    const bool kept = p.g > 253 && p.r < 2 && p.a > 253;
+                    const bool copied = p.g < 2 && (lock ? p.r > 253 && p.a > 253 : std::abs(p.a - 102) < 2 && std::abs(p.r - p.a) < 2);
+                    taken += copied, other += !kept && !copied;
+                }
+            CHECK(taken > 60 && other == 0);
+        }
+}
+
 // Contour en dégradé d'un groupe (#24131) : la référence est la zone de travail hors des plans de travail.
 static void testGroupStrokeFrame()
 {
@@ -59468,6 +59508,7 @@ static void testEllipseEdge()
     X(testMeasuredToneRules) \
     X(testStrokeBands) \
     X(testOutsideStrokeEmboss) \
+    X(testDissolveHistoryLock) \
     X(testGroupStrokeFrame) \
     X(testGradientStrokeDither) \
     X(testRoundStroke) \

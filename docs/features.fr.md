@@ -2605,6 +2605,18 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - **Créer un rectangle…** et les boîtes voisines : la largeur et la hauteur ont chacune leur unité, en pixels à chaque
   ouverture.
 - **Le zoom redimensionne les fenêtres** vaut aussi pour 100 %, 200 %, Taille réelle et Taille d'impression.
+- Dans les boîtes de réglage, Courbes, Niveaux et Teinte/Saturation comprises, Ctrl+Z défait le dernier réglage et
+  Maj+Ctrl+Z le refait, même pour une couche, une plage ou un ton qui n'est plus affiché. La Correspondance des couleurs
+  fait exception.
+- Une boîte de réglage déplacée se rouvre au même endroit.
+- Tout sélecteur de couleurs ouvert prélève une couleur d'un clic sur l'image, quel que soit l'endroit d'où il a été
+  ouvert.
+- La Teinte de Noir et blanc et le cache d'Enregistrer pour le Web suivent la couleur en direct pendant le choix ;
+  Annuler rend celle d'avant.
+- Panneau **Calques** : le bouton fx ouvre les Options de fusion et la liste des effets. Le clic droit ouvre aussi son
+  menu, et celui de Nouveau calque de réglage.
+- **Forme d'historique** en mode Fondu, transparence verrouillée : chaque pixel touché reprend la couleur entière de la
+  source.
 - Dans le panneau **Caractère**, une valeur hors plage est remplacée par la plus proche.
 - Texte : outils Texte horizontal et vertical et les deux Masques de texte (`T`) : un clic pose un texte de point, un glisser un cadre de paragraphe ; police, style, taille, lissage, alignement et couleur dans la barre d'options et dans la barre des tâches contextuelle qui flotte sous le texte saisi (police, corps, couleur, alignement, texte déformé ; déplacée par sa poignée, position épinglée ou réinitialisée, Fenêtre › Barre des tâches contextuelle) ; Ctrl + Entrée ou Échap valide, Ctrl + . annule ; les calques de texte restent modifiables après une taille d'image ou une transformation ; menu Texte : lissage, orientation, Créer un tracé de travail, Convertir en forme, conversion point/paragraphe, Pixelliser le calque de texte
 - Pendant la saisie d'un texte, Alt+Retour arrière et Alt+Suppr effacent un mot. Ctrl+Maj+L, C, R, J ou F aligne tout le

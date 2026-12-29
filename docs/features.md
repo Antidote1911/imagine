@@ -2397,6 +2397,15 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - **Preferences > Export Clipboard**: when off, copied pixels can be pasted in Imagine, but not in other apps.
 - **Create Rectangle** and similar dialogs: width and height each have their own unit, back to pixels each time.
 - **Zoom Resizes Windows** also applies to 100%, 200%, Actual Size and Print Size.
+- In adjustment dialogs, including Curves, Levels and Hue/Saturation, Ctrl+Z undoes the last change and Shift+Ctrl+Z
+  redoes it, even for a channel, range or tone no longer shown. Color Lookup is the exception.
+- An adjustment dialog you moved reopens in the same place.
+- Any open Color Picker samples a color with a click on the image, wherever it was opened from.
+- Black & White Tint and the Save for Web matte follow the color live while you choose it; Cancel restores the previous
+  one.
+- **Layers** panel: the fx button opens Blending Options and the list of effects. Right-clicking also opens its menu,
+  and the New Adjustment Layer menu.
+- **History Brush** in Dissolve mode with locked transparency: each pixel it touches takes the full color of the source.
 - In the **Character** panel, an out-of-range value is replaced by the closest one.
 - Type: Horizontal and Vertical Type and the two Type Mask tools (`T`): a click starts point text, a drag a paragraph box; font, style, size, anti-aliasing, alignment and colour in the options bar and in the floating Contextual Task Bar under the text being typed (font, size, colour, alignment, Warp Text; drag it by its grip, pin or reset its position, Window › Contextual Task Bar); Ctrl+Enter or Esc commits, Ctrl+. cancels; text layers stay editable through resizing and transforms; Type menu: anti-aliasing, orientation, Create Work Path, Convert to Shape, point/paragraph conversion, Rasterize Type Layer
 - While editing text, Alt+Backspace and Alt+Delete delete a word. Ctrl+Shift+L, C, R, J or F aligns the whole text left,

@@ -16,6 +16,7 @@
 #include <QWindow>
 #include <QWheelEvent>
 #include <QApplication>
+#include <QDialog>
 #include <QWidget>
 #if defined(QT_FEATURE_xcb) && QT_FEATURE_xcb == 1 && __has_include(<QtGui/private/qtx11extras_p.h>)
 #include <QtGui/private/qtx11extras_p.h>
@@ -258,9 +259,21 @@ public:
             if (parentWidget() && parentWidget()->window()->windowHandle()) embed(this, parentWidget());
         } else if (view != geometry()) setGeometry(view);
         // La boîte reste cliquable là où elle couvre la vue : la fenêtre n'a pas de forme sous elle
-        if (QWidget* dlg = embedded_ ? nullptr : parentWidget()) {
-            const QRegion shape = QRegion(QRect(QPoint(0, 0), view.size())) - QRegion(dlg->frameGeometry().translated(-view.topLeft()));
-            if (shape != mask()) setMask(shape);
+        // Ni sous celles d'où elle est ouverte (le Style de calque d'un sélecteur de couleurs) : on n'y prélève pas l'image cachée
+        if (parentWidget()) {
+            const auto box = [&](const QWidget* w) { return w->frameGeometry().translated(-view.topLeft()); };
+            QRegion open(QRect(QPoint(0, 0), view.size())), shape = open - QRegion(box(parentWidget()->window()));
+            for (const QWidget* w = parentWidget()->window(); w->parentWidget();) {
+                w = w->parentWidget()->window();
+                if (!qobject_cast<const QDialog*>(w)) continue;
+                open -= QRegion(box(w));
+                shape -= QRegion(box(w));
+            }
+            if (open.isEmpty()) { // un espace de travail en pleine fenêtre : rien de l'image ne se voit
+                hide();
+                return;
+            }
+            if (!embedded_ && shape != mask()) setMask(shape);
         }
         if (!isVisible() && parentWidget() && parentWidget()->isVisible()) show();
         if (!picked_) {
@@ -472,6 +485,11 @@ void setPlainCursor(QWidget* pick, const QCursor& cursor)
 {
     pick->setProperty("pipette", QVariant());
     pick->setCursor(cursor);
+}
+
+void samplesImage(ColorPickerDialog& picker)
+{
+    if (source().colorPicker) source().colorPicker(picker);
 }
 
 int sampleSize() { return source().sampleSize ? std::max(1, source().sampleSize()) : 1; }

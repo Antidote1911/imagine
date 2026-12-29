@@ -57,6 +57,7 @@
 #include <QPainter>
 #include <QPushButton>
 #include <QRadioButton>
+#include <QRegularExpression>
 #include <QSettings>
 #include <QShortcut>
 #include <QSlider>
@@ -336,7 +337,8 @@ AdjustDialog::AdjustDialog(QWidget* parent, Session* session, const QString& tit
         commitTimer_->setSingleShot(true);
         commitTimer_->setInterval(400);
         connect(commitTimer_, &QTimer::timeout, this, [this] {
-            if (QApplication::mouseButtons() != Qt::NoButton) commitTimer_->start(); // curseur encore tenu
+            // Curseur encore tenu, ou Sélecteur de couleurs encore ouvert : Annuler y rend le réglage, sans état (PhotoCraft #8725)
+            if (QApplication::mouseButtons() != Qt::NoButton || QApplication::activeModalWidget()) commitTimer_->start();
             else flush();
         });
         if (host->layout()) host->layout()->addWidget(this);
@@ -932,7 +934,8 @@ public:
         setObjectName(QStringLiteral("dialogSteps"));
         settle_.setSingleShot(true);
         connect(&settle_, &QTimer::timeout, this, [this] {
-            if (QApplication::mouseButtons() != Qt::NoButton) settle_.start(50);
+            // Ni pendant un glisser, ni tant qu'une boîte ouverte par celle-ci (Sélecteur de couleurs, Options…) essaie ses valeurs
+            if (QApplication::mouseButtons() != Qt::NoButton || (QApplication::activeModalWidget() && QApplication::activeModalWidget() != dialog_)) settle_.start(50);
             else settle();
         });
         for (const bool back : {true, false})
@@ -941,32 +944,64 @@ public:
         for (auto* field : dialog->findChildren<QLineEdit*>())
             if (!qobject_cast<QAbstractSpinBox*>(field->parentWidget())) field->installEventFilter(this);
         // Les réglages d'un filtre dynamique ou d'une action n'arrivent qu'après l'affichage
-        QTimer::singleShot(0, this, [this] { QTimer::singleShot(0, this, [this] { if (now_.empty()) now_ = read(); }); });
+        QTimer::singleShot(0, this, [this] { QTimer::singleShot(0, this, [this] { if (now_.values.empty()) now_ = read(); }); });
     }
     void changed() { settle_.start(0); }
 
 private:
-    using Values = std::vector<std::string>;
+    struct State {
+        std::vector<std::string> values; // les champs, puis le réglage entier encodé d'une boîte qui en a un
+        QStringList presets;             // le nom montré par chaque liste de préréglages
+    };
 
-    Values read() const
+    // Aperçu et « Afficher plus d'options » ne sont pas des réglages
+    std::vector<std::pair<QCheckBox*, bool>> holdViewBoxes() const
     {
-        // La case Aperçu n'est pas un réglage
-        const QSignalBlocker block(dialog_->previewBox());
-        const bool preview = dialog_->previewBox()->isChecked();
-        dialog_->previewBox()->setChecked(true);
-        Values values, details;
-        ActionsPanel::captureDialog(dialog_, values, details);
-        dialog_->previewBox()->setChecked(preview);
-        return values;
+        std::vector<std::pair<QCheckBox*, bool>> held;
+        for (auto* box : dialog_->findChildren<QCheckBox*>())
+            if (box == dialog_->previewBox() || box->property("viewOnly").toBool()) {
+                const QSignalBlocker block(box);
+                held.emplace_back(box, box->isChecked());
+                box->setChecked(true);
+            }
+        return held;
+    }
+    static void release(const std::vector<std::pair<QCheckBox*, bool>>& held)
+    {
+        for (const auto& [box, on] : held) {
+            const QSignalBlocker block(box);
+            box->setChecked(on);
+        }
+    }
+    QList<QComboBox*> presetLists() const
+    {
+        return dialog_->findChildren<QComboBox*>(QRegularExpression(QStringLiteral("Preset$")));
+    }
+    State read() const
+    {
+        State state;
+        std::vector<std::string> details;
+        const auto held = holdViewBoxes();
+        ActionsPanel::captureDialog(dialog_, state.values, details);
+        release(held);
+        for (const auto* list : presetLists()) state.presets << list->currentText();
+        return state;
+    }
+    // Montrer une autre couche ou une autre plage de teintes ne change pas le réglage
+    bool same(const State& a, const State& b) const
+    {
+        return dialog_->adjustment() && !a.values.empty() && !b.values.empty() ? a.values.back() == b.values.back() : a.values == b.values;
     }
     void settle()
     {
         if (stepping_) return;
-        Values next = read();
-        if (now_.empty()) now_ = next;
-        if (next == now_) return;
+        State next = read();
+        if (now_.values.empty() || same(next, now_)) {
+            now_ = std::move(next);
+            return;
+        }
         // Un champ de texte a repris de lui-même la valeur d'avant
-        if (!undo_.empty() && undo_.back() == next) {
+        if (!undo_.empty() && same(undo_.back(), next)) {
             undo_.pop_back();
             redo_.push_back(std::exchange(now_, std::move(next)));
             return;
@@ -981,19 +1016,24 @@ private:
         settle();
         auto &from = back ? undo_ : redo_, &to = back ? redo_ : undo_;
         if (from.empty()) return;
+        const State target = std::move(from.back());
+        from.pop_back();
         stepping_ = true;
-        {
-            const QSignalBlocker block(dialog_->previewBox());
-            const bool preview = dialog_->previewBox()->isChecked();
-            const QVariant recorded = dialog_->property("recordedValues");
-            dialog_->previewBox()->setChecked(true);
-            ActionsPanel::applyDialog(dialog_, from.back());
-            dialog_->setProperty("recordedValues", recorded);
-            dialog_->previewBox()->setChecked(preview);
-        }
+        const QVariant recorded = dialog_->property("recordedValues");
+        const auto held = holdViewBoxes();
+        ActionsPanel::applyDialog(dialog_, target.values);
+        release(held);
+        dialog_->setProperty("recordedValues", recorded);
+        if (dialog_->adjustment())
+            if (const auto a = img::storedSmartAdjustment({target.values.back()})) dialog_->showAdjustment(*a);
+        const auto lists = presetLists();
+        for (qsizetype i = 0; i < std::min(lists.size(), target.presets.size()); ++i)
+            if (const int row = lists[i]->findText(target.presets[i]); row >= 0) {
+                const QSignalBlocker block(lists[i]);
+                lists[i]->setCurrentIndex(row);
+            }
         stepping_ = false;
         to.push_back(std::exchange(now_, read()));
-        from.pop_back();
         dialog_->changed();
     }
     bool eventFilter(QObject* field, QEvent* e) override
@@ -1013,8 +1053,8 @@ private:
 
     AdjustDialog* dialog_;
     QTimer settle_;
-    Values now_;
-    std::vector<Values> undo_, redo_;
+    State now_;
+    std::vector<State> undo_, redo_;
     bool stepping_ = false;
 };
 } // namespace
@@ -1024,6 +1064,27 @@ void AdjustDialog::keepSteps()
     if (embedded_ || steps_) return;
     auto* steps = new DialogSteps(this);
     steps_ = [steps] { steps->changed(); };
+}
+
+// Une boîte déplacée se rouvre au même endroit, ramenée dans l'écran ; chacune a le sien (PhotoCraft #1822)
+void AdjustDialog::keepPlace(QString name)
+{
+    const QString key = QStringLiteral("dialogPlaces/") + name.replace(QLatin1Char('/'), QLatin1Char('-'));
+    if (const QVariant kept = QSettings().value(key); kept.canConvert<QPoint>()) {
+        const QPoint at = kept.toPoint();
+        const QScreen* screen = QGuiApplication::screenAt(at);
+        if (!screen) screen = parentWidget() ? parentWidget()->screen() : QGuiApplication::primaryScreen();
+        const QRect room = screen->availableGeometry();
+        const QSize size = isVisible() || testAttribute(Qt::WA_Resized) ? this->size() : sizeHint();
+        move(std::clamp(at.x(), room.left(), std::max(room.left(), room.right() + 1 - size.width())),
+             std::clamp(at.y(), room.top(), std::max(room.top(), room.bottom() + 1 - size.height())));
+    }
+    // Le gestionnaire de fenêtres la place à l'ouverture : seul ce qui suit est un déplacement
+    const auto opened = std::make_shared<std::optional<QPoint>>();
+    QTimer::singleShot(200, this, [this, opened] { *opened = pos(); });
+    connect(this, &QDialog::finished, this, [this, opened, key] {
+        if (*opened && pos() != **opened) QSettings().setValue(key, pos());
+    });
 }
 
 bool AdjustDialog::run(const QString& label, bool layerCopy)
@@ -1038,11 +1099,9 @@ bool AdjustDialog::run(const QString& label, bool layerCopy)
         if (live_) live_->stop();
         return ok;
     }
-    // Un réglage dont chaque valeur est dans un champ ; les autres (Courbes, Niveaux, Teinte/Saturation…) en gardent hors d'eux
-    if (using K = img::Adjustment::Kind; adjustment_)
-        if (const K kind = adjustment_().kind; kind == K::BrightnessContrast || kind == K::Exposure || kind == K::Vibrance || kind == K::ClarityDehaze ||
-                                               kind == K::Light || kind == K::Grain || kind == K::Posterize || kind == K::Threshold)
-            keepSteps();
+    // La table d'une Correspondance de couleurs n'est pas reposée ainsi
+    if (adjustment_ && adjustment_().kind != img::Adjustment::Kind::ColorLookup) keepSteps();
+    if (!embedded_) keepPlace(label);
     if (embedded_) {
         // Le calque garde son réglage ; la boîte reste dans le panneau
         applied_ = committed_ = initial_ ? img::encodeAdjustment(*initial_) : std::vector<uint8_t>{};
@@ -2890,6 +2949,12 @@ bool runColorBalance(QWidget* parent, Session* session)
     preserve->setChecked(state->preserveLuminosity);
     tl->addWidget(preserve);
     showTone(1);
+    dlg.setRestore([=](const Adjustment& a) {
+        *state = a;
+        const QSignalBlocker block(preserve);
+        preserve->setChecked(a.preserveLuminosity);
+        showTone(tone);
+    });
     dlg.setReset([=] {
         // La luminosité conserve le choix courant, même après plusieurs réinitialisations.
         state->balance = {};
@@ -2960,6 +3025,14 @@ bool runBlackWhite(QWidget* parent, Session* session)
         syncing = false;
         state->tintColor = toFloats(swatch->color());
         edited();
+    });
+    // La teinte du sélecteur ouvert se voit dans l'image ; Annuler rend le réglage exact et le préréglage montré (PhotoCraft #8725)
+    swatch->setTrial([=, &dlg] {
+        return [=, &dlg, start = swatch->color(), kept = state->tintColor](const QColor& c) {
+            state->tintColor = c == start ? kept : toFloats(c);
+            swatch->setColorQuietly(c);
+            dlg.changed();
+        };
     });
     auto* tintRow = new QWidget;
     auto* tr = new QHBoxLayout(tintRow);
@@ -3133,6 +3206,9 @@ bool runPhotoFilter(QWidget* parent, Session* session)
     QObject::connect(filter, &QComboBox::currentIndexChanged, &dlg, [=, &dlg] {
         byFilter->setChecked(true);
         dlg.changed();
+    });
+    dlg.setRestore([=](const Adjustment& a) {
+        if (byColor->isChecked()) swatch->setColorQuietly(QColor::fromRgbF(a.filterColor[0], a.filterColor[1], a.filterColor[2]));
     });
     dlg.setReset([=] {
         const Adjustment neutral;
@@ -3412,6 +3488,10 @@ bool runGradientMap(QWidget* parent, Session* session, const QColor& from, const
         state->gradientMethod = methodAt(method);
         showStrip();
         dlg.changed();
+    });
+    dlg.setRestore([=](const Adjustment& a) {
+        *state = a;
+        showStrip();
     });
     dlg.setReset([=] {
         *state = Adjustment{.kind = Adjustment::Kind::GradientMap};
@@ -3734,6 +3814,7 @@ bool runShadowsHighlights(QWidget* parent, Session* session)
     dlg.addRow(saveDefaults);
     auto* showMore = new QCheckBox(QObject::tr("Afficher plus d'options"));
     showMore->setObjectName(QStringLiteral("more"));
+    showMore->setProperty("viewOnly", true);
     dlg.addRow(showMore);
     const auto apply = [&dlg, more](bool on) {
         for (QWidget* w : more) w->setVisible(on);
@@ -3801,6 +3882,7 @@ bool runShadowsHighlights(QWidget* parent, Session* session)
                               return make(small);
                           }, 0, -1};
     });
+    dlg.keepSteps();
     if (!dlg.run(QObject::tr("Tons foncés/Tons clairs"))) return false;
     if (dlg.ordinary()) last = values();
     return true;

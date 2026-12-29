@@ -637,7 +637,15 @@ void SaveForWebDialog::buildSettings(QWidget* column)
         matte_->setFixedSize(40, 22);
         connect(matte_, &QToolButton::clicked, this, [this] {
             const img::Rgb8 m = settings_.matte.value_or(img::Rgb8{255, 255, 255});
-            const QColor c = ColorPickerDialog::getColor(QColor(m[0], m[1], m[2]), this, tr("Choisir la couleur du cache"));
+            // Le cache suit le sélecteur ouvert ; Annuler rend celui d'avant et les couleurs modifiées (PhotoCraft #8725)
+            const QColor start(m[0], m[1], m[2]);
+            const auto show = [this, start, matte = settings_.matte, shifted = shifted_](const QColor& picked) {
+                settings_.matte = picked == start ? matte : img::Rgb8{static_cast<uint8_t>(picked.red()), static_cast<uint8_t>(picked.green()), static_cast<uint8_t>(picked.blue())};
+                syncControls();
+                settingsChanged(true);
+                if (picked == start) shifted_ = shifted, refresh();
+            };
+            const QColor c = ColorPickerDialog::getColor(start, this, tr("Choisir la couleur du cache"), show);
             if (!c.isValid()) return;
             settings_.matte = img::Rgb8{static_cast<uint8_t>(c.red()), static_cast<uint8_t>(c.green()), static_cast<uint8_t>(c.blue())};
             syncControls();

@@ -193,7 +193,13 @@ public:
     void addBeside(QWidget* field, int rows); // à droite des dernières lignes
     int rowCount() const { return rows_; } // la prochaine ligne
     void enableRows(int from, int to, bool on);
-    void keepSteps(); // Ctrl+Z et Maj+Ctrl+Z défont et refont les réglages de la boîte ; tous doivent être dans ses champs
+    void keepSteps(); // Ctrl+Z et Maj+Ctrl+Z défont et refont les réglages de la boîte : ses champs, et setRestore() pour le reste
+    // Ce que applyDialog ne repose pas : l'état gardé hors des champs
+    void setRestore(std::function<void(const img::Adjustment&)> restore) { restore_ = std::move(restore); }
+    void showAdjustment(const img::Adjustment& a) const
+    {
+        if (restore_) restore_(a);
+    }
     void toggleWithAltP(); // Alt+P bascule l'aperçu et l'annonce (Niveaux, Exposition ; PhotoCraft #25745)
     void showRows(int from, int to, bool on); // montre ou cache les lignes from à to − 1
     void changed();
@@ -270,6 +276,7 @@ public:
 
 private:
     void refresh();
+    void keepPlace(QString name);
     QPushButton* cancel_ = nullptr;
     int layerIndex() const; // le calque modifié, retrouvé par son identifiant
     int layer_ = -1;
@@ -292,6 +299,7 @@ private:
     std::function<LiveFilter()> liveBuild_;
     LivePreview* live_ = nullptr;
     std::function<void(bool)> ownPreview_;
+    std::function<void(const img::Adjustment&)> restore_;
     std::function<void()> steps_; // keepSteps() : un réglage vient de changer
     bool pending_ = false, finishes_ = false, closing_ = false;
     int rows_ = 0;

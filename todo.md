@@ -40,6 +40,13 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 ### Après la version 0.48.0
 
+- [x] Menu du bouton fx du panneau Calques : il ne contenait qu'un filet, construit avant les commandes. Corrigé, série 442 ; à
+      citer dans les notes de version.
+- [x] Peinture et boîtes, série 442 (`test_448_peinture.cpp`) : couleur en direct (#8725), prélèvement par tout sélecteur
+      (#21906), place des boîtes de réglage (#1822), clic droit sur fx et Nouveau calque de réglage (#1680).
+- [ ] Prélèvement par tout sélecteur (#21906) : la découpe de la fenêtre de prise sous les boîtes est à voir sur un écran.
+- [ ] Boîtes de réglage plus hautes que l'écran : les faire défiler (#1822).
+- [ ] Développement RAW en calque de réglage (#1755).
 - [x] Recherche, profils et presse-papiers, série 442 (`test_447_objetsa.cpp`) : l'occurrence est choisie dans la saisie de son
       calque (#14667), « Mémoriser ce choix » du profil incorporé (#5208), Exporter le presse-papiers (#1986), une unité par champ
       dans Créer une forme (#7922), fenêtre qui suit 100 % et 200 % (#18194), guillemet dans un XPM2.
@@ -53,8 +60,9 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       d'alignement (#16708), mode Bitmap (#10484, #17702), opacités tapées de suite (#20305), moyenne de la Pipette au zoom de la
       vue (#11751).
 - [ ] Balise EXIF et règles de couleur pour Ouvrir en tant qu'objet dynamique (#204).
-- [ ] Ctrl+Z dans Courbes, Niveaux, Teinte/Saturation, Balance des couleurs, Noir et blanc, Mélangeur de couches, Filtre photo et
-      Correction sélective (#4697) : leurs réglages vivent en partie hors des champs.
+- [x] Ctrl+Z dans Courbes, Niveaux, Teinte/Saturation et les autres boîtes de réglage (#4697), série 442
+      (`test_448_peinture.cpp`). L'état gardé hors des champs revient par `AdjustDialog::setRestore`.
+- [ ] Ctrl+Z dans la boîte Correspondance des couleurs.
 - [x] Texte, fichiers et calques, série 441 (`test_443_objetsa.cpp`) : place d'un nouveau calque près d'un groupe ouvert ou
       verrouillé (#4329), avertissement d'un PSD indexé ou Bitmap aplati (#4816), types de la boîte Ouvrir (#6337, #14055), XPM2
       (#4264), ICO (#4357, #4405), extension selon le type choisi (#4328, #4394, #6121), saisie ouverte par l'orthographe
@@ -83,7 +91,7 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 - [x] Galerie de filtres : elle avait déjà ses Ctrl+Z, Maj+Ctrl+Z et Ctrl+Y (#18553).
 - [ ] Enregistrement : l'échec de la mise sur disque du dossier n'est pas signalé (#5420).
 - [ ] Remplissage d'après le contenu : aperçu réduit au-delà de 4096 px (#6530).
-- [ ] Fondu sous Verrouiller la transparence avec la Forme d'historique à comparer (#19483).
+- [x] Fondu sous Verrouiller la transparence avec la Forme d'historique (#19483), série 442 (`testDissolveHistoryLock`).
 - [x] Texte, série 439 (`test_439_objetsa.cpp`) : mot surligné par l'orthographe (#14188), glyphes récents (#30333), pointeur au
       bouton tenu sur un tracé (#6230), nom de police PSD après MT (#608), petites capitales de la police (#1644). Un texte
       existant en petites capitales change d'aspect quand il est redessiné, si sa police a les siennes.
