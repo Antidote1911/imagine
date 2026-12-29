@@ -2839,7 +2839,9 @@ bool runBlackWhite(QWidget* parent, Session* session)
         std::vector<std::array<float, 3>> all;
         if (dlg.editingLayer()) {
             belowPixels(session, dlg.editedLayer(), [&](int r, int g, int b) { all.push_back({r / 255.0f, g / 255.0f, b / 255.0f}); });
-        } else if (const std::optional<img::Plane> target = session->paintTargetBeforePreview()) {
+        } else if (const std::optional<img::Plane> target = session->smartFilterPending() && session->smartFilterTarget()
+                                                                 ? session->filterInput() // sous le filtre dynamique (PhotoCraft #9301)
+                                                                 : session->paintTargetBeforePreview()) {
             const img::Rect area = target->bounds().intersected(session->doc().bounds());
             std::vector<uint8_t> row(static_cast<size_t>(std::max(area.w, 0)) * 4);
             for (int y = area.y; y < area.bottom(); ++y) {

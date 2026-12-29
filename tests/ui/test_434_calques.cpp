@@ -484,6 +484,39 @@ private slots:
         QCOMPARE(wand(), (img::Rect{0, 0, 10, 40}));
         s->setUnsaved(false);
     }
+
+    // Noir et blanc en filtre dynamique : Auto lit l'entrée du filtre, au premier passage comme en le rouvrant
+    void blackWhiteAutoReadsUnderTheSmartFilter()
+    {
+        MainWindow w;
+        w.show();
+        Session* s = w.newDocument(40, 30, true)->session();
+        s->doc().activeLayer()->pixels.fillRect({0, 0, 20, 30}, {204, 51, 51, 255});
+        s->doc().activeLayer()->pixels.fillRect({20, 0, 20, 30}, {51, 204, 51, 255});
+        s->commit(QStringLiteral("Remplir"));
+        const auto autoMix = [&](const std::function<void()>& open, bool keep) {
+            QList<double> mix;
+            QTimer::singleShot(0, &w, [&] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if (!dlg) return;
+                QTRY_VERIFY(s->previewing());
+                dlg->findChild<QPushButton*>(QStringLiteral("bwAuto"))->click();
+                for (const auto* f : dlg->findChildren<QDoubleSpinBox*>()) mix << f->value();
+                keep ? dlg->accept() : dlg->reject();
+            });
+            open();
+            return mix;
+        };
+        QAction* command = w.command(QStringLiteral("image.adjustments.blackWhite"));
+        const QList<double> plain = autoMix([&] { command->trigger(); }, false);
+        QVERIFY(plain.size() >= 6);
+        w.command(QStringLiteral("layer.smartObjects.convertToSmartObject"))->trigger();
+        QVERIFY(s->doc().activeLayer()->smart);
+        QCOMPARE(autoMix([&] { command->trigger(); }, true), plain);
+        QCOMPARE(s->doc().activeLayer()->smart->filters.size(), size_t(1));
+        QCOMPARE(autoMix([&] { w.editSmartFilter(s->doc().active(), 0); }, false), plain);
+        s->setUnsaved(false);
+    }
 };
 
 static const UiTestsIn<UiTest434Calques> registered;
