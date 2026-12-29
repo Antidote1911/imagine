@@ -71,6 +71,51 @@ private slots:
         QVERIFY(done);
         w.dropDocuments();
     }
+
+    // Courbes : le tracé grandit avec la boîte, qui rouvre à sa taille, et avec la largeur du panneau (PhotoCraft #8984)
+    void curvesGrowWithTheirBox()
+    {
+        MainWindow w;
+        w.show();
+        w.newDocument(60, 40, false);
+        QSize size;
+        for (const bool again : {false, true}) {
+            bool done = false;
+            QTimer::singleShot(50, &w, [&] {
+                auto* dlg = qobject_cast<AdjustDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                const auto close = qScopeGuard([&] { if (dlg->isVisible()) dlg->reject(); });
+                auto* curve = dynamic_cast<CurveEditor*>(dlg->findChild<QWidget*>(QStringLiteral("curve")));
+                QVERIFY(curve);
+                if (again) QCOMPARE(dlg->size(), size);
+                else {
+                    const QSize was = curve->size();
+                    dlg->resize(dlg->size() + QSize(200, 200));
+                    QTRY_VERIFY(curve->width() >= was.width() + 150 && curve->height() >= was.height() + 150);
+                    size = dlg->size();
+                }
+                // Un clic au milieu du carré y pose un point
+                QTest::mouseClick(curve, Qt::LeftButton, {}, curve->rect().center());
+                QCOMPARE(curve->points().size(), size_t(3));
+                QVERIFY(std::abs(curve->points()[1].first - 0.5f) < 0.01f);
+                if (const auto dir = qEnvironmentVariable("IMAGINE_CAPTURES"); !dir.isEmpty()) dlg->grab().save(dir + QStringLiteral("/courbes.png"));
+                done = true;
+            });
+            w.command(QStringLiteral("image.adjustments.curves"))->trigger();
+            QVERIFY(done);
+        }
+        QWidget host;
+        auto* column = new QVBoxLayout(&host);
+        column->setContentsMargins(0, 0, 0, 0);
+        auto* curve = new CurveEditor([] {});
+        curve->grow(true);
+        column->addWidget(curve);
+        column->addStretch(1);
+        host.resize(420, 700);
+        host.show();
+        QTRY_COMPARE(curve->size(), QSize(420, 420));
+        w.dropDocuments();
+    }
 };
 
 static const UiTestsIn<UiTest432Reglages> registered;

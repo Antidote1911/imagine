@@ -2252,6 +2252,12 @@ bool runCurves(QWidget* parent, Session* session)
     gl->addLayout(modes);
     gl->addWidget(editor);
     dlg.addRow(graph);
+    editor->grow(dlg.embedded());
+    if (!dlg.embedded()) {
+        dlg.setSizeGripEnabled(true);
+        if (const QSize last = remembered(QStringLiteral("curvesSize"), QSize()).toSize(); !last.isEmpty()) dlg.resize(last);
+        QObject::connect(&dlg, &QDialog::finished, &dlg, [&dlg] { remember(QStringLiteral("curvesSize"), dlg.size()); });
+    }
     auto* fields = new QWidget;
     auto* fl = new QHBoxLayout(fields);
     fl->setContentsMargins(0, 0, 0, 0);
