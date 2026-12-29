@@ -732,6 +732,7 @@ bool readPsdLayer(Reader& r, Layer& layer)
     if (frozen > 1 || source > static_cast<uint8_t>(psd::SmartSource::Library) || sameSmart > 1 ||
         (sameSmart && !layer.smart) || !psdBytes(r, d->ranges) || !psdBlocks(r, d->blocks) || r.left()) return false;
     d->frozen = frozen != 0;
+    d->live = layer.smart || layer.text;
     d->source = static_cast<psd::SmartSource>(source);
     if (sameSmart) d->smart = layer.smart;
     d->revision = layer.pixels.revision();

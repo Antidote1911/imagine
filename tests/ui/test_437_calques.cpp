@@ -288,6 +288,47 @@ private slots:
         }
     }
 
+    // Un objet dynamique ou un texte lu d'un PSD puis pixellisé s'enregistre en pixels (PhotoCraft #4034)
+    void rasterizedPsdLayerStaysPixels()
+    {
+        MainWindow w;
+        w.show();
+        for (const bool smart : {true, false}) {
+            img::Document d = smart ? lined() : img::Document(400, 300);
+            if (!smart) {
+                img::TextContent t;
+                t.text = "Mot";
+                t.size = 40;
+                t.m = {1, 0, 0, 1, 60, 150};
+                img::Layer l;
+                l.name = "Mot";
+                l.text = std::make_shared<const img::TextContent>(t);
+                renderTextLayer(l);
+                d.restore({l}, 0);
+            }
+            std::string error;
+            Session* s = w.newDocument(400, 300, false)->session();
+            QVERIFY(img::readPsd(img::writePsd(d, error), s->doc(), error));
+            s->commit(QStringLiteral("Lu"));
+            QVERIFY(smart ? bool(s->doc().activeLayer()->smart) : bool(s->doc().activeLayer()->text));
+            // Intact, il reste modifiable
+            img::Document back(1, 1);
+            QVERIFY(img::readPsd(img::writePsd(s->doc(), error), back, error));
+            QVERIFY(smart ? bool(back.activeLayer()->smart) : bool(back.activeLayer()->text));
+            w.command(QStringLiteral("layer.rasterize.layer"))->trigger();
+            QVERIFY(!s->doc().activeLayer()->smart && !s->doc().activeLayer()->text);
+            const auto own = img::encodeDocument(s->doc());
+            img::Document saved(1, 1);
+            QVERIFY(img::decodeDocument(own.data(), own.size(), saved, error));
+            for (const img::Document* from : {static_cast<const img::Document*>(&s->doc()), static_cast<const img::Document*>(&saved)}) {
+                QVERIFY(img::readPsd(img::writePsd(*from, error), back, error));
+                QVERIFY(!back.activeLayer()->smart && !back.activeLayer()->text);
+                QCOMPARE(img::contentBounds(*back.activeLayer()), img::contentBounds(*s->doc().activeLayer()));
+            }
+            s->setUnsaved(false);
+        }
+    }
+
     // Réinitialiser les transformations ramène aussi les masques de l'objet
     void resetTransformMovesTheMasksBack()
     {

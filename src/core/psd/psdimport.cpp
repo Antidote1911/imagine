@@ -338,6 +338,7 @@ void Reading::freeze(Layer& l, SmartSource source)
     d->frozen = true;
     d->source = source;
     d->smart = l.smart;
+    d->live = l.smart || l.text;
     d->revision = l.pixels.revision();
     d->x = l.x;
     d->y = l.y;

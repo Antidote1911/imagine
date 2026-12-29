@@ -16,6 +16,7 @@ namespace img::psd {
 
 bool originalPixels(const Layer& l)
 {
+    if (l.psd && l.psd->live && !l.smart && !l.text) return false;
     return l.psd && l.psd->frozen && l.pixels.revision() == l.psd->revision && l.x == l.psd->x && l.y == l.psd->y;
 }
 

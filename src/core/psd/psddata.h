@@ -28,6 +28,7 @@ struct LayerData {
     // Les pixels du calque tels que lus : image d'un texte, d'un objet ou d'une forme que nous ne savons pas refaire.
     // Tant qu'ils n'ont pas bougé, les blocs d'origine restent vrais.
     bool frozen = false;
+    bool live = false; // lu comme un texte ou un objet dynamique que nous savons refaire : pixellisé, ses blocs ne valent plus
     uint64_t revision = 0;
     int x = 0, y = 0;
     Rect rect; // le cadre du calque tel que lu, marges vides comprises
