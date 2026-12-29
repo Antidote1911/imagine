@@ -675,6 +675,23 @@ static QByteArray withOnePlane(const QByteArray& data)
     return fixed;
 }
 
+// XPM2, le même texte sans les guillemets du C : Qt ne lit que XPM3 (PhotoCraft #4264)
+static QByteArray asXpm3(const QByteArray& data)
+{
+    if (!data.startsWith("! XPM2\n") && !data.startsWith("! XPM2\r\n")) return data;
+    QByteArray out("/* XPM */\nstatic char* image[] = {\n");
+    bool header = false;
+    for (QByteArray line : data.mid(data.indexOf('\n') + 1).split('\n')) {
+        if (line.endsWith('\r')) line.chop(1);
+        // Avant l'en-tête, des remarques ; après lui, « ! » peut être une clé de la palette
+        if (!header && (line.isEmpty() || line.startsWith('!'))) continue;
+        if (line.isEmpty()) continue;
+        header = true;
+        out += '"' + line + "\",\n";
+    }
+    return out + "};\n";
+}
+
 // Les rangées d'un BMP tiennent un multiple de quatre octets ; Qt laisse au hasard ceux qui suivent une rangée de gris
 static void clearBmpPadding(QByteArray& data)
 {
@@ -793,7 +810,7 @@ bool read(const QString& path, const QByteArray& wanted, img::Document& doc, QSt
         return false;
     }
     QBuffer buffer;
-    buffer.setData(withOnePlane(data));
+    buffer.setData(asXpm3(withOnePlane(data)));
     buffer.open(QIODevice::ReadOnly);
     QImageReader reader(&buffer);
     if (format == "webp" || (format.isEmpty() && isWebp(data))) {

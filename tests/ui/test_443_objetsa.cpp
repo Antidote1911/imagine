@@ -125,6 +125,31 @@ private slots:
             if (!known.contains(p)) left << p;
         QVERIFY2(left.isEmpty(), qPrintable(left.join(QLatin1Char(' '))));
     }
+
+    // XPM2, sans les guillemets du C ; « ! » et l'espace peuvent être des clés de la palette (PhotoCraft #4264)
+    void xpm2_443()
+    {
+        QTemporaryDir dir;
+        const auto pixels = [&](const QByteArray& text) {
+            const QString path = dir.filePath(QStringLiteral("a.xpm"));
+            QFile f(path);
+            if (!f.open(QIODevice::WriteOnly) || f.write(text) != text.size()) return QList<QRgb>();
+            f.close();
+            img::Document d(1, 1);
+            QString error;
+            if (!imageio::read(path, {}, d, error)) return QList<QRgb>();
+            QList<QRgb> out;
+            for (int y = 0; y < d.height(); ++y)
+                for (int x = 0; x < d.width(); ++x) {
+                    const img::Rgba8 p = d.layer(0).pixels.pixel(x - d.layer(0).x, y - d.layer(0).y);
+                    out << qRgba(p.r, p.g, p.b, p.a);
+                }
+            return out;
+        };
+        const QList<QRgb> expected{qRgba(255, 0, 0, 255), qRgba(0, 0, 0, 0), qRgba(0, 0, 255, 255), qRgba(255, 0, 0, 255)};
+        QCOMPARE(pixels("! XPM2\n! une remarque\n\n2 2 3 1\n! c #FF0000\n  c None\nb c #0000FF\n! \nb!\n"), expected);
+        QCOMPARE(pixels("! XPM2\r\n2 2 3 1\r\n! c #FF0000\r\n  c None\r\nb c #0000FF\r\n! \r\nb!\r\n"), expected);
+    }
 };
 
 static const UiTestsIn<UiTest443ObjetsA> registered;
