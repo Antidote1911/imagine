@@ -328,6 +328,50 @@ private slots:
         s->setUnsaved(false);
     }
 
+    // L'outil Image ne trace pas de cadre en Bitmap ni en Couleurs indexées (PhotoCraft #13886)
+    void frameToolModes420()
+    {
+        MainWindow w;
+        w.resize(1400, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        for (const auto mode : {img::ColorMode::Bitmap, img::ColorMode::Indexed, img::ColorMode::Grayscale}) {
+            CanvasWidget* c = openIn(w, mode);
+            QVERIFY(c);
+            w.setTool(Tool::Frame);
+            const int layers = c->session()->doc().layerCount(), step = c->session()->history().index();
+            drag(c, {40, 40}, {120, 100});
+            const bool made = c->session()->doc().layerCount() > layers;
+            QCOMPARE(made, mode == img::ColorMode::Grayscale);
+            QCOMPARE(c->session()->history().index() > step, made);
+            c->session()->setUnsaved(false);
+        }
+    }
+
+    // Échap pendant le tracé d'un cadre le fait tel quel (PhotoCraft #13866)
+    void frameEscape420()
+    {
+        MainWindow w;
+        CanvasWidget* c = open(w);
+        QVERIFY(c);
+        Session* s = c->session();
+        w.setTool(Tool::Frame);
+        const int layers = s->doc().layerCount();
+        for (const bool far : {false, true}) {
+            mouse(c, QEvent::MouseButtonPress, {50, 50});
+            mouse(c, QEvent::MouseMove, {51, 51});
+            if (far) mouse(c, QEvent::MouseMove, {150, 120});
+            QTest::keyClick(c, Qt::Key_Escape);
+            QCOMPARE(s->doc().layerCount() > layers, far); // sur place, rien
+            mouse(c, QEvent::MouseMove, {200, 200});
+            mouse(c, QEvent::MouseButtonRelease, {200, 200});
+        }
+        const auto b = s->doc().activeLayer()->vmask->path.controlBounds();
+        QVERIFY(b && std::abs((*b)[2] - 150) <= 1 && std::abs((*b)[3] - 120) <= 1);
+        QCOMPARE(s->doc().layerCount(), layers + 1);
+        s->setUnsaved(false);
+    }
+
     // Un document Bitmap ne se tourne pas : Rotation › Paramétrée et Redresser grisés, un glisser hors du cadre le déplace, un recadrage
     // incliné joué par une action est refusé (PhotoCraft #14509, #17678)
     void bitmapCropStaysUpright420()

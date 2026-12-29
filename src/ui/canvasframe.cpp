@@ -111,6 +111,7 @@ void CanvasWidget::framePress(QPointF pos, Qt::KeyboardModifiers mods)
     bool border = false;
     const int f = part >= 0 ? img::frameOf(d, d.activeOrNone()) : img::frameAt(d, at.x(), at.y(), 5 / zoom_, &border);
     if (f < 0) {
+        if (const auto mode = d.color.format.mode; mode == img::ColorMode::Bitmap || mode == img::ColorMode::Indexed) return; // aucun cadre (PhotoCraft #13886)
         shapeStart_ = shapeEnd_ = snapPoint(at);
         shapeMods_ = mods;
         drag_ = Drag::Shape;
@@ -224,7 +225,14 @@ void CanvasWidget::frameRelease()
 
 bool CanvasWidget::frameKey(QKeyEvent* e, QPoint delta)
 {
-    if (e->key() == Qt::Key_Escape && (drag_ == Drag::FrameEdit || drag_ == Drag::Shape)) {
+    if (e->key() == Qt::Key_Escape && drag_ == Drag::Shape) { // le cadre est fait tel qu'il est tracé (PhotoCraft #13866)
+        const img::Path drawn = draggedShape();
+        cancelFrameDrag();
+        commitFrame(drawn);
+        updateCursorShape();
+        return true;
+    }
+    if (e->key() == Qt::Key_Escape && drag_ == Drag::FrameEdit) {
         cancelFrameDrag();
         return true;
     }
