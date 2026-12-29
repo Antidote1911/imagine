@@ -2218,6 +2218,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - **Minimize**, in a panel tab's menu, keeps only the tabs of the group. Click a tab to open it again.
 - A panel dragged out of an icon column and then closed leaves the column. The **Window** menu brings it back.
 - Alt-click **Filter › Last Filter** to reopen a plug-in's dialog too, with its last settings.
+- Photoshop actions play the steps that place, replace, relink or export a local file.
+- An action never replaces a RAW photo or the file of an open document with smart object contents.
 - In the **Character** panel, an out-of-range value is replaced by the closest one.
 - Type: Horizontal and Vertical Type and the two Type Mask tools (`T`): a click starts point text, a drag a paragraph box; font, style, size, anti-aliasing, alignment and colour in the options bar and in the floating Contextual Task Bar under the text being typed (font, size, colour, alignment, Warp Text; drag it by its grip, pin or reset its position, Window › Contextual Task Bar); Ctrl+Enter or Esc commits, Ctrl+. cancels; text layers stay editable through resizing and transforms; Type menu: anti-aliasing, orientation, Create Work Path, Convert to Shape, point/paragraph conversion, Rasterize Type Layer
 - While editing text, Alt+Backspace and Alt+Delete delete a word. Ctrl+Shift+L, C, R, J or F aligns the whole text left,

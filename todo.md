@@ -40,6 +40,14 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 ### Après la version 0.48.0
 
+- [x] Actions Photoshop, série 431 (`test_429_fichiers.cpp`, #10603) : Importer, Dispersion avec sa carte et les quatre étapes de
+      fichier des objets dynamiques prennent un chemin local complet ; Attribuer un profil, courbes de dégradé, plans de travail
+      d'après des groupes, fond de plan, compositions de calques et Réduire tous les groupes sont lus, joués et réécrits.
+- [x] Exporter le contenu et Convertir en objet lié refusent une photo RAW ou un fichier PostScript, quel que soit son nom. Une
+      étape d'action refuse aussi le fichier d'un document ouvert et ceux dont viennent ses objets liés et ses métrages.
+- [ ] Étapes Photoshop encore gardées sans être jouées : Dispersion en Juxtaposer ou Boucler, Enregistrer pour le Web, étape
+      conditionnelle, orthographe, relevé de mesures, images d'animation d'après les calques (#34810).
+- [ ] Changer le fond d'un plan de travail dans Propriétés ne s'enregistre pas dans une action.
 - [x] Tracés, formes et panneaux, série 430 (`test_430_objetsb.cpp`) : Alt + glisser d'un segment copie le sous-tracé (#13211,
       #13216) ; rotation avec Maj par pas de 15° depuis l'angle du départ (#11099) ; L et H au centième et avec une unité pour
       toute forme (#22745, #28395, #28400) ; échantillonnages de couleur gardés sur leur pixel quand un plan de travail agrandit
