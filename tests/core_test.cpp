@@ -53602,7 +53602,7 @@ void testSmartObjects()
         CHECK(!setSmartInterpolation(t, Resample::Nearest) && !setSmartInterpolation(t, Resample::Automatic));
         CHECK(setSmartInterpolation(t, Resample::Bilinear) && t.pixelAt(15, 13).b > 0);
         CHECK(setSmartInterpolation(t, Resample::Bicubic) && t.pixelAt(15, 13) == initial);
-        // La préférence Interpolation de l'image, sans ses variantes, dessine l'objet transformé ; le choix des Propriétés
+        // La préférence Interpolation de l'image dessine l'objet transformé ; le choix des Propriétés
         // l'emporte (PhotoCraft #28338)
         {
             const Homography still = homographyOf(Affine::translation(0, 0));
@@ -53613,7 +53613,8 @@ void testSmartObjects()
             CHECK(named.smart->method == Resample::Nearest && named.smart->drawn == Resample::Bilinear && named.pixelAt(15, 13).b == 0);
             named = l;
             CHECK(transformSmartObject(named, still, {}, Resample::BicubicSharper));
-            CHECK(!named.smart->method && named.smart->drawn == Resample::Bicubic && named.pixelAt(15, 13) == initial);
+            CHECK(!named.smart->method && named.smart->drawn == Resample::BicubicSharper); // avec sa variante (PhotoCraft #28339)
+            CHECK(transformSmartObject(named, still, {}, Resample::Bicubic) && named.pixelAt(15, 13) == initial);
             CHECK(transformSmartObject(named, still, {}, Resample::Nearest) && !named.smart->method && named.pixelAt(15, 13).b == 0);
             CHECK(transformSmartObject(named, still) && named.pixelAt(15, 13).b == 0); // un autre rendu la reprend
         }

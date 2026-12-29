@@ -1,0 +1,239 @@
+#include "common.h"
+
+#include "textrender.h"
+
+#include "../../src/core/channels.h"
+#include "../../src/core/colormode.h"
+#include "../../src/core/effects.h"
+#include "../../src/core/fileformat.h"
+#include "../../src/core/layermask.h"
+#include "../../src/core/psd/psd.h"
+#include "../../src/core/psd/psddata.h"
+#include "../../src/core/smartobject.h"
+#include "../../src/core/tifflayers.h"
+#include "../../src/core/transform.h"
+
+// Méthode de dessin des objets dynamiques, leurs masques, lot 437
+class UiTest437Calques : public UiTests {
+    Q_OBJECT
+
+    using R = img::Resample;
+
+    // 400 × 300, un objet dynamique de 200 × 150 en (100, 75) : gris 128, une ligne noire tous les 10 pixels (mesures de PhotoCraft)
+    static img::Document lined()
+    {
+        img::Document d(400, 300);
+        d.addLayer("Lignes");
+        auto& px = d.layer(0).pixels;
+        px.fillRect({100, 75, 200, 150}, {128, 128, 128, 255});
+        for (int x = 100; x < 300; x += 10) px.fillRect({x, 75, 1, 150}, {0, 0, 0, 255});
+        for (int y = 75; y < 225; y += 10) px.fillRect({100, y, 200, 1}, {0, 0, 0, 255});
+        img::convertToSmartObject(d);
+        return d;
+    }
+
+    static img::Homography about(double sx, double sy) { return img::homographyOf(img::Affine{sx, 0, 0, sy, 200 - 200 * sx, 150 - 150 * sy}); }
+
+    static img::Layer drawn(const img::Document& d, const img::Homography& h, R method)
+    {
+        img::Layer l = d.layer(0);
+        img::transformSmartLayer(l, h, method);
+        return l;
+    }
+
+    // Les valeurs de rouge sur du blanc
+    static std::vector<int> row(const img::Layer& l, int x, int y, int n, bool down = false)
+    {
+        std::vector<int> v;
+        for (int i = 0; i < n; ++i) {
+            const img::Rgba8 p = l.pixelAt(down ? x : x + i, down ? y + i : y);
+            v.push_back(p.r + 255 - p.a); // valeurs prémultipliées
+        }
+        return v;
+    }
+
+    static int farthest(const std::vector<int>& a, const std::vector<int>& b)
+    {
+        int d = 0;
+        for (size_t i = 0; i < a.size(); ++i) d = std::max(d, std::abs(a[i] - b[i]));
+        return d;
+    }
+
+    // Un masque de fusion, un masque filtrant et un masque vectoriel, tous au bord de l'objet
+    static void maskAll(img::Layer& l, const img::Rect& r)
+    {
+        img::LayerMask m(0);
+        m.pixels.fillRect(r, {255, 255, 255, 255});
+        l.mask = m;
+        auto sm = std::make_shared<img::SmartObject>(*l.smart);
+        sm->filterMask = m;
+        l.smart = sm;
+        img::VectorMask v;
+        const double x0 = r.x, y0 = r.y, x1 = r.right(), y1 = r.bottom();
+        img::Subpath box{.closed = true};
+        for (const auto& [x, y] : {std::pair{x0, y0}, {x1, y0}, {x1, y1}, {x0, y1}}) box.knots.push_back(img::Knot::corner(x, y));
+        v.path.subpaths = {box};
+        l.vmask = v;
+    }
+
+    static int maskAt(const img::LayerMask& m, int x, int y)
+    {
+        uint8_t v = 0;
+        img::readMaskRow(m, x, y, 1, &v);
+        return v;
+    }
+
+    static bool masksOnTheObject(const img::Layer& l)
+    {
+        const img::Rect b = img::contentBounds(l);
+        const int x = b.x + b.w / 2, y = b.y + b.h / 2;
+        const img::LayerMask filter = img::placedFilterMask(l);
+        for (const img::LayerMask* m : {static_cast<const img::LayerMask*>(&*l.mask), &filter}) {
+            if (maskAt(*m, b.x, y) < 153 || maskAt(*m, b.x - 1, y) > 102 || maskAt(*m, b.right() - 1, y) < 153 || maskAt(*m, b.right(), y) > 102) return false;
+            if (maskAt(*m, x, b.y) < 153 || maskAt(*m, x, b.y - 1) > 102 || maskAt(*m, x, b.bottom() - 1) < 153 || maskAt(*m, x, b.bottom()) > 102) return false;
+        }
+        const auto v = *l.vmask->path.controlBounds();
+        return std::abs(v[0] - b.x) <= 0.5 && std::abs(v[1] - b.y) <= 0.5 && std::abs(v[2] - b.right()) <= 0.5 && std::abs(v[3] - b.bottom()) <= 0.5;
+    }
+
+private slots:
+    void init() { QSettings().clear(); }
+    void cleanup() { QSettings().clear(); }
+
+    // Les variantes du bicubique dessinent l'objet comme l'application de référence (PhotoCraft #28339)
+    void smartObjectsKeepTheBicubicVariants()
+    {
+        const img::Document d = lined();
+        struct Case {
+            int scale, y;
+            R method;
+            std::vector<int> want;
+        };
+        for (const Case& c : {Case{173, 200, R::Bicubic, {128, 128, 128, 128, 128, 128, 142, 109, 17, 23, 115, 141}},
+                              Case{173, 200, R::BicubicSmoother, {128, 128, 128, 128, 128, 131, 138, 99, 29, 33, 104, 138}},
+                              Case{173, 200, R::BicubicSharper, {128, 128, 128, 128, 128, 129, 146, 101, 19, 23, 107, 146}},
+                              Case{57, 150, R::BicubicSmoother, {255, 255, 255, 76, 137, 128, 128, 136, 83, 86, 136, 128}},
+                              Case{57, 150, R::BicubicSharper, {255, 255, 255, 68, 149, 128, 128, 144, 75, 77, 144, 128}}}) {
+            const img::Layer l = drawn(d, about(c.scale / 100.0, c.scale / 100.0), c.method);
+            const std::vector<int> got = row(l, 140, c.y, 12);
+            QVERIFY2(farthest(got, c.want) <= 3, qPrintable(QStringLiteral("%1 % %2").arg(c.scale).arg(int(c.method))));
+        }
+        // Automatique : chaque axe a sa méthode
+        const img::Layer both = drawn(d, about(1.73, 0.57), R::BicubicAutomatic);
+        QVERIFY(farthest(row(both, 140, 150, 12), {128, 128, 128, 128, 128, 131, 138, 99, 29, 33, 104, 138}) <= 3);
+        QVERIFY(farthest(row(both, 145, 140, 12, true), {143, 63, 106, 138, 131, 134, 117, 59, 134, 131, 131, 144}) <= 3);
+        // Le placement entier décide, pas le dernier pas
+        img::Layer twice = drawn(d, img::homographyOf(img::Affine{3, 0, 0, 3, -400, -300}), R::BicubicAutomatic);
+        img::transformSmartLayer(twice, img::homographyOf(img::Affine{0.5, 0, 0, 0.5, 100, 75}), R::BicubicAutomatic);
+        const img::Homography whole = img::homographyOf(img::Affine{1.5, 0, 0, 1.5, -100, -75});
+        QCOMPARE(row(twice, 60, 120, 60), row(drawn(d, whole, R::BicubicSmoother), 60, 120, 60));
+        QVERIFY(row(twice, 60, 120, 60) != row(drawn(d, whole, R::BicubicSharper), 60, 120, 60));
+        // En niveaux de gris, les variantes valent le Bicubique
+        img::DocumentColor gray;
+        gray.format.mode = img::ColorMode::Grayscale;
+        QCOMPARE(img::placementMethod(R::BicubicSharper, &gray), R::Bicubic);
+    }
+
+    // Les masques liés et le masque filtrant vont sur les pixels entiers où l'objet se dessine, et les quittent avec lui
+    void smartObjectMasksFollowItsPixels()
+    {
+        img::Layer l = lined().layer(0);
+        maskAll(l, {100, 75, 200, 150});
+        img::transformSmartLayer(l, img::homographyOf(img::Affine{0.555, 0, 0, 0.555, 20.3, 20.3}), R::BicubicSmoother);
+        QVERIFY(masksOnTheObject(l));
+        // Redessiné sur place avec une autre méthode, son placement est exact, et le masque vectoriel aussi
+        img::Layer exact = l;
+        QVERIFY(img::setSmartInterpolation(exact, R::Bicubic));
+        const auto v = *exact.vmask->path.controlBounds();
+        QVERIFY(std::abs(v[0] - (0.555 * 100 + 20.3)) < 1e-6 && std::abs(v[2] - (0.555 * 300 + 20.3)) < 1e-6);
+        // En perspective
+        img::Layer bent = lined().layer(0);
+        maskAll(bent, {100, 75, 200, 150});
+        img::transformSmartLayer(bent, img::Homography{{1, 0, 0, 0, 1, 0, 0.0005, 0, 1}}, R::BicubicSmoother);
+        const img::LayerMask filter = img::placedFilterMask(bent);
+        const img::Rect b = img::contentBounds(bent);
+        for (int x = b.x + 2; x < b.right() - 2; x += 9) QVERIFY(std::abs(maskAt(filter, x, b.y + b.h / 2) - maskAt(*bent.mask, x, b.y + b.h / 2)) <= 1);
+        // Un contenu d'une autre taille garde le cadre, et les masques dessus
+        img::Document d = lined();
+        d.layer(0) = l;
+        img::Document half = *l.smart->contents;
+        img::resizeDocument(half, half.width() / 2, half.height() / 2, R::Bicubic);
+        QCOMPARE(img::replaceSmartContents(d, l.smart->contentsId, std::make_shared<const img::Document>(half), false, R::BicubicSmoother), 1);
+        QVERIFY(masksOnTheObject(d.layer(0)));
+    }
+
+    // Transformation manuelle et rotation de 180° emportent le masque filtrant ; la vue garde ses filtres au même endroit
+    void freeTransformMovesTheFilterMask()
+    {
+        MainWindow w;
+        w.show();
+        CanvasWidget* canvas = w.newDocument(40, 30, true);
+        Session* s = canvas->session();
+        s->doc().activeLayer()->pixels.fillRect({0, 0, 40, 30}, {200, 40, 40, 255});
+        s->commit(QStringLiteral("Remplir"));
+        w.command(QStringLiteral("layer.smartObjects.convertToSmartObject"))->trigger();
+        s->combineSelection(img::Mask::rect(40, 30, {0, 0, 10, 30}), img::Mask::Op::Replace, QStringLiteral("Rectangle de sélection"));
+        w.command(QStringLiteral("image.adjustments.invert"))->trigger();
+        s->deselect();
+        const auto red = [&](int x, int y) { return int(mergedAt(s->doc(), x, y).r); };
+        QCOMPARE(red(5, 15), 55);
+        QCOMPARE(red(15, 15), 200);
+        QVERIFY(canvas->beginTransform());
+        w.tools().transform.scaleX = 0.5; // depuis le centre : la limite passe de 10 à 15
+        emit canvas->transformChanged();
+        canvas->commitTransform();
+        QCOMPARE(red(12, 15), 55);
+        QCOMPARE(red(20, 15), 200);
+        s->undo();
+        w.command(QStringLiteral("edit.transform.rotate180"))->trigger();
+        QCOMPARE(red(35, 15), 55);
+        QCOMPARE(red(5, 15), 200);
+        s->setUnsaved(false);
+    }
+
+    // Convertir en calques garde les pixels que montrait l'objet, et le masque d'un groupe du contenu suit la mise à l'échelle
+    void convertToLayersKeepsThePixels()
+    {
+        for (const R method : {R::Nearest, R::Bicubic, R::BicubicAutomatic, R::BicubicSharper})
+            for (const double scale : {0.57, 1.73}) {
+                img::Document d = lined();
+                img::transformSmartLayer(d.layer(0), about(scale, scale), method);
+                const img::Layer before = d.layer(0);
+                QCOMPARE(img::convertSmartToLayers(d, 0), 0);
+                QVERIFY(!d.layer(0).smart);
+                for (const int y : {120, 150, 180})
+                    QVERIFY2(farthest(row(d.layer(0), 140, y, 12), row(before, 140, y, 12)) <= 1, qPrintable(QStringLiteral("%1 %2").arg(int(method)).arg(scale)));
+                QCOMPARE(img::contentBounds(d.layer(0)), img::contentBounds(before));
+            }
+        // Un groupe masqué dans le contenu
+        img::Document in(40, 40);
+        in.addLayer("Fond");
+        in.layer(0).pixels.fillRect({0, 0, 40, 40}, {200, 0, 0, 255});
+        in.groupLayers(0, 0, "Groupe");
+        img::LayerMask half(0);
+        half.pixels.fillRect({0, 0, 20, 40}, {255, 255, 255, 255});
+        in.layer(1).mask = half;
+        img::Document d(80, 80);
+        d.restore({img::smartLayerFromDocument(in, "Objet", "Objet", img::homographyOf(img::Affine{2, 0, 0, 2, 0, 0}))}, 0);
+        QCOMPARE(int(d.layer(0).pixelAt(30, 40).a), 255);
+        QVERIFY(img::convertSmartToLayers(d, 0) >= 0);
+        const auto group = std::ranges::find_if(d.layers(), [](const img::Layer& l) { return l.group && l.mask; });
+        QVERIFY(group != d.layers().end());
+        QVERIFY(maskAt(*group->mask, 34, 40) > 200 && maskAt(*group->mask, 46, 40) < 50);
+    }
+
+    // Réinitialiser les transformations ramène aussi les masques de l'objet
+    void resetTransformMovesTheMasksBack()
+    {
+        img::Layer l = lined().layer(0);
+        maskAll(l, {100, 75, 200, 150});
+        img::transformSmartLayer(l, img::homographyOf(img::Affine{0.5, 0, 0, 0.5, 0, 0.5}), R::Bicubic);
+        QVERIFY(masksOnTheObject(l));
+        QVERIFY(img::resetSmartTransform(l));
+        QCOMPARE(img::contentBounds(l).w, 200);
+        QVERIFY(masksOnTheObject(l));
+    }
+};
+
+static const UiTestsIn<UiTest437Calques> registered;
+#include "test_437_calques.moc"

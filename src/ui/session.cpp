@@ -8331,16 +8331,16 @@ bool Session::straighten(QPointF start, QPointF end, bool crop, img::Resample me
     const QRect old = toQRect(layer->bounds());
     if (plain) {
         unlockBackground(*layer);
-        if (!img::transformSmartObject(*layer, img::homographyOf(m), {}, drawnMethod())) {
+        if (!img::transformSmartLayer(*layer, img::homographyOf(m), drawnMethod())) {
             const img::Layer moved = img::transformedLayer(*layer, m, img::freeTransformMethod(layer->pixels, method));
             layer->pixels = moved.pixels;
             layer->x = moved.x;
             layer->y = moved.y;
+            if (layer->mask) layer->mask->eachLinked([&](img::LayerMask& one) { img::transformMask(one, m, img::freeTransformMaskMethod(doc_, method)); });
+            img::transformVectorMask(*layer, m);
+            img::transformText(*layer, m);
+            redrawText(*layer, m);
         }
-        if (layer->mask) layer->mask->eachLinked([&](img::LayerMask& one) { img::transformMask(one, m, img::freeTransformMaskMethod(doc_, method)); });
-        img::transformVectorMask(*layer, m);
-        img::transformText(*layer, m);
-        redrawText(*layer, m);
         emit pixelsChanged(old.united(toQRect(layer->bounds())));
         emit layersChanged();
         dropRuler();
@@ -9265,7 +9265,7 @@ img::Document Session::transformPreview(const img::Document& doc, const Floating
 
 std::optional<img::Resample> Session::drawnMethod() const
 {
-    return imageInterpolation ? std::optional(img::withoutVariants(imageInterpolation())) : std::nullopt;
+    return imageInterpolation ? std::optional(img::drawnWith(imageInterpolation())) : std::nullopt;
 }
 
 bool Session::indexedPixels() const { return doc_.color.format.mode == img::ColorMode::Indexed; }
@@ -9327,12 +9327,11 @@ void Session::endTransform(const img::Affine* m, img::Resample method, const QSt
                     img::transformVectorMask(l, *m);
                     return;
                 }
-                if (!img::transformSmartObject(l, img::homographyOf(*m), {}, objectMethod)) { // un objet dynamique est refait depuis son contenu
-                    const img::Layer moved = img::transformedLayer(l, *m, img::freeTransformMethod(l.pixels, method));
-                    l.pixels = moved.pixels;
-                    l.x = moved.x;
-                    l.y = moved.y;
-                }
+                if (img::transformSmartLayer(l, img::homographyOf(*m), objectMethod)) return; // un objet dynamique est refait depuis son contenu
+                const img::Layer moved = img::transformedLayer(l, *m, img::freeTransformMethod(l.pixels, method));
+                l.pixels = moved.pixels;
+                l.x = moved.x;
+                l.y = moved.y;
                 if (l.mask) l.mask->eachLinked([&](img::LayerMask& one) { img::transformMask(one, *m, maskMethod); });
                 img::transformVectorMask(l, *m);
                 img::transformText(l, *m);
@@ -9375,9 +9374,7 @@ void Session::endTransform(const img::Affine* m, img::Resample method, const QSt
     }
     if (layer.smart) {
         // Objet dynamique : refait depuis son contenu, le placement suivi de la transformation (sans perte)
-        img::transformSmartObject(layer, img::homographyOf(*m), {}, objectMethod);
-        if (layer.mask) layer.mask->eachLinked([&](img::LayerMask& one) { img::transformMask(one, *m, maskMethod); });
-        img::transformVectorMask(layer, *m);
+        img::transformSmartLayer(layer, img::homographyOf(*m), objectMethod);
     } else if (layer.text && f.selection.empty()) {
         const img::Layer moved = img::transformedLayer(f.source, *m, img::freeTransformMethod(f.source.pixels, method));
         layer.pixels = moved.pixels;
@@ -9440,12 +9437,11 @@ void Session::endTransformProjective(const img::Homography& h, img::Resample met
                     if (l.vmask && l.vmask->linked) img::mapVectorMask(*l.vmask, map);
                     return;
                 }
-                if (!img::transformSmartObject(l, h, {}, objectMethod)) {
-                    const img::Layer moved = img::projectedLayer(l, h, img::freeTransformMethod(l.pixels, method));
-                    l.pixels = moved.pixels;
-                    l.x = moved.x;
-                    l.y = moved.y;
-                }
+                if (img::transformSmartLayer(l, h, objectMethod)) return;
+                const img::Layer moved = img::projectedLayer(l, h, img::freeTransformMethod(l.pixels, method));
+                l.pixels = moved.pixels;
+                l.x = moved.x;
+                l.y = moved.y;
                 if (l.mask) l.mask->eachLinked([&](img::LayerMask& one) { img::projectMask(one, h, maskMethod); });
                 if (l.vmask && l.vmask->linked) img::mapVectorMask(*l.vmask, map);
             },
@@ -9481,9 +9477,7 @@ void Session::endTransformProjective(const img::Homography& h, img::Resample met
         return;
     }
     if (layer.smart) {
-        img::transformSmartObject(layer, h, {}, objectMethod);
-        if (layer.mask) layer.mask->eachLinked([&](img::LayerMask& one) { img::projectMask(one, h, maskMethod); });
-        if (layer.vmask && layer.vmask->linked) img::mapVectorMask(*layer.vmask, apply);
+        img::transformSmartLayer(layer, h, objectMethod);
         emit pixelsChanged(before.united(toQRect(layer.bounds())));
         emit selectionChanged();
         commit(name);

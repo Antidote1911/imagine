@@ -2770,7 +2770,7 @@ bool readDocument(Reader r, Document& doc, std::string& error)
                 return true;
             };
             if (!text(sm.fileName) || !text(sm.linkedPath)) return bad();
-            if (const uint8_t method = c.u8(); method != 255) (method >= 16 ? sm.drawn : sm.method) = static_cast<Resample>(std::min<uint8_t>(method % 16, 2));
+            if (const uint8_t method = c.u8(); method != 255) (method >= 16 ? sm.drawn : sm.method) = static_cast<Resample>(std::min<uint8_t>(method % 16, method >= 16 ? 5 : 2));
             if (const uint8_t st = c.u8(); st > 0 && st <= 11) sm.stackMode = static_cast<StackStat>(st - 1);
             sm.originX = c.i32();
             sm.originY = c.i32();

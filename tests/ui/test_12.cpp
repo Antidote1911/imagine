@@ -1137,8 +1137,8 @@ private slots:
         s->setUnsaved(false);
     }
 
-    // La boîte dessine un objet dynamique avec la préférence Interpolation de l'image, sans ses variantes ; la méthode choisie
-    // dans les Propriétés l'emporte et reste (PhotoCraft #28338)
+    // La boîte dessine un objet dynamique avec la préférence Interpolation de l'image ; la méthode choisie dans les Propriétés
+    // l'emporte et reste (PhotoCraft #28338, #28339)
     void transformMethodOfSmartObjects()
     {
         using R = img::Resample;
@@ -1178,7 +1178,7 @@ private slots:
         }
         // La préférence changée ensuite ne touche pas aux pixels ; la transformation suivante la prend
         transform(R::BicubicSharper, true);
-        QVERIFY(!method() && drawn() == R::Bicubic);
+        QVERIFY(!method() && drawn() == R::BicubicSharper);
         s->undo();
         QVERIFY(drawn() == R::Nearest);
         // Le choix des Propriétés l'emporte

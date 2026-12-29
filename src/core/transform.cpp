@@ -185,6 +185,12 @@ Resample withoutVariants(Resample method)
     return method == Resample::Nearest || method == Resample::Bilinear ? method : Resample::Bicubic;
 }
 
+Resample drawnWith(Resample preference)
+{
+    const bool variant = preference == Resample::BicubicSmoother || preference == Resample::BicubicSharper || preference == Resample::BicubicAutomatic;
+    return variant ? preference : withoutVariants(preference);
+}
+
 Layer transformedLayer(const Layer& source, const Affine& m, Resample method, const Rect& canvas)
 {
     ProjectionOptions options;
