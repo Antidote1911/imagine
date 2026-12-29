@@ -8638,6 +8638,7 @@ private slots:
             return v;
         };
         const QList<int> before = whole(0);
+        const auto forget = qScopeGuard([] { QSettings().remove(QStringLiteral("filter/windDirection")); });
         QTimer::singleShot(0, &w, [&] {
             auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
             QVERIFY(dlg);
