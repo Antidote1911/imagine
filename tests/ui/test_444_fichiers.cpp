@@ -1,6 +1,10 @@
 #include "common.h"
 
+#include "core/parallel.h"
 #include "core/pngtext.h"
+
+#include <QProgressDialog>
+#include <QThread>
 
 // Fichiers et boîtes : suites du lot de fin décembre
 class UiTest444Fichiers : public UiTests {
@@ -62,6 +66,55 @@ private slots:
         QString error;
         QVERIFY(Session::readNative(native, back, error));
         QCOMPARE(back.textMetadata.size(), texts.size());
+    }
+
+    // Importer décode et met à l'échelle dans un autre fil : la fenêtre répond, et Annuler arrête tout (PhotoCraft #10147)
+    void placingRunsAside()
+    {
+        QTemporaryDir dir;
+        const QString path = dir.filePath(QStringLiteral("grande.png"));
+        QImage image(6000, 4000, QImage::Format_RGB32);
+        for (int y = 0; y < image.height(); ++y) {
+            auto* row = reinterpret_cast<QRgb*>(image.scanLine(y));
+            for (int x = 0; x < image.width(); ++x) row[x] = qRgb(200, (x * y) & 255, (x ^ y) & 255);
+        }
+        QVERIFY(image.save(path, "png", 90));
+
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        w.newDocument(300, 200, true);
+        Session* s = w.currentSession();
+        bool placing = true, answered = false;
+        QTimer::singleShot(0, &w, [&] { answered = placing; });
+        w.placeFile(false, path);
+        placing = false;
+        QVERIFY(answered);
+        QTRY_VERIFY(w.currentCanvas()->isTransforming());
+        w.currentCanvas()->commitTransform();
+        QCOMPARE(s->doc().layerCount(), 2);
+        QVERIFY(s->doc().layer(1).smart);
+        QCOMPARE(s->doc().layer(1).smart->contents->width(), 6000);
+
+        // Annuler dans la boîte d'attente
+        bool other = false, cancelled = false;
+        QString error;
+        QTimer press;
+        connect(&press, &QTimer::timeout, &w, [&] {
+            if (auto* box = w.findChild<QProgressDialog*>(QStringLiteral("asideDialog")); box && box->isVisible()) box->cancel();
+        });
+        press.start(20);
+        QVERIFY(!w.awaitAside(QStringLiteral("Essai"), [&] {
+            other = QThread::currentThread() != w.thread();
+            for (;;) {
+                img::cancellationPoint();
+                QThread::msleep(1);
+            }
+        }, cancelled, error));
+        QVERIFY(other && cancelled && error.isEmpty());
+        // Un document illisible le dit, sans rien importer
+        QVERIFY(!w.awaitAside(QStringLiteral("Essai"), [] { throw std::bad_alloc(); }, cancelled, error));
+        QVERIFY(!cancelled && !error.isEmpty());
     }
 };
 

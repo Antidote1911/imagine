@@ -23,6 +23,7 @@
 #include "core/mockup.h"
 #include "colordialogs.h"
 #include "colorpicker.h"
+#include "core/parallel.h"
 #include "imageio.h"
 #include "rawopen.h"
 #include "startfolder.h"
@@ -39,6 +40,7 @@
 #include <QFutureWatcher>
 #include <QHBoxLayout>
 #include <QMessageBox>
+#include <QProgressDialog>
 #include <QPromise>
 #include <QPushButton>
 #include <QScopedValueRollback>
@@ -47,6 +49,7 @@
 #include <QSpinBox>
 #include <QStatusBar>
 #include <QTabWidget>
+#include <QThread>
 #include <QThreadPool>
 #include <QTimer>
 #include <QUrl>
@@ -158,12 +161,48 @@ SmartPick smartPick(const img::Document& doc)
     return pick;
 }
 
-std::shared_ptr<const img::Document> MainWindow::readContents(const QString& path, QString* why)
+std::shared_ptr<const img::Document> MainWindow::readContents(const QString& path, QString* why, bool* cancelled)
 {
     img::Document doc;
-    if (!readDocument(path, doc, {}, why, false, false, true)) return nullptr;
+    if (!readDocument(path, doc, {}, why, false, false, true, cancelled)) return nullptr;
     doc.clearSelection();
     return std::make_shared<const img::Document>(std::move(doc));
+}
+
+bool MainWindow::awaitAside(const QString& label, const std::function<void()>& work, bool& cancelled, QString& error)
+{
+    std::atomic<bool> stop{false};
+    QString failed;
+    const std::unique_ptr<QThread> worker(QThread::create([&] {
+        const img::CancelScope scope(&stop);
+        try {
+            work();
+        } catch (const img::Cancelled&) {
+        } catch (const std::bad_alloc&) {
+            failed = tr("Mémoire insuffisante.");
+        } catch (const std::length_error&) {
+            failed = tr("Mémoire insuffisante.");
+        } catch (const std::exception& e) { // rien ne doit sortir du fil : le programme s'arrêterait
+            failed = QString::fromUtf8(e.what());
+        }
+    }));
+    worker->setStackSize(64u << 20); // des groupes et des objets imbriqués
+    worker->start();
+    std::unique_ptr<QProgressDialog> waiting;
+    while (!worker->wait(30)) {
+        if (stop) continue;
+        if (!waiting) {
+            waiting = std::make_unique<QProgressDialog>(label, tr("Annuler"), 0, 0, this);
+            waiting->setObjectName(QStringLiteral("asideDialog"));
+            waiting->setWindowModality(Qt::WindowModal);
+            waiting->setMinimumDuration(500);
+        }
+        QApplication::processEvents(waiting->isVisible() ? QEventLoop::AllEvents : QEventLoop::ExcludeUserInputEvents);
+        stop = waiting->wasCanceled();
+    }
+    cancelled = stop;
+    if (!failed.isEmpty()) error = failed;
+    return !stop && failed.isEmpty();
 }
 
 bool MainWindow::convertToSmartObject()
@@ -764,13 +803,19 @@ void MainWindow::placeOne(CanvasWidget* canvas, const PendingPlace& source, bool
     const auto frame = source.frame;
     QSettings().setValue(QStringLiteral("files/lastDir"), QFileInfo(path).absolutePath());
     QString why;
+    bool cancelled = false;
+    const auto left = [&](const QString& said) { // sans boîte : l'utilisateur vient d'annuler, ou le document a changé
+        if (failure) *failure = said;
+        else statusBar()->showMessage(said, 10000);
+    };
     std::shared_ptr<const img::Document> c;
     if (source.page) {
         img::Document page;
         if (readPdfData(path, source.pdf, page, source.page, &why)) c = std::make_shared<const img::Document>(std::move(page));
     } else {
-        c = readContents(path, &why);
+        c = readContents(path, &why, &cancelled); // la fenêtre répond pendant la lecture d'un gros fichier (PhotoCraft #10147)
     }
+    if (cancelled) return left(tr("Importation annulée."));
     if (!c) {
         const auto message = tr("« %1 » n'a pas pu être ouvert :\n%2").arg(QFileInfo(path).fileName(), why);
         if (failure) *failure = message;
@@ -783,10 +828,23 @@ void MainWindow::placeOne(CanvasWidget* canvas, const PendingPlace& source, bool
     const std::string name = QFileInfo(path).completeBaseName().toStdString();
     const QString fileName = source.page ? QFileInfo(path).completeBaseName() + QLatin1Char(' ') + tr("Page %1").arg(source.page) + QStringLiteral(".imagine")
                                          : QFileInfo(path).fileName();
-    const auto place = [&](const img::Affine& pose) {
-        return img::smartLayerFromDocument(*c, name, fileName.toStdString(), img::homographyOf(pose),
-                                           linked ? QFileInfo(path).absoluteFilePath().toStdString() : std::string(),
-                                           linked ? linkedFileStamp(path) : img::LinkedFileStamp{}, &doc.color);
+    // Mis à l'échelle dans un autre fil lui aussi ; rien si l'attente est annulée ou si le document a changé entre-temps
+    const auto place = [&](const img::Affine& pose) -> std::optional<img::Layer> {
+        std::optional<img::Layer> made;
+        const img::DocumentColor color = doc.color;
+        const uint64_t state = s->history().currentId();
+        QString error;
+        if (!awaitAside(tr("Importation de « %1 »…").arg(QFileInfo(path).fileName()), [&] {
+                made = img::smartLayerFromDocument(*c, name, fileName.toStdString(), img::homographyOf(pose),
+                                                   linked ? QFileInfo(path).absoluteFilePath().toStdString() : std::string(),
+                                                   linked ? linkedFileStamp(path) : img::LinkedFileStamp{}, &color);
+            }, cancelled, error)) {
+            left(cancelled ? tr("Importation annulée.") : error);
+            return std::nullopt;
+        }
+        if (s && currentCanvas() == canvas && idleSession() == s && !s->isTransforming() && s->history().currentId() == state) return made;
+        left(tr("Le document a changé pendant l'importation."));
+        return std::nullopt;
     };
     // L'étape garde le fichier ; une page d'un PDF ne se dit pas
     const recorder::Op step{.kind = recorder::Kind::PlaceFile, .v = {double(linked)}, .text = QFileInfo(path).absoluteFilePath().toStdString()};
@@ -826,9 +884,11 @@ void MainWindow::placeOne(CanvasWidget* canvas, const PendingPlace& source, bool
             const bool filled = img::frameContent(doc, f) >= 0;
             auto pose = img::frameImagePlacement(doc, f, cw, ch, linked, prefs_.resizeImageDuringPlace);
             if (given) pose = posed(pose.a, {pose.tx + pose.a * cw / 2, pose.ty + pose.d * ch / 2});
+            std::optional<img::Layer> image = place(pose);
+            if (!image) return;
             s->editLayers(
                 [&](img::Document& d) {
-                    const int at = img::putInFrame(d, f, place(pose));
+                    const int at = img::putInFrame(d, f, std::move(*image));
                     if (!linked) {
                         d.layer(at + 1).name = tr("Cadre %1").arg(QString::fromStdString(name)).toStdString();
                         d.setActive(at);
@@ -872,9 +932,10 @@ void MainWindow::placeOne(CanvasWidget* canvas, const PendingPlace& source, bool
         pose = posed(k, center);
         if (given->angle == 0) pose.tx = offset(pose.tx), pose.ty = offset(pose.ty);
     }
-    img::Layer placed = place(pose);
-    if (!smart) placed.smart.reset(); // le rendu est déjà dans le mode et la profondeur du document
-    s->stagePlacement(std::move(placed), onSelection, smart ? label : tr("Importer une image"), source.artboard);
+    std::optional<img::Layer> placed = place(pose);
+    if (!placed) return;
+    if (!smart) placed->smart.reset(); // le rendu est déjà dans le mode et la profondeur du document
+    s->stagePlacement(std::move(*placed), onSelection, smart ? label : tr("Importer une image"), source.artboard);
     const QRectF box(tx, ty, cw * k, ch * k);
     if (given || prefs_.skipTransformWhenPlacing || !canvas->beginTransform(CanvasWidget::TransformMode::Free, false, false, box)) {
         s->finishPlacement(true);

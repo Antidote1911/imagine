@@ -15,6 +15,7 @@
 #include "core/heiffile.h"
 #include "core/imagefile.h"
 #include "core/mockup.h"
+#include "core/parallel.h"
 #include "core/pdfimport.h"
 #include "core/postscript.h"
 #include "core/psd/atn.h"
@@ -172,7 +173,7 @@ static QString openFailure(const QString& path, const QString& format, const QSt
 // et l'ouvrir ou y écrire en viserait un autre (PhotoCraft #6601)
 static bool lostName(const QString& path) { return path.contains(QChar::ReplacementCharacter) && !QFileInfo::exists(path); }
 
-bool MainWindow::readDocument(const QString& path, img::Document& doc, const QString& format, QString* failure, bool asStored, bool preview, bool placed)
+bool MainWindow::readDocument(const QString& path, img::Document& doc, const QString& format, QString* failure, bool asStored, bool preview, bool placed, bool* stopped)
 {
     const auto refuse = [&](const QString& why) {
         if (failure) *failure = why;
@@ -185,9 +186,15 @@ bool MainWindow::readDocument(const QString& path, img::Document& doc, const QSt
     QApplication::setOverrideCursor(Qt::WaitCursor);
     // Un document Affinity se lit dans un autre fil : une longue lecture montre une boîte, qui l'arrête
     std::unique_ptr<QProgressDialog> waiting;
-    const std::optional<bool> layered = documentio::readLayered(path, format, doc, error, notes, [&] {
+    const QString reading = tr("Lecture de « %1 »…").arg(QFileInfo(path).fileName());
+    if (stopped && rawio::isRawFile(path)) stopped = nullptr; // le développement a sa propre attente
+    std::optional<bool> layered;
+    if (stopped) {
+        // L'arrêt demandé se lit dans ce fil-là ; false : la mémoire a manqué, ou annulé
+        if (!awaitAside(reading, [&] { layered = documentio::readLayered(path, format, doc, error, notes, [] { return !img::detail::cancelFlag || !*img::detail::cancelFlag; }); }, *stopped, error)) layered = false;
+    } else layered = documentio::readLayered(path, format, doc, error, notes, [&] {
         if (!waiting) {
-            waiting = std::make_unique<QProgressDialog>(tr("Lecture de « %1 »…").arg(QFileInfo(path).fileName()), tr("Annuler"), 0, 0, this);
+            waiting = std::make_unique<QProgressDialog>(reading, tr("Annuler"), 0, 0, this);
             waiting->setObjectName(QStringLiteral("readingDialog"));
             waiting->setWindowModality(Qt::WindowModal);
             waiting->setMinimumDuration(500);
@@ -195,7 +202,7 @@ bool MainWindow::readDocument(const QString& path, img::Document& doc, const QSt
         QApplication::processEvents(waiting->isVisible() ? QEventLoop::AllEvents : QEventLoop::ExcludeUserInputEvents);
         return !waiting->wasCanceled();
     });
-    const bool cancelled = waiting && waiting->wasCanceled();
+    const bool cancelled = stopped ? *stopped : waiting && waiting->wasCanceled();
     waiting.reset();
     QApplication::restoreOverrideCursor();
     if (layered) {
@@ -217,7 +224,15 @@ bool MainWindow::readDocument(const QString& path, img::Document& doc, const QSt
         return true;
     }
     if (const std::optional<bool> pdf = readPdf(path, doc, format, failure)) return *pdf;
-    if (!documentio::readImage(path, format, doc, error, notes, asStored, !placed)) return refuse(error);
+    bool read = false;
+    const auto image = [&] { read = documentio::readImage(path, format, doc, error, notes, asStored, !placed); };
+    if (stopped) read = awaitAside(reading, image, *stopped, error) && read;
+    else image();
+    if (stopped && *stopped) {
+        if (failure) *failure = tr("lecture annulée");
+        return false;
+    }
+    if (!read) return refuse(error);
     if (!notes.isEmpty()) statusBar()->showMessage(notes.join(QLatin1Char(' ')), 10000);
     return true;
 }

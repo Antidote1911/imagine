@@ -12539,6 +12539,22 @@ Fill: %3%</translation>
 <context>
     <name>MainWindow</name>
     <message>
+        <source>Mémoire insuffisante.</source>
+        <translation>Not enough memory.</translation>
+    </message>
+    <message>
+        <source>Importation de « %1 »…</source>
+        <translation>Placing “%1”…</translation>
+    </message>
+    <message>
+        <source>Importation annulée.</source>
+        <translation>Placement canceled.</translation>
+    </message>
+    <message>
+        <source>Le document a changé pendant l&apos;importation.</source>
+        <translation>The document changed while the file was being placed.</translation>
+    </message>
+    <message>
         <source>Créer un groupe</source>
         <translation>Create New Group</translation>
     </message>
