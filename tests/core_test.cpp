@@ -6466,7 +6466,7 @@ static void testHdrMerge()
     CHECK(hdr::shift(one, 2, 1, 1, 0)[1][0] == 0 && hdr::shift(one, 2, 1, 1, 0)[0][0] == 0);
 }
 
-// Un clic sur un carré vert à peine distinct de son fond : le bord ne se voit que dans le Lab de PhotoCraft (blanc D65)
+// Un clic sur un carré ocre posé sur du corail : le bord ne se voit que dans le Lab de PhotoCraft (blanc D65)
 static void testObjectClickWhitePoint()
 {
     const int w = 240, h = 180;
@@ -6475,8 +6475,8 @@ static void testObjectClickWhitePoint()
         out.resize(static_cast<size_t>(r.w) * r.h);
         for (int y = 0; y < r.h; ++y)
             for (int x = 0; x < r.w; ++x)
-                out[static_cast<size_t>(y) * r.w + x] = square.contains(x + r.x, y + r.y) ? std::array<float, 4>{19 / 255.f, 162 / 255.f, 7 / 255.f, 1}
-                                                                                          : std::array<float, 4>{94 / 255.f, 160 / 255.f, 73 / 255.f, 1};
+                out[static_cast<size_t>(y) * r.w + x] = square.contains(x + r.x, y + r.y) ? std::array<float, 4>{226 / 255.f, 166 / 255.f, 76 / 255.f, 1}
+                                                                                          : std::array<float, 4>{1, 127 / 255.f, 105 / 255.f, 1};
     });
     const auto found = img::objectAt(sampler, w, h, 120, 90);
     CHECK(found.has_value());
