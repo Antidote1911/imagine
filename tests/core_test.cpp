@@ -40678,6 +40678,167 @@ struct CurveOracle {
     }
 };
 
+// Des courbes de fusion, un réglage comparé, Lumière et les filtres à somme glissante ne se calculent que là où leur masque les
+// montre : les mêmes pixels, au bit près, que lorsque deux points très loin du tracé font tout calculer
+static void testCurvesLightAndSumsCostTheirArea()
+{
+    using K = FilterLayer::Kind;
+    enum What { CurvedPixels, CurvedGroup, CurvedFill, CurvedAdjustment, ComparedAdjustment, Exposure, Highlights, Sums, CurvedFilter, ComparedSums, CurvedMultiply, Count };
+    const auto scene = [](int w, int h, ColorMode mode, int ground, int count, int only, bool everywhere) {
+        Document d(w, h);
+        std::vector<Layer> out;
+        const auto speckle = [&](Layer& l, bool plain, Rect in) {
+            for (int k = 0; k < 40; ++k) {
+                const int a = plain ? 255 : 40 + (k * 53) % 216;
+                l.pixels.fillRect(plain && !k ? in : Rect{(k * 97) % w, (k * 61) % h, w / 5, h / 5}.intersected(in),
+                                  {static_cast<uint8_t>((k * 31) % (a + 1)), static_cast<uint8_t>((k * 77) % (a + 1)), static_cast<uint8_t>((k * 13) % (a + 1)), static_cast<uint8_t>(a)});
+            }
+        };
+        // Opaque, à demi transparent, ou opaque sur une partie de l'image et vide ailleurs
+        Layer base;
+        base.background = ground == 0;
+        speckle(base, ground != 1, ground == 2 ? Rect{0, 0, w * 2 / 3, h} : d.bounds());
+        out.push_back(base);
+        const auto shape = [&](int k) {
+            Path p = ellipseShape((k * 83) % (w - 60) - 10, (k * 47) % (h - 50), 61.3, 47.6);
+            if (everywhere)
+                for (const double at : {-50.0, 9000.0}) {
+                    Subpath dot;
+                    dot.closed = true;
+                    dot.knots.push_back(Knot::corner(at, at));
+                    p.subpaths.push_back(dot);
+                }
+            return VectorMask{p};
+        };
+        for (int k = 0; k < count; ++k) {
+            const int what = only >= 0 ? only : k % Count;
+            const size_t side = static_cast<size_t>(k / Count) % 2;
+            Layer l;
+            l.vmask = shape(k);
+            const auto curve = [&] { l.advanced.curves = curveOn(mode, 0, side, {{0, .2f}, {.5f, .9f}, {1, .4f}}); };
+            const auto adjust = [&](Adjustment::Kind kind) {
+                Adjustment a;
+                a.kind = kind;
+                a.exposure = .7f;
+                a.contrast = 30;
+                l.adjustment = std::make_shared<const Adjustment>(a);
+            };
+            const auto sums = [&](int which) {
+                static const std::pair<K, std::array<float, 3>> filters[] = {{K::BoxBlur, {7, 0, 0}}, {K::GaussianBlur, {9, 0, 0}}, {K::HighPass, {66, 0, 0}},
+                                                                             {K::SurfaceBlur, {11, 25, 0}}, {K::ReduceNoise, {6, 60, 45}}, {K::OilPaint, {4, 5, 1}}};
+                FilterLayer f;
+                f.kind = filters[which % 6].first;
+                f.params = filters[which % 6].second;
+                f.more.assign(FilterLayer::moreCount(f.kind), 0.f);
+                l.filterLayer = std::make_shared<const FilterLayer>(f);
+            };
+            if (what == CurvedPixels || what == CurvedMultiply) speckle(l, what == CurvedMultiply, d.bounds()), curve();
+            if (what == CurvedMultiply) l.blend = BlendMode::Multiply, l.opacity = 170;
+            if (what == CurvedGroup) {
+                Layer in;
+                in.depth = 1;
+                speckle(in, k % 2, d.bounds());
+                out.push_back(in);
+                l.group = true;
+                l.blend = side ? BlendMode::PassThrough : BlendMode::Screen;
+                curve();
+            }
+            if (what == CurvedFill) {
+                FillContent f;
+                f.color = {.8f, .3f, .1f};
+                l.fill = std::make_shared<const FillContent>(f);
+                curve();
+            }
+            if (what == CurvedAdjustment) adjust(Adjustment::Kind::Invert), curve();
+            if (what == ComparedAdjustment) adjust(Adjustment::Kind::Invert), l.advanced.blendIf[0][side].black[1] = 130;
+            if (what == Exposure) adjust(Adjustment::Kind::Light);
+            if (what == Highlights) {
+                Adjustment a;
+                a.kind = Adjustment::Kind::Light;
+                a.shadows = 40;
+                a.blacks = -30;
+                l.adjustment = std::make_shared<const Adjustment>(a);
+            }
+            if (what == Sums || what == ComparedSums) sums(k / Count + (what == ComparedSums ? 3 : 0));
+            if (what == ComparedSums) l.advanced.blendIf[0][side].white[0] = 160;
+            if (what == CurvedFilter) sums(k / Count + 1), curve();
+            out.push_back(l);
+        }
+        d.restore(std::move(out), 0);
+        return d;
+    };
+    for (const int ground : {0, 1, 2})
+        for (const auto& [depth, mode] : {std::pair{SampleType::U8, ColorMode::Rgb}, {SampleType::U16, ColorMode::Rgb}, {SampleType::F32, ColorMode::Rgb}, {SampleType::U8, ColorMode::Cmyk}, {SampleType::U16, ColorMode::Lab}, {SampleType::U8, ColorMode::Grayscale}})
+            for (int only = -1; only < Count; ++only) {
+                if (only >= 0 && (mode != ColorMode::Rgb || depth == SampleType::U8) && only != CurvedPixels) continue;
+                const int count = only < 0 ? 2 * Count : 3;
+                Document quick = scene(420, 300, mode, ground, count, only, false), whole = scene(420, 300, mode, ground, count, only, true);
+                for (Document* d : {&quick, &whole}) {
+                    if (depth != SampleType::U8) CHECK(convertDepth(*d, depth, false, "Fond", "Fusion"));
+                    if (mode != ColorMode::Rgb) CHECK(convertMode(*d, mode, false, "Fond"));
+                }
+                for (const Rect r : {quick.bounds(), Rect{0, 96, 420, 32}, Rect{130, 40, 256, 200}}) {
+                    const size_t n = static_cast<size_t>(r.w) * static_cast<size_t>(r.h) * 4;
+                    std::vector<uint8_t> a(n), b(n);
+                    quick.composite(r, a.data(), r.w * 4);
+                    whole.composite(r, b.data(), r.w * 4);
+                    CHECK(a == b);
+                    std::vector<float> fa(n), fb(n);
+                    quick.compositeNative(r, fa.data());
+                    whole.compositeNative(r, fb.data());
+                    CHECK(fa == fb);
+                    if (a != b || fa != fb) std::fprintf(stderr, "  calque %d, fond %d, profondeur %d, mode %d\n", only, ground, static_cast<int>(depth), static_cast<int>(mode));
+                }
+            }
+    // Ce qu'un filtre à somme glissante lit suffit, partout dans une grande zone
+    const Rect all{5, 9, 830, 610};
+    std::vector<float> image(static_cast<size_t>(all.w) * static_cast<size_t>(all.h) * 4);
+    for (size_t i = 0; i < image.size(); ++i) image[i] = static_cast<float>((i * 7919 + i / 600 * 104729) % 1021) / 1020.f;
+    const auto cut = [](const std::vector<float>& from, Rect r, Rect in) {
+        std::vector<float> o;
+        for (int y = in.y; y < in.bottom(); ++y) {
+            const auto at = from.begin() + ((static_cast<std::ptrdiff_t>(y) - r.y) * r.w + (in.x - r.x)) * 4;
+            o.insert(o.end(), at, at + static_cast<std::ptrdiff_t>(in.w) * 4);
+        }
+        return o;
+    };
+    for (const auto& [kind, params, more] : {std::tuple{K::BoxBlur, std::array{13.f, 0.f, 0.f}, std::vector<float>{}}, {K::GaussianBlur, {21, 0, 0}, {}}, {K::HighPass, {80, 0, 0}, {}},
+                                             {K::SurfaceBlur, {12, 30, 0}, {}}, {K::ReduceNoise, {8, 40, 70}, {60, 1}}, {K::OilPaint, {6, 10, 1}, {5, 1, 40, 2}}}) {
+        FilterLayer f;
+        f.kind = kind;
+        f.params = params;
+        f.more = more;
+        f.more.resize(FilterLayer::moreCount(kind));
+        CHECK(f.valid() && !f.local());
+        std::vector<float> full = image;
+        f.apply(full, all, SampleType::F32);
+        for (const Rect part : {Rect{61, 48, 23, 17}, Rect{290, 270, 40, 30}, Rect{255, 130, 12, 200}, Rect{800, 600, 20, 10}}) {
+            const Rect wide = f.source(part, all);
+            CHECK(wide != all || part.right() > 700);
+            std::vector<float> small = cut(image, all, wide);
+            f.apply(small, wide, SampleType::F32);
+            CHECK(cut(full, all, part) == cut(small, wide, part));
+        }
+    }
+    // Le temps de calcul (processeur) suit la surface
+    for (const int only : {CurvedPixels, CurvedAdjustment, ComparedAdjustment, Exposure, Sums}) {
+        const auto best = [&](bool everywhere) {
+            const Document d = scene(1500, 1000, ColorMode::Rgb, 0, 4, only, everywhere);
+            std::vector<float> out(static_cast<size_t>(1500) * 1000 * 4);
+            double least = 1e30;
+            for (int k = 0; k < 2; ++k) {
+                const std::clock_t from = std::clock();
+                d.compositeNative(d.bounds(), out.data());
+                least = std::min(least, static_cast<double>(std::clock() - from));
+            }
+            return least;
+        };
+        const double quick = best(false), whole = best(true);
+        CHECK(quick * 1.5 < whole);
+        if (!(quick * 1.5 < whole)) std::fprintf(stderr, "  calque %d : %.0f contre %.0f\n", only, quick, whole);
+    }
+}
+
 static void testBlendCurves()
 {
     // Bornes, neutre, égalité
@@ -60092,6 +60253,7 @@ static void testEllipseEdge()
     X(testPropertyLinkMasks) \
     X(testPropertyLinkGroups) \
     X(testPropertyLinkFiles) \
+    X(testCurvesLightAndSumsCostTheirArea) \
     X(testBlendCurves) \
     X(testBlendCurvePaths) \
     X(testBlendCurveFiles) \

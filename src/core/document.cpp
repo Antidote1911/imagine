@@ -1986,9 +1986,12 @@ Rect Document::adjustReach(const Layer& l, Rect r, bool native) const
 {
     if (!l.visible || l.opacity == 0) return {};
     const Adjustment& a = *l.adjustment;
-    if (a.kind == Adjustment::Kind::Light || (a.kind == Adjustment::Kind::ClarityDehaze && dehazeReadsImage(a.dehaze))) return r;
+    // La couleur du voile est celle de toute l'image, même là où le masque cache le réglage
+    if (a.kind == Adjustment::Kind::ClarityDehaze && dehazeReadsImage(a.dehaze)) return r;
     Rect part = maskReach(l, r);
     if (!part.empty() && l.vmask && l.vmask->enabled) part = vectorReach(*l.vmask, part, native);
+    // Lumière analyse toute l'image dès qu'elle en montre un pixel. Exposition et Contraste seuls n'analysent rien
+    if (!part.empty() && a.needsFullFrame()) return r;
     if (part.empty() || a.kind != Adjustment::Kind::ClarityDehaze) return part;
     // La Clarté lit le voisinage de chaque pixel, en sommes exactes : le résultat ne dépend pas du rectangle
     const int around = clarityReach(a.clarity, a.reduced);
@@ -2002,7 +2005,7 @@ Rect Document::paintReach(int i, Rect r, bool native, bool alone, bool top) cons
     const bool limits = l.advanced.limits(color.format.mode);
     // En 8 bits, Couches et Fusion si rendent les mêmes octets là où le calque ne peint rien. En profondeur native, un pixel à
     // demi transparent y change au dernier bit : la pile s'en charge pour ses propres calques (NativeCompositor::stack)
-    if (native && limits && !alone && (!top || l.adjustment || l.advanced.curves.active(color.format.mode))) return r;
+    if (native && limits && !alone && !top) return r;
     // Un masquage ne remplace ce qui est dessous que dans la forme du calque ; la cible est l'arrière-plan
     if (l.advanced.knockout && (l.adjustment || !plainGround())) return r;
     // Dans un groupe, des calques écrêtés un à un ramènent partout les valeurs de 32 bits entre 0 et 1 (childReach le voit dans la pile même)
@@ -2731,8 +2734,10 @@ int Document::filterMarginAt(Rect r, int margin) const
         filtered = filtered || (l.filterLayer && l.opacity);
         styled = styled || (l.style && l.style->active());
         if (!l.adjustment || !l.adjustment->spatial() || !l.opacity) continue;
-        if (l.adjustment->kind == Adjustment::Kind::Light || dehazeReadsImage(l.adjustment->dehaze)) return margin;
-        if (!adjustReach(l, wide, true).empty()) clarity += clarityReach(l.adjustment->clarity, l.adjustment->reduced);
+        if (dehazeReadsImage(l.adjustment->dehaze)) return margin;
+        if (adjustReach(l, wide, true).empty()) continue;
+        if (l.adjustment->needsFullFrame()) return margin;
+        clarity += clarityReach(l.adjustment->clarity, l.adjustment->reduced);
     }
     // Le dernier bit d'un style à demi transparent dépend des pixels du rectangle entier (NativeCompositor::styled)
     return filtered && styled ? margin : std::min(margin, clarity);

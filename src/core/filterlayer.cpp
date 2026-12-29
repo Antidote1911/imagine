@@ -201,6 +201,23 @@ bool FilterLayer::local() const
     }
 }
 
+Rect FilterLayer::source(Rect part, Rect whole) const
+{
+    if (!valid() || part.empty()) return whole;
+    using enum Kind;
+    const int around = reach();
+    if (local()) return Rect{part.x - around, part.y - around, part.w + 2 * around, part.h + 2 * around}.intersected(whole);
+    // Une somme qui glisse part du bord gauche ou du haut : ce qui suit la portée ne change rien, ce qui précède si
+    if (kind == GaussianBlur || kind == BoxBlur || kind == HighPass || kind == ReduceNoise || kind == OilPaint)
+        return Rect{whole.x, whole.y, part.right() + around - whole.x, part.bottom() + around - whole.y}.intersected(whole);
+    if (kind != SurfaceBlur) return whole;
+    // Les sommes par rang se font par carreaux, comptés depuis le coin : ceux de part, entiers, avec leur portée
+    const auto tile = [](int at) { return at / kSurfaceTile * kSurfaceTile; };
+    const int left = whole.x + tile(std::max(0, tile(part.x - whole.x) - around)), top = whole.y + tile(std::max(0, tile(part.y - whole.y) - around));
+    const int right = whole.x + tile(part.right() - whole.x + kSurfaceTile - 1) + around, bottom = whole.y + tile(part.bottom() - whole.y + kSurfaceTile - 1) + around;
+    return Rect{left, top, right - left, bottom - top}.intersected(whole);
+}
+
 FilterLayer FilterLayer::reduced(double scale) const
 {
     FilterLayer out = *this;

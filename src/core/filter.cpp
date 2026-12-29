@@ -598,7 +598,7 @@ struct RankSums {
 // ne portent que sur ses valeurs
 void surfaceRanked(FloatImage& px, int w, int h, int radius, float t)
 {
-    constexpr int kSide = 256;
+    constexpr int kSide = kSurfaceTile;
     const int across = (w + kSide - 1) / kSide, down = (h + kSide - 1) / kSide, side = 2 * radius + 1;
     const FloatImage src = px;
     parallelFor(static_cast<size_t>(across) * static_cast<size_t>(down), [&](size_t tile) {
