@@ -900,12 +900,21 @@ void Writing::merged()
     f.mergedAlpha = merged_.alpha;
 }
 
+// L'image seule garde tout : un calque de pixels visible, sans rien qu'aplatir fasse perdre (PhotoCraft #4816)
+static bool flattensLosslessly(const Document& doc)
+{
+    if (doc.layerCount() != 1) return doc.layerCount() == 0;
+    const Layer& l = doc.layer(0);
+    return l.hasPixels() && !l.group && !l.text && !l.smart && !l.video && l.visible && l.opacity == 255 && l.fillOpacity == 255 && !l.mask && !l.vmask && !l.clipped &&
+           l.blend == BlendMode::Normal && !(l.style && l.style->enabled && std::ranges::any_of(l.style->items, &Effect::enabled));
+}
+
 // Les couleurs indexées et le bitmap n'ont ni calque ni couche : l'image seule, dans la palette du document.
 void Writing::flat()
 {
     File& f = out_.file;
     Header& h = f.header;
-    if (doc_.layerCount() > 1) out_.warn(translate("core", "Ce mode de couleur n'a pas de calques en PSD : l'image est aplatie."));
+    if (!flattensLosslessly(doc_)) out_.warn(translate("core", "Ce mode de couleur n'a pas de calques en PSD : l'image est aplatie."));
     const auto [image, area] = mergedImage(doc_);
     const size_t w = static_cast<size_t>(h.width), n = w * static_cast<size_t>(h.height);
     Bytes out;

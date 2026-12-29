@@ -349,6 +349,7 @@ public:
     // byUser : validé sur place ; sinon un autre outil, calque ou document y met fin, et un texte resté tel quel ne fait
     // pas d'étape (PhotoCraft #12050)
     void commitText(bool byUser = true); // Ctrl + Entrée, bouton ✓, changement d'outil
+    bool typeMaskTool() const; // la saisie serait un masque de texte
     // Annuler et Rétablir pendant la saisie : un pas du texte en cours ; sans pas, Annuler abandonne la saisie
     void textUndo();
     void caretAfterStep(const QString& before);

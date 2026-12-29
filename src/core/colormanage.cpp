@@ -703,11 +703,33 @@ void applyOpenPolicy(Document& doc)
 
 // ---------------------------------------------------------------- affichage
 
+namespace {
+std::mutex screenLock; // les vignettes se calculent dans d'autres fils
+IccProfilePtr screenIcc;
+} // namespace
+
+bool setScreenProfile(IccProfilePtr profile)
+{
+    if (profile && (profile->space() != IccSpace::Rgb || !profile->isOutputCapable())) profile.reset();
+    const std::lock_guard guard(screenLock);
+    if (profile == screenIcc || (profile && screenIcc && sameColors(profile, screenIcc))) return false;
+    screenIcc = std::move(profile);
+    return true;
+}
+
+IccProfilePtr screenProfile()
+{
+    const std::lock_guard guard(screenLock);
+    return screenIcc;
+}
+
 IccProfilePtr monitorProfile()
 {
     const std::string& m = colorSettings().monitor;
     if (!m.empty() && m != "auto")
         if (IccProfilePtr p = resolveProfile(m); p && p->space() == IccSpace::Rgb && p->isOutputCapable()) return p;
+    if (m.empty() || m == "auto")
+        if (IccProfilePtr p = screenProfile()) return p;
     return IccProfile::builtin("srgb");
 }
 
@@ -785,13 +807,15 @@ DisplayFilter displayFilter(const DocumentColor& c, const ViewColor& view)
     const ColorSettings& set = colorSettings();
     const float desaturation = view.gamutWarning ? 0 : monitorDesaturation();
     const bool plain = !view.proof && !view.gamutWarning && desaturation <= 0;
-    if (plain && c.format.plainRgb8() && !c.profile && set.rgb == "srgb" && (set.monitor.empty() || set.monitor == "auto" || set.monitor == "srgb")) return {};
+    if (plain && c.format.plainRgb8() && !c.profile && set.rgb == "srgb" && (((set.monitor.empty() || set.monitor == "auto") && !screenProfile()) || set.monitor == "srgb")) return {};
     struct Entry {
         DocumentColor color;
         ViewColor view;
         ColorSettings settings;
+        IccProfilePtr screen;
         DisplayFilter filter;
     };
+    const IccProfilePtr screen = screenProfile();
     static std::mutex lock;
     static std::vector<Entry> recent; // les vues et vignettes d'un document redemandent le même
     const std::lock_guard guard(lock);
@@ -799,7 +823,7 @@ DisplayFilter displayFilter(const DocumentColor& c, const ViewColor& view)
     key.indices.reset();
     key.table.reset();
     for (const Entry& e : recent)
-        if (e.color == key && e.view == view && e.settings == set) return e.filter;
+        if (e.color == key && e.view == view && e.settings == set && e.screen == screen) return e.filter;
     if (recent.size() >= 12) recent.erase(recent.begin());
     DisplayFilter filter = makeFilter(c, view);
     if (desaturation > 0)
@@ -810,7 +834,7 @@ DisplayFilter displayFilter(const DocumentColor& c, const ViewColor& view)
                 return {to8(o[0]), to8(o[1]), to8(o[2])};
             });
         };
-    recent.push_back({key, view, set, std::move(filter)});
+    recent.push_back({key, view, set, screen, std::move(filter)});
     return recent.back().filter;
 }
 

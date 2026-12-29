@@ -7035,6 +7035,10 @@ Working: %3</translation>
         <source>Désaturer les couleurs du moniteur de :</source>
         <translation>Desaturate Monitor Colors By:</translation>
     </message>
+    <message>
+        <source>Profil de l&apos;écran : %1</source>
+        <translation>Screen profile: %1</translation>
+    </message>
 </context>
 <context>
     <name>CropSettings</name>
@@ -18173,6 +18177,10 @@ Do you want to continue?</translation>
         <source>« %1 » n&apos;est pas disponible : %2.</source>
         <translation>“%1” is not available: %2.</translation>
     </message>
+    <message>
+        <source>Le format ICO est limité à 256 × 256 pixels ; réduisez la taille de l&apos;image.</source>
+        <translation>The ICO format is limited to 256 × 256 pixels; reduce the image size.</translation>
+    </message>
 </context>
 <context>
     <name>MatchFontDialog</name>
@@ -23833,6 +23841,26 @@ Use higher values to reduce the shakiness of brush strokes</translation>
     <message>
         <source>Une couche montrée seule prend sa couleur, sur l&apos;image et dans le panneau Couches ; décochée, elle est en gris.</source>
         <translation>A channel shown alone takes its color, on the image and in the Channels panel; when off, it is gray.</translation>
+    </message>
+    <message>
+        <source>Automatique</source>
+        <translation>Auto</translation>
+    </message>
+    <message>
+        <source>Échelle de l&apos;interface :</source>
+        <translation>UI Scale:</translation>
+    </message>
+    <message>
+        <source>Taille des menus, des panneaux et des boîtes ; Automatique suit l&apos;échelle de l&apos;écran.</source>
+        <translation>Size of the menus, panels and dialogs; Auto follows the screen&apos;s scale.</translation>
+    </message>
+    <message>
+        <source>Dessin à faible latence</source>
+        <translation>Low-Latency Drawing</translation>
+    </message>
+    <message>
+        <source>Montre chaque trait sans attendre le rafraîchissement de l&apos;écran ; l&apos;image peut se déchirer. Sous Wayland, toujours actif. Prend effet au prochain lancement.</source>
+        <translation>Shows each stroke without waiting for the screen refresh; the image may tear. Always on under Wayland. Takes effect at the next launch.</translation>
     </message>
 </context>
 <context>
@@ -30412,6 +30440,42 @@ Use higher values to reduce the shakiness of brush strokes</translation>
     <message>
         <source>Format de document volumineux (*.psb)</source>
         <translation>Large Document Format (*.psb)</translation>
+    </message>
+    <message>
+        <source>DPX et Cineon</source>
+        <translation>DPX and Cineon</translation>
+    </message>
+    <message>
+        <source>Images RAW</source>
+        <translation>RAW images</translation>
+    </message>
+    <message>
+        <source>Pinceaux</source>
+        <translation>Brushes</translation>
+    </message>
+    <message>
+        <source>Dégradés</source>
+        <translation>Gradients</translation>
+    </message>
+    <message>
+        <source>Styles</source>
+        <translation>Styles</translation>
+    </message>
+    <message>
+        <source>Motifs</source>
+        <translation>Patterns</translation>
+    </message>
+    <message>
+        <source>Nuancier</source>
+        <translation>Swatches</translation>
+    </message>
+    <message>
+        <source>Actions</source>
+        <translation>Actions</translation>
+    </message>
+    <message>
+        <source>Raccourcis clavier</source>
+        <translation>Keyboard Shortcuts</translation>
     </message>
 </context>
 <context>

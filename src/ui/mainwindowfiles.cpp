@@ -597,8 +597,10 @@ void MainWindow::openDialog()
         patterns << QStringLiteral("*.") + ext << QStringLiteral("*.") + ext.toUpper();
     if (img::pdfImportAvailable()) patterns << QStringLiteral("*.pdf") << QStringLiteral("*.ai") << QStringLiteral("*.eps");
     const QString dir = lastFolder();
-    const QStringList paths = QFileDialog::getOpenFileNames(this, tr("Ouvrir"), dir,
-                                                            tr("Images et paramètres prédéfinis (%1);;Tous les fichiers (*)").arg(patterns.join(QLatin1Char(' '))));
+    QStringList filters = tr("Images et paramètres prédéfinis (%1);;Tous les fichiers (*)").arg(patterns.join(QLatin1Char(' '))).split(QStringLiteral(";;"));
+    const QStringList each = saveformats::openFilters(patterns);
+    for (qsizetype i = 0; i < each.size(); ++i) filters.insert(1 + i, each[i]);
+    const QStringList paths = QFileDialog::getOpenFileNames(this, tr("Ouvrir"), dir, filters.join(QStringLiteral(";;")));
     recordOpen(openFiles(paths));
 }
 
@@ -1086,14 +1088,12 @@ bool MainWindow::saveACopy(CanvasWidget* canvas)
     const QString typed = prefs_.lowercaseExtension ? typedSuffix(wanted, s->path()) : wanted.toUpper();
     filters.replaceInStrings(filter, typedFilter(filter, typed));
     filter = typedFilter(filter, typed);
+    const QString offered = filter;
     const QString start = startFile(dir, (prefs_.doNotAppendCopy || s->path().isEmpty() ? base : tr("%1 copie").arg(base)) + QLatin1Char('.') + typed);
     QString path = QFileDialog::getSaveFileName(this, tr("Enregistrer une copie"), start, filters.join(QStringLiteral(";;")), &filter);
     if (path.isEmpty()) return false;
     const QString chosen = path;
-    if (QFileInfo(path).suffix().isEmpty()) {
-        const qsizetype star = filter.indexOf(QStringLiteral("*."));
-        path += QLatin1Char('.') + filter.mid(star + 2).section(QRegularExpression(QStringLiteral("[ )]")), 0, 0);
-    }
+    path = saveformats::withPickedType(path, typed, offered, filter);
     path = withExtensionCase(path, prefs_.lowercaseExtension);
     if (path != chosen && !mayReplace(this, chosen, path)) return false;
     if (!saveformats::copyTakes(s->doc().color.format, QFileInfo(path).suffix().toLower())) { // une extension tapée à la main
@@ -1236,6 +1236,7 @@ bool MainWindow::saveAs(CanvasWidget* canvas, QString* failure, bool fromSave)
     const QString typed = s->path().isEmpty() && !prefs_.lowercaseExtension ? suffix.toUpper() : typedSuffix(suffix, start);
     filters.replaceInStrings(filter, typedFilter(filter, typed));
     filter = typedFilter(filter, typed);
+    const QString offered = filter;
     if (s->path().isEmpty()) start += QLatin1Char('.') + typed;
     else start = startFile(info.path(), info.completeBaseName() + QLatin1Char('.') + typed);
 
@@ -1245,11 +1246,7 @@ bool MainWindow::saveAs(CanvasWidget* canvas, QString* failure, bool fromSave)
         return false;
     }
     const QString chosen = path;
-    if (QFileInfo(path).suffix().isEmpty()) {
-        // Pas d'extension saisie : celle du format choisi dans la liste
-        const qsizetype star = filter.indexOf(QStringLiteral("*."));
-        path += QLatin1Char('.') + filter.mid(star + 2).section(QRegularExpression(QStringLiteral("[ )]")), 0, 0);
-    }
+    path = saveformats::withPickedType(path, typed, offered, filter);
     path = withExtensionCase(path, prefs_.lowercaseExtension);
     if (path != chosen && !mayReplace(this, chosen, path)) {
         saveAsCancelled_ = true;

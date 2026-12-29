@@ -1218,6 +1218,8 @@ void paintFlatText(ToolState& tools, Session& session, img::TextContent text)
     if (tools.textIsDefault) tools.text.antialias = tools.textShown.antialias = tools.textDefault.antialias;
 }
 
+bool CanvasWidget::typeMaskTool() const { return ToolState::typeMaskTool(tools_->tool); }
+
 void CanvasWidget::commitText(bool byUser)
 {
     if (!text_) return;

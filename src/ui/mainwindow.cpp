@@ -40,6 +40,7 @@
 #include "layerspanel.h"
 #include "measurementlogpanel.h"
 #include "modifierkeyspanel.h"
+#include "monitorprofile.h"
 #include "navigatorpanel.h"
 #include "notespanel.h"
 #include "optionsbar.h"
@@ -252,6 +253,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
             if (pluginsAwaited_) loadPlugins(true);
         }, Qt::QueuedConnection);
     });
+    monitorprofile::watch(this, [this] { colorSettingsChanged(); });
     setWindowTitle(QStringLiteral("Imagine"));
     resize(1500, 920);
     // Sans cadre du système : la barre de titre d'Imagine porte les menus, le titre et les boutons (PhotoCraft)

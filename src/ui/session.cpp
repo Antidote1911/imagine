@@ -6063,7 +6063,7 @@ void Session::pasteImage(const QImage& image, const PastePlacement& placement, i
     if (gray && filterMaskKept()) return;
     if (gray && !editingDynamicMask() && paintTarget()) return pasteIntoTarget(rgba, placement, into, exact, label);
     if (colorsTargeted()) return pasteIntoColors(rgba, placement, into, exact, label);
-    const int at = doc_.addLayer(tr("Calque %1").arg(++layerCounter_).toStdString());
+    const int at = doc_.addLayer(tr("Calque %1").arg(++layerCounter_).toStdString(), {}, img::Document::Edited);
     img::Layer& layer = doc_.layer(at);
     if (exact && !exact->empty() && !doc_.color.format.plainRgb8()) img::pastePixels(layer, doc_.color, *exact);
     else layer.pixels.writeRect({0, 0, rgba.width(), rgba.height()}, rgba.constBits(), rgba.bytesPerLine());
@@ -8113,7 +8113,7 @@ bool Session::removeStrokes(const std::vector<img::RemoveArea>& strokes, const R
     QString name = base;
     for (int n = 1; taken(name); ++n) name = QStringLiteral("%1 %2").arg(base, QString::number(n));
     const bool clipped = layer->clipped;
-    const int at = doc_.addLayer(name.toStdString());
+    const int at = doc_.addLayer(name.toStdString(), {}, img::Document::Above);
     static_cast<img::Plane&>(doc_.layer(at)) = std::move(result);
     doc_.layer(at).clipped = clipped;
     return painted(changed, toolName(Tool::Remove));
@@ -11773,9 +11773,7 @@ void Session::stagePlacement(img::Layer layer, bool deselect, const QString& lab
         const int open = doc_.activeOrNone();
         const bool above = open >= 0 && doc_.isGroup(open) && doc_.layer(open).expanded && !doc_.layer(open).frame &&
                            std::ranges::none_of(doc_.layers(), [](const img::Layer& l) { return l.artboard.has_value(); });
-        if (above) doc_.layer(open).expanded = false;
-        const int i = doc_.addLayer(layer.name);
-        if (above) doc_.layer(open).expanded = true;
+        const int i = doc_.addLayer(layer.name, {}, above ? img::Document::Above : img::Document::Edited);
         layer.depth = doc_.layer(i).depth;
         doc_.layer(i) = std::move(layer);
         img::settleContent(doc_, i); // hors du plan de travail du calque actif (PhotoCraft #22471)
@@ -12002,12 +12000,12 @@ int Session::fillBehind(const std::array<float, 3>& rgb, const QString& name)
 }
 
 int Session::newFillLayer(const img::FillContent& fill, const QString& name, const QString& kindName, img::BlendMode mode, int opacityPercent,
-                          bool commitNow, bool byPath, bool reuse)
+                          bool commitNow, bool byPath, bool reuse, bool edited)
 {
     img::FillContent content = fill;
     img::toneFillGradient(content, doc_.color);
     return newContentLayer([&content](img::Layer& l) { l.fill = std::make_shared<const img::FillContent>(content); }, name, kindName, mode, opacityPercent,
-                           commitNow, byPath, reuse);
+                           commitNow, byPath, reuse, edited);
 }
 
 int Session::newFillBehind(const img::FillContent& fill, const QString& name)
@@ -12354,7 +12352,7 @@ int Session::liveGradientLayer(const img::FillContent& fill, const QString& base
                 if (ok) n = std::max(n, v + 1);
             }
         }
-        return newFillLayer(fill, QStringLiteral("%1 %2").arg(base, QString::number(n)), base, img::BlendMode::Normal, 100, false);
+        return newFillLayer(fill, QStringLiteral("%1 %2").arg(base, QString::number(n)), base, img::BlendMode::Normal, 100, false, false, false, true);
     }
     // Le calque vide garde son nom, sa place, sa couleur, son écrêtage, son lien, son style et ses options de fusion ; le
     // mode et l'opacité sont ceux du dégradé dynamique (Normal, 100 %)
@@ -12436,11 +12434,11 @@ bool Session::defaultLayerName(const std::string& name) const
 // Nouveau calque de réglage ou de remplissage, au-dessus du calque actif, avec son masque (la sélection, qui est
 // retirée comme dans Photoshop, sinon blanc selon les options du panneau) ; un seul état d'historique
 int Session::newContentLayer(const std::function<void(img::Layer&)>& content, const QString& name, const QString& kindName, img::BlendMode mode,
-                             int opacityPercent, bool commitNow, bool byPath, bool reuse)
+                             int opacityPercent, bool commitNow, bool byPath, bool reuse, bool edited)
 {
     beforeTargetChange();
     const int empty = reuse ? doc_.emptyPixelLayer() : -1;
-    const int at = empty >= 0 ? empty : doc_.addLayer(name.toStdString(), {}, true);
+    const int at = empty >= 0 ? empty : doc_.addLayer(name.toStdString(), {}, img::Document::ClosedBoard | (edited ? img::Document::Edited : 0u));
     img::Layer& l = doc_.layer(at);
     if (empty >= 0) {
         l.name = name.toStdString();
@@ -12481,7 +12479,7 @@ int Session::newTextLayer(const img::TextContent& t, bool provisionalName, bool 
     // Maj-clic : au-dessus du plus haut des calques choisis, s'ils sont tous à la racine (PhotoCraft #17916)
     if (const std::vector<int> chosen = doc_.selectedLayers(); aboveSelected && chosen.size() > 1 &&
         std::ranges::all_of(chosen, [&](int i) { return doc_.depth(i) == 0; })) doc_.setActive(std::ranges::max(chosen));
-    int at = doc_.addLayer(t.text.empty() || provisionalName ? nextLayerName().toStdString() : t.layerName());
+    int at = doc_.addLayer(t.text.empty() || provisionalName ? nextLayerName().toStdString() : t.layerName(), {}, img::Document::Edited);
     doc_.layer(at).text = std::make_shared<const img::TextContent>(docText(t));
     provisionalText_ = provisionalName ? doc_.layer(at).uid : 0;
     renderTextLayer(doc_.layer(at));
@@ -12834,7 +12832,7 @@ int Session::newShapeLayer(const img::Path& shape, const img::ToolColor& color, 
             return !doc_.layer(i).group && doc_.parentOf(i) == doc_.parentOf(chosen.front());
         }))
         doc_.setActive(chosen.back());
-    const int at = doc_.addLayer(name.toStdString());
+    const int at = doc_.addLayer(name.toStdString(), {}, img::Document::Edited);
     img::Layer& l = doc_.layer(at);
     img::FillContent f;
     if (fill.paint) f = *fill.paint;
@@ -12885,7 +12883,7 @@ std::optional<Session::DrawnArt> Session::drawArt(const std::vector<img::art::Pr
     if (pixels && !newLayer && (active->pixelsLocked() || editingMask())) return std::nullopt;
     const auto activeBefore = doc_.active();
     const bool created = newLayer || !pixels;
-    if (created) doc_.addLayer(layerName.toStdString());
+    if (created) doc_.addLayer(layerName.toStdString(), {}, img::Document::Edited);
     img::Rect clip = doc_.bounds();
     if (doc_.hasSelection()) clip = clip.intersected(doc_.selection().bounds());
     const img::Rect used = img::art::composite(*doc_.activeLayer(), prims, clip, doc_.hasSelection() ? &doc_.selection() : nullptr);
@@ -13448,7 +13446,7 @@ void Session::floatActiveBackground()
 
 void Session::addLayerQuiet(const QString& name)
 {
-    doc_.addLayer(name.toStdString());
+    doc_.addLayer(name.toStdString(), {}, img::Document::Edited);
     emit layersChanged();
 }
 

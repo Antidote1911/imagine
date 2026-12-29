@@ -8,6 +8,7 @@
 #include "core/parallel.h"
 #include "core/silentpath.h"
 #include "core/smartobject.h"
+#include "monitorprofile.h"
 #include "patternpicker.h"
 #include "session.h"
 
@@ -1296,6 +1297,10 @@ std::optional<img::ColorSettings> askColorSettings(QWidget* parent)
     f->addRow(fadeOn, fade);
     f->addRow(gammaOn, gamma);
     f->addRow(Couleur::tr("Profil du moniteur :"), withLoad(monitor, inSpace(IccSpace::Rgb)));
+    // Ce que vaut « Automatique » (PhotoCraft #569)
+    auto* screen = new QLabel(Couleur::tr("Profil de l'écran : %1").arg(img::screenProfile() ? monitorprofile::name() : QStringLiteral("sRGB")));
+    screen->setObjectName(QStringLiteral("screenProfile"));
+    f->addRow(QString(), screen);
     bool quiet = false;
     const auto show = [&] {
         quiet = true;

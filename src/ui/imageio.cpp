@@ -675,6 +675,23 @@ static QByteArray withOnePlane(const QByteArray& data)
     return fixed;
 }
 
+// XPM2, le même texte sans les guillemets du C : Qt ne lit que XPM3 (PhotoCraft #4264)
+static QByteArray asXpm3(const QByteArray& data)
+{
+    if (!data.startsWith("! XPM2\n") && !data.startsWith("! XPM2\r\n")) return data;
+    QByteArray out("/* XPM */\nstatic char* image[] = {\n");
+    bool header = false;
+    for (QByteArray line : data.mid(data.indexOf('\n') + 1).split('\n')) {
+        if (line.endsWith('\r')) line.chop(1);
+        // Avant l'en-tête, des remarques ; après lui, « ! » peut être une clé de la palette
+        if (!header && (line.isEmpty() || line.startsWith('!'))) continue;
+        if (line.isEmpty()) continue;
+        header = true;
+        out += '"' + line + "\",\n";
+    }
+    return out + "};\n";
+}
+
 // Les rangées d'un BMP tiennent un multiple de quatre octets ; Qt laisse au hasard ceux qui suivent une rangée de gris
 static void clearBmpPadding(QByteArray& data)
 {
@@ -793,7 +810,7 @@ bool read(const QString& path, const QByteArray& wanted, img::Document& doc, QSt
         return false;
     }
     QBuffer buffer;
-    buffer.setData(withOnePlane(data));
+    buffer.setData(asXpm3(withOnePlane(data)));
     buffer.open(QIODevice::ReadOnly);
     QImageReader reader(&buffer);
     if (format == "webp" || (format.isEmpty() && isWebp(data))) {
@@ -1044,7 +1061,9 @@ bool writeTo(const img::FileSink& to, const img::Document& doc, const QString& s
         t.linear = jxl && !options.embed && doc.color.format.sample == img::SampleType::F32;
     }
     if (png || bmp || gif) t.palette = true;
-    if (bmp || gif) t.icc = false;
+    const bool ico = suffix == QLatin1String("ico");
+    if (ico && (doc.width() > 256 || doc.height() > 256)) return fail(tr("Le format ICO est limité à 256 × 256 pixels ; réduisez la taille de l'image.")); // Qt la réduirait sans le dire
+    if (bmp || gif || ico) t.icc = false;
 #if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
     if (jpeg) t.cmyk = true;
 #endif
@@ -1103,6 +1122,7 @@ bool writeTo(const img::FileSink& to, const img::Document& doc, const QString& s
     if (hdr) return put(img::encodeHdr(flat)) || fail(tr("Image trop grande."));
     QImage image = imageOf(img::bandsOf(flat));
     if (image.isNull()) return fail(tr("Image trop grande."));
+    if (ico) image = image.convertToFormat(QImage::Format_ARGB32);
     if (gif) {
         if (image.format() != QImage::Format_Indexed8) image = image.convertToFormat(QImage::Format_ARGB32).convertToFormat(QImage::Format_Indexed8, Qt::DiffuseDither);
         std::vector<img::Rgba8> palette;

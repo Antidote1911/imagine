@@ -10,6 +10,7 @@
 #include <QCoreApplication>
 #include <QDialog>
 #include <QDialogButtonBox>
+#include <QFileInfo>
 #include <QGridLayout>
 #include <QLabel>
 #include <QListWidget>
@@ -50,6 +51,7 @@ const Entry kFormats[] = {{"imagine", "Imagine (*.imagine)"},
                           {"dds", "DDS (*.dds)"},
                           {"dpx", "DPX (*.dpx)"},
                           {"fits", "FITS (*.fits *.fit)"},
+                          {"ico", "ICO (*.ico)"}, // 256 × 256 pixels au plus (PhotoCraft #4357)
                           {"pnm", "Netpbm (*.pnm)"},
                           {"tga", "Targa (*.tga)"},
                           {"pdf", "PDF (*.pdf)"},
@@ -221,6 +223,76 @@ QStringList dialogFilters(QString& suffix, QString* selected, const img::Documen
     for (const QString& f : orders.enabled) out << filter(f);
     if (selected) *selected = id.isEmpty() ? out.value(0) : filter(id);
     return out;
+}
+
+QStringList openFilters(const QStringList& patterns)
+{
+    static const std::pair<const char*, const char*> kinds[] = {
+        {"Photoshop", "psd psdt"},
+        {QT_TRANSLATE_NOOP("SaveFormats", "Format de document volumineux"), "psb"},
+        {"Imagine", "imagine"},
+        {"Affinity", "af afdesign afphoto afpub"},
+        {"Amiga IFF", "iff lbm ilbm"},
+        {"AVIF", "avif"},
+        {"BMP", "bmp dib"},
+        {"DDS", "dds"},
+        {"DICOM", "dcm dicom dc3 dic"},
+        {QT_TRANSLATE_NOOP("SaveFormats", "DPX et Cineon"), "dpx cin"},
+        {"EPS", "eps"},
+        {"FITS", "fits fit fts"},
+        {"GIF", "gif"},
+        {"GIMP", "xcf xcf.gz xcfgz"},
+        {"HEIF", "heic heif"},
+        {"ICO", "ico cur"},
+        {"JPEG", "jpg jpeg jfif"},
+        {"JPEG 2000", "jp2 j2k j2c jpc"},
+        {"JPEG XL", "jxl"},
+        {"Krita", "kra krz"},
+        {"OpenEXR", "exr"},
+        {"OpenRaster", "ora"},
+        {"Paint.NET", "pdn"},
+        {"PCX", "pcx"},
+        {"PDF", "pdf ai"},
+        {"PNG", "png"},
+        {"Netpbm", "pbm pgm ppm pnm pam pfm"},
+        {"QOI", "qoi"},
+        {"Radiance HDR", "hdr"},
+        {QT_TRANSLATE_NOOP("SaveFormats", "Images RAW"), "dng nef nrw cr2 cr3 crw arw sr2 srf raf rw2 orf pef 3fr fff iiq rwl srw kdc dcr erf mef mrw mos x3f raw"},
+        {"SVG", "svg svgz"},
+        {"Targa", "tga icb vda vst"},
+        {"TIFF", "tif tiff"},
+        {"WebP", "webp"},
+        {"XBM", "xbm"},
+        {"XPM", "xpm"},
+        {QT_TRANSLATE_NOOP("SaveFormats", "Pinceaux"), "abr"},
+        {QT_TRANSLATE_NOOP("SaveFormats", "Dégradés"), "grd"},
+        {QT_TRANSLATE_NOOP("SaveFormats", "Styles"), "asl"},
+        {QT_TRANSLATE_NOOP("SaveFormats", "Motifs"), "pat"},
+        {QT_TRANSLATE_NOOP("SaveFormats", "Nuancier"), "aco act ase acb"},
+        {QT_TRANSLATE_NOOP("SaveFormats", "Actions"), "atn"},
+        {QT_TRANSLATE_NOOP("SaveFormats", "Raccourcis clavier"), "kys psp"},
+    };
+    QStringList out;
+    for (const auto& [name, suffixes] : kinds) {
+        QStringList kept;
+        for (const QString& s : QString::fromLatin1(suffixes).split(QLatin1Char(' ')))
+            for (const QString& p : {QStringLiteral("*.") + s, QStringLiteral("*.") + s.toUpper()})
+                if (patterns.contains(p)) kept << p;
+        if (!kept.isEmpty()) out << QStringLiteral("%1 (%2)").arg(tr(name), kept.join(QLatin1Char(' ')));
+    }
+    return out;
+}
+
+QString withPickedType(const QString& path, const QString& proposed, const QString& offered, const QString& picked)
+{
+    const qsizetype from = picked.indexOf(QStringLiteral("(*."));
+    if (from < 0) return path;
+    const QStringList types = picked.sliced(from + 1).chopped(1).split(QLatin1Char(' '));
+    const QString own = QFileInfo(path).suffix(), first = types.first().sliced(2);
+    if (own.isEmpty()) return path + QLatin1Char('.') + first;
+    // Une extension tapée à la main l'emporte sur le type
+    if (picked == offered || own.compare(proposed, Qt::CaseInsensitive) != 0 || types.contains(QStringLiteral("*.") + own, Qt::CaseInsensitive)) return path;
+    return path.chopped(own.size()) + (own == own.toUpper() ? first.toUpper() : first);
 }
 
 bool ask(QWidget* parent)

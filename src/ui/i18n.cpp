@@ -15,6 +15,7 @@
 #include <cstring>
 #include <map>
 #include <mutex>
+#include <utility>
 
 namespace i18n {
 
@@ -205,6 +206,19 @@ int pluralForm(const QString& code, int n)
     if (in({"ro"})) return n == 1 ? 0 : n == 0 || (hundred >= 1 && hundred <= 19) ? 1 : 2;
     if (in({"ar"})) return n <= 2 ? n : hundred >= 3 && hundred <= 10 ? 3 : hundred >= 11 ? 4 : 5;
     return n != 1;
+}
+
+QString englishOf(const QString& shown)
+{
+    if (current == QLatin1String("fr") || current == QLatin1String("en")) return {};
+    static QString code;
+    static Catalog back; // l'interface seule la demande, d'un seul fil
+    if (std::exchange(code, current) != current) {
+        back.clear();
+        for (const auto& [text, translated] : catalog(current).asKeyValueRange())
+            if (!text.startsWith(kPlural)) back.insert(translated, text);
+    }
+    return QString::fromUtf8(back.value(shown.toUtf8()));
 }
 
 CatalogTranslator::CatalogTranslator(const QString& code, QObject* parent) : QTranslator(parent), code_(code)
