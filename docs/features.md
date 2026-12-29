@@ -2269,6 +2269,15 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - An action stores the chosen state of an OpenType feature: playing it never flips it.
 - The Red Eye tool needs a color image, other than CMYK and Indexed Color.
 - A PSD that uses an installed variable font opens with it, without a missing font warning.
+- **Zoom**: at 100%, one image pixel takes one screen pixel, whatever the desktop display scale. Zoom steps are
+  animated; turn off "Animated Zoom" in the preferences to make them instant.
+- **Warp**: on a large layer, a dialog shows the progress. Cancel or Esc returns to the grid.
+- **Rasterize**: the commands act on every selected layer.
+- **Select and Mask**: the marching ants are animated.
+- **Content-Aware Move**: a message tells you when the selected area is empty.
+- **Shortcuts**: if the command is greyed out, the status bar says why.
+- **Type › Language Options**: Arabic, Hindi or Farsi digits, and standard vertical Roman alignment.
+- **Perspective Crop**: the stroke of shapes follows the scaling.
 - In the **Character** panel, an out-of-range value is replaced by the closest one.
 - Type: Horizontal and Vertical Type and the two Type Mask tools (`T`): a click starts point text, a drag a paragraph box; font, style, size, anti-aliasing, alignment and colour in the options bar and in the floating Contextual Task Bar under the text being typed (font, size, colour, alignment, Warp Text; drag it by its grip, pin or reset its position, Window › Contextual Task Bar); Ctrl+Enter or Esc commits, Ctrl+. cancels; text layers stay editable through resizing and transforms; Type menu: anti-aliasing, orientation, Create Work Path, Convert to Shape, point/paragraph conversion, Rasterize Type Layer
 - While editing text, Alt+Backspace and Alt+Delete delete a word. Ctrl+Shift+L, C, R, J or F aligns the whole text left,
@@ -2339,7 +2348,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Type › Replace All Missing Fonts, Resolve Missing Fonts, Save and Load Default Type Styles
 - When you click text with a missing font, Cancel keeps the current selection. Replace uses the default font for the affected runs on that layer. A single undo restores both the font and the text. Manage lists missing fonts throughout the document.
 - On PSD and PSB layers, the Type tool follows the letters visible in the file even when local fonts shift the layout. When the layout matches, you can also click between letters.
-- Type › Language Options: Default, East Asian or Middle Eastern Features, and the Middle Eastern & South Asian Composer (a remembered choice, as in PhotoCraft)
+- Type › Language Options: Default, East Asian or Middle Eastern Features (a remembered choice)
 - Type › Font Preview Size: a sample of each font in the font list
 - A colour picked in the Color panel or Swatches applies to the selected type and shape layers. So do `Alt+Backspace` and
   `Ctrl+Backspace`; with Shift, these shortcuts preserve transparent areas.

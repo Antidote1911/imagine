@@ -2461,6 +2461,15 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Une action retient l'état choisi pour une fonction OpenType : la rejouer ne l'inverse jamais.
 - L'outil Yeux rouges demande une image en couleurs, hors CMJN et couleurs indexées.
 - Un PSD qui utilise une police variable installée s'ouvre avec elle, sans alerte de police manquante.
+- **Zoom** : à 100 %, un pixel de l'image occupe un pixel de l'écran, quelle que soit l'échelle d'affichage du bureau.
+  Les paliers de zoom sont animés ; « Zoom animé » dans les préférences les rend immédiats.
+- **Déformation** : sur un grand calque, une boîte montre l'avancement. Annuler ou Échap revient à la grille.
+- **Pixelliser** : les commandes agissent sur tous les calques sélectionnés.
+- **Sélectionner et masquer** : les tracés de sélection sont animés.
+- **Déplacement basé sur le contenu** : un message prévient quand la zone sélectionnée est vide.
+- **Raccourcis** : si la commande est grisée, la barre d'état dit pourquoi.
+- **Texte › Options de langue** : chiffres arabes, hindi ou farsi, et alignement vertical des caractères romains.
+- **Recadrage en perspective** : le contour des formes suit la mise à l'échelle.
 - Dans le panneau **Caractère**, une valeur hors plage est remplacée par la plus proche.
 - Texte : outils Texte horizontal et vertical et les deux Masques de texte (`T`) : un clic pose un texte de point, un glisser un cadre de paragraphe ; police, style, taille, lissage, alignement et couleur dans la barre d'options et dans la barre des tâches contextuelle qui flotte sous le texte saisi (police, corps, couleur, alignement, texte déformé ; déplacée par sa poignée, position épinglée ou réinitialisée, Fenêtre › Barre des tâches contextuelle) ; Ctrl + Entrée ou Échap valide, Ctrl + . annule ; les calques de texte restent modifiables après une taille d'image ou une transformation ; menu Texte : lissage, orientation, Créer un tracé de travail, Convertir en forme, conversion point/paragraphe, Pixelliser le calque de texte
 - Pendant la saisie d'un texte, Alt+Retour arrière et Alt+Suppr effacent un mot. Ctrl+Maj+L, C, R, J ou F aligne tout le
@@ -2535,7 +2544,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Texte › Remplacer et résoudre les polices manquantes, enregistrer et charger les styles de texte par défaut
 - Si une police manque au clic de l'outil Texte, Annuler conserve la sélection. Remplacer utilise la police par défaut pour les passages concernés sur ce calque. Une seule annulation rétablit la police et la saisie. Gérer ouvre la liste des polices manquantes du document.
 - Dans un PSD ou un PSB, l'outil Texte repère les lettres aux emplacements visibles dans le fichier, même quand la police locale décale la composition. Si la composition correspond, on peut aussi cliquer entre les lettres.
-- Texte › Options de langue : Fonctionnalités par défaut, d'Asie orientale ou du Moyen-Orient, et le Compositeur Moyen-Orient et Asie du Sud (un choix retenu, comme dans PhotoCraft)
+- Texte › Options de langue : Fonctionnalités par défaut, d'Asie orientale ou du Moyen-Orient (un choix retenu)
 - Texte › Taille de l'aperçu de la police : un exemple de chaque police dans la liste des polices
 - Une couleur choisie dans le panneau Couleur ou le Nuancier s'applique aux calques de texte et de forme sélectionnés. `Alt+Retour arrière`
   et `Ctrl+Retour arrière` aussi ; avec Maj, ces raccourcis conservent les zones transparentes.
