@@ -31689,6 +31689,14 @@ Use higher values to reduce the shakiness of brush strokes</translation>
         <source>Impossible de déplacer le groupe : il contient un calque verrouillé.</source>
         <translation>Could not move the group because it contains a locked layer.</translation>
     </message>
+    <message>
+        <source>Ce motif ne peut pas remplir l&apos;image : il vient d&apos;une image dans un autre mode de couleur.</source>
+        <translation>This pattern cannot fill the image: it comes from an image in another color mode.</translation>
+    </message>
+    <message>
+        <source>Remplir avec l&apos;historique n&apos;est pas disponible en Couleurs indexées ni en Bitmap.</source>
+        <translation>Filling with History is not available in Indexed Color or Bitmap.</translation>
+    </message>
 </context>
 <context>
     <name>SetRow</name>

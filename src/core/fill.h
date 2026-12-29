@@ -10,6 +10,7 @@
 
 #include <array>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <vector>
 
@@ -34,6 +35,9 @@ struct FillOptions {
     // Remplir par la couleur choisie : ses valeurs mêmes, L, a et b ou encres ramenés de 0 à 1, dans un document de ce mode ;
     // la couleur donnée n'en est que l'approche à l'écran (PhotoCraft #25356)
     std::optional<std::array<float, 4>> exact{};
+    // Couleurs indexées : la table du document, d'où les pixels remplis ne sortent pas ; chacun est rempli ou laissé, au seuil de
+    // 50 % (PhotoCraft #17472)
+    std::shared_ptr<const ColorTable> table{};
     bool lab8 = false; // Edition › Remplir : les niveaux d'un document Lab 8 bits que couvre la couleur (lab8Levels)
 };
 

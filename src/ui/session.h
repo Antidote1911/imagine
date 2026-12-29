@@ -1335,6 +1335,10 @@ public:
     // dans la sélection ce qu'elle était dans la source de la Forme d'historique. Un calque que la source n'a pas y est
     // transparent (l'arrière-plan : blanc, #17465). Rend la raison d'un refus, vide si c'est fait.
     QString fillHistory(const img::FillOptions& options, const QString& label, const img::Mask* area = nullptr); // area : au lieu de la sélection
+    std::shared_ptr<const img::ColorTable> indexedTable() const;
+    // Couleurs indexées : seul un motif tiré d'une image de ce mode remplit (PhotoCraft #17476)
+    bool patternFillsHere(const img::Pattern& pattern) const;
+    QString patternRefusal() const;
     bool fillHistoryUsable() const; // une source de la taille, du mode et de la profondeur du document (#17464)
     // Options d'historique (menu du panneau Historique), gardées dans les réglages
     enum class HistoryOption { FirstSnapshot, SnapshotOnSave, NonLinear, NewSnapshotDialog, VisibilityUndoable };

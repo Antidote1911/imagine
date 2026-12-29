@@ -923,7 +923,7 @@ void MainWindow::pathAction(PathsPanel::Action action, bool dialog, const std::v
         const bool hard = !s->grayTarget() && (kind == img::ColorMode::Indexed || kind == img::ColorMode::Bitmap);
         if (dialog) {
             const img::Layer* layer = s->doc().activeLayer();
-            const auto chosen = askPathFill(this, pathFill_, {.transparency = s->targetHasTransparency(), .history = s->fillHistoryUsable() && !s->allInks(), .hardEdges = hard,
+            const auto chosen = askPathFill(this, pathFill_, {.transparency = s->targetHasTransparency(), .history = s->fillHistoryUsable() && !s->allInks(), .hardEdges = hard, .gray = s->doc().color.format.mode != img::ColorMode::Bitmap,
                                                               .forced = !s->grayTarget() && layer && layer->transparencyLocked(), .subpath = subs.size() == 1});
             if (!chosen) return;
             c = *chosen;
@@ -1435,6 +1435,15 @@ void MainWindow::fillDialog(int wanted, FillStart start)
             for (const int k : {ContentAware, History}) model->item(contents->findData(k))->setEnabled(false);
         if (fillContents_ == ContentAware || fillContents_ == History) fillContents_ = Foreground;
     }
+    // Couleurs indexées et Bitmap : contenu pris en compte grisé, 50 % gris aussi en Bitmap, et la première ligne des modes se lit
+    // « Seuil » (PhotoCraft #17476)
+    const img::ColorMode kind = s->doc().color.format.mode;
+    const bool threshold = kind == img::ColorMode::Indexed || kind == img::ColorMode::Bitmap;
+    for (const int k : {ContentAware, Gray}) {
+        if (!threshold || (k == Gray && kind != img::ColorMode::Bitmap)) continue;
+        if (model) model->item(contents->findData(k))->setEnabled(false);
+        if (fillContents_ == k) fillContents_ = Foreground;
+    }
     contents->setCurrentIndex(contents->findData(fillContents_));
     QColor custom = fillCustom_;
     std::optional<ToolState::PickedValues> customPick = fillCustomPick_; // ses valeurs Lab ou CMJN exactes
@@ -1465,10 +1474,11 @@ void MainWindow::fillDialog(int wanted, FillStart start)
     mode->setObjectName(QStringLiteral("fillMode"));
     // Un masque ou une seule couche n'a ni transparence ni couleur (PhotoCraft #17488, #27910)
     const bool single = s->grayTarget() || (!s->allColorsTargeted() && std::popcount(s->colorTarget()) == 1);
-    const bool transparency = !single && s->targetHasTransparency();
+    const bool transparency = !single && !threshold && s->targetHasTransparency();
     setPaintModesEnabled(mode, transparency, !single);
     selectBlendMode(mode, usableMode(given ? static_cast<img::BlendMode>(static_cast<int>(given->v[2])) : fillMode_, transparency, !single));
     greyBlendModes(mode, img::greyedModes(s->doc().color.format));
+    if (threshold) mode->setItemText(mode->findData(static_cast<int>(img::BlendMode::Normal)), tr("Seuil"));
     auto* opacity = new OpacityField(given ? qRound(given->v[1]) : fillOpacity_);
     // Options du contenu pris en compte (visibles avec ce contenu, comme dans Photoshop)
     auto* adapt = new QCheckBox(tr("Adaptation de la couleur"));
@@ -1608,6 +1618,10 @@ void MainWindow::fillDialog(int wanted, FillStart start)
     }
     if (fillContents_ == History) {
         if (const QString why = s->fillHistory(options, tr("Remplir")); !why.isEmpty()) QMessageBox::warning(this, tr("Remplir"), why);
+        return;
+    }
+    if (fillContents_ == Pattern && !s->patternFillsHere(pattern)) {
+        QMessageBox::information(this, tr("Imagine"), s->patternRefusal());
         return;
     }
     if (scripted) {

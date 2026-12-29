@@ -1,5 +1,6 @@
 #include "fill.h"
 
+#include "colormode.h"
 #include "nativepixels.h"
 #include "filllayer.h"
 #include "geometry.h"
@@ -10,6 +11,7 @@
 #include <cstring>
 #include <deque>
 #include <limits>
+#include <unordered_map>
 
 namespace img {
 
@@ -39,6 +41,56 @@ void restorePixel(uint8_t* d, const uint8_t* s, float k, bool keep)
     d[3] = static_cast<uint8_t>(top);
 }
 
+// Un remplissage en Couleurs indexées (o.table) : paint le fait avec la sélection et les options données, chaque pixel rempli ou
+// laissé, au seuil de 50 %, sauf en Fondu ; puis les pixels changés prennent l'entrée la plus proche. À moins de la moitié
+// d'opacité, ils prennent l'entrée transparente s'il y en a une, sauf quand la transparence est conservée
+template <class Paint>
+Rect paintInTable(Plane& layer, const Mask& selection, const FillOptions& o, Paint paint)
+{
+    FillOptions how = o;
+    how.table.reset();
+    Mask hard;
+    if (o.mode != BlendMode::Dissolve) {
+        if (o.opacity < 0.5f) return {};
+        how.opacity = 1;
+        if (!selection.empty()) {
+            const Rect all = selection.extent();
+            std::vector<uint8_t> v(static_cast<size_t>(all.w) * all.h);
+            for (int y = 0; y < all.h; ++y) selection.readRow(y, 0, all.w, v.data() + static_cast<size_t>(y) * all.w);
+            for (uint8_t& k : v) k = k >= 128 ? 255 : 0;
+            if (std::ranges::find(v, 255) == v.end()) return {};
+            hard = Mask::fromBytes(all.w, all.h, v.data(), all.w);
+        }
+    }
+    const TileBuffer before = layer.pixels;
+    const Rect changed = paint(hard.empty() ? selection : hard, how);
+    if (changed.empty()) return changed;
+    const ColorTable& table = *o.table;
+    std::unordered_map<uint32_t, std::array<uint8_t, 3>> known;
+    const auto snap = [&](uint8_t* p) {
+        if (!o.preserveTransparency && table.transparent >= 0 && p[3] < 128) return static_cast<void>(std::fill_n(p, 4, uint8_t(0)));
+        if (!p[3]) return;
+        std::array<uint8_t, 3> c;
+        for (size_t i = 0; i < 3; ++i) c[i] = static_cast<uint8_t>(std::min(255, (p[i] * 255 + p[3] / 2) / p[3]));
+        const auto [it, fresh] = known.try_emplace(static_cast<uint32_t>(c[0] << 16 | c[1] << 8 | c[2]), c);
+        if (fresh)
+            if (const auto entry = opaqueEntry(table, c)) it->second = *entry;
+        if (!o.preserveTransparency && table.transparent >= 0) p[3] = 255;
+        for (size_t i = 0; i < 3; ++i) p[i] = mul255(it->second[i], p[3]);
+    };
+    const Rect local = changed.translated(-layer.x, -layer.y);
+    for (int ty = floorDiv(local.y, kTile); ty <= floorDiv(local.bottom() - 1, kTile); ++ty)
+        for (int tx = floorDiv(local.x, kTile); tx <= floorDiv(local.right() - 1, kTile); ++tx) {
+            const Tile *now = std::as_const(layer.pixels).tile(tx, ty), *old = before.tile(tx, ty);
+            if (!now || now == old) continue;
+            Tile next = *now;
+            for (size_t i = 0; i < next.px.size(); i += 4)
+                if (old ? std::memcmp(&next.px[i], &old->px[i], 4) != 0 : next.px[i + 3] != 0) snap(&next.px[i]);
+            if (std::memcmp(next.px.data(), now->px.data(), next.px.size()) != 0) layer.pixels.setTile(tx, ty, std::make_shared<Tile>(std::move(next)));
+        }
+    return changed;
+}
+
 } // namespace
 
 Rect paintRows(Plane& layer, Rect area, const Mask& selection, const FillOptions& o, const RowSource& source)
@@ -53,6 +105,7 @@ Rect paintRows(Plane& layer, Rect area, const Mask& selection, const FillOptions
                 *out = i && std::memcmp(p, p - 4, 4) == 0 ? out[-1] : PaintColor::fromProxy(*c, {p[0], p[1], p[2], p[3]});
             }
         });
+    if (o.table) return paintInTable(layer, selection, o, [&](const Mask& where, const FillOptions& how) { return paintRows(layer, area, where, how, source); });
     area = usefulArea(area, selection);
     const uint8_t opacity = toOpacity(o.opacity);
     if (area.empty() || opacity == 0) return {};
@@ -264,6 +317,11 @@ Rect fillColor(Plane& layer, Rect area, const ToolColor& c, const Mask& selectio
         }
         if (options.lab8 && options.mode == BlendMode::Normal && options.opacity >= 1) lab8Levels(*doc, color);
         return paintRowsExact(layer, area, selection, options, PaintMix::Fill, [&color](int, int, int n, PaintColor* out) { std::fill_n(out, n, color); }, &color);
+    }
+    if (options.table) { // la couleur entière prend l'entrée la plus proche ; son opacité reste
+        const auto entry = opaqueEntry(*options.table, {c.r, c.g, c.b});
+        const Rgba8 color = entry ? Rgba8{(*entry)[0], (*entry)[1], (*entry)[2], c.a} : static_cast<const Rgba8&>(c);
+        return paintInTable(layer, selection, options, [&](const Mask& where, const FillOptions& how) { return fillColor(layer, area, color, where, how); });
     }
     const uint8_t px[4] = {mul255(c.r, c.a), mul255(c.g, c.a), mul255(c.b, c.a), c.a};
     // Une couleur opaque qui remplace tout : les tuiles entières en partagent une seule

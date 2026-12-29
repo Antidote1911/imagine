@@ -2023,6 +2023,14 @@ ContextTaskBar* MainWindow::buildTaskBar(const QString& kind, CanvasWidget* c)
             connect(a, &QAction::triggered, this, [this, what, start] { QTimer::singleShot(0, this, [this, what, start] { fillDialog(what, start); }); });
             fills << a;
         }
+        // Grisés comme dans la boîte (PhotoCraft #17476) : contenu pris en compte en Couleurs indexées et en Bitmap, 50 % gris en Bitmap
+        const auto formats = [session = c->session(), about = fills.front(), gray = fills.back()] {
+            const img::ColorMode mode = session->doc().color.format.mode;
+            about->setEnabled(mode != img::ColorMode::Indexed && mode != img::ColorMode::Bitmap);
+            gray->setEnabled(mode != img::ColorMode::Bitmap);
+        };
+        connect(c->session(), &Session::layersChanged, fills.front(), formats, Qt::QueuedConnection);
+        formats();
         QToolButton* fill = b->addMenu("paint-bucket", tr("Remplir la sélection"), fills);
         if (QAction* a = cmd("edit.fill")) {
             fill->setEnabled(a->isEnabled());

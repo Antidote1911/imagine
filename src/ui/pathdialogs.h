@@ -49,6 +49,7 @@ struct PathFillLimits {
     bool transparency = true; // la cible a une transparence
     bool history = false;     // l'état source du panneau Historique peut remplir
     bool hardEdges = false;   // Couleurs indexées, Bitmap : pas de bord lissé (PhotoCraft #29249)
+    bool gray = true;         // « 50 % gris », grisé en Bitmap (#17476)
     bool forced = false;      // pixels transparents verrouillés : case cochée et grisée
     bool subpath = false;     // un seul composant : « Fond du sous-tracé » (#29254)
 };

@@ -349,6 +349,125 @@ private slots:
         QCOMPARE(erased(img::ColorMode::Grayscale, {0.2f, 0.3f}, 26, false), QStringLiteral("11"));
         QCOMPARE(erased(img::ColorMode::Grayscale, {0.2f, 0.3f}, 25, false), QStringLiteral("10"));
     }
+
+    // Remplir en Couleurs indexées : l'entrée la plus proche de la table, chaque pixel rempli ou laissé, au seuil de 50 % (PhotoCraft #17472)
+    void indexedFillStaysInTheTable()
+    {
+        const img::Rgba8 red{255, 0, 0, 255}, blue{0, 0, 255, 255}, white{255, 255, 255, 255}, black{0, 0, 0, 255}, gray{128, 128, 128, 255};
+        const auto indexed = [&](bool withGray) {
+            img::Document doc(64, 40);
+            doc.addLayer("Image");
+            std::vector<img::Rgba8> colors{red, white, black, blue};
+            if (withGray) colors.push_back(gray);
+            doc.layer(0).pixels.fillRect({0, 0, 64, 40}, blue);
+            for (size_t i = 0; i < colors.size(); ++i) doc.layer(0).pixels.fillRect({static_cast<int>(i), 0, 1, 1}, colors[i]);
+            img::IndexedOptions o;
+            o.dither = img::DitherKind::None;
+            o.palette = img::PaletteKind::Exact;
+            if (!img::convertToIndexed(doc, o, "Index", "Fond")) doc = img::Document(1, 1);
+            auto s = std::make_unique<Session>(std::move(doc), QStringLiteral("Image"));
+            s->combineSelection(img::Mask::rect(64, 40, {10, 10, 40, 24}), img::Mask::Op::Replace, QStringLiteral("Rectangle"));
+            return s;
+        };
+        const auto fill = [](Session& s, img::Rgba8 c, float opacity, img::BlendMode mode = img::BlendMode::Normal) {
+            img::FillOptions o;
+            o.opacity = opacity;
+            o.mode = mode;
+            s.fill(c, o, QStringLiteral("Remplir"));
+        };
+        for (const auto& [color, want] : {std::pair{red, red}, std::pair{img::Rgba8{51, 204, 102, 255}, black}, std::pair{img::Rgba8{140, 140, 140, 255}, white}}) {
+            const auto s = indexed(false);
+            QCOMPARE(s->doc().color.format.mode, img::ColorMode::Indexed);
+            fill(*s, color, 1);
+            const auto hex = [](img::Rgba8 c) { return QColor(c.r, c.g, c.b, c.a).name(QColor::HexArgb); };
+            QCOMPARE(hex(s->doc().layer(0).pixels.pixel(20, 20)), hex(want));
+            QCOMPARE(hex(s->doc().layer(0).pixels.pixel(5, 20)), hex(blue));
+        }
+        for (const auto& [opacity, want] : {std::pair{0.25f, blue}, std::pair{0.49f, blue}, std::pair{0.5f, white}, std::pair{0.75f, white}}) {
+            const auto s = indexed(false);
+            fill(*s, white, opacity);
+            QVERIFY(s->doc().layer(0).pixels.pixel(20, 20) == want);
+        }
+        // Le bord progressif : rempli ou laissé, jamais le gris de la table
+        const auto s = indexed(true);
+        std::vector<uint8_t> ramp(64 * 40, 0);
+        for (int y = 10; y < 34; ++y)
+            for (int x = 10; x < 50; ++x) ramp[static_cast<size_t>(y) * 64 + x] = static_cast<uint8_t>(x < 30 ? (x - 10) * 13 : 255);
+        const img::Mask where = img::Mask::fromBytes(64, 40, ramp.data(), 64);
+        s->combineSelection(where, img::Mask::Op::Replace, QStringLiteral("Dégradé"));
+        fill(*s, white, 1);
+        int soft = 0;
+        for (int x = 0; x < 64; ++x) {
+            const uint8_t k = where.at(x, 20);
+            soft += k > 0 && k < 255;
+            QVERIFY(s->doc().layer(0).pixels.pixel(x, 20) == (k >= 128 ? white : blue));
+        }
+        QVERIFY(soft > 4);
+        // Fondu : des pixels entiers de la couleur de la table
+        const auto d = indexed(false);
+        fill(*d, red, 0.5f, img::BlendMode::Dissolve);
+        int painted = 0;
+        for (int y = 10; y < 34; ++y)
+            for (int x = 10; x < 50; ++x) {
+                const img::Rgba8 p = d->doc().layer(0).pixels.pixel(x, y);
+                QVERIFY(p == red || p == blue);
+                painted += p == red;
+            }
+        QVERIFY(painted > 960 * 0.3 && painted < 960 * 0.7);
+        // Un motif d'un autre mode est refusé, l'historique aussi (#17476)
+        img::Pattern motif{"Motif", 1, 1, {255, 0, 0, 255}};
+        const auto p = indexed(false);
+        const int steps = p->history().count();
+        QVERIFY(!p->fill({}, {}, QStringLiteral("Remplir"), &motif));
+        QVERIFY(!p->fillHistoryUsable() && !p->fillHistory({}, QStringLiteral("Remplir")).isEmpty());
+        QCOMPARE(p->history().count(), steps);
+        motif.table = p->doc().color.table;
+        QVERIFY(p->fill({}, {}, QStringLiteral("Remplir"), &motif));
+        QVERIFY(p->doc().layer(0).pixels.pixel(20, 20) == red);
+    }
+
+    // Boîte Remplir : « Seuil » et les contenus grisés en Couleurs indexées et en Bitmap (PhotoCraft #17476)
+    void fillDialogInFewColors()
+    {
+        for (const img::ColorMode mode : {img::ColorMode::Rgb, img::ColorMode::Indexed, img::ColorMode::Bitmap}) {
+            MainWindow w;
+            w.resize(1200, 800);
+            w.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&w));
+            CanvasWidget* canvas = w.newDocument(60, 60, true);
+            Session* s = canvas->session();
+            if (mode == img::ColorMode::Indexed) QVERIFY(img::convertToIndexed(s->doc(), img::IndexedOptions{}, "Index", "Fond"));
+            if (mode == img::ColorMode::Bitmap) {
+                QVERIFY(img::convertMode(s->doc(), img::ColorMode::Grayscale, false, "Fond"));
+                img::convertToBitmap(s->doc(), img::BitmapScreen{}, "Fond");
+            }
+            s->commit(QStringLiteral("Mode"));
+            QCOMPARE(s->doc().color.format.mode, mode);
+            s->combineSelection(img::Mask::rect(60, 60, {10, 10, 30, 30}), img::Mask::Op::Replace, QStringLiteral("Rectangle"));
+            bool seen = false;
+            QTimer::singleShot(0, &w, [&] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if (!dlg) return;
+                const auto close = qScopeGuard([dlg] { dlg->reject(); });
+                const auto on = [dlg](const QString& label) {
+                    for (auto* c : dlg->findChildren<QComboBox*>())
+                        if (const int i = c->findText(label); i >= 0) return qobject_cast<QStandardItemModel*>(c->model())->item(i)->isEnabled();
+                    return false;
+                };
+                const bool rgb = mode == img::ColorMode::Rgb;
+                QCOMPARE(on(QStringLiteral("Seuil")), !rgb);
+                QCOMPARE(on(QStringLiteral("Normal")), rgb);
+                QCOMPARE(on(QStringLiteral("Contenu pris en compte")), rgb);
+                QCOMPARE(on(QStringLiteral("Historique")), rgb);
+                QCOMPARE(on(QStringLiteral("50 % gris")), mode != img::ColorMode::Bitmap);
+                QVERIFY(on(QStringLiteral("Blanc")));
+                seen = true;
+            });
+            w.command(QStringLiteral("edit.fill"))->trigger();
+            QVERIFY(seen);
+            s->markSaved({});
+        }
+    }
 };
 
 static const UiTestsIn<UiTest418Peinture> registered;

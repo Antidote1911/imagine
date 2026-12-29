@@ -257,8 +257,8 @@ std::optional<PathFillChoice> askPathFill(QWidget* parent, const PathFillChoice&
     contents->addItem(QObject::tr("50 % gris"), C::Gray);
     contents->addItem(QObject::tr("Blanc"), C::White);
     if (auto* model = qobject_cast<QStandardItemModel*>(contents->model()))
-        for (const auto& [c, on] : {std::pair(C::ContentAware, false), std::pair(C::History, limits.history)}) model->item(contents->findData(c))->setEnabled(on);
-    contents->setCurrentIndex(last.contents == C::History && !limits.history ? 0 : std::max(0, contents->findData(last.contents)));
+        for (const auto& [c, on] : {std::pair(C::ContentAware, false), std::pair(C::History, limits.history), std::pair(C::Gray, limits.gray)}) model->item(contents->findData(c))->setEnabled(on);
+    contents->setCurrentIndex((last.contents == C::History && !limits.history) || (last.contents == C::Gray && !limits.gray) ? 0 : std::max(0, contents->findData(last.contents)));
     QColor custom = last.custom;
     QObject::connect(contents, &QComboBox::activated, &dlg, [&](int index) {
         if (contents->itemData(index).toInt() != C::Custom) return;

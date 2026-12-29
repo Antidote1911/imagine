@@ -5904,19 +5904,31 @@ img::Rect Session::unselectedFillArea() const
     return r.intersected(whole);
 }
 
+// Couleurs indexées, pixels d'un calque : la table d'où un remplissage ne sort pas
+std::shared_ptr<const img::ColorTable> Session::indexedTable() const
+{
+    const auto& table = doc_.color.table;
+    return !grayTarget() && doc_.color.format.mode == img::ColorMode::Indexed && table && !table->colors.empty() ? table : nullptr;
+}
+
+bool Session::patternFillsHere(const img::Pattern& pattern) const { return doc_.color.format.mode != img::ColorMode::Indexed || pattern.table; }
+
+QString Session::patternRefusal() const { return tr("Ce motif ne peut pas remplir l'image : il vient d'une image dans un autre mode de couleur."); }
+
 bool Session::fill(const img::ToolColor& color, const img::FillOptions& options, const QString& label, const img::Pattern* pattern)
 {
     if (allInks())
         return fillInks(pattern ? std::nullopt : std::optional(color), options, label, doc_.selection(),
                         [&](img::Plane& ink, const img::FillOptions& o) { return img::fillPattern(ink, doc_.bounds(), *pattern, doc_.selection(), o, true); });
     img::Plane* target = paintTarget();
-    if (!target || targetLocked() || refusedBeforeClip()) return false;
+    if (!target || targetLocked() || refusedBeforeClip() || (pattern && !patternFillsHere(*pattern))) return false;
     img::FillOptions o = options;
     o.fillRule = true;
     o.lab8 = true;
     if (grayTarget()) o.preserveTransparency = false; // un masque n'a pas de transparence
     else if (doc_.activeLayer()->transparencyLocked()) o.preserveTransparency = true;
     if (grayTarget() || pattern) o.exact.reset();
+    o.table = indexedTable();
     img::ToolColor ink = targetColor(color);
     // Mode Masque d'un document RVB de 16 ou 32 bits : le gris exact de la couleur, 0,30 R + 0,59 V + 0,11 B (PhotoCraft #28216),
     // sur la grille de 0 à 32768 en 16 bits (#28220) ; Soustraction garde les valeurs négatives en 32 bits (#28221) ; et, en Normal,
@@ -5945,6 +5957,10 @@ bool Session::fillScripted(const img::Pattern& pattern, img::ScriptedPattern scr
 {
     img::Plane* target = paintTarget();
     if (!target || targetLocked() || refusedBeforeClip()) return false;
+    if (!patternFillsHere(pattern)) {
+        if (why) *why = patternRefusal();
+        return false;
+    }
     if (script.usesPath() && hasSelectedPath()) script.path = img::scriptLines(*pathAt(doc_.activePath));
     if (script.script == img::PatternScript::PlaceAlongPath && !script.path) {
         if (why) *why = tr("Aucun tracé n'est sélectionné. Sélectionnez au moins un tracé.");
@@ -5954,6 +5970,7 @@ bool Session::fillScripted(const img::Pattern& pattern, img::ScriptedPattern scr
     o.fillRule = true;
     if (grayTarget()) o.preserveTransparency = false;
     else if (doc_.activeLayer()->transparencyLocked()) o.preserveTransparency = true;
+    o.table = indexedTable();
     bool tooMany = false, done = false;
     const auto paint = [&](img::Plane& p, const img::FillOptions& how) { return img::fillScripted(p, doc_.bounds(), pattern, script, doc_.selection(), how, grayTarget(), &tooMany, unselectedFillArea()); };
     if (allInks()) {
@@ -6027,6 +6044,7 @@ bool Session::fillHistoryUsable() const
 {
     const img::History& h = history_;
     const img::PixelFormat now = doc_.color.format, then = h.sourceFormat();
+    if (now.mode == img::ColorMode::Indexed || now.mode == img::ColorMode::Bitmap) return false; // PhotoCraft #17476
     return h.hasSource() && h.sourceWidth() == doc_.width() && h.sourceHeight() == doc_.height() && now.mode == then.mode && now.sample == then.sample;
 }
 
@@ -6038,6 +6056,8 @@ QString Session::fillHistory(const img::FillOptions& options, const QString& lab
     if (!grayTarget())
         if (const std::string why = img::videoPaintRefusal(doc_, *doc_.activeLayer()); !why.empty()) return QString::fromStdString(why);
     if (allInks()) return tr("Remplir avec l'historique ne va pas dans toutes les couches d'un document Multicouche : ciblez une couche.");
+    if (doc_.color.format.mode == img::ColorMode::Indexed || doc_.color.format.mode == img::ColorMode::Bitmap)
+        return tr("Remplir avec l'historique n'est pas disponible en Couleurs indexées ni en Bitmap.");
     const img::History& h = history_;
     if (!h.hasSource()) return tr("La source de la Forme d'historique a été supprimée : choisissez une nouvelle source dans le panneau Historique.");
     if (h.sourceWidth() != doc_.width() || h.sourceHeight() != doc_.height())
@@ -6566,6 +6586,7 @@ bool Session::fillPath(int index, const img::ToolColor& color, const img::FillOp
     o.fillRule = o.lab8 = o.preserveTransparency; // avec les zones transparentes conservées, comme Edition › Remplir (PhotoCraft #29234)
     if (grayTarget()) o.preserveTransparency = false;
     else if (doc_.activeLayer()->transparencyLocked()) o.preserveTransparency = true;
+    o.table = indexedTable();
     const img::Rect changed = pattern ? fillTarget(*target, [&](const img::Rect& r) { return img::fillPattern(*target, r, *pattern, area, o, grayTarget()); }, area)
                                       : fillTarget(*target, color, area, o);
     return painted(changed, tr("Remplir le tracé"));
