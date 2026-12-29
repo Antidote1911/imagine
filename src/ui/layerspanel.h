@@ -20,6 +20,7 @@
 #include <QVariant>
 #include <QWidget>
 
+#include <functional>
 #include <memory>
 #include <optional>
 #include <vector>
@@ -224,6 +225,7 @@ private:
                       *fillMore_ = nullptr, *footLine_ = nullptr;
     class QLabel *opacityLabel_ = nullptr, *lockLabel_ = nullptr, *fillLabel_ = nullptr;
     int footGap_ = 0;
+    std::function<void()> stopEyes_;
     QTimer* opacityCommit_;
     QTimer* fillCommit_ = nullptr; // valide le réglage d'opacité une fois qu'il ne bouge plus
     QToolButton* locks_[5] = {}; // transparence, image, position, imbrication automatique, tout
