@@ -118,6 +118,23 @@ private slots:
         QCOMPARE(img::contentBounds(s->doc().layer(1)).x, 10);
         w.dropDocuments();
     }
+
+    // Gommes, tampons, formes d'historique, masques de texte, Yeux rouges, Remplissage de contour : chacun son icône
+    void toolsOfAGroupHaveTheirOwnIcons()
+    {
+        const std::vector<std::vector<Tool>> groups{{Tool::Eraser, Tool::BackgroundEraser, Tool::MagicEraser},
+            {Tool::CloneStamp, Tool::PatternStamp}, {Tool::HistoryBrush, Tool::ArtHistoryBrush, Tool::Remove, Tool::SpotHealing},
+            {Tool::HorizontalTypeMask, Tool::VerticalTypeMask, Tool::Type, Tool::VerticalType}, {Tool::OutlineFill, Tool::Lasso}, {Tool::RedEye, Tool::Zoom}};
+        for (const auto& group : groups)
+            for (size_t i = 0; i < group.size(); ++i) {
+                const QImage image = iconOf(group[i]);
+                int ink = 0;
+                for (int y = 0; y < image.height(); ++y)
+                    for (int x = 0; x < image.width(); ++x) ink += image.pixelColor(x, y).alpha() > 100;
+                QVERIFY2(ink > 60, toolInfo(group[i]).icon);
+                for (size_t k = 0; k < i; ++k) QVERIFY2(image != iconOf(group[k]), toolInfo(group[i]).icon);
+            }
+    }
 };
 
 static const UiTestsIn<UiTest434Calques> registered;
