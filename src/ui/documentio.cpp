@@ -197,7 +197,7 @@ bool readImage(const QString& path, const QString& format, img::Document& doc, Q
 {
     QImage image;
     if (!imageio::read(path, format.toLatin1(), doc, error, &image, &notes, asStored, svgPage)) return false;
-    readFileMetadata(path, image, doc);
+    readFileMetadata(path, image, doc, &notes);
     return true;
 }
 
@@ -236,7 +236,8 @@ static bool encodeTo(const img::FileSink& sink, const img::Document& doc, const 
     filebands::HeadEditor head(sink, jpeg ? 64 : 33, [&](const QByteArray& start) {
         if (jpeg) return jpegWithExif(jpegWithDocumentXmp(start, source, &error), with.exif);
         // Une image en relief garde aussi la place de ses deux vues (PhotoCraft #6063)
-        return pngWithXmp(pngWithExif(pngWithStereo(start, source.pngStereo), documentExif(source, doc.width(), doc.height())), QByteArray::fromStdString(img::documentXmp(source)));
+        return pngWithXmp(pngWithExif(pngWithStereo(pngWithTexts(start, source), source.pngStereo), documentExif(source, doc.width(), doc.height())),
+                          QByteArray::fromStdString(img::documentXmp(source)));
     });
     return imageio::writeTo(head.sink(), doc, suffix, with, error, notes) && head.finish();
 }

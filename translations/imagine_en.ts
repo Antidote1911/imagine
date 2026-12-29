@@ -28878,6 +28878,10 @@ Use higher values to reduce the shakiness of brush strokes</translation>
         <translation>The droplet has no destination folder.</translation>
     </message>
     <message>
+        <source>Les textes d&apos;information de ce PNG dépassent 16 Mio : le reste n&apos;est pas gardé.</source>
+        <translation>This PNG holds more than 16 MiB of text information; the rest is not kept.</translation>
+    </message>
+    <message>
         <source>Le fichier de paramètres est trop gros : 4 Mio au plus</source>
         <translation>The settings file is too large: the limit is 4 MiB</translation>
     </message>

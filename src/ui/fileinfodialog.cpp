@@ -42,6 +42,8 @@ struct FileMetadata {
     std::string xmp;
     img::GpsRows gps;
     img::CameraRows camera;
+    img::PngTexts texts;       // d'un PNG
+    bool png = false;
     std::vector<uint8_t> exif; // le bloc entier, sauf celui d'un TIFF ou d'un RAW, qui est tout le fichier
 };
 
@@ -62,14 +64,16 @@ FileMetadata metadataOf(const QString& path)
         std::string xmp = img::heifXmp(file);
         const img::GpsRows gps = img::readGps(exif, xmp);
         const img::CameraRows camera = img::readCamera(exif, xmp);
-        return {std::move(xmp), gps, camera, std::move(exif)};
+        return {.xmp = std::move(xmp), .gps = gps, .camera = camera, .exif = std::move(exif)};
     }
     const img::MetadataBlocks blocks = img::metadataBlocks(file);
     std::vector<uint8_t> exif;
     // Un TIFF ou un RAW : ses répertoires EXIF et GPS seuls (PhotoCraft #4876)
     if (blocks.exif.data() == file.data()) exif = img::exifBlock(img::exifFields(file));
     else exif.assign(blocks.exif.begin(), blocks.exif.end());
-    return {blocks.xmp, img::readGps(blocks.exif, blocks.xmp), img::readCamera(blocks.exif, blocks.xmp), std::move(exif)};
+    const bool png = file.size() > 8 && std::memcmp(file.data(), "\x89PNG", 4) == 0;
+    return {.xmp = blocks.xmp, .gps = img::readGps(blocks.exif, blocks.xmp), .camera = img::readCamera(blocks.exif, blocks.xmp),
+            .texts = png ? img::pngTexts(file) : img::PngTexts{}, .png = png, .exif = std::move(exif)};
 }
 
 img::Document::FileInfo infoOf(const std::string& xmp, const QString& path, const QImage& image)
@@ -252,7 +256,7 @@ img::Document::FileInfo fileInfoFromImage(const QImage& image)
 
 img::Document::FileInfo fileInfoFromFile(const QString& path, const QImage& image) { return infoOf(metadataOf(path).xmp, path, image); }
 
-void readFileMetadata(const QString& path, const QImage& image, img::Document& doc)
+void readFileMetadata(const QString& path, const QImage& image, img::Document& doc, QStringList* notes)
 {
     FileMetadata m = metadataOf(path);
     if (!m.exif.empty()) doc.exif = std::make_shared<const std::vector<uint8_t>>(std::move(m.exif));
@@ -260,7 +264,22 @@ void readFileMetadata(const QString& path, const QImage& image, img::Document& d
     doc.camera = m.camera;
     if (doc.psd && m.xmp.empty()) return; // calques d'un TIFF : le paquet est venu avec eux
     doc.xmp = m.xmp;
-    doc.info = infoOf(m.xmp, path, image);
+    if (!m.png) {
+        doc.info = infoOf(m.xmp, path, image);
+        return;
+    }
+    // Les textes d'un PNG restent dans le document, et retournent dans le fichier (PhotoCraft #1684)
+    doc.textMetadata = std::move(m.texts.entries);
+    doc.info = img::readFileInfo(m.xmp);
+    img::fillFileInfo(doc.info, doc.textMetadata);
+    if (m.texts.cut && notes) *notes << QObject::tr("Les textes d'information de ce PNG dépassent 16 Mio : le reste n'est pas gardé.");
+}
+
+QByteArray pngWithTexts(const QByteArray& png, const img::Document& doc)
+{
+    if (doc.textMetadata.empty()) return png;
+    const std::vector<uint8_t> out = img::pngWithTexts(std::vector<uint8_t>(png.begin(), png.end()), img::textsWithFileInfo(doc.textMetadata, doc.info));
+    return out.empty() ? png : QByteArray(reinterpret_cast<const char*>(out.data()), static_cast<qsizetype>(out.size()));
 }
 
 QByteArray pngWithExif(const QByteArray& png, const QByteArray& exif)

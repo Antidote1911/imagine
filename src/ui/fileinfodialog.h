@@ -68,9 +68,10 @@ img::Document::FileInfo fileInfoFromImage(const QImage& image);
 // Les informations d'un fichier image : le paquet XMP d'un PNG ou d'un JPEG, sinon les textes lus par Qt
 img::Document::FileInfo fileInfoFromFile(const QString& path, const QImage& image);
 // Le paquet, les informations, les données GPS et celles de l'appareil photo d'un fichier image, mis dans doc
-void readFileMetadata(const QString& path, const QImage& image, img::Document& doc);
+void readFileMetadata(const QString& path, const QImage& image, img::Document& doc, QStringList* notes = nullptr);
 // Un PNG avec le paquet XMP de ces informations
 QByteArray pngWithExif(const QByteArray& png, const QByteArray& exif);
+QByteArray pngWithTexts(const QByteArray& png, const img::Document& doc); // blocs tEXt et iTXt (Document::textMetadata)
 QByteArray pngWithStereo(const QByteArray& png, int mode); // bloc sTER (Document::pngStereo) ; -1 : rien
 QByteArray pngWithXmp(const QByteArray& png, const img::Document::FileInfo& info);
 QByteArray pngWithXmp(const QByteArray& png, const QByteArray& xmp);

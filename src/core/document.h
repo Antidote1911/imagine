@@ -123,7 +123,7 @@ public:
     std::shared_ptr<const std::vector<uint8_t>> exif; // le bloc EXIF de la photo, tel quel ; remis dans le fichier enregistré (exif.h)
     GpsRows gps;       // Fichier › Informations, Données GPS : lues à l'ouverture, seulement montrées
     CameraRows camera; // de même, Données de l'appareil photo
-    TextMetadata textMetadata; // en-têtes FITS et DPX, indépendants de Fichier › Informations
+    TextMetadata textMetadata; // en-têtes FITS et DPX, textes d'un PNG (pngtext.h)
     // Qualité estimée du JPEG à l'ouverture, sur l'échelle 1 à 100 du codeur. Zéro si elle est inconnue.
     int sourceJpegQuality = 0;
     int sourceWebpQuality = -1; // de même pour un WebP : 0 à 99 avec perte, 100 sans perte ; -1 : pas un WebP
