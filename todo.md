@@ -40,6 +40,11 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 ### Après la version 0.47.0
 
+- [x] Calques, série 423 (`test_420_calques.cpp`) : ligne entre deux calques, zone et pointeur (#1642, #7824) ; vignettes au
+      profil de l'écran (#20355) ; séparateur décimal des champs d'un masque (#31690) ; aperçu d'un style sans effet ; glisser sur
+      les yeux en un seul état ; « Dupliquer le calque » pour plusieurs calques (#14611) ; plan de travail replié (#9147) ; phase
+      d'un motif lié en PSD (#19990 : un PSD déjà écrit par Imagine avec un masque qui cache tout ailleurs peut se rouvrir avec
+      son motif décalé) ; effets d'une forme inversée au bord (#9048).
 - [x] Nouveautés de PhotoCraft lues jusqu'à `2002837732`, série 423 (`test_422_nouveautes.cpp`) : question avant de supprimer un
       style de paragraphe (#31491) ; alerte quand la zone à déplacer est vide (#27188). Boîte Nouveau calque d'un remplissage de
       motif : déjà conforme.
@@ -94,8 +99,8 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       (#18450) ; écrêtage de plusieurs calques et ligne entre deux calques (#1248, #1642) ; masque désactivé appliqué (#30521) ;
       place de la liste par document (#5522) ; nouveau calque au-dessus du plus haut (#19635) ; transformation d'une copie (#352,
       #11243) ; pastille de couleur neutre (#17371).
-- [ ] Calques, à comparer : #10422, #16770, #30664, #21667, #23867, #5561, #20355, aperçu du panneau Styles pour un style sans
-      effet.
+- [ ] Calques : pendant un glisser sur les yeux, Échap ne l'annule pas, et le panneau Compositions de calques n'a pas ce geste ; à
+      comparer : #26256, #20019, #8065, #10553, #23864, #7321, #28187, #17842, #9477, #7261.
 - [x] Texte et transformation (`test_418_objetsa.cpp`) : Déformation cochée sur un objet dynamique déformé (#9798) ; boîte d'un
       texte masqué (#20036) ; symétries d'une boîte déformée (#20787) ; Colonnes dans le Recadrage (#16812) ; style de paragraphe
       de base gardé dans un PSD (#31482), pas relu dans Photoshop ; césure et espacements de départ gardés dans le `.imagine` ; un
@@ -2411,7 +2416,7 @@ est terminée. Les écarts qui restent sont en section 7.
       page (#8057), Maj et la molette (#3695, #16778), barre d'espace pendant un tracé (#5748)
 - [x] Alignement des outils vectoriels et des transformations sur la grille de pixels (#5751)
 - [x] Série 410, calques : Remplir hors de la zone de travail (#17466), essai `fillPastCanvas` ; motif par script limité au plan de travail (#17467), essai `scriptedFillStaysOnArtboard` ; Remplir avec l'historique efface où la source est vide ; Pipette montrée pendant Remplir (#14654), essai `fillShowsEyedropper` ; vignettes (#7165, #7824), essai `thumbnailLoads` ; Propriétés après un calque de remplissage (#4028) ; nom d'une composition changé sur place (#6496), essai `compRenamedInPlace` ; Ctrl + clic sur Nouveau calque relu par une action (#4475), essai `newLayerBelowInActions`.
-- [ ] Remplir : au-delà de 2^27 pixels, la zone de travail seule est remplie (#17466) ; le pointeur de #7824 ne change qu'au mouvement de la souris.
+- [ ] Remplir : au-delà de 2^27 pixels, la zone de travail seule est remplie (#17466).
 - [x] Clic droit : Pièce et Déplacement basé sur le contenu dans la sélection, Œil rouge, Masque de texte vertical, Baguette magique (PhotoCraft #12122, #12194, #12577, #12091, #11783)
 - [x] Champs hors limites : alerte du comptage, des côtés, des branches et de l'incrustation de Sélection d'objet ; valeur la plus proche pour l'adoucissement, la tolérance et le Lasso magnétique (PhotoCraft #11768, #13304, #16867, #12860, #19768)
 - [x] Ctrl + Entrée combine un tracé avec la sélection, nom au pluriel des ancrages glissés, Plume libre en couleurs indexées (PhotoCraft #8015, #7726, #13205, #12840)

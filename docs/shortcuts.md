@@ -211,6 +211,7 @@ and the state you reached.
 | Click, Shift + click, Ctrl + click on a thumbnail (Layers panel) | target the layer or its mask, disable the mask, load as selection |
 | Tab, Shift + Tab (layer name) | name the next layer, the previous one |
 | Ctrl + Shift, Ctrl + Alt, Ctrl + Shift + Alt + click on a thumbnail (Layers panel) | add to the selection, subtract from it, intersect with it |
+| Drag along the eyes (Layers panel) | show or hide several rows |
 | Ctrl + click, Shift + click on a row (Layers panel) | add a layer to the selection, select a range |
 | `Alt+]` and `Alt+[` | select the layer above or below, skipping the contents of collapsed groups |
 | `Alt+Shift+]` and `Alt+Shift+[` | add the layer above or below to the selection |
