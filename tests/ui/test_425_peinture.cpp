@@ -222,6 +222,33 @@ private slots:
             for (int i = 0; i < 3; ++i) canvas->session()->undo();
         }
     }
+
+    // Éditeur de dégradés : un arrêt tiré de l'autre côté de la barre s'enlève aussi (PhotoCraft #10823)
+    void gradientStopLeavesByEitherSide()
+    {
+        using Row = GradientBar::Row;
+        img::GradientPreset preset;
+        for (const float at : {0.f, 0.5f, 1.f}) {
+            preset.colors.push_back({at, img::GradientPreset::Source::Rgb, {at, 0, 0}});
+            preset.opacity.emplace_back(at, 1.f);
+        }
+        preset.colorMidpoints = preset.opacityMidpoints = {0.5f, 0.5f};
+        for (const Row row : {Row::Color, Row::Opacity})
+            for (const int side : {-1, 1}) {
+                GradientBar bar(preset, Qt::black, Qt::white);
+                bar.resize(400, bar.minimumHeight());
+                const QPoint from = bar.markerPoint({row, 1, false}), to(from.x(), side < 0 ? bar.barRect().top() - 60 : bar.barRect().bottom() + 60);
+                const auto send = [&](QEvent::Type type, QPoint p) {
+                    QMouseEvent e(type, p, bar.mapToGlobal(p), type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton, type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton, {});
+                    QCoreApplication::sendEvent(&bar, &e);
+                };
+                send(QEvent::MouseButtonPress, from);
+                send(QEvent::MouseMove, to);
+                send(QEvent::MouseButtonRelease, to);
+                QCOMPARE(bar.gradient().colors.size(), row == Row::Color ? size_t(2) : size_t(3));
+                QCOMPARE(bar.gradient().opacity.size(), row == Row::Opacity ? size_t(2) : size_t(3));
+            }
+    }
 };
 
 static const UiTestsIn<UiTest425Peinture> registered;

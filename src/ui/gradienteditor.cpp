@@ -330,8 +330,8 @@ void GradientBar::mouseMoveEvent(QMouseEvent* e)
     if (!dragging_) return;
     const QPoint pos = e->position().toPoint();
     const QRect bar = barRect();
-    // Tiré loin de sa rangée : l'arrêt sera supprimé au relâchement (Photoshop le cache déjà)
-    const int away = selection_.row == Row::Opacity ? bar.top() - kMarker - pos.y() : pos.y() - (bar.bottom() + kMarker);
+    // Tiré loin de la barre, au-dessus ou au-dessous : l'arrêt sera supprimé au relâchement (Photoshop le cache déjà ; PhotoCraft #10823)
+    const int away = std::max(bar.top() - kMarker - pos.y(), pos.y() - (bar.bottom() + kMarker));
     removing_ = !selection_.midpoint && canDelete() && away > kRemove;
     if (selection_.midpoint) {
         const float a = stopAt(selection_.row, selection_.index), b = stopAt(selection_.row, selection_.index + 1);
