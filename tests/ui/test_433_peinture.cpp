@@ -397,6 +397,43 @@ private slots:
         QVERIFY(seen);
         w.currentSession()->setUnsaved(false);
     }
+
+    // Un filtre dynamique Noir et blanc rouvert : Auto lit les couleurs d'avant lui (PhotoCraft #9301)
+    void reopenedBlackWhiteFilterReadsItsInput()
+    {
+        MainWindow w;
+        QVERIFY(shown(w));
+        w.newDocument(60, 40, true);
+        Session* s = w.currentSession();
+        s->combineSelection(img::Mask::rect(60, 40, {0, 0, 40, 40}), img::Mask::Op::Replace, QStringLiteral("Rectangle"));
+        s->fill({100, 0, 0, 255}, {}, QStringLiteral("Remplir"));
+        s->combineSelection(img::Mask::rect(60, 40, {40, 0, 20, 40}), img::Mask::Op::Replace, QStringLiteral("Rectangle"));
+        s->fill({0, 0, 200, 255}, {}, QStringLiteral("Remplir"));
+        s->deselect();
+        w.command(QStringLiteral("layer.smartObjects.convertToSmartObject"))->trigger();
+        const auto automatic = [&](const std::function<void()>& open, bool ok) {
+            std::vector<double> out;
+            QTimer::singleShot(0, &w, [&] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if (!dlg) return;
+                for (auto* b : dlg->findChildren<QPushButton*>())
+                    if (b->text() == QStringLiteral("Auto")) b->click();
+                for (auto* f : dlg->findChildren<QDoubleSpinBox*>()) out.push_back(f->value());
+                ok ? dlg->accept() : dlg->reject();
+            });
+            open();
+            return out;
+        };
+        const auto first = automatic([&] { w.command(QStringLiteral("image.adjustments.blackWhite"))->trigger(); }, true);
+        QVERIFY(first.size() >= 6);
+        // Les deux couleurs donnent le même gris avec les réglages de départ : Auto les sépare
+        const auto start = img::Adjustment{}.bwWeights;
+        QVERIFY(!std::equal(start.begin(), start.end(), first.begin()));
+        const int layer = s->doc().active();
+        QCOMPARE(s->doc().layer(layer).smart->filters.size(), size_t(1));
+        QCOMPARE(automatic([&] { w.editSmartFilter(layer, 0); }, false), first);
+        s->setUnsaved(false);
+    }
 };
 
 static const UiTestsIn<UiTest433Peinture> registered;

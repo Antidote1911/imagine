@@ -13989,7 +13989,7 @@ std::optional<img::Plane> Session::filterInput()
     if (!target) return {};
     if (!smartFilterPending() || !smartFilterTarget()) return *target;
     // Dans la boîte du filtre, montrer son entrée sans appliquer deux fois la pile ou le masque.
-    return smartInput(*doc_.activeLayer(), doc_.bounds(), smartReplace_);
+    return smartInput(smartLayerBefore(), doc_.bounds(), smartReplace_);
 }
 
 std::optional<std::vector<std::string>> Session::editedFilterValues() const

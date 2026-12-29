@@ -938,11 +938,15 @@ bool AdjustDialog::run(const QString& label, bool layerCopy)
 
 namespace {
 
+// Ce que règle la boîte, sans son aperçu. Un filtre dynamique rouvert se règle sur ce qui lui arrive, pas sur ce qu'il a
+// déjà changé (PhotoCraft #9301)
+std::optional<img::Plane> adjustmentInput(Session* s) { return s->smartFilterPending() ? s->filterInput() : s->paintTargetBeforePreview(); }
+
 // Histogramme de la luminosité (30 R + 59 G + 11 B) des pixels du calque cible, dans la sélection
 std::array<int, 256> luminosityHistogram(Session* s)
 {
     std::array<int, 256> hist{};
-    const img::Plane* target = s->paintTarget();
+    const std::optional<img::Plane> target = adjustmentInput(s);
     if (!target) return hist;
     const img::Rect area = target->bounds().intersected(s->doc().bounds());
     if (area.empty()) return hist;
@@ -1037,7 +1041,7 @@ std::array<int, 256> belowLuminosity(Session* s, int i)
 std::array<std::array<int, 256>, 5> channelHistograms(Session* s, Adjustment::ToneSpace space = Adjustment::ToneSpace::Rgb)
 {
     std::array<std::array<int, 256>, 5> hist{};
-    const img::Plane* target = s->paintTarget();
+    const std::optional<img::Plane> target = adjustmentInput(s);
     if (!target) return hist;
     const img::Rect area = target->bounds().intersected(s->doc().bounds());
     if (area.empty()) return hist;
@@ -1903,7 +1907,7 @@ img::ChannelHistograms autoHistograms(AdjustDialog& dlg, Session* s)
         });
         return h;
     }
-    const std::optional<img::Plane> target = s->paintTargetBeforePreview();
+    const std::optional<img::Plane> target = adjustmentInput(s);
     if (!target) return h;
     const img::Document& d = s->doc();
     const img::Rect area = (d.hasSelection() ? d.selection().bounds() : d.bounds()).intersected(d.bounds());
@@ -2847,7 +2851,7 @@ bool runBlackWhite(QWidget* parent, Session* session)
         std::vector<std::array<float, 3>> all;
         if (dlg.editingLayer()) {
             belowPixels(session, dlg.editedLayer(), [&](int r, int g, int b) { all.push_back({r / 255.0f, g / 255.0f, b / 255.0f}); });
-        } else if (const std::optional<img::Plane> target = session->paintTargetBeforePreview()) {
+        } else if (const std::optional<img::Plane> target = adjustmentInput(session)) {
             const img::Rect area = target->bounds().intersected(session->doc().bounds());
             std::vector<uint8_t> row(static_cast<size_t>(std::max(area.w, 0)) * 4);
             for (int y = area.y; y < area.bottom(); ++y) {
@@ -3926,7 +3930,7 @@ bool runReplaceColor(QWidget* parent, Session* session, const QColor& initial, c
     const QSize thumb = reduced.size();
     std::vector<img::Rgba8> aimed(static_cast<size_t>(thumb.width()) * static_cast<size_t>(thumb.height()));
     std::vector<uint8_t> kept(aimed.size(), 255);
-    if (const img::Plane* target = session->paintTarget())
+    if (const std::optional<img::Plane> target = adjustmentInput(session))
         for (int y = 0; y < thumb.height(); ++y)
             for (int x = 0; x < thumb.width(); ++x) {
                 const QPoint at = reduced.at(x, y);
