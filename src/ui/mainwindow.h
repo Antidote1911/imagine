@@ -537,6 +537,7 @@ private:
     QPointer<FindReplaceDialog> findReplace_;
     QPointer<QObject> familyOwner_;
     QPointer<CanvasWidget> familyCanvas_;
+    QPointer<QToolButton> cropStraighten_; // Redresser, dans la barre des tâches du recadrage
     QPointer<CanvasWidget> lastCanvas_; // le document actif avant celui-ci (currentChanged)
     void previewTextFamily(const QString& family);
     void previewTextColor(const QColor& color);

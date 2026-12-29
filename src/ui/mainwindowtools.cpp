@@ -2111,6 +2111,7 @@ ContextTaskBar* MainWindow::buildTaskBar(const QString& kind, CanvasWidget* c)
         QToolButton* option = optionsBar_->cropStraightenButton();
         straighten->setChecked(option->isChecked());
         straighten->setEnabled(option->isEnabled());
+        cropStraighten_ = straighten;
         connect(straighten, &QToolButton::clicked, option, [option, straighten] {
             if (option->isChecked() != straighten->isChecked()) option->click();
         });
