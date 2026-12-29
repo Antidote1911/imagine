@@ -1246,6 +1246,7 @@ private slots:
         // « Échantillonner tous les calques » : le transparent du calque devient le blanc de l'arrière-plan
         w.tools().wand.contiguous = true;
         w.tools().wand.allLayers = true;
+        s->deselect(); // un clic dans la sélection la supprimerait (PhotoCraft #11782)
         QTest::mouseClick(canvas, Qt::LeftButton, {}, at(120, 10));
         QCOMPARE(d.selection().at(190, 90), uint8_t(255));
         QCOMPARE(d.selection().at(30, 50), uint8_t(0));
