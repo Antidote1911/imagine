@@ -40,6 +40,10 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 ### Après la version 0.48.0
 
+- [x] Texte, série 439 (`test_439_objetsa.cpp`) : mot surligné par l'orthographe (#14188), glyphes récents (#30333), pointeur au
+      bouton tenu sur un tracé (#6230), nom de police PSD après MT (#608), petites capitales de la police (#1644). Un texte
+      existant en petites capitales change d'aspect quand il est redessiné, si sa police a les siennes.
+- [ ] Textes d'information d'un PNG (tEXt), peut-être perdus à l'enregistrement (#1684).
 - [x] OpenEXR : images profondes ouvertes, échantillons fondus selon la profondeur ; une partie à plat du même fichier passe
       devant (écart voulu), série 439 (`testDeepExr`).
 - [x] Bouton du panneau Annotations accordé au volet (#26223) ; fenêtre rattachée à son lanceur sous X11 (`StartupWMClass`), série
@@ -83,7 +87,7 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       sur un masque ou une couche montrés (#2555) ; masque filtrant emporté par Taille de l'image, la rotation et le recadrage en
       perspective (#3195) ; filtres d'objectif grisés sur un masque (#10457) ; Auto de Noir et blanc sous le filtre dynamique
       (#9301) ; alertes et refus de Pièce, Correcteur et Mode d'empilement (#12387, #12111, #770).
-- [ ] Masque de texte : la partie hors de l'image n'est pas gardée dans la sélection (#12074).
+- [x] Masque de texte : la partie hors de l'image reste dans la sélection (#12074), série 439 (`typeMaskOutside439`).
 - [ ] Masque filtrant : Transformation manuelle ne l'emporte pas encore.
 - [ ] Panneau Motifs : pas de bouton « Créer un groupe », la bibliothèque ne garde pas un groupe vide (#10656).
 - [ ] TIFF en calques : comparer le bloc `LMsk` à celui de PhotoCraft (#9095).
@@ -208,8 +212,10 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       ; barre d'espace tenue, le clic droit ouvre le menu de la Main, ou du Zoom avec Ctrl ou Alt (#11271, #20622) ; le curseur de
       l'outil Texte annonce un nouveau texte (#12060). Plume Courbure et changement de document : déjà conforme (#33419).
 - [x] Réglages de texte faits hors saisie enregistrés dans les actions, série 432 (`actionRecordsTextOptions430`).
-- [ ] Défilement : arrêter une image plus grande que la vue à ses bords quand « Défilement au-delà des bords » est décoché
-      (#10488, #1718) ? À décider, car le geste habituel changerait.
+- [x] Défilement au-delà des bords décoché (#10488, #1718) : PhotoCraft a changé de règle (#16776, #17789), Imagine suit déjà la
+      nouvelle.
+- [ ] Défilement au-delà des bords est décoché au départ, coché dans PhotoCraft : à décider. Photoshop 25.4 laisserait une petite
+      image où le zoom l'a mise ; Imagine et PhotoCraft la centrent.
 - [x] Dupliquer vers un nouveau document ne copie que les styles de texte utilisés (#10500, `newDocumentTakesUsedStyles430`).
 - [x] Transformation, cadres et tracés, série 430 (`test_429_objetsb.cpp`) : pendant une transformation, seule une partie de
       l'en-tête du panneau Calques est grisée, l'opacité et le fond se règlent, l'Historique reste clair (#17889, #20038) ;
@@ -268,8 +274,7 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       et texte modifiable (#19416) ; boutons de liste du panneau Paragraphe (#26175) ; raccourci d'une commande sous un menu
       ouvert (#9065). Déjà conforme : décalage vertical sans texte sélectionné (#17902). Sans objet : police de la langue de
       l'interface (#15305).
-- [ ] Une étape d'action ne garde pas la liste à puces ou numérotée d'un paragraphe. Un texte avec la puce « • » du bouton n'est
-      pas modifiable dans Imagine 0.47 ou plus ancien.
+- [x] Une étape d'action garde la liste à puces ou numérotée d'un paragraphe (`recordedListText439`).
 - [ ] Étape d'action Transformation manuelle relative, avec plusieurs calques et une sélection : centre à mesurer dans Photoshop
       (PhotoCraft : contenu coupé par la sélection ; Imagine : calques entiers).
 - [x] Calques, série 428 (`test_427_calques.cpp`) : un filtre dynamique non pris en charge garde son effet quand on transforme ou
@@ -465,7 +470,8 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       texte agrandi donne les mêmes pixels à chaque dessin.
 - [x] Texte vertical agrandi : contours pris d'une police neuve, espaces et liants invisibles de fin de colonne (#12326), série
       422, essais `verticalTypeDrawsTheSame420`, `verticalJoinersHang420`.
-- [ ] Texte : règle #27048 de PhotoCraft à comparer ; elle vient d'une version de craft-libs absente ici.
+- [ ] #27048 : signes plus, moins et croix des pointeurs de sélection ; leur dessin est dans une version de craft-libs absente
+      ici.
 - [x] Nouveautés de PhotoCraft (7af3df0aa5) : Fragmentation moyenne les quatre copies en diagonale ; flèches de l'outil Tranche
       (#26605), essai `sliceToolArrows` ; Tous les calques proposé pour un objet dynamique, essai `rasterizeAllNeedsSomething` ;
       teinte gardée près du noir dans le vecteurscope ; image de remplacement refusée sur un remplissage ou une forme (#34895).
@@ -684,7 +690,7 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       Contour et les formes (#28466, `spotPaintTone`).
 - [x] Série 367 : dans « Les indispensables », Glyphes s'ouvre depuis sa propre icône, sous les autres ; ailleurs, en fenêtre flottante
       (#30298, `glyphsIcon`).
-- [ ] Options de style de caractère : la page OpenType est vide, comme dans PhotoCraft. À voir aussi sur un écran.
+- [x] Options de style de caractère : la page OpenType règle dix fonctions, série 439 (`styleOpenType439`). À voir sur un écran.
 - [ ] Ponctuation marginale : un `.imagine` d'avant la série 336, tiré d'un PSD qui l'utilisait, ne la retrouve pas. PhotoCraft sait
       que le réglage manque ; ici rien ne le distingue d'un réglage ôté par l'utilisateur.
 - [x] Espacement des mots sur chaque espace d'une suite, série 422, essai `wordSpacingEachSpace420`.
@@ -2212,10 +2218,8 @@ est terminée. Les écarts qui restent sont en section 7.
 
 #### Texte, retouche et mesures
 
-- [ ] Texte. Pendant la saisie, le cadre
-      tourne uniquement autour de son centre. Page préc. et Page suiv. faits, série 202. Le
-      lissage Windows LCD ignore les sous-pixels et la 3D reste grisée.
-- [x] Source de duplication. Sans masquage automatique, les retouches sont
+- [x] Le centre de rotation du cadre de texte se déplace, série 439 (`textPivot439`).
+- [ ] Texte : le lissage Windows LCD ignore les sous-pixels et la 3D reste grisée.
       visibles pendant le trait. L’échantillon du pinceau reste figé au départ.
 - [x] Correcteur. Le raccord s’affiche pendant le trait. Au relâchement, le calcul
       complet repart des pixels d’origine et crée une seule étape d’historique.
@@ -2248,8 +2252,6 @@ est terminée. Les écarts qui restent sont en section 7.
 - [x] Les sous-menus d’Analyse donnent accès aux préréglages enregistrés
       de l’échelle de mesure et des points de données.
 - [x] Journal des mesures. L’utilisateur peut conserver ses mesures entre deux sessions.
-- [ ] La taille du texte du marqueur
-      d’échelle est convertie en pixels à la résolution du document, puis gardée telle quelle dans le calque de texte.
 - [x] Journal des mesures. Exporter toutes les lignes ou les lignes sélectionnées en texte tabulé ou en CSV.
 
 #### Filtres et réglages
@@ -2303,15 +2305,13 @@ est terminée. Les écarts qui restent sont en section 7.
       `warpedTextClicks`. Pas essayé : masque de texte, texte vertical ou de paragraphe déformés.
 - [ ] Panneau Paragraphe : le sens du paragraphe n'est pas écrit dans le PSD (PhotoCraft non plus). Les listes sont conservées par paragraphe dans les fichiers Imagine.
       En PSD et PSB, les marqueurs apparaissent dans les pixels du calque sans être enregistrés comme attributs de liste.
-- [ ] Orthographe : dictionnaires anglais et allemand seulement (ceux de PhotoCraft ; le français et les autres langues
-      ne sont pas vérifiés) ; hors saisie, le mot montré rend son calque actif sans le sélectionner dans le texte
-      (PhotoCraft ouvre la saisie du calque) ; pas d'étape enregistrée dans une action ; la case « Ne plus afficher » des
-      questions des calques masqués ou verrouillés est absente (PhotoCraft ne lui donne pas d'effet)
-- [ ] Panneau Caractère : la langue (59 langues de PhotoCraft) est retenue par plage, mais ne change ni la composition
-      (Qt ne l'associe pas à une plage de texte), ni la césure, et ne s'écrit pas dans le PSD (PhotoCraft
-      non plus) ; crénage Métrique et Optique identiques
-- [ ] Taille de l'aperçu de la police : le texte d'exemple « Exemple » et les tailles en pixels sont des choix
-      d'Imagine (ceux de Photoshop et de PhotoCraft n'ont pas été relevés) ; pas de taille « Sans »
+- [ ] Orthographe : dictionnaires anglais et allemand seulement (ceux de PhotoCraft ; les autres langues ne sont pas vérifiées) ;
+      hors saisie, le mot est surligné sans ouvrir la saisie du calque comme PhotoCraft ; pas d'étape enregistrée dans une action
+      ; pas de case « Ne plus afficher » pour les calques masqués ou verrouillés (sans effet dans PhotoCraft).
+- [ ] Panneau Caractère : la langue change la césure, mais pas la composition (Qt ne l'associe pas à une plage de texte), et ne
+      s'écrit pas dans le PSD (PhotoCraft non plus) ; crénages Métrique et Optique identiques.
+- [ ] Taille de l'aperçu de la police : le texte d'exemple « Exemple » et les tailles en pixels sont des choix d'Imagine, non
+      relevés dans Photoshop.
 
 #### Calques, fenêtres et automatisation
 

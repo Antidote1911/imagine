@@ -1033,6 +1033,10 @@ public:
     // Sélection. combineSelection() applique une forme tracée par un outil, selon le mode de l'outil.
     // wide, dont le coin est en origin : la forme avec ce qui dépasse de l'image.
     void combineSelection(const img::Mask& shape, img::Mask::Op op, const QString& label, const img::Mask& wide = {}, QPoint origin = {});
+    // Jusqu'où un contour garde ce qui dépasse : une fois l'image de chaque côté, entre 1 024 et 8 192 pixels
+    QRect outlineRoom() const;
+    // Les lettres de t, leur partie hors de l'image comprise (PhotoCraft #12074)
+    void combineText(const img::TextContent& t, img::Mask::Op op, const QString& label);
     // Sélection › Modifier
     enum class Modify { Border, Smooth, Expand, Contract, Feather };
     void modifySelection(Modify kind, double value, bool atCanvasBounds);

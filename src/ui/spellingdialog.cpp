@@ -219,8 +219,10 @@ void SpellingDialog::follow()
 {
     const Item* it = current();
     if (!it) return;
-    if (editing_) canvas_->setTextSelection(it->start, it->end);
-    else if (session_->doc().activeOrNone() != it->layer) session_->setActiveLayer(it->layer);
+    if (editing_) return canvas_->setTextSelection(it->start, it->end);
+    if (session_->doc().activeOrNone() != it->layer) session_->setActiveLayer(it->layer);
+    // Surligné dans son calque et amené dans la vue, sans ouvrir la saisie (PhotoCraft #14188)
+    if (canvas_) canvas_->showTextMatch(CanvasWidget::TextMatch{session_->doc().layer(it->layer).uid, it->start, it->end});
 }
 
 void SpellingDialog::refresh()
@@ -351,6 +353,7 @@ void SpellingDialog::finish()
 {
     if (done_) return;
     done_ = true;
+    if (canvas_ && !editing_) canvas_->showTextMatch({});
     // Le calque actif d'avant la vérification (PhotoCraft #14188)
     if (!editing_ && openedActive_ >= 0 && openedActive_ < session_->doc().layerCount() && session_->doc().activeOrNone() != openedActive_)
         session_->setActiveLayer(openedActive_);

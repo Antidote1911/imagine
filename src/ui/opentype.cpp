@@ -12,6 +12,7 @@
 #include <limits>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <set>
 
 namespace {
@@ -303,6 +304,21 @@ bool fontHasFeature(const img::CharStyle& style, const char* tag)
     if (!style.family.empty() && !QFontDatabase::hasFamily(QString::fromStdString(style.family))) return false;
     QRawFont font = QRawFont::fromFont(textFont(style, img::TextContent::AntiAlias::Smooth, false));
     return font.isValid() && tagsFor(font).contains(hb_tag_from_string(tag, 4));
+}
+
+bool hasSmallCaps(const QFont& font)
+{
+    static std::mutex busy;
+    static std::map<std::pair<QString, QString>, bool> cache;
+    static const auto connection = QObject::connect(qGuiApp, &QGuiApplication::fontDatabaseChanged, [] {
+        const std::scoped_lock lock(busy);
+        cache.clear();
+    });
+    QRawFont raw = QRawFont::fromFont(font);
+    const std::pair key{raw.familyName(), raw.styleName()};
+    const std::scoped_lock lock(busy);
+    if (const auto it = cache.find(key); it != cache.end()) return it->second;
+    return cache[key] = readTags(raw, HB_SCRIPT_INVALID, HB_LANGUAGE_INVALID).contains(HB_TAG('s', 'm', 'c', 'p'));
 }
 
 std::optional<OpenTypeFeatures> offeredOpenType(const std::vector<OpenTypeTarget>& targets)

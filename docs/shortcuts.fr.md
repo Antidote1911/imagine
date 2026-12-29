@@ -179,6 +179,7 @@ Ctrl+Z alterne entre l’état de départ et l’état atteint.
 |---|---|
 | Ctrl + Entrée ou Échap, Ctrl + . (saisie d'un texte) | valider, annuler |
 | Ctrl (saisie d'un texte) | déplacer ou transformer le cadre |
+| Ctrl + glisser le centre du cadre (saisie d'un texte) | déplacer le centre de rotation |
 | Maj, Alt, Ctrl en tirant une poignée du cadre (texte de paragraphe) | garder les proportions, partir du centre, suspendre le magnétisme |
 | Alt + glisser vers le bas à droite (Texte ou Masque de texte) | préciser les dimensions du cadre de paragraphe avant la saisie |
 | Ctrl + Retour arrière, Ctrl+H, Ctrl+Alt+V (saisie d'un texte) | supprimer le caractère suivant (plusieurs de suite s'annulent en une fois), cacher ou montrer la surbrillance, coller les attributs de texte |

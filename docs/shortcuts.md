@@ -178,6 +178,7 @@ and the state you reached.
 |---|---|
 | Ctrl+Enter or Esc, Ctrl+. (typing) | commit, cancel |
 | Ctrl (typing) | move or transform the box |
+| Ctrl + drag the box's center (typing) | move the rotation center |
 | Alt + drag down and to the right (Type or Type Mask) | specify the paragraph box dimensions before typing |
 | Shift, Alt, Ctrl while dragging a frame handle (paragraph type) | keep the proportions, resize from the center, suspend snapping |
 | Ctrl+Backspace, Ctrl+H, Ctrl+Alt+V (typing) | delete the next character (several in a row are undone in one step), hide or show the highlight, paste type attributes |

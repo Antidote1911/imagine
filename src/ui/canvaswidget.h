@@ -1213,7 +1213,11 @@ private:
             std::optional<img::CharPatch> pending; // style choisi au point d'insertion, rendu si la composition est abandonnée
         };
         std::optional<Composing> composing;
+        std::optional<QPointF> pivot; // centre de rotation déplacé, dans l'espace du texte
     };
+    static constexpr int kTextPivot = 30; // sa partie du cadre
+    QPointF textPivot() const;
+    bool textDragIsClick() const; // le glisser de l'outil Texte ne trace pas de cadre
     void syncTextMarks();
     const uint64_t serial_ = [] { static uint64_t last = 0; return ++last; }();
     double textPoints() const; // points d'un pixel du document (img::pointsPerPixel)

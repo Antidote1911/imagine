@@ -404,7 +404,10 @@ QFont textFont(const img::CharStyle& t, img::TextContent::AntiAlias antialias, b
                        ((t.tracking + t.kern) / 1000.0 + (vertical ? 0 : fauxBoldSpacing(t))) * t.size * (scripted(t) ? kScriptSize : 1.0) * t.hscale / 100.0);
     f.setKerning(t.kerning != img::TextContent::Kerning::Zero);
     if (t.has(img::TextContent::AllCaps)) f.setCapitalization(QFont::AllUppercase);
-    else if (t.has(img::TextContent::SmallCaps)) f.setCapitalization(QFont::SmallCaps);
+    else if (t.has(img::TextContent::SmallCaps)) { // celles de la police, sinon des capitales réduites (PhotoCraft #1644)
+        if (hasSmallCaps(f)) f.setFeature("smcp", 1);
+        else f.setCapitalization(QFont::SmallCaps);
+    }
     f.setUnderline(t.has(img::TextContent::Underline));
     f.setStrikeOut(t.has(img::TextContent::Strikethrough));
     // OpenType : les fonctions choisies ; les ligatures standard et les variantes contextuelles éteintes sont coupées
@@ -3518,22 +3521,30 @@ bool renderTextLayer(img::Layer& layer, qint64 most)
     return true;
 }
 
-img::Mask textMask(const img::TextContent& t, int width, int height)
+img::Mask textMask(const img::TextContent& t, int width, int height, img::Mask* outside, QPoint* origin, QRect room)
 {
     QPoint o;
     const QColor white(Qt::white);
     const QImage im = renderText(t, o, &white);
-    std::vector<uint8_t> v(static_cast<size_t>(width) * static_cast<size_t>(height), 0);
-    for (int y = 0; y < im.height(); ++y) {
-        const int dy = o.y() + y;
-        if (dy < 0 || dy >= height) continue;
-        const uchar* line = im.constScanLine(y);
-        for (int x = 0; x < im.width(); ++x) {
-            const int dx = o.x() + x;
-            if (dx >= 0 && dx < width) v[static_cast<size_t>(dy) * static_cast<size_t>(width) + static_cast<size_t>(dx)] = line[x * 4 + 3];
+    const auto cut = [&](const QRect& r) { // les lettres dans r
+        std::vector<uint8_t> v(static_cast<size_t>(r.width()) * static_cast<size_t>(r.height()), 0);
+        const QRect shared = QRect(o, im.size()).intersected(r);
+        for (int y = shared.top(); y <= shared.bottom(); ++y) {
+            const uchar* line = im.constScanLine(y - o.y());
+            uint8_t* out = &v[static_cast<size_t>(y - r.y()) * static_cast<size_t>(r.width())];
+            for (int x = shared.left(); x <= shared.right(); ++x) out[x - r.x()] = line[(x - o.x()) * 4 + 3];
+        }
+        return img::Mask::fromBytes(r.width(), r.height(), v.data(), r.width());
+    };
+    const QRect image(0, 0, width, height);
+    if (outside && origin) {
+        *outside = {};
+        if (const QRect area = QRect(o, im.size()).intersected(room); !im.isNull() && !area.isEmpty() && !image.contains(area)) {
+            *outside = cut(area);
+            *origin = area.topLeft();
         }
     }
-    return img::Mask::fromBytes(width, height, v.data(), width);
+    return cut(image);
 }
 
 namespace {
