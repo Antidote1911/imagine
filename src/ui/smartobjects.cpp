@@ -766,6 +766,10 @@ void MainWindow::placeNextFile()
     while (auto* canvas = currentCanvas()) {
         Session* s = canvas->session();
         if (canvas->isTransforming() || idleSession() != s || !s->hasPendingPlaces()) break;
+        if (s->isWholeLate()) { // l'image d'avant se calcule encore ; abandonnée, sa boîte se rouvre
+            connect(s, &Session::wholeEnded, this, &MainWindow::placeNextFile, static_cast<Qt::ConnectionType>(Qt::QueuedConnection | Qt::SingleShotConnection));
+            return;
+        }
         // Une question de fermeture peut suivre la validation de la transformation.
         if (auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget())) {
             connect(dialog, &QDialog::finished, this, [this] { QTimer::singleShot(0, this, &MainWindow::placeNextFile); }, Qt::SingleShotConnection);

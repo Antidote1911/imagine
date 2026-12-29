@@ -9406,16 +9406,9 @@ void Session::endTransform(const img::Affine* m, img::Resample method, const QSt
         endPathTransform(f, m && !m->isIdentity() && m->invertible() ? &map : nullptr, label);
         return;
     }
-    if (f.outline) { // Transformer la sélection : le calque ne change pas
-        if (m && !m->isIdentity() && m->invertible()) {
-            doc_.setSelection(img::transformedMask(f.selection, *m, img::Resample::Bilinear, doc_.width(), doc_.height()));
-            emit selectionChanged();
-            emit pixelsChanged(docRect());
-            commit(label.isEmpty() ? tr("Transformation manuelle de la sélection") : label);
-        } else {
-            emit selectionChanged();
-            emit pixelsChanged(f.rect);
-        }
+    if (f.outline && !(m && !m->isIdentity() && m->invertible())) {
+        emit selectionChanged();
+        emit pixelsChanged(f.rect);
         return;
     }
     const QString name = label.isEmpty() ? tr("Transformation manuelle") : label;
@@ -9430,6 +9423,7 @@ void Session::endTransform(const img::Affine* m, img::Resample method, const QSt
                 .smart = [m = *m, objectMethod](img::Layer& l) { return img::transformSmartLayer(l, img::homographyOf(m), objectMethod); },
                 .text = [m = *m](img::Layer& l, bool keeps) { img::transformText(l, m), redrawText(l, m, keeps); },
                 .selection = [m = *m](const img::Mask& k, int w, int h) { return img::transformedMask(k, m, img::Resample::Bilinear, w, h); }};
+    if (f.outline) return endTransformOutline(std::move(f), label, std::move(bend));
     if (!f.members.empty()) {
         if (changed) return endTransformMany(std::move(f), name, std::move(bend));
         restoreMany(f);
@@ -9447,17 +9441,7 @@ void Session::endTransform(const img::Affine* m, img::Resample method, const QSt
         emit selectionChanged();
         return;
     }
-    if (f.maskOnly) {
-        // Le masque délié seul ; avec une sélection, sa partie sélectionnée, et la sélection suit
-        img::transformMaskPart(layer.mask->at(f.mask), f.selection, *m, maskMethod);
-        if (!f.selection.empty())
-            doc_.setSelection(img::transformedMask(f.selection, *m, img::Resample::Bilinear, doc_.width(), doc_.height()));
-        emit pixelsChanged(docRect());
-        emit selectionChanged();
-        emit layersChanged();
-        commit(label.isEmpty() ? tr("Transformation manuelle") : label);
-        return;
-    }
+    if (f.maskOnly) return endTransformMask(std::move(f), name, std::move(bend));
     if (f.shape) {
         unlockBackground(layer);
         bendLayer(layer, bend, false);
@@ -9499,13 +9483,6 @@ void Session::endTransformProjective(const img::Homography& h, img::Resample met
         endPathTransform(f, &map, label);
         return;
     }
-    if (f.outline) {
-        doc_.setSelection(img::projectedMask(f.selection, h, img::Resample::Bilinear, doc_.width(), doc_.height()));
-        emit selectionChanged();
-        emit pixelsChanged(docRect());
-        commit(label.isEmpty() ? tr("Transformation manuelle de la sélection") : label);
-        return;
-    }
     const auto path = [h](img::Layer& l) { img::mapVectorMask(*l.vmask, [&h](double x, double y) { return h.apply(x, y); }); };
     Bend bend{.pixels = [h, method](const img::Layer& l) { return img::projectedLayer(l, h, img::freeTransformMethod(l.pixels, method)); },
               .maskPart = [h, maskMethod](const img::Layer& l) { return img::projectedLayer(l, h, maskMethod); },
@@ -9515,19 +9492,11 @@ void Session::endTransformProjective(const img::Homography& h, img::Resample met
               .smart = [h, objectMethod](img::Layer& l) { return img::transformSmartLayer(l, h, objectMethod); },
               .text = {},
               .selection = [h](const img::Mask& k, int w, int high) { return img::projectedMask(k, h, img::Resample::Bilinear, w, high); }};
+    if (f.outline) return endTransformOutline(std::move(f), label, std::move(bend));
     if (!f.members.empty()) return endTransformMany(std::move(f), name, std::move(bend));
     img::Layer& layer = doc_.layer(f.layer);
     layer = f.original;
-    if (f.maskOnly) {
-        img::moveMaskPart(layer.mask->at(f.mask), f.selection, bend.maskPart);
-        if (!f.selection.empty())
-            doc_.setSelection(img::projectedMask(f.selection, h, img::Resample::Bilinear, doc_.width(), doc_.height()));
-        emit pixelsChanged(docRect());
-        emit selectionChanged();
-        emit layersChanged();
-        commit(name);
-        return;
-    }
+    if (f.maskOnly) return endTransformMask(std::move(f), name, std::move(bend));
     if (f.shape) {
         unlockBackground(layer);
         bendLayer(layer, bend, false);
@@ -9538,6 +9507,28 @@ void Session::endTransformProjective(const img::Homography& h, img::Resample met
     }
     if (layer.smart) return endTransformWhole(f, name, std::move(bend));
     bendPixels(std::move(f), name, std::move(bend));
+}
+
+// Transformer la sélection : le calque ne change pas
+void Session::endTransformOutline(Floating f, const QString& label, Bend bend)
+{
+    transformApart(label.isEmpty() ? tr("Transformation manuelle de la sélection") : label, docRect(), 0,
+                   [bend = std::move(bend), selection = std::move(f.selection)](img::Document& doc) {
+                       doc.setSelection(bend.selection(selection, doc.width(), doc.height()));
+                       return true;
+                   });
+}
+
+// Le masque délié seul ; avec une sélection, sa partie sélectionnée, et la sélection suit
+void Session::endTransformMask(Floating f, const QString& name, Bend bend)
+{
+    transformApart(name, docRect(), 0, [bend = std::move(bend), uid = f.original.uid, mask = f.mask, selection = std::move(f.selection)](img::Document& doc) {
+        const int at = doc.indexOfUid(uid);
+        if (at < 0) return false;
+        img::moveMaskPart(doc.layer(at).mask->at(mask), selection, bend.maskPart);
+        if (!selection.empty()) doc.setSelection(bend.selection(selection, doc.width(), doc.height()));
+        return true;
+    });
 }
 
 // Un calque de pixels, ou sa partie choisie
@@ -9719,13 +9710,6 @@ void Session::endTransformWarp(const img::Warp& w, img::Resample method, const Q
         endPathTransform(f, &map, label);
         return;
     }
-    if (f.outline) {
-        doc_.setSelection(img::warpedMask(f.selection, w, img::Resample::Bilinear, doc_.width(), doc_.height()));
-        emit selectionChanged();
-        emit pixelsChanged(docRect());
-        commit(label.isEmpty() ? tr("Transformation manuelle de la sélection") : label);
-        return;
-    }
     const auto path = [w](img::Layer& l) { img::bendPath(l.vmask->path, [&w](double x, double y) { return w.map(x, y); }); };
     Bend bend{.pixels = [w, method, hardOutline](const img::Layer& l) { return img::warpedLayerMesh(l, w, method, hardOutline); },
               .maskPart = [w, method](const img::Layer& l) { return img::warpedLayerMesh(l, w, method); },
@@ -9740,19 +9724,11 @@ void Session::endTransformWarp(const img::Warp& w, img::Resample method, const Q
               },
               .text = {},
               .selection = [w](const img::Mask& k, int width, int height) { return img::warpedMask(k, w, img::Resample::Bilinear, width, height); }};
+    if (f.outline) return endTransformOutline(std::move(f), label, std::move(bend));
     if (!f.members.empty()) return endTransformMany(std::move(f), name, std::move(bend));
     img::Layer& layer = doc_.layer(f.layer);
     layer = f.original;
-    if (f.maskOnly) {
-        img::moveMaskPart(layer.mask->at(f.mask), f.selection, bend.maskPart);
-        if (!f.selection.empty())
-            doc_.setSelection(img::warpedMask(f.selection, w, img::Resample::Bilinear, doc_.width(), doc_.height()));
-        emit pixelsChanged(docRect());
-        emit selectionChanged();
-        emit layersChanged();
-        commit(name);
-        return;
-    }
+    if (f.maskOnly) return endTransformMask(std::move(f), name, std::move(bend));
     if (f.shape) {
         unlockBackground(layer);
         bendLayer(layer, bend, false);
@@ -10043,30 +10019,33 @@ void Session::endContentAwareScale(QRect dst, float amount, int protectChannel, 
         emit selectionChanged();
         return;
     }
-    img::ContentAwareOptions o;
-    o.amount = amount;
-    o.skinTones = skinTones;
-    img::Mask protect;
-    if (protectChannel >= 0 && protectChannel < static_cast<int>(doc_.channels.size())) {
-        protect = img::selectionFromChannel(doc_.channels[static_cast<size_t>(protectChannel)], doc_.width(), doc_.height());
-        o.protect = &protect;
-    }
-    const std::shared_ptr<const img::DocumentColor> exact = layer.pixels.color();
-    const std::vector<uint8_t> px = exact ? std::vector<uint8_t>() : img::contentAwareScaled(layer, region, dst.width(), dst.height(), o);
-    const std::vector<float> deep = exact ? img::contentAwareScaledExact(layer, *exact, region, dst.width(), dst.height(), o) : std::vector<float>();
-    // La place laissée est vidée comme par Effacer : transparente, ou la couleur d'arrière-plan sur l'arrière-plan
-    if (layer.background) layer.pixels.fillRect(region.translated(-layer.x, -layer.y), background);
-    else img::clearPixels(layer, region, img::Mask::rect(doc_.width(), doc_.height(), region));
-    const img::Rect to = toRect(dst).translated(-layer.x, -layer.y);
-    if (exact) img::writeNative(layer.pixels, *exact, to, deep.data());
-    else layer.pixels.writeRect(to, px.data(), static_cast<std::ptrdiff_t>(dst.width()) * 4);
-    layer.pixels.pruneEmpty();
-    // Une sélection rectangulaire suit la boîte ; une autre reste telle quelle (PhotoCraft #30949)
-    if (!f.selection.empty())
-        doc_.setSelection(f.selection.sharpRect() ? img::Mask::rect(doc_.width(), doc_.height(), toRect(dst).intersected(doc_.bounds())) : f.selection);
-    emit pixelsChanged(before.united(dst));
-    emit selectionChanged();
-    commit(tr("Echelle basée sur le contenu"));
+    transformApart(tr("Echelle basée sur le contenu"), before, layer.uid, [=, uid = layer.uid, to = toRect(dst), selection = std::move(f.selection)](img::Document& doc) {
+        const int at = doc.indexOfUid(uid);
+        if (at < 0) return false;
+        img::Layer& l = doc.layer(at);
+        img::ContentAwareOptions o;
+        o.amount = amount;
+        o.skinTones = skinTones;
+        img::Mask protect;
+        if (protectChannel >= 0 && protectChannel < static_cast<int>(doc.channels.size())) {
+            protect = img::selectionFromChannel(doc.channels[static_cast<size_t>(protectChannel)], doc.width(), doc.height());
+            o.protect = &protect;
+        }
+        const std::shared_ptr<const img::DocumentColor> exact = l.pixels.color();
+        const std::vector<uint8_t> px = exact ? std::vector<uint8_t>() : img::contentAwareScaled(l, region, to.w, to.h, o);
+        const std::vector<float> deep = exact ? img::contentAwareScaledExact(l, *exact, region, to.w, to.h, o) : std::vector<float>();
+        // La place laissée est vidée comme par Effacer : transparente, ou la couleur d'arrière-plan sur l'arrière-plan
+        if (l.background) l.pixels.fillRect(region.translated(-l.x, -l.y), background);
+        else img::clearPixels(l, region, img::Mask::rect(doc.width(), doc.height(), region));
+        const img::Rect local = to.translated(-l.x, -l.y);
+        if (exact) img::writeNative(l.pixels, *exact, local, deep.data());
+        else l.pixels.writeRect(local, px.data(), static_cast<std::ptrdiff_t>(to.w) * 4);
+        l.pixels.pruneEmpty();
+        // Une sélection rectangulaire suit la boîte ; une autre reste telle quelle (PhotoCraft #30949)
+        if (!selection.empty())
+            doc.setSelection(selection.sharpRect() ? img::Mask::rect(doc.width(), doc.height(), to.intersected(doc.bounds())) : selection);
+        return true;
+    });
 }
 
 QImage Session::contentAwarePreview(QSize size, float amount, int protectChannel, bool skinTones, int maxSide) const
@@ -11750,6 +11729,7 @@ bool Session::autoBlend(const img::AutoBlendOptions& options, bool fill, QString
 
 void Session::stagePlacement(img::Layer layer, bool deselect, const QString& label, uint64_t artboard)
 {
+    finishLate();
     placement_.emplace(Placement{doc_, label, editingMask_});
     int board = -1;
     for (int i = 0; artboard && i < doc_.layerCount(); ++i)
@@ -11800,6 +11780,7 @@ void Session::stagePlacement(img::Layer layer, bool deselect, const QString& lab
 
 bool Session::stageCopy(bool whole)
 {
+    finishLate();
     if (placement_ || !duplicateRefusal().isEmpty()) return false;
     const bool via = !whole && doc_.hasSelection();
     Placement staged{doc_, tr("Dupliquer le calque"), editingMask_, via ? StagedCopy::Via : StagedCopy::Duplicate, layerCounter_};

@@ -101,7 +101,174 @@ private slots:
                             QVERIFY(!std::memcmp(part.data() + r * 200, all.data() + static_cast<size_t>((y + r) * 600 + x) * 4, 200));
                     }
             }
-    }};
+    }
+
+    // Une sélection, un masque, une copie, un fichier importé et l'échelle basée sur le contenu : à part aussi, même résultat, et
+    // Annuler rouvre la boîte (PhotoCraft #1015)
+    void otherLargeTransformsRunApart445_data()
+    {
+        QTest::addColumn<QByteArray>("kind");
+        QTest::addColumn<QByteArray>("how");
+        for (const char* kind : {"selection", "masque", "masque partie", "copie", "copie zone", "importe"})
+            for (const char* how : {"rotation", "perspective", "grille"}) QTest::newRow(QByteArray(kind) + ' ' + how) << QByteArray(kind) << QByteArray(how);
+        QTest::newRow("contenu echelle") << QByteArray("contenu") << QByteArray("echelle");
+        QTest::newRow("contenu fond") << QByteArray("contenu fond") << QByteArray("echelle");
+    }
+    void otherLargeTransformsRunApart445()
+    {
+        QFETCH(QByteArray, kind);
+        QFETCH(QByteArray, how);
+        const auto clean = qScopeGuard([wait = Session::wholeWaitMs] { Session::wholeWaitMs = wait; });
+        QTemporaryDir dir;
+        const QString path = dir.filePath(QStringLiteral("image.png"));
+        MainWindow w;
+        w.resize(1600, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* c = w.newDocument(900, 700, kind == "contenu fond");
+        QVERIFY(c);
+        Session* s = c->session();
+        s->editLayers([&](img::Document& d) {
+            for (int y = 100; y < 600; y += 20)
+                for (int x = 100; x < 600; x += 20) d.layer(0).pixels.fillRect({x, y, 20, 20}, {uint8_t(x / 4), uint8_t(y / 3), uint8_t(x * y % 251), 255});
+            if (kind.startsWith("masque")) {
+                d.layer(0).mask = img::maskFromSelection(img::Mask::ellipse(900, 700, 150, 100, 700, 550, true), true);
+                d.layer(0).mask->linked = false;
+            }
+            return true;
+        }, QStringLiteral("Motif"));
+        if (kind == "selection" || kind == "masque partie" || kind == "copie zone")
+            s->combineSelection(img::Mask::ellipse(900, 700, 200, 150, 560, 520, true), img::Mask::Op::Replace, QStringLiteral("Ellipse"));
+        if (kind.startsWith("contenu")) s->combineSelection(img::Mask::rect(900, 700, {100, 100, 500, 500}), img::Mask::Op::Replace, QStringLiteral("Rectangle"));
+        if (kind.startsWith("masque")) s->setEditingMask(true);
+        if (kind == "importe") {
+            QImage image(400, 300, QImage::Format_RGB32);
+            for (int y = 0; y < 300; ++y)
+                for (int x = 0; x < 400; ++x) image.setPixel(x, y, qRgb(x / 2, y / 2, x * y % 251));
+            QVERIFY(image.save(path));
+        }
+        TransformState& t = w.tools().transform;
+        const auto open = [&] {
+            const auto mode = how == "grille" ? CanvasWidget::TransformMode::Warp : how == "perspective" ? CanvasWidget::TransformMode::Perspective : CanvasWidget::TransformMode::Free;
+            if (kind == "selection") {
+                if (!c->beginTransform(mode, true)) return false;
+            } else if (kind.startsWith("copie")) {
+                if (!s->stageCopy() || !c->beginTransform(mode)) return false;
+            } else if (kind == "importe") {
+                w.placeFile(false, path);
+                if (!c->isTransforming() || (how != "rotation" && !c->beginTransform(mode))) return false;
+            } else if (kind.startsWith("contenu")) {
+                w.command(QStringLiteral("edit.contentAwareScale"))->trigger();
+                if (!t.contentAware) return false;
+                t.casAmount = 90;
+                t.casSkin = true;
+            } else if (!c->beginTransform(mode)) return false;
+            if (how == "rotation") t.angle = 17;
+            else if (how == "echelle") t.scaleX = 0.9;
+            else if (how == "perspective") t.makeQuad(), (*t.quad)[0] += QPointF(60, 0), (*t.quad)[1] -= QPointF(60, 0);
+            else t.warp->style = img::WarpStyle::Arc, t.warp->bend = 25, emit c->transformChanged();
+            return true;
+        };
+        // Un calque copié ou importé a son propre identifiant : ce qu'il montre, son nom et sa place, pas le fichier
+        const auto state = [&] {
+            QByteArray out;
+            const img::Document& d = s->doc();
+            for (const img::Layer& l : d.layers()) {
+                // « Calque N » : le compteur avance à chaque essai
+                out += (kind == "copie zone" ? QByteArray() : QByteArray::fromStdString(l.name)) + ' ' + QByteArray::number(l.x) + ' ' + QByteArray::number(l.y) + ' ';
+                img::Document one(900, 700);
+                one.addLayer("un");
+                one.layer(0).pixels = l.pixels, one.layer(0).x = l.x, one.layer(0).y = l.y, one.layer(0).mask = l.mask;
+                const std::vector<uint8_t> px = flat(one);
+                out.append(reinterpret_cast<const char*>(px.data()), static_cast<qsizetype>(px.size()));
+            }
+            std::vector<uint8_t> row(900);
+            for (int y = 0; y < 700 && d.hasSelection(); ++y) d.selection().readRow(y, 0, 900, row.data()), out.append(reinterpret_cast<const char*>(row.data()), 900);
+            out += s->editingMask() ? 'm' : 'c';
+            return out;
+        };
+        const QByteArray start = state();
+        const int before = s->history().index();
+        Session::wholeWaitMs = 60000;
+        QVERIFY(open());
+        QVERIFY(c->applyTransform());
+        QVERIFY(!s->isLate() && !c->isTransforming() && !s->placing());
+        QCOMPARE(s->history().index(), before + 1);
+        const QByteArray wanted = state();
+        const std::string label = s->history().label(before + 1);
+        QVERIFY(wanted != start);
+        s->undo();
+        if (kind.startsWith("masque")) s->setEditingMask(true);
+        QVERIFY(state() == start);
+
+        Session::wholeWaitMs = 0;
+        QVERIFY(open());
+        const TransformState asked = t;
+        QVERIFY(c->applyTransform());
+        auto* progress = w.findChild<QProgressDialog*>(QStringLiteral("wholeProgress"));
+        QVERIFY(s->isLate() && progress);
+        progress->findChild<QPushButton*>()->click();
+        QTRY_VERIFY(!s->isLate() && c->isTransforming());
+        QCOMPARE(s->history().index(), before);
+        QVERIFY(t.quad == asked.quad && t.angle == asked.angle && t.scaleX == asked.scaleX && t.warp.has_value() == asked.warp.has_value());
+        QVERIFY(t.contentAware == asked.contentAware && t.casAmount == asked.casAmount && t.casSkin == asked.casSkin);
+        QCOMPARE(s->transformingOutline(), kind == "selection");
+        QCOMPARE(s->placing(), kind.startsWith("copie") || kind == "importe");
+        QVERIFY(c->applyTransform());
+        QVERIFY(s->isLate());
+        QTRY_VERIFY_WITH_TIMEOUT(!s->isLate(), 60000);
+        QCoreApplication::processEvents();
+        QVERIFY(!c->isTransforming() && !s->placing());
+        QCOMPARE(s->history().index(), before + 1);
+        QCOMPARE(s->history().label(before + 1), label);
+        QVERIFY(state() == wanted);
+        s->undo();
+        if (kind.startsWith("masque")) s->setEditingMask(true);
+        QVERIFY(state() == start);
+
+        // La boîte rouverte s'abandonne comme la première : ni copie ni calque importé ne restent
+        QVERIFY(open());
+        QVERIFY(c->applyTransform());
+        s->cancelLate();
+        QTRY_VERIFY(!s->isLate() && c->isTransforming());
+        c->cancelTransform();
+        QVERIFY(!s->placing());
+        QCOMPARE(s->history().index(), before);
+        QVERIFY(state() == start);
+        s->setUnsaved(false);
+    }
+
+    // Plusieurs fichiers importés : le suivant attend la fin du calcul du premier
+    void nextPlacedFileWaitsForTheCalculation445()
+    {
+        const auto clean = qScopeGuard([wait = Session::wholeWaitMs] { Session::wholeWaitMs = wait; });
+        QTemporaryDir dir;
+        QStringList paths;
+        for (const char* name : {"un.png", "deux.png"}) {
+            QImage image(300, 200, QImage::Format_RGB32);
+            image.fill(Qt::darkGreen);
+            paths << dir.filePath(QLatin1String(name));
+            QVERIFY(image.save(paths.back()));
+        }
+        MainWindow w;
+        w.show();
+        CanvasWidget* c = w.newDocument(900, 700, true);
+        Session* s = c->session();
+        w.placeFiles(paths);
+        QTRY_VERIFY(c->isTransforming());
+        w.tools().transform.angle = 20;
+        Session::wholeWaitMs = 0;
+        QVERIFY(c->applyTransform());
+        QVERIFY(s->isLate());
+        QTRY_VERIFY(!s->isLate() && c->isTransforming());
+        QCOMPARE(s->doc().layerCount(), 3);
+        QCOMPARE(s->doc().layer(1).name, std::string("un"));
+        QCOMPARE(s->doc().layer(2).name, std::string("deux"));
+        QVERIFY(c->commitTransform());
+        QCOMPARE(s->history().index(), 2);
+        s->setUnsaved(false);
+    }
+};
 
 static const UiTestsIn<UiTest445Calques> registered;
 #include "test_445_calques.moc"

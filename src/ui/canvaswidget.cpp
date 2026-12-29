@@ -9202,15 +9202,12 @@ bool CanvasWidget::applyTransform()
         cancelTransform();
         return false;
     }
-    // De grands calques se calculent à part, sauf pour une étape qui s'enregistre, une copie ou un fichier importé, qui attendent la leur.
-    // Abandonnée, la boîte ou la grille se rouvre telle qu'elle était (PhotoCraft #1015)
-    const TransformState& t = tools_->transform;
-    const bool apart = isTransforming() && session_->transformingLayers() && !t.contentAware && !frameTransform_ && !recorder::on() &&
-                       !session_->placing() && session_->stagedCopy() == Session::StagedCopy::None;
-    if (!apart) return commitTransform();
+    // Un grand document se calcule à part, sauf pour une étape qui s'enregistre. Abandonnée, la boîte ou la grille se rouvre telle
+    // qu'elle était (PhotoCraft #1015)
+    if (!isTransforming() || !session_->transformsApart() || frameTransform_ || recorder::on()) return commitTransform();
     const TransformState kept = tools_->transform;
     const TransformMode mode = transformMode_;
-    const bool freeWarp = freeWarp_;
+    const bool freeWarp = freeWarp_, outline = session_->transformingOutline();
     const auto state = [this] { return session_->history().stateId(session_->history().index()); };
     {
         const Session::Later later(session_);
@@ -9219,7 +9216,12 @@ bool CanvasWidget::applyTransform()
     if (session_->isWholeLate())
         connect(session_, &Session::wholeEnded, this, [=, this, was = state()] {
             session_->finishLate();
-            if (state() != was || isTransforming() || !(kept.puppet ? beginPuppetWarp() : kept.perspective ? beginPerspectiveWarp() : beginTransform(mode))) return;
+            if (state() != was || isTransforming()) return;
+            // Une copie ou un fichier importé attend toujours sa boîte
+            std::optional<QRectF> placed;
+            if (session_->placing() && session_->stagedCopy() == Session::StagedCopy::None) placed = kept.box;
+            if (!(kept.puppet ? beginPuppetWarp() : kept.perspective ? beginPerspectiveWarp() : kept.contentAware ? beginContentAwareScale() : beginTransform(mode, outline, false, placed)))
+                return session_->finishPlacement(false);
             tools_->transform = kept;
             freeWarp_ = freeWarp;
             if (kept.stored) session_->storedWarp();
@@ -9370,7 +9372,7 @@ bool CanvasWidget::commitTransform(const QString& again)
         session_->endTransform(&m, method, label);
         if (remembered && !m.isIdentity()) tools_->remember(t);
     }
-    session_->finishPlacement(true);
+    if (!session_->isWholeLate()) session_->finishPlacement(true);
     if (smartStep) session_->commit(tr("Transformation manuelle"));
     updateCursorShape();
     update();
