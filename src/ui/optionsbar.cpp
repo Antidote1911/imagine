@@ -56,6 +56,7 @@
 #include <QScrollArea>
 #include <QScrollBar>
 #include <QRadioButton>
+#include <QRegularExpression>
 #include <QMenu>
 #include <QMessageBox>
 #include <QPainter>
@@ -206,6 +207,15 @@ protected:
         if (!units_) return ShortSpin::validate(text, pos);
         return std::isnan(typed(text).value) ? QValidator::Intermediate : QValidator::Acceptable;
     }
+    // Un texte illisible garde le nombre par lequel il commence, sinon la valeur d'avant, et l'alerte le dit (PhotoCraft #28395)
+    void fixup(QString& text) const override
+    {
+        if (!units_ || number(text).isEmpty()) return ShortSpin::fixup(text);
+        static const QRegularExpression leading(QStringLiteral("^[0-9]+([.,][0-9]+)?"));
+        const QString start = leading.match(number(text)).captured();
+        text = std::isnan(typed(start).value) ? textFromValue(value()) : start;
+        unreadable_ = true;
+    }
     double valueFromText(const QString& text) const override
     {
         if (!units_) return ShortSpin::valueFromText(text);
@@ -228,7 +238,7 @@ private:
     int* shared_ = nullptr;
     mutable std::optional<int> typedUnit_;
     mutable double wanted_ = 0;
-    mutable bool outside_ = false;
+    mutable bool outside_ = false, unreadable_ = false;
 
     double perUnit(int unit) const { return Preferences::unitPixels(unit, 0, std::max(1.0, document_->dpi)); }
     QString number(const QString& text) const // sans l'unité du champ, que la sélection laisse derrière ce qui est tapé
@@ -240,12 +250,17 @@ private:
     void finish()
     {
         const auto unit = std::exchange(typedUnit_, std::nullopt);
+        const auto end = [this](double v) { return textFromValue(v) + suffix(); };
+        if (std::exchange(unreadable_, false)) {
+            outside_ = false;
+            return showFieldAlert(this, OptionsBar::tr("Saisie numérique incorrecte. Un nombre compris entre %1 et %2 est requis. La dernière valeur valide a été rétablie.").arg(end(low_), end(maximum())));
+        }
         if (!unit) return;
         if (std::abs(value() - wanted_) < 1e-4) unit_ = *unit; // une taille refusée garde l'unité du champ
         if (shared_) *shared_ = unit_;
         setSuffix(CropSettings::unitSuffix(unit_));
         if (std::exchange(outside_, false))
-            showFieldAlert(this, TypeFields::rangeWarning(textFromValue(low_) + suffix(), textFromValue(maximum()) + suffix()));
+            showFieldAlert(this, TypeFields::rangeWarning(end(low_), end(maximum())));
     }
 };
 
