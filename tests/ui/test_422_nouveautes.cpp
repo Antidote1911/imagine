@@ -345,11 +345,11 @@ private slots:
         QVERIFY(s->newChannel(QStringLiteral("Trois")));
         const int base = img::alphaBase(s->doc());
         s->selectChannel(base + 1, false);
-        QVERIFY(s->deleteChannel(base)); // les rangs se décalent
+        QVERIFY(s->deleteChannel(0)); // les rangs se décalent
         s->selectChannel(-1, false);
         QVERIFY(s->newChannel(QStringLiteral("Quatre")));
         s->selectChannel(base, false);
-        QVERIFY(s->deleteChannel(base));
+        QVERIFY(s->deleteChannel(0));
         const int last = s->history().index();
         QCOMPARE(last, first + 6);
         const auto view = [&] {
@@ -359,6 +359,7 @@ private slots:
             return v.join(QLatin1Char(' '));
         };
         // De chaque bout à chaque état : le saut et les pas doivent s'accorder
+        int compared = 0;
         for (const bool back : {true, false})
             for (int to = first; to <= last; ++to) {
                 const int from = back ? last : first;
@@ -372,8 +373,10 @@ private slots:
                 while (s->history().index() > from) s->undo();
                 if (view() != start) continue; // l'aller-retour n'a pas rendu la même vue de départ
                 s->jumpTo(to);
+                ++compared;
                 QVERIFY2(view() == steps, qPrintable(QStringLiteral("%1 -> %2 : %3 / %4").arg(from).arg(to).arg(view(), steps)));
             }
+        QVERIFY2(compared >= 10, qPrintable(QString::number(compared)));
         s->setUnsaved(false);
     }
 
