@@ -3956,6 +3956,10 @@
         <translation>Drag to move the layer or selection in 45° increments.</translation>
     </message>
     <message>
+        <source>Faites glisser pour déplacer le calque ou une copie de la sélection. Maj contraint par pas de 45°.</source>
+        <translation>Drag to move the layer or a copy of the selection. Shift constrains it to 45° increments.</translation>
+    </message>
+    <message>
         <source>Cliquez pour supprimer l’échantillon de couleur.</source>
         <translation>Click to delete the color sampler.</translation>
     </message>

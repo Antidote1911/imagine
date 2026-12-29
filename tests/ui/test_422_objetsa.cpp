@@ -339,6 +339,25 @@ private slots:
             QVERIFY(w.command(id)->isEnabled());
         }
     }
+
+    // Pipette, Ctrl+Alt : le conseil du panneau Informations parle de la copie (#17729)
+    void eyedropperMoveCopyHint422()
+    {
+        MainWindow w;
+        CanvasWidget* c = open(w);
+        QVERIFY(c);
+        w.setTool(Tool::Eyedropper);
+        const auto hint = [&](Qt::KeyboardModifiers mods) {
+            mouse(c, QEvent::MouseMove, {100, 100}, mods);
+            return c->infoHint();
+        };
+        QVERIFY(hint(Qt::ControlModifier | Qt::AltModifier).contains(QStringLiteral("une copie de la sélection")));
+        QVERIFY(hint(Qt::ControlModifier | Qt::ShiftModifier).contains(QStringLiteral("par pas de 45°")));
+        QVERIFY(!hint(Qt::ControlModifier).contains(QStringLiteral("copie")));
+        QVERIFY(!hint(Qt::ControlModifier | Qt::AltModifier | Qt::ShiftModifier).contains(QStringLiteral("copie")));
+        w.setTool(Tool::Gradient);
+        QVERIFY(!hint(Qt::ControlModifier | Qt::AltModifier).contains(QStringLiteral("copie")));
+    }
 };
 
 static const UiTestsIn<UiTest422ObjetsA> registered;

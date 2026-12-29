@@ -2770,6 +2770,7 @@ QString CanvasWidget::infoHint() const
             return tr("Faites glisser pour déplacer l’échantillon de couleur.");
         if (ctrl) {
             if (shift && !alt) return tr("Faites glisser le calque ou la sélection par pas de 45°.");
+            if (alt && !shift) return tr("Faites glisser pour déplacer le calque ou une copie de la sélection. Maj contraint par pas de 45°."); // PhotoCraft #17729
             return move();
         }
         if (shift) {
