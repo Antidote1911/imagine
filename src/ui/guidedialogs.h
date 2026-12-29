@@ -23,7 +23,8 @@ struct GuidePage {
 std::optional<img::Guide> askNewGuide(QWidget* parent, const QColor& preferenceColor, const GuidePage& page);
 // Nouvelle disposition de repères… ; preview reçoit la disposition à chaque changement tant que « Aperçu » est
 // cochée (rien : std::nullopt)
-std::optional<img::GuideLayout> askGuideLayout(QWidget* parent, const std::function<void(const std::optional<img::GuideLayout>&)>& preview, const GuidePage& page);
+std::optional<img::GuideLayout> askGuideLayout(QWidget* parent, const std::function<void(const std::optional<img::GuideLayout>&)>& preview, const GuidePage& page,
+                                               const QColor& preferenceColor);
 // Modifier les repères sélectionnés : un seul repère, sa position et sa couleur ; plusieurs, leur couleur
 struct GuideEdit {
     std::optional<double> position;

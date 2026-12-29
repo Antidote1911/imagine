@@ -75,7 +75,11 @@ std::optional<std::vector<Guide>> layoutGuides(const GuideLayout& given, Rect ta
         return std::nullopt;
     }
     std::vector<Guide> out = l.clear ? std::vector<Guide>{} : existing;
-    for (const Guide& g : added) pushUnique(out, g.vertical, g.position);
+    for (const Guide& g : added) {
+        const size_t before = out.size();
+        pushUnique(out, g.vertical, g.position);
+        if (out.size() > before) out.back().color = l.color;
+    }
     return out;
 }
 

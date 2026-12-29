@@ -25,6 +25,7 @@ struct GuideLayout {
     // Longueurs données en % de la cible, chacune de la sienne : largeur, gouttière, hauteur, gouttière des rangées, puis les
     // marges haut, gauche, bas et droite (PhotoCraft guide_layout.rs)
     std::array<bool, 8> percent{};
+    std::optional<Rgba8> color; // des repères ajoutés ; vide : celle des préférences
 };
 
 // Les repères de la disposition dans le rectangle target, ajoutés à existing (sans doublon) ; error reçoit la raison

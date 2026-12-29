@@ -553,13 +553,19 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
                  if (l)
                      if (auto next = laid(*l)) shown = std::move(*next);
                  s->setGuides(std::move(shown), QString());
-             }, GuidePage{double(s->doc().width()), double(s->doc().height()), s->doc().resolution, prefs_.rulerUnit, boards.empty() ? 0.0 : boards[0].w, boards.empty() ? 0.0 : boards[0].h});
+             }, GuidePage{double(s->doc().width()), double(s->doc().height()), s->doc().resolution, prefs_.rulerUnit, boards.empty() ? 0.0 : boards[0].w, boards.empty() ? 0.0 : boards[0].h}, prefs_.guideColor);
              s->setGuides(before, QString());
              if (!layout) return;
              if (auto next = laid(*layout)) {
                  // Elle reste visible comme son aperçu, même repères masqués
                  const std::vector<img::Guide> placed(next->begin() + std::ptrdiff_t(layout->clear ? 0 : std::min(before.size(), next->size())), next->end());
                  s->setGuides(std::move(*next), tr("Nouvelle disposition de repères"));
+                 // Sa couleur devient celle des repères à venir (PhotoCraft guide_layout_ui apply)
+                 if (const auto& c = layout->color) {
+                     prefs_.guideColor = QColor(c->r, c->g, c->b);
+                     prefs_.save();
+                     applyPreferences();
+                 }
                  command(QStringLiteral("view.extras"))->setChecked(true);
                  revealGuides(placed);
              } else QMessageBox::information(this, tr("Imagine"), QString::fromStdString(why));

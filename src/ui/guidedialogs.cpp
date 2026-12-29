@@ -137,7 +137,8 @@ std::optional<img::Guide> askNewGuide(QWidget* parent, const QColor& preferenceC
     return g;
 }
 
-std::optional<img::GuideLayout> askGuideLayout(QWidget* parent, const std::function<void(const std::optional<img::GuideLayout>&)>& preview, const GuidePage& page)
+std::optional<img::GuideLayout> askGuideLayout(QWidget* parent, const std::function<void(const std::optional<img::GuideLayout>&)>& preview, const GuidePage& page,
+                                               const QColor& preferenceColor)
 {
     QDialog dialog(parent);
     dialog.setWindowTitle(QObject::tr("Nouvelle disposition de repères"));
@@ -152,6 +153,10 @@ std::optional<img::GuideLayout> askGuideLayout(QWidget* parent, const std::funct
     target->setObjectName(QStringLiteral("guideTarget"));
     target->setEnabled(page.boardWidth > 0); // aucun plan de travail choisi : toujours la zone de travail
     presetRow->addRow(QObject::tr("Cible :"), target);
+    ColorChoice color = colorChoice(&dialog, std::nullopt);
+    color.combo->setObjectName(QStringLiteral("guideColor"));
+    wireCustom(&dialog, color.combo, color.color, preferenceColor);
+    presetRow->addRow(QObject::tr("Couleur :"), color.combo);
     root->addLayout(presetRow);
 
     // Un pourcentage se compte sur la cible choisie
@@ -240,6 +245,7 @@ std::optional<img::GuideLayout> askGuideLayout(QWidget* parent, const std::funct
         l.center = center->isChecked();
         l.clear = clear->isChecked();
         l.artboards = target->currentIndex() == 1;
+        l.color = readColor(&dialog, color.combo, color.color);
         // Un pourcentage le reste : chaque plan de travail prend la part de sa propre taille
         double* const values[8] = {&l.width, &l.gutter, &l.height, &l.rowGutter, &l.top, &l.left, &l.bottom, &l.right};
         for (size_t i = 0; i < 8; ++i) {
@@ -318,6 +324,7 @@ std::optional<img::GuideLayout> askGuideLayout(QWidget* parent, const std::funct
         update();
     });
     for (QCheckBox* c : {center, clear, showPreview}) QObject::connect(c, &QCheckBox::toggled, &dialog, update);
+    QObject::connect(color.combo, &QComboBox::activated, &dialog, update); // après le sélecteur de « Personnalisée… »
     update();
     const bool ok = dialog.exec() == QDialog::Accepted;
     preview(std::nullopt);
