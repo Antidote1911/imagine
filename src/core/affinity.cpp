@@ -705,7 +705,7 @@ private:
                 l.fillOpacity = 255;
             }
         }
-        if (!l.fill) l.fill = std::make_shared<const FillContent>();
+        if (!l.fill) l.fill = std::make_shared<const FillContent>(), l.noFill = true;
         l.fillOpacity = static_cast<uint8_t>(std::lround(l.fillOpacity * n.fillOpacity));
         if (!n.stroke) return true;
         const af::Stroke& s = *n.stroke;

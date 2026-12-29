@@ -2115,6 +2115,35 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - **Affichage › Aperçu du motif** est propre à chaque document ; un nouveau document prend le réglage du document courant.
 - **Décontamination des couleurs** demande un masque de fusion activé. **Déformation** est grisée pour un calque lié à
   l'arrière-plan.
+- Panneau **Dégradés** : la commande **Dégradés hérités** ajoute les anciens dégradés en onze sous-groupes. Les sélecteurs de
+  l'outil Dégradé, du calque de dégradé et de l'Incrustation en dégradé ont une roue dentée, un bouton **Nouveau** et cinq vues.
+- **Teinte/Saturation** : sept pastilles choisissent la plage de couleurs.
+- **Gomme magique**, calque Lab ou CMJN 8 bits : la **Tolérance** se compare sur les couches du document.
+- **Crayon** en 32 bits : la pointe est un peu plus petite ; aux tailles 2 et 4, il ne peint rien.
+- Après un changement d'outil, Maj + clic commence un nouveau trait au lieu de relier le dernier.
+- **Maj + Entrée** dans un texte : ce retour à la ligne est gardé dans les PSD.
+- Plusieurs photos RAW : **G** passe en grille. Triez et filtrez par note, étiquette, date, type, appareil ou objectif.
+  **Enregistrer les images** garde des préréglages et laisse choisir les métadonnées du JPEG, avec ou sans le lieu.
+- **Paramètres RAW par défaut** : **Rendu de l'appareil photo** approche les couleurs et les tons du JPEG que l'appareil a mis
+  dans le fichier RAW.
+- Journal de l'historique **Détaillé** : chaque ligne donne aussi les réglages de la boîte.
+- Forme avec **Aucun** comme fond : les incrustations de couleur, de dégradé ou de motif couvrent son contour.
+- Panneau Calques : Entrée valide **Opacité** ou **Fond** et rend le clavier à l'image, Échap remet la valeur d'avant. Un nom trop
+  long est abrégé au milieu.
+- Avec l'outil **Déplacement**, un clic sur la ligne d'un plan de travail prend l'outil Plan de travail.
+- Supprimer un calque depuis un menu demande confirmation. **Ne plus afficher** la retire ; **Préférences › Général** la remet.
+- **Style de calque** : un nouveau satin part à 90°, 50 px de distance et 80 px de taille ; les lueurs partent en blanc.
+- Un document avec des calques vidéo n'écrase plus son PSD, PSB ou TIFF : **Enregistrer** propose le format d'Imagine, qui garde
+  toutes les images.
+- Un fichier RAW dont les données du capteur sont illisibles s'ouvre avec l'aperçu mis par l'appareil photo.
+- Les options d'une action disent si sa touche de fonction est déjà prise.
+- Une image garde son centre quand la fenêtre, un panneau ou la disposition change la taille de sa vue. Cliquer dans un autre
+  document ne déplace aucune image.
+- Outil **Tranche** : le pointeur devient une croix quand le calque actif ou son groupe a **Tout verrouiller**.
+- **Déformation**, grille personnalisée : de 1 à 50 lignes et colonnes. Une autre valeur est ramenée à la plus proche, avec une
+  alerte.
+- Après **Supprimer l'arrière-plan**, la barre des tâches contextuelle remplit l'arrière-plan d'une couleur, retouche le masque au
+  pinceau et règle son affichage. Son menu l'inverse, le réinitialise, le charge comme sélection ou le désactive.
 - Dans le panneau **Caractère**, une valeur hors plage est remplacée par la plus proche.
 - Texte : outils Texte horizontal et vertical et les deux Masques de texte (`T`) : un clic pose un texte de point, un glisser un cadre de paragraphe ; police, style, taille, lissage, alignement et couleur dans la barre d'options et dans la barre des tâches contextuelle qui flotte sous le texte saisi (police, corps, couleur, alignement, texte déformé ; déplacée par sa poignée, position épinglée ou réinitialisée, Fenêtre › Barre des tâches contextuelle) ; Ctrl + Entrée ou Échap valide, Ctrl + . annule ; les calques de texte restent modifiables après une taille d'image ou une transformation ; menu Texte : lissage, orientation, Créer un tracé de travail, Convertir en forme, conversion point/paragraphe, Pixelliser le calque de texte
 - Pendant la saisie d'un texte, Alt+Retour arrière et Alt+Suppr effacent un mot. Ctrl+Maj+L, C, R, J ou F aligne tout le
@@ -2478,6 +2507,10 @@ assistant.
 - Un jeton est demandé. Il s'affiche au lancement, ou se garde dans un fichier avec `--control-token-file`.
 - Les fichiers sont lus et écrits seulement dans les dossiers donnés. Sans dossier, aucun fichier.
 - Les commandes qui ouvrent d'autres fichiers ou changent les préférences sont refusées.
+- `imagine-cli run --control PORT --control-token-file FICHIER script.jsonl` joue un fichier de commandes dans la fenêtre ouverte.
+  Chaque ligne est un objet JSON : `command`, puis au besoin `params` et `saveAs`. `saveAs` garde le résultat ; `"$nom"` ou
+  `"$nom/champ"` le remet dans une ligne suivante, et `"$$nom"` écrit un vrai dollar. Le script est vérifié en entier avant
+  la connexion et s'arrête à la première erreur, en donnant sa ligne. Ce qui est déjà fait reste fait.
 
 ## Fichiers, exportation et impression
 

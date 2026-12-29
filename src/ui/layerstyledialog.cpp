@@ -8,6 +8,7 @@
 #include "blendcombo.h"
 #include "gradienteditor.h"
 #include "gradientpicker.h"
+#include "presetpanel.h"
 #include "imagepick.h"
 #include "icons.h"
 #include "patternpicker.h"
@@ -1161,8 +1162,18 @@ void LayerStyleDialog::buildPages()
         auto* menu = new QMenu(b);
         auto* picker = new GradientPicker;
         picker->setMinimumSize(260, 300);
+        // Nouveau, Supprimer, Ajouter les dégradés par défaut et Importer sous une roue dentée (PhotoCraft #14911)
+        auto* box = new GradientPickerBox(picker, menu, QStringLiteral("styleGradientView"), overlay ? QStringLiteral("overlayGradient") : QStringLiteral("styleGradient"), [this, menu, picker] {
+            const Effect* e = current();
+            if (!e) return;
+            const img::GradientPreset made = img::fillGradientPreset(e->gradient);
+            menu->close();
+            bool ok = false;
+            const QString name = QInputDialog::getText(this, tr("Nom du dégradé"), tr("Nom :"), QLineEdit::Normal, tr("Personnalisé"), &ok);
+            if (ok && !name.trimmed().isEmpty()) picker->showPreset(GradientStore::instance().add(made, name));
+        });
         auto* action = new QWidgetAction(menu);
-        action->setDefaultWidget(picker);
+        action->setDefaultWidget(box);
         menu->addAction(action);
         b->setMenu(menu);
         if (g) {

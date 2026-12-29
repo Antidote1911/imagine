@@ -9,6 +9,7 @@
 #include <QFileInfo>
 #include <QHeaderView>
 #include <QKeyEvent>
+#include <QInputDialog>
 #include <QMenu>
 #include <QMessageBox>
 #include <QMimeData>
@@ -162,6 +163,18 @@ void GradientStore::reset()
     setGroups(img::builtinGradients());
 }
 
+void GradientStore::append(std::vector<img::GradientGroup> groups)
+{
+    auto lib = groups_;
+    for (img::GradientGroup& g : groups) {
+        const std::string base = g.name;
+        const auto taken = [&] { return std::ranges::any_of(lib, [&](const img::GradientGroup& e) { return e.name == g.name; }); };
+        for (int k = 1; taken(); ++k) g.name = base + " " + std::to_string(k);
+        lib.push_back(std::move(g));
+    }
+    setGroups(std::move(lib));
+}
+
 namespace {
 void names(const img::GradientGroup& g, std::vector<std::string>& out)
 {
@@ -249,6 +262,7 @@ GradientPicker::GradientPicker(QWidget* parent) : QTreeWidget(parent)
         for (int g = 0; g < topLevelItemCount(); ++g)
             if (open.count(topLevelItem(g)->text(0))) topLevelItem(g)->setExpanded(true);
     });
+    connect(this, &QAbstractItemView::iconSizeChanged, this, &GradientPicker::rebuildIcons);
     connect(this, &QTreeWidget::itemClicked, this, [this](QTreeWidgetItem* item) {
         if (const img::GradientPreset* p = presetAt(item)) emit chosen(*p);
     });
@@ -322,8 +336,9 @@ void GradientPicker::rebuildIcons()
     const QScopedValueRollback guard(rebuilding_, true);
     for (QTreeWidgetItemIterator it(this); *it; ++it)
         if (const img::GradientPreset* p = presetAt(*it))
-            (*it)->setIcon(0, gradientThumbnail(img::resolveGradient(*p, rgbOf(foreground_), rgbOf(background_)), iconSize(),
-                                               panel_ && iconSize().width() == iconSize().height()));
+            (*it)->setIcon(0, iconSize().isEmpty() ? QIcon() // Texte seul
+                                                   : gradientThumbnail(img::resolveGradient(*p, rgbOf(foreground_), rgbOf(background_)), iconSize(),
+                                                                       iconSize().width() == iconSize().height()));
 }
 
 void GradientPicker::choose(int group, int index)
@@ -375,7 +390,6 @@ std::optional<img::GradientPreset> GradientPicker::presetFromMime(const QMimeDat
 void GradientPicker::enablePanelActions()
 {
     panel_ = true;
-    connect(this, &QAbstractItemView::iconSizeChanged, this, &GradientPicker::rebuildIcons);
     setDragEnabled(true);
     setDragDropMode(QAbstractItemView::DragOnly);
     setDefaultDropAction(Qt::CopyAction);
@@ -437,7 +451,34 @@ void GradientPicker::renameRow(QTreeWidgetItem* item)
     setCurrentItem(renamed);
 }
 
-void GradientPicker::deleteRow()
+void GradientPicker::renameSelected(QWidget* owner)
+{
+    if (!selectedPreset()) return;
+    const QPersistentModelIndex index = currentIndex();
+    bool ok = false;
+    const QString name = QInputDialog::getText(owner, tr("Renommer le dégradé"), tr("Nom :"), QLineEdit::Normal, currentItem()->text(0), &ok).trimmed();
+    if (!ok || name.isEmpty() || !index.isValid()) return;
+    auto* item = itemFromIndex(index);
+    {
+        const QScopedValueRollback guard(rebuilding_, true);
+        item->setText(0, name);
+    }
+    renameRow(item);
+}
+
+void GradientPicker::exportSelected(QWidget* owner)
+{
+    if (const auto preset = selectedPreset()) exportGradientsFile(owner, {*preset});
+}
+
+void GradientPicker::askAppendDefaults(QWidget* owner)
+{
+    if (QMessageBox::question(owner, tr("Ajouter les dégradés par défaut"), tr("Ajouter les dégradés par défaut à la fin des dégradés prédéfinis ?"),
+                              QMessageBox::Ok | QMessageBox::Cancel, QMessageBox::Ok) == QMessageBox::Ok)
+        GradientStore::instance().append(img::builtinGradients());
+}
+
+void GradientPicker::deleteRow(QWidget* owner)
 {
     const auto* item = currentItem();
     if (!item) return;
@@ -445,7 +486,7 @@ void GradientPicker::deleteRow()
     const auto row = item->data(0, Qt::UserRole).toList();
     const int g = row[0].toInt(), s = row[1].toInt(), i = row[2].toInt();
     const auto question = i < 0 ? tr("Supprimer le groupe « %1 » et ses dégradés ?") : tr("Supprimer le dégradé « %1 » ?");
-    if (QMessageBox::question(this, tr("Dégradés"), question.arg(item->text(0)), QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes ||
+    if (QMessageBox::question(owner ? owner : this, tr("Dégradés"), question.arg(item->text(0)), QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes ||
         !index.isValid()) return;
 
     auto groups = groups_;
@@ -489,7 +530,7 @@ void GradientPicker::fillMenu(QMenu& menu, QAbstractItemView* view)
     });
     rename->setObjectName(QStringLiteral("gradientsRename"));
     rename->setEnabled(currentItem());
-    auto* remove = menu.addAction(group ? tr("Supprimer le groupe…") : tr("Supprimer le dégradé…"), this, &GradientPicker::deleteRow);
+    auto* remove = menu.addAction(group ? tr("Supprimer le groupe…") : tr("Supprimer le dégradé…"), this, [this] { deleteRow(); });
     remove->setObjectName(QStringLiteral("gradientsDelete"));
     remove->setEnabled(currentItem());
     menu.addSeparator();
@@ -498,6 +539,10 @@ void GradientPicker::fillMenu(QMenu& menu, QAbstractItemView* view)
     auto* save = menu.addAction(tr("Exporter les dégradés sélectionnés…"), this, [this] { exportGradientsFile(this, selectedGradients()); });
     save->setObjectName(QStringLiteral("gradientsExport"));
     save->setEnabled(!selectedGradients().empty());
+    menu.addSeparator();
+    // Ajouté à la suite, encore une fois s'il y est déjà (PhotoCraft #17550)
+    auto* legacy = menu.addAction(tr("Dégradés hérités"), this, [] { GradientStore::instance().append({img::legacyGradients()}); });
+    legacy->setObjectName(QStringLiteral("gradientsAppendLegacy"));
 }
 
 bool GradientPicker::event(QEvent* e)

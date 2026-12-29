@@ -14,7 +14,7 @@ using cli::text;
 namespace {
 
 constexpr int kLingerMs = 250;       // le temps de lire la dernière réponse
-constexpr int kCallMs = 55000, kConnectMs = 5000, kFreshMs = 25000;
+constexpr int kConnectMs = 5000, kFreshMs = 25000;
 
 Value failure(const Value& id, const QString& message, const char* code = nullptr)
 {
@@ -304,6 +304,10 @@ void Bridge::connect()
         socket_.reset();
         return Refusal{kInternal, why};
     };
+    const auto refused = [&](const QString& why) {
+        fate_ = Fate::TokenRefused;
+        return fail(why);
+    };
     if (!socket_->waitForConnected(kConnectMs)) throw fail(text(QT_TRANSLATE_NOOP("cli", "Imagine n'écoute pas sur le port %1 : lancez-le avec --control")).arg(port_));
     const auto ask = [&](const char* method, const char* name, const QString& value) {
         Value request = Value::object(), params = Value::object();
@@ -313,7 +317,7 @@ void Bridge::connect()
         request.set("params", params);
         const auto reply = img::json::parse(exchange(request, kConnectMs).toStdString());
         const Value *ok = reply ? reply->find("ok") : nullptr, *result = reply ? reply->find("result") : nullptr;
-        if (!ok || !ok->toBool() || !result) throw fail(text(QT_TRANSLATE_NOOP("cli", "ce programme a refusé le jeton")));
+        if (!ok || !ok->toBool() || !result) throw refused(text(QT_TRANSLATE_NOOP("cli", "ce programme a refusé le jeton")));
         return *result;
     };
     const QString nonce = newToken();
@@ -324,12 +328,13 @@ void Bridge::connect()
     };
     const QString server = field("serverNonce");
     if (!isToken(server) || !sameSecret(field("serverProof").toUtf8(), proof(token_, Side::Server, nonce, server)))
-        throw fail(text(QT_TRANSLATE_NOOP("cli", "le programme qui écoute sur ce port ne connaît pas le jeton : rien ne lui est envoyé")));
+        throw refused(text(QT_TRANSLATE_NOOP("cli", "le programme qui écoute sur ce port ne connaît pas le jeton : rien ne lui est envoyé")));
     ask("auth", "proof", QString::fromLatin1(proof(token_, Side::Client, nonce, server)));
 }
 
 Value Bridge::call(const std::string& method, const Value& params)
 {
+    fate_ = Fate::Unsent;
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
     // Le programme ferme une connexion silencieuse : une neuve avant qu'il ne le fasse
     if (!socket_ || now - used_ > kFreshMs || socket_->state() != QAbstractSocket::ConnectedState) connect();
@@ -338,7 +343,9 @@ Value Bridge::call(const std::string& method, const Value& params)
     request.set("id", id);
     request.set("method", method);
     request.set("params", params);
-    const auto reply = img::json::parse(exchange(request, kCallMs).toStdString());
+    if (static_cast<qint64>(request.dump().size()) >= kMaxRequest) throw Refusal{kBudget, tooLong(kMaxRequest)};
+    fate_ = Fate::Uncertain;
+    const auto reply = img::json::parse(exchange(request, callMs).toStdString());
     used_ = QDateTime::currentMSecsSinceEpoch();
     const Value* ok = reply ? reply->find("ok") : nullptr;
     const Value* same = reply ? reply->find("id") : nullptr;
@@ -346,6 +353,7 @@ Value Bridge::call(const std::string& method, const Value& params)
         socket_.reset();
         throw Refusal{kInternal, text(QT_TRANSLATE_NOOP("cli", "réponse illisible du programme"))};
     }
+    fate_ = Fate::Answered;
     const Value* result = reply->find("result");
     if (ok->toBool()) return result ? *result : Value();
     const Value *why = reply->find("error"), *code = reply->find("errorCode");

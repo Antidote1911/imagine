@@ -156,7 +156,8 @@ std::optional<Document> sampledDocument(const Document& doc, SampleLayers which)
         }
         Layer& l = solo.back();
         l.clipped = false;
-        l.opacity = l.fillOpacity = 255;
+        l.opacity = 255;
+        if (!l.unfilled()) l.fillOpacity = 255;
         l.blend = BlendMode::Normal;
         if (!l.group) {
             l.visible = true;

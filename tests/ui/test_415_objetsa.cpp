@@ -1,5 +1,6 @@
 #include "common.h"
 
+#include "icons.h"
 #include "paragraphpanel.h"
 #include "textrender.h"
 
@@ -324,6 +325,14 @@ private slots:
         QVERIFY(crop.height == (CropLength{6, 1}));
         QCOMPARE(width->text(), QStringLiteral("10.16 cm"));
         c->session()->setUnsaved(false);
+    }
+
+    // PhotoCraft #12062 : le Texte vertical a son icône
+    void verticalTypeIcon415()
+    {
+        const auto drawn = [](Tool tool) { return icons::get(QLatin1String(toolInfo(tool).icon)).pixmap(24, 24).toImage(); };
+        const QImage vertical = drawn(Tool::VerticalType);
+        QVERIFY(!vertical.isNull() && vertical != drawn(Tool::Type) && vertical != QImage(vertical.size(), vertical.format()));
     }
 
     // Un calque lié verrouillé, ou rangé juste sous un groupe déplacé, retient tout le déplacement et le dit

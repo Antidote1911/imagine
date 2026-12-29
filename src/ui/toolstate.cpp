@@ -85,7 +85,7 @@ const std::array kTools{
     ToolInfo{Tool::DeleteAnchorPoint, QT_TRANSLATE_NOOP("Tools", "Outil Suppression de point d'ancrage"), "minus", 0, true},
     ToolInfo{Tool::ConvertPoint, QT_TRANSLATE_NOOP("Tools", "Outil Conversion de point"), "chevron-up", 0, true},
     ToolInfo{Tool::Type, QT_TRANSLATE_NOOP("Tools", "Outil Texte horizontal"), "type", 'T', true},
-    ToolInfo{Tool::VerticalType, QT_TRANSLATE_NOOP("Tools", "Outil Texte vertical"), "type", 'T', true},
+    ToolInfo{Tool::VerticalType, QT_TRANSLATE_NOOP("Tools", "Outil Texte vertical"), "type-vertical", 'T', true},
     ToolInfo{Tool::VerticalTypeMask, QT_TRANSLATE_NOOP("Tools", "Outil Masque de texte vertical"), "type-outline", 'T', true},
     ToolInfo{Tool::HorizontalTypeMask, QT_TRANSLATE_NOOP("Tools", "Outil Masque de texte horizontal"), "type-outline", 'T', true},
     ToolInfo{Tool::PathSelection, QT_TRANSLATE_NOOP("Tools", "Outil Sélection de tracé"), "mouse-pointer-2", 'A', true},

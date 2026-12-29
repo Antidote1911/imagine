@@ -40,6 +40,28 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 ### Après la version 0.47.0
 
+- [x] Affichage et sélection (`test_418_objetsb.cpp`) : une vue redimensionnée garde son centre, tous les pieds de fenêtre ont la
+      même hauteur (#28304) ; document caché resté visible après « 2 vues », corrigé ; croix de la Tranche sous Tout verrouiller
+      (#26608) ; menus Repères et Magnétisme grisés sans document (#31241) ; alerte de la grille de déformation personnalisée
+      (#12502) ; barre des tâches du calque détouré (#19674).
+- [x] Fichiers (`test_418_fichiers.cpp`) : un document avec des calques vidéo n'écrase plus son PSD, PSB ou TIFF (#30080) ; aperçu
+      de l'appareil à la place d'un RAW illisible, essayé sur des fichiers fabriqués seulement ; touche de fonction d'une action
+      déjà prise.
+- [x] Calques (`test_417_calques.cpp`) : champ Opacité de Nouveau calque (#19641, #19642, #19644 à #19646) ; vignette d'un cadre (#20794) ; cadre d'après des calques (#21724) ; nom abrégé au milieu (#19638) ;
+      ligne d'un plan de travail (#19671) ; Entrée et Échap (#19861) ; masque lâché (#20875) ; question des menus Supprimer
+      (#30494) ; valeurs de départ des lueurs et du satin (#14917, #14944) ; échelle des effets à 100 % (#14991) ; étapes de style
+      refusées sur l'Arrière-plan.
+- [ ] Calque verrouillé tiré avec Déplacement : repères pendant le geste, message au relâchement (#19855).
+- [x] Peinture (`test_417_peinture.cpp`) : « Dégradés hérités » (#17550) ; roue dentée des sélecteurs de dégradé (#18646, #14911)
+      ; pastilles de Teinte/Saturation (#14753) ; Gomme magique en CMJN et Lab 8 bits (#18066, #18067, #19760, #23972) ; pointe du
+      Crayon en 32 bits (#17560) ; Doigt sous 100 % limité aux cas mesurés (#12956) ; nom de forme limité à 240 unités (#18231) ;
+      Atténuer d'un `.atn` hors bornes (#13816) ; changer d'outil oublie la fin du trait (#17669).
+- [x] Fichiers (`test_417_fichiers.cpp`) : Rendu de l'appareil photo dans les Paramètres RAW par défaut (#17780), essayé sur un
+      DNG fabriqué, pas sur une vraie photo ; réglages des boîtes dans le journal détaillé de l'historique.
+- [x] Texte vertical : son icône (#12062). Retour forcé des textes PSD, lu et réécrit (#644).
+- [ ] Gomme magique en 32 bits : niveaux au-dessus de 1 toujours bornés (#18065, #20165). Un groupe de dégradés ajouté deux fois
+      est numéroté, PhotoCraft répète le même nom.
+
 ### Version 0.47.0
 
 - [x] Compilation plus rapide : essais d'interface répartis en douze fichiers (`tests/ui`, base commune `common.h`, lancement dans `main.cpp`), essais du cœur sans
@@ -320,7 +342,7 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 - [x] Série 368 : les menus de fond et de contour (Cadre, formes, Propriétés, barre des tâches) montrent les nuances du Nuancier (#33937, essais
       `frameToolLocksAndStroke` et `shapeFillPaint`). Les couleurs récentes de PhotoCraft n'y sont pas : Imagine n'en garde pas la liste.
 - [x] Maj pendant le glisser d'un point d'ancrage avec la Sélection directe : retenu sur 45° (PhotoCraft #5475)
-- [ ] Dégradé classique sur un objet dynamique : le message de PhotoCraft a aussi En savoir plus (#12584).
+- [x] Dégradé classique sur un objet dynamique : bouton En savoir plus dans l'alerte (PhotoCraft #12584).
 - [ ] Maximiser la compatibilité PSD : PhotoCraft part de Demander (#25904). Ici la question n'a pas de « Ne plus afficher » et viendrait
       à chaque enregistrement ; le départ reste Toujours.
 - [ ] Une couleur prélevée en Lab hors du sRVB (#28551) : Imagine garde les couleurs d'outil en RVB, le Crayon pose donc la plus proche.
@@ -2282,7 +2304,7 @@ est terminée. Les écarts qui restent sont en section 7.
 - [ ] Disposition de repères : champs dans l'unité des règles, cible par plan de travail ; menu d'unités de L et H de la transformation
 - [x] Position ne va pas au groupe choisi avec un calque ; tons directs en 32 bits et en niveaux de gris ; Arbre sur un objet dynamique (PhotoCraft #30764, #32128, #32299)
 - [x] Lots de Correction de l'objectif en 16 bits, raccourci déjà pris qui attend d'être accepté, options du traitement par lots et du droplet, titre d'Informations, infobulles de l'espace de travail (PhotoCraft #13990, #14310, #14835, #14309, #14882, #13668, #13710, #13713, #13824, #26015)
-- [ ] Raccourcis dans l'ordre Alt, Maj, Ctrl dans tous les menus (PhotoCraft #14549) : Qt écrit ces touches
+- [x] Raccourcis montrés dans l'ordre Alt, Maj, Ctrl dans les menus et les boîtes, hors du Mac (PhotoCraft #14549).
 - [x] Traitement par lots : fichier non ouvert avant une étape « Ouvrir » qui a la priorité ; option lue par `imagine-cli droplet`
       ; étape Ouvrir d'un .atn reconnue.
 - [x] Lignes justifiées : espacements minimum et maximum des mots et des lettres (PhotoCraft #29162)
@@ -2303,7 +2325,7 @@ est terminée. Les écarts qui restent sont en section 7.
       #29472, #29291, #25706, #14588, #31998. Patchwork garde les mesures d'Imagine (#28851) ; Appliquer le masque vectoriel n'est dans aucun
       menu de PhotoCraft (#31380)
 - [x] SVG aux dégradés répétés (#31738), RAW vers le CMJN (#17772).
-- [ ] Reste de PhotoCraft : calque de motif listé pendant sa boîte (#25825).
+- [x] Reste de PhotoCraft : calque de motif listé pendant sa boîte (#25825), déjà fait.
 - [x] Objets, repères et tracés : magnétisme de la transformation manuelle, inclinaison par un coin (PhotoCraft #27062, #3437, #10085), unités des
       repères, de L et H et des sélections en Taille fixe (#7910), disposition de repères par plan de travail, document intact après une sélection
       (#6865), lignes du panneau Tracés glissées sur ses boutons (#6552, #6553), texte validé par un clic au panneau Calques (#5584), touches de
@@ -2343,7 +2365,7 @@ est terminée. Les écarts qui restent sont en section 7.
 - [x] Peinture (série 411, `test_408_peinture.cpp`) : couleur essayée en direct dans les boîtes (#9886), code hexadécimal collé (#5398), forme
       importée d'une image (#3279), touches des formes modifiables (#626), refus de la Gomme d'arrière-plan (#18096, #18094) et du Dégradé
       sur un masque (#18637), échelle du remplissage en dégradé dès 1 % (#6797), outils prédéfinis en colonnes (#19844).
-- [ ] PhotoCraft #31380 : Appliquer le masque vectoriel n'est qu'une commande de script, sans entrée de menu ; pas portée.
+- [x] PhotoCraft #31380, Appliquer le masque vectoriel : porté dans la série 416.
 - [x] Convertir en profil demande s'il faut pixelliser les objets dynamiques (PhotoCraft #14265), à la place de la case de la
       série 373 ; une action garde `rasterizePlaced` et ne demande rien. Essai `convertProfileFlattensSmartObjects`.
 - [x] « Masquer la vidéo modifiée » vide un calque vidéo vide, sans perdre sa peinture (PhotoCraft #30675). Essai dans `core_test`.
@@ -2354,7 +2376,7 @@ est terminée. Les écarts qui restent sont en section 7.
       #4876), relief des PNG (#6063), profil PNG abîmé (#8599), extension en minuscules ou majuscules (#1941, #25903), page Interface
       en trois groupes (#15554), résolution de Taille de l'image (#6979), actions et lots (#7207, #7367). Essais `test_408_fichiers`.
 - [x] EXIF en JPEG XL, JPEG 2000, AVIF et BigTIFF, commandes récentes de la recherche (PhotoCraft #1824) : série 413.
-- [ ] Noms d'actions `.atn` anciens sans Unicode, lus en Latin-1.
+- [x] Noms d'actions `.atn` anciens sans Unicode : page de code devinée (PhotoCraft #6743, #9698).
 - [x] Série 407, calques : effets déplacés dans l'image depuis Style de calque (#5701, #14985, #10763, #14904), essais
       `shadowDragOnImage`, `satinDragOnImage`, `gradientDragOnImage` ; signes du panneau Calques (#20350, #20351, #20347, #4619,
       #9038), essai `layerRowSigns` ; champs grisés quand le masque est affiché seul (#19801), essai `maskAloneGreysFields` ;
@@ -2394,8 +2416,8 @@ est terminée. Les écarts qui restent sont en section 7.
 - [x] Filtres et réglages récents de PhotoCraft : valeurs du dernier passage (Halo, Fibres, Cisaillement, étapes de script), bornes
       liées d'Onde, alerte d'Ondulation, Flamme des fichiers `.atn` (#30317), Vibrance en deux temps (#28971), refus par mode (#31870,
       #31998), place et suivi d'un nouveau ton direct (#27562). Essais de `test_411_peinture.cpp`.
-- [ ] Flamme `.atn` : réécrire une étape modifiée dans le format de Photoshop. Correction sélective en commande : comparer les modes
-      refusés. Dépôt d'un motif à travers une forme en dégradé à Fond 0 % (#31572) : porté, sans essai.
+- [x] Flamme `.atn` : une étape modifiée se réécrit dans le format de Photoshop, essai dans `test_413_peinture.cpp`.
+- [ ] Dépôt d'un motif à travers une forme en dégradé à Fond 0 % (#31572) : porté, sans essai.
 - [x] Fichiers et boîtes : EXIF en JPEG XL, JPEG 2000 et AVIF, relu d'un BigTIFF (#7436) ; commandes récentes de la recherche
       (#1824) ; Paramètres RAW par défaut (#17780) ; pages Audio et Vidéo d'Informations ; Dupliquer (#14588) ; Antipoussière
       (#29531), Correspondance de la couleur (#25758), Peinture à l'huile (#31304) ; filtres refusés selon le mode (#29593, #29824,
@@ -2411,19 +2433,21 @@ est terminée. Les écarts qui restent sont en section 7.
       d'un masque d'écrêtage (#14813, #15040), essai `exportTakesTheClippingGroup` ; identité après une fusion (#17802), essai
       `mergeKeepsALayer` ; ligne active en mode Masque (#17796), essai `quickMaskTintsTheActiveRow` ; état du Filtre photo
       (#20598), essai `photoFilterPickIsItsOwnStep`.
-- [ ] Incrustation en dégradé : Nouveau, Supprimer, Ajouter et Importer manquent à sa liste (#14911). Courbe de transfert de
-      dégradé : le préréglage n'a pas d'état d'historique à part (#20598). Exporter un motif depuis la boîte : un seul à la fois
-      (#16974).
+- [x] Incrustation en dégradé : roue dentée et bouton Nouveau dans sa liste (PhotoCraft #14911).
+- [ ] Courbe de transfert de dégradé : le préréglage n'a pas d'état d'historique à part (#20598). Exporter un motif depuis la
+      boîte : un seul à la fois (#16974).
 - [x] Fichiers et boîtes, nouveautés PhotoCraft du 28 décembre et suite de septembre à décembre : XMP en JPEG XL, JPEG 2000 et AVIF ;
       Paramètres RAW (#17772, #17770), étiquette DNG 0xC62F ; ensembles d'outils (#28404, #31884) ; SVG en % (#31734) ; étapes
       `.atn` Désentrelacement et TSL/TSI (#29756) ; étiquette imprimée (#14142, #27921) ; tables (#13749), Ouvrir sous (#14119),
       ensembles de données (#21725), table des couleurs (#14372), menus (#16888, #19606), droplet (#25039) ; 4 096 fichiers au plus
       pour Générer › Images ; Dupliquer supprime les tranches des calques fusionnés. Essais de `test_413_fichiers.cpp`.
-- [ ] `.atn` : affichage d'un nom en page de code ancienne (#9698) ; renommer une action ne change pas le nom gardé dans une étape
-      Traitement par lots. Non essayés : vraie AppImage, vrai Flatpak, vraie imprimante, vraies photos RAW, « Marquer pour
-      suppression ».
-- [ ] Plusieurs photos RAW : ni vue en grille, ni préréglages ou choix des métadonnées à l'enregistrement, ni écriture en DNG ;
-      les réglages d'un DNG ne sont pas gardés par Terminé ; un `.xmp` d'une autre application n'est pas remplacé.
+- [x] `.atn` : renommer une action change aussi le nom gardé dans une étape Traitement par lots ; « Marquer pour suppression »
+      essayé dans une corbeille temporaire.
+- [ ] Non essayés : vraie AppImage, vrai Flatpak, vraie imprimante, vraies photos RAW. La page de code d'un `.atn` est devinée
+      sans avertir quand elle est incertaine ; hors Linux et Windows, celles à deux octets restent en Latin-1.
+- [x] Plusieurs photos RAW : vue en grille, tris, filtres, préréglages d'enregistrement et choix des métadonnées (JPEG).
+- [ ] Plusieurs photos RAW : pas d'écriture en DNG ; les réglages d'un DNG ne sont pas gardés par Terminé. Le `.xmp` d'une autre
+      application n'est pas remplacé, comme dans PhotoCraft.
 - [x] Lassos : la partie hors de l'image se combine dans les quatre modes (PhotoCraft #18117, #34074)
 - [x] Plume et Conversion de point : bout le plus proche, segments, copie d'un sous-tracé, point lisse sur un segment droit
       (PhotoCraft #9396, #12741, #12742, #12706, #13205)
@@ -2462,7 +2486,8 @@ est terminée. Les écarts qui restent sont en section 7.
       `hideLayersKeepsIndexLayer` ; déplacement refusé en entier (#18138, #18139), essai `moveRefusedByInnerLock` ; réglages selon
       le mode (#28272, #25661), essai `adjustmentsNeedAMode` ; « Ne plus afficher » des filtres dynamiques (#30216), essai
       `smartFilterNoticeKeptAfterConversion`.
-- [ ] Forme sans fond : un état à part du Fond à 0 %, pour que les incrustations couvrent son contour (#16271).
+- [x] Forme sans fond : un état à part du Fond à 0 %, les incrustations couvrent son contour (PhotoCraft #16271), essai
+      `shapeWithoutFill`. Un ancien fichier garde son rendu.
 - [x] Série 416, peinture (`test_413_peinture.cpp`) : étape Flamme modifiée réécrite pour Photoshop (#30317) ; échelle de mesure
       en TIFF (#17416) ; même encre après le mode Masque (#27562) ; menu de Vibrance (#19661), Balance des couleurs réinitialisée
       (#25609) ; vue en grille des Pinceaux ; Changement de mode conditionnel retenu (#13680), limites de Supprimer la frange
@@ -2476,8 +2501,8 @@ est terminée. Les écarts qui restent sont en section 7.
 - [x] Série 417 : Médiane sur un carré, coins compris (#30809), essai de `core_test` ; Retirer le cache noir ou blanc refusé avec
       l'arrière-plan parmi les calques choisis (#30604), dans `strokeDialog` ; table des ensembles de données triée et
       abrégée, essai `variablesAndDataSets`. Déjà conformes : #30578, #33069.
-- [ ] Ligne de commande : PhotoCraft joue un fichier de commandes JSONL (#3669, `docs/cli-command-files.md`). À comparer avec
-      `imagine-cli`.
+- [x] Ligne de commande : `imagine-cli run --control` joue un fichier de commandes JSONL dans la fenêtre ouverte (PhotoCraft
+      #3669).
 - [x] Série 417, texte et sélections (`test_415_objetsa.cpp`) : texte net après une transformation et dans son aperçu (#5901) ;
       tabulations tous les demi-pouces (#1881) ; cadre de texte PSD mis à l'échelle (#8314) ; tracé chargé sans lissage (#29291) ;
       pixels doux levés en entier en 16 et 32 bits (#7655) ; écart des points du Lasso magnétique (#11687) ; unités au clic droit
@@ -7862,7 +7887,7 @@ la 0.37.0.
       de la résolution, du dématriçage, de la netteté et de l’ouverture comme objet dynamique.
 - [ ] Écarts RAW. LibRaw décode les conteneurs et assure la calibration et le dématriçage AHD.
       Les noyaux Bayer bilinéaire et Malvar–He–Cutler et le gamma ProPhoto viennent de PhotoCraft.
-      Les réglages s’appliquent après dématriçage. Pas de repli sur la vignette JPEG ni d’ajustement des
+      Les réglages s’appliquent après dématriçage. Repli sur l’aperçu JPEG : série 418. Pas d’ajustement des
       couleurs sur celle-ci. Le profil de sortie par défaut est ProPhoto. Le fichier XMP est lu sans réécriture
       automatique. Le cadre se règle par les quatre bords et un angle de −45 à +45°. Hors du format
       Imagine, l’objet dynamique conserve le rendu sans la source RAW.

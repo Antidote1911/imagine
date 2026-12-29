@@ -1,4 +1,5 @@
 #include "shortcutsdialog.h"
+#include "theme.h"
 #include "kys.h"
 
 #include <QTimer>
@@ -337,10 +338,7 @@ private:
     qsizetype bytes_ = 0;
 };
 
-QString shown(const QString& keys)
-{
-    return QKeySequence(keys).toString(QKeySequence::NativeText);
-}
+QString shown(const QString& keys) { return theme::shownKeys(QKeySequence(keys)); }
 
 QString shownList(QStringList keys)
 {
@@ -522,22 +520,6 @@ private:
     std::function<bool(int)> key_;
 };
 
-// Hors du Mac, la page de Résumer… nomme les touches dans l'ordre Alt, Maj, Ctrl (PhotoCraft #14882)
-QString summaryKey(const QString& keys)
-{
-    const QKeySequence seq(keys);
-#ifndef Q_OS_MACOS
-    if (seq.count() == 1) {
-        const Qt::KeyboardModifiers mods = seq[0].keyboardModifiers();
-        QString out;
-        for (const auto m : {Qt::MetaModifier, Qt::AltModifier, Qt::ShiftModifier, Qt::ControlModifier})
-            if (mods.testFlag(m)) out += QKeySequence(QKeyCombination(m, Qt::Key_F1)).toString(QKeySequence::NativeText).chopped(2);
-        return out + QKeySequence(QKeyCombination(mods & Qt::KeypadModifier, seq[0].key())).toString(QKeySequence::NativeText);
-    }
-#endif
-    return seq.toString(QKeySequence::NativeText);
-}
-
 // Un chemin recopié se cherche avec ses « › », qui ne font que séparer ses parties (PhotoCraft #27030)
 QStringList searchWords(const QString& text)
 {
@@ -655,7 +637,7 @@ QString shortcutsSummary(const std::vector<ShortcutEntry>& entries)
         const QString menu = e.path.section(QLatin1Char('/'), 0, 0);
         if (!menus.contains(menu)) menus << menu;
         QStringList keys = e.bindings();
-        for (QString& key : keys) key = summaryKey(key);
+        for (QString& key : keys) key = shown(key);
         rows[menu] += QStringLiteral("<tr><td>%1</td><td>%2</td></tr>\n").arg(e.label.toHtmlEscaped(), keys.join(QStringLiteral(" · ")).toHtmlEscaped());
     }
     for (const QString& m : menus)

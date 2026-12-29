@@ -97,10 +97,10 @@ std::vector<GradientPreset> family(const std::string& prefix, size_t count, floa
     return out;
 }
 
-std::vector<GradientPreset> grayFamily(size_t count, const Seed& seed)
+std::vector<GradientPreset> grayFamily(const std::string& prefix, size_t count, const Seed& seed)
 {
     std::vector<GradientPreset> out;
-    for (size_t i = 0; i < seed.size(); ++i) out.push_back(seeded(numbered(img::translate("core", "Gris"), i), seed[i]));
+    for (size_t i = 0; i < seed.size(); ++i) out.push_back(seeded(numbered(prefix, i), seed[i]));
     for (size_t i = out.size(); i < count; ++i) {
         const float a = std::clamp(0.05f + 0.35f * (static_cast<float>(i % 6) / 5.0f), 0.0f, 1.0f);
         const float b = std::clamp(0.55f + 0.4f * (static_cast<float>((i * 3) % 5) / 4.0f), 0.0f, 1.0f);
@@ -111,7 +111,7 @@ std::vector<GradientPreset> grayFamily(size_t count, const Seed& seed)
         case 1: stops = {A, M, B}; break;
         default: stops = {B, A, B};
         }
-        out.push_back(fromRgbs(numbered(img::translate("core", "Gris"), i), stops));
+        out.push_back(fromRgbs(numbered(prefix, i), stops));
     }
     return out;
 }
@@ -199,7 +199,7 @@ std::vector<GradientGroup> builtinGradients()
         {img::translate("core", "Verts"), family(img::translate("core", "Vert"), 31, 95, 160,
                          {{"#004b23", "#70e000"}, {"#2d6a4f", "#b7e4c7"}, {"#1b4332", "#40916c", "#d8f3dc"}, {"#38b000", "#ccff33"},
                           {"#0b6e4f", "#08a0a8"}, {"#606c38", "#dda15e"}})},
-        {img::translate("core", "Gris"), grayFamily(14, {{"#212529", "#f8f9fa"}, {"#495057", "#dee2e6"}, {"#000000", "#6c757d", "#ffffff"}, {"#343a40", "#adb5bd", "#343a40"},
+        {img::translate("core", "Gris"), grayFamily(img::translate("core", "Gris"), 14, {{"#212529", "#f8f9fa"}, {"#495057", "#dee2e6"}, {"#000000", "#6c757d", "#ffffff"}, {"#343a40", "#adb5bd", "#343a40"},
                                  {"#8d99ae", "#2b2d42"}, {"#e9ecef", "#ced4da", "#868e96"}})},
         {img::translate("core", "Nuages"), cloudFamily(8)},
         {img::translate("core", "Irisés"), iridescentFamily(22)},
@@ -207,6 +207,95 @@ std::vector<GradientGroup> builtinGradients()
         {img::translate("core", "Neutres"), {fromHex(numbered(img::translate("core", "Blanc cassé"), 0), {"#f7f4ef", "#e8e2d6"}), fromHex(numbered(img::translate("core", "Blanc cassé"), 1), {"#f2efe8", "#d9d2c5", "#faf8f4"}),
                      fromHex(numbered(img::translate("core", "Sable"), 0), {"#c4a882", "#e8d5b7"}), fromHex(numbered(img::translate("core", "Sable"), 1), {"#a89070", "#d4c4a8", "#f0e6d2"})}},
     };
+}
+
+GradientGroup legacyGradients()
+{
+    using S = GradientPreset::Source;
+    const auto spectrum = [](const std::string& name, float sat, float light, std::initializer_list<float> hues) {
+        std::vector<std::array<float, 3>> stops;
+        for (float h : hues) stops.push_back(hsl(h, sat, light));
+        return fromRgbs(name, stops);
+    };
+    GradientPreset rainbow = fromHex(img::translate("core", "Arc-en-ciel transparent"), {"#ff0000", "#ffff00", "#00c853", "#2962ff", "#8e24aa"});
+    rainbow.opacity = {{0.0f, 0.0f}, {0.5f, 1.0f}, {1.0f, 0.0f}};
+    GradientPreset stripes = fromHex(img::translate("core", "Bandes transparentes"), {"#263238", "#90a4ae"});
+    stripes.opacity = {{0.0f, 1.0f}, {0.25f, 0.0f}, {0.5f, 1.0f}, {0.75f, 0.0f}, {1.0f, 1.0f}};
+    const std::string density = img::translate("core", "Densité neutre"), harmony = img::translate("core", "Harmonie");
+
+    std::vector<GradientPreset> toning, noise, simple;
+    for (int i = 0; i < 38; ++i) {
+        const float hue = 18.0f + 30.0f * (static_cast<float>(i) / 37.0f);
+        const float sat = 0.25f + 0.35f * (static_cast<float>((i * 7) % 5) / 4.0f);
+        std::vector<std::array<float, 3>> stops;
+        switch (i % 4) {
+        case 0: stops = {hsl(hue, sat, 0.14f), hsl(hue + 6, sat * 0.8f, 0.45f), hsl(hue + 10, sat * 0.5f, 0.78f)}; break;
+        case 1: stops = {hsl(hue, sat * 0.6f, 0.85f), hsl(hue + 4, sat, 0.5f), hsl(hue + 8, sat * 1.1f, 0.2f)}; break;
+        case 2: stops = {hsl(hue - 4, sat, 0.25f), hsl(hue + 2, sat * 0.7f, 0.62f)}; break;
+        default: stops = {hsl(hue, sat * 0.5f, 0.92f), hsl(hue + 6, sat, 0.55f), hsl(hue + 12, sat * 0.8f, 0.3f), hsl(hue + 16, sat * 0.6f, 0.12f)};
+        }
+        toning.push_back(fromRgbs(numbered(img::translate("core", "Virage"), static_cast<size_t>(i)), stops));
+    }
+    // Des rampes unies, comme dans PhotoCraft
+    for (int i = 0; i < 11; ++i) {
+        const float hue = std::fmod(static_cast<float>(i) * 47.0f, 360.0f);
+        std::vector<std::array<float, 3>> stops;
+        for (int k = 0; k < 6; ++k)
+            stops.push_back(hsl(hue + 24.0f * static_cast<float>(k), 0.3f + 0.4f * (static_cast<float>((i * 31 + k * 57) % 10) / 10.0f),
+                                0.15f + 0.7f * (static_cast<float>((i * 13 + k * 29) % 10) / 9.0f)));
+        noise.push_back(fromRgbs(numbered(img::translate("core", "Bruit"), static_cast<size_t>(i)), stops));
+    }
+    for (int i = 0; i < 14; ++i) {
+        const float h = static_cast<float>(i) * 26.0f;
+        simple.push_back(fromRgbs(numbered(img::translate("core", "Simple"), static_cast<size_t>(i)), {hsl(h, 0.65f, 0.3f), hsl(h + 40, 0.55f, 0.68f)}));
+    }
+
+    GradientGroup out{img::translate("core", "Dégradés hérités"), {}};
+    out.subgroups = {
+        {img::translate("core", "Dégradés par défaut hérités"),
+         {{img::translate("core", "Premier plan vers arrière-plan"), {{0, S::Foreground, {}}, {1, S::Background, {}}}, {}},
+          {img::translate("core", "Premier plan vers transparent"), {{0, S::Foreground, {}}, {1, S::Foreground, {}}}, {{0.0f, 1.0f}, {1.0f, 0.0f}}},
+          fromHex(img::translate("core", "Noir, Blanc"), {"#000000", "#ffffff"}),
+          fromHex(img::translate("core", "Spectre"), {"#ff0000", "#ff8000", "#ffff00", "#00c853", "#2962ff", "#8e24aa"}),
+          fromHex(img::translate("core", "Chrome"), {"#5a5a5a", "#d9d9d9", "#8a8a8a", "#f2f2f2", "#6e6e6e"}),
+          fromHex(img::translate("core", "Cuivre"), {"#4a2110", "#b87333", "#e8a06a", "#f7d9b8", "#8c4a26"}),
+          fromHex(density, {"#101010", "#3d3d3d", "#6e6e6e", "#a3a3a3", "#d9d9d9"}),
+          rainbow, stripes,
+          fromHex(img::translate("core", "Bleu vers sarcelle"), {"#0d47a1", "#26a69a"}),
+          fromHex(img::translate("core", "Magenta vers orange"), {"#ad1457", "#fb8c00"}),
+          fromHex(img::translate("core", "Forêt"), {"#1b5e20", "#9ccc65"}),
+          fromHex(img::translate("core", "Coucher de soleil"), {"#e65100", "#fbc02d", "#fff59d"}),
+          fromHex(img::translate("core", "Prune"), {"#4a148c", "#ba68c8"}),
+          fromHex(img::translate("core", "Ardoise"), {"#263238", "#78909c"}),
+          fromHex(img::translate("core", "Rose"), {"#880e4f", "#f48fb1"})}},
+        {img::translate("core", "Harmonies de couleurs 1"),
+         family(harmony, 16, 350, 710, {{"#7a1f1f", "#e0a458"}, {"#1f3a5f", "#4fa3e0"}, {"#14532d", "#86c98a"}, {"#4a1f5f", "#c77dff"}})},
+        {img::translate("core", "Harmonies de couleurs 2"),
+         family(harmony, 13, 180, 540, {{"#0b3d5c", "#38b6a5"}, {"#5c1f1f", "#e08a4f"}, {"#2d2a5f", "#7d8ae0"}, {"#5f431f", "#e0c34f"}})},
+        {img::translate("core", "Métaux"),
+         {fromHex(img::translate("core", "Doré"), {"#4d3200", "#b8860b", "#f2d06b", "#fff3b0", "#8a5a00"}),
+          fromHex(img::translate("core", "Cuivre"), {"#3d1c0a", "#b87333", "#e8a06a", "#f7d9b8", "#7a3c1e"}),
+          fromHex(img::translate("core", "Argent"), {"#3a3a3a", "#9a9a9a", "#e8e8e8", "#ffffff", "#6e6e6e"}),
+          fromHex(img::translate("core", "Chrome"), {"#2e3440", "#8a94a6", "#e8edf2", "#ffffff", "#59616e"}),
+          fromHex(img::translate("core", "Bronze"), {"#33200d", "#8c5a2b", "#c98d4b", "#eed3a8", "#5e3c1a"})}},
+        {density, grayFamily(density, 16, {{"#0a0a0a", "#2e2e2e", "#555555", "#808080", "#b0b0b0", "#d9d9d9", "#f5f5f5"}})},
+        {img::translate("core", "Échantillons de bruit"), noise},
+        {img::translate("core", "Pastels"), pastelsFamily(8)},
+        {img::translate("core", "Virage photographique"), toning},
+        {img::translate("core", "Simple"), simple},
+        {img::translate("core", "Effets spéciaux"),
+         {fromHex(img::translate("core", "Électrique"), {"#0033cc", "#00cfff", "#7cfc00", "#d4ff00"}),
+          fromHex(img::translate("core", "Éruption solaire"), {"#4a0e00", "#e65100", "#ff9800", "#ffd54f", "#fff8e1"}),
+          fromHex(img::translate("core", "Grands fonds"), {"#001219", "#005f73", "#0a9396", "#94d2bd", "#e9d8a6"}),
+          fromHex(img::translate("core", "Ultraviolet"), {"#10002b", "#3c096c", "#7b2cbf", "#c77dff", "#e0aaff"}),
+          fromHex(img::translate("core", "Aurore"), {"#051923", "#0b3d5c", "#00f5d4", "#00bbf9", "#9b5de5"})}},
+        {img::translate("core", "Spectres"),
+         {spectrum(img::translate("core", "Spectre"), 0.95f, 0.5f, {0, 60, 120, 180, 240, 300}),
+          spectrum(img::translate("core", "Spectre chaud"), 0.9f, 0.55f, {345, 15, 45, 75, 105}),
+          spectrum(img::translate("core", "Spectre froid"), 0.85f, 0.5f, {160, 200, 240, 280, 320}),
+          spectrum(img::translate("core", "Spectre pastel"), 0.45f, 0.78f, {0, 60, 120, 180, 240, 300})}},
+    };
+    return out;
 }
 
 GradientStops resolveGradient(const GradientPreset& g, std::array<float, 3> foreground, std::array<float, 3> background, GradientMethod method,

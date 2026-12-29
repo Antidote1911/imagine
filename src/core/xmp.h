@@ -6,6 +6,7 @@
 #include "document.h"
 #include "exif.h"
 
+#include <functional>
 #include <map>
 #include <optional>
 #include <string>
@@ -53,6 +54,11 @@ std::string xmpText(const std::string& packet);
 // Le paquet sans les propriétés qui ne décrivent que le document à calques (DocumentAncestors, TextLayers) : elles
 // suffisent à dépasser un segment JPEG
 std::string flatXmp(std::string xmp);
+// Le paquet sans les propriétés, éléments ou attributs, que drop désigne par leur nom qualifié ; vide s'il est mal formé
+std::string xmpWithout(std::string_view xmp, const std::function<bool(std::string_view)>& drop);
+// Les métadonnées qu'un fichier exporté garde (Camera Raw, Enregistrer les images) ; noPlace : sans aucune information de lieu
+enum class KeptMetadata { Copyright, CopyrightAndContact, AllButDevelop, AllButCameraAndDevelop, All };
+void keepMetadata(Document& doc, KeptMetadata kept, bool noPlace);
 // Une propriété simple : premier rdf:li d'une liste, texte d'un élément ou attribut. Jamais vide
 std::optional<std::string> xmpValue(const std::string& xmp, std::string_view property);
 // tiff:XResolution, tiff:YResolution et tiff:ResolutionUnit

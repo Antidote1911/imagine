@@ -558,9 +558,22 @@ struct Sheets {
     }
 };
 
-std::string withBreaks(std::string s) // « \r » de Photoshop → « \n »
+constexpr std::string_view kForcedBreak = "\u2028"; // retour forcé (Maj + Entrée) ; U+0003 dans un PSD (PhotoCraft #644)
+
+std::string withBreaks(const std::string& s) // « \r » de Photoshop → « \n »
 {
-    std::replace(s.begin(), s.end(), '\r', '\n');
+    std::string out;
+    for (const char c : s) {
+        if (c == '\x03') out += kForcedBreak;
+        else out += c == '\r' ? '\n' : c;
+    }
+    return out;
+}
+
+std::string photoshopBreaks(std::string s) // l'inverse ; chaque marque garde sa longueur UTF-16
+{
+    std::replace(s.begin(), s.end(), '\n', '\r');
+    for (size_t i = 0; (i = s.find(kForcedBreak, i)) != std::string::npos; ++i) s.replace(i, kForcedBreak.size(), 1, '\x03');
     return s;
 }
 
@@ -580,7 +593,7 @@ const E* txt2Object(const E* txt2, std::optional<size_t> index, const std::strin
     if (!s || !s->str()) return nullptr;
     std::string t = *s->str();
     if (t.ends_with('\r')) t.pop_back();
-    return withBreaks(std::move(t)) == text ? o : nullptr;
+    return withBreaks(t) == text ? o : nullptr;
 }
 
 // Les limites de la césure dans l'objet Txt2 d'un texte, « /5 /0 » : des plages « << /0 << /0 << /0 () /5 << … >> >> >> /1 longueur
@@ -801,7 +814,7 @@ std::optional<Parsed> parseText(View data, const E* txt2, const CmykSpace* cmyk)
         if (!direct) {
             c.text = shown;
             if (c.text.ends_with('\r')) c.text.pop_back();
-            c.text = withBreaks(std::move(c.text));
+            c.text = withBreaks(c.text);
         }
         const Sheets sheets(*engine);
 
@@ -1240,11 +1253,9 @@ E buildEngine(const TextContent& t, const std::optional<E>& old, const TextStyle
     for (const char* key : {"EngineDict", "ResourceDict"})
         if (const E* d = e.get(key); !d || !d->isDict()) e.set(key, E::dict());
 
-    std::string text = t.text;
-    std::replace(text.begin(), text.end(), '\n', '\r');
-    text.push_back('\r');
+    const std::string text = photoshopBreaks(t.text) + '\r';
     const std::vector<uint16_t> units = toUtf16(text);
-    const std::vector<Character> chars = characters(text);
+    const std::vector<Character> chars = characters(t.text + '\n'); // aux octets de t.text, comme les plages
 
     std::vector<std::string> fonts;
     const E* oldFonts = e.path({"ResourceDict", "FontSet"});
@@ -1445,9 +1456,7 @@ TySh buildText(const TextContent& t, const std::optional<TySh>& old, const TextS
     TySh out;
     if (old) out.text = old->text;
     out.m = t.m;
-    std::string text = t.text;
-    std::replace(text.begin(), text.end(), '\n', '\r');
-    out.text.set("Txt ", Value::str(text));
+    out.text.set("Txt ", Value::str(photoshopBreaks(t.text)));
     if (!out.text.get("textGridding")) out.text.set("textGridding", Value::enumeration("textGridding", "None"));
     out.text.set("Ornt", Value::enumeration("Ornt", t.vertical ? "Vrtc" : "Hrzn"));
     using AA = TextContent::AntiAlias;
@@ -1580,7 +1589,7 @@ E txt2ObjectFor(const TextContent& t, size_t frame, std::vector<E>& fonts)
         paragraphs.push_back(E::dict({{"0", std::move(sheet)}, {"1", E::of(static_cast<int64_t>(toUtf16(std::string_view(text).substr(from, to - from)).size()))}}));
         from = to;
     }
-    return E::dict({{"0", E::dict({{"0", E::string(text)}, {"5", E::dict({{"0", E::list(std::move(paragraphs))}})}, {"6", E::dict({{"0", E::list(std::move(styles))}})}})},
+    return E::dict({{"0", E::dict({{"0", E::string(photoshopBreaks(text))}, {"5", E::dict({{"0", E::list(std::move(paragraphs))}})}, {"6", E::dict({{"0", E::list(std::move(styles))}})}})},
                     {"1", E::dict({{"0", E::list({E::dict({{"0", E::of(static_cast<int64_t>(frame))}})})}})}});
 }
 

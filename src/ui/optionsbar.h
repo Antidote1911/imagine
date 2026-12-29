@@ -26,6 +26,7 @@ class QSpinBox;
 class QStackedWidget;
 class QToolButton;
 class GradientPicker;
+class GradientPickerBox;
 class Session;
 
 // Icône d'un style de dégradé (noir vers blanc), celle des boutons de la barre d'options
@@ -634,6 +635,7 @@ private:
     class GradientMenu;
     GradientMenu* gradientMenu_ = nullptr;
     GradientPicker* gradientPicker_ = nullptr;
+    GradientPickerBox* gradientBox_ = nullptr;
     QToolButton* gradientPreview_ = nullptr;
     QToolButton* gradientTypes_[5] = {};
     QComboBox* gradientMode_ = nullptr;

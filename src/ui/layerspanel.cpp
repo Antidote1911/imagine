@@ -55,6 +55,7 @@
 #include <QToolTip>
 
 #include <algorithm>
+#include <cmath>
 #include <functional>
 #include <optional>
 
@@ -297,7 +298,16 @@ void frameThumbnails(QListWidgetItem* item, const img::Document& doc, int frame,
     }
     item->setData(Qt::DecorationRole, shape);
     QPixmap contents;
-    if (child >= 0 && !doc.layer(child).group) contents = thumbnail(doc.layer(child), doc.bounds(), side);
+    if (child >= 0 && !doc.layer(child).group) {
+        // Le contenu paraît à la place du cadre, dont la vignette prend la forme (PhotoCraft #20794)
+        img::Rect place = doc.bounds();
+        if (const auto b = layer.vmask ? layer.vmask->path.controlBounds() : std::nullopt) {
+            const int x = static_cast<int>(std::floor((*b)[0])), y = static_cast<int>(std::floor((*b)[1]));
+            const img::Rect box{x, y, static_cast<int>(std::ceil((*b)[2])) - x, static_cast<int>(std::ceil((*b)[3])) - y};
+            if (!box.empty()) place = box;
+        }
+        contents = thumbnail(doc.layer(child), place, side);
+    }
     else {
         contents = QPixmap(shape.size());
         contents.fill(Qt::white);
@@ -612,7 +622,7 @@ public:
         font.setPointSizeF(font.pointSizeF() * 0.92);
         p->setFont(font);
         p->setPen(QColor(0xdc, 0xdc, 0xde));
-        p->drawText(name, Qt::AlignVCenter | Qt::AlignLeft, QFontMetrics(font).elidedText(index.data().toString(), Qt::ElideRight, name.width()));
+        p->drawText(name, Qt::AlignVCenter | Qt::AlignLeft, QFontMetrics(font).elidedText(index.data().toString(), Qt::ElideMiddle, name.width())); // la fin reste lisible (PhotoCraft #19638)
     }
 
     void paint(QPainter* p, const QStyleOptionViewItem& opt, const QModelIndex& index) const override
@@ -816,7 +826,7 @@ public:
         font.setItalic(background || index.data(kIndexRole).toBool());
         font.setUnderline(index.data(kClipRole).toInt() == 2); // base d'un masque d'écrêtage
         p->setFont(font);
-        p->drawText(name, Qt::AlignVCenter | Qt::AlignLeft, QFontMetrics(font).elidedText(index.data().toString(), Qt::ElideRight, name.width()));
+        p->drawText(name, Qt::AlignVCenter | Qt::AlignLeft, QFontMetrics(font).elidedText(index.data().toString(), Qt::ElideMiddle, name.width())); // la fin reste lisible (PhotoCraft #19638)
     }
 
     // Clic dans la colonne de l'œil : affiche ou masque le calque.
@@ -1150,6 +1160,7 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
     fillBlendModes(blend_);
     blend_->setMinimumWidth(96);
     opacity_ = new QSpinBox;
+    opacity_->setObjectName(QStringLiteral("panelOpacity"));
     opacity_->setRange(0, 100);
     opacity_->setSuffix(QStringLiteral(" %"));
     opacity_->setFixedWidth(64);
@@ -1205,6 +1216,7 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
             if (next || previous) panel->nameNeighbour(next);
         }
         QPersistentModelIndex maskPress_, vectorPress_;
+        uint64_t pressed_ = 0; // calque de la ligne pressée
         int maskFrom_ = -1; // calque du masque pendant son glisser
         QPoint maskOrigin_;
         bool maskAlone_ = false;
@@ -1233,6 +1245,7 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
         void mousePressEvent(QMouseEvent* event) override
         {
             tabbed_ = false;
+            pressed_ = indexAt(event->position().toPoint()).data(kLayerUidRole).toULongLong(); // la liste peut se refaire avant le relâchement
             if (const QModelIndex row = indexAt(event->position().toPoint()); row.isValid() && event->button() == Qt::LeftButton && panel->session_ &&
                 event->position().x() >= visualRect(row).left() + kEyeWidth) {
                 const uint64_t uid = row.data(kLayerUidRole).toULongLong();
@@ -1334,8 +1347,12 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
             drag->setPixmap(source.data(vector ? kVMaskRole : LayerDelegate::isMaskRow(source) ? kFilterMaskRole : kMaskRole).value<QPixmap>());
             drag->setHotSpot(drag->pixmap().rect().center());
             maskFrom_ = LayerDelegate::isMaskRow(source) ? -1 : panel->layerIndexOfRow(source.row()); // le masque filtrant ne va que sur la corbeille
-            drag->exec(Qt::CopyAction);
+            const uint64_t uid = source.data(kLayerUidRole).toULongLong();
+            const auto done = drag->exec(Qt::CopyAction);
             maskFrom_ = -1;
+            // Lâché sur une ligne qui ne le prend pas ; Échap garde le bouton enfoncé
+            if (done == Qt::IgnoreAction && !(QGuiApplication::mouseButtons() & Qt::LeftButton) && indexAt(viewport()->mapFromGlobal(QCursor::pos())).isValid())
+                panel->maskReleased(uid);
         }
         // Le calque sous un masque glissé, s'il le prend ; -1 sinon
         int maskTarget(const QDropEvent* event) const
@@ -1357,10 +1374,26 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
             }
             QListWidget::mouseReleaseEvent(event);
             pressedSelection = QModelIndex();
+            const QPoint pos = event->position().toPoint();
+            const QModelIndex at = indexAt(pos);
+            const uint64_t uid = std::exchange(pressed_, 0);
+            if (!panel->session_ || !uid || event->button() != Qt::LeftButton || (event->modifiers() & (Qt::ControlModifier | Qt::ShiftModifier)) || !at.isValid() ||
+                at.data(kLayerUidRole).toULongLong() != uid || at.data(kEffectRole).toInt() != -1 ||
+                !(LayerDelegate::nameRect(visualRect(at), at).contains(pos) || LayerDelegate::layerBox(visualRect(at), at).contains(pos))) return;
+            // Un clic sur un calque choisi parmi d'autres le garde seul, même s'il est déjà l'actif
+            auto& doc = panel->session_->doc();
+            if (const int i = panel->layerIndexOfRow(at.row()); i >= 0 && doc.selectedLayers().size() > 1 && doc.active() == i) {
+                const auto before = recorder::picked(doc);
+                panel->session_->setLayerSelection({}, i);
+                recorder::selection(panel->session_->doc(), before);
+            }
+            // Le plan de travail choisi seul (PhotoCraft #19671)
+            if (!event->modifiers() && at.data(kArtboardRole).toBool() && panel->session_->doc().selectedLayers().size() == 1) emit panel->artboardRowClicked();
         }
         void startDrag(Qt::DropActions actions) override
         {
             pressedSelection = QModelIndex();
+            pressed_ = 0;
             QListWidget::startDrag(actions);
             panel->clearDropPreview();
             mark_ = {};
@@ -1743,6 +1776,7 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
     connect(fillCommit_, &QTimer::timeout, this, [this] {
         if (session_) session_->commitLayerFillOpacity();
     });
+    for (QSpinBox* field : {opacity_, fill_}) field->installEventFilter(this);
     rebuild();
     widenFields(this);
 }
@@ -2128,6 +2162,25 @@ bool LayersPanel::eventFilter(QObject* watched, QEvent* event)
         if (t == QEvent::Show) { // la liste rouverte garde la ligne survolée avant Échap : y revenir ne dirait rien
             const QSignalBlocker block(blend_);
             blend_->view()->setCurrentIndex(blend_->model()->index(blend_->currentIndex(), blend_->modelColumn(), blend_->rootModelIndex()));
+        }
+        return QWidget::eventFilter(watched, event);
+    }
+    // Opacité et Fond : Entrée garde la valeur, Échap rend celle d'avant, et les touches reviennent à l'image (PhotoCraft #19861)
+    if (watched == opacity_ || watched == fill_) {
+        auto* field = static_cast<QSpinBox*>(watched);
+        if (t == QEvent::FocusIn) fieldBefore_ = field->value();
+        else if (t == QEvent::KeyPress || t == QEvent::ShortcutOverride) {
+            const int key = static_cast<QKeyEvent*>(event)->key();
+            const bool enter = key == Qt::Key_Return || key == Qt::Key_Enter;
+            if (enter || key == Qt::Key_Escape) {
+                event->accept();
+                if (t == QEvent::KeyPress) {
+                    if (enter) field->interpretText();
+                    else field->setValue(fieldBefore_);
+                    emit fieldLeft();
+                }
+                return true;
+            }
         }
         return QWidget::eventFilter(watched, event);
     }
@@ -3086,6 +3139,17 @@ void LayersPanel::targetComposite(bool same)
 {
     if (!session_ || session_->inQuickMask() || session_->doc().color.format.mode == img::ColorMode::Multichannel) return;
     if (session_->alphaTarget() >= 0 || (!same && !session_->allColorsTargeted())) session_->selectChannel(-1, false);
+}
+
+// Un masque lâché sans dépôt choisit son calque et vise l'image, sans étape d'historique (PhotoCraft #20875)
+void LayersPanel::maskReleased(uint64_t uid)
+{
+    const int i = session_ ? session_->doc().indexOfUid(uid) : -1;
+    if (i < 0) return;
+    targetComposite(session_->doc().selectedLayers() == std::vector<int>{i});
+    session_->setActiveLayer(i);
+    session_->setEditingMask(false);
+    if (session_->editingVectorMask()) session_->setEditingVectorMask(false);
 }
 
 void LayersPanel::clicked(int row, Click what, Qt::KeyboardModifiers mods)

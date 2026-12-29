@@ -1,6 +1,7 @@
 #include "theme.h"
 
 #include <QApplication>
+#include <QKeySequence>
 #include <QPalette>
 #include <QMenu>
 #include <QProxyStyle>
@@ -9,6 +10,9 @@
 #include <QToolTip>
 #include <QString>
 #include <QStyleFactory>
+#include <QStyleOption>
+
+#include <array>
 
 // Couleurs de la palette sombre « Pro » de PhotoCraft (la plus sombre des quatre de Photoshop) : fond des
 // panneaux 50, zone de travail 40, joints 30, champs 36 bordés de 74, accent bleu (55, 142, 240).
@@ -20,6 +24,32 @@ QColor pathColor(const QColor& chosen)
 }
 
 namespace {
+// Les noms des touches de modification d'un raccourci déjà en toutes lettres, remis dans l'ordre
+QString inOrder(const QString& native)
+{
+#ifndef Q_OS_MACOS
+    static const QStringList names = [] {
+        QStringList out;
+        for (const auto m : {Qt::MetaModifier, Qt::AltModifier, Qt::ShiftModifier, Qt::ControlModifier}) out << QKeySequence(QKeyCombination(m, Qt::Key_F1)).toString(QKeySequence::NativeText).chopped(2);
+        return out;
+    }();
+    if (native.contains(QLatin1String(", "))) return native;
+    std::array<bool, 4> held{};
+    QString key = native;
+    for (int i = 0; i < names.size(); ++i)
+        if (!held[size_t(i)] && key.size() > names[i].size() && key.startsWith(names[i])) {
+            held[size_t(i)] = true;
+            key.remove(0, names[i].size());
+            i = -1;
+        }
+    for (int i = int(names.size()); i-- > 0;)
+        if (held[size_t(i)]) key.prepend(names[i]);
+    return key;
+#else
+    return native;
+#endif
+}
+
 const QColor kWindow(50, 50, 50);
 const QColor kBase(36, 36, 36);
 const QColor kText(222, 222, 222);
@@ -37,6 +67,17 @@ public:
         // Un clic sur la piste d'un curseur y amène la valeur, comme dans PhotoCraft
         if (hint == QStyle::SH_Slider_AbsoluteSetButtons) return Qt::LeftButton;
         return QProxyStyle::styleHint(hint, option, widget, ret);
+    }
+    void drawControl(ControlElement element, const QStyleOption* option, QPainter* painter, const QWidget* widget) const override
+    {
+        if (element == CE_MenuItem)
+            if (const auto* item = qstyleoption_cast<const QStyleOptionMenuItem*>(option))
+                if (const qsizetype tab = item->text.indexOf(QLatin1Char('\t')); tab >= 0) {
+                    QStyleOptionMenuItem shown(*item);
+                    shown.text = item->text.left(tab + 1) + inOrder(item->text.mid(tab + 1));
+                    return QProxyStyle::drawControl(element, &shown, painter, widget);
+                }
+        QProxyStyle::drawControl(element, option, painter, widget);
     }
 };
 
@@ -70,6 +111,8 @@ private:
     }
 };
 } // namespace
+
+QString shownKeys(const QKeySequence& keys) { return inOrder(keys.toString(QKeySequence::NativeText)); }
 
 void apply(QApplication& app)
 {

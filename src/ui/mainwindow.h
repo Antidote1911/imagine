@@ -561,6 +561,8 @@ private:
     QLabel* searchPlace_ = nullptr; // où se trouve le résultat sous le pointeur
     bool searchOpen_ = false;       // même quand l'accueil le couvre
     QString taskBarKind_;
+    std::pair<const Session*, uint64_t> cutout_{}; // le calque dont la barre d'un calque détouré est ouverte
+    int cutoutLayer(const Session& s) const;
     void syncShapeOptions();
     void syncArtboardOptions(); // outil de forme et calque de forme actif : son fond et son contour dans la barre
     void brushChanged();  // les réglages de l'outil ont changé

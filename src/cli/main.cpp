@@ -141,6 +141,7 @@ int main(int argc, char** argv)
         try {
             if (name == "convert") cli::convert(args);
             else if (name == "info") cli::info(args);
+            else if (name == "run" && args.has("control")) code = remote::runScript(args);
             else if (name == "run") cli::runCommands(args);
             else if (name == "batch") cli::batch(args);
             else if (name == "droplet") cli::droplet(args);

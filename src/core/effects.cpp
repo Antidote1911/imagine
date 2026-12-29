@@ -1828,7 +1828,7 @@ Effect defaultEffect(FxKind kind)
     case FxKind::InnerGlow:
         e.blend = BlendMode::Screen;
         e.opacity = 0.35f;
-        e.color = {1, 1, 190 / 255.f}; // jaune clair de Photoshop (ffffbe)
+        e.color = {1, 1, 1}; // blanc (PhotoCraft #14917, #14944)
         e.size = 7;
         e.range = 0.5f;
         e.gradient.kind = FillContent::Kind::Gradient;
@@ -1852,13 +1852,12 @@ Effect defaultEffect(FxKind kind)
         e.blend = BlendMode::Multiply;
         e.opacity = 0.5f;
         e.color = {0, 0, 0};
-        e.angle = 19;
-        e.distance = 11;
-        e.size = 14;
+        e.angle = 90;
+        e.distance = 50;
+        e.size = 80;
         e.antiAlias = true;
         e.invert = true;
         e.globalLight = false;
-        e.contour = builtinContours()[5]; // Gaussienne
         break;
     case FxKind::BevelEmboss:
         e.blend = BlendMode::Screen;

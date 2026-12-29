@@ -15,6 +15,7 @@ extern const QStringList kBuiltinWorkspaces;
 QStringList deletedWorkspaces(); // les prédéfinis que l'utilisateur a supprimés
 img::GlobalLight newDocumentLight();
 Session* openedSession(img::Document doc, const QString& path);
+void openHelpPage(); // celle d'En savoir plus
 bool isOwnFile(const Session* s, const QString& path);
 bool savesCopy(const Session* s, const QString& path, const imageio::WriteOptions& options);
 std::vector<int> chosenComponents(const CanvasWidget* c, Tool tool);

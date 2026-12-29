@@ -9,14 +9,15 @@
 #include "session.h"
 
 #include "core/camerasettings.h"
+#include "core/exif.h"
 #include "core/colormode.h"
 #include "core/geometry.h"
 #include "core/gps.h"
 #include "core/imagefile.h"
 #include "core/nativepixels.h"
+#include "theme.h"
 
 #include <QCheckBox>
-#include <QCollator>
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QDir>
@@ -29,6 +30,7 @@
 #include <QGuiApplication>
 #include <QGroupBox>
 #include <QHBoxLayout>
+#include <QInputDialog>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
@@ -42,8 +44,10 @@
 #include <QSettings>
 #include <QScreen>
 #include <QShortcut>
+#include <QSlider>
 #include <QSpinBox>
 #include <QTimer>
+#include <QToolButton>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -142,7 +146,7 @@ bool developed(const Photo& photo, const SaveImages& o, const Defaults& defaults
         error = RawSeriesDialog::tr("Lecture impossible.");
         return false;
     }
-    if (!decode(bytesOf(data), defaults.method, o.resolution, doc, error)) return false;
+    if (!decode(bytesOf(data), defaults, o.resolution, doc, error)) return false;
     Recipe recipe = photo.recipe;
     Defaults output = defaults;
     output.sharpen = o.sharpen;
@@ -163,6 +167,7 @@ bool developed(const Photo& photo, const SaveImages& o, const Defaults& defaults
     }
     if (o.format == QLatin1String("jpg") || o.depth == 8) img::convertDepth(doc, img::SampleType::U8, false, "", "");
     doc.resolution = o.resolution;
+    if (o.format == QLatin1String("jpg")) img::keepMetadata(doc, o.metadata, o.noPlace);
     return true;
 }
 
@@ -220,11 +225,37 @@ int labelOf(const QString& name)
     return name.compare(QLatin1String("Violet"), Qt::CaseInsensitive) == 0 ? 4 : -1;
 }
 
-SaveImages SaveImages::load()
+QString SaveImages::presetGroup(const QString& name) { return QStringLiteral("cameraRaw/savePresets/") + QString::fromLatin1(name.toUtf8().toHex()); }
+
+QStringList SaveImages::presets()
+{
+    QSettings s;
+    s.beginGroup(QStringLiteral("cameraRaw/savePresets"));
+    QStringList out;
+    for (const QString& group : s.childGroups()) out << QString::fromUtf8(QByteArray::fromHex(group.toLatin1()));
+    out.sort(Qt::CaseInsensitive);
+    return out;
+}
+
+void SaveImages::removePreset(const QString& name) { QSettings().remove(presetGroup(name)); }
+
+SaveImages SaveImages::withPreset(const QString& name) const
+{
+    SaveImages o = *this;
+    if (name.startsWith(QLatin1Char(':'))) o = load(presetGroup(name.mid(1)));
+    else if (name == QLatin1String("jpeg")) o.format = QStringLiteral("jpg"), o.quality = 10, o.depth = 8; // l'emplacement et les noms restent
+    o.preset = name;
+    return o;
+}
+
+SaveImages SaveImages::load(const QString& group)
 {
     SaveImages o;
     QSettings s;
-    s.beginGroup(QStringLiteral("cameraRaw/saveImages"));
+    s.beginGroup(group);
+    o.preset = s.value("preset").toString();
+    o.metadata = img::KeptMetadata(std::clamp(s.value("metadata", int(o.metadata)).toInt(), 0, int(img::KeptMetadata::All)));
+    o.noPlace = s.value("noPlace", o.noPlace).toBool();
     o.newFolder = s.value("newFolder", o.newFolder).toBool();
     o.folder = s.value("folder").toString();
     const QVariantList kinds = s.value("parts").toList();
@@ -257,10 +288,10 @@ SaveImages SaveImages::load()
     return o;
 }
 
-void SaveImages::save() const
+void SaveImages::save(const QString& group) const
 {
     QSettings s;
-    s.beginGroup(QStringLiteral("cameraRaw/saveImages"));
+    s.beginGroup(group);
     QVariantList kinds;
     QStringList texts;
     for (const auto& p : parts) kinds << int(p.kind), texts << QString::fromStdString(p.text);
@@ -268,7 +299,8 @@ void SaveImages::save() const
                                                        {"upper", upperExtension}, {"format", format}, {"quality", quality}, {"limit", limit}, {"limitK", limitK},
                                                        {"space", space}, {"depth", depth}, {"intent", int(intent)}, {"resize", resize}, {"fit", int(fit)},
                                                        {"width", width}, {"height", height}, {"side", side}, {"megapixels", megapixels}, {"percent", percent},
-                                                       {"dontEnlarge", dontEnlarge}, {"resolution", resolution}, {"sharpen", sharpen}, {"amount", amount}};
+                                                       {"dontEnlarge", dontEnlarge}, {"resolution", resolution}, {"sharpen", sharpen}, {"amount", amount},
+                                                       {"preset", preset}, {"metadata", int(metadata)}, {"noPlace", noPlace}};
     for (const auto& [name, value] : values) s.setValue(QLatin1String(name), value);
 }
 
@@ -367,11 +399,18 @@ std::optional<img::CameraRaw> previousSettings()
 }
 void rememberSettings(const img::CameraRaw& settings) { QSettings().setValue("cameraRaw/previous", QString::fromStdString(img::crEncode(settings))); }
 
-std::optional<QList<Photo>> openSeries(QWidget* parent, const QStringList& paths, QStringList* notes)
+std::optional<QList<Photo>> openSeries(QWidget* parent, const QStringList& paths, QStringList* notes, QStringList* previews)
 {
     RawSeriesDialog dlg(parent, paths);
     const bool accepted = dlg.shown() >= 0 && dlg.exec() == QDialog::Accepted;
     if (notes) *notes = dlg.notes;
+    const bool none = dlg.shown() < 0;
+    if (previews && (accepted || none))
+        for (const QString& path : dlg.unreadable()) {
+            const QByteArray data = readAll(path);
+            if (img::Document doc; openPreview(bytesOf(data), 300, doc, nullptr)) *previews << path;
+        }
+    if (none && previews && !previews->isEmpty()) return QList<Photo>();
     if (!accepted) return {};
     return dlg.photos;
 }
@@ -479,6 +518,26 @@ RawSaveDialog::RawSaveDialog(QWidget* parent, const rawio::SaveImages& o, const 
     setObjectName("rawSaveOptions");
     setWindowTitle(tr("Options d'enregistrement"));
     auto* layout = new QVBoxLayout(this);
+    auto* top = new QHBoxLayout;
+    top->addWidget(new QLabel(tr("Paramètre prédéfini")));
+    presets_ = new QComboBox;
+    presets_->setObjectName("rawSavePreset");
+    presets_->setAccessibleName(tr("Paramètre prédéfini"));
+    top->addWidget(presets_, 1);
+    auto* keep = new QPushButton(tr("Enregistrer le paramètre prédéfini…"));
+    keep->setObjectName("rawSavePresetAs");
+    forget_ = new QPushButton(tr("Supprimer"));
+    forget_->setObjectName("rawSavePresetDelete");
+    for (auto* b : {keep, forget_}) b->setAutoDefault(false), top->addWidget(b);
+    layout->addLayout(top);
+    connect(presets_, &QComboBox::activated, this, [this] { apply(options().withPreset(presets_->currentData().toString())); });
+    connect(keep, &QPushButton::clicked, this, &RawSaveDialog::savePreset);
+    connect(forget_, &QPushButton::clicked, this, [this] {
+        rawio::SaveImages::removePreset(presets_->currentData().toString().mid(1));
+        last_.preset.clear();
+        listPresets();
+        update();
+    });
     auto* columns = new QHBoxLayout; // deux colonnes : la boîte tient sur un écran de 800 pixels de haut
     layout->addLayout(columns);
     auto* column = new QVBoxLayout;
@@ -552,8 +611,20 @@ RawSaveDialog::RawSaveDialog(QWidget* parent, const rawio::SaveImages& o, const 
     format_->setCurrentIndex(std::max(0, format_->findData(o.format)));
     format->addRow(tr("Format"), format_);
     jpeg_ = new QWidget;
-    auto* jpeg = new QHBoxLayout(jpeg_);
-    jpeg->setContentsMargins(0, 0, 0, 0);
+    auto* jpegRows = new QVBoxLayout(jpeg_);
+    jpegRows->setContentsMargins(0, 0, 0, 0);
+    auto* kept = new QHBoxLayout;
+    jpegRows->addLayout(kept);
+    kept->addWidget(new QLabel(tr("Métadonnées")));
+    kept->addWidget(metadata_ = combo("rawSaveMetadata", {tr("Copyright uniquement"), tr("Copyright et coordonnées uniquement"), tr("Tout sauf les paramètres de développement"),
+                                                          tr("Tout sauf l'appareil photo et le développement"), tr("Tout")}, int(o.metadata)), 1);
+    noPlace_ = new QCheckBox(tr("Supprimer les informations de lieu"));
+    noPlace_->setObjectName("rawSaveNoPlace");
+    noPlace_->setChecked(o.noPlace);
+    connect(noPlace_, &QCheckBox::toggled, this, &RawSaveDialog::update);
+    jpegRows->addWidget(noPlace_);
+    auto* jpeg = new QHBoxLayout;
+    jpegRows->addLayout(jpeg);
     jpeg->addWidget(new QLabel(tr("Qualité")));
     jpeg->addWidget(quality_ = spin("rawSaveQuality", 0, 12, o.quality));
     limit_ = new QCheckBox(tr("Limiter la taille du fichier à"));
@@ -622,12 +693,85 @@ RawSaveDialog::RawSaveDialog(QWidget* parent, const rawio::SaveImages& o, const 
     layout->addWidget(buttons);
     connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
+    connect(dontEnlarge_, &QCheckBox::toggled, this, &RawSaveDialog::update);
+    for (QDoubleSpinBox* box : {megapixels_, percent_}) connect(box, &QDoubleSpinBox::valueChanged, this, &RawSaveDialog::update);
+    last_ = options();
+    last_.preset = o.preset;
+    listPresets();
+    update();
+}
+
+void RawSaveDialog::listPresets()
+{
+    presets_->clear();
+    presets_->addItem(tr("Personnalisé"), QString());
+    presets_->addItem(tr("Enregistrer au format JPEG"), QStringLiteral("jpeg"));
+    const QStringList own = rawio::SaveImages::presets();
+    if (!own.isEmpty()) presets_->insertSeparator(presets_->count());
+    for (const QString& name : own) presets_->addItem(name, QLatin1Char(':') + name);
+    if (last_.preset.startsWith(QLatin1Char(':')) && !own.contains(last_.preset.mid(1))) last_.preset.clear();
+}
+
+void RawSaveDialog::savePreset()
+{
+    bool ok = false;
+    const QString now = last_.preset.startsWith(QLatin1Char(':')) ? last_.preset.mid(1) : QString();
+    const QString name = QInputDialog::getText(this, tr("Enregistrer le paramètre prédéfini"), tr("Nom :"), QLineEdit::Normal, now, &ok).trimmed();
+    if (!ok || name.isEmpty()) return;
+    if (name != now && rawio::SaveImages::presets().contains(name) &&
+        QMessageBox::question(this, tr("Enregistrer le paramètre prédéfini"), tr("Remplacer le paramètre prédéfini « %1 » ?").arg(name)) != QMessageBox::Yes)
+        return;
+    last_ = options();
+    last_.preset = QLatin1Char(':') + name;
+    last_.save(rawio::SaveImages::presetGroup(name));
+    listPresets();
+    update();
+}
+
+void RawSaveDialog::apply(const rawio::SaveImages& o)
+{
+    applying_ = true;
+    destination_->setCurrentIndex(o.newFolder);
+    folderEdit_->setText(o.folder);
+    for (size_t i = 0; i < parts_.size(); ++i) {
+        const auto part = i < o.parts.size() ? o.parts[i] : img::BatchNamePart{};
+        if (part.kind == img::BatchName::Text) parts_[i]->setEditText(QString::fromStdString(part.text));
+        else parts_[i]->setCurrentIndex(int(part.kind)), parts_[i]->setEditText(parts_[i]->itemText(int(part.kind)));
+    }
+    begin_->setValue(o.begin);
+    case_->setCurrentIndex(o.upperExtension);
+    format_->setCurrentIndex(std::max(0, format_->findData(o.format)));
+    quality_->setValue(o.quality);
+    limit_->setChecked(o.limit);
+    limitK_->setValue(o.limitK);
+    metadata_->setCurrentIndex(int(o.metadata));
+    noPlace_->setChecked(o.noPlace);
+    space_->setCurrentIndex(std::max(0, space_->findData(o.space)));
+    depth_->setCurrentIndex(o.depth == 16);
+    intent_->setCurrentIndex(int(o.intent));
+    resize_->setChecked(o.resize);
+    fit_->setCurrentIndex(int(o.fit));
+    width_->setValue(o.width);
+    height_->setValue(o.height);
+    side_->setValue(o.side);
+    megapixels_->setValue(o.megapixels);
+    percent_->setValue(o.percent);
+    dontEnlarge_->setChecked(o.dontEnlarge);
+    resolution_->setValue(o.resolution);
+    sharpen_->setCurrentIndex(o.sharpen);
+    amount_->setCurrentIndex(o.amount);
+    applying_ = false;
+    last_ = options();
+    last_.preset = o.preset;
     update();
 }
 
 rawio::SaveImages RawSaveDialog::options() const
 {
     rawio::SaveImages o;
+    o.preset = last_.preset;
+    o.metadata = img::KeptMetadata(metadata_->currentIndex());
+    o.noPlace = noPlace_->isChecked();
     o.newFolder = destination_->currentIndex() == 1;
     o.folder = folderEdit_->text().trimmed();
     o.parts.clear();
@@ -661,9 +805,12 @@ rawio::SaveImages RawSaveDialog::options() const
 
 void RawSaveDialog::update()
 {
-    if (!ok_) return; // la boîte se construit encore
+    if (!forget_ || !presets_->count() || applying_) return; // la boîte se construit encore
     using Fit = rawio::SaveImages::Fit;
     const rawio::SaveImages o = options();
+    if (!(o == last_)) last_ = o, last_.preset.clear();
+    presets_->setCurrentIndex(std::max(0, presets_->findData(last_.preset)));
+    forget_->setEnabled(last_.preset.startsWith(QLatin1Char(':')));
     folderEdit_->setEnabled(o.newFolder);
     choose_->setEnabled(o.newFolder);
     begin_->setEnabled(o.numbers());
@@ -708,8 +855,6 @@ RawSeriesDialog::RawSeriesDialog(QWidget* parent, const QStringList& paths) : QD
     film_->setWrapping(false);
     film_->setMovement(QListView::Static);
     film_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    film_->setIconSize({rawio::kThumb, rawio::kThumb * 3 / 4});
-    film_->setFixedWidth(rawio::kThumb + 36);
     film_->setContextMenuPolicy(Qt::CustomContextMenu);
     middle->addWidget(film_);
     place_ = new QVBoxLayout;
@@ -725,7 +870,6 @@ RawSeriesDialog::RawSeriesDialog(QWidget* parent, const QStringList& paths) : QD
         auto* item = new QListWidgetItem(film_);
         item->setData(Qt::UserRole, i);
         item->setToolTip(QDir::toNativeSeparators(path));
-        item->setSizeHint({rawio::kThumb + 12, rawio::kThumb * 3 / 4 + 3 * film_->fontMetrics().lineSpacing() + 12});
         refresh(i);
     }
 
@@ -741,27 +885,47 @@ RawSeriesDialog::RawSeriesDialog(QWidget* parent, const QStringList& paths) : QD
     connect(button("rawSaveImages", tr("Enregistrer les images…")), &QPushButton::clicked, this, &RawSeriesDialog::saveSelected);
     auto* more = button("rawSeriesMenu", tr("Film fixe"));
     connect(more, &QPushButton::clicked, this, [this, more] { menu(more->mapToGlobal(QPoint(0, 0))); });
-    auto* sort = new QComboBox;
-    sort->setObjectName("rawSort");
-    sort->setAccessibleName(tr("Trier par"));
-    for (const QString& name : {tr("Ordre d'ajout"), tr("Date de prise de vue"), tr("Nom du fichier"), tr("Type de fichier"), tr("Dimensions"), tr("Note"), tr("Étiquette")}) sort->addItem(tr("Trier par : %1").arg(name));
-    bar->addWidget(sort);
+    {
+        const QSettings kept;
+        gridZoom_ = std::clamp(kept.value("cameraRaw/gridSize", gridZoom_).toDouble(), .6, 3.);
+        if (!std::isfinite(gridZoom_)) gridZoom_ = 1.2;
+        grid_ = kept.value("cameraRaw/grid").toBool();
+        sort_ = rawio::Sort(std::clamp(kept.value("cameraRaw/sort").toInt(), 0, int(rawio::Sort::Iso)));
+        reverse_ = kept.value("cameraRaw/sortReverse").toBool();
+    }
+    gridButton_ = button("rawGrid", tr("Grille"));
+    gridButton_->setCheckable(true);
+    gridButton_->setToolTip(tr("Vue en grille (G)"));
+    connect(gridButton_, &QPushButton::clicked, this, &RawSeriesDialog::setGrid);
+    gridSize_ = new QSlider(Qt::Horizontal);
+    gridSize_->setObjectName("rawGridSize");
+    gridSize_->setAccessibleName(tr("Taille des vignettes"));
+    gridSize_->setToolTip(tr("Taille des vignettes"));
+    gridSize_->setRange(3, 15); // par cinquièmes, de 0,6 à 3
+    gridSize_->setValue(qRound(gridZoom_ * 5));
+    gridSize_->setFixedWidth(110);
+    bar->addWidget(gridSize_);
+    connect(gridSize_, &QSlider::valueChanged, this, [this](int v) {
+        gridZoom_ = v / 5.;
+        QSettings().setValue("cameraRaw/gridSize", gridZoom_);
+        layFilm();
+    });
+    sorts_ = new QComboBox;
+    sorts_->setObjectName("rawSort");
+    sorts_->setAccessibleName(tr("Trier par"));
+    bar->addWidget(sorts_);
     auto* backwards = new QCheckBox(tr("Ordre inverse"));
     backwards->setObjectName("rawSortReverse");
+    backwards->setChecked(reverse_);
     bar->addWidget(backwards);
-    connect(sort, &QComboBox::currentIndexChanged, this, [this](int key) { sortBy(key, reverse_); });
+    connect(sorts_, &QComboBox::activated, this, [this] { sortBy(rawio::Sort(sorts_->currentData().toInt()), reverse_); });
     connect(backwards, &QCheckBox::toggled, this, [this](bool on) { sortBy(sort_, on); });
-    auto* filter = new QComboBox;
-    filter->setObjectName("rawFilter");
-    filter->setAccessibleName(tr("Filtrer"));
-    filter->addItem(tr("Toutes les photos"), QPoint(0, -1));
-    for (int i = 1; i <= 5; ++i) filter->addItem(QString(i, QChar(0x2605)) + (i < 5 ? tr(" et plus") : QString()), QPoint(i, -1));
-    for (int i = 0; i < 5; ++i) filter->addItem(rawio::labelNames()[i], QPoint(0, i));
-    bar->addWidget(filter);
-    connect(filter, &QComboBox::currentIndexChanged, this, [this, filter] {
-        const QPoint p = filter->currentData().toPoint();
-        filterBy(p.x(), p.y());
-    });
+    auto* filters = filterBar();
+    outer->insertWidget(0, filters);
+    filters->hide();
+    auto* filter = button("rawFilter", tr("Filtrer"));
+    filter->setCheckable(true);
+    connect(filter, &QPushButton::toggled, filters, &QWidget::setVisible);
     bar->addStretch();
     connect(button("rawCancel", tr("Annuler")), &QPushButton::clicked, this, &RawSeriesDialog::reject);
     connect(button("rawDone", tr("Terminé")), &QPushButton::clicked, this, &RawSeriesDialog::finish);
@@ -786,6 +950,7 @@ RawSeriesDialog::RawSeriesDialog(QWidget* parent, const QStringList& paths) : QD
         auto* s = new QShortcut(QKeySequence(keys), this);
         connect(s, &QShortcut::activated, this, run);
     };
+    key(QStringLiteral("G"), [this] { setGrid(!grid_); });
     key(QStringLiteral("Ctrl+A"), [this] { select(filmOrder()); });
     const auto ask = [this](bool copying) {
         if (shown_ < 0) return;
@@ -813,6 +978,8 @@ RawSeriesDialog::RawSeriesDialog(QWidget* parent, const QStringList& paths) : QD
             if (shots_[i].dirty) draw(i);
     });
     resize(QSize(1360, 860).boundedTo(screen()->availableSize() * .95));
+    setGrid(grid_);
+    listValues();
     for (int i = 0; i < int(shots_.size()) && shown_ < 0; ++i) show(i);
     for (int i = 0; i < int(shots_.size()); ++i) later(i);
 }
@@ -841,7 +1008,7 @@ bool RawSeriesDialog::start(int index)
     const auto pixels = [&]() -> const img::Document* {
         if (shot.small) return shot.small.get();
         QString error;
-        if (!decoded && !rawio::decode(bytes, defaults_.method, 300, decoded.emplace(), error)) decoded.reset();
+        if (!decoded && !rawio::decode(bytes, defaults_, 300, decoded.emplace(), error)) decoded.reset();
         return decoded ? &*decoded : nullptr;
     };
     shot.now = shot.opened = rawio::startingRecipe(shot.path, bytes, pixels, defaults_, true, &notes);
@@ -853,22 +1020,29 @@ bool RawSeriesDialog::start(int index)
 // La vignette : la photo décodée hors du fil de la fenêtre, puis développée ici à sa petite taille
 void RawSeriesDialog::later(int index)
 {
-    pool_.start([this, index, path = shots_[index].path, method = defaults_.method] {
+    pool_.start([this, index, path = shots_[index].path, defaults = defaults_] {
         auto doc = std::make_shared<img::Document>();
         const QByteArray data = rawio::readAll(path);
         const auto blocks = img::metadataBlocks(rawio::bytesOf(data));
-        const QString date = QString::fromStdString(img::readCamera(blocks.exif, blocks.xmp)[10]);
+        const auto rows = img::readCamera(blocks.exif, blocks.xmp);
+        const auto camera = img::readCameraInfo(blocks.exif.data(), blocks.exif.size());
         QString error;
         double scale = 0;
         QSize size;
-        if (!data.isEmpty() && rawio::decode(rawio::bytesOf(data), method, 300, *doc, error)) {
+        if (!data.isEmpty() && rawio::decode(rawio::bytesOf(data), defaults, 300, *doc, error)) {
             size = {doc->width(), doc->height()};
             scale = std::min(1., 256. / std::max(size.width(), size.height()));
             if (scale < 1) img::resizeDocument(*doc, std::max(1, qRound(size.width() * scale)), std::max(1, qRound(size.height() * scale)), img::Resample::Bilinear);
         }
-        QMetaObject::invokeMethod(this, [this, index, doc, scale, size, date] {
+        QMetaObject::invokeMethod(this, [this, index, doc, scale, size, rows, camera] {
             Shot& shot = shots_[index];
-            shot.date = date;
+            const auto text = [&](int row) { return QString::fromStdString(rows[size_t(row)]); };
+            shot.date = text(10);
+            // Le modèle seul quand il commence déjà par la marque
+            const QString make = text(0), model = text(1);
+            shot.camera = model.startsWith(make.section(' ', 0, 0), Qt::CaseInsensitive) || model.isEmpty() ? (model.isEmpty() ? make : model) : make + ' ' + model;
+            shot.lens = text(3);
+            shot.aperture = camera.fNumber, shot.focal = camera.focal, shot.shutter = camera.exposureTime, shot.iso = camera.iso;
             shot.size = size;
             if (scale > 0) {
                 shot.small = doc;
@@ -876,9 +1050,18 @@ void RawSeriesDialog::later(int index)
                 if (start(index)) draw(index);
             } else shot.unreadable = true;
             refresh(index);
-            if (sort_) arrange();
+            listValues();
+            if (sort_ != rawio::Sort::Added) arrange();
         }, Qt::QueuedConnection);
     });
+}
+
+QStringList RawSeriesDialog::unreadable() const
+{
+    QStringList out;
+    for (const Shot& shot : shots_)
+        if (shot.unreadable) out << shot.path;
+    return out;
 }
 
 void RawSeriesDialog::draw(int index)
@@ -911,7 +1094,7 @@ void RawSeriesDialog::refresh(int index)
     for (int i = 0; i < film_->count(); ++i) {
         auto* item = film_->item(i);
         if (item->data(Qt::UserRole).toInt() != index) continue;
-        QStringList text{film_->fontMetrics().elidedText(QFileInfo(shot.path).fileName(), Qt::ElideMiddle, rawio::kThumb)}, marks, first;
+        QStringList text{film_->fontMetrics().elidedText(QFileInfo(shot.path).fileName(), Qt::ElideMiddle, thumb())}, marks, first;
         if (shot.rating) first << QString(shot.rating, QChar(0x2605));
         if (shot.label >= 0) first << rawio::labelNames()[shot.label];
         if (!first.isEmpty()) text << first.join(QStringLiteral(" · "));
@@ -923,13 +1106,14 @@ void RawSeriesDialog::refresh(int index)
         item->setForeground(shot.label >= 0 ? QBrush(rawio::kLabelColors[shot.label]) : QBrush());
         // La vignette au milieu d'une case de taille fixe : les noms s'alignent, quelle que soit l'orientation
         const double ratio = devicePixelRatioF();
-        QPixmap cell(QSize(rawio::kThumb, rawio::kThumb * 3 / 4) * ratio);
+        QPixmap cell(QSize(thumb(), thumb() * 3 / 4) * ratio);
         cell.fill(Qt::transparent);
         if (!shot.picture.isNull()) {
             const QImage fitted = shot.picture.scaled(cell.size(), Qt::KeepAspectRatio, Qt::SmoothTransformation);
             QPainter(&cell).drawImage((cell.width() - fitted.width()) / 2, (cell.height() - fitted.height()) / 2, fitted);
         }
         cell.setDevicePixelRatio(ratio);
+        item->setSizeHint({thumb() + 12, thumb() * 3 / 4 + 3 * film_->fontMetrics().lineSpacing() + 12});
         QIcon icon(cell);
         icon.addPixmap(cell, QIcon::Selected); // sans la teinte de la sélection
         item->setIcon(icon);
@@ -946,7 +1130,7 @@ bool RawSeriesDialog::show(int index)
     const QByteArray data = rawio::readAll(shots_[index].path);
     img::Document doc;
     QString error;
-    if (!rawio::decode(rawio::bytesOf(data), defaults_.method, 300, doc, error)) {
+    if (!rawio::decode(rawio::bytesOf(data), defaults_, 300, doc, error)) {
         shots_[index].unreadable = true;
         notes << tr("%1 : %2").arg(QFileInfo(shots_[index].path).fileName(), error);
         refresh(index);
@@ -970,7 +1154,7 @@ bool RawSeriesDialog::show(int index)
     editor_->edited = [this] { edited(); };
     editor_->resetter = [this](bool toDefault) { reset(toDefault); };
     place_->addWidget(editor_);
-    editor_->show();
+    editor_->setVisible(!grid_);
     setWindowTitle(tr("Camera Raw (%1)").arg(QFileInfo(shot.path).fileName()));
     for (int i = 0; i < film_->count(); ++i)
         if (film_->item(i)->data(Qt::UserRole).toInt() == index) film_->scrollToItem(film_->item(i));
@@ -1085,7 +1269,7 @@ void RawSeriesDialog::mark(const std::function<void(Shot&)>& change)
         change(shots_[i]);
         refresh(i);
     }
-    if (sort_ || filterStars_ || filterLabel_ >= 0) arrange();
+    arrange();
 }
 void RawSeriesDialog::rate(int stars) { mark([&](Shot& s) { s.rating = std::clamp(stars, 0, 5); }); }
 void RawSeriesDialog::setLabel(int label)
@@ -1097,37 +1281,184 @@ void RawSeriesDialog::setLabel(int label)
 void RawSeriesDialog::setRejected(bool on) { mark([&](Shot& s) { s.rejected = on; }); }
 void RawSeriesDialog::setTrash(bool on) { mark([&](Shot& s) { s.trash = on; }); }
 
-void RawSeriesDialog::sortBy(int key, bool reverse)
+int RawSeriesDialog::thumb() const { return grid_ ? qRound(rawio::kThumb * gridZoom_) : rawio::kThumb; }
+
+// Le film fixe à gauche de l'image, ou la grille à sa place : la même liste, avec sa sélection
+void RawSeriesDialog::layFilm()
+{
+    static_cast<QBoxLayout*>(place_->parent())->setStretchFactor(place_, grid_ ? 0 : 1); // caché, il garderait sa largeur
+    film_->setFlow(grid_ ? QListView::LeftToRight : QListView::TopToBottom);
+    film_->setWrapping(grid_);
+    film_->setResizeMode(grid_ ? QListView::Adjust : QListView::Fixed);
+    film_->setSpacing(grid_ ? 4 : 0);
+    film_->setIconSize({thumb(), thumb() * 3 / 4});
+    film_->setMinimumWidth(grid_ ? 0 : rawio::kThumb + 36);
+    film_->setMaximumWidth(grid_ ? QWIDGETSIZE_MAX : rawio::kThumb + 36);
+    film_->setAccessibleName(grid_ ? tr("Vue en grille") : tr("Film fixe"));
+    for (int i = 0; i < int(shots_.size()); ++i) refresh(i);
+}
+
+void RawSeriesDialog::setGrid(bool on)
+{
+    grid_ = on;
+    QSettings().setValue("cameraRaw/grid", on);
+    gridButton_->setChecked(on);
+    gridSize_->setVisible(on);
+    if (editor_) editor_->setVisible(!on);
+    layFilm();
+    for (int i = 0; i < film_->count(); ++i)
+        if (film_->item(i)->data(Qt::UserRole).toInt() == shown_) film_->scrollToItem(film_->item(i));
+}
+
+QWidget* RawSeriesDialog::filterBar()
+{
+    auto* bar = new QWidget;
+    bar->setObjectName("rawFilterBar");
+    auto* row = new QHBoxLayout(bar);
+    row->setContentsMargins(0, 0, 0, 0);
+    const auto again = [this] { filterBy(rawio::Filter(filter_)); };
+    const auto combo = [&](const char* name, const QString& label) {
+        auto* box = new QComboBox;
+        box->setObjectName(QLatin1String(name));
+        box->setAccessibleName(label);
+        box->setSizeAdjustPolicy(QComboBox::AdjustToContents);
+        row->addWidget(box);
+        return box;
+    };
+    auto* compare = combo("rawFilterCompare", tr("Note"));
+    compare->addItems({tr("Au moins"), tr("Exactement"), tr("Au plus")});
+    connect(compare, &QComboBox::currentIndexChanged, this, [this, again](int i) { filter_.compare = rawio::Filter::Compare(i), again(); });
+    auto* stars = combo("rawFilterStars", tr("Étoiles"));
+    stars->addItem(tr("Toutes les notes"));
+    for (int i = 1; i <= 5; ++i) stars->addItem(QString(i, QChar(0x2605)));
+    connect(stars, &QComboBox::currentIndexChanged, this, [this, again](int i) { filter_.stars = i, again(); });
+    const auto toggle = [&](const QString& name, const QString& text, const std::function<void(bool)>& set, const QColor& color = {}) {
+        auto* b = new QToolButton;
+        b->setObjectName(name);
+        b->setCheckable(true);
+        b->setText(text);
+        b->setToolTip(text);
+        if (color.isValid()) { // les étiquettes : leur couleur seule, le nom dans la bulle
+            QPixmap dot(12, 12);
+            dot.fill(color);
+            b->setIcon(dot);
+            b->setAccessibleName(text);
+        }
+        connect(b, &QToolButton::toggled, this, [set, again](bool on) { set(on), again(); });
+        row->addWidget(b);
+    };
+    for (int i = 0; i <= 5; ++i)
+        toggle(QStringLiteral("rawFilterLabel%1").arg(i), i < 5 ? rawio::labelNames()[i] : tr("Sans étiquette"), [this, i](bool on) {
+            const int label = i < 5 ? i : -1;
+            filter_.labels.removeAll(label);
+            if (on) filter_.labels << label;
+        }, i < 5 ? rawio::kLabelColors[i] : QColor());
+    toggle("rawFilterRejected", tr("Rejetées"), [this](bool on) { filter_.rejected = on; });
+    toggle("rawFilterTrash", tr("À supprimer"), [this](bool on) { filter_.trash = on; });
+    const auto values = [&](QComboBox*& box, const char* name, const QString& label, QString rawio::Filter::* field) {
+        box = combo(name, label);
+        connect(box, &QComboBox::activated, this, [this, box, field, again] { filter_.*field = box->currentData().toString(), again(); });
+    };
+    values(dates_, "rawFilterDate", tr("Date"), &rawio::Filter::date);
+    values(types_, "rawFilterType", tr("Type"), &rawio::Filter::type);
+    values(cameras_, "rawFilterCamera", tr("Appareil photo"), &rawio::Filter::camera);
+    values(lenses_, "rawFilterLens", tr("Objectif"), &rawio::Filter::lens);
+    row->addStretch();
+    return bar;
+}
+
+bool RawSeriesDialog::sortable(rawio::Sort key) const
+{
+    using S = rawio::Sort;
+    return std::ranges::any_of(shots_, [key](const Shot& s) {
+        switch (key) {
+        case S::Date: return !s.date.isEmpty();
+        case S::Pixels: case S::Aspect: return !s.size.isEmpty();
+        case S::Aperture: return s.aperture > 0;
+        case S::Focal: return s.focal > 0;
+        case S::Shutter: return s.shutter > 0;
+        case S::Iso: return s.iso > 0;
+        default: return true;
+        }
+    });
+}
+
+void RawSeriesDialog::listValues()
+{
+    const QString names[] = {tr("Ordre d'ajout"), tr("Date de prise de vue"), tr("Nom du fichier"), tr("Type de fichier"), tr("Dimensions"), tr("Proportions"),
+                             tr("Note"), tr("Étiquette"), tr("Ouverture"), tr("Focale"), tr("Vitesse d'obturation"), tr("ISO")};
+    sorts_->clear();
+    for (int i = 0; i < int(std::size(names)); ++i)
+        if (sortable(rawio::Sort(i))) sorts_->addItem(tr("Trier par : %1").arg(names[i]), i);
+    sorts_->setCurrentIndex(std::max(0, sorts_->findData(int(sort_))));
+    const auto fill = [&](QComboBox* box, const QString& now, const auto& of) {
+        QStringList all;
+        for (const Shot& s : shots_)
+            if (const QString v = of(s); !v.isEmpty()) all << v;
+        all.sort();
+        all.removeDuplicates();
+        box->clear();
+        box->addItem(tr("%1 : tous").arg(box->accessibleName()), QString());
+        for (const QString& v : all) box->addItem(v, v);
+        box->setCurrentIndex(std::max(0, box->findData(now)));
+        box->setVisible(!all.isEmpty());
+    };
+    fill(dates_, filter_.date, [](const Shot& s) { return s.date.left(10); });
+    fill(types_, filter_.type, [](const Shot& s) { return QFileInfo(s.path).suffix().toLower(); });
+    fill(cameras_, filter_.camera, [](const Shot& s) { return s.camera; });
+    fill(lenses_, filter_.lens, [](const Shot& s) { return s.lens; });
+}
+
+void RawSeriesDialog::sortBy(rawio::Sort key, bool reverse)
 {
     sort_ = key;
     reverse_ = reverse;
+    QSettings s;
+    s.setValue("cameraRaw/sort", int(key));
+    s.setValue("cameraRaw/sortReverse", reverse);
+    sorts_->setCurrentIndex(std::max(0, sorts_->findData(int(key))));
     arrange();
 }
-void RawSeriesDialog::filterBy(int atLeast, int label)
+void RawSeriesDialog::filterBy(const rawio::Filter& filter)
 {
-    filterStars_ = atLeast;
-    filterLabel_ = label;
+    filter_ = filter;
     arrange();
 }
 
 void RawSeriesDialog::arrange()
 {
+    using S = rawio::Sort;
     const QList<int> chosen = selected();
-    QCollator names;
-    names.setNumericMode(true);
-    names.setCaseSensitivity(Qt::CaseInsensitive);
-    const auto file = [&](int i) { return QFileInfo(shots_[i].path).fileName(); };
+    const S by = sortable(sort_) ? sort_ : S::Added;
+    const auto file = [&](int i) { return QFileInfo(shots_[i].path).fileName().toLower(); };
+    const auto type = [&](int i) { return QFileInfo(shots_[i].path).suffix().toLower(); };
+    const auto area = [](const Shot& s) { return qint64(s.size.width()) * s.size.height(); };
+    const auto known = [](auto a, auto b, bool hasA, bool hasB) { return hasA && hasB ? a < b : hasA && !hasB; }; // une photo sans la donnée vient après
+    const auto more = [&](double a, double b) { return known(a, b, a > 0, b > 0); };
     const auto less = [&](int a, int b) {
         const Shot &x = shots_[a], &y = shots_[b];
-        switch (sort_) {
-        case 1: return x.date < y.date;
-        case 2: return names.compare(file(a), file(b)) < 0;
-        case 3: return QFileInfo(x.path).suffix().compare(QFileInfo(y.path).suffix(), Qt::CaseInsensitive) < 0;
-        case 4: return qint64(x.size.width()) * x.size.height() < qint64(y.size.width()) * y.size.height();
-        case 5: return x.rating < y.rating;
-        case 6: return (x.label < 0 ? 5 : x.label) < (y.label < 0 ? 5 : y.label);
+        switch (by) {
+        case S::Date: return known(x.date, y.date, !x.date.isEmpty(), !y.date.isEmpty());
+        case S::Name: return file(a) < file(b);
+        case S::Type: return type(a) != type(b) ? type(a) < type(b) : file(a) < file(b);
+        case S::Pixels: return more(double(area(x)), double(area(y)));
+        case S::Aspect: return more(x.size.isEmpty() ? 0 : double(x.size.width()) / x.size.height(), y.size.isEmpty() ? 0 : double(y.size.width()) / y.size.height());
+        case S::Rating: return x.rating < y.rating;
+        case S::Label: return known(x.label, y.label, x.label >= 0, y.label >= 0);
+        case S::Aperture: return more(x.aperture, y.aperture);
+        case S::Focal: return more(x.focal, y.focal);
+        case S::Shutter: return more(x.shutter, y.shutter);
+        case S::Iso: return more(x.iso, y.iso);
         default: return a < b;
         }
+    };
+    const auto shows = [&](const Shot& s) {
+        using F = rawio::Filter;
+        const F& f = filter_;
+        const bool stars = !f.stars || (f.compare == F::AtLeast ? s.rating >= f.stars : f.compare == F::Exactly ? s.rating == f.stars : s.rating <= f.stars);
+        const auto same = [](const QString& want, const QString& have) { return want.isEmpty() || want == have; };
+        return stars && (f.labels.isEmpty() || f.labels.contains(s.label)) && (!f.rejected || s.rejected) && (!f.trash || s.trash) && same(f.date, s.date.left(10)) &&
+               same(f.type, QFileInfo(s.path).suffix().toLower()) && same(f.camera, s.camera) && same(f.lens, s.lens);
     };
     switching_ = true;
     std::vector<QListWidgetItem*> items;
@@ -1135,12 +1466,13 @@ void RawSeriesDialog::arrange()
     std::ranges::sort(items, {}, [](const QListWidgetItem* i) { return i->data(Qt::UserRole).toInt(); });
     std::ranges::stable_sort(items, [&](const QListWidgetItem* a, const QListWidgetItem* b) {
         const int x = a->data(Qt::UserRole).toInt(), y = b->data(Qt::UserRole).toInt();
-        return reverse_ ? less(y, x) : less(x, y);
+        return less(x, y);
     });
+    if (reverse_) std::ranges::reverse(items);
     for (auto* item : items) {
         const int i = item->data(Qt::UserRole).toInt();
         film_->addItem(item);
-        item->setHidden(shots_[i].rating < filterStars_ || (filterLabel_ >= 0 && shots_[i].label != filterLabel_));
+        item->setHidden(!shows(shots_[i]));
     }
     switching_ = false;
     select(chosen);
@@ -1151,7 +1483,7 @@ void RawSeriesDialog::menu(QPoint at)
     if (shown_ < 0) return;
     QMenu menu(this);
     const auto add = [&](const QString& text, const QString& keys, const std::function<void()>& run, bool enabled = true) {
-        auto* a = menu.addAction(keys.isEmpty() ? text : text + '\t' + QKeySequence(keys).toString(QKeySequence::NativeText));
+        auto* a = menu.addAction(keys.isEmpty() ? text : text + '\t' + theme::shownKeys(QKeySequence(keys)));
         a->setEnabled(enabled);
         connect(a, &QAction::triggered, this, run);
         return a;
@@ -1163,6 +1495,11 @@ void RawSeriesDialog::menu(QPoint at)
         else synchronize(dlg.pieces());
     };
     add(tr("Tout sélectionner"), QStringLiteral("Ctrl+A"), [this] { select(filmOrder()); });
+    {
+        auto* a = add(tr("Vue en grille"), QStringLiteral("G"), [this] { setGrid(!grid_); });
+        a->setCheckable(true);
+        a->setChecked(grid_);
+    }
     add(tr("Synchroniser…"), QStringLiteral("Alt+S"), [ask] { ask(false); }, selected().size() > 1);
     menu.addSeparator();
     add(tr("Copier les paramètres"), QStringLiteral("Ctrl+C"), [this] { copy(rawio::AllPieces); });

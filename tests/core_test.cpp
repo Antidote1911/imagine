@@ -184,6 +184,8 @@
 #include "core/direct.h"
 #include "core/focusstack.h"
 #include "core/psd/atn.h"
+#include "core/psd/codepage.h"
+#include "core/cameralook.h"
 #include "core/smartadjustment.h"
 #include "core/panorama.h"
 #include "core/lens.h"
@@ -994,6 +996,50 @@ static void testGps()
     CHECK(blocks.exif.size() == t.size() && readGps(blocks.exif, blocks.xmp)[0] == r[0]);
 }
 
+// Le rendu calé sur le JPEG de l'appareil : une matrice et une courbe des tons (PhotoCraft #17780, look.rs)
+static void testCameraLook()
+{
+    constexpr int w = 480, h = 320;
+    // Des carrés de couleur, chacun avec son dégradé de tons
+    const auto photo = [](int x, int y) {
+        const int k = (x / 40) * 7 + (y / 40) * 3;
+        const double level = .03 + .6 * ((x % 40) + (y % 40)) / 80;
+        return Rgb3{level * (.4 + .12 * (k % 6)), level * (.4 + .12 * (k * 5 % 6)), level * (.4 + .12 * (k * 7 % 5))};
+    };
+    CameraLook camera;
+    camera.matrix = {{{1.25, -.2, -.05}, {-.1, 1.2, -.1}, {.02, -.22, 1.2}}};
+    camera.knots = {{0, 0}, {.3, .42}, {.6, .78}, {1, 1}};
+    // Du ProPhoto linéaire au JPEG sRVB
+    const auto shown = [&](int x, int y, bool gray) {
+        const Rgb3 c = camera.apply(photo(x, y));
+        Rgb3 s{2.0343 * c[0] - .7275 * c[1] - .3068 * c[2], -.2288 * c[0] + 1.2317 * c[1] - .0029 * c[2], -.0086 * c[0] - .1533 * c[1] + 1.1618 * c[2]};
+        if (gray) s = {s[1], s[1], s[1]};
+        std::array<uint8_t, 3> out{};
+        for (size_t i = 0; i < 3; ++i) out[i] = uint8_t(std::lround(std::clamp(linearToSrgb(float(std::clamp(s[i], 0., 1.))), 0.f, 1.f) * 255));
+        return out;
+    };
+    const auto jpeg = [&](bool gray, bool mirrored) {
+        std::vector<uint8_t> rgb;
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x)
+                for (uint8_t v : shown(mirrored ? w - 1 - x : x, y, gray)) rgb.push_back(v);
+        return rgb;
+    };
+    const auto rgb = jpeg(false, false);
+    const auto look = fitCameraLook(w, h, photo, {w, h, rgb});
+    CHECK(look && look->error < 1.5 && look->error < look->factoryError * .3);
+    if (look) {
+        const Rgb3 want = camera.apply({.2, .3, .1}), got = look->apply({.2, .3, .1});
+        for (size_t i = 0; i < 3; ++i) CHECK(std::abs(want[i] - got[i]) < .03);
+        for (size_t i = 1; i < look->knots.size(); ++i) CHECK(look->knots[i].first > look->knots[i - 1].first && look->knots[i].second >= look->knots[i - 1].second);
+        CHECK(look->apply({0, 0, 0}) == (Rgb3{0, 0, 0}));
+    }
+    // Un JPEG en noir et blanc, une autre image, un autre cadre, un tampon trop court : pas de rendu
+    const auto gray = jpeg(true, false), other = jpeg(false, true);
+    CHECK(!fitCameraLook(w, h, photo, {w, h, gray}) && !fitCameraLook(w, h, photo, {w, h, other}));
+    CHECK(!fitCameraLook(w, h, photo, {h, w, rgb}) && !fitCameraLook(w, h, photo, {w, h, std::span(rgb).first(100)}));
+}
+
 static void testRawFiles()
 {
     const auto dng = bayerDng();
@@ -1064,6 +1110,12 @@ static void testRawFiles()
         CHECK(gone > dng.size() && gone < alone + dng.size() / 2); // et son contenu
     }
     CHECK(!decodeRaw(std::span(dng).first(50), image, RawDemosaic::Ahd, error) && !error.empty());
+    // Pourquoi les données du capteur ne sont pas lues ; sans JPEG de l'appareil, rien ne les remplace
+    RawFailure failure{};
+    auto other = dng;
+    other[10 + 12 * 4 + 8] = 0x50, other[10 + 12 * 4 + 9] = 0xC3; // compression 50000
+    CHECK(!decodeRaw(other, image, RawDemosaic::Ahd, error, nullptr, nullptr, &failure) && failure == RawFailure::Unsupported);
+    CHECK(rawIsDng(dng) && !rawIsDng({}) && !rawPreview(other, image) && !rawPreview({}, image));
 }
 
 static void testCameraRaw()
@@ -12441,7 +12493,9 @@ static void testPencilOutline()
                 color->format = {ColorMode::Rgb, sample, false};
             }
             const auto rings = pencilOutline(b, color);
-            CHECK(!rings.empty());
+            // En 32 bits, une pointe ronde de 2 ou 4 pixels ne peint rien (PhotoCraft #17560)
+            const bool nothing = sample == SampleType::F32 && !b.tip && b.roundness == 1 && (b.size == 2 || b.size == 4);
+            CHECK(rings.empty() == nothing);
             for (const auto& [px, py] : {std::pair{20.3f, 15.6f}, {-7.5f, 3.f}}) {
                 Plane plane;
                 if (color) plane.pixels.setColor(color);
@@ -16080,6 +16134,43 @@ static void testShapeStroke()
     l.fillOpacity = 0;
     CHECK((compositeAt(d, 10, 20) == Rgba8{0, 0, 255, 255}) && compositeAt(d, 20, 20).a == 0);
     l.fillOpacity = 255;
+    // Sans fond, la forme n'est que son contour : une incrustation le couvre et ne remplit pas l'intérieur, l'ombre est la sienne.
+    // Un Fond mis à 0 garde la forme entière (PhotoCraft #16271)
+    for (const SampleType depth : {SampleType::U8, SampleType::U16, SampleType::F32}) {
+        Document u = d;
+        u.color.format = {ColorMode::Rgb, depth};
+        Layer& n = u.layer(0);
+        Effect over = defaultEffect(FxKind::ColorOverlay), shadow = defaultEffect(FxKind::DropShadow);
+        over.color = {0, 1, 0};
+        over.opacity = shadow.opacity = 1;
+        over.blend = shadow.blend = BlendMode::Normal;
+        shadow.color = {1, 0, 1};
+        shadow.globalLight = false;
+        shadow.angle = 180;
+        shadow.distance = 5;
+        shadow.size = shadow.spread = 0;
+        n.style = std::make_shared<const LayerStyle>(LayerStyle{true, {over, shadow}});
+        n.fillOpacity = 0;
+        CHECK(!n.unfilled() && compositeAt(u, 20, 20).a == 255 && (compositeAt(u, 10, 20) == Rgba8{0, 0, 255, 255}));
+        n.noFill = true;
+        const auto near = [&](int x, Rgba8 want) {
+            const Rgba8 p = compositeAt(u, x, 20);
+            return std::abs(p.r - want.r) <= 1 && std::abs(p.g - want.g) <= 1 && std::abs(p.b - want.b) <= 1 && std::abs(p.a - want.a) <= 1;
+        };
+        CHECK(n.unfilled() && near(10, {0, 255, 0, 255}) && near(16, {255, 0, 255, 255}) && near(22, {0, 0, 0, 0}));
+        const auto kept = [&](const Document& back) { return back.layer(0).unfilled() && compositeAt(back, 10, 20) == compositeAt(u, 10, 20) && compositeAt(back, 22, 20).a == 0; };
+        Document again(1, 1);
+        std::string why;
+        const auto native = encodeDocument(u);
+        CHECK(decodeDocument(native.data(), native.size(), again, why) && kept(again));
+        const auto psd = writePsd(u, why);
+        CHECK(!psd.empty() && readPsd(psd, again, why) && kept(again));
+        for (const auto& r : psd::parseFile(psd).layers)
+            if (const auto* b = r.block("iOpa")) CHECK(b->data->front() == 255);
+        // Le Fond remis à la main rend son fond à la forme ; à 0 %, le fichier PSD garde ce fond
+        n.setFillOpacity(0);
+        CHECK(!n.unfilled() && readPsd(writePsd(u, why), again, why) && !again.layer(0).unfilled() && again.layer(0).fillOpacity == 0);
+    }
     // Enregistré et relu
     const std::vector<uint8_t> bytes = encodeDocument(d);
     Document back(1, 1);
@@ -27006,6 +27097,45 @@ static void testActionsModel()
     CHECK(batchFileName({P{BatchName::Text, "a:b?"}}, "x", "", 1, date, {false, true, false}) == "a_b?");
 }
 
+// Les métadonnées gardées par Enregistrer les images (Camera Raw)
+static void testKeptMetadata()
+{
+    const std::string xmp = "<x:xmpmeta xmlns:x=\"adobe:ns:meta/\"><rdf:RDF><rdf:Description rdf:about=\"\" crs:Exposure2012=\"+1\" photoshop:City=\"Brest\" tiff:Model='M'>"
+                            "<dc:rights><rdf:Alt><rdf:li xml:lang=\"x-default\">Droits</rdf:li></rdf:Alt></dc:rights><dc:creator><rdf:Seq><rdf:li>Moi</rdf:li></rdf:Seq></dc:creator>"
+                            "<exif:GPSLatitude>48,0N</exif:GPSLatitude><exif:FNumber>4/1</exif:FNumber><crs:ToneCurve/></rdf:Description></rdf:RDF></x:xmpmeta>";
+    const auto with = [&](KeptMetadata kept, bool noPlace) {
+        Document d;
+        d.xmp = xmp;
+        d.info.copyright = "Droits", d.info.author = "Moi", d.info.title = "Titre";
+        ExifFields f;
+        f.main = {{271, 2, 2, {'A', 0}}, {315, 2, 4, {'M', 'o', 'i', 0}}, {33432, 2, 2, {'D', 0}}};
+        f.photo = {{33437, 5, 1, {4, 0, 0, 0, 1, 0, 0, 0}}, {36867, 2, 20, std::vector<uint8_t>(20, '0')}};
+        f.gps = {{1, 2, 2, {'N', 0}}};
+        d.exif = std::make_shared<const std::vector<uint8_t>>(exifBlock(f));
+        keepMetadata(d, kept, noPlace);
+        return d;
+    };
+    const auto has = [](const Document& d, const char* word) { return d.xmp.find(word) != std::string::npos; };
+    const auto tag = [](const Document& d, uint16_t t) {
+        if (!d.exif) return false;
+        const auto f = exifFields(*d.exif);
+        for (const auto* list : {&f.main, &f.photo, &f.gps})
+            for (const ExifField& e : *list)
+                if (e.tag == t) return true;
+        return false;
+    };
+    using K = KeptMetadata;
+    const Document all = with(K::All, false), right = with(K::Copyright, false), contact = with(K::CopyrightAndContact, false), develop = with(K::AllButDevelop, false),
+                   camera = with(K::AllButCameraAndDevelop, false), nowhere = with(K::All, true);
+    CHECK(all.xmp == xmp && tag(all, 271) && tag(all, 1));
+    CHECK(has(right, "Droits") && !has(right, "Moi") && !has(right, "Brest") && right.info.title.empty() && right.info.author.empty() && right.info.copyright == "Droits");
+    CHECK(tag(right, 33432) && !tag(right, 315) && !tag(right, 271) && !tag(right, 33437) && !tag(right, 1));
+    CHECK(has(contact, "Moi") && contact.info.author == "Moi" && tag(contact, 315) && !has(contact, "GPS"));
+    CHECK(!has(develop, "crs:") && has(develop, "Brest") && has(develop, "FNumber") && tag(develop, 33437) && tag(develop, 1));
+    CHECK(!has(camera, "crs:") && !has(camera, "FNumber") && !has(camera, "tiff:Model") && has(camera, "GPS") && !tag(camera, 271) && !tag(camera, 33437) && tag(camera, 36867) && tag(camera, 1));
+    CHECK(!has(nowhere, "Brest") && !has(nowhere, "GPS") && has(nowhere, "crs:") && !tag(nowhere, 1) && tag(nowhere, 271));
+}
+
 // Actions Photoshop (.atn) : lecture des versions 12 et 16, évènements traduits, étapes gardées à l'identique
 static void testActionsAtn()
 {
@@ -27449,6 +27579,13 @@ static void testActionsAtn()
         o = op(item("Strk", object().with("Wdth", px(3)).with("Lctn", Value::enumeration("StrL", "Insd")).with("Opct", Value::unit("#Prc", 80)).with("Md  ", Value::enumeration("BlnM", "Nrml"))));
         CHECK(o.kind == Op::Kind::Stroke && o.v[0] == 3 && o.v[1] == 0 && o.v[2] == 80 && o.text.empty());
         CHECK(op(item("Fade", object().with("Opct", Value::unit("#Prc", 40)))).kind == Op::Kind::Fade);
+        // Sans réglage : 100 %, Normal ; une opacité hors de 0 à 100 repart de l'autre bout, bornée au-delà de 100 d'écart (PhotoCraft #13816)
+        o = op(item("Fade", object()));
+        CHECK(o.kind == Op::Kind::Fade && o.v[0] == 100 && o.v[1] == static_cast<int>(BlendMode::Normal));
+        for (const auto& [recorded, played] : {std::pair{150., 50.}, {-5., 95.}, {50.5, 51.}, {0., 0.}, {100., 100.}, {-0.4, 0.}, {199., 99.}, {200., 100.}, {1e9, 100.}, {-100., 0.}, {-105., 0.}}) {
+            o = op(item("Fade", object().with("Opct", Value::unit("#Prc", recorded))));
+            CHECK(o.kind == Op::Kind::Fade && o.v[0] == played);
+        }
 
         // Styles de calque : relus par le même code que ceux d'un PSD
         const auto effects = [&](bool pattern) {
@@ -27608,6 +27745,60 @@ static void testActionsAtn()
             const auto bytes = atn::write(sets, out);
             const auto back = atn::read(bytes, in);
             CHECK(out.own.empty() && back.size() == 2 && target(back[0].actions[0].steps[0]) == Target("Bis", "") && target(back[0].actions[0].steps[1]) == Target("B", "Deuxième"));
+        }
+        {
+            // Traitement par lots appelle aussi une action : l'étape suit ses noms, et un droplet emporte ce qu'elle joue
+            const auto lot = [](const char* name, const char* set) {
+                atn::BatchStep b;
+                b.input = "/tmp/in", b.output = "/tmp/out", b.action = name, b.set = set;
+                return ActionStep{.command = "file.automate.batch", .label = "Lot", .values = {atn::value(atn::batchOp(b))}};
+            };
+            const auto target = [](const ActionStep& s) {
+                const auto b = atn::batch(*atn::op(s.values));
+                return b ? b->action + "|" + b->set : std::string();
+            };
+            std::vector<ActionSet> sets{{"Un", {{.name = "A", .steps = {lot("B", ""), lot("B", "Deux")}}, {.name = "B"}}}, {"Deux", {{.name = "B"}}}};
+            const auto taken = atn::carried(sets, {0, 0});
+            CHECK(taken.library.size() == 2 && target(taken.action.steps[0]) == "B|Un" && target(taken.action.steps[1]) == "B|Deux");
+            atn::renameAction(sets, {0, 1}, "Bis");
+            atn::renameSet(sets, 1, "Trois");
+            const auto& steps = sets[0].actions[0].steps;
+            CHECK(target(steps[0]) == "Bis|" && target(steps[1]) == "B|Trois");
+            CHECK(atn::batch(*atn::op(steps[1].values))->input == "/tmp/in");
+        }
+        {
+            // Noms d'étapes dans la page de code de l'ordinateur qui a écrit le fichier (PhotoCraft #6743, #9698)
+            const auto names = [&](const std::vector<std::string>& labels) {
+                std::vector<std::vector<uint8_t>> list;
+                for (const std::string& l : labels) list.push_back(item("jeNeSaisQuoi", object().with("Vl  ", Value::integer(3)), l));
+                atn::Report in, out;
+                const auto bytes = file(list);
+                const auto sets = atn::read(bytes, in);
+                std::string all;
+                if (sets.size() != 1 || in.kept.size() != labels.size()) return all;
+                for (size_t k = 0; k < labels.size(); ++k) {
+                    const ActionStep& s = sets[0].actions[0].steps[k];
+                    CHECK(in.kept[k].step == s.label);
+                    const auto raw = base64Decode(s.photoshop); // les octets d'origine restent
+                    CHECK(raw && std::string(raw->begin(), raw->end()).find(labels[k]) != std::string::npos);
+                    all += (k ? "|" : "") + s.label;
+                }
+                CHECK(atn::read(atn::write(sets, out), in) == sets);
+                return all;
+            };
+            CHECK(names({"D\x8e" "finir la s\x8e" "lection", "R\x8e" "p\x8e" "ter"}) == "Définir la sélection|Répéter"); // Mac
+            CHECK(names({"D\xe9" "finir la s\xe9" "lection", "50 \xb0"}) == "Définir la sélection|50 °");           // Windows
+            CHECK(names({"Gr\xf6\xdf" "e \xbb"}) == "Größe »");
+            CHECK(decodePage("\xcf\xe5\xf0\xe5\xec\xe5\xf1\xf2\xe8\xf2\xfc", CodePage::Windows1251) == "Переместить");
+            CHECK(names({"Définir", "Flou"}) == "Définir|Flou");
+            CHECK(guessPage({}, {"\xcf\xe5\xf0"}, "Слой") == CodePage::Windows1251);
+            CHECK(!guessPage({}, {}, "Слой"));
+#if defined(_WIN32) || defined(__linux__)
+            CHECK(names({"\xbf\xc9\xd1\xa1\xd1\xd5\xc9\xab"}) == "可选颜色");
+            CHECK(decodePage("\xbf\xc9", CodePage::Gbk) == "可" && !decodePage("\xbf", CodePage::Gbk) && decodePage("\x83\x8c", CodePage::ShiftJis) == "レ");
+            // Le même nom connu en Unicode ailleurs désigne la page
+            CHECK(guessPage({{"\xcd\xbc\xb2\xe3", "图层"}}, {"\xc8\xa5\xc9\xab"}, "") == CodePage::Gbk);
+#endif
         }
         {
             // Arrêts d'un dégradé donnés dans le désordre : écrits par position, les milieux par rang (PhotoCraft #24795)
@@ -29479,6 +29670,7 @@ static void testLayerStyles()
         LayerStyle st = *d.layer(1).style;
         st.items.push_back(defaultEffect(FxKind::Satin));
         st.items[1].enabled = false;
+        st.items[1].contour = builtinContours()[5]; // Gaussienne
         d.layer(1).style = std::make_shared<const LayerStyle>(st);
         d.light.angle = 45;
         const std::vector<uint8_t> bytes = encodeDocument(d);
@@ -40651,6 +40843,34 @@ static void testPsdScaledFrame()
 }
 
 // Variantes de glyphes posées par Photoshop (Txt2, « /9 /0 » du texte) : lues sur leurs caractères, gardées avec le fichier
+// Le retour forcé est U+0003 dans un PSD, et U+2028 ici (PhotoCraft #644)
+static void testPsdForcedBreak()
+{
+    using namespace img;
+    Document d(200, 100);
+    TextContent t;
+    t.text = "Un\u2028deux\ntrois";
+    t.size = 20;
+    CharStyle small = t, large = t;
+    large.size = 40;
+    t.setCharRuns({{0, small}, {t.text.find("deux"), large}, {t.text.find("trois"), small}});
+    std::vector<ParaStyle> paragraphs = t.paraStyles();
+    CHECK(paragraphs.size() == 2);
+    paragraphs.back().align = ParaStyle::Align::Right;
+    t.setParaStyles(paragraphs);
+    d.addLayer("Titre");
+    d.layer(d.active()).text = std::make_shared<const TextContent>(t);
+    const auto saved = savePsd(d);
+    const auto holds = [&](std::initializer_list<uint8_t> bytes) { return std::search(saved.begin(), saved.end(), bytes.begin(), bytes.end()) != saved.end(); };
+    CHECK(holds({0, 'n', 0, 3, 0, 'd'}) && !holds({0, 'n', 0x20, 0x28, 0, 'd'}));
+    const Document back = openPsd(saved);
+    const auto text = back.layer(back.layerCount() - 1).text;
+    CHECK(text && text->text == t.text);
+    if (!text) return;
+    CHECK(text->styleAt(0).size == 20 && text->styleAt(t.text.find("deux")).size == 40 && text->styleAt(t.text.find("deux") + 3).size == 40 && text->styleAt(t.text.find("trois")).size == 20);
+    CHECK(text->paraStyles().size() == 2 && text->paraStyles()[0].align == ParaStyle::Align::Left && text->paraStyles()[1].align == ParaStyle::Align::Right);
+}
+
 static void testPsdTextAlternates()
 {
     using namespace img;
@@ -45221,6 +45441,26 @@ static void testPsdNestedSmartObjects()
     sm.linkedPath = "/tmp/ailleurs.imagine";
     linked.layer(0).smart = std::make_shared<const SmartObject>(sm);
     CHECK(!psdFlattensNested(linked));
+    // Un calque vidéo n'écrit que son image affichée : l'écriture le dit, aussi du contenu d'un objet dynamique (PhotoCraft #30080)
+    {
+        Document video(4, 4);
+        video.addLayer("Fond");
+        CHECK(!holdsVideo(video) && !contentsHoldVideo(video));
+        addBlankVideoLayer(video, "Vidéo");
+        CHECK(holdsVideo(video) && !contentsHoldVideo(video));
+        const auto told = [](const Document& d) {
+            std::string why;
+            std::vector<std::string> notes;
+            CHECK(!writePsd(d, why, &notes).empty());
+            return std::ranges::count_if(notes, [](const std::string& n) { return n.find("calques vidéo") != std::string::npos; });
+        };
+        CHECK(told(video) == 1);
+        Document outer(4, 4);
+        outer.restore({smartLayerFromDocument(video, "Objet", "objet.psb")}, 0);
+        CHECK(!holdsVideo(outer) && contentsHoldVideo(outer) && told(outer) >= 1);
+        outer.restore({smartLayerFromDocument(video, "Objet", "objet.psb", {}, "/ailleurs/objet.psb")}, 0);
+        CHECK(!contentsHoldVideo(outer)); // lié : ses images sont dans son fichier
+    }
 }
 
 // Convertir en objet dynamique : une forme qui dépasse du canevas reste entière (PhotoCraft #22093) ; un dégradé, un
@@ -53834,6 +54074,26 @@ void testLayerComps()
         CHECK(parts == 2);
     }
 
+    // Sans « Les calques transparents définissent la forme », le contour extérieur d'un cadre reste, dans les modes spéciaux (PhotoCraft #15600)
+    for (const SampleType depth : {SampleType::U8, SampleType::U16, SampleType::F32})
+        for (const BlendMode mode : {BlendMode::ColorDodge, BlendMode::Add, BlendMode::Difference}) {
+            Document f(40, 40);
+            f.addLayer("Fond");
+            f.layer(0).pixels.fillRect({0, 0, 40, 40}, {90, 110, 130, 255});
+            f.addLayer("Image");
+            f.layer(1).pixels.fillRect({0, 0, 40, 40}, {60, 45, 24, 77});
+            ShapeStroke st;
+            st.width = 4;
+            st.align = StrokeAlign::Outside;
+            st.color = {0, 0, 1};
+            const int frame = makeFrame(f, rectShape(10, 10, 20, 20), st, "Cadre", 1);
+            f.color.format = {ColorMode::Rgb, depth};
+            f.layer(frame).blend = mode;
+            const Rgba8 on = compositeAt(f, 8, 20), bare = compositeAt(f, 2, 20);
+            f.layer(frame).advanced.transparencyShapes = false;
+            CHECK(!(on == bare) && compositeAt(f, 8, 20) == on && compositeAt(f, 2, 20) == bare);
+        }
+
     // Noms des fichiers de Compositions de calques vers fichiers
     CHECK(compFileName("doc", 0, "Ma compo", "", "png", true) == "doc_0000_Ma-compo.png");
     CHECK(compFileName("doc", 12, "Ma compo", "un mot", "jpg", false) == "doc_0012_Ma compo_un mot.jpg");
@@ -57246,6 +57506,7 @@ static void testTinyEllipses()
     X(testStyleTiles) \
     X(testActionsModel) \
     X(testActionsAtn) \
+    X(testKeptMetadata) \
     X(testSwatchAcb) \
     X(testSwatchAcoRoundTrip) \
     X(testSwatchAseGroups) \
@@ -57310,6 +57571,7 @@ static void testTinyEllipses()
     X(testVanishingPoint) \
     X(testGps) \
     X(testRawFiles) \
+    X(testCameraLook) \
     X(testCameraRaw) \
     X(testRasterCodecs) \
     X(testPrintLayout) \
@@ -57607,6 +57869,7 @@ static void testTinyEllipses()
     X(testPartialTextStyles) \
     X(testPsdTextPaths) \
     X(testPsdScaledFrame) \
+    X(testPsdForcedBreak) \
     X(testTextFields415) \
     X(testPsdFixtures) \
     X(testPsdLibraryLinks) \

@@ -414,7 +414,7 @@ std::vector<Block> Writing::content(const Layer& l)
             if (l.alignEdges) putBlock(raw, "sn2P", Bytes{0, 0, 0, 1});
             else dropBlocks(raw, [](std::string_view k) { return k == "sn2P"; });
         }
-        strokeBlock(l.fillOpacity != 0);
+        strokeBlock(!l.unfilled());
         // Origine de la forme dynamique : réécrite quand elle a changé, retirée d'un tracé devenu normal
         const Block* origin = find("vogk");
         const std::optional<LiveShape> current = origin ? liveFromVogk(*origin->data) : std::nullopt;
@@ -584,7 +584,7 @@ void Writing::record(const Layer& l)
         b[1] = kColors[std::min<uint8_t>(l.color, 11)];
         r.blocks.push_back({"8BIM", "lclr", share(std::move(b))});
     }
-    r.blocks.push_back({"8BIM", "iOpa", share(Bytes{l.fillOpacity, 0, 0, 0})});
+    r.blocks.push_back({"8BIM", "iOpa", share(Bytes{l.unfilled() ? uint8_t(255) : l.fillOpacity, 0, 0, 0})});
     if (l.group) {
         Writer w;
         w.u32(l.expanded ? 1 : 2);
@@ -1041,6 +1041,11 @@ void Writing::run()
     out_.ctx.cmyk = doc_.color.cmyk;
     out_.ctx.profile = doc_.color.profile;
     out_.ctx.warnings = &out_.warnings;
+    // Une seule image d'un calque vidéo, dans son calque ou dans l'image à plat (PhotoCraft #30080). Le contenu d'un objet
+    // dynamique converti le dit lui-même ; sans section de calques, il n'est pas converti
+    if (holdsVideo(doc_)) out_.warn(translate("core", "Les calques vidéo n'enregistrent que leur image affichée. Enregistrez au format .imagine pour garder toutes les images."));
+    else if ((flatMode || mode == ColorMode::Multichannel) && contentsHoldVideo(doc_))
+        out_.warn(translate("core", "Les calques vidéo des objets dynamiques n'enregistrent que leur image affichée. Enregistrez au format .imagine pour garder toutes les images."));
     // Les styles nommés s'écrivent dans les données des calques de texte : sans eux, ils n'ont pas de place (PhotoCraft #27569)
     const bool typed = !flatMode && mode != ColorMode::Multichannel && std::any_of(doc_.layers().begin(), doc_.layers().end(), [](const Layer& l) { return l.text != nullptr; });
     if (!typed && !doc_.textStyles.character.empty())

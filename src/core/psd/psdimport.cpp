@@ -407,6 +407,7 @@ Layer Reading::layer(const LayerRecord& r)
         if (s && !s->fillEnabled) {
             if (!f) f.emplace();
             l.fillOpacity = 0;
+            l.noFill = true;
         }
         if (f && l.vmask) {
             l.shape = true;

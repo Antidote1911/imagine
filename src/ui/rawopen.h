@@ -12,8 +12,8 @@ class Session;
 
 namespace rawio
 {
-// Les réglages de départ d'une photo sans réglages à elle (PhotoCraft #17780) : ceux d'usine, ou un paramètre prédéfini
-// importé d'un .xmp de Camera Raw ; pour toutes, ou pour un modèle d'appareil
+// Les réglages de départ d'une photo sans réglages à elle (PhotoCraft #17780) : ceux d'usine, le rendu de l'appareil photo
+// (core/cameralook.h), ou un paramètre prédéfini importé d'un .xmp de Camera Raw ; pour toutes, ou pour un modèle d'appareil
 struct DevelopPreset {
     QString name;
     img::CameraRaw settings;
@@ -22,7 +22,7 @@ struct CameraDefault {
     QString make, model, opening;
     bool is(const QString& a, const QString& b) const { return make == a && model == b; }
 };
-inline const QString kFactory = QStringLiteral("factory"), kPreset = QStringLiteral("preset:"); // « preset: » puis le nom
+inline const QString kFactory = QStringLiteral("factory"), kCamera = QStringLiteral("camera"), kPreset = QStringLiteral("preset:"); // « preset: » puis le nom
 struct Defaults {
     QString profile = QStringLiteral("prophoto-compat"); // un profil intégré, ou le chemin d'un profil installé RVB ou CMJN
     bool perceptual = false; // mode de rendu vers le CMJN : Perception, sinon Colorimétrie relative (PhotoCraft #17772)
@@ -34,6 +34,7 @@ struct Defaults {
     QList<CameraDefault> cameras;
     QList<DevelopPreset> presets;
     const QString& openingFor(const QString& make, const QString& model) const;
+    const QString& openingFor(std::span<const uint8_t> bytes) const; // d'après la photo elle-même
     // Lit un .xmp ; du même nom, il remplace l'ancien. Rend la raison d'un refus
     QString importPreset(const QString& path);
     void removePreset(const QString& name); // ce qui le désignait revient aux réglages d'usine
@@ -56,7 +57,12 @@ struct Recipe {
 // Les étapes de open, que la fenêtre de plusieurs photos reprend une à une : l'image lue sans réglage (ProPhoto, 16 bits) ;
 // ses réglages de départ, ceux du fichier .xmp associé (sauf sans sidecar) ou des Paramètres RAW par défaut, pixels n'étant
 // demandée que pour les tonalités automatiques ; la netteté de sortie ; le cadrage et le développement
-bool decode(std::span<const uint8_t> bytes, img::RawDemosaic method, double dpi, img::Document& doc, QString& error);
+// cameraLook : demande le rendu de l'appareil photo ; s'il n'est pas possible, notes le dit et la photo garde celui d'usine
+bool decode(std::span<const uint8_t> bytes, img::RawDemosaic method, double dpi, img::Document& doc, QString& error, bool cameraLook = false, QStringList* notes = nullptr);
+bool decode(std::span<const uint8_t> bytes, const Defaults& defaults, double dpi, img::Document& doc, QString& error, QStringList* notes = nullptr);
+// Le JPEG de l'appareil, à la place des données du capteur que decode n'a pas lues : une image ordinaire, sans développement, et
+// la raison dans notes. Faux si le fichier n'en a pas, ou si c'est un DNG abîmé, dont la vignette cacherait l'état (PhotoCraft)
+bool openPreview(std::span<const uint8_t> bytes, double dpi, img::Document& doc, QStringList* notes);
 Recipe startingRecipe(const QString& path, std::span<const uint8_t> bytes, const std::function<const img::Document*()>& pixels, const Defaults& defaults, bool sidecar,
                       QStringList* notes = nullptr);
 void outputSharpening(const Defaults& defaults, img::CameraRaw& settings);

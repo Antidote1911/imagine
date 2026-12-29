@@ -1397,7 +1397,7 @@ bool readDisplaceLink(Reader& c, Displacement& d)
 
 void writeRaw(Writer& w, const RawSource& raw)
 {
-    w.u8(static_cast<uint8_t>(raw.method));
+    w.u8(static_cast<uint8_t>(static_cast<uint8_t>(raw.method) | (raw.cameraLook ? 4 : 0))); // 4 : le rendu de l'appareil photo
     writeString(w, raw.name);
     writeString(w, crEncode(raw.settings));
     const auto& r = raw.crop;
@@ -1409,11 +1409,12 @@ std::shared_ptr<const RawSource> readRaw(Reader& c)
     auto raw = std::make_shared<RawSource>();
     const auto method = c.u8();
     const auto name = readString(c), settings = readString(c, 32767);
-    if (!name || !settings || method > 2) return nullptr;
+    if (!name || !settings || (method & ~4) > 2) return nullptr;
     const auto decoded = crDecode(*settings);
     raw->crop = {c.f64(), c.f64(), c.f64(), c.f64(), c.f64()};
     if (!decoded || !raw->crop.valid() || !c.ok() || c.left() < 16 || c.left() > (2ull << 30)) return nullptr;
-    raw->method = RawDemosaic(method);
+    raw->method = RawDemosaic(method & 3);
+    raw->cameraLook = method & 4;
     raw->name = *name;
     raw->settings = *decoded;
     const size_t size = c.left();
@@ -1556,7 +1557,7 @@ void writeDocument(Writer& w, const Document& source, std::span<const uint8_t> t
         // Masque vectoriel du calque qui précède (forme d'un calque de forme)
         if (l.vmask) {
             c = w.beginChunk("LVMK");
-            w.u8(static_cast<uint8_t>((l.vmask->inverted ? 1 : 0) | (l.vmask->enabled ? 2 : 0) | (l.vmask->linked ? 4 : 0) | (l.shape ? 8 : 0) | (l.shape && l.alignEdges ? 16 : 0)));
+            w.u8(static_cast<uint8_t>((l.vmask->inverted ? 1 : 0) | (l.vmask->enabled ? 2 : 0) | (l.vmask->linked ? 4 : 0) | (l.shape ? 8 : 0) | (l.shape && l.alignEdges ? 16 : 0) | (l.unfilled() ? 32 : 0)));
             writePath(w, l.vmask->path);
             // Densité et contour progressif, à la fin : une ancienne version les ignore
             w.f64(l.vmask->density);
@@ -2620,6 +2621,7 @@ bool readDocument(Reader r, Document& doc, std::string& error)
             layers.back().vmask = std::move(m);
             layers.back().shape = flags & 8;
             layers.back().alignEdges = layers.back().shape && (flags & 16);
+            layers.back().noFill = layers.back().shape && (flags & 32);
         } else if (is("LTXT")) {
             if (layers.empty()) return fail(img::translate("core", "Le fichier est endommagé (texte sans calque)."));
             const auto text = decodeText(c.take(c.left()), static_cast<size_t>(len));

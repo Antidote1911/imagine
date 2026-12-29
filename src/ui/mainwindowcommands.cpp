@@ -711,7 +711,8 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
              const int i = s->doc().active();
              const img::LayerStyle before = *l->style;
              const auto scale = askScaleEffects(this, [s, i, before](double f) { s->setLayerStyle(i, img::scaleStyleRounded(before, f), QString()); });
-             s->setLayerStyle(i, scale ? img::scaleStyleRounded(before, *scale) : before, scale ? tr("Mise à l'échelle des effets") : QString());
+             const bool scaled = scale && *scale != 100; // à 100 %, aucune étape (PhotoCraft #14991)
+             s->setLayerStyle(i, scaled ? img::scaleStyleRounded(before, *scale) : before, scaled ? tr("Mise à l'échelle des effets") : QString());
          }}},
         {QStringLiteral("layer.layerStyle.createLayer"), {[this] {
              if (Session* s = idleSession()) s->createStyleLayers();
@@ -1391,7 +1392,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
                  return std::any_of(d.layers().begin(), d.layers().end(), [&](const img::Layer& l) { return QString::fromStdString(l.name) == tr("Cadre") + QLatin1Char(' ') + QString::number(k); });
              };
              while (used(n)) ++n;
-             const auto c = askFrame(this, tr("Cadre") + QLatin1Char(' ') + QString::number(n), QSizeF(b.w, b.h), d.resolution);
+             const auto c = askFrame(this, tr("Cadre") + QLatin1Char(' ') + QString::number(n), QSizeF(b.w, b.h), d.resolution, true); // une taille laissée suit les calques, aussi dans une action (PhotoCraft #21724)
              if (!c) return;
              const std::string name = c->name.toStdString();
              s->editLayers([&](img::Document& doc) { return img::frameFromLayers(doc, name, c->width, c->height) >= 0; },
@@ -1580,7 +1581,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
              Session* s = idleSession();
              if (!s || !s->canRemoveHiddenLayers()) return;
              // Photoshop demande confirmation
-             if (QMessageBox::question(this, tr("Imagine"), tr("Supprimer les calques masqués ?"), QMessageBox::Yes | QMessageBox::No) != QMessageBox::Yes) return;
+             if (!actionsPanel_->playing() && !askMenuDelete(this, tr("Supprimer les calques masqués ?"))) return;
              s->removeHiddenLayers();
          }}},
         {QStringLiteral("layer.mergeLayers"), {onSession(&Session::mergeDown)}},
@@ -2306,8 +2307,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
     // Fenêtre › Disposition : mosaïques, onglets, fenêtres flottantes
     for (const auto& [id, layout] : arrangeLayouts())
         h.insert(QLatin1String(id), {[this, layout] {
-                                             for (CanvasWidget* c : findChildren<CanvasWidget*>()) c->keepCentre(); // et le zoom (PhotoCraft #16885)
-                                             area_->arrange(layout);
+                                             area_->arrange(layout); // chaque vue garde son centre et son zoom (PhotoCraft #16885)
                                              updateActions();
                                          }});
     h.insert(QStringLiteral("window.arrange.floatInWindow"), {[this] {

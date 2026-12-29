@@ -5,6 +5,7 @@
 #include "colorpicker.h"
 #include "gradientpicker.h"
 #include "optionsbar.h"
+#include "presetpanel.h"
 #include "toolcolor.h"
 
 #include <QComboBox>
@@ -94,20 +95,11 @@ GradientTaskBar::GradientTaskBar(CanvasWidget* canvas, ToolState* tools)
     auto* menu = new QMenu(swatch_);
     swatch_->setMenu(menu);
     swatch_->setPopupMode(QToolButton::InstantPopup);
-    auto* content = new QWidget;
-    auto* column = new QVBoxLayout(content);
     presets_ = new GradientPicker;
     presets_->setObjectName(QStringLiteral("gradientTaskPicker"));
     presets_->setMinimumSize(260, 260);
-    column->addWidget(presets_);
-    QToolButton* add = iconButton("plus", tr("Créer un dégradé prédéfini"));
-    add->setObjectName(QStringLiteral("gradientTaskNew"));
-    column->addWidget(add, 0, Qt::AlignRight);
-    auto* action = new QWidgetAction(menu);
-    action->setDefaultWidget(content);
-    menu->addAction(action);
     connect(menu, &QMenu::aboutToShow, this, [this] { presets_->setColors(tools_->foreground, tools_->background); });
-    connect(add, &QToolButton::clicked, this, [this] {
+    auto* box = new GradientPickerBox(presets_, menu, QStringLiteral("gradientFillPickerView"), QStringLiteral("gradientTask"), [this] {
         // Le nom d'abord : Annuler n'ajoute rien (PhotoCraft #23451)
         const auto* l = target();
         if (!l) return;
@@ -127,6 +119,9 @@ GradientTaskBar::GradientTaskBar(CanvasWidget* canvas, ToolState* tools)
         const QString name = GradientStore::instance().add(preset, dlg.textValue());
         if (guard) presets_->showPreset(name);
     });
+    auto* action = new QWidgetAction(menu);
+    action->setDefaultWidget(box);
+    menu->addAction(action);
     connect(presets_, &GradientPicker::chosen, this, [this](const img::GradientPreset& preset) {
         const auto* l = target();
         if (!l) return;

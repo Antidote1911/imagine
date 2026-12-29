@@ -112,7 +112,9 @@ void MainWindow::greySubmenus()
         const QMenu* menu = m.action->menu();
         if (menu == recentMenu_ || menu == openTypeMenu_ || menu == numeralsMenu_ || menu == stylisticSetsMenu_ || menu->isEmpty()) continue;
         const bool held = layerMenu_ && layerMenu_->actions().contains(m.action) && !m.action->isEnabled(); // grisé par greyLayerMenu
-        m.action->setEnabled(!held && live(menu));
+        // Repères et Magnétisme : jamais sans document, quoi que leurs cases permettent (PhotoCraft #31241)
+        const bool off = !currentCanvas() && (m.id == QLatin1String("View > Guides") || m.id == QLatin1String("View > Snap To"));
+        m.action->setEnabled(!held && !off && live(menu));
     }
 }
 

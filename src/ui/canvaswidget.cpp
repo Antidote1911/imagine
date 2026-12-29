@@ -579,6 +579,7 @@ void CanvasWidget::setScreenMode(int mode)
 
 void CanvasWidget::centerOn(QPointF docPoint)
 {
+    followSize();
     if (cropPending() && !tools_->crop.classic) docPoint = cropPreviewPoint(crop_, cropShift_, docPoint);
     offset_ = QRectF(rect()).center() - docPoint * zoom_;
     update();
@@ -1999,6 +2000,7 @@ QRectF CanvasWidget::openArea() const
 void CanvasWidget::updateScrollBars()
 {
     if (!hbar_) return;
+    followSize(); // avant de borner le décalage à la taille du moment
     const int t = style()->pixelMetric(QStyle::PM_ScrollBarExtent, nullptr, this);
     hbar_->setGeometry(0, height() - t, width() - t, t);
     vbar_->setGeometry(width() - t, 0, t, height() - t);
@@ -2048,15 +2050,20 @@ void CanvasWidget::updateScrollBars()
     syncingBars_ = false;
 }
 
+// Le centre de la vue garde le même point du document quand elle change de taille, comme le centre de PhotoCraft (View.center) : la
+// fenêtre, un panneau, une disposition. Qt ne dit pas l'ancienne taille d'un onglet caché. Des pixels entiers, pour rester net à
+// 100 %, comptés depuis la taille : revenir à la même remet l'image à la même place
+void CanvasWidget::followSize()
+{
+    const QSize before = std::exchange(centredSize_, size());
+    if (!before.isValid() || before == size() || fitPending_) return;
+    offset_ += QPointF(width() / 2 - before.width() / 2, height() / 2 - before.height() / 2);
+}
+
 void CanvasWidget::resizeEvent(QResizeEvent*)
 {
     if (gl_) gl_->setGeometry(rect());
-    if (centredSize_.isValid()) {
-        offset_ += QPointF(width() - centredSize_.width(), height() - centredSize_.height()) / 2;
-        centredSize_ = size();
-        // Les cadres prennent leur taille en plusieurs fois : la vue lâche son centre peu après la dernière
-        if (isVisible()) QTimer::singleShot(250, this, [this, n = ++centredTurn_] { if (n == centredTurn_) centredSize_ = {}; });
-    }
+    followSize();
     if (fitPending_ && width() > 50 && height() > 50) {
         fitToWindow();
         if (openActual_) zoomActual();
@@ -3029,8 +3036,10 @@ std::optional<QCursor> CanvasWidget::otherCursor(bool precise, Qt::KeyboardModif
         if (precise || extras_.prefs.otherCursors == 1) return paintcursors::sampleTarget(ratio);
         return std::nullopt;
     case Tool::Slice: // la pointe de la lame, même avec Maj ou Alt ; la croix avec Ctrl et pendant un glisser, la flèche quand les
-        // tranches sont verrouillées (PhotoCraft #26608)
+        // tranches sont verrouillées ; la croix aussi quand le calque actif, ou un groupe qui le tient, a Tout verrouiller
+        // (PhotoCraft #26608)
         if (session_->slicesLocked()) return QCursor(Qt::ArrowCursor);
+        if (const img::Layer* l = session_->doc().activeLayer(); l && (l->allLocks() & img::LockAll)) return paintcursors::cross(ratio);
         if (precise || ctrl || drag_ != Drag::None) return paintcursors::cross(ratio);
         return paintcursors::iconAt(icon(), {2, 20}, ratio);
     case Tool::ColorSampler: case Tool::RedEye:
@@ -3263,6 +3272,7 @@ void CanvasWidget::zoomTo(double zoom, QPointF anchor)
     if (birdsEye_) return;
     zoom = std::clamp(zoom, minZoom(), kMaxZoom);
     if (qFuzzyCompare(zoom, zoom_)) return;
+    followSize();
     // Le décalage d'aperçu grandit lui aussi avec le zoom. Garder sous le pointeur
     // le point de l'image déjà redressée, comme pour le document sans recadrage.
     const QPointF docPoint = toDoc(anchor);
@@ -3328,6 +3338,7 @@ void CanvasWidget::fillScreen()
     // Photoshop « Plein écran » : le plus petit zoom où l'image couvre toute la vue, centrée
     const img::Document& doc = session_->doc();
     if (doc.width() <= 0 || doc.height() <= 0) return;
+    followSize();
     // Les quatre coins de la vue doivent entrer dans l’image après la rotation inverse.
     const QRectF open = openArea();
     const QSizeF extent = viewRotation().inverted().mapRect(open).size();
@@ -3597,6 +3608,7 @@ void CanvasWidget::fitArtboardToWindow()
 void CanvasWidget::fitRectToWindow(const img::Rect& box, bool enlarge, double margin)
 {
     if (box.empty()) return;
+    followSize();
     std::tie(zoom_, offset_) = fittedView(box, enlarge, margin);
     update();
     emit zoomChanged(zoom_);
@@ -3622,6 +3634,7 @@ std::pair<double, QPointF> CanvasWidget::fittedView(const img::Rect& box, bool e
 // zoom, centré sur le cadre. Le zoom annoncé ne change pas. Au zoom ajusté même, la main déplace la vue (PhotoCraft #18847)
 bool CanvasWidget::beginBirdsEye(QPointF pos)
 {
+    followSize();
     const auto [zoom, offset] = fittedView(session_->doc().bounds(), true, 0);
     if (std::abs(zoom_ - zoom) <= zoom * std::numeric_limits<float>::epsilon()) return false;
     const QPointF middle = QRectF(rect()).center(), seen = toDoc(middle);
@@ -3730,7 +3743,7 @@ bool CanvasWidget::asksPixels(const img::Layer& layer, bool eraserTip)
         return true;
     }
     if (tools_->tool == Tool::Gradient && layer.smart) {
-        emit refused(tr("Impossible d'utiliser l'outil Dégradé, car l'objet dynamique n'est pas directement modifiable."));
+        emit refused(tr("Impossible d'utiliser l'outil Dégradé, car l'objet dynamique n'est pas directement modifiable."), true);
         return true;
     }
     emit brushRasterizationRequested();
@@ -5066,7 +5079,7 @@ PaintPlan CanvasWidget::retouchPlan(const img::Layer& layer, Qt::KeyboardModifie
                     : session_->editingMask()       ? img::ToneTarget::LayerMask
                     : session_->doc().color.format.mode == img::ColorMode::Rgb && std::popcount(unsigned(session_->colorTarget())) == 1 ? img::ToneTarget::OneChannel
                                                                                                                               : img::ToneTarget::Pixels;
-    rs.someChannels = rs.kind == img::RetouchKind::Dodge && !session_->grayTarget() && !session_->allColorsTargeted();
+    rs.someChannels = (rs.kind == img::RetouchKind::Dodge || rs.kind == img::RetouchKind::Smudge) && !session_->grayTarget() && !session_->allColorsTargeted();
     plan.brush = own.brush;
     plan.keepAlpha = tool != Tool::BackgroundEraser && !session_->grayTarget() && layer.transparencyLocked();
     plan.seesAll = own.allLayers && !session_->grayTarget() && (rs.kind == img::RetouchKind::Blur || rs.kind == img::RetouchKind::Sharpen || rs.kind == img::RetouchKind::Smudge);

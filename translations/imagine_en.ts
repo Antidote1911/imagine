@@ -1335,6 +1335,14 @@
         <source>Fichier : %1</source>
         <translation>File: %1</translation>
     </message>
+    <message>
+        <source>Cette touche est aussi celle de la commande « %1 » : elle lancera l&apos;action à la place.</source>
+        <translation>This key also belongs to the “%1” command: it will play the action instead.</translation>
+    </message>
+    <message>
+        <source>Cette touche est aussi celle de l&apos;action « %1 » : seule la première de la liste sera lancée.</source>
+        <translation>This key also belongs to the “%1” action: only the first one in the list will play.</translation>
+    </message>
 </context>
 <context>
     <name>AdjustDialog</name>
@@ -8432,6 +8440,26 @@ or drop a file in the window.</translation>
         <source>Exporter les dégradés sélectionnés…</source>
         <translation>Export Selected Gradients…</translation>
     </message>
+    <message>
+        <source>Dégradés hérités</source>
+        <translation>Legacy Gradients</translation>
+    </message>
+    <message>
+        <source>Renommer le dégradé</source>
+        <translation>Rename Gradient</translation>
+    </message>
+    <message>
+        <source>Nom :</source>
+        <translation>Name:</translation>
+    </message>
+    <message>
+        <source>Ajouter les dégradés par défaut</source>
+        <translation>Append Default Gradients</translation>
+    </message>
+    <message>
+        <source>Ajouter les dégradés par défaut à la fin des dégradés prédéfinis ?</source>
+        <translation>Add the default gradients to the end of the gradient presets?</translation>
+    </message>
 </context>
 <context>
     <name>GradientStore</name>
@@ -10786,6 +10814,10 @@ or drop a file in the window.</translation>
     <message>
         <source>Modifier le contour…</source>
         <translation>Edit Contour…</translation>
+    </message>
+    <message>
+        <source>Nom du dégradé</source>
+        <translation>Gradient Name</translation>
     </message>
 </context>
 <context>
@@ -13448,6 +13480,18 @@ Fill: %3%</translation>
     <message>
         <source>Bas droit</source>
         <translation>Bottom Right</translation>
+    </message>
+    <message>
+        <source>Remplir l&apos;arrière-plan d&apos;une couleur</source>
+        <translation>Fill Background with Color</translation>
+    </message>
+    <message>
+        <source>Arrière-plan de couleur unie</source>
+        <translation>Background Solid Fill</translation>
+    </message>
+    <message>
+        <source>Afficher l&apos;incrustation</source>
+        <translation>Show Overlay</translation>
     </message>
     <message>
         <source>Soustraire du masque</source>
@@ -16607,8 +16651,16 @@ Do you want to continue?</translation>
         <translation>A color lookup table can&apos;t hold a Clarity and Dehaze layer: hide it and export again.</translation>
     </message>
     <message>
-        <source>« %1 » ne peut pas tout garder de ce document : objets dynamiques emboîtés sur plus de 8 niveaux. Choisissez un format qui les garde, comme Imagine (.imagine), ou enregistrez une copie.</source>
-        <translation>“%1” can&apos;t keep everything in this document: smart objects nested more than 8 deep. Choose a format that keeps them, such as Imagine (.imagine), or save a copy.</translation>
+        <source>« %1 » ne peut pas tout garder de ce document : %2. Choisissez un format qui les garde, comme Imagine (.imagine), ou enregistrez une copie.</source>
+        <translation>“%1” can&apos;t keep everything in this document: %2. Choose a format that keeps them, such as Imagine (.imagine), or save a copy.</translation>
+    </message>
+    <message>
+        <source>les images des calques vidéo</source>
+        <translation>the frames of video layers</translation>
+    </message>
+    <message>
+        <source>objets dynamiques emboîtés sur plus de 8 niveaux</source>
+        <translation>smart objects nested more than 8 deep</translation>
     </message>
     <message>
         <source>Plusieurs calques sont sélectionnés : sélectionnez-en un seul pour le remplir.</source>
@@ -20771,6 +20823,10 @@ Use higher values to reduce the shakiness of brush strokes</translation>
         <source>Aligner sur</source>
         <translation>Align To</translation>
     </message>
+    <message>
+        <source>Nom du dégradé</source>
+        <translation>Gradient Name</translation>
+    </message>
 </context>
 <context>
     <name>ParagraphPanel</name>
@@ -21119,6 +21175,57 @@ Use higher values to reduce the shakiness of brush strokes</translation>
     <message>
         <source>Bibliothèque de motifs (*.pat)</source>
         <translation>Pattern Library (*.pat)</translation>
+    </message>
+</context>
+<context>
+    <name>GradientPickerBox</name>
+    <message>
+        <source>Options de dégradé</source>
+        <translation>Gradient Options</translation>
+    </message>
+    <message>
+        <source>Nouveau dégradé prédéfini…</source>
+        <translation>New Gradient Preset…</translation>
+    </message>
+    <message>
+        <source>Renommer le dégradé…</source>
+        <translation>Rename Gradient…</translation>
+    </message>
+    <message>
+        <source>Supprimer le dégradé…</source>
+        <translation>Delete Gradient…</translation>
+    </message>
+    <message>
+        <source>Texte seul</source>
+        <translation>Text Only</translation>
+    </message>
+    <message>
+        <source>Petite vignette</source>
+        <translation>Small Thumbnail</translation>
+    </message>
+    <message>
+        <source>Grande vignette</source>
+        <translation>Large Thumbnail</translation>
+    </message>
+    <message>
+        <source>Petite liste</source>
+        <translation>Small List</translation>
+    </message>
+    <message>
+        <source>Grande liste</source>
+        <translation>Large List</translation>
+    </message>
+    <message>
+        <source>Ajouter les dégradés par défaut…</source>
+        <translation>Append Default Gradients…</translation>
+    </message>
+    <message>
+        <source>Importer des dégradés…</source>
+        <translation>Import Gradients…</translation>
+    </message>
+    <message>
+        <source>Exporter les dégradés sélectionnés…</source>
+        <translation>Export Selected Gradients…</translation>
     </message>
 </context>
 <context>
@@ -24721,7 +24828,7 @@ Use higher values to reduce the shakiness of brush strokes</translation>
     </message>
     <message>
         <source>Redéfinir</source>
-        <translation>Reset</translation>
+        <translation>Colorize</translation>
     </message>
     <message>
         <source>RVB</source>
@@ -36372,6 +36479,14 @@ Data points must be set before measurements can be recorded.</translation>
         <translation>The paragraph styles are not saved: a PSD keeps them in its type layers, and this document has none.</translation>
     </message>
     <message>
+        <source>Les calques vidéo n&apos;enregistrent que leur image affichée. Enregistrez au format .imagine pour garder toutes les images.</source>
+        <translation>Video layers are saved as their current frame. Save as .imagine to keep every frame.</translation>
+    </message>
+    <message>
+        <source>Les calques vidéo des objets dynamiques n&apos;enregistrent que leur image affichée. Enregistrez au format .imagine pour garder toutes les images.</source>
+        <translation>Video layers inside smart objects are saved as their current frame. Save as .imagine to keep every frame.</translation>
+    </message>
+    <message>
         <source>Un document multicouche n&apos;a pas de calques : seules ses couches sont enregistrées.</source>
         <translation>A Multichannel document has no layers: only its channels are saved.</translation>
     </message>
@@ -38443,6 +38558,146 @@ Data points must be set before measurements can be recorded.</translation>
         <source>Le plan finirait à l&apos;image %1, et un montage est limité à %2 images.</source>
         <translation>The clip would end at frame %1, and a timeline is limited to %2 frames.</translation>
     </message>
+    <message>
+        <source>Arc-en-ciel transparent</source>
+        <translation>Transparent Rainbow</translation>
+    </message>
+    <message>
+        <source>Bandes transparentes</source>
+        <translation>Transparent Stripes</translation>
+    </message>
+    <message>
+        <source>Densité neutre</source>
+        <translation>Neutral Density</translation>
+    </message>
+    <message>
+        <source>Harmonie</source>
+        <translation>Harmony</translation>
+    </message>
+    <message>
+        <source>Virage</source>
+        <translation>Toning</translation>
+    </message>
+    <message>
+        <source>Bruit</source>
+        <translation>Noise</translation>
+    </message>
+    <message>
+        <source>Simple</source>
+        <translation>Simple</translation>
+    </message>
+    <message>
+        <source>Dégradés hérités</source>
+        <translation>Legacy Gradients</translation>
+    </message>
+    <message>
+        <source>Dégradés par défaut hérités</source>
+        <translation>Legacy Default Gradients</translation>
+    </message>
+    <message>
+        <source>Spectre</source>
+        <translation>Spectrum</translation>
+    </message>
+    <message>
+        <source>Cuivre</source>
+        <translation>Copper</translation>
+    </message>
+    <message>
+        <source>Bleu vers sarcelle</source>
+        <translation>Blue to Teal</translation>
+    </message>
+    <message>
+        <source>Magenta vers orange</source>
+        <translation>Magenta to Orange</translation>
+    </message>
+    <message>
+        <source>Forêt</source>
+        <translation>Forest</translation>
+    </message>
+    <message>
+        <source>Coucher de soleil</source>
+        <translation>Sunset</translation>
+    </message>
+    <message>
+        <source>Prune</source>
+        <translation>Plum</translation>
+    </message>
+    <message>
+        <source>Ardoise</source>
+        <translation>Slate</translation>
+    </message>
+    <message>
+        <source>Harmonies de couleurs 1</source>
+        <translation>Color Harmonies 1</translation>
+    </message>
+    <message>
+        <source>Harmonies de couleurs 2</source>
+        <translation>Color Harmonies 2</translation>
+    </message>
+    <message>
+        <source>Métaux</source>
+        <translation>Metals</translation>
+    </message>
+    <message>
+        <source>Doré</source>
+        <translation>Gold</translation>
+    </message>
+    <message>
+        <source>Argent</source>
+        <translation>Silver</translation>
+    </message>
+    <message>
+        <source>Bronze</source>
+        <translation>Bronze</translation>
+    </message>
+    <message>
+        <source>Échantillons de bruit</source>
+        <translation>Noise Samples</translation>
+    </message>
+    <message>
+        <source>Virage photographique</source>
+        <translation>Photographic Toning</translation>
+    </message>
+    <message>
+        <source>Effets spéciaux</source>
+        <translation>Special Effects</translation>
+    </message>
+    <message>
+        <source>Électrique</source>
+        <translation>Electric</translation>
+    </message>
+    <message>
+        <source>Éruption solaire</source>
+        <translation>Solar Flare</translation>
+    </message>
+    <message>
+        <source>Grands fonds</source>
+        <translation>Deep Sea</translation>
+    </message>
+    <message>
+        <source>Ultraviolet</source>
+        <translation>Ultraviolet</translation>
+    </message>
+    <message>
+        <source>Aurore</source>
+        <translation>Aurora</translation>
+    </message>
+    <message>
+        <source>Spectres</source>
+        <translation>Spectrums</translation>
+    </message>
+    <message>
+        <source>Spectre chaud</source>
+        <translation>Warm Spectrum</translation>
+    </message>
+    <message>
+        <source>Spectre froid</source>
+        <translation>Cool Spectrum</translation>
+    </message>
+    <message>
+        <source>Spectre pastel</source>
+        <translation>Pastel Spectrum</translation>
+    </message>
 </context>
 <context>
     <name>dicom::Stack</name>
@@ -40207,6 +40462,18 @@ Data points must be set before measurements can be recorded.</translation>
         <translation>Factory Default</translation>
     </message>
     <message>
+        <source>Rendu de l&apos;appareil photo</source>
+        <translation>Camera Rendering</translation>
+    </message>
+    <message>
+        <source>Approche les couleurs et les tons du JPEG que l&apos;appareil a mis dans le fichier RAW.</source>
+        <translation>Approximates the colors and tones of the JPEG the camera stored in the RAW file.</translation>
+    </message>
+    <message>
+        <source>Le rendu de l&apos;appareil photo n&apos;est pas possible pour cette photo : réglages d&apos;usine.</source>
+        <translation>Camera rendering is unavailable for this photo: factory default used.</translation>
+    </message>
+    <message>
         <source>%1 (introuvable)</source>
         <translation>%1 (missing)</translation>
     </message>
@@ -40297,6 +40564,14 @@ Data points must be set before measurements can be recorded.</translation>
     <message>
         <source>Le profil choisi pour les photos RAW est introuvable : l&apos;image s&apos;ouvre en Display P3.</source>
         <translation>The profile chosen for RAW photos is missing: the image opens in Display P3.</translation>
+    </message>
+    <message>
+        <source>Les données du capteur sont abîmées : l&apos;aperçu %3 de l&apos;appareil (%1 × %2 pixels, %4 bits) est ouvert à leur place.</source>
+        <translation>The raw sensor data is damaged: the camera&apos;s embedded %3 preview (%1 × %2 pixels, %4-bit) was opened instead.</translation>
+    </message>
+    <message>
+        <source>Les données du capteur de ce fichier RAW ne sont pas prises en charge : l&apos;aperçu %3 de l&apos;appareil (%1 × %2 pixels, %4 bits) est ouvert à leur place.</source>
+        <translation>The sensor data of this raw file is not supported: the camera&apos;s embedded %3 preview (%1 × %2 pixels, %4-bit) was opened instead.</translation>
     </message>
 </context>
 <context>
@@ -41209,8 +41484,8 @@ Data points must be set before measurements can be recorded.</translation>
         <translation>Open a file (or start a new document), run commands in order, save the result</translation>
     </message>
     <message>
-        <source>Écrit le résultat JSON de chaque commande. Donnez &lt;FILE&gt; ou --new, et au moins un --cmd ou --out. Un --out qui est un fichier source est refusé sans --in-place. Les réglages d&apos;une commande se donnent par leur nom, comme {&quot;radius&quot;: 2}, ou par la liste des champs de sa boîte de dialogue, comme les actions les gardent : « imagine-cli commands ID » les montre.</source>
-        <translation>Prints each command&apos;s JSON result. Give &lt;FILE&gt; or --new, and at least one --cmd or --out. An --out that is an input file is refused unless --in-place is given. A command&apos;s settings are given by name, as in {&quot;radius&quot;: 2}, or as the list of its dialog&apos;s fields, as actions store them: “imagine-cli commands ID” shows them.</translation>
+        <source>Écrit le résultat JSON de chaque commande. Donnez &lt;FILE&gt; ou --new, et au moins un --cmd ou --out. Un --out qui est un fichier source est refusé sans --in-place. Les réglages d&apos;une commande se donnent par leur nom, comme {&quot;radius&quot;: 2}, ou par la liste des champs de sa boîte de dialogue, comme les actions les gardent : « imagine-cli commands ID » les montre. Avec --control, les commandes viennent d&apos;un fichier JSONL et vont dans l&apos;Imagine ouvert avec « imagine --control PORT » : une ligne par commande, {&quot;command&quot;: ID, &quot;params&quot;: {…}, &quot;saveAs&quot;: nom}, où « $nom/champ » reprend un résultat gardé.</source>
+        <translation>Prints each command&apos;s JSON result. Give &lt;FILE&gt; or --new, and at least one --cmd or --out. An --out that is an input file is refused unless --in-place is given. A command&apos;s settings are given by name, as in {&quot;radius&quot;: 2}, or as the list of its dialog&apos;s fields, as actions store them: “imagine-cli commands ID” shows them. With --control, the commands come from a JSONL file and go to the Imagine opened with “imagine --control PORT”: one line per command, {&quot;command&quot;: ID, &quot;params&quot;: {…}, &quot;saveAs&quot;: name}, where “$name/field” inserts a saved result.</translation>
     </message>
     <message>
         <source>Le document à ouvrir</source>
@@ -42560,6 +42835,142 @@ Data points must be set before measurements can be recorded.</translation>
         <source>le format « %1 » ne garde pas tout ce document : employez file.saveACopy, ou ajoutez --allow-loss</source>
         <translation>the “%1” format does not keep all of this document: use file.saveACopy, or add --allow-loss</translation>
     </message>
+    <message>
+        <source>un port de 1 à 65535 est attendu</source>
+        <translation>a port from 1 to 65535 is expected</translation>
+    </message>
+    <message>
+        <source>Le document à ouvrir ; avec --control, le fichier de commandes JSONL</source>
+        <translation>The document to open; with --control, the JSONL command file</translation>
+    </message>
+    <message>
+        <source>Joue le fichier de commandes &lt;FILE&gt; dans l&apos;Imagine qui écoute sur ce port de 127.0.0.1 ; demande son jeton</source>
+        <translation>Run the command file &lt;FILE&gt; in the Imagine listening on this port of 127.0.0.1; needs its token</translation>
+    </message>
+    <message>
+        <source>Le fichier du jeton, avec --control (sinon la variable IMAGINE_CONTROL_TOKEN_FILE, ou IMAGINE_CONTROL_TOKEN pour le jeton lui-même)</source>
+        <translation>The token file, with --control (otherwise the IMAGINE_CONTROL_TOKEN_FILE variable, or IMAGINE_CONTROL_TOKEN for the token itself)</translation>
+    </message>
+    <message>
+        <source>Autre nom de --control-token-file</source>
+        <translation>Another name for --control-token-file</translation>
+    </message>
+    <message>
+        <source>--%1 demande --control</source>
+        <translation>--%1 needs --control</translation>
+    </message>
+    <message>
+        <source>ligne %1 du script : %2</source>
+        <translation>script line %1: %2</translation>
+    </message>
+    <message>
+        <source>les paramètres ont plus de %1 niveaux</source>
+        <translation>params exceed nesting limit %1</translation>
+    </message>
+    <message>
+        <source>une référence s&apos;écrit $nom ou $nom/champ ; $$ donne un dollar</source>
+        <translation>a reference is written $name or $name/field; $$ gives a dollar</translation>
+    </message>
+    <message>
+        <source>dans un champ de référence, ~ s&apos;écrit ~0 et / s&apos;écrit ~1</source>
+        <translation>in the field of a reference, ~ is written ~0 and / is written ~1</translation>
+    </message>
+    <message>
+        <source>aucune ligne précédente ne garde %1</source>
+        <translation>no earlier line saves %1</translation>
+    </message>
+    <message>
+        <source>le résultat gardé dans %1 n&apos;a pas ce champ</source>
+        <translation>the result saved in %1 has no such field</translation>
+    </message>
+    <message>
+        <source>les valeurs mises dans cette commande dépassent 8 Mio</source>
+        <translation>the values put into this command exceed 8 MiB</translation>
+    </message>
+    <message>
+        <source>le fichier de commandes dépasse 8 Mio</source>
+        <translation>the command file exceeds 8 MiB</translation>
+    </message>
+    <message>
+        <source>le fichier de commandes n&apos;est pas en UTF-8</source>
+        <translation>the command file is not UTF-8</translation>
+    </message>
+    <message>
+        <source>un fichier de commandes a au plus %1 lignes</source>
+        <translation>a command file has at most %1 lines</translation>
+    </message>
+    <message>
+        <source>la ligne dépasse 256 Kio</source>
+        <translation>the line exceeds 256 KiB</translation>
+    </message>
+    <message>
+        <source>la ligne est vide</source>
+        <translation>the line is blank</translation>
+    </message>
+    <message>
+        <source>JSON illisible : %1</source>
+        <translation>invalid JSON: %1</translation>
+    </message>
+    <message>
+        <source>une ligne est un objet avec « command », « params » et « saveAs » seulement</source>
+        <translation>a line is an object with only “command”, “params” and “saveAs”</translation>
+    </message>
+    <message>
+        <source>« command » est l&apos;identifiant d&apos;une commande</source>
+        <translation>“command” must be a command ID</translation>
+    </message>
+    <message>
+        <source>« params » est un objet</source>
+        <translation>“params” must be an object</translation>
+    </message>
+    <message>
+        <source>« saveAs » est un nom de 1 à 64 lettres sans accent, chiffres ou « _ »</source>
+        <translation>“saveAs” must be a name of 1–64 ASCII letters, digits or underscores</translation>
+    </message>
+    <message>
+        <source>%1 est déjà gardé par une ligne précédente</source>
+        <translation>%1 is already saved by an earlier line</translation>
+    </message>
+    <message>
+        <source>un script garde au plus %1 résultats</source>
+        <translation>a script saves at most %1 results</translation>
+    </message>
+    <message>
+        <source>le fichier de commandes est vide</source>
+        <translation>the command file is empty</translation>
+    </message>
+    <message>
+        <source>la variable IMAGINE_CONTROL_TOKEN et un fichier de jeton ne vont pas ensemble</source>
+        <translation>the IMAGINE_CONTROL_TOKEN variable and a token file cannot be used together</translation>
+    </message>
+    <message>
+        <source>donnez --control-token-file, ou la variable IMAGINE_CONTROL_TOKEN</source>
+        <translation>give --control-token-file, or the IMAGINE_CONTROL_TOKEN variable</translation>
+    </message>
+    <message>
+        <source>le fichier de commandes ne s&apos;ouvre pas : %1</source>
+        <translation>cannot open the command file: %1</translation>
+    </message>
+    <message>
+        <source>Aucune commande n&apos;a été envoyée.</source>
+        <translation>No command was sent.</translation>
+    </message>
+    <message>
+        <source>Cette commande n&apos;a pas été envoyée.</source>
+        <translation>This command was not sent.</translation>
+    </message>
+    <message>
+        <source>La commande a peut-être été exécutée : regardez l&apos;état du document avant de relancer le script.</source>
+        <translation>The command may have completed: inspect the document before running the script again.</translation>
+    </message>
+    <message>
+        <source>Imagine a refusé la commande (%1). Elle a peut-être fait une partie de son travail : regardez l&apos;état du document avant de relancer le script.</source>
+        <translation>Imagine refused the command (%1). It may have applied part of its work: inspect the document before running the script again.</translation>
+    </message>
+    <message>
+        <source>les résultats gardés dépassent 8 Mio ; la commande de cette ligne est faite, et son résultat est écrit ci-dessus</source>
+        <translation>the saved results exceed 8 MiB; the command on this line completed, and its result is printed above</translation>
+    </message>
 </context>
 <context>
     <name>OpenRaster</name>
@@ -43785,6 +44196,66 @@ Data points must be set before measurements can be recorded.</translation>
         <source>Annuler</source>
         <translation>Cancel</translation>
     </message>
+    <message>
+        <source>Paramètre prédéfini</source>
+        <translation>Preset</translation>
+    </message>
+    <message>
+        <source>Enregistrer le paramètre prédéfini…</source>
+        <translation>Save Preset…</translation>
+    </message>
+    <message>
+        <source>Enregistrer le paramètre prédéfini</source>
+        <translation>Save Preset</translation>
+    </message>
+    <message>
+        <source>Supprimer</source>
+        <translation>Delete</translation>
+    </message>
+    <message>
+        <source>Métadonnées</source>
+        <translation>Metadata</translation>
+    </message>
+    <message>
+        <source>Copyright uniquement</source>
+        <translation>Copyright Only</translation>
+    </message>
+    <message>
+        <source>Copyright et coordonnées uniquement</source>
+        <translation>Copyright &amp; Contact Info Only</translation>
+    </message>
+    <message>
+        <source>Tout sauf les paramètres de développement</source>
+        <translation>All Except Develop Settings</translation>
+    </message>
+    <message>
+        <source>Tout sauf l&apos;appareil photo et le développement</source>
+        <translation>All Except Camera &amp; Develop</translation>
+    </message>
+    <message>
+        <source>Tout</source>
+        <translation>All</translation>
+    </message>
+    <message>
+        <source>Supprimer les informations de lieu</source>
+        <translation>Remove Location Info</translation>
+    </message>
+    <message>
+        <source>Personnalisé</source>
+        <translation>Custom</translation>
+    </message>
+    <message>
+        <source>Enregistrer au format JPEG</source>
+        <translation>Save as JPEG</translation>
+    </message>
+    <message>
+        <source>Nom :</source>
+        <translation>Name:</translation>
+    </message>
+    <message>
+        <source>Remplacer le paramètre prédéfini « %1 » ?</source>
+        <translation>Replace the preset “%1”?</translation>
+    </message>
 </context>
 <context>
     <name>RawSeriesDialog</name>
@@ -43995,6 +44466,90 @@ Data points must be set before measurements can be recorded.</translation>
     <message>
         <source>Camera Raw</source>
         <translation>Camera Raw</translation>
+    </message>
+    <message>
+        <source>%1 : tous</source>
+        <translation>%1: All</translation>
+    </message>
+    <message>
+        <source>Appareil photo</source>
+        <translation>Camera</translation>
+    </message>
+    <message>
+        <source>Au moins</source>
+        <translation>At Least</translation>
+    </message>
+    <message>
+        <source>Au plus</source>
+        <translation>At Most</translation>
+    </message>
+    <message>
+        <source>Exactement</source>
+        <translation>Exactly</translation>
+    </message>
+    <message>
+        <source>Date</source>
+        <translation>Date</translation>
+    </message>
+    <message>
+        <source>Étoiles</source>
+        <translation>Stars</translation>
+    </message>
+    <message>
+        <source>Focale</source>
+        <translation>Focal Length</translation>
+    </message>
+    <message>
+        <source>Grille</source>
+        <translation>Grid</translation>
+    </message>
+    <message>
+        <source>ISO</source>
+        <translation>ISO</translation>
+    </message>
+    <message>
+        <source>Objectif</source>
+        <translation>Lens</translation>
+    </message>
+    <message>
+        <source>Ouverture</source>
+        <translation>Aperture</translation>
+    </message>
+    <message>
+        <source>Proportions</source>
+        <translation>Aspect Ratio</translation>
+    </message>
+    <message>
+        <source>Rejetées</source>
+        <translation>Rejected</translation>
+    </message>
+    <message>
+        <source>Sans étiquette</source>
+        <translation>No Label</translation>
+    </message>
+    <message>
+        <source>Taille des vignettes</source>
+        <translation>Thumbnail Size</translation>
+    </message>
+    <message>
+        <source>Toutes les notes</source>
+        <translation>Any Rating</translation>
+    </message>
+    <message>
+        <source>Type</source>
+        <translation>Type</translation>
+    </message>
+    <message>
+        <source>Vitesse d&apos;obturation</source>
+        <translation>Shutter Speed</translation>
+    </message>
+    <message>
+        <source>Vue en grille</source>
+        <translation>Grid View</translation>
+    </message>
+    <message>
+        <source>Vue en grille (G)</source>
+        <translation>Grid View (G)</translation>
     </message>
 </context>
 </TS>

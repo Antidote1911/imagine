@@ -34,6 +34,7 @@
 #include "imagepick.h"
 #include "infopanel.h"
 #include "layercompspanel.h"
+#include "imagedialogs.h"
 #include "layerspanel.h"
 #include "measurementlogpanel.h"
 #include "modifierkeyspanel.h"
@@ -240,6 +241,7 @@ private:
 MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
 {
     ValueScrub::install();
+    watchMenuPicks();
     colorui::loadSettings();
     img::silentpath::onLateAnswer(this, [this] { // d'un autre fil
         QMetaObject::invokeMethod(this, [this] {
@@ -304,7 +306,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
     QAction* quick = commands_[QStringLiteral("select.editInQuickMaskMode")];
     const auto quickTip = [this, quick] {
         QString title = quick->isChecked() ? tr("Quitter le mode Masque") : tr("Modifier en mode Masque");
-        if (!quick->shortcut().isEmpty()) title += QStringLiteral(" (%1)").arg(quick->shortcut().toString(QKeySequence::NativeText));
+        if (!quick->shortcut().isEmpty()) title += QStringLiteral(" (%1)").arg(theme::shownKeys(quick->shortcut()));
         toolBox_->quickMaskButton()->setToolTip(title + QLatin1Char('\n') + tr("Double-cliquez pour modifier les options du mode Masque"));
     };
     connect(quick, &QAction::changed, this, quickTip);
@@ -1220,6 +1222,12 @@ void MainWindow::createDocks()
         if (CanvasWidget* c = currentCanvas()) c->setPanelHover(layer);
     });
     connect(layersPanel_, &LayersPanel::artboardLockClicked, this, [this] { setTool(Tool::Artboard); });
+    connect(layersPanel_, &LayersPanel::artboardRowClicked, this, [this] {
+        if (tools_.tool == Tool::Move) setTool(Tool::Artboard);
+    });
+    connect(layersPanel_, &LayersPanel::fieldLeft, this, [this] {
+        if (CanvasWidget* c = currentCanvas()) c->setFocus();
+    });
     connect(layersPanel_, &LayersPanel::editAdjustment, this, &MainWindow::editAdjustmentLayer);
     connect(layersPanel_, &LayersPanel::editContentsRequested, this, [this](int) { editSmartContents(); });
     connect(layersPanel_, &LayersPanel::editSmartFilterRequested, this, [this](int layer, int k) {

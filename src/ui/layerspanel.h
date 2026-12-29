@@ -128,6 +128,7 @@ public:
     bool dropFx(uint64_t uid, int code, QPoint pos, bool copy);
     bool droppedFxOnTrash(uint64_t uid, int code);
     void toggleFxList(uint64_t uid);
+    void maskReleased(uint64_t uid);
     bool dropMask(int from, int to, bool vector, bool copy); // avec la question quand un masque ou un tracé est déjà là
     QRect previewDrop(int row, QPoint pos, bool copy);
     void clearDropPreview();
@@ -144,6 +145,8 @@ signals:
     void propertiesRequested(); // double-clic sur le masque vectoriel
     void layerHovered(int layer); // −1 : le pointeur a quitté la liste
     void artboardLockClicked();
+    void artboardRowClicked(); // un plan de travail choisi seul par un clic sur sa ligne
+    void fieldLeft();          // Entrée ou Échap dans Opacité ou Fond
     void editAdjustment(int layer); // Propriétés du calque de réglage
     void duplicateDialogRequested(); // Alt + dépôt d'un calque sur « Créer un calque »
     void newLayerDialog();          // Alt + clic sur « Créer un calque »
@@ -186,6 +189,7 @@ private:
 
     QPointer<Session> session_;
     QMenu* menu_ = nullptr; // menu des couleurs ouvert
+    int fieldBefore_ = 100;  // Opacité ou Fond à l'arrivée du clavier
     QToolButton* link_ = nullptr; // « Lier les calques »
 public:
     int colorChoice_ = -1; // pour les tests : choix du menu des couleurs sans l'ouvrir

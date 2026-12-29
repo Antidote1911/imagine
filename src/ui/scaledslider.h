@@ -31,8 +31,10 @@ double trackValue(TrackScale scale, double position, double min, double max);
 
 class QSpinBox;
 // Flèche au bout d'un champ de pourcentage : elle ouvre un curseur sur la même plage, sans arrêt de tabulation (PhotoCraft).
-// escapeRestores : Échap y remet la valeur d'avant ; pageKeys faux : Page précédente et Page suivante n'y font rien
-void addSliderArrow(QSpinBox* field, bool escapeRestores = false, bool pageKeys = true);
+// Échap y ferme seulement (Closes), remet la valeur de l'ouverture (Start), ou défait le dernier geste ; ce dernier cas s'ouvre le
+// bouton sous la flèche, et Entrée rend le champ au clavier (LastStep). pageKeys faux : Page précédente et suivante n'y font rien
+enum class SliderEscape { Closes, Start, LastStep };
+void addSliderArrow(QSpinBox* field, SliderEscape escape = SliderEscape::Closes, bool pageKeys = true);
 
 class ScaledSlider : public QSlider {
     Q_OBJECT

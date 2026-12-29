@@ -864,6 +864,8 @@ public:
     // choisi dans le panneau Tracés devient son masque vectoriel (PhotoCraft, takes_path_mask)
     int newContentLayer(const std::function<void(img::Layer&)>& content, const QString& name, const QString& kindName, img::BlendMode mode,
                         int opacityPercent, bool commitNow, bool byPath = false);
+    // Un remplissage juste sous le calque actif, sous la base d'un calque écrêté ; il devient actif, sans état d'historique
+    int newFillBehind(const img::FillContent& fill, const QString& name);
     void setLayerFill(int i, const img::FillContent& fill);
     // Le remplissage tel que setLayerFill le pose : un dégradé en niveaux de gris y prend ses gris (PhotoCraft #32934)
     img::FillContent layerFill(int i, img::FillContent fill) const;

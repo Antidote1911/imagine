@@ -61,6 +61,14 @@ const QString& Defaults::openingFor(const QString& make, const QString& model) c
     return opening;
 }
 
+const QString& Defaults::openingFor(std::span<const uint8_t> bytes) const
+{
+    if (!byCamera || cameras.isEmpty()) return opening;
+    const img::MetadataBlocks blocks = img::metadataBlocks(bytes);
+    const img::CameraRows camera = img::readCamera(blocks.exif, blocks.xmp);
+    return openingFor(QString::fromStdString(camera[0]), QString::fromStdString(camera[1]));
+}
+
 QString Defaults::importPreset(const QString& path)
 {
     const QString name = QFileInfo(path).completeBaseName().trimmed();
@@ -132,7 +140,7 @@ Defaults Defaults::load()
     d.autoTone = s.value("autoTone", false).toBool();
     d.readXmp = s.value("readXmp", true).toBool();
     d.smart = s.value("smart", false).toBool();
-    const auto known = [](const QString& v) { return v == kFactory || (v.size() > kPreset.size() && v.startsWith(kPreset)) ? v : kFactory; };
+    const auto known = [](const QString& v) { return v == kFactory || v == kCamera || (v.size() > kPreset.size() && v.startsWith(kPreset)) ? v : kFactory; };
     d.opening = known(s.value("opening").toString());
     d.byCamera = s.value("byCamera", false).toBool();
     const QStringList cameras = s.value("cameras").toStringList(), presets = s.value("presets").toStringList();
@@ -174,6 +182,8 @@ static void openingRows(QDialog& dlg, QFormLayout* layout, Defaults& d, const QL
         box->clear();
         if (global) box->addItem(QCoreApplication::translate("RawOpen", "Utiliser le réglage global"), QString());
         box->addItem(QCoreApplication::translate("RawOpen", "Réglages d'usine"), kFactory);
+        box->addItem(QCoreApplication::translate("RawOpen", "Rendu de l'appareil photo"), kCamera);
+        box->setItemData(box->count() - 1, QCoreApplication::translate("RawOpen", "Approche les couleurs et les tons du JPEG que l'appareil a mis dans le fichier RAW."), Qt::ToolTipRole);
         if (!d.presets.isEmpty()) box->insertSeparator(box->count());
         for (const DevelopPreset& p : d.presets) box->addItem(p.name, kPreset + p.name);
         if (box->findData(chosen) < 0 && !chosen.isEmpty()) box->addItem(QCoreApplication::translate("RawOpen", "%1 (introuvable)").arg(chosen.mid(kPreset.size())), chosen);
@@ -402,15 +412,41 @@ bool matches(const QString& path, const QByteArray& format, const QByteArray& da
            img::rawSuffix(QFileInfo(path).suffix().toLower().toStdString());
 }
 
-bool decode(std::span<const uint8_t> bytes, img::RawDemosaic method, double dpi, img::Document& doc, QString& error)
+bool decode(std::span<const uint8_t> bytes, img::RawDemosaic method, double dpi, img::Document& doc, QString& error, bool cameraLook, QStringList* notes)
 {
     img::FlatImage flat;
     std::string why;
-    if (!img::decodeRaw(bytes, flat, method, why)) {
+    bool look = cameraLook;
+    if (!img::decodeRaw(bytes, flat, method, why, nullptr, &look)) {
         error = QString::fromStdString(why);
         return false;
     }
+    if (cameraLook && !look && notes) notes->append(QCoreApplication::translate("RawOpen", "Le rendu de l'appareil photo n'est pas possible pour cette photo : réglages d'usine."));
     flat.dpi = dpi;
+    doc = img::documentFromFlat(flat, Session::tr("Arrière-plan").toStdString(), Session::tr("Calque 0").toStdString());
+    return true;
+}
+
+bool decode(std::span<const uint8_t> bytes, const Defaults& defaults, double dpi, img::Document& doc, QString& error, QStringList* notes)
+{
+    return decode(bytes, defaults.method, dpi, doc, error, defaults.openingFor(bytes) == kCamera, notes);
+}
+
+bool openPreview(std::span<const uint8_t> bytes, double dpi, img::Document& doc, QStringList* notes)
+{
+    img::FlatImage flat;
+    std::string why;
+    img::RawFailure failure = img::RawFailure::None;
+    if (img::decodeRaw(bytes, flat, img::RawDemosaic::Bilinear, why, nullptr, nullptr, &failure)) return false;
+    const bool damaged = failure == img::RawFailure::Damaged;
+    if (failure == img::RawFailure::Other || (damaged && img::rawIsDng(bytes))) return false;
+    bool xl = false;
+    if (!img::rawPreview(bytes, flat, &xl)) return false;
+    flat.dpi = dpi;
+    if (notes)
+        notes->append((damaged ? QCoreApplication::translate("RawOpen", "Les données du capteur sont abîmées : l'aperçu %3 de l'appareil (%1 × %2 pixels, %4 bits) est ouvert à leur place.")
+                               : QCoreApplication::translate("RawOpen", "Les données du capteur de ce fichier RAW ne sont pas prises en charge : l'aperçu %3 de l'appareil (%1 × %2 pixels, %4 bits) est ouvert à leur place."))
+                          .arg(flat.width).arg(flat.height).arg(QLatin1String(xl ? "JPEG XL" : "JPEG")).arg(flat.format.sample == img::SampleType::U8 ? 8 : 16));
     doc = img::documentFromFlat(flat, Session::tr("Arrière-plan").toStdString(), Session::tr("Calque 0").toStdString());
     return true;
 }
@@ -456,9 +492,7 @@ Recipe startingRecipe(const QString& path, std::span<const uint8_t> bytes, const
     // Un paramètre prédéfini donne ses réglages tels quels, sans tonalités automatiques (PhotoCraft #17780)
     bool preset = false;
     if (!prior) {
-        const img::MetadataBlocks blocks = img::metadataBlocks(bytes);
-        const img::CameraRows camera = img::readCamera(blocks.exif, blocks.xmp);
-        if (const QString& opening = defaults.openingFor(QString::fromStdString(camera[0]), QString::fromStdString(camera[1])); opening.startsWith(kPreset)) {
+        if (const QString& opening = defaults.openingFor(bytes); opening.startsWith(kPreset)) {
             const auto at = std::ranges::find(defaults.presets, opening.mid(kPreset.size()), &DevelopPreset::name);
             if ((preset = at != defaults.presets.end())) settings = at->settings;
             else warn(QCoreApplication::translate("RawOpen", "Le paramètre prédéfini RAW choisi est introuvable : il n'a pas été appliqué."));
@@ -493,14 +527,20 @@ void developInto(img::Document& doc, const Recipe& recipe, float scale)
 }
 
 static bool develop(const QString& path, std::span<const uint8_t> bytes, img::Document& doc, QString& error, QStringList* notes,
-                    QWidget* parent, const Defaults& defaults, img::RawSource& source, const img::Document* previous = nullptr, const Recipe* recipe = nullptr)
+                    QWidget* parent, const Defaults& defaults, img::RawSource& source, const img::Document* previous = nullptr, const Recipe* recipe = nullptr,
+                    bool* preview = nullptr)
 {
     error.clear();
     const auto warn = [&](const QString& text) {
         if (notes) notes->append(text);
     };
     img::Document result;
-    if (!decode(bytes, source.method, previous ? previous->resolution : defaults.resolution * (defaults.cm ? 2.54 : 1.), result, error)) return false;
+    const double dpi = previous ? previous->resolution : defaults.resolution * (defaults.cm ? 2.54 : 1.);
+    if (!decode(bytes, source.method, dpi, result, error, source.cameraLook, notes)) {
+        if (!preview || !openPreview(bytes, dpi, doc, notes)) return false;
+        error.clear();
+        return *preview = true;
+    }
     auto& settings = source.settings;
     if (recipe) {
         settings = recipe->settings;
@@ -556,8 +596,14 @@ bool open(const QString& path, const QByteArray& data, img::Document& doc, QStri
     source.name = QFileInfo(path).fileName().toStdString();
     source.method = defaults.method;
     const std::span bytes(reinterpret_cast<const uint8_t*>(data.constData()), size_t(data.size()));
+    source.cameraLook = defaults.openingFor(bytes) == kCamera;
     const Recipe* recipe = series && *series ? &series->value() : nullptr;
-    if (!develop(path, bytes, doc, error, notes, parent, defaults, source, nullptr, recipe)) return false;
+    bool preview = false;
+    if (!develop(path, bytes, doc, error, notes, parent, defaults, source, nullptr, recipe, &preview)) return false;
+    if (preview) { // une image, sans réglages Camera Raw à garder
+        if (forceSmart || defaults.smart) doc.restore({img::smartLayerFromDocument(doc, QFileInfo(path).completeBaseName().toStdString(), (QFileInfo(path).completeBaseName() + ".imagine").toStdString(), {}, {}, {}, &doc.color)}, 0);
+        return true;
+    }
     if (series && !*series) *series = Recipe{source.settings, source.crop};
     if (defaults.smart || forceSmart) {
         source.bytes = std::make_shared<const std::vector<uint8_t>>(bytes.begin(), bytes.end());

@@ -2825,7 +2825,7 @@ struct MaskSig {
 struct LayerSig {
     uint64_t uid = 0;
     int x = 0, y = 0, depth = 0;
-    bool visible = true, group = false, clipped = false, background = false, shape = false, frame = false;
+    bool visible = true, group = false, clipped = false, background = false, shape = false, frame = false, unfilled = false;
     uint8_t opacity = 255, fillOpacity = 255;
     BlendMode blend = BlendMode::Normal;
     TileBuffer::Map tiles;
@@ -2861,6 +2861,7 @@ LayerSig layerSig(const Layer& l, bool light = false)
     g.frame = l.frame;
     g.opacity = l.opacity;
     g.fillOpacity = l.fillOpacity;
+    g.unfilled = l.unfilled();
     g.blend = l.blend;
     if (light) g.revision = l.pixels.revision();
     else g.tiles = l.pixels.tiles();
@@ -3314,9 +3315,10 @@ void Document::compositeStyled(int i, const std::function<void(Rect, uint8_t*)>&
         const auto tile = cropEffectMaps(*maps, r);
         std::vector<uint8_t> local(static_cast<size_t>(r.w) * r.h * 4, 0);
         render(r, local.data());
-        // Le contour d'un calque de forme, repeint par-dessus les effets intérieurs (dosé par le seul masque de fusion)
+        // Le contour d'un calque de forme, repeint par-dessus les effets intérieurs (dosé par le seul masque de fusion). Celui d'une
+        // forme sans fond est tout le calque : ils le couvrent (PhotoCraft #16271)
         std::vector<float> vstroke;
-        if (l.fill && l.shape && l.stroke && l.vmask && l.vmask->enabled && l.stroke->width > 0 && l.stroke->opacity > 0) {
+        if (!l.unfilled() && l.fill && l.shape && l.stroke && l.vmask && l.vmask->enabled && l.stroke->width > 0 && l.stroke->opacity > 0) {
             const ShapeStroke& st = *l.stroke;
             const auto aligned = alignedShapeMask(l);
             const auto& mask = aligned ? *aligned : *l.vmask;
@@ -3334,7 +3336,7 @@ void Document::compositeStyled(int i, const std::function<void(Rect, uint8_t*)>&
                 }
             }
         }
-        paintEffects(*tile, *l.style, mode, opacity, l.fillOpacity, local.data(), frame, bounds(), out, stride, r, overrideShape, l.advanced.blendInterior, styleGradientBox(i),
+        paintEffects(*tile, *l.style, mode, opacity, l.unfilled() ? uint8_t(255) : l.fillOpacity, local.data(), frame, bounds(), out, stride, r, overrideShape, l.advanced.blendInterior, styleGradientBox(i),
                      vstroke.empty() ? nullptr : vstroke.data(), strokeOnCanvas(i), textGamma(l));
     }
     if (!hidden) return;
@@ -3390,7 +3392,7 @@ void Document::drawLayer(int i, Rect r, uint8_t* out, std::ptrdiff_t stride, uin
             brush.emplace(*l.stroke, mask, bounds(), r);
             pixelMask.emplace(l, r, bounds(), maskUse & 1);
         }
-        const uint8_t fillOpacity = withStyle ? l.fillOpacity : uint8_t(255);
+        const uint8_t fillOpacity = withStyle || l.unfilled() ? l.fillOpacity : uint8_t(255);
         // Une couleur unie donne la même ligne partout
         std::vector<uint8_t> plain;
         if (l.fill->kind == FillContent::Kind::Solid && !input.empty()) {
@@ -3625,7 +3627,7 @@ Rect fillFrame(const Layer& l, Rect canvas)
 void rasterizeShapeStroke(Layer& l, Rect canvas)
 {
     if (auto aligned = alignedShapeMask(l)) l.vmask = std::move(aligned);
-    l.alignEdges = false;
+    l.alignEdges = l.noFill = false;
     const std::optional<ShapeStroke> stroke = l.stroke;
     l.stroke.reset();
     const std::optional<VectorMask> vm = l.vmask;
@@ -3942,7 +3944,7 @@ bool placeNotes(std::vector<Note>& notes, int width, int height, double sourceHe
 bool sameLayerSettings(const Layer& a, const Layer& b)
 {
     const auto settings = [](const Layer& l) {
-        return std::tie(l.uid, l.name, l.visible, l.opacity, l.blend, l.locks, l.vmask, l.shape, l.alignEdges, l.stroke, l.text, l.smart, l.group, l.frame,
+        return std::tie(l.uid, l.name, l.visible, l.opacity, l.blend, l.locks, l.vmask, l.shape, l.alignEdges, l.noFill, l.stroke, l.text, l.smart, l.group, l.frame,
                         l.artboard, l.depth, l.background, l.adjustment, l.filterLayer, l.fill, l.clipped, l.fillOpacity, l.color, l.link, l.shared.group, l.shared.parts, l.style, l.advanced, l.psd);
     };
     return settings(a) == settings(b);

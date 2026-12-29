@@ -597,13 +597,40 @@ bool ActionsPanel::editAction(img::Action& a, int* set, bool isNew)
     keys->addWidget(key);
     keys->addWidget(shift);
     keys->addWidget(ctrl);
-    const auto keyChanged = [key, shift, ctrl] {
-        shift->setEnabled(key->currentData().toInt() > 0);
-        ctrl->setEnabled(key->currentData().toInt() > 0);
+    // Ce que la touche fait déjà : l'action passe avant une commande de menu, et la première action avant les autres
+    auto* taken = new QLabel;
+    taken->setObjectName(QStringLiteral("actionKeyTaken"));
+    taken->setWordWrap(true);
+    const auto keyChanged = [this, &dlg, key, shift, ctrl, taken, own = selected(), isNew] {
+        const int f = key->currentData().toInt();
+        shift->setEnabled(f > 0);
+        ctrl->setEnabled(f > 0);
+        QString text;
+        if (f > 0) {
+            const bool withShift = shift->isChecked(), withCtrl = ctrl->isChecked();
+            const QKeySequence keys(QKeyCombination((withShift ? Qt::ShiftModifier : Qt::NoModifier) | (withCtrl ? Qt::ControlModifier : Qt::NoModifier), Qt::Key(Qt::Key_F1 + f - 1)));
+            for (const QAction* command : window()->findChildren<QAction*>())
+                if (text.isEmpty() && command->shortcuts().contains(keys))
+                    text = tr("Cette touche est aussi celle de la commande « %1 » : elle lancera l'action à la place.").arg(command->text().remove(QLatin1Char('&')).remove(QStringLiteral("…")));
+            for (size_t si = 0; si < sets_.size(); ++si)
+                for (size_t ai = 0; ai < sets_[si].actions.size(); ++ai) {
+                    const img::Action& other = sets_[si].actions[ai];
+                    if (other.functionKey != f || other.shift != withShift || other.ctrl != withCtrl || (!isNew && own.set == int(si) && own.action == int(ai))) continue;
+                    text = tr("Cette touche est aussi celle de l'action « %1 » : seule la première de la liste sera lancée.").arg(fromStd(other.name));
+                }
+        }
+        taken->setText(text);
+        taken->setVisible(!text.isEmpty());
+        // Un texte à la ligne n'agrandit pas la boîte de lui-même
+        const int width = std::max(dlg.width(), dlg.sizeHint().width());
+        dlg.resize(width, dlg.layout()->hasHeightForWidth() ? dlg.layout()->totalHeightForWidth(width) : dlg.sizeHint().height());
     };
     connect(key, &QComboBox::currentIndexChanged, &dlg, keyChanged);
-    keyChanged();
+    connect(shift, &QCheckBox::toggled, &dlg, keyChanged);
+    connect(ctrl, &QCheckBox::toggled, &dlg, keyChanged);
     form->addRow(tr("Touche de fonction :"), keys);
+    form->addRow(taken);
+    taken->hide();
     auto* color = new QComboBox;
     color->setObjectName(QStringLiteral("actionColor"));
     const QStringList colors = colorNames();
@@ -618,6 +645,7 @@ bool ActionsPanel::editAction(img::Action& a, int* set, bool isNew)
     box->addButton(isNew ? tr("Enregistrer") : tr("OK"), QDialogButtonBox::AcceptRole)->setObjectName(QStringLiteral("actionDialogOk"));
     box->addButton(QDialogButtonBox::Cancel);
     form->addRow(box);
+    keyChanged();
     connect(box, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
     connect(box, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
     if (dlg.exec() != QDialog::Accepted) return false;
@@ -750,7 +778,7 @@ bool ActionsPanel::beginCommand(const QString& id, const QString& label)
         return false;
     }
     ++depth_;
-    if (depth_ == 1 && ((recording_ && !playing_) || rerecord_)) {
+    if (depth_ == 1 && ((recording_ && !playing_) || rerecord_ || (noting_ && !playing_))) {
         pendingRecord_ = true;
         pending_ = img::ActionStep{};
         pending_.command = toStd(id);

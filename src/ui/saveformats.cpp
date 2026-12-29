@@ -148,7 +148,7 @@ bool flat(const img::Document& doc)
 {
     if (doc.layerCount() != 1) return false;
     const img::Layer& l = doc.layer(0);
-    return l.hasPixels() && !l.group && !l.text && !l.smart && l.visible && l.opacity == 255 && l.fillOpacity == 255 && !l.mask && !l.vmask &&
+    return l.hasPixels() && !l.group && !l.text && !l.smart && !l.video && l.visible && l.opacity == 255 && l.fillOpacity == 255 && !l.mask && !l.vmask &&
            (!l.style || l.style->items.empty()) && l.blend == img::BlendMode::Normal && l.advanced.isDefault() && !l.clipped;
 }
 
@@ -157,7 +157,7 @@ bool flat(const img::Document& doc)
 QStringList keeping(const img::Document& doc, const QStringList& ids)
 {
     const img::PixelFormat f = doc.color.format;
-    const bool psd = !img::hasMockups(doc) && !img::psdFlattensNested(doc);
+    const bool psd = !img::hasMockups(doc) && !img::psdFlattensNested(doc) && !img::holdsVideo(doc) && !img::contentsHoldVideo(doc);
     const bool unmeasured = f.mode == img::ColorMode::Multichannel || f.mode == img::ColorMode::Duotone;
     QStringList types;
     bool every = unmeasured;

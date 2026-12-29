@@ -1522,9 +1522,17 @@ Rect BrushStroke::dab(const Dab& dd)
     const long across = std::lround(2 * r);
     const bool tiny = s_.aliased && !sampled && across >= 2 && across <= 3;
     const float ro = tiny ? 1.0f : std::min(std::max(dd.roundness, 0.5f / r), 1.0f);
-    const float rm = tiny ? r : std::max(r * ro, 0.5f);
+    float rm = tiny ? r : std::max(r * ro, 0.5f);
     const bool thin = s_.aliased && !sampled && !dd.tall && ro < 1 && r > 1.5f && r * ro < 1.5f && measuredThinTip(2 * r, dd.roundness, dd.angle);
     const bool plainPencil = s_.aliased && !sampled && !s_.square && dd.roundness >= 1 && dd.angle == 0 && !dd.pressureSized && !dd.enlarged && !dd.projection.active();
+    // Crayon en 32 bits RVB ou gris : aux diamètres mesurés, un disque au rayon plus court de 2,5 pixels ; 2 et 4 pixels ne peignent
+    // rien (PhotoCraft #17560)
+    if (plainPencil && exact_ && exact_->format.sample == SampleType::F32 && (exact_->format.mode == ColorMode::Rgb || exact_->format.mode == ColorMode::Grayscale))
+        for (const float measured : {1.0f, 2.0f, 3.0f, 4.0f, 9.0f, 13.0f, 21.0f, 50.0f})
+            if (std::abs(2 * r - measured) < 1e-3f) {
+                rm = std::max(r - 2.5f, 0.0f);
+                break;
+            }
     const auto* rim = plainPencil ? pencilRim(exact_.get(), 2 * r, s_.hardness) : nullptr;
     const bool fine = dd.shoulder > 0;
     const FineTip fineTip{cx, cy, dd.core, dd.shoulder};

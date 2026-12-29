@@ -1,14 +1,18 @@
 #include "presetpanel.h"
 
+#include "gradienteditor.h"
 #include "gradientpicker.h"
 #include "icons.h"
 #include "patternpicker.h"
 
+#include <QActionGroup>
 #include <QApplication>
 #include <QKeyEvent>
 #include <QMenu>
 #include <QPainter>
+#include <QPointer>
 #include <QScrollBar>
+#include <QSettings>
 #include <QSlider>
 #include <QStackedLayout>
 #include <QStyledItemDelegate>
@@ -327,4 +331,85 @@ PresetPanel::PresetPanel(QTreeWidget* list, bool gradients) : list_(list)
     connect(rows, &QToolButton::toggled, this, updateView);
     connect(size, &QSlider::valueChanged, this, updateView);
     updateView();
+}
+
+void PresetPanel::setLook(int look)
+{
+    auto* tiles = findChild<QToolButton*>(QStringLiteral("presetGridMode"));
+    auto* rows = findChild<QToolButton*>(QStringLiteral("presetListMode"));
+    auto* size = findChild<QSlider*>(QStringLiteral("presetSize"));
+    for (QWidget* w : std::initializer_list<QWidget*>{tiles, rows, size}) w->hide();
+    const bool grid = look == 1 || look == 2;
+    size->setValue(look == 2 ? 80 : 40);
+    (grid ? tiles : rows)->setChecked(true);
+    if (!grid) list_->setIconSize(look == 0 ? QSize(0, 0) : look == 4 ? QSize(128, 36) : QSize(96, 18));
+}
+
+GradientPickerBox::GradientPickerBox(GradientPicker* picker, QMenu* popup, const QString& key, const QString& prefix, const std::function<void()>& create)
+{
+    auto* column = new QVBoxLayout(this);
+    column->setContentsMargins(4, 4, 4, 4);
+    column->setSpacing(4);
+    auto* bar = new QHBoxLayout;
+    bar->addStretch();
+    column->addLayout(bar);
+    auto* gear = new QToolButton;
+    gear->setObjectName(prefix + QStringLiteral("Gear"));
+    gear->setIcon(icons::get(QStringLiteral("settings")));
+    gear->setToolTip(tr("Options de dégradé"));
+    gear->setAccessibleName(gear->toolTip());
+    gear->setAutoRaise(true);
+    gear->setPopupMode(QToolButton::InstantPopup);
+    bar->addWidget(gear);
+    auto* add = new QToolButton;
+    add->setObjectName(prefix + QStringLiteral("New"));
+    add->setIcon(icons::get(QStringLiteral("plus")));
+    add->setToolTip(tr("Nouveau dégradé prédéfini…"));
+    add->setAccessibleName(add->toolTip());
+    add->setAutoRaise(true);
+    bar->addWidget(add);
+    connect(add, &QToolButton::clicked, this, create);
+    auto* presets = new PresetPanel(picker);
+    column->addWidget(presets, 1);
+    setFocusProxy(presets);
+    const int look = std::clamp(QSettings().value(key, 3).toInt(), 0, 4);
+    presets->setLook(look);
+
+    auto* menu = new QMenu(gear);
+    gear->setMenu(menu);
+    // La question se pose sur la fenêtre : la liste, une fenêtre surgissante, se ferme d'abord
+    const auto row = [=, this](const QString& text, const char* name, const std::function<void(QWidget*)>& run) {
+        auto* a = menu->addAction(text, this, [popup, run] {
+            const QPointer<QWidget> owner = popup->parentWidget() ? popup->parentWidget()->window() : nullptr;
+            popup->close();
+            run(owner);
+        });
+        a->setObjectName(prefix + QLatin1String(name));
+        return a;
+    };
+    menu->addAction(tr("Nouveau dégradé prédéfini…"), this, create)->setObjectName(prefix + QStringLiteral("NewRow"));
+    menu->addSeparator();
+    auto* rename = row(tr("Renommer le dégradé…"), "Rename", [picker](QWidget* owner) { picker->renameSelected(owner); });
+    auto* remove = row(tr("Supprimer le dégradé…"), "Delete", [picker](QWidget* owner) { picker->deleteRow(owner); });
+    menu->addSeparator();
+    auto* looks = new QActionGroup(menu);
+    const QString names[] = {tr("Texte seul"), tr("Petite vignette"), tr("Grande vignette"), tr("Petite liste"), tr("Grande liste")};
+    for (int k = 0; k < 5; ++k) {
+        auto* a = menu->addAction(names[k], this, [presets, key, k] {
+            QSettings().setValue(key, k);
+            presets->setLook(k);
+        });
+        a->setObjectName(prefix + QStringLiteral("View%1").arg(k));
+        a->setCheckable(true);
+        a->setChecked(k == look);
+        looks->addAction(a);
+    }
+    menu->addSeparator();
+    row(tr("Ajouter les dégradés par défaut…"), "Defaults", [](QWidget* owner) { GradientPicker::askAppendDefaults(owner); });
+    row(tr("Importer des dégradés…"), "Import", [](QWidget* owner) { importGradientsFile(owner); });
+    auto* save = row(tr("Exporter les dégradés sélectionnés…"), "Export", [picker](QWidget* owner) { picker->exportSelected(owner); });
+    connect(menu, &QMenu::aboutToShow, this, [=] {
+        const bool chosen = picker->selectedPreset().has_value();
+        for (QAction* a : {rename, remove, save}) a->setEnabled(chosen);
+    });
 }

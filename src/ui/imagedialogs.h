@@ -105,3 +105,8 @@ std::optional<GroupChoice> askNewLayer(QWidget* parent, const QString& name, int
 std::optional<bool> askDeleteGroup(QWidget* parent);
 // La question de la corbeille pour les calques choisis
 bool askDeleteLayers(QWidget* parent, const img::Document& doc);
+// La question de Calque › Supprimer choisi dans un menu, avec son « Ne plus afficher » (PhotoCraft #30494) ; la corbeille et les
+// touches ne la lisent pas
+bool askMenuDelete(QWidget* parent, const QString& question);
+void watchMenuPicks();
+bool pickedInMenu(); // la commande en cours vient d'une ligne de menu, pas d'une touche ni d'une action

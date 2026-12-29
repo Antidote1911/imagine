@@ -41,6 +41,7 @@
 #include <QThreadPool>
 #include <QPainter>
 #include <QMenu>
+#include <QPointer>
 #include <QKeyEvent>
 #include <QMouseEvent>
 #include <QTimer>
@@ -829,9 +830,25 @@ namespace {
 // ouvrir le curseur ; Page précédente et Page suivante ne font rien (#19639)
 class LayerOpacityField final : public QSpinBox {
 protected:
-    bool cleared(QString text) const { return text.remove(QLatin1Char('%')).trimmed().isEmpty(); }
-    QValidator::State validate(QString& text, int& pos) const override { return cleared(text) ? QValidator::Acceptable : QSpinBox::validate(text, pos); }
-    int valueFromText(const QString& text) const override { return cleared(text) ? 0 : QSpinBox::valueFromText(text); }
+    // Ce que vaut le texte tapé (PhotoCraft #19641, #19646) : une fraction ou 1e2 s'arrondissent, un nombre que la langue ne lit
+    // pas vaut 0, un texte sans chiffre garde la valeur
+    double typed(QString text) const
+    {
+        text = text.remove(QLatin1Char('%')).trimmed();
+        if (text.isEmpty()) return 0;
+        QLocale own = locale();
+        own.setNumberOptions(QLocale::RejectGroupSeparator);
+        bool ok = false;
+        const double v = own.toDouble(text, &ok);
+        if (ok) return v;
+        return std::ranges::any_of(text, [](QChar c) { return c.isDigit(); }) ? 0 : value();
+    }
+    QValidator::State validate(QString& text, int&) const override
+    {
+        const double v = typed(text);
+        return v >= minimum() && std::round(v) <= maximum() ? QValidator::Acceptable : QValidator::Invalid;
+    }
+    int valueFromText(const QString& text) const override { return static_cast<int>(std::clamp(std::round(typed(text)), 0.0, 100.0)); }
     void keyPressEvent(QKeyEvent* e) override
     {
         const bool up = e->key() == Qt::Key_Up;
@@ -877,7 +894,7 @@ std::optional<GroupChoice> askNameModeOpacity(QWidget* parent, const QString& ti
     opacity->setValue(100);
     opacity->setSuffix(QStringLiteral(" %"));
     opacity->setObjectName(QStringLiteral("layerOpacity"));
-    addSliderArrow(opacity, false, false); // PhotoCraft #17373, #25807
+    addSliderArrow(opacity, SliderEscape::LastStep, false); // PhotoCraft #17373, #25807, #19642, #19644, #19645
     opacity->setToolTip(QCoreApplication::translate("ImageDialogs", "Minimum : 0, maximum : 100"));
     form->addRow(QCoreApplication::translate("ImageDialogs", "&Nom :"), nameEdit);
     if (full >= 1) form->addRow(QString(), clip);
@@ -1092,6 +1109,50 @@ bool askDeleteLayers(QWidget* parent, const img::Document& doc)
     box.exec();
     return box.clickedButton() == remove;
 }
+
+bool askMenuDelete(QWidget* parent, const QString& question)
+{
+    const QString key = QStringLiteral("dialogs/menuDeleteLayerSkip");
+    if (QSettings().value(key).toBool()) return true;
+    QMessageBox box(QMessageBox::Warning, QCoreApplication::translate("LayersPanel", "Calques"), question, QMessageBox::Yes | QMessageBox::No, parent);
+    box.setTextFormat(Qt::PlainText);
+    box.setObjectName(QStringLiteral("menuDeletePrompt"));
+    box.button(QMessageBox::Yes)->setText(QCoreApplication::translate("LayersPanel", "Oui"));
+    box.button(QMessageBox::No)->setText(QCoreApplication::translate("LayersPanel", "Non"));
+    box.setDefaultButton(QMessageBox::Yes);
+    auto* skip = new QCheckBox(QCoreApplication::translate("LayersPanel", "Ne plus afficher"));
+    box.setCheckBox(skip);
+    if (box.exec() != QMessageBox::Yes) return false;
+    if (skip->isChecked()) QSettings().setValue(key, true);
+    return true;
+}
+
+namespace {
+// Qt déclenche la commande d'un menu pendant l'appui ou le relâchement que le menu reçoit
+class MenuPicks final : public QObject {
+public:
+    using QObject::QObject;
+    static inline bool now = false;
+
+protected:
+    bool eventFilter(QObject* o, QEvent* e) override
+    {
+        if ((e->type() == QEvent::MouseButtonRelease || e->type() == QEvent::KeyPress) && qobject_cast<QMenu*>(o)) {
+            now = true;
+            QTimer::singleShot(0, this, [] { now = false; });
+        }
+        return false;
+    }
+};
+} // namespace
+
+void watchMenuPicks()
+{
+    static QPointer<MenuPicks> picks;
+    if (!picks) qApp->installEventFilter(picks = new MenuPicks(qApp));
+}
+
+bool pickedInMenu() { return MenuPicks::now; }
 
 std::optional<bool> askDeleteGroup(QWidget* parent)
 {

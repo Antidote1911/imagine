@@ -53,6 +53,7 @@ parcourt alors dans l’ordre de la barre d’outils. Le délai se règle dans *
 | Ctrl + Maj + X (saisie d'un texte) | échelle horizontale à 100 % |
 | Ctrl + Alt + Maj + X (saisie d'un texte) | échelle verticale à 100 % |
 | Ctrl + Alt + Maj + A (saisie d'un texte) | interligne automatique |
+| Panneau Calques, Opacité et Fond : Entrée, Échap | valider, annuler ; le clavier revient à l'image |
 | Maj + clic droit | modes de l'outil de peinture |
 | Alt + clic sur une case de la barre d'outils | outil suivant du groupe |
 | Ctrl + Alt + Maj + N | nouveau calque sans boîte |

@@ -1,7 +1,11 @@
 #include "rawfile.h"
+#include "cameralook.h"
+#include "color.h"
+#include "jpegpixels.h"
 #include "transform.h"
 #include <numbers>
 #include "translate.h"
+#include "gps.h"
 #include "parallel.h"
 #include <libraw/libraw.h>
 
@@ -146,6 +150,44 @@ class Decoder : public LibRaw
         });
     }
 };
+
+// Le JPEG que l'appareil a mis dans le fichier, à l'endroit et en sRVB, pour y caler le rendu
+std::optional<CameraLook> cameraLookOf(LibRaw& decoder, int w, int h, const std::function<Rgb3(int, int)>& photo)
+{
+    if (decoder.unpack_thumb() != LIBRAW_SUCCESS) return std::nullopt;
+    const auto& thumb = decoder.imgdata.thumbnail;
+    if (thumb.tformat != LIBRAW_THUMBNAIL_JPEG || !thumb.thumb) return std::nullopt;
+    const std::span bytes(reinterpret_cast<const uint8_t*>(thumb.thumb), size_t(thumb.tlength));
+    SmallJpeg jpeg;
+    if (!decodeSmallJpeg(bytes, 512, jpeg)) return std::nullopt;
+    // Les boîtiers en Adobe RVB n'écrivent pas de profil dans ce JPEG : l'EXIF du RAW le dit
+    IccProfilePtr profile = !jpeg.icc.empty() ? IccProfile::parse(jpeg.icc) : decoder.imgdata.color.ExifColorSpace == LIBRAW_COLORSPACE_AdobeRGB ? IccProfile::builtin("adobe-rgb-compat") : nullptr;
+    if (!jpeg.icc.empty() && (!profile || profile->space() != IccSpace::Rgb)) return std::nullopt;
+    const auto srgb = IccProfile::builtin("srgb");
+    const auto convert = profile && !sameColors(profile, srgb) ? ColorTransform::make(profile, srgb) : nullptr;
+    FlatImage image;
+    if (!image.allocate(jpeg.width, jpeg.height, {ColorMode::Rgb, SampleType::U8})) return std::nullopt;
+    parallelFor(size_t(jpeg.height), [&](size_t y) {
+        for (size_t i = y * size_t(jpeg.width), end = i + size_t(jpeg.width); i < end; ++i) {
+            uint8_t* to = image.at(i);
+            std::copy_n(jpeg.rgb.data() + i * 3, 3, to);
+            to[3] = 255;
+            if (!convert) continue;
+            const float in[3] = {to[0] / 255.f, to[1] / 255.f, to[2] / 255.f};
+            float out[3];
+            convert->fast(in, out);
+            for (int c = 0; c < 3; ++c) writeSample(to, SampleType::U8, c, out[c]);
+        }
+    });
+    // Sans orientation à lui, il est tourné comme le capteur, sauf s'il a déjà la forme de la photo
+    int turn = readCameraInfo(metadataBlocks(bytes).exif.data(), metadataBlocks(bytes).exif.size()).orientation;
+    const int flip = decoder.imgdata.sizes.flip;
+    if (turn <= 1 && (flip == 3 || ((flip == 5 || flip == 6) && (jpeg.width > jpeg.height) != (w > h)))) turn = flip == 5 ? 8 : flip;
+    if (turn > 1) image.turnUpright(turn);
+    std::vector<uint8_t> rgb(image.pixels() * 3);
+    for (size_t i = 0; i < image.pixels(); ++i) std::copy_n(image.at(i), 3, rgb.data() + i * 3);
+    return fitCameraLook(w, h, photo, {image.width, image.height, rgb});
+}
 } // namespace
 
 CameraInfo rawCameraInfo(std::span<const uint8_t> bytes)
@@ -164,9 +206,14 @@ CameraInfo rawCameraInfo(std::span<const uint8_t> bytes)
     return info;
 }
 
-bool decodeRaw(std::span<const uint8_t> bytes, FlatImage& out, RawDemosaic method, std::string& error, CameraInfo* info)
+bool decodeRaw(std::span<const uint8_t> bytes, FlatImage& out, RawDemosaic method, std::string& error, CameraInfo* info, bool* cameraLook, RawFailure* failure)
 {
+    if (failure) *failure = RawFailure::None;
     auto fail = [&](int rc) {
+        if (failure)
+            *failure = rc == LIBRAW_FILE_UNSUPPORTED || rc == LIBRAW_NOT_IMPLEMENTED                         ? RawFailure::Unsupported
+                       : rc == LIBRAW_DATA_ERROR || rc == LIBRAW_IO_ERROR || rc == LIBRAW_UNSPECIFIED_ERROR ? RawFailure::Damaged
+                                                                                                             : RawFailure::Other;
         error = arg(translate("core", "Lecture RAW impossible (%1)."), libraw_strerror(rc));
         return false;
     };
@@ -175,7 +222,8 @@ bool decodeRaw(std::span<const uint8_t> bytes, FlatImage& out, RawDemosaic metho
     auto& data = decoder->imgdata;
     int rc = decoder->open_buffer(const_cast<uint8_t*>(bytes.data()), bytes.size());
     if (rc) return fail(rc);
-    if (!data.idata.raw_count || uint64_t(data.sizes.raw_width) * data.sizes.raw_height > 256ull * 1024 * 1024) return fail(LIBRAW_TOO_BIG);
+    if (!data.idata.raw_count) return fail(LIBRAW_FILE_UNSUPPORTED);
+    if (uint64_t(data.sizes.raw_width) * data.sizes.raw_height > 256ull * 1024 * 1024) return fail(LIBRAW_TOO_BIG);
     if (info) {
         info->make = data.idata.make;
         info->model = data.idata.model;
@@ -204,11 +252,27 @@ bool decodeRaw(std::span<const uint8_t> bytes, FlatImage& out, RawDemosaic metho
     float gain = 1;
     const float base = data.color.dng_levels.baseline_exposure;
     if (data.idata.dng_version && std::isfinite(base) && std::abs(base) <= 10) gain = std::exp2(base);
+    std::optional<CameraLook> look;
+    if (cameraLook && *cameraLook) {
+        if (n == 3)
+            look = cameraLookOf(*decoder, w, h, [&](int x, int y) {
+                uint16_t v[3];
+                std::memcpy(v, image->data + (size_t(y) * size_t(w) + size_t(x)) * 6, 6);
+                return Rgb3{v[0] * (gain / 65535.), v[1] * (gain / 65535.), v[2] * (gain / 65535.)};
+            });
+        *cameraLook = look.has_value();
+    }
     parallelFor(size_t(h), [&](size_t y) {
         for (int x = 0; x < w; ++x) {
             const size_t i = y * w + x;
             uint16_t samples[3] = {}, rgba[4] = {0, 0, 0, 65535};
             std::memcpy(samples, image->data + i * n * 2, size_t(n) * 2);
+            if (look) {
+                const Rgb3 c = look->apply({samples[0] * (gain / 65535.), samples[1] * (gain / 65535.), samples[2] * (gain / 65535.)});
+                for (size_t k = 0; k < 3; ++k) rgba[k] = proPhoto(float(c[k]));
+                std::memcpy(result.at(i), rgba, 8);
+                continue;
+            }
             for (int c = 0; c < 3; ++c)
                 rgba[c] = proPhoto(samples[n == 1 ? 0 : c] * (gain / 65535.f));
             std::memcpy(result.at(i), rgba, 8);

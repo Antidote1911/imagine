@@ -126,7 +126,7 @@ add_library(imagine_core STATIC
     src/core/psd/psdstyle.h src/core/psd/psdpixels.h src/core/psd/psdplanes.h src/core/psd/psdplanes.cpp src/core/psd/asl.h
     src/core/psd/psdfile.cpp src/core/psd/descriptor.cpp src/core/psd/psdstyle.cpp src/core/psd/psdadjust.cpp
     src/core/psd/psdvector.cpp src/core/psd/psdpixels.cpp src/core/psd/psdimport.cpp src/core/psd/psdexport.cpp
-    src/core/psd/psdframe.cpp src/core/psd/psdextra.cpp src/core/psd/enginedata.cpp src/core/psd/psdtext.cpp src/core/psd/psdtextpath.h src/core/psd/psdtextpath.cpp src/core/psd/psdsmart.cpp src/core/psd/psdfilters.cpp src/core/psd/asl.cpp src/core/psd/grd.h src/core/psd/grd.cpp src/core/psd/shc.h src/core/psd/shc.cpp src/core/psd/atn.h src/core/psd/atn.cpp src/core/psd/vogk.h src/core/psd/vogk.cpp
+    src/core/psd/psdframe.cpp src/core/psd/psdextra.cpp src/core/psd/enginedata.cpp src/core/psd/psdtext.cpp src/core/psd/psdtextpath.h src/core/psd/psdtextpath.cpp src/core/psd/psdsmart.cpp src/core/psd/psdfilters.cpp src/core/psd/asl.cpp src/core/psd/grd.h src/core/psd/grd.cpp src/core/psd/shc.h src/core/psd/shc.cpp src/core/psd/atn.h src/core/psd/atn.cpp src/core/psd/codepage.h src/core/psd/codepage.cpp src/core/psd/vogk.h src/core/psd/vogk.cpp
     src/core/color.h src/core/color.cpp src/core/iccdata.h ${CMAKE_BINARY_DIR}/iccdata.cpp
     src/core/translate.h src/core/translate.cpp
     src/core/tilebuffer.h src/core/tilebuffer.cpp
@@ -261,7 +261,7 @@ add_library(imagine_core STATIC
     src/core/hdrmerge.h src/core/hdrmerge.cpp
     src/core/wideangle.h src/core/wideangle.cpp
     src/core/vanishing.h src/core/vanishing.cpp
-    src/core/cameraraw.h src/core/cameraraw.cpp src/core/camerasettings.h src/core/camerasettings.cpp src/core/rawfile.h src/core/rawfile.cpp
+    src/core/cameraraw.h src/core/cameraraw.cpp src/core/camerasettings.h src/core/camerasettings.cpp src/core/rawfile.h src/core/rawfile.cpp src/core/rawpreview.cpp src/core/cameralook.h src/core/cameralook.cpp
     src/core/rastercodecs.h src/core/rastercodecs.cpp src/core/rastersci.cpp src/core/rasterdds.cpp src/core/rasterdpx.cpp
     src/core/printlayout.h src/core/printlayout.cpp
     src/core/pngtext.h src/core/pngtext.cpp
@@ -623,7 +623,8 @@ add_library(imagine_remote STATIC src/cli/args.h src/cli/args.cpp src/cli/comman
                                   src/cli/namedparams.h src/cli/namedparams.cpp src/cli/player.h src/cli/player.cpp src/cli/run.cpp src/cli/batch.cpp src/cli/tasks.h
                                   src/remote/security.h src/remote/security.cpp src/remote/workspace.h src/remote/workspace.cpp src/remote/policy.h src/remote/policy.cpp
                                   src/remote/wire.h src/remote/wire.cpp src/remote/desk.h src/remote/desk.cpp src/remote/access.h src/remote/access.cpp
-                                  src/remote/appcontrol.h src/remote/appcontrol.cpp src/remote/commands.h src/remote/serve.cpp src/remote/mcp.cpp)
+                                  src/remote/appcontrol.h src/remote/appcontrol.cpp src/remote/commands.h src/remote/serve.cpp src/remote/mcp.cpp
+                                  src/remote/script.h src/remote/script.cpp)
 target_include_directories(imagine_remote PUBLIC src src/cli)
 target_link_libraries(imagine_remote PUBLIC imagine_ui)
 if(NOT MSVC)

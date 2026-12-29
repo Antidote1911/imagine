@@ -497,6 +497,96 @@ std::string flatXmp(std::string xmp)
     return xmp;
 }
 
+std::string xmpWithout(std::string_view x, const std::function<bool(std::string_view)>& drop)
+{
+    std::string out;
+    size_t kept = 0; // jusqu'où x est déjà copié ou ôté
+    const auto cut = [&](size_t from, size_t to) {
+        out += x.substr(kept, from - kept);
+        kept = to;
+    };
+    for (size_t i = 0; (i = x.find('<', i)) != npos;) {
+        if (const size_t end = skipped(x, i); end != i) {
+            i = end;
+            continue;
+        }
+        if (x.substr(i).starts_with("</")) {
+            i += 2;
+            continue;
+        }
+        const auto word = [&](size_t at) {
+            size_t end = at;
+            while (end < x.size() && !space(x[end]) && x[end] != '>' && x[end] != '/' && x[end] != '=') ++end;
+            return x.substr(at, end - at);
+        };
+        const std::string_view tag = word(i + 1);
+        if (drop(tag)) {
+            const auto whole = findElement(x.substr(i), tag);
+            if (!whole || whole->from) return {};
+            cut(i, i + whole->to);
+            i = kept;
+            continue;
+        }
+        size_t p = i + 1 + tag.size();
+        while (p < x.size() && x[p] != '>') {
+            if (space(x[p]) || x[p] == '/') {
+                ++p;
+                continue;
+            }
+            const std::string_view name = word(p);
+            const size_t open = x.find_first_of("\"'", p + name.size()), end = open == npos ? npos : x.find(x[open], open + 1);
+            if (name.empty() || end == npos) return {};
+            if (drop(name)) cut(p, end + 1);
+            p = end + 1;
+        }
+        i = p;
+    }
+    return out += x.substr(kept);
+}
+
+void keepMetadata(Document& doc, KeptMetadata kept, bool noPlace)
+{
+    using K = KeptMetadata;
+    const bool few = kept == K::Copyright || kept == K::CopyrightAndContact, contact = kept == K::CopyrightAndContact;
+    const auto one = [](std::string_view name, std::initializer_list<std::string_view> names) { return std::ranges::find(names, name) != names.end(); };
+    const auto drop = [&](std::string_view n) {
+        if (few) {
+            if (n == "x:xmpmeta" || n == "x:xmptk" || n.starts_with("rdf:") || n.starts_with("xml") || n == "dc:rights" || n.starts_with("xmpRights:")) return false;
+            return !contact || !(n == "dc:creator" || n == "photoshop:AuthorsPosition" || n.starts_with("Iptc4xmpCore:Ci") || n == "Iptc4xmpCore:CreatorContactInfo");
+        }
+        if (noPlace && (n.starts_with("exif:GPS") || one(n, {"photoshop:City", "photoshop:State", "photoshop:Country", "Iptc4xmpCore:Location", "Iptc4xmpCore:CountryCode",
+                                                             "Iptc4xmpExt:LocationShown", "Iptc4xmpExt:LocationCreated"})))
+            return true;
+        if (kept != K::All && n.starts_with("crs:")) return true;
+        return kept == K::AllButCameraAndDevelop && ((n.starts_with("exif:") && !n.starts_with("exif:GPS") && !n.starts_with("exif:DateTime")) || n.starts_with("exifEX:") ||
+                                                     n.starts_with("aux:") || n == "tiff:Make" || n == "tiff:Model");
+    };
+    if (!doc.xmp.empty() && (kept != K::All || noPlace)) doc.xmp = xmpWithout(doc.xmp, drop);
+    if (few) {
+        Document::FileInfo info;
+        info.copyright = doc.info.copyright, info.copyrightStatus = doc.info.copyrightStatus, info.copyrightUrl = doc.info.copyrightUrl;
+        if (contact) info.author = doc.info.author, info.authorTitle = doc.info.authorTitle;
+        doc.info = std::move(info);
+    }
+    if (!doc.exif) return;
+    ExifFields f = exifFields(*doc.exif);
+    if (few) {
+        std::erase_if(f.main, [&](const ExifField& e) { return e.tag != 33432 && !(contact && e.tag == 315); }); // Copyright, Artist
+        std::erase_if(f.photo, [](const ExifField& e) { return e.tag != 36864; });                                // la version : le bloc existe par elle
+    } else if (kept == K::AllButCameraAndDevelop) {
+        std::erase_if(f.main, [](const ExifField& e) { return e.tag == 271 || e.tag == 272; });
+        // Les dates, leur fuseau et leurs fractions, le commentaire, l'auteur
+        std::erase_if(f.photo, [](const ExifField& e) {
+            return !(e.tag == 36864 || e.tag == 36867 || e.tag == 36868 || (e.tag >= 36880 && e.tag <= 36882) || e.tag == 37510 || (e.tag >= 37520 && e.tag <= 37522) || e.tag == 40961 || e.tag == 42032);
+        });
+    }
+    if (few || noPlace) f.gps.clear();
+    const bool empty = few && f.main.empty();
+    if (f.photo.empty()) f.photo.push_back({36864, 7, 4, {'0', '2', '3', '2'}});
+    auto block = empty ? std::vector<uint8_t>() : exifBlock(f);
+    doc.exif = block.empty() ? nullptr : std::make_shared<const std::vector<uint8_t>>(std::move(block));
+}
+
 // ---------------------------------------------------------------- Données brutes
 
 namespace {

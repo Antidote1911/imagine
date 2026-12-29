@@ -71,6 +71,10 @@ Density resourceDensity(std::span<const uint8_t> resources);
 // Le document porte-t-il des objets dynamiques emboîtés au-delà de ce qu'un PSD convertit (8 niveaux) ? Le contenu
 // des plus profonds y est écrit comme des pixels (PhotoCraft NESTED_CONTENTS, #22746). Un fichier lié garde le sien.
 bool psdFlattensNested(const Document& doc);
+// Un calque vidéo n'a que son image affichée dans un PSD, un PSB ou un TIFF à calques (PhotoCraft #30080). contentsHoldVideo :
+// de même dans les contenus de ses objets dynamiques incorporés, que ces fichiers convertissent
+bool holdsVideo(const Document& doc);
+bool contentsHoldVideo(const Document& doc);
 // Paquet XMP du fichier d'où vient le document ; vide sinon
 std::string psdXmp(const Document& doc);
 std::span<const uint8_t> psdExif(const Document& doc); // la ressource 1058, tant que doc garde son fichier

@@ -18,4 +18,12 @@ bool decodeTiffJpeg(std::span<const uint8_t> data, std::span<const uint8_t> tabl
 std::vector<uint8_t> encodeTiffJpeg(std::span<const uint8_t> pixels, int width, int height,
                                     int channels, int quality);
 
+// Un JPEG en couleurs, réduit de 2, 4 ou 8 fois tant que son grand côté garde longSide pixels : trois
+// octets par pixel, et son profil. Faux s'il n'est pas lisible ou pas en couleurs
+struct SmallJpeg {
+    int width = 0, height = 0;
+    std::vector<uint8_t> rgb, icc;
+};
+bool decodeSmallJpeg(std::span<const uint8_t> data, int longSide, SmallJpeg& out);
+
 } // namespace img

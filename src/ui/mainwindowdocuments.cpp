@@ -1,5 +1,6 @@
 // Vues des documents, transformations, panneau Informations et barre d'état.
 #include "mainwindow.h"
+#include "mainwindow_p.h"
 
 #include "actionspanel.h"
 #include "brushespanel.h"
@@ -833,9 +834,10 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
     });
     connect(canvas, &CanvasWidget::brushRasterizationRequested, this, [this, canvas] { canPaint(canvas->session(), false, true); });
     canvas->refuseHiddenPick = [this, canvas] { return canvas == currentCanvas() && layersPanel_ && layersPanel_->refuseHiddenPick(); };
-    connect(canvas, &CanvasWidget::refused, this, [this](const QString& text) {
+    connect(canvas, &CanvasWidget::refused, this, [this](const QString& text, bool help) {
         auto* box = new QMessageBox(QMessageBox::Information, tr("Imagine"), text, QMessageBox::Ok, this);
         box->setAttribute(Qt::WA_DeleteOnClose);
+        if (help) connect(box->addButton(tr("En savoir plus"), QMessageBox::HelpRole), &QAbstractButton::clicked, this, [] { mainwindow::openHelpPage(); });
         box->open(); // sans boucle : l'appui de la souris se termine
     });
     connect(canvas, &CanvasWidget::colorPicked, this, [this](const QColor& c, bool background) {
@@ -1985,6 +1987,11 @@ void MainWindow::placeStatusBars()
     for (size_t i = 0; i < feet.size(); ++i)
         if (feet[i].view && feet[i].view == currentCanvas()) main = i;
     QWidget* home = feet.empty() ? documents_ : feet[main].foot;
+    // Tous les pieds ont la hauteur de statusBar_, qui passe de l'un à l'autre : changer de document actif ne redimensionne aucune
+    // vue, pas même le temps de la déplacer, et l'image reste en place (PhotoCraft, pane_bar_heights)
+    const int height = statusBar_->isHidden() ? 0 : statusBar_->sizeHint().height();
+    for (const DocumentArea::Foot& f : feet)
+        if (f.foot->minimumHeight() != height || f.foot->maximumHeight() != height) f.foot->setFixedHeight(height);
     if (statusBar_->parentWidget() != home) {
         const bool shown = !statusBar_->isHidden();
         home->layout()->addWidget(statusBar_);
