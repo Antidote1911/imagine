@@ -17363,6 +17363,14 @@ Do you want to continue?</translation>
         <translation>File changed</translation>
     </message>
     <message>
+        <source>« %1 » a été modifié par une autre application pendant l&apos;enregistrement.</source>
+        <translation>“%1” was changed by another app while it was being saved.</translation>
+    </message>
+    <message>
+        <source>Une autre application l&apos;a modifié pendant l&apos;enregistrement. Sa version est gardée.</source>
+        <translation>Another app changed it while it was being saved. That version is kept.</translation>
+    </message>
+    <message>
         <source>« %1 » a été modifié par une autre application depuis que ce document l&apos;a ouvert ou enregistré.</source>
         <translation>“%1” was changed by another app after it was opened or saved here.</translation>
     </message>

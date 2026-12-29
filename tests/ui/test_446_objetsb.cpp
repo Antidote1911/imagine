@@ -322,7 +322,7 @@ private slots:
         Answers answers;
         save(w);
         QVERIFY(w.savingLate(s));
-        const bool all = how == "file.closeAll" || how == "quitter" || how == "autre"; // autre : le script ferme aussi le sien
+        const bool all = how == "file.closeAll" || how == "quitter" || how == "autre" || how == "file.closeOthers"; // autre : le script ferme aussi le sien
         if (how == "onglet") emit w.documentArea()->tabs()->tabCloseRequested(w.documentArea()->indexOf(c));
         else if (how == "quitter") QVERIFY(w.close());
         else if (how == "autre") QVERIFY(w.writeFile(beside, other->path()));
