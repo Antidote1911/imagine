@@ -288,7 +288,8 @@ private slots:
             }
     }
 
-    // Créer un rectangle… : un clic droit sur la largeur ou la hauteur choisit leur unité, retenue (PhotoCraft #7786)
+    // Créer un rectangle… : un clic droit sur la largeur ou la hauteur choisit l'unité de ce champ seul, que la
+    // boîte suivante oublie (PhotoCraft #7786, #7922)
     void shapeSizeUnits()
     {
         MainWindow w;
@@ -307,14 +308,17 @@ private slots:
                 auto* width = dlg->findChild<QDoubleSpinBox*>(QStringLiteral("shapeWidth"));
                 auto* height = dlg->findChild<QDoubleSpinBox*>(QStringLiteral("shapeHeight"));
                 QCOMPARE(width->actions().size(), qsizetype(6));
+                QCOMPARE(width->value(), 100.);
+                QCOMPARE(height->value(), 100.);
+                QVERIFY(width->actions()[0]->isChecked() && height->actions()[0]->isChecked());
                 if (first) {
-                    QCOMPARE(width->value(), 100.);
-                    QVERIFY(width->actions()[0]->isChecked());
-                    height->actions()[1]->trigger(); // pouces
+                    width->actions()[1]->trigger(); // pouces
+                    QVERIFY(width->suffix().contains(QStringLiteral("in")) && !height->suffix().contains(QStringLiteral("in")));
+                    QCOMPARE(width->value(), 1.);
+                    QCOMPARE(height->value(), 100.);
+                    QVERIFY(width->actions()[1]->isChecked() && height->actions()[0]->isChecked());
+                    width->setValue(1.5);
                 }
-                QVERIFY(width->suffix().contains(QStringLiteral("in")) && height->suffix().contains(QStringLiteral("in")));
-                QCOMPARE(width->value(), 1.);
-                width->setValue(1.5);
                 ++shown;
             });
             emit c->shapeDialogRequested(QPointF(20, 20));

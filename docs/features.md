@@ -2392,6 +2392,12 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - The text entries of a PNG (software, comment, generator settings…) stay in the saved file. **File > File Info**
   replaces the title, author, description and copyright.
 - **Placing** a large file no longer freezes the window: after half a second, a box lets you cancel.
+- **Find and Replace** opens the type layer and selects the word found in it, with the Type tool.
+- The embedded profile question can remember the answer for future images. **Edit > Color Settings** brings the question
+  back.
+- **Preferences > Export Clipboard**: when off, copied pixels can be pasted in Imagine, but not in other apps.
+- **Create Rectangle** and similar dialogs: width and height each have their own unit, back to pixels each time.
+- **Zoom Resizes Windows** also applies to 100%, 200%, Actual Size and Print Size.
 - In the **Character** panel, an out-of-range value is replaced by the closest one.
 - Type: Horizontal and Vertical Type and the two Type Mask tools (`T`): a click starts point text, a drag a paragraph box; font, style, size, anti-aliasing, alignment and colour in the options bar and in the floating Contextual Task Bar under the text being typed (font, size, colour, alignment, Warp Text; drag it by its grip, pin or reset its position, Window › Contextual Task Bar); Ctrl+Enter or Esc commits, Ctrl+. cancels; text layers stay editable through resizing and transforms; Type menu: anti-aliasing, orientation, Create Work Path, Convert to Shape, point/paragraph conversion, Rasterize Type Layer
 - While editing text, Alt+Backspace and Alt+Delete delete a word. Ctrl+Shift+L, C, R, J or F aligns the whole text left,

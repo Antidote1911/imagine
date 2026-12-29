@@ -189,6 +189,11 @@ private slots:
         const QList<QRgb> expected{qRgba(255, 0, 0, 255), qRgba(0, 0, 0, 0), qRgba(0, 0, 255, 255), qRgba(255, 0, 0, 255)};
         QCOMPARE(pixels("! XPM2\n! une remarque\n\n2 2 3 1\n! c #FF0000\n  c None\nb c #0000FF\n! \nb!\n"), expected);
         QCOMPARE(pixels("! XPM2\r\n2 2 3 1\r\n! c #FF0000\r\n  c None\r\nb c #0000FF\r\n! \r\nb!\r\n"), expected);
+        // Un guillemet et une barre oblique inverse sont des clés comme les autres, même par deux
+        QCOMPARE(pixels("! XPM2\n2 2 3 1\n\" c #FF0000\n  c None\n\\ c #0000FF\n\" \n\\\"\n"), expected);
+        QCOMPARE(pixels("! XPM2\n2 2 3 2\n\"\\ c #FF0000\n   c None\n\\\" c #0000FF\n\"\\  \n\\\"\"\\\n"), expected);
+        // Une image tronquée est refusée
+        QCOMPARE(pixels("! XPM2\n2 2 3 1\n\" c #FF0000\n"), QList<QRgb>());
     }
 
     // Enregistrer sous propose ICO, jusqu'à 256 pixels de côté (PhotoCraft #4357)

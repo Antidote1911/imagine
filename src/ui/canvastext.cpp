@@ -1235,7 +1235,7 @@ void CanvasWidget::commitText(bool byUser)
         // Masque de texte : la sélection prend la forme du texte
         if (!e.s.isEmpty() || !e.t.lists.empty())
             session_->combineText(e.t, e.op, tr("Outil Masque de texte"));
-    } else if (!byUser && !e.isNew && !e.stepped) {
+    } else if ((!byUser || e.shown) && !e.isNew && !e.stepped) {
         // rien à valider
     } else if (e.t.lists.empty() && (e.isNew ? e.s.trimmed().isEmpty() : e.s.isEmpty())) {
         if (e.isNew) session_->cancelText(); // rien de tapé : pas de calque

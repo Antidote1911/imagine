@@ -2598,6 +2598,14 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Les textes d'information d'un PNG (logiciel, commentaire, réglages d'un générateur…) restent dans le fichier
   enregistré. **Fichier › Informations** remplace le titre, l'auteur, la description et le copyright.
 - **Importer** un gros fichier ne fige plus la fenêtre : au-delà d'une demi-seconde, une boîte permet d'annuler.
+- **Rechercher et remplacer** ouvre le calque de texte et y choisit le mot trouvé, avec l'outil Texte.
+- La question du profil incorporé peut retenir la réponse pour les prochaines images. **Édition › Couleurs…** remet la
+  question.
+- **Préférences › Exporter le presse-papiers** : décoché, les pixels copiés se collent dans Imagine, mais pas dans les
+  autres applications.
+- **Créer un rectangle…** et les boîtes voisines : la largeur et la hauteur ont chacune leur unité, en pixels à chaque
+  ouverture.
+- **Le zoom redimensionne les fenêtres** vaut aussi pour 100 %, 200 %, Taille réelle et Taille d'impression.
 - Dans le panneau **Caractère**, une valeur hors plage est remplacée par la plus proche.
 - Texte : outils Texte horizontal et vertical et les deux Masques de texte (`T`) : un clic pose un texte de point, un glisser un cadre de paragraphe ; police, style, taille, lissage, alignement et couleur dans la barre d'options et dans la barre des tâches contextuelle qui flotte sous le texte saisi (police, corps, couleur, alignement, texte déformé ; déplacée par sa poignée, position épinglée ou réinitialisée, Fenêtre › Barre des tâches contextuelle) ; Ctrl + Entrée ou Échap valide, Ctrl + . annule ; les calques de texte restent modifiables après une taille d'image ou une transformation ; menu Texte : lissage, orientation, Créer un tracé de travail, Convertir en forme, conversion point/paragraphe, Pixelliser le calque de texte
 - Pendant la saisie d'un texte, Alt+Retour arrière et Alt+Suppr effacent un mot. Ctrl+Maj+L, C, R, J ou F aligne tout le

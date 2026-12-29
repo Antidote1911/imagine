@@ -21,6 +21,7 @@ QString keptOriginal(const Session* s, const QString& path); // pourquoi ce fich
 bool savesCopy(const Session* s, const QString& path, const imageio::WriteOptions& options);
 std::vector<int> chosenComponents(const CanvasWidget* c, Tool tool);
 bool clipboardHasImage(const QMimeData* data);
+QImage copiedImage(); // celle du presse-papiers, ou de la dernière copie quand « Exporter le presse-papiers » est décoché
 bool clipboardIsLayer(); // un seul calque de pixels ou de texte, copié entier dans Imagine
 std::optional<QColor> opColor(const std::string& text);
 QString nextLayerName(const img::Document& doc, const QString& base);

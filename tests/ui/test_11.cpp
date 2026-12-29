@@ -5383,9 +5383,8 @@ private slots:
             QCOMPARE(dlg.foundLayer(), high);
             QVERIFY(canvas->textMatch() && canvas->textMatch()->layer == s->doc().layer(high).uid);
             QCOMPARE(canvas->textMatch()->start, 5);
-            const QImage with = canvas->grab().toImage();
-            canvas->showTextMatch({});
-            QVERIFY(canvas->grab().toImage() != with); // surlignée dans l'image
+            QVERIFY(canvas->isEditingText());
+            QCOMPARE(canvas->textSelection(), std::pair(5, 9)); // choisie dans la saisie du calque (PhotoCraft #14667)
             QVERIFY(dlg.findNext() && dlg.findNext());
             QCOMPARE(dlg.foundLayer(), low);
             QVERIFY(dlg.replace());

@@ -36,6 +36,7 @@
 
 #include <atomic>
 #include <climits>
+#include <cctype>
 #include <cmath>
 #include <cstring>
 #include <map>
@@ -675,10 +676,19 @@ static QByteArray withOnePlane(const QByteArray& data)
     return fixed;
 }
 
-// XPM2, le même texte sans les guillemets du C : Qt ne lit que XPM3 (PhotoCraft #4264)
-static QByteArray asXpm3(const QByteArray& data)
+// XPM2, le même texte sans les guillemets du C : Qt ne lit que XPM3 (PhotoCraft #4264). Un guillemet y est une clé comme
+// une autre ; en XPM3 il finirait la ligne : un caractère absent du fichier prend sa place
+static QByteArray asXpm3(QByteArray data)
 {
     if (!data.startsWith("! XPM2\n") && !data.startsWith("! XPM2\r\n")) return data;
+    if (data.contains('"')) {
+        char other = '#';
+        while (other <= '~' && data.contains(other)) ++other;
+        if (other > '~')
+            for (other = 1; other < ' ' && (data.contains(other) || std::isspace(static_cast<uchar>(other)));) ++other;
+        if (other == ' ') return {}; // plus aucun de libre : illisible
+        data.replace('"', other);
+    }
     QByteArray out("/* XPM */\nstatic char* image[] = {\n");
     bool header = false;
     for (QByteArray line : data.mid(data.indexOf('\n') + 1).split('\n')) {

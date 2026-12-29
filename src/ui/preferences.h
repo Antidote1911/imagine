@@ -30,6 +30,7 @@ struct Preferences {
     bool autoShowHome = true; // au lancement et après la fermeture du dernier document
     bool shiftKeyForTools = true; // « Utiliser Maj pour changer d'outil »
     bool resizeImageDuringPlace = true;
+    bool exportClipboard = true; // « Exporter le presse-papiers » : les pixels copiés se collent aussi ailleurs que dans Imagine
     bool alwaysCreateSmartObjectsWhenPlacing = true;
     bool skipTransformWhenPlacing = false;
     bool createNewLayerWhenBrushing = false;

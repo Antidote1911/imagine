@@ -1568,6 +1568,12 @@ bool askOpenProfile(QWidget* parent, const QString& name, img::Document& doc, bo
         add(Couleur::tr("Convertir vers l'espace de travail (%1)").arg(working), img::OpenAction::Convert);
         add(Couleur::tr("Ignorer le profil incorporé (sans gestion des couleurs)"), img::OpenAction::Discard);
     }
+    // Le choix devient la règle de ce mode dans Couleurs…, qui ne demande plus à l'ouverture (PhotoCraft #5208)
+    auto* remember = new QCheckBox(Couleur::tr("Mémoriser ce choix pour les prochaines images"));
+    remember->setObjectName(QStringLiteral("openRemember"));
+    remember->setToolTip(Couleur::tr("Pour que la question revienne : Édition › Couleurs…, Non-concordances des profils, Demander à l'ouverture."));
+    remember->setVisible(!q->missing);
+    outer->addWidget(remember);
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
     outer->addWidget(buttons);
     QObject::connect(buttons, &QDialogButtonBox::accepted, &d, &QDialog::accept);
@@ -1577,6 +1583,13 @@ bool askOpenProfile(QWidget* parent, const QString& name, img::Document& doc, bo
         if (b->isChecked()) {
             if (a == img::OpenAction::Convert || a == img::OpenAction::AssignWorking) awaitWorking(doc.color.format.mode);
             img::resolveOpen(doc, a);
+            if (remember->isChecked()) {
+                img::ColorSettings& now = img::colorSettings();
+                (space == IccSpace::Cmyk ? now.policyCmyk : space == IccSpace::Gray ? now.policyGray : now.policyRgb) =
+                    a == img::OpenAction::Convert ? img::ColorPolicy::Convert : a == img::OpenAction::Discard ? img::ColorPolicy::Off : img::ColorPolicy::Preserve;
+                now.askMismatch = false;
+                saveSettings();
+            }
             if (modified) *modified = a == img::OpenAction::AssignWorking || (a == img::OpenAction::Convert && q->suggested == img::OpenAction::Preserve);
         }
     return true;

@@ -40,6 +40,12 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 ### Après la version 0.48.0
 
+- [x] Recherche, profils et presse-papiers, série 442 (`test_447_objetsa.cpp`) : l'occurrence est choisie dans la saisie de son
+      calque (#14667), « Mémoriser ce choix » du profil incorporé (#5208), Exporter le presse-papiers (#1986), une unité par champ
+      dans Créer une forme (#7922), fenêtre qui suit 100 % et 200 % (#18194), guillemet dans un XPM2.
+- [ ] PDF des plans de travail : pages en RVB, comme PhotoCraft. Des pages CMJN ou grises seraient un choix propre à Imagine. À
+      décider.
+- [ ] Exporter le presse-papiers : à essayer avec un autre logiciel ouvert.
 - [x] Calculs de fond : ils gardent les réglages de couleur de leur départ, série 441 (`testWritingACopyWhileEditing`, à jouer
       aussi sous ThreadSanitizer). Tout nouveau fil passe par `img::withColorSettings`.
 - [x] Peinture et boîtes, série 441 (`test_441_peinture.cpp`) : alertes des Yeux rouges (#12574), cadran d'angle (#3152), balise

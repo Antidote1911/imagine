@@ -7039,6 +7039,14 @@ Working: %3</translation>
         <source>Profil de l&apos;écran : %1</source>
         <translation>Screen profile: %1</translation>
     </message>
+    <message>
+        <source>Mémoriser ce choix pour les prochaines images</source>
+        <translation>Remember this choice for future images</translation>
+    </message>
+    <message>
+        <source>Pour que la question revienne : Édition › Couleurs…, Non-concordances des profils, Demander à l&apos;ouverture.</source>
+        <translation>To be asked again: Edit › Color Settings…, Profile Mismatches, Ask When Opening.</translation>
+    </message>
 </context>
 <context>
     <name>CropSettings</name>
@@ -23885,6 +23893,10 @@ Use higher values to reduce the shakiness of brush strokes</translation>
     <message>
         <source>Montre chaque trait sans attendre le rafraîchissement de l&apos;écran ; l&apos;image peut se déchirer. Sous Wayland, toujours actif. Prend effet au prochain lancement.</source>
         <translation>Shows each stroke without waiting for the screen refresh; the image may tear. Always on under Wayland. Takes effect at the next launch.</translation>
+    </message>
+    <message>
+        <source>Les pixels copiés peuvent aussi être collés dans les autres applications.</source>
+        <translation>Copied pixels can be pasted into other apps too.</translation>
     </message>
 </context>
 <context>

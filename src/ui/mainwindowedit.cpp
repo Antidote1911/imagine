@@ -389,6 +389,7 @@ struct ExactClip {
     std::shared_ptr<const img::Document> layers{}; // copiés entiers, sans sélection ; vide pour des pixels
     std::optional<std::pair<uint64_t, QPoint>> board{};
     std::optional<img::DocumentColor> color{}; // couleurs du document copié ; vide pour une couche ou un masque
+    QImage unshared{}; // l'image, quand « Exporter le presse-papiers » est décoché et qu'elle ne sort pas d'Imagine
 };
 static ExactClip& exactClip()
 {
@@ -439,13 +440,27 @@ static QImage copiedFileImage(const QMimeData* data, QString* why)
     }
     return {};
 }
+static QByteArray clipTag() { return QByteArray::number(QCoreApplication::applicationPid()) + '-' + QByteArray::number(exactClip().id); }
+// Le presse-papiers est la dernière copie d'Imagine, pas celle d'un autre logiciel
+static bool ownClip(const QMimeData* data)
+{
+    const QList<QByteArray> origin = data ? data->data(QLatin1String(kOriginMime)).split(' ') : QList<QByteArray>();
+    return origin.size() == 3 && origin[2] == clipTag();
+}
+static bool unsharedClip(const QMimeData* data) { return !exactClip().unshared.isNull() && ownClip(data); }
+QImage mainwindow::copiedImage()
+{
+    const QMimeData* data = QApplication::clipboard()->mimeData();
+    return unsharedClip(data) ? exactClip().unshared : data && data->hasImage() ? QApplication::clipboard()->image() : QImage();
+}
 bool mainwindow::clipboardHasImage(const QMimeData* data)
 {
-    return data && (!copiedImageFiles(data).isEmpty() || data->hasImage() || data->hasFormat(QStringLiteral("image/svg+xml")) || !clipboardSvgText(data).isEmpty());
+    return data && (unsharedClip(data) || !copiedImageFiles(data).isEmpty() || data->hasImage() || data->hasFormat(QStringLiteral("image/svg+xml")) || !clipboardSvgText(data).isEmpty());
 }
 static QImage clipboardImage(const QMimeData* data, QString* why = nullptr)
 {
     if (!data) return {};
+    if (unsharedClip(data)) return exactClip().unshared;
     if (const QImage file = copiedFileImage(data, why); !file.isNull()) return file; // avant l'icône que le gestionnaire y joint
     if (data->hasImage())
         if (const QImage image = QApplication::clipboard()->image(); !image.isNull()) return image;
@@ -463,13 +478,6 @@ static QImage clipboardImage(const QMimeData* data, QString* why = nullptr)
     };
     const QImage native = drawn(data->data(QStringLiteral("image/svg+xml")));
     return native.isNull() ? drawn(clipboardSvgText(data)) : native; // un SVG natif illisible laisse la place au texte
-}
-static QByteArray clipTag() { return QByteArray::number(QCoreApplication::applicationPid()) + '-' + QByteArray::number(exactClip().id); }
-// Le presse-papiers est la dernière copie d'Imagine, pas celle d'un autre logiciel
-static bool ownClip(const QMimeData* data)
-{
-    const QList<QByteArray> origin = data ? data->data(QLatin1String(kOriginMime)).split(' ') : QList<QByteArray>();
-    return origin.size() == 3 && origin[2] == clipTag();
 }
 bool mainwindow::clipboardIsLayer()
 {
@@ -526,12 +534,13 @@ bool MainWindow::copy(bool merged)
     if (image.isNull()) return false;
     // L'image (alpha droit, pour les autres logiciels) et sa position, que seul Imagine relit
     auto* data = new QMimeData;
-    data->setImageData(image.convertToFormat(QImage::Format_ARGB32));
+    image = image.convertToFormat(QImage::Format_ARGB32);
+    if (prefs_.exportClipboard) data->setImageData(image);
     // Le troisième nombre dit quelles valeurs exactes vont avec l'image, si le presse-papiers n'a pas changé depuis
     const bool boards = std::ranges::any_of(s->doc().layers(), [](const img::Layer& l) { return bool(l.artboard); });
     const bool layers = merged || !(s->grayTarget() || s->colorsTargeted());
     exactClip() = {std::move(exact), s, exactClip().id + 1, layers && !boards ? s->docRect().size() : QSize(), s->doc().resolution, whole, whole ? board : std::nullopt,
-                   layers ? std::optional(s->doc().color) : std::nullopt};
+                   layers ? std::optional(s->doc().color) : std::nullopt, prefs_.exportClipboard ? QImage() : image};
     data->setData(QLatin1String(kOriginMime), QByteArray::number(origin.x()) + ' ' + QByteArray::number(origin.y()) + ' ' + clipTag());
     QApplication::clipboard()->setMimeData(data);
     return true;
@@ -1731,7 +1740,7 @@ void MainWindow::renameLayersDialog(Session& s)
 bool MainWindow::canPurgeClipboard() const
 {
     const QMimeData* m = QApplication::clipboard()->mimeData();
-    return styleClipboard_.has_value() || (m && m->hasImage());
+    return styleClipboard_.has_value() || (m && m->hasImage()) || unsharedClip(m);
 }
 
 // Panneau Historique › Purger l'historique du fichier : seul un nouvel enregistrement l'ôte vraiment du fichier
@@ -1777,7 +1786,8 @@ void MainWindow::purge(int what)
     if (what == 0) s->purgeUndo();
     if (what == 1 || what == 3) {
         styleClipboard_.reset();
-        if (const QMimeData* m = QApplication::clipboard()->mimeData(); m && m->hasImage()) QApplication::clipboard()->clear();
+        if (const QMimeData* m = QApplication::clipboard()->mimeData(); m && (m->hasImage() || unsharedClip(m))) QApplication::clipboard()->clear();
+        exactClip().unshared = {};
         exactClip().pixels = {};
         exactClip().source.clear();
         exactClip().layers.reset();
