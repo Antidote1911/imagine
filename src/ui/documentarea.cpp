@@ -1309,6 +1309,10 @@ DocumentArea::FloatFrame* DocumentArea::newFrame(QWidget* view)
     connect(f->close, &QToolButton::clicked, this, [this, f] { emit closeRequested(indexOf(f->view())); });
     connect(f->pane, &QTabWidget::tabCloseRequested, this, [this, f](int i) { emit closeRequested(indexOf(f->pane->widget(i))); });
     offerMenu(f->pane);
+    f->bar->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(f->bar, &QWidget::customContextMenuRequested, this, [this, f](QPoint pos) {
+        if (f->bar->childAt(pos) != f->close) emit titleMenuRequested(f->view(), f->bar->mapToGlobal(pos));
+    });
     connect(f->pane, &QTabWidget::currentChanged, this, [this, f](int i) {
         if (rebuilding_ || i < 0) return;
         f->sync();

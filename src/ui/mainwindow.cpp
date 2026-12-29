@@ -1132,6 +1132,10 @@ void MainWindow::createDocks()
         tabs_->setCurrentIndex(area_->indexOf(view));
         execContextMenu(tabContextItems(front, true), at);
     });
+    connect(area_, &DocumentArea::titleMenuRequested, this, [this](QWidget* view, QPoint at) {
+        tabs_->setCurrentIndex(area_->indexOf(view)); // les commandes portent sur ce document, devenu actif
+        execContextMenu(titleBarItems(), at);
+    });
     connect(area_, &DocumentArea::floatingPressed, this, [](QWidget* view) { static_cast<CanvasWidget*>(view)->ignoreActivatingClick(); });
     connect(area_, &DocumentArea::panesAboutToGo, this, [this] { // statusBar_ ne part pas avec le pied qui la porte
         if (!statusBar_ || !documents_ || statusBar_->parentWidget() == documents_) return;

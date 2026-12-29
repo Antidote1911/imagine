@@ -55,6 +55,51 @@ class UiTest433Peinture : public UiTests {
     }
 
 private slots:
+    // Clic droit sur la barre de titre d'une fenêtre flottante : les commandes de son document, devenu actif (PhotoCraft #27778)
+    void floatingTitleBarMenu()
+    {
+        MainWindow w;
+        QVERIFY(shown(w));
+        w.newDocument(100, 80, true);
+        CanvasWidget* one = w.currentCanvas();
+        w.newDocument(60, 40, true);
+        CanvasWidget* two = w.currentCanvas();
+        auto* area = w.findChild<DocumentArea*>();
+        area->floatAll();
+        QVERIFY(one != two && w.currentCanvas() == two);
+        QWidget* frame = area->floatingFrame(one);
+        QVERIFY(frame && frame != area->floatingFrame(two));
+        auto* bar = frame->findChild<QWidget*>(QStringLiteral("floatingTitle"));
+        const QStringList rows{QStringLiteral("Dupliquer…"), QStringLiteral("Taille de l'image…"), QStringLiteral("Taille de la zone de travail…"),
+                               QStringLiteral("Informations…"), QStringLiteral("Imprimer…")};
+        QCOMPARE(menuRows(bar, {20, 10}), rows);
+        QCOMPARE(w.currentCanvas(), one);
+        QVERIFY(area->isFloating(one));
+        // Le bouton Fermer n'a pas de menu
+        QCOMPARE(menuRows(bar, frame->findChild<QWidget*>(QStringLiteral("floatingClose"))->geometry().center()), QStringList());
+        // Une ligne agit sur ce document
+        bool sized = false;
+        const auto size = [&] {
+            QTimer::singleShot(0, &w, [&] {
+                if (auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget())) {
+                    sized = true;
+                    dlg->reject();
+                }
+            });
+        };
+        menuRows(bar, {20, 10}, rows[1], size);
+        QVERIFY(sized);
+        // Document fermé pendant que le menu est ouvert : la commande n'atteint pas l'autre
+        sized = false;
+        menuRows(bar, {20, 10}, rows[1], [&] {
+            area->removeDocument(area->indexOf(one));
+            size();
+        });
+        QCoreApplication::processEvents();
+        QCOMPARE(w.currentCanvas(), two);
+        QVERIFY(!sized);
+    }
+
     // Balance des couleurs : « Conserver la luminosité » confirmé sert à la boîte et aux calques suivants, pas celui d'une boîte annulée
     void colorBalanceKeepsLuminosityChoice()
     {
