@@ -1868,7 +1868,10 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
     connect(fillCommit_, &QTimer::timeout, this, [this] {
         if (session_) session_->commitLayerFillOpacity();
     });
-    for (QSpinBox* field : {opacity_, fill_}) field->installEventFilter(this);
+    for (QSpinBox* field : {opacity_, fill_}) {
+        field->setKeyboardTracking(false); // une valeur tapée compte entière, à Entrée, à Tab ou en quittant le champ (PhotoCraft #19890)
+        field->installEventFilter(this);
+    }
     rebuild();
     widenFields(this);
 }
@@ -2266,10 +2269,29 @@ bool LayersPanel::eventFilter(QObject* watched, QEvent* event)
         else if (t == QEvent::KeyPress || t == QEvent::ShortcutOverride) {
             const int key = static_cast<QKeyEvent*>(event)->key();
             const bool enter = key == Qt::Key_Return || key == Qt::Key_Enter;
+            const auto keep = [&] { // l'état d'historique aussitôt
+                field->interpretText();
+                QTimer* late = watched == opacity_ ? opacityCommit_ : fillCommit_;
+                if (!late->isActive() || !session_) return;
+                late->stop();
+                watched == opacity_ ? session_->commitLayerOpacity() : session_->commitLayerFillOpacity();
+            };
+            // Tab et Maj + Tab gardent la valeur et vont à l'autre des deux champs, prêt à être remplacé (PhotoCraft #19889)
+            if (key == Qt::Key_Tab || key == Qt::Key_Backtab) {
+                event->accept();
+                if (t == QEvent::KeyPress) {
+                    keep();
+                    QSpinBox* other = watched == opacity_ ? fill_ : opacity_;
+                    if (!other->isEnabled()) other = field;
+                    other->setFocus(Qt::TabFocusReason);
+                    other->selectAll();
+                }
+                return true;
+            }
             if (enter || key == Qt::Key_Escape) {
                 event->accept();
                 if (t == QEvent::KeyPress) {
-                    if (enter) field->interpretText();
+                    if (enter) keep();
                     else field->setValue(fieldBefore_);
                     emit fieldLeft();
                 }
@@ -3068,8 +3090,9 @@ void LayersPanel::rebuild()
             pixels |= board || (l.hasPixels() && !l.group && !l.text && !l.smart && !l.fill && !l.shape && !l.adjustment && !l.filterLayer);
             position |= board || !l.group;
         }
-        opacity_->setValue((a->opacity * 100 + 127) / 255);
-        fill_->setValue((a->fillOpacity * 100 + 127) / 255);
+        // La même valeur n'est pas remise : elle effacerait celle qu'on tape
+        if (const int v = (a->opacity * 100 + 127) / 255; opacity_->value() != v) opacity_->setValue(v);
+        if (const int v = (a->fillOpacity * 100 + 127) / 255; fill_->value() != v) fill_->setValue(v);
         // « Tout verrouiller » coche les autres verrous et les grise, ainsi que le mode et l'opacité. L'arrière-plan
         // a ses pixels transparents et sa position verrouillés, et tous les verrous grisés, comme dans Photoshop.
         const bool all = a->locks & img::LockAll, background = a->background;
