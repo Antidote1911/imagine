@@ -110,6 +110,92 @@ private slots:
         QVERIFY(three && three->colors.size() == 3 && three->transparent == 1);
         QCOMPARE(colorui::readTable(file(3, 1).first(768), QStringLiteral("act"))->colors.size(), size_t(256));
     }
+
+    // Aperçu du motif : le Tampon et le Correcteur, seuls, passent d'un bord de l'image à l'autre, et leur source se répète
+    // (PhotoCraft #8883, #4997)
+    void cloneStrokesWrapInPatternPreview()
+    {
+        MainWindow w;
+        CanvasWidget* canvas = open(w, 96, 64);
+        QVERIFY(canvas);
+        Session* s = canvas->session();
+        // Rouge à droite de 80, vert à gauche de 16, blanc entre les deux
+        s->doc().layer(0).pixels.fillRect({80, 0, 16, 64}, {255, 0, 0, 255});
+        s->doc().layer(0).pixels.fillRect({0, 0, 16, 64}, {0, 255, 0, 255});
+        s->commit(QStringLiteral("Bandes"));
+        ToolState& t = w.tools();
+        const auto at = [&](double x, double y) { return canvas->fromDoc({x, y}).toPoint(); };
+        const auto pixel = [&](int x, int y) { return s->doc().layer(0).pixels.pixel(x, y); };
+        const img::Rgba8 red{255, 0, 0, 255}, green{0, 255, 0, 255}, white{255, 255, 255, 255};
+        const auto stroke = [&](Tool tool, bool wrap, QPointF from, QPointF to) {
+            canvas->setPatternPreview(wrap);
+            w.setTool(tool);
+            t.activeBrush().size = 10;
+            t.activeBrush().hardness = 1;
+            QTest::mousePress(canvas, Qt::LeftButton, {}, at(from.x(), from.y()));
+            QTest::mouseMove(canvas, at(to.x(), to.y()));
+            QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(to.x(), to.y()));
+        };
+        const auto source = [&](double x, double y) {
+            CloneSlot& slot = t.clone.slot();
+            slot = {};
+            slot.source = QPointF(x, y);
+            slot.owner = s;
+            t.clone.aligned = false;
+        };
+        // La source part du blanc à 50, la destination du bord droit : le trait revient à gauche, en blanc
+        source(50, 30);
+        stroke(Tool::CloneStamp, true, {88, 30}, {104, 30});
+        QCOMPARE(pixel(88, 30), white);
+        QCOMPARE(pixel(94, 30), white);
+        QCOMPARE(pixel(2, 30), white);
+        QCOMPARE(pixel(8, 30), white);
+        QCOMPARE(pixel(15, 30), green);
+        QCOMPARE(pixel(8, 40), green);
+        s->undo();
+        stroke(Tool::CloneStamp, false, {88, 30}, {104, 30});
+        QCOMPARE(pixel(94, 30), white);
+        QCOMPARE(pixel(8, 30), green);
+        s->undo();
+        // La source sort à droite : elle continue par le vert de la gauche
+        source(90, 30);
+        stroke(Tool::CloneStamp, true, {40, 30}, {56, 30});
+        QCOMPARE(pixel(42, 30), red);
+        QCOMPARE(pixel(54, 30), green);
+        s->undo();
+        // L'incrustation montre cette source répétée
+        t.clone.brush.size = 20;
+        t.clone.overlay = {};
+        t.clone.overlay.opacity = 90;
+        QTest::mouseMove(canvas, at(20, 50));
+        QTest::mouseMove(canvas, at(50, 30));
+        const auto shown = [&](double x, double y) { return canvas->grab().toImage().pixelColor(at(x, y)); };
+        QTRY_VERIFY(shown(43, 30).red() > 200 && shown(43, 30).green() < 60);
+        QVERIFY(shown(57, 30).green() > 200 && shown(57, 30).red() < 60);
+        t.clone.overlay = {};
+        // Un appui sur une copie voisine peint l'image
+        source(50, 30);
+        QVERIFY(QRect(canvas->rect()).contains(at(100, 30)));
+        stroke(Tool::CloneStamp, true, {100, 30}, {100, 30});
+        QCOMPARE(pixel(4, 30), white);
+        s->undo();
+        // Le Pinceau s'arrête au bord
+        t.foreground = Qt::black;
+        stroke(Tool::Brush, true, {88, 30}, {104, 30});
+        QCOMPARE(pixel(94, 30), (img::Rgba8{0, 0, 0, 255}));
+        QCOMPARE(pixel(8, 30), green);
+        s->undo();
+        // Correcteur, « Remplacer » : la source telle quelle, des deux côtés
+        source(50, 30);
+        t.heal.aligned = false;
+        t.heal.usePattern = false;
+        t.heal.replace = true;
+        stroke(Tool::Healing, true, {88, 30}, {104, 30});
+        QTRY_VERIFY(!s->healing());
+        QCOMPARE(pixel(90, 30), white);
+        QCOMPARE(pixel(6, 30), white);
+        QCOMPARE(pixel(6, 45), green);
+    }
 };
 
 static const UiTestsIn<UiTest424Peinture> registered;

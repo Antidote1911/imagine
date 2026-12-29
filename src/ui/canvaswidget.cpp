@@ -101,6 +101,30 @@ PixelReader cloneReader(Session* src, CloneSample sample, bool ignoreAdjustments
     return doc ? PixelReader::of(img::mergedPlane(*doc)) : PixelReader{};
 }
 
+// La source répétée à chaque pas de l'image, comme l'affiche l'Aperçu du motif (PhotoCraft #8883)
+PixelReader tiledReader(PixelReader read, int width, int height)
+{
+    const auto in = [](int v, int n) { return (v % n + n) % n; };
+    const bool concurrent = read.concurrent();
+    return std::move(PixelReader([read, in, width, height](int x, int y) { return read(in(x, width), in(y, height)); },
+                                 [read, in, width, height](const img::DocumentColor& c, int x, int y, float* px) { read.read(c, in(x, width), in(y, height), px); })
+                         .setConcurrent(concurrent));
+}
+
+// Les copies d'un trait qui part de at, à chaque pas de l'image : ce qui sort par un bord revient par l'autre. Deux images de
+// part et d'autre de celle du départ, plus ce que couvre une pointe plus grande que l'image
+std::vector<img::Mirror> tileCopies(const img::Rect& image, QPointF at, float size)
+{
+    const auto reach = [size](int side) { return std::min(2 + static_cast<int>(std::ceil(size / 2 / static_cast<float>(side))), 6); };
+    const int nx = reach(image.w), ny = reach(image.h);
+    const int bx = static_cast<int>(std::floor(at.x() / image.w)), by = static_cast<int>(std::floor(at.y() / image.h));
+    std::vector<img::Mirror> out;
+    for (int j = by - ny; j <= by + ny; ++j)
+        for (int i = bx - nx; i <= bx + nx; ++i)
+            if (i || j) out.push_back({.tx = -static_cast<double>(i) * image.w, .ty = -static_cast<double>(j) * image.h});
+    return out;
+}
+
 // Le pixel (x, y) de la destination lit la source en point + M · (centre du pixel − ancre) : sans transformation, un
 // simple décalage entier ; sinon, bilinéaire sur les pixels prémultipliés (règle de PhotoCraft, Mapping)
 PixelReader cloneMapping(PixelReader read, const CloneSlot& slot, QPointF anchor)
@@ -1536,7 +1560,8 @@ void CanvasWidget::paintCloneOverlay(QPainter& p)
         const int half = static_cast<int>(std::ceil(tip.size)) + 2;
         const int left = static_cast<int>(std::floor(at.x())) - half, top = static_cast<int>(std::floor(at.y())) - half;
         const QRect seen = QRectF(toDoc({0, 0}), toDoc(QPointF(width(), height()))).normalized().toAlignedRect();
-        const QRect area = QRect(left, top, 2 * half + 1, 2 * half + 1).intersected(viewTransformed() ? session_->docRect() : seen.intersected(session_->docRect()));
+        const QRect tipArea = QRect(left, top, 2 * half + 1, 2 * half + 1);
+        const QRect area = patternPreview_ ? (viewTransformed() ? tipArea : tipArea.intersected(seen)) : tipArea.intersected(viewTransformed() ? session_->docRect() : seen.intersected(session_->docRect()));
         if (!area.isEmpty()) {
             img::Plane dab;
             img::BrushStroke(dab, tip, {255, 255, 255, 255}, false, {area.x(), area.y(), area.width(), area.height()})
@@ -1550,7 +1575,8 @@ void CanvasWidget::paintCloneOverlay(QPainter& p)
             QPainter q(&shown);
             q.setRenderHint(QPainter::SmoothPixmapTransform, !slot.identity());
             q.setTransform(toDocument * QTransform::fromTranslate(-area.x(), -area.y()));
-            q.drawImage(QPointF(0, 0), image);
+            if (patternPreview_) q.fillRect(q.transform().inverted().mapRect(QRectF(shown.rect())), QBrush(image)); // répétée (#8883)
+            else q.drawImage(QPointF(0, 0), image);
             q.resetTransform();
             q.setCompositionMode(QPainter::CompositionMode_DestinationIn);
             q.drawImage(QPointF(0, 0), cover);
@@ -5271,13 +5297,17 @@ std::optional<PaintPlan> CanvasWidget::clonePlan(const img::Layer& layer, const 
         }
         CloneSlot how = slot;
         how.owner.clear(); // un autre fil peut lire le reste
+        if (patternPreview_)
+            read = [read = std::move(read), w = sourceSession->doc().width(), h = sourceSession->doc().height()](const img::Rect*) { return tiledReader(read(nullptr), w, h); };
         plan.source = [read = std::move(read), how, anchor](const img::Rect* reach) {
             if (!reach) return cloneMapping(read(nullptr), how, anchor);
             const img::Rect from = cloneReach(how, anchor, *reach);
             return cloneMapping(read(&from), how, anchor);
         };
         if (sourceSession != session_) plan.sourceOf = [source = plan.source](const img::Plane&) { return source(nullptr); };
-        else if (sample == CloneSample::Current) plan.sourceOf = [how, anchor](const img::Plane& p) { return cloneMapping(PixelReader::of(p), how, anchor); };
+        else if (sample == CloneSample::Current) plan.sourceOf = [how, anchor, tile = patternPreview_, w = session_->doc().width(), h = session_->doc().height()](const img::Plane& p) {
+            return cloneMapping(tile ? tiledReader(PixelReader::of(p), w, h) : PixelReader::of(p), how, anchor);
+        };
         if (quiet) {
             const auto m = slot.matrix();
             plan.sourceKey = QStringLiteral("%1/%2/%3/%4/").arg(quintptr(sourceSession)).arg(sourceSession->changes()).arg(int(sample)).arg(ignoreAdjustments) +
@@ -5285,6 +5315,11 @@ std::optional<PaintPlan> CanvasWidget::clonePlan(const img::Layer& layer, const 
         }
     }
     plan.brush = healing ? tools_->heal.brush : c.brush;
+    // Aperçu du motif : de tous les outils, le Tampon et le Correcteur seuls passent d'un bord à l'autre (PhotoCraft #8883)
+    if (patternPreview_) {
+        plan.copies = tileCopies(session_->doc().bounds(), docPos, plan.brush.size);
+        plan.sourceKey += QStringLiteral("/motif");
+    }
     plan.brush.mode = usableMode(plan.brush.mode, session_->targetHasTransparency(), !mask);
     plan.keepAlpha = !mask && layer.transparencyLocked();
     plan.ink = !healing && session_->spotTarget();
@@ -5709,6 +5744,7 @@ void CanvasWidget::beginPaint(img::Layer* layer, QPointF docPos, double pressure
             heal_.emplace(Heal{*destination, img::Plane{}, plan->source(nullptr), plan->sourceOf, std::nullopt});
             heal_->low = heal_->high = docPos;
             stroke_.emplace(heal_->mask, brush, plan->color, false, session_->doc().bounds(), session_->doc().selection());
+            if (!plan->copies.empty()) stroke_->setMirrors(plan->copies);
         } else {
             stroke_.emplace(*destination, brush, plan->color, false, session_->doc().bounds(), session_->doc().selection());
             plan->dress(*stroke_);

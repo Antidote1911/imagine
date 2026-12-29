@@ -844,7 +844,8 @@ void BrushStroke::prepare()
     plainTip_ = s_.tip || s_.aliased || s_.hardness >= 1;
     mixing_ = s_.colorDynamics.enabled && s_.colorDynamics.perTip && !erase_ && !source_ && !dabColor_;
     wetMeasured_ = measuredWetEdges(s_, erase_);
-    measuredTip_ = mirrors_.empty() && !localMirror_ && !dual_ && measuredSampledTip(s_, exact_ ? exact_->format.sample : SampleType::U8);
+    const bool shifted = std::ranges::all_of(mirrors_, [](const Mirror& m) { return m.a == 1 && m.b == 0 && m.c == 0 && m.d == 1; });
+    measuredTip_ = shifted && !localMirror_ && !dual_ && measuredSampledTip(s_, exact_ ? exact_->format.sample : SampleType::U8);
 }
 
 // La couleur d'un tampon : celle du trait, ou celle qu'a tirée la Dynamique de la couleur, à sa précision

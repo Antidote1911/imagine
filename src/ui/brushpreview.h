@@ -22,6 +22,7 @@
 #include <mutex>
 #include <optional>
 #include <unordered_map>
+#include <vector>
 
 // Ce que lit un outil (point source, motif, état d'historique), figé : lu à la première demande, qui peut être longue
 class LazySource {
@@ -49,6 +50,7 @@ struct PaintPlan {
     img::ToolColor color;
     bool erase = false, keepAlpha = false, lab8 = false, channelMultiply = false, ink = false, toneSource = false;
     std::optional<img::Symmetry> symmetry;
+    std::vector<img::Mirror> copies; // Aperçu du motif : le trait repris à chaque pas de l'image (sourceKey en répond)
     std::function<img::ToolColor(const img::ToolColor&)> target; // BrushStroke::setTargetColor
     std::function<std::optional<float>(const img::ToolColor&)> level; // BrushStroke::setComponentLevel
     // Ce que l'outil recopie, à l'endroit du clic. reach : la zone de la destination qui le lira (nullptr : toute)

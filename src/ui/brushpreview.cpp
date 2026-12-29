@@ -22,6 +22,7 @@ void PaintPlan::dress(img::BrushStroke& stroke, const img::Rect* reach) const
         stroke.setMirrors(symmetry->mirrors());
         if (symmetry->mode == img::SymmetryMode::Path) stroke.setLocalMirror([axis = *symmetry](double x, double y) { return axis.localMirror(x, y); });
     }
+    if (!copies.empty()) stroke.setMirrors(copies);
     if (source) stroke.setSource(source(reach), replace);
     if (dabs) dabs(stroke);
 }
@@ -91,6 +92,7 @@ static img::Rect paint(img::Plane& target, const img::Document& doc, const Job& 
         const img::Plane before = target;
         img::Plane mask;
         img::BrushStroke stroke(mask, plan.brush, plan.color, false, all, doc.selection());
+        if (!plan.copies.empty()) stroke.setMirrors(plan.copies);
         if (lay(stroke, job).united(stroke.finish()).empty()) return {};
         return img::healStroke(target, before, mask, plan.source(&reach), plan.healMode, plan.healReplace, plan.keepAlpha, all, 0);
     }
