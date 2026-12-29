@@ -223,6 +223,69 @@ private slots:
         QVERIFY(click({280, 90}));
         s->setUnsaved(false);
     }
+
+    // Clic droit : rien pendant un contour du Lasso magnétique (PhotoCraft #11689), ni avec Alt seul sur une sélection (#19567), ni
+    // de l'outil Retirer (#12551)
+    void silentRightClicks420()
+    {
+        MainWindow w;
+        CanvasWidget* c = open(w);
+        QVERIFY(c);
+        Session* s = c->session();
+        w.setTool(Tool::MagneticLasso);
+        QVERIFY(!menuAt(c, {100, 100}).isEmpty());
+        drag(c, {50, 50}, {50, 50});
+        mouse(c, QEvent::MouseMove, {120, 60});
+        QVERIFY(c->magneticDrawing());
+        QVERIFY(menuAt(c, {100, 100}).isEmpty());
+        QVERIFY(menuAt(c, {-20, 100}).isEmpty());
+        QVERIFY(c->magneticDrawing());
+        QTest::keyClick(c, Qt::Key_Escape);
+        QVERIFY(!c->magneticDrawing());
+
+        for (const Tool tool : {Tool::RectMarquee, Tool::EllipseMarquee, Tool::SingleRowMarquee, Tool::SingleColumnMarquee, Tool::Lasso, Tool::PolygonLasso, Tool::MagneticLasso}) {
+            w.setTool(tool);
+            s->deselect();
+            QVERIFY(!menuAt(c, {100, 100}, Qt::AltModifier).isEmpty());
+            select(s, {60, 60, 100, 80});
+            QVERIFY(menuAt(c, {100, 100}, Qt::AltModifier).isEmpty());
+            QVERIFY(menuAt(c, {300, 250}, Qt::AltModifier).isEmpty());
+            QVERIFY(!menuAt(c, {-20, 100}, Qt::AltModifier).isEmpty()); // la table de montage garde le sien
+            QVERIFY(menuAt(c, {100, 100}).contains(QStringLiteral("Désélectionner")));
+        }
+        w.setTool(Tool::Remove);
+        QVERIFY(menuAt(c, {100, 100}).isEmpty());
+        s->setUnsaved(false);
+    }
+
+    // Plusieurs calques choisis : le menu du calque parle au pluriel, et le Comptage grise ce qui ne porte que sur un calque
+    // (PhotoCraft #12358)
+    void severalLayersMenu420()
+    {
+        MainWindow w;
+        CanvasWidget* c = open(w);
+        QVERIFY(c);
+        Session* s = c->session();
+        addLayer(s, QStringLiteral("Un"));
+        addLayer(s, QStringLiteral("Deux"));
+        w.setTool(Tool::Count);
+        QStringList greyed;
+        QStringList rows = menuAt(c, {100, 100}, {}, &greyed);
+        QVERIFY(rows.contains(QStringLiteral("Supprimer le calque")) && rows.contains(QStringLiteral("Pixelliser le calque")));
+        const auto lone = [&] {
+            int n = 0;
+            for (const QString& row : greyed) n += row.startsWith(QStringLiteral("Options de fusion")) || row.startsWith(QStringLiteral("Plage de couleurs"));
+            return n;
+        };
+        QCOMPARE(lone(), 0);
+        s->doc().setLayerSelected(1, true);
+        s->doc().setLayerSelected(2, true);
+        greyed.clear();
+        rows = menuAt(c, {100, 100}, {}, &greyed);
+        for (const char* row : {"Dupliquer les calques…", "Supprimer les calques", "Pixelliser les calques"}) QVERIFY2(rows.contains(QString::fromUtf8(row)), row);
+        QCOMPARE(lone(), 2);
+        s->setUnsaved(false);
+    }
 };
 
 static const UiTestsIn<UiTest420ObjetsA> registered;

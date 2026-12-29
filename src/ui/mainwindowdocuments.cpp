@@ -727,6 +727,7 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
             execContextMenu(items, global);
             return;
         }
+        if (canvas->magneticDrawing()) return; // le contour en cours reste, sans menu (PhotoCraft #11689)
         // Outil Dégradé : ses paramètres prédéfinis, dans l'image et autour ; sinon rien dans l'image (PhotoCraft #12013, #17508, #32952)
         if (t == Tool::Gradient && !canvas->isTransforming()) {
             if (gradientRightClickPicks()) {
@@ -739,6 +740,9 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
             execContextMenu(canvasContextItems(at), global);
             return;
         }
+        // Alt seul sur l'image, avec une sélection : rien pour les rectangles et les lassos (PhotoCraft #19567)
+        if (!canvas->isTransforming() && canvas->menuModifiers == Qt::AltModifier && canvas->session()->doc().hasSelection() &&
+            (tools_.marquee() || tools_.lasso() || t == Tool::MagneticLasso)) return;
         if (!canvas->isTransforming() && (t == Tool::Brush || t == Tool::Pencil || t == Tool::Eraser || t == Tool::MixerBrush || t == Tool::ColorReplacement
                                           || t == Tool::CloneStamp || t == Tool::PatternStamp || t == Tool::HistoryBrush || t == Tool::ArtHistoryBrush
                                           || t == Tool::BackgroundEraser || t == Tool::Blur || t == Tool::Sharpen || t == Tool::Smudge || t == Tool::Dodge

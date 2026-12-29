@@ -1143,22 +1143,31 @@ std::vector<MainWindow::ContextItem> MainWindow::canvasContextItems(QPointF docP
         const bool overPixels = tools_.marquee() || tools_.lasso() || tool == Tool::MagneticLasso || tool == Tool::QuickSelection || tool == Tool::Patch;
         if (d.selection().empty() && (tool == Tool::Type || tool == Tool::Count || tool == Tool::ObjectSelection || tool == Tool::RedEye ||
                                       tool == Tool::VerticalTypeMask || (overPixels && pixels))) {
-            cmd("layer.layerStyle.blendingOptions");
+            // Plusieurs calques choisis : leurs lignes au pluriel ; du Comptage, sur des calques de pixels, ce qui ne porte que sur un
+            // calque est grisé (PhotoCraft #12358)
+            const std::vector<int> chosen = d.selectedLayers();
+            const bool multi = chosen.size() > 1;
+            const bool lone = tool != Tool::Count || !multi || !std::ranges::all_of(chosen, [&](int i) {
+                const img::Layer& l = d.layer(i);
+                return l.hasPixels() && !l.text && !l.shape && !l.smart;
+            });
+            const auto single = [&](const char* id) { v.push_back({QLatin1String(id), {}, {}, lone}); };
+            single("layer.layerStyle.blendingOptions");
             sep();
-            cmd("layer.duplicate");
-            cmd("layer.delete", tr("Supprimer le calque"));
+            cmd("layer.duplicate", multi ? tr("Dupliquer les calques…") : QString());
+            cmd("layer.delete", multi ? tr("Supprimer les calques") : tr("Supprimer le calque"));
             cmd("layer.new.groupFromLayers");
             sep();
             cmd("layer.smartObjects.convertToSmartObject");
             cmd("layer.smartObjects.convertToLayers");
             sep();
-            cmd("layer.rasterize.layer", tr("Pixelliser le calque"));
+            cmd("layer.rasterize.layer", multi ? tr("Pixelliser les calques") : tr("Pixelliser le calque"));
             cmd("layer.rasterize.layerStyle", tr("Pixelliser le style de calque"));
             sep();
             cmd("edit.freeTransform");
             sep();
-            cmd("select.colorRange");
-            cmd("select.loadSelection");
+            single("select.colorRange");
+            single("select.loadSelection");
             cmd("select.reselect");
             // Comptage, plusieurs calques de pixels choisis : ces trois lignes n'agissent que sur un seul (PhotoCraft #12358)
             const std::vector<int> chosen = d.selectedLayers();

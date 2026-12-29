@@ -409,6 +409,7 @@ public:
     // La question des formes dynamiques est ouverte : les commandes qui changent le document attendent la réponse
     // Ctrl + clic droit liste les calques sous le pointeur, avec tous les outils ; la Main choisie n'y zoome pas (PhotoCraft #307,
     // #20622). Ni pendant une transformation ou une saisie, ni avec Espace, dont c'est le zoom
+    bool magneticDrawing() const { return magnetic_ != nullptr; } // un contour du Lasso magnétique est en cours
     bool menuPicksLayers() const { return (menuModifiers & Qt::ControlModifier) && !spaceDown_ && !isTransforming() && !isEditingText(); }
     static bool liveShapeQuestionOpen() { return liveQuestions_ > 0; }
     bool isTransforming() const { return session_->isTransforming(); }
