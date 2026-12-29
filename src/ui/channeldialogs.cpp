@@ -330,16 +330,21 @@ void fillSourceChannels(QComboBox* box, const img::Document& doc, int layer, Sou
         // En RVB et en gris, une source Fusionné avec arrière-plan n’a pas de transparence propre (#14521).
         const bool mergedOpaque = list == SourceList::Gray && layer < 0 && doc.hasBackground() &&
                                   (mode == img::ColorMode::Rgb || mode == img::ColorMode::Grayscale);
+        // À Appliquer une image en RVB, l'arrière-plan, seul ou fusionné, n'a pas de transparence ; sans arrière-plan ou dans un
+        // groupe, la liste reste entière (PhotoCraft #14484)
+        const bool opaque = list == SourceList::Image && mode == img::ColorMode::Rgb && doc.hasBackground() &&
+                            (layer < 0 || (layer < doc.layerCount() && doc.layer(layer).background));
         if (!mergedOpaque && list != SourceList::Weight && (names.size() > 1 || list == SourceList::Gray)) {
             if (layer >= 0 && layer < doc.layerCount() && doc.layer(layer).mask) box->addItem(QObject::tr("Masque de fusion"), img::kSourceMask);
-            box->addItem(QObject::tr("Transparence"), img::kSourceTransparency);
+            if (!opaque) box->addItem(QObject::tr("Transparence"), img::kSourceTransparency);
         }
         if (list == SourceList::Image && names.size() == 1) return;
     }
+    if (box->count() > 1 && !doc.channels.empty()) box->insertSeparator(box->count());
     for (size_t k = 0; k < doc.channels.size(); ++k) box->addItem(QString::fromStdString(doc.channels[k].name), img::kSourceAlpha + static_cast<int>(k));
     const bool own = list != SourceList::Gray || layer < 0 || layer >= doc.layerCount() || doc.layer(layer).hasPixels();
     const int initial = own && list == SourceList::Gray && mode == img::ColorMode::Rgb && (layer >= 0 || doc.hasBackground()) ? 1 : 0;
-    const int index = box->findData(chosen);
+    const int index = chosen.isValid() ? box->findData(chosen) : -1; // sans choix, findData rendrait le filet
     box->setCurrentIndex(index >= 0 ? index : initial);
 }
 

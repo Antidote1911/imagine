@@ -5457,7 +5457,7 @@ private slots:
             whenDialog(QStringLiteral("Appliquer une image"), [](QDialog* dlg) {
                 dlg->findChild<QSpinBox*>(QStringLiteral("applyOpacity"))->setValue(100); // 60 repris du dernier OK
                 dlg->findChild<QCheckBox*>(QStringLiteral("applyInvert"))->setChecked(true);
-                dlg->findChild<QComboBox*>(QStringLiteral("applyChannel"))->setCurrentIndex(4); // Transparence inversée : noir
+                dlg->findChild<QComboBox*>(QStringLiteral("applyChannel"))->setCurrentIndex(0); // le blanc de l'arrière-plan, inversé : noir
                 dlg->findChild<QCheckBox*>(QStringLiteral("channelMask"))->setChecked(true);
                 auto* channel = dlg->findChild<QComboBox*>(QStringLiteral("channelMaskChannel"));
                 channel->setCurrentIndex(channel->findText(QStringLiteral("Moitié")));
@@ -5489,7 +5489,7 @@ private slots:
             s->undo();
             // Nouveau document : jamais enregistré (PhotoCraft #29212)
             whenDialog(QStringLiteral("Opérations"), [](QDialog* dlg) {
-                dlg->findChild<QComboBox*>(QStringLiteral("calcResult"))->setCurrentIndex(1);
+                dlg->findChild<QComboBox*>(QStringLiteral("calcResult"))->setCurrentIndex(0);
                 dlg->accept();
             });
             w.command(QStringLiteral("image.calculations"))->trigger();

@@ -2514,21 +2514,21 @@ private slots:
                     first->setCurrentIndex(first->findText(QStringLiteral("Réserve")));
                     invert->setChecked(true);
                     source->setCurrentIndex(0);
-                    layer->setCurrentIndex(1);
+                    layer->setCurrentIndex(layer->findData(1));
                     mode->setCurrentIndex(mode->findData(1000)); // Ajout
                     scale->setValue(1.375);
                     offset->setValue(-10);
                     opacity->setValue(70);
                     mask->setChecked(true);
                     preview->setChecked(false);
-                    result->setCurrentIndex(1);
+                    result->setCurrentIndex(result->findData(1));
                     dlg->accept();
                     return;
                 }
                 QCOMPARE(mode->currentData().toInt(), 1000);
                 if (pass == 1) { // Le nouveau document n'hérite que du mode de fusion.
                     QCOMPARE(opacity->value(), 100);
-                    QCOMPARE(result->currentIndex(), 0);
+                    QCOMPARE(result->currentData().toInt(), 0);
                     QCOMPARE(scale->value(), 1.);
                     QCOMPARE(offset->value(), 0);
                     QVERIFY(!invert->isChecked());
@@ -2538,7 +2538,7 @@ private slots:
                 QVERIFY(invert->isChecked());
                 QCOMPARE(source->currentIndex(), 0);
                 QCOMPARE(layer->currentData().toInt(), 1);
-                QCOMPARE(result->currentIndex(), 1);
+                QCOMPARE(result->currentData().toInt(), 1);
                 QCOMPARE(opacity->value(), 70);
                 QCOMPARE(scale->value(), 1.375);
                 QCOMPARE(offset->value(), -10);
@@ -2597,12 +2597,12 @@ private slots:
         s->commit(QStringLiteral("Uni"));
         s->setActiveLayer(1);
         open([&](QDialog* dlg) {
-            QCOMPARE(texts(box(dlg, "calcLayer1")), (QStringList{QStringLiteral("Fusionné"), QStringLiteral("Uni"), QStringLiteral("Arrière-plan")}));
+            QCOMPARE(texts(box(dlg, "calcLayer1")), (QStringList{QStringLiteral("Fusionné"), QString(), QStringLiteral("Uni"), QStringLiteral("Arrière-plan")}));
             QCOMPARE(box(dlg, "calcLayer1")->currentText(), QStringLiteral("Fusionné"));
             QCOMPARE(texts(box(dlg, "calcChannel1")).indexOf(QStringLiteral("Transparence")), -1); // Fusionné, avec un arrière-plan
             QCOMPARE(box(dlg, "calcLayer2")->currentText(), QStringLiteral("Uni"));
             QCOMPARE(texts(box(dlg, "calcChannel2")), QStringList{QStringLiteral("Transparence")});
-            box(dlg, "calcLayer1")->setCurrentIndex(1);
+            box(dlg, "calcLayer1")->setCurrentIndex(2);
             dlg->findChild<QCheckBox*>(QStringLiteral("calcInvert2"))->setChecked(true);
             dlg->accept();
         });
@@ -2611,8 +2611,8 @@ private slots:
         doc.layer(1).mask = img::LayerMask();
         open([&](QDialog* dlg) {
             QCOMPARE(box(dlg, "calcLayer1")->currentText(), QStringLiteral("Uni"));
+            box(dlg, "calcLayer2")->setCurrentIndex(3);
             box(dlg, "calcLayer2")->setCurrentIndex(2);
-            box(dlg, "calcLayer2")->setCurrentIndex(1);
             QCOMPARE(texts(box(dlg, "calcChannel2")).first(), QStringLiteral("Masque de fusion"));
         });
         doc.removeLayer(1);
@@ -2648,7 +2648,8 @@ private slots:
                     dlg->findChild<QComboBox*>(QStringLiteral("calcChannel2"))->setCurrentIndex(2);
                     dlg->findChild<QCheckBox*>(QStringLiteral("channelMask"))->setChecked(true);
                     dlg->findChild<QComboBox*>(QStringLiteral("channelMaskChannel"))->setCurrentIndex(3);
-                    dlg->findChild<QComboBox*>(QStringLiteral("calcResult"))->setCurrentIndex(result);
+                    auto* to = dlg->findChild<QComboBox*>(QStringLiteral("calcResult"));
+                    to->setCurrentIndex(to->findData(result));
                     dlg->accept();
                 });
                 w.command(QStringLiteral("image.calculations"))->trigger();
@@ -2772,7 +2773,7 @@ private slots:
             auto* source = combo(dlg, "channelMaskSource");
             auto* channel = combo(dlg, "channelMaskChannel");
             source->setCurrentIndex(2);
-            combo(dlg, "channelMaskLayer")->setCurrentIndex(1);
+            combo(dlg, "channelMaskLayer")->setCurrentIndex(2);
             channel->setCurrentText(QStringLiteral("Vert"));
             box(dlg, "channelMaskInvert")->setChecked(true);
             source->setCurrentIndex(1);
@@ -2884,7 +2885,7 @@ private slots:
             QCOMPARE(texts(channel), QStringList{QStringLiteral("Gris")} + inks);
             channel->setCurrentIndex(1);
             dlg->findChild<QComboBox*>(QStringLiteral("calcChannel2"))->setCurrentIndex(4);
-            dlg->findChild<QComboBox*>(QStringLiteral("calcResult"))->setCurrentIndex(1);
+            dlg->findChild<QComboBox*>(QStringLiteral("calcResult"))->setCurrentIndex(0);
         });
         w.command(QStringLiteral("image.calculations"))->trigger();
         const img::Document& d = w.currentSession()->doc();

@@ -200,11 +200,7 @@ void MainWindow::mergeChannels()
         canvases << c;
         names << c->session()->title();
     };
-    std::vector<CanvasWidget*> opened;
-    for (int i = 0; i < area_->count(); ++i)
-        if (CanvasWidget* c = canvasAt(i)) opened.push_back(c);
-    std::ranges::sort(opened, {}, &CanvasWidget::serial);
-    for (CanvasWidget* c : opened) offer(c);
+    for (CanvasWidget* c : openedCanvases()) offer(c);
     const std::optional<MergeChannels> pick = askMergeChannels(this, names);
     if (!pick) return;
     std::vector<const img::Document*> sources;
@@ -225,6 +221,24 @@ void MainWindow::mergeChannels()
 }
 
 namespace {
+
+// Les sources d'Appliquer une image et d'Opérations : les documents ouverts de la même taille et de la même profondeur, dans leur
+// ordre d'ouverture, quel que soit celui des onglets (PhotoCraft calculations_documents)
+std::vector<Session*> alike(const Session* s, const std::vector<CanvasWidget*>& opened)
+{
+    std::vector<Session*> out;
+    for (CanvasWidget* c : opened)
+        if (Session* o = c->session(); o->docRect().size() == s->docRect().size() && o->doc().color.format.sample == s->doc().color.format.sample &&
+                                       std::ranges::find(out, o) == out.end())
+            out.push_back(o);
+    return out;
+}
+
+// Un filet sous « Fusionné » quand des calques le suivent
+void separateMerged(QComboBox* layers)
+{
+    if (layers->count() > 1 && layers->itemData(0).toInt() < 0) layers->insertSeparator(1);
+}
 
 // Les rangs changent quand un onglet, un calque ou une couche disparaît. Retrouver la source par son identité.
 struct ChannelChoice {
@@ -252,7 +266,7 @@ struct ChannelChoice {
             return merged >= 0;
         }
         for (int i = 0; i < layers->count(); ++i) {
-            const int index = layers->itemData(i).toInt();
+            const int index = layers->itemData(i).isValid() ? layers->itemData(i).toInt() : -1; // un filet n'a pas de rang
             if (index >= 0 && document->doc().layer(index).uid == layer) {
                 layers->setCurrentIndex(i);
                 return true;
@@ -329,9 +343,7 @@ struct ChannelMaskGroup {
         rows->setContentsMargins(0, 0, 0, 0);
         document = new QComboBox;
         document->setObjectName(QStringLiteral("channelMaskSource"));
-        // Les deux sources d’Opérations peuvent avoir une autre profondeur, son masque doit avoir celle de la cible.
         for (Session* src : docs) {
-            if (calculations && src->doc().color.format.sample != calculationsTarget->doc().color.format.sample) continue;
             sources.push_back(src);
             document->addItem(src->title());
             if (src == calculationsTarget || (last && last->mask.current == src)) document->setCurrentIndex(document->count() - 1);
@@ -383,6 +395,7 @@ struct ChannelMaskGroup {
         if (calculations || d.layerCount() != 1 || !d.layer(0).hasPixels()) layer->addItem(MainWindow::tr("Fusionné"), -1);
         for (int i = d.layerCount() - 1; i >= 0; --i)
             if (d.layer(i).hasPixels()) layer->addItem(QString::fromStdString(d.layer(i).name), i);
+        separateMerged(layer);
         fillSourceChannels(channel, d, -1, SourceList::Weight); // pas de Transparence ici (PhotoCraft)
         if (d.hasSelection()) channel->addItem(MainWindow::tr("Sélection"), img::kSourceSelection);
         // Opérations privilégie la première couche alpha, les deux commandes la première couleur à défaut.
@@ -401,13 +414,8 @@ void MainWindow::applyImageDialog()
     if (!s || !canPaint(s) || !s->paintTarget() || s->refusedBeforeClip()) return;
     auto last = property("applyImage").value<ApplyImageMemory>();
     const bool gray = s->grayTarget(); // masque de fusion ou couche alpha : une seule couche
-    // Les sources : les documents ouverts de la même taille et de la même profondeur (comme dans Photoshop)
     const img::PixelFormat format = s->doc().color.format;
-    std::vector<Session*> sources;
-    for (int k = 0; k < tabs_->count(); ++k)
-        if (auto* c = canvasAt(k); c && c->session()->docRect().size() == s->docRect().size() && c->session()->doc().color.format.sample == format.sample &&
-            std::find(sources.begin(), sources.end(), c->session()) == sources.end())
-            sources.push_back(c->session());
+    const std::vector<Session*> sources = alike(s, openedCanvases());
     QDialog dlg(this);
     dlg.setWindowTitle(tr("Appliquer une image"));
     auto* root = new QVBoxLayout(&dlg);
@@ -434,7 +442,8 @@ void MainWindow::applyImageDialog()
         layer->clear();
         channel->clear();
         Session* src = sources[static_cast<size_t>(std::max(0, document->currentIndex()))];
-        layer->addItem(tr("Fusionné"), -1);
+        // Un calque seul est la seule source : Fusionné le doublerait (PhotoCraft apply_image_layer_entries)
+        if (src->doc().layerCount() != 1 || !src->doc().layer(0).hasPixels()) layer->addItem(tr("Fusionné"), -1);
         for (int i = src->doc().layerCount() - 1; i >= 0; --i)
             if (src->doc().layer(i).hasPixels()) layer->addItem(QString::fromStdString(src->doc().layer(i).name), i);
         const auto& saved = last.source.select(src);
@@ -660,11 +669,7 @@ void MainWindow::calculationsDialog()
 {
     Session* s = idleSession();
     if (!s) return;
-    std::vector<Session*> sources;
-    for (int k = 0; k < tabs_->count(); ++k)
-        if (auto* c = canvasAt(k); c && c->session()->docRect().size() == s->docRect().size() &&
-            std::find(sources.begin(), sources.end(), c->session()) == sources.end())
-            sources.push_back(c->session());
+    const std::vector<Session*> sources = alike(s, openedCanvases());
     auto kept = s->property("calculations").value<CalculationMemory>();
     QDialog dlg(this);
     dlg.setWindowTitle(tr("Opérations"));
@@ -701,6 +706,7 @@ void MainWindow::calculationsDialog()
                 for (int i = d.layerCount() - 1; i >= 0; --i)
                     if (!d.isGroup(i)) r.layer->addItem(QString::fromStdString(d.layer(i).name), i);
             if (r.layer->count() == 0) r.layer->addItem(tr("Fusionné"), -1);
+            separateMerged(r.layer);
             const int active = k == 1 ? r.layer->findData(d.activeOrNone()) : -1;
             r.layer->setCurrentIndex(std::max(0, active));
             r.channel->clear();
@@ -769,8 +775,11 @@ void MainWindow::calculationsDialog()
     ChannelMaskGroup mask;
     auto* result = new QComboBox;
     result->setObjectName(QStringLiteral("calcResult"));
-    result->addItems({tr("Nouvelle couche"), tr("Nouveau document"), tr("Sélection")});
-    result->setCurrentIndex(kept.result);
+    // L'ordre de Photoshop ; la donnée est la destination d'applyCalculations (PhotoCraft)
+    result->addItem(tr("Nouveau document"), 1);
+    result->addItem(tr("Nouvelle couche"), 0);
+    result->addItem(tr("Sélection"), 2);
+    result->setCurrentIndex(result->findData(kept.result));
     blendForm->addRow(tr("Fusion :"), mode);
     blendForm->addRow(tr("Opacité :"), opacity);
     blendForm->addRow(tr("Échelle :"), scale);
@@ -847,7 +856,7 @@ void MainWindow::calculationsDialog()
     kept.opacity = opacity->value();
     kept.scale = scale->value();
     kept.offset = offset->value();
-    kept.result = result->currentIndex();
+    kept.result = result->currentData().toInt();
     if (kept.result != 1 && !s->applyCalculations(values, kept.result)) return;
     s->setProperty("calculations", QVariant::fromValue(kept));
     setProperty("calculationsBlend", mode->currentData());

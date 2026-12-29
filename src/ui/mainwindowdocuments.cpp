@@ -882,6 +882,15 @@ bool MainWindow::barTransformHeld(const Session* s) const
 }
 
 // Titre de la barre comme PhotoCraft : le nom du document, suivi d'un point s'il n'est pas enregistré
+std::vector<CanvasWidget*> MainWindow::openedCanvases() const
+{
+    std::vector<CanvasWidget*> out;
+    for (int i = 0; i < area_->count(); ++i)
+        if (CanvasWidget* c = canvasAt(i)) out.push_back(c);
+    std::ranges::sort(out, {}, &CanvasWidget::serial);
+    return out;
+}
+
 std::vector<CanvasWidget*> MainWindow::viewsOf(const Session* session) const
 {
     std::vector<CanvasWidget*> out;
