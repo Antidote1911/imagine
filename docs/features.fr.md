@@ -2491,6 +2491,15 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - **Enregistrer pour le web** commence dans le dossier de la dernière exportation réussie, sinon à côté du document. Un
   **TIFF** de plus de 53 couches supplémentaires dit combien n'ont pas été importées. **Rechercher** place en premier la
   commande dont le nom est exactement celui tapé.
+- Échap pendant un glisser avec Déplacement remet le calque en place ; pendant le tracé d'un rectangle ou d'une ellipse
+  de sélection, il l'abandonne.
+- Tenir le bouton d'un groupe d'outils puis le quitter ouvre sa liste.
+- Dégradés, Motifs et Formes ont sous leur liste des boutons pour créer et supprimer.
+- Un masque affiché montre son contour progressif et sa densité.
+- Baguette magique : quand un masque ou une couche est affiché à la place de l'image, elle sélectionne d'après lui.
+- Le masque filtrant suit Taille de l'image, la rotation de l'image et le recadrage en perspective.
+- Correction de l'objectif, Grand-angle adaptatif et Point de fuite sont indisponibles quand un masque ou une couche est
+  ciblé.
 - Dans le panneau **Caractère**, une valeur hors plage est remplacée par la plus proche.
 - Texte : outils Texte horizontal et vertical et les deux Masques de texte (`T`) : un clic pose un texte de point, un glisser un cadre de paragraphe ; police, style, taille, lissage, alignement et couleur dans la barre d'options et dans la barre des tâches contextuelle qui flotte sous le texte saisi (police, corps, couleur, alignement, texte déformé ; déplacée par sa poignée, position épinglée ou réinitialisée, Fenêtre › Barre des tâches contextuelle) ; Ctrl + Entrée ou Échap valide, Ctrl + . annule ; les calques de texte restent modifiables après une taille d'image ou une transformation ; menu Texte : lissage, orientation, Créer un tracé de travail, Convertir en forme, conversion point/paragraphe, Pixelliser le calque de texte
 - Pendant la saisie d'un texte, Alt+Retour arrière et Alt+Suppr effacent un mot. Ctrl+Maj+L, C, R, J ou F aligne tout le

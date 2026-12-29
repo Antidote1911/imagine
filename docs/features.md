@@ -2297,6 +2297,14 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - **Save for Web** starts in the folder of the last successful export, otherwise next to the document. A **TIFF** with
   more than 53 extra channels says how many were not imported. **Search** lists first the command whose name is exactly
   what was typed.
+- Esc while dragging with the Move tool puts the layer back; while drawing a rectangular or elliptical marquee, it drops
+  it.
+- Holding a tool group button, then leaving it, opens its list.
+- Gradients, Patterns and Shapes have create and delete buttons under their list.
+- A displayed mask shows its feather and density.
+- Magic Wand: when a mask or channel is displayed instead of the image, it selects from that.
+- The filter mask follows Image Size, image rotation and Perspective Crop.
+- Lens Correction, Adaptive Wide Angle and Vanishing Point are unavailable while a mask or channel is targeted.
 - In the **Character** panel, an out-of-range value is replaced by the closest one.
 - Type: Horizontal and Vertical Type and the two Type Mask tools (`T`): a click starts point text, a drag a paragraph box; font, style, size, anti-aliasing, alignment and colour in the options bar and in the floating Contextual Task Bar under the text being typed (font, size, colour, alignment, Warp Text; drag it by its grip, pin or reset its position, Window › Contextual Task Bar); Ctrl+Enter or Esc commits, Ctrl+. cancels; text layers stay editable through resizing and transforms; Type menu: anti-aliasing, orientation, Create Work Path, Convert to Shape, point/paragraph conversion, Rasterize Type Layer
 - While editing text, Alt+Backspace and Alt+Delete delete a word. Ctrl+Shift+L, C, R, J or F aligns the whole text left,

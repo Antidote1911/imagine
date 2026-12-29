@@ -40,6 +40,15 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 ### Après la version 0.48.0
 
+- [x] Calques et outils, série 436 (`test_434_calques.cpp`) : liste d'un groupe d'outils ouverte en quittant le bouton (#2301) ;
+      boutons sous les panneaux de préréglages (#10656) ; masque affiché avec son contour progressif (#5342) ; Baguette magique
+      sur un masque ou une couche montrés (#2555) ; masque filtrant emporté par Taille de l'image, la rotation et le recadrage en
+      perspective (#3195) ; filtres d'objectif grisés sur un masque (#10457) ; Auto de Noir et blanc sous le filtre dynamique
+      (#9301) ; alertes et refus de Pièce, Correcteur et Mode d'empilement (#12387, #12111, #770).
+- [ ] Masque de texte : la partie hors de l'image n'est pas gardée dans la sélection (#12074).
+- [ ] Masque filtrant : Transformation manuelle ne l'emporte pas encore.
+- [ ] Panneau Motifs : pas de bouton « Créer un groupe », la bibliothèque ne garde pas un groupe vide (#10656).
+- [ ] TIFF en calques : comparer le bloc `LMsk` à celui de PhotoCraft (#9095).
 - [x] Fichiers et préférences, série 435 (`test_431_reglages.cpp`) : curseurs de couleur dynamiques (#2531), barre de titre du
       système (#1271, #1316), nom du fichier dans la barre de titre (#5037), dossier d'Enregistrer pour le web (#1866), couches
       d'un TIFF au-delà de 53 (#7415), nom exact d'abord dans Rechercher (#2160).
@@ -70,21 +79,18 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       Teinte/Saturation (#9252), tracé de Courbes agrandi (#8984), curseurs de Balance des couleurs (#1256), Répartir l'espacement
       dans Propriétés (#2349), cadre d'un calque glissé (#484), yeux des effets en retrait (#4627), Supprimer et remplir sur un
       calque vide (#4133), sélection cachée sous le contour qui la remplace (#11024), Rétablir en Multicouche.
-- [ ] Icônes partagées par plusieurs outils (gommes, tampons, formes d'historique) : à comparer à PhotoCraft.
-- [ ] Calque glissé avec Déplacement : Échap ne l'abandonne pas. À comparer à PhotoCraft.
-- [ ] Anciens numéros PhotoCraft pas encore comparés (250) : #7bb7819b00 #11 #15 #30 #60 #76 #108 #115 #119 #122 #130 #139 #147
-      #157 #180 #350 #395 #396 #431 #465 #513 #526 #559 #572 #599 #607 #674 #686 #695 #699 #722 #740 #770 #780 #882 #940 #949
-      #1059 #1079 #1097 #1102 #1245 #1288 #1290 #1406 #1473 #1549 #1638 #1721 #1735 #1745 #1805 #1831 #1846 #1858 #1915 #1917
-      #1925 #1929 #1937 #1997 #2059 #2073 #2078 #2085 #2103 #2117 #2124 #2209 #2224 #2243 #2244 #2256 #2261 #2288 #2301 #2338
-      #2348 #2391 #2429 #2435 #2441 #2454 #2456 #2468 #2552 #2555 #2560 #2573 #2592 #2648 #2657 #2700 #2726 #2734 #2739 #2940
-      #3042 #3044 #3082 #3094 #3178 #3192 #3195 #3207 #3216 #3218 #3274 #3348 #3359 #3423 #3513 #3556 #3597 #3606 #3646 #3652
-      #3676 #3780 #3792 #3795 #3803 #3873 #3886 #3887 #3970 #3979 #3990 #3996 #4031 #4034 #4036 #4041 #4046 #4053 #4109 #4113
-      #4170 #4208 #4246 #4298 #4381 #4462 #4509 #4601 #4638 #4653 #4654 #4945 #4960 #4974 #5005 #5058 #5171 #5335 #5342 #5391
-      #5655 #5673 #5711 #5758 #5787 #5790 #5856 #5866 #5872 #5914 #6095 #6232 #6379 #6513 #6541 #6570 #6680 #6770 #6780 #6802
-      #6808 #6968 #6971 #7018 #7045 #7194 #7236 #7246 #7248 #7265 #7314 #7564 #7620 #7698 #7989 #8064 #8169 #8359 #8554 #8666
-      #8781 #8865 #8920 #8992 #9033 #9095 #9162 #9236 #9301 #9306 #9387 #9419 #9541 #9683 #9827 #10113 #10160 #10260 #10335 #10386
-      #10457 #10474 #10506 #10656 #10742 #10983 #11001 #11238 #11249 #12074 #12111 #12191 #12387 #12519 #13538 #13557 #14429
-      #16072 #16348 #16550 #17060 #17549 #17637 #17703 #17746 #18662 #19422 #19506 #19550 #21093 #21465 #21753 #21931.
+- [x] Icônes propres à chaque outil d'un groupe (gommes, historique, masques de texte, Yeux rouges, Remplissage de contour), série
+      436. Restent partagées, comme dans PhotoCraft : Correcteur localisé et Pinceau correcteur.
+- [x] Échap pendant un glisser avec Déplacement, ou pendant le tracé d'un rectangle ou d'une ellipse de sélection, abandonne le
+      geste. Série 436.
+- [ ] Anciens numéros PhotoCraft du domaine calques pas encore comparés (148) : #7bb7819b00 #30 #60 #76 #108 #115 #119 #122 #139
+      #147 #157 #180 #396 #431 #465 #513 #572 #686 #699 #722 #740 #940 #949 #1079 #1097 #1102 #1288 #1290 #1406 #1473 #1549 #1831
+      #1846 #1915 #1917 #1925 #1937 #2059 #2073 #2085 #2103 #2224 #2256 #2261 #2338 #2348 #2441 #2454 #2560 #2592 #2648 #2657
+      #2700 #2739 #2940 #3178 #3192 #3216 #3218 #3274 #3513 #3556 #3597 #3606 #3652 #3676 #3792 #3795 #3803 #3873 #3886 #3979
+      #3990 #4031 #4034 #4046 #4113 #4170 #4208 #4462 #4638 #4653 #4654 #4945 #4960 #4974 #5005 #5171 #5391 #5655 #5673 #5758
+      #5787 #5790 #5866 #6379 #6541 #6570 #6680 #6770 #6802 #6808 #6968 #6971 #7045 #7194 #7236 #7246 #7248 #7265 #7314 #7564
+      #7620 #7698 #8064 #8169 #8359 #8666 #8781 #8865 #8920 #8992 #9033 #9095 #9162 #9236 #9419 #9683 #9827 #10113 #10160 #10386
+      #10474 #10983 #11001 #11249 #12074 #12519 #13557 #16072 #16550 #17060 #17703 #19506 #19550 #21093 #21465 #21753.
 - [x] Masques, série 433 (`test_432_objetsb.cpp`) : le bouton de masque du panneau Calques ajoute un masque vectoriel à un calque
       déjà masqué (#2075), celui du panneau Tracés emploie le tracé choisi.
 - [x] Molette et boîtes, série 433 : défiler un panneau ne change plus un réglage (#11353), ni le style de déformation (#15011) ;
