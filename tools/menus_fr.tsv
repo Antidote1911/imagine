@@ -485,7 +485,10 @@ Language Options	Options de langue
 Default Features	Fonctionnalités par défaut
 East Asian Features	Fonctionnalités d'Asie orientale
 Middle Eastern Features	Fonctionnalités du Moyen-Orient
-Middle Eastern & South Asian Composer	Compositeur Moyen-Orient et Asie du Sud
+Standard Vertical Roman Alignment	Alignement vertical standard des caractères romains
+LTR Arabic Digits - 123%	Chiffres arabes de gauche à droite - 123%
+Hindi Digits	Chiffres hindi
+Farsi Digits	Chiffres farsi
 Update All Text Layers	Mettre à jour tous les calques de texte
 Replace All Missing Fonts	Remplacer toutes les polices manquantes
 Resolve Missing Fonts…	Résoudre les polices manquantes…
