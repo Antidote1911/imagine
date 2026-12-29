@@ -15,6 +15,7 @@
 #include <DockWidgetTab.h>
 #include <FloatingDockContainer.h>
 
+#include <QAbstractButton>
 #include <QApplication>
 #include <QCursor>
 #include <QDataStream>
@@ -317,16 +318,23 @@ void MainWindow::createIconStrips()
         }
     };
     auto* start = new DragStart(this);
-    // Un clic droit sur l'onglet d'un panneau : le menu court, à la place de celui d'ADS
+    // Un clic droit sur l'onglet d'un panneau : le menu court, à la place de celui d'ADS. Sur le vide de la rangée d'onglets,
+    // celui de l'onglet de devant (PhotoCraft #27814) ; les boutons de la rangée n'en ont pas
     struct TabMenu : QObject {
         MainWindow* w;
         explicit TabMenu(MainWindow* m) : QObject(m), w(m) {}
         bool eventFilter(QObject* tab, QEvent* e) override
         {
             if (e->type() != QEvent::ContextMenu) return false;
+            const auto* menu = static_cast<QContextMenuEvent*>(e);
+            if (const auto* row = qobject_cast<ads::CDockAreaTitleBar*>(tab)) {
+                ads::CDockWidget* front = row->dockAreaWidget()->currentDockWidget();
+                if (front && !qobject_cast<QAbstractButton*>(row->childAt(menu->pos()))) w->panelTabMenu(menu->globalPos(), front);
+                return true;
+            }
             for (ads::CDockWidget* d : std::as_const(w->docks_))
                 if (d->tabWidget() == tab) {
-                    w->panelTabMenu(static_cast<QContextMenuEvent*>(e)->globalPos(), d);
+                    w->panelTabMenu(menu->globalPos(), d);
                     return true;
                 }
             return false;
@@ -338,8 +346,14 @@ void MainWindow::createIconStrips()
         d->tabWidget()->installEventFilter(tabMenu);
     }
     for (ads::CDockContainerWidget* c : dm_->dockContainers())
-        for (int i = 0; i < c->dockAreaCount(); ++i) c->dockArea(i)->installEventFilter(start);
-    connect(dm_, &ads::CDockManager::dockAreaCreated, start, [start](ads::CDockAreaWidget* area) { area->installEventFilter(start); });
+        for (int i = 0; i < c->dockAreaCount(); ++i) {
+            c->dockArea(i)->installEventFilter(start);
+            c->dockArea(i)->titleBar()->installEventFilter(tabMenu);
+        }
+    connect(dm_, &ads::CDockManager::dockAreaCreated, start, [start, tabMenu](ads::CDockAreaWidget* area) {
+        area->installEventFilter(start);
+        area->titleBar()->installEventFilter(tabMenu);
+    });
     columnsTimer_ = new QTimer(this);
     columnsTimer_->setSingleShot(true);
     columnsTimer_->setInterval(0);
@@ -602,7 +616,8 @@ void MainWindow::columnMenu(QPoint at, const QString& label, const std::function
 }
 
 // Un clic droit sur l'onglet d'un panneau : le menu court de Photoshop (PhotoCraft #11405). « Réduire en icônes » n'y est que dans
-// une colonne : une rangée au-dessus ou au-dessous des documents n'en est pas une (PhotoCraft #28301). Le reste est au menu du panneau.
+// une colonne : une rangée au-dessus ou au-dessous des documents n'en est pas une (PhotoCraft #28301). Le reste est au menu du panneau. Un onglet
+// en arrière-plan le reste, et n'a pas « Réduire », qui porte sur le panneau de devant (PhotoCraft #27813).
 void MainWindow::panelTabMenu(QPoint at, ads::CDockWidget* panel)
 {
     ads::CDockAreaWidget* area = panel->dockAreaWidget();
@@ -617,9 +632,11 @@ void MainWindow::panelTabMenu(QPoint at, ads::CDockWidget* panel)
     };
     menu.addAction(tr("Fermer"), this, [close, panel] { close({panel}); });
     menu.addAction(tr("Fermer le groupe d'onglets"), this, [close, panels = area->openedDockWidgets()] { close(panels); });
-    QAction* reduce = menu.addAction(tr("Réduire"), this, [this, area = QPointer(area)](bool on) { if (area) reduceGroup(area, on); });
-    reduce->setCheckable(true);
-    reduce->setChecked(isReduced(area));
+    if (panel == area->currentDockWidget()) {
+        QAction* reduce = menu.addAction(tr("Réduire"), this, [this, area = QPointer(area)](bool on) { if (area) reduceGroup(area, on); });
+        reduce->setCheckable(true);
+        reduce->setChecked(isReduced(area));
+    }
     menu.addSeparator();
     if (area->dockContainer() == dm_)
         if (QWidget* column = columnOf(area))

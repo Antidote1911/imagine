@@ -100,6 +100,83 @@ private slots:
         QVERIFY(!sized);
     }
 
+    // Onglet de panneau en arrière-plan : son menu, sans « Réduire », et le panneau de devant reste devant (PhotoCraft #27813)
+    void backTabMenuKeepsTheFrontPanel()
+    {
+        MainWindow w;
+        QVERIFY(shown(w));
+        w.newDocument(100, 80, true);
+        ads::CDockWidget *layers = dockOf(w, "layers"), *channels = dockOf(w, "channels");
+        QVERIFY(layers->isCurrentTab() && !channels->isCurrentTab());
+        QCOMPARE(menuRows(channels->tabWidget(), {5, 5}), tabRows(false, true));
+        QVERIFY(layers->isCurrentTab());
+        menuRows(channels->tabWidget(), {5, 5}, QStringLiteral("Fermer"));
+        QTRY_VERIFY(channels->isClosed());
+        QVERIFY(layers->isCurrentTab() && !layers->isClosed());
+    }
+
+    // Le vide de la rangée d'onglets : le menu de l'onglet de devant ; Fermer ne ferme que lui (PhotoCraft #27814)
+    void emptyTabRowMenu()
+    {
+        MainWindow w;
+        QVERIFY(shown(w));
+        w.newDocument(100, 80, true);
+        ads::CDockWidget *layers = dockOf(w, "layers"), *channels = dockOf(w, "channels");
+        ads::CDockAreaTitleBar* row = layers->dockAreaWidget()->titleBar();
+        int end = 0;
+        for (ads::CDockWidget* d : layers->dockAreaWidget()->openedDockWidgets())
+            end = std::max(end, d->tabWidget()->mapTo(row, QPoint(d->tabWidget()->width(), 0)).x());
+        const QPoint empty(end + 6, row->height() / 2);
+        QWidget* under = row->childAt(empty);
+        QVERIFY(!qobject_cast<QAbstractButton*>(under));
+        if (!under) under = row;
+        QCOMPARE(menuRows(under, under->mapFrom(row, empty)), tabRows(true, true));
+        auto* button = row->findChild<QToolButton*>(QStringLiteral("panelMenuButton"));
+        QVERIFY(button && button->isVisible());
+        QCOMPARE(menuRows(button, button->rect().center()), QStringList());
+        menuRows(under, under->mapFrom(row, empty), QStringLiteral("Fermer"));
+        QTRY_VERIFY(layers->isClosed());
+        QVERIFY(!channels->isClosed());
+    }
+
+    // La poignée de chaque groupe d'une colonne d'icônes : le menu de la colonne (PhotoCraft #27822)
+    void iconGroupGripMenu()
+    {
+        MainWindow w;
+        QVERIFY(shown(w));
+        w.newDocument(100, 80, true);
+        PanelIcons* icons = w.panelIcons();
+        QTRY_VERIFY(icons->isVisible());
+        QList<QLabel*> grips;
+        for (auto* l : icons->findChildren<QLabel*>(QString(), Qt::FindDirectChildrenOnly))
+            if (l->isVisible()) grips << l;
+        QVERIFY(grips.size() > 1);
+        const QString expand = QStringLiteral("Développer les panneaux");
+        const QStringList rows{expand, QStringLiteral("Réduire automatiquement les panneaux d'icônes"),
+                               QStringLiteral("Afficher automatiquement les panneaux masqués"), QStringLiteral("Options d'interface…")};
+        for (QLabel* grip : std::as_const(grips)) QCOMPARE(menuRows(grip, grip->rect().center()), rows);
+        menuRows(grips.last(), grips.last()->rect().center(), expand);
+        QTRY_VERIFY(!icons->isVisible());
+        QVERIFY(dockOf(w, "history")->isVisible() || !dockOf(w, "history")->isClosed());
+    }
+
+    // L'onglet d'une fenêtre flottante de panneau : le menu court des onglets ancrés (PhotoCraft #27828)
+    void floatingPanelTabMenu()
+    {
+        MainWindow w;
+        QVERIFY(shown(w));
+        w.newDocument(100, 80, true);
+        auto* manager = w.findChild<ads::CDockManager*>();
+        ads::CDockWidget* channels = dockOf(w, "channels");
+        manager->addDockWidgetFloating(channels);
+        QTRY_VERIFY(channels->isVisible() && channels->isInFloatingContainer());
+        QCOMPARE(menuRows(channels->tabWidget(), {5, 5}), tabRows(true, false));
+        ads::CDockAreaTitleBar* row = channels->dockAreaWidget()->titleBar();
+        QCOMPARE(menuRows(row, {row->width() - 1, row->height() - 1}), tabRows(true, false));
+        menuRows(channels->tabWidget(), {5, 5}, QStringLiteral("Fermer"));
+        QTRY_VERIFY(channels->isClosed());
+    }
+
     // Balance des couleurs : « Conserver la luminosité » confirmé sert à la boîte et aux calques suivants, pas celui d'une boîte annulée
     void colorBalanceKeepsLuminosityChoice()
     {
