@@ -829,7 +829,8 @@ bool MainWindow::writeSessionFile(Session* s, const QString& path, bool copy, QS
     const bool kept = layeredTiff && (!options || options->tiffLayers);
     if (layeredTiff && !kept) copy = true;
     const bool flattened = !kept && s->doc().layerCount() > 1;
-    if (tiff && !notes.isEmpty()) copy = true;
+    // Une note dit ce que le TIFF ne garde pas de l'image ; celle du XMP d'origine n'en fait pas une copie
+    if (tiff && notes != QStringList(documentio::lostXmp(s->doc())) && !notes.isEmpty()) copy = true;
     if (!copy) s->markSaved(path);
     addRecent(path);
     statusBar()->showMessage((flattened && tiff ? tr("Copie TIFF aplatie enregistrée.")

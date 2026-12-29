@@ -200,6 +200,12 @@ bool readImage(const QString& path, const QString& format, img::Document& doc, Q
     return true;
 }
 
+QString lostXmp(const img::Document& doc)
+{
+    if (!img::xmpReplaced(doc)) return {};
+    return QCoreApplication::translate("MainWindow", "Les métadonnées XMP d'origine, mal formées, ne sont pas gardées : seuls les champs d'Informations sont écrits.");
+}
+
 static bool encodeTo(const img::FileSink& sink, const img::Document& doc, const QString& suffix, const imageio::WriteOptions& options, const img::Document& source,
                      QString& error, QStringList* notes)
 {
@@ -219,9 +225,9 @@ static bool encodeTo(const img::FileSink& sink, const img::Document& doc, const 
         with.exif = static_cast<qsizetype>(less.size()) > kSegment ? QByteArray() : QByteArray(reinterpret_cast<const char*>(less.data()), static_cast<qsizetype>(less.size()));
     }
     // Le paquet XMP d'origine que le fichier n'aura pas : à dire, plutôt que de le perdre en silence
-    if (notes && !tiff) {
-        if (img::xmpReplaced(source))
-            *notes << QCoreApplication::translate("MainWindow", "Les métadonnées XMP d'origine, mal formées, ne sont pas gardées : seuls les champs d'Informations sont écrits.");
+    if (notes) {
+        if (const QString lost = lostXmp(source); !lost.isEmpty())
+            *notes << lost;
         else if (jpeg && !jpegKeepsXmp(source))
             *notes << QCoreApplication::translate("MainWindow", "Les métadonnées XMP d'origine sont trop longues pour un JPEG : seuls les champs d'Informations sont écrits.");
     }
