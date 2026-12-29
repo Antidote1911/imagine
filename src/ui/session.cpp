@@ -7305,6 +7305,7 @@ void Session::resizeCanvas(const QRect& r, img::Rgba8 fill)
 {
     if (r.isEmpty() || r == docRect()) return;
     const QSize before = docRect().size();
+    if (r.size() != before) doc_.clearSelection(); // Annuler la rend avec la taille (PhotoCraft #14539)
     img::resizeCanvas(doc_, toRect(r));
     mapSamplers([r](QPoint p) { return p - r.topLeft(); });
     if (doc_.hasBackground()) img::fillBehind(doc_.layer(0), doc_.bounds(), fill);
