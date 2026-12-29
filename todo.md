@@ -48,6 +48,8 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       reste protégé après une récupération automatique ; la correction de l'objectif par lots laisse un RAW du même nom.
 - [x] Exportations vers un dossier : un garde commun (`documentio::keptOriginal`) laisse une photo RAW, le fichier du document, un fichier
       lié ou un métrage ; Enregistrer sous refuse un RAW même après un oui à la question de remplacement.
+- [x] Pilotage externe : un nom de profil ne lit plus un fichier du dossier courant ; les styles de texte par défaut et les options de
+      langue sont refusés. `test_431_pilotage.cpp` joue les commandes permises et vérifie qu'aucun fichier extérieur n'est ouvert.
 - [x] Changer de document pendant un geste : le glisser sur les yeux des calques ou des couches et sur les marques des compositions
       s'arrête ; une opacité ou un fond tapés restent dans leur document.
 - [x] Pilotage : les étapes d'action qui portent un chemin (Traitement par lots, calque vidéo d'après un fichier, remplacer le
