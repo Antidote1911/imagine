@@ -484,6 +484,7 @@ LayerStyleDialog::LayerStyleDialog(QWidget* parent, State start, std::optional<F
     previewBox_ = new QCheckBox(tr("Aperçu"));
     previewBox_->setChecked(true);
     swatch_ = new QLabel;
+    swatch_->setObjectName(QStringLiteral("layerStyleSwatch"));
     swatch_->setFixedSize(64, 64);
     swatch_->setFrameShape(QFrame::Box);
     right->addWidget(ok);
@@ -822,9 +823,12 @@ void LayerStyleDialog::updateSwatch()
     if (st.active())
         img::compositeWithEffects(st, state_.light, state_.blend, static_cast<uint8_t>(state_.opacity * 255 / 100), static_cast<uint8_t>(state_.fill * 255 / 100),
                                   content.data(), {0, 0, S, S}, {18, 18, 28, 28}, {0, 0, S, S}, out.data(), S * 4, {0, 0, S, S});
-    else
+    else { // sans effet, le carré suit quand même le Fond et l'opacité (PhotoCraft 2533be670e)
+        const double shown = state_.opacity / 100.0 * state_.fill / 100.0;
         for (int i = 0; i < S * S; ++i)
-            if (content[i * 4 + 3]) std::copy_n(content.data() + i * 4, 4, out.data() + i * 4);
+            if (content[i * 4 + 3])
+                for (int c = 0; c < 3; ++c) out[i * 4 + c] = static_cast<uint8_t>(std::lround(255 + (content[i * 4 + c] - 255) * shown));
+    }
     const QImage im(out.data(), S, S, S * 4, QImage::Format_RGBA8888_Premultiplied);
     swatch_->setPixmap(QPixmap::fromImage(im.copy()));
 }
