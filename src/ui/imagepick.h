@@ -15,6 +15,7 @@ class QKeyEvent;
 class QObject;
 class QWidget;
 class QPainter;
+class ColorPickerDialog;
 
 namespace imagepick {
 
@@ -27,9 +28,11 @@ struct Source {
     std::function<QWidget*()> view;                               // la vue (reçoit la molette pendant un glisser)
     std::function<bool(const QKeyEvent&)> viewKey = {};           // une touche de zoom ou d'épreuve, prise par la vue
     std::function<bool()> precise = {};                           // Préférences › Curseurs › Autres curseurs : Précis
+    std::function<void(ColorPickerDialog&)> colorPicker = {};     // un clic sur l'image donne sa couleur à ce sélecteur
 };
 void setSource(QObject* owner, Source s); // jusqu'à la destruction de owner ; la fenêtre précédente reprend alors la main
 int sampleSize();
+void samplesImage(ColorPickerDialog& picker); // à appeler avant de l'ouvrir
 // Le curseur de la fenêtre que rend attachPick : une pipette, qui devient la croix avec « Autres curseurs : Précis » (Verr. maj
 // inverse, PhotoCraft #9836), ou un autre curseur, que rien ne remplace
 void setPipette(QWidget* pick, const QCursor& own);

@@ -71,6 +71,7 @@ struct ShortcutEntry;
 struct PendingPlace;
 struct PanelCommand;
 class CanvasWidget;
+class ColorPickerDialog;
 class ColorPanel;
 class HistoryPanel;
 class HomeScreen;
@@ -231,6 +232,7 @@ public:
     static std::vector<std::pair<QString, int>> sampleSizes(); // les tailles d'échantillon et leur nom
     std::vector<ContextItem> eyedropperItems(QPoint docPixel); // Pipette : taille de l'échantillon et copie de la couleur
     std::vector<ContextItem> layerPickItems(QPointF docPos);
+    void sampleInto(ColorPickerDialog& picker);  // un sélecteur de couleurs qui s'ouvre prélève aussi sur l'image
     bool viewKeyUnderDialog(const QKeyEvent& e); // la touche a zoomé l'image derrière la boîte
     bool twoShapesPicked() const; // Sélection de tracé, avec deux calques de forme choisis et rien d'autre
     std::vector<ContextItem> textContextItems(CanvasWidget* canvas, QPointF docPos); // pendant la saisie d'un texte

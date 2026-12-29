@@ -1,4 +1,5 @@
 #include "colorpicker.h"
+#include "imagepick.h"
 
 #include "core/adjust.h"
 #include "icons.h"
@@ -967,6 +968,7 @@ QColor ColorPickerDialog::getColor(const QColor& initial, QWidget* parent, const
 QColor ColorPickerDialog::getColor(const QColor& initial, QWidget* parent, const QString& title, const Live& live, Light light)
 {
     ColorPickerDialog dlg(initial, parent, title);
+    imagepick::samplesImage(dlg); // tout sélecteur prélève aussi sur l'image, pas seulement ceux des carrés (PhotoCraft #21906)
     if (light != Light::No) dlg.useLight(light == Light::Bounded);
     const QColor start = initial; // initial peut être la couleur même que live change
     QColor last = dlg.color();
