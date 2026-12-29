@@ -174,7 +174,7 @@ bool MainWindow::awaitAside(const QString& label, const std::function<void()>& w
 {
     std::atomic<bool> stop{false};
     QString failed;
-    const std::unique_ptr<QThread> worker(QThread::create([&] {
+    const std::unique_ptr<QThread> worker(QThread::create(img::withColorSettings([&] {
         const img::CancelScope scope(&stop);
         try {
             work();
@@ -186,7 +186,7 @@ bool MainWindow::awaitAside(const QString& label, const std::function<void()>& w
         } catch (const std::exception& e) { // rien ne doit sortir du fil : le programme s'arrêterait
             failed = QString::fromUtf8(e.what());
         }
-    }));
+    })));
     worker->setStackSize(64u << 20); // des groupes et des objets imbriqués
     worker->start();
     std::unique_ptr<QProgressDialog> waiting;

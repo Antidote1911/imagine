@@ -40,6 +40,8 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 ### Après la version 0.48.0
 
+- [x] Calculs de fond : ils gardent les réglages de couleur de leur départ, série 441 (`testWritingACopyWhileEditing`, à jouer
+      aussi sous ThreadSanitizer). Tout nouveau fil passe par `img::withColorSettings`.
 - [x] Peinture et boîtes, série 441 (`test_441_peinture.cpp`) : alertes des Yeux rouges (#12574), cadran d'angle (#3152), balise
       EXIF sRVB (#204), Ctrl+Z dans les boîtes de filtre et de réglage simple (#4697), pipette précise des boîtes (#9836), alerte
       d'alignement (#16708), mode Bitmap (#10484, #17702), opacités tapées de suite (#20305), moyenne de la Pipette au zoom de la
