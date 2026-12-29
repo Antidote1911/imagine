@@ -249,6 +249,39 @@ private slots:
                 QCOMPARE(bar.gradient().opacity.size(), row == Row::Opacity ? size_t(2) : size_t(3));
             }
     }
+
+    // Gomme d'arrière-plan, Pastille d'arrière-plan : des encres choisies entre deux niveaux de 8 bits s'effacent en entier à une
+    // Tolérance de 1 %, comme les pixels remplis avec elles (PhotoCraft #12352)
+    void backgroundSwatchInksAreStored()
+    {
+        MainWindow w;
+        CanvasWidget* canvas = open(w, 80, 60);
+        QVERIFY(canvas);
+        Session* s = canvas->session();
+        img::convertMode(s->doc(), img::ColorMode::Cmyk, false, "Fond");
+        s->commit(QStringLiteral("CMJN"));
+        const img::DocumentColor& c = s->doc().color;
+        QCOMPARE(c.format.mode, img::ColorMode::Cmyk);
+        const img::Rgba8 shown = img::inksInDocument(c, {0.3f, 0, 0, 0}, 255);
+        img::Plane layer;
+        layer.pixels.setColor(std::make_shared<const img::DocumentColor>(c));
+        img::FillOptions fill;
+        fill.exact = std::array{0.3f, 0.f, 0.f, 0.f};
+        img::fillColor(layer, {0, 0, 80, 60}, shown, img::Mask(), fill);
+        img::BrushSettings b;
+        b.size = 20;
+        b.hardness = 1;
+        b.pressureSize = false;
+        img::RetouchSettings r{.kind = img::RetouchKind::BackgroundErase};
+        r.sampling = img::ReplaceSampling::BackgroundSwatch;
+        r.limits = img::ReplaceLimits::Discontiguous;
+        r.tolerance = 0.01f;
+        r.swatch = shown;
+        img::RetouchStroke stroke(layer, b, r, {0, 0, 80, 60});
+        stroke.begin(40, 30, 1);
+        QCOMPARE(int(layer.pixels.pixel(40, 30).a), 0);
+        QCOMPARE(int(layer.pixels.pixel(5, 5).a), 255);
+    }
 };
 
 static const UiTestsIn<UiTest425Peinture> registered;

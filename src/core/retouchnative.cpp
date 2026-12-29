@@ -636,7 +636,10 @@ Rect RetouchStroke::dabExact(Rect box, const std::vector<float>& cov, const std:
             return sampled[a] > 0;
         };
         if (s_.sampling == ReplaceSampling::BackgroundSwatch) {
-            sampled = swatch(s_.swatch).native;
+            const PaintColor back = swatch(s_.swatch);
+            sampled = back.native;
+            // Des encres choisies se comparent telles que le document les garde (PhotoCraft #12352)
+            for (size_t i = 0; back.picked && i < a; ++i) sampled[i] = stored(f.sample, sampled[i]);
             sampled[a] = 1;
             found = true;
         } else if (s_.sampling == ReplaceSampling::Once) {
