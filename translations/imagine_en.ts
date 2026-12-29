@@ -6627,6 +6627,22 @@ Working: %3</translation>
         <source>Le profil « %1 » n&apos;est pas de l&apos;espace de couleurs demandé ici.</source>
         <translation>The profile “%1” is not in the color space needed here.</translation>
     </message>
+    <message>
+        <source>Autre</source>
+        <translation>Other</translation>
+    </message>
+    <message>
+        <source>Japon - Couleurs pour journaux</source>
+        <translation>Japan Color for Newspaper</translation>
+    </message>
+    <message>
+        <source>Japon - Couleurs pour publicité de magazine</source>
+        <translation>Japan Magazine Advertisement Color</translation>
+    </message>
+    <message>
+        <source>Désaturer les couleurs du moniteur de :</source>
+        <translation>Desaturate Monitor Colors By:</translation>
+    </message>
 </context>
 <context>
     <name>CropSettings</name>

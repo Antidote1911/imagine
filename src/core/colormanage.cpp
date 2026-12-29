@@ -235,6 +235,19 @@ bool monitorIsSrgb(const IccProfilePtr& mon)
     return true;
 }
 
+// L'écart au gris de même luminance, réduit de amount (PhotoCraft #14244)
+Vec3 desaturated(const Vec3& v, float amount)
+{
+    const float y = 0.2126f * v[0] + 0.7152f * v[1] + 0.0722f * v[2];
+    return {v[0] + (y - v[0]) * amount, v[1] + (y - v[1]) * amount, v[2] + (y - v[2]) * amount};
+}
+
+float monitorDesaturation()
+{
+    const ColorSettings& s = colorSettings();
+    return s.desaturateOn ? static_cast<float>(std::clamp(s.desaturate, 0, 100)) / 100 : 0;
+}
+
 DisplayFilter makeFilter(const DocumentColor& c, const ViewColor& view)
 {
     const IccProfilePtr mon = monitorProfile(), src = proxyProfile(c);
@@ -243,13 +256,16 @@ DisplayFilter makeFilter(const DocumentColor& c, const ViewColor& view)
     const bool hdr = c.format.sample == SampleType::F32 && !view.hdr.identity();
     const ColorFn screen = screenColor(src, view, mon, c.format.sample == SampleType::U8 && sameColors(mon, IccProfile::builtin("srgb")));
     if (!screen) return {};
-    const ColorFn color = !hdr ? screen : [screen, gain = std::exp2(view.hdr.exposure), g = 1.f / view.hdr.gamma](const Vec3& v) {
+    ColorFn color = !hdr ? screen : [screen, gain = std::exp2(view.hdr.exposure), g = 1.f / view.hdr.gamma](const Vec3& v) {
         Vec3 o;
         for (size_t i = 0; i < 3; ++i) o[i] = linearToSrgb(std::min(std::pow(std::max(srgbToLinear(v[i]) * gain, 0.f), g), 1.f));
         return screen(o);
     };
     std::function<float(const Vec3&)> delta;
     if (view.gamutWarning) delta = gamutDelta(c, view.setup);
+    // Sous l'avertissement, dont la couleur ne bouge pas ; sans lui, displayFilter la pose sur le résultat
+    if (const float amount = monitorDesaturation(); view.gamutWarning && amount > 0)
+        color = [color, amount](const Vec3& v) { return desaturated(color(v), amount); };
 
     if (gray || inks) { // 256 gris ; une couleur posée sur l'image (masque) suit la même courbe, couche par couche
         struct Tables {
@@ -747,7 +763,8 @@ DisplayFilter displayFilter(const DocumentColor& c, const ViewColor& view)
 {
     // Cas courant, sans rien calculer : ni profil, ni simulation, écran et espace de travail en sRVB
     const ColorSettings& set = colorSettings();
-    const bool plain = !view.proof && !view.gamutWarning;
+    const float desaturation = view.gamutWarning ? 0 : monitorDesaturation();
+    const bool plain = !view.proof && !view.gamutWarning && desaturation <= 0;
     if (plain && c.format.plainRgb8() && !c.profile && set.rgb == "srgb" && (set.monitor.empty() || set.monitor == "auto" || set.monitor == "srgb")) return {};
     struct Entry {
         DocumentColor color;
@@ -764,7 +781,16 @@ DisplayFilter displayFilter(const DocumentColor& c, const ViewColor& view)
     for (const Entry& e : recent)
         if (e.color == key && e.view == view && e.settings == set) return e.filter;
     if (recent.size() >= 12) recent.erase(recent.begin());
-    recent.push_back({key, view, set, makeFilter(c, view)});
+    DisplayFilter filter = makeFilter(c, view);
+    if (desaturation > 0)
+        filter = [shown = std::move(filter), desaturation](uint8_t* px, int w, int h, std::ptrdiff_t stride) {
+            if (shown) shown(px, w, h, stride);
+            mapPixels(px, w, h, stride, [&](uint8_t r, uint8_t g, uint8_t b) -> std::array<uint8_t, 3> {
+                const Vec3 o = desaturated({static_cast<float>(r) / 255, static_cast<float>(g) / 255, static_cast<float>(b) / 255}, desaturation);
+                return {to8(o[0]), to8(o[1]), to8(o[2])};
+            });
+        };
+    recent.push_back({key, view, set, std::move(filter)});
     return recent.back().filter;
 }
 

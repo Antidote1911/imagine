@@ -32,6 +32,7 @@
 #include <QSaveFile>
 #include <QSettings>
 #include <QSpinBox>
+#include <QStandardItemModel>
 #include <QStandardPaths>
 #include <QThreadPool>
 #include <QTimer>
@@ -500,6 +501,8 @@ void loadSettings()
     const float gamma = st.value(QStringLiteral("color/textGamma"), d.textGamma).toFloat();
     s.textGamma = gamma >= 1 && gamma <= img::kMaxTextGamma ? gamma : d.textGamma; // hors de la plage : la valeur de départ
     s.textGammaOn = st.value(QStringLiteral("color/textGammaOn"), d.textGammaOn).toBool();
+    s.desaturate = std::clamp(st.value(QStringLiteral("color/desaturate"), d.desaturate).toInt(), 0, 100);
+    s.desaturateOn = st.value(QStringLiteral("color/desaturateOn"), d.desaturateOn).toBool();
     awaited().clear();
     for (Awaited a : {Awaited{"color/workingRgb", &img::ColorSettings::rgb}, {"color/workingCmyk", &img::ColorSettings::cmyk},
                       {"color/workingGray", &img::ColorSettings::gray}, {"color/monitor", &img::ColorSettings::monitor}}) {
@@ -530,6 +533,8 @@ void saveSettings()
     st.setValue(QStringLiteral("color/dither"), s.dither);
     st.setValue(QStringLiteral("color/textGamma"), s.textGamma);
     st.setValue(QStringLiteral("color/textGammaOn"), s.textGammaOn);
+    st.setValue(QStringLiteral("color/desaturate"), s.desaturate);
+    st.setValue(QStringLiteral("color/desaturateOn"), s.desaturateOn);
     for (const Awaited& a : awaited())
         if (standsIn(a)) st.setValue(QLatin1String(a.key), QString::fromStdString(a.spec));
 }
@@ -1186,11 +1191,17 @@ std::optional<img::ColorSettings> askColorSettings(QWidget* parent)
     auto* preset = new QComboBox;
     preset->setObjectName(QStringLiteral("preset"));
     preset->addItem(Couleur::tr("Personnalisé"), QStringLiteral("Custom"));
+    // Quatre groupes, les jeux nommés sous un intitulé qui ne se choisit pas (PhotoCraft #14229)
+    preset->insertSeparator(preset->count());
+    preset->addItem(Couleur::tr("Autre"));
+    if (auto* rows = qobject_cast<QStandardItemModel*>(preset->model())) rows->item(preset->count() - 1)->setEnabled(false);
     const std::pair<const char*, const char*> french[] = {
         {"North America General Purpose 2", QT_TRANSLATE_NOOP("Couleur", "Amérique du Nord - Usage général 2")}, {"North America Prepress 2", QT_TRANSLATE_NOOP("Couleur", "Amérique du Nord - Prépresse 2")}, {"North America Web/Internet", QT_TRANSLATE_NOOP("Couleur", "Amérique du Nord - Web/Internet")},
         {"North America Newspaper", QT_TRANSLATE_NOOP("Couleur", "Amérique du Nord - Journaux")}, {"Europe General Purpose 3", QT_TRANSLATE_NOOP("Couleur", "Europe - Usage général 3")}, {"Europe Prepress 3", QT_TRANSLATE_NOOP("Couleur", "Europe - Prépresse 3")}, {"Europe Web/Internet 2", QT_TRANSLATE_NOOP("Couleur", "Europe - Web/Internet 2")},
-        {"Japan General Purpose 2", QT_TRANSLATE_NOOP("Couleur", "Japon - Usage général 2")}, {"Japan Prepress 2", QT_TRANSLATE_NOOP("Couleur", "Japon - Prépresse 2")}, {"Japan Web/Internet", QT_TRANSLATE_NOOP("Couleur", "Japon - Web/Internet")}, {"Monitor Color", QT_TRANSLATE_NOOP("Couleur", "Couleurs du moniteur")}};
+        {"Japan General Purpose 2", QT_TRANSLATE_NOOP("Couleur", "Japon - Usage général 2")}, {"Japan Prepress 2", QT_TRANSLATE_NOOP("Couleur", "Japon - Prépresse 2")}, {"Japan Web/Internet", QT_TRANSLATE_NOOP("Couleur", "Japon - Web/Internet")}, {"Monitor Color", QT_TRANSLATE_NOOP("Couleur", "Couleurs du moniteur")},
+        {"Japan Color for Newspaper", QT_TRANSLATE_NOOP("Couleur", "Japon - Couleurs pour journaux")}, {"Japan Magazine Advertisement Color", QT_TRANSLATE_NOOP("Couleur", "Japon - Couleurs pour publicité de magazine")}};
     for (const std::string& n : img::colorPresets()) {
+        if (n == "Europe General Purpose 3" || n == "Japan Color for Newspaper") preset->insertSeparator(preset->count());
         QString text = QString::fromStdString(n);
         for (const auto& [en, fr] : french)
             if (n == en) text = Couleur::tr(fr);
@@ -1270,6 +1281,12 @@ std::optional<img::ColorSettings> askColorSettings(QWidget* parent)
     gamma->setRange(1, img::kMaxTextGamma);
     gamma->setDecimals(2);
     gamma->setSingleStep(0.01);
+    QCheckBox* fadeOn = check(Couleur::tr("Désaturer les couleurs du moniteur de :"), "desaturateOn", false);
+    auto* fade = new QSpinBox;
+    fade->setObjectName(QStringLiteral("desaturate"));
+    fade->setRange(0, 100);
+    fade->setSuffix(QStringLiteral(" %"));
+    f->addRow(fadeOn, fade);
     f->addRow(gammaOn, gamma);
     f->addRow(Couleur::tr("Profil du moniteur :"), withLoad(monitor, inSpace(IccSpace::Rgb)));
     bool quiet = false;
@@ -1287,6 +1304,7 @@ std::optional<img::ColorSettings> askColorSettings(QWidget* parent)
         intent->setCurrentIndex(intent->findData(static_cast<int>(now.intent)));
         bpc->setChecked(now.blackPoint), dither->setChecked(now.dither);
         gammaOn->setChecked(now.textGammaOn), gamma->setValue(now.textGamma);
+        fadeOn->setChecked(now.desaturateOn), fade->setValue(now.desaturate);
         preset->setCurrentIndex(preset->findData(QString::fromStdString(img::colorPresetOf(now))));
         quiet = false;
     };
@@ -1301,6 +1319,7 @@ std::optional<img::ColorSettings> askColorSettings(QWidget* parent)
         now.intent = intentOf(intent);
         now.blackPoint = bpc->isChecked(), now.dither = dither->isChecked();
         now.textGammaOn = gammaOn->isChecked(), now.textGamma = static_cast<float>(gamma->value());
+        now.desaturateOn = fadeOn->isChecked(), now.desaturate = fade->value();
         show();
     };
     show();
@@ -1310,7 +1329,7 @@ std::optional<img::ColorSettings> askColorSettings(QWidget* parent)
         show();
     });
     for (QComboBox* b : {rgb, cmyk, gray, pRgb, pCmyk, pGray, intent, monitor}) QObject::connect(b, &QComboBox::currentIndexChanged, &d, read);
-    for (QCheckBox* b : {mismatch, paste, missing, bpc, dither, gammaOn}) QObject::connect(b, &QCheckBox::toggled, &d, read);
+    for (QCheckBox* b : {mismatch, paste, missing, bpc, dither, gammaOn, fadeOn}) QObject::connect(b, &QCheckBox::toggled, &d, read);
     QObject::connect(spot, &QDoubleSpinBox::valueChanged, &d, read);
     // Le champ reste modifiable, case décochée ; une valeur saisie coche la case
     QObject::connect(gamma, &QDoubleSpinBox::valueChanged, &d, [&, gammaOn] {
@@ -1318,6 +1337,14 @@ std::optional<img::ColorSettings> askColorSettings(QWidget* parent)
         {
             const QSignalBlocker block(gammaOn);
             gammaOn->setChecked(true);
+        }
+        read();
+    });
+    QObject::connect(fade, &QSpinBox::valueChanged, &d, [&, fadeOn] {
+        if (quiet) return;
+        {
+            const QSignalBlocker block(fadeOn);
+            fadeOn->setChecked(true);
         }
         read();
     });
@@ -1330,6 +1357,8 @@ std::optional<img::ColorSettings> askColorSettings(QWidget* parent)
     outer->addWidget(buttons);
     QObject::connect(buttons, &QDialogButtonBox::accepted, &d, &QDialog::accept);
     QObject::connect(buttons, &QDialogButtonBox::rejected, &d, &QDialog::reject);
+    fade->setFocus(); // le champ actif à l'ouverture (PhotoCraft #14244)
+    fade->selectAll();
     if (d.exec() != QDialog::Accepted) return std::nullopt;
     return now;
 }

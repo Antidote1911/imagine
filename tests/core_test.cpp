@@ -55401,6 +55401,35 @@ static void testDisplayColor()
     const std::pair<const char*, K> kinds[] = {{"none", K::WorkingCmyk}, {"workingCmyk", K::WorkingCmyk}, {"workingCyanPlate", K::CyanPlate}, {"workingMagentaPlate", K::MagentaPlate}, {"workingYellowPlate", K::YellowPlate}, {"workingBlackPlate", K::BlackPlate}, {"workingCmyPlate", K::CmyPlate}, {"legacyMacintoshRgb", K::LegacyMacRgb}, {"colorBlindnessProtanopia", K::Protanopia}, {"colorBlindnessDeuteranopia", K::Deuteranopia}, {"paper", K::WorkingCmyk}};
     const auto level = [](size_t i) { return static_cast<uint8_t>((i * 255 + 2) / 4); };
     CHECK(!displayFilter({})); // tout en sRVB : rien à faire
+    // Désaturer les couleurs du moniteur : vers le gris de même luminance, à l'affichage seulement (PhotoCraft #14244)
+    {
+        const ColorSettings was = colorSettings();
+        CHECK(!was.desaturateOn && was.desaturate == 20);
+        const auto shown = [](int percent, std::array<uint8_t, 4> px, const ViewColor& view = {}) {
+            colorSettings().desaturateOn = true;
+            colorSettings().desaturate = percent;
+            if (const DisplayFilter f = displayFilter({}, view)) f(px.data(), 1, 1, 4);
+            return px;
+        };
+        using Px = std::array<uint8_t, 4>;
+        CHECK(shown(0, {200, 30, 30, 255}) == (Px{200, 30, 30, 255}));
+        CHECK(shown(20, {200, 30, 30, 255}) == (Px{173, 37, 37, 255})); // luminance 66,142
+        CHECK(shown(50, {200, 30, 30, 255}) == (Px{133, 48, 48, 255}));
+        CHECK(shown(100, {200, 30, 30, 255}) == (Px{66, 66, 66, 255}));
+        CHECK(shown(50, {90, 0, 0, 90}) == (Px{55, 10, 10, 90})); // prémultipliée : le rouge pur devient 155, 27, 27
+        CHECK(shown(100, {255, 255, 255, 255}) == (Px{255, 255, 255, 255}) && shown(100, {0, 0, 0, 255}) == (Px{0, 0, 0, 255}));
+        // La couleur de l'avertissement hors gamme ne bouge pas
+        ViewColor warned;
+        warned.gamutWarning = true, warned.gamutColor = {255, 0, 255};
+        const Px flag = shown(100, {0, 255, 0, 255}, warned);
+        CHECK(flag == (Px{255, 0, 255, 255}));
+        // Un jeu nommé la coupe ; elle fait partie des réglages, un jeu modifié devient « Custom »
+        ColorSettings s = colorPreset(colorSettings(), "Europe Prepress 3");
+        CHECK(!s.desaturateOn && s.desaturate == 20 && colorPresetOf(s) == "Europe Prepress 3");
+        s.desaturateOn = true;
+        CHECK(colorPresetOf(s) == "Custom");
+        colorSettings() = was;
+    }
     for (const char* doc : {"none.rgb", "adobe-rgb-compat.rgb", "none.grayscale"})
         for (const auto& [n, kind] : kinds) {
             if (kind >= K::CyanPlate && kind <= K::BlackPlate) continue; // la table les montre en couleur ; plus bas

@@ -29,6 +29,9 @@ struct ColorSettings {
     // « Fondre le texte avec un gamma » : le champ (1,00 à 3,00) garde sa valeur quand la case est décochée
     float textGamma = kTextGamma;
     bool textGammaOn = true;
+    // « Désaturer les couleurs du moniteur de » : l'affichage seul ; le champ garde sa valeur case décochée (PhotoCraft #14244)
+    int desaturate = 20; // en pourcentage, 0 à 100
+    bool desaturateOn = false;
     bool operator==(const ColorSettings&) const = default;
 };
 // Réglages de l'application (posés par l'interface depuis ses préférences)
