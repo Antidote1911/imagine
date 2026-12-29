@@ -789,6 +789,8 @@ bool MainWindow::writeSessionFile(Session* s, const QString& path, bool copy, QS
     const QPointer<Session> alive(s);
     waitForSave(); // jamais deux écritures à la fois
     if (!alive) return false;
+    // Une autre application écrit dans ce fichier pendant notre travail : le sien reste, et l'échec le dit
+    const auto replacing = [path, known = Session::fileStampOf(path)] { return Session::fileStampOf(path) == known; };
     if (diagnostics::enabled()) diagnostics::record("file.save.begin", s, &tools_, {{"copy", copy}, {"type", diagnostics::fileType(path)}});
     const auto finishSave = qScopeGuard([] { diagnostics::record("file.save.end"); });
     const auto refuse = [this, failure, path](const QString& why) {
@@ -805,6 +807,7 @@ bool MainWindow::writeSessionFile(Session* s, const QString& path, bool copy, QS
                                                            : documentToPdf(s->doc());
         if (pdf.bytes.isEmpty()) return refuse(pdf.error);
         QString error;
+        const filebands::Unchanged guard(replacing);
         if (!documentio::writeBytes(path, pdf.bytes, error)) return refuse(error);
         if (!copy) s->markSaved(path);
         addRecent(path);
@@ -900,12 +903,13 @@ bool MainWindow::writeSessionFile(Session* s, const QString& path, bool copy, QS
             w.ok = documentio::saveImage(path, doc, suffix, defaults, all, w.error, &w.notes);
         };
     }
-    work = [work = std::move(work), path](Written& w) {
+    work = [work = std::move(work), path, replacing](Written& w) {
+        const filebands::Unchanged guard(replacing);
         work(w);
         if (w.ok) w.stamp = Session::fileStampOf(path);
     };
     const bool tiff = suffix == QLatin1String("tif") || suffix == QLatin1String("tiff");
-    const bool late = open && lateSaves_ && !failure && !actionsPanel_->recording() && !actionsPanel_->playing() && !ora && drawable && s->bigEnoughForLate();
+    const bool late = open && lateSaves_ && !failure && !actionsPanel_->recording() && !actionsPanel_->playing() && drawable && s->bigEnoughForLate();
     const auto done = [=, this, tiffLayers = !options || options->tiffLayers](Session* to, const Written& w) {
         if (!w.ok) return refuse(w.error);
         saving->stamp = w.stamp;
@@ -951,7 +955,7 @@ bool MainWindow::writeSessionFile(Session* s, const QString& path, bool copy, QS
         return true;
     };
     if (late) {
-        writeLate(s, path, native || psd || tiff || suffix == QLatin1String("png"), std::move(work), done);
+        writeLate(s, path, native || psd || ora || tiff || suffix == QLatin1String("png"), std::move(work), done);
         return true;
     }
     if (psd || ora) QApplication::setOverrideCursor(Qt::WaitCursor);

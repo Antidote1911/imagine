@@ -10,6 +10,7 @@
 
 #include <cerrno>
 #include <cstring>
+#include <utility>
 #ifdef Q_OS_WIN
 #include <io.h>
 #else
@@ -133,6 +134,20 @@ void exported(const QString& path)
     }, Qt::QueuedConnection);
 }
 
+namespace {
+thread_local const std::function<bool()>* stillSame = nullptr;
+}
+
+Unchanged::Unchanged(std::function<bool()> same) : same_(std::move(same)), before_(std::exchange(stillSame, &same_)) {}
+Unchanged::~Unchanged() { stillSame = before_; }
+
+bool mayReplace(QString& error)
+{
+    if (!stillSame || (*stillSame)()) return true;
+    error = QCoreApplication::translate("MainWindow", "Une autre application a modifié ce fichier pendant l'enregistrement : il n'a pas été remplacé. Enregistrez de nouveau pour choisir.");
+    return false;
+}
+
 bool save(const QString& path, QString& error, const std::function<bool(const img::FileSink&)>& fill, bool ownerOnly)
 {
     error.clear();
@@ -150,6 +165,7 @@ bool save(const QString& path, QString& error, const std::function<bool(const im
                              [&](uint64_t size) { return out.flush() && out.resize(static_cast<qint64>(size)); }};
     if (fill(sink)) {
         img::cancellationPoint(); // le dernier moment où abandonner : ensuite, le fichier change
+        if (!mayReplace(error)) return false;
         if (!ownerOnly) keepAttributes(path, out.handle());
         if (out.commit()) {
             error = folderNotice(path);

@@ -6,6 +6,7 @@
 #include "core/color.h"
 #include "core/colormanage.h"
 #include "core/nativepixels.h"
+#include "core/parallel.h"
 #include "core/zip.h"
 
 #include <QBuffer>
@@ -14,7 +15,6 @@
 #include <QImage>
 #include <QImageReader>
 #include <QRegularExpression>
-#include <QSaveFile>
 #include <QXmlStreamReader>
 #include <QXmlStreamWriter>
 
@@ -403,6 +403,7 @@ struct Writer {
         const std::vector<int> children = doc.childrenOf(parent);
         for (auto it = children.rbegin(); it != children.rend(); ++it) { // le calque du haut d'abord
             const int i = *it;
+            img::cancellationPoint();
             const img::Layer& l = doc.layer(i);
             const QString name = QString::fromStdString(l.name);
             if (l.group) {
@@ -660,14 +661,7 @@ bool write(const QString& path, const img::Document& doc, QString& error, QStrin
 {
     const QByteArray bytes = encode(doc, error, warnings);
     if (bytes.isEmpty()) return false;
-    QSaveFile out(path);
-    const bool written = out.open(QIODevice::WriteOnly) && out.write(bytes) == bytes.size();
-    if (written) filebands::keepAttributes(path, out.handle());
-    if (!written || !out.commit()) {
-        error = out.errorString();
-        return false;
-    }
-    return true;
+    return filebands::save(path, error, [&](const img::FileSink& sink) { return sink.write(0, {reinterpret_cast<const uint8_t*>(bytes.constData()), static_cast<size_t>(bytes.size())}); });
 }
 
 } // namespace orafile

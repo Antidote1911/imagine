@@ -28,6 +28,20 @@ private:
     QString failure_;
 };
 
+// Tant qu'il vit, save et documentio::writeBytes de ce fil ne remplacent leur fichier que si same est vrai au dernier moment
+class Unchanged {
+public:
+    explicit Unchanged(std::function<bool()> same);
+    ~Unchanged();
+    Unchanged(const Unchanged&) = delete;
+    Unchanged& operator=(const Unchanged&) = delete;
+
+private:
+    std::function<bool()> same_;
+    const std::function<bool()>* before_;
+};
+bool mayReplace(QString& error); // faux, avec ce qu'il faut dire : une autre application a changé le fichier
+
 // Écrit path d'un coup : fill remplit un fichier temporaire, qui ne prend la place de l'ancien qu'une fois complet. En cas
 // d'échec l'ancien reste entier ; error garde ce que fill a dit, sinon ce que dit le disque
 // ownerOnly : lisible par l'utilisateur seul, dès sa création
@@ -45,6 +59,7 @@ void exported(const QString& path);
 // L'avis déjà rendu par save ; vide : rien à dire
 void exportNoticed(const QString& notice);
 inline std::function<void(const QString& notice)> showExportNotice; // posé par la fenêtre, appelé dans le fil principal
+inline bool noticesAtOnce = false; // ligne de commande et pilotage : les dossiers d'exported passent avant la réponse
 // Les mêmes, de path vers un fichier ouvert ; ceux que le système refuse sont passés
 void keepAttributes(const QString& path, int to);
 
@@ -59,7 +74,6 @@ img::FileSink memorySink(QByteArray& to);
 class HeadEditor {
 public:
     HeadEditor(const img::FileSink& to, qsizetype size, std::function<QByteArray(const QByteArray&)> edit) : to_(to), size_(size), edit_(std::move(edit)) {}
-inline bool noticesAtOnce = false; // ligne de commande et pilotage : les dossiers d'exported passent avant la réponse
     img::FileSink sink();
     bool finish() { return done_ || flush(); } // après la dernière écriture
 

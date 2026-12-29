@@ -116,7 +116,7 @@ private slots:
     {
         QTest::addColumn<QString>("suffix");
         QTest::addColumn<bool>("layered");
-        for (const char* x : {"imagine", "psd", "psb", "tif"}) QTest::newRow(x) << QString::fromLatin1(x) << true;
+        for (const char* x : {"imagine", "psd", "psb", "tif", "ora"}) QTest::newRow(x) << QString::fromLatin1(x) << true;
         for (const char* x : {"png", "bmp"}) QTest::newRow(x) << QString::fromLatin1(x) << false;
     }
     void editsWhileSaving()
@@ -166,7 +166,7 @@ private slots:
     {
         QTest::addColumn<QString>("suffix");
         QTest::addColumn<bool>("full");
-        for (const char* x : {"imagine", "psd", "tif", "png"})
+        for (const char* x : {"imagine", "psd", "tif", "png", "ora"})
             for (bool full : {false, true}) QTest::newRow(qPrintable(QStringLiteral("%1 %2").arg(QLatin1String(x), full ? QStringLiteral("disque plein") : QStringLiteral("lecture seule")))) << QString::fromLatin1(x) << full;
     }
     void failedLateSaveKeepsTheOldFile()
@@ -230,7 +230,7 @@ private slots:
     void cancelledLateSaveKeepsTheOldFile_data()
     {
         QTest::addColumn<QString>("suffix");
-        for (const char* x : {"imagine", "psd", "tif", "png"}) QTest::newRow(x) << QString::fromLatin1(x);
+        for (const char* x : {"imagine", "psd", "tif", "png", "ora"}) QTest::newRow(x) << QString::fromLatin1(x);
     }
     void cancelledLateSaveKeepsTheOldFile()
     {

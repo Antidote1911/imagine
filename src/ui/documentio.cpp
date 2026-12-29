@@ -266,6 +266,7 @@ bool writeBytes(const QString& path, const QByteArray& bytes, QString& error)
 {
     QSaveFile out(path);
     if (out.open(QIODevice::WriteOnly) && out.write(bytes) == bytes.size()) {
+        if (!filebands::mayReplace(error)) return false;
         filebands::keepAttributes(path, out.handle());
         if (out.commit()) {
             error = filebands::folderNotice(path);

@@ -376,6 +376,36 @@ private slots:
         QVERIFY(asked);
     }
 
+    // Un fichier qu'une autre application change pendant l'écriture n'est pas remplacé, et le document reste à enregistrer
+    void fileChangedWhileSavingIsKept()
+    {
+        QTemporaryDir dir;
+        MainWindow w;
+        w.show();
+        w.newDocument(40, 30, true);
+        Session* s = w.currentSession();
+        const auto usual = documentio::beforeOverwrite;
+        const auto back = qScopeGuard([&] { documentio::beforeOverwrite = usual; });
+        for (const char* suffix : {"imagine", "psd", "ora", "png", "pdf"}) {
+            const QString path = dir.filePath(QStringLiteral("a.") + QLatin1String(suffix));
+            QVERIFY(w.writeFile(w.currentCanvas(), path));
+            const auto shade = uint8_t(suffix[0]);
+            s->doc().layer(0).pixels.fillRect({0, 0, 9, 9}, {shade, shade, 3, 255});
+            s->commit(QStringLiteral("Retouche"));
+            const QByteArray theirs("le travail d'un autre");
+            documentio::beforeOverwrite = [&] { writeText(path, theirs); }; // après le début, avant le remplacement
+            QString why;
+            QVERIFY2(!w.writeFile(w.currentCanvas(), path, false, &why), suffix);
+            documentio::beforeOverwrite = usual;
+            QVERIFY2(why.contains(QStringLiteral("Une autre application")), qPrintable(why));
+            QCOMPARE(readBytes(path), theirs);
+            QVERIFY(s->isModified());
+            QVERIFY(w.writeFile(w.currentCanvas(), path) && !s->isModified());
+            QVERIFY(readBytes(path) != theirs);
+        }
+        QCOMPARE(QDir(dir.path()).entryList(QDir::Files).size(), 5); // aucun fichier temporaire
+    }
+
     // Un second lancement donne ses fichiers au premier et s'arrête ; le premier fermé, le suivant prend sa place (PhotoCraft #3708)
     void secondLaunchHandsItsFiles()
     {
