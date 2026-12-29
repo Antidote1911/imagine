@@ -344,6 +344,30 @@ private slots:
         QCOMPARE(bare, QStringList());
         QVERIFY(seen >= 20);
     }
+
+    // Une vue qui n'est pas devant : tout appui, avec une touche ou du bouton droit, la met devant, et la Pipette y prélève à son
+    // taux (PhotoCraft #17720, #20546)
+    void eyedropperOnTheOtherView450()
+    {
+        MainWindow w;
+        QVERIFY(shown(w));
+        CanvasWidget* one = w.newDocument(200, 200, true);
+        Session* s = one->session();
+        w.command(QStringLiteral("window.arrange.newWindowForDocument"))->trigger();
+        CanvasWidget* two = w.currentCanvas();
+        QVERIFY(two && two != one && two->session() == s);
+        w.command(QStringLiteral("window.arrange.twoUpVertical"))->trigger();
+        QTRY_VERIFY(one->isVisible() && two->isVisible() && one->width() > 50 && two->width() > 50);
+        w.setTool(Tool::Eyedropper);
+        one->zoomTo(0.5, QPointF(20, 20));
+        two->zoomTo(2, QPointF(20, 20));
+        QCOMPARE(w.currentCanvas(), two);
+        QTest::mousePress(one, Qt::LeftButton, Qt::ShiftModifier, one->rect().center());
+        QCOMPARE(w.currentCanvas(), one);
+        QTest::mouseRelease(one, Qt::LeftButton, Qt::ShiftModifier, one->rect().center());
+        QTest::mouseClick(two, Qt::RightButton, {}, two->rect().center());
+        QCOMPARE(w.currentCanvas(), two);
+    }
 };
 
 static const UiTestsIn<UiTest450ObjetsA> registered;
