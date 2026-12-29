@@ -1083,6 +1083,7 @@ std::optional<LastFilter> runTwirl(QWidget* parent, Session* session)
     AdjustDialog dlg(parent, session, QObject::tr("Tourbillon"));
     QDoubleSpinBox* angle = field(dlg, QObject::tr("Angle :"), -999, 999, remembered(QStringLiteral("twirlAngle"), 50), 0, QStringLiteral("°"));
     angle->setProperty("rangeAlert", QObject::tr("Tourbillon")); // PhotoCraft #32306
+    angle->setProperty("rangeValue", true);
     const img::Rect frame = frameOf(session);
     resetsToOpening(dlg);
     const auto r = runFilter(dlg, session, QObject::tr("Tourbillon"), [angle, frame] {
@@ -1100,6 +1101,7 @@ std::optional<LastFilter> runPinch(QWidget* parent, Session* session)
     AdjustDialog dlg(parent, session, QObject::tr("Contraction"));
     QDoubleSpinBox* amount = field(dlg, QObject::tr("Quantité :"), -100, 100, remembered(QStringLiteral("pinchAmount"), 50), 0, QStringLiteral("%"));
     amount->setProperty("rangeAlert", QObject::tr("Contraction")); // PhotoCraft #31157
+    amount->setProperty("rangeValue", true);
     const img::Rect frame = frameOf(session);
     const auto r = runFilter(dlg, session, QObject::tr("Contraction"), [amount, frame] {
         const float a = static_cast<float>(amount->value());
@@ -1116,6 +1118,7 @@ std::optional<LastFilter> runSpherize(QWidget* parent, Session* session)
     AdjustDialog dlg(parent, session, QObject::tr("Sphérisation"));
     QDoubleSpinBox* amount = field(dlg, QObject::tr("Quantité :"), -100, 100, remembered(QStringLiteral("spherizeAmount"), 100), 0, QStringLiteral("%"));
     amount->setProperty("rangeAlert", QObject::tr("Sphérisation")); // PhotoCraft #31639
+    amount->setProperty("rangeValue", true);
     auto* mode = new QComboBox;
     mode->addItems({QObject::tr("Normal"), QObject::tr("Horizontal seulement"), QObject::tr("Vertical seulement")});
     mode->setCurrentIndex(static_cast<int>(remembered(QStringLiteral("spherizeMode"), 0)));
@@ -1142,6 +1145,7 @@ std::optional<LastFilter> runRipple(QWidget* parent, Session* session)
     AdjustDialog dlg(parent, session, QObject::tr("Ondulation"));
     QDoubleSpinBox* amount = field(dlg, QObject::tr("Quantité :"), -999, 999, remembered(QStringLiteral("rippleAmount"), 100), 0, QStringLiteral("%"));
     amount->setProperty("rangeAlert", QObject::tr("Ondulation")); // l'alerte porte le nom du filtre (PhotoCraft #31807)
+    amount->setProperty("rangeValue", true);
     auto* size = new QComboBox;
     size->addItems({QObject::tr("Petite"), QObject::tr("Moyenne"), QObject::tr("Grande")});
     size->setCurrentIndex(static_cast<int>(remembered(QStringLiteral("rippleSize"), 1)));
@@ -1767,6 +1771,7 @@ std::optional<LastFilter> runLensFlare(QWidget* parent, Session* session)
     AdjustDialog dlg(parent, session, QObject::tr("Halo"));
     QDoubleSpinBox* brightness = dlg.addSlider(QObject::tr("Luminosité :"), 10, 300, remembered(QStringLiteral("flareBrightness"), 100), 0);
     brightness->setProperty("rangeAlert", QObject::tr("Halo")); // PhotoCraft #29854
+    brightness->setProperty("rangeValue", true);
     brightness->setSuffix(QStringLiteral(" %"));
     // Sur un objet dynamique, le halo se place dans le contenu avant filtrage. Ne pas inclure
     // les autres calques ni les bords transparents du document dans la vignette.
@@ -3228,6 +3233,7 @@ std::optional<LastFilter> runFibers(QWidget* parent, Session* session, const QCo
     QDoubleSpinBox* variance = dlg.addSlider(QObject::tr("Variance"), 1, 64, remembered(QStringLiteral("fibersVariance"), 16), 0);
     QDoubleSpinBox* strength = dlg.addSlider(QObject::tr("Intensité"), 1, 64, remembered(QStringLiteral("fibersStrength"), 4), 0);
     for (QDoubleSpinBox* f : {variance, strength}) f->setProperty("rangeAlert", QObject::tr("Fibres"));
+    for (QDoubleSpinBox* f : {variance, strength}) f->setProperty("rangeValue", true);
     auto seed = std::make_shared<uint32_t>(rememberedSeed(QStringLiteral("fibersSeed"))); // le même motif (PhotoCraft #29846)
     auto* randomize = new QPushButton(QObject::tr("Randomiser"));
     QObject::connect(randomize, &QPushButton::clicked, &dlg, [&dlg, seed] {

@@ -538,7 +538,7 @@ private slots:
                 QTRY_VERIFY((box = d->findChild<QMessageBox*>(QStringLiteral("rangeAlert"))));
                 title = box->windowTitle();
                 held = field->value();
-                QVERIFY(box->text().startsWith(field->decimals() ? QStringLiteral("Un nombre compris entre ") : QStringLiteral("Un entier compris entre ")));
+                QVERIFY(box->text().startsWith(field->property("rangeValue").toBool() ? QStringLiteral("Une valeur comprise entre ") : field->decimals() ? QStringLiteral("Un nombre compris entre ") : QStringLiteral("Un entier compris entre ")));
                 box->close();
             }), k.command);
             QCOMPARE(title, QString::fromUtf8(k.title));

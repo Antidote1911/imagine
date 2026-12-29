@@ -498,9 +498,13 @@ protected:
         if (!typed) return QDoubleSpinBox::fixup(text);
         text = prefix() + textFromValue(std::clamp(*typed, minimum(), maximum())) + suffix();
         auto* self = const_cast<AdjustmentField*>(this);
-        const QString message = (decimals() ? QCoreApplication::translate("OptionsBar", "Un nombre compris entre %1 et %2 est requis. La valeur la plus proche a été insérée.")
-                                            : QCoreApplication::translate("OptionsBar", "Un entier compris entre %1 et %2 est requis. La valeur la plus proche a été insérée."))
-                                    .arg(locale().toString(minimum(), 'g', 6), locale().toString(maximum(), 'g', 6));
+        // « rangeValue » : la phrase demande une valeur, pas un entier ; les limites sont écrites sans séparateur de milliers
+        QLocale plain = locale();
+        plain.setNumberOptions(plain.numberOptions() | QLocale::OmitGroupSeparator);
+        const QString message = (property("rangeValue").toBool() ? QCoreApplication::translate("OptionsBar", "Une valeur comprise entre %1 et %2 est requise. La valeur la plus proche a été insérée.")
+                                 : decimals()                    ? QCoreApplication::translate("OptionsBar", "Un nombre compris entre %1 et %2 est requis. La valeur la plus proche a été insérée.")
+                                                                 : QCoreApplication::translate("OptionsBar", "Un entier compris entre %1 et %2 est requis. La valeur la plus proche a été insérée."))
+                                    .arg(plain.toString(minimum(), 'f', decimals()), plain.toString(maximum(), 'f', decimals()));
         QTimer::singleShot(0, self, [self, message] {
             if (!self->window()->isVisible()) return;
             auto* box = new QMessageBox(QMessageBox::Warning, self->property("rangeAlert").toString(), message, QMessageBox::Ok, self->window());

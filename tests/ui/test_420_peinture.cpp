@@ -267,6 +267,56 @@ private slots:
         QVERIFY(seen);
     }
 
+    // L'alerte de plage de ces filtres demande une valeur, celle des autres un entier ou un nombre, aux limites sans séparateur
+    // de milliers (PhotoCraft, range_rows)
+    void filterAlertsAskForAValue()
+    {
+        const QLocale was;
+        const auto back = qScopeGuard([&] { QLocale::setDefault(was); });
+        QLocale::setDefault(QLocale(QLocale::French, QLocale::France));
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        Session* s = w.newDocument(60, 40, false)->session();
+        s->doc().layer(0).pixels.fillRect({10, 10, 20, 20}, {200, 100, 50, 255});
+        s->commit(QStringLiteral("Pixels"));
+        const struct {
+            const char* command;
+            int field;
+            const char *typed, *want;
+        } cases[] = {{"filter.distort.spherize", 0, "200", "Une valeur comprise entre -100 et 100 est requise."},
+                     {"filter.distort.pinch", 0, "200", "Une valeur comprise entre -100 et 100 est requise."},
+                     {"filter.distort.twirl", 0, "2000", "Une valeur comprise entre -999 et 999 est requise."},
+                     {"filter.distort.ripple", 0, "2000", "Une valeur comprise entre -999 et 999 est requise."},
+                     {"filter.render.fibers", 0, "90", "Une valeur comprise entre 1 et 64 est requise."},
+                     {"filter.render.lensFlare", 0, "900", "Une valeur comprise entre 10 et 300 est requise."},
+                     {"filter.blur.boxBlur", 0, "5000", "Un entier compris entre 1 et 2000 est requis."},
+                     {"filter.sharpen.unsharpMask", 1, "5000", "Un nombre compris entre 0,1 et 1000,0 est requis."}};
+        for (const auto& k : cases) {
+            QString text;
+            QTimer::singleShot(0, qApp, [&] {
+                auto* d = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(d);
+                const auto close = qScopeGuard([d] { d->reject(); });
+                const auto fields = d->findChildren<QDoubleSpinBox*>();
+                QVERIFY(fields.size() > k.field);
+                QDoubleSpinBox* field = fields[k.field];
+                d->activateWindow();
+                field->setFocus();
+                QTRY_VERIFY(field->hasFocus());
+                field->selectAll();
+                QTest::keyClicks(field, QLatin1String(k.typed));
+                QTest::keyClick(field, Qt::Key_Tab);
+                QMessageBox* box = nullptr;
+                QTRY_VERIFY((box = d->findChild<QMessageBox*>(QStringLiteral("rangeAlert"))));
+                text = box->text();
+                box->close();
+            });
+            w.command(QLatin1String(k.command))->trigger();
+            QVERIFY2(text.replace(QChar(0x2212), QLatin1Char('-')).startsWith(QString::fromUtf8(k.want)), qPrintable(QLatin1String(k.command) + QLatin1Char(' ') + text));
+        }
+    }
+
     // Masque de texte en cours de saisie : les pastilles montrent « ? », noir sur blanc, et la couleur choisie ne change rien
     // (PhotoCraft #12081, #19548)
     void maskTextHasNoColour()
