@@ -167,6 +167,7 @@ void MainWindow::updateChrome()
     if (lift) documents_->lower(); // sous les barres et les panneaux
     layout()->activate();
     placeDocuments();
+    placeOptions();
     edgeSince_[0] = edgeSince_[1] = -1;
     if (altered && !(barsShown() && docks) && prefs_.autoShowHiddenPanels) edgeTimer_->start();
     else edgeTimer_->stop();
@@ -184,7 +185,7 @@ void MainWindow::placeDocuments()
     if (screenMode_ != 2) {
         r.setTop(titleBar_->geometry().bottom() + 1);
         if (barsShown()) {
-            if (optionsBar_->isVisible()) r.setTop(optionsBar_->geometry().bottom() + 1);
+            if (optionsBar_->isVisible() && !optionsFloating_) r.setTop(optionsBar_->geometry().bottom() + 1);
             if (toolBox_->isVisible()) r.setLeft(toolBox_->geometry().right() + 1);
         }
         if (prefs_.autoShowHiddenPanels) {
@@ -285,4 +286,5 @@ void MainWindow::resizeEvent(QResizeEvent* e)
 {
     QMainWindow::resizeEvent(e);
     placeDocuments();
+    placeOptions();
 }

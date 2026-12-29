@@ -404,6 +404,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
     if (QStringList deleted = deletedWorkspaces(); deleted.removeAll(workspace_) > 0) // l'espace actif n'est jamais supprimé
         settings.setValue(QStringLiteral("workspace/deletedBuiltin"), deleted);
     setWorkspaceLocked(settings.value(QStringLiteral("workspace/locked"), false).toBool());
+    restoreOptionsPlace();
     refreshWorkspaceMenu();
     new DockSizes(dm_);
     fitIconColumn();
@@ -457,7 +458,7 @@ void MainWindow::setHomeVisible(bool visible)
         closeFlyouts();
         restoreOptions_ = !optionsBar_->isHidden();
         restoreTools_ = !toolBox_->isHidden();
-        optionsBar_->hide();
+        if (!optionsFloating_) optionsBar_->hide(); // flottante, elle reste sur l'accueil (PhotoCraft #19792)
         toolBox_->hide();
         statusBar()->hide();
         // ADS garde les panneaux détachés et leurs onglets pour le prochain affichage du gestionnaire.
@@ -543,6 +544,7 @@ void MainWindow::createBars()
         });
     });
     connect(optionsBar_, &OptionsBar::changed, this, &MainWindow::brushChanged);
+    connect(optionsBar_, &OptionsBar::gripDragged, this, &MainWindow::dragOptions);
     connect(optionsBar_, &OptionsBar::compareToolChosen, this, [this](Tool tool) { setTool(tool); });
     connect(optionsBar_, &OptionsBar::compareClosed, this, [this] { endCompare(); });
     connect(optionsBar_, &OptionsBar::compareViewChosen, this, &MainWindow::chooseCompareView);
@@ -2138,6 +2140,7 @@ void MainWindow::selectWorkspace(const QString& id)
         QSettings().setValue(QStringLiteral("workspace/current"), id);
         switchToolbar(left, id); // avant la barre qu'un espace de l'utilisateur a enregistrée
         applyWorkspace(id);
+        restoreOptionsPlace();
         optionsBar_->setVisible(!QSettings().value(QStringLiteral("workspace/optionsHidden")).toStringList().contains(id));
     }
     refreshWorkspaceMenu();
@@ -2159,6 +2162,7 @@ void MainWindow::resetWorkspace()
     modified.remove(workspace_);
     s.setValue(QStringLiteral("workspace/modified"), modified);
     applyWorkspace(workspace_);
+    setOptionsPlace(false);
     if (const auto own = ownToolbar(workspace_)) setToolbarLayout(*own);
     if (!workspace_.startsWith(QLatin1String("custom:"))) toolBox_->showOneColumn(); // PhotoCraft #13045
 }
@@ -2183,6 +2187,7 @@ void MainWindow::newWorkspace(const QString& name, WorkspaceCapture capture)
     s.setValue(QStringLiteral("workspace/current"), workspace_);
     switchToolbar(left, workspace_); // sans la barre d'outils, il prend la partagée
     if (panelsHidden_ == 0) keepOptionsBarShown(); // le nouvel espace prend la barre du moment
+    setOptionsPlace(optionsFloating_);
     refreshWorkspaceMenu();
 }
 
@@ -2200,6 +2205,7 @@ bool MainWindow::deleteWorkspace(const QString& name)
             QVariantMap kept = s.value(key).toMap();
             if (kept.remove(name)) s.setValue(key, kept);
         }
+        forgetOptionsPlace(name);
         QStringList bars = s.value(QStringLiteral("workspace/optionsHidden")).toStringList();
         if (bars.removeAll(name)) s.setValue(QStringLiteral("workspace/optionsHidden"), bars);
         refreshWorkspaceMenu();
@@ -2207,6 +2213,7 @@ bool MainWindow::deleteWorkspace(const QString& name)
     }
     if (workspace_ == QStringLiteral("custom:") + name) return false; // pas l'espace actif
     names.removeAll(name);
+    forgetOptionsPlace(QStringLiteral("custom:") + name);
     s.setValue(QStringLiteral("workspace/custom"), names);
     QVariantMap saved = s.value(QStringLiteral("workspace/saved")).toMap();
     saved.remove(name);
@@ -2222,6 +2229,7 @@ void MainWindow::setWorkspaceLocked(bool locked)
 {
     // Verrouiller : les panneaux ne se détachent plus, ne se déplacent plus et ne flottent plus
     workspaceLocked_ = locked;
+    optionsBar_->setGripEnabled(optionsFloating_ || !locked); // une barre qui flotte se déplace encore
     dm_->lockDockWidgetFeaturesGlobally(locked ? ads::CDockWidget::GloballyLockableFeatures : ads::CDockWidget::NoDockWidgetFeatures);
     for (const IconStrip& s : strips_) s.icons->setDragEnabled(!locked);
     QSettings().setValue(QStringLiteral("workspace/locked"), locked);

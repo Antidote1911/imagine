@@ -703,6 +703,43 @@ private:
     double before_ = 0;
     int presses_ = 0;
 };
+
+// La poignée : tirée assez loin, elle dit où est le pointeur et où la barre est prise, puis qu'elle est lâchée
+class BarGrip : public QLabel {
+public:
+    explicit BarGrip(std::function<void(QPoint, QPoint, bool)> dragged) : dragged_(std::move(dragged))
+    {
+        setPixmap(icons::get(QStringLiteral("grip-vertical")).pixmap(16, 16));
+        setCursor(Qt::SizeAllCursor);
+    }
+
+protected:
+    void mousePressEvent(QMouseEvent* e) override
+    {
+        if (e->button() != Qt::LeftButton) return;
+        from_ = e->globalPosition().toPoint();
+        held_ = mapTo(parentWidget(), e->position().toPoint());
+    }
+    void mouseMoveEvent(QMouseEvent* e) override
+    {
+        const QPoint at = e->globalPosition().toPoint();
+        if (!from_ || (!moving_ && (at - *from_).manhattanLength() < QApplication::startDragDistance())) return;
+        moving_ = true;
+        dragged_(at, held_, false);
+    }
+    void mouseReleaseEvent(QMouseEvent* e) override
+    {
+        if (e->button() != Qt::LeftButton) return;
+        from_.reset();
+        if (std::exchange(moving_, false)) dragged_(e->globalPosition().toPoint(), held_, true);
+    }
+
+private:
+    std::function<void(QPoint, QPoint, bool)> dragged_;
+    std::optional<QPoint> from_;
+    QPoint held_;
+    bool moving_ = false;
+};
 } // namespace
 
 OptionsBar::OptionsBar(ToolState* tools, QWidget* parent) : QToolBar(tr("Options"), parent), tools_(tools)
@@ -713,6 +750,11 @@ OptionsBar::OptionsBar(ToolState* tools, QWidget* parent) : QToolBar(tr("Options
     setMovable(false);
     setFixedHeight(36);
 
+    grip_ = new BarGrip([this](QPoint global, QPoint held, bool dropped) { emit gripDragged(global, held, dropped); });
+    grip_->setObjectName(QStringLiteral("optionsGrip"));
+    grip_->setAccessibleName(tr("Déplacer la barre"));
+    grip_->setToolTip(tr("Déplacer la barre"));
+    addWidget(grip_);
     home_ = iconButton("house", tr("Accueil"), true);
     home_->setObjectName(QStringLiteral("homeButton"));
     home_->setAccessibleName(home_->toolTip());

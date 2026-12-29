@@ -18262,6 +18262,10 @@ Do you want to continue?</translation>
 <context>
     <name>OptionsBar</name>
     <message>
+        <source>Déplacer la barre</source>
+        <translation>Move Bar</translation>
+    </message>
+    <message>
         <source>Définir l&apos;angle de rotation de l&apos;affichage</source>
         <translation>Set the view rotation angle</translation>
     </message>

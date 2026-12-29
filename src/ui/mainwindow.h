@@ -93,6 +93,7 @@ struct BatchReport;
 struct ImageProcessorSettings;
 class TextStylesPanel;
 class QLabel;
+class QRubberBand;
 class QStackedWidget;
 class QTabWidget;
 class QToolButton;
@@ -829,6 +830,17 @@ private:
     QStackedWidget* pages_ = nullptr; // espace de travail et écran d'accueil
     HomeScreen* home_ = nullptr;
     bool restoreOptions_ = true, restoreTools_ = true;
+    // Barre d'options flottante (floatingoptions.cpp) : posée sur la fenêtre à optionsAt_
+    bool optionsFloating_ = false;
+    QPoint optionsAt_{200, 200};
+    std::optional<QPoint> optionsFrom_;
+    QRubberBand* optionsGhost_ = nullptr;
+    int optionsTop() const;
+    void placeOptions();
+    void setOptionsPlace(bool floating, std::optional<QPoint> at = {});
+    void restoreOptionsPlace();
+    void forgetOptionsPlace(const QString& workspace);
+    void dragOptions(QPoint global, QPoint held, bool dropped);
     QHash<QString, ads::CDockWidget*> docks_;
     // Lignes propres à un panneau dans son menu (bouton « Menu du panneau »), par identifiant du panneau
     QHash<QString, std::function<void(QMenu&)>> panelRows_;

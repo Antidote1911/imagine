@@ -468,6 +468,101 @@ private slots:
             s->markSaved({});
         }
     }
+
+    // Barre d'options : la poignée la détache, la bande sous la barre de menus la reprend, et chaque espace de travail garde sa
+    // place (PhotoCraft #19792, #31319, #32017)
+    void optionsBarFloats()
+    {
+        const auto keys = {QStringLiteral("workspace/optionsPlace"), QStringLiteral("workspace/locked"), QStringLiteral("workspace/current")};
+        QVariantMap kept;
+        for (const auto& k : keys)
+            if (QSettings().contains(k)) kept[k] = QSettings().value(k);
+        for (const auto& k : keys) QSettings().remove(k);
+        const auto restore = qScopeGuard([&] {
+            for (const auto& k : keys) {
+                if (kept.contains(k)) QSettings().setValue(k, kept[k]);
+                else QSettings().remove(k);
+            }
+        });
+        QPoint place;
+        {
+            MainWindow w;
+            w.resize(1300, 800);
+            w.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&w));
+            CanvasWidget* canvas = w.newDocument(100, 80, true);
+            auto* bar = w.findChild<QToolBar*>(QStringLiteral("options"));
+            auto* grip = bar->findChild<QWidget*>(QStringLiteral("optionsGrip"));
+            QVERIFY(bar && grip && grip->isVisible());
+            const auto drag = [&](QPoint to) { // to : dans la fenêtre
+                const QPoint held = grip->rect().center();
+                QTest::mousePress(grip, Qt::LeftButton, {}, held);
+                for (const QPoint& p : {grip->mapTo(&w, held) + QPoint(0, 24), to}) {
+                    const QPoint global = w.mapToGlobal(p);
+                    QMouseEvent move(QEvent::MouseMove, QPointF(grip->mapFromGlobal(global)), QPointF(global), Qt::NoButton, Qt::LeftButton, {});
+                    QApplication::sendEvent(grip, &move);
+                }
+                const QPoint global = w.mapToGlobal(to);
+                QMouseEvent release(QEvent::MouseButtonRelease, QPointF(grip->mapFromGlobal(global)), QPointF(global), Qt::LeftButton, Qt::NoButton, {});
+                QApplication::sendEvent(grip, &release);
+                QCoreApplication::processEvents();
+            };
+            const auto gripAt = [&] { return grip->mapTo(&w, grip->rect().center()); };
+            const auto top = [&] { return canvas->mapTo(&w, QPoint()).y(); };
+            const auto floats = [&] { return w.toolBarArea(bar) == Qt::NoToolBarArea; };
+            const QRect docked = bar->geometry();
+            const int documents = top();
+            QVERIFY(!floats());
+            drag({250, 600});
+            QVERIFY(floats() && bar->isVisible());
+            QVERIFY(top() <= documents - docked.height()); // la bande se ferme
+            QVERIFY(std::abs(gripAt().x() - 250) <= 1 && std::abs(gripAt().y() - 600) <= 1);
+            w.setTool(Tool::Brush); // sa largeur ne change pas
+            const int width = bar->width();
+            w.setTool(Tool::Move);
+            QCOMPARE(bar->width(), width);
+            drag({200, docked.center().y() + 1}); // une demi-barre plus bas : elle flotte encore
+            QVERIFY(floats());
+            const QPoint left = bar->pos();
+            drag({200, docked.top() + docked.height() / 4});
+            QVERIFY(!floats());
+            QCOMPARE(bar->geometry(), docked);
+            QCOMPARE(top(), documents);
+            // Verrouiller l'espace de travail : ancrée, elle y reste ; flottante, elle bouge encore
+            w.command(QStringLiteral("workspace.lock"))->trigger();
+            QVERIFY(!grip->isEnabled());
+            w.command(QStringLiteral("workspace.lock"))->trigger();
+            drag({700, 500}); // elle s'arrête au bord de la fenêtre
+            QCOMPARE(bar->geometry().right() + 1, w.width());
+            QVERIFY(floats() && bar->pos() != left);
+            w.command(QStringLiteral("workspace.lock"))->trigger();
+            QVERIFY(grip->isEnabled());
+            w.command(QStringLiteral("workspace.lock"))->trigger();
+            place = bar->pos();
+            // Un autre espace de travail a la sienne ; Réinitialiser ancre celle-ci
+            w.command(QStringLiteral("window.workspace.coreTools"))->trigger();
+            QVERIFY(!floats() && bar->isVisible());
+            w.command(QStringLiteral("window.workspace.essentials"))->trigger();
+            QVERIFY(floats());
+            QCOMPARE(bar->pos(), place);
+            // Fenêtre plus petite : elle reste dedans. Options, du menu Fenêtre, la cache et la rend au même endroit
+            bar->toggleViewAction()->trigger();
+            QVERIFY(!bar->isVisible());
+            bar->toggleViewAction()->trigger();
+            QVERIFY(bar->isVisible() && floats());
+            QCOMPARE(bar->pos(), place);
+            w.currentSession()->markSaved({});
+        }
+        MainWindow w; // une autre séance
+        w.resize(1300, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* bar = w.findChild<QToolBar*>(QStringLiteral("options"));
+        QCOMPARE(w.toolBarArea(bar), Qt::NoToolBarArea);
+        QCOMPARE(bar->pos(), place);
+        w.command(QStringLiteral("workspace.reset"))->trigger();
+        QCOMPARE(w.toolBarArea(bar), Qt::TopToolBarArea);
+    }
 };
 
 static const UiTestsIn<UiTest418Peinture> registered;
