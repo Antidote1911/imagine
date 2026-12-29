@@ -11762,7 +11762,9 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
             return;
         }
         if (e->key() == Qt::Key_Escape) {
-            cancelCrop();
+            // Le cadre de départ, sans recadrage en attente ni ligne de redressement, ne retient pas le plein écran (PhotoCraft #7315)
+            if (tools_->tool == Tool::Crop && screenMode_ == 2 && !cropPending() && !tools_->crop.straighten) emit standardScreenRequested();
+            else cancelCrop();
             return;
         }
         if (cropKey(e)) return;

@@ -184,6 +184,7 @@ void MainWindow::setTool(Tool tool)
         objectPreviewHeld_.clear();
         tools_.object.showAll = false;
     }
+    if (tool != Tool::Artboard) tools_.artboard.adding = false; // « Ajouter un plan de travail » aussi (PhotoCraft #11386)
     if (tool != Tool::AdjustmentBrush) tools_.adjustmentBrush.chooseObject = false; // « Choisir un objet » finit avec l'outil (PhotoCraft #20043)
     const bool leavingCrop = tools_.tool == Tool::Crop && tool != Tool::Crop;
     if (CanvasWidget* c = currentCanvas(); c && leavingCrop && c->cropPending()) c->commitCrop(); // et le cadre de recadrage
@@ -1551,6 +1552,8 @@ void MainWindow::chooseToolPreset(int index)
     if (newText) tools_.showTextDefaults(tools_.textDefault.size);
     // Un outil prédéfini livré ne nomme que ce qui diffère : le reste de l'outil reprend ses réglages de départ (PhotoCraft #31884)
     if (ToolPresetLibrary::isBundled(p)) resetTool(tools_, p.tool);
+    const auto cropRatio = [&] { return canvas ? tools_.crop.ratioOf(canvas->session()->docRect().size(), canvas->session()->doc().resolution) : 0.0; };
+    const double ratioBefore = cropRatio();
     const QString missing = applyToolOptions(tools_, p.tool, p.options);
     const bool subtract = tools_.adjustmentBrush.subtract; // changer d'outil le relit des couleurs
     if (newText) canvas->holdTextPreset();
@@ -1561,6 +1564,8 @@ void MainWindow::chooseToolPreset(int index)
         colorsChanged();
     }
     setTool(p.tool);
+    // Le cadre affiché prend la proportion choisie, comme depuis la barre d'options (PhotoCraft #7143)
+    if (canvas && p.tool == Tool::Crop && cropRatio() != ratioBefore) canvas->refitCrop();
     if (const Session* s = currentSession(); s && adjustmentBrushMode(tools_, subtract, s->doc().activeLayer(), s->doc().color.format)) colorsChanged();
     if (ToolState::typeTool(p.tool)) syncTextOptions();
     optionsBar_->refresh();
