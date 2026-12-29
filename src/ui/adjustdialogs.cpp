@@ -600,6 +600,7 @@ QValidator::State WholeFilterField::validate(QString& text, int& pos) const
 
 void WholeFilterField::fixup(QString& text) const
 {
+    if (blank_) return;
     const auto typed = outside(text);
     if (!typed && emptied(text)) {
         text = prefix() + textFromValue(value()) + suffix();
@@ -623,6 +624,16 @@ bool WholeFilterField::refusesEmpty()
     if (!emptied(lineEdit()->text())) return false;
     interpretText();
     return true;
+}
+
+void WholeFilterField::showValue(bool shown)
+{
+    if (shown != blank_) return;
+    if (shown) return blank_ = false, setSuffix(unit_);
+    setMinimumWidth(sizeHint().width()); // la boîte garde sa mise en page
+    unit_ = suffix();
+    blank_ = true;
+    setSuffix({});
 }
 
 void WholeFilterField::keyPressEvent(QKeyEvent* event)

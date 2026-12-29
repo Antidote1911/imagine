@@ -94,7 +94,7 @@ bool askWarpText(QWidget* parent, img::TextContent& t, const std::function<void(
     // clavier au clic, sinon le champ qu'il quitte serait déjà rempli
     buttons->button(QDialogButtonBox::Ok)->setFocusPolicy(Qt::TabFocus);
     QObject::connect(buttons, &QDialogButtonBox::accepted, &dlg, [&] {
-        if (std::ranges::none_of(fields, &WholeFilterField::refusesEmpty)) dlg.accept();
+        if (!fields[0]->isEnabled() || std::ranges::none_of(fields, &WholeFilterField::refusesEmpty)) dlg.accept();
     });
     QObject::connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
     root->addWidget(buttons, 0, Qt::AlignTop);
@@ -102,10 +102,11 @@ bool askWarpText(QWidget* parent, img::TextContent& t, const std::function<void(
     img::TextContent work = t;
     const auto update = [&] {
         const bool on = style->currentData().toInt() != 0;
-        // Avec « Aucun », le reste est grisé, comme dans Photoshop
+        // Avec « Aucun », le reste est grisé et les champs sont vides, comme dans Photoshop (PhotoCraft #32425)
         for (QWidget* w : std::initializer_list<QWidget*>{horizontal, vertical}) w->setEnabled(on);
         for (int k = 0; k < 3; ++k) {
             labels[k]->setEnabled(on);
+            fields[k]->showValue(on);
             fields[k]->setEnabled(on);
             sliders[k]->setEnabled(on);
         }

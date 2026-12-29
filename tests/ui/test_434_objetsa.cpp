@@ -558,6 +558,40 @@ private slots:
         c->cancelText();
         s->setUnsaved(false);
     }
+
+    // Texte déformé, Style sur Aucun : le reste est grisé et ses champs vides ; un style les ramène (PhotoCraft #32425)
+    void warpNoneEmptiesFields434()
+    {
+        MainWindow w;
+        CanvasWidget* c = open(w, 72);
+        QVERIFY(c);
+        Session* s = c->session();
+        const int i = addText(s, content("Vague", 40));
+        QStringList seen;
+        QVERIFY(inDialog(QStringLiteral("warpTextDialog"), [&](QDialog* d) {
+            auto* style = d->findChild<QComboBox*>(QStringLiteral("warpTextStyle"));
+            const auto note = [&] {
+                QString all = d->findChild<QRadioButton*>(QStringLiteral("warpTextHorizontal"))->isEnabled() ? QStringLiteral("actif") : QStringLiteral("gris");
+                for (const char* n : {"warpTextBend", "warpTextHDistort", "warpTextVDistort"}) {
+                    auto* f = d->findChild<QSpinBox*>(QLatin1String(n));
+                    all += QLatin1Char('|') + f->text().remove(QLatin1Char('%')).trimmed();
+                    if (f->isEnabled() != style->currentData().toBool()) all += QStringLiteral("?");
+                }
+                seen << all;
+            };
+            note();
+            style->setCurrentIndex(style->findData(2)); // Arc
+            note();
+            d->findChild<QSpinBox*>(QStringLiteral("warpTextHDistort"))->setValue(20);
+            style->setCurrentIndex(0);
+            note();
+            d->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click(); // des champs vides et gris n'arrêtent pas OK
+            if (d->isVisible()) seen << QStringLiteral("ouverte");
+        }, [&] { w.command(QStringLiteral("type.warpText"))->trigger(); }));
+        QCOMPARE(seen, (QStringList{QStringLiteral("gris|||"), QStringLiteral("actif|50|0|0"), QStringLiteral("gris|||")}));
+        QVERIFY(!s->doc().layer(i).text->warped());
+        s->setUnsaved(false);
+    }
 };
 
 static const UiTestsIn<UiTest434ObjetsA> registered;
