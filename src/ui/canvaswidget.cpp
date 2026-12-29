@@ -4225,7 +4225,7 @@ std::optional<CanvasWidget::LayerDrag> CanvasWidget::layerDrag() const
 void CanvasWidget::abandonLayerDrag()
 {
     if (drag_ == Drag::MoveLayer) {
-        if (moveCarries_ && !moved_.isNull()) session_->moveOutlineTo(moveOutline_, 0, 0);
+        if (moveCarries_ && !moved_.isNull()) session_->moveOutlineTo(moveOutline_, 0, 0, true);
         if (!moved_.isNull() || moveDuplicated_) session_->takeBackLayers(moveBefore_, moveActive_);
     } else if (drag_ == Drag::MoveSelected) {
         session_->moveSelectedTo(0, 0);
@@ -6273,6 +6273,8 @@ img::Rect CanvasWidget::applyHealing(img::Plane& target, img::Rect clip, int pre
     const auto* layer = session_->doc().activeLayer();
     const bool keepAlpha = layer && !session_->grayTarget() && layer->transparencyLocked();
     const auto mode = usableMode(h.brush.mode, session_->targetHasTransparency(), !session_->grayTarget());
+    if (patternPreview_) // pendant le trait aussi, d'un seul tenant par-delà le bord
+        return img::healStrokeWrapped(target, heal_->before, heal_->mask, heal_->source, mode, h.replace, keepAlpha, session_->doc().bounds(), clip, previewCells);
     return img::healStroke(target, heal_->before, heal_->mask, heal_->source, mode, h.replace, keepAlpha, clip, previewCells);
 }
 
@@ -6393,7 +6395,7 @@ void CanvasWidget::finishPaint(bool commit)
             const img::BlendMode mode = usableMode(h.brush.mode, session_->targetHasTransparency(), !session_->grayTarget());
             repair = [mask = heal_->mask, mode, replace = h.replace, keepAlpha, bounds, wrap = patternPreview_](img::Plane& p, const img::PixelSource& source) {
                 const img::Plane before = p;
-                if (wrap) return static_cast<void>(img::healStrokeWrapped(p, before, mask, source, mode, replace, keepAlpha, bounds));
+                if (wrap) return static_cast<void>(img::healStrokeWrapped(p, before, mask, source, mode, replace, keepAlpha, bounds, bounds));
                 img::healStroke(p, before, mask, source, mode, replace, keepAlpha, bounds, 0);
             };
             area = area.united(heal_->previewed);
@@ -7001,7 +7003,7 @@ void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifie
         else if (drag_ == Drag::MoveSelected) session_->moveSelectedTo(total.x(), total.y());
         else if (lockedDrag_ == LockedDrag::None) {
             session_->moveActiveLayerBy(total.x() - moved_.x(), total.y() - moved_.y());
-            if (moveCarries_ && total != moved_) session_->moveOutlineTo(moveOutline_, total.x(), total.y());
+            if (moveCarries_ && total != moved_) session_->moveOutlineTo(moveOutline_, total.x(), total.y(), true);
         }
         moved_ = total;
         outlineDragged_ = outlineDragged_ || !total.isNull();

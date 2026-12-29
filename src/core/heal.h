@@ -132,7 +132,7 @@ Rect healStroke(Plane& layer, const Plane& before, const Plane& coverage, const 
                 bool keepAlpha, Rect clip, int previewCells = 0);
 // Aperçu du motif : une zone qui passe d'un bord de canvas à l'autre se raccorde d'un seul tenant (PhotoCraft #8883)
 Rect healStrokeWrapped(Plane& layer, const Plane& before, const Plane& coverage, const PixelSource& source, BlendMode mode, bool replace,
-                       bool keepAlpha, Rect canvas);
+                       bool keepAlpha, Rect canvas, Rect clip, int previewCells = 0);
 
 // Edition › Remplissage d'après le contenu… (règles de PhotoCraft, cmd/edit_menu_cmds/content_aware.rs) : ce que
 // l'espace de travail demande. La zone de remplissage est la sélection, puis les retouches du Lasso dans l'ordre ; la zone

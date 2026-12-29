@@ -25,6 +25,9 @@ Plane selectedPixels(const Plane& layer, const Mask& selection, Rect r, bool cov
 LiftedPixels liftSelection(const Plane& layer, const Mask& selection, bool duplicate, std::optional<Rgba8> hole, Rect docBounds);
 // Le calque : le reste, puis les pixels soulevés décalés de (dx, dy) posés par-dessus. Renvoie la zone touchée.
 Rect placeLifted(Plane& out, const LiftedPixels& l, int dx, int dy);
+// Les mêmes en Aperçu du motif : ce qui sort de canvas y revient par le bord opposé
+Rect placeLiftedWrapped(Plane& out, const LiftedPixels& l, int dx, int dy, Rect canvas);
+Mask wrapMask(const Mask& m, int dx, int dy);
 // La sélection décalée (ce qui sort du document est perdu)
 Mask translateMask(const Mask& m, int dx, int dy);
 // Le même déplacement vers un masque d'une autre taille

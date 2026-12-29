@@ -87,7 +87,7 @@ bool MainWindow::playPhotoshopTransform(Session* s, const img::atn::Op& op)
         const QPoint by(qRound(dx), qRound(dy));
         const img::Mask outline = d.selection();
         s->moveActiveLayerBy(by.x(), by.y());
-        if (!outline.empty()) s->moveOutlineTo(outline, by.x(), by.y());
+        if (!outline.empty()) s->moveOutlineTo(outline, by.x(), by.y(), true);
         s->commitMove(tr("Déplacement"));
         return true;
     }

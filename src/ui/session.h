@@ -560,7 +560,10 @@ public:
     static QString emptyMoveWhy(); // son refus d'une zone sans pixels, dit par une alerte (PhotoCraft #27188)
     // Outils de sélection : le contour seul se déplace (glisser à l'intérieur, flèches). moveOutlineTo() prend le
     // déplacement total depuis start ; endMoveOutline() valide « Déplacer la sélection ».
-    void moveOutlineTo(const img::Mask& start, int dx, int dy);
+    // En Aperçu du motif, le contour fait le tour de l'image ; carried : il suit des calques, et ne le fait qu'avec eux
+    // (PhotoCraft #21860)
+    void moveOutlineTo(const img::Mask& start, int dx, int dy, bool carried = false);
+    bool movedLayersWrap() const; // un calque choisi au moins revient par le bord opposé : ni texte, ni forme, ni objet dynamique
     // La sélection actuelle dépassait de l'image : whole la porte entière, son coin à origin dans le document. Le contour
     // déplacé montre de nouveau ce qui était dehors (PhotoCraft #18117)
     void endMoveOutline();

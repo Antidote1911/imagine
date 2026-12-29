@@ -89,6 +89,47 @@ Rect placeLifted(Plane& out, const LiftedPixels& l, int dx, int dy)
     return src.united(dst);
 }
 
+// Le reste de v par n, de 0 à n - 1
+static int within(int v, int n) { return (v % n + n) % n; }
+
+Rect placeLiftedWrapped(Plane& out, const LiftedPixels& l, int dx, int dy, Rect canvas)
+{
+    dx = within(dx, canvas.w);
+    dy = within(dy, canvas.h);
+    LiftedPixels piece;
+    piece.rest = l.rest;
+    out.x = l.rest.x;
+    out.y = l.rest.y;
+    out.pixels = l.rest.pixels;
+    for (const int sy : {dy, dy - canvas.h})
+        for (const int sx : {dx, dx - canvas.w}) {
+            // La part des pixels qui tombe dans l'image à ce pas
+            piece.bounds = l.bounds.translated(sx, sy).intersected(canvas).translated(-sx, -sy);
+            if (piece.bounds.empty()) continue;
+            piece.lifted = selectedPixels(l.lifted, {}, piece.bounds);
+            placeLifted(out, piece, sx, sy);
+            piece.rest.pixels = out.pixels;
+        }
+    return l.bounds.empty() ? Rect{} : canvas;
+}
+
+Mask wrapMask(const Mask& m, int dx, int dy)
+{
+    if (m.empty()) return m;
+    const int w = m.width(), h = m.height();
+    dx = within(dx, w);
+    dy = within(dy, h);
+    if (dx == 0 && dy == 0) return m;
+    std::vector<uint8_t> v(static_cast<size_t>(w) * static_cast<size_t>(h), 0);
+    const Rect b = m.bounds();
+    for (int y = b.y; y < b.bottom(); ++y) {
+        uint8_t* row = v.data() + static_cast<size_t>((y + dy) % h) * static_cast<size_t>(w);
+        m.readRow(y, w - dx, dx, row);
+        m.readRow(y, 0, w - dx, row + dx);
+    }
+    return Mask::fromBytes(w, h, v.data(), w);
+}
+
 Mask translateMask(const Mask& m, int dx, int dy)
 {
     return m.empty() || (dx == 0 && dy == 0) ? m : placeMask(m, dx, dy, m.width(), m.height());

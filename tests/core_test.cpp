@@ -19078,7 +19078,7 @@ static void testHealAcrossTheEdge()
         cover.pixels.fillRect({88, 20, 8, 30}, {0, 0, 0, 255});
         cover.pixels.fillRect({0, 20, 14, 30}, {0, 0, 0, 255});
         Plane healed = before;
-        healStrokeWrapped(healed, before, cover, source, BlendMode::Normal, false, false, all);
+        healStrokeWrapped(healed, before, cover, source, BlendMode::Normal, false, false, all, all);
         // La même à la main : tout tourné de 40, raccordé, puis remis
         const auto turned = [&](Plane p, int dx) {
             wrapPlane(p, all, dx, 0);
@@ -19104,7 +19104,7 @@ static void testHealAcrossTheEdge()
         Plane middle;
         middle.pixels.fillRect({40, 20, 14, 30}, {0, 0, 0, 255});
         Plane one = before, two = before;
-        healStrokeWrapped(one, before, middle, source, BlendMode::Normal, false, false, all);
+        healStrokeWrapped(one, before, middle, source, BlendMode::Normal, false, false, all, all);
         healStroke(two, before, middle, source, BlendMode::Normal, false, false, all, 0);
         readNative(one.pixels, c, all, a.data());
         readNative(two.pixels, c, all, b.data());
@@ -19112,6 +19112,133 @@ static void testHealAcrossTheEdge()
         // Les tuiles hors du trait restent partagées
         CHECK(healed.pixels.bounds() == before.pixels.bounds());
     }
+}
+
+// Aperçu du motif : un contour et des pixels déplacés font le tour de l'image, à 8 et à 16 bits ; l'aperçu du Correcteur pendant
+// le trait se raccorde par-delà le bord et ne touche que la zone demandée
+static void testPatternPreviewWraps()
+{
+    using namespace img;
+    const Mask m = wrapMask(Mask::rect(40, 30, {30, 20, 6, 6}), 8, 7);
+    CHECK(m.at(39, 28) == 255 && m.at(3, 28) == 255 && m.at(39, 2) == 255 && m.at(3, 2) == 255);
+    CHECK(m.at(4, 2) == 0 && m.at(37, 28) == 0 && m.at(3, 3) == 0 && m.at(3, 26) == 0);
+    CHECK(wrapMask(wrapMask(m, -8, -7), 8, 7).bounds() == m.bounds());
+    for (const SampleType sample : {SampleType::U8, SampleType::U16}) {
+        auto color = std::make_shared<DocumentColor>();
+        color->format.sample = sample;
+        Plane p;
+        p.pixels.setColor(color);
+        const Rect all{0, 0, 40, 30}, spot{30, 10, 8, 4};
+        std::vector<float> red(static_cast<size_t>(spot.w * spot.h) * 4);
+        for (size_t i = 0; i < red.size(); i += 4) red[i] = 0.7f, red[i + 3] = 1;
+        writeNative(p.pixels, *color, spot, red.data());
+        const LiftedPixels piece = liftSelection(p, Mask::rect(40, 30, spot), false, std::nullopt, all);
+        Plane out = p;
+        placeLiftedWrapped(out, piece, 6, 0, all);
+        std::vector<float> row(static_cast<size_t>(all.w) * 4);
+        readNative(out.pixels, *color, {-out.x, 11 - out.y, all.w, 1}, row.data());
+        const auto at = [&](int x) { return std::pair(row[static_cast<size_t>(x) * 4], row[static_cast<size_t>(x) * 4 + 3]); };
+        CHECK(std::abs(at(36).first - 0.7f) < 0.003f && at(39).second == 1 && at(0).second == 1 && std::abs(at(3).first - 0.7f) < 0.003f);
+        CHECK(at(4).second == 0 && at(35).second == 0 && at(30).second == 0);
+        Plane plain = p;
+        placeLifted(plain, piece, 6, 0);
+        CHECK(plain.pixelAt(1, 11).a == 0); // sans l'aperçu, rien ne revient
+    }
+    // Un trait à cheval sur le bord droit, en aperçu puis en entier : pas de saut entre les colonnes 95 et 0
+    const Rect all{0, 0, 96, 60};
+    Plane before;
+    for (int x = 0; x < 96; ++x) {
+        const auto v = static_cast<uint8_t>(130 + 70 * std::sin(x * 2 * std::numbers::pi / 96));
+        before.pixels.fillRect({x, 0, 1, 60}, {v, v, v, 255});
+    }
+    Plane flat, cover;
+    flat.pixels.fillRect(all, {90, 90, 90, 255});
+    cover.pixels.fillRect({86, 20, 10, 20}, {0, 0, 0, 255});
+    cover.pixels.fillRect({0, 20, 12, 20}, {0, 0, 0, 255});
+    for (const int cells : {0, 4000}) {
+        Plane healed = before;
+        healStrokeWrapped(healed, before, cover, PixelSource::of(flat), BlendMode::Normal, false, false, all, all, cells);
+        CHECK(std::abs(healed.pixelAt(95, 30).r - healed.pixelAt(0, 30).r) <= 12);
+        CHECK(std::abs(healed.pixelAt(0, 30).r - before.pixelAt(0, 30).r) <= 40);
+        for (int y = 0; y < 60; ++y) // rien ne bouge à côté du trait
+            for (int x = 0; x < 96; ++x)
+                if (cover.pixelAt(x, y).a == 0) CHECK(healed.pixelAt(x, y) == before.pixelAt(x, y));
+        Plane part = before;
+        healStrokeWrapped(part, before, cover, PixelSource::of(flat), BlendMode::Normal, false, false, all, {0, 0, 96, 30}, cells);
+        CHECK(part.pixelAt(92, 35) == before.pixelAt(92, 35) && part.pixelAt(92, 25) == healed.pixelAt(92, 25));
+    }
+}
+
+// Remplir d'après le contenu : sans case, le calcul d'avant au pixel près ; chacune peut le changer, et rien hors de la sélection.
+// Un coin de cadre ne se retrouve que retourné : le miroir le rend
+static void testFillTurnedSources()
+{
+    using namespace img;
+    const Rect all{0, 0, 100, 100}, hole{0, 40, 20, 20};
+    Plane p;
+    for (int y = 0; y < 100; ++y)
+        for (int x = 0; x < 100; ++x) {
+            const bool slope = std::abs((x - 50) - (y < 50 ? 1 : -1) * (y - 50)) % 16 < 5;
+            const auto v = static_cast<uint8_t>(slope ? 40 : 200 - x);
+            p.pixels.fillRect({x, y, 1, 1}, {v, v, static_cast<uint8_t>(x * 2), 255});
+        }
+    const Mask sel = Mask::rect(100, 100, hole);
+    const auto filled = [&](const TurnedSources& turned, bool adapt = true) {
+        Plane out = p;
+        CHECK(!contentAwareFill(out, sel, all, BlendMode::Normal, 1, false, adapt, {}, nullptr, false, turned).empty());
+        return out;
+    };
+    const auto differs = [&](const Plane& a, const Plane& b, bool inside) {
+        for (int y = 0; y < 100; ++y)
+            for (int x = 0; x < 100; ++x)
+                if ((x < 20 && y >= 40 && y < 60) == inside && a.pixelAt(x, y) != b.pixelAt(x, y)) return true;
+        return false;
+    };
+    for (const bool adapt : {true, false}) {
+        Plane plain = p;
+        contentAwareFill(plain, sel, all, BlendMode::Normal, 1, false, adapt);
+        CHECK(!differs(filled({}, adapt), plain, true));
+        for (const TurnedSources& one : {TurnedSources{true, false, false}, {false, true, false}, {false, false, true}, {true, true, true}}) {
+            const Plane out = filled(one, adapt);
+            CHECK(differs(out, plain, true) && !differs(out, p, false));
+            CHECK(!differs(out, filled(one, adapt), true)); // le même à chaque fois
+        }
+    }
+}
+
+// Flou de tracé : une forme de flou courbée suit son arc ; sans courbure, la traînée droite d'avant
+static void testPathBlurBend()
+{
+    using namespace img;
+    const int w = 160, h = 120;
+    const auto scene = [&] {
+        FloatImage px(static_cast<size_t>(w) * h * 4, 1.f);
+        for (int y = 58; y < 62; ++y)
+            for (int x = 78; x < 82; ++x)
+                for (int c = 0; c < 3; ++c) px[static_cast<size_t>(y * w + x) * 4 + static_cast<size_t>(c)] = 0;
+        return px;
+    };
+    BlurPath path;
+    path.points = {{0.1f, 0.5f}, {0.9f, 0.5f}};
+    path.speed = 60;
+    const auto run = [&](float bend, Strobe strobe = {}) {
+        path.ends[0].bend = path.ends[1].bend = bend;
+        FloatImage px = scene();
+        pathBlur(px, w, h, {path}, {}, nullptr, strobe);
+        return px;
+    };
+    const auto dark = [&](const FloatImage& px, int x, int y) { return 1 - px[static_cast<size_t>(y * w + x) * 4]; };
+    const FloatImage straight = run(0), bent = run(120), other = run(-120);
+    CHECK(dark(straight, 104, 60) > 0.02f && dark(straight, 104, 70) < 0.001f);
+    // Le point sombre se voit d'un pixel dont l'arc passe par lui : à 24 px sur le côté, à la hauteur de l'arc à cette place
+    const float bendTurn = 120 * std::numbers::pi_v<float> / 180, radius = 60 / (2 * std::sin(bendTurn / 2));
+    const int aside = static_cast<int>(std::lround(radius * (1 - std::cos(std::asin(24 / radius)))));
+    CHECK(aside >= 8);
+    CHECK(dark(bent, 104, 60 - aside) > 0.02f && dark(bent, 104, 60) < 0.001f && dark(bent, 104, 60 + aside) < 0.001f);
+    CHECK(dark(other, 104, 60 + aside) > 0.02f && dark(other, 104, 60 - aside) < 0.001f);
+    CHECK(run(90, {100, 6, 2}) != run(0, {100, 6, 2})); // les flashs suivent l'arc aussi
+    path.ends[0].speed = path.ends[1].speed = 0;
+    CHECK(run(120) == scene());
 }
 
 // Pixels transparents verrouillés : le Correcteur donne sa pleine couleur à un pixel à demi transparent, à toute profondeur (PhotoCraft #5783)
@@ -28691,6 +28818,7 @@ static void testActionsAtn()
         for (int k = 0; k < 256; ++k)
             native("edit.fill", {atn::value(Op{.kind = Op::Kind::Fill, .v = {'c', 100}, .text = atn::colorText({static_cast<float>(k) / 255.0f, 0, 1})})}, "Fl  ");
         native("edit.fill", {atn::value(Op{.kind = Op::Kind::Fill, .v = {'p', 100}, .text = "Briques"})}, "Fl  ");
+        for (int bits = 0; bits < 16; ++bits) native("edit.fill", {atn::value(Op{.kind = Op::Kind::Fill, .v = {'a', 80, double(BlendMode::Normal), 0, double(bits)}})}, "Fl  "); // contenu pris en compte (PhotoCraft #2266)
         // Les gestes des panneaux et des outils (Op) : l'évènement de Photoshop, et la même étape à la relecture
         using K = Op::Kind;
         const auto played = [&](std::vector<Op> all, const char* event) {
@@ -58220,6 +58348,7 @@ static void testTinyEllipses()
 }
 
 #define CORE_TESTS(X) \
+    X(testPatternPreviewWraps) X(testFillTurnedSources) X(testPathBlurBend) \
     X(testTinyEllipses) \
     X(testModeDiscardedAdjustments) X(testVibranceTables) X(testArtboardSelectionRules) \
     X(testMeasuredFilters) \

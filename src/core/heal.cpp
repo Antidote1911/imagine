@@ -6,6 +6,7 @@
 #include "nonlocal.h"
 #include "parallel.h"
 #include "perspective.h"
+#include "pixelkinds.h"
 #include "selectioncoverage.h"
 #include "unwritten.h"
 
@@ -1338,51 +1339,94 @@ Rect healStroke(Plane& layer, const Plane& before, const Plane& coverage, const 
     return applyCoverage(layer, before, g, healed, cov, keepAlpha, mode);
 }
 
-Rect healStrokeWrapped(Plane& layer, const Plane& before, const Plane& coverage, const PixelSource& source, BlendMode mode, bool replace,
-                       bool keepAlpha, Rect canvas)
+namespace {
+
+// Pose dans to le rectangle r de from tourné de (dx, dy) : ce qui sort de canvas y revient par le bord opposé
+void copyTurned(Plane& to, const Plane& from, Rect r, Rect canvas, int dx, int dy)
 {
-    const Rect covered = tightBounds(coverage, canvas);
+    r = r.intersected(canvas);
+    if (r.empty()) return;
+    const auto in = [](int v, int n) { return (v % n + n) % n; };
+    withPixelKind(to.pixels, [&](auto kind) {
+        std::vector<typename decltype(kind)::T> px;
+        for (int y = r.y, h = 0; y < r.bottom(); y += h) {
+            const int sy = canvas.y + in(y - dy - canvas.y, canvas.h);
+            h = std::min(r.bottom() - y, canvas.bottom() - sy);
+            for (int x = r.x, w = 0; x < r.right(); x += w) {
+                const int sx = canvas.x + in(x - dx - canvas.x, canvas.w);
+                w = std::min(r.right() - x, canvas.right() - sx);
+                px.resize(static_cast<size_t>(w) * static_cast<size_t>(h) * static_cast<size_t>(kind.n));
+                kind.copyFrom(from.pixels, {sx - from.x, sy - from.y, w, h}, px.data());
+                kind.copyTo(to.pixels, {x - to.x, y - to.y, w, h}, px.data());
+            }
+        }
+    });
+}
+
+} // namespace
+
+Rect healStrokeWrapped(Plane& layer, const Plane& before, const Plane& coverage, const PixelSource& source, BlendMode mode, bool replace,
+                       bool keepAlpha, Rect canvas, Rect clip, int previewCells)
+{
+    const Rect covered = tightBounds(coverage, clip.intersected(canvas));
     if (covered.empty()) return {};
     std::vector<uint8_t> across(static_cast<size_t>(canvas.w)), down(static_cast<size_t>(canvas.h)), row;
     for (int y = covered.y; y < covered.bottom(); ++y) {
-        readAlpha(coverage, canvas.x, y, canvas.w, row);
-        for (size_t x = 0; x < across.size(); ++x)
-            if (row[x * 4 + 3]) across[x] = down[static_cast<size_t>(y - canvas.y)] = 1;
+        readAlpha(coverage, covered.x, y, covered.w, row);
+        for (size_t x = 0; x < static_cast<size_t>(covered.w); ++x)
+            if (row[x * 4 + 3]) across[static_cast<size_t>(covered.x - canvas.x) + x] = down[static_cast<size_t>(y - canvas.y)] = 1;
     }
     // De combien tourner l'image pour que ses bords tombent au milieu de la plus longue bande sans trait ; 0 : le trait en est
-    // loin, ou passe partout
+    // loin, ou passe partout. Et l'étendue du trait une fois l'image tournée
+    struct Turn {
+        int by = 0, from = 0, to = 0;
+    };
     const auto turn = [](const std::vector<uint8_t>& used) {
         constexpr int kEdge = 2; // la bordure du raccord
         const int n = static_cast<int>(used.size());
+        Turn t;
         bool near = false;
         for (int i = 0; i < std::min(n, kEdge); ++i) near = near || used[static_cast<size_t>(i)] || used[static_cast<size_t>(n - 1 - i)];
-        if (!near) return 0;
         int best = 0, end = 0, run = 0;
-        for (int i = 0; i < 2 * n; ++i) {
+        for (int i = 0; near && i < 2 * n; ++i) {
             run = used[static_cast<size_t>(i % n)] ? 0 : run + 1;
             if (run > best) best = run, end = i;
         }
-        if (best < 2 * kEdge) return 0;
-        const int middle = (end - best / 2 + 1) % n; // ce rang devient le premier
-        return middle == 0 ? 0 : n - middle;
+        if (best >= 2 * kEdge) t.by = (n - (end - best / 2 + 1) % n) % n; // ce rang devient le premier
+        t.from = n;
+        for (int i = 0; i < n; ++i)
+            if (used[static_cast<size_t>(i)]) t.from = std::min(t.from, (i + t.by) % n), t.to = std::max(t.to, (i + t.by) % n + 1);
+        return t;
     };
-    const int dx = turn(across), dy = turn(down);
-    if (dx == 0 && dy == 0) return healStroke(layer, before, coverage, source, mode, replace, keepAlpha, canvas);
-    const auto turned = [&](Plane p) {
-        wrapPlane(p, canvas, dx, dy);
-        return p;
+    const Turn tx = turn(across), ty = turn(down);
+    const int dx = tx.by, dy = ty.by;
+    if (dx == 0 && dy == 0) return healStroke(layer, before, coverage, source, mode, replace, keepAlpha, clip.intersected(canvas), previewCells);
+    // Seul l'entourage du trait est tourné : ni la taille de l'image, ni celle de clip ne comptent
+    const Rect area{canvas.x + tx.from, canvas.y + ty.from, tx.to - tx.from, ty.to - ty.from};
+    const Rect window = Rect{area.x - 2, area.y - 2, area.w + 4, area.h + 4}.intersected(canvas);
+    const auto turned = [&](const Plane& p) {
+        Plane out;
+        out.x = p.x;
+        out.y = p.y;
+        out.pixels.setColor(p.pixels.color());
+        out.pixels.setFillValue(p.pixels.fillValue());
+        copyTurned(out, p, window, canvas, dx, dy);
+        return out;
     };
+    Plane seen; // la couverture dans clip
+    copyTurned(seen, coverage, covered, canvas, 0, 0);
     Plane healed = turned(layer);
-    healStroke(healed, turned(before), turned(coverage), source ? source.wrapped(canvas, dx, dy) : source, mode, replace, keepAlpha, canvas);
-    wrapPlane(healed, canvas, -dx, -dy);
+    healStroke(healed, turned(before), turned(seen), source ? source.wrapped(canvas, dx, dy) : source, mode, replace, keepAlpha, window, previewCells);
     // Seules les tuiles que le trait touche changent : l'historique partage les autres
-    for (int ty = floorDiv(covered.y - layer.y, kTile); ty <= floorDiv(covered.bottom() - 1 - layer.y, kTile); ++ty)
-        for (int tx = floorDiv(covered.x - layer.x, kTile); tx <= floorDiv(covered.right() - 1 - layer.x, kTile); ++tx) {
-            const Rect tile = Rect{layer.x + tx * kTile, layer.y + ty * kTile, kTile, kTile}.intersected(covered);
+    for (int j = floorDiv(covered.y - layer.y, kTile); j <= floorDiv(covered.bottom() - 1 - layer.y, kTile); ++j)
+        for (int i = floorDiv(covered.x - layer.x, kTile); i <= floorDiv(covered.right() - 1 - layer.x, kTile); ++i) {
+            const Rect tile = Rect{layer.x + i * kTile, layer.y + j * kTile, kTile, kTile}.intersected(covered);
             if (tightBounds(coverage, tile).empty()) continue;
-            const auto it = healed.pixels.tiles().find(tileKey(tx, ty));
-            layer.pixels.setTile(tx, ty, it == healed.pixels.tiles().end() ? nullptr : it->second);
+            for (const int left : {0, canvas.w})
+                for (const int up : {0, canvas.h}) // l'étendue du trait, remise à sa place : jusqu'à quatre morceaux
+                    copyTurned(layer, healed, tile.intersected(area.translated(left - dx, up - dy)), canvas, -dx, -dy);
         }
+    if (previewCells <= 0) layer.pixels.pruneEmpty();
     return covered;
 }
 

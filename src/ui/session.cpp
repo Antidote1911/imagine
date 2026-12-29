@@ -4227,17 +4227,38 @@ void Session::moveSelectedTo(int dx, int dy)
         target->y = movedPiece_->from.y;
         target->pixels = movedPiece_->from.pixels;
         changed = changed.united(lifting_->bounds);
+    } else if (wrapMoves_) {
+        changed = img::placeLiftedWrapped(*target, *lifting_, dx, dy, doc_.bounds()).united(before);
     } else {
         changed = img::placeLifted(*target, *lifting_, dx, dy).united(before);
     }
     liftedBy_ = {dx, dy};
-    doc_.setSelection(img::translateMask(lifting_->selection, dx, dy));
+    doc_.setSelection(wrapMoves_ ? img::wrapMask(lifting_->selection, dx, dy) : img::translateMask(lifting_->selection, dx, dy));
     emit pixelsChanged(QRect(changed.x, changed.y, changed.w, changed.h));
     emit selectionChanged();
 }
 
-void Session::moveOutlineTo(const img::Mask& start, int dx, int dy)
+bool Session::movedLayersWrap() const
 {
+    if (movesMaskAlone()) return true;
+    const auto wraps = [this](int b) {
+        for (int k = doc_.subtreeStart(b); k <= b; ++k) {
+            const img::Layer& l = doc_.layer(k);
+            if (l.text || l.shape || l.smart || l.frame || l.artboard) return false;
+        }
+        return true;
+    };
+    return std::ranges::any_of(doc_.selectedBlocks(), wraps);
+}
+
+void Session::moveOutlineTo(const img::Mask& start, int dx, int dy, bool carried)
+{
+    if (wrapMoves_ && (!carried || movedLayersWrap())) {
+        movingOutline_.reset();
+        doc_.setSelection(img::wrapMask(start, dx, dy));
+        emit selectionChanged();
+        return;
+    }
     if (movingOutline_ && movingOutline_->shown == start) keepWholeOutline(std::move(movingOutline_->whole), movingOutline_->origin, start);
     movingOutline_.reset();
     const auto from = std::ranges::find_if(wholeOutlines_, [&](const WholeOutline& o) { return o.shown == start; });

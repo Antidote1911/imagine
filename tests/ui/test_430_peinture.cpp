@@ -75,6 +75,107 @@ class UiTest430Peinture : public UiTests {
     }
 
 private slots:
+    // Aperçu du motif : la sélection déplacée au-delà du bord revient par l'autre ; sans l'aperçu, elle s'y arrête
+    void outlineWrapsInPatternPreview()
+    {
+        MainWindow w;
+        CanvasWidget* canvas = open(w, 120, 80);
+        QVERIFY(canvas);
+        Session* s = canvas->session();
+        w.setTool(Tool::RectMarquee);
+        for (const bool wrap : {false, true}) {
+            canvas->setPatternPreview(wrap);
+            s->doc().setSelection(img::Mask::rect(120, 80, {90, 20, 20, 20}));
+            drag(canvas, {100, 30}, {122, 30}); // de 22 px : 112 à 132
+            const img::Mask& m = s->doc().selection();
+            QCOMPARE(m.at(115, 30), 255);
+            QCOMPARE(m.at(105, 30), 0);
+            QCOMPARE(m.at(5, 30), wrap ? 255 : 0);
+            QCOMPARE(m.at(20, 30), 0);
+        }
+        s->setUnsaved(false);
+    }
+
+    // Les pixels sélectionnés, déplacés avec l'outil Déplacement, reviennent de même, et leur sélection avec eux
+    void movedPixelsWrapInPatternPreview()
+    {
+        MainWindow w;
+        CanvasWidget* canvas = open(w, 120, 80);
+        QVERIFY(canvas);
+        Session* s = canvas->session();
+        for (const bool wrap : {false, true}) {
+            canvas->setPatternPreview(wrap);
+            s->deselect();
+            s->addLayer();
+            const int layer = s->doc().active();
+            s->doc().layer(layer).pixels.fillRect({90, 20, 20, 20}, {200, 0, 0, 255});
+            s->pixelsChanged(QRect(0, 0, 120, 80));
+            s->commit(QStringLiteral("Tache"));
+            s->doc().setSelection(img::Mask::rect(120, 80, {90, 20, 20, 20}));
+            w.setTool(Tool::Move);
+            drag(canvas, {100, 30}, {122, 30});
+            s->finishLate();
+            QCOMPARE(int(s->doc().layer(layer).pixelAt(115, 30).r), 200);
+            QCOMPARE(int(s->doc().layer(layer).pixelAt(95, 30).a), 0);
+            QCOMPARE(int(s->doc().layer(layer).pixelAt(5, 30).a), wrap ? 255 : 0);
+            QCOMPARE(s->doc().selection().at(5, 30), wrap ? 255 : 0);
+            s->doc().layer(layer).visible = false;
+        }
+        // Un objet dynamique ne se coupe pas au bord : la sélection qui le suit non plus (PhotoCraft #21860)
+        s->deselect();
+        s->addLayer();
+        s->doc().layer(s->doc().active()).pixels.fillRect({90, 20, 20, 20}, {0, 0, 200, 255});
+        s->pixelsChanged(QRect(0, 0, 120, 80));
+        s->commit(QStringLiteral("Objet"));
+        QVERIFY(w.convertToSmartObject());
+        s->doc().setSelection(img::Mask::rect(120, 80, {90, 20, 20, 20}));
+        drag(canvas, {100, 30}, {122, 30});
+        QCOMPARE(s->doc().selection().at(115, 30), 255);
+        QCOMPARE(s->doc().selection().at(5, 30), 0);
+        s->setUnsaved(false);
+    }
+
+    // Correcteur en Aperçu du motif : l'aperçu pendant le trait se raccorde déjà par-delà le bord
+    void healingPreviewCrossesTheEdge()
+    {
+        MainWindow w;
+        CanvasWidget* canvas = open(w, 120, 80);
+        QVERIFY(canvas);
+        Session* s = canvas->session();
+        const auto ground = [](int x) { return uint8_t(140 + 60 * std::sin(x * 2 * std::numbers::pi / 120)); };
+        for (int x = 0; x < 120; ++x) s->doc().layer(0).pixels.fillRect({x, 0, 1, 80}, {ground(x), ground(x), ground(x), 255});
+        s->doc().layer(0).pixels.fillRect({114, 34, 6, 12}, {0, 0, 0, 255});
+        s->doc().layer(0).pixels.fillRect({0, 34, 6, 12}, {0, 0, 0, 255});
+        s->commit(QStringLiteral("Fond"));
+        canvas->setPatternPreview(true);
+        w.setTool(Tool::Healing);
+        ToolState& t = w.tools();
+        t.heal.brush.size = 24;
+        t.heal.brush.hardness = 1;
+        t.heal.brush.smoothing.enabled = false;
+        t.heal.usePattern = false;
+        CloneSlot& slot = t.clone.slot();
+        slot = {};
+        slot.source = QPointF(60, 40);
+        slot.owner = s;
+        t.clone.aligned = false;
+        QTest::mousePress(canvas, Qt::LeftButton, {}, canvas->fromDoc({112, 40}).toPoint());
+        QTest::mouseMove(canvas, canvas->fromDoc({128, 40}).toPoint());
+        const auto value = [&](int x) { return int(s->doc().layer(0).pixels.pixel((x + 120) % 120, 40).r); };
+        const auto jump = [&] {
+            int most = 0;
+            for (int x = 108; x < 133; ++x) most = std::max(most, std::abs(value(x) - value(x + 1)));
+            return most;
+        };
+        QTRY_VERIFY_WITH_TIMEOUT(value(3) > 60 && value(117) > 60, 3000); // les taches ne se voient plus
+        QVERIFY2(jump() <= 12, qPrintable(QString::number(jump())));
+        for (const int x : {30, 60, 96}) QCOMPARE(value(x), int(ground(x))); // loin du trait, rien ne bouge
+        QTest::mouseRelease(canvas, Qt::LeftButton, {}, canvas->fromDoc({128, 40}).toPoint());
+        QTRY_VERIFY(!s->healing());
+        QVERIFY2(jump() <= 8, qPrintable(QString::number(jump())));
+        s->setUnsaved(false);
+    }
+
     // Remplir, Contenu pris en compte : rotation, échelle et miroir éteints au départ, gardés ensuite, et enregistrés dans l'étape
     void fillTurnsItsSources()
     {

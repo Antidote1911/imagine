@@ -95,6 +95,8 @@ static img::Rect paint(img::Plane& target, const img::Document& doc, const Job& 
         img::BrushStroke stroke(mask, plan.brush, plan.color, false, all, doc.selection());
         if (!plan.copies.empty()) stroke.setMirrors(plan.copies);
         if (lay(stroke, job).united(stroke.finish()).empty()) return {};
+        if (!plan.copies.empty()) // Aperçu du motif
+            return img::healStrokeWrapped(target, before, mask, plan.source(&reach), plan.healMode, plan.healReplace, plan.keepAlpha, all, all);
         return img::healStroke(target, before, mask, plan.source(&reach), plan.healMode, plan.healReplace, plan.keepAlpha, all, 0);
     }
     if (plan.kind == PaintPlan::Kind::Spot) {
