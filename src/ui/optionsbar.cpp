@@ -628,6 +628,13 @@ protected:
     bool eventFilter(QObject* o, QEvent* e) override
     {
         if ((e->type() != QEvent::Wheel && e->type() != QEvent::Enter) || !o->isWidgetType()) return false;
+        // La liste des styles de police, elle, ne suit plus la molette une fois cliquée (PhotoCraft #19748)
+        if (auto* list = qobject_cast<QComboBox*>(o); list && list->objectName() == QLatin1String("textStyle") && bar_->isAncestorOf(list)) {
+            if (list->focusPolicy() == Qt::WheelFocus) list->setFocusPolicy(Qt::StrongFocus);
+            if (e->type() == QEvent::Enter || !list->hasFocus()) return false;
+            e->accept();
+            return true;
+        }
         auto* field = qobject_cast<QAbstractSpinBox*>(o);
         if (!field) field = qobject_cast<QAbstractSpinBox*>(o->parent());
         if (!field || !bar_->isAncestorOf(field)) return false;

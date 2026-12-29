@@ -256,6 +256,7 @@ void addSliderArrow(QSpinBox* field, SliderEscape escape, bool pageKeys)
         slider->setRange(field->minimum(), field->maximum());
         slider->setValue(field->value());
         slider->setMinimumWidth(std::max(160, field->width()));
+        slider->setToolTip(field->property("sliderTip").toString()); // la plage du champ, quand il la donne aussi au curseur
         slider->setContentsMargins(6, 4, 6, 4);
         QObject::connect(slider, &QSlider::valueChanged, field, &QSpinBox::setValue);
         auto* action = new QWidgetAction(menu);

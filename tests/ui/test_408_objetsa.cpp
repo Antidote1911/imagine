@@ -93,7 +93,7 @@ class UiTest408ObjetsA : public UiTests {
 
 private slots:
     // Créer un triangle : une taille en pixels hors des limites prend la plus proche, et l'alerte passe avant la création. Les
-    // autres formes et unités restent muettes (PhotoCraft #13509)
+    // autres formes l'ont aussi (PhotoCraft #13509, #13230)
     void triangleSizeAlert408()
     {
         MainWindow w;
@@ -161,8 +161,9 @@ private slots:
         QVERIFY(ask([&](QDialog*, QDoubleSpinBox* width, QDoubleSpinBox*) {
             retype(width, QStringLiteral("0"));
             leave(width);
-            QTest::qWait(60);
-            QVERIFY(alerts().isEmpty());
+            QString text;
+            QTest::qWaitFor([&] { return !(text = alerts()).isEmpty(); });
+            QCOMPARE(text, message);
         }));
     }
 

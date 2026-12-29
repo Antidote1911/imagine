@@ -72,6 +72,15 @@ void setValueOf(QWidget* f, double v)
     }
 }
 
+// Ce que le champ sait montrer : la fraction qu'Alt laisse est abandonnée, jamais arrondie au-dessus (PhotoCraft #19750)
+double wholeFor(const QWidget* f, double v)
+{
+    const auto* d = qobject_cast<const QDoubleSpinBox*>(f);
+    if (!d && !qobject_cast<const QSpinBox*>(f)) return v;
+    const double scale = std::pow(10.0, d ? d->decimals() : 0);
+    return std::trunc(v * scale + std::copysign(1e-6, v)) / scale; // 20 + 30 × 0,1 fait 23
+}
+
 std::pair<double, double> rangeOf(const QWidget* f)
 {
     if (const auto* d = qobject_cast<const QDoubleSpinBox*>(f)) return {d->minimum(), d->maximum()};
@@ -204,7 +213,7 @@ void ValueScrub::move(QPointF global, Qt::KeyboardModifiers mods)
     const auto [lo, hi] = rangeOf(field_);
     value_ = std::clamp(value_ + (global.x() - last_.x()) * stepOf(field_) * speed, lo, hi);
     last_ = global;
-    setValueOf(field_, value_);
+    setValueOf(field_, wholeFor(field_, value_));
 }
 
 void ValueScrub::finish(bool cancel)

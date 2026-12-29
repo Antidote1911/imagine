@@ -9662,8 +9662,8 @@ or drop a file in the window.</translation>
         <translation>%1 GB</translation>
     </message>
     <message>
-        <source>Minimum : 0, maximum : 100</source>
-        <translation>Minimum: 0, maximum: 100</translation>
+        <source>Minimum : 0 %, maximum : 100 %</source>
+        <translation>Minimum: 0%, maximum: 100%</translation>
     </message>
     <message>
         <source>Options de taille de l&apos;image</source>

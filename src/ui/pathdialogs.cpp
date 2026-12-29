@@ -393,7 +393,7 @@ std::optional<ShapeSizeChoice> askShapeSize(QWidget* parent, int kind, const Sha
     const auto showUnit = [&] {
         for (int i = 0; i < 2; ++i) {
             const QSignalBlocker block(sizes[i]);
-            sizes[i]->warns = kind == 2 && unit == 0; // Créer un triangle, en pixels (PhotoCraft #13509)
+            sizes[i]->warns = true;
             sizes[i]->setDecimals(Preferences::unitDecimals(unit));
             sizes[i]->setSuffix(unit == 6 ? QObject::tr(" %") : CropSettings::unitSuffix(unit));
             sizes[i]->setRange((i == 0 && kind == 0 ? 0 : 1) / scale(i), 300000 / scale(i));
@@ -447,31 +447,32 @@ std::optional<ShapeSizeChoice> askShapeSize(QWidget* parent, int kind, const Sha
         if (!first && !second) return false;
         QLocale locale;
         locale.setNumberOptions(QLocale::OmitGroupSeparator);
-        const auto pixels = [&](double v) { return locale.toString(v, 'f', 2) + QObject::tr(" px"); };
-        auto* box = new QMessageBox(QMessageBox::Warning, QStringLiteral("Imagine"), TypeFields::rangeWarning(pixels(1), pixels(300000)), QMessageBox::Ok, &dlg);
+        const SizeSpin* past = first ? width : height;
+        const auto bound = [&](double v) { return locale.toString(v, 'f', std::max(2, past->decimals())) + past->suffix(); };
+        // Créer une ellipse met son propre titre, les autres le nom de l'application (PhotoCraft #13230)
+        auto* box = new QMessageBox(QMessageBox::Warning, kind == 1 ? dlg.windowTitle() : QStringLiteral("Imagine"),
+                                    TypeFields::rangeWarning(bound(past->minimum()), bound(past->maximum())), QMessageBox::Ok, &dlg);
         box->setAttribute(Qt::WA_DeleteOnClose);
         box->setObjectName(QStringLiteral("emptiedFieldAlert"));
         box->open();
         return true;
     };
-    if (kind == 2) {
-        QObject::disconnect(buttons, &QDialogButtonBox::accepted, nullptr, nullptr);
-        QObject::connect(buttons, &QDialogButtonBox::accepted, &dlg, [&] {
-            for (SizeSpin* s : sizes) s->interpretText();
-            if (!warned()) dlg.accept();
+    QObject::disconnect(buttons, &QDialogButtonBox::accepted, nullptr, nullptr);
+    QObject::connect(buttons, &QDialogButtonBox::accepted, &dlg, [&] {
+        for (SizeSpin* s : sizes) s->interpretText();
+        if (!warned()) dlg.accept();
+    });
+    auto* later = new QTimer(&dlg);
+    later->setInterval(20);
+    QObject::connect(later, &QTimer::timeout, &dlg, [&, later] {
+        if (QGuiApplication::mouseButtons() != Qt::NoButton) return;
+        later->stop();
+        warned();
+    });
+    for (SizeSpin* s : sizes)
+        QObject::connect(s, &QAbstractSpinBox::editingFinished, later, [s, later] {
+            if (s->owed) later->start();
         });
-        auto* later = new QTimer(&dlg);
-        later->setInterval(20);
-        QObject::connect(later, &QTimer::timeout, &dlg, [&, later] {
-            if (QGuiApplication::mouseButtons() != Qt::NoButton) return;
-            later->stop();
-            warned();
-        });
-        for (SizeSpin* s : sizes)
-            QObject::connect(s, &QAbstractSpinBox::editingFinished, later, [s, later] {
-                if (s->owed) later->start();
-            });
-    }
     if (dlg.exec() != QDialog::Accepted) return std::nullopt;
     ShapeSizeChoice c = last;
     c.width = pixels[0];

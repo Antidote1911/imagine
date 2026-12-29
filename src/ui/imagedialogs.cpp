@@ -904,7 +904,8 @@ std::optional<GroupChoice> askNameModeOpacity(QWidget* parent, const QString& ti
     opacity->setSuffix(QStringLiteral(" %"));
     opacity->setObjectName(QStringLiteral("layerOpacity"));
     addSliderArrow(opacity, SliderEscape::LastStep, false); // PhotoCraft #17373, #25807, #19642, #19644, #19645
-    opacity->setToolTip(QCoreApplication::translate("ImageDialogs", "Minimum : 0, maximum : 100"));
+    opacity->setToolTip(QCoreApplication::translate("ImageDialogs", "Minimum : 0 %, maximum : 100 %")); // PhotoCraft #19643
+    opacity->setProperty("sliderTip", opacity->toolTip());
     form->addRow(QCoreApplication::translate("ImageDialogs", "&Nom :"), nameEdit);
     if (full >= 1) form->addRow(QString(), clip);
     form->addRow(QCoreApplication::translate("ImageDialogs", "&Couleur :"), color);
