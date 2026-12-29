@@ -239,6 +239,38 @@
 <context>
     <name>ActionsPanel</name>
     <message>
+        <source>Afficher la vidéo modifiée</source>
+        <translation>Show Altered Video</translation>
+    </message>
+    <message>
+        <source>Masquer la vidéo modifiée</source>
+        <translation>Hide Altered Video</translation>
+    </message>
+    <message>
+        <source>Remplacer le métrage</source>
+        <translation>Replace Footage</translation>
+    </message>
+    <message>
+        <source>Nouveau calque vidéo d&apos;après un fichier</source>
+        <translation>New Video Layer from File</translation>
+    </message>
+    <message>
+        <source>Diviser les couches</source>
+        <translation>Split Channels</translation>
+    </message>
+    <message>
+        <source>Fusionner la couche de ton direct</source>
+        <translation>Merge Spot Channel</translation>
+    </message>
+    <message>
+        <source>Lier les calques</source>
+        <translation>Link Layers</translation>
+    </message>
+    <message>
+        <source>Délier les calques</source>
+        <translation>Unlink Layers</translation>
+    </message>
+    <message>
         <source>Appliquer la composition de calques</source>
         <translation>Apply Layer Comp</translation>
     </message>

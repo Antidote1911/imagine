@@ -1,5 +1,6 @@
 #include "imagedialogs.h"
 #include "actionspanel.h"
+#include "filterdialogs.h"
 #include "scaledslider.h"
 #include "newdocdialog.h"
 #include "preferences.h"
@@ -725,6 +726,7 @@ std::optional<TrimChoice> askTrim(QWidget* parent, bool transparentOff)
     layout->addWidget(okCancel(&dlg));
 
     if (dlg.exec() != QDialog::Accepted) return std::nullopt;
+    if (transparent->property(kRecordedMissing).toBool()) return std::nullopt; // une action demande un choix refusé ici : rien n'est rogné
     TrimChoice c;
     c.basis = transparent->isChecked() ? img::TrimBasis::Transparent : topLeft->isChecked() ? img::TrimBasis::TopLeftColor : img::TrimBasis::BottomRightColor;
     c.sides = {top->isChecked(), bottom->isChecked(), left->isChecked(), right->isChecked()};

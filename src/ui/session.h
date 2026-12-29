@@ -355,6 +355,7 @@ public:
     bool selectedLayersLinked() const;
     bool canLinkLayers() const { return doc_.selectedLayers().size() >= 2 || selectedLayersLinked(); }
     void toggleLinkLayers();
+    bool linkLayers(bool on); // calques choisis ; false : rien à lier ou à délier
     void selectLinkedLayers(); // Calque › Sélectionner les calques liés
     static QString filterEditLabel(QString name); // l'étape de la modification d'un filtre dynamique
     // L'œil d'un filtre dynamique, celui de tous, et leur suppression : l'étape dit l'effet et l'état obtenu (PhotoCraft #30611)

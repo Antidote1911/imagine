@@ -1419,6 +1419,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
              const Session* s = currentSession();
              const img::Layer* l = s ? s->doc().activeLayer() : nullptr;
              const bool shown = l && img::isVideo(*l) && l->video->showAltered;
+             if (l && img::isVideo(*l)) recorder::instead({{.kind = recorder::Kind::AlteredVideo, .v = {double(!shown)}}});
              videoCommand(shown ? tr("Masquer la vidéo modifiée") : tr("Afficher la vidéo modifiée"), img::VideoCommand::ShowAltered);
          }}},
         {QStringLiteral("layer.videoLayers.restoreFrame"), {[this] { videoCommand(tr("Restaurer l'image"), img::VideoCommand::Restore); }}},
@@ -1691,7 +1692,12 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
              updateActions();
          }}},
         {QStringLiteral("layer.hideLayers"), {onSession(&Session::toggleSelectedLayersVisible)}},
-        {QStringLiteral("layer.linkLayers"), {onSession(&Session::toggleLinkLayers)}},
+        {QStringLiteral("layer.linkLayers"), {[this] {
+             Session* s = idleSession();
+             if (!s) return;
+             const bool on = !s->selectedLayersLinked(); // l'étape dit l'état voulu, pas une bascule
+             if (s->linkLayers(on)) recorder::instead({{.kind = recorder::Kind::LinkState, .v = {double(on)}}});
+         }}},
         {QStringLiteral("layer.selectLinkedLayers"), {onSession(&Session::selectLinkedLayers)}},
         {QStringLiteral("layer.linkByProperty"), {[this] {
              Session* s = idleSession();

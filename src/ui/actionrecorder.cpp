@@ -283,6 +283,11 @@ QString label(const Op& op)
     case Kind::RenameChannel: return ActionsPanel::tr("Renommer la couche");
     case Kind::ChannelOptions: return ActionsPanel::tr("Options de couche");
     case Kind::MoveChannel: return ActionsPanel::tr("Réorganiser les couches");
+    case Kind::SplitChannels: return ActionsPanel::tr("Diviser les couches");
+    case Kind::AlteredVideo: return op.v[0] != 0 ? ActionsPanel::tr("Afficher la vidéo modifiée") : ActionsPanel::tr("Masquer la vidéo modifiée");
+    case Kind::VideoFile: return op.v[0] != 0 ? ActionsPanel::tr("Remplacer le métrage") : ActionsPanel::tr("Nouveau calque vidéo d'après un fichier");
+    case Kind::LinkState: return op.v[0] != 0 ? ActionsPanel::tr("Lier les calques") : ActionsPanel::tr("Délier les calques");
+    case Kind::MergeSpot: return ActionsPanel::tr("Fusionner la couche de ton direct");
     case Kind::SelectPath: return op.text.empty() && op.v[0] == 1 ? ActionsPanel::tr("Désélectionner le tracé") : ActionsPanel::tr("Sélectionner le tracé");
     case Kind::NewPath: return ActionsPanel::tr("Nouveau tracé");
     case Kind::SavePath: return ActionsPanel::tr("Enregistrer le tracé");
@@ -380,6 +385,7 @@ QStringList details(const Op& op)
     case Kind::SelectSnapshot:
     case Kind::DeleteSnapshot:
     case Kind::ApplyComp:
+    case Kind::VideoFile:
     case Kind::DeleteLayer:
         if (!op.text.empty()) out << named();
         break;

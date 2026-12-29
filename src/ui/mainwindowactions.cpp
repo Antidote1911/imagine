@@ -429,6 +429,12 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op, bool dialog)
         if (op.text.empty() && s->alphaRow() < 0) return s->editingMask() && run("layer.layerMask.delete");
         return s->deleteChannel(op.text.empty() ? s->alphaRow() : channelNamed(op.text));
     }
+    case Kind::SplitChannels: return splitChannels();
+    case Kind::MergeSpot: { // sans couche alpha ciblée, la première encre (PhotoCraft)
+        if (!op.text.empty()) return s->mergeSpotChannel(channelNamed(op.text));
+        const auto first = std::ranges::find_if(d.channels, &img::AlphaChannel::spot);
+        return s->mergeSpotChannel(s->alphaRow() >= 0 ? s->alphaRow() : static_cast<int>(first - d.channels.begin()));
+    }
     case Kind::ChannelOptions:
     case Kind::RenameChannel: {
         const int k = s->alphaRow();
@@ -1335,6 +1341,17 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op, bool dialog)
         s->amendLast();
         return true;
     }
+    case Kind::AlteredVideo: {
+        if (active < 0 || !img::isVideo(d.layer(active))) return false;
+        if (d.layer(active).video->showAltered == (op.v[0] != 0)) return true;
+        return run("layer.videoLayers.showAlteredVideo");
+    }
+    case Kind::VideoFile: {
+        const QString path = QString::fromStdString(op.text);
+        if (!QFileInfo(path).isFile()) return false;
+        return op.v[0] != 0 ? replaceFootage(path) : newVideoLayerFromFile(path);
+    }
+    case Kind::LinkState: return s->linkLayers(op.v[0] != 0);
     case Kind::IndexedExact: {
         img::Document doc = d;
         img::IndexedOptions o;

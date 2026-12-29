@@ -1725,8 +1725,8 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
         });
     connect(link_, &QToolButton::clicked, this, [this] {
         if (!session_) return;
-        session_->toggleLinkLayers();
-        recorder::command("layer.linkLayers");
+        const bool on = !session_->selectedLayersLinked();
+        if (session_->linkLayers(on)) recorder::add({.kind = recorder::Kind::LinkState, .v = {double(on)}});
     });
     // Un calque déposé sur un bouton : le dupliquer (Alt : par sa boîte), le mettre dans un groupe, le supprimer
     for (QToolButton* b : {add, addGroup, remove}) {

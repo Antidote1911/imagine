@@ -1120,7 +1120,7 @@ void ActionsPanel::applyDialog(QDialog* d, const std::vector<std::string>& value
                     real->setRange(std::min(real->minimum(), std::max(0.0, x.toDouble())), std::max(real->maximum(), std::min(limit, x.toDouble())));
                 real->setValue(x.toDouble());
             }
-            else if (auto* whole = qobject_cast<QSpinBox*>(s)) setRecorded(whole, x.toInt());
+            else if (auto* whole = qobject_cast<QSpinBox*>(s)) setRecorded(whole, qRound(x.toDouble())); // Recouvrement de Photoshop peut avoir une fraction
             else s->setProperty("value", x.toInt());
         } else if (auto* c = qobject_cast<QComboBox*>(w)) {
             if (kind != QLatin1Char('c')) return;
@@ -1144,6 +1144,7 @@ void ActionsPanel::applyDialog(QDialog* d, const std::vector<std::string>& value
             p->setPlainText(x);
         } else if (auto* b = qobject_cast<QAbstractButton*>(w)) {
             if (kind != QLatin1Char('b')) return;
+            if (x == QLatin1String("1") && !b->isEnabled() && !b->isChecked()) b->setProperty(kRecordedMissing, true); // la boîte refuse l'étape
             // Un bouton d'un groupe exclusif ne se décoche pas seul : on coche celui qui l'était
             if (x == QLatin1String("1") && !b->isChecked()) b->click();
             else if (x == QLatin1String("0") && b->isChecked() && !(b->autoExclusive() || b->group())) b->click();

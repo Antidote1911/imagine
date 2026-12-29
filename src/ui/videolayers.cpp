@@ -1,6 +1,7 @@
 // Calque › Calques vidéo, Pixellisation › Vidéo, Fichier › Exportation › Rendu vidéo… et Importation › Images vidéo dans
 // des calques… : les commandes de la fenêtre principale (le modèle est dans core/video.h, la lecture dans footage.h)
 #include "mainwindow.h"
+#include "actionrecorder.h"
 
 #include "canvaswidget.h"
 #include "documentio.h"
@@ -104,6 +105,7 @@ bool MainWindow::newVideoLayerFromFile(const QString& given)
     if (!loadFootage(s, absolute, title, footage)) return false;
     if (!editVideo(tr("Ajouter un calque vidéo"), [&](img::Document& d) { return img::addVideoLayer(d, footage, absolute.toStdString(), (stem.isEmpty() ? tr("Vidéo") : stem).toStdString()); }))
         return false; // le panneau Montage garde sa visibilité (PhotoCraft 7d8ea2ad34)
+    recorder::instead({{.kind = recorder::Kind::VideoFile, .v = {0}, .text = absolute.toStdString()}});
     footageWarnings(footage, title);
     return true;
 }
@@ -121,6 +123,7 @@ bool MainWindow::replaceFootage(const QString& given)
     img::Footage footage;
     if (!loadFootage(s, absolute, title, footage)) return false;
     if (!editVideo(title, [&](img::Document& d) { return img::replaceFootage(d, footage, absolute.toStdString()); })) return false;
+    recorder::instead({{.kind = recorder::Kind::VideoFile, .v = {1}, .text = absolute.toStdString()}});
     if (s->doc().timeline) showPanel(QStringLiteral("timeline"));
     footageWarnings(footage, title);
     return true;

@@ -110,7 +110,7 @@ public:
     explicit MainWindow(QWidget* parent = nullptr);
     ~MainWindow() override;
 
-    void splitChannels(); // menu du panneau Couches
+    bool splitChannels(); // menu du panneau Couches
     void mergeChannels();
     CanvasWidget* newDocument(int width, int height, bool whiteBackground, const QColor& background = Qt::white, double resolution = 0); // 0 : celle par défaut
     // upright : redressé même avec « Ignorer les métadonnées de rotation » (contenu d'un objet dynamique lié)

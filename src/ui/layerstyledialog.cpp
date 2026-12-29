@@ -1976,6 +1976,7 @@ std::optional<double> askScaleEffects(QWidget* parent, const std::function<void(
     // Gardé jusqu'à la fermeture d'Imagine, même après Annuler ; coché à nouveau au prochain lancement (PhotoCraft #14674, #14994)
     static bool previewed = true;
     show->setObjectName(QStringLiteral("effectsScalePreview"));
+    show->setProperty("actionSkip", true); // l'aperçu n'est pas un réglage de l'étape
     show->setChecked(previewed);
     QObject::connect(show, &QCheckBox::toggled, &dlg, [](bool on) { previewed = on; });
     buttons->addWidget(ok);

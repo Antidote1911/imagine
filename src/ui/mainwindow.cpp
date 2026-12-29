@@ -1579,9 +1579,14 @@ void MainWindow::createDocks()
         settings.setValue(QStringLiteral("channels/spotSolidity"), static_cast<int>(std::lround(got->opacity * 100)));
     });
     connect(channelsPanel_, &ChannelsPanel::mergeSpotRequested, this, [this](int k) {
-        if (Session* s = idleSession()) s->mergeSpotChannel(k);
+        Session* s = idleSession();
+        if (!s || k < 0 || k >= static_cast<int>(s->doc().channels.size())) return;
+        const std::string name = k == s->alphaRow() ? std::string() : s->doc().channels[static_cast<size_t>(k)].name;
+        if (s->mergeSpotChannel(k)) recorder::add({.kind = recorder::Kind::MergeSpot, .text = name});
     });
-    connect(channelsPanel_, &ChannelsPanel::splitRequested, this, &MainWindow::splitChannels);
+    connect(channelsPanel_, &ChannelsPanel::splitRequested, this, [this] {
+        if (splitChannels()) recorder::add({.kind = recorder::Kind::SplitChannels});
+    });
     connect(channelsPanel_, &ChannelsPanel::mergeRequested, this, &MainWindow::mergeChannels);
     dm_->addDockWidgetTabToArea(dock("channels", tr("Couches"), channelsPanel_), bottom);
     pathsPanel_ = new PathsPanel;

@@ -162,10 +162,10 @@ void MainWindow::maskDisplayOptions()
     settings.setValue(QStringLiteral("masks/overlayOpacity"), got->opacity);
 }
 
-void MainWindow::splitChannels()
+bool MainWindow::splitChannels()
 {
     Session* s = idleSession();
-    if (!s || !img::canSplit(s->doc())) return;
+    if (!s || !img::canSplit(s->doc())) return false;
     // Noms des nouveaux documents : « photo_Rouge », « photo_Alpha 1 » (PhotoCraft #27575) ; en Bichromie, non mesurée, la première lettre
     QStringList names;
     const img::ColorMode mode = s->doc().color.format.mode;
@@ -176,13 +176,14 @@ void MainWindow::splitChannels()
     const QString base = s->title();
     // L'original se ferme, sans rien demander : ses couches sont toutes là
     s->setUnsaved(false);
-    if (!closeDocumentView(currentCanvas())) return;
+    if (!closeDocumentView(currentCanvas())) return false;
     for (size_t k = 0; k < docs.size(); ++k) {
         auto* session = new Session(std::move(docs[k]), tr("Diviser les couches"));
         session->setUntitledName(QStringLiteral("%1_%2").arg(base, names.value(static_cast<qsizetype>(k))));
         session->setUnsaved(true);
         addCanvas(session);
     }
+    return true;
 }
 
 void MainWindow::mergeChannels()

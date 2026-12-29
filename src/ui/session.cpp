@@ -2248,10 +2248,13 @@ bool Session::selectedLayersLinked() const
     return link != 0 && std::all_of(picked.begin(), picked.end(), [&](int i) { return doc_.layer(i).link == link; });
 }
 
-void Session::toggleLinkLayers()
+void Session::toggleLinkLayers() { linkLayers(!selectedLayersLinked()); }
+
+bool Session::linkLayers(bool on)
 {
     const std::vector<int> picked = doc_.selectedLayers();
-    if (selectedLayersLinked()) { // Délier : les calques sélectionnés quittent leur lien
+    if (!on) { // Délier : les calques sélectionnés quittent leur lien
+        if (std::ranges::none_of(picked, [&](int i) { return doc_.layer(i).link != 0; })) return false;
         for (int i : picked) doc_.layer(i).link = 0;
         // Un lien qui ne garde qu'un calque disparaît
         for (int i = 0; i < doc_.layerCount(); ++i) {
@@ -2263,9 +2266,10 @@ void Session::toggleLinkLayers()
         }
         emit layersChanged();
         commit(tr("Délier les calques"));
-        return;
+        return true;
     }
-    if (picked.size() < 2) return;
+    if (picked.size() < 2) return false;
+    if (selectedLayersLinked()) return true;
     // Des calques ajoutés à un seul lien le rejoignent ; sinon un lien neuf (PhotoCraft « a new layer joins the existing link »)
     uint32_t next = 0;
     bool several = false;
@@ -2282,6 +2286,7 @@ void Session::toggleLinkLayers()
     for (int i : picked) doc_.layer(i).link = next;
     emit layersChanged();
     commit(tr("Lier les calques"));
+    return true;
 }
 
 void Session::selectLinkedLayers()

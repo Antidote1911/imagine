@@ -369,6 +369,9 @@ constexpr Plain kPlain[] = {
     {"", "insertBlankFrame", "Insert Blank Frame", "layer.videoLayers.insertBlankFrame", false, true},
     {"", "duplicateFrame", "Duplicate Frame", "layer.videoLayers.duplicateFrame", false, true},
     {"", "deleteFrame", "Delete Frame", "layer.videoLayers.deleteFrame", false, true},
+    {"", "restoreFrame", "Restore Frame", "layer.videoLayers.restoreFrame", false, true},
+    {"", "restoreAllFrames", "Restore All Frames", "layer.videoLayers.restoreAllFrames", false, true},
+    {"", "reloadFrame", "Reload Frame", "layer.videoLayers.reloadFrame", false, true},
     {"", "textLoadDefaultTypeStyles", "Load Default Type Styles", "type.loadDefaultTypeStyles", true},
     {"", "textSaveDefaultTypeStyles", "Save Default Type Styles", "type.saveDefaultTypeStyles", true},
     {"", "newPlacedLayer", "Convert to Smart Object", "layer.smartObjects.convertToSmartObject"},
@@ -383,7 +386,31 @@ constexpr Plain kPlain[] = {
     {"save", "save", "Save", "file.save"},
     {"NTSC", "NTSC", "NTSC Colors", "filter.video.ntscColors"},
     {"", "removeBackground", "Remove Background", "layer.removeBackground", false, true}, // PhotoCraft #10610
+    {"", "isolateLayers", "Isolate Layers", "select.isolateLayers", true},
+    {"", "CropPhotosAuto0001", "Crop and Straighten Photos", "file.automate.cropAndStraightenPhotos", true},
+    {"", "placedLayerEditContents", "Edit Contents", "layer.smartObjects.editContents"},
+    {"", "updatePlacedLayer", "Update Smart Objects", "layer.smartObjects.updateModifiedContent"},
+    {"", "placedLayerUpdateAllModified", "Update All Modified Content", "layer.smartObjects.updateAllModifiedContent", true},
+    {"", "placedLayerConvertToEmbedded", "Convert to Embedded", "layer.smartObjects.convertToEmbedded", true},
+    {"", "imageStackConvertSmartObject", "Stack Mode", "layer.smartObjects.stackMode.none"},
+    {"", "artboardFromLayerGroupEvent", "Artboard from Group", "layer.new.artboardFromGroup", true},
 };
+
+// Mode d'empilement d'un objet dynamique : la classe du module et le nom que Photoshop écrit à côté (PhotoCraft 05d3c0bf27)
+struct StackEvent {
+    const char* id;
+    const char* label;
+    const char* mode;
+};
+constexpr StackEvent kStackModes[] = {
+    {"entr", "Entropy", "entropy"}, {"kurt", "Kurtosis", "kurtosis"}, {"maxx", "Maximum", "maximum"}, {"avrg", "Mean", "mean"},
+    {"medn", "Median", "median"}, {"minn", "Minimum", "minimum"}, {"rang", "Range", "range"}, {"skew", "Skewness", "skewness"},
+    {"stdv", "Standard Deviation", "standardDeviation"}, {"summ", "Summation", "summation"}, {"vari", "Variance", "variance"},
+};
+constexpr std::string_view kStackCommand = "layer.smartObjects.stackMode.";
+// Rogner : les trois choix, puis les côtés, dans l'ordre de la boîte
+constexpr const char* kTrimBasis[] = {"Trns", "topLeftPixelColor", "bottomRightPixelColor"};
+constexpr const char* kTrimSides[] = {"Top ", "Left", "Btom", "Rght"};
 
 // Les noms des évènements dont le code est aussi la classe d'un filtre ou d'un réglage, ou lu plus bas
 constexpr std::pair<const char*, const char*> kNames[] = {
@@ -405,7 +432,7 @@ constexpr std::pair<const char*, const char*> kNames[] = {
     {"Fl  ", "fill"}, {"copy", "copyEvent"}, {"Lnk ", "link"}, {"Grdn", "gradientClassEvent"}, {"Hd  ", "hide"}, {"Shw ", "show"}, {"Exch", "exchange"},
     {"Add ", "add"}, {"Sbtr", "subtract"}, {"Intr", "intersect"}, {"AddT", "addTo"}, {"SbtF", "subtractFrom"}, {"IntW", "intersectWith"}, {"IntW", "interfaceWhite"},
     {"Crop", "crop"}, {"Trnf", "transform"}, {"Ply ", "play"}, {"Strk", "stroke"}, {"Fade", "fade"}, {"Cls ", "close"}, {"Cler", "clearEvent"},
-    {"Btch", "batch"}, {"ASty", "applyStyle"}, {"GdMp", "gradientMapEvent"}, {"MrgV", "mergeVisible"}, {"Grow", "grow"}, {"Dslc", "deselect"}, {"RplC", "replaceColor"}, {"Trap", "trap"},
+    {"Btch", "batch"}, {"ASty", "applyStyle"}, {"GdMp", "gradientMapEvent"}, {"MrgV", "mergeVisible"}, {"Grow", "grow"}, {"Dslc", "deselect"}, {"RplC", "replaceColor"}, {"Trap", "trap"}, {"SplC", "splitChannels"}, {"MSpt", "mergeSpotChannel"}, {"Dfrg", "defringe"}, {"RmvL", "removeLayerMask"},
 };
 
 std::string codeOf(const Item& it)
@@ -771,6 +798,26 @@ const Value* enumOf(const Descriptor& d, const char* key)
 }
 
 // L'étape garde l'évènement de Photoshop et le joue
+// Les verrous que dit un évènement, les autres laissés tels quels
+std::optional<Op> lockOp(const Descriptor* locks, const Value* transparency)
+{
+    static constexpr std::pair<const char*, int> bits[] = {{"protectAll", LockAll}, {"protectTransparency", LockTransparency}, {"protectComposite", LockPixels}, {"protectPosition", LockPosition}};
+    int mask = 0, on = 0;
+    const auto set = [&](const Value& v, int bit) {
+        if (v.type != Value::Type::Boolean) return false;
+        mask |= bit;
+        if (v.number != 0) on |= bit;
+        return true;
+    };
+    if (transparency && !set(*transparency, LockTransparency)) return std::nullopt;
+    if (locks)
+        for (const auto& [key, v] : locks->items) {
+            const auto at = std::ranges::find(bits, key, [](const auto& b) { return std::string_view(b.first); });
+            if (at == std::end(bits) || !set(v, at->second)) return std::nullopt;
+        }
+    return Op{.kind = Op::Kind::Lock, .v = {double(mask), double(on)}};
+}
+
 Mapped playable(const Op& o) { return {stepOf(kActionPhotoshopStep, {value(o)})}; }
 
 constexpr std::pair<const char*, Resample> kMethods[] = {
@@ -1110,6 +1157,21 @@ std::string pathOf(const Value* v)
     }
     std::string text = fromUtf16(name);
     return text.starts_with('/') && text.find_first_of("\n\r\x1f") == std::string::npos ? text : std::string();
+}
+
+// Un fichier, comme pathOf le lit
+Value pathValue(const std::string& path)
+{
+    const auto name = toUtf16(path);
+    const auto count = static_cast<uint32_t>(name.size() + 1);
+    Value v;
+    v.type = Value::Type::Path;
+    v.raw.assign({'t', 'x', 't', 'u'});
+    for (const uint32_t n : {12 + 2 * count, count})
+        for (int k = 0; k < 4; ++k) v.raw.push_back(static_cast<uint8_t>(n >> 8 * k));
+    for (const uint16_t c : name) v.raw.push_back(static_cast<uint8_t>(c)), v.raw.push_back(static_cast<uint8_t>(c >> 8));
+    v.raw.insert(v.raw.end(), {0, 0});
+    return v;
 }
 
 struct SaveFormat {
@@ -1690,23 +1752,9 @@ Mapped setStep(const Descriptor& d)
         }
         // Les verrous en dernier : « Tout verrouiller » refuse la suite
         if (const Value* locks = to->get("layerLocking"); locks || to->get("PrsT")) {
-            static constexpr std::pair<const char*, int> bits[] = {{"protectAll", LockAll}, {"protectTransparency", LockTransparency}, {"protectComposite", LockPixels}, {"protectPosition", LockPosition}};
-            int mask = 0, on = 0;
-            const auto set = [&](const Value& v, int bit) {
-                if (v.type != Value::Type::Boolean) return false;
-                mask |= bit;
-                if (v.number != 0) on |= bit;
-                return true;
-            };
-            if (const Value* v = to->get("PrsT"); v && !set(*v, LockTransparency)) return {};
-            if (locks) {
-                if (!locks->desc()) return {};
-                for (const auto& [key, v] : locks->desc()->items) {
-                    const auto at = std::ranges::find(bits, key, [](const auto& b) { return std::string_view(b.first); });
-                    if (at == std::end(bits) || !set(v, at->second)) return {};
-                }
-            }
-            all.push_back({.kind = Op::Kind::Lock, .v = {double(mask), double(on)}});
+            const auto o = locks && !locks->desc() ? std::nullopt : lockOp(locks ? locks->desc() : nullptr, to->get("PrsT"));
+            if (!o) return {};
+            all.push_back(*o);
         }
         return playable(all);
     }
@@ -2435,11 +2483,65 @@ Mapped map(const Item& it)
     // Ciel, sur le calque actif seul quand l'étape ne dit rien (PhotoCraft #10610)
     if (code == "selectSky" && only(d, {"sampleAllLayers"}) && (!d.get("sampleAllLayers") || d.get("sampleAllLayers")->type == Value::Type::Boolean))
         return d.flag("sampleAllLayers", false) ? Mapped{stepOf("select.sky")} : playable({.kind = Op::Kind::Subject, .v = {1}});
-    // Recouvrement : des pixels entiers, au moins un, 32 767 au plus (PhotoCraft #10609)
+    // Les documents faits à l'enregistrement ne disent rien de ceux d'aujourd'hui (PhotoCraft #10609)
+    if (code == "SplC") return only(d, {"documentIDs"}) ? playable({.kind = Op::Kind::SplitChannels}) : Mapped{};
+    if (code == "MSpt") return d.items.empty() ? playable({.kind = Op::Kind::MergeSpot}) : Mapped{};
+    // Recouvrement : au moins un pixel, 32 767 au plus ; une fraction est gardée, et arrondie quand l'étape se joue (PhotoCraft #10609)
     if (code == "Trap" && only(d, {"Wdth"})) {
         const Value* w = d.get("Wdth");
-        if (w && (w->type != Value::Type::Unit || w->text != "#Pxl" || !(w->number >= 1) || std::fmod(w->number, 1) != 0)) return {};
+        if (w && (w->type != Value::Type::Unit || w->text != "#Pxl" || !std::isfinite(w->number) || !(w->number >= 1))) return {};
         return {stepOf("image.trap", {"s:" + numberText(w ? std::min(w->number, kMaxTrap) : 1)}, true)};
+    }
+    if (code == "RmvL") return d.items.empty() ? Mapped{stepOf("layer.layerMask.delete")} : Mapped{};
+    if (code == "Dfrg") { // Supprimer la frange, dans les limites de la boîte
+        const Value* w = d.get("Wdth");
+        if (!only(d, {"Wdth"}) || !w || w->type != Value::Type::Unit || w->text != "#Pxl" || !(w->number >= 1 && w->number <= 200)) return {};
+        return {stepOf("layer.matting.defringe", {"s:" + numberText(w->number)}, true)};
+    }
+    if (code == "scaleEffectsEvent") { // des pour cent entiers, comme la boîte les enregistre
+        const Value* v = d.get("Scl ");
+        if (!only(d, {"Scl "}) || !v || v->type != Value::Type::Unit || v->text != "#Prc" || !(v->number >= 1 && v->number <= 1000) || v->number != std::floor(v->number)) return {};
+        return {stepOf("layer.layerStyle.scaleEffects", {"s:" + numberText(v->number), "r:" + numberText(v->number)}, true)};
+    }
+    if (code == "trim") {
+        const auto basis = std::ranges::find(kTrimBasis, d.enumValue("trimBasedOn"), [](const char* c) { return std::string_view(c); });
+        if (!only(d, {"trimBasedOn", "Top ", "Btom", "Left", "Rght"}) || (d.get("trimBasedOn") && basis == std::end(kTrimBasis))) return {};
+        std::vector<std::string> values;
+        const auto chosen = d.get("trimBasedOn") ? basis - std::begin(kTrimBasis) : 0; // sans rien dire : les pixels transparents
+        for (int k = 0; k < 3; ++k) values.push_back(k == chosen ? "b:1" : "b:0");
+        for (const char* side : kTrimSides) {
+            if (const Value* v = d.get(side); v && v->type != Value::Type::Boolean) return {};
+            values.push_back(d.flag(side, true) ? "b:1" : "b:0");
+        }
+        return {stepOf("image.trim", std::move(values), true)};
+    }
+    if (code == "applyImageStackPluginRenderer") { // la classe dit le mode ; le nom, traduit, ne compte pas
+        const Value* plugin = d.get("imageStackPlugin");
+        const auto mode = std::ranges::find_if(kStackModes, [&](const StackEvent& m) { return plugin && plugin->type == Value::Type::Class && plugin->id == m.id; });
+        if (mode == std::end(kStackModes) || !d.text("Nm  ") || !only(d, {"imageStackPlugin", "Nm  "})) return {};
+        return {stepOf(std::string(kStackCommand) + mode->mode)};
+    }
+    if (code == "linkSelectedLayers" || code == "unlinkSelectedLayers") {
+        if (!only(d, {"null"}) || (d.get("null") && !is(refOf(d, "null"), "Lyr "))) return {};
+        return playable({.kind = Op::Kind::LinkState, .v = {double(code == "linkSelectedLayers")}});
+    }
+    if (code == "showAlteredVideo" || code == "hideAlteredVideo") return d.items.empty() ? playable({.kind = Op::Kind::AlteredVideo, .v = {double(code == "showAlteredVideo")}}) : Mapped{};
+    // Un fichier d'action se partage : seul un fichier local, par son chemin entier, se lit ; un partage de réseau ou un chemin
+    // coupé par un zéro reste gardé (PhotoCraft 118b18fbc6)
+    if (code == "addVideoLayer" || code == "replaceFootage") {
+        const std::string path = pathOf(d.get("null"));
+        if (!only(d, {"null"}) || path.empty() || path.starts_with("//") || pathValue(path).raw != d.get("null")->raw) return {};
+        return playable({.kind = Op::Kind::VideoFile, .v = {double(code == "replaceFootage")}, .text = path});
+    }
+    if (code == "applyLocking") { // un bouton de verrou du panneau Calques
+        const Descriptor* locks = d.obj("layerLocking");
+        const auto o = locks && only(d, {"null", "layerLocking"}) && (!d.get("null") || is(refOf(d, "null"), "Lyr ")) ? lockOp(locks, nullptr) : std::nullopt;
+        return o && o->v[0] != 0 ? playable(*o) : Mapped{};
+    }
+    if (code == "applyComp") {
+        const auto comp = refOf(d, "null");
+        if (!only(d, {"null"}) || !comp || comp->kind != "name" || comp->classId != "compsClass" || comp->value.empty()) return {};
+        return playable({.kind = Op::Kind::ApplyComp, .text = comp->value});
     }
     if (code == "ASty") { // un clic dans le panneau Styles : le style, par son nom, sur les calques choisis
         const auto style = refOf(d, "null");
@@ -2975,21 +3077,6 @@ constexpr const char* fillContent(double c)
     }
 }
 
-// Un fichier, comme pathOf le lit
-Value pathValue(const std::string& path)
-{
-    const auto name = toUtf16(path);
-    const auto count = static_cast<uint32_t>(name.size() + 1);
-    Value v;
-    v.type = Value::Type::Path;
-    v.raw.assign({'t', 'x', 't', 'u'});
-    for (const uint32_t n : {12 + 2 * count, count})
-        for (int k = 0; k < 4; ++k) v.raw.push_back(static_cast<uint8_t>(n >> 8 * k));
-    for (const uint16_t c : name) v.raw.push_back(static_cast<uint8_t>(c)), v.raw.push_back(static_cast<uint8_t>(c >> 8));
-    v.raw.insert(v.raw.end(), {0, 0});
-    return v;
-}
-
 // Une sélection combinée : l'évènement, et la clé qui nomme la sélection quand il part d'une autre source
 struct Combined {
     const char *shape, *shapeName, *source, *sourceName, *key;
@@ -3191,6 +3278,14 @@ std::optional<Event> opEvent(const std::vector<Op>& all)
         return Event{"Dplc", "duplicate", "Duplicate", std::move(d)};
     }
     case K::DeleteChannel: return Event{"Dlt ", "delete", "Delete", o.text.empty() ? on("Chnl") : std::move(Descriptor().with("null", nameRef("Chnl", o.text)))};
+    case K::SplitChannels: return Event{"SplC", "splitChannels", "Split Channels", Descriptor()};
+    case K::MergeSpot: return o.text.empty() ? std::optional(Event{"MSpt", "mergeSpotChannel", "Merge Spot Channel", Descriptor()}) : std::nullopt;
+    case K::LinkState: return o.v[0] != 0 ? Event{"", "linkSelectedLayers", "Link Layers", on("Lyr ")} : Event{"", "unlinkSelectedLayers", "Unlink Layers", on("Lyr ")};
+    case K::AlteredVideo: return o.v[0] != 0 ? Event{"", "showAlteredVideo", "Show Altered Video", Descriptor()} : Event{"", "hideAlteredVideo", "Hide Altered Video", Descriptor()};
+    case K::VideoFile:
+        return o.v[0] != 0 ? Event{"", "replaceFootage", "Replace Footage", std::move(Descriptor().with("null", pathValue(o.text)))}
+                           : Event{"", "addVideoLayer", "New Video Layer from File", std::move(Descriptor().with("null", pathValue(o.text)))};
+    case K::ApplyComp: return o.text.empty() ? std::nullopt : std::optional(Event{"", "applyComp", "Apply Layer Comp", std::move(Descriptor().with("null", nameRef("compsClass", o.text)))});
     case K::RenameChannel: return Event{"setd", "set", "Set", std::move(on("Chnl").with("T   ", Value::obj(std::move(Descriptor("Chnl").with("Nm  ", text())))))};
     case K::SelectChannel: {
         if (!o.text.empty()) return Event{"slct", "select", "Select", std::move(Descriptor().with("null", nameRef("Chnl", o.text)))};
@@ -3613,6 +3708,26 @@ std::optional<Event> eventOf(const ActionStep& s)
     if (s.command == "select.focusArea" && s.values.size() == kFocusArea.size() &&
         std::ranges::equal(std::span(s.values).subspan(5), std::span(kFocusArea).subspan(5)) && s.values[3] == kFocusArea[3])
         return Event{"", "focusMask", "Focus Area", Descriptor()};
+    if (s.command == "layer.matting.defringe")
+        if (const auto f = fieldsOf(s.values); f && f->numbers.size() == 1)
+            return Event{"Dfrg", "defringe", "Defringe", std::move(Descriptor().with("Wdth", Value::unit("#Pxl", f->numbers[0])))};
+    if (s.command == "layer.layerStyle.scaleEffects" && s.values.size() == 2 && s.values[0].starts_with("s:"))
+        if (const auto f = fieldsOf({s.values[0]}); f && f->numbers.size() == 1)
+            return Event{"", "scaleEffectsEvent", "Scale Effects", std::move(Descriptor().with("Scl ", Value::unit("#Prc", f->numbers[0])))};
+    if (s.command == "image.trim")
+        if (const auto f = fieldsOf(s.values); f && f->numbers.empty() && f->boxes.size() == 7) {
+            const auto chosen = std::ranges::find(f->boxes.begin(), f->boxes.begin() + 3, true) - f->boxes.begin();
+            if (chosen < 3) {
+                Descriptor d;
+                d.with("trimBasedOn", Value::enumeration("trimBasedOn", kTrimBasis[chosen]));
+                for (size_t k : {0u, 2u, 1u, 3u}) d.with(kTrimSides[k], Value::boolean(f->boxes[3 + k]));
+                return Event{"", "trim", "Trim", std::move(d)};
+            }
+        }
+    if (s.command.starts_with(kStackCommand) && s.values.empty())
+        for (const StackEvent& m : kStackModes)
+            if (std::string_view(s.command).substr(kStackCommand.size()) == m.mode)
+                return Event{"", "applyImageStackPluginRenderer", "Stack Mode", std::move(Descriptor().with("imageStackPlugin", objectClass(m.id)).with("Nm  ", Value::str(m.label)))};
     if (s.command == "image.trap")
         if (const auto f = fieldsOf(s.values); f && f->numbers.size() == 1)
             return Event{"Trap", "trap", "Trap", std::move(Descriptor().with("Wdth", Value::unit("#Pxl", f->numbers[0])))};
