@@ -14585,6 +14585,19 @@ void Session::changeWhole(const QString& label, WholeWork work, std::function<vo
 {
     finishLate();
     img::Document made = doc_;
+    if (!later_ && waitAside && bigEnoughForLate() && readyApart(made)) {
+        const QPointer<Session> alive(this);
+        const uint64_t state = history_.stateId(history_.index());
+        bool changed = false;
+        const std::optional<bool> done = waitAside(label, [&] { changed = work(made); });
+        if (!alive) return;
+        if (done) {
+            stopped_ = !*done;
+            if (stopped_ || !changed) return;
+            if (state == history_.stateId(history_.index())) return keep(std::move(made));
+        }
+        made = doc_; // rien n'est fait, ou l'état a changé entre-temps
+    }
     if (!later_ || !bigEnoughForLate() || !readyApart(made)) {
         if (work(made)) keep(std::move(made));
         return;

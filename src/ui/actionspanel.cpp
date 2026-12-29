@@ -1288,6 +1288,7 @@ int ActionsPanel::playStep(const img::ActionStep& s)
     if (!kept && stepRefusal_.isEmpty()) {
         // Les réglages d'un évènement de Photoshop s'appliquent sans passer par les champs d'une boîte
         std::optional<bool> ran;
+        if (stepStopped) stepStopped(); // un abandon d'avant l'action ne compte pas
         if (const auto call = s.command == img::kActionPhotoshopStep ? img::atn::op(s.values) : std::nullopt; call && call->kind == img::atn::Op::Kind::Play) {
             if (const auto done = playOther(call->text)) return *done;
             ran = false;
@@ -1311,6 +1312,7 @@ int ActionsPanel::playStep(const img::ActionStep& s)
             ran = runCommand && runCommand(fromStd(s.command));
             applyPending_ = false;
         }
+        if (stepStopped && stepStopped()) return 1;
         if (*ran) return 0;
     }
     const QString message = kept ? tr("L'étape de Photoshop « %1 » n'a pas d'équivalent dans Imagine.").arg(fromStd(s.label))

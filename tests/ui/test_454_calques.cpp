@@ -393,6 +393,95 @@ private slots:
         }
     }
 
+    // Une transformation jouée ou enregistrée par une action attend son résultat dans un autre fil ; la suite de l'action trouve le
+    // calque transformé. Abandonnée, elle arrête l'action, ou rouvre sa boîte sans laisser d'étape
+    void playedTransformsWaitAside454()
+    {
+        MainWindow w;
+        QVERIFY(shown(w));
+        CanvasWidget* c = w.newDocument(900, 700, false);
+        Session* s = c->session();
+        s->doc().activeLayer()->pixels.fillRect({200, 200, 300, 200}, {200, 40, 40, 255});
+        s->commit(QStringLiteral("Remplir"));
+        const auto real = s->waitAside;
+        QVERIFY(real);
+        int asked = 0;
+        bool apart = true, stuck = false;
+        s->waitAside = [&](const QString& label, const std::function<void()>& work) {
+            ++asked;
+            return real(label, [&] {
+                apart = apart && QThread::currentThread() != qApp->thread();
+                while (stuck) { // jusqu'à Annuler
+                    img::cancellationPoint();
+                    QThread::msleep(5);
+                }
+                work();
+            });
+        };
+        const auto cancelSoon = [&] {
+            auto* poll = new QTimer(&w);
+            connect(poll, &QTimer::timeout, poll, [&w, poll] {
+                auto* waiting = w.findChild<QProgressDialog*>(QStringLiteral("asideDialog"));
+                if (!waiting || !waiting->isVisible()) return;
+                waiting->findChild<QPushButton*>()->click();
+                poll->deleteLater();
+            });
+            poll->start(20);
+        };
+        auto* panel = w.findChild<ActionsPanel*>();
+        panel->setSets({img::ActionSet{"Essai", {img::Action{.name = "Tourner"}}}});
+        panel->select({0, 0, -1});
+        const auto turn = [&] {
+            w.command(QStringLiteral("edit.freeTransform"))->trigger();
+            w.tools().transform.angle = 17;
+            emit c->transformChanged();
+        };
+        const auto steps = [&] { return panel->sets()[0].actions[0].steps.size(); };
+        const int before = s->history().index();
+        const img::Plane start = *s->doc().activeLayer();
+        panel->startRecording();
+        stuck = true;
+        turn();
+        cancelSoon();
+        QVERIFY(c->applyTransform());
+        QCOMPARE(asked, 1);
+        QVERIFY(c->isTransforming());
+        QCOMPARE(w.tools().transform.angle, 17.0);
+        QCOMPARE(s->history().index(), before);
+        QCOMPARE(steps(), size_t(0));
+        stuck = false;
+        QVERIFY(c->applyTransform());
+        QCOMPARE(asked, 2);
+        QVERIFY(!c->isTransforming() && !s->isLate());
+        QCOMPARE(s->history().index(), before + 1);
+        QCOMPARE(steps(), size_t(1));
+        const img::Plane turned = *s->doc().activeLayer();
+        QVERIFY(!sameValues(turned, start));
+        w.command(QStringLiteral("image.adjustments.invert"))->trigger();
+        panel->stop();
+        const img::Plane whole = *s->doc().activeLayer();
+        while (s->history().index() > before) s->undo();
+        QVERIFY(sameValues(*s->doc().activeLayer(), start));
+        QCOMPARE(steps(), size_t(2));
+
+        asked = 0;
+        stuck = true;
+        cancelSoon();
+        QVERIFY(!panel->playAction(0, 0)); // l'action s'arrête là
+        QCOMPARE(asked, 1);
+        QCOMPARE(s->history().index(), before);
+        QVERIFY(sameValues(*s->doc().activeLayer(), start) && !c->isTransforming());
+        stuck = false;
+        asked = 0;
+        QVERIFY(panel->playAction(0, 0));
+        QCOMPARE(asked, 1);
+        QVERIFY(apart);
+        QCOMPARE(s->history().index(), before + 2);
+        QVERIFY(sameValues(*s->doc().activeLayer(), whole));
+        s->undo();
+        QVERIFY(sameValues(*s->doc().activeLayer(), turned));
+        s->setUnsaved(false);
+    }
 };
 
 static const UiTestsIn<UiTest454Calques> registered;

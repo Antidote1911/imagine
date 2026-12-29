@@ -24,9 +24,24 @@ namespace recorder {
 
 static QPointer<ActionsPanel> target; // le panneau qui enregistre
 
+static Held* held = nullptr;
+
 void attach(ActionsPanel* panel) { target = panel; }
 bool on() { return target && target->listening(); }
 bool strokes() { return on() && ActionsPanel::toolRecording(); }
+
+void send(const img::ActionStep& step, Merge merge)
+{
+    if (held) held->steps_.emplace_back(step, merge);
+    else if (target) target->addStep(step, merge);
+}
+
+Held::Held() { held = this; }
+Held::~Held()
+{
+    held = nullptr;
+    for (const auto& [step, merge] : steps_) send(step, merge);
+}
 
 static img::ActionStep step(const std::vector<Op>& ops)
 {
@@ -42,7 +57,7 @@ static img::ActionStep step(const std::vector<Op>& ops)
 
 void add(const std::vector<Op>& ops, Merge merge)
 {
-    if (on() && !ops.empty()) target->addStep(step(ops), merge);
+    if (on() && !ops.empty()) send(step(ops), merge);
 }
 void add(const Op& op, Merge merge) { add(std::vector{op}, merge); }
 
@@ -63,7 +78,7 @@ void command(const char* id, std::vector<std::string> values, bool dialog)
     if (!on()) return;
     img::ActionStep s = commandStep(id, std::move(values));
     s.hasDialog = dialog;
-    target->addStep(s);
+    send(s, Merge::None);
 }
 
 void instead(const std::vector<Op>& ops)
@@ -84,7 +99,7 @@ void insteadCommand(const char* id, std::vector<std::string> values, bool dialog
     img::ActionStep s = commandStep(id, std::move(values));
     s.hasDialog = true;
     s.dialog = dialog;
-    if (on()) target->addStep(s);
+    if (on()) send(s, Merge::None);
     else {
         target->replaceCommand(s);
         target->keepCommand(); // une boîte fermée par Échap compte aussi
