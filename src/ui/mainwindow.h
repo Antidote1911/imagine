@@ -233,7 +233,7 @@ public:
     std::vector<ContextItem> textLayerContextItems(CanvasWidget* canvas, int layer); // outils Texte, sur un texte validé
     void textStyleItems(std::vector<ContextItem>& v, CanvasWidget* canvas, bool stylesFirst);
     // front : le document que la barre d'onglets montrait avant le clic, que Tout regrouper garde devant (PhotoCraft #27781)
-    std::vector<ContextItem> tabContextItems(QWidget* front = nullptr);
+    std::vector<ContextItem> tabContextItems(QWidget* front = nullptr, bool floating = false); // floating : menu d'un onglet hors de la barre principale
     std::vector<ContextItem> emptyTabBarItems(); // le vide de la barre d'onglets : sans les lignes d'un seul onglet
     void emptyTabBarMenu(QPoint globalPos);
     std::vector<ContextItem> layersPanelItems(); // lignes du menu du panneau Calques

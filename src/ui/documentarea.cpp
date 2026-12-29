@@ -946,6 +946,7 @@ void DocumentArea::buildTiles(const std::vector<Group>* preset, bool byRows)
                 if (!rebuilding_ && i >= 0) activate(p->widget(i));
             });
             connect(p, &QTabWidget::tabCloseRequested, this, [this, p](int i) { emit closeRequested(indexOf(p->widget(i))); });
+            offerMenu(p);
             panes_.push_back(p);
             auto* cell = new QWidget;
             cell->setMinimumWidth(80);
@@ -1275,6 +1276,7 @@ DocumentArea::FloatFrame* DocumentArea::newFrame(QWidget* view)
     f->sync();
     connect(f->close, &QToolButton::clicked, this, [this, f] { emit closeRequested(indexOf(f->view())); });
     connect(f->pane, &QTabWidget::tabCloseRequested, this, [this, f](int i) { emit closeRequested(indexOf(f->pane->widget(i))); });
+    offerMenu(f->pane);
     connect(f->pane, &QTabWidget::currentChanged, this, [this, f](int i) {
         if (rebuilding_ || i < 0) return;
         f->sync();
@@ -1330,6 +1332,35 @@ void DocumentArea::floatDocument(QWidget* view)
     }
     if (panes_.empty()) showLastTab();
     showCurrent();
+}
+
+// Un onglet d'une fenêtre flottante ou d'un cadre a le même menu que ceux de la barre principale (PhotoCraft #20773)
+void DocumentArea::offerMenu(QTabWidget* pane)
+{
+    QTabBar* bar = pane->tabBar();
+    bar->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(bar, &QWidget::customContextMenuRequested, this, [this, pane, bar](QPoint pos) {
+        if (const int i = bar->tabAt(pos); i >= 0) emit tabMenuRequested(pane->widget(i), bar->mapToGlobal(pos));
+    });
+}
+
+// Tout regrouper ici, depuis un onglet d'une fenêtre flottante : tous les documents y entrent, les ancrés d'abord puis ceux des
+// autres fenêtres, qui se ferment ; l'actif reste montré (PhotoCraft #20773)
+bool DocumentArea::gatherInto(QWidget* view, QWidget* shown)
+{
+    if (!frameOf(view)) return false;
+    std::vector<QWidget*> order;
+    for (const Group& g : currentGroups(true)) order.insert(order.end(), g.docs.begin(), g.docs.end());
+    layout_ = Layout::Tabs;
+    buildTiles();
+    const QPointer<FloatFrame> f = frameOf(view);
+    for (int i = 0; f && i < static_cast<int>(order.size()); ++i) {
+        QWidget* const v = order[static_cast<size_t>(i)];
+        if (const int from = f->pane->indexOf(v); from >= 0) f->pane->tabBar()->moveTab(from, std::min(i, f->pane->count() - 1));
+        else insertAt({f->pane, std::min(i, f->pane->count())}, {v});
+    }
+    settle(shown && indexOf(shown) >= 0 ? shown : view);
+    return true;
 }
 
 void DocumentArea::floatAll()

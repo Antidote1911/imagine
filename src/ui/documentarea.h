@@ -58,6 +58,7 @@ public:
     static int frames(Layout layout); // nombre de cadres d'une disposition à N vignettes (0 sinon)
     void floatDocument(QWidget* view); // Fenêtre flottante
     void floatAll();                    // Toutes les fenêtres flottantes
+    bool gatherInto(QWidget* view, QWidget* shown); // tous les documents dans la fenêtre flottante de view ; faux s'il est ancré
     void cascade();                     // Cascade : les fenêtres flottantes en escalier, à leur taille
     int floatingCount() const;          // documents en fenêtre flottante
     bool isFloating(const QWidget* view) const;
@@ -98,6 +99,7 @@ public:
 signals:
     void closeRequested(int index);
     void openRequested();
+    void tabMenuRequested(QWidget* view, QPoint global); // clic droit sur l'onglet d'une fenêtre flottante ou d'un cadre
     void floatingPressed(QWidget* view); // un appui dans cette vue rend active sa fenêtre flottante
     void panesAboutToGo(); // des cadres vont être supprimés avec le contenu de leur pied
     void panesChanged();    // les cadres ont changé
@@ -110,6 +112,7 @@ protected:
 private:
     class Page;
     class FloatFrame;
+    void offerMenu(QTabWidget* pane);
     void addOverflow(QTabWidget* tabs); // le bouton de débordement de cette barre d'onglets
     void dock(QWidget* view);   // la vue revient dans sa page d'onglet
     struct Group { // un cadre : ses documents dans l'ordre de ses onglets, et celui qu'il montre

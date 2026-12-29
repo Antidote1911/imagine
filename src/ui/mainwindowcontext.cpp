@@ -1354,7 +1354,7 @@ std::vector<MainWindow::ContextItem> MainWindow::eyedropperItems(QPoint docPixel
 }
 
 // Menu du clic droit sur l'onglet d'un document (Photoshop)
-std::vector<MainWindow::ContextItem> MainWindow::tabContextItems(QWidget* front)
+std::vector<MainWindow::ContextItem> MainWindow::tabContextItems(QWidget* front, bool floating)
 {
     updateActions();
     std::vector<ContextItem> v;
@@ -1366,7 +1366,8 @@ std::vector<MainWindow::ContextItem> MainWindow::tabContextItems(QWidget* front)
     cmd("window.arrange.floatInWindow", tr("Déplacer vers une nouvelle fenêtre"));
     const QString consolidate = QStringLiteral("window.arrange.consolidateAllToTabs");
     if (!front) front = area_->frontTab();
-    v.push_back({consolidate, QString(), [this, consolidate, front = QPointer<QWidget>(front)] {
+    v.push_back({consolidate, QString(), [this, consolidate, floating, front = QPointer<QWidget>(front), here = QPointer<QWidget>(currentCanvas())] {
+                     if (floating && here && area_->gatherInto(here, front)) return;
                      if (front) tabs_->setCurrentIndex(area_->indexOf(front));
                      commands_[consolidate]->trigger();
                  }, tabs_->count() > 1 && (area_->frameCount() > 1 || area_->floatingCount() > 0)}); // rien à regrouper sinon (PhotoCraft #27789)
