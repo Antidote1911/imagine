@@ -1527,7 +1527,8 @@ void MainWindow::updateActions()
     if (zoomFull_) commands_[QStringLiteral("view.zoomIn")]->setEnabled(false);
     // L'arrière-plan seul n'a rien hors du document : Tout faire apparaître est grisé ; une étape d'action le lance quand même
     // (PhotoCraft #30442)
-    if (s && s->doc().layerCount() == 1 && s->doc().layer(0).background) commands_[QStringLiteral("image.revealAll")]->setEnabled(false);
+    if (s && s->doc().layerCount() == 1 && s->doc().layer(0).background)
+        for (const char* id : {"image.revealAll", "layer.mergeVisible", "layer.flattenImage"}) commands_[QLatin1String(id)]->setEnabled(false); // PhotoCraft enable_rules.rs
     // Un seul Arrière-plan visible ne se masque pas ; masqué par son œil, il se montre encore (PhotoCraft #30569)
     if (s && s->doc().layerCount() == 1 && s->doc().layer(0).background && s->doc().layer(0).visible) commands_[QStringLiteral("layer.hideLayers")]->setEnabled(false);
     // Dupliquer le calque : grisé en Bitmap, Couleurs indexées et Multicouche, des modes sans calques (PhotoCraft #27888)

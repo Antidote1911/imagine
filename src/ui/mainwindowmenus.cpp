@@ -1020,6 +1020,9 @@ void MainWindow::createMenus()
         const bool single = std::exchange(singleGalleryStep_, false) && a && !a->isEnabled() && galleryEffects_;
         // Une étape enregistre comme avant, même sans changement (PhotoCraft #29977)
         if (single || (a && id == QLatin1String("file.save") && currentSession())) a->setEnabled(true);
+        // Aplatir un Arrière-plan seul n'y change rien, mais l'étape ne rate pas (PhotoCraft #1238)
+        const Session* idle = id == QLatin1String("layer.mergeVisible") || id == QLatin1String("layer.flattenImage") ? idleSession() : nullptr;
+        if (idle && idle->doc().layerCount() == 1 && idle->doc().layer(0).background) return true;
         if (!a || !a->isEnabled() || !done_.contains(id)) return false;
         a->trigger();
         if (single) {

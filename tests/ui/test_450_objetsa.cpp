@@ -167,6 +167,30 @@ private slots:
         const std::unique_ptr<QMimeData> style(list->model()->mimeData({list->model()->index(0, 0, list->model()->index(0, 0))}));
         QVERIFY(!style);
     }
+
+    // Fusionner les calques visibles et Aplatir l'image sont grisés sur un Arrière-plan seul ; leurs étapes d'action ne ratent pas
+    // (PhotoCraft #1238)
+    void loneBackgroundMerges450()
+    {
+        MainWindow w;
+        Session* s = w.newDocument(20, 20, true)->session();
+        auto* actions = w.findChild<ActionsPanel*>();
+        QVERIFY(actions);
+        const int steps = s->history().count();
+        for (const char* id : {"layer.mergeVisible", "layer.flattenImage"}) {
+            QTRY_VERIFY(!w.command(QLatin1String(id))->isEnabled());
+            QVERIFY(actions->runCommand(QLatin1String(id)));
+        }
+        QCOMPARE(s->history().count(), steps);
+        s->addLayer();
+        QTRY_VERIFY(w.command(QStringLiteral("layer.mergeVisible"))->isEnabled() && w.command(QStringLiteral("layer.flattenImage"))->isEnabled());
+        QVERIFY(actions->runCommand(QStringLiteral("layer.flattenImage")));
+        QCOMPARE(s->doc().layerCount(), 1);
+        QTRY_VERIFY(!w.command(QStringLiteral("layer.flattenImage"))->isEnabled());
+        // Un seul calque qui n'est pas l'Arrière-plan s'aplatit encore
+        w.newDocument(20, 20, false);
+        QTRY_VERIFY(w.command(QStringLiteral("layer.flattenImage"))->isEnabled());
+    }
 };
 
 static const UiTestsIn<UiTest450ObjetsA> registered;
