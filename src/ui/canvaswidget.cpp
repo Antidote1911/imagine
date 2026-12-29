@@ -2015,7 +2015,8 @@ void CanvasWidget::updateScrollBars()
     const QRectF open = openArea();
     const QSizeF view = open.size();
     QPointF shown = (aligned ? viewRotation().map(offset_) : offset_) - open.topLeft(); // depuis le coin libre
-    const bool overflows = aligned && (image.width() > view.width() || image.height() > view.height());
+    // Dépassement coché, une image entière se déplace elle aussi ; sinon elle reste au centre (PhotoCraft, clamp_image)
+    const bool overflows = aligned && (tools_->overscroll || image.width() > view.width() || image.height() > view.height());
     const auto kept = [](double imageSize) { return std::min(100.0, imageSize); };
     if (aligned && view.width() > 0 && view.height() > 0) {
         const auto constrain = [&](double offset, double imageSize, double viewSize) {

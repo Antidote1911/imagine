@@ -21643,6 +21643,14 @@ Use higher values to reduce the shakiness of brush strokes</translation>
         <translation>Auto-show the Home Screen</translation>
     </message>
     <message>
+        <source>Défilement au-delà des bords</source>
+        <translation>Overscroll</translation>
+    </message>
+    <message>
+        <source>Permet de faire défiler le document au-delà des bords de la fenêtre.</source>
+        <translation>Lets the document scroll past the edges of the window.</translation>
+    </message>
+    <message>
         <source>Réinitialiser toutes les boîtes d&apos;avertissement</source>
         <translation>Reset All Warning Dialogs</translation>
     </message>

@@ -1530,6 +1530,9 @@ void MainWindow::applyPreferences()
     toolBox_->setGroupsOnHover(prefs_.toolGroupsOnHover);
     tools_.animatedZoom = prefs_.animatedZoom;
     tools_.flickPanning = prefs_.flickPanning;
+    if (std::exchange(tools_.overscroll, prefs_.overscroll) != prefs_.overscroll && tabs_)
+        for (int i = 0; i < tabs_->count(); ++i)
+            if (CanvasWidget* c = canvasAt(i)) c->overscrollChanged();
     tools_.zoomResizesWindows = prefs_.zoomResizesWindows;
     tools_.zoomClickedToCenter = prefs_.zoomClickedToCenter;
     tools_.textPrefs = {prefs_.textAutoSize, prefs_.textEscCommits, prefs_.textPlaceholder, prefs_.textAlternates, prefs_.textSpelling,
