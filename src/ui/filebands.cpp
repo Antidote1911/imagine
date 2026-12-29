@@ -10,6 +10,8 @@
 
 #include <cerrno>
 #include <cstring>
+#include <memory>
+#include <utility>
 #ifdef Q_OS_WIN
 #include <io.h>
 #else
@@ -131,10 +133,15 @@ void exported(const QString& path)
     }, Qt::QueuedConnection);
 }
 
+static thread_local Replacing* replacing = nullptr;
+ReplaceScope::ReplaceScope(Replacing* r) : was_(std::exchange(replacing, r)) {}
+ReplaceScope::~ReplaceScope() { replacing = was_; }
+
 bool save(const QString& path, QString& error, const std::function<bool(const img::FileSink&)>& fill, bool ownerOnly)
 {
     error.clear();
-    QSaveFile out(path);
+    const auto file = std::make_shared<QSaveFile>(path);
+    QSaveFile& out = *file;
     if (!out.open(QIODevice::WriteOnly)) {
         error = out.errorString();
         return false;
@@ -147,12 +154,21 @@ bool save(const QString& path, QString& error, const std::function<bool(const im
                              },
                              [&](uint64_t size) { return out.flush() && out.resize(static_cast<qint64>(size)); }};
     if (fill(sink)) {
+        if (replacing && beforeReplacing) beforeReplacing(path);
         img::cancellationPoint(); // le dernier moment où abandonner : ensuite, le fichier change
-        if (!ownerOnly) keepAttributes(path, out.handle());
-        if (out.commit()) {
-            error = folderNotice(path);
-            return true;
-        }
+        const auto finish = [file, path, ownerOnly](QString& why) {
+            if (!ownerOnly) keepAttributes(path, file->handle());
+            const bool done = file->commit();
+            why = done ? folderNotice(path) : file->errorString();
+            return done;
+        };
+        if (replacing && !replacing->unchanged()) {
+            if (out.flush()) {
+                out.moveToThread(QCoreApplication::instance()->thread());
+                replacing->finish = finish;
+                return true;
+            }
+        } else if (finish(error)) return true;
     }
     if (error.isEmpty()) error = out.errorString();
     return false;

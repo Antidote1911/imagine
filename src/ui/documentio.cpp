@@ -33,7 +33,6 @@
 #include <QPainterPath>
 #include <QProgressDialog>
 #include <QRawFont>
-#include <QSaveFile>
 #include <QTextLayout>
 #include <QThread>
 #include <QTransform>
@@ -264,16 +263,7 @@ bool saveImage(const QString& path, const img::Document& doc, const QString& suf
 
 bool writeBytes(const QString& path, const QByteArray& bytes, QString& error)
 {
-    QSaveFile out(path);
-    if (out.open(QIODevice::WriteOnly) && out.write(bytes) == bytes.size()) {
-        filebands::keepAttributes(path, out.handle());
-        if (out.commit()) {
-            error = filebands::folderNotice(path);
-            return true;
-        }
-    }
-    error = out.errorString();
-    return false;
+    return filebands::save(path, error, [&](const img::FileSink& sink) { return sink.write(0, {reinterpret_cast<const uint8_t*>(bytes.constData()), static_cast<size_t>(bytes.size())}); });
 }
 
 QString keptOriginal(const Session* s, const QString& path)
