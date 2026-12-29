@@ -2292,6 +2292,7 @@ private:
         bool quickByAlpha = false; // quickHiddenByAlpha_
         bool mask = false; // le masque de fusion était la cible (PhotoCraft #27478)
         bool maskAlone = false; // et se montrait seul
+        img::ChannelId ink{}; // quickMaskInk_
     };
     struct ModeView {
         uint64_t from = 0, to = 0; // états de l'historique, avant et après
@@ -2299,6 +2300,7 @@ private:
         bool deletion = false; // rétabli, les couches de couleur sont actives (PhotoCraft #28363)
         std::optional<ChannelView> after = {}; // rétabli : Nouvelle couche et Opérations ciblent leur couche (PhotoCraft #29057, #29235)
         bool mask = false; // rétabli, le masque ajouté redevient la cible (PhotoCraft #31478)
+        bool quick = false; // Multicouche, entrée ou sortie du mode Masque : rétablie, l'encre ciblée est retenue ou rendue (PhotoCraft #20748)
     };
     void keepView(uint64_t from, const ChannelView& view, bool deletion);
     void keepStepView(ModeView kept); // to est rempli ici

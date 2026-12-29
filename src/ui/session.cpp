@@ -1175,7 +1175,7 @@ void Session::commitNewChannel(img::AlphaChannel channel, const QString& label)
 
 Session::ChannelView Session::channelView() const
 {
-    ChannelView v{alphaTarget_, colorTarget_, doc_.colorShown, {}, img::colorsShown(doc_) == 0, quickHiddenByAlpha_, maskChosen(), doc_.maskView == 1};
+    ChannelView v{alphaTarget_, colorTarget_, doc_.colorShown, {}, img::colorsShown(doc_) == 0, quickHiddenByAlpha_, maskChosen(), doc_.maskView == 1, quickMaskInk_};
     for (const img::AlphaChannel& a : doc_.channels) v.alphas.push_back(a.visible);
     return v;
 }
@@ -2007,6 +2007,7 @@ void Session::stepHistory(const std::function<bool()>& step, bool keepWorkChosen
         colorTarget_ = v.color;
         doc_.colorShown = v.shown;
         editingMask_ = v.mask && hasMask();
+        quickMaskInk_ = v.ink;
         if (v.maskAlone && editingMask_) doc_.maskView = 1;
         for (size_t k = 0; k < doc_.channels.size() && k < v.alphas.size(); ++k) doc_.channels[k].visible = v.alphas[k];
     };
@@ -2033,11 +2034,23 @@ void Session::stepHistory(const std::function<bool()>& step, bool keepWorkChosen
         }
     };
     const auto undone = std::ranges::find_if(modeViews_, [&](const ModeView& v) { return v.to == left && v.from == now && v.before; });
-    const auto redone = std::ranges::find_if(modeViews_, [&](const ModeView& v) { return v.from == left && v.to == now && (v.after || v.mask); });
+    const auto redone = std::ranges::find_if(modeViews_, [&](const ModeView& v) { return v.from == left && v.to == now && (v.after || v.mask || v.quick); });
     if (jump) carry();
     else if (undone != modeViews_.end()) show(*undone->before);
     else if (redone != modeViews_.end() && redone->after) show(*redone->after);
-    else if (redone != modeViews_.end()) {
+    else if (redone != modeViews_.end() && redone->quick) {
+        // Rétablir ne reprend que la cible : les yeux restent comme ils sont
+        const bool inks = doc_.color.format.mode == img::ColorMode::Multichannel;
+        if (inQuickMask()) quickMaskInk_ = inks && view.alpha >= 0 ? was.channels[static_cast<size_t>(view.alpha)].id : img::ChannelId{};
+        followChannels(was.channels);
+        if (!inQuickMask()) {
+            const int ink = img::channelPlace(doc_.channels, std::exchange(quickMaskInk_, {}));
+            if (inks) {
+                alphaTarget_ = ink;
+                colorTarget_ = ink < 0 ? kAllColors : 0;
+            }
+        }
+    } else if (redone != modeViews_.end()) {
         if (alphaTarget() >= 0 || !allColorsTargeted()) doc_.colorShown.fill(true); // une couche seule se montrait seule
         if (!inQuickMask()) targetColors();
         editingMask_ = true;
@@ -9948,7 +9961,9 @@ void Session::toggleQuickMask(const img::AlphaChannel* defaults)
         emit pixelsChanged(docRect());
         emit layersChanged();
         commit(tr("Mode Masque"));
-        if (view.mask) keepStepView({.from = from, .before = view, .after = channelView()});
+        // Annuler l'entrée rend l'encre ciblée ; la rétablir retient celle qui l'est à ce moment-là (PhotoCraft #20747, #20748)
+        if (doc_.color.format.mode == img::ColorMode::Multichannel) keepStepView({.from = from, .before = view, .quick = true});
+        else if (view.mask) keepStepView({.from = from, .before = view, .after = channelView()});
         return;
     }
     // Règle de PhotoCraft : tout blanc donne Tout sélectionner, sauf si l'on était entré sans sélection
@@ -9965,12 +9980,15 @@ void Session::toggleQuickMask(const img::AlphaChannel* defaults)
     }
     if (back.empty()) doc_.clearSelection();
     else doc_.setSelection(std::move(back));
+    const img::ChannelId targeted =
+        alphaTarget_ >= 0 && alphaTarget_ < static_cast<int>(channels.size()) && !onQuick ? channels[static_cast<size_t>(alphaTarget_)].id : img::ChannelId{};
     channels.erase(it);
     // La seule couche d'un document Multicouche se remontre, même si son œil a été fermé en mode Masque (PhotoCraft #28415)
     if (const int lone = img::loneChannel(doc_); lone >= 0) channels[static_cast<size_t>(lone)].visible = true;
-    // Une image multicouche retrouve l'encre ciblée avant le masque (PhotoCraft). Ailleurs, une couche ciblée à la place du
+    // Une image multicouche retrouve l'encre ciblée avant le masque (PhotoCraft). Une couche ciblée à la place du
     // masque le reste, et annuler la remontre (PhotoCraft #28367)
-    const int ink = img::channelPlace(channels, std::exchange(quickMaskInk_, {}));
+    const int ink = img::channelPlace(channels, targeted.value ? targeted : quickMaskInk_);
+    quickMaskInk_ = {};
     const bool inks = doc_.color.format.mode == img::ColorMode::Multichannel;
     if (inks || onQuick) {
         alphaTarget_ = inks ? ink : -1;
@@ -9981,7 +9999,8 @@ void Session::toggleQuickMask(const img::AlphaChannel* defaults)
     emit pixelsChanged(docRect());
     emit layersChanged();
     commit(tr("Quitter le mode Masque"));
-    if (!onQuick) keepView(from, view, false);
+    if (inks || view.ink.value) keepStepView({.from = from, .before = view, .quick = true});
+    else if (!onQuick) keepView(from, view, false);
     if (lostSelection) emit quickMaskEmptied();
 }
 
@@ -10065,10 +10084,14 @@ void Session::selectChannel(int c, bool add)
     }
     jointAlpha_ = -1;
     if (c == -1 && !img::hasComposite(doc_)) {
-        // Multicouche : toutes les encres, les couches alpha cachées ; en mode Masque, la première encre seule (PhotoCraft #19850)
+        // Multicouche : toutes les encres, les couches alpha cachées ; en mode Masque, le masque lui-même, les yeux comme ils sont
+        // (PhotoCraft #19850) ; une seule couche en tient lieu
         alphaTarget_ = -1;
         colorTarget_ = kAllColors;
-        if (inQuickMask() || inkCount() < 2) alphaTarget_ = alphaTarget();
+        if (quick >= 0 && img::loneChannel(doc_) < 0) {
+            alphaTarget_ = quick;
+            colorTarget_ = 0;
+        } else if (inkCount() < 2) alphaTarget_ = alphaTarget();
         if (!inQuickMask())
             for (img::AlphaChannel& a : doc_.channels) a.visible = a.spot || inkCount() == 0;
     } else if (const int lone = img::loneChannel(doc_); lone >= 0 && inQuickMask() && c >= base) {
