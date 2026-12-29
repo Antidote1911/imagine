@@ -371,6 +371,34 @@ private slots:
         s->setUnsaved(false);
     }
 
+    // Un texte de PSD enregistré sans pixels se dessine à l'ouverture (PhotoCraft #1406)
+    void psdTextWithoutPixelsIsDrawn()
+    {
+        QTemporaryDir dir;
+        img::Document d(300, 200);
+        img::TextContent t;
+        t.text = "Mot";
+        t.size = 40;
+        t.m = {1, 0, 0, 1, 60, 100};
+        img::Layer l;
+        l.name = "Mot";
+        l.text = std::make_shared<const img::TextContent>(t);
+        d.restore({l}, 0);
+        std::string error;
+        const auto bytes = img::writePsd(d, error);
+        const QString path = dir.filePath(QStringLiteral("texte.psd"));
+        QVERIFY(writeFile(path, QByteArray(reinterpret_cast<const char*>(bytes.data()), qsizetype(bytes.size()))));
+        MainWindow w;
+        w.show();
+        QVERIFY(w.openFile(path));
+        Session* s = w.currentCanvas()->session();
+        const img::Layer& r = *s->doc().activeLayer();
+        QVERIFY(r.text);
+        const img::Rect b = img::contentBounds(r);
+        QVERIFY2(b.w > 20 && b.h > 10 && b.x >= 55 && b.x < 80, qPrintable(QStringLiteral("%1 %2 %3").arg(b.x).arg(b.w).arg(b.h)));
+        QVERIFY(!s->isModified());
+    }
+
     // Gomme en Bitmap : un disque net, du blanc ou rien, selon l'opacité, à tout flux et à toute dureté (PhotoCraft #17703)
     void bitmapEraserIsASwitch()
     {
