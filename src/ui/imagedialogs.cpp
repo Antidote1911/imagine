@@ -742,6 +742,7 @@ std::optional<double> askRotation(QWidget* parent, double start)
     angle->setRange(-359.99, 359.99);
     angle->setDecimals(2);
     angle->setSuffix(QStringLiteral(" °"));
+    angle->setSingleStep(0.01); // PhotoCraft #14462
     angle->setValue(std::abs(start));
     angle->selectAll();
     row->addWidget(angle);

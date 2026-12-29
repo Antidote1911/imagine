@@ -1297,7 +1297,10 @@ void MainWindow::mergeToHdrPro()
     // 1. Les fichiers sources
     QStringList paths = mergeHdrPaths_;
     bool align = QSettings().value(QStringLiteral("mergeHdr/align"), true).toBool();
-    if (paths.isEmpty()) {
+    const bool asks = paths.isEmpty();
+    std::vector<HdrSourceImage> sources;
+    QString error;
+    for (;;) {
         HdrSourcesDialog dlg(this, tabs_->count() > 0, [this] {
             // Seulement les documents enregistrés et inchangés depuis
             QStringList saved;
@@ -1309,18 +1312,19 @@ void MainWindow::mergeToHdrPro()
                 }
             return std::pair{saved, skipped};
         });
-        if (dlg.exec() != QDialog::Accepted) return;
-        paths = dlg.files();
-        align = dlg.align();
-    }
-    std::vector<HdrSourceImage> sources;
-    QString error;
-    QApplication::setOverrideCursor(Qt::WaitCursor);
-    const bool loaded = loadHdrSources(paths, sources, error);
-    QApplication::restoreOverrideCursor();
-    if (!loaded) {
+        if (asks) {
+            dlg.addFiles(paths);
+            if (dlg.exec() != QDialog::Accepted) return;
+            paths = dlg.files();
+            align = dlg.align();
+        }
+        QApplication::setOverrideCursor(Qt::WaitCursor);
+        const bool loaded = loadHdrSources(paths, sources, error);
+        QApplication::restoreOverrideCursor();
+        if (loaded) break;
         QMessageBox::warning(this, tr("Fusion HDR Pro"), error);
-        return;
+        // Toutes lues, mais de tailles différentes : la boîte revient avec la même liste (PhotoCraft #22453)
+        if (!asks || sources.size() != static_cast<size_t>(paths.size())) return;
     }
     // 2. Une source sans données d'exposition : Définir l'IL manuellement
     std::optional<std::vector<double>> evs = mergeHdrEvs_;
