@@ -125,6 +125,7 @@ private:
     void rowMenu(QPoint at);
     void askConvertAll();
     bool askSaveSet();
+    void chooseAgain(const QString& name);
     void askLoadSet(bool replace);
     void refuse(const QString& title, const QString& path, bool saved, const QString& error);
     void tellSkipped(const QString& title, const QStringList& names);

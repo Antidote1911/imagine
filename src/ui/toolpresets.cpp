@@ -966,6 +966,7 @@ ToolPresetList::ToolPresetList(ToolState* tools, bool compact, QWidget* parent)
     }
     connect(currentOnly_, &QCheckBox::toggled, this, &ToolPresetList::refresh);
     connect(create, &QToolButton::clicked, this, &ToolPresetList::createRequested);
+    connect(list_, &QListWidget::currentItemChanged, this, [this](QListWidgetItem* now) { delete_->setEnabled(now); });
     connect(delete_, &QToolButton::clicked, this, [this] {
         if (QListWidgetItem* item = list_->currentItem()) ToolPresetLibrary::instance().remove(item->data(Qt::UserRole).toInt());
     });
@@ -1099,11 +1100,25 @@ void ToolPresetList::askLoadSet(bool replace)
     using Mode = ToolPresetLibrary::Mode;
     QString error;
     QStringList skipped;
+    const QString chosenName = tools_->toolPreset;
     if (!ToolPresetLibrary::instance().loadSet(path, replace ? Mode::Replace : Mode::Append, error, &skipped)) {
         refuse(title, path, false, error);
         return;
     }
+    if (replace) chooseAgain(chosenName);
     tellSkipped(title, skipped);
+}
+
+// Le jeu qui remplace les outils prédéfinis en porte un du nom de celui qui était choisi : il le reste (PhotoCraft #32217)
+void ToolPresetList::chooseAgain(const QString& name)
+{
+    if (name.isEmpty() || !tools_->toolPreset.isEmpty()) return;
+    for (const ToolPreset& p : ToolPresetLibrary::instance().presets())
+        if (p.name == name) {
+            tools_->toolPreset = name;
+            tools_->toolPresetId = p.id;
+            return mark();
+        }
 }
 
 void ToolPresetList::askResetSet(ToolPresetLibrary::Set set, const QString& path)
@@ -1127,7 +1142,9 @@ void ToolPresetList::askResetSet(ToolPresetLibrary::Set set, const QString& path
     auto& lib = ToolPresetLibrary::instance();
     QString error;
     QStringList skipped;
+    const QString chosenName = tools_->toolPreset;
     const bool ok = path.isEmpty() ? lib.resetSet(mode, error, set) : lib.loadSet(path, mode, error, &skipped);
+    if (ok && mode == Mode::Replace) chooseAgain(chosenName);
     if (ok) return tellSkipped(title, skipped);
     if (path.isEmpty()) QMessageBox::warning(this, title, error);
     else refuse(title, path, true, error);
@@ -1241,9 +1258,11 @@ void ToolPresetList::refresh()
         item->setFlags(item->flags() | Qt::ItemIsEditable);
     }
     rows->arrange();
-    delete_->setEnabled(list_->count() > 0);
+    // L'outil prédéfini choisi a quitté la bibliothèque : plus rien n'est choisi (PhotoCraft #32217)
+    if (!tools_->toolPreset.isEmpty() && !ToolPresetLibrary::instance().find(tools_->toolPresetId)) tools_->toolPreset.clear();
     marked_ = 0;
     mark();
+    delete_->setEnabled(list_->currentItem());
 }
 
 // Les touches du sélecteur (PhotoCraft #19790) : Haut et Bas choisissent et appliquent le voisin, sans boucler ; Entrée et Echap

@@ -236,6 +236,41 @@ private slots:
         QVERIFY(d.layer(own).mask->value(60, 30) > 250);
         s->markSaved({});
     }
+
+    // L'outil prédéfini choisi quitte la bibliothèque : plus rien n'est choisi et la corbeille se grise (PhotoCraft #32217)
+    void goneToolPresetIsNoLongerChosen()
+    {
+        MainWindow w;
+        auto& lib = ToolPresetLibrary::instance();
+        const auto initial = lib.presets();
+        const auto restore = qScopeGuard([&] {
+            while (!lib.presets().empty()) lib.remove(0);
+            for (const auto& p : initial) lib.add(p);
+        });
+        ToolState& tools = w.tools();
+        ToolPresetList list(&tools, false);
+        list.currentOnly()->setChecked(false);
+        auto* trash = list.findChild<QToolButton*>(QStringLiteral("toolPresetDelete"));
+        const auto choose = [&](const QString& name) {
+            const auto at = std::ranges::find(lib.presets(), name, &ToolPreset::name);
+            QVERIFY(at != lib.presets().end());
+            tools.toolPreset = name;
+            tools.toolPresetId = at->id;
+            list.mark();
+            QVERIFY(list.list()->currentItem());
+            QVERIFY(trash->isEnabled());
+        };
+        lib.add({.name = QStringLiteral("Mon pinceau"), .tool = Tool::Brush});
+        choose(QStringLiteral("Mon pinceau"));
+        lib.add({.name = QStringLiteral("Un autre"), .tool = Tool::Brush});
+        QCOMPARE(tools.toolPreset, QStringLiteral("Mon pinceau")); // un ajout le garde
+        QVERIFY(trash->isEnabled());
+        QString error;
+        QVERIFY(lib.resetSet(ToolPresetLibrary::Mode::Replace, error, ToolPresetLibrary::Set::Defaults));
+        QVERIFY(tools.toolPreset.isEmpty());
+        QVERIFY(!list.list()->currentItem());
+        QVERIFY(!trash->isEnabled());
+    }
 };
 
 static const UiTestsIn<UiTest418Peinture> registered;
