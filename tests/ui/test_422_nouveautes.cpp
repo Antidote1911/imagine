@@ -20,11 +20,11 @@ private slots:
         w.tools().brush = {.size = 10, .hardness = 1};
         const auto click = [&](double x, Qt::KeyboardModifiers mods) { QTest::mouseClick(canvas, Qt::LeftButton, mods, canvas->fromDoc({x, 50.5}).toPoint()); };
         const auto alpha = [&](int x) { return int(s->doc().activeLayer()->pixelAt(x, 50).a); };
-        s->newLayer();
+        s->newLayer(QStringLiteral("Vide"), 0, img::BlendMode::Normal, 100, false, std::nullopt);
         click(30.5, {});
         click(90.5, Qt::ShiftModifier);
         QCOMPARE(alpha(60), 255);
-        s->newLayer();
+        s->newLayer(QStringLiteral("Vide"), 0, img::BlendMode::Normal, 100, false, std::nullopt);
         click(150.5, Qt::ShiftModifier);
         QVERIFY(alpha(150) == 255 && alpha(120) == 0);
         click(180.5, Qt::ShiftModifier); // ce tampon commence une nouvelle ligne
@@ -116,8 +116,8 @@ private slots:
         QVERIFY(QTest::qWaitForWindowExposed(&w));
         CanvasWidget* canvas = w.newDocument(100, 80, true);
         Session* s = canvas->session();
-        const int layer = s->newLayer();
-        s->doc().layer(layer).pixels.fillRect({20, 20, 40, 30}, {200, 60, 160, 255});
+        s->newLayer(QStringLiteral("Vide"), 0, img::BlendMode::Normal, 100, false, std::nullopt);
+        s->doc().activeLayer()->pixels.fillRect({20, 20, 40, 30}, {200, 60, 160, 255});
         s->notifyPixels(s->docRect());
         s->commit(QStringLiteral("Bande"));
         QTRY_VERIFY(w.command(QStringLiteral("edit.contentAwareScale"))->isEnabled());
