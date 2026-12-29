@@ -735,6 +735,8 @@ bool MainWindow::writeSessionFile(Session* s, const QString& path, bool copy, QS
         else QMessageBox::warning(this, tr("Enregistrement impossible"), tr("« %1 » n'a pas pu être enregistré :\n%2").arg(QFileInfo(path).fileName(), why));
         return false;
     };
+    // Même après un Oui à la question de la boîte de fichier : rien ne referait une photo RAW
+    if (const QString kept = documentio::keptOriginal(nullptr, path); !kept.isEmpty()) return refuse(kept);
     const QString suffix = QFileInfo(path).suffix().toLower();
     if (suffix == QLatin1String("pdf")) {
         const PdfSaveResult pdf = options && options->pdfX ? documentToPdfX(s->doc(), *options->pdfX, QFileInfo(s->path().isEmpty() ? path : s->title()).completeBaseName())

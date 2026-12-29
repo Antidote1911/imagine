@@ -27,33 +27,46 @@ class UiTest430Relecture : public UiTests {
             if (auto* p = qobject_cast<ActionsPanel*>(x); p && (p->window() == &w || w.isAncestorOf(p))) return p;
         return nullptr;
     }
-    // Répond aux boîtes : un fichier (choisi, ou aucun), Enregistrer à la fermeture, OK ailleurs ; dit combien de fichiers ont été demandés
+    // Répond aux boîtes : un fichier (choisi, ou aucun), Enregistrer à la fermeture, OK ailleurs ; dit combien de fichiers ont été
+    // demandés et ce que les autres boîtes disaient. Un appel différé à chaque passage : accept() d'une boîte de fichier peut ouvrir une question, à laquelle le suivant répond
     struct Answers {
         QTimer timer;
-        QString pick, proposed;
-        int files = 0, others = 0;
+        QString pick, proposed, said;
+        int files = 0, others = 0, replaced = 0;
         explicit Answers(QString path = {}) : pick(std::move(path))
         {
-            timer.callOnTimeout(&timer, [this] {
-                QWidget* box = QApplication::activeModalWidget();
-                if (auto* f = qobject_cast<QFileDialog*>(box)) {
-                    ++files;
-                    proposed = f->selectedFiles().value(0);
-                    if (pick.isEmpty()) return f->reject();
-                    for (const QString& type : f->nameFilters())
-                        if (type.contains(QStringLiteral("*.") + QFileInfo(pick).suffix())) f->selectNameFilter(type);
-                    f->selectFile(pick);
-                    static_cast<QDialog*>(f)->accept();
-                } else if (auto* m = qobject_cast<QMessageBox*>(box); m && m->button(QMessageBox::Save)) {
-                    ++others;
-                    m->button(QMessageBox::Save)->click();
-                } else if (auto* d = qobject_cast<QDialog*>(box)) {
-                    ++others;
-                    d->accept();
-                }
-            });
+            timer.callOnTimeout(&timer, [this] { QTimer::singleShot(0, &timer, [this] { answer(); }); });
             timer.start(5);
         }
+        void answer()
+        {
+            QWidget* box = QApplication::activeModalWidget();
+            if (auto* f = qobject_cast<QFileDialog*>(box)) {
+                if (f == seen_) return; // déjà répondu
+                seen_ = f;
+                ++files;
+                proposed = f->selectedFiles().value(0);
+                if (pick.isEmpty()) return f->reject();
+                for (const QString& filter : f->nameFilters())
+                    if (filter.contains(QStringLiteral("*.") + QFileInfo(pick).suffix())) f->selectNameFilter(filter);
+                // selectFile n'écrit pas le nom quand le champ a le clavier
+                f->findChild<QLineEdit*>(QStringLiteral("fileNameEdit"))->setText(pick);
+                static_cast<QDialog*>(f)->accept();
+            } else if (auto* m = qobject_cast<QMessageBox*>(box); m && m->button(QMessageBox::Save)) {
+                ++others;
+                m->button(QMessageBox::Save)->click();
+            } else if (m && m->button(QMessageBox::Yes)) { // remplacer le fichier choisi
+                ++replaced;
+                m->button(QMessageBox::Yes)->click();
+            } else if (auto* d = qobject_cast<QDialog*>(box)) {
+                ++others;
+                if (m) said += m->text();
+                d->accept();
+            }
+        }
+
+    private:
+        QPointer<QFileDialog> seen_;
     };
     bool native_ = false;
 
@@ -114,6 +127,34 @@ private slots:
             w.command(QStringLiteral("file.save"))->trigger();
             QCOMPARE(after.files, 0);
             QVERIFY(!s->isModified() && readBytes(out) != first);
+            w.dropDocuments();
+        }
+    }
+
+    // Le nom de l'original choisi, et Oui à la question de la boîte de fichier : il reste quand même, avec un message
+    void confirmedReplacementKeepsTheRaw()
+    {
+        for (const char* id : {"file.save", "file.saveAs", "file.saveACopy"}) {
+            QTemporaryDir dir;
+            const QByteArray original = rawBytes();
+            const QString path = dir.filePath(QStringLiteral("photo.png")), other = dir.filePath(QStringLiteral("autre.png"));
+            QVERIFY(writeText(path, original) && cliImage().save(other));
+            const QByteArray before = readBytes(other);
+            MainWindow w;
+            w.show();
+            QVERIFY(w.openFile(path));
+            edit(w.currentSession());
+            {
+                Answers yes(path);
+                w.command(QLatin1String(id))->trigger();
+                QVERIFY2(yes.files == 1 && yes.replaced == 1, id);
+                QVERIFY2(readBytes(path) == original, id);
+                QVERIFY2(yes.said.contains(QStringLiteral("photo RAW")), id);
+                QVERIFY(w.currentSession()->isModified());
+            }
+            Answers yes(other); // une image ordinaire se remplace
+            w.command(QLatin1String(id))->trigger();
+            QVERIFY2(yes.replaced == 1 && readBytes(other) != before, id);
             w.dropDocuments();
         }
     }
