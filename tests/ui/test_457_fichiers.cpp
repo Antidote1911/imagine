@@ -271,6 +271,111 @@ private slots:
         press.stop();
     }
 
+    // Rendu vidéo en GIF animé : images transparentes effacées l'une après l'autre, cadence du montage (PhotoCraft #3061)
+    void videoRendersToGif()
+    {
+        QTemporaryDir dir;
+        MainWindow w;
+        Session* s = film(w);
+        const int step = s->history().index(), frame = s->doc().timeline->current;
+        MainWindow::VideoRender how;
+        how.format = MainWindow::VideoRender::Format::Gif;
+        QCOMPARE(w.renderVideo(dir.path(), how), 2);
+        const QStringList files = QDir(dir.path()).entryList(QDir::Files);
+        QVERIFY(files.size() == 1 && files[0].endsWith(QStringLiteral(".gif")));
+        int delay = 0;
+        const std::vector<QImage> got = images(dir.filePath(files[0]), &delay);
+        QCOMPARE(got.size(), size_t(2));
+        QCOMPARE(delay, 10 * qRound(100 / s->doc().timeline->fps));
+        QCOMPARE(got[0].pixelColor(1, 1), QColor(255, 0, 0));
+        QCOMPARE(got[0].pixelColor(6, 1).alpha(), 0);
+        QCOMPARE(got[1].pixelColor(1, 1).alpha(), 0); // la première image ne se voit pas à travers
+        QCOMPARE(got[1].pixelColor(6, 1), QColor(255, 0, 0));
+        QVERIFY(s->history().index() == step && s->doc().timeline->current == frame);
+        // Trop large pour le format : refusé avant tout calcul
+        QTimer::singleShot(0, &w, [] {
+            if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) box->accept();
+        });
+        Session* wide = w.newDocument(65536, 1, false)->session();
+        QVERIFY(wide);
+        QTemporaryDir none;
+        QCOMPARE(w.renderVideo(none.path(), how), 0);
+        QVERIFY(QDir(none.path()).isEmpty());
+    }
+
+    // … en WebP animé, avec ou sans sa transparence
+    void videoRendersToWebp()
+    {
+        MainWindow w;
+        film(w);
+        MainWindow::VideoRender how;
+        how.format = MainWindow::VideoRender::Format::Webp;
+        for (const bool kept : {false, true}) {
+            how.alpha = kept ? MainWindow::VideoRender::Alpha::Straight : MainWindow::VideoRender::Alpha::None;
+            QTemporaryDir dir;
+            QCOMPARE(w.renderVideo(dir.path(), how), 2);
+            const std::vector<QImage> got = images(dir.filePath(QDir(dir.path()).entryList(QDir::Files).value(0)));
+            QCOMPARE(got.size(), size_t(2));
+            const QColor under = kept ? QColor(0, 0, 0, 0) : QColor(0, 0, 0);
+            QCOMPARE(got[0].pixelColor(1, 1), QColor(255, 0, 0));
+            QCOMPARE(got[0].pixelColor(6, 1).alpha(), under.alpha());
+            QCOMPARE(got[1].pixelColor(1, 1).alpha(), under.alpha());
+            QCOMPARE(got[1].pixelColor(6, 1), QColor(255, 0, 0));
+            if (!kept) QCOMPARE(got[1].pixelColor(1, 1), under);
+        }
+    }
+
+    // Une suite PNG garde sa couche alpha, ses pixels vides prenant la couleur choisie (PhotoCraft #14163)
+    void videoFramesKeepAlpha()
+    {
+        MainWindow w;
+        film(w);
+        using Alpha = MainWindow::VideoRender::Alpha;
+        for (const auto& [alpha, under] : {std::pair{Alpha::None, QColor(0, 0, 0)}, std::pair{Alpha::Straight, QColor(255, 255, 255, 0)}, std::pair{Alpha::Black, QColor(0, 0, 0, 0)},
+                                           std::pair{Alpha::White, QColor(255, 255, 255, 0)}, std::pair{Alpha::Color, QColor(10, 200, 30, 0)}}) {
+            QTemporaryDir dir;
+            MainWindow::VideoRender how;
+            how.alpha = alpha;
+            how.matte = QColor(10, 200, 30);
+            QCOMPARE(w.renderVideo(dir.path(), how), 2);
+            const QImage first(dir.filePath(QDir(dir.path()).entryList(QDir::Files, QDir::Name).value(0)));
+            QCOMPARE(first.hasAlphaChannel(), alpha != Alpha::None);
+            QCOMPARE(first.pixelColor(1, 1), QColor(255, 0, 0));
+            QCOMPARE(first.pixelColor(6, 1), under);
+        }
+    }
+
+    // La plage choisie, numérotée depuis 0, et la boîte qui la demande
+    void videoRangeIsChosen()
+    {
+        QTemporaryDir dir;
+        MainWindow w;
+        w.show();
+        Session* s = film(w);
+        MainWindow::VideoRender how;
+        how.first = how.last = 1;
+        QCOMPARE(w.renderVideo(dir.path(), how), 1);
+        const QStringList files = QDir(dir.path()).entryList(QDir::Files);
+        QVERIFY(files.size() == 1 && files[0].endsWith(QStringLiteral("_0000.png")));
+        QCOMPARE(QImage(dir.filePath(files[0])).pixelColor(6, 1), QColor(255, 0, 0));
+        QVERIFY(s->changeTimeline([](img::Document& d) { return img::setTimelineProps(d, {.workStart = 1}); }));
+        bool asked = false;
+        QTimer::singleShot(0, &w, [&] {
+            QWidget* box = QApplication::activeModalWidget();
+            if (!box) return;
+            asked = box->objectName() == QStringLiteral("renderVideo");
+            const auto list = [&](const char* name) { return box->findChild<QComboBox*>(QLatin1String(name)); };
+            asked = asked && list("renderFormat")->count() == 3 && list("renderAlpha")->isEnabled() && !box->findChild<QSpinBox*>(QStringLiteral("renderFirst"))->isEnabled();
+            list("renderFormat")->setCurrentIndex(1);
+            asked = asked && !list("renderAlpha")->isEnabled();
+            list("renderRange")->setCurrentIndex(2);
+            asked = asked && box->findChild<QSpinBox*>(QStringLiteral("renderFirst"))->isEnabled();
+            static_cast<QDialog*>(box)->reject();
+        });
+        w.command(QStringLiteral("file.export.renderVideo"))->trigger();
+        QVERIFY(asked);
+    }
+
     // Un second lancement donne ses fichiers au premier et s'arrête ; le premier fermé, le suivant prend sa place (PhotoCraft #3708)
     void secondLaunchHandsItsFiles()
     {

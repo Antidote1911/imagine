@@ -58,6 +58,7 @@ struct WriteOptions {
     img::TiffLayout tiffLayout;
     img::Rgba8 jpegMatte{255, 255, 255, 255};
     std::optional<img::Rgba8> pngMatte; // le PNG s'écrit sans transparence, posé sur cette couleur ; vide : transparence gardée
+    std::optional<img::Rgba8> pngClear; // couleur des pixels tout à fait transparents d'un PNG ; vide : la leur
     int jpegScans = 3;   // balayages du mode progressif, de 3 à 5
     std::optional<bool> jpegFullChroma; // chrominance 4:4:4 ou 4:2:0 imposée ; vide : d'après le cran de qualité
     bool jpegRestarts = true;           // repères de reprise à chaque rangée, comme Enregistrer sous de Photoshop

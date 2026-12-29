@@ -198,6 +198,56 @@ private:
 
 } // namespace
 
+namespace imageio {
+
+struct WebpAnimation::Encoder {
+    std::unique_ptr<WebPAnimEncoder, decltype(&WebPAnimEncoderDelete)> webp{nullptr, WebPAnimEncoderDelete};
+    WebPConfig config{};
+    QSize size;
+    bool ok = false;
+};
+
+WebpAnimation::WebpAnimation(QSize size) : encoder_(std::make_unique<Encoder>())
+{
+    WebPAnimEncoderOptions options;
+    if (size.isEmpty() || size.width() > kMaxSide || size.height() > kMaxSide || !WebPAnimEncoderOptionsInit(&options) || !WebPConfigInit(&encoder_->config) ||
+        !WebPConfigLosslessPreset(&encoder_->config, 6))
+        return;
+    options.anim_params.loop_count = 0; // sans fin
+    encoder_->size = size;
+    encoder_->webp.reset(WebPAnimEncoderNew(size.width(), size.height(), &options));
+    encoder_->ok = encoder_->webp != nullptr;
+}
+
+WebpAnimation::~WebpAnimation() = default;
+
+bool WebpAnimation::add(const QImage& image, int atMs)
+{
+    Encoder& e = *encoder_;
+    const QImage rgba = image.convertToFormat(QImage::Format_RGBA8888);
+    WebPPicture picture;
+    if (!e.ok || rgba.size() != e.size || !WebPPictureInit(&picture)) return e.ok = false;
+    picture.use_argb = 1;
+    picture.width = rgba.width();
+    picture.height = rgba.height();
+    e.ok = WebPPictureImportRGBA(&picture, rgba.constBits(), static_cast<int>(rgba.bytesPerLine())) && WebPAnimEncoderAdd(e.webp.get(), &picture, atMs, &e.config);
+    WebPPictureFree(&picture);
+    return e.ok;
+}
+
+QByteArray WebpAnimation::finish(int endMs)
+{
+    Encoder& e = *encoder_;
+    WebPData data{};
+    QByteArray out;
+    if (e.ok && WebPAnimEncoderAdd(e.webp.get(), nullptr, endMs, nullptr) && WebPAnimEncoderAssemble(e.webp.get(), &data))
+        out = QByteArray(reinterpret_cast<const char*>(data.bytes), static_cast<qsizetype>(data.size));
+    WebPDataClear(&data);
+    return out;
+}
+
+} // namespace imageio
+
 class ImagineWebpPlugin final : public QImageIOPlugin {
     Q_OBJECT
     Q_PLUGIN_METADATA(IID QImageIOHandlerFactoryInterface_iid FILE "webp.json")

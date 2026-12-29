@@ -41,7 +41,9 @@
 
 #include <optional>
 #include <functional>
+#include <QColor>
 #include <QStringList>
+#include <climits>
 
 #include <functional>
 #include <memory>
@@ -150,10 +152,10 @@ public:
     // Fichier › Scripts › Statistiques : la pile réduite à un calque par la statistique choisie (index dans l'ordre
     // du menu Mode d'empilement : Entropie, Aplatissement, Maximum, Moyenne, Médiane…)
     CanvasWidget* imageStatistics(const QStringList& paths, int mode, bool align = false);
-    // Fichier › Automatisation › Traitement par lots… ; rend le nombre de documents traités ; errors reçoit les erreurs
-    int runBatch(const BatchSettings& settings, QStringList* errors = nullptr, bool interactive = false, BatchReport* report = nullptr);
     // Les fichiers d'un autre lancement du programme : la fenêtre passe devant et les ouvre, une fois la boîte ou l'action en cours finie
     void openFromLaunch(const QStringList& files);
+    // Fichier › Automatisation › Traitement par lots… ; rend le nombre de documents traités ; errors reçoit les erreurs
+    int runBatch(const BatchSettings& settings, QStringList* errors = nullptr, bool interactive = false, BatchReport* report = nullptr);
     // Objets dynamiques (smartobjects.cpp)
     bool convertToSmartObject(); // faux : rien n'a été converti
     // Calque › Convertir en maquette, et la boîte Paramètres de la maquette de son filtre dynamique (smartobjects.cpp)
@@ -740,7 +742,16 @@ public:
     bool replaceFootage(const QString& path = {});
     bool reloadVideoFrame();
     void rasterizeVideo();
-    // Fichier › Exportation › Rendu vidéo… : une suite PNG dans dir ; rend le nombre d'images écrites
+    // Fichier › Exportation › Rendu vidéo… : une suite PNG, un GIF ou un WebP animé dans dir ; rend le nombre d'images écrites. Sans
+    // dir, une boîte demande how, puis où écrire
+    struct VideoRender {
+        enum class Format { Png, Gif, Webp } format = Format::Png;
+        // Couche alpha d'une suite PNG (PhotoCraft #14163) ; un WebP la garde ou non, un GIF n'a que des pixels transparents ou pleins
+        enum class Alpha { None, Straight, Black, White, Color } alpha = Alpha::None;
+        QColor matte = Qt::black;      // de Alpha::Color
+        int first = 0, last = INT_MAX; // images du montage, comprises
+    };
+    int renderVideo(const QString& dir, VideoRender how);
     int renderVideo(const QString& dir = {});
     // Fichier › Automatisation › Modules externes Generator › Fichiers d'image (PhotoCraft) : les fichiers que nomment les calques, écrits dans dir
     // (« <document>-assets » à côté du fichier) ; errors : un message par fichier refusé. Rend les fichiers écrits.
@@ -1178,6 +1189,8 @@ private:
     std::vector<std::string> lastFilterValues_;
     img::ActionStep lastFilterStep_; // la même, comme une action l'enregistre
     void keepFilterStep(const QString& id, const std::vector<std::string>& values, const std::vector<std::string>& details);
+    QStringList launched_;           // d'openFromLaunch, encore à ouvrir
+    QTimer* launchTimer_ = nullptr;
     int asides_ = 0; // attentes d'awaitAside en cours
     Session* forcedSession_ = nullptr; // reconstruction d'un filtre dynamique : la session visée
     bool repeatingSmart_ = false;
@@ -1189,8 +1202,6 @@ private:
     void toggleMixer(bool& setting);
     void runFilterCommand(const QString& id, const std::function<void()>& run, const std::vector<std::string>& values = {});
     QString filterLabel(const QString& id) const;
-    QStringList launched_;           // d'openFromLaunch, encore à ouvrir
-    QTimer* launchTimer_ = nullptr;
     void runSmartFilter(const QString& id, int replace, const std::vector<std::string>& values);
     bool repeatSmartFilter();
     Session::Filter rebuildSmartFilter(Session* s, int layer, const img::SmartFilter& f, Session::PartialFilter* partial = nullptr);
