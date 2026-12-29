@@ -5801,12 +5801,16 @@ void OptionsBar::addAdjustmentBrushControls(CommandTaskBar* bar, bool masked)
     auto* object = button("adjustmentTaskObject", "square-dashed-mouse-pointer", adjBrushChoose_, tr("Appliquer à l'objet")); // PhotoCraft #17621
     auto* sub = masked ? button("adjustmentTaskSubtract", "minus", adjBrushOps_[0]) : nullptr;
     auto* add = masked ? button("adjustmentTaskAdd", "plus", adjBrushOps_[1]) : nullptr;
-    auto* size = new QSpinBox;
+    // Taille : son nom à l'écran, qui se glisse, et l'alerte d'un nombre hors plage, comme les champs de la barre d'options (#17621)
+    auto* sizeName = new QLabel(tr("Taille :"));
+    sizeName->setObjectName(QStringLiteral("adjustmentTaskSizeName"));
+    bar->addWidget(sizeName);
+    auto* size = alertingField(adjBrushSize_->value(), adjBrushSize_->minimum(), adjBrushSize_->maximum(), tr(" px"));
+    size->setFixedWidth(78);
     size->setObjectName(QStringLiteral("adjustmentTaskSize"));
+    sizeName->setBuddy(size);
     size->setAccessibleName(tr("Taille :"));
     size->setToolTip(tr("Taille"));
-    size->setRange(adjBrushSize_->minimum(), adjBrushSize_->maximum());
-    size->setSuffix(tr(" px"));
     size->setKeyboardTracking(false);
     bar->addWidget(size);
     connect(size, &QSpinBox::valueChanged, adjBrushSize_, &QSlider::setValue);

@@ -381,6 +381,47 @@ private slots:
         QCOMPARE(Preferences::load().maximizePsd, 2);
         s->setUnsaved(false);
     }
+
+    // Barre des tâches du Pinceau de réglage : la taille porte son nom, et un nombre hors plage prend la plus proche valeur
+    // avec l'alerte de la barre d'options (PhotoCraft #17621)
+    void adjustmentTaskSize452()
+    {
+        MainWindow w;
+        QVERIFY(shown(w));
+        w.newDocument(160, 80, true);
+        const auto keep = qScopeGuard([&w, was = w.tools().adjustmentBrush] { w.tools().adjustmentBrush = was; });
+        w.setTool(Tool::AdjustmentBrush);
+        QTRY_COMPARE(w.taskBarKind(), QStringLiteral("adjustmentBrush"));
+        auto* name = w.taskBar()->findChild<QLabel*>(QStringLiteral("adjustmentTaskSizeName"));
+        auto* size = w.taskBar()->findChild<QSpinBox*>(QStringLiteral("adjustmentTaskSize"));
+        QVERIFY(name && size);
+        QTRY_VERIFY(size->isVisible());
+        QCOMPARE(name->text(), QStringLiteral("Taille :"));
+        QCOMPARE(name->buddy(), size);
+        QVERIFY(name->isVisible() && name->x() < size->x());
+        const auto typed = [&](const QString& text) {
+            w.activateWindow();
+            size->setFocus();
+            size->selectAll();
+            QTest::keyClicks(size, text);
+            QTest::keyClick(size, Qt::Key_Return);
+            QCoreApplication::processEvents();
+            QStringList said;
+            for (QWidget* top : QApplication::topLevelWidgets())
+                if (auto* box = qobject_cast<QMessageBox*>(top); box && box->objectName() == QLatin1String("emptiedFieldAlert") && box->isVisible()) {
+                    said << box->text();
+                    box->accept();
+                }
+            QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+            return said;
+        };
+        QCOMPARE(typed(QStringLiteral("64")), QStringList());
+        QCOMPARE(w.tools().adjustmentBrush.brush.size, 64.f);
+        const QStringList alert = typed(QString::number(size->maximum() + 1));
+        QCOMPARE(alert.size(), 1);
+        QVERIFY(alert[0].contains(QString::number(size->maximum())));
+        QCOMPARE(w.tools().adjustmentBrush.brush.size, float(size->maximum()));
+    }
 };
 
 static const UiTestsIn<UiTest452ObjetsA> registered;
