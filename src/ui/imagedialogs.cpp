@@ -33,6 +33,7 @@
 #include <QLocale>
 #include <QRadioButton>
 #include <QSettings>
+#include <QShortcut>
 #include <QSpinBox>
 #include <QToolButton>
 
@@ -368,6 +369,13 @@ std::optional<ImageSizeChoice> askImageSize(QWidget* parent, const img::Document
     showNoise();
     QObject::connect(method, &QComboBox::currentIndexChanged, &dlg, showNoise);
     QObject::connect(resample, &QCheckBox::toggled, &dlg, showNoise);
+    // Alt+1 à Alt+8 : la méthode, dans l'ordre de Photoshop ; Alt+3, Conserver les détails 2.0, n'existe pas (PhotoCraft #14789)
+    constexpr std::pair<int, img::Resample> kKeys[] = {{1, img::Resample::Automatic}, {2, img::Resample::PreserveDetails}, {4, img::Resample::BicubicSmoother},
+                                                       {5, img::Resample::BicubicSharper}, {6, img::Resample::Bicubic}, {7, img::Resample::Nearest}, {8, img::Resample::Bilinear}};
+    for (const auto& [digit, kind] : kKeys)
+        QObject::connect(new QShortcut(QKeySequence(Qt::ALT | static_cast<Qt::Key>(Qt::Key_0 + digit)), &dlg), &QShortcut::activated, &dlg, [=, kind = kind] {
+            if (const int k = method->findData(static_cast<int>(kind)); k >= 0 && resample->isChecked()) method->setCurrentIndex(k);
+        });
 
     // État : la taille en pixels et la résolution en pixels par pouce ; les champs les montrent dans leur unité
     double pw = width, ph = height, res = ppi;
@@ -393,7 +401,7 @@ std::optional<ImageSizeChoice> askImageSize(QWidget* parent, const img::Document
         w->setValue(units.show(pw, u, width, res));
         h->setValue(units.show(ph, u, height, res));
         const bool perCm = resolutionUnit->currentIndex() == 1;
-        resolution->setRange(perCm ? 0.4 : 1, perCm ? 3937 : 10000);
+        resolution->setRange(perCm ? 0.4 : 1, perCm ? 11811 : 30000);
         resolution->setValue(perCm ? res / 2.54 : res);
         size->setText(std::lround(pw) == width && std::lround(ph) == height ? units.memorySize(pw, ph)
                                                                             : QCoreApplication::translate("ImageDialogs", "%1 (était %2)").arg(units.memorySize(pw, ph), units.memorySize(width, height)));
@@ -411,7 +419,7 @@ std::optional<ImageSizeChoice> askImageSize(QWidget* parent, const img::Document
             // Sans rééchantillonnage : une taille physique change la résolution (les pixels restent)
             if (u >= 2) {
                 const double inches = widthEdited ? units.pixels(w->value(), u, width, 1) : units.pixels(h->value(), u, height, 1);
-                if (inches > 0) res = std::clamp((widthEdited ? pw : ph) / inches, 1.0, 10000.0);
+                if (inches > 0) res = std::clamp((widthEdited ? pw : ph) / inches, 1.0, 30000.0);
             }
             show();
             return;
