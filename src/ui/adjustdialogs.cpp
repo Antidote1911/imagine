@@ -4328,7 +4328,7 @@ bool runReplaceColor(QWidget* parent, Session* session, const QColor& initial, c
     auto* overlay = imagepick::attachPick(&dlg, sampleAt);
     const auto updateCursor = [&] {
         preview->setCursor(keys.cursor());
-        if (overlay) overlay->setCursor(keys.cursor());
+        if (overlay) imagepick::setPipette(overlay, keys.cursor());
     };
     QObject::connect(group, &QButtonGroup::idClicked, &dlg, updateCursor);
     auto* previewRow = new QWidget;

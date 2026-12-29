@@ -2143,7 +2143,7 @@ static std::optional<LastFilter> configureLensBlur(QWidget* parent, Session* ses
     const auto depthChanged = [&] {
         const bool on = source->currentIndex() > 0;
         dlg.enableRows(depthFirst, depthEnd, on);
-        if (pick) pick->setCursor(on ? QCursor(Qt::CrossCursor) : AdjustDialog::locatorCursor());
+        if (pick) imagepick::setPlainCursor(pick, on ? QCursor(Qt::CrossCursor) : AdjustDialog::locatorCursor());
     };
     depthChanged();
     QObject::connect(source, &QComboBox::currentIndexChanged, &dlg, [&] {

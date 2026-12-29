@@ -1,6 +1,7 @@
 #include "imagepick.h"
 
 #include "icons.h"
+#include "paintcursors.h"
 
 #include <QCloseEvent>
 #include <QKeyEvent>
@@ -56,6 +57,21 @@ bool plainX11()
 // La fenêtre de prise est-elle une fille de celle de l'image ? Sous Wayland, une fenêtre à part passerait toujours devant
 // la boîte, à une place que le programme ignore ; sous XWayland, sa partie découpée sous la boîte serait noire.
 bool embedded() { return forcedEmbedded || QGuiApplication::platformName().startsWith(QLatin1String("wayland")) || plainX11(); }
+
+// Le curseur de la fenêtre de prise : celui que la boîte a donné, ou la croix (setPipette)
+void showPipette(QWidget* w)
+{
+    const QVariant own = w->property("pipette");
+    if (!own.isValid()) return;
+    const bool precise = (source().precise && source().precise()) != CapsLock::instance().on();
+    w->setCursor(precise ? paintcursors::cross(w->devicePixelRatioF()) : own.value<QCursor>());
+}
+
+void startPipette(QWidget* w)
+{
+    setPipette(w, QCursor(icons::pixmap(QStringLiteral("pipette"), 22, Qt::white), 2, 20));
+    QObject::connect(&CapsLock::instance(), &CapsLock::changed, w, [w] { showPipette(w); });
+}
 
 // Pose w sur la vue, dans la fenêtre qui la contient : elle reste sous la boîte. La boîte modale ne la bloque pas, car elle
 // en est la fenêtre parente au sens de Qt (transientParent).
@@ -131,7 +147,7 @@ public:
           picked_(std::move(picked)), ended_(std::move(ended)), embedded_(embedded())
     {
         setAttribute(Qt::WA_DeleteOnClose);
-        setCursor(QCursor(icons::pixmap(QStringLiteral("pipette"), 22, Qt::white), 2, 20));
+        startPipette(this);
         if (embedded_) {
             setAttribute(Qt::WA_ShowWithoutActivating);
             embed(this, owner);
@@ -219,7 +235,7 @@ public:
           drag_(std::move(d)), picked_(std::move(picked)), embedded_(embedded())
     {
         setObjectName(picked_ ? QStringLiteral("canvasPick") : QStringLiteral("canvasDrag"));
-        if (picked_) setCursor(QCursor(icons::pixmap(QStringLiteral("pipette"), 22, Qt::white), 2, 20));
+        if (picked_) startPipette(this);
         setAttribute(Qt::WA_ShowWithoutActivating);
         setMouseTracking(true);
         // La vue peut bouger (panneau ouvert, fenêtre redimensionnée) : la fenêtre la suit
@@ -445,6 +461,18 @@ void setSource(QObject* owner, Source s)
 }
 
 QWidget* view() { return source().view ? source().view() : nullptr; }
+
+void setPipette(QWidget* pick, const QCursor& own)
+{
+    pick->setProperty("pipette", own);
+    showPipette(pick);
+}
+
+void setPlainCursor(QWidget* pick, const QCursor& cursor)
+{
+    pick->setProperty("pipette", QVariant());
+    pick->setCursor(cursor);
+}
 
 int sampleSize() { return source().sampleSize ? std::max(1, source().sampleSize()) : 1; }
 

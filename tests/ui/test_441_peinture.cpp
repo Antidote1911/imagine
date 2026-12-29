@@ -235,6 +235,43 @@ private slots:
         QCOMPARE(s->history().index(), state);
         s->setUnsaved(false);
     }
+
+    // La pipette d'une boîte prend la croix avec « Autres curseurs : Précis », et Verr. maj inverse (PhotoCraft #9836)
+    void dialogPickCursor441()
+    {
+        const Preferences prefs = Preferences::load();
+        const auto restore = qScopeGuard([&] {
+            prefs.save();
+            CapsLock::instance().force(std::nullopt);
+        });
+        const auto kinds = [](bool precise) {
+            Preferences p = Preferences::load();
+            p.otherCursors = precise ? 1 : 0;
+            p.save();
+            CapsLock::instance().force(false);
+            MainWindow w;
+            CanvasWidget* c = open(w);
+            std::pair<QImage, QImage> out;
+            QTimer::singleShot(50, &w, [&] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                const auto close = qScopeGuard([&] { dlg->reject(); });
+                auto* pick = dlg->findChild<QWidget*>(QStringLiteral("canvasPick"));
+                QVERIFY(pick);
+                out.first = pick->cursor().pixmap().toImage();
+                CapsLock::instance().force(true);
+                out.second = pick->cursor().pixmap().toImage();
+                CapsLock::instance().force(false);
+                QVERIFY(pick->cursor().pixmap().toImage() == out.first);
+            });
+            w.command(QStringLiteral("select.colorRange"))->trigger();
+            if (c) c->session()->setUnsaved(false);
+            return out;
+        };
+        const auto standard = kinds(false), precise = kinds(true);
+        QVERIFY(!standard.first.isNull() && !standard.second.isNull() && standard.first != standard.second);
+        QVERIFY(precise.first == standard.second && precise.second == standard.first);
+    }
 };
 
 static const UiTestsIn<UiTest441Peinture> registered;
