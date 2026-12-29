@@ -271,6 +271,51 @@ private slots:
         QVERIFY(!list.list()->currentItem());
         QVERIFY(!trash->isEnabled());
     }
+
+    // Flamme de bougie : une goutte qui s'effile le long de chaque sous-tracé, selon la largeur et non la longueur (PhotoCraft #30297)
+    void candleTapersAlongThePath()
+    {
+        using namespace img::art;
+        const auto draw = [](const FlameSpec& spec, const Polylines& paths) {
+            img::Layer l;
+            composite(l, flame(spec, paths), {0, 0, 400, 300}, nullptr);
+            return l;
+        };
+        const auto width = [](const img::Layer& l, int x) {
+            int n = 0;
+            for (int y = 150; y < 300; ++y) n += l.pixelAt(x, y).a > 25;
+            return n;
+        };
+        FlameSpec spec;
+        spec.type = FlameType::CandleLight;
+        const Polylines line{{{50, 250}, {350, 250}}};
+        const img::Layer candle = draw(spec, line);
+        QVERIFY(width(candle, 70) > width(candle, 200) && width(candle, 200) > width(candle, 310) && width(candle, 310) > 0);
+        FlameSpec other = spec;
+        other.length = 10;
+        QVERIFY(flame(other, line) == flame(spec, line));
+        other = spec;
+        other.width = 80;
+        QVERIFY(width(draw(other, line), 70) > width(candle, 70));
+        for (const FlameStyle style : {FlameStyle::Violent, FlameStyle::Flat}) {
+            other = spec;
+            other.style = style;
+            QVERIFY(!(flame(other, line) == flame(spec, line)));
+        }
+        // Un point seul monte tout droit ; chaque sous-tracé a sa bougie
+        const img::Layer two = draw(spec, {{{20, 200}, {100, 200}}, {{150, 200}}});
+        QVERIFY(two.pixelAt(60, 200).a > 0 && two.pixelAt(150, 190).a > 0);
+        // Les coins d'un long tracé restent, et le travail reste borné
+        other = spec;
+        other.width = 4;
+        other.turbulent = 0;
+        img::Layer corner;
+        composite(corner, flame(other, {{{0, 100}, {1006, 100}, {1006, 1100}}}), {1000, 90, 20, 20}, nullptr);
+        QVERIFY(corner.pixelAt(1006, 99).a > 0);
+        Polylines zigzag(1);
+        for (int i = 0; i < 4096; ++i) zigzag[0].emplace_back(float(i * 2), i % 2 ? 513.f : 511.f);
+        QVERIFY(flame(spec, zigzag).size() <= 160 + 128);
+    }
 };
 
 static const UiTestsIn<UiTest418Peinture> registered;

@@ -10,6 +10,8 @@
 #include <limits>
 #include <mutex>
 #include <numbers>
+#include <queue>
+#include <tuple>
 
 namespace img::art {
 
@@ -224,6 +226,37 @@ struct Spine {
         const float l = std::max(std::sqrt(dx * dx + dy * dy), 1e-6f);
         return {{a.first + dx * t, a.second + dy * t}, {dx / l, dy / l}};
     }
+    // Les sommets à garder pour rester à tol près du tracé, les plus éloignés d'abord, most au plus (Douglas et Peucker)
+    std::vector<size_t> significant(float tol, size_t most) const
+    {
+        std::vector<size_t> kept;
+        if (pts.size() < 3) return kept;
+        const auto dist = [](Pt p, Pt a, Pt b) {
+            const float dx = b.first - a.first, dy = b.second - a.second, l2 = dx * dx + dy * dy;
+            const float t = l2 > 1e-12f ? std::clamp(((p.first - a.first) * dx + (p.second - a.second) * dy) / l2, 0.0f, 1.0f) : 0.0f;
+            return std::sqrt(std::pow(a.first + dx * t - p.first, 2.0f) + std::pow(a.second + dy * t - p.second, 2.0f));
+        };
+        using Far = std::tuple<float, size_t, size_t, size_t>; // distance, bornes, sommet
+        const auto farthest = [&](size_t lo, size_t hi) {
+            float best = 0;
+            size_t at = lo;
+            for (size_t k = lo + 1; k < hi; ++k)
+                if (const float d = dist(pts[k], pts[lo], pts[hi]); std::isfinite(d) && d > best) best = d, at = k;
+            return Far{best, lo, hi, at};
+        };
+        std::priority_queue<Far> heap;
+        heap.push(farthest(0, pts.size() - 1));
+        while (!heap.empty() && kept.size() < most) {
+            const auto [d, lo, hi, k] = heap.top();
+            heap.pop();
+            if (d <= tol) break;
+            kept.push_back(k);
+            heap.push(farthest(lo, k));
+            heap.push(farthest(k, hi));
+        }
+        std::ranges::sort(kept);
+        return kept;
+    }
 };
 
 // ---------------------------------------------------------------- flamme
@@ -337,6 +370,43 @@ void drawFlame(std::vector<Prim>& out, const Spine& spine, float width, const Fl
             hasPrev = true;
             q = p, rq = r, uq = u;
         }
+    }
+}
+
+// Flamme de bougie : une goutte lisse qui s'effile le long du tracé, sans tenir compte de la longueur (PhotoCraft #30297)
+void drawCandle(std::vector<Prim>& out, const Spine& path, float width, const FlameSpec& spec, Rng& rng)
+{
+    // Un point seul, comme sans tracé, ne donne que la base
+    const Spine spine = path.len() >= 1 ? path : Spine({path.pts[0], {path.pts[0].first, path.pts[0].second - width * 3}});
+    const float len = spine.len(), opacity = std::clamp(spec.opacity, 0.0f, 100.0f) / 100;
+    float turb = std::clamp(spec.turbulent, 0.0f, 100.0f) / 100;
+    if (spec.style == FlameStyle::Violent) turb = std::min(turb * 1.8f + 0.2f, 2.0f);
+    else if (spec.style == FlameStyle::Flat) turb *= 0.35f;
+    const float sway = width * 0.1f * turb, phase = rng.f() * 2 * kPi;
+    // Des pas égaux, et 128 sommets du tracé au plus
+    std::vector<float> corners, us;
+    for (const size_t k : spine.significant(0.5f, 128))
+        if (spine.cum[k] > 0.5f && spine.cum[k] < len - 0.5f) corners.push_back(spine.cum[k] / len);
+    const int steps = std::clamp(static_cast<int>(std::ceil(std::min(len, 1e6f) / 6)), 8, 160);
+    for (int i = 0; i <= steps; ++i) {
+        const float u = static_cast<float>(i) / static_cast<float>(steps);
+        if (i == 0 || i == steps || std::ranges::all_of(corners, [&](float c) { return std::abs((c - u) * len) >= 0.5f; })) us.push_back(u);
+    }
+    us.insert(us.end(), corners.begin(), corners.end());
+    std::ranges::sort(us);
+    struct Slice { Pt p; float r; Rgba c; };
+    const auto sample = [&](float u) {
+        const auto [p, d] = spine.at(u * len);
+        const float off = sway * u * std::sin(phase + u * 4 * kPi);
+        Rgba c = flameColour(u, spec);
+        c[3] *= opacity;
+        return Slice{{p.first - d.second * off, p.second + d.first * off}, width * 0.5f * (1 - u), c};
+    };
+    Slice a = sample(us[0]);
+    for (size_t i = 1; i < us.size(); ++i) {
+        const Slice b = sample(us[i]);
+        out.push_back(lighten(withSoft(capsule(a.p, b.p, a.r, b.r, a.c, b.c), width * 0.15f)));
+        a = b;
     }
 }
 
@@ -825,8 +895,10 @@ std::vector<Prim> flame(const FlameSpec& spec, const Polylines& paths)
         const float total = spine.len();
         if (spec.type == FlameType::OneAlongPath && path.size() >= 2 && total >= 1) {
             drawFlame(out, spine, width, spec, rng);
-        } else if (spec.type == FlameType::CandleLight || spec.type == FlameType::OneAlongPath) {
-            // Une bougie : une goutte courte qui monte tout droit depuis le début
+        } else if (spec.type == FlameType::CandleLight) {
+            drawCandle(out, spine, width, spec, rng);
+        } else if (spec.type == FlameType::OneAlongPath) {
+            // Un point seul : une goutte courte qui monte tout droit depuis le début
             const Pt base = path[0];
             const float h = std::min(length, 400.0f);
             const Spine candle({base, {base.first, base.second - h}});
