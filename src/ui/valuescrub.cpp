@@ -5,6 +5,7 @@
 #include <QComboBox>
 #include <QCursor>
 #include <QDoubleSpinBox>
+#include <QElapsedTimer>
 #include <QFormLayout>
 #include <QGridLayout>
 #include <QKeyEvent>
@@ -14,8 +15,11 @@
 #include <QMouseEvent>
 #include <QRegularExpression>
 #include <QScreen>
+#include <QScrollArea>
+#include <QScrollBar>
 #include <QSlider>
 #include <QToolBar>
+#include <QWheelEvent>
 
 #include <algorithm>
 #include <cmath>
@@ -126,6 +130,35 @@ bool inOptions(const QWidget* field)
 {
     for (const QWidget* p = field; p; p = p->parentWidget())
         if (qobject_cast<const QToolBar*>(p)) return true;
+    return false;
+}
+
+// Le réglage que la molette changerait sous le pointeur : champ, liste fermée ou curseur
+QWidget* wheeled(QWidget* w)
+{
+    for (; w && !w->isWindow() && !qobject_cast<QAbstractScrollArea*>(w); w = w->parentWidget())
+        if (qobject_cast<QAbstractSpinBox*>(w) || qobject_cast<QComboBox*>(w) || (qobject_cast<QAbstractSlider*>(w) && !qobject_cast<QScrollBar*>(w))) return w;
+    return nullptr;
+}
+
+// Un panneau que l'on fait défiler continue quand un réglage passe sous le pointeur : la molette ne règle que celui sur lequel
+// son mouvement a commencé, des crans espacés de moins de 0,3 s (PhotoCraft #11353)
+bool scrollsPast(QObject* object, QWheelEvent* e)
+{
+    static QElapsedTimer last;
+    static QPointer<QWidget> owner;
+    static QPointF at;
+    auto* w = qobject_cast<QWidget*>(object);
+    if (!w) return false;
+    QWidget* field = wheeled(w);
+    // Le même cran repasse ici pour chaque parent : le mouvement garde ce que le premier a trouvé
+    const bool runs = last.isValid() && last.elapsed() < 300 && (e->globalPosition() - at).manhattanLength() < 8;
+    if (!runs) owner = field;
+    last.start();
+    at = e->globalPosition();
+    if (!field || field == owner) return false;
+    for (QWidget* p = field->parentWidget(); p; p = p->isWindow() ? nullptr : p->parentWidget())
+        if (const auto* area = qobject_cast<QScrollArea*>(p)) return area->verticalScrollBar()->maximum() > area->verticalScrollBar()->minimum();
     return false;
 }
 
@@ -254,6 +287,10 @@ bool ValueScrub::eventFilter(QObject* object, QEvent* event)
         }
         if (QWidget* f = asField(qobject_cast<QWidget*>(object)); f && !static_cast<QKeyEvent*>(event)->text().isEmpty()) editing_ = f;
         break;
+    case QEvent::Wheel:
+        if (!scrollsPast(object, static_cast<QWheelEvent*>(event))) break;
+        event->ignore(); // le cran va au panneau
+        return true;
     case QEvent::Enter:
         if (auto* label = qobject_cast<QLabel*>(object)) {
             if (fieldOf(label)) label->setCursor(Qt::SizeHorCursor);
