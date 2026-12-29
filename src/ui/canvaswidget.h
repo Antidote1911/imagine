@@ -179,6 +179,8 @@ public:
     QSize displayedDocumentSize() const; // dimensions de l’image tournée au zoom courant
     bool hasUnfinishedEdit() const; // une modification que changer de document terminerait (PhotoCraft #27772)
     void setScreenMode(int mode); // 0 standard, 1 plein écran avec menus, 2 plein écran
+    // Un trait, ou un glissé de pixels, de calque ou de pièce, est en cours
+    bool movesPixels() const { return drag_ == Drag::Paint || drag_ == Drag::MoveLayer || drag_ == Drag::MoveSelected || drag_ == Drag::Patch || drag_ == Drag::ContentMoveBox || drag_ == Drag::BackgroundMove || isStroking(); }
     bool pointerBusy() const { return drag_ != Drag::None || isStroking(); }
     // Le calque de forme dont Ajout de point d'ancrage a caché le tracé, 0 sans lui ; un outil pris un instant le rend caché
     uint64_t awayShape() const;

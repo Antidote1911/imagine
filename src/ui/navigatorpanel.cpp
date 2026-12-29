@@ -246,6 +246,9 @@ void NavigatorPanel::refreshThumbnail()
         stale_ = true;
         return;
     }
+    // Un trait ou un déplacement en cours garde l'image, qui le rattrape une fois lâché : la refaire à chaque pas ralentirait le
+    // geste sur un grand document (PhotoCraft #1631)
+    if (canvas_ && canvas_->movesPixels() && !thumb_.isNull()) return timer_->start(150);
     stale_ = false;
     thumb_ = canvas_ ? canvas_->navigatorThumbnail(kThumbSide, below_, above_) : QImage();
     proxy_->update();
