@@ -353,8 +353,10 @@ struct ObjectSelectSettings {
 // Outil Recadrage (PhotoCraft) : proportions ou L x H x Résolution, incrustation, masque, remplissage
 struct CropLength {
     double value = 0; // 0 : champ vide
-    int unit = 0;     // px, in, cm, mm, pt, pc (Preferences::unitPixels)
+    int unit = 0;     // px, in, cm, mm, pt, pc (Preferences::unitPixels) ; Columns, pour L et H du Recadrage
+    static constexpr int Columns = 6; // de la taille des Préférences, gouttières comprises (PhotoCraft #16812)
     double pixels(double ppi) const;
+    CropLength in(int other, double ppi) const; // la même longueur
     std::pair<double, double> limits(double ppi) const; // bornes de saisie dans l'unité du champ ; ppi 0 : 72
     bool operator==(const CropLength&) const = default;
 };
@@ -391,6 +393,7 @@ struct CropSettings {
     double fieldPpi() const; // le champ Résolution en px/in, 0 : vide
     void setPerCentimeter(bool on, double high = 1e9, int decimals = 2); // la même résolution dans l'autre unité, high en px/in au plus
     static CropLength parseLength(const QString& text, int unit); // valeur NaN : saisie illisible
+    static CropLength parseSize(const QString& text, int unit);   // de même, « 2 col » compris
     static QString unitSuffix(int unit);
     static QString lengthText(const CropLength& length);
     QStringList save() const; // réglage prédéfini : proportions et champs

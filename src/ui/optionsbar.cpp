@@ -120,14 +120,14 @@ void showFieldAlert(QWidget* box, const QString& message)
     });
 }
 
-// Les six longueurs dans l'ordre de Préférences, celle du champ cochée (PhotoCraft #16812)
-void popupUnits(QWidget* field, QPoint at, int unit, const std::function<void(int)>& picked)
+// Les six longueurs dans l'ordre de Préférences, puis Colonnes pour L et H du Recadrage, celle du champ cochée (PhotoCraft #16812)
+void popupUnits(QWidget* field, QPoint at, int unit, const std::function<void(int)>& picked, bool columns = false)
 {
     auto* menu = new QMenu(field);
     menu->setObjectName(QStringLiteral("lengthUnits"));
     menu->setAttribute(Qt::WA_DeleteOnClose);
-    for (int k = 0; k < 6; ++k) {
-        QAction* a = menu->addAction(Preferences::unitNames().at(k));
+    for (int k = 0; k < (columns ? 7 : 6); ++k) {
+        QAction* a = menu->addAction(k == CropLength::Columns ? QCoreApplication::translate("ImageDialogs", "Colonnes") : Preferences::unitNames().at(k));
         a->setCheckable(true);
         a->setChecked(k == unit);
         QObject::connect(a, &QAction::triggered, field, [picked, k] { picked(k); });
@@ -3229,7 +3229,7 @@ QWidget* OptionsBar::cropPage()
                 CropLength& target = f == cropWidth_ ? c.width : c.height;
                 // Trop longue : la plus grande longueur, dans l'unité tapée. Trop courte ou illisible : celle d'avant, un pixel
                 // dans un champ vide (PhotoCraft #27137)
-                CropLength typed = CropSettings::parseLength(text, target.unit);
+                CropLength typed = CropSettings::parseSize(text, target.unit);
                 const auto [least, most] = typed.limits(c.fieldPpi());
                 const bool valid = typed.value >= least || text.isEmpty();
                 const bool clipped = typed.value > most;
@@ -3281,10 +3281,10 @@ QWidget* OptionsBar::cropPage()
                 popupUnits(f, at, length().unit, [this, length](int unit) {
                     CropLength& l = length();
                     const double ppi = tools_->crop.fieldPpi() > 0 ? tools_->crop.fieldPpi() : documentDpi_;
-                    l.value = l.pixels(ppi) / Preferences::unitPixels(unit, 0, ppi);
+                    if (l.value > 0) l = l.in(unit, ppi);
                     l.unit = unit;
                     syncCrop();
-                });
+                }, true);
             });
         }
         l->addWidget(f);

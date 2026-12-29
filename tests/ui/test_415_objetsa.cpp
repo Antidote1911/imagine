@@ -273,10 +273,10 @@ private slots:
                 if (f->isVisible()) found = f;
             return found;
         };
-        const auto pick = [&](QWidget* field, int unit, int before) {
+        const auto pick = [&](QWidget* field, int unit, int before, int units = 6) {
             emit field->customContextMenuRequested(QPoint(3, 3));
             auto* menu = field->findChild<QMenu*>(QStringLiteral("lengthUnits"));
-            if (!menu || menu->actions().size() != 6 || !menu->actions()[before]->isChecked()) return false;
+            if (!menu || menu->actions().size() != units || !menu->actions()[before]->isChecked()) return false;
             menu->actions()[unit]->trigger();
             menu->close();
             QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
@@ -320,7 +320,7 @@ private slots:
         w.setTool(Tool::Crop);
         auto* width = w.findChild<QLineEdit*>(QStringLiteral("cropWidth"));
         QVERIFY(width);
-        QVERIFY(pick(width, 2, 1));
+        QVERIFY(pick(width, 2, 1, 7)); // avec Colonnes
         QVERIFY(crop.width.unit == 2 && std::abs(crop.width.value - 10.16) < 1e-9);
         QVERIFY(crop.height == (CropLength{6, 1}));
         QCOMPARE(width->text(), QStringLiteral("10.16 cm"));

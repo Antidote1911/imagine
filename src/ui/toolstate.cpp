@@ -1575,6 +1575,10 @@ QString trimmed(double value, int decimals)
 double lengthPixels(const CropLength& l, double dpi)
 {
     const double points = Preferences::pointsPerInch();
+    if (l.unit == CropLength::Columns) { // n colonnes et leurs n − 1 gouttières ; une fraction aussi
+        const auto [width, gutter] = Preferences::columns();
+        return (l.value * (width + gutter) - gutter) * dpi / points;
+    }
     const double perUnit[6] = {1, dpi, dpi / 2.54, dpi / 25.4, dpi / points, dpi / (points / 12)};
     return l.value * perUnit[std::clamp(l.unit, 0, 5)];
 }
@@ -1585,6 +1589,13 @@ double side3(double v) { return std::round(v * 1000) / 1000; }
 } // namespace
 
 double CropLength::pixels(double ppi) const { return lengthPixels(*this, ppi); }
+
+CropLength CropLength::in(int other, double ppi) const
+{
+    if (other != Columns) return {pixels(ppi) / lengthPixels({1, other}, ppi), other};
+    const auto [width, gutter] = Preferences::columns();
+    return {(pixels(ppi) * Preferences::pointsPerInch() / ppi + gutter) / (width + gutter), other};
+}
 
 std::optional<CropSettings::Target> CropSettings::target(double dpi) const
 {
@@ -1642,8 +1653,9 @@ std::pair<double, double> CropLength::limits(double ppi) const
 {
     // De 1 à 300 000 pixels à la résolution du champ, 72 px/in quand il est vide (PhotoCraft #27137), arrondis comme le
     // champ les montre : 0,003 à 1 000 pouces à 300 px/in
-    const double perUnit = lengthPixels({1, unit}, ppi > 0 ? ppi : 72), step = std::pow(10, lengthDecimals(unit));
-    return {std::round(1 / perUnit * step) / step, std::round(300000 / perUnit * step) / step};
+    const double at = ppi > 0 ? ppi : 72, step = std::pow(10, lengthDecimals(unit));
+    const auto bound = [&](double pixels) { return std::round(CropLength{pixels, 0}.in(unit, at).value * step) / step; };
+    return {bound(1), bound(300000)};
 }
 
 double CropSettings::fieldPpi() const { return resolution * (perCentimeter ? 2.54 : 1); }
@@ -1673,8 +1685,19 @@ CropLength CropSettings::parseLength(const QString& text, int unit)
     return ok && std::isfinite(v) ? CropLength{v, unit} : CropLength{std::numeric_limits<double>::quiet_NaN(), unit};
 }
 
+CropLength CropSettings::parseSize(const QString& text, int unit)
+{
+    const QString t = text.trimmed();
+    const bool columns = t.endsWith(QLatin1String("col"), Qt::CaseInsensitive);
+    CropLength l = parseLength(columns ? t.chopped(3) : t, columns || unit == CropLength::Columns ? -1 : unit); // −1 : sans unité tapée
+    if (columns && l.unit >= 0) l.value = std::numeric_limits<double>::quiet_NaN(); // « 2 cm col »
+    if (l.unit < 0) l.unit = CropLength::Columns;
+    return l;
+}
+
 QString CropSettings::unitSuffix(int unit)
 {
+    if (unit == CropLength::Columns) return QStringLiteral(" col");
     return QLatin1Char(' ') + QLatin1String(kLengthUnits[std::clamp(unit, 0, 5)]);
 }
 
@@ -1707,7 +1730,7 @@ void CropSettings::load(const QStringList& f)
     ratio = static_cast<Ratio>(static_cast<int>(number(0, 3)));
     sideWidth = number(1, 300000), sideHeight = number(2, 300000);
     if (ratio == Size) {
-        width = {number(3, 1e9), static_cast<int>(number(4, 5))}, height = {number(5, 1e9), static_cast<int>(number(6, 5))};
+        width = {number(3, 1e9), static_cast<int>(number(4, 6))}, height = {number(5, 1e9), static_cast<int>(number(6, 6))};
         resolution = number(7, 1e9), perCentimeter = number(8, 1) > 0;
     }
     if (ratio == Sides && (sideWidth <= 0 || sideHeight <= 0)) ratio = Free;

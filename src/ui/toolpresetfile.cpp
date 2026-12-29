@@ -311,7 +311,7 @@ void transferCrop(Fields& o)
         if (ratio == "whr") {
             crop.ratio = CropSettings::Size;
             const auto length = [&](const char* key) {
-                const CropLength l = CropSettings::parseLength(o.file.value(key).toString(), 0);
+                const CropLength l = CropSettings::parseSize(o.file.value(key).toString(), 0);
                 return l.value > 0 && l.value <= 1e9 ? l : CropLength{};
             };
             crop.width = length("crop_width");

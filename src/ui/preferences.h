@@ -13,6 +13,7 @@
 #include <QStringList>
 
 #include <array>
+#include <utility>
 
 class QPainter;
 class QWidget;
@@ -225,6 +226,8 @@ struct Preferences {
     // Points par pouce des mesures (règles, tailles, repères), des dernières préférences lues ou enregistrées ; le corps
     // du texte reste à 72
     static double pointsPerInch();
+    // Taille des colonnes des mêmes préférences, en points : largeur et gouttière
+    static std::pair<double, double> columns();
 
     static QStringList unitNames();
     static int unitDecimals(int unit);

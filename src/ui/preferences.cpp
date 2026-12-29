@@ -59,6 +59,7 @@ namespace {
 // Taille des colonnes : bornes enregistrées, en points (PhotoCraft)
 constexpr double kColumnWidthMin = 0.1, kColumnMax = 600;
 std::atomic<double> currentPoints = 72; // Preferences::pointsPerInch()
+std::atomic<double> currentColumn = 180, currentGutter = 12; // Preferences::columns()
 
 void numberAlert(QWidget* field, const QString& text)
 {
@@ -517,6 +518,7 @@ Preferences Preferences::load()
     p.columnGutterUnit = std::clamp(s.value(QStringLiteral("prefs/columnGutterUnit"), p.columnGutterUnit).toInt(), 1, 5);
     p.traditionalPoints = s.value(QStringLiteral("prefs/traditionalPoints"), p.traditionalPoints).toBool();
     currentPoints = p.traditionalPoints ? kTraditionalPoints : 72.0;
+    currentColumn = p.columnWidth, currentGutter = p.columnGutter;
     p.printResolution = resolution(QStringLiteral("prefs/printResolution"), p.printResolution);
     p.screenResolution = resolution(QStringLiteral("prefs/screenResolution"), p.screenResolution);
     p.printResolutionPerCm = s.value(QStringLiteral("prefs/printResolutionPerCm"), false).toBool();
@@ -667,6 +669,7 @@ void Preferences::save() const
     s.setValue(QStringLiteral("prefs/columnGutterUnit"), columnGutterUnit);
     s.setValue(QStringLiteral("prefs/traditionalPoints"), traditionalPoints);
     currentPoints = traditionalPoints ? kTraditionalPoints : 72.0;
+    currentColumn = columnWidth, currentGutter = columnGutter;
     s.setValue(QStringLiteral("prefs/printResolution"), printResolution);
     s.setValue(QStringLiteral("prefs/screenResolution"), screenResolution);
     s.setValue(QStringLiteral("prefs/printResolutionPerCm"), printResolutionPerCm);
@@ -730,6 +733,8 @@ double Preferences::unitPixels(int unit, double extent, double dpi)
 }
 
 double Preferences::pointsPerInch() { return currentPoints; }
+
+std::pair<double, double> Preferences::columns() { return {currentColumn, currentGutter}; }
 
 QStringList Preferences::unitNames()
 {
