@@ -2397,6 +2397,26 @@ void forEachRunGlyph(const TextLayoutInfo& info, const std::function<void(const 
 
 double glyphAdvance(const QRawFont& font, quint32 glyph) { return font.advancesForGlyphIndexes({glyph}).value(0).x(); }
 
+// Contours de glyphes pris en grand. FreeType les arrondit au 1/64 de pixel de la taille de la police, et ses instructions d'ajustement
+// gardent quelque chose de ce que la même police a dessiné avant : un bord bouge alors d'un millième de cadratin, ce qui se voyait
+// sur un texte agrandi. Une police neuve à une autre taille repart de zéro : une GlyphOutlines par texte dessiné, jamais gardée
+class GlyphOutlines {
+public:
+    QPainterPath path(const QRawFont& font, quint32 glyph)
+    {
+        const double k = font.pixelSize() > 0 ? kSize / font.pixelSize() : 1;
+        if (!from_.isValid() || from_ != font) {
+            from_ = large_ = font;
+            large_.setPixelSize(kSize);
+        }
+        return QTransform::fromScale(1 / k, 1 / k).map(large_.pathForGlyph(glyph));
+    }
+
+private:
+    static constexpr double kSize = 4096;
+    QRawFont from_, large_;
+};
+
 // Police d'un caractère vertical : Qt y mettrait un trait par caractère, en travers de la colonne
 QFont undecorated(QFont f)
 {
@@ -2415,8 +2435,9 @@ void forEachLetter(const TextLayoutInfo& info, const std::function<void(const QP
         });
     }
     if (!info.vertical) {
+        GlyphOutlines outlines;
         forEachRunGlyph(info, [&](const QRawFont& font, quint32 glyph, QPointF at, const QString&, const Span& span) {
-            const QPainterPath p = bitmapFont(font) ? QPainterPath() : font.pathForGlyph(glyph);
+            const QPainterPath p = bitmapFont(font) ? QPainterPath() : outlines.path(font, glyph);
             if (p.isEmpty()) return;
             if (const auto place = info.glyphPlace(at.x() + glyphAdvance(font, glyph) / 2, at.y() + span.shift)) fn((slantOf(span.style) * QTransform::fromTranslate(at.x(), at.y()) * *place).map(p), span);
         });
@@ -2428,7 +2449,11 @@ void forEachLetter(const TextLayoutInfo& info, const std::function<void(const QP
         const QFontMetricsF fm(s.font, device72());
         const QString ch = info.text.mid(g.start, g.length);
         QPainterPath p;
-        p.addText(QPointF(), layoutFont(undecorated(s.font)), ch); // à la résolution de Qt, sans surface
+        QFont large = layoutFont(undecorated(s.font)); // à la résolution de Qt, sans surface, et en grand comme GlyphOutlines
+        const double k = std::max(1.0, 2048 / std::max(1.0, large.pointSizeF()));
+        large.setPointSizeF(large.pointSizeF() * k);
+        p.addText(QPointF(), large, ch);
+        p = QTransform::fromScale(1 / k, 1 / k).map(p);
         if (p.isEmpty()) continue;
         if (const auto place = info.glyphPlace(g.cell.center().y(), 0)) fn((slantOf(s.style) * verticalPlacement(g, fm, ch) * *place).map(p), s);
     }
@@ -3265,8 +3290,11 @@ QImage renderText(const img::TextContent& t, QPoint& origin, const QColor* color
     const QImage::Format format = deep ? QImage::Format_RGBA64_Premultiplied : QImage::Format_RGBA8888_Premultiplied;
     const auto shape = [&](QImage& im) { deep ? applyCoverage16(im, t.antialias) : applyCoverage(im, t.antialias); };
     const QTransform m = matrixOf(t);
-    if (const auto w = textWarp(t, *info); w || info->onPath) {
-        // Texte déformé ou sur un tracé : les contours des caractères, remplis
+    // Agrandi par sa matrice au-delà de 64 pixels, là où Qt dessine aussi par les contours : les nôtres, plus précis
+    const double grown = std::abs(m.determinant()), body = largestSize(*info);
+    const bool enlarged = grown > 1.0001 && body * body * grown >= 64 * 64;
+    if (const auto w = textWarp(t, *info); w || info->onPath || enlarged) {
+        // Texte déformé, sur un tracé ou agrandi : les contours des caractères, remplis
         const Outlines outlines = outlinesOf(*info, w);
         const QRect area = m.mapRect(outlines.extent.adjusted(-2, -2, 2, 2)).toAlignedRect();
         if (outlines.extent.isEmpty() || area.isEmpty() || large(area)) return {};

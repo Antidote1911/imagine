@@ -532,6 +532,104 @@ private slots:
                     QVERIFY2(std::abs(spaced.x - hebrew.x) <= 1 && std::abs(spaced.w - hebrew.w) <= 1, qPrintable(QStringLiteral("%1 au lieu de %2").arg(spaced.x).arg(hebrew.x)));
                 }
     }
+
+    // Un texte agrandi et tourné, puis l'image agrandie : ses pixels sont ceux que ses réglages dessinent
+    void resizedImageDrawsType418()
+    {
+        MainWindow w;
+        CanvasWidget* c = open(w);
+        QVERIFY(c);
+        Session* s = c->session();
+        const int layer = addText(s, content("Net", 40, 100, 20));
+        const auto stretch = [&](double kx, double ky, double angle) {
+            if (!c->beginTransform(CanvasWidget::TransformMode::Free)) return false;
+            TransformState& t = w.tools().transform;
+            t.scaleX = kx, t.scaleY = ky, t.angle = angle;
+            return c->commitTransform();
+        };
+        const auto apart = [](const img::Layer& a, const img::Layer& b) {
+            int most = 0;
+            const img::Rect r = img::contentBounds(a).united(img::contentBounds(b));
+            for (int y = r.y; y < r.bottom(); ++y)
+                for (int x = r.x; x < r.right(); ++x) most = std::max(most, std::abs(a.pixelAt(x, y).a - b.pixelAt(x, y).a));
+            return most;
+        };
+        // Le texte tel qu'il sera dans l'image agrandie, dessiné à chaque pas : toujours les mêmes pixels, quoi que la police ait
+        // dessiné entre-temps
+        std::optional<img::Layer> first;
+        const auto steady = [&](double scale) {
+            auto t = std::make_shared<img::TextContent>(*s->doc().layer(layer).text);
+            for (double& v : t->m) v *= scale;
+            img::Layer now;
+            now.text = t;
+            renderTextLayer(now);
+            if (!first) first = now;
+            return apart(*first, now) == 0;
+        };
+        QVERIFY(stretch(3, 3, 0));
+        QVERIFY(stretch(0.5, 0.8, 20));
+        addText(s, content("Deux", 40, 200, 20));
+        s->doc().setLayerSelected(layer, true);
+        QVERIFY(stretch(1.5, 1.5, 0));
+        QVERIFY(steady(2));
+        img::TextContent lost = content("Perdu", 100, 100, 20);
+        lost.family = "Police absente 415";
+        const int gone = addText(s, lost);
+        QVERIFY(steady(2));
+        img::Layer& red = s->doc().layer(gone);
+        red.pixels.clear();
+        red.x = red.y = 0;
+        red.pixels.fillRect({100, 80, 40, 20}, img::Rgba8{255, 0, 0, 255});
+        s->commitText(QStringLiteral("Fichier"));
+        s->setActiveLayer(gone);
+        QVERIFY(steady(2));
+        QVERIFY(Session::keepsTextPixels(s->doc().layer(gone)));
+        QVERIFY(stretch(2, 2, 0));
+        QVERIFY(steady(2));
+        s->resizeImage(800, 600, img::Resample::Bilinear);
+        const img::Layer& l = s->doc().layer(layer);
+        QVERIFY(steady(1));
+        const img::Layer one = drawn(l);
+        QCOMPARE(apart(l, one), 0);
+        QVERIFY(samePixels(l, one));
+        s->setUnsaved(false);
+    }
+
+    // Le même texte se dessine toujours pareil, quoi qu'on ait dessiné entre-temps
+    void typeDrawsTheSame418()
+    {
+        const auto shape = [](double scale, double angle) {
+            img::TextContent t = content("Net", 150, 150, 20);
+            const double a = angle * 3.14159265358979 / 180;
+            t.m = {scale * std::cos(a), scale * std::sin(a), -scale * std::sin(a), scale * std::cos(a), 150, 150};
+            return t;
+        };
+        const auto render = [](const img::TextContent& t) {
+            img::Layer l;
+            l.text = std::make_shared<const img::TextContent>(t);
+            renderTextLayer(l);
+            return l;
+        };
+        const auto worst = [](const img::Layer& a, const img::Layer& b) {
+            int most = 0;
+            const img::Rect r = img::contentBounds(a).united(img::contentBounds(b));
+            for (int y = r.y; y < r.bottom(); ++y)
+                for (int x = r.x; x < r.right(); ++x) most = std::max(most, std::abs(a.pixelAt(x, y).a - b.pixelAt(x, y).a));
+            return most;
+        };
+        for (const double scale : {1., 1.5, 2., 3., 4., 6.})
+            for (const double angle : {0., 20., 45.}) {
+                const img::TextContent t = shape(scale, angle);
+                const img::Layer first = render(t);
+                for (const double other : {1., 2.5, 4., 8.}) render(shape(other, angle));
+                const int again = worst(first, render(t));
+                img::Layer apart; // Taille de l'image et Mettre à jour dessinent sur un autre fil
+                std::thread([&] { apart = render(t); }).join();
+                const int other = worst(first, apart);
+                QVERIFY2(other == 0, qPrintable(QStringLiteral("%1 × %2°, autre fil : %3").arg(scale).arg(angle).arg(other)));
+                QVERIFY2(again == 0, qPrintable(QStringLiteral("%1 × %2° : %3").arg(scale).arg(angle).arg(again)));
+            }
+    }
 };
 
 static const UiTestsIn<UiTest418ObjetsA> registered;
