@@ -6221,9 +6221,10 @@ QWidget* OptionsBar::viewPage(bool zoomTool)
             emit changed();
         });
     }
-    const auto check = [&](const QString& text, const char* name, bool ToolState::*setting) {
+    const auto check = [&](const QString& text, const char* name, bool ToolState::*setting, const QString& tip = {}) {
         auto* c = new QCheckBox(text);
         c->setObjectName(QLatin1String(name));
+        c->setToolTip(tip);
         c->setChecked(tools_->*setting);
         connect(c, &QCheckBox::toggled, this, [this, setting](bool on) {
             if (syncing_) return;
@@ -6234,15 +6235,18 @@ QWidget* OptionsBar::viewPage(bool zoomTool)
         l->addWidget(c);
     };
     if (zoomTool) {
-        check(tr("Redimensionner les fenêtres"), "zoomResizeWindows", &ToolState::zoomResizeWindows);
+        check(tr("Redimensionner les fenêtres"), "zoomResizeWindows", &ToolState::zoomResizeWindows, tr("Redimensionner les fenêtres quand l'outil Zoom change le zoom"));
         check(tr("Zoom toutes fenêtres"), "zoomAllWindows", &ToolState::zoomAllWindows);
-        check(tr("Zoom par glissement"), "zoomScrubby", &ToolState::zoomScrubby);
+        check(tr("Zoom par glissement"), "zoomScrubby", &ToolState::zoomScrubby, tr("Cliquer et tirer vers la gauche ou la droite pour changer le zoom"));
     } else {
         check(tr("Faire défiler toutes les fenêtres"), "handScrollAll", &ToolState::handScrollAll);
     }
     auto* actual = new QPushButton(QStringLiteral("100 %"));
     auto* fit = new QPushButton(tr("Adapter à l'écran"));
     auto* fill = new QPushButton(tr("Remplir l'écran"));
+    actual->setToolTip(tr("Afficher la fenêtre active à 1:1")); // PhotoCraft #12068
+    fit->setToolTip(tr("Afficher toute l'image dans la fenêtre active"));
+    fill->setToolTip(tr("Remplir la fenêtre active avec l'image"));
     connect(actual, &QPushButton::clicked, this, &OptionsBar::zoomActualRequested);
     connect(fit, &QPushButton::clicked, this, &OptionsBar::fitOnScreenRequested);
     connect(fill, &QPushButton::clicked, this, &OptionsBar::fillScreenRequested);

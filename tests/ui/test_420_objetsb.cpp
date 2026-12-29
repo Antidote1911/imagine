@@ -66,6 +66,92 @@ private slots:
         QCOMPARE(at(20, 30), QPointF(190, 10));
         s->setUnsaved(false);
     }
+
+    // Lasso magnétique hors du RVB : un calque de forme n'a pas de pixels, la fusion visible donne les contours (PhotoCraft #11686)
+    void magneticFollowsCompositeWithoutPixels()
+    {
+        MainWindow w;
+        QVERIFY(shown(w));
+        CanvasWidget* c = w.newDocument(200, 200, true);
+        Session* s = c->session();
+        s->doc().layer(0).pixels.fillRect({0, 0, 200, 80}, {0, 0, 0, 255});
+        QVERIFY(img::convertMode(s->doc(), img::ColorMode::Grayscale, false, "Fond"));
+        s->commit(QStringLiteral("Niveaux de gris"));
+        img::Path p;
+        p.subpaths.push_back(img::Subpath{true, {img::Knot::corner(2, 150), img::Knot::corner(8, 150), img::Knot::corner(8, 156)}, img::PathOp::Combine});
+        QVERIFY(s->newShapeLayer(p, img::ToolColor{}, QStringLiteral("Forme"), std::nullopt, QStringLiteral("Forme")) >= 0);
+        w.setTool(Tool::MagneticLasso);
+        c->zoomTo(2, QPointF(c->viewRect().center()));
+        c->centerOn({100, 100});
+        send(c, QEvent::MouseButtonPress, {30, 84}); // à 4 pixels du bord, qui est à y = 80
+        send(c, QEvent::MouseButtonRelease, {30, 84});
+        QVERIFY(!c->magneticOutline().empty());
+        QVERIFY2(std::abs(c->magneticOutline().front().y() - 80) <= 1.5, qPrintable(QString::number(c->magneticOutline().front().y())));
+        QTest::keyClick(c, Qt::Key_Escape);
+        s->setUnsaved(false);
+    }
+
+    // Comptage, clic droit avec plusieurs calques de pixels choisis : ce qui n'agit que sur un seul est grisé (PhotoCraft #12358)
+    void countMenuWithSeveralLayers()
+    {
+        MainWindow w;
+        QVERIFY(shown(w));
+        CanvasWidget* c = w.newDocument(100, 80, true);
+        Session* s = c->session();
+        const int a = block(s, {10, 10, 20, 20});
+        const int b = block(s, {50, 10, 20, 20});
+        w.setTool(Tool::Count);
+        const auto on = [&](const char* id) {
+            for (const auto& it : w.canvasContextItems({5, 5}))
+                if (it.id == QLatin1String(id)) return it.enabled ? 1 : 0;
+            return -1;
+        };
+        for (const char* id : {"layer.layerStyle.blendingOptions", "select.colorRange"}) QCOMPARE(on(id), 1);
+        s->setActiveLayer(a);
+        s->toggleLayerSelected(b);
+        QCOMPARE(s->doc().selectedLayers().size(), size_t(2));
+        for (const char* id : {"layer.layerStyle.blendingOptions", "select.colorRange", "select.loadSelection"}) QCOMPARE(on(id), 0);
+        QCOMPARE(on("layer.duplicate"), 1);
+        w.setTool(Tool::Type);
+        QCOMPARE(on("select.colorRange"), 1);
+        s->setUnsaved(false);
+    }
+
+    // Plusieurs calques dupliqués : l'état porte le nom d'un seul (PhotoCraft #14611)
+    void duplicatesNamedAlike()
+    {
+        MainWindow w;
+        QVERIFY(shown(w));
+        Session* s = w.newDocument(100, 80, true)->session();
+        const int a = block(s, {10, 10, 20, 20});
+        const int b = block(s, {50, 10, 20, 20});
+        s->setActiveLayer(a);
+        s->toggleLayerSelected(b);
+        QVERIFY(s->duplicateLayer());
+        QCOMPARE(s->doc().layerCount(), 5);
+        QCOMPARE(s->history().label(s->history().index()), std::string("Dupliquer le calque"));
+        s->setUnsaved(false);
+    }
+
+    // Barre du Zoom et de la Main : une bulle pour chaque bouton (PhotoCraft #12068)
+    void zoomBarTooltips()
+    {
+        MainWindow w;
+        QVERIFY(shown(w));
+        w.newDocument(100, 80, true);
+        for (const Tool tool : {Tool::Zoom, Tool::Hand}) {
+            w.setTool(tool);
+            QCoreApplication::processEvents();
+            int found = 0;
+            for (const QPushButton* b : w.findChild<OptionsBar*>()->findChildren<QPushButton*>()) {
+                if (!b->isVisible() || (b->text() != QStringLiteral("100 %") && b->text() != QStringLiteral("Adapter à l'écran") && b->text() != QStringLiteral("Remplir l'écran"))) continue;
+                QVERIFY(!b->toolTip().isEmpty());
+                ++found;
+            }
+            QCOMPARE(found, 3);
+        }
+        w.currentSession()->setUnsaved(false);
+    }
 };
 static const UiTestsIn<UiTest420ObjetsB> registered;
 #include "test_420_objetsb.moc"

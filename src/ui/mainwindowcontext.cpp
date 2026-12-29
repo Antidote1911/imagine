@@ -1160,6 +1160,13 @@ std::vector<MainWindow::ContextItem> MainWindow::canvasContextItems(QPointF docP
             cmd("select.colorRange");
             cmd("select.loadSelection");
             cmd("select.reselect");
+            // Comptage, plusieurs calques de pixels choisis : ces trois lignes n'agissent que sur un seul (PhotoCraft #12358)
+            const std::vector<int> chosen = d.selectedLayers();
+            const auto plain = [&](int i) { const img::Layer& l = d.layer(i); return l.hasPixels() && !l.text && !l.shape && !l.smart; };
+            if (tool == Tool::Count && chosen.size() > 1 && std::ranges::all_of(chosen, plain))
+                for (ContextItem& it : v)
+                    for (const char* id : {"layer.layerStyle.blendingOptions", "select.colorRange", "select.loadSelection"})
+                        if (it.id == QLatin1String(id)) it.enabled = false;
             return v;
         }
         if (d.selection().empty()) { // sans sélection

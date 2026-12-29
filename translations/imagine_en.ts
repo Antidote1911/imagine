@@ -20907,6 +20907,26 @@ Use higher values to reduce the shakiness of brush strokes</translation>
         <source>Nom du dégradé</source>
         <translation>Gradient Name</translation>
     </message>
+    <message>
+        <source>Redimensionner les fenêtres quand l&apos;outil Zoom change le zoom</source>
+        <translation>Resize windows when zooming using the Zoom Tool</translation>
+    </message>
+    <message>
+        <source>Cliquer et tirer vers la gauche ou la droite pour changer le zoom</source>
+        <translation>Click and move left or right to scale using the Zoom Tool</translation>
+    </message>
+    <message>
+        <source>Afficher la fenêtre active à 1:1</source>
+        <translation>Zoom current window to 1:1</translation>
+    </message>
+    <message>
+        <source>Afficher toute l&apos;image dans la fenêtre active</source>
+        <translation>Zoom current window to screen size</translation>
+    </message>
+    <message>
+        <source>Remplir la fenêtre active avec l&apos;image</source>
+        <translation>Zoom current window to fill the screen</translation>
+    </message>
 </context>
 <context>
     <name>ParagraphPanel</name>

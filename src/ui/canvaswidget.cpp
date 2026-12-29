@@ -7985,7 +7985,9 @@ void CanvasWidget::magneticClick(QPointF pos, Qt::KeyboardModifiers mods, double
             out.resize(static_cast<size_t>(r.w) * r.h);
             auto* pixels = reinterpret_cast<uint8_t*>(out.data());
             if (doc->color.format.mode == img::ColorMode::Rgb) doc->composite(r, pixels, r.w * 4);
-            else if (const auto* layer = doc->activeLayer()) layer->pixels.readRect(r.translated(-layer->x, -layer->y), pixels, r.w * 4);
+            // Un calque sans pixels à lui, texte, forme, réglage : la fusion visible (PhotoCraft #11686)
+            else if (const auto* layer = doc->activeLayer(); !layer || !layer->hasPixels() || layer->text || layer->smart) doc->composite(r, pixels, r.w * 4);
+            else layer->pixels.readRect(r.translated(-layer->x, -layer->y), pixels, r.w * 4);
         });
         magnetic_ = std::make_unique<img::MagneticOutline>(std::move(tracer), point, magneticSettings(pressure));
     } else if (nearMagneticStart(pos)) {

@@ -2588,7 +2588,7 @@ bool Session::duplicateLayer(const QString& name, uint64_t board, QString* error
     }
     emit layersChanged();
     emit pixelsChanged(docRect());
-    commit(n > 1 ? tr("Dupliquer les calques") : tr("Dupliquer le calque"));
+    commit(tr("Dupliquer le calque")); // un calque ou plusieurs (PhotoCraft #14611)
     return true;
 }
 
@@ -2688,7 +2688,7 @@ bool Session::receiveLayers(const img::Document& from, const QString& name, std:
         }
     }
     const QSize before = docRect().size();
-    const QString step = landing && !landing->step.isEmpty() ? landing->step : copies.size() > 1 ? tr("Dupliquer les calques") : tr("Dupliquer le calque");
+    const QString step = landing && !landing->step.isEmpty() ? landing->step : tr("Dupliquer le calque");
     std::optional<img::Document> undone;
     if (shifts) undone = doc_;
     // Les styles de texte que nomment les copies viennent avec elles ; ceux de ce document gardent leur définition
@@ -3186,7 +3186,7 @@ bool Session::moveSelectedBlocks(int ref, bool into, int depth, bool copy)
     doc_ = std::move(*moved);
     emit layersChanged();
     emit pixelsChanged(docRect());
-    commit(copy ? (doc_.selectedBlocks().size() > 1 ? tr("Dupliquer les calques") : tr("Dupliquer le calque")) : tr("Ordre des calques"));
+    commit(copy ? tr("Dupliquer le calque") : tr("Ordre des calques"));
     return true;
 }
 
