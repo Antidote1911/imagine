@@ -1,4 +1,4 @@
-Imagine 0.47.0 edits several raw photos in one window, copies and pastes whole layers, and brings many tools, dialogs and files closer to PhotoCraft and Photoshop.
+Imagine 0.48.0 closes a gap in remote control, adds camera defaults for raw photos, font search and list buttons, and brings hundreds of tools, dialogs and files closer to PhotoCraft and Photoshop.
 
 [Version française plus bas](#français)
 
@@ -6,78 +6,74 @@ Imagine 0.47.0 edits several raw photos in one window, copies and pastes whole l
 
 | Platform | File | Getting started |
 | --- | --- | --- |
-| Windows installer | `Imagine-0.47.0-windows-x64-setup.exe` | Install for your account without administrator rights. You can also use Help › Check for Updates… in Imagine. |
-| Windows portable | `Imagine-0.47.0-windows-x64.zip` | Unzip the folder and run `imagine.exe`. |
-| Linux | `Imagine-0.47.0-linux-x86_64.AppImage` | Run `chmod +x Imagine-0.47.0-linux-x86_64.AppImage`, then open the file. |
+| Windows installer | `Imagine-0.48.0-windows-x64-setup.exe` | Install for your account without administrator rights. You can also use Help › Check for Updates… in Imagine. |
+| Windows portable | `Imagine-0.48.0-windows-x64.zip` | Unzip the folder and run `imagine.exe`. |
+| Linux | `Imagine-0.48.0-linux-x86_64.AppImage` | Run `chmod +x Imagine-0.48.0-linux-x86_64.AppImage`, then open the file. |
 | Beauty retouch plug-in | `beauty-retouch.wasm` | Install it from Plugins › Manage Plugins…, then open Filter › Plug-ins. |
 
-Arch Linux users can build `imagine-git` with the [PKGBUILD](https://github.com/Antidote1911/imagine/blob/v0.47.0/packaging/arch/PKGBUILD).
+Arch Linux users can build `imagine-git` with the [PKGBUILD](https://github.com/Antidote1911/imagine/blob/v0.48.0/packaging/arch/PKGBUILD).
 
 ## What's new
 
-- **Raw photos** — Several raw photos opened together share one Camera Raw window with a filmstrip. Edit them together, synchronize settings, rate, sort and filter them, then save the whole series to a folder.
-- **Copy and paste layers** — Without a selection, Copy takes whole layers. Paste brings them back with their name, mask, styles and editable type. Files copied in your file manager paste as a layer.
-- **Compare with Original** — Choose a left/right split, a top/bottom split or the original alone. Styles and type are redrawn at the new image size.
-- **Core Tools workspace** — A short toolbar with sixteen slots. The other tools stay behind the "…" button.
-- **Rulers and snapping** — Drag the ruler corner to move the zero point. Drawn shapes and transforms can land on whole pixels. Snap, the grid and guides are set for each document.
-- **Type** — Enlarged text is redrawn sharp. Justification sets word, letter and glyph spacing, punctuation can hang outside the box, and default type styles can be saved. Start a paragraph with `1.` or `-` to make a list.
-- **Layers** — Apply Vector Mask merges a vector mask into the pixels. Drag a mask, an effect or a Smart Filter to another layer. Align and Distribute count linked layers and can align to the canvas.
-- **Crop** — A preview replaces the Layers panel while a crop is pending. Perspective Crop follows the pointer, takes units and sets the resolution.
-- **Brushes** — The Brushes panel gains a search field, a thumbnail grid and drag-and-drop sorting. An image can be imported as a brush tip.
-- **Measurements** — Number fields accept units such as `2 cm`, and New Guide accepts sums such as `100% / 3`.
-- **Actions and batches** — More `.atn` steps are read and written, including Batch, Perspective Crop, Open and Flame. A batch can follow the action's own Open and Save As steps.
-- **Files** — EXIF, GPS and File Info stay in more formats, including JPEG XL, JPEG 2000 and AVIF. Color Settings and Proof Setup can load an ICC profile. An SVG opens at its physical size.
-- **CMYK, Lab and Multichannel** — More filters and tools work on the inks and channels themselves.
-- **Undo while transforming** — Undo and Redo step through the changes made to the box.
+- **Security: remote control** — A program that controls Imagine could make it run a batch on any folder through a hand-written action step. Such steps are now refused. Normal use of actions is not affected.
+- **Raw photos** — Raw Defaults can start from Camera Look, close to the colors and tones of the camera's own JPEG. In a series, G switches to a grid. Filter by rating, label, date, camera or lens, and keep presets for Save Images.
+- **Type** — Search fonts by typing a few letters of the family and style. The Paragraph panel has bulleted and numbered list buttons. Edit › Transform › Warp works on editable type.
+- **Transform** — `Ctrl+Alt+T` transforms a copy, and `Ctrl+Alt+Shift+T` repeats the transform on another copy. The preview takes blend modes into account, and moving a layer in a large document viewed whole is much faster.
+- **Layers** — Drag along the eyes to show or hide several rows. Drop Smart Filters on any layer. A PSD Smart Filter that Imagine cannot render keeps its effect.
+- **View** — View › Rotate View Left and Right turn the view by 15°. Detach the options bar and place it where you like, or make it narrow. Navigator pans and zooms with the mouse and the keyboard.
+- **Remove Background** — The Contextual Task Bar then fills the background, paints the mask or adjusts how it is shown.
+- **Files** — Photoshop Raw files open. Camera files with unreadable sensor data open with the camera's preview. Export As keeps named presets. Saving over a file keeps its tags and extended permissions on Linux and macOS. WebP files are saved again as they came: lossless, or at their estimated quality.
+- **CMYK, Lab, Indexed Color and 32 bits** — More tools paint and compare the exact values of the document.
+- **Dialogs** — Out-of-range values are brought back to the nearest allowed value with an alert. Alt + Reset restores factory values in filter dialogs. The Crop fields and the type size read both a dot and a comma.
+- **Actions** — More `.atn` steps are played, including Trim, Defringe, Stack Mode, layer locks and links, Shadows/Highlights and Select Sky. Drag rows to move, copy or delete them.
+- **Command line** — `imagine-cli run` plays a file of commands in the open window.
 
-Some results change to match PhotoCraft. Smart filters and filter layers that use Find Edges, Median, Dust & Scratches, Oil Paint or Clouds may look different when recalculated. Smudge below 100% Strength drags the color less far. Desaturate can give a gray one level darker. New tabs in text stop every half inch; tabs in older files keep their spacing.
+Some results change to match PhotoCraft. Centered or right-aligned text ending in spaces may move slightly when redrawn, and the 32-bit Pencil tip is slightly smaller. A document opens at the zoom step that shows it whole. Documents with video layers no longer overwrite their PSD, PSB or TIFF: Save proposes the `.imagine` format.
 
-The `.imagine` format stays compatible with version 0.46.0. One exception: an alpha channel set to Selected Areas and saved by version 0.46.0 or earlier loads as the opposite selection; tick Invert in Load Selection to get it back.
+Files saved by version 0.47.0 open unchanged. In the other direction, version 0.47.0 refuses a file whose embedded raw photo uses Camera Look and says it is damaged. It also does not know that a shape has no fill, and cannot edit text that uses the new bullets. Open those files in 0.48.0.
 
 Saved PSD files have not been opened in Photoshop, and the Windows package has not been opened by hand.
 
-The optional Linux and Windows `*-symbols.zip` files are for [offline crash analysis](https://github.com/Antidote1911/imagine/blob/v0.47.0/docs/building.md). You can run Imagine without them.
+The optional Linux and Windows `*-symbols.zip` files are for [offline crash analysis](https://github.com/Antidote1911/imagine/blob/v0.48.0/docs/building.md). You can run Imagine without them.
 
-Keep copies of your originals. See [known limitations](https://github.com/Antidote1911/imagine/blob/v0.47.0/todo.md) (in French).
+Keep copies of your originals. See [known limitations](https://github.com/Antidote1911/imagine/blob/v0.48.0/todo.md) (in French).
 
 ## Français
 
-Imagine 0.47.0 retouche plusieurs photos RAW dans une même fenêtre, copie et colle des calques entiers, et rapproche de PhotoCraft et de Photoshop beaucoup d'outils, de boîtes et de fichiers.
+Imagine 0.48.0 ferme un accès de trop dans le pilotage externe, ajoute des paramètres RAW par défaut, la recherche de police et les boutons de liste, et rapproche de PhotoCraft et de Photoshop des centaines d'outils, de boîtes et de fichiers.
 
 ### Téléchargements
 
 | Plateforme | Fichier | Mise en route |
 | --- | --- | --- |
-| Installateur Windows | `Imagine-0.47.0-windows-x64-setup.exe` | Installez Imagine sans droits d'administrateur. Vous pouvez aussi passer par Aide › Rechercher les mises à jour… |
-| Windows portable | `Imagine-0.47.0-windows-x64.zip` | Décompressez l'archive et lancez `imagine.exe`. |
-| Linux | `Imagine-0.47.0-linux-x86_64.AppImage` | Exécutez `chmod +x Imagine-0.47.0-linux-x86_64.AppImage`, puis ouvrez le fichier. |
+| Installateur Windows | `Imagine-0.48.0-windows-x64-setup.exe` | Installez Imagine sans droits d'administrateur. Vous pouvez aussi passer par Aide › Rechercher les mises à jour… |
+| Windows portable | `Imagine-0.48.0-windows-x64.zip` | Décompressez l'archive et lancez `imagine.exe`. |
+| Linux | `Imagine-0.48.0-linux-x86_64.AppImage` | Exécutez `chmod +x Imagine-0.48.0-linux-x86_64.AppImage`, puis ouvrez le fichier. |
 | Module de retouche beauté | `beauty-retouch.wasm` | Installez-le via Modules externes › Gérer les modules externes…, puis ouvrez Filtre › Modules externes. |
 
-Sur Arch Linux, le [PKGBUILD](https://github.com/Antidote1911/imagine/blob/v0.47.0/packaging/arch/PKGBUILD) permet de construire le paquet `imagine-git`.
+Sur Arch Linux, le [PKGBUILD](https://github.com/Antidote1911/imagine/blob/v0.48.0/packaging/arch/PKGBUILD) permet de construire le paquet `imagine-git`.
 
 ### Nouveautés
 
-- **Photos RAW** — Plusieurs photos RAW ouvertes ensemble partagent une fenêtre Camera Raw avec un film fixe. Retouchez-les ensemble, synchronisez les réglages, notez, triez et filtrez-les, puis enregistrez la série dans un dossier.
-- **Copier et coller des calques** — Sans sélection, Copier prend les calques entiers. Coller les rend avec leur nom, leur masque, leurs styles et un texte modifiable. Un fichier copié dans votre gestionnaire de fichiers se colle en calque.
-- **Comparer avec l'original** — Au choix : divisé gauche/droite, divisé haut/bas ou original seul. Les styles et les textes sont refaits à la nouvelle taille de l'image.
-- **Espace de travail Core Tools** — Une barre d'outils courte, à seize emplacements. Les autres outils restent derrière le bouton « … ».
-- **Règles et magnétisme** — Faites glisser le coin des règles pour déplacer le point zéro. Les formes dessinées et les transformations peuvent se poser sur des pixels entiers. Magnétisme, grille et repères se règlent pour chaque document.
-- **Texte** — Un texte agrandi est redessiné net. La justification règle l'espacement des mots, des lettres et des glyphes, la ponctuation peut dépasser du cadre, et les styles de texte par défaut s'enregistrent. Commencez un paragraphe par `1.` ou `-` pour faire une liste.
-- **Calques** — Appliquer le masque vectoriel le fusionne avec les pixels. Faites glisser un masque, un effet ou un filtre dynamique vers un autre calque. Aligner et Répartir comptent les calques liés, et peuvent se régler sur le canevas.
-- **Recadrage** — Un aperçu remplace le panneau Calques pendant un recadrage. Le recadrage de perspective suit le pointeur, accepte des unités et fixe la résolution.
-- **Pinceaux** — Le panneau Pinceaux gagne une recherche, une grille de vignettes et le rangement par glisser-déposer. Une image s'importe comme forme de pinceau.
-- **Mesures** — Les champs acceptent une unité, comme `2 cm`, et Nouveau repère accepte un calcul, comme `100% / 3`.
-- **Actions et lots** — Davantage d'étapes `.atn` sont lues et écrites, dont Traitement par lots, Recadrage de perspective, Ouvrir et Flamme. Un traitement par lots peut suivre les étapes Ouvrir et Enregistrer sous de l'action.
-- **Fichiers** — EXIF, GPS et Informations restent dans plus de formats, dont JPEG XL, JPEG 2000 et AVIF. Les réglages de couleurs et le format d'épreuve chargent un profil ICC. Un SVG s'ouvre à sa taille physique.
-- **CMJN, Lab et Multicouche** — Davantage de filtres et d'outils agissent sur les encres et les couches elles-mêmes.
-- **Annuler pendant une transformation** — Annuler et Rétablir parcourent les changements de la boîte.
+- **Sécurité : pilotage externe** — Un programme qui pilote Imagine pouvait lui faire lancer un traitement par lots sur n'importe quel dossier, par une étape d'action écrite à la main. Ces étapes sont maintenant refusées. L'usage normal des actions n'est pas concerné.
+- **Photos RAW** — Les paramètres RAW par défaut peuvent partir du Rendu de l'appareil photo, proche des couleurs et des tons du JPEG de l'appareil. Dans une série, G passe en grille. Filtrez par note, étiquette, date, appareil ou objectif, et gardez des préréglages pour Enregistrer les images.
+- **Texte** — Cherchez une police en tapant quelques lettres de la famille et du style. Le panneau Paragraphe a des boutons de liste à puces et numérotée. Édition › Transformation › Déformation marche sur un texte modifiable.
+- **Transformation** — `Ctrl+Alt+T` transforme une copie, et `Ctrl+Alt+Maj+T` répète la transformation sur une autre copie. L'aperçu tient compte des modes de fusion, et déplacer un calque dans un grand document visible en entier est bien plus rapide.
+- **Calques** — Glissez le long des yeux pour afficher ou masquer plusieurs lignes. Déposez des filtres dynamiques sur n'importe quel calque. Un filtre dynamique de PSD qu'Imagine ne sait pas calculer garde son effet.
+- **Affichage** — Affichage › Rotation de la vue vers la gauche et vers la droite tournent la vue de 15°. Détachez la barre d'options et posez-la où vous voulez, ou rendez-la étroite. Navigation déplace et zoome la vue à la souris et au clavier.
+- **Supprimer l'arrière-plan** — La barre des tâches contextuelle remplit ensuite l'arrière-plan, retouche le masque au pinceau ou règle son affichage.
+- **Fichiers** — Les fichiers Photoshop Raw s'ouvrent. Une photo RAW aux données de capteur illisibles s'ouvre avec l'aperçu de l'appareil. Exporter sous garde des préréglages nommés. Enregistrer par-dessus un fichier garde ses étiquettes et ses droits d'accès étendus sous Linux et macOS. Un WebP s'enregistre comme il est venu : sans perte, ou à sa qualité estimée.
+- **CMJN, Lab, Couleurs indexées et 32 bits** — Davantage d'outils peignent et comparent les valeurs exactes du document.
+- **Boîtes** — Une valeur hors plage est ramenée à la plus proche, avec une alerte. Alt + Réinitialiser rend les valeurs d'usine dans les boîtes de filtre. Le Recadrage et le Corps du texte lisent le point et la virgule.
+- **Actions** — Davantage d'étapes `.atn` se jouent, dont Rogner, Supprimer la frange, les modes d'empilement, les verrous et liens de calques, Tons foncés/Tons clairs et Sélectionner le ciel. Glissez une ligne pour la déplacer, la dupliquer ou la supprimer.
+- **Ligne de commande** — `imagine-cli run` joue un fichier de commandes dans la fenêtre ouverte.
 
-Certains résultats changent pour suivre PhotoCraft. Les filtres dynamiques et calques de filtre Tracé des contours, Médiane, Antipoussière, Peinture à l'huile et Nuages peuvent changer d'aspect une fois recalculés. Doigt entraîne moins loin la couleur sous 100 % d'intensité. Désaturation peut donner un gris plus sombre d'un niveau. Les tabulations d'un nouveau texte s'arrêtent tous les demi-pouces ; celles d'un ancien fichier gardent leur écart.
+Certains résultats changent pour suivre PhotoCraft. Un texte centré ou aligné à droite qui finit par des espaces peut se déplacer un peu quand il est redessiné, et la pointe du Crayon en 32 bits est un peu plus petite. Un document s'ouvre au palier de zoom qui le montre en entier. Un document avec des calques vidéo n'écrase plus son PSD, PSB ou TIFF : Enregistrer propose le format `.imagine`.
 
-Le format `.imagine` reste compatible avec la version 0.46.0. Une exception : une couche alpha réglée sur Zones sélectionnées et enregistrée par la version 0.46.0 ou une version antérieure donne la sélection inverse ; cochez Inverser dans Récupérer la sélection pour la retrouver.
+Les fichiers enregistrés par la version 0.47.0 s'ouvrent sans changement. Dans l'autre sens, la version 0.47.0 refuse un fichier dont une photo RAW incorporée utilise le Rendu de l'appareil photo, et le dit endommagé. Elle ne sait pas non plus qu'une forme est sans fond, et ne peut pas modifier un texte aux nouvelles puces. Ouvrez ces fichiers dans la 0.48.0.
 
 Les PSD enregistrés n'ont pas été ouverts dans Photoshop, et le paquet Windows n'a pas été ouvert à la main.
 
-Les archives facultatives `*-symbols.zip` pour Linux et Windows servent à [analyser un rapport hors ligne](https://github.com/Antidote1911/imagine/blob/v0.47.0/docs/building.fr.md). Vous pouvez utiliser Imagine sans les télécharger.
+Les archives facultatives `*-symbols.zip` pour Linux et Windows servent à [analyser un rapport hors ligne](https://github.com/Antidote1911/imagine/blob/v0.48.0/docs/building.fr.md). Vous pouvez utiliser Imagine sans les télécharger.
 
-Gardez une copie de vos originaux. Consultez les [écarts connus](https://github.com/Antidote1911/imagine/blob/v0.47.0/todo.md).
+Gardez une copie de vos originaux. Consultez les [écarts connus](https://github.com/Antidote1911/imagine/blob/v0.48.0/todo.md).

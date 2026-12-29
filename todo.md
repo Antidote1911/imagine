@@ -38,7 +38,9 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 - Un essai tué peut l'être par cette limite : chercher `Memory cgroup out of memory` dans `journalctl -k` avant de
   conclure à un défaut d’Imagine.
 
-### Après la version 0.47.0
+### Après la version 0.48.0
+
+### Version 0.48.0
 
 - [x] Pilotage : les étapes d'action qui portent un chemin (Traitement par lots, calque vidéo d'après un fichier, remplacer le
       métrage) sont fermées aussi quand elles arrivent sous la commande générique `actions.photoshopStep` (`remotePolicy`). Tout
