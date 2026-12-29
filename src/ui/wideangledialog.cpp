@@ -30,6 +30,7 @@
 
 #include "core/smartobject.h"
 #include "core/exif.h"
+#include "undokeys.h"
 
 #include <algorithm>
 #include <cmath>
@@ -471,6 +472,7 @@ WideAngleDialog::WideAngleDialog(QWidget* parent, Session* session, double focal
         if (form.exec() != QDialog::Accepted) return;
         addConstraint({{ax->value(), ay->value()}, {bx->value(), by->value()}, static_cast<img::WideOrientation>(orient->currentIndex())});
     });
+    new UndoKeys(this, [this](bool back) { back ? undo() : redo(); });
     auto* undoKey = new QShortcut(QKeySequence::Undo, this);
     connect(undoKey, &QShortcut::activated, this, [this] { undo(); });
     auto* redoKey = new QShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+Z")), this);

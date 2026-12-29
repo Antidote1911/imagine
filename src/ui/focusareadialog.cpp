@@ -12,6 +12,7 @@
 #include "selectionpreview.h"
 #include "selectmaskdialog.h"
 #include "session.h"
+#include "undokeys.h"
 
 #include <QApplication>
 #include <QCheckBox>
@@ -127,6 +128,9 @@ void MainWindow::focusArea()
     undo->setIcon(icons::get(QStringLiteral("undo-2")));
     undo->setToolTip(tr("Annuler le dernier trait"));
     undo->setShortcut(QKeySequence::Undo);
+    new UndoKeys(&dlg, [undo](bool back) {
+        if (back) undo->click();
+    });
     row->addWidget(undo);
     auto* clear = new QPushButton(tr("Effacer les traits"));
     clear->setObjectName(QStringLiteral("focusAreaClear"));
