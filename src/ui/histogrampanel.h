@@ -81,6 +81,8 @@ private:
         bool operator==(const Subject&) const = default;
     };
     Subject subject() const;
+    Subject counted_;          // ce que compte l'histogramme montré ou en cours, à cette révision du document
+    uint64_t revision_ = 0;
     uint64_t selections_ = 0; // changements de sélection
     std::optional<uint64_t> seenLayer_; // le calque actif à la dernière liste des sources ; vide : un autre document
     QToolButton* warning_;

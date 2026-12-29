@@ -234,7 +234,12 @@ void HistogramPanel::setSession(Session* session)
         connect(session, &Session::historyChanged, this, &HistogramPanel::invalidate);
         connect(session, &Session::layersChanged, this, [this] {
             syncSources();
+            // Un autre calque choisi ne change aucun pixel : le compte de la même source reste, et un compte sans cache aussi ; une
+            // autre source se compte au même niveau (PhotoCraft #125)
+            const bool exact = exact_ && session_->revision() == revision_;
+            if (session_->revision() == revision_ && subject() == counted_) return;
             invalidate();
+            exact_ = exact;
         });
         connect(session, &Session::sizeChanged, this, &HistogramPanel::invalidate);
     }
@@ -377,6 +382,8 @@ void HistogramPanel::refreshNow()
         applyView();
     }
     pending_ = false;
+    counted_ = subject();
+    revision_ = session_ ? session_->revision() : 0;
     if (!session_) {
         stale_ = false;
         hist_ = {};
