@@ -291,7 +291,12 @@ QString applyToolOptions(ToolState& tools, Tool tool, const QVariantMap& m)
         flag("eraseToHistory", tools.eraseToHistory);
         break;
     }
-    case Tool::Pencil: flag("autoErase", tools.autoErase); break;
+    case Tool::Pencil: {
+        bool on = tools.autoErase;
+        flag("autoErase", on);
+        tools.setAutoErase(on);
+        break;
+    }
     case Tool::ArtHistoryBrush:
         choice("artStyle", tools.artStyle, img::ArtStyle::LooseCurlLong);
         number("artArea", tools.artArea, 0, 500);
@@ -493,7 +498,7 @@ void resetTool(ToolState& t, Tool tool)
         t.patch.transformOnDrop = d.patch.transformOnDrop;
         break;
     case Tool::RedEye: t.redEye = d.redEye; break;
-    case Tool::Pencil: t.autoErase = d.autoErase; break;
+    case Tool::Pencil: t.setAutoErase(d.autoErase); break;
     case Tool::MixerBrush:
         t.mixer = d.mixer;
         t.mixerSampleAll = d.mixerSampleAll;

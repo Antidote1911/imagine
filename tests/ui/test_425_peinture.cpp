@@ -136,6 +136,34 @@ private slots:
         s->setEditingMask(false);
         QTRY_COMPARE(greyed(), 0);
     }
+
+    // Effacement automatique décoché puis recoché : la suite de Maj + clics repart de la couleur sous le clic (PhotoCraft #20512)
+    void switchingAutoEraseEndsTheChain()
+    {
+        MainWindow w;
+        CanvasWidget* canvas = open(w, 200, 120);
+        QVERIFY(canvas);
+        ToolState& t = w.tools();
+        t.foreground = Qt::black;
+        t.background = QColor(0, 0, 255);
+        w.setTool(Tool::Pencil);
+        t.pencil.size = 10;
+        t.setAutoErase(true);
+        const auto at = [&](double x) { return canvas->fromDoc({x, 60}).toPoint(); };
+        const auto colour = [&](int x) { return canvas->session()->paintTarget()->pixelAt(x, 60); };
+        for (const bool switched : {false, true}) {
+            QTest::mouseClick(canvas, Qt::LeftButton, {}, at(40));                 // pose le premier plan
+            QTest::mouseClick(canvas, Qt::LeftButton, {}, at(40));                 // posé dessus : l'arrière-plan
+            QCOMPARE(colour(40), (img::Rgba8{0, 0, 255, 255}));
+            if (switched) {
+                t.setAutoErase(false);
+                t.setAutoErase(true);
+            }
+            QTest::mouseClick(canvas, Qt::LeftButton, Qt::ShiftModifier, at(100)); // la suite garde l'arrière-plan
+            QCOMPARE(colour(100), switched ? (img::Rgba8{0, 0, 0, 255}) : (img::Rgba8{0, 0, 255, 255}));
+            for (int i = 0; i < 3; ++i) canvas->session()->undo();
+        }
+    }
 };
 
 static const UiTestsIn<UiTest425Peinture> registered;

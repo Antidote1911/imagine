@@ -679,6 +679,8 @@ struct ToolState {
     img::BrushSettings eraser = tiltBrush(13, 1, 0); // gomme : sans lissage au départ
     img::BrushSettings pencil = pencilStartBrush();
     bool autoErase = false;            // crayon : « Effacement automatique »
+    int autoEraseTurns = 0;            // combien de fois il a changé : la suite de Maj + clics s'arrête là (PhotoCraft #20512)
+    void setAutoErase(bool on) { autoEraseTurns += on != std::exchange(autoErase, on); }
     bool ignoreSymmetry = false; // Contour du tracé : sans la symétrie de peinture du document (Session::symmetry)
     bool mixerSymmetryWarned = false; // une alerte par session, tous documents confondus
     bool symmetryTool() const { return tool == Tool::Brush || tool == Tool::Pencil || tool == Tool::Eraser; }

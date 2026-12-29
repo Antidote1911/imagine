@@ -1297,7 +1297,7 @@ QWidget* OptionsBar::brushPage(BrushPage& page, img::BrushSettings* settings, To
             page.opacity->setEnabled(!block);
             page.flow->setEnabled(!block);
         }
-        if (page.autoErase) tools_->autoErase = page.autoErase->isChecked();
+        if (page.autoErase) tools_->setAutoErase(page.autoErase->isChecked());
         if (page.eraseHistory && page.showsHistory && page.eraseHistory->isChecked() != std::exchange(tools_->eraseToHistory, page.eraseHistory->isChecked()) &&
             tools_->eraserMode == EraserMode::Block)
             ++tools_->lineBreaks; // la prochaine marque part seule

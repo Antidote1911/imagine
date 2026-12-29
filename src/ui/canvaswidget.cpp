@@ -5521,7 +5521,7 @@ PaintPlan CanvasWidget::strokePlan(const img::Layer& layer, const img::Plane& de
         const int x = static_cast<int>(std::floor(docPos.x())) - target.x, y = static_cast<int>(std::floor(docPos.y())) - target.y;
         const img::Rgba8 p = target.pixels.pixel(x, y);
         const auto unpremultiply = [&p](uint8_t c) { return p.a ? static_cast<uint8_t>(std::min(255, (c * 255 + p.a / 2) / p.a)) : uint8_t(0); };
-        AutoEraseChain now{layer.uid, mask, false, tools_->foreground, tools_->background, session_->samplers().size()};
+        AutoEraseChain now{layer.uid, mask, false, tools_->foreground, tools_->background, session_->samplers().size(), tools_->autoEraseTurns};
         const img::BlendMode kind = usableMode(tools_->pencil.mode, session_->targetHasTransparency(), !mask);
         const bool plainMode = kind != img::BlendMode::Behind && kind != img::BlendMode::Clear;
         // En Lab 8 bits, un seul niveau est celui de la couleur, le plus proche ; le Crayon peut en écrire un autre (#28550). En 16 bits
@@ -5573,7 +5573,7 @@ PaintPlan CanvasWidget::strokePlan(const img::Layer& layer, const img::Plane& de
             now.background = p.a > 0 && unpremultiply(p.r) == color.r && unpremultiply(p.g) == color.g && unpremultiply(p.b) == color.b;
         }
         if (connecting_ && chain && chain->layer == now.layer && chain->gray == now.gray && chain->fore == now.fore && chain->back == now.back &&
-            chain->samplers == now.samplers)
+            chain->samplers == now.samplers && chain->turns == now.turns)
             now.background = chain->background;
         if (now.background) color = targetOf(tools_->background);
         toBackground = now.background;

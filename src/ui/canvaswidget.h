@@ -1915,6 +1915,7 @@ private:
         bool gray = false, background = false;
         QColor fore, back;
         size_t samplers = 0;
+        int turns = 0; // ToolState::autoEraseTurns
     };
     std::optional<AutoEraseChain> autoEraseChain_;
     bool connecting_ = false; // Maj + clic : le trait part de la fin du précédent
