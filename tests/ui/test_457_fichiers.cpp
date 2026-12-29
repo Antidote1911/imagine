@@ -219,6 +219,7 @@ private slots:
             cancel = true, seen = 0;
             run();
             QVERIFY2(seen > 0 && !done() && s->history().index() == before, what);
+            img::forgetSmartStages(false); // celles du calcul annulé rendraient le suivant immédiat
             cancel = false, seen = 0;
             run();
             QVERIFY2(seen > 0 && done() && s->history().index() == before + 1, what);
