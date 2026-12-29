@@ -36,6 +36,9 @@ public:
     void showDecimals(int decimals) { shown_ = decimals; }
     bool sums = false;                  // un calcul sur des longueurs s'y tape aussi (PhotoCraft #10440)
 
+    // Le résultat d'un calcul tapé, en pixels ; un champ en % d'un côté n'en lit que les nombres (PhotoCraft #2252)
+    std::optional<double> calculated(const QString& text) const { return side ? std::nullopt : sum(text); }
+
     explicit UnitSpin(int decimals) : shown_(decimals)
     {
         setDecimals(6);

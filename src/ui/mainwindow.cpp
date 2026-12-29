@@ -24,6 +24,7 @@
 #include "core/smartobject.h"
 #include "docksizes.h"
 #include "documentarea.h"
+#include "fieldcalc.h"
 #include "glview.h"
 #include "glyphspanel.h"
 #include "gradientpicker.h"
@@ -241,6 +242,7 @@ private:
 MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
 {
     ValueScrub::install();
+    FieldCalc::install();
     watchMenuPicks();
     colorui::loadSettings();
     img::silentpath::onLateAnswer(this, [this] { // d'un autre fil

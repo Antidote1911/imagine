@@ -172,6 +172,7 @@ add_library(imagine_core STATIC
     src/core/paperimage.h src/core/paperimage.cpp
     src/core/colormode.h src/core/colormode.cpp
     src/core/quantize.h src/core/quantize.cpp
+    src/core/numexpr.h src/core/numexpr.cpp
     src/core/lens.h src/core/lens.cpp
     src/core/exif.h src/core/exif.cpp
     src/core/gps.h src/core/gps.cpp
@@ -527,6 +528,7 @@ add_library(imagine_ui STATIC
     src/ui/toolpresets.h src/ui/toolpresets.cpp src/ui/toolpresetfile.cpp src/ui/presetnames.h
     src/ui/scaledslider.h src/ui/scaledslider.cpp
     src/ui/valuescrub.h src/ui/valuescrub.cpp
+    src/ui/fieldcalc.h src/ui/fieldcalc.cpp
     src/ui/modifierkeyspanel.h src/ui/modifierkeyspanel.cpp
     src/ui/infopanel.h src/ui/infopanel.cpp
     src/ui/pathspanel.h src/ui/pathspanel.cpp
