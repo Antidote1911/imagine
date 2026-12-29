@@ -1140,6 +1140,8 @@ void Session::replaceColors(img::Document doc, const QString& label)
     linkMoment_.whole = true;
     commit(label);
     if (!mode) colorTarget_ = view.color; // le même mode garde ses couches, et la couche ciblée
+    else if (was == img::ColorMode::Multichannel || doc_.color.format.mode == img::ColorMode::Multichannel)
+        keepStepView({.from = from, .before = view, .after = channelView()}); // rétabli, la cible et les yeux d'après la conversion (PhotoCraft)
     else keepView(from, view, false);
     afterRestore(before);
 }

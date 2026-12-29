@@ -250,6 +250,49 @@ private slots:
         w.dropDocuments();
     }
 
+    // Rétablir une conversion en Multicouche, ou sa sortie : la cible et les yeux qu'elle avait laissés
+    void redoneMultichannelKeepsItsTarget()
+    {
+        MainWindow w;
+        Session* s = w.newDocument(40, 30, true)->session();
+        const img::Document& d = s->doc();
+        QVERIFY(s->newChannel(QStringLiteral("A")));
+        s->selectChannel(img::alphaBase(d), false);
+        w.command(QStringLiteral("image.mode.multichannel"))->trigger();
+        w.command(QStringLiteral("image.mode.rgb"))->trigger();
+        QCOMPARE(s->alphaTarget(), 0);
+        s->undo();
+        QCOMPARE(s->alphaTarget(), 3);
+        s->selectChannel(img::alphaBase(d) + 1, false); // une autre cible entre-temps n'y change rien
+        s->redo();
+        QCOMPARE(d.color.format.mode, img::ColorMode::Rgb);
+        QCOMPARE(s->alphaTarget(), 0);
+        QVERIFY(!s->allColorsTargeted() && d.channels[0].visible);
+        s->undo();
+        s->undo();
+        s->selectChannel(2, false);
+        s->redo();
+        QCOMPARE(s->alphaTarget(), 3);
+        w.dropDocuments();
+    }
+
+    // Sélection d'objet sur un calque vide au-dessus de la photo : le clic ne prend rien, le cadre non plus (PhotoCraft #5246)
+    void objectSelectionOnAnEmptyLayer()
+    {
+        MainWindow w;
+        Session* s = w.newDocument(120, 90, true)->session();
+        s->doc().layer(0).pixels.fillRect({40, 30, 40, 30}, {200, 30, 30, 255});
+        s->commit(QStringLiteral("Remplir"));
+        s->addLayer();
+        const int step = s->history().index();
+        QVERIFY(!s->objectSelectionAt({60, 45}, false, img::Mask::Op::Replace, true, nullptr));
+        QVERIFY(!s->doc().hasSelection() && s->history().index() == step);
+        QVERIFY(!s->objectSelection({30, 20, 60, 50}, {}, false, img::Mask::Op::Replace, false, true));
+        QVERIFY(!s->doc().hasSelection());
+        QVERIFY(s->objectSelectionAt({60, 45}, true, img::Mask::Op::Replace, true, nullptr) && s->doc().hasSelection());
+        w.dropDocuments();
+    }
+
     // Un paquet XMP mal formé remplacé se dit aussi en TIFF et en PSD, sans faire passer l'enregistrement pour une copie
     void lostMetadataIsToldInLayeredFiles()
     {
