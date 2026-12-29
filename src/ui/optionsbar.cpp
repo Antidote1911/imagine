@@ -2918,7 +2918,8 @@ void OptionsBar::showShapeSize(const ShapePage& p)
     const QSignalBlocker b1(p.width), b2(p.height);
     p.width->setEnabled(size && !drawn);
     p.height->setEnabled(size && !drawn);
-    for (QDoubleSpinBox* f : {p.width, p.height}) static_cast<LengthSpin*>(f)->useUnits(shapeLine_ && shapeSize_ && !drawn);
+    // Toute forme se règle au centième, dans l'unité qu'on tape, comme un trait (PhotoCraft #22745, #28395, #28400)
+    for (QDoubleSpinBox* f : {p.width, p.height}) static_cast<LengthSpin*>(f)->useUnits(shapeSize_ && !drawn);
     p.keepRatio->setEnabled(!shapeLine_);
     p.width->setValue(size ? size->width() : 0);
     p.height->setValue(size ? size->height() : 0);

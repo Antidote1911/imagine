@@ -12989,8 +12989,9 @@ void Session::resizeShape(int i, double width, double height)
     if (const img::LiveShape* live = img::liveShape(*l.vmask); live && l.vmask->linked && live->kind != img::LiveShape::Kind::Line) {
         // Forme dynamique : sa largeur et sa hauteur changent, coin haut gauche et rayons gardés (PhotoCraft)
         img::LiveShape n = *live;
-        n.rect[2] = std::round(width);
-        n.rect[3] = std::round(height);
+        // Au centième, comme les champs ; le côté inchangé garde sa valeur exacte (PhotoCraft #22745)
+        if (std::abs(width - n.rect[2]) >= 0.01) n.rect[2] = width;
+        if (std::abs(height - n.rect[3]) >= 0.01) n.rect[3] = height;
         if (n.rect[2] >= 1 && n.rect[3] >= 1) editLiveShape(i, n);
         return;
     }
