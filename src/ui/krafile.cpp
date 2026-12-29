@@ -388,11 +388,15 @@ bool truthy(const QXmlStreamAttributes& a, const char* name)
     return v == QLatin1String("1") || v == QLatin1String("true");
 }
 
-bool readNode(QXmlStreamReader& x, Node& n, bool mask, int& count, QString& error);
+bool readNode(QXmlStreamReader& x, Node& n, bool mask, int depth, int& count, QString& error);
 
 // Les <layer> d'un élément <layers>, ou les <mask> d'un élément <masks>
-bool readList(QXmlStreamReader& x, std::vector<Node>& out, bool mask, int& count, QString& error)
+bool readList(QXmlStreamReader& x, std::vector<Node>& out, bool mask, int depth, int& count, QString& error)
 {
+    if (depth > kMaxDepth) { // chaque niveau prend de la pile (PhotoCraft #9419)
+        error = tr("groupes trop imbriqués");
+        return false;
+    }
     while (x.readNextStartElement()) {
         if (x.name() == QLatin1String(mask ? "mask" : "layer")) {
             if (!mask && ++count > kMaxNodes) {
@@ -400,7 +404,7 @@ bool readList(QXmlStreamReader& x, std::vector<Node>& out, bool mask, int& count
                 return false;
             }
             Node n;
-            if (!readNode(x, n, mask, count, error)) return false;
+            if (!readNode(x, n, mask, depth, count, error)) return false;
             out.push_back(std::move(n));
         } else {
             x.skipCurrentElement();
@@ -409,7 +413,7 @@ bool readList(QXmlStreamReader& x, std::vector<Node>& out, bool mask, int& count
     return !x.hasError();
 }
 
-bool readNode(QXmlStreamReader& x, Node& n, bool mask, int& count, QString& error)
+bool readNode(QXmlStreamReader& x, Node& n, bool mask, int depth, int& count, QString& error)
 {
     const QXmlStreamAttributes a = x.attributes();
     const auto text = [&](const char* name) { return a.value(QLatin1String(name)).trimmed().toString(); };
@@ -454,9 +458,9 @@ bool readNode(QXmlStreamReader& x, Node& n, bool mask, int& count, QString& erro
     n.y = static_cast<int>(std::lround(oy));
     while (x.readNextStartElement()) {
         if (!mask && x.name() == QLatin1String("layers")) {
-            if (!readList(x, n.layers, false, count, error)) return false;
+            if (!readList(x, n.layers, false, depth + 1, count, error)) return false;
         } else if (!mask && x.name() == QLatin1String("masks")) {
-            if (!readList(x, n.masks, true, count, error)) return false;
+            if (!readList(x, n.masks, true, depth, count, error)) return false;
         } else {
             x.skipCurrentElement();
         }
@@ -589,7 +593,7 @@ bool decode(const QByteArray& bytes, img::Document& doc, QString& error, QString
     QString err;
     while (x.readNextStartElement()) {
         if (x.name() == QLatin1String("layers")) {
-            if (!readList(x, top, false, count, err)) return fail(err.isEmpty() ? x.errorString() : err);
+            if (!readList(x, top, false, 0, count, err)) return fail(err.isEmpty() ? x.errorString() : err);
         } else {
             assistants = assistants || x.name() == QLatin1String("assistants");
             references = references || x.name() == QLatin1String("ReferenceImages");

@@ -421,6 +421,32 @@ private slots:
         }
         s->setUnsaved(false);
     }
+
+    // Des milliers de groupes emboîtés dans un fichier Krita : une erreur, pas un débordement de la pile (PhotoCraft #9419)
+    void deeplyNestedKritaFile445()
+    {
+        std::string xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?><DOC><IMAGE name=\"a\" width=\"8\" height=\"8\" colorspacename=\"RGBA\"><layers>";
+        constexpr int kLevels = 8000;
+        for (int i = 0; i < kLevels; ++i) xml += "<layer nodetype=\"grouplayer\" name=\"g\"><layers>";
+        for (int i = 0; i < kLevels; ++i) xml += "</layers></layer>";
+        xml += "</layers></IMAGE></DOC>";
+        const std::string mime = "application/x-krita";
+        img::ZipWriter z;
+        z.add("mimetype", {mime.begin(), mime.end()}, true);
+        z.add("maindoc.xml", {xml.begin(), xml.end()}, false);
+        const std::vector<uint8_t> file = z.finish();
+        img::Document doc(1, 1);
+        QString error;
+        QStringList warnings;
+        bool read = true;
+        // Un fil de travail a une pile plus courte que le principal
+        const std::unique_ptr<QThread> thread(QThread::create([&] { read = krafile::decode(QByteArray(reinterpret_cast<const char*>(file.data()), qsizetype(file.size())), doc, error, &warnings); }));
+        thread->setStackSize(1 << 20);
+        thread->start();
+        QVERIFY(thread->wait(60000));
+        QVERIFY(!read);
+        QVERIFY2(error.contains(QStringLiteral("imbriqués")), qPrintable(error));
+    }
 };
 
 static const UiTestsIn<UiTest445Calques> registered;
