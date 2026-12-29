@@ -9569,11 +9569,11 @@ void CanvasWidget::dragTransform(QPointF mouse, Qt::KeyboardModifiers mods)
         t.x += d.x();
         t.y += d.y();
     } else if (part == TransformRotate) {
-        // Autour du point de référence ; Maj : par pas de 15°
+        // Autour du point de référence ; Maj : par pas de 15° depuis l'angle du départ (PhotoCraft #11099)
         const QPointF c(t.x, t.y), a = pressDoc_ - c, b = mouse - c;
-        double angle = t.angle + (std::atan2(b.y(), b.x()) - std::atan2(a.y(), a.x())) * 180 / kPi;
-        if (shift) angle = std::round(angle / 15) * 15;
-        t.angle = std::remainder(angle, 360.0);
+        double turn = std::remainder((std::atan2(b.y(), b.x()) - std::atan2(a.y(), a.x())) * 180 / kPi, 360.0);
+        if (shift) turn = std::round(turn / 15) * 15;
+        t.angle = std::remainder(t.angle + turn, 360.0);
         if (t.angle == -180) t.angle = 180;
     } else {
         const bool corner = part % 2 == 0;

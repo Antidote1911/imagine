@@ -286,9 +286,9 @@ void CanvasWidget::contentMoveDrag(QPointF mouse, Qt::KeyboardModifiers mods)
         t.y += d.y();
     } else if (camPart_ == kRotatePart) {
         const QPointF c(t.x, t.y), a = pressDoc_ - c, b = mouse - c;
-        double angle = t.angle + (std::atan2(b.y(), b.x()) - std::atan2(a.y(), a.x())) * 180 / kPi;
-        if (shift) angle = std::round(angle / 15) * 15;
-        t.angle = std::remainder(angle, 360.0);
+        double turn = std::remainder((std::atan2(b.y(), b.x()) - std::atan2(a.y(), a.x())) * 180 / kPi, 360.0);
+        if (shift) turn = std::round(turn / 15) * 15; // le tour, non l'angle (PhotoCraft #11099)
+        t.angle = std::remainder(t.angle + turn, 360.0);
         if (t.angle == -180) t.angle = 180;
     } else {
         const int part = camPart_;
