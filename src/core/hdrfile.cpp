@@ -6,6 +6,7 @@
 #include <zlib.h>
 
 #include <algorithm>
+#include <array>
 #include <climits>
 #include <cmath>
 #include <cstring>
@@ -180,7 +181,7 @@ struct ExrPart {
     uint32_t tileW = 0, tileH = 0;
     int tileMode = 0;
     uint32_t chunkCount = 0;
-    bool ownPrimaries = false; // attribut « chromaticities » autre que celui d'ACEScg
+    IccProfilePtr space; // l'espace linéaire de l'attribut « chromaticities »
     std::string name, view; // attributs « name » et « view » (fichiers à plusieurs parties, stéréo)
     int width() const { return static_cast<int>(static_cast<int64_t>(data[2]) - data[0] + 1); }
     int height() const { return static_cast<int>(static_cast<int64_t>(data[3]) - data[1] + 1); }
@@ -484,14 +485,13 @@ bool readExrHeaders(const std::vector<uint8_t>& f, std::vector<ExrPart>& parts, 
             } else if ((name == "name" || name == "view") && type == "string") {
                 (name == "name" ? p.name : p.view).assign(f.begin() + static_cast<std::ptrdiff_t>(v), f.begin() + static_cast<std::ptrdiff_t>(end));
             } else if (name == "chromaticities" && size >= 32) {
-                // Rouge, vert, bleu et blanc d'ACEScg (AP1)
-                static constexpr float ap1[] = {0.713f, 0.293f, 0.165f, 0.830f, 0.128f, 0.044f, 0.32168f, 0.33767f};
+                std::array<float, 8> xy; // rouge, vert, bleu et blanc
                 for (size_t i = 0; i < 8; ++i) {
                     const uint32_t u = le32(&f[v + i * 4]);
-                    float x;
-                    std::memcpy(&x, &u, 4);
-                    p.ownPrimaries |= !(std::fabs(x - ap1[i]) < 0.002f);
+                    std::memcpy(&xy[i], &u, 4);
                 }
+                p.space = linearRgb(xy);
+                if (!p.space) p.space = IccProfile::builtin("linear-srgb"); // des primaires impossibles : l'usage d'OpenEXR
             } else if (name == "chunkCount" && size >= 4) {
                 p.chunkCount = le32(&f[v]);
             }
@@ -559,8 +559,8 @@ bool decodeExrPart(const std::vector<uint8_t>& f, const std::vector<ExrPart>& pa
     out.height = stageH;
     out.format = {ColorMode::Rgb, SampleType::F32}; // une couche grise aussi, comme dans Photoshop (PhotoCraft #16149)
     out.alpha = alpha;
-    out.icc = IccProfile::builtin("linear-srgb")->bytes();
-    out.ownPrimaries = p.ownPrimaries;
+    out.icc = (p.space ? p.space : IccProfile::builtin("linear-srgb"))->bytes();
+    out.ownPrimaries = p.space != nullptr;
     out.warnings = std::move(notes);
     if (!to.begin(out)) return fail(translate("core", "Image trop grande."));
     FlatRows rows(out, to);
@@ -831,6 +831,7 @@ bool importExrParts(const std::vector<uint8_t>& f, const ExrSelection& sel, std:
                 if (!sum.allocate(img.width, img.height, {ColorMode::Rgb, SampleType::F32})) return fail(translate("core", "Image trop grande."));
                 sum.alpha = true;
                 sum.ownPrimaries = img.ownPrimaries;
+                sum.icc = img.icc;
                 for (size_t i = 0; i < sum.pixels(); ++i)
                     for (int c = 0; c < 4; ++c) writeSample(sum.at(i), SampleType::F32, c, 0.f);
             } else if (img.width != sum.width || img.height != sum.height) {
@@ -848,11 +849,26 @@ bool importExrParts(const std::vector<uint8_t>& f, const ExrSelection& sel, std:
             float* o = reinterpret_cast<float*>(sum.at(i));
             for (int c = 0; c < 3; ++c) o[c] = o[3] > 0 ? o[c] / o[3] : 0.f;
         }
-        sum.icc = IccProfile::builtin("linear-srgb")->bytes();
         out.push_back({"beauty (precomp)", std::move(sum)});
         warnings.emplace_back(translate("core", "beauty (precomp) est la somme additive des AOV du fichier ; l'alpha est la plus grande couverture."));
     }
     if (half) warnings.emplace_back(translate("core", "Les flottants de 16 bits sont gardés en 32 bits."));
+    // Un document n'a qu'un profil : une partie aux autres primaires est ramenée à celles de la première qui en déclare
+    if (const auto first = std::ranges::find_if(out, [](const NamedFlat& l) { return l.image.ownPrimaries; }); first != out.end()) {
+        const std::vector<uint8_t> shared = first->image.icc;
+        for (NamedFlat& l : out) {
+            if (!l.image.ownPrimaries || l.image.icc == shared) continue;
+            const auto turn = ColorTransform::make(IccProfile::parse(l.image.icc), IccProfile::parse(shared), RenderingIntent::RelativeColorimetric, false);
+            if (!turn) continue;
+            for (size_t i = 0; i < l.image.pixels(); ++i) {
+                float px[3], to[3];
+                std::memcpy(px, l.image.at(i), sizeof px);
+                turn->exact(px, to);
+                std::memcpy(l.image.at(i), to, sizeof to);
+            }
+            l.image.icc = shared;
+        }
+    }
     return true;
 }
 

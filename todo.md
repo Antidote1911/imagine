@@ -365,8 +365,8 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       un JPEG coupé venus d'un autre logiciel : à essayer.
 - [x] OpenEXR : un fichier qui déclare d'autres primaires que celles d'ACEScg s'ouvre en sRVB linéaire (#4908), série 423,
       `test_423_fichiers.cpp`.
-- [ ] OpenEXR : d'autres primaires déclarées (Rec. 2020, P3…) sont prises pour du sRVB linéaire, sans conversion. PhotoCraft fait
-      de même ; une conversion serait propre à Imagine.
+- [x] OpenEXR : des primaires déclarées (Rec. 2020, P3, ACES…) donnent leur profil linéaire au document, pixels intacts ; propre à
+      Imagine, PhotoCraft les prend pour du sRVB linéaire. Série 436, essai `exrDeclaredPrimaries`.
 - [x] Nouveautés de PhotoCraft du 29 décembre 2026 (`test_422_nouveautes.cpp`, `core_test`) : courbes de Densité − sans Protéger
       les tons en RVB 8 bits, à deux niveaux des mesures (#12679) ; flammes multiples qui suivent les virages (#30290) ; Maj +
       clic du Pinceau sur un calque neuf (#32202) ; calque de texte vidé (#33088) ; taille nulle ignorée par l'Échelle basée sur

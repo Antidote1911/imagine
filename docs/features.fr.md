@@ -2216,7 +2216,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   valeur permise, avec une alerte.
 - **Isohélie**, **Seuil** et l'option Utiliser l'ancienne version de **Luminosité/Contraste** s'ouvrent toujours aux valeurs de
   départ.
-- Un fichier **OpenEXR** qui déclare d'autres primaires que celles d'ACEScg s'ouvre en sRVB linéaire.
+- Un fichier **OpenEXR** qui déclare ses primaires (Rec. 2020, Display P3, ACES2065-1, ACEScg…) s'ouvre avec le profil linéaire
+  correspondant, sans changer ses pixels.
 - **Fusion HDR Pro** rouvre sa liste quand les images choisies n'ont pas la même taille.
 - Un clic dans la sélection avec un outil de sélection, en mode Nouvelle sélection, la supprime, sauf avec le Lasso magnétique.
 - Un cadre vide s'aligne par ses bords. Dans Tracés vers Illustrator, les tracés enregistrés viennent avant le tracé de travail.

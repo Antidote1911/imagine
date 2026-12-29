@@ -2048,7 +2048,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - In filter dialogs, **Alt** + Reset restores the factory values, and an out-of-range number is set to the closest allowed value,
   with an alert.
 - **Posterize**, **Threshold** and the Use Legacy option of **Brightness/Contrast** always open at their starting values.
-- An **OpenEXR** file that declares primaries other than those of ACEScg opens in linear sRGB.
+- An **OpenEXR** file that declares its primaries (Rec. 2020, Display P3, ACES2065-1, ACEScg…) opens with the matching linear
+  profile; its pixels are unchanged.
 - **Merge to HDR Pro** opens its list again when the chosen images differ in size.
 - A click inside the selection with a selection tool, in New Selection mode, removes it, except with the Magnetic Lasso.
 - An empty frame snaps by its edges. Paths to Illustrator lists saved paths before the work path.
