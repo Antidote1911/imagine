@@ -881,11 +881,6 @@ public:
             } else if (dbl && !background && !nameRect(r, index).contains(pos) && !layerBox(r, index).contains(pos) && !(hasMask(index) && maskBox(r, index).contains(pos))
                        && !(hasVectorMask(index) && vectorMaskBox(r, index).contains(pos)) && !(isGroup(index) && arrowBox(r, index).contains(pos))) {
                 what = LayersPanel::Click::Style; // double-clic sur la ligne hors du nom : Style de calque (Photoshop)
-            } else if (alt && e->type() == QEvent::MouseButtonPress && (pos.y() >= r.bottom() - 4 || (pos.y() <= r.top() + 3 && index.row() > 0))) {
-                // Alt + clic sur la ligne entre deux calques (Photoshop) : le calque du dessus est écrêté sur
-                // celui du dessous, ou libéré
-                clicked_(pos.y() >= r.bottom() - 4 ? index.row() : index.row() - 1, LayersPanel::Click::ToggleClip, me->modifiers());
-                return true;
             } else if ((background || index.data(kLockRole).toInt()) && lockBox(r).contains(pos)) {
                 what = LayersPanel::Click::Unlock;
             } else if (background && e->type() == QEvent::MouseButtonDblClick && !layerBox(r, index).contains(pos)) {
@@ -1243,9 +1238,32 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
             }
             QListWidget::keyPressEvent(event);
         }
+        // Alt + clic sur la ligne entre deux calques : le calque du dessus est écrêté sur celui du dessous, ou libéré
+        bool clipsAt(const QMouseEvent* event)
+        {
+            const int row = event->button() == Qt::LeftButton && event->modifiers() == Qt::AltModifier ? panel->clipLineRow(event->position().toPoint()) : -1;
+            if (row < 0) return false;
+            const uint64_t uid = item(row)->data(kLayerUidRole).toULongLong();
+            const QPointer<Session> session = panel->session_;
+            const int count = session->doc().layerCount();
+            emit session->aboutToPickLayer(uid); // un texte resté vide s'en va d'abord
+            if (session && session->doc().layerCount() == count) panel->clicked(row, Click::ToggleClip);
+            return true;
+        }
+        void mouseDoubleClickEvent(QMouseEvent* event) override
+        {
+            if (!clipsAt(event)) QListWidget::mouseDoubleClickEvent(event);
+        }
         void mousePressEvent(QMouseEvent* event) override
         {
             tabbed_ = false;
+            maskPress_ = vectorPress_ = QModelIndex();
+            fxPress_ = {};
+            if (clipsAt(event)) {
+                pressed_ = 0;
+                panel->updateLoadCursor(event->position().toPoint(), event->modifiers());
+                return;
+            }
             pressed_ = indexAt(event->position().toPoint()).data(kLayerUidRole).toULongLong(); // la liste peut se refaire avant le relâchement
             if (const QModelIndex row = indexAt(event->position().toPoint()); row.isValid() && event->button() == Qt::LeftButton && panel->session_ &&
                 event->position().x() >= visualRect(row).left() + kEyeWidth) {
@@ -2201,7 +2219,10 @@ bool LayersPanel::eventFilter(QObject* watched, QEvent* event)
                 list_->viewport()->update(link);
                 list_->viewport()->update(std::exchange(delegate->hoveredLink, link));
             }
-            updateLoadCursor(t == QEvent::MouseMove ? static_cast<QMouseEvent*>(event) : nullptr);
+            if (t == QEvent::MouseMove) {
+                const auto* m = static_cast<QMouseEvent*>(event);
+                updateLoadCursor(m->position().toPoint(), m->modifiers());
+            } else updateLoadCursor({}, {});
         }
         // Un clic dans l'espace vide sous les calques les désélectionne tous (PhotoCraft)
         if (t == QEvent::MouseButtonPress && session_)
@@ -3120,23 +3141,59 @@ void LayersPanel::collapseEffects(const img::Document& doc)
 }
 
 // Ctrl sur une vignette qu'un clic récupère comme sélection : la main, et le signe de ce qu'il fait (PhotoCraft #7824)
-void LayersPanel::updateLoadCursor(const QMouseEvent* move)
+// Alt sur la ligne entre deux calques : le crochet vers le calque du dessous, avec un signe interdit pour libérer (#1642)
+void LayersPanel::updateLoadCursor(std::optional<QPoint> over, Qt::KeyboardModifiers mods)
 {
-    const QPoint pos = move ? move->position().toPoint() : QPoint();
-    const QModelIndex at = move && session_ ? list_->indexAt(pos) : QModelIndex();
+    const QPoint pos = hoverAt_ = over.value_or(QPoint());
+    const QModelIndex at = over && session_ ? list_->indexAt(pos) : QModelIndex();
+    if (!over) modifierWatch_.reset();
+    else if (!modifierWatch_) {
+        struct Watch : QObject {
+            LayersPanel* panel;
+            explicit Watch(LayersPanel* p) : panel(p) { qApp->installEventFilter(this); }
+            bool eventFilter(QObject* watched, QEvent* event) override
+            {
+                if ((event->type() == QEvent::KeyPress || event->type() == QEvent::KeyRelease) && !QApplication::mouseButtons()) {
+                    const auto* key = static_cast<QKeyEvent*>(event);
+                    if (key->key() == Qt::Key_Alt || key->key() == Qt::Key_Control || key->key() == Qt::Key_Shift) panel->updateLoadCursor(panel->hoverAt_, key->modifiers());
+                }
+                return QObject::eventFilter(watched, event);
+            }
+        };
+        modifierWatch_ = std::make_unique<Watch>(this);
+    }
     const int i = at.isValid() ? layerIndexOfRow(at.row()) : -1;
     bool loads = false;
-    if (i >= 0 && i < session_->doc().layerCount() && (move->modifiers() & Qt::ControlModifier)) {
+    if (i >= 0 && i < session_->doc().layerCount() && (mods & Qt::ControlModifier)) {
         const img::Layer& l = session_->doc().layer(i);
         const MenuPart part = LayerDelegate::menuPartAt(list_->visualRect(at), at, pos);
         loads = part == MenuPart::VectorMask || (part == MenuPart::Thumbnail && !l.group && !l.background) ||
                 (part == MenuPart::Mask && (!LayerDelegate::isMaskRow(at) || LayerDelegate::filterMaskBox(list_->visualRect(at), at).contains(pos)));
     }
+    if (const int row = over && mods == Qt::AltModifier ? clipLineRow(pos) : -1; row >= 0) {
+        const bool release = session_->doc().layer(layerIndexOfRow(row)).clipped;
+        return list_->viewport()->setCursor(paintcursors::iconAt(release ? QStringLiteral("clip-release") : QStringLiteral("clip-below"), {14, 16}, devicePixelRatioF()));
+    }
     if (!loads) return list_->viewport()->unsetCursor();
     using paintcursors::Mark;
-    const bool add = move->modifiers() & Qt::ShiftModifier, cut = move->modifiers() & Qt::AltModifier;
+    const bool add = mods & Qt::ShiftModifier, cut = mods & Qt::AltModifier;
     list_->viewport()->setCursor(paintcursors::iconAt(QStringLiteral("pointer"), {8, 2}, devicePixelRatioF(),
                                                       add && cut ? Mark::Intersect : add ? Mark::Add : cut ? Mark::Subtract : Mark::None));
+}
+
+// 3 px au-dessus de la ligne, 5 au-dessous, comme Photoshop ; les deux calques se suivent dans le même groupe (PhotoCraft #1642)
+int LayersPanel::clipLineRow(QPoint pos) const
+{
+    const QModelIndex at = list_->indexAt(pos);
+    if (!session_ || !at.isValid() || pos.x() < list_->visualRect(at).left() + kEyeWidth) return -1;
+    const QRect r = list_->visualRect(at);
+    const int above = pos.y() > r.bottom() - 3 ? at.row() : pos.y() < r.top() + 5 ? at.row() - 1 : -1;
+    if (above < 0 || above + 1 >= list_->count()) return -1;
+    const img::Document& doc = session_->doc();
+    const int upper = layerIndexOfRow(above), lower = layerIndexOfRow(above + 1);
+    if (upper < 0 || lower < 0 || upper >= doc.layerCount() || lower >= doc.layerCount() || upper == lower || doc.parentOf(upper) != doc.parentOf(lower) ||
+        doc.subtreeStart(upper) - 1 != lower) return -1;
+    return doc.layer(upper).clipped || doc.canClip(upper) ? above : -1;
 }
 
 // Un clic qui choisit un calque rend la cible à l'image : la prochaine retouche atteint tout le calque, plus la seule couche

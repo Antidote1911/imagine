@@ -20,6 +20,7 @@
 #include <QVariant>
 #include <QWidget>
 
+#include <memory>
 #include <optional>
 #include <vector>
 
@@ -182,7 +183,10 @@ private:
     void dropped(int start, int toRow);     // une ligne glissée ailleurs dans la liste
     void clicked(int row, Click what, Qt::KeyboardModifiers mods = {});
     void targetComposite(bool same);
-    void updateLoadCursor(const QMouseEvent* move); // nul : le pointeur a quitté la liste // same : le clic garde les calques choisis
+    void updateLoadCursor(std::optional<QPoint> pos, Qt::KeyboardModifiers mods); // pos vide : le pointeur a quitté la liste
+    int clipLineRow(QPoint pos) const; // la ligne du calque posé sur la ligne entre deux calques qu'Alt + clic écrête ou libère ; −1 ailleurs
+    QPoint hoverAt_;
+    std::unique_ptr<QObject> modifierWatch_; // Alt, Ctrl et Maj changent le pointeur sans que la souris bouge
     void deleteTarget();
     void toggleVisible(int layer);
     void target(int layer);
