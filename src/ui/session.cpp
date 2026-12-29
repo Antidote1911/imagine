@@ -4287,6 +4287,29 @@ std::vector<uint8_t> storedLevels(const img::Layer& layer, const img::DocumentCo
     return levels;
 }
 
+// Les niveaux que compare la Gomme magique en 32 bits (PhotoCraft #18065, #20165) : r, dans le document ; layer nul : tous les calques
+std::vector<int> floatLevels(const img::Document& doc, const img::Layer* layer, img::Rect r)
+{
+    const auto n = static_cast<size_t>(doc.color.format.channels());
+    const bool gray = n < 4;
+    std::vector<int> levels(static_cast<size_t>(r.w) * r.h * 4);
+    constexpr int kBand = 64;
+    const auto read = [&](int y, int rows) {
+        std::vector<float> px(static_cast<size_t>(r.w) * rows * n);
+        const img::Rect band{r.x, r.y + y, r.w, rows};
+        if (layer) img::readNative(layer->pixels, doc.color, band.translated(-layer->x, -layer->y), px.data());
+        else img::mergedNative(doc, band, px.data());
+        int* out = &levels[static_cast<size_t>(y) * r.w * 4];
+        for (const float* p = px.data(); p < px.data() + px.size(); p += n, out += 4) {
+            for (size_t c = 0; c < 3; ++c) out[c] = img::floatWandLevel(p[gray ? 0 : c], gray);
+            out[3] = static_cast<int>(std::clamp(p[n - 1], 0.f, 1.f) * 255 + 0.5f);
+        }
+    };
+    if (layer) img::parallelFor(static_cast<size_t>((r.h + kBand - 1) / kBand), [&](size_t i) { read(static_cast<int>(i) * kBand, std::min(kBand, r.h - static_cast<int>(i) * kBand)); });
+    else read(0, r.h);
+    return levels;
+}
+
 } // namespace
 
 bool Session::magicWand(QPoint at, int sampleSize, int tolerance, bool contiguous, bool antialias, bool allLayers, img::Mask::Op op)
@@ -6896,8 +6919,12 @@ bool Session::magicEraser(QPoint at, int tolerance, bool antialias, bool contigu
                                        : !rgb                            ? img::WandDistance::LargestChannel
                                        : f.sample == img::SampleType::F32 ? img::WandDistance::Spread
                                                                           : img::WandDistance::HalvedPairs;
-    img::Mask local = img::wandRegion(origin, area.w, area.h, sample.bytesPerLine(), at.x() - area.x, at.y() - area.y, tolerance, contiguous,
-                                      antialias && !rgb8, nullptr, nullptr, distance);
+    // En 32 bits, les valeurs au-delà du blanc restent distinctes ; Niveaux de gris avec tous les calques : non mesuré
+    const bool floats = f.sample == img::SampleType::F32 && (rgb || (f.mode == img::ColorMode::Grayscale && !allLayers));
+    img::Mask local = floats ? img::wandRegionLevels(floatLevels(doc_, allLayers ? nullptr : layer, area).data(), area.w, area.h, at.x() - area.x, at.y() - area.y, tolerance,
+                                                     contiguous, antialias, rgb)
+                             : img::wandRegion(origin, area.w, area.h, sample.bytesPerLine(), at.x() - area.x, at.y() - area.y, tolerance, contiguous,
+                                               antialias && !rgb8, nullptr, nullptr, distance);
     if (antialias && rgb8) img::magicEraserFringe(origin, area.w, area.h, sample.bytesPerLine(), at.x() - area.x, at.y() - area.y, tolerance, local);
     if (local.empty()) return false;
     std::vector<uint8_t> full(static_cast<size_t>(doc_.width()) * doc_.height(), 0);

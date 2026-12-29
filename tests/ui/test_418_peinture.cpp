@@ -316,6 +316,39 @@ private slots:
         for (int i = 0; i < 4096; ++i) zigzag[0].emplace_back(float(i * 2), i % 2 ? 513.f : 511.f);
         QVERIFY(flame(spec, zigzag).size() <= 160 + 128);
     }
+
+    // Gomme magique en 32 bits : niveaux en gamma 2,2 (RVB) ou linéaires (Niveaux de gris), distincts au-delà du blanc (PhotoCraft #18065, #20165)
+    void magicEraserAboveWhite()
+    {
+        const auto erased = [](img::ColorMode mode, const std::vector<float>& values, int tolerance, bool allLayers) {
+            const int n = static_cast<int>(values.size());
+            img::Document doc(n, 1);
+            doc.color.format = {mode, img::SampleType::F32};
+            doc.addLayer("Image");
+            img::Layer& layer = doc.layer(0);
+            layer.pixels.setColor(std::make_shared<const img::DocumentColor>(doc.color));
+            std::vector<float> px;
+            for (const float v : values) {
+                for (int c = 0; c < doc.color.format.colors(); ++c) px.push_back(v);
+                px.push_back(1);
+            }
+            img::writeNative(layer.pixels, doc.color, {0, 0, n, 1}, px.data());
+            Session s(std::move(doc), QStringLiteral("Image"));
+            s.magicEraser({0, 0}, tolerance, false, false, allLayers, 100, {255, 255, 255, 255});
+            QString out;
+            for (int x = 0; x < n; ++x) out += s.doc().layer(0).pixels.pixel(x, 0).a < 128 ? QLatin1Char('1') : QLatin1Char('0');
+            return out;
+        };
+        // RVB : 1 donne 255, 1,2 donne 277, 1,4 donne 297, 4 donne 479
+        for (const bool all : {false, true}) QCOMPARE(erased(img::ColorMode::Rgb, {1.f, 1.2f, 1.4f, 4.f}, 32, all), QStringLiteral("1100"));
+        // 0,2 donne 123 et 0,3 donne 148 : pris à 25, non à 24
+        QCOMPARE(erased(img::ColorMode::Rgb, {0.2f, 0.3f}, 25, false), QStringLiteral("11"));
+        QCOMPARE(erased(img::ColorMode::Rgb, {0.2f, 0.3f}, 24, false), QStringLiteral("10"));
+        // Niveaux de gris : 1 donne 255, 1,1 donne 281, 1,2 donne 306 ; 0,2 et 0,3 sont à 26 niveaux (51 et 77)
+        QCOMPARE(erased(img::ColorMode::Grayscale, {1.f, 1.1f, 1.2f}, 32, false), QStringLiteral("110"));
+        QCOMPARE(erased(img::ColorMode::Grayscale, {0.2f, 0.3f}, 26, false), QStringLiteral("11"));
+        QCOMPARE(erased(img::ColorMode::Grayscale, {0.2f, 0.3f}, 25, false), QStringLiteral("10"));
+    }
 };
 
 static const UiTestsIn<UiTest418Peinture> registered;

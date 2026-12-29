@@ -114,6 +114,11 @@ Mask wandRegion(const uint8_t* rgba, int w, int h, std::ptrdiff_t stride, int se
 // L'opacité compte comme avec anyOpacity.
 Mask wandRegionStored(const uint8_t* levels, int channels, int w, int h, int seedX, int seedY, int sampleSize, unsigned colors, int tolerance,
                       bool contiguous, bool antialias, const Mask* within = nullptr);
+// Gomme magique en 32 bits (PhotoCraft #18065, #20165) : levels, quatre niveaux par pixel (rouge, vert, bleu droits, sans plafond
+// au-delà du blanc, et l'alpha de 0 à 255), comparés comme wandRegion. spread : l'étendue des écarts entre deux couleurs opaques.
+Mask wandRegionLevels(const int* levels, int w, int h, int seedX, int seedY, int tolerance, bool contiguous, bool antialias, bool spread);
+// Le niveau d'une composante linéaire 32 bits : gamma 2,2 en RVB, linéaire en Niveaux de gris
+int floatWandLevel(float v, bool gray);
 // Lissage de la Gomme magique en RVB 8 bits (PhotoCraft #11996) : la région (sans lissage) garde ses pixels ; chaque
 // pixel hors région voisin (8 voisins) d'un pixel de la région est pris en partie, d'après son écart à la couleur cliquée
 void magicEraserFringe(const uint8_t* rgba, int w, int h, std::ptrdiff_t stride, int seedX, int seedY, int tolerance, Mask& region);

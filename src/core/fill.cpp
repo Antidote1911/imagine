@@ -921,6 +921,34 @@ Mask wandRegionStored(const uint8_t* levels, int channels, int w, int h, int see
     return regionBy(w, h, seedX, seedY, most, contiguous, antialias, far, fringe, inside);
 }
 
+int floatWandLevel(float v, bool gray)
+{
+    if (!(v > 0)) return 0; // NaN aussi
+    const double level = gray ? static_cast<double>(v * 255.0f + 0.5f) : 255.0 * std::pow(static_cast<double>(v), 1 / 2.2) + 0.5;
+    return static_cast<int>(std::min(std::floor(level), 1e6));
+}
+
+Mask wandRegionLevels(const int* levels, int w, int h, int seedX, int seedY, int tolerance, bool contiguous, bool antialias, bool spread)
+{
+    if (w <= 0 || h <= 0 || seedX < 0 || seedY < 0 || seedX >= w || seedY >= h) return Mask(w, h);
+    const auto at = [&](int x, int y) { return levels + (static_cast<size_t>(y) * w + x) * 4; };
+    const int* target = at(seedX, seedY);
+    const auto colour = [&](const int* p) {
+        int hi = 0, lo = 0;
+        for (int c = 0; c < 3; ++c) {
+            hi = std::max(hi, p[c] - target[c]);
+            lo = std::min(lo, p[c] - target[c]);
+        }
+        return spread && p[3] == 255 && target[3] == 255 ? hi - lo : std::max(hi, -lo);
+    };
+    const auto far = [&](int x, int y) {
+        const int* p = at(x, y);
+        return p[3] == 0 && target[3] == 0 ? 0 : std::max(std::abs(p[3] - target[3]), colour(p));
+    };
+    const auto fringe = [&](int x, int y) { return fringeCoverage(colour(at(x, y)) - tolerance, std::min(at(x, y)[3], target[3])); };
+    return regionBy(w, h, seedX, seedY, tolerance, contiguous, antialias, far, fringe, [](int, int) { return true; });
+}
+
 void magicEraserFringe(const uint8_t* rgba, int w, int h, std::ptrdiff_t stride, int seedX, int seedY, int tolerance, Mask& region)
 {
     if (w <= 0 || h <= 0 || seedX < 0 || seedY < 0 || seedX >= w || seedY >= h) return;
