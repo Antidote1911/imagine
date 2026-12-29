@@ -7699,10 +7699,16 @@ void Session::rotateImage(double degrees, img::Rgba8 fill, img::Resample method)
         img::rotateDocument(doc, degrees, img::withoutVariants(method), !boards && doc.color.format.mode != img::ColorMode::Indexed);
         if (doc.hasBackground()) img::fillBehind(doc.layer(0), doc.bounds(), fill);
         return true;
-    }, [this](img::Document made) {
-        const QSize before = docRect().size();
+    }, [this, degrees](img::Document made) {
+        const QSize before = docRect().size(), after(made.width(), made.height());
         if (doc_.hasSelection()) lastSelection_ = doc_.selection();
         doc_ = std::move(made);
+        // Un point d'échantillonnage suit le centre de son pixel, autour de celui de l'image (PhotoCraft #7372)
+        mapSamplers([=, a = degrees * std::numbers::pi / 180](QPoint p) {
+            const double x = p.x() + 0.5 - before.width() / 2.0, y = p.y() + 0.5 - before.height() / 2.0;
+            return QPoint(static_cast<int>(std::floor(after.width() / 2.0 + std::cos(a) * x - std::sin(a) * y + 1e-6)),
+                          static_cast<int>(std::floor(after.height() / 2.0 + std::sin(a) * x + std::cos(a) * y + 1e-6)));
+        });
         geometryChanged(before, tr("Rotation de l'image"), true);
     });
 }
