@@ -23818,6 +23818,26 @@ Use higher values to reduce the shakiness of brush strokes</translation>
         <source>Une couche montrée seule prend sa couleur, sur l&apos;image et dans le panneau Couches ; décochée, elle est en gris.</source>
         <translation>A channel shown alone takes its color, on the image and in the Channels panel; when off, it is gray.</translation>
     </message>
+    <message>
+        <source>Automatique</source>
+        <translation>Auto</translation>
+    </message>
+    <message>
+        <source>Échelle de l&apos;interface :</source>
+        <translation>UI Scale:</translation>
+    </message>
+    <message>
+        <source>Taille des menus, des panneaux et des boîtes ; Automatique suit l&apos;échelle de l&apos;écran.</source>
+        <translation>Size of the menus, panels and dialogs; Auto follows the screen&apos;s scale.</translation>
+    </message>
+    <message>
+        <source>Dessin à faible latence</source>
+        <translation>Low-Latency Drawing</translation>
+    </message>
+    <message>
+        <source>Montre chaque trait sans attendre le rafraîchissement de l&apos;écran ; l&apos;image peut se déchirer. Sous Wayland, toujours actif. Prend effet au prochain lancement.</source>
+        <translation>Shows each stroke without waiting for the screen refresh; the image may tear. Always on under Wayland. Takes effect at the next launch.</translation>
+    </message>
 </context>
 <context>
     <name>PresetManagerDialog</name>

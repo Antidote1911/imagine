@@ -252,6 +252,61 @@ private slots:
         QCOMPARE(icon(QStringLiteral("Neue Ebene")), layers);
         QVERIFY(i18n::englishOf(QStringLiteral("pas au catalogue")).isEmpty());
     }
+
+    // Préférences › Performances › Dessin à faible latence, sans effet par défaut (PhotoCraft #1343)
+    void lowLatency443()
+    {
+        const auto restore = qScopeGuard([] { QSettings().remove(QStringLiteral("prefs/lowLatency")); });
+        QSettings().remove(QStringLiteral("prefs/lowLatency"));
+        QVERIFY(!Preferences::load().lowLatency);
+        MainWindow w;
+        QVERIFY(open(w));
+        QTimer::singleShot(0, &w, [] {
+            QWidget* dlg = nullptr;
+            QTRY_VERIFY((dlg = QApplication::activeModalWidget()));
+            auto* box = dlg->findChild<QCheckBox*>(QStringLiteral("prefsLowLatency"));
+            QVERIFY(box && !box->isChecked());
+            box->click();
+            dlg->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+        });
+        w.command(QStringLiteral("edit.preferences.performance"))->trigger();
+        QVERIFY(Preferences::load().lowLatency);
+    }
+
+    // Préférences › Interface › Échelle de l'interface, de 75 à 300 % (PhotoCraft #611, #2678)
+    void uiScale443()
+    {
+        const auto restore = qScopeGuard([scale = qgetenv("QT_SCALE_FACTOR"), dpi = qgetenv("QT_ENABLE_HIGHDPI_SCALING"), had = qEnvironmentVariableIsSet("QT_SCALE_FACTOR"),
+                                          hadDpi = qEnvironmentVariableIsSet("QT_ENABLE_HIGHDPI_SCALING")] {
+            had ? qputenv("QT_SCALE_FACTOR", scale) : qunsetenv("QT_SCALE_FACTOR");
+            hadDpi ? qputenv("QT_ENABLE_HIGHDPI_SCALING", dpi) : qunsetenv("QT_ENABLE_HIGHDPI_SCALING");
+            QSettings().remove(QStringLiteral("prefs/uiScale"));
+        });
+        qunsetenv("QT_SCALE_FACTOR");
+        for (const int none : {0, 33, -100}) Preferences::applyUiScale(none);
+        QVERIFY(!qEnvironmentVariableIsSet("QT_SCALE_FACTOR"));
+        Preferences::applyUiScale(125);
+        QCOMPARE(qgetenv("QT_SCALE_FACTOR"), QByteArray("1.25"));
+        QCOMPARE(qgetenv("QT_ENABLE_HIGHDPI_SCALING"), QByteArray("0"));
+        Preferences::applyUiScale(200); // celle du lancement l'emporte
+        QCOMPARE(qgetenv("QT_SCALE_FACTOR"), QByteArray("1.25"));
+        // Choisie dans la boîte, elle est retenue
+        MainWindow w;
+        QVERIFY(open(w));
+        QTimer::singleShot(0, &w, [] {
+            QWidget* dlg = nullptr;
+            QTRY_VERIFY((dlg = QApplication::activeModalWidget()));
+            auto* box = dlg->findChild<QComboBox*>(QStringLiteral("prefsUiScale"));
+            QVERIFY(box);
+            QCOMPARE(box->count(), 17);
+            QCOMPARE(box->currentIndex(), 0);
+            box->setCurrentIndex(box->findData(150));
+            dlg->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+        });
+        w.command(QStringLiteral("edit.preferences.interface"))->trigger();
+        QCOMPARE(QSettings().value(QStringLiteral("prefs/uiScale")).toInt(), 150);
+        QCOMPARE(Preferences::load().uiScale, 150);
+    }
 };
 
 static const UiTestsIn<UiTest443ObjetsA> registered;

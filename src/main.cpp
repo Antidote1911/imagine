@@ -93,10 +93,13 @@ int main(int argc, char** argv)
     format.setBlueBufferSize(8);
     // Sans attente à la présentation : sous Wayland, Qt retient sinon chaque image déjà dessinée jusqu'au
     // rafraîchissement suivant et bloque la souris pendant ce temps, donc un trait a une image de retard de plus.
-    // Le compositeur évite les déchirures et cadence les mises à jour. Ailleurs, l'attente les évite : on la garde.
+    // Le compositeur évite les déchirures et cadence les mises à jour. Ailleurs, l'attente les évite : on la garde,
+    // sauf si Préférences › Performances › Dessin à faible latence l'enlève (PhotoCraft #1343).
     const bool unpaced = qEnvironmentVariableIsSet("WAYLAND_DISPLAY");
-    if (unpaced) format.setSwapInterval(0);
+    const QSettings saved(QStringLiteral("Imagine"), QStringLiteral("Imagine")); // avant QApplication, qui fixe la surface et l'échelle
+    if (unpaced || saved.value(QStringLiteral("prefs/lowLatency")).toBool()) format.setSwapInterval(0);
     QSurfaceFormat::setDefaultFormat(format);
+    Preferences::applyUiScale(saved.value(QStringLiteral("prefs/uiScale")).toInt());
     QApplication app(argc, argv);
     const bool resetKeys = launchkeys::resetHeld();
     if (unpaced && QGuiApplication::platformName().startsWith(QLatin1String("wayland"))) app.installEventFilter(new FrameCap(&app));

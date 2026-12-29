@@ -140,9 +140,14 @@ struct Preferences {
     static constexpr std::array<int, 4> kCacheTileSizes{128, 132, 1024, 1028};
     int cacheTileSize = 1028; // en milliers d'octets, comme dans Photoshop (voir GlView::pageTiles) ; au prochain lancement
     bool useGpu = true; // prend effet au prochain lancement
+    bool lowLatency = false; // dessin sans attendre l'écran ; au prochain lancement (PhotoCraft #1343)
     bool crashReports = false;
     // Interface : langue « fr » ou « en » (prend effet au prochain lancement)
     QString language;
+    // Échelle de l'interface en pour cent, à la place de celle de l'écran (0) ; au prochain lancement (PhotoCraft #611, #2678)
+    static constexpr std::array<int, 17> kUiScales{0, 75, 80, 85, 90, 95, 100, 105, 110, 115, 120, 125, 150, 175, 200, 250, 300};
+    int uiScale = 0;
+    static void applyUiScale(int percent); // avant QApplication
     bool showHomeRecentFiles = true;
     bool dynamicColorSliders = true; // pistes du panneau Couleur (PhotoCraft #2531)
     bool systemTitleBar = false; // cadre et boutons du système ; au prochain lancement (PhotoCraft #1271)

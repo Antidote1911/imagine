@@ -376,6 +376,14 @@ int Preferences::nearestRecoveryMinutes(int minutes)
     return best;
 }
 
+void Preferences::applyUiScale(int percent)
+{
+    // Un réglage donné au lancement l'emporte
+    if (std::ranges::find(kUiScales, percent) == kUiScales.end() || percent == 0 || qEnvironmentVariableIsSet("QT_SCALE_FACTOR")) return;
+    qputenv("QT_ENABLE_HIGHDPI_SCALING", "0"); // l'échelle de l'écran ne s'y ajoute pas
+    qputenv("QT_SCALE_FACTOR", QByteArray::number(percent / 100.));
+}
+
 Preferences Preferences::load()
 {
     QSettings s;
@@ -493,8 +501,10 @@ Preferences Preferences::load()
     p.quickCopyright = s.value(QStringLiteral("prefs/quickCopyright"), p.quickCopyright).toBool();
     p.quickSrgb = s.value(QStringLiteral("prefs/quickSrgb"), p.quickSrgb).toBool();
     p.useGpu = s.value(QStringLiteral("prefs/useGpu"), p.useGpu).toBool();
+    p.lowLatency = s.value(QStringLiteral("prefs/lowLatency"), false).toBool();
     p.crashReports = s.value(QStringLiteral("prefs/crashReports"), false).toBool();
     p.language = i18n::savedLanguage();
+    if (const int scale = s.value(QStringLiteral("prefs/uiScale"), 0).toInt(); std::ranges::find(kUiScales, scale) != kUiScales.end()) p.uiScale = scale;
     p.guideColor = s.value(QStringLiteral("prefs/guideColor"), p.guideColor).value<QColor>();
     p.guideStyle = std::clamp(s.value(QStringLiteral("prefs/guideStyle"), p.guideStyle).toInt(), 0, 1);
     p.artboardGuideColor = s.value(QStringLiteral("prefs/artboardGuideColor"), p.artboardGuideColor).value<QColor>();
@@ -647,7 +657,9 @@ void Preferences::save() const
     s.setValue(QStringLiteral("prefs/quickCopyright"), quickCopyright);
     s.setValue(QStringLiteral("prefs/quickSrgb"), quickSrgb);
     s.setValue(QStringLiteral("prefs/useGpu"), useGpu);
+    s.setValue(QStringLiteral("prefs/lowLatency"), lowLatency);
     s.setValue(QStringLiteral("prefs/crashReports"), crashReports);
+    s.setValue(QStringLiteral("prefs/uiScale"), uiScale);
     // Langue : n'est enregistrée qu'une fois choisie (sinon elle suit le système)
     if (language != i18n::savedLanguage() || s.contains(QStringLiteral("prefs/language"))) s.setValue(QStringLiteral("prefs/language"), language);
     s.setValue(QStringLiteral("prefs/guideColor"), guideColor);
@@ -966,6 +978,13 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     language->setCurrentIndex(std::max(0, language->findData(prefs.language)));
     presentation->addRow(QCoreApplication::translate("Preferences", "Langue de l'interface :"), language);
     presentation->addRow(QCoreApplication::translate("Preferences", "Taille du texte de l'interface :"), greyedCombo({QCoreApplication::translate("Preferences", "Petite")}));
+    auto* uiScale = new QComboBox;
+    uiScale->setObjectName(QStringLiteral("prefsUiScale"));
+    for (const int percent : Preferences::kUiScales)
+        uiScale->addItem(percent ? QStringLiteral("%1 %").arg(percent) : QCoreApplication::translate("Preferences", "Automatique"), percent);
+    uiScale->setCurrentIndex(std::max(0, uiScale->findData(prefs.uiScale)));
+    uiScale->setToolTip(QCoreApplication::translate("Preferences", "Taille des menus, des panneaux et des boîtes ; Automatique suit l'échelle de l'écran."));
+    presentation->addRow(QCoreApplication::translate("Preferences", "Échelle de l'interface :"), uiScale);
     auto* languageNote = new QLabel(QCoreApplication::translate("Preferences", "Les changements prendront effet au prochain lancement d'Imagine."));
     languageNote->setWordWrap(true);
     presentation->addRow(QString(), languageNote);
@@ -1554,6 +1573,10 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     gpuName->setWordWrap(true);
     gpuBox->addWidget(gpuName);
     gpuBox->addWidget(gpu);
+    auto* lowLatency = check(QCoreApplication::translate("Preferences", "Dessin à faible latence"), prefs.lowLatency);
+    lowLatency->setObjectName(QStringLiteral("prefsLowLatency"));
+    lowLatency->setToolTip(QCoreApplication::translate("Preferences", "Montre chaque trait sans attendre le rafraîchissement de l'écran ; l'image peut se déchirer. Sous Wayland, toujours actif. Prend effet au prochain lancement."));
+    gpuBox->addWidget(lowLatency);
     auto* gpuNote = new QLabel(QCoreApplication::translate("Preferences", "Prend effet au prochain lancement d'Imagine."));
     gpuNote->setEnabled(false);
     gpuBox->addWidget(gpuNote);
@@ -2551,8 +2574,10 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     prefs.quickCopyright = copyrightMetadata->isChecked();
     prefs.quickSrgb = quickSrgb->isChecked();
     prefs.useGpu = gpu->isChecked();
+    prefs.lowLatency = lowLatency->isChecked();
     prefs.crashReports = diagnostic->isChecked();
     prefs.language = language->currentData().toString();
+    prefs.uiScale = uiScale->currentData().toInt();
     return true;
 }
 
