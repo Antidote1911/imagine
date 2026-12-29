@@ -114,14 +114,20 @@ inline std::array<float, 3> rgbFloats(const QColor& c)
 
 enum class TrackScale; // scaledslider.h
 
-// Champ entier : avec la propriété « rangeAlert », un nombre hors plage tapé donne le plus proche, et une alerte de ce titre le dit
+// Champ entier : avec la propriété « rangeAlert », un nombre hors plage tapé donne le plus proche, et une alerte de ce titre le dit.
+// « emptyAlert » : un champ vidé garde sa valeur et le dit aussi ; ni Entrée ni refusesEmpty() ne valident alors la boîte
 class WholeFilterField : public QSpinBox {
+public:
+    bool refusesEmpty(); // OK sur le champ vidé : l'alerte, et la valeur d'avant
+
 protected:
     QValidator::State validate(QString& text, int& pos) const override;
     void fixup(QString& text) const override;
+    void keyPressEvent(QKeyEvent* event) override;
 
 private:
     std::optional<qlonglong> outside(QString text) const;
+    bool emptied(QString text) const;
 };
 
 class AdjustDialog : public QDialog {

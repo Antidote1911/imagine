@@ -1,5 +1,7 @@
 #include "warptextdialog.h"
 
+#include "adjustdialogs.h"
+
 #include <QComboBox>
 #include <QDialog>
 #include <QDialogButtonBox>
@@ -13,6 +15,7 @@
 #include <QSlider>
 #include <QSpinBox>
 #include <QVBoxLayout>
+#include <algorithm>
 #include <array>
 
 bool askWarpText(QWidget* parent, img::TextContent& t, const std::function<void(const img::TextContent&)>& preview)
@@ -57,7 +60,7 @@ bool askWarpText(QWidget* parent, img::TextContent& t, const std::function<void(
 
     // Inflexion, Distorsion horizontale, Distorsion verticale : curseur et champ, -100 … 100 %
     auto* grid = new QGridLayout;
-    QSpinBox* fields[3] = {};
+    WholeFilterField* fields[3] = {};
     QSlider* sliders[3] = {};
     QLabel* labels[3] = {};
     const QString titles[3] = {QObject::tr("Inflexion :"), QObject::tr("Distorsion horizontale :"), QObject::tr("Distorsion verticale :")};
@@ -65,10 +68,13 @@ bool askWarpText(QWidget* parent, img::TextContent& t, const std::function<void(
     const char* objectNames[3] = {"warpTextBend", "warpTextHDistort", "warpTextVDistort"};
     for (int k = 0; k < 3; ++k) {
         labels[k] = new QLabel(titles[k]);
-        fields[k] = new QSpinBox;
+        fields[k] = new WholeFilterField;
         fields[k]->setObjectName(QLatin1String(objectNames[k]));
         fields[k]->setRange(-100, 100);
         fields[k]->setSuffix(QStringLiteral(" %"));
+        fields[k]->setProperty("rangeAlert", dlg.windowTitle());
+        fields[k]->setProperty("rangeUnit", QStringLiteral(" %"));
+        fields[k]->setProperty("emptyAlert", true);
         fields[k]->setValue(static_cast<int>(std::lround(values[k])));
         sliders[k] = new QSlider(Qt::Horizontal);
         sliders[k]->setRange(-100, 100);
@@ -84,7 +90,12 @@ bool askWarpText(QWidget* parent, img::TextContent& t, const std::function<void(
 
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, Qt::Vertical);
     buttons->button(QDialogButtonBox::Cancel)->setText(QObject::tr("Annuler"));
-    QObject::connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
+    // OK sur un champ vidé : l'alerte, la valeur d'avant, et la boîte reste ouverte (PhotoCraft #32429). OK ne prend pas le
+    // clavier au clic, sinon le champ qu'il quitte serait déjà rempli
+    buttons->button(QDialogButtonBox::Ok)->setFocusPolicy(Qt::TabFocus);
+    QObject::connect(buttons, &QDialogButtonBox::accepted, &dlg, [&] {
+        if (std::ranges::none_of(fields, &WholeFilterField::refusesEmpty)) dlg.accept();
+    });
     QObject::connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
     root->addWidget(buttons, 0, Qt::AlignTop);
 

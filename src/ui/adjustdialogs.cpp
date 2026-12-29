@@ -601,9 +601,34 @@ QValidator::State WholeFilterField::validate(QString& text, int& pos) const
 void WholeFilterField::fixup(QString& text) const
 {
     const auto typed = outside(text);
+    if (!typed && emptied(text)) {
+        text = prefix() + textFromValue(value()) + suffix();
+        return tellRange(const_cast<WholeFilterField*>(this), minimum(), maximum(), 0, true);
+    }
     if (!typed) return QSpinBox::fixup(text);
     text = prefix() + textFromValue(static_cast<int>(std::clamp<qlonglong>(*typed, minimum(), maximum()))) + suffix();
     tellRange(const_cast<WholeFilterField*>(this), minimum(), maximum(), 0);
+}
+
+bool WholeFilterField::emptied(QString text) const
+{
+    if (!property("emptyAlert").toBool()) return false;
+    if (!prefix().isEmpty() && text.startsWith(prefix())) text.remove(0, prefix().size());
+    if (const QString unit = suffix().trimmed(); !unit.isEmpty() && text.trimmed().endsWith(unit)) text = text.trimmed().chopped(unit.size());
+    return text.trimmed().isEmpty();
+}
+
+bool WholeFilterField::refusesEmpty()
+{
+    if (!emptied(lineEdit()->text())) return false;
+    interpretText();
+    return true;
+}
+
+void WholeFilterField::keyPressEvent(QKeyEvent* event)
+{
+    if ((event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter) && refusesEmpty()) return;
+    QSpinBox::keyPressEvent(event);
 }
 
 std::optional<qlonglong> WholeFilterField::outside(QString text) const
