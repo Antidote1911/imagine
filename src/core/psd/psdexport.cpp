@@ -1050,7 +1050,7 @@ void Writing::run()
     const bool typed = !flatMode && mode != ColorMode::Multichannel && std::any_of(doc_.layers().begin(), doc_.layers().end(), [](const Layer& l) { return l.text != nullptr; });
     if (!typed && !doc_.textStyles.character.empty())
         out_.warn(translate("core", "Les styles de caractères ne sont pas enregistrés : un PSD les garde dans ses calques de texte, et ce document n'en a pas."));
-    if (!typed && !doc_.textStyles.paragraph.empty())
+    if (!typed && (!doc_.textStyles.paragraph.empty() || doc_.textStyles.basic != TextStyle{})) // celui de base compte aussi (PhotoCraft #31482)
         out_.warn(translate("core", "Les styles de paragraphes ne sont pas enregistrés : un PSD les garde dans ses calques de texte, et ce document n'en a pas."));
     if (doc_.psd) out_.globals = doc_.psd->blocks;
     for (const Block& b : out_.globals)

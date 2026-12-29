@@ -3,6 +3,7 @@
 // change que la matrice.
 #include "psdmap.h"
 #include "enginedata.h"
+#include "psdbasicstyle.h"
 #include "psdtextpath.h"
 
 #include "../geometry.h"
@@ -772,10 +773,11 @@ void writeDynamic(Descriptor& text, std::optional<DynamicText> dynamic)
 struct Parsed {
     TextContent text;
     std::vector<TextStyle> charStyles, paragraphStyles; // feuilles nommées
+    TextStyle basic; // le style de paragraphe de base, s'il fixe quelque chose
     std::optional<size_t> pathFrame;
 };
 
-std::optional<Parsed> parseText(View data, const E* txt2, const CmykSpace* cmyk)
+std::optional<Parsed> parseText(View data, const E* txt2, const CmykSpace* cmyk, double dpi)
 {
     const auto t = parseTySh(data);
     if (!t) return std::nullopt;
@@ -1031,6 +1033,7 @@ std::optional<Parsed> parseText(View data, const E* txt2, const CmykSpace* cmyk)
         };
         named(*sheets.chars, sheets.normalChar, false, out.charStyles);
         named(*sheets.paragraphs, sheets.normalParagraph, true, out.paragraphStyles);
+        if (const E* basic = engine->path({"ResourceDict", kBasicParagraph})) out.basic = readBasicParagraph(*basic, dpi, cmyk);
     }
 
     if (t->warp) {
@@ -1247,7 +1250,7 @@ E fontEntry(const std::string& name)
     return E::dict({{"Name", E::string(name)}, {"Script", E::of(0)}, {"FontType", E::of(1)}, {"Synthetic", E::of(0)}});
 }
 
-E buildEngine(const TextContent& t, const std::optional<E>& old, const TextStyles& styles, bool onPath)
+E buildEngine(const TextContent& t, const std::optional<E>& old, const TextStyles& styles, double dpi, bool onPath)
 {
     E e = old && old->isDict() ? *old : E::dict();
     for (const char* key : {"EngineDict", "ResourceDict"})
@@ -1429,13 +1432,11 @@ E buildEngine(const TextContent& t, const std::optional<E>& old, const TextStyle
         res.set("StyleSheetSet", E::list(std::move(set)));
         std::vector<E> pset{normalParagraph ? *normalParagraph : E::dict({{"Name", E::string("Normal RGB")}, {"DefaultStyleSheet", E::of(0)}, {"Properties", paragraphData(ParaStyle{})}})};
         if (pset.front().get("DefaultStyleSheet")) pset.front().set("DefaultStyleSheet", E::of(0)); // les feuilles ont changé de rang
-        // Le style de paragraphe de base n'est pas dans le fichier : ce qu'un style en tient reste avec lui
-        const uint32_t inherited = ParaPatch::between(ParaStyle{}, resolvedParagraph(styles, {})).fields;
         for (size_t i = 0; i < styles.paragraph.size(); ++i) {
             const TextStyle& s = styles.paragraph[i];
             std::vector<E> names;
             for (const auto& [name, field] : kParaAttrs)
-                if ((s.paras.fields | inherited) & field) names.push_back(E::string(std::string(name)));
+                if (s.paras.fields & field) names.push_back(E::string(std::string(name)));
             pset.push_back(E::dict({{"Name", E::string(s.name)}, {"DefaultStyleSheet", E::of(paragraphChars[i])}, {"Parent", E::of(0)},
                                     {"Properties", paragraphData(resolvedParagraph(styles, s.name))}, {kSetAttrs, E::list(std::move(names))}}));
         }
@@ -1443,6 +1444,8 @@ E buildEngine(const TextContent& t, const std::optional<E>& old, const TextStyle
         res.set("TheNormalStyleSheet", E::of(0));
         res.set("TheNormalParagraphSheet", E::of(0));
     }
+    if (auto basic = basicParagraphEntry(styles.basic, dpi)) res.set(kBasicParagraph, std::move(*basic));
+    else res.erase(kBasicParagraph);
     std::vector<E> fontSet;
     const std::vector<E> kept = listOf(res.get("FontSet"));
     for (size_t i = 0; i < fonts.size(); ++i) fontSet.push_back(i < kept.size() ? kept[i] : fontEntry(fonts[i]));
@@ -1451,7 +1454,7 @@ E buildEngine(const TextContent& t, const std::optional<E>& old, const TextStyle
     return e;
 }
 
-TySh buildText(const TextContent& t, const std::optional<TySh>& old, const TextStyles& styles, std::array<double, 4> ink, bool onPath)
+TySh buildText(const TextContent& t, const std::optional<TySh>& old, const TextStyles& styles, double dpi, std::array<double, 4> ink, bool onPath)
 {
     TySh out;
     if (old) out.text = old->text;
@@ -1474,7 +1477,7 @@ TySh buildText(const TextContent& t, const std::optional<TySh>& old, const TextS
         for (const char* side : {"Left", "Top ", "Rght", "Btom"}) d.with(side, Value::unit("#Pnt", box[i++]));
         out.text.set(key, Value::obj(std::move(d)));
     }
-    out.text.set("EngineData", Value::rawData(writeEngine(buildEngine(t, old ? engineOf(*old) : std::nullopt, styles, onPath))));
+    out.text.set("EngineData", Value::rawData(writeEngine(buildEngine(t, old ? engineOf(*old) : std::nullopt, styles, dpi, onPath))));
     writeDynamic(out.text, t.dynamic);
     if (t.warped()) {
         out.warp = Descriptor("warp")
@@ -1602,6 +1605,17 @@ const Block* typeBlock(const std::vector<Block>& blocks)
 
 } // namespace
 
+// Les styles d'un calque rejoignent ceux du document : pour chaque nom, le premier lu compte, comme pour le style de base
+static void adoptStyles(TextStyles& to, Parsed& p)
+{
+    for (const bool paragraph : {false, true}) {
+        auto& list = paragraph ? to.paragraph : to.character;
+        for (TextStyle& s : paragraph ? p.paragraphStyles : p.charStyles)
+            if (!findTextStyle(to, paragraph, s.name)) list.push_back(std::move(s));
+    }
+    if (to.basic == TextStyle{}) to.basic = std::move(p.basic);
+}
+
 // Les textes du document, écrits calque après calque, puis leur bloc commun
 struct TextState {
     std::shared_ptr<const E> txt2;
@@ -1616,15 +1630,25 @@ struct TextState {
     };
     std::vector<Entry> changed;
     bool any = false;
+    bool restyled = false; // les styles du document ne sont plus ceux que ses calques gardent
 
     explicit TextState(const Export& out)
     {
         if (out.doc.psd) txt2 = parseTxt2(out.doc.psd->blocks);
         if (txt2) next = listOf(txt2->path({"1", "1"})).size();
+        TextStyles kept;
         for (const Layer& l : out.doc.layers())
-            if (const Block* b = l.text && l.psd ? typeBlock(l.psd->blocks) : nullptr)
+            if (const Block* b = l.text && l.psd ? typeBlock(l.psd->blocks) : nullptr) {
                 if (const auto t = parseTySh(*b->data))
                     if (const auto i = textIndex(*t)) next = std::max(next, *i + 1);
+                if (auto p = parseText(*b->data, txt2.get(), out.ctx.cmyk.get(), out.ctx.dpi)) adoptStyles(kept, *p);
+            }
+        // Leur ordre ne compte pas : celui des calques lus n'est pas toujours celui de l'ouverture
+        const TextStyles& now = out.doc.textStyles;
+        const auto same = [](const std::vector<TextStyle>& a, const std::vector<TextStyle>& b) {
+            return a.size() == b.size() && std::ranges::all_of(a, [&b](const TextStyle& s) { return std::ranges::find(b, s) != b.end(); });
+        };
+        restyled = kept.basic != now.basic || !same(kept.character, now.character) || !same(kept.paragraph, now.paragraph);
     }
 };
 
@@ -1634,16 +1658,12 @@ std::shared_ptr<const TextContent> readText(Import& in, View tysh, const std::st
         in.txt2Read = true;
         in.txt2 = parseTxt2(in.file.blocks);
     }
-    auto p = parseText(tysh, in.txt2.get(), in.ctx.cmyk.get());
+    auto p = parseText(tysh, in.txt2.get(), in.ctx.cmyk.get(), in.ctx.dpi);
     if (!p) return nullptr;
     p->text.tabs = TextContent::TabStop::at(in.ctx.dpi);
     if (p->pathFrame && !p->text.onPath())
         in.warn(layerNote(layer, translate("core", "texte sur un tracé illisible, conservé dans le PSD. L’édition dans Imagine affiche le texte à plat")));
-    for (const bool paragraph : {false, true}) {
-        auto& to = paragraph ? in.doc.textStyles.paragraph : in.doc.textStyles.character;
-        for (TextStyle& s : paragraph ? p->paragraphStyles : p->charStyles)
-            if (!findTextStyle(in.doc.textStyles, paragraph, s.name)) to.push_back(std::move(s));
-    }
+    adoptStyles(in.doc.textStyles, *p);
     return std::make_shared<const TextContent>(std::move(p->text));
 }
 
@@ -1678,7 +1698,7 @@ bool writeText(Export& out, const Layer& l, std::vector<Block>& raw)
             ? std::make_shared<const TextContent>(l.text->withoutAlternates(lost)) : l.text;
     if (lost) out.warn(layerNote(l.name, translate("core", "des variantes de glyphes ne tiennent pas dans un PSD : elles restent dessinées, et leur caractère d'origine revient si le texte y est modifié")));
     if (linesOnLowerHalf(*text)) out.warn(layerNote(l.name, translate("core", "texte sur un tracé enregistré sans la moitié opposée : ses lignes suivantes reviendront à la suite de la première")));
-    const auto was = block ? parseText(*block->data, state.txt2.get(), out.ctx.cmyk.get()) : std::nullopt;
+    const auto was = block ? parseText(*block->data, state.txt2.get(), out.ctx.cmyk.get(), out.ctx.dpi) : std::nullopt;
     const auto pathFrame = was && was->text.box == text->box && was->text.onPath() == text->onPath() ? was->pathFrame : std::nullopt;
     std::optional<TySh> made;
     bool changed = true;
@@ -1715,7 +1735,10 @@ bool writeText(Export& out, const Layer& l, std::vector<Block>& raw)
             }
         if (!safe(text->m)) return false;
         if (text->inArea()) out.warn(layerNote(l.name, translate("core", "texte dans une forme enregistré comme texte de paragraphe, dans le cadre de la forme")));
-        made = buildText(*text, old, out.doc.textStyles, ink, pathFrame.has_value());
+        made = buildText(*text, old, out.doc.textStyles, out.ctx.dpi, ink, pathFrame.has_value());
+    } else if (state.restyled) { // le texte n'a pas changé, ses feuilles de style si
+        if (!made) made = *old;
+        made->text.set("EngineData", Value::rawData(writeEngine(buildEngine(*text, engineOf(*old), out.doc.textStyles, out.ctx.dpi, pathFrame.has_value()))));
     }
     // Chaque texte a son propre rang dans Txt2
     const auto had = old ? textIndex(*old) : std::nullopt;
@@ -1810,7 +1833,7 @@ void restoreHyphenation(Document& doc)
         const bool limits = unset(&ParaStyle::hyphenation), spacings = unset(&ParaStyle::spacing);
         if (!limits && !spacings) continue;
         if (!std::exchange(read, true) && doc.psd) txt2 = parseTxt2(doc.psd->blocks);
-        const auto was = parseText(*block->data, txt2.get(), nullptr);
+        const auto was = parseText(*block->data, txt2.get(), nullptr, doc.resolution);
         if (!was) continue;
         const std::vector<ParaStyle> found = was->text.paraStyles();
         const bool same = was->text.text == l.text->text && found.size() == styles.size();

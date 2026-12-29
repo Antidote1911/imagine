@@ -54181,6 +54181,13 @@ void testPsdStylesWithoutText()
     CHECK(told(d) == Told(1, 0));
     d.textStyles.paragraph.push_back({"Centré", {}, {}});
     CHECK(told(d) == Told(1, 1));
+    { // un style de paragraphe de base modifié en est un aussi (PhotoCraft #31482)
+        Document basic(40, 30);
+        basic.addLayer("Calque");
+        basic.textStyles.basic.paras.fields = ParaPatch::Hyphenate;
+        basic.textStyles.basic.paras.value.hyphenate = true;
+        CHECK(told(basic) == Told(0, 1));
+    }
     Document flat = d;
     CHECK(convertMode(flat, ColorMode::Grayscale, true, "Fond"));
     convertToBitmap(flat, {}, "Fond");
@@ -54337,6 +54344,95 @@ void testPsdParagraphStyleCharacters()
         CHECK(!first.hasFeature(S::Salt));
         CHECK(second.paraStyle.empty() && second.charStyle.empty() && second.size == 48 && !second.has(S::Underline));
     }
+}
+
+// Le style de paragraphe de base garde dans un PSD ce qu'il fixe, et rien d'autre (PhotoCraft #31482)
+void testPsdBasicParagraph()
+{
+    using P = CharPatch;
+    using S = CharStyle;
+    using Q = ParaPatch;
+    const auto reopened = [](const Document& d, const char* hidden = nullptr) {
+        std::string error;
+        std::vector<uint8_t> bytes = writePsd(d, error);
+        CHECK(!bytes.empty() && error.empty());
+        if (hidden) {
+            const std::string key = std::string("/") + hidden + " ";
+            for (auto it = bytes.begin(); (it = std::search(it, bytes.end(), key.begin(), key.end())) != bytes.end(); ++it) it[1] = 'X';
+        }
+        Document back(1, 1);
+        CHECK(readPsd(bytes, back, error));
+        return back;
+    };
+    const auto document = [](const TextStyles& styles, const std::string& paragraph) {
+        Document d(400, 200);
+        d.resolution = 300;
+        d.textStyles = styles;
+        TextContent t;
+        t.text = "texte";
+        t.firstStyle() = resolvedCharacter(styles, paragraph, {});
+        t.firstPara() = resolvedParagraph(styles, paragraph);
+        t.paraStyle = paragraph;
+        t.family = "Georgia";
+        t.size = 200;
+        d.layer(d.addLayer("texte")).text = std::make_shared<const TextContent>(t);
+        return d;
+    };
+    TextStyles styles;
+    CharPatch c;
+    c.fields = P::Family | P::FontStyle | P::Size | P::Color | P::Leading | P::Tracking | P::Kern | P::HScale | P::Shift | P::Language | P::Digits;
+    c.styles = S::Underline | S::AllCaps | S::SmallCaps;
+    c.openType = S::Onum | S::Dlig;
+    c.stylisticSets = 4;
+    c.value.family = "Georgia", c.value.style = "Bold Italic", c.value.size = 125, c.value.color = {1, 0.5f, 0}, c.value.tracking = 30, c.value.kerning = S::Kerning::Optical;
+    c.value.hscale = 75, c.value.baselineShift = 25, c.value.language = "fr", c.value.digits = S::Digits::Tamil;
+    c.value.styles = S::Underline | S::SmallCaps, c.value.openType |= S::Onum | S::Dlig, c.value.stylisticSets = 4;
+    styles.basic.chars.add(c);
+    ParaPatch q;
+    q.fields = Q::Alignment | Q::Direction | Q::SpaceAfter | Q::Hyphenate | Q::HyphenLimit | Q::Spacings | Q::Hanging | Q::AutoLeading;
+    q.value.justify = ParaStyle::Justify::LastCenter, q.value.direction = ParaStyle::Direction::Rtl, q.value.spaceAfter = 50, q.value.hyphenate = true, q.value.hyphenation.limit = 3;
+    q.value.spacing.word = {0.5f, 0.75f, 2}, q.value.hangingPunctuation = true, q.value.autoLeading = 150;
+    styles.basic.paras.add(q);
+    TextStyles named = styles;
+    named.paragraph.push_back({"Hérite", {}, {}});
+    TextStyle left{"Gauche", {}, {}};
+    left.paras.fields = Q::Alignment; // la valeur de départ, qui n'est pas celle du style de base
+    left.chars.fields = P::Size;
+    named.paragraph.push_back(left);
+    for (const auto& [set, paragraph] : {std::pair(styles, std::string()), std::pair(named, std::string("Gauche"))}) {
+        const Document d = document(set, paragraph);
+        Document back = reopened(d);
+        for (int again = 0; again < 2; ++again) { // le second enregistrement part des données du premier
+            CHECK(back.textStyles.basic == set.basic);
+            CHECK(back.textStyles.paragraph.size() == set.paragraph.size() && back.textStyles.character.empty());
+            for (size_t i = 0; i < std::min(set.paragraph.size(), back.textStyles.paragraph.size()); ++i) {
+                const TextStyle &a = back.textStyles.paragraph[i], &b = set.paragraph[i];
+                CHECK(a.name == b.name && a.paras.fields == b.paras.fields && a.chars.fields == b.chars.fields && !a.chars.styles && !a.chars.openType);
+            }
+            CHECK(back.layer(0).text->size == 200 && back.layer(0).text->family == "Georgia" && back.layer(0).text->paraStyle == paragraph);
+            back = reopened(back);
+        }
+    }
+    { // l'entrée telle que PhotoCraft l'écrit : longueurs en points, un réglage pour toutes les autres fonctions OpenType
+        const TextStyle b = reopened(document(styles, {}), "Imagine").textStyles.basic;
+        const CharStyle &s = b.chars.value, &w = c.value;
+        CHECK((b.chars.fields & c.fields) == c.fields && b.chars.styles == c.styles && (b.chars.openType & c.openType) == c.openType);
+        CHECK(s.family == w.family && s.style == w.style && std::abs(s.size - 125) < 1e-3f && s.color == w.color && s.leading == 0 && s.tracking == 30 && s.kerning == w.kerning && s.kern == 0);
+        CHECK(std::abs(s.hscale - 75) < 1e-3f && std::abs(s.baselineShift - 25) < 1e-3f && s.language == "fr" && s.digits == w.digits && s.styles == w.styles && s.openType == w.openType && s.stylisticSets == 4);
+        const ParaStyle &a = b.paras.value, &v = q.value;
+        CHECK(b.paras.fields == q.fields && a.justify == v.justify && a.direction == v.direction && std::abs(a.spaceAfter - 50) < 1e-3f && a.hyphenate && a.hyphenation == v.hyphenation);
+        CHECK(a.spacing == v.spacing && a.hangingPunctuation && std::abs(a.autoLeading - 150) < 1e-3f);
+    }
+    // Sans réglage, la feuille normale du calque n'en est pas un ; retirés, ils ne reviennent pas du fichier d'avant
+    CHECK(reopened(document({}, {})).textStyles == TextStyles{});
+    Document cleared = reopened(document(styles, {}));
+    cleared.textStyles = {};
+    CHECK(reopened(cleared).textStyles == TextStyles{});
+    // Le texte n'a pas changé, les styles du document oui : ils s'enregistrent quand même
+    Document later = reopened(document({}, {}));
+    later.textStyles = named;
+    const Document kept = reopened(later);
+    CHECK(kept.textStyles.basic == named.basic && kept.textStyles.paragraph.size() == 2 && *kept.layer(0).text == *later.layer(0).text);
 }
 
 void testTextStyles()
@@ -57538,6 +57634,7 @@ static void testTinyEllipses()
     X(testPsdStylesWithoutText) \
     X(testPsdStyleSetAttributes) \
     X(testPsdParagraphStyleCharacters) \
+    X(testPsdBasicParagraph) \
     X(testFillInks) \
     X(testDynamicText) \
     X(testTextNamesAndScale) \
