@@ -564,10 +564,30 @@ void MainWindow::updateActions()
         commands_[QStringLiteral("layer.delete.hiddenLayers")]->setEnabled(s && s->canRemoveHiddenLayers());
         commands_[QStringLiteral("image.applyImage")]->setEnabled(s && s->doc().activeLayer() && (s->grayTarget() || s->doc().activeLayer()->hasPixels()));
         {
-            int blocks = 0;
-            if (s)
-                for (int i : s->doc().selectedBlocks()) blocks += !s->doc().layer(i).background;
-            commands_[QStringLiteral("layer.arrange.reverse")]->setEnabled(blocks >= 2 && s->doc().selectedShareParent());
+            // Rien ne se dispose avec l'arrière-plan parmi les calques choisis. Le calque du haut du document grise En avant, celui du
+            // bas En arrière-plan ; Premier plan et En arrière seulement s'il est choisi seul. Les bouts d'un groupe et un document à
+            // plans de travail ne grisent rien (PhotoCraft #30465)
+            const std::vector<int> chosen = s ? s->doc().selectedLayers() : std::vector<int>{};
+            const auto layerOf = [&](int i) -> const img::Layer& { return s->doc().layer(i); };
+            const bool movable = !chosen.empty() && std::ranges::none_of(chosen, [&](int i) { return layerOf(i).background; });
+            commands_[QStringLiteral("layer.arrange.reverse")]->setEnabled(movable && s->doc().selectedBlocks().size() >= 2 && s->doc().selectedShareParent());
+            bool top = false, lowest = false;
+            if (movable) {
+                const int count = s->doc().layerCount();
+                bool boards = false;
+                int low = -1;
+                for (int i = 0; i < count; ++i) {
+                    boards = boards || layerOf(i).artboard;
+                    if (low < 0 && !layerOf(i).background && s->doc().parentOf(i) < 0) low = i;
+                }
+                top = !boards && s->doc().isSelected(count - 1);
+                lowest = !boards && low >= 0 && s->doc().isSelected(low);
+            }
+            const bool lone = chosen.size() == 1;
+            commands_[QStringLiteral("layer.arrange.bringToFront")]->setEnabled(movable && !(top && lone));
+            commands_[QStringLiteral("layer.arrange.bringForward")]->setEnabled(movable && !top);
+            commands_[QStringLiteral("layer.arrange.sendBackward")]->setEnabled(movable && !(lowest && lone));
+            commands_[QStringLiteral("layer.arrange.sendToBack")]->setEnabled(movable && !lowest);
         }
         commands_[QStringLiteral("layer.matting.defringe")]->setEnabled(s && s->canMatte());
         commands_[QStringLiteral("layer.matting.colorDecontaminate")]->setEnabled(s && s->canDecontaminate());

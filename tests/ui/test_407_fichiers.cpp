@@ -365,12 +365,13 @@ private slots:
                 if (m->actions().contains(w.command(QLatin1String(id)))) return m->menuAction();
             return nullptr;
         };
-        const char* ids[] = {"image.mode.rgb", "filter.blur.gaussianBlur", "layer.arrange.bringToFront", "edit.transform.scale"};
+        const char* ids[] = {"image.mode.rgb", "filter.blur.gaussianBlur", "layer.arrange.sendToBack", "edit.transform.scale"};
         QTRY_VERIFY(!w.command(QStringLiteral("image.mode.rgb"))->isEnabled());
         for (const char* id : ids) QVERIFY2(menuOf(id) && !menuOf(id)->isEnabled(), id);
         QVERIFY(menuOf("workspace.reset") && menuOf("workspace.reset")->isEnabled());
         Session* s = w.newDocument(20, 20, true)->session();
         s->addLayer();
+        s->addLayer(); // un calque seul au-dessus de l'Arrière-plan n'a où aller
         for (const char* id : ids) QTRY_VERIFY2(menuOf(id)->isEnabled(), id);
     }
 
