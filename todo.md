@@ -146,8 +146,8 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       la couleur sans source, Recouvrement, Zone de mise au point, Sélectionner le ciel, Supprimer l'arrière-plan (#5830, #10609,
       #10610, #25767) ; échantillons de couleur qui suivent la rotation paramétrée (#7372).
 - [ ] Étapes `.atn` encore gardées sans être jouées : Flou de forme avec
-      une forme nommée, Remplacement de couleur d'une couleur choisie seule, Correspondance de couleurs avec un profil,
-      Recouvrement à largeur fractionnaire.
+      une forme nommée, Remplacement de couleur d'une couleur choisie seule
+      et Correspondance de couleurs avec un profil.
 - [x] Panneaux et vue (`test_424_objetsb.cpp`) : Navigation garde son image pendant un trait (#1631) ; compte sans cache de
       l'Histogramme gardé d'un calque à l'autre (#125) ; Suppr et Renommer dans l'Historique ; molette avec Maj, Alt ou Ctrl et
       geste qui sort d'un champ de la barre d'options (#19749, #5473) ; ajustement d'ouverture refait si la fenêtre change encore
