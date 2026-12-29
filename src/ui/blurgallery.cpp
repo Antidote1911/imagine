@@ -176,6 +176,13 @@ QJsonObject pathValues(const img::BlurPath& path, bool shapes = false)
     if (shapes) {
         out["centered"] = path.centered;
         out["ends"] = QJsonArray{path.ends[0].speed, path.ends[0].angle, path.ends[1].speed, path.ends[1].angle};
+        // Une courbure s'ajoute au bout : une version d'Imagine qui n'en lit pas refuse l'état au lieu de la perdre
+        if (path.ends[0].bend != 0 || path.ends[1].bend != 0) {
+            QJsonArray ends = out["ends"].toArray();
+            ends.append(path.ends[0].bend);
+            ends.append(path.ends[1].bend);
+            out["ends"] = ends;
+        }
     }
     return out;
 }
@@ -196,11 +203,14 @@ bool readPath(const QJsonObject& v, img::BlurPath& path, bool shapes = false)
     path.ends = {};
     if (!shapes) return true;
     const auto ends = v["ends"].toArray();
-    if (!v["centered"].isBool() || ends.size() != 4) return false;
+    if (!v["centered"].isBool() || (ends.size() != 4 && ends.size() != 6)) return false;
     path.centered = v["centered"].toBool();
     for (const int i : {0, 1}) {
         if (!within(ends[2 * i], 0, 200) || !within(ends[2 * i + 1], -180, 180)) return false;
         path.ends[size_t(i)] = {float(ends[2 * i].toDouble()), float(ends[2 * i + 1].toDouble())};
+        if (ends.size() == 4) continue;
+        if (!within(ends[4 + i], -180, 180)) return false;
+        path.ends[size_t(i)].bend = float(ends[4 + i].toDouble());
     }
     return true;
 }
@@ -312,7 +322,7 @@ std::optional<Gallery> decode(const QString& text, int& kind)
     return gallery;
 }
 
-enum Part { None, Center, Pivot, Ring, Axis, Feather, Round, Turn, Focus, Transition, PathPoint, PathLine, Shape };
+enum Part { None, Center, Pivot, Ring, Axis, Feather, Round, Turn, Focus, Transition, PathPoint, PathLine, Shape, Bend };
 struct Handle {
     Part part = None;
     int index = 0;
@@ -377,17 +387,19 @@ private:
         }
     };
     Control amount_{}, taper_{};
-    // Un curseur par réglage des formes de flou : vitesse et direction du premier point, puis du dernier
-    std::array<Control, 4> shapes_{};
+    // Un curseur par réglage des formes de flou : vitesse, direction et courbure du premier point, puis du dernier
+    std::array<Control, 6> shapes_{};
     QCheckBox *centered_ = nullptr, *editShapes_ = nullptr;
     QComboBox* noiseKind_ = nullptr;
     float& shape(int i)
     {
-        auto& end = gallery_.path().ends[size_t(i / 2)];
-        return i % 2 ? end.angle : end.speed;
+        auto& end = gallery_.path().ends[size_t(i / 3)];
+        return i % 3 == 0 ? end.speed : i % 3 == 1 ? end.angle : end.bend;
     }
     // La flèche d'un bout : sa base, à la distance de l'anneau, sa pointe, plus loin de la longueur du flou
     std::pair<QPointF, QPointF> arrow(int end) const;
+    // Une place de la flèche courbée, de 0 (sa base) à 1 (sa pointe)
+    QPointF arrowPoint(int end, double t) const;
     static double tangent(const img::BlurPath& path, int end, double w, double h);
     QGroupBox* tiltOptions_ = nullptr;
     QGroupBox* pathOptions_ = nullptr;
@@ -603,19 +615,20 @@ GalleryEditor::GalleryEditor(AdjustDialog& dlg, CanvasWidget* view, img::Rect bo
     line->addWidget(centered_);
     editShapes_ = new QCheckBox(QObject::tr("Modifier les formes de flou"));
     editShapes_->setObjectName(QStringLiteral("galleryEditShapes"));
-    editShapes_->setToolTip(QObject::tr("Montre une flèche rouge à chaque bout du tracé. Sa longueur règle la vitesse à ce bout, son sens la direction du flou."));
+    editShapes_->setToolTip(QObject::tr("Montre une flèche rouge à chaque bout du tracé. Sa longueur règle la vitesse à ce bout, son sens la direction du flou, et son point du milieu la courbure."));
     line->addWidget(editShapes_);
     grid_->addWidget(pathOptions_, grid_->rowCount(), 0, 1, 2);
-    const std::array shapeLabels{QObject::tr("Vitesse au début :"), QObject::tr("Direction au début :"), QObject::tr("Vitesse à la fin :"), QObject::tr("Direction à la fin :")};
-    const std::array shapeNames{"galleryStartSpeed", "galleryStartAngle", "galleryEndSpeed", "galleryEndAngle"};
+    const std::array shapeLabels{QObject::tr("Vitesse au début :"), QObject::tr("Direction au début :"), QObject::tr("Courbure au début :"),
+                                 QObject::tr("Vitesse à la fin :"), QObject::tr("Direction à la fin :"), QObject::tr("Courbure à la fin :")};
+    const std::array shapeNames{"galleryStartSpeed", "galleryStartAngle", "galleryStartBend", "galleryEndSpeed", "galleryEndAngle", "galleryEndBend"};
     for (size_t i = 0; i < shapes_.size(); ++i) {
         const Control c = shapes_[i] = control(QLatin1String(shapeNames[i]));
         c.label->setText(shapeLabels[i]);
         c.field->setAccessibleName(shapeLabels[i]);
         c.slider->setAccessibleName(shapeLabels[i]);
-        c.field->setRange(i % 2 ? -180 : 0, i % 2 ? 180 : 200);
-        c.slider->setRange(i % 2 ? -180 : 0, i % 2 ? 180 : 200);
-        c.field->setSuffix(i % 2 ? QStringLiteral(" °") : QStringLiteral(" %"));
+        c.field->setRange(i % 3 ? -180 : 0, i % 3 ? 180 : 200);
+        c.slider->setRange(i % 3 ? -180 : 0, i % 3 ? 180 : 200);
+        c.field->setSuffix(i % 3 ? QStringLiteral(" °") : QStringLiteral(" %"));
     }
     dlg.addRow(options_);
     hint_ = new QLabel;
@@ -811,7 +824,7 @@ void GalleryEditor::sync(bool changed)
     }
     noiseKind_->setCurrentIndex(int(gallery_.extra.kind));
     centered_->setChecked(gallery_.path().centered);
-    for (int i = 0; i < 4; ++i) {
+    for (int i = 0; i < int(shapes_.size()); ++i) {
         shapes_[size_t(i)].show(kind_ == Path && editShapes_->isChecked());
         shapes_[size_t(i)].field->setValue(shape(i));
     }
@@ -857,6 +870,18 @@ std::pair<QPointF, QPointF> GalleryEditor::arrow(int end) const
     return {from + rotate({gap / 2, 0}, angle), from + rotate({gap + path.speed * path.ends[size_t(end)].speed / 100., 0}, angle)};
 }
 
+QPointF GalleryEditor::arrowPoint(int end, double t) const
+{
+    const auto [from, to] = arrow(end);
+    const double bend = gallery_.paths[gallery_.selectedPath].ends[size_t(end)].bend / degrees;
+    if (std::abs(bend) < 1e-3) return from + (to - from) * t;
+    // L'arc de cette corde, qui tourne de bend de la base à la pointe : celui de la traînée
+    const double radius = 1 / (2 * std::sin(bend / 2)), a = bend * (t - 0.5);
+    const double along = 0.5 + radius * std::sin(a), aside = radius * (std::cos(bend / 2) - std::cos(a));
+    const QPointF v = to - from;
+    return from + QPointF(v.x() * along - v.y() * aside, v.y() * along + v.x() * aside);
+}
+
 std::vector<Handle> GalleryEditor::handles()
 {
     const Pin& p = pin();
@@ -879,7 +904,11 @@ std::vector<Handle> GalleryEditor::handles()
     } else if (kind_ == Path && !gallery_.noPath) {
         // Les points du tracé choisi d'abord : ils l'emportent là où deux tracés se croisent
         if (editShapes_->isChecked())
-            for (const int end : {0, 1}) result.push_back({Shape, end, arrow(end).second, gallery_.selectedPath});
+            for (const int end : {0, 1}) {
+                result.push_back({Shape, end, arrow(end).second, gallery_.selectedPath});
+                if (const auto [from, to] = arrow(end); QLineF(screen(from), screen(to)).length() >= 24) // plus courte, la pointe la cacherait
+                    result.push_back({Bend, end, arrowPoint(end, 0.5), gallery_.selectedPath});
+            }
         const auto add = [&](size_t i) {
             int index = 0;
             for (const auto& point : gallery_.paths[i].points) result.push_back({PathPoint, index++, doc({point[0], point[1]}), i});
@@ -946,6 +975,7 @@ Qt::CursorShape GalleryEditor::cursor(QPointF at)
     case Axis:
     case PathPoint:
     case Shape:
+    case Bend:
     case Pivot:
     case Feather: return Qt::SizeAllCursor;
     case Turn:
@@ -966,7 +996,7 @@ void GalleryEditor::press(QPointF at)
     auto& e = effect();
     from_ = last_ = at;
     if (held_.part == Center) e.selected = size_t(held_.index);
-    if (held_.part == PathPoint || held_.part == PathLine || held_.part == Shape) gallery_.selectedPath = held_.path;
+    if (held_.part == PathPoint || held_.part == PathLine || held_.part == Shape || held_.part == Bend) gallery_.selectedPath = held_.path;
     if (held_.part == None) {
         if (kind_ == Tilt || !QRectF(bounds_.x, bounds_.y, bounds_.w, bounds_.h).contains(at)) return;
         const QPointF f = fraction(at);
@@ -1061,6 +1091,15 @@ void GalleryEditor::move(QPointF at)
         if (path.speed > 0) end.speed = float(std::clamp((length - ring / view_->zoom()) / path.speed * 100, 0., 200.));
         break;
     }
+    case Bend: { // la flèche de l'arc : sa hauteur au milieu de la corde
+        const auto [from, to] = arrow(held_.index);
+        const QPointF v = to - from, m = at - (from + to) / 2;
+        const double length = std::hypot(v.x(), v.y());
+        if (length <= 0) break;
+        const double height = (v.y() * m.x() - v.x() * m.y()) / length;
+        gallery_.path().ends[size_t(held_.index)].bend = float(std::clamp(4 * std::atan(2 * height / length) * degrees, -180., 180.));
+        break;
+    }
     case PathPoint: {
         const auto f = fraction(at);
         gallery_.path().points[size_t(held_.index)] = {float(f.x()), float(f.y())};
@@ -1096,12 +1135,14 @@ void GalleryEditor::paint(QPainter& painter)
         }
         if (editShapes_->isChecked())
             for (const int end : {0, 1}) {
-                const auto [from, to] = arrow(end);
-                const QPointF a = screen(from), b = screen(to);
+                QPolygonF arc;
+                for (int i = 0; i <= 24; ++i) arc << screen(arrowPoint(end, i / 24.));
+                const QPointF a = arc[23], b = arc[24];
                 const double turn = std::atan2(b.y() - a.y(), b.x() - a.x()) * degrees;
                 for (const auto& pen : {QPen(dark, 4), QPen(QColor(255, 70, 60), 2)}) {
                     painter.setPen(pen);
-                    painter.drawLine(a, b);
+                    painter.setBrush(Qt::NoBrush);
+                    painter.drawPolyline(arc);
                     for (const double side : {150., -150.}) painter.drawLine(b, b + rotate({11, 0}, turn + side));
                 }
             }
@@ -1153,7 +1194,7 @@ void GalleryEditor::paint(QPainter& painter)
     painter.setPen(QPen(dark, 1.2));
     for (const auto& h : handles()) {
         if (h.part == Shape) continue; // la pointe de la flèche
-        painter.setBrush(kind_ == Path && gallery_.paths.size() > 1 && h.path == gallery_.selectedPath ? blue : white);
+        painter.setBrush(h.part == Bend ? QColor(255, 70, 60) : kind_ == Path && gallery_.paths.size() > 1 && h.path == gallery_.selectedPath ? blue : white);
         const QPointF c = screen(h.pos);
         if (h.part == Round) painter.drawRect(QRectF(c.x() - 4, c.y() - 4, 8, 8));
         else painter.drawEllipse(c, 4, 4);

@@ -29275,8 +29275,8 @@ Use higher values to reduce the shakiness of brush strokes</translation>
         <translation>When checked, the blur samples pixels on both sides and the image stays in place. When unchecked, it samples one side only: the trail stays behind, along the path.</translation>
     </message>
     <message>
-        <source>Montre une flèche rouge à chaque bout du tracé. Sa longueur règle la vitesse à ce bout, son sens la direction du flou.</source>
-        <translation>Shows a red arrow at each end of the path. Its length sets the speed at that end and its heading sets the direction of the blur.</translation>
+        <source>Montre une flèche rouge à chaque bout du tracé. Sa longueur règle la vitesse à ce bout, son sens la direction du flou, et son point du milieu la courbure.</source>
+        <translation>Shows a red arrow at each end of the path. Its length sets the speed at that end, its heading sets the direction of the blur, and its middle point sets the curvature.</translation>
     </message>
     <message>
         <source>Vitesse au début :</source>
@@ -29287,12 +29287,20 @@ Use higher values to reduce the shakiness of brush strokes</translation>
         <translation>Start Direction:</translation>
     </message>
     <message>
+        <source>Courbure au début :</source>
+        <translation>Start Curvature:</translation>
+    </message>
+    <message>
         <source>Vitesse à la fin :</source>
         <translation>End Speed:</translation>
     </message>
     <message>
         <source>Direction à la fin :</source>
         <translation>End Direction:</translation>
+    </message>
+    <message>
+        <source>Courbure à la fin :</source>
+        <translation>End Curvature:</translation>
     </message>
     <message>
         <source>Alt + glisser le centre place le point de rotation.</source>

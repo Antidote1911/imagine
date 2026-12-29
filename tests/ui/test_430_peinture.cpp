@@ -224,6 +224,66 @@ private slots:
         QCOMPARE(icons->openPanel(), history);
         w.close();
     }
+
+    // Modifier les formes de flou : le point du milieu d'une flèche la courbe, et la traînée suit l'arc
+    void blurShapesBend()
+    {
+        MainWindow w;
+        CanvasWidget* canvas = open(w, 240, 160);
+        QVERIFY(canvas);
+        Session* s = canvas->session();
+        for (int x = 0; x < 240; x += 20) s->doc().layer(0).pixels.fillRect({x, 70, 6, 20}, {0, 0, 0, 255});
+        s->commit(QStringLiteral("Traits"));
+        const QImage original = s->render();
+        canvas->zoomTo(2, QPointF(canvas->rect().center()));
+        const auto field = [](QDialog* d, const char* name) { return d->findChild<QDoubleSpinBox*>(QLatin1String(name)); };
+        const auto at = [&](QPointF p) { return canvas->mapToGlobal(canvas->fromDoc(p).toPoint()); };
+        QString bent;
+        const auto run = [&](const std::function<void(QDialog*)>& act) { return inDialog([&] { w.command(QStringLiteral("filter.blurGallery.pathBlur"))->trigger(); }, act); };
+        QVERIFY(run([&](QDialog* d) { field(d, "galleryAmount")->setValue(80); }));
+        const QImage straight = s->render();
+        s->undo();
+        QVERIFY(run([&](QDialog* d) {
+            field(d, "galleryAmount")->setValue(80);
+            d->findChild<QCheckBox*>("galleryEditShapes")->setChecked(true);
+            QVERIFY(field(d, "galleryEndBend")->isVisible());
+            QCOMPARE(field(d, "galleryEndBend")->value(), 0.);
+            auto* state = d->findChild<QLineEdit*>("blurGalleryState");
+            field(d, "galleryStartBend")->setValue(120);
+            field(d, "galleryEndBend")->setValue(120);
+            bent = state->text();
+            QCOMPARE(QJsonDocument::fromJson(bent.toUtf8())["paths"][0]["ends"].toArray().size(), 6);
+            // À la souris : le milieu de la flèche de la fin, au bout de (192, 80), à 200 %. Sa corde commence à la moitié de
+            // l'anneau (22 px d'écran) et finit 80 px après lui
+            field(d, "galleryEndBend")->setValue(0);
+            const double from = 192 + 5.5, to = 192 + 11 + 80, middle = (from + to) / 2;
+            imagepick::dragAt(d, at({middle, 80}), at({middle, 65}));
+            const double wanted = 4 * std::atan(2 * 15 / (to - from)) * 180 / std::numbers::pi;
+            QVERIFY2(std::abs(field(d, "galleryEndBend")->value() - wanted) <= 3, qPrintable(QStringLiteral("%1 %2").arg(field(d, "galleryEndBend")->value()).arg(wanted)));
+            QCOMPARE(field(d, "galleryEndAngle")->value(), 0.);
+            field(d, "galleryEndBend")->setValue(120);
+            QCOMPARE(state->text(), bent);
+            shot(d, "430-courbure.png");
+            shot(d->findChild<QWidget*>("canvasDrag"), "430-courbure-image.png");
+        }));
+        const QImage curved = s->render();
+        QVERIFY(curved != straight && curved != original);
+        // La traînée droite reste entre les lignes 70 et 90 ; l'arc en sort
+        const auto grey = [](const QImage& i, int y) {
+            int most = 255;
+            for (int x = 60; x < 180; ++x) most = std::min(most, qGray(i.pixel(x, y)));
+            return most;
+        };
+        QCOMPARE(grey(straight, 64), 255);
+        QVERIFY(grey(curved, 64) < 250 || grey(curved, 95) < 250);
+        // L'état se relit ; une courbure hors plage est refusée
+        const auto state = [](const QString& t) { return std::vector<std::string>{"l:" + t.toStdString()}; };
+        QVERIFY(recordedBlurGallery(state(bent)));
+        QString bad = bent;
+        bad.replace(QStringLiteral("120,120]"), QStringLiteral("120,190]"));
+        QVERIFY(bad != bent && !recordedBlurGallery(state(bad)));
+        s->setUnsaved(false);
+    }
 };
 
 static const UiTestsIn<UiTest430Peinture> registered;

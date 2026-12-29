@@ -309,6 +309,7 @@ struct BlurPath {
     bool centered = true;
     struct End {
         float speed = 100, angle = 0; // 0 à 200, -180 à 180
+        float bend = 0; // courbure : l'angle dont tourne l'arc de la traînée d'un bout à l'autre, -180 à 180 ; sa corde a la longueur du flou
         bool operator==(const End&) const = default;
     };
     std::array<End, 2> ends{};

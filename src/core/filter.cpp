@@ -4484,6 +4484,34 @@ bool addStreak(const FloatImage& src, int w, int h, int x, int y, float dx, floa
     return true;
 }
 
+// Une traînée courbe : l'arc de corde len dans la direction (ux, uy), qui tourne de bend radians d'un bout à l'autre
+struct StreakArc {
+    float radius, bend, length;
+    StreakArc(float len, float turn) : radius(len / (2 * std::sin(turn / 2))), bend(turn), length(radius * turn) {}
+    // La place t (-0,5 à 0,5) de la traînée, depuis le pixel : shift dit où est ce pixel, comme pour addStreak
+    std::array<float, 2> at(float t, float shift, float ux, float uy) const
+    {
+        const float a = bend * t, from = -bend * shift;
+        const float along = radius * (std::sin(a) - std::sin(from)), aside = radius * (std::cos(from) - std::cos(a));
+        return {along * ux - aside * uy, along * uy + aside * ux};
+    }
+};
+
+void addCurvedStreak(const FloatImage& src, int w, int h, float fx, float fy, float ux, float uy, const StreakArc& arc, float taper, float shift, float acc[4])
+{
+    const int steps = std::max(1, static_cast<int>(std::ceil(arc.length + 0.5f)));
+    float total = 0;
+    for (int i = 0; i < steps; ++i) {
+        const float t = (static_cast<float>(i) + 0.5f) / static_cast<float>(steps) - 0.5f, weight = std::exp(-12 * taper * std::abs(t));
+        const auto o = arc.at(t, shift, ux, uy);
+        float one[4] = {};
+        addSamplePremul(src, w, h, fx + o[0], fy + o[1], one);
+        for (int c = 0; c < 4; ++c) acc[c] += one[c] * weight;
+        total += weight;
+    }
+    for (int c = 0; c < 4; ++c) acc[c] /= total;
+}
+
 } // namespace
 
 void pathBlur(FloatImage& px, int w, int h, const std::vector<BlurPath>& paths, Rect canvas, GalleryTrace* trace, const Strobe& strobe)
@@ -4515,7 +4543,7 @@ void pathBlur(FloatImage& px, int w, int h, const std::vector<BlurPath>& paths, 
     parallelFor(static_cast<size_t>(h), [&](size_t yy) {
         for (int x = 0; x < w; ++x) {
             const float fx = static_cast<float>(x) + 0.5f, fy = static_cast<float>(yy) + 0.5f;
-            float dx = 0, dy = 0, len = 0, ws = 0, ahead = 0, taper = 0;
+            float dx = 0, dy = 0, len = 0, ws = 0, ahead = 0, taper = 0, bend = 0;
             for (const Seg& s : segs) {
                 const float sx = s.bx - s.ax, sy = s.by - s.ay;
                 const float l2 = std::max(sx * sx + sy * sy, 1e-6f);
@@ -4531,6 +4559,7 @@ void pathBlur(FloatImage& px, int w, int h, const std::vector<BlurPath>& paths, 
                     ux = sx * std::cos(a) - sy * std::sin(a);
                     uy = sx * std::sin(a) + sy * std::cos(a);
                     speed *= std::max(p.ends[0].speed + (p.ends[1].speed - p.ends[0].speed) * along, 0.0f) / 100;
+                    bend += wt * (p.ends[0].bend + (p.ends[1].bend - p.ends[0].bend) * along) * 3.14159265f / 180;
                 }
                 dx += wt * ux / l;
                 dy += wt * uy / l;
@@ -4543,16 +4572,26 @@ void pathBlur(FloatImage& px, int w, int h, const std::vector<BlurPath>& paths, 
             len /= ws;
             ahead /= ws;
             taper /= ws;
+            bend /= ws;
             if (m < 1e-6f || !std::isfinite(m) || !std::isfinite(len) || len <= 0) continue;
             const float ux = dx / m, uy = dy / m, strength = std::clamp(strobe.strength, 0.0f, 100.0f) / 100;
             float acc[4] = {};
-            if (strength < 1 && !addStreak(src, w, h, x, static_cast<int>(yy), dx, dy, len, taper, ahead, acc)) {
+            std::optional<StreakArc> arc;
+            if (std::abs(bend) > 1e-3f) arc.emplace(len, bend);
+            if (arc) {
+                if (strength < 1) addCurvedStreak(src, w, h, fx, fy, ux, uy, *arc, taper, ahead, acc);
+            } else if (strength < 1 && !addStreak(src, w, h, x, static_cast<int>(yy), dx, dy, len, taper, ahead, acc)) {
                 if (strength <= 0) continue;
                 addSamplePremul(src, w, h, fx, fy, acc);
             }
             if (strength > 0) { // les flashs, à part de la traînée continue
                 float lit[4] = {};
                 exposure(lit, 0, {100, strobe.flashes, strobe.duration}, [&](float t, float* sum) {
+                    if (arc) {
+                        const auto o = arc->at(t, ahead, ux, uy);
+                        addSamplePremul(src, w, h, fx + o[0], fy + o[1], sum);
+                        return;
+                    }
                     const float o = len * (t + ahead);
                     addSamplePremul(src, w, h, fx + ux * o, fy + uy * o, sum);
                 });
