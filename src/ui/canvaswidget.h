@@ -1480,6 +1480,7 @@ private:
         img::Resample method = img::Resample::Bicubic;
         std::optional<img::Warp> warp;
         QString contentAware; // Echelle basée sur le contenu : ses réglages et sa boîte
+        std::vector<img::Document::EffectFrame> frames; // les effets de shown
     } maskedPreview_;
     void clearTransformPreview();
     bool previewsInPlace() const; // la transformation ouverte se montre dans la pile recomposée

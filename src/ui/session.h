@@ -1895,6 +1895,8 @@ public:
     QRect floatingBox() const;
     bool needsMaskedTransformPreview() const { return floating_ && (floating_->fixedMask || floating_->maskOnly || floating_->inPlace); }
     img::Document maskedTransformPreview(const img::Homography& h, img::Resample method, const img::Warp* warp, bool hardOutline = false) const;
+    // Entre deux de ces aperçus, la zone que prennent les calques qui bougent, sans leurs effets ; vide : tout peut changer
+    std::optional<img::Rect> transformedArea(const img::Document& was, const img::Document& now) const;
     int floatingTop() const; // le plus haut des calques en cours de transformation
     const QImage& floatingImage() const { return floating_->image; }
     QRect floatingRect() const { return floating_->rect; }

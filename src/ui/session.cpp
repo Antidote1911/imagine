@@ -8999,6 +8999,21 @@ img::Document Session::maskedTransformPreview(const img::Homography& h, img::Res
     return transformPreview(doc_, *floating_, landed ? img::homographyOf(*landed) : h, method, warp, hardOutline);
 }
 
+std::optional<img::Rect> Session::transformedArea(const img::Document& was, const img::Document& now) const
+{
+    if (!floating_ || was.layerCount() != now.layerCount()) return std::nullopt;
+    const std::vector<int> moved = floating_->members.empty() ? std::vector<int>{floating_->layer} : floating_->members;
+    img::Rect area;
+    for (const int i : moved)
+        for (const img::Document* d : {&was, &now}) {
+            const img::Layer& l = d->layer(i);
+            // Un groupe, un réglage, un fond ou une forme n'ont pas de pixels pour borner leur effet
+            if (!l.hasPixels() || l.shape || l.fill || l.frame || l.pixels.fillValue().a) return std::nullopt;
+            area = area.united(l.bounds());
+        }
+    return area;
+}
+
 img::Document Session::transformPreview(const img::Document& doc, const Floating& f, const img::Homography& h, img::Resample method, const img::Warp* warp, bool hardOutline)
 {
     img::Document preview = doc;

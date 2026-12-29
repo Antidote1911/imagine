@@ -1127,11 +1127,18 @@ const img::Document& CanvasWidget::displayDocument()
     auto& p = maskedPreview_;
     const img::Resample method = previewMethod();
     if (!p.shown || p.matrix.m != h->m || p.method != method || p.warp != grid) {
+        const std::unique_ptr<img::Document> was = std::move(p.shown);
         p.shown = std::make_unique<img::Document>(session_->maskedTransformPreview(*h, method, grid && !t.typeWarp ? &*grid : nullptr, tools_->imageInterpolation == img::Resample::Nearest));
         p.matrix = *h;
         p.method = method;
         p.warp = grid;
-        pyramid_.invalidate(pyramid_.extent(0));
+        // D'une position à la suivante, seule la place des calques qui bougent se recompose : vu de loin, un grand document
+        // suit la souris (PhotoCraft #26781 y compose un fond réduit)
+        std::vector<img::Document::EffectFrame> frames = p.shown->effectFrames();
+        const auto moved = was && p.contentAware.isEmpty() ? session_->transformedArea(*was, *p.shown) : std::nullopt;
+        pyramid_.invalidate(moved ? repaintedArea(*p.shown, frames, p.frames, *moved) : pyramid_.extent(0));
+        p.frames = std::move(frames);
+        p.contentAware.clear();
     }
     return *p.shown;
 }
