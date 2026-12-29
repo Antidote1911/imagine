@@ -229,17 +229,19 @@ private slots:
             auto* curve = dialog->findChild<QWidget*>("curve");
             QVERIFY(curve && option && option->isEnabled());
             option->setChecked(true);
-            drag(curve, {1, 257}, {26, 257}, {});
+            const int left = (curve->width() - curve->height()) / 2; // le tracé, carré, est au milieu
+            QVERIFY(left >= 0 && curve->height() == 258);
+            drag(curve, {left + 1, 257}, {left + 26, 257}, {});
             QTRY_COMPARE(color(30), QColor(0, 255, 255));
             QCOMPARE(color(130), QColor(Qt::white));
             capture(QStringLiteral("courbes-noirs"));
-            QTest::mouseRelease(curve, Qt::LeftButton, {}, {26, 257});
+            QTest::mouseRelease(curve, Qt::LeftButton, {}, {left + 26, 257});
             QTRY_VERIFY(color(30).green() < 200);
-            drag(curve, {257, 1}, {232, 1}, {});
+            drag(curve, {left + 257, 1}, {left + 232, 1}, {});
             QTRY_COMPARE(color(30), QColor(0, 0, 255));
             QCOMPARE(color(130), QColor(Qt::black));
             capture(QStringLiteral("courbes-blancs"));
-            QTest::mouseRelease(curve, Qt::LeftButton, {}, {232, 1});
+            QTest::mouseRelease(curve, Qt::LeftButton, {}, {left + 232, 1});
             QTRY_VERIFY(color(30).green() > 0);
             QVERIFY(doc.layer(0).pixels.pixel(30, 45).g > 0 && doc.layer(0).pixels.pixel(30, 45).g < 255);
         });
