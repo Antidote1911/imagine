@@ -40,6 +40,10 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 ### Après la version 0.48.0
 
+- [x] Texte, fichiers et calques, série 441 (`test_443_objetsa.cpp`) : place d'un nouveau calque près d'un groupe ouvert ou
+      verrouillé (#4329), avertissement d'un PSD indexé ou Bitmap aplati (#4816), types de la boîte Ouvrir (#6337, #14055), XPM2
+      (#4264), ICO (#4357, #4405), extension selon le type choisi (#4328, #4394, #6121), saisie ouverte par l'orthographe
+      (#14188).
 - [x] Enregistrer sans figer la fenêtre (#2017, #3389), série 441 (`test_442_objetsb.cpp`) : copie figée du document, ancien
       fichier remplacé d'un coup à la fin, Annuler dans la barre d'état. `tests/ui/common.h` met `MainWindow::saveWaitMs` à 60 s :
       un essai qui veut voir l'écriture à part doit le remettre à 0.
@@ -93,8 +97,10 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 - [ ] Relevés des Couleurs indexées à refaire dans PhotoCraft avec l'entrée transparente d'aujourd'hui (#29063) : la bibliothèque
       craft-libs manque ici.
 - [ ] Fusionner les calques visibles et Aplatir l'image ne se grisent pas sur un Arrière-plan seul (#1238).
-- [ ] Absents d'Imagine : dessin à faible latence (#1343), profil ICC automatique du moniteur (#2963, #569), paliers d'échelle de
-      l'interface (#611, #2678), fermeture automatique des avis (#2022).
+- [x] Dessin à faible latence (#1343), profil de l'écran par colord sous X11 (#2963, #569), échelle de l'interface (#611, #2678),
+      série 441 (`test_443_objetsa.cpp`). #2022 : les avis de la barre d'état s'effacent déjà seuls.
+- [ ] Profil de l'écran : jamais essayé avec un vrai colord ; un seul profil pour toutes les fenêtres ; rien sous Windows
+      (PhotoCraft le fait). Échelle et faible latence à voir sur un écran.
 - [x] Vérification mémoire de la série 436 (AddressSanitizer) : 3 149 essais, aucun échec.
 - [x] Texte, série 437 (`test_434_objetsa.cpp`) : boîte Justification avec aperçu, valeur optimale entraînée par ses bornes et
       refus sur un calque verrouillé (#29164) ; alertes et infobulles du panneau Paragraphe (#31463, #31467) ; Taille de l'aperçu
@@ -412,8 +418,9 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 - [x] Panneaux, série 424 (`test_423_objetsb.cpp`) : Navigation, molette, cadre, clavier et vignette (#2724) ; Historique, place
       de la liste et icônes (#5909) ; Histogramme, source de la vue compacte et compte pendant les retouches ; Couches, composite
       et couleurs comme sélection, glisser sur les yeux, tons directs en italique ; gris du mode Masque (#17487).
-- [ ] Historique : hors du français et de l'anglais, toutes les étapes ont l'icône générale. Sélecteurs de couleurs : place
-      commune sans effet probable sous Wayland, non essayé.
+- [x] Historique : icônes des étapes dans toutes les langues, série 441 (`historyIcons443`). Un nom qui porte une valeur garde
+      l'icône générale.
+- [ ] Sélecteurs de couleurs : place commune sans effet probable sous Wayland, non essayé.
 - [x] Calques, série 423 (`test_420_calques.cpp`) : ligne entre deux calques, zone et pointeur (#1642, #7824) ; vignettes au
       profil de l'écran (#20355) ; séparateur décimal des champs d'un masque (#31690) ; aperçu d'un style sans effet ; glisser sur
       les yeux en un seul état ; « Dupliquer le calque » pour plusieurs calques (#14611) ; plan de travail replié (#9147) ; phase
@@ -2327,8 +2334,8 @@ est terminée. Les écarts qui restent sont en section 7.
 - [ ] Panneau Paragraphe : le sens du paragraphe n'est pas écrit dans le PSD (PhotoCraft non plus). Les listes sont conservées par paragraphe dans les fichiers Imagine.
       En PSD et PSB, les marqueurs apparaissent dans les pixels du calque sans être enregistrés comme attributs de liste.
 - [ ] Orthographe : dictionnaires anglais et allemand seulement (ceux de PhotoCraft ; les autres langues ne sont pas vérifiées) ;
-      hors saisie, le mot est surligné sans ouvrir la saisie du calque comme PhotoCraft ; pas d'étape enregistrée dans une action
-      ; pas de case « Ne plus afficher » pour les calques masqués ou verrouillés (sans effet dans PhotoCraft).
+      pas d'étape enregistrée dans une action ; pas de case « Ne plus afficher » pour les calques masqués ou verrouillés (sans
+      effet dans PhotoCraft).
 - [ ] Panneau Caractère : la langue change la césure, mais pas la composition (Qt ne l'associe pas à une plage de texte), et ne
       s'écrit pas dans le PSD (PhotoCraft non plus) ; crénages Métrique et Optique identiques.
 - [ ] Taille de l'aperçu de la police : le texte d'exemple « Exemple » et les tailles en pixels sont des choix d'Imagine, non
@@ -2547,8 +2554,7 @@ est terminée. Les écarts qui restent sont en section 7.
       (PhotoCraft #14245, qui garde la case sans s'en servir). Essai `pasteProfileQuestion`.
 - [x] Convertir en profil : « Aplatir les objets dynamiques » (série 373), dans la boîte et les actions (`rasterizePlaced`). « Aplatir
       l'image » l'emporte. Essai `convertProfileFlattensSmartObjects`.
-- [ ] Gestion des couleurs : profil de l'écran à choisir à la main (« Automatique » :
-      sRVB) ; Appliquer une image : 3 cas comparés sur 280 diffèrent de PhotoCraft (RVB 8 bits semi-transparent)
+- [ ] Appliquer une image : 3 cas comparés sur 280 diffèrent de PhotoCraft (RVB 8 bits semi-transparent).
 - [x] Calques, compositions de calques et plans de travail vers fichiers. Les huit formats sont actifs,
       dont PNG-8 avec transparence et entrelacement et Targa 24 ou 32 bits.
 - [x] Calques vers fichiers. La qualité JPEG va de 0 à 12. La compression TIFF propose

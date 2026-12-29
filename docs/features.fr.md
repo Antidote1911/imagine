@@ -2572,6 +2572,14 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   pouvez continuer à travailler. Ce que vous changez pendant ce temps n'est pas dans le fichier : le document reste
   marqué comme modifié. Annuler, dans la barre d'état, garde l'ancien fichier (formats Imagine, PSD, PSB, TIFF et PNG).
   Fermer ou quitter attend la fin de l'enregistrement.
+- Vérifier l'orthographe ouvre le calque de texte et y choisit le mot.
+- Ouvrir : la liste des types propose chaque format à part. Les images XPM2 s'ouvrent.
+- Enregistrer sous : ICO, jusqu'à 256 × 256 pixels. Choisir un autre type change l'extension proposée.
+- Préférences : échelle de l'interface de 75 à 300 % et dessin à faible latence, au prochain lancement.
+- Couleurs, profil du moniteur « Automatique » : sous X11, l'affichage suit le profil ICC que le bureau donne à l'écran
+  par colord. Les fichiers ne changent pas.
+- Le tampon des calques visibles se pose au-dessus du groupe ouvert actif ; un collage, un texte ou une forme, au-dessus
+  d'un groupe ouvert qui a son propre verrou.
 - Dans le panneau **Caractère**, une valeur hors plage est remplacée par la plus proche.
 - Texte : outils Texte horizontal et vertical et les deux Masques de texte (`T`) : un clic pose un texte de point, un glisser un cadre de paragraphe ; police, style, taille, lissage, alignement et couleur dans la barre d'options et dans la barre des tâches contextuelle qui flotte sous le texte saisi (police, corps, couleur, alignement, texte déformé ; déplacée par sa poignée, position épinglée ou réinitialisée, Fenêtre › Barre des tâches contextuelle) ; Ctrl + Entrée ou Échap valide, Ctrl + . annule ; les calques de texte restent modifiables après une taille d'image ou une transformation ; menu Texte : lissage, orientation, Créer un tracé de travail, Convertir en forme, conversion point/paragraphe, Pixelliser le calque de texte
 - Pendant la saisie d'un texte, Alt+Retour arrière et Alt+Suppr effacent un mot. Ctrl+Maj+L, C, R, J ou F aligne tout le

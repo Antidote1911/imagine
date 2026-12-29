@@ -2368,6 +2368,14 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   working. Changes you make meanwhile are not in the file: the document stays marked as modified. Cancel, in the status
   bar, keeps the previous file (Imagine, PSD, PSB, TIFF and PNG formats). Closing or quitting waits until the file is
   saved.
+- Check Spelling opens the type layer and selects the word in it.
+- Open: the type list offers each format separately. XPM2 images open.
+- Save As: ICO, up to 256 × 256 pixels. Choosing another type changes the suggested extension.
+- Preferences: interface scale from 75 to 300% and low-latency drawing, at the next launch.
+- Color Settings, Auto monitor profile: under X11, the display follows the ICC profile the desktop gives to the screen
+  through colord. Files do not change.
+- Stamp Visible lands above the active open group; pasted content, type and shapes land above an open group that has its
+  own lock.
 - In the **Character** panel, an out-of-range value is replaced by the closest one.
 - Type: Horizontal and Vertical Type and the two Type Mask tools (`T`): a click starts point text, a drag a paragraph box; font, style, size, anti-aliasing, alignment and colour in the options bar and in the floating Contextual Task Bar under the text being typed (font, size, colour, alignment, Warp Text; drag it by its grip, pin or reset its position, Window › Contextual Task Bar); Ctrl+Enter or Esc commits, Ctrl+. cancels; text layers stay editable through resizing and transforms; Type menu: anti-aliasing, orientation, Create Work Path, Convert to Shape, point/paragraph conversion, Rasterize Type Layer
 - While editing text, Alt+Backspace and Alt+Delete delete a word. Ctrl+Shift+L, C, R, J or F aligns the whole text left,
