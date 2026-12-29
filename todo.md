@@ -40,6 +40,11 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 ### Après la version 0.47.0
 
+- [x] Fichiers et actions, série 429 (`test_427_fichiers.cpp`, `core_test`) : Plans de travail vers fichiers prend aussi les
+      calques hors des plans qui changent le plan (#22400), et les ressources d'image d'un plan le plan seul ; une nouvelle table
+      des couleurs rend les pixels que cachait l'entrée transparente (#3080) ; étapes `.atn` de plus : Rogner, Supprimer la
+      frange, Mettre les effets à l'échelle, verrous, liens, composition, modes d'empilement, vidéo, Diviser les couches,
+      Fusionner la couche de ton direct, Recouvrement avec une fraction (#10609).
 - [x] Calques, vue et tracés, série 429 (`test_428_objetsb.cpp`) : Calque › Disposition grisée aux bouts du document et avec
       l'Arrière-plan (#30465) ; Ctrl + clic sur l'icône d'un groupe (#16785) et d'un plan de travail (#20363) ; Rotation de la vue
       par pas de 15° et Réinitialiser la vue (#4911) ; Alt + glisser d'un point d'ancrage copie son sous-tracé (#33085, #33470) ;
@@ -140,7 +145,7 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       de Dispersion (#29756) ; étapes `.atn` jouées et réécrites : Tons foncés/Tons clairs, Peinture à l'huile, Correspondance de
       la couleur sans source, Recouvrement, Zone de mise au point, Sélectionner le ciel, Supprimer l'arrière-plan (#5830, #10609,
       #10610, #25767) ; échantillons de couleur qui suivent la rotation paramétrée (#7372).
-- [ ] Étapes `.atn` encore gardées sans être jouées : Séparer les couches, Fusionner la couche de ton direct, Flou de forme avec
+- [ ] Étapes `.atn` encore gardées sans être jouées : Flou de forme avec
       une forme nommée, Remplacement de couleur d'une couleur choisie seule, Correspondance de couleurs avec un profil,
       Recouvrement à largeur fractionnaire.
 - [x] Panneaux et vue (`test_424_objetsb.cpp`) : Navigation garde son image pendant un trait (#1631) ; compte sans cache de

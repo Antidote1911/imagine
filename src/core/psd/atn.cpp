@@ -797,7 +797,6 @@ const Value* enumOf(const Descriptor& d, const char* key)
     return v && v->type == Value::Type::Enum ? v : nullptr;
 }
 
-// L'étape garde l'évènement de Photoshop et le joue
 // Les verrous que dit un évènement, les autres laissés tels quels
 std::optional<Op> lockOp(const Descriptor* locks, const Value* transparency)
 {
@@ -818,6 +817,7 @@ std::optional<Op> lockOp(const Descriptor* locks, const Value* transparency)
     return Op{.kind = Op::Kind::Lock, .v = {double(mask), double(on)}};
 }
 
+// L'étape garde l'évènement de Photoshop et le joue
 Mapped playable(const Op& o) { return {stepOf(kActionPhotoshopStep, {value(o)})}; }
 
 constexpr std::pair<const char*, Resample> kMethods[] = {
