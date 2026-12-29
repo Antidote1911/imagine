@@ -63,6 +63,7 @@ cycles through them in toolbar order. Set the delay in **Preferences › Tools**
 | Alt + click (brush) | pick a color |
 | Ctrl (shape tools) | use the Path Selection tool while held |
 | Alt + click (shape tools, Shape mode) | pick the foreground color and the fill, with no shape layer active |
+| Shift + click (Type tool, several root layers selected) | new text above the topmost one |
 | Alt + click (Mixer Brush) | load the image under the brush tip or the color at the pointer, depending on the load setting |
 | X, D | swap colors, black and white |
 | Digits (Blur tool) | Strength |

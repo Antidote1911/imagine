@@ -2213,7 +2213,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   départ.
 - Un fichier **OpenEXR** qui déclare d'autres primaires que celles d'ACEScg s'ouvre en sRVB linéaire.
 - **Fusion HDR Pro** rouvre sa liste quand les images choisies n'ont pas la même taille.
-- Un clic dans la sélection avec un outil de sélection, en mode Nouvelle sélection, la supprime.
+- Un clic dans la sélection avec un outil de sélection, en mode Nouvelle sélection, la supprime, sauf avec le Lasso magnétique.
+- Un cadre vide s'aligne par ses bords. Dans Tracés vers Illustrator, les tracés enregistrés viennent avant le tracé de travail.
 - Le menu Texte > **Orientation** agit sur tous les calques de texte choisis.
 - Le panneau **Styles de paragraphes** demande avant de supprimer un style.
 - Glissez le long des yeux du panneau **Calques** pour afficher ou masquer plusieurs lignes d'un coup : chacune prend l'état de la

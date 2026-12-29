@@ -63,6 +63,7 @@ parcourt alors dans l’ordre de la barre d’outils. Le délai se règle dans *
 | Alt + clic (pinceau) | prélever une couleur |
 | Ctrl (outils de forme) | utiliser Sélection de tracé tant que la touche est tenue |
 | Alt + clic (outils de forme, mode Forme) | prélever la couleur de premier plan et le remplissage, sans calque de forme actif |
+| Maj + clic (outil Texte, plusieurs calques choisis à la racine) | nouveau texte au-dessus du plus haut |
 | Alt + clic (Pinceau mélangeur) | charger l’image sous la forme ou la couleur du point selon le réglage de la charge |
 | X, D | permuter les couleurs, noir et blanc |
 | Chiffres (Goutte d'eau) | Intensité |

@@ -2046,7 +2046,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - **Posterize**, **Threshold** and the Use Legacy option of **Brightness/Contrast** always open at their starting values.
 - An **OpenEXR** file that declares primaries other than those of ACEScg opens in linear sRGB.
 - **Merge to HDR Pro** opens its list again when the chosen images differ in size.
-- A click inside the selection with a selection tool, in New Selection mode, removes it.
+- A click inside the selection with a selection tool, in New Selection mode, removes it, except with the Magnetic Lasso.
+- An empty frame snaps by its edges. Paths to Illustrator lists saved paths before the work path.
 - Type > **Orientation** acts on every selected type layer.
 - The **Paragraph Styles** panel asks before it deletes a style.
 - Drag along the eyes in the **Layers** panel to show or hide several rows at once: each takes the state of the first one, in a
