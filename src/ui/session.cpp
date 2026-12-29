@@ -9270,7 +9270,7 @@ void Session::endTransformStoredWarp(const img::Warp& w, bool overSource)
     img::replaceStoredWarp(layer, w, overSource);
     emit pixelsChanged(before.united(toQRect(layer.bounds())));
     emit selectionChanged();
-    commit(tr("Déformation"));
+    commit(tr("Transformation manuelle")); // (PhotoCraft #12492)
 }
 
 void Session::endTransformWarp(const img::Warp& w, img::Resample method, const QString& label, bool hardOutline)
@@ -9280,7 +9280,9 @@ void Session::endTransformWarp(const img::Warp& w, img::Resample method, const Q
     Floating f = std::move(*floating_);
     const QScopedValueRollback transforming(transformed_, true);
     floating_.reset();
-    const QString name = label.isEmpty() ? tr("Déformation") : label;
+    // Un objet dynamique : une transformation manuelle, qui reste modifiable (PhotoCraft #12492)
+    const bool smart = f.members.empty() && !f.outline && !f.ofPath() && !f.maskOnly && doc_.layer(f.layer).smart;
+    const QString name = !label.isEmpty() ? label : smart ? tr("Transformation manuelle") : tr("Déformation");
     if (f.ofPath()) {
         const std::function<void(img::Path&)> map = [&w](img::Path& p) { img::bendPath(p, [&w](double x, double y) { return w.map(x, y); }); };
         endPathTransform(f, &map, label);

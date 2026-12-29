@@ -13237,11 +13237,12 @@ void CanvasWidget::pathPress(QPointF pos, QPointF docPos, Qt::KeyboardModifiers 
             k.smooth = false;
             pathNewKnot_ = true;
             pathGrab_.part = 2;
-            pathLabel_ = tr("Convertir le point d'ancrage");
+            // L'outil a ses propres noms d'étape ; Alt avec la Plume garde ceux du geste (PhotoCraft #12736)
+            pathLabel_ = tool == Tool::ConvertPoint ? tr("Modifier le point d'ancrage") : tr("Convertir le point d'ancrage");
             session_->pathEdited(pathLabel_, false);
         } else {
             k.smooth = false; // une tangente tirée seule casse le point lisse
-            pathLabel_ = tr("Faire glisser le point de contrôle");
+            pathLabel_ = tool == Tool::ConvertPoint ? tr("Faire glisser l'angle") : tr("Faire glisser le point de contrôle");
         }
         update();
         return;

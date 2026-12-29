@@ -258,7 +258,7 @@ private slots:
         QVERIFY(std::hypot(k.out.x - 130, k.out.y - 120) < 1);
         QVERIFY(!k.smooth && k.in == (img::PathPoint{80, 90}) && k.anchor == (img::PathPoint{100, 100}));
         QCOMPARE(s->history().index(), before + 1);
-        QCOMPARE(s->history().label(before + 1), QStringLiteral("Convertir le point d'ancrage"));
+        QCOMPARE(s->history().label(before + 1), QStringLiteral("Modifier le point d'ancrage")); // PhotoCraft #12736
         // Entrée, du canevas puis de la liste
         w.setTool(Tool::DeleteAnchorPoint);
         s->setActivePath(0);
@@ -1722,7 +1722,7 @@ private slots:
                 w.setTool(Tool::ConvertPoint);
                 click(700, 250);
                 QVERIFY(!s->doc().layer(lower).vmask->path.subpaths[0].knots[2].smooth);
-                QCOMPARE(label(), QStringLiteral("Convertir le point d'ancrage"));
+                QCOMPARE(label(), QStringLiteral("Modifier le point d'ancrage")); // PhotoCraft #12736
                 QCOMPARE(s->doc().selectedLayers(), (std::vector<int>{lower, upper}));
                 return;
             }

@@ -3344,6 +3344,14 @@
 <context>
     <name>CanvasWidget</name>
     <message>
+        <source>Modifier le point d&apos;ancrage</source>
+        <translation>Change Anchor Point</translation>
+    </message>
+    <message>
+        <source>Faire glisser l&apos;angle</source>
+        <translation>Corner Drag</translation>
+    </message>
+    <message>
         <source>Définir le style de paragraphe</source>
         <translation>Set Paragraph Style</translation>
     </message>

@@ -394,6 +394,56 @@ private slots:
         }
     }
 
+    // Les noms d'étape de Conversion de point (PhotoCraft #12736) et de la déformation d'un objet dynamique (#12492)
+    void stepNames420()
+    {
+        MainWindow w;
+        CanvasWidget* c = open(w);
+        QVERIFY(c);
+        Session* s = c->session();
+        s->newPath(QStringLiteral("Tracé 1"));
+        img::Subpath line;
+        line.knots = {img::Knot::corner(40, 40), img::Knot::corner(100, 100), img::Knot::corner(180, 40)};
+        s->pathAt(0)->subpaths = {line};
+        s->pathEdited(QStringLiteral("Tracé"));
+        w.setTool(Tool::ConvertPoint);
+        drag(c, {100, 100}, {140, 100});
+        QCOMPARE(label(s), QStringLiteral("Modifier le point d'ancrage"));
+        QCOMPARE(s->paths()[0].path.subpaths[0].knots[1].out.x, 140.);
+        drag(c, {140, 100}, {150, 130});
+        QCOMPARE(label(s), QStringLiteral("Faire glisser l'angle"));
+        w.setTool(Tool::Pen); // Alt : le nom du geste
+        drag(c, {100, 100}, {100, 100}, Qt::AltModifier);
+        QCOMPARE(label(s), QStringLiteral("Convertir le point d'ancrage"));
+
+        s->setUnsaved(false);
+        c = w.newDocument(400, 300, true); // sans tracé, que Déformation prendrait
+        QVERIFY(QTest::qWaitFor([&] { return c->width() > 100; }));
+        w.command(QStringLiteral("view.actualPixels"))->trigger();
+        c->setFocus();
+        s = c->session();
+        w.setTool(Tool::Move);
+        addLayer(s, QStringLiteral("Carré"));
+        s->doc().activeLayer()->pixels.fillRect({200, 100, 90, 90}, img::Rgba8{255, 0, 0, 255});
+        s->commitText(QStringLiteral("Carré"));
+        const auto warp = [&](QPointF from, QPointF to) {
+            w.command(QStringLiteral("edit.transform.warp"))->trigger();
+            if (!c->isTransforming()) return QString();
+            drag(c, from, to);
+            c->commitTransform();
+            return label(s);
+        };
+        QCOMPARE(warp({290, 100}, {310, 90}), QStringLiteral("Déformation"));
+        s->undo();
+        w.command(QStringLiteral("layer.smartObjects.convertToSmartObject"))->trigger();
+        QVERIFY(s->doc().activeLayer()->smart);
+        const int step = s->history().index();
+        QCOMPARE(warp({290, 100}, {310, 90}), QStringLiteral("Transformation manuelle"));
+        QCOMPARE(warp({310, 90}, {320, 80}), QStringLiteral("Transformation manuelle"));
+        QCOMPARE(s->history().index(), step + 2);
+        s->setUnsaved(false);
+    }
+
     // Deux quarts de tour de suite dans la boîte se lisent L et H à −100 %, 0° ; le troisième, l'autre quart (PhotoCraft #19623)
     void pairedQuarterTurns420()
     {
