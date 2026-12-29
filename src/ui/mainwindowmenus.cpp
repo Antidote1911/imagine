@@ -869,7 +869,7 @@ void MainWindow::createMenus()
                 c->cancelContentMoveBox();
             }
             // Recadrage en attente : Annuler et Rétablir reprennent les pas du cadre (PhotoCraft)
-            if (c && (undo || redo) && (c->stepCrop(undo ? -1 : 1) || c->stepWarp(undo ? -1 : 1))) return;
+            if (c && (undo || redo) && (c->stepCrop(undo ? -1 : 1) || c->canStepCrop(undo ? 1 : -1) || c->stepWarp(undo ? -1 : 1))) return;
             if (c && c->isPuppetWarping() && (undo || redo)) {
                 // Déformation de la marionnette : Annuler et Rétablir reprennent les épingles (Photoshop)
                 if (undo) c->puppetUndo();

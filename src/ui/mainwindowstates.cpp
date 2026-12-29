@@ -354,8 +354,9 @@ void MainWindow::updateActions()
         commands_[QStringLiteral("edit.redo")]->setEnabled(c->canRedoText());
     }
     if (CanvasWidget* c = currentCanvas(); c && (c->canStepCrop(-1) || c->canStepCrop(1))) { // ... ou sur le cadre de recadrage
-        commands_[QStringLiteral("edit.undo")]->setEnabled(c->canStepCrop(-1) || s->history().canUndo());
-        commands_[QStringLiteral("edit.redo")]->setEnabled(c->canStepCrop(1) || s->history().canRedo());
+        // Tant que le cadre a un pas dans un sens, l'autre ne touche pas au document (PhotoCraft #7730)
+        commands_[QStringLiteral("edit.undo")]->setEnabled(c->canStepCrop(-1));
+        commands_[QStringLiteral("edit.redo")]->setEnabled(c->canStepCrop(1));
     }
     const auto* canvas = currentCanvas();
     const bool selectionFrame = canvas && canvas->session() == s && canvas->cropFromSelection();
@@ -402,7 +403,7 @@ void MainWindow::updateActions()
         toggle->setText(label.replace(u'&', QStringLiteral("&&")));
     } else toggle->setEnabled(s && !s->undoOrRedoLast() && (s->history().canUndo() || s->history().canRedo()));
     if (dropped) toggle->setEnabled(legacyUndo_ && canvas->canStepContentMove(-1));
-    if (canvas && canvas->isTransforming()) toggle->setEnabled(legacyUndo_ && commands_[QStringLiteral("edit.undo")]->isEnabled());
+    if (canvas && (canvas->isTransforming() || canvas->canStepCrop(-1) || canvas->canStepCrop(1))) toggle->setEnabled(legacyUndo_ && commands_[QStringLiteral("edit.undo")]->isEnabled());
     commands_[QStringLiteral("file.revert")]->setEnabled(s && !s->path().isEmpty() && s->isModified());
     updateSaveAll();
     commands_[QStringLiteral("file.closeOthers")]->setEnabled(tabs_->count() > 1);
