@@ -4767,6 +4767,8 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
     }
     if (tools_->marquee()) {
         dragOp_ = opFor(mods);
+        // Sans sélection, les touches de l'appui n'ont pas d'opération à choisir : elles agissent sur la forme (PhotoCraft #16790)
+        if (!session_->doc().hasSelection()) pressMods_ = {};
         // Rangée et colonne d'un pixel : elles suivent le pointeur et se posent au relâchement (marqueeRect())
         drag_ = Drag::Marquee;
         return;
@@ -6803,6 +6805,7 @@ void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifie
         break;
     }
     case Drag::Marquee: {
+        pressMods_ &= mods; // une touche relâchée puis reprise agit sur la forme
         // Barre d'espace enfoncée : la forme entière se déplace avec le pointeur (Photoshop)
         const bool boxed = tools_->tool != Tool::SingleRowMarquee && tools_->tool != Tool::SingleColumnMarquee;
         if (!boxed || !moveDrawn(toDoc(pos), pressDoc_, currentDoc_, [this] { return QRectF(marqueeRect()); })) currentDoc_ = snapPoint(toDoc(pos));
@@ -7813,9 +7816,9 @@ QRect CanvasWidget::styledRect(QPointF start, QPointF cur, bool square, bool cen
     }
     QPoint d = c - a;
     if (style.kind == RectStyle::FixedRatio && style.ratioW > 0 && style.ratioH > 0) {
-        // Proportions fixes : le plus grand des deux côtés que le pointeur demande
+        // Proportions fixes : le plus grand cadre qui tient dans le tracé (PhotoCraft #18142)
         const double rw = style.ratioW, rh = style.ratioH;
-        const double wd = std::max(static_cast<double>(std::abs(d.x())), std::abs(d.y()) * rw / rh);
+        const double wd = std::min(static_cast<double>(std::abs(d.x())), std::abs(d.y()) * rw / rh);
         d = QPoint(d.x() < 0 ? -static_cast<int>(std::lround(wd)) : static_cast<int>(std::lround(wd)),
                    d.y() < 0 ? -static_cast<int>(std::lround(wd * rh / rw)) : static_cast<int>(std::lround(wd * rh / rw)));
     } else if (square) {
@@ -7829,7 +7832,8 @@ QRect CanvasWidget::styledRect(QPointF start, QPointF cur, bool square, bool cen
 
 QRect CanvasWidget::marqueeRect() const
 {
-    // Touches enfoncées après le début du tracé : Maj donne un carré (ou un cercle), Alt trace à partir du centre.
+    // Touches enfoncées après le début du tracé, ou dès l'appui sans sélection : Maj donne un carré (ou un cercle), Alt trace à
+    // partir du centre.
     // Rangée et colonne d'un pixel : pas de style
     if (tools_->tool == Tool::SingleRowMarquee || tools_->tool == Tool::SingleColumnMarquee) {
         // Une rangée ou une colonne d'un pixel sur tout le document, à la position du pointeur
@@ -7845,7 +7849,13 @@ QRect CanvasWidget::marqueeRect() const
     if (tools_->tool != Tool::RectMarquee && tools_->tool != Tool::EllipseMarquee) style = {};
     if (style.kind == RectStyle::FixedRatio && tools_->tool == Tool::RectMarquee && !(later & Qt::AltModifier))
         return ratioRectInside(pressDoc_, currentDoc_, style.ratioW, style.ratioH, session_->docRect());
-    const QRect r = styledRect(pressDoc_, currentDoc_, later & Qt::ShiftModifier, later & Qt::AltModifier, style);
+    QPointF to = currentDoc_;
+    if ((later & Qt::ShiftModifier) && style.kind == RectStyle::Normal) { // le carré du plus petit côté du tracé (PhotoCraft #16790)
+        const QPoint a(qRound(pressDoc_.x()), qRound(pressDoc_.y())), d = QPoint(qRound(to.x()), qRound(to.y())) - a;
+        const int side = std::min(std::abs(d.x()), std::abs(d.y()));
+        to = a + QPoint(d.x() < 0 ? -side : side, d.y() < 0 ? -side : side);
+    }
+    const QRect r = styledRect(pressDoc_, to, later & Qt::ShiftModifier, later & Qt::AltModifier, style);
     return style.kind == RectStyle::FixedSize && tools_->tool == Tool::RectMarquee ? fixedRectInside(r, session_->docRect()) : r;
 }
 
@@ -7870,7 +7880,7 @@ QRect CanvasWidget::ratioRectInside(QPointF start, QPointF cur, double rw, doubl
     const QPoint a = held(start), c = held(cur);
     const bool left = cur.x() < start.x(), up = cur.y() < start.y();
     const double roomX = left ? a.x() - image.left() : image.right() + 1 - a.x(), roomY = up ? a.y() - image.top() : image.bottom() + 1 - a.y();
-    const double wanted = std::max(static_cast<double>(std::abs(c.x() - a.x())), std::abs(c.y() - a.y()) * rw / rh);
+    const double wanted = std::min(static_cast<double>(std::abs(c.x() - a.x())), std::abs(c.y() - a.y()) * rw / rh);
     const double w = std::min({wanted, roomX, roomY * rw / rh});
     const int width = static_cast<int>(std::lround(w)), height = static_cast<int>(std::lround(w * rh / rw));
     return QRect(left ? a.x() - width : a.x(), up ? a.y() - height : a.y(), width, height);
@@ -9539,7 +9549,8 @@ void CanvasWidget::dragTransform(QPointF mouse, Qt::KeyboardModifiers mods)
         return;
     }
     TransformState t = transformStart_;
-    const bool shift = mods & Qt::ShiftModifier, alt = mods & Qt::AltModifier, ctrl = mods & Qt::ControlModifier;
+    // En Homothétie, Ctrl ne déforme pas : la poignée met à l'échelle
+    const bool shift = mods & Qt::ShiftModifier, alt = mods & Qt::AltModifier, ctrl = (mods & Qt::ControlModifier) && transformMode_ != TransformMode::Scale;
     int part = transformPart_;
     // Coins libres : Torsion, Perspective, ou Ctrl sur un coin (Ctrl + Alt + Maj : perspective), comme Photoshop
     const bool perspective = transformMode_ == TransformMode::Perspective || (part < 8 && part % 2 == 0 && ctrl && alt && shift);

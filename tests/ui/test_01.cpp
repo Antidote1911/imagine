@@ -444,8 +444,10 @@ private slots:
         const auto at = [&](double x, double y) { return canvas->fromDoc({x, y}).toPoint(); };
         const auto drag = [&](QPoint from, QPoint to, Qt::KeyboardModifiers mods = {}) {
             QTest::mousePress(canvas, Qt::LeftButton, mods, from);
-            QTest::mouseMove(canvas, (from + to) / 2);
-            QTest::mouseMove(canvas, to);
+            for (const QPoint p : {(from + to) / 2, to}) { // les touches restent enfoncées pendant le tracé
+                QMouseEvent move(QEvent::MouseMove, p, canvas->mapToGlobal(p), Qt::NoButton, Qt::LeftButton, mods);
+                QApplication::sendEvent(canvas, &move);
+            }
             QTest::mouseRelease(canvas, Qt::LeftButton, mods, to);
         };
         const auto bounds = [&] { return toQRect(s->doc().selection().bounds()); };

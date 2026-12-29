@@ -8543,7 +8543,7 @@ private slots:
                 QVERIFY(got.width() > 1 && got.height() > 1 && image.contains(got));
                 QVERIFY(std::abs(got.width() - got.height() * rw / rh) <= std::max(rw / rh, 1.));
             }
-        QCOMPARE(CanvasWidget::ratioRectInside({100, 100}, {150, 120}, 2, 1, image), QRect(100, 100, 50, 25)); // loin du bord : comme avant
+        QCOMPARE(CanvasWidget::ratioRectInside({100, 100}, {150, 120}, 2, 1, image), QRect(100, 100, 40, 20)); // loin du bord : ce qui tient dans le tracé (#18142)
     }
 
     // Lot 86 : la touche Suppr sur un masque, l'aplatissement et le rognage (PhotoCraft #28363, #26687)

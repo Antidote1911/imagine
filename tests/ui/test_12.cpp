@@ -11043,7 +11043,7 @@ private slots:
         };
         QCOMPARE(click(60, 40, {20, 30}), (img::Rect{20, 30, 60, 40}));
         QCOMPARE(click(60, 40, {180, 90}), (img::Rect{140, 60, 60, 40}));
-        QCOMPARE(click(60, 40, {180, 5}, Qt::AltModifier), (img::Rect{140, 5, 60, 40}));
+        QCOMPARE(click(60, 40, {180, 5}, Qt::AltModifier), (img::Rect{140, 0, 60, 40})); // Alt sans sélection : autour du point, puis dans l'image
         QCOMPARE(click(300, 40, {50, 90}), (img::Rect{0, 60, 200, 40}));
         w.tools().selectionSettings().style = {};
         s->deselect();
