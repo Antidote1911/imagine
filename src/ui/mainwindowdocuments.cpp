@@ -1733,11 +1733,15 @@ void MainWindow::updateInfoPointer(std::optional<QPointF> docPos)
     const bool sampling = held && held->eyedropperHeld();
     sample.quickMask = s && s->inQuickMask();
     if (sampling && held->hoverOutside()) return;
+    // Dégradé en cours de tracé : le classique montre sa ligne, sans couleur ; un nouveau calque garde les valeurs du point
+    // d'appui jusqu'au relâchement (PhotoCraft #17535)
+    if (held && docPos) docPos = held->gradientPress().value_or(*docPos);
+    const bool noColor = sampling || (held && held->gradientLine());
     if (s && docPos) {
         const QPoint px(static_cast<int>(std::floor(docPos->x())), static_cast<int>(std::floor(docPos->y())));
         sample.position = *docPos;
         if (const auto g = held->draggedGuide()) sample.guide = {g->vertical, g->position};
-        if (!sampling) {
+        if (!noColor) {
             sample.color = s->sampleValues(px, tools_.eyedropperSize);
             sample.mask = s->quickMaskValue(px);
             // Mode Masque d'un document RVB 32 bits : la cellule CMJN lit le masque en noir seul (PhotoCraft #28223)
@@ -1776,6 +1780,11 @@ void MainWindow::updateInfoMeasure()
         }
         m = out;
     }
+    // Dégradé classique en cours de tracé : sa fin, ses écarts, son angle et sa longueur (PhotoCraft #17535)
+    if (const CanvasWidget* c = currentCanvas(); s && c && c->session() == s)
+        if (const auto line = c->gradientLine())
+            m = InfoPanel::Measure{.angle = std::atan2(-line->dy(), line->dx()) * 180 / M_PI, .lengths = {line->length()}, .point = line->p2(),
+                                   .size = QSizeF(line->dx(), line->dy())};
     // Recadrage de perspective : la pente du bord du haut, dans le sens horaire (PhotoCraft #27203)
     if (const CanvasWidget* c = currentCanvas(); s && c && c->session() == s && tools_.tool == Tool::PerspectiveCrop && c->perspectiveQuad()) {
         const img::Quad& q = *c->perspectiveQuad();

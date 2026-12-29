@@ -205,6 +205,56 @@ private slots:
         QTRY_VERIFY(box->isEnabled() && box->isChecked());
         w.tools().eraseToHistory = false;
     }
+
+    // Panneau Informations pendant un tracé du Dégradé : le classique montre sa fin, ses écarts, son angle et sa longueur, sans
+    // couleur ; un nouveau calque garde les valeurs du point d'appui jusqu'au relâchement (PhotoCraft #17535)
+    void gradientDragInInfoPanel()
+    {
+        MainWindow w;
+        CanvasWidget* canvas = open(w, 600, 500);
+        QVERIFY(canvas);
+        w.setRulerUnit(0);
+        w.setTool(Tool::Gradient);
+        auto* info = w.findChild<InfoPanel*>();
+        QVERIFY(info);
+        const auto text = [&](const char* name) { return info->findChild<QLabel*>(QLatin1String(name))->text(); };
+        const auto at = [&](double x, double y) { return canvas->fromDoc({x, y}); };
+        const auto colour = [&] { return info->text().contains(QStringLiteral("255")); };
+        w.tools().gradient.classic = true;
+        const int states = canvas->session()->history().index();
+        QMouseEvent press(QEvent::MouseButtonPress, at(499.25, 399.25), canvas->mapToGlobal(at(499.25, 399.25)), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(canvas, &press);
+        move(canvas, at(99.25, 299.25));
+        QTRY_COMPARE(text("infoX"), QStringLiteral("99"));
+        QCOMPARE(text("infoY"), QStringLiteral("299"));
+        QCOMPARE(text("infoWidth"), QStringLiteral("-400"));
+        QCOMPARE(text("infoHeight"), QStringLiteral("-100"));
+        QCOMPARE(text("infoAngle"), QLocale().toString(166.0, 'f', 1) + QStringLiteral("°"));
+        QCOMPARE(text("infoLength"), QLocale().toString(412.31, 'f', 2));
+        QVERIFY(!colour());
+        // Vers la gauche : +180° ; avec Maj, la fin est le pied du pointeur sur le rayon à 45° le plus proche
+        move(canvas, at(102.25, 247.25), Qt::ShiftModifier);
+        QTRY_COMPARE(text("infoX"), QStringLiteral("102"));
+        QCOMPARE(text("infoY"), QStringLiteral("399"));
+        QCOMPARE(text("infoAngle"), QLocale().toString(180.0, 'f', 1) + QStringLiteral("°"));
+        QCOMPARE(text("infoLength"), QLocale().toString(397.0, 'f', 2));
+        QTest::keyClick(canvas, Qt::Key_Escape);
+        QTRY_VERIFY(info->findChild<QLabel*>(QStringLiteral("infoAngle"))->isHidden() || !info->findChild<QLabel*>(QStringLiteral("infoAngle"))->isVisibleTo(info));
+        QTRY_VERIFY(colour());
+        QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(102.25, 247.25).toPoint());
+        QCOMPARE(canvas->session()->history().index(), states);
+
+        // Nouveau calque Dégradé : le point d'appui, puis le pointeur
+        w.tools().gradient.classic = false;
+        QTest::mousePress(canvas, Qt::LeftButton, {}, at(100, 100).toPoint());
+        move(canvas, at(300, 200));
+        QTest::qWait(60);
+        move(canvas, at(320, 200));
+        QTest::qWait(60);
+        QVERIFY(std::abs(text("infoX").toInt() - 100) <= 1 && std::abs(text("infoY").toInt() - 100) <= 1);
+        QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(320, 200).toPoint());
+        QTRY_VERIFY(std::abs(text("infoX").toInt() - 320) <= 1 && std::abs(text("infoY").toInt() - 200) <= 1);
+    }
 };
 
 static const UiTestsIn<UiTest423Peinture> registered;

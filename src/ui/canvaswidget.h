@@ -134,6 +134,18 @@ public:
     static QString formatRefusal(Tool tool, img::PixelFormat f); // pourquoi l'outil refuse ce mode ; vide : il marche
     static QString toolRefusal(Tool tool, const QString& why);
     static QString strokePathRefusal(Tool tool, img::PixelFormat f);
+    // Ce que le panneau Informations montre d'un dégradé en cours de tracé (PhotoCraft #17535) : la ligne d'un Dégradé
+    // classique ; le point d'appui d'un nouveau calque Dégradé
+    std::optional<QLineF> gradientLine() const
+    {
+        if (drag_ != Drag::Gradient || !gradientStarted_ || gradientLive_) return {};
+        return QLineF(pressDoc_, gradientEnd());
+    }
+    std::optional<QPointF> gradientPress() const
+    {
+        if (drag_ != Drag::Gradient || !gradientStarted_ || !gradientLive_ || (gradientRedraw_ >= 0 && !gradientNewLine_)) return {};
+        return pressDoc_;
+    }
     bool gradientGesture() const { return drag_ == Drag::LiveGradient || (drag_ == Drag::Gradient && gradientLive_); }
     bool isStroking() const { return stroke_.has_value() || retouch_.has_value() || art_.has_value() || mixer_.has_value(); }
 

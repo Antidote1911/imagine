@@ -142,6 +142,8 @@ InfoPanel::InfoPanel(QWidget* parent) : QWidget(parent)
     yPos_->setObjectName(QStringLiteral("infoY"));
     w_ = cell(where, 0, 3, tr("L :"));
     h_ = cell(where, 1, 3, tr("H :"));
+    w_->setObjectName(QStringLiteral("infoWidth"));
+    h_->setObjectName(QStringLiteral("infoHeight"));
     where->setColumnStretch(2, 1);
     where->setColumnStretch(4, 1);
     v->addLayout(where);

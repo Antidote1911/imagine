@@ -7171,6 +7171,7 @@ void CanvasWidget::pointerRelease()
     if (drag_ == Drag::Gradient && gradientLive_) {
         drag_ = Drag::None;
         gradientDrawRelease();
+        emit hoverChanged(toDoc(unrotate(hoverAt_))); // le panneau Informations quitte l'appui
         emit gradientGestureChanged();
         return;
     }
@@ -7445,6 +7446,7 @@ void CanvasWidget::pointerRelease()
             const QPointF a = pressDoc_, b = gradientEnd();
             recorder::add({.kind = recorder::Kind::Gradient, .v = {a.x(), a.y(), b.x(), b.y(), double(recorder::Op::Pixels + 10 * static_cast<int>(g.type)), double(g.dither + 2 * g.reverse)}, .text = img::atn::gradientText(look)});
         }
+        emit hoverChanged(toDoc(unrotate(hoverAt_)));
         break;
     }
     default:
@@ -8039,8 +8041,9 @@ QPointF CanvasWidget::gradientEnd() const
     // Angle arrondi au multiple de 45° le plus proche
     const QPointF d = currentDoc_ - pressDoc_;
     const double step = std::atan(1.0), angle = std::round(std::atan2(d.y(), d.x()) / step) * step;
-    const double len = std::hypot(d.x(), d.y());
-    return pressDoc_ + QPointF(std::cos(angle) * len, std::sin(angle) * len);
+    // La fin est le pied du pointeur sur ce rayon (PhotoCraft, stroke_constraint snap45)
+    const QPointF along(std::cos(angle), std::sin(angle));
+    return pressDoc_ + along * QPointF::dotProduct(d, along);
 }
 
 // ---------------------------------------------------------------- recadrage
@@ -11454,6 +11457,7 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
     }
     if (e->key() == Qt::Key_Escape && drag_ == Drag::Gradient) { // #17522
         gradientDrawCancel(true);
+        emit hoverChanged(toDoc(unrotate(hoverAt_)));
         emit gradientGestureChanged();
         return;
     }
