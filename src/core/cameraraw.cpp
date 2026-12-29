@@ -17,6 +17,32 @@
 
 namespace img {
 
+std::array<std::array<float, 256>, 3> CrHistogram::curves() const
+{
+    std::array<std::array<float, 256>, 3> out{};
+    float inner = 0, edge = 0;
+    for (size_t c = 0; c < 3; ++c) {
+        const auto at = [&](int i) { return static_cast<float>(bins[c][static_cast<size_t>(std::clamp(i, 1, 254))]); };
+        out[c][0] = static_cast<float>(bins[c][0]);
+        out[c][255] = static_cast<float>(bins[c][255]);
+        edge = std::max({edge, out[c][0], out[c][255]});
+        for (int i = 1; i < 255; ++i) {
+            const float v = (at(i - 2) + 4 * at(i - 1) + 6 * at(i) + 4 * at(i + 1) + at(i + 2)) / 16;
+            out[c][static_cast<size_t>(i)] = v;
+            inner = std::max(inner, v);
+        }
+    }
+    const float peak = inner > 0 ? inner : edge;
+    float scale = peak > 0 ? peak * 1.1f : 1;
+    std::array<float, 254> columns;
+    for (size_t i = 0; i < columns.size(); ++i) columns[i] = std::max({out[0][i + 1], out[1][i + 1], out[2][i + 1]});
+    std::ranges::sort(columns);
+    if (const float usual = columns[columns.size() * 95 / 100]; usual > 0) scale = std::min(scale, usual * 1.5f);
+    for (auto& channel : out)
+        for (float& v : channel) v = std::min(v / scale, 1.f);
+    return out;
+}
+
 uint8_t crClipping(const float* p)
 {
     if (!(p[3] > 0) || !std::isfinite(p[3])) return 0;

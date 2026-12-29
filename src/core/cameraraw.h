@@ -25,6 +25,8 @@ struct CrHistogram {
     std::array<std::array<unsigned, 256>, 3> bins{};
     unsigned clipped = 0;
     void count(const std::vector<float>& pixels);
+    // Courbes lissées de 0 à 1. Les colonnes ordinaires donnent l'échelle, une pointe déborde en haut (PhotoCraft #7419)
+    std::array<std::array<float, 256>, 3> curves() const;
 };
 uint8_t crClipping(const float* rgba);
 int crVectorBin(float r, float g, float b);

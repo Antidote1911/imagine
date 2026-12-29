@@ -49,6 +49,16 @@ CameraRawDialog* gCurrent = nullptr;
 
 // Un curseur de réglage : libellé, glissière et champ ; un double-clic sur le libellé ou la glissière remet la valeur
 // par défaut (PhotoCraft : Bind::reset)
+// Rails du Mélangeur de couleurs : la teinte va d'une voisine à l'autre, la saturation et la luminance montent (PhotoCraft #9550)
+static QList<QColor> mixerTrack(int tab, int band)
+{
+    constexpr int hues[8] = {0, 30, 60, 120, 180, 240, 270, 300};
+    const auto color = [h = hues[band]](int turn, double s, double v) { return QColor::fromHsvF(float((h + turn + 360) % 360) / 360.f, float(s), float(v)); };
+    if (tab == 0) return {color(-30, .9, 1), color(0, .9, 1), color(30, .9, 1)};
+    if (tab == 1) return {color(0, .15, .9), color(0, 1, 1)};
+    return {color(0, .9, .25), color(0, .9, .7), color(0, .3, 1)};
+}
+
 class CrSlider : public QWidget {
 public:
     CrSlider(const QString& key, const QString& label, double min, double max, double step, double reset, std::function<void(double)> changed)
@@ -102,6 +112,17 @@ public:
         busy_ = false;
     }
     double value() const { return spin_->value(); }
+    // Le rail prend ces couleurs, de gauche à droite
+    void setTrack(const QList<QColor>& colors)
+    {
+        QStringList stops;
+        for (qsizetype i = 0; i < colors.size(); ++i) stops << QStringLiteral("stop:%1 %2").arg(double(i) / double(colors.size() - 1), 0, 'f', 2).arg(colors[i].name());
+        slider_->setProperty("trackColors", QVariant::fromValue(colors));
+        slider_->setStyleSheet(QStringLiteral("QSlider::groove:horizontal { height: 5px; border-radius: 2px; background: qlineargradient(x1:0, y1:0, x2:1, y2:0, %1); }"
+                                              "QSlider::handle:horizontal { width: 10px; margin: -4px 0; border: 1px solid #202020; border-radius: 5px; background: #d0d0d0; }"
+                                              "QSlider::handle:horizontal:hover, QSlider::handle:horizontal:focus { background: white; }")
+                                   .arg(stops.join(QStringLiteral(", "))));
+    }
     QDoubleSpinBox* spin() const { return spin_; }
 
 protected:
@@ -202,7 +223,9 @@ CameraRawDialog::CameraRawDialog(QWidget* parent, Session* session) : QDialog(pa
     {
         QVBoxLayout* s = section(cl, QStringLiteral("color"), tr("Couleur"), false);
         addRow(s, QStringLiteral("temperature"), tr("Température"), -100, 100, 1, [](const CR& p) { return p.temperature; }, [](CR& p, float v) { p.temperature = v; });
+        rows_.back().slider->setTrack({QColor(0x46, 0x82, 0xff), QColor(0xe8, 0xe8, 0xe8), QColor(0xf5, 0xc2, 0x30)});
         addRow(s, QStringLiteral("tint"), tr("Teinte", "balance des blancs"), -100, 100, 1, [](const CR& p) { return p.tint; }, [](CR& p, float v) { p.tint = v; });
+        rows_.back().slider->setTrack({QColor(0x4c, 0xaf, 0x50), QColor(0xe8, 0xe8, 0xe8), QColor(0xd0, 0x40, 0xb0)});
         addRow(s, QStringLiteral("vibrance"), tr("Vibrance"), -100, 100, 1, [](const CR& p) { return p.vibrance; }, [](CR& p, float v) { p.vibrance = v; });
         addRow(s, QStringLiteral("saturation"), tr("Saturation"), -100, 100, 1, [](const CR& p) { return p.saturation; }, [](CR& p, float v) { p.saturation = v; });
     }
@@ -283,6 +306,7 @@ CameraRawDialog::CameraRawDialog(QWidget* parent, Session* session) : QDialog(pa
                 const auto get = [t, k](const CR& p) { return t == 0 ? p.hslHue[k] : t == 1 ? p.hslSat[k] : p.hslLum[k]; };
                 const auto set = [t, k](CR& p, float v) { (t == 0 ? p.hslHue : t == 1 ? p.hslSat : p.hslLum)[k] = v; };
                 addRow(pl, tabKeys[t] + QString::number(k), bands[k], -100, 100, 1, get, set);
+                rows_.back().slider->setTrack(mixerTrack(t, k));
             }
             mixer_->addWidget(page);
         }

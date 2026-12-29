@@ -128,19 +128,11 @@ class CameraRawHistogram : public QWidget
         if (active >= 0) p.fillRect(QRectF(zones[active] * width(), 0, (zones[active + 1] - zones[active]) * width(), h), QColor(54, 54, 54));
         p.setRenderHint(QPainter::Antialiasing);
         p.setCompositionMode(QPainter::CompositionMode_Plus);
-        unsigned top = 1;
-        for (const auto& ch : hist_.bins)
-            for (int i = 1; i < 255; ++i)
-                top = std::max(top, ch[i]);
+        const auto curves = hist_.curves();
         for (int c = 0; c < 3; ++c) {
-            const auto& ch = hist_.bins[c];
             QPainterPath path;
             path.moveTo(0, h);
-            for (int i = 0; i < 256; ++i) {
-                double n = ch[i];
-                if (i >= 3 && i <= 252) n = (ch[i - 2] + 4. * ch[i - 1] + 6. * ch[i] + 4. * ch[i + 1] + ch[i + 2]) / 16.;
-                path.lineTo(.5 + i * (width() - 1.) / 255., h - std::min(n / top, 1.) * (h - 21));
-            }
+            for (int i = 0; i < 256; ++i) path.lineTo(.5 + i * (width() - 1.) / 255., h - curves[size_t(c)][size_t(i)] * (h - 21));
             path.lineTo(width(), h);
             p.fillPath(path, channels(1 << c).darker(120));
         }
