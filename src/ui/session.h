@@ -1451,8 +1451,9 @@ public:
     bool editSmartFilters(int i, const QString& label, const std::function<void(img::SmartObject&)>& edit);
     // L'effet d'un filtre non pris en charge n'est que dans les pixels venus du fichier : un nouveau calcul le perdrait. Refusé,
     // avec un message, tant qu'il se montre et reste dans la pile (next : la pile d'après ; nul : la même) (PhotoCraft #15448)
-    QString keptFilterRefusal(int i, const img::SmartObject* next = nullptr) const; // le même refus sans l'annoncer ; vide : rien ne s'y oppose
-    bool keptFilterStays(int i, const img::SmartObject* next = nullptr);
+    QString keptFilterRefusal(int i, const img::SmartObject* next = nullptr, int replaced = -1) const; // le même refus sans l'annoncer ; vide : rien ne s'y oppose
+    // replaced : le filtre rouvert, qui prend un nouveau rendu (sa texture ou sa carte retrouvée) ; seuls les autres comptent
+    bool keptFilterStays(int i, const img::SmartObject* next = nullptr, int replaced = -1);
     // Le masque filtrant qui manque à l'objet dynamique i : la sélection, qui est alors retirée, sinon blanc (PhotoCraft #30607)
     bool addFilterMask(int i);
     // Un filtre glissé à un autre rang de sa pile (0 : le premier appliqué, en bas) (PhotoCraft #4897)

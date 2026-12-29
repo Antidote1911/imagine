@@ -9599,7 +9599,7 @@ bool Session::beginSmartWarp(const QString& command, int replace)
     finishLate();
     // Un filtre qu'on modifie a déjà son masque : la sélection ne compte plus
     if (!canPuppetWarp(replace < 0 && command == QLatin1String(img::kPerspectiveFilter))) return false;
-    if (keptFilterStays(doc_.active())) return false;
+    if (keptFilterStays(doc_.active(), nullptr, replace)) return false;
     img::Layer& layer = doc_.layer(doc_.active());
     Floating f;
     f.layer = doc_.active();
@@ -13900,7 +13900,7 @@ void Session::keepSmartFilter(const QString& label, int replace, const std::vect
     commit(replace >= 0 ? filterEditLabel(vibrance ? tr("Couleur et vibrance") : label) : label);
 }
 
-QString Session::keptFilterRefusal(int i, const img::SmartObject* next) const
+QString Session::keptFilterRefusal(int i, const img::SmartObject* next, int replaced) const
 {
     const img::SmartObject* now = i >= 0 && i < doc_.layerCount() ? doc_.layer(i).smart.get() : nullptr;
     if (!now || !now->filtersEnabled || (next && next->filters.empty())) return {};
@@ -13908,7 +13908,8 @@ QString Session::keptFilterRefusal(int i, const img::SmartObject* next) const
     bool removed = false;
     for (const img::SmartFilter& f : now->filters) {
         if (!f.visible || f.command != "psd.unsupportedFilter") continue;
-        if (next && std::ranges::none_of(next->filters, [&](const img::SmartFilter& o) { return o.command == f.command && o.name == f.name && o.values == f.values; }))
+        if (&f - now->filters.data() == replaced ||
+            (next && std::ranges::none_of(next->filters, [&](const img::SmartFilter& o) { return o.command == f.command && o.name == f.name && o.values == f.values; })))
             removed = true;
         else if (!stays) stays = &f;
     }
@@ -13919,9 +13920,9 @@ QString Session::keptFilterRefusal(int i, const img::SmartObject* next) const
                    : tr("Le filtre dynamique « %1 » n'est pas pris en charge : changer les filtres dynamiques perdrait son effet. Supprimez-le d'abord.").arg(name);
 }
 
-bool Session::keptFilterStays(int i, const img::SmartObject* next)
+bool Session::keptFilterStays(int i, const img::SmartObject* next, int replaced)
 {
-    const QString why = keptFilterRefusal(i, next);
+    const QString why = keptFilterRefusal(i, next, replaced);
     if (why.isEmpty()) return false;
     emit refused(why);
     emit layersChanged(); // l'œil du panneau revient

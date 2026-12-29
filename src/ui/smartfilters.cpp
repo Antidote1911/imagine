@@ -301,7 +301,7 @@ void MainWindow::runSmartFilter(const QString& id, int replace, const std::vecto
     Session* s = idleSession();
     const auto run = commandRuns_.value(id);
     if (!s || !run) return;
-    if (s->keptFilterStays(s->doc().active())) return;
+    if (s->keptFilterStays(s->doc().active(), nullptr, replace)) return;
     // Réglages hors de la boîte (couleurs, graine) repris quand on modifie un filtre
     const auto inputs = useFilterInputs(tools_, values);
     const int before = s->history().index();
@@ -548,7 +548,7 @@ void MainWindow::runSmartPlugin(const QString& id, int replace, const std::optio
                              fromStd(img::plugin::Error{img::plugin::Error::Kind::NotFound, id.toStdString()}.text()));
         return;
     }
-    if (!s || plugin->manifest().layerCopy || s->keptFilterStays(s->doc().active())) return;
+    if (!s || plugin->manifest().layerCopy || s->keptFilterStays(s->doc().active(), nullptr, replace)) return;
     const bool dialog = !plugin->manifest().params.empty();
     if (!dialog && replace >= 0) return; // rien à modifier
     QString name = pluginMenuName(*plugin);
