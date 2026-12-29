@@ -351,13 +351,14 @@ bool HistoryPanel::eventFilter(QObject* watched, QEvent* event)
 
 void HistoryPanel::newSnapshotClicked(bool alt)
 {
-    if (!session_) return;
+    if (!session_ || (held && held())) return;
     if (alt || Session::historyOption(Session::HistoryOption::NewSnapshotDialog)) newSnapshotDialog();
     else if (session_->newSnapshot({}) >= 0) recorder::add({.kind = recorder::Kind::Snapshot});
 }
 
 void HistoryPanel::deleteSnapshot(int i)
 {
+    if (session_->isTransforming()) return;
     const std::string name = session_->history().snapshotName(i);
     if (session_->deleteSnapshot(i)) recorder::add({.kind = recorder::Kind::DeleteSnapshot, .text = name});
 }
@@ -542,7 +543,7 @@ void HistoryPanel::fillPanelMenu(QMenu& menu)
         menu.addAction(tr("Avancer d'un pas"), this, [this] { if (!held || !held()) session_->stepForward(); })->setEnabled(h.canRedo());
         menu.addAction(tr("Reculer d'un pas"), this, [this] { if (!held || !held()) session_->stepBack(); })->setEnabled(h.canUndo());
         menu.addSeparator();
-        menu.addAction(tr("Nouvel instantané…"), this, [this] { newSnapshotDialog(); });
+        menu.addAction(tr("Nouvel instantané…"), this, [this] { if (!held || !held()) newSnapshotDialog(); });
         // Un instantané choisi part ; sinon l'état actuel
         menu.addAction(tr("Supprimer"), this, [this] { deleteClicked(); })->setEnabled(selectedSnapshot() >= 0 || h.index() > 0);
         menu.addAction(tr("Effacer l'historique"), this, &HistoryPanel::purge)->setEnabled(h.count() > 1 || h.branchCount() > 0);
@@ -569,7 +570,7 @@ void HistoryPanel::fillMenu(QMenu& menu, int row)
     menu.addAction(tr("Reculer d'un pas"), this, [this] { if (!held || !held()) session_->stepBack(); })->setEnabled(h.canUndo());
     menu.addSeparator();
     menu.addAction(tr("Nouveau document"), this, [this, row, snapshot] { emit copyRequested(indexOfRow(row), snapshot); });
-    menu.addAction(tr("Nouvel instantané…"), this, [this] { newSnapshotDialog(); });
+    menu.addAction(tr("Nouvel instantané…"), this, [this] { if (!held || !held()) newSnapshotDialog(); });
     if (snapshot) menu.addAction(tr("Renommer"), this, [this, row] { if (QListWidgetItem* item = list_->item(row)) list_->editItem(item); }); // sur la ligne
     // Seul le mode non linéaire autorise à supprimer une ligne grisée.
     menu.addAction(tr("Supprimer"), this, [this, row] { deleteRow(row); })->setEnabled(canDelete(row));

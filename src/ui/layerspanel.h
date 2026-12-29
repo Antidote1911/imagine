@@ -20,6 +20,9 @@
 #include <QVariant>
 #include <QWidget>
 
+#include "session.h"
+
+#include <functional>
 #include <memory>
 #include <optional>
 #include <vector>
@@ -93,6 +96,9 @@ public:
     // (PhotoCraft #17661). `background` : la couleur de sa ligne, s'il y en a une
     void setCropPreview(bool on, const QImage& image = {}, const std::optional<QColor>& background = {});
     bool cropPreview() const { return cropPreview_; }
+    // Une boîte de Transformation manuelle ouverte retient les lignes et une partie de l'en-tête (Session::headerHold)
+    std::function<bool()> boxChanged; // la boîte a bougé, hors de l'Échelle basée sur le contenu
+    void transformMoved();
     // L'appui sur une ligne de cet aperçu a validé le cadre : la ligne de calque qui a pris sa place reçoit le clic (PhotoCraft
     // #21144). Faux ailleurs
     bool clickPastCrop(QObject* target, const QMouseEvent* press);
@@ -218,6 +224,10 @@ private:
     QWidget *header_, *footer_, *filterRow_;
     class QListWidget* cropRows_ = nullptr;
     bool cropPreview_ = false;
+    Session::HeaderHold hold_;
+    std::unique_ptr<img::Document> resting_; // les calques d'avant la boîte ouverte
+    void readBox();
+    const img::Document& shownDoc() const;
     void stackHeader();
     // Les lignes de l'en-tête, et celles qui en reçoivent la fin dans une colonne étroite (vides sinon)
     class QHBoxLayout *filterLine_ = nullptr, *filterMore_ = nullptr, *blendLine_ = nullptr, *blendMore_ = nullptr, *lockLine_ = nullptr,

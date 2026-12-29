@@ -3969,13 +3969,13 @@ void Session::setLayerFillOpacity(int i, int percent)
 void Session::commitLayerFillOpacity()
 {
     emit layersChanged();
-    commit(tr("Opacité du fond"));
+    commitUnderBox(tr("Opacité du fond"));
 }
 
 void Session::commitLayerOpacity()
 {
     emit layersChanged();
-    commit(tr("Opacité du calque"));
+    commitUnderBox(tr("Opacité du calque"));
 }
 
 std::vector<int> Session::movedBlocks() const
@@ -13543,18 +13543,74 @@ void Session::setSelectedBlend(img::BlendMode mode)
         changed = true;
     }
     if (!changed) return;
-    const QString label = tr("Mode de fusion");
+    commitUnderBox(tr("Mode de fusion"));
+    emit layersChanged();
+    emit pixelsChanged(docRect());
+}
+
+// Pendant une transformation, l'opacité et le fond réglés dans le panneau vont aussi aux originaux que la boîte garde : son
+// aperçu les montre aussitôt, dans la pile (PhotoCraft #20038)
+void Session::carryUnderBox()
+{
+    if (!floating_ || floating_->outline || floating_->ofPath()) return;
+    Floating& f = *floating_;
+    f.inPlace = true;
+    const auto carry = [this](img::Layer& kept, const img::Layer& l) {
+        if (kept.background && !l.background) unlockBackground(kept);
+        kept.opacity = l.opacity;
+        if (kept.fillOpacity != l.fillOpacity) kept.setFillOpacity(l.fillOpacity);
+    };
+    carry(f.original, doc_.layer(f.layer));
+    for (size_t k = 0; k < f.members.size(); ++k) carry(f.originals[k], doc_.layer(f.members[k]));
+}
+
+img::Document Session::restingDocument() const
+{
+    img::Document doc = doc_;
+    if (!floating_ || floating_->outline || floating_->ofPath()) return doc;
+    const Floating& f = *floating_;
+    if (f.members.empty()) {
+        if (f.layer >= 0 && f.layer < doc.layerCount()) doc.layer(f.layer) = f.original;
+    } else {
+        for (size_t k = 0; k < f.members.size(); ++k) doc.layer(f.members[k]) = f.originals[k];
+    }
+    return doc;
+}
+
+Session::HeaderHold Session::headerHold(bool boxChanged) const
+{
+    HeaderHold hold;
+    if (!floating_) return hold;
+    hold.rows = true;
+    const Floating& f = *floating_;
+    if (f.outline || f.ofPath() || f.maskOnly || f.layer < 0 || f.layer >= doc_.layerCount()) return hold;
+    const auto live = [](const img::Layer& l) { return l.shape && l.vmask && img::liveShape(*l.vmask); };
+    if (live(f.original) || std::ranges::any_of(f.originals, live)) return {true, true, true, true, true};
+    if (!boxChanged) return hold;
+    const img::Layer& l = f.original;
+    const bool linked = l.smart && l.smart->linked();
+    const bool pixels = l.hasPixels() && !l.group && !l.smart && !l.fill && !l.shape && !l.adjustment && !l.filterLayer && !l.frame;
+    if (l.text || pixels || linked) hold.filter = hold.locks = true;
+    hold.fill = linked;
+    return hold;
+}
+
+// Une étape d'historique sans fermer la boîte de transformation ouverte
+void Session::commitUnderBox(const QString& label)
+{
     if (floating_ && !floating_->outline && !floating_->ofPath()) {
         // Pendant une transformation, les pixels déplacés sont retirés de la pile, ou les calques masqués.
-        // Garder le mode sur les originaux et enregistrer ceux-ci, sans déplacer ni fermer la boîte.
+        // Garder le réglage sur les originaux et enregistrer ceux-ci, sans déplacer ni fermer la boîte.
         Floating& f = *floating_;
         f.inPlace = true; // l'aperçu doit maintenant se fondre dans les calques de dessous
         // Remettre ensuite uniquement les pixels retirés ou les calques masqués. Les autres calques gardent
         // les modifications propagées par « Lier par propriété » pendant la validation.
         if (f.members.empty()) {
             img::Layer& l = doc_.layer(f.layer);
-            f.original.blend = l.blend;
             if (!l.background) unlockBackground(f.original);
+            f.original.blend = l.blend;
+            f.original.opacity = l.opacity;
+            if (f.original.fillOpacity != l.fillOpacity) f.original.setFillOpacity(l.fillOpacity);
             if (!placement_) { // le placement d'une image attend toujours sa validation
                 img::Layer rest = std::exchange(l, f.original);
                 commit(label);
@@ -13571,8 +13627,6 @@ void Session::setSelectedBlend(img::BlendMode mode)
             }
         }
     } else commit(label);
-    emit layersChanged();
-    emit pixelsChanged(docRect());
 }
 
 void Session::setSelectedOpacity(int percent)
@@ -13591,6 +13645,7 @@ void Session::setSelectedOpacity(int percent)
         l.opacity = v;
         changed = true;
     }
+    if (changed) carryUnderBox();
     if (unlocked) emit layersChanged();
     if (changed) emit pixelsChanged(docRect());
 }
@@ -13611,6 +13666,7 @@ void Session::setSelectedFillOpacity(int percent)
         l.setFillOpacity(v);
         changed = true;
     }
+    if (changed) carryUnderBox();
     if (unlocked) emit layersChanged();
     if (changed) emit pixelsChanged(docRect());
 }

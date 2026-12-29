@@ -11506,6 +11506,10 @@ Fill: %3%</translation>
         <source>Supprimer les effets de calque</source>
         <translation>Delete Layer Effects</translation>
     </message>
+    <message>
+        <source>Terminez d&apos;abord la transformation en cours.</source>
+        <translation>Finish the current transform first.</translation>
+    </message>
 </context>
 <context>
     <name>lensfun::LensSearch</name>

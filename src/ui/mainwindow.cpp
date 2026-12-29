@@ -1185,6 +1185,7 @@ void MainWindow::createDocks()
     colorPanel_ = new ColorPanel(&tools_);
     auto* swatches = new SwatchesPanel(&tools_);
     layersPanel_ = new LayersPanel;
+    layersPanel_->boxChanged = [this] { return !tools_.transform.contentAware && !tools_.transform.isIdentity(); };
     {
         // Un appui dans le panneau valide d'abord le cadre de recadrage en attente ; il agit alors sur le document recadré. Un clic
         // droit s'arrête là (PhotoCraft #17660)
@@ -1302,7 +1303,10 @@ void MainWindow::createDocks()
         commands_[QStringLiteral("select.isolateLayers")]->setChecked(on);
     });
     historyPanel_ = new HistoryPanel;
-    historyPanel_->held = [this] { return removeHolds(); };
+    historyPanel_->held = [this] {
+        const CanvasWidget* c = currentCanvas();
+        return (c && c->isTransforming()) || removeHolds(); // une transformation ouverte garde l'état courant, sans rien dire
+    };
     connect(historyPanel_, &HistoryPanel::copyRequested, this, [this](int index, bool snapshot) {
         Session* s = idleSession();
         if (!s || s->isTransforming() || removeHolds()) return;

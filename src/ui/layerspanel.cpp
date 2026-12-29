@@ -1960,7 +1960,7 @@ bool LayersPanel::listsClosedContents() const
 
 std::vector<bool> LayersPanel::filterMatches() const
 {
-    const img::Document& doc = session_->doc();
+    const img::Document& doc = shownDoc();
     std::vector<bool> matches(static_cast<size_t>(doc.layerCount()));
     const bool boards = filter() == Filter::Artboard;
     if (!boards && filter() != Filter::Group) {
@@ -1996,7 +1996,7 @@ std::vector<bool> LayersPanel::filterMatches() const
 
 bool LayersPanel::passes(int i) const
 {
-    const img::Document& doc = session_->doc();
+    const img::Document& doc = shownDoc();
     const img::Layer& l = doc.layer(i);
     switch (filter()) {
     case Filter::Kind: {
@@ -2273,6 +2273,12 @@ void LayersPanel::navigate(Step step, bool add)
 bool LayersPanel::eventFilter(QObject* watched, QEvent* event)
 {
     const QEvent::Type t = event->type();
+    // Une boîte de transformation ouverte garde ses calques à leur rang : les lignes se lisent et défilent sans rien changer
+    if (hold_.rows && watched == list_->viewport()) {
+        const bool press = t == QEvent::MouseButtonPress || t == QEvent::MouseButtonDblClick;
+        if (press) emit refused(tr("Terminez d'abord la transformation en cours."));
+        if (press || t == QEvent::MouseButtonRelease || t == QEvent::ContextMenu || t == QEvent::DragEnter || t == QEvent::DragMove || t == QEvent::Drop) return true;
+    }
     if (watched == blendPopup_) {
         if (t == QEvent::Hide && session_) session_->previewBlend(std::nullopt);
         if (t == QEvent::Show) { // la liste rouverte garde la ligne survolée avant Échap : y revenir ne dirait rien
@@ -2884,17 +2890,25 @@ void LayersPanel::rebuild()
         list_->clear();
         return;
     }
+    readBox();
     const auto greyed = qScopeGuard([this] { // rien ne s'y règle pendant un recadrage (PhotoCraft #17661)
-        filterRow_->setEnabled(!cropPreview_);
+        filterRow_->setEnabled(!cropPreview_ && !hold_.filter);
+        lockLabel_->setEnabled(!hold_.locks);
+        if (hold_.rows) { // une transformation ouverte retient une partie de l'en-tête (PhotoCraft #17889, #20038)
+            footer_->setEnabled(false);
+            if (hold_.blend) blend_->setEnabled(false), opacity_->setEnabled(false);
+            if (hold_.fill) fill_->setEnabled(false);
+            for (QAbstractButton* lock : locks_) lock->setEnabled(false);
+        }
         if (!cropPreview_) return;
         fill_->setEnabled(false);
         footer_->setEnabled(false);
         for (QAbstractButton* lock : locks_) lock->setEnabled(false);
     });
-    settleHidden();
+    if (!hold_.rows) settleHidden();
 
-    img::Document& doc = session_->doc();
-    if (isolating()) followIsolation();
+    const img::Document& doc = shownDoc();
+    if (isolating() && !hold_.rows) followIsolation();
     const std::vector<int> layers = visibleLayers();
     // L’appui qui sélectionne un calque déclenche déjà layersChanged. Effacer la liste à ce moment
     // invalide l’index pressé de Qt avant le premier mouvement et empêche le glisser de démarrer.
@@ -3197,10 +3211,31 @@ void LayersPanel::setCropPreview(bool on, const QImage& image, const std::option
     if (was != on) rebuild(); // les réglages grisés
 }
 
+const img::Document& LayersPanel::shownDoc() const
+{
+    const img::Document& doc = session_->doc();
+    return resting_ && session_->isTransforming() && resting_->layerCount() == doc.layerCount() ? *resting_ : doc;
+}
+
+void LayersPanel::readBox()
+{
+    hold_ = session_ ? session_->headerHold(boxChanged && boxChanged()) : Session::HeaderHold();
+    // Les calques qui se transforment sont hors de la pile : les lignes montrent ceux d'avant la boîte
+    resting_ = hold_.rows ? std::make_unique<img::Document>(session_->restingDocument()) : nullptr;
+}
+
+void LayersPanel::transformMoved()
+{
+    if ((session_ ? session_->headerHold(boxChanged && boxChanged()) : Session::HeaderHold()) == hold_) return;
+    if (!hold_.rows && list_->hasFocus()) emit fieldLeft(); // Entrée et Échap vont à la boîte
+    rebuild();
+}
+
 void LayersPanel::updateThumbnails()
 {
     if (!session_) return;
-    img::Document& doc = session_->doc();
+    readBox();
+    const img::Document& doc = shownDoc();
     std::vector<int> layerRows;
     for (size_t r = 0; r < rows_.size(); ++r)
         if (effects_[r] == -1) layerRows.push_back(rows_[r]);

@@ -497,6 +497,15 @@ public:
     void previewBlend(std::optional<img::BlendMode> mode);
     void setSelectedOpacity(int percent);
     void setSelectedFillOpacity(int percent);
+    // Ce que la boîte de Transformation manuelle ouverte retient du panneau Calques (PhotoCraft #17889, #20038) : tout l'en-tête
+    // dès l'ouverture sur une forme dynamique ; une fois la boîte changée, le filtre et les verrous d'un calque de pixels, de
+    // texte ou d'un objet dynamique lié, avec le fond de ce dernier. rows : les lignes et le pied, tant qu'une boîte est ouverte
+    struct HeaderHold {
+        bool rows = false, blend = false, fill = false, filter = false, locks = false;
+        bool operator==(const HeaderHold&) const = default;
+    };
+    HeaderHold headerHold(bool boxChanged) const;
+    img::Document restingDocument() const; // le document sans la transformation ouverte : ses calques entiers, à leur place
     void setSelectedLocks(uint8_t mask, uint8_t values);
     void unlockLayer(int i); // tous ses verrous, qu'il soit choisi ou non
     void setSelectedLock(uint8_t bit, bool on) { setSelectedLocks(bit, on ? bit : 0); }
@@ -2342,6 +2351,8 @@ private:
     std::vector<QPoint> samplers_; // outil Échantillonnage de couleur (pixels du document)
     std::vector<int> samplerModes_;
 
+    void carryUnderBox();
+    void commitUnderBox(const QString& label);
     struct Floating {
         bool asPixels = false; // rien que des pixels ou un masque : un simple déplacement arrive sur des pixels entiers
         bool shape = false; // calque de forme : le tracé se transforme

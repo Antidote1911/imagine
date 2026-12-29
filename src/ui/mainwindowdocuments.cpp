@@ -1631,8 +1631,8 @@ void MainWindow::watchTextKeys(CanvasWidget* canvas)
     }
 }
 
-// Pendant la transformation, la barre d'options montre ses valeurs ; les panneaux Calques et Historique sont
-// bloqués, comme dans Photoshop.
+// Pendant la transformation, la barre d'options montre ses valeurs. Le panneau Calques n'en retient qu'une partie de son en-tête
+// et ses lignes, et l'historique reste clair sans changer d'état (PhotoCraft #17889, #20038).
 void MainWindow::transformStateChanged()
 {
     CanvasWidget* c = currentCanvas();
@@ -1643,8 +1643,11 @@ void MainWindow::transformStateChanged()
         enterHold_ = nullptr;
     }
     if (on && !enterHold_ && propertiesPanel_) enterHold_ = new EnterHold(c, propertiesPanel_, this);
-    layersPanel_->setEnabled(!on);
-    historyPanel_->setEnabled(!on && !comparing());
+    // La marionnette, la déformation de perspective et la boîte de dépôt retiennent encore tout
+    const bool whole = on && (c->contentMoveBoxUp() || c->isPuppetWarping() || c->isPerspectiveWarping());
+    layersPanel_->setEnabled(!whole);
+    layersPanel_->transformMoved();
+    historyPanel_->setEnabled(!whole && !comparing());
     optionsBar_->refresh();
     optionsBar_->setContentMoveBox(c && c->contentMoveBoxUp());
     updateActions();
