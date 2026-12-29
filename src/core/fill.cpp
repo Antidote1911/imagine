@@ -11,7 +11,9 @@
 #include <cstring>
 #include <deque>
 #include <limits>
+#include <set>
 #include <unordered_map>
+#include <utility>
 
 namespace img {
 
@@ -1162,21 +1164,53 @@ bool setInkToolGradient(GradientOptions& o, const DocumentColor& c, const Gradie
                         std::array<float, 3> background, GradientMethod method, bool transparency)
 {
     using Source = GradientPreset::Source;
-    if (c.format.mode != ColorMode::Cmyk || c.format.sample == SampleType::F32 || o.dither || method != GradientMethod::Classic ||
-        o.fill.mode != BlendMode::Normal || g.smoothness < 1 || g.colors.size() != 2)
+    if (c.format.mode != ColorMode::Cmyk || c.format.sample == SampleType::F32 || method != GradientMethod::Classic || g.smoothness < 1 || g.colors.size() < 2)
         return false;
-    if (!g.colorMidpoints.empty() && g.colorMidpoints.front() != 0.5f) return false;
-    if (transparency && std::ranges::any_of(g.opacity, [](const auto& s) { return s.second < 1; })) return false;
-    const auto &first = g.colors[0].location <= g.colors[1].location ? g.colors[0] : g.colors[1], &second = &first == g.colors.data() ? g.colors[1] : g.colors[0];
-    if (first.location >= second.location) return false;
+    bool picked = false;
     const auto inks = [&](const GradientPreset::ColorStop& stop) {
         const std::array<float, 3> rgb = stop.source == Source::Foreground ? foreground : stop.source == Source::Background ? background : stop.rgb;
         if (stop.source != Source::Rgb) {
             const auto level = [](float v) { return static_cast<uint8_t>(std::lround(std::clamp(v, 0.f, 1.f) * 255)); };
-            if (const auto kept = keptInk(c, {level(rgb[0]), level(rgb[1]), level(rgb[2]), 255})) return *kept;
+            if (const auto kept = keptInk(c, {level(rgb[0]), level(rgb[1]), level(rgb[2]), 255})) {
+                picked = true;
+                return *kept;
+            }
         }
         return rgbToCmyk(rgb, c.cmyk.get());
     };
+    const bool measured = !o.dither && o.fill.mode == BlendMode::Normal && g.colors.size() == 2 && g.colors[0].location != g.colors[1].location &&
+                          (g.colorMidpoints.empty() || g.colorMidpoints.front() == 0.5f) &&
+                          !(transparency && std::ranges::any_of(g.opacity, [](const auto& s) { return s.second < 1; }));
+    if (!measured) {
+        // Le tramage, un mode, un milieu, de la transparence ou d'autres arrêts : non mesuré. Les encres ne servent que si l'une a été choisie
+        std::vector<std::pair<float, std::array<float, 3>>> cmy, black;
+        for (const auto& stop : g.colors) {
+            const std::array<float, 4> v = inks(stop);
+            cmy.push_back({stop.location, {v[0], v[1], v[2]}});
+            black.push_back({stop.location, {v[3], v[3], v[3]}});
+        }
+        if (!picked) return false;
+        cmy = bakeGradientColors(std::move(cmy), g.colorMidpoints, g.smoothness, GradientMethod::Classic);
+        black = bakeGradientColors(std::move(black), g.colorMidpoints, g.smoothness, GradientMethod::Classic);
+        const GradientStops shown = std::exchange(o.stops, {}); // leur opacité reste
+        GradientStops mixed;
+        std::set<float> at;
+        for (const auto& s : shown) at.insert(s.first);
+        for (size_t i = 0; i < cmy.size(); ++i) {
+            mixed.push_back({cmy[i].first, {cmy[i].second[0], cmy[i].second[1], cmy[i].second[2], black[i].second[0]}});
+            at.insert(cmy[i].first);
+        }
+        o.inkStops.clear();
+        for (const float t : at) {
+            std::array<float, 4> ink = sampleGradient(mixed, t);
+            for (float& v : ink) v = std::clamp(v, 0.f, 1.f);
+            const std::array<float, 3> rgb = cmykToRgb(ink, c.cmyk.get());
+            o.stops.push_back({t, {rgb[0], rgb[1], rgb[2], shown.empty() ? 1.f : sampleGradient(shown, t)[3]}});
+            o.inkStops.push_back({t, ink});
+        }
+        return true;
+    }
+    const auto &first = g.colors[0].location < g.colors[1].location ? g.colors[0] : g.colors[1], &second = &first == g.colors.data() ? g.colors[1] : g.colors[0];
     const std::array<float, 4> a = inks(first), b = inks(second);
     constexpr int kSteps = 96;
     o.stops.clear();
@@ -1219,7 +1253,9 @@ Rect fillGradient(Plane& layer, Rect area, PointF p0, PointF p1, const GradientO
                     for (size_t k = 0; k < 3; ++k) v[k] = std::clamp(v[k] + fillDither(x + i, y) / 255.f, 0.f, 1.f);
                 *out = PaintColor::of(*c, v);
                 if (!o.inkStops.empty() && c->format.mode == ColorMode::Cmyk) {
-                    const auto ink = sampleGradient(o.inkStops, o.reverse ? 1.0f - t : t);
+                    auto ink = sampleGradient(o.inkStops, o.reverse ? 1.0f - t : t);
+                    if (dither)
+                        for (float& k : ink) k = std::clamp(k + fillDither(x + i, y) / 255.f, 0.f, 1.f);
                     std::copy(ink.begin(), ink.end(), out->native.begin());
                     out->picked = true;
                 }

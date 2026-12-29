@@ -152,7 +152,8 @@ bool setLinearToolGradient(GradientOptions& options, PixelFormat format, const G
 
 // Outil Classique, méthode Classique, en mode Normal dans un document CMJN 8 ou 16 bits qui a son profil : deux arrêts opaques
 // deviennent des encres, et chaque encre avance seule de l'un à l'autre (PhotoCraft #28532). Le premier et l'arrière-plan
-// gardent les encres choisies dans le Sélecteur. Les autres dégradés laissent options intact. Couleurs en sRVB du document.
+// gardent les encres choisies dans le Sélecteur. Avec des encres choisies, tout autre dégradé Classique passe aussi par les encres :
+// tramé, à plusieurs couleurs, transparent ou dans un autre mode (non mesuré). Le reste laisse options intact. Couleurs en sRVB du document.
 bool setInkToolGradient(GradientOptions& options, const DocumentColor& color, const GradientPreset& preset, std::array<float, 3> foreground,
                         std::array<float, 3> background, GradientMethod method, bool transparency);
 

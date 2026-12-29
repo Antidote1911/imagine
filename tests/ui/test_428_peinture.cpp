@@ -133,6 +133,52 @@ private slots:
         applyToolOptions(to, Tool::Gradient, captureToolOptions(from, Tool::Gradient));
         QVERIFY(to.gradient.preset.noise == result->noise && to.gradient.preset.colors.size() == result->colors.size());
     }
+
+    // Dégradé classique entre deux encres choisies : ses bouts les gardent aussi avec Simuler, un troisième arrêt ou un autre mode
+    void otherClassicGradientsKeepPickedInks()
+    {
+        constexpr std::array<int, 4> fore{20, 80, 60, 40}, back{80, 60, 0, 40};
+        MainWindow w;
+        CanvasWidget* canvas = open(w, 200, 120);
+        QVERIFY(canvas);
+        Session* s = canvas->session();
+        QVERIFY(img::convertMode(s->doc(), img::ColorMode::Cmyk, false, "Fond"));
+        s->commit(QStringLiteral("CMJN"));
+        ToolState& t = w.tools();
+        t.foreground = QColor(204, 51, 51);
+        t.background = QColor(51, 51, 204);
+        t.picks[0] = ToolState::PickedValues{t.foreground, img::ColorMode::Cmyk, {0.2f, 0.8f, 0.6f, 0.4f}};
+        t.picks[1] = ToolState::PickedValues{t.background, img::ColorMode::Cmyk, {0.8f, 0.6f, 0.0f, 0.4f}};
+        w.setTool(Tool::Gradient);
+        t.gradient = {};
+        t.gradient.classic = true;
+        t.gradient.method = img::GradientMethod::Classic;
+        const img::GradientPreset plain = t.gradient.preset;
+        const auto draw = [&] {
+            QTest::mousePress(canvas, Qt::LeftButton, {}, canvas->fromDoc({60, 60}).toPoint());
+            QTest::mouseMove(canvas, canvas->fromDoc({140, 60}).toPoint());
+            QTest::mouseRelease(canvas, Qt::LeftButton, {}, canvas->fromDoc({140, 60}).toPoint());
+        };
+        t.gradient.dither = true;
+        draw();
+        QVERIFY(close(inksAt(s, 5, 60), fore) && close(inksAt(s, 195, 60), back));
+        s->undo();
+        // Blanc au milieu
+        t.gradient.dither = false;
+        t.gradient.preset.colors.insert(t.gradient.preset.colors.begin() + 1, {0.5f, img::GradientPreset::Source::Rgb, {1, 1, 1}});
+        t.gradient.preset.colorMidpoints.clear();
+        draw();
+        QVERIFY(close(inksAt(s, 5, 60), fore) && close(inksAt(s, 195, 60), back));
+        const auto middle = inksAt(s, 100, 60);
+        QVERIFY(middle[0] + middle[1] + middle[2] + middle[3] < 30);
+        s->undo();
+        // Produit sur du blanc : la couleur elle-même
+        t.gradient.preset = plain;
+        t.gradient.mode = img::BlendMode::Multiply;
+        draw();
+        QVERIFY(close(inksAt(s, 5, 60), fore) && close(inksAt(s, 195, 60), back));
+        s->setUnsaved(false);
+    }
 };
 
 static const UiTestsIn<UiTest428Peinture> registered;
