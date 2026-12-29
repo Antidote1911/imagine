@@ -9770,6 +9770,92 @@ static void testLayers()
     CHECK(!d.removeLayer(0)); // il reste toujours un calque
 }
 
+// Tout ce qui passe par des caches partagés entre les fils : effets, masques, réglages, objet dynamique, texte
+static Document documentWithEverything(SampleType depth, bool spatial)
+{
+    Document doc(900, 600);
+    const auto add = [&doc](const char* name) -> Layer& { return doc.layer(doc.addLayer(name)); };
+    const auto styled = [](Layer& l, std::initializer_list<FxKind> kinds) {
+        LayerStyle style;
+        for (const FxKind kind : kinds) {
+            Effect e = defaultEffect(kind);
+            e.enabled = true;
+            e.size = 9;
+            style.items.push_back(e);
+        }
+        l.style = std::make_shared<const LayerStyle>(style);
+    };
+    const auto adjusted = [](Layer& l, Adjustment a) { l.adjustment = std::make_shared<const Adjustment>(std::move(a)); };
+    Layer& below = add("dessous");
+    for (int i = 0; i < 36; ++i) below.pixels.fillRect({i * 22, i * 13, 170, 110}, {uint8_t(i * 5), uint8_t(130 - i * 3), uint8_t(i * 2), uint8_t(180 + i * 2)});
+    Layer& shadow = add("ombre et masque");
+    shadow.pixels.fillRect({120, 90, 500, 330}, {200, 60, 20, 255}); // opaque : le contour intérieur couvre un calque translucide entier
+    LayerMask& painted = shadow.mask.emplace(255);
+    painted.pixels.fillRect({200, 150, 130, 220}, {90, 90, 90, 255});
+    painted.feather = 6;
+    styled(shadow, {FxKind::DropShadow, FxKind::Stroke});
+    Layer& clipped = add("écrêté");
+    clipped.pixels.fillRect({60, 200, 400, 90}, {20, 160, 60, 210});
+    clipped.clipped = true;
+    clipped.blend = BlendMode::Multiply;
+    Layer& hue = add("teinte");
+    adjusted(hue, {.kind = Adjustment::Kind::HueSaturation, .hue = 40});
+    hue.mask.emplace(0).pixels.fillRect({240, 0, 300, 600}, {200, 200, 200, 255});
+
+    const int group = doc.addGroup("groupe");
+    doc.layer(group).blend = BlendMode::Normal;
+    doc.layer(group).opacity = 220;
+    doc.layer(group).mask.emplace(255).pixels.fillRect({500, 250, 60, 200}, {40, 40, 40, 255});
+    doc.setActive(group);
+    Layer& glow = add("lueur et masque vectoriel");
+    glow.pixels.fillRect({380, 180, 420, 300}, {30, 60, 190, 240});
+    glow.vmask.emplace(VectorMask{ellipseShape(400, 200, 330, 240)}).feather = 3;
+    styled(glow, {FxKind::OuterGlow, FxKind::InnerShadow, FxKind::Satin});
+    Layer& follows = add("masque dynamique");
+    follows.pixels.fillRect({0, 240, 900, 40}, {120, 120, 10, 200});
+    DynamicMask light;
+    light.source = DynamicMask::Source::Below;
+    setDynamicMask(follows.mask.emplace(0), light);
+    CHECK(doc.parentOf(doc.active()) >= 0);
+    doc.setActive(doc.parentOf(doc.active()));
+
+    Layer& object = add("objet dynamique");
+    object.pixels.fillRect({200, 330, 300, 200}, {210, 200, 40, 250});
+    CHECK(convertToSmartObject(doc));
+    Layer& smart = doc.layer(doc.active());
+    SmartFilter filter;
+    filter.command = "essai";
+    filter.opacity = 170;
+    filter.fn = [](Plane& p, const FilterArea&, const Mask&) {
+        const Rect changed{230, 350, 150, 190};
+        p.pixels.fillRect(changed.translated(-p.x, -p.y), {10, 90, 160, 200});
+        return changed;
+    };
+    CHECK(editSmartFilters(smart, doc.bounds(), [&](SmartObject& sm) {
+        sm.filters.push_back(filter);
+        sm.filterMask.emplace(255).pixels.fillRect({250, 330, 30, 210}, {0, 0, 0, 255});
+    }));
+    styled(smart, {FxKind::BevelEmboss, FxKind::GradientOverlay, FxKind::InnerGlow});
+    smart.fillOpacity = 200;
+    Layer& text = add("texte");
+    for (int i = 0; i < 12; ++i) text.pixels.fillRect({40 + i * 70, 500 - i * 30, 40, 60}, {uint8_t(i * 9), 0, 90, 150});
+    TextContent words;
+    words.text = "essai";
+    text.text = std::make_shared<const TextContent>(words);
+    styled(text, {FxKind::ColorOverlay, FxKind::DropShadow});
+    FillContent ramp;
+    ramp.kind = FillContent::Kind::Gradient;
+    ramp.stops = {{0.f, {0, .2f, 1}}, {1.f, {1, .6f, .1f}}};
+    Layer& fill = add("remplissage");
+    fill.fill = std::make_shared<const FillContent>(ramp);
+    fill.blend = BlendMode::Overlay;
+    fill.opacity = 90;
+    if (spatial) adjusted(add("clarté"), {.kind = Adjustment::Kind::ClarityDehaze, .clarity = 30});
+    if (depth != SampleType::U8) CHECK(convertDepth(doc, depth, false, "Fond", "Fusion"));
+    refreshDynamicMasks(doc);
+    return doc;
+}
+
 // L'image fusionnée se calcule tuile par tuile, à plusieurs : les pixels de l'affichage, sans tuile vide (PhotoCraft #32770)
 static void testMergedTilesMatchTheView()
 {
@@ -9799,91 +9885,9 @@ static void testMergedTilesMatchTheView()
     }
     CHECK(seen(flat) == paper);
 
-    // Tout ce qui passe par des caches partagés entre les fils : effets, masques, réglages, objet dynamique, texte. Chaque calcul
-    // part d'un document neuf, dont rien n'est en cache ; le calcul réparti passe en premier
-    const auto rich = [](SampleType depth, bool spatial) {
-        Document doc(900, 600);
-        const auto add = [&doc](const char* name) -> Layer& { return doc.layer(doc.addLayer(name)); };
-        const auto styled = [](Layer& l, std::initializer_list<FxKind> kinds) {
-            LayerStyle style;
-            for (const FxKind kind : kinds) {
-                Effect e = defaultEffect(kind);
-                e.enabled = true;
-                e.size = 9;
-                style.items.push_back(e);
-            }
-            l.style = std::make_shared<const LayerStyle>(style);
-        };
-        const auto adjusted = [](Layer& l, Adjustment a) { l.adjustment = std::make_shared<const Adjustment>(std::move(a)); };
-        Layer& below = add("dessous");
-        for (int i = 0; i < 36; ++i) below.pixels.fillRect({i * 22, i * 13, 170, 110}, {uint8_t(i * 5), uint8_t(130 - i * 3), uint8_t(i * 2), uint8_t(180 + i * 2)});
-        Layer& shadow = add("ombre et masque");
-        shadow.pixels.fillRect({120, 90, 500, 330}, {200, 60, 20, 255}); // opaque : le contour intérieur couvre un calque translucide entier
-        LayerMask& painted = shadow.mask.emplace(255);
-        painted.pixels.fillRect({200, 150, 130, 220}, {90, 90, 90, 255});
-        painted.feather = 6;
-        styled(shadow, {FxKind::DropShadow, FxKind::Stroke});
-        Layer& clipped = add("écrêté");
-        clipped.pixels.fillRect({60, 200, 400, 90}, {20, 160, 60, 210});
-        clipped.clipped = true;
-        clipped.blend = BlendMode::Multiply;
-        Layer& hue = add("teinte");
-        adjusted(hue, {.kind = Adjustment::Kind::HueSaturation, .hue = 40});
-        hue.mask.emplace(0).pixels.fillRect({240, 0, 300, 600}, {200, 200, 200, 255});
-
-        const int group = doc.addGroup("groupe");
-        doc.layer(group).blend = BlendMode::Normal;
-        doc.layer(group).opacity = 220;
-        doc.layer(group).mask.emplace(255).pixels.fillRect({500, 250, 60, 200}, {40, 40, 40, 255});
-        doc.setActive(group);
-        Layer& glow = add("lueur et masque vectoriel");
-        glow.pixels.fillRect({380, 180, 420, 300}, {30, 60, 190, 240});
-        glow.vmask.emplace(VectorMask{ellipseShape(400, 200, 330, 240)}).feather = 3;
-        styled(glow, {FxKind::OuterGlow, FxKind::InnerShadow, FxKind::Satin});
-        Layer& follows = add("masque dynamique");
-        follows.pixels.fillRect({0, 240, 900, 40}, {120, 120, 10, 200});
-        DynamicMask light;
-        light.source = DynamicMask::Source::Below;
-        setDynamicMask(follows.mask.emplace(0), light);
-        CHECK(doc.parentOf(doc.active()) >= 0);
-        doc.setActive(doc.parentOf(doc.active()));
-
-        Layer& object = add("objet dynamique");
-        object.pixels.fillRect({200, 330, 300, 200}, {210, 200, 40, 250});
-        CHECK(convertToSmartObject(doc));
-        Layer& smart = doc.layer(doc.active());
-        SmartFilter filter;
-        filter.command = "essai";
-        filter.opacity = 170;
-        filter.fn = [](Plane& p, const FilterArea&, const Mask&) {
-            const Rect changed{230, 350, 150, 190};
-            p.pixels.fillRect(changed.translated(-p.x, -p.y), {10, 90, 160, 200});
-            return changed;
-        };
-        CHECK(editSmartFilters(smart, doc.bounds(), [&](SmartObject& sm) {
-            sm.filters.push_back(filter);
-            sm.filterMask.emplace(255).pixels.fillRect({250, 330, 30, 210}, {0, 0, 0, 255});
-        }));
-        styled(smart, {FxKind::BevelEmboss, FxKind::GradientOverlay, FxKind::InnerGlow});
-        smart.fillOpacity = 200;
-        Layer& text = add("texte");
-        for (int i = 0; i < 12; ++i) text.pixels.fillRect({40 + i * 70, 500 - i * 30, 40, 60}, {uint8_t(i * 9), 0, 90, 150});
-        TextContent words;
-        words.text = "essai";
-        text.text = std::make_shared<const TextContent>(words);
-        styled(text, {FxKind::ColorOverlay, FxKind::DropShadow});
-        FillContent ramp;
-        ramp.kind = FillContent::Kind::Gradient;
-        ramp.stops = {{0.f, {0, .2f, 1}}, {1.f, {1, .6f, .1f}}};
-        Layer& fill = add("remplissage");
-        fill.fill = std::make_shared<const FillContent>(ramp);
-        fill.blend = BlendMode::Overlay;
-        fill.opacity = 90;
-        if (spatial) adjusted(add("clarté"), {.kind = Adjustment::Kind::ClarityDehaze, .clarity = 30});
-        if (depth != SampleType::U8) CHECK(convertDepth(doc, depth, false, "Fond", "Fusion"));
-        refreshDynamicMasks(doc);
-        return doc;
-    };
+    // Tout ce qui passe par des caches partagés entre les fils. Chaque calcul part d'un document neuf, dont rien n'est en cache ; le
+    // calcul réparti passe en premier
+    const auto rich = documentWithEverything;
     const auto values = [](const TileBuffer& b, const Document& doc) {
         std::vector<float> v(size_t(doc.width()) * size_t(doc.height()) * 4);
         readNative(b, doc.color, doc.bounds(), v.data());
@@ -9931,6 +9935,183 @@ static void testMergedTilesMatchTheView()
                 CHECK(without.stampVisible("sans") && values(without.activeLayer()->pixels, without) != clear);
             }
         }
+}
+
+// Enregistrer écrit une copie du document dans un autre fil pendant que l'on retouche l'original : elle garde l'image de son départ,
+// dans chaque format, et les réglages de couleur aussi. À jouer sous ThreadSanitizer (-fsanitize=thread)
+static void testWritingACopyWhileEditing()
+{
+    using namespace img;
+    const auto image = [](const Document& d) {
+        std::vector<uint8_t> px(size_t(d.width()) * size_t(d.height()) * 4);
+        d.composite(d.bounds(), px.data(), d.width() * 4);
+        return px;
+    };
+    struct Files {
+        std::vector<uint8_t> native, psd, tiff, merged;
+        std::vector<uint8_t> small; // vignette
+        bool operator==(const Files&) const = default;
+    };
+    const auto write = [&](const Document& d) {
+        Files f;
+        std::string error;
+        std::vector<std::string> notes;
+        f.native = encodeDocument(d);
+        f.psd = writePsd(d, error, &notes);
+        FileTraits traits;
+        traits.deep16 = traits.deep32 = true;
+        const FlatImage flat = forFile(d, traits);
+        TiffLayers layers;
+        if (tiffLayerData(d, true, flat.alpha, true, layers, error, notes)) f.tiff = encodeTiff(flat, TiffCompression::Lzw, false, &layers);
+        f.merged = image(d);
+        Pyramid pyramid;
+        pyramid.reset(d.width(), d.height());
+        const int level = pyramid.levels() - 1;
+        const Rect all = pyramid.extent(level);
+        pyramid.prepare(d, level, all);
+        if (const Pyramid::Slot* s = pyramid.slot(level, 0, 0); s && s->tile) f.small = s->tile->px;
+        return f;
+    };
+    const auto named = [](const Document& d, const char* name) {
+        for (int i = 0; i < d.layerCount(); ++i)
+            if (d.layer(i).name == name) return i;
+        return -1;
+    };
+    ColorSettings& colors = colorSettings();
+    const ColorSettings was = colors;
+    {
+        // Sans rien d'autre qui synchronise les fils : les réglages de couleur, et une tuile rendue par l'autre fil puis changée sur place
+        std::atomic<bool> done = false;
+        bool kept = true;
+        std::thread reader(withColorSettings([&] {
+            for (int i = 0; i < 20000; ++i) kept = kept && textBlendGamma() == 1.45f && colorSettings().rgb == "srgb";
+            done.store(true, std::memory_order_relaxed);
+        }));
+        for (int i = 0; !done.load(std::memory_order_relaxed); ++i) colors.textGamma = i % 2 ? 2.f : 1.2f, colors.rgb = i % 2 ? "display-p3" : "adobe-rgb-compat";
+        reader.join();
+        CHECK(kept);
+        colors = was;
+        for (int i = 0; i < 300; ++i) {
+            TileBuffer mine;
+            mine.fillRect({0, 0, 10, 10}, {200, 10, 10, 255});
+            int seen = 0;
+            std::thread other([&seen, theirs = std::make_unique<TileBuffer>(mine)]() mutable {
+                seen = theirs->pixel(4, 4).r;
+                theirs.reset();
+            });
+            for (int k = 0; k < 40; ++k) mine.fillRect({4, 4, 1, 1}, {uint8_t(k), 0, 0, 255});
+            other.join();
+            CHECK(seen == 200 && mine.pixel(4, 4).r == 39);
+        }
+    }
+    const ShareScope few(8); // les fils se croisent assez à moins, et l'essai dure moins
+    const IccProfilePtr p3 = IccProfile::builtin("display-p3"), srgb = IccProfile::builtin("srgb");
+    // Lumière, qui compose toute l'image d'un bloc, en 16 bits ; le motif réduit et les encres ont aussi leurs caches
+    for (const int kind : {0, 1, 2}) {
+        Document doc = documentWithEverything(kind == 1 ? SampleType::U16 : SampleType::U8, kind == 1);
+        {
+            Effect motif = defaultEffect(FxKind::PatternOverlay);
+            motif.enabled = true;
+            motif.pattern = {"motif", 40, 30, std::vector<uint8_t>(40 * 30 * 4, 255)};
+            for (size_t i = 0; i < motif.pattern.rgba.size(); i += 4) motif.pattern.rgba[i] = uint8_t(i * 7);
+            motif.patternScale = .08f;
+            motif.opacity = .5f;
+            Layer& l = doc.layer(named(doc, "lueur et masque vectoriel"));
+            LayerStyle style = *l.style;
+            style.items.push_back(std::move(motif));
+            l.style = std::make_shared<const LayerStyle>(std::move(style));
+        }
+        if (kind == 2) CHECK(convertMode(doc, ColorMode::Cmyk, false, "Fond"));
+        else doc.color.setProfile(srgb);
+        History history;
+        history.reset(doc, "Ouvrir");
+        int step = 0;
+        const auto edit = [&] {
+            const int n = step++;
+            switch (n % 8) {
+            case 0: { // les tuiles que la copie partage
+                BrushSettings b;
+                b.size = 70;
+                BrushStroke stroke(doc.layer(named(doc, "dessous")), b, Rgba8{uint8_t(n * 40), 60, 200, 255}, false, doc.bounds());
+                stroke.begin(30, static_cast<float>(50 + n * 23 % 500), 1);
+                stroke.lineTo(870, static_cast<float>(550 - n * 31 % 500), 1);
+                stroke.finish();
+                break;
+            }
+            case 1: {
+                const int hue = named(doc, "teinte"); // le passage en CMJN la retire
+                if (hue < 0) break;
+                Layer& l = doc.layer(hue);
+                l.adjustment = std::make_shared<const Adjustment>(Adjustment{.kind = Adjustment::Kind::HueSaturation, .hue = static_cast<float>(n * 17 % 180)});
+                l.mask->pixels.fillRect({240 + n % 50, 100, 80, 90}, {uint8_t(n * 9), uint8_t(n * 9), uint8_t(n * 9), 255});
+                break;
+            }
+            case 2: {
+                Layer& l = doc.layer(named(doc, "ombre et masque"));
+                LayerStyle style = *l.style;
+                for (Effect& e : style.items) e.size = static_cast<float>(4 + n % 9);
+                l.style = std::make_shared<const LayerStyle>(std::move(style));
+                l.pixels.fillRect({140, 100 + n % 90, 60, 30}, {uint8_t(n * 13), 200, 20, 255});
+                break;
+            }
+            case 3: {
+                Layer& l = doc.layer(named(doc, "objet dynamique"));
+                CHECK(editSmartFilters(l, doc.bounds(), [&](SmartObject& sm) {
+                    sm.filters.front().opacity = 60 + n % 190;
+                    sm.filterMask->pixels.fillRect({250, 330, 30, 40 + n % 90}, {uint8_t(n * 5), uint8_t(n * 5), uint8_t(n * 5), 255});
+                }));
+                break;
+            }
+            case 4: {
+                doc.layer(named(doc, "lueur et masque vectoriel")).x += n % 2 ? 3 : -5;
+                DynamicMask light = *doc.layer(named(doc, "masque dynamique")).mask->dynamic;
+                light.kind = n % 16 < 8 ? DynamicMask::Kind::Band : DynamicMask::Kind::Luminosity;
+                setDynamicMask(*doc.layer(named(doc, "masque dynamique")).mask, light);
+                break;
+            }
+            case 5: CHECK(kind == 2 || convertToProfile(doc, sameColors(doc.color.profile, srgb) ? p3 : srgb, {})); break;
+            case 6: colors.textGamma = colors.textGamma == 1.45f ? 2.2f : 1.45f, colors.rgb = colors.rgb == "srgb" ? "display-p3" : "srgb"; break;
+            default:
+                CHECK(history.undo(doc) && history.undo(doc) && history.redo(doc));
+                return;
+            }
+            refreshFollowers(doc);
+            history.push(doc, "Retouche");
+        };
+        for (int round = 0; round < 4; ++round) {
+            edit();
+            // Un tour sur deux, personne ne garde la copie : ses tuiles redeviennent modifiables sur place dès qu'elle est rendue
+            const bool alone = round % 2;
+            std::optional<Files> wanted;
+            const std::vector<uint8_t> seen = image(doc);
+            if (alone) wanted = write(doc);
+            auto copy = std::make_unique<const Document>(doc);
+            const std::optional<Document> frozen = alone ? std::nullopt : std::optional<Document>(doc);
+            const ColorSettings given = colors;
+            Files got;
+            std::atomic<bool> done = false;
+            std::thread writer([&, d = std::move(copy)]() mutable {
+                const ColorSettingsScope mine(given);
+                const ShareScope few(8);
+                got = write(*d);
+                d.reset();
+                done = true;
+            });
+            for (int i = 0; i < 9 || (!done && i < 40); ++i) {
+                edit();
+                (void)image(doc);
+            }
+            writer.join();
+            const ColorSettingsScope same(given);
+            if (!wanted) wanted = write(*frozen);
+            CHECK(!got.psd.empty() && !got.tiff.empty() && got.merged == seen);
+            CHECK(got.native == wanted->native && got.psd == wanted->psd && got.tiff == wanted->tiff && got.small == wanted->small);
+            Document back(1, 1);
+            std::string error;
+            CHECK(decodeDocument(got.native.data(), got.native.size(), back, error) && image(back) == seen);
+        }
+        colors = was;
+    }
 }
 
 static void testMovedLayers()
@@ -59177,6 +59358,7 @@ static void testEllipseEdge()
     X(testModeDiscardedAdjustments) X(testVibranceTables) X(testArtboardSelectionRules) \
     X(testMeasuredFilters) \
     X(testSnapshotWhilePainting) \
+    X(testWritingACopyWhileEditing) \
     X(testTranslate) \
     X(testMeasureMedian) \
     X(testMeasurementLog) \
