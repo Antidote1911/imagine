@@ -276,7 +276,7 @@ void MainWindow::applyQuickFilter(LastFilter filter)
     Session* s = idleSession();
     if (!s || !s->canAdjust(filter.layerCopy)) return;
     if (filter.renew) filter.fn = filter.renew(s);
-    const int before = s->history().index();
+    const uint64_t before = s->history().currentId();
     // Filtre dynamique sans boîte : ses réglages hors champs (graine, couleurs) gardés avec lui
     if (s->smartFilterPending() && !repeatingSmart_) s->setSmartFilterValues(smartFilterExtras());
     QApplication::setOverrideCursor(Qt::WaitCursor);
@@ -291,13 +291,13 @@ void MainWindow::applyQuickFilter(LastFilter filter)
     }
 }
 
-bool MainWindow::pluginFailed(Session* s, int indexBefore, const std::shared_ptr<std::optional<img::plugin::Error>>& error)
+bool MainWindow::pluginFailed(Session* s, uint64_t stateBefore, const std::shared_ptr<std::optional<img::plugin::Error>>& error)
 {
     if (!error || !error->has_value()) return false;
     const img::plugin::Error e = **error;
     error->reset();
     // Le filtre n'a rien changé (makePluginFilter) ; un état ajouté malgré tout est retiré
-    if (s->history().index() != indexBefore) s->deleteHistoryFrom(s->history().index());
+    if (s->history().currentId() != stateBefore) s->deleteHistoryFrom(s->history().index());
     QMessageBox::warning(this, tr("Modules externes"), QString::fromStdString(e.text()));
     return true;
 }
@@ -652,15 +652,15 @@ void MainWindow::runPlugin(const QString& id)
     if (!s || !s->canAdjust(plugin->manifest().layerCopy)) return;
     const auto values = [&](const img::json::Value& params) { return std::vector<std::string>{pluginFilterValue(*plugin, params)}; };
     if (plugin->manifest().params.empty()) { // sans réglage : appliqué tout de suite
-        const int was = s->history().index();
+        const uint64_t was = s->history().currentId();
         const QSize canvas(s->doc().width(), s->doc().height());
         auto error = std::make_shared<std::optional<img::plugin::Error>>();
         quickFilter(pluginMenuName(*plugin), pluginFilterFn(plugin, img::json::Value::object(), canvas, error), error, plugin->manifest().layerCopy,
                     plugin->manifest().overlap);
-        if (s->history().index() != was && lastFilter_ && !plugin->manifest().layerCopy) rememberPlugin(*lastFilter_, values(img::json::Value::object()));
+        if (s->history().currentId() != was && lastFilter_ && !plugin->manifest().layerCopy) rememberPlugin(*lastFilter_, values(img::json::Value::object()));
         return;
     }
-    const int before = s->history().index();
+    const uint64_t before = s->history().currentId();
     auto done = runPluginFilter(this, s, plugin);
     if (!done || pluginFailed(s, before, done->pluginError)) return;
     if (plugin->manifest().layerCopy) lastFilter_ = std::move(done);

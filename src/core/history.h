@@ -166,6 +166,8 @@ public:
     int heightAt(int index) const { return states_[static_cast<size_t>(index)].height; }
     uint64_t stateId(int index) const { return states_[static_cast<size_t>(index)].id; } // ne change pas quand les autres partent
 
+    uint64_t currentId() const { return index_ < 0 ? 0 : stateId(index_); } // un état de plus se voit ici, même l'historique plein, où le rang ne bouge plus
+
     // Instantanés du panneau Historique (history_cmds.rs de PhotoCraft) : copies nommées du document, gardées pour la
     // session, hors des états (Edition › Purger les garde). Le premier est l'instantané d'ouverture, nommé d'après le
     // document. Identifiants jamais réutilisés : 0 pour celui d'ouverture, puis 1, 2…

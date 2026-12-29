@@ -304,7 +304,7 @@ void MainWindow::runSmartFilter(const QString& id, int replace, const std::vecto
     if (s->keptFilterStays(s->doc().active(), nullptr, replace)) return;
     // Réglages hors de la boîte (couleurs, graine) repris quand on modifie un filtre
     const auto inputs = useFilterInputs(tools_, values);
-    const int before = s->history().index();
+    const uint64_t before = s->history().currentId();
     clearFilterSeed();
     // Un accès direct à la galerie prend le nom de l'effet finalement
     // validé. La boîte peut remplacer l'effet de départ ou en empiler plusieurs.
@@ -330,7 +330,7 @@ void MainWindow::runSmartFilter(const QString& id, int replace, const std::vecto
     s->endSmartFilter();
     // Une annulation laisse Dernier filtre intact. Après modification, reprendre le motif validé
     // et ses couleurs avant de rendre à l’utilisateur les couleurs courantes de ses outils.
-    if ((s->isLate() || s->history().index() != before) && lastFilter_ && id.startsWith(QLatin1String("filter.")) && !drawsArt(id)) {
+    if ((s->isLate() || s->history().currentId() != before) && lastFilter_ && id.startsWith(QLatin1String("filter.")) && !drawsArt(id)) {
         lastFilterName_ = lastFilter_->name;
         lastFilterCommand_ = id;
         lastFilterValues_ = fields;
@@ -553,7 +553,7 @@ void MainWindow::runSmartPlugin(const QString& id, int replace, const std::optio
     if (!dialog && replace >= 0) return; // rien à modifier
     QString name = pluginMenuName(*plugin);
     if (name.endsWith(QStringLiteral("…"))) name.chop(1);
-    const int before = s->history().index();
+    const uint64_t before = s->history().currentId();
     if (replace >= 0) s->setLaterFilters(laterFilters(s, s->doc().active(), replace));
     s->beginSmartFilter(QLatin1String(kPluginFilter), replace, name);
     std::vector<std::string> values{pluginFilterValue(*plugin, img::json::Value::object())};
@@ -570,7 +570,7 @@ void MainWindow::runSmartPlugin(const QString& id, int replace, const std::optio
         repeatingSmart_ = true; // les réglages sont déjà posés
         applyQuickFilter(quick);
         repeatingSmart_ = false;
-        if (s->history().index() != before) done = std::move(quick);
+        if (s->history().currentId() != before) done = std::move(quick);
     }
     s->endSmartFilter();
     if (done) rememberPlugin(std::move(*done), std::move(values));
@@ -620,14 +620,14 @@ void MainWindow::runFilterCommand(const QString& id, const std::function<void()>
     }
     const auto inputs = useFilterInputs(tools_, values);
     // Filtre ordinaire : sa commande et ses réglages gardés, pour Filtre › Dernier filtre sur un objet dynamique
-    const int before = s ? s->history().index() : -1;
+    const uint64_t before = s ? s->history().currentId() : 0;
     clearFilterSeed();
     std::vector<std::string> fields, details;
     {
         FilterDialogWatcher watcher(values, false, [&](const std::vector<std::string>& v, const std::vector<std::string>& shown) { fields = v, details = shown; });
         run();
     }
-    if (!s || s != idleSession() || s->history().index() == before || !lastFilter_ || drawsArt(id)) return;
+    if (!s || s != idleSession() || s->history().currentId() == before || !lastFilter_ || drawsArt(id)) return;
     lastFilterCommand_ = id;
     lastFilterValues_ = fields;
     const auto more = smartFilterExtras();

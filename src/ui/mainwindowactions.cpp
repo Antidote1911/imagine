@@ -1406,10 +1406,10 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op, bool dialog)
         const double unit = flags & 2 ? d.resolution / 72 : 1;
         const PlacePose pose{op.v[1], op.v[2], op.v[3] * unit, op.v[4] * unit, op.v[5]};
         QString failure;
-        const int before = s->history().index();
+        const uint64_t before = s->history().currentId();
         placeOne(c, {path}, flags & 1, &failure, &pose);
         if (!failure.isEmpty()) actionsPanel_->setStepRefusal(failure);
-        return failure.isEmpty() && s->history().index() != before;
+        return failure.isEmpty() && s->history().currentId() != before;
     }
     case Kind::SmartFile: {
         const QString path = QString::fromStdString(op.text);

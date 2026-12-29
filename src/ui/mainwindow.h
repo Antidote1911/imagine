@@ -1104,7 +1104,7 @@ private:
     bool patternPreviewRefused() const; // un document à plans de travail n'a pas de carreau
     static bool greyedWhileTyping(const QString& id); // commandes sur le calque entier, grisées pendant la saisie d'un texte (PhotoCraft #32918)
     // Après un filtre de module externe : en cas d'erreur, l'état d'historique ajouté est retiré et l'erreur montrée
-    bool pluginFailed(Session* s, int indexBefore, const std::shared_ptr<std::optional<img::plugin::Error>>& error);
+    bool pluginFailed(Session* s, uint64_t stateBefore, const std::shared_ptr<std::optional<img::plugin::Error>>& error);
     QMenu* filterMenu_ = nullptr;
     QMenu* pluginMenu_ = nullptr;   // Filtre › Modules externes
     QAction* pluginNone_ = nullptr; // « Aucun module externe installé »
