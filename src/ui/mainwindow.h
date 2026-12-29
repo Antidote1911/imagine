@@ -310,7 +310,24 @@ public:
     // options : les réponses des boîtes Options JPEG, TIFF, Targa et DDS (aucune : les réglages par défaut, sans boîte)
     bool writeFile(CanvasWidget* canvas, const QString& path, bool copy = false, QString* failure = nullptr,
                    const imageio::WriteOptions* options = nullptr); // failure : la raison, sans boîte
-    bool writeSessionFile(Session* s, const QString& path, bool copy = false, QString* failure = nullptr, const imageio::WriteOptions* options = nullptr);
+    // open : un document ouvert ; ce qui suit son enregistrement vient aussi, et une commande de l'utilisateur n'attend pas la fin
+    // d'une longue écriture (vrai : commencée)
+    bool writeSessionFile(Session* s, const QString& path, bool copy = false, QString* failure = nullptr, const imageio::WriteOptions* options = nullptr, bool open = false);
+    // Enregistrer dans un autre fil (latesave.cpp) : work écrit une copie du document, done en reçoit le résultat dans le fil de
+    // l'interface, document fermé ou non
+    struct Written {
+        bool ok = false, merged = true; // merged : un PSD a son image fusionnée
+        QString error, note; // note : de l'historique enregistré
+        QStringList notes;
+        std::optional<std::pair<qint64, QDateTime>> stamp;
+    };
+    using WriteWork = std::function<void(Written&)>;
+    using WriteDone = std::function<bool(Session*, const Written&)>; // faux : refusé, et dit
+    // Attend la fin d'une telle écriture et en applique le résultat ; faux : il n'y en avait pas
+    bool waitForSave();
+    bool savingLate(const Session* s = nullptr) const; // nul : n'importe quel document
+    void cancelLateSave();
+    inline static int saveWaitMs = 300; // plus court, l'enregistrement se finit sur place
     // Les boîtes d'options que le format de path demande avant d'écrire (PhotoCraft format_prompts) ; faux : Annuler
     bool askSaveOptions(Session* s, const QString& path, imageio::WriteOptions& options);
     // Un fichier choisi seul suit la sélection. Une série ou un dépôt cible le cadre donné ou la page (0).
@@ -609,6 +626,19 @@ private:
     bool saveACopy(CanvasWidget* canvas);
     void runSave(const std::function<bool()>& save); // une commande du menu, et son étape dans le panneau Actions
     bool wrote_ = false;                             // un fichier est écrit
+    void fileWritten(Session* s, const QString& path); // les autres documents ouverts sur ce fichier
+    void afterSave(const QPointer<Session>& session, const QString& path, bool copy);
+    static Written written(const WriteWork& work);
+    void writeLate(Session* s, const QString& path, bool cancellable, WriteWork work, WriteDone done);
+    void endLateSave(quint64 id, bool now);
+    bool busyForSave(bool documents) const;
+    void runAfterSaves(bool now);
+    void dropLateSave();
+    std::shared_ptr<struct LateSave> lateSave_;       // une seule écriture à la fois
+    quint64 lateSaveId_ = 0;
+    bool lateSaves_ = false;                         // une commande de l'utilisateur, qui n'attend pas le fichier
+    std::vector<std::function<void()>> afterSaves_;
+    QWidget* saveProgress_ = nullptr;                // barre d'état : le nom, et Annuler
     bool saveAsCancelled_ = false;                   // Annuler dans la boîte Enregistrer sous
     std::vector<CanvasWidget*> outOfPlay_;          // pendant un traitement par lots, les documents de l'utilisateur : jamais le courant
     std::optional<img::atn::Op> savedStep_;          // ce qu'Enregistrer sous ou Enregistrer une copie vient d'écrire

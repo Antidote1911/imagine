@@ -134,7 +134,7 @@ Session::Session(img::Document doc, const QString& firstStateLabel, QObject* par
     img::History::nonLinear = historyOption(HistoryOption::NonLinear);
     img::History::visibilityUndoable = historyOption(HistoryOption::VisibilityUndoable);
     img::numberChannels(doc_.channels);
-    noteSavedChannels();
+    noteSavedChannels(doc_);
     history_.reset(doc_, firstStateLabel.toStdString());
     opened_ = doc_;
     savedFrom_ = doc_.fromOpened;
@@ -182,25 +182,38 @@ bool Session::readNative(const QString& path, img::Document& doc, QString& error
     return false;
 }
 
-bool Session::canSavePreview() const
+bool Session::canSavePreview(const img::Document& doc)
 {
     // L'accueil peut lire la vignette en tête du fichier sans décompresser les calques. Ne pas imposer
     // une fusion démesurée à l'enregistrement, notamment pour une grande zone de travail presque vide.
-    const qint64 pixels = qint64(doc_.width()) * doc_.height();
-    return pixels <= (64LL << 20) && pixels * doc_.layerCount() <= (512LL << 20);
+    const qint64 pixels = qint64(doc.width()) * doc.height();
+    return pixels <= (64LL << 20) && pixels * doc.layerCount() <= (512LL << 20);
+}
+
+static QByteArray nativePreview(const img::Document& doc, std::optional<bool> preview)
+{
+    QByteArray png;
+    if (Session::canSavePreview(doc) && (preview ? *preview : Preferences::load().imagePreviews != 1)) {
+        QBuffer buffer(&png);
+        if (!buffer.open(QIODevice::WriteOnly) || !imageio::filePreview(doc).save(&buffer, "PNG")) png.clear();
+    }
+    return png;
+}
+
+bool Session::writeCopy(const img::Document& doc, const QString& path, QString& error, std::optional<bool> preview)
+{
+    const QByteArray png = nativePreview(doc, preview);
+    const std::span<const uint8_t> thumbnail(reinterpret_cast<const uint8_t*>(png.constData()), static_cast<size_t>(png.size()));
+    return filebands::save(path, error, [&](const img::FileSink& sink) { return img::encodeDocument(doc, sink, thumbnail); });
 }
 
 bool Session::writeNative(const QString& path, QString& error, std::optional<bool> preview, QString* note)
 {
     finishHistory();
-    QByteArray png;
-    if (canSavePreview() && (preview ? *preview : Preferences::load().imagePreviews != 1)) {
-        QBuffer buffer(&png);
-        if (!buffer.open(QIODevice::WriteOnly) || !imageio::filePreview(doc_).save(&buffer, "PNG")) png.clear();
-    }
+    if (!history_.isStored()) return writeCopy(doc_, path, error, preview);
+    const QByteArray png = nativePreview(doc_, preview);
     const auto* bytes = reinterpret_cast<const uint8_t*>(png.constData());
     const std::span<const uint8_t> thumbnail(bytes, static_cast<size_t>(png.size()));
-    if (!history_.isStored()) return filebands::save(path, error, [&](const img::FileSink& sink) { return img::encodeDocument(doc_, sink, thumbnail); });
     const int most = historyFileLimit();
     img::HistorySaved saved;
     if (!filebands::save(path, error, [&](const img::FileSink& sink) { return img::encodeDocument(doc_, history_.store(), static_cast<uint64_t>(most) << 20, sink, thumbnail, &saved); }))
@@ -226,11 +239,6 @@ std::optional<std::pair<qint64, QDateTime>> Session::fileStampOf(const QString& 
     return std::pair(file.size(), file.lastModified());
 }
 
-void Session::stampFile()
-{
-    fileStamp_ = fileStampOf(path_);
-}
-
 bool Session::changedOnDisk() const
 {
     const auto now = fileStampOf(path_);
@@ -252,24 +260,36 @@ void Session::takeSavedGeometry(img::Document& file) const
     file.openedSize = same ? savedOpenedSize_ : img::Document::OpenedSize{};
 }
 
-void Session::noteOwnCopy()
+void Session::noteSavedGeometry(const img::Document& doc)
 {
-    savedFrom_ = doc_.fromOpened;
-    savedOpenedSize_ = doc_.openedSize;
-    savedSize_ = docRect().size();
-    stampFile();
+    savedFrom_ = doc.fromOpened;
+    savedOpenedSize_ = doc.openedSize;
+    savedSize_ = QSize(doc.width(), doc.height());
+}
+
+void Session::noteOwnCopy(const Saving& written)
+{
+    noteSavedGeometry(written.doc);
+    fileStamp_ = written.stamp;
 }
 
 void Session::markSaved(const QString& path)
 {
-    savedFrom_ = doc_.fromOpened;
-    savedOpenedSize_ = doc_.openedSize;
-    savedSize_ = docRect().size();
-    noteSavedChannels();
-    dropFloating(); // l'état enregistré n'est plus remplacé
+    Saving now = saving();
+    now.stamp = fileStampOf(path);
+    markSaved(path, now);
+}
+
+void Session::markSaved(const QString& path, const Saving& written)
+{
+    noteSavedGeometry(written.doc);
+    noteSavedChannels(written.doc);
     path_ = path;
-    stampFile();
-    modified_ = false;
+    fileStamp_ = written.stamp;
+    if (written.revision == revision_) {
+        dropFloating(); // l'état enregistré n'est plus remplacé
+        modified_ = false;
+    }
     fileReplaced_ = rawOriginal_ = false;
     if (fresh_) { // ouverture d'un fichier : l'instantané d'ouverture prend son nom
         history_.setOpenSnapshotName(title().toStdString());
@@ -278,11 +298,11 @@ void Session::markSaved(const QString& path)
     } else if (historyOption(HistoryOption::SnapshotOnSave)) {
         // Options d'historique › Créer automatiquement un nouvel instantané lors de l'enregistrement : nommé avec l'heure
         // de l'enregistrement, sauf si le document n'a pas changé depuis celui du dernier enregistrement (PhotoCraft)
-        const uint64_t state = history_.stateId(history_.index());
+        const uint64_t state = written.state;
         bool same = false;
         for (int i = 0; i < history_.snapshotCount(); ++i) same |= saveSnapshot_ && history_.snapshotId(i) == *saveSnapshot_ && saveSnapshotStateId_ == state;
         if (!same) {
-            const int i = history_.newSnapshot(doc_, QTime::currentTime().toString(QStringLiteral("HH:mm:ss")).toStdString());
+            const int i = history_.newSnapshot(written.doc, QTime::currentTime().toString(QStringLiteral("HH:mm:ss")).toStdString());
             saveSnapshot_ = history_.snapshotId(i);
             saveSnapshotStateId_ = state;
             emit historyChanged();
@@ -1103,9 +1123,9 @@ void Session::replaceWithFile(img::Document doc, const QString& label)
     replaceKeepingChannels(std::move(doc), label);
 }
 
-void Session::noteSavedChannels()
+void Session::noteSavedChannels(const img::Document& doc)
 {
-    savedChannels_ = doc_.channels;
+    savedChannels_ = doc.channels;
     for (img::AlphaChannel& c : savedChannels_) c.plane = img::LayerMask(0);
 }
 

@@ -13669,6 +13669,22 @@ Fill: %3%</translation>
         <translation>The transform box is too distorted to preserve the grid. Move a corner.</translation>
     </message>
     <message>
+        <source>Mémoire insuffisante.</source>
+        <translation>Not enough memory.</translation>
+    </message>
+    <message>
+        <source>Enregistrement de « %1 »…</source>
+        <translation>Saving &quot;%1&quot;…</translation>
+    </message>
+    <message>
+        <source>Arrêter l&apos;enregistrement et garder l&apos;ancien fichier</source>
+        <translation>Stop saving and keep the previous file</translation>
+    </message>
+    <message>
+        <source>Enregistrement…</source>
+        <translation>Saving…</translation>
+    </message>
+    <message>
         <source>Enregistrement annulé.</source>
         <translation>Save canceled.</translation>
     </message>

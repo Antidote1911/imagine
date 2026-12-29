@@ -308,6 +308,7 @@ Value Desk::save(const Value& params)
                             "jpegFormat", "maximizeCompatibility"});
     const cli::Args args = saveArgs(f);
     const QString path = f.string("path"), format = f.string("format").toLower();
+    player_.window().waitForSave();
     CanvasWidget* c = canvas(params);
     Session* s = c->session();
     if (s->isTransforming() || c->isEditingText() || c->isStroking()) throw Refusal{kDisabled, text(QT_TRANSLATE_NOOP("cli", "une transformation, un texte ou un trait est en cours dans ce document"))};

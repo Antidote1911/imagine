@@ -1,5 +1,7 @@
 #include "filebands.h"
 
+#include "core/parallel.h"
+
 #include <QSaveFile>
 
 #include <cerrno>
@@ -84,6 +86,7 @@ bool save(const QString& path, QString& error, const std::function<bool(const im
                              },
                              [&](uint64_t size) { return out.flush() && out.resize(static_cast<qint64>(size)); }};
     if (fill(sink)) {
+        img::cancellationPoint(); // le dernier moment où abandonner : ensuite, le fichier change
         if (!ownerOnly) keepAttributes(path, out.handle());
         if (out.commit()) return true;
     }

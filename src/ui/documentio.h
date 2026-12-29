@@ -44,6 +44,9 @@ bool saveImage(const QString& path, const img::Document& doc, const QString& suf
 // Écrit d'un coup : le fichier en place reste entier en cas d'échec
 bool writeBytes(const QString& path, const QByteArray& bytes, QString& error);
 
+// Appelée dans le fil de l'interface avant d'écrire par-dessus un fichier : attend un enregistrement en cours
+inline std::function<void()> beforeOverwrite;
+
 // Pourquoi une exportation qui n'a pas demandé avant de remplacer path le laisse : une photo RAW, le fichier du document s, celui
 // d'un objet lié ou d'un métrage, celui d'un autre document ouvert ; vide : elle peut l'écrire. s nul : photo RAW seulement
 QString keptOriginal(const Session* s, const QString& path);

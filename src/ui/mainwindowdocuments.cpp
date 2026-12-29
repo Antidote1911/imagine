@@ -2042,6 +2042,7 @@ QString MainWindow::tabTitle(CanvasWidget* canvas, bool printed) const
     QString modified;
     if (!printed && canvas->viewStretch() != 1.) modified = QLatin1Char(' ') + tr("[mis à l'échelle]");
     if (s->isModified()) modified += QStringLiteral(" *");
+    if (!printed && savingLate(s)) modified += QStringLiteral(" – ") + tr("Enregistrement…"); // (PhotoCraft #3389)
     // Toutes les encres d'un document Multicouche : la première, suivie de points (PhotoCraft #28473)
     if (const int k = s->alphaTarget(); k >= 0) {
         // Le calque actif vient d'abord, sauf l'arrière-plan ; en Couleurs indexées, le Masque n'a pas de profondeur (PhotoCraft

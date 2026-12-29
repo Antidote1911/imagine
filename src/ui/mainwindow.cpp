@@ -24,6 +24,7 @@
 #include "core/smartobject.h"
 #include "docksizes.h"
 #include "documentarea.h"
+#include "documentio.h"
 #include "fieldcalc.h"
 #include "glview.h"
 #include "glyphspanel.h"
@@ -416,10 +417,12 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
     connect(QApplication::clipboard(), &QClipboard::dataChanged, this, &MainWindow::updateActions);
     createHome();
     currentChanged();
+    documentio::beforeOverwrite = [this] { waitForSave(); };
 }
 
 MainWindow::~MainWindow()
 {
+    dropLateSave();
     BrushLibrary::instance().importImage = nullptr;
     img::silentpath::onLateAnswer(this, {});
     for (int i = 0; i < area_->count(); ++i)

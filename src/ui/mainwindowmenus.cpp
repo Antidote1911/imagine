@@ -934,6 +934,10 @@ void MainWindow::createMenus()
             if (refusesEmptyLayer(id) || (filterTakesText(id) && (id != QLatin1String("filter.lastFilter") || editLast) && !prepareTextFilter(id))) {
                 return;
             }
+            // Un enregistrement en cours finit avant ce qui lit ou écrit des fichiers ; s'il n'a rien laissé à enregistrer, Enregistrer
+            // a fini aussi
+            if (id.startsWith(QLatin1String("file.")) && !id.startsWith(QLatin1String("file.new")) && !id.startsWith(QLatin1String("file.open")) && waitForSave() &&
+                id == QLatin1String("file.save") && nothingToSave()) return;
             QElapsedTimer timer;
             timer.start();
             if (editLast && lastFilter_->displacement) {

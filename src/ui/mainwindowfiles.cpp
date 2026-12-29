@@ -92,6 +92,7 @@
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QScopeGuard>
+#include <QScopedValueRollback>
 #include <QSet>
 #include <QSettings>
 #include <QSinglePointEvent>
@@ -305,6 +306,7 @@ void MainWindow::revert()
 
 bool MainWindow::reloadDocument(Session* s, const QString& label, QString* failure)
 {
+    waitForSave();
     const QPointer<Session> kept(s);
     img::Document doc;
     if (!readDocument(s->path(), doc, {}, failure, prefs_.ignoreRotation && !s->upright()) || !kept) return false;
@@ -699,17 +701,24 @@ bool MainWindow::writeFile(CanvasWidget* canvas, const QString& path, bool copy,
             return false;
         }
     }
-    const QPointer<Session> session = canvas->session();
-    if (!writeSessionFile(session, path, copy, failure, options)) return false;
+    if (!writeSessionFile(canvas->session(), path, copy, failure, options, true)) return false;
     wrote_ = true;
-    if (copy && session && isOwnFile(session, path)) session->noteOwnCopy(); // la copie posée sur le fichier du document vient d'ici
-    // Un autre document ouvert sur le même fichier n'est plus celui du disque (#6597).
+    return true;
+}
+
+// Un autre document ouvert sur le même fichier n'est plus celui du disque (#6597).
+void MainWindow::fileWritten(Session* s, const QString& path)
+{
     const QFileInfo target(path);
     for (int i = 0; i < area_->count(); ++i) {
         auto* other = canvasAt(i);
-        if (!other || other->session() == session || other->session()->path().isEmpty()) continue;
+        if (!other || other->session() == s || other->session()->path().isEmpty()) continue;
         if (QFileInfo(other->session()->path()) == target) other->session()->setFileReplaced();
     }
+}
+
+void MainWindow::afterSave(const QPointer<Session>& session, const QString& path, bool copy)
+{
     refreshLinked(path, session); // les objets dynamiques liés à ce fichier reprennent son contenu
     fireScriptEvent(QStringLiteral("saveDocument"));
     // Fichiers d'image : écrits après chaque enregistrement du document (pas d'une copie)
@@ -721,7 +730,6 @@ bool MainWindow::writeFile(CanvasWidget* canvas, const QString& path, bool copy,
                                          (errors.isEmpty() ? QString() : QStringLiteral(" ") + errors.join(QStringLiteral(" · "))),
                                      10000);
     }
-    return true;
 }
 
 bool MainWindow::askSaveOptions(Session* s, const QString& path, imageio::WriteOptions& options)
@@ -731,11 +739,14 @@ bool MainWindow::askSaveOptions(Session* s, const QString& path, imageio::WriteO
     return false;
 }
 
-bool MainWindow::writeSessionFile(Session* s, const QString& path, bool copy, QString* failure, const imageio::WriteOptions* options)
+bool MainWindow::writeSessionFile(Session* s, const QString& path, bool copy, QString* failure, const imageio::WriteOptions* options, bool open)
 {
+    const QPointer<Session> alive(s);
+    waitForSave(); // jamais deux écritures à la fois
+    if (!alive) return false;
     if (diagnostics::enabled()) diagnostics::record("file.save.begin", s, &tools_, {{"copy", copy}, {"type", diagnostics::fileType(path)}});
     const auto finishSave = qScopeGuard([] { diagnostics::record("file.save.end"); });
-    const auto refuse = [&](const QString& why) {
+    const auto refuse = [this, failure, path](const QString& why) {
         if (failure) *failure = why;
         else QMessageBox::warning(this, tr("Enregistrement impossible"), tr("« %1 » n'a pas pu être enregistré :\n%2").arg(QFileInfo(path).fileName(), why));
         return false;
@@ -752,12 +763,14 @@ bool MainWindow::writeSessionFile(Session* s, const QString& path, bool copy, QS
         if (!documentio::writeBytes(path, pdf.bytes, error)) return refuse(error);
         if (!copy) s->markSaved(path);
         addRecent(path);
+        if (open) {
+            if (copy && isOwnFile(s, path)) s->noteOwnCopy([&] { auto now = s->saving(); now.stamp = Session::fileStampOf(path); return now; }());
+            fileWritten(s, path);
+            afterSave(s, path, copy);
+        }
         statusBar()->showMessage(pdf.warnings.join(QLatin1Char(' ')), 10000);
         return true;
     }
-    // Une copie sans ses calques ou ses couches alpha : le document ouvert les garde
-    const std::optional<img::Document> lighter = copy && options ? saveoptions::copyOf(s->doc(), suffix, *options) : std::nullopt;
-    const img::Document& doc = lighter ? *lighter : s->doc();
     std::optional<bool> preview, maximize;
     const bool psd = psdfiles::isSuffix(suffix);
     const bool native = suffix == QLatin1String(kNativeSuffix), own = isOwnFile(s, path);
@@ -799,58 +812,89 @@ bool MainWindow::writeSessionFile(Session* s, const QString& path, bool copy, QS
         }
         if (!target) return false;
     }
-    if (native) {
-        QString error, note;
-        if (!s->writeNative(path, error, preview, &note)) return refuse(error);
-        if (!copy) s->markSaved(path);
-        addRecent(path);
-        const QString done = copy ? tr("Copie enregistrée.") : tr("Enregistré.");
-        statusBar()->showMessage(note.isEmpty() ? done : done + QLatin1Char(' ') + note, note.isEmpty() ? 6000 : 12000);
-        return true;
+    // Le document tel qu'il est maintenant : ses tuiles sont partagées, et une retouche faite pendant l'écriture n'y entre pas
+    s->finishLate();
+    const auto saving = std::make_shared<Session::Saving>(s->saving());
+    const bool ora = orafile::isSuffix(suffix), stored = native && s->historyStored();
+    const bool drawable = s->readyApart(saving->doc); // sinon, un filtre dynamique ne se refait que dans ce fil
+    WriteWork work;
+    if (stored) {
+        work = [s, path, preview](Written& w) { w.ok = s->writeNative(path, w.error, preview, &w.note); }; // l'historique vit avec la session
+    } else if (native) {
+        work = [saving, path, preview](Written& w) { w.ok = Session::writeCopy(saving->doc, path, w.error, preview); };
+    } else {
+        // Le mode, la profondeur et le profil du document, autant que le format les garde (src/ui/imageio.h)
+        work = [saving, path, suffix, psd, ora, preview, maximize, given = options && copy, options = options ? std::optional(*options) : std::nullopt](Written& w) {
+            const img::Document& all = saving->doc;
+            // Une copie sans ses calques ou ses couches alpha : le document ouvert les garde
+            const std::optional<img::Document> lighter = given ? saveoptions::copyOf(all, suffix, *options) : std::nullopt;
+            const img::Document& doc = lighter ? *lighter : all;
+            if (ora) return void(w.ok = orafile::write(path, all, w.error, &w.notes));
+            if (psd) return void(w.ok = psdfiles::write(path, doc, w.error, &w.notes, maximize, true, preview, std::nullopt, &w.merged));
+            imageio::WriteOptions defaults = options.value_or(imageio::WriteOptions());
+            // Un WebP reste comme il est venu, sans perte ou à sa qualité ; un autre document s'enregistre sans perte (PhotoCraft #4032)
+            if (suffix == QLatin1String("webp") && !defaults.qualityAsked) defaults.quality = all.sourceWebpQuality >= 0 ? all.sourceWebpQuality : 100;
+            if (!options && all.sourceJpegQuality && saveoptions::kindFor(all, suffix) == saveoptions::Kind::Jpeg) defaults.quality = all.sourceJpegQuality;
+            w.ok = documentio::saveImage(path, doc, suffix, defaults, all, w.error, &w.notes);
+        };
     }
-    if (psd || orafile::isSuffix(suffix)) {
-        QString error;
-        QStringList notes;
-        bool merged = true;
-        QApplication::setOverrideCursor(Qt::WaitCursor);
-        const bool ok = psd ? psdfiles::write(path, doc, error, &notes, maximize, true, preview, std::nullopt, &merged) : orafile::write(path, s->doc(), error, &notes);
-        QApplication::restoreOverrideCursor();
-        if (!ok) return refuse(error);
-        // Ce que le fichier du document a maintenant, même par une copie posée dessus ; ce n'est pas un état de l'historique
-        if (psd && (!copy || own)) s->doc().psdMerged = suffix == QLatin1String("psb") ? std::nullopt : std::optional(merged);
-        // Les avertissements d'écriture OpenRaster signalent des données que l'archive ne garde pas.
-        if (orafile::isSuffix(suffix) && !notes.isEmpty()) copy = true;
-        if (!copy) s->markSaved(path);
-        addRecent(path);
-        // Ce que le format ne garde pas tel quel ; sinon, un enregistrement comme un autre
-        statusBar()->showMessage(!notes.isEmpty() ? notes.join(QStringLiteral(" · ")) : copy ? tr("Copie enregistrée.") : tr("Enregistré."), notes.isEmpty() ? 6000 : 10000);
-        return true;
-    }
-    // Le mode, la profondeur et le profil du document, autant que le format les garde (src/ui/imageio.h)
-    QString error;
-    QStringList notes;
-    imageio::WriteOptions defaults = options ? *options : imageio::WriteOptions();
-    // Un WebP reste comme il est venu, sans perte ou à sa qualité ; un autre document s'enregistre sans perte (PhotoCraft #4032)
-    if (suffix == QLatin1String("webp") && !defaults.qualityAsked) defaults.quality = s->doc().sourceWebpQuality >= 0 ? s->doc().sourceWebpQuality : 100;
-    if (!options && s->doc().sourceJpegQuality && saveoptions::kindFor(s->doc(), suffix) == saveoptions::Kind::Jpeg)
-        defaults.quality = s->doc().sourceJpegQuality;
-    if (!documentio::saveImage(path, doc, suffix, defaults, s->doc(), error, &notes)) return refuse(error);
+    work = [work = std::move(work), path](Written& w) {
+        work(w);
+        if (w.ok) w.stamp = Session::fileStampOf(path);
+    };
     const bool tiff = suffix == QLatin1String("tif") || suffix == QLatin1String("tiff");
-    const bool layeredTiff = tiff && imageio::tiffCanKeepLayers(s->doc());
-    const bool kept = layeredTiff && (!options || options->tiffLayers);
-    if (layeredTiff && !kept) copy = true;
-    const bool flattened = !kept && s->doc().layerCount() > 1;
-    // Une note dit ce que le TIFF ne garde pas de l'image ; celle du XMP d'origine n'en fait pas une copie
-    if (tiff && notes != QStringList(documentio::lostXmp(s->doc())) && !notes.isEmpty()) copy = true;
-    if (!copy) s->markSaved(path);
-    addRecent(path);
-    statusBar()->showMessage((flattened && tiff ? tr("Copie TIFF aplatie enregistrée.")
-                              : flattened ? tr("Enregistré (image aplatie : ce format ne garde pas les calques).")
-                              : copy  ? tr("Copie enregistrée.")
-                                      : tr("Enregistré.")) +
-                                 (notes.isEmpty() ? QString() : QLatin1Char(' ') + notes.join(QLatin1Char(' '))),
-                             notes.isEmpty() ? 6000 : 10000);
-    return true;
+    const bool late = open && lateSaves_ && !failure && !actionsPanel_->recording() && !actionsPanel_->playing() && !stored && !ora && drawable && s->bigEnoughForLate();
+    const auto done = [=, this, tiffLayers = !options || options->tiffLayers](Session* to, const Written& w) {
+        if (!w.ok) return refuse(w.error);
+        saving->stamp = w.stamp;
+        bool asCopy = copy;
+        QString message;
+        int time = 6000;
+        if (native) {
+            message = copy ? tr("Copie enregistrée.") : tr("Enregistré.");
+            if (!w.note.isEmpty()) message += QLatin1Char(' ') + w.note, time = 12000;
+        } else if (psd || ora) {
+            // Les avertissements d'écriture OpenRaster signalent des données que l'archive ne garde pas.
+            if (ora && !w.notes.isEmpty()) asCopy = true;
+            // Ce que le format ne garde pas tel quel ; sinon, un enregistrement comme un autre
+            message = !w.notes.isEmpty() ? w.notes.join(QStringLiteral(" · ")) : asCopy ? tr("Copie enregistrée.") : tr("Enregistré.");
+            if (!w.notes.isEmpty()) time = 10000;
+        } else {
+            const img::Document& doc = saving->doc;
+            const bool layeredTiff = tiff && imageio::tiffCanKeepLayers(doc);
+            const bool kept = layeredTiff && tiffLayers;
+            if (layeredTiff && !kept) asCopy = true;
+            const bool flattened = !kept && doc.layerCount() > 1;
+            // Une note dit ce que le TIFF ne garde pas de l'image ; celle du XMP d'origine n'en fait pas une copie
+            if (tiff && w.notes != QStringList(documentio::lostXmp(doc)) && !w.notes.isEmpty()) asCopy = true;
+            message = flattened && tiff ? tr("Copie TIFF aplatie enregistrée.")
+                      : flattened       ? tr("Enregistré (image aplatie : ce format ne garde pas les calques).")
+                      : asCopy          ? tr("Copie enregistrée.")
+                                        : tr("Enregistré.");
+            if (!w.notes.isEmpty()) message += QLatin1Char(' ') + w.notes.join(QLatin1Char(' ')), time = 10000;
+        }
+        // Ce que le fichier du document a maintenant, même par une copie posée dessus ; ce n'est pas un état de l'historique
+        if (to && psd && (!asCopy || own)) to->doc().psdMerged = saving->doc.psdMerged = suffix == QLatin1String("psb") ? std::nullopt : std::optional(w.merged);
+        if (to && !asCopy) to->markSaved(path, *saving);
+        addRecent(path);
+        statusBar()->showMessage(message, time);
+        if (!open) return true;
+        // copy, et non asCopy : ce qui suit va avec ce que la commande a demandé
+        if (to && copy && isOwnFile(to, path)) to->noteOwnCopy(*saving); // la copie posée sur le fichier du document vient d'ici
+        fileWritten(to, path);
+        const auto after = [this, session = QPointer<Session>(to), path, copy = copy] { afterSave(session, path, copy); };
+        if (late) afterSaves_.push_back(after);
+        else after();
+        return true;
+    };
+    if (late) {
+        writeLate(s, path, native || psd || tiff || suffix == QLatin1String("png"), std::move(work), done);
+        return true;
+    }
+    if (psd || ora) QApplication::setOverrideCursor(Qt::WaitCursor);
+    const Written w = written(work);
+    if (psd || ora) QApplication::restoreOverrideCursor();
+    return done(s, w);
 }
 
 bool MainWindow::quickExportPng(CanvasWidget* canvas, QString path, bool layer)
@@ -1073,7 +1117,11 @@ void MainWindow::runSave(const std::function<bool()>& save)
 {
     savedStep_.reset();
     wrote_ = false;
-    const bool done = save() || wrote_;
+    bool done = false;
+    {
+        const QScopedValueRollback late(lateSaves_, currentSession() && currentSession()->allowsLate());
+        done = save() || wrote_;
+    }
     if (savedStep_) recorder::instead({*savedStep_});
     else if (!done) actionsPanel_->dropCommand(); // rien d'écrit : rien à refaire
     savedStep_.reset();
@@ -1112,6 +1160,9 @@ bool MainWindow::save(CanvasWidget* canvas, QString* failure)
 {
     if (!canvas) return false;
     canvas->session()->finishLate();
+    const QPointer<CanvasWidget> alive(canvas);
+    waitForSave();
+    if (!alive) return false;
     // Le contenu d'un objet dynamique (Modifier le contenu) : enregistrer met à jour l'objet
     // et, s'il a aussi son propre fichier, celui-ci ensuite (PhotoCraft #27790)
     if (Session* s = canvas->session(); s->smartContentsId() != 0 && (s->path().isEmpty() || (s->smartParent() && s->isModified()))) {
@@ -1308,6 +1359,11 @@ bool MainWindow::closeTab(int index, bool several, CloseAnswers* answers)
     if (canvas == currentCanvas() && !settlePerspectiveCrop(tr("Recadrer l'image avant de fermer ?"))) return false;
     if (!canvas->commitTransform()) return false;
     canvas->commitText();
+    if (savingLate(canvas->session())) { // le fermer attend son fichier ; un script d'enregistrement a pu le faire lui-même
+        const QPointer<CanvasWidget> open(canvas);
+        waitForSave();
+        if (!open || (index = area_->indexOf(canvas)) < 0) return true;
+    }
     // Une autre vue du même document reste ouverte : fermer celle-ci ne perd rien
     for (int i = 0; i < area_->count(); ++i)
         if (CanvasWidget* twin = canvasAt(i); twin && twin != canvas && twin->session() == canvas->session()) {

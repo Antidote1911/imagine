@@ -128,7 +128,7 @@ void DiskWatch::act()
             t.changed.reset();
             continue;
         }
-        if (s->isTransforming() || s->isLate()) continue;
+        if (s->isTransforming() || s->isLate() || w_->savingLate(s)) continue;
         if (!s->isModified()) {
             const Track one = t;
             t.settled = t.changed;

@@ -33,6 +33,7 @@
 #include <QRawFont>
 #include <QSaveFile>
 #include <QTextLayout>
+#include <QThread>
 #include <QTransform>
 
 #include <algorithm>
@@ -266,6 +267,7 @@ bool writeBytes(const QString& path, const QByteArray& bytes, QString& error)
 
 QString keptOriginal(const Session* s, const QString& path)
 {
+    if (beforeOverwrite && QThread::isMainThread()) beforeOverwrite();
     const QFileInfo file(path);
     if (!file.exists()) return {};
     const QString name = file.fileName();

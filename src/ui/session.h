@@ -95,7 +95,10 @@ public:
     static img::Document documentFromImage(const QImage& image);
     // Format natif .imagine (calques, positions, sélection). En cas d'échec, error dit pourquoi.
     static bool readNative(const QString& path, img::Document& doc, QString& error);
-    bool canSavePreview() const;
+    bool canSavePreview() const { return canSavePreview(doc_); }
+    static bool canSavePreview(const img::Document& doc);
+    // Le document seul, sans son historique ; d'un autre fil aussi, sur une copie
+    static bool writeCopy(const img::Document& doc, const QString& path, QString& error, std::optional<bool> preview = std::nullopt);
     // note : ce que l'historique enregistré avec le document a dû laisser
     bool writeNative(const QString& path, QString& error, std::optional<bool> preview = std::nullopt, QString* note = nullptr);
 
@@ -247,7 +250,15 @@ public:
     const std::optional<img::DocumentColor>& converting() const { return converting_; }
     void setConverting(std::optional<img::DocumentColor> from);
     void markSaved(const QString& path);
-    void noteOwnCopy(); // une copie écrite sur le fichier du document : Version précédente reprend ce canevas (PhotoCraft #28255)
+    // Ce que contient un fichier, pris au moment de la commande : l'écriture dure, et le document peut changer avant sa fin
+    struct Saving {
+        img::Document doc; // partage ses tuiles
+        uint64_t revision = 0, state = 0;
+        std::optional<std::pair<qint64, QDateTime>> stamp; // celui du fichier, une fois écrit
+    };
+    Saving saving() const { return {doc_, revision_, history_.stateId(history_.index()), {}}; }
+    void markSaved(const QString& path, const Saving& written); // modifié depuis, il le reste
+    void noteOwnCopy(const Saving& written); // une copie écrite sur le fichier du document : Version précédente reprend ce canevas (PhotoCraft #28255)
     // Affichage › Afficher le calque actif seul (PhotoCraft #9705) : pour toutes les vues du document, ni étape ni enregistrement
     bool activeLayerOnly() const { return activeLayerOnly_; }
     void setActiveLayerOnly(bool on);
@@ -267,7 +278,6 @@ public:
     bool fileReplaced() const { return fileReplaced_; }
     // Le fichier du document tel qu'il l'a lu ou écrit, taille et date : Fichier › Enregistrer demande avant de remplacer
     // celui qu'une autre application a modifié depuis (#6596). Un fichier disparu ne compte pas comme modifié
-    void stampFile();
     static std::optional<std::pair<qint64, QDateTime>> fileStampOf(const QString& path); // vide : pas de fichier
     void setFileStamp(const std::optional<std::pair<qint64, QDateTime>>& stamp) { fileStamp_ = stamp; }
     bool changedOnDisk() const;
@@ -1533,6 +1543,7 @@ public:
     void setLateLinks(bool on) { lateLinks_ = on; }
     void refreshLinks(); // sur place, dans l'état courant
     bool isLate() const { return late_ != nullptr; } // un tel rendu est en cours
+    bool allowsLate() const { return later_; }
     bool isWholeLate() const { return late_ && late_->whole; } // de changeWhole : cancelLate l'abandonne
     // Attend ce rendu, ou l'historique qui se relit, et l'applique. Tout ce qui lit ou change le document pour de bon passe par ici ; un clic ou une touche aussi
     void finishLate();
@@ -2373,7 +2384,8 @@ private:
     void followChannels(const std::vector<img::AlphaChannel>& was); // la cible suit sa couche, dont le rang a pu changer
     void replaceKeepingChannels(img::Document doc, const QString& label);
     std::vector<img::AlphaChannel> savedChannels_; // celles du fichier, sans leurs pixels
-    void noteSavedChannels();
+    void noteSavedChannels(const img::Document& doc);
+    void noteSavedGeometry(const img::Document& doc);
     void targetColors(); // les couches de couleur sont la cible, sans changer ce qui est montré
     void fixChannelView(); // rien de montré : les couches de couleur reviennent (PhotoCraft)
     std::optional<std::pair<uint64_t, std::vector<std::pair<uint64_t, bool>>>> showOnly_; // calque montré seul, et l'affichage d'avant
