@@ -293,6 +293,55 @@ private slots:
         w.dropDocuments();
     }
 
+    // Un contour en cours cache la sélection qu'il remplacera, pas celle qu'il complète ; Échap la remontre
+    void newOutlineHidesTheSelection()
+    {
+        MainWindow w;
+        w.resize(900, 700);
+        w.show();
+        CanvasWidget* c = w.newDocument(200, 150, true);
+        Session* s = c->session();
+        s->doc().layer(0).pixels.fillRect({0, 0, 200, 150}, {90, 140, 200, 255});
+        s->commit(QStringLiteral("Remplir"));
+        c->zoomActual();
+        s->selectMask(img::Mask::rect(200, 150, {20, 20, 40, 40}), QStringLiteral("Sélection"));
+        const auto ants = [&] { // des points noirs ou blancs sur le bord gauche
+            const QImage image = c->grab().toImage();
+            const QPoint a = c->fromDoc(QPointF(20, 25)).toPoint();
+            int n = 0;
+            for (int y = 0; y < 30; ++y)
+                for (int x = -2; x <= 2; ++x) {
+                    const QColor p = image.pixelColor((a + QPoint(x, y)) * image.devicePixelRatio());
+                    n += p.lightness() < 40 || p.lightness() > 220;
+                }
+            return n;
+        };
+        QVERIFY(ants() > 10);
+        const auto at = [&](int x, int y) { return c->fromDoc(QPointF(x, y)).toPoint(); };
+        for (const Tool tool : {Tool::PolygonLasso, Tool::MagneticLasso}) {
+            w.setTool(tool);
+            for (const auto mods : {Qt::NoModifier, Qt::ShiftModifier}) {
+                QTest::mouseClick(c, Qt::LeftButton, mods, at(100, 60));
+                QTest::mouseClick(c, Qt::LeftButton, Qt::NoModifier, at(150, 60));
+                QCOMPARE(ants() > 10, mods != Qt::NoModifier);
+                QTest::keyClick(c, Qt::Key_Escape);
+                QVERIFY(ants() > 10);
+            }
+        }
+        for (const Tool tool : {Tool::Patch, Tool::ContentAwareMove}) {
+            w.setTool(tool);
+            QTest::mousePress(c, Qt::LeftButton, Qt::NoModifier, at(100, 60));
+            QTest::mouseMove(c, at(130, 60));
+            QTest::mouseMove(c, at(130, 90));
+            QCOMPARE(ants(), 0);
+            QTest::keyClick(c, Qt::Key_Escape);
+            QTest::mouseRelease(c, Qt::LeftButton, Qt::NoModifier, at(130, 90));
+            s->selectMask(img::Mask::rect(200, 150, {20, 20, 40, 40}), QStringLiteral("Sélection"));
+            QVERIFY(ants() > 10);
+        }
+        w.dropDocuments();
+    }
+
     // Supprimer et remplir la sélection sur un calque vide : le remplissage vient de l'image visible, dans le calque vide
     void deleteAndFillOnAnEmptyLayer()
     {

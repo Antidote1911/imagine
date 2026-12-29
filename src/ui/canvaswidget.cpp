@@ -1980,10 +1980,17 @@ void CanvasWidget::paintSelection(QPainter& p, const QRect& exposed)
     p.setBrushOrigin(antsPhase_ * ants.line, 0);
     const QRect clip = ants.to.mapRect(QRectF(exposed)).toAlignedRect().adjusted(-ants.line, -ants.line, ants.line, ants.line);
     const auto at = [&](QPointF doc) { return ants.to.map(fromDoc(doc)); };
-    for (const img::Edge& e : ants_) {
-        const QRect r = ants.edge(e, zoom_, offset_);
-        if (r.intersects(clip)) p.fillRect(r, brush);
-    }
+    // Un contour qui la remplacera cache la sélection : lassos polygonal et magnétique, Pièce et Déplacement basé sur le contenu
+    // (PhotoCraft #11024)
+    const Tool tool = tools_->tool;
+    const bool replaced = dragOp_ == img::Mask::Op::Replace &&
+                          ((polygon_ && (tool == Tool::PolygonLasso || tool == Tool::MagneticLasso)) ||
+                           (drag_ == Drag::Lasso && (tool == Tool::Patch || tool == Tool::ContentAwareMove)));
+    if (!replaced)
+        for (const img::Edge& e : ants_) {
+            const QRect r = ants.edge(e, zoom_, offset_);
+            if (r.intersects(clip)) p.fillRect(r, brush);
+        }
     if (drag_ == Drag::Patch && !patchOffset_.isNull()) {
         // Contour de la pièce glissée
         for (const img::Edge& e : ants_) p.fillRect(ants.edge(e, zoom_, offset_ + QPointF(patchOffset_) * zoom_), brush);
@@ -4912,6 +4919,7 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
         dragOp_ = opFor(mods);
         path_.assign(1, docPos);
         drag_ = Drag::Lasso;
+        updateSelectionArea();
         return;
     }
     if (tools_->tool == Tool::Lasso || tools_->tool == Tool::OutlineFill) {
