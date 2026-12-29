@@ -9,11 +9,20 @@ class PatternPicker;
 class QTreeWidget;
 class QMenu;
 class QAbstractItemView;
+class QMimeData;
+class QTreeWidgetItem;
 class QHBoxLayout;
 class QToolButton;
 namespace img {
 struct GradientPreset;
 }
+
+// Un dossier de la bibliothèque glissé dans sa liste ou sa grille change de place (PhotoCraft #3658). type : la bibliothèque,
+// pour qu'un dossier de motifs ne tombe pas parmi les dégradés ; from : le rang du dossier glissé
+QMimeData* presetFolderMime(const char* type, int from);
+// Dossier glissé (−1 : ce n'en est pas un) et le rang devant lequel il tombe : sur un dossier, devant lui ; parmi ce qu'il contient, après
+int presetFolderFrom(const char* type, const QMimeData* data);
+int presetFolderPlace(const QTreeWidget* list, QTreeWidgetItem* parent, int index);
 
 class PresetPanel : public QWidget {
     Q_OBJECT

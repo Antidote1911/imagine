@@ -28,6 +28,7 @@ public:
     void rename(int index, const QString& name);
     void remove(int index);
     void removeSelected(const QList<int>& indices);
+    int moveGroup(int group, int before); // son nouveau rang, −1 si rien ne bouge
     void reset();
     void appendDefaults(); // remet les motifs intégrés qui manquent, dans leurs groupes
     void reload(); // relire la bibliothèque sur disque
@@ -71,7 +72,8 @@ signals:
     void newRequested();
 
 protected:
-    QStringList mimeTypes() const override { return {QLatin1String(kMime)}; }
+    QStringList mimeTypes() const override;
+    bool dropMimeData(QTreeWidgetItem* parent, int index, const QMimeData* data, Qt::DropAction action) override;
     QMimeData* mimeData(const QList<QTreeWidgetItem*>& items) const override;
 
 private:

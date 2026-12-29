@@ -88,9 +88,7 @@ QPixmap brushPresetThumbnail(const img::BrushSettings& preset, int w, int h)
     return QPixmap::fromImage(image);
 }
 
-namespace {
-// La pointe seule, pour la vue en grille : à sa taille, ou réduite à la vignette
-QPixmap brushTipThumbnail(const img::BrushSettings& preset, int side)
+QPixmap brushTipThumbnail(const img::BrushSettings& preset, int side, const QColor& ink)
 {
     img::BrushSettings tip = preset;
     tip.seed = 7;
@@ -102,7 +100,8 @@ QPixmap brushTipThumbnail(const img::BrushSettings& preset, int side)
     tip.shapeDynamics.enabled = tip.scattering.enabled = tip.transfer.enabled = tip.colorDynamics.enabled = false;
     tip.texture.enabled = tip.dualBrush.enabled = tip.pose.enabled = false;
     img::Plane plane;
-    img::BrushStroke(plane, tip, {220, 220, 220, 255}, false, {0, 0, side, side}).begin(static_cast<float>(side) / 2, static_cast<float>(side) / 2, 1);
+    img::BrushStroke(plane, tip, {static_cast<uint8_t>(ink.red()), static_cast<uint8_t>(ink.green()), static_cast<uint8_t>(ink.blue()), 255}, false, {0, 0, side, side})
+        .begin(static_cast<float>(side) / 2, static_cast<float>(side) / 2, 1);
     QImage image(side, side, QImage::Format_ARGB32_Premultiplied);
     for (int y = 0; y < side; ++y)
         for (int x = 0; x < side; ++x) {
@@ -112,6 +111,7 @@ QPixmap brushTipThumbnail(const img::BrushSettings& preset, int side)
     return QPixmap::fromImage(image);
 }
 
+namespace {
 const auto kGridView = QStringLiteral("brushes/gridView"), kGridSide = QStringLiteral("brushes/gridThumbnail");
 constexpr int kSmallTip = 32, kLargeTip = 96;
 constexpr int kFolderPath = Qt::UserRole + 1;

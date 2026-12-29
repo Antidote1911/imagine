@@ -4,6 +4,7 @@
 
 #include "curveeditor.h"
 #include "camerarawview.h"
+#include "scaledslider.h"
 #include "startfolder.h"
 
 #include <QApplication>
@@ -115,13 +116,7 @@ public:
     // Le rail prend ces couleurs, de gauche à droite
     void setTrack(const QList<QColor>& colors)
     {
-        QStringList stops;
-        for (qsizetype i = 0; i < colors.size(); ++i) stops << QStringLiteral("stop:%1 %2").arg(double(i) / double(colors.size() - 1), 0, 'f', 2).arg(colors[i].name());
-        slider_->setProperty("trackColors", QVariant::fromValue(colors));
-        slider_->setStyleSheet(QStringLiteral("QSlider::groove:horizontal { height: 5px; border-radius: 2px; background: qlineargradient(x1:0, y1:0, x2:1, y2:0, %1); }"
-                                              "QSlider::handle:horizontal { width: 10px; margin: -4px 0; border: 1px solid #202020; border-radius: 5px; background: #d0d0d0; }"
-                                              "QSlider::handle:horizontal:hover, QSlider::handle:horizontal:focus { background: white; }")
-                                   .arg(stops.join(QStringLiteral(", "))));
+        colorSliderTrack(slider_, colors);
     }
     QDoubleSpinBox* spin() const { return spin_; }
 

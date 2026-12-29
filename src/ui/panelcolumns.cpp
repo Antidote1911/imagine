@@ -15,6 +15,7 @@
 #include <DockWidgetTab.h>
 #include <FloatingDockContainer.h>
 
+#include <QAbstractButton>
 #include <QApplication>
 #include <QCursor>
 #include <QDataStream>
@@ -317,16 +318,23 @@ void MainWindow::createIconStrips()
         }
     };
     auto* start = new DragStart(this);
-    // Un clic droit sur l'onglet d'un panneau : le menu court, à la place de celui d'ADS
+    // Un clic droit sur l'onglet d'un panneau : le menu court, à la place de celui d'ADS. Sur le vide de la rangée d'onglets,
+    // celui de l'onglet de devant (PhotoCraft #27814) ; les boutons de la rangée n'en ont pas
     struct TabMenu : QObject {
         MainWindow* w;
         explicit TabMenu(MainWindow* m) : QObject(m), w(m) {}
         bool eventFilter(QObject* tab, QEvent* e) override
         {
             if (e->type() != QEvent::ContextMenu) return false;
+            const auto* menu = static_cast<QContextMenuEvent*>(e);
+            if (const auto* row = qobject_cast<ads::CDockAreaTitleBar*>(tab)) {
+                ads::CDockWidget* front = row->dockAreaWidget()->currentDockWidget();
+                if (front && !qobject_cast<QAbstractButton*>(row->childAt(menu->pos()))) w->panelTabMenu(menu->globalPos(), front);
+                return true;
+            }
             for (ads::CDockWidget* d : std::as_const(w->docks_))
                 if (d->tabWidget() == tab) {
-                    w->panelTabMenu(static_cast<QContextMenuEvent*>(e)->globalPos(), d);
+                    w->panelTabMenu(menu->globalPos(), d);
                     return true;
                 }
             return false;
@@ -338,8 +346,14 @@ void MainWindow::createIconStrips()
         d->tabWidget()->installEventFilter(tabMenu);
     }
     for (ads::CDockContainerWidget* c : dm_->dockContainers())
-        for (int i = 0; i < c->dockAreaCount(); ++i) c->dockArea(i)->installEventFilter(start);
-    connect(dm_, &ads::CDockManager::dockAreaCreated, start, [start](ads::CDockAreaWidget* area) { area->installEventFilter(start); });
+        for (int i = 0; i < c->dockAreaCount(); ++i) {
+            c->dockArea(i)->installEventFilter(start);
+            c->dockArea(i)->titleBar()->installEventFilter(tabMenu);
+        }
+    connect(dm_, &ads::CDockManager::dockAreaCreated, start, [start, tabMenu](ads::CDockAreaWidget* area) {
+        area->installEventFilter(start);
+        area->titleBar()->installEventFilter(tabMenu);
+    });
     columnsTimer_ = new QTimer(this);
     columnsTimer_->setSingleShot(true);
     columnsTimer_->setInterval(0);
@@ -602,7 +616,8 @@ void MainWindow::columnMenu(QPoint at, const QString& label, const std::function
 }
 
 // Un clic droit sur l'onglet d'un panneau : le menu court de Photoshop (PhotoCraft #11405). « Réduire en icônes » n'y est que dans
-// une colonne : une rangée au-dessus ou au-dessous des documents n'en est pas une (PhotoCraft #28301). Le reste est au menu du panneau.
+// une colonne : une rangée au-dessus ou au-dessous des documents n'en est pas une (PhotoCraft #28301). Le reste est au menu du panneau. Un onglet
+// en arrière-plan le reste, et n'a pas « Réduire », qui porte sur le panneau de devant (PhotoCraft #27813).
 void MainWindow::panelTabMenu(QPoint at, ads::CDockWidget* panel)
 {
     ads::CDockAreaWidget* area = panel->dockAreaWidget();
@@ -617,9 +632,11 @@ void MainWindow::panelTabMenu(QPoint at, ads::CDockWidget* panel)
     };
     menu.addAction(tr("Fermer"), this, [close, panel] { close({panel}); });
     menu.addAction(tr("Fermer le groupe d'onglets"), this, [close, panels = area->openedDockWidgets()] { close(panels); });
-    QAction* reduce = menu.addAction(tr("Réduire"), this, [this, area = QPointer(area)](bool on) { if (area) reduceGroup(area, on); });
-    reduce->setCheckable(true);
-    reduce->setChecked(isReduced(area));
+    if (panel == area->currentDockWidget()) {
+        QAction* reduce = menu.addAction(tr("Réduire"), this, [this, area = QPointer(area)](bool on) { if (area) reduceGroup(area, on); });
+        reduce->setCheckable(true);
+        reduce->setChecked(isReduced(area));
+    }
     menu.addSeparator();
     if (area->dockContainer() == dm_)
         if (QWidget* column = columnOf(area))
@@ -708,6 +725,69 @@ void MainWindow::refreshColumns()
         area->layout()->setContentsMargins(0, top ? kHeaderHeight : 0, 0, 0);
     }
     fitReducedGroups();
+    watchBottomRows();
+}
+
+// Le bord haut des rangées de panneaux placées sous les documents les redimensionne toutes, à proportion de leur hauteur du début
+// du glisser, chacune dans ses limites (PhotoCraft #28300). Le séparateur, lui, ne changerait que la première.
+void MainWindow::watchBottomRows()
+{
+    struct Rows : QObject {
+        QSplitter* split;
+        QList<int> start;
+        explicit Rows(QSplitter* s) : QObject(s), split(s)
+        {
+            setObjectName(QStringLiteral("bottomRows"));
+            QObject::connect(s, &QSplitter::splitterMoved, this, [this](int, int index) { share(index); });
+        }
+        bool eventFilter(QObject*, QEvent* e) override
+        {
+            if (e->type() == QEvent::MouseButtonPress) start = split->sizes();
+            return false;
+        }
+        void share(int index)
+        {
+            const int documents = documentsIndex(split);
+            if (documents < 0 || index <= documents) return;
+            for (int i = documents + 1; i < index; ++i)
+                if (!split->widget(i)->isHidden()) return; // la barre entre deux rangées : ces deux-là seulement
+            QList<int> sizes = split->sizes(), rows;
+            const QList<int>& before = start.size() == sizes.size() ? start : sizes;
+            int room = 0;
+            for (int i = index; i < split->count(); ++i)
+                if (!split->widget(i)->isHidden()) {
+                    rows << i;
+                    room += sizes[i];
+                }
+            if (rows.size() < 2) return;
+            // Une rangée arrêtée par sa limite laisse le reste aux autres
+            for (bool stopped = true; stopped && !rows.isEmpty();) {
+                stopped = false;
+                qint64 total = 0;
+                for (int i : std::as_const(rows)) total += std::max(1, before[i]);
+                int left = room;
+                for (int i : std::as_const(rows)) {
+                    const QWidget* w = split->widget(i);
+                    const int want = i == rows.last() ? left : static_cast<int>(room * std::max(1, before[i]) / total);
+                    const int kept = std::max(std::min(want, w->maximumHeight()), std::max(w->minimumHeight(), w->minimumSizeHint().height()));
+                    sizes[i] = kept;
+                    left -= kept;
+                    if (kept == want) continue;
+                    room -= kept;
+                    rows.removeOne(i);
+                    stopped = true;
+                    break;
+                }
+            }
+            split->setSizes(sizes);
+        }
+    };
+    for (QSplitter* split : dm_->findChildren<QSplitter*>()) {
+        if (split->orientation() != Qt::Vertical || documentsIndex(split) < 0) continue;
+        auto* rows = static_cast<Rows*>(split->findChild<QObject*>(QStringLiteral("bottomRows"), Qt::FindDirectChildrenOnly));
+        if (!rows) rows = new Rows(split);
+        for (int i = 1; i < split->count(); ++i) split->handle(i)->installEventFilter(rows);
+    }
 }
 
 // ADS n'a pas de zone réduite à ses onglets : le panneau de devant est caché, et la hauteur de la zone tenue par

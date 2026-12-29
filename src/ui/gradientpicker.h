@@ -25,6 +25,7 @@ public:
     static GradientStore& instance();
     const std::vector<img::GradientGroup>& groups() const { return groups_; }
     void setGroups(std::vector<img::GradientGroup> groups);
+    int moveGroup(int group, int before); // son nouveau rang, −1 si rien ne bouge
     // À la fin, renommés (« Bleus 1 ») si leur nom est pris, sauf avec sameName
     void append(std::vector<img::GradientGroup> groups, bool sameName = false);
     void reset(); // les dégradés par défaut
@@ -80,6 +81,7 @@ signals:
 protected:
     QStringList mimeTypes() const override;
     QMimeData* mimeData(const QList<QTreeWidgetItem*>& items) const override;
+    bool dropMimeData(QTreeWidgetItem* parent, int index, const QMimeData* data, Qt::DropAction action) override;
 
 private:
     void rebuild();

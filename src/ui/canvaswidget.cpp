@@ -11718,7 +11718,9 @@ void CanvasWidget::tabletEvent(QTabletEvent* e)
         e->ignore();
         return;
     }
-    if (barrel) { // bouton du corps : clic droit (menus, réglage de la forme) ou du milieu, comme la souris
+    // Bouton du corps : clic droit (menus, réglage de la forme) ou du milieu, comme la souris. Tenu en l'air, ses mouvements aussi :
+    // avec Alt, glisser change la taille de la forme (PhotoCraft #24831)
+    if (barrel || (e->type() == QEvent::TabletMove && !penDown_ && !(e->buttons() & Qt::LeftButton))) {
         e->ignore();
         return;
     }

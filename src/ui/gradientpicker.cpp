@@ -3,6 +3,7 @@
 #include "core/psd/grd.h"
 #include "gradienteditor.h"
 #include "presetguard.h"
+#include "presetpanel.h"
 
 #include <QCoreApplication>
 #include <QFile>
@@ -180,6 +181,19 @@ void GradientStore::setGroups(std::vector<img::GradientGroup> groups)
     emit changed();
 }
 
+int GradientStore::moveGroup(int group, int before)
+{
+    const int count = static_cast<int>(groups_.size());
+    const int at = before > group ? before - 1 : before;
+    if (group < 0 || group >= count || before < 0 || before > count || at == group) return -1;
+    auto groups = groups_;
+    auto folder = std::move(groups[static_cast<size_t>(group)]);
+    groups.erase(groups.begin() + group);
+    groups.insert(groups.begin() + at, std::move(folder));
+    setGroups(std::move(groups));
+    return at;
+}
+
 void GradientStore::reset()
 {
     setGroups(img::builtinGradients());
@@ -301,6 +315,9 @@ GradientPicker::GradientPicker(QWidget* parent) : QTreeWidget(parent)
     });
 }
 
+static constexpr const char* kFolderMime = "application/x-imagine-gradient-folder";
+static constexpr Qt::ItemFlags kFolderFlags = Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsEditable | Qt::ItemIsDragEnabled | Qt::ItemIsDropEnabled;
+
 // Place d'un dégradé : groupe, sous-groupe (−1 : aucun), rang
 void GradientPicker::rebuild()
 {
@@ -317,7 +334,7 @@ void GradientPicker::rebuild()
     };
     for (size_t g = 0; g < groups_.size(); ++g) {
         auto* group = new QTreeWidgetItem(this, {QString::fromStdString(groups_[g].name)});
-        group->setFlags(panel_ ? Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsEditable : Qt::ItemIsEnabled);
+        group->setFlags(panel_ ? kFolderFlags : Qt::ItemFlags(Qt::ItemIsEnabled));
         group->setData(0, Qt::UserRole, QVariantList{static_cast<int>(g), -1, -1});
         // Les sous-groupes avant les dégradés du groupe, comme PhotoCraft
         for (size_t s = 0; s < groups_[g].subgroups.size(); ++s) {
@@ -395,13 +412,22 @@ void GradientPicker::showPreset(const QString& name)
         }
 }
 
-QStringList GradientPicker::mimeTypes() const { return {QLatin1String(kMime)}; }
+// Ce que la liste accepte : un de ses dossiers
+QStringList GradientPicker::mimeTypes() const { return {QLatin1String(kFolderMime)}; }
+
+bool GradientPicker::dropMimeData(QTreeWidgetItem* parent, int index, const QMimeData* data, Qt::DropAction)
+{
+    const int at = panel_ ? GradientStore::instance().moveGroup(presetFolderFrom(kFolderMime, data), presetFolderPlace(this, parent, index)) : -1;
+    if (at < 0) return false;
+    setCurrentItem(topLevelItem(at));
+    return true;
+}
 
 QMimeData* GradientPicker::mimeData(const QList<QTreeWidgetItem*>& items) const
 {
     // Le dégradé lui-même, comme un .grd d'un seul dégradé : la liste peut changer pendant le glisser
     const img::GradientPreset* p = items.isEmpty() ? nullptr : presetAt(items.front());
-    if (!p) return nullptr;
+    if (!p) return items.isEmpty() || items.front()->parent() ? nullptr : presetFolderMime(kFolderMime, indexOfTopLevelItem(items.front()));
     const auto bytes = img::grd::writeLibrary({img::GradientGroup{"Dégradés", {*p}}});
     if (!bytes) return nullptr;
     auto* data = new QMimeData;
@@ -424,12 +450,13 @@ void GradientPicker::enablePanelActions()
 {
     panel_ = true;
     setDragEnabled(true);
-    setDragDropMode(QAbstractItemView::DragOnly);
+    setDragDropMode(QAbstractItemView::DragDrop);
     setDefaultDropAction(Qt::CopyAction);
     setEditTriggers(QAbstractItemView::NoEditTriggers);
     setExpandsOnDoubleClick(false);
     setContextMenuPolicy(Qt::CustomContextMenu);
     for (QTreeWidgetItemIterator it(this); *it; ++it) (*it)->setFlags((*it)->flags() | Qt::ItemIsEditable | Qt::ItemIsSelectable);
+    for (int g = 0; g < topLevelItemCount(); ++g) topLevelItem(g)->setFlags(kFolderFlags);
     connect(this, &QWidget::customContextMenuRequested, this, [this](QPoint at) {
         if (auto* item = itemAt(at)) setCurrentItem(item);
         QMenu menu(this);

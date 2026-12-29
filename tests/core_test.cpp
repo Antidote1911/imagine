@@ -9770,6 +9770,36 @@ static void testLayers()
     CHECK(!d.removeLayer(0)); // il reste toujours un calque
 }
 
+// L'image fusionnée se calcule tuile par tuile, à plusieurs : les pixels de l'affichage, sans tuile vide (PhotoCraft #32770)
+static void testMergedTilesMatchTheView()
+{
+    Document d(1100, 700);
+    d.addLayer("dessous");
+    for (int i = 0; i < 40; ++i)
+        d.layer(0).pixels.fillRect({i * 13, i * 9, 60, 40}, {uint8_t(i * 3), uint8_t(i), uint8_t(120 - i), uint8_t(130 + i)});
+    d.addLayer("dessus");
+    d.layer(1).pixels.fillRect({100, 80, 300, 200}, {90, 10, 40, 140});
+    d.layer(1).blend = BlendMode::Multiply;
+    d.layer(1).opacity = 200;
+    const auto seen = [](const Document& doc) {
+        std::vector<uint8_t> px(size_t(doc.width()) * doc.height() * 4);
+        doc.composite(doc.bounds(), px.data(), doc.width() * 4);
+        return px;
+    };
+    const std::vector<uint8_t> before = seen(d);
+    Document merged = d, flat = d;
+    CHECK(merged.mergeVisible() && merged.layerCount() == 1);
+    CHECK(seen(merged) == before);
+    CHECK(merged.layer(0).pixels.tile(4, 0) == nullptr && merged.layer(0).pixels.tile(4, 2) == nullptr);
+    flat.flatten("fond");
+    std::vector<uint8_t> paper = before;
+    for (size_t i = 0; i < paper.size(); i += 4) {
+        for (size_t k = 0; k < 3; ++k) paper[i + k] = uint8_t(std::min(255, paper[i + k] + 255 - paper[i + 3]));
+        paper[i + 3] = 255;
+    }
+    CHECK(seen(flat) == paper);
+}
+
 static void testMovedLayers()
 {
     Document d(300, 300);
@@ -58766,6 +58796,7 @@ static void testEllipseEdge()
 }
 
 #define CORE_TESTS(X) \
+    X(testMergedTilesMatchTheView) \
     X(testEllipseEdge) \
     X(testPatternPreviewWraps) X(testFillTurnedSources) X(testPathBlurBend) \
     X(testTinyEllipses) \
