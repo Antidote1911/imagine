@@ -41,6 +41,7 @@ public:
     static bool askOptions(QWidget* parent, const QString& title, img::LayerComp& comp);
 
 private:
+    void recordApplied(uint32_t id);
     void refresh();
     void showMenu(const QPoint& pos);
 

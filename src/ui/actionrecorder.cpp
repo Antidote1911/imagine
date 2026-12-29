@@ -295,6 +295,7 @@ QString label(const Op& op)
     case Kind::StrokePath: return ActionsPanel::tr("Contour du tracé");
     case Kind::SetPath: return ActionsPanel::tr("Définir le tracé de travail");
     case Kind::Snapshot: return ActionsPanel::tr("Nouvel instantané");
+    case Kind::ApplyComp: return op.text.empty() ? ActionsPanel::tr("Rétablir le dernier état du document") : ActionsPanel::tr("Appliquer la composition de calques");
     case Kind::SelectSnapshot: return ActionsPanel::tr("Sélectionner l'instantané");
     case Kind::DeleteSnapshot: return ActionsPanel::tr("Supprimer l'instantané");
     case Kind::DeleteState: return ActionsPanel::tr("Supprimer l'état");
@@ -378,6 +379,7 @@ QStringList details(const Op& op)
     case Kind::Snapshot:
     case Kind::SelectSnapshot:
     case Kind::DeleteSnapshot:
+    case Kind::ApplyComp:
     case Kind::DeleteLayer:
         if (!op.text.empty()) out << named();
         break;

@@ -239,6 +239,14 @@
 <context>
     <name>ActionsPanel</name>
     <message>
+        <source>Appliquer la composition de calques</source>
+        <translation>Apply Layer Comp</translation>
+    </message>
+    <message>
+        <source>Rétablir le dernier état du document</source>
+        <translation>Restore Last Document State</translation>
+    </message>
+    <message>
         <source>Bords droits</source>
         <translation>Right Edges</translation>
     </message>

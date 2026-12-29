@@ -202,7 +202,8 @@ struct Op {
         Open, // Ouvrir ; text : le chemin, puis le format d'Ouvrir sous (joined), vide : celui du fichier
         AlignCanvas, // calques choisis alignés sur le canevas ; v[0] : le bord, dans l'ordre d'AlignEdge
         Batch, // Traitement par lots ; text : batchOp
-        Last = Batch
+        ApplyComp, // Appliquer la composition de calques ; text : son nom, vide : le dernier état du document
+        Last = ApplyComp
     };
     static constexpr double kKept = 5e8;
     enum MaskPart { MaskChosen, MaskOperation, MaskInverted, MaskMoved, MaskNamed, MaskEnabled, MaskLinked, MaskDynamic }; // MaskMoved : le décalage ; MaskDynamic : ses réglages dans text (writeDynamicSettings)

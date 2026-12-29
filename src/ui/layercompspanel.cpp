@@ -2,6 +2,7 @@
 
 #include "core/document.h"
 #include "core/layercomps.h"
+#include "actionrecorder.h"
 #include "icons.h"
 #include "session.h"
 
@@ -274,15 +275,24 @@ void LayerCompsPanel::newComp()
     if (const int k = session_->doc().comps.indexOf(session_->doc().comps.lastApplied); k >= 0) list_->setCurrentRow(k + 1);
 }
 
+// L'étape d'une action dit la composition par son nom : elle se rejoue dans un autre document (PhotoCraft #7181)
+void LayerCompsPanel::recordApplied(uint32_t id)
+{
+    const img::LayerComp* comp = session_->doc().comps.find(id);
+    if (comp || id == 0) recorder::add({.kind = recorder::Kind::ApplyComp, .text = comp ? comp->name : std::string()});
+}
+
 void LayerCompsPanel::applyComp(uint32_t id)
 {
     if (!session_) return;
     if (id == 0) {
         session_->editLayers(img::restoreLastDocumentState, tr("Rétablir le dernier état du document"), true);
+        recordApplied(0);
         list_->setCurrentRow(0);
         return;
     }
     session_->editLayers([id](img::Document& d) { return img::applyLayerComp(d, id); }, tr("Appliquer la composition de calques"), true);
+    recordApplied(id);
     if (const int k = session_->doc().comps.indexOf(id); k >= 0 && session_->doc().comps.lastApplied == id) list_->setCurrentRow(k + 1);
 }
 
@@ -290,6 +300,7 @@ void LayerCompsPanel::step(int delta)
 {
     if (!session_) return;
     session_->editLayers([delta](img::Document& d) { return img::stepLayerComp(d, delta); }, tr("Appliquer la composition de calques"), true);
+    if (const uint32_t id = session_->doc().comps.lastApplied) recordApplied(id);
     if (const int k = session_->doc().comps.indexOf(session_->doc().comps.lastApplied); k >= 0) list_->setCurrentRow(k + 1);
 }
 

@@ -28,6 +28,7 @@
 #include "core/smartwarp.h"
 #include "imagedialogs.h"
 #include "imageio.h"
+#include "layercompspanel.h"
 #include "optionsbar.h"
 #include "patternpicker.h"
 #include "saveoptions.h"
@@ -985,6 +986,13 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op, bool dialog)
         for (int i = 0; i < s->history().snapshotCount(); ++i)
             if (s->history().snapshotName(i) == op.text) return op.kind == Kind::SelectSnapshot ? s->selectSnapshot(i) : s->deleteSnapshot(i);
         return false;
+    }
+    case Kind::ApplyComp: { // la première de ce nom ; déjà en place, l'étape est faite
+        const auto& comps = d.comps;
+        const auto it = std::ranges::find(comps.list, op.text, &img::LayerComp::name);
+        if (op.text.empty() ? !comps.lastState.has_value() : it == comps.list.end()) return false;
+        layerCompsPanel_->applyComp(op.text.empty() ? 0 : it->id);
+        return true;
     }
     case Kind::DeleteState: return s->deleteHistoryFrom(s->history().index() + static_cast<int>(op.v[0]));
     case Kind::Lock:
