@@ -95,6 +95,31 @@ private slots:
         QCOMPARE(s->doc().layer(i).text->warpBend, -30.f);
         s->setUnsaved(false);
     }
+
+    // Ctrl + Entrée juste après un trait de Plume libre : une sélection, dans un état nommé comme celui de la boîte, et le tracé de
+    // travail reste (PhotoCraft #22326)
+    void controlEnterAfterStroke432()
+    {
+        MainWindow w;
+        CanvasWidget* c = open(w);
+        QVERIFY(c);
+        Session* s = c->session();
+        for (const auto& mods : {Qt::KeyboardModifiers(Qt::ControlModifier), Qt::ControlModifier | Qt::ShiftModifier}) {
+            w.setTool(Tool::FreeformPen);
+            mouse(c, QEvent::MouseMove, {60, 60});
+            mouse(c, QEvent::MouseButtonPress, {60, 60});
+            for (const QPointF p : {QPointF(120, 50), QPointF(200, 80), QPointF(190, 180), QPointF(80, 170)}) mouse(c, QEvent::MouseMove, p);
+            mouse(c, QEvent::MouseButtonRelease, {80, 170});
+            const int states = s->history().count();
+            QTest::keyClick(c, Qt::Key_Return, mods);
+            QVERIFY(s->doc().hasSelection());
+            QCOMPARE(s->history().count(), states + 1);
+            QCOMPARE(label(s), QStringLiteral("Modification de la sélection"));
+            QCOMPARE(s->paths().size(), size_t(1));
+            QVERIFY(s->activePath() < 0);
+        }
+        s->setUnsaved(false);
+    }
 };
 
 static const UiTestsIn<UiTest432ObjetsA> registered;

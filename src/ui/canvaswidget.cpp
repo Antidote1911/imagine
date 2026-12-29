@@ -11908,13 +11908,13 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
     if (ToolState::pathTool(tools_->tool) && drag_ == Drag::None && !polygon_) {
         // Ctrl + Entrée : le tracé choisi devient la sélection ; avec Maj il s'y ajoute, avec Alt il s'en retire, avec les
         // deux il la croise (PhotoCraft #8015, #7726)
-        // qui, comme dans Photoshop, n'est alors plus choisi ni montré
+        // qui, comme dans Photoshop, n'est alors plus choisi ni montré ; l'état a le nom de celui de la boîte (#22326)
         if ((e->key() == Qt::Key_Return || e->key() == Qt::Key_Enter) && (e->modifiers() & Qt::ControlModifier) && session_->pathAt(session_->targetPath())) {
             endPath();
             const int target = session_->targetPath();
             const bool shift = e->modifiers() & Qt::ShiftModifier, alt = e->modifiers() & Qt::AltModifier;
             const img::Mask::Op op = shift && alt ? img::Mask::Op::Intersect : shift ? img::Mask::Op::Add : alt ? img::Mask::Op::Subtract : img::Mask::Op::Replace;
-            if (session_->selectionFromPath(target, 0, true, op) && target != Session::kLayerPath) {
+            if (session_->selectionFromPath(target, 0, true, op, {}, Session::tr("Modification de la sélection")) && target != Session::kLayerPath) {
                 pathSel_.clear();
                 session_->forgetPath();
                 emit pathSelectionChanged();
