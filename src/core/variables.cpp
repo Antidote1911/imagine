@@ -524,10 +524,16 @@ ApplyResult applyDataSet(Document& doc, const Variables& vars, const DataSet& se
         case VarKind::Visibility: l.visible = v.visible; break;
         case VarKind::Text:
             if (l.text) {
-                // Le nouveau texte prend le style du premier caractère qu'il remplace (Photoshop)
+                // Le nouveau texte prend le style du premier caractère qu'il remplace et les réglages de son paragraphe, sur toute sa
+                // longueur (Photoshop ; PhotoCraft #2742)
                 TextContent t = *l.text;
+                const TextContent::List list = t.listAt(0);
                 t.text = v.text;
                 t.runs.clear();
+                t.paras.clear();
+                t.lists.clear();
+                if (list != TextContent::List::None)
+                    for (size_t i = 0, count = t.paragraphAt(t.text.size()) + 1; i < count; ++i) t.setList(i, list);
                 l.text = std::make_shared<const TextContent>(std::move(t));
                 textChanged.push_back(i);
             }

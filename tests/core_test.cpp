@@ -32645,6 +32645,24 @@ static void testVariables()
         CHECK(contentBounds(d.layer(px)) == (Rect{30, 10, 20, 20}));
         CHECK(d.layer(px).pixelAt(40, 20) == (Rgba8{0, 0, 255, 255}));
     }
+    // Un texte de plusieurs paragraphes : tous prennent les réglages du premier (PhotoCraft #2742)
+    {
+        Document d = doc;
+        TextContent t = *d.layer(tx).text;
+        t.text = "Un\nDeux";
+        t.align = ParaStyle::Align::Center;
+        ParaStyle right = t.firstPara();
+        right.align = ParaStyle::Align::Right;
+        t.paras = {right};
+        t.setList(0, TextContent::List::Star);
+        d.layer(tx).text = std::make_shared<const TextContent>(t);
+        DataSet lines = set;
+        lines.values[0].text = "A\nB\nC";
+        CHECK(applyDataSet(d, v, lines, load, changed, bad) == ApplyResult::Applied);
+        const TextContent& now = *d.layer(tx).text;
+        CHECK(now.text == "A\nB\nC" && now.paraAt(1).align == ParaStyle::Align::Center && now.paraAt(2).align == ParaStyle::Align::Center);
+        CHECK(now.listAt(2) == TextContent::List::Star);
+    }
     // Remplir, en haut à gauche, écrêté au cadre
     {
         Variables w = v;
