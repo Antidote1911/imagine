@@ -209,6 +209,66 @@ std::vector<GradientGroup> builtinGradients()
     };
 }
 
+void drawNoise(GradientPreset& g)
+{
+    if (!g.noise) return;
+    const NoiseGradient& n = *g.noise;
+    constexpr int kStops = 129, kOctaves = 6; // de 4 à 128 cases
+    // Une valeur de 0 à 1 par case, tirée du numéro de départ (splitmix64)
+    const auto chance = [&](int channel, int octave, int cell) {
+        uint64_t z = static_cast<uint64_t>(static_cast<uint32_t>(n.seed)) * 0x9E3779B97F4A7C15u + static_cast<uint64_t>(channel * 1000003 + octave * 1009 + cell + 1) * 0xD1B54A32D192ED03u;
+        z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9u;
+        z = (z ^ (z >> 27)) * 0x94D049BB133111EBu;
+        return static_cast<float>((z ^ (z >> 31)) >> 40) / 16777215.0f;
+    };
+    const float rough = std::clamp(n.roughness, 0.f, 1.f);
+    std::array<std::array<float, kStops>, 4> wave{};
+    for (int c = 0; c < 4; ++c) {
+        auto& w = wave[static_cast<size_t>(c)];
+        float share = 1;
+        for (int o = 0; o < kOctaves; ++o, share *= rough) {
+            const int cells = 4 << o;
+            for (int i = 0; i < kStops; ++i) {
+                const float at = static_cast<float>(i * cells) / (kStops - 1);
+                const int cell = std::min(static_cast<int>(at), cells - 1);
+                const float t = at - static_cast<float>(cell), s = t * t * (3 - 2 * t), a = chance(c, o, cell);
+                w[static_cast<size_t>(i)] += share * (a + (chance(c, o, cell + 1) - a) * s);
+            }
+        }
+        // Les bornes sont atteintes
+        const auto [lo, hi] = std::ranges::minmax(w);
+        for (float& v : w) v = hi > lo ? (v - lo) / (hi - lo) : 0.5f;
+    }
+    g.colors.clear();
+    g.opacity.clear();
+    g.colorMidpoints.clear();
+    g.opacityMidpoints.clear();
+    g.smoothness = 0;
+    for (size_t i = 0; i < kStops; ++i) {
+        std::array<float, 3> v{};
+        for (size_t c = 0; c < 3; ++c) {
+            const float lo = std::clamp(std::min(n.low[c], n.high[c]), 0.f, 1.f), hi = std::clamp(std::max(n.low[c], n.high[c]), 0.f, 1.f);
+            v[c] = lo + (hi - lo) * wave[c][i];
+        }
+        std::array<float, 3> rgb = v;
+        if (n.model == NoiseGradient::Model::Hsb) {
+            const float light = v[2] * (1 - v[1] / 2), room = std::min(light, 1 - light);
+            rgb = hsl(v[0] * 360, room > 0 ? (v[2] - light) / room : 0, light);
+        } else if (n.model == NoiseGradient::Model::Lab) {
+            rgb = labToSrgb({v[0] * 100, v[1] * 255 - 128, v[2] * 255 - 128});
+        }
+        for (float& x : rgb) x = std::isfinite(x) ? std::clamp(x, 0.f, 1.f) : 0;
+        if (n.restrictColors) { // au plus 60 % d'écart entre la plus forte et la plus faible composante
+            const auto [lo, hi] = std::ranges::minmax(rgb);
+            if (hi - lo > 0.6f)
+                for (const float middle = (hi + lo) / 2, k = 0.6f / (hi - lo); float& x : rgb) x = middle + (x - middle) * k;
+        }
+        const float at = static_cast<float>(i) / (kStops - 1);
+        g.colors.push_back({at, GradientPreset::Source::Rgb, rgb});
+        if (n.transparency) g.opacity.emplace_back(at, wave[3][i]);
+    }
+}
+
 GradientGroup legacyGradients()
 {
     using S = GradientPreset::Source;

@@ -29394,6 +29394,47 @@ Use higher values to reduce the shakiness of brush strokes</translation>
         <source>degrés</source>
         <translation>degrees</translation>
     </message>
+    <message>
+        <source>Modèle de couleur :</source>
+        <translation>Color Model:</translation>
+    </message>
+    <message>
+        <source>Restreindre les couleurs</source>
+        <translation>Restrict Colors</translation>
+    </message>
+    <message>
+        <source>Ajouter de la transparence</source>
+        <translation>Add Transparency</translation>
+    </message>
+    <message>
+        <source>R :</source>
+        <translation>R:</translation>
+    </message>
+    <message>
+        <source>V :</source>
+        <translation>G:</translation>
+    </message>
+    <message>
+        <source>B :</source>
+        <translation>B:</translation>
+    </message>
+    <message>
+        <source>T :</source>
+        <translation>H:</translation>
+    </message>
+    <message>
+        <source>S :</source>
+        <translation>S:</translation>
+    </message>
+    <message>
+        <source>L :</source>
+        <comment>luminosité</comment>
+        <translation>B:</translation>
+    </message>
+    <message>
+        <source>Lab</source>
+        <translation>Lab</translation>
+    </message>
 </context>
 <context>
     <name>SaveForWebDialog</name>

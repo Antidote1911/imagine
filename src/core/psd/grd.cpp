@@ -105,6 +105,22 @@ Gradient gradientOf(const Descriptor& g)
     Gradient out;
     if (const Value* n = g.get("Nm  "); n && n->type == Value::Type::Text) out.name = n->text;
     out.noise = enumIs(g, "GrdF", "ClNs");
+    if (out.noise && !listOf(g, "Mnm ").empty() && !listOf(g, "Mxm ").empty()) {
+        NoiseGradient n;
+        const auto bounds = [&](std::string_view key, std::array<float, 3>& to) {
+            const auto& list = listOf(g, key);
+            for (size_t i = 0; i < 3 && i < list.size(); ++i)
+                if (list[i].isNumber()) to[i] = clamp01(finite(list[i].number / 100.0).value_or(to[i]));
+        };
+        bounds("Mnm ", n.low);
+        bounds("Mxm ", n.high);
+        n.roughness = clamp01(num(g, "Smth") / 4096.0f);
+        n.model = enumIs(g, "ClrS", "HSBl") ? NoiseGradient::Model::Hsb : enumIs(g, "ClrS", "LbCl") ? NoiseGradient::Model::Lab : NoiseGradient::Model::Rgb;
+        n.restrictColors = g.flag("VctC", false);
+        n.transparency = g.flag("ShTr", false);
+        n.seed = static_cast<int>(std::clamp(g.number("RndS", 0.0), 0.0, 2147483647.0));
+        out.settings = n;
+    }
     const auto& clrs = listOf(g, "Clrs");
     for (size_t i = 0; i < clrs.size() && i < kMaxStops; ++i) {
         const Descriptor* s = objectOf(clrs[i]);
@@ -244,6 +260,26 @@ Bytes write(const std::vector<Gradient>& gradients)
     std::vector<Value> items;
     for (Gradient g : gradients) {
         // Par position, le milieu suivant son arrêt (PhotoCraft #24795)
+        if (g.noise && g.settings) {
+            const NoiseGradient& n = *g.settings;
+            const auto bounds = [](const std::array<float, 3>& v, float last) {
+                std::vector<Value> out;
+                for (const float x : {v[0], v[1], v[2], last}) out.push_back(Value::integer(rounded(x * 100)));
+                return Value::listOf(std::move(out));
+            };
+            using M = NoiseGradient::Model;
+            items.push_back(Value::obj(Descriptor("Grdn").with("Grad", Value::obj(Descriptor("Grdn")
+                                          .with("Nm  ", Value::str(g.name))
+                                          .with("GrdF", Value::enumeration("GrdF", "ClNs"))
+                                          .with("ShTr", Value::boolean(n.transparency))
+                                          .with("VctC", Value::boolean(n.restrictColors))
+                                          .with("ClrS", Value::enumeration("ClrS", n.model == M::Hsb ? "HSBl" : n.model == M::Lab ? "LbCl" : "RGBC"))
+                                          .with("RndS", Value::integer(n.seed))
+                                          .with("Smth", Value::integer(rounded(n.roughness * 4096)))
+                                          .with("Mnm ", bounds(n.low, 0))
+                                          .with("Mxm ", bounds(n.high, 1))))));
+            continue;
+        }
         std::ranges::stable_sort(g.stops, {}, &Stop::location);
         std::ranges::stable_sort(g.opacity, {}, [](const auto& o) { return o[0]; });
         std::vector<Value> stops;
@@ -387,6 +423,13 @@ GradientPreset::ColorStop presetColor(const Color& c, float location)
 
 GradientPreset presetOf(const Gradient& g)
 {
+    if (g.settings) {
+        GradientPreset p;
+        p.name = g.name;
+        p.noise = g.settings;
+        drawNoise(p);
+        return p;
+    }
     std::vector<Stop> colors = g.stops;
     std::stable_sort(colors.begin(), colors.end(), [](const Stop& a, const Stop& b) { return a.location < b.location; });
     auto opacity = g.opacity;
@@ -438,7 +481,7 @@ std::optional<Import> importGradients(View data, const std::string& group, const
     std::vector<GradientPreset> items;
     for (size_t i = 0; i < grads.size(); ++i) {
         const Gradient& g = grads[i];
-        if (g.noise || g.stops.size() < 2) {
+        if (!g.settings && (g.noise || g.stops.size() < 2)) {
             ++noise;
             continue;
         }
@@ -494,7 +537,8 @@ std::optional<Bytes> exportGradients(const std::vector<ExportItem>& items, std::
         const GradientPreset& p = *it.preset;
         Gradient g;
         g.name = p.name;
-        for (size_t i = 0; i < p.colors.size(); ++i) {
+        if (p.noise) g.noise = true, g.settings = p.noise;
+        for (size_t i = 0; !p.noise && i < p.colors.size(); ++i) {
             const auto& c = p.colors[i];
             Color color;
             if (c.source == GradientPreset::Source::Foreground) color.model = Color::Model::Foreground;
@@ -502,7 +546,7 @@ std::optional<Bytes> exportGradients(const std::vector<ExportItem>& items, std::
             else color = {Color::Model::Rgb, {c.rgb[0], c.rgb[1], c.rgb[2], 0}};
             g.stops.push_back({c.location, i < p.colorMidpoints.size() ? p.colorMidpoints[i] : 0.5f, color});
         }
-        for (size_t i = 0; i < p.opacity.size(); ++i)
+        for (size_t i = 0; !p.noise && i < p.opacity.size(); ++i)
             g.opacity.push_back({p.opacity[i].first, p.opacity[i].second, i < p.opacityMidpoints.size() ? p.opacityMidpoints[i] : 0.5f});
         gradients.push_back(std::move(g));
         std::vector<std::string> path = it.path;
@@ -539,7 +583,7 @@ std::vector<GradientGroup> readLibrary(View data)
     if (!file) return out;
     for (size_t i = 0; i < file->gradients.size(); ++i) {
         const Gradient& g = file->gradients[i];
-        if (g.noise || g.stops.size() < 2) continue;
+        if (!g.settings && (g.noise || g.stops.size() < 2)) continue;
         GradientPreset p = presetOf(g);
         std::vector<std::string> path = i < file->folders.size() ? file->folders[i] : std::vector<std::string>{};
         if (path.empty()) path.push_back("Dégradés");

@@ -87,6 +87,52 @@ private slots:
         QVERIFY(s->paths().size() == paths + 1 && s->paths().back().name == "Symétrie en spirale 2");
         s->setUnsaved(false);
     }
+
+    // Éditeur de dégradé, type Bruit : ses réglages remplacent les arrêts, Uniforme retrouve les siens, et OK rend le bruit
+    void noiseGradientInTheEditor()
+    {
+        const img::GradientPreset start{.name = "Départ", .colors = {{0, img::GradientPreset::Source::Rgb, {1, 0, 0}}, {1, img::GradientPreset::Source::Rgb, {0, 0, 1}}}};
+        img::GradientPreset live;
+        QTimer::singleShot(0, [&] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dlg);
+            const auto closeAnyway = qScopeGuard([dlg] { if (dlg->isVisible()) dlg->reject(); });
+            auto* type = dlg->findChild<QComboBox*>(QStringLiteral("gradientType"));
+            auto* bar = dlg->findChild<GradientBar*>(QStringLiteral("gradientBar"));
+            auto* box = dlg->findChild<QWidget*>(QStringLiteral("gradientNoise"));
+            QVERIFY(type && type->isEnabled() && bar && box && !box->isVisible());
+            const auto choose = [&](int i) {
+                type->setCurrentIndex(i);
+                emit type->activated(i);
+            };
+            choose(1);
+            QVERIFY(box->isVisible() && live.noise && live.colors.size() > 100);
+            dlg->findChild<QDoubleSpinBox*>(QStringLiteral("noiseRoughness"))->setValue(20);
+            dlg->findChild<QDoubleSpinBox*>(QStringLiteral("noiseHigh1"))->setValue(0);
+            QVERIFY(std::abs(live.noise->roughness - 0.2f) < 1e-5f);
+            QVERIFY(std::ranges::all_of(live.colors, [](const auto& stop) { return stop.rgb[1] < 1e-5f; }));
+            const auto before = live.colors;
+            dlg->findChild<QPushButton*>(QStringLiteral("noiseRandomize"))->click();
+            QVERIFY(live.colors != before);
+            // Un clic sur la barre n'y ajoute pas d'arrêt
+            const size_t stops = bar->gradient().colors.size();
+            QTest::mouseClick(bar, Qt::LeftButton, {}, QPoint(bar->barRect().center().x(), bar->barRect().bottom() + 8));
+            QCOMPARE(bar->gradient().colors.size(), stops);
+            const img::NoiseGradient noise = *live.noise;
+            choose(0);
+            QVERIFY(!live.noise && live.colors == start.colors && !box->isVisible());
+            choose(1);
+            QVERIFY(live.noise == noise);
+            dlg->accept();
+        });
+        const auto result = editGradient(nullptr, start, Qt::red, Qt::white, img::GradientMethod::Classic, [&](const img::GradientPreset& now) { live = now; });
+        QVERIFY(result && result->noise && result->colors == live.colors);
+        // Un outil prédéfini le garde avec ses réglages
+        ToolState from, to;
+        from.gradient.preset = *result;
+        applyToolOptions(to, Tool::Gradient, captureToolOptions(from, Tool::Gradient));
+        QVERIFY(to.gradient.preset.noise == result->noise && to.gradient.preset.colors.size() == result->colors.size());
+    }
 };
 
 static const UiTestsIn<UiTest428Peinture> registered;

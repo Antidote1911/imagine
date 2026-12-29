@@ -76,7 +76,12 @@ QVariantMap gradientToMap(const img::GradientPreset& g)
     QVariantList colors, opacity;
     for (const auto& c : g.colors) colors.append(QVariant(QVariantList{double(c.location), int(c.source), double(c.rgb[0]), double(c.rgb[1]), double(c.rgb[2])}));
     for (const auto& [at, alpha] : g.opacity) opacity.append(QVariant(QVariantList{double(at), double(alpha)}));
-    return {{QStringLiteral("name"), QString::fromStdString(g.name)}, {QStringLiteral("colors"), colors}, {QStringLiteral("opacity"), opacity},
+    QVariantList noise; // rugosité, modèle, couleurs restreintes, transparence, départ, puis les bornes
+    if (const auto& n = g.noise) {
+        noise = {double(n->roughness), int(n->model), n->restrictColors, n->transparency, n->seed};
+        noise << numbers(n->low) << numbers(n->high);
+    }
+    return {{QStringLiteral("noise"), noise}, {QStringLiteral("name"), QString::fromStdString(g.name)}, {QStringLiteral("colors"), colors}, {QStringLiteral("opacity"), opacity},
             {QStringLiteral("colorMidpoints"), numbers(g.colorMidpoints)}, {QStringLiteral("opacityMidpoints"), numbers(g.opacityMidpoints)},
             {QStringLiteral("smoothness"), double(g.smoothness)}};
 }
@@ -107,6 +112,9 @@ std::optional<img::GradientPreset> gradientFromMap(const QVariantMap& m)
     for (const QVariant& v : m.value(QStringLiteral("colorMidpoints")).toList()) g.colorMidpoints.push_back(share(v));
     for (const QVariant& v : m.value(QStringLiteral("opacityMidpoints")).toList()) g.opacityMidpoints.push_back(share(v));
     g.smoothness = share(m.value(QStringLiteral("smoothness")));
+    if (const QVariantList v = m.value(QStringLiteral("noise")).toList(); v.size() == 11 && v[1].toInt() >= 0 && v[1].toInt() <= int(img::NoiseGradient::Model::Lab))
+        g.noise = img::NoiseGradient{share(v[0]), static_cast<img::NoiseGradient::Model>(v[1].toInt()), v[2].toBool(), v[3].toBool(), v[4].toInt(),
+                                     {share(v[5]), share(v[6]), share(v[7])}, {share(v[8]), share(v[9]), share(v[10])}};
     if (!sound || g.colors.size() < 2) return std::nullopt;
     return g;
 }

@@ -43,6 +43,7 @@ struct Gradient {
     bool noise = false; // dégradé de bruit (ClNs) : sans arrêts
     std::vector<Stop> stops;
     std::vector<std::array<float, 3>> opacity; // (position, opacité, milieu), de 0 à 1
+    std::optional<NoiseGradient> settings{}; // dégradé de bruit : ses réglages, quand le fichier les a
     bool operator==(const Gradient&) const = default;
 };
 

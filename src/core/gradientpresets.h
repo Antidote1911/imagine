@@ -6,11 +6,25 @@
 #include "gradientbake.h"
 
 #include <array>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
 
 namespace img {
+
+// Dégradé de bruit de l'éditeur : des bandes de couleur au hasard, entre deux bornes par composante. Photoshop ne publie pas son
+// calcul ; celui d'Imagine donne d'autres couleurs pour les mêmes réglages.
+struct NoiseGradient {
+    enum class Model { Rgb, Hsb, Lab };
+    float roughness = 0.5f; // Rugosité, 0 à 1
+    Model model = Model::Rgb;
+    bool restrictColors = false; // pas de couleur trop vive
+    bool transparency = false;   // l'opacité varie aussi
+    int seed = 0;
+    std::array<float, 3> low{0, 0, 0}, high{1, 1, 1}; // bornes de chaque composante, 0 à 1
+    bool operator==(const NoiseGradient&) const = default;
+};
 
 struct GradientPreset {
     enum class Source { Foreground, Background, Rgb };
@@ -29,6 +43,7 @@ struct GradientPreset {
     float smoothness = 0;
     // Dossiers d'un .grd importé sous le sous-groupe (le plus extérieur d'abord) : gardés pour l'export
     std::vector<std::string> folder{};
+    std::optional<NoiseGradient> noise{}; // les arrêts en viennent (drawNoise)
     bool operator==(const GradientPreset&) const = default;
 };
 
@@ -40,6 +55,9 @@ struct GradientGroup {
     std::vector<GradientPreset> items;
     std::vector<GradientGroup> subgroups{}; // dessinés avant les dégradés du groupe (dossiers d'un .grd importé)
 };
+
+// Les arrêts de g.noise : les mêmes pour les mêmes réglages
+void drawNoise(GradientPreset& g);
 
 std::vector<GradientGroup> builtinGradients();
 // Le groupe « Dégradés hérités » et ses onze sous-groupes, dans l'ordre et aux tailles de Photoshop (PhotoCraft #17550) ; le

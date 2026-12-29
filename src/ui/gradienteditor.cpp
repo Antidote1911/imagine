@@ -5,6 +5,7 @@
 #include "gradientpicker.h"
 #include "toolcolor.h"
 
+#include <QCheckBox>
 #include <QComboBox>
 #include <QDialog>
 #include <QDialogButtonBox>
@@ -21,13 +22,16 @@
 #include <QPainter>
 #include <QPainterPath>
 #include <QPushButton>
+#include <QRandomGenerator>
 #include <QRegularExpression>
 #include <QSignalBlocker>
 #include <QToolButton>
 #include <QVBoxLayout>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <memory>
 
 namespace {
 
@@ -279,6 +283,7 @@ void GradientBar::paintEvent(QPaintEvent*)
         p.setBrush(fill);
         p.drawRect(box);
     };
+    if (gradient_.noise) return; // ses arrêts sont calculés
     for (Row row : {Row::Opacity, Row::Color})
         for (int i = 0; i < stopCount(row); ++i) marker(row, i);
     // Milieux des segments de l'arrêt choisi
@@ -295,7 +300,7 @@ void GradientBar::paintEvent(QPaintEvent*)
 
 void GradientBar::mousePressEvent(QMouseEvent* e)
 {
-    if (e->button() != Qt::LeftButton) return;
+    if (e->button() != Qt::LeftButton || gradient_.noise) return;
     const QPoint pos = e->position().toPoint();
     if (const auto h = hit(pos)) {
         select(*h);
@@ -408,10 +413,12 @@ std::optional<img::GradientPreset> editGradient(QWidget* parent, const img::Grad
     typeRow->addWidget(new QLabel(QObject::tr("Type de dégradé :")));
     auto* type = new QComboBox;
     type->addItems({QObject::tr("Uniforme"), QObject::tr("Bruit")});
-    type->setEnabled(false); // Bruit n'est pas fait : Uniforme
+    type->setObjectName(QStringLiteral("gradientType"));
+    type->setCurrentIndex(start.noise ? 1 : 0);
     typeRow->addWidget(type);
     typeRow->addSpacing(16);
-    typeRow->addWidget(new QLabel(QObject::tr("Lissage :")));
+    auto* smoothLabel = new QLabel(QObject::tr("Lissage :"));
+    typeRow->addWidget(smoothLabel);
     auto* smooth = new QDoubleSpinBox;
     smooth->setObjectName(QStringLiteral("gradientSmoothness"));
     smooth->setRange(0, 100);
@@ -479,6 +486,41 @@ std::optional<img::GradientPreset> editGradient(QWidget* parent, const img::Grad
     sg->addWidget(colorLocation, 1, 3);
     sg->addWidget(colorDelete, 1, 4);
     left->addWidget(stopsBox);
+    // Bruit : ses réglages prennent la place des arrêts
+    auto* noiseBox = new QGroupBox(QObject::tr("Bruit"));
+    noiseBox->setObjectName(QStringLiteral("gradientNoise"));
+    auto* ng = new QGridLayout(noiseBox);
+    QDoubleSpinBox* rough = percent(0, 100);
+    rough->setObjectName(QStringLiteral("noiseRoughness"));
+    auto* model = new QComboBox;
+    model->setObjectName(QStringLiteral("noiseModel"));
+    model->addItems({QObject::tr("RVB"), QObject::tr("TSL"), QObject::tr("Lab")});
+    ng->addWidget(new QLabel(QObject::tr("Rugosité :")), 0, 0);
+    ng->addWidget(rough, 0, 1);
+    ng->addWidget(new QLabel(QObject::tr("Modèle de couleur :")), 1, 0);
+    ng->addWidget(model, 1, 1, 1, 2);
+    std::array<QLabel*, 3> channel{};
+    std::array<QDoubleSpinBox*, 3> low{}, high{};
+    for (int c = 0; c < 3; ++c) {
+        const auto i = static_cast<size_t>(c);
+        ng->addWidget(channel[i] = new QLabel, 2 + c, 0);
+        ng->addWidget(low[i] = percent(0, 100), 2 + c, 1);
+        ng->addWidget(high[i] = percent(0, 100), 2 + c, 2);
+        low[i]->setObjectName(QStringLiteral("noiseLow%1").arg(c));
+        high[i]->setObjectName(QStringLiteral("noiseHigh%1").arg(c));
+        low[i]->setAccessibleName(QObject::tr("Minimum"));
+        high[i]->setAccessibleName(QObject::tr("Maximum"));
+    }
+    auto* restrictColors = new QCheckBox(QObject::tr("Restreindre les couleurs"));
+    restrictColors->setObjectName(QStringLiteral("noiseRestrict"));
+    auto* transparency = new QCheckBox(QObject::tr("Ajouter de la transparence"));
+    transparency->setObjectName(QStringLiteral("noiseTransparency"));
+    auto* randomize = new QPushButton(QObject::tr("Aléatoire"));
+    randomize->setObjectName(QStringLiteral("noiseRandomize"));
+    ng->addWidget(restrictColors, 2, 3);
+    ng->addWidget(transparency, 3, 3);
+    ng->addWidget(randomize, 4, 3);
+    left->addWidget(noiseBox);
     // À droite : OK, Annuler, Importer, Exporter
     auto* right = new QVBoxLayout;
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, Qt::Vertical);
@@ -526,6 +568,79 @@ std::optional<img::GradientPreset> editGradient(QWidget* parent, const img::Grad
     const auto changed = [=] {
         if (live) live(current());
     };
+    // Bruit et Uniforme gardent chacun les leurs tant que la boîte est ouverte
+    struct Kept {
+        img::GradientPreset uniform;
+        img::NoiseGradient noise;
+    };
+    const auto kept = std::make_shared<Kept>();
+    if (start.noise) kept->noise = *start.noise;
+    else kept->uniform = start;
+    const auto showType = [=] {
+        const auto& n = bar->gradient().noise;
+        const QSignalBlocker b1(type), b2(rough), b3(model), b4(restrictColors), b5(transparency);
+        type->setCurrentIndex(n ? 1 : 0);
+        stopsBox->setVisible(!n);
+        noiseBox->setVisible(n.has_value());
+        smooth->setEnabled(!n);
+        smoothLabel->setEnabled(!n);
+        if (!n) return;
+        rough->setValue(n->roughness * 100);
+        model->setCurrentIndex(static_cast<int>(n->model));
+        restrictColors->setChecked(n->restrictColors);
+        transparency->setChecked(n->transparency);
+        const QStringList names[] = {{QObject::tr("R :"), QObject::tr("V :"), QObject::tr("B :")}, {QObject::tr("T :"), QObject::tr("S :"), QObject::tr("L :", "luminosité")}, {QStringLiteral("L :"), QStringLiteral("a :"), QStringLiteral("b :")}};
+        for (size_t i = 0; i < 3; ++i) {
+            const QSignalBlocker b6(low[i]), b7(high[i]);
+            channel[i]->setText(names[static_cast<size_t>(n->model)][static_cast<qsizetype>(i)]);
+            low[i]->setValue(n->low[i] * 100);
+            high[i]->setValue(n->high[i] * 100);
+        }
+    };
+    const auto drawn = [=](const img::NoiseGradient& n) {
+        img::GradientPreset g = bar->gradient();
+        g.noise = kept->noise = n;
+        img::drawNoise(g);
+        {
+            const QSignalBlocker block(bar);
+            bar->setGradient(g);
+        }
+        showType();
+        changed();
+    };
+    QObject::connect(type, &QComboBox::activated, &dlg, [=](int i) {
+        if ((i == 1) == bar->gradient().noise.has_value()) return;
+        if (i == 1) {
+            kept->uniform = current();
+            return drawn(kept->noise);
+        }
+        {
+            const QSignalBlocker block(bar);
+            bar->setGradient(kept->uniform);
+        }
+        const QSignalBlocker block(smooth);
+        smooth->setValue(kept->uniform.smoothness * 100);
+        showType();
+        showStop();
+        changed();
+    });
+    const auto edited = [=] {
+        img::NoiseGradient n = kept->noise;
+        n.roughness = static_cast<float>(rough->value() / 100);
+        n.model = static_cast<img::NoiseGradient::Model>(model->currentIndex());
+        n.restrictColors = restrictColors->isChecked();
+        n.transparency = transparency->isChecked();
+        for (size_t i = 0; i < 3; ++i) n.low[i] = static_cast<float>(low[i]->value() / 100), n.high[i] = static_cast<float>(high[i]->value() / 100);
+        drawn(n);
+    };
+    for (QDoubleSpinBox* f : {rough, low[0], low[1], low[2], high[0], high[1], high[2]}) QObject::connect(f, &QDoubleSpinBox::valueChanged, &dlg, edited);
+    QObject::connect(model, &QComboBox::activated, &dlg, edited);
+    for (QCheckBox* box : {restrictColors, transparency}) QObject::connect(box, &QCheckBox::toggled, &dlg, edited);
+    QObject::connect(randomize, &QPushButton::clicked, &dlg, [=] {
+        img::NoiseGradient n = kept->noise;
+        n.seed = static_cast<int>(QRandomGenerator::global()->bounded(1, 1 << 30));
+        drawn(n);
+    });
     QObject::connect(bar, &GradientBar::selectionChanged, &dlg, showStop);
     QObject::connect(bar, &GradientBar::changed, &dlg, [=] {
         // Un arrêt changé à la main : ce n'est plus le dégradé prédéfini
@@ -573,7 +688,9 @@ std::optional<img::GradientPreset> editGradient(QWidget* parent, const img::Grad
             const QSignalBlocker block(smooth);
             smooth->setValue(g.smoothness * 100);
         }
+        if (g.noise) kept->noise = *g.noise;
         bar->setGradient(g);
+        showType();
         showStop();
     });
     QObject::connect(picker, &QTreeWidget::currentItemChanged, &dlg, [=] { exportButton->setEnabled(picker->selectedPreset().has_value()); });
@@ -583,6 +700,7 @@ std::optional<img::GradientPreset> editGradient(QWidget* parent, const img::Grad
     QObject::connect(exportButton, &QPushButton::clicked, &dlg, [=, &dlg] {
         if (const auto sel = picker->selectedPreset()) exportGradientsFile(&dlg, {*sel});
     });
+    showType();
     showStop();
     if (dlg.exec() != QDialog::Accepted) return std::nullopt;
     return current();
