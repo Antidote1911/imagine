@@ -531,7 +531,6 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
         last.starIndent = s.starIndent;
         const img::Document& doc = canvas->session()->doc();
         const auto c = askShapeSize(this, kind, last, QSize(doc.width(), doc.height()), doc.resolution, prefs_.rulerUnit);
-        if (c) shapeSize_.unit = c->unit;
         if (!c || c->width <= 0) return;
         if (kind != 0) shapeSize_ = *c;
         if (kind == 0 || kind == 4) s.radii = {c->radius, c->radius, c->radius, c->radius};

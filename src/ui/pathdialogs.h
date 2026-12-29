@@ -89,10 +89,10 @@ struct ShapeSizeChoice {
     double width = 100, height = 100, radius = 0, starIndent = 0;
     int sides = 5;
     bool fromCenter = false;
-    int unit = -1; // choisie au clic droit (Preferences::unitNames) ; -1 : celle des règles
 };
 // kind : 0 rectangle, 1 ellipse, 2 triangle, 3 polygone, 4 étoile. La largeur et la hauteur s'écrivent dans rulerUnit, ou
-// dans l'unité choisie au clic droit (PhotoCraft #7786) ; les tailles restent en pixels
+// chacune dans l'unité choisie au clic droit, que la boîte suivante oublie (PhotoCraft #7786, #7922) ; les tailles restent en
+// pixels
 std::optional<ShapeSizeChoice> askShapeSize(QWidget* parent, int kind, const ShapeSizeChoice& last, QSize document, double dpi, int rulerUnit);
 
 // Le Trait se définit par sa longueur et sa direction, indépendamment de la taille des autres formes.
