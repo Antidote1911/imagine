@@ -2434,6 +2434,17 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Dans la boîte **Justification**, le minimum et le maximum de la largeur des glyphes servent aussi à remplir les
   lignes.
 - **Dupliquer le calque** vers un nouveau document n'emporte que les styles de texte utilisés.
+- **Convertir en forme** : la tolérance choisie s'enregistre dans l'action. En ligne de commande : `tolerance`, de 0,5 à
+  10 pixels.
+- **Onglets** : déposez des fichiers sur la barre d'onglets pour les ouvrir à cette place.
+- **Écrans à haute densité** : l'image reste nette quand l'affichage est agrandi à 125 ou 200 %.
+- **Masques** : sur un calque déjà masqué, le bouton « Ajouter un masque vectoriel » du panneau Calques emploie le tracé
+  choisi. Avec Alt, il masque l'intérieur. Le même bouton est dans le panneau Tracés.
+- **Style de calque** : l'ouvrir depuis le panneau Calques valide la transformation en cours.
+- **Molette** : faire défiler un panneau ne modifie plus les réglages qui passent sous le pointeur.
+- **Alignement automatique** : une alerte prévient quand aucun calque ne correspond.
+- **Règle** : maintenez Alt sur une extrémité pour ouvrir le rapporteur ; le pointeur montre un angle.
+- **Forme personnalisée** : la boîte de nom montre la forme.
 - Dans le panneau **Caractère**, une valeur hors plage est remplacée par la plus proche.
 - Texte : outils Texte horizontal et vertical et les deux Masques de texte (`T`) : un clic pose un texte de point, un glisser un cadre de paragraphe ; police, style, taille, lissage, alignement et couleur dans la barre d'options et dans la barre des tâches contextuelle qui flotte sous le texte saisi (police, corps, couleur, alignement, texte déformé ; déplacée par sa poignée, position épinglée ou réinitialisée, Fenêtre › Barre des tâches contextuelle) ; Ctrl + Entrée ou Échap valide, Ctrl + . annule ; les calques de texte restent modifiables après une taille d'image ou une transformation ; menu Texte : lissage, orientation, Créer un tracé de travail, Convertir en forme, conversion point/paragraphe, Pixelliser le calque de texte
 - Pendant la saisie d'un texte, Alt+Retour arrière et Alt+Suppr effacent un mot. Ctrl+Maj+L, C, R, J ou F aligne tout le

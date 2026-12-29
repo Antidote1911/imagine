@@ -40,6 +40,14 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 ### Après la version 0.48.0
 
+- [x] Masques, série 433 (`test_432_objetsb.cpp`) : le bouton de masque du panneau Calques ajoute un masque vectoriel à un calque
+      déjà masqué (#2075), celui du panneau Tracés emploie le tracé choisi.
+- [x] Molette et boîtes, série 433 : défiler un panneau ne change plus un réglage (#11353), ni le style de déformation (#15011) ;
+      Style de calque valide la transformation (#4821) ; alerte d'Alignement automatique (#14200) ; angle de la Règle avec Alt
+      (#12037) ; vignette du nom de forme (#16186) ; Déplacement au premier lancement (#5355).
+- [ ] Déformer un grand calque bloque la fenêtre pendant le calcul, sans progression ni Échap (#1015).
+- [ ] Écarts notés : zoom d'un clic sans glissement (#18683), pipette sur tout l'écran depuis le sélecteur de couleurs (#1232),
+      raison d'une commande grisée au raccourci (#7107), chiffres arabes, hindi et farsi (#32323).
 - [x] Déformation ou transformation ouverte à la fermeture d'une fenêtre : le filtre des touches ne lit plus une vue en cours de
       destruction (défaut de la 430, vu par la vérification mémoire, `puppetOnBackground`).
 - [ ] Jouer dans Photoshop un `.atn` écrit par Imagine avec « set textStyle » et « set paragraphStyle » : leur forme n'a pas été
@@ -65,9 +73,11 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 - [x] Sélection, texte et tracés, série 431 : Maj au plus petit côté (#16790), proportions fixes dans le tracé (#18142) ; Couper,
       Copier et Tout sélectionner pendant la saisie (#1448, #2893) ; texte composé souligné (#101, #1381) ; tolérance de Convertir
       en forme (#214) ; Ctrl + clic combiné sur une vignette de tracé (#3449) ; jeux de données (#2742).
-- [ ] Convertir en forme : enregistrer la tolérance dans l'action. Au rejeu, c'est la dernière valeur choisie qui sert.
-- [ ] Fichier déposé sur les onglets : l'ouvrir à la place visée (#739).
-- [ ] Écran à 125 ou 200 % : 100 % ne montre pas un pixel de l'image par pixel de l'écran (#1978, #2121, #5089, #8321).
+- [x] Convertir en forme : la tolérance s'enregistre avec l'étape ; une ancienne étape garde 2 px. `tolerance` et
+      `simplifyTolerance` en ligne de commande (#214).
+- [x] Fichiers déposés sur les onglets : ouverts à la place visée, montrée par un trait (#739).
+- [x] Écran à 125 ou 200 % : image nette quand un pixel tombe sur un pixel (#8321). Vue OpenGL et vrai écran dense non essayés.
+- [ ] Écran à 125 ou 200 % : 100 % doit montrer un pixel de l'image par pixel de l'écran (#1978, #2121, #5089). En cours.
 - [ ] Préférence de taille de police de l'interface (#616). À décider.
 - [ ] Message quand le bureau garde Alt + clic pour lui (#3137). Demande un vrai bureau.
 - [x] Actions Photoshop, série 431 (`test_429_fichiers.cpp`, #10603) : Importer, Dispersion avec sa carte et les quatre étapes de
@@ -86,7 +96,7 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 - [x] Marionnette et Déformation de perspective : l'en-tête du panneau Calques et l'Historique restent utilisables. Boîte de
       Déplacement basé sur le contenu : une action dans Calques, Historique, Couches ou Tracés l'abandonne.
 - [ ] Propriétés d'une forme dynamique : L et H y restent en pixels entiers ; comparer ce panneau à PhotoCraft.
-- Décompte du 29 décembre 2026, domaine des objets (formes, tracés, transformations) : 3 038 numéros PhotoCraft, dont environ 393
+- Décompte du 29 décembre 2026, domaine des objets (formes, tracés, transformations) : 3 038 numéros PhotoCraft, dont environ 77
   restent à comparer. C'est un ordre de grandeur, d'après les titres des commits.
 - [x] Texte et navigation, série 430 (`test_429_objetsa.cpp`) : une liste posée hors saisie s'enregistre dans une action (#26175)
       ; barre d'espace tenue, le clic droit ouvre le menu de la Main, ou du Zoom avec Ctrl ou Alt (#11271, #20622) ; le curseur de

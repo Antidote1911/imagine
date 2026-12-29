@@ -2244,6 +2244,17 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   to the font of the text.
 - In the **Justification** box, the minimum and maximum glyph width are also used to fill lines.
 - **Duplicate Layer** to a new document brings only the text styles in use.
+- **Convert to Shape**: the chosen tolerance is recorded in the action. On the command line: `tolerance`, from 0.5 to 10
+  pixels.
+- **Tabs**: drop files on the tab bar to open them at that position.
+- **High-density displays**: the image stays sharp when the display is scaled to 125% or 200%.
+- **Masks**: on a layer that already has a mask, the "Add vector mask" button in the Layers panel uses the selected
+  path. With Alt, it hides the inside. The Paths panel has the same button.
+- **Layer Style**: opening it from the Layers panel applies the transform in progress.
+- **Mouse wheel**: scrolling a panel no longer changes the settings that pass under the pointer.
+- **Auto-Align Layers**: an alert tells you when no layers match.
+- **Ruler**: hold Alt over an end point to open the protractor; the pointer shows an angle.
+- **Custom shape**: the name dialog shows the shape.
 - In the **Character** panel, an out-of-range value is replaced by the closest one.
 - Type: Horizontal and Vertical Type and the two Type Mask tools (`T`): a click starts point text, a drag a paragraph box; font, style, size, anti-aliasing, alignment and colour in the options bar and in the floating Contextual Task Bar under the text being typed (font, size, colour, alignment, Warp Text; drag it by its grip, pin or reset its position, Window › Contextual Task Bar); Ctrl+Enter or Esc commits, Ctrl+. cancels; text layers stay editable through resizing and transforms; Type menu: anti-aliasing, orientation, Create Work Path, Convert to Shape, point/paragraph conversion, Rasterize Type Layer
 - While editing text, Alt+Backspace and Alt+Delete delete a word. Ctrl+Shift+L, C, R, J or F aligns the whole text left,
