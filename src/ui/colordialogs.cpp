@@ -668,7 +668,9 @@ std::optional<img::ColorTable> readTable(const QByteArray& b, const QString& suf
         if (b.size() != 768 && b.size() != 772) return std::nullopt;
         int n = 256;
         if (b.size() == 772) {
-            if (const int c = u16(768); c > 0 && c <= 256) n = c;
+            const int c = u16(768);
+            if (c == 0) return img::ColorTable{.colors = {{255, 255, 255}}}; // zéro couleur : une seule entrée, blanche (PhotoCraft #14374)
+            if (c <= 256) n = c;
             if (const int k = u16(770); k < n) t.transparent = k;
         }
         for (int i = 0; i < n; ++i) t.colors.push_back({at(i * 3), at(i * 3 + 1), at(i * 3 + 2)});
