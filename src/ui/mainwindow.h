@@ -523,6 +523,7 @@ private:
     void applyPasteboards();
     void setPasteboardChoice(int choice);
     bool pasteboardMenuAt(QPointF docPos) const;
+    std::optional<Tool> heldViewTool() const; // la Main ou le Zoom que tient la barre d'espace, pour le menu du clic droit
     bool gradientRightClickPicks() const; // clic droit de l'outil Dégradé : ses paramètres prédéfinis
     std::pair<bool, bool> heldGuideKinds() const;
     std::pair<bool, bool> onlyGuideKind() const;

@@ -711,6 +711,10 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
     });
     connect(canvas, &CanvasWidget::contextMenuRequested, this, [this, canvas](QPointF at, QPoint global) {
         if (canvas != currentCanvas()) return;
+        if (heldViewTool()) { // le menu de la Main ou du Zoom, pas celui de l'outil choisi (PhotoCraft #11271)
+            execContextMenu(canvasContextItems(at), global);
+            return;
+        }
         // Outils de peinture : le sélecteur de formes prédéfinies, comme dans Photoshop
         const Tool t = tools_.tool;
         const bool shiftMenu = canvas->menuModifiers == Qt::ShiftModifier;
@@ -1056,6 +1060,15 @@ bool MainWindow::gradientRightClickPicks() const
     return l->hasPixels() && !l->text && !l->shape && !l->smart && !l->fill && d.shown(at) && (l->background || l->allLocks() == 0);
 }
 
+// Barre d'espace tenue : la Main, ou le Zoom avec Ctrl ou Alt. Une transformation et une saisie gardent leur menu
+// (PhotoCraft #11271, #20622)
+std::optional<Tool> MainWindow::heldViewTool() const
+{
+    const CanvasWidget* canvas = currentCanvas();
+    if (!canvas || !canvas->spaceHeld() || canvas->isTransforming() || canvas->isEditingText() || canvas->isPuppetWarping() || canvas->isPerspectiveWarping()) return std::nullopt;
+    return canvas->menuModifiers & (Qt::ControlModifier | Qt::AltModifier) ? Tool::Zoom : Tool::Hand;
+}
+
 // Hors de l'image, le clic droit donne les couleurs du tour (outils et règle de PhotoCraft)
 bool MainWindow::pasteboardMenuAt(QPointF docPos) const
 {
@@ -1063,7 +1076,7 @@ bool MainWindow::pasteboardMenuAt(QPointF docPos) const
     if (!canvas || canvas->isTransforming()) return false;
     const QRectF image(canvas->session()->docRect());
     if (docPos.x() >= image.left() && docPos.y() >= image.top() && docPos.x() < image.right() && docPos.y() < image.bottom()) return false;
-    switch (tools_.tool) {
+    switch (heldViewTool().value_or(tools_.tool)) {
     case Tool::FreeformPen: case Tool::CurvaturePen: case Tool::AddAnchorPoint: case Tool::DeleteAnchorPoint: case Tool::ConvertPoint:
     case Tool::DirectSelection: case Tool::ColorReplacement: case Tool::AdjustmentBrush: case Tool::BackgroundEraser:
     case Tool::Healing: case Tool::SelectionBrush: return false;

@@ -562,6 +562,7 @@ public:
     bool hasArtboardPasteboard() const;
     QColor pasteboard() const { return pasteboard_; }
     bool spaceHeld() const { return spaceDown_; }
+    void dropSpace() { if (spaceDown_) holdSpace(nullptr); } // relâchée pendant un menu, qui avait le clavier
     // Glisser de l'outil Déplacement qu'un autre document peut prendre (PhotoCraft layer_transfer.rs) : des calques, les
     // pixels sélectionnés, ou l'arrière-plan seul calque de son document
     struct LayerDrag {

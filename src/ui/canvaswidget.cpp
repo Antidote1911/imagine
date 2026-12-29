@@ -11041,7 +11041,7 @@ void CanvasWidget::contextMenuEvent(QContextMenuEvent* e)
         e->accept();
         return;
     }
-    if (tools_->tool == Tool::Move && (e->modifiers() & Qt::AltModifier) && !isTransforming()) {
+    if (tools_->tool == Tool::Move && (e->modifiers() & Qt::AltModifier) && !isTransforming() && !spaceDown_) {
         // Alt + clic droit : le calque le plus haut sous le pointeur, sans menu, même dans un groupe (PhotoCraft)
         const QPointF d = toDoc(unrotate(QPointF(e->pos())));
         const int hit = session_->layerAt(QPoint(static_cast<int>(std::floor(d.x())), static_cast<int>(std::floor(d.y()))), false);

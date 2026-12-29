@@ -197,6 +197,108 @@ private slots:
         }
         s->setUnsaved(false);
     }
+
+    // Barre d'espace tenue, le clic droit ouvre le menu de la Main, ou du Zoom avec Ctrl ou Alt, quel que soit l'outil ; hors de
+    // l'image, les couleurs du tour (PhotoCraft #11271, #20622)
+    void spaceRightClick429()
+    {
+        MainWindow w;
+        CanvasWidget* c = open(w);
+        QVERIFY(c);
+        Session* s = c->session();
+        QStringList menuHand, menuZoom;
+        const auto labels = [&](QPointF at, Qt::KeyboardModifiers mods = {}) {
+            w.lastContextLabels_.clear();
+            w.contextChoice_ = QStringLiteral("aucune"); // le menu se construit sans s'ouvrir
+            rightClick(c, at, mods);
+            return w.lastContextLabels_;
+        };
+        w.setTool(Tool::Hand);
+        menuHand = labels({200, 150});
+        w.setTool(Tool::Zoom);
+        menuZoom = labels({200, 150});
+        QVERIFY(menuHand.size() == 4 && menuZoom.size() == 7 && menuZoom.mid(0, 4) == menuHand);
+        s->combineSelection(img::Mask::rect(400, 300, {100, 100, 200, 100}), img::Mask::Op::Replace, QStringLiteral("Rectangle"));
+        s->addLayer();
+        for (const Tool t : {Tool::Move, Tool::Brush, Tool::RectMarquee, Tool::Pen, Tool::Gradient, Tool::CustomShape, Tool::Type, Tool::Crop}) {
+            w.setTool(t);
+            const int active = s->doc().active();
+            space(c, true);
+            QVERIFY(c->spaceHeld());
+            QCOMPARE(labels({200, 150}), menuHand);
+            QCOMPARE(labels({200, 150}, Qt::ControlModifier), menuZoom);
+            QCOMPARE(labels({200, 150}, Qt::AltModifier), menuZoom);
+            const QStringList around = labels({-20, 100});
+            QVERIFY(around.contains(QStringLiteral("Gris foncé")) && !around.contains(QStringLiteral("100 %")));
+            space(c, false);
+            QVERIFY(!c->spaceHeld());
+            QCOMPARE(s->doc().active(), active);
+            QVERIFY(w.tools().tool == t);
+        }
+        // Relâchée, chaque outil retrouve le sien
+        w.setTool(Tool::Move);
+        QVERIFY(labels({200, 150}) != menuHand);
+        // Une ligne agit
+        w.setTool(Tool::Move);
+        space(c, true);
+        w.contextChoice_ = QStringLiteral("200 %");
+        rightClick(c, {200, 150});
+        QCOMPARE(c->zoom(), 2.0);
+        space(c, false);
+        // Pendant une saisie, Espace s'écrit : le menu du texte reste
+        cmd(w, "view.actualPixels")->trigger();
+        s->deselect();
+        w.setTool(Tool::Type);
+        QVERIFY(c->editTextLayer(addText(s, content("abc")), QPointF(50, 90)));
+        space(c, true);
+        QVERIFY(!c->spaceHeld());
+        QVERIFY(labels({50, 90}) != menuHand);
+        space(c, false);
+        c->cancelText();
+        s->setUnsaved(false);
+    }
+
+    // Le menu ouvert, les répétitions de la barre d'espace n'y choisissent rien ; relâchée pendant ce temps, elle ne tient plus la
+    // vue. Échap ferme le menu seul : le recadrage en cours reste (PhotoCraft #11271)
+    void spaceMenuKeys429()
+    {
+        MainWindow w;
+        CanvasWidget* c = open(w);
+        QVERIFY(c);
+        w.setTool(Tool::Crop);
+        mouse(c, QEvent::MouseButtonPress, {60, 60});
+        mouse(c, QEvent::MouseMove, {150, 120});
+        mouse(c, QEvent::MouseMove, {300, 220});
+        mouse(c, QEvent::MouseButtonRelease, {300, 220});
+        QVERIFY(c->cropPending());
+        for (const bool release : {false, true}) {
+            bool opened = false, kept = false;
+            QTimer::singleShot(300, &w, [&] {
+                auto* menu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+                if (!menu) return;
+                opened = true;
+                menu->setActiveAction(menu->actions().at(2));
+                for (int i = 0; i < 3; ++i) {
+                    QKeyEvent again(QEvent::KeyPress, Qt::Key_Space, Qt::NoModifier, QStringLiteral(" "), true);
+                    QApplication::sendEvent(menu, &again);
+                }
+                kept = menu->isVisible();
+                if (release) QTest::keyRelease(menu, Qt::Key_Space);
+                QTest::keyClick(menu, Qt::Key_Escape);
+            });
+            space(c, true);
+            rightClick(c, {180, 140});
+            QVERIFY(opened && kept);
+            QCOMPARE(c->spaceHeld(), !release);
+            QCOMPARE(c->zoom(), 1.0);
+            QVERIFY(c->cropPending());
+            if (!release) space(c, false);
+        }
+        c->setFocus();
+        QTest::keyClick(c, Qt::Key_Escape);
+        QVERIFY(!c->cropPending());
+        c->session()->setUnsaved(false);
+    }
 };
 
 static const UiTestsIn<UiTest429ObjetsA> registered;

@@ -34,6 +34,7 @@
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QInputDialog>
+#include <QKeyEvent>
 #include <QKeySequence>
 #include <QLineEdit>
 #include <QMenu>
@@ -65,6 +66,27 @@
 #include <vector>
 
 using namespace mainwindow;
+
+namespace {
+// Pendant le menu, le clavier va au menu : la touche tenue par la vue n'en vient plus (PhotoCraft #11271)
+class SpaceAway final : public QObject {
+public:
+    explicit SpaceAway(CanvasWidget* view) : view_(view) { qApp->installEventFilter(this); }
+
+protected:
+    bool eventFilter(QObject* o, QEvent* e) override
+    {
+        if (!o->isWidgetType() || (e->type() != QEvent::KeyPress && e->type() != QEvent::KeyRelease)) return false;
+        const auto* key = static_cast<QKeyEvent*>(e);
+        if (key->key() != Qt::Key_Space) return false;
+        if (view_ && e->type() == QEvent::KeyRelease && !key->isAutoRepeat()) view_->dropSpace();
+        return true;
+    }
+
+private:
+    QPointer<CanvasWidget> view_;
+};
+}
 
 bool MainWindow::execContextMenu(const std::vector<ContextItem>& items, QPoint globalPos, QMenu* extra, bool upward)
 {
@@ -119,6 +141,10 @@ bool MainWindow::execContextMenu(const std::vector<ContextItem>& items, QPoint g
             const QScreen* at = QGuiApplication::screenAt(globalPos);
             if (const int top = globalPos.y() - menu.sizeHint().height(); top >= (at ? at : screen())->availableGeometry().top()) globalPos.setY(top);
         }
+        // La barre d'espace tenue ouvre le menu : ses répétitions n'y choisissent rien, et la vue apprend son relâchement
+        CanvasWidget* const view = currentCanvas();
+        std::optional<SpaceAway> space;
+        if (view && view->spaceHeld()) space.emplace(view);
         chosen = menu.exec(globalPos);
     }
     if (!chosen) return false;
@@ -876,7 +902,18 @@ std::vector<MainWindow::ContextItem> MainWindow::canvasContextItems(QPointF docP
     std::vector<ContextItem> v;
     const auto cmd = [&](const char* id, const QString& label = QString()) { v.push_back({QLatin1String(id), label}); };
     const auto sep = [&] { v.push_back({}); };
-    const Tool tool = tools_.tool;
+    const std::optional<Tool> held = heldViewTool();
+    const Tool tool = held.value_or(tools_.tool);
+    const auto view = [&] {
+        cmd("view.fitOnScreen");
+        cmd("view.actualPixels", tr("100 %"));
+        cmd("view.twoHundredPercent", tr("200 %"));
+        cmd("view.printSize");
+        if (tool == Tool::Hand) return; // la Main n'a ni Zoom avant ni Zoom arrière (PhotoCraft #12022)
+        sep();
+        v.push_back({QStringLiteral("view.zoomIn"), {}, [this] { commands_[QStringLiteral("view.zoomIn")]->trigger(); }, true}); // reste au plus grand zoom
+        cmd("view.zoomOut");
+    };
     // Outils Tranche et Sélection de tranche sur une tranche utilisateur, tranches déverrouillées : elle est choisie, puis
     // son menu (PhotoCraft #26582). Un clic droit sur une de deux tranches choisies les garde, pour les combiner
     if ((tool == Tool::Slice || tool == Tool::SliceSelect) && !s->slicesLocked() && !canvas->isTransforming()) {
@@ -1059,6 +1096,10 @@ std::vector<MainWindow::ContextItem> MainWindow::canvasContextItems(QPointF docP
                          prefs_.pasteboardCustom[slot] = c;
                          setPasteboardChoice(5);
                      }});
+        return v;
+    }
+    if (held) {
+        view();
         return v;
     }
     // Outil Échantillonnage de couleur sur un point : Supprimer, puis son mode d'affichage (Photoshop)
@@ -1267,14 +1308,7 @@ std::vector<MainWindow::ContextItem> MainWindow::canvasContextItems(QPointF docP
     }
     case Tool::Eyedropper: return eyedropperItems({int(std::floor(docPos.x())), int(std::floor(docPos.y()))});
     case Tool::Zoom: case Tool::Hand: case Tool::RotateView:
-        cmd("view.fitOnScreen");
-        cmd("view.actualPixels", tr("100 %"));
-        cmd("view.twoHundredPercent", tr("200 %"));
-        cmd("view.printSize");
-        if (tool == Tool::Hand) return v; // la Main n'a ni Zoom avant ni Zoom arrière (PhotoCraft #12022)
-        sep();
-        v.push_back({QStringLiteral("view.zoomIn"), {}, [this] { commands_[QStringLiteral("view.zoomIn")]->trigger(); }, true}); // reste au plus grand zoom
-        cmd("view.zoomOut");
+        view();
         return v;
     case Tool::Crop: case Tool::PerspectiveCrop: // les mêmes commandes que la barre d'options
         v.push_back({QString(), tr("Valider"), [canvas] { canvas->commitCrop(); }, true});
