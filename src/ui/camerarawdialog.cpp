@@ -47,8 +47,6 @@ namespace {
 CameraRawDialog* gCurrent = nullptr;
 } // namespace
 
-// Un curseur de réglage : libellé, glissière et champ ; un double-clic sur le libellé ou la glissière remet la valeur
-// par défaut (PhotoCraft : Bind::reset)
 // Rails du Mélangeur de couleurs : la teinte va d'une voisine à l'autre, la saturation et la luminance montent (PhotoCraft #9550)
 static QList<QColor> mixerTrack(int tab, int band)
 {
@@ -59,6 +57,8 @@ static QList<QColor> mixerTrack(int tab, int band)
     return {color(0, .9, .25), color(0, .9, .7), color(0, .3, 1)};
 }
 
+// Un curseur de réglage : libellé, glissière et champ ; un double-clic sur le libellé ou la glissière remet la valeur
+// par défaut (PhotoCraft : Bind::reset)
 class CrSlider : public QWidget {
 public:
     CrSlider(const QString& key, const QString& label, double min, double max, double step, double reset, std::function<void(double)> changed)
