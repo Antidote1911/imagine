@@ -1,4 +1,5 @@
 #include "patternpicker.h"
+#include "appfolders.h"
 
 #include "core/nativepixels.h"
 #include "core/pixelsource.h"
@@ -24,7 +25,7 @@ constexpr qint64 kMaxLibraryBytes = qint64{1} << 30;
 
 QString libraryPath()
 {
-    return QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + QStringLiteral("/patterns.bin");
+    return appfolders::writable(QStandardPaths::AppDataLocation) + QStringLiteral("/patterns.bin");
 }
 
 std::vector<img::PatternGroup> defaults()

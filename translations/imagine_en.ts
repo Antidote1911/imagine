@@ -41169,6 +41169,14 @@ Data points must be set before measurements can be recorded.</translation>
         <source>Une réinitialisation des préférences est en cours. Réessayez après la confirmation.</source>
         <translation>Imagine is asking whether to reset preferences. Try again after answering the question.</translation>
     </message>
+    <message>
+        <source>Mode portable</source>
+        <translation>Portable mode</translation>
+    </message>
+    <message>
+        <source>Imagine ne peut pas écrire dans « %1 ». Les réglages sont gardés dans votre dossier personnel.</source>
+        <translation>Imagine cannot write to “%1”. Settings are kept in your user folder instead.</translation>
+    </message>
 </context>
 <context>
     <name>orafile</name>

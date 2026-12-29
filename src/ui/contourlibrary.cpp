@@ -1,4 +1,5 @@
 #include "contourlibrary.h"
+#include "appfolders.h"
 
 #include "curveeditor.h"
 #include "core/psd/shc.h"
@@ -31,7 +32,7 @@ namespace {
 
 constexpr qint64 kMaxFile = qint64{16} << 20;
 
-QString libraryPath() { return QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + QStringLiteral("/contours.shc"); }
+QString libraryPath() { return appfolders::writable(QStandardPaths::AppDataLocation) + QStringLiteral("/contours.shc"); }
 
 img::psd::ShcRead readFile(QFile& file)
 {

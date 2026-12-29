@@ -1,4 +1,5 @@
 #include "i18n.h"
+#include "appfolders.h"
 #include "diagnostics.h"
 #include "kys.h"
 #include "launchkeys.h"
@@ -96,7 +97,9 @@ int main(int argc, char** argv)
     // Le compositeur évite les déchirures et cadence les mises à jour. Ailleurs, l'attente les évite : on la garde,
     // sauf si Préférences › Performances › Dessin à faible latence l'enlève (PhotoCraft #1343).
     const bool unpaced = qEnvironmentVariableIsSet("WAYLAND_DISPLAY");
-    const QSettings saved(QStringLiteral("Imagine"), QStringLiteral("Imagine")); // avant QApplication, qui fixe la surface et l'échelle
+    const appfolders::Place place = appfolders::resolve(appfolders::programDir(argv[0]));
+    if (!place.dir.isEmpty()) appfolders::use(place.dir);
+    const QSettings saved(QSettings::defaultFormat(), QSettings::UserScope, QStringLiteral("Imagine"), QStringLiteral("Imagine")); // avant QApplication, qui fixe la surface et l'échelle
     if (unpaced || saved.value(QStringLiteral("prefs/lowLatency")).toBool()) format.setSwapInterval(0);
     QSurfaceFormat::setDefaultFormat(format);
     Preferences::applyUiScale(saved.value(QStringLiteral("prefs/uiScale")).toInt());
@@ -196,7 +199,7 @@ int main(int argc, char** argv)
     // Avant le diagnostic, le chargement des outils et la création de la fenêtre. Un lancement automatique
     // ne pose jamais la question, même si les touches sont tenues (PhotoCraft #29434).
     const bool askReset = manual && (parser.isSet(reset) || resetKeys || launchkeys::resetHeld());
-    launchkeys::PreferencesSession session(QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation));
+    launchkeys::PreferencesSession session(appfolders::writable(QStandardPaths::AppConfigLocation));
     using Start = launchkeys::PreferencesSession::Result;
     const Start startup = session.start(askReset);
     if (startup == Start::Busy || (askReset && startup == Start::Error)) {
@@ -234,6 +237,11 @@ int main(int argc, char** argv)
     }
     if (interactive && diagnostic && !started)
         QMessageBox::warning(&window, QCoreApplication::translate("main", "Diagnostic"), QCoreApplication::translate("main", "Impossible de démarrer le journal de diagnostic. Vérifiez les droits d’écriture et l’espace disponible."));
+    if (interactive && !place.refused.isEmpty())
+        QTimer::singleShot(0, &window, [&window, dir = place.refused] {
+            QMessageBox::warning(&window, QCoreApplication::translate("main", "Mode portable"),
+                                 QCoreApplication::translate("main", "Imagine ne peut pas écrire dans « %1 ». Les réglages sont gardés dans votre dossier personnel.").arg(QDir::toNativeSeparators(dir)));
+        });
     if (interactive && !recovered.isEmpty())
         QTimer::singleShot(0, &window, [&window, file = recovered.last()] { diagnostics::showReports(&window, file); });
     if (interactive) presetguard::showWith(&window);

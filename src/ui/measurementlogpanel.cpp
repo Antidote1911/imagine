@@ -1,4 +1,5 @@
 #include "measurementlogpanel.h"
+#include "appfolders.h"
 
 #include "icons.h"
 #include "measurementlogstore.h"
@@ -55,7 +56,7 @@ QToolButton* toolButton(const char* icon, const QString& tip, const char* name)
 } // namespace
 
 MeasurementLogPanel::MeasurementLogPanel(img::MeasurementLog* log, QWidget* parent)
-    : MeasurementLogPanel(log, QDir(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)).filePath(QStringLiteral("measurements.json")), parent)
+    : MeasurementLogPanel(log, QDir(appfolders::writable(QStandardPaths::AppDataLocation)).filePath(QStringLiteral("measurements.json")), parent)
 {
 }
 

@@ -1,4 +1,5 @@
 #include "colordialogs.h"
+#include "appfolders.h"
 
 #include "filterdialogs.h"
 
@@ -278,7 +279,7 @@ QString modeAndDepth(const img::DocumentColor& c)
 namespace {
 constexpr qint64 kMaxProfileBytes = 64 << 20;
 
-QString ownProfiles() { return QDir(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)).filePath(QStringLiteral("Profiles")); }
+QString ownProfiles() { return QDir(appfolders::writable(QStandardPaths::AppDataLocation)).filePath(QStringLiteral("Profiles")); }
 
 InstalledProfile described(const QString& path, const img::IccProfile& p)
 {

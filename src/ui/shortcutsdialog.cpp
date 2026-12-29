@@ -1,4 +1,5 @@
 #include "shortcutsdialog.h"
+#include "appfolders.h"
 #include "taskspacekeys.h"
 #include "theme.h"
 #include "kys.h"
@@ -69,7 +70,7 @@ struct SetKind {
     const char* newTip;
     const char* deleteTip;
     const char* refused; // « L'ensemble … n'a pas été enregistré : un ensemble nommé %1 existe déjà. »
-    QString folder() const { return QDir(QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation)).filePath(QLatin1String(dir)); }
+    QString folder() const { return QDir(appfolders::writable(QStandardPaths::AppConfigLocation)).filePath(QLatin1String(dir)); }
 };
 const SetKind kMenuSets{"menu-sets", "mnu", "imagine-menu-settings", "menus/set", QT_TRANSLATE_NOOP("ShortcutsDialog", "Personnalisation des menus (*.mnu)"),
                         QT_TRANSLATE_NOOP("ShortcutsDialog", "Enregistrer toutes les modifications dans l'ensemble de menus actuel"),
