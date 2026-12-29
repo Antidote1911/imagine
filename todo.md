@@ -40,6 +40,11 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 ### Après la version 0.48.0
 
+- [x] Style de calque, série 430 (`test_429_calques.cpp`) : un nombre hors plage prend le plus proche et une opacité vidée garde
+      sa valeur, avec une alerte (#14842, #14854). Essais ajoutés : effet d'un filtre non pris en charge gardé dans l'aperçu d'une
+      transformation (#15448), appui au loin (#23555), dépôt d'effets sur un calque verrouillé (#26024), Copier le SVG (#18300),
+      sauts dans l'historique entre deux modes de couleur et en Multicouche.
+
 ### Version 0.48.0
 
 - [x] Pilotage : les étapes d'action qui portent un chemin (Traitement par lots, calque vidéo d'après un fichier, remplacer le
@@ -50,7 +55,6 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       d'un groupe d'écrêtage avec ses modes et ses réglages (#27073) ; annuler la suppression ou le déplacement d'une couche rend
       la cible et les yeux (#19853) ; Sélection automatique : Groupe, puis Calque (#11380). Mesure de #26781 : l'aperçu d'un
       déplacement, image entière visible (6000 × 4000), passe d'environ 160 à 23 ms.
-- [ ] Effet d'un filtre dynamique non pris en charge gardé dans l'aperçu de la transformation manuelle (#15448) : sans essai.
 - [x] Fichiers et actions, série 429 (`test_427_fichiers.cpp`, `core_test`) : Plans de travail vers fichiers prend aussi les
       calques hors des plans qui changent le plan (#22400), et les ressources d'image d'un plan le plan seul ; une nouvelle table
       des couleurs rend les pixels que cachait l'entrée transparente (#3080) ; étapes `.atn` de plus : Rogner, Supprimer la
@@ -78,9 +82,6 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       échoue (#21279) ; pipette du Sélecteur de couleurs selon l'option Échantillon (#16746) ; filtre des calques, effets activés,
       Incrustation et couleur unie découpée (#10880, #10878) ; l'aperçu de transformation ne recompose que ce qui bouge (#26781),
       gain de temps non mesuré.
-- [ ] Modifier ou supprimer une déformation enregistrée d'un objet au filtre dynamique non pris en charge le recalcule encore sans
-      son effet.
-- [ ] Un filtre dynamique non pris en charge et masqué ne se copie pas sur un autre objet ; PhotoCraft le permet.
 - [x] Peinture, série 428 (`test_425_peinture.cpp`) : pixels transparents verrouillés, la couleur entière sur un pixel à demi
       transparent (#5783) ; couleur Lab choisie, au Crayon (#28551) ; modes grisés du Tampon de motif et du dégradé classique
       (#12879, #18634) ; Effacement automatique (#20512) ; Retirer avec Ctrl + Alt (#25462) ; bouton d'outil maintenu (#4453) ;
@@ -123,11 +124,9 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       (#26256) ; verrous des pixels et de la transparence (#4892) ; clic sur l'aperçu du recadrage (#21144) ; Rechercher les
       calques et la sélection (#13157) ; Tab entre Opacité et Fond (#19889, #19890) ; nom du plan actif en gras (#25454) ;
       document « Sans titre N » (#14608).
-- [ ] Calques : info-bulle sur la vignette d'un calque de texte (#27148) ; la marque du contour gardé par #26256 n'est pas écrite
-      dans un PSD, sans effet sur l'image tant que le document du contenu n'est pas agrandi ; peindre sur le masque filtrant d'un
-      filtre non pris en charge perd encore son effet (#15448) ; si le remplissage qui suit Fusion automatique échoue, la fusion
-      reste (#21279) ; ton d'une encre visée en Multicouche dans le Sélecteur de couleurs (#25359). À comparer : #16531, #22037,
-      #20945, #16076, #10880, #10883, #5898.
+- [ ] Calques : info-bulle sur la vignette d'un calque de texte (#27148), dont le libellé dans Photoshop n'est pas connu ; la
+      marque du contour gardé par #26256 n'est pas écrite dans un PSD, sans effet sur l'image tant que le document du contenu
+      n'est pas agrandi.
 - [x] Texte et transformation, série 426 (`test_424_objetsa.cpp`) : cadre des calques entiers pour plusieurs calques ou des
       calques liés, aussi avec les contrôles de l'outil Déplacement (#25373) ; clics à la suite dans la barre des tâches réunis en
       un pas (#19622) ; clic droit loin de la boîte (#16729) ; noms du menu pour un tracé (#16730, #12913) ; ouverture au palier
@@ -174,7 +173,6 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       touche fait garder à Ctrl+/ sa bascule ; pas essayé avec un vrai clavier.
 - [x] Saut dans l'historique : la cible et les yeux restent à leurs couches, la composite remplace une cible partie (mesuré par
       PhotoCraft, b9b657074e, qui abandonne sa première règle).
-- [ ] Saut dans l'historique : pas essayé entre deux modes de couleur, ni en Multicouche.
 - [x] Jeux de données : table des valeurs triable par variable, valeur et calque (6a3b7af51b), déjà conforme.
 - [x] Autres branches fusionnées jusqu'à `5e297bf107` : lues, déjà conformes (miroir par vue #8461, titre au format local #27811, Version
       précédente grisée #29981, Pixelliser tous les calques grisé #30595).
@@ -1996,7 +1994,7 @@ est terminée. Les écarts qui restent sont en section 7.
 - [ ] Styles de calque : « Créer un calque » suit PhotoCraft : le biseau donne un seul calque (Photoshop en
       fait deux, tons clairs et tons foncés). Panneau Styles : les styles prédéfinis sont ceux de PhotoCraft (ses
       propres dessins, pas ceux de Photoshop). Groupes de l'utilisateur (Nouveau groupe…, gardés dans les réglages), Charger… et Enregistrer…
-      (`.asl`, `core/psd/asl.h` avec importation des motifs). La boîte ne propose que des contours prédéfinis. Le biseau ciselé n’a pas les bords nets au
+      (`.asl`, `core/psd/asl.h` avec importation des motifs). Le biseau ciselé n’a pas les bords nets au
       sous-pixel de PhotoCraft. Les contours de calques vectoriels ne sont pas traités comme des tracés.
 - [x] Panneau Styles. Vue en grille avec filtre par groupe, vue en liste et
       renommage des groupes et des styles de l’utilisateur.
@@ -2193,8 +2191,8 @@ est terminée. Les écarts qui restent sont en section 7.
       PhotoCraft (seul l'horizontal a été mesuré). Les noms français des styles sont à vérifier sur Photoshop.
 - [ ] Transformation manuelle : (Torsion et Perspective sont faites : coins libres, Ctrl sur
       un coin, Ctrl + Alt + Maj pour la perspective ; un calque de texte ne se tord pas). Point de référence et X, Y relatifs faits, série 187. Six méthodes d’interpolation, série 192 ; la
-      préférence Interpolation de l’image est portée en série 195. L’aperçu d’un calque seul sans masque délié reste au-dessus des autres
-      calques en mode Normal ; un groupe dont le contenu se fond dans les calques de dessous se montre à sa place (série 189). Photoshop demande s'il faut appliquer la transformation avant une autre commande ; Imagine
+      préférence Interpolation de l’image est portée en série 195. L’aperçu d’un calque seul se fait à sa place dans la pile, sauf au-delà
+      d'environ 4 millions de pixels ; un groupe dont le contenu se fond dans les calques de dessous se montre à sa place (série 189). Photoshop demande s'il faut appliquer la transformation avant une autre commande ; Imagine
       l'applique sans demander, comme PhotoCraft
 
 #### Préférences et commandes
@@ -2542,7 +2540,7 @@ est terminée. Les écarts qui restent sont en section 7.
 - [x] Ctrl + clic droit : calques sous le pointeur avec tous les outils ; Ctrl sans cadre de perspective ; Ctrl + Alt des outils d'analyse (PhotoCraft #307, #20622, #17509, #18083, #13457)
 - [x] Touches de zoom et d'épreuve pendant une boîte, molette de Sélectionner et masquer (PhotoCraft #14022, #21311)
 - [x] Flèches d'un pixel d'écran, flèche noire du Lasso, icône de la question sur la forme dynamique (PhotoCraft #9511, #19884, #13175)
-- [ ] Retourner une boîte de transformation tournée et déformée selon ses propres axes (PhotoCraft #20787)
+- [x] Retourner une boîte de transformation tournée et déformée selon ses propres axes (PhotoCraft #20787), série 418
 - [x] L'extension tapée est gardée, un fichier déjà ouvert montre son onglet (PhotoCraft #29967, #6598)
 - [x] Texte : l'outil d'avant revient après la saisie, trois à cinq clics (PhotoCraft #5528, #3493)
 - [x] Mode Masque et cible du masque de fusion ; Ctrl et les repères ; extras et poignées du Déplacement (PhotoCraft #27478, #6294, #6699)
@@ -2665,7 +2663,7 @@ est terminée. Les écarts qui restent sont en section 7.
       liées d'Onde, alerte d'Ondulation, Flamme des fichiers `.atn` (#30317), Vibrance en deux temps (#28971), refus par mode (#31870,
       #31998), place et suivi d'un nouveau ton direct (#27562). Essais de `test_411_peinture.cpp`.
 - [x] Flamme `.atn` : une étape modifiée se réécrit dans le format de Photoshop, essai dans `test_413_peinture.cpp`.
-- [ ] Dépôt d'un motif à travers une forme en dégradé à Fond 0 % (#31572) : porté, sans essai.
+- [x] Dépôt d'un motif à travers une forme en dégradé à Fond 0 % (#31572), essayé dans `test_411_peinture.cpp`.
 - [x] Fichiers et boîtes : EXIF en JPEG XL, JPEG 2000 et AVIF, relu d'un BigTIFF (#7436) ; commandes récentes de la recherche
       (#1824) ; Paramètres RAW par défaut (#17780) ; pages Audio et Vidéo d'Informations ; Dupliquer (#14588) ; Antipoussière
       (#29531), Correspondance de la couleur (#25758), Peinture à l'huile (#31304) ; filtres refusés selon le mode (#29593, #29824,
