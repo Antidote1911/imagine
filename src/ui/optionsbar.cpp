@@ -2444,6 +2444,13 @@ QWidget* OptionsBar::typePage(Tool tool)
         refresh();
         emit textOptionsChanged();
     });
+    static_cast<TypeFields::FamilyBox*>(page.family)->facePicked = [this](const QString& family, const QString& style) {
+        if (syncing_) return;
+        tools_->setTextFamily(family);
+        tools_->setTextStyle(style);
+        refresh();
+        emit textOptionsChanged();
+    };
     connect(page.style, &QComboBox::currentTextChanged, this, [this](const QString& st) {
         if (syncing_ || st.isEmpty()) return;
         tools_->setTextStyle(st);

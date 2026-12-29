@@ -2,6 +2,7 @@
 
 #include "icons.h"
 #include "textrender.h"
+#include "typefields.h"
 
 #include <QActionGroup>
 #include <QComboBox>
@@ -184,7 +185,8 @@ GlyphsPanel::GlyphsPanel(QWidget* parent) : QWidget(parent)
     auto* root = new QVBoxLayout(this);
     root->setContentsMargins(8, 8, 8, 8);
     root->setSpacing(6);
-    family_ = new QFontComboBox;
+    auto* family = new TypeFields::FamilyBox;
+    family_ = family;
     family_->setObjectName(QStringLiteral("glyphsFamily"));
     style_ = new QComboBox;
     // Glyphes récemment utilisés
@@ -260,6 +262,12 @@ GlyphsPanel::GlyphsPanel(QWidget* parent) : QWidget(parent)
         else emit faceChosen(family, style);
     };
     connect(family_, &QFontComboBox::activated, this, [this, picked](int i) { picked(family_->itemText(i), {}); });
+    family->facePicked = [this, picked](const QString& name, const QString& style) {
+        fillStyles();
+        style_->setCurrentText(style);
+        fill();
+        picked(name, style);
+    };
     connect(style_, &QComboBox::activated, this, [this, picked] {
         fill();
         picked({}, style_->currentText());

@@ -113,6 +113,76 @@ private slots:
         press(tolerance, Qt::Key_Down, Qt::ShiftModifier);
         QCOMPARE(tolerance->value(), 0); // la borne
     }
+
+    // Taper dans le champ des polices liste les « Famille Style » qui ont tous les mots ; une ligne donne les deux d'un seul
+    // état, un nom de famille entier la famille seule (PhotoCraft #17345)
+    void fontSearchFindsStyles426()
+    {
+        using Box = TypeFields::FamilyBox;
+        QString family, style;
+        for (const QString& f : QFontDatabase::families())
+            if (const QStringList styles = QFontDatabase::styles(f); styles.size() > 1 && !QFontDatabase::isPrivateFamily(f)) {
+                for (const QString& st : styles)
+                    if (st != QLatin1String("Regular") && !st.contains(QLatin1Char(' ')) && st != styles.first()) style = st;
+                if (!style.isEmpty()) {
+                    family = f;
+                    break;
+                }
+            }
+        if (family.isEmpty()) QSKIP("aucune famille de plusieurs styles");
+        const QString typed = style.toLower() + QLatin1Char(' ') + family.toLower();
+        const QStringList found = Box::foundFaces(typed);
+        QVERIFY(found.contains(family + QLatin1Char('\t') + style));
+        for (const QString& face : found)
+            for (const QString& word : typed.split(QLatin1Char(' '))) QVERIFY(face.contains(word, Qt::CaseInsensitive));
+        QVERIFY(Box::foundFaces(QStringLiteral("  ")).isEmpty() && Box::foundFaces(QStringLiteral("zzqqxx")).isEmpty());
+        MainWindow w;
+        CanvasWidget* c = open(w);
+        QVERIFY(c);
+        Session* s = c->session();
+        const int layer = addText(s, content("Bonjour"));
+        w.setTool(Tool::Type);
+        const auto shown = [&] { return s->doc().layer(layer).text; };
+        auto* bar = static_cast<Box*>(w.findChild<OptionsBar*>()->findChild<QFontComboBox*>(QStringLiteral("textFamily")));
+        Box* panel = nullptr;
+        for (auto* f : w.characterPanel()->findChildren<QFontComboBox*>()) panel = static_cast<Box*>(f);
+        QVERIFY(bar && panel);
+        for (Box* box : {bar, panel}) {
+            const int before = s->history().index();
+            box->lineEdit()->selectAll();
+            QTest::keyClicks(box->lineEdit(), typed);
+            QCOMPARE(box->search()->model()->rowCount(), int(found.size()));
+            QCOMPARE(box->search()->model()->index(0, 0).data().toString(), QString(found.first()).replace(QLatin1Char('\t'), QLatin1Char(' ')));
+            QCOMPARE(s->history().index(), before); // la frappe ne change rien
+            QTest::keyClick(box->lineEdit(), Qt::Key_Return);
+            QCOMPARE(QString::fromStdString(shown()->family), picked(found.first(), false));
+            QCOMPARE(QString::fromStdString(shown()->style), picked(found.first(), true));
+            QCOMPARE(s->history().index(), before + 1);
+            QVERIFY(!box->search()->popup()->isVisible());
+            QCOMPARE(QSettings().value(QStringLiteral("fonts/recent")).toStringList().value(0), picked(found.first(), false));
+            // Une ligne choisie dans la liste
+            box->lineEdit()->selectAll();
+            QTest::keyClicks(box->lineEdit(), family);
+            auto* rows = box->search()->model();
+            const auto at = rows->match(rows->index(0, 0), Qt::DisplayRole, family + QLatin1Char(' ') + style, 1, Qt::MatchExactly);
+            QCOMPARE(at.size(), 1);
+            emit box->search()->activated(at.first());
+            QCOMPARE(QString::fromStdString(shown()->family), family);
+            QCOMPARE(QString::fromStdString(shown()->style), style);
+            box->search()->popup()->hide();
+            while (s->history().index() > before) s->undo(); // la même police reprise n'ajoute pas d'étape
+            QCOMPARE(QString::fromStdString(shown()->family), QString());
+        }
+        // Le nom de la famille en entier : la famille seule, dans son style de départ
+        w.tools().setTextFamily(family);
+        const std::string start = w.tools().text.style;
+        w.tools().showText(*shown(), 0, 1);
+        bar->lineEdit()->selectAll();
+        QTest::keyClicks(bar->lineEdit(), family.toLower());
+        QTest::keyClick(bar->lineEdit(), Qt::Key_Return);
+        QCOMPARE(QString::fromStdString(shown()->family), family);
+        QCOMPARE(shown()->style, start);
+    }
 };
 
 static const UiTestsIn<UiTest426ObjetsA> registered;

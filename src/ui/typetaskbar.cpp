@@ -117,6 +117,12 @@ TypeTaskBar::TypeTaskBar(ToolState* tools, QAction* dynamic, QWidget* parent) : 
         tools_->setTextFamily(family_->itemText(index));
         emit changed();
     });
+    static_cast<TypeFields::FamilyBox*>(family_)->facePicked = [this](const QString& family, const QString& style) {
+        if (syncing_) return;
+        tools_->setTextFamily(family);
+        tools_->setTextStyle(style);
+        emit changed();
+    };
 
     // 3. Le corps, en points
     auto* size = new BarSpin(0.01, 1296, &tools_->textUnits);

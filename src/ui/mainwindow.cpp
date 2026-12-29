@@ -1758,6 +1758,7 @@ void MainWindow::createDocks()
     connect(glyphsPanel_, &GlyphsPanel::faceChosen, this, [this](const QString& family, const QString& style) {
         if (family.isEmpty()) tools_.setTextStyle(style);
         else tools_.setTextFamily(family);
+        if (!family.isEmpty() && !style.isEmpty()) tools_.setTextStyle(style); // une ligne de la recherche donne les deux (PhotoCraft #17345)
         applyTextOptions(tr("Définir le style de caractère"));
     });
     connect(glyphsPanel_, &GlyphsPanel::glyphChosen, this, [this](const QString& ch, const GlyphSource& chosen) {

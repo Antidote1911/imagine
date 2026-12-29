@@ -786,6 +786,10 @@ void TextStylesPanel::buildOptions()
     connect(family, &QFontComboBox::activated, this, [=](int i) {
         if (i >= 0) setChars(C::Family, [&](img::CharStyle& c) { c.family = family->itemText(i).toStdString(); });
     });
+    family->facePicked = [=, this](const QString& name, const QString& style) {
+        setChars(C::Family | C::FontStyle, [&](img::CharStyle& c) { c.family = name.toStdString(), c.style = style.toStdString(); });
+        showOptions();
+    };
     connect(face, &QComboBox::activated, this, [=] { setChars(C::FontStyle, [&](img::CharStyle& c) { c.style = face->currentText().toStdString(); }); });
     character(tr("Police :"), "Font", font, {.fields = C::Family | C::FontStyle}, [=] {
         const QSignalBlocker b1(family), b2(face);

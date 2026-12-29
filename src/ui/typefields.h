@@ -10,6 +10,7 @@
 #include <optional>
 
 class QComboBox;
+class QCompleter;
 class QWidget;
 struct ToolState;
 
@@ -61,18 +62,29 @@ void showMissingStyle(QComboBox* box, const ToolState& tools);     // le style e
 
 // Le menu des familles : les dernières choisies en tête, la plus récente d'abord, et chacune encore à sa place plus bas
 // (PhotoCraft #9160, #17343). Les lignes de tête n'existent que le temps du menu
+// La frappe cherche une police : une liste « Famille Style » où chaque mot tapé se trouve. Une ligne choisie donne les deux ;
+// Entrée prend la première, ou la famille seule quand son nom est tapé en entier (PhotoCraft #17345)
 class FamilyBox final : public QFontComboBox {
 public:
     explicit FamilyBox(QWidget* parent = nullptr);
     void showPopup() override;
     void hidePopup() override;
+    std::function<void(const QString& family, const QString& style)> facePicked; // un choix de la recherche
+    QCompleter* search() const { return search_; }
+    static QStringList foundFaces(const QString& typed); // « Famille\tStyle »
 
 protected:
+    bool eventFilter(QObject* o, QEvent* e) override;
     void keyPressEvent(QKeyEvent* e) override;
     void wheelEvent(QWheelEvent* e) override;
 
 private:
     void dropRecents();
+    static void noteRecent(const QString& family);
+    void pickFace(const QString& face);
+    bool enterPicks(); // Entrée après une frappe
+    QCompleter* search_;
+    bool typed_ = false; // le texte du champ est une recherche
     QStringList recents_; // les lignes de tête du moment
     QWidget* line_;       // le trait qui les sépare de la liste
     bool stepping_ = false; // une flèche ou la molette passe d'une famille à l'autre : ce n'est pas un choix

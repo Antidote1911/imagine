@@ -299,6 +299,12 @@ CharacterPanel::CharacterPanel(ToolState* tools, QWidget* parent, bool propertie
         tools_->setTextFamily(family_->itemText(index));
         read();
     });
+    static_cast<TypeFields::FamilyBox*>(family_)->facePicked = [this](const QString& family, const QString& style) {
+        if (syncing_) return;
+        tools_->setTextFamily(family);
+        tools_->setTextStyle(style);
+        read();
+    };
     connect(style_, &QComboBox::activated, this, [this] {
         tools_->setTextStyle(style_->currentText());
         read();

@@ -5,8 +5,10 @@
 #include "valuescrub.h"
 
 #include <QAbstractItemView>
+#include <QCompleter>
 #include <QCoreApplication>
 #include <QFontDatabase>
+#include <QGuiApplication>
 #include <QKeyEvent>
 #include <QLineEdit>
 #include <QLocale>
@@ -14,6 +16,7 @@
 #include <QMouseEvent>
 #include <QScrollBar>
 #include <QSettings>
+#include <QStandardItemModel>
 #include <QTimer>
 #include <QWheelEvent>
 
@@ -259,15 +262,105 @@ FamilyBox::FamilyBox(QWidget* parent) : QFontComboBox(parent), line_(new QWidget
     line_->setAttribute(Qt::WA_TransparentForMouseEvents);
     line_->hide();
     connect(this, &QComboBox::activated, this, [this](int i) {
-        const QString family = itemText(i);
-        if (stepping_ || family.isEmpty()) return;
-        QSettings settings;
-        const int most = std::clamp(settings.value(QStringLiteral("prefs/recentFonts"), Preferences().recentFonts).toInt(), 0, 100);
-        QStringList list = settings.value(QStringLiteral("fonts/recent")).toStringList();
-        list.removeAll(family);
-        list.prepend(family);
-        settings.setValue(QStringLiteral("fonts/recent"), list.mid(0, most));
+        typed_ = false;
+        if (const QString family = itemText(i); !stepping_ && !family.isEmpty()) noteRecent(family);
     });
+    // La recherche remplace la complétion de Qt, qui ne connaît que le début des familles
+    setCompleter(nullptr);
+    setInsertPolicy(QComboBox::NoInsert); // une frappe sans réponse n'est pas une famille
+    auto* rows = new QStandardItemModel(this);
+    search_ = new QCompleter(rows, this);
+    search_->setCompletionMode(QCompleter::UnfilteredPopupCompletion);
+    search_->setMaxVisibleItems(14);
+    search_->setWidget(this);
+    lineEdit()->installEventFilter(this);
+    connect(lineEdit(), &QLineEdit::textEdited, this, [this, rows](const QString& text) {
+        typed_ = true;
+        rows->clear();
+        for (const QString& face : foundFaces(text)) {
+            auto* row = new QStandardItem(QString(face).replace(QLatin1Char('\t'), QLatin1Char(' ')));
+            row->setData(face);
+            rows->appendRow(row);
+        }
+        if (!rows->rowCount()) return search_->popup()->hide();
+        QRect at = rect();
+        at.setWidth(std::max(width(), search_->popup()->sizeHintForColumn(0) + 40));
+        search_->complete(at);
+        search_->popup()->setCurrentIndex({}); // aucune ligne choisie d'avance
+    });
+    connect(search_, qOverload<const QModelIndex&>(&QCompleter::activated), this, [this](const QModelIndex& index) { pickFace(index.data(Qt::UserRole + 1).toString()); });
+}
+
+void FamilyBox::noteRecent(const QString& family)
+{
+    QSettings settings;
+    const int most = std::clamp(settings.value(QStringLiteral("prefs/recentFonts"), Preferences().recentFonts).toInt(), 0, 100);
+    QStringList list = settings.value(QStringLiteral("fonts/recent")).toStringList();
+    list.removeAll(family);
+    list.prepend(family);
+    settings.setValue(QStringLiteral("fonts/recent"), list.mid(0, most));
+}
+
+QStringList FamilyBox::foundFaces(const QString& typed)
+{
+    static QStringList all; // relue quand les polices changent
+    static const bool watched = [] {
+        QObject::connect(qApp, &QGuiApplication::fontDatabaseChanged, qApp, [] { all.clear(); });
+        return true;
+    }();
+    Q_UNUSED(watched)
+    const QStringList words = typed.simplified().split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    if (words.isEmpty()) return {};
+    if (all.isEmpty())
+        for (const QString& family : QFontDatabase::families())
+            if (!QFontDatabase::isPrivateFamily(family))
+                for (const QString& style : QFontDatabase::styles(family)) all << family + QLatin1Char('\t') + style;
+    QStringList found;
+    for (const QString& face : all)
+        if (std::ranges::all_of(words, [&](const QString& word) { return face.contains(word, Qt::CaseInsensitive); })) found << face;
+    return found;
+}
+
+void FamilyBox::pickFace(const QString& face)
+{
+    const QString family = face.section(QLatin1Char('\t'), 0, 0), style = face.section(QLatin1Char('\t'), 1);
+    if (family.isEmpty()) return;
+    typed_ = false;
+    {
+        const QSignalBlocker b(this);
+        setCurrentFont(QFont(family));
+        setEditText(family);
+    }
+    noteRecent(family);
+    if (facePicked) facePicked(family, style);
+}
+
+bool FamilyBox::enterPicks()
+{
+    if (!typed_) return false;
+    const QString text = currentText().simplified();
+    const QModelIndex row = search_->popup()->isVisible() ? search_->popup()->currentIndex() : QModelIndex();
+    search_->popup()->hide();
+    if (row.isValid()) { // une ligne atteinte aux flèches
+        pickFace(row.data(Qt::UserRole + 1).toString());
+        return true;
+    }
+    if (const int at = findText(text, Qt::MatchFixedString); at >= 0) {
+        setCurrentIndex(at);
+        emit activated(at);
+        return true;
+    }
+    const QStringList found = foundFaces(text);
+    if (found.isEmpty()) return false;
+    pickFace(found.first());
+    return true;
+}
+
+bool FamilyBox::eventFilter(QObject* o, QEvent* e)
+{
+    if (o == lineEdit() && e->type() == QEvent::KeyPress)
+        if (const int key = static_cast<QKeyEvent*>(e)->key(); (key == Qt::Key_Return || key == Qt::Key_Enter) && enterPicks()) return true;
+    return QFontComboBox::eventFilter(o, e);
 }
 
 void FamilyBox::showPopup()
@@ -323,6 +416,7 @@ void FamilyBox::dropRecents()
 
 void FamilyBox::keyPressEvent(QKeyEvent* e)
 {
+    if ((e->key() == Qt::Key_Return || e->key() == Qt::Key_Enter) && enterPicks()) return e->accept();
     stepping_ = !view()->isVisible() && e->key() != Qt::Key_Return && e->key() != Qt::Key_Enter;
     QFontComboBox::keyPressEvent(e);
     stepping_ = false;
