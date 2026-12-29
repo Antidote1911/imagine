@@ -1382,6 +1382,40 @@ void remember(const QString& key, const QVariant& value)
     QSettings().setValue(QStringLiteral("adjust/") + key, value);
 }
 
+// Un curseur de Balance des couleurs : un double-clic le remet à zéro ; la molette le bouge de 1 par cran, 10 avec Maj, dans la
+// boîte, et fait défiler le panneau Propriétés (PhotoCraft #1256)
+class BalanceSlider final : public QObject {
+public:
+    BalanceSlider(QSlider* slider, bool embedded) : QObject(slider), slider_(slider), embedded_(embedded) { slider->installEventFilter(this); }
+
+protected:
+    bool eventFilter(QObject*, QEvent* e) override
+    {
+        if (e->type() == QEvent::MouseButtonDblClick && static_cast<QMouseEvent*>(e)->button() == Qt::LeftButton) {
+            slider_->setValue(0);
+            return true;
+        }
+        if (e->type() != QEvent::Wheel) return false;
+        auto* wheel = static_cast<QWheelEvent*>(e);
+        if (embedded_) {
+            wheel->ignore();
+            return true;
+        }
+        const QPoint d = wheel->angleDelta();
+        turned_ += d.y() ? d.y() : d.x(); // Maj peut tourner la molette sur l'autre axe
+        const int notches = turned_ / 120;
+        turned_ -= notches * 120;
+        slider_->setValue(slider_->value() + notches * (wheel->modifiers() & Qt::ShiftModifier ? 10 : 1));
+        wheel->accept();
+        return true;
+    }
+
+private:
+    QSlider* slider_;
+    bool embedded_;
+    int turned_ = 0;
+};
+
 } // namespace
 
 bool runBrightnessContrast(QWidget* parent, Session* session)
@@ -2588,7 +2622,9 @@ bool runColorBalance(QWidget* parent, Session* session)
     for (int i = 0; i < 3; ++i) {
         sliders[i] = new QSlider(Qt::Horizontal);
         sliders[i]->setRange(-100, 100);
+        sliders[i]->setObjectName(QStringLiteral("balanceSlider%1").arg(i));
         sliders[i]->setMinimumWidth(dlg.embedded() ? 64 : 200);
+        new BalanceSlider(sliders[i], dlg.embedded());
         grid->addWidget(new QLabel(ends[i][0]), i + 1, 0, Qt::AlignRight);
         grid->addWidget(sliders[i], i + 1, 1, 1, 2);
         grid->addWidget(new QLabel(ends[i][1]), i + 1, 3);

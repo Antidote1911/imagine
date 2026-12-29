@@ -116,6 +116,41 @@ private slots:
         QTRY_COMPARE(curve->size(), QSize(420, 420));
         w.dropDocuments();
     }
+
+    // Balance des couleurs : double-clic à zéro ; molette de 1, 10 avec Maj ; dans Propriétés elle ne change rien (PhotoCraft #1256)
+    void colorBalanceSliders()
+    {
+        MainWindow w;
+        w.show();
+        Session* s = w.newDocument(60, 40, false)->session();
+        bool done = false;
+        QTimer::singleShot(20, &w, [&] {
+            auto* dlg = qobject_cast<AdjustDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dlg);
+            const auto close = qScopeGuard([&] { if (dlg->isVisible()) dlg->reject(); });
+            auto* slider = dlg->findChild<QSlider*>(QStringLiteral("balanceSlider1"));
+            auto* field = dlg->findChild<QSpinBox*>(QStringLiteral("balance1"));
+            QVERIFY(slider && field);
+            field->setValue(40);
+            wheel(slider, 120);
+            QCOMPARE(field->value(), 41);
+            wheel(slider, -120, Qt::ShiftModifier);
+            QCOMPARE(field->value(), 31);
+            QTest::mouseDClick(slider, Qt::LeftButton, {}, {slider->width() - 12, slider->height() / 2});
+            QCOMPARE(field->value(), 0);
+            QCOMPARE(dlg->adjustment()->balance[1][1], 0.f);
+            done = true;
+        });
+        w.command(QStringLiteral("image.adjustments.colorBalance"))->trigger();
+        QVERIFY(done);
+        s->newAdjustmentLayer(img::Adjustment{.kind = img::Adjustment::Kind::ColorBalance}, QStringLiteral("Balance"), QStringLiteral("Balance"));
+        QSlider* slider = nullptr;
+        QTRY_VERIFY((slider = w.findChild<QSlider*>(QStringLiteral("balanceSlider0"))));
+        slider->setValue(20);
+        wheel(slider, 120);
+        QCOMPARE(slider->value(), 20);
+        w.dropDocuments();
+    }
 };
 
 static const UiTestsIn<UiTest432Reglages> registered;
