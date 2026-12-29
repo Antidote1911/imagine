@@ -7416,7 +7416,9 @@ void CanvasWidget::pointerRelease()
             if (const auto why = formatRefusal(tools_->tool, session_->doc().color.format); !why.isEmpty()) {
                 outlineStart_ = {};
                 emit refused(why);
-            }
+            } else dropSelection();
+        } else if (tools_->tool != Tool::MagneticLasso && !outlineDragged_) {
+            dropSelection(); // un clic dans la sélection, en mode Nouvelle sélection (PhotoCraft #11782, #12853, #18116)
         }
         outlineStart_ = {};
         break;
