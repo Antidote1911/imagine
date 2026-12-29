@@ -40,6 +40,10 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 ### Après la version 0.47.0
 
+- [x] Fichiers et boîtes (`test_420_fichiers.cpp`) : désaturation du moniteur (#14244) et menu des réglages de Couleurs (#14229) ;
+      sources d'Appliquer une image et d'Opérations (#14484) ; chemins hors Unicode (#6601) ; couleur dans Disposition de repères
+      ; tranches Web vérifiées avant l'écriture (#12213).
+- [ ] Fichiers, à comparer jusqu'au bout : Teinte/Saturation en Lab 32 bits (#9186), remplissage de Photomerge (#14096).
 - [x] Nouveautés de PhotoCraft lues, déjà conformes : fond d'un plan de travail noir dans le sélecteur (#31360), Plume sur le nouveau
       tracé (#31557), panneau Notes qui suit un clic et le document (#31271). Noms d'ensembles à exporter (#34840) : sans objet, la
       boîte les exporte tous.
@@ -2467,7 +2471,8 @@ est terminée. Les écarts qui restent sont en section 7.
       `mergeKeepsALayer` ; ligne active en mode Masque (#17796), essai `quickMaskTintsTheActiveRow` ; état du Filtre photo
       (#20598), essai `photoFilterPickIsItsOwnStep`.
 - [x] Incrustation en dégradé : roue dentée et bouton Nouveau dans sa liste (PhotoCraft #14911).
-- [ ] Courbe de transfert de dégradé : le préréglage n'a pas d'état d'historique à part (#20598).
+- [x] Courbe de transfert de dégradé : le préréglage a son propre état d'historique (#20598), série 421, essai
+      `gradientPresetIsItsOwnStep`.
 - [x] Exporter plusieurs motifs à la fois depuis la boîte (#16974) : le sélecteur le fait déjà.
 - [x] Fichiers et boîtes, nouveautés PhotoCraft du 28 décembre et suite de septembre à décembre : XMP en JPEG XL, JPEG 2000 et AVIF ;
       Paramètres RAW (#17772, #17770), étiquette DNG 0xC62F ; ensembles d'outils (#28404, #31884) ; SVG en % (#31734) ; étapes
