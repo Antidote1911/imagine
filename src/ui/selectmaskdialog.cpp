@@ -1,4 +1,5 @@
 #include "selectmaskdialog.h"
+#include "antsbrush.h"
 #include "colorpicker.h"
 #include "fullwindow.h"
 #include "preferences.h"
@@ -174,6 +175,11 @@ public:
         setFocusPolicy(Qt::StrongFocus);
         setMinimumSize(480, 360);
         setAttribute(Qt::WA_OpaquePaintEvent);
+        antsTimer_.setInterval(kAntsStepMs);
+        QObject::connect(&antsTimer_, &QTimer::timeout, this, [this] {
+            antsPhase_ = (antsPhase_ + 1) & 7;
+            update();
+        });
     }
 
     QPointF toView(QPointF doc) const { return origin_ + doc * scale_; }
@@ -245,11 +251,16 @@ protected:
         // Tracés de sélection : le contour de la sélection améliorée
         if (!dlg_->ants().empty()) {
             p.setRenderHint(QPainter::Antialiasing, false);
-            QPen black(Qt::black, 1), white(Qt::white, 1, Qt::DashLine);
-            for (const QPen& pen : {black, white}) {
-                p.setPen(pen);
-                for (const img::Edge& e : dlg_->ants()) p.drawLine(toView(QPointF(e.x0 * k, e.y0 * k)), toView(QPointF(e.x1 * k, e.y1 * k)));
-            }
+            // Animés et sans rupture d'un pixel à l'autre, comme dans l'image (PhotoCraft #10506)
+            const AntsScale ants(p);
+            const QBrush brush = ants.brush();
+            p.setBrushOrigin(antsPhase_ * ants.line, 0);
+            const QRect clip = ants.to.mapRect(QRectF(rect())).toAlignedRect();
+            for (const img::Edge& e : dlg_->ants())
+                if (const QRect r = ants.edge(e, scale_ * k, origin_); r.intersects(clip)) p.fillRect(r, brush);
+            if (!antsTimer_.isActive()) antsTimer_.start();
+        } else {
+            antsTimer_.stop();
         }
         p.restore();
         paintGesture(p);
@@ -403,6 +414,8 @@ private:
     SelectMaskDialog* dlg_;
     double scale_ = 1;
     QPointF origin_;
+    QTimer antsTimer_; // tant que la vue montre des tracés de sélection
+    int antsPhase_ = 0;
     bool fitted_ = true, first_ = true, space_ = false, panning_ = false, resizing_ = false;
     const bool wheelZooms_ = Preferences::load().wheelZooms;
     QPointF panFrom_, mouse_, resizeAt_;
