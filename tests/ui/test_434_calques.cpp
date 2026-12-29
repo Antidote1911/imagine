@@ -367,6 +367,24 @@ private slots:
         QVERIFY(w.tools().tool != Tool::Eraser);
     }
 
+    // Exposition, Lumière : une flèche change la dernière décimale
+    void exposureArrowsStepByOneDecimal()
+    {
+        MainWindow w;
+        w.show();
+        Session* s = w.newDocument(20, 20, false)->session();
+        QList<double> steps;
+        QTimer::singleShot(0, &w, [&] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if (!dlg) return;
+            for (auto* f : dlg->findChildren<QDoubleSpinBox*>()) steps << f->singleStep();
+            dlg->reject();
+        });
+        w.command(QStringLiteral("image.adjustments.exposure"))->trigger();
+        QCOMPARE(steps, (QList<double>{.01, .0001, .01}));
+        s->setUnsaved(false);
+    }
+
     // Améliorer le contour : aperçu réduit, le contour ne dépasse pas l'image
     void selectAndMaskAntsStayOnTheImage()
     {

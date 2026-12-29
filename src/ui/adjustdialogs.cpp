@@ -1518,6 +1518,10 @@ bool runExposure(QWidget* parent, Session* session)
     auto* exposure = dlg.addSlider(QObject::tr("Exposition :"), -20, 20, state->exposure, 2);
     auto* offset = dlg.addSlider(QObject::tr("Décalage :"), -0.5, 0.5, state->offset, 4);
     auto* gamma = dlg.addSlider(QObject::tr("Correction gamma :"), 0.01, 9.99, state->gamma, 2);
+    // Une flèche change la dernière décimale montrée (PhotoCraft #5914)
+    exposure->setSingleStep(.01);
+    offset->setSingleStep(.0001);
+    gamma->setSingleStep(.01);
     const Shared<bool> loading(false);
     const auto current = [state] { return *state; };
     auto* recorded = new QLineEdit(&dlg);
@@ -2494,7 +2498,7 @@ bool runLight(QWidget* parent, Session* session)
     const AdjustDialog::Owner owner(dlg);
     const auto init = dlg.start(Adjustment::Kind::Light);
     auto* exposure = dlg.addSlider(QObject::tr("Exposition"), -5, 5, init.exposure, 2, Readout::Signed);
-    exposure->setSingleStep(.05);
+    exposure->setSingleStep(.01);
     exposure->setObjectName("adjustLightExposure");
     auto* contrast = dlg.addSlider(QObject::tr("Contraste"), -100, 100, init.contrast, 0, Readout::Signed);
     auto* highlights = dlg.addSlider(QObject::tr("Tons clairs"), -100, 100, init.highlights, 0, Readout::Signed);
@@ -4547,6 +4551,9 @@ bool runHdrToning(QWidget* parent, Session* session)
     const int gammaRows = dlg.rowCount();
     QDoubleSpinBox* gamma = dlg.addSlider(QObject::tr("Gamma :"), 0.01, 9.99, defaults.gamma, 2);
     QDoubleSpinBox* exposure = dlg.addSlider(QObject::tr("Exposition :"), -5, 5, defaults.exposure, 2);
+    strength->setSingleStep(.01);
+    gamma->setSingleStep(.01);
+    exposure->setSingleStep(.1);
     const int detailRows = dlg.rowCount();
     QDoubleSpinBox* detail = dlg.addSlider(QObject::tr("Détails :"), -100, 300, defaults.detail);
     detail->setSuffix(QStringLiteral(" %"));
