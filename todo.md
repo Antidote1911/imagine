@@ -46,7 +46,7 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 - [ ] Fichiers, à comparer jusqu'au bout : Teinte/Saturation en Lab 32 bits (#9186), remplissage de Photomerge (#14096).
 - [x] Nouveautés de PhotoCraft lues, déjà conformes : fond d'un plan de travail noir dans le sélecteur (#31360), Plume sur le nouveau
       tracé (#31557), panneau Notes qui suit un clic et le document (#31271). Noms d'ensembles à exporter (#34840) : sans objet, la
-      boîte les exporte tous.
+      boîte les exporte tous. Densité − et Densité + gardent chacun leurs réglages (#33244).
 - [x] Peinture (`test_418_peinture.cpp`) : tons directs et encres dans l'espace de gris (#28467) ; Crayon en Produit, CMJN et Lab
       (#32735) ; Pinceau de réglage sur un calque masqué (#31672) ; outil prédéfini disparu (#32217) ; flamme Bougie (#30297) ;
       Gomme magique en 32 bits (#18065, #20165) ; Remplir en Couleurs indexées et en Bitmap (#17472, #17476) ; barre d'options
