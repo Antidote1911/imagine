@@ -709,6 +709,13 @@ void DocumentArea::dropDocument(QWidget* view, QPoint global)
     settle(view);
 }
 
+void DocumentArea::placeDocuments(const Slot& slot, const std::vector<QWidget*>& views)
+{
+    if (!slot.bar || views.empty()) return;
+    insertAt(slot, views);
+    settle(views.back());
+}
+
 void DocumentArea::showDropMark(const Slot& slot)
 {
     if (!slot.bar) {
@@ -717,6 +724,7 @@ void DocumentArea::showDropMark(const Slot& slot)
     }
     if (!mark_) {
         mark_ = new QWidget(this);
+        mark_->setObjectName(QStringLiteral("tabDropMark"));
         mark_->setAttribute(Qt::WA_TransparentForMouseEvents);
         mark_->setStyleSheet(QStringLiteral("background: #3b8eea;"));
     }

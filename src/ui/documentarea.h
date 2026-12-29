@@ -85,6 +85,8 @@ public:
     Slot slotAt(QPoint global, const QWidget* except = nullptr) const;
     QWidget* viewOfTab(const QTabBar* bar, int index) const; // vue d'un onglet de la zone, de quelque barre que ce soit
     void dropDocument(QWidget* view, QPoint global); // dans cette barre, sinon en fenêtre flottante sous le pointeur
+    void placeDocuments(const Slot& slot, const std::vector<QWidget*>& views); // à cette place ; le dernier devient actif
+    void showDropMark(const Slot& slot); // un trait à cette place ; aucun sans barre
     static QSize imageFrameSize(QSizeF image, QSize available); // place de l'image dans une fenêtre flottante neuve
     static QPoint cascadeAt(QPoint previous, QSize size, const QRect& area, QPoint step); // après la fenêtre en previous
     struct ViewSize {
@@ -152,7 +154,6 @@ private:
     void showLastTab();
     void showBehindFloat(); // sous une fenêtre flottante active, les onglets montrent un document ancré, pas une page vide
     QPointer<QWidget> behind_; // le dernier document ancré qui a été actif
-    void showDropMark(const Slot& slot);
     void endTabDrag();
     struct TabDrag { // onglet tenu ; torn : sorti de sa barre, une étiquette suit le pointeur
         QPointer<QTabBar> bar;

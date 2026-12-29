@@ -379,7 +379,10 @@ protected:
     void showEvent(QShowEvent*) override;
     void dragEnterEvent(QDragEnterEvent*) override;
     void dragMoveEvent(QDragMoveEvent*) override;
+    void dragLeaveEvent(QDragLeaveEvent*) override;
     void dropEvent(QDropEvent*) override;
+    // La place d'un onglet sous un point de la fenêtre, pour un fichier glissé ; sans barre ailleurs ou sous l'accueil
+    DocumentArea::Slot tabSlotAt(QPoint pos) const;
     // Calques glissés depuis le panneau Calques : le document sous pos (sa vue, ou son onglet) s'il n'est pas celui
     // des calques (PhotoCraft : ils y sont copiés)
     Session* layerDropTarget(QPoint pos) const;
