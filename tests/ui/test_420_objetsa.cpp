@@ -287,6 +287,30 @@ private slots:
         s->setUnsaved(false);
     }
 
+    // Le point de référence caché, une boîte plus petite que deux poignées se déplace par son centre (PhotoCraft #11247)
+    void smallTransformBox420()
+    {
+        MainWindow w;
+        CanvasWidget* c = open(w);
+        QVERIFY(c);
+        Session* s = c->session();
+        addLayer(s, QStringLiteral("Petit"));
+        s->doc().activeLayer()->pixels.fillRect({100, 100, 10, 10}, img::Rgba8{255, 0, 0, 255});
+        s->commitText(QStringLiteral("Petit"));
+        w.tools().showReferencePoint = false;
+        QVERIFY(c->beginTransform(CanvasWidget::TransformMode::Free));
+        drag(c, {105, 105}, {125, 111});
+        const TransformState& t = w.tools().transform;
+        const QPointF a = t.map(t.box.topLeft()), b = t.map(t.box.bottomRight());
+        QVERIFY2(QLineF(a, {120, 106}).length() < 0.01 && QLineF(b, {130, 116}).length() < 0.01,
+                 qPrintable(QStringLiteral("%1, %2 ; %3, %4").arg(a.x()).arg(a.y()).arg(b.x()).arg(b.y())));
+        drag(c, {130, 116}, {150, 136}); // son coin la redimensionne toujours
+        QVERIFY(t.map(t.box.bottomRight()).x() > 140);
+        c->cancelTransform();
+        w.tools().showReferencePoint = true;
+        s->setUnsaved(false);
+    }
+
     // Le cadre fini du Recadrage de perspective retient la touche d'Annuler et les lettres d'outil ; le menu Édition, et des coins
     // encore posés un à un, non (PhotoCraft #11807)
     void perspectiveCropKeys420()
@@ -346,6 +370,39 @@ private slots:
             QCOMPARE(c->session()->history().index() > step, made);
             c->session()->setUnsaved(false);
         }
+    }
+
+    // Deux quarts de tour de suite dans la boîte se lisent L et H à −100 %, 0° ; le troisième, l'autre quart (PhotoCraft #19623)
+    void pairedQuarterTurns420()
+    {
+        MainWindow w;
+        CanvasWidget* c = open(w);
+        QVERIFY(c);
+        Session* s = c->session();
+        addLayer(s, QStringLiteral("Bloc"));
+        s->doc().activeLayer()->pixels.fillRect({100, 100, 200, 100}, img::Rgba8{255, 0, 0, 255});
+        s->commitText(QStringLiteral("Bloc"));
+        const TransformState& t = w.tools().transform;
+        const auto reads = [&](double sx, double sy, double angle) { return std::abs(t.scaleX - sx) < 1e-9 && std::abs(t.scaleY - sy) < 1e-9 && std::abs(t.angle - angle) < 1e-9; };
+        for (const int way : {1, -1}) {
+            QAction* turn = w.command(way > 0 ? QStringLiteral("edit.transform.rotate90Cw") : QStringLiteral("edit.transform.rotate90Ccw"));
+            w.command(QStringLiteral("edit.freeTransform"))->trigger();
+            QVERIFY(c->isTransforming());
+            const QPointF opposite = t.map(t.box.bottomRight());
+            turn->trigger();
+            QVERIFY(reads(1, 1, way * 90));
+            turn->trigger();
+            QVERIFY(reads(-1, -1, 0));
+            QVERIFY(QLineF(t.map(t.box.topLeft()), opposite).length() < 1e-6);
+            turn->trigger();
+            QVERIFY(reads(1, 1, way * -90));
+            turn->trigger();
+            QVERIFY(reads(1, 1, 0));
+            w.command(QStringLiteral("edit.transform.rotate180"))->trigger(); // le demi-tour garde son angle
+            QVERIFY(reads(1, 1, 180));
+            c->cancelTransform();
+        }
+        s->setUnsaved(false);
     }
 
     // Échap pendant le tracé d'un cadre le fait tel quel (PhotoCraft #13866)

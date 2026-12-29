@@ -9221,9 +9221,12 @@ int CanvasWidget::transformPartAt(QPointF pos, Qt::KeyboardModifiers mods) const
         return !handle && (mods & Qt::AltModifier) && !(mods & Qt::ControlModifier) ? int(TransformPivot) : *part;
     }
     QPolygonF quad;
+    // Le point de référence caché, le centre d'une boîte plus petite que deux poignées la déplace (PhotoCraft #11247)
+    const double centre = tools_->showReferencePoint ? -1 : QLineF(pos, fromDoc(t.map(t.box.center()))).length();
+    const double nearest = reach >= 0 ? reach : centre >= 0 && centre < kHandle ? centre : -1;
     for (int i = 0; i < 8; ++i) {
         const QPointF h = fromDoc(t.map(boxHandle(t.box, i)));
-        if (std::abs(pos.x() - h.x()) <= kHandle && std::abs(pos.y() - h.y()) <= kHandle && (reach < 0 || QLineF(pos, h).length() <= reach)) return i;
+        if (std::abs(pos.x() - h.x()) <= kHandle && std::abs(pos.y() - h.y()) <= kHandle && (nearest < 0 || QLineF(pos, h).length() <= nearest)) return i;
         if (i % 2 == 0) quad << h;
     }
     if (reach >= 0) return TransformPivot;

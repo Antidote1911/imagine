@@ -474,6 +474,10 @@ struct TransformState {
     double scaleX = 1, scaleY = 1;
     double angle = 0;            // degrés, sens horaire
     double skewX = 0, skewY = 0; // degrés
+    // Quarts de tour de suite dans le même sens, et les valeurs que le dernier a laissées : au deuxième, la boîte se lit
+    // L et H à −100 %, 0° (PhotoCraft #19623)
+    int quarterTurns = 0;
+    std::array<double, 3> quarterLeft{};
     bool link = true;            // « Conserver les proportions » pour les poignées d'angle
     // Interpolation choisie dans la barre d'options ; tant que rien n'y est choisi, celle de Préférences › Général ›
     // Interpolation de l'image (ToolState::followInterpolation, PhotoCraft #15898)

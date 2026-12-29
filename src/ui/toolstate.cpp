@@ -763,6 +763,10 @@ void TransformState::preset(img::Turn turn)
         }
         return;
     }
+    const int way = turn == T::Rotate90Cw ? 1 : turn == T::Rotate90Ccw ? -1 : 0;
+    const bool follows = way != 0 && quarterTurns * way > 0 && quarterLeft == std::array{scaleX, scaleY, angle};
+    quarterTurns = follows ? (quarterTurns + way) % 4 : way;
+    if (follows && std::abs(quarterTurns) == 3 && angle == 0) scaleX = -scaleX, scaleY = -scaleY, angle = 180;
     const double quarter = std::fmod(std::abs(angle), 180.0);
     const bool upright = skewX == 0 && skewY == 0 && std::abs(quarter - 90) < 1e-6;
     switch (turn) {
@@ -776,6 +780,8 @@ void TransformState::preset(img::Turn turn)
     angle = std::fmod(angle, 360.0);
     if (angle > 180) angle -= 360;
     if (angle <= -180) angle += 360;
+    if (std::abs(quarterTurns) == 2 && scaleX > 0 && scaleY > 0 && std::abs(angle - 180) < 1e-9) scaleX = -scaleX, scaleY = -scaleY, angle = 0;
+    quarterLeft = {scaleX, scaleY, angle};
 }
 
 void TransformState::setReference(QPointF source)
