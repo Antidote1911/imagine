@@ -2351,8 +2351,10 @@ QWidget* OptionsBar::typePage(Tool tool)
     page.color->setFixedSize(24, 20);
     page.color->setToolTip(tr("Définir la couleur du texte"));
     connect(page.color, &QToolButton::clicked, this, [this] {
-        const QColor c = ColorPickerDialog::getColor(tools_->textColor(), this, tr("Sélecteur de couleurs (Couleur du texte)"), true);
-        if (!c.isValid()) return;
+        const QColor c = ColorPickerDialog::getColor(tools_->textColor(), this, tr("Sélecteur de couleurs (Couleur du texte)"),
+            [this](const QColor& tried) { emit textColorTried(tried); }, ColorPickerDialog::Light::Free);
+        emit textColorTried({});
+        if (!c.isValid() || tools_->textMask) return; // un masque de texte n'a pas de couleur
         tools_->setTextColor(c);
         refresh();
         emit textOptionsChanged();
@@ -2564,7 +2566,9 @@ void OptionsBar::shapeAppearanceRow(ShapePage& page)
             emit shapeFillChanged();
         };
         menu->addAction(QObject::tr("Couleur…"), this, [this, paint] {
-            const QColor c = ColorPickerDialog::getColor(tools_->shape.fill.isValid() ? tools_->shape.fill : tools_->foreground, this, tr("Sélecteur de couleurs (Couleur de remplissage)"), true);
+            const QColor c = ColorPickerDialog::getColor(tools_->shape.fill.isValid() ? tools_->shape.fill : tools_->foreground, this, tr("Sélecteur de couleurs (Couleur de remplissage)"),
+                [this](const QColor& tried) { emit shapeColorTried(false, tried); }, ColorPickerDialog::Light::Free);
+            emit shapeColorTried(false, {});
             if (c.isValid()) paint(c);
         })->setObjectName(QStringLiteral("shapeOptionsFillSolid"));
         menu->addAction(QObject::tr("Dégradé…"), this, &OptionsBar::shapeFillGradientRequested)->setObjectName(QStringLiteral("shapeOptionsFillGradient"));
@@ -2595,7 +2599,9 @@ void OptionsBar::shapeAppearanceRow(ShapePage& page)
         };
         menu->addAction(tr("Couleur…"), this, [this, paint] {
             const QColor start = tools_->shape.stroke.isValid() ? tools_->shape.stroke : QColor(Qt::black);
-            const QColor c = ColorPickerDialog::getColor(start, this, tr("Sélecteur de couleurs (Couleur du contour)"), true);
+            const QColor c = ColorPickerDialog::getColor(start, this, tr("Sélecteur de couleurs (Couleur du contour)"),
+                [this](const QColor& tried) { emit shapeColorTried(true, tried); }, ColorPickerDialog::Light::Free);
+            emit shapeColorTried(true, {});
             if (c.isValid()) paint(c);
         });
         auto* gradient = menu->addAction(QObject::tr("Dégradé…"), this, [this] { emit shapeStrokePaintRequested(img::FillContent::Kind::Gradient); });

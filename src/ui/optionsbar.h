@@ -126,6 +126,8 @@ signals:
     void homeRequested();
     void mixerCommand(const QString& id); // Charger ou Nettoyer la forme : la commande qui s'enregistre dans une action
     void familyHovered(const QString& family);
+    void shapeColorTried(bool stroke, const QColor& color); // de même, le fond ou le contour de la forme
+    void textColorTried(const QColor& color); // sélecteur de couleurs du texte ouvert ; invalide : l'essai finit
     void toolLetterTyped(char key, bool shift); // une lettre d'outil tapée dans Adoucissement ou dans le sélecteur d'outils prédéfinis
     void brushSettingsToggled(); // bouton du panneau Paramètres de forme
     void removeAnswered(bool apply); // outil Retirer : ✓ ou ⊘ pour les traits en attente

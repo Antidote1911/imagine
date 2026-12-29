@@ -539,7 +539,10 @@ private:
     QPointer<CanvasWidget> familyCanvas_;
     QPointer<CanvasWidget> lastCanvas_; // le document actif avant celui-ci (currentChanged)
     void previewTextFamily(const QString& family);
+    void previewTextColor(const QColor& color);
     bool maskShown_ = false; // ToolState::textMask, tel que les panneaux le montrent
+    void previewShapeColor(bool stroke, const QColor& color);
+    std::function<void(const QColor&)> shapeTrial_; // couleur de forme en cours de choix (shapeColorTrial)
     void followTextAntialias();
     void syncTextOptions(); // la couleur de premier plan ou d'arrière-plan a changé
 public:

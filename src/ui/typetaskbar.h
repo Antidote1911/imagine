@@ -23,6 +23,7 @@ public:
 
 signals:
     void familyHovered(const QString& family);
+    void textColorTried(const QColor& color); // sélecteur de couleurs du texte ouvert ; invalide : l'essai finit
     void changed();       // un réglage du texte a changé (ToolState::text)
     void propertiesRequested(); // Plus de propriétés
     void sizesHeld(bool restore); // début d'un glissement sur des corps différents ; restore : Échap, les rendre

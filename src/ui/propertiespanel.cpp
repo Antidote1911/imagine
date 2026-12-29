@@ -1557,6 +1557,7 @@ void PropertiesPanel::textSections(QVBoxLayout* v)
     section(v, tr("Caractère"))->addWidget(character_);
     connect(character_, &CharacterPanel::changed, this, change);
     connect(character_, &CharacterPanel::familyHovered, this, &PropertiesPanel::familyHovered);
+    connect(character_, &CharacterPanel::textColorTried, this, &PropertiesPanel::textColorTried);
     connect(character_, &CharacterPanel::orientationRequested, this, &PropertiesPanel::orientationRequested);
     character_->bindJapaneseFeatures(commands_(QStringLiteral("type.openType.proportionalMetrics")), commands_(QStringLiteral("type.openType.kana")),
                                      commands_(QStringLiteral("type.openType.romanItalics")));

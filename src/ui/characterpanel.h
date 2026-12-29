@@ -52,6 +52,7 @@ public:
 
 signals:
     void familyHovered(const QString& family);
+    void textColorTried(const QColor& color); // sélecteur de couleurs du texte ouvert ; invalide : l'essai finit
     void changed();
     void orientationRequested();
 

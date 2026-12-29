@@ -4961,6 +4961,33 @@ void editShapeFillGradient(QWidget* parent, Session* session, int index, const T
     else emit session->pixelsChanged(session->docRect());
 }
 
+std::function<void(const QColor&)> shapeColorTrial(Session* session, int index, bool stroke, img::ShapeStroke outline)
+{
+    const img::Layer& layer = session->doc().layer(index);
+    outline.paint.reset();
+    return [=, s = QPointer<Session>(session), uid = layer.uid, fill = layer.fill, opacity = layer.fillOpacity, none = layer.noFill, was = layer.stroke](const QColor& c) {
+        if (!s || s->isTransforming() || index >= s->doc().layerCount()) return;
+        img::Layer& l = s->doc().layer(index);
+        if (l.uid != uid || !l.shape || !l.fill || l.pixelsLocked()) return;
+        l.fill = fill;
+        l.fillOpacity = opacity;
+        l.noFill = none;
+        l.stroke = was;
+        if (c.isValid() && stroke) {
+            l.stroke = outline;
+            l.stroke->color = toolRgb(c, true);
+        } else if (c.isValid()) {
+            img::FillContent f = *fill;
+            f.kind = img::FillContent::Kind::Solid;
+            f.color = img::codedRgb(s->docColor(toToolColor(c)));
+            if (opacity == 0) l.fillOpacity = 255; // sans fond : la couleur lui en donne un
+            l.noFill = false;
+            return s->setLayerFill(index, f);
+        }
+        emit s->pixelsChanged(s->docRect());
+    };
+}
+
 // Une forme sans fond garde le sien sous une opacité de fond nulle, comme à la lecture d'un PSD
 void setupShapeFillMenu(QToolButton* button, QWidget* parent, Session* session, int index, const ToolState* tools, const QString& prefix)
 {
@@ -4988,7 +5015,9 @@ void setupShapeFillMenu(QToolButton* button, QWidget* parent, Session* session, 
     menu->addAction(QObject::tr("Couleur…"), parent, [=] {
         auto* s = target();
         if (!s) return;
-        const QColor c = ColorPickerDialog::getColor(codedColor(s->doc().layer(index).fill->color), parent, QObject::tr("Sélecteur de couleurs (couleur de fond)"), true);
+        const auto trial = shapeColorTrial(s, index, false);
+        const QColor c = ColorPickerDialog::getColor(codedColor(s->doc().layer(index).fill->color), parent, QObject::tr("Sélecteur de couleurs (couleur de fond)"), trial, ColorPickerDialog::Light::Free);
+        trial({});
         if (c.isValid()) paint(c);
     })->setObjectName(prefix + QStringLiteral("Solid"));
     menu->addAction(QObject::tr("Dégradé…"), parent, [=] {
@@ -5025,7 +5054,9 @@ void setupShapeStrokeMenu(QToolButton* button, QWidget* parent, Session* session
         auto* s = target();
         if (!s) return;
         const auto rgb = s->doc().layer(index).stroke.value_or(img::ShapeStroke{}).color;
-        const QColor c = ColorPickerDialog::getColor(codedColor(rgb), parent, QObject::tr("Sélecteur de couleurs (couleur du contour)"), true);
+        const auto trial = shapeColorTrial(s, index, true, s->doc().layer(index).stroke.value_or(img::ShapeStroke{}));
+        const QColor c = ColorPickerDialog::getColor(codedColor(rgb), parent, QObject::tr("Sélecteur de couleurs (couleur du contour)"), trial, ColorPickerDialog::Light::Free);
+        trial({});
         if (c.isValid()) paint(c);
     })->setObjectName(prefix + QStringLiteral("Solid"));
     menu->addAction(QObject::tr("Dégradé…"), parent, [=] {

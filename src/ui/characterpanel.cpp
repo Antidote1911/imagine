@@ -322,8 +322,10 @@ CharacterPanel::CharacterPanel(ToolState* tools, QWidget* parent, bool propertie
     }
     for (QDoubleSpinBox* s : {vscale_, hscale_, shift_}) connect(s, &QDoubleSpinBox::valueChanged, this, [this] { read(); });
     connect(color_, &QToolButton::clicked, this, [this] {
-        const QColor c = ColorPickerDialog::getColor(tools_->textColor(), this, tr("Sélecteur de couleurs (couleur du texte)"), true);
-        if (!c.isValid()) return;
+        const QColor c = ColorPickerDialog::getColor(tools_->textColor(), this, tr("Sélecteur de couleurs (couleur du texte)"),
+            [this](const QColor& tried) { emit textColorTried(tried); }, ColorPickerDialog::Light::Free);
+        emit textColorTried({});
+        if (!c.isValid() || tools_->textMask) return; // un masque de texte n'a pas de couleur
         tools_->setTextColor(c);
         refresh();
         emit changed();

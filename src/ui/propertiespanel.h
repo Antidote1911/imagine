@@ -75,6 +75,7 @@ signals:
     void dynamicTextSwitched(bool on);
     void dynamicSpacingChanged(bool words, double value); // fraction : 1 = 100 %
     void familyHovered(const QString& family);
+    void textColorTried(const QColor& color); // sélecteur de couleurs du texte ouvert ; invalide : l'essai finit
     void orientationRequested();
     void rulerUnitRequested(int unit);
     void mergeShapesRequested();

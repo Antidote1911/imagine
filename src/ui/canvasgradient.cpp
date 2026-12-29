@@ -760,6 +760,22 @@ void CanvasWidget::liveRelease()
     liveGradientCommit(g.layer, f, gradientOpacityStops() ? label("Modifier le remplissage en dégradé") : name, always, kLineEdit);
 }
 
+// Le calque montre la couleur en cours de choix pour cet arrêt ; invalide : son dégradé revient (PhotoCraft #9886)
+std::function<void(const QColor&)> CanvasWidget::stopColorTrial(int layer, int stop) const
+{
+    const img::Layer& l = session_->doc().layer(layer);
+    return [s = QPointer<Session>(session_), layer, stop, uid = l.uid, was = l.fill](const QColor& c) {
+        if (!s || layer >= s->doc().layerCount()) return;
+        img::Layer& now = s->doc().layer(layer);
+        if (now.uid != uid || !now.fill || now.pixelsLocked()) return;
+        img::FillContent f = *was;
+        if (c.isValid() && img::setLiveStopColor(f, stop, toolRgb(c, true))) return s->setLayerFill(layer, f);
+        if (now.fill == was) return;
+        now.fill = was;
+        emit s->pixelsChanged(s->docRect());
+    };
+}
+
 // Double-clic sur un arrêt ou une fin : le Sélecteur de couleurs de cet arrêt (#17505), un état « Modifier la couleur de
 // l'arrêt de couleur » (#17495)
 bool CanvasWidget::liveDoubleClick(QPointF pos)
@@ -780,7 +796,9 @@ bool CanvasWidget::liveDoubleClick(QPointF pos)
     liveDrag_ = {};
     emit gradientGestureChanged();
     const std::array<float, 3> c = stops[static_cast<size_t>(i)].color;
-    const QColor picked = ColorPickerDialog::getColor(codedColor(c), this, tr("Sélecteur de couleurs"), ColorPickerDialog::Light::Bounded);
+    const auto trial = stopColorTrial(layer, i);
+    const QColor picked = ColorPickerDialog::getColor(codedColor(c), this, tr("Sélecteur de couleurs"), trial, ColorPickerDialog::Light::Bounded);
+    trial({});
     if (!picked.isValid() || layer >= session_->doc().layerCount() || !session_->doc().layer(layer).fill) return true;
     img::FillContent f = *session_->doc().layer(layer).fill;
     if (img::setLiveStopColor(f, i, toolRgb(picked, true)))

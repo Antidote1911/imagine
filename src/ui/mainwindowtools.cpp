@@ -646,6 +646,39 @@ void MainWindow::previewTextFamily(const QString& family)
     if (familyCanvas_) familyCanvas_->previewTextFamily(family);
 }
 
+void MainWindow::previewTextColor(const QColor& color)
+{
+    familyOwner_ = nullptr;
+    familyCanvas_ = currentCanvas();
+    if (familyCanvas_) familyCanvas_->previewTextColor(color);
+}
+
+// Le calque de forme actif montre la couleur en cours de choix dans la barre d'options, sans étape d'historique (PhotoCraft #9886)
+void MainWindow::previewShapeColor(bool stroke, const QColor& color)
+{
+    if (!color.isValid()) {
+        if (auto trial = std::exchange(shapeTrial_, {})) trial({});
+        return;
+    }
+    if (!shapeTrial_) {
+        Session* s = idleSession();
+        const img::Layer* l = s ? s->doc().activeLayer() : nullptr;
+        if (!l || !l->shape) return;
+        ToolState::ShapeSettings o = tools_.shape;
+        o.stroke = color;
+        o.strokePaint.reset();
+        if (o.strokeWidth <= 0) o.strokeWidth = 3; // comme la couleur validée
+        img::ShapeStroke outline = ToolState::shapeStroke(o).value_or(img::ShapeStroke{});
+        if (l->stroke) {
+            const float width = l->stroke->width > 0 ? l->stroke->width : outline.width;
+            outline = *l->stroke;
+            outline.width = width;
+        }
+        shapeTrial_ = shapeColorTrial(s, s->doc().active(), stroke, outline);
+    }
+    shapeTrial_(color);
+}
+
 void MainWindow::applyTextOptions(const QString& label)
 {
     if (CanvasWidget* c = currentCanvas(); c && !c->isStroking()) c->applyTextOptions(label);
@@ -1911,6 +1944,7 @@ ContextTaskBar* MainWindow::buildTaskBar(const QString& kind, CanvasWidget* c)
     if (kind == QLatin1String("type")) {
         auto* t = new TypeTaskBar(&tools_, dynamicText_, c);
         connect(t, &TypeTaskBar::familyHovered, this, &MainWindow::previewTextFamily);
+        connect(t, &TypeTaskBar::textColorTried, this, &MainWindow::previewTextColor);
         connect(t, &TypeTaskBar::propertiesRequested, this, &MainWindow::showProperties);
         connect(t, &TypeTaskBar::changed, this, [this] {
             optionsBar_->refresh();

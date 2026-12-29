@@ -333,6 +333,7 @@ public:
     void correctWord(int from, int to, const QString& replacement);
     std::optional<spell::Misspelling> spellingAt(QPointF docPos) const;
     void previewTextFamily(const QString& family); // famille vide : rétablir les pixels du document
+    void previewTextColor(const QColor& color);    // de même, le sélecteur de couleurs ouvert ; invalide : rétablir
     void previewParagraphs(const img::ParaPatch& change); // les paragraphes de la saisie avec ces réglages ; vide : fin de l'aperçu
     void showTextOptions(); // met dans ToolState les réglages du point d'insertion, de la sélection, du calque ou de l'outil
     bool presetForNewText() const; // l'outil prédéfini Texte choisi passe avant le calque de texte actif (ToolState::chosenType)
@@ -595,6 +596,7 @@ public:
     int liveGradientLayer() const;   // le calque Dégradé dont la ligne est montrée, ou -1
     using LiveGradientStop = Session::GradientStop;
     bool gradientOpacityStops() const { return tools_->gradientOpacityStops; }
+    std::function<void(const QColor&)> stopColorTrial(int layer, int stop) const;
     void setGradientOpacityStops(bool on);
     LiveGradientStop liveGradientSelection() const;
     void setLiveGradientSelection(LiveGradientStop stop);
@@ -1164,6 +1166,7 @@ private:
     struct FamilyPreview {
         QString requested;
         std::optional<img::ParaPatch> paragraphs; // à la place d'une police
+        QColor color;                             // de même, valide
         uint64_t revision = 0;
         bool rendering = false;
         std::unique_ptr<img::Document> shown;

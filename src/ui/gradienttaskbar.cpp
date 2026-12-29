@@ -276,7 +276,9 @@ void GradientTaskBar::editStop()
     }
     const auto uid = l->uid;
     const auto c = stop.color;
-    const QColor picked = ColorPickerDialog::getColor(codedColor(c), canvas_, tr("Sélecteur de couleurs"), ColorPickerDialog::Light::Bounded);
+    const auto trial = canvas_->stopColorTrial(canvas_->session()->doc().active(), sel.index);
+    const QColor picked = ColorPickerDialog::getColor(codedColor(c), canvas_, tr("Sélecteur de couleurs"), trial, ColorPickerDialog::Light::Bounded);
+    trial({});
     l = target();
     if (!picked.isValid() || !l || l->uid != uid) return;
     auto f = *l->fill;

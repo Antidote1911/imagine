@@ -152,8 +152,10 @@ TypeTaskBar::TypeTaskBar(ToolState* tools, QAction* dynamic, QWidget* parent) : 
     color_->setFixedSize(26, 22);
     l->addWidget(color_);
     connect(color_, &QToolButton::clicked, this, [this] {
-        const QColor c = ColorPickerDialog::getColor(tools_->textColor(), window(), tr("Sélecteur de couleurs (couleur du texte)"), true);
-        if (!c.isValid()) return;
+        const QColor c = ColorPickerDialog::getColor(tools_->textColor(), window(), tr("Sélecteur de couleurs (couleur du texte)"),
+            [this](const QColor& tried) { emit textColorTried(tried); }, ColorPickerDialog::Light::Free);
+        emit textColorTried({});
+        if (!c.isValid() || tools_->textMask) return; // un masque de texte n'a pas de couleur
         tools_->setTextColor(c);
         refresh();
         emit changed();

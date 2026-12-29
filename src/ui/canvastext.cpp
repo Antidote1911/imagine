@@ -1297,6 +1297,7 @@ void CanvasWidget::clearFamilyPreview()
     ++preview.revision;
     preview.requested.clear();
     preview.paragraphs.reset();
+    preview.color = QColor();
     if (!preview.shown) return;
     preview.shown.reset();
     preview.layout.reset();
@@ -1313,6 +1314,20 @@ void CanvasWidget::previewTextFamily(const QString& family)
     ++preview.revision;
     preview.requested = family;
     preview.paragraphs.reset();
+    preview.color = QColor();
+    if (!preview.rendering) renderFamilyPreview();
+}
+
+// La couleur en cours de choix se voit sur le texte qu'elle prendra, sans étape d'historique (PhotoCraft #9886)
+void CanvasWidget::previewTextColor(const QColor& color)
+{
+    if (!color.isValid() || !textTarget() || (text_ && text_->mask)) return clearFamilyPreview();
+    auto& preview = familyPreview_;
+    if (preview.color == color) return;
+    ++preview.revision;
+    preview.requested = QStringLiteral("\u25a0");
+    preview.paragraphs.reset();
+    preview.color = color;
     if (!preview.rendering) renderFamilyPreview();
 }
 
@@ -1324,6 +1339,7 @@ void CanvasWidget::previewParagraphs(const img::ParaPatch& change)
     ++preview.revision;
     preview.requested = QStringLiteral("\u00b6");
     preview.paragraphs = change;
+    preview.color = QColor();
     if (!preview.rendering) renderFamilyPreview();
 }
 
@@ -1386,31 +1402,54 @@ void CanvasWidget::renderFamilyPreview()
     const auto& doc = session_->doc();
     const int i = text_ ? text_->layer : doc.activeOrNone();
     if (i < 0 || i >= doc.layerCount() || !doc.layer(i).text) return clearFamilyPreview();
-    const auto& layer = doc.layer(i);
-    auto t = std::make_shared<img::TextContent>(*layer.text);
-    const auto [a, b] = text_ ? textBytes() : std::pair<size_t, size_t>{0, t->text.size()};
-    if (preview.paragraphs) t->restyleParagraphs(a, b, [&](img::ParaStyle& s) { preview.paragraphs->apply(s); });
-    else tools_->previewTextFamily(*t, a, b, preview.requested);
-    if (*t == *layer.text) return clearFamilyPreview();
-    auto result = std::make_shared<img::Layer>();
-    result->pixels.setColor(layer.pixels.color());
-    result->text = std::move(t);
+    // Une couleur ira à tous les calques de texte choisis, si aucun n'est verrouillé (applyLayerTextOptions)
+    using Drawn = std::vector<std::pair<int, img::Layer>>;
+    const auto result = std::make_shared<Drawn>();
+    for (int k = 0; k < doc.layerCount(); ++k) {
+        const img::Layer& layer = doc.layer(k);
+        const bool chosen = preview.color.isValid() && !text_ && layer.text && doc.isSelected(k);
+        if (k != i && !chosen) continue;
+        if (preview.color.isValid() && !text_ && (layer.allLocks() & img::LockAll)) return clearFamilyPreview();
+        auto t = std::make_shared<img::TextContent>(*layer.text);
+        auto [a, b] = text_ ? textBytes() : std::pair<size_t, size_t>{0, t->text.size()};
+        if (preview.paragraphs) t->restyleParagraphs(a, b, [&](img::ParaStyle& s) { preview.paragraphs->apply(s); });
+        else if (preview.color.isValid()) {
+            if (a == b) a = 0, b = t->text.size(); // au point d'insertion : à tout le texte, comme applyTextOptions
+            tools_->previewTextColor(*t, a, b, preview.color);
+        } else tools_->previewTextFamily(*t, a, b, preview.requested);
+        if (*t == *layer.text) continue;
+        auto& drawn = result->emplace_back(k, img::Layer{}).second;
+        drawn.pixels.setColor(layer.pixels.color());
+        drawn.text = std::move(t);
+    }
+    if (result->empty()) {
+        // La couleur en place : les pixels du document, sans fermer l'essai
+        if (!preview.color.isValid()) return clearFamilyPreview();
+        preview.shown.reset();
+        preview.layout.reset();
+        onPixelsChanged(std::exchange(preview.damage, QRect()));
+        return update();
+    }
     preview.rendering = true;
     // Le travailleur ne connaît ni la vue ni la session. Leur fermeture n'attend pas le calcul.
     auto* watcher = new QFutureWatcher<void>(this);
-    connect(watcher, &QFutureWatcher<void>::finished, this, [this, watcher, result, i, revision = preview.revision] {
+    connect(watcher, &QFutureWatcher<void>::finished, this, [this, watcher, result, revision = preview.revision] {
         watcher->deleteLater();
         auto& current = familyPreview_;
         current.rendering = false;
         if (current.requested.isEmpty()) return;
         if (current.revision != revision) return renderFamilyPreview();
         current.shown = std::make_unique<img::Document>(session_->doc());
-        auto& target = current.shown->layer(i);
-        const auto bounds = img::contentBounds(target).united(img::contentBounds(*result));
-        target.text = result->text;
-        target.pixels = std::move(result->pixels);
-        target.x = target.y = 0;
-        if (text_) current.layout = layoutText(*target.text);
+        img::Rect bounds;
+        for (auto& [k, drawn] : *result) {
+            if (k >= current.shown->layerCount()) continue;
+            auto& target = current.shown->layer(k);
+            bounds = bounds.united(img::contentBounds(target)).united(img::contentBounds(drawn));
+            target.text = drawn.text;
+            target.pixels = std::move(drawn.pixels);
+            target.x = target.y = 0;
+            if (text_) current.layout = layoutText(*target.text);
+        }
         const QRect damage(bounds.x, bounds.y, bounds.w, bounds.h);
         onPixelsChanged(std::exchange(current.damage, damage).united(damage));
         update();
@@ -1419,7 +1458,7 @@ void CanvasWidget::renderFamilyPreview()
     watcher->setFuture(job->future());
     QThreadPool::globalInstance()->start([result, job] {
         job->start();
-        renderTextLayer(*result);
+        for (auto& [k, drawn] : *result) renderTextLayer(drawn);
         job->finish();
     });
 }

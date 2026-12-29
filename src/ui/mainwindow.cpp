@@ -591,6 +591,8 @@ void MainWindow::createBars()
     // Outils Texte
     connect(optionsBar_, &OptionsBar::warpTextRequested, this, [this] { commands_[QStringLiteral("type.warpText")]->trigger(); });
     connect(optionsBar_, &OptionsBar::familyHovered, this, &MainWindow::previewTextFamily);
+    connect(optionsBar_, &OptionsBar::textColorTried, this, &MainWindow::previewTextColor);
+    connect(optionsBar_, &OptionsBar::shapeColorTried, this, &MainWindow::previewShapeColor);
     connect(optionsBar_, &OptionsBar::textOptionsChanged, this, [this] {
         if (CanvasWidget* c = currentCanvas(); c && c->textTarget()) {
             applyTextOptions();
@@ -1310,6 +1312,7 @@ void MainWindow::createDocks()
     connect(propertiesPanel_, &PropertiesPanel::dynamicTextSwitched, this, &MainWindow::switchDynamicText);
     connect(propertiesPanel_, &PropertiesPanel::dynamicSpacingChanged, this, &MainWindow::setDynamicSpacing);
     connect(propertiesPanel_, &PropertiesPanel::familyHovered, this, &MainWindow::previewTextFamily);
+    connect(propertiesPanel_, &PropertiesPanel::textColorTried, this, &MainWindow::previewTextColor);
     connect(propertiesPanel_, &PropertiesPanel::orientationRequested, optionsBar_, &OptionsBar::textOrientationRequested);
     connect(propertiesPanel_, &PropertiesPanel::rulerUnitRequested, this, &MainWindow::setRulerUnit);
     connect(propertiesPanel_, &PropertiesPanel::message, this, [this](const QString& text) { statusBar()->showMessage(text, 8000); });
@@ -1712,6 +1715,7 @@ void MainWindow::createDocks()
     paragraphPanel_ = new ParagraphPanel(&tools_);
     // Au texte en cours de saisie, sinon au calque de texte actif (quel que soit l'outil, comme Photoshop)
     connect(characterPanel_, &CharacterPanel::familyHovered, this, &MainWindow::previewTextFamily);
+    connect(characterPanel_, &CharacterPanel::textColorTried, this, &MainWindow::previewTextColor);
     connect(characterPanel_, &CharacterPanel::changed, this, [this] { applyTextOptions(); });
     connect(characterPanel_, &CharacterPanel::orientationRequested, optionsBar_, &OptionsBar::textOrientationRequested);
     connect(paragraphPanel_, &ParagraphPanel::changed, this, [this] { applyTextOptions(); });

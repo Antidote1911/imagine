@@ -932,6 +932,7 @@ struct ToolState {
     void setTextFamily(const QString& family);
     void dropShapeAxes(); // les axes de largeur et d'inclinaison choisis
     void previewTextFamily(img::TextContent& t, size_t from, size_t to, const QString& family) const;
+    void previewTextColor(img::TextContent& t, size_t from, size_t to, const QColor& color) const;
     void setTextStyle(const QString& style); // retire l'axe de graisse choisi : le style donne la sienne (PhotoCraft)
     void setTextAxis(const std::string& tag, double value);
     bool mixedAxis(const std::string& tag) const;

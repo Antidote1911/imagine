@@ -1591,6 +1591,16 @@ void ToolState::previewTextFamily(img::TextContent& t, size_t from, size_t to, c
     applyCharChange(t, from, to, patch);
 }
 
+void ToolState::previewTextColor(img::TextContent& t, size_t from, size_t to, const QColor& color) const
+{
+    img::CharPatch patch;
+    patch.fields = img::CharPatch::Color;
+    patch.value = textShown;
+    patch.value.color = toolRgb(color, true);
+    patch.value.inks.reset();
+    applyCharChange(t, from, to, patch);
+}
+
 void ToolState::applyTextChange(img::TextContent& t, size_t from, size_t to, std::optional<Range> paragraphs) const
 {
     applyCharChange(t, from, to, textChange());
