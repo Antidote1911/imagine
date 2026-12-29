@@ -342,7 +342,7 @@ private slots:
         // Un calque de remplissage actif sert encore d'image là où rien d'autre n'est dessous, mais une image passe avant lui
         s->addLayer();
         s->doc().activeLayer()->name = "Couleur";
-        s->doc().activeLayer()->fill = img::FillContent{};
+        s->doc().activeLayer()->fill = std::make_shared<const img::FillContent>();
         s->commit(QStringLiteral("Couleur"));
         QVERIFY(s->doc().activeLayer()->fill);
         drag(c, {{10, 10}, {200, 150}, {395, 295}});
