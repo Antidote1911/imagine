@@ -26,6 +26,25 @@ class UiTest449Fichiers : public UiTests {
     }
 
 private slots:
+    // Deux fenêtres d'Imagine : enregistrer les réglages de l'une garde ceux que l'autre a changés (PhotoCraft #475)
+    void otherWindowsSettingsAreKept()
+    {
+        Preferences().save();
+        Preferences here = Preferences::load(), there = Preferences::load();
+        QCOMPARE(here, there);
+        const int states = here.historyStates;
+        there.historyStates = states + 7;
+        there.save();
+        here.largeTabs = !here.largeTabs;
+        here.save();
+        Preferences now = Preferences::load();
+        QCOMPARE(now.historyStates, states + 7);
+        QCOMPARE(now.largeTabs, here.largeTabs);
+        here.historyStates = states + 1; // changé ici aussi : le dernier enregistré l'emporte
+        here.save();
+        QCOMPARE(Preferences::load().historyStates, states + 1);
+    }
+
     // Le dossier pas mis sur disque : le fichier est enregistré, et la barre d'état le dit (PhotoCraft #5420, #9440)
     void folderNotOnDiskIsTold()
     {
