@@ -329,6 +329,43 @@ private slots:
         }
     }
 
+    // Un dégradé montré avec les pixels de Photoshop se redessine quand le masque qui le cadre est transformé (PhotoCraft #6808)
+    void transformedFillDropsItsStoredPixels()
+    {
+        MainWindow w;
+        w.show();
+        CanvasWidget* canvas = w.newDocument(60, 40, false);
+        Session* s = canvas->session();
+        s->doc().activeLayer()->pixels.fillRect({0, 0, 40, 40}, {0, 0, 200, 255});
+        s->commit(QStringLiteral("Remplir"));
+        img::FillContent f;
+        f.kind = img::FillContent::Kind::Gradient;
+        s->combineSelection(img::Mask::rect(60, 40, {0, 0, 20, 40}), img::Mask::Op::Replace, QStringLiteral("Rectangle de sélection"));
+        s->newFillLayer(f, QStringLiteral("Dégradé"), QStringLiteral("Dégradé"));
+        s->deselect();
+        img::Layer& l = *s->doc().activeLayer();
+        QVERIFY(l.mask && l.fill);
+        img::Plane p;
+        p.pixels.fillRect({0, 0, 60, 40}, {0, 200, 0, 255});
+        l.fillRendering = std::make_shared<const img::Layer::FillRendering>(img::Layer::FillRendering{l.fill, p});
+        s->commit(QStringLiteral("Rendu"));
+        QVERIFY(l.showsFillRendering());
+        // Un remplissage seul n'a pas de boîte : il se transforme avec d'autres calques
+        s->selectAllLayers();
+        w.command(QStringLiteral("layer.groupLayers"))->trigger();
+        QVERIFY(s->doc().activeLayer()->group);
+        QVERIFY(canvas->beginTransform());
+        w.tools().transform.scaleX = 0.5;
+        emit canvas->transformChanged();
+        canvas->commitTransform();
+        QVERIFY(!s->doc().layer(1).showsFillRendering());
+        const auto shown = mergedAt(s->doc(), 14, 20);
+        QVERIFY(shown.a > 0 && shown.r == shown.g && shown.g == shown.b); // le dégradé noir et blanc
+        s->undo();
+        QVERIFY(s->doc().layer(1).showsFillRendering());
+        s->setUnsaved(false);
+    }
+
     // Réinitialiser les transformations ramène aussi les masques de l'objet
     void resetTransformMovesTheMasksBack()
     {

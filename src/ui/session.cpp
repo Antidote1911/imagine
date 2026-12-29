@@ -9250,6 +9250,7 @@ img::Document Session::transformPreview(const img::Document& doc, const Floating
             if (warp) img::bendPath(layer.vmask->path, map);
             else img::mapVectorMask(*layer.vmask, map);
         }
+        if (layer.mask || layer.vmask) layer.fillRendering.reset();
     };
     if (f.members.empty()) {
         move(f.layer, f.original, f.source, f.selection.empty() ? nullptr : &doc.layer(f.layer), f.bare);
@@ -9325,6 +9326,7 @@ void Session::endTransform(const img::Affine* m, img::Resample method, const QSt
                 if (l.group || l.adjustment || l.filterLayer || l.fill) {
                     if (l.mask) l.mask->eachCarried(!l.group, [&](img::LayerMask& one) { img::transformMask(one, *m, maskMethod); });
                     img::transformVectorMask(l, *m);
+                    if (l.mask || l.vmask) l.fillRendering.reset(); // le cadre du dégradé a changé (PhotoCraft #6808)
                     return;
                 }
                 if (img::transformSmartLayer(l, img::homographyOf(*m), objectMethod)) return; // un objet dynamique est refait depuis son contenu
@@ -9435,6 +9437,7 @@ void Session::endTransformProjective(const img::Homography& h, img::Resample met
                 if (l.group || l.adjustment || l.filterLayer || l.fill) {
                     if (l.mask) l.mask->eachCarried(!l.group, [&](img::LayerMask& one) { img::projectMask(one, h, maskMethod); });
                     if (l.vmask && l.vmask->linked) img::mapVectorMask(*l.vmask, map);
+                    if (l.mask || l.vmask) l.fillRendering.reset(); // le cadre du dégradé a changé (PhotoCraft #6808)
                     return;
                 }
                 if (img::transformSmartLayer(l, h, objectMethod)) return;
@@ -9691,6 +9694,7 @@ void Session::endTransformWarp(const img::Warp& w, img::Resample method, const Q
                 if (l.group || l.adjustment || l.filterLayer || l.fill) {
                     if (l.mask) l.mask->eachCarried(!l.group, [&](img::LayerMask& one) { img::warpLayerMask(one, w, method); });
                     if (l.vmask && l.vmask->linked) img::bendPath(l.vmask->path, map);
+                    if (l.mask || l.vmask) l.fillRendering.reset(); // le cadre du dégradé a changé (PhotoCraft #6808)
                     return;
                 }
                 if (!img::warpSmartObject(l, w)) {
