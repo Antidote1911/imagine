@@ -972,6 +972,7 @@ private:
     // « Réduire » : le groupe de panneaux ne garde que ses onglets, ses voisins de colonne prennent sa place
     void reduceGroup(ads::CDockAreaWidget* area, bool on);
     void fitReducedGroups();
+    void watchBottomRows();
     void refreshColumns();
     void columnMenu(QPoint at, const QString& label, const std::function<void()>& run);
     void addColumnRows(QMenu& menu); // les réglages des colonnes, à la fin des menus de tête, d'onglet et d'icône

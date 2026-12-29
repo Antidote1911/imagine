@@ -177,6 +177,48 @@ private slots:
         QTRY_VERIFY(channels->isClosed());
     }
 
+    // Le bord haut des rangées placées sous les documents les redimensionne toutes (PhotoCraft #28300)
+    void topEdgeResizesEveryBottomRow()
+    {
+        MainWindow w;
+        QVERIFY(shown(w));
+        w.newDocument(100, 80, true);
+        auto* manager = w.findChild<ads::CDockManager*>();
+        ads::CDockWidget *paths = dockOf(w, "paths"), *channels = dockOf(w, "channels");
+        ads::CDockAreaWidget* upper = manager->addDockWidget(ads::BottomDockWidgetArea, paths, manager->centralWidget()->dockAreaWidget());
+        ads::CDockAreaWidget* lower = manager->addDockWidget(ads::BottomDockWidgetArea, channels, upper);
+        QTRY_VERIFY(upper->isVisible() && lower->isVisible());
+        QTest::qWait(50);
+        auto* split = qobject_cast<QSplitter*>(upper->parentWidget());
+        QVERIFY(split && lower->parentWidget() == split);
+        const auto drag = [&](QWidget* above, int by) {
+            QSplitterHandle* handle = split->handle(split->indexOf(above));
+            const QPoint from = handle->rect().center(), start = handle->mapToGlobal(from);
+            QTest::mousePress(handle, Qt::LeftButton, {}, from);
+            for (int i = 1; i <= 4; ++i) QTest::mouseMove(handle, handle->mapFromGlobal(start + QPoint(0, by * i / 4)));
+            QTest::mouseRelease(handle, Qt::LeftButton, {}, handle->mapFromGlobal(start + QPoint(0, by)));
+        };
+        drag(upper, 2000); // au plus bas
+        const int least[] = {upper->height(), lower->height()};
+        drag(upper, -240);
+        const int tall[] = {upper->height(), lower->height()};
+        QVERIFY2(tall[0] > least[0] + 60 && tall[1] > least[1] + 60, qPrintable(QStringLiteral("%1 %2 -> %3 %4").arg(least[0]).arg(least[1]).arg(tall[0]).arg(tall[1])));
+        QVERIFY(std::abs(tall[0] + tall[1] - least[0] - least[1] - 240) <= 3);
+        drag(upper, 120);
+        QVERIFY(upper->height() < tall[0] - 30 && lower->height() < tall[1] - 30);
+        drag(upper, 2000);
+        QCOMPARE(upper->height(), least[0]);
+        QCOMPARE(lower->height(), least[1]);
+        // La barre entre les deux rangées ne change qu'elles
+        drag(upper, -240);
+        const int before[] = {upper->height(), lower->height()};
+        const int documents = manager->centralWidget()->dockAreaWidget()->height();
+        drag(lower, 40);
+        QCOMPARE(upper->height(), before[0] + 40);
+        QCOMPARE(lower->height(), before[1] - 40);
+        QCOMPARE(manager->centralWidget()->dockAreaWidget()->height(), documents);
+    }
+
     // Balance des couleurs : « Conserver la luminosité » confirmé sert à la boîte et aux calques suivants, pas celui d'une boîte annulée
     void colorBalanceKeepsLuminosityChoice()
     {

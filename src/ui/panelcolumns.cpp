@@ -725,6 +725,69 @@ void MainWindow::refreshColumns()
         area->layout()->setContentsMargins(0, top ? kHeaderHeight : 0, 0, 0);
     }
     fitReducedGroups();
+    watchBottomRows();
+}
+
+// Le bord haut des rangées de panneaux placées sous les documents les redimensionne toutes, à proportion de leur hauteur du début
+// du glisser, chacune dans ses limites (PhotoCraft #28300). Le séparateur, lui, ne changerait que la première.
+void MainWindow::watchBottomRows()
+{
+    struct Rows : QObject {
+        QSplitter* split;
+        QList<int> start;
+        explicit Rows(QSplitter* s) : QObject(s), split(s)
+        {
+            setObjectName(QStringLiteral("bottomRows"));
+            QObject::connect(s, &QSplitter::splitterMoved, this, [this](int, int index) { share(index); });
+        }
+        bool eventFilter(QObject*, QEvent* e) override
+        {
+            if (e->type() == QEvent::MouseButtonPress) start = split->sizes();
+            return false;
+        }
+        void share(int index)
+        {
+            const int documents = documentsIndex(split);
+            if (documents < 0 || index <= documents) return;
+            for (int i = documents + 1; i < index; ++i)
+                if (!split->widget(i)->isHidden()) return; // la barre entre deux rangées : ces deux-là seulement
+            QList<int> sizes = split->sizes(), rows;
+            const QList<int>& before = start.size() == sizes.size() ? start : sizes;
+            int room = 0;
+            for (int i = index; i < split->count(); ++i)
+                if (!split->widget(i)->isHidden()) {
+                    rows << i;
+                    room += sizes[i];
+                }
+            if (rows.size() < 2) return;
+            // Une rangée arrêtée par sa limite laisse le reste aux autres
+            for (bool stopped = true; stopped && !rows.isEmpty();) {
+                stopped = false;
+                qint64 total = 0;
+                for (int i : std::as_const(rows)) total += std::max(1, before[i]);
+                int left = room;
+                for (int i : std::as_const(rows)) {
+                    const QWidget* w = split->widget(i);
+                    const int want = i == rows.last() ? left : static_cast<int>(room * std::max(1, before[i]) / total);
+                    const int kept = std::max(std::min(want, w->maximumHeight()), std::max(w->minimumHeight(), w->minimumSizeHint().height()));
+                    sizes[i] = kept;
+                    left -= kept;
+                    if (kept == want) continue;
+                    room -= kept;
+                    rows.removeOne(i);
+                    stopped = true;
+                    break;
+                }
+            }
+            split->setSizes(sizes);
+        }
+    };
+    for (QSplitter* split : dm_->findChildren<QSplitter*>()) {
+        if (split->orientation() != Qt::Vertical || documentsIndex(split) < 0) continue;
+        auto* rows = static_cast<Rows*>(split->findChild<QObject*>(QStringLiteral("bottomRows"), Qt::FindDirectChildrenOnly));
+        if (!rows) rows = new Rows(split);
+        for (int i = 1; i < split->count(); ++i) split->handle(i)->installEventFilter(rows);
+    }
 }
 
 // ADS n'a pas de zone réduite à ses onglets : le panneau de devant est caché, et la hauteur de la zone tenue par
