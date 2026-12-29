@@ -730,17 +730,23 @@ std::optional<ToolState::Turn> ToolState::turnFor(const QObject* session, QSize 
 void TransformState::preset(img::Turn turn)
 {
     using T = img::Turn;
+    if (quad && (turn == T::FlipHorizontal || turn == T::FlipVertical)) {
+        // Haut et bas debout, les deux autres côtés à plat : un quart de tour, qui se reflète comme à l'écran
+        const auto along = [this](size_t from, size_t to, bool upright) {
+            const QPointF d = (*quad)[to] - (*quad)[from];
+            const double off = upright ? std::atan2(std::abs(d.x()), std::abs(d.y())) : std::atan2(std::abs(d.y()), std::abs(d.x()));
+            return std::hypot(d.x(), d.y()) > 1e-9 && qRadiansToDegrees(off) < 1e-6;
+        };
+        const bool quarter = along(0, 1, true) && along(3, 2, true) && along(0, 3, false) && along(1, 2, false);
+        if ((turn == T::FlipHorizontal) != quarter) scaleAlongSides(-1, 1);
+        else scaleAlongSides(1, -1);
+        return;
+    }
     if (quad) {
         const QPointF c = pivot();
         for (QPointF& p : *quad) {
             const QPointF d = p - c;
-            switch (turn) {
-            case T::Rotate180: p = c - d; break;
-            case T::Rotate90Cw: p = c + QPointF(-d.y(), d.x()); break;
-            case T::Rotate90Ccw: p = c + QPointF(d.y(), -d.x()); break;
-            case T::FlipHorizontal: p = c + QPointF(-d.x(), d.y()); break;
-            case T::FlipVertical: p = c + QPointF(d.x(), -d.y()); break;
-            }
+            p = turn == T::Rotate180 ? c - d : turn == T::Rotate90Cw ? c + QPointF(-d.y(), d.x()) : c + QPointF(d.y(), -d.x());
         }
         return;
     }
@@ -794,19 +800,52 @@ int TransformState::anchor() const
 TransformState::Readout TransformState::readout() const
 {
     if (!quad || box.width() <= 0 || box.height() <= 0) return {scaleX, scaleY, angle, skewX, skewY};
-    const QPointF u = ((*quad)[1] - (*quad)[0]) / box.width(), v = ((*quad)[3] - (*quad)[0]) / box.height();
-    // Le côté haut suit l'angle plus l'inclinaison verticale, qu'on garde ; le côté gauche donne la hauteur et l'inclinaison
-    double turned = std::atan2(u.y(), u.x()) - qDegreesToRadians(skewY);
-    double sx = std::hypot(u.x(), u.y()) * std::cos(qDegreesToRadians(skewY));
-    const double cs = std::cos(turned), sn = std::sin(turned);
-    const double gx = v.x() * cs + v.y() * sn;
-    double sy = -v.x() * sn + v.y() * cs;
-    const double lean = std::abs(sy) < 1e-12 ? 0 : qRadiansToDegrees(std::atan(gx / sy));
-    // Reflétée, elle se lit par la largeur ou la hauteur négative qui laisse l'angle le plus près de zéro
-    const double other = std::remainder(turned + std::numbers::pi, 2 * std::numbers::pi);
-    turned = std::remainder(turned, 2 * std::numbers::pi);
-    if (sy < 0 && std::abs(other) < std::abs(turned)) sx = -sx, sy = -sy, turned = other;
-    return {sx, sy, qRadiansToDegrees(turned), lean, skewY};
+    const std::array<QPointF, 4>& q = *quad;
+    if (kept) {
+        bool same = true;
+        for (size_t i = 0; i < 3; ++i) {
+            const QPointF off = q[i + 1] - q[0] - kept->second[i];
+            same = same && std::hypot(off.x(), off.y()) < 1e-6;
+        }
+        if (same) return kept->first;
+    }
+    // Le plus long du haut et du bas, le plus long de la gauche et de la droite ; à égalité le bas et la droite (PhotoCraft #28330)
+    const auto longer = [](QPointF a, QPointF b) { return std::hypot(b.x(), b.y()) >= std::hypot(a.x(), a.y()) - 1e-9 ? b : a; };
+    const QPointF u = longer(q[1] - q[0], q[2] - q[3]) / box.width(), v = longer(q[3] - q[0], q[2] - q[1]) / box.height();
+    const double wide = std::hypot(u.x(), u.y()), high = std::hypot(v.x(), v.y());
+    const auto lean = [](double by, double along) { return std::abs(along) < 1e-12 ? 0 : qRadiansToDegrees(std::atan(by / along)); };
+    // Un côté à plat ou debout : l'angle est nul, une boîte retournée se lit en tailles négatives
+    if (std::abs(u.y()) <= 1e-6 * wide) return {u.x(), v.y(), 0, lean(v.x(), v.y()), 0};
+    if (std::abs(v.x()) <= 1e-6 * high) return {u.x(), v.y(), 0, 0, lean(u.y(), u.x())};
+    const double turned = std::atan2(u.y(), u.x()), cs = std::cos(turned), sn = std::sin(turned);
+    const double gx = v.x() * cs + v.y() * sn, sy = -v.x() * sn + v.y() * cs;
+    return {wide, sy, qRadiansToDegrees(turned), lean(gx, sy), 0};
+}
+
+void TransformState::keepReadout(const Readout& shown)
+{
+    if (!quad) return;
+    const std::array<QPointF, 4>& q = *quad;
+    kept.emplace(shown, std::array{q[1] - q[0], q[2] - q[0], q[3] - q[0]});
+}
+
+void TransformState::scaleAlongSides(double kx, double ky)
+{
+    const auto h = homography();
+    if (!h) return;
+    // Le point de référence de la boîte ne va pas toujours au pivot : au centre, c'est la moyenne des coins
+    const QPointF to = pivot();
+    const auto back = h->inverted();
+    if (!back) return;
+    const auto [cx, cy] = back->apply(to.x(), to.y());
+    std::array<QPointF, 4> moved;
+    const std::array<QPointF, 4> corners{box.topLeft(), box.topRight(), box.bottomRight(), box.bottomLeft()};
+    for (size_t i = 0; i < 4; ++i) {
+        const auto [x, y] = h->apply(cx + (corners[i].x() - cx) * kx, cy + (corners[i].y() - cy) * ky);
+        if (!std::isfinite(x) || !std::isfinite(y)) return;
+        moved[i] = {x, y};
+    }
+    quad = moved;
 }
 
 void TransformState::resize(bool horizontal, double factor, bool linked)
@@ -823,32 +862,27 @@ void TransformState::resize(bool horizontal, double factor, bool linked)
     if (linked && k > 0) { // la même échelle partout garde la forme
         const QPointF c = pivot();
         for (QPointF& p : *quad) p = c + (p - c) * k;
+        keepReadout({now.scaleX * k, now.scaleY * k, now.angle, now.skewX, now.skewY});
         return;
     }
-    // Un seul côté : le long des axes de la boîte, à travers sa perspective
-    const auto h = homography();
-    if (!h) return;
-    const QPointF c = reference();
     const double kx = horizontal ? k : linked ? std::abs(k) : 1, ky = horizontal ? (linked ? std::abs(k) : 1) : k;
-    std::array<QPointF, 4> to;
-    const std::array<QPointF, 4> corners{box.topLeft(), box.topRight(), box.bottomRight(), box.bottomLeft()};
-    for (size_t i = 0; i < 4; ++i) {
-        const auto [x, y] = h->apply(c.x() + (corners[i].x() - c.x()) * kx, c.y() + (corners[i].y() - c.y()) * ky);
-        if (!std::isfinite(x) || !std::isfinite(y)) return;
-        to[i] = {x, y};
-    }
-    quad = to;
+    scaleAlongSides(kx, ky);
+    const QPointF d = (*quad)[0] + (*quad)[2] - (*quad)[1] - (*quad)[3];
+    if (std::hypot(d.x(), d.y()) < 1e-6) keepReadout({now.scaleX * kx, now.scaleY * ky, now.angle, now.skewX, now.skewY});
 }
 
 void TransformState::turnTo(double degrees)
 {
     if (quad) {
-        const double turn = qDegreesToRadians(degrees - readout().angle), cs = std::cos(turn), sn = std::sin(turn);
+        Readout now = readout();
+        const double turn = qDegreesToRadians(degrees - now.angle), cs = std::cos(turn), sn = std::sin(turn);
         const QPointF c = pivot();
         for (QPointF& p : *quad) {
             const QPointF d = p - c;
             p = c + QPointF(d.x() * cs - d.y() * sn, d.x() * sn + d.y() * cs);
         }
+        now.angle = degrees;
+        keepReadout(now);
     } else angle = degrees;
 }
 
@@ -871,8 +905,11 @@ void TransformState::skewTo(double x, double y)
             const double u = (d.x() * a[3] - d.y() * a[1]) / det, v = (d.y() * a[0] - d.x() * a[2]) / det;
             p = c + QPointF(b[0] * u + b[1] * v, b[2] * u + b[3] * v);
         }
-    } else skewX = x;
-    skewY = y; // en coins libres aussi : la barre lit la boîte avec elle
+        keepReadout({now.scaleX, now.scaleY, now.angle, x, y});
+    } else {
+        skewX = x;
+        skewY = y;
+    }
 }
 
 void TransformState::movePivotTo(QPointF to)
@@ -900,7 +937,9 @@ img::Affine TransformState::matrix() const
 void TransformState::makeQuad()
 {
     if (quad) return;
+    const Readout shown = readout();
     quad = std::array<QPointF, 4>{map(box.topLeft()), map(box.topRight()), map(box.bottomRight()), map(box.bottomLeft())};
+    keepReadout(shown);
 }
 
 std::optional<img::Homography> TransformState::boxProjection() const

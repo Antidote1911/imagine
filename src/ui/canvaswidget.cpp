@@ -9036,6 +9036,7 @@ bool CanvasWidget::repeatTransform(const TransformState& last, bool samePoint)
         for (QPointF& c : *t.quad) c += shift;
     }
     t.skewY = last.skewY;
+    t.kept = last.kept;
     t.method = last.method;
     commitTransform(tr("Répéter la transformation")); // comme l'historique de Photoshop (PhotoCraft #17860)
     std::tie(t.method, t.methodPicked) = barMethod;

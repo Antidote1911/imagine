@@ -373,6 +373,137 @@ private slots:
         crop.width = crop.height = {};
         c->session()->setUnsaved(false);
     }
+
+    // Une boîte en coins libres se reflète le long de ses axes, comme à l'écran quand ses côtés sont droits (PhotoCraft #20787)
+    void distortedFlip418()
+    {
+        const auto near = [](QPointF a, QPointF b) { return std::hypot(a.x() - b.x(), a.y() - b.y()) < 1e-6; };
+        const auto boxed = [](double angle) {
+            TransformState t;
+            t.start(QRectF(200, 200, 500, 300));
+            t.angle = angle;
+            return t;
+        };
+        // Tournée de 30° : les coins échangent leurs places deux à deux, rien ne bouge
+        for (const auto turn : {img::Turn::FlipHorizontal, img::Turn::FlipVertical}) {
+            TransformState t = boxed(30);
+            t.makeQuad();
+            const auto q = *t.quad;
+            t.preset(turn);
+            const std::array<size_t, 4> to = turn == img::Turn::FlipHorizontal ? std::array<size_t, 4>{1, 0, 3, 2} : std::array<size_t, 4>{3, 2, 1, 0};
+            for (size_t i = 0; i < 4; ++i) QVERIFY(near((*t.quad)[i], q[to[i]]));
+        }
+        // Un quart de tour : l'horizontale de l'écran, qui est la verticale de la boîte
+        TransformState t = boxed(90);
+        t.makeQuad();
+        auto q = *t.quad;
+        const QPointF p = t.pivot();
+        t.preset(img::Turn::FlipHorizontal);
+        for (size_t i = 0; i < 4; ++i) QVERIFY(near((*t.quad)[i], {2 * p.x() - q[i].x(), q[i].y()}));
+        // Un coin tiré : plus un quart de tour, donc ses propres axes, et deux fois la même symétrie la ramène
+        t = boxed(90);
+        t.makeQuad();
+        (*t.quad)[2] += QPointF(-30, 40);
+        t.setPivot((*t.quad)[0]);
+        q = *t.quad;
+        t.preset(img::Turn::FlipHorizontal);
+        const QPointF along = q[1] - q[0], moved = (*t.quad)[1] - q[0]; // à l'envers sur la même droite, en perspective
+        QVERIFY(QPointF::dotProduct(along, moved) < 0);
+        QVERIFY(std::abs(along.x() * moved.y() - along.y() * moved.x()) < 1e-6 * std::hypot(along.x(), along.y()) * std::hypot(moved.x(), moved.y()));
+        t.preset(img::Turn::FlipHorizontal);
+        for (size_t i = 0; i < 4; ++i) QVERIFY(std::hypot((*t.quad)[i].x() - q[i].x(), (*t.quad)[i].y() - q[i].y()) < 1e-3);
+    }
+
+    // Les champs d'une boîte distordue lisent ses plus longs côtés ; valeurs mesurées par PhotoCraft (#28330)
+    void distortedFields418()
+    {
+        const auto shows = [](const TransformState& t, const std::array<double, 5>& want) {
+            const auto r = t.readout();
+            const std::array<double, 5> got{r.scaleX * 100, r.scaleY * 100, r.angle, r.skewX, r.skewY};
+            bool same = true;
+            for (size_t i = 0; i < 5; ++i) same = same && std::abs(got[i] - want[i]) < 0.011;
+            if (!same) qInfo() << got[0] << got[1] << got[2] << got[3] << got[4];
+            return same;
+        };
+        TransformState start;
+        start.start(QRectF(200, 200, 500, 300));
+        const auto pulled = [&](TransformState t, std::initializer_list<std::pair<size_t, QPointF>> by) {
+            t.makeQuad();
+            for (const auto& [i, d] : by) (*t.quad)[i] += d;
+            return t;
+        };
+        const std::array<double, 5> plain{100, 100, 0, 0, 0};
+        QVERIFY(shows(pulled(start, {{0, {100, 50}}}), plain));
+        QVERIFY(shows(pulled(start, {{1, {-100, 50}}}), plain));
+        QVERIFY(shows(pulled(start, {{2, {-100, -50}}}), plain));
+        QVERIFY(shows(pulled(start, {{3, {100, -50}}}), plain));
+        QVERIFY(shows(pulled(start, {{2, {100, 50}}}), {120.42, 113.50, 4.76, 20.71, 0}));
+        QVERIFY(shows(pulled(start, {{1, {0, 50}}, {2, {0, 50}}}), {100, 100, 0, 0, 5.71}));
+        QVERIFY(shows(pulled(start, {{1, {0, -90}}}), {100, 130, 0, 0, -10.20}));
+        QVERIFY(shows(pulled(start, {{0, {100, 0}}, {1, {-100, 0}}}), {100, 100, 0, 18.43, 0}));
+        // Demi-tour : ce qui a été tapé, puis des tailles négatives une fois penchée
+        TransformState half = start;
+        half.turnTo(180);
+        QVERIFY(shows(pulled(half, {}), {100, 100, 180, 0, 0}));
+        QVERIFY(shows(pulled(half, {{0, {60, 0}}, {1, {60, 0}}}), {-100, -100, 0, 11.31, 0}));
+        TransformState flipped = start;
+        flipped.preset(img::Turn::FlipHorizontal);
+        QVERIFY(shows(pulled(flipped, {}), {-100, 100, 0, 0, 0}));
+        QVERIFY(shows(pulled(flipped, {{0, {100, -50}}}), {120.42, -113.50, 175.24, -20.71, 0}));
+        TransformState leaning = start;
+        leaning.skewTo(0, 10);
+        QVERIFY(shows(pulled(leaning, {}), {100, 100, 0, 0, 10}));
+        QVERIFY(shows(pulled(leaning, {{0, {60, 0}}, {1, {60, 0}}}), {101.54, 101.95, 10, -1.31, 0}));
+        // Ce qu'on tape dans une boîte distordue y reste, et un déplacement ne le change pas
+        TransformState t = pulled(start, {{2, {100, 50}}});
+        t.turnTo(30);
+        QVERIFY(shows(t, {120.42, 113.50, 30, 20.71, 0}));
+        t.skewTo(t.readout().skewX, 12);
+        QVERIFY(shows(t, {120.42, 113.50, 30, 20.71, 12}));
+        t.movePivotTo({10, 20});
+        QVERIFY(shows(t, {120.42, 113.50, 30, 20.71, 12}));
+    }
+
+    // Une taille de grille hors de 1 à 50 : l'alerte, la valeur la plus proche, et la boîte reste ouverte (PhotoCraft #12502)
+    void customGridLimits418()
+    {
+        MainWindow w;
+        CanvasWidget* c = open(w);
+        QVERIFY(c);
+        Session* s = c->session();
+        s->addLayer();
+        s->doc().activeLayer()->pixels.fillRect({100, 100, 120, 80}, img::Rgba8{255, 0, 0, 255});
+        s->commit(QStringLiteral("Carré"));
+        w.command(QStringLiteral("edit.transform.warp"))->trigger();
+        auto* grid = w.findChild<QComboBox*>(QStringLiteral("warpGrid"));
+        QString alert;
+        bool stayed = false;
+        QTimer::singleShot(0, &w, [&] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if (!dlg || dlg->objectName() != QLatin1String("warpCustomGridDialog")) return;
+            auto* columns = dlg->findChild<QDoubleSpinBox*>(QStringLiteral("warpGridColumns"));
+            columns->setFocus();
+            columns->selectAll();
+            QTest::keyClicks(columns, QStringLiteral("80"));
+            QTimer::singleShot(50, &w, [&] {
+                if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+                    alert = box->text();
+                    box->accept();
+                }
+            });
+            dlg->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+            QTest::qWait(150);
+            stayed = dlg->isVisible() && columns->value() == 50;
+            columns->setValue(2);
+            dlg->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+        });
+        emit grid->activated(grid->findData(-1));
+        QVERIFY2(alert.contains(QStringLiteral("50")), qPrintable(alert));
+        QVERIFY(stayed);
+        QVERIFY(w.tools().transform.hasWarpGrid(2, 3));
+        c->cancelTransform();
+        s->setUnsaved(false);
+    }
 };
 
 static const UiTestsIn<UiTest418ObjetsA> registered;

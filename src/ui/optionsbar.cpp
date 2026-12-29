@@ -3982,7 +3982,12 @@ void OptionsBar::openCustomWarpGrid()
     form->addRow(tr("Colonnes :"), columns);
     form->addRow(tr("Lignes :"), rows);
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
-    connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::accepted, &dlg, [&] {
+        const bool good = columns->hasAcceptableInput() && rows->hasAcceptableInput();
+        columns->interpretText();
+        rows->interpretText();
+        if (good) dlg.accept(); // sinon l'alerte d'abord, la boîte reste ouverte (PhotoCraft #12502)
+    });
     connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
     auto* box = new QVBoxLayout(&dlg);
     box->addLayout(form);

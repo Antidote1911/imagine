@@ -586,7 +586,7 @@ struct TransformState {
     TransformState overDocument() const; // la même transformation sur une boîte droite, pour la répéter ailleurs
     // Edition › Transformation › Rotation et Symétrie pendant la boîte (PhotoCraft) : elles changent la boîte, pas le
     // calque. Une symétrie suit les axes de la boîte ; tournée d'un quart de tour, sans inclinaison, elle suit l'écran
-    // (#19621). En coins libres, les coins tournent autour du point de référence ou s'y reflètent.
+    // (#19621). En coins libres aussi : l'écran quand les quatre côtés sont droits, sinon les axes de la boîte (#20787).
     void preset(img::Turn turn);
     // Point de référence dans la boîte de départ (vide : le centre). La rotation et l'échelle avec Alt se font autour de
     // lui ; il suit la boîte. Le déplacer ne change pas les pixels.
@@ -604,12 +604,16 @@ struct TransformState {
     // Les neuf places de la grille (0 en haut à gauche, 4 le centre, 8 en bas à droite) ; -1 : ailleurs
     QPointF anchorPoint(int i) const { return {box.left() + box.width() * (i % 3) / 2, box.top() + box.height() * (i / 3) / 2}; }
     int anchor() const;
-    // Taille (facteurs), angle et inclinaisons montrés par la barre. En coins libres, lus sur le côté haut et le côté gauche ;
-    // la saisie agit alors sur les coins, autour du point de référence (PhotoCraft, BoxState::parts)
+    // Taille (facteurs), angle et inclinaisons montrés par la barre. En coins libres, lus sur les côtés les plus longs (PhotoCraft
+    // #28330) ; la saisie agit alors sur les coins, autour du point de référence (PhotoCraft, BoxState::parts)
     struct Readout {
         double scaleX = 1, scaleY = 1, angle = 0, skewX = 0, skewY = 0;
     };
     Readout readout() const;
+    // Des coins libres venus des champs montrent ce qui a été saisi, jusqu'à ce qu'on les déforme (kept)
+    void keepReadout(const Readout& shown);
+    std::optional<std::pair<Readout, std::array<QPointF, 3>>> kept; // la lecture, et les trois autres coins depuis le premier
+    void scaleAlongSides(double kx, double ky); // coins libres : le long des axes de la boîte, à travers sa perspective
     void resize(bool horizontal, double factor, bool linked); // lié, une boîte déformée garde sa forme (#28334)
     void turnTo(double degrees);
     void skewTo(double x, double y);
