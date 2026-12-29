@@ -731,20 +731,22 @@ bool convertToIndexed(Document& doc, const IndexedOptions& o, const std::string&
         if (error) *error = "257";
         return false;
     }
-    int transparent = -1;
-    if (clear && pal.size() < 256) {
-        transparent = static_cast<int>(pal.size());
-        pal.push_back({255, 255, 255});
-    }
+    const int transparent = clear && pal.size() < 256 ? static_cast<int>(pal.size()) : -1;
     std::vector<uint8_t> entries = quantize(px, doc.width(), pal, o.dither, o.amount, transparent);
     // Du blanc au noir, une fois les couleurs choisies : à égale distance de deux entrées, un pixel prend la première de la liste
     // d'avant (PhotoCraft #27172). Uniforme garde son ordre là où il n'a pas été mesuré
     if (o.palette == PaletteKind::Web || (o.palette == PaletteKind::Uniform && o.colors >= 8 && !clear))
-        whiteFirst(std::span(pal).first(transparent >= 0 ? static_cast<size_t>(transparent) : pal.size()), entries);
+        whiteFirst(std::span(pal).first(pal.size()), entries);
     // Les couleurs imposées ouvrent la table d'une palette calculée, du blanc au noir elles aussi (PhotoCraft #29055)
     const bool computed = o.palette == PaletteKind::Exact || o.palette == PaletteKind::Perceptual || o.palette == PaletteKind::Selective || o.palette == PaletteKind::Adaptive;
     if (computed && (o.forced == ForcedColors::Primaries || o.forced == ForcedColors::Web))
         if (const size_t head = o.forced == ForcedColors::Web ? 216 : 8; pal.size() >= head) whiteFirst(std::span(pal).first(head), entries);
+    if (transparent >= 0) {
+        // L'entrée transparente s'ajoute après le choix des entrées : aucun pixel opaque ne la prend. Sa couleur est celle du cache,
+        // blanche sans cache ; elle se voit partout où la transparence est ignorée (PhotoCraft #29063)
+        const auto level = [&](size_t k) { return matte ? static_cast<uint8_t>(std::lround(unit((*matte)[k]) * 255.f)) : uint8_t{255}; };
+        pal.push_back({level(0), level(1), level(2)});
+    }
     singleLayer(doc, ColorMode::Indexed, px, transparent >= 0 ? index : background, transparent < 0);
     if (rgb) doc.color.setProfile(rgb);
     if (transparent >= 0 && o.palette == PaletteKind::Exact) doc.layer(0).locks = kIndexLocks;
@@ -759,12 +761,13 @@ namespace {
 // Au-delà de la table : noir
 Rgb8 shownEntry(const ColorTable& t, size_t i) { return i < t.colors.size() ? t.colors[i] : Rgb8{0, 0, 0}; }
 
-// L'entrée la plus proche, la première à égalité
+// L'entrée la plus proche d'un pixel opaque, la première à égalité ; jamais l'entrée transparente, sauf si elle est seule (PhotoCraft #29063)
 uint8_t nearestEntry(const ColorTable& t, const Rgb8& c)
 {
     size_t entry = 0;
     int best = 1 << 30;
     for (size_t k = 0; k < t.colors.size(); ++k) {
+        if (static_cast<int>(k) == t.transparent && t.colors.size() > 1) continue;
         int d = 0;
         for (size_t j = 0; j < 3; ++j) d += (t.colors[k][j] - c[j]) * (t.colors[k][j] - c[j]);
         if (d < best) best = d, entry = k;
@@ -776,10 +779,8 @@ uint8_t nearestEntry(const ColorTable& t, const Rgb8& c)
 
 std::optional<Rgb8> opaqueEntry(const ColorTable& table, const Rgb8& c)
 {
-    ColorTable opaque = table;
-    if (opaque.transparent >= 0 && static_cast<size_t>(opaque.transparent) < opaque.colors.size()) opaque.colors.erase(opaque.colors.begin() + opaque.transparent);
-    if (opaque.colors.empty()) return std::nullopt;
-    return opaque.colors[nearestEntry(opaque, c)];
+    if (table.colors.empty() || (table.colors.size() == 1 && table.transparent == 0)) return std::nullopt;
+    return table.colors[nearestEntry(table, c)];
 }
 
 namespace {
@@ -823,11 +824,16 @@ std::optional<int> IndexedSource::entry(int x, int y) const
     const Rgba8 p = layer_.pixelAt(x, y);
     if (p.a < 128 || !from_) return std::nullopt;
     const Rgb8 c = straightRgb(p);
-    if (known_ && known_->extent().contains(x, y))
-        if (const uint8_t i = known_->at(x, y); shownEntry(*from_, i) == c) return i;
-    const auto [it, fresh] = nearest_.try_emplace(rgbKey(c), uint8_t{0});
-    if (fresh) it->second = nearestEntry(*from_, c);
-    return it->second;
+    const auto near = [&c](std::unordered_map<uint32_t, uint8_t>& found, const ColorTable& table) {
+        const auto [it, fresh] = found.try_emplace(rgbKey(c), uint8_t{0});
+        if (fresh) it->second = nearestEntry(table, c);
+        return static_cast<int>(it->second);
+    };
+    std::optional<int> i;
+    if (known_ && known_->extent().contains(x, y) && shownEntry(*from_, known_->at(x, y)) == c) i = known_->at(x, y);
+    if (!i) i = near(nearest_, *from_);
+    // Un pixel opaque ne prend pas l'entrée transparente de la table du document peint
+    return to_ && *i == to_->transparent ? near(replaced_, *to_) : *i;
 }
 
 Rgba8 IndexedSource::at(int x, int y) const
@@ -870,6 +876,7 @@ void recordPaintedIndices(DocumentColor& color, Rect document, const Plane& laye
                         if (source.at(x, y) == now) entry = source.entry(x, y);
                     // L'entrée d'une source gardée telle quelle peut avoir une autre couleur dans la table d'aujourd'hui
                     if (entry && shownEntry(*color.table, static_cast<size_t>(*entry)) != c) entry.reset();
+                    if (entry && *entry == color.table->transparent) entry.reset(); // un pixel opaque ne la prend pas
                     if (!entry && same) entry = knownEntry(color, x, y, c);
                     if (!entry) {
                         const auto [it, fresh] = nearest.try_emplace(rgbKey(c), uint8_t{0});

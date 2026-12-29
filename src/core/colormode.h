@@ -74,7 +74,7 @@ private:
     Plane layer_;
     std::shared_ptr<const ColorTable> from_, to_;
     std::shared_ptr<const Mask> known_;
-    mutable std::unordered_map<uint32_t, uint8_t> nearest_;
+    mutable std::unordered_map<uint32_t, uint8_t> nearest_, replaced_; // d'après la table de la source, d'après celle du document peint
 };
 // Garde dans color les entrées des pixels peints depuis source sur layer, qui était before : peint où covered le dit, même
 // sans changement de couleur. Seules les tuiles de la zone r (document) sont refaites.
