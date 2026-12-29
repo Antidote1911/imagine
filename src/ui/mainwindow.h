@@ -204,6 +204,7 @@ public:
     // Fichier › Exportation › Tracés vers Illustrator : choix 0 « Limites du document », 1 « Tous les tracés », puis
     // chaque tracé du panneau Tracés (le tracé de travail, les tracés enregistrés, le tracé du calque actif)
     QStringList illustratorPathChoices() const;
+    int illustratorPathChoice() const; // celui du panneau Tracés, sinon tous
     bool exportPathsToIllustrator(int choice, const QString& file);
     // Fichier › Exportation › Tables de correspondance des couleurs
     bool exportColorLookup(const QStringList& files, int gridPoints, const QString& description, const QString& copyright,

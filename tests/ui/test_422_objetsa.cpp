@@ -175,6 +175,57 @@ private slots:
         drag(c, {50, 42}, {50 + 151, 42 + 151}, Qt::ShiftModifier);
         QCOMPARE(at(), QPointF(171, 181));
     }
+
+    // Ajouter un point d'ancrage prend un segment à cinq pixels de l'écran, pas à six (#12732)
+    void addAnchorReach422()
+    {
+        MainWindow w;
+        CanvasWidget* c = open(w);
+        QVERIFY(c);
+        Session* s = c->session();
+        QVERIFY(s->workPathFromPath(img::rectShape(100, 100, 100, 80), QStringLiteral("Plume")));
+        w.setTool(Tool::AddAnchorPoint);
+        const auto knots = [&] { return s->doc().paths.front().path.subpaths.front().knots.size(); };
+        for (const double zoom : {1., 2.}) {
+            if (zoom == 2) w.command(QStringLiteral("view.zoomIn"))->trigger();
+            QCOMPARE(c->zoom(), zoom);
+            drag(c, {140, 100 - 6 / zoom}, {140, 100 - 6 / zoom});
+            QCOMPARE(knots(), size_t(4));
+            drag(c, {140, 100 - 5 / zoom}, {140, 100 - 5 / zoom});
+            QCOMPARE(knots(), size_t(5));
+            s->undo();
+            QCOMPARE(knots(), size_t(4));
+        }
+    }
+
+    // Tracés vers Illustrator : les tracés enregistrés d'abord, le tracé de travail après eux (#13776)
+    void illustratorPathOrder422()
+    {
+        MainWindow w;
+        CanvasWidget* c = open(w);
+        QVERIFY(c);
+        Session* s = c->session();
+        QVERIFY(s->workPathFromPath(img::rectShape(10, 10, 20, 20), QStringLiteral("Plume")));
+        img::NamedPath saved;
+        saved.name = "Tracé 1";
+        saved.path = img::rectShape(200, 50, 30, 30);
+        s->doc().paths.push_back(saved);
+        QCOMPARE(w.illustratorPathChoices().mid(2), (QStringList{QStringLiteral("Tracé 1"), QStringLiteral("Tracé de travail")}));
+        s->setActivePath(0);
+        QCOMPARE(w.illustratorPathChoice(), 3);
+        s->setActivePath(1);
+        QCOMPARE(w.illustratorPathChoice(), 2);
+        s->setActivePath(-1);
+        QCOMPARE(w.illustratorPathChoice(), 1);
+        QTemporaryDir dir;
+        const auto written = [&](int choice) {
+            QFile f(dir.filePath(QStringLiteral("%1.ai").arg(choice)));
+            if (!w.exportPathsToIllustrator(choice, f.fileName()) || !f.open(QIODevice::ReadOnly)) return QByteArray();
+            return f.readAll();
+        };
+        QVERIFY(written(2).contains("200.0000 250.0000 m") && !written(2).contains("10.0000 290.0000 m"));
+        QVERIFY(written(3).contains("10.0000 290.0000 m") && !written(3).contains("200.0000 250.0000 m"));
+    }
 };
 
 static const UiTestsIn<UiTest422ObjetsA> registered;

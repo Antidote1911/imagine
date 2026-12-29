@@ -2287,9 +2287,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
                      if (i == 1 || i == 2) which->insertSeparator(which->count());
                      which->addItem(choices[i], i);
                  }
-                 // Le tracé choisi dans le panneau Tracés, sinon tous
-                 const int row = s->activePath() >= 0 ? 2 + s->activePath() : s->activePath() == Session::kLayerPath && s->hasLayerPath() ? int(choices.size()) - 1 : 1;
-                 which->setCurrentIndex(which->findData(std::min(row, int(choices.size()) - 1)));
+                 which->setCurrentIndex(which->findData(std::min(illustratorPathChoice(), int(choices.size()) - 1)));
                  form->addRow(tr("Tracé :"), which);
                  auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
                  form->addRow(buttons);

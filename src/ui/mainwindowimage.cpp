@@ -880,13 +880,31 @@ void MainWindow::calculationsDialog()
     addCanvas(session);
 }
 
+// Les tracés enregistrés d'abord, puis le tracé de travail (PhotoCraft #13776)
+static std::vector<int> illustratorOrder(const img::Document& d)
+{
+    std::vector<int> order(d.paths.size());
+    std::iota(order.begin(), order.end(), 0);
+    std::ranges::stable_partition(order, [&](int i) { return !d.paths[static_cast<size_t>(i)].work; });
+    return order;
+}
+
+int MainWindow::illustratorPathChoice() const
+{
+    const Session* s = currentSession();
+    if (!s) return 0;
+    const std::vector<int> order = illustratorOrder(s->doc());
+    if (const auto at = std::ranges::find(order, s->activePath()); at != order.end()) return 2 + static_cast<int>(at - order.begin());
+    return s->activePath() == Session::kLayerPath && s->hasLayerPath() ? 2 + static_cast<int>(order.size()) : 1;
+}
+
 QStringList MainWindow::illustratorPathChoices() const
 {
     Session* s = currentSession();
     QStringList out{tr("Limites du document")};
     if (!s) return out;
     QStringList paths;
-    for (const img::NamedPath& p : s->doc().paths) paths << QString::fromStdString(p.name);
+    for (const int i : illustratorOrder(s->doc())) paths << QString::fromStdString(s->doc().paths[static_cast<size_t>(i)].name);
     if (const QString layer = s->layerPathName(); !layer.isEmpty()) paths << layer;
     if (!paths.isEmpty()) out << tr("Tous les tracés") << paths; // sans tracé, les limites seules (PhotoCraft #13776)
     return out;
@@ -904,7 +922,7 @@ bool MainWindow::exportPathsToIllustrator(int choice, const QString& file)
         for (const img::NamedPath& p : d.paths) paths.push_back(&p.path);
         if (layerPath) paths.push_back(layerPath);
     } else if (choice >= 2 && choice - 2 < static_cast<int>(d.paths.size())) {
-        paths.push_back(&d.paths[static_cast<size_t>(choice - 2)].path);
+        paths.push_back(&d.paths[static_cast<size_t>(illustratorOrder(d)[static_cast<size_t>(choice - 2)])].path);
     } else if (choice == 2 + static_cast<int>(d.paths.size()) && layerPath) {
         paths.push_back(layerPath);
     }

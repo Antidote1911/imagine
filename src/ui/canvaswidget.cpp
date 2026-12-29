@@ -12100,8 +12100,9 @@ CanvasWidget::PathGrab CanvasWidget::pathHit(const img::Path& path, QPointF pos,
             if (near(knots[static_cast<size_t>(ki)].anchor, 5)) return {si, ki, 0};
     }
     const QPointF d = toDoc(pos);
+    const double reach = tools_->tool == Tool::AddAnchorPoint ? 5.25 : 4; // cinq points de l'écran, pas six (PhotoCraft #12732)
     for (int si = static_cast<int>(p->subpaths.size()) - 1; si >= 0; --si)
-        if (const auto hit = img::hitSegment(p->subpaths[static_cast<size_t>(si)], {d.x(), d.y()}, 4 / zoom_))
+        if (const auto hit = img::hitSegment(p->subpaths[static_cast<size_t>(si)], {d.x(), d.y()}, reach / zoom_))
             return {si, static_cast<int>(hit->first), 4, hit->second};
     return {};
 }
