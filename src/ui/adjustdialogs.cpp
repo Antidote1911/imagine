@@ -1892,7 +1892,16 @@ bool runLevels(QWidget* parent, Session* session)
     else dlg.addRow(QObject::tr("Paramètre prédéfini :"), presets);
     QComboBox* channel = channelCombo(session, dlg.editingLayer(), state->toneSpace);
     dlg.addRow(QObject::tr("Couche :"), channel);
-    dlg.addRow(new QLabel(QObject::tr("Niveaux d'entrée :")));
+    // Dans la boîte, les niveaux sont encadrés sous Couche (PhotoCraft #25727) ; dans Propriétés, ils ne le sont pas
+    QVBoxLayout* framed = nullptr;
+    if (!dlg.embedded()) {
+        auto* frame = new QGroupBox;
+        frame->setObjectName(QStringLiteral("levelsFrame"));
+        framed = new QVBoxLayout(frame);
+        dlg.addRow(frame);
+    }
+    const auto addRow = [framed, &dlg](QWidget* row) { framed ? framed->addWidget(row) : dlg.addRow(row); };
+    addRow(new QLabel(QObject::tr("Niveaux d'entrée :")));
     const Shared<bool> loading(false);
     const Shared<bool> foreign(false); // une action d'un autre mode vient de poser ses couches
     QSpinBox *inBlack = levelField(0, 253, 0), *inWhite = levelField(2, 255, 255), *outBlack = levelField(0, 255, 0), *outWhite = levelField(0, 255, 255);
@@ -1953,7 +1962,7 @@ bool runLevels(QWidget* parent, Session* session)
     input->setObjectName(QStringLiteral("levelsInputBar"));
     new ClippingDrag(input, session, nullptr, [input] { return input->endpoint(); });
     input->setHistogram(hist[0]);
-    dlg.addRow(input);
+    addRow(input);
     auto* inRow = new QWidget;
     auto* inLayout = new QHBoxLayout(inRow);
     inLayout->setContentsMargins(0, 0, 0, 0);
@@ -1962,16 +1971,16 @@ bool runLevels(QWidget* parent, Session* session)
     inLayout->addWidget(gamma);
     inLayout->addStretch(1);
     inLayout->addWidget(inWhite);
-    dlg.addRow(inRow);
-    dlg.addRow(new QLabel(QObject::tr("Niveaux de sortie :")));
-    dlg.addRow(output);
+    addRow(inRow);
+    addRow(new QLabel(QObject::tr("Niveaux de sortie :")));
+    addRow(output);
     auto* outRow = new QWidget;
     auto* outLayout = new QHBoxLayout(outRow);
     outLayout->setContentsMargins(0, 0, 0, 0);
     outLayout->addWidget(outBlack);
     outLayout->addStretch(1);
     outLayout->addWidget(outWhite);
-    dlg.addRow(outRow);
+    addRow(outRow);
     for (QSpinBox* f : {inBlack, inWhite, outBlack, outWhite}) QObject::connect(f, &QSpinBox::valueChanged, &dlg, store);
     QObject::connect(gamma, &QDoubleSpinBox::valueChanged, &dlg, store);
     QObject::connect(channel, &QComboBox::currentIndexChanged, &dlg, [=] {
