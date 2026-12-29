@@ -5,8 +5,48 @@
 #include "historypanel.h"
 #include "i18n.h"
 #include "imageio.h"
+#include "monitorprofile.h"
 #include "saveformats.h"
 #include "spellingdialog.h"
+#ifdef IMAGINE_COLORD
+#include <QDBusConnection>
+#include <QDBusMetaType>
+#include <QDBusMessage>
+#include <QDBusObjectPath>
+#include <QDBusServer>
+#include <QDBusVariant>
+#include <QDBusVirtualObject>
+#endif
+
+#include <thread>
+
+#ifdef IMAGINE_COLORD
+// Ce que répond colord : deux moniteurs, dont un sans fichier de profil
+class FakeColord : public QDBusVirtualObject {
+    Q_OBJECT
+public:
+    QString file, second;
+    QString introspect(const QString&) const override { return {}; }
+    bool handleMessage(const QDBusMessage& m, const QDBusConnection& bus) override
+    {
+        const QString path = m.path();
+        QVariant answer;
+        if (m.member() == QLatin1String("GetDevicesByKind")) {
+            if (m.arguments().value(0).toString() == QLatin1String("display"))
+                answer = QVariant::fromValue(QList<QDBusObjectPath>{QDBusObjectPath("/d/one"), QDBusObjectPath("/d/two"), QDBusObjectPath("/d/three")});
+        } else if (m.member() == QLatin1String("GetProfileForQualifiers")) {
+            answer = QVariant::fromValue(QDBusObjectPath(path == QLatin1String("/d/one") ? "/p/one" : "/p/two"));
+        } else if (m.member() == QLatin1String("Get") && m.arguments().value(1).toString() == QLatin1String("Metadata")) {
+            const QMap<QString, QString> about{{QStringLiteral("XRANDR_name"), path == QLatin1String("/d/two") ? QStringLiteral("HDMI-1") : QStringLiteral("DP-1")}};
+            answer = QVariant::fromValue(QDBusVariant(QVariant::fromValue(about)));
+        } else if (m.member() == QLatin1String("Get")) {
+            answer = QVariant::fromValue(QDBusVariant(path == QLatin1String("/p/one") ? file : second));
+        }
+        return bus.send(answer.isValid() ? m.createReply(answer) : m.createErrorReply(QDBusError::UnknownMethod, QString()));
+    }
+};
+#endif
+
 // Restes des numéros de texte et cases ouvertes de l'affichage comparés à PhotoCraft
 class UiTest443ObjetsA : public UiTests {
     Q_OBJECT
@@ -306,6 +346,67 @@ private slots:
         w.command(QStringLiteral("edit.preferences.interface"))->trigger();
         QCOMPARE(QSettings().value(QStringLiteral("prefs/uiScale")).toInt(), 150);
         QCOMPARE(Preferences::load().uiScale, 150);
+    }
+
+    // Couleurs… › Profil du moniteur › Automatique : le profil que le bureau donne à l'écran (PhotoCraft #569)
+    void screenProfile443()
+    {
+        const auto restore = qScopeGuard([] { img::setScreenProfile({}); });
+        const auto p3 = img::IccProfile::builtin("display-p3");
+        QVERIFY(!img::displayFilter({}));
+        QVERIFY(!img::setScreenProfile(img::IccProfile::builtin("lab-d50"))); // pas un profil d'écran
+        QVERIFY(img::setScreenProfile(p3) && !img::setScreenProfile(p3));
+        QCOMPARE(monitorprofile::name(), QString::fromStdString(p3->description()));
+        const auto shown = img::displayFilter({});
+        QVERIFY(shown);
+        uint8_t px[4] = {255, 0, 0, 255};
+        shown(px, 1, 1, 4);
+        QVERIFY(px[0] < 250 && px[1] > 20); // le rouge sRVB dans un écran P3
+        // Un profil choisi à la main l'emporte
+        const auto settings = qScopeGuard([saved = img::colorSettings()] { img::colorSettings() = saved; });
+        img::colorSettings().monitor = "srgb";
+        QVERIFY(!img::displayFilter({}));
+        img::colorSettings().monitor = "auto";
+        QVERIFY(img::setScreenProfile({}));
+        QVERIFY(!img::displayFilter({}));
+#ifdef IMAGINE_COLORD
+        // Un colord simulé, par une liaison directe
+        QTemporaryDir dir;
+        const auto file = [&](const char* name, const img::IccProfilePtr& p) {
+            QFile f(dir.filePath(QLatin1String(name)));
+            if (f.open(QIODevice::WriteOnly)) f.write(reinterpret_cast<const char*>(p->bytes().data()), qsizetype(p->bytes().size()));
+            return f.fileName();
+        };
+        qDBusRegisterMetaType<QMap<QString, QString>>();
+        qDBusRegisterMetaType<QList<QDBusObjectPath>>();
+        FakeColord fake;
+        fake.file = file("p3.icc", p3);
+        QDBusServer server;
+        if (!server.isConnected()) QSKIP("pas de D-Bus");
+        QObject::connect(&server, &QDBusServer::newConnection, &server, [&](QDBusConnection bus) { bus.registerVirtualObject(QStringLiteral("/"), &fake, QDBusConnection::SubPath); });
+        const auto ask = [&](const QString& output) {
+            img::IccProfilePtr found;
+            std::atomic_bool done = false;
+            std::thread client([&] {
+                {
+                    const QDBusConnection bus = QDBusConnection::connectToPeer(server.address(), QStringLiteral("colord443"));
+                    found = monitorprofile::fromColord(bus, {}, output);
+                }
+                QDBusConnection::disconnectFromPeer(QStringLiteral("colord443"));
+                done = true;
+            });
+            const bool over = QTest::qWaitFor([&] { return done.load(); }, 20000);
+            client.join();
+            return over ? found : img::IccProfilePtr{};
+        };
+        const auto one = ask(QStringLiteral("DP-1"));
+        QVERIFY(one);
+        QCOMPARE(one->bytes(), p3->bytes());
+        QVERIFY(!ask(QStringLiteral("HDMI-1")) && !ask(QStringLiteral("DP-9")));
+        // Deux moniteurs du même nom, aux profils différents : aucun
+        fake.second = file("srgb.icc", img::IccProfile::builtin("srgb"));
+        QVERIFY(!ask(QStringLiteral("DP-1")) && ask(QStringLiteral("HDMI-1")));
+#endif
     }
 };
 

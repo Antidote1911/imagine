@@ -347,6 +347,8 @@ find_package(Qt6 6.5 REQUIRED COMPONENTS Widgets Svg OpenGL OpenGLWidgets PrintS
 if(UNIX AND NOT APPLE)
     # Demandé par ADS sous Linux ; paquet séparé depuis Qt 6.9 (avant, Qt6::GuiPrivate vient avec Qt6::Gui)
     find_package(Qt6 QUIET COMPONENTS GuiPrivate)
+    # Profil ICC de l'écran, demandé à colord (qtbase ; sans lui, « Automatique » reste en sRVB)
+    find_package(Qt6 QUIET COMPONENTS DBus)
 endif()
 qt_standard_project_setup()
 find_package(harfbuzz CONFIG QUIET)
@@ -566,6 +568,7 @@ add_library(imagine_ui STATIC
     src/ui/channeldialogs.h src/ui/channeldialogs.cpp
     src/ui/calculationspreview.h src/ui/calculationspreview.cpp
     src/ui/mainwindow.h src/ui/mainwindow_p.h src/ui/mainwindowmenus_p.h src/ui/mainwindowaspects_p.h
+    src/ui/monitorprofile.h src/ui/monitorprofile.cpp
     src/ui/mainwindow.cpp src/ui/mainwindowcommands.cpp src/ui/mainwindowmenus.cpp
     src/ui/mainwindowtools.cpp src/ui/mainwindowdocuments.cpp src/ui/mainwindowfiles.cpp
     src/ui/mainwindowedit.cpp src/ui/mainwindowimage.cpp src/ui/mainwindowbatch.cpp
@@ -591,6 +594,10 @@ target_link_libraries(imagine_ui PRIVATE ZLIB::ZLIB JPEG::JPEG harfbuzz::harfbuz
 if(UNIX AND NOT APPLE AND TARGET Qt6::GuiPrivate)
     # QX11Info pour les pipettes sur un bureau X11 sans compositeur.
     target_link_libraries(imagine_ui PRIVATE Qt6::GuiPrivate)
+endif()
+if(TARGET Qt6::DBus)
+    target_link_libraries(imagine_ui PUBLIC Qt6::DBus)
+    target_compile_definitions(imagine_ui PUBLIC IMAGINE_COLORD)
 endif()
 target_link_libraries(imagine_ui PUBLIC imagine_core Qt6::Widgets Qt6::Svg Qt6::OpenGL Qt6::OpenGLWidgets Qt6::PrintSupport Qt6::Network ads::qtadvanceddocking-qt6)
 # Icônes Lucide (licence ISC, licenses/LICENSE-lucide.txt)

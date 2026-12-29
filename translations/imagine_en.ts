@@ -7035,6 +7035,10 @@ Working: %3</translation>
         <source>Désaturer les couleurs du moniteur de :</source>
         <translation>Desaturate Monitor Colors By:</translation>
     </message>
+    <message>
+        <source>Profil de l&apos;écran : %1</source>
+        <translation>Screen profile: %1</translation>
+    </message>
 </context>
 <context>
     <name>CropSettings</name>

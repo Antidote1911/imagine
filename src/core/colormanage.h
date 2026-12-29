@@ -25,7 +25,7 @@ struct ColorSettings {
     bool askMismatch = true, askPaste = true, askMissing = false;
     RenderingIntent intent = RenderingIntent::RelativeColorimetric;
     bool blackPoint = true, dither = true;
-    std::string monitor = "auto"; // profil de l'écran ; « auto » : sRVB
+    std::string monitor = "auto"; // profil de l'écran ; « auto » : celui du bureau (screenProfile), sinon sRVB
     // « Fondre le texte avec un gamma » : le champ (1,00 à 3,00) garde sa valeur quand la case est décochée
     float textGamma = kTextGamma;
     bool textGammaOn = true;
@@ -149,6 +149,9 @@ struct ViewColor {
 };
 // Profil de l'écran (Couleurs… › Profil de l'écran)
 IccProfilePtr monitorProfile();
+// Le profil que le bureau donne à l'écran, celui de « Automatique » ; nul : sRVB (PhotoCraft #569). Faux si rien ne change
+bool setScreenProfile(IccProfilePtr profile);
+IccProfilePtr screenProfile();
 // Réécrit des pixels RVBA prémultipliés pour l'écran. Vide : rien à faire (document et écran en sRVB), l'image va à
 // l'écran telle quelle.
 using DisplayFilter = std::function<void(uint8_t* rgba, int w, int h, std::ptrdiff_t stride)>;
