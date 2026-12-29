@@ -18153,6 +18153,10 @@ Do you want to continue?</translation>
         <source>« %1 » n&apos;est pas disponible : %2.</source>
         <translation>“%1” is not available: %2.</translation>
     </message>
+    <message>
+        <source>Le format ICO est limité à 256 × 256 pixels ; réduisez la taille de l&apos;image.</source>
+        <translation>The ICO format is limited to 256 × 256 pixels; reduce the image size.</translation>
+    </message>
 </context>
 <context>
     <name>MatchFontDialog</name>

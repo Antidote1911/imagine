@@ -150,6 +150,26 @@ private slots:
         QCOMPARE(pixels("! XPM2\n! une remarque\n\n2 2 3 1\n! c #FF0000\n  c None\nb c #0000FF\n! \nb!\n"), expected);
         QCOMPARE(pixels("! XPM2\r\n2 2 3 1\r\n! c #FF0000\r\n  c None\r\nb c #0000FF\r\n! \r\nb!\r\n"), expected);
     }
+
+    // Enregistrer sous propose ICO, jusqu'à 256 pixels de côté (PhotoCraft #4357)
+    void saveIco443()
+    {
+        QVERIFY(saveformats::ids().contains(QStringLiteral("ico")));
+        img::Document d(20, 10);
+        d.layer(d.addLayer("Calque 1")).pixels.fillRect({0, 0, 10, 10}, {200, 100, 50, 255});
+        QVERIFY(saveformats::keeping(d, saveformats::ids()).contains(QStringLiteral("ico")));
+        QString error;
+        const QByteArray bytes = imageio::write(d, QStringLiteral("ico"), {}, error);
+        const QImage back = QImage::fromData(bytes, "ico");
+        QCOMPARE(back.size(), QSize(20, 10));
+        QCOMPARE(back.pixelColor(2, 2), QColor(200, 100, 50));
+        QCOMPARE(back.pixelColor(15, 2).alpha(), 0);
+        img::Document wide(257, 10);
+        wide.addLayer("Calque 1");
+        QVERIFY(!saveformats::keeping(wide, saveformats::ids()).contains(QStringLiteral("ico")));
+        QVERIFY(imageio::write(wide, QStringLiteral("ico"), {}, error).isEmpty());
+        QVERIFY(error.contains(QStringLiteral("256")));
+    }
 };
 
 static const UiTestsIn<UiTest443ObjetsA> registered;

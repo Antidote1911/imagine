@@ -1061,7 +1061,9 @@ bool writeTo(const img::FileSink& to, const img::Document& doc, const QString& s
         t.linear = jxl && !options.embed && doc.color.format.sample == img::SampleType::F32;
     }
     if (png || bmp || gif) t.palette = true;
-    if (bmp || gif) t.icc = false;
+    const bool ico = suffix == QLatin1String("ico");
+    if (ico && (doc.width() > 256 || doc.height() > 256)) return fail(tr("Le format ICO est limité à 256 × 256 pixels ; réduisez la taille de l'image.")); // Qt la réduirait sans le dire
+    if (bmp || gif || ico) t.icc = false;
 #if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
     if (jpeg) t.cmyk = true;
 #endif
@@ -1120,6 +1122,7 @@ bool writeTo(const img::FileSink& to, const img::Document& doc, const QString& s
     if (hdr) return put(img::encodeHdr(flat)) || fail(tr("Image trop grande."));
     QImage image = imageOf(img::bandsOf(flat));
     if (image.isNull()) return fail(tr("Image trop grande."));
+    if (ico) image = image.convertToFormat(QImage::Format_ARGB32);
     if (gif) {
         if (image.format() != QImage::Format_Indexed8) image = image.convertToFormat(QImage::Format_ARGB32).convertToFormat(QImage::Format_Indexed8, Qt::DiffuseDither);
         std::vector<img::Rgba8> palette;

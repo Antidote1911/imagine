@@ -50,6 +50,7 @@ const Entry kFormats[] = {{"imagine", "Imagine (*.imagine)"},
                           {"dds", "DDS (*.dds)"},
                           {"dpx", "DPX (*.dpx)"},
                           {"fits", "FITS (*.fits *.fit)"},
+                          {"ico", "ICO (*.ico)"}, // 256 × 256 pixels au plus (PhotoCraft #4357)
                           {"pnm", "Netpbm (*.pnm)"},
                           {"tga", "Targa (*.tga)"},
                           {"pdf", "PDF (*.pdf)"},
