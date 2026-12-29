@@ -813,6 +813,10 @@ bool AdjustDialog::run(const QString& label, bool layerCopy)
         }
         return ok;
     }
+    // Un nombre hors plage tapé dans une boîte de filtre donne le plus proche, et une alerte le dit ; quelques filtres y mettent leur nom
+    if (build_ && !adjustment_)
+        for (auto* field : findChildren<QDoubleSpinBox*>())
+            if (field->property("rangeAlert").toString().isEmpty()) field->setProperty("rangeAlert", QStringLiteral("Imagine"));
     if (build_) previewNow();
     if (build_ && !preview_->isChecked()) hidePreview(); // la boîte rouvre sans aperçu
     const bool ok = exec() == QDialog::Accepted;
