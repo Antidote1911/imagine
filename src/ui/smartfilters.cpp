@@ -301,6 +301,7 @@ void MainWindow::runSmartFilter(const QString& id, int replace, const std::vecto
     Session* s = idleSession();
     const auto run = commandRuns_.value(id);
     if (!s || !run) return;
+    if (s->keptFilterStays(s->doc().active())) return;
     // Réglages hors de la boîte (couleurs, graine) repris quand on modifie un filtre
     const auto inputs = useFilterInputs(tools_, values);
     const int before = s->history().index();
@@ -547,7 +548,7 @@ void MainWindow::runSmartPlugin(const QString& id, int replace, const std::optio
                              fromStd(img::plugin::Error{img::plugin::Error::Kind::NotFound, id.toStdString()}.text()));
         return;
     }
-    if (!s || plugin->manifest().layerCopy) return;
+    if (!s || plugin->manifest().layerCopy || s->keptFilterStays(s->doc().active())) return;
     const bool dialog = !plugin->manifest().params.empty();
     if (!dialog && replace >= 0) return; // rien à modifier
     QString name = pluginMenuName(*plugin);
@@ -642,6 +643,7 @@ bool MainWindow::repeatSmartFilter()
         QMessageBox::warning(this, tr("Imagine"), QObject::tr("La carte de déplacement dépasse la limite de 16 777 216 pixels des filtres dynamiques."));
         return false;
     }
+    if (s->keptFilterStays(s->doc().active())) return true;
     s->beginSmartFilter(lastFilterCommand_);
     s->setSmartFilterValues(lastFilterValues_);
     repeatingSmart_ = true;

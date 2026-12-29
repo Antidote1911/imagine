@@ -30213,6 +30213,14 @@ Use higher values to reduce the shakiness of brush strokes</translation>
 <context>
     <name>Session</name>
     <message>
+        <source>Le filtre dynamique « %1 » n&apos;est pas pris en charge : changer les filtres dynamiques perdrait son effet. Supprimez-le d&apos;abord.</source>
+        <translation>The “%1” smart filter is not supported, so changing the smart filters would lose its effect. Delete it first.</translation>
+    </message>
+    <message>
+        <source>Le filtre dynamique « %1 » n&apos;est pas pris en charge : changer les filtres dynamiques perdrait son effet. Effacez plutôt tous les filtres dynamiques.</source>
+        <translation>The “%1” smart filter is not supported, so changing the smart filters would lose its effect. Clear the smart filters instead.</translation>
+    </message>
+    <message>
         <source>Impossible de recadrer en tournant une image en mode Bitmap (convertissez l&apos;image en niveaux de gris).</source>
         <translation>Could not turn the crop because it does not work with Bitmap images (convert image to Grayscale mode to edit).</translation>
     </message>

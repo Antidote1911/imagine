@@ -1444,6 +1444,9 @@ public:
     const PartialFilter& capturedPartial() const { return capturedPartial_; }
     // Changement des filtres dynamiques d'un objet (calque i), un état d'historique
     bool editSmartFilters(int i, const QString& label, const std::function<void(img::SmartObject&)>& edit);
+    // L'effet d'un filtre non pris en charge n'est que dans les pixels venus du fichier : un nouveau calcul le perdrait. Refusé,
+    // avec un message, tant qu'il se montre et reste dans la pile (next : la pile d'après ; nul : la même) (PhotoCraft #15448)
+    bool keptFilterStays(int i, const img::SmartObject* next = nullptr);
     // Le masque filtrant qui manque à l'objet dynamique i : la sélection, qui est alors retirée, sinon blanc (PhotoCraft #30607)
     bool addFilterMask(int i);
     // Un filtre glissé à un autre rang de sa pile (0 : le premier appliqué, en bas) (PhotoCraft #4897)

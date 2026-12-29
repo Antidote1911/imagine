@@ -9556,6 +9556,7 @@ bool Session::beginSmartWarp(const QString& command, int replace)
     finishLate();
     // Un filtre qu'on modifie a déjà son masque : la sélection ne compte plus
     if (!canPuppetWarp(replace < 0 && command == QLatin1String(img::kPerspectiveFilter))) return false;
+    if (keptFilterStays(doc_.active())) return false;
     img::Layer& layer = doc_.layer(doc_.active());
     Floating f;
     f.layer = doc_.active();
@@ -13830,10 +13831,36 @@ void Session::keepSmartFilter(const QString& label, int replace, const std::vect
     commit(replace >= 0 ? filterEditLabel(vibrance ? tr("Couleur et vibrance") : label) : label);
 }
 
+bool Session::keptFilterStays(int i, const img::SmartObject* next)
+{
+    const img::SmartObject* now = i >= 0 && i < doc_.layerCount() ? doc_.layer(i).smart.get() : nullptr;
+    if (!now || !now->filtersEnabled || (next && next->filters.empty())) return false;
+    const img::SmartFilter* stays = nullptr;
+    bool removed = false;
+    for (const img::SmartFilter& f : now->filters) {
+        if (!f.visible || f.command != "psd.unsupportedFilter") continue;
+        if (next && std::ranges::none_of(next->filters, [&](const img::SmartFilter& o) { return o.command == f.command && o.name == f.name && o.values == f.values; }))
+            removed = true;
+        else if (!stays) stays = &f;
+    }
+    if (!stays) return false;
+    const QString name = QString::fromStdString(stays->name);
+    // Supprimer l'un de plusieurs perdrait l'effet des autres : ils ne partent qu'ensemble
+    emit refused(removed ? tr("Le filtre dynamique « %1 » n'est pas pris en charge : changer les filtres dynamiques perdrait son effet. Effacez plutôt tous les filtres dynamiques.").arg(name)
+                         : tr("Le filtre dynamique « %1 » n'est pas pris en charge : changer les filtres dynamiques perdrait son effet. Supprimez-le d'abord.").arg(name));
+    emit layersChanged(); // l'œil du panneau revient
+    return true;
+}
+
 bool Session::editSmartFilters(int i, const QString& label, const std::function<void(img::SmartObject&)>& edit)
 {
     finishLate();
     if (i < 0 || i >= doc_.layerCount() || !doc_.layer(i).smart) return false;
+    {
+        img::SmartObject next = *doc_.layer(i).smart;
+        edit(next);
+        if (keptFilterStays(i, &next)) return false;
+    }
     syncFilterMask();
     if (later_) {
         auto late = std::make_unique<Late>();
@@ -13893,7 +13920,7 @@ bool Session::canTransferSmartFilters(int from, int filter, int to) const
 bool Session::transferSmartFilters(int from, int filter, int to, bool copy)
 {
     finishLate();
-    if (!canTransferSmartFilters(from, filter, to)) return false;
+    if (!canTransferSmartFilters(from, filter, to) || keptFilterStays(to) || (!copy && filter >= 0 && keptFilterStays(from))) return false;
     // Un refus ne touche pas au document : une pièce qui flotte flotte encore
     if (!doc_.layer(to).smart) {
         const img::Layer& target = doc_.layer(to);
@@ -13965,7 +13992,7 @@ void Session::showSmartFilters(int i, const img::Layer& made)
 
 bool Session::keepSmartFilters(int i, const QString& label, const img::Layer& made)
 {
-    if (i < 0 || i >= doc_.layerCount() || !doc_.layer(i).smart || !made.smart) return false;
+    if (i < 0 || i >= doc_.layerCount() || !doc_.layer(i).smart || !made.smart || keptFilterStays(i, made.smart.get())) return false;
     showSmartFilters(i, made);
     emit layersChanged();
     commit(label);
