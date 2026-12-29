@@ -1112,12 +1112,12 @@ void MainWindow::createDocks()
     });
     connect(area_, &DocumentArea::closeRequested, this, [this](int index) { closeTab(index); });
     connect(area_, &DocumentArea::documentMoved, this, &MainWindow::updateActions);
-    connect(area_, &DocumentArea::floatingPressed, this, [](QWidget* view) { static_cast<CanvasWidget*>(view)->ignoreActivatingClick(); });
     connect(area_, &DocumentArea::tabMenuRequested, this, [this](QWidget* view, QPoint at) {
         QWidget* front = currentCanvas();
         tabs_->setCurrentIndex(area_->indexOf(view));
         execContextMenu(tabContextItems(front, true), at);
     });
+    connect(area_, &DocumentArea::floatingPressed, this, [](QWidget* view) { static_cast<CanvasWidget*>(view)->ignoreActivatingClick(); });
     connect(area_, &DocumentArea::panesAboutToGo, this, [this] { // statusBar_ ne part pas avec le pied qui la porte
         if (!statusBar_ || !documents_ || statusBar_->parentWidget() == documents_) return;
         const bool shown = !statusBar_->isHidden();

@@ -1744,13 +1744,13 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
                  const double px = screen->geometry().width() * screen->devicePixelRatio();
                  if (mm > 0 && std::isfinite(mm) && px * 25.4 >= mm) ppi = px * 25.4 / mm;
              }
-             c->zoomTo(std::floor(ppi) / c->devicePixelRatioF() / std::max(1.0, c->session()->doc().resolution), QRectF(c->rect()).center());
+             c->zoomTo(std::floor(ppi) / c->devicePixelRatioF() / std::max(1.0, c->session()->doc().resolution), QRectF(c->viewRect()).center());
          })}},
         {QStringLiteral("view.printSize"), {onCanvas([this](CanvasWidget* c) {
-             c->zoomTo(std::floor(prefs_.screenPpi()) / std::max(1.0, c->session()->doc().resolution), QRectF(c->rect()).center());
+             c->zoomTo(std::floor(prefs_.screenPpi()) / std::max(1.0, c->session()->doc().resolution), QRectF(c->viewRect()).center());
          })}},
         {QStringLiteral("view.fitLayersOnScreen"), {onCanvas([](CanvasWidget* c) { c->fitLayersToWindow(); })}},
-        {QStringLiteral("view.twoHundredPercent"), {onCanvas([](CanvasWidget* c) { c->zoomTo(2, c->rect().center()); })}},
+        {QStringLiteral("view.twoHundredPercent"), {onCanvas([](CanvasWidget* c) { c->zoomTo(2, c->viewRect().center()); })}},
     };
     // Fichiers récents, préférences, raccourcis : sans document
     h.insert(QStringLiteral("file.openRecent.clear"), {[this] { storeRecent({}); }, false});

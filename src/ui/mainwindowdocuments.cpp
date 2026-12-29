@@ -172,11 +172,11 @@ void MainWindow::matchViews(bool zoom, bool location, bool rotation)
     CanvasWidget* src = currentCanvas();
     if (!src) return;
     const QSize srcSize(src->session()->doc().width(), src->session()->doc().height());
-    const QPointF srcCenter = src->toDoc(QPointF(src->rect().center()));
+    const QPointF srcCenter = src->toDoc(QPointF(src->viewRect().center()));
     for (int i = 0; i < tabs_->count(); ++i) {
         auto* c = canvasAt(i);
         if (!c || c == src) continue;
-        if (zoom) c->zoomTo(src->zoom(), QPointF(c->rect().center()));
+        if (zoom) c->zoomTo(src->zoom(), QPointF(c->viewRect().center()));
         if (location) {
             // Le même point relatif : le centre de la vue mis à l'échelle de chaque document
             const QSize size(c->session()->doc().width(), c->session()->doc().height());
@@ -373,7 +373,7 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
         return out;
     };
     connect(canvas, &CanvasWidget::zoomScaled, this, [others](double factor) {
-        for (CanvasWidget* c : others()) c->zoomTo(c->zoom() * factor, QPointF(c->rect().center()));
+        for (CanvasWidget* c : others()) c->zoomTo(c->zoom() * factor, QPointF(c->viewRect().center()));
     });
     connect(canvas, &CanvasWidget::zoomScrubbed, this, [this, others](double factor, bool first) {
         const auto views = others();
@@ -383,7 +383,7 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
             return;
         }
         for (CanvasWidget* c : views)
-            if (const auto it = zoomsBefore_.constFind(c); it != zoomsBefore_.cend()) c->zoomTo(*it * factor, QPointF(c->rect().center()));
+            if (const auto it = zoomsBefore_.constFind(c); it != zoomsBefore_.cend()) c->zoomTo(*it * factor, QPointF(c->viewRect().center()));
     });
     connect(canvas, &CanvasWidget::zoomFramed, this, [canvas, others](const QRectF& part, bool fill) { // la même part de chaque document
         const img::Document& from = canvas->session()->doc();

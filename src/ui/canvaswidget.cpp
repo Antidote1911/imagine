@@ -556,7 +556,7 @@ void CanvasWidget::update()
 QPolygonF CanvasWidget::visibleDocArea() const
 {
     QPolygonF poly;
-    const QRectF r = rect();
+    const QRectF r = viewRect();
     for (QPointF corner : {r.topLeft(), r.topRight(), r.bottomRight(), r.bottomLeft()}) poly << toDoc(unrotate(corner));
     return poly;
 }
@@ -581,7 +581,7 @@ void CanvasWidget::centerOn(QPointF docPoint)
 {
     followSize();
     if (cropPending() && !tools_->crop.classic) docPoint = cropPreviewPoint(crop_, cropShift_, docPoint);
-    offset_ = QRectF(rect()).center() - docPoint * zoom_;
+    offset_ = QRectF(viewRect()).center() - docPoint * zoom_;
     update();
     emit viewChanged();
 }
@@ -593,9 +593,10 @@ void CanvasWidget::zoomToRect(const QRectF& box, bool fill)
     const QPointF a = view.map(QPointF(box.width(), 0)) - view.map(QPointF()), b = view.map(QPointF(0, box.height())) - view.map(QPointF());
     const double area = std::abs(a.x() * b.y() - a.y() * b.x());
     const double before = zoom_;
-    if (box.isEmpty() || size().isEmpty()) zoom_ = nextZoomStop(zoom_, true);
-    else zoom_ = std::clamp(fill ? std::max(std::abs(width() * b.y()) + std::abs(height() * b.x()), std::abs(width() * a.y()) + std::abs(height() * a.x())) / area
-                                   : std::min(width() / (std::abs(a.x()) + std::abs(b.x())), height() / (std::abs(a.y()) + std::abs(b.y()))),
+    const QSize shown = viewRect().size();
+    if (box.isEmpty() || shown.isEmpty()) zoom_ = nextZoomStop(zoom_, true);
+    else zoom_ = std::clamp(fill ? std::max(std::abs(shown.width() * b.y()) + std::abs(shown.height() * b.x()), std::abs(shown.width() * a.y()) + std::abs(shown.height() * a.x())) / area
+                                   : std::min(shown.width() / (std::abs(a.x()) + std::abs(b.x())), shown.height() / (std::abs(a.y()) + std::abs(b.y()))),
                               minZoom(), kMaxZoom);
     centerOn(box.center());
     if (zoom_ != before) emit zoomChanged(zoom_);
@@ -617,7 +618,7 @@ QTransform CanvasWidget::viewRotation() const
 {
     // Rotation de l'affichage et correction du format des pixels (pixels étirés en largeur), autour du centre
     if (!viewTransformed()) return {};
-    const QPointF c = QRectF(rect()).center();
+    const QPointF c = QRectF(viewRect()).center();
     // L'aperçu redresse le cadre avant la correction du format des pixels et la symétrie.
     // La rotation temporaire ne fait pas partie de celle que les fenêtres peuvent partager.
     QTransform view = QTransform::fromTranslate(c.x(), c.y()).scale(viewFlipped_ ? -1 : 1, 1).rotate(viewAngle_).scale(viewStretch(), 1).translate(-c.x(), -c.y());
@@ -1991,6 +1992,14 @@ void CanvasWidget::updateSelectionArea()
     update(v.toAlignedRect().adjusted(-2, -2, 2, 2));
 }
 
+// La vue sans les règles, qui la bordent en haut et à gauche : son milieu est celui de l'image, comme la vue de PhotoCraft. Les barres
+// de défilement, elles, la couvrent
+QRect CanvasWidget::viewRect() const
+{
+    const int lead = extras_.rulers ? 16 : 0;
+    return rect().adjusted(lead, lead, 0, 0);
+}
+
 QRectF CanvasWidget::openArea() const
 {
     const double t = hbar_ && screenMode_ == 0 ? style()->pixelMetric(QStyle::PM_ScrollBarExtent, nullptr, this) : 0, lead = extras_.rulers ? 16 : 0;
@@ -2056,9 +2065,10 @@ void CanvasWidget::updateScrollBars()
 // 100 %, comptés depuis la taille : revenir à la même remet l'image à la même place
 void CanvasWidget::followSize()
 {
-    const QSize before = std::exchange(centredSize_, size());
-    if (!before.isValid() || before == size() || fitPending_) return;
-    offset_ += QPointF(width() / 2 - before.width() / 2, height() / 2 - before.height() / 2);
+    const int lead = extras_.rulers ? 16 : 0;
+    const QPoint now((width() + lead) / 2, (height() + lead) / 2);
+    const auto before = std::exchange(centredAt_, now);
+    if (before && !fitPending_) offset_ += now - *before;
 }
 
 void CanvasWidget::resizeEvent(QResizeEvent*)
@@ -3307,6 +3317,8 @@ double CanvasWidget::minZoom() const
     return side > 0 ? std::clamp(2.0 / side, kMinZoom, 0.5) : kMinZoom;
 }
 
+double CanvasWidget::maxZoom() { return kMaxZoom; }
+
 double CanvasWidget::nextZoomStop(double zoom, bool in)
 {
     if (in) {
@@ -3317,8 +3329,6 @@ double CanvasWidget::nextZoomStop(double zoom, bool in)
     for (auto it = std::rbegin(kZoomStops); it != std::rend(kZoomStops); ++it)
         if (*it < zoom * 0.999) return *it;
     return kMinZoom;
-double CanvasWidget::maxZoom() { return kMaxZoom; }
-
 }
 
 bool CanvasWidget::zoomFull() const
@@ -3333,7 +3343,7 @@ void CanvasWidget::zoomStep(bool in, QPointF anchor)
 
 void CanvasWidget::zoomStep(bool in)
 {
-    zoomStep(in, hover_ ? lastPos_ : QPointF(rect().center()));
+    zoomStep(in, hover_ ? lastPos_ : QPointF(viewRect().center()));
 }
 
 void CanvasWidget::fillScreen()
@@ -3362,7 +3372,7 @@ void CanvasWidget::scrollBy(QPointF docDelta)
 
 void CanvasWidget::panBy(QPointF screenDelta)
 {
-    const QPointF c = QRectF(rect()).center();
+    const QPointF c = QRectF(viewRect()).center();
     QPointF delta = unrotate(c + screenDelta) - unrotate(c);
     // Le déplacement de la vue emporte le pivot du recadrage avec l'image.
     if (cropPending() && !tools_->crop.classic) delta = QTransform().rotate(-crop_.angle).map(delta);
@@ -3515,12 +3525,12 @@ void CanvasWidget::zoomRelease()
 
 void CanvasWidget::zoomBy(double factor)
 {
-    zoomTo(zoom_ * factor, hover_ ? lastPos_ : QPointF(rect().center()));
+    zoomTo(zoom_ * factor, hover_ ? lastPos_ : QPointF(viewRect().center()));
 }
 
 void CanvasWidget::zoomActual()
 {
-    zoomTo(1, rect().center());
+    zoomTo(1, viewRect().center());
 }
 
 void CanvasWidget::openAtActualSize()
@@ -3640,7 +3650,7 @@ bool CanvasWidget::beginBirdsEye(QPointF pos)
     followSize();
     const auto [zoom, offset] = fittedView(session_->doc().bounds(), true, 0);
     if (std::abs(zoom_ - zoom) <= zoom * std::numeric_limits<float>::epsilon()) return false;
-    const QPointF middle = QRectF(rect()).center(), seen = toDoc(middle);
+    const QPointF middle = QRectF(viewRect()).center(), seen = toDoc(middle);
     BirdsEye eye{zoom_, pos, {}, {}};
     zoom_ = zoom;
     offset_ = offset;
@@ -3662,7 +3672,7 @@ void CanvasWidget::endBirdsEye(bool restore)
     if (restore) {
         const QPointF center = toDoc(eye.center);
         zoom_ = eye.zoom;
-        offset_ = QRectF(rect()).center() - center * zoom_;
+        offset_ = QRectF(viewRect()).center() - center * zoom_;
         if (!viewTransformed()) offset_ = offset_.toPoint();
     } else {
         drag_ = Drag::None;
@@ -6521,7 +6531,7 @@ void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifie
     }
     case Drag::Rotate: {
         // Angle balayé autour du centre, à l'écran ; Maj : par pas de 15°, comme dans Photoshop
-        const QPointF c = QRectF(rect()).center();
+        const QPointF c = QRectF(viewRect()).center();
         const QPointF now = viewRotation().map(pos);
         const double swept = qRadiansToDegrees(std::atan2(now.y() - c.y(), now.x() - c.x()) - std::atan2(rotateStart_.y() - c.y(), rotateStart_.x() - c.x()));
         double angle = rotateStartAngle_ + (viewFlipped_ ? -swept : swept);
@@ -8097,7 +8107,7 @@ void CanvasWidget::endCropDrag()
         emit toolOptionsChanged();
     } else if (cropEdited_ && !(cropStartEdited_ && crop_ == cropStart_)) {
         if (cropPart_ == CropNew && !tools_->crop.classic && tools_->crop.autoCenter)
-            cropShift_ = toDoc(QRectF(rect()).center()) - cropCenter(crop_);
+            cropShift_ = toDoc(QRectF(viewRect()).center()) - cropCenter(crop_);
         setCrop(crop_, cropShift_);
     }
     update();
@@ -11309,7 +11319,7 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
     }
     if (gradientPickerKey(e)) {
         if (!e->isAutoRepeat()) {
-            const QPoint at = lastPos_.isNull() ? rect().center() : viewRotation().map(lastPos_).toPoint();
+            const QPoint at = lastPos_.isNull() ? viewRect().center() : viewRotation().map(lastPos_).toPoint();
             emit gradientPickerRequested(mapToGlobal(at));
         }
         return;

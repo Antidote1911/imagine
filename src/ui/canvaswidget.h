@@ -159,6 +159,7 @@ public:
         objectControlsHidden_ = on;
         update();
     }
+    QRect viewRect() const; // la vue sans ses règles
     QRectF openArea() const; // la vue sans ses règles ni ses barres de défilement
     std::optional<QColor> shownAt(QPointF pos); // la couleur dessinée à ce point de la vue
     void fitToWindow(bool enlarge = false);
@@ -1016,7 +1017,12 @@ public:
     void setExtras(const ViewExtras& e)
     {
         const bool cursors = e.prefs.otherCursors != extras_.prefs.otherCursors;
+        const bool rulers = e.rulers != extras_.rulers;
         extras_ = e;
+        if (rulers) { // la vue se rétrécit d'autant et garde son centre
+            followSize();
+            emit viewChanged();
+        }
         session_->setGuideColor(e.prefs.guideColor);
         // Un repère qui ne se dessine plus ne reste pas choisi (PhotoCraft #26787)
         const auto& guides = session_->doc().guides;
@@ -1701,7 +1707,7 @@ private:
     double rotateStartAngle_ = 0; // outil Rotation de l'affichage : angle et point de départ (à l'écran)
     QPointF rotateStart_;
     std::optional<QPointF> lockedPull_; // appui de Conversion de point sur une forme verrouillée : le glisser alerte
-    QSize centredSize_; // la taille où le centre de la vue est juste
+    std::optional<QPoint> centredAt_; // le milieu de la vue où l'image est juste
     void followSize();
     QPointF offset_; // position du coin haut gauche du document dans la vue
     std::pair<double, QPointF> fittedView(const img::Rect& box, bool enlarge, double margin) const; // zoom et décalage qui montrent le rectangle entier
