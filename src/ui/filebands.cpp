@@ -2,6 +2,8 @@
 
 #include "core/parallel.h"
 
+#include <QCoreApplication>
+#include <QFileInfo>
 #include <QSaveFile>
 
 #include <cerrno>
@@ -9,10 +11,10 @@
 #ifdef Q_OS_WIN
 #include <io.h>
 #else
+#include <fcntl.h>
 #include <unistd.h>
 #endif
 #if defined(Q_OS_LINUX) || defined(Q_OS_MACOS)
-#include <fcntl.h>
 #include <sys/xattr.h>
 
 #include <vector>
@@ -70,6 +72,33 @@ img::FileSource Input::source()
             }};
 }
 
+// Un dossier qui ne s'ouvre pas en lecture ne se met pas sur disque : ce n'est pas un échec. Sous Windows, rien à faire
+static int syncedFolder(const QString& dir)
+{
+#ifdef Q_OS_WIN
+    Q_UNUSED(dir)
+    return 0;
+#else
+    const int f = ::open(QFile::encodeName(dir).constData(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    if (f < 0) return 0;
+    int status = 0;
+    do status = ::fsync(f) == 0 ? 0 : errno;
+    while (status == EINTR);
+    ::close(f);
+    return status;
+#endif
+}
+
+QString folderNotice(const QString& path)
+{
+    const QString dir = QFileInfo(path).absolutePath();
+    const int status = syncFolder ? syncFolder(dir) : syncedFolder(dir);
+    // Un système de fichiers, souvent un partage de réseau, qui ne sait pas le faire
+    if (status == 0 || status == EINVAL || status == ENOTSUP || status == EOPNOTSUPP || status == ENOSYS) return {};
+    return QCoreApplication::translate("MainWindow", "Le fichier est enregistré, mais le système n'a pas pu mettre son dossier sur disque (%1) : une coupure de courant maintenant pourrait rendre l'ancien.")
+        .arg(QString::fromLocal8Bit(std::strerror(status)));
+}
+
 bool save(const QString& path, QString& error, const std::function<bool(const img::FileSink&)>& fill, bool ownerOnly)
 {
     error.clear();
@@ -88,7 +117,10 @@ bool save(const QString& path, QString& error, const std::function<bool(const im
     if (fill(sink)) {
         img::cancellationPoint(); // le dernier moment où abandonner : ensuite, le fichier change
         if (!ownerOnly) keepAttributes(path, out.handle());
-        if (out.commit()) return true;
+        if (out.commit()) {
+            error = folderNotice(path);
+            return true;
+        }
     }
     if (error.isEmpty()) error = out.errorString();
     return false;

@@ -32,7 +32,13 @@ private:
 // d'échec l'ancien reste entier ; error garde ce que fill a dit, sinon ce que dit le disque
 // ownerOnly : lisible par l'utilisateur seul, dès sa création
 // Les attributs étendus de l'ancien fichier (étiquettes, provenance, listes d'accès) passent au nouveau (PhotoCraft #6603, #7073)
+// Réussi, error dit parfois que le dossier n'a pas pu être mis sur disque : le fichier est en place, mais une coupure de courant
+// pourrait rendre l'ancien (PhotoCraft #5420)
 bool save(const QString& path, QString& error, const std::function<bool(const img::FileSink&)>& fill, bool ownerOnly = false);
+// Cet avis pour le dossier de path, qui vient d'être remplacé ; vide : il est sur disque, ou le système ne sait pas l'y mettre
+QString folderNotice(const QString& path);
+// Met dir sur disque et rend errno, ou 0 ; les essais la remplacent
+inline std::function<int(const QString& dir)> syncFolder;
 // Les mêmes, de path vers un fichier ouvert ; ceux que le système refuse sont passés
 void keepAttributes(const QString& path, int to);
 
