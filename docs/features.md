@@ -2264,6 +2264,11 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - **Properties**: two buttons distribute the spacing of the selected layers.
 - **Preferences › Interface**: "Show Bounding Box When Dragging a Layer" shows only the outline until you let go.
 - **Delete and Fill Selection** also works on an empty layer, from the visible image.
+- While typing paragraph text, drag the eight handles of its frame: the lines reflow and the letters keep their size. A
+  plus sign in the bottom right corner shows that the text does not fit.
+- An action stores the chosen state of an OpenType feature: playing it never flips it.
+- The Red Eye tool needs a color image, other than CMYK and Indexed Color.
+- A PSD that uses an installed variable font opens with it, without a missing font warning.
 - In the **Character** panel, an out-of-range value is replaced by the closest one.
 - Type: Horizontal and Vertical Type and the two Type Mask tools (`T`): a click starts point text, a drag a paragraph box; font, style, size, anti-aliasing, alignment and colour in the options bar and in the floating Contextual Task Bar under the text being typed (font, size, colour, alignment, Warp Text; drag it by its grip, pin or reset its position, Window › Contextual Task Bar); Ctrl+Enter or Esc commits, Ctrl+. cancels; text layers stay editable through resizing and transforms; Type menu: anti-aliasing, orientation, Create Work Path, Convert to Shape, point/paragraph conversion, Rasterize Type Layer
 - While editing text, Alt+Backspace and Alt+Delete delete a word. Ctrl+Shift+L, C, R, J or F aligns the whole text left,

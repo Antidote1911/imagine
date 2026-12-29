@@ -2456,6 +2456,11 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - **Préférences › Interface** : « Afficher le cadre lors du déplacement d'un calque » ne montre que le cadre jusqu'au
   relâchement.
 - **Supprimer et remplir la sélection** fonctionne aussi sur un calque vide, à partir de l'image visible.
+- Pendant la saisie d'un texte de paragraphe, faites glisser les huit poignées du cadre : les lignes se recomposent et
+  les lettres gardent leur taille. Un « + » dans le coin bas droit signale que le texte déborde.
+- Une action retient l'état choisi pour une fonction OpenType : la rejouer ne l'inverse jamais.
+- L'outil Yeux rouges demande une image en couleurs, hors CMJN et couleurs indexées.
+- Un PSD qui utilise une police variable installée s'ouvre avec elle, sans alerte de police manquante.
 - Dans le panneau **Caractère**, une valeur hors plage est remplacée par la plus proche.
 - Texte : outils Texte horizontal et vertical et les deux Masques de texte (`T`) : un clic pose un texte de point, un glisser un cadre de paragraphe ; police, style, taille, lissage, alignement et couleur dans la barre d'options et dans la barre des tâches contextuelle qui flotte sous le texte saisi (police, corps, couleur, alignement, texte déformé ; déplacée par sa poignée, position épinglée ou réinitialisée, Fenêtre › Barre des tâches contextuelle) ; Ctrl + Entrée ou Échap valide, Ctrl + . annule ; les calques de texte restent modifiables après une taille d'image ou une transformation ; menu Texte : lissage, orientation, Créer un tracé de travail, Convertir en forme, conversion point/paragraphe, Pixelliser le calque de texte
 - Pendant la saisie d'un texte, Alt+Retour arrière et Alt+Suppr effacent un mot. Ctrl+Maj+L, C, R, J ou F aligne tout le

@@ -40,6 +40,14 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 ### Après la version 0.48.0
 
+- [x] Texte, actions et tracés, série 434 (`test_432_objetsa.cpp`) : Texte déformé, champ vide (#32429) ; état de Ctrl + Entrée
+      (#22326) ; bascules OpenType enregistrées avec leur valeur ; huit poignées du cadre d'un texte de paragraphe et « + » de
+      débordement (#8311) ; Yeux rouges refusé en CMJN, gris et indexé (#12575) ; polices variables d'un PSD (#11527) ; Supprimer
+      de Charger les calques (#14004). Échantillon pris en vue agrandie (#33272) et tracé gardé à l'enregistrement : déjà
+      conformes, essais ajoutés.
+- [ ] Taille du texte en points selon la résolution du document : 24 pt doivent faire 100 px à 300 ppp, comme Photoshop et
+      PhotoCraft ; aujourd'hui un point vaut un pixel. En cours.
+- [ ] Barre des tâches du Pinceau de réglage : Réglage, « Appliquer à l'objet », taille (#17621).
 - [x] Calques et réglages, série 434 (`test_432_calques.cpp`, `test_432_reglages.cpp`, `test_432_pilotage.cpp`) : fondu de
       Teinte/Saturation (#9252), tracé de Courbes agrandi (#8984), curseurs de Balance des couleurs (#1256), Répartir l'espacement
       dans Propriétés (#2349), cadre d'un calque glissé (#484), yeux des effets en retrait (#4627), Supprimer et remplir sur un
@@ -72,7 +80,8 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 - [ ] Jouer dans Photoshop un `.atn` écrit par Imagine avec « set textStyle » et « set paragraphStyle » : leur forme n'a pas été
       vérifiée.
 - [ ] Styles nommés dans `Txt2` : relever la forme de `/0 /5` dans un PSD de Photoshop qui en contient.
-- [ ] Texte copié vers un document d'une autre résolution : mettre ses styles à l'échelle (#10500) ?
+- [x] Texte copié vers un document d'une autre résolution (#10500) : comparé, le texte et son style restent d'accord ; rien à
+      porter.
 - [x] Calques et couches, série 432 (`test_431_calques.cpp`) : Suppr et Retour arrière dans la liste des calques (#1534) ; la
       ligne de filtre dynamique choisie s'efface seule (#4751) ; couche alpha gardée en quittant Multicouche (#7002) ;
       Remplacement de couleur nomme la cible refusée (#17782, #17783).
