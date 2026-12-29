@@ -4337,9 +4337,9 @@ void CanvasWidget::movePress(QPointF pos, Qt::KeyboardModifiers mods, bool stand
             const bool locked = standIn && session_->moveLocked(hit);
             const auto before = recorder::picked(doc);
             const int activeBefore = doc.activeOrNone();
-            // Maj : le calque touché rejoint la sélection de calques (ou la quitte), comme dans Photoshop
+            // Maj : le calque touché rejoint la sélection de calques, ou la quitte, actif ou non ; seul, il reste (PhotoCraft #11102)
             if (shift) {
-                if (!doc.isSelected(hit) || (!standIn && hit == doc.activeOrNone())) session_->toggleLayerSelected(hit);
+                if (!standIn || !doc.isSelected(hit)) session_->toggleLayerSelected(hit);
             } else if (hit != doc.activeOrNone() && !doc.isSelected(hit)) session_->setActiveLayer(hit, tools_->move.expandGroup);
             const bool refused = refuseHiddenPick && refuseHiddenPick();
             recorder::selection(doc, before);
