@@ -16711,8 +16711,8 @@ Do you want to continue?</translation>
         <translation>Auto-Align needs at least two pixel layers.</translation>
     </message>
     <message>
-        <source>L&apos;alignement automatique n&apos;a pas trouvé assez de détails communs entre les calques.</source>
-        <translation>Auto-Align couldn&apos;t find enough matching detail between the layers.</translation>
+        <source>Les calques ne se recouvrent pas assez pour trouver un alignement. Des images à aligner devraient se recouvrir d&apos;environ 40 %.</source>
+        <translation>The layers don&apos;t overlap enough to find an alignment. Images meant to be aligned should overlap by about 40%.</translation>
     </message>
     <message>
         <source>Le calque verrouillé « %1 » ne peut pas être déplacé.</source>

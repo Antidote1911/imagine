@@ -1147,7 +1147,9 @@ void MainWindow::autoAlignLayers()
         else if (r.noVignette) text = tr("Les calques ne montrent aucun vignetage à supprimer.");
         break;
     case Error::TooFew: text = tr("L'alignement automatique demande au moins deux calques de pixels."); break;
-    case Error::NoDetail: text = tr("L'alignement automatique n'a pas trouvé assez de détails communs entre les calques."); break;
+    case Error::NoDetail: // PhotoCraft #16708
+        text = tr("Les calques ne se recouvrent pas assez pour trouver un alignement. Des images à aligner devraient se recouvrir d'environ 40 %.");
+        break;
     case Error::Locked: text = tr("Le calque verrouillé « %1 » ne peut pas être déplacé.").arg(QString::fromStdString(r.layer)); break;
     case Error::TooLarge: text = tr("Le résultat serait trop grand (%1 × %2 pixels). Essayez une autre projection.").arg(r.width).arg(r.height); break;
     }
