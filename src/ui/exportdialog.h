@@ -125,6 +125,7 @@ struct ExportEncoding {
     img::IccProfilePtr profile; // profil des nombres de l'image (nullptr : sRVB)
     bool layer = false; // PNG d'un calque : les pixels vides sont blancs, 255, 255, 255, 0 (PhotoCraft 50c932a044)
     int quality = 90;
+    int jpgStep = 0; // cran de 1 à 7 d'Exporter sous ; 0 : quality seule, comme l'exportation rapide
     bool webpLossless = true;
     bool progressive = false; // JPEG d'Exporter sous et de l’exportation rapide
     img::Document::FileInfo metadata; // vide : aucune métadonnée

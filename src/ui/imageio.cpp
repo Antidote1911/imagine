@@ -1158,6 +1158,27 @@ img::Document ImageRows::finish(const std::string& background, const std::string
     return std::move(doc_);
 }
 
+QByteArray jpegImage(const QImage& image, const img::IccProfilePtr& profile, double dpi, const WriteOptions& options)
+{
+    const bool gray = image.format() == QImage::Format_Grayscale8;
+    const QImage source = gray ? image : image.convertToFormat(QImage::Format_RGB888);
+    const size_t n = gray ? 1 : 3;
+    img::FlatImage flat;
+    if (!flat.allocate(source.width(), source.height(), {gray ? img::ColorMode::Grayscale : img::ColorMode::Rgb, img::SampleType::U8})) return {};
+    flat.dpi = dpi;
+    for (int y = 0; y < source.height(); ++y) {
+        const uchar* p = source.constScanLine(y);
+        uint8_t* o = flat.at(static_cast<size_t>(y) * static_cast<size_t>(flat.width));
+        for (int x = 0; x < source.width(); ++x, p += n, o += n + 1) {
+            std::memcpy(o, p, n);
+            o[n] = 255;
+        }
+    }
+    std::vector<uint8_t> file;
+    if (!encodeJpeg(img::bandsOf(flat), img::memorySink(file), options)) return {};
+    return jpegWithIcc(arrayOf(file), profile ? arrayOf(profile->bytes()) : QByteArray());
+}
+
 QByteArray writeImage(const QImage& image, const img::IccProfilePtr& profile, const QString& suffix, const WriteOptions& options, QString& error)
 {
     img::Document doc = Session::documentFromImage(image);

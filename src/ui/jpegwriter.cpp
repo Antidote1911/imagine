@@ -117,18 +117,24 @@ struct Encoder {
         jpeg_set_defaults(&jpeg);
         if (n == 4) jpeg_set_colorspace(&jpeg, JCS_YCCK);
         jpeg_set_quality(&jpeg, std::clamp(options.quality, 1, 100), TRUE);
+        for (int t = 0; options.jpegRows && t < 2; ++t) {
+            unsigned table[DCTSIZE2];
+            for (int i = 0; i < DCTSIZE2; ++i) table[i] = (*options.jpegRows)[size_t(t)][size_t(std::max(i / DCTSIZE, i % DCTSIZE))];
+            jpeg_add_quant_table(&jpeg, t, table, 100, TRUE);
+        }
         if (f.dpi > 0) {
             jpeg.density_unit = 1;
             jpeg.X_density = jpeg.Y_density = UINT16(std::clamp(f.dpi + .5, 1., 65535.));
         }
-        // La chrominance passe de 4:2:0 à 4:4:4 entre les crans 6 et 7.
+        // La chrominance passe de 4:2:0 à 4:4:4 entre les crans 6 et 7, sauf demande de l'appelant.
+        const bool full = options.jpegFullChroma.value_or(img::jpegQualityStep(options.quality) > 6);
         for (int i = 0; i < n; ++i) {
-            const int factor = n > 1 && (i == 0 || i == 3) && img::jpegQualityStep(options.quality) <= 6 ? 2 : 1;
+            const int factor = n > 1 && (i == 0 || i == 3) && !full ? 2 : 1;
             jpeg.comp_info[i].h_samp_factor = jpeg.comp_info[i].v_samp_factor = factor;
         }
         jpeg.optimize_coding = options.jpegFormat != JpegFormat::Baseline;
         if (options.jpegFormat == JpegFormat::Progressive) progression.setup(jpeg, std::clamp(options.jpegScans, 3, 5));
-        else jpeg.restart_in_rows = 1;
+        else if (options.jpegRestarts) jpeg.restart_in_rows = 1;
         jpeg_start_compress(&jpeg, TRUE);
         // Sans bloc JFIF en CMJN, la résolution va dans un bloc EXIF (PhotoCraft #8008)
         if (n == 4 && !exif.isEmpty()) jpeg_write_marker(&jpeg, JPEG_APP0 + 1, reinterpret_cast<const JOCTET*>(exif.constData()), unsigned(exif.size()));

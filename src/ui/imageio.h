@@ -44,6 +44,7 @@ bool svgRefused(const QByteArray& bytes); // vrai seulement pendant ce temps, po
 enum class JpegFormat { Baseline, Optimized, Progressive }; // Standard de la ligne de base, Ligne de base optimisée, Progressif
 struct WriteOptions {
     int quality = 92; // JPEG, AVIF et WebP
+    bool qualityAsked = false; // une étape d'action donne quality : un WebP la suit au lieu de garder celle de son fichier
     JpegFormat jpegFormat = JpegFormat::Baseline;
     img::TiffCompression tiff = img::TiffCompression::None;
     std::optional<bool> tiffTransparency; // Enregistrer la transparence ; faux : posée sur du blanc, vide : gardée
@@ -57,6 +58,10 @@ struct WriteOptions {
     img::Rgba8 jpegMatte{255, 255, 255, 255};
     std::optional<img::Rgba8> pngMatte; // le PNG s'écrit sans transparence, posé sur cette couleur ; vide : transparence gardée
     int jpegScans = 3;   // balayages du mode progressif, de 3 à 5
+    std::optional<bool> jpegFullChroma; // chrominance 4:4:4 ou 4:2:0 imposée ; vide : d'après le cran de qualité
+    bool jpegRestarts = true;           // repères de reprise à chaque rangée, comme Enregistrer sous de Photoshop
+    // Première rangée des tables de quantification (luminance, chrominance) à la place de celles de quality ; les autres en suivent
+    std::optional<std::array<std::array<uint8_t, 8>, 2>> jpegRows;
     int jp2Quality = 100; // JPEG 2000 : 100 sans perte, 1 à 99 avec perte
     int jxlQuality = 100; // JPEG XL : 100 sans perte, 1 à 99 avec perte
     // Enregistrer une copie › Calques et Couches alpha (PhotoCraft layers et alphaChannels, #19865) ; l'étape les garde à part
@@ -86,6 +91,8 @@ private:
 
 // Une image déjà rendue (plan de travail, composition, calque), aux nombres du profil donné (nullptr : sRVB)
 QByteArray writeImage(const QImage& image, const img::IccProfilePtr& profile, const QString& suffix, const WriteOptions& options, QString& error);
+// Un JPEG depuis une image en gris ou RVB 8 bits, avec ce profil (nullptr : aucun) et cette résolution ; vide en cas d'échec
+QByteArray jpegImage(const QImage& image, const img::IccProfilePtr& profile, double dpi, const WriteOptions& options);
 
 // Entrée des réducteurs de palette du cœur, RVBA droits entre 0 et 1.
 std::vector<img::RgbaF> rgbaFloats(const QImage& image);

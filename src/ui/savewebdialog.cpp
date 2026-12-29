@@ -1024,26 +1024,31 @@ WebEncoded encodeWebImage(QImage image, const img::web::Settings& s, const img::
                 }
             }
         }
-        if (embedded) imageio::tag(out, embedded);
-        QBuffer buffer(&e.bytes);
-        buffer.open(QIODevice::WriteOnly);
-        QImageWriter writer(&buffer, webp ? imageio::kWebpFormat : "jpeg");
         if (webp) {
+            if (embedded) imageio::tag(out, embedded);
+            QBuffer buffer(&e.bytes);
+            buffer.open(QIODevice::WriteOnly);
+            QImageWriter writer(&buffer, imageio::kWebpFormat);
             writer.setSubType(s.lossless ? "lossless" : "lossy");
             writer.setQuality(s.quality);
             if (!xmp.isEmpty()) out.setText(QString::fromLatin1(kXmpKey), QString::fromUtf8(xmp));
             if (!exif.isEmpty()) out.setText(QString::fromLatin1(imageio::kExifKey), QString::fromLatin1(exif.toBase64()));
+            if (!writer.write(out)) {
+                e.error = writer.errorString();
+                return e;
+            }
         } else {
-            writer.setQuality(std::max(1, s.quality));
-            writer.setProgressiveScanWrite(s.progressive);
-            writer.setOptimizedWrite(s.optimized);
-        }
-        if (!writer.write(out)) {
-            e.error = writer.errorString();
-            return e;
-        }
-        buffer.close();
-        if (!webp) {
+            // Comme Photoshop, la chrominance est entière au-delà de la qualité 50 (PhotoCraft #4823)
+            imageio::WriteOptions options;
+            options.quality = std::max(1, s.quality);
+            options.jpegFormat = s.progressive ? imageio::JpegFormat::Progressive : s.optimized ? imageio::JpegFormat::Optimized : imageio::JpegFormat::Baseline;
+            options.jpegFullChroma = s.quality > 50;
+            options.jpegRestarts = false;
+            e.bytes = imageio::jpegImage(out, embedded, doc.resolution, options);
+            if (e.bytes.isEmpty()) {
+                e.error = SaveForWebDialog::tr("L'image n'a pas pu être encodée.");
+                return e;
+            }
             e.bytes = jpegWithExif(jpegWithXmp(std::move(e.bytes), xmp, &e.error), exif);
             if (e.bytes.isEmpty()) return e;
         }

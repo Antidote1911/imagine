@@ -75,7 +75,8 @@ constexpr int kMaxSide = 300000;
 constexpr size_t kMaxPresets = 256;
 constexpr int kMaxPresetName = 255;
 constexpr char kPresetKey[] = "exportAs/presets";
-constexpr const char* kPresetFormats[] = {"png", "jpg", "gif", "svg", "webp"};
+constexpr const char* kPresetFormats[] = {"png", "jpg", "gif", "svg", "webp", "ico"};
+constexpr int kIcoSide = 256; // ICO : pas plus grand (PhotoCraft #4744)
 
 // Les réglages d'un préréglage enregistré valent-ils encore ? Un préréglage abîmé est laissé de côté, pas les autres
 bool validPreset(const QJsonObject& o)
@@ -365,6 +366,7 @@ ExportAsDialog::ExportAsDialog(QWidget* parent, Session* session, bool layer) : 
     format_->addItem(QStringLiteral("GIF"), QStringLiteral("gif"));
     format_->addItem(QStringLiteral("SVG"), QStringLiteral("svg"));
     format_->addItem(QStringLiteral("WebP"), QStringLiteral("webp"));
+    format_->addItem(QStringLiteral("ICO"), QStringLiteral("ico"));
     fileForm->addRow(tr("Format :"), format_);
     alphaOptions_ = new QWidget;
     auto* alphaLayout = new QVBoxLayout(alphaOptions_);
@@ -564,7 +566,7 @@ ExportAsDialog::ExportAsDialog(QWidget* parent, Session* session, bool layer) : 
     connect(state_, &QLineEdit::textChanged, this, &ExportAsDialog::setState);
     connect(format_, &QComboBox::currentIndexChanged, this, [this, meta, color] {
         const QString f = format_->currentData().toString();
-        meta->setEnabled(f != QLatin1String("gif"));
+        meta->setEnabled(f != QLatin1String("gif") && f != QLatin1String("ico"));
         color->setVisible(f != QLatin1String("svg")); // les couleurs SVG sont toujours en sRVB
         alphaOptions_->setVisible(f != QLatin1String("jpg"));
         smaller_->setVisible(f == QLatin1String("png"));
@@ -1008,7 +1010,7 @@ QByteArray encodeExport(QImage image, const ExportEncoding& e, QImage* decoded, 
     std::optional<img::web::Indexed> kept;
     if (indexed && e.indexed) kept = documentEntries(image, *e.indexed, e.origin, e.srgb ? profile : nullptr);
     // La palette est en RVB, même pour une image en niveaux de gris.
-    if (profile && (e.srgb || (profile->space() == img::IccSpace::Gray && (indexed || f == QLatin1String("webp") || image.hasAlphaChannel())))) {
+    if (profile && (e.srgb || (profile->space() == img::IccSpace::Gray && (indexed || f == QLatin1String("webp") || f == QLatin1String("ico") || image.hasAlphaChannel())))) {
         imageio::convertToSrgb(image, profile);
         profile = nullptr;
     }
@@ -1019,12 +1021,12 @@ QByteArray encodeExport(QImage image, const ExportEncoding& e, QImage* decoded, 
     } else {
         QBuffer buffer(&bytes);
         buffer.open(QIODevice::WriteOnly);
-        const bool webp = f == QLatin1String("webp");
-        QImageWriter writer(&buffer, webp ? imageio::kWebpFormat : f == QLatin1String("jpg") ? "jpeg" : "png");
+        const bool webp = f == QLatin1String("webp"), ico = f == QLatin1String("ico");
+        QImageWriter writer(&buffer, webp ? imageio::kWebpFormat : f == QLatin1String("jpg") ? "jpeg" : ico ? "ico" : "png");
         if (f == QLatin1String("jpg")) {
             image = image.convertToFormat(gray ? QImage::Format_Grayscale8 : QImage::Format_RGB888);
-            writer.setQuality(e.quality);
-            writer.setProgressiveScanWrite(e.progressive);
+        } else if (ico) {
+            image = image.convertToFormat(QImage::Format_ARGB32);
         } else if (webp) {
             image = image.convertToFormat(QImage::Format_RGBA8888);
             writer.setSubType(e.webpLossless ? "lossless" : "lossy");
@@ -1049,9 +1051,22 @@ QByteArray encodeExport(QImage image, const ExportEncoding& e, QImage* decoded, 
         // Conserver aussi le commentaire de copyright pour les lecteurs JPEG sans XMP.
         const bool meta = !e.metadata.empty();
         if (webp && meta) image.setText(QString::fromLatin1(kXmpKey), fileInfoXmp(e.metadata));
-        if (meta && f == QLatin1String("jpg") && !e.metadata.copyright.empty())
-            writer.setText(QStringLiteral("Copyright"), QString::fromStdString(e.metadata.copyright));
-        if (!writer.write(image)) {
+        if (f == QLatin1String("jpg")) {
+            imageio::WriteOptions options;
+            options.quality = e.quality;
+            options.comment = QString::fromStdString(e.metadata.copyright);
+            options.jpegFormat = e.progressive ? imageio::JpegFormat::Progressive : imageio::JpegFormat::Baseline;
+            options.jpegRestarts = false;
+            // Chrominance entière dès le cran 5, ou au-delà de 50 % (PhotoCraft #13722, #4823)
+            options.jpegFullChroma = e.jpgStep ? e.jpgStep >= 5 : e.quality > 50;
+            // Tables du cran 6 relevées dans Photoshop, dont aucune qualité sur 100 n'approche (PhotoCraft #13722)
+            if (e.jpgStep == 6) options.jpegRows = {{{2, 2, 2, 2, 3, 4, 5, 6}, {3, 3, 5, 9, 13, 15, 15, 15}}};
+            bytes = imageio::jpegImage(image, !e.embed ? nullptr : profile ? profile : img::IccProfile::builtin("srgb"), image.dotsPerMeterX() * 0.0254, options);
+            if (bytes.isEmpty()) {
+                if (error) *error = ExportAsDialog::tr("L'image n'a pas pu être encodée.");
+                return {};
+            }
+        } else if (!writer.write(image)) {
             if (error) *error = writer.errorString();
             return {};
         }
@@ -1132,6 +1147,7 @@ QByteArray ExportAsDialog::encodedFrom(const Session::LayerAsset& asset, double 
     e.smaller = smaller_->isChecked();
     e.webpLossless = webpLossless_->isChecked();
     e.quality = e.format == QLatin1String("webp") ? webpQuality_->value() : kJpgQuality[std::clamp(quality_->value(), 1, 7) - 1];
+    if (e.format == QLatin1String("jpg")) e.jpgStep = std::clamp(quality_->value(), 1, 7);
     e.embed = embed_->isChecked();
     e.srgb = srgb_->isChecked();
     e.profile = imageio::shownProfile(session_->doc());
@@ -1145,6 +1161,11 @@ QByteArray ExportAsDialog::encodedFrom(const Session::LayerAsset& asset, double 
     }
     const bool transparent = e.format != QLatin1String("jpg") && e.transparency;
     const bool svg = e.format == QLatin1String("svg");
+    if (e.format == QLatin1String("ico") && (cw > kIcoSide || ch > kIcoSide)) {
+        if (error) *error = follows ? tr("Le format ICO est limité à 256 × 256 pixels ; réduisez l'échelle.") : tr("Le format ICO est limité à 256 × 256 pixels ; réduisez la zone de travail.");
+        if (original) *original = rendered(source, target, canvas, true);
+        return {};
+    }
     QImage image;
     if (original || !svg) image = rendered(source, target, canvas, transparent, e.indexed.has_value());
     if (original) *original = image;
@@ -1201,7 +1222,7 @@ void ExportAsDialog::updatePreview()
     const QByteArray bytes = encodedFrom(source, factor, &decoded, &before, &error);
     const auto profile = imageio::shownProfile(session_->doc());
     imageio::convertToSrgb(before, profile);
-    if (!decoded.isNull() && embed_->isChecked() && !srgb_->isChecked() && suffix() != QLatin1String("gif") && suffix() != QLatin1String("svg") && profile
+    if (!decoded.isNull() && embed_->isChecked() && !srgb_->isChecked() && suffix() != QLatin1String("gif") && suffix() != QLatin1String("svg") && suffix() != QLatin1String("ico") && profile
         && profile->space() == img::IccSpace::Rgb) imageio::convertToSrgb(decoded, profile);
     const QSize old = preview_->output();
     const QSize out = before.size();

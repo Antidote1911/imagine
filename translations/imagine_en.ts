@@ -6703,6 +6703,18 @@ or drop a file in the window.</translation>
 <context>
     <name>ExportAsDialog</name>
     <message>
+        <source>Le format ICO est limité à 256 × 256 pixels ; réduisez l&apos;échelle.</source>
+        <translation>ICO export is limited to 256 × 256 pixels; reduce the export scale.</translation>
+    </message>
+    <message>
+        <source>Le format ICO est limité à 256 × 256 pixels ; réduisez la zone de travail.</source>
+        <translation>ICO export is limited to 256 × 256 pixels; reduce the canvas size.</translation>
+    </message>
+    <message>
+        <source>L&apos;image n&apos;a pas pu être encodée.</source>
+        <translation>The image could not be encoded.</translation>
+    </message>
+    <message>
         <source>Préréglage :</source>
         <translation>Preset:</translation>
     </message>
@@ -29325,6 +29337,10 @@ Use higher values to reduce the shakiness of brush strokes</translation>
 </context>
 <context>
     <name>SaveForWebDialog</name>
+    <message>
+        <source>L&apos;image n&apos;a pas pu être encodée.</source>
+        <translation>The image could not be encoded.</translation>
+    </message>
     <message>
         <source>Sans titre</source>
         <translation>Untitled</translation>
