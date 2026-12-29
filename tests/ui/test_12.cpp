@@ -8239,6 +8239,17 @@ private slots:
         for (const char* path : {"s:/etc/passwd", "s:~/x.cube", "s:C:\\x.cube", "s:\\\\serveur\\x", "s:file:///x"}) QVERIFY2(refused("image.adjustments.levels", {path}), path);
         QVERIFY(refused("image.adjustments.colorLookup", {"s:dossier/x.cube"}) && !refused("image.adjustments.levels", {"s:a/b"}));
         QVERIFY(refused("filter.renderFilters.flame", {"s:{\"a\":[1,{\"b\":\"/etc/passwd\"}]}"}));
+        // Une étape Photoshop qui lit ou écrit un fichier, même écrite à la main avec la commande générique
+        {
+            using Op = img::atn::Op;
+            const auto step = [&](const Op& o) { return refused(img::kActionPhotoshopStep, {img::atn::value(o)}); };
+            QVERIFY(step({.kind = Op::Kind::VideoFile, .v = {0}, .text = "/tmp/a.mp4"}) && step({.kind = Op::Kind::VideoFile, .v = {1}, .text = "/tmp/a.mp4"}));
+            QVERIFY(step({.kind = Op::Kind::Open, .text = img::atn::joined("/tmp/a.png", "")}));
+            img::atn::BatchStep batch;
+            batch.input = "/tmp/a", batch.output = "/tmp/b", batch.action = "A", batch.set = "E";
+            QVERIFY(step(img::atn::batchOp(batch)));
+            QVERIFY(!step({.kind = Op::Kind::SwapColors}) && !step({.kind = Op::Kind::SplitChannels}));
+        }
         // Le contenu d'un objet lié s'ouvrirait, où qu'il soit
         img::Document doc(8, 8);
         doc.addLayer("lié");

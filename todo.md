@@ -40,6 +40,9 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 ### Après la version 0.47.0
 
+- [x] Pilotage : les étapes d'action qui portent un chemin (Traitement par lots, calque vidéo d'après un fichier, remplacer le
+      métrage) sont fermées aussi quand elles arrivent sous la commande générique `actions.photoshopStep` (`remotePolicy`). Tout
+      nouveau genre d'étape à chemin s'ajoute à `stepRefusal`.
 - [x] Calques et couches, série 429 (`test_428_calques.cpp`) : l'effet d'un filtre dynamique non pris en charge reste quand la
       déformation enregistrée change ou disparaît, et ce filtre se copie quand il est masqué (#15448) ; aperçu de transformation
       d'un groupe d'écrêtage avec ses modes et ses réglages (#27073) ; annuler la suppression ou le déplacement d'une couche rend
