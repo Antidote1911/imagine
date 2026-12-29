@@ -1219,6 +1219,7 @@ std::optional<LastFilter> runWave(QWidget* parent, Session* session)
     const auto slid = [](WaveField* f, const char* name) {
         auto* slider = new ScaledSlider(TrackScale::Linear);
         slider->setObjectName(QLatin1String(name));
+        slider->setProperty("actionSkip", true); // il double son champ : une action enregistrée garde ses rangs
         slider->setRange(f->minimum(), f->maximum());
         slider->setValue(f->value());
         QObject::connect(slider, &QSlider::valueChanged, f, [f](int v) {
