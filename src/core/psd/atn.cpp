@@ -19,6 +19,7 @@
 #include <charconv>
 #include <cmath>
 #include <cstdio>
+#include <span>
 #include <sstream>
 #include <utility>
 
@@ -679,6 +680,7 @@ constexpr std::pair<const char*, const char*> kEdges[] = {
     {"AdTp", "topEdges"},  {"AdCV", "verticalCenters"},   {"AdBt", "bottomEdges"},
 };
 constexpr std::string_view kAlignEdges[] = {"topEdges", "verticalCenters", "bottomEdges", "leftEdges", "horizontalCenters", "rightEdges"}; // AlignEdge
+constexpr std::string_view kAutoAlign[] = {"auto", "perspective", "sceneCollage", "cylindrical", "spherical", "translation"}; // pano::Layout
 constexpr std::pair<const char*, const char*> kModes[] = {
     {"RGBM", "rgb"}, {"RGBC", "rgb"}, {"Grys", "grayscale"}, {"CMYM", "cmyk"}, {"CMYC", "cmyk"}, {"ECMY", "cmyk"}, {"LbCM", "lab"}, {"LbCl", "lab"}, {"Mltc", "multichannel"},
 };
@@ -2506,6 +2508,20 @@ Mapped map(const Item& it)
         if (layer) return {stepOf(std::string("edit.transform.rotate") + how)};
         return {stepOf(turn < 100 ? "image.imageRotation.90cw" : turn < 200 ? "image.imageRotation.180" : "image.imageRotation.90ccw")};
     }
+    // Alignement automatique des calques : sans clé, les réglages du départ ; un calque nommé ne se rejoue pas (PhotoCraft #14201)
+    if (code == "Algn" && d.enumValue("Usng") == "ADSContent") {
+        if (!only(d, {"null", "Usng", "apply", "vignette", "radialDistort"}) || (d.get("null") && !is(refOf(d, "null"), "Lyr "))) return {};
+        size_t at = 0;
+        if (d.get("apply")) at = static_cast<size_t>(std::ranges::find(kAutoAlign, d.enumValue("apply")) - std::begin(kAutoAlign));
+        if (at >= std::size(kAutoAlign)) return {};
+        for (const char* key : {"vignette", "radialDistort"})
+            if (const Value* v = d.get(key); v && v->type != Value::Type::Boolean) return {};
+        std::vector<std::string> values(8, "b:0");
+        values[at] = "b:1";
+        if (d.flag("vignette", false)) values[6] = "b:1";
+        if (d.flag("radialDistort", false)) values[7] = "b:1";
+        return {stepOf("edit.autoAlignLayers", std::move(values))};
+    }
     if (code == "Algn" || code == "Dstr") {
         const char* edge = lookup(kEdges, d.enumValue("Usng"));
         if (!edge || !is(refOf(d, "null"), "Lyr ") || !only(d, {"null", "Usng", "alignToCanvas"})) return {};
@@ -3154,6 +3170,15 @@ std::optional<Event> settingsEvent(const ActionStep& s)
         }
         if (size->noise > 0) d.with("Nose", Value::unit("#Prc", size->noise));
         return Event{"ImgS", "imageSize", "Image Size", std::move(d)};
+    }
+    // Alignement automatique : les six projections, puis les deux cases de la correction de l'objectif (PhotoCraft #14201)
+    if (s.command == "edit.autoAlignLayers") {
+        const auto projections = std::span(s.values).first(std::min<size_t>(s.values.size(), 6));
+        if (s.values.size() != 8 || std::ranges::count(projections, "b:1") != 1) return std::nullopt;
+        const auto at = std::ranges::find(projections, "b:1") - projections.begin();
+        return Event{"Algn", "align", "Align",
+                     std::move(Descriptor().with("null", targetRef("Lyr ")).with("Usng", Value::enumeration("ADSt", "ADSContent")).with("apply", Value::enumeration("projection", kAutoAlign[at]))
+                                   .with("vignette", Value::boolean(s.values[6] == "b:1")).with("radialDistort", Value::boolean(s.values[7] == "b:1")))};
     }
     if (s.command == "image.canvasSize") {
         const auto size = canvasSize(s.values);
