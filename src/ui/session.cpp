@@ -9717,7 +9717,7 @@ void Session::endTransformWarp(const img::Warp& w, img::Resample method, const Q
               .vector = [path](img::Layer& l) { if (l.vmask && l.vmask->linked) path(l); },
               .shape = path,
               .smart = [w, method, path](img::Layer& l) {
-                  if (!img::warpSmartObject(l, w)) return false;
+                  if (!img::warpSmartObject(l, w, method)) return false;
                   if (l.mask) l.mask->eachLinked([&](img::LayerMask& one) { img::warpLayerMask(one, w, method); });
                   if (l.vmask && l.vmask->linked) path(l);
                   return true;

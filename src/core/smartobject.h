@@ -154,7 +154,7 @@ bool setSmartInterpolation(Layer& l, Resample method);
 // Un filtre visible que seul le fichier d'origine savait calculer : son effet n'est que dans les pixels gardés
 const SmartFilter* keptFilter(const SmartObject& sm);
 bool transformSmartObject(Layer& l, const Homography& h, std::optional<Rect> clip = {}, std::optional<Resample> preference = {});
-bool warpSmartObject(Layer& l, const Warp& w);
+bool warpSmartObject(Layer& l, const Warp& w, Resample masks = Resample::Bicubic); // masks : celle du masque filtrant, qui suit
 // La dernière déformation enregistrée de l'objet, rouverte pour être modifiée (PhotoCraft, smart_warp_doc_space) : la
 // grille est dans le document. Sous un placement qui ne fait qu'agrandir et déplacer, un style et un cylindre gardent
 // leurs réglages, et warp.bounds est la boîte placée. Sous un autre (overSource), la grille est une grille libre et

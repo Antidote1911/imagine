@@ -238,6 +238,50 @@ private slots:
         s->setUnsaved(false);
     }
 
+    // Une Déformation emporte le masque filtrant comme le masque lié du calque
+    void warpCarriesTheFilterMask445()
+    {
+        const auto clean = qScopeGuard([wait = Session::wholeWaitMs] { Session::wholeWaitMs = wait; });
+        MainWindow w;
+        w.show();
+        CanvasWidget* c = w.newDocument(900, 700, false);
+        Session* s = c->session();
+        s->doc().activeLayer()->pixels.fillRect({100, 100, 500, 400}, {200, 40, 40, 255});
+        s->commit(QStringLiteral("Remplir"));
+        QVERIFY(w.convertToSmartObject());
+        s->combineSelection(img::Mask::rect(900, 700, {100, 100, 200, 400}), img::Mask::Op::Replace, QStringLiteral("Rectangle"));
+        w.command(QStringLiteral("image.adjustments.invert"))->trigger();
+        QVERIFY(s->doc().hasSelection());
+        s->editLayers([](img::Document& d) {
+            d.layer(0).mask = img::maskFromSelection(d.selection(), true);
+            return true;
+        }, QStringLiteral("Masque"));
+        s->deselect();
+        const auto values = [](const img::LayerMask& m) {
+            std::vector<uint8_t> out(900 * 700);
+            for (int y = 0; y < 700; ++y) img::readMaskRow(m, 0, y, 900, out.data() + y * 900);
+            return out;
+        };
+        const auto before = values(img::placedFilterMask(s->doc().layer(0)));
+        QVERIFY(before == values(*s->doc().layer(0).mask));
+        for (const int wait : {60000, 0}) {
+            Session::wholeWaitMs = wait;
+            w.command(QStringLiteral("edit.transform.warp"))->trigger();
+            QVERIFY(c->isTransforming() && w.tools().transform.warp);
+            w.tools().transform.warp->style = img::WarpStyle::Arc;
+            w.tools().transform.warp->bend = 40;
+            emit c->transformChanged();
+            QVERIFY(c->applyTransform());
+            QTRY_VERIFY_WITH_TIMEOUT(!s->isLate(), 60000);
+            const auto after = values(img::placedFilterMask(s->doc().layer(0)));
+            QVERIFY(after != before);
+            QVERIFY(after == values(*s->doc().layer(0).mask));
+            s->undo();
+            QVERIFY(values(img::placedFilterMask(s->doc().layer(0))) == before);
+        }
+        s->setUnsaved(false);
+    }
+
     // Plusieurs fichiers importés : le suivant attend la fin du calcul du premier
     void nextPlacedFileWaitsForTheCalculation445()
     {
