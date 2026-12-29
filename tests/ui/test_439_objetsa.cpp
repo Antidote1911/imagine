@@ -149,6 +149,42 @@ private slots:
         QVERIFY(text().hasFeature(OT::Frac));
         s->setUnsaved(false);
     }
+
+    // Vérifier l'orthographe hors saisie : le mot montré est surligné dans son calque, sans ouvrir la saisie (PhotoCraft #14188)
+    void spelledWordShown439()
+    {
+        const QStringList savedWords = SpellingDialog::userWords();
+        const auto restore = qScopeGuard([&] { SpellingDialog::setUserWords(savedWords); });
+        SpellingDialog::setUserWords({});
+        MainWindow w;
+        CanvasWidget* c = open(w);
+        QVERIFY(c);
+        Session* s = c->session();
+        int layers[2];
+        for (int k = 0; k < 2; ++k) {
+            img::TextContent t = content(k ? "brwn dog" : "a recieve cat", 40, 40, 100 + 100 * k);
+            t.language = "en-US";
+            layers[k] = s->newTextLayer(t);
+            s->commitText(QStringLiteral("Texte"));
+        }
+        s->setActiveLayer(layers[0]);
+        const int states = s->history().count();
+        SpellingDialog dlg(&w, s, c);
+        dlg.findChild<QCheckBox*>(QStringLiteral("spellingAllLayers"))->setChecked(true);
+        QVERIFY(dlg.start());
+        const auto shown = [&](int layer, int from, int to) {
+            const auto& m = c->textMatch();
+            return m && m->layer == s->doc().layer(layer).uid && m->start == from && m->end == to && s->doc().activeOrNone() == layer && !c->isEditingText();
+        };
+        QVERIFY(shown(layers[0], 2, 9));
+        dlg.findChild<QPushButton*>(QStringLiteral("spellingIgnore"))->click();
+        QVERIFY(shown(layers[1], 0, 4));
+        QCOMPARE(s->history().count(), states);
+        dlg.finish();
+        QVERIFY(!c->textMatch());
+        QCOMPARE(s->doc().activeOrNone(), layers[0]);
+        s->setUnsaved(false);
+    }
 };
 
 static const UiTestsIn<UiTest439ObjetsA> registered;
