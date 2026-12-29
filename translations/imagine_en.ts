@@ -12043,6 +12043,14 @@ Fill: %3%</translation>
         <translation>This command needs a document with multiple layers.</translation>
     </message>
     <message>
+        <source>Orientation horizontale</source>
+        <translation>Horizontal Orientation</translation>
+    </message>
+    <message>
+        <source>Orientation verticale</source>
+        <translation>Vertical Orientation</translation>
+    </message>
+    <message>
         <source>Définir les points de données…</source>
         <translation>Set Data Points…</translation>
     </message>

@@ -481,7 +481,7 @@ private slots:
         QTimer::singleShot(0, &w, [&] {
             auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
             if (!dlg || dlg->objectName() != QLatin1String("warpCustomGridDialog")) return;
-            auto* columns = dlg->findChild<QDoubleSpinBox*>(QStringLiteral("warpGridColumns"));
+            auto* columns = dlg->findChild<QSpinBox*>(QStringLiteral("warpGridColumns"));
             columns->setFocus();
             columns->selectAll();
             QTest::keyClicks(columns, QStringLiteral("80"));
@@ -531,6 +531,30 @@ private slots:
                     const img::Rect hebrew = ends("שלום", align, scale, whole), spaced = ends("שלום  ", align, scale, whole);
                     QVERIFY2(std::abs(spaced.x - hebrew.x) <= 1 && std::abs(spaced.w - hebrew.w) <= 1, qPrintable(QStringLiteral("%1 au lieu de %2").arg(spaced.x).arg(hebrew.x)));
                 }
+    }
+
+    // L'historique nomme ce qui a changé : caractères, paragraphes, orientation (PhotoCraft #12048)
+    void typeStepNames418()
+    {
+        MainWindow w;
+        CanvasWidget* c = open(w);
+        QVERIFY(c);
+        Session* s = c->session();
+        addText(s, content("Pas", 60, 150, 60));
+        w.setTool(Tool::Type);
+        const auto apply = [&](const std::function<void(img::TextContent&)>& change) {
+            change(w.tools().text);
+            c->applyTextOptions();
+            return label(s);
+        };
+        QCOMPARE(apply([](auto& t) { t.size = 40; }), QStringLiteral("Définir le style de caractère"));
+        QCOMPARE(apply([](auto& t) { t.align = img::TextContent::Align::Center; }), QStringLiteral("Définir le style de paragraphe"));
+        QCOMPARE(apply([](auto& t) { t.size = 50, t.align = img::TextContent::Align::Right; }), QStringLiteral("Modifier le calque de texte"));
+        w.command(QStringLiteral("type.orientation.vertical"))->trigger();
+        QCOMPARE(label(s), QStringLiteral("Orientation verticale"));
+        w.command(QStringLiteral("type.orientation.horizontal"))->trigger();
+        QCOMPARE(label(s), QStringLiteral("Orientation horizontale"));
+        s->setUnsaved(false);
     }
 
     // Un texte agrandi et tourné, puis l'image agrandie : ses pixels sont ceux que ses réglages dessinent

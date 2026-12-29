@@ -1476,8 +1476,18 @@ bool applyLayerTextOptions(const ToolState& tools, Session& session, const QStri
     }
     if (std::ranges::any_of(changed, [&](const auto& c) { return (doc.layer(c.first).allLocks() & img::LockAll) != 0; })) return false;
     if (changed.empty()) return true;
+    // L'étape dit ce qui a changé, les caractères ou les paragraphes ; les deux ensemble n'ont pas de nom à eux (PhotoCraft #12048)
+    bool characters = false, paragraphs = false;
+    for (const auto& [i, t] : changed) {
+        const img::TextContent& was = *doc.layer(i).text;
+        characters |= t.charRuns() != was.charRuns();
+        paragraphs |= t.paraStyles() != was.paraStyles();
+    }
     for (const auto& [i, t] : changed) session.setLayerText(i, t);
-    session.commitText(label.isEmpty() ? CanvasWidget::tr("Modifier le calque de texte") : label);
+    session.commitText(!label.isEmpty()            ? label
+                       : characters == paragraphs ? CanvasWidget::tr("Modifier le calque de texte")
+                       : characters               ? CanvasWidget::tr("Définir le style de caractère")
+                                                  : CanvasWidget::tr("Définir le style de paragraphe"));
     return true;
 }
 

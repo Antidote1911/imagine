@@ -979,7 +979,8 @@ void MainWindow::setTextVertical(bool vertical)
         optionsBar_->refresh(); // le masque de texte n'a pas de calque pour signaler le changement d'orientation (PhotoCraft #34015)
         updateActions();
     } else if (Session* s = idleSession())
-        s->changeActiveText([vertical](img::TextContent t) { t.vertical = vertical; return t; }, tr("Modifier le calque de texte"));
+        s->changeActiveText([vertical](img::TextContent t) { t.vertical = vertical; return t; },
+                            vertical ? tr("Orientation verticale") : tr("Orientation horizontale")); // PhotoCraft #12048
 }
 
 void MainWindow::syncArtboardOptions()
