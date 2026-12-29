@@ -279,6 +279,66 @@ private slots:
         const CliRun fine = imagineCli(dir.path(), {QStringLiteral("convert"), QStringLiteral("photo.tif"), QStringLiteral("rendu.tif")});
         QVERIFY2(fine.code == 0 && QFileInfo::exists(dir.filePath(QStringLiteral("rendu.tif"))), qPrintable(fine.err));
     }
+
+    // Enregistrer sous dans une action ou un lot : seule une étape dont la boîte est demandée l'ouvre
+    void rawSaveAsStepAsksOnlyWhenTold()
+    {
+        QTemporaryDir dir;
+        const QByteArray original = rawBytes();
+        const QString path = dir.filePath(QStringLiteral("photo.tif"));
+        QVERIFY(writeText(path, original));
+        MainWindow w;
+        w.show();
+        ActionsPanel* panel = actions(w);
+        QVERIFY(panel);
+        panel->setSets(ActionsPanel::defaultSets());
+        img::Action a;
+        a.name = "Enregistre";
+        a.steps.push_back({"image.adjustments.invert", "Négatif", true, false, false, {}, {}});
+        a.steps.push_back({"file.saveAs", "Enregistrer sous", true, false, false, {}, {}});
+        panel->sets()[0].actions = {a};
+        QStringList said;
+        const auto play = [&] {
+            said.clear();
+            panel->askContinue = [&](const QString& why) {
+                said << why;
+                return false;
+            };
+            const bool done = panel->playAction(0, 0);
+            panel->askContinue = nullptr;
+            return done;
+        };
+        QVERIFY(w.openFile(path));
+        {
+            Answers none;
+            QVERIFY(!play());
+            QCOMPARE(none.files + none.others, 0);
+            QVERIFY(said.size() == 1 && said[0].contains(QStringLiteral("photo RAW")));
+        }
+        w.dropDocuments();
+        BatchSettings st;
+        st.set = st.action = 0;
+        st.source = BatchSettings::Source::Files;
+        st.files = {path};
+        st.destination = BatchSettings::Destination::None;
+        QStringList errors;
+        {
+            Answers none;
+            w.runBatch(st, &errors);
+            QCOMPARE(none.files + none.others, 0);
+            QVERIFY2(errors.size() == 1 && errors[0].contains(QStringLiteral("photo RAW")), qPrintable(errors.join(QLatin1Char('|'))));
+        }
+        w.dropDocuments();
+        // Une commande insérée ouvre sa boîte à la lecture
+        panel->sets()[0].actions[0].steps[1].hasDialog = panel->sets()[0].actions[0].steps[1].dialog = true;
+        QVERIFY(w.openFile(path));
+        const QString out = dir.filePath(QStringLiteral("rendu.png"));
+        Answers there(out);
+        play();
+        QVERIFY(there.files == 1 && said.isEmpty() && QFileInfo::exists(out));
+        QVERIFY(readBytes(path) == original);
+        w.dropDocuments();
+    }
 };
 
 static const UiTestsIn<UiTest430Relecture> registered;
