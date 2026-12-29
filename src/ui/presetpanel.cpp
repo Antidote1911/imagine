@@ -8,7 +8,9 @@
 #include <QActionGroup>
 #include <QApplication>
 #include <QKeyEvent>
+#include <QDragMoveEvent>
 #include <QMenu>
+#include <QMimeData>
 #include <QPainter>
 #include <QPointer>
 #include <QScrollBar>
@@ -120,6 +122,7 @@ private:
     };
     QTreeWidget* list_;
     QList<Cell> cells_;
+    QPersistentModelIndex dropsAt_;
 
     void appendFolder(QTreeWidgetItem* parent, int indent, int& y)
     {
@@ -189,6 +192,19 @@ private:
                 p.drawRect(r.adjusted(2, 2, -2, -2));
             }
         }
+        // Où tombera le dossier glissé
+        if (state() != DraggingState || !dropsAt_.isValid() || dropIndicatorPosition() == OnViewport) return;
+        const QRect r = visualRect(dropsAt_);
+        const int y = dropIndicatorPosition() == BelowItem ? r.bottom() : r.top();
+        p.setPen(QPen(palette().color(QPalette::Highlight), 2));
+        p.drawLine(r.left(), y, viewport()->width(), y);
+    }
+
+    void dragMoveEvent(QDragMoveEvent* e) override
+    {
+        QAbstractItemView::dragMoveEvent(e);
+        dropsAt_ = e->isAccepted() ? indexAt(e->position().toPoint()) : QModelIndex();
+        viewport()->update();
     }
 
     QModelIndex moveCursor(CursorAction action, Qt::KeyboardModifiers) override
@@ -258,6 +274,28 @@ private:
     }
 };
 } // namespace
+
+QMimeData* presetFolderMime(const char* type, int from)
+{
+    auto* data = new QMimeData;
+    data->setData(QLatin1String(type), QByteArray::number(from));
+    return data;
+}
+
+int presetFolderFrom(const char* type, const QMimeData* data)
+{
+    bool ok = false;
+    const int from = data ? data->data(QLatin1String(type)).toInt(&ok) : -1;
+    return ok ? from : -1;
+}
+
+int presetFolderPlace(const QTreeWidget* list, QTreeWidgetItem* parent, int index)
+{
+    if (!parent) return index < 0 ? list->topLevelItemCount() : index;
+    const bool inside = parent->parent() || index >= 0;
+    while (parent->parent()) parent = parent->parent();
+    return list->indexOfTopLevelItem(parent) + (inside ? 1 : 0);
+}
 
 PresetPanel::PresetPanel(GradientPicker* gradients) : PresetPanel(gradients, true) {}
 PresetPanel::PresetPanel(PatternPicker* patterns) : PresetPanel(patterns, false) {}

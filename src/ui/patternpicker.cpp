@@ -1,5 +1,7 @@
 #include "patternpicker.h"
 
+#include "presetpanel.h"
+
 #include <QInputDialog>
 #include <QKeyEvent>
 #include <QMenu>
@@ -39,6 +41,9 @@ QIcon patternIcon(const img::Pattern& pattern, QSize size, bool tiled)
     return QIcon(QPixmap::fromImage(im));
 }
 
+static constexpr const char* kFolderMime = "application/x-imagine-pattern-folder";
+static constexpr Qt::ItemFlags kFolderFlags = Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsDragEnabled | Qt::ItemIsDropEnabled;
+
 PatternPicker::PatternPicker(QWidget* parent) : QTreeWidget(parent)
 {
     setHeaderHidden(true);
@@ -65,7 +70,7 @@ void PatternPicker::rebuild()
     const auto& groups = PatternLibrary::instance().groups();
     for (size_t g = 0; g < groups.size(); ++g) {
         auto* group = new QTreeWidgetItem(this, {QString::fromStdString(groups[g].name)});
-        group->setFlags(Qt::ItemIsEnabled);
+        group->setFlags(libraryActions_ ? kFolderFlags : Qt::ItemFlags(Qt::ItemIsEnabled));
         for (size_t i = 0; i < groups[g].items.size(); ++i) {
             const img::Pattern& p = groups[g].items[i];
             auto* item = new QTreeWidgetItem(group, {QString::fromStdString(p.name)});
@@ -125,10 +130,22 @@ std::string PatternPicker::selectedId() const
 
 QMimeData* PatternPicker::mimeData(const QList<QTreeWidgetItem*>& items) const
 {
-    if (items.isEmpty() || !items.front()->parent()) return nullptr;
+    if (items.isEmpty()) return nullptr;
+    if (!items.front()->parent()) return presetFolderMime(kFolderMime, indexOfTopLevelItem(items.front()));
     auto* data = new QMimeData; // l'identifiant, puis le nom
     data->setData(QLatin1String(kMime), items.front()->data(0, Qt::UserRole + 1).toByteArray() + '\n' + items.front()->text(0).toUtf8());
     return data;
+}
+
+// Ce que la liste accepte : un de ses dossiers
+QStringList PatternPicker::mimeTypes() const { return {QLatin1String(kFolderMime)}; }
+
+bool PatternPicker::dropMimeData(QTreeWidgetItem* parent, int index, const QMimeData* data, Qt::DropAction)
+{
+    const int at = libraryActions_ ? PatternLibrary::instance().moveGroup(presetFolderFrom(kFolderMime, data), presetFolderPlace(this, parent, index)) : -1;
+    if (at < 0) return false;
+    setCurrentItem(topLevelItem(at));
+    return true;
 }
 
 const img::Pattern* PatternPicker::presetFromMime(const QMimeData* data)
@@ -147,6 +164,7 @@ const img::Pattern* PatternPicker::presetFromMime(const QMimeData* data)
 void PatternPicker::enableLibraryActions()
 {
     libraryActions_ = true;
+    for (int g = 0; g < topLevelItemCount(); ++g) topLevelItem(g)->setFlags(kFolderFlags);
     connect(this, &QAbstractItemView::iconSizeChanged, this, [this](QSize size) {
         const auto& groups = PatternLibrary::instance().groups();
         for (int g = 0; g < topLevelItemCount(); ++g) {
@@ -161,7 +179,7 @@ void PatternPicker::enableLibraryActions()
     }, Qt::QueuedConnection);
     setSelectionMode(QAbstractItemView::ExtendedSelection);
     setDragEnabled(true);
-    setDragDropMode(QAbstractItemView::DragOnly);
+    setDragDropMode(QAbstractItemView::DragDrop);
     setDefaultDropAction(Qt::CopyAction);
     setContextMenuPolicy(Qt::CustomContextMenu);
     connect(this, &QWidget::customContextMenuRequested, this, [this](QPoint at) {
@@ -202,7 +220,7 @@ void PatternPicker::renameSelected()
     const auto indices = selectedPatterns();
     if (indices.size() != 1) return;
     bool ok = false;
-    const auto name = QInputDialog::getText(this, tr("Renommer le motif"), tr("Nom :"), QLineEdit::Normal, selectedItems().first()->text(0), &ok);
+    const auto name = QInputDialog::getText(this, tr("Renommer le motif"), tr("Nom :"), QLineEdit::Normal, PatternLibrary::instance().names().at(indices.front()), &ok);
     if (ok) PatternLibrary::instance().rename(indices.front(), name);
 }
 
@@ -210,7 +228,7 @@ void PatternPicker::deleteSelected()
 {
     const auto indices = selectedPatterns();
     if (indices.isEmpty()) return;
-    const auto question = indices.size() == 1 ? tr("Supprimer le motif « %1 » ?").arg(selectedItems().first()->text(0))
+    const auto question = indices.size() == 1 ? tr("Supprimer le motif « %1 » ?").arg(PatternLibrary::instance().names().at(indices.front()))
                                               : tr("Supprimer les %1 motifs sélectionnés ?").arg(indices.size());
     if (QMessageBox::question(this, tr("Motifs"), question, QMessageBox::Yes | QMessageBox::No, QMessageBox::No) == QMessageBox::Yes)
         PatternLibrary::instance().removeSelected(indices);

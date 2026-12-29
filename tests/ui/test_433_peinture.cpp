@@ -434,6 +434,48 @@ private slots:
         QCOMPARE(automatic([&] { w.editSmartFilter(layer, 0); }, false), first);
         s->setUnsaved(false);
     }
+
+    // Panneaux Dégradés et Motifs : un dossier glissé change de place, et l'ordre est gardé (PhotoCraft #3658)
+    void presetFoldersMoveByDrag()
+    {
+        const auto drop = [](QTreeWidget& list, int from, int onto, int row) {
+            const std::unique_ptr<QMimeData> data(list.model()->mimeData({list.model()->index(from, 0)}));
+            const QModelIndex parent = onto < 0 ? QModelIndex() : list.model()->index(onto, 0);
+            return data && list.model()->canDropMimeData(data.get(), Qt::CopyAction, row, 0, parent) &&
+                   list.model()->dropMimeData(data.get(), Qt::CopyAction, row, 0, parent);
+        };
+        const auto names = [](const QTreeWidget& list) {
+            QStringList out;
+            for (int i = 0; i < list.topLevelItemCount(); ++i) out << list.topLevelItem(i)->text(0);
+            return out;
+        };
+        const auto check = [&](QTreeWidget& list, const std::function<void()>& reload) {
+            const QStringList before = names(list);
+            QVERIFY(before.size() >= 2);
+            QVERIFY(list.model()->index(0, 0).flags() & Qt::ItemIsDragEnabled);
+            QVERIFY(drop(list, 0, -1, 2)); // sous le deuxième
+            QStringList after = before;
+            after.move(0, 1);
+            QCOMPARE(names(list), after);
+            QCOMPARE(list.currentItem()->text(0), before[0]);
+            reload();
+            QCOMPARE(names(list), after);
+            QVERIFY(drop(list, 1, 0, -1)); // sur le premier : devant lui
+            QCOMPARE(names(list), before);
+            QVERIFY(!drop(list, 0, 0, -1)); // sur lui-même
+        };
+        GradientPicker gradients;
+        gradients.enablePanelActions();
+        PatternPicker patterns;
+        patterns.enableLibraryActions();
+        check(gradients, [] { GradientStore::instance().reload(); });
+        check(patterns, [] { PatternLibrary::instance().reload(); });
+        // Un dossier de motifs ne tombe pas parmi les dégradés, un dégradé ne tombe dans aucun dossier
+        const std::unique_ptr<QMimeData> folder(patterns.model()->mimeData({patterns.model()->index(0, 0)}));
+        QVERIFY(!gradients.model()->canDropMimeData(folder.get(), Qt::CopyAction, 0, 0, {}));
+        const std::unique_ptr<QMimeData> preset(gradients.model()->mimeData({gradients.model()->index(0, 0, gradients.model()->index(0, 0))}));
+        QVERIFY(GradientPicker::presetFromMime(preset.get()) && !gradients.model()->canDropMimeData(preset.get(), Qt::CopyAction, 0, 0, {}));
+    }
 };
 
 static const UiTestsIn<UiTest433Peinture> registered;
