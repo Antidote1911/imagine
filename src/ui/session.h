@@ -1197,6 +1197,7 @@ public:
     void renderTextLayers(bool all = false); // sauf ceux dont la police manque ; all : eux aussi
     static bool keepsTextPixels(const img::Layer& l);
     static void redrawText(img::Layer& l, const img::Affine& m); // après cette transformation de ses pixels et de son texte
+    static void redrawText(img::Layer& l, const img::Affine& m, bool keeps); // hors du fil de l'interface : keeps y a été lu (keepsTextPixels)
     bool addToShapeLayer(const img::Path& shape, img::PathOp op, const QString& label);
     // Calque › Combiner les formes (règle de PhotoCraft) : avec plusieurs calques de forme sélectionnés, ils sont
     // fusionnés dans le plus haut (ses composants prennent op ; sans op, Fusionner les composants de forme) ;
@@ -1527,6 +1528,7 @@ public:
     void setLateLinks(bool on) { lateLinks_ = on; }
     void refreshLinks(); // sur place, dans l'état courant
     bool isLate() const { return late_ != nullptr; } // un tel rendu est en cours
+    bool isWholeLate() const { return late_ && late_->whole; } // de changeWhole : cancelLate l'abandonne
     // Attend ce rendu, ou l'historique qui se relit, et l'applique. Tout ce qui lit ou change le document pour de bon passe par ici ; un clic ou une touche aussi
     void finishLate();
     // Une commande qui refait le document entier : work, sur une copie, puis keep reçoit cette copie dans le fil de l'interface.
@@ -1889,6 +1891,8 @@ public:
     // transformation ; vide pour un autre calque, un cadre d'image, un objet déformé ou au contenu illisible (PhotoCraft)
     std::optional<std::pair<QRectF, img::Homography>> smartBox(int i) const;
     bool placing() const { return placement_.has_value(); } // une image importée attend sa boîte
+    // Un ou plusieurs calques entiers, ou leur partie choisie : ni un masque, ni une sélection, ni un tracé
+    bool transformingLayers() const { return floating_ && !floating_->outline && !floating_->maskOnly && !floating_->ofPath(); }
     bool transformingPixelLayer() const // un calque de pixels, seul
     {
         return floating_ && floating_->members.empty() && !floating_->outline && !floating_->maskOnly && !floating_->ofPath() && floating_->original.hasPixels() &&
@@ -2432,15 +2436,23 @@ private:
     // un calque ordinaire (PhotoCraft #28099)
     bool staysBackground(const img::Layer& l, const Floating& f) const { return l.background && f.hole && !f.selection.empty(); }
     void endSmartWarp(Floating f, std::string value);
-    void endBent(const Floating& f, const std::function<std::optional<img::Rect>(img::Layer&)>& bend, const QString& label);
-    // Une transformation d'un calque de pixels, dite par ses fonctions, qui ne lisent pas la session
+    void endBent(Floating f, bool moves, std::function<bool(img::Document&, img::Layer&, const Floating&)> bend, const QString& label);
+    // Une transformation, dite par ses fonctions, qui ne lisent pas la session
     struct Bend {
         std::function<img::Layer(const img::Layer&)> pixels, maskPart; // des pixels ; la partie sélectionnée d'un masque
         std::function<void(img::LayerMask&)> mask;                     // un masque lié entier
         std::function<void(img::Layer&)> vector;                       // le masque vectoriel lié
+        std::function<void(img::Layer&)> shape;                        // le tracé d'un calque de forme
+        std::function<bool(img::Layer&)> smart;                        // un objet dynamique ; faux : ce n'en est pas un
+        std::function<void(img::Layer&, bool)> text;                   // le texte lui-même, qui garde ou non ses pixels ; vide : il reste
         std::function<img::Mask(const img::Mask&, int, int)> selection;
     };
     void bendPixels(Floating f, const QString& name, Bend bend);
+    static void bendLayer(img::Layer& l, const Bend& bend, bool keepsText);
+    void endTransformWhole(const Floating& f, const QString& name, Bend bend);
+    void endTransformMany(Floating f, const QString& name, Bend bend);
+    void restoreMany(const Floating& f); // les calques d'avant
+    void transformApart(const QString& name, QRect before, uint64_t uid, WholeWork work, std::function<void()> keep = {});
     void carryLinkedMasks(img::Layer& l, const img::Affine& m) const;
     void vacate(img::Layer& l, const Floating& f) const; // retire de l la partie qui se transforme
     void renderClipGroup(Floating& f) const;
@@ -2450,14 +2462,6 @@ private:
     // moitié sélectionné, et reste sinon.
     img::Mask liftingSelection(bool pixels = true) const;
     bool beginTransformMany(const std::vector<int>& members, bool whole, bool blank, bool bare);
-    // Ce que la transformation fait à la partie choisie d'un calque limité : ses pixels, son masque, son masque vectoriel,
-    // qui suit entier ; puis la sélection
-    struct PartMaps {
-        std::function<img::Layer(const img::Layer&)> pixels, mask;
-        std::function<void(img::Layer&)> vector;
-        std::function<img::Mask(const img::Mask&)> selection;
-    };
-    void endTransformMany(Floating& f, const std::function<void(img::Layer&)>& apply, const PartMaps& part, bool changed, const QString& name);
     // Fin de la transformation d'un tracé seul : map (nul : annulée) passe sur ses points
     void endSymmetryTransform(const Floating& f, const std::function<void(img::Path&)>* map);
     void endPathTransform(const Floating& f, const std::function<void(img::Path&)>* map, const QString& label);

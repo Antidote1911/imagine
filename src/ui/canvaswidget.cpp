@@ -9193,26 +9193,34 @@ bool CanvasWidget::applyTransform()
         cancelTransform();
         return false;
     }
-    // Un grand calque se calcule à part, sauf pour une étape qui s'enregistre, une copie ou un fichier importé, qui attendent la leur.
+    // De grands calques se calculent à part, sauf pour une étape qui s'enregistre, une copie ou un fichier importé, qui attendent la leur.
     // Abandonnée, la boîte ou la grille se rouvre telle qu'elle était (PhotoCraft #1015)
     const TransformState& t = tools_->transform;
-    const bool apart = isTransforming() && session_->transformingPixelLayer() && !t.puppet && !t.perspective && !t.contentAware && !frameTransform_ && !recorder::on() &&
+    const bool apart = isTransforming() && session_->transformingLayers() && !t.contentAware && !frameTransform_ && !recorder::on() &&
                        !session_->placing() && session_->stagedCopy() == Session::StagedCopy::None;
     if (!apart) return commitTransform();
     const TransformState kept = tools_->transform;
     const TransformMode mode = transformMode_;
-    const bool freeWarp = freeWarp_, before = session_->isLate();
+    const bool freeWarp = freeWarp_;
     const auto state = [this] { return session_->history().stateId(session_->history().index()); };
     {
         const Session::Later later(session_);
         if (!commitTransform()) return false;
     }
-    if (!before && session_->isLate())
+    if (session_->isWholeLate())
         connect(session_, &Session::wholeEnded, this, [=, this, was = state()] {
             session_->finishLate();
-            if (state() != was || isTransforming() || !beginTransform(mode)) return;
+            if (state() != was || isTransforming() || !(kept.puppet ? beginPuppetWarp() : kept.perspective ? beginPerspectiveWarp() : beginTransform(mode))) return;
             tools_->transform = kept;
             freeWarp_ = freeWarp;
+            if (kept.stored) session_->storedWarp();
+            if (kept.puppet) {
+                puppetMeshKey_.reset();
+                puppetSolver_.reset();
+                puppetSolve();
+                return puppetRefresh();
+            }
+            perspectivePreview_ = QImage();
             update();
             emit transformChanged();
         }, static_cast<Qt::ConnectionType>(Qt::QueuedConnection | Qt::SingleShotConnection));
