@@ -2445,6 +2445,17 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - **Alignement automatique** : une alerte prévient quand aucun calque ne correspond.
 - **Règle** : maintenez Alt sur une extrémité pour ouvrir le rapporteur ; le pointeur montre un angle.
 - **Forme personnalisée** : la boîte de nom montre la forme.
+- **Suppr et Retour arrière** suppriment la ligne choisie dans Couches, Tracés, Styles, Actions et les styles de texte,
+  comme déjà dans Nuancier, Dégradés, Motifs et Formes. Le calque n'est pas touché.
+- **Métadonnées** : un message prévient quand des métadonnées XMP mal formées ne sont pas gardées en TIFF ou en PSD.
+- **Teinte/Saturation** : tirez un fondu pour déplacer ce côté de la plage.
+- **Courbes** : agrandissez la boîte pour agrandir le tracé.
+- **Balance des couleurs** : double-cliquez sur un curseur pour le remettre à zéro ; la molette le règle, par 10 avec
+  Maj.
+- **Propriétés** : deux boutons répartissent l'espacement des calques choisis.
+- **Préférences › Interface** : « Afficher le cadre lors du déplacement d'un calque » ne montre que le cadre jusqu'au
+  relâchement.
+- **Supprimer et remplir la sélection** fonctionne aussi sur un calque vide, à partir de l'image visible.
 - Dans le panneau **Caractère**, une valeur hors plage est remplacée par la plus proche.
 - Texte : outils Texte horizontal et vertical et les deux Masques de texte (`T`) : un clic pose un texte de point, un glisser un cadre de paragraphe ; police, style, taille, lissage, alignement et couleur dans la barre d'options et dans la barre des tâches contextuelle qui flotte sous le texte saisi (police, corps, couleur, alignement, texte déformé ; déplacée par sa poignée, position épinglée ou réinitialisée, Fenêtre › Barre des tâches contextuelle) ; Ctrl + Entrée ou Échap valide, Ctrl + . annule ; les calques de texte restent modifiables après une taille d'image ou une transformation ; menu Texte : lissage, orientation, Créer un tracé de travail, Convertir en forme, conversion point/paragraphe, Pixelliser le calque de texte
 - Pendant la saisie d'un texte, Alt+Retour arrière et Alt+Suppr effacent un mot. Ctrl+Maj+L, C, R, J ou F aligne tout le

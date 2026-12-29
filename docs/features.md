@@ -2255,6 +2255,15 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - **Auto-Align Layers**: an alert tells you when no layers match.
 - **Ruler**: hold Alt over an end point to open the protractor; the pointer shows an angle.
 - **Custom shape**: the name dialog shows the shape.
+- **Delete and Backspace** remove the chosen row in Channels, Paths, Styles, Actions and the text styles, as they
+  already do in Swatches, Gradients, Patterns and Shapes. The layer is left alone.
+- **Metadata**: a message warns when malformed XMP metadata is not kept in a TIFF or PSD file.
+- **Hue/Saturation**: drag a falloff to move that side of the range.
+- **Curves**: enlarge the dialog to enlarge the graph.
+- **Color Balance**: double-click a slider to reset it; the wheel adjusts it, by 10 with Shift.
+- **Properties**: two buttons distribute the spacing of the selected layers.
+- **Preferences › Interface**: "Show Bounding Box When Dragging a Layer" shows only the outline until you let go.
+- **Delete and Fill Selection** also works on an empty layer, from the visible image.
 - In the **Character** panel, an out-of-range value is replaced by the closest one.
 - Type: Horizontal and Vertical Type and the two Type Mask tools (`T`): a click starts point text, a drag a paragraph box; font, style, size, anti-aliasing, alignment and colour in the options bar and in the floating Contextual Task Bar under the text being typed (font, size, colour, alignment, Warp Text; drag it by its grip, pin or reset its position, Window › Contextual Task Bar); Ctrl+Enter or Esc commits, Ctrl+. cancels; text layers stay editable through resizing and transforms; Type menu: anti-aliasing, orientation, Create Work Path, Convert to Shape, point/paragraph conversion, Rasterize Type Layer
 - While editing text, Alt+Backspace and Alt+Delete delete a word. Ctrl+Shift+L, C, R, J or F aligns the whole text left,
