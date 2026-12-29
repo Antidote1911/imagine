@@ -2037,8 +2037,8 @@ bool LayersPanel::passes(int i) const
 }
 
 // Un filtre que l'utilisateur vient de changer dans la barre désélectionne les calques qu'il cache ; si aucun calque
-// sélectionné ne reste dans la liste, plus aucun n'est sélectionné (PhotoCraft). Rechercher les calques, qui règle le
-// filtre lui-même, laisse la sélection.
+// sélectionné ne reste dans la liste, plus aucun n'est sélectionné (PhotoCraft). Rechercher les calques aussi, quand il change
+// le filtre (#13157)
 void LayersPanel::deselectHidden()
 {
     if (!session_) return;
@@ -2120,8 +2120,10 @@ bool LayersPanel::refuseHiddenPick()
 
 void LayersPanel::findLayers()
 {
+    const bool changes = !filterOn_ || filter() != Filter::Name;
     setFilterOn(true);
     setFilter(Filter::Name);
+    if (changes) deselectHidden();
     nameFilter_->setFocus();
     nameFilter_->selectAll();
 }
