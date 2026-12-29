@@ -40,6 +40,16 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 ### Après la version 0.47.0
 
+- [x] Panneaux, calques et vue, série 427 (`test_426_objetsb.cpp`) : calque vide actif changé en calque de remplissage Motif, avec
+      ses réglages (dfbeea1a71) ; Tampon des calques visibles hors d'un calque masqué, verrouillé ou écrêté ; icône de panneau
+      fermée d'une séance à l'autre ; geste abandonné quand l'outil change bouton tenu (#9223) ; Ctrl suspend le magnétisme
+      (#9277) ; note de la correction du format des pixels (#27928) ; clic entre deux plans de travail (#25460) ; noms « Décalage
+      » et « Dupliquer » de l'historique (#11383). #3733 et #1912 : déjà conformes.
+- [ ] Recadrage : après Réinitialiser, valider le cadre intact rogne encore les pixels hors de l'image avec « Supprimer les pixels
+      rognés » (#6561) ; à comparer à l'état final de PhotoCraft.
+- [ ] « Réduire » reste grisé dans le menu des onglets de panneau : la bibliothèque des panneaux ne sait pas le faire.
+- [ ] WebP : la qualité relue d'un fichier avec perte est une estimation, un peu trop haute (50 donne 59, 75 donne 78). Des
+      enregistrements répétés peuvent donc l'augmenter.
 - [x] Fichiers et actions, série 426 (`test_425_fichiers.cpp`) : format ICO d'Exporter sous, 256 pixels au plus (#4744) ;
       chrominance entière des JPEG exportés dès le cran 5 ou au-delà de 50 %, tables du cran 6 relevées dans Photoshop (#13722,
       #4823) ; WebP enregistré comme il est venu, sans perte pour un autre document (#4032) ; nom d'une action modifié sur place
@@ -69,10 +79,8 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       (#7143) ; Échap quitte le plein écran depuis le Recadrage (#7315) ; calque pris dans l'image montré dans le panneau Calques
       (7c4ea9af34, 669adaa925) ; Alt + clic droit selon « Développer le groupe de calques au clic » (843480624e) ; infobulles de
       la page Document (dd790daef5).
-- [ ] Fermer une seule icône d'un groupe de panneaux réduits ne tient que pour la séance : le groupe revient entier au lancement
-      suivant. « Réduire » reste grisé dans le menu des onglets : la bibliothèque des panneaux ne sait pas le faire.
-- [ ] Pas portés : le mode dans l'onglet de l'Arrière-plan (#17711), Alt + clic pris par le bureau (#1658, #1659), une seule
-      instance (#3708). Pas comparés : #3733, #1912.
+- [ ] Pas portés : Alt + clic pris par le bureau (#1658, #1659), une seule instance (#3708). Le nom dans l'onglet quand
+      l'Arrière-plan est actif (#17711) reste à mesurer dans Photoshop : PhotoCraft le dit non mesuré.
 - [x] Peinture (`test_424_peinture.cpp`) : encres choisies peintes telles quelles par le Pinceau, le Crayon, le Pot de peinture,
       Contour et le dégradé classique de deux couleurs (#4344, #4351, #13060, #28532) ; Tampon et Correcteur d'un bord à l'autre
       en Aperçu du motif (#8883, #4997) ; Fond du tracé avec les valeurs CMJN ou Lab exactes (#29204, #29250) ; `.act` sans
@@ -89,7 +97,6 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 - [ ] Étapes `.atn` encore gardées sans être jouées : Séparer les couches, Fusionner la couche de ton direct, Flou de forme avec
       une forme nommée, Remplacement de couleur d'une couleur choisie seule, Correspondance de couleurs avec un profil,
       Recouvrement à largeur fractionnaire.
-- [ ] Fichiers, à comparer : #2393, #6595, #5806, #1114, #2383, #11229.
 - [x] Panneaux et vue (`test_424_objetsb.cpp`) : Navigation garde son image pendant un trait (#1631) ; compte sans cache de
       l'Histogramme gardé d'un calque à l'autre (#125) ; Suppr et Renommer dans l'Historique ; molette avec Maj, Alt ou Ctrl et
       geste qui sort d'un champ de la barre d'options (#19749, #5473) ; ajustement d'ouverture refait si la fenêtre change encore

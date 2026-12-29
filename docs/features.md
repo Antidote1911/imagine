@@ -2113,6 +2113,15 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Double-click an action's name to edit it in place. Enter or Tab keeps it, Esc drops it.
 - In **Camera Raw**, the temperature, tint and Color Mixer sliders show their colours. A spike in the histogram no
   longer flattens the rest.
+- **Pattern fill layer**: if the active layer is an empty pixel layer, it becomes the pattern and keeps its name, mode
+  and opacity, except for what you change in the dialog.
+- **Stamp Visible**: the image goes into the active layer if it is empty, visible, unlocked, unmasked and not clipped;
+  otherwise into a new layer.
+- A panel icon you close stays closed at the next launch and in the saved workspace.
+- Changing tools during a drag drops that drag. A crop already pending goes back to its frame from before it.
+- **Pixel Aspect Ratio Correction**: the stretch is only a preview. A note says so when you turn the correction back on.
+- **Move** tool with Auto-Select: a click between two artboards deselects the layers.
+- In the history, “Nudge” is a layer moved with the arrow keys, “Duplicate” a copy of pixels made with Alt + drag.
 - In the **Character** panel, an out-of-range value is replaced by the closest one.
 - Type: Horizontal and Vertical Type and the two Type Mask tools (`T`): a click starts point text, a drag a paragraph box; font, style, size, anti-aliasing, alignment and colour in the options bar and in the floating Contextual Task Bar under the text being typed (font, size, colour, alignment, Warp Text; drag it by its grip, pin or reset its position, Window › Contextual Task Bar); Ctrl+Enter or Esc commits, Ctrl+. cancels; text layers stay editable through resizing and transforms; Type menu: anti-aliasing, orientation, Create Work Path, Convert to Shape, point/paragraph conversion, Rasterize Type Layer
 - While editing text, Alt+Backspace and Alt+Delete delete a word. Ctrl+Shift+L, C, R, J or F aligns the whole text left,
