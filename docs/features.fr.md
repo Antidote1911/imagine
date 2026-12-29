@@ -2606,8 +2606,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   ouverture.
 - **Le zoom redimensionne les fenêtres** vaut aussi pour 100 %, 200 %, Taille réelle et Taille d'impression.
 - Dans les boîtes de réglage, Courbes, Niveaux et Teinte/Saturation comprises, Ctrl+Z défait le dernier réglage et
-  Maj+Ctrl+Z le refait, même pour une couche, une plage ou un ton qui n'est plus affiché. La Correspondance des couleurs
-  fait exception.
+  Maj+Ctrl+Z le refait, même pour une couche, une plage ou un ton qui n'est plus affiché.
 - Une boîte de réglage déplacée se rouvre au même endroit.
 - Tout sélecteur de couleurs ouvert prélève une couleur d'un clic sur l'image, quel que soit l'endroit d'où il a été
   ouvert.
@@ -2635,6 +2634,18 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Un SVG dont une image manque ne remplace plus le contenu d'un objet dynamique.
 - Un document `.imagine` qui garde son historique s'enregistre lui aussi sans figer la fenêtre, avec l'historique du
   moment où vous avez choisi Enregistrer.
+- Ctrl+Z et Maj+Ctrl+Z agissent aussi dans la **Correspondance des couleurs**. Dans la Galerie de filtres, Camera Raw,
+  Point de fuite, Grand angle adaptatif, Sélectionner et masquer, Remplissage d'après le contenu et Zone de mise au
+  point, ils agissent même quand un champ numérique est actif ; une saisie en cours est défaite en premier.
+- Une boîte de réglage plus haute que l'écran fait défiler ses réglages ; OK et Annuler restent visibles.
+- **Remplissage d'après le contenu** : l'aperçu montre les pixels exacts du résultat, quelle que soit la taille de la
+  zone.
+- RAW : les corrections d'ombrage et de distorsion écrites dans un fichier DNG sont appliquées à l'ouverture.
+- Pipette : avec Maj, une croix indique qu'un clic pose un échantillon ; avec Maj+Alt sur un échantillon, des ciseaux
+  indiquent qu'un clic le supprime. Avec l'outil Échantillonnage de couleur, Alt suffit.
+- Gomme : quand seules certaines couches de couleur sont choisies, elle y peint la couleur d'arrière-plan et garde la
+  transparence.
+- Nouveau calque, « Remplir avec la couleur neutre » : en CMJN 8 bits, l'image ne change plus.
 - Dans le panneau **Caractère**, une valeur hors plage est remplacée par la plus proche.
 - Texte : outils Texte horizontal et vertical et les deux Masques de texte (`T`) : un clic pose un texte de point, un glisser un cadre de paragraphe ; police, style, taille, lissage, alignement et couleur dans la barre d'options et dans la barre des tâches contextuelle qui flotte sous le texte saisi (police, corps, couleur, alignement, texte déformé ; déplacée par sa poignée, position épinglée ou réinitialisée, Fenêtre › Barre des tâches contextuelle) ; Ctrl + Entrée ou Échap valide, Ctrl + . annule ; les calques de texte restent modifiables après une taille d'image ou une transformation ; menu Texte : lissage, orientation, Créer un tracé de travail, Convertir en forme, conversion point/paragraphe, Pixelliser le calque de texte
 - Pendant la saisie d'un texte, Alt+Retour arrière et Alt+Suppr effacent un mot. Ctrl+Maj+L, C, R, J ou F aligne tout le

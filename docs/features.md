@@ -2398,7 +2398,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - **Create Rectangle** and similar dialogs: width and height each have their own unit, back to pixels each time.
 - **Zoom Resizes Windows** also applies to 100%, 200%, Actual Size and Print Size.
 - In adjustment dialogs, including Curves, Levels and Hue/Saturation, Ctrl+Z undoes the last change and Shift+Ctrl+Z
-  redoes it, even for a channel, range or tone no longer shown. Color Lookup is the exception.
+  redoes it, even for a channel, range or tone no longer shown.
 - An adjustment dialog you moved reopens in the same place.
 - Any open Color Picker samples a color with a click on the image, wherever it was opened from.
 - Black & White Tint and the Save for Web matte follow the color live while you choose it; Cancel restores the previous
@@ -2425,6 +2425,16 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - An SVG with a missing image no longer replaces the contents of a smart object.
 - An `.imagine` document that keeps its history is now also saved without freezing the window, with the history as it
   was when you chose Save.
+- Ctrl+Z and Shift+Ctrl+Z also work in **Color Lookup**. In Filter Gallery, Camera Raw, Vanishing Point, Adaptive Wide
+  Angle, Select and Mask, Content-Aware Fill and Focus Area, they work even when a numeric field is active; typing in
+  progress is undone first.
+- An adjustment dialog taller than the screen scrolls its settings; OK and Cancel stay visible.
+- **Content-Aware Fill**: the preview shows the exact pixels of the result, whatever the size of the area.
+- RAW: the shading and distortion corrections written in a DNG file are applied when it opens.
+- Eyedropper: with Shift, a crosshair shows that a click places a sampler; with Shift+Alt over a sampler, scissors show
+  that a click removes it. With the Color Sampler tool, Alt is enough.
+- Eraser: when only some color channels are targeted, it paints the background color in them and keeps the transparency.
+- New Layer, "Fill with neutral color": in 8-bit CMYK, the image no longer changes.
 - In the **Character** panel, an out-of-range value is replaced by the closest one.
 - Type: Horizontal and Vertical Type and the two Type Mask tools (`T`): a click starts point text, a drag a paragraph box; font, style, size, anti-aliasing, alignment and colour in the options bar and in the floating Contextual Task Bar under the text being typed (font, size, colour, alignment, Warp Text; drag it by its grip, pin or reset its position, Window › Contextual Task Bar); Ctrl+Enter or Esc commits, Ctrl+. cancels; text layers stay editable through resizing and transforms; Type menu: anti-aliasing, orientation, Create Work Path, Convert to Shape, point/paragraph conversion, Rasterize Type Layer
 - While editing text, Alt+Backspace and Alt+Delete delete a word. Ctrl+Shift+L, C, R, J or F aligns the whole text left,

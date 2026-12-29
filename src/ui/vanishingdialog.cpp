@@ -26,6 +26,7 @@
 #include <QWheelEvent>
 
 #include "core/layer.h"
+#include "undokeys.h"
 
 #include <algorithm>
 #include <cmath>
@@ -763,6 +764,7 @@ VanishingDialog::VanishingDialog(QWidget* parent, Session* session) : QDialog(pa
         commit(s);
     });
     connect(newLayer_, &QCheckBox::toggled, this, [this] { refresh(); });
+    new UndoKeys(this, [this](bool back) { back ? undo() : redo(); });
     auto* undoKey = new QShortcut(QKeySequence::Undo, this);
     connect(undoKey, &QShortcut::activated, this, [this] { undo(); });
     auto* redoKey = new QShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+Z")), this);

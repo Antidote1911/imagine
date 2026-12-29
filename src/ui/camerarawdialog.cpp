@@ -6,6 +6,7 @@
 #include "camerarawview.h"
 #include "scaledslider.h"
 #include "startfolder.h"
+#include "undokeys.h"
 
 #include <QApplication>
 #include <QButtonGroup>
@@ -379,6 +380,7 @@ CameraRawDialog::CameraRawDialog(QWidget* parent, Session* session) : QDialog(pa
     root->addWidget(sideWidget);
 
     connect(beforeBox_, &QCheckBox::toggled, this, [this] { develop(); });
+    new UndoKeys(this, [this](bool back) { back ? undo() : redo(); });
     auto* undoKey = new QShortcut(QKeySequence::Undo, this);
     connect(undoKey, &QShortcut::activated, this, [this] { undo(); });
     auto* redoKey = new QShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+Z")), this);

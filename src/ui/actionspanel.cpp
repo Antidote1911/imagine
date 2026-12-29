@@ -143,6 +143,12 @@ QList<QWidget*> dialogFields(QDialog* d)
             if (!qobject_cast<QAbstractSpinBox*>(l->parentWidget()) && !qobject_cast<QComboBox*>(l->parentWidget())) out << w;
         }
     }
+    // Une boîte qui a changé de parent ses champs dit leur ordre de départ (AdjustDialog::fitScreen)
+    if (const QVariantList order = d->property("fieldOrder").toList(); !order.isEmpty()) {
+        QHash<const QObject*, qsizetype> rank;
+        for (const QVariant& o : order) rank.insert(o.value<QObject*>(), rank.size());
+        std::ranges::stable_sort(out, {}, [&](const QWidget* w) { return rank.value(w, order.size()); });
+    }
     return out;
 }
 

@@ -1,6 +1,7 @@
 #include "rawfile.h"
 #include "cameralook.h"
 #include "color.h"
+#include "dngopcodes.h"
 #include "jpegpixels.h"
 #include "transform.h"
 #include <numbers>
@@ -101,8 +102,54 @@ class Decoder : public LibRaw
         callbacks.interpolate_bayer_cb = [](void* context) { static_cast<Decoder*>(static_cast<LibRaw*>(context))->interpolate(); };
     }
 
+    // Les corrections écrites dans un DNG : les niveaux avant la balance des blancs, la distorsion une fois les couleurs
+    // retrouvées, dans l'espace de l'appareil
+    void corrections()
+    {
+        if (!imgdata.idata.dng_version) return;
+        for (int i = 0; i < 3; ++i) {
+            const auto& list = imgdata.color.dng_levels.rawopcodes[i];
+            if (list.data && list.len) readDngOpcodes({static_cast<const uint8_t*>(list.data), list.len}, i == 2, fixes_);
+        }
+        if (fixes_.levels()) callbacks.pre_scalecolors_cb = [](void* context) { static_cast<Decoder*>(static_cast<LibRaw*>(context))->levels(); };
+        if (!fixes_.warps.empty()) callbacks.post_interpolate_cb = [](void* context) { static_cast<Decoder*>(static_cast<LibRaw*>(context))->straighten(); };
+    }
+
   private:
     bool mhc_ = false;
+    DngCorrections fixes_;
+    // Un pixel par pixel du capteur : ni image réduite, ni capteur tourné
+    bool whole() const { return imgdata.sizes.width == imgdata.sizes.iwidth && imgdata.sizes.height == imgdata.sizes.iheight; }
+    void levels()
+    {
+        const auto w = static_cast<size_t>(imgdata.sizes.width), h = static_cast<size_t>(imgdata.sizes.height);
+        const unsigned white = imgdata.color.maximum;
+        if (!whole() || !white || white > 65535) return;
+        // Le blanc monte au plus haut des 16 bits, pour ne pas perdre de finesse
+        const unsigned fine = 65535 / white;
+        imgdata.color.maximum = white * fine;
+        const bool mosaic = imgdata.idata.filters != 0;
+        parallelFor(h, [&](size_t y) {
+            for (size_t x = 0; x < w; ++x) {
+                ushort* px = imgdata.image[y * w + x];
+                const int own = mosaic ? COLOR(static_cast<int>(y), static_cast<int>(x)) : -1;
+                for (int c = 0; c < 4; ++c) {
+                    if (own >= 0 ? c != own : c >= imgdata.idata.colors) continue;
+                    const float v = dngLevel(fixes_, static_cast<float>(px[c]) / static_cast<float>(white), x, y, mosaic ? 0 : static_cast<size_t>(c), w, h);
+                    px[c] = static_cast<ushort>(std::clamp(v * static_cast<float>(white * fine) + 0.5f, 0.f, 65535.f));
+                }
+            }
+        });
+    }
+    void straighten()
+    {
+        const auto w = static_cast<size_t>(imgdata.sizes.width), h = static_cast<size_t>(imgdata.sizes.height);
+        if (!whole()) return;
+        std::vector<std::array<uint16_t, 4>> pixels(w * h);
+        std::memcpy(pixels.data(), imgdata.image, w * h * 8);
+        for (const DngWarp& warp : fixes_.warps) warpDng(warp, pixels, w, h, static_cast<size_t>(std::clamp(imgdata.idata.colors, 1, 4)));
+        std::memcpy(imgdata.image, pixels.data(), w * h * 8);
+    }
     void interpolate()
     {
         const int w = imgdata.sizes.width, h = imgdata.sizes.height;
@@ -240,7 +287,9 @@ bool decodeRaw(std::span<const uint8_t> bytes, FlatImage& out, RawDemosaic metho
     p.no_auto_bright = 1;
     p.user_qual = method == RawDemosaic::Bilinear ? 0 : 3;
     decoder->interpolation(method);
-    if ((rc = decoder->unpack()) != 0 || (rc = decoder->dcraw_process()) != 0) return fail(rc);
+    if ((rc = decoder->unpack()) != 0) return fail(rc);
+    decoder->corrections();
+    if ((rc = decoder->dcraw_process()) != 0) return fail(rc);
     std::unique_ptr<libraw_processed_image_t, decltype(&LibRaw::dcraw_clear_mem)> image(decoder->dcraw_make_mem_image(&rc), LibRaw::dcraw_clear_mem);
     if (!image || rc) return fail(rc ? rc : LIBRAW_IO_ERROR);
     const int w = image->width, h = image->height, n = image->colors;

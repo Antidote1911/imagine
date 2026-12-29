@@ -35,6 +35,7 @@
 #include "core/pdn.h"
 #include "core/cameraraw.h"
 #include "core/clarity.h"
+#include "core/dngopcodes.h"
 #include "core/rawfile.h"
 #include "core/heiffile.h"
 #include "core/jpegpixels.h"
@@ -1062,6 +1063,146 @@ static void testCameraLook()
     const auto gray = jpeg(true, false), other = jpeg(false, true);
     CHECK(!fitCameraLook(w, h, photo, {w, h, gray}) && !fitCameraLook(w, h, photo, {w, h, other}));
     CHECK(!fitCameraLook(w, h, photo, {h, w, rgb}) && !fitCameraLook(w, h, photo, {w, h, std::span(rgb).first(100)}));
+}
+
+// Flou optimisé : loin des bords, plusieurs pixels à la fois donnent l'image de la voie pixel par pixel (PhotoCraft #7921)
+static void testSmartBlurRuns451()
+{
+    const int w = 331, h = 97;
+    FloatImage from(static_cast<size_t>(w) * h * 4);
+    uint32_t seed = 1;
+    for (size_t i = 0; i < from.size(); ++i) {
+        seed = seed * 1664525u + 1013904223u;
+        const size_t x = i / 4 % w, y = i / 4 / w;
+        from[i] = i % 4 == 3 ? (x < 40 ? 0.f : x < 80 ? .5f : 1.f) : static_cast<float>((x / 30 * 37 + y / 20 * 53) % 200) / 255 + static_cast<float>(seed >> 27) / 255;
+    }
+    for (const float radius : {3.f, 12.f, 40.f})
+        for (const int quality : {0, 2}) {
+            FloatImage fast = from, slow = from, ink(from.size(), 0.f);
+            smartBlur(fast, w, h, radius, 25, quality, SmartBlurMode::Normal);
+            smartBlur(slow, ink, {ColorMode::Cmyk, SampleType::U8}, w, h, radius, 25, quality, SmartBlurMode::Normal);
+            CHECK(fast == slow && fast != from);
+        }
+}
+
+// Les corrections écrites dans un DNG : ombrage, polynôme et distorsion de l'objectif (PhotoCraft #18717)
+static void testDngCorrections451()
+{
+    std::vector<uint8_t> list;
+    const auto u32 = [&](std::vector<uint8_t>& to, uint32_t v) {
+        for (int i = 3; i >= 0; --i) to.push_back(static_cast<uint8_t>(v >> (8 * i)));
+    };
+    const auto real = [&](std::vector<uint8_t>& to, double v) {
+        const auto bits = std::bit_cast<uint64_t>(v);
+        u32(to, static_cast<uint32_t>(bits >> 32));
+        u32(to, static_cast<uint32_t>(bits));
+    };
+    const auto small = [&](std::vector<uint8_t>& to, float v) { u32(to, std::bit_cast<uint32_t>(v)); };
+    // Une liste d'opérations : (numéro, paramètres)
+    using Ops = std::vector<std::pair<uint32_t, std::vector<uint8_t>>>;
+    const auto listOf = [&](const Ops& ops) {
+        std::vector<uint8_t> to;
+        u32(to, static_cast<uint32_t>(ops.size()));
+        for (const auto& [id, params] : ops) {
+            for (const uint32_t v : {id, 0x01030000u, 0u, static_cast<uint32_t>(params.size())}) u32(to, v);
+            to.insert(to.end(), params.begin(), params.end());
+        }
+        return to;
+    };
+    const auto area = [&](std::vector<uint8_t>& to, uint32_t left, uint32_t right) {
+        for (const uint32_t v : {0u, left, 96u, right, 0u, 1u, 1u, 1u}) u32(to, v);
+    };
+    const auto gainMap = [&](uint32_t left, uint32_t right, float from, float to) {
+        std::vector<uint8_t> p;
+        area(p, left, right);
+        for (const uint32_t v : {1u, 2u}) u32(p, v);
+        for (const double v : {1., 1., 0., 0.}) real(p, v);
+        u32(p, 1);
+        small(p, from);
+        small(p, to);
+        return p;
+    };
+    const auto warp = [&](const std::vector<double>& ks, double cx, double cy) {
+        std::vector<uint8_t> p;
+        u32(p, static_cast<uint32_t>(ks.size() / 6));
+        for (const double k : ks) real(p, k);
+        real(p, cx);
+        real(p, cy);
+        return p;
+    };
+
+    // Lecture : les opérations inconnues, tronquées ou non finies sont laissées, la distorsion ne se lit que dans la troisième liste
+    DngCorrections got;
+    auto cut = gainMap(0, 128, 1, 1);
+    cut.pop_back();
+    const auto good = warp({1, 0, 0, 0, 0, 0}, .5, .5);
+    const auto all = listOf({{4, {0, 0, 0, 0, 0, 0, 0, 0}}, {9, cut}, {1, warp({1, 0, 0, 0, 0, std::nan("")}, .5, .5)}, {1, good}, {9, gainMap(0, 128, 1, 2)}});
+    readDngOpcodes(all, false, got);
+    CHECK(got.warps.empty() && got.gains.size() == 1 && got.polynomials.empty());
+    readDngOpcodes(all, true, got);
+    CHECK(got.warps.size() == 1 && got.gains.size() == 2);
+    got = {};
+    readDngOpcodes(std::span(all).first(all.size() - 4), true, got);
+    CHECK(got.warps.size() == 1 && got.gains.empty());
+    got = {};
+    readDngOpcodes({}, true, got);
+    readDngOpcodes(listOf(Ops(20, {1, good})), true, got);
+    CHECK(got.warps.size() == kMaxDngWarps);
+    got = {};
+    readDngOpcodes(listOf(Ops(200, {9, gainMap(0, 128, 1, 1)})), true, got);
+    CHECK(got.gains.size() == kMaxDngLevels);
+    got = {};
+    readDngOpcodes(listOf({{9, gainMap(0, 128, -3e38f, 3e38f)}}), true, got);
+    CHECK(got.gains.size() == 1 && std::isfinite(dngLevel(got, 0.f, 64, 48, 0, 128, 96)) && std::isfinite(dngLevel(got, 1.f, 0, 0, 0, 128, 96)));
+    CHECK(DngPolynomial({}, {0, 0, 1}).at(.5) == .25 && DngPolynomial({}, {0, 0, 1}).at(2) == 1 && DngPolynomial({}, {-1, 0}).at(.5) == 0);
+
+    // Distorsion : une couche par jeu de coefficients, entre deux pixels la moyenne, hors de l'image son bord
+    std::vector<std::array<uint16_t, 4>> frame(81);
+    for (uint16_t i = 0; i < 81; ++i) frame[i] = {static_cast<uint16_t>(i % 9 * 100), static_cast<uint16_t>(i / 9 * 100), 700, 0};
+    const auto from = frame;
+    CHECK(warpDng({{{1, 0, 0, 0, 0, 0}}, {.3, .6}}, frame, 9, 9, 3) && frame == from);
+    CHECK(warpDng({{{.5, 0, 0, 0, 0, 0}, {1, 0, 0, 0, 0, 0}, {1, 0, 0, 0, 0, 0}}, {.5, .5}}, frame, 9, 9, 3));
+    CHECK((frame[4 * 9 + 8] == std::array<uint16_t, 4>{600, 400, 700, 0}) && frame[4 * 9 + 7][0] == 550);
+    frame = from;
+    CHECK(warpDng({{{2, 0, 0, 0, 0, 0}}, {.5, .5}}, frame, 9, 9, 3) && frame[4 * 9 + 8][0] == 800 && frame[4 * 9][0] == 0);
+    frame = from;
+    CHECK(warpDng({{{1e300, 1e300, 1e300, 1e300, 1e300, 1e300}}, {.5, .5}}, frame, 9, 9, 3));
+    std::vector<std::array<uint16_t, 4>> one(1);
+    CHECK(!warpDng({{{1, 0, 0, 0, 0, 0}}, {.5, .5}}, one, 1, 1, 3) && !warpDng({{}, {.5, .5}}, frame, 9, 9, 3));
+
+    // Développement : le vert d'un pixel, sans la courbe 1,8
+    const auto greens = [](const std::vector<uint8_t>& dng) {
+        FlatImage image;
+        std::string error;
+        std::vector<double> v;
+        if (!decodeRaw(dng, image, RawDemosaic::Bilinear, error)) return v;
+        for (int i = 0; i < image.width * image.height; ++i) v.push_back(std::pow(readSample(image.at(i), SampleType::U16, 1), 1.8));
+        return v;
+    };
+    const auto near = [](double a, double b) { return std::abs(a - b) < 0.004; };
+    const auto plain = greens(bayerDng());
+    CHECK(plain.size() == 128 * 96);
+    if (plain.size() != 128 * 96) return;
+    // L'ombrage : la moitié gauche de l'image est assombrie, de plus en plus vers la droite ; l'autre reste
+    const auto shaded = greens(bayerDng(listOf({{9, gainMap(0, 64, 1, 0)}})));
+    CHECK(shaded.size() == plain.size());
+    if (shaded.size() != plain.size()) return;
+    for (const size_t x : {10u, 30u, 50u}) CHECK(near(shaded[48 * 128 + x], plain[48 * 128 + x] * (1 - (double(x) + .5) / 128)));
+    CHECK(near(shaded[48 * 128 + 90], plain[48 * 128 + 90]));
+    // Le polynôme x², puis la distorsion autour du centre : chaque pixel vient de mi-chemin
+    std::vector<uint8_t> square;
+    area(square, 0, 128);
+    u32(square, 2);
+    for (const double c : {0., 0., 1.}) real(square, c);
+    const auto curved = greens(bayerDng(listOf({{8, square}})));
+    CHECK(curved.size() == plain.size() && near(curved[48 * 128 + 60], plain[48 * 128 + 60] * plain[48 * 128 + 60]));
+    const auto straight = greens(bayerDng({}, listOf({{1, warp({.5, 0, 0, 0, 0, 0}, .5, .5)}})));
+    CHECK(straight.size() == plain.size());
+    if (straight.size() != plain.size()) return;
+    for (const size_t x : {7u, 40u, 100u}) {
+        const double at = 63.5 + .5 * (double(x) - 63.5);
+        CHECK(near(straight[47 * 128 + x], (plain[47 * 128 + size_t(at)] + plain[47 * 128 + size_t(at) + 1]) / 2));
+    }
 }
 
 static void testRawFiles()
@@ -59729,6 +59870,8 @@ static void testEllipseEdge()
     X(testVanishingPoint) \
     X(testGps) \
     X(testRawFiles) \
+    X(testDngCorrections451) \
+    X(testSmartBlurRuns451) \
     X(testCameraLook) \
     X(testCameraRaw) \
     X(testRasterCodecs) \

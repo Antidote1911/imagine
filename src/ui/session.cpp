@@ -1365,6 +1365,8 @@ img::ToolColor Session::eraserColor(const img::ToolColor& c) const
         const auto level = static_cast<uint8_t>(std::lround(*gray * 255));
         return img::Rgba8{level, level, level, plain.a};
     }
+    // Une seule couche d'une image RVB 8 bits : le gris que la couleur donne sur un masque (PhotoCraft #17705)
+    if (singleComponent() >= 0 && doc_.color.format.mode == img::ColorMode::Rgb && doc_.color.format.sample == img::SampleType::U8) return img::maskGray(plain);
     const std::optional<img::Rgba8> gray = img::eraserSwatch(doc_.color, plain);
     return gray ? img::ToolColor(*gray) : docColor(c);
 }
@@ -2944,7 +2946,16 @@ void Session::newLayer(const QString& name, int color, img::BlendMode mode, int 
     l.blend = mode;
     l.opacity = static_cast<uint8_t>(std::lround(std::clamp(opacity, 0, 100) * 2.55));
     if (clip && at > 0) l.clipped = true;
-    if (neutral) img::fillColor(l, doc_.bounds(), *neutral, img::Mask(), {});
+    if (neutral) {
+        img::FillOptions how;
+        // En CMJN 8 bits, les encres du neutre annoncé, les mêmes sur les quatre plaques : converti par le profil, il teinterait
+        // l'image (PhotoCraft #17368)
+        if (doc_.color.format.mode == img::ColorMode::Cmyk && doc_.color.format.sample == img::SampleType::U8) {
+            how.exact.emplace();
+            how.exact->fill(1 - static_cast<float>(neutral->r) / 255);
+        }
+        img::fillColor(l, doc_.bounds(), *neutral, img::Mask(), how);
+    }
     if (neutral && loose) img::nestFilled(doc_, at, doc_.bounds());
     emit layersChanged();
     if (neutral) emit pixelsChanged(docRect());

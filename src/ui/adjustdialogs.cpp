@@ -19,6 +19,7 @@
 #include "scaledslider.h"
 #include "swatchespanel.h"
 #include "session.h"
+#include "undokeys.h"
 #include "toolstate.h"
 #include "patternpicker.h"
 #include "icons.h"
@@ -58,6 +59,8 @@
 #include <QPushButton>
 #include <QRadioButton>
 #include <QRegularExpression>
+#include <QScrollArea>
+#include <QScrollBar>
 #include <QSettings>
 #include <QShortcut>
 #include <QSlider>
@@ -940,11 +943,9 @@ public:
         });
         for (const bool back : {true, false})
             connect(new QShortcut(back ? QKeySequence::Undo : QKeySequence::Redo, dialog), &QShortcut::activated, this, [this, back] { step(back); });
-        for (auto* field : dialog->findChildren<QAbstractSpinBox*>()) field->installEventFilter(this);
-        for (auto* field : dialog->findChildren<QLineEdit*>())
-            if (!qobject_cast<QAbstractSpinBox*>(field->parentWidget())) field->installEventFilter(this);
+        new UndoKeys(dialog, [this](bool back) { step(back); });
         // Les réglages d'un filtre dynamique ou d'une action n'arrivent qu'après l'affichage
-        QTimer::singleShot(0, this, [this] { QTimer::singleShot(0, this, [this] { if (now_.values.empty()) now_ = read(); }); });
+        QTimer::singleShot(0, this, [this] { QTimer::singleShot(0, this, [this] { if (now_.empty()) now_ = read(); }); });
     }
     void changed() { settle_.start(0); }
 
@@ -952,6 +953,8 @@ private:
     struct State {
         std::vector<std::string> values; // les champs, puis le réglage entier encodé d'une boîte qui en a un
         QStringList presets;             // le nom montré par chaque liste de préréglages
+        std::optional<img::Adjustment> table; // Correspondance de couleurs : le réglage seul, dont les états partagent la table
+        bool empty() const { return values.empty() && !table; }
     };
 
     // Aperçu et « Afficher plus d'options » ne sont pas des réglages
@@ -980,6 +983,10 @@ private:
     State read() const
     {
         State state;
+        if (auto now = dialog_->adjustment(); now && now->kind == img::Adjustment::Kind::ColorLookup) {
+            state.table = std::move(now);
+            return state;
+        }
         std::vector<std::string> details;
         const auto held = holdViewBoxes();
         ActionsPanel::captureDialog(dialog_, state.values, details);
@@ -990,13 +997,18 @@ private:
     // Montrer une autre couche ou une autre plage de teintes ne change pas le réglage
     bool same(const State& a, const State& b) const
     {
+        if (a.table && b.table) {
+            const auto &x = *a.table, &y = *b.table;
+            return x.lutName == y.lutName && x.lutSize == y.lutSize && x.lutFormat == y.lutFormat && x.lutDataBgr == y.lutDataBgr && x.lutTableRgb == y.lutTableRgb &&
+                   x.tetrahedral == y.tetrahedral && x.dither == y.dither && (x.lut == y.lut || (x.lut && y.lut && *x.lut == *y.lut));
+        }
         return dialog_->adjustment() && !a.values.empty() && !b.values.empty() ? a.values.back() == b.values.back() : a.values == b.values;
     }
     void settle()
     {
         if (stepping_) return;
         State next = read();
-        if (now_.values.empty() || same(next, now_)) {
+        if (now_.empty() || same(next, now_)) {
             now_ = std::move(next);
             return;
         }
@@ -1010,15 +1022,8 @@ private:
         undo_.push_back(std::exchange(now_, std::move(next)));
         redo_.clear();
     }
-    void step(bool back)
+    void show(const State& target)
     {
-        settle_.stop();
-        settle();
-        auto &from = back ? undo_ : redo_, &to = back ? redo_ : undo_;
-        if (from.empty()) return;
-        const State target = std::move(from.back());
-        from.pop_back();
-        stepping_ = true;
         const QVariant recorded = dialog_->property("recordedValues");
         const auto held = holdViewBoxes();
         ActionsPanel::applyDialog(dialog_, target.values);
@@ -1032,25 +1037,21 @@ private:
                 const QSignalBlocker block(lists[i]);
                 lists[i]->setCurrentIndex(row);
             }
+    }
+    void step(bool back)
+    {
+        settle_.stop();
+        settle();
+        auto &from = back ? undo_ : redo_, &to = back ? redo_ : undo_;
+        if (from.empty()) return;
+        const State target = std::move(from.back());
+        from.pop_back();
+        stepping_ = true;
+        target.table ? dialog_->showAdjustment(*target.table) : show(target);
         stepping_ = false;
         to.push_back(std::exchange(now_, read()));
         dialog_->changed();
     }
-    bool eventFilter(QObject* field, QEvent* e) override
-    {
-        if (e->type() != QEvent::KeyPress && e->type() != QEvent::ShortcutOverride) return false;
-        const auto* key = static_cast<QKeyEvent*>(e);
-        const bool back = key->matches(QKeySequence::Undo);
-        if (!back && !key->matches(QKeySequence::Redo)) return false;
-        // La frappe en cours d'abord
-        const auto* text = qobject_cast<QLineEdit*>(field);
-        if (!text) text = field->findChild<QLineEdit*>();
-        if (text && !text->isReadOnly() && (back ? text->isUndoAvailable() : text->isRedoAvailable())) return false;
-        e->accept();
-        if (e->type() == QEvent::KeyPress) step(back);
-        return true;
-    }
-
     AdjustDialog* dialog_;
     QTimer settle_;
     State now_;
@@ -1087,8 +1088,72 @@ void AdjustDialog::keepPlace(QString name)
     });
 }
 
+namespace {
+// Les réglages d'une boîte plus haute que l'écran
+class FormScroll final : public QScrollArea {
+public:
+    FormScroll(QGridLayout* form, int most) : most_(most)
+    {
+        setWidgetResizable(true);
+        setFrameShape(QFrame::NoFrame);
+        setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        auto* body = new QWidget;
+        body->setLayout(form);
+        form->setContentsMargins(0, 0, 0, 0);
+        setWidget(body);
+    }
+    QSize sizeHint() const override { return QSize(wide(widget()->sizeHint()), std::min(widget()->sizeHint().height(), most_)); }
+    QSize minimumSizeHint() const override { return QSize(wide(widget()->minimumSizeHint()), std::min(sizeHint().height(), 120)); }
+
+protected:
+    bool eventFilter(QObject* o, QEvent* e) override
+    {
+        if (e->type() == QEvent::LayoutRequest) updateGeometry(); // une ligne montrée ou cachée
+        return QScrollArea::eventFilter(o, e);
+    }
+
+private:
+    int wide(QSize s) const { return s.width() + verticalScrollBar()->sizeHint().width(); }
+    int most_;
+};
+} // namespace
+
+// Une boîte trop haute pour l'écran fait défiler ses réglages : l'aperçu, OK et Annuler restent en vue (PhotoCraft #1822)
+void AdjustDialog::fitScreen()
+{
+    const QScreen* screen = isVisible() || !parentWidget() ? this->screen() : parentWidget()->screen();
+    if (embedded_ || !screen || !layout()) return;
+    const int bar = isVisible() ? frameGeometry().height() - height() : 40;
+    const int room = screen->availableGeometry().height() - bar;
+    auto* place = qobject_cast<QBoxLayout*>(form_->parent());
+    if (place && layout()->totalMinimumSize().height() > room) {
+        // Les actions relisent les champs dans l'ordre de leur création, que le changement de parent bouleverse
+        QVariantList order;
+        for (QWidget* w : findChildren<QWidget*>()) order << QVariant::fromValue<QObject*>(w);
+        setProperty("fieldOrder", order);
+        const int rest = sizeHint().height() - form_->sizeHint().height(), at = place->indexOf(form_), stretch = place->stretch(at);
+        place->removeItem(form_);
+        form_->setParent(nullptr);
+        auto* scroll = new FormScroll(form_, std::max(120, room - rest));
+        scroll->setObjectName(QStringLiteral("formScroll"));
+        place->insertWidget(at, scroll, stretch);
+        layout()->activate();
+    }
+    if (isVisible() ? height() > room : sizeHint().height() > room) resize(std::max(width(), sizeHint().width()), room);
+}
+
+bool AdjustDialog::event(QEvent* e)
+{
+    const bool done = QDialog::event(e);
+    if (e->type() == QEvent::LayoutRequest && isVisible() && !embedded_ && qobject_cast<QBoxLayout*>(form_->parent()) &&
+        layout()->totalMinimumSize().height() > screen()->availableGeometry().height()) // des lignes montrées en cours de route
+        QTimer::singleShot(0, this, &AdjustDialog::fitScreen);
+    return done;
+}
+
 bool AdjustDialog::run(const QString& label, bool layerCopy)
 {
+    fitScreen();
     if (pane_ && !findChild<QWidget*>(QStringLiteral("canvasDrag"), Qt::FindDirectChildrenOnly) &&
         !findChild<QWidget*>(QStringLiteral("canvasPick"), Qt::FindDirectChildrenOnly))
         imagepick::attachDrag(this, {[this] { return pane_ != nullptr; }, [this](QPointF p, Qt::KeyboardModifiers) { centerPane(p); }, [](QPointF) {}, {}, {},
@@ -1099,8 +1164,7 @@ bool AdjustDialog::run(const QString& label, bool layerCopy)
         if (live_) live_->stop();
         return ok;
     }
-    // La table d'une Correspondance de couleurs n'est pas reposée ainsi
-    if (adjustment_ && adjustment_().kind != img::Adjustment::Kind::ColorLookup) keepSteps();
+    if (adjustment_) keepSteps();
     if (!embedded_) keepPlace(label);
     if (embedded_) {
         // Le calque garde son réglage ; la boîte reste dans le panneau
@@ -4151,6 +4215,12 @@ bool runColorLookup(QWidget* parent, Session* session)
         } else if (data.value(0) == QStringLiteral("held")) {
             activate(0, i);
         }
+    });
+    dlg.setRestore([=](const Adjustment& a) {
+        *state = a;
+        const QSignalBlocker block(dither);
+        dither->setChecked(a.dither);
+        refresh();
     });
     dlg.setReset([=] {
         *held = {};

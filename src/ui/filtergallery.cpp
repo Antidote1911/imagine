@@ -11,6 +11,7 @@
 #include "preferences.h"
 #include "psdfiles.h"
 #include "session.h"
+#include "undokeys.h"
 
 #include "core/document.h"
 #include "core/filtergallery.h"
@@ -326,6 +327,12 @@ struct Steps {
         // Choisir un autre calque d'effet n'est pas un pas
         if (at >= 0 && QStringView(states[at]).sliced(states[at].indexOf(u'#')) == QStringView(state).sliced(state.indexOf(u'#'))) {
             states[at] = state;
+            return;
+        }
+        // Un champ de texte a repris de lui-même la valeur d'avant : Rétablir rend celle qu'il a laissée
+        if (!key.isEmpty() && at > 0 && at == states.size() - 1 && states[at - 1] == state) {
+            --at;
+            merge.clear();
             return;
         }
         const bool same = !key.isEmpty() && key == merge && at > 0 && at == states.size() - 1 && clock.elapsed() < 800;
@@ -998,15 +1005,25 @@ std::optional<LastFilter> runFilterGallery(QWidget* parent, Session* session, co
     QObject::connect(moveUp, &QToolButton::clicked, moveUp, [=] { shift(1); });
     QObject::connect(moveDown, &QToolButton::clicked, moveDown, [=] { shift(-1); });
     // Ctrl+Z et Ctrl+Maj+Z : la pile et ses réglages, pas à pas
-    const auto travel = [=](int by) {
+    const auto travel = [=, &dlg](int by) {
         const qsizetype to = steps->at + by;
         State s;
         if (to < 0 || to >= steps->states.size() || !decodeState(steps->states[to], s)) return;
         steps->at = to;
         steps->merge.clear();
         *state = std::move(s);
+        // Le réglage en cours reste celui où l'on tape : ses champs sont refaits
+        const QWidget* focus = dlg.focusWidget();
+        const QString field = focus && settings->isAncestorOf(focus) ? focus->objectName() : QString();
         refreshAll();
+        if (!field.isEmpty())
+            for (auto* w : settings->findChildren<QWidget*>(field))
+                if (w != focus) {
+                    w->show(); // un champ encore caché ne prend pas le clavier
+                    w->setFocus();
+                }
     };
+    new UndoKeys(&dlg, [=](bool back) { travel(back ? -1 : 1); });
     shortcut(Qt::CTRL | Qt::Key_Z, [=] { travel(-1); });
     shortcut(Qt::CTRL | Qt::SHIFT | Qt::Key_Z, [=] { travel(1); });
     shortcut(Qt::CTRL | Qt::Key_Y, [=] { travel(1); });

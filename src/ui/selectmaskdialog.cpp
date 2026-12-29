@@ -10,6 +10,7 @@
 #include "core/colormanage.h"
 #include "core/geometry.h"
 #include "core/layermask.h"
+#include "undokeys.h"
 
 #include <QAbstractSpinBox>
 #include <QApplication>
@@ -468,6 +469,10 @@ SelectMaskDialog::SelectMaskDialog(QWidget* parent, Session* session, bool targe
 {
     gCurrent = this;
     setObjectName(QStringLiteral("selectMaskDialog"));
+    new UndoKeys(this, [this](bool back) { // par keyPressEvent, où une touche donnée à l'espace passe avant
+        QKeyEvent key(QEvent::KeyPress, Qt::Key_Z, back ? Qt::KeyboardModifiers(Qt::ControlModifier) : Qt::ControlModifier | Qt::ShiftModifier);
+        keyPressEvent(&key);
+    });
     const img::Document& doc = session->doc();
     w_ = doc.width();
     h_ = doc.height();

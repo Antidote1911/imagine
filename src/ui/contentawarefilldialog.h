@@ -118,7 +118,8 @@ public:
     const std::vector<uint8_t>& fillArea() const { return holePx_; }
     const img::Rect& window() const { return window_; }
     bool previewReady() const { return !preview_.isNull() && !unfilled_; }
-    const QImage& previewImage() const { return preview_; }
+    const QImage& previewImage() const { return preview_; } // un pixel par pixel du document
+    const QImage& smallPreview() const { return smallPreview_; } // réduite, pour un remplissage de plus de 4096 px ; sinon vide
     img::Rect previewRect() const { return previewRect_; }
     int previewRuns() const { return runs_; }
     void waitPreview(); // attend l'aperçu demandé (tests)
@@ -213,7 +214,7 @@ private:
     };
     std::unique_ptr<Job> job_;
     bool pending_ = false, unfilled_ = false;
-    QImage preview_;
+    QImage preview_, smallPreview_;
     img::Rect previewRect_;
     int runs_ = 0;
 
