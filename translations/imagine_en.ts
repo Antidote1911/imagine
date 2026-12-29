@@ -16895,6 +16895,10 @@ Do you want to continue?</translation>
         <translation>“%1” is the document&apos;s own file: choose another folder for the copy.</translation>
     </message>
     <message>
+        <source>« %1 » est un fichier source de ce document : choisissez un autre dossier.</source>
+        <translation>“%1” is a source file of this document: choose another folder.</translation>
+    </message>
+    <message>
         <source>« %1 » est un fichier PostScript, qu&apos;Imagine n&apos;écrit pas. Enregistrez dans un autre fichier.</source>
         <translation>“%1” is a PostScript file, which Imagine cannot write. Save to another file.</translation>
     </message>

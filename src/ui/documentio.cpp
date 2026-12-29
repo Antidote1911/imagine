@@ -7,15 +7,19 @@
 #include "core/postscript.h"
 #include "core/pdn.h"
 #include "core/psd/psd.h"
+#include "core/smartobject.h"
+#include "core/video.h"
 #include "core/xcf.h"
 #include "core/xmp.h"
 #include "filebands.h"
 #include "fileinfodialog.h"
+#include "footage.h"
 #include "krafile.h"
 #include "orafile.h"
 #include "pdfsave.h"
 #include "psdfiles.h"
 #include "rawbytes.h"
+#include "rawopen.h"
 #include "session.h"
 
 #include <QCoreApplication>
@@ -244,6 +248,29 @@ bool writeBytes(const QString& path, const QByteArray& bytes, QString& error)
     }
     error = out.errorString();
     return false;
+}
+
+QString keptOriginal(const Session* s, const QString& path)
+{
+    const QFileInfo file(path);
+    if (!file.exists()) return {};
+    const QString name = file.fileName();
+    if (rawio::isRawFile(path))
+        return QCoreApplication::translate("MainWindow", "« %1 » est une photo RAW, qu'Imagine ne remplace pas. Enregistrez dans un autre fichier.").arg(name);
+    if (!s) return {};
+    if (!s->path().isEmpty() && file == QFileInfo(s->path()))
+        return QCoreApplication::translate("MainWindow", "« %1 » est le fichier du document : choisissez un autre dossier pour la copie.").arg(name);
+    const auto source = [&](const std::string& stored) {
+        if (stored.empty()) return false;
+        const QString known = footage::resolve(QString::fromStdString(stored), s->path());
+        if (known.isEmpty()) return false;
+        const QFileInfo from(known);
+        return from == file || (from.isDir() && from == QFileInfo(file.absolutePath())); // un dossier : une suite d'images
+    };
+    for (const img::Layer& l : s->doc().layers())
+        if ((l.smart && source(l.smart->linkedPath)) || (l.video && source(l.video->path)))
+            return QCoreApplication::translate("MainWindow", "« %1 » est un fichier source de ce document : choisissez un autre dossier.").arg(name);
+    return {};
 }
 
 } // namespace documentio

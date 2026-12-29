@@ -6,6 +6,7 @@
 #include "core/imagefile.h"
 #include "core/layercomps.h"
 #include "core/pdfexport.h"
+#include "documentio.h"
 #include "pdfsave.h"
 #include "scaledslider.h"
 #include "session.h"
@@ -237,20 +238,23 @@ QStringList exportArtboardsToFiles(const Session* s, const ArtboardExportOptions
     const std::optional<img::Document> source = untagged && !psd ? std::optional(tagged(s->doc())) : std::nullopt;
     QStringList files;
     for (std::size_t k = 0; k < boards.size(); ++k) {
+        const QString to = o.dir + QLatin1Char('/') + QString::fromStdString(names[k]) + QLatin1Char('.') + (psd ? QStringLiteral("psd") : fileexport::suffix(o.format));
+        if (const QString kept = documentio::keptOriginal(s, to); !kept.isEmpty()) {
+            if (error) *error = kept;
+            return {};
+        }
         if (psd) {
-            const QString target = o.dir + QLatin1Char('/') + QString::fromStdString(names[k]) + QStringLiteral(".psd");
             QString why;
-            if (!psdfiles::write(target, tagged(img::artboardDocument(s->doc(), boards[k], o.overlapping, ArtboardExport::tr("Arrière-plan de %1").toStdString())), why, nullptr, std::nullopt, o.icc)) {
-                if (error) *error = ArtboardExport::tr("« %1 » n'a pas pu être exporté :\n%2").arg(QFileInfo(target).fileName(), why);
+            if (!psdfiles::write(to, tagged(img::artboardDocument(s->doc(), boards[k], o.overlapping, ArtboardExport::tr("Arrière-plan de %1").toStdString())), why, nullptr, std::nullopt, o.icc)) {
+                if (error) *error = ArtboardExport::tr("« %1 » n'a pas pu être exporté :\n%2").arg(QFileInfo(to).fileName(), why);
                 return {};
             }
-            files << target;
+            files << to;
             continue;
         }
         QImage image = artboardImage(s, boards[k], o);
-        const QString path = o.dir + QLatin1Char('/') + QString::fromStdString(names[k]) + QLatin1Char('.') + fileexport::suffix(o.format);
-        if (!writeFile(source ? *source : s->doc(), std::move(image), path, o, error)) return {};
-        files << path;
+        if (!writeFile(source ? *source : s->doc(), std::move(image), to, o, error)) return {};
+        files << to;
     }
     return files;
 }
@@ -282,6 +286,10 @@ QStringList exportArtboardsToPdf(const Session* s, const ArtboardExportOptions& 
         if (o.icc && s->doc().color.profile && !tag) *warnings << ArtboardExport::tr("Le profil ICC du document n'a pas pu être incorporé au PDF.");
     }
     const auto write = [&](const QString& path, const std::vector<img::PdfPage>& some, const QString& title) {
+        if (const QString kept = documentio::keptOriginal(s, path); !kept.isEmpty()) {
+            if (error) *error = kept;
+            return false;
+        }
         if (!img::writeImagePdf(QDir::toNativeSeparators(path).toStdString(), some, title.toStdString(), xmp)) {
             if (error) *error = ArtboardExport::tr("« %1 » n'a pas pu être exporté.").arg(QFileInfo(path).fileName());
             return false;
@@ -694,6 +702,10 @@ QStringList exportLayerCompsToFiles(const Session* s, const LayerCompExportOptio
         const img::LayerComp& c = comps.list[k];
         if (!o.comps.empty() && std::find(o.comps.begin(), o.comps.end(), c.id) == o.comps.end()) continue;
         const QString path = o.dir + QLatin1Char('/') + QString::fromStdString(names[n++]);
+        if (const QString kept = documentio::keptOriginal(s, path); !kept.isEmpty()) {
+            if (error) *error = kept;
+            return {};
+        }
         if (o.format == QLatin1String("psd")) { // le document avec ses calques, dans l'état de la composition
             img::Document comp = s->doc();
             img::applyCompStates(comp, c, false);

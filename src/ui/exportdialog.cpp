@@ -7,12 +7,12 @@
 #include "core/variables.h"
 #include "core/gif.h"
 #include "core/webexport.h"
+#include "documentio.h"
 #include "exportsvg.h"
 #include "fileinfodialog.h"
 #include "icons.h"
 #include "imageio.h"
 #include "presetguard.h"
-#include "rawopen.h"
 #include "session.h"
 #include "webpformat.h"
 
@@ -20,7 +20,6 @@
 #include <QCheckBox>
 #include <QColorSpace>
 #include <QComboBox>
-#include <QCoreApplication>
 #include <QDialogButtonBox>
 #include <QDir>
 #include <QFile>
@@ -1271,17 +1270,11 @@ bool ExportAsDialog::exportTo(const QString& target, QString* error)
             }
     // Dans un dossier, ou à une étape rejouée, rien n'a demandé avant de remplacer : les originaux restent
     if (folder || played)
-        for (const Output& f : files) {
-            const QString name = QFileInfo(f.path).fileName();
-            QString kept;
-            if (rawio::isRawFile(f.path))
-                kept = QCoreApplication::translate("MainWindow", "« %1 » est une photo RAW, qu'Imagine ne remplace pas. Enregistrez dans un autre fichier.").arg(name);
-            else if (folder && !session_->path().isEmpty() && QFileInfo(f.path) == QFileInfo(session_->path()))
-                kept = QCoreApplication::translate("MainWindow", "« %1 » est le fichier du document : choisissez un autre dossier pour la copie.").arg(name);
-            if (kept.isEmpty()) continue;
-            if (error) *error = kept;
-            return false;
-        }
+        for (const Output& f : files)
+            if (const QString kept = documentio::keptOriginal(folder ? session_ : nullptr, f.path); !kept.isEmpty()) {
+                if (error) *error = kept;
+                return false;
+            }
     int written = 0;
     const auto failed = [&](const QString& why) {
         if (error) *error = written ? tr("%1\n%n fichier(s) écrit(s) avant l'erreur.", nullptr, written).arg(why) : why;

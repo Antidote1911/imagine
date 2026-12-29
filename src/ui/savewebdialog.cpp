@@ -1,6 +1,7 @@
 #include "savewebdialog.h"
 
 #include "colorpicker.h"
+#include "documentio.h"
 #include "fileinfodialog.h"
 #include "icons.h"
 #include "imageio.h"
@@ -1229,11 +1230,14 @@ bool SaveForWebDialog::saveTo(const QString& path, QString* error)
 {
     const QScopedValueRollback image(original_, current_); // l'image actuelle du document, non celle de l'aperçu
     written_.clear();
+    QString kept; // seul path a été demandé
     const auto fail = [&](const QString& why) {
-        if (error) *error = why;
+        if (error) *error = kept.isEmpty() ? why : kept;
         return false;
     };
     const auto write = [&](const QString& file, const QByteArray& bytes) {
+        if (QFileInfo(file) != QFileInfo(path)) kept = documentio::keptOriginal(session_, file);
+        if (!kept.isEmpty()) return false;
         QDir().mkpath(QFileInfo(file).absolutePath());
         QFile f(file);
         if (!f.open(QIODevice::WriteOnly) || f.write(bytes) != bytes.size()) return false;
