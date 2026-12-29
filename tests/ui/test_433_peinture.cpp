@@ -476,6 +476,40 @@ private slots:
         const std::unique_ptr<QMimeData> preset(gradients.model()->mimeData({gradients.model()->index(0, 0, gradients.model()->index(0, 0))}));
         QVERIFY(GradientPicker::presetFromMime(preset.get()) && !gradients.model()->canDropMimeData(preset.get(), Qt::CopyAction, 0, 0, {}));
     }
+
+    // Le bouton de la forme, dans la barre d'options, montre la pointe : ronde ou nette, tournée, échantillonnée (PhotoCraft #8936)
+    void brushButtonShowsItsTip()
+    {
+        MainWindow w;
+        QVERIFY(shown(w));
+        w.newDocument(100, 80, true);
+        w.setTool(Tool::Brush);
+        auto* options = w.findChild<OptionsBar*>();
+        const auto icon = [&] {
+            options->refresh();
+            for (auto* b : options->findChildren<QToolButton*>(QStringLiteral("brushPresetButton")))
+                if (b->isVisible()) return b->icon().pixmap(22, 22).toImage();
+            return QImage();
+        };
+        img::BrushSettings& b = w.tools().brush;
+        b.tip.reset();
+        b.size = 60;
+        b.hardness = 1;
+        b.angle = 0;
+        b.roundness = 1;
+        const QImage hard = icon();
+        QVERIFY(!hard.isNull() && hard.pixelColor(11, 11).alpha() == 255);
+        b.hardness = 0;
+        const QImage soft = icon();
+        QVERIFY(soft.pixelColor(11, 4).alpha() < hard.pixelColor(11, 4).alpha());
+        b.hardness = 1;
+        b.roundness = 0.2f;
+        const QImage flat = icon();
+        QVERIFY(flat.pixelColor(11, 4).alpha() == 0 && flat.pixelColor(4, 11).alpha() > 200);
+        b.angle = 90;
+        QVERIFY(icon().pixelColor(11, 4).alpha() > 200);
+        w.currentSession()->setUnsaved(false);
+    }
 };
 
 static const UiTestsIn<UiTest433Peinture> registered;
