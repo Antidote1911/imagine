@@ -244,7 +244,7 @@ private slots:
         QVERIFY(!through({.command = step.command, .values = one}).has_value());
     }
 
-    // Flou de forme : le rayon seul joue avec le cercle ; une forme de Photoshop garde l'étape
+    // Flou de forme : le rayon seul joue avec le cercle ; une forme de Photoshop se joue d'après son identifiant (shapeBlurShapeStep452)
     void shapeBlurStep()
     {
         const auto step = event("shapeBlur", std::move(Descriptor().with("Rds ", Value::unit("#Pxl", 25))));
@@ -265,7 +265,7 @@ private slots:
         QVERIFY(kept(event("shapeBlur", std::move(Descriptor().with("Rds ", Value::unit("#Pxl", 3))))));
         Descriptor shaped;
         shaped.with("Rds ", Value::unit("#Pxl", 25)).with("customShape", Value::obj(std::move(Descriptor("customShape").with("Nm  ", Value::str("Carré")).with("Idnt", Value::str("x")))));
-        QVERIFY(kept(event("shapeBlur", shaped)));
+        QVERIFY(!kept(event("shapeBlur", shaped)));
     }
 
     // Correspondance de couleurs de Photoshop : la table 3D ; un profil ou un autre type garde l'étape

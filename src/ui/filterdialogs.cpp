@@ -1890,6 +1890,15 @@ static QIcon blurShapeIcon(img::BlurShape shape)
     return QIcon(QPixmap::fromImage(icon.scaled(32, 32, Qt::IgnoreAspectRatio, Qt::SmoothTransformation)));
 }
 
+QString missingBlurShape(const std::vector<std::string>& values)
+{
+    for (const std::string& v : values) {
+        const auto held = v.starts_with("l:[") ? QJsonDocument::fromJson(QByteArray::fromStdString(v.substr(2))).array() : QJsonArray();
+        if (held.size() == 3 && held[1].toString().isEmpty() && !ShapeLibrary::instance().withId(held[2].toString().toStdString())) return held[held[0].toString().isEmpty() ? 2 : 0].toString();
+    }
+    return {};
+}
+
 std::optional<LastFilter> runShapeBlur(QWidget* parent, Session* session)
 {
     // Formes analytiques de PhotoCraft puis formes personnalisées de la bibliothèque.
@@ -1952,7 +1961,9 @@ std::optional<LastFilter> runShapeBlur(QWidget* parent, Session* session)
         current->setText(name);
         const auto bytes = img::encodePath(shape->path);
         const auto path = QByteArray::fromRawData(reinterpret_cast<const char*>(bytes.data()), qsizetype(bytes.size())).toBase64();
-        state->setText(QString::fromUtf8(QJsonDocument(QJsonArray{name, QString::fromLatin1(path)}).toJson(QJsonDocument::Compact)));
+        QJsonArray held{name, QString::fromLatin1(path)};
+        if (!shape->id.empty()) held.append(QString::fromStdString(shape->id));
+        state->setText(QString::fromUtf8(QJsonDocument(held).toJson(QJsonDocument::Compact)));
     };
     sync();
     QObject::connect(preset, &QComboBox::currentIndexChanged, &dlg, [&dlg, sync] {
@@ -1976,11 +1987,16 @@ std::optional<LastFilter> runShapeBlur(QWidget* parent, Session* session)
             preset->setCurrentIndex(v[0].toInt());
             return;
         }
-        if (v.size() == 2 && v[0].isString() && v[1].isString()) {
+        // Une forme de Photoshop, d'après son seul identifiant
+        if (const img::ShapePreset* named = v.size() == 3 && v[1].toString().isEmpty() ? ShapeLibrary::instance().withId(v[2].toString().toStdString()) : nullptr) {
+            choose(img::ShapePreset(*named));
+            return;
+        }
+        if ((v.size() == 2 || v.size() == 3) && v[0].isString() && v[1].isString()) {
             const auto decoded = QByteArray::fromBase64(v[1].toString().toLatin1(), QByteArray::AbortOnBase64DecodingErrors);
             const auto path = img::decodePath({reinterpret_cast<const uint8_t*>(decoded.constData()), size_t(decoded.size())});
             if (path && !path->empty()) {
-                choose({v[0].toString().toStdString(), *path});
+                choose({v[0].toString().toStdString(), *path, v[2].toString().toStdString()});
                 return;
             }
         }

@@ -151,6 +151,73 @@ private slots:
         QVERIFY(library.withId("id-2"));
         QCOMPARE(library.withId("id-2")->path.subpaths.size(), size_t(2));
     }
+
+    // Flou de forme d'une action de Photoshop : la forme que désigne son identifiant, jamais une autre (steps_shape_blur.rs)
+    void shapeBlurShapeStep452()
+    {
+        auto& library = ShapeLibrary::instance();
+        library.reset();
+        const auto forget = [] {
+            for (const char* key : {"shapeBlurRadius", "shapeBlurPreset", "shapeBlurShape"}) QSettings().remove(QStringLiteral("filter/") + QLatin1String(key));
+        };
+        forget();
+        const auto clean = qScopeGuard([&] {
+            library.reset();
+            forget();
+        });
+        const auto step = event("shapeBlur", blur("Plaque", "id-1"));
+        QCOMPARE(QString::fromStdString(step.command), QStringLiteral("filter.blur.shapeBlur"));
+        const auto back = through({.command = step.command, .values = step.values});
+        QVERIFY(back);
+        QCOMPARE(back->values, step.values);
+        // Une autre origine, un identifiant absent ou un réglage inconnu : l'étape reste gardée
+        auto strange = blur("Plaque", "id-1");
+        strange.with("Autre", Value::integer(1));
+        QVERIFY(kept(event("shapeBlur", strange)) && kept(event("shapeBlur", blur("Plaque", ""))));
+
+        MainWindow w;
+        QVERIFY(shown(w));
+        auto* panel = w.findChild<ActionsPanel*>();
+        const auto quiet = qScopeGuard([&] { panel->askContinue = nullptr; });
+        QStringList said;
+        panel->askContinue = [&](const QString& why) {
+            said << why;
+            return false;
+        };
+        const auto played = [&](const img::ActionStep& s) {
+            Session* doc = w.newDocument(80, 60, true)->session();
+            doc->doc().activeLayer()->pixels.fillRect({38, 28, 4, 4}, {250, 20, 10, 255});
+            const auto start = doc->render();
+            panel->playSteps({s});
+            const auto after = doc->render();
+            doc->setUnsaved(false);
+            return std::pair{after == start, after};
+        };
+        QVERIFY(played(step).first);
+        QCOMPARE(said, QStringList{QStringLiteral("La forme « Plaque » de l'étape n'est pas installée : importez son fichier .csh depuis le menu du panneau Formes.")});
+        // Une forme du même nom ne la remplace pas
+        library.add({"Plaque", img::rectShape(0, 0, 100, 100)});
+        QVERIFY(played(step).first);
+        QCOMPARE(said.size(), 2);
+
+        QTemporaryDir dir;
+        QCOMPARE(library.importFile(file(dir, QStringLiteral("P.csh"), csh({{"Bande", "id-1", img::rectShape(0, 0, 200, 40)}}))), QString());
+        const auto shape = played(step);
+        QCOMPARE(said.size(), 2);
+        QVERIFY(!shape.first);
+        // Le même résultat que la forme donnée par son tracé
+        const auto raw = img::encodePath(library.withId("id-1")->path);
+        const std::string path = QByteArray(reinterpret_cast<const char*>(raw.data()), qsizetype(raw.size())).toBase64().toStdString();
+        img::ActionStep own = step;
+        own.photoshop.clear();
+        for (std::string& v : own.values)
+            if (v.starts_with("l:[")) v = "l:[\"Bande\",\"" + path + "\"]";
+        QVERIFY(own.values != step.values);
+        QVERIFY(played(own).second == shape.second);
+        QCOMPARE(said.size(), 2);
+        // Imagine garde une étape à lui quand la forme n'a pas d'identifiant
+        QVERIFY(!through(own));
+    }
 };
 
 static const UiTestsIn<UiTest452ObjetsA> registered;

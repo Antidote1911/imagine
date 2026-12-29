@@ -18245,6 +18245,10 @@ Do you want to continue?</translation>
         <source>Le format ICO est limité à 256 × 256 pixels ; réduisez la taille de l&apos;image.</source>
         <translation>The ICO format is limited to 256 × 256 pixels; reduce the image size.</translation>
     </message>
+    <message>
+        <source>La forme « %1 » de l&apos;étape n&apos;est pas installée : importez son fichier .csh depuis le menu du panneau Formes.</source>
+        <translation>The step’s shape “%1” is not installed: import its .csh file from the Shapes panel menu.</translation>
+    </message>
 </context>
 <context>
     <name>MatchFontDialog</name>
