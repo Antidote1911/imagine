@@ -18122,6 +18122,10 @@ Do you want to continue?</translation>
         <translation>Could not stamp: no layer is visible.</translation>
     </message>
     <message>
+        <source>elle n&apos;existe pas en mode Bitmap (convertissez l&apos;image en niveaux de gris)</source>
+        <translation>it isn&apos;t available in Bitmap mode (convert the image to Grayscale)</translation>
+    </message>
+    <message>
         <source>aucun document n&apos;est ouvert</source>
         <translation>no document is open</translation>
     </message>

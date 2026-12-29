@@ -272,6 +272,32 @@ private slots:
         QVERIFY(!standard.first.isNull() && !standard.second.isNull() && standard.first != standard.second);
         QVERIFY(precise.first == standard.second && precise.second == standard.first);
     }
+
+    // En mode Bitmap, filtres, réglages et modules sont grisés, sauf Négatif (PhotoCraft #10484)
+    void bitmapGreysFilters441()
+    {
+        MainWindow w;
+        CanvasWidget* c = open(w);
+        QVERIFY(c);
+        Session* s = c->session();
+        const auto on = [&](const char* id) { return w.command(QLatin1String(id))->isEnabled(); };
+        QVERIFY(on("filter.blur.gaussianBlur") && on("image.adjustments.levels"));
+        for (const bool bitmap : {true, false}) {
+            s->doc().color.format.mode = bitmap ? img::ColorMode::Bitmap : img::ColorMode::Grayscale;
+            s->commit(QStringLiteral("Mode"));
+            QTRY_COMPARE(on("filter.blur.gaussianBlur"), !bitmap);
+            for (const char* id : {"filter.noise.addNoise", "image.adjustments.levels", "image.adjustments.brightnessContrast", "image.adjustments.posterize"})
+                QVERIFY2(on(id) != bitmap, id);
+            QVERIFY(on("image.adjustments.invert"));
+        }
+        s->doc().color.format.mode = img::ColorMode::Bitmap;
+        s->commit(QStringLiteral("Mode"));
+        QTRY_VERIFY(!on("image.adjustments.levels"));
+        c->setFocus();
+        QTest::keyClick(c, Qt::Key_L, Qt::ControlModifier);
+        QVERIFY2(w.statusBar()->currentMessage().contains(QStringLiteral("mode Bitmap")), qPrintable(w.statusBar()->currentMessage()));
+        s->setUnsaved(false);
+    }
 };
 
 static const UiTestsIn<UiTest441Peinture> registered;

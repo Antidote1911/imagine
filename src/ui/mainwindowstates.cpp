@@ -263,6 +263,11 @@ void MainWindow::holdForRemove()
         }
 }
 
+bool MainWindow::bitmapRefuses(const QString& id)
+{
+    return (id.startsWith(QLatin1String("filter.")) || id.startsWith(QLatin1String("image.adjustments."))) && id != QLatin1String("image.adjustments.invert");
+}
+
 // Les grisages qui passent après tous les autres : le mode Masque, Multicouche et Bitmap, l'arrière-plan seul
 void MainWindow::greyByMode()
 {
@@ -298,6 +303,12 @@ void MainWindow::greyByMode()
         for (const char* id : {"select.subject", "select.sky"}) commands_[QLatin1String(id)]->setEnabled(false);
         if (mode == img::ColorMode::Bitmap)
             for (const char* id : {"select.colorRange", "select.grow", "select.similar"}) commands_[QLatin1String(id)]->setEnabled(false);
+    }
+    // Un document Bitmap n'a que du noir et du blanc : ni filtre, ni réglage, ni module, sauf Négatif (PhotoCraft #10484)
+    if (s->doc().color.format.mode == img::ColorMode::Bitmap) {
+        for (const auto& [id, action] : commands_.asKeyValueRange())
+            if (bitmapRefuses(id)) action->setEnabled(false);
+        for (QAction* plugin : pluginActions_) plugin->setEnabled(false);
     }
     if (!s->canGroupLayers()) commands_[QStringLiteral("layer.groupLayers")]->setEnabled(false);
 }

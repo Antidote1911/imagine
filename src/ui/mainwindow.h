@@ -460,6 +460,7 @@ private:
     Tool compareTool_{};
     QList<QAction*> heldByRemove_; // grisées par les traits en attente de l'outil Retirer, à rendre ensuite
     void greyByMode();
+    static bool bitmapRefuses(const QString& id);
     void greyHiddenLayer();
     void updateTabTitle(CanvasWidget* canvas);
     QString tabTitle(CanvasWidget* canvas, bool printed) const;

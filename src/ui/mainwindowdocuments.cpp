@@ -1119,6 +1119,7 @@ QString MainWindow::greyedReason(const QString& id) const
     const img::Document& doc = c->session()->doc();
     if (const img::Layer* l = doc.activeLayer(); l && l->background && !doc.hasSelection() && id == QLatin1String("edit.contentAwareScale"))
         steps << tr("convertissez l'arrière-plan par Calque › Nouveau › Calque d'après l'arrière-plan");
+    if (doc.color.format.mode == img::ColorMode::Bitmap && bitmapRefuses(id)) steps << tr("elle n'existe pas en mode Bitmap (convertissez l'image en niveaux de gris)");
     return steps.isEmpty() ? tr("elle ne s'applique pas à l'état actuel du document") : steps.join(tr(", puis "));
 }
 
