@@ -5956,12 +5956,18 @@ void CanvasWidget::commitFrame(const img::Path& outline)
         if (std::max(side((*drawn)[0], (*drawn)[2]), side((*drawn)[1], (*drawn)[3])) < 4) return;
     }
     const img::Document& d = session_->doc();
-    // Le calque le plus haut sous sa forme devient l'image du cadre, quel que soit le calque actif ; sinon le cadre est vide
-    // (PhotoCraft #13860)
+    // Le calque le plus haut sous sa forme devient l'image du cadre, quel que soit le calque actif (PhotoCraft #13860). Sans image
+    // dessous, un calque de texte, de forme ou de remplissage actif la devient encore ; sinon le cadre est vide
     int content = -1;
-    if (const auto cb = outline.controlBounds())
-        content = img::frameContentUnder(d, {static_cast<int>(std::floor((*cb)[0])), static_cast<int>(std::floor((*cb)[1])),
-                                             static_cast<int>(std::ceil((*cb)[2]) - std::floor((*cb)[0])), static_cast<int>(std::ceil((*cb)[3]) - std::floor((*cb)[1]))});
+    if (const auto cb = outline.controlBounds()) {
+        const img::Rect box{static_cast<int>(std::floor((*cb)[0])), static_cast<int>(std::floor((*cb)[1])),
+                            static_cast<int>(std::ceil((*cb)[2]) - std::floor((*cb)[0])), static_cast<int>(std::ceil((*cb)[3]) - std::floor((*cb)[1]))};
+        content = img::frameContentUnder(d, box);
+        const int a = d.activeOrNone();
+        if (const img::Layer* l = content < 0 && a >= 0 ? &d.layer(a) : nullptr;
+            l && (l->text || l->shape || l->fill) && d.shown(a) && !l->pixelsLocked() && img::frameOf(d, a) < 0 && img::frameTakesLayer(d, a, box))
+            content = a;
+    }
     const QString name = content >= 0 ? tr("Cadre %1").arg(QString::fromStdString(d.layer(content).name)) : numberedLayerName(d, tr("Cadre"));
     session_->makeFrame(outline, ToolState::shapeStroke(tools_->frame.s), name, content);
 }

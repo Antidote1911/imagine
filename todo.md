@@ -40,6 +40,14 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 ### Après la version 0.48.0
 
+- [x] Transformation, cadres et tracés, série 430 (`test_429_objetsb.cpp`) : pendant une transformation, seule une partie de
+      l'en-tête du panneau Calques est grisée, l'opacité et le fond se règlent, l'Historique reste clair (#17889, #20038) ;
+      Contours du calque pour chaque calque choisi (#2413) ; alerte d'une saisie illisible dans les champs des formes (#28395) ;
+      Nouveaux repères d'après la forme dans le menu des tracés (#13289, #27723) ; un cadre tracé prend l'image la plus haute sous
+      lui (#13860) ; L et H pendant le tracé d'une plume (#12907) ; Maj + clic ôte un calque choisi non actif (#11102).
+- [x] Écarts voulus avec PhotoCraft : sans image sous le cadre, un calque de texte, de forme ou de remplissage actif y entre
+      encore (#13860) ; la Baguette magique sur un groupe, sans Échantillonner tous les calques, sélectionne d'après l'image
+      fusionnée au lieu de refuser (#11784) ; un appui termine le rendu en retard au lieu de refuser le trait (#17591).
 - [x] Peinture, dégradés et barre d'options, série 430 (`test_428_peinture.cpp`, `core_test`) : symétries Ondulation, Cercle,
       Spirale et Lignes parallèles ; dégradé de bruit, lu et écrit en `.grd` ; encres choisies gardées par tout dégradé Classique
       ; Correcteur raccordé par-delà le bord en Aperçu du motif (#8883) ; réglages retenus par type de bruit dans la Galerie de
@@ -99,8 +107,9 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       (#12861) ; Pipette au-delà des barres de défilement (#17713) ; bulle de l'opacité de Nouveau calque (#19643) ; alerte hors
       limites de toutes les boîtes Créer une forme (#13230) ; molette sur le style de police cliqué (#19748). #6561 : déjà
       conforme à l'état final de PhotoCraft.
-- [ ] Pendant une transformation, nous grisons les panneaux Calques et Historique entiers ; PhotoCraft n'en grise que l'en-tête
-      (#17889, #20038).
+- [ ] Pendant une transformation, les lignes, le pied et les verrous du panneau Calques restent bloqués ; la marionnette, la
+      déformation de perspective et la boîte de Déplacement basé sur le contenu bloquent encore les panneaux Calques et Historique
+      entiers.
 - [x] Série 427 : Zigzag déplace les pixels d'un nombre de pixels mesuré, dans l'ellipse du cadre, avec une formule par style ;
   Replis à 0 ne change rien et l'aperçu se calcule en taille réelle (PhotoCraft #32472).
 - [x] Série 427 : dans Lueur diffuse, la couleur cachée des pixels transparents ne luit plus sur leurs voisins (PhotoCraft #28660).

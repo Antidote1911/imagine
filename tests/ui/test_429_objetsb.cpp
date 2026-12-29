@@ -338,6 +338,21 @@ private slots:
         drag(c, {{20, 200}, {50, 230}, {80, 260}});
         for (int i = 0; i < s->doc().layerCount(); ++i) QVERIFY(!s->doc().layer(i).smart);
         QVERIFY(s->doc().activeLayer()->frame);
+        s->undo();
+        // Un calque de remplissage actif sert encore d'image là où rien d'autre n'est dessous, mais une image passe avant lui
+        s->addLayer();
+        s->doc().activeLayer()->name = "Couleur";
+        s->doc().activeLayer()->fill = img::FillContent{};
+        s->commit(QStringLiteral("Couleur"));
+        QVERIFY(s->doc().activeLayer()->fill);
+        drag(c, {{10, 10}, {200, 150}, {395, 295}});
+        QVERIFY(img::frameOf(s->doc(), named(s, "Couleur")) < 0);
+        s->undo();
+        for (int i = 0; i < s->doc().layerCount(); ++i)
+            if (s->doc().layer(i).hasPixels() && !s->doc().layer(i).background) s->doc().layer(i).visible = false;
+        s->setActiveLayer(named(s, "Couleur"));
+        drag(c, {{10, 10}, {200, 150}, {395, 295}});
+        QVERIFY(img::frameOf(s->doc(), named(s, "Couleur")) >= 0);
         s->setUnsaved(false);
     }
 

@@ -2185,6 +2185,16 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - At the end of the **options bar**, a magnifier opens the search and a second button lists the workspaces. Both hide
   when the tool needs the room.
 - **Blur Gallery**: Grain, Gaussian and Uniform each keep their settings while the dialog is open.
+- During **Free Transform**, you can still set the blend mode, opacity and fill in the Layers panel, except on a live
+  shape. These settings stay if you cancel the transform. Layers and History wait until you commit or cancel it.
+- **View › Show › Layer Edges** outlines every selected layer. A group gets one outline around its visible contents.
+- **Shape dimensions**: after an unreadable entry, an alert says so and the field keeps the number it starts with, or
+  the previous value.
+- **New Guides From Shape** is also in the Path Selection tool's context menu. It needs an active shape layer.
+- **Frame tool**: the frame takes the topmost image or smart object under it, even if it is not active. If there is
+  none, it takes the active type, shape or fill layer.
+- **Pen tools in Shape mode**: W and H show the size of the shape as you draw it.
+- **Move** tool with Auto-Select: Shift + click adds a layer to the selected layers or removes it.
 - In the **Character** panel, an out-of-range value is replaced by the closest one.
 - Type: Horizontal and Vertical Type and the two Type Mask tools (`T`): a click starts point text, a drag a paragraph box; font, style, size, anti-aliasing, alignment and colour in the options bar and in the floating Contextual Task Bar under the text being typed (font, size, colour, alignment, Warp Text; drag it by its grip, pin or reset its position, Window › Contextual Task Bar); Ctrl+Enter or Esc commits, Ctrl+. cancels; text layers stay editable through resizing and transforms; Type menu: anti-aliasing, orientation, Create Work Path, Convert to Shape, point/paragraph conversion, Rasterize Type Layer
 - While editing text, Alt+Backspace and Alt+Delete delete a word. Ctrl+Shift+L, C, R, J or F aligns the whole text left,

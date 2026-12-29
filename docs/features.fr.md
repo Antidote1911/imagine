@@ -2368,6 +2368,19 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   travail. Ils se cachent quand l'outil a besoin de la place.
 - **Galerie d'effets de flou** : Grain, Gaussien et Uniforme gardent chacun leurs réglages tant que la boîte est
   ouverte.
+- Pendant une **transformation manuelle**, vous pouvez encore régler le mode de fusion, l'opacité et le fond dans le
+  panneau Calques, sauf sur une forme dynamique. Ces réglages restent si vous annulez la transformation. Les calques et
+  l'historique attendent qu'elle soit validée ou annulée.
+- **Affichage › Afficher › Contours du calque** encadre chaque calque choisi. Un groupe reçoit un cadre autour de son
+  contenu visible.
+- **Dimensions des formes** : après une saisie illisible, une alerte le dit et le champ garde le nombre par lequel elle
+  commence, ou la valeur d'avant.
+- **Nouveaux repères d'après la forme** figure aussi dans le menu contextuel de la Sélection de tracé. Il faut un calque
+  de forme actif.
+- **Outil Image** : le cadre prend l'image ou l'objet dynamique le plus haut sous lui, même s'il n'est pas actif. S'il
+  n'y en a pas, il prend le calque de texte, de forme ou de remplissage actif.
+- **Plumes en mode Forme** : L et H montrent la taille de la forme pendant que vous la tracez.
+- **Déplacement** avec Sélection automatique : Maj + clic ajoute un calque aux calques choisis, ou l'en retire.
 - Dans le panneau **Caractère**, une valeur hors plage est remplacée par la plus proche.
 - Texte : outils Texte horizontal et vertical et les deux Masques de texte (`T`) : un clic pose un texte de point, un glisser un cadre de paragraphe ; police, style, taille, lissage, alignement et couleur dans la barre d'options et dans la barre des tâches contextuelle qui flotte sous le texte saisi (police, corps, couleur, alignement, texte déformé ; déplacée par sa poignée, position épinglée ou réinitialisée, Fenêtre › Barre des tâches contextuelle) ; Ctrl + Entrée ou Échap valide, Ctrl + . annule ; les calques de texte restent modifiables après une taille d'image ou une transformation ; menu Texte : lissage, orientation, Créer un tracé de travail, Convertir en forme, conversion point/paragraphe, Pixelliser le calque de texte
 - Pendant la saisie d'un texte, Alt+Retour arrière et Alt+Suppr effacent un mot. Ctrl+Maj+L, C, R, J ou F aligne tout le
