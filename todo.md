@@ -2036,8 +2036,8 @@ est terminée. Les écarts qui restent sont en section 7.
 #### Préférences et commandes
 
 - [ ] Préférences. La page Intégrations IA ne contient qu’une note. Journal de l’historique :
-      fichier texte, série 202 ; « Métadonnées » et « Les deux » grisés (PhotoCraft n’écrit rien dans les métadonnées) ; le
-      mode détaillé donne l’identifiant de la commande, pas ses réglages. L’ancienne fonction « Exporter sous » reste grisée.
+      fichier texte, série 202 ; « Métadonnées » et « Les deux » grisés (PhotoCraft n’écrit rien dans les métadonnées).
+      L’ancienne fonction « Exporter sous » reste grisée.
 - [x] Le SVG, le WebP et l’OpenEXR sont disponibles dans les préférences
       d’exportation rapide du document.
 - [x] Groupes. Remplir et l’échelle basée sur le contenu sont grisés sur les pixels d’un groupe, un texte dans le groupe grise
