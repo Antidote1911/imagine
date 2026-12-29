@@ -16,7 +16,6 @@
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QDoubleSpinBox>
-#include <QFontComboBox>
 #include <QFormLayout>
 #include <QGridLayout>
 #include <QGroupBox>
@@ -512,15 +511,16 @@ std::optional<ScaleMarkerOptions> askScaleMarker(QWidget* parent, const img::Doc
     lengthRow->addWidget(length, 1);
     lengthRow->addWidget(new QLabel(QString::fromStdString(doc.scale.units)));
     form->addRow(QObject::tr("Longueur :"), lengthRow);
-    auto* font = new QFontComboBox;
+    // Trois polices et des tailles fixes, sans mémoire d'une fois à l'autre (PhotoCraft #25869)
+    auto* font = new QComboBox;
     font->setObjectName(QStringLiteral("scaleMarkerFont"));
-    if (!start.family.isEmpty()) font->setCurrentFont(QFont(start.family));
+    font->addItems({QStringLiteral("Arial"), QStringLiteral("Courier"), QStringLiteral("Times New Roman")});
+    font->setCurrentIndex(2);
     form->addRow(QObject::tr("Police :"), font);
-    auto* size = new QDoubleSpinBox;
+    auto* size = new QComboBox;
     size->setObjectName(QStringLiteral("scaleMarkerSize"));
-    size->setRange(1, 1000);
-    size->setSuffix(QObject::tr(" pt"));
-    size->setValue(start.fontSize);
+    for (int pt : {4, 6, 8, 9, 10, 11, 12, 14, 18, 24, 30, 36, 48, 60, 72}) size->addItem(QString::number(pt) + QObject::tr(" pt"), pt);
+    size->setCurrentIndex(size->findData(12));
     form->addRow(QObject::tr("Taille de la police :"), size);
     auto* text = new QCheckBox(QObject::tr("Afficher le texte"));
     text->setObjectName(QStringLiteral("scaleMarkerShowText"));
@@ -547,7 +547,7 @@ std::optional<ScaleMarkerOptions> askScaleMarker(QWidget* parent, const img::Doc
     position->setEnabled(text->isChecked());
     buttonColumn(dlg, root)->addStretch(1);
     while (dlg.exec() == QDialog::Accepted) {
-        ScaleMarkerOptions o{length->value(), font->currentFont().family(), size->value(), text->isChecked(), top->isChecked(),
+        ScaleMarkerOptions o{length->value(), font->currentText(), size->currentData().toDouble(), text->isChecked(), top->isChecked(),
                              white->isChecked()};
         const double fontPx = o.fontSize * doc.resolution / 72;
         if (!img::scaleBarRect(doc, o.length, fontPx, o.showText, o.textTop)) {

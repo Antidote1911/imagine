@@ -311,6 +311,101 @@ private slots:
         QCOMPARE(text, QStringLiteral("Un entier compris entre 5 et 1000 est requis. La valeur la plus proche a été insérée."));
         s->setUnsaved(false);
     }
+
+    // Renforcement, Plus net et Contours plus nets s'arrêtent sur un calque vide (#30252)
+    void sharpenOnEmptyLayer()
+    {
+        MainWindow w;
+        Session* s = w.newDocument(60, 40, true)->session();
+        s->newLayer(QStringLiteral("Vide"), 0, img::BlendMode::Normal, 100, false, std::nullopt);
+        const int step = s->history().index();
+        for (const char* id : {"filter.sharpen.sharpen", "filter.sharpen.sharpenMore", "filter.sharpen.sharpenEdges"}) {
+            QString said;
+            QTimer::singleShot(0, &w, [&] {
+                auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                if (!box) return;
+                said = box->text();
+                box->reject();
+            });
+            w.command(QLatin1String(id))->trigger();
+            QCOMPARE(said, QStringLiteral("Impossible d'exécuter la commande : la zone sélectionnée est vide."));
+            QCOMPARE(s->history().index(), step);
+        }
+        s->setUnsaved(false);
+    }
+
+    // Un saut dans l'historique rend la couche ciblée et les yeux, comme Annuler et Rétablir pas à pas (#28048)
+    void historyJumpChannels()
+    {
+        MainWindow w;
+        Session* s = w.newDocument(60, 40, true)->session();
+        const int first = s->history().index();
+        QVERIFY(s->newChannel(QStringLiteral("Un")));
+        QVERIFY(s->newChannel(QStringLiteral("Deux")));
+        QVERIFY(s->newChannel(QStringLiteral("Trois")));
+        const int base = img::alphaBase(s->doc());
+        s->selectChannel(base + 1, false);
+        QVERIFY(s->deleteChannel(base)); // les rangs se décalent
+        s->selectChannel(-1, false);
+        QVERIFY(s->newChannel(QStringLiteral("Quatre")));
+        s->selectChannel(base, false);
+        QVERIFY(s->deleteChannel(base));
+        const int last = s->history().index();
+        QCOMPARE(last, first + 6);
+        const auto view = [&] {
+            QStringList v{QString::number(s->alphaTarget()), QString::number(s->colorTarget())};
+            for (bool on : s->doc().colorShown) v << QString::number(on);
+            for (const img::AlphaChannel& c : s->doc().channels) v << QString::fromStdString(c.name) + QString::number(c.visible);
+            return v.join(QLatin1Char(' '));
+        };
+        // De chaque bout à chaque état : le saut et les pas doivent s'accorder
+        for (const bool back : {true, false})
+            for (int to = first; to <= last; ++to) {
+                const int from = back ? last : first;
+                while (s->history().index() < from) s->redo();
+                while (s->history().index() > from) s->undo();
+                const QString start = view();
+                while (s->history().index() > to) s->undo();
+                while (s->history().index() < to) s->redo();
+                const QString steps = view();
+                while (s->history().index() < from) s->redo();
+                while (s->history().index() > from) s->undo();
+                if (view() != start) continue; // l'aller-retour n'a pas rendu la même vue de départ
+                s->jumpTo(to);
+                QVERIFY2(view() == steps, qPrintable(QStringLiteral("%1 -> %2 : %3 / %4").arg(from).arg(to).arg(view(), steps)));
+            }
+        s->setUnsaved(false);
+    }
+
+    // Marqueur d'échelle : trois polices et des tailles fixes (#25869)
+    void scaleMarkerMenus()
+    {
+        MainWindow w;
+        Session* s = w.newDocument(300, 200, true)->session();
+        for (const int row : {9, 6}) { // 24 pt, puis 12 pt : le choix n'est pas gardé
+            bool seen = false;
+            QTimer::singleShot(0, &w, [&] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if (!dlg) return;
+                const auto close = qScopeGuard([dlg, row] { row == 9 ? dlg->accept() : dlg->reject(); });
+                auto* font = dlg->findChild<QComboBox*>(QStringLiteral("scaleMarkerFont"));
+                auto* size = dlg->findChild<QComboBox*>(QStringLiteral("scaleMarkerSize"));
+                QVERIFY(font && size);
+                QCOMPARE(font->count(), 3);
+                QCOMPARE(font->currentText(), QStringLiteral("Times New Roman"));
+                QCOMPARE(size->count(), 15);
+                QCOMPARE(size->currentData().toInt(), 12);
+                size->setCurrentIndex(row);
+                seen = true;
+            });
+            w.command(QStringLiteral("image.analysis.placeScaleMarker"))->trigger();
+            QVERIFY(seen);
+        }
+        const auto text = std::ranges::find_if(s->doc().layers(), [](const img::Layer& l) { return l.text != nullptr; });
+        QVERIFY(text != s->doc().layers().end());
+        QCOMPARE(text->text->size, float(24 * s->doc().resolution / 72));
+        s->setUnsaved(false);
+    }
 };
 static const UiTestsIn<UiTest422Nouveautes> registered;
 #include "test_422_nouveautes.moc"

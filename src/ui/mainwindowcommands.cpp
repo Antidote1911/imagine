@@ -2471,7 +2471,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
                  if (o->showText) {
                      img::TextContent t;
                      t.text = (QLocale().toString(o->length, 'g', 10) + QLatin1Char(' ') + QString::fromStdString(d.scale.units)).toStdString();
-                     t.family = o->family.toStdString();
+                     if (QFontDatabase::hasFamily(o->family)) t.family = o->family.toStdString(); // sinon la police par défaut
                      t.size = static_cast<float>(fontPx);
                      t.color = {v / 255.f, v / 255.f, v / 255.f};
                      // Ligne de base sous la barre (ou au-dessus), au bord gauche de la barre (règle de PhotoCraft)

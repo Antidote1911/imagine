@@ -1985,19 +1985,52 @@ void Session::stepHistory(const std::function<bool()>& step, bool keepWorkChosen
     // Un changement de mode annulé rend les couches ciblées et montrées avant lui ; rétabli, il revient à la composite
     const uint64_t now = history_.stateId(history_.index());
     bool shown = false;
-    const auto show = [this, &shown](const ChannelView& v) {
-        shown = true;
+    const auto show = [this, &shown](const ChannelView& v, const std::vector<img::AlphaChannel>* at = nullptr) {
+        shown = !at || quickRow() < 0 || std::ranges::any_of(*at, &img::AlphaChannel::quickMask);
         quickHiddenByAlpha_ = v.quickByAlpha;
         alphaTarget_ = v.alpha;
         colorTarget_ = v.color;
         doc_.colorShown = v.shown;
         editingMask_ = v.mask && hasMask();
         if (v.maskAlone && editingMask_) doc_.maskView = 1;
-        for (size_t k = 0; k < doc_.channels.size() && k < v.alphas.size(); ++k) doc_.channels[k].visible = v.alphas[k];
+        for (size_t k = 0; !at && k < doc_.channels.size() && k < v.alphas.size(); ++k) doc_.channels[k].visible = v.alphas[k];
+        if (!at) return;
+        // Vue d'un état franchi : ses couches ont pu changer de rang jusqu'ici
+        for (size_t k = 0; k < at->size() && k < v.alphas.size(); ++k)
+            if (const int now = img::channelPlace(doc_.channels, (*at)[k].id); now >= 0) doc_.channels[static_cast<size_t>(now)].visible = v.alphas[k];
+        followChannels(*at);
+        if (alphaTarget_ >= static_cast<int>(doc_.channels.size())) targetColors(); // partie depuis
+    };
+    // Un saut de plusieurs états rend la dernière vue gardée sur son chemin, comme Annuler et Rétablir l'un après l'autre
+    // (PhotoCraft #28048)
+    const auto showPassed = [&] {
+        const int to = history_.index(), way = to < leftIndex ? -1 : 1;
+        if (std::abs(to - leftIndex) < 2 || leftIndex >= history_.count() || history_.stateId(leftIndex) != left) return false;
+        for (int k = to; k != leftIndex; k -= way) {
+            const uint64_t here = history_.stateId(k), prior = history_.stateId(k - way);
+            for (const ModeView& v : modeViews_) {
+                const bool back = way < 0 && v.from == here && v.to == prior && v.before;
+                const bool ahead = way > 0 && v.from == prior && v.to == here && (v.after || v.mask || v.deletion);
+                if (!back && !ahead) continue;
+                const std::vector<img::AlphaChannel>* at = k == to ? nullptr : history_.channelsAt(k);
+                if (back) show(*v.before, at);
+                else if (v.after) show(*v.after, at);
+                else {
+                    targetColors();
+                    if (v.mask) {
+                        doc_.colorShown.fill(true);
+                        editingMask_ = true;
+                    }
+                }
+                return true;
+            }
+        }
+        return false;
     };
     const auto undone = std::ranges::find_if(modeViews_, [&](const ModeView& v) { return v.to == left && v.from == now && v.before; });
     const auto redone = std::ranges::find_if(modeViews_, [&](const ModeView& v) { return v.from == left && v.to == now && (v.after || v.mask); });
-    if (undone != modeViews_.end()) show(*undone->before);
+    if (doc_.color.format.mode == was.color.format.mode && showPassed()) {
+    } else if (undone != modeViews_.end()) show(*undone->before);
     else if (redone != modeViews_.end() && redone->after) show(*redone->after);
     else if (redone != modeViews_.end()) {
         if (alphaTarget() >= 0 || !allColorsTargeted()) doc_.colorShown.fill(true); // une couche seule se montrait seule

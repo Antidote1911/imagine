@@ -229,6 +229,8 @@ bool MainWindow::refusesEmptyLayer(const QString& command)
         QStringLiteral("filter.sharpen.unsharpMask"), QStringLiteral("filter.stylize.tiles"),            QStringLiteral("filter.stylize.wind"),
         QStringLiteral("filter.stylize.diffuse"),     // PhotoCraft #29484
         QStringLiteral("filter.stylize.extrude"),     // PhotoCraft #29825
+        QStringLiteral("filter.sharpen.sharpen"),     QStringLiteral("filter.sharpen.sharpenMore"),
+        QStringLiteral("filter.sharpen.sharpenEdges"), // PhotoCraft #30252
         QStringLiteral("filter.video.ntscColors")};
     const bool painted = box || needPixels.contains(id);
     if (!hue && !lookup && !bright && !mixer && !blackWhite && !shadows && !selective && !replace && !posterize && !painted) return false;
