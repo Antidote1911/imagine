@@ -3606,7 +3606,8 @@ bool Session::mergeVisible()
 
 void Session::flatten()
 {
-    if (doc_.layerCount() <= 1) return;
+    // Un calque seul s'aplatit aussi : sa transparence devient blanche, son masque et ses effets se fondent (PhotoCraft #1238)
+    if (doc_.layers().empty() || (doc_.layerCount() == 1 && doc_.layer(0).background)) return;
     // La tranche d'un calque affiché reste, sans calque à suivre ; celle d'un calque masqué part avec lui (PhotoCraft #30833)
     const auto shown = [this](int i) {
         for (; i >= 0; i = doc_.parentOf(i))
