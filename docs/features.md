@@ -2132,6 +2132,14 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - The **Free Transform** preview uses the layer's blend mode.
 - In the **Layers** panel, a frame's cell shows its place in white once it has content. The content's cell shows whether
   it is a smart object, a shape or a video.
+- **Crop**: Cancel and Commit appear in the options bar when a crop is pending, or when committing would delete pixels
+  outside the image. Reset is greyed until there is something to undo.
+- **Crop**: a click in the Layers panel commits the pending crop, then acts on the layer you clicked.
+- **Measurement Log**: the width you give a column stays until you close the panel.
+- Dragging a field's label with Alt moves the value ten times slower.
+- **Object Selection**: if the area you draw holds no object, an alert says so; tick “Don't show again” to turn it off.
+- **Eyedropper**: keep dragging past the edge of the image, scroll bars included, to scroll the view.
+- **Create Shape**: a size out of range is set to the closest value, and an alert gives the allowed range.
 - In the **Character** panel, an out-of-range value is replaced by the closest one.
 - Type: Horizontal and Vertical Type and the two Type Mask tools (`T`): a click starts point text, a drag a paragraph box; font, style, size, anti-aliasing, alignment and colour in the options bar and in the floating Contextual Task Bar under the text being typed (font, size, colour, alignment, Warp Text; drag it by its grip, pin or reset its position, Window › Contextual Task Bar); Ctrl+Enter or Esc commits, Ctrl+. cancels; text layers stay editable through resizing and transforms; Type menu: anti-aliasing, orientation, Create Work Path, Convert to Shape, point/paragraph conversion, Rasterize Type Layer
 - While editing text, Alt+Backspace and Alt+Delete delete a word. Ctrl+Shift+L, C, R, J or F aligns the whole text left,

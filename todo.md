@@ -40,6 +40,14 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 ### Après la version 0.47.0
 
+- [x] Recadrage, mesures et champs, série 428 (`test_427_objetsb.cpp`) : Annuler, Valider et Réinitialiser du recadrage seulement
+      s'ils servent ; clic droit dans le panneau Calques pendant un recadrage (#17660) ; largeurs des colonnes du Journal des
+      mesures (#30817) ; fraction abandonnée en glissant un libellé avec Alt (#19750) ; alerte de Sélection d'objet sans résultat
+      (#12861) ; Pipette au-delà des barres de défilement (#17713) ; bulle de l'opacité de Nouveau calque (#19643) ; alerte hors
+      limites de toutes les boîtes Créer une forme (#13230) ; molette sur le style de police cliqué (#19748). #6561 : déjà
+      conforme à l'état final de PhotoCraft.
+- [ ] Pendant une transformation, nous grisons les panneaux Calques et Historique entiers ; PhotoCraft n'en grise que l'en-tête
+      (#17889, #20038).
 - [x] Série 427 : Zigzag déplace les pixels d'un nombre de pixels mesuré, dans l'ellipse du cadre, avec une formule par style ;
   Replis à 0 ne change rien et l'aperçu se calcule en taille réelle (PhotoCraft #32472).
 - [x] Série 427 : dans Lueur diffuse, la couleur cachée des pixels transparents ne luit plus sur leurs voisins (PhotoCraft #28660).
@@ -54,8 +62,6 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       fermée d'une séance à l'autre ; geste abandonné quand l'outil change bouton tenu (#9223) ; Ctrl suspend le magnétisme
       (#9277) ; note de la correction du format des pixels (#27928) ; clic entre deux plans de travail (#25460) ; noms « Décalage
       » et « Dupliquer » de l'historique (#11383). #3733 et #1912 : déjà conformes.
-- [ ] Recadrage : après Réinitialiser, valider le cadre intact rogne encore les pixels hors de l'image avec « Supprimer les pixels
-      rognés » (#6561) ; à comparer à l'état final de PhotoCraft.
 - [ ] « Réduire » reste grisé dans le menu des onglets de panneau : la bibliothèque des panneaux ne sait pas le faire.
 - [ ] WebP : la qualité relue d'un fichier avec perte est une estimation, un peu trop haute (50 donne 59, 75 donne 78). Des
       enregistrements répétés peuvent donc l'augmenter.
