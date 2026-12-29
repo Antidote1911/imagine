@@ -73,6 +73,16 @@ private:
     int cacheLevels_ = 4;
     bool exact_ = false, running_ = false, pending_ = false;
     uint64_t generation_ = 0;
+    // Ce que l'histogramme compte : un compte fini le montre même si les pixels ont encore changé depuis
+    struct Subject {
+        const Session* session = nullptr;
+        int source = 0;
+        uint64_t layer = 0, selection = 0;
+        bool operator==(const Subject&) const = default;
+    };
+    Subject subject() const;
+    uint64_t selections_ = 0; // changements de sélection
+    std::optional<uint64_t> seenLayer_; // le calque actif à la dernière liste des sources ; vide : un autre document
     QToolButton* warning_;
     QString preferredChannel_;
     img::HistSource preferredSource_ = img::HistSource::EntireImage;

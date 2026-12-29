@@ -6903,10 +6903,10 @@ private slots:
         QCOMPARE(s->render(), image);
         QVERIFY(s->doc().layer(2).visible);
 
-        // L'image entière revient en vue compacte ou sans réglage actif. Le choix reste mémorisé.
+        // La vue compacte garde la source ; un autre calque sans réglage la ramène à l'image entière pour de bon.
         panel->setView(HistogramPanel::View::Compact);
         QVERIFY(!source->isVisible());
-        QCOMPARE(count(128), 512u);
+        QCOMPARE(count(128), 0u);
         panel->setView(HistogramPanel::View::AllChannels);
         QTRY_VERIFY(panel->height() >= panel->minimumSizeHint().height());
         QCOMPARE(source->currentIndex(), 2);
@@ -6916,7 +6916,9 @@ private slots:
         QCOMPARE(source->currentIndex(), 0);
         QTRY_COMPARE(count(128), 512u);
         s->setActiveLayer(adjust);
-        QCOMPARE(source->currentIndex(), 2);
+        QCOMPARE(source->count(), 3);
+        QCOMPARE(source->currentIndex(), 0);
+        panel->setSource(2);
         QTRY_COMPARE(count(0), 1024u);
         s->setLayerVisible(adjust, false);
         QTRY_COMPARE(count(255), 1024u);

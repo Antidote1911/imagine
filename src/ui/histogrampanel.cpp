@@ -215,6 +215,7 @@ void HistogramPanel::setSession(Session* session)
 {
     if (session_ != session) {
         exact_ = false;
+        seenLayer_.reset();
         hist_ = {};
         original_.reset();
         range_.reset();
@@ -226,7 +227,10 @@ void HistogramPanel::setSession(Session* session)
     setEnabled(session != nullptr);
     if (session) {
         connect(session, &Session::pixelsChanged, this, &HistogramPanel::invalidate);
-        connect(session, &Session::selectionChanged, this, &HistogramPanel::invalidate);
+        connect(session, &Session::selectionChanged, this, [this] {
+            ++selections_;
+            invalidate();
+        });
         connect(session, &Session::historyChanged, this, &HistogramPanel::invalidate);
         connect(session, &Session::layersChanged, this, [this] {
             syncSources();
@@ -310,9 +314,18 @@ void HistogramPanel::syncSources()
     const bool adjustment = multiple && doc->activeLayer() && doc->activeLayer()->isAdjustment();
     if (adjustment && source_->count() == 2) source_->addItem(tr("Composite de réglage"));
     else if (!adjustment && source_->count() == 3) source_->removeItem(2);
-    const bool visible = multiple && view_ != View::Compact;
-    sourceRow_->setVisible(visible);
-    const auto source = visible ? img::resolveHistSource(*doc, preferredSource_) : img::HistSource::EntireImage;
+    // La vue compacte garde la source choisie dans les autres : elle n'a que le menu en moins (PhotoCraft e0f8666455)
+    sourceRow_->setVisible(multiple && view_ != View::Compact);
+    const auto source = multiple ? img::resolveHistSource(*doc, preferredSource_) : img::HistSource::EntireImage;
+    // Un autre calque à qui le composite de réglage ne va pas : l'image entière reste choisie ensuite (PhotoCraft 9aa30f24a6)
+    if (doc) {
+        const uint64_t layer = doc->activeLayer() ? doc->activeLayer()->uid : 0;
+        const auto before = std::exchange(seenLayer_, layer);
+        if (before && *before != layer && preferredSource_ == img::HistSource::AdjustmentComposite && source != preferredSource_) {
+            preferredSource_ = img::HistSource::EntireImage;
+            QSettings().setValue(QStringLiteral("histogram/source"), int(preferredSource_));
+        }
+    }
     source_->setCurrentIndex(static_cast<int>(source));
 }
 
@@ -345,6 +358,13 @@ void HistogramPanel::invalidate()
     stale_ = true;
     warning_->show();
     if (isVisible() && !timer_->isActive()) timer_->start();
+}
+
+HistogramPanel::Subject HistogramPanel::subject() const
+{
+    const int source = source_->currentIndex();
+    const img::Layer* active = session_ && source > 0 ? session_->doc().activeLayer() : nullptr;
+    return {session_, source, active ? active->uid : 0, selections_};
 }
 
 void HistogramPanel::refreshNow()
@@ -384,14 +404,15 @@ void HistogramPanel::refreshNow()
     auto* watcher = new QFutureWatcher<Counts>(this);
     auto job = std::make_shared<QPromise<Counts>>();
     job->start();
-    connect(watcher, &QFutureWatcher<Counts>::finished, this, [this, watcher, generation] {
+    connect(watcher, &QFutureWatcher<Counts>::finished, this, [this, watcher, generation, counted = subject(), mode = doc.color.format.mode] {
         watcher->deleteLater();
         running_ = false;
-        if (session_ && generation == generation_ && watcher->future().resultCount()) {
+        // Des retouches qui se suivent : montrer ce compte, encore marqué périmé, sans attendre une pause (PhotoCraft 899e69f24f)
+        if (session_ && counted == subject() && mode == session_->doc().color.format.mode && watcher->future().resultCount()) {
             const auto counts = watcher->result();
             hist_ = counts.current;
             original_ = counts.original;
-            stale_ = false;
+            if (generation == generation_) stale_ = false;
             updatePlot();
         }
         if (pending_ && !timer_->isActive()) refreshNow();
@@ -639,7 +660,7 @@ void HistogramPanel::setView(View v)
     view_ = v;
     QSettings().setValue(QStringLiteral("histogram/view"), static_cast<int>(v));
     applyView();
-    if (changeSource) refreshNow();
+    if (changeSource) syncSources();
 }
 
 void HistogramPanel::setShowStatistics(bool on)

@@ -170,6 +170,39 @@ private slots:
         for (int i = 0; i < 7; ++i) QVERIFY2(icon(i).convertToFormat(QImage::Format_ARGB32_Premultiplied) == drawn(names[i]), names[i]);
         s->setUnsaved(false);
     }
+
+    // La vue compacte garde la source ; « Composite de réglage » revient à l'image entière pour de bon sur un autre calque
+    void histogramKeepsItsSource()
+    {
+        QSettings().remove(QStringLiteral("histogram"));
+        const auto restore = qScopeGuard([] { QSettings().remove(QStringLiteral("histogram")); });
+        MainWindow w;
+        QVERIFY(shown(w));
+        Session* s = w.newDocument(32, 32, true)->session();
+        auto* histogram = panel<HistogramPanel>(w, "histogram");
+        QVERIFY(histogram);
+        histogram->setView(HistogramPanel::View::Expanded);
+        const int adjust = s->newAdjustmentLayer(img::Adjustment{.kind = img::Adjustment::Kind::Invert}, QStringLiteral("Négatif 1"), QStringLiteral("Négatif"));
+        s->addLayer();
+        s->doc().layer(2).pixels.fillRect({0, 0, 16, 32}, {128, 128, 128, 255});
+        s->notifyPixels(s->docRect());
+        const auto count = [&](int level) { return histogram->histogram().bins[0][level]; };
+        s->setActiveLayer(2);
+        histogram->setSource(1);
+        histogram->setView(HistogramPanel::View::Compact);
+        histogram->refreshNow();
+        QCOMPARE(count(0), 0u); // le calque seul, pas le blanc inversé
+        QCOMPARE(count(128), 512u);
+        s->setActiveLayer(adjust);
+        histogram->setSource(2);
+        QTRY_COMPARE(count(0), 1024u);
+        s->setActiveLayer(2);
+        QTRY_COMPARE(count(128), 512u);
+        s->setActiveLayer(adjust);
+        QTRY_COMPARE(count(0), 512u); // l'image entière
+        QCOMPARE(count(128), 512u);
+        s->setUnsaved(false);
+    }
 };
 static const UiTestsIn<UiTest423ObjetsB> registered;
 #include "test_423_objetsb.moc"
