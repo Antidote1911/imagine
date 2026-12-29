@@ -368,6 +368,42 @@ private slots:
         QVERIFY(glyphs(with, "a", S::SmallCaps) != glyphs(with, "a", 0));
         QVERIFY(glyphs(with, "A", S::SmallCaps) == glyphs(with, "A", 0)); // une majuscule reste entière
     }
+
+    // Un nouveau texte à puces enregistré dans une action garde ses puces, dans un autre document aussi
+    void recordedListText439()
+    {
+        MainWindow w;
+        CanvasWidget* c = open(w);
+        QVERIFY(c);
+        Session* s = c->session();
+        auto* panel = w.findChild<ActionsPanel*>();
+        panel->setSets({img::ActionSet{"Essai", {img::Action{.name = "Texte"}}}});
+        panel->select({0, 0, -1});
+        w.setTool(Tool::Type);
+        panel->startRecording();
+        const QPointF at = c->fromDoc({60, 100});
+        for (const auto type : {QEvent::MouseMove, QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {
+            QMouseEvent e(type, at, c->mapToGlobal(at), type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton, type == QEvent::MouseButtonPress ? Qt::LeftButton : Qt::NoButton, {});
+            QApplication::sendEvent(c, &e);
+        }
+        QVERIFY(c->isEditingText());
+        QTest::keyClicks(c, QStringLiteral("un"));
+        w.paragraphPanel()->listButton(0)->click();
+        QVERIFY(!c->editedContent()->lists.empty());
+        c->commitText();
+        panel->stop();
+        const auto lists = s->doc().activeLayer()->text->lists;
+        const auto steps = panel->sets()[0].actions[0].steps;
+        QCOMPARE(int(steps.size()), 1);
+        CanvasWidget* other = w.newDocument(300, 200, true, Qt::white, 72);
+        QTRY_VERIFY(w.currentCanvas() == other);
+        QVERIFY(panel->playAction(0, 0));
+        QVERIFY(other->session()->doc().activeLayer() && other->session()->doc().activeLayer()->text);
+        QCOMPARE(other->session()->doc().activeLayer()->text->text, std::string("un"));
+        QVERIFY(other->session()->doc().activeLayer()->text->lists == lists && !lists.empty());
+        s->setUnsaved(false);
+        other->session()->setUnsaved(false);
+    }
 };
 
 static const UiTestsIn<UiTest439ObjetsA> registered;
