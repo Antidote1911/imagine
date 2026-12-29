@@ -30,6 +30,7 @@ struct LayerData {
     bool frozen = false;
     uint64_t revision = 0;
     int x = 0, y = 0;
+    Rect rect; // le cadre du calque tel que lu, marges vides comprises
     SmartSource source = SmartSource::None;
     std::shared_ptr<const SmartObject> smart; // l'objet dynamique tel que lu
     bool operator==(const LayerData&) const = default;

@@ -248,8 +248,11 @@ void Writing::emptyChannels(LayerRecord& r)
 
 void Writing::pixels(LayerRecord& r, const Layer& l)
 {
-    const Rect area = contentBounds(l);
+    Rect area = contentBounds(l);
     if (area.empty()) return emptyChannels(r);
+    // Le cadre lu sert encore tant que les pixels y tiennent : ses marges vides ne sont pas rognées (PhotoCraft #10809)
+    if (l.psd && !l.psd->rect.empty() && l.psd->rect.united(area) == l.psd->rect &&
+        static_cast<int64_t>(l.psd->rect.w) * l.psd->rect.h <= int64_t{1} << 28) area = l.psd->rect;
     if (area.w > kMaxSide || area.h > kMaxSide) {
         note(l, translate("core", "trop grand pour un fichier PSD ; ses pixels ne sont pas enregistrés").c_str());
         return emptyChannels(r);

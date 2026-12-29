@@ -327,6 +327,7 @@ void Reading::common(Layer& l, const LayerRecord& r, const std::string& blend)
     for (const Block& b : r.blocks)
         if (!holds(kRegenerated, b.key)) data->blocks.push_back(b);
     data->ranges = r.ranges;
+    data->rect = r.rect;
     l.psd = std::move(data);
     pixelMask(l, r);
 }
