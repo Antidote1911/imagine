@@ -49,7 +49,7 @@ std::array<float, 2> maskPhaseShift(const Layer& l, Rect canvas);
 // Après un changement du cadre sans déplacement (masque supprimé, désactivé ou réactivé, « Lier au calque »), la phase
 // passe de l'ancien coin before au nouveau : les carreaux restent en place (PhotoCraft #19912)
 void keepPatternTiles(Layer& l, std::optional<std::array<int, 2>> before, Rect canvas);
-void rasterizeFill(Layer& l, Rect canvas);
+void rasterizeFill(Layer& l, Rect canvas, std::optional<Rect> area = {}); // area : cette partie seule, dans le même cadre
 // Le contenu d'un calque de remplissage sur r, en valeurs normalisées du document (couleurs, puis alpha droit)
 void fillNative(const Layer& l, Rect canvas, const DocumentColor& c, Rect r, float* out);
 // Le masque vectoriel appliqué aux pixels (applyVectorMask), puis le contour d'un calque de forme peint par-dessus.

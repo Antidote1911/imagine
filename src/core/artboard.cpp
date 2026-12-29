@@ -497,14 +497,107 @@ int artboardFromLayers(Document& doc, std::string name, int w, int h, Artboard b
     return doc.active();
 }
 
+namespace {
+
+// Un réglage hors d'un écrêtage, seul ou dans un groupe Transfert, change tout ce qui est dessous
+bool reachesBelow(const Document& doc, int i)
+{
+    const Layer& l = doc.layer(i);
+    if (l.adjustment || l.filterLayer) return true;
+    if (!l.group || l.blend != BlendMode::PassThrough) return false;
+    const std::vector<int> inside = doc.childrenOf(i);
+    return std::ranges::any_of(inside, [&](int k) { return doc.layer(k).visible && !(doc.layer(k).clipped && k != inside.front()) && reachesBelow(doc, k); });
+}
+
+// Ce calque de premier niveau, montré, peut-il changer un pixel de rect ?
+bool changes(const Document& doc, int i, Rect rect)
+{
+    if (reachesBelow(doc, i)) return true;
+    int64_t reach = 0;
+    for (int k = doc.subtreeStart(i); k <= i; ++k) {
+        const Layer& l = doc.layer(k);
+        if (l.vmask && l.vmask->enabled && l.vmask->inverted) return true;
+        if (l.style && l.style->active()) reach += effectsMargin(*l.style);
+        if (l.stroke) reach += static_cast<int64_t>(std::ceil(std::max(0.f, l.stroke->width)));
+    }
+    const int more = static_cast<int>(std::min<int64_t>(reach, 100000));
+    const Rect shown = shownBounds(doc, i);
+    return !shown.empty() && !Rect{shown.x - more, shown.y - more, shown.w + 2 * more, shown.h + 2 * more}.intersected(rect).empty();
+}
+
+// Les calques de premier niveau hors de tout plan, au-dessus du plan b, qui le changent sur le canevas ; un calque écrêté sur
+// une base laissée de côté l'est aussi (PhotoCraft #22400)
+std::vector<int> looseAbove(const Document& doc, int b)
+{
+    std::vector<int> out;
+    bool base = true; // au départ, le plan lui-même
+    for (int k : doc.childrenOf(-1)) {
+        if (k <= b) continue;
+        const Layer& l = doc.layer(k);
+        if (l.artboard) {
+            base = false; // un groupe ordinaire sur son fond : l'écrêtage prendrait plus que ses calques
+            continue;
+        }
+        if (!l.clipped) base = l.visible && changes(doc, k, doc.layer(b).artboard->rect);
+        if (base && l.visible) out.push_back(k);
+    }
+    return out;
+}
+
+using Renderings = std::vector<std::pair<uint64_t, std::shared_ptr<const Layer::FillRendering>>>;
+
+// Un dégradé ou un motif hors des plans garde sur board le cadre du canevas, avec ce qu'il faut aux effets autour ; ses
+// pixels sont ceux qu'il montre ici. layers[i] et son contenu (rangs de layers)
+void keepFillLayouts(std::vector<Layer>& layers, int from, int to, Rect canvas, Rect board, Renderings& kept)
+{
+    int reach = 0;
+    for (int k = from; k <= to; ++k)
+        if (const Layer& l = layers[static_cast<size_t>(k)]; l.style && l.style->active()) reach += 2 * effectsMargin(*l.style);
+    // Au bord du canevas le remplissage s'arrête aussi pour ses effets : une ombre interne l'y borde comme sur le canevas
+    const Rect area = Rect{board.x - reach, board.y - reach, board.w + 2 * reach, board.h + 2 * reach}.intersected(canvas);
+    for (int k = from; k <= to; ++k) {
+        Layer& l = layers[static_cast<size_t>(k)];
+        if (!l.fill || l.fill->kind == FillContent::Kind::Solid || area.empty()) continue;
+        if (!l.showsFillRendering()) {
+            Layer shown = l;
+            rasterizeFill(shown, canvas, area);
+            Plane pixels = shown;
+            pixels.x -= l.x;
+            pixels.y -= l.y;
+            l.fillRendering = std::make_shared<const Layer::FillRendering>(Layer::FillRendering{l.fill, std::move(pixels)});
+        }
+        kept.emplace_back(l.uid, l.fillRendering);
+    }
+}
+
+// Un plan qui sort du canevas l'agrandit, ce qui oublie les pixels des remplissages : ceux-ci les gardent
+void cropKeeping(Document& doc, Rect r, const Renderings& kept)
+{
+    cropDocument(doc, r, false);
+    for (const auto& [uid, rendering] : kept)
+        for (int i = 0; i < doc.layerCount(); ++i)
+            if (doc.layer(i).uid == uid) doc.layer(i).fillRendering = rendering;
+}
+
+// Les pixels d'un calque hors des plans, coupés au plan ; avec des effets, ce qui dépasse peut y porter une ombre
+void cutPixels(std::vector<Layer>& layers, int from, int to, Rect keep)
+{
+    if (std::any_of(layers.begin() + from, layers.begin() + to + 1, [](const Layer& l) { return l.style && l.style->active(); })) return;
+    for (int k = from; k <= to; ++k)
+        if (Layer& l = layers[static_cast<size_t>(k)]; l.hasPixels() && !l.smart && !l.text && !l.video && !l.background) l.pixels.clip(keep.translated(-l.x, -l.y));
+}
+
+} // namespace
+
 std::pair<Document, Rect> artboardAlone(const Document& doc, int b, bool overlapping, bool background)
 {
     const Rect rect = doc.layer(b).artboard->rect;
     Document one = doc;
-    // Au premier niveau, seuls restent le plan (et, avec les chevauchements, les plans visibles au-dessus de lui)
+    const std::vector<int> loose = overlapping ? looseAbove(doc, b) : std::vector<int>();
+    // Au premier niveau, seuls restent le plan (et, avec les chevauchements, les plans et les calques visibles au-dessus de lui)
     for (int k : one.childrenOf(-1)) {
         Layer& l = one.layer(k);
-        const bool keep = k == b || (overlapping && k > b && l.artboard && l.visible);
+        const bool keep = k == b || (overlapping && k > b && l.artboard && l.visible) || std::ranges::binary_search(loose, k);
         if (!keep) l.visible = false;
         if (k == b) l.visible = true;
         if (keep && !background && l.artboard && l.artboard->background == Artboard::Background::White)
@@ -513,7 +606,11 @@ std::pair<Document, Rect> artboardAlone(const Document& doc, int b, bool overlap
     // Une partie du plan peut sortir du canevas : le document est rendu sur le rectangle du plan, agrandi au besoin
     if (rect.intersected(one.bounds()) == rect) return {std::move(one), rect};
     const Rect all = one.bounds().united(rect);
-    cropDocument(one, all, false);
+    std::vector<Layer> layers = one.layers();
+    Renderings kept;
+    for (int k : loose) keepFillLayouts(layers, one.subtreeStart(k), k, one.bounds(), rect, kept);
+    if (!kept.empty()) one.restore(std::move(layers), one.activeOrNone(), one.selection());
+    cropKeeping(one, all, kept);
     return {std::move(one), rect.translated(-all.x, -all.y)};
 }
 
@@ -532,8 +629,18 @@ Document artboardDocument(const Document& doc, int b, bool overlapping, const st
     std::vector<Layer> out;
     for (int i = doc.subtreeStart(b); i <= b; ++i) out.push_back(doc.layer(i));
     out.back().visible = true;
+    const std::vector<int> loose = overlapping ? looseAbove(doc, b) : std::vector<int>();
+    Renderings kept;
     for (int k : doc.childrenOf(-1)) {
         const Layer& above = doc.layer(k);
+        if (std::ranges::binary_search(loose, k)) {
+            const int from = static_cast<int>(out.size());
+            for (int i = doc.subtreeStart(k); i <= k; ++i) out.push_back(doc.layer(i));
+            const int to = static_cast<int>(out.size()) - 1;
+            cutPixels(out, from, to, rect);
+            keepFillLayouts(out, from, to, doc.bounds(), rect, kept);
+            continue;
+        }
         if (!overlapping || k <= b || !above.artboard || !above.visible) continue;
         const Artboard board = *above.artboard;
         const Rect overlap = board.rect.intersected(rect);
@@ -572,7 +679,7 @@ Document artboardDocument(const Document& doc, int b, bool overlapping, const st
     one.channels.clear();
     one.comps = {};
     one.restore(std::move(out), b - doc.subtreeStart(b));
-    cropDocument(one, rect, false);
+    cropKeeping(one, rect, kept);
     return one;
 }
 

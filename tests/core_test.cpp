@@ -53446,6 +53446,87 @@ void testArtboardExport()
     CHECK(out.size() == 20u * 10 * 4 && px(out, 20, 0, 0) == 255 && px(out, 20, 19, 9) == 255);
     CHECK(renderArtboard(d, 0, false, true).empty() == !d.layer(0).artboard);
 
+    // Hors des plans, un calque au-dessus du plan qui le change l'accompagne dans son fichier (PhotoCraft #22400)
+    {
+        Document boards(120, 60);
+        const int left = makeArtboard(boards, {0, 0, 50, 40}, Artboard{}, "Gauche", false);
+        const int right = makeArtboard(boards, {60, 0, 50, 40}, Artboard{}, "Droite", false);
+        CHECK(left >= 0 && right > left);
+        const std::vector<Layer> bare = boards.layers();
+        const auto loose = [](const char* name) {
+            Layer l;
+            l.name = name;
+            return l;
+        };
+        const auto with = [&](std::vector<Layer> added) {
+            Document doc = boards;
+            std::vector<Layer> layers = bare;
+            for (Layer& l : added) layers.push_back(std::move(l));
+            doc.restore(std::move(layers), 0);
+            return doc;
+        };
+        // Le fichier du plan montre ce que montre le canevas à sa place, à deux niveaux près
+        const auto sameAsCanvas = [&](const Document& doc, int board) {
+            const Rect r = doc.layer(board).artboard->rect;
+            std::vector<uint8_t> canvas(static_cast<size_t>(r.w * r.h) * 4), file(canvas.size());
+            doc.composite(r, canvas.data(), r.w * 4);
+            const Document one = artboardDocument(doc, board, true, "Fond de %1");
+            one.composite(one.bounds(), file.data(), r.w * 4);
+            const auto flat = renderArtboard(doc, board, true, true);
+            const auto close = [](uint8_t x, uint8_t y) { return std::abs(x - y) <= 2; };
+            return std::ranges::equal(canvas, file, close) && std::ranges::equal(canvas, flat, close);
+        };
+        const auto tops = [](const Document& doc, int board) {
+            const Document one = artboardDocument(doc, board, true, "Fond de %1");
+            std::string names;
+            for (int k : one.childrenOf(-1)) names += one.layer(k).name + ";";
+            return names;
+        };
+        Layer blue = loose("Bleu"), invert = loose("Négatif"), gradient = loose("Dégradé");
+        blue.pixels.fillRect({40, 10, 40, 10}, {30, 30, 220, 255});
+        invert.adjustment = std::make_shared<const Adjustment>(Adjustment{.kind = Adjustment::Kind::Invert});
+        FillContent ramp;
+        ramp.kind = FillContent::Kind::Gradient;
+        ramp.stops = {{0.f, {0, 0, 0}}, {1.f, {1, 1, 1}}};
+        ramp.angle = 0;
+        ramp.align = false;
+        gradient.fill = std::make_shared<const FillContent>(ramp);
+
+        const Document inverted = with({blue, invert});
+        CHECK(sameAsCanvas(inverted, left) && sameAsCanvas(inverted, right));
+        CHECK(tops(inverted, left) == "Gauche;Bleu;Négatif;" && tops(inverted, right) == "Droite;Bleu;Négatif;");
+        const Document cut = artboardDocument(inverted, left, true, "");
+        const Layer& kept = cut.layer(cut.childrenOf(-1)[1]);
+        CHECK(contentBounds(kept) == (Rect{40, 10, 10, 10}));
+        CHECK(kept.pixelAt(45, 15).b == 220 && kept.pixelAt(55, 15).a == 0);
+        // Contenu du plan seul : rien d'autre
+        CHECK(artboardDocument(inverted, left, false, "").childrenOf(-1).size() == 1 && px(renderArtboard(inverted, left, false, true), 50, 45, 15) == 255);
+        // Le dégradé garde le cadre du canevas, aussi avec une ombre interne, qui ne borde pas le plan
+        CHECK(sameAsCanvas(with({gradient}), left) && sameAsCanvas(with({gradient}), right));
+        Layer shaded = gradient;
+        LayerStyle shadow;
+        shadow.items.emplace_back().kind = FxKind::InnerShadow;
+        shadow.items.back().size = 12;
+        shadow.items.back().distance = 0;
+        shaded.style = std::make_shared<const LayerStyle>(shadow);
+        CHECK(sameAsCanvas(with({shaded}), right));
+        // Au-dessous, masqué, à côté, ou écrêté sur une base laissée de côté : hors du fichier
+        Layer beside = loose("À côté"), clipped = loose("Écrêté"), hidden = invert;
+        beside.pixels.fillRect({112, 50, 5, 5}, {30, 30, 220, 255});
+        clipped.pixels.fillRect({0, 0, 120, 60}, {0, 255, 0, 255});
+        clipped.clipped = true;
+        hidden.visible = false;
+        const Document out = with({hidden, beside, clipped});
+        CHECK(tops(out, left) == "Gauche;" && sameAsCanvas(out, left));
+        // Écrêté sur le plan lui-même, le calque l'accompagne ; sous le plan de droite, il ne le change pas
+        Document between = with({clipped});
+        std::vector<Layer> order = between.layers();
+        std::rotate(order.begin() + left + 1, order.end() - 1, order.end());
+        between.restore(std::move(order), 0);
+        CHECK(tops(between, left) == "Gauche;Écrêté;" && sameAsCanvas(between, left));
+        CHECK(tops(between, right + 1) == "Droite;");
+    }
+
     // Noms des fichiers : préfixe sans séparateur, espaces en « - », caractères interdits, doublons
     d.layer(b).name = "plan a";
     d.layer(c).name = "Plan/C";

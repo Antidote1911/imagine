@@ -623,7 +623,7 @@ QStringList MainWindow::generateImageAssets(Session* s, const QString& given, QS
                 // Un plan de travail garde tout son plan, bords transparents compris ; un calque est rogné à ses pixels
                 QImage image;
                 if (doc.layer(index).artboard) {
-                    const std::vector<uint8_t> px = img::renderArtboard(doc, index, true, true);
+                    const std::vector<uint8_t> px = img::renderArtboard(doc, index, false, true);
                     const img::Rect r = doc.layer(index).artboard->rect;
                     image = QImage(px.data(), r.w, r.h, r.w * 4, QImage::Format_RGBA8888_Premultiplied).copy();
                     bool any = false;

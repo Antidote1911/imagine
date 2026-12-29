@@ -87,7 +87,7 @@ int artboardFromGroup(Document& doc, int g, Artboard board);
 // nouveau plan, à leur étendue ou de la taille w × h centrée sur eux (0 : leur étendue) ; -1 en cas d'échec
 int artboardFromLayers(Document& doc, std::string name, int w, int h, Artboard board);
 // Fichier › Exportation › Plans de travail vers fichiers… et en PDF : le plan b seul, à sa taille. overlapping :
-// avec les plans visibles au-dessus de lui qui le chevauchent (sinon son seul contenu) ; background faux : un fond
+// avec les plans visibles au-dessus de lui qui le chevauchent, et les calques hors des plans qui le changent (sinon son seul contenu) ; background faux : un fond
 // blanc est laissé de côté (le reste du plan est alors transparent), comme PhotoCraft. Pixels RVBA prémultipliés,
 // ligne après ligne, à la taille du plan
 std::vector<uint8_t> renderArtboard(const Document& doc, int b, bool overlapping, bool background);
@@ -95,7 +95,8 @@ std::vector<uint8_t> renderArtboard(const Document& doc, int b, bool overlapping
 std::pair<Document, Rect> artboardAlone(const Document& doc, int b, bool overlapping, bool background);
 // Le plan b en document à calques, pour un export en PSD (PhotoCraft) : son groupe seul, à l'origine, sans couche, ni
 // sélection, ni composition. overlapping : chaque plan visible au-dessus qui le chevauche devient un groupe ordinaire
-// découpé à son rectangle, sur un calque de son fond (backgroundName, « %1 » : le nom du plan)
+// découpé à son rectangle, sur un calque de son fond (backgroundName, « %1 » : le nom du plan), et chaque calque hors des
+// plans qui le change sur le canevas l'accompagne, coupé au plan (PhotoCraft #22400)
 Document artboardDocument(const Document& doc, int b, bool overlapping, const std::string& backgroundName);
 // Les noms des fichiers d'export des plans boards (dans cet ordre) : « <préfixe><nom du plan> », sans séparateur ni
 // numéro (PhotoCraft) ; spaceToDash : les espaces deviennent « - » (PNG, JPEG, BMP, Targa, TIFF) ; les caractères

@@ -3734,7 +3734,7 @@ Layer renderedFillLayer(const Layer& layer)
     return out;
 }
 
-void rasterizeFill(Layer& l, Rect canvas)
+void rasterizeFill(Layer& l, Rect canvas, std::optional<Rect> area)
 {
     if (!l.fill) return;
     if (l.showsFillRendering()) {
@@ -3742,16 +3742,16 @@ void rasterizeFill(Layer& l, Rect canvas)
         return;
     }
     l.fillRendering.reset();
-    const Rect frame = fillFrame(l, canvas);
-    std::vector<uint8_t> row(static_cast<size_t>(canvas.w) * 4);
+    const Rect frame = fillFrame(l, canvas), r = area.value_or(canvas);
+    std::vector<uint8_t> row(static_cast<size_t>(r.w) * 4);
     const std::shared_ptr<const DocumentColor> c = l.pixels.color();
     l.pixels = TileBuffer();
     l.x = l.y = 0;
     if (c) {
         l.pixels.setColor(c);
         std::vector<float> px;
-        for (int y = canvas.y; y < canvas.bottom(); y += kTile) {
-            const Rect band = Rect{canvas.x, y, canvas.w, kTile}.intersected(canvas);
+        for (int y = r.y; y < r.bottom(); y += kTile) {
+            const Rect band = Rect{r.x, y, r.w, kTile}.intersected(r);
             px.resize(static_cast<size_t>(band.w) * static_cast<size_t>(band.h) * static_cast<size_t>(c->format.channels()));
             fillNative(l, canvas, *c, band, px.data());
             writeNative(l.pixels, *c, band, px.data());
@@ -3759,9 +3759,9 @@ void rasterizeFill(Layer& l, Rect canvas)
         l.fill.reset();
         return;
     }
-    for (int y = canvas.y; y < canvas.bottom(); ++y) {
-        renderFillRow(*l.fill, frame, canvas.x, y, canvas.w, row.data(), static_cast<bool>(l.shape));
-        l.pixels.writeRect({canvas.x, y, canvas.w, 1}, row.data(), canvas.w * 4);
+    for (int y = r.y; y < r.bottom(); ++y) {
+        renderFillRow(*l.fill, frame, r.x, y, r.w, row.data(), static_cast<bool>(l.shape));
+        l.pixels.writeRect({r.x, y, r.w, 1}, row.data(), r.w * 4);
     }
     l.fill.reset();
 }
