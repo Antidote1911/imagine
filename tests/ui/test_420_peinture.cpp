@@ -226,6 +226,47 @@ private slots:
         QCOMPARE(s->history().index(), history + 1);
     }
 
+    // Onde : un curseur sous chacun des cinq premiers champs, à la piste proportionnelle (PhotoCraft, cf34cfd793) ; il emmène
+    // l'autre borne comme le champ (#32444)
+    void waveSlidersAreLinear()
+    {
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        Session* s = w.newDocument(60, 40, false)->session();
+        s->doc().layer(0).pixels.fillRect({10, 10, 20, 20}, {200, 100, 50, 255});
+        s->commit(QStringLiteral("Pixels"));
+        bool seen = false;
+        QTimer::singleShot(0, qApp, [&] {
+            auto* d = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(d);
+            const auto close = qScopeGuard([d] { d->reject(); });
+            seen = true;
+            const auto sliders = d->findChildren<ScaledSlider*>();
+            QCOMPARE(int(sliders.size()), 5);
+            for (ScaledSlider* one : sliders) {
+                QCOMPARE(int(one->scale()), int(TrackScale::Linear));
+                auto* field = one->parentWidget()->findChild<QSpinBox*>();
+                QVERIFY(field);
+                QCOMPARE(one->minimum(), field->minimum());
+                QCOMPARE(one->maximum(), field->maximum());
+                QVERIFY(!one->accessibleName().isEmpty());
+                field->setValue(field->minimum() + 7);
+                QCOMPARE(one->value(), field->value());
+            }
+            auto* low = d->findChild<ScaledSlider*>(QStringLiteral("waveLenMinSlider"));
+            auto* high = d->findChild<ScaledSlider*>(QStringLiteral("waveLenMaxSlider"));
+            low->setValue(10), high->setValue(50);
+            low->setValue(300);
+            QCOMPARE(high->value(), 301);
+            high->setValue(100);
+            QCOMPARE(low->value(), 99);
+            QCOMPARE(low->parentWidget()->findChild<QSpinBox*>()->value(), 99);
+        });
+        w.command(QStringLiteral("filter.distort.wave"))->trigger();
+        QVERIFY(seen);
+    }
+
     // Masque de texte en cours de saisie : les pastilles montrent « ? », noir sur blanc, et la couleur choisie ne change rien
     // (PhotoCraft #12081, #19548)
     void maskTextHasNoColour()

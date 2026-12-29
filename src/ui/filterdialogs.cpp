@@ -1197,8 +1197,7 @@ std::optional<LastFilter> runWave(QWidget* parent, Session* session)
         QObject::connect(f, &QSpinBox::valueChanged, &dlg, &AdjustDialog::changed);
         return f;
     };
-    QSpinBox* generators = spin(1, 999, remembered(QStringLiteral("waveGenerators"), 5));
-    dlg.addRow(QObject::tr("Nbre de générateurs :"), generators);
+    WaveField* generators = spin(1, 999, remembered(QStringLiteral("waveGenerators"), 5));
     WaveField* lenMin = spin(1, 998, remembered(QStringLiteral("waveLenMin"), 10));
     WaveField* lenMax = spin(2, 999, remembered(QStringLiteral("waveLenMax"), 120));
     WaveField* ampMin = spin(1, 998, remembered(QStringLiteral("waveAmpMin"), 5));
@@ -1212,6 +1211,28 @@ std::optional<LastFilter> runWave(QWidget* parent, Session* session)
             if (max->value() < min->value()) min->setValue(max->value() - 1);
         };
     }
+    // Sous chaque champ, son curseur, dont la piste est proportionnelle à la valeur (PhotoCraft, cf34cfd793)
+    const auto slid = [](WaveField* f, const char* name) {
+        auto* slider = new ScaledSlider(TrackScale::Linear);
+        slider->setObjectName(QLatin1String(name));
+        slider->setRange(f->minimum(), f->maximum());
+        slider->setValue(f->value());
+        QObject::connect(slider, &QSlider::valueChanged, f, [f](int v) {
+            f->setValue(v);
+            if (f->edited) f->edited();
+        });
+        QObject::connect(f, &QSpinBox::valueChanged, slider, [slider](int v) {
+            const QSignalBlocker block(slider);
+            slider->setValue(v);
+        });
+        auto* column = new QWidget;
+        auto* l = new QVBoxLayout(column);
+        l->setContentsMargins(0, 0, 0, 0);
+        l->setSpacing(2);
+        l->addWidget(f);
+        l->addWidget(slider);
+        return column;
+    };
     lenMin->setPrefix(QObject::tr("Min. "));
     lenMax->setPrefix(QObject::tr("Max. "));
     ampMin->setPrefix(QObject::tr("Min. "));
@@ -1224,8 +1245,10 @@ std::optional<LastFilter> runWave(QWidget* parent, Session* session)
         l->addWidget(b);
         return row;
     };
-    dlg.addRow(QObject::tr("Longueur d'onde :"), pair(lenMin, lenMax));
-    dlg.addRow(QObject::tr("Amplitude :"), pair(ampMin, ampMax));
+    const auto name = [](QWidget* w, const QString& text) { w->findChild<QSlider*>()->setAccessibleName(text); return w; };
+    dlg.addRow(QObject::tr("Nbre de générateurs :"), name(slid(generators, "waveGeneratorsSlider"), QObject::tr("Nbre de générateurs :")));
+    dlg.addRow(QObject::tr("Longueur d'onde :"), pair(name(slid(lenMin, "waveLenMinSlider"), QObject::tr("Longueur d'onde :")), name(slid(lenMax, "waveLenMaxSlider"), QObject::tr("Longueur d'onde :"))));
+    dlg.addRow(QObject::tr("Amplitude :"), pair(name(slid(ampMin, "waveAmpMinSlider"), QObject::tr("Amplitude :")), name(slid(ampMax, "waveAmpMaxSlider"), QObject::tr("Amplitude :"))));
     QSpinBox* scaleH = spin(1, 100, remembered(QStringLiteral("waveScaleH"), 100));
     QSpinBox* scaleV = spin(1, 100, remembered(QStringLiteral("waveScaleV"), 100));
     scaleH->setObjectName(QStringLiteral("waveScaleH"));
