@@ -45724,6 +45724,35 @@ static void testWritingStoredHistoryWhileEditing()
     store.space = [](const std::filesystem::path&) { return std::nullopt; };
     store.configure({dir}, 0);
     const ShareScope few(8);
+    {
+        // Rien que la relecture d'un état, une fois, sans autre chose qui synchronise les fils
+        int away = 0;
+        for (int k = 0; k < 40; ++k) {
+            Document d(300, 300);
+            d.addLayer("Fond");
+            d.addLayer("Dessus");
+            History h;
+            h.setStored(true);
+            for (int n = 0; n < 4; ++n) {
+                d.layer(0).pixels.fillRect({0, 0, 300, 300}, {uint8_t(40 * n + k), 20, 30, 255});
+                d.setSelection(Mask::ellipse(300, 300, 5 + 9 * n, 5, 200, 200, true));
+                if (n == 0) h.reset(d, "Ouvrir");
+                else h.push(d, "Trait");
+            }
+            spillHistory(h, store);
+            StoredHistory history = h.store();
+            for (const auto& [key, tile] : history.states[0].doc.layer(0).pixels.tiles()) away += tile->away ? 1 : 0;
+            const Document now = d;
+            std::vector<uint8_t> file;
+            bool ok = false;
+            std::thread writer([&] { ok = encodeDocument(now, history, uint64_t{1} << 40, memorySink(file), {}, nullptr); });
+            if (k % 2) std::this_thread::sleep_for(std::chrono::milliseconds(k));
+            const bool jumped = h.jumpTo(0, d);
+            writer.join();
+            CHECK(ok && jumped && d.layer(0).pixels.pixel(100, 100).r == k);
+        }
+        CHECK(away > 0);
+    }
     for (const bool deep : {false, true}) {
         Document d(700, 500);
         d.addLayer("Fond");
