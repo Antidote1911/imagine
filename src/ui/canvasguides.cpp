@@ -586,7 +586,7 @@ int CanvasWidget::drawnSnapKinds() const
 
 QPointF CanvasWidget::snapPoint(QPointF d) const
 {
-    if (!extras_.snap) return d;
+    if (!extras_.snap || snapHeld()) return d;
     // Rangée et Colonne : les repères et la grille seulement (PhotoCraft #28579). Un rectangle ou une ellipse de sélection et une
     // forme que l'on dessine : aussi les tranches ; ni les bords ni le centre du document, ni les autres calques, ni la sélection
     // (#16862, #16864, #19816, #28094, #32904)

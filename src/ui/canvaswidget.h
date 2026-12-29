@@ -761,6 +761,7 @@ private:
     std::vector<int> selectedGuides_;
     std::optional<QRectF> selectionTarget() const; // la sélection en cours, si elle attire le geste (PhotoCraft #6290, #28094)
     QPointF perspectiveStart(QPointF press, Qt::KeyboardModifiers mods) const; // où commence un cadre de recadrage de perspective
+    bool snapHeld() const { return mods_ & Qt::ControlModifier; } // Ctrl tenu pendant un glisser suspend le magnétisme (PhotoCraft, SnapSuspend)
     bool snapSkips(int layer) const; // calques écartés des cibles pendant le geste
     std::vector<QPointF> boardPoints() const; // la place de départ, redite dans les autres plans de travail (PhotoCraft #28347)
     void appendStartGuides(QPointF delta, size_t others); // les traits sur la place de départ du calque glissé (PhotoCraft #28344)

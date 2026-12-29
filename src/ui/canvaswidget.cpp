@@ -8272,7 +8272,7 @@ void CanvasWidget::dragCrop(QPointF docPos, Qt::KeyboardModifiers mods)
             return best.value_or(0);
         };
         if (cropStart_.angle == 0) {
-            const QPointF pulled(pull(true), pull(false));
+            const QPointF pulled = snapHeld() ? QPointF() : QPointF(pull(true), pull(false));
             moved = near(moved + pulled);
         }
         const QPointF to = moved - corner;
