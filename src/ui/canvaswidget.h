@@ -220,6 +220,7 @@ public:
     bool cropDrawn() const { return cropPending() && !(cropSteps_[cropStep_] && cropSteps_[cropStep_]->fitted); }
     // Cadre abandonné ou appliqué : caché jusqu'au prochain appui, réglage ou changement de taille (PhotoCraft #27080)
     bool cropHidden() const;
+    bool cropTrims() const; // valider le cadre de départ supprimerait des pixels hors du document
     bool cropFromSelection() const; // le cadre intact d'une sélection
     bool cropTurns() const;
     int cropEnds() const { return cropEnds_; } // recadrages appliqués ou abandonnés (contexte de la barre des tâches)
@@ -2178,6 +2179,8 @@ private:
         QPointF shift;
         bool fitted = false; // seulement mis aux proportions ou à la taille choisies, sans avoir été dessiné
     };
+    mutable uint64_t cropTrimsAt_ = 0; // cropTrims, retenu pour cette révision du document
+    mutable bool cropTrims_ = false;
     std::vector<std::optional<CropStep>> cropSteps_{std::nullopt}; // vide : cadre de départ
     size_t cropStep_ = 0;
     bool cropEdited_ = false;

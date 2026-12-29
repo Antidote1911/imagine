@@ -8472,6 +8472,24 @@ bool CanvasWidget::cropKey(QKeyEvent* e)
     return true;
 }
 
+// Le cadre de départ ne recadre que pour supprimer ce qui dépasse du document (PhotoCraft, default_trim_frame)
+bool CanvasWidget::cropTrims() const
+{
+    if (tools_->tool != Tool::Crop || cropEdited_ || cropHidden() || tools_->crop.straighten || tools_->crop.ratio != CropSettings::Free || !cropDeletes()) return false;
+    const img::Document& d = session_->doc();
+    if (d.hasSelection()) return false;
+    // La barre d'options le demande souvent : les calques ne se relisent qu'une fois le document changé
+    // (la révision ne change pas quand Annuler revient à l'état enregistré : l'état d'historique compte aussi)
+    const uint64_t state = session_->revision() ^ static_cast<uint64_t>(session_->history().index() + 1) << 40;
+    if (std::exchange(cropTrimsAt_, state) == state) return cropTrims_;
+    cropTrims_ = std::ranges::any_of(d.layers(), [&](const img::Layer& l) {
+        if (!l.hasPixels() || l.text || l.smart || l.shape) return false;
+        const img::Rect b = img::contentBounds(l);
+        return b.intersected(d.bounds()) != b;
+    });
+    return cropTrims_;
+}
+
 void CanvasWidget::commitCrop()
 {
     if (drag_ != Drag::None) return;
@@ -8512,16 +8530,7 @@ void CanvasWidget::commitCrop()
     if (!cropTurns()) f.angle = 0; // tourné avant le passage en Bitmap, il se redresse (PhotoCraft #17678)
     const img::Document& d = session_->doc();
     if (!cropEdited_ && !d.hasSelection()) {
-        // Le cadre de départ ne recadre que pour supprimer ce qui dépasse du document (PhotoCraft)
-        if (tools_->crop.ratio != CropSettings::Free || !cropDeletes()) return;
-        bool outside = false;
-        for (int i = 0; i < d.layerCount() && !outside; ++i) {
-            const img::Layer& l = d.layer(i);
-            if (!l.hasPixels() || l.text || l.smart || l.shape) continue;
-            const img::Rect b = img::contentBounds(l);
-            outside = b.intersected(d.bounds()) != b;
-        }
-        if (!outside) return;
+        if (!cropTrims()) return;
     }
     const auto target = cropFromSelection() ? std::nullopt : tools_->crop.target(d.resolution);
     Session::CropOptions o;

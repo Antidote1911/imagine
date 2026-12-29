@@ -1946,6 +1946,7 @@ void MainWindow::syncCropPreview()
 {
     CanvasWidget* c = currentCanvas();
     optionsBar_->setPerspectivePending(c && c->perspectiveCropPending());
+    optionsBar_->setCropPending(c && (c->cropPending() || c->cropTrims()), c && c->cropPending()); // PhotoCraft, commits_shown et can_reset
     const bool on = c && c->cropPending() && !tools_.crop.classic;
     const Session* s = on ? c->session() : nullptr;
     bool background = false;

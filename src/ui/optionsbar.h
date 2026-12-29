@@ -65,6 +65,7 @@ public:
     // L et H des outils de forme : la taille du calque de forme actif (vide : aucun, les champs sont grisés)
     void setHasSelection(bool has);
     void setPerspectivePending(bool on); // Recadrage de perspective : Annuler et Valider, le temps d'un cadre
+    void setCropPending(bool ends, bool edited); // ends : Annuler et Valider se montrent ; edited : Réinitialiser a un cadre à défaire
     // line : la longueur et l'épaisseur d'un trait dynamique, à deux décimales et sans lien (PhotoCraft #13250, #19754)
     void setShapeSize(std::optional<QSizeF> size, bool line = false, bool pathEdited = true); // pathEdited : le tracé de la forme est visé
     enum class StrokeChange { Color, Width, Style };
@@ -499,6 +500,8 @@ private:
     QToolButton *perspectiveLayout_ = nullptr, *perspectiveWarp_ = nullptr;
     QList<QToolButton*> perspectiveStraighten_;
     QList<QToolButton*> perspectiveEnds_; // Recadrage de perspective : Annuler et Valider
+    QList<QToolButton*> cropEnds_; // Recadrage : Annuler et Valider
+    QToolButton* cropReset_ = nullptr;
     QToolButton* perspectiveReset_ = nullptr;
     QWidget* perspectiveWarpPage();
     std::array<QToolButton*, 3> warpSplit_{}; // transversalement, verticalement, horizontalement

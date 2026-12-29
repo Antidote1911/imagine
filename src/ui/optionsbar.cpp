@@ -1979,6 +1979,13 @@ QWidget* OptionsBar::perspectivePage()
     return w;
 }
 
+void OptionsBar::setCropPending(bool ends, bool edited)
+{
+    for (QToolButton* b : std::as_const(cropEnds_)) b->setVisible(ends);
+    // Notre bouton enlève aussi les proportions choisies
+    if (cropReset_) cropReset_->setEnabled(edited || tools_->crop.ratio != CropSettings::Free);
+}
+
 // Annuler et Valider ne se montrent que le temps d'un cadre (PhotoCraft #11978)
 void OptionsBar::setPerspectivePending(bool on)
 {
@@ -3524,6 +3531,7 @@ QWidget* OptionsBar::cropPage()
     // À droite : annuler et valider le recadrage en cours
     QToolButton* reset = iconButton("undo-2", tr("Réinitialiser le cadre de recadrage, la rotation de l'image et les proportions"), true);
     reset->setObjectName(QStringLiteral("cropReset"));
+    cropReset_ = reset;
     connect(reset, &QToolButton::clicked, this, [this] {
         tools_->crop.ratio = CropSettings::Free;
         tools_->crop.sideWidth = tools_->crop.sideHeight = 0;
@@ -3533,6 +3541,10 @@ QWidget* OptionsBar::cropPage()
     l->addWidget(reset);
     QToolButton* cancel = iconButton("ban", tr("Annuler l'opération de recadrage en cours"), true);
     QToolButton* commit = iconButton("check", tr("Valider l'opération de recadrage en cours"), true);
+    cancel->setObjectName(QStringLiteral("cropCancel"));
+    commit->setObjectName(QStringLiteral("cropCommit"));
+    cropEnds_ = {cancel, commit};
+    setCropPending(false, false);
     connect(cancel, &QToolButton::clicked, this, &OptionsBar::cropCancelRequested);
     connect(commit, &QToolButton::clicked, this, &OptionsBar::cropCommitRequested);
     l->addWidget(cancel);
