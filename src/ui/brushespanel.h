@@ -119,6 +119,8 @@ void markBrushPreset(QTreeWidget* list, const std::string& name, int rank = 0);
 
 // Vignette d'une forme prédéfinie : la pointe, puis un court trait en S (aussi pour le sélecteur de la barre d'options)
 QPixmap brushPresetThumbnail(const img::BrushSettings& preset, int w, int h);
+// La pointe seule : à sa taille, ou réduite au carré de côté side
+QPixmap brushTipThumbnail(const img::BrushSettings& preset, int side, const QColor& ink = {220, 220, 220});
 
 class BrushesPanel : public QWidget {
     Q_OBJECT

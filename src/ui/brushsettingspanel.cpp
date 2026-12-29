@@ -112,12 +112,16 @@ bool* sectionFlag(img::BrushSettings& b, int index)
 
 img::BrushSection sectionOf(int index) { return static_cast<img::BrushSection>(index - 1); }
 
+// Les sections qui ont une page de réglages ; les suivantes n'ont que leur case
+constexpr int kPages = 8;
+
 // Le cadenas à droite du nom : fermé s'il garde la section, sinon ouvert et pâle
 constexpr int kLocked = Qt::UserRole;
 constexpr int kLockWidth = 20;
 class SectionDelegate final : public QStyledItemDelegate {
 public:
-    SectionDelegate(QObject* parent, std::function<void(int, bool)> toggled) : QStyledItemDelegate(parent), toggled_(std::move(toggled)) {}
+    SectionDelegate(QObject* parent, std::function<void(int, bool)> toggled, std::function<void()> switched)
+        : QStyledItemDelegate(parent), toggled_(std::move(toggled)), switched_(std::move(switched)) {}
 
     void paint(QPainter* p, const QStyleOptionViewItem& option, const QModelIndex& index) const override
     {
@@ -144,6 +148,14 @@ public:
                 if (e->type() == QEvent::MouseButtonRelease) toggled_(index.row(), !index.data(kLocked).toBool());
                 return true;
             }
+            // Toute la ligne d'une case seule la coche (PhotoCraft #4463)
+            if (m->button() == Qt::LeftButton && index.row() >= kPages) {
+                if (e->type() == QEvent::MouseButtonRelease && index.flags() & Qt::ItemIsEnabled) {
+                    model->setData(index, index.data(Qt::CheckStateRole).toInt() == Qt::Checked ? Qt::Unchecked : Qt::Checked, Qt::CheckStateRole);
+                    switched_();
+                }
+                return true;
+            }
         }
         return QStyledItemDelegate::editorEvent(e, model, option, index);
     }
@@ -154,6 +166,7 @@ private:
         return QStyle::visualRect(option.direction, option.rect, option.rect.adjusted(option.rect.width() - kLockWidth, 0, 0, 0));
     }
     std::function<void(int, bool)> toggled_;
+    std::function<void()> switched_; // une case seule vient de changer
 };
 
 // Page plus haute que le panneau : elle défile
@@ -216,7 +229,8 @@ BrushSettingsPanel::BrushSettingsPanel(ToolState* tools, QWidget* parent) : QWid
         }
         item->setFlags(flags);
     }
-    sections_->setItemDelegate(new SectionDelegate(sections_, [this](int row, bool locked) { setSectionLocked(row, locked); }));
+    sections_->setItemDelegate(new SectionDelegate(sections_, [this](int row, bool locked) { setSectionLocked(row, locked); },
+                                                   [this] { sections_->setCurrentRow(pages_->currentIndex()); }));
     left->addWidget(sections_, 1);
     // Assez large pour le plus long nom de section
     int widest = 0;
@@ -235,7 +249,6 @@ BrushSettingsPanel::BrushSettingsPanel(ToolState* tools, QWidget* parent) : QWid
     pages_->addWidget(colorDynamicsPage());
     pages_->addWidget(transferPage());
     pages_->addWidget(posePage());
-    for (int i = 8; i < static_cast<int>(std::size(kSections)); ++i) pages_->addWidget(emptyPage(QString())); // la case seule
     top->addWidget(pages_, 1);
     v->addLayout(top, 1);
     // En bas : l'aperçu du trait
@@ -274,6 +287,7 @@ BrushSettingsPanel::BrushSettingsPanel(ToolState* tools, QWidget* parent) : QWid
     v->addLayout(bottom);
 
     connect(sections_, &QListWidget::currentRowChanged, this, [this](int row) {
+        if (row >= kPages) return; // les réglages montrés restent là (PhotoCraft #4463)
         pages_->setCurrentIndex(row);
         enablePage();
     });
@@ -305,7 +319,7 @@ void BrushSettingsPanel::setSectionLocked(int index, bool locked)
 // La page choisie reste affichée, mais grisée, quand l'outil ne s'en sert pas ; celles du Pinceau mélangeur restent réglables
 void BrushSettingsPanel::enablePage()
 {
-    const int row = sections_->currentRow();
+    const int row = pages_->currentIndex();
     if (row >= 0) pages_->setEnabled(tools_->tool == Tool::MixerBrush || sectionUsable(*tools_, row, inBitmap && inBitmap()));
 }
 
@@ -361,8 +375,10 @@ QWidget* BrushSettingsPanel::slider(const QString& objectName, const QString& la
     spin->setSuffix(suffix);
     row->addWidget(spin);
     g->addLayout(row);
+    spin->setAccessibleName(label);
     auto* s = new ScaledSlider(max == 5000 ? TrackScale::BrushSize : TrackScale::Linear);
     s->setRange(min, max);
+    s->setAccessibleName(label);
     g->addWidget(s);
     connect(s, &QSlider::valueChanged, spin, &QSpinBox::setValue);
     connect(spin, &QSpinBox::valueChanged, s, &QSlider::setValue);
@@ -530,14 +546,6 @@ QWidget* BrushSettingsPanel::check(const QString& objectName, const QString& lab
     return c;
 }
 
-QWidget* BrushSettingsPanel::emptyPage(const QString& note)
-{
-    auto* l = new QLabel(note);
-    l->setAlignment(Qt::AlignCenter);
-    l->setEnabled(false);
-    return l;
-}
-
 // Forme de la pointe : Taille, Retourner X et Y, Angle, Arrondi, Dureté, Pas
 QWidget* BrushSettingsPanel::tipPage()
 {
@@ -563,9 +571,12 @@ QWidget* BrushSettingsPanel::tipPage()
                         [](img::BrushSettings& b, int x) { b.hardness = static_cast<float>(x) / 100.0f; }));
     v->addWidget(check(QStringLiteral("tipSpacingOn"), tr("Pas"), [](const img::BrushSettings& b) { return b.spacingEnabled; },
                        [](img::BrushSettings& b, bool on) { b.spacingEnabled = on; }));
-    v->addWidget(slider(QStringLiteral("tipSpacing"), QString(), 1, 1000, QStringLiteral(" %"),
-                        [](const img::BrushSettings& b) { return static_cast<int>(std::lround(b.spacing * 100)); },
-                        [](img::BrushSettings& b, int x) { b.spacing = static_cast<float>(x) / 100.0f; }));
+    auto* spacing = slider(QStringLiteral("tipSpacing"), QString(), 1, 1000, QStringLiteral(" %"),
+                           [](const img::BrushSettings& b) { return static_cast<int>(std::lround(b.spacing * 100)); },
+                           [](img::BrushSettings& b, int x) { b.spacing = static_cast<float>(x) / 100.0f; });
+    // La case au-dessus porte son nom à l'écran ; un lecteur d'écran le veut aussi sur le champ et le curseur (PhotoCraft #5224)
+    for (QWidget* w : {static_cast<QWidget*>(spacing->findChild<QSpinBox*>()), static_cast<QWidget*>(spacing->findChild<ScaledSlider*>())}) w->setAccessibleName(tr("Pas"));
+    v->addWidget(spacing);
     return scrolled(w);
 }
 

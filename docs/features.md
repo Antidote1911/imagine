@@ -2330,6 +2330,22 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Liquify: Undo and Redo also work from a number field.
 - Flatten Image works on a single ordinary layer.
 - Menus from the keyboard: Alt and a letter, F10, then a row's letter; the letters are underlined.
+- Right-click the title bar of a floating document window for Duplicate, Image Size, Canvas Size, File Info and Print,
+  applied to that document.
+- The menu of a panel group also opens with a right-click on the empty part of its tab row, or on the grip of an icon
+  group.
+- Drag the edge between the documents and the bottom panels: every row changes height.
+- **Edit › Fill** opens on **Content-Aware** when there is a selection. Alt + Cancel brings back the original settings.
+- **Hue/Saturation**: the track of each slider shows the colors it gives.
+- Gradients and Patterns panels: drag a folder to move it.
+- The brush button in the options bar shows the current tip.
+- Free Transform: large transforms of several layers, type or smart objects, Puppet Warp and Perspective Warp no longer
+  freeze the window. A progress box appears; Cancel or Esc reopens the box as it was. On a smart object, Puppet Warp and
+  Perspective Warp finish in the background, without a progress box.
+- Notes: when the panel is collapsed to an icon, the options bar button shows whether its flyout is open.
+- OpenEXR: deep images open, with their samples merged by depth. If the file also holds a flat image, that one opens
+  instead.
+- Linux: on X11, the window is grouped with its launcher icon.
 - In the **Character** panel, an out-of-range value is replaced by the closest one.
 - Type: Horizontal and Vertical Type and the two Type Mask tools (`T`): a click starts point text, a drag a paragraph box; font, style, size, anti-aliasing, alignment and colour in the options bar and in the floating Contextual Task Bar under the text being typed (font, size, colour, alignment, Warp Text; drag it by its grip, pin or reset its position, Window › Contextual Task Bar); Ctrl+Enter or Esc commits, Ctrl+. cancels; text layers stay editable through resizing and transforms; Type menu: anti-aliasing, orientation, Create Work Path, Convert to Shape, point/paragraph conversion, Rasterize Type Layer
 - While editing text, Alt+Backspace and Alt+Delete delete a word. Ctrl+Shift+L, C, R, J or F aligns the whole text left,

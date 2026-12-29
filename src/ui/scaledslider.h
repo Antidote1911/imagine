@@ -2,6 +2,8 @@
 // sa place le long de la piste change. Un clic sur la piste y amène la valeur.
 #pragma once
 
+#include <QColor>
+#include <QList>
 #include <QPointer>
 #include <QSlider>
 
@@ -39,6 +41,8 @@ void addSliderArrow(QSpinBox* field, SliderEscape escape = SliderEscape::Closes,
 
 // La valeur d'origine d'un champ, celle d'un réglage neuf
 void setHomeValue(QWidget* field, double value);
+// Le rail du curseur prend ces couleurs, de gauche à droite (propriété « trackColors »)
+void colorSliderTrack(QSlider* slider, const QList<QColor>& colors);
 
 class ScaledSlider : public QSlider {
     Q_OBJECT

@@ -1521,21 +1521,7 @@ void Document::flatten(std::string name, bool transparent)
         active_ = 0;
         return;
     }
-    std::vector<uint8_t> buf(static_cast<size_t>(kTile) * kTile * 4);
-    for (int ty = 0; ty * kTile < h_; ++ty) {
-        for (int tx = 0; tx * kTile < w_; ++tx) {
-            const Rect part = Rect{tx * kTile, ty * kTile, kTile, kTile}.intersected(bounds());
-            composite(part, buf.data(), kTile * 4);
-            bool any = false;
-            for (int y = 0; y < part.h && !any; ++y)
-                for (int x = 0; x < part.w * 4; ++x)
-                    if (buf[static_cast<size_t>(y) * kTile * 4 + x]) {
-                        any = true;
-                        break;
-                    }
-            if (any) flat.pixels.writeRect(part, buf.data(), kTile * 4);
-        }
-    }
+    flat.pixels = visiblePixels(false);
     if (!transparent) fillBehind(flat, bounds(), {255, 255, 255, 255});
     flat.background = !transparent;
     layers_.clear();
@@ -1550,16 +1536,18 @@ TileBuffer Document::visiblePixels(bool background) const
         out.pruneEmpty();
         return out;
     }
+    // Chaque tuile dans son fil : Aplatir et Fusionner une image de 100 Mpx ne figent pas la fenêtre (PhotoCraft #32770)
+    const int across = (w_ + kTile - 1) / kTile, down = (h_ + kTile - 1) / kTile;
+    std::vector<std::shared_ptr<Tile>> tiles(static_cast<size_t>(across) * static_cast<size_t>(down));
+    parallelFor(tiles.size(), [&](size_t i) {
+        const int tx = static_cast<int>(i) % across, ty = static_cast<int>(i) / across;
+        auto tile = std::make_shared<Tile>();
+        composite(Rect{tx * kTile, ty * kTile, kTile, kTile}.intersected(bounds()), tile->px.data(), kTile * 4);
+        if (std::ranges::any_of(tile->px, [](uint8_t v) { return v != 0; })) tiles[i] = std::move(tile);
+    });
     TileBuffer out;
-    std::vector<uint8_t> buf(static_cast<size_t>(kTile) * kTile * 4);
-    for (int ty = 0; ty * kTile < h_; ++ty)
-        for (int tx = 0; tx * kTile < w_; ++tx) {
-            const Rect part = Rect{tx * kTile, ty * kTile, kTile, kTile}.intersected(bounds());
-            std::fill(buf.begin(), buf.end(), uint8_t(0));
-            composite(part, buf.data(), kTile * 4);
-            out.writeRect(part, buf.data(), kTile * 4);
-        }
-    out.pruneEmpty();
+    for (size_t i = 0; i < tiles.size(); ++i)
+        if (tiles[i]) out.setTile(static_cast<int>(i) % across, static_cast<int>(i) / across, std::move(tiles[i]));
     return out;
 }
 

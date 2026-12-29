@@ -18882,6 +18882,10 @@ Do you want to continue?</translation>
 <context>
     <name>OptionsBar</name>
     <message>
+        <source>Appliquer à l&apos;objet</source>
+        <translation>Apply to Object</translation>
+    </message>
+    <message>
         <source>Déplacer la barre</source>
         <translation>Move Bar</translation>
     </message>
@@ -37282,6 +37286,14 @@ Data points must be set before measurements can be recorded.</translation>
     <message>
         <source>Compression OpenEXR non prise en charge (PXR24, B44 ou DWA).</source>
         <translation>Unsupported OpenEXR compression (PXR24, B44 or DWA).</translation>
+    </message>
+    <message>
+        <source>Compression OpenEXR non prise en charge pour des données profondes (Sans, RLE et ZIPS le sont).</source>
+        <translation>Unsupported OpenEXR compression for deep data (None, RLE and ZIPS are supported).</translation>
+    </message>
+    <message>
+        <source>Les échantillons profonds de ce fichier OpenEXR ont été fondus en une image à plat : la profondeur de chaque pixel n&apos;est pas gardée.</source>
+        <translation>The deep samples of this OpenEXR file were composited into a flat image: per-pixel depth is not kept.</translation>
     </message>
     <message>
         <source>OpenEXR à couches sous-échantillonnées : non pris en charge.</source>

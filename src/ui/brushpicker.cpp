@@ -251,7 +251,20 @@ QToolButton* OptionsBar::presetButton(QSlider** size, QSlider** hardness)
     preset->setToolTip(tr("Sélecteur de formes prédéfinies"));
     preset->setPopupMode(QToolButton::InstantPopup);
     preset->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
-    preset->setIcon(icons::get(QStringLiteral("circle")));
+    // La pointe elle-même : forme, dureté, angle et arrondi (PhotoCraft #8936)
+    preset->setIconSize({22, 22});
+    styleSyncs_.push_back([this, preset, shown = img::BrushSettings{.size = 0}, ink = QColor()]() mutable {
+        const img::BrushSettings& b = tools_->activeBrush();
+        const QColor text = preset->palette().color(QPalette::ButtonText);
+        const bool aliased = tools_->tool == Tool::Pencil || b.aliased;
+        const float size = std::min(b.size, 18.f); // plus grande, la vignette ne change pas
+        if (shown.size == size && shown.hardness == b.hardness && shown.angle == b.angle && shown.roundness == b.roundness && shown.tip == b.tip &&
+            shown.aliased == aliased && ink == text) return;
+        shown = img::BrushSettings{.size = size, .hardness = b.hardness, .pressureSize = false, .aliased = aliased, .angle = b.angle, .roundness = b.roundness};
+        shown.tip = b.tip;
+        ink = text;
+        preset->setIcon(brushTipThumbnail(shown, 22, ink));
+    });
     auto* menu = new BrushMenu(preset);
     auto* popup = new QWidget;
     auto* grid = new QGridLayout(popup);

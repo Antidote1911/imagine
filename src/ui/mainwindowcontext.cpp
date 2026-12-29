@@ -1441,6 +1441,22 @@ std::vector<MainWindow::ContextItem> MainWindow::tabContextItems(QWidget* front,
     return v;
 }
 
+// Menu du clic droit sur la barre de titre d'une fenêtre flottante (PhotoCraft #27778). Un document fermé pendant que le menu est
+// ouvert n'a plus de commande, et une autre fenêtre ne la reçoit pas à sa place.
+std::vector<MainWindow::ContextItem> MainWindow::titleBarItems()
+{
+    updateActions();
+    std::vector<ContextItem> v;
+    for (const char* id : {"image.duplicate", "image.imageSize", "image.canvasSize", "", "file.fileInfo", "", "file.print"}) {
+        QAction* a = commands_.value(QLatin1String(id));
+        if (!a) v.push_back({});
+        else v.push_back({QLatin1String(id), QString(), [this, a, view = QPointer<QWidget>(currentCanvas())] {
+                              if (view && view == currentCanvas()) a->trigger();
+                          }, a->isEnabled()});
+    }
+    return v;
+}
+
 std::vector<MainWindow::ContextItem> MainWindow::emptyTabBarItems()
 {
     std::vector<ContextItem> v = tabContextItems();

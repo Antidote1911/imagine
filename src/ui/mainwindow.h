@@ -238,6 +238,7 @@ public:
     void textStyleItems(std::vector<ContextItem>& v, CanvasWidget* canvas, bool stylesFirst);
     // front : le document que la barre d'onglets montrait avant le clic, que Tout regrouper garde devant (PhotoCraft #27781)
     std::vector<ContextItem> tabContextItems(QWidget* front = nullptr, bool floating = false); // floating : menu d'un onglet hors de la barre principale
+    std::vector<ContextItem> titleBarItems();
     std::vector<ContextItem> emptyTabBarItems(); // le vide de la barre d'onglets : sans les lignes d'un seul onglet
     void emptyTabBarMenu(QPoint globalPos);
     std::vector<ContextItem> layersPanelItems(); // lignes du menu du panneau Calques
@@ -972,6 +973,7 @@ private:
     // « Réduire » : le groupe de panneaux ne garde que ses onglets, ses voisins de colonne prennent sa place
     void reduceGroup(ads::CDockAreaWidget* area, bool on);
     void fitReducedGroups();
+    void watchBottomRows();
     void refreshColumns();
     void columnMenu(QPoint at, const QString& label, const std::function<void()>& run);
     void addColumnRows(QMenu& menu); // les réglages des colonnes, à la fin des menus de tête, d'onglet et d'icône
@@ -1243,7 +1245,7 @@ private:
     // Derniers réglages de la boîte Remplir
     int fillScript_ = 0;        // script du motif, le dernier choisi
     bool fillScripted_ = false; // « Script » coché
-    int fillContents_ = 0, fillOpacity_ = 100;
+    int fillContents_ = 3, fillOpacity_ = 100; // Contenu pris en compte (fillwith::ContentAware)
     img::BlendMode fillMode_ = img::BlendMode::Normal;
     bool fillPreserve_ = false;
     bool fillAdapt_ = true; // « Adaptation de la couleur »

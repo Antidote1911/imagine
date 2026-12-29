@@ -1133,6 +1133,10 @@ void MainWindow::createDocks()
         tabs_->setCurrentIndex(area_->indexOf(view));
         execContextMenu(tabContextItems(front, true), at);
     });
+    connect(area_, &DocumentArea::titleMenuRequested, this, [this](QWidget* view, QPoint at) {
+        tabs_->setCurrentIndex(area_->indexOf(view)); // les commandes portent sur ce document, devenu actif
+        execContextMenu(titleBarItems(), at);
+    });
     connect(area_, &DocumentArea::floatingPressed, this, [](QWidget* view) { static_cast<CanvasWidget*>(view)->ignoreActivatingClick(); });
     connect(area_, &DocumentArea::panesAboutToGo, this, [this] { // statusBar_ ne part pas avec le pied qui la porte
         if (!statusBar_ || !documents_ || statusBar_->parentWidget() == documents_) return;
@@ -2463,6 +2467,8 @@ void MainWindow::updateIconPanelAction(const QString& id)
     const ads::CDockWidget* d = docks_.value(id);
     const IconStrip* s = stripOf(id);
     a->setChecked(s ? s->icons->openPanel() == id : d && !d->isClosed());
+    // Réduit en icône, c'est son volet qui le montre : le bouton de la barre d'options le suit (PhotoCraft #26223)
+    if (id == QLatin1String("notes") && optionsBar_) optionsBar_->setNotesPanelVisible(s ? a->isChecked() : d && d->isVisible());
 }
 
 // L'icône ou l'onglet du panneau id est tiré hors de la colonne : le panneau passe dans son panneau ADS, dans

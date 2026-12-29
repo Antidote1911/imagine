@@ -1,5 +1,5 @@
 // Radiance HDR (RGBE) et OpenEXR à plat, en lumière linéaire sur 32 bits (règles de craft image-codecs, codecs/exr et
-// craft-hdr). OpenEXR : lignes ou tuiles, sans compression, RLE, ZIP ou PIZ ; écrit en ZIP par 16 lignes.
+// craft-hdr). OpenEXR : lignes ou tuiles, sans compression, RLE, ZIP ou PIZ, et parties profondes fondues ; écrit en ZIP par 16 lignes.
 #include "imagefile.h"
 #include "translate.h"
 
@@ -10,6 +10,8 @@
 #include <climits>
 #include <cmath>
 #include <cstring>
+#include <numeric>
+#include <string_view>
 #include <utility>
 
 namespace img {
@@ -508,6 +510,194 @@ bool readExrHeaders(const std::vector<uint8_t>& f, std::vector<ExrPart>& parts, 
     return true;
 }
 
+// La fenêtre des données posée dans celle d'affichage quand elle y tient ; sinon, elle seule
+struct ExrStage {
+    int width, height, x = 0, y = 0;
+};
+ExrStage exrStage(const ExrPart& p)
+{
+    if (p.display[2] >= p.display[0] && p.display[3] >= p.display[1] && p.data[0] >= p.display[0] && p.data[1] >= p.display[1] && p.data[2] <= p.display[2] && p.data[3] <= p.display[3] &&
+        static_cast<int64_t>(p.display[2]) - p.display[0] < 300000 && static_cast<int64_t>(p.display[3]) - p.display[1] < 300000)
+        return {p.display[2] - p.display[0] + 1, p.display[3] - p.display[1] + 1, p.data[0] - p.display[0], p.data[1] - p.display[1]};
+    return {p.width(), p.height()};
+}
+
+uint64_t exrBlocks(const ExrPart& p)
+{
+    if (p.chunkCount) return p.chunkCount;
+    if (!p.tiled) return (static_cast<uint64_t>(std::max(p.height(), 0)) + static_cast<uint64_t>(linesPerChunk(p.compression)) - 1) / static_cast<uint64_t>(linesPerChunk(p.compression));
+    return 0;
+}
+
+int exrChannel(const ExrPart& p, std::string_view name)
+{
+    for (size_t i = 0; i < p.channels.size(); ++i)
+        if (p.channels[i].name == name) return static_cast<int>(i);
+    return -1;
+}
+
+float exrSample(const uint8_t* s, int type)
+{
+    if (type == 1) return half(le16(s));
+    const uint32_t u = le32(s);
+    if (type == 0) return static_cast<float>(u);
+    float v;
+    std::memcpy(&v, &u, 4);
+    return v;
+}
+
+// Une partie profonde a une couleur : R, V et B, Y, ou sa seule couche
+bool deepColors(const ExrPart& p)
+{
+    return p.deep && ((exrChannel(p, "R") >= 0 && exrChannel(p, "G") >= 0 && exrChannel(p, "B") >= 0) || exrChannel(p, "Y") >= 0 || p.channels.size() == 1);
+}
+
+// Une partie profonde (« deepscanline », « deeptile ») : chaque pixel a sa liste d'échantillons. Triés par Z, ils sont posés
+// l'un derrière l'autre, couleurs prémultipliées, puis l'image reçoit un alpha simple : la profondeur n'est pas gardée
+// (PhotoCraft image-codecs/deep_exr.rs)
+bool decodeExrDeep(const std::vector<uint8_t>& f, const std::vector<ExrPart>& parts, size_t at, bool multi, size_t chosen, const FlatSink& to, std::vector<std::string> notes,
+                   std::string& error)
+{
+    const auto fail = [&error](std::string why) {
+        error = std::move(why);
+        return false;
+    };
+    const auto shorter = [&] { return fail(translate("core", "Le fichier OpenEXR est incomplet.")); };
+    const auto invalid = [&] { return fail(translate("core", "Données OpenEXR invalides.")); };
+    const ExrPart& p = parts[chosen];
+    const int w = p.width(), h = p.height();
+    if (p.compression > 2) return fail(translate("core", "Compression OpenEXR non prise en charge pour des données profondes (Sans, RLE et ZIPS le sont)."));
+    for (const ExrChannel& c : p.channels)
+        if (c.xs != 1 || c.ys != 1) return fail(translate("core", "OpenEXR à couches sous-échantillonnées : non pris en charge."));
+    if (w <= 0 || h <= 0 || static_cast<int64_t>(p.data[2]) - p.data[0] > 300000 || static_cast<int64_t>(p.data[3]) - p.data[1] > 300000) return fail(translate("core", "Dimensions OpenEXR invalides."));
+    if (p.tiled && (!p.tileW || !p.tileH || p.tileW > 65536 || p.tileH > 65536 || (p.tileMode & 15))) return fail(translate("core", "Tuiles OpenEXR invalides."));
+    const int tileW = p.tiled ? static_cast<int>(p.tileW) : w, tileH = p.tiled ? static_cast<int>(p.tileH) : 1;
+    const uint64_t across = (static_cast<uint64_t>(w) + static_cast<uint64_t>(tileW) - 1) / static_cast<uint64_t>(tileW);
+    const uint64_t needed = across * ((static_cast<uint64_t>(h) + static_cast<uint64_t>(tileH) - 1) / static_cast<uint64_t>(tileH));
+    uint64_t table = at;
+    for (size_t i = 0; i < chosen; ++i) table += 8 * exrBlocks(parts[i]);
+    if (table > f.size() || needed > (f.size() - table) / 8) return shorter();
+
+    const bool rgb = exrChannel(p, "R") >= 0 && exrChannel(p, "G") >= 0 && exrChannel(p, "B") >= 0;
+    const int gray = std::max(exrChannel(p, "Y"), 0), z = exrChannel(p, "Z"), all = exrChannel(p, "A");
+    const std::array<int, 3> color = rgb ? std::array{exrChannel(p, "R"), exrChannel(p, "G"), exrChannel(p, "B")} : std::array{gray, gray, gray};
+    std::array<int, 3> cover{exrChannel(p, "AR"), exrChannel(p, "AG"), exrChannel(p, "AB")}; // un alpha par couleur, sinon celui de toutes
+    for (int& c : cover)
+        if (c < 0) c = all;
+    const bool alpha = std::ranges::any_of(cover, [](int c) { return c >= 0; });
+    size_t sampleBytes = 0;
+    std::vector<size_t> before; // octets des couches qui précèdent, par échantillon
+    for (const ExrChannel& c : p.channels) {
+        before.push_back(sampleBytes);
+        sampleBytes += c.bytes();
+    }
+    const ExrStage stage = exrStage(p);
+    FlatImage out;
+    out.width = stage.width;
+    out.height = stage.height;
+    out.format = {ColorMode::Rgb, SampleType::F32};
+    out.alpha = alpha;
+    out.icc = (p.space ? p.space : IccProfile::builtin("linear-srgb"))->bytes();
+    out.ownPrimaries = p.space != nullptr;
+    out.warnings = std::move(notes);
+    out.warnings.emplace_back(translate("core", "Les échantillons profonds de ce fichier OpenEXR ont été fondus en une image à plat : la profondeur de chaque pixel n'est pas gardée."));
+    if (!to.begin(out)) return fail(translate("core", "Image trop grande."));
+    FlatRows rows(out, to);
+    const int channels = out.format.channels();
+
+    // Un bloc ne se déplie pas plus que ne le permet Zip : un fichier abîmé ne réserve pas la mémoire qu'il annonce
+    const auto unpacked = [&](const uint8_t* in, uint64_t packed, uint64_t size, std::vector<uint8_t>& raw) {
+        if (size > packed * 1100 + 64) return false;
+        raw.assign(static_cast<size_t>(size), 0);
+        return !size || expand(in, static_cast<size_t>(packed), p.compression, p.channels, 0, 0, raw);
+    };
+    std::vector<bool> seen(static_cast<size_t>(needed));
+    std::vector<uint8_t> counts, raw;
+    std::vector<uint32_t> order;
+    for (uint64_t i = 0; i < needed; ++i) {
+        uint64_t c = le64(&f[table + 8 * i]);
+        const size_t head = (multi ? 4u : 0u) + (p.tiled ? 16u : 4u) + 24u;
+        if (c > f.size() || f.size() - c < head) return shorter();
+        if (multi) c += 4;
+        int64_t x0 = 0, y0;
+        if (p.tiled) {
+            const uint64_t tx = le32(&f[c]), ty = le32(&f[c + 4]);
+            if (le32(&f[c + 8]) || le32(&f[c + 12]) || tx >= across || ty >= needed / across) return fail(translate("core", "Tuiles OpenEXR invalides."));
+            x0 = static_cast<int64_t>(tx) * tileW;
+            y0 = static_cast<int64_t>(ty) * tileH;
+            c += 16;
+        } else {
+            y0 = static_cast<int64_t>(static_cast<int>(le32(&f[c]))) - p.data[1];
+            if (y0 < 0 || y0 >= h) return fail(translate("core", "Lignes OpenEXR invalides."));
+            c += 4;
+        }
+        const auto slot = static_cast<size_t>(static_cast<uint64_t>(y0 / tileH) * across + static_cast<uint64_t>(x0 / tileW));
+        if (seen[slot]) return invalid();
+        seen[slot] = true;
+        const int cw = static_cast<int>(std::min<int64_t>(tileW, w - x0)), ch = static_cast<int>(std::min<int64_t>(tileH, h - y0));
+        const uint64_t packedCounts = le64(&f[c]), packedData = le64(&f[c + 8]), size = le64(&f[c + 16]);
+        c += 24;
+        if (packedCounts > f.size() - c || packedData > f.size() - c - packedCounts) return shorter();
+        // Au bord, la table d'une tuile garde parfois la taille d'une tuile entière, ses pixels en premier
+        const uint64_t clipped = static_cast<uint64_t>(cw) * static_cast<uint64_t>(ch) * 4, whole = static_cast<uint64_t>(tileW) * static_cast<uint64_t>(tileH) * 4;
+        if (!(whole > clipped && unpacked(&f[c], packedCounts, whole, counts)) && !unpacked(&f[c], packedCounts, clipped, counts)) return invalid();
+        // Le compte repart de zéro à chaque rangée du bloc
+        uint64_t total = 0;
+        for (int y = 0; y < ch; ++y) {
+            uint32_t last = 0;
+            for (int x = 0; x < cw; ++x) {
+                const uint32_t n = le32(&counts[(static_cast<size_t>(y) * static_cast<size_t>(cw) + static_cast<size_t>(x)) * 4]);
+                if (n < last) return invalid();
+                last = n;
+            }
+            total += last;
+        }
+        // Par division : le produit déborderait avec des comptes fabriqués
+        if (size % sampleBytes || total != size / sampleBytes || !unpacked(f.data() + c + packedCounts, packedData, size, raw)) return invalid();
+        size_t from = 0; // le début de la rangée : ses échantillons, couche par couche
+        for (int y = 0; y < ch; ++y) {
+            uint8_t* const line = rows.row(stage.y + static_cast<int>(y0) + y);
+            if (!line) return invalid();
+            uint8_t* const to0 = line + static_cast<size_t>(stage.x + x0) * static_cast<size_t>(out.format.pixelBytes());
+            const uint8_t* const ends = &counts[static_cast<size_t>(y) * static_cast<size_t>(cw) * 4];
+            const size_t inRow = le32(ends + static_cast<size_t>(cw - 1) * 4);
+            const auto value = [&](int channel, size_t sample) {
+                const auto k = static_cast<size_t>(channel);
+                return exrSample(&raw[from + before[k] * inRow + sample * p.channels[k].bytes()], p.channels[k].type);
+            };
+            size_t first = 0;
+            for (int x = 0; x < cw; ++x) {
+                const size_t end = le32(ends + static_cast<size_t>(x) * 4);
+                order.resize(end - first);
+                std::iota(order.begin(), order.end(), static_cast<uint32_t>(first));
+                if (z >= 0 && order.size() > 1) // du plus proche au plus lointain, une profondeur invalide en dernier
+                    std::ranges::stable_sort(order, [&](uint32_t a, uint32_t b) {
+                        const float za = value(z, a), zb = value(z, b);
+                        return std::isnan(zb) ? !std::isnan(za) : za < zb;
+                    });
+                std::array<float, 3> sum{}, covered{};
+                for (const uint32_t s : order) {
+                    bool hidden = true;
+                    for (size_t k = 0; k < 3; ++k) {
+                        const float left = std::max(1.f - covered[k], 0.f);
+                        sum[k] += value(color[k], s) * left;
+                        covered[k] += left * (cover[k] >= 0 ? value(cover[k], s) : 1.f);
+                        hidden = hidden && covered[k] >= 1.f;
+                    }
+                    if (hidden) break; // rien derrière ne se voit
+                }
+                const float a = !alpha ? 1.f : std::clamp((covered[0] + covered[1] + covered[2]) / 3.f, 0.f, 1.f);
+                for (int k = 0; k < 3; ++k) writeSample(to0, SampleType::F32, x * channels + k, a > 1e-6f ? sum[static_cast<size_t>(k)] / a : 0.f);
+                if (alpha) writeSample(to0, SampleType::F32, x * channels + 3, a);
+                first = end;
+            }
+            from += inRow * sampleBytes;
+            rows.wrote(stage.y + static_cast<int>(y0) + y, cw);
+        }
+    }
+    return rows.finish() || fail(translate("core", "Image trop grande."));
+}
+
 // Une partie : les couches picked (index dans ses couches), dans l'ordre R V B (A) ou Y (A) ; rgba : toujours en RVBA
 // (un gris remplit R, V et B), sans la pose dans la fenêtre d'affichage
 bool decodeExrPart(const std::vector<uint8_t>& f, const std::vector<ExrPart>& parts, size_t at, bool multi, size_t chosen, const std::vector<int>& picked,
@@ -525,16 +715,11 @@ bool decodeExrPart(const std::vector<uint8_t>& f, const std::vector<ExrPart>& pa
     if (w <= 0 || h <= 0 || static_cast<int64_t>(p.data[2]) - p.data[0] > 300000 || static_cast<int64_t>(p.data[3]) - p.data[1] > 300000) return fail(translate("core", "Dimensions OpenEXR invalides."));
     if (p.tiled && (!p.tileW || !p.tileH || p.tileW > 65536 || p.tileH > 65536)) return fail(translate("core", "Tuiles OpenEXR invalides."));
 
-    const auto blocks = [](const ExrPart& q) -> uint64_t {
-        if (q.chunkCount) return q.chunkCount;
-        if (!q.tiled) return (static_cast<uint64_t>(std::max(q.height(), 0)) + static_cast<uint64_t>(linesPerChunk(q.compression)) - 1) / static_cast<uint64_t>(linesPerChunk(q.compression));
-        return 0;
-    };
     // Tuiles du niveau 0 en premier dans la table ; les niveaux suivants ne sont pas lus
     const uint64_t across = p.tiled ? (static_cast<uint64_t>(w) + p.tileW - 1) / p.tileW : 1;
-    const uint64_t needed = p.tiled ? across * ((static_cast<uint64_t>(h) + p.tileH - 1) / p.tileH) : blocks(p);
+    const uint64_t needed = p.tiled ? across * ((static_cast<uint64_t>(h) + p.tileH - 1) / p.tileH) : exrBlocks(p);
     uint64_t table = at;
-    for (size_t i = 0; i < chosen; ++i) table += 8 * blocks(parts[i]);
+    for (size_t i = 0; i < chosen; ++i) table += 8 * exrBlocks(parts[i]);
     if (table > f.size() || needed > (f.size() - table) / 8) return fail(translate("core", "Le fichier OpenEXR est incomplet."));
 
     size_t pixelBytes = 0;
@@ -544,15 +729,7 @@ bool decodeExrPart(const std::vector<uint8_t>& f, const std::vector<ExrPart>& pa
         pixelBytes += c.bytes();
     }
     if (static_cast<double>(w) * h * static_cast<double>(pixelBytes) > static_cast<double>(f.size()) * 65536.0) return fail(translate("core", "Le fichier OpenEXR est incomplet."));
-    // La fenêtre des données posée dans celle d'affichage quand elle y tient
-    int stageW = w, stageH = h, ox = 0, oy = 0;
-    if (!rgba && p.display[2] >= p.display[0] && p.display[3] >= p.display[1] && p.data[0] >= p.display[0] && p.data[1] >= p.display[1] && p.data[2] <= p.display[2] && p.data[3] <= p.display[3] &&
-        static_cast<int64_t>(p.display[2]) - p.display[0] < 300000 && static_cast<int64_t>(p.display[3]) - p.display[1] < 300000) {
-        stageW = p.display[2] - p.display[0] + 1;
-        stageH = p.display[3] - p.display[1] + 1;
-        ox = p.data[0] - p.display[0];
-        oy = p.data[1] - p.display[1];
-    }
+    const auto [stageW, stageH, ox, oy] = rgba ? ExrStage{w, h} : exrStage(p);
     const bool alpha = rgba || picked.size() == 2 || picked.size() == 4;
     FlatImage out;
     out.width = stageW;
@@ -610,14 +787,9 @@ bool decodeExrPart(const std::vector<uint8_t>& f, const std::vector<ExrPart>& pa
                 const auto ch = static_cast<size_t>(picked[k]);
                 const uint8_t* s = raw.data() + static_cast<size_t>(y) * row + static_cast<size_t>(cw) * before[ch];
                 const int type = p.channels[ch].type;
+                const size_t step = p.channels[ch].bytes();
                 for (int x = 0; x < cw; ++x) {
-                    float v;
-                    if (type == 1) v = half(le16(s + 2 * x));
-                    else if (type == 0) v = static_cast<float>(le32(s + 4 * x));
-                    else {
-                        const uint32_t u = le32(s + 4 * x);
-                        std::memcpy(&v, &u, 4);
-                    }
+                    const float v = exrSample(s + step * static_cast<size_t>(x), type);
                     for (int t : targets(k))
                         writeSample(to0, SampleType::F32, x * channels + t, v);
                 }
@@ -655,13 +827,15 @@ bool decodeExr(const std::vector<uint8_t>& f, const FlatSink& to, std::string& e
             chosen = i;
         }
     }
-    // Sinon une partie d'une seule couche de données, comme la profondeur Z
+    std::vector<std::string> notes;
+    if (parts.size() > 1) notes.emplace_back(translate("core", "Ce fichier OpenEXR a plusieurs parties : une seule est ouverte."));
+    // Sinon une partie profonde, fondue, puis une partie d'une seule couche de données, comme la profondeur Z
+    if (const auto deep = std::ranges::find_if(parts, deepColors); chosen == parts.size() && deep != parts.end())
+        return decodeExrDeep(f, parts, at, multi, static_cast<size_t>(deep - parts.begin()), to, std::move(notes), error);
     std::vector<int> picked{0};
     if (chosen < parts.size()) picked = colorsOf(parts[chosen].channels);
     else chosen = static_cast<size_t>(std::find_if(parts.begin(), parts.end(), [](const ExrPart& p) { return !p.deep && p.channels.size() == 1; }) - parts.begin());
     if (chosen == parts.size()) return fail(translate("core", "Ce fichier OpenEXR n'a pas de couches R, G, B ou Y à plat."));
-    std::vector<std::string> notes;
-    if (parts.size() > 1) notes.emplace_back(translate("core", "Ce fichier OpenEXR a plusieurs parties : une seule est ouverte."));
     return decodeExrPart(f, parts, at, multi, chosen, picked, false, to, std::move(notes), error);
 }
 

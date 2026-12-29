@@ -218,6 +218,10 @@ void PanelIcons::contextMenuEvent(QContextMenuEvent* event)
         return;
     }
     const QWidget* under = childAt(event->pos());
+    if (std::ranges::any_of(groups_, [under](const Group& g) { return g.grip == under; })) { // la poignée d'un groupe (PhotoCraft #27822)
+        emit headerMenuRequested(event->globalPos());
+        return;
+    }
     for (const Group& g : groups_)
         for (const Entry& e : g.entries)
             if (e.button == under) {

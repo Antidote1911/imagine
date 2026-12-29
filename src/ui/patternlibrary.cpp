@@ -217,6 +217,18 @@ void PatternLibrary::rename(int index, const QString& name)
 
 void PatternLibrary::remove(int index) { removeSelected({index}); }
 
+int PatternLibrary::moveGroup(int group, int before)
+{
+    const int count = static_cast<int>(groups_.size());
+    const int at = before > group ? before - 1 : before;
+    if (group < 0 || group >= count || before < 0 || before > count || at == group) return -1;
+    auto folder = std::move(groups_[static_cast<size_t>(group)]);
+    groups_.erase(groups_.begin() + group);
+    groups_.insert(groups_.begin() + at, std::move(folder));
+    emit changed();
+    return at;
+}
+
 void PatternLibrary::removeSelected(const QList<int>& indices)
 {
     const QSet<int> selected(indices.begin(), indices.end());

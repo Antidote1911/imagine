@@ -1,0 +1,89 @@
+#include "common.h"
+
+#include "adjustdialogs.h"
+#include "fieldcalc.h"
+#include "unitspin.h"
+
+// Champs numériques, curseurs, sauvegardes et raccourcis : suites du lot de décembre
+class UiTest440Fichiers : public UiTests {
+    Q_OBJECT
+
+private slots:
+    void init() { QSettings().clear(); }
+    void cleanup() { QSettings().clear(); }
+
+    // Le premier nombre d'un calcul peut dépasser la limite du champ : la plage compte à la validation (PhotoCraft #2252)
+    void calculationsStartPastTheLimit()
+    {
+        FieldCalc::install();
+        QWidget box;
+        QHBoxLayout row(&box);
+        QSpinBox whole;
+        whole.setRange(0, 1000);
+        QDoubleSpinBox real;
+        real.setRange(-100, 1000);
+        real.setDecimals(2);
+        UnitSpin length(2);
+        length.setRange(0, 1000);
+        length.setUnit(0);
+        WholeFilterField filter;
+        filter.setRange(1, 100);
+        filter.setProperty("rangeAlert", QStringLiteral("Essai"));
+        for (QWidget* f : {static_cast<QWidget*>(&whole), static_cast<QWidget*>(&real), static_cast<QWidget*>(&length), static_cast<QWidget*>(&filter)}) row.addWidget(f);
+        box.show();
+        QVERIFY(QTest::qWaitForWindowActive(&box));
+        int alerts = 0;
+        const auto typed = [&](auto& field, const char* text, Qt::Key end = Qt::Key_Return) {
+            field.setLocale(QLocale(QLocale::English, QLocale::UnitedStates));
+            field.setValue(7);
+            field.setFocus();
+            field.selectAll();
+            QTest::keyClicks(&field, QString::fromLatin1(text));
+            QTimer watch;
+            QObject::connect(&watch, &QTimer::timeout, &box, [&] {
+                if (auto* told = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+                    ++alerts;
+                    told->accept();
+                }
+            });
+            watch.start(10);
+            QTest::keyClick(&field, end);
+            QTest::qWait(40);
+            return double(field.value());
+        };
+        QCOMPARE(typed(whole, "1920/2"), 960.0);
+        QCOMPARE(typed(whole, "1920/2", Qt::Key_Tab), 960.0);
+        QCOMPARE(typed(whole, "1920"), 1000.0); // seul, il prend la limite
+        QCOMPARE(typed(whole, "12.5*2"), 25.0);
+        QCOMPARE(typed(whole, "-5"), 5.0); // un champ sans valeur négative refuse le signe
+        QCOMPARE(typed(real, "1920/2"), 960.0);
+        QCOMPARE(typed(real, "-500/10"), -50.0);
+        QCOMPARE(typed(real, "1.239*100"), 123.9);
+        QCOMPARE(typed(length, "1920/2"), 960.0);
+        QCOMPARE(typed(length, "1920"), 1000.0);
+        QCOMPARE(alerts, 0);
+        QCOMPARE(typed(filter, "1920/20"), 96.0);
+        QCOMPARE(alerts, 0);
+        QCOMPARE(typed(filter, "1920"), 100.0); // son alerte reste
+        QCOMPARE(alerts, 1);
+        QCOMPARE(typed(filter, "1920/2"), 100.0);
+        QCOMPARE(alerts, 2);
+        // La lettre d'accès d'un bouton lit la valeur du champ sans le quitter
+        QPushButton ok(QStringLiteral("&OK"));
+        row.addWidget(&ok);
+        QTRY_VERIFY(ok.isVisible());
+        box.activateWindow(); // les alertes fermées, la fenêtre n'est pas toujours rendue active
+        QVERIFY(QTest::qWaitForWindowActive(&box));
+        double read = 0;
+        QObject::connect(&ok, &QPushButton::clicked, &box, [&] { read = whole.value(); });
+        whole.setFocus();
+        whole.selectAll();
+        QTest::keyClicks(&whole, QStringLiteral("1920/2"));
+        QCOMPARE(QApplication::focusWidget(), &whole);
+        QTest::keyClick(&whole, Qt::Key_O, Qt::AltModifier);
+        QTRY_COMPARE(read, 960.0);
+    }
+};
+
+static const UiTestsIn<UiTest440Fichiers> registered;
+#include "test_440_fichiers.moc"

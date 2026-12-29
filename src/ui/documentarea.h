@@ -102,6 +102,7 @@ signals:
     void closeRequested(int index);
     void openRequested();
     void tabMenuRequested(QWidget* view, QPoint global); // clic droit sur l'onglet d'une fenêtre flottante ou d'un cadre
+    void titleMenuRequested(QWidget* view, QPoint global); // clic droit sur la barre de titre d'une fenêtre flottante
     void floatingPressed(QWidget* view); // un appui dans cette vue rend active sa fenêtre flottante
     void panesAboutToGo(); // des cadres vont être supprimés avec le contenu de leur pied
     void panesChanged();    // les cadres ont changé

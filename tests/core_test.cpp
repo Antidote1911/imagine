@@ -9770,6 +9770,36 @@ static void testLayers()
     CHECK(!d.removeLayer(0)); // il reste toujours un calque
 }
 
+// L'image fusionnée se calcule tuile par tuile, à plusieurs : les pixels de l'affichage, sans tuile vide (PhotoCraft #32770)
+static void testMergedTilesMatchTheView()
+{
+    Document d(1100, 700);
+    d.addLayer("dessous");
+    for (int i = 0; i < 40; ++i)
+        d.layer(0).pixels.fillRect({i * 13, i * 9, 60, 40}, {uint8_t(i * 3), uint8_t(i), uint8_t(120 - i), uint8_t(130 + i)});
+    d.addLayer("dessus");
+    d.layer(1).pixels.fillRect({100, 80, 300, 200}, {90, 10, 40, 140});
+    d.layer(1).blend = BlendMode::Multiply;
+    d.layer(1).opacity = 200;
+    const auto seen = [](const Document& doc) {
+        std::vector<uint8_t> px(size_t(doc.width()) * doc.height() * 4);
+        doc.composite(doc.bounds(), px.data(), doc.width() * 4);
+        return px;
+    };
+    const std::vector<uint8_t> before = seen(d);
+    Document merged = d, flat = d;
+    CHECK(merged.mergeVisible() && merged.layerCount() == 1);
+    CHECK(seen(merged) == before);
+    CHECK(merged.layer(0).pixels.tile(4, 0) == nullptr && merged.layer(0).pixels.tile(4, 2) == nullptr);
+    flat.flatten("fond");
+    std::vector<uint8_t> paper = before;
+    for (size_t i = 0; i < paper.size(); i += 4) {
+        for (size_t k = 0; k < 3; ++k) paper[i + k] = uint8_t(std::min(255, paper[i + k] + 255 - paper[i + 3]));
+        paper[i + 3] = 255;
+    }
+    CHECK(seen(flat) == paper);
+}
+
 static void testMovedLayers()
 {
     Document d(300, 300);
@@ -23686,6 +23716,155 @@ static void testImageAssetNames()
     CHECK(img::web::assetPathSafe("icons/bar.png", &parts) && parts.size() == 2);
     for (const char* bad : {"../x.png", "a//b.png", "c:/x.png", "a/./b.png", "dossier./x.png", "CON.png", "lpt1", "a\\..\\b.png", "/x.png"})
         CHECK(!img::web::assetPathSafe(bad));
+}
+
+// Fichiers OpenEXR profonds (PhotoCraft #1021) : une liste d'échantillons par pixel, fondue du plus proche au plus lointain
+namespace exrfix {
+struct Deep {
+    int w = 1, h = 1, tile = 0;         // tile : tuiles carrées de ce côté, 0 pour des lignes
+    int compression = 0;                // 0 sans, 1 RLE, 2 ZIPS
+    std::vector<std::string> channels;  // triées par nom
+    std::vector<std::vector<std::vector<float>>> pixels; // les échantillons de chaque pixel, une valeur par couche
+    bool wholeTables = false;           // les tables des tuiles du bord gardent la taille d'une tuile
+};
+void put64(std::vector<uint8_t>& v, uint64_t x)
+{
+    put32(v, static_cast<uint32_t>(x));
+    put32(v, static_cast<uint32_t>(x >> 32));
+}
+void putFloat(std::vector<uint8_t>& v, float x)
+{
+    uint32_t u;
+    std::memcpy(&u, &x, 4);
+    put32(v, u);
+}
+std::vector<uint8_t> packed(const std::vector<uint8_t>& raw, int compression)
+{
+    if (!compression || raw.empty()) return raw;
+    std::vector<uint8_t> split(raw.size()), out;
+    for (size_t i = 0; i < raw.size(); ++i) split[i % 2 ? (raw.size() + 1) / 2 + i / 2 : i / 2] = raw[i];
+    for (size_t i = split.size(); i-- > 1;) split[i] = static_cast<uint8_t>(split[i] - split[i - 1] + 128);
+    if (compression == 1) {
+        for (size_t i = 0; i < split.size();) {
+            size_t n = 1;
+            while (i + n < split.size() && n < 128 && split[i + n] == split[i]) ++n;
+            out.push_back(static_cast<uint8_t>(n > 1 ? n - 1 : 255)); // une suite, ou un octet seul
+            out.push_back(split[i]);
+            i += n;
+        }
+    } else {
+        uLongf n = compressBound(static_cast<uLong>(split.size()));
+        out.resize(n);
+        compress(out.data(), &n, split.data(), static_cast<uLong>(split.size()));
+        out.resize(n);
+    }
+    return out.size() < raw.size() ? out : raw;
+}
+std::vector<uint8_t> file(const Deep& d)
+{
+    std::vector<uint8_t> v{0x76, 0x2f, 0x31, 0x01}, ch, box;
+    put32(v, 0x802u);
+    for (const std::string& n : d.channels) {
+        ch.insert(ch.end(), n.begin(), n.end());
+        ch.push_back(0);
+        for (const uint32_t x : {2u, 0u, 1u, 1u}) put32(ch, x);
+    }
+    ch.push_back(0);
+    attr(v, "channels", "chlist", ch);
+    attr(v, "compression", "compression", {static_cast<uint8_t>(d.compression)});
+    for (const int x : {0, 0, d.w - 1, d.h - 1}) put32(box, static_cast<uint32_t>(x));
+    attr(v, "dataWindow", "box2i", box);
+    attr(v, "displayWindow", "box2i", box);
+    const std::string type = d.tile ? "deeptile" : "deepscanline";
+    attr(v, "type", "string", std::vector<uint8_t>(type.begin(), type.end()));
+    const int bw = d.tile ? d.tile : d.w, bh = d.tile ? d.tile : 1, across = (d.w + bw - 1) / bw, down = (d.h + bh - 1) / bh;
+    if (d.tile) {
+        std::vector<uint8_t> t;
+        put32(t, static_cast<uint32_t>(d.tile));
+        put32(t, static_cast<uint32_t>(d.tile));
+        t.push_back(0);
+        attr(v, "tiles", "tiledesc", t);
+    }
+    std::vector<uint8_t> n;
+    put32(n, static_cast<uint32_t>(across * down));
+    attr(v, "chunkCount", "int", n);
+    v.push_back(0);
+    const size_t table = v.size();
+    v.resize(v.size() + 8 * static_cast<size_t>(across * down));
+    for (int by = 0; by < down; ++by)
+        for (int bx = 0; bx < across; ++bx) {
+            std::vector<uint8_t> counts, data;
+            for (int y = by * bh; y < std::min(d.h, (by + 1) * bh); ++y) {
+                uint32_t total = 0;
+                const auto each = [&](const auto& f) {
+                    for (int x = bx * bw; x < std::min(d.w, (bx + 1) * bw); ++x) f(d.pixels[static_cast<size_t>(y * d.w + x)]);
+                };
+                each([&](const auto& samples) { put32(counts, total += static_cast<uint32_t>(samples.size())); });
+                for (size_t c = 0; c < d.channels.size(); ++c)
+                    each([&](const auto& samples) { for (const auto& s : samples) putFloat(data, s[c]); });
+            }
+            if (d.wholeTables) counts.resize(static_cast<size_t>(bw * bh) * 4);
+            for (size_t b = 0; b < 8; ++b) v[table + 8 * static_cast<size_t>(by * across + bx) + b] = static_cast<uint8_t>(uint64_t(v.size()) >> (8 * b));
+            if (d.tile)
+                for (const int x : {bx, by, 0, 0}) put32(v, static_cast<uint32_t>(x));
+            else put32(v, static_cast<uint32_t>(by));
+            const auto a = packed(counts, d.compression), b = packed(data, d.compression);
+            put64(v, a.size());
+            put64(v, b.size());
+            put64(v, data.size());
+            v.insert(v.end(), a.begin(), a.end());
+            v.insert(v.end(), b.begin(), b.end());
+        }
+    return v;
+}
+} // namespace exrfix
+
+static void testDeepExr()
+{
+    std::string error;
+    img::FlatImage out;
+    const auto near = [&](size_t pixel, std::array<float, 4> want) {
+        const auto* p = reinterpret_cast<const float*>(out.at(pixel));
+        for (size_t c = 0; c < 4; ++c)
+            if (std::abs(p[c] - want[c]) > 1e-5f) return false;
+        return true;
+    };
+    // Rouge à moitié opaque devant du vert opaque, rangés à l'envers ; rien ; un seul échantillon translucide, plus vif que le blanc
+    exrfix::Deep d{.w = 3, .h = 2, .channels = {"A", "B", "G", "R", "Z"}};
+    const std::vector<std::vector<float>> mixed{{1, 0, 1, 0, 9}, {.5f, 0, 0, .5f, 2}}, bright{{.5f, 0, 0, 2, 1}};
+    d.pixels = {mixed, {}, bright, bright, mixed, {}};
+    for (const int compression : {0, 1, 2}) {
+        d.compression = compression;
+        CHECK(img::decodeExr(exrfix::file(d), out, error));
+        CHECK(out.width == 3 && out.height == 2 && out.alpha && out.format == (img::PixelFormat{img::ColorMode::Rgb, img::SampleType::F32}) && out.warnings.size() == 1);
+        for (const size_t at : {size_t(0), size_t(4)}) CHECK(near(at, {.5f, .5f, 0, 1}));
+        for (const size_t at : {size_t(1), size_t(5)}) CHECK(near(at, {0, 0, 0, 0}));
+        for (const size_t at : {size_t(2), size_t(3)}) CHECK(near(at, {4, 0, 0, .5f}));
+    }
+    // Tuiles, celles du bord plus petites, dont la table peut garder la taille d'une tuile entière
+    d.tile = 2;
+    for (const int compression : {0, 1, 2})
+        for (const bool whole : {false, true}) {
+            d.compression = compression;
+            d.wholeTables = whole;
+            CHECK(img::decodeExr(exrfix::file(d), out, error) && near(0, {.5f, .5f, 0, 1}) && near(2, {4, 0, 0, .5f}) && near(3, {4, 0, 0, .5f}) && near(4, {.5f, .5f, 0, 1}));
+        }
+    // Un gris garde son alpha (PhotoCraft #1021) ; sans alpha, le plus proche cache le reste
+    const exrfix::Deep gray{.channels = {"A", "Y", "Z"}, .pixels = {{{.5f, .25f, 1}}}}, solid{.channels = {"Y", "Z"}, .pixels = {{{.75f, 5}, {.25f, 1}}}};
+    CHECK(img::decodeExr(exrfix::file(gray), out, error) && out.alpha && near(0, {.5f, .5f, .5f, .5f}));
+    CHECK(img::decodeExr(exrfix::file(solid), out, error) && !out.alpha && reinterpret_cast<const float*>(out.at(0))[0] == .25f);
+    // Compression refusée, table décroissante, fichier coupé à n'importe quel octet : une raison, jamais un plantage
+    exrfix::Deep zip = gray;
+    zip.compression = 3;
+    CHECK(!img::decodeExr(exrfix::file(zip), out, error) && error.find("profondes") != std::string::npos);
+    d.tile = 0;
+    d.compression = 0;
+    d.wholeTables = false;
+    auto bad = exrfix::file(d);
+    for (size_t n = 8; n < bad.size(); ++n) CHECK(!img::decodeExr({bad.begin(), bad.begin() + static_cast<std::ptrdiff_t>(n)}, out, error) && !error.empty());
+    for (size_t i = 0; i + 12 <= bad.size(); ++i)
+        if (std::vector<uint8_t>(bad.begin() + static_cast<std::ptrdiff_t>(i), bad.begin() + static_cast<std::ptrdiff_t>(i + 12)) == std::vector<uint8_t>{2, 0, 0, 0, 2, 0, 0, 0, 3, 0, 0, 0}) bad[i + 4] = 1;
+    CHECK(!img::decodeExr(bad, out, error));
 }
 
 static void testExrParts()
@@ -58767,6 +58946,7 @@ static void testEllipseEdge()
 }
 
 #define CORE_TESTS(X) \
+    X(testMergedTilesMatchTheView) \
     X(testEllipseEdge) \
     X(testPatternPreviewWraps) X(testFillTurnedSources) X(testPathBlurBend) \
     X(testTinyEllipses) \
@@ -58927,7 +59107,7 @@ static void testEllipseEdge()
     X(testSeamCarve) \
     X(testGif) \
     X(testSaveForWeb) \
-    X(testExrParts) X(testTiffYcbcr) \
+    X(testExrParts) X(testDeepExr) X(testTiffYcbcr) \
     X(testPlaceNotes) \
     X(testParseScript) \
     X(testImageAssetNames) \

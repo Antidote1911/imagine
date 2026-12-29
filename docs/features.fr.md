@@ -2529,6 +2529,24 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Fluidité : Annuler et Rétablir agissent aussi depuis un champ de nombre.
 - Aplatir l'image agit sur un seul calque ordinaire.
 - Menus au clavier : Alt et une lettre, F10, puis la lettre d'une ligne ; les lettres se soulignent.
+- Clic droit sur la barre de titre d'une fenêtre de document flottante : Dupliquer, Taille de l'image, Taille de la zone
+  de travail, Informations et Imprimer, pour ce document.
+- Le menu d'un groupe de panneaux s'ouvre aussi par un clic droit sur la partie vide de la rangée d'onglets, ou sur la
+  poignée d'un groupe d'icônes.
+- Glissez le bord entre les documents et les panneaux du bas : toutes les rangées changent de hauteur.
+- **Edition › Remplir** s'ouvre sur **Contenu pris en compte** quand il y a une sélection. Alt + Annuler rend les
+  réglages d'origine.
+- **Teinte/Saturation** : le rail de chaque curseur montre les couleurs qu'il donne.
+- Panneaux Dégradés et Motifs : glissez un dossier pour le changer de place.
+- Le bouton de la forme, dans la barre d'options, montre la pointe en cours.
+- Transformation manuelle : les grandes transformations de plusieurs calques, d'un texte ou d'un objet dynamique, la
+  Déformation de la marionnette et la Déformation de perspective se calculent sans figer la fenêtre. Une progression
+  s'affiche ; Annuler ou Échap rouvre la boîte telle qu'elle était. Sur un objet dynamique, la Marionnette et la
+  Déformation de perspective se terminent en arrière-plan, sans progression.
+- Annotations : quand le panneau est réduit en icône, le bouton de la barre d'options montre si son volet est ouvert.
+- OpenEXR : les images profondes s'ouvrent, leurs échantillons fusionnés selon la profondeur. Si le fichier contient
+  aussi une image plate, c'est elle qui s'ouvre.
+- Linux : sous X11, la fenêtre se rattache à l'icône de son lanceur.
 - Dans le panneau **Caractère**, une valeur hors plage est remplacée par la plus proche.
 - Texte : outils Texte horizontal et vertical et les deux Masques de texte (`T`) : un clic pose un texte de point, un glisser un cadre de paragraphe ; police, style, taille, lissage, alignement et couleur dans la barre d'options et dans la barre des tâches contextuelle qui flotte sous le texte saisi (police, corps, couleur, alignement, texte déformé ; déplacée par sa poignée, position épinglée ou réinitialisée, Fenêtre › Barre des tâches contextuelle) ; Ctrl + Entrée ou Échap valide, Ctrl + . annule ; les calques de texte restent modifiables après une taille d'image ou une transformation ; menu Texte : lissage, orientation, Créer un tracé de travail, Convertir en forme, conversion point/paragraphe, Pixelliser le calque de texte
 - Pendant la saisie d'un texte, Alt+Retour arrière et Alt+Suppr effacent un mot. Ctrl+Maj+L, C, R, J ou F aligne tout le

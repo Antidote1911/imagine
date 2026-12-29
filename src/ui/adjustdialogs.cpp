@@ -950,11 +950,18 @@ bool AdjustDialog::run(const QString& label, bool layerCopy)
 
 namespace {
 
+// Ce que règle la boîte, sans son aperçu. Un filtre dynamique rouvert se règle sur ce qui lui arrive, pas sur ce qu'il a
+// déjà changé (PhotoCraft #9301)
+std::optional<img::Plane> adjustmentInput(Session* s)
+{
+    return s->smartFilterPending() && s->smartFilterTarget() ? s->filterInput() : s->paintTargetBeforePreview();
+}
+
 // Histogramme de la luminosité (30 R + 59 G + 11 B) des pixels du calque cible, dans la sélection
 std::array<int, 256> luminosityHistogram(Session* s)
 {
     std::array<int, 256> hist{};
-    const img::Plane* target = s->paintTarget();
+    const std::optional<img::Plane> target = adjustmentInput(s);
     if (!target) return hist;
     const img::Rect area = target->bounds().intersected(s->doc().bounds());
     if (area.empty()) return hist;
@@ -1049,7 +1056,7 @@ std::array<int, 256> belowLuminosity(Session* s, int i)
 std::array<std::array<int, 256>, 5> channelHistograms(Session* s, Adjustment::ToneSpace space = Adjustment::ToneSpace::Rgb)
 {
     std::array<std::array<int, 256>, 5> hist{};
-    const img::Plane* target = s->paintTarget();
+    const std::optional<img::Plane> target = adjustmentInput(s);
     if (!target) return hist;
     const img::Rect area = target->bounds().intersected(s->doc().bounds());
     if (area.empty()) return hist;
@@ -1719,6 +1726,9 @@ bool runHueSaturation(QWidget* parent, Session* session)
     auto* satSlider = qobject_cast<QSlider*>(dlg.form()->itemAtPosition(dlg.rowCount() - 1, 0)->widget());
     auto* lightness = dlg.addSlider(QObject::tr("Luminosité :"), -100, 100, 0);
     setHomeValue(lightness, 0);
+    // Les rails montrent ce que fait chaque curseur : les teintes, du gris à la teinte réglée, du noir au blanc
+    // (PhotoCraft #1863, #6539)
+    colorSliderTrack(qobject_cast<QSlider*>(dlg.form()->itemAtPosition(dlg.rowCount() - 1, 0)->widget()), {Qt::black, QColor(128, 128, 128), Qt::white});
     auto* bars = new HueBars(state);
     dlg.addRow(bars);
     auto* bounds = new QLabel;
@@ -1753,6 +1763,11 @@ bool runHueSaturation(QWidget* parent, Session* session)
             bounds->setText(QStringLiteral("%1°  /  %2°     —     %3°  /  %4°")
                                 .arg(angle(b[0])).arg(angle(b[1])).arg(angle(b[2])).arg(angle(b[3])));
         }
+        QList<QColor> hues;
+        for (int i = 0; i <= 6; ++i) hues << QColor::fromHsv((i * 60 + (state->colorize ? 0 : 180)) % 360, 255, 255);
+        colorSliderTrack(hueSlider, hues);
+        const int shown = qRound(r > 0 ? rangeCentre(state->ranges[r - 1]) + state->ranges[r - 1].hue : state->hue);
+        colorSliderTrack(satSlider, {QColor(128, 128, 128), QColor::fromHsv((shown % 360 + 360) % 360, 255, 255)});
         bars->update();
         const QSignalBlocker block(recorded);
         recorded->setText(QString::fromStdString(img::smartAdjustmentValue(*state)));
@@ -1919,7 +1934,7 @@ img::ChannelHistograms autoHistograms(AdjustDialog& dlg, Session* s)
         });
         return h;
     }
-    const std::optional<img::Plane> target = s->paintTargetBeforePreview();
+    const std::optional<img::Plane> target = adjustmentInput(s);
     if (!target) return h;
     const img::Document& d = s->doc();
     const img::Rect area = (d.hasSelection() ? d.selection().bounds() : d.bounds()).intersected(d.bounds());
@@ -2657,6 +2672,7 @@ bool runColorBalance(QWidget* parent, Session* session)
     AdjustDialog& dlg = AdjustDialog::create(parent, session, QObject::tr("Balance des couleurs"));
     const AdjustDialog::Owner owner(dlg);
     auto state = std::make_shared<Adjustment>(dlg.start(Adjustment::Kind::ColorBalance));
+    if (dlg.ordinary() && !dlg.atLastSettings()) state->preserveLuminosity = colorBalanceKeepsLuminosity.value_or(true);
     const Shared<int> tone(1); // tons moyens
     const Shared<bool> loading(false);
     // Groupe « Balance des couleurs » : Niveaux (trois champs), puis les trois curseurs entre couleurs opposées
@@ -2720,6 +2736,7 @@ bool runColorBalance(QWidget* parent, Session* session)
     radios->setColumnStretch(columns, 1);
     tl->addLayout(radios);
     auto* preserve = new QCheckBox(QObject::tr("Conserver la luminosité"));
+    preserve->setObjectName(QStringLiteral("colorBalanceLuminosity"));
     preserve->setChecked(state->preserveLuminosity);
     tl->addWidget(preserve);
     showTone(1);
@@ -2737,6 +2754,7 @@ bool runColorBalance(QWidget* parent, Session* session)
         state->preserveLuminosity = on;
         dlg.changed();
     });
+    if (dlg.embedded()) QObject::connect(preserve, &QCheckBox::clicked, &dlg, [](bool on) { colorBalanceKeepsLuminosity = on; });
     dlg.addRow(tones);
     dlg.setAdjustment([state] { return *state; });
     // L'état d'Aperçu est une préférence de cette boîte (PhotoCraft)
@@ -2744,6 +2762,7 @@ bool runColorBalance(QWidget* parent, Session* session)
     if (dlg.ordinary()) dlg.previewBox()->setChecked(QSettings().value(previewKey, true).toBool());
     const bool ok = dlg.run(QObject::tr("Balance des couleurs"));
     if (dlg.ordinary()) QSettings().setValue(previewKey, dlg.previewBox()->isChecked());
+    if (ok) colorBalanceKeepsLuminosity = state->preserveLuminosity;
     return ok;
 }
 
@@ -2871,9 +2890,7 @@ bool runBlackWhite(QWidget* parent, Session* session)
         std::vector<std::array<float, 3>> all;
         if (dlg.editingLayer()) {
             belowPixels(session, dlg.editedLayer(), [&](int r, int g, int b) { all.push_back({r / 255.0f, g / 255.0f, b / 255.0f}); });
-        } else if (const std::optional<img::Plane> target = session->smartFilterPending() && session->smartFilterTarget()
-                                                                 ? session->filterInput() // sous le filtre dynamique (PhotoCraft #9301)
-                                                                 : session->paintTargetBeforePreview()) {
+        } else if (const std::optional<img::Plane> target = adjustmentInput(session)) {
             const img::Rect area = target->bounds().intersected(session->doc().bounds());
             std::vector<uint8_t> row(static_cast<size_t>(std::max(area.w, 0)) * 4);
             for (int y = area.y; y < area.bottom(); ++y) {
@@ -3667,6 +3684,29 @@ QString builtinLookName(const char* id)
     return QString::fromUtf8(id);
 }
 
+namespace {
+// Une liste fermée que parcourt la molette ou les flèches : sa ligne « Charger… » n'ouvre alors rien (PhotoCraft #3304)
+class CycleWatch final : public QObject {
+public:
+    explicit CycleWatch(QComboBox* box) : QObject(box) { box->installEventFilter(this); }
+    bool cycling = false;
+
+protected:
+    bool eventFilter(QObject*, QEvent* e) override
+    {
+        if (e->type() == QEvent::Wheel) cycling = true;
+        else if (e->type() == QEvent::MouseButtonPress) cycling = false;
+        else if (e->type() == QEvent::KeyPress) {
+            const auto* key = static_cast<QKeyEvent*>(e);
+            const int k = key->key();
+            cycling = !(key->modifiers() & Qt::AltModifier) &&
+                      (k == Qt::Key_Up || k == Qt::Key_Down || k == Qt::Key_PageUp || k == Qt::Key_PageDown || k == Qt::Key_Home || k == Qt::Key_End);
+        }
+        return false;
+    }
+};
+} // namespace
+
 bool runColorLookup(QWidget* parent, Session* session)
 {
     AdjustDialog& dlg = AdjustDialog::create(parent, session, QObject::tr("Correspondance de couleurs"));
@@ -3832,8 +3872,10 @@ bool runColorLookup(QWidget* parent, Session* session)
         refresh();
         dlg.changed();
     };
+    const std::array<const CycleWatch*, 3> watch{new CycleWatch(boxes[0]), new CycleWatch(boxes[1]), new CycleWatch(boxes[2])};
     const auto activate = [=, &dlg](int row, int item) {
         if (row && item == 0) {
+            if (watch[size_t(row)]->cycling) return refresh();
             const auto path = QFileDialog::getOpenFileName(&dlg, labels[row], {}, QObject::tr("Profils ICC (*.icc *.icm *.ICC *.ICM)"));
             if (path.isEmpty()) refresh();
             else load(path, row, true);
@@ -3859,6 +3901,7 @@ bool runColorLookup(QWidget* parent, Session* session)
     QObject::connect(files, &QComboBox::activated, &dlg, [=, &dlg](int i) {
         const QStringList data = files->itemData(i).toStringList();
         if (i == 0) {
+            if (watch[0]->cycling) return refresh();
             const QString path = QFileDialog::getOpenFileName(&dlg, QObject::tr("Charger 3D LUT"), folder,
                                                               QObject::tr("Tables 3D (*.cube *.3dl *.look *.CUBE *.3DL *.LOOK)"));
             if (path.isEmpty()) refresh();
@@ -3956,7 +3999,7 @@ bool runReplaceColor(QWidget* parent, Session* session, const QColor& initial, c
     const QSize thumb = reduced.size();
     std::vector<img::Rgba8> aimed(static_cast<size_t>(thumb.width()) * static_cast<size_t>(thumb.height()));
     std::vector<uint8_t> kept(aimed.size(), 255);
-    if (const img::Plane* target = session->paintTarget())
+    if (const std::optional<img::Plane> target = adjustmentInput(session))
         for (int y = 0; y < thumb.height(); ++y)
             for (int x = 0; x < thumb.width(); ++x) {
                 const QPoint at = reduced.at(x, y);

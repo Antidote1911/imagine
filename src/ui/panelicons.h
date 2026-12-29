@@ -78,7 +78,7 @@ signals:
     // L'icône ou l'onglet du panneau id est tiré hors de sa place, bouton de la souris enfoncé
     void dragOut(const QString& id, const QPoint& globalPress);
     void expandRequested();                  // double flèche, ou double-clic sur la bande de tête
-    void headerMenuRequested(QPoint global); // clic droit sur la bande de tête
+    void headerMenuRequested(QPoint global); // clic droit sur la bande de tête ou la poignée d'un groupe
     void iconMenuRequested(const QString& id, QPoint global); // clic droit sur l'icône du panneau id
     void floatingDropped(const QByteArray& data, QPoint global); // fenêtre de panneaux lâchée ici (glisser du système)
 
