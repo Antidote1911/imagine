@@ -18,7 +18,7 @@ namespace TypeFields {
 
 struct SizeEntry {
     std::optional<double> points;
-    QString warning; // peut accompagner une mesure lue
+    QString warning;
     void warn(QWidget* parent) const;
 };
 
@@ -32,17 +32,12 @@ struct Units {
     QString format(double points) const;
     void choices(QComboBox* box, int first, double maximum) const;
     std::optional<double> readLength(const QComboBox* box) const;
-    // cents : au centième de point avant le contrôle des bornes, comme le montre la barre d'options (PhotoCraft #28398),
-    // et le nombre devant l'autre marque décimale y est gardé (#19767)
+    // cents : au centième de point avant le contrôle des bornes, comme le montre la barre d'options (PhotoCraft #28398)
     SizeEntry readSize(const QComboBox* box, bool cents = false) const;
     double atEnd(double length, double low, double high) const;
     SizeEntry outOfRange(double points = 0, double low = 0.01, double high = 1296) const; // la borne la plus proche et son alerte
     bool operator==(const Units&) const = default;
 };
-
-// Seule la marque décimale de la région se lit. L'autre, point ou virgule, arrête la lecture : rend le nombre qui la précède, NaN
-// s'il n'y en a pas, rien si le texte ne l'a pas (PhotoCraft #19767)
-std::optional<double> leadingNumber(const QString& text);
 
 QString rangeWarning(const QString& low, const QString& high); // « Une valeur comprise entre… »
 

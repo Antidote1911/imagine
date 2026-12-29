@@ -242,48 +242,32 @@ private slots:
         QCOMPARE(c->viewAngle(), 0.);
     }
 
-    // Recadrage et Corps : l'autre marque décimale arrête la lecture au nombre qui la précède, avec l'alerte (PhotoCraft #19767)
-    void otherDecimalMarkIsAlerted()
+    // Recadrage et Corps : le point et la virgule se lisent dans toutes les régions ; les champs du Recadrage montrent la marque
+    // de la région. Écart voulu avec PhotoCraft #19767, qui s'arrête à l'autre marque
+    void bothDecimalMarksAreRead()
     {
         const auto restore = qScopeGuard([locale = QLocale()] { QLocale::setDefault(locale); });
-        for (const auto& [region, mark, other] : {std::tuple{"fr_FR", ',', '.'}, std::tuple{"en_US", '.', ','}}) {
+        for (const auto& [region, mark] : {std::pair{"fr_FR", ','}, std::pair{"en_US", '.'}}) {
             QLocale::setDefault(QLocale(QLatin1String(region)));
             MainWindow w;
             QVERIFY(shown(w));
             CanvasWidget* c = w.newDocument(400, 300, true);
             Alerts alerts;
-            const auto told = [&](bool invalid) {
-                const QStringList seen = std::exchange(alerts.told, {});
-                return invalid ? seen.size() == 1 && seen[0].startsWith(QStringLiteral("Saisie numérique incorrecte")) &&
-                                     seen[0].endsWith(QStringLiteral("La dernière valeur valide a été rétablie."))
-                               : seen.isEmpty();
-            };
-            const auto text = [&](QString t) { return t.replace(QLatin1Char('d'), QLatin1Char(mark)).replace(QLatin1Char('o'), QLatin1Char(other)); };
             w.setTool(Tool::Crop);
             CropSettings& crop = w.tools().crop;
             auto* width = w.findChild<QLineEdit*>(QStringLiteral("cropWidth"));
-            auto* dpi = w.findChild<QLineEdit*>(QStringLiteral("cropResolution"));
-            for (const auto& [typed, kept, invalid] : {std::tuple{"1d5", 1.5, false}, std::tuple{"2o5", 2., true}, std::tuple{"1o500", 1., true},
-                                                       std::tuple{"o5", 1., true}, std::tuple{"3d25", 3.25, false}}) {
-                enter(width, text(QString::fromLatin1(typed)));
-                QCOMPARE(crop.sideWidth, kept);
-                QVERIFY2(told(invalid), typed);
-            }
-            QCOMPARE(width->text(), text(QStringLiteral("3d25"))); // le champ montre la marque qu'il relit
             auto* preset = w.findChild<QComboBox*>(QStringLiteral("cropPreset"));
+            for (const char* typed : {"3.25", "3,25"}) {
+                enter(width, QStringLiteral("1"));
+                enter(width, QString::fromLatin1(typed));
+                QCOMPARE(crop.sideWidth, 3.25);
+                QCOMPARE(width->text(), QStringLiteral("3%125").arg(QLatin1Char(mark)));
+            }
             emit preset->activated(preset->findText(QStringLiteral("L x H x Résolution")));
-            enter(width, QStringLiteral("2 in"));
-            QVERIFY(told(false));
-            enter(width, text(QStringLiteral("1o000 px"))); // l'unité tapée après n'est pas lue
-            QVERIFY(crop.width == (CropLength{1, 1}));
-            QVERIFY(told(true));
-            enter(width, text(QStringLiteral("12d345 in")));
-            QVERIFY(crop.width == (CropLength{12.345, 1}));
-            QVERIFY(told(false));
-            for (const char* typed : {"118d11", "118o11"}) { // la Résolution lit les deux
-                enter(dpi, text(QString::fromLatin1(typed)));
-                QCOMPARE(crop.resolution, 118.11);
-                QVERIFY2(told(false), typed);
+            for (const char* typed : {"12.345 in", "12,345 in"}) {
+                enter(width, QStringLiteral("2 in"));
+                enter(width, QString::fromLatin1(typed));
+                QVERIFY(crop.width == (CropLength{12.345, 1}));
             }
             w.setTool(Tool::Type);
             QComboBox* size = nullptr;
@@ -292,12 +276,12 @@ private slots:
                     if (b->isVisible()) size = b;
                 return size != nullptr;
             }()));
-            for (const auto& [typed, kept, invalid] : {std::tuple{"50", 50., false}, std::tuple{"12o5", 12., true}, std::tuple{"1o000", 1., true},
-                                                       std::tuple{"12d5", 12.5, false}, std::tuple{"o5", 12.5, true}}) {
-                enter(size->lineEdit(), text(QString::fromLatin1(typed)));
-                QCOMPARE(double(w.tools().text.size), kept);
-                QVERIFY2(told(invalid), typed);
+            for (const char* typed : {"12.5", "12,5"}) {
+                enter(size->lineEdit(), QStringLiteral("50"));
+                enter(size->lineEdit(), QString::fromLatin1(typed));
+                QCOMPARE(double(w.tools().text.size), 12.5);
             }
+            QVERIFY2(alerts.told.isEmpty(), qPrintable(alerts.told.join(QLatin1Char('|'))));
             c->session()->setUnsaved(false);
         }
     }
