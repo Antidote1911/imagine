@@ -2148,6 +2148,7 @@ void Session::setActiveLayer(int i, bool reveal)
     if (reveal)
         for (int g = doc_.parentOf(i); g >= 0; g = doc_.parentOf(g)) doc_.layer(g).expanded = true;
     editingMask_ = false; // un autre calque : la cible redevient ses pixels
+    iconTarget_ = 0;
     vectorMaskTarget_ = 0;
     jointAlpha_ = -1;
     leaveFilterMask();
@@ -10524,6 +10525,8 @@ void Session::setEditingMask(bool on)
     if (editingFilterMask_) setEditingFilterMask(false);
     const bool vector = editingVectorMask();
     vectorMaskTarget_ = 0;
+    const uint64_t target = !on && activeIsAdjustment() ? doc_.activeLayer()->uid : 0;
+    const bool icon = std::exchange(iconTarget_, target) != target;
     // Un calque de réglage n'a que son masque ; une forme a aussi son tracé, qu'une transformation peut viser
     on = (on || (activeIsAdjustment() && !doc_.activeLayer()->shape)) && hasMask();
     // Clic sur la vignette du calque : le masque seul quitte l'écran (Photoshop)
@@ -10532,7 +10535,7 @@ void Session::setEditingMask(bool on)
         emit pixelsChanged(docRect());
     }
     if (on == editingMask_) {
-        if (vector) emit layersChanged();
+        if (vector || icon) emit layersChanged();
         return;
     }
     beforeTargetChange();

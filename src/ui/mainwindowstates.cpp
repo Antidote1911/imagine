@@ -536,8 +536,8 @@ void MainWindow::updateActions()
         commands_[QStringLiteral("layer.linkByProperty")]->setEnabled(s && s->canLinkByProperty());
         commands_[QStringLiteral("layer.hideLayers")]->setText(s && s->selectedLayersHidden() ? tr("Afficher les calques") : tr("Masquer les calques"));
         commands_[QStringLiteral("edit.stroke")]->setEnabled(s && s->canStroke());
-        // Grisés quand un masque de fusion est la cible (PhotoCraft #18232)
-        for (const char* id : {"edit.defineBrushPreset", "edit.definePattern"}) commands_[QLatin1String(id)]->setEnabled(s && !s->editingMask());
+        // Grisés quand un masque de fusion est la cible (PhotoCraft #18232), pas l'icône d'un réglage (#18822)
+        for (const char* id : {"edit.defineBrushPreset", "edit.definePattern"}) commands_[QLatin1String(id)]->setEnabled(s && (!s->editingMask() || s->adjustmentIconChosen()));
     // Définir un motif : sans sélection ou avec un seul rectangle net (PhotoCraft)
     if (s && s->doc().hasSelection() && !s->patternTooLarge() && !s->doc().selection().sharpRect()) commands_[QStringLiteral("edit.definePattern")]->setEnabled(false);
         commands_[QStringLiteral("select.transformSelection")]->setEnabled(s && s->doc().hasSelection() && !s->isTransforming());

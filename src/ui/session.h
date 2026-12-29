@@ -622,6 +622,8 @@ public:
     void setMaskLinked(bool on, int layer = -1, int mask = -1);
     // Un calque de réglage n'a pas de pixels : son masque est toujours la cible
     bool maskChosen() const { return editingMask_ && hasMask(); } // la vignette du masque elle-même, pas le masque d'un réglage par défaut
+    // Réglage dont l'icône, pas le masque, a été cliquée : la peinture vise encore le masque, Définir une forme et un motif l'image (PhotoCraft #18822)
+    bool adjustmentIconChosen() const { return activeIsAdjustment() && iconTarget_ == doc_.activeLayer()->uid && maskView() != 1; }
     bool editingMask() const { return alphaTarget() < 0 && (((editingMask_ || activeIsAdjustment()) && hasMask()) || editingFilterMask()); }
     // Masque filtrant (filtres dynamiques) de l'objet dynamique actif, cible des outils et des filtres
     bool editingFilterMask() const;
@@ -2228,6 +2230,7 @@ private:
     int layerCounter_ = 0;
     std::optional<uint64_t> frameBoth_; // le cadre et son contenu partagent une seule ligne dans Calques
     bool editingMask_ = false;
+    uint64_t iconTarget_ = 0;  // le calque d'adjustmentIconChosen(), jusqu'au prochain choix de cible
     uint64_t channelMask_ = 0; // calque dont le masque a été choisi dans le panneau Couches
     uint64_t contentsShown_ = 0;    // le calque de vectorMaskShown()
     img::LayerMask* maskAt(img::Layer* layer, int k); // k = -1 : le masque choisi du calque actif, le premier d'un autre
