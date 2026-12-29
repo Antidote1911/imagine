@@ -2477,9 +2477,51 @@ void smartBlurOn(FloatImage& px, FloatImage* black, const std::array<float, 4>& 
     const FloatImage src = px, ink = black ? *black : FloatImage();
     // Bords de l'image répétés, comme pour les autres filtres de voisinage (sinon le bord du document serait un contour)
     const auto at = [&](int x, int y) { return (static_cast<size_t>(std::clamp(y, 0, h - 1)) * w + std::clamp(x, 0, w - 1)) * 4; };
+    // Loin des bords, en Normal : un voisin à la fois pour toute une suite de pixels, sans branche. Chaque pixel ajoute les mêmes
+    // valeurs dans le même ordre, l'image est donc la même, plusieurs fois plus vite (PhotoCraft #7921)
+    constexpr size_t kRun = 256;
+    const bool runs = mode == SmartBlurMode::Normal && !black && offs.size() >= 64 && w > 2 * ri && h > 2 * ri;
+    std::array<std::vector<float>, 4> planes;
+    if (runs)
+        for (size_t c = 0; c < 4; ++c) {
+            planes[c].resize(src.size() / 4);
+            eachPixel(planes[c].size(), [&](size_t i) { planes[c][i] = src[i * 4 + c]; });
+        }
+    const auto quick = [&](int x0, int y, size_t n) {
+        std::array<float, kRun> r1{}, g1{}, b1{}, a1{};
+        const size_t here = at(x0, y) / 4;
+        const float *r0 = &planes[0][here], *g0 = &planes[1][here], *b0 = &planes[2][here];
+        for (const auto& [dx, dy, weight] : offs) {
+            const size_t there = at(x0 + dx, y + dy) / 4;
+            const float *rq = &planes[0][there], *gq = &planes[1][there], *bq = &planes[2][there], *aq = &planes[3][there];
+            for (size_t i = 0; i < n; ++i) {
+                const float r2 = rq[i], g2 = gq[i], b2 = bq[i], a = aq[i] * weight;
+                // Le masque ôte ce que la condition écarterait : le compilateur ne fait plusieurs pixels à la fois qu'ainsi
+                const uint32_t kept = (std::abs(r2 - r0[i]) > t ? 0u : ~0u) & (std::abs(g2 - g0[i]) > t ? 0u : ~0u) & (std::abs(b2 - b0[i]) > t ? 0u : ~0u);
+                const auto only = [kept](float v) { return std::bit_cast<float>(std::bit_cast<uint32_t>(v) & kept); };
+                r1[i] += only(r2 * a);
+                g1[i] += only(g2 * a);
+                b1[i] += only(b2 * a);
+                a1[i] += only(a);
+            }
+        }
+        float* o = &px[(static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x0)) * 4];
+        for (size_t i = 0; i < n; ++i) {
+            const bool some = a1[i] > 1e-9f;
+            o[i * 4] = some ? r1[i] / a1[i] : 0;
+            o[i * 4 + 1] = some ? g1[i] / a1[i] : 0;
+            o[i * 4 + 2] = some ? b1[i] / a1[i] : 0;
+        }
+        return static_cast<int>(n);
+    };
     parallelFor(static_cast<size_t>(h), [&](size_t yy) {
         const int y = static_cast<int>(yy);
+        const bool inside = runs && y >= ri && y < h - ri;
         for (int x = 0; x < w; ++x) {
+            if (inside && x >= ri && x < w - ri) {
+                x += quick(x, y, std::min(kRun, static_cast<size_t>(w - ri - x))) - 1;
+                continue;
+            }
             float* o = &px[(static_cast<size_t>(y) * w + x) * 4];
             float* k = black ? &(*black)[(static_cast<size_t>(y) * w + x) * 4] : nullptr;
             const size_t here = at(x, y);
