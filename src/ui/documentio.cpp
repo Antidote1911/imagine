@@ -15,6 +15,7 @@
 #include "orafile.h"
 #include "pdfsave.h"
 #include "psdfiles.h"
+#include "rawbytes.h"
 #include "session.h"
 
 #include <QCoreApplication>
@@ -39,6 +40,7 @@ static const char* const kNativeSuffix = "imagine";
 
 std::optional<bool> readLayered(const QString& path, const QString& format, img::Document& doc, QString& error, QStringList& notes, const std::function<bool()>& wait)
 {
+    if (const auto layout = rawbytes::layout(format)) return rawbytes::read(path, *layout, doc, error);
     if (format == QLatin1String(kNativeSuffix) || (format.isEmpty() && QFileInfo(path).suffix().toLower() == QLatin1String(kNativeSuffix)))
         return Session::readNative(path, doc, error);
     if (psdfiles::isSuffix(format) || (format.isEmpty() && psdfiles::matches(path))) return psdfiles::read(path, doc, error, &notes);

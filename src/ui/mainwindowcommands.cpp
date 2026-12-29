@@ -49,6 +49,7 @@
 #include "printdialog.h"
 #include "propertylinkdialog.h"
 #include "psdfiles.h"
+#include "rawbytes.h"
 #include "rawopen.h"
 #include "renderdialogs.h"
 #include "saveformats.h"
@@ -2181,6 +2182,8 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
                  formats << QStringLiteral("ora") << QStringLiteral("kra") << QStringLiteral("xcf") << QStringLiteral("pdn");
                  filters << QStringLiteral("Affinity (*)");
                  formats << QStringLiteral("af");
+                 filters << QStringLiteral("Photoshop Raw (*)");
+                 formats << QLatin1String(rawbytes::kFormat);
                  for (const QString& f : imageio::readableSuffixes()) {
                      if (f == QLatin1String("pdf") || f == QLatin1String("eps") || psdfiles::isSuffix(f)) continue;
                      filters << QStringLiteral("%1 (*)").arg(f.toUpper());
@@ -2192,7 +2195,13 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
                  dlg.setObjectName(QStringLiteral("openAsDialog"));
                  if (dlg.exec() != QDialog::Accepted || dlg.selectedFiles().isEmpty()) return actionsPanel_->dropCommand();
                  const qsizetype k = filters.indexOf(dlg.selectedNameFilter());
-                 const QString path = dlg.selectedFiles().first(), format = formats.value(k < 0 ? 0 : k);
+                 const QString path = dlg.selectedFiles().first();
+                 QString format = formats.value(k < 0 ? 0 : k);
+                 if (format == QLatin1String(rawbytes::kFormat)) { // rien dans le fichier ne dit sa taille
+                     const auto layout = rawbytes::ask(this, path);
+                     if (!layout) return actionsPanel_->dropCommand();
+                     format = layout->text();
+                 }
                  recordOpen(openFile(path, format) ? QStringList{path} : QStringList(), format);
              },
                                              false});

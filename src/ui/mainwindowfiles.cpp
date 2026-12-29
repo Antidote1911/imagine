@@ -38,6 +38,7 @@
 #include "patternpicker.h"
 #include "pdfsave.h"
 #include "psdfiles.h"
+#include "rawbytes.h"
 #include "rawopen.h"
 #include "rawseries.h"
 #include "recovery.h"
@@ -162,7 +163,7 @@ static QString openFailure(const QString& path, const QString& format, const QSt
 {
     const QString name = QFileInfo(path).fileName();
     return format.isEmpty() ? MainWindow::tr("« %1 » n'a pas pu être ouvert :\n%2").arg(name, why)
-                            : MainWindow::tr("« %1 » n'a pas pu être ouvert au format %2 :\n%3").arg(name, format.toUpper(), why);
+                            : MainWindow::tr("« %1 » n'a pas pu être ouvert au format %2 :\n%3").arg(name, rawbytes::layout(format) ? QStringLiteral("Photoshop Raw") : format.toUpper(), why);
 }
 
 bool MainWindow::readDocument(const QString& path, img::Document& doc, const QString& format, QString* failure, bool asStored, bool preview, bool placed)

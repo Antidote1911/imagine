@@ -40336,6 +40336,89 @@ Data points must be set before measurements can be recorded.</translation>
     </message>
 </context>
 <context>
+    <name>RawBytes</name>
+    <message>
+        <source>Ces dimensions demandent %1 octets, le fichier en a %2.</source>
+        <translation>This size takes %1 bytes, the file has %2.</translation>
+    </message>
+    <message>
+        <source>Image trop grande.</source>
+        <translation>Image too large.</translation>
+    </message>
+    <message>
+        <source>Options Photoshop Raw</source>
+        <translation>Photoshop Raw Options</translation>
+    </message>
+    <message>
+        <source>Description de « %1 » (%2 octets)</source>
+        <translation>Describe “%1” (%2 bytes)</translation>
+    </message>
+    <message>
+        <source>Largeur :</source>
+        <translation>Width:</translation>
+    </message>
+    <message>
+        <source>Hauteur :</source>
+        <translation>Height:</translation>
+    </message>
+    <message>
+        <source> pixels</source>
+        <translation> pixels</translation>
+    </message>
+    <message>
+        <source>Couches :</source>
+        <translation>Channels:</translation>
+    </message>
+    <message>
+        <source>1 (niveaux de gris)</source>
+        <translation>1 (Grayscale)</translation>
+    </message>
+    <message>
+        <source>3 (RVB)</source>
+        <translation>3 (RGB)</translation>
+    </message>
+    <message>
+        <source>Entrelacé</source>
+        <translation>Interleaved</translation>
+    </message>
+    <message>
+        <source>Profondeur :</source>
+        <translation>Depth:</translation>
+    </message>
+    <message>
+        <source>8 bits</source>
+        <translation>8 bits</translation>
+    </message>
+    <message>
+        <source>16 bits</source>
+        <translation>16 bits</translation>
+    </message>
+    <message>
+        <source>Ordre des octets :</source>
+        <translation>Byte order:</translation>
+    </message>
+    <message>
+        <source>En-tête :</source>
+        <translation>Header:</translation>
+    </message>
+    <message>
+        <source> octets</source>
+        <translation> bytes</translation>
+    </message>
+    <message>
+        <source>Indiquez une largeur et une hauteur.</source>
+        <translation>Enter a width and a height.</translation>
+    </message>
+    <message>
+        <source>OK</source>
+        <translation>OK</translation>
+    </message>
+    <message>
+        <source>Annuler</source>
+        <translation>Cancel</translation>
+    </message>
+</context>
+<context>
     <name>RawOpen</name>
     <message>
         <source>Paramètres RAW par défaut</source>
