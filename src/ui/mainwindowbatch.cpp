@@ -290,10 +290,28 @@ int MainWindow::exportLayers(Session* s, const QString& dir, const QString& pref
     std::vector<Session::LayerFile> files = s->layerFileNames(prefix, visibleOnly);
     if (fileexport::suffix(format) == QLatin1String("png")) // un PNG a des tirets pour les espaces (PhotoCraft)
         for (Session::LayerFile& f : files) f.name.replace(QLatin1Char(' '), QLatin1Char('-'));
+    // Un calque de réglage n'a pas de pixels à lui : un fichier vide en PNG et en JPEG, s'il est hors des groupes et que son
+    // masque ne cache rien, aucun ailleurs (PhotoCraft #13966)
+    const bool blank = fileexport::suffix(format) == QLatin1String("png") || format == QLatin1String("jpg");
+    std::erase_if(files, [&](const Session::LayerFile& f) {
+        const img::Layer& l = s->doc().layer(f.layer);
+        const bool masked = l.vmask || (l.mask && (!l.mask->more.empty() || l.mask->inverted || (l.mask->enabled && (l.mask->outside() < 255 || !l.mask->bounds().empty()))));
+        return l.adjustment && (!blank || masked || l.depth > 0);
+    });
+    // Un nom qu'aucun disque n'accepte arrête tout avant le premier fichier (PhotoCraft #15201)
+    for (const Session::LayerFile& f : files)
+        if (const QString name = f.name + QLatin1Char('.') + fileexport::suffix(format); QFile::encodeName(name).size() > 255) {
+            QMessageBox::warning(this, tr("Exportation impossible"),
+                                 tr("Le nom du fichier du calque « %1 » dépasse 255 octets. Raccourcissez le nom du calque ou le préfixe.").arg(QString::fromStdString(s->doc().layer(f.layer).name)));
+            return -1;
+        }
+    // Un TIFF sans compression ou en LZW est posé sur du blanc (PhotoCraft #13967)
+    const bool white = format == QLatin1String("tif") && (tiff == img::TiffCompression::None || tiff == img::TiffCompression::Lzw) &&
+                       s->doc().color.format.mode == img::ColorMode::Rgb && s->doc().color.format.sample != img::SampleType::F32;
     for (const Session::LayerFile& f : files) {
-        if (s->doc().layer(f.layer).adjustment) continue; // un calque de réglage n'a pas de pixels à lui (PhotoCraft)
         if (format == QLatin1String("psd")) { // le calque lui-même, dans ses groupes (PhotoCraft)
-            const auto one = psdfiles::layerDocument(s->doc(), f.layer, trim);
+            auto one = psdfiles::layerDocument(s->doc(), f.layer, trim);
+            if (!one) one = psdfiles::layerDocument(s->doc(), f.layer, false);
             if (!one) continue;
             QString why;
             if (!psdfiles::write(dir + QLatin1Char('/') + f.name + QStringLiteral(".psd"), *one, why)) {
@@ -305,7 +323,8 @@ int MainWindow::exportLayers(Session* s, const QString& dir, const QString& pref
         }
         QPoint corner;
         QImage image = s->renderLayerAlone(f.layer, trim, &corner);
-        if (image.isNull()) continue; // calque vide, rogné à rien
+        if (image.isNull()) image = s->renderLayerAlone(f.layer, false, &corner); // calque vide : rien à rogner (PhotoCraft)
+        if (image.isNull()) continue;
         if (format == QLatin1String("pdf")) {
             // Le calque seul ; un texte ou une forme simple y reste en vecteurs
             img::Document one = s->doc();
@@ -335,7 +354,7 @@ int MainWindow::exportLayers(Session* s, const QString& dir, const QString& pref
         if (format == QLatin1String("tif") && tiff == img::TiffCompression::Jpeg) {
             o.tiffTransparency = false;
             o.tiffLayout.jpegQuality = jpegQuality >= 0 ? jpegQuality : img::jpegQualityStep(o.quality);
-        }
+        } else if (white) o.tiffTransparency = false;
         o.embed = icc;
         const QString path = QDir(dir).filePath(f.name + QLatin1Char('.') + fileexport::suffix(format));
         QString why;
@@ -352,6 +371,10 @@ void MainWindow::layersToFiles()
 {
     Session* s = idleSession();
     if (!s) return;
+    if (s->doc().layerCount() == 1 && s->doc().hasBackground()) { // rien à séparer (PhotoCraft #13968)
+        QMessageBox::warning(this, tr("Calques vers fichiers"), tr("Cette commande demande un document à plusieurs calques."));
+        return;
+    }
     // La boîte de Photoshop : Destination, Préfixe du nom de fichier, Calques visibles uniquement, Type de fichier,
     // Inclure le profil ICC, options du format, Rogner les calques
     QDialog dlg(this);

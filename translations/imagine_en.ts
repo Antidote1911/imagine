@@ -12023,6 +12023,14 @@ Fill: %3%</translation>
 <context>
     <name>MainWindow</name>
     <message>
+        <source>Le nom du fichier du calque « %1 » dépasse 255 octets. Raccourcissez le nom du calque ou le préfixe.</source>
+        <translation>The file name of layer “%1” is longer than 255 bytes. Shorten the layer name or the prefix.</translation>
+    </message>
+    <message>
+        <source>Cette commande demande un document à plusieurs calques.</source>
+        <translation>This command needs a document with multiple layers.</translation>
+    </message>
+    <message>
         <source>Définir les points de données…</source>
         <translation>Set Data Points…</translation>
     </message>
