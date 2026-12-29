@@ -25943,8 +25943,8 @@ Use higher values to reduce the shakiness of brush strokes</translation>
         <translation>Logical Units:</translation>
     </message>
     <message>
-        <source>%1 px = %2 %3</source>
-        <translation>%1 px = %2 %3</translation>
+        <source>%1 pixel(s) = %2 %3</source>
+        <translation>%1 pixel(s) = %2 %3</translation>
     </message>
     <message>
         <source>Enregistrer l’échelle prédéfinie…</source>

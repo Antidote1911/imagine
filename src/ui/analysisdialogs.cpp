@@ -11,6 +11,7 @@
 #include <QCheckBox>
 #include <QKeyEvent>
 #include <QMouseEvent>
+#include <QPainter>
 #include <QPointer>
 #include <QComboBox>
 #include <QDialog>
@@ -30,12 +31,29 @@
 #include <QScrollBar>
 #include <QSettings>
 #include <QSignalBlocker>
+#include <QStyle>
 #include <QVBoxLayout>
 
 #include <algorithm>
 #include <functional>
 
 namespace {
+
+// Une ligne dont la fin trop longue devient « … » : elle n'élargit jamais sa boîte (PhotoCraft #17414)
+class ElidedLine final : public QLabel {
+public:
+    ElidedLine() { setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed); }
+    QSize sizeHint() const override { return {1, fontMetrics().height()}; }
+    QSize minimumSizeHint() const override { return sizeHint(); }
+
+protected:
+    void paintEvent(QPaintEvent*) override
+    {
+        QPainter p(this);
+        style()->drawItemText(&p, rect(), Qt::AlignLeft | Qt::AlignVCenter | Qt::TextSingleLine, palette(), isEnabled(),
+                              fontMetrics().elidedText(text(), Qt::ElideRight, width()), foregroundRole());
+    }
+};
 
 // OK et Annuler à droite, avec les boutons de Photoshop placés dessous
 QVBoxLayout* buttonColumn(QDialog& dlg, QHBoxLayout* root)
@@ -367,7 +385,8 @@ QDialog* measurementScaleDialog(CanvasWidget* canvas, std::function<void(const i
     auto* units = new QLineEdit(QString::fromStdString(current.units));
     units->setObjectName(QStringLiteral("measurementScaleUnits"));
     form->addRow(QObject::tr("Unités logiques :"), units);
-    auto* ratio = new QLabel;
+    auto* ratio = new ElidedLine;
+    ratio->setObjectName(QStringLiteral("measurementScaleRatio"));
     form->addRow(ratio);
     auto* note = new QLabel(QObject::tr("Tracez une ligne sur l’image pour mesurer sa longueur en pixels. Maintenez Maj pour un angle multiple de 45°."));
     note->setObjectName(QStringLiteral("measurementScaleTip"));
@@ -378,8 +397,10 @@ QDialog* measurementScaleDialog(CanvasWidget* canvas, std::function<void(const i
     auto* ok = dlg->findChild<QPushButton*>(QStringLiteral("ok"));
     const auto update = [=] {
         ok->setEnabled(!units->text().trimmed().isEmpty());
-        ratio->setText(QObject::tr("%1 px = %2 %3")
-                           .arg(QLocale().toString(pixels->value(), 'g', 6), QLocale().toString(logical->value(), 'f', 4), units->text()));
+        QLocale locale;
+        locale.setNumberOptions(QLocale::OmitGroupSeparator);
+        ratio->setText(QObject::tr("%1 pixel(s) = %2 %3")
+                           .arg(locale.toString(pixels->value(), 'f', QLocale::FloatingPointShortest), locale.toString(logical->value(), 'f', 4), units->text()));
     };
     update();
     const auto edited = [=] {
