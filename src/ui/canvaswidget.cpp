@@ -12604,6 +12604,14 @@ bool CanvasWidget::lendsPathSelection(Qt::KeyboardModifiers mods) const
     return ToolState::shapeTool(tools_->tool) && (mods & (Qt::ControlModifier | Qt::ShiftModifier | Qt::MetaModifier)) == Qt::ControlModifier;
 }
 
+// Les copies d'un glisser avec Alt, en dernier et seules choisies, s'en vont
+static void dropCopies(img::Path& path, const std::set<std::pair<int, int>>& chosen)
+{
+    std::set<int> copies;
+    for (const auto& [si, ki] : chosen) copies.insert(si);
+    path.subpaths.resize(path.subpaths.size() - std::min(copies.size(), path.subpaths.size()));
+}
+
 // Échap ou un autre outil pendant le geste prêté : rien n'a bougé, aucun composant ne reste choisi
 void CanvasWidget::lentPathCancel()
 {
@@ -12611,10 +12619,11 @@ void CanvasWidget::lentPathCancel()
     img::Path* p = currentPath();
     if (drag_ == Drag::PathEdit && pathMoved_ && p) {
         *p = pathStart_;
+        if (pathCopied_) dropCopies(*p, pathSel_);
         session_->pathEdited(pathLabel_, false);
     }
     drag_ = Drag::None;
-    pathLent_ = pathMoved_ = false;
+    pathLent_ = pathMoved_ = pathCopied_ = false;
     pathSel_.clear();
     session_->editPath(-1);
     emit pathSelectionChanged();
@@ -13330,6 +13339,17 @@ void CanvasWidget::pathPress(QPointF pos, QPointF docPos, Qt::KeyboardModifiers 
             const int edited = session_->editedPath();
             const bool work = edited >= 0 && session_->doc().paths[static_cast<size_t>(edited)].work;
             pathLabel_ = pathDuplicate_ ? tr("Dupliquer le tracé") : work ? tr("Déplacer le tracé") : tr("Faire glisser les tracés");
+        } else if ((mods & Qt::AltModifier) && g.sub != penSub_ && (g.part == 4 || (g.part == 0 && tool == Tool::DirectSelection && !(mods & Qt::ControlModifier)))) {
+            // Alt prend le sous-tracé entier. Depuis un segment, un glisser en déplace une copie, l'original reste ; depuis un point,
+            // avec Maj ou sur le tracé d'un texte, le sous-tracé lui-même (PhotoCraft #13211)
+            const img::Layer* l = session_->doc().activeLayer();
+            const bool typed = session_->editedPath() == Session::kLayerPath && l && l->text;
+            pathSel_.clear();
+            for (int ki = 0; ki < static_cast<int>(knots.size()); ++ki) pathSel_.insert({g.sub, ki});
+            pathBefore_ = pathSel_; // une copie abandonnée laisse le sous-tracé choisi
+            pathDuplicate_ = g.part == 4 && !(mods & Qt::ShiftModifier) && !typed;
+            pathGrab_.part = 3;
+            pathLabel_ = pathDuplicate_ ? tr("Faire glisser le tracé") : tr("Faire glisser les points d'ancrage");
         } else if (g.part == 0) {
             // Le bout du tracé en cours est montré choisi, mais Ctrl + Maj n'ajoute qu'aux points pris ainsi (PhotoCraft #24011)
             if (penSub_ >= 0 && !std::exchange(penPicked_, true) && (mods & Qt::ShiftModifier)) pathSel_.clear();
@@ -14217,13 +14237,18 @@ void CanvasWidget::pathRelease()
     }
     drag_ = Drag::None;
     pathNewKnot_ = pathOutOnly_ = pathAdded_ = false;
-    if (pathMoved_ && !pathLabel_.isEmpty() && pathLiveAsk_) {
+    if (pathMoved_ && !pathLabel_.isEmpty() && pathLiveAsk_ && !(pathGrab_.part == 3 && pathShift_.isNull())) { // revenu à son départ, rien à demander
         // Sélection directe sur une forme dynamique : Non remet le tracé d'avant le glisser
         pathLiveAsk_ = false;
         if (liveShapeEditAllowed(tr("Sélection directe"))) {
             dropLiveShape();
         } else if (img::Path* p = currentPath()) {
             *p = pathStart_;
+            if (pathCopied_) { // les copies aussi s'en vont : le choix revient au sous-tracé d'origine (PhotoCraft #13216)
+                dropCopies(*p, pathSel_);
+                pathSel_ = pathBefore_;
+                pathCopied_ = false;
+            }
             session_->pathEdited(pathLabel_, false);
             pathMoved_ = false;
         }
@@ -14231,9 +14256,7 @@ void CanvasWidget::pathRelease()
     // Une copie ramenée à son départ n'est pas gardée ; les points choisis avant l'appui le restent, ou le sous-tracé avec
     // la Conversion de point (PhotoCraft #12742, #33085). La Sélection de tracé, elle, la laisse sur place
     if (img::Path* p = currentPath(); p && pathMoved_ && pathCopied_ && pathGrab_.part == 3 && pathShift_.isNull() && tools_->tool != Tool::PathSelection) {
-        std::set<int> copies;
-        for (const auto& [si, ki] : pathSel_) copies.insert(si);
-        p->subpaths.resize(p->subpaths.size() - std::min(copies.size(), p->subpaths.size()));
+        dropCopies(*p, pathSel_);
         pathSel_ = pathBefore_;
         pathStill_ = true;
         session_->pathEdited(pathLabel_, false);
