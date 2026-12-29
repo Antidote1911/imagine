@@ -305,21 +305,22 @@ void frameThumbnails(QListWidgetItem* item, const img::Document& doc, int frame,
 {
     const img::Layer& layer = doc.layer(frame);
     const int child = img::frameContent(doc, frame);
-    QPixmap shape = layer.vmask ? vectorMaskThumbnail(*layer.vmask, doc.width(), doc.height(), side) : QPixmap();
-    if (shape.isNull()) {
-        shape = QPixmap(side, side);
-        shape.fill(Qt::gray);
+    // Sa case : gris moyen, un rectangle blanc à la place du cadre dès qu'il a un contenu (PhotoCraft #20356)
+    img::Rect place = doc.bounds();
+    if (const auto b = layer.vmask ? layer.vmask->path.controlBounds() : std::nullopt) {
+        const int x = static_cast<int>(std::floor((*b)[0])), y = static_cast<int>(std::floor((*b)[1]));
+        const img::Rect box{x, y, static_cast<int>(std::ceil((*b)[2])) - x, static_cast<int>(std::ceil((*b)[3])) - y};
+        if (!box.empty()) place = box;
     }
+    const double scale = double(side) / std::max(doc.width(), doc.height());
+    const auto [w, h] = thumbFit(doc.width(), doc.height(), side);
+    QPixmap shape(w, h);
+    shape.fill(QColor(128, 128, 128));
+    if (child >= 0) QPainter(&shape).fillRect(QRectF(place.x * scale, place.y * scale, place.w * scale, place.h * scale).toRect(), Qt::white);
     item->setData(Qt::DecorationRole, shape);
     QPixmap contents;
     if (child >= 0 && !doc.layer(child).group) {
         // Le contenu paraît à la place du cadre, dont la vignette prend la forme (PhotoCraft #20794)
-        img::Rect place = doc.bounds();
-        if (const auto b = layer.vmask ? layer.vmask->path.controlBounds() : std::nullopt) {
-            const int x = static_cast<int>(std::floor((*b)[0])), y = static_cast<int>(std::floor((*b)[1]));
-            const img::Rect box{x, y, static_cast<int>(std::ceil((*b)[2])) - x, static_cast<int>(std::ceil((*b)[3])) - y};
-            if (!box.empty()) place = box;
-        }
         contents = thumbnail(doc.layer(child), place, side, 1, screenColor(doc));
     }
     else {
@@ -639,6 +640,83 @@ public:
         p->drawText(name, Qt::AlignVCenter | Qt::AlignLeft, QFontMetrics(font).elidedText(index.data().toString(), Qt::ElideMiddle, name.width())); // la fin reste lisible (PhotoCraft #19638)
     }
 
+    // Ce qu'est le calque, au coin de sa vignette ; pour un cadre, au coin de celle de son contenu (PhotoCraft #20356)
+    static void thumbBadges(QPainter* p, const QRect& f, const QModelIndex& index)
+    {
+        if (index.data(kVideoRole).toBool()) {
+            // Calque vidéo : une bande de film au coin de la vignette
+            const QRect badge(f.right() - 13, f.bottom() - 13, 14, 14);
+            p->fillRect(badge, Qt::white);
+            p->drawPixmap(badge.topLeft() + QPoint(1, 1), icons::pixmap(QStringLiteral("film"), 12, QColor(40, 40, 40)));
+        }
+        if (index.data(kShapeRole).toBool()) {
+            // Calque de forme : un tracé et ses quatre points au coin de la vignette (PhotoCraft #4619)
+            const QRect badge(f.right() - 11, f.bottom() - 11, 12, 12);
+            p->fillRect(badge, Qt::white);
+            p->setPen(QColor(40, 40, 40));
+            p->drawRect(badge.adjusted(3, 3, -4, -4));
+            for (const QPoint c : {QPoint(3, 3), QPoint(8, 3), QPoint(3, 8), QPoint(8, 8)})
+                p->fillRect(QRect(badge.topLeft() + c - QPoint(1, 1), QSize(3, 3)), QColor(40, 40, 40));
+        }
+        if (const int smart = index.data(kSmartRole).toInt()) {
+            // Objet dynamique : une page cornée au coin de la vignette, avec un chaînon s'il est lié (Photoshop)
+            const QPointF o(f.right() - 11, f.bottom() - 13);
+            p->save();
+            p->setRenderHint(QPainter::Antialiasing);
+            p->setPen(QPen(QColor(40, 40, 40), 1));
+            p->setBrush(Qt::white);
+            p->drawPolygon(QPolygonF{o, o + QPointF(6, 0), o + QPointF(10, 4), o + QPointF(10, 12), o + QPointF(0, 12)});
+            p->drawPolyline(QPolygonF{o + QPointF(6, 0), o + QPointF(6, 4), o + QPointF(10, 4)});
+            p->setPen(QPen(QColor(40, 40, 40), 1.2));
+            if (smart >= 2) {
+                p->drawEllipse(o + QPointF(3.5, 8), 1.8, 1.8);
+                p->drawEllipse(o + QPointF(6.5, 8), 1.8, 1.8);
+            } else {
+                p->drawLine(o + QPointF(2.5, 7), o + QPointF(7.5, 7));
+                p->drawLine(o + QPointF(2.5, 9.5), o + QPointF(7.5, 9.5));
+            }
+            if (smart == 1 + int(LinkState::Library)) {
+                const QRect badge(f.left(), f.bottom() - 13, 14, 14);
+                p->fillRect(badge, Qt::white);
+                p->drawPixmap(badge.topLeft() + QPoint(1, 1), icons::pixmap(QStringLiteral("library"), 12, QColor(40, 40, 40)));
+            } else if (smart >= 3) {
+                // Fichier lié modifié (triangle jaune) ou introuvable (point d'interrogation rouge), comme dans Photoshop
+                const QPointF a(f.left() + 1, f.bottom() - 12);
+                p->setPen(QPen(QColor(40, 40, 40), 1));
+                if (smart == 3) {
+                    p->setBrush(QColor(0xf5, 0xc5, 0x18));
+                    p->drawPolygon(QPolygonF{a + QPointF(6, 0), a + QPointF(12, 11), a + QPointF(0, 11)});
+                    p->setPen(QPen(QColor(20, 20, 20), 1.6));
+                    p->drawLine(a + QPointF(6, 3.5), a + QPointF(6, 7));
+                    p->drawPoint(a + QPointF(6, 9));
+                } else {
+                    p->setBrush(QColor(0xd9, 0x30, 0x25));
+                    p->drawEllipse(QRectF(a, QSizeF(11, 11)));
+                    QFont font = p->font();
+                    font.setPixelSize(9);
+                    font.setBold(true);
+                    p->setFont(font);
+                    p->setPen(Qt::white);
+                    p->drawText(QRectF(a, QSizeF(11, 11)), Qt::AlignCenter, QStringLiteral("?"));
+                }
+            }
+            p->restore();
+        }
+        if (index.data(kMissingFontRole).toBool()) {
+            // Police manquante : triangle d'alerte jaune au coin de la vignette, comme dans Photoshop
+            const QPointF o(f.right() - 11, f.bottom() - 11);
+            p->save();
+            p->setRenderHint(QPainter::Antialiasing);
+            p->setPen(QPen(QColor(40, 40, 40), 1));
+            p->setBrush(QColor(0xf5, 0xc5, 0x18));
+            p->drawPolygon(QPolygonF{o + QPointF(6, 0), o + QPointF(12, 11), o + QPointF(0, 11)});
+            p->setPen(QPen(QColor(20, 20, 20), 1.6));
+            p->drawLine(o + QPointF(6, 3.5), o + QPointF(6, 7));
+            p->drawPoint(o + QPointF(6, 9));
+            p->restore();
+        }
+    }
+
     void paint(QPainter* p, const QStyleOptionViewItem& opt, const QModelIndex& index) const override
     {
         if (isEffect(index)) {
@@ -676,6 +754,7 @@ public:
                       target != Session::FrameTarget::Content && !(state & 36), selected);
             drawThumb(p, frameBox(r, index, true), index.data(kFrameContentRole).value<QPixmap>(),
                       target != Session::FrameTarget::Frame && !(state & 36), selected);
+            thumbBadges(p, frameBox(r, index, true), index);
         } else if (isGroup(index)) { // triangle et dossier
             const QRect a = arrowBox(r, index);
             const QString arrow = index.data(kGroupRole).toInt() == 2 ? QStringLiteral("chevron-down") : QStringLiteral("chevron-right");
@@ -688,82 +767,7 @@ public:
             }
         } else {
             drawThumb(p, layerBox(r, index), index.data(Qt::DecorationRole).value<QPixmap>(), !(state & 36) && !index.data(kVMaskTargetRole).toBool(), selected);
-            if (index.data(kVideoRole).toBool()) {
-                // Calque vidéo : une bande de film au coin de la vignette
-                const QRect f = layerBox(r, index);
-                const QRect badge(f.right() - 13, f.bottom() - 13, 14, 14);
-                p->fillRect(badge, Qt::white);
-                p->drawPixmap(badge.topLeft() + QPoint(1, 1), icons::pixmap(QStringLiteral("film"), 12, QColor(40, 40, 40)));
-            }
-            if (index.data(kShapeRole).toBool()) {
-                // Calque de forme : un tracé et ses quatre points au coin de la vignette (PhotoCraft #4619)
-                const QRect f = layerBox(r, index);
-                const QRect badge(f.right() - 11, f.bottom() - 11, 12, 12);
-                p->fillRect(badge, Qt::white);
-                p->setPen(QColor(40, 40, 40));
-                p->drawRect(badge.adjusted(3, 3, -4, -4));
-                for (const QPoint c : {QPoint(3, 3), QPoint(8, 3), QPoint(3, 8), QPoint(8, 8)})
-                    p->fillRect(QRect(badge.topLeft() + c - QPoint(1, 1), QSize(3, 3)), QColor(40, 40, 40));
-            }
-            if (const int smart = index.data(kSmartRole).toInt()) {
-                // Objet dynamique : une page cornée au coin de la vignette, avec un chaînon s'il est lié (Photoshop)
-                const QRect f = layerBox(r, index);
-                const QPointF o(f.right() - 11, f.bottom() - 13);
-                p->save();
-                p->setRenderHint(QPainter::Antialiasing);
-                p->setPen(QPen(QColor(40, 40, 40), 1));
-                p->setBrush(Qt::white);
-                p->drawPolygon(QPolygonF{o, o + QPointF(6, 0), o + QPointF(10, 4), o + QPointF(10, 12), o + QPointF(0, 12)});
-                p->drawPolyline(QPolygonF{o + QPointF(6, 0), o + QPointF(6, 4), o + QPointF(10, 4)});
-                p->setPen(QPen(QColor(40, 40, 40), 1.2));
-                if (smart >= 2) {
-                    p->drawEllipse(o + QPointF(3.5, 8), 1.8, 1.8);
-                    p->drawEllipse(o + QPointF(6.5, 8), 1.8, 1.8);
-                } else {
-                    p->drawLine(o + QPointF(2.5, 7), o + QPointF(7.5, 7));
-                    p->drawLine(o + QPointF(2.5, 9.5), o + QPointF(7.5, 9.5));
-                }
-                if (smart == 1 + int(LinkState::Library)) {
-                    const QRect badge(f.left(), f.bottom() - 13, 14, 14);
-                    p->fillRect(badge, Qt::white);
-                    p->drawPixmap(badge.topLeft() + QPoint(1, 1), icons::pixmap(QStringLiteral("library"), 12, QColor(40, 40, 40)));
-                } else if (smart >= 3) {
-                    // Fichier lié modifié (triangle jaune) ou introuvable (point d'interrogation rouge), comme dans Photoshop
-                    const QPointF a(f.left() + 1, f.bottom() - 12);
-                    p->setPen(QPen(QColor(40, 40, 40), 1));
-                    if (smart == 3) {
-                        p->setBrush(QColor(0xf5, 0xc5, 0x18));
-                        p->drawPolygon(QPolygonF{a + QPointF(6, 0), a + QPointF(12, 11), a + QPointF(0, 11)});
-                        p->setPen(QPen(QColor(20, 20, 20), 1.6));
-                        p->drawLine(a + QPointF(6, 3.5), a + QPointF(6, 7));
-                        p->drawPoint(a + QPointF(6, 9));
-                    } else {
-                        p->setBrush(QColor(0xd9, 0x30, 0x25));
-                        p->drawEllipse(QRectF(a, QSizeF(11, 11)));
-                        QFont font = p->font();
-                        font.setPixelSize(9);
-                        font.setBold(true);
-                        p->setFont(font);
-                        p->setPen(Qt::white);
-                        p->drawText(QRectF(a, QSizeF(11, 11)), Qt::AlignCenter, QStringLiteral("?"));
-                    }
-                }
-                p->restore();
-            }
-            if (index.data(kMissingFontRole).toBool()) {
-                // Police manquante : triangle d'alerte jaune au coin de la vignette, comme dans Photoshop
-                const QRect f = layerBox(r, index);
-                const QPointF o(f.right() - 11, f.bottom() - 11);
-                p->save();
-                p->setRenderHint(QPainter::Antialiasing);
-                p->setPen(QPen(QColor(40, 40, 40), 1));
-                p->setBrush(QColor(0xf5, 0xc5, 0x18));
-                p->drawPolygon(QPolygonF{o + QPointF(6, 0), o + QPointF(12, 11), o + QPointF(0, 11)});
-                p->setPen(QPen(QColor(20, 20, 20), 1.6));
-                p->drawLine(o + QPointF(6, 3.5), o + QPointF(6, 7));
-                p->drawPoint(o + QPointF(6, 9));
-                p->restore();
-            }
+            thumbBadges(p, layerBox(r, index), index);
         }
         if (index.data(kClipRole).toInt() == 1) {
             // Calque écrêté : flèche coudée vers la base, comme dans Photoshop
@@ -902,7 +906,7 @@ public:
                 what = alt ? LayersPanel::Click::ExpandAll : LayersPanel::Click::Expand;
             } else if (index.data(kTextRole).toBool() && dbl && layerBox(r, index).contains(pos)) {
                 what = LayersPanel::Click::EditText; // comme dans Photoshop : tout le texte sélectionné, en saisie
-            } else if (index.data(kSmartRole).toInt() && dbl && layerBox(r, index).contains(pos)) {
+            } else if (index.data(kSmartRole).toInt() && !isFrame(index) && dbl && layerBox(r, index).contains(pos)) {
                 what = LayersPanel::Click::EditContents; // comme dans Photoshop : le contenu s'ouvre
             } else if (index.data(kAdjustmentRole).toBool() && e->type() == QEvent::MouseButtonDblClick && layerBox(r, index).contains(pos)) {
                 what = LayersPanel::Click::EditAdjustment;
@@ -2919,7 +2923,10 @@ void LayersPanel::rebuild()
         item->setFlags((item->flags() | Qt::ItemIsEditable | Qt::ItemIsDragEnabled) & ~Qt::ItemIsDropEnabled);
         item->setData(kVisibleRole, l.visible);
         item->setData(kLockRole, l.locks);
-        item->setData(kShapeRole, bool(l.shape));
+        // Les marques d'un cadre sont celles de son contenu
+        const int inside = l.frame ? img::frameContent(doc, i) : -1;
+        const img::Layer& seen = inside >= 0 ? doc.layer(inside) : l;
+        item->setData(kShapeRole, bool(seen.shape));
         const bool missing = l.text && !missingTextFonts(*l.text).isEmpty();
         item->setData(kMissingFontRole, missing);
         item->setData(kRolloverRole, rollover_ >= 0 && i == rollover_);
@@ -2942,9 +2949,9 @@ void LayersPanel::rebuild()
         item->setData(kAdjustmentRole, l.adjustment || l.fill || (l.filterLayer && l.filterLayer->configurable()));
         item->setData(kTextRole, l.text != nullptr);
         item->setData(kArtboardRole, l.artboard.has_value());
-        const auto state = smartState(l, session_);
+        const auto state = smartState(seen, session_);
         item->setData(kSmartRole, state ? 1 + int(*state) : 0);
-        item->setData(kVideoRole, img::isVideo(l));
+        item->setData(kVideoRole, img::isVideo(seen));
         item->setData(kDepthRole, l.depth); // le retrait réel reste visible quand un parent est filtré
         {
             const auto siblings = doc.childrenOf(doc.parentOf(i));
@@ -3196,7 +3203,7 @@ void LayersPanel::updateThumbnails()
         }
         if (effects_[static_cast<size_t>(row)] != -1) continue;
         const img::Layer& l = doc.layer(layerIndexOfRow(row));
-        if (l.psd && !l.smart) {
+        if (l.psd && !l.smart && !l.frame) {
             const auto state = smartState(l, session_);
             list_->item(row)->setData(kSmartRole, state ? 1 + int(*state) : 0);
         }
