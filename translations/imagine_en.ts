@@ -4323,6 +4323,10 @@
         <source>le masque de fusion cible est masqué</source>
         <translation>the target layer mask is hidden</translation>
     </message>
+    <message>
+        <source>Décalage</source>
+        <translation>Nudge</translation>
+    </message>
 </context>
 <context>
     <name>CaptionButton</name>
@@ -31896,6 +31900,10 @@ Use higher values to reduce the shakiness of brush strokes</translation>
     <message>
         <source>Remplir avec l&apos;historique n&apos;est pas disponible en Couleurs indexées ni en Bitmap.</source>
         <translation>Filling with History is not available in Indexed Color or Bitmap.</translation>
+    </message>
+    <message>
+        <source>Dupliquer</source>
+        <translation>Duplicate</translation>
     </message>
 </context>
 <context>

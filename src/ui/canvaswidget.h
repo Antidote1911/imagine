@@ -1432,7 +1432,7 @@ private:
     void updateSelectionArea(); // redessine la zone du contour
     void paintSelection(QPainter& p, const QRect& exposed);
     QString selectionLabel() const;
-    void nudgeLayer(int dx, int dy, bool duplicate = false);
+    void nudgeLayer(int dx, int dy, bool duplicate = false, bool copied = false); // copied : le calque vient d'être dupliqué
     bool nudgeComponents(QPoint delta);
     int nudgePause() const { return tools_->bundleNudges ? tools_->nudgeBundlePauseMs : 0; }
     void pourBucket(); // le Pot de peinture remplit au point d'appui

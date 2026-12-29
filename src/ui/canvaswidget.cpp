@@ -10615,7 +10615,7 @@ void CanvasWidget::lockedAlert()
     update();
 }
 
-void CanvasWidget::nudgeLayer(int dx, int dy, bool duplicate)
+void CanvasWidget::nudgeLayer(int dx, int dy, bool duplicate, bool copied)
 {
     if (const img::Layer* l = session_->doc().activeLayer();
         l && session_->moveLocked(session_->doc().active()) && !moveTakesPixels()) {
@@ -10657,7 +10657,8 @@ void CanvasWidget::nudgeLayer(int dx, int dy, bool duplicate)
     session_->nudge(QStringLiteral("layer/%1").arg(layer->uid), nudgePause(), [&] {
         session_->moveActiveLayerBy(dx, dy);
         // Seuls les déplacements aux flèches suivent l'option de l'engrenage (#18153, #18155).
-        session_->commitMove(tr("Déplacement"), tools_->artboard.autoNest);
+        // L'historique nomme autrement les flèches et le glisser ; la copie d'Alt + flèche garde le nom du glisser (PhotoCraft #11383)
+        session_->commitMove(copied ? tr("Déplacement") : tr("Décalage"), tools_->artboard.autoNest);
     });
     recordNudge({dx, dy}, 0);
 }
@@ -11855,11 +11856,12 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
     if (!d.isNull() && (tools_->tool == Tool::Move || momentary)) {
         // Ctrl cède les flèches à l'outil Déplacement, et Alt en plus duplique d'abord le calque (PhotoCraft #2474, #28294).
         const bool copy = e->modifiers() & Qt::AltModifier, pixels = session_->doc().hasSelection() || session_->hasFloatingPixels();
+        bool copied = false;
         if (copy && !pixels && session_->doc().activeLayer() && !session_->doc().activeLayer()->positionLocked())
-            if (session_->duplicateForMove()) recorder::add({.kind = recorder::Kind::DuplicateLayer});
+            if ((copied = session_->duplicateForMove())) recorder::add({.kind = recorder::Kind::DuplicateLayer});
         // Sans Maj, un pixel d'écran : plusieurs pixels entiers du document en vue réduite (PhotoCraft #9511)
         const int step = e->modifiers() & Qt::ShiftModifier ? 1 : std::max(1, static_cast<int>(std::floor(1 / zoom_ * (1 + 1e-7))));
-        nudgeLayer(d.x() * step, d.y() * step, copy && pixels);
+        nudgeLayer(d.x() * step, d.y() * step, copy && pixels, copied);
         return;
     }
     if ((e->key() == Qt::Key_Left || e->key() == Qt::Key_Right) && tools_->painting() && tools_->arrowsRotateTip && drag_ == Drag::None &&

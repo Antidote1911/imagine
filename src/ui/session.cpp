@@ -4221,7 +4221,7 @@ void Session::endMoveSelected()
         const QPoint by = liftedBy_;
         lifting_.reset();
         if (by == movedPiece_->by) return; // un simple clic
-        commit(tr("Déplacement"));
+        commit(QString::fromStdString(history_.label(history_.index()))); // le même état, sous le nom de son premier geste
         movedPiece_->by = by;
         keepFloating();
         return;
@@ -4241,7 +4241,7 @@ void Session::endMoveSelected()
         emit pixelsChanged(docRect());
         return;
     }
-    commit(tr("Déplacement"));
+    commit(liftCopies_ && nudge_ == Nudge::None ? tr("Dupliquer") : tr("Déplacement")); // Alt + glisser copie les pixels (PhotoCraft #11383)
     if (grayTarget() || allColorsTargeted()) { // sinon les couches non ciblées gardent leurs valeurs : rien à reprendre
         // Le calque sans la pièce prend ses valeurs exactes une fois pour toutes (16 bits, CMJN…)
         const img::TileBuffer& from = liftedFrom_.pixels;
