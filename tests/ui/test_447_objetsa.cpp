@@ -136,6 +136,61 @@ private slots:
         dlg->accept();
         QCOMPARE(state().second, still.second + 2);
     }
+
+    // « Exporter le presse-papiers » décoché : les pixels copiés restent dans Imagine, où ils se collent comme avant
+    // (PhotoCraft #1986)
+    void exportClipboard447()
+    {
+        const Preferences kept = Preferences::load();
+        const auto restore = qScopeGuard([&] { kept.save(); });
+        Preferences prefs = kept;
+        QVERIFY(prefs.exportClipboard); // coché au départ
+        prefs.exportClipboard = false;
+        prefs.save();
+        QVERIFY(!Preferences::load().exportClipboard);
+        MainWindow w;
+        CanvasWidget* c = open(w, 60, 40);
+        QVERIFY(c);
+        Session* s = c->session();
+        s->doc().layer(s->doc().addLayer("Rouge")).pixels.fillRect({5, 5, 20, 10}, {200, 10, 20, 255});
+        s->setActiveLayer(1);
+        s->commit(QStringLiteral("Calque"));
+        const QMimeData* clip = nullptr;
+        const auto copy = [&] {
+            w.command(QStringLiteral("edit.copy"))->trigger();
+            clip = QApplication::clipboard()->mimeData();
+        };
+        copy();
+        QVERIFY(clip && !clip->hasImage() && !clip->hasUrls() && !clip->hasText());
+        QTRY_VERIFY(w.command(QStringLiteral("edit.paste"))->isEnabled());
+        const int layers = s->doc().layerCount();
+        w.command(QStringLiteral("edit.paste"))->trigger();
+        QCOMPARE(s->doc().layerCount(), layers + 1);
+        // Des pixels choisis, dans un autre document
+        s->setActiveLayer(1);
+        s->selectMask(img::Mask::rect(60, 40, {5, 5, 8, 4}), QStringLiteral("Sélection"));
+        copy();
+        QVERIFY(clip && !clip->hasImage());
+        CanvasWidget* other = w.newDocument(60, 40, true);
+        const int before = other->session()->doc().layerCount();
+        w.command(QStringLiteral("edit.paste"))->trigger();
+        const img::Document& d = other->session()->doc();
+        QCOMPARE(d.layerCount(), before + 1);
+        QCOMPARE(img::contentBounds(d.layer(d.active())).w, 8);
+        // Une copie faite ailleurs la remplace
+        QImage outside(3, 2, QImage::Format_RGB32);
+        outside.fill(Qt::green);
+        QApplication::clipboard()->setImage(outside);
+        w.command(QStringLiteral("edit.paste"))->trigger();
+        QCOMPARE(img::contentBounds(d.layer(d.active())).w, 3);
+        // Purger le presse-papiers l'oublie aussi
+        copy();
+        QTRY_VERIFY(w.command(QStringLiteral("edit.purge.clipboard"))->isEnabled());
+        QSettings().setValue(QStringLiteral("purge/skipQuestion"), true);
+        w.command(QStringLiteral("edit.purge.clipboard"))->trigger();
+        QSettings().remove(QStringLiteral("purge/skipQuestion"));
+        QTRY_VERIFY(!w.command(QStringLiteral("edit.paste"))->isEnabled());
+    }
 };
 
 static const UiTestsIn<UiTest447ObjetsA> registered;

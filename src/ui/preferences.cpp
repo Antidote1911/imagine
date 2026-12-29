@@ -406,6 +406,7 @@ Preferences Preferences::load()
     p.autoShowHiddenPanels = s.value(QStringLiteral("prefs/autoShowHiddenPanels"), p.autoShowHiddenPanels).toBool();
     p.autoCollapseIconPanels = s.value(QStringLiteral("prefs/autoCollapseIconPanels"), p.autoCollapseIconPanels).toBool();
     p.shiftKeyForTools = s.value(QStringLiteral("prefs/shiftKeyForTools"), p.shiftKeyForTools).toBool();
+    p.exportClipboard = s.value(QStringLiteral("prefs/exportClipboard"), p.exportClipboard).toBool();
     p.resizeImageDuringPlace = s.value(QStringLiteral("prefs/resizeImageDuringPlace"), p.resizeImageDuringPlace).toBool();
     p.alwaysCreateSmartObjectsWhenPlacing = s.value(QStringLiteral("prefs/alwaysCreateSmartObjectsWhenPlacing"), p.alwaysCreateSmartObjectsWhenPlacing).toBool();
     p.createNewLayerWhenBrushing = s.value(QStringLiteral("prefs/createNewLayerWhenBrushing"), p.createNewLayerWhenBrushing).toBool();
@@ -583,6 +584,7 @@ void Preferences::save() const
     s.setValue(QStringLiteral("prefs/autoShowHiddenPanels"), autoShowHiddenPanels);
     s.setValue(QStringLiteral("prefs/autoCollapseIconPanels"), autoCollapseIconPanels);
     s.setValue(QStringLiteral("prefs/shiftKeyForTools"), shiftKeyForTools);
+    s.setValue(QStringLiteral("prefs/exportClipboard"), exportClipboard);
     s.setValue(QStringLiteral("prefs/resizeImageDuringPlace"), resizeImageDuringPlace);
     s.setValue(QStringLiteral("prefs/alwaysCreateSmartObjectsWhenPlacing"), alwaysCreateSmartObjectsWhenPlacing);
     s.setValue(QStringLiteral("prefs/createNewLayerWhenBrushing"), createNewLayerWhenBrushing);
@@ -931,7 +933,10 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     legacyNew->setToolTip(QCoreApplication::translate("Preferences", "Fichier › Nouveau ouvre l'ancienne boîte, sur une seule colonne"));
     generalOptions->addWidget(legacyNew);
     generalOptions->addWidget(check(QCoreApplication::translate("Preferences", "Signal sonore à la fin"), false, false));
-    generalOptions->addWidget(check(QCoreApplication::translate("Preferences", "Exporter le presse-papiers"), true, false));
+    auto* exportClipboard = check(QCoreApplication::translate("Preferences", "Exporter le presse-papiers"), prefs.exportClipboard);
+    exportClipboard->setObjectName(QStringLiteral("prefsExportClipboard"));
+    exportClipboard->setToolTip(QCoreApplication::translate("Preferences", "Les pixels copiés peuvent aussi être collés dans les autres applications."));
+    generalOptions->addWidget(exportClipboard);
     auto* shiftTools = check(QCoreApplication::translate("Preferences", "Utiliser Maj pour changer d'outil"), prefs.shiftKeyForTools);
     shiftTools->setObjectName(QStringLiteral("prefsShiftTools"));
     generalOptions->addWidget(shiftTools);
@@ -2487,6 +2492,7 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     prefs.autoCollapseIconPanels = autoCollapse->isChecked();
     prefs.autoShowHiddenPanels = autoShow->isChecked();
     prefs.shiftKeyForTools = shiftTools->isChecked();
+    prefs.exportClipboard = exportClipboard->isChecked();
     prefs.resizeImageDuringPlace = resizeImageDuringPlace->isChecked();
     prefs.alwaysCreateSmartObjectsWhenPlacing = alwaysCreateSmartObjectsWhenPlacing->isChecked();
     prefs.skipTransformWhenPlacing = skipTransformWhenPlacing->isChecked();

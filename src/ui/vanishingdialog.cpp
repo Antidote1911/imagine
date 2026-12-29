@@ -1,6 +1,7 @@
 #include "vanishingdialog.h"
 
 #include "icons.h"
+#include "mainwindow_p.h"
 #include "screenzoom.h"
 
 #include <QApplication>
@@ -625,7 +626,7 @@ VanishingDialog::VanishingDialog(QWidget* parent, Session* session) : QDialog(pa
         for (size_t i = 0; i < n * 4; ++i) visible_[i] = raw[i] / 255.0f;
     }
     // Le presse-papiers : l'image que Coller pose sur le plan
-    if (const QMimeData* m = QApplication::clipboard()->mimeData(); m && m->hasImage()) setPasteImage(QApplication::clipboard()->image());
+    if (const QImage copied = mainwindow::copiedImage(); !copied.isNull()) setPasteImage(copied);
 
     const VanishingSettings set = VanishingSettings::load();
     auto* root = new QVBoxLayout(this);

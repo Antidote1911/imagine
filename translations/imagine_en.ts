@@ -23862,6 +23862,10 @@ Use higher values to reduce the shakiness of brush strokes</translation>
         <source>Montre chaque trait sans attendre le rafraîchissement de l&apos;écran ; l&apos;image peut se déchirer. Sous Wayland, toujours actif. Prend effet au prochain lancement.</source>
         <translation>Shows each stroke without waiting for the screen refresh; the image may tear. Always on under Wayland. Takes effect at the next launch.</translation>
     </message>
+    <message>
+        <source>Les pixels copiés peuvent aussi être collés dans les autres applications.</source>
+        <translation>Copied pixels can be pasted into other apps too.</translation>
+    </message>
 </context>
 <context>
     <name>PresetManagerDialog</name>

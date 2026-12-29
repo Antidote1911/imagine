@@ -556,8 +556,7 @@ void MainWindow::newDialog()
 {
     // La boîte de Photoshop ; le préréglage « Presse-papiers » quand le presse-papiers contient une image
     std::optional<QSize> clip;
-    if (const QMimeData* m = QApplication::clipboard()->mimeData(); m && m->hasImage())
-        if (const QImage im = QApplication::clipboard()->image(); !im.isNull()) clip = im.size();
+    if (const QImage im = mainwindow::copiedImage(); !im.isNull()) clip = im.size();
     // Mêmes formats et coefficients que le menu Affichage. Le dialogue propose déjà les pixels carrés.
     NewDocumentDefaults defaults{prefs_.printPpi(), prefs_.screenPpi(), {}, prefs_.printResolutionPerCm, prefs_.screenResolutionPerCm, prefs_.legacyNewDocument,
                                  prefs_.rulerUnit == 1 || prefs_.rulerUnit == 4 || prefs_.rulerUnit == 5};
