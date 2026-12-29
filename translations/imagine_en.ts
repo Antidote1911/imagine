@@ -29597,6 +29597,10 @@ Use higher values to reduce the shakiness of brush strokes</translation>
         <source>%1 / %2</source>
         <translation>%1 / %2</translation>
     </message>
+    <message>
+        <source>La tranche %1 dépasse la limite de %2 × %2 pixels du format %3.</source>
+        <translation>Slice %1 exceeds the %2 × %2 pixel limit of the %3 format.</translation>
+    </message>
 </context>
 <context>
     <name>SaveFormats</name>

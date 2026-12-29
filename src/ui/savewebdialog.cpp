@@ -1259,6 +1259,15 @@ bool SaveForWebDialog::saveTo(const QString& path, QString* error)
         const int x1 = static_cast<int>(std::lround(r.right() * sx)), y1 = static_cast<int>(std::lround(r.bottom() * sy));
         return img::Rect{x0, y0, x1 - x0, y1 - y0}.intersected({0, 0, width_, height_});
     };
+    // Une tranche que son format ne peut pas tenir se dit avant d'écrire la première (PhotoCraft #12213)
+    using enum img::web::Format;
+    const int limit = settings_.format == Webp ? 16383 : settings_.format == Jpeg || settings_.format == Gif ? 65535 : 0;
+    for (const img::ResolvedSlice& r : all) {
+        const img::Rect piece = scaled(r.rect);
+        const auto sl = std::ranges::find_if(doc.slices, [&](const img::Slice& one) { return r.id && one.id == *r.id; });
+        if (!limit || !picked(r) || (sl != doc.slices.end() && sl->kind == img::Slice::Kind::NoImage) || std::max(piece.w, piece.h) <= limit) continue;
+        return fail(tr("La tranche %1 dépasse la limite de %2 × %2 pixels du format %3.").arg(r.number).arg(limit).arg(formatName(settings_.format)));
+    }
     // L'image entière, une fois, puis chaque morceau
     const QImage whole = source(false);
     const std::string images = "images";
