@@ -164,6 +164,37 @@ private slots:
         QCOMPARE(canvas->removeWaiting(), 0);
     }
 
+    // Un bouton de la barre d'outils maintenu enfoncé choisit son outil en ouvrant sa liste (PhotoCraft #4453)
+    void heldToolButtonPicksItsTool()
+    {
+        ToolState tools;
+        QMainWindow w;
+        auto* bar = new ToolBox(&tools);
+        w.addToolBar(Qt::LeftToolBarArea, bar);
+        w.resize(400, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        bar->setGroupsOnHover(false);
+        QToolButton* button = nullptr;
+        for (auto* b : bar->extrasButton()->parentWidget()->findChildren<QToolButton*>(QString(), Qt::FindDirectChildrenOnly))
+            if (b->isCheckable() && b != bar->quickMaskButton() && b->isEnabled() && b->menu() && !b->isChecked()) button = b;
+        QVERIFY(button);
+        QSignalSpy picked(bar, &ToolBox::toolClicked);
+        int shown = 0;
+        QTimer watch;
+        connect(&watch, &QTimer::timeout, this, [&] {
+            if (!button->menu()->isVisible()) return;
+            ++shown;
+            button->menu()->close();
+        });
+        watch.start(20);
+        QTest::mousePress(button, Qt::LeftButton);
+        QTRY_VERIFY(shown > 0);
+        watch.stop();
+        QTest::mouseRelease(button, Qt::LeftButton);
+        QCOMPARE(picked.count(), 1);
+    }
+
     // Effacement automatique décoché puis recoché : la suite de Maj + clics repart de la couleur sous le clic (PhotoCraft #20512)
     void switchingAutoEraseEndsTheChain()
     {

@@ -335,6 +335,10 @@ void ToolBox::rebuild()
         button->installEventFilter(this);
         showGroupTool(groups_[index], groups_[index].current);
         if (QMenu* menu = button->menu()) {
+            // Le bouton maintenu choisit son outil en ouvrant la liste (PhotoCraft #4453)
+            connect(menu, &QMenu::aboutToShow, this, [this, index, button] {
+                if (button->isDown()) emit toolClicked(groups_[index].current);
+            });
             menu->setToolTipsVisible(richTooltips);
             for (int i = 0; i < static_cast<int>(members.size()); ++i) menu->actions()[i]->setToolTip(toolTip(members[static_cast<size_t>(i)]));
         }
