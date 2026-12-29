@@ -17685,6 +17685,10 @@ Do you want to continue?</translation>
         <source>Le chemin n&apos;est pas de l&apos;Unicode valable ; enregistrez sous un autre nom.</source>
         <translation>The path is not valid Unicode; save under another name.</translation>
     </message>
+    <message>
+        <source>La correction du format des pixels étire l&apos;affichage, en aperçu seulement. Désactivez-la pour voir l&apos;image dans sa meilleure qualité.</source>
+        <translation>Pixel Aspect Ratio Correction stretches the view as a preview only. Turn it off to see the image at its best quality.</translation>
+    </message>
 </context>
 <context>
     <name>MatchFontDialog</name>

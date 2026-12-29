@@ -4486,6 +4486,10 @@ private slots:
         QVERIFY(w.openFile(psd));
         QCOMPARE(w.currentCanvas()->pixelAspect(), 1.25);
         QCOMPARE(w.currentCanvas()->viewStretch(), 1.);
+        // La note de cette commande a son essai (pixelCorrectionNote)
+        const QString noteKey = QStringLiteral("dialogs/pixelCorrectionSkip");
+        const auto noteBack = qScopeGuard([&, before = QSettings().value(noteKey)] { before.isValid() ? QSettings().setValue(noteKey, before) : QSettings().remove(noteKey); });
+        QSettings().setValue(noteKey, true);
         w.command(QStringLiteral("view.pixelAspectRatioCorrection"))->trigger();
         QCOMPARE(w.currentCanvas()->viewStretch(), 1.25);
         const auto copy = dir.filePath(QStringLiteral("Copie.imagine"));
@@ -4596,6 +4600,10 @@ private slots:
         QVERIFY(w.newDocument(200, 100, true));
         CanvasWidget* c = w.currentCanvas();
         QApplication::processEvents();
+        // La note de cette commande a son essai (pixelCorrectionNote)
+        const QString noteKey = QStringLiteral("dialogs/pixelCorrectionSkip");
+        const auto noteBack = qScopeGuard([&, before = QSettings().value(noteKey)] { before.isValid() ? QSettings().setValue(noteKey, before) : QSettings().remove(noteKey); });
+        QSettings().setValue(noteKey, true);
         QAction* correction = w.command(QStringLiteral("view.pixelAspectRatioCorrection"));
         QVERIFY(w.command(QStringLiteral("view.pixelAspectRatio.square"))->isChecked());
         QVERIFY(!correction->isEnabled()); // pixels carrés : rien à corriger

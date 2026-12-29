@@ -2129,6 +2129,18 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
                      }
                  if (CanvasWidget* c = currentCanvas()) layersPanel_->setPixelStretch(c->viewStretch());
                  updateActions();
+                 // Remise à la main : l'étirement n'est qu'un aperçu. Rien pour des pixels carrés ni pour un script (PhotoCraft #27928)
+                 const CanvasWidget* c = currentCanvas();
+                 const QString skipKey = QStringLiteral("dialogs/pixelCorrectionSkip");
+                 if (!aspectCorrection_ || !c || c->pixelAspect() == 1 || actionsPanel_->playing() || QSettings().value(skipKey).toBool()) return;
+                 QMessageBox box(QMessageBox::Information, tr("Imagine"),
+                                 tr("La correction du format des pixels étire l'affichage, en aperçu seulement. Désactivez-la pour voir l'image dans sa meilleure qualité."),
+                                 QMessageBox::Ok, this);
+                 box.setObjectName(QStringLiteral("pixelCorrectionNote"));
+                 auto* skip = new QCheckBox(tr("Ne plus afficher"));
+                 box.setCheckBox(skip);
+                 box.exec();
+                 if (skip->isChecked()) QSettings().setValue(skipKey, true);
              }});
     // Texte › OpenType : bascules, Chiffres (un choix parmi neuf), Jeux stylistiques
     for (const auto& [id, bit] : kOpenTypeToggles)
