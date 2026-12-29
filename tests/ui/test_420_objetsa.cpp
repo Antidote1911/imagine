@@ -286,6 +286,87 @@ private slots:
         QCOMPARE(lone(), 2);
         s->setUnsaved(false);
     }
+
+    // Le cadre fini du Recadrage de perspective retient la touche d'Annuler et les lettres d'outil ; le menu Édition, et des coins
+    // encore posés un à un, non (PhotoCraft #11807)
+    void perspectiveCropKeys420()
+    {
+        MainWindow w;
+        CanvasWidget* c = open(w);
+        QVERIFY(c);
+        Session* s = c->session();
+        addLayer(s, QStringLiteral("Un"));
+        w.setTool(Tool::PerspectiveCrop);
+        const std::array<QPointF, 4> corners{QPointF(50, 50), QPointF(150, 50), QPointF(150, 110), QPointF(50, 110)};
+        for (const QPointF p : corners) drag(c, p, p);
+        QVERIFY(c->perspectiveQuad());
+        const int step = s->history().index();
+        bool asked = false;
+        QTimer look;
+        connect(&look, &QTimer::timeout, &w, [&] {
+            if (auto* d = qobject_cast<QDialog*>(QApplication::activeModalWidget())) asked = true, d->reject();
+        });
+        look.start(20);
+        w.activateWindow();
+        c->setFocus();
+        QTRY_VERIFY(c->hasFocus());
+        QTest::keyClick(c, Qt::Key_Z, Qt::ControlModifier);
+        QCOMPARE(s->history().index(), step);
+        QTest::keyClick(c, Qt::Key_B);
+        QTest::keyClick(c, Qt::Key_C, Qt::ShiftModifier);
+        QVERIFY(c->perspectiveQuad() && !asked);
+        QCOMPARE(w.tools().tool, Tool::PerspectiveCrop);
+        w.command(QStringLiteral("edit.undo"))->trigger();
+        QCOMPARE(s->history().index(), step - 1);
+        c->cancelCrop();
+        QTest::keyClick(c, Qt::Key_Z, Qt::ControlModifier | Qt::ShiftModifier);
+        QCOMPARE(s->history().index(), step);
+        QTest::keyClick(c, Qt::Key_Z, Qt::ControlModifier);
+        QCOMPARE(s->history().index(), step - 1);
+        QTest::keyClick(c, Qt::Key_B);
+        QCOMPARE(w.tools().tool, Tool::Brush);
+        s->setUnsaved(false);
+    }
+
+    // Un document Bitmap ne se tourne pas : Rotation › Paramétrée et Redresser grisés, un glisser hors du cadre le déplace, un recadrage
+    // incliné joué par une action est refusé (PhotoCraft #14509, #17678)
+    void bitmapCropStaysUpright420()
+    {
+        MainWindow w;
+        w.resize(1600, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        for (const auto mode : {img::ColorMode::Bitmap, img::ColorMode::Grayscale}) {
+            const bool turns = mode != img::ColorMode::Bitmap;
+            CanvasWidget* c = openIn(w, mode);
+            QVERIFY(c);
+            Session* s = c->session();
+            w.setTool(Tool::Crop);
+            QTRY_COMPARE(w.command(QStringLiteral("image.rotation.arbitrary"))->isEnabled(), turns);
+            QCOMPARE(w.findChild<QToolButton*>(QStringLiteral("cropStraighten"))->isEnabled(), turns);
+            w.tools().crop.classic = true;
+            drag(c, {20, 30}, {80, 90}); // loin du centre et des bords, qui aimantent
+            const img::CropFrame drawn = c->cropFrame();
+            QCOMPARE(drawn.angle, 0.);
+            drag(c, {110, 70}, {115, 100});
+            QCOMPARE(c->cropFrame().angle != 0, turns);
+            if (!turns) QVERIFY(std::abs(c->cropFrame().x0 - drawn.x0 - 5) < 0.01 && std::abs(c->cropFrame().y0 - drawn.y0 - 30) < 0.01);
+            const img::CropFrame before = c->cropFrame();
+            drag(c, {80, 80}, {120, 90}, Qt::ControlModifier); // la ligne de redressement
+            QCOMPARE(c->cropFrame().angle != before.angle, turns);
+            c->cancelCrop();
+            w.tools().crop.classic = false;
+            int refusals = 0;
+            connect(s, &Session::refused, c, [&] { ++refusals; });
+            const int step = s->history().index();
+            s->cropFrame({20, 20, 120, 100, 10}, {});
+            QCOMPARE(refusals, turns ? 0 : 1);
+            QCOMPARE(s->history().index() > step, turns);
+            s->cropFrame({0, 0, 50, 40, 0}, {});
+            QCOMPARE(s->docRect().size(), QSize(50, 40));
+            s->setUnsaved(false);
+        }
+    }
 };
 
 static const UiTestsIn<UiTest420ObjetsA> registered;

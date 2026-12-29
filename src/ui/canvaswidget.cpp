@@ -3172,7 +3172,7 @@ void CanvasWidget::updateCursorShape()
         static const Qt::CursorShape shapes[8] = {Qt::SizeFDiagCursor, Qt::SizeVerCursor, Qt::SizeBDiagCursor, Qt::SizeHorCursor,
                                                   Qt::SizeFDiagCursor, Qt::SizeVerCursor, Qt::SizeBDiagCursor, Qt::SizeHorCursor};
         const int part = hover_ ? cropPartAt(lastPos_) : CropNew;
-        const bool line = tools_->crop.straighten || (held & Qt::ControlModifier);
+        const bool line = cropTurns() && (tools_->crop.straighten || (held & Qt::ControlModifier));
         if (part == CropTurn && !line) setCursor(QCursor(icons::pixmap(QStringLiteral("rotate-cw"), 20, Qt::white), 10, 10));
         else if (part == CropMove && !line) setCursor(Qt::SizeAllCursor);
         else if (line) setCursor(Qt::CrossCursor);
@@ -4706,7 +4706,7 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
         return;
     }
     if (tools_->tool == Tool::Crop) {
-        cropPart_ = tools_->crop.straighten || (mods & Qt::ControlModifier) ? static_cast<int>(CropLine) : cropPartAt(pos);
+        cropPart_ = cropTurns() && (tools_->crop.straighten || (mods & Qt::ControlModifier)) ? static_cast<int>(CropLine) : cropPartAt(pos);
         cropHiddenAt_ = {}; // un clic seul remontre le cadre
         update();
         cropStart_ = cropFrame();
@@ -8052,6 +8052,9 @@ bool CanvasWidget::clickInActiveShape(QPointF docPos) const
     return live && (tools_->tool == Tool::Rectangle || tools_->tool == Tool::EllipseShape) && live->kind == kind && img::liveShapeHolds(*live, docPos.x(), docPos.y());
 }
 
+// Un document Bitmap ne se tourne pas : le cadre y reste droit (PhotoCraft #17678)
+bool CanvasWidget::cropTurns() const { return session_->doc().color.format.mode != img::ColorMode::Bitmap; }
+
 bool CanvasWidget::cropFromSelection() const
 {
     const img::Document& d = session_->doc();
@@ -8088,7 +8091,7 @@ int CanvasWidget::cropPartAt(QPointF pos) const
     }
     const QPointF p = toDoc(pos);
     const img::PointD q = img::turnedAbout({p.x(), p.y()}, f.center(), -f.angle);
-    if (q.x > f.x0 && q.x < f.x1 && q.y > f.y0 && q.y < f.y1) return cropEdited_ ? CropMove : CropNew;
+    if (!cropTurns() || (q.x > f.x0 && q.x < f.x1 && q.y > f.y0 && q.y < f.y1)) return cropEdited_ ? CropMove : CropNew;
     return CropTurn;
 }
 
@@ -8355,7 +8358,8 @@ void CanvasWidget::commitCrop()
         return;
     }
     if (tools_->tool != Tool::Crop || cropHidden()) return;
-    const img::CropFrame f = cropFrame();
+    img::CropFrame f = cropFrame();
+    if (!cropTurns()) f.angle = 0; // tourné avant le passage en Bitmap, il se redresse (PhotoCraft #17678)
     const img::Document& d = session_->doc();
     if (!cropEdited_ && !d.hasSelection()) {
         // Le cadre de départ ne recadre que pour supprimer ce qui dépasse du document (PhotoCraft)

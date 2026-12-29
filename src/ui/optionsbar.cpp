@@ -3556,7 +3556,8 @@ void OptionsBar::syncCrop()
     cropResolution_->setText(number(c.resolution));
     cropUnit_->setCurrentIndex(c.perCentimeter ? 1 : 0);
     for (QWidget* w : {static_cast<QWidget*>(cropResolution_), static_cast<QWidget*>(cropUnit_)}) w->setVisible(sized);
-    cropStraighten_->setChecked(c.straighten);
+    cropStraighten_->setChecked(c.straighten && !cropUpright_);
+    cropStraighten_->setEnabled(!cropUpright_);
     cropDelete_->setChecked(tools_->cropDelete || cropForced_); // le réglage gardé vaut pour le document suivant
     cropDelete_->setEnabled(!cropForced_);
     cropFill_->setItemText(0, cropDelete_->isChecked() && cropBackground_ ? tr("Arrière-plan (par défaut)") : tr("Transparent (par défaut)"));
@@ -3569,9 +3570,10 @@ void OptionsBar::syncCrop()
     syncing_ = was;
 }
 
-void OptionsBar::setCropState(bool background, const QString& refusal, bool selectionFrame, bool deleteForced)
+void OptionsBar::setCropState(bool background, const QString& refusal, bool selectionFrame, bool deleteForced, bool upright)
 {
-    if (background == cropBackground_ && refusal == cropRefusal_ && selectionFrame == cropSelection_ && deleteForced == cropForced_) return;
+    if (background == cropBackground_ && refusal == cropRefusal_ && selectionFrame == cropSelection_ && deleteForced == cropForced_ && upright == cropUpright_) return;
+    cropUpright_ = upright;
     cropForced_ = deleteForced;
     cropBackground_ = background;
     cropRefusal_ = refusal;

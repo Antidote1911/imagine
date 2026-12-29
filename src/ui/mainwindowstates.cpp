@@ -356,7 +356,9 @@ void MainWindow::updateActions()
     }
     const auto* canvas = currentCanvas();
     const bool selectionFrame = canvas && canvas->session() == s && canvas->cropFromSelection();
-    optionsBar_->setCropState(s && s->doc().hasBackground(), s ? s->contentAwareCropRefusal() : QString(), selectionFrame, s && s->cropAlwaysDeletes());
+    optionsBar_->setCropState(s && s->doc().hasBackground(), s ? s->contentAwareCropRefusal() : QString(), selectionFrame, s && s->cropAlwaysDeletes(),
+                              s && s->doc().color.format.mode == img::ColorMode::Bitmap);
+    if (auto* straighten = findChild<QToolButton*>(QStringLiteral("cropTaskBarStraighten"))) straighten->setEnabled(optionsBar_->cropStraightenButton()->isEnabled());
     if (CanvasWidget* c = currentCanvas(); c && c->isTransforming()) { // ... ou sur les pas de la boîte de transformation
         commands_[QStringLiteral("edit.undo")]->setEnabled(c->canStepWarp(-1));
         commands_[QStringLiteral("edit.redo")]->setEnabled(c->canStepWarp(1));
@@ -446,6 +448,7 @@ void MainWindow::updateActions()
     commands_[QStringLiteral("edit.pasteSpecial.pasteOutside")]->setEnabled(!typing && clip && s && s->canPasteInto() && !wholeLayer);
     commands_[QStringLiteral("image.crop")]->setEnabled(selected);
     commands_[QStringLiteral("image.trim")]->setEnabled(s && s->doc().color.format.mode != img::ColorMode::Bitmap); // PhotoCraft #26693
+    commands_[QStringLiteral("image.rotation.arbitrary")]->setEnabled(s && s->doc().color.format.mode != img::ColorMode::Bitmap); // PhotoCraft #14509
     commands_[QStringLiteral("image.analysis.placeScaleMarker")]->setEnabled(s && s->doc().color.format.mode != img::ColorMode::Bitmap &&
                                                                                s->doc().color.format.mode != img::ColorMode::Indexed); // PhotoCraft #25880
     // Alignement : deux calques, une sélection ou un plan de travail ; répartition : trois calques

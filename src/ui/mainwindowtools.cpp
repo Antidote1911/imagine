@@ -1713,6 +1713,8 @@ void MainWindow::activateToolKey(char key, bool shift)
     // La boîte d'une pièce déposée garde les lettres d'origine : changer d'outil abandonnerait le déplacement. Une lettre donnée
     // par l'utilisateur agit (PhotoCraft #33347)
     if (canvas && canvas->contentMoveBoxUp() && (shift || defaultToolLetter(key))) return;
+    // Le cadre fini du Recadrage de perspective aussi (PhotoCraft #11807)
+    if (canvas && tools_.tool == Tool::PerspectiveCrop && canvas->perspectiveQuad() && (shift || defaultToolLetter(key))) return;
     const Tool before = tools_.tool, chosen = heldTool_ ? heldTool_->previous : tools_.penTool.value_or(before);
     const bool pencilNormal = (heldTool_ && heldTool_->pencilNormal) || pencilModeRefused(chosen);
     const uint64_t shapeAway = canvas ? canvas->awayShape() : 0;
@@ -2070,6 +2072,7 @@ ContextTaskBar* MainWindow::buildTaskBar(const QString& kind, CanvasWidget* c)
         straighten->setCheckable(true);
         QToolButton* option = optionsBar_->cropStraightenButton();
         straighten->setChecked(option->isChecked());
+        straighten->setEnabled(option->isEnabled());
         connect(straighten, &QToolButton::clicked, option, [option, straighten] {
             if (option->isChecked() != straighten->isChecked()) option->click();
         });

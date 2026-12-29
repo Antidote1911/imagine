@@ -661,6 +661,12 @@ void MainWindow::createMenus()
                 a->trigger();
                 return true;
             }, a));
+        // La touche d'Annuler ne fait rien sur le cadre fini du Recadrage de perspective ; la ligne du menu, si (PhotoCraft #11807)
+        if (id == QLatin1String("edit.undo"))
+            a->installEventFilter(new ClearKey([this] {
+                const CanvasWidget* c = currentCanvas();
+                return c && tools_.tool == Tool::PerspectiveCrop && c->perspectiveQuad();
+            }, a));
         if (id == QLatin1String("edit.clear")) a->installEventFilter(new ClearKey([this, a] { return a->isEnabled() && fillByDelete(); }, a));
         const auto h = known.constFind(id);
         if (h == known.constEnd()) {

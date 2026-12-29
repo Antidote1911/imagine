@@ -30077,6 +30077,10 @@ Use higher values to reduce the shakiness of brush strokes</translation>
 <context>
     <name>Session</name>
     <message>
+        <source>Impossible de recadrer en tournant une image en mode Bitmap (convertissez l&apos;image en niveaux de gris).</source>
+        <translation>Could not turn the crop because it does not work with Bitmap images (convert image to Grayscale mode to edit).</translation>
+    </message>
+    <message>
         <source>Symétrie axe horizontal</source>
         <translation>Flip Horizontal</translation>
     </message>

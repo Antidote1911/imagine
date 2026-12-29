@@ -110,7 +110,7 @@ public:
     std::function<bool()> symmetryHidden; // « Masquer la symétrie » choisie dans le document actif
     std::function<std::pair<bool, bool>()> symmetrySources; // « Dernière symétrie utilisée » et « Tracé sélectionné » : possibles ?
     std::function<std::pair<QSize, double>()> cropDocument; // taille et résolution du document actif
-    void setCropState(bool background, const QString& contentAwareRefusal, bool selectionFrame, bool deleteForced);
+    void setCropState(bool background, const QString& contentAwareRefusal, bool selectionFrame, bool deleteForced, bool upright = false);
     std::function<bool()> componentsChosen; // outil Sélection de tracé : des composants sont-ils choisis ?
     void showCount(const img::Document* doc); // outil Comptage : groupes et nombre du document actif
 
@@ -503,6 +503,7 @@ private:
     QToolButton* warpVertical_ = nullptr;
     QDoubleSpinBox *warpBend_ = nullptr, *warpH_ = nullptr, *warpV_ = nullptr;
     QCheckBox* cropDelete_ = nullptr;
+    bool cropUpright_ = false; // un document Bitmap ne se tourne pas : Redresser est grisé (PhotoCraft #17678)
     bool cropForced_ = false; // le mode du document impose « Supprimer les pixels recadrés »
     QComboBox *cropPreset_ = nullptr, *cropUnit_ = nullptr, *cropFill_ = nullptr;
     QLineEdit *cropWidth_ = nullptr, *cropHeight_ = nullptr, *cropResolution_ = nullptr;

@@ -7340,6 +7340,9 @@ QString Session::contentAwareCropRefusal() const
 
 void Session::cropFrame(const img::CropFrame& frame, const CropOptions& o)
 {
+    // Un recadrage tourné, joué par un script, est refusé en Bitmap (PhotoCraft #17678)
+    if (doc_.color.format.mode == img::ColorMode::Bitmap && std::fmod(frame.angle, 360.0) != 0)
+        return emit refused(tr("Impossible de recadrer en tournant une image en mode Bitmap (convertissez l'image en niveaux de gris)."));
     const QSize before = docRect().size();
     img::Mask kept;
     if (o.keepSelection && doc_.hasSelection()) {

@@ -206,6 +206,7 @@ public:
     // Cadre abandonné ou appliqué : caché jusqu'au prochain appui, réglage ou changement de taille (PhotoCraft #27080)
     bool cropHidden() const;
     bool cropFromSelection() const; // le cadre intact d'une sélection
+    bool cropTurns() const;
     int cropEnds() const { return cropEnds_; } // recadrages appliqués ou abandonnés (contexte de la barre des tâches)
     void refitCrop();          // les proportions ou L x H x Résolution ont changé
     void takeCropSelection();  // rend le cadre de la sélection modifiable en un pas
