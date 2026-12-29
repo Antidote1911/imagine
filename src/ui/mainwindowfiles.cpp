@@ -909,6 +909,7 @@ bool MainWindow::quickExportPng(CanvasWidget* canvas, QString path, bool layer)
                                  tr("Extension « %1 » non prise en charge pour l’exportation rapide. Choisissez PNG, JPEG, GIF, SVG, WebP ou OpenEXR.").arg(suffix));
             return false;
         }
+        e.progressive = e.format == QLatin1String("jpg"); // à toutes les qualités (PhotoCraft #13825)
     }
     QSaveFile out(path);
     QString error;
