@@ -2203,6 +2203,10 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   calques s'enregistre dans une action.
 - Dans **Nouveau document**, l'orientation choisie tourne aussi les formats fournis.
 - **Plans de travail vers fichiers** incorpore le profil de l'espace de travail quand le document n'en a pas.
+- Pendant le choix d'une couleur, le texte, la forme ou l'arrêt de dégradé la montre aussitôt. Annuler rend l'image, OK fait une
+  seule étape.
+- Le **Sélecteur de couleurs** garde la teinte d'un noir ou d'un gris choisi en TSL.
+- **Onde** a un curseur pour les générateurs, chaque longueur d'onde et chaque amplitude.
 - Dans le panneau **Caractère**, une valeur hors plage est remplacée par la plus proche.
 - Texte : outils Texte horizontal et vertical et les deux Masques de texte (`T`) : un clic pose un texte de point, un glisser un cadre de paragraphe ; police, style, taille, lissage, alignement et couleur dans la barre d'options et dans la barre des tâches contextuelle qui flotte sous le texte saisi (police, corps, couleur, alignement, texte déformé ; déplacée par sa poignée, position épinglée ou réinitialisée, Fenêtre › Barre des tâches contextuelle) ; Ctrl + Entrée ou Échap valide, Ctrl + . annule ; les calques de texte restent modifiables après une taille d'image ou une transformation ; menu Texte : lissage, orientation, Créer un tracé de travail, Convertir en forme, conversion point/paragraphe, Pixelliser le calque de texte
 - Pendant la saisie d'un texte, Alt+Retour arrière et Alt+Suppr effacent un mot. Ctrl+Maj+L, C, R, J ou F aligne tout le

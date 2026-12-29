@@ -40,6 +40,10 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 ### Après la version 0.47.0
 
+- [x] Peinture, série 423 (`test_420_peinture.cpp`) : couleur montrée en direct sur le texte, la forme et l'arrêt de dégradé
+      (#9886) ; noir qui garde sa teinte dans le sélecteur (#19690) ; « ? » des couleurs de texte différentes et du masque de
+      texte (#19548, #12081) ; curseurs d'Onde ; alertes de plage de six filtres (#31639) ; Déplacement basé sur le contenu refusé
+      en Couleurs indexées (#12181), étape à son nom (#12184).
 - [x] Fichiers et boîtes (`test_421_fichiers.cpp`) : Récents et orientation de Nouveau document (#14038, #4668) ; animation dont
       seule la première image est lue, JPEG coupé (#523, #518) ; EXR ouverts en ACEScg (#4908) ; préréglages d'Exporter sous
       (#5344) ; profil des plans exportés (#19312) ; lignes glissées du panneau Actions (#12373) ; Appliquer la composition de
@@ -72,8 +76,8 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       (#32735) ; Pinceau de réglage sur un calque masqué (#31672) ; outil prédéfini disparu (#32217) ; flamme Bougie (#30297) ;
       Gomme magique en 32 bits (#18065, #20165) ; Remplir en Couleurs indexées et en Bitmap (#17472, #17476) ; barre d'options
       flottante (#19792, #31319, #32017).
-- [ ] Barre d'options flottante : à voir sur un vrai écran (bord, prise de la poignée). Dégradés sur un ton direct : ils gardent
-      les poids du RVB.
+- [ ] Barre d'options flottante : à voir sur un vrai écran (bord, prise de la poignée).
+- [x] Dégradés sur un ton direct : comparés, PhotoCraft garde lui aussi les poids du RVB.
 - [x] Calques (`test_418_calques.cpp`) : filtres non recalculés nommés (#19463) ; composants d'une forme parmi d'autres calques
       (#18450) ; écrêtage de plusieurs calques et ligne entre deux calques (#1248, #1642) ; masque désactivé appliqué (#30521) ;
       place de la liste par document (#5522) ; nouveau calque au-dessus du plus haut (#19635) ; transformation d'une copie (#352,
@@ -2406,7 +2410,7 @@ est terminée. Les écarts qui restent sont en section 7.
       motif (#12886), curseur du pot (#12534), Alt + clic du Correcteur localisé (#12563, #16323), source de l'historique artistique
       (#21217). Forme définie selon le profil (#21125). Couleurs Web retenues et en aplats (#4995, #4138). Série 407, essais de
       `test_407_peinture.cpp`.
-- [ ] Peinture : essai en direct des couleurs de la barre d'options et des panneaux.
+- [x] Peinture : essai en direct des couleurs de la barre d'options et des panneaux (#9886), série 423, `test_420_peinture.cpp`.
 - [x] Fichiers et actions (série 410, `test_407_fichiers.cpp`) : étapes Ouvrir et priorités des lots (#17196, #3058, #23111, #4747), noms suivis et
       droplets complets (#6772, #6804, #18371), Dernier filtre (#3091), disposition sans effet (#8457), arrêts de dégradé triés (#24795),
       résolution des métadonnées (#4857, #8775, #8008), WebP en gris (#5875), DPX et Cineon (#8793), profils ICC chargés (#21029, #28211),
