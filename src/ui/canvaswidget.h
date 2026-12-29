@@ -2294,7 +2294,7 @@ private:
     bool editingLiveShape() const;
     void dropLiveShape();
     QString pathLabel_;
-    decltype(pathSel_) pathSources_; // les points choisis avant leur copie
+    decltype(pathSel_) pathBefore_; // les points choisis avant l'appui
     bool pathOnSelected_ = false; // Sélection de tracé : l'appui est tombé sur un composant déjà choisi
     img::PathPoint pathIn_;    // sa tangente d'entrée avant l'appui
     bool pathOutOnly_ = false; // Conversion de point, Alt à l'appui sur un sommet : la tangente d'entrée reste

@@ -4323,6 +4323,10 @@
         <source>Décalage</source>
         <translation>Nudge</translation>
     </message>
+    <message>
+        <source>Dupliquer les tracés</source>
+        <translation>Duplicate Paths</translation>
+    </message>
 </context>
 <context>
     <name>CaptionButton</name>
