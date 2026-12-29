@@ -300,8 +300,12 @@ SaveForWebDialog::SaveForWebDialog(QWidget* parent, Session* session) : QDialog(
     tabs_ = new QTabBar;
     tabs_->setObjectName(QStringLiteral("webTabs"));
     for (const QString& t : {tr("Original"), tr("Optimisé"), tr("2 vignettes"), tr("4 vignettes")}) tabs_->addTab(t);
+    view_ = static_cast<View>(std::clamp(QSettings().value(QStringLiteral("saveForWeb/view"), int(TwoUp)).toInt(), int(Original), int(FourUp)));
     tabs_->setCurrentIndex(view_);
-    connect(tabs_, &QTabBar::currentChanged, this, [this](int i) { setView(static_cast<View>(i)); });
+    connect(tabs_, &QTabBar::currentChanged, this, [this](int i) {
+        QSettings().setValue(QStringLiteral("saveForWeb/view"), i); // la boîte se rouvre sur cet onglet (PhotoCraft #9174)
+        setView(static_cast<View>(i));
+    });
     left->addWidget(tabs_);
     paneArea_ = new QWidget;
     paneArea_->setMinimumSize(480, 400);

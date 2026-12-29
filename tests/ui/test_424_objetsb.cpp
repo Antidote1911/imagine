@@ -209,6 +209,48 @@ private slots:
         c->session()->setUnsaved(false);
     }
 
+    // Un clic du milieu ferme l'onglet, l'actif reste ; relâché ailleurs, rien
+    void middleClickClosesTab()
+    {
+        MainWindow w;
+        QVERIFY(shown(w));
+        CanvasWidget* a = w.newDocument(40, 40, true);
+        CanvasWidget* b = w.newDocument(50, 50, true);
+        a->session()->setUnsaved(false);
+        b->session()->setUnsaved(false);
+        auto* area = w.findChild<DocumentArea*>();
+        QTabBar* bar = area->tabs()->tabBar();
+        QCOMPARE(w.currentCanvas(), b);
+        QTest::mousePress(bar, Qt::MiddleButton, {}, bar->tabRect(0).center());
+        QTest::mouseRelease(bar, Qt::MiddleButton, {}, bar->tabRect(1).center());
+        QCOMPARE(area->count(), 2);
+        QTest::mouseClick(bar, Qt::MiddleButton, {}, bar->tabRect(0).center());
+        QCOMPARE(area->count(), 1);
+        QCOMPARE(w.currentCanvas(), b);
+    }
+
+    // Enregistrer pour le Web se rouvre sur le dernier onglet choisi (PhotoCraft #9174)
+    void saveForWebKeepsItsTab()
+    {
+        QSettings().remove(QStringLiteral("saveForWeb"));
+        const auto restore = qScopeGuard([] { QSettings().remove(QStringLiteral("saveForWeb")); });
+        MainWindow w;
+        Session* s = w.newDocument(60, 40, true)->session();
+        {
+            SaveForWebDialog d(&w, s);
+            QCOMPARE(d.view(), SaveForWebDialog::TwoUp);
+            d.findChild<QTabBar*>(QStringLiteral("webTabs"))->setCurrentIndex(SaveForWebDialog::Optimized);
+        }
+        {
+            SaveForWebDialog d(&w, s);
+            QCOMPARE(d.view(), SaveForWebDialog::Optimized);
+            d.findChild<QTabBar*>(QStringLiteral("webTabs"))->setCurrentIndex(SaveForWebDialog::Original);
+        }
+        SaveForWebDialog d(&w, s);
+        QCOMPARE(d.view(), SaveForWebDialog::Original);
+        s->setUnsaved(false);
+    }
+
     // Sélection d'objet : un clic là où le calque actif est vide dit pourquoi rien n'est choisi (PhotoCraft #6549)
     void objectClickOnEmptyLayer()
     {

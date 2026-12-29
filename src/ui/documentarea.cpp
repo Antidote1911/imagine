@@ -46,8 +46,22 @@ protected:
         if (index == currentIndex()) return whole;
         return {std::min(whole.width(), kLeast), whole.height()};
     }
+    // Un clic du milieu ferme l'onglet (PhotoCraft #2570)
+    void mousePressEvent(QMouseEvent* e) override
+    {
+        if (e->button() != Qt::MiddleButton) return QTabBar::mousePressEvent(e);
+        middle_ = tabAt(e->position().toPoint());
+        e->accept();
+    }
+    void mouseReleaseEvent(QMouseEvent* e) override
+    {
+        if (e->button() != Qt::MiddleButton) return QTabBar::mouseReleaseEvent(e);
+        e->accept();
+        if (const int tab = std::exchange(middle_, -1); tab >= 0 && tab == tabAt(e->position().toPoint())) emit tabCloseRequested(tab);
+    }
 
 private:
+    int middle_ = -1; // l'onglet sous l'appui du milieu
     static constexpr int kLeast = 96;
 };
 class ShrinkingTabs : public QTabWidget {
