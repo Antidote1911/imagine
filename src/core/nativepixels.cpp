@@ -6,9 +6,12 @@
 #include "smartobject.h"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
+#include <bit>
 #include <cmath>
 #include <cstring>
+#include <limits>
 #include <unordered_map>
 
 namespace img {
@@ -20,6 +23,36 @@ constexpr int kMaxChannels = 5;
 float clamp01(float v) { return v > 0.f ? (v < 1.f ? v : 1.f) : 0.f; } // NaN : 0
 
 uint8_t encode8(float v) { return static_cast<uint8_t>(clamp01(v) * 255.f + 0.5f); }
+
+// encode8(linearToSrgb(clamp01(v))), sans puissance : la plus petite lumière qui donne chaque valeur, et la valeur au début de
+// chaque 4096e. Vérifié pour tous les nombres de 0 à 1
+struct LightSteps {
+    static constexpr int kParts = 4096;
+    std::array<float, 257> from;
+    std::array<uint8_t, kParts + 1> first;
+    LightSteps()
+    {
+        const auto shown = [](float v) { return encode8(linearToSrgb(v)); };
+        from[0] = 0;
+        from[256] = std::numeric_limits<float>::infinity();
+        for (uint32_t k = 1; k < 256; ++k) {
+            uint32_t lo = 0, hi = std::bit_cast<uint32_t>(1.f); // l'ordre des nombres positifs est celui de leurs bits
+            while (hi - lo > 1) {
+                const uint32_t mid = lo + (hi - lo) / 2;
+                (shown(std::bit_cast<float>(mid)) >= k ? hi : lo) = mid;
+            }
+            from[k] = std::bit_cast<float>(hi);
+        }
+        for (size_t i = 0; i < first.size(); ++i) first[i] = shown(static_cast<float>(i) / kParts);
+    }
+    uint8_t operator()(float light) const
+    {
+        const float v = clamp01(light);
+        size_t k = first[static_cast<size_t>(v * kParts)];
+        while (v >= from[k + 1]) ++k;
+        return static_cast<uint8_t>(k);
+    }
+};
 
 uint32_t word(const uint8_t* p)
 {
@@ -155,8 +188,11 @@ Rgba8 proxyPixel(const DocumentColor& c, const float* px)
     const uint8_t a = encode8(px[c.format.colors()]);
     if (!a) return {};
     std::array<float, 4> v = pixelToRgba(c.format, px, c.cmyk.get());
-    if (linearLight(c.format))
-        for (size_t i = 0; i < 3; ++i) v[i] = linearToSrgb(clamp01(v[i]));
+    if (linearLight(c.format)) {
+        static const LightSteps steps;
+        const auto lit = [a](float x) { return static_cast<uint8_t>((steps(x) * a + 127) / 255); };
+        return {lit(v[0]), lit(v[1]), lit(v[2]), a};
+    }
     const auto pm = [a](float x) { return static_cast<uint8_t>((encode8(x) * a + 127) / 255); };
     return {pm(v[0]), pm(v[1]), pm(v[2]), a};
 }

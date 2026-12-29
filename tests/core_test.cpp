@@ -15859,6 +15859,27 @@ static void testSoftVectorMasksCostTheirArea()
         }
 }
 
+// L'aperçu 8 bits d'un document 32 bits : les paliers calculés d'avance donnent ce que donne la courbe sRVB
+static void testLinearProxySteps()
+{
+    DocumentColor c;
+    c.format.sample = SampleType::F32;
+    int wrong = 0;
+    const auto check = [&](float v) {
+        const float px[4] = {v, 1 - v, v * v, 1};
+        const Rgba8 shown = proxyPixel(c, px);
+        const auto by = [](float x) { return static_cast<uint8_t>(std::clamp(linearToSrgb(std::clamp(x, 0.f, 1.f)), 0.f, 1.f) * 255.f + 0.5f); };
+        wrong += shown.r != by(px[0]) || shown.g != by(px[1]) || shown.b != by(px[2]) || shown.a != 255;
+    };
+    for (int i = 0; i <= 200000; ++i) check(static_cast<float>(i) / 200000);
+    for (int k = 1; k < 256; ++k) { // de part et d'autre de chaque palier
+        float v = srgbToLinear((static_cast<float>(k) - 0.5f) / 255);
+        for (int i = 0; i < 40; ++i) v = std::nextafter(v, 0.f);
+        for (int i = 0; i < 80; ++i, v = std::nextafter(v, 2.f)) check(v);
+    }
+    CHECK(wrong == 0);
+}
+
 static void testKnockoutsAndFiltersCostTheirArea()
 {
     using K = FilterLayer::Kind;
@@ -58699,6 +58720,7 @@ static void testTinyEllipses()
     X(testStylesAndOptionsCostTheirArea) \
     X(testKnockoutsAndFiltersCostTheirArea) \
     X(testSoftVectorMasksCostTheirArea) \
+    X(testLinearProxySteps) \
     X(testMaskedGroupKnockout) \
     X(testStrokedPathFrame) \
     X(testShapeStroke8) \
