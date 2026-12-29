@@ -734,7 +734,8 @@ std::vector<MainWindow::ContextItem> MainWindow::pathContextItems(QPointF docPos
     v.push_back({});
     // Le calque de forme se transforme avec son tracé ; le tracé de travail ou enregistré choisi, seul
     const bool points = pointed >= 0 || ((tool == Tool::AddAnchorPoint || tool == Tool::DeleteAnchorPoint) && !canvas->pathTransformKnots().empty()); // (PhotoCraft #33087, #33464)
-    v.push_back({QString(), points ? tr("Transformation manuelle des points") : path ? tr("Transformation libre du tracé") : tr("Transformation manuelle"),
+    const bool drawn = tool != Tool::PathSelection && canvas->penSubpath() >= 0; // tracé en cours (PhotoCraft #12913)
+    v.push_back({QString(), points || drawn ? tr("Transformation manuelle des points") : path ? tr("Transformation libre du tracé") : tr("Transformation manuelle"),
                  [this, canvas, s, points, current] {
                      if (points) { // les points choisis seuls, comme Ctrl+T
                          if (current()) commands_[QStringLiteral("edit.freeTransform")]->trigger();
@@ -1003,7 +1004,10 @@ std::vector<MainWindow::ContextItem> MainWindow::canvasContextItems(QPointF docP
             sep();
             warps();
         } else {
-            cmd("edit.freeTransform", l.shape ? tr("Transformation libre du tracé") : tr("Transformation manuelle"));
+            // Un calque de forme seul, ou un tracé entier : ni des points choisis, ni un masque, ni une sélection (PhotoCraft #16730)
+            const bool whole = s->transformingPath() ? !s->transformingSymmetry() && s->transformingKnots().empty()
+                                                     : l.shape && !s->transformingMany() && !s->transformingOutline() && !s->maskTransformTarget() && !tools_.transform.contentAware;
+            cmd("edit.freeTransform", whole ? tr("Transformation libre du tracé") : tr("Transformation manuelle"));
             sep();
             cmd("edit.transform.scale", tr("Homothétie"));
             cmd("edit.transform.rotate", tr("Rotation"));

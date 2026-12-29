@@ -2002,7 +2002,16 @@ ContextTaskBar* MainWindow::buildTaskBar(const QString& kind, CanvasWidget* c)
                                             std::tuple{"edit.transform.rotate90Cw", "rotate-cw", tr("Rotation de 90° horaire")},
                                             std::tuple{"edit.transform.flipHorizontal", "flip-horizontal-2", tr("Symétrie axe horizontal")},
                                             std::tuple{"edit.transform.flipVertical", "flip-vertical-2", tr("Symétrie axe vertical")}}) {
-            b->addCommand(cmd(id), icon, tip); // grisées avec leurs commandes dans l'échelle basée sur le contenu (PhotoCraft #30936)
+            QToolButton* turn = b->addCommand(cmd(id), icon, tip); // grisées avec leurs commandes dans l'échelle basée sur le contenu (PhotoCraft #30936)
+            // Cliquées à la suite, elles ne font qu'un pas de la boîte ; celles du menu, un chacune (PhotoCraft #19622)
+            QAction* act = cmd(id);
+            disconnect(turn, &QToolButton::clicked, act, nullptr);
+            connect(turn, &QToolButton::clicked, act, [this, act, b] {
+                const QPointer<CanvasWidget> v = currentCanvas();
+                if (v) v->stepFromBar(b);
+                act->trigger();
+                if (v) v->stepFromBar(nullptr);
+            });
         }
         QToolButton* cancel = b->addText(tr("Annuler"), QStringLiteral("transformTaskBarCancel"));
         QToolButton* done = b->addText(tr("Terminé"), QStringLiteral("transformTaskBarDone"));

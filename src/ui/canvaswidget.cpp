@@ -277,7 +277,7 @@ CanvasWidget::CanvasWidget(Session* session, ToolState* tools, QWidget* parent)
     session->imageInterpolation = [tools] { return tools->imageInterpolation; };
     session->aimsTypePath = [tools] { return picksSegments(tools->tool); };
     connect(this, &CanvasWidget::transformChanged, this, &CanvasWidget::rememberWarpStep);
-    connect(qApp, &QApplication::focusChanged, this, [this] { if (stepRun_ != this) stepRun_ = nullptr; }); // une saisie finie
+    connect(qApp, &QApplication::focusChanged, this, [this] { if (stepRun_ != this && !stepBarRun_) stepRun_ = nullptr; }); // une saisie finie
     // Verr. maj échange les curseurs précis et les autres (Préférences › Curseurs)
     connect(&CapsLock::instance(), &CapsLock::changed, this, [this] {
         updateCursorShape();
@@ -9700,11 +9700,13 @@ void CanvasWidget::rememberWarpStep()
     ValueScrub* scrub = ValueScrub::current();
     QWidget* focus = QApplication::focusWidget();
     const bool typing = focus && focus != this && (qobject_cast<QAbstractSpinBox*>(focus) || qobject_cast<QLineEdit*>(focus));
-    const QObject* run = nudged ? static_cast<QObject*>(this) : scrub ? static_cast<QObject*>(scrub) : typing ? focus : nullptr;
+    // Les rotations et symétries cliquées à la suite dans la barre des tâches n'en font qu'un (PhotoCraft #19622)
+    const QObject* run = stepBar_ ? stepBar_ : nudged ? static_cast<QObject*>(this) : scrub ? static_cast<QObject*>(scrub) : typing ? focus : nullptr;
     const bool joins = run && run == stepRun_ && warpStep_ > 0 && warpStep_ + 1 == warpSteps_.size() && (!nudged || (nudgePause() > 0 && nudgeClock_.elapsed() < nudgePause()));
     if (!joins && same(warpSteps_[warpStep_].second)) return;
     if (nudged) nudgeClock_.start();
     stepRun_ = run;
+    stepBarRun_ = stepBar_;
     if (scrub) connect(scrub, &ValueScrub::finished, this, [this] { stepRun_ = nullptr; }, Qt::SingleShotConnection);
     if (joins) {
         if (!same(warpSteps_[warpStep_ - 1].second)) {
@@ -10942,6 +10944,13 @@ void CanvasWidget::contextMenuEvent(QContextMenuEvent* e)
         return;
     }
     if (e->reason() == QContextMenuEvent::Mouse && rightTaken_) { // l'appui a réglé la forme ou choisi une couleur
+        e->accept();
+        return;
+    }
+    // Loin de la boîte, le clic droit valide aussi, sans menu ; le cadre de l'outil Image garde le sien (PhotoCraft #16729)
+    if (const TransformState& t = tools_->transform; e->reason() == QContextMenuEvent::Mouse && isTransforming() && !frameTransform_ && !t.warp && !t.contentAware &&
+                                                     !t.puppet && !t.perspective && !nearTransform(unrotate(QPointF(e->pos())))) {
+        applyTransform();
         e->accept();
         return;
     }

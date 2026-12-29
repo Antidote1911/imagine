@@ -478,6 +478,7 @@ public:
     void toggleWarp();
     bool canStepWarp(int by) const;
     bool stepWarp(int by);
+    void stepFromBar(const QObject* bar) { stepBar_ = bar; } // le temps d'un clic dans la barre des tâches
     void resetWarp(); // bouton Réinitialiser : la grille plane ; une déformation enregistrée est alors retirée à la validation
     void setWarpGrid(int columns, int rows = 0); // sans question ; rows 0 : comme columns
     void warpChanged();      // la barre d'options a changé le style ou ses valeurs
@@ -1504,6 +1505,8 @@ private:
     void showStoredWarp();
     std::vector<std::pair<TransformMode, TransformState>> warpSteps_;
     size_t warpStep_ = 0;
+    const QObject* stepBar_ = nullptr; // la barre des tâches dont un bouton agit en ce moment
+    bool stepBarRun_ = false;          // le dernier pas vient d'elle
     const QObject* stepRun_ = nullptr; // ce qui a fait le dernier pas : un champ, un glissement de valeur, ou les flèches (this)
     bool stepNudge_ = false;
     QElapsedTimer nudgeClock_;

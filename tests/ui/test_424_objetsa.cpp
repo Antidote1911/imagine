@@ -78,6 +78,167 @@ class UiTest424ObjetsA : public UiTests {
     }
 
 private slots:
+    // Rotations et symétries cliquées à la suite dans la barre des tâches : un seul pas ; un glisser entre deux les sépare, et
+    // les commandes du menu font chacune le leur (PhotoCraft #19622)
+    void barClicksUndoTogether424()
+    {
+        MainWindow w;
+        CanvasWidget* c = open(w);
+        QVERIFY(c);
+        Session* s = c->session();
+        addLayer(s, QStringLiteral("Bloc"));
+        s->doc().activeLayer()->pixels.fillRect({90, 70, 100, 60}, {255, 0, 0, 255});
+        w.setTool(Tool::Move);
+        ViewExtras e = c->extras();
+        e.snap = false;
+        c->setExtras(e);
+        QVERIFY(c->beginTransform());
+        const auto click = [&](const QString& name) {
+            for (auto* b : w.taskBar()->findChildren<QToolButton*>())
+                if (b->accessibleName() == name) return b->click(), true;
+            return false;
+        };
+        const QString turn = QStringLiteral("Rotation de 90° horaire");
+        const QPolygonF start = box(w);
+        QVERIFY(click(turn));
+        const QPolygonF one = box(w);
+        QVERIFY(click(turn));
+        const QPolygonF both = box(w);
+        QVERIFY(one != start && both != one);
+        cmd(w, "edit.undo")->trigger();
+        QCOMPARE(box(w), start);
+        QVERIFY(!c->canStepWarp(-1));
+        cmd(w, "edit.redo")->trigger();
+        QCOMPARE(box(w), both);
+        cmd(w, "edit.undo")->trigger();
+        // Un glisser finit la suite
+        QVERIFY(click(QStringLiteral("Symétrie axe vertical")));
+        QVERIFY(click(turn));
+        const QPolygonF first = box(w);
+        drag(c, {120, 90}, {150, 101});
+        const QPolygonF dragged = box(w);
+        QVERIFY(dragged != first);
+        QVERIFY(click(turn));
+        cmd(w, "edit.undo")->trigger();
+        QCOMPARE(box(w), dragged);
+        cmd(w, "edit.undo")->trigger();
+        QCOMPARE(box(w), first);
+        cmd(w, "edit.undo")->trigger();
+        QCOMPARE(box(w), start);
+        // Le menu : un pas par commande
+        cmd(w, "edit.transform.rotate90Cw")->trigger();
+        QCOMPARE(box(w), one);
+        cmd(w, "edit.transform.rotate90Cw")->trigger();
+        cmd(w, "edit.undo")->trigger();
+        QCOMPARE(box(w), one);
+        c->cancelTransform();
+    }
+
+    // Un clic droit loin de la boîte la valide sans menu ; près d'elle, le menu s'ouvre (PhotoCraft #16729)
+    void farRightClickApplies424()
+    {
+        MainWindow w;
+        CanvasWidget* c = open(w, 60, 40);
+        QVERIFY(c);
+        Session* s = c->session();
+        addLayer(s, QStringLiteral("Bloc"));
+        s->doc().activeLayer()->pixels.fillRect({8, 8, 16, 16}, {255, 0, 0, 255});
+        w.setTool(Tool::Move);
+        bool menu = false;
+        QTimer closer;
+        connect(&closer, &QTimer::timeout, [&] {
+            if (auto* m = qobject_cast<QMenu*>(QApplication::activePopupWidget())) menu = true, m->close();
+        });
+        closer.start(20);
+        QVERIFY(c->beginTransform());
+        w.tools().transform.x += 8;
+        const int before = s->history().index();
+        const QPointF right = c->fromDoc({32, 16});
+        QVERIFY(c->width() > right.x() + 240);
+        rightClick(c, right + QPointF(150, 0));
+        QVERIFY(menu);
+        QVERIFY(c->isTransforming());
+        QCOMPARE(s->history().index(), before);
+        menu = false;
+        rightClick(c, right + QPointF(230, 0));
+        QVERIFY(!c->isTransforming());
+        QTest::qWait(60);
+        QVERIFY(!menu);
+        QCOMPARE(s->history().index(), before + 1);
+        const img::Rect moved = img::contentBounds(*s->doc().activeLayer());
+        QCOMPARE(moved.x, 16);
+    }
+
+    // Première ligne du menu de la boîte : le tracé pour une forme seule ou un tracé entier, sinon la transformation manuelle
+    // (PhotoCraft #16730)
+    void boxMenuNamesPath424()
+    {
+        MainWindow w;
+        CanvasWidget* c = open(w);
+        QVERIFY(c);
+        Session* s = c->session();
+        const QString path = QStringLiteral("Transformation libre du tracé"), manual = QStringLiteral("Transformation manuelle");
+        addLayer(s, QStringLiteral("Pixels"));
+        s->doc().activeLayer()->pixels.fillRect({30, 30, 50, 50}, {255, 0, 0, 255});
+        w.setTool(Tool::Move);
+        QVERIFY(c->beginTransform());
+        QCOMPARE(freeRow(w), manual);
+        c->cancelTransform();
+        // Le tracé choisi, sur un calque de pixels
+        s->doc().paths.push_back({"Tracé 1", square(100, 90, 60)});
+        s->setActivePath(0);
+        w.setTool(Tool::PathSelection);
+        QVERIFY(c->beginTransform());
+        QVERIFY(s->transformingPath());
+        QCOMPARE(freeRow(w), path);
+        c->cancelTransform();
+        // Deux de ses points
+        w.setTool(Tool::DirectSelection);
+        drag(c, {90, 80}, {180, 100});
+        QVERIFY(c->beginTransform());
+        QVERIFY(!s->transformingKnots().empty());
+        QCOMPARE(freeRow(w), manual);
+        c->cancelTransform();
+        s->setActivePath(-1);
+        // Une forme, puis la sélection par-dessus
+        w.setTool(Tool::Rectangle);
+        w.tools().shape.mode = ToolState::ShapeMode::Shape;
+        drag(c, {220, 100}, {300, 170});
+        QVERIFY(s->doc().activeLayer()->shape);
+        w.setTool(Tool::Move);
+        QVERIFY(c->beginTransform());
+        QCOMPARE(freeRow(w), path);
+        c->cancelTransform();
+        select(s, {20, 20, 60, 50});
+        QVERIFY(c->beginTransform(CanvasWidget::TransformMode::Free, true));
+        QCOMPARE(freeRow(w), manual);
+        c->cancelTransform();
+    }
+
+    // Pendant un tracé à la Plume, la ligne du menu nomme ses points (PhotoCraft #12913)
+    void penMenuNamesPoints424()
+    {
+        MainWindow w;
+        CanvasWidget* c = open(w);
+        QVERIFY(c);
+        w.setTool(Tool::Pen);
+        w.tools().penShape = false;
+        const auto rows = [&] {
+            QStringList out;
+            for (const auto& it : w.canvasContextItems({250, 200})) out << it.label;
+            return out;
+        };
+        drag(c, {60, 60}, {60, 60});
+        drag(c, {160, 60}, {160, 60});
+        drag(c, {160, 140}, {160, 140});
+        QVERIFY(c->penSubpath() >= 0);
+        QVERIFY(rows().contains(QStringLiteral("Transformation manuelle des points")));
+        QTest::keyClick(c, Qt::Key_Escape);
+        QVERIFY(c->penSubpath() < 0);
+        QVERIFY(!rows().contains(QStringLiteral("Transformation manuelle des points")));
+        QVERIFY(rows().contains(QStringLiteral("Transformation libre du tracé")));
+    }
+
     // Plusieurs calques, choisis ou liés : la boîte et les contrôles de l'outil Déplacement les entourent entiers, une sélection
     // ne limitant que les pixels qui bougent (PhotoCraft #25373)
     void severalLayersFrameWhole424()
