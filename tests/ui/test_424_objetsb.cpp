@@ -257,6 +257,47 @@ private slots:
         QCOMPARE(w.currentCanvas(), b);
     }
 
+    // Le même clic dans un cadre de la mosaïque et dans une fenêtre flottante (PhotoCraft #2570)
+    void middleClickClosesTabElsewhere()
+    {
+        MainWindow w;
+        QVERIFY(shown(w));
+        std::vector<CanvasWidget*> docs;
+        for (int i = 0; i < 4; ++i) {
+            docs.push_back(w.newDocument(100 + i, 80, true));
+            docs.back()->session()->setUnsaved(false);
+        }
+        auto* area = w.findChild<DocumentArea*>();
+        w.command(QStringLiteral("window.arrange.twoUpVertical"))->trigger();
+        QCoreApplication::processEvents();
+        QTabWidget* frame = nullptr;
+        for (auto* f : area->findChildren<QTabWidget*>(QStringLiteral("documentFrame")))
+            if (f->count() > 1) frame = f;
+        QVERIFY(frame);
+        QPointer<QWidget> gone = frame->widget(0);
+        QTest::mouseClick(frame->tabBar(), Qt::MiddleButton, {}, frame->tabBar()->tabRect(0).center());
+        QCoreApplication::processEvents();
+        QCOMPARE(area->count(), 3);
+        QVERIFY(!gone || area->indexOf(gone) < 0);
+
+        std::erase_if(docs, [&](CanvasWidget* c) { return area->indexOf(c) < 0; });
+        QCOMPARE(docs.size(), size_t(3));
+        w.command(QStringLiteral("window.arrange.consolidateAllToTabs"))->trigger();
+        area->tabs()->setCurrentIndex(area->indexOf(docs[1]));
+        w.command(QStringLiteral("window.arrange.floatInWindow"))->trigger();
+        QCoreApplication::processEvents();
+        auto* pane = area->floatingFrame(docs[1])->findChild<QTabWidget*>(QStringLiteral("floatingTabs"));
+        QVERIFY(area->gatherInto(docs[1], docs[1]));
+        QCoreApplication::processEvents();
+        QCOMPARE(pane->count(), 3);
+        gone = pane->widget(0);
+        QTest::mouseClick(pane->tabBar(), Qt::MiddleButton, {}, pane->tabBar()->tabRect(0).center());
+        QCoreApplication::processEvents();
+        QCOMPARE(area->count(), 2);
+        QCOMPARE(pane->count(), 2);
+        QVERIFY(!gone || area->indexOf(gone) < 0);
+    }
+
     // Enregistrer pour le Web se rouvre sur le dernier onglet choisi (PhotoCraft #9174)
     void saveForWebKeepsItsTab()
     {

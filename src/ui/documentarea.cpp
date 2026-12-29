@@ -33,20 +33,9 @@ const QString kFrameStyle = QStringLiteral("#floatingDocument { border: %1; back
 constexpr QPoint kCascadeStep(11, 24); // Toutes les fenêtres flottantes et Cascade (PhotoCraft #16892, #28370)
 constexpr QPoint kFloatStep(32, 32);   // une fenêtre de plus (PhotoCraft, size.window.cascade)
 
-// Onglets des documents : faute de place, ceux de derrière raccourcissent leur titre et gardent leur bouton de fermeture ;
-// l'actif garde le sien entier. Aux fenêtres flottantes, tous le gardent (PhotoCraft #27806)
-class ShrinkingTabBar : public QTabBar {
-public:
-    ShrinkingTabBar() { setElideMode(Qt::ElideRight); }
-
+// Un clic du milieu ferme l'onglet, aussi dans une fenêtre flottante (PhotoCraft #2570)
+class DocumentTabBar : public QTabBar {
 protected:
-    QSize minimumTabSizeHint(int index) const override
-    {
-        const QSize whole = tabSizeHint(index);
-        if (index == currentIndex()) return whole;
-        return {std::min(whole.width(), kLeast), whole.height()};
-    }
-    // Un clic du milieu ferme l'onglet (PhotoCraft #2570)
     void mousePressEvent(QMouseEvent* e) override
     {
         if (e->button() != Qt::MiddleButton) return QTabBar::mousePressEvent(e);
@@ -62,6 +51,27 @@ protected:
 
 private:
     int middle_ = -1; // l'onglet sous l'appui du milieu
+};
+class DocumentTabs : public QTabWidget {
+public:
+    DocumentTabs() { setTabBar(new DocumentTabBar); }
+};
+
+// Onglets des documents : faute de place, ceux de derrière raccourcissent leur titre et gardent leur bouton de fermeture ;
+// l'actif garde le sien entier. Aux fenêtres flottantes, tous le gardent (PhotoCraft #27806)
+class ShrinkingTabBar : public DocumentTabBar {
+public:
+    ShrinkingTabBar() { setElideMode(Qt::ElideRight); }
+
+protected:
+    QSize minimumTabSizeHint(int index) const override
+    {
+        const QSize whole = tabSizeHint(index);
+        if (index == currentIndex()) return whole;
+        return {std::min(whole.width(), kLeast), whole.height()};
+    }
+
+private:
     static constexpr int kLeast = 96;
 };
 class ShrinkingTabs : public QTabWidget {
@@ -167,7 +177,7 @@ public:
         close->setToolTip(tr("Fermer"));
         bl->addWidget(close);
         l->addWidget(bar);
-        pane = new QTabWidget;
+        pane = new DocumentTabs;
         pane->setObjectName(QStringLiteral("floatingTabs"));
         pane->setDocumentMode(true);
         pane->setTabsClosable(true);
