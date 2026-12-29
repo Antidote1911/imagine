@@ -2172,6 +2172,15 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Avec plusieurs calques choisis, **Créer un masque d'écrêtage** les écrête sur le plus bas d'entre eux.
 - Un calque verrouillé que vous tirez montre ses repères sans bouger ; un message explique le refus au relâchement.
 - Appliquer un masque désactivé coupe quand même le calque.
+- Une poignée au début de la **barre d'options** la détache et la pose où vous voulez dans la fenêtre ; lâchée sous la barre de
+  menus, elle reprend sa place. Chaque espace de travail garde la sienne.
+- **Remplir** en Couleurs indexées reste dans la table des couleurs : chaque pixel est rempli ou laissé. La boîte grise ce que les
+  Couleurs indexées et le Bitmap refusent.
+- Sur un ton direct ou une encre Multicouche, la couleur peinte ou remplie suit l'espace de gris des Couleurs.
+- Le **Crayon** en Produit, en CMJN et en Lab 8 et 16 bits, multiplie les valeurs mêmes des couches.
+- La **Gomme magique** en 32 bits distingue les valeurs au-delà du blanc.
+- Le **Pinceau de réglage** refuse de peindre le masque d'un calque de réglage masqué.
+- La **Flamme de bougie** du filtre Flamme dessine une flamme effilée par tracé.
 - Dans le panneau **Caractère**, une valeur hors plage est remplacée par la plus proche.
 - Texte : outils Texte horizontal et vertical et les deux Masques de texte (`T`) : un clic pose un texte de point, un glisser un cadre de paragraphe ; police, style, taille, lissage, alignement et couleur dans la barre d'options et dans la barre des tâches contextuelle qui flotte sous le texte saisi (police, corps, couleur, alignement, texte déformé ; déplacée par sa poignée, position épinglée ou réinitialisée, Fenêtre › Barre des tâches contextuelle) ; Ctrl + Entrée ou Échap valide, Ctrl + . annule ; les calques de texte restent modifiables après une taille d'image ou une transformation ; menu Texte : lissage, orientation, Créer un tracé de travail, Convertir en forme, conversion point/paragraphe, Pixelliser le calque de texte
 - Pendant la saisie d'un texte, Alt+Retour arrière et Alt+Suppr effacent un mot. Ctrl+Maj+L, C, R, J ou F aligne tout le

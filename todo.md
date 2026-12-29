@@ -40,6 +40,12 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 ### Après la version 0.47.0
 
+- [x] Peinture (`test_418_peinture.cpp`) : tons directs et encres dans l'espace de gris (#28467) ; Crayon en Produit, CMJN et Lab
+      (#32735) ; Pinceau de réglage sur un calque masqué (#31672) ; outil prédéfini disparu (#32217) ; flamme Bougie (#30297) ;
+      Gomme magique en 32 bits (#18065, #20165) ; Remplir en Couleurs indexées et en Bitmap (#17472, #17476) ; barre d'options
+      flottante (#19792, #31319, #32017).
+- [ ] Barre d'options flottante : à voir sur un vrai écran (bord, prise de la poignée). Dégradés sur un ton direct : ils gardent
+      les poids du RVB.
 - [x] Calques (`test_418_calques.cpp`) : filtres non recalculés nommés (#19463) ; composants d'une forme parmi d'autres calques
       (#18450) ; écrêtage de plusieurs calques et ligne entre deux calques (#1248, #1642) ; masque désactivé appliqué (#30521) ;
       place de la liste par document (#5522) ; nouveau calque au-dessus du plus haut (#19635) ; transformation d'une copie (#352,
@@ -2282,8 +2288,8 @@ est terminée. Les écarts qui restent sont en section 7.
 - [x] Couleur en transparence (#1576, #1683, #13433), Rééclairage (#735, #895), Nouveau à partir du Presse-papiers, calque Lumière (#6543),
       Ajouter un masque filtrant (#30607), unités et échelle d'impression (#14136, #14135), JPG progressif d'Exporter sous (#13724), Rogner en
       16 et 32 bits (#9299), étape Remplir en Fondu (#17480). Série 405, essais de `test_404_fichiers.cpp`, `testColorToAlpha`, `testRelight`.
-- [ ] Ton et Contraste automatiques sur le rendu d'un objet dynamique (#30443) : le rendu refait efface la correction, à concevoir. Couche
-      mélangée des pixels indexés (#17472), séparations CMJN à l'impression (#14125) : à comparer.
+- [ ] Ton et Contraste automatiques sur le rendu d'un objet dynamique (#30443) : le rendu refait efface la correction, à
+      concevoir. Séparations CMJN à l'impression (#14125) : à comparer.
 - [x] Règle : clic sans effet, déplacement entier, flèches, Suppr, Échap, visible sous tous les outils (#11980, #11981, #11985, #11986, #11987) ;
       menu de la Main (#12022), échelle de mesure cochée (#18888), sens du Zoom gardé (#12066, #18191), prise des rectangles à 100 % (#18123),
       limites de la Pièce (#12453), proportions jusqu'à 999,999 (#18148), Maj sur une poignée (#12739), nom des symétries (#17898), point
@@ -2368,8 +2374,7 @@ est terminée. Les écarts qui restent sont en section 7.
       motif (#12886), curseur du pot (#12534), Alt + clic du Correcteur localisé (#12563, #16323), source de l'historique artistique
       (#21217). Forme définie selon le profil (#21125). Couleurs Web retenues et en aplats (#4995, #4138). Série 407, essais de
       `test_407_peinture.cpp`.
-- [ ] Peinture : barre d'options flottante (#19792), vue en grille du panneau Formes, essai en direct des couleurs de la barre d'options et des
-      panneaux.
+- [ ] Peinture : essai en direct des couleurs de la barre d'options et des panneaux.
 - [x] Fichiers et actions (série 410, `test_407_fichiers.cpp`) : étapes Ouvrir et priorités des lots (#17196, #3058, #23111, #4747), noms suivis et
       droplets complets (#6772, #6804, #18371), Dernier filtre (#3091), disposition sans effet (#8457), arrêts de dégradé triés (#24795),
       résolution des métadonnées (#4857, #8775, #8008), WebP en gris (#5875), DPX et Cineon (#8793), profils ICC chargés (#21029, #28211),

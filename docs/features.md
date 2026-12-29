@@ -2009,6 +2009,15 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - With several layers selected, **Create Clipping Mask** clips them to the lowest one.
 - Dragging a locked layer shows its guides without moving it; a message explains why when you release.
 - Applying a disabled mask still cuts the layer.
+- A grip at the start of the **options bar** detaches it so you can place it anywhere in the window; dropped under the menu bar,
+  it docks again. Each workspace keeps its own place.
+- **Fill** in Indexed Color stays inside the color table: each pixel is filled or left alone. The dialog grays out what Indexed
+  Color and Bitmap refuse.
+- On a spot channel or a Multichannel ink, the color painted or filled follows the gray working space of the Color Settings.
+- The **Pencil** in Multiply mode, in 8- and 16-bit CMYK and Lab, multiplies the channel values themselves.
+- The **Magic Eraser** in 32-bit tells values above white apart.
+- The **Adjustment Brush** refuses to paint the mask of a hidden adjustment layer.
+- The **Candle** flame of the Flame filter draws one tapering flame per path.
 - In the **Character** panel, an out-of-range value is replaced by the closest one.
 - Type: Horizontal and Vertical Type and the two Type Mask tools (`T`): a click starts point text, a drag a paragraph box; font, style, size, anti-aliasing, alignment and colour in the options bar and in the floating Contextual Task Bar under the text being typed (font, size, colour, alignment, Warp Text; drag it by its grip, pin or reset its position, Window › Contextual Task Bar); Ctrl+Enter or Esc commits, Ctrl+. cancels; text layers stay editable through resizing and transforms; Type menu: anti-aliasing, orientation, Create Work Path, Convert to Shape, point/paragraph conversion, Rasterize Type Layer
 - While editing text, Alt+Backspace and Alt+Delete delete a word. Ctrl+Shift+L, C, R, J or F aligns the whole text left,
