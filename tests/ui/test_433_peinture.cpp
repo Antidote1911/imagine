@@ -175,9 +175,9 @@ private slots:
         ads::CDockWidget* channels = dockOf(w, "channels");
         manager->addDockWidgetFloating(channels);
         QTRY_VERIFY(channels->isVisible() && channels->isInFloatingContainer());
-        QCOMPARE(menuRows(channels->tabWidget(), {5, 5}), tabRows(true, false));
+        QCOMPARE(menuRows(channels->tabWidget(), {5, 5}), tabRows(true, true));
         ads::CDockAreaTitleBar* row = channels->dockAreaWidget()->titleBar();
-        QCOMPARE(menuRows(row, {row->width() - 1, row->height() - 1}), tabRows(true, false));
+        QCOMPARE(menuRows(row, {row->width() - 1, row->height() - 1}), tabRows(true, true));
         menuRows(channels->tabWidget(), {5, 5}, QStringLiteral("Fermer"));
         QTRY_VERIFY(channels->isClosed());
     }

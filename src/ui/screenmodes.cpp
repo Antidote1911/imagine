@@ -262,7 +262,7 @@ void MainWindow::trackEdges(QPoint global, qint64 now)
                 if (hasColumns(side == 0) && (side == 0 ? x < hole.left() : x > hole.right())) on = true;
             }
             for (const IconStrip& s : strips_)
-                if (const QWidget* f = s.icons->flyout(); f && f->geometry().contains(at)) on = true;
+                if (const QWidget* f = s.icons->flyout(); f && f->window() == this && f->geometry().contains(at)) on = true;
         }
         if (on == edgeShown_[side]) {
             edgeSince_[side] = -1;

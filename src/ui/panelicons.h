@@ -7,6 +7,8 @@
 #pragma once
 
 #include <QIcon>
+#include <QPointer>
+#include <QSize>
 #include <QString>
 #include <QWidget>
 
@@ -116,6 +118,8 @@ private:
     QToolButton* expand_ = nullptr;
     QFrame* mark_ = nullptr;
     QFrame* flyout_ = nullptr;
+    QPointer<QWidget> grown_; // la fenêtre flottante élargie pour le volet, et sa taille d'avant
+    QSize grownFrom_;
     QTabBar* tabs_ = nullptr;
     QStackedWidget* stack_ = nullptr;
     bool left_ = false;

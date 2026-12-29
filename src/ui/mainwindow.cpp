@@ -2550,6 +2550,13 @@ void MainWindow::fitIconColumn()
         area->setDockAreaFlag(ads::CDockAreaWidget::HideSingleWidgetTitleBar, true);
         area->setAllowedAreas(ads::NoDockWidgetArea); // un panneau lâché ici devient une icône (dropOnIcons)
         area->setFixedWidth(strip.icons->width());
+        // Seule dans une fenêtre flottante, elle se ferme avec elle, et la fenêtre prend sa largeur
+        ads::CFloatingDockContainer* floating = area->dockContainer()->floatingWidget();
+        strip.dock->setFeatures(floating ? ads::CDockWidget::NoTab | ads::CDockWidget::DockWidgetClosable : ads::CDockWidget::DockWidgetFeatures(ads::CDockWidget::NoTab));
+        if (floating) {
+            if (!strip.icons->flyout() && area->dockContainer()->openedDockAreas().size() == 1) floating->resize(area->width(), floating->height());
+            continue;
+        }
         // ADS pose la zone avant sa largeur fixe : le séparateur lui a donné trop de place, et le surplus resterait vide.
         // Il revient aux panneaux de droite dans la disposition de départ ; dans une disposition relue, il a été pris à
         // la vue, à gauche : le donner aux panneaux les élargirait à chaque lancement

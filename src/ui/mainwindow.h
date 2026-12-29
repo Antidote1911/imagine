@@ -387,6 +387,7 @@ public:
     PanelIcons* panelIcons() const { return panelIcons_; }
     // Colonnes de panneaux : réduire en icônes la colonne d'un séparateur, développer une colonne d'icônes
     void collapseColumn(QWidget* column);
+    void collapseFloating(ads::CFloatingDockContainer* floating);
     void expandStrip(int index);
     PanelIcons* iconColumn(int index) const { return strips_[static_cast<size_t>(index)].icons; }
     void showPanel(const QString& id);   // devant les autres, ou dans son volet s'il est réduit en icône
@@ -1008,6 +1009,7 @@ private:
     PanelIcons::Panel stripPanel(const QString& id);
     QStringList openPanels(const ads::CDockAreaWidget* area) const;
     void showStrip(IconStrip& strip);
+    std::vector<QStringList> groupsToReduce(const std::vector<ads::CDockAreaWidget*>& areas, QVariantMap& memo);
     void closeFlyouts();
     // « Réduire » : le groupe de panneaux ne garde que ses onglets, ses voisins de colonne prennent sa place
     void reduceGroup(ads::CDockAreaWidget* area, bool on);

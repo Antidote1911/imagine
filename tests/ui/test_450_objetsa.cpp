@@ -191,6 +191,85 @@ private slots:
         w.newDocument(20, 20, false);
         QTRY_VERIFY(w.command(QStringLiteral("layer.flattenImage"))->isEnabled());
     }
+
+    // Une fenêtre flottante de panneaux se réduit en icônes à sa place ; le volet l'élargit le temps d'être ouvert, et elle retrouve
+    // sa taille développée (PhotoCraft #27828)
+    void floatingPanelsToIcons450()
+    {
+        MainWindow w;
+        QVERIFY(shown(w));
+        w.newDocument(100, 80, true);
+        auto* manager = w.findChild<ads::CDockManager*>();
+        ads::CDockWidget *channels = dockOf(w, "channels"), *paths = dockOf(w, "paths");
+        ads::CFloatingDockContainer* window = manager->addDockWidgetFloating(channels);
+        manager->addDockWidgetTabToArea(paths, channels->dockAreaWidget());
+        channels->setAsCurrentTab();
+        window->resize(320, 400);
+        QTRY_VERIFY(channels->isVisible() && channels->isInFloatingContainer());
+        const QSize size = window->size();
+        const QString collapse = QStringLiteral("Réduire en icônes"), expand = QStringLiteral("Développer les panneaux");
+        QVERIFY(menuRows(channels->tabWidget(), {5, 5}, collapse).contains(collapse));
+        PanelIcons* icons = w.iconColumn(1);
+        QTRY_VERIFY(icons->isVisible() && icons->contains(QStringLiteral("channels")));
+        QCOMPARE(icons->window(), window);
+        QVERIFY(channels->isClosed() && paths->isClosed());
+        QCOMPARE(icons->groups(), (std::vector<QStringList>{{QStringLiteral("channels"), QStringLiteral("paths")}}));
+        QTRY_VERIFY(window->width() <= icons->width() + 8 && window->height() < size.height());
+        const QSize narrow = window->size();
+
+        // Le volet à droite des icônes, dans la fenêtre élargie ; refermé, elle reprend sa taille
+        iconOf(icons, "paths")->click();
+        QCOMPARE(icons->openPanel(), QStringLiteral("paths"));
+        QWidget* flyout = icons->flyout();
+        QVERIFY(flyout && flyout->window() == window);
+        QVERIFY(flyout->x() >= icons->mapTo(window, QPoint()).x() + icons->width());
+        QVERIFY(flyout->width() >= 250 && window->rect().contains(flyout->geometry()));
+        iconOf(icons, "paths")->click();
+        QVERIFY(!icons->flyout());
+        QCOMPARE(window->size(), narrow);
+
+        // Fenêtre fermée puis le menu Fenêtre : l'icône revient, flottante
+        window->close();
+        QTRY_VERIFY(!icons->isVisible());
+        w.showPanel(QStringLiteral("channels"));
+        QTRY_VERIFY(icons->isVisible());
+        QVERIFY(icons->window() != &w && icons->openPanel() == QStringLiteral("channels"));
+        icons->close();
+
+        QCOMPARE(menuRows(iconOf(icons, "channels"), {5, 5}, expand).value(2), expand);
+        QTRY_VERIFY(!channels->isClosed() && !paths->isClosed());
+        QVERIFY(channels->isInFloatingContainer() && channels->dockAreaWidget() == paths->dockAreaWidget());
+        QVERIFY(channels->isCurrentTab());
+        QTRY_COMPARE(channels->window()->size(), size);
+    }
+
+    // Une fenêtre réduite en icônes le reste d'un lancement à l'autre
+    void floatingIconsReturn450()
+    {
+        const auto forget = [] {
+            QSettings settings;
+            for (const QString& key : settings.allKeys())
+                if (key.startsWith(QLatin1String("window/")) || key.startsWith(QLatin1String("workspace"))) settings.remove(key);
+        };
+        const auto restore = qScopeGuard(forget);
+        {
+            MainWindow w;
+            QVERIFY(shown(w));
+            w.newDocument(100, 80, true)->session()->setUnsaved(false);
+            auto* window = w.findChild<ads::CDockManager*>()->addDockWidgetFloating(dockOf(w, "channels"));
+            QTRY_VERIFY(dockOf(w, "channels")->isVisible());
+            w.collapseFloating(window);
+            QTRY_VERIFY(w.iconColumn(1)->isVisible());
+            w.close();
+        }
+        MainWindow w;
+        QVERIFY(shown(w));
+        w.newDocument(100, 80, true)->session()->setUnsaved(false);
+        QTRY_VERIFY(w.iconColumn(1)->contains(QStringLiteral("channels")));
+        QTRY_VERIFY(w.iconColumn(1)->isVisible() && w.iconColumn(1)->window() != &w);
+        QVERIFY(dockOf(w, "channels")->isClosed());
+        QTRY_VERIFY(w.iconColumn(1)->window()->width() <= w.iconColumn(1)->width() + 8);
+    }
 };
 
 static const UiTestsIn<UiTest450ObjetsA> registered;

@@ -3,6 +3,8 @@
 #include "canvaswidget.h"
 #include "icons.h"
 
+#include <FloatingDockContainer.h>
+
 #include <QAbstractItemView>
 #include <QApplication>
 #include <QContextMenuEvent>
@@ -336,6 +338,17 @@ void PanelIcons::place()
     const int width = std::max({260, hint.width() + margin, tabsWidth + margin});
     const int height = std::clamp(hint.height() + tabs_->sizeHint().height() + margin, 240, std::max(240, w->height() - 40));
     const QPoint column = mapTo(w, QPoint(0, 0));
+    // Une fenêtre flottante n'a que la largeur des icônes : elle s'élargit le temps du volet, qui la remplit
+    if (qobject_cast<ads::CFloatingDockContainer*>(w)) {
+        if (grown_ != w) {
+            grown_ = w;
+            grownFrom_ = w->size();
+        }
+        const int x = column.x() + this->width() + 1;
+        w->resize(w->size().expandedTo(QSize(x + width, column.y() + height)));
+        flyout_->setGeometry(x, column.y(), w->width() - x, w->height() - column.y());
+        return;
+    }
     int top = entry->button->mapTo(w, QPoint(0, 0)).y();
     top = std::max(0, std::min(top, w->height() - height - 4));
     flyout_->setGeometry(left_ ? column.x() + this->width() + 1 : column.x() - width - 1, top, width, height);
@@ -516,6 +529,8 @@ void PanelIcons::close()
     if (open_.isEmpty()) return;
     open_.clear();
     if (flyout_) flyout_->hide();
+    if (grown_ && grown_ == window()) grown_->resize(grownFrom_);
+    grown_ = nullptr;
     for (const Group& g : groups_)
         for (const Entry& e : g.entries) e.button->setChecked(false);
     qApp->removeEventFilter(this);
@@ -544,7 +559,9 @@ bool PanelIcons::eventFilter(QObject* watched, QEvent* event)
     if (event->type() == QEvent::MouseButtonPress && watched->isWidgetType()) {
         auto* w = static_cast<QWidget*>(watched);
         const bool inside = w == flyout_ || w == this || (flyout_ && flyout_->isAncestorOf(w)) || isAncestorOf(w);
-        if (autoCollapse_ && !inside && w->window() == window()) close();
+        // Dans une fenêtre flottante, un clic dans la fenêtre principale le referme aussi
+        const QWidget* host = window()->parentWidget() ? window()->parentWidget()->window() : nullptr;
+        if (autoCollapse_ && !inside && (w->window() == window() || w->window() == host)) close();
     } else if (event->type() == QEvent::KeyPress && static_cast<QKeyEvent*>(event)->key() == Qt::Key_Escape && flyout()
                && watched->isWidgetType() && static_cast<QWidget*>(watched)->window() == window()
                && !namesInPlace(static_cast<QWidget*>(watched)) && !gestureOn(watched)) {
