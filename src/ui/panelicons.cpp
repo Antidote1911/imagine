@@ -213,7 +213,17 @@ void PanelIcons::mouseDoubleClickEvent(QMouseEvent* event)
 
 void PanelIcons::contextMenuEvent(QContextMenuEvent* event)
 {
-    if (event->pos().y() < kHeader) emit headerMenuRequested(event->globalPos());
+    if (event->pos().y() < kHeader) {
+        emit headerMenuRequested(event->globalPos());
+        return;
+    }
+    const QWidget* under = childAt(event->pos());
+    for (const Group& g : groups_)
+        for (const Entry& e : g.entries)
+            if (e.button == under) {
+                emit iconMenuRequested(QString(e.panel.id), event->globalPos());
+                return;
+            }
 }
 
 void PanelIcons::dragEnterEvent(QDragEnterEvent* event)
@@ -331,6 +341,7 @@ void PanelIcons::setShown(const QStringList& ids)
 {
     for (Group& g : groups_) {
         g.shown = std::any_of(g.entries.begin(), g.entries.end(), [&](const Entry& e) { return ids.contains(e.panel.id); });
+        for (Entry& e : g.entries) e.closed = false;
         if (!g.shown && std::any_of(g.entries.begin(), g.entries.end(), [&](const Entry& e) { return e.panel.id == open_; })) close();
     }
     updateVisibility();
@@ -343,7 +354,7 @@ void PanelIcons::updateVisibility()
     for (const Group& g : groups_) {
         bool any = false;
         for (const Entry& e : g.entries) {
-            const bool visible = g.shown && !e.detached;
+            const bool visible = g.shown && !e.detached && !e.closed;
             e.button->setVisible(visible);
             any |= visible;
         }
@@ -386,7 +397,7 @@ void PanelIcons::restore(const QString& id)
     int group = -1;
     Entry* e = find(id, &group);
     if (!e || !e->detached) return;
-    e->detached = false;
+    e->detached = e->closed = false;
     e->panel.content->hide();
     e->panel.content->setParent(this);
     groups_[static_cast<size_t>(group)].shown = true; // revenu dans la colonne : son icône s'y voit
@@ -396,9 +407,25 @@ void PanelIcons::restore(const QString& id)
 void PanelIcons::reveal(const QString& id)
 {
     int group = -1;
-    const Entry* e = find(id, &group);
+    Entry* e = find(id, &group);
     if (!e || e->detached) return;
-    groups_[static_cast<size_t>(group)].shown = true;
+    Group& g = groups_[static_cast<size_t>(group)];
+    // Un groupe qui revient revient entier
+    if (!g.shown)
+        for (Entry& other : g.entries) other.closed = false;
+    g.shown = true;
+    e->closed = false;
+    updateVisibility();
+}
+
+void PanelIcons::closePanels(const QStringList& ids)
+{
+    if (ids.contains(open_)) close();
+    for (Group& g : groups_) {
+        for (Entry& e : g.entries) e.closed = e.closed || ids.contains(e.panel.id);
+        // Toutes ses icônes fermées : le groupe est masqué, comme par l'espace de travail
+        if (std::ranges::all_of(g.entries, [](const Entry& e) { return e.closed; })) g.shown = false;
+    }
     updateVisibility();
 }
 
@@ -406,7 +433,7 @@ bool PanelIcons::isRevealed(const QString& id) const
 {
     int group = -1;
     const Entry* e = find(id, &group);
-    return e && !e->detached && groups_[static_cast<size_t>(group)].shown;
+    return e && !e->detached && !e->closed && groups_[static_cast<size_t>(group)].shown;
 }
 
 // Un appui sur une icône ou un onglet du volet, puis un déplacement de plus de la distance de glisser : le

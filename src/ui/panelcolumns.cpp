@@ -251,6 +251,7 @@ void MainWindow::createIconStrips()
         connect(column, &PanelIcons::dragOut, this, [this, column](const QString& id, const QPoint& press) { dragIconPanel(column, id, press); });
         connect(column, &PanelIcons::expandRequested, this, [this, i] { QTimer::singleShot(0, this, [this, i] { expandStrip(static_cast<int>(i)); }); });
         connect(column, &PanelIcons::headerMenuRequested, this, [this, i](QPoint at) { columnMenu(at, tr("Développer les panneaux"), [this, i] { expandStrip(static_cast<int>(i)); }); });
+        connect(column, &PanelIcons::iconMenuRequested, this, [this, i](const QString& id, QPoint at) { panelIconMenu(at, static_cast<int>(i), id); });
         connect(column, &PanelIcons::floatingDropped, this, [this, column](const QByteArray& data, QPoint at) {
             // Glisser mené par le compositeur (Wayland) : les données portent l'adresse de la fenêtre flottante
             qintptr address = 0;
@@ -289,7 +290,26 @@ void MainWindow::createIconStrips()
         }
     };
     auto* start = new DragStart(this);
-    for (ads::CDockWidget* d : std::as_const(docks_)) d->installEventFilter(start);
+    // Un clic droit sur l'onglet d'un panneau : le menu court, à la place de celui d'ADS
+    struct TabMenu : QObject {
+        MainWindow* w;
+        explicit TabMenu(MainWindow* m) : QObject(m), w(m) {}
+        bool eventFilter(QObject* tab, QEvent* e) override
+        {
+            if (e->type() != QEvent::ContextMenu) return false;
+            for (ads::CDockWidget* d : std::as_const(w->docks_))
+                if (d->tabWidget() == tab) {
+                    w->panelTabMenu(static_cast<QContextMenuEvent*>(e)->globalPos(), d);
+                    return true;
+                }
+            return false;
+        }
+    };
+    auto* tabMenu = new TabMenu(this);
+    for (ads::CDockWidget* d : std::as_const(docks_)) {
+        d->installEventFilter(start);
+        d->tabWidget()->installEventFilter(tabMenu);
+    }
     for (ads::CDockContainerWidget* c : dm_->dockContainers())
         for (int i = 0; i < c->dockAreaCount(); ++i) c->dockArea(i)->installEventFilter(start);
     connect(dm_, &ads::CDockManager::dockAreaCreated, start, [start](ads::CDockAreaWidget* area) { area->installEventFilter(start); });
@@ -550,6 +570,61 @@ void MainWindow::columnMenu(QPoint at, const QString& label, const std::function
     menu.setObjectName(QStringLiteral("columnMenu"));
     menu.addAction(label, this, [this, run] { QTimer::singleShot(0, this, run); });
     menu.addSeparator();
+    addColumnRows(menu);
+    menu.exec(at);
+}
+
+// Un clic droit sur l'onglet d'un panneau : le menu court de Photoshop (PhotoCraft #11405). « Réduire en icônes » n'y est que dans
+// une colonne : une rangée au-dessus ou au-dessous des documents n'en est pas une (PhotoCraft #28301). Le reste est au menu du panneau.
+void MainWindow::panelTabMenu(QPoint at, ads::CDockWidget* panel)
+{
+    ads::CDockAreaWidget* area = panel->dockAreaWidget();
+    if (!area) return;
+    QMenu menu(this);
+    menu.setObjectName(QStringLiteral("panelTabMenu"));
+    // Une fois le menu fermé : l'onglet cliqué s'en va
+    const auto close = [this](const QList<ads::CDockWidget*>& panels) {
+        QTimer::singleShot(0, this, [panels] {
+            for (ads::CDockWidget* d : panels) d->toggleView(false);
+        });
+    };
+    menu.addAction(tr("Fermer"), this, [close, panel] { close({panel}); });
+    menu.addAction(tr("Fermer le groupe d'onglets"), this, [close, panels = area->openedDockWidgets()] { close(panels); });
+    menu.addAction(tr("Réduire"))->setEnabled(false); // ADS ne réduit pas une zone à sa barre d'onglets
+    menu.addSeparator();
+    if (area->dockContainer() == dm_)
+        if (QWidget* column = columnOf(area))
+            menu.addAction(tr("Réduire en icônes"), this, [this, column = QPointer(column)] {
+                QTimer::singleShot(0, this, [this, column] { if (column) collapseColumn(column); });
+            });
+    addColumnRows(menu);
+    menu.exec(at);
+}
+
+// Un clic droit sur l'icône d'un panneau réduit : le fermer, seul ou avec son groupe, ou développer la colonne (PhotoCraft #11405)
+void MainWindow::panelIconMenu(QPoint at, int index, const QString& id)
+{
+    QMenu menu(this);
+    menu.setObjectName(QStringLiteral("panelIconMenu"));
+    const auto close = [this, index](const QStringList& ids) {
+        const IconStrip& strip = strips_[static_cast<size_t>(index)];
+        strip.icons->closePanels(ids);
+        if (strip.icons->shown().isEmpty()) strip.dock->toggleView(false);
+        for (const QString& panel : ids) updateIconPanelAction(panel);
+    };
+    QStringList group{id};
+    for (const QStringList& ids : strips_[static_cast<size_t>(index)].icons->groups())
+        if (ids.contains(id)) group = ids;
+    menu.addAction(tr("Fermer"), this, [close, id] { close({id}); });
+    menu.addAction(tr("Fermer le groupe d'onglets"), this, [close, group] { close(group); });
+    menu.addSeparator();
+    menu.addAction(tr("Développer les panneaux"), this, [this, index] { QTimer::singleShot(0, this, [this, index] { expandStrip(index); }); });
+    addColumnRows(menu);
+    menu.exec(at);
+}
+
+void MainWindow::addColumnRows(QMenu& menu)
+{
     QAction* a = menu.addAction(tr("Réduire automatiquement les panneaux d'icônes"), this, [this](bool on) {
         prefs_.autoCollapseIconPanels = on;
         prefs_.save();
@@ -568,7 +643,6 @@ void MainWindow::columnMenu(QPoint at, const QString& label, const std::function
     menu.addAction(tr("Options d'interface…"), this, [this] {
         QTimer::singleShot(0, this, [this] { openPreferences(int(preferencePageIds().indexOf(QStringLiteral("edit.preferences.workspace")))); });
     });
-    menu.exec(at);
 }
 
 // Des panneaux ouverts sont-ils ancrés de ce côté des documents ?

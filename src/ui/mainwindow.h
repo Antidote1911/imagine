@@ -949,6 +949,9 @@ private:
     void closeFlyouts();
     void refreshColumns();
     void columnMenu(QPoint at, const QString& label, const std::function<void()>& run);
+    void addColumnRows(QMenu& menu); // les réglages des colonnes, à la fin des menus de tête, d'onglet et d'icône
+    void panelTabMenu(QPoint at, ads::CDockWidget* panel);
+    void panelIconMenu(QPoint at, int strip, const QString& id);
     PanelIcons* iconColumnAt(QPoint global) const;
     void dropOnIcons(ads::CFloatingDockContainer* floating, PanelIcons* column, QPoint global);
     void closeEmptyStrips();

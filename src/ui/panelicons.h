@@ -66,6 +66,8 @@ public:
     // Montre le groupe du panneau id dans la colonne (son icône reparaît)
     void reveal(const QString& id);
     bool isRevealed(const QString& id) const; // son icône est montrée
+    // Ferme ces panneaux : leurs icônes disparaissent jusqu'à ce que reveal ou l'espace de travail les ramène
+    void closePanels(const QStringList& ids);
     // Colonne du côté gauche de la fenêtre : le volet s'ouvre à sa droite
     void setLeftSide(bool left);
     QToolButton* expandButton() const { return expand_; }
@@ -76,6 +78,7 @@ signals:
     void dragOut(const QString& id, const QPoint& globalPress);
     void expandRequested();                  // double flèche, ou double-clic sur la bande de tête
     void headerMenuRequested(QPoint global); // clic droit sur la bande de tête
+    void iconMenuRequested(const QString& id, QPoint global); // clic droit sur l'icône du panneau id
     void floatingDropped(const QByteArray& data, QPoint global); // fenêtre de panneaux lâchée ici (glisser du système)
 
 protected:
@@ -92,6 +95,7 @@ private:
         Panel panel;
         QToolButton* button;
         bool detached = false;
+        bool closed = false; // fermé seul, alors que son groupe est montré
     };
     struct Group {
         QLabel* grip; // une poignée par groupe
