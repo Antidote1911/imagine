@@ -469,6 +469,55 @@ private slots:
         QVERIFY(img::decodeDocument(file.data(), file.size(), read, error));
         QCOMPARE(read.layer(low).text->lists, lists(low));
     }
+
+    // Sous un menu ou une liste ouverts, le raccourci d'une commande les ferme et la lance ; une lettre reste au menu
+    // (PhotoCraft #9065)
+    void shortcutClosesOpenMenu426()
+    {
+        MainWindow w;
+        CanvasWidget* c = open(w);
+        QVERIFY(c);
+        const double zoom = c->zoom();
+        QMenu menu(&w);
+        menu.addAction(QStringLiteral("Ligne"));
+        menu.popup(w.mapToGlobal(QPoint(50, 50)));
+        QTRY_COMPARE(QApplication::activePopupWidget(), &menu);
+        QTest::keyClick(&menu, Qt::Key_X);
+        QVERIFY(menu.isVisible());
+        const QKeySequence keys = cmd(w, "view.zoomIn")->shortcut();
+        QVERIFY(!keys.isEmpty());
+        QTest::keyClick(&menu, keys[0].key(), keys[0].keyboardModifiers());
+        QVERIFY(!menu.isVisible());
+        QTRY_VERIFY(c->zoom() > zoom);
+        // Une liste déroulante ; son choix ne change pas
+        w.setTool(Tool::Type);
+        auto* list = w.findChild<OptionsBar*>()->findChild<QComboBox*>(QStringLiteral("textAntialias"));
+        if (!list)
+            for (auto* box : w.findChild<OptionsBar*>()->findChildren<QComboBox*>())
+                if (box->isVisible() && !box->isEditable() && box->count() > 1) list = box;
+        QVERIFY(list);
+        const int at = list->currentIndex();
+        const double now = c->zoom();
+        list->showPopup();
+        QTRY_VERIFY(list->view()->isVisible());
+        QTest::keyClick(list->view(), keys[0].key(), keys[0].keyboardModifiers());
+        QVERIFY(!list->view()->isVisible());
+        QTRY_VERIFY(c->zoom() > now);
+        QCOMPARE(list->currentIndex(), at);
+        // Un champ du menu garde ses touches
+        QMenu holder(&w);
+        auto* field = new QLineEdit(QStringLiteral("abc"));
+        auto* row = new QWidgetAction(&holder);
+        row->setDefaultWidget(field);
+        holder.addAction(row);
+        holder.popup(w.mapToGlobal(QPoint(50, 50)));
+        QTRY_COMPARE(QApplication::activePopupWidget(), &holder);
+        field->setFocus();
+        QTest::keyClick(field, Qt::Key_A, Qt::ControlModifier);
+        QVERIFY(holder.isVisible());
+        QCOMPARE(field->selectedText(), QStringLiteral("abc"));
+        holder.close();
+    }
 };
 
 static const UiTestsIn<UiTest426ObjetsA> registered;

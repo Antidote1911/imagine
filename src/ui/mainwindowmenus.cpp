@@ -43,11 +43,13 @@
 #include <DockWidget.h>
 
 #include <QAbstractButton>
+#include <QAbstractItemView>
 #include <QAccessible>
 #include <QAction>
 #include <QActionGroup>
 #include <QApplication>
 #include <QColor>
+#include <QComboBox>
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QDesktopServices>
@@ -80,6 +82,7 @@
 #include <QSet>
 #include <QSettings>
 #include <QShortcut>
+#include <QShortcutEvent>
 #include <QSize>
 #include <QStackedWidget>
 #include <QStatusBar>
@@ -228,6 +231,45 @@ private:
     std::function<bool()> run_;
 };
 
+// Sous un menu ou une liste déroulante ouverts, Qt n'entend plus les raccourcis de la fenêtre : celui d'une commande, avec Ctrl ou
+// une touche de fonction, les ferme et la lance, du même appui. Un champ où l'on tape garde les siens (PhotoCraft #9065)
+class PopupKeys final : public QObject {
+public:
+    PopupKeys(const QHash<QString, QAction*>& commands, QObject* parent) : QObject(parent), commands_(commands) { qApp->installEventFilter(this); }
+
+protected:
+    bool eventFilter(QObject* o, QEvent* e) override
+    {
+        if (e->type() != QEvent::KeyPress || !o->isWidgetType()) return false;
+        QWidget* popup = QApplication::activePopupWidget();
+        if (!popup || QApplication::activeModalWidget() || (!qobject_cast<QMenu*>(popup) && !qobject_cast<QComboBox*>(popup->parentWidget()))) return false;
+        const auto* key = static_cast<QKeyEvent*>(e);
+        const Qt::KeyboardModifiers mods = key->modifiers() & ~Qt::KeypadModifier;
+        if (!(mods & Qt::ControlModifier) && (key->key() < Qt::Key_F1 || key->key() > Qt::Key_F35)) return false;
+        for (const QWidget* w : {qobject_cast<QWidget*>(o), popup->focusWidget()})
+            if (w && w->testAttribute(Qt::WA_InputMethodEnabled) && !qobject_cast<const QAbstractItemView*>(w)) return false;
+        const QKeySequence keys(QKeyCombination(mods, Qt::Key(key->key())));
+        for (QAction* a : commands_) {
+            if (!a || !a->isEnabled() || !a->shortcuts().contains(keys)) continue;
+            while (QWidget* open = QApplication::activePopupWidget()) {
+                if (auto* list = qobject_cast<QComboBox*>(open->parentWidget())) list->hidePopup();
+                else open->close();
+                if (QApplication::activePopupWidget() == open) break;
+            }
+            // Après la fermeture, par le même chemin que la touche
+            QTimer::singleShot(0, a, [a, keys] {
+                QShortcutEvent pressed(keys, 0);
+                QCoreApplication::sendEvent(a, &pressed);
+            });
+            return true;
+        }
+        return false;
+    }
+
+private:
+    const QHash<QString, QAction*>& commands_;
+};
+
 // La touche de Verrouiller les calques : Ctrl+/ bascule les verrous, Ctrl+Maj+/ ouvre la boîte (PhotoCraft #28590). Là où « / »
 // se tape avec Maj, ailleurs qu'à la place d'un clavier américain (AZERTY, allemand), Ctrl+/ tient aussi Maj : il bascule
 class LockKey final : public QObject {
@@ -267,6 +309,7 @@ private:
 
 void MainWindow::createMenus()
 {
+    new PopupKeys(commands_, this);
     const QHash<QString, Handler> known = handlers();
     // Le catalogue ne donne pas de raccourci à ces commandes ; ce sont ceux de Photoshop.
     const QHash<QString, QString> extraKeys{{QStringLiteral("edit.undo"), legacyUndo_ ? QString() : QStringLiteral("Ctrl+Z")},
