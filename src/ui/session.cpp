@@ -8413,6 +8413,30 @@ static bool fixedTransformMask(const img::Document& doc, int index)
     return false;
 }
 
+// Groupe d'écrêtage : l'aperçu à part montre en mode Normal la base et les calques écrêtés, sans leurs réglages. Un mode de fusion ou
+// un réglage de l'un d'eux demande la pile entière (PhotoCraft #27073)
+static bool clipGroupBlends(const img::Document& doc, int index)
+{
+    const int depth = doc.layer(index).depth;
+    int base = index;
+    if (doc.layer(index).clipped)
+        while (--base >= 0 && doc.layer(base).depth >= depth)
+            if (doc.layer(base).depth == depth && !doc.layer(base).clipped) break;
+    if (base < 0 || doc.layer(base).depth != depth) return false;
+    const auto blends = [&](int i) {
+        const img::Layer& l = doc.layer(i);
+        return l.visible && ((l.blend != img::BlendMode::Normal && l.blend != img::BlendMode::PassThrough) || l.adjustment || l.filterLayer);
+    };
+    bool any = false, alone = true;
+    for (int i = base + 1; i < doc.layerCount() && doc.layer(i).depth >= depth; ++i) {
+        if (doc.layer(i).depth > depth) continue; // dans un groupe écrêté, ou dans la base
+        if (!doc.layer(i).clipped) break;
+        alone = false;
+        any = any || blends(i);
+    }
+    return !alone && (any || blends(base));
+}
+
 // Ce que l'aperçu d'un calque ou d'un groupe, fusionné à part, ne montrerait pas : un mode de fusion, un réglage, une fusion
 // avancée ou un effet fondu dans les calques de dessous (PhotoCraft #17296, #11588). Un groupe hors du mode Transfert garde ses calques entre eux.
 static bool meetsLayersBelow(const img::Document& doc, int index)
@@ -8420,6 +8444,7 @@ static bool meetsLayersBelow(const img::Document& doc, int index)
     const img::Layer& l = doc.layer(index);
     const auto other = [](img::BlendMode m) { return m != img::BlendMode::Normal; };
     if (!l.visible) return false;
+    if (clipGroupBlends(doc, index)) return true;
     // Le dégradé du contour d'un groupe s'étend sur la zone de travail, qui ne bouge pas (PhotoCraft #27074)
     if (l.group && l.style && l.style->enabled && std::ranges::any_of(l.style->items, [](const img::Effect& e) {
             return e.enabled && e.kind == img::FxKind::Stroke && e.gradient.kind == img::FillContent::Kind::Gradient;
