@@ -1214,6 +1214,7 @@ private:
         };
         std::optional<Composing> composing;
     };
+    bool textDragIsClick() const; // le glisser de l'outil Texte ne trace pas de cadre
     void syncTextMarks();
     const uint64_t serial_ = [] { static uint64_t last = 0; return ++last; }();
     double textPoints() const; // points d'un pixel du document (img::pointsPerPixel)

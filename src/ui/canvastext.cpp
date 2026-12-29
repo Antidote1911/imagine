@@ -580,6 +580,7 @@ void CanvasWidget::textMove(QPointF pos, Qt::KeyboardModifiers mods)
             if (textSnapX_) textEnd_.setX(to.x());
             if (textSnapY_) textEnd_.setY(to.y());
         }
+        updateCursorShape();
         update();
     } else if (drag_ == Drag::TextFrame && text_) {
         if (textFrame_.part >= 10) textBoxResize(pos, mods);
@@ -602,6 +603,12 @@ QRectF CanvasWidget::textBoxRect() const
     return {textStart_ - half, textStart_ + half};
 }
 
+bool CanvasWidget::textDragIsClick() const
+{
+    const QRectF drawn = QRectF(textStart_, textEnd_).normalized();
+    return drawn.width() * zoom_ < 4 || drawn.height() * zoom_ < 4;
+}
+
 void CanvasWidget::textRelease()
 {
     const Drag was = drag_;
@@ -614,8 +621,8 @@ void CanvasWidget::textRelease()
     if (textAfterCommit_ && textMoved_) return update();
     // Un clic pose un texte de point (ligne de base au point cliqué, au pixel), un glisser un cadre, arrondi au pixel
     // sauf sur un axe aimanté
-    const QRectF drawn = QRectF(textStart_, textEnd_).normalized(), r = textBoxRect();
-    if (drawn.width() * zoom_ < 4 || drawn.height() * zoom_ < 4) return newText(QRectF());
+    const QRectF r = textBoxRect();
+    if (textDragIsClick()) return newText(QRectF());
     const auto whole = [](double origin, double span, bool snapped) {
         const double n = std::round(span);
         return snapped || n == 0 ? std::pair(origin, span) : std::pair(std::round(origin), n);

@@ -83,7 +83,8 @@ QCursor CanvasWidget::typeCursor(QPointF pos) const
     if (text_ || !hover_ || (drag_ != Drag::None && drag_ != Drag::TextBox)) return plain();
     const QPointF doc = toDoc(pos);
     if (drag_ == Drag::None && !(QGuiApplication::keyboardModifiers() & Qt::ShiftModifier) && textLayerAt(doc) >= 0) return plain();
-    const auto target = drag_ == Drag::None ? textPathTarget(doc) : std::nullopt;
+    // Bouton tenu : ce que ferait le relâchement, tant que le glisser ne trace pas un cadre (PhotoCraft #6230)
+    const auto target = drag_ == Drag::None ? textPathTarget(doc) : textDragIsClick() ? textPathTarget(textStart_) : std::nullopt;
     if (!target) return tools_->tool == Tool::Type ? paintcursors::newText(devicePixelRatioF()) : plain();
     // La barre en I sur une vague (texte sur le tracé) ou dans un cercle (texte dans la forme)
     const auto marked = [](bool area) {

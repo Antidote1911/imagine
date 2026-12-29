@@ -208,6 +208,51 @@ private slots:
         QCOMPARE(row->item(0)->font().pixelSize(), 20);
         QVERIFY(row->visualItemRect(row->item(0)).bottom() < row->viewport()->height());
     }
+
+    // Outil Texte, bouton tenu sur un tracé : le pointeur annonce le texte que posera le relâchement (PhotoCraft #6230)
+    void heldTypePointer439()
+    {
+        MainWindow w;
+        CanvasWidget* c = open(w);
+        QVERIFY(c);
+        Session* s = c->session();
+        img::Path path;
+        img::Subpath line;
+        line.knots = {img::Knot::corner(100, 200), img::Knot::corner(400, 200)};
+        path.subpaths.push_back(line);
+        img::NamedPath work;
+        work.path = path, work.work = true;
+        s->doc().paths = {work};
+        s->doc().activePath = 0;
+        emit s->pathsChanged();
+        c->setShowTargetPath(true);
+        w.setTool(Tool::Type);
+        const auto mouse = [&](QEvent::Type type, QPointF at) {
+            const QPointF p = c->fromDoc(at);
+            const bool up = type == QEvent::MouseButtonRelease;
+            QMouseEvent e(type, p, c->mapToGlobal(p), type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton, up ? Qt::NoButton : Qt::LeftButton, {});
+            QApplication::sendEvent(c, &e);
+        };
+        const auto image = [&] { return c->cursor().pixmap().toImage(); };
+        QEnterEvent enter(c->fromDoc({250, 200}), c->fromDoc({250, 200}), c->mapToGlobal(c->fromDoc({250, 200})));
+        QApplication::sendEvent(c, &enter);
+        QMouseEvent hover(QEvent::MouseMove, c->fromDoc({250, 200}), c->mapToGlobal(c->fromDoc({250, 200})), Qt::NoButton, Qt::NoButton, {});
+        QApplication::sendEvent(c, &hover);
+        const QImage onPath = image();
+        QVERIFY2(c->cursor().shape() == Qt::BitmapCursor, QByteArray::number(int(c->cursor().shape())));
+        QVERIFY(!onPath.isNull());
+        mouse(QEvent::MouseButtonPress, {250, 200});
+        mouse(QEvent::MouseMove, {280, 201});
+        QCOMPARE(image(), onPath);
+        mouse(QEvent::MouseMove, {320, 260}); // un cadre
+        QVERIFY(image() != onPath);
+        mouse(QEvent::MouseMove, {252, 201});
+        QCOMPARE(image(), onPath);
+        mouse(QEvent::MouseButtonRelease, {252, 201});
+        QVERIFY(c->isEditingText() && c->editedContent()->onPath());
+        c->cancelText();
+        s->setUnsaved(false);
+    }
 };
 
 static const UiTestsIn<UiTest439ObjetsA> registered;
