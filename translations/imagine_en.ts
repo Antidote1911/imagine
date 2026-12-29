@@ -17547,6 +17547,14 @@ Do you want to continue?</translation>
         <translation>this SVG shows another file: it does not open during external control</translation>
     </message>
     <message>
+        <source>Une image de ce SVG n&apos;a pas pu être lue : elle ne s&apos;affiche pas.</source>
+        <translation>An image in this SVG could not be read: it is not shown.</translation>
+    </message>
+    <message>
+        <source>une image de ce SVG n&apos;a pas pu être lue</source>
+        <translation>an image in this SVG could not be read</translation>
+    </message>
+    <message>
         <source>Le document de la carte de déplacement est introuvable.</source>
         <translation>The displacement map document was not found.</translation>
     </message>

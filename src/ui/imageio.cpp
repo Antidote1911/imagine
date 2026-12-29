@@ -32,6 +32,7 @@
 #include <QImageWriter>
 #include <QPainter>
 #include <QRegion>
+#include <QUrl>
 #include <QXmlStreamReader>
 
 #include <atomic>
@@ -602,6 +603,36 @@ bool svgRefused(const QByteArray& bytes)
     return false;
 }
 
+bool svgLosesImage(const QByteArray& bytes)
+{
+    QByteArray text = bytes;
+    if (bytes.startsWith("\x1f\x8b")) { // .svgz
+        std::vector<uint8_t> out;
+        std::string why;
+        if (!img::gunzipXcf(bytesOf(bytes), out, why)) return false;
+        text = arrayOf(out);
+    }
+    QXmlStreamReader xml(text);
+    if (!xml.readNextStartElement() || xml.name() != QLatin1String("svg")) return false;
+    while (!xml.atEnd()) {
+        if (xml.readNext() != QXmlStreamReader::StartElement || xml.name() != QLatin1String("image")) continue;
+        for (const QXmlStreamAttribute& a : xml.attributes()) {
+            const auto name = a.qualifiedName();
+            const QStringView v = a.value();
+            if (name.mid(name.lastIndexOf(u':') + 1) != QLatin1String("href") || v.isEmpty()) continue;
+            // Comme Qt SVG : une donnée en base64, sinon un fichier
+            if (!v.startsWith(QLatin1String("data:"))) {
+                const QUrl url(v.toString());
+                if (!QFileInfo(url.isLocalFile() ? url.toLocalFile() : v.toString()).isFile()) return true;
+                continue;
+            }
+            const auto at = v.lastIndexOf(QLatin1String("base64,"));
+            if (at < 0 || QImage::fromData(QByteArray::fromBase64(v.mid(at + 7).toLatin1())).isNull()) return true;
+        }
+    }
+    return false;
+}
+
 QSize svgPageSize(const QByteArray& bytes, QSize drawn)
 {
     QByteArray text = bytes;
@@ -884,6 +915,7 @@ bool read(const QString& path, const QByteArray& wanted, img::Document& doc, QSt
             }
         }
     }
+    if (warnings && reader.format().startsWith("svg") && svgLosesImage(data)) *warnings << tr("Une image de ce SVG n'a pas pu être lue : elle ne s'affiche pas.");
     if (svgPage && reader.format().startsWith("svg"))
         if (const QSize page = svgPageSize(data, reader.size()); !page.isEmpty()) reader.setScaledSize(page);
     QImage image = reader.read();

@@ -181,7 +181,7 @@ public:
     void revealLinkedFile();
     // Les objets dynamiques liés à path, dans les documents ouverts (sauf except), reprennent le contenu du fichier
     void refreshLinked(const QString& path, Session* except = nullptr);
-    std::shared_ptr<const img::Document> readContents(const QString& path, QString* why = nullptr, bool* cancelled = nullptr); // cancelled : comme readDocument
+    std::shared_ptr<const img::Document> readContents(const QString& path, QString* why = nullptr, bool* cancelled = nullptr, bool whole = false); // cancelled : comme readDocument
     // Fait work, qui ne touche pas à l'interface, dans un autre fil ; une boîte label paraît si c'est long, et l'arrête. Faux :
     // annulé (cancelled), ou la mémoire a manqué et error le dit
     bool awaitAside(const QString& label, const std::function<void()>& work, bool& cancelled, QString& error);

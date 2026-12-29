@@ -370,6 +370,57 @@ private slots:
         qDebug() << "ouverture sans la police" << clock.elapsed() << "ms," << QFontDatabase::families().size() << "familles";
         QCOMPARE(opened.layer(0).text->family, std::string("Introuvable"));
     }
+
+    // Un SVG dont une image ne se lit pas : dit à l'ouverture, refusé comme nouveau contenu d'un objet dynamique (PhotoCraft #16550)
+    void incompleteSvgDoesNotReplaceContents445()
+    {
+        QTemporaryDir dir;
+        QImage dot(2, 2, QImage::Format_RGB32);
+        dot.fill(Qt::green);
+        QByteArray png;
+        QBuffer buffer(&png);
+        QVERIFY(buffer.open(QIODevice::WriteOnly) && dot.save(&buffer, "PNG"));
+        const auto svg = [](const QByteArray& data) {
+            return "<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" width=\"20\" height=\"20\"><rect width=\"10\" height=\"10\" fill=\"red\"/>"
+                   "<image width=\"5\" height=\"5\" xlink:href=\"data:image/png;base64," + data + "\"/></svg>";
+        };
+        const QByteArray good = svg(png.toBase64()), bad = svg("iVBORw0KGgo=");
+        save(dir.filePath("bon.svg"), good);
+        save(dir.filePath("bon.svgz"), gzip(good));
+        save(dir.filePath("casse.svg"), bad);
+        save(dir.filePath("casse.svgz"), gzip(bad));
+        MainWindow w;
+        w.show();
+        Session* s = w.newDocument(40, 40, false)->session();
+        s->doc().activeLayer()->pixels.fillRect({5, 5, 20, 20}, {0, 0, 200, 255});
+        s->commit(QStringLiteral("Carré"));
+        QVERIFY(w.convertToSmartObject());
+        const auto contents = s->doc().activeLayer()->smart->contents;
+        const int steps = s->history().index();
+        for (const char* name : {"casse.svg", "casse.svgz"}) {
+            QString said;
+            answerBox(&said);
+            QVERIFY(!w.replaceSmartContents(dir.filePath(QLatin1String(name))));
+            QVERIFY2(said.contains(QStringLiteral("image de ce SVG")), qPrintable(said));
+            QVERIFY(s->doc().activeLayer()->smart->contents == contents);
+            QCOMPARE(s->history().index(), steps);
+            img::Document opened(1, 1);
+            QString error;
+            QStringList notes;
+            QVERIFY(imageio::read(dir.filePath(QLatin1String(name)), {}, opened, error, nullptr, &notes));
+            QVERIFY(notes.size() == 1 && notes.front().contains(QStringLiteral("SVG")));
+        }
+        for (const char* name : {"bon.svg", "bon.svgz"}) {
+            img::Document opened(1, 1);
+            QString error;
+            QStringList notes;
+            QVERIFY(imageio::read(dir.filePath(QLatin1String(name)), {}, opened, error, nullptr, &notes));
+            QVERIFY(notes.isEmpty());
+            QVERIFY(w.replaceSmartContents(dir.filePath(QLatin1String(name))));
+            QVERIFY(s->doc().activeLayer()->smart->contents != contents);
+        }
+        s->setUnsaved(false);
+    }
 };
 
 static const UiTestsIn<UiTest445Calques> registered;

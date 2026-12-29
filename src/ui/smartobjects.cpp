@@ -162,8 +162,13 @@ SmartPick smartPick(const img::Document& doc)
     return pick;
 }
 
-std::shared_ptr<const img::Document> MainWindow::readContents(const QString& path, QString* why, bool* cancelled)
+std::shared_ptr<const img::Document> MainWindow::readContents(const QString& path, QString* why, bool* cancelled, bool whole)
 {
+    // Un contenu à qui il manque une image ne remplace pas l'ancien (PhotoCraft #16550)
+    if (QFile file(path); whole && file.open(QIODevice::ReadOnly) && file.size() < (64 << 20) && imageio::svgLosesImage(file.readAll())) {
+        if (why) *why = tr("une image de ce SVG n'a pas pu être lue");
+        return nullptr;
+    }
     img::Document doc;
     if (!readDocument(path, doc, {}, why, false, false, true, cancelled)) return nullptr;
     doc.clearSelection();
@@ -468,7 +473,7 @@ bool MainWindow::replaceSmartContents(const QString& given)
     const QString path = given.isEmpty() ? QFileDialog::getOpenFileName(this, tr("Remplacer le fichier"), lastDir(), openFilters()) : given;
     if (path.isEmpty()) return false;
     QString why;
-    const auto c = readContents(path, &why);
+    const auto c = readContents(path, &why, nullptr, true);
     if (!c) {
         QMessageBox::warning(this, tr("Imagine"), tr("« %1 » n'a pas pu être ouvert :\n%2").arg(QFileInfo(path).fileName(), why));
         return false;
@@ -1055,7 +1060,7 @@ bool MainWindow::relinkSmartObject(const QString& given)
     const QString path = given.isEmpty() ? QFileDialog::getOpenFileName(this, tr("Rééditer le lien au fichier"), lastDir(), openFilters()) : given;
     if (path.isEmpty()) return false;
     QString why;
-    const auto c = readContents(path, &why);
+    const auto c = readContents(path, &why, nullptr, true);
     if (!c) {
         QMessageBox::warning(this, tr("Imagine"), tr("« %1 » n'a pas pu être ouvert :\n%2").arg(QFileInfo(path).fileName(), why));
         return false;
