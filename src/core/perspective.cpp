@@ -167,6 +167,8 @@ bool perspectiveCrop(Document& doc, const Quad& q, int width, int height, std::o
         return projectPixels(l, *forward, withoutVariants(asked), o);
     };
     const bool straight = isRectangle(q);
+    // Le contour d'une forme gardée suit la moyenne des deux échelles, comme dans Taille de l'image (PhotoCraft #11855)
+    const double strokeScale = straight ? (width / std::hypot(q[1][0] - q[0][0], q[1][1] - q[0][1]) + height / std::hypot(q[3][0] - q[0][0], q[3][1] - q[0][1])) / 2 : 1;
     std::vector<Layer> layers = doc.layers();
     for (Layer& l : layers) {
         if (l.group) {
@@ -188,6 +190,7 @@ bool perspectiveCrop(Document& doc, const Quad& q, int width, int height, std::o
         } else {
             l = project(l);
         }
+        if (l.shape && l.stroke) l.stroke->width = static_cast<float>(l.stroke->width * strokeScale);
         if (mask) mask->each([&](LayerMask& m) { setMaskFromLayer(m, project(maskAsLayer(m))); });
         l.mask = std::move(mask);
     }

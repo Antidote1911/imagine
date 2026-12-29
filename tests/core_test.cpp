@@ -24302,6 +24302,11 @@ static void testPerspectiveCrop()
         Document kept = made();
         CHECK(perspectiveCrop(kept, {{{20, 20}, {80, 20}, {80, 80}, {20, 80}}}, 60, 60));
         CHECK(kept.layer(0).shape && kept.layer(0).fill && kept.layer(1).fill && kept.layer(2).text);
+        // Son contour suit la moyenne des deux échelles : 2 et 3 ici (PhotoCraft #11855)
+        Document grown = made();
+        grown.layer(0).stroke = ShapeStroke{};
+        grown.layer(0).stroke->width = 4;
+        CHECK(perspectiveCrop(grown, {{{20, 20}, {80, 20}, {80, 80}, {20, 80}}}, 120, 180) && grown.layer(0).shape && std::abs(grown.layer(0).stroke->width - 10) < 1e-4f);
         Document turned = made();
         CHECK(perspectiveCrop(turned, {{{50, 10}, {90, 50}, {50, 90}, {10, 50}}}, 56, 56) && turned.layer(0).shape && turned.layer(1).fill && turned.layer(2).text);
         Document flat = made();
