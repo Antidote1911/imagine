@@ -2195,6 +2195,10 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   none, it takes the active type, shape or fill layer.
 - **Pen tools in Shape mode**: W and H show the size of the shape as you draw it.
 - **Move** tool with Auto-Select: Shift + click adds a layer to the selected layers or removes it.
+- A bulleted or numbered list set on type layers is recorded in an action. When the action plays, the list goes to the
+  selected type layers.
+- With the **Horizontal Type** tool, a dotted box around the cursor means a click starts new text. Without the box, the
+  click edits the text under the pointer.
 - In the **Character** panel, an out-of-range value is replaced by the closest one.
 - Type: Horizontal and Vertical Type and the two Type Mask tools (`T`): a click starts point text, a drag a paragraph box; font, style, size, anti-aliasing, alignment and colour in the options bar and in the floating Contextual Task Bar under the text being typed (font, size, colour, alignment, Warp Text; drag it by its grip, pin or reset its position, Window › Contextual Task Bar); Ctrl+Enter or Esc commits, Ctrl+. cancels; text layers stay editable through resizing and transforms; Type menu: anti-aliasing, orientation, Create Work Path, Convert to Shape, point/paragraph conversion, Rasterize Type Layer
 - While editing text, Alt+Backspace and Alt+Delete delete a word. Ctrl+Shift+L, C, R, J or F aligns the whole text left,

@@ -40,6 +40,13 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 ### Après la version 0.48.0
 
+- [x] Texte et navigation, série 430 (`test_429_objetsa.cpp`) : une liste posée hors saisie s'enregistre dans une action (#26175)
+      ; barre d'espace tenue, le clic droit ouvre le menu de la Main, ou du Zoom avec Ctrl ou Alt (#11271, #20622) ; le curseur de
+      l'outil Texte annonce un nouveau texte (#12060). Plume Courbure et changement de document : déjà conforme (#33419).
+- [ ] Enregistrer dans les actions les autres réglages de texte faits hors saisie : police, corps, couleur, alignement.
+- [ ] Défilement : arrêter une image plus grande que la vue à ses bords quand « Défilement au-delà des bords » est décoché
+      (#10488, #1718) ? À décider, car le geste habituel changerait.
+- [ ] Dupliquer le document vers un nouveau document : ne copier que les styles de texte utilisés (#10500).
 - [x] Transformation, cadres et tracés, série 430 (`test_429_objetsb.cpp`) : pendant une transformation, seule une partie de
       l'en-tête du panneau Calques est grisée, l'opacité et le fond se règlent, l'Historique reste clair (#17889, #20038) ;
       Contours du calque pour chaque calque choisi (#2413) ; alerte d'une saisie illisible dans les champs des formes (#28395) ;

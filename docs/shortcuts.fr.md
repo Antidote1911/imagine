@@ -76,6 +76,7 @@ parcourt alors dans l’ordre de la barre d’outils. Le délai se règle dans *
 | Touche | Action |
 |---|---|
 | Espace ou bouton du milieu | déplacer la vue |
+| Espace + clic droit ; avec Ctrl ou Alt | menu de l'outil Main ; de l'outil Zoom |
 | Molette | défilement ; avec Ctrl : horizontal ; avec Alt : zoom |
 | Ctrl + Espace, Alt + Espace (clic ou glisser) | zoom avant, zoom arrière, quel que soit l'outil |
 | Ctrl, Alt avec l'outil Main (clic ou glisser) | zoom avant, zoom arrière |
