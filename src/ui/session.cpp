@@ -506,6 +506,12 @@ void Session::finishHeals()
     emit healed();
 }
 
+void Session::setConverting(std::optional<img::DocumentColor> from)
+{
+    converting_ = std::move(from);
+    emit titleChanged();
+}
+
 void Session::purgeStoredHistory()
 {
     finishLate();

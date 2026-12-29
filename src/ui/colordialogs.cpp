@@ -115,6 +115,7 @@ public:
     }
     // À appeler par tout réglage changé
     void changed() { timer_.start(); }
+    QCheckBox* previewBox() const { return preview_; }
     QPushButton* ok() const { return buttons_->button(QDialogButtonBox::Ok); }
     const img::Document& original() const { return original_; }
     bool run(const QString& label, Make preview, Make apply)
@@ -1177,6 +1178,10 @@ bool runConvertProfile(QWidget* parent, Session* s)
         }
         return convert(flat, discard, freeze);
     };
+    const auto mark = [s, from = start.color](bool on) { s->setConverting(on ? std::optional(from) : std::nullopt); };
+    QObject::connect(d.previewBox(), &QCheckBox::toggled, s, mark);
+    QObject::connect(&d, &QDialog::finished, s, [mark] { mark(false); });
+    mark(d.previewBox()->isChecked());
     return d.run(Couleur::tr("Convertir en profil"), preview, {}, apply);
 }
 

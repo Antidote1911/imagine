@@ -920,7 +920,8 @@ void MainWindow::cycleDocuments(int step)
 QString MainWindow::viewTitle(CanvasWidget* canvas) const
 {
     const auto views = viewsOf(canvas->session());
-    const QString& title = canvas->session()->title();
+    // Un document protégé (Informations) porte © devant son nom (PhotoCraft #13821)
+    const QString title = (canvas->session()->doc().info.copyrightStatus == 1 ? QStringLiteral("© ") : QString()) + canvas->session()->title();
     return views.size() < 2 ? title : QStringLiteral("%1:%2").arg(title, QString::number(std::ranges::find(views, canvas) - views.begin() + 1));
 }
 
@@ -1864,8 +1865,8 @@ QString MainWindow::tabTitle(CanvasWidget* canvas, bool printed) const
     QString zoom = QLocale().toString(canvas->zoom() * 100, 'f', 1);
     if (zoom.endsWith(QLocale().decimalPoint() + QLatin1Char('0'))) zoom.chop(2);
     // Comme dans Photoshop : « (Calque 1, RVB/8) », ou « (Calque 1, Masque de fusion/8) » quand le masque est la cible
-    // Couche ciblée dans le panneau Couches : « (Alpha 1/8) », « (Calque 1, Rouge/8) »
-    const img::DocumentColor& color = s->doc().color;
+    // Couche ciblée dans le panneau Couches : « (Calque 1, Alpha 1/8) », « (Calque 1, Rouge/8) »
+    const img::DocumentColor& color = !printed && s->converting() ? *s->converting() : s->doc().color;
     const int bits = img::sampleBytes(color.format.sample) * 8;
     // Le masque filtrant d'un objet dynamique porte son nom, sauf en 32 bits ; plusieurs calques choisis, sans masque ni couche
     // ciblés, n'en nomment aucun (PhotoCraft #28512)
@@ -1896,15 +1897,21 @@ QString MainWindow::tabTitle(CanvasWidget* canvas, bool printed) const
     // (PhotoCraft #27962)
     if (!printed && !crop && canvas->proofColors() && !mask && !s->editingFilterMask() && s->alphaTarget() < 0 && s->allColorsTargeted()) target += QLatin1Char('/') + proofName(canvas->viewColor());
     // L'arrière-plan n'est nommé que parmi d'autres calques, l'image entière pour cible (PhotoCraft #27816)
+    if (!printed && s->converting()) target += QLatin1Char('/') + tr("Aperçu");
     const bool unnamed = layer && layer->background && !mask && !s->editingFilterMask() && (s->doc().layerCount() == 1 || !s->allColorsTargeted());
     // Seule la vue étirée porte la mention, jamais le nom du document imprimé (PhotoCraft #27921).
     QString modified;
     if (!printed && canvas->viewStretch() != 1.) modified = QLatin1Char(' ') + tr("[mis à l'échelle]");
     if (s->isModified()) modified += QStringLiteral(" *");
     // Toutes les encres d'un document Multicouche : la première, suivie de points (PhotoCraft #28473)
-    if (const int k = s->alphaTarget(); k >= 0)
-        return tr("%1 @ %2 % (%3/%4)%5").arg(viewTitle(canvas), zoom, QString::fromStdString(s->doc().channels[static_cast<size_t>(k)].name),
-                                                             QString::number(bits) + (s->allInks() ? QStringLiteral("…") : QString()), modified);
+    if (const int k = s->alphaTarget(); k >= 0) {
+        // Le calque actif vient d'abord, sauf l'arrière-plan ; en Couleurs indexées, le Masque n'a pas de profondeur (PhotoCraft
+        // #6660, #19009)
+        const img::AlphaChannel& channel = s->doc().channels[static_cast<size_t>(k)];
+        const QString name = QString::fromStdString(channel.name), named = layer && !layer->background ? QString::fromStdString(layer->name) + QStringLiteral(", ") : QString();
+        if (channel.quickMask && color.format.mode == img::ColorMode::Indexed) return tr("%1 @ %2 % (%3)%4").arg(viewTitle(canvas), zoom, named + name, modified);
+        return tr("%1 @ %2 % (%3/%4)%5").arg(viewTitle(canvas), zoom, named + name, QString::number(bits) + (s->allInks() ? QStringLiteral("…") : QString()), modified);
+    }
     return !crop && (several || unnamed) ? tr("%1 @ %2 % (%3)%4").arg(viewTitle(canvas), zoom, target, modified)
                                         : tr("%1 @ %2 % (%3, %4)%5").arg(viewTitle(canvas), zoom, crop ? tr("Aperçu du recadrage") : layer ? QString::fromStdString(layer->name) : QString(), target, modified);
 }

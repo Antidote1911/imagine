@@ -237,6 +237,9 @@ public:
     void replaceColors(img::Document doc, const QString& label);
     // Montre doc sans état d'historique (aperçu d'une boîte ; même taille que le document)
     void previewDocument(const img::Document& doc);
+    // Les couleurs d'avant pendant l'aperçu de Convertir en profil, que l'onglet nomme encore (PhotoCraft 721044f087)
+    const std::optional<img::DocumentColor>& converting() const { return converting_; }
+    void setConverting(std::optional<img::DocumentColor> from);
     void markSaved(const QString& path);
     void noteOwnCopy(); // une copie écrite sur le fichier du document : Version précédente reprend ce canevas (PhotoCraft #28255)
     // Affichage › Afficher le calque actif seul (PhotoCraft #9705) : pour toutes les vues du document, ni étape ni enregistrement
@@ -2188,6 +2191,7 @@ private:
     void watchGestures(); // tant que l'un ou l'autre est en cours
     QString path_, untitled_;
     bool fresh_ = true; // aucun état depuis l'ouverture : l'instantané d'ouverture prend encore le nom du document
+    std::optional<img::DocumentColor> converting_;
     std::optional<uint64_t> saveSnapshot_; // instantané du dernier enregistrement (Options d'historique)
     uint64_t saveSnapshotStateId_ = 0;
     struct Placement {

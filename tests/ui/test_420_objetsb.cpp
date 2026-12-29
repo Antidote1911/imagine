@@ -67,6 +67,62 @@ private slots:
         s->setUnsaved(false);
     }
 
+    // Onglet : © d'un document protégé, calque avant la couche, Masque sans profondeur en Couleurs indexées, aperçu d'une
+    // conversion de profil (PhotoCraft #13821, #6660, #19009)
+    void documentTitles()
+    {
+        MainWindow w;
+        QVERIFY(shown(w));
+        CanvasWidget* c = w.newDocument(60, 40, true);
+        Session* s = c->session();
+        QTabWidget* tabs = w.findChild<QTabWidget*>();
+        const auto title = [&] { return tabs->tabText(tabs->currentIndex()); };
+        QVERIFY(!title().contains(QChar(0xa9)));
+        img::Document::FileInfo info = s->doc().info;
+        info.copyrightStatus = 1;
+        s->setFileInfo(info);
+        QTRY_VERIFY2(title().startsWith(QStringLiteral("© ")), qPrintable(title()));
+        QVERIFY(w.windowTitle().startsWith(QStringLiteral("© ")));
+        s->undo();
+        QTRY_VERIFY(!title().contains(QChar(0xa9)));
+        QVERIFY(!w.windowTitle().contains(QChar(0xa9)));
+
+        s->addLayer();
+        s->toggleQuickMask();
+        QTRY_VERIFY2(title().contains(QStringLiteral("(Calque 1, Masque/8)")), qPrintable(title()));
+        s->toggleQuickMask();
+        s->setActiveLayer(0);
+        s->toggleQuickMask();
+        QTRY_VERIFY2(title().contains(QStringLiteral("(Masque/8)")), qPrintable(title()));
+        s->toggleQuickMask();
+
+        // Convertir en profil, Aperçu coché : le mode d'avant, suivi d'« Aperçu »
+        s->setActiveLayer(1);
+        QString during, unticked;
+        QTimer::singleShot(400, this, [&] {
+            QWidget* box = QApplication::activeModalWidget();
+            if (!box) return;
+            during = title();
+            if (auto* p = box->findChild<QCheckBox*>(QStringLiteral("preview"))) p->setChecked(false);
+            unticked = title();
+            static_cast<QDialog*>(box)->reject();
+        });
+        w.command(QStringLiteral("edit.convertToProfile"))->trigger();
+        QVERIFY2(during.contains(QStringLiteral("/Aperçu)")), qPrintable(during));
+        QVERIFY(during.contains(QStringLiteral("RVB/8")));
+        QVERIFY(!unticked.contains(QStringLiteral("Aperçu")));
+        QVERIFY(!title().contains(QStringLiteral("Aperçu")));
+
+        img::IndexedOptions o;
+        CanvasWidget* index = w.newDocument(20, 20, true);
+        QVERIFY(img::convertToIndexed(index->session()->doc(), o, "Index", "Fond"));
+        index->session()->commit(QStringLiteral("Couleurs indexées"));
+        index->session()->toggleQuickMask();
+        QTRY_VERIFY2(title().contains(QStringLiteral("Masque)")), qPrintable(title()));
+        index->session()->setUnsaved(false);
+        s->setUnsaved(false);
+    }
+
     // Lasso magnétique hors du RVB : un calque de forme n'a pas de pixels, la fusion visible donne les contours (PhotoCraft #11686)
     void magneticFollowsCompositeWithoutPixels()
     {
