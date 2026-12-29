@@ -23,6 +23,7 @@
 #include <QToolButton>
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <functional>
 #include <utility>
@@ -200,21 +201,7 @@ ChannelsPanel::ChannelsPanel(QWidget* parent) : QWidget(parent)
             const int c = channelOfRow(row);
             if (eye) {
                 if (dbl) return;
-                const QListWidgetItem* it = list_->item(row);
-                const bool visible = it->data(kVisibleRole).toBool();
-                // Œil du masque : la surimpression, ou l'image ; celui du composite sur le masque seul en gris : la
-                // surimpression (PhotoCraft)
-                if (c == kMask) {
-                    if (!visible && maskOfRow(row) != session_->doc().chosenMaskIndex() && !aimMask(maskOfRow(row))) return; // la vue montre le masque choisi
-                    session_->setMaskView(visible ? 0 : 2);
-                }
-                else if (c == -1 && session_->maskView() == 1) session_->setMaskView(2);
-                else {
-                    session_->setChannelVisible(c, !visible);
-                    const int k = alphaOf(c);
-                    recorder::add(k >= 0 ? recorder::Op{.kind = recorder::Kind::ShowChannel, .v = {double(!visible)}, .text = session_->doc().channels[static_cast<size_t>(k)].name}
-                                         : recorder::Op{.kind = recorder::Kind::ColorChannel, .v = {double(c), double(!visible)}});
-                }
+                setEye(row, !list_->item(row)->data(kVisibleRole).toBool());
             } else if (dbl && thumb && c == kMask) {
                 if (aimMask(maskOfRow(row))) emit maskOptionsRequested();
             } else if (dbl && alphaOf(c) >= 0 && (thumb || session_->doc().channels[static_cast<size_t>(alphaOf(c))].quickMask)) {
@@ -263,9 +250,14 @@ ChannelsPanel::ChannelsPanel(QWidget* parent) : QWidget(parent)
         if (maskRow_ && session_->editingMask() && session_->alphaTarget() < 0) {
             session_->selectFromLayer(session_->doc().active(), true, op);
             recorder::add({.kind = recorder::Kind::LoadChannel, .v = {double(op), recorder::Op::LayerMask}});
-        } else if (session_->alphaRow() >= 0 && session_->loadSelection(Session::SelectionSource::Channel, session_->alphaTarget(), false, op)) {
+        } else if (session_->alphaRow() >= 0) {
+            if (!session_->loadSelection(Session::SelectionSource::Channel, session_->alphaTarget(), false, op)) return;
             recorder::add({.kind = recorder::Kind::LoadChannel, .v = {double(op), recorder::Op::Target}});
-        } else return;
+        } else { // la composite, ou la première couleur ciblée : comme Ctrl + clic sur sa ligne (PhotoCraft)
+            const int c = session_->allColorsTargeted() ? -1 : std::countr_zero(session_->colorTarget());
+            if (!session_->selectionFromColorChannel(c, op)) return;
+            recorder::add({.kind = recorder::Kind::LoadChannel, .v = {double(op), recorder::Op::Composite, 0, double(c + 1)}});
+        }
         warnIfOutlineHidden(this, session_->doc().selection(), true);
     });
     connect(save_, &QToolButton::clicked, this, [this] {
@@ -349,6 +341,22 @@ void ChannelsPanel::reveal()
     const bool renumbered = k >= 0 && now.channels != before.channels && now.name == before.name && holds(before, now.name) == 1 && holds(now, now.name) == 1 &&
                             std::all_of(now.channels.begin(), now.channels.end(), [&](const std::string& n) { return holds(before, n) > 0; });
     if (!deleted && !renumbered) list_->scrollToItem(list_->item(row));
+}
+
+// Œil du masque : la surimpression, ou l'image ; celui du composite sur le masque seul en gris : la surimpression (PhotoCraft)
+void ChannelsPanel::setEye(int row, bool on)
+{
+    const int c = channelOfRow(row);
+    if (c == kMask) {
+        if (on && maskOfRow(row) != session_->doc().chosenMaskIndex() && !aimMask(maskOfRow(row))) return; // la vue montre le masque choisi
+        session_->setMaskView(on ? 2 : 0);
+    } else if (c == -1 && session_->maskView() == 1) session_->setMaskView(2);
+    else {
+        session_->setChannelVisible(c, on);
+        const int k = alphaOf(c);
+        recorder::add(k >= 0 ? recorder::Op{.kind = recorder::Kind::ShowChannel, .v = {double(on)}, .text = session_->doc().channels[static_cast<size_t>(k)].name}
+                             : recorder::Op{.kind = recorder::Kind::ColorChannel, .v = {double(c), double(on)}});
+    }
 }
 
 bool ChannelsPanel::aimMask(int k)
@@ -477,10 +485,17 @@ void ChannelsPanel::rebuild()
         it->setData(kTargetRole, session_->allInks() ? a.spot : session_->alphaTarget() == static_cast<int>(k) || session_->jointAlpha() == static_cast<int>(k));
         if (!a.quickMask || (layout_ == img::ChannelKeys::Standard && ((colors == 3 && doc.color.format.mode == img::ColorMode::Rgb && k == 0) || !img::hasComposite(doc))))
             it->setData(kShortcutRole, shortcut(colors + 3 + static_cast<int>(k)));
-        it->setData(Qt::DecorationRole, maskThumbnail(doc, a.plane, a.spot));
+        // Un ton direct et le mode Masque en italique, mais pas les encres d'un document Multicouche, qui sont son image (PhotoCraft)
+        it->setData(kItalicRole, a.quickMask || (a.spot && img::hasComposite(doc)));
+        QPixmap thumb = maskThumbnail(doc, a.plane, a.spot);
+        if (a.spot) { // son encre, dans le coin de la vignette
+            const int side = std::max(4, static_cast<int>(std::lround(std::min(thumb.width(), thumb.height()) * 0.3)));
+            QPainter(&thumb).fillRect(thumb.width() - side, thumb.height() - side, side, side, QColor::fromRgbF(a.color[0], a.color[1], a.color[2]));
+        }
+        it->setData(Qt::DecorationRole, thumb);
     }
     // Toutes les encres d'un document Multicouche ne sont pas une couche à charger ni à supprimer (PhotoCraft #19850)
-    load_->setEnabled(session_->alphaRow() >= 0 || maskTarget);
+    load_->setEnabled(session_->alphaRow() >= 0 || maskTarget || (session_->alphaTarget() < 0 && img::hasComposite(doc) && !session_->allInks()));
     save_->setEnabled(doc.hasSelection());
     add_->setEnabled(doc.color.format.mode != img::ColorMode::Bitmap); // PhotoCraft : un bitmap n'a pas d'autre couche
     remove_->setEnabled(session_->alphaTarget() >= 0 ? session_->canDeleteChannel(session_->alphaRow()) : maskTarget);
@@ -511,9 +526,13 @@ bool ChannelsPanel::eventFilter(QObject* watched, QEvent* e)
     case QEvent::MouseButtonPress: {
         auto* me = static_cast<QMouseEvent*>(e);
         dragging_ = false;
-        dragRow_ = -1;
+        dragRow_ = eyeRow_ = -1;
         if (me->button() != Qt::LeftButton || !session_ || me->modifiers() != Qt::NoModifier) break;
         const int row = list_->indexAt(me->position().toPoint()).row();
+        if (row >= 0 && me->position().x() < kEyeWidth) { // l'appui bascule cet œil ; le glisser donne son état aux suivants
+            eyeRow_ = row;
+            eyeOn_ = !list_->item(row)->data(kVisibleRole).toBool();
+        }
         if (row >= 0 && me->position().x() >= kEyeWidth) {
             dragRow_ = row;
             dragFrom_ = me->position().toPoint();
@@ -521,6 +540,15 @@ bool ChannelsPanel::eventFilter(QObject* watched, QEvent* e)
         break;
     }
     case QEvent::MouseMove: {
+        if (auto* me = static_cast<QMouseEvent*>(e); eyeRow_ >= 0 && session_) {
+            const int row = list_->indexAt(me->position().toPoint()).row();
+            if (!(me->buttons() & Qt::LeftButton)) eyeRow_ = -1;
+            else if (row >= 0 && row != eyeRow_) {
+                eyeRow_ = row;
+                if (list_->item(row)->data(kVisibleRole).toBool() != eyeOn_) setEye(row, eyeOn_);
+            }
+            return true;
+        }
         if (dragRow_ < 0) break;
         auto* me = static_cast<QMouseEvent*>(e);
         const QPoint pos = me->position().toPoint();
@@ -542,6 +570,7 @@ bool ChannelsPanel::eventFilter(QObject* watched, QEvent* e)
         return true;
     }
     case QEvent::MouseButtonRelease: {
+        eyeRow_ = -1;
         const bool was = dragging_;
         dragging_ = false;
         dropLine_->hide();

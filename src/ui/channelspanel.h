@@ -54,6 +54,7 @@ protected:
 private:
     void fillMenu(QMenu& menu, int row);
     void rebuild();
+    void setEye(int row, bool on);
     void scheduleRebuild();
     void updateThumbnails();
     // −1 composite, 0.. les couleurs, kMask la ligne d'un masque de fusion, img::alphaBase + k la couche alpha k
@@ -83,6 +84,8 @@ private:
     };
     Shown shown_;
     int dragRow_ = -1;
+    int eyeRow_ = -1;      // œil sous le geste en cours, -1 sans geste
+    bool eyeOn_ = false;   // état que le glisser donne aux yeux survolés
     int orderSerial_ = 0; // change à chaque déplacement : un clic encore en attente vise une ligne qui a bougé
     QPoint dragFrom_;
     bool dragging_ = false;

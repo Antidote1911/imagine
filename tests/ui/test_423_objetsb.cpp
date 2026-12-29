@@ -203,6 +203,90 @@ private slots:
         QCOMPARE(count(128), 512u);
         s->setUnsaved(false);
     }
+
+    // Un ton direct (rangé avant les alpha) et le mode Masque en italique, l'encre dans le coin de la vignette
+    void channelRowsShowTheirKind()
+    {
+        MainWindow w;
+        QVERIFY(shown(w));
+        Session* s = w.newDocument(40, 40, true)->session();
+        QVERIFY(s->newChannel(QStringLiteral("Alpha")));
+        img::AlphaChannel ink;
+        ink.name = "Encre";
+        ink.spot = true;
+        ink.color = {0, 0, 1};
+        QVERIFY(s->newSpotChannel(ink));
+        s->toggleQuickMask();
+        auto* channels = panel<ChannelsPanel>(w, "channels");
+        QVERIFY(channels);
+        auto* list = channels->findChild<QListWidget*>(QStringLiteral("channelList"));
+        QTRY_COMPARE(list->count(), 7);
+        const auto italic = [&](int row) { return list->item(row)->data(Qt::UserRole + 4).toBool(); };
+        QVERIFY(!italic(0) && italic(4) && !italic(5) && italic(6));
+        const auto corner = [&](int row) {
+            const QImage t = list->item(row)->data(Qt::DecorationRole).value<QPixmap>().toImage();
+            return t.pixelColor(t.width() - 2, t.height() - 2);
+        };
+        QCOMPARE(corner(4), QColor(0, 0, 255));
+        QVERIFY(corner(5) != QColor(0, 0, 255));
+        s->setUnsaved(false);
+    }
+
+    // « Récupérer la couche comme sélection » sur la composite, puis sur une couche de couleur
+    void loadButtonTakesColorChannels()
+    {
+        MainWindow w;
+        QVERIFY(shown(w));
+        Session* s = w.newDocument(40, 40, true)->session();
+        s->doc().layer(0).pixels.fillRect({0, 0, 40, 40}, {0, 0, 0, 255});
+        s->doc().layer(0).pixels.fillRect({0, 0, 20, 40}, {0, 255, 0, 255});
+        s->doc().layer(0).pixels.fillRect({0, 0, 40, 10}, {255, 255, 255, 255});
+        s->notifyPixels(s->docRect());
+        auto* channels = panel<ChannelsPanel>(w, "channels");
+        QVERIFY(channels);
+        auto* load = channels->findChild<QToolButton*>(QStringLiteral("loadChannel"));
+        QTRY_VERIFY(load->isEnabled());
+        load->click();
+        QVERIFY(s->doc().hasSelection());
+        QCOMPARE(int(s->doc().selection().at(30, 5)), 255);
+        QCOMPARE(int(s->doc().selection().at(30, 30)), 0);
+        s->selectChannel(1, false);
+        QTRY_VERIFY(load->isEnabled());
+        load->click();
+        QCOMPARE(int(s->doc().selection().at(5, 30)), 255);
+        s->selectChannel(0, false);
+        QTRY_VERIFY(load->isEnabled());
+        load->click();
+        QCOMPARE(int(s->doc().selection().at(5, 30)), 0);
+        QCOMPARE(int(s->doc().selection().at(5, 5)), 255);
+        s->setUnsaved(false);
+    }
+
+    // Glisser sur les yeux donne à chaque couche l'état du premier
+    void eyesAreSwept()
+    {
+        MainWindow w;
+        QVERIFY(shown(w));
+        Session* s = w.newDocument(40, 40, true)->session();
+        auto* channels = panel<ChannelsPanel>(w, "channels");
+        QVERIFY(channels);
+        auto* list = channels->findChild<QListWidget*>(QStringLiteral("channelList"));
+        QTRY_COMPARE(list->count(), 4);
+        const auto eye = [&](int row) { return QPoint(10, list->visualItemRect(list->item(row)).center().y()); };
+        const auto shownColors = [&] { const auto& v = s->doc().colorShown; return QList<bool>{v[0], v[1], v[2]}; };
+        QTest::mousePress(list->viewport(), Qt::LeftButton, {}, eye(1));
+        QCoreApplication::processEvents();
+        QCOMPARE(shownColors(), (QList<bool>{false, true, true}));
+        const QPoint to = eye(2);
+        QMouseEvent move(QEvent::MouseMove, to, list->viewport()->mapToGlobal(to), Qt::NoButton, Qt::LeftButton, {});
+        QApplication::sendEvent(list->viewport(), &move);
+        QCoreApplication::processEvents();
+        QCOMPARE(shownColors(), (QList<bool>{false, false, true}));
+        QTest::mouseRelease(list->viewport(), Qt::LeftButton, {}, to);
+        QCoreApplication::processEvents();
+        QCOMPARE(shownColors(), (QList<bool>{false, false, true}));
+        s->setUnsaved(false);
+    }
 };
 static const UiTestsIn<UiTest423ObjetsB> registered;
 #include "test_423_objetsb.moc"
