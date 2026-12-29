@@ -391,7 +391,7 @@ private slots:
                 QVERIFY(writer.write(noise));
             }
             const int first = estimated(fileOf(path));
-            QVERIFY2(std::abs(first - quality) <= (quality == 100 ? 0 : 15), qPrintable(QStringLiteral("%1 : %2").arg(quality).arg(first)));
+            QVERIFY2(std::abs(first - quality) <= (quality == 100 ? 0 : 1), qPrintable(QStringLiteral("%1 : %2").arg(quality).arg(first)));
             MainWindow w;
             QVERIFY(w.openFile(path));
             QCOMPARE(w.currentSession()->doc().sourceWebpQuality, first);
@@ -399,13 +399,40 @@ private slots:
             QVERIFY(w.writeFile(w.currentCanvas(), path));
             const QByteArray after = fileOf(path);
             QCOMPARE(after.contains("VP8L"), quality == 100);
-            QVERIFY2(std::abs(estimated(after) - quality) <= (quality == 100 ? 0 : 20), qPrintable(QStringLiteral("%1 : %2").arg(quality).arg(estimated(after))));
+            QVERIFY2(std::abs(estimated(after) - quality) <= (quality == 100 ? 0 : 2), qPrintable(QStringLiteral("%1 : %2").arg(quality).arg(estimated(after))));
             // Le document natif s'en souvient aussi
             const QString native = dir.filePath(QStringLiteral("q%1.imagine").arg(quality));
             QVERIFY(w.writeFile(w.currentCanvas(), native));
             MainWindow again;
             QVERIFY(again.openFile(native));
             QCOMPARE(again.currentSession()->doc().sourceWebpQuality, first);
+        }
+        // Tous les niveaux se relisent à un près, et des enregistrements répétés ne les font pas dériver
+        const auto encoded = [](const QImage& image, int quality) {
+            QByteArray out;
+            QBuffer to(&out);
+            QImageWriter writer(&to, "imagine-webp");
+            writer.setSubType("lossy");
+            writer.setQuality(quality);
+            return writer.write(image) ? out : QByteArray();
+        };
+        QImage flat(64, 48, QImage::Format_RGBA8888);
+        flat.fill(QColor(200, 40, 20));
+        for (const QImage& image : {noise, flat})
+            for (int quality = 1; quality < 100; ++quality) {
+                const int read = estimated(encoded(image, quality));
+                QVERIFY2(std::abs(read - quality) <= 1, qPrintable(QStringLiteral("%1 : %2").arg(quality).arg(read)));
+            }
+        QCOMPARE(estimated(encoded(noise, 75)), 75);
+        for (const int start : {33, 50, 75, 90}) {
+            QImage image = noise;
+            int quality = start;
+            for (int turn = 0; turn < 8; ++turn) {
+                const QByteArray bytes = encoded(image, quality);
+                quality = estimated(bytes);
+                QVERIFY(image.loadFromData(bytes));
+            }
+            QVERIFY2(std::abs(quality - start) <= 2, qPrintable(QStringLiteral("%1 : %2").arg(start).arg(quality)));
         }
         MainWindow w;
         w.newDocument(40, 30, true);

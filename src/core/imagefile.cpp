@@ -5,10 +5,12 @@
 #include "translate.h"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <map>
 #include <new>
 #include <utility>
 
@@ -1102,24 +1104,62 @@ struct Vp8Bits {
     }
 };
 
-// La qualité du codeur de libwebp dont l'indice de quantification est celui de cette image clé (RFC 6386, 9.2 à 9.6)
+// La qualité de libwebp (config par défaut, SNS 50) qui donne ces indices de quantification, chacun avec sa part de l'image.
+// Le codeur range les blocs par complexité a, de moyenne nulle et d'étendue 255 avant d'être bornée à ± 127, et chaque zone prend
+// l'indice 127 (1 - c^(1 - kStep a)), où c = QualityToCompression(qualité) : un des deux bouts est donc toujours à sa borne
+int webpEncoderQuality(const std::map<int, double>& parts)
+{
+    constexpr double kStep = .9 * 50 / 100 / 128;
+    const auto compression = [](int quality) {
+        const double c = quality / 100.;
+        return std::cbrt(c < .75 ? c * 2 / 3 : 2 * c - 1);
+    };
+    double total = 0;
+    for (const auto& [index, part] : parts) total += part;
+    int best = 1;
+    double least = HUGE_VAL;
+    for (int quality = 1; quality < 100; ++quality) {
+        const double c = compression(quality), whole = std::log(c);
+        const auto complexity = [&](int index) { return (1 - std::log(std::max(1 - (index + .5) / 127, 1e-3)) / whole) / kStep; };
+        double off = 0;
+        if (parts.size() == 1) off = std::abs(127 * (1 - c) - (parts.begin()->first + .5));
+        else {
+            const double high = complexity(parts.begin()->first), low = complexity(parts.rbegin()->first);
+            double mean = 0;
+            for (const auto& [index, part] : parts) mean += complexity(index) * part / total;
+            const double ifHigh = std::abs(high - 127) + std::abs(mean + (low + 255 - high) * parts.begin()->second / total);
+            const double ifLow = std::abs(low + 127) + std::abs(mean + (high - 255 - low) * parts.rbegin()->second / total);
+            off = std::min(ifHigh, ifLow) + std::max(0., high - 127) + std::max(0., -127 - low);
+        }
+        if (off < least) least = off, best = quality;
+    }
+    // Deux qualités voisines donnent parfois le même indice : la ronde est la plus probable (75 plutôt que 74)
+    const auto index = [&](int quality) { return static_cast<int>(127 * (1 - compression(quality))); };
+    for (const int quality : {best - 1, best + 1})
+        if (best % 5 && quality > 0 && quality < 100 && quality % 5 == 0 && index(quality) == index(best)) return quality;
+    return best;
+}
+
+// La qualité probable de cette image clé, d'après ses indices de quantification (RFC 6386, 9.2 à 9.6)
 int vp8Quality(std::span<const uint8_t> frame)
 {
     if (frame.size() < 10 || (frame[0] & 1) || frame[3] != 0x9D || frame[4] != 0x01 || frame[5] != 0x2A) return -1;
     Vp8Bits d(frame.subspan(10));
     d.bits(2);
-    int segments = 0;
-    bool absolute = false;
+    std::array<int, 4> segments{};
+    std::array<double, 3> tree{1, 1, 1}; // l'arbre qui dit la zone d'un bloc : les chances du premier choix
+    bool split = false, absolute = false;
     if (d.flag()) {
+        split = true;
         const bool map = d.flag();
         if (d.flag()) {
             absolute = d.flag();
-            for (int i = 0; i < 4; ++i) segments += d.flag() ? d.withSign(7) : 0;
+            for (int& s : segments) s = d.flag() ? d.withSign(7) : 0;
             for (int i = 0; i < 4; ++i)
                 if (d.flag()) d.withSign(6);
         }
-        for (int i = 0; map && i < 3; ++i)
-            if (d.flag()) d.bits(8);
+        if (map)
+            for (double& chance : tree) chance = d.flag() ? d.bits(8) / 255. : 1;
     }
     d.bits(10); // filtre : sorte, force, netteté
     if (d.flag() && d.flag())
@@ -1127,9 +1167,14 @@ int vp8Quality(std::span<const uint8_t> frame)
             if (d.flag()) d.withSign(6);
     d.bits(2);
     if (d.over > 2) return -1;
-    const int base = d.bits(7), index = std::clamp(absolute ? segments / 4 : base + segments / 4, 0, 127);
-    const double linear = std::pow(1 - index / 127., 3); // réciproque de QualityToCompression
-    return std::clamp(static_cast<int>(std::lround(100 * (linear < .5 ? linear * 1.5 : (linear + 1) / 2))), 1, 99);
+    const int base = d.bits(7);
+    const std::array<double, 4> shares{tree[0] * tree[1], tree[0] * (1 - tree[1]), (1 - tree[0]) * tree[2], (1 - tree[0]) * (1 - tree[2])};
+    std::map<int, double> parts;
+    if (!split) parts[base] = 1;
+    else
+        for (size_t i = 0; i < 4; ++i)
+            if (shares[i] > 0) parts[std::clamp(absolute ? segments[i] : base + segments[i], 0, 127)] += shares[i];
+    return webpEncoderQuality(parts);
 }
 
 int webpImage(std::span<const uint8_t> b, bool inFrame)

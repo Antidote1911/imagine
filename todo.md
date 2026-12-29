@@ -262,8 +262,8 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 - [x] « Réduire » dans les menus des panneaux : le groupe ne garde que ses onglets, ses voisins prennent la place
       (`panelGroupIsReduced`).
 - [ ] Double-clic sur un onglet de panneau : Photoshop réduit le groupe, Imagine détache le panneau. À décider.
-- [ ] WebP : la qualité relue d'un fichier avec perte est une estimation, un peu trop haute (50 donne 59, 75 donne 78). Des
-      enregistrements répétés peuvent donc l'augmenter.
+- [x] WebP : la qualité d'un fichier écrit par libwebp aux réglages courants se relit à un point près, sans dérive d'un
+      enregistrement à l'autre. Série 437, essai `webpKeepsItsEncoding`. Un autre codeur ne donne qu'une estimation.
 - [x] Fichiers et actions, série 426 (`test_425_fichiers.cpp`) : format ICO d'Exporter sous, 256 pixels au plus (#4744) ;
       chrominance entière des JPEG exportés dès le cran 5 ou au-delà de 50 %, tables du cran 6 relevées dans Photoshop (#13722,
       #4823) ; WebP enregistré comme il est venu, sans perte pour un autre document (#4032) ; nom d'une action modifié sur place
