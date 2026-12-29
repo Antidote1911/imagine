@@ -49,6 +49,7 @@
 #include <QLabel>
 #include <QFormLayout>
 #include <QLineEdit>
+#include <QListView>
 #include <QListWidget>
 #include <QScopedValueRollback>
 #include <QScrollArea>
@@ -4104,7 +4105,7 @@ QWidget* OptionsBar::warpPage()
     l->setSpacing(3);
     l->addWidget(iconButton("grid-2x2", tr("Position du point de référence"), false));
     l->addWidget(fixedCheck(QString()));
-    l->addWidget(new QLabel(tr("Division :")));
+    l->addWidget(warpSplitLabel_ = new QLabel(tr("Division :")));
     const std::array<std::pair<const char*, QString>, 3> splits{{{"grid-2x2", tr("Diviser la déformation transversalement")},
                                                                  {"columns-2", tr("Diviser la déformation verticalement")},
                                                                  {"rows-2", tr("Diviser la déformation horizontalement")}}};
@@ -7153,12 +7154,21 @@ void OptionsBar::refresh()
         for (const int n : {1, 3, 4, 5})
             if (t.hasWarpGrid(size_t(n), size_t(n))) size = n;
         warpGrid_->setCurrentIndex(warpGrid_->findData(size));
-        warpGrid_->setEnabled(mesh || preset);
+        warpGrid_->setEnabled((mesh || preset) && !t.typeWarp);
         static constexpr img::WarpSplit kinds[3] = {img::WarpSplit::Crosswise, img::WarpSplit::Vertical, img::WarpSplit::Horizontal};
         for (size_t i = 0; i < 3; ++i) {
             warpSplit_[i]->setChecked(t.pendingSplit == kinds[i]);
             warpSplit_[i]->setEnabled(mesh);
+            warpSplit_[i]->setVisible(!t.typeWarp);
         }
+        // Un texte ne prend que les styles : Personnalisé grisé, ni Cylindre ni fractionnement (PhotoCraft #3004, #12499)
+        warpSplitLabel_->setVisible(!t.typeWarp);
+        if (auto* model = qobject_cast<QStandardItemModel*>(warpStyle_->model()))
+            model->item(warpStyle_->findData(static_cast<int>(img::WarpStyle::Custom)))->setEnabled(!t.typeWarp);
+        const int cylinder = warpStyle_->findData(static_cast<int>(img::WarpStyle::Cylinder));
+        if (auto* list = qobject_cast<QListView*>(warpStyle_->view()))
+            for (const int k : {cylinder - 1, cylinder}) list->setRowHidden(k, t.typeWarp);
+        if (auto* model = qobject_cast<QStandardItemModel*>(warpStyle_->model())) model->item(cylinder)->setEnabled(!t.typeWarp); // au clavier aussi
     }
     if (t.puppet && puppetMode_) {
         const TransformState::Puppet& p = *t.puppet;

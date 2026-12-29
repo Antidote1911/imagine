@@ -932,6 +932,12 @@ void CanvasWidget::askLive(LiveViews& views)
     else if (t.contentAware)
         if (const QRect dst = contentAwareTarget(); dst != session_->floatingRect() && !dst.isEmpty())
             views.gesture = session_->contentAwareGesture(dst, contentAwareImage(dst.size()), session_->docColor(toRgba8(tools_->background)));
+    if (t.typeWarp) {
+        showStoredWarp();
+        const QPointF by = t.typeShift();
+        views.transform = {img::homographyOf(img::Affine::translation(by.x(), by.y())), previewMethod(), std::nullopt, false};
+        return;
+    }
     if (t.puppet || t.perspective || t.contentAware || t.isIdentity()) return;
     const auto h = t.docProjection();
     const auto carried = t.carriedWarp();
@@ -1078,7 +1084,7 @@ const img::Document& CanvasWidget::displayDocument()
         return *maskedPreview_.shown;
     }
     showStoredWarp();
-    const auto h = t.docProjection();
+    const auto h = t.typeWarp ? std::optional(img::homographyOf(img::Affine::translation(t.typeShift().x(), t.typeShift().y()))) : t.docProjection();
     const auto carried = t.carriedWarp();
     const auto& grid = t.held ? carried : t.warp;
     if (!h || (t.held && !grid)) {
@@ -1088,7 +1094,7 @@ const img::Document& CanvasWidget::displayDocument()
     auto& p = maskedPreview_;
     const img::Resample method = previewMethod();
     if (!p.shown || p.matrix.m != h->m || p.method != method || p.warp != grid) {
-        p.shown = std::make_unique<img::Document>(session_->maskedTransformPreview(*h, method, grid ? &*grid : nullptr, tools_->imageInterpolation == img::Resample::Nearest));
+        p.shown = std::make_unique<img::Document>(session_->maskedTransformPreview(*h, method, grid && !t.typeWarp ? &*grid : nullptr, tools_->imageInterpolation == img::Resample::Nearest));
         p.matrix = *h;
         p.method = method;
         p.warp = grid;
@@ -4297,6 +4303,10 @@ void CanvasWidget::transformPress(QPointF pos, Qt::KeyboardModifiers mods)
     }
     transformDragged_ = false;
     transformGrab_ = {};
+    if (t.typeWarp) { // rien à saisir sur un texte
+        drag_ = Drag::None;
+        return;
+    }
     transformPart_ = transformPartAt(pos, mods);
     // Un clic sans touche à plus de 200 pixels d'écran de la boîte valide la transformation d'un calque, où qu'il tombe ; plus
     // près, il tourne. Ailleurs, c'est ce que touche le clic qui décide, au relâchement (PhotoCraft #25012, #28323)
@@ -8627,8 +8637,17 @@ img::Path CanvasWidget::pathTransformPreview() const
 bool CanvasWidget::beginTransform(TransformMode mode, bool outline, bool path, std::optional<QRectF> placement, bool keepFilters)
 {
     freeWarp_ = false;
+    const img::Layer* typed = mode == TransformMode::Warp && !outline && !path && !placement ? session_->doc().activeLayer() : nullptr;
+    if (typed && typed->text && (isTransforming() ? session_->transformsType() : !session_->maskTransformTarget() && !pathTransformTarget()) &&
+        typed->text->has(img::TextContent::FauxBold)) {
+        emit message(tr("Impossible de terminer votre requête, car le calque de texte utilise un style Faux gras."));
+        return true;
+    }
     if (isTransforming()) {
         auto& t = tools_->transform;
+        if (t.typeWarp && mode != TransformMode::Free) return true; // les commandes du menu gardent la déformation d'un texte
+        // Une boîte déjà déplacée s'applique d'abord, puis la déformation s'ouvre sur le texte (PhotoCraft)
+        if (mode == TransformMode::Warp && session_->transformsType() && !t.isIdentity()) return commitTransform() && beginTransform(mode);
         if (mode == TransformMode::Warp && session_->transformingStraightSymmetry()) {
             emit message(tr("Une symétrie droite ne peut pas être déformée."));
             return true;
@@ -8638,7 +8657,7 @@ bool CanvasWidget::beginTransform(TransformMode mode, bool outline, bool path, s
             return true;
         }
         rememberWarpStep();
-        if (mode == TransformMode::Warp ? !openStoredWarp() && !t.makeWarp() : !t.leaveWarp()) {
+        if (mode == TransformMode::Warp ? !openTypeWarp() && !openStoredWarp() && !t.makeWarp() : !t.leaveWarp()) {
             emit message(tr("La boîte est trop déformée pour conserver la grille. Déplacez un coin."));
             return true;
         }
@@ -8680,7 +8699,7 @@ bool CanvasWidget::beginTransform(TransformMode mode, bool outline, bool path, s
             if (const auto b = session_->smartBox(session_->doc().activeOrNone())) tools_->transform.place(b->first, b->second);
     }
     transformMode_ = mode;
-    if (mode == TransformMode::Warp && !openStoredWarp()) tools_->transform.makeWarp();
+    if (mode == TransformMode::Warp && !openTypeWarp() && !openStoredWarp()) tools_->transform.makeWarp();
     else if (mode == TransformMode::Distort || mode == TransformMode::Perspective) tools_->transform.makeQuad();
     cropEdited_ = false;
     warpClick_.reset();
@@ -8812,6 +8831,17 @@ bool CanvasWidget::commitTransform(const QString& again)
                                        bg);
         casPreview_ = QImage();
         casPreviewKey_.clear();
+    } else if (t.typeWarp) {
+        const img::Warp w = std::move(*t.warp);
+        const QPointF by = t.typeShift();
+        t.warp.reset();
+        t.typeWarp = false;
+        if (session_->endTransformType(w, int(by.x()), int(by.y())) && recorder::on()) {
+            img::Warp still = w;
+            still.moved = {0, 0};
+            recorder::add(img::atn::warpOp(still, recordedMethod));
+            if (!by.isNull()) recorder::add({.kind = recorder::Kind::Transform, .v = {100, 100, 0, by.x(), by.y(), 0}});
+        }
     } else if (t.warp && t.stored) {
         // Rouverte sans être touchée, elle ne change rien ; plane, elle est retirée
         if (t.stored->edited || !img::sameWarp(*t.warp, t.stored->opened)) {
@@ -9311,6 +9341,7 @@ void CanvasWidget::dragTransform(QPointF mouse, Qt::KeyboardModifiers mods)
 // d'inflexion (style), l'intérieur de la surface ou l'extérieur.
 int CanvasWidget::warpPartAt(QPointF pos) const
 {
+    if (tools_->transform.typeWarp) return TransformRotate;
     const img::Warp& w = *tools_->transform.warp;
     const auto near = [&](img::P2 p) {
         const QPointF h = fromDoc(QPointF(p[0], p[1]));
@@ -9531,7 +9562,7 @@ void CanvasWidget::toggleWarp()
 
 void CanvasWidget::warpSplit(img::WarpSplit how)
 {
-    if (!isTransforming() || session_->linkedToBackground()) return;
+    if (!isTransforming() || session_->linkedToBackground() || session_->transformsType()) return;
     TransformState& t = tools_->transform;
     if (!openStoredWarp() && !t.makeWarp()) return;
     transformMode_ = TransformMode::Warp;
@@ -9568,6 +9599,14 @@ bool CanvasWidget::convertWarpAnchor()
     return true;
 }
 
+bool CanvasWidget::openTypeWarp()
+{
+    if (!session_->transformsType()) return false;
+    tools_->transform.nudged = {0, 0};
+    tools_->transform.warpType(*session_->floatingLayer().text);
+    return true;
+}
+
 bool CanvasWidget::openStoredWarp()
 {
     TransformState& t = tools_->transform;
@@ -9584,6 +9623,7 @@ bool CanvasWidget::openStoredWarp()
 void CanvasWidget::showStoredWarp()
 {
     const TransformState& t = tools_->transform;
+    if (isTransforming()) session_->showTypeWarp(t.typeWarp ? &*t.warp : nullptr);
     if (isTransforming()) session_->showStoredWarp(t.stored && (t.warp || t.held) ? std::optional(t.stored->overSource) : std::nullopt);
 }
 
@@ -9601,7 +9641,7 @@ void CanvasWidget::resetWarp()
 void CanvasWidget::setWarpGrid(int columns, int rows)
 {
     TransformState& t = tools_->transform;
-    if (!isTransforming() || !t.warp) return;
+    if (!isTransforming() || !t.warp || t.typeWarp) return;
     t.setWarpGrid(size_t(columns), size_t(rows > 0 ? rows : columns));
     rememberWarpStep();
     warpSelected_.clear();
@@ -9927,11 +9967,11 @@ void CanvasWidget::paintTransformImage(QPainter& p, const QTransform& view, QSiz
 {
     showStoredWarp();
     const TransformState& t = tools_->transform;
-    if (t.warp) {
+    if (t.warp && !t.typeWarp) {
         paintWarpImage(p, view, *t.warp);
         return;
     }
-    const img::Affine m = t.matrix();
+    const img::Affine m = t.typeWarp ? img::Affine::translation(t.typeShift().x(), t.typeShift().y()) : t.matrix();
     QTransform world(m.a, m.b, m.c, m.d, m.tx, m.ty);
     if (t.quad) {
         QPolygonF to;
@@ -10032,6 +10072,10 @@ void CanvasWidget::paintTransform(QPainter& p)
     paintGrid(p, rect());
     paintTileBounds(p);
     paintGuides(p);
+    if (t.typeWarp) { // ni grille ni poignée sur un texte (PhotoCraft #12499)
+        p.restore();
+        return;
+    }
     if (t.warp) {
         paintTransformSelection(p, &*t.warp);
         paintWarpGrid(p, *t.warp);

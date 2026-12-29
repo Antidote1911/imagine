@@ -9109,6 +9109,72 @@ void Session::showStoredWarp(std::optional<bool> overSource)
     f.showing = want;
 }
 
+bool Session::transformsType() const
+{
+    return transformingText() && floating_->members.empty() && floating_->selection.empty() && floating_->original.text;
+}
+
+// Un style sans inflexion ni distorsion retire la déformation (PhotoCraft #12499)
+static img::TextContent withWarp(img::TextContent t, const img::Warp& w)
+{
+    img::Warp flat = w;
+    flat.moved = {0, 0};
+    if (flat.isIdentity()) {
+        if (t.warped()) t.warpStyle = img::TextContent().warpStyle;
+        return t;
+    }
+    t.warpStyle = static_cast<uint8_t>(w.style);
+    t.warpVertical = w.vertical;
+    t.warpBend = static_cast<float>(w.bend);
+    t.warpHDistort = static_cast<float>(w.hDistort);
+    t.warpVDistort = static_cast<float>(w.vDistort);
+    return t;
+}
+
+void Session::showTypeWarp(const img::Warp* w)
+{
+    if (!transformsType() || (!w && !floating_->typed)) return;
+    Floating& f = *floating_;
+    const img::TextContent t = w ? withWarp(*f.original.text, *w) : *f.original.text;
+    if (f.typed ? *f.typed == t : t == *f.original.text) return;
+    f.typed = t;
+    f.bare = true; // l'aperçu montre source même sans bouger
+    f.source = f.original;
+    if (t != *f.original.text) {
+        f.source.text = std::make_shared<const img::TextContent>(t);
+        renderTextLayer(f.source);
+    }
+    const img::Rect b = img::contentBounds(f.source);
+    f.rect = toQRect(b);
+    f.image = b.empty() ? QImage() : QImage(b.w, b.h, QImage::Format_RGBA8888_Premultiplied);
+    if (!b.empty()) f.source.pixels.readRect(b.translated(-f.source.x, -f.source.y), f.image.bits(), f.image.bytesPerLine());
+}
+
+bool Session::endTransformType(const img::Warp& w, int dx, int dy)
+{
+    if (!transformsType()) return false;
+    showTypeWarp(nullptr);
+    const Floating f = std::move(*floating_);
+    const QScopedValueRollback transforming(transformed_, true);
+    floating_.reset();
+    img::Layer& layer = doc_.layer(f.layer);
+    const QRect before = toQRect(layer.bounds()).united(f.rect);
+    layer = f.original;
+    const img::TextContent t = withWarp(*layer.text, w);
+    const bool bent = t != *layer.text;
+    if (bent) {
+        layer.text = std::make_shared<const img::TextContent>(t);
+        renderTextLayer(layer);
+    }
+    if (dx != 0 || dy != 0) doc_.moveLayerBy(f.layer, dx, dy);
+    emit pixelsChanged(layer.mask || layer.vmask ? docRect() : before.united(toQRect(layer.bounds())));
+    emit selectionChanged();
+    if (!bent && dx == 0 && dy == 0) return false;
+    emit layersChanged();
+    commit(tr("Déformation"));
+    return true;
+}
+
 void Session::endTransformStoredWarp(const img::Warp& w, bool overSource)
 {
     if (!floating_ || !floating_->stored) return;

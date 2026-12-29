@@ -3344,6 +3344,18 @@
 <context>
     <name>CanvasWidget</name>
     <message>
+        <source>Définir le style de paragraphe</source>
+        <translation>Set Paragraph Style</translation>
+    </message>
+    <message>
+        <source>Définir le style de caractère</source>
+        <translation>Set Character Style</translation>
+    </message>
+    <message>
+        <source>Impossible de terminer votre requête, car le calque de texte utilise un style Faux gras.</source>
+        <translation>Could not complete your request because the type layer uses a Faux Bold style.</translation>
+    </message>
+    <message>
         <source>Continuer</source>
         <translation>Continue</translation>
     </message>

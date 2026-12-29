@@ -1298,16 +1298,28 @@ void MainWindow::updateActions()
         if (transformMenu_) transformMenu_->setTitle(points ? tr("Transformation des points") : pathTarget || panelPath ? tr("Transformation du tracé") : transformMenuTitle_);
         a->setText(points ? tr("Transformation manuelle des points") : pathTarget || panelPath ? tr("Transformation libre du tracé") : a->property("plainText").toString());
     }
-    // Un calque de texte ne se tord pas (Photoshop grise Torsion et Perspective)
+    // Un calque de texte ne se tord pas (Photoshop grise Torsion et Perspective) ; seul, il prend les styles de Déformation, sans
+    // fractionnement (PhotoCraft #3004)
     if ((layer && layer->text && !many && !pathTarget) || manyText)
-        for (const char* id : {"edit.transform.distort", "edit.transform.perspective", "edit.transform.warp", "edit.transform.splitWarpHorizontally",
+        for (const char* id : {"edit.transform.distort", "edit.transform.perspective", "edit.transform.splitWarpHorizontally",
                                "edit.transform.splitWarpVertically", "edit.transform.splitWarpCrosswise", "edit.transform.removeWarpSplit"})
             commands_[QLatin1String(id)]->setEnabled(false);
+    if (manyText) commands_[QStringLiteral("edit.transform.warp")]->setEnabled(false);
+    {
+        // Coché tant que l'objet dynamique actif est déformé, ou que sa grille est ouverte : la choisir la modifie (PhotoCraft #9798)
+        QAction* warp = commands_[QStringLiteral("edit.transform.warp")];
+        const CanvasWidget* c = currentCanvas();
+        warp->setCheckable(true);
+        warp->setChecked((c && c->isTransforming() && tools_.transform.warp) || (layer && layer->smart && std::ranges::any_of(layer->smart->steps, [](const auto& step) {
+            const auto* w = std::get_if<img::Warp>(&step);
+            return w && !w->isIdentity();
+        })));
+    }
     // Un calque de texte seul avec une sélection : ni Transformation manuelle ni sous-menu, À nouveau compris. Un masque ou un
     // tracé visé et des calques liés gardent leurs règles, une boîte ouverte aussi (PhotoCraft #29669)
     if (CanvasWidget* c = currentCanvas(); c && !c->isTransforming() && selected && layer && layer->text && !many && !pathTarget && !s->maskTransformTarget() &&
                                            s->alphaTarget() < 0 && !s->inQuickMask() && !s->editingVectorMask())
-        for (const char* id : {"edit.freeTransform", "edit.transform.scale", "edit.transform.rotate", "edit.transform.skew", "edit.transform.again",
+        for (const char* id : {"edit.freeTransform", "edit.transform.scale", "edit.transform.rotate", "edit.transform.skew", "edit.transform.warp", "edit.transform.again",
                                "edit.transform.rotate180", "edit.transform.rotate90Cw", "edit.transform.rotate90Ccw", "edit.transform.flipHorizontal",
                                "edit.transform.flipVertical"})
             if (!workTurns || !(std::string_view(id).starts_with("edit.transform.rotate") || std::string_view(id).starts_with("edit.transform.flip")) ||

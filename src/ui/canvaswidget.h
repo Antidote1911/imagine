@@ -1467,6 +1467,7 @@ public:
 
 private:
     int warpPartAt(QPointF pos) const;
+    bool openTypeWarp(); // Déformation d'un calque de texte (TransformState::typeWarp)
     void dragWarp(QPointF mouse);
     void paintTransformImage(QPainter& p, const QTransform& view, QSize target);
     void paintWarpImage(QPainter& p, const QTransform& view, const img::Warp& w);

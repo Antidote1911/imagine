@@ -913,6 +913,11 @@ std::optional<img::Homography> TransformState::boxProjection() const
 bool TransformState::leaveWarp()
 {
     if (!warp) return true;
+    if (std::exchange(typeWarp, false)) { // la boîte ne garde pas ce style : ses changements sont perdus (PhotoCraft)
+        warp.reset();
+        nudged = {0, 0};
+        return true;
+    }
     const auto start = boxProjection();
     if (!start || !start->inverted()) return false;
     const auto moved = docProjection(); // la grille est dans le document, la boîte d'un objet dynamique dans son contenu
@@ -1057,10 +1062,27 @@ void TransformState::setWarpStyle(img::WarpStyle style)
     warp->moved = nudged;
 }
 
+void TransformState::warpType(const img::TextContent& t)
+{
+    img::Warp w;
+    w.style = img::WarpStyle::Arc;
+    w.bounds = {box.left(), box.top(), box.right(), box.bottom()};
+    if (t.warped()) {
+        w.style = static_cast<img::WarpStyle>(t.warpStyle);
+        w.vertical = t.warpVertical;
+        w.bend = t.warpBend;
+        w.hDistort = t.warpHDistort;
+        w.vDistort = t.warpVDistort;
+    }
+    warp = w;
+    typeWarp = true;
+}
+
 void TransformState::resetWarp()
 {
     if (!warp) return;
     nudged = {0, 0};
+    if (typeWarp) return warpType({});
     warpFromBox();
     img::Warp flat;
     flat.bounds = warp->bounds;

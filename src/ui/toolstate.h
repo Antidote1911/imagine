@@ -487,6 +487,11 @@ struct TransformState {
     // Déformation : la grille de Bézier (ou l'un des styles de Photoshop) posée sur la boîte, en coordonnées du
     // document. Un fractionnement armé (bouton de la barre d'options ou commande du menu) se place au clic suivant.
     std::optional<img::Warp> warp;
+    // Sur un calque de texte, warp ne tient qu'un style de Déformer le texte : le texte reste modifiable, sans grille ni poignée,
+    // et ne se déplace que de pixels entiers (PhotoCraft #3004, #12499, #27831)
+    bool typeWarp = false;
+    void warpType(const img::TextContent& t); // celui du texte, ou Arc à 0
+    QPointF typeShift() const { return {std::round(nudged[0]), std::round(nudged[1])}; }
     // La grille sans modification, là où la boîte ou le placement d'un objet dynamique la pose (PhotoCraft #27835) ; ses
     // carreaux peuvent différer de ceux de warp
     std::optional<img::BezierMesh> flat;

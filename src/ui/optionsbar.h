@@ -495,6 +495,7 @@ private:
     QToolButton* perspectiveReset_ = nullptr;
     QWidget* perspectiveWarpPage();
     std::array<QToolButton*, 3> warpSplit_{}; // transversalement, verticalement, horizontalement
+    QLabel* warpSplitLabel_ = nullptr;
     QComboBox *warpGrid_ = nullptr, *warpStyle_ = nullptr;
     QToolButton* warpVertical_ = nullptr;
     QDoubleSpinBox *warpBend_ = nullptr, *warpH_ = nullptr, *warpV_ = nullptr;
