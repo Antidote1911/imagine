@@ -31,6 +31,7 @@ class Document;
 class QMouseEvent;
 class QComboBox;
 class QListWidget;
+class QListWidgetItem;
 class QSpinBox;
 class QTimer;
 class QToolButton;
@@ -105,6 +106,8 @@ public:
     void deselectHidden(); // après un changement du filtre dans la barre
     // Clic dans l'image : les calques que le filtre ne liste pas sont désélectionnés aussitôt ; vrai s'il ne reste rien
     bool refuseHiddenPick();
+    // Fait défiler jusqu'à la ligne du calque actif ; ses groupes fermés s'ouvrent d'abord si openGroups. Rend la ligne montrée
+    QListWidgetItem* revealActive(bool openGroups);
     void findLayers();      // Sélection › Rechercher les calques : filtre Nom, le champ prend la saisie
     void toggleIsolate();   // Sélection › Isoler les calques : activer ou couper le filtre Sélectionné
     bool isolating() const { return filter() == Filter::Selected && filterOn_; }

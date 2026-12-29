@@ -2723,11 +2723,18 @@ void LayersPanel::dropped(int start, int toRow)
 void LayersPanel::editActiveName()
 {
     if (session_ && img::isIndexLayer(session_->doc(), session_->doc().activeOrNone())) return; // il garde son nom
-    if (!session_) return;
     // Dans des groupes fermés : ils s'ouvrent, pour que la ligne se montre (PhotoCraft #28448)
-    const int active = session_->doc().activeOrNone();
-    if (active < 0) return;
-    if (!listsClosedContents()) {
+    QListWidgetItem* item = revealActive(true);
+    if (!item) return;
+    list_->setCurrentItem(item, QItemSelectionModel::NoUpdate);
+    list_->editItem(item);
+}
+
+QListWidgetItem* LayersPanel::revealActive(bool openGroups)
+{
+    const int active = session_ ? session_->doc().activeOrNone() : -1;
+    if (active < 0) return nullptr;
+    if (openGroups && !listsClosedContents()) {
         bool opened = false;
         for (int k = session_->doc().parentOf(active); k >= 0; k = session_->doc().parentOf(k))
             if (!session_->doc().layer(k).expanded) {
@@ -2739,10 +2746,8 @@ void LayersPanel::editActiveName()
     QListWidgetItem* item = nullptr;
     for (int row = 0; row < list_->count() && !item; ++row)
         if (layerIndexOfRow(row) == active && effects_[static_cast<size_t>(row)] == -1) item = list_->item(row);
-    if (!item) return;
-    list_->setCurrentItem(item, QItemSelectionModel::NoUpdate);
-    list_->scrollToItem(item);
-    list_->editItem(item);
+    if (item) list_->scrollToItem(item);
+    return item;
 }
 
 // Le prochain calque affiché de la liste, du haut vers le bas ou l'inverse. L'Arrière-plan est choisi sans champ, et Maj+Tab

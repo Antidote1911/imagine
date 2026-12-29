@@ -840,6 +840,9 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
         if (brushesPanel_) brushesPanel_->refresh();
     });
     connect(canvas, &CanvasWidget::brushRasterizationRequested, this, [this, canvas] { canPaint(canvas->session(), false, true); });
+    connect(canvas, &CanvasWidget::activeLayerRevealed, this, [this, canvas](bool openGroups) {
+        if (canvas == currentCanvas() && layersPanel_) layersPanel_->revealActive(openGroups);
+    });
     canvas->refuseHiddenPick = [this, canvas] { return canvas == currentCanvas() && layersPanel_ && layersPanel_->refuseHiddenPick(); };
     connect(canvas, &CanvasWidget::refused, this, [this](const QString& text, bool help) {
         auto* box = new QMessageBox(QMessageBox::Information, tr("Imagine"), text, QMessageBox::Ok, this);

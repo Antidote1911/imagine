@@ -10931,7 +10931,12 @@ void CanvasWidget::contextMenuEvent(QContextMenuEvent* e)
         const QPointF d = toDoc(unrotate(QPointF(e->pos())));
         const int hit = session_->layerAt(QPoint(static_cast<int>(std::floor(d.x())), static_cast<int>(std::floor(d.y()))), false);
         const auto before = recorder::picked(session_->doc());
-        if (hit >= 0) session_->setActiveLayer(hit);
+        // Ses groupes fermés ne s'ouvrent que si « Développer le groupe de calques au clic » est coché (PhotoCraft 843480624e)
+        if (hit >= 0) {
+            if (hit == session_->doc().activeOrNone()) session_->setLayerSelection({hit}, hit); // lui seul
+            else session_->setActiveLayer(hit, tools_->move.expandGroup);
+            if (!refuseHiddenPick || !refuseHiddenPick()) emit activeLayerRevealed(tools_->move.expandGroup);
+        }
         recorder::selection(session_->doc(), before);
         e->accept();
         return;

@@ -690,6 +690,7 @@ signals:
     void zoomFramed(const QRectF& part, bool fill);  // le rectangle tracé, dans le document
     void panned(QPointF docDelta); // en pixels du document : défilement par la Main avec « Défilement de toutes les fenêtres » ou Maj
     void viewAngleChanged(double degrees);
+    void activeLayerRevealed(bool openGroups); // calque pris dans l'image : le panneau Calques montre sa ligne, même s'il était déjà actif
     void canvasPressed();
     void canvasReleased();
     void viewChanged(); // zoom, défilement, rotation ou taille de la vue

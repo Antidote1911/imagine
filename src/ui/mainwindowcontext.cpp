@@ -831,8 +831,9 @@ std::vector<MainWindow::ContextItem> MainWindow::layerPickItems(QPointF docPos)
         int level = 0;
         for (int p = d.parentOf(k); p >= 0; p = d.parentOf(p)) level += listsParent(p);
         v.push_back({QString(), QString(4 * level, QLatin1Char(' ')) + QString::fromStdString(d.layer(k).name), [this, s, k] {
-                         s->setActiveLayer(k);
-                         layersPanel_->refuseHiddenPick();
+                         if (k == s->doc().activeOrNone()) s->setLayerSelection({k}, k); // lui seul
+                         else s->setActiveLayer(k);
+                         if (!layersPanel_->refuseHiddenPick()) layersPanel_->revealActive(true); // même déjà actif (PhotoCraft 7c4ea9af34)
                      }, true, d.activeOrNone() == k ? 1 : 0});
     };
     for (int k = d.layerCount() - 1; k >= 0; --k) {
