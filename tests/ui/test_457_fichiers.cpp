@@ -467,6 +467,53 @@ private slots:
         first.reset();
         QCOMPARE(later({image}), Launch::First);
     }
+
+    // Traitement par lots : les règles de Couleurs… s'appliquent, et leur question sauf si on la supprime
+    void batchFollowsColourPolicies()
+    {
+        const auto kept = img::colorSettings();
+        const auto restore = qScopeGuard([&] { img::colorSettings() = kept; });
+        QTemporaryDir in;
+        QImage image = noise(12, 8, 40);
+        image.setColorSpace(QColorSpace(QColorSpace::AdobeRgb));
+        QVERIFY(image.save(in.filePath(QStringLiteral("a.png"))));
+        MainWindow w;
+        w.show();
+        img::colorSettings().askMismatch = true;
+        auto* panel = w.actionsPanel();
+        panel->setSets({{.name = "S", .actions = {{.name = "A", .steps = {{.command = "select.all", .label = "x"}}}}}});
+        BatchSettings st;
+        st.set = st.action = 0;
+        st.inputDir = in.path();
+        st.destination = BatchSettings::Destination::Folder;
+        st.naming = {{img::BatchName::DocName, {}}, {img::BatchName::Extension, {}}};
+        const auto profile = [&](img::ColorPolicy policy, bool interactive, bool quiet) {
+            QTemporaryDir out;
+            img::colorSettings().policyRgb = policy;
+            st.outputDir = out.path();
+            st.suppressProfileWarnings = quiet;
+            QStringList errors;
+            const int done = w.runBatch(st, &errors, interactive);
+            const QImage got(out.filePath(QStringLiteral("a.png")));
+            return done == 1 && errors.isEmpty() && !got.isNull() ? got.colorSpace().description() : errors.join(QLatin1Char(' '));
+        };
+        int asked = 0;
+        QTimer answer;
+        connect(&answer, &QTimer::timeout, &w, [&] {
+            auto* box = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if (!box || !box->findChild<QCheckBox*>(QStringLiteral("openRemember"))) return;
+            ++asked;
+            box->accept();
+        });
+        answer.start(20);
+        const QString own = profile(img::ColorPolicy::Preserve, false, false);
+        QVERIFY2(own.contains(QStringLiteral("Adobe")), qPrintable(own));
+        QVERIFY(profile(img::ColorPolicy::Convert, false, false).contains(QStringLiteral("sRGB")));
+        QVERIFY(profile(img::ColorPolicy::Convert, true, true).contains(QStringLiteral("sRGB")));
+        QCOMPARE(asked, 0);
+        QVERIFY(profile(img::ColorPolicy::Convert, true, false).contains(QStringLiteral("sRGB")));
+        QCOMPARE(asked, 1);
+    }
 };
 
 static const UiTestsIn<UiTest457Fichiers> registered;

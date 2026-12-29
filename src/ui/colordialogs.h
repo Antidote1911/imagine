@@ -79,6 +79,7 @@ void keepConditionalMode(const ConditionalMode& m); // un document vient d'être
 
 // Profil manquant ou différent de l'espace de travail à l'ouverture ; faux si l'utilisateur annule. modified : la réponse
 // change le document, à enregistrer (attribuer l'espace de travail, ou convertir quand la règle est de garder les profils)
+void openQuietly(img::Document& doc); // applique les règles de Couleurs… sans rien demander
 bool askOpenProfile(QWidget* parent, const QString& name, img::Document& doc, bool* modified = nullptr);
 
 // Coller entre deux documents du même mode aux profils différents, « Demander lors du collage » cochée : convertir les

@@ -1531,14 +1531,26 @@ std::optional<ConditionalMode> askConditionalMode(QWidget* parent)
 
 // ---------------------------------------------------------------- à l'ouverture
 
-bool askOpenProfile(QWidget* parent, const QString& name, img::Document& doc, bool* modified)
+// Une conversion sans question part du profil de travail lui-même, jamais de celui qui le remplace
+static void awaitPolicy(const img::Document& doc)
 {
-    // Une conversion sans question part du profil de travail lui-même, jamais de celui qui le remplace
     const img::ColorSettings& set = img::colorSettings();
     const IccSpace space = img::spaceOf(doc.color.format.mode);
     if (const auto policy = space == IccSpace::Cmyk ? set.policyCmyk : space == IccSpace::Gray ? set.policyGray : set.policyRgb;
         policy == img::ColorPolicy::Convert && img::embeddedProfile(doc.color))
         awaitWorking(doc.color.format.mode);
+}
+
+void openQuietly(img::Document& doc)
+{
+    awaitPolicy(doc);
+    img::applyOpenPolicy(doc);
+}
+
+bool askOpenProfile(QWidget* parent, const QString& name, img::Document& doc, bool* modified)
+{
+    const IccSpace space = img::spaceOf(doc.color.format.mode);
+    awaitPolicy(doc);
     const auto q = img::openQuestion(doc.color);
     if (!q) {
         img::applyOpenPolicy(doc);
