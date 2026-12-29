@@ -87,6 +87,68 @@ private slots:
         QVERIFY(s->doc().selection().bounds().w > cut.w);
         s->setUnsaved(false);
     }
+
+    // Options de style de caractère : la page OpenType fixe chaque fonction, que suit le texte du style
+    void styleOpenType439()
+    {
+        using OT = img::CharStyle;
+        MainWindow w;
+        CanvasWidget* c = open(w);
+        QVERIFY(c);
+        Session* s = c->session();
+        w.command(QStringLiteral("window.panel.characterStyles"))->trigger();
+        auto* panel = [] {
+            for (QWidget* x : QApplication::allWidgets())
+                if (auto* p = qobject_cast<TextStylesPanel*>(x); p && p->list()->objectName() == QStringLiteral("characterStylesList")) return p;
+            return static_cast<TextStylesPanel*>(nullptr);
+        }();
+        QVERIFY(panel);
+        img::TextContent t = content("office 1/2", 40, 40, 150);
+        const int layer = s->newTextLayer(t);
+        s->commitText(QStringLiteral("Texte"));
+        panel->setSession(s);
+        panel->findChild<QToolButton*>(QStringLiteral("styleNew"))->click();
+        QApplication::processEvents();
+        emit panel->list()->itemClicked(panel->list()->item(1));
+        const auto text = [&]() -> const img::TextContent& { return *s->doc().layer(layer).text; };
+        QVERIFY(!text().charStyle.empty() && !text().hasFeature(OT::Frac));
+        const auto box = [&](const QString& name) { return panel->options()->findChild<QCheckBox*>(name); };
+        const int start = s->history().index();
+        panel->editOptions(text().charStyle);
+        auto* pages = panel->options()->findChild<QListWidget*>(QStringLiteral("stylePages"));
+        QVERIFY(pages && pages->count() == 3);
+        pages->setCurrentRow(2);
+        for (const char* key : {"Liga", "Calt", "Dlig", "Swsh", "Onum", "Salt", "Titl", "Ornm", "Ordn", "Frac"}) {
+            auto* include = box(QStringLiteral("include") + QLatin1String(key));
+            auto* on = box(QStringLiteral("style") + QLatin1String(key));
+            QVERIFY2(include && on && include->isVisible() && !include->isChecked() && !on->isEnabled(), key);
+        }
+        QVERIFY(box(QStringLiteral("styleLiga"))->isChecked() && !box(QStringLiteral("styleFrac"))->isChecked()); // ce dont il hérite
+        box(QStringLiteral("includeFrac"))->click();
+        QVERIFY(box(QStringLiteral("styleFrac"))->isEnabled() && !text().hasFeature(OT::Frac));
+        box(QStringLiteral("styleFrac"))->click();
+        QVERIFY(text().hasFeature(OT::Frac)); // l'aperçu
+        box(QStringLiteral("includeLiga"))->click();
+        box(QStringLiteral("styleLiga"))->click();
+        QVERIFY(!text().hasFeature(OT::Liga) && text().hasFeature(OT::Calt));
+        panel->options()->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+        QCOMPARE(s->history().index(), start + 1);
+        QVERIFY(text().hasFeature(OT::Frac) && !text().hasFeature(OT::Liga));
+        // Le PSD garde ce que dit le style
+        QTemporaryDir dir;
+        QString error;
+        img::Document back(1, 1);
+        QVERIFY(psdfiles::write(dir.filePath(QStringLiteral("a.psd")), s->doc(), error) && psdfiles::read(dir.filePath(QStringLiteral("a.psd")), back, error));
+        const img::TextStyle* kept = img::findTextStyle(back.textStyles, false, text().charStyle);
+        QVERIFY(kept && kept->chars.openType == (OT::Frac | OT::Liga) && (kept->chars.value.openType & (OT::Frac | OT::Liga)) == OT::Frac);
+        // Décochée, la fonction revient à ce dont le style hérite
+        panel->editOptions(text().charStyle);
+        box(QStringLiteral("includeFrac"))->click();
+        QVERIFY(!text().hasFeature(OT::Frac));
+        panel->options()->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Cancel)->click();
+        QVERIFY(text().hasFeature(OT::Frac));
+        s->setUnsaved(false);
+    }
 };
 
 static const UiTestsIn<UiTest439ObjetsA> registered;
