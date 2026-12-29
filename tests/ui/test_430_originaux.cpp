@@ -3,6 +3,7 @@
 #include <QDirIterator>
 
 #include "../rawfixture.h"
+#include "../../src/remote/workspace.h"
 #include "../../src/ui/artboardexport.h"
 #include "../../src/ui/savewebdialog.h"
 #include "../../src/ui/variablesdialogs.h"
@@ -182,6 +183,20 @@ private slots:
         }
         QVERIFY2(lost.isEmpty(), qPrintable(lost.join(QLatin1Char('\n'))));
         w.dropDocuments();
+    }
+
+    // Le pilotage externe : le dossier d'écriture accordé ne permet pas de remplacer une photo RAW au suffixe d'une image
+    void remoteKeepsRawFiles()
+    {
+        QTemporaryDir dir;
+        QVERIFY(writeText(dir.filePath(QStringLiteral("photo.png")), rawBytes()));
+        QVERIFY(cliImage().save(dir.filePath(QStringLiteral("image.png"))));
+        remote::Workspace files;
+        QString error;
+        QVERIFY2(files.setRoots({}, dir.path(), error), qPrintable(error));
+        QVERIFY(files.writable(QStringLiteral("image.png")).endsWith(QLatin1String("image.png")));
+        QVERIFY(files.writable(QStringLiteral("neuve.png")).endsWith(QLatin1String("neuve.png")));
+        QVERIFY_THROWS_EXCEPTION(remote::Refusal, files.writable(QStringLiteral("photo.png")));
     }
 };
 

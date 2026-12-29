@@ -3,6 +3,7 @@
 #include "args.h"
 #include "files.h"
 #include "imageio.h"
+#include "rawopen.h"
 
 #include <QDir>
 #include <QFileInfo>
@@ -144,6 +145,7 @@ QString Workspace::writable(const QString& path) const
     if (!QFileInfo(file).isFile()) throw rejected(path, text(QT_TRANSLATE_NOOP("cli", "ce n'est pas un fichier ordinaire")));
     // Un fichier que le programme n'aurait pas écrit n'est pas remplacé : le code et les réglages d'un projet, un raw
     const QString suffix = cli::suffixOf(file);
+    if (rawio::isRawFile(file)) throw rejected(path, text(QT_TRANSLATE_NOOP("cli", "c'est une photo RAW, qu'Imagine ne remplace pas : choisissez un autre fichier")));
     if (cli::canWrite(suffix) || (!imageio::readableSuffixes().contains(suffix) && holdsImage(file))) return file;
     throw rejected(path, text(QT_TRANSLATE_NOOP("cli", "ce fichier existe et n'est ni une image ni un document ; enregistrez sous un autre nom")));
 }
