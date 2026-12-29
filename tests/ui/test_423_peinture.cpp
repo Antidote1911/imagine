@@ -26,6 +26,49 @@ class UiTest423Peinture : public UiTests {
     }
 
 private slots:
+    // Texte de deux couleurs tout sélectionné : les trois pastilles montrent « ? » sur blanc ; une partie d'une seule couleur
+    // la montre (PhotoCraft #19548, #19549)
+    void mixedTextColoursShowAQuestionMark()
+    {
+        MainWindow w;
+        CanvasWidget* canvas = open(w);
+        QVERIFY(canvas);
+        if (!w.characterPanel()->isVisible()) w.command(QStringLiteral("window.panel.character"))->trigger();
+        w.setTool(Tool::Type);
+        Session* s = canvas->session();
+        img::TextContent t;
+        t.family = defaultFontFamily().toStdString();
+        t.text = "ABCD";
+        t.size = 46;
+        t.m = {1, 0, 0, 1, 60, 150};
+        t.restyle([](img::CharStyle& c) { c.color = {1, 0, 0}; });
+        t.restyle(2, 4, [](img::CharStyle& c) { c.color = {0, 0, 1}; });
+        const int layer = s->newTextLayer(t);
+        s->commitText(QStringLiteral("ABCD"));
+        canvas->editTextLayer(layer, QPointF(65, 140));
+        QVERIFY(canvas->editedContent());
+        const auto wells = [&] {
+            std::vector<QToolButton*> out;
+            for (const char* name : {"textColor", "characterColor", "typeTaskBarColor"})
+                for (auto* b : w.findChildren<QToolButton*>(QLatin1String(name)))
+                    if (b->isVisible()) out.push_back(b);
+            return out;
+        };
+        const auto show = [&](const QString& text, const QString& colour) {
+            return QTest::qWaitFor([&] {
+                const auto all = wells();
+                return all.size() == 3 && std::ranges::all_of(all, [&](QToolButton* b) { return b->text() == text && b->styleSheet().contains(colour); });
+            }, 2000);
+        };
+        canvas->setTextSelection(0, 2);
+        QVERIFY(show(QString(), QStringLiteral("#ff0000")));
+        canvas->setTextSelection(0, 4);
+        QVERIFY(show(QStringLiteral("?"), QStringLiteral("#ffffff")));
+        canvas->setTextSelection(2, 4);
+        QVERIFY(show(QString(), QStringLiteral("#0000ff")));
+        canvas->cancelText();
+    }
+
     // Le calque d'index de la palette Exacte : le Crayon peint ses pixels transparents, le Pinceau et la Gomme non, et le
     // verrou reste (PhotoCraft #28573)
     void pencilPaintsTransparentIndexPixels()

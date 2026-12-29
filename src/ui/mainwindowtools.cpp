@@ -1137,6 +1137,7 @@ void MainWindow::syncTextOptions()
     if (!unitsChanged && c && c->isEditingText() && before == tools_.textShown && mixed == tools_.textMixed.fields && mixedParagraphs == tools_.paraMixed && mixedAxes == tools_.textMixed.axes && maskShown_ == tools_.textMask) return;
     maskShown_ = tools_.textMask;
     if (ToolState::typeTool(tools_.tool)) optionsBar_->refresh();
+    if (TypeTaskBar* bar = c ? typeTaskBar() : nullptr) bar->refresh(c->editingTextMask()); // la sélection du texte a pu changer seule
     if (characterPanel_) characterPanel_->refresh();
     if (paragraphPanel_) paragraphPanel_->refresh();
     if (propertiesPanel_) propertiesPanel_->refreshText(c && c->isEditingText());
