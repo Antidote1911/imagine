@@ -49,6 +49,8 @@ struct OpenCamera { // l'appareil d'une photo RAW ouverte
 QList<OpenCamera> openCameras(const QList<Session*>& sessions);
 void preferences(QWidget* parent, const QList<OpenCamera>& cameras = {});
 bool matches(const QString& path, const QByteArray& format, const QByteArray& data);
+// Le fichier est une photo RAW d'après tout son contenu, quel que soit son suffixe
+bool isRawFile(const QString& path);
 // En série, seule la première photo demande les réglages. Ne jamais partager les données du capteur.
 struct Recipe {
     img::CameraRaw settings;

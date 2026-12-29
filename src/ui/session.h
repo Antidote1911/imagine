@@ -253,6 +253,9 @@ public:
     // Fichier d'un objet lié : Version précédente le redresse aussi, comme l'objet placé
     bool upright() const { return upright_; }
     void setUpright(bool on) { upright_ = on; }
+    // Son fichier a été lu comme une photo RAW, au besoin par Ouvrir sous ; un enregistrement réussi l'oublie
+    void setRawOriginal(bool on) { rawOriginal_ = on; }
+    bool rawOriginal() const { return rawOriginal_; }
     void setUnsaved(bool on) { setModified(on); } // document fait d'autres (Diviser, Fusionner les couches), ou fermé sans rien perdre
     // Un autre document vient d'être enregistré par-dessus le fichier de celui-ci, qui n'est plus celui du disque
     // (#6597) ; l'accueil ne revient plus à ce document pour ce fichier jusqu'à son prochain enregistrement
@@ -2023,6 +2026,7 @@ private:
     int selectedNote_ = -1;
     std::vector<std::pair<uint64_t, int>> deletedNotes_; // états nés d'une suppression d'annotation, et son rang
     bool imageAssets_ = false;
+    bool rawOriginal_ = false;
     bool upright_ = false;
     std::vector<uint32_t> selectedSlices_;
     std::optional<QRect> selectedAuto_;

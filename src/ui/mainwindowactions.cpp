@@ -1165,6 +1165,10 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op, bool dialog)
             statusBar()->showMessage(tr("« %1 » est le fichier du document : choisissez un autre dossier pour la copie.").arg(QFileInfo(path).fileName()), 10000);
             return false;
         }
+        if (const QString kept = keptOriginal(s, path); !kept.isEmpty()) {
+            actionsPanel_->setStepRefusal(kept);
+            return false;
+        }
         if (op.v[0] != 0 && op.v[1] != 0) options.tiffLayers = false; // une copie dans un dossier est aplatie, sauf réponse contraire
         if (!answers.isEmpty() && !saveoptions::setAnswers(options, answers)) return false;
         if (op.v[2] >= 0) options.quality = std::clamp(qRound(op.v[2] * 100 / 12), 1, 100), options.qualityAsked = true;

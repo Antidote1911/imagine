@@ -6,6 +6,7 @@
 #include "orafile.h"
 #include "pdfsave.h"
 #include "psdfiles.h"
+#include "rawopen.h"
 #include "saveformats.h"
 #include "session.h"
 #include "textrender.h"
@@ -227,6 +228,8 @@ QStringList save(const img::Document& source, const QString& path, const QString
     if (metadata == QLatin1String("scrub") && (layered || suffix == QLatin1String("pdf") || orafile::isSuffix(suffix)))
         throw fail(text(QT_TRANSLATE_NOOP("cli", "retirer l'EXIF demande un format d'image aplatie")));
     if (QFileInfo(path).isDir()) throw fail(text(QT_TRANSLATE_NOOP("cli", "c'est un dossier")));
+    // Une photo RAW ne se refait pas : même --in-place n'y écrit rien
+    if (rawio::isRawFile(path)) throw fail(text(QT_TRANSLATE_NOOP("cli", "c'est une photo RAW, qu'Imagine ne remplace pas : choisissez un autre fichier")));
     if (const QString dir = QFileInfo(path).path(); !QDir().mkpath(dir)) throw fail(text(QT_TRANSLATE_NOOP("cli", "le dossier n'a pas pu être créé")));
 
     QString error;

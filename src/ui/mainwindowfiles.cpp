@@ -309,8 +309,10 @@ bool MainWindow::reloadDocument(Session* s, const QString& label, QString* failu
     img::Document doc;
     if (!readDocument(s->path(), doc, {}, failure, prefs_.ignoreRotation && !s->upright()) || !kept) return false;
     s->takeSavedGeometry(doc);
+    const bool raw = s->rawOriginal();
     s->replaceWithFile(std::move(doc), label);
     s->markSaved(s->path());
+    s->setRawOriginal(raw);
     return true;
 }
 
@@ -474,7 +476,8 @@ bool MainWindow::openFile(const QString& path, const QString& format, bool uprig
     std::optional<img::Document> read; // un .imagine tel quel, que son historique attend
     bool recolored = false;            // la réponse sur le profil a changé le document
     QFile file(path);
-    if (file.open(QIODevice::ReadOnly) && rawio::matches(path, format.toLatin1(), file.peek(65536))) {
+    const bool raw = file.open(QIODevice::ReadOnly) && rawio::matches(path, format.toLatin1(), file.peek(65536));
+    if (raw) {
         QString error;
         QStringList notes;
         std::optional<rawio::Recipe> given;
@@ -493,6 +496,7 @@ bool MainWindow::openFile(const QString& path, const QString& format, bool uprig
     }
     auto* session = openedSession(std::move(doc), path);
     session->setUpright(upright);
+    session->setRawOriginal(raw);
     layersPanel_->collapseEffects(session->doc());
     addCanvas(session);
     if (read) session->loadHistory(path, std::move(*read), scratch_ ? scratch_->shared() : nullptr);
@@ -1068,14 +1072,17 @@ bool mainwindow::savesCopy(const Session* s, const QString& path, const imageio:
            (l.style && !l.style->items.empty()) || l.blend != img::BlendMode::Normal || !l.advanced.isDefault() || l.clipped;
 }
 
-// Rien n'écrit d'EPS : Enregistrer demande un autre fichier au lieu de remplacer le dessin, quelle que soit son extension
-// (PhotoCraft source_read_only)
-static bool isPostScriptFile(const QString& path)
+// Rien n'écrit d'EPS ni de photo RAW : Enregistrer demande un autre fichier au lieu de remplacer l'original, quelle que soit son
+// extension (PhotoCraft source_read_only). Le contenu du fichier répond : une récupération ou un autre onglet n'y changent rien
+QString mainwindow::keptOriginal(const Session* s, const QString& path)
 {
+    if ((isOwnFile(s, path) && s->rawOriginal()) || rawio::isRawFile(path))
+        return MainWindow::tr("« %1 » est une photo RAW, qu'Imagine ne remplace pas. Enregistrez dans un autre fichier.").arg(QFileInfo(path).fileName());
     QFile file(path);
-    if (!file.open(QIODevice::ReadOnly)) return false;
+    if (!file.open(QIODevice::ReadOnly)) return {};
     const QByteArray head = file.peek(16);
-    return img::isPostScript(reinterpret_cast<const uint8_t*>(head.constData()), static_cast<size_t>(head.size()));
+    if (!img::isPostScript(reinterpret_cast<const uint8_t*>(head.constData()), static_cast<size_t>(head.size()))) return {};
+    return MainWindow::tr("« %1 » est un fichier PostScript, qu'Imagine n'écrit pas. Enregistrez dans un autre fichier.").arg(QFileInfo(path).fileName());
 }
 
 bool MainWindow::save(CanvasWidget* canvas, QString* failure)
@@ -1090,7 +1097,13 @@ bool MainWindow::save(CanvasWidget* canvas, QString* failure)
     }
     const QString path = canvas->session()->path();
     const QString suffix = QFileInfo(path).suffix().toLower();
-    if (path.isEmpty() || isPostScriptFile(path) || (suffix != QLatin1String(kNativeSuffix) && !psdfiles::isSuffix(suffix) && !orafile::isSuffix(suffix) && !imageio::writableSuffixes().contains(suffix)))
+    const QString kept = path.isEmpty() ? QString() : keptOriginal(canvas->session(), path);
+    if (!kept.isEmpty() && actionsPanel_->playing()) { // une action ou un lot : ni remplacer, ni attendre une réponse
+        actionsPanel_->setStepRefusal(kept);
+        if (failure) *failure = kept;
+        return false;
+    }
+    if (path.isEmpty() || !kept.isEmpty() || (suffix != QLatin1String(kNativeSuffix) && !psdfiles::isSuffix(suffix) && !orafile::isSuffix(suffix) && !imageio::writableSuffixes().contains(suffix)))
         return saveAs(canvas, failure, true);
     if (refuseMockupExport(canvas->session(), path, failure)) return false;
     if (const QStringList lost = layeredLosses(canvas->session(), path); !lost.isEmpty()) {
@@ -1134,7 +1147,7 @@ bool MainWindow::saveAs(CanvasWidget* canvas, QString* failure, bool fromSave)
     const QFileInfo info(start);
     QString suffix = info.suffix().toLower();
     const bool layeredTiff = (suffix == QLatin1String("tif") || suffix == QLatin1String("tiff")) && imageio::tiffCanKeepLayers(s->doc());
-    if (s->path().isEmpty() || img::rawSuffix(suffix.toStdString()) || suffix == QLatin1String("eps") || suffix == QLatin1String("ai") ||
+    if (s->path().isEmpty() || img::rawSuffix(suffix.toStdString()) || s->rawOriginal() || rawio::isRawFile(s->path()) || suffix == QLatin1String("eps") || suffix == QLatin1String("ai") ||
         suffix == QLatin1String("heic") || suffix == QLatin1String("heif") || (suffix == QLatin1String("avif") && !img::canEncodeAvif()) ||
         (s->doc().layerCount() > 1 && !psdfiles::isSuffix(suffix) && !orafile::isSuffix(suffix) && !layeredTiff))
         suffix = QLatin1String(kNativeSuffix);

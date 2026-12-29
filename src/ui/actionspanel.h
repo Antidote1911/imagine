@@ -109,6 +109,7 @@ public:
     void keepCommand() { pendingCancelled_ = false; }
     // Pourquoi l'étape en cours de lecture n'a rien fait, à la place du message général
     void setStepRefusal(const QString& why) { stepRefusal_ = why; }
+    const QString& stepRefusal() const { return stepRefusal_; }
     std::vector<std::string> takeSettings(); // vide : la boîte garde ses propres réglages
     void moveSelected(Pos to); // l'action avant l'action to.action de to.set, l'étape avant l'étape to.step de son action
     void deleteSelected();

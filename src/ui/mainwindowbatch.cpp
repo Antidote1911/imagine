@@ -1031,6 +1031,7 @@ int MainWindow::runBatch(const BatchSettings& st, QStringList* errorsOut, bool i
             QString why;
             const QString path = c->session()->path();
             if (path.isEmpty()) fail(tr("le document n'a jamais été enregistré"));
+            else if (const QString kept = keptOriginal(c->session(), path); !kept.isEmpty()) fail(kept);
             else if (!writeFile(c, path, false, &why)) fail(why);
             else {
                 closeQuietly(c);
@@ -1046,6 +1047,7 @@ int MainWindow::runBatch(const BatchSettings& st, QStringList* errorsOut, bool i
                 fail(tr("« %1 » contient déjà le résultat de « %2 »").arg(QDir::toNativeSeparators(out), QDir::toNativeSeparators(made.value(key))));
             else if (st.logErrors && !st.logFile.isEmpty() && QFileInfo(st.logFile).absoluteFilePath().toLower() == key)
                 fail(refusal(st.logFile, out));
+            else if (const QString kept = keptOriginal(c->session(), out); !kept.isEmpty()) fail(kept);
             else if (!QDir().mkpath(st.outputDir) || !writeFile(c, out, true, &why))
                 fail(why.isEmpty() ? tr("le dossier de destination n'a pas pu être créé") : why);
             else {

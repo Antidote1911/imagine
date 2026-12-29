@@ -412,6 +412,16 @@ bool matches(const QString& path, const QByteArray& format, const QByteArray& da
            img::rawSuffix(QFileInfo(path).suffix().toLower().toStdString());
 }
 
+bool isRawFile(const QString& path)
+{
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly)) return false;
+    uchar* mapped = file.size() ? file.map(0, file.size()) : nullptr; // seules les pages lues sont chargées
+    const bool raw = matches(path, {}, mapped ? QByteArray::fromRawData(reinterpret_cast<const char*>(mapped), file.size()) : file.readAll());
+    if (mapped) file.unmap(mapped);
+    return raw;
+}
+
 bool decode(std::span<const uint8_t> bytes, img::RawDemosaic method, double dpi, img::Document& doc, QString& error, bool cameraLook, QStringList* notes)
 {
     img::FlatImage flat;
