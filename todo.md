@@ -428,7 +428,7 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       (7c4ea9af34, 669adaa925) ; Alt + clic droit selon « Développer le groupe de calques au clic » (843480624e) ; infobulles de
       la page Document (dd790daef5).
 - [x] Un second lancement donne ses fichiers à la fenêtre ouverte (#3708, #1540), série 446.
-- [ ] Fenêtre unique : à essayer avec deux vrais lancements depuis un bureau, dans un Flatpak et sous Windows.
+- [ ] Fenêtre unique : essayée sous Linux avec plusieurs vrais lancements, sans écran. Reste un vrai bureau, un Flatpak et Windows.
 - [ ] Pas porté : Alt + clic pris par le bureau (#1658, #1659). Le nom dans l'onglet quand l'Arrière-plan est actif (#17711) reste
       à mesurer dans Photoshop : PhotoCraft le dit non mesuré.
 - [x] Peinture (`test_424_peinture.cpp`) : encres choisies peintes telles quelles par le Pinceau, le Crayon, le Pot de peinture,
