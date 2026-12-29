@@ -3645,6 +3645,14 @@ private slots:
             out.close();
             img::Document back;
             QVERIFY2(imageio::read(path, {}, back, error), qPrintable(error));
+            if (qstrcmp(c.file, "gray32.exr") == 0) { // une couche grise d'un EXR s'ouvre en RVB (PhotoCraft #16149)
+                QVERIFY(back.color.format == (img::PixelFormat{ColorMode::Rgb, SampleType::F32}));
+                QVERIFY(back.color.profile && back.color.profile->bytes() == img::IccProfile::builtin("linear-srgb")->bytes());
+                const img::FlatImage opened = img::flatFromDocument(back);
+                for (size_t i = 0; i < f.pixels(); ++i)
+                    for (int k = 0; k < 3; ++k) QCOMPARE(img::readSample(opened.at(i), SampleType::F32, k), img::readSample(f.at(i), SampleType::F32, 0));
+                continue;
+            }
             QVERIFY2(back.color.format == f.format, c.file);
             if (c.icc) QVERIFY2(back.color.profile && back.color.profile->bytes() == f.icc, c.file);
             if (!path.endsWith(QLatin1String(".exr"))) QVERIFY2(std::abs(back.resolution - 150) < 0.02, c.file);
