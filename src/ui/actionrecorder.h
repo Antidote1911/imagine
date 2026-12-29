@@ -39,6 +39,8 @@ void add(const Op& op, Merge merge = Merge::None);
 void command(const char* id, std::vector<std::string> values = {}, bool dialog = false);
 // Comme add ; et la commande de menu en cours s'enregistre comme cette étape, au lieu d'elle et des champs de sa boîte
 void instead(const std::vector<Op>& ops);
+// La commande de menu en cours ne s'enregistre pas : le geste qui la termine le fera
+void drop();
 // De même, comme la commande id avec ces réglages : une boîte dont des champs ne valent que pour ce document
 void insteadCommand(const char* id, std::vector<std::string> values);
 // Dupliquer le calque actif sous le nom name dans le plan de travail board (son identifiant) de doc

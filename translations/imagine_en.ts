@@ -239,6 +239,50 @@
 <context>
     <name>ActionsPanel</name>
     <message>
+        <source>Attribuer un profil</source>
+        <translation>Assign Profile</translation>
+    </message>
+    <message>
+        <source>Importer et lier</source>
+        <translation>Place Linked</translation>
+    </message>
+    <message>
+        <source>Importer et incorporer</source>
+        <translation>Place Embedded</translation>
+    </message>
+    <message>
+        <source>Remplacer le contenu</source>
+        <translation>Replace Contents</translation>
+    </message>
+    <message>
+        <source>Rééditer le lien au fichier</source>
+        <translation>Relink to File</translation>
+    </message>
+    <message>
+        <source>Exporter le contenu</source>
+        <translation>Export Contents</translation>
+    </message>
+    <message>
+        <source>Convertir en objet lié</source>
+        <translation>Convert to Linked</translation>
+    </message>
+    <message>
+        <source>Plan de travail d&apos;après un groupe</source>
+        <translation>Artboard from Group</translation>
+    </message>
+    <message>
+        <source>Modifier le plan de travail</source>
+        <translation>Edit Artboard</translation>
+    </message>
+    <message>
+        <source>Réduire tous les groupes</source>
+        <translation>Collapse All Groups</translation>
+    </message>
+    <message>
+        <source>Composition %1</source>
+        <translation>Comp %1</translation>
+    </message>
+    <message>
         <source>Afficher la vidéo modifiée</source>
         <translation>Show Altered Video</translation>
     </message>

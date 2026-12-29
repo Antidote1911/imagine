@@ -872,6 +872,11 @@ public:
     // artboard : le plan qui reçoit le calque, au-dessus du calque actif s'il y est déjà ; 0, la place d'un nouveau calque
     void stagePlacement(img::Layer layer, bool deselect, const QString& label, uint64_t artboard = 0);
     void finishPlacement(bool keep);
+    void setPlacedFile(const QString& path, bool linked)
+    {
+        if (placement_) placement_->file = path, placement_->linked = linked;
+    }
+    std::pair<QString, bool> placedFile() const { return placement_ ? std::pair{placement_->file, placement_->linked} : std::pair{QString(), false}; }
     // Transformation manuelle d'une copie (Ctrl+Alt+T) : la copie des calques choisis ou, d'une sélection, de ses pixels
     // attend sa boîte ; finishPlacement() la garde ou la retire. whole : sans regarder la sélection
     enum class StagedCopy { None, Duplicate, Via };
@@ -2265,6 +2270,8 @@ private:
         bool editingMask;
         StagedCopy copy = StagedCopy::None;
         int counter = 0; // les noms « Calque N » d'avant
+        QString file = {}; // l'image importée, pour l'étape d'une action
+        bool linked = false;
     };
     std::optional<Placement> placement_;
     QList<PendingPlace> pendingPlaces_; // les chemins attendent leur tour dans le document destinataire

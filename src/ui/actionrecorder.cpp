@@ -71,6 +71,11 @@ void instead(const std::vector<Op>& ops)
     else target->replaceCommand(step(ops));
 }
 
+void drop()
+{
+    if (target) target->dropCommand();
+}
+
 void insteadCommand(const char* id, std::vector<std::string> values)
 {
     if (!target) return;
@@ -289,6 +294,18 @@ QString label(const Op& op)
     case Kind::TextList:
         return op.v[0] == 0 ? ActionsPanel::tr("Retirer la liste") : img::TextContent::bulleted(static_cast<img::TextContent::List>(static_cast<int>(op.v[0]))) ? ActionsPanel::tr("Liste à puces") : ActionsPanel::tr("Liste numérotée");
     case Kind::LinkState: return op.v[0] != 0 ? ActionsPanel::tr("Lier les calques") : ActionsPanel::tr("Délier les calques");
+    case Kind::AssignProfile: return ActionsPanel::tr("Attribuer un profil");
+    case Kind::PlaceFile: return static_cast<int>(op.v[0]) & 1 ? ActionsPanel::tr("Importer et lier") : ActionsPanel::tr("Importer et incorporer");
+    case Kind::SmartFile:
+        switch (static_cast<int>(op.v[0])) {
+        case Op::ReplaceContents: return ActionsPanel::tr("Remplacer le contenu");
+        case Op::RelinkToFile: return ActionsPanel::tr("Rééditer le lien au fichier");
+        case Op::ExportContents: return ActionsPanel::tr("Exporter le contenu");
+        default: return ActionsPanel::tr("Convertir en objet lié");
+        }
+    case Kind::BoardFromGroup: return ActionsPanel::tr("Plan de travail d'après un groupe");
+    case Kind::BoardBackground: return ActionsPanel::tr("Modifier le plan de travail");
+    case Kind::CollapseGroups: return ActionsPanel::tr("Réduire tous les groupes");
     case Kind::MergeSpot: return ActionsPanel::tr("Fusionner la couche de ton direct");
     case Kind::SelectPath: return op.text.empty() && op.v[0] == 1 ? ActionsPanel::tr("Désélectionner le tracé") : ActionsPanel::tr("Sélectionner le tracé");
     case Kind::NewPath: return ActionsPanel::tr("Nouveau tracé");
@@ -302,7 +319,7 @@ QString label(const Op& op)
     case Kind::StrokePath: return ActionsPanel::tr("Contour du tracé");
     case Kind::SetPath: return ActionsPanel::tr("Définir le tracé de travail");
     case Kind::Snapshot: return ActionsPanel::tr("Nouvel instantané");
-    case Kind::ApplyComp: return op.text.empty() ? ActionsPanel::tr("Rétablir le dernier état du document") : ActionsPanel::tr("Appliquer la composition de calques");
+    case Kind::ApplyComp: return op.text.empty() && op.v[0] == 0 ? ActionsPanel::tr("Rétablir le dernier état du document") : ActionsPanel::tr("Appliquer la composition de calques");
     case Kind::SelectSnapshot: return ActionsPanel::tr("Sélectionner l'instantané");
     case Kind::DeleteSnapshot: return ActionsPanel::tr("Supprimer l'instantané");
     case Kind::DeleteState: return ActionsPanel::tr("Supprimer l'état");
@@ -386,10 +403,15 @@ QStringList details(const Op& op)
     case Kind::Snapshot:
     case Kind::SelectSnapshot:
     case Kind::DeleteSnapshot:
-    case Kind::ApplyComp:
     case Kind::VideoFile:
+    case Kind::PlaceFile:
+    case Kind::SmartFile:
     case Kind::DeleteLayer:
         if (!op.text.empty()) out << named();
+        break;
+    case Kind::ApplyComp:
+        if (op.v[0] == 1 || op.v[0] == 2) out << ActionsPanel::tr("Composition %1").arg(op.v[1]);
+        else if (op.v[0] == 0 && !op.text.empty()) out << named();
         break;
     case Kind::DuplicateLayer: {
         const auto [names, document] = op.v[0] >= 2 ? img::atn::parted(op.text) : std::pair{op.text, std::string()};

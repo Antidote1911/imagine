@@ -3372,7 +3372,9 @@ void LayersPanel::addColorItems(QMenu* menu)
 
 void LayersPanel::collapseAllGroups()
 {
-    if (session_) session_->collapseAllGroups();
+    if (!session_) return;
+    session_->collapseAllGroups();
+    recorder::add({.kind = recorder::Kind::CollapseGroups});
 }
 
 void LayersPanel::collapseEffects(const img::Document& doc)

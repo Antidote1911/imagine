@@ -12,6 +12,7 @@
 #include "colordialogs.h"
 #include "contentawarefilldialog.h"
 #include "core/applyimage.h"
+#include "core/artboard.h"
 #include "core/base64.h"
 #include "core/blendnative.h"
 #include "core/colormode.h"
@@ -1016,6 +1017,21 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op, bool dialog)
     }
     case Kind::ApplyComp: { // la première de ce nom ; déjà en place, l'étape est faite
         const auto& comps = d.comps;
+        if (op.v[0] != 0) { // par son rang, qu'un autre document peut ne pas avoir, son identifiant ou sa place (PhotoCraft #10603)
+            uint32_t id = 0;
+            if (op.v[0] == 1) {
+                if (!(op.v[1] >= 1 && op.v[1] <= double(comps.list.size()))) return true;
+                id = comps.list[static_cast<size_t>(op.v[1]) - 1].id;
+            } else if (op.v[0] == 2) id = comps.find(static_cast<uint32_t>(op.v[1])) ? static_cast<uint32_t>(op.v[1]) : 0;
+            else {
+                // Photoshop prend la dernière appliquée pour « la suivante » et « la précédente », et la première pour les autres
+                const bool applied = (op.text == "Trgt" || op.text == "Nxt" || op.text == "Prvs") && comps.find(comps.lastApplied);
+                id = applied ? comps.lastApplied : comps.list.empty() ? 0 : comps.list.front().id;
+            }
+            if (!id) return false;
+            layerCompsPanel_->applyComp(id);
+            return true;
+        }
         const auto it = std::ranges::find(comps.list, op.text, &img::LayerComp::name);
         if (op.text.empty() ? !comps.lastState.has_value() : it == comps.list.end()) return false;
         layerCompsPanel_->applyComp(op.text.empty() ? 0 : it->id);
@@ -1369,6 +1385,62 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op, bool dialog)
         }, CanvasWidget::tr("Définir le style de paragraphe"));
         return true;
     }
+    case Kind::AssignProfile: { // sans la mise en garde de la commande ; un profil livré, jamais un fichier
+        const img::IccProfilePtr profile = img::IccProfile::builtin(op.text);
+        updateActions();
+        if (!profile || !commands_.value(QStringLiteral("edit.assignProfile"))->isEnabled()) return false;
+        colorui::awaitUntagged(d.color);
+        if (d.color.profile == profile) return true;
+        img::Document doc = d;
+        if (!img::assignProfile(doc, profile)) return false;
+        s->replaceColors(std::move(doc), tr("Attribuer un profil"));
+        return true;
+    }
+    case Kind::PlaceFile: {
+        const QString path = QString::fromStdString(op.text);
+        CanvasWidget* c = currentCanvas();
+        const int flags = static_cast<int>(op.v[0]);
+        updateActions();
+        if (!c || c->session() != s || !QFileInfo(path).isFile() || !commands_.value(QStringLiteral("file.placeEmbedded"))->isEnabled() || refusesPlacing(s)) return false;
+        const double unit = flags & 2 ? d.resolution / 72 : 1;
+        const PlacePose pose{op.v[1], op.v[2], op.v[3] * unit, op.v[4] * unit, op.v[5]};
+        QString failure;
+        const int before = s->history().index();
+        placeOne(c, {path}, flags & 1, &failure, &pose);
+        if (!failure.isEmpty()) actionsPanel_->setStepRefusal(failure);
+        return failure.isEmpty() && s->history().index() != before;
+    }
+    case Kind::SmartFile: {
+        const QString path = QString::fromStdString(op.text);
+        const int action = static_cast<int>(op.v[0]);
+        static constexpr const char* ids[] = {"layer.smartObjects.replaceContents", "layer.smartObjects.relinkToFile", "layer.smartObjects.exportContents", "layer.smartObjects.convertToLinked"};
+        updateActions();
+        if (action < 0 || action >= static_cast<int>(std::size(ids)) || path.isEmpty() || !commands_.value(QLatin1String(ids[action]))->isEnabled()) return false;
+        if (action <= Op::RelinkToFile ? !QFileInfo(path).isFile() : !QFileInfo(path).absoluteDir().exists()) return false;
+        return action == Op::ReplaceContents ? replaceSmartContents(path) : action == Op::RelinkToFile ? relinkSmartObject(path) : action == Op::ExportContents ? exportSmartContents(path) : convertToLinked(path);
+    }
+    case Kind::BoardFromGroup:
+    case Kind::BoardBackground: {
+        img::Artboard board;
+        board.background = static_cast<img::Artboard::Background>(std::clamp(static_cast<int>(op.v[0]), 0, 3));
+        board.color = toToolColor(rgb(op.v[1] / 255, op.v[2] / 255, op.v[3] / 255));
+        if (op.kind == Kind::BoardBackground) { // le fond seul : le cadre enregistré ne change pas la taille
+            const int at = active < 0 ? -1 : img::artboardOf(d, active);
+            if (at < 0) return false;
+            s->setArtboardBackground(board, at);
+            return true;
+        }
+        if (active < 0) return false;
+        const img::Layer& l = d.layer(active);
+        if (!l.group || l.artboard || l.frame) return true; // Photoshop passe l'étape (PhotoCraft #14560)
+        board.preset = op.text;
+        updateActions();
+        if (!commands_.value(QStringLiteral("layer.new.artboardFromGroup"))->isEnabled()) return false;
+        if (!s->editLayers([&](img::Document& doc) { return img::artboardFromGroup(doc, doc.active(), board) >= 0; }, tr("Plan de travail d'après un groupe"))) return false;
+        setTool(Tool::Artboard);
+        return true;
+    }
+    case Kind::CollapseGroups: s->collapseAllGroups(); return true;
     case Kind::LinkState: return s->linkLayers(op.v[0] != 0);
     case Kind::IndexedExact: {
         img::Document doc = d;
@@ -1551,6 +1623,11 @@ std::optional<bool> MainWindow::playPhotoshopStep(const img::ActionStep& step)
             s->removeLayer(true);
             return true;
         }
+    }
+    // Dispersion d'un .atn : la boîte prend la carte que l'étape nomme
+    if (constexpr std::string_view map = "x:map="; step.command == "filter.distort.displace") {
+        const bool given = !step.values.empty() && step.values.back().starts_with(map);
+        setDisplaceMap(given ? img::json::parse(step.values.back().substr(map.size())) : std::nullopt);
     }
     if (step.values.empty() || !step.values[0].starts_with("x:")) return std::nullopt;
     if (step.command == "image.mode.bits32" && (step.values[0] == img::atn::kModeFlatten || step.values[0] == img::atn::kModeDiscard)) {

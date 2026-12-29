@@ -161,8 +161,8 @@ public:
     void newSmartObjectViaCopy();
     void editSmartContents();
     bool commitSmartContents(CanvasWidget* canvas, QString* failure = nullptr);
-    void replaceSmartContents(const QString& path = {});
-    void exportSmartContents(const QString& path = {});
+    bool replaceSmartContents(const QString& path = {}); // ces quatre commandes : vrai si le document ou le fichier est écrit
+    bool exportSmartContents(const QString& path = {});
     void convertSmartToLayers();
     void resetSmartTransform();
     void setSmartInterpolation(img::Resample method);
@@ -172,9 +172,9 @@ public:
     void placeFiles(const QStringList& paths); // Importer et incorporer, dans l'ordre de la boîte
     void openAsSmartObject(const QString& path = {});
     void updateLinkedContent(bool all);
-    void relinkSmartObject(const QString& path = {});
+    bool relinkSmartObject(const QString& path = {});
     void embedLinked(bool all);
-    void convertToLinked(const QString& path = {});
+    bool convertToLinked(const QString& path = {});
     void reportSkippedFilters(const Session* s, uint64_t contents);
     static QString linkedFileName(const QString& layer, const QString& contents); // nom proposé par Convertir en objet lié
     void revealLinkedFile();
@@ -311,7 +311,11 @@ public:
     // Les boîtes d'options que le format de path demande avant d'écrire (PhotoCraft format_prompts) ; faux : Annuler
     bool askSaveOptions(Session* s, const QString& path, imageio::WriteOptions& options);
     // Un fichier choisi seul suit la sélection. Une série ou un dépôt cible le cadre donné ou la page (0).
-    void placeOne(CanvasWidget* canvas, const PendingPlace& source, bool linked, QString* failure = nullptr);
+    // pose : la place que donne une étape d'action, autour du centre, sans boîte de transformation ; échelles en %, 0 : celle de la commande
+    struct PlacePose {
+        double width = 0, height = 0, dx = 0, dy = 0, angle = 0;
+    };
+    void placeOne(CanvasWidget* canvas, const PendingPlace& source, bool linked, QString* failure = nullptr, const PlacePose* pose = nullptr);
     bool queuePdfPages(Session* s, const QString& path, uint64_t artboard);
     void placeNextFile();
     bool placingFile_ = false;

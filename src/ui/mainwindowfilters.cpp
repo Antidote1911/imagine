@@ -165,7 +165,7 @@ bool MainWindow::displaceWith(const QString& mapPath)
     };
     img::Document supplied;
     std::vector<DisplaceSource> sources;
-    if (const auto wanted = std::exchange(displaceMap_, {})) {
+    if (const auto wanted = std::exchange(displaceMap_, {}); wanted && actionsPanel_->playing()) { // une étape arrêtée avant n'en laisse pas
         // Sans document : un calque de celui-ci, ou ce qui se trouve sous le calque actif
         if (!wanted->find("path") && !wanted->find("document")) {
             DisplaceLayer only;

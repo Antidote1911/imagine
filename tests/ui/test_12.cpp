@@ -8247,6 +8247,9 @@ private slots:
             const auto step = [&](const Op& o) { return refused(img::kActionPhotoshopStep, {img::atn::value(o)}); };
             QVERIFY(step({.kind = Op::Kind::VideoFile, .v = {0}, .text = "/tmp/a.mp4"}) && step({.kind = Op::Kind::VideoFile, .v = {1}, .text = "/tmp/a.mp4"}));
             QVERIFY(step({.kind = Op::Kind::Open, .text = img::atn::joined("/tmp/a.png", "")}));
+            for (const int flags : {0, 1}) QVERIFY(step({.kind = Op::Kind::PlaceFile, .v = {double(flags)}, .text = "/tmp/a.png"}) && step({.kind = Op::Kind::PlaceFile, .v = {double(flags)}, .text = "a.png"}));
+            for (const int action : {Op::ReplaceContents, Op::RelinkToFile, Op::ExportContents, Op::ConvertToLinked}) QVERIFY(step({.kind = Op::Kind::SmartFile, .v = {double(action)}, .text = "a.png"}));
+            QVERIFY(refused("filter.distort.displace", {"x:map={\"path\":\"/tmp/a.png\"}"}) && refused("filter.distort.displace", {"x:map={\"path\":\"a.png\"}"}));
             img::atn::BatchStep batch;
             batch.input = "/tmp/a", batch.output = "/tmp/b", batch.action = "A", batch.set = "E";
             QVERIFY(step(img::atn::batchOp(batch)));

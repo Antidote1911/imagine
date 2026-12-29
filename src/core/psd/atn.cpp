@@ -407,6 +407,14 @@ constexpr StackEvent kStackModes[] = {
     {"medn", "Median", "median"}, {"minn", "Minimum", "minimum"}, {"rang", "Range", "range"}, {"skew", "Skewness", "skewness"},
     {"stdv", "Standard Deviation", "standardDeviation"}, {"summ", "Summation", "summation"}, {"vari", "Variance", "variance"},
 };
+// Les étapes qui prennent un fichier pour l'objet dynamique actif, dans l'ordre de SmartFileAction
+constexpr std::pair<const char*, const char*> kSmartFiles[] = {
+    {"placedLayerReplaceContents", "Replace Contents"}, {"placedLayerRelinkToFile", "Relink to File"},
+    {"placedLayerExportContents", "Export Contents"}, {"placedLayerConvertToLinked", "Convert to Linked"},
+};
+constexpr std::string_view kCompOrders[] = {"Trgt", "Nxt", "Prvs", "Frst", "Lst", "Al"};
+constexpr std::pair<const char*, const char*> kProfiles[] = {
+    {"sRGB IEC61966-2.1", "srgb"}, {"Display P3", "display-p3"}, {"Adobe RGB (1998)", "adobe-rgb-compat"}, {"ProPhoto RGB", "prophoto-compat"}};
 constexpr std::string_view kStackCommand = "layer.smartObjects.stackMode.";
 // Rogner : les trois choix, puis les côtés, dans l'ordre de la boîte
 constexpr const char* kTrimBasis[] = {"Trns", "topLeftPixelColor", "bottomRightPixelColor"};
@@ -432,7 +440,7 @@ constexpr std::pair<const char*, const char*> kNames[] = {
     {"Fl  ", "fill"}, {"copy", "copyEvent"}, {"Lnk ", "link"}, {"Grdn", "gradientClassEvent"}, {"Hd  ", "hide"}, {"Shw ", "show"}, {"Exch", "exchange"},
     {"Add ", "add"}, {"Sbtr", "subtract"}, {"Intr", "intersect"}, {"AddT", "addTo"}, {"SbtF", "subtractFrom"}, {"IntW", "intersectWith"}, {"IntW", "interfaceWhite"},
     {"Crop", "crop"}, {"Trnf", "transform"}, {"Ply ", "play"}, {"Strk", "stroke"}, {"Fade", "fade"}, {"Cls ", "close"}, {"Cler", "clearEvent"},
-    {"Btch", "batch"}, {"ASty", "applyStyle"}, {"GdMp", "gradientMapEvent"}, {"MrgV", "mergeVisible"}, {"Grow", "grow"}, {"Dslc", "deselect"}, {"RplC", "replaceColor"}, {"Trap", "trap"}, {"SplC", "splitChannels"}, {"MSpt", "mergeSpotChannel"}, {"Dfrg", "defringe"}, {"RmvL", "removeLayerMask"},
+    {"Btch", "batch"}, {"ASty", "applyStyle"}, {"GdMp", "gradientMapEvent"}, {"MrgV", "mergeVisible"}, {"Grow", "grow"}, {"Dslc", "deselect"}, {"RplC", "replaceColor"}, {"Trap", "trap"}, {"Plc ", "placeEvent"}, {"SplC", "splitChannels"}, {"MSpt", "mergeSpotChannel"}, {"Dfrg", "defringe"}, {"RmvL", "removeLayerMask"},
 };
 
 std::string codeOf(const Item& it)
@@ -1172,6 +1180,14 @@ Value pathValue(const std::string& path)
     for (const uint16_t c : name) v.raw.push_back(static_cast<uint8_t>(c)), v.raw.push_back(static_cast<uint8_t>(c >> 8));
     v.raw.insert(v.raw.end(), {0, 0});
     return v;
+}
+
+// Un fichier d'action se partage : seul un fichier local, par son chemin entier ; ni partage de réseau, ni chemin coupé par un zéro
+// (PhotoCraft 118b18fbc6)
+std::string localPath(const Value* v)
+{
+    std::string path = pathOf(v);
+    return path.empty() || path.starts_with("//") || path.starts_with("\\\\") || pathValue(path).raw != v->raw ? std::string() : path;
 }
 
 struct SaveFormat {
@@ -1987,6 +2003,83 @@ constexpr const char* kCafColor[] = {"cafColorAdaptationNone", "cafColorAdaptati
 constexpr const char* kCafRotation[] = {"cafRotationAmountNone", "cafRotationAmountLow", "cafRotationAmountMedium", "cafRotationAmountHigh", "cafRotationAmountFull"};
 constexpr const char* kCafOutput[] = {"cafOutputToCurrentLayer", "cafOutputToNewLayer", "cafOutputToDuplicateLayer"};
 
+// Dispersion, dans la seule forme relevée : Adapter et Répéter les pixels de bord (PhotoCraft #10603). Les réglages de la boîte,
+// puis la carte, comme les écrit imagine-cli
+constexpr std::string_view kMapKey = "x:map=";
+std::vector<std::string> displaceValues(int across, int down, const std::string& path)
+{
+    json::Value map = json::Value::object();
+    map.set("path", path);
+    return {"-", "s:" + std::to_string(across), "-", "s:" + std::to_string(down), "-", "b:1", "b:0", "b:0", "b:1", "c:0", std::string(kMapKey) + map.dump()};
+}
+Mapped displaceStep(const Descriptor& d)
+{
+    const Value *across = d.get("HrzS"), *down = d.get("VrtS");
+    const auto whole = [](const Value* v) { return v && v->type == Value::Type::Integer && std::abs(v->number) <= 999; };
+    const std::string path = localPath(d.get("DspF"));
+    if (!only(d, {"HrzS", "VrtS", "DspM", "UndA", "DspF"}) || !whole(across) || !whole(down) || path.empty()) return {};
+    if (d.enumValue("DspM") != "StrF" || d.enumValue("UndA") != "RptE") return {};
+    return {stepOf("filter.distort.displace", displaceValues(static_cast<int>(across->number), static_cast<int>(down->number), path), true)};
+}
+
+// Importer et incorporer, Importer et lier : le fichier, et sa place autour du centre (PhotoCraft #10603)
+Mapped placeStep(const Descriptor& d)
+{
+    const std::string path = localPath(d.get("null"));
+    if (path.empty() || !only(d, {"null", "Idnt", "FTcs", "Ofst", "Wdth", "Hght", "Angl", "Lnkd", "Antl"}) || (d.get("FTcs") && d.enumValue("FTcs") != "Qcsa")) return {};
+    Op o{.kind = Op::Kind::PlaceFile, .v = {double(d.flag("Lnkd", false))}, .text = path};
+    if (const Value* by = d.get("Ofst")) {
+        int unit = 0;
+        const auto v = by->desc() && only(*by->desc(), {"Hrzn", "Vrtc"}) ? lengths(*by->desc(), {"Hrzn", "Vrtc"}, unit) : std::nullopt;
+        if (!v || unit == Op::Percent) return {};
+        for (size_t k = 0; k < 2; ++k) o.v[3 + k] = std::abs((*v)[k]) < 1e-6 ? 0 : (*v)[k];
+        if (unit == Op::Points && (o.v[3] != 0 || o.v[4] != 0)) o.v[0] += 2;
+    }
+    for (const auto& [key, at] : {std::pair{"Wdth", 1}, std::pair{"Hght", 2}})
+        if (const Value* v = d.get(key)) {
+            if (v->type != Value::Type::Unit || v->text != "#Prc" || !(v->number >= 0.01 && v->number <= 30000)) return {};
+            o.v[static_cast<size_t>(at)] = v->number;
+        }
+    if (o.v[1] == 0) o.v[1] = o.v[2];
+    if (o.v[2] == 0) o.v[2] = o.v[1];
+    o.v[5] = num(d, "Angl", 0);
+    return std::isfinite(o.v[5]) && std::abs(o.v[5]) <= 360 ? playable(o) : Mapped{};
+}
+
+// Le fond d'un plan de travail, et sa taille prédéfinie : un plan d'après un groupe, ou un changement de fond dans les Propriétés.
+// Les repères du plan et un cadre qui ne change pas ne se jouent pas (PhotoCraft #10603)
+Mapped boardStep(const Descriptor& d, bool edits)
+{
+    const Descriptor* board = d.obj("artboard");
+    const Descriptor* color = board ? board->obj("Clr ") : nullptr;
+    const auto preset = board ? board->text("artboardPresetName") : std::nullopt;
+    if (!color || !preset || !is(refOf(d, "null"), "Lyr ") || !board->list("guideIDs")) return {};
+    if (!only(*board, {"artboardRect", "guideIDs", "artboardPresetName", "Clr ", "artboardBackgroundType"}) || !only(*color, {"Rd  ", "Grn ", "Bl  "})) return {};
+    const Value *type = board->get("artboardBackgroundType"), *changes = d.get("changeBackground");
+    if (type && (type->type != Value::Type::Integer || type->number < 1 || type->number > 4)) return {};
+    if (changes && changes->type != Value::Type::Integer) return {};
+    Op o{.kind = edits ? Op::Kind::BoardBackground : Op::Kind::BoardFromGroup, .v = {type ? type->number - 1 : 0}, .text = *preset};
+    for (size_t k = 0; k < 3; ++k) {
+        const Value* v = color->get(kRgb[k]);
+        if (!v || !v->isNumber() || !(v->number >= 0 && v->number <= 255)) return {};
+        o.v[1 + k] = v->number;
+    }
+    if (!edits) {
+        if (board->get("artboardRect") || !only(d, {"null", "artboard", "changeBackground"})) return {};
+        if (changes && changes->number != 1) o.v = {0, 255, 255, 255}; // le fond enregistré n'est pas celui du plan : blanc
+        return playable(o);
+    }
+    const Descriptor* rect = board->obj("artboardRect");
+    if (!rect || !only(d, {"null", "artboard", "changeSizes", "changeBackground"}) || !changes || changes->number != 1 || num(d, "changeSizes", 0) != 8) return {};
+    std::string frame;
+    for (const char* key : {"Top ", "Left", "Btom", "Rght"}) {
+        const auto v = rect->number(key);
+        if (!v || !std::isfinite(*v)) return {};
+        frame += (frame.empty() ? "" : ";") + numberText(*v);
+    }
+    o.text = joined(o.text, frame);
+    return playable(o);
+}
 Mapped contentFillStep(const Descriptor& d)
 {
     Op o{.kind = Op::Kind::ContentFill, .v = {-1}};
@@ -2465,7 +2558,8 @@ Mapped map(const Item& it)
     for (const Plain& p : kPlain) {
         if (it.code ? it.event != p.code : it.event != p.name) continue;
         if (!d.items.empty() && (p.command == std::string_view("layer.mergeVisible") || p.command == std::string_view("image.crop") || p.command == std::string_view("select.grow") ||
-                                 p.command == std::string_view("file.save") || p.command == std::string_view("edit.copy")))
+                                 p.command == std::string_view("file.save") || p.command == std::string_view("edit.copy") ||
+                                 (p.command == std::string_view("layer.new.artboardFromGroup") && d.get("artboard"))))
             break; // leurs réglages se lisent plus bas
         if (!d.items.empty() && !(p.target && only(d, {"null"}) && (!d.get("null") || is(refOf(d, "null"), "Lyr ")))) return {};
         return {stepOf(p.command)};
@@ -2530,8 +2624,8 @@ Mapped map(const Item& it)
     // Un fichier d'action se partage : seul un fichier local, par son chemin entier, se lit ; un partage de réseau ou un chemin
     // coupé par un zéro reste gardé (PhotoCraft 118b18fbc6)
     if (code == "addVideoLayer" || code == "replaceFootage") {
-        const std::string path = pathOf(d.get("null"));
-        if (!only(d, {"null"}) || path.empty() || path.starts_with("//") || pathValue(path).raw != d.get("null")->raw) return {};
+        const std::string path = localPath(d.get("null"));
+        if (!only(d, {"null"}) || path.empty()) return {};
         return playable({.kind = Op::Kind::VideoFile, .v = {double(code == "replaceFootage")}, .text = path});
     }
     if (code == "applyLocking") { // un bouton de verrou du panneau Calques
@@ -2541,9 +2635,34 @@ Mapped map(const Item& it)
     }
     if (code == "applyComp") {
         const auto comp = refOf(d, "null");
-        if (!only(d, {"null"}) || !comp || comp->kind != "name" || comp->classId != "compsClass" || comp->value.empty()) return {};
-        return playable({.kind = Op::Kind::ApplyComp, .text = comp->value});
+        if (!only(d, {"null"}) || !comp || comp->classId != "compsClass") return {};
+        if (comp->kind == "name" && !comp->value.empty()) return playable({.kind = Op::Kind::ApplyComp, .text = comp->value});
+        // Son rang, son identifiant ou « la suivante » (PhotoCraft #10603) ; un rang négatif est un grand nombre, sans composition
+        if (comp->kind == "indx") return playable({.kind = Op::Kind::ApplyComp, .v = {1, double(std::min(comp->number, 1000000u))}});
+        if (comp->kind == "Idnt" && comp->number < 1000000000u) return playable({.kind = Op::Kind::ApplyComp, .v = {2, double(comp->number)}});
+        const std::string which = comp->value.substr(0, comp->value.find_last_not_of(' ') + 1);
+        if (comp->kind == "Enmr" && comp->type == "Ordn" && std::ranges::find(kCompOrders, which) != std::end(kCompOrders)) return playable({.kind = Op::Kind::ApplyComp, .v = {3}, .text = which});
+        return {};
     }
+    if (code == "assignProfile") {
+        const char* profile = lookup(kProfiles, d.text("T   ").value_or(d.text("profile").value_or("")));
+        if (!profile || !only(d, {"null", "T   ", "profile"}) || (d.get("null") && !is(refOf(d, "null"), "Dcmn"))) return {};
+        return playable({.kind = Op::Kind::AssignProfile, .text = profile});
+    }
+    if (code == "collapseAllGroupsEvent") return only(d, {"null"}) ? playable({.kind = Op::Kind::CollapseGroups}) : Mapped{};
+    if (code == "displace") return displaceStep(d);
+    if (code == "Plc ") return placeStep(d);
+    if (const auto smart = std::ranges::find(kSmartFiles, code, [](const auto& e) { return std::string_view(e.first); }); smart != std::end(kSmartFiles)) {
+        const int action = static_cast<int>(smart - std::begin(kSmartFiles));
+        const bool links = action == Op::ConvertToLinked;
+        // Le numéro d'un calque ne vaut que dans le document de l'enregistrement
+        const Value* id = action <= Op::RelinkToFile ? d.get("LyrI") : nullptr;
+        const std::string path = localPath(d.get(links ? "Usng" : "null"));
+        if (path.empty() || !(links ? only(d, {"null", "Usng"}) && (!d.get("null") || is(refOf(d, "null"), "Lyr ")) : only(d, {"null", "LyrI"}))) return {};
+        if (d.get("LyrI") && !(id && id->type == Value::Type::Integer && id->number > 0)) return {};
+        return playable({.kind = Op::Kind::SmartFile, .v = {double(action)}, .text = path});
+    }
+    if (code == "artboardFromLayerGroupEvent" || code == "editArtboardEvent") return boardStep(d, code == "editArtboardEvent");
     if (code == "ASty") { // un clic dans le panneau Styles : le style, par son nom, sur les calques choisis
         const auto style = refOf(d, "null");
         if (!style || style->kind != "name" || style->classId != "Styl" || !only(d, {"null", "T   "}) || (d.get("T   ") && !is(refOf(d, "T   "), "Lyr "))) return {};
@@ -2698,11 +2817,9 @@ Mapped map(const Item& it)
     if (code == "Cler") return isPropOf(refsOf(d, "null"), "HsSt", "Dcmn") && only(d, {"null"}) ? playable({.kind = Op::Kind::ClearHistory}) : Mapped{};
     if (code == "definePattern" && d.items.empty()) return {stepOf("edit.definePattern", {}, true)};
     if (code == "convertToProfile") {
-        static constexpr std::pair<const char*, const char*> profiles[] = {
-            {"sRGB IEC61966-2.1", "srgb"}, {"Display P3", "display-p3"}, {"Adobe RGB (1998)", "adobe-rgb-compat"}, {"ProPhoto RGB", "prophoto-compat"}};
         static constexpr std::pair<const char*, RenderingIntent> intents[] = {{"Clrm", RenderingIntent::RelativeColorimetric}, {"Grp ", RenderingIntent::Saturation},
             {"Img ", RenderingIntent::Perceptual}, {"AClr", RenderingIntent::AbsoluteColorimetric}, {"AbsC", RenderingIntent::AbsoluteColorimetric}};
-        const char* profile = lookup(profiles, d.text("T   ").value_or(""));
+        const char* profile = lookup(kProfiles, d.text("T   ").value_or(""));
         const std::string how = d.enumValue("Inte");
         const auto intent = std::ranges::find(intents, how, [](const auto& p) { return std::string_view(p.first); });
         if (!profile || (!how.empty() && intent == std::end(intents)) || (d.get("null") && !is(refOf(d, "null"), "Dcmn"))) return {};
@@ -2732,14 +2849,15 @@ Mapped map(const Item& it)
     if (code == "Lvls" && (d.flag("Auto", false) || d.flag("AuCo", false))) return {stepOf(d.flag("Auto", false) ? "image.autoTone" : "image.autoContrast")};
     if (code == "Lvls")
         if (const auto automatic = autoLevelsEntry(d, false)) return automatic->command ? Mapped{stepOf(automatic->command)} : Mapped{};
-    if (const char* command = adjustmentCommand(code)) {
+    // « GrMp » : la courbe de transfert de dégradé appliquée tout de suite (PhotoCraft #10603)
+    if (const std::string cls = code == "GrMp" ? "GdMp" : code; const char* command = adjustmentCommand(cls)) {
         // Sans réglage : Photoshop ouvre la boîte
         if (d.items.empty()) {
             ActionStep s = stepOf(std::string("image.adjustments.") + command, {}, true);
             s.dialog = true;
             return {std::move(s)};
         }
-        const auto a = adjustmentFrom(code, d);
+        const auto a = adjustmentFrom(cls, d);
         return a ? Mapped{stepOf(std::string("image.adjustments.") + command, {smartAdjustmentValue(*a)}, true)} : Mapped{};
     }
     for (const Modify& m : kModify) {
@@ -3136,6 +3254,42 @@ Event layerEvent(const std::vector<Op>& all)
     return {"setd", "set", "Set current layer", std::move(Descriptor().with("null", targetRef("Lyr ")).with("T   ", Value::obj(std::move(to))))};
 }
 
+std::optional<Descriptor> displaceTo(const std::vector<std::string>& values)
+{
+    if (values.empty() || !values.back().starts_with(kMapKey)) return std::nullopt;
+    const auto map = json::parse(values.back().substr(kMapKey.size()));
+    const json::Value* path = map ? map->find("path") : nullptr;
+    const auto f = fieldsOf({values.begin(), values.end() - 1});
+    if (!path || !path->isString() || !f || f->numbers.size() != 2) return std::nullopt;
+    const int across = static_cast<int>(f->numbers[0]), down = static_cast<int>(f->numbers[1]);
+    if (displaceValues(across, down, path->toString()) != values) return std::nullopt; // Juxtaposer et Boucler ne sont pas relevés
+    return std::move(Descriptor().with("HrzS", Value::integer(across)).with("VrtS", Value::integer(down)).with("DspM", Value::enumeration("DspM", "StrF"))
+                         .with("UndA", Value::enumeration("UndA", "RptE")).with("DspF", pathValue(path->toString())));
+}
+
+std::optional<Descriptor> boardTo(const Op& o)
+{
+    const bool edits = o.kind == Op::Kind::BoardBackground;
+    const auto [preset, frame] = edits ? parted(o.text) : std::pair{o.text, std::string()};
+    const auto edges = numbersFrom(frame);
+    if (edits && edges.size() != 4) return std::nullopt;
+    Descriptor board("artboard");
+    if (edits) {
+        Descriptor rect("classFloatRect");
+        for (size_t k = 0; k < 4; ++k) rect.with(std::array{"Top ", "Left", "Btom", "Rght"}[k], Value::dbl(edges[k]));
+        board.with("artboardRect", Value::obj(std::move(rect)));
+    }
+    Descriptor color("RGBC");
+    for (size_t k = 0; k < 3; ++k) color.with(kRgb[k], Value::dbl(o.v[1 + k]));
+    board.with("guideIDs", Value::listOf({})).with("artboardPresetName", Value::str(preset)).with("Clr ", Value::obj(std::move(color)))
+        .with("artboardBackgroundType", Value::integer(static_cast<int>(o.v[0]) + 1));
+    Descriptor d;
+    d.with("null", targetRef("Lyr ")).with("artboard", Value::obj(std::move(board)));
+    if (edits) d.with("changeSizes", Value::integer(8));
+    d.with("changeBackground", Value::integer(1));
+    return d;
+}
+
 // L'évènement d'un geste enregistré dans Imagine ; rien : Photoshop n'en a pas. L'appelant vérifie qu'il se relit tel quel.
 std::optional<Event> opEvent(const std::vector<Op>& all)
 {
@@ -3293,7 +3447,40 @@ std::optional<Event> opEvent(const std::vector<Op>& all)
     case K::VideoFile:
         return o.v[0] != 0 ? Event{"", "replaceFootage", "Replace Footage", std::move(Descriptor().with("null", pathValue(o.text)))}
                            : Event{"", "addVideoLayer", "New Video Layer from File", std::move(Descriptor().with("null", pathValue(o.text)))};
-    case K::ApplyComp: return o.text.empty() ? std::nullopt : std::optional(Event{"", "applyComp", "Apply Layer Comp", std::move(Descriptor().with("null", nameRef("compsClass", o.text)))});
+    case K::ApplyComp: {
+        if (o.v[0] == 0 && o.text.empty()) return std::nullopt;
+        const Ref by = o.v[0] == 3   ? Ref{"Enmr", "compsClass", "Ordn", o.text + std::string(4 - std::min<size_t>(4, o.text.size()), ' ')}
+                       : o.v[0] == 0 ? Ref{"name", "compsClass", "", o.text}
+                                     : Ref{o.v[0] == 1 ? "indx" : "Idnt", "compsClass", "", "", static_cast<uint32_t>(o.v[1])};
+        return Event{"", "applyComp", "Apply Layer Comp", std::move(Descriptor().with("null", reference({by})))};
+    }
+    case K::AssignProfile: {
+        const char* name = lookupBack(kProfiles, o.text);
+        return name ? std::optional(Event{"", "assignProfile", "Assign Profile", std::move(on("Dcmn").with("profile", Value::str(name)))}) : std::nullopt;
+    }
+    case K::PlaceFile: {
+        const char* unit = static_cast<int>(o.v[0]) & 2 ? "#Rlt" : "#Pxl";
+        Descriptor d;
+        d.with("null", pathValue(o.text)).with("FTcs", Value::enumeration("QCSt", "Qcsa"));
+        if (o.v[3] != 0 || o.v[4] != 0) d.with("Ofst", Value::obj(std::move(Descriptor("Ofst").with("Hrzn", Value::unit(unit, o.v[3])).with("Vrtc", Value::unit(unit, o.v[4])))));
+        if (o.v[1] > 0) d.with("Wdth", Value::unit("#Prc", o.v[1])).with("Hght", Value::unit("#Prc", o.v[2]));
+        if (o.v[5] != 0) d.with("Angl", Value::unit("#Ang", o.v[5]));
+        return Event{"Plc ", "placeEvent", "Place", std::move(d.with("Lnkd", Value::boolean(static_cast<int>(o.v[0]) & 1)).with("Antl", Value::boolean(true)))};
+    }
+    case K::SmartFile: {
+        const auto at = static_cast<size_t>(o.v[0]);
+        if (at >= std::size(kSmartFiles)) return std::nullopt;
+        Descriptor d;
+        if (at == Op::ConvertToLinked) d.with("null", targetRef("Lyr ")).with("Usng", pathValue(o.text));
+        else d.with("null", pathValue(o.text));
+        return Event{"", kSmartFiles[at].first, kSmartFiles[at].second, std::move(d)};
+    }
+    case K::BoardFromGroup:
+    case K::BoardBackground: {
+        auto d = boardTo(o);
+        return d ? std::optional(o.kind == K::BoardFromGroup ? Event{"", "artboardFromLayerGroupEvent", "Artboard from Group", std::move(*d)} : Event{"", "editArtboardEvent", "Edit Artboard", std::move(*d)}) : std::nullopt;
+    }
+    case K::CollapseGroups: return Event{"", "collapseAllGroupsEvent", "Collapse All Groups", Descriptor()};
     case K::RenameChannel: return Event{"setd", "set", "Set", std::move(on("Chnl").with("T   ", Value::obj(std::move(Descriptor("Chnl").with("Nm  ", text())))))};
     case K::SelectChannel: {
         if (!o.text.empty()) return Event{"slct", "select", "Select", std::move(Descriptor().with("null", nameRef("Chnl", o.text)))};
@@ -3737,6 +3924,8 @@ std::optional<Event> eventOf(const ActionStep& s)
         for (const StackEvent& m : kStackModes)
             if (std::string_view(s.command).substr(kStackCommand.size()) == m.mode)
                 return Event{"", "applyImageStackPluginRenderer", "Stack Mode", std::move(Descriptor().with("imageStackPlugin", objectClass(m.id)).with("Nm  ", Value::str(m.label)))};
+    if (s.command == "filter.distort.displace")
+        if (auto d = displaceTo(s.values)) return Event{"", "displace", "Displace", std::move(*d)};
     if (s.command == "image.trap")
         if (const auto f = fieldsOf(s.values); f && f->numbers.size() == 1)
             return Event{"Trap", "trap", "Trap", std::move(Descriptor().with("Wdth", Value::unit("#Pxl", f->numbers[0])))};

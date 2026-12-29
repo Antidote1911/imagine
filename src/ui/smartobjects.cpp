@@ -1,5 +1,6 @@
 // Calque › Objets dynamiques, Fichier › Importer et incorporer / Importer et lier, Fichier › Ouvrir en tant
 // qu'objet dynamique : les commandes de la fenêtre principale (le modèle est dans core/smartobject.h)
+#include "actionrecorder.h"
 #include "actionspanel.h"
 #include "mainwindow.h"
 #include "layerspanel.h"
@@ -411,18 +412,24 @@ bool MainWindow::commitSmartContents(CanvasWidget* canvas, QString* failure)
     return true;
 }
 
-void MainWindow::replaceSmartContents(const QString& given)
+// L'étape d'action d'une commande qui prend un fichier
+static recorder::Op smartFile(recorder::Op::SmartFileAction action, const QString& path)
+{
+    return {.kind = recorder::Kind::SmartFile, .v = {double(action)}, .text = QFileInfo(path).absoluteFilePath().toStdString()};
+}
+
+bool MainWindow::replaceSmartContents(const QString& given)
 {
     Session* s = idleSession();
     const img::Layer* l = activeSmart(s);
-    if (!l || s->doc().selectedLayers().size() > 1) return; // un seul objet à la fois (PhotoCraft #31773)
+    if (!l || s->doc().selectedLayers().size() > 1) return false; // un seul objet à la fois (PhotoCraft #31773)
     const QString path = given.isEmpty() ? QFileDialog::getOpenFileName(this, tr("Remplacer le fichier"), lastDir(), openFilters()) : given;
-    if (path.isEmpty()) return;
+    if (path.isEmpty()) return false;
     QString why;
     const auto c = readContents(path, &why);
     if (!c) {
         QMessageBox::warning(this, tr("Imagine"), tr("« %1 » n'a pas pu être ouvert :\n%2").arg(QFileInfo(path).fileName(), why));
-        return;
+        return false;
     }
     const uint64_t id = l->smart->contentsId;
     const bool linked = l->smart->linked();
@@ -451,7 +458,10 @@ void MainWindow::replaceSmartContents(const QString& given)
                 false);
         },
         tr("Remplacer le contenu"));
-    if (replaced) reportSkippedFilters(s, id);
+    if (!replaced) return false;
+    recorder::instead({smartFile(recorder::Op::ReplaceContents, path)});
+    reportSkippedFilters(s, id);
+    return true;
 }
 
 // Un nouveau contenu recalcule l'objet : dit quels filtres dynamiques n'ont pas pu l'être (PhotoCraft #19463)
@@ -465,20 +475,23 @@ void MainWindow::reportSkippedFilters(const Session* s, uint64_t contents)
     if (!names.isEmpty()) statusBar()->showMessage(tr("Filtres dynamiques non appliqués au nouveau contenu : %1.").arg(names.join(QStringLiteral(", "))), 15000);
 }
 
-void MainWindow::exportSmartContents(const QString& given)
+bool MainWindow::exportSmartContents(const QString& given)
 {
     Session* s = idleSession();
     const img::Layer* l = activeSmart(s);
     // Un seul objet, incorporé : un objet lié a déjà son fichier (PhotoCraft #27007)
-    if (!l || l->smart->linked() || s->doc().selectedLayers().size() > 1) return;
+    if (!l || l->smart->linked() || s->doc().selectedLayers().size() > 1) return false;
     QString name = QString::fromStdString(l->smart->fileName);
     if (name.isEmpty()) name = QString::fromStdString(l->name) + QLatin1Char('.') + QLatin1String(kNative);
     const QString path = !given.isEmpty() ? given
                          : QFileDialog::getSaveFileName(this, tr("Exporter le contenu"), lastDir() + QLatin1Char('/') + name,
                                                         tr("Imagine (*.imagine);;Photoshop (*.psd);;Format de document volumineux (*.psb);;PNG (*.png);;JPEG (*.jpg *.jpeg);;WebP (*.webp);;TIFF (*.tif *.tiff);;BMP (*.bmp)"));
-    if (path.isEmpty()) return;
+    if (path.isEmpty()) return false;
     Session contents(*l->smart->contents, tr("Ouvrir"));
-    if (writeSessionFile(&contents, path, true)) statusBar()->showMessage(tr("Contenu exporté."), 6000);
+    if (!writeSessionFile(&contents, path, true)) return false;
+    recorder::instead({smartFile(recorder::Op::ExportContents, path)});
+    statusBar()->showMessage(tr("Contenu exporté."), 6000);
+    return true;
 }
 
 void MainWindow::convertSmartToLayers()
@@ -719,7 +732,7 @@ bool MainWindow::queuePdfPages(Session* s, const QString& path, uint64_t artboar
     return true;
 }
 
-void MainWindow::placeOne(CanvasWidget* canvas, const PendingPlace& source, bool linked, QString* failure)
+void MainWindow::placeOne(CanvasWidget* canvas, const PendingPlace& source, bool linked, QString* failure, const PlacePose* given)
 {
     const QPointer<Session> s = canvas->session();
     const auto& path = source.path;
@@ -750,6 +763,16 @@ void MainWindow::placeOne(CanvasWidget* canvas, const PendingPlace& source, bool
                                            linked ? QFileInfo(path).absoluteFilePath().toStdString() : std::string(),
                                            linked ? linkedFileStamp(path) : img::LinkedFileStamp{}, &doc.color);
     };
+    // L'étape garde le fichier ; une page d'un PDF ne se dit pas
+    const recorder::Op step{.kind = recorder::Kind::PlaceFile, .v = {double(linked)}, .text = QFileInfo(path).absoluteFilePath().toStdString()};
+    const bool recorded = !given && !source.page;
+    // Place donnée : la même image, aux échelles, à l'angle et à l'écart demandés autour du centre c
+    const auto posed = [&](double k, QPointF c) -> img::Affine {
+        const double w = given->width > 0 ? given->width / 100 : k, h = given->height > 0 ? given->height / 100 : k;
+        const double turn = given->angle * std::numbers::pi / 180, cosine = std::cos(turn), sine = std::sin(turn);
+        const double a = cosine * w, b = sine * w, m = -sine * h, d = cosine * h;
+        return {a, b, m, d, c.x() + given->dx - (a * cw + m * ch) / 2, c.y() + given->dy - (b * cw + d * ch) / 2};
+    };
     // L'état porte le nom de ce qui est créé (PhotoCraft #14106)
     const bool smart = linked || prefs_.alwaysCreateSmartObjectsWhenPlacing;
     const QString label = linked ? tr("Importer et lier un objet dynamique") : tr("Importer et incorporer un objet dynamique");
@@ -776,7 +799,8 @@ void MainWindow::placeOne(CanvasWidget* canvas, const PendingPlace& source, bool
                 return;
             }
             const bool filled = img::frameContent(doc, f) >= 0;
-            const auto pose = img::frameImagePlacement(doc, f, cw, ch, linked, prefs_.resizeImageDuringPlace);
+            auto pose = img::frameImagePlacement(doc, f, cw, ch, linked, prefs_.resizeImageDuringPlace);
+            if (given) pose = posed(pose.a, {pose.tx + pose.a * cw / 2, pose.ty + pose.d * ch / 2});
             s->editLayers(
                 [&](img::Document& d) {
                     const int at = img::putInFrame(d, f, place(pose));
@@ -787,6 +811,7 @@ void MainWindow::placeOne(CanvasWidget* canvas, const PendingPlace& source, bool
                     return true;
                 },
                 linked ? label : filled ? tr("Remplacer le contenu du cadre") : label);
+            if (recorded) recorder::instead({step});
             return;
         }
     }
@@ -797,12 +822,12 @@ void MainWindow::placeOne(CanvasWidget* canvas, const PendingPlace& source, bool
     const double k = prefs_.resizeImageDuringPlace ? std::min({base, double(dw) / cw, double(dh) / ch}) : base;
     // Un rectangle net prime pour l'incorporation (#14102). Sinon, les deux commandes visent
     // la partie visible si la vue coupe la page sur les deux axes et n'est pas tournée (#14103).
-    const bool onSelection = !frame && !linked && doc.selection().sharpRect();
+    const bool onSelection = !given && !frame && !linked && doc.selection().sharpRect();
     const QRectF page(0, 0, dw, dh);
     QPointF center = page.center();
     if (onSelection) {
         center = QRectF(toQRect(doc.selection().bounds())).center();
-    } else if (!frame && std::abs(canvas->viewAngle()) <= 1e-6) {
+    } else if (!given && !frame && std::abs(canvas->viewAngle()) <= 1e-6) {
         const auto visible = canvas->visibleDocArea().boundingRect().intersected(page);
         if (!visible.isEmpty() && visible.width() < dw && visible.height() < dh) center = visible.center();
     }
@@ -817,12 +842,22 @@ void MainWindow::placeOne(CanvasWidget* canvas, const PendingPlace& source, bool
     }
     const auto offset = [smart](double v) { return smart && v >= 0 ? v : std::round(v); };
     const double tx = offset(center.x() - cw * k / 2), ty = offset(center.y() - ch * k / 2);
-    img::Layer placed = place({k, 0, 0, k, tx, ty});
+    img::Affine pose{k, 0, 0, k, tx, ty};
+    if (given) {
+        pose = posed(k, center);
+        if (given->angle == 0) pose.tx = offset(pose.tx), pose.ty = offset(pose.ty);
+    }
+    img::Layer placed = place(pose);
     if (!smart) placed.smart.reset(); // le rendu est déjà dans le mode et la profondeur du document
     s->stagePlacement(std::move(placed), onSelection, smart ? label : tr("Importer une image"), source.artboard);
     const QRectF box(tx, ty, cw * k, ch * k);
-    if (prefs_.skipTransformWhenPlacing || !canvas->beginTransform(CanvasWidget::TransformMode::Free, false, false, box))
+    if (given || prefs_.skipTransformWhenPlacing || !canvas->beginTransform(CanvasWidget::TransformMode::Free, false, false, box)) {
         s->finishPlacement(true);
+        if (recorded) recorder::instead({step});
+    } else if (recorded) { // enregistrée avec la boîte de transformation, si elle est validée
+        s->setPlacedFile(path, linked);
+        recorder::drop();
+    }
 }
 
 void MainWindow::openAsSmartObject(const QString& given)
@@ -920,28 +955,29 @@ void MainWindow::updateLinkedContent(bool all)
         label);
 }
 
-void MainWindow::relinkSmartObject(const QString& given)
+bool MainWindow::relinkSmartObject(const QString& given)
 {
     Session* s = idleSession();
     const img::Layer* l = s ? s->doc().activeLayer() : nullptr;
-    if (!l || (!l->smart && img::psd::cachedSmartSource(*l) != img::psd::SmartSource::Linked)) return;
+    if (!l || (!l->smart && img::psd::cachedSmartSource(*l) != img::psd::SmartSource::Linked)) return false;
     const auto uid = l->uid;
     const QString path = given.isEmpty() ? QFileDialog::getOpenFileName(this, tr("Rééditer le lien au fichier"), lastDir(), openFilters()) : given;
-    if (path.isEmpty()) return;
+    if (path.isEmpty()) return false;
     QString why;
     const auto c = readContents(path, &why);
     if (!c) {
         QMessageBox::warning(this, tr("Imagine"), tr("« %1 » n'a pas pu être ouvert :\n%2").arg(QFileInfo(path).fileName(), why));
-        return;
+        return false;
     }
-    if (idleSession() != s || !(l = s->doc().activeLayer()) || l->uid != uid) return;
+    if (idleSession() != s || !(l = s->doc().activeLayer()) || l->uid != uid) return false;
     const std::string abs = QFileInfo(path).absoluteFilePath().toStdString(), fileName = QFileInfo(path).fileName().toStdString();
     const auto stamp = linkedFileStamp(path);
     if (!l->smart) {
-        if (!s->editLayers([&](img::Document& d) { return img::psd::relinkCachedObjects(d, c, abs, fileName, stamp); },
-                           tr("Rééditer le lien au fichier")))
+        const bool done = s->editLayers([&](img::Document& d) { return img::psd::relinkCachedObjects(d, c, abs, fileName, stamp); }, tr("Rééditer le lien au fichier"));
+        if (done) recorder::instead({smartFile(recorder::Op::RelinkToFile, path)});
+        else
             QMessageBox::warning(this, tr("Imagine"), tr("Impossible de restituer tous les placements et filtres de cet objet. Les aperçus sont conservés."));
-        return;
+        return done;
     }
     const uint64_t id = l->smart->contentsId;
     const bool relinked = s->editLayers(
@@ -959,7 +995,10 @@ void MainWindow::relinkSmartObject(const QString& given)
                 true);
         },
         tr("Rééditer le lien au fichier"));
-    if (relinked) reportSkippedFilters(s, id);
+    if (!relinked) return false;
+    recorder::instead({smartFile(recorder::Op::RelinkToFile, path)});
+    reportSkippedFilters(s, id);
+    return true;
 }
 
 void MainWindow::embedLinked(bool all)
@@ -1012,30 +1051,30 @@ QString MainWindow::linkedFileName(const QString& layer, const QString& contents
     return QString::fromStdString(img::portableDeviceName(stem.toStdString())) + extension;
 }
 
-void MainWindow::convertToLinked(const QString& given)
+bool MainWindow::convertToLinked(const QString& given)
 {
     Session* s = idleSession();
     const img::Layer* l = activeSmart(s);
     if (!l && s) // le plus haut des objets choisis avec le calque actif (PhotoCraft #18462)
         if (const SmartPick pick = smartPick(s->doc()); pick.mixed) l = &s->doc().layer(pick.smart.back());
-    if (!l || !l->smart->linkedPath.empty()) return;
+    if (!l || !l->smart->linkedPath.empty()) return false;
     QString name = QString::fromStdString(l->smart->fileName);
     if (name.isEmpty()) name = QStringLiteral("x.") + QLatin1String(kNative);
     if (!l->smart->raw) name = linkedFileName(QString::fromStdString(l->name), name);
     QString path = !given.isEmpty() ? given
                    : QFileDialog::getSaveFileName(this, tr("Convertir en objet lié"), lastDir() + QLatin1Char('/') + name,
                                                   tr("Imagine (*.imagine);;Photoshop (*.psd);;Format de document volumineux (*.psb);;PNG (*.png);;JPEG (*.jpg *.jpeg);;WebP (*.webp);;TIFF (*.tif *.tiff);;BMP (*.bmp)"));
-    if (path.isEmpty()) return;
+    if (path.isEmpty()) return false;
     if (const QString chosen = path; QFileInfo(path).suffix().isEmpty()) {
         path += QLatin1Char('.') + QLatin1String(kNative);
-        if (!mayReplace(this, chosen, path)) return;
+        if (!mayReplace(this, chosen, path)) return false;
     }
     Session contents(*l->smart->contents, tr("Ouvrir"));
-    if (!writeSessionFile(&contents, path, true)) return;
+    if (!writeSessionFile(&contents, path, true)) return false;
     // Ce calque seul est lié, avec un contenu à lui : les copies qui partageaient le sien le gardent (PhotoCraft #26917)
     const uint64_t layer = l->uid;
     const std::string abs = QFileInfo(path).absoluteFilePath().toStdString(), fileName = QFileInfo(path).fileName().toStdString();
-    s->editLayers(
+    const bool linked = s->editLayers(
         [&](img::Document& d) {
             for (int i = 0; i < d.layerCount(); ++i) {
                 img::Layer& x = d.layer(i);
@@ -1053,6 +1092,8 @@ void MainWindow::convertToLinked(const QString& given)
             return false;
         },
         tr("Convertir l'objet dynamique en objet lié"));
+    if (linked) recorder::instead({smartFile(recorder::Op::ConvertToLinked, path)});
+    return linked;
 }
 
 void MainWindow::revealLinkedFile()
