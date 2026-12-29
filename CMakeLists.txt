@@ -529,6 +529,7 @@ add_library(imagine_ui STATIC
     src/ui/scaledslider.h src/ui/scaledslider.cpp
     src/ui/valuescrub.h src/ui/valuescrub.cpp
     src/ui/fieldcalc.h src/ui/fieldcalc.cpp
+    src/ui/menukeys.h src/ui/menukeys.cpp
     src/ui/modifierkeyspanel.h src/ui/modifierkeyspanel.cpp
     src/ui/infopanel.h src/ui/infopanel.cpp
     src/ui/pathspanel.h src/ui/pathspanel.cpp

@@ -26,6 +26,7 @@
 #include "kys.h"
 #include "layerspanel.h"
 #include "measurementlogpanel.h"
+#include "menukeys.h"
 #include "optionsbar.h"
 #include "panelcommands.h"
 #include "patternpicker.h"
@@ -330,6 +331,7 @@ private:
 void MainWindow::createMenus()
 {
     new PopupKeys(commands_, this);
+    new MenuKeys(menuBar_);
     const QHash<QString, Handler> known = handlers();
     // Le catalogue ne donne pas de raccourci à ces commandes ; ce sont ceux de Photoshop.
     const QHash<QString, QString> extraKeys{{QStringLiteral("edit.undo"), legacyUndo_ ? QString() : QStringLiteral("Ctrl+Z")},

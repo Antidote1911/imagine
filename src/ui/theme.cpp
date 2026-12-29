@@ -1,9 +1,11 @@
 #include "theme.h"
+#include "menukeys.h"
 
 #include <QApplication>
 #include <QKeySequence>
 #include <QPalette>
 #include <QMenu>
+#include <QMenuBar>
 #include <QProxyStyle>
 #include <QScreen>
 #include <QTimer>
@@ -66,17 +68,26 @@ public:
         if (hint == SH_Menu_Scrollable) return 1;
         // Un clic sur la piste d'un curseur y amène la valeur, comme dans PhotoCraft
         if (hint == QStyle::SH_Slider_AbsoluteSetButtons) return Qt::LeftButton;
+        // Les lettres des menus se soulignent quand le clavier peut servir (PhotoCraft #4988)
+        if (hint == SH_UnderlineShortcut)
+            if (const MenuKeys* keys = MenuKeys::of(widget)) return keys->underlines();
         return QProxyStyle::styleHint(hint, option, widget, ret);
     }
     void drawControl(ControlElement element, const QStyleOption* option, QPainter* painter, const QWidget* widget) const override
     {
-        if (element == CE_MenuItem)
-            if (const auto* item = qstyleoption_cast<const QStyleOptionMenuItem*>(option))
-                if (const qsizetype tab = item->text.indexOf(QLatin1Char('\t')); tab >= 0) {
-                    QStyleOptionMenuItem shown(*item);
+        if (element == CE_MenuItem || element == CE_MenuBarItem)
+            if (const auto* item = qstyleoption_cast<const QStyleOptionMenuItem*>(option)) {
+                QStyleOptionMenuItem shown(*item);
+                if (const qsizetype tab = item->text.indexOf(QLatin1Char('\t')); element == CE_MenuItem && tab >= 0)
                     shown.text = item->text.left(tab + 1) + inOrder(item->text.mid(tab + 1));
-                    return QProxyStyle::drawControl(element, &shown, painter, widget);
+                if (const MenuKeys* keys = MenuKeys::of(widget); keys && keys->underlines()) {
+                    const auto* menu = qobject_cast<const QMenu*>(widget);
+                    const auto* bar = qobject_cast<const QMenuBar*>(widget);
+                    const QAction* row = menu ? menu->actionAt(item->rect.center()) : bar ? bar->actionAt(item->rect.center()) : nullptr;
+                    shown.text = MenuKeys::marked(shown.text, MenuKeys::letters(widget->actions()).value(row));
                 }
+                return QProxyStyle::drawControl(element, &shown, painter, widget);
+            }
         QProxyStyle::drawControl(element, option, painter, widget);
     }
 };
