@@ -13276,8 +13276,10 @@ bool Session::scaleShapes(const std::vector<int>& layers, const img::Affine& m, 
     const auto map = [&](double x, double y) { return std::pair{m.a * x + m.c * y + m.tx, m.b * x + m.d * y + m.ty}; };
     for (int i : layers) {
         img::VectorMask& mask = *doc_.layer(i).vmask;
-        if (first == 0) img::mapVectorMask(mask, map);
-        else {
+        if (first == 0) {
+            img::mapVectorMask(mask, map);
+            carryLinkedMasks(doc_.layer(i), m);
+        } else {
             img::Path part;
             auto& all = mask.path.subpaths;
             const auto from = all.begin() + static_cast<std::ptrdiff_t>(std::min(first, all.size()));
@@ -13293,10 +13295,20 @@ bool Session::scaleShapes(const std::vector<int>& layers, const img::Affine& m, 
     return true;
 }
 
-bool Session::dragLineEnd(int i, const img::LiveShape& line)
+// Les masques de fusion liés suivent la forme que son cadre transforme (PhotoCraft #33981)
+void Session::carryLinkedMasks(img::Layer& l, const img::Affine& m) const
+{
+    if (!l.mask) return;
+    const img::Resample method = img::freeTransformMaskMethod(doc_, drawnMethod().value_or(img::Resample::BicubicAutomatic));
+    l.mask->eachLinked([&](img::LayerMask& one) { img::transformMask(one, m, method); });
+}
+
+bool Session::dragLine(int i, const img::LiveShape& line, bool turned)
 {
     img::Layer& l = doc_.layer(i);
     if (!l.shape || !l.vmask || positionLockedByUser(l) || l.pixelsLocked()) return false;
+    if (const img::LiveShape* was = img::liveShape(*l.vmask))
+        if (const auto m = img::lineResizeMap(*was, line, turned)) carryLinkedMasks(l, {(*m)[0], (*m)[1], (*m)[2], (*m)[3], (*m)[4], (*m)[5]});
     img::setLiveShape(*l.vmask, line);
     emit pixelsChanged(docRect());
     emit pathsChanged();

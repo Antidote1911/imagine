@@ -24990,6 +24990,50 @@ static void testLiveShapes()
             CHECK(got && got->weight == 20 && got->arrowWidth == want.arrowWidth && std::abs(got->arrowLength - want.arrowLength) < 0.05);
             CHECK(!img::lineEndDragged(was, true, to, false) && !img::lineEndDragged(was, true, {std::nan(""), 400}, false));
         }
+        // Un côté tiré ne change que l'épaisseur et la largeur des pointes, 0,1 px au moins ; Alt garde l'axe (PhotoCraft #33981)
+        const auto across = [&](double by) { return P{500 - uy * by, 350 + ux * by}; };
+        const LiveShape plain = img::liveLine(from, to, 20), pointed = arrow(to, true, 40), narrow = img::liveLine(from, to, 20, false, true, 1, 40, 0);
+        const auto held = [&](const LiveShape& s, bool right) { return (*img::lineSides(s))[right]; };
+        const P handle = held(pointed, true);
+        CHECK(std::hypot(handle[0] - across(30)[0], handle[1] - across(30)[1]) < 1e-9);
+        struct Side {
+            LiveShape was;
+            bool right;
+            P at;
+            bool alt;
+            double weight, width, moved; // l'axe, vers la droite du trait
+        };
+        const Side sides[] = {
+            {pointed, true, {handle[0] - 14, handle[1] + 27}, false, 30.14, 90.41, 15.2},
+            {plain, true, across(25), false, 35, 0, 7.5},
+            {plain, false, across(-25), false, 35, 0, -7.5},
+            {plain, true, across(25), true, 50, 0, 0},
+            {plain, true, across(-40), false, 30, 0, -25}, // au-delà de l'autre côté
+            {plain, true, across(-9.99), false, 0.1, 0, -9.95},
+            {pointed, true, across(-29.99), false, 0.1, 0.1, -29.95},
+            {narrow, true, across(-9), false, 1, 0.1, -9.5},
+        };
+        for (const Side& c : sides) {
+            const auto got = img::lineSideDragged(c.was, c.right, c.at, c.alt);
+            CHECK(got && std::abs(got->line.weight - c.weight) < 0.01 && (!c.was.arrows() || std::abs(got->line.arrowWidth - c.width) < 0.01));
+            CHECK(got && got->line.arrowLength == c.was.arrowLength && got->turned == (c.weight == 30));
+            const P by{-uy * c.moved, ux * c.moved};
+            CHECK(got && std::hypot(got->line.from[0] - from[0] - by[0], got->line.from[1] - from[1] - by[1]) < 0.01 &&
+                  std::hypot(got->line.to[0] - to[0] - by[0], got->line.to[1] - to[1] - by[1]) < 0.01);
+            CHECK(!img::lineSideDragged(c.was, c.right, held(c.was, c.right), c.alt) && !img::lineSideDragged(c.was, c.right, {std::nan(""), 0}, c.alt));
+        }
+        // Avec Alt, jamais retourné, même tiré au-delà de l'axe ; l'autre côté tiré jusqu'au bord en place non plus
+        for (const double by : {0.0, -30.0}) CHECK(!img::lineSideDragged(plain, true, across(by), true)->turned);
+        CHECK(!img::lineSideDragged(plain, true, across(-10), false)->turned);
+        CHECK(!img::lineSides(img::liveLine(from, to, 0)) && !img::lineSideDragged(img::liveLine(from, to, 0), true, across(20), false));
+        // L'application du trait tiré mène ses points et son épaisseur ; retourné, un côté passe de l'autre
+        for (const bool turned : {false, true}) {
+            const LiveShape now = img::lineSideDragged(plain, true, across(turned ? -40 : 25), false)->line;
+            const auto m = img::lineResizeMap(plain, now, turned);
+            const auto map = [&](P p) { return P{(*m)[0] * p[0] + (*m)[2] * p[1] + (*m)[4], (*m)[1] * p[0] + (*m)[3] * p[1] + (*m)[5]}; };
+            const auto near = [](P a, P b) { return std::hypot(a[0] - b[0], a[1] - b[1]) < 1e-9; };
+            CHECK(m && near(map(from), now.from) && near(map(to), now.to) && near(map(held(plain, true)), held(now, !turned)));
+        }
     }
     const LiveShape arrow = img::liveLine({0, 0}, {100, 0}, 4, false, true, 20, 30, 10);
     {

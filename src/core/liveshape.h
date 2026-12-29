@@ -75,6 +75,20 @@ std::optional<std::pair<double, double>> lineFrameMinSize(const LiveShape& s);
 // axe, l'autre extrémité en place (centred : le milieu en place). L'épaisseur et la largeur des pointes restent, leur longueur
 // suit celle du trait. Rien si l'extrémité ne bouge pas (PhotoCraft #33235)
 std::optional<LiveShape> lineEndDragged(const LiveShape& s, bool end, std::array<double, 2> at, bool centred);
+// Les poignées de côté d'un trait : le milieu de son bord gauche et de son bord droit, vus de son départ vers son arrivée,
+// largeur des pointes comprise. Rien sans épaisseur
+std::optional<std::array<std::array<double, 2>, 2>> lineSides(const LiveShape& s);
+// Le trait dont un côté (le droit, sinon le gauche) est tiré vers at : seules son épaisseur et la largeur de ses pointes
+// changent, l'autre côté en place (centred : l'axe en place), 0,1 px au moins. turned : tiré au-delà du côté en place, le trait
+// est retourné. Rien si le côté ne bouge pas (PhotoCraft #33981)
+struct SideDrag {
+    LiveShape line;
+    double factor = 1; // de l'épaisseur
+    bool turned = false;
+};
+std::optional<SideDrag> lineSideDragged(const LiveShape& s, bool right, std::array<double, 2> at, bool centred);
+// L'application affine qui mène le trait from à to, le même tiré par une extrémité ou un côté : ses masques liés la suivent
+std::optional<std::array<double, 6>> lineResizeMap(const LiveShape& from, const LiveShape& to, bool turned);
 // Angle du trait en degrés, de son départ à son arrivée, positif dans le sens des aiguilles d'une montre à l'écran
 // (comme l'angle de la transformation manuelle)
 double lineAngle(const LiveShape& s);

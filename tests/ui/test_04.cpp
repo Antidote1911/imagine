@@ -9469,7 +9469,7 @@ private slots:
         settings.arrowLength = 12;
         settings.arrowWidth = 9;
         bool visited = false;
-        const auto open = [&](bool accept, bool center, double length, double angle) {
+        const auto open = [&](bool accept, bool center, double length, double angle, QPointF at = {150, 100}) {
             visited = false;
             QTimer::singleShot(0, this, [&, accept, center, length, angle] {
                 auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
@@ -9490,7 +9490,7 @@ private slots:
                 if (accept) dlg->accept();
                 else dlg->reject();
             });
-            QTest::mouseClick(c, Qt::LeftButton, {}, c->fromDoc({150, 100}).toPoint());
+            QTest::mouseClick(c, Qt::LeftButton, {}, c->fromDoc(at).toPoint());
         };
         const auto live = [&] { return img::liveShape(*s->doc().activeLayer()->vmask); };
         open(false, false, 100, 0);
@@ -9506,16 +9506,16 @@ private slots:
         QCOMPARE(first.from[1] - first.to[1], 80.5);
         const QPointF mid(first.from[0], (first.from[1] + first.to[1]) / 2);
         QVERIFY(QLineF(mid, QPointF(150, 100)).length() < 1);
-        open(true, false, 80.5, -90);
+        open(true, false, 80.5, -90, {150, 120}); // pas au milieu du premier trait, où sont ses poignées de côté (PhotoCraft #33981)
         QVERIFY(visited);
         QCOMPARE(s->doc().layerCount(), before + 2);
         QVERIFY(s->doc().activeLayer()->vmask && live() && live()->arrowEnd);
         QVERIFY(std::abs(img::lineAngle(*live()) - 30) < 1e-9);
         QVERIFY(std::abs(img::lineFrameSize(*live())->first - 76.25) < 1e-9);
-        // Le clic ne s'aimante pas au premier trait, dont le centre est à (150,5 ; 100,5) (PhotoCraft #16864)
+        // Le clic ne s'aimante pas au premier trait, dont l'axe est à x = 150,5 (PhotoCraft #16864)
         const img::Rect painted = img::shapeFrame(s->doc().layer(s->doc().activeOrNone() - 1), s->doc().color.format.sample, s->doc().bounds());
-        QVERIFY(painted.contains(150, 100));
-        QCOMPARE(QPointF(live()->from[0], live()->from[1]), QPointF(150, 100));
+        QVERIFY(painted.contains(150, 120));
+        QCOMPARE(QPointF(live()->from[0], live()->from[1]), QPointF(150, 120));
         s->undo();
         QVERIFY(live() && *live() == first);
         s->redo();

@@ -899,7 +899,8 @@ private:
         QPointF press, screen;
         ShapeBox box;
         img::Affine map;
-        std::optional<img::LiveShape> line; // le trait dont une extrémité est tirée ; vide : inchangé
+        std::optional<img::LiveShape> line; // le trait dont une extrémité ou un côté est tiré ; vide : inchangé
+        bool turned = false;                // passé de l'autre côté de lui-même
         CornerWidget grabbed;
         std::vector<Shape> shapes;
         double radius = 0;

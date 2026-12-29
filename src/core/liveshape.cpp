@@ -304,6 +304,52 @@ std::optional<LiveShape> lineEndDragged(const LiveShape& s, bool end, std::array
     return line;
 }
 
+std::optional<std::array<std::array<double, 2>, 2>> lineSides(const LiveShape& s)
+{
+    const auto f = lineFrame(s);
+    if (!f || f->thickness <= 1e-12) return std::nullopt;
+    const auto at = [&](double across) {
+        return std::array<double, 2>{f->from[0] + f->u[0] * f->length / 2 + f->n[0] * across, f->from[1] + f->u[1] * f->length / 2 + f->n[1] * across};
+    };
+    return std::array{at(-f->thickness / 2), at(f->thickness / 2)};
+}
+
+std::optional<SideDrag> lineSideDragged(const LiveShape& s, bool right, std::array<double, 2> at, bool centred)
+{
+    constexpr double kThinnest = 0.1; // comme une pointe
+    const auto f = lineFrame(s);
+    if (!f || f->thickness <= 1e-12) return std::nullopt;
+    const double old = f->thickness;
+    const double across = (at[0] - f->from[0]) * f->n[0] + (at[1] - f->from[1]) * f->n[1];
+    const double reach = right ? across : -across; // distance du côté tiré à l'axe
+    double factor = centred ? 2 * reach / old : reach / old + 0.5;
+    if (!std::isfinite(factor)) return std::nullopt;
+    if (std::abs(factor) < 1e-9) factor = 0; // sur ce qui reste en place : pas au-delà
+    factor = std::copysign(std::max(std::abs(factor), std::min(kThinnest, old) / old), factor < 0 ? -1.0 : 1.0);
+    if (std::abs(factor - 1) < 1e-9) return std::nullopt;
+    const double by = centred ? 0 : (right ? factor - 1 : 1 - factor) * old / 2;
+    const auto scaled = [&](double size) { return std::max(size * std::abs(factor), std::min(size, kThinnest)); };
+    SideDrag out{s, factor, factor < 0 && !centred}; // autour de son axe, le trait est le même des deux façons
+    for (int k = 0; k < 2; ++k) out.line.from[k] += f->n[k] * by, out.line.to[k] += f->n[k] * by;
+    out.line.weight = scaled(s.weight);
+    if (s.arrows()) out.line.arrowWidth = scaled(s.arrowWidth);
+    if (out.line == s || !lineFrame(out.line)) return std::nullopt;
+    return out;
+}
+
+std::optional<std::array<double, 6>> lineResizeMap(const LiveShape& from, const LiveShape& to, bool turned)
+{
+    const auto a = lineFrame(from), b = lineFrame(to);
+    if (!a || !b) return std::nullopt;
+    const double along = b->length / a->length;
+    const double across = (a->thickness > 1e-12 ? b->thickness / a->thickness : 1) * (turned ? -1 : 1);
+    const auto part = [&](int i, int j) { return along * a->u[i] * a->u[j] + across * a->n[i] * a->n[j]; };
+    const double xx = part(0, 0), xy = part(0, 1), yy = part(1, 1);
+    const std::array<double, 6> m{xx, xy, xy, yy, b->from[0] - xx * a->from[0] - xy * a->from[1], b->from[1] - xy * a->from[0] - yy * a->from[1]};
+    if (!std::ranges::all_of(m, [](double v) { return std::isfinite(v); })) return std::nullopt;
+    return m;
+}
+
 namespace {
 
 struct CornerAngle {
