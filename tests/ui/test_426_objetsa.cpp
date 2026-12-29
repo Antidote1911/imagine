@@ -233,6 +233,80 @@ private slots:
         QVERIFY(frame.top() + frame.height() > c->mapToGlobal(at).y());
         c->cancelTransform();
     }
+
+    // Dans le cadre de plusieurs calques, un paragraphe compte par sa boîte de texte et non par son encre (PhotoCraft)
+    void paragraphBoxInCommonFrame426()
+    {
+        MainWindow w;
+        CanvasWidget* c = open(w);
+        QVERIFY(c);
+        Session* s = c->session();
+        block(s, QStringLiteral("Bloc"), {300, 200, 50, 40});
+        const int under = s->doc().active();
+        img::TextContent t = content("Un mot", 20, 30, 20);
+        t.box = true;
+        t.boxW = 200;
+        t.boxH = 120;
+        const int text = addText(s, t);
+        const QRect ink = QRect(0, 0, 400, 300) & [&] {
+            const img::Rect r = img::layerFrame(s->doc().layer(text));
+            return QRect(r.x, r.y, r.w, r.h);
+        }();
+        QVERIFY(ink.height() < 60);
+        s->setLayerSelection({under, text}, text);
+        const QRectF frame(20, 30, 330, 210); // de la boîte au bloc
+        const auto several = s->severalFrame();
+        QVERIFY(several);
+        QCOMPARE(QRectF(several->x, several->y, several->w, several->h), frame);
+        QVERIFY(c->beginTransform());
+        QCOMPARE(w.tools().transform.box, frame);
+        c->cancelTransform();
+        // Un demi-tour garde ce centre
+        QVERIFY(s->turnLayer(img::Turn::Rotate180));
+        QCOMPARE(img::contentBounds(s->doc().layer(under)), (img::Rect{20, 30, 50, 40}));
+        s->undo();
+        // Un texte qui sort de sa boîte : l'aperçu le montre en entier, la boîte ne change pas
+        img::TextContent tall = t;
+        tall.boxW = 20.4;
+        tall.boxH = 20;
+        s->setLayerText(text, tall);
+        s->commitText(QStringLiteral("Texte"));
+        QVERIFY(c->beginTransform());
+        QCOMPARE(w.tools().transform.box, QRectF(20, 30, 330, 210));
+        QVERIFY(QRectF(s->floatingRect()).contains(w.tools().transform.box));
+        c->cancelTransform();
+    }
+
+    // Une étape d'action Transformation manuelle, jouée sur plusieurs calques avec une sélection, tourne autour du centre de la
+    // boîte : les calques entiers. PhotoCraft prend le centre de leurs seuls pixels choisis.
+    void actionStepTurnsAboutTheBox426()
+    {
+        MainWindow w;
+        CanvasWidget* c = open(w, 200, 200);
+        QVERIFY(c);
+        Session* s = c->session();
+        block(s, QStringLiteral("Haut"), {10, 10, 40, 20});
+        const int top = s->doc().active();
+        block(s, QStringLiteral("Bas"), {10, 40, 40, 20});
+        const int low = s->doc().active();
+        select(s, {0, 0, 30, 200});
+        s->setLayerSelection({top, low}, low);
+        using Op = img::atn::Op;
+        img::ActionStep step;
+        step.command = "edit.freeTransform";
+        step.values = {img::atn::value(Op{.kind = Op::Kind::Transform, .v = {100, 100, 180, 0, 0, 0}})};
+        auto* panel = w.findChild<ActionsPanel*>();
+        panel->setSets({img::ActionSet{"Essai", {img::Action{.name = "A", .steps = {step}}}}});
+        QVERIFY(panel->playAction(0, 0));
+        // Centre (30, 35) : 10..30 devient 30..50 ; 10..30 et 40..60 échangent leurs hauteurs
+        const auto alpha = [&](int i, int x, int y) { return int(s->doc().layer(i).pixelAt(x, y).a); };
+        QCOMPARE(alpha(top, 20, 15), 0);
+        QCOMPARE(alpha(top, 40, 15), 255); // hors de la sélection
+        QCOMPARE(alpha(top, 40, 50), 255);
+        QCOMPARE(alpha(low, 20, 50), 0);
+        QCOMPARE(alpha(low, 40, 20), 255);
+        panel->setSets(ActionsPanel::defaultSets());
+    }
 };
 
 static const UiTestsIn<UiTest426ObjetsA> registered;

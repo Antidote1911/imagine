@@ -7677,7 +7677,7 @@ std::optional<std::pair<QPointF, QPointF>> Session::turnLayer(img::Turn turn)
         for (int i : many) {
             const img::Layer& l = doc_.layer(i);
             if (transformLocked(i)) return std::nullopt;
-            frame = frame.united(img::layerFrame(l));
+            frame = frame.united(memberFrame(l));
         }
         if (frame.empty()) return std::nullopt;
         for (int i : many) {
@@ -8834,6 +8834,13 @@ static bool takesFrom(const img::Layer& l, const img::Mask& sel, uint8_t least)
     return false;
 }
 
+img::Rect Session::memberFrame(const img::Layer& l)
+{
+    if (l.text && l.text->box && !l.frame)
+        if (const auto box = textFrame(*l.text, true)) return toRect(box->toAlignedRect());
+    return img::layerFrame(l);
+}
+
 std::optional<img::Rect> Session::severalFrame() const
 {
     if (maskTransformTarget() || transformBlocks().size() < 2) return std::nullopt;
@@ -8841,7 +8848,7 @@ std::optional<img::Rect> Session::severalFrame() const
     bool moves = false;
     for (const int i : transformMembers()) {
         const img::Layer& l = doc_.layer(i);
-        const img::Rect whole = img::layerFrame(l);
+        const img::Rect whole = memberFrame(l);
         frame = frame.united(whole);
         if (!moves) moves = limitedBySelection(i) ? takesFrom(l, doc_.selection(), indexedPixels() ? 128 : 1) : !whole.empty();
     }
@@ -8881,7 +8888,7 @@ bool Session::beginTransformMany(const std::vector<int>& members, bool whole, bo
         if (transformLocked(i, whole)) return false;
         if (whole || !limitedBySelection(i)) {
             f.parts.emplace_back();
-            frame = frame.united(img::layerFrame(l));
+            frame = frame.united(memberFrame(l));
             continue;
         }
         // Limité à la sélection : ses pixels choisis flottent, le reste demeure
@@ -8902,7 +8909,7 @@ bool Session::beginTransformMany(const std::vector<int>& members, bool whole, bo
     if (!f.selection.empty() && !frame.empty()) {
         // La boîte entoure les calques entiers dès que la sélection prend quelque chose de l'un d'eux (PhotoCraft #25373)
         f.limits = toQRect(std::exchange(frame, {}));
-        for (const int i : members) frame = frame.united(img::layerFrame(doc_.layer(i)));
+        for (const int i : members) frame = frame.united(memberFrame(doc_.layer(i)));
     }
     if (frame.empty() && blank && !f.selection.empty()) frame = f.selection.bounds();
     img::Rect sources; // les objets dynamiques visibles, sans leurs filtres
@@ -8943,6 +8950,14 @@ bool Session::beginTransformMany(const std::vector<int>& members, bool whole, bo
         f.box = toQRect(frame.empty() ? sources : frame);
         const int reach = only.styleMargin();
         frame = frame.united({sources.x - reach, sources.y - reach, sources.w + 2 * reach, sources.h + 2 * reach});
+    }
+    // L'encre qui sort de la boîte d'un paragraphe se montre aussi
+    img::Rect drawn = frame;
+    for (const int i : members)
+        if (doc_.layer(i).text && doc_.layer(i).text->box) drawn = drawn.united(img::layerFrame(doc_.layer(i)));
+    if (drawn != frame) {
+        if (f.box.isEmpty()) f.box = toQRect(frame);
+        frame = drawn;
     }
     f.rect = toQRect(frame);
     f.image = QImage(frame.w, frame.h, QImage::Format_RGBA8888_Premultiplied);

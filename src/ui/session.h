@@ -1836,6 +1836,8 @@ public:
     // Le cadre commun que la Transformation manuelle ouvre sur plusieurs calques, choisis ou liés : leurs calques entiers, même
     // si une sélection n'en prend qu'une partie ; vide si elle ne prend rien d'eux. Rien pour un seul (PhotoCraft #25373)
     std::optional<img::Rect> severalFrame() const;
+    // Ce qu'un calque donne à ce cadre : la boîte de texte d'un paragraphe horizontal, non son encre (PhotoCraft)
+    static img::Rect memberFrame(const img::Layer& l);
     // La sélection suit la boîte
     bool transformingSelection() const { return floating_ && !floating_->selection.empty(); }
     bool transformingText() const; // un texte, seul ou parmi plusieurs calques : la boîte ne se tord pas

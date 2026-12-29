@@ -14644,7 +14644,7 @@ std::optional<std::array<QPointF, 4>> CanvasWidget::moveControlsBox() const
     img::Rect b = joined.value_or(img::Rect{});
     for (const int i : joined ? std::vector<int>{} : session_->maskTransformTarget() ? std::vector<int>{a} : chosen) {
         img::Rect content;
-        for (int k = doc.subtreeStart(i); k <= i; ++k) content = content.united(img::layerFrame(doc.layer(k)));
+        for (int k = doc.subtreeStart(i); k <= i; ++k) content = content.united(k < i ? Session::memberFrame(doc.layer(k)) : img::layerFrame(doc.layer(k)));
         // La sélection qui limite un calque est son cadre (#5297), ou rien si elle ne prend rien de lui
         if (limited && !whole(doc.layer(i))) content = content.intersected(doc.selection().bounds()).empty() ? img::Rect{} : doc.selection().bounds();
         b = b.united(content);
