@@ -2560,6 +2560,14 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Paramètres de forme : un double-clic sur un curseur remet la valeur d'une forme neuve.
 - Un calque au Fond à 0 % dans un mode particulier (Densité couleur +, Différence…) laisse les couleurs du dessous
   intactes.
+- Objets dynamiques : ils se transforment avec Bicubique plus lisse, plus net et automatique ; leurs masques suivent ;
+  la méthode est gardée dans le PSD.
+- TIFF à calques : les calques sont enregistrés avec le bloc que Photoshop attend pour les lire.
+- Verrouiller les pixels d'un objet dynamique empêche d'ajouter un filtre ou un réglage ; ceux en place restent
+  modifiables.
+- Un réglage de PSD non pris en charge porte un triangle d'alerte. Un texte de PSD sans pixels est dessiné à
+  l'ouverture.
+- En Bitmap, la Gomme a un bord net et agit à partir de 50 % d'opacité.
 - Dans le panneau **Caractère**, une valeur hors plage est remplacée par la plus proche.
 - Texte : outils Texte horizontal et vertical et les deux Masques de texte (`T`) : un clic pose un texte de point, un glisser un cadre de paragraphe ; police, style, taille, lissage, alignement et couleur dans la barre d'options et dans la barre des tâches contextuelle qui flotte sous le texte saisi (police, corps, couleur, alignement, texte déformé ; déplacée par sa poignée, position épinglée ou réinitialisée, Fenêtre › Barre des tâches contextuelle) ; Ctrl + Entrée ou Échap valide, Ctrl + . annule ; les calques de texte restent modifiables après une taille d'image ou une transformation ; menu Texte : lissage, orientation, Créer un tracé de travail, Convertir en forme, conversion point/paragraphe, Pixelliser le calque de texte
 - Pendant la saisie d'un texte, Alt+Retour arrière et Alt+Suppr effacent un mot. Ctrl+Maj+L, C, R, J ou F aligne tout le

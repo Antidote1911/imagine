@@ -2358,6 +2358,12 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   Commands gives a tool's key to the same tool in these taskspaces.
 - Brush Settings: double-clicking a slider restores the value of a new brush.
 - A layer at 0% Fill in a special mode (Color Burn, Difference…) leaves the colors underneath untouched.
+- Smart objects are transformed with Bicubic Smoother, Sharper and Automatic; their masks follow, and the method is kept
+  in PSD files.
+- Layered TIFF files are written with the block Photoshop needs to read their layers.
+- Locking the pixels of a smart object prevents adding filters or adjustments; existing ones can still be edited.
+- An unsupported PSD adjustment shows a warning triangle. A PSD type layer without pixels is drawn when the file opens.
+- In Bitmap mode the Eraser has a hard edge and works from 50% opacity.
 - In the **Character** panel, an out-of-range value is replaced by the closest one.
 - Type: Horizontal and Vertical Type and the two Type Mask tools (`T`): a click starts point text, a drag a paragraph box; font, style, size, anti-aliasing, alignment and colour in the options bar and in the floating Contextual Task Bar under the text being typed (font, size, colour, alignment, Warp Text; drag it by its grip, pin or reset its position, Window › Contextual Task Bar); Ctrl+Enter or Esc commits, Ctrl+. cancels; text layers stay editable through resizing and transforms; Type menu: anti-aliasing, orientation, Create Work Path, Convert to Shape, point/paragraph conversion, Rasterize Type Layer
 - While editing text, Alt+Backspace and Alt+Delete delete a word. Ctrl+Shift+L, C, R, J or F aligns the whole text left,

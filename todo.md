@@ -40,6 +40,13 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 ### Après la version 0.48.0
 
+- [x] Calques, série 440 (`test_437_calques.cpp`) : objets dynamiques dessinés avec les variantes du bicubique, masques compris,
+      méthode gardée dans le PSD (#28339) ; texte ou objet de PSD pixellisé enregistré en pixels (#4034) ; dégradé redessiné quand
+      son masque est transformé (#6808) ; Gomme en Bitmap (#17703) ; réglage inconnu signalé (#6541) ; pas de nouveau filtre sous
+      le verrou des pixels (#5655) ; texte de PSD sans pixels dessiné à l'ouverture (#1406).
+- [ ] Tout faire apparaître garde la sélection, déplacée avec l'image ; PhotoCraft l'efface avec un masque flou ou un
+      agrandissement vers le haut (#30426, écart voulu).
+- [ ] Texte de PSD sans pixels : la ligne de commande, sans moteur de texte, le laisse vide (#1406).
 - [x] Fichiers et boîtes, série 440 (`test_440_fichiers.cpp`, `core_test`) : pas des champs (#11825), touches des espaces de
       travail (#25170), double-clic des curseurs de Paramètres de forme (#3099), Fond nul (#10985), inverse qui déborde (#8651),
       limite de taille nommée (#19829).
@@ -99,7 +106,7 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 - [x] Masque de texte : la partie hors de l'image reste dans la sélection (#12074), série 439 (`typeMaskOutside439`).
 - [ ] Masque filtrant : Transformation manuelle ne l'emporte pas encore.
 - [ ] Panneau Motifs : pas de bouton « Créer un groupe », la bibliothèque ne garde pas un groupe vide (#10656).
-- [ ] TIFF en calques : comparer le bloc `LMsk` à celui de PhotoCraft (#9095).
+- [x] TIFF en calques : bloc `LMsk` écrit et relu (#9095), série 440. À vérifier dans Photoshop.
 - [x] Fichiers et préférences, série 435 (`test_431_reglages.cpp`) : curseurs de couleur dynamiques (#2531), barre de titre du
       système (#1271, #1316), nom du fichier dans la barre de titre (#5037), dossier d'Enregistrer pour le web (#1866), couches
       d'un TIFF au-delà de 53 (#7415), nom exact d'abord dans Rechercher (#2160).
@@ -137,14 +144,11 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       436. Restent partagées, comme dans PhotoCraft : Correcteur localisé et Pinceau correcteur.
 - [x] Échap pendant un glisser avec Déplacement, ou pendant le tracé d'un rectangle ou d'une ellipse de sélection, abandonne le
       geste. Série 436.
-- [ ] Anciens numéros PhotoCraft du domaine calques pas encore comparés (148) : #7bb7819b00 #30 #60 #76 #108 #115 #119 #122 #139
-      #147 #157 #180 #396 #431 #465 #513 #572 #686 #699 #722 #740 #940 #949 #1079 #1097 #1102 #1288 #1290 #1406 #1473 #1549 #1831
-      #1846 #1915 #1917 #1925 #1937 #2059 #2073 #2085 #2103 #2224 #2256 #2261 #2338 #2348 #2441 #2454 #2560 #2592 #2648 #2657
-      #2700 #2739 #2940 #3178 #3192 #3216 #3218 #3274 #3513 #3556 #3597 #3606 #3652 #3676 #3792 #3795 #3803 #3873 #3886 #3979
-      #3990 #4031 #4034 #4046 #4113 #4170 #4208 #4462 #4638 #4653 #4654 #4945 #4960 #4974 #5005 #5171 #5391 #5655 #5673 #5758
-      #5787 #5790 #5866 #6379 #6541 #6570 #6680 #6770 #6802 #6808 #6968 #6971 #7045 #7194 #7236 #7246 #7248 #7265 #7314 #7564
-      #7620 #7698 #8064 #8169 #8359 #8666 #8781 #8865 #8920 #8992 #9033 #9095 #9162 #9236 #9419 #9683 #9827 #10113 #10160 #10386
-      #10474 #10983 #11001 #11249 #12074 #12519 #13557 #16072 #16550 #17060 #17703 #19506 #19550 #21093 #21465 #21753.
+- [ ] Anciens numéros PhotoCraft du domaine calques survolés seulement (70), à comparer, #16550, #19506, #2348 et #6770 d'abord :
+      #30 #60 #76 #108 #122 #139 #147 #157 #180 #396 #465 #686 #699 #940 #1097 #1473 #1831 #1846 #2059 #2085 #2256 #2348 #2454
+      #2592 #2739 #3556 #3652 #3676 #3792 #3795 #3873 #3979 #4462 #4653 #4945 #4960 #4974 #5171 #6570 #6680 #6770 #7194 #7236
+      #7246 #7248 #7265 #7314 #7564 #7620 #8169 #8359 #8666 #8865 #8920 #8992 #9419 #9683 #9827 #10113 #10160 #10474 #10983 #11249
+      #12519 #16072 #16550 #19506 #21093 #21465 #21753.
 - [x] Masques, série 433 (`test_432_objetsb.cpp`) : le bouton de masque du panneau Calques ajoute un masque vectoriel à un calque
       déjà masqué (#2075), celui du panneau Tracés emploie le tracé choisi.
 - [x] Molette et boîtes, série 433 : défiler un panneau ne change plus un réglage (#11353), ni le style de déformation (#15011) ;
