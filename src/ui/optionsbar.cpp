@@ -281,21 +281,24 @@ public:
         p->setPen(o.state & QStyle::State_Selected ? o.palette.highlightedText().color() : o.palette.text().color());
         const QRect r = o.rect.adjusted(6, 0, -6, 0);
         p->drawText(r, Qt::AlignLeft | Qt::AlignVCenter, family);
-        const QString words = QCoreApplication::translate("OptionsBar", "Exemple");
-        QFont sample(family);
-        sample.setPixelSize(OptionsBar::fontPreviewPixels(*size_));
-        QRect ink = QFontMetrics(sample, p->device()).tightBoundingRect(words);
-        if (const int room = r.height() - 2; ink.height() > room && room > 0) { // hautes montantes, longues descendantes : jamais rogné
-            sample.setPixelSize(std::max(1, sample.pixelSize() * room / ink.height()));
-            ink = QFontMetrics(sample, p->device()).tightBoundingRect(words);
+        if (*size_ >= 0) {
+            const QString words = QCoreApplication::translate("OptionsBar", "Exemple");
+            QFont sample(family);
+            sample.setPixelSize(OptionsBar::fontPreviewPixels(*size_));
+            QRect ink = QFontMetrics(sample, p->device()).tightBoundingRect(words);
+            if (const int room = r.height() - 2; ink.height() > room && room > 0) { // hautes montantes, longues descendantes : jamais rogné
+                sample.setPixelSize(std::max(1, sample.pixelSize() * room / ink.height()));
+                ink = QFontMetrics(sample, p->device()).tightBoundingRect(words);
+            }
+            p->setFont(sample);
+            p->drawText(QPointF(r.right() - ink.right(), r.top() + (r.height() - ink.height()) / 2. - ink.top()), words);
         }
-        p->setFont(sample);
-        p->drawText(QPointF(r.right() - ink.right(), r.top() + (r.height() - ink.height()) / 2. - ink.top()), words);
         p->restore();
     }
     QSize sizeHint(const QStyleOptionViewItem& option, const QModelIndex& index) const override
     {
         QSize s = QStyledItemDelegate::sizeHint(option, index);
+        if (*size_ < 0) return s;
         // Hauteurs mesurées : une ligne ordinaire jusqu'à Moyenne, puis à peine plus que l'exemple (PhotoCraft #32325)
         static constexpr int rows[] = {19, 19, 25, 33, 49};
         s.setHeight(s.height() * rows[std::clamp(*size_, 0, 4)] / rows[0]);
@@ -7575,7 +7578,7 @@ int OptionsBar::fontPreviewPixels(int size)
 
 void OptionsBar::setFontPreviewSize(int size)
 {
-    fontPreview_ = std::clamp(size, 0, 4);
+    fontPreview_ = std::clamp(size, -1, 4);
     for (const TypePage& page : typePages_)
         if (page.family) page.family->view()->reset(); // les lignes reprennent leur hauteur
 }

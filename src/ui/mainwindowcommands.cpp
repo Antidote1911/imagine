@@ -1692,6 +1692,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
         {QStringLiteral("type.languageOptions.ltrArabicDigits"), {[this] { chooseDigits(img::CharStyle::Digits::Western); }}},
         {QStringLiteral("type.languageOptions.hindiDigits"), {[this] { chooseDigits(img::CharStyle::Digits::ArabicIndic); }}},
         {QStringLiteral("type.languageOptions.farsiDigits"), {[this] { chooseDigits(img::CharStyle::Digits::Persian); }}},
+        {QStringLiteral("type.fontPreviewSize.off"), {[this] { setFontPreviewSize(-1); }, false}}, // PhotoCraft #32324
         {QStringLiteral("type.fontPreviewSize.small"), {[this] { setFontPreviewSize(0); }, false}},
         {QStringLiteral("type.fontPreviewSize.medium"), {[this] { setFontPreviewSize(1); }, false}},
         {QStringLiteral("type.fontPreviewSize.large"), {[this] { setFontPreviewSize(2); }, false}},

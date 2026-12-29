@@ -1194,9 +1194,9 @@ void MainWindow::installUpdate(const updater::Release& release)
 
 void MainWindow::setFontPreviewSize(int size)
 {
-    size = std::clamp(size, 0, 4);
+    size = std::clamp(size, -1, 4);
     optionsBar_->setFontPreviewSize(size);
-    commands_[QLatin1String(kFontPreviewIds[size])]->setChecked(true);
+    commands_[QLatin1String(kFontPreviewIds[size + 1])]->setChecked(true);
     if (size == 2) QSettings().remove(QStringLiteral("type/fontPreview"));
     else QSettings().setValue(QStringLiteral("type/fontPreview"), size);
 }

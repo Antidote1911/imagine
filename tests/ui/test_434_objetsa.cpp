@@ -592,6 +592,39 @@ private slots:
         QVERIFY(!s->doc().layer(i).text->warped());
         s->setUnsaved(false);
     }
+
+    // Taille de l'aperçu de la police › Aucune : le nom seul, à la hauteur d'une ligne ordinaire (PhotoCraft #32324)
+    void fontPreviewNone434()
+    {
+        const auto forget = qScopeGuard([] { QSettings().remove(QStringLiteral("type/fontPreview")); });
+        MainWindow w;
+        QVERIFY(open(w, 72));
+        auto* family = w.findChild<QFontComboBox*>(QStringLiteral("textFamily"));
+        QVERIFY(family && family->count() > 0);
+        const auto line = [&] {
+            QStyleOptionViewItem o;
+            o.widget = family->view();
+            o.rect = QRect(0, 0, 500, 40);
+            QImage image(500, 40, QImage::Format_ARGB32_Premultiplied);
+            image.fill(Qt::white);
+            QPainter p(&image);
+            family->view()->itemDelegate()->paint(&p, o, family->model()->index(0, 0));
+            p.end();
+            const QImage sample = image.copy(400, 0, 100, 40);
+            QImage blank(sample.size(), sample.format());
+            blank.fill(sample.pixelColor(0, 0));
+            return std::pair(family->view()->itemDelegate()->sizeHint(QStyleOptionViewItem(), family->model()->index(0, 0)).height(), sample != blank);
+        };
+        const auto large = line();
+        QVERIFY(large.second);
+        QAction* none = w.command(QStringLiteral("type.fontPreviewSize.off"));
+        QVERIFY(none);
+        none->trigger();
+        QVERIFY(none->isChecked() && !w.command(QStringLiteral("type.fontPreviewSize.large"))->isChecked());
+        QVERIFY(line().first < large.first && !line().second);
+        MainWindow other;
+        QVERIFY(other.command(QStringLiteral("type.fontPreviewSize.off"))->isChecked());
+    }
 };
 
 static const UiTestsIn<UiTest434ObjetsA> registered;

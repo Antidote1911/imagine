@@ -31,7 +31,7 @@ struct MenuEntry {
 std::span<const MenuEntry> menusForRun(bool legacyUndo = false);
 QString channelCommand(int slot, bool load);
 
-inline constexpr const char* kFontPreviewIds[] = {"type.fontPreviewSize.small", "type.fontPreviewSize.medium", "type.fontPreviewSize.large",
+inline constexpr const char* kFontPreviewIds[] = {"type.fontPreviewSize.off", "type.fontPreviewSize.small", "type.fontPreviewSize.medium", "type.fontPreviewSize.large",
                                            "type.fontPreviewSize.extraLarge", "type.fontPreviewSize.huge"};
 
 // Texte › OpenType : commandes à bascule et fonction de chacune ; Chiffres : combinaisons de lnum, onum, pnum, tnum
