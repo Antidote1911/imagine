@@ -6,6 +6,7 @@
 
 #include "canvaswidget.h"
 #include "colordialogs.h"
+#include "layerspanel.h"
 #include "session.h"
 
 #include <QAction>
@@ -276,6 +277,7 @@ void MainWindow::colorSettingsChanged()
         c->update();
         updateTabTitle(c);
     }
+    layersPanel_->refreshThumbnails(); // elles suivent le profil de l'écran (PhotoCraft #20355)
     updateStatus();
     updateActions();
 }

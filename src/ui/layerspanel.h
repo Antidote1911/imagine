@@ -196,6 +196,7 @@ private:
     int fieldBefore_ = 100;  // Opacité ou Fond à l'arrivée du clavier
     QToolButton* link_ = nullptr; // « Lier les calques »
 public:
+    void refreshThumbnails() { updateThumbnails(); } // l'écran a changé, pas les pixels
     int colorChoice_ = -1; // pour les tests : choix du menu des couleurs sans l'ouvrir
     int menuChoice_ = -1;  // pour les tests : choix du menu des filtres dynamiques sans l'ouvrir
     void openSmartFilterMenu(int layer, int code) { smartFilterMenu(layer, code, {}); }

@@ -13,6 +13,7 @@
 #include "adjusticon.h"
 
 #include "blendcombo.h"
+#include "colordialogs.h"
 #include "icons.h"
 #include "paintcursors.h"
 #include "imagedialogs.h"
@@ -175,8 +176,17 @@ template <class Read, class Write> void reduce(int docW, int docH, int w, int h,
         }
 }
 
+// En Niveaux de gris 8 ou 32 bits et en RVB 32 bits, les pixels passent par le profil de l'écran, comme l'image (PhotoCraft #20355)
+const img::DocumentColor* screenColor(const img::Document& doc)
+{
+    const img::PixelFormat f = doc.color.format;
+    const bool follows = f.mode == img::ColorMode::Grayscale ? f.sample != img::SampleType::U16 : f.mode == img::ColorMode::Rgb && f.sample == img::SampleType::F32;
+    return follows ? &doc.color : nullptr;
+}
+
 // stretch : la largeur d'un pixel à l'écran, que prend l'image d'un calque de pixels (PhotoCraft #27931)
-QPixmap thumbnail(const img::Layer& layer, img::Rect area, int side, double stretch = 1)
+// screen : les couleurs du document, si la vignette les suit comme l'image
+QPixmap thumbnail(const img::Layer& layer, img::Rect area, int side, double stretch = 1, const img::DocumentColor* screen = nullptr)
 {
     const int docW = area.w, docH = area.h;
     const bool raster = !layer.text && !layer.shape && !layer.fill && !layer.adjustment && !layer.filterLayer && !layer.smart;
@@ -249,6 +259,7 @@ QPixmap thumbnail(const img::Layer& layer, img::Rect area, int side, double stre
         uchar* px = im.scanLine(y) + x * 4;
         for (int k = 0; k < 4; ++k) px[k] = static_cast<uchar>(c[static_cast<size_t>(k)]);
     });
+    if (screen) colorui::toScreen(*screen, im);
     QPixmap pm(w, h);
     QPainter p(&pm);
     Checkerboard::current.paint(p, pm.rect());
@@ -307,7 +318,7 @@ void frameThumbnails(QListWidgetItem* item, const img::Document& doc, int frame,
             const img::Rect box{x, y, static_cast<int>(std::ceil((*b)[2])) - x, static_cast<int>(std::ceil((*b)[3])) - y};
             if (!box.empty()) place = box;
         }
-        contents = thumbnail(doc.layer(child), place, side);
+        contents = thumbnail(doc.layer(child), place, side, 1, screenColor(doc));
     }
     else {
         contents = QPixmap(shape.size());
@@ -359,7 +370,7 @@ void rowThumbnails(QListWidgetItem* item, const img::Document& doc, int index, i
                 const auto bounds = img::contentBounds(layer).intersected(area);
                 if (!bounds.empty()) area = bounds;
             }
-            item->setData(Qt::DecorationRole, thumbnail(layer, area, side, clip ? 1 : stretch));
+            item->setData(Qt::DecorationRole, thumbnail(layer, area, side, clip ? 1 : stretch, screenColor(doc)));
         }
         if (layer.vmask && !layer.shape) item->setData(kVMaskRole, vectorMaskThumbnail(*layer.vmask, doc.width(), doc.height(), side));
     }
