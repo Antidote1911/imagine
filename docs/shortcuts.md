@@ -77,7 +77,7 @@ cycles through them in toolbar order. Set the delay in **Preferences › Tools**
 |---|---|
 | Space or middle button | pan the view |
 | Space + right-click; with Ctrl or Alt | Hand tool menu; Zoom tool menu |
-| Wheel | scroll; with Ctrl: horizontal; with Alt: zoom |
+| Wheel | scroll; with Shift: one page; with Ctrl: horizontal; with Alt: zoom by 10% |
 | Ctrl+Space, Alt+Space (click or drag) | zoom in, zoom out, whatever the tool |
 | Ctrl, Alt with the Hand tool (click or drag) | zoom in, zoom out |
 | Ctrl+Tab, Ctrl+Shift+Tab | next, previous document, in opening order |

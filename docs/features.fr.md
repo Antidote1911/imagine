@@ -2408,6 +2408,20 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Alt + clic sur **Filtre › Dernier filtre** rouvre aussi la boîte d'un module externe, sur ses derniers réglages.
 - Les actions Photoshop jouent les étapes qui importent, remplacent, relient ou exportent un fichier local.
 - Une action ne remplace jamais une photo RAW ni le fichier d'un document ouvert par le contenu d'un objet dynamique.
+- **Transformation manuelle** : une poignée de côté garde les proportions. Maintenez Maj pour étirer un seul axe.
+- **Torsion et Perspective** : un coin s'arrête avant que l'image se replie sur elle-même.
+- **Molette** : chaque cran change le zoom de 10 %. Avec Maj, la molette fait défiler d'une page.
+- **Rectangle et Ellipse de sélection** : avec Maj, le côté du carré est le plus petit côté du tracé. En Proportions
+  fixes, le cadre tient dans le tracé.
+- **Recadrage** : Annuler et Rétablir reprennent les étapes du cadre, sans toucher au document.
+- **Règles** : elles restent justes quand l'affichage est tourné ou en miroir.
+- **Grille de pixels** : le trait s'adapte à la clarté de chaque pixel et ne se dessine pas sur les pixels transparents.
+- **Texte** : pendant la saisie, Couper, Copier et Tout sélectionner du menu portent sur les caractères. Le texte
+  composé avec une méthode de saisie s'affiche souligné dans l'image.
+- **Convertir en forme** : choisissez la tolérance du tracé, en pixels.
+- **Panneau Tracés** : Ctrl + clic sur une vignette charge la sélection. Ajoutez Maj pour l'additionner, Alt pour la
+  soustraire, les deux pour garder l'intersection.
+- **Jeux de données** : le texte remplacé prend les réglages du premier paragraphe.
 - Dans le panneau **Caractère**, une valeur hors plage est remplacée par la plus proche.
 - Texte : outils Texte horizontal et vertical et les deux Masques de texte (`T`) : un clic pose un texte de point, un glisser un cadre de paragraphe ; police, style, taille, lissage, alignement et couleur dans la barre d'options et dans la barre des tâches contextuelle qui flotte sous le texte saisi (police, corps, couleur, alignement, texte déformé ; déplacée par sa poignée, position épinglée ou réinitialisée, Fenêtre › Barre des tâches contextuelle) ; Ctrl + Entrée ou Échap valide, Ctrl + . annule ; les calques de texte restent modifiables après une taille d'image ou une transformation ; menu Texte : lissage, orientation, Créer un tracé de travail, Convertir en forme, conversion point/paragraphe, Pixelliser le calque de texte
 - Pendant la saisie d'un texte, Alt+Retour arrière et Alt+Suppr effacent un mot. Ctrl+Maj+L, C, R, J ou F aligne tout le

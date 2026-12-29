@@ -40,6 +40,19 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 ### Après la version 0.48.0
 
+- [x] Transformation, série 431 (`test_431_objetsb.cpp`) : une poignée de côté garde les proportions, Maj étire (#1873, #4174) ;
+      une boîte déformée se met à l'échelle dans son repère (#11096) ; coins de Torsion et de Perspective arrêtés avant le repli
+      (#1323, #10085) ; aperçus coupés au canevas (#2027).
+- [x] Vue, série 431 : molette de 10 % par cran, page avec Maj (#293, #12029) ; règles sur une vue tournée ou en miroir (#1835) ;
+      grille de pixels selon la clarté (#1491, #2990) ; Annuler pendant un recadrage reste sur le cadre (#7730).
+- [x] Sélection, texte et tracés, série 431 : Maj au plus petit côté (#16790), proportions fixes dans le tracé (#18142) ; Couper,
+      Copier et Tout sélectionner pendant la saisie (#1448, #2893) ; texte composé souligné (#101, #1381) ; tolérance de Convertir
+      en forme (#214) ; Ctrl + clic combiné sur une vignette de tracé (#3449) ; jeux de données (#2742).
+- [ ] Convertir en forme : enregistrer la tolérance dans l'action. Au rejeu, c'est la dernière valeur choisie qui sert.
+- [ ] Fichier déposé sur les onglets : l'ouvrir à la place visée (#739).
+- [ ] Écran à 125 ou 200 % : 100 % ne montre pas un pixel de l'image par pixel de l'écran (#1978, #2121, #5089, #8321).
+- [ ] Préférence de taille de police de l'interface (#616). À décider.
+- [ ] Message quand le bureau garde Alt + clic pour lui (#3137). Demande un vrai bureau.
 - [x] Actions Photoshop, série 431 (`test_429_fichiers.cpp`, #10603) : Importer, Dispersion avec sa carte et les quatre étapes de
       fichier des objets dynamiques prennent un chemin local complet ; Attribuer un profil, courbes de dégradé, plans de travail
       d'après des groupes, fond de plan, compositions de calques et Réduire tous les groupes sont lus, joués et réécrits.
@@ -56,7 +69,7 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 - [x] Marionnette et Déformation de perspective : l'en-tête du panneau Calques et l'Historique restent utilisables. Boîte de
       Déplacement basé sur le contenu : une action dans Calques, Historique, Couches ou Tracés l'abandonne.
 - [ ] Propriétés d'une forme dynamique : L et H y restent en pixels entiers ; comparer ce panneau à PhotoCraft.
-- Décompte du 29 décembre 2026, domaine des objets (formes, tracés, transformations) : 3 038 numéros PhotoCraft, dont environ 676
+- Décompte du 29 décembre 2026, domaine des objets (formes, tracés, transformations) : 3 038 numéros PhotoCraft, dont environ 393
   restent à comparer. C'est un ordre de grandeur, d'après les titres des commits.
 - [x] Texte et navigation, série 430 (`test_429_objetsa.cpp`) : une liste posée hors saisie s'enregistre dans une action (#26175)
       ; barre d'espace tenue, le clic droit ouvre le menu de la Main, ou du Zoom avec Ctrl ou Alt (#11271, #20622) ; le curseur de
