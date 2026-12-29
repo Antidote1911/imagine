@@ -530,7 +530,7 @@ private:
     }
     void fillInto(const Layer& l, Buf& b, bool stroke = false) const
     {
-        const Rect part = doc_.buildingEffectShape() && !stroke ? b.rect.intersected(doc_.bounds()) : b.rect;
+        const Rect part = doc_.buildingEffectShape() && !stroke && !l.fillsPastCanvas() ? b.rect.intersected(doc_.bounds()) : b.rect;
         if (part.empty()) return;
         const FillPaint f(*l.fill, fillFrame(l, doc_.bounds()), c_, stroke || l.shape);
         eachHalf(b.rect, [&](size_t from, int) { fillPlanes(f, part, b.px.data() + from, b.rect); });

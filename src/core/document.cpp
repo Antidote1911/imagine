@@ -3379,7 +3379,7 @@ void Document::drawLayer(int i, Rect r, uint8_t* out, std::ptrdiff_t stride, uin
     if (l.fill) {
         // Calque de remplissage : son contenu calculé ligne par ligne, dosé par le masque
         const Rect frame = fillFrame(l, bounds());
-        const Rect input = buildingEffectShape() ? r.intersected(bounds()) : r;
+        const Rect input = buildingEffectShape() && !l.fillsPastCanvas() ? r.intersected(bounds()) : r;
         // Calque de forme avec un contour : le contour par-dessus le fond, dosé par le seul masque de fusion ; le
         // Fond du panneau Calques ne dose que le fond (PhotoCraft, merge_shape_stroke)
         const bool stroked = l.shape && l.stroke && l.vmask && l.vmask->enabled && l.stroke->width > 0 && l.stroke->opacity > 0;

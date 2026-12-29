@@ -313,6 +313,8 @@ struct Layer : Plane {
     // Forme sans fond : son Fond est alors à 0, et son contour seul fait le calque (PhotoCraft #16271). Sans valeur dès que le Fond ne l'est plus
     bool noFill = false;
     bool unfilled() const { return noFill && shape && fillOpacity == 0; }
+    // Le fond d'une forme inversée continue hors de la zone de travail : ce bord n'en est pas un pour les effets (PhotoCraft #9048)
+    bool fillsPastCanvas() const { return shape && fill && !unfilled() && vmask && vmask->enabled && vmask->inverted; }
     // Un Fond réglé à la main, même à 0 %, laisse à la forme son fond
     void setFillOpacity(uint8_t v)
     {
