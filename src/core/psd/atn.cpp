@@ -2465,7 +2465,7 @@ Mapped map(const Item& it)
     for (const Plain& p : kPlain) {
         if (it.code ? it.event != p.code : it.event != p.name) continue;
         if (!d.items.empty() && (p.command == std::string_view("layer.mergeVisible") || p.command == std::string_view("image.crop") || p.command == std::string_view("select.grow") ||
-                                 p.command == std::string_view("file.save") || p.command == std::string_view("edit.copy")))
+                                 p.command == std::string_view("layer.mergeLayers") || p.command == std::string_view("file.save") || p.command == std::string_view("edit.copy")))
             break; // leurs réglages se lisent plus bas
         if (!d.items.empty() && !(p.target && only(d, {"null"}) && (!d.get("null") || is(refOf(d, "null"), "Lyr ")))) return {};
         return {stepOf(p.command)};
@@ -2688,6 +2688,10 @@ Mapped map(const Item& it)
     if (code == "MrgV") {
         if (!only(d, {"Dplc"}) || !d.get("Dplc")) return {};
         return d.flag("Dplc", false) ? playable({.kind = Op::Kind::StampVisible}) : Mapped{stepOf("layer.mergeVisible")};
+    }
+    if (code == "Mrg2") {
+        if (!only(d, {"Dplc"})) return {};
+        return d.flag("Dplc", false) ? playable({.kind = Op::Kind::StampDown}) : Mapped{stepOf("layer.mergeLayers")};
     }
     if (code == "Cls ") {
         const std::string saving = d.enumValue("Svng");
@@ -3361,6 +3365,7 @@ std::optional<Event> opEvent(const std::vector<Op>& all)
     }
     case K::Fade: return Event{"Fade", "fade", "Fade", std::move(Descriptor().with("Opct", prc(o.v[0])).with("Md  ", mode(o.v[1])))};
     case K::StampVisible: return Event{"MrgV", "mergeVisible", "Merge Visible", std::move(Descriptor().with("Dplc", Value::boolean(true)))};
+    case K::StampDown: return Event{"Mrg2", "mergeLayersNew", "Merge Layers", std::move(Descriptor().with("Dplc", Value::boolean(true)))};
     case K::ShowOnly: return Event{"Shw ", "show", "Show", std::move(Descriptor().with("null", Value::listOf({targetRef("Lyr ")})).with("TglO", Value::boolean(true)))};
     case K::NewText: {
         auto t = unpacked(o.text);

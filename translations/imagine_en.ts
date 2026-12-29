@@ -1395,6 +1395,14 @@
         <source>Cette touche est aussi celle de l&apos;action « %1 » : seule la première de la liste sera lancée.</source>
         <translation>This key also belongs to the “%1” action: only the first one in the list will play.</translation>
     </message>
+    <message>
+        <source>Tampon des calques visibles</source>
+        <translation>Stamp Visible</translation>
+    </message>
+    <message>
+        <source>Estampiller les calques</source>
+        <translation>Stamp Layers</translation>
+    </message>
 </context>
 <context>
     <name>AdjustDialog</name>
@@ -17777,6 +17785,10 @@ Do you want to continue?</translation>
         <source>La correction du format des pixels étire l&apos;affichage, en aperçu seulement. Désactivez-la pour voir l&apos;image dans sa meilleure qualité.</source>
         <translation>Pixel Aspect Ratio Correction stretches the view as a preview only. Turn it off to see the image at its best quality.</translation>
     </message>
+    <message>
+        <source>Impossible d&apos;estampiller : aucun calque n&apos;est visible.</source>
+        <translation>Could not stamp: no layer is visible.</translation>
+    </message>
 </context>
 <context>
     <name>MatchFontDialog</name>
@@ -32097,6 +32109,30 @@ Use higher values to reduce the shakiness of brush strokes</translation>
     <message>
         <source>Symétrie en lignes parallèles</source>
         <translation>Parallel Lines Symmetry</translation>
+    </message>
+    <message>
+        <source>Estampiller vers le bas</source>
+        <translation>Stamp Down</translation>
+    </message>
+    <message>
+        <source>Impossible d&apos;estampiller : aucun calque n&apos;est sélectionné.</source>
+        <translation>Could not stamp: no layer is selected.</translation>
+    </message>
+    <message>
+        <source>Impossible d&apos;estampiller : il n&apos;y a pas de calque en dessous.</source>
+        <translation>Could not stamp: there is no layer below.</translation>
+    </message>
+    <message>
+        <source>Impossible d&apos;estampiller : le calque du dessous n&apos;est pas un calque de pixels.</source>
+        <translation>Could not stamp: the layer below is not a pixel layer.</translation>
+    </message>
+    <message>
+        <source>Impossible d&apos;estampiller : le calque du dessous est verrouillé.</source>
+        <translation>Could not stamp: the layer below is locked.</translation>
+    </message>
+    <message>
+        <source>Impossible d&apos;estampiller : le calque est masqué.</source>
+        <translation>Could not stamp: the layer is hidden.</translation>
     </message>
 </context>
 <context>

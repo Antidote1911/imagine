@@ -3,6 +3,7 @@
 #include "mainwindow_p.h"
 
 #include "core/smartobject.h"
+#include "actionspanel.h"
 #include "panelicons.h"
 
 // Corrections automatiques gardées sur un objet dynamique ; colonnes d'icônes sans limite et panneau rouvert à sa place flottante
@@ -117,6 +118,81 @@ private slots:
         w.command(QStringLiteral("workspace.reset"))->trigger();
         QVERIFY(!dockOf(w, "layers")->isClosed());
         w.close();
+    }
+
+    // Ctrl+Alt+E et Ctrl+Alt+Maj+E, ou Alt et une commande Fusionner : une copie fusionnée, les calques d'origine restent
+    // (PhotoCraft #217)
+    void stampsKeepTheLayers()
+    {
+        MainWindow w;
+        show(w);
+        const auto open = [&w](int selected) {
+            img::Document doc(40, 20);
+            for (int i = 0; i < 3; ++i) {
+                img::Layer l;
+                l.name = std::string("Calque ") + char('1' + i);
+                l.pixels.fillRect({0, 0, 40 - 10 * i, 20}, {static_cast<uint8_t>(i == 0 ? 200 : 0), static_cast<uint8_t>(i == 1 ? 200 : 0), static_cast<uint8_t>(i == 2 ? 200 : 0), 255});
+                doc.restore([&] { auto all = doc.layers(); all.push_back(l); return all; }(), i);
+            }
+            Session* s = w.addDocument(std::move(doc), QStringLiteral("estampe"))->session();
+            if (selected > 1) s->selectAllLayers();
+            return s;
+        };
+        const auto keys = [&w](Qt::KeyboardModifiers m) {
+            w.activateWindow();
+            QTRY_VERIFY(w.isActiveWindow());
+            QTest::keyClick(&w, Qt::Key_E, m);
+        };
+        Session* s = open(1);
+        keys(Qt::ControlModifier | Qt::AltModifier);
+        QCOMPARE(s->doc().layerCount(), 3);
+        QCOMPARE(s->doc().active(), 2);
+        QCOMPARE(int(s->doc().layer(1).pixelAt(5, 5).b), 200);
+        QCOMPARE(int(s->doc().layer(1).pixelAt(25, 5).g), 200);
+        s->undo();
+        QCOMPARE(int(s->doc().layer(1).pixelAt(5, 5).g), 200);
+        s = open(3);
+        keys(Qt::ControlModifier | Qt::AltModifier);
+        QCOMPARE(s->doc().layerCount(), 4);
+        QCOMPARE(QString::fromStdString(s->doc().activeLayer()->name), QStringLiteral("Calque 3 (fusionné)"));
+        QCOMPARE(int(s->doc().activeLayer()->pixelAt(35, 5).r), 200);
+        s = open(1);
+        keys(Qt::ControlModifier | Qt::AltModifier | Qt::ShiftModifier);
+        QCOMPARE(s->doc().layerCount(), 4);
+        QCOMPARE(int(s->doc().activeLayer()->pixelAt(25, 5).g), 200);
+        // Un refus ne change rien
+        s = open(1);
+        s->setActiveLayer(0);
+        const int states = s->history().count();
+        QString why;
+        QVERIFY(!s->stampDown(&why) && why.contains(QStringLiteral("en dessous")));
+        QCOMPARE(s->history().count(), states);
+        // Alt et la commande du menu, dans une action enregistrée, écrite en .atn, relue et rejouée
+        auto* panel = w.findChild<ActionsPanel*>();
+        QVERIFY(panel);
+        const auto restore = qScopeGuard([&, saved = panel->sets()] { panel->stop(); panel->setSets(saved); });
+        panel->setSets({img::ActionSet{"Essai", {img::Action{.name = "A"}}}});
+        panel->select({0, 0, -1});
+        s = open(1);
+        panel->startRecording();
+        for (const char* id : {"layer.mergeLayers", "layer.mergeVisible"}) {
+            QTest::keyPress(&w, Qt::Key_Alt, Qt::AltModifier);
+            w.command(QLatin1String(id))->trigger();
+            QTest::keyRelease(&w, Qt::Key_Alt);
+        }
+        panel->stop();
+        QCOMPARE(s->doc().layerCount(), 4);
+        const std::vector<img::ActionStep> steps = panel->sets()[0].actions[0].steps;
+        QCOMPARE(int(steps.size()), 2);
+        img::atn::Report out, in;
+        const auto sets = img::atn::read(img::atn::write(panel->sets(), out), in);
+        QCOMPARE(int(sets.size()), 1);
+        QCOMPARE(sets[0].actions[0].steps[0].values, steps[0].values);
+        QCOMPARE(sets[0].actions[0].steps[1].values, steps[1].values);
+        s = open(1);
+        QVERIFY(panel->playSteps(sets[0].actions[0].steps));
+        QCOMPARE(s->doc().layerCount(), 4);
+        QCOMPARE(int(s->doc().layer(1).pixelAt(5, 5).b), 200);
     }
 
     // Ton, Contraste et Couleur automatiques changent l'aspect d'un objet dynamique, pas son contenu, et un nouveau rendu garde

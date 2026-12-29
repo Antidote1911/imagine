@@ -1586,6 +1586,34 @@ bool Document::stampVisible(std::string name)
     return true;
 }
 
+// PhotoCraft, stamp_down (#217, #6999) ; le résultat est celui de Fusionner avec le calque inférieur
+Document::Stamp Document::stampDown(int i)
+{
+    const int below = i >= 0 && i < layerCount() ? siblingBelow(i) : -1;
+    if (below < 0) return Stamp::NoneBelow;
+    Layer& low = layers_[static_cast<size_t>(below)];
+    if (low.group || !low.hasPixels() || low.text || low.smart || low.shape || low.fill || low.video || low.frame) return Stamp::NotPixels;
+    if (low.pixelsLocked()) return Stamp::Locked;
+    if (!layers_[static_cast<size_t>(i)].visible) return Stamp::Hidden;
+    std::vector<Layer> part{low};
+    part.insert(part.end(), layers_.begin() + subtreeStart(i), layers_.begin() + i + 1);
+    const int d = depth(i);
+    for (Layer& l : part) l.depth -= d;
+    Layer& base = part.front();
+    base.visible = true;
+    base.clipped = false;
+    base.opacity = base.fillOpacity = 255; // ils restent sur le résultat, comme son mode et ses effets
+    base.style.reset();
+    const Rect area = paintedBounds(part, bounds());
+    low.pixels = with(std::move(part)).nativePixels(low.background ? area.intersected(bounds()) : area, false);
+    low.x = low.y = 0;
+    low.mask.reset();
+    low.vmask.reset();
+    low.advanced = {};
+    low.shared = {};
+    return Stamp::Done;
+}
+
 bool Document::mergedVisible() const
 {
     int visible = 0, all = 0;

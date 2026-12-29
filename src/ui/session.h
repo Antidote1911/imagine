@@ -476,6 +476,8 @@ public:
     void setLayerOpacity(int i, int percent);
     // Tampon des calques visibles : leur image, dans un nouveau calque au-dessus du calque actif (PhotoCraft stampVisible)
     bool stampVisible();
+    // Estampiller vers le bas ; plusieurs calques : une copie d'eux fusionnée dans un nouveau calque au-dessus. Faux : why dit pourquoi
+    bool stampDown(QString* why = nullptr);
     // Afficher ce calque seulement (Alt + clic sur l'œil dans Photoshop) ; une seconde fois rend l'affichage des autres
     bool showOnly(int i);
     std::optional<std::pair<uint8_t, uint8_t>> lockToggle() const; // Ctrl+/ : les verrous à changer et leur valeur

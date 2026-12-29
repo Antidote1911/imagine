@@ -209,7 +209,8 @@ struct Op {
         AlteredVideo, // v[0] : 1 la vidéo modifiée se montre, 0 le métrage
         VideoFile, // text : chemin ; v[0] : 0 un nouveau calque vidéo, 1 le métrage du calque actif
         TextList, // calques de texte choisis ; v[0] : la liste de tous leurs paragraphes (TextContent::List)
-        Last = TextList
+        StampDown, // Estampiller vers le bas, ou les calques choisis dans un nouveau calque
+        Last = StampDown
     };
     static constexpr double kKept = 5e8;
     enum MaskPart { MaskChosen, MaskOperation, MaskInverted, MaskMoved, MaskNamed, MaskEnabled, MaskLinked, MaskDynamic }; // MaskMoved : le décalage ; MaskDynamic : ses réglages dans text (writeDynamicSettings)

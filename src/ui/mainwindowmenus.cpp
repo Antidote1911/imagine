@@ -819,6 +819,10 @@ void MainWindow::createMenus()
                 if (!filterTakesText(id) || prepareTextFilter(id)) reopenLastPlugin();
                 return;
             }
+            // Alt + une commande Fusionner garde les calques d'origine (Photoshop ; PhotoCraft #217)
+            if ((id == QLatin1String("layer.mergeLayers") || id == QLatin1String("layer.mergeVisible")) && QApplication::keyboardModifiers() == Qt::AltModifier &&
+                !(actionsPanel_ && actionsPanel_->playing()))
+                return stampLayers(id == QLatin1String("layer.mergeVisible"));
             const QString commandId = editLast ? lastFilterCommand_ : id;
             const bool announced = recordable && actionsPanel_;
             if (announced) actionsPanel_->noteValues(prefs_.historyLog && prefs_.historyLogDetail == 2 && (prefs_.historyLogTo != 1 || !prefs_.historyLogFile.isEmpty()));

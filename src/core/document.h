@@ -316,6 +316,10 @@ public:
     int emptyPixelLayer() const;
     // Tampon des calques visibles : leur image dans le calque actif s'il est vide, sinon dans un calque neuf au-dessus
     bool stampVisible(std::string name);
+    // Estampiller vers le bas : une copie du calque i fusionnée dans le calque de pixels du dessous, i reste tel quel. Celui du dessous
+    // garde son nom, son mode, son écrêtage, son lien et son œil
+    enum class Stamp { Done, NoneBelow, NotPixels, Locked, Hidden };
+    Stamp stampDown(int i);
 
     // Groupes
     bool isGroup(int i) const { return layers_[static_cast<size_t>(i)].group; }

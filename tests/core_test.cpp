@@ -36365,6 +36365,46 @@ static void testStampVisibleEmptyLayer()
     CHECK(stamped([](Layer& l) { l.mask.emplace(); }) == 3);
 }
 
+// Estampiller vers le bas : le calque du dessous prend la copie et garde le reste (PhotoCraft #217, #6999)
+static void testStampDown()
+{
+    using S = Document::Stamp;
+    const auto make = [](PixelFormat f = {}) {
+        Document d(20, 10);
+        d.addLayer("Fond");
+        d.layer(0).pixels.fillRect({0, 0, 20, 10}, {200, 0, 0, 255});
+        d.addLayer("Bas");
+        d.layer(1).pixels.fillRect({0, 0, 10, 10}, {0, 200, 0, 255});
+        d.addLayer("Haut");
+        d.layer(2).pixels.fillRect({5, 0, 10, 10}, {0, 0, 200, 255});
+        if (f.sample != SampleType::U8) convertDepth(d, f.sample, false, "Fond", "Fond");
+        return d;
+    };
+    for (const SampleType s : {SampleType::U8, SampleType::U16}) {
+        Document d = make({ColorMode::Rgb, s});
+        Layer& low = d.layer(1);
+        low.clipped = true, low.color = 3, low.link = 7, low.opacity = 128, low.blend = BlendMode::Multiply;
+        const uint64_t uid = low.uid;
+        CHECK(d.stampDown(2) == S::Done);
+        CHECK(d.layerCount() == 3 && d.active() == 2 && d.layer(2).pixelAt(6, 5).b == 200 && d.layer(2).pixelAt(2, 5).a == 0);
+        const Layer& l = d.layer(1);
+        CHECK(l.uid == uid && l.name == "Bas" && l.clipped && l.color == 3 && l.link == 7 && l.opacity == 128 && l.blend == BlendMode::Multiply);
+        CHECK(l.pixelAt(2, 5).g == 200 && l.pixelAt(7, 5).b == 200 && l.pixelAt(14, 5).b == 200 && l.pixelAt(18, 5).a == 0);
+    }
+    Document d = make();
+    CHECK(d.stampDown(0) == S::NoneBelow);
+    d.layer(2).visible = false;
+    CHECK(d.stampDown(2) == S::Hidden);
+    d.layer(2).visible = true;
+    d.layer(1).locks = LockPixels;
+    CHECK(d.stampDown(2) == S::Locked);
+    d.layer(1).locks = 0;
+    d.layer(1).visible = false; // masqué, il reçoit la copie et le reste
+    CHECK(d.stampDown(2) == S::Done && !d.layer(1).visible && d.layer(1).pixelAt(7, 5).b == 200);
+    d.layer(1).fill = std::make_shared<FillContent>();
+    CHECK(d.stampDown(2) == S::NotPixels);
+}
+
 // Annuler, rétablir et l'enregistrement .imagine gardent le montage et les images
 static void testVideoHistoryAndFile()
 {
@@ -58656,6 +58696,7 @@ static void testTinyEllipses()
     X(testVideoLayers) \
     X(testVideoFollowsDocument) \
     X(testStampVisibleEmptyLayer) \
+    X(testStampDown) \
     X(testVideoHistoryAndFile) \
     X(testHistoryVisibility) \
     X(testFlatRows) \

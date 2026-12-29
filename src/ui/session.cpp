@@ -3523,6 +3523,37 @@ bool Session::stampVisible()
     return true;
 }
 
+bool Session::stampDown(QString* why)
+{
+    const auto refuse = [&](const QString& reason) {
+        if (why) *why = reason;
+        return false;
+    };
+    const std::vector<int> blocks = doc_.selectedBlocks();
+    if (blocks.size() > 1 && std::ranges::none_of(blocks, [this](int i) { return doc_.layer(i).visible; })) return refuse(tr("Les calques sélectionnés sont tous masqués."));
+    QString label = tr("Estampiller vers le bas");
+    if (blocks.size() > 1) {
+        beforeTargetChange();
+        const QString top = QString::fromStdString(doc_.layer(blocks.back()).name);
+        doc_.setActive(img::stampEntries(doc_, blocks, tr("%1 (fusionné)").arg(top).toStdString()));
+        editingMask_ = false;
+        label = tr("Estampiller les calques");
+    } else {
+        if (!doc_.hasActive()) return refuse(tr("Impossible d'estampiller : aucun calque n'est sélectionné."));
+        switch (doc_.stampDown(doc_.active())) {
+        case img::Document::Stamp::Done: break;
+        case img::Document::Stamp::NoneBelow: return refuse(tr("Impossible d'estampiller : il n'y a pas de calque en dessous."));
+        case img::Document::Stamp::NotPixels: return refuse(tr("Impossible d'estampiller : le calque du dessous n'est pas un calque de pixels."));
+        case img::Document::Stamp::Locked: return refuse(tr("Impossible d'estampiller : le calque du dessous est verrouillé."));
+        case img::Document::Stamp::Hidden: return refuse(tr("Impossible d'estampiller : le calque est masqué."));
+        }
+    }
+    emit layersChanged();
+    emit pixelsChanged(docRect());
+    commit(label);
+    return true;
+}
+
 bool Session::showOnly(int i)
 {
     if (i < 0 || i >= doc_.layerCount()) return false;

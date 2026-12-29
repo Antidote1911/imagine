@@ -1077,6 +1077,9 @@ void MainWindow::createBars()
         if (!s || currentCanvas()->isStroking() || !canPaint(s, true)) return;
         if (const QString why = s->fillHistory({}, tr("Remplir")); !why.isEmpty()) QMessageBox::warning(this, tr("Remplir"), why);
     });
+    // Une copie fusionnée, sans toucher aux calques d'origine (Photoshop ; PhotoCraft #217)
+    key("Ctrl+Alt+Shift+E", [this] { stampLayers(true); });
+    key("Ctrl+Alt+E", [this] { stampLayers(false); });
     // « \ » : le masque de fusion du calque actif en surimpression, ou l'image (Photoshop)
     key("\\", [this] {
         if (Session* s = currentSession(); s && s->hasMask()) s->setMaskView(s->maskView() ? 0 : 2); // du noir et blanc, l'image (PhotoCraft #19800)

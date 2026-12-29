@@ -1062,6 +1062,7 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op, bool dialog)
         s->growSelection(qRound(op.v[0]), tools_.wand.allLayers, true);
         return true;
     case Kind::StampVisible: return s->stampVisible();
+    case Kind::StampDown: return s->stampDown();
     case Kind::AlignCanvas: return s->alignLayers(static_cast<int>(op.v[0]), nullptr, true);
     case Kind::ShowOnly: return s->showOnly(active);
     case Kind::MoveTo: {

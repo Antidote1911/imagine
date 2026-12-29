@@ -7,6 +7,7 @@
 #include "brushsettingspanel.h"
 #include "canvaswidget.h"
 #include "channeldialogs.h"
+#include "actionrecorder.h"
 #include "channelspanel.h"
 #include "clonesourcepanel.h"
 #include "colordialogs.h"
@@ -1264,6 +1265,18 @@ void MainWindow::flattenImage()
         if (skip->isChecked()) QSettings().setValue(QStringLiteral("layers/skipFlattenHidden"), true);
     }
     s->flatten();
+}
+
+void MainWindow::stampLayers(bool visible)
+{
+    if (CanvasWidget* c = currentCanvas(); c && c->isTransforming()) return statusBar()->showMessage(tr("Terminez d'abord la transformation en cours."), 5000);
+    else if (c && c->isEditingText()) c->commitText();
+    Session* s = idleSession();
+    if (!s) return;
+    s->finishLate();
+    QString why = tr("Impossible d'estampiller : aucun calque n'est visible.");
+    if (visible ? s->stampVisible() : s->stampDown(&why)) return recorder::add({.kind = visible ? recorder::Kind::StampVisible : recorder::Kind::StampDown});
+    statusBar()->showMessage(why, 5000);
 }
 
 // Rotation de l'image ne fait rien sous la boîte de transformation, qui resterait en place (PhotoCraft #30410)

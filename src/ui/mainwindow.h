@@ -1132,6 +1132,7 @@ private:
     void newAdjustmentLayer(img::Adjustment::Kind kind, bool ask);
     void newLayerDialog(); // Calque › Nouveau › Calque… : la boîte Nouveau calque
     void fadeDialog();     // Edition › Atténuer…
+    void stampLayers(bool visible); // Tampon des calques visibles ; sinon Estampiller vers le bas
     void strokeDialog();   // Edition › Contour…
     void duplicateImage();
     void newHistoryDocument(int index, bool snapshot);
