@@ -40,6 +40,12 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 ### Après la version 0.47.0
 
+- [x] Fichiers et actions, série 426 (`test_425_fichiers.cpp`) : format ICO d'Exporter sous, 256 pixels au plus (#4744) ;
+      chrominance entière des JPEG exportés dès le cran 5 ou au-delà de 50 %, tables du cran 6 relevées dans Photoshop (#13722,
+      #4823) ; WebP enregistré comme il est venu, sans perte pour un autre document (#4032) ; nom d'une action modifié sur place
+      (#2769) ; réglages d'Image › Réglages enregistrés en entier dans une étape ; étapes `.atn` Flou de forme, Remplacement de
+      couleur et Correspondance de couleurs jouées et réécrites ; rails colorés (#9550) et pointes de l'histogramme (#7419) de
+      Camera Raw.
 - [x] Calques, série 426 (`test_425_calques.cpp`) : Échap pendant le glisser sur les yeux du panneau Couches, sans état
       d'historique laissé, ici comme dans Calques et Compositions ; contour en dégradé d'un groupe pris dans un plan de travail
       (#26256) ; verrous des pixels et de la transparence (#4892) ; clic sur l'aperçu du recadrage (#21144) ; Rechercher les
@@ -80,9 +86,10 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       de Dispersion (#29756) ; étapes `.atn` jouées et réécrites : Tons foncés/Tons clairs, Peinture à l'huile, Correspondance de
       la couleur sans source, Recouvrement, Zone de mise au point, Sélectionner le ciel, Supprimer l'arrière-plan (#5830, #10609,
       #10610, #25767) ; échantillons de couleur qui suivent la rotation paramétrée (#7372).
-- [ ] Étapes `.atn` encore gardées sans être jouées : Séparer les couches, Fusionner la couche de ton direct, Flou de forme,
-      Remplacement de couleur, Correspondance de couleurs, Recouvrement à largeur fractionnaire.
-- [ ] Exporter sous n'a pas le format ICO (#4744). Pas comparés : #2393, #6595, #5806, #1114, #2383, #11229.
+- [ ] Étapes `.atn` encore gardées sans être jouées : Séparer les couches, Fusionner la couche de ton direct, Flou de forme avec
+      une forme nommée, Remplacement de couleur d'une couleur choisie seule, Correspondance de couleurs avec un profil,
+      Recouvrement à largeur fractionnaire.
+- [ ] Fichiers, à comparer : #2393, #6595, #5806, #1114, #2383, #11229.
 - [x] Panneaux et vue (`test_424_objetsb.cpp`) : Navigation garde son image pendant un trait (#1631) ; compte sans cache de
       l'Histogramme gardé d'un calque à l'autre (#125) ; Suppr et Renommer dans l'Historique ; molette avec Maj, Alt ou Ctrl et
       geste qui sort d'un champ de la barre d'options (#19749, #5473) ; ajustement d'ouverture refait si la fenêtre change encore

@@ -2107,6 +2107,12 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - A document opens at the zoom stop that shows all of it. **Fit on Screen** then fills the view exactly.
 - In Fixed Size, type a value with its unit (`5 cm`) and the field switches to that unit.
 - The panels button in the **Type** options bar shows or hides the Character panel.
+- **Export As** ICO takes images of 256 × 256 pixels at most.
+- A WebP file is saved the way it came: lossless, or at its estimated quality. Any other document is saved as lossless
+  WebP.
+- Double-click an action's name to edit it in place. Enter or Tab keeps it, Esc drops it.
+- In **Camera Raw**, the temperature, tint and Color Mixer sliders show their colours. A spike in the histogram no
+  longer flattens the rest.
 - In the **Character** panel, an out-of-range value is replaced by the closest one.
 - Type: Horizontal and Vertical Type and the two Type Mask tools (`T`): a click starts point text, a drag a paragraph box; font, style, size, anti-aliasing, alignment and colour in the options bar and in the floating Contextual Task Bar under the text being typed (font, size, colour, alignment, Warp Text; drag it by its grip, pin or reset its position, Window › Contextual Task Bar); Ctrl+Enter or Esc commits, Ctrl+. cancels; text layers stay editable through resizing and transforms; Type menu: anti-aliasing, orientation, Create Work Path, Convert to Shape, point/paragraph conversion, Rasterize Type Layer
 - While editing text, Alt+Backspace and Alt+Delete delete a word. Ctrl+Shift+L, C, R, J or F aligns the whole text left,
@@ -2621,7 +2627,7 @@ The `methods` method lists them all. With `--port`, the program listens on a por
   **Export As** and **Quick Export** can omit these fields or keep only the author, position and rights.
   Image Processor keeps the copyright notice and status in JPEG files.
   The **GPS Data** page shows the position, altitude, direction and time stamp stored in the photo.
-- File › Export › Export As and Layer › Export As (PNG, JPG, GIF, SVG, WebP; image and canvas size, Scale All with suffixes)
+- File › Export › Export As and Layer › Export As (PNG, JPG, GIF, SVG, WebP, ICO; image and canvas size, Scale All with suffixes)
   When exporting multiple files, choose which layer and size to preview. Side by Side compares
   the image before compression with the decoded file at the same dimensions. Scroll to zoom around
   the pointer and drag to pan both views together. Use 100% to inspect individual pixels or double-click

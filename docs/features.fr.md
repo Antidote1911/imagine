@@ -2275,6 +2275,12 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Un document s'ouvre au palier de zoom qui le montre en entier. **Taille écran** remplit ensuite la vue exactement.
 - En Taille fixe, tapez une valeur avec son unité (`5 cm`) : le champ passe à cette unité.
 - Le bouton des panneaux de la barre d'options de l'outil **Texte** affiche ou masque le panneau Caractère.
+- **Exporter sous** en ICO accepte des images de 256 × 256 pixels au plus.
+- Un fichier WebP s'enregistre comme il est venu : sans perte, ou à sa qualité estimée. Un autre document s'enregistre
+  en WebP sans perte.
+- Double-cliquez sur le nom d'une action pour le modifier sur place. Entrée ou Tab le valide, Échap l'abandonne.
+- Dans **Camera Raw**, les curseurs de température, de teinte et du Mélangeur de couleurs montrent leurs couleurs. Une
+  pointe de l'histogramme n'écrase plus le reste.
 - Dans le panneau **Caractère**, une valeur hors plage est remplacée par la plus proche.
 - Texte : outils Texte horizontal et vertical et les deux Masques de texte (`T`) : un clic pose un texte de point, un glisser un cadre de paragraphe ; police, style, taille, lissage, alignement et couleur dans la barre d'options et dans la barre des tâches contextuelle qui flotte sous le texte saisi (police, corps, couleur, alignement, texte déformé ; déplacée par sa poignée, position épinglée ou réinitialisée, Fenêtre › Barre des tâches contextuelle) ; Ctrl + Entrée ou Échap valide, Ctrl + . annule ; les calques de texte restent modifiables après une taille d'image ou une transformation ; menu Texte : lissage, orientation, Créer un tracé de travail, Convertir en forme, conversion point/paragraphe, Pixelliser le calque de texte
 - Pendant la saisie d'un texte, Alt+Retour arrière et Alt+Suppr effacent un mot. Ctrl+Maj+L, C, R, J ou F aligne tout le
@@ -2831,7 +2837,7 @@ assistant.
   Dans **Exporter sous** et **Exportation rapide**, vous pouvez retirer ces informations ou ne garder que
   l’auteur, sa fonction et les droits. Le Processeur d’images garde la mention de copyright et son statut en JPEG.
   La page **Données GPS** montre la position, l’altitude, la direction et l’heure enregistrées dans la photo.
-- Fichier › Exportation › Exporter sous et Calque › Exporter sous (PNG, JPG, GIF, SVG, WebP ; taille de l'image et de la zone de travail, Tout mettre à l'échelle avec suffixes)
+- Fichier › Exportation › Exporter sous et Calque › Exporter sous (PNG, JPG, GIF, SVG, WebP, ICO ; taille de l'image et de la zone de travail, Tout mettre à l'échelle avec suffixes)
   Choisissez le calque et la taille à examiner quand plusieurs fichiers sont prévus. « Côte à côte »
   compare l’image avant compression au fichier relu, aux mêmes dimensions. La molette zoome autour du
   pointeur et le glisser déplace les deux vues ensemble. « 100 % » montre les pixels du fichier.
