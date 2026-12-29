@@ -2053,7 +2053,12 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - The **Paragraph Styles** panel asks before it deletes a style.
 - Drag along the eyes in the **Layers** panel to show or hide several rows at once: each takes the state of the first one, in a
   single history step.
-- Esc during that drag gives each row back its previous state.
+- Esc during that drag gives each row back its previous state and leaves nothing in the history. The same goes for the
+  **Channels** panel.
+- Opacity and Fill: a typed value applies with Enter or Tab. Tab moves from one field to the other.
+- Locking a layer's pixels replaces its transparency lock.
+- During a crop, a click on a row of the **Layers** panel commits the frame and acts on the layer in that place.
+- The name of the active layer's artboard is bold.
 - Drag smart filters onto a pixel, type, shape or fill layer: it becomes a smart object and takes them, in a single
   step. With Alt, they are copied.
 - **Layer Comps** panel: three marks at the right of each row show whether it applies visibility, position and

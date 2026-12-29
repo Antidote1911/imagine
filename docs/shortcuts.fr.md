@@ -215,7 +215,8 @@ Ctrl+Z alterne entre l’état de départ et l’état atteint.
 | Tab, Maj + Tab (nom d'un calque) | nommer le calque suivant, le précédent |
 | Ctrl + Maj, Ctrl + Alt, Ctrl + Maj + Alt + clic sur une vignette (panneau Calques) | ajouter à la sélection, en soustraire, ne garder que la partie commune |
 | Glisser sur les yeux (panneau Calques) | afficher ou masquer plusieurs lignes |
-| Échap pendant un glisser sur les yeux (panneau Calques) | rendre les états d'avant |
+| Échap pendant un glisser sur les yeux (panneaux Calques et Couches) | rendre les états d'avant |
+| Tab, Maj+Tab (Opacité et Fond du panneau Calques) | valider et passer à l'autre champ |
 | Ctrl + clic, Maj + clic sur une ligne (panneau Calques) | ajouter un calque à la sélection, sélectionner une plage |
 | `Alt+]` et `Alt+[` | sélectionner le calque au-dessus ou au-dessous, en sautant le contenu des groupes fermés |
 | `Alt+Maj+]` et `Alt+Maj+[` | ajouter le calque au-dessus ou au-dessous à la sélection |

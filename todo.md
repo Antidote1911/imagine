@@ -40,6 +40,14 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 ### Après la version 0.47.0
 
+- [x] Calques, série 426 (`test_425_calques.cpp`) : Échap pendant le glisser sur les yeux du panneau Couches, sans état
+      d'historique laissé, ici comme dans Calques et Compositions ; contour en dégradé d'un groupe pris dans un plan de travail
+      (#26256) ; verrous des pixels et de la transparence (#4892) ; clic sur l'aperçu du recadrage (#21144) ; Rechercher les
+      calques et la sélection (#13157) ; Tab entre Opacité et Fond (#19889, #19890) ; nom du plan actif en gras (#25454) ;
+      document « Sans titre N » (#14608).
+- [ ] Calques : info-bulle sur la vignette d'un calque de texte (#27148) ; message d'OpenRaster pour un masque vectoriel désactivé
+      (#22849) ; le cadre du contour gardé par #26256 n'est pas écrit dans un PSD. À comparer : #21727, #15094, #21339, #25718,
+      #20747, #20748, #18634, #12011.
 - [x] Texte et transformation, série 426 (`test_424_objetsa.cpp`) : cadre des calques entiers pour plusieurs calques ou des
       calques liés, aussi avec les contrôles de l'outil Déplacement (#25373) ; clics à la suite dans la barre des tâches réunis en
       un pas (#19622) ; clic droit loin de la boîte (#16729) ; noms du menu pour un tracé (#16730, #12913) ; ouverture au palier
@@ -178,7 +186,6 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       (#16445). Un PSD écrit par Imagine jusqu'à la série 424 avec une telle déformation peut se rouvrir à une autre taille ou
       place.
 - [ ] PSD : #10809 et #16445 pas essayés avec un fichier de Photoshop.
-- [ ] Calques, à comparer : #26256, #2144, #21144, #4892 ; Échap pendant le glisser sur les yeux du panneau Couches.
 - [x] Texte et transformation (`test_418_objetsa.cpp`) : Déformation cochée sur un objet dynamique déformé (#9798) ; boîte d'un
       texte masqué (#20036) ; symétries d'une boîte déformée (#20787) ; Colonnes dans le Recadrage (#16812) ; style de paragraphe
       de base gardé dans un PSD (#31482), pas relu dans Photoshop ; césure et espacements de départ gardés dans le `.imagine` ; un

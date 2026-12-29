@@ -2220,7 +2220,13 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Le panneau **Styles de paragraphes** demande avant de supprimer un style.
 - Glissez le long des yeux du panneau **Calques** pour afficher ou masquer plusieurs lignes d'un coup : chacune prend l'état de la
   première, en une seule étape d'historique.
-- Échap pendant ce glisser rend à chaque ligne son état d'avant.
+- Échap pendant ce glisser rend à chaque ligne son état d'avant et ne laisse rien dans l'historique. De même dans le
+  panneau **Couches**.
+- Opacité et Fond : la valeur tapée s'applique avec Entrée ou Tab. Tab passe d'un champ à l'autre.
+- Verrouiller les pixels d'un calque remplace le verrou de la transparence.
+- Pendant un recadrage, un clic sur une ligne du panneau **Calques** valide le cadre et agit sur le calque à cette
+  place.
+- Le nom du plan de travail du calque actif est en gras.
 - Glissez des filtres dynamiques sur un calque de pixels, de texte, de forme ou de remplissage : il devient un objet
   dynamique et les reçoit, en une seule étape. Avec Alt, ils sont copiés.
 - Panneau **Compositions de calques** : trois marques à droite de chaque ligne disent si elle applique la visibilité, la

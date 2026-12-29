@@ -214,7 +214,8 @@ and the state you reached.
 | Tab, Shift + Tab (layer name) | name the next layer, the previous one |
 | Ctrl + Shift, Ctrl + Alt, Ctrl + Shift + Alt + click on a thumbnail (Layers panel) | add to the selection, subtract from it, intersect with it |
 | Drag along the eyes (Layers panel) | show or hide several rows |
-| Esc during a drag along the eyes (Layers panel) | restore the previous states |
+| Esc during a drag along the eyes (Layers and Channels panels) | restore the previous states |
+| Tab, Shift+Tab (Opacity and Fill in the Layers panel) | commit and move to the other field |
 | Ctrl + click, Shift + click on a row (Layers panel) | add a layer to the selection, select a range |
 | `Alt+]` and `Alt+[` | select the layer above or below, skipping the contents of collapsed groups |
 | `Alt+Shift+]` and `Alt+Shift+[` | add the layer above or below to the selection |
