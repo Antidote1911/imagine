@@ -5219,9 +5219,9 @@ bool Session::focusAreaSelectsNothing() const
     return l && l->group && !l->artboard && !l->frame && !doc_.hasSelection() && !focusAreaMerged();
 }
 
-bool Session::selectSky()
+bool Session::selectSky(bool allLayers)
 {
-    const auto region = img::selectSky(smartSampler(doc_, true), doc_.width(), doc_.height());
+    const auto region = img::selectSky(smartSampler(doc_, allLayers), doc_.width(), doc_.height());
     if (!region) return false;
     setSelection(regionMask(*region, doc_.width(), doc_.height()), tr("Ciel"));
     return true;

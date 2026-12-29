@@ -604,6 +604,16 @@ void MainWindow::selectSubject(bool allLayers)
     if (!found) statusBar()->showMessage(tr("Aucun sujet trouvé."), 5000);
 }
 
+void MainWindow::selectSky(bool allLayers)
+{
+    Session* s = idleSession();
+    if (!s) return;
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+    const bool found = s->selectSky(allLayers);
+    QApplication::restoreOverrideCursor();
+    if (!found) statusBar()->showMessage(tr("Aucun ciel trouvé."), 5000);
+}
+
 // Lissage et OpenType sur un seul calque de texte, tout verrouillé par lui-même : l'alerte de l'outil Texte (PhotoCraft #32315,
 // #32345)
 bool MainWindow::lockedTextAlert()

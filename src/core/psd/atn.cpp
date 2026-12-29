@@ -382,6 +382,7 @@ constexpr Plain kPlain[] = {
     {"Rvrt", "revert", "Revert", "file.revert"},
     {"save", "save", "Save", "file.save"},
     {"NTSC", "NTSC", "NTSC Colors", "filter.video.ntscColors"},
+    {"", "removeBackground", "Remove Background", "layer.removeBackground", false, true}, // PhotoCraft #10610
 };
 
 // Les noms des évènements dont le code est aussi la classe d'un filtre ou d'un réglage, ou lu plus bas
@@ -404,7 +405,7 @@ constexpr std::pair<const char*, const char*> kNames[] = {
     {"Fl  ", "fill"}, {"copy", "copyEvent"}, {"Lnk ", "link"}, {"Grdn", "gradientClassEvent"}, {"Hd  ", "hide"}, {"Shw ", "show"}, {"Exch", "exchange"},
     {"Add ", "add"}, {"Sbtr", "subtract"}, {"Intr", "intersect"}, {"AddT", "addTo"}, {"SbtF", "subtractFrom"}, {"IntW", "intersectWith"}, {"IntW", "interfaceWhite"},
     {"Crop", "crop"}, {"Trnf", "transform"}, {"Ply ", "play"}, {"Strk", "stroke"}, {"Fade", "fade"}, {"Cls ", "close"}, {"Cler", "clearEvent"},
-    {"Btch", "batch"}, {"ASty", "applyStyle"}, {"GdMp", "gradientMapEvent"}, {"MrgV", "mergeVisible"}, {"Grow", "grow"}, {"Dslc", "deselect"},
+    {"Btch", "batch"}, {"ASty", "applyStyle"}, {"GdMp", "gradientMapEvent"}, {"MrgV", "mergeVisible"}, {"Grow", "grow"}, {"Dslc", "deselect"}, {"Trap", "trap"},
 };
 
 std::string codeOf(const Item& it)
@@ -2160,6 +2161,138 @@ std::string flameEvent(const ActionStep& s)
     }
 }
 
+// Réglages d'une boîte, relus champ par champ : le nombre, son curseur le suit (« - »)
+void field(std::vector<std::string>& values, double v) { values.insert(values.end(), {"s:" + numberText(v), "-"}); }
+
+// Les nombres et les cases d'une boîte enregistrée, dans leur ordre ; vide si l'un d'eux n'est pas dit
+struct Fields {
+    std::vector<double> numbers;
+    std::vector<bool> boxes;
+};
+std::optional<Fields> fieldsOf(const std::vector<std::string>& values)
+{
+    Fields f;
+    for (const std::string& v : values) {
+        if (v.starts_with("b:")) f.boxes.push_back(v == "b:1");
+        if (!v.starts_with("s:")) continue;
+        double n = 0;
+        const auto r = std::from_chars(v.data() + 2, v.data() + v.size(), n);
+        if (r.ec != std::errc() || r.ptr != v.data() + v.size() || !std::isfinite(n)) return std::nullopt;
+        f.numbers.push_back(n);
+    }
+    return f;
+}
+
+// Tons foncés/Tons clairs (PhotoCraft #5830) : chaque clé par son code ou par son nom ; absente, elle garde le réglage par défaut
+constexpr const char* kShadowTones[2][2] = {{"sdwM", "shadowMode"}, {"hglM", "highlightMode"}};
+constexpr const char* kShadowTone[3][2] = {{"Amnt", "amount"}, {"Wdth", "width"}, {"Rds ", "radius"}};
+constexpr const char* kShadowRest[4][2] = {{"ClrC", "colorCorrection"}, {"Cntr", "center"}, {"BlcC", "blackClip"}, {"WhtC", "whiteClip"}};
+Mapped shadowsStep(const Descriptor& d)
+{
+    const ShadowsHighlights p;
+    const float usual[2][3] = {{p.shadowAmount, p.shadowTone, p.shadowRadius}, {p.highlightAmount, p.highlightTone, p.highlightRadius}};
+    const float rest[4] = {p.color, p.midtone, p.blackClip, p.whiteClip};
+    const float low[4] = {-100, -100, 0, 0}, high[4] = {100, 100, 50, 50};
+    const auto read = [](const Descriptor* of, const char* const (&key)[2], float absent) {
+        const auto v = of ? of->number(key[0]) : std::nullopt;
+        return v ? *v : of ? of->number(key[1]).value_or(std::round(absent * 1000.0) / 1000) : absent;
+    };
+    std::vector<std::string> values{"-"};
+    for (size_t t = 0; t < 2; ++t) {
+        const Descriptor* tone = d.obj(kShadowTones[t][0]);
+        if (!tone) tone = d.obj(kShadowTones[t][1]);
+        for (size_t i = 0; i < 3; ++i) field(values, std::clamp(read(tone, kShadowTone[i], usual[t][i]), 0.0, i == 2 ? 2500.0 : 100.0));
+    }
+    for (size_t i = 0; i < 4; ++i) field(values, std::clamp(read(&d, kShadowRest[i], rest[i]), double(low[i]), double(high[i])));
+    return {stepOf("image.adjustments.shadowsHighlights", std::move(values), true)};
+}
+std::optional<Descriptor> shadowsTo(const std::vector<std::string>& values)
+{
+    const auto f = fieldsOf(values);
+    if (!f || f->numbers.size() != 10) return std::nullopt;
+    const auto& n = f->numbers;
+    const auto whole = [](double v) { return Value::integer(static_cast<int32_t>(std::lround(v))); };
+    Descriptor d;
+    for (size_t t = 0; t < 2; ++t)
+        d.with(kShadowTones[t][0], Value::obj(std::move(Descriptor("adaptCorrectTones").with("Amnt", Value::unit("#Prc", n[t * 3])).with("Wdth", Value::unit("#Prc", n[t * 3 + 1])).with("Rds ", whole(n[t * 3 + 2])))));
+    return std::move(d.with("BlcC", Value::dbl(n[8])).with("WhtC", Value::dbl(n[9])).with("Cntr", whole(n[7])).with("ClrC", whole(n[6])));
+}
+
+// Peinture à l'huile (PhotoCraft #10610) : une clé absente prend la valeur de Photoshop, qui n'est pas celle de la boîte.
+// Les nombres sont des doubles sans unité, l'angle un entier ; autre chose garde l'étape sans la jouer.
+Mapped oilPaintStep(const Descriptor& d)
+{
+    struct Key {
+        const char* key;
+        double absent, low, high;
+        Value::Type type = Value::Type::Double;
+    };
+    static constexpr Key keys[] = {{"stylization", 4, .1, 10}, {"cleanliness", 2.3, 0, 10}, {"brushScale", .8, .1, 10}, {"microBrush", 10, 0, 10},
+                                   {"LghD", -60, -180, 180, Value::Type::Integer}, {"specularity", 1.3, 0, 10}};
+    if (!only(d, {"lightingOn", "stylization", "cleanliness", "brushScale", "microBrush", "LghD", "specularity"})) return {};
+    const Value* light = d.get("lightingOn");
+    if (light && light->type != Value::Type::Boolean) return {};
+    std::vector<std::string> values{"-"};
+    for (const Key& k : keys) {
+        const Value* v = d.get(k.key);
+        if (v && (v->type != k.type || !std::isfinite(v->number))) return {};
+        if (k.key == std::string_view("LghD")) values.push_back(d.flag("lightingOn", true) ? "b:1" : "b:0");
+        field(values, std::clamp(v ? v->number : k.absent, k.low, k.high));
+    }
+    return {stepOf("filter.stylize.oilPaint", std::move(values), true)};
+}
+std::optional<Descriptor> oilPaintTo(const std::vector<std::string>& values)
+{
+    const auto f = fieldsOf(values);
+    if (!f || f->numbers.size() != 6 || f->boxes.empty() || std::fmod(f->numbers[4], 1) != 0) return std::nullopt;
+    const auto& n = f->numbers;
+    Descriptor d;
+    d.with("lightingOn", Value::boolean(f->boxes.back()));
+    d.with("stylization", Value::dbl(n[0])).with("cleanliness", Value::dbl(n[1])).with("brushScale", Value::dbl(n[2])).with("microBrush", Value::dbl(n[3]));
+    return std::move(d.with("LghD", Value::integer(static_cast<int32_t>(n[4]))).with("specularity", Value::dbl(n[5])));
+}
+
+// Correspondance de la couleur sans source (PhotoCraft #10609, #25767). Celle qui part d'une autre image ne la nomme pas : elle
+// est gardée. Sans clé « selection », la case Ignorer la sélection était cochée.
+constexpr std::pair<const char*, int> kMatchColor[] = {{"Lght", 100}, {"ClrR", 100}, {"Fade", 0}};
+Mapped matchColorStep(const Descriptor& d)
+{
+    const auto on = [&](const char* key) { return !d.get(key) || (d.get(key)->type == Value::Type::Boolean && d.flag(key, false)); };
+    if (!only(d, {"Lght", "ClrR", "Fade", "noReference", "selection"}) || !on("noReference") || !on("selection")) return {};
+    std::vector<std::string> values{"-", d.get("selection") ? "b:0" : "b:1"};
+    for (const auto& [key, absent] : kMatchColor) {
+        const Value* v = d.get(key);
+        const double low = key == std::string_view("Fade") ? 0 : 1, high = low == 0 ? 100 : 200;
+        if (v && (v->type != Value::Type::Integer || v->number < low || v->number > high)) return {};
+        field(values, v ? v->number : absent);
+    }
+    values.insert(values.end(), {"b:0", "-", "-", "c:0"});
+    return {stepOf("image.adjustments.matchColor", std::move(values), true)};
+}
+std::optional<Descriptor> matchColorTo(const std::vector<std::string>& values)
+{
+    const auto f = fieldsOf(values);
+    const auto source = std::ranges::find_if(values, [](const std::string& v) { return v.starts_with("c:"); });
+    // Les cases : Aperçu si elle est dite, Ignorer la sélection, Neutraliser, puis celles de la sélection, sans effet sans source
+    if (!f || f->numbers.size() != 3 || source == values.end() || *source != "c:0") return std::nullopt;
+    const size_t first = static_cast<size_t>(std::ranges::find_if(values, [](const std::string& v) { return v.starts_with("s:"); }) - values.begin());
+    const auto neutral = std::find_if(values.begin() + static_cast<std::ptrdiff_t>(first), values.end(), [](const std::string& v) { return v.starts_with("b:"); });
+    if (first == 0 || !values[first - 1].starts_with("b:") || neutral == values.end() || *neutral != "b:0") return std::nullopt;
+    Descriptor d;
+    for (size_t i = 0; i < 3; ++i) {
+        if (std::fmod(f->numbers[i], 1) != 0) return std::nullopt;
+        d.with(kMatchColor[i].first, Value::integer(static_cast<int32_t>(f->numbers[i])));
+    }
+    d.with("noReference", Value::boolean(true));
+    if (values[first - 1] == "b:0") d.with("selection", Value::boolean(true));
+    return d;
+}
+
+// Zone de mise au point sans réglage : plage et bruit automatiques, vers la sélection (PhotoCraft #10610)
+const std::vector<std::string> kFocusArea{"-", "-", "-", "b:1", "-", "b:1", "b:0", "c:0"};
+
+constexpr double kMaxTrap = 32767;
+
 Mapped map(const Item& it)
 {
     static const Descriptor none;
@@ -2186,6 +2319,19 @@ Mapped map(const Item& it)
         return {stepOf(kActionStopCommand, {d.flag("Cntn", false) ? "1" : "0", message})};
     }
     if (code == "autoCutout" && only(d, {"sampleAllLayers"})) return d.flag("sampleAllLayers", false) ? Mapped{stepOf("select.subject")} : playable({.kind = Op::Kind::Subject}); // la commande prend tous les calques
+    if (code == "adaptCorrect") return shadowsStep(d);
+    if (code == "oilPaint") return oilPaintStep(d);
+    if (code == "matchColor") return matchColorStep(d);
+    if (code == "focusMask") return d.items.empty() ? Mapped{stepOf("select.focusArea", kFocusArea, true)} : Mapped{};
+    // Ciel, sur le calque actif seul quand l'étape ne dit rien (PhotoCraft #10610)
+    if (code == "selectSky" && only(d, {"sampleAllLayers"}) && (!d.get("sampleAllLayers") || d.get("sampleAllLayers")->type == Value::Type::Boolean))
+        return d.flag("sampleAllLayers", false) ? Mapped{stepOf("select.sky")} : playable({.kind = Op::Kind::Subject, .v = {1}});
+    // Recouvrement : des pixels entiers, au moins un, 32 767 au plus (PhotoCraft #10609)
+    if (code == "Trap" && only(d, {"Wdth"})) {
+        const Value* w = d.get("Wdth");
+        if (w && (w->type != Value::Type::Unit || w->text != "#Pxl" || !(w->number >= 1) || std::fmod(w->number, 1) != 0)) return {};
+        return {stepOf("image.trap", {"s:" + numberText(w ? std::min(w->number, kMaxTrap) : 1)}, true)};
+    }
     if (code == "ASty") { // un clic dans le panneau Styles : le style, par son nom, sur les calques choisis
         const auto style = refOf(d, "null");
         if (!style || style->kind != "name" || style->classId != "Styl" || !only(d, {"null", "T   "}) || (d.get("T   ") && !is(refOf(d, "T   "), "Lyr "))) return {};
@@ -3351,6 +3497,19 @@ std::optional<Event> eventOf(const ActionStep& s)
         return Event{"", kFitEvent, "Fit Image", std::move(d)};
     }
     if (s.command == "select.subject") return Event{"", "autoCutout", "Select Subject", std::move(Descriptor().with("sampleAllLayers", Value::boolean(true)))};
+    if (s.command == "select.sky") return Event{"", "selectSky", "Sky", std::move(Descriptor().with("sampleAllLayers", Value::boolean(true)))};
+    if (s.command == "select.focusArea" && s.values.size() == kFocusArea.size() &&
+        std::ranges::equal(std::span(s.values).subspan(5), std::span(kFocusArea).subspan(5)) && s.values[3] == kFocusArea[3])
+        return Event{"", "focusMask", "Focus Area", Descriptor()};
+    if (s.command == "image.trap")
+        if (const auto f = fieldsOf(s.values); f && f->numbers.size() == 1)
+            return Event{"Trap", "trap", "Trap", std::move(Descriptor().with("Wdth", Value::unit("#Pxl", f->numbers[0])))};
+    const auto settings = [&](const char* name, const char* label, std::optional<Descriptor> to) {
+        return to ? std::optional(Event{"", name, label, std::move(to)}) : std::nullopt;
+    };
+    if (s.command == "image.adjustments.shadowsHighlights") return settings("adaptCorrect", "Shadows/Highlights", shadowsTo(s.values));
+    if (s.command == "filter.stylize.oilPaint") return settings("oilPaint", "Oil Paint", oilPaintTo(s.values));
+    if (s.command == "image.adjustments.matchColor") return settings("matchColor", "Match Color", matchColorTo(s.values));
     if (s.command == "layer.createClippingMask" && !s.values.empty()) {
         if (s.values[0] == kClippingOff) return Event{"Ungr", "ungroup", "Release Clipping Mask", onLayer()};
         return Event{"GrpL", "groupEvent", "Create Clipping Mask", onLayer()};

@@ -1565,7 +1565,7 @@ public:
     // Les sorties Nouveau document rendent le document dans newDocument, que la fenêtre ouvre
     bool selectAndMask(const RefineEdgeOptions& o, std::optional<img::Document>* newDocument = nullptr);
     bool maskAllObjects();              // Calque › Masquer tous les objets ; faux si aucun objet
-    bool selectSky(); // Sélection › Ciel (sur l'image fusionnée) ; faux si aucun ciel
+    bool selectSky(bool allLayers = true); // Sélection › Ciel (sur l'image fusionnée, ou le calque actif) ; faux si aucun ciel
     // Sélection › Zone de mise au point… : la zone nette (range et noise de 0 à 1), adoucie d'un pixel si soften ; vide
     // si rien n'est net
     std::optional<img::Mask> focusAreaMask(float range, float noise, bool soften) const;

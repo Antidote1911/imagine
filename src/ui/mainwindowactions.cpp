@@ -1043,7 +1043,7 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op, bool dialog)
         if (to.at != active || to.depth != d.depth(active)) s->moveLayerBlock(active, to.at, to.depth);
         return true;
     }
-    case Kind::Subject: selectSubject(false); return true;
+    case Kind::Subject: op.v[0] != 0 ? selectSky(false) : selectSubject(false); return true;
     case Kind::SelectAndMask: {
         auto r = img::atn::selectAndMask(op);
         if (!r || active < 0 || (r->targetMask && !s->hasMask()) || (!s->canSelectAndMask() && r->edits.empty())) return false;

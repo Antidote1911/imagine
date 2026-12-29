@@ -119,7 +119,7 @@ struct Op {
         StampVisible,
         ShowOnly,         // Afficher ce calque seulement, ou rendre les autres
         MoveTo,           // v[0] : rang de Photoshop dans la pile
-        Subject,          // Sélectionner le sujet, sur le calque actif seul
+        Subject,          // Sélectionner le sujet, ou le ciel si v[0], sur le calque actif seul
         ConvertProfile,   // text : profil ; v[0] : RenderingIntent, v[1] point noir, v[2] simulation, v[3] aplatir
         Close,            // v[0] : 1 enregistre d'abord, 0 abandonne les modifications
         ClearHistory,

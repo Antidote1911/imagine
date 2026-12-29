@@ -1619,14 +1619,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
              if (s->newShapeLayer(path, s->docColor(toToolColor(tools_.foreground)), tr("Forme"), std::nullopt, tr("Convertir en forme")) < 0)
                  statusBar()->showMessage(tr("La sélection n'a pas de contour à convertir."), 5000);
          }}},
-        {QStringLiteral("select.sky"), {[this] {
-             Session* s = idleSession();
-             if (!s) return;
-             QApplication::setOverrideCursor(Qt::WaitCursor);
-             const bool found = s->selectSky();
-             QApplication::restoreOverrideCursor();
-             if (!found) statusBar()->showMessage(tr("Aucun ciel trouvé."), 5000);
-         }}},
+        {QStringLiteral("select.sky"), {[this] { selectSky(true); }}},
         {QStringLiteral("type.panels.glyphs"), {[this] {
              togglePanel(QStringLiteral("glyphs"));
          },

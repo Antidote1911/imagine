@@ -489,6 +489,7 @@ private:
     bool japaneseFeatureOffered(const char* tag) const;
     void replaceFonts(const std::function<std::optional<std::string>(const img::CharStyle&)>& pick, const QString& label);
     void selectSubject(bool allLayers);
+    void selectSky(bool allLayers);
     void focusArea(); // Sélection › Zone de mise au point…
     static inline int focusAreaOutput_ = 0; // dernière « Sortie vers » (Photoshop la garde)
     void divideSelectedSlice();
