@@ -18726,6 +18726,10 @@ Do you want to continue?</translation>
 <context>
     <name>OptionsBar</name>
     <message>
+        <source>Appliquer à l&apos;objet</source>
+        <translation>Apply to Object</translation>
+    </message>
+    <message>
         <source>Déplacer la barre</source>
         <translation>Move Bar</translation>
     </message>

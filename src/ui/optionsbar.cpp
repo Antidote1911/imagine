@@ -5774,17 +5774,19 @@ void OptionsBar::addAdjustmentBrushControls(CommandTaskBar* bar, bool masked)
     kind->setMaximumWidth(195);
     bar->addWidget(kind);
     connect(kind, &QComboBox::currentIndexChanged, adjBrushKind_, &QComboBox::setCurrentIndex);
-    const auto button = [bar](const char* name, const char* icon, QAbstractButton* original) {
-        auto* b = bar->addText({}, QLatin1String(name), icon);
+    const auto button = [bar](const char* name, const char* icon, QAbstractButton* original, const QString& text = {}) {
+        auto* b = bar->addText(text, QLatin1String(name), icon);
         b->setAccessibleName(original->toolTip());
         b->setToolTip(original->toolTip());
         b->setCheckable(true);
-        b->setToolButtonStyle(Qt::ToolButtonIconOnly);
-        b->setFixedWidth(28);
+        if (text.isEmpty()) {
+            b->setToolButtonStyle(Qt::ToolButtonIconOnly);
+            b->setFixedWidth(28);
+        }
         connect(b, &QToolButton::clicked, original, &QAbstractButton::click);
         return b;
     };
-    auto* object = button("adjustmentTaskObject", "square-dashed-mouse-pointer", adjBrushChoose_);
+    auto* object = button("adjustmentTaskObject", "square-dashed-mouse-pointer", adjBrushChoose_, tr("Appliquer à l'objet")); // PhotoCraft #17621
     auto* sub = masked ? button("adjustmentTaskSubtract", "minus", adjBrushOps_[0]) : nullptr;
     auto* add = masked ? button("adjustmentTaskAdd", "plus", adjBrushOps_[1]) : nullptr;
     auto* size = new QSpinBox;

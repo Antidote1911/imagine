@@ -93,6 +93,23 @@ private slots:
         QVERIFY(add());
         s->setUnsaved(false);
     }
+
+    // Barre des tâches du Pinceau de réglage : « Appliquer à l'objet », en toutes lettres (PhotoCraft #17621)
+    void adjustmentTaskBarNamesTheObjectButton()
+    {
+        MainWindow w;
+        QVERIFY(shown(w));
+        w.newDocument(160, 80, true);
+        w.setTool(Tool::AdjustmentBrush);
+        QTRY_COMPARE(w.taskBarKind(), QStringLiteral("adjustmentBrush"));
+        auto* object = w.taskBar()->findChild<QToolButton*>(QStringLiteral("adjustmentTaskObject"));
+        QVERIFY(object);
+        QCOMPARE(object->text(), QStringLiteral("Appliquer à l'objet"));
+        QVERIFY(object->toolButtonStyle() != Qt::ToolButtonIconOnly && object->width() > 60);
+        object->click();
+        QVERIFY(w.tools().adjustmentBrush.chooseObject);
+        QVERIFY(w.findChild<QToolButton*>(QStringLiteral("adjustmentBrushChooseObject"))->isChecked());
+    }
 };
 
 static const UiTestsIn<UiTest433Peinture> registered;
