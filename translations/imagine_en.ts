@@ -23386,6 +23386,14 @@ Use higher values to reduce the shakiness of brush strokes</translation>
         <source>Une valeur comprise entre %1 et %2 est requise. La valeur la plus proche a été insérée.</source>
         <translation>A value between %1 and %2 is required. Closest value inserted.</translation>
     </message>
+    <message>
+        <source>Afficher les couches en couleur</source>
+        <translation>Show Channels in Color</translation>
+    </message>
+    <message>
+        <source>Une couche montrée seule prend sa couleur, sur l&apos;image et dans le panneau Couches ; décochée, elle est en gris.</source>
+        <translation>A channel shown alone takes its color, on the image and in the Channels panel; when off, it is gray.</translation>
+    </message>
 </context>
 <context>
     <name>PresetManagerDialog</name>

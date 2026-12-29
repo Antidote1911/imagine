@@ -1615,6 +1615,11 @@ void MainWindow::applyPreferences()
         if (auto* c = canvasAt(i)) c->session()->setHistoryLimit(prefs_.historyStates);
     showChecker(prefs_);
     LayersPanel::rolloverColor = prefs_.hoverPanelColor;
+    if (img::channelsInColor() != prefs_.channelsInColor) {
+        img::setChannelsInColor(prefs_.channelsInColor);
+        for (CanvasWidget* c : findChildren<CanvasWidget*>()) c->channelsTintChanged();
+        if (channelsPanel_) channelsPanel_->refresh();
+    }
     if (ToolBox::richTooltips != prefs_.richTooltipsOn()) {
         ToolBox::richTooltips = prefs_.richTooltipsOn();
         toolBox_->refreshTips();

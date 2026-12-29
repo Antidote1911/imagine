@@ -389,6 +389,7 @@ Preferences Preferences::load()
     p.autoShowHome = s.value(QStringLiteral("prefs/autoShowHome"), p.autoShowHome).toBool();
     p.showHomeRecentFiles = s.value(QStringLiteral("prefs/showHomeRecentFiles"), p.showHomeRecentFiles).toBool();
     p.showMenuColors = s.value(QStringLiteral("prefs/showMenuColors"), p.showMenuColors).toBool();
+    p.channelsInColor = s.value(QStringLiteral("prefs/channelsInColor"), p.channelsInColor).toBool();
     p.simplifiedLayerMenus = s.value(QStringLiteral("prefs/simplifiedLayerMenus"), p.simplifiedLayerMenus).toBool();
     p.autoShowHiddenPanels = s.value(QStringLiteral("prefs/autoShowHiddenPanels"), p.autoShowHiddenPanels).toBool();
     p.autoCollapseIconPanels = s.value(QStringLiteral("prefs/autoCollapseIconPanels"), p.autoCollapseIconPanels).toBool();
@@ -559,6 +560,7 @@ void Preferences::save() const
     s.setValue(QStringLiteral("prefs/autoShowHome"), autoShowHome);
     s.setValue(QStringLiteral("prefs/showHomeRecentFiles"), showHomeRecentFiles);
     s.setValue(QStringLiteral("prefs/showMenuColors"), showMenuColors);
+    s.setValue(QStringLiteral("prefs/channelsInColor"), channelsInColor);
     s.setValue(QStringLiteral("prefs/simplifiedLayerMenus"), simplifiedLayerMenus);
     s.setValue(QStringLiteral("prefs/autoShowHiddenPanels"), autoShowHiddenPanels);
     s.setValue(QStringLiteral("prefs/autoCollapseIconPanels"), autoCollapseIconPanels);
@@ -1005,6 +1007,10 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     homeRecent->setObjectName(QStringLiteral("prefsShowHomeRecentFiles"));
     homeRecent->setToolTip(QCoreApplication::translate("Preferences", "Montre les fichiers ouverts récemment sur l'écran d'accueil ; Fichier › Ouvrir les fichiers récents les garde dans tous les cas."));
     interfaceOptions->addWidget(homeRecent);
+    auto* tinted = check(QCoreApplication::translate("Preferences", "Afficher les couches en couleur"), prefs.channelsInColor);
+    tinted->setObjectName(QStringLiteral("prefsChannelsInColor"));
+    tinted->setToolTip(QCoreApplication::translate("Preferences", "Une couche montrée seule prend sa couleur, sur l'image et dans le panneau Couches ; décochée, elle est en gris."));
+    interfaceOptions->addWidget(tinted);
     auto* simplified = check(QCoreApplication::translate("Preferences", "Afficher les menus contextuels et déroulants simplifiés"), prefs.simplifiedLayerMenus);
     simplified->setObjectName(QStringLiteral("prefsSimplifiedLayerMenus"));
     simplified->setToolTip(QCoreApplication::translate("Preferences", "Raccourcit les menus du panneau Calques pour un calque de pixels ; décochée, ils montrent toutes les commandes."));
@@ -2425,6 +2431,7 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     prefs.autoShowHome = autoHome->isChecked();
     prefs.showHomeRecentFiles = homeRecent->isChecked();
     prefs.showMenuColors = menuColors->isChecked();
+    prefs.channelsInColor = tinted->isChecked();
     prefs.simplifiedLayerMenus = simplified->isChecked();
     prefs.autoCollapseIconPanels = autoCollapse->isChecked();
     prefs.autoShowHiddenPanels = autoShow->isChecked();

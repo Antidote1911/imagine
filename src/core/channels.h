@@ -76,6 +76,12 @@ LayerMask channelFromColor(const Document& doc, int channel);
 // l'affichage seulement : l'enregistrement et l'export prennent l'image.
 // Document::maskView montre en plus le masque de fusion du calque actif, seul ou en surimpression.
 void compositeView(const Document& doc, Rect r, uint8_t* out, std::ptrdiff_t stride);
+// Préférence « Afficher les couches en couleur » (PhotoCraft #2385) : une couche seule se montre dans sa teinte, au panneau Couches comme
+// sur l'image ; la Luminosité d'un document Lab et le noir restent en gris
+void setChannelsInColor(bool on);
+bool channelsInColor();
+// La couleur d'une couche dont le ton est v ; en gris sans la préférence
+std::array<uint8_t, 3> channelTint(ColorMode mode, int channel, uint8_t v);
 bool viewIsPlain(const Document& doc); // l'affichage est l'image même
 int loneChannel(const Document& doc); // la seule couche d'un document Multicouche, masque temporaire à part ; -1 sinon
 

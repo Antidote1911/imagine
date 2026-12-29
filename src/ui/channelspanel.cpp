@@ -85,7 +85,8 @@ QPixmap imageThumbnail(const Samples& s, int channel, const img::DocumentColor& 
             const size_t at = static_cast<size_t>(y) * s.w + x;
             const uint8_t* v = s.rgb.data() + at * 3;
             const int g = channel < 0 ? 0 : static_cast<int>(std::lround(s.tones[at * static_cast<size_t>(s.colors) + static_cast<size_t>(channel)] * 255));
-            im.setPixel(x, y, channel < 0 ? qRgb(v[0], v[1], v[2]) : qRgb(g, g, g));
+            const auto tint = img::channelTint(color.format.mode, channel, static_cast<uint8_t>(g));
+            im.setPixel(x, y, channel < 0 ? qRgb(v[0], v[1], v[2]) : qRgb(tint[0], tint[1], tint[2]));
         }
     if (channel < 0) { // l'image telle que l'écran la montre (profil du document) ; une couche seule reste ses valeurs
         im = im.convertToFormat(QImage::Format_RGBA8888_Premultiplied);

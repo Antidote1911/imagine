@@ -36405,6 +36405,37 @@ static void testStampDown()
     CHECK(d.stampDown(2) == S::NotPixels);
 }
 
+// « Afficher les couches en couleur » : une couche seule prend sa teinte (PhotoCraft #2385)
+static void testChannelsInColor()
+{
+    const auto shown = [](Document& d, int only) {
+        d.colorShown = {only == 0, only == 1, only == 2, only == 3};
+        uint8_t p[4];
+        compositeView(d, {0, 0, 1, 1}, p, 4);
+        return Rgba8{p[0], p[1], p[2], p[3]};
+    };
+    Document rgb(4, 4);
+    rgb.addLayer("Fond");
+    rgb.layer(0).pixels.fillRect({0, 0, 4, 4}, {64, 128, 192, 255});
+    Document cmyk = rgb, lab = rgb;
+    convertMode(cmyk, ColorMode::Cmyk, false, "Fond");
+    convertMode(lab, ColorMode::Lab, false, "Fond");
+    CHECK((shown(rgb, 1) == Rgba8{128, 128, 128, 255}));
+    const Rgba8 gray = shown(cmyk, 0);
+    CHECK(gray.r == gray.g && gray.g == gray.b);
+    CHECK((channelTint(ColorMode::Rgb, 1, 90) == std::array<uint8_t, 3>{90, 90, 90}));
+    setChannelsInColor(true);
+    CHECK((shown(rgb, 1) == Rgba8{0, 128, 0, 255}));
+    const Rgba8 cyan = shown(cmyk, 0), light = shown(lab, 0), a = shown(lab, 1);
+    CHECK(cyan.r + 40 < cyan.g && cyan.r + 40 < cyan.b);
+    CHECK(std::max({light.r, light.g, light.b}) - std::min({light.r, light.g, light.b}) <= 3); // la Luminosité reste en gris
+    CHECK(a.r != a.g && std::abs(a.g - 119) < 40); // a sur un gris moyen, non sur du noir
+    CHECK((channelTint(ColorMode::Rgb, 1, 90) == std::array<uint8_t, 3>{0, 90, 0}));
+    CHECK((channelTint(ColorMode::Cmyk, 0, 90) == std::array<uint8_t, 3>{90, 255, 255}));
+    CHECK((channelTint(ColorMode::Cmyk, 3, 90) == std::array<uint8_t, 3>{90, 90, 90}));
+    setChannelsInColor(false);
+}
+
 // Annuler, rétablir et l'enregistrement .imagine gardent le montage et les images
 static void testVideoHistoryAndFile()
 {
@@ -58697,6 +58728,7 @@ static void testTinyEllipses()
     X(testVideoFollowsDocument) \
     X(testStampVisibleEmptyLayer) \
     X(testStampDown) \
+    X(testChannelsInColor) \
     X(testVideoHistoryAndFile) \
     X(testHistoryVisibility) \
     X(testFlatRows) \

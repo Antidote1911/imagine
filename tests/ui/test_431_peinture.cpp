@@ -195,6 +195,28 @@ private slots:
         QCOMPARE(int(s->doc().layer(1).pixelAt(5, 5).b), 200);
     }
 
+    // Préférence « Afficher les couches en couleur » : l'image et la vignette (PhotoCraft #2385)
+    void channelsShowInColor()
+    {
+        const QString key = QStringLiteral("prefs/channelsInColor");
+        const auto forget = qScopeGuard([&] { QSettings().remove(key); img::setChannelsInColor(false); });
+        for (const bool on : {false, true}) {
+            QSettings().setValue(key, on);
+            MainWindow w;
+            show(w);
+            img::Document doc(200, 200);
+            img::Layer l;
+            l.pixels.fillRect({0, 0, 200, 200}, {64, 128, 192, 255});
+            doc.restore({l}, 0);
+            CanvasWidget* c = w.addDocument(std::move(doc), QStringLiteral("couches"));
+            c->session()->selectChannel(1, false);
+            QCOMPARE(c->session()->doc().colorShown[0], false);
+            QTest::qWait(150);
+            const QColor seen = c->grab().toImage().pixelColor(c->width() / 2, c->height() / 2);
+            QCOMPARE(seen, on ? QColor(0, 128, 0) : QColor(128, 128, 128));
+        }
+    }
+
     // Ton, Contraste et Couleur automatiques changent l'aspect d'un objet dynamique, pas son contenu, et un nouveau rendu garde
     // la correction (PhotoCraft #30443)
     void autoAdjustStaysOnSmartObject()

@@ -118,6 +118,21 @@ void channelTones(const Document& doc, Rect r, float* out)
 }
 
 namespace {
+std::atomic<bool> inColor{false};
+}
+void setChannelsInColor(bool on) { inColor = on; }
+bool channelsInColor() { return inColor; }
+
+std::array<uint8_t, 3> channelTint(ColorMode mode, int channel, uint8_t v)
+{
+    std::array<uint8_t, 3> c{v, v, v};
+    if (!inColor || channel < 0 || channel > 2) return c;
+    if (mode == ColorMode::Rgb) c = {}, c[static_cast<size_t>(channel)] = v; // du noir à la couleur
+    else if (mode == ColorMode::Cmyk) c = {255, 255, 255}, c[static_cast<size_t>(channel)] = v; // du blanc à l'encre
+    return c;
+}
+
+namespace {
 // Les couches de couleur montrées : une seule, son ton en gris ; plusieurs, l'image sans les autres (encre absente,
 // a et b neutres)
 void shownColors(const Document& doc, Rect r, int shown, uint8_t* out, std::ptrdiff_t stride)
@@ -131,20 +146,21 @@ void shownColors(const Document& doc, Rect r, int shown, uint8_t* out, std::ptrd
     const auto level = [](float v) { return static_cast<uint8_t>(std::clamp(v, 0.f, 1.f) * 255.f + 0.5f); };
     // Les tons de 32 bits sont déjà encodés en sRVB : l'image 8 bits s'en déduit sans repasser par le document
     const bool direct = mode == ColorMode::Rgb;
+    const bool colored = inColor; // la couche seule passe alors par l'image sans les autres, une encre à sa vraie couleur
     std::array<float, 5> last{-1.f};
     Rgba8 color{};
     const float* t = tones.data();
     for (int y = 0; y < r.h; ++y) {
         uint8_t* p = out + y * stride;
         for (int x = 0; x < r.w; ++x, p += 4, t += n) {
-            if (shown == 1) {
+            if (shown == 1 && !colored) {
                 p[0] = p[1] = p[2] = level(t[only]);
             } else if (direct) {
                 for (size_t k = 0; k < 3; ++k) p[k] = doc.colorShown[k] ? level(t[k]) : 0;
             } else {
                 std::array<float, 5> v{};
                 for (size_t k = 0; k < n; ++k)
-                    v[k] = doc.colorShown[k] ? (mode == ColorMode::Cmyk ? 1.f - t[k] : t[k]) : mode == ColorMode::Lab && k > 0 ? 128.f / 255.f : 0.f;
+                    v[k] = doc.colorShown[k] ? (mode == ColorMode::Cmyk ? 1.f - t[k] : t[k]) : mode == ColorMode::Lab && (k > 0 || (colored && shown == 1)) ? 128.f / 255.f : 0.f;
                 v[n] = 1.f;
                 if (v != last) {
                     last = v;

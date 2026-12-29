@@ -36,6 +36,8 @@ public:
 
     void fillPanelMenu(QMenu& menu); // lignes du menu du panneau
 
+    void refresh() { scheduleRebuild(); } // la préférence « Afficher les couches en couleur » a changé
+
 signals:
     void newSpotRequested();
     void duplicateRequested(int channel, const QString& name); // Dupliquer la couche… : Session::channelCopy, sous le nom de sa ligne

@@ -127,6 +127,7 @@ public:
     void centerOn(QPointF docPoint);
     void scrollBy(QPointF docDelta); // d'autant de pixels du document, selon ses axes
     void zoomToRect(const QRectF& box, bool fill = false); // fill : la vue remplie, au lieu de tout montrer // zone du document sans marge, ou un cran de plus pour un point
+    void channelsTintChanged() { refreshDisplay(true); update(); }
     void overscrollChanged() { updateScrollBars(); emit viewChanged(); } // décoché, une image entière revient au centre
     void keepInEdges(); // une image plus grande que la vue la couvre, une plus petite y reste entière
     bool strokePath(const img::Path& path, Tool tool, bool simulatePressure);

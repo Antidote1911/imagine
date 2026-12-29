@@ -145,6 +145,7 @@ struct Preferences {
     QString language;
     bool showHomeRecentFiles = true;
     bool showMenuColors = true; // couleurs données par Édition › Menus (PhotoCraft #25065)
+    bool channelsInColor = false; // « Afficher les couches en couleur »
     bool simplifiedLayerMenus = true; // menus du panneau Calques raccourcis pour un simple calque de pixels (PhotoCraft #25952)
     // Transparence et couleurs non imprimables : le damier (taille : aucune, petite, moyenne, grande ; couleurs : les
     // huit paires de Photoshop, puis personnalisées)
