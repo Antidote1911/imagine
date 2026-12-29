@@ -1269,6 +1269,12 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
                 event->accept();
                 return;
             }
+            // Suppr et Retour arrière après un clic dans la liste : comme dans l'image, qui n'a pas le clavier (PhotoCraft #1534)
+            if ((event->key() == Qt::Key_Delete || event->key() == Qt::Key_Backspace) && !(event->modifiers() & ~Qt::KeypadModifier) && !event->isAutoRepeat() && panel->session_) {
+                event->accept();
+                emit panel->deletePressed();
+                return;
+            }
             QListWidget::keyPressEvent(event);
         }
         // Alt + clic sur la ligne entre deux calques : le calque du dessus est écrêté sur celui du dessous, ou libéré

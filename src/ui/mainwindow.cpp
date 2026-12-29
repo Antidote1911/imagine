@@ -1257,6 +1257,9 @@ void MainWindow::createDocks()
     connect(layersPanel_, &LayersPanel::smartFilterOptionsRequested, this, [this](int layer, int k) {
         QTimer::singleShot(0, this, [this, layer, k] { smartFilterBlendingOptions(layer, k); });
     });
+    connect(layersPanel_, &LayersPanel::deletePressed, this, [this] {
+        if (const CanvasWidget* c = currentCanvas(); c && !c->isTransforming() && !c->isEditingText()) deleteKey();
+    });
     connect(layersPanel_, &LayersPanel::escapePressed, this, [this] {
         CanvasWidget* c = currentCanvas();
         if (!c) return;

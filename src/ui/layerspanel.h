@@ -155,6 +155,7 @@ protected:
 signals:
     void isolationChanged(bool on);
     void escapePressed(); // Échap dans la liste, pour le canevas
+    void deletePressed(); // Suppr ou Retour arrière dans la liste, de même
     void thumbnailClicked(int layer, bool mask); // vignette du calque ou de son masque
     void propertiesRequested(); // double-clic sur le masque vectoriel
     void layerHovered(int layer); // −1 : le pointeur a quitté la liste
