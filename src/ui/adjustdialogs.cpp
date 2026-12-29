@@ -337,7 +337,8 @@ AdjustDialog::AdjustDialog(QWidget* parent, Session* session, const QString& tit
         commitTimer_->setSingleShot(true);
         commitTimer_->setInterval(400);
         connect(commitTimer_, &QTimer::timeout, this, [this] {
-            if (QApplication::mouseButtons() != Qt::NoButton) commitTimer_->start(); // curseur encore tenu
+            // Curseur encore tenu, ou Sélecteur de couleurs encore ouvert : Annuler y rend le réglage, sans état (PhotoCraft #8725)
+            if (QApplication::mouseButtons() != Qt::NoButton || QApplication::activeModalWidget()) commitTimer_->start();
             else flush();
         });
         if (host->layout()) host->layout()->addWidget(this);
@@ -3024,6 +3025,14 @@ bool runBlackWhite(QWidget* parent, Session* session)
         syncing = false;
         state->tintColor = toFloats(swatch->color());
         edited();
+    });
+    // La teinte du sélecteur ouvert se voit dans l'image ; Annuler rend le réglage exact et le préréglage montré (PhotoCraft #8725)
+    swatch->setTrial([=, &dlg] {
+        return [=, &dlg, start = swatch->color(), kept = state->tintColor](const QColor& c) {
+            state->tintColor = c == start ? kept : toFloats(c);
+            swatch->setColorQuietly(c);
+            dlg.changed();
+        };
     });
     auto* tintRow = new QWidget;
     auto* tr = new QHBoxLayout(tintRow);
