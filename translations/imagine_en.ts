@@ -21940,6 +21940,10 @@ Use higher values to reduce the shakiness of brush strokes</translation>
         <source>Bibliothèque de motifs (*.pat)</source>
         <translation>Pattern Library (*.pat)</translation>
     </message>
+    <message>
+        <source>Groupe</source>
+        <translation>Group</translation>
+    </message>
 </context>
 <context>
     <name>GradientPickerBox</name>
@@ -22072,6 +22076,22 @@ Use higher values to reduce the shakiness of brush strokes</translation>
     <message>
         <source>Nouveau motif…</source>
         <translation>New Pattern…</translation>
+    </message>
+    <message>
+        <source>Renommer le groupe…</source>
+        <translation>Rename Group…</translation>
+    </message>
+    <message>
+        <source>Renommer le groupe</source>
+        <translation>Rename Group</translation>
+    </message>
+    <message>
+        <source>Supprimer le groupe…</source>
+        <translation>Delete Group…</translation>
+    </message>
+    <message>
+        <source>Supprimer le groupe « %1 » et ses motifs ?</source>
+        <translation>Delete the group “%1” and its patterns?</translation>
     </message>
 </context>
 <context>

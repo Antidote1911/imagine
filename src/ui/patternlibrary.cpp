@@ -53,14 +53,34 @@ QByteArray bytes(const std::vector<uint8_t>& v)
 
 // La bibliothèque locale garde aussi les profils, les valeurs natives et la palette d'origine.
 // Un .pat ne conserverait notamment pas l'identité de la palette d'un document en couleurs indexées.
+// IMPT1 range chaque motif par le rang de son groupe livré (au-delà : « Mes motifs ») ; IMPT2 écrit d'abord la liste des
+// groupes, rang, nom et nombre de motifs, pour ceux de l'utilisateur et ceux qui sont vides (PhotoCraft #10656)
 bool readLibrary(QFile& file, std::vector<img::PatternGroup>& groups)
 {
-    if (!file.open(QIODevice::ReadOnly) || file.size() > kMaxLibraryBytes || file.read(5) != QByteArrayLiteral("IMPT1")) return false;
+    if (!file.open(QIODevice::ReadOnly) || file.size() > kMaxLibraryBytes || file.size() < 5) return false;
+    const QByteArray version = file.read(5);
+    if (version != QByteArrayLiteral("IMPT1") && version != QByteArrayLiteral("IMPT2")) return false;
     QDataStream in(&file);
     in.setVersion(QDataStream::Qt_6_0);
     const auto factory = defaults();
+    const auto titleOf = [&](quint32 group) { return group < factory.size() ? factory[group].name : PatternLibrary::tr("Mes motifs").toStdString(); };
+    std::vector<quint32> places; // le groupe de chaque motif
+    if (version == QByteArrayLiteral("IMPT2")) {
+        quint32 folders = 0;
+        in >> folders;
+        if (folders > img::psd::kMaxPatPatterns) return false;
+        for (quint32 g = 0; g < folders; ++g) {
+            quint32 group = 0, held = 0;
+            QByteArray name;
+            in >> group >> name >> held;
+            if (in.status() != QDataStream::Ok || group > factory.size() || held > img::psd::kMaxPatPatterns - places.size()) return false;
+            groups.push_back({name.isEmpty() ? titleOf(group) : name.toStdString(), {}});
+            places.insert(places.end(), held, g);
+        }
+    }
     quint32 count = 0;
     in >> count;
+    if (version == QByteArrayLiteral("IMPT2") && count != places.size()) return false;
     if (count > img::psd::kMaxPatPatterns) return false;
     for (quint32 i = 0; i < count; ++i) {
         quint32 group = 0;
@@ -93,7 +113,11 @@ bool readLibrary(QFile& file, std::vector<img::PatternGroup>& groups)
             for (auto& c : table->colors) in >> c[0] >> c[1] >> c[2];
             p.table = std::move(table);
         }
-        const auto title = group < factory.size() ? factory[group].name : PatternLibrary::tr("Mes motifs").toStdString();
+        if (!places.empty()) {
+            groups[places[i]].items.push_back(std::move(p));
+            continue;
+        }
+        const auto title = titleOf(group);
         if (groups.empty() || groups.back().name != title) groups.push_back({title, {}});
         groups.back().items.push_back(std::move(p));
     }
@@ -106,22 +130,33 @@ bool PatternLibrary::save() const
 {
     const QString path = libraryPath();
     if (!presetguard::mayWrite(path) || !QDir().mkpath(QFileInfo(path).absolutePath())) return false;
+    const auto factory = defaults();
+    const std::string mine = tr("Mes motifs").toStdString();
+    const auto place = [&](const std::string& name) { return quint32(std::ranges::find(factory, name, &img::PatternGroup::name) - factory.begin()); };
+    // Sans groupe vide ni groupe à soi, le fichier reste lisible par une version d'avant
+    const bool listed = std::ranges::any_of(groups_, [&](const img::PatternGroup& g) { return g.items.empty() || (place(g.name) == factory.size() && g.name != mine); });
     QSaveFile file(path);
-    if (!file.open(QIODevice::WriteOnly) || file.write("IMPT1", 5) != 5) return false;
+    if (!file.open(QIODevice::WriteOnly) || file.write(listed ? "IMPT2" : "IMPT1", 5) != 5) return false;
     QDataStream out(&file);
     out.setVersion(QDataStream::Qt_6_0);
-    const auto factory = defaults();
     size_t count = 0;
     for (const auto& group : groups_) count += group.items.size();
     if (count > img::psd::kMaxPatPatterns) return false;
+    if (listed) {
+        out << quint32(groups_.size());
+        for (const auto& group : groups_) {
+            const quint32 index = place(group.name);
+            const bool known = index < factory.size() || group.name == mine; // son nom suit la langue
+            out << index << (known ? QByteArray{} : QByteArray::fromStdString(group.name)) << quint32(group.items.size());
+        }
+    }
     out << quint32(count);
     for (const auto& group : groups_) {
-        size_t index = 0;
-        while (index < factory.size() && factory[index].name != group.name) ++index;
+        const quint32 index = place(group.name);
         for (const auto& p : group.items) {
             const auto* original = builtin(factory, p.id);
             const auto name = original && original->name == p.name ? QByteArray{} : QByteArray::fromStdString(p.name);
-            out << quint32(index) << QByteArray::fromStdString(p.id) << name << qint32(p.width) << qint32(p.height) << bytes(p.rgba);
+            out << index << QByteArray::fromStdString(p.id) << name << qint32(p.width) << qint32(p.height) << bytes(p.rgba);
             if (p.exact) {
                 const auto clip = img::encodeClip(*p.exact);
                 if (clip.empty()) return false;
@@ -169,7 +204,14 @@ const img::Pattern* PatternLibrary::find(const std::string& name) const
     return nullptr;
 }
 
-std::string PatternLibrary::add(img::Pattern pattern, const std::string& after)
+img::PatternGroup& PatternLibrary::mine()
+{
+    const std::string name = tr("Mes motifs").toStdString();
+    const auto at = std::ranges::find(groups_, name, &img::PatternGroup::name);
+    return at != groups_.end() ? *at : groups_.emplace_back(name, std::vector<img::Pattern>{});
+}
+
+std::string PatternLibrary::add(img::Pattern pattern, const std::string& after, int group)
 {
     if (!pattern.valid()) return {};
     const std::string id = pattern.id = QUuid::createUuid().toString(QUuid::WithoutBraces).toStdString();
@@ -181,11 +223,42 @@ std::string PatternLibrary::add(img::Pattern pattern, const std::string& after)
                 emit changed();
                 return id;
             }
-    const std::string mine = tr("Mes motifs").toStdString();
-    if (groups_.empty() || groups_.back().name != mine) groups_.push_back({mine, {}});
-    groups_.back().items.push_back(std::move(pattern));
+    auto& folder = group >= 0 && group < static_cast<int>(groups_.size()) ? groups_[static_cast<size_t>(group)] : mine();
+    folder.items.push_back(std::move(pattern));
     emit changed();
     return id;
+}
+
+int PatternLibrary::newGroup()
+{
+    const QString base = tr("Groupe");
+    QString name = base;
+    for (int k = 1; std::ranges::find(groups_, name.toStdString(), &img::PatternGroup::name) != groups_.end(); ++k) name = base + QLatin1Char(' ') + QString::number(k);
+    groups_.push_back({name.toStdString(), {}});
+    emit changed();
+    return static_cast<int>(groups_.size()) - 1;
+}
+
+bool PatternLibrary::renameGroup(int group, const QString& name)
+{
+    const std::string base = name.trimmed().toStdString();
+    if (group < 0 || group >= static_cast<int>(groups_.size()) || base.empty() || groups_[static_cast<size_t>(group)].name == base) return false;
+    // Comme les groupes de styles, un nom déjà pris est numéroté
+    auto& own = groups_[static_cast<size_t>(group)];
+    const auto taken = [&](const std::string& n) { return std::ranges::any_of(groups_, [&](const img::PatternGroup& g) { return &g != &own && g.name == n; }); };
+    std::string unique = base;
+    for (int k = 2; taken(unique); ++k) unique = base + " " + std::to_string(k);
+    if (own.name == unique) return false;
+    own.name = std::move(unique);
+    emit changed();
+    return true;
+}
+
+void PatternLibrary::removeGroup(int group)
+{
+    if (group < 0 || group >= static_cast<int>(groups_.size())) return;
+    groups_.erase(groups_.begin() + group);
+    emit changed();
 }
 
 QStringList PatternLibrary::names() const
@@ -236,7 +309,6 @@ void PatternLibrary::removeSelected(const QList<int>& indices)
     size_t removed = 0;
     for (auto& g : groups_) removed += std::erase_if(g.items, [&](const img::Pattern&) { return selected.contains(index++); });
     if (!removed) return;
-    std::erase_if(groups_, [](const img::PatternGroup& g) { return g.items.empty(); });
     emit changed();
 }
 
@@ -285,7 +357,6 @@ bool PatternLibrary::importFile(const QString& path, QString& error)
     std::unordered_map<std::string, std::pair<size_t, size_t>> positions;
     for (size_t g = 0; g < groups_.size(); ++g)
         for (size_t i = 0; i < groups_[g].items.size(); ++i) positions[groups_[g].items[i].id] = {g, i};
-    const auto mine = tr("Mes motifs").toStdString();
     int index = 0;
     for (auto& p : read.patterns) {
         ++index;
@@ -294,9 +365,9 @@ bool PatternLibrary::importFile(const QString& path, QString& error)
             const auto [g, i] = it->second;
             groups_[g].items[i] = std::move(p);
         } else {
-            if (groups_.empty() || groups_.back().name != mine) groups_.push_back({mine, {}});
-            positions[p.id] = {groups_.size() - 1, groups_.back().items.size()};
-            groups_.back().items.push_back(std::move(p));
+            img::PatternGroup& own = mine();
+            positions[p.id] = {static_cast<size_t>(&own - groups_.data()), own.items.size()};
+            own.items.push_back(std::move(p));
         }
     }
     emit changed();

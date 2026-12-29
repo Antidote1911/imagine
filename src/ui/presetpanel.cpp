@@ -410,11 +410,15 @@ QToolButton* PresetPanel::addPatternButtons()
 {
     auto* patterns = static_cast<PatternPicker*>(list_);
     findChild<QSlider*>(QStringLiteral("presetSize"))->setMinimumWidth(30);
+    connect(footerButton(QStringLiteral("presetNewGroup"), QStringLiteral("folder"), tr("Créer un groupe")), &QToolButton::clicked, this, [=, this] {
+        patterns->setCurrentItem(patterns->topLevelItem(PatternLibrary::instance().newGroup()));
+        active_->scrollTo(active_->currentIndex());
+    });
     auto* create = footerButton(QStringLiteral("presetNew"), QStringLiteral("square-plus"), tr("Créer un motif"));
     connect(create, &QToolButton::clicked, patterns, &PatternPicker::newRequested);
     auto* remove = footerButton(QStringLiteral("presetDelete"), QStringLiteral("trash-2"), tr("Supprimer"));
     connect(remove, &QToolButton::clicked, patterns, &PatternPicker::deleteSelected);
-    const auto refresh = [=] { remove->setEnabled(patterns->hasSelectedPatterns()); };
+    const auto refresh = [=] { remove->setEnabled(patterns->hasSelectedPatterns() || patterns->selectedGroup() >= 0); };
     connect(patterns, &QTreeWidget::itemSelectionChanged, this, refresh);
     connect(&PatternLibrary::instance(), &PatternLibrary::changed, this, refresh);
     refresh();

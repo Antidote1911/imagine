@@ -1501,7 +1501,7 @@ void MainWindow::createDocks()
     patterns->setObjectName(QStringLiteral("patternsPanel"));
     patterns->enableLibraryActions();
     patterns->offerNew([this] { return commands_.value(QStringLiteral("edit.definePattern"))->isEnabled(); });
-    connect(patterns, &PatternPicker::newRequested, this, [this, patterns] { definePattern(patterns->selectedId()); });
+    connect(patterns, &PatternPicker::newRequested, this, [this, patterns] { definePattern(patterns->selectedId(), patterns->selectedGroup()); });
     auto* patternsView = new PresetPanel(patterns);
     // Un bouton grisé avec sa commande, créée après les panneaux
     const auto followCommand = [this](QToolButton* button, const QString& id) {

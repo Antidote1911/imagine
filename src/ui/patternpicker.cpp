@@ -65,6 +65,7 @@ void PatternPicker::rebuild()
         if (topLevelItem(g)->isExpanded()) open.insert(topLevelItem(g)->text(0));
     QSet<QByteArray> selected;
     for (auto* item : selectedItems()) selected.insert(item->data(0, Qt::UserRole + 1).toByteArray());
+    selected.remove({}); // un groupe
     const bool first = topLevelItemCount() == 0;
     clear();
     const auto& groups = PatternLibrary::instance().groups();
@@ -126,6 +127,12 @@ std::string PatternPicker::selectedId() const
 {
     const auto items = selectedItems();
     return items.size() == 1 ? items.front()->data(0, Qt::UserRole + 1).toByteArray().toStdString() : std::string();
+}
+
+int PatternPicker::selectedGroup() const
+{
+    const auto items = selectedItems();
+    return items.size() == 1 ? indexOfTopLevelItem(items.front()) : -1;
 }
 
 QMimeData* PatternPicker::mimeData(const QList<QTreeWidgetItem*>& items) const
@@ -207,25 +214,38 @@ void PatternPicker::fillMenu(QMenu& menu)
     save->setObjectName(QStringLiteral("patternsExport"));
     save->setEnabled(!indices.isEmpty());
     menu.addSeparator();
-    auto* rename = menu.addAction(tr("Renommer le motif…"), this, &PatternPicker::renameSelected);
+    const bool group = selectedGroup() >= 0;
+    auto* rename = menu.addAction(group ? tr("Renommer le groupe…") : tr("Renommer le motif…"), this, &PatternPicker::renameSelected);
     rename->setObjectName(QStringLiteral("patternsRename"));
-    rename->setEnabled(indices.size() == 1);
-    auto* remove = menu.addAction(tr("Supprimer les motifs sélectionnés…"), this, &PatternPicker::deleteSelected);
+    rename->setEnabled(group || indices.size() == 1);
+    auto* remove = menu.addAction(group ? tr("Supprimer le groupe…") : tr("Supprimer les motifs sélectionnés…"), this, &PatternPicker::deleteSelected);
     remove->setObjectName(QStringLiteral("patternsDelete"));
-    remove->setEnabled(!indices.isEmpty());
+    remove->setEnabled(group || !indices.isEmpty());
 }
 
 void PatternPicker::renameSelected()
 {
+    bool ok = false;
+    if (const int group = selectedGroup(); group >= 0) {
+        const auto name = QInputDialog::getText(this, tr("Renommer le groupe"), tr("Nom :"), QLineEdit::Normal, topLevelItem(group)->text(0), &ok);
+        if (ok && PatternLibrary::instance().renameGroup(group, name)) setCurrentItem(topLevelItem(group));
+        return;
+    }
     const auto indices = selectedPatterns();
     if (indices.size() != 1) return;
-    bool ok = false;
     const auto name = QInputDialog::getText(this, tr("Renommer le motif"), tr("Nom :"), QLineEdit::Normal, PatternLibrary::instance().names().at(indices.front()), &ok);
     if (ok) PatternLibrary::instance().rename(indices.front(), name);
 }
 
 void PatternPicker::deleteSelected()
 {
+    if (const int group = selectedGroup(); group >= 0) {
+        const auto* item = topLevelItem(group);
+        if (!item->childCount() || QMessageBox::question(this, tr("Motifs"), tr("Supprimer le groupe « %1 » et ses motifs ?").arg(item->text(0)),
+                                                         QMessageBox::Yes | QMessageBox::No, QMessageBox::No) == QMessageBox::Yes)
+            PatternLibrary::instance().removeGroup(group);
+        return;
+    }
     const auto indices = selectedPatterns();
     if (indices.isEmpty()) return;
     const auto question = indices.size() == 1 ? tr("Supprimer le motif « %1 » ?").arg(PatternLibrary::instance().names().at(indices.front()))

@@ -13,17 +13,21 @@
 class QMenu;
 class QMimeData;
 
-// Bibliothèque commune à toutes les fenêtres ; les motifs ajoutés vont dans le dernier groupe, « Mes motifs »
+// Bibliothèque commune à toutes les fenêtres ; les motifs ajoutés vont dans le groupe « Mes motifs »
 class PatternLibrary : public QObject {
     Q_OBJECT
 public:
     static PatternLibrary& instance();
     const std::vector<img::PatternGroup>& groups() const { return groups_; }
     const img::Pattern* find(const std::string& name) const;
-    // Juste après le motif d'identifiant after, dans son groupe ; sans lui, à la fin de « Mes motifs ». Rend son identifiant
-    std::string add(img::Pattern pattern, const std::string& after = {});
+    // Juste après le motif d'identifiant after, dans son groupe ; sans lui, à la fin de ce groupe, sinon de « Mes motifs ».
+    // Rend son identifiant
+    std::string add(img::Pattern pattern, const std::string& after = {}, int group = -1);
+    int newGroup(); // « Groupe », « Groupe 1 »… vide, à la fin ; rend sa place (PhotoCraft #10656)
+    bool renameGroup(int group, const QString& name);
+    void removeGroup(int group); // avec ses motifs
     // Gestionnaire des paramètres prédéfinis : les motifs numérotés dans l'ordre de la liste, groupes à la suite ; un
-    // groupe vidé disparaît
+    // groupe vidé reste, comme dans PhotoCraft
     QStringList names() const;
     void rename(int index, const QString& name);
     void remove(int index);
@@ -45,6 +49,7 @@ signals:
 private:
     PatternLibrary();
     bool save() const;
+    img::PatternGroup& mine(); // « Mes motifs », créé au besoin
     std::vector<img::PatternGroup> groups_;
 };
 
@@ -63,6 +68,7 @@ public:
     void deleteSelected(); // après question
     bool hasSelectedPatterns() const { return !selectedPatterns().isEmpty(); }
     std::string selectedId() const; // du seul motif choisi, vide sinon
+    int selectedGroup() const;      // du seul groupe choisi, −1 sinon
     // Panneau Motifs : un motif se glisse sur l'image, qui le dépose (CanvasWidget, Session::dropPattern)
     static constexpr const char* kMime = "application/x-imagine-pattern";
     static const img::Pattern* presetFromMime(const QMimeData* data);
@@ -82,5 +88,5 @@ private:
     std::function<bool()> canDefine_;
     void rebuild();
     QList<int> selectedPatterns() const;
-    void renameSelected();
+    void renameSelected(); // le motif choisi, ou le groupe choisi
 };

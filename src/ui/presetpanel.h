@@ -33,7 +33,7 @@ public:
     // Une des cinq vues d'un sélecteur (Texte seul, Petite et Grande vignette, Petite et Grande liste), sans les boutons du bas
     void setLook(int look);
     // Panneaux, à droite du réglage de taille (PhotoCraft #10656) : Nouveau groupe et Nouveau dégradé (celui de l'outil,
-    // aussitôt à renommer), ou Nouveau motif, rendu à l'appelant qui le grise ; puis Supprimer
+    // aussitôt à renommer), ou Nouveau groupe et Nouveau motif, rendu à l'appelant qui le grise ; puis Supprimer
     void addGradientButtons(std::function<img::GradientPreset()> current);
     QToolButton* addPatternButtons();
 
