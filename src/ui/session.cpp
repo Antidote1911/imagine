@@ -2186,6 +2186,7 @@ void Session::withLayerAlone(int layer, const std::function<void()>& edit)
 
 void Session::setActiveLayer(int i, bool reveal)
 {
+    typedLevel_.reset();
     if (i == doc_.activeOrNone() || i < 0 || i >= doc_.layerCount()) return;
     clickedLayers_.clear();
     beforeTargetChange();
@@ -4021,16 +4022,17 @@ void Session::setLayerFillOpacity(int i, int percent)
     emit pixelsChanged(docRect());
 }
 
-void Session::commitLayerFillOpacity()
+void Session::commitLevel(bool fill, bool typed)
 {
     emit layersChanged();
-    commitUnderBox(tr("Opacité du fond"));
-}
-
-void Session::commitLayerOpacity()
-{
-    emit layersChanged();
-    commitUnderBox(tr("Opacité du calque"));
+    const img::Layer* l = doc_.activeLayer();
+    const auto here = [&] { return TypedLevel{l->uid, history_.currentId(), history_.stepsBack(), fill}; };
+    typed = typed && l && doc_.selectedLayers().size() == 1 && !floating_;
+    if (typed && typedLevel_ == here() && !history_.canRedo()) return amendLast();
+    const uint64_t was = history_.currentId();
+    commitUnderBox(fill ? tr("Opacité du fond") : tr("Opacité du calque"));
+    if (typed && history_.currentId() != was) typedLevel_ = here();
+    else typedLevel_.reset();
 }
 
 std::vector<int> Session::movedBlocks() const

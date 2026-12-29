@@ -492,9 +492,10 @@ public:
     bool filterMaskKept() { return editingFilterMask() && keptFilterStays(doc_.active()); }
     bool maskLocked() const; // calque actif « Tout verrouiller », le sien ou celui d'un groupe : son masque ne change pas
     std::vector<int> maskTargets() const; // calques qui recevraient un nouveau masque ; vide : aucun, ou l'un est tout verrouillé
-    void commitLayerOpacity();
+    // typed : valeur tapée dans le champ ; plusieurs de suite sur le même calque ne font qu'un état (PhotoCraft #20305)
+    void commitLayerOpacity(bool typed = false) { commitLevel(false, typed); }
     void setLayerFillOpacity(int i, int percent); // Fond du panneau Calques
-    void commitLayerFillOpacity();
+    void commitLayerFillOpacity(bool typed = false) { commitLevel(true, typed); }
     // Les mêmes réglages pour tous les calques sélectionnés, comme le panneau Calques de Photoshop (un seul état
     // d'historique ; l'opacité et le fond se valident par commitLayerOpacity et commitLayerFillOpacity)
     void setSelectedBlend(img::BlendMode mode);
@@ -2047,6 +2048,13 @@ private:
     std::optional<uint64_t> eyeSweep_; // glisser sur les yeux en cours : l'état qu'il a fait, ou 0
     bool sweepModified_ = false;       // le document était déjà modifié avant lui
     QString nudgeTarget_;
+    struct TypedLevel {
+        uint64_t layer = 0, state = 0, back = 0;
+        bool fill = false;
+        bool operator==(const TypedLevel&) const = default;
+    };
+    std::optional<TypedLevel> typedLevel_; // la dernière opacité tapée, tant que rien ne l'a suivie
+    void commitLevel(bool fill, bool typed);
     QElapsedTimer nudgeAt_;
     bool pickable(int i, LayerPick pick) const;
     int outerGroup(int i) const;

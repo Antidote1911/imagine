@@ -298,6 +298,56 @@ private slots:
         QVERIFY2(w.statusBar()->currentMessage().contains(QStringLiteral("mode Bitmap")), qPrintable(w.statusBar()->currentMessage()));
         s->setUnsaved(false);
     }
+
+    // Opacité ou Fond : les valeurs tapées de suite sur un même calque ne font qu'un état (PhotoCraft #20305)
+    void typedOpacityJoins441()
+    {
+        MainWindow w;
+        CanvasWidget* c = open(w);
+        QVERIFY(c);
+        Session* s = c->session();
+        s->doc().addLayer("un");
+        s->doc().addLayer("deux");
+        s->commit(QStringLiteral("Calques"));
+        auto *opacity = w.findChild<QSpinBox*>(QStringLiteral("panelOpacity")), *fill = w.findChild<QSpinBox*>(QStringLiteral("fill"));
+        QVERIFY(opacity && fill);
+        const auto type = [&](QSpinBox* field, int percent) {
+            field->setFocus();
+            field->selectAll();
+            QTest::keyClicks(field, QString::number(percent));
+            QTest::keyClick(field, Qt::Key_Return);
+            QApplication::processEvents();
+        };
+        const auto steps = [&] { return s->history().index(); };
+        const int upper = s->doc().active();
+        const auto level = [&](QSpinBox* field) { return field == fill ? s->doc().layer(upper).fillOpacity : s->doc().layer(upper).opacity; };
+        for (QSpinBox* field : {opacity, fill}) {
+            const int before = steps();
+            for (const int v : {75, 50, 25}) type(field, v);
+            QCOMPARE(steps(), before + 1);
+            s->undo();
+            QCOMPARE(int(level(field)), 255);
+            s->redo();
+            QCOMPARE(int(level(field)), 63);
+            type(field, 50); // après Rétablir : un nouvel état
+            QCOMPARE(steps(), before + 2);
+        }
+        // Un autre calque choisi, puis le même : un nouvel état
+        const int before = steps();
+        type(opacity, 30);
+        s->setActiveLayer(upper - 1);
+        s->setActiveLayer(upper);
+        type(opacity, 40);
+        QCOMPARE(steps(), before + 2);
+        // L'autre propriété aussi, et un glissement garde le sien
+        type(fill, 40);
+        type(opacity, 45);
+        QCOMPARE(steps(), before + 4);
+        opacity->clearFocus();
+        opacity->setValue(60);
+        QTRY_COMPARE(steps(), before + 5);
+        s->setUnsaved(false);
+    }
 };
 
 static const UiTestsIn<UiTest441Peinture> registered;

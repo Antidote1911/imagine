@@ -240,6 +240,7 @@ private:
     std::function<void()> stopEyes_;
     void keepTyped();
     QTimer* opacityCommit_;
+    bool levelTyped_ = false; // la valeur attendue vient du champ en saisie, pas d'un glissement
     QTimer* fillCommit_ = nullptr; // valide le réglage d'opacité une fois qu'il ne bouge plus
     QToolButton* locks_[5] = {}; // transparence, image, position, imbrication automatique, tout
     QToolButton* addMask_ = nullptr;

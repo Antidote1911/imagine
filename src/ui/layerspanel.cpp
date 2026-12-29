@@ -31,6 +31,8 @@
 #include <QBoxLayout>
 #include <QDrag>
 #include <QKeyEvent>
+#include "valuescrub.h"
+
 #include <QCheckBox>
 #include <QMessageBox>
 #include <QPushButton>
@@ -1899,10 +1901,11 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
         if (!session_) return;
         session_->setSelectedOpacity(v);
         opacityCommit_->start();
+        levelTyped_ = opacity_->hasFocus() && !ValueScrub::current();
         recorder::add({.kind = recorder::Kind::SetLayer, .v = {double(v), -1}}, recorder::Merge::Replace);
     });
     connect(opacityCommit_, &QTimer::timeout, this, [this] {
-        if (session_) session_->commitLayerOpacity();
+        if (session_) session_->commitLayerOpacity(levelTyped_);
     });
     fillCommit_ = new QTimer(this);
     fillCommit_->setSingleShot(true);
@@ -1911,10 +1914,11 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
         if (!session_) return;
         session_->setSelectedFillOpacity(v);
         fillCommit_->start();
+        levelTyped_ = fill_->hasFocus() && !ValueScrub::current();
         recorder::add({.kind = recorder::Kind::LayerFill, .v = {double(v)}}, recorder::Merge::Replace);
     });
     connect(fillCommit_, &QTimer::timeout, this, [this] {
-        if (session_) session_->commitLayerFillOpacity();
+        if (session_) session_->commitLayerFillOpacity(levelTyped_);
     });
     for (QSpinBox* field : {opacity_, fill_}) {
         field->setKeyboardTracking(false); // une valeur tapée compte entière, à Entrée, à Tab ou en quittant le champ (PhotoCraft #19890)
@@ -2347,7 +2351,7 @@ bool LayersPanel::eventFilter(QObject* watched, QEvent* event)
                 QTimer* late = watched == opacity_ ? opacityCommit_ : fillCommit_;
                 if (!late->isActive() || !session_) return;
                 late->stop();
-                watched == opacity_ ? session_->commitLayerOpacity() : session_->commitLayerFillOpacity();
+                watched == opacity_ ? session_->commitLayerOpacity(levelTyped_) : session_->commitLayerFillOpacity(levelTyped_);
             };
             // Tab et Maj + Tab gardent la valeur et vont à l'autre des deux champs, prêt à être remplacé (PhotoCraft #19889)
             if (key == Qt::Key_Tab || key == Qt::Key_Backtab) {
