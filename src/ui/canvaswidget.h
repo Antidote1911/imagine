@@ -1188,6 +1188,13 @@ private:
             QString text;
         };
         std::optional<HiddenMarks> marks;
+        // Ce qu'une méthode de saisie compose (japonais, chinois, touches mortes), déjà dans le texte
+        struct Composing {
+            int at;
+            QString text;
+            std::optional<img::CharPatch> pending; // style choisi au point d'insertion, rendu si la composition est abandonnée
+        };
+        std::optional<Composing> composing;
     };
     void syncTextMarks();
     const uint64_t serial_ = [] { static uint64_t last = 0; return ++last; }();
