@@ -1128,8 +1128,21 @@ void MainWindow::newFillLayer(img::FillContent::Kind kind, bool ask)
     img::BlendMode mode = img::BlendMode::Normal;
     int opacity = 100, color = 0;
     bool clip = false;
+    // Un motif prend le calque de pixels vide actif au lieu d'en ajouter un. La boîte montre les propriétés de ce calque : ce qu'on
+    // n'y change pas reste (PhotoCraft, reused_layer et pattern_opening)
+    const int empty = kind == img::FillContent::Kind::Pattern ? s->doc().emptyPixelLayer() : -1;
+    std::optional<uint8_t> kept; // son opacité exacte, que la boîte arrondit
+    if (empty >= 0) {
+        const img::Layer& l = s->doc().layer(empty);
+        if (!s->defaultLayerName(l.name)) name = QString::fromStdString(l.name);
+        mode = l.blend;
+        opacity = qRound(l.opacity / 2.55);
+        color = l.color;
+        kept = l.opacity;
+    }
+    const GroupChoice proposed{.name = name, .mode = mode, .opacity = opacity, .color = color};
     if (ask) {
-        const auto choice = askNewLayer(this, name, 1, s->doc().color.format);
+        const auto choice = askNewLayer(this, name, 1, s->doc().color.format, empty >= 0 ? &proposed : nullptr);
         if (!choice) return;
         name = choice->name;
         mode = choice->mode;
@@ -1152,8 +1165,9 @@ void MainWindow::newFillLayer(img::FillContent::Kind kind, bool ask)
         const auto group = std::find_if(groups.begin(), groups.end(), [](const img::PatternGroup& g) { return !g.items.empty(); });
         setFillPattern(fill, group == groups.end() ? tools_.pattern : group->items.front());
     }
-    const int at = s->newFillLayer(fill, name, base, mode, opacity, false, true);
+    const int at = s->newFillLayer(fill, name, base, mode, opacity, false, true, empty >= 0);
     if (at >= 0) s->doc().layer(at).color = static_cast<uint8_t>(color);
+    if (at >= 0 && kept && opacity == proposed.opacity) s->doc().layer(at).opacity = *kept;
     if (at >= 0 && clip) s->doc().setClipped(at, true);
     // Un motif part de l'origine du document, même dans le cadre d'une sélection (PhotoCraft #19912)
     if (at >= 0)
@@ -1180,7 +1194,12 @@ void MainWindow::newFillLayer(img::FillContent::Kind kind, bool ask)
             done.patternX += static_cast<float>((*anchor)[0]);
             done.patternY += static_cast<float>((*anchor)[1]);
         }
-        recorder::instead({img::atn::newFillOp(ask ? name.toStdString() : std::string(), done, {static_cast<int>(mode), opacity, clip, color},
+        // D'un motif, l'étape ne garde que ce qui a changé dans la boîte : elle rejoue le nom et le calque vide de son moment
+        // (PhotoCraft, pattern_properties)
+        const bool pattern = kind == img::FillContent::Kind::Pattern, named = ask && (!pattern || name != proposed.name);
+        const img::atn::LayerOptions options{!pattern || mode != proposed.mode ? static_cast<int>(mode) : 0, !pattern || opacity != proposed.opacity ? opacity : 100, clip,
+                                             !pattern || color != proposed.color ? color : 0};
+        recorder::instead({img::atn::newFillOp(named ? name.toStdString() : std::string(), done, options,
                                                PatternLibrary::instance().find(done.patternName) != nullptr)});
     }
 }

@@ -571,11 +571,24 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op, bool dialog)
         if (!content->inks.all().empty() && d.color.format.mode != img::ColorMode::Cmyk) content->inks = {};
         img::toneFillGradient(*content, d.color);
         const std::string name = img::atn::parted(op.text).first;
-        s->newContentLayer(
+        auto mode = static_cast<img::BlendMode>(static_cast<int>(op.v[0]));
+        QString called = name.empty() ? nextLayerName(d, kind) : QString::fromStdString(name);
+        double opacity = op.v[1], color = op.v[4];
+        // Le calque vide actif reçoit le motif et garde ce que l'étape laisse par défaut (PhotoCraft, insert_fill_layer)
+        const int empty = pattern ? d.emptyPixelLayer() : -1;
+        const uint8_t kept = empty >= 0 ? d.layer(empty).opacity : uint8_t(255);
+        const bool keeps = empty >= 0 && opacity == 100;
+        if (empty >= 0) {
+            const img::Layer& l = d.layer(empty);
+            if (name.empty() && !s->defaultLayerName(l.name)) called = QString::fromStdString(l.name);
+            if (mode == img::BlendMode::Normal) mode = l.blend;
+            if (color == 0) color = l.color;
+        }
+        const int at = s->newContentLayer(
             [&](img::Layer& l) {
                 l.fill = std::make_shared<const img::FillContent>(*content);
                 l.clipped = op.v[2] != 0 && d.layerCount() > 1;
-                l.color = static_cast<uint8_t>(std::clamp(op.v[4], 0.0, 11.0));
+                l.color = static_cast<uint8_t>(std::clamp(color, 0.0, 11.0));
                 if (!pattern) return;
                 // Placé dans le document, pas dans le cadre du masque
                 if (const auto anchor = img::patternAnchor(l, d.bounds())) {
@@ -585,7 +598,9 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op, bool dialog)
                     l.fill = std::make_shared<const img::FillContent>(std::move(f));
                 }
             },
-            name.empty() ? nextLayerName(d, kind) : QString::fromStdString(name), kind, static_cast<img::BlendMode>(static_cast<int>(op.v[0])), qRound(op.v[1]), true, true);
+            called, kind, mode, qRound(opacity), false, true, empty >= 0);
+        if (keeps) s->doc().layer(at).opacity = kept;
+        s->commit(tr("Nouveau calque %1").arg(kind));
         if (s->hasMask()) s->setEditingMask(true); // l'étape suivante, « Nuages » par exemple, vise le masque
         return true;
     }

@@ -11668,12 +11668,12 @@ int Session::fillBehind(const std::array<float, 3>& rgb, const QString& name)
 }
 
 int Session::newFillLayer(const img::FillContent& fill, const QString& name, const QString& kindName, img::BlendMode mode, int opacityPercent,
-                          bool commitNow, bool byPath)
+                          bool commitNow, bool byPath, bool reuse)
 {
     img::FillContent content = fill;
     img::toneFillGradient(content, doc_.color);
     return newContentLayer([&content](img::Layer& l) { l.fill = std::make_shared<const img::FillContent>(content); }, name, kindName, mode, opacityPercent,
-                           commitNow, byPath);
+                           commitNow, byPath, reuse);
 }
 
 int Session::newFillBehind(const img::FillContent& fill, const QString& name)
@@ -12031,14 +12031,32 @@ void Session::setLayerFill(int i, const img::FillContent& fill)
     emit pixelsChanged(docRect());
 }
 
+// Un nom d'usine (« Calque 3 », « Layer 3 »), que personne n'a choisi
+bool Session::defaultLayerName(const std::string& name) const
+{
+    const QString given = QString::fromStdString(name);
+    for (const QString& base : {tr("Calque %1"), QStringLiteral("Calque %1"), QStringLiteral("Layer %1")}) {
+        const QString prefix = base.section(QStringLiteral("%1"), 0, 0);
+        const QStringView number = QStringView(given).mid(std::min(prefix.size(), given.size()));
+        if (given.startsWith(prefix) && !number.isEmpty() && std::ranges::all_of(number, [](QChar c) { return c >= QLatin1Char('0') && c <= QLatin1Char('9'); })) return true;
+    }
+    return false;
+}
+
 // Nouveau calque de réglage ou de remplissage, au-dessus du calque actif, avec son masque (la sélection, qui est
 // retirée comme dans Photoshop, sinon blanc selon les options du panneau) ; un seul état d'historique
 int Session::newContentLayer(const std::function<void(img::Layer&)>& content, const QString& name, const QString& kindName, img::BlendMode mode,
-                             int opacityPercent, bool commitNow, bool byPath)
+                             int opacityPercent, bool commitNow, bool byPath, bool reuse)
 {
     beforeTargetChange();
-    const int at = doc_.addLayer(name.toStdString(), {}, true);
+    const int empty = reuse ? doc_.emptyPixelLayer() : -1;
+    const int at = empty >= 0 ? empty : doc_.addLayer(name.toStdString(), {}, true);
     img::Layer& l = doc_.layer(at);
+    if (empty >= 0) {
+        l.name = name.toStdString();
+        l.x = l.y = 0;
+        l.psd.reset(); // ses blocs d'origine le rouvriraient comme calque de pixels
+    }
     content(l);
     l.blend = mode;
     l.opacity = static_cast<uint8_t>(std::clamp<long>(std::lround(opacityPercent * 2.55), 0, 255));

@@ -882,11 +882,13 @@ public:
     // Sans commitNow, l'état « Nouveau calque … » est gardé par commit() après la boîte, ou abandonné par revert()
     int fillBehind(const std::array<float, 3>& color, const QString& name);
     int newFillLayer(const img::FillContent& fill, const QString& name, const QString& kindName, img::BlendMode mode = img::BlendMode::Normal,
-                     int opacityPercent = 100, bool commitNow = true, bool byPath = false);
+                     int opacityPercent = 100, bool commitNow = true, bool byPath = false, bool reuse = false);
     // content pose le contenu, l'écrêtage ou la couleur d'étiquette du calque créé ; byPath : le tracé de travail ou enregistré
-    // choisi dans le panneau Tracés devient son masque vectoriel (PhotoCraft, takes_path_mask)
+    // choisi dans le panneau Tracés devient son masque vectoriel (PhotoCraft, takes_path_mask) ; reuse : le calque actif, s'il est
+    // vide (emptyPixelLayer), reçoit le contenu, le nom, le mode et l'opacité au lieu d'un calque ajouté
     int newContentLayer(const std::function<void(img::Layer&)>& content, const QString& name, const QString& kindName, img::BlendMode mode,
-                        int opacityPercent, bool commitNow, bool byPath = false);
+                        int opacityPercent, bool commitNow, bool byPath = false, bool reuse = false);
+    bool defaultLayerName(const std::string& name) const; // « Calque 3 », donné par Imagine et non choisi
     // Un remplissage juste sous le calque actif, sous la base d'un calque écrêté ; il devient actif, sans état d'historique
     int newFillBehind(const img::FillContent& fill, const QString& name);
     void setLayerFill(int i, const img::FillContent& fill);
