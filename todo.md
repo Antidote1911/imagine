@@ -40,6 +40,12 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 ### Après la version 0.47.0
 
+- [x] Texte et transformation (`test_418_objetsa.cpp`) : Déformation cochée sur un objet dynamique déformé (#9798) ; boîte d'un
+      texte masqué (#20036) ; symétries d'une boîte déformée (#20787) ; Colonnes dans le Recadrage (#16812) ; style de paragraphe
+      de base gardé dans un PSD (#31482), pas relu dans Photoshop ; césure et espacements de départ gardés dans le `.imagine` ; un
+      texte agrandi donne les mêmes pixels à chaque dessin.
+- [ ] Texte vertical agrandi : contours pris d'une police neuve, comme en horizontal. Espaces de fin d'un texte vertical (#12326)
+      et #27048 : à comparer.
 - [x] Nouveautés de PhotoCraft (7af3df0aa5) : Fragmentation moyenne les quatre copies en diagonale ; flèches de l'outil Tranche
       (#26605), essai `sliceToolArrows` ; Tous les calques proposé pour un objet dynamique, essai `rasterizeAllNeedsSomething` ;
       teinte gardée près du noir dans le vecteurscope ; image de remplacement refusée sur un remplissage ou une forme (#34895).
@@ -253,8 +259,7 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 - [ ] Options de style de caractère : la page OpenType est vide, comme dans PhotoCraft. À voir aussi sur un écran.
 - [ ] Ponctuation marginale : un `.imagine` d'avant la série 336, tiré d'un PSD qui l'utilisait, ne la retrouve pas. PhotoCraft sait
       que le réglage manque ; ici rien ne le distingue d'un réglage ôté par l'utilisateur.
-- [ ] Espacements : plusieurs espaces de suite ne reçoivent l'espacement des mots qu'une fois (Qt) ; un texte venu d'un PSD et
-      ramené aux espacements ou aux limites de césure de départ reprend ceux du PSD à la réouverture du `.imagine`.
+- [ ] Espacements : plusieurs espaces de suite ne reçoivent l'espacement des mots qu'une fois (Qt).
 - [x] Un PNG incorporé reste un PNG après modification de son contenu, tant qu'un PNG en garde tout ; sinon le contenu prend
       l'extension d'Imagine (#27006), série 326. Essai `turnsWaitAndContentsKeepTheirFile`.
 - [x] Variantes contextuelles allumées par défaut, leur arrêt étant enregistré dans `.imagine`, PSD et ATN (#32338), série 333. Essais
@@ -1952,13 +1957,9 @@ est terminée. Les écarts qui restent sont en section 7.
       d'arrière-plan
 - [x] Rogner et redresser les photos. Recherche sur l’image fusionnée, dans la sélection
       si elle existe. Les copies sont numérotées dans l’ordre de lecture. Voir la série 146.
-- [ ] Déformation (règles et styles de PhotoCraft ; Cylindre et ses cinq poignées, grille Personnalisée… et choix de
-      plusieurs ancres faits) : les flèches déplacent tout le cylindre (PhotoCraft choisit une poignée par Page
-      précédente et suivante, sans place pour ce focus dans le canevas d'Imagine) ; un cylindre vertical ou distordu
-      lu dans un PSD reste illisible, comme dans PhotoCraft (seul l'horizontal a été mesuré). Taille de grille
-      personnalisée ramène une valeur hors de 1 à 50 par le champ de Qt, sans l'alerte « Valeur la plus proche
-      insérée ». Les noms français des styles sont à vérifier sur Photoshop. Un calque de texte ne se déforme
-      pas (Photoshop passe par Déformer le texte)
+- [ ] Déformation : les flèches déplacent tout le cylindre (PhotoCraft choisit une poignée par Page précédente et suivante, sans
+      place pour ce focus dans le canevas d'Imagine) ; un cylindre vertical ou distordu lu dans un PSD reste illisible, comme dans
+      PhotoCraft (seul l'horizontal a été mesuré). Les noms français des styles sont à vérifier sur Photoshop.
 - [ ] Transformation manuelle : (Torsion et Perspective sont faites : coins libres, Ctrl sur
       un coin, Ctrl + Alt + Maj pour la perspective ; un calque de texte ne se tord pas). Point de référence et X, Y relatifs faits, série 187. Six méthodes d’interpolation, série 192 ; la
       préférence Interpolation de l’image est portée en série 195. L’aperçu d’un calque seul sans masque délié reste au-dessus des autres
@@ -2316,9 +2317,9 @@ est terminée. Les écarts qui restent sont en section 7.
 - [x] Mode Masque et cible du masque de fusion ; Ctrl et les repères ; extras et poignées du Déplacement (PhotoCraft #27478, #6294, #6699)
 - [x] Unités dans la transformation et les boîtes de repères, étiquette en pourcentage (PhotoCraft #6293, #6082, #8719, #9400)
 - [x] Aimantation du recadrage et des coins tordus, Maj pendant le déplacement d'un contour (PhotoCraft #8580, #3928, #6231)
-- [ ] Transformation manuelle : aimanter la boîte déplacée et les poignées d'échelle (suite de PhotoCraft #3928)
+- [x] Transformation manuelle : la boîte déplacée et les poignées d'échelle s'aimantent (suite de PhotoCraft #3928).
 - [x] Disposition de repères : champs dans l'unité des règles, cible par plan de travail.
-- [ ] Menu d'unités de L et H de la transformation : à comparer.
+- [x] Menu d'unités de L et H de la transformation : dans la barre d'options.
 - [x] Position ne va pas au groupe choisi avec un calque ; tons directs en 32 bits et en niveaux de gris ; Arbre sur un objet dynamique (PhotoCraft #30764, #32128, #32299)
 - [x] Lots de Correction de l'objectif en 16 bits, raccourci déjà pris qui attend d'être accepté, options du traitement par lots et du droplet, titre d'Informations, infobulles de l'espace de travail (PhotoCraft #13990, #14310, #14835, #14309, #14882, #13668, #13710, #13713, #13824, #26015)
 - [x] Raccourcis montrés dans l'ordre Alt, Maj, Ctrl dans les menus et les boîtes, hors du Mac (PhotoCraft #14549).
@@ -2482,7 +2483,8 @@ est terminée. Les écarts qui restent sont en section 7.
 - [x] Césure : seule la limite touchée change quand les paragraphes diffèrent (PhotoCraft #29152)
 - [x] Texte dont la police manque : ses pixels sont transformés jusqu'à « Mettre à jour tous les calques de texte » (PhotoCraft
       #7278)
-- [ ] Transformation › Déformation sur un calque de texte (PhotoCraft #12499, #3004, #20542)
+- [x] Transformation › Déformation sur un calque de texte (PhotoCraft #12499, #3004, #20542, #27831), série 419, essais
+      `typeWarp418`, `typeWarpAction418`.
 - [x] Calques vidéo : début du plan à la tête de lecture, refus de peindre avant (PhotoCraft #30675, #30678). Aligner sur
       Sélection ou Canevas (#10337, #10358). Comparer après un changement de mode (#28254, #28255). Journal des mesures, une
       colonne par point de données (#30403). Vignettes de motif dans leur forme (#31105). Éditeur de contour (#30621). Espaces
@@ -2491,8 +2493,8 @@ est terminée. Les écarts qui restent sont en section 7.
 - [x] Comparer : ligne au clavier, et retouche refusée depuis Historique, Couches et Tracés.
 - [x] Boutons de répartition enregistrés par les actions, épreuve absente de l'onglet pendant un recadrage (PhotoCraft #27962), étape
       de Nouveaux repères d'après la forme (#30850), damier de Comparer. Essais de `test_414_objetsb.cpp`.
-- [ ] Boîte Césure ouverte depuis Propriétés : sans aperçu (#29152). Champs de la barre pour une boîte distordue (#28330), étapes
-      de texte (#12048, #12326) : à comparer.
+- [x] Aperçu de la boîte Césure (#29152, série 415) ; champs de la barre pour une boîte distordue (#28330), étapes de texte
+      (#12048), espaces de fin (#12326), série 419.
 - [x] Série 416, fichiers (`test_414_fichiers.cpp`) : objets dynamiques convertis au profil du document (#23742) ; plusieurs
       photos RAW ouvertes ensemble (#21760 à #21763) ; `.atn` Traitement par lots (#17198) et Recadrage de perspective avec sa
       boîte (#18090) ; valeur la plus proche insérée dans les préférences (#25960) ; Convertir en cadre en % (#20578) ; XMP et

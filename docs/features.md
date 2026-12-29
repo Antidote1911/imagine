@@ -1999,6 +1999,11 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - **Straighten Layer** is unavailable for the Background, a group, several layers or a layer whose position is locked.
 - Preferences › Tools › **Overscroll**: an image smaller than the view can also be moved.
 - Right-click the tab of a floating window to open the tab menu; **Consolidate All** brings every document into that window.
+- Edit › Transform › **Warp** works on a type layer: pick a style and its bend in the options bar. The text stays editable.
+- **W** and **H** of the Crop tool also take columns ("2 col"). The column size comes from the preferences.
+- A PSD keeps the settings of the basic paragraph style.
+- Spaces at the end of point type no longer shift its alignment. Centered or right-aligned text that ends with a space therefore
+  moves slightly when it is redrawn.
 - In the **Character** panel, an out-of-range value is replaced by the closest one.
 - Type: Horizontal and Vertical Type and the two Type Mask tools (`T`): a click starts point text, a drag a paragraph box; font, style, size, anti-aliasing, alignment and colour in the options bar and in the floating Contextual Task Bar under the text being typed (font, size, colour, alignment, Warp Text; drag it by its grip, pin or reset its position, Window › Contextual Task Bar); Ctrl+Enter or Esc commits, Ctrl+. cancels; text layers stay editable through resizing and transforms; Type menu: anti-aliasing, orientation, Create Work Path, Convert to Shape, point/paragraph conversion, Rasterize Type Layer
 - While editing text, Alt+Backspace and Alt+Delete delete a word. Ctrl+Shift+L, C, R, J or F aligns the whole text left,

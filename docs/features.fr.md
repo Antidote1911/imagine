@@ -2161,6 +2161,12 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   verrouillée.
 - Préférences › Outils › **Défilement au-delà des bords** : une image plus petite que la vue peut aussi être déplacée.
 - Un clic droit sur l'onglet d'une fenêtre flottante ouvre le menu des onglets ; **Tout regrouper** y amène tous les documents.
+- Édition › Transformation › **Déformation** marche sur un calque de texte : choisissez un style et son inflexion dans la barre
+  d'options. Le texte reste modifiable.
+- **L** et **H** du Recadrage se donnent aussi en colonnes (« 2 col »). La taille d'une colonne vient des préférences.
+- Un PSD garde les réglages du style de paragraphe de base.
+- Les espaces à la fin d'un texte de point ne décalent plus son alignement. Un texte centré ou aligné à droite qui finit par une
+  espace se déplace donc un peu quand il est redessiné.
 - Dans le panneau **Caractère**, une valeur hors plage est remplacée par la plus proche.
 - Texte : outils Texte horizontal et vertical et les deux Masques de texte (`T`) : un clic pose un texte de point, un glisser un cadre de paragraphe ; police, style, taille, lissage, alignement et couleur dans la barre d'options et dans la barre des tâches contextuelle qui flotte sous le texte saisi (police, corps, couleur, alignement, texte déformé ; déplacée par sa poignée, position épinglée ou réinitialisée, Fenêtre › Barre des tâches contextuelle) ; Ctrl + Entrée ou Échap valide, Ctrl + . annule ; les calques de texte restent modifiables après une taille d'image ou une transformation ; menu Texte : lissage, orientation, Créer un tracé de travail, Convertir en forme, conversion point/paragraphe, Pixelliser le calque de texte
 - Pendant la saisie d'un texte, Alt+Retour arrière et Alt+Suppr effacent un mot. Ctrl+Maj+L, C, R, J ou F aligne tout le
