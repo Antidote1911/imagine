@@ -188,6 +188,89 @@ private slots:
         }
     }
 
+    // La méthode d'interpolation, l'empilement, la réinitialisation, un objet de PSD relié et un contenu enregistré se calculent dans un
+    // autre fil ; Annuler ne change rien
+    void smartObjectsAreRedrawnAside()
+    {
+        QTemporaryDir dir;
+        const QString big = dir.filePath(QStringLiteral("grand.png"));
+        QVERIFY(noise(5000, 4000, 90).save(big, "png", 90));
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        w.newDocument(4000, 3000, true);
+        const QPointer<Session> s = w.currentSession();
+        w.placeFile(false, big);
+        w.currentCanvas()->commitTransform();
+        const auto smart = [&] { return s->doc().activeLayer()->smart; };
+        QVERIFY(smart());
+        bool cancel = true;
+        int seen = 0;
+        QTimer press;
+        connect(&press, &QTimer::timeout, &w, [&] {
+            auto* box = w.findChild<QProgressDialog*>(QStringLiteral("asideDialog"));
+            if (!box || box->wasCanceled()) return;
+            ++seen;
+            if (cancel) box->cancel();
+        });
+        press.start(5);
+        const auto both = [&](const char* what, const std::function<void()>& run, const std::function<bool()>& done) {
+            const int before = s->history().index();
+            cancel = true, seen = 0;
+            run();
+            QVERIFY2(seen > 0 && !done() && s->history().index() == before, what);
+            cancel = false, seen = 0;
+            run();
+            QVERIFY2(seen > 0 && done() && s->history().index() == before + 1, what);
+        };
+        both("interpolation", [&] { w.setSmartInterpolation(img::Resample::Bilinear); }, [&] { return smart()->method == img::Resample::Bilinear; });
+        both("empilement", [&] { w.setSmartStackMode(0); }, [&] { return smart()->stackMode.has_value(); });
+        // Remis à 100 %, il n'est que recopié : un filtre lent laisse le temps d'annuler
+        QVERIFY(s->editSmartFilters(s->doc().active(), QStringLiteral("Filtre"), [](img::SmartObject& sm) {
+            img::SmartFilter f;
+            f.command = "filter.essai", f.name = "Lent";
+            f.fn = [](img::Plane&, const img::FilterArea&, const img::Mask&) { return QThread::msleep(150), img::Rect{}; };
+            sm.filters.push_back(f);
+        }));
+        both("réinitialiser", [&] { w.resetSmartTransform(); }, [&] { return img::smartTransformIsIdentity(*s->doc().activeLayer()); });
+
+        // Le contenu ouvert, retouché puis enregistré : annulé, il reste à enregistrer
+        QSettings().setValue(QStringLiteral("dialogs/editContentsSkip"), true);
+        w.editSmartContents();
+        CanvasWidget* inside = w.currentCanvas();
+        QVERIFY(inside->session() != s && inside->session()->smartParent() == s);
+        inside->session()->doc().layer(0).pixels.fillRect({0, 0, 50, 50}, {1, 2, 3, 255});
+        inside->session()->commit(QStringLiteral("Retouche"));
+        const auto was = smart()->contents;
+        cancel = true, seen = 0;
+        w.command(QStringLiteral("file.save"))->trigger();
+        QVERIFY(seen > 0 && inside->session()->isModified() && smart()->contents == was);
+        cancel = false;
+        w.command(QStringLiteral("file.save"))->trigger();
+        QVERIFY(!inside->session()->isModified() && smart()->contents != was);
+        w.dropDocuments();
+
+        // Un objet de PSD gardé en pixels
+        QFile fixture(QStringLiteral(IMAGINE_TEST_FIXTURES "/psd/objet_bibliotheque.psd"));
+        QVERIFY(fixture.open(QIODevice::ReadOnly));
+        QByteArray bytes = fixture.readAll();
+        bytes.replace("elementReference", "ignoredReference");
+        img::Document doc(1, 1);
+        std::string why;
+        QVERIFY(img::readPsd({reinterpret_cast<const uint8_t*>(bytes.constData()), size_t(bytes.size())}, doc, why));
+        doc.setActive(1);
+        Session* p = w.newDocument(doc.width(), doc.height(), false)->session();
+        QVERIFY(p->editLayers([&](img::Document& d) { d = std::move(doc); return true; }, QStringLiteral("PSD")));
+        const int before = p->history().index();
+        cancel = true, seen = 0;
+        QVERIFY(!w.relinkSmartObject(big)); // sans le message « Impossible de restituer… »
+        QVERIFY(seen > 0 && p->history().index() == before && !p->doc().layer(1).smart);
+        cancel = false;
+        QVERIFY(w.relinkSmartObject(big));
+        QVERIFY(p->history().index() == before + 1 && p->doc().layer(1).smart);
+        press.stop();
+    }
+
     // Un second lancement donne ses fichiers au premier et s'arrête ; le premier fermé, le suivant prend sa place (PhotoCraft #3708)
     void secondLaunchHandsItsFiles()
     {

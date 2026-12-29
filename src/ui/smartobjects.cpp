@@ -453,7 +453,18 @@ bool MainWindow::commitSmartContents(CanvasWidget* canvas, QString* failure)
         }
         return true;
     };
-    if (!parent || !parent->editLayers(update, tr("Mettre à jour les objets dynamiques"))) {
+    // Annuler, ou un document d'origine retouché pendant le calcul : le contenu reste à enregistrer
+    Aside end = Aside::Done;
+    const QPointer<CanvasWidget> view(canvas);
+    const bool updated = parent && editLayersAside(parent, tr("Mise à jour de l'objet dynamique…"), update, tr("Mettre à jour les objets dynamiques"), &end);
+    if (!view) return false;
+    if (end != Aside::Done) {
+        const QString why = end == Aside::Changed ? tr("Le document a changé pendant le calcul : rien n'est modifié.") : tr("Opération annulée.");
+        if (failure) *failure = why;
+        else statusBar()->showMessage(why, 10000);
+        return false;
+    }
+    if (!updated) {
         // Le document d'origine est fermé, ou l'objet n'y est plus : le contenu s'enregistre comme un fichier
         if (!child->path().isEmpty()) { // il a déjà le sien
             child->setSmartParent(nullptr, 0);
@@ -705,7 +716,7 @@ void MainWindow::resetSmartTransform()
     }
     // Déjà à 100 % : rien ne change, sans état d'historique (PhotoCraft)
     if (img::smartTransformIsIdentity(*l)) return;
-    s->editLayers([](img::Document& d) { return img::resetSmartTransform(d.layer(d.active())); }, tr("Réinitialiser les transformations"));
+    editLayersAside(s, tr("Mise à jour de l'objet dynamique…"), [](img::Document& d) { return img::resetSmartTransform(d.layer(d.active())); }, tr("Réinitialiser les transformations"));
 }
 
 void MainWindow::setSmartInterpolation(img::Resample method)
@@ -729,7 +740,8 @@ void MainWindow::setSmartInterpolation(img::Resample method)
     }
     const img::Layer* current = activeSmart(s);
     if (!current || s != idleSession() || current->smart != source) return;
-    s->editLayers(
+    const bool set = editLayersAside(
+        s, tr("Mise à jour de l'objet dynamique…"),
         [&](img::Document& d) {
             img::Layer layer = d.layer(d.active());
             if (contents && source->linkedStamp != stamp) {
@@ -743,6 +755,7 @@ void MainWindow::setSmartInterpolation(img::Resample method)
             return true;
         },
         tr("Interpolation de l'objet dynamique"));
+    if (!set) updateProperties(); // annulé : la liste reprend la méthode de l'objet
 }
 
 void MainWindow::setSmartStackMode(int mode)
@@ -755,8 +768,8 @@ void MainWindow::setSmartStackMode(int mode)
         return;
     }
     const std::optional<img::StackStat> stat = mode < 0 ? std::nullopt : std::optional(static_cast<img::StackStat>(mode));
-    QApplication::setOverrideCursor(Qt::WaitCursor);
-    s->editLayers(
+    editLayersAside(
+        s, tr("Mise à jour de l'objet dynamique…"),
         [&](img::Document& d) {
             img::Layer& l = d.layer(d.active());
             if (l.smart->stackMode == stat) return false;
@@ -767,7 +780,6 @@ void MainWindow::setSmartStackMode(int mode)
             return true;
         },
         mode < 0 ? tr("Mode d'empilement : Aucun") : tr("Rendu de la pile d'images %1").arg(stackModeNames().value(mode))); // PhotoCraft #18295
-    QApplication::restoreOverrideCursor();
     updateActions();
 }
 
@@ -1134,9 +1146,12 @@ bool MainWindow::relinkSmartObject(const QString& given)
     const std::string abs = QFileInfo(path).absoluteFilePath().toStdString(), fileName = QFileInfo(path).fileName().toStdString();
     const auto stamp = linkedFileStamp(path);
     if (!l->smart) {
-        const bool done = s->editLayers([&](img::Document& d) { return img::psd::relinkCachedObjects(d, c, abs, fileName, stamp); }, tr("Rééditer le lien au fichier"));
+        Aside end = Aside::Done;
+        const bool done = editLayersAside(s, tr("Mise à jour de l'objet dynamique…"), [&](img::Document& d) { return img::psd::relinkCachedObjects(d, c, abs, fileName, stamp); },
+                                          tr("Rééditer le lien au fichier"), &end);
         if (done) recorder::instead({smartFile(recorder::Op::RelinkToFile, path)});
-        else
+        else if (end == Aside::Changed) statusBar()->showMessage(tr("Le document a changé pendant le calcul : rien n'est modifié."), 10000);
+        else if (end == Aside::Done)
             QMessageBox::warning(this, tr("Imagine"), tr("Impossible de restituer tous les placements et filtres de cet objet. Les aperçus sont conservés."));
         return done;
     }
