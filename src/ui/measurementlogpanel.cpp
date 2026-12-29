@@ -21,6 +21,8 @@
 #include <QToolButton>
 #include <QVBoxLayout>
 
+#include <utility>
+
 namespace {
 
 // Valeur d'une cellule : nombres à 4 décimales au plus, à la française ; textes tels quels
@@ -114,6 +116,11 @@ MeasurementLogPanel::MeasurementLogPanel(img::MeasurementLog* log, const QString
         else if (chosen == remove) emit deleteRequested(row);
     });
     connect(table_, &QTableWidget::itemSelectionChanged, this, &MeasurementLogPanel::updateButtons);
+    connect(table_->horizontalHeader(), &QHeaderView::sectionResized, this, [this](int column, int, int width) {
+        const auto cols = log_->columns();
+        // La dernière colonne s'étire d'elle-même
+        if (!fitting_ && column >= 0 && column + 1 < static_cast<int>(cols.size())) widths_[cols[static_cast<size_t>(column)]] = width;
+    });
     const bool saved = QFile::exists(storage_);
     if (saved && !measurementlog::read(storage_, *log_)) {
         // Ne pas remplacer un journal illisible ou créé par une version plus récente.
@@ -200,6 +207,7 @@ QString MeasurementLogPanel::columnTip(img::DataPoint p)
 void MeasurementLogPanel::refresh()
 {
     const std::vector<img::DataPoint> cols = log_->columns();
+    const bool fitting = std::exchange(fitting_, true);
     table_->clear();
     table_->setColumnCount(static_cast<int>(cols.size()));
     table_->setRowCount(static_cast<int>(log_->rows.size()));
@@ -217,11 +225,29 @@ void MeasurementLogPanel::refresh()
             table_->setItem(r, c, item);
         }
     }
-    table_->resizeColumnsToContents();
+    fitColumns();
+    fitting_ = fitting;
     // La dernière mesure reste visible
     if (table_->rowCount() > 0) table_->scrollToBottom();
     updateButtons();
     saveJournal();
+}
+
+// Une largeur tirée à la main reste tant que le panneau est ouvert (PhotoCraft #30817)
+void MeasurementLogPanel::fitColumns()
+{
+    const bool fitting = std::exchange(fitting_, true);
+    table_->resizeColumnsToContents();
+    const auto cols = log_->columns();
+    for (size_t c = 0; c < cols.size(); ++c)
+        if (const auto it = widths_.find(cols[c]); it != widths_.end()) table_->setColumnWidth(static_cast<int>(c), it->second);
+    fitting_ = fitting;
+}
+
+void MeasurementLogPanel::resetWidths()
+{
+    widths_.clear();
+    fitColumns();
 }
 
 void MeasurementLogPanel::selectFrom(int row)

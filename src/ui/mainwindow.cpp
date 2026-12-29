@@ -1802,6 +1802,9 @@ void MainWindow::createDocks()
     ads::CDockWidget* logDock = dock("measurementLog", tr("Journal des mesures"), measureLogPanel_);
     dm_->addDockWidgetFloating(logDock);
     logDock->toggleView(false);
+    connect(logDock, &ads::CDockWidget::viewToggled, measureLogPanel_, [this](bool open) { // pas l'onglet caché derrière un autre
+        if (!open) measureLogPanel_->resetWidths();
+    });
     ads::CDockWidget* glyphsDock = dock("glyphs", tr("Glyphes"), glyphsPanel_);
     dm_->addDockWidgetFloating(glyphsDock);
     glyphsDock->toggleView(false);
