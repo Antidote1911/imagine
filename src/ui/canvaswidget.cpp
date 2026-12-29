@@ -3066,7 +3066,12 @@ std::optional<QCursor> CanvasWidget::otherCursor(bool precise, Qt::KeyboardModif
         return part ? QCursor(Qt::ArrowCursor) : paintcursors::arrow(true, ratio);
     };
     switch (tool) {
-    case Tool::Ruler: return precise ? QCursor(Qt::CrossCursor) : paintcursors::arrowWithIcon(icon(), ratio);
+    case Tool::Ruler: {
+        // Alt sur une extrémité : la marque d'angle, là où un glisser ouvre le rapporteur (PhotoCraft #12037)
+        const auto part = alt && drag_ == Drag::None ? rulerPartAt(lastPos_) : std::nullopt;
+        const bool angle = part == RulerPart::Start || part == RulerPart::End;
+        return precise ? QCursor(Qt::CrossCursor) : paintcursors::arrowWithIcon(angle ? QStringLiteral("angle") : QString(icon()), ratio);
+    }
     case Tool::RectMarquee: case Tool::EllipseMarquee: case Tool::SingleRowMarquee: case Tool::SingleColumnMarquee: {
         const Mark mark = selecting();
         return cross(mark == Mark::Intersect && tool == Tool::RectMarquee && precise ? Mark::Star : mark);
@@ -3189,6 +3194,7 @@ bool CanvasWidget::otherCursorFollows() const
     case Tool::Patch: case Tool::ContentAwareMove: case Tool::FreeformPen: case Tool::PathSelection: case Tool::DeleteAnchorPoint:
     case Tool::AddAnchorPoint: case Tool::Pen: case Tool::CurvaturePen: case Tool::SingleRowMarquee: case Tool::SingleColumnMarquee:
     case Tool::PaintBucket: // Maj hors de l'image
+    case Tool::Ruler: // Alt sur une extrémité
         return true;
     default: return false;
     }
