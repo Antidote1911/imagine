@@ -325,6 +325,9 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       DNG fabriqué, pas sur une vraie photo ; réglages des boîtes dans le journal détaillé de l'historique.
 - [x] Texte vertical : son icône (#12062). Retour forcé des textes PSD, lu et réécrit (#644).
 - [x] « Dégradés hérités » ajouté deux fois garde le même nom, aussi après un redémarrage (#17550), série 425.
+- Contrôle avant publication de la 0.48.0 : 2405 essais ui et les 14 parties de `core_test`. AddressSanitizer et UBSan : 2925 essais avant
+  les derniers correctifs, puis 372 essais choisis autour d'eux, sans erreur. ThreadSanitizer : 543 des 549 essais du cœur sans conflit ;
+  les six autres s'arrêtent sans en signaler (PDF, PostScript, `longjmp` de libjpeg et libtiff, mémoire mesurée).
 
 ### Version 0.47.0
 
