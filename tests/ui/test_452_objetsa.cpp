@@ -13,6 +13,8 @@
 #include "preferences.h"
 #include "shapepicker.h"
 
+#include <lcms2.h>
+
 class UiTest452ObjetsA : public UiTests {
     Q_OBJECT
     using Descriptor = img::psd::Descriptor;
@@ -217,6 +219,74 @@ private slots:
         QCOMPARE(said.size(), 2);
         // Imagine garde une étape à lui quand la forme n'a pas d'identifiant
         QVERIFY(!through(own));
+    }
+
+    // Correspondance de couleurs d'une action par profil ICC : refaite pour l'espace du document ; une table et son profil
+    // de liaison ne font qu'un, un profil qui dit autre chose garde l'étape
+    void lookupProfileStep452()
+    {
+        const auto link = [](bool negative) {
+            return img::lutLinkProfile(9, [negative](int r, int g, int b) -> img::LutColor {
+                if (negative) return {1 - r / 8.f, 1 - g / 8.f, 1 - b / 8.f};
+                return {r / 8.f, g / 8.f, b / 8.f};
+            });
+        };
+        const auto profile = [](const char* type, const std::vector<uint8_t>& bytes) {
+            Descriptor d;
+            d.with("lookupType", Value::enumeration("colorLookupType", type)).with("Nm  ", Value::str("Profil.icc")).with("Dthr", Value::boolean(false));
+            return std::move(d.with("profile", Value::rawData({bytes.begin(), bytes.end()})));
+        };
+        const auto linked = event("colorLookup", profile("deviceLinkProfile", link(true)));
+        QCOMPARE(QString::fromStdString(linked.command), QStringLiteral("image.adjustments.colorLookup"));
+        const auto a = img::storedSmartAdjustment(linked.values);
+        QVERIFY(a && a->lutFormat == img::LutFormat::DeviceLink && !a->dither);
+        const auto back = through({.command = linked.command, .values = linked.values});
+        QVERIFY(back);
+        QCOMPARE(back->values, linked.values);
+        QVERIFY(kept(event("colorLookup", profile("deviceLinkProfile", {1, 2, 3}))));
+
+        // La table de Photoshop range aussi son profil
+        const std::string cube = "LUT_3D_SIZE 2\n1 1 1\n0 1 1\n1 0 1\n0 0 1\n1 1 0\n0 1 0\n1 0 0\n0 0 0\n";
+        const auto table = [&](bool negative) {
+            Descriptor d = profile("3DLUT", link(negative));
+            d.with("LUTFormat", Value::enumeration("LUTFormatType", "LUTFormatCUBE")).with("LUT3DFileData", Value::rawData({cube.begin(), cube.end()}));
+            return std::move(d.with("LUT3DFileName", Value::str("negatif.cube")));
+        };
+        const auto both = event("colorLookup", table(true));
+        const auto t = img::storedSmartAdjustment(both.values);
+        QVERIFY(t && t->lutSize == 2);
+        QVERIFY(kept(event("colorLookup", table(false))));
+
+        // Un profil abstrait change les couleurs selon l'espace du document
+        auto lab = cmsCreateBCHSWabstractProfile(17, 8, 1.05, 9, 40, 5000, 5000);
+        QVERIFY(lab);
+        cmsUInt32Number size = 0;
+        QVERIFY(cmsSaveProfileToMem(lab, nullptr, &size));
+        std::vector<uint8_t> bytes(size);
+        QVERIFY(cmsSaveProfileToMem(lab, bytes.data(), &size));
+        cmsCloseProfile(lab);
+        const auto abstract = event("colorLookup", profile("abstractProfile", bytes));
+        QCOMPARE(QString::fromStdString(abstract.command), QStringLiteral("image.adjustments.colorLookup"));
+        MainWindow w;
+        QVERIFY(shown(w));
+        auto* panel = w.findChild<ActionsPanel*>();
+        const img::Rgba8 start{60, 190, 90, 255};
+        std::vector<img::Rgba8> results;
+        for (const bool wide : {false, true}) {
+            Session* s = w.newDocument(60, 40, true)->session();
+            if (wide) s->doc().color.profile = img::IccProfile::builtin("display-p3");
+            s->doc().activeLayer()->pixels.fillRect(s->doc().bounds(), start);
+            QVERIFY(panel->playSteps({abstract}));
+            const img::Rgba8 got = s->doc().layer(0).pixelAt(10, 10);
+            img::Adjustment want{.kind = img::Adjustment::Kind::ColorLookup};
+            want.dither = false;
+            QVERIFY(img::loadColorLookup(want, "Profil.icc", std::string(bytes.begin(), bytes.end()), nullptr, img::LutFormat::Abstract, s->doc().color.profile.get()));
+            const img::Rgba8 expected = img::adjustColor(want, start);
+            QVERIFY(std::abs(got.r - expected.r) <= 1 && std::abs(got.g - expected.g) <= 1 && std::abs(got.b - expected.b) <= 1);
+            results.push_back(got);
+            s->setUnsaved(false);
+        }
+        QVERIFY(std::abs(results[0].r - results[1].r) + std::abs(results[0].g - results[1].g) + std::abs(results[0].b - results[1].b) > 4);
     }
 };
 

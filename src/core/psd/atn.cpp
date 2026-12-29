@@ -635,9 +635,10 @@ std::optional<Adjustment> adjustmentFrom(const std::string& cls, Descriptor d)
     return a;
 }
 
-// Des points médians tous au milieu ne disent rien de plus que leur absence
-Adjustment plainMidpoints(Adjustment a)
+// Des points médians tous au milieu ne disent rien de plus que leur absence, ni l'espace où un profil a été chargé
+Adjustment plain(const Adjustment& held)
 {
+    Adjustment a = lookupInSpace(held, nullptr);
     if (std::ranges::all_of(a.gradientMidpoints, [](float m) { return m == 0.5f; })) a.gradientMidpoints.clear();
     return a;
 }
@@ -4172,7 +4173,7 @@ std::optional<Event> eventOf(const ActionStep& s)
         if (!d) return std::nullopt;
         // Relevé dans la boîte d'Imagine : seulement si l'évènement le dit tout entier
         if (!s.values[0].starts_with("x:") && cls != "Invr")
-            if (const auto same = adjustmentFrom(cls, *d); !same || encodeAdjustment(plainMidpoints(*same)) != encodeAdjustment(plainMidpoints(*a))) return std::nullopt;
+            if (const auto same = adjustmentFrom(cls, *d); !same || encodeAdjustment(plain(*same)) != encodeAdjustment(plain(*a))) return std::nullopt;
         std::string name = cls;
         for (const auto& [code, n] : kNames)
             if (cls == code) name = n;

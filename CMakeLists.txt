@@ -680,7 +680,7 @@ if(IMAGINE_BUILD_TESTS)
     if(NOT MSVC) # des fichiers très longs : optimisés, ils demandent plusieurs minutes au compilateur
         target_compile_options(ui_test PRIVATE -O0)
     endif()
-    target_link_libraries(ui_test PRIVATE imagine_remote Qt6::Test)
+    target_link_libraries(ui_test PRIVATE imagine_remote imagine_lcms Qt6::Test)
     target_compile_definitions(ui_test PRIVATE IMAGINE_TEST_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures"
                                               IMAGINE_VERSION="${PROJECT_VERSION}" IMAGINE_CLI="$<TARGET_FILE:imagine-cli>" IMAGINE_CLI_DOCS="$<TARGET_FILE:imagine-cli-docs>" IMAGINE_PROGRAM="$<TARGET_FILE:imagine>")
     if(TARGET Qt6::GuiPrivate) # stylet simulé au niveau de la plateforme (tabletPen)
