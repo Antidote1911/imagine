@@ -36,6 +36,7 @@ class CameraRawPreview : public QWidget
     int toneRuns() const { return toneRuns_; } // développements de la lumière et des tons, pour les essais
     double zoom() const;
     bool refined() const { return !detail_.rgb.isNull(); }
+    int screenRuns() const { return screenRuns_; } // développements à la taille de l'écran, pour les essais
     int probes() const { return int(points_.size()); }
 
   protected:
@@ -88,7 +89,9 @@ class CameraRawPreview : public QWidget
     img::CameraRaw tonedFor_;
     int toneRuns_ = 0;
     std::shared_ptr<const img::ColorTransform> toScreen_, toLab_;
-    Frame proxyImage_, detail_;
+    Frame proxyImage_, screen_, detail_; // copie rapide, taille de l'écran, taille réelle
+    const Frame& shown() const { return refined() ? detail_ : screen_.rgb.isNull() ? proxyImage_ : screen_; }
+    int screenRuns_ = 0;
     QImage overlay_;
     bool floating_, failed_ = false;
     float gamma_ = 0;

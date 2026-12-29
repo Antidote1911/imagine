@@ -271,6 +271,46 @@ class CameraRawHistogram : public QWidget
     double start_ = 0, value_ = 0;
 };
 
+// La zone b du calque, réduite à pw × ph points par la moyenne
+static std::vector<float> reduced(const img::Plane& plane, const img::Rect& b, int pw, int ph)
+{
+    std::vector<float> out(size_t(pw) * ph * 4);
+    if (int64_t(b.w) * b.h > 512LL * 1024 * 1024) {
+        // Les calques très clairsemés peuvent dépasser de loin la taille du document.
+        for (int y = 0; y < ph; ++y)
+            for (int x = 0; x < pw; ++x)
+                img::readRgba(plane.pixels, plane.pixels.color().get(), {b.x + int((x + .5) * b.w / pw), b.y + int((y + .5) * b.h / ph), 1, 1},
+                              &out[(size_t(y) * pw + x) * 4]);
+    } else {
+        std::vector<float> line(size_t(b.w) * 4);
+        std::vector<double> sum(size_t(pw) * 4);
+        for (int y = 0; y < ph; ++y) {
+            std::fill(sum.begin(), sum.end(), 0.);
+            const int y0 = int(int64_t(y) * b.h / ph), y1 = int(int64_t(y + 1) * b.h / ph);
+            for (int yy = y0; yy < y1; ++yy) {
+                img::readRgba(plane.pixels, plane.pixels.color().get(), {b.x, b.y + yy, b.w, 1}, line.data());
+                for (int x = 0; x < pw; ++x) {
+                    const int end = int(int64_t(x + 1) * b.w / pw);
+                    for (int xx = int(int64_t(x) * b.w / pw); xx < end; ++xx) {
+                        auto* q = &line[size_t(xx) * 4];
+                        for (int c = 0; c < 3; ++c)
+                            sum[x * 4 + c] += double(q[c]) * q[3];
+                        sum[x * 4 + 3] += q[3];
+                    }
+                }
+            }
+            for (int x = 0; x < pw; ++x) {
+                auto* to = &out[(size_t(y) * pw + x) * 4];
+                const double a = sum[x * 4 + 3];
+                for (int c = 0; c < 3; ++c)
+                    to[c] = a > 0 ? float(sum[x * 4 + c] / a) : 0.f;
+                to[3] = float(a / ((int64_t(x + 1) * b.w / pw - int64_t(x) * b.w / pw) * (y1 - y0)));
+            }
+        }
+    }
+    return out;
+}
+
 CameraRawPreview::CameraRawPreview(CameraRawDialog* dialog, Session* session, QHBoxLayout* tools, QVBoxLayout* side)
     : QWidget(dialog), dialog_(dialog), plane_(*session->paintTarget()), selection_(session->doc().selection()),
       bounds_(session->doc().bounds().united(img::contentBounds(plane_))), size_(bounds_.w, bounds_.h)
@@ -299,40 +339,7 @@ CameraRawPreview::CameraRawPreview(CameraRawDialog* dialog, Session* session, QH
     const double ratio = std::min(1., 900. / std::max(b.w, b.h));
     proxySize_ = {std::max(1, qRound(b.w * ratio)), std::max(1, qRound(b.h * ratio))};
     const int pw = proxySize_.width(), ph = proxySize_.height();
-    proxy_.resize(size_t(pw) * ph * 4);
-    if (int64_t(b.w) * b.h > 512LL * 1024 * 1024) {
-        // Les calques très clairsemés peuvent dépasser de loin la taille du document.
-        for (int y = 0; y < ph; ++y)
-            for (int x = 0; x < pw; ++x)
-                img::readRgba(plane_.pixels, plane_.pixels.color().get(), {b.x + int((x + .5) * b.w / pw), b.y + int((y + .5) * b.h / ph), 1, 1},
-                              &proxy_[(size_t(y) * pw + x) * 4]);
-    } else {
-        std::vector<float> line(size_t(b.w) * 4);
-        std::vector<double> sum(size_t(pw) * 4);
-        for (int y = 0; y < ph; ++y) {
-            std::fill(sum.begin(), sum.end(), 0.);
-            const int y0 = int(int64_t(y) * b.h / ph), y1 = int(int64_t(y + 1) * b.h / ph);
-            for (int yy = y0; yy < y1; ++yy) {
-                img::readRgba(plane_.pixels, plane_.pixels.color().get(), {b.x, b.y + yy, b.w, 1}, line.data());
-                for (int x = 0; x < pw; ++x) {
-                    const int end = int(int64_t(x + 1) * b.w / pw);
-                    for (int xx = int(int64_t(x) * b.w / pw); xx < end; ++xx) {
-                        auto* q = &line[size_t(xx) * 4];
-                        for (int c = 0; c < 3; ++c)
-                            sum[x * 4 + c] += double(q[c]) * q[3];
-                        sum[x * 4 + 3] += q[3];
-                    }
-                }
-            }
-            for (int x = 0; x < pw; ++x) {
-                auto* out = &proxy_[(size_t(y) * pw + x) * 4];
-                const double a = sum[x * 4 + 3];
-                for (int c = 0; c < 3; ++c)
-                    out[c] = a > 0 ? float(sum[x * 4 + c] / a) : 0.f;
-                out[3] = float(a / ((int64_t(x + 1) * b.w / pw - int64_t(x) * b.w / pw) * (y1 - y0)));
-            }
-        }
-    }
+    proxy_ = reduced(plane_, b, pw, ph);
     histogram_ = new CameraRawHistogram(this, side);
     values_ = new QLabel;
     values_->setObjectName("crReadouts");
@@ -404,9 +411,15 @@ CameraRawPreview::CameraRawPreview(CameraRawDialog* dialog, Session* session, QH
             delay_.start(80);
             return;
         }
-        detail_ = watcher_.result();
-        failed_ = detail_.rgb.isNull();
+        if (const Frame done = watcher_.result(); done.rgb.isNull() || done.rgb.size() == size_) {
+            detail_ = done;
+            failed_ = done.rgb.isNull();
+        } else {
+            screen_ = done;
+            ++screenRuns_;
+        }
         refresh();
+        refine(); // après la taille de l'écran, la taille réelle
     });
 }
 
@@ -432,7 +445,7 @@ void CameraRawPreview::develop(const img::CameraRaw& settings, bool before)
 {
     settings_ = before ? img::CameraRaw{} : settings;
     ++generation_;
-    detail_ = {};
+    detail_ = screen_ = {};
     failed_ = false;
     img::CrInputs in;
     in.encodingGamma = gamma_;
@@ -458,7 +471,12 @@ void CameraRawPreview::develop(const img::CameraRaw& settings, bool before)
 void CameraRawPreview::refine()
 {
     if (running_ || refined() || failed_ || size_ == proxySize_ || zoom() <= double(proxySize_.width()) / size_.width()) return;
-    if (int64_t(size_.width()) * size_.height() > 64LL * 1024 * 1024) {
+    // Vue de loin, l'image est d'abord développée à une taille que l'écran montre toute (PhotoCraft #33211)
+    int block = 1;
+    while (block * 2 * zoom() <= 1) block *= 2;
+    QSize size((size_.width() + block - 1) / block, (size_.height() + block - 1) / block);
+    if (!screen_.rgb.isNull() || size.width() <= proxySize_.width() || settings_.isIdentity()) size = size_;
+    if (size == size_ && int64_t(size_.width()) * size_.height() > 64LL * 1024 * 1024) {
         failed_ = true;
         update();
         return;
@@ -466,13 +484,18 @@ void CameraRawPreview::refine()
     running_ = generation_;
     auto job = std::make_shared<QPromise<Frame>>();
     watcher_.setFuture(job->future());
-    QThreadPool::globalInstance()->start([job, plane = plane_, b = bounds_, settings = settings_, floating = floating_, gamma = gamma_, transform = toScreen_] {
+    QThreadPool::globalInstance()->start([job, size, plane = plane_, b = bounds_, settings = settings_, floating = floating_, gamma = gamma_, transform = toScreen_] {
         job->start();
         try {
-            std::vector<float> pixels(size_t(b.w) * b.h * 4);
-            img::readRgba(plane.pixels, plane.pixels.color().get(), b.translated(-plane.x, -plane.y), pixels.data());
-            img::cameraRawDevelop(pixels, b.w, b.h, settings, {0, 1, gamma}, floating);
-            job->addResult(frame(pixels, QSize(b.w, b.h), transform));
+            const auto from = b.translated(-plane.x, -plane.y);
+            std::vector<float> pixels;
+            if (size.width() < b.w) pixels = reduced(plane, from, size.width(), size.height());
+            else {
+                pixels.resize(size_t(b.w) * b.h * 4);
+                img::readRgba(plane.pixels, plane.pixels.color().get(), from, pixels.data());
+            }
+            img::cameraRawDevelop(pixels, size.width(), size.height(), settings, {0, float(size.width()) / float(b.w), gamma}, floating);
+            job->addResult(frame(pixels, size, transform));
         } catch (const std::bad_alloc&) {
             job->addResult(Frame{});
         }
@@ -498,7 +521,7 @@ void CameraRawPreview::diagnostic(int side)
 void CameraRawPreview::refresh()
 {
     overlay_ = {};
-    const auto& mask = refined() ? detail_.clipping : proxyImage_.clipping;
+    const auto& mask = shown().clipping;
     if (shadows_ || highlights_ || diagnostic_) {
         overlay_ = QImage(mask.size(), QImage::Format_ARGB32_Premultiplied);
         for (int y = 0; y < overlay_.height(); ++y) {
@@ -600,7 +623,7 @@ void CameraRawPreview::paintEvent(QPaintEvent*)
         for (int x = int(visible.left()); x < visible.right(); x += 8)
             p.fillRect(x, y, 8, 8, ((x / 8 + y / 8) & 1) ? QColor(204, 204, 204) : Qt::white);
     p.setRenderHint(QPainter::SmoothPixmapTransform, zoom() < 1 || (!refined() && size_ != proxySize_));
-    p.drawImage(dest, refined() ? detail_.rgb : proxyImage_.rgb);
+    p.drawImage(dest, shown().rgb);
     if (!overlay_.isNull()) p.drawImage(dest, overlay_);
     const auto& crop = dialog_->crop();
     if (crop != img::RawCrop{}) {
