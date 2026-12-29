@@ -5818,11 +5818,11 @@ private slots:
         QTRY_COMPARE(triggered.count(), 1);
         edit(1);
         QCOMPARE(rulers->shortcuts(), (QList<QKeySequence>{primary, extra, f3}));
-        QCOMPARE(w.command(QStringLiteral("edit.copy"))->shortcuts(), QList<QKeySequence>{QKeySequence("Ctrl+C")});
+        QCOMPARE(w.command(QStringLiteral("edit.copy"))->shortcuts(), (QList<QKeySequence>{QKeySequence("Ctrl+C"), QKeySequence("Ctrl+Ins")}));
         {
             MainWindow restored;
             QCOMPARE(restored.command(id)->shortcuts(), rulers->shortcuts());
-            QCOMPARE(restored.command(QStringLiteral("edit.copy"))->shortcuts(), QList<QKeySequence>{QKeySequence("Ctrl+C")});
+            QCOMPARE(restored.command(QStringLiteral("edit.copy"))->shortcuts(), (QList<QKeySequence>{QKeySequence("Ctrl+C"), QKeySequence("Ctrl+Ins")}));
         }
         edit(2);
         QCOMPARE(rulers->shortcuts(), (QList<QKeySequence>{primary, f3}));

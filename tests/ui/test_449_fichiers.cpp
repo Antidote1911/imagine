@@ -96,6 +96,35 @@ private slots:
 #endif
     }
 
+    // Ctrl + Inser et Maj + Inser copient et collent, avec F3 et F4 (PhotoCraft #531)
+    void insertKeysCopyAndPaste()
+    {
+#ifdef Q_OS_MACOS
+        QSKIP("Pas de touche Inser sur un clavier de Mac.");
+#endif
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* canvas = w.newDocument(40, 30, true);
+        canvas->setFocus();
+        const auto keys = [&](const char* id) { return w.command(QLatin1String(id))->shortcuts(); };
+        QVERIFY(keys("edit.copy").contains(QKeySequence(QStringLiteral("F3"))));
+        QVERIFY(keys("edit.paste").contains(QKeySequence(QStringLiteral("F4"))));
+        const int layers = w.currentSession()->doc().layerCount();
+        w.command(QStringLiteral("select.all"))->trigger();
+        QTest::keyClick(canvas, Qt::Key_Insert, Qt::ControlModifier);
+        QTest::keyClick(canvas, Qt::Key_Insert, Qt::ShiftModifier);
+        QTRY_COMPARE(w.currentSession()->doc().layerCount(), layers + 1);
+    }
+
+    void init() { QSettings().clear(); }
+    void cleanup()
+    {
+        QSettings().clear();
+        filebands::syncFolder = nullptr;
+        documentio::comparing = nullptr;
+    }
+
     // Le dossier pas mis sur disque : le fichier est enregistré, et la barre d'état le dit (PhotoCraft #5420, #9440)
     void folderNotOnDiskIsTold()
     {

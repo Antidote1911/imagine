@@ -195,7 +195,7 @@ private slots:
         });
         QVERIFY(seen);
         QCOMPARE(rulers->shortcut(), ctrlC);
-        QCOMPARE(copy->shortcuts(), QList<QKeySequence>{f3});
+        QCOMPARE(copy->shortcuts(), (QList<QKeySequence>{f3, QKeySequence(QStringLiteral("Ctrl+Ins"))}));
     }
 
     // Résumer… : Alt, Maj, Ctrl puis la touche hors du Mac (PhotoCraft #14882)
