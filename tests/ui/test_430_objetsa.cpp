@@ -351,6 +351,94 @@ private slots:
         t.text = "nn\tnn nn nn nn nn nn nn nn nn nn nn";
         QCOMPARE(layoutText(t)->lines[0].widen, 1.);
     }
+
+    // Un saut entre tous les états d'une suite de modes, Multicouche et Couleurs indexées compris, rend chaque fois la même image à
+    // l'écran, les mêmes couches et la même ligne cochée du menu Mode
+    void historyJumpAcrossAllModes430()
+    {
+        MainWindow w;
+        CanvasWidget* c = open(w, 60, 40);
+        QVERIFY(c);
+        Session* s = c->session();
+        QSettings().setValue(QStringLiteral("confirmFlatten"), false);
+        QListWidget* rows = nullptr; // le panneau peut être hors de la fenêtre
+        ChannelsPanel* panel = nullptr;
+        for (QWidget* x : QApplication::allWidgets())
+            if (x->objectName() == QStringLiteral("channelsPanel")) panel = qobject_cast<ChannelsPanel*>(x);
+        if (!panel) {
+            w.command(QStringLiteral("window.panel.channels"))->trigger();
+            for (QWidget* x : QApplication::allWidgets())
+                if (x->objectName() == QStringLiteral("channelsPanel")) panel = qobject_cast<ChannelsPanel*>(x);
+        }
+        rows = panel ? panel->findChild<QListWidget*>() : nullptr;
+        QVERIFY(rows);
+        s->doc().layer(0).pixels.fillRect({10, 10, 20, 15}, {200, 40, 90, 255});
+        s->notifyPixels(QRect(0, 0, 60, 40));
+        s->commit(QStringLiteral("Bloc"));
+        const auto indexed = [&] {
+            img::Document doc = s->doc();
+            img::IndexedOptions o;
+            o.palette = img::PaletteKind::Exact;
+            o.forced = img::ForcedColors::None;
+            o.dither = img::DitherKind::None;
+            QVERIFY(img::convertToIndexed(doc, o, "Index", "Arrière-plan"));
+            s->replaceColors(std::move(doc), QStringLiteral("Couleurs indexées"));
+        };
+        struct State {
+            QImage image, canvas;
+            QStringList channels;
+            QString mode;
+        };
+        const auto look = [&] {
+            QCoreApplication::processEvents();
+            QTest::qWait(30);
+            State out{s->render(), c->grab().toImage(), {}, {}};
+            // Hors des fourmis et des panneaux flottants : l'image seule
+            const QPointF a = c->fromDoc({0, 0}), b = c->fromDoc({60, 40});
+            out.canvas = out.canvas.copy(QRectF(a, b).toRect().adjusted(2, 2, -2, -2));
+            for (int i = 0; i < rows->count(); ++i) out.channels << rows->item(i)->text() + QLatin1Char('|') + rows->item(i)->data(Qt::UserRole + 2).toString() + (rows->item(i)->isSelected() ? QStringLiteral("*") : QString());
+            for (const char* id : {"grayscale", "rgb", "cmyk", "lab", "indexedColor", "multichannel"})
+                if (w.command(QStringLiteral("image.mode.") + QLatin1String(id))->isChecked()) out.mode += QLatin1String(id);
+            return out;
+        };
+        std::vector<State> seen;
+        std::vector<int> at;
+        const auto note = [&] {
+            seen.push_back(look());
+            at.push_back(s->history().index());
+        };
+        note();
+        for (const auto& [id, mode] : {std::pair{"image.mode.cmyk", img::ColorMode::Cmyk}, {"image.mode.lab", img::ColorMode::Lab}, {"image.mode.rgb", img::ColorMode::Rgb}}) {
+            cmd(w, id)->trigger();
+            QCOMPARE(s->doc().color.format.mode, mode);
+            note();
+        }
+        indexed();
+        note();
+        cmd(w, "image.mode.rgb")->trigger();
+        cmd(w, "image.mode.multichannel")->trigger();
+        QCOMPARE(s->doc().color.format.mode, img::ColorMode::Multichannel);
+        note();
+        const QStringList modes{QStringLiteral("rgb"), QStringLiteral("cmyk"), QStringLiteral("lab"), QStringLiteral("rgb"), QStringLiteral("indexedColor"), QStringLiteral("multichannel")};
+        for (size_t i = 0; i < seen.size(); ++i) {
+            QCOMPARE(seen[i].mode, modes[static_cast<qsizetype>(i)]);
+        }
+        const qsizetype channels[] = {4, 5, 4, 4, 1, 3}; // avec la composite, sauf en Couleurs indexées et en Multicouche
+        for (size_t i = 0; i < seen.size(); ++i) QCOMPARE(seen[i].channels.size(), channels[i]);
+        for (size_t from = 0; from < seen.size(); ++from)
+            for (size_t to = 0; to < seen.size(); ++to) {
+                s->jumpTo(at[from]);
+                s->jumpTo(at[to]);
+                QCOMPARE(s->history().index(), at[to]);
+                const State now = look();
+                const QByteArray where = QByteArray::number(int(from)) + " -> " + QByteArray::number(int(to));
+                QVERIFY2(now.mode == seen[to].mode, where + now.mode.toUtf8());
+                QVERIFY2(now.channels == seen[to].channels, where + ' ' + now.channels.join(u',').toUtf8() + " / " + seen[to].channels.join(u',').toUtf8());
+                QVERIFY2(now.image == seen[to].image, where);
+                QVERIFY2(now.canvas == seen[to].canvas, where);
+            }
+        s->setUnsaved(false);
+    }
 };
 
 static const UiTestsIn<UiTest430ObjetsA> registered;
