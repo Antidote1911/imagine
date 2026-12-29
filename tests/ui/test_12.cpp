@@ -7982,7 +7982,7 @@ private slots:
                 QProcess p;
                 p.setWorkingDirectory(dir.path());
                 p.start(bash, QStringList{QStringLiteral("--norc"), QStringLiteral("-c"), QStringLiteral("source ./imagine-cli.bash; COMP_WORDS=(imagine-cli \"$@\"); COMP_CWORD=$#; _imagine-cli; printf '%s\\n' \"${COMPREPLY[@]}\""), QStringLiteral("bash")} + words);
-                if (!p.waitForFinished() || p.exitCode() != 0) return QStringList();
+                if (!p.waitForFinished(30000 * kPatience) || p.exitCode() != 0) return QStringList();
                 return QString::fromUtf8(p.readAllStandardOutput()).split(QLatin1Char('\n'), Qt::SkipEmptyParts);
             };
             QCOMPARE(proposed({QStringLiteral("co")}), (QStringList{QStringLiteral("convert"), QStringLiteral("commands")}));

@@ -515,6 +515,13 @@ struct LiveScene : DisplaceScene {
     return QPolygonF({t.map(t.box.topLeft()), t.map(t.box.topRight()), t.map(t.box.bottomRight()), t.map(t.box.bottomLeft())}).boundingRect();
 }
 
+// La vérification mémoire ralentit un programme lancé jusqu'à dix fois, et davantage sur une petite machine
+#ifdef __SANITIZE_ADDRESS__
+constexpr int kPatience = 6;
+#else
+constexpr int kPatience = 1;
+#endif
+
 // Lance le vrai programme imagine-cli dans dir ; les messages sont en français, ou dans la langue donnée
 struct CliRun {
     int code = -1;
@@ -530,7 +537,7 @@ struct CliRun {
     p.setWorkingDirectory(dir);
     p.start(QStringLiteral(IMAGINE_CLI), args);
     CliRun r;
-    if (!p.waitForFinished(120000)) {
+    if (!p.waitForFinished(120000 * kPatience)) {
         p.kill();
         p.waitForFinished();
         return r;
@@ -605,7 +612,7 @@ public:
         (void)QTest::qWaitFor([&] {
             kept += errors ? p.readAllStandardError() : p.readAllStandardOutput();
             return kept.contains('\n');
-        }, 60000);
+        }, 60000 * kPatience);
         const qsizetype end = kept.indexOf('\n') + 1;
         const QByteArray got = kept.left(end);
         kept.remove(0, end);

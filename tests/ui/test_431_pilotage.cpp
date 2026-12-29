@@ -170,7 +170,7 @@ private slots:
                 if (const QJsonObject o = s->ask("doc.open", {{QStringLiteral("path"), file}}); !o.value(QLatin1String("ok")).toBool()) bad << id + u' ' + o.value(QLatin1String("error")).toString();
                 const QJsonObject r = s->ask("engine.execute", {{QStringLiteral("command"), id}});
                 played += r.value(QLatin1String("ok")).toBool();
-                while (s->code("engine.execute", {{QStringLiteral("command"), QLatin1String(img::kActionPhotoshopStep)}, {QStringLiteral("params"), QJsonArray{shut}}}).isEmpty()) {}
+                while (s->ask("engine.execute", {{QStringLiteral("command"), QLatin1String(img::kActionPhotoshopStep)}, {QStringLiteral("params"), QJsonArray{shut}}}).value(QLatin1String("ok")).toBool()) {} // sans réponse : on n'insiste pas
                 if (const QStringList files = opened.files(); !files.isEmpty()) bad << id + QStringLiteral(" : ") + files.join(u' ');
                 if (s->p.state() != QProcess::Running) bad << id + QStringLiteral(" : fin du programme"), s = start();
             }
