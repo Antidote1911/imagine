@@ -9458,6 +9458,71 @@ int CanvasWidget::transformPartAt(QPointF pos, Qt::KeyboardModifiers mods) const
     return quad.containsPoint(pos, Qt::OddEvenFill) ? TransformMove : TransformRotate;
 }
 
+// Un coin déplacé de Torsion ou de Perspective s'arrête juste avant que la boîte se replie sur elle-même : l'image n'aurait plus de
+// projection. Une boîte déjà repliée reste libre (PhotoCraft #1323, #10085)
+static std::array<QPointF, 4> keepConvex(const std::array<QPointF, 4>& from, const std::array<QPointF, 4>& to)
+{
+    const auto turns = [](const std::array<QPointF, 4>& q) {
+        std::array<double, 4> t;
+        for (size_t k = 0; k < 4; ++k) {
+            const QPointF a = q[(k + 1) % 4] - q[k], b = q[(k + 2) % 4] - q[(k + 1) % 4];
+            t[k] = a.x() * b.y() - a.y() * b.x();
+        }
+        return t;
+    };
+    const auto start = turns(from);
+    const double sign = start[0] < 0 ? -1 : 1;
+    double least = std::numeric_limits<double>::infinity();
+    for (const double t : start) least = std::min(least, std::abs(t) * 1e-3);
+    const auto convex = [&](const std::array<QPointF, 4>& q, double over) { return std::ranges::all_of(turns(q), [&](double t) { return t * sign > over; }); };
+    if (!(std::isfinite(least) && least > 0 && convex(from, 0)) || convex(to, least)) return to;
+    const auto part = [&](double t) {
+        std::array<QPointF, 4> q;
+        for (size_t k = 0; k < 4; ++k) q[k] = from[k] + (to[k] - from[k]) * t;
+        return q;
+    };
+    double lo = 0, hi = 1;
+    for (int i = 0; i < 40; ++i) (convex(part((lo + hi) / 2), least) ? lo : hi) = (lo + hi) / 2;
+    return part(lo);
+}
+
+// Mise à l'échelle d'une boîte déformée, dans son propre repère : le carré unité à travers sa projection. Un coin suit la diagonale
+// montrée, un côté emporte l'autre axe ; stretch règle chaque axe à part. pivot : autour du point de référence (PhotoCraft #11096)
+static std::optional<std::array<QPointF, 4>> scaledQuad(const std::array<QPointF, 4>& q0, int part, QPointF shift, bool stretch, std::optional<QPointF> pivot)
+{
+    const auto h = img::Homography::rectToQuad({0, 0, 1, 1}, {{{q0[0].x(), q0[0].y()}, {q0[1].x(), q0[1].y()}, {q0[2].x(), q0[2].y()}, {q0[3].x(), q0[3].y()}}});
+    const auto inverse = h ? h->inverted() : std::nullopt;
+    if (!inverse) return std::nullopt;
+    const auto at = [&h](double u, double v) { const auto [x, y] = h->apply(u, v); return QPointF(x, y); };
+    const auto of = [&inverse](QPointF p) { const auto [u, v] = inverse->apply(p.x(), p.y()); return QPointF(u, v); };
+    static constexpr double hu[8] = {0, .5, 1, 1, 1, .5, 0, 0}, hv[8] = {0, 0, 0, .5, 1, 1, 1, .5};
+    const bool corner = part % 2 == 0, across = corner || part == 3 || part == 7, down = corner || !across;
+    const QPointF mouse = at(hu[part], hv[part]) + shift, m = of(mouse), c = pivot ? of(*pivot) : QPointF(1 - hu[part], 1 - hv[part]);
+    double au = across ? c.x() : .5, av = down ? c.y() : .5, ku = 1, kv = 1;
+    if (across && std::abs(hu[part] - au) > 1e-9) ku = (m.x() - au) / (hu[part] - au);
+    if (down && std::abs(hv[part] - av) > 1e-9) kv = (m.y() - av) / (hv[part] - av);
+    if (!stretch && corner) {
+        const QPointF a = at(au, av), d = at(hu[part], hv[part]) - a;
+        const double length = QPointF::dotProduct(d, d);
+        double k = 1;
+        if (length > 1e-12) {
+            const QPointF q = of(a + d * (QPointF::dotProduct(mouse - a, d) / length));
+            k = std::abs(hu[part] - au) >= std::abs(hv[part] - av) ? (q.x() - au) / (hu[part] - au) : (q.y() - av) / (hv[part] - av);
+        }
+        ku = kv = k;
+    } else if (!stretch) {
+        if (across) kv = std::abs(ku), av = pivot ? c.y() : .5;
+        else ku = std::abs(kv), au = pivot ? c.x() : .5;
+    }
+    if (!std::isfinite(ku) || !std::isfinite(kv)) return std::nullopt;
+    ku = safeScale(ku), kv = safeScale(kv);
+    const double u0 = au - au * ku, v0 = av - av * kv, u1 = au + (1 - au) * ku, v1 = av + (1 - av) * kv;
+    // Au-delà de l'horizon de la boîte, ses coins n'ont plus de place
+    for (const auto& [u, v] : {std::pair{u0, v0}, {u1, v0}, {u1, v1}, {u0, v1}})
+        if (!((h->m[6] * u + h->m[7] * v + h->m[8]) * h->m[8] > 1e-9)) return std::nullopt;
+    return std::array<QPointF, 4>{at(u0, v0), at(u1, v0), at(u1, v1), at(u0, v1)};
+}
+
 void CanvasWidget::dragTransform(QPointF mouse, Qt::KeyboardModifiers mods)
 {
     if (transformStart_.warp) {
@@ -9507,6 +9572,8 @@ void CanvasWidget::dragTransform(QPointF mouse, Qt::KeyboardModifiers mods)
             if (!corner) {
                 q[(k + 1) % 4] += m;
                 if (alt) q[(k + 3) % 4] -= m;
+            } else {
+                q = keepConvex(q0, q);
             }
             tools_->transform = t;
             update();
@@ -9520,10 +9587,14 @@ void CanvasWidget::dragTransform(QPointF mouse, Qt::KeyboardModifiers mods)
         mouse = transformStart_.map(boxHandle(t.box, side)) + mouse - pressDoc_;
         part = side;
     }
+    if (transformMode_ == TransformMode::Rotate && part < 8) part = TransformRotate; // Rotation : toutes les poignées tournent
+    if (transformMode_ == TransformMode::Scale && part == TransformRotate) return;  // Homothétie : pas de rotation
     if (!text && !t.contentAware && (t.quad || transformMode_ == TransformMode::Distort || perspective || (part < 8 && part % 2 == 0 && ctrl))) {
         t.makeQuad();
         auto& q = *t.quad;
+        const std::array<QPointF, 4> q0 = q;
         const QPointF d = mouse - pressDoc_;
+        const bool named = transformMode_ == TransformMode::Distort;
         if (part == TransformMove) {
             const QPointF m = snapTransformMove(d, mods);
             for (QPointF& c : q) c += m;
@@ -9533,6 +9604,10 @@ void CanvasWidget::dragTransform(QPointF mouse, Qt::KeyboardModifiers mods)
             if (shift) angle = std::round(angle / 15) * 15;
             const QTransform r = QTransform().translate(c.x(), c.y()).rotate(angle).translate(-c.x(), -c.y());
             for (QPointF& p : q) p = r.map(p);
+        } else if (!named && !perspective && !ctrl) {
+            // Une poignée sans touche met à l'échelle la boîte déformée, comme toute autre (PhotoCraft #11096)
+            if (const auto scaled = scaledQuad(q0, part, d, t.linked() == shift, alt ? std::optional(transformStart_.pivot()) : std::nullopt)) q = *scaled;
+            else return;
         } else if (part % 2 == 0) {
             const size_t k = static_cast<size_t>(part / 2); // 0 haut gauche, 1 haut droit, 2 bas droit, 3 bas gauche
             if (perspective) {
@@ -9548,7 +9623,6 @@ void CanvasWidget::dragTransform(QPointF mouse, Qt::KeyboardModifiers mods)
             } else {
                 q[k] += d;
                 // Torsion : le coin seul se pose sur les repères ; Ctrl en transformation libre, sur toutes les cibles (PhotoCraft #3928)
-                const bool named = transformMode_ == TransformMode::Distort;
                 if (named != ctrl && transformMode_ != TransformMode::Skew) {
                     const int kinds = named ? SnapGuides : SnapAll;
                     const QPointF at = q[k];
@@ -9556,18 +9630,26 @@ void CanvasWidget::dragTransform(QPointF mouse, Qt::KeyboardModifiers mods)
                     if (const auto y = snapValue(at.y(), false, kinds, {{at.x(), at.x()}})) q[k].setY(*y);
                 }
             }
+            q = keepConvex(q0, q);
         } else {
-            // Milieu d'un côté : ses deux coins se déplacent ensemble
-            static constexpr size_t sides[8][2] = {{0, 0}, {0, 1}, {0, 0}, {1, 2}, {0, 0}, {2, 3}, {0, 0}, {3, 0}};
-            q[sides[part][0]] += d;
-            q[sides[part][1]] += d;
+            // Milieu d'un côté : ses deux coins se déplacent ensemble. En Perspective, ou avec Ctrl et Maj, le long du côté seulement ;
+            // Ctrl et Alt déplacent le côté opposé dans l'autre sens (PhotoCraft #10085)
+            const size_t a = static_cast<size_t>(part / 2), b = (a + 1) % 4;
+            QPointF m = d;
+            if (perspective || (!named && shift)) {
+                const QPointF e = q0[b] - q0[a];
+                const double length = QPointF::dotProduct(e, e);
+                m = length > 1e-12 ? e * (QPointF::dotProduct(d, e) / length) : QPointF();
+            }
+            q[a] += m;
+            q[b] += m;
+            if (!named && !perspective && alt) q[(a + 2) % 4] -= m, q[(a + 3) % 4] -= m;
+            if (named || perspective) q = keepConvex(q0, q);
         }
         setDraggedTransform(t);
         transformAlignmentGuides(mods, part < 8 ? tools_->transform.map(boxHandle(t.box, part)) : QPointF());
         return;
     }
-    if (transformMode_ == TransformMode::Rotate && part < 8) part = TransformRotate; // Rotation : toutes les poignées tournent
-    if (transformMode_ == TransformMode::Scale && part == TransformRotate) return;  // Homothétie : pas de rotation
 
     if (part == TransformMove) {
         const QPointF d = snapTransformMove(mouse - pressDoc_, mods); // Maj : horizontal ou vertical
@@ -9591,6 +9673,11 @@ void CanvasWidget::dragTransform(QPointF mouse, Qt::KeyboardModifiers mods)
             const bool free = corner && t.linked() == shift;
             const QPointF path = transformStart_.map(h) - fixed;
             if (std::hypot(path.x(), path.y()) > 1e-6) mouse = snapTransformHandle(mouse, fixed, free ? QPointF() : path, !corner);
+        }
+        if (skew && shift && transformMode_ != TransformMode::Skew) { // Ctrl et Maj : le long du côté seulement
+            const QPointF e = transformStart_.map(boxHandle(t.box, (part + 1) % 8)) - transformStart_.map(boxHandle(t.box, part - 1));
+            const double length = QPointF::dotProduct(e, e);
+            mouse = transformStart_.map(h) + (length > 1e-12 ? e * (QPointF::dotProduct(mouse - pressDoc_, e) / length) : QPointF());
         }
         if (skew) {
             TransformState r = t; // rotation seule
@@ -9623,10 +9710,13 @@ void CanvasWidget::dragTransform(QPointF mouse, Qt::KeyboardModifiers mods)
                     if (std::fabs(dh.x()) > 1e-9) t.scaleX = safeScale(u.x() / dh.x());
                     if (std::fabs(dh.y()) > 1e-9) t.scaleY = safeScale(u.y() / dh.y());
                 }
-            } else if ((part == 1 || part == 5) && std::fabs(dh.y()) > 1e-9) {
-                t.scaleY = safeScale(u.y() / dh.y());
-            } else if ((part == 3 || part == 7) && std::fabs(dh.x()) > 1e-9) {
-                t.scaleX = safeScale(u.x() / dh.x());
+            } else if (!corner) {
+                // Un côté emporte l'autre axe dans la même proportion, sauf avec Maj ou sans le lien (PhotoCraft #1873, #4174)
+                const bool vertical = part == 1 || part == 5, stretch = t.linked() == shift;
+                double &own = vertical ? t.scaleY : t.scaleX, &other = vertical ? t.scaleX : t.scaleY;
+                const double was = own, reach = vertical ? dh.y() : dh.x();
+                if (std::fabs(reach) > 1e-9) own = safeScale((vertical ? u.y() : u.x()) / reach);
+                if (!stretch && std::fabs(was) > 1e-9) other = safeScale(other * std::fabs(own / was));
             }
         }
         // Le point fixe reste où il était

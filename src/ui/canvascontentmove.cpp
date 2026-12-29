@@ -308,10 +308,12 @@ void CanvasWidget::contentMoveDrag(QPointF mouse, Qt::KeyboardModifiers mods)
                 t.scaleX = safeScale(u.x() / dh.x());
                 t.scaleY = safeScale(u.y() / dh.y());
             }
-        } else if ((part == 1 || part == 5) && std::fabs(dh.y()) > 1e-9) {
-            t.scaleY = safeScale(u.y() / dh.y());
-        } else if ((part == 3 || part == 7) && std::fabs(dh.x()) > 1e-9) {
-            t.scaleX = safeScale(u.x() / dh.x());
+        } else if (!corner) { // un côté emporte l'autre axe, sauf avec Maj ou sans le lien (PhotoCraft #1873)
+            const bool vertical = part == 1 || part == 5;
+            double &own = vertical ? t.scaleY : t.scaleX, &other = vertical ? t.scaleX : t.scaleY;
+            const double was = own, reach = vertical ? dh.y() : dh.x();
+            if (std::fabs(reach) > 1e-9) own = safeScale((vertical ? u.y() : u.x()) / reach);
+            if (t.link != shift && std::fabs(was) > 1e-9) other = safeScale(other * std::fabs(own / was));
         }
         // Le point fixe reste où il était
         double m[4];
