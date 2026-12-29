@@ -2549,7 +2549,6 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Linux : sous X11, la fenêtre se rattache à l'icône de son lanceur.
 - Masque de texte : les lettres hors de l'image restent dans la sélection et reviennent quand on la déplace.
 - Options de style de caractère : la page OpenType règle dix fonctions.
-- Vérifier l'orthographe : le mot est surligné dans l'image, même hors de la saisie.
 - Texte : pendant la saisie, Ctrl montre le centre de rotation du cadre, qui se déplace à la souris.
 - Petites capitales : celles de la police quand elle en a.
 - Panneau Glyphes : les glyphes récents gardent leur taille.
@@ -2672,7 +2671,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Préférences › Texte › Vérifier l’orthographe pendant la saisie est activé par défaut. Un trait rouge apparaît sous chaque mot inconnu dès que vous le quittez. Le texte sélectionné, les sigles en capitales, les liens, les adresses électroniques et les mots contenant des chiffres sont ignorés. Les traits restent à l’écran et ne figurent pas dans l’image exportée.
 - Un clic droit sur un mot propose jusqu’à trois corrections. « Tout ignorer » vaut jusqu’à la fermeture d’Imagine. « Ajouter au dictionnaire » conserve le mot pour les prochaines sessions. Le correcteur utilise l’anglais par défaut et reconnaît aussi l’allemand. Pour une autre langue, un message signale l’absence de dictionnaire une fois par saisie.
 - Edition › Orthographe (dictionnaires anglais et allemand, comme PhotoCraft ; Remplacer, Tout remplacer, Tout ignorer, Ajouter à votre dictionnaire ; tous les calques ou ceux choisis, ou le texte en cours de saisie)
-- Edition › Rechercher et remplacer du texte (tous les calques ou ceux choisis, vers l'avant ou l'arrière, casse, mot entier, accents) : l'occurrence est surlignée, même dans un texte déformé, la vue va jusqu'à elle, la recherche part du curseur pendant la saisie, et Imagine demande quoi faire d'un calque masqué ou verrouillé. La fenêtre reste ouverte pendant le travail et garde ses champs d'une ouverture à l'autre
+- Edition › Rechercher et remplacer du texte (tous les calques ou ceux choisis, vers l'avant ou l'arrière, casse, mot entier, accents) : l'occurrence est choisie dans son calque, même dans un texte déformé, la vue va jusqu'à elle, la recherche part du curseur pendant la saisie, et Imagine demande quoi faire d'un calque masqué ou verrouillé. La fenêtre reste ouverte pendant le travail et garde ses champs d'une ouverture à l'autre
 - Texte › Correspondance de police… : une boîte posée sur l'image, réglable par ses coins, ses côtés et son intérieur, et les dix polices installées les plus proches du texte qu'elle contient (romain ou japonais) ; un clic montre la police sur les calques de texte sélectionnés, OK la leur donne et en fait celle de l'outil Texte ; étoile des favoris (reconnaissance de PhotoCraft)
   Cochez **Favorites seulement** pour limiter la recherche à vos familles favorites.
 - Placez des polices dans un dossier **Document Fonts** à côté d'un fichier : Imagine les utilise à l'ouverture, sans les
