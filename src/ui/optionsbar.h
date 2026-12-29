@@ -49,7 +49,7 @@ public:
     void setObjectPreviewKey(const QString& key);
     void setViewAngle(double degrees); // angle de l'affichage du document actif
     // Textes de la Règle, dans l'ordre X, Y, L, H, A, L1, L2 ; vide : aucune ligne
-    void setRuler(const QStringList& values);
+    void setRuler(const QStringList& values, bool clearable, bool straightens);
     bool rulerUsesScale() const;
     void refresh();
     void setNarrow(bool on); // « Activer la barre d'options étroite »

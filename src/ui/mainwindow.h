@@ -452,7 +452,7 @@ private:
     QString tabTitle(CanvasWidget* canvas, bool printed) const;
     void updateStatus();
     void placeStatusBars(); // une barre d'état dans chaque cadre d'une mosaïque (PhotoCraft #28304)
-    void setZoomText(CanvasWidget* canvas, const QString& typed);
+    void setZoomText(CanvasWidget* canvas, QLineEdit* field);
     void colorsChanged();
     void recolorSelected(bool anyTool, int gesture = 0); // gesture : les couleurs d'un même geste ne font qu'une étape (0 : aucun)
     void syncColorPair();

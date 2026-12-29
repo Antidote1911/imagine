@@ -12397,8 +12397,16 @@ Fill: %3%</translation>
         <translation>Count Group Color</translation>
     </message>
     <message>
-        <source>Taille du comptage</source>
-        <translation>Count Size</translation>
+        <source>Taille des marqueurs de comptage</source>
+        <translation>Set Count Marker Size</translation>
+    </message>
+    <message>
+        <source>Taille des étiquettes de comptage</source>
+        <translation>Set Count Font Size</translation>
+    </message>
+    <message>
+        <source>Zoom non valide</source>
+        <translation>Invalid Zoom</translation>
     </message>
     <message>
         <source>Voulez-vous vraiment supprimer toutes les annotations ?</source>
@@ -21635,20 +21643,20 @@ Use higher values to reduce the shakiness of brush strokes</translation>
         <translation>Enable Flick Panning</translation>
     </message>
     <message>
-        <source>Notifications</source>
-        <translation>Notifications</translation>
-    </message>
-    <message>
-        <source>Afficher automatiquement l&apos;écran d&apos;accueil</source>
-        <translation>Auto-show the Home Screen</translation>
-    </message>
-    <message>
         <source>Défilement au-delà des bords</source>
         <translation>Overscroll</translation>
     </message>
     <message>
         <source>Permet de faire défiler le document au-delà des bords de la fenêtre.</source>
         <translation>Lets the document scroll past the edges of the window.</translation>
+    </message>
+    <message>
+        <source>Notifications</source>
+        <translation>Notifications</translation>
+    </message>
+    <message>
+        <source>Afficher automatiquement l&apos;écran d&apos;accueil</source>
+        <translation>Auto-show the Home Screen</translation>
     </message>
     <message>
         <source>Réinitialiser toutes les boîtes d&apos;avertissement</source>

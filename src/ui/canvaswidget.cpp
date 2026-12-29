@@ -3317,6 +3317,8 @@ double CanvasWidget::nextZoomStop(double zoom, bool in)
     for (auto it = std::rbegin(kZoomStops); it != std::rend(kZoomStops); ++it)
         if (*it < zoom * 0.999) return *it;
     return kMinZoom;
+double CanvasWidget::maxZoom() { return kMaxZoom; }
+
 }
 
 bool CanvasWidget::zoomFull() const

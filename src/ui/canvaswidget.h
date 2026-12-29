@@ -147,6 +147,7 @@ public:
     // Paliers de zoom de Photoshop (clic de l'outil Zoom, Zoom avant et arrière, panneau Navigation)
     static double nextZoomStop(double zoom, bool in);
     double minZoom() const; // le plus petit zoom de ce document
+    static double maxZoom(); // le plus grand, pour tous
     QPointF wheelAnchor(QPointF pos) const; // l'ancre d'un zoom à la molette ou au pincement
     bool zoomFull() const; // au plus grand zoom
     void zoomStep(bool in, QPointF anchor);

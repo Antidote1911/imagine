@@ -245,6 +245,7 @@ void NavigatorPanel::syncZoom()
 {
     syncing_ = true;
     const double z = canvas_ ? canvas_->zoom() : 1;
+    field_->setMinimum((canvas_ ? canvas_->minZoom() : kMinZoom) * 100);
     field_->setValue(z * 100);
     slider_->setValue(sliderFromZoom(z));
     syncing_ = false;

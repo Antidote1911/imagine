@@ -4558,22 +4558,24 @@ QWidget* OptionsBar::rulerPage()
     connect(rulerScale_, &QCheckBox::toggled, this, &OptionsBar::rulerScaleToggled);
     l->addWidget(straighten_ = new QPushButton(tr("Redresser le calque")));
     straighten_->setToolTip(tr("Redresse le calque actif d'après la ligne de mesure (Alt : sans recadrer)"));
+    straighten_->setObjectName(QStringLiteral("rulerStraighten"));
     l->addWidget(rulerClear_ = new QPushButton(tr("Effacer")));
+    rulerClear_->setObjectName(QStringLiteral("rulerClear"));
     l->addStretch();
     connect(straighten_, &QPushButton::clicked, this, [this] { emit straightenRequested(QGuiApplication::keyboardModifiers() & Qt::AltModifier); });
     connect(rulerClear_, &QPushButton::clicked, this, &OptionsBar::rulerClearRequested);
-    setRuler({});
+    setRuler({}, false, false);
     return w;
 }
 
 bool OptionsBar::rulerUsesScale() const { return rulerScale_ && rulerScale_->isChecked(); }
 
-void OptionsBar::setRuler(const QStringList& values)
+void OptionsBar::setRuler(const QStringList& values, bool clearable, bool straightens)
 {
     if (!rulerValues_[0]) return;
     for (int i = 0; i < 7; ++i) rulerValues_[i]->setText(values.value(i));
-    straighten_->setEnabled(!values.isEmpty());
-    rulerClear_->setEnabled(!values.isEmpty());
+    straighten_->setEnabled(straightens);
+    rulerClear_->setEnabled(clearable);
 }
 
 QWidget* OptionsBar::cloneStampPage()

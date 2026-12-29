@@ -323,8 +323,8 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
     zoomField_->setFrame(false);
     zoomField_->setStyleSheet(QStringLiteral("QLineEdit { background: transparent; }"));
     connect(zoomField_, &QLineEdit::editingFinished, this, [this] {
-        // Une valeur tapée puis Entrée : le zoom, comme dans Photoshop (« 50 », « 50 % », « 33,3 »)
-        setZoomText(currentCanvas(), zoomField_->text());
+        // Une valeur tapée puis Entrée : le zoom, comme dans Photoshop (« 50 », « 50 % », « 33,3 », « 1/3 »)
+        setZoomText(currentCanvas(), zoomField_);
     });
     infoLabel_ = new QLabel;
     infoLabel_->setObjectName(QStringLiteral("statusInfo"));
@@ -912,7 +912,7 @@ void MainWindow::createBars()
         s->editCountGroup([marker, label](img::CountGroup& grp) {
             grp.markerSize = marker;
             grp.labelSize = label;
-        }, tr("Taille du comptage"), true);
+        }, g.labelSize == label ? tr("Taille des marqueurs de comptage") : tr("Taille des étiquettes de comptage"), true); // PhotoCraft #11763
     });
     // Outil Annotation
     connect(optionsBar_, &OptionsBar::notesClearAllRequested, this, [this] {

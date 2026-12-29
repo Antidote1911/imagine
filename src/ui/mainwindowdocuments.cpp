@@ -73,6 +73,7 @@
 #include <QPlainTextEdit>
 #include <QPoint>
 #include <QPointF>
+#include <QRegularExpression>
 #include <QPointer>
 #include <QProgressDialog>
 #include <QPushButton>
@@ -1967,14 +1968,40 @@ QString MainWindow::statusInfoText(StatusInfo info, const CanvasWidget* c) const
     return QString();
 }
 
-void MainWindow::setZoomText(CanvasWidget* c, const QString& typed)
+static QString zoomPercent(double zoom) { return MainWindow::tr("%1 %").arg(QLocale().toString(zoom * 100, 'f', 2)); }
+
+// Le zoom tapé : un pourcentage, ou un rapport a/b ou a:b. Hors de ce que le document permet, zéro et négatif compris, la borne la
+// plus proche et son alerte ; illisible, le zoom reste (PhotoCraft, ZoomField)
+void MainWindow::setZoomText(CanvasWidget* c, QLineEdit* field)
 {
     if (!c) return;
-    QString t = typed;
-    t.remove(QLatin1Char('%')).replace(QLatin1Char(','), QLatin1Char('.'));
-    bool ok = false;
-    const double v = t.trimmed().toDouble(&ok);
-    if (ok && v > 0) c->zoomTo(std::clamp(v / 100.0, 0.01, 32.0), QPointF(c->rect().center()));
+    const QString shown = zoomPercent(c->zoom());
+    static const QRegularExpression form(QStringLiteral(R"(^\s*(-?\d*\.?\d*)\s*(?:[/:]\s*(\d*\.?\d*)\s*)?%?\s*$)"));
+    QString t = field->text();
+    const bool typed = t != shown;
+    t.replace(QLocale().decimalPoint(), QLatin1String(".")).replace(QLatin1Char(','), QLatin1Char('.')).remove(QLocale().groupSeparator());
+    const auto match = form.match(t);
+    bool ok = typed && match.hasMatch(), ratio = false;
+    double v = ok ? match.captured(1).toDouble(&ok) : 0;
+    if (ok && match.capturedStart(2) >= 0) {
+        const double by = match.captured(2).toDouble(&ratio);
+        ok = ratio && by > 0;
+        if (ok) v = v / by * 100;
+    }
+    if (ok) {
+        const double low = c->minZoom(), high = CanvasWidget::maxZoom(), zoom = std::clamp(v / 100, low, high);
+        c->zoomTo(zoom, QPointF(c->viewRect().center()));
+        if (std::abs(zoom - v / 100) > 1e-9) {
+            auto* alert = new QMessageBox(QMessageBox::Warning, tr("Zoom non valide"),
+                                          QCoreApplication::translate("OptionsBar", "Un nombre compris entre %1 et %2 est requis. La valeur la plus proche a été insérée.")
+                                              .arg(zoomPercent(low), zoomPercent(high)),
+                                          QMessageBox::Ok, this);
+            alert->setAttribute(Qt::WA_DeleteOnClose);
+            alert->setObjectName(QStringLiteral("invalidZoomAlert"));
+            alert->open();
+        }
+    }
+    field->setText(zoomPercent(c->zoom())); // la place du curseur reste au champ, qui se remet à jour seul sans elle
     updateStatus();
 }
 
@@ -2017,7 +2044,7 @@ void MainWindow::placeStatusBars()
             p.zoom->setStyleSheet(zoomField_->styleSheet());
             connect(p.zoom, &QLineEdit::editingFinished, this, [this, foot = feet[i].foot, zoom = p.zoom] {
                 for (const DocumentArea::Foot& f : area_->feet())
-                    if (f.foot == foot) setZoomText(static_cast<CanvasWidget*>(f.view), zoom->text());
+                    if (f.foot == foot) setZoomText(static_cast<CanvasWidget*>(f.view), zoom);
             });
             p.info = new QLabel;
             p.info->setObjectName(QStringLiteral("paneInfo"));
@@ -2042,7 +2069,7 @@ void MainWindow::updateStatus()
 {
     CanvasWidget* c = currentCanvas();
     placeStatusBars();
-    const auto percent = [](const CanvasWidget* v) { return tr("%1 %").arg(QLocale().toString(v->zoom() * 100, 'f', 2)); };
+    const auto percent = [](const CanvasWidget* v) { return zoomPercent(v->zoom()); };
     if (const auto feet = area_->feet(); feet.size() == paneStatus_.size())
         for (size_t i = 0; i < feet.size(); ++i) {
             const auto* view = static_cast<const CanvasWidget*>(feet[i].view);
@@ -2085,8 +2112,13 @@ void MainWindow::rulerChanged()
     updateInfoMeasure();
     CanvasWidget* c = currentCanvas();
     commands_[QStringLiteral("image.analysis.recordMeasurements")]->setEnabled(canRecordMeasurements());
+    // Redresser le calque : ni l'arrière-plan, ni un groupe, ni plusieurs calques, ni un calque dont la position est verrouillée, par lui
+    // ou par son groupe. Un calque masqué garde le bouton, et l'alerte dit pourquoi rien ne tourne (PhotoCraft #12033)
+    bool turns = c && c->ruler() && c->session()->doc().selectedLayers().size() < 2;
+    if (const img::Layer* l = turns ? c->session()->doc().activeLayer() : nullptr) turns = !l->group && !l->positionLocked();
     if (!c || !c->ruler()) {
-        optionsBar_->setRuler({});
+        // Sans ligne, des zéros dans l'unité du moment et L2 vide (PhotoCraft #11989)
+        optionsBar_->setRuler({QStringLiteral("0.00"), QStringLiteral("0.00"), QStringLiteral("0.00"), QStringLiteral("0.00"), QStringLiteral("0.0") + QChar(0xB0), QStringLiteral("0.00")}, false, false);
         return;
     }
     // Comme Photoshop : angle compté depuis l'horizontale, sens antihoraire ; avec le rapporteur, angle entre
@@ -2112,7 +2144,7 @@ void MainWindow::rulerChanged()
         const double f = doc.scale.factor();
         const QString unit = QLatin1Char(' ') + QString::fromStdString(doc.scale.units);
         const auto scaled = [&](double v) { return fixed(v * f, 2) + unit; };
-        optionsBar_->setRuler({scaled(r.start.x()), scaled(r.start.y()), scaled(dx), scaled(dy), degrees(angle), scaled(std::hypot(dx, dy)), l2 ? scaled(*l2) : QString()});
+        optionsBar_->setRuler({scaled(r.start.x()), scaled(r.start.y()), scaled(dx), scaled(dy), degrees(angle), scaled(std::hypot(dx, dy)), l2 ? scaled(*l2) : QString()}, true, turns);
         return;
     }
     // Sinon dans l'unité des règles ; en pixels quand elles sont cachées
@@ -2123,7 +2155,7 @@ void MainWindow::rulerChanged()
     const auto length = [&](double v) {
         return u == 6 ? QString() : fixed(v / Preferences::unitPixels(u, 0, doc.resolution), u == 0 ? 2 : Preferences::unitDecimals(u)) + QLatin1String(suffixes[u]);
     };
-    optionsBar_->setRuler({along(r.start.x(), doc.width()), along(r.start.y(), doc.height()), along(dx, doc.width()), along(dy, doc.height()), degrees(angle), length(std::hypot(dx, dy)), l2 ? length(*l2) : QString()});
+    optionsBar_->setRuler({along(r.start.x(), doc.width()), along(r.start.y(), doc.height()), along(dx, doc.width()), along(dy, doc.height()), degrees(angle), length(std::hypot(dx, dy)), l2 ? length(*l2) : QString()}, true, turns);
 }
 
 // Les outils Règle et Compteur enregistrent leurs propres mesures, et tous les autres la sélection seule :

@@ -776,7 +776,7 @@ private slots:
         QCOMPARE(QString::fromStdString(groups[0].name), QStringLiteral("Groupe de comptage 1"));
         QVERIFY(groups[0].points.empty());
         QCOMPARE(s->history().index(), start + 1);
-        QCOMPARE(QString::fromStdString(s->history().label(start + 1)), QStringLiteral("Taille du comptage"));
+        QCOMPARE(QString::fromStdString(s->history().label(start + 1)), QStringLiteral("Taille des marqueurs de comptage"));
         s->undo();
         QVERIFY(groups.empty());
         s->editCountGroup([](img::CountGroup& g) { g.visible = false; }, QStringLiteral("Visibilité")); // le reste n'en crée pas
