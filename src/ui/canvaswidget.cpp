@@ -9193,9 +9193,11 @@ bool CanvasWidget::applyTransform()
         cancelTransform();
         return false;
     }
-    // La déformation d'un grand calque se calcule à part, sauf pour une étape qui s'enregistre, une copie ou un fichier importé, qui
-    // attendent la leur. Abandonnée, la grille se rouvre telle qu'elle était (PhotoCraft #1015)
-    const bool apart = isTransforming() && tools_->transform.warp && !recorder::on() && !session_->placing() && session_->stagedCopy() == Session::StagedCopy::None;
+    // Un grand calque se calcule à part, sauf pour une étape qui s'enregistre, une copie ou un fichier importé, qui attendent la leur.
+    // Abandonnée, la boîte ou la grille se rouvre telle qu'elle était (PhotoCraft #1015)
+    const TransformState& t = tools_->transform;
+    const bool apart = isTransforming() && session_->transformingPixelLayer() && !t.puppet && !t.perspective && !t.contentAware && !frameTransform_ && !recorder::on() &&
+                       !session_->placing() && session_->stagedCopy() == Session::StagedCopy::None;
     if (!apart) return commitTransform();
     const TransformState kept = tools_->transform;
     const TransformMode mode = transformMode_;

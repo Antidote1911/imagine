@@ -9372,13 +9372,13 @@ void Session::endTransform(const img::Affine* m, img::Resample method, const QSt
         commit(label.isEmpty() ? tr("Transformation manuelle") : label);
         return;
     }
-    const img::Layer moved = layer.smart ? img::Layer() : img::transformedLayer(f.source, *m, img::freeTransformMethod(f.source.pixels, method));
     if (layer.smart) {
         // Objet dynamique : refait depuis son contenu, le placement suivi de la transformation (sans perte)
         img::transformSmartObject(layer, img::homographyOf(*m), {}, objectMethod);
         if (layer.mask) layer.mask->eachLinked([&](img::LayerMask& one) { img::transformMask(one, *m, maskMethod); });
         img::transformVectorMask(layer, *m);
-    } else if (f.selection.empty()) {
+    } else if (layer.text && f.selection.empty()) {
+        const img::Layer moved = img::transformedLayer(f.source, *m, img::freeTransformMethod(f.source.pixels, method));
         layer.pixels = moved.pixels;
         layer.x = moved.x;
         layer.y = moved.y;
@@ -9387,14 +9387,16 @@ void Session::endTransform(const img::Affine* m, img::Resample method, const QSt
         img::transformText(layer, *m);
         redrawText(layer, *m);
     } else {
-        vacate(layer, f);
-        img::compositeOver(layer, moved);
-        // Le masque lié : sa partie sélectionnée suit les pixels (règle de PhotoCraft)
-        if (layer.mask) layer.mask->eachLinked([&](img::LayerMask& one) { img::transformMaskPart(one, f.selection, *m, maskMethod); });
-        // La sélection suit les pixels
-        doc_.setSelection(img::transformedMask(f.selection, *m, img::Resample::Bilinear, doc_.width(), doc_.height()));
+        const img::Resample pixels = img::freeTransformMethod(f.source.pixels, method);
+        bendPixels(std::move(f), label.isEmpty() ? tr("Transformation manuelle") : label,
+                   {.pixels = [m = *m, pixels](const img::Layer& l) { return img::transformedLayer(l, m, pixels); },
+                    .maskPart = [m = *m, maskMethod](const img::Layer& l) { return img::transformedLayer(l, m, maskMethod); },
+                    .mask = [m = *m, maskMethod](img::LayerMask& one) { img::transformMask(one, m, maskMethod); },
+                    .vector = [m = *m](img::Layer& l) { img::transformVectorMask(l, m); },
+                    .selection = [m = *m](const img::Mask& k, int w, int h) { return img::transformedMask(k, m, img::Resample::Bilinear, w, h); }});
+        return;
     }
-    emit pixelsChanged(before.united(toQRect(moved.bounds())).united(toQRect(layer.bounds())));
+    emit pixelsChanged(before.united(toQRect(layer.bounds())));
     emit selectionChanged();
     commit(label.isEmpty() ? tr("Transformation manuelle") : label);
 }
@@ -9477,27 +9479,58 @@ void Session::endTransformProjective(const img::Homography& h, img::Resample met
         commit(name);
         return;
     }
-    const img::Layer moved = layer.smart ? img::Layer() : img::projectedLayer(f.source, h, img::freeTransformMethod(f.source.pixels, method));
     if (layer.smart) {
         img::transformSmartObject(layer, h, {}, objectMethod);
         if (layer.mask) layer.mask->eachLinked([&](img::LayerMask& one) { img::projectMask(one, h, maskMethod); });
         if (layer.vmask && layer.vmask->linked) img::mapVectorMask(*layer.vmask, apply);
-    } else if (f.selection.empty()) {
-        layer.pixels = moved.pixels;
-        layer.x = moved.x;
-        layer.y = moved.y;
-        if (layer.mask) layer.mask->eachLinked([&](img::LayerMask& one) { img::projectMask(one, h, maskMethod); }); // le masque lié suit
-        if (layer.vmask && layer.vmask->linked) img::mapVectorMask(*layer.vmask, apply);
-    } else {
-        vacate(layer, f);
-        img::compositeOver(layer, moved);
-        if (layer.mask) layer.mask->eachLinked([&](img::LayerMask& one) { projectPart(one); }); // sa partie sélectionnée suit
-        // La sélection suit les pixels
-        doc_.setSelection(img::projectedMask(f.selection, h, img::Resample::Bilinear, doc_.width(), doc_.height()));
+        emit pixelsChanged(before.united(toQRect(layer.bounds())));
+        emit selectionChanged();
+        commit(name);
+        return;
     }
-    emit pixelsChanged(before.united(toQRect(moved.bounds())).united(toQRect(layer.bounds())));
-    emit selectionChanged();
-    commit(name);
+    const img::Resample pixels = img::freeTransformMethod(f.source.pixels, method);
+    bendPixels(std::move(f), name,
+               {.pixels = [h, pixels](const img::Layer& l) { return img::projectedLayer(l, h, pixels); },
+                .maskPart = [h, maskMethod](const img::Layer& l) { return img::projectedLayer(l, h, maskMethod); },
+                .mask = [h, maskMethod](img::LayerMask& one) { img::projectMask(one, h, maskMethod); },
+                .vector = [h](img::Layer& l) { if (l.vmask && l.vmask->linked) img::mapVectorMask(*l.vmask, [&h](double x, double y) { return h.apply(x, y); }); },
+                .selection = [h](const img::Mask& k, int w, int high) { return img::projectedMask(k, h, img::Resample::Bilinear, w, high); }});
+}
+
+// Un grand calque se calcule dans un autre fil, avec son avancement ; Annuler ou Échap laisse le calque d'avant (PhotoCraft #1015)
+void Session::bendPixels(Floating f, const QString& name, Bend bend)
+{
+    img::Layer& layer = doc_.layer(f.layer);
+    const QRect before = toQRect(f.original.bounds()).united(f.rect);
+    img::Layer ready = std::move(layer); // l'arrière-plan devenu calque, sa place vidée
+    layer = std::move(f.original);
+    if (!f.selection.empty()) vacate(ready, f);
+    changeWhole(name, [bend = std::move(bend), uid = layer.uid, source = std::move(f.source), selection = std::move(f.selection), ready = std::move(ready)](img::Document& doc) {
+        const int at = doc.indexOfUid(uid);
+        if (at < 0) return false;
+        const img::Layer moved = bend.pixels(source);
+        img::Layer& l = doc.layer(at) = ready;
+        if (selection.empty()) {
+            l.pixels = moved.pixels;
+            l.x = moved.x;
+            l.y = moved.y;
+            if (l.mask) l.mask->eachLinked(bend.mask); // le masque lié suit
+            bend.vector(l);
+        } else {
+            img::compositeOver(l, moved);
+            if (l.mask) l.mask->eachLinked([&](img::LayerMask& one) { img::moveMaskPart(one, selection, bend.maskPart); }); // sa partie sélectionnée suit
+            doc.setSelection(bend.selection(selection, doc.width(), doc.height())); // la sélection suit les pixels
+        }
+        return true;
+    }, [=, this, uid = layer.uid](img::Document made) {
+        const QScopedValueRollback again(transformed_, true);
+        doc_ = std::move(made);
+        const int at = doc_.indexOfUid(uid);
+        emit pixelsChanged(at < 0 ? docRect() : before.united(toQRect(doc_.layer(at).bounds())));
+        emit selectionChanged();
+        commit(name);
+    });
+    if (isLate()) emit pixelsChanged(before); // le calque d'avant, le temps du calcul
 }
 
 const img::StoredWarp* Session::storedWarp()
@@ -9714,38 +9747,12 @@ void Session::endTransformWarp(const img::Warp& w, img::Resample method, const Q
         commit(name);
         return;
     }
-    // Des pixels : un grand calque se déforme dans un autre fil, avec son avancement ; Annuler ou Échap laisse le calque d'avant
-    // (PhotoCraft #1015). work ne lit pas la session
-    img::Layer ready = std::move(layer); // l'arrière-plan devenu calque, sa place vidée
-    layer = std::move(f.original);
-    if (!f.selection.empty()) vacate(ready, f);
-    changeWhole(name, [=, uid = layer.uid, source = std::move(f.source), selection = std::move(f.selection), ready = std::move(ready)](img::Document& doc) {
-        const int at = doc.indexOfUid(uid);
-        if (at < 0) return false;
-        const img::Layer moved = img::warpedLayerMesh(source, w, method, hardOutline);
-        img::Layer& l = doc.layer(at) = ready;
-        if (selection.empty()) {
-            l.pixels = moved.pixels;
-            l.x = moved.x;
-            l.y = moved.y;
-            if (l.mask) l.mask->eachLinked([&](img::LayerMask& one) { img::warpLayerMask(one, w, method); }); // le masque lié suit
-            if (l.vmask && l.vmask->linked) img::bendPath(l.vmask->path, [&w](double x, double y) { return w.map(x, y); });
-        } else {
-            img::compositeOver(l, moved);
-            if (l.mask) // sa partie sélectionnée suit
-                l.mask->eachLinked([&](img::LayerMask& one) { img::moveMaskPart(one, selection, [&](const img::Layer& part) { return img::warpedLayerMesh(part, w, method); }); });
-            doc.setSelection(img::warpedMask(selection, w, img::Resample::Bilinear, doc.width(), doc.height()));
-        }
-        return true;
-    }, [=, this, uid = layer.uid](img::Document made) {
-        const QScopedValueRollback again(transformed_, true);
-        doc_ = std::move(made);
-        const int at = doc_.indexOfUid(uid);
-        emit pixelsChanged(at < 0 ? docRect() : before.united(toQRect(doc_.layer(at).bounds())));
-        emit selectionChanged();
-        commit(name);
-    });
-    if (isLate()) emit pixelsChanged(before); // le calque d'avant, le temps du calcul
+    bendPixels(std::move(f), name,
+               {.pixels = [w, method, hardOutline](const img::Layer& l) { return img::warpedLayerMesh(l, w, method, hardOutline); },
+                .maskPart = [w, method](const img::Layer& l) { return img::warpedLayerMesh(l, w, method); },
+                .mask = [w, method](img::LayerMask& one) { img::warpLayerMask(one, w, method); },
+                .vector = [w](img::Layer& l) { if (l.vmask && l.vmask->linked) img::bendPath(l.vmask->path, [&w](double x, double y) { return w.map(x, y); }); },
+                .selection = [w](const img::Mask& k, int width, int height) { return img::warpedMask(k, w, img::Resample::Bilinear, width, height); }});
 }
 
 // Un seul calque à la fois : un calque lié à un autre compte pour plusieurs (PhotoCraft #25372)
