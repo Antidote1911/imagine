@@ -288,6 +288,99 @@ private slots:
         }
         QVERIFY(std::abs(results[0].r - results[1].r) + std::abs(results[0].g - results[1].g) + std::abs(results[0].b - results[1].b) > 4);
     }
+
+    // Maximiser la compatibilité : « Ne plus afficher » garde la réponse dans les Préférences, Annuler ne garde rien et la
+    // remise à zéro des avertissements fait revenir la question (PhotoCraft #25904)
+    void psdQuestionCanBeSilenced452()
+    {
+        QTemporaryDir dir;
+        const auto initial = Preferences::load();
+        const auto forget = [] {
+            for (const char* key : {"imagePreviews", "maximizePsd"}) QSettings().remove(QStringLiteral("dialogs/%1Skip").arg(QLatin1String(key)));
+        };
+        const auto restore = qScopeGuard([&] {
+            forget();
+            initial.stored.clear(); // tout récrire, même ce que cette copie croit déjà enregistré
+            initial.save();
+        });
+        forget();
+        auto prefs = initial;
+        prefs.imagePreviews = 1;
+        prefs.maximizePsd = 2;
+        prefs.save();
+        MainWindow w;
+        QVERIFY(shown(w));
+        Session* s = w.newDocument(40, 30, true)->session();
+        const QString path = dir.filePath(QStringLiteral("calques.psd"));
+        const auto merged = [&] {
+            QFile f(path);
+            const QByteArray data = f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+            return img::readPsdPreview({reinterpret_cast<const uint8_t*>(data.constData()), size_t(data.size())}).has_value();
+        };
+        // Rend si la question s'est montrée
+        const auto save = [&](QMessageBox::StandardButton answer, bool tick) {
+            bool asked = false;
+            QTimer timer;
+            QObject::connect(&timer, &QTimer::timeout, &w, [&] {
+                auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                if (!box || asked) return;
+                asked = true;
+                if (auto* skip = box->findChild<QCheckBox*>(QStringLiteral("psdCompatibilitySkip"))) {
+                    if (skip->isChecked() || skip->text() != QStringLiteral("Ne plus afficher")) asked = false;
+                    skip->setChecked(tick);
+                }
+                box->button(answer)->click();
+            });
+            timer.start(20);
+            w.writeSessionFile(s, path, true);
+            return asked;
+        };
+        QVERIFY(save(QMessageBox::Cancel, true));
+        QCOMPARE(Preferences::load().maximizePsd, 2);
+        QVERIFY(save(QMessageBox::Yes, false));
+        QCOMPARE(Preferences::load().maximizePsd, 2);
+        QVERIFY(merged());
+        QVERIFY(save(QMessageBox::No, true));
+        QCOMPARE(Preferences::load().maximizePsd, 1);
+        QVERIFY(!save(QMessageBox::Yes, false));
+        QVERIFY(!merged());
+        resetWarningDialogs();
+        QCOMPARE(Preferences::load().maximizePsd, 2);
+        QVERIFY(save(QMessageBox::Yes, true));
+        QCOMPARE(Preferences::load().maximizePsd, 0);
+        // Un réglage changé depuis n'est pas repris
+        prefs = Preferences::load();
+        prefs.maximizePsd = 1;
+        prefs.save();
+        resetWarningDialogs();
+        QCOMPARE(Preferences::load().maximizePsd, 1);
+
+        // Les deux questions dans une seule boîte : les deux réponses sont gardées
+        prefs.imagePreviews = 2;
+        prefs.maximizePsd = 2;
+        prefs.save();
+        bool asked = false;
+        QTimer::singleShot(0, &w, [&] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if (!dlg) return;
+            auto* skip = dlg->findChild<QCheckBox*>(QStringLiteral("psdCompatibilitySkip"));
+            auto* thumb = dlg->findChild<QCheckBox*>(QStringLiteral("savePreview"));
+            if (skip && thumb) {
+                thumb->setChecked(false);
+                skip->setChecked(true);
+                asked = true;
+            }
+            dlg->accept();
+        });
+        QVERIFY(w.writeSessionFile(s, path, true));
+        QVERIFY(asked);
+        QCOMPARE(Preferences::load().imagePreviews, 1);
+        QCOMPARE(Preferences::load().maximizePsd, 0);
+        resetWarningDialogs();
+        QCOMPARE(Preferences::load().imagePreviews, 2);
+        QCOMPARE(Preferences::load().maximizePsd, 2);
+        s->setUnsaved(false);
+    }
 };
 
 static const UiTestsIn<UiTest452ObjetsA> registered;

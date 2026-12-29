@@ -808,6 +808,17 @@ bool MainWindow::writeSessionFile(Session* s, const QString& path, bool copy, QS
         const bool askPreview = prefs.imagePreviews == 2 && (psd || s->canSavePreview());
         const bool askMerged = psd && prefs.maximizePsd == 2 && !maximize;
         const QPointer<Session> target(s);
+        // « Ne plus afficher » (PhotoCraft #25904) : la réponse devient celle des Préférences, jusqu'à la remise à zéro des avertissements
+        auto* skip = askMerged ? new QCheckBox(tr("Ne plus afficher")) : nullptr;
+        if (skip) {
+            skip->setObjectName(QStringLiteral("psdCompatibilitySkip"));
+            skip->setToolTip(tr("Garder cette réponse dans Préférences › Gestion des fichiers"));
+        }
+        const auto keep = [skip](const char* key, const std::optional<bool>& yes) {
+            if (!skip || !skip->isChecked() || !yes) return;
+            QSettings().setValue(QStringLiteral("prefs/") + QLatin1String(key), *yes ? 0 : 1);
+            QSettings().setValue(QStringLiteral("dialogs/%1Skip").arg(QLatin1String(key)), *yes ? 0 : 1);
+        };
         if (askMerged && askPreview) {
             // Un seul dialogue pour deux préférences indépendantes.
             QDialog dlg(this);
@@ -821,6 +832,7 @@ bool MainWindow::writeSessionFile(Session* s, const QString& path, bool copy, QS
             merged->setChecked(true);
             layout->addWidget(thumb);
             layout->addWidget(merged);
+            layout->addWidget(skip);
             auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
             connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
             connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
@@ -828,13 +840,19 @@ bool MainWindow::writeSessionFile(Session* s, const QString& path, bool copy, QS
             if (dlg.exec() != QDialog::Accepted) return false;
             preview = thumb->isChecked();
             maximize = merged->isChecked();
+            keep("imagePreviews", preview);
+            keep("maximizePsd", maximize);
         } else if (askMerged || askPreview) {
-            const auto answer = QMessageBox::question(this, askMerged ? tr("Compatibilité PSD et PSB") : tr("Aperçu de l’image"),
+            QMessageBox box(QMessageBox::Question, askMerged ? tr("Compatibilité PSD et PSB") : tr("Aperçu de l’image"),
                 askMerged ? tr("Inclure une image fusionnée pour les applications qui ne lisent pas les calques ? Le fichier sera plus volumineux.")
                           : tr("Enregistrer une vignette dans ce fichier pour l’afficher à l’accueil ?"),
-                QMessageBox::Yes | QMessageBox::No | QMessageBox::Cancel, QMessageBox::Yes);
+                QMessageBox::Yes | QMessageBox::No | QMessageBox::Cancel, this);
+            box.setDefaultButton(QMessageBox::Yes);
+            if (skip) box.setCheckBox(skip);
+            const int answer = box.exec();
             if (answer != QMessageBox::Yes && answer != QMessageBox::No) return false;
             (askMerged ? maximize : preview) = answer == QMessageBox::Yes;
+            keep("maximizePsd", maximize);
         }
         if (!target) return false;
     }

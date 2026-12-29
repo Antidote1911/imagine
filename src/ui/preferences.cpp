@@ -978,7 +978,16 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
         box.button(QMessageBox::Ok)->setText(QCoreApplication::translate("Preferences", "OK"));
         box.button(QMessageBox::Cancel)->setText(QCoreApplication::translate("Preferences", "Annuler"));
         box.setObjectName(QStringLiteral("resetWarningsConfirm"));
-        if (box.exec() == QMessageBox::Ok) resetWarningDialogs();
+        if (box.exec() != QMessageBox::Ok) return;
+        // Une question revenue se voit aussi dans la page Gestion des fichiers, sans quoi OK la referait taire
+        const Preferences before = Preferences::load();
+        resetWarningDialogs();
+        const Preferences now = Preferences::load();
+        const auto follow = [&dlg](const char* name, int was, int is) {
+            if (auto* c = dlg.findChild<QComboBox*>(QLatin1String(name)); c && was != is) c->setCurrentIndex(is);
+        };
+        follow("prefsImagePreviews", before.imagePreviews, now.imagePreviews);
+        follow("prefsMaximizePsd", before.maximizePsd, now.maximizePsd);
     });
     auto* resets = new QHBoxLayout;
     resets->addWidget(resetButton);
@@ -2654,6 +2663,11 @@ bool resetSavedSettings()
 void resetWarningDialogs()
 {
     QSettings settings;
+    // Les questions de l'enregistrement des PSD reviennent, sauf si le réglage a été changé depuis
+    for (const QString& key : {QStringLiteral("imagePreviews"), QStringLiteral("maximizePsd")}) {
+        const QVariant kept = settings.value(QStringLiteral("dialogs/%1Skip").arg(key));
+        if (kept.isValid() && settings.value(QStringLiteral("prefs/") + key).toInt() == kept.toInt()) settings.setValue(QStringLiteral("prefs/") + key, 2);
+    }
     if (settings.value(QStringLiteral("dialogs/fullScreenSkip")).toBool()) settings.setValue(QStringLiteral("dialogs/fullScreenRestored"), true);
     for (const QString& key : settings.allKeys())
         if (key.contains(QLatin1String("skip"), Qt::CaseInsensitive) || key == QLatin1String("dialogs/convertToLayersKeep")) settings.remove(key);

@@ -18246,6 +18246,10 @@ Do you want to continue?</translation>
         <translation>The ICO format is limited to 256 × 256 pixels; reduce the image size.</translation>
     </message>
     <message>
+        <source>Garder cette réponse dans Préférences › Gestion des fichiers</source>
+        <translation>Keep this answer in Preferences › File Handling</translation>
+    </message>
+    <message>
         <source>La forme « %1 » de l&apos;étape n&apos;est pas installée : importez son fichier .csh depuis le menu du panneau Formes.</source>
         <translation>The step’s shape “%1” is not installed: import its .csh file from the Shapes panel menu.</translation>
     </message>
