@@ -1714,6 +1714,10 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
     addAdjustment_ = smallButton("contrast", tr("Créer un calque de remplissage ou de réglage"), true);
     addAdjustment_->setPopupMode(QToolButton::InstantPopup);
     foot->addWidget(addAdjustment_);
+    for (QToolButton* b : {fx_, addAdjustment_}) { // le clic droit ouvre aussi leur menu (PhotoCraft #1680)
+        b->setContextMenuPolicy(Qt::CustomContextMenu);
+        connect(b, &QWidget::customContextMenuRequested, b, &QToolButton::showMenu);
+    }
     QToolButton* addGroup = smallButton("folder", tr("Créer un groupe"), true);
     foot->addWidget(addGroup);
     QToolButton* add = smallButton("square-plus", tr("Créer un calque"), true);

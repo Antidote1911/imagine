@@ -310,6 +310,18 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
     }
     createDocks();
     createMenus();
+    {
+        // Bouton fx : Options de fusion, puis les effets, comme le menu Calque › Style de calque ; les commandes existent dès ici
+        auto* fxMenu = new QMenu(this);
+        for (const char* id : std::initializer_list<const char*>{"layer.layerStyle.blendingOptions", nullptr, "layer.layerStyle.bevelEmboss", "layer.layerStyle.stroke",
+                               "layer.layerStyle.innerShadow", "layer.layerStyle.innerGlow", "layer.layerStyle.satin", "layer.layerStyle.colorOverlay",
+                               "layer.layerStyle.gradientOverlay", "layer.layerStyle.patternOverlay", "layer.layerStyle.outerGlow",
+                               "layer.layerStyle.dropShadow"}) {
+            if (!id) fxMenu->addSeparator();
+            else if (QAction* act = commands_.value(QLatin1String(id))) fxMenu->addAction(act);
+        }
+        layersPanel_->setStyleMenu(fxMenu);
+    }
     QAction* quick = commands_[QStringLiteral("select.editInQuickMaskMode")];
     const auto quickTip = [this, quick] {
         QString title = quick->isChecked() ? tr("Quitter le mode Masque") : tr("Modifier en mode Masque");
@@ -1237,21 +1249,9 @@ void MainWindow::createDocks()
         new CropFirst(this, layersPanel_);
     }
     layersPanel_->setAdjustmentMenu(adjustmentLayerMenu());
-    {
-        // Bouton fx : Options de fusion, puis les effets, comme le menu Calque › Style de calque
-        auto* fxMenu = new QMenu(this);
-        for (const char* id : std::initializer_list<const char*>{"layer.layerStyle.blendingOptions", nullptr, "layer.layerStyle.bevelEmboss", "layer.layerStyle.stroke",
-                               "layer.layerStyle.innerShadow", "layer.layerStyle.innerGlow", "layer.layerStyle.satin", "layer.layerStyle.colorOverlay",
-                               "layer.layerStyle.gradientOverlay", "layer.layerStyle.patternOverlay", "layer.layerStyle.outerGlow",
-                               "layer.layerStyle.dropShadow"}) {
-            if (!id) fxMenu->addSeparator();
-            else if (QAction* act = commands_.value(QLatin1String(id))) fxMenu->addAction(act);
-        }
-        layersPanel_->setStyleMenu(fxMenu);
-        connect(layersPanel_, &LayersPanel::editStyle, this, [this](int, int kind) {
-            openLayerStyle(kind < 0 ? std::nullopt : std::optional(static_cast<img::FxKind>(kind)));
-        });
-    }
+    connect(layersPanel_, &LayersPanel::editStyle, this, [this](int, int kind) {
+        openLayerStyle(kind < 0 ? std::nullopt : std::optional(static_cast<img::FxKind>(kind)));
+    });
     connect(layersPanel_, &LayersPanel::layerHovered, this, [this](int layer) {
         if (CanvasWidget* c = currentCanvas()) c->setPanelHover(layer);
     });
