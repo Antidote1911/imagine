@@ -7391,7 +7391,8 @@ void Session::turn(img::Turn turn)
 std::optional<QRectF> Session::loneTextFrame() const
 {
     const img::Layer* l = doc_.activeLayer();
-    if (!l || !l->text || l->mask || l->vmask || doc_.hasSelection() || !transformMembers().empty() || !l->hasPixels()) return std::nullopt;
+    // Un masque de fusion ou vectoriel n'y change rien, sauf s'il est lui-même la cible (PhotoCraft #20036)
+    if (!l || !l->text || maskTransformTarget() || editingVectorMask() || doc_.hasSelection() || !transformMembers().empty() || !l->hasPixels()) return std::nullopt;
     return textFrame(*l->text, true);
 }
 
@@ -7524,7 +7525,7 @@ std::optional<std::pair<QPointF, QPointF>> Session::turnLayer(img::Turn turn)
     std::optional<std::pair<QPointF, QPointF>> about;
     unlockBackground(*layer);
     const std::optional<QRectF> frame = loneTextFrame();
-    if (frame && !layer->text->box) {
+    if (frame && !layer->text->box && !layer->mask && !layer->vmask) {
         // Texte de point : sa matrice tourne autour du centre exact de sa ligne ; la même commande répétée le ramène
         const double sx = 2 * frame->center().x(), sy = 2 * frame->center().y(), cx = sx / 2, cy = sy / 2;
         img::TextContent t = *layer->text;
@@ -7538,7 +7539,7 @@ std::optional<std::pair<QPointF, QPointF>> Session::turnLayer(img::Turn turn)
         layer->text = std::make_shared<const img::TextContent>(std::move(t));
         about = {frame->center(), frame->center()};
     } else {
-        const img::Rect box = frame ? toRect(frame->toAlignedRect()) : img::Rect{};
+        const img::Rect box = frame ? toRect(*loneTextBox()) : img::Rect{};
         const img::Rect content = frame ? box : img::layerFrame(*layer);
         if (!content.empty() && allColorsTargeted()) about = moved(content);
         img::turnLayer(*layer, turn, frame ? &box : nullptr, drawnMethod());

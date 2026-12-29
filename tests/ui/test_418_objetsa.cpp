@@ -216,6 +216,95 @@ private slots:
         s->setUnsaved(false);
     }
 
+    // Un déplacement enregistré ne passe pas outre un calque lié verrouillé, ni un calque rangé sous le groupe (PhotoCraft #18138)
+    void playedMoveKeepsLocks418()
+    {
+        MainWindow w;
+        CanvasWidget* c = open(w);
+        QVERIFY(c);
+        Session* s = c->session();
+        img::Document& d = s->doc();
+        const auto square = [&](int x) {
+            s->addLayer();
+            d.activeLayer()->pixels.fillRect({x, 20, 10, 10}, img::Rgba8{255, 0, 0, 255});
+            s->commit(QStringLiteral("Carré"));
+            return d.active();
+        };
+        const int a = square(20), b = square(60);
+        s->setActiveLayer(a);
+        auto* panel = w.findChild<ActionsPanel*>();
+        const auto left = [&](int i) { return img::contentBounds(d.layer(i)).x; };
+        // L'étape telle que l'outil Déplacement l'enregistre
+        w.setTool(Tool::Move);
+        panel->setSets({img::ActionSet{"Essai", {img::Action{.name = "Déplacer"}}}});
+        panel->select({0, 0, -1});
+        panel->startRecording();
+        c->setFocus();
+        QTest::keyClick(c, Qt::Key_Right, Qt::ShiftModifier);
+        panel->stop();
+        QCOMPARE(left(a), 30);
+        QCOMPARE(panel->sets()[0].actions[0].steps.size(), size_t(1));
+        img::atn::Report out, in;
+        panel->setSets(img::atn::read(img::atn::write(panel->sets(), out), in));
+        QVERIFY(panel->playAction(0, 0));
+        QCOMPARE(left(a), 40);
+        d.layer(a).link = d.layer(b).link = 1;
+        d.layer(b).locks = img::LockAll;
+        const int states = s->history().count();
+        QTimer closer; // l'alerte de l'étape refusée
+        connect(&closer, &QTimer::timeout, &w, [] {
+            if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) box->reject();
+        });
+        closer.start(20);
+        panel->playAction(0, 0);
+        QVERIFY(left(a) == 40 && left(b) == 60);
+        QCOMPARE(s->history().count(), states);
+        d.layer(b).locks = 0;
+        QVERIFY(panel->playAction(0, 0));
+        QVERIFY(left(a) == 50 && left(b) == 70);
+        s->setUnsaved(false);
+    }
+
+    // Un masque ne change pas la boîte d'un texte, et une symétrie garde les deux ensemble (PhotoCraft #20036)
+    void maskedTextBox418()
+    {
+        MainWindow w;
+        CanvasWidget* c = open(w);
+        QVERIFY(c);
+        Session* s = c->session();
+        const int layer = addText(s, content("Lin", 60, 150, 60));
+        const auto box = [&] {
+            c->beginTransform(CanvasWidget::TransformMode::Free);
+            const QRectF r = w.tools().transform.box;
+            c->cancelTransform();
+            return r;
+        };
+        const QRectF bare = box();
+        const img::Layer shown = s->doc().layer(layer);
+        const img::Rect ink = img::contentBounds(shown);
+        // Le masque laisse voir la moitié gauche du texte
+        select(s, {ink.x - 5, ink.y - 5, ink.w / 2 + 5, ink.h + 10});
+        w.command(QStringLiteral("layer.layerMask.revealSelection"))->trigger();
+        QVERIFY(s->doc().layer(layer).mask);
+        s->setEditingMask(false);
+        QCOMPARE(box(), bare);
+        const QImage before = s->render();
+        const auto lit = [&](const QImage& img) {
+            QRect r;
+            for (int y = 0; y < img.height(); ++y)
+                for (int x = 0; x < img.width(); ++x)
+                    if (qAlpha(img.pixel(x, y)) > 0 && img.pixel(x, y) != qRgba(255, 255, 255, 255)) r |= QRect(x, y, 1, 1);
+            return r;
+        };
+        const QRect was = lit(before);
+        w.command(QStringLiteral("edit.transform.flipHorizontal"))->trigger();
+        const QRect now = lit(s->render());
+        QVERIFY(std::abs(now.width() - was.width()) <= 2); // le masque suit : la même moitié du texte
+        const double middle = bare.center().x();
+        QVERIFY2(std::abs((now.left() + now.right() + 1) / 2.0 - (2 * middle - (was.left() + was.right() + 1) / 2.0)) <= 1.5, "à la place reflétée");
+        s->setUnsaved(false);
+    }
+
     // Déformation est cochée tant que l'objet dynamique actif est déformé (PhotoCraft #9798)
     void warpChecked418()
     {
