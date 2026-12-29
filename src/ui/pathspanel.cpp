@@ -307,13 +307,16 @@ bool PathsPanel::eventFilter(QObject* watched, QEvent* event)
             if (had) recordActive();
             return true;
         }
-        // Ctrl + clic sur la vignette : le tracé devient la sélection
+        // Ctrl + clic sur la vignette : le tracé devient la sélection ; Maj l'ajoute, Alt la soustrait, les deux gardent l'intersection
+        // (PhotoCraft #3449)
         if ((e->modifiers() & Qt::ControlModifier) && !item->icon().isNull() && e->position().x() < list_->iconSize().width() + 8) {
             const int i = indexOfRow(list_->row(item));
-            if (!session_->selectionFromPath(i, 0, true, img::Mask::Op::Replace)) return true;
+            const bool shift = e->modifiers() & Qt::ShiftModifier, alt = e->modifiers() & Qt::AltModifier;
+            const img::Mask::Op op = shift && alt ? img::Mask::Op::Intersect : shift ? img::Mask::Op::Add : alt ? img::Mask::Op::Subtract : img::Mask::Op::Replace;
+            if (!session_->selectionFromPath(i, 0, true, op)) return true;
             const int active = session_->chosenPath();
             if (i != active) recordPath(i);
-            recorder::add({.kind = recorder::Kind::PathSelection, .v = {recorder::Op::Replace, 0, 1}});
+            recorder::add({.kind = recorder::Kind::PathSelection, .v = {double(op), 0, 1}});
             if (i != active) recordActive();
             return true;
         }
