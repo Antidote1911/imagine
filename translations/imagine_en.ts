@@ -17553,6 +17553,14 @@ Do you want to continue?</translation>
         <source>L'action « %1 » du traitement par lots est introuvable.</source>
         <translation>The batch action “%1” can't be found.</translation>
     </message>
+    <message>
+        <source>Le chemin n&apos;est pas de l&apos;Unicode valable ; renommez le fichier et ouvrez-le de nouveau.</source>
+        <translation>The path is not valid Unicode; rename the file and open it again.</translation>
+    </message>
+    <message>
+        <source>Le chemin n&apos;est pas de l&apos;Unicode valable ; enregistrez sous un autre nom.</source>
+        <translation>The path is not valid Unicode; save under another name.</translation>
+    </message>
 </context>
 <context>
     <name>MatchFontDialog</name>

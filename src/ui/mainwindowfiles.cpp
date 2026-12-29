@@ -166,6 +166,10 @@ static QString openFailure(const QString& path, const QString& format, const QSt
                             : MainWindow::tr("« %1 » n'a pas pu être ouvert au format %2 :\n%3").arg(name, rawbytes::layout(format) ? QStringLiteral("Photoshop Raw") : format.toUpper(), why);
 }
 
+// Un nom de fichier que l'Unicode ne sait pas écrire arrive avec U+FFFD à la place de ses octets : il ne désigne plus ce fichier,
+// et l'ouvrir ou y écrire en viserait un autre (PhotoCraft #6601)
+static bool lostName(const QString& path) { return path.contains(QChar::ReplacementCharacter) && !QFileInfo::exists(path); }
+
 bool MainWindow::readDocument(const QString& path, img::Document& doc, const QString& format, QString* failure, bool asStored, bool preview, bool placed)
 {
     const auto refuse = [&](const QString& why) {
@@ -173,6 +177,7 @@ bool MainWindow::readDocument(const QString& path, img::Document& doc, const QSt
         else QMessageBox::warning(this, tr("Ouverture impossible"), openFailure(path, format, why));
         return false;
     };
+    if (lostName(path)) return refuse(tr("Le chemin n'est pas de l'Unicode valable ; renommez le fichier et ouvrez-le de nouveau."));
     QString error;
     QStringList notes;
     QApplication::setOverrideCursor(Qt::WaitCursor);
@@ -663,6 +668,10 @@ bool mainwindow::isOwnFile(const Session* s, const QString& path)
 
 bool MainWindow::writeFile(CanvasWidget* canvas, const QString& path, bool copy, QString* failure, const imageio::WriteOptions* options)
 {
+    if (lostName(path)) {
+        if (failure) *failure = tr("Le chemin n'est pas de l'Unicode valable ; enregistrez sous un autre nom.");
+        return false;
+    }
     // Les appels directs doivent enregistrer le même résultat que les commandes du menu Fichier.
     if (mockupLosesEditability(canvas->session(), path)) {
         if (refuseMockupExport(canvas->session(), path, failure)) return false;
