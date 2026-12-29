@@ -22147,15 +22147,236 @@ static void testScanCrop()
         CHECK(copies.size() == 1);
         if (copies.empty()) continue;
         const Document& d = copies.front();
-        CHECK(d.width() == 118 && d.height() == 78 && d.resolution == 600);
+        CHECK(d.width() == 120 && d.height() == 80 && d.resolution == 600);
         CHECK(d.color == original.color && d.layerCount() == 1 && d.hasBackground() && d.layer(0).name == "Papier");
         float actual[5], expected[5];
         readNative(d.layer(0).pixels, d.color, {50, 25, 1, 1}, actual);
-        readNative(original.layer(0).pixels, original.color, {101, 56, 1, 1}, expected);
+        readNative(original.layer(0).pixels, original.color, {100, 55, 1, 1}, expected);
         for (int c = 0; c < n - 1; ++c) CHECK(std::abs(actual[c] - expected[c]) < 1.e-6f);
         CHECK(actual[n - 1] == 1.f);
         if (mode == ColorMode::Grayscale) CHECK(expected[n - 1] < .76f);
     }
+}
+
+// Scans fabriqués comme ceux de PhotoCraft (scancrop_size_tests.rs) : une photo garde sa taille entière, sans la ligne sombre
+// du bord, l'ombre du couvercle ni la poussière
+static void testScanCropSizes()
+{
+    using Page = std::vector<std::array<float, 4>>;
+    using Photo = std::array<double, 6>; // centre, largeur, hauteur, degrés, gris sur 255
+    constexpr std::array<float, 4> kDark{.1f, .1f, .1f, 1}, kBlack{0, 0, 0, 1};
+    const auto put = [](Page& px, int w, int x, int y, std::array<float, 4> v) { px[static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x)] = v; };
+    const auto lit = [](const Page& px, int w, int x, int y) { return px[static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x)][0]; };
+    // Fond gris 240 ; un pixel du bord d'une photo est mêlé selon la part qu'elle en couvre
+    const auto scan = [](int w, int h, const std::vector<Photo>& photos) {
+        constexpr float back = 240 / 255.f;
+        Page px(static_cast<size_t>(w) * static_cast<size_t>(h), {back, back, back, 1});
+        for (const auto& [cx, cy, pw, ph, angle, level] : photos) {
+            const double a = angle * std::numbers::pi / 180, s = std::sin(a), c = std::cos(a), r = std::hypot(pw, ph) / 2 + 2;
+            for (int y = std::max(0, static_cast<int>(cy - r)); y < std::min(static_cast<int>(cy + r), h); ++y)
+                for (int x = std::max(0, static_cast<int>(cx - r)); x < std::min(static_cast<int>(cx + r), w); ++x) {
+                    int in = 0;
+                    for (int i = 0; i < 64; ++i) {
+                        const double dx = x + (i % 8 + .5) / 8 - cx, dy = y + (i / 8 + .5) / 8 - cy;
+                        in += std::abs(c * dx + s * dy) < pw / 2 && std::abs(c * dy - s * dx) < ph / 2;
+                    }
+                    auto& p = px[static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x)];
+                    for (size_t k = 0; k < 3; ++k) p[k] += (static_cast<float>(level / 255) - p[k]) * static_cast<float>(in) / 64;
+                }
+        }
+        return px;
+    };
+    const auto same = [](const std::vector<FoundPhoto>& a, const std::vector<FoundPhoto>& b) {
+        return std::ranges::equal(a, b, [](const FoundPhoto& p, const FoundPhoto& q) { return p.center == q.center && p.width == q.width && p.height == q.height && p.angle == q.angle; });
+    };
+    const auto sizes = [](const std::vector<FoundPhoto>& found, std::vector<std::pair<double, double>> want) {
+        return std::ranges::equal(found, want, [](const FoundPhoto& f, const auto& s) { return f.width == s.first && f.height == s.second; });
+    };
+    const auto whole = [&](int w, int h, const Photo& p, double more) {
+        const auto found = findPhotos(w, h, scan(w, h, {p}));
+        if (found.size() != 1) return false;
+        const FoundPhoto& f = found[0];
+        const auto side = [&](double got, double want) { return std::round(got) >= want && std::round(got) <= want + more; };
+        return std::hypot(f.center[0] - p[0], f.center[1] - p[1]) <= .75 && std::abs(f.angle - p[4]) < .5 && side(f.width, p[2]) && side(f.height, p[3]);
+    };
+
+    // Une photo garde ses bords, droite ou tournée, au bord du scan, près de lui, et sur un grand scan
+    CHECK(whole(800, 600, {140, 115, 200, 150, 0, 90}, 0));
+    for (const double level : {30., 90., 180.}) {
+        CHECK(whole(800, 600, {520, 150, 220, 160, 12, level}, 2));
+        CHECK(whole(800, 600, {230, 420, 180, 240, -25, level}, 2));
+        CHECK(whole(800, 600, {620, 465, 120, 90, 3, level}, 2));
+    }
+    for (const auto& [x, y] : {std::pair{100., 75.}, {700., 525.}, {100., 300.}, {400., 75.}, {102., 77.}}) CHECK(whole(800, 600, {x, y, 200, 150, 0, 90}, 0));
+    for (const auto& [x, y] : {std::pair{503., 402.}, {505., 404.}, {0., 0.}}) CHECK(whole(3100, 2300, {x + 400.5, y + 300.5, 801, 601, 0, 90}, 0));
+    CHECK(whole(3100, 2300, {1501, 1103, 903, 702, 12, 90}, 2));
+    for (int gap = 9; gap < 25; gap += 6) {
+        CHECK(whole(3100, 2300, {gap + 200., 1000, 400, 300, 0, 90}, 0));
+        CHECK(whole(3100, 2300, {1000, 2300. - gap - 150, 400, 300, 0, 90}, 0));
+    }
+    for (const double x : {14.5, 15.25, 18.5, 19.25}) CHECK(whole(3100, 2300, {x + 200, 1000.5, 400, 300, 0, 90}, 1));
+    for (const double x : {0., 100.}) CHECK(whole(800, 600, {x + 40, 256, 80, 62, 0, 90}, 0));
+
+    // Une ombre le long du bord, contre la photo ou à côté, ne change rien
+    for (const auto& [w, h, bands] : {std::tuple{800, 600, std::vector{2, 3, 6}}, {3100, 2300, {4, 16}}})
+        for (const int band : bands)
+            for (const int start : {band, 0}) {
+                const double pw = w / 4., ph = h / 4.;
+                const Page clean = scan(w, h, {{(start + pw) / 2, h / 2., pw - start, ph, 0, 90}});
+                Page px = clean;
+                for (int y = 0; y < h; ++y)
+                    for (int x = 0; x < band; ++x)
+                        if (lit(clean, w, x, y) > .9f) put(px, w, x, y, kDark);
+                CHECK(same(findPhotos(w, h, px), findPhotos(w, h, clean)));
+            }
+    for (const auto& [w, h, lines, gaps] : {std::tuple{800, 600, std::vector{1, 3, 6}, std::vector{1, 5, 8}}, {3100, 2300, {1, 4, 20}, {2, 24}}})
+        for (const int line : lines)
+            for (const int gap : gaps) {
+                const Page clean = scan(w, h, {{line + gap + w / 8., h / 2., w / 4., h / 4., 0, 90}});
+                Page px = clean;
+                for (int y = 0; y < h; ++y)
+                    for (int x = 0; x < line; ++x) put(px, w, x, y, kDark);
+                CHECK(same(findPhotos(w, h, px), findPhotos(w, h, clean)));
+            }
+    // À chaque bord, en partie ou avec un trou, malgré la poussière
+    const int w = 800, h = 600;
+    for (const int edge : {0, 1, 2, 3}) {
+        const Photo at[] = {{109, 300, 200, 150, 0, 90}, {691, 300, 200, 150, 0, 90}, {400, 84, 200, 150, 0, 90}, {400, 516, 200, 150, 0, 90}};
+        Page clean = scan(w, h, {at[edge]});
+        for (size_t i = 0; i < clean.size(); i += 1511) clean[i] = kBlack;
+        const auto want = findPhotos(w, h, clean);
+        for (const auto& [from, to, hole] : {std::array{1, 600, 0}, {0, 600, 1}, {190, 500, 0}}) {
+            Page px = clean;
+            for (int along = from; along < to; ++along)
+                for (int deep = 0; deep < 3; ++deep)
+                    if (!hole || along < 250 || along >= 262) {
+                        if (edge < 2) put(px, w, edge == 0 ? deep : w - 1 - deep, along, kDark);
+                        else put(px, w, along + 100, edge == 2 ? deep : h - 1 - deep, kDark);
+                    }
+            CHECK(same(findPhotos(w, h, px), want));
+        }
+    }
+    // Quoi qu'il y ait derrière : ombre en face, poussière à chaque rang, autre photo, photos qui la touchent
+    const auto near = [](double y, double height) { return Photo{108, y, 200, height, 0, 90}; };
+    const auto touching = [](double y) { return Photo{100, y, 200, 150, 0, 90}; };
+    for (const auto& [photos, shadow, dust] : {std::tuple{std::vector{near(300, 150)}, 10, false}, {{near(300, 150)}, 0, true},
+                                               {{near(300, 150), {600, 300, 300, 596, 0, 90}}, 0, false}, {{near(300, 580)}, 0, false},
+                                               {{touching(120), touching(480)}, 0, false}, {{touching(120), touching(480)}, 10, false}}) {
+        Page clean = scan(w, h, photos);
+        for (int y = 0; y < h; ++y) {
+            for (int x = w - shadow; x < w; ++x) put(clean, w, x, y, kDark);
+            if (dust) put(clean, w, 300 + y * 37 % 400, y, kDark);
+        }
+        Page px = clean;
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < 3; ++x)
+                if (lit(clean, w, x, y) > .9f) put(px, w, x, y, kDark);
+        const auto found = findPhotos(w, h, px);
+        CHECK(found.size() == photos.size() && same(found, findPhotos(w, h, clean)));
+    }
+    // Un peu plus longue que la photo seulement
+    for (const auto& [sw, sh, band, past] : {std::array{800, 600, 4, 10}, {800, 600, 2, 7}, {2390, 1788, 14, 32}})
+        for (const int gap : {0, 2}) {
+            const Page clean = scan(sw, sh, {{band + gap + sw / 4., sh / 2., sw / 2., sh / 3., 0, 90}});
+            Page px = clean;
+            for (int y = sh / 3 - past; y < sh * 2 / 3 + past; ++y)
+                for (int x = 0; x < band; ++x) put(px, sw, x, y, kDark);
+            CHECK(same(findPhotos(sw, sh, px), findPhotos(sw, sh, clean)));
+        }
+    // À droite et en bas, le dernier pixel de la copie de travail est plus étroit
+    for (const int edge : {0, 1, 2, 3}) {
+        constexpr int sw = 1601, sh = 1199, band = 10;
+        const double deep = band + 150;
+        const Photo at[] = {{deep, 600.4, 300, 300, 0, 160}, {sw - deep, 600.4, 300, 300, 0, 160}, {800.4, deep, 300, 300, 0, 160}, {800.4, sh - deep, 300, 300, 0, 160}};
+        const Page clean = scan(sw, sh, {at[edge]});
+        Page px = clean;
+        for (int y = 0; y < sh; ++y)
+            for (int x = 0; x < sw; ++x) {
+                const int from[] = {x, sw - 1 - x, y, sh - 1 - y};
+                if (from[edge] < band && lit(clean, sw, x, y) > .93f) put(px, sw, x, y, kDark);
+            }
+        CHECK(same(findPhotos(sw, sh, px), findPhotos(sw, sh, clean)));
+    }
+    // Une ombre trop large pour une ligne n'est pas une photo
+    {
+        Page px = scan(w, h, {{400, 300, 200, 150, 0, 90}});
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < 10; ++x) put(px, w, x, y, kDark);
+        CHECK(sizes(findPhotos(w, h, px), {{200, 150}}));
+    }
+    // Poussière : un grain au bord d'une photo d'un grand scan, des grains voisins, une grille de neuf
+    {
+        Page px = scan(3100, 2300, {{1500.5, 1100.5, 801, 601, 0, 90}});
+        for (int y = 0; y < 3; ++y)
+            for (int x = 0; x < 3; ++x) put(px, 3100, 1095 + x, 1000 + y, kBlack), put(px, 3100, 1300 + x, 1403 + y, kBlack);
+        const auto found = findPhotos(3100, 2300, px);
+        CHECK(found.size() == 1 && found[0].width >= 801 && found[0].width < 805 && found[0].height >= 601 && found[0].height < 605);
+        for (const int n : {2, 3}) {
+            Page specks = scan(w, h, {touching(300)});
+            for (int y = 0; y < n; ++y)
+                for (int x = 0; x < n; ++x) put(specks, w, 205 + 3 * x, 297 + 3 * y, kBlack);
+            CHECK(sizes(findPhotos(w, h, specks), {{200, 150}}));
+        }
+    }
+    // Une photo imprimée en partie en points isolés, ou en points de 3 px
+    {
+        Page px = scan(w, h, {{250, 175, 100, 150, 0, 30}});
+        for (int y = 100; y < 250; y += 3)
+            for (int x = 100; x < 200; x += 3) put(px, w, x, y, kDark);
+        CHECK(sizes(findPhotos(w, h, px), {{200, 150}}));
+        Page dots(1600 * 1200, {.95f, .95f, .95f, 1});
+        for (int y = 300; y < 900; ++y)
+            for (int x = 400; x < 1200; ++x)
+                if (x >= 800 || (x % 6 < 3 && y % 6 < 3)) put(dots, 1600, x, y, {.2f, .2f, .2f, 1});
+        CHECK(sizes(findPhotos(1600, 1200, dots), {{798, 600}}));
+    }
+    // Ce qu'une photo a au bord n'est pas une ligne : un coin coupé, un cadre, une bande sombre devant une claire
+    for (const double angle : {-44., -30., 20., 40.}) {
+        const Page px = scan(w, h, {{90, 300, 300, 160, angle, 90}});
+        const auto found = findPhotos(w, h, px);
+        CHECK(found.size() == 1);
+        if (found.empty()) continue;
+        const FoundPhoto& f = found[0];
+        const double a = f.angle * std::numbers::pi / 180;
+        double out = 0;
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x) {
+                if (lit(px, w, x, y) >= .6f) continue;
+                const double dx = x + .5 - f.center[0], dy = y + .5 - f.center[1];
+                out = std::max({out, std::abs(std::cos(a) * dx + std::sin(a) * dy) - f.width / 2, std::abs(std::cos(a) * dy - std::sin(a) * dx) - f.height / 2});
+            }
+        CHECK(out < 1.5);
+    }
+    for (const int top : {150, 0}) {
+        Page px = scan(w, h, {{200, top + 150., 400, 300, 0, 90}});
+        const auto back = px.back();
+        for (int y = top + 5; y < top + 295; ++y)
+            for (int x = 5; x < 395; ++x) put(px, w, x, y, back);
+        CHECK(sizes(findPhotos(w, h, px), {{400, 300}}));
+    }
+    {
+        constexpr float light = 230 / 255.f;
+        Page px = scan(w, h, {{100, 75, 200, 150, 0, 90}});
+        for (int y = 0; y < 150; ++y)
+            for (int x = 4; x < 9; ++x) put(px, w, x, y, {light, light, light, 1});
+        CHECK(sizes(findPhotos(w, h, px), {{200, 150}}));
+        px = scan(w, h, {{400, 525, 200, 150, 0, 90}});
+        for (int y = h - 9; y < h - 4; ++y)
+            for (int x = 300; x < 500; ++x) put(px, w, x, y, {light, light, light, 1});
+        CHECK(sizes(findPhotos(w, h, px), {{200, 150}}));
+    }
+    // Découpée, elle a tous ses pixels et rien du fond ni de la ligne
+    Document page(w, h);
+    page.addLayer("Scan");
+    const Page px = scan(w, h, {touching(300)});
+    std::vector<uint8_t> bytes(px.size() * 4);
+    for (size_t i = 0; i < px.size(); ++i)
+        for (size_t c = 0; c < 4; ++c) bytes[i * 4 + c] = static_cast<uint8_t>(std::lround(px[i][c] * 255));
+    page.layer(0).pixels.writeRect(page.bounds(), bytes.data(), w * 4);
+    const auto cut = cropAndStraighten(page, "Papier");
+    CHECK(cut.size() == 1 && cut[0].width() == 200 && cut[0].height() == 150);
+    if (cut.size() == 1)
+        for (const auto& [x, y] : {std::pair{0, 0}, {199, 0}, {0, 149}, {199, 149}}) CHECK(cut[0].layer(0).pixelAt(x, y).r == 90);
 }
 
 static void testSeamCarve()
@@ -57776,6 +57997,7 @@ static void testTinyEllipses()
     X(testWarp) \
     X(testWarpHardOutline) \
     X(testScanCrop) \
+    X(testScanCropSizes) \
     X(testSeamCarve) \
     X(testGif) \
     X(testSaveForWeb) \

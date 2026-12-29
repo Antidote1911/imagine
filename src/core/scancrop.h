@@ -4,7 +4,8 @@
 //  2. Premier plan : l'écart de couleur au fond au-delà d'un seuil d'Otsu, sur une copie réduite, fermé puis
 //     ouvert (bouche les trous, retire les poussières), découpé en composantes 8-connexes ; les petites tombent.
 //  3. Inclinaison : le rectangle d'aire minimale autour de l'enveloppe convexe de chaque composante.
-//  4. Le rectangle perd un pixel de chaque côté (le bord adouci).
+//  4. Le rectangle est mesuré de nouveau sur les pixels du scan, au plus extérieur de chaque côté : la photo garde ses bords.
+// Une ligne sombre au bord du scan, comme l'ombre du couvercle, est ôtée avant la fermeture (PhotoCraft #29943).
 #pragma once
 
 #include <array>
