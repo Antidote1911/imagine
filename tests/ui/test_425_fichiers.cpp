@@ -433,6 +433,10 @@ private slots:
         panel->setSets({{"Ensemble", {img::Action{.name = "Ancien"}, caller}}});
         w.command(QStringLiteral("window.panel.actions"))->trigger();
         QTRY_VERIFY(tree->isVisible());
+        // Le champ se ferme quand il perd le focus : la fenêtre doit avoir fini de s'activer
+        w.activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(&w));
+        QCoreApplication::processEvents();
         tree->topLevelItem(0)->setExpanded(true);
         const auto onName = [&](int row) {
             QTreeWidgetItem* item = tree->topLevelItem(0)->child(row);
@@ -446,6 +450,7 @@ private slots:
         QVERIFY(edit);
         QCOMPARE(edit->selectedText(), QStringLiteral("Ancien"));
         capture(panel, "425-nom.png");
+        QVERIFY(edit && edit->isVisible());
         QTest::keyClicks(edit, QStringLiteral("Nouveau"));
         QTest::keyClick(edit, Qt::Key_Return);
         QCOMPARE(panel->sets()[0].actions[0].name, std::string("Nouveau"));
