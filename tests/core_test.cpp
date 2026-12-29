@@ -15785,6 +15785,80 @@ static void testMaskedGroupKnockout()
         }
 }
 
+// Un masque vectoriel progressif, un grand calque sous un masque net et un filtre avec Fusionner si ne se calculent que là où ils
+// agissent : les mêmes pixels, au bit près, que lorsque deux points très loin du tracé font tout calculer
+static void testSoftVectorMasksCostTheirArea()
+{
+    const auto scene = [](int w, int h, bool everywhere) {
+        Document d(w, h);
+        std::vector<Layer> out;
+        Layer ground;
+        ground.background = w > 1000;
+        ground.pixels.fillRect({0, 0, w, h}, {120, 90, 60, static_cast<uint8_t>(ground.background ? 255 : 180)});
+        out.push_back(ground);
+        for (int k = 0; k < 8; ++k) {
+            Layer l;
+            l.pixels.fillRect(d.bounds(), {static_cast<uint8_t>(k * 25), 80, static_cast<uint8_t>(200 - k * 20), 230});
+            l.pixels.fillRect({k * 37, k * 21, 90, 60}, {10, 40, 20, 90});
+            Path path = ellipseShape(20.3 + k * 31, 15.7 + k * 13, 90.2, 70.9);
+            if (everywhere)
+                for (const double at : {-9000.0, 9000.0}) {
+                    Subpath dot;
+                    dot.closed = true;
+                    dot.knots.push_back(Knot::corner(at, at));
+                    path.subpaths.push_back(dot);
+                }
+            l.vmask = VectorMask{path};
+            l.vmask->feather = std::array{0.f, 0.4f, 6.f, 25.f}[static_cast<size_t>(k % 4)];
+            l.vmask->inverted = k == 6;
+            if (k == 5) l.opacity = 140, l.blend = BlendMode::Multiply;
+            if (k == 3) l.clipped = true;
+            if (k == 4 || k == 7) {
+                FilterLayer f;
+                f.kind = k == 4 ? FilterLayer::Kind::GaussianBlur : FilterLayer::Kind::Median;
+                f.params = {2, 0, 0};
+                l.filterLayer = std::make_shared<const FilterLayer>(f);
+                l.pixels = {};
+                l.vmask->feather = 0;
+                l.advanced.blendIf[0][static_cast<size_t>(k == 7)].black[1] = 120;
+            }
+            out.push_back(l);
+        }
+        d.restore(std::move(out), 0);
+        return d;
+    };
+    for (const auto& [w, h] : {std::pair{420, 300}, {4300, 4200}}) // le second a plus de 256 tuiles par calque
+        for (const SampleType depth : {SampleType::U8, SampleType::U16, SampleType::F32}) {
+            if (w > 1000 && depth != SampleType::U8) continue;
+            Document quick = scene(w, h, false), whole = scene(w, h, true);
+            if (depth != SampleType::U8)
+                for (Document* d : {&quick, &whole}) CHECK(convertDepth(*d, depth, false, "Fond", "Fusion"));
+            for (const Rect r : {Rect{0, 0, 420, 300}, Rect{128, 64, 256, 200}, Rect{300, 10, 3, 280}}) {
+                const size_t n = static_cast<size_t>(r.w) * static_cast<size_t>(r.h) * 4;
+                std::vector<uint8_t> a(n), b(n);
+                quick.composite(r, a.data(), r.w * 4);
+                whole.composite(r, b.data(), r.w * 4);
+                CHECK(a == b);
+                std::vector<float> fa(n), fb(n);
+                quick.compositeNative(r, fa.data());
+                whole.compositeNative(r, fb.data());
+                CHECK(fa == fb);
+            }
+        }
+    VectorMask near{ellipseShape(300.3, 200.2, 80.5, 60.5)}, far = near;
+    Subpath dot;
+    dot.closed = true;
+    dot.knots.push_back(Knot::corner(9000, 9000));
+    far.path.subpaths.push_back(dot);
+    for (const float feather : {0.4f, 12.f, 90.f})
+        for (const bool inverted : {false, true}) {
+            near.feather = far.feather = feather;
+            near.inverted = far.inverted = inverted;
+            for (const Rect r : {Rect{0, 0, 900, 700}, Rect{310, 0, 256, 256}, Rect{700, 600, 64, 64}, Rect{-40, 210, 700, 9}})
+                CHECK(vectorMaskCoverageExact(near, r, {0, 0, 900, 700}) == vectorMaskCoverageExact(far, r, {0, 0, 900, 700}));
+        }
+}
+
 static void testKnockoutsAndFiltersCostTheirArea()
 {
     using K = FilterLayer::Kind;
@@ -58624,6 +58698,7 @@ static void testTinyEllipses()
     X(testSmallLayersCostTheirArea) \
     X(testStylesAndOptionsCostTheirArea) \
     X(testKnockoutsAndFiltersCostTheirArea) \
+    X(testSoftVectorMasksCostTheirArea) \
     X(testMaskedGroupKnockout) \
     X(testStrokedPathFrame) \
     X(testShapeStroke8) \

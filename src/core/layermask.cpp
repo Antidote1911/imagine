@@ -9,6 +9,7 @@
 #include <cmath>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <vector>
 
 namespace img {
@@ -257,17 +258,18 @@ void featherPlane(std::vector<float>& v, int w, int h, float sigma)
     BoxPass p;
     if (w <= 0 || h <= 0 || v.size() != static_cast<size_t>(w) * h || !boxPassFor(sigma, p)) return;
     const int halo = 3 * (p.r + 1);
-    // Lignes, puis colonnes (par une transposée), réparties sur les cœurs
-    parallelFor(static_cast<size_t>(h), [&](size_t y) {
-        std::vector<float> padded, scratch;
-        paddedLine(v.data() + y * static_cast<size_t>(w), w, halo, padded, scratch, p);
-    });
+    // Une tuile et son entour : lancer des fils coûterait plus que le calcul, surtout quand d'autres tuiles se composent
+    std::optional<SerialScope> alone;
+    if (v.size() < size_t(1) << 19) alone.emplace();
+    // Lignes, puis colonnes (par une transposée), réparties sur les cœurs. Une ligne de zéros le reste
+    const auto line = [&](float* at, int len) {
+        thread_local std::vector<float> padded, scratch;
+        if (std::any_of(at, at + len, [](float x) { return x != 0; })) paddedLine(at, len, halo, padded, scratch, p);
+    };
+    parallelFor(static_cast<size_t>(h), [&](size_t y) { line(v.data() + y * static_cast<size_t>(w), w); });
     std::vector<float> t(v.size());
     transposePlane(v.data(), w, h, t.data());
-    parallelFor(static_cast<size_t>(w), [&](size_t x) {
-        std::vector<float> padded, scratch;
-        paddedLine(t.data() + x * static_cast<size_t>(h), h, halo, padded, scratch, p);
-    });
+    parallelFor(static_cast<size_t>(w), [&](size_t x) { line(t.data() + x * static_cast<size_t>(h), h); });
     transposePlane(t.data(), h, w, v.data());
 }
 

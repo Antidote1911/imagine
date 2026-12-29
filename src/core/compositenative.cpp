@@ -756,6 +756,19 @@ private:
         const auto within = [](float v) { return v >= 0.f && v <= 1.f; };
         return p[3] == 1.f && within(p[0]) && within(p[1]) && within(p[2]);
     }
+    // Fondu avec lui-même, aucun pixel ne change hors de part
+    static bool settledAround(const Buf& b, Rect part)
+    {
+        for (int y = 0; y < b.rows(); ++y) {
+            const int dy = b.rect.y + y % b.rect.h;
+            const PxF* const row = b.row(y);
+            const auto still = [](const PxF& p) { return p[3] <= 0.f || settled(p); };
+            const bool beside = !part.empty() && dy >= part.y && dy < part.bottom();
+            const int from = beside ? part.x - b.rect.x : b.rect.w, to = beside ? part.right() - b.rect.x : b.rect.w;
+            if (!std::all_of(row, row + from, still) || !std::all_of(row + to, row + b.rect.w, still)) return false;
+        }
+        return true;
+    }
     // Le même calcul hors de part, là où le calque ne peint rien : le mélange d'un pixel avec lui-même ne change que ceux qui
     // sont à demi transparents, au dernier bit, ou qui dépassent 1
     void blendIfAround(const Layer& l, Buf& b, Rect part) const
@@ -1020,11 +1033,12 @@ private:
     {
         const Layer& l = layer(i);
         // Un filtre masqué ne se calcule qu'autour de ce qu'il montre, quand le résultat y est le même au bit près. Fusionner si
-        // touche aussi les pixels à demi transparents du reste
-        if (halves_ == 1 && b.rect.x >= 0 && !conditional(l)) {
+        // touche aussi les pixels à demi transparents du reste : seulement s'il n'y en a pas
+        if (halves_ == 1 && b.rect.x >= 0 && !l.advanced.curves.active(c_.format.mode)) {
             const Rect part = doc_.shownReach(l, b.rect, true);
-            if (part.empty()) return;
-            if (part != b.rect && l.filterLayer->local() && std::none_of(clipped.begin(), clipped.end(), [&](int c) { return doc_.readsAround(c); })) {
+            const bool aside = !conditional(l) || settledAround(b, part);
+            if (part.empty() && aside) return;
+            if (aside && part != b.rect && l.filterLayer->local() && std::none_of(clipped.begin(), clipped.end(), [&](int c) { return doc_.readsAround(c); })) {
                 const int around = l.filterLayer->reach();
                 const Rect wide = Rect{part.x - around, part.y - around, part.w + 2 * around, part.h + 2 * around}.intersected(b.rect);
                 Buf in = cut(b, part);

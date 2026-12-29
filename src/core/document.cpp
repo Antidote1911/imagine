@@ -1903,6 +1903,16 @@ Rect boxReach(const std::array<double, 4>& box, double grow, Rect r)
     return r.intersected({x0, y0, at(std::ceil(box[2] + grow)) - x0, at(std::ceil(box[3] + grow)) - y0});
 }
 
+// Ce que touche un masque vectoriel progressif : loin de son tracé, il est nul. Rien s'il montre aussi le dehors, ou s'il est net
+std::optional<Rect> featherReach(const VectorMask& m, Rect r)
+{
+    const float sigma = featherSigma(m.feather);
+    if (sigma <= 0 || m.inverted || !(m.density >= 1.f) || m.path.empty()) return {};
+    const auto box = m.path.controlBounds();
+    if (!box) return {};
+    return boxReach(*box, 2 + std::ceil(3 * (sigma + 2)), r);
+}
+
 // La partie de r que montre un masque vectoriel actif
 Rect vectorReach(const VectorMask& m, Rect r, bool exact)
 {
@@ -1910,9 +1920,7 @@ Rect vectorReach(const VectorMask& m, Rect r, bool exact)
     const auto box = m.path.controlBounds();
     if (!box) return r;
     constexpr double around = 2;
-    const float sigma = featherSigma(m.feather);
-    if (sigma > 0) // le flou se calcule sur r élargi : rien, ou tout
-        return boxReach(*box, around + std::ceil(3 * (sigma + 2)), r).empty() ? Rect{} : r;
+    if (const auto soft = featherReach(m, r)) return soft->empty() ? Rect{} : r; // le flou se calcule sur r élargi : rien, ou tout
     const Rect in = boxReach(*box, around, r);
     // À gauche de l'origine, la couverture exacte dépend au dernier bit du bord où commence le calcul
     return exact && r.x < 0 && !in.empty() ? r : in;
@@ -2025,7 +2033,7 @@ Rect Document::contentReach(int i, Rect r, bool native, bool alone) const
     const Rect most = maskReach(l, r);
     if (most.empty()) return most;
     const auto pixels = [&](const TileBuffer& p, int x, int y) {
-        if (p.allocatedTiles() > kReachTiles || p.fillValue().a) return most;
+        if (p.allocatedTiles() > kReachTiles || p.fillValue().a) return visible(most, native); // le cadre de tant de tuiles coûte trop
         return visible(most.intersected(p.bounds().translated(x, y)), native);
     };
     if (!l.fill) return pixels(l.pixels, l.x, l.y);
@@ -2048,19 +2056,22 @@ Rect Document::childReach(const std::vector<int>& children, size_t k, size_t end
     if (l.filterLayer) return r;
     // Un réglage ou un filtre qui lit les pixels voisins, ou toute l'image, voit tout ce que voit la pile. Un style aussi : ses
     // cartes, communes à tout le calque, savent déjà ne rien faire loin de lui. Le flou d'un contour progressif dépend du
-    // rectangle où il se calcule : tout ou rien
+    // rectangle où il se calcule : tout ou rien, sauf en 8 bits pour un simple calque, où il part de zéros des deux côtés
     bool fixed = false;
+    std::optional<Rect> soft;
+    if (!native && !l.group && !l.fill && !l.adjustment && !l.advanced.knockout && l.vmask && l.vmask->enabled) soft = featherReach(*l.vmask, r);
     for (size_t c = k; c < end; ++c)
         for (int i = children[c]; i >= 0 && (i == children[c] || depth(i) > depth(children[c])); --i) {
             const Layer& in = layers_[static_cast<size_t>(i)];
             // Un réglage qui lit les pixels voisins compte lui-même ce qu'il lit (adjustReach)
             const bool spatial = in.adjustment && in.adjustment->spatial() && i != children[k];
             if (in.visible && (in.filterLayer || spatial || (in.style && in.style->active()))) return r;
-            fixed = fixed || (in.vmask && in.vmask->enabled && featherSigma(in.vmask->feather) > 0);
+            fixed = fixed || (in.vmask && in.vmask->enabled && featherSigma(in.vmask->feather) > 0 && !(soft && i == children[k]));
         }
     if (end > k + 1 && native && ((l.group && l.blend == BlendMode::PassThrough) || (!l.advanced.blendClipped && !l.adjustment))) return r;
     const Rect part = paintReach(children[k], r, native, false, true);
-    return fixed && !part.empty() ? r : part;
+    if (part.empty()) return part;
+    return fixed ? r : soft.value_or(part);
 }
 
 void Document::compositeInto(int parent, Rect r, uint8_t* out, std::ptrdiff_t stride) const
@@ -2617,14 +2628,24 @@ static std::vector<float> maskCoverage(const VectorMask& m, Rect r, Rect canvas,
         const Rect in = a.intersected(canvas);
         if (!in.empty()) a = in;
     }
+    // Loin du tracé, une couverture de 0 ou de 1 se floute en elle-même : la calculer jusqu'à halo pixels de lui donne tout le reste,
+    // au bit près
+    if (const auto box = m.path.controlBounds(); box && d >= 1.f) {
+        a = boxReach(*box, 2 + halo, a);
+        if (a.empty()) {
+            std::ranges::fill(out, m.inverted ? 1.f : 0.f);
+            return out;
+        }
+    }
     std::vector<float> c = cover(a);
     featherPlane(c, a.w, a.h, sigma);
+    for (float& v : c) v = std::clamp(v, 0.f, 1.f);
+    const int before = std::clamp(a.x - r.x, 0, r.w), inside = std::clamp(r.right(), a.x, a.right()) - std::clamp(r.x, a.x, a.right());
     for (int y = 0; y < r.h; ++y) {
-        const int sy = std::clamp(r.y + y, a.y, a.bottom() - 1) - a.y;
-        for (int x = 0; x < r.w; ++x) {
-            const int sx = std::clamp(r.x + x, a.x, a.right() - 1) - a.x;
-            out[static_cast<size_t>(y) * static_cast<size_t>(r.w) + static_cast<size_t>(x)] = std::clamp(c[static_cast<size_t>(sy) * static_cast<size_t>(a.w) + static_cast<size_t>(sx)], 0.f, 1.f);
-        }
+        const float* const from = &c[static_cast<size_t>(std::clamp(r.y + y, a.y, a.bottom() - 1) - a.y) * static_cast<size_t>(a.w)];
+        float* o = std::fill_n(&out[static_cast<size_t>(y) * static_cast<size_t>(r.w)], before, from[0]);
+        o = std::copy_n(from + (std::clamp(r.x, a.x, a.right()) - a.x), inside, o);
+        std::fill_n(o, r.w - before - inside, from[a.w - 1]);
     }
     return out;
 }
