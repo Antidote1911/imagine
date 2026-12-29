@@ -2145,6 +2145,7 @@ void LayersPanel::findLayers()
     setFilterOn(true);
     setFilter(Filter::Name);
     if (changes) deselectHidden();
+    if (!filtersShown()) return; // des filtres masqués le restent ; les montrer plus tard ne prend pas le clavier (PhotoCraft find.rs)
     nameFilter_->setFocus();
     nameFilter_->selectAll();
 }

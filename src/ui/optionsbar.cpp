@@ -3206,14 +3206,14 @@ QWidget* OptionsBar::movePage()
 {
     auto* w = new QWidget;
     QHBoxLayout* l = row(w);
-    // Dans l'ordre de Photoshop : Sélection automatique (Calque, Groupe), Options de transf., aligner, répartir,
+    // Dans l'ordre de Photoshop : Sélection automatique (Groupe, Calque), Options de transf., aligner, répartir,
     // Alignement automatique des calques
     moveAuto_ = new QCheckBox(tr("Sélection automatique :"));
     moveAuto_->setObjectName(QStringLiteral("moveAutoSelect"));
     l->addWidget(moveAuto_);
     moveAutoKind_ = new QComboBox;
     moveAutoKind_->setObjectName(QStringLiteral("moveAutoKind"));
-    moveAutoKind_->addItems({tr("Calque"), tr("Groupe")});
+    moveAutoKind_->addItems({tr("Groupe"), tr("Calque")}); // dans l'ordre de Photoshop (PhotoCraft #11380)
     l->addWidget(moveAutoKind_);
     moveControls_ = new QCheckBox(tr("Afficher les contrôles de transformation"));
     moveControls_->setObjectName(QStringLiteral("moveTransformControls"));
@@ -3255,7 +3255,7 @@ QWidget* OptionsBar::movePage()
     });
     connect(moveAutoKind_, &QComboBox::currentIndexChanged, this, [this](int i) {
         if (syncing_) return;
-        tools_->move.autoGroup = i == 1;
+        tools_->move.autoGroup = i == 0;
         emit changed();
     });
     connect(moveControls_, &QCheckBox::toggled, this, [this](bool on) {
@@ -6940,7 +6940,7 @@ void OptionsBar::refresh()
     if (moveAuto_) {
         syncing_ = true;
         moveAuto_->setChecked(tools_->move.autoSelect);
-        moveAutoKind_->setCurrentIndex(tools_->move.autoGroup ? 1 : 0);
+        moveAutoKind_->setCurrentIndex(tools_->move.autoGroup ? 0 : 1);
         moveControls_->setChecked(tools_->move.transformControls);
         syncing_ = false;
     }
