@@ -55,6 +55,10 @@ constexpr bool isPaintNetBlend(BlendMode m) { return m >= BlendMode::Reflect && 
 // (x, y) : position du premier pixel dans le document, pour le bruit du mode Fondu (stable par tuiles).
 void blendRow(uint8_t* dst, const uint8_t* src, int n, uint8_t opacity, BlendMode mode, int x = 0, int y = 0);
 
+// Comme blendRow, l'alpha de dst gardé (pixels transparents verrouillés) : un pixel à demi transparent prend la couleur que
+// prendrait un pixel opaque ; Derrière et Effacer n'y font rien (PhotoCraft #5783)
+void blendRowKeep(uint8_t* dst, const uint8_t* src, int n, uint8_t opacity, BlendMode mode, int x = 0, int y = 0);
+
 // Comme blendRow, avec l'opacité de fond (Fond du panneau Calques) en plus de l'opacité : elle se multiplie à
 // l'opacité, sauf pour les huit modes spéciaux de Photoshop (densité couleur + et linéaire +, densité couleur -
 // et linéaire -, lumière vive et linéaire, mélange maximal, différence) dont elle change le mélange (PhotoCraft,

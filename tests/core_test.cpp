@@ -10156,6 +10156,40 @@ static void testFills()
     CHECK(up.pixelAt(100, 100).a == 0);
     const Rgba8 soft = up.pixelAt(45, 15);
     CHECK(soft.a >= 127 && soft.a <= 128 && soft.r == soft.a && soft.g == 0);
+    // Un pixel à demi transparent y prend la couleur comme un pixel opaque, dans tous les modes (PhotoCraft #5783)
+    {
+        Plane kept;
+        const auto lay = [&](Rgba8 over, BlendMode mode, float opacity) {
+            kept = Plane();
+            fillColor(kept, {0, 0, 4, 4}, {200, 200, 200, 255}, {}, half);
+            FillOptions o;
+            o.preserveTransparency = true;
+            o.mode = mode;
+            o.opacity = opacity;
+            fillColor(kept, {0, 0, 8, 8}, over, {}, o);
+            const Rgba8 p = kept.pixelAt(1, 1);
+            CHECK(std::abs(p.a - 128) <= 1 && kept.pixelAt(6, 6).a == 0);
+            return static_cast<int>(std::lround(p.r * 255.0 / p.a));
+        };
+        CHECK(std::abs(lay({0, 0, 0, 255}, BlendMode::Normal, 0.5f) - 100) <= 2);
+        CHECK(std::abs(lay({128, 128, 128, 255}, BlendMode::Multiply, 1) - 100) <= 2);
+        CHECK(std::abs(lay({128, 128, 128, 255}, BlendMode::Multiply, 0.5f) - 150) <= 2);
+        CHECK(std::abs(lay({0, 0, 0, 255}, BlendMode::Behind, 1) - 200) <= 2);
+        for (const BlendMode mode : {BlendMode::Normal, BlendMode::Multiply}) { // le pinceau, de même
+            kept = Plane();
+            fillColor(kept, {0, 0, 40, 40}, {200, 200, 200, 255}, {}, half);
+            BrushSettings b;
+            b.size = 20;
+            b.hardness = 1;
+            b.opacity = 0.5f;
+            b.mode = mode;
+            BrushStroke stroke(kept, b, {0, 0, 0, 255}, false, {0, 0, 40, 40}, {});
+            stroke.setPreserveTransparency(true);
+            stroke.begin(20, 20, 1);
+            const Rgba8 p = kept.pixelAt(20, 20);
+            CHECK(std::abs(p.a - 128) <= 1 && std::abs(p.r * 255 / p.a - 100) <= 2);
+        }
+    }
 
     // Effacer dans la sélection
     Layer& low = d.layer(0); // l n'est plus valable depuis l'ajout d'un calque

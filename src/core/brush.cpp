@@ -1280,16 +1280,7 @@ inline void BrushStroke::compose(TilePaint& t, int x, int y, float k, unsigned s
         const uint8_t src[4] = {static_cast<uint8_t>(mul255(col.r, sa)), static_cast<uint8_t>(mul255(col.g, sa)),
                                 static_cast<uint8_t>(mul255(col.b, sa)), static_cast<uint8_t>(sa)};
         std::memcpy(px, bp, 4);
-        blendRow(px, src, 1, 255, s_.mode, docX, docY);
-        if (preserve_ && px[3] != bp[3]) {
-            // Pixels transparents verrouillés : retour à l'alpha d'origine
-            const unsigned was = bp[3], now = px[3];
-            if (was == 0 || now == 0) std::memcpy(px, bp, 4);
-            else {
-                for (int c = 0; c < 3; ++c) px[c] = static_cast<uint8_t>(std::min(was, (px[c] * was + now / 2) / now));
-                px[3] = static_cast<uint8_t>(was);
-            }
-        }
+        (preserve_ ? blendRowKeep : blendRow)(px, src, 1, 255, s_.mode, docX, docY);
         if (tone) turn(px);
     } else if (preserve_) {
         // La couleur à l'alpha du pixel, mélangée selon la couverture ; l'alpha ne change pas
@@ -1647,18 +1638,12 @@ Rect BrushStroke::dab(const Dab& dd)
                     if (!dabs) dabs = paint.writable(work_);
                     uint8_t* work = dabs->at(lx, ly);
                     const uint8_t src[4] = {single.r, single.g, single.b, single.a};
-                    uint8_t before[4];
-                    std::memcpy(before, work, 4);
                     if (s_.mode == BlendMode::Normal || s_.mode == BlendMode::Behind) {
-                        const float keep = 1 - k * single.a / 255.0f;
-                        for (int n = 0; n < 4; ++n) work[n] = static_cast<uint8_t>(std::clamp(work[n] * keep + src[n] * k + 0.5f, 0.0f, 255.0f));
+                        // Alpha gardé : la couleur que prendrait un pixel opaque (PhotoCraft #5783)
+                        const float keep = 1 - k * single.a / 255.0f, laid = preserve_ ? k * work[3] / 255.0f : k;
+                        for (int n = 0; n < (preserve_ ? 3 : 4); ++n) work[n] = static_cast<uint8_t>(std::clamp(work[n] * keep + src[n] * laid + 0.5f, 0.0f, 255.0f));
                     } else {
-                        blendRow(work, src, 1, static_cast<unsigned>(k * 255 + 0.5f), s_.mode, x + ox, y + oy);
-                    }
-                    if (preserve_) {
-                        for (int c = 0; c < 3; ++c)
-                            work[c] = work[3] ? static_cast<uint8_t>(std::min<unsigned>(before[3], (work[c] * before[3] + work[3] / 2) / work[3])) : uint8_t(0);
-                        work[3] = before[3];
+                        (preserve_ ? blendRowKeep : blendRow)(work, src, 1, static_cast<uint8_t>(k * 255 + 0.5f), s_.mode, x + ox, y + oy);
                     }
                     const uint8_t* bp = paint.under(lx, ly);
                     const float w = switched(opacity * static_cast<float>(sel) / 255.0f);

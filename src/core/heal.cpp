@@ -1076,17 +1076,8 @@ template <class F> Rect applyPatches(Plane& layer, const Plane& before, Rect g, 
             uint8_t* const d = below.data();
             for (size_t x = 0, end; x < w; x = end) { // d'une même opacité à la fois
                 for (end = x + 1; end < w && opacity[end] == opacity[x];) ++end;
-                blendRow(d + x * 4, &over[x * 4], static_cast<int>(end - x), opacity[x], mode, X + static_cast<int>(x), Y);
+                (keepAlpha ? blendRowKeep : blendRow)(d + x * 4, &over[x * 4], static_cast<int>(end - x), opacity[x], mode, X + static_cast<int>(x), Y);
             }
-            if (keepAlpha)
-                for (size_t x = 0; x < w; ++x) {
-                    const uint8_t alpha = before.pixels.pixel(X + static_cast<int>(x) - before.x, Y - before.y).a;
-                    uint8_t* const px = d + x * 4;
-                    if (cov[x] <= 0 || px[3] == alpha) continue;
-                    const float k = px[3] > 0 ? static_cast<float>(alpha) / px[3] : 0.0f;
-                    for (int c = 0; c < 3; ++c) px[c] = static_cast<uint8_t>(std::min(255.0f, px[c] * k + 0.5f));
-                    px[3] = alpha;
-                }
             const size_t row = (static_cast<size_t>(ly - ty * kTile) * kTile + static_cast<size_t>(part.x - tx * kTile)) * 4;
             size_t left = w, right = 0; // ce que la ligne change
             for (size_t x = 0; x < w; ++x) {

@@ -282,6 +282,26 @@ void blendRow(uint8_t* d, const uint8_t* s, int n, uint8_t opacity, BlendMode mo
     }
 }
 
+void blendRowKeep(uint8_t* d, const uint8_t* s, int n, uint8_t opacity, BlendMode mode, int x0, int y)
+{
+    if (mode == BlendMode::Behind || mode == BlendMode::Clear) return;
+    for (int i = 0; i < n; ++i, d += 4, s += 4) {
+        const unsigned a = d[3];
+        if (a == 0 || s[3] == 0) continue;
+        if (a == 255) {
+            blendRow(d, s, 1, opacity, mode, x0 + i, y);
+            continue;
+        }
+        uint8_t px[4] = {0, 0, 0, 255};
+        for (int c = 0; c < 3; ++c) px[c] = static_cast<uint8_t>(std::min(255u, (d[c] * 255u + a / 2) / a));
+        uint8_t was[4];
+        std::memcpy(was, px, 4);
+        blendRow(px, s, 1, opacity, mode, x0 + i, y);
+        if (std::memcmp(was, px, 4) == 0) continue; // sans effet : l'arrondi du pixel reste le sien
+        for (int c = 0; c < 3; ++c) d[c] = mul255(px[c], a);
+    }
+}
+
 bool fillIsSpecial(BlendMode m)
 {
     switch (m) {

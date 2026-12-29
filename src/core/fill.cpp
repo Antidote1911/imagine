@@ -111,7 +111,7 @@ Rect paintRows(Plane& layer, Rect area, const Mask& selection, const FillOptions
     if (area.empty() || opacity == 0) return {};
     const bool masked = !selection.empty();
     const size_t n = static_cast<size_t>(area.w);
-    std::vector<uint8_t> src(n * 4), sel(n), saved(static_cast<size_t>(kTile) * 4);
+    std::vector<uint8_t> src(n * 4), sel(n);
     // Règle de Fond : la force de chaque pixel (opacité × sélection) entre dans le mélange ; à pleine force, rien ne change
     const bool restore = o.restore && o.mode == BlendMode::Normal;
     const bool inBlend = (o.fillRule && fillIsSpecial(o.mode)) || restore; // restore se sert aussi de la source entière et de la force
@@ -176,35 +176,12 @@ Rect paintRows(Plane& layer, Rect area, const Mask& selection, const FillOptions
                         blendPixelFill(p, from, force[at], mode, o.preserveTransparency);
                         continue;
                     }
-                    // Pleine force : la fusion ordinaire, et l'alpha d'origine s'il est conservé
-                    uint8_t was[4];
-                    std::memcpy(was, p, 4);
-                    if (o.preserveTransparency && !was[3]) continue;
-                    blendRow(p, from, 1, 255, mode, a + layer.x + i, y);
-                    if (!o.preserveTransparency || p[3] == was[3]) continue;
-                    for (int c = 0; c < 3; ++c) p[c] = static_cast<uint8_t>(std::min<unsigned>(was[3], (p[c] * was[3] + p[3] / 2u) / p[3]));
-                    p[3] = was[3];
+                    // Pleine force : la fusion ordinaire
+                    (o.preserveTransparency ? blendRowKeep : blendRow)(p, from, 1, 255, mode, a + layer.x + i, y);
                 }
                 continue;
             }
-            if (!o.preserveTransparency) {
-                blendRow(dst, s, b - a, strength, mode, a + layer.x, y);
-                continue;
-            }
-            // Fusion normale, puis retour à l'alpha d'origine : la couleur change, pas la transparence
-            std::memcpy(saved.data(), dst, static_cast<size_t>(b - a) * 4);
-            blendRow(dst, s, b - a, strength, mode, a + layer.x, y);
-            for (int i = 0; i < b - a; ++i) {
-                uint8_t* p = dst + i * 4;
-                const unsigned was = saved[static_cast<size_t>(i) * 4 + 3], now = p[3];
-                if (was == now) continue;
-                if (was == 0 || now == 0) {
-                    std::memcpy(p, saved.data() + static_cast<size_t>(i) * 4, 4);
-                    continue;
-                }
-                for (int c = 0; c < 3; ++c) p[c] = static_cast<uint8_t>(std::min(was, (p[c] * was + now / 2) / now));
-                p[3] = static_cast<uint8_t>(was);
-            }
+            (o.preserveTransparency ? blendRowKeep : blendRow)(dst, s, b - a, strength, mode, a + layer.x, y);
         }
     }
     return area;
