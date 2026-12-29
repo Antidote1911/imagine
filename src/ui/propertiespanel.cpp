@@ -2174,10 +2174,10 @@ void PropertiesPanel::liveShapeSection(QVBoxLayout* v, int index)
         return;
     }
     auto* size = new QHBoxLayout;
-    auto* w = field("liveShapeWidth", live.rect[2], 1, 300000, 0, tr("Largeur"));
-    auto* h = field("liveShapeHeight", live.rect[3], 1, 300000, 0, tr("Hauteur"));
-    connect(w, &QDoubleSpinBox::valueChanged, this, [edit](double x) { edit([x](img::LiveShape& n) { n.rect[2] = std::round(x); }); });
-    connect(h, &QDoubleSpinBox::valueChanged, this, [edit](double x) { edit([x](img::LiveShape& n) { n.rect[3] = std::round(x); }); });
+    auto* w = field("liveShapeWidth", live.rect[2], 1, 300000, 2, tr("Largeur"));
+    auto* h = field("liveShapeHeight", live.rect[3], 1, 300000, 2, tr("Hauteur"));
+    connect(w, &QDoubleSpinBox::valueChanged, this, [edit](double x) { edit([x](img::LiveShape& n) { n.rect[2] = x; }); });
+    connect(h, &QDoubleSpinBox::valueChanged, this, [edit](double x) { edit([x](img::LiveShape& n) { n.rect[3] = x; }); });
     size->addWidget(new QLabel(tr("L :")));
     size->addWidget(w, 1);
     size->addWidget(new QLabel(tr("H :")));

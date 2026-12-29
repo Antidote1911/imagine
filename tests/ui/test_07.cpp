@@ -2449,6 +2449,20 @@ private slots:
         w.command(QStringLiteral("edit.undo"))->trigger();
         live = img::liveShape(*s->doc().layer(index).vmask);
         QVERIFY(live && live->rect[2] == w0);
+        // Une taille au centième se saisit et se relit telle quelle, comme dans la section Transformer
+        props->refresh();
+        for (const auto& [name, side] : {std::pair("liveShapeWidth", 2), std::pair("liveShapeHeight", 3)}) {
+            auto* field = props->findChild<QDoubleSpinBox*>(QLatin1String(name));
+            QVERIFY(field);
+            field->setValue(40.25);
+            live = img::liveShape(*s->doc().layer(index).vmask);
+            QVERIFY(live && live->rect[size_t(side)] == 40.25);
+            QTRY_VERIFY(props->findChild<QDoubleSpinBox*>(QLatin1String(name)) && props->findChild<QDoubleSpinBox*>(QLatin1String(name))->value() == 40.25);
+            w.command(QStringLiteral("edit.undo"))->trigger();
+            props->refresh();
+        }
+        live = img::liveShape(*s->doc().layer(index).vmask);
+        QVERIFY(live && live->rect[2] == w0 && live->rect[3] == h0);
         // Sélection de tracé : le rectangle déplacé reste dynamique
         live = img::liveShape(*s->doc().layer(index).vmask);
         const double cx = live->rect[0] + live->rect[2] / 2, cy = live->rect[1] + live->rect[3] / 2, left = live->rect[0];

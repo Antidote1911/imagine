@@ -141,7 +141,7 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       désignée autrement que par un nom aussi. Images d'animation d'après les calques (#34810) : importée, décochée.
 - [ ] Enregistrer pour le web ne s'écrit en `.atn` que si les clés de Photoshop disent tout : ni WebP, ni taille, tranches ou
       tramage choisis.
-- [ ] Changer le fond d'un plan de travail dans Propriétés ne s'enregistre pas dans une action.
+- [x] Changer le fond d'un plan de travail dans Propriétés s'enregistre dans une action, série 435.
 - [x] Tracés, formes et panneaux, série 430 (`test_430_objetsb.cpp`) : Alt + glisser d'un segment copie le sous-tracé (#13211,
       #13216) ; rotation avec Maj par pas de 15° depuis l'angle du départ (#11099) ; L et H au centième et avec une unité pour
       toute forme (#22745, #28395, #28400) ; échantillonnages de couleur gardés sur leur pixel quand un plan de travail agrandit
@@ -149,7 +149,7 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       (#17954, #12053) ; masque vectoriel déposé sur la corbeille (#3119, #19602, #19603).
 - [x] Marionnette et Déformation de perspective : l'en-tête du panneau Calques et l'Historique restent utilisables. Boîte de
       Déplacement basé sur le contenu : une action dans Calques, Historique, Couches ou Tracés l'abandonne.
-- [ ] Propriétés d'une forme dynamique : L et H y restent en pixels entiers ; comparer ce panneau à PhotoCraft.
+- [x] Propriétés d'une forme dynamique : L et H au centième, comme dans Transformer ; PhotoCraft n'a que ces derniers. Série 436.
 - Décompte du 29 décembre 2026, domaine des objets (formes, tracés, transformations) : 3 038 numéros PhotoCraft, dont environ 11
   restent à comparer. C'est un ordre de grandeur, d'après les titres des commits.
 - [x] Texte et navigation, série 430 (`test_429_objetsa.cpp`) : une liste posée hors saisie s'enregistre dans une action (#26175)
