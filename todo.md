@@ -40,6 +40,11 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 ### Après la version 0.48.0
 
+- [x] Calques et couches, série 432 (`test_431_calques.cpp`) : Suppr et Retour arrière dans la liste des calques (#1534) ; la
+      ligne de filtre dynamique choisie s'efface seule (#4751) ; couche alpha gardée en quittant Multicouche (#7002) ;
+      Remplacement de couleur nomme la cible refusée (#17782, #17783).
+- [ ] XMP d'origine non gardé : pas encore de message pour le TIFF ; PSD à examiner.
+- [ ] Suppr dans Couches, Tracés ou Nuancier : PhotoCraft le laisse atteindre le calque, Imagine ne fait rien. À comparer.
 - [x] Pertes de données, série 432 (`test_431_pertes.cpp`) : une exportation vers un dossier ou un lot de Correction de l'objectif
       ne remplace plus le fichier d'un autre document ouvert ; un clic du panneau Calques suivi d'un changement d'onglet n'agit
       plus sur l'autre document ; des métadonnées XMP d'origine non gardées, trop longues pour un JPEG ou mal formées, sont
