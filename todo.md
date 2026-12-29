@@ -46,6 +46,8 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       droplets, `imagine-cli` et contenu d'un objet lié.
 - [x] Photos RAW, suite : une étape Enregistrer sous échoue avec un message au lieu d'ouvrir sa boîte ; un RAW ouvert par Ouvrir sous
       reste protégé après une récupération automatique ; la correction de l'objectif par lots laisse un RAW du même nom.
+- [x] Exportations vers un dossier : un garde commun (`documentio::keptOriginal`) laisse une photo RAW, le fichier du document, un fichier
+      lié ou un métrage ; Enregistrer sous refuse un RAW même après un oui à la question de remplacement.
 - [x] Changer de document pendant un geste : le glisser sur les yeux des calques ou des couches et sur les marques des compositions
       s'arrête ; une opacité ou un fond tapés restent dans leur document.
 - [x] Pilotage : les étapes d'action qui portent un chemin (Traitement par lots, calque vidéo d'après un fichier, remplacer le
