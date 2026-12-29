@@ -6390,8 +6390,9 @@ void CanvasWidget::finishPaint(bool commit)
         } else {
             const HealSettings& h = tools_->heal;
             const img::BlendMode mode = usableMode(h.brush.mode, session_->targetHasTransparency(), !session_->grayTarget());
-            repair = [mask = heal_->mask, mode, replace = h.replace, keepAlpha, bounds](img::Plane& p, const img::PixelSource& source) {
+            repair = [mask = heal_->mask, mode, replace = h.replace, keepAlpha, bounds, wrap = patternPreview_](img::Plane& p, const img::PixelSource& source) {
                 const img::Plane before = p;
+                if (wrap) return static_cast<void>(img::healStrokeWrapped(p, before, mask, source, mode, replace, keepAlpha, bounds));
                 img::healStroke(p, before, mask, source, mode, replace, keepAlpha, bounds, 0);
             };
             area = area.united(heal_->previewed);

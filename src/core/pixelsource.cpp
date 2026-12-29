@@ -324,6 +324,26 @@ PixelSource PixelSource::shifted(int dx, int dy) const
     return out;
 }
 
+PixelSource PixelSource::wrapped(Rect canvas, int dx, int dy) const
+{
+    const auto back = [canvas, dx, dy](int x, int y) {
+        const auto in = [](int v, int n) { return (v % n + n) % n; };
+        return std::pair{canvas.x + in(x - dx - canvas.x, canvas.w), canvas.y + in(y - dy - canvas.y, canvas.h)};
+    };
+    PixelSource out(
+        [read = *this, back](int x, int y) {
+            const auto [u, v] = back(x, y);
+            return read(u, v);
+        },
+        [read = *this, back](const DocumentColor& c, int x, int y, float* px) {
+            const auto [u, v] = back(x, y);
+            read.read(c, u, v, px);
+        });
+    out.concurrent_ = concurrent_;
+    out.pattern_ = pattern_;
+    return out;
+}
+
 std::optional<Plane> PixelSource::image(const DocumentColor* c) const
 {
     if (!image_ || image_->pixels.fillValue() != Rgba8{}) return std::nullopt;

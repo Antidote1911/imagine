@@ -19001,6 +19001,182 @@ static void testSharedHealing8() { sharedHealingAt(img::SampleType::U8); }
 static void testSharedHealing16() { sharedHealingAt(img::SampleType::U16); }
 static void testSharedHealing32() { sharedHealingAt(img::SampleType::F32); }
 
+// Axes courbes de la symétrie : chaque tracé tient dans la zone de travail et son centre est le sien
+static void testSymmetryCurves()
+{
+    using namespace img;
+    for (const SymmetryCurve curve : {SymmetryCurve::Wavy, SymmetryCurve::Circle, SymmetryCurve::Spiral, SymmetryCurve::Parallel}) {
+        const Path p = curvePath(curve, 400, 200);
+        CHECK(p.subpaths.size() == (curve == SymmetryCurve::Parallel ? 2u : 1u));
+        for (const Subpath& sub : p.subpaths) {
+            CHECK(sub.closed == (curve == SymmetryCurve::Circle));
+            for (const Knot& k : sub.knots)
+                for (const auto& at : {k.in, k.anchor, k.out}) CHECK(at.x >= 0 && at.x <= 400 && at.y >= 0 && at.y <= 200);
+        }
+    }
+    const Path circle = curvePath(SymmetryCurve::Circle, 400, 200);
+    for (const Knot& k : circle.subpaths[0].knots) CHECK(std::abs(std::hypot(k.anchor.x - 200, k.anchor.y - 100) - 75) < 1e-6);
+    CHECK(curvePath(SymmetryCurve::Circle, 0, 10).subpaths.empty());
+}
+
+// Dégradé de bruit : mêmes réglages, mêmes couleurs ; les bornes sont tenues et atteintes ; ses réglages passent par un .grd
+static void testNoiseGradient()
+{
+    using namespace img;
+    GradientPreset g;
+    g.noise = NoiseGradient{.roughness = 0.4f, .seed = 7, .low = {0.2f, 0, 0.5f}, .high = {0.6f, 1, 0.5f}};
+    drawNoise(g);
+    GradientPreset same = g;
+    drawNoise(same);
+    CHECK(same == g && g.colors.size() > 100 && g.opacity.empty());
+    float lo = 1, hi = 0;
+    for (const auto& stop : g.colors) {
+        lo = std::min(lo, stop.rgb[0]), hi = std::max(hi, stop.rgb[0]);
+        CHECK(std::abs(stop.rgb[2] - 0.5f) < 1e-6f);
+    }
+    CHECK(std::abs(lo - 0.2f) < 1e-5f && std::abs(hi - 0.6f) < 1e-5f);
+    same.noise->seed = 8;
+    drawNoise(same);
+    CHECK(same.colors != g.colors);
+    same.noise->transparency = true;
+    drawNoise(same);
+    CHECK(std::ranges::any_of(same.opacity, [](const auto& o) { return o.second < 0.5f; }));
+    for (const NoiseGradient::Model model : {NoiseGradient::Model::Rgb, NoiseGradient::Model::Hsb, NoiseGradient::Model::Lab}) {
+        grd::Gradient file{.name = "Bruit", .noise = true};
+        file.settings = NoiseGradient{.roughness = 0.25f, .model = model, .restrictColors = true, .transparency = true, .seed = 1234, .low = {0.1f, 0.2f, 0.3f}, .high = {0.7f, 0.8f, 0.9f}};
+        const auto read = grd::parse(grd::write({file}));
+        CHECK(read && read->size() == 1 && (*read)[0] == file);
+        if (read && !read->empty()) CHECK(grd::presetOf((*read)[0]).noise == file.settings && grd::presetOf((*read)[0]).colors.size() > 100);
+    }
+}
+
+// Correcteur en Aperçu du motif : la zone qui passe le bord se raccorde comme si l'image avait été tournée d'abord (PhotoCraft #8883)
+static void testHealAcrossTheEdge()
+{
+    using namespace img;
+    const Rect all{0, 0, 96, 80};
+    for (const SampleType sample : {SampleType::U8, SampleType::U16, SampleType::F32}) {
+        DocumentColor c;
+        c.format.sample = sample;
+        const auto color = std::make_shared<const DocumentColor>(c);
+        const auto plane = [&](auto value) {
+            Plane p;
+            p.pixels.setColor(color);
+            std::vector<float> px(static_cast<size_t>(all.w * all.h) * 4);
+            for (int y = 0; y < all.h; ++y)
+                for (int x = 0; x < all.w; ++x) {
+                    float* o = &px[static_cast<size_t>(y * all.w + x) * 4];
+                    o[0] = o[1] = o[2] = value(x, y);
+                    o[3] = 1;
+                }
+            writeNative(p.pixels, c, all, px.data());
+            return p;
+        };
+        const Plane before = plane([](int x, int) { return 0.5f + 0.3f * std::sin(static_cast<float>(x) * 2 * std::numbers::pi_v<float> / 96); });
+        const PixelSource source = PixelSource::of(plane([](int x, int y) { return 0.4f + 0.01f * static_cast<float>((x * 7 + y * 5) % 11); }));
+        Plane cover;
+        cover.pixels.fillRect({88, 20, 8, 30}, {0, 0, 0, 255});
+        cover.pixels.fillRect({0, 20, 14, 30}, {0, 0, 0, 255});
+        Plane healed = before;
+        healStrokeWrapped(healed, before, cover, source, BlendMode::Normal, false, false, all);
+        // La même à la main : tout tourné de 40, raccordé, puis remis
+        const auto turned = [&](Plane p, int dx) {
+            wrapPlane(p, all, dx, 0);
+            return p;
+        };
+        Plane hand = turned(before, 40);
+        healStroke(hand, turned(before, 40), turned(cover, 40), source.wrapped(all, 40, 0), BlendMode::Normal, false, false, all, 0);
+        hand = turned(std::move(hand), -40);
+        std::vector<float> a(static_cast<size_t>(all.w * all.h) * 4), b(a), cut(a), was(a);
+        readNative(healed.pixels, c, all, a.data());
+        readNative(hand.pixels, c, all, b.data());
+        readNative(before.pixels, c, all, was.data());
+        float gap = 0;
+        for (size_t i = 0; i < a.size(); ++i) gap = std::max(gap, std::abs(a[i] - b[i]));
+        CHECK(gap < 0.006f);
+        CHECK(a != was);
+        // D'un seul tenant : sans le tour, le bord garde sa propre valeur des deux côtés
+        Plane alone = before;
+        healStroke(alone, before, cover, source, BlendMode::Normal, false, false, all, 0);
+        readNative(alone.pixels, c, all, cut.data());
+        CHECK(cut != a);
+        // Loin des bords, rien ne tourne : le même résultat
+        Plane middle;
+        middle.pixels.fillRect({40, 20, 14, 30}, {0, 0, 0, 255});
+        Plane one = before, two = before;
+        healStrokeWrapped(one, before, middle, source, BlendMode::Normal, false, false, all);
+        healStroke(two, before, middle, source, BlendMode::Normal, false, false, all, 0);
+        readNative(one.pixels, c, all, a.data());
+        readNative(two.pixels, c, all, b.data());
+        CHECK(a == b);
+        // Les tuiles hors du trait restent partagées
+        CHECK(healed.pixels.bounds() == before.pixels.bounds());
+    }
+}
+
+// Pixels transparents verrouillés : le Correcteur donne sa pleine couleur à un pixel à demi transparent, à toute profondeur (PhotoCraft #5783)
+static void testHealLockedAlpha()
+{
+    using namespace img;
+    const Rect all{0, 0, 40, 40};
+    for (const SampleType sample : {SampleType::U8, SampleType::U16, SampleType::F32}) {
+        DocumentColor c;
+        c.format.sample = sample;
+        const auto color = std::make_shared<const DocumentColor>(c);
+        const auto plane = [&](std::array<float, 4> v) {
+            Plane p;
+            p.pixels.setColor(color);
+            std::vector<float> px;
+            for (int i = 0; i < all.w * all.h; ++i) px.insert(px.end(), v.begin(), v.end());
+            writeNative(p.pixels, c, all, px.data());
+            return p;
+        };
+        const Plane before = plane({0.f, 0.f, 1.f, 0.5f});
+        Plane cover;
+        cover.pixels.fillRect({10, 10, 20, 20}, {0, 0, 0, 255});
+        for (const bool lock : {true, false}) {
+            Plane healed = before;
+            healStroke(healed, before, cover, PixelSource::of(plane({1.f, 0.f, 0.f, 1.f})), BlendMode::Normal, true, lock, all, 0);
+            std::array<float, 4> px{};
+            readNative(healed.pixels, c, {20, 20, 1, 1}, px.data());
+            CHECK(px[0] > 0.98f && px[2] < 0.02f);
+            CHECK(std::abs(px[3] - (lock ? 0.5f : 1.f)) < 0.005f);
+        }
+    }
+}
+
+// 32 bits : un dégradé répété en Division reste fini, et un Normal posé dessus aussi (PhotoCraft #22204)
+static void testFloatGradientStaysFinite()
+{
+    using namespace img;
+    DocumentColor c;
+    c.format.sample = SampleType::F32;
+    Plane p;
+    p.pixels.setColor(std::make_shared<const DocumentColor>(c));
+    const Rect all{0, 0, 32, 4};
+    std::vector<float> px;
+    for (int i = 0; i < 128; ++i) px.insert(px.end(), {1.f, .5f, 1e30f, 1.f});
+    writeNative(p.pixels, c, all, px.data());
+    GradientOptions o;
+    o.dither = false;
+    o.stops = {{0, {0, 0, 0, 1}}, {1, {1, 1, 1, 1}}};
+    const auto finite = [&] {
+        readNative(p.pixels, c, all, px.data());
+        return std::ranges::all_of(px, [](float v) { return std::isfinite(v); });
+    };
+    o.fill.mode = BlendMode::Divide;
+    for (int i = 0; i < 6; ++i) {
+        fillGradient(p, all, {0, 0}, {32, 0}, o, {});
+        CHECK(finite());
+    }
+    for (const BlendMode mode : {BlendMode::Normal, BlendMode::Add, BlendMode::Divide, BlendMode::Multiply, BlendMode::Subtract}) {
+        o.fill.mode = mode;
+        o.fill.opacity = .5f;
+        fillGradient(p, all, {0, 0}, {32, 0}, o, {});
+        CHECK(finite());
+    }
+}
+
 // Un mode du Correcteur mélange la source à l'image, puis le résultat se raccorde : une zone unie ne change pas (PhotoCraft #33968)
 static void testHealBlendModes()
 {
@@ -58584,7 +58760,12 @@ static void testTinyEllipses()
     X(testDustAndScratchesAlpha) \
     X(testMatchColorLuminance) \
     X(testOilPaintScale) \
-    X(testPatchworkTransparent)
+    X(testPatchworkTransparent) \
+    X(testSymmetryCurves) \
+    X(testNoiseGradient) \
+    X(testHealAcrossTheEdge) \
+    X(testHealLockedAlpha) \
+    X(testFloatGradientStaysFinite)
 
 // Sans argument : tous les essais, à la suite. -functions les nomme ; des noms ne jouent que ceux-là
 int main(int argc, char** argv)

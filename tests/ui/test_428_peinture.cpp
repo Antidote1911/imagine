@@ -180,6 +180,42 @@ private slots:
         s->setUnsaved(false);
     }
 
+    // Correcteur en Aperçu du motif : un trait qui passe le bord droit ne laisse pas de couture (PhotoCraft #8883)
+    void healingCrossesTheEdgeInOnePiece()
+    {
+        MainWindow w;
+        CanvasWidget* canvas = open(w, 120, 80);
+        QVERIFY(canvas);
+        Session* s = canvas->session();
+        // Le fond passe d'un bord à l'autre sans saut ; une tache noire au bord droit
+        const auto ground = [](int x) { return uint8_t(140 + 60 * std::sin(x * 2 * std::numbers::pi / 120)); };
+        for (int x = 0; x < 120; ++x) s->doc().layer(0).pixels.fillRect({x, 0, 1, 80}, {ground(x), ground(x), ground(x), 255});
+        s->doc().layer(0).pixels.fillRect({114, 34, 6, 12}, {0, 0, 0, 255});
+        s->doc().layer(0).pixels.fillRect({0, 34, 6, 12}, {0, 0, 0, 255});
+        s->commit(QStringLiteral("Fond"));
+        canvas->setPatternPreview(true);
+        w.setTool(Tool::Healing);
+        ToolState& t = w.tools();
+        t.heal.brush.size = 24;
+        t.heal.brush.hardness = 1;
+        t.heal.brush.smoothing.enabled = false;
+        t.heal.usePattern = false;
+        CloneSlot& slot = t.clone.slot();
+        slot = {};
+        slot.source = QPointF(60, 40);
+        slot.owner = s;
+        t.clone.aligned = false;
+        const auto at = [&](double x, double y) { return canvas->fromDoc({x, y}).toPoint(); };
+        QTest::mousePress(canvas, Qt::LeftButton, {}, at(112, 40));
+        QTest::mouseMove(canvas, at(128, 40));
+        QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(128, 40));
+        QTRY_VERIFY(!s->healing());
+        const auto value = [&](int x) { return int(s->doc().layer(0).pixels.pixel((x + 120) % 120, 40).r); };
+        for (int x = 108; x < 133; ++x) QVERIFY2(std::abs(value(x) - value(x + 1)) <= 8, qPrintable(QStringLiteral("%1 : %2 %3").arg(x).arg(value(x)).arg(value(x + 1))));
+        QVERIFY2(std::abs(value(119) - ground(119)) < 40, qPrintable(QString::number(value(119))));
+        s->setUnsaved(false);
+    }
+
     // Galerie d'effets de flou : chaque type de bruit garde ses réglages tant que la boîte est ouverte
     void blurNoiseKeepsEachKind()
     {

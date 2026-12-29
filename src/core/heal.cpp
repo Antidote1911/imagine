@@ -1338,6 +1338,54 @@ Rect healStroke(Plane& layer, const Plane& before, const Plane& coverage, const 
     return applyCoverage(layer, before, g, healed, cov, keepAlpha, mode);
 }
 
+Rect healStrokeWrapped(Plane& layer, const Plane& before, const Plane& coverage, const PixelSource& source, BlendMode mode, bool replace,
+                       bool keepAlpha, Rect canvas)
+{
+    const Rect covered = tightBounds(coverage, canvas);
+    if (covered.empty()) return {};
+    std::vector<uint8_t> across(static_cast<size_t>(canvas.w)), down(static_cast<size_t>(canvas.h)), row;
+    for (int y = covered.y; y < covered.bottom(); ++y) {
+        readAlpha(coverage, canvas.x, y, canvas.w, row);
+        for (size_t x = 0; x < across.size(); ++x)
+            if (row[x * 4 + 3]) across[x] = down[static_cast<size_t>(y - canvas.y)] = 1;
+    }
+    // De combien tourner l'image pour que ses bords tombent au milieu de la plus longue bande sans trait ; 0 : le trait en est
+    // loin, ou passe partout
+    const auto turn = [](const std::vector<uint8_t>& used) {
+        constexpr int kEdge = 2; // la bordure du raccord
+        const int n = static_cast<int>(used.size());
+        bool near = false;
+        for (int i = 0; i < std::min(n, kEdge); ++i) near = near || used[static_cast<size_t>(i)] || used[static_cast<size_t>(n - 1 - i)];
+        if (!near) return 0;
+        int best = 0, end = 0, run = 0;
+        for (int i = 0; i < 2 * n; ++i) {
+            run = used[static_cast<size_t>(i % n)] ? 0 : run + 1;
+            if (run > best) best = run, end = i;
+        }
+        if (best < 2 * kEdge) return 0;
+        const int middle = (end - best / 2 + 1) % n; // ce rang devient le premier
+        return middle == 0 ? 0 : n - middle;
+    };
+    const int dx = turn(across), dy = turn(down);
+    if (dx == 0 && dy == 0) return healStroke(layer, before, coverage, source, mode, replace, keepAlpha, canvas);
+    const auto turned = [&](Plane p) {
+        wrapPlane(p, canvas, dx, dy);
+        return p;
+    };
+    Plane healed = turned(layer);
+    healStroke(healed, turned(before), turned(coverage), source ? source.wrapped(canvas, dx, dy) : source, mode, replace, keepAlpha, canvas);
+    wrapPlane(healed, canvas, -dx, -dy);
+    // Seules les tuiles que le trait touche changent : l'historique partage les autres
+    for (int ty = floorDiv(covered.y - layer.y, kTile); ty <= floorDiv(covered.bottom() - 1 - layer.y, kTile); ++ty)
+        for (int tx = floorDiv(covered.x - layer.x, kTile); tx <= floorDiv(covered.right() - 1 - layer.x, kTile); ++tx) {
+            const Rect tile = Rect{layer.x + tx * kTile, layer.y + ty * kTile, kTile, kTile}.intersected(covered);
+            if (tightBounds(coverage, tile).empty()) continue;
+            const auto it = healed.pixels.tiles().find(tileKey(tx, ty));
+            layer.pixels.setTile(tx, ty, it == healed.pixels.tiles().end() ? nullptr : it->second);
+        }
+    return covered;
+}
+
 namespace {
 
 uint64_t splitmix64(uint64_t& state)

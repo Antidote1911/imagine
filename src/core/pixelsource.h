@@ -40,6 +40,8 @@ public:
     void read(const DocumentColor& c, int x, int y, float* px) const;
     // La même, décalée : le pixel (x, y) est celui de (x - dx, y - dy)
     PixelSource shifted(int dx, int dy) const;
+    // La même, tournée comme wrapPlane : ce qui sort de canvas y revient par le bord opposé
+    PixelSource wrapped(Rect canvas, int dx, int dy) const;
     // L'image même, à sa place, si la lire d'un bloc donne ce que donne chaque pixel ; c : le document peint (nullptr : RVB 8 bits)
     std::optional<Plane> image(const DocumentColor* c) const;
     // Plusieurs fils peuvent la lire ensemble : vrai d'une image figée ou d'un motif, à dire pour une autre fonction
