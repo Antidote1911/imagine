@@ -565,7 +565,7 @@ struct Intel {
         } else if (id == "sn2P") {
             number(4);
             padding();
-        } else if (id == "Txt2" || id == "pcFr" || id == "pcFc" || id == "pcFs" || id == "imAd") {
+        } else if (id == "Txt2" || id == "pcFr" || id == "pcFc" || id == "pcFs" || id == "pcIm" || id == "imAd") {
             // Texte du moteur typographique, JSON et marques de cadre, réglage d'Imagine : leur encodage est indépendant du TIFF.
         } else if (id == "lclr") {
             while (left() >= 2)

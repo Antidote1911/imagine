@@ -903,6 +903,21 @@ static std::shared_ptr<SmartObject> fromPlacement(const Placed& p, const LinkedF
     return sm;
 }
 
+// Le bloc privé de PhotoCraft (smart_map.rs) : version 1, la méthode à partir de 1, deux zéros
+static std::optional<Resample> readMethod(View data)
+{
+    if (data.size() != 4 || data[0] != 1 || data[1] < 1 || data[1] > 6 || data[2] || data[3]) return std::nullopt;
+    return static_cast<Resample>(data[1] - 1);
+}
+
+void writeMethod(const SmartObject* sm, std::vector<Block>& raw)
+{
+    const std::optional<Resample> method = sm ? (sm->method ? sm->method : sm->drawn) : std::nullopt;
+    // Une donnée d'une version plus récente reste sur un objet sans méthode
+    if (method) putBlock(raw, kMethodKey, Bytes{1, static_cast<uint8_t>(1 + static_cast<int>(*method)), 0, 0});
+    else std::erase_if(raw, [&](const Block& b) { return b.key == kMethodKey && (!sm || readMethod(*b.data)); });
+}
+
 std::shared_ptr<const SmartObject> readSmart(Import& in, const LayerRecord& rec, Layer& l, SmartSource& source)
 {
     const Block* block = placedBlock(rec.blocks);
@@ -953,7 +968,11 @@ std::shared_ptr<const SmartObject> readSmart(Import& in, const LayerRecord& rec,
     }
     const LinkedFile& file = found->second;
     source = file.source;
-    return fromPlacement(*p, file, l, in.doc, in.file.blocks, in.budget, in.warnings);
+    auto sm = fromPlacement(*p, file, l, in.doc, in.file.blocks, in.budget, in.warnings);
+    if (sm)
+        for (const Block& b : rec.blocks)
+            if (b.key == kMethodKey && !sm->drawn) sm->drawn = readMethod(*b.data);
+    return sm;
 }
 
 bool relinkCachedObjects(Document& doc, std::shared_ptr<const Document> contents, const std::string& path, const std::string& name, LinkedFileStamp stamp)
@@ -1095,7 +1114,7 @@ bool writeSmart(Export& out, const Layer& l, std::vector<Block>& raw)
     state.used.insert(uuid);
 
     // Identifiant de l'exemplaire : unique dans le fichier
-    const bool unchanged = sameSource && was->stackMode == sm.stackMode && sameSteps(was->steps, sm.steps) && sameFilters(*was, sm);
+    const bool unchanged = sameSource && was->stackMode == sm.stackMode && was->sampling() == sm.sampling() && sameSteps(was->steps, sm.steps) && sameFilters(*was, sm);
     std::string placed;
     if (sameSource && old->placed.empty() && unchanged && sm.filters.empty()) return true; // ancien bloc PlLd seul
     if (sameSource && !old->placed.empty() && state.owners[old->placed] == l.uid && state.placedUsed.insert(old->placed).second) {

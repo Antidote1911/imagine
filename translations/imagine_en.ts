@@ -25179,6 +25179,18 @@ Use higher values to reduce the shakiness of brush strokes</translation>
         <source>Définir le contour progressif du masque</source>
         <translation>Set the feather of the mask</translation>
     </message>
+    <message>
+        <source>Bicubique plus lisse</source>
+        <translation>Bicubic Smoother</translation>
+    </message>
+    <message>
+        <source>Bicubique plus net</source>
+        <translation>Bicubic Sharper</translation>
+    </message>
+    <message>
+        <source>Bicubique automatique</source>
+        <translation>Bicubic Automatic</translation>
+    </message>
 </context>
 <context>
     <name>QObject</name>

@@ -33,7 +33,7 @@ constexpr std::string_view kRegenerated[] = {"luni", "lyid", "lsct", "lsdk", "iO
 constexpr std::string_view kLayerInfo[] = {"luni", "lyid", "lnsr", "lsct", "lsdk", "lspf", "lclr", "iOpa", "clbl", "infx", "knko", "tsly", "lmgm",
                                            "vmgm", "brst", "shmd", "fxrp", "lfx2", "lfxs", "lmfx", "lrFX", "lyvr", "sn2P", "cust", "CgEd", "vmsk",
                                            "vsms", "vogk", "vowv", "vstk", "vscg", "frgb", "artb", "artd", "abdd", "FMsk", "PxSc", "PxSD", "cinf", "ffxi",
-                                           "shpa", "anFX", "SoCo", "GdFl", "PtFl", "TySh", "tySh", "SoLd", "SoLE", "PlLd", "plLd"};
+                                           "shpa", "anFX", "SoCo", "GdFl", "PtFl", "TySh", "tySh", "SoLd", "SoLE", "PlLd", "plLd", kMethodKey};
 
 template <class List> bool holds(const List& list, std::string_view key) { return std::find(std::begin(list), std::end(list), key) != std::end(list); }
 

@@ -222,6 +222,42 @@ private slots:
         QVERIFY(maskAt(*group->mask, 34, 40) > 200 && maskAt(*group->mask, 46, 40) < 50);
     }
 
+    // La méthode revient d'un PSD et d'un fichier .imagine, et les Propriétés la nomment
+    void smartObjectMethodIsSavedAndNamed()
+    {
+        for (const R method : {R::Nearest, R::Bilinear, R::Bicubic, R::BicubicSmoother, R::BicubicSharper, R::BicubicAutomatic}) {
+            img::Document d = lined();
+            img::transformSmartLayer(d.layer(0), about(0.57, 0.57), method);
+            std::string error;
+            const auto bytes = img::writePsd(d, error);
+            img::Document back(1, 1);
+            QVERIFY(img::readPsd(bytes, back, error));
+            const img::Layer* l = back.activeLayer();
+            QVERIFY(l && l->smart);
+            QVERIFY(!l->smart->method && l->smart->drawn == method);
+            // Relu puis enregistré sans changement
+            const auto again = img::writePsd(back, error);
+            img::Document second(1, 1);
+            QVERIFY(img::readPsd(again, second, error));
+            QVERIFY(second.activeLayer()->smart && second.activeLayer()->smart->drawn == method);
+            const auto own = img::encodeDocument(d);
+            QVERIFY(img::decodeDocument(own.data(), own.size(), second, error));
+            QVERIFY(second.activeLayer()->smart->drawn == method);
+        }
+        MainWindow w;
+        w.show();
+        Session* s = w.newDocument(60, 40, false)->session();
+        s->doc().activeLayer()->pixels.fillRect({10, 10, 20, 20}, {200, 40, 40, 255});
+        s->commit(QStringLiteral("Remplir"));
+        w.command(QStringLiteral("layer.smartObjects.convertToSmartObject"))->trigger();
+        s->editLayers([](img::Document& d) { return img::transformSmartLayer(*d.activeLayer(), img::homographyOf(img::Affine{1.5, 0, 0, 1.5, 0, 0}), R::BicubicAutomatic); },
+                      QStringLiteral("Échelle"));
+        const auto combo = [&] { return w.propertiesPanel()->findChild<QComboBox*>(QStringLiteral("propertiesSmartInterpolation")); };
+        QTRY_VERIFY(combo() && combo()->placeholderText() == QStringLiteral("Bicubique automatique"));
+        QCOMPARE(combo()->count(), 3);
+        s->setUnsaved(false);
+    }
+
     // Réinitialiser les transformations ramène aussi les masques de l'objet
     void resetTransformMovesTheMasksBack()
     {

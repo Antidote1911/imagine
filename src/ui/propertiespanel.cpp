@@ -1180,7 +1180,12 @@ void PropertiesPanel::layerBody(QVBoxLayout* v)
         method->addItem(tr("Bilinéaire"), static_cast<int>(img::Resample::Bilinear));
         method->addItem(tr("Bicubique"), static_cast<int>(img::Resample::Bicubic));
         // Sans choix enregistré, la liste montre avec quoi l'objet a été dessiné, mais le choisir crée bien un état.
-        method->setPlaceholderText(method->itemText(method->findData(static_cast<int>(l.smart->sampling()))));
+        // Les variantes du bicubique viennent des Préférences : elles s'y lisent sans pouvoir s'y choisir (PhotoCraft #28339).
+        const img::Resample sampling = l.smart->sampling();
+        method->setPlaceholderText(sampling == img::Resample::BicubicSmoother    ? tr("Bicubique plus lisse")
+                                   : sampling == img::Resample::BicubicSharper   ? tr("Bicubique plus net")
+                                   : sampling == img::Resample::BicubicAutomatic ? tr("Bicubique automatique")
+                                                                                 : method->itemText(method->findData(static_cast<int>(sampling))));
         method->setCurrentIndex(l.smart->method ? method->findData(static_cast<int>(*l.smart->method)) : -1);
         form->addRow(tr("Interpolation :"), method);
         row->setEnabled(!s->isTransforming() && img::canSetSmartInterpolation(l));
