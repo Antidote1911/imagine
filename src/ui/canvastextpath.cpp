@@ -73,10 +73,11 @@ QCursor CanvasWidget::typeCursor(QPointF pos) const
         if (tools_->tool == Tool::VerticalType || tools_->tool == Tool::VerticalTypeMask) return paintcursors::verticalType(tools_->tool == Tool::VerticalType, devicePixelRatioF());
         return Qt::IBeamCursor;
     };
-    if (text_ || !hover_ || drag_ != Drag::None) return plain();
+    if (text_ || !hover_ || (drag_ != Drag::None && drag_ != Drag::TextBox)) return plain();
     const QPointF doc = toDoc(pos);
-    const auto target = textPathTarget(doc);
-    if (!target || (!(QGuiApplication::keyboardModifiers() & Qt::ShiftModifier) && textLayerAt(doc) >= 0)) return plain();
+    if (drag_ == Drag::None && !(QGuiApplication::keyboardModifiers() & Qt::ShiftModifier) && textLayerAt(doc) >= 0) return plain();
+    const auto target = drag_ == Drag::None ? textPathTarget(doc) : std::nullopt;
+    if (!target) return tools_->tool == Tool::Type ? paintcursors::newText(devicePixelRatioF()) : plain();
     // La barre en I sur une vague (texte sur le tracé) ou dans un cercle (texte dans la forme)
     const auto marked = [](bool area) {
         QPixmap icon(32, 32);

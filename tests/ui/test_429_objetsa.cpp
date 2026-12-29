@@ -299,6 +299,51 @@ private slots:
         QVERIFY(!c->cropPending());
         c->session()->setUnsaved(false);
     }
+
+    // Outil Texte horizontal : la barre en I dans un cadre pointillé là où un clic commencerait un nouveau texte, seule sur un texte
+    // qu'il reprendrait (PhotoCraft #12060)
+    void newTextCursor429()
+    {
+        MainWindow w;
+        CanvasWidget* c = open(w);
+        QVERIFY(c);
+        Session* s = c->session();
+        w.setTool(Tool::Type);
+        const QCursor fresh = paintcursors::newText(c->devicePixelRatioF());
+        const auto over = [&](QPointF doc) {
+            QTest::mouseMove(c, c->fromDoc(doc).toPoint());
+            return c->cursor();
+        };
+        const QPointF empty(300, 250), on(60, 85);
+        QVERIFY(sameCursor(over(empty), fresh) && sameCursor(over(on), fresh));
+        addText(s, content("ABCDEF"));
+        QCOMPARE(over(on).shape(), Qt::IBeamCursor);
+        QVERIFY(sameCursor(over(empty), fresh));
+        // Maj commence un nouveau texte sur l'ancien
+        over(on);
+        QTest::keyPress(c, Qt::Key_Shift, Qt::ShiftModifier);
+        QVERIFY(sameCursor(c->cursor(), fresh));
+        QTest::keyRelease(c, Qt::Key_Shift);
+        QTRY_COMPARE(c->cursor().shape(), Qt::IBeamCursor);
+        // Pendant une saisie, la barre seule partout
+        QVERIFY(c->editTextLayer(0 + s->doc().active(), on));
+        QCOMPARE(over(empty).shape(), Qt::IBeamCursor);
+        c->cancelText();
+        // Les autres outils de texte gardent le leur
+        w.setTool(Tool::HorizontalTypeMask);
+        QCOMPARE(over(empty).shape(), Qt::IBeamCursor);
+        w.setTool(Tool::VerticalType);
+        QVERIFY(sameCursor(over(empty), paintcursors::verticalType(true, c->devicePixelRatioF())));
+        // Le point actif est sur la barre, plus près du bas : la ligne de base
+        const QCursor drawn = paintcursors::newText(1);
+        const QImage image = drawn.pixmap().toImage();
+        const QPoint hot = drawn.hotSpot();
+        const auto black = [&](int dx, int dy) { return image.pixelColor(hot + QPoint(dx, dy)).lightness() < 100 && image.pixelColor(hot + QPoint(dx, dy)).alpha() > 150; };
+        QVERIFY(black(0, -5) && black(0, 2));
+        QVERIFY(!black(5, -5));
+        QVERIFY(hot.y() > image.height() / 2);
+        s->setUnsaved(false);
+    }
 };
 
 static const UiTestsIn<UiTest429ObjetsA> registered;

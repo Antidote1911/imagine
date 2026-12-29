@@ -407,6 +407,31 @@ QCursor verticalType(bool boxed, qreal ratio)
     });
 }
 
+// Un clic commencerait un nouveau texte : le point actif est sur la ligne de base (PhotoCraft #12060)
+QCursor newText(qreal ratio)
+{
+    return kept(QStringLiteral("nouveau-texte"), QRect(-12, -16, 25, 27), ratio, [](QPainter& p) {
+        QPainterPath beam;
+        const auto stroke = [&](QPointF a, QPointF b) {
+            beam.moveTo(a);
+            beam.lineTo(b);
+        };
+        stroke({0, -10}, {0, 4});
+        stroke({-3, -10}, {3, -10});
+        stroke({-3, 4}, {3, 4});
+        stroke({-3, 0}, {3, 0}); // la ligne de base
+        p.setPen(Qt::NoPen);
+        for (const auto& [color, half] : {std::pair(Qt::white, 1.5), std::pair(Qt::black, 0.5)}) {
+            const auto dot = [&](double x, double y) { p.fillRect(QRectF(x - half, y - half, 2 * half, 2 * half), color); };
+            for (int i = 0; i <= 6; ++i) // les coins compris
+                for (const double y : {-13., 7.}) dot(-9 + 3 * i, y);
+            for (int i = 1; i < 6; ++i)
+                for (const double x : {-9., 9.}) dot(x, -13 + 20 * i / 6.);
+        }
+        paintStrokes(p, beam);
+    });
+}
+
 QCursor noteSheet(qreal ratio)
 {
     return kept(QStringLiteral("note"), QRect(-3, -3, 19, 22), ratio, [](QPainter& p) {

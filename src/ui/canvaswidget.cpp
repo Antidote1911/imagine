@@ -415,6 +415,10 @@ CanvasWidget::CanvasWidget(Session* session, ToolState* tools, QWidget* parent)
         if (tools_->tool == Tool::HistoryBrush) paintCursor();
     });
     connect(session_, &Session::layersChanged, this, paintCursor);
+    // Un texte posé ou retiré sous un pointeur immobile change ce qu'un clic y ferait (PhotoCraft #12060)
+    connect(session_, &Session::layersChanged, this, [this] {
+        if (tools_->tool == Tool::Type && hover_ && drag_ == Drag::None) updateCursorShape();
+    });
     const auto resetFrame = [this] {
         frameContentBox_.reset();
         if (drag_ == Drag::FrameEdit) cancelFrameDrag();
@@ -11582,7 +11586,7 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
         syncObjectFinder();
     }
     if (e->key() == Qt::Key_Shift) holdShift(true);
-    if (e->key() == Qt::Key_Shift && tools_->tool == Tool::PaintBucket && drag_ == Drag::None) updateCursorShape();
+    if (e->key() == Qt::Key_Shift && (tools_->tool == Tool::PaintBucket || tools_->tool == Tool::Type) && drag_ == Drag::None) updateCursorShape();
     if (e->key() == Qt::Key_Shift || e->key() == Qt::Key_Alt || e->key() == Qt::Key_Control)
         showShiftAdds((e->key() == Qt::Key_Shift || (e->modifiers() & Qt::ShiftModifier)) && e->key() != Qt::Key_Alt && e->key() != Qt::Key_Control &&
                       !(e->modifiers() & (Qt::AltModifier | Qt::ControlModifier)));
@@ -12001,7 +12005,7 @@ void CanvasWidget::keyReleaseEvent(QKeyEvent* e)
         syncObjectFinder();
     }
     if (e->key() == Qt::Key_Shift) holdShift(false);
-    if (e->key() == Qt::Key_Shift && tools_->tool == Tool::PaintBucket && drag_ == Drag::None) updateCursorShape();
+    if (e->key() == Qt::Key_Shift && (tools_->tool == Tool::PaintBucket || tools_->tool == Tool::Type) && drag_ == Drag::None) updateCursorShape();
     if (e->key() == Qt::Key_Shift) showShiftAdds(false);
     if (drag_ == Drag::BrushResize && (e->key() == Qt::Key_Alt || (resizeCtrl_ && e->key() == Qt::Key_Control))) {
         gestureRelease();

@@ -249,7 +249,8 @@ private slots:
         const QCursor boxed = paintcursors::verticalType(true, 1), bare = paintcursors::verticalType(false, 1);
         QVERIFY(boxed.pixmap().height() > bare.pixmap().height());
         w.setTool(Tool::Type);
-        QCOMPARE(over({50, 50}).shape(), Qt::IBeamCursor);
+        QCOMPARE(over({50, 50}).hotSpot(), paintcursors::newText(ratio).hotSpot()); // un nouveau texte (PhotoCraft #12060)
+        QCOMPARE(over({220, 140}).shape(), Qt::IBeamCursor); // celui qu'un clic reprendrait
         w.setTool(Tool::HorizontalTypeMask);
         QCOMPARE(over({60, 60}).shape(), Qt::IBeamCursor);
     }
