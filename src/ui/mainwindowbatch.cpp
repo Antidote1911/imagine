@@ -1411,7 +1411,9 @@ void MainWindow::loadFilesIntoStackDialog(bool statistics)
         buttons->button(QDialogButtonBox::Ok)->setEnabled(ready);
         align->setEnabled(ready);
         sort->setEnabled(list->count() > 1);
+        remove->setEnabled(!list->selectedItems().isEmpty()); // (PhotoCraft #14004)
     };
+    QObject::connect(list, &QListWidget::itemSelectionChanged, &dlg, refresh);
     QObject::connect(use, &QComboBox::currentIndexChanged, &dlg, refresh);
     QObject::connect(list->model(), &QAbstractItemModel::rowsInserted, &dlg, refresh);
     QObject::connect(list->model(), &QAbstractItemModel::rowsRemoved, &dlg, refresh);

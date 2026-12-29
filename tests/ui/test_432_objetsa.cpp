@@ -522,6 +522,35 @@ private slots:
         QCOMPARE(families(raw), (std::vector<std::string>{family + " Roman/Bold", "Introuvable Roman/Bold"}));
     }
 
+    // Charger les calques : Supprimer attend une ligne choisie (PhotoCraft #14004)
+    void stackRemoveNeedsRows432()
+    {
+        MainWindow w;
+        QVERIFY(open(w));
+        bool before = true, one = false, after = true;
+        int left = -1;
+        QTimer::singleShot(0, this, [&] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if (!dlg) return;
+            const auto done = qScopeGuard([&] { dlg->reject(); });
+            auto* list = dlg->findChild<QListWidget*>();
+            QPushButton* remove = nullptr;
+            for (auto* b : dlg->findChildren<QPushButton*>())
+                if (b->text() == QStringLiteral("Supprimer")) remove = b;
+            if (!list || !remove) return;
+            list->addItems({QStringLiteral("a"), QStringLiteral("b"), QStringLiteral("c")});
+            before = remove->isEnabled();
+            list->item(0)->setSelected(true), list->item(2)->setSelected(true);
+            one = remove->isEnabled();
+            remove->click();
+            left = list->count(), after = remove->isEnabled() && list->selectedItems().isEmpty();
+        });
+        w.command(QStringLiteral("file.scripts.loadFilesIntoStack"))->trigger();
+        QVERIFY(!before && one && !after);
+        QCOMPARE(left, 1);
+        w.currentCanvas()->session()->setUnsaved(false);
+    }
+
     // Le Trait d'un pixel, posé entre deux pixels, remplit une seule rangée ; à 45°, il garde son angle (PhotoCraft #9506)
     void onePixelLineFillsOneRow432()
     {
