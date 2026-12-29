@@ -1816,6 +1816,9 @@ public:
     bool limitedBySelection(int layer) const;
     // Pendant leur transformation, le cadre des pixels qu'un tel calque donne à la boîte
     std::optional<img::Rect> limitedFrame(int layer) const;
+    // Le cadre commun que la Transformation manuelle ouvre sur plusieurs calques, choisis ou liés : leurs calques entiers, même
+    // si une sélection n'en prend qu'une partie ; vide si elle ne prend rien d'eux. Rien pour un seul (PhotoCraft #25373)
+    std::optional<img::Rect> severalFrame() const;
     // La sélection suit la boîte
     bool transformingSelection() const { return floating_ && !floating_->selection.empty(); }
     bool transformingText() const; // un texte, seul ou parmi plusieurs calques : la boîte ne se tord pas
@@ -2340,6 +2343,7 @@ private:
             img::Rect frame;
         };
         std::vector<std::optional<Part>> parts;
+        QRect limits;                        // le cadre de ce que la sélection prend, autour duquel les symétries tournent
         std::vector<std::optional<img::Layer>> bares; // les objets dynamiques sans leurs filtres, pour l'aperçu
         const img::Layer* bareOf(size_t k) const { return k < bares.size() && bares[k] ? &*bares[k] : nullptr; }
         const Part* part(size_t k) const { return k < parts.size() && parts[k] ? &*parts[k] : nullptr; }

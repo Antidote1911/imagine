@@ -7624,7 +7624,7 @@ std::optional<std::pair<QPointF, QPointF>> Session::turnLayer(img::Turn turn)
         // Avec une sélection, seuls les pixels sélectionnés tournent, autour du centre de leur cadre (Photoshop) ;
         // la sélection les suit ; de plusieurs calques aussi (PhotoCraft)
         if (!beginTransform()) return std::nullopt;
-        const img::Rect b = toRect(floating_->rect);
+        const img::Rect b = toRect(floating_->limits.isEmpty() ? floating_->rect : floating_->limits);
         const bool whole = !floating_->maskOnly && allColorsTargeted() && alphaTarget() < 0 && !inQuickMask();
         const bool quarter = turn == img::Turn::Rotate90Cw || turn == img::Turn::Rotate90Ccw;
         const int ow = quarter ? b.h : b.w, oh = quarter ? b.w : b.h;
@@ -8736,6 +8736,45 @@ std::optional<img::Rect> Session::limitedFrame(int layer) const
     return std::nullopt;
 }
 
+// La sélection prend-elle des pixels de ce calque, ou de ses masques ? Demandé à chaque affichage des contrôles : s'arrête au premier
+static bool takesFrom(const img::Layer& l, const img::Mask& sel, uint8_t least)
+{
+    if (!l.hasPixels()) {
+        bool takes = false;
+        if (l.mask) l.mask->each([&](const img::LayerMask& m) { takes = takes || !img::contentBounds(img::maskPartAsLayer(m, sel)).empty(); });
+        return takes;
+    }
+    const img::Rect area = sel.bounds();
+    std::vector<uint8_t> cover;
+    for (const auto& [key, t] : l.pixels.tiles()) {
+        const img::Rect tile{img::tileKeyX(key) * img::kTile + l.x, img::tileKeyY(key) * img::kTile + l.y, img::kTile, img::kTile};
+        const img::Rect r = tile.intersected(area);
+        if (r.empty()) continue;
+        cover.resize(static_cast<size_t>(r.w));
+        for (int y = r.y; y < r.bottom(); ++y) {
+            sel.readRow(y, r.x, r.w, cover.data());
+            const uint8_t* px = t->at(r.x - tile.x, y - tile.y);
+            for (size_t x = 0; x < cover.size(); ++x)
+                if (cover[x] >= least && px[x * 4 + 3]) return true;
+        }
+    }
+    return false;
+}
+
+std::optional<img::Rect> Session::severalFrame() const
+{
+    if (maskTransformTarget() || transformBlocks().size() < 2) return std::nullopt;
+    img::Rect frame;
+    bool moves = false;
+    for (const int i : transformMembers()) {
+        const img::Layer& l = doc_.layer(i);
+        const img::Rect whole = img::layerFrame(l);
+        frame = frame.united(whole);
+        if (!moves) moves = limitedBySelection(i) ? takesFrom(l, doc_.selection(), indexedPixels() ? 128 : 1) : !whole.empty();
+    }
+    return moves ? frame : img::Rect{};
+}
+
 void Session::vacate(img::Layer& l, const Floating& f) const
 {
     if (staysBackground(l, f)) img::fillColor(l, doc_.bounds(), *f.hole, f.selection, {});
@@ -8772,8 +8811,7 @@ bool Session::beginTransformMany(const std::vector<int>& members, bool whole, bo
             frame = frame.united(img::layerFrame(l));
             continue;
         }
-        // Limité à la sélection : ses pixels choisis flottent, le reste demeure. Ce calque donne à la boîte le cadre de la
-        // sélection, ou rien quand elle ne prend rien de lui (PhotoCraft)
+        // Limité à la sélection : ses pixels choisis flottent, le reste demeure
         Floating::Part part{l, l, {}};
         if (f.selection.empty()) f.selection = liftingSelection();
         if (l.background && backgroundColor) f.hole = docColor(backgroundColor());
@@ -8787,6 +8825,11 @@ bool Session::beginTransformMany(const std::vector<int>& members, bool whole, bo
         }
         if (!part.frame.empty()) frame = frame.united(doc_.selection().bounds().intersected(doc_.bounds()));
         f.parts.emplace_back(std::move(part));
+    }
+    if (!f.selection.empty() && !frame.empty()) {
+        // La boîte entoure les calques entiers dès que la sélection prend quelque chose de l'un d'eux (PhotoCraft #25373)
+        f.limits = toQRect(std::exchange(frame, {}));
+        for (const int i : members) frame = frame.united(img::layerFrame(doc_.layer(i)));
     }
     if (frame.empty() && blank && !f.selection.empty()) frame = f.selection.bounds();
     img::Rect sources; // les objets dynamiques visibles, sans leurs filtres

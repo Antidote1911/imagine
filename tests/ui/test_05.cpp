@@ -6162,16 +6162,17 @@ private slots:
             QCOMPARE(values(), (QList<double>{200, 150, 200, 175}));
             c->cancelTransform();
         }
-        // Les mêmes calques choisis eux-mêmes sont limités à la sélection : seul le premier y a des pixels
+        // Les mêmes calques choisis eux-mêmes sont limités à la sélection : seul le premier y a des pixels, et la boîte entoure
+        // les deux calques entiers (PhotoCraft #25373)
         s->setLayerSelection({low, high}, high);
         QVERIFY(c->beginTransform());
-        QCOMPARE(w.tools().transform.box, QRectF(120, 110, 20, 20));
+        QCOMPARE(w.tools().transform.box, QRectF(100, 100, 400, 300));
         change([](TransformState& t) { t.scaleX = t.scaleY = 2; });
-        QCOMPARE(values(), (QList<double>{40, 40, 110, 100}));
+        QCOMPARE(values(), (QList<double>{40, 40, -60, -30}));
         c->cancelTransform();
     }
 
-    // Plusieurs calques choisis et une sélection de pixels : la boîte entoure la sélection, seuls les pixels choisis de
+    // Plusieurs calques choisis et une sélection de pixels : la boîte entoure les calques entiers (PhotoCraft #25373), seuls les pixels choisis de
     // chacun bougent, et la sélection les suit une fois ; un texte et un groupe bougent entiers
     // (PhotoCraft multi_tests.rs, transform_undo_tests.rs)
     void severalLayersFollowTheSelection()
@@ -6211,7 +6212,7 @@ private slots:
         const int before = s->history().index();
         const QImage start = s->render();
         QVERIFY(c->beginTransform());
-        QCOMPARE(t.box, QRectF(0, 0, 30, 200));
+        QCOMPARE(t.box, QRectF(10, 10, 40, 50));
         QVERIFY(s->transformingSelection());
         t.y += 100;
         emit c->transformChanged();
@@ -6239,7 +6240,7 @@ private slots:
         QCOMPARE((QList<int>{alpha(d, red, 20, 15), alpha(d, red, 40, 15), alpha(d, red, 20, 115), alpha(d, red, 40, 115)}), (QList<int>{0, 255, 255, 0}));
         s->undo();
         s->setLayerSelection({red, blue}, blue);
-        // Une symétrie, autour du centre de cette boîte
+        // Une symétrie, autour du centre de la sélection
         s->turnLayer(img::Turn::FlipVertical);
         QVERIFY(alpha(d, red, 20, 15) == 0 && alpha(d, red, 40, 15) == 255 && alpha(d, red, 20, 185) == 255 && alpha(d, red, 20, 169) == 0);
         QCOMPARE(QString::fromStdString(s->history().label(s->history().index())), QStringLiteral("Symétrie axe vertical"));
@@ -6249,7 +6250,7 @@ private slots:
         // Une sélection hors des calques n'a rien à transformer
         s->combineSelection(img::Mask::rect(200, 200, {100, 100, 20, 20}), img::Mask::Op::Replace, QStringLiteral("Rectangle de sélection"));
         QVERIFY(!s->beginTransform());
-        // Un objet dynamique avec un calque de pixels : lui bouge entier, et donne son cadre à la boîte
+        // Un objet dynamique avec un calque de pixels : lui bouge entier
         s->setLayerSelection({blue}, blue);
         w.command(QStringLiteral("layer.smartObjects.convertToSmartObject"))->trigger();
         const int object = d.active();
@@ -6257,7 +6258,7 @@ private slots:
         s->setLayerSelection({red, object}, object);
         QVERIFY(s->limitedBySelection(red) && !s->limitedBySelection(object));
         QVERIFY(c->beginTransform());
-        QCOMPARE(t.box, QRectF(0, 0, 50, 200));
+        QCOMPARE(t.box, QRectF(10, 10, 40, 50));
         t.x += 100;
         emit c->transformChanged();
         c->commitTransform();

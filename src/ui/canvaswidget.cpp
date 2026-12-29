@@ -14527,6 +14527,8 @@ std::optional<std::array<QPointF, 4>> CanvasWidget::moveControlsBox() const
     if (a < 0 || isTransforming() || !extras_.transformControls) return std::nullopt;
     const std::vector<int> chosen = doc.selectedLayers();
     const bool several = chosen.size() > 1, limited = doc.hasSelection();
+    // Les calques liés en sont ; un masque délié ou une couche visés se transforment seuls (PhotoCraft #25373)
+    const std::optional<img::Rect> joined = session_->severalFrame();
     const auto whole = [](const img::Layer& l) { return l.group || l.text || l.shape || l.smart; };
     if (!several) {
         const img::Layer& l = doc.layer(a);
@@ -14534,8 +14536,8 @@ std::optional<std::array<QPointF, 4>> CanvasWidget::moveControlsBox() const
         // ni un calque masqué ou verrouillé en position (#25466)
         if (limited ? whole(l) : l.background || !l.visible || (l.locks & (img::LockPosition | img::LockAll))) return std::nullopt;
     }
-    img::Rect b;
-    for (const int i : chosen) {
+    img::Rect b = joined.value_or(img::Rect{});
+    for (const int i : joined ? std::vector<int>{} : session_->maskTransformTarget() ? std::vector<int>{a} : chosen) {
         img::Rect content;
         for (int k = doc.subtreeStart(i); k <= i; ++k) content = content.united(img::layerFrame(doc.layer(k)));
         // La sélection qui limite un calque est son cadre (#5297), ou rien si elle ne prend rien de lui
@@ -14544,7 +14546,7 @@ std::optional<std::array<QPointF, 4>> CanvasWidget::moveControlsBox() const
     }
     if (b.empty()) return std::nullopt; // rien à déplacer (un paragraphe vidé garde pourtant son cadre)
     QRectF r(b.x, b.y, b.w, b.h);
-    if (!several)
+    if (!several && !joined)
         if (const auto box = session_->smartBox(a)) { // tournée avec l'objet dynamique, comme la Transformation manuelle
             std::array<QPointF, 4> out;
             const QPointF corners[4] = {box->first.topLeft(), box->first.topRight(), box->first.bottomRight(), box->first.bottomLeft()};
