@@ -12,6 +12,7 @@
 
 #include <cmath>
 #include <cstring>
+#include <numeric>
 
 namespace img
 {
@@ -102,6 +103,18 @@ class Decoder : public LibRaw
         callbacks.interpolate_bayer_cb = [](void* context) { static_cast<Decoder*>(static_cast<LibRaw*>(context))->interpolate(); };
     }
 
+    // Un photosite saturé : ses voisins des autres couleurs, ramenés par la balance des blancs au-dessus de lui, disent de
+    // combien il a manqué (PhotoCraft #16532). Sans aucun photosite saturé, le développement reste celui de LibRaw.
+    void rebuildHighlights(RawDemosaic method)
+    {
+        if (method == RawDemosaic::Mhc || imgdata.idata.filters < 1000 || imgdata.idata.colors != 3) return;
+        stated_ = imgdata.color.maximum > imgdata.color.black ? imgdata.color.maximum - imgdata.color.black : 0;
+        callbacks.pre_scalecolors_cb = [](void* context) { static_cast<Decoder*>(static_cast<LibRaw*>(context))->beforeBalance(); };
+        callbacks.pre_interpolate_cb = [](void* context) { static_cast<Decoder*>(static_cast<LibRaw*>(context))->rebuild(); };
+    }
+    // Le blanc du fichier dans les valeurs développées : plus haut que 1 quand elles ont gardé de la place au-dessus de lui
+    float headroom() const { return headroom_; }
+
     // Les corrections écrites dans un DNG : les niveaux avant la balance des blancs, la distorsion une fois les couleurs
     // retrouvées, dans l'espace de l'appareil
     void corrections()
@@ -111,15 +124,136 @@ class Decoder : public LibRaw
             const auto& list = imgdata.color.dng_levels.rawopcodes[i];
             if (list.data && list.len) readDngOpcodes({static_cast<const uint8_t*>(list.data), list.len}, i == 2, fixes_);
         }
-        if (fixes_.levels()) callbacks.pre_scalecolors_cb = [](void* context) { static_cast<Decoder*>(static_cast<LibRaw*>(context))->levels(); };
+        if (fixes_.levels()) callbacks.pre_scalecolors_cb = [](void* context) { static_cast<Decoder*>(static_cast<LibRaw*>(context))->beforeBalance(); };
         if (!fixes_.warps.empty()) callbacks.post_interpolate_cb = [](void* context) { static_cast<Decoder*>(static_cast<LibRaw*>(context))->straighten(); };
     }
 
   private:
     bool mhc_ = false;
     DngCorrections fixes_;
+    static constexpr float kClip = 0.99f; // de PhotoCraft
+    unsigned stated_ = 0;                 // le blanc annoncé, avant que LibRaw l'ajuste à l'image
+    float headroom_ = 1;
+    std::vector<uint8_t> clipped_; // 1 : photosite saturé, avant toute correction ; vide : aucun
     // Un pixel par pixel du capteur : ni image réduite, ni capteur tourné
     bool whole() const { return imgdata.sizes.width == imgdata.sizes.iwidth && imgdata.sizes.height == imgdata.sizes.iheight; }
+    int channel(int y, int x)
+    {
+        const int c = COLOR(y, x);
+        return c == 3 ? 1 : c;
+    }
+    void beforeBalance()
+    {
+        findClipped();
+        if (fixes_.levels()) levels();
+        // Le plus grand facteur de la balance vaut alors 1 au lieu du plus petit : rien ne dépasse
+        if (!clipped_.empty()) imgdata.params.highlight = 1;
+    }
+    void findClipped()
+    {
+        const auto w = static_cast<size_t>(imgdata.sizes.width), h = static_cast<size_t>(imgdata.sizes.height);
+        const unsigned white = imgdata.color.maximum;
+        if (!stated_ || !white || !whole()) return;
+        const auto from = static_cast<unsigned>(std::ceil(kClip * static_cast<float>(white)));
+        std::vector<uint8_t> mask(w * h);
+        const unsigned under = 2 * from > white ? 2 * from - white : 0;
+        std::vector<size_t> high(h), top(h), next(h);
+        parallelFor(h, [&](size_t y) {
+            for (size_t x = 0; x < w; ++x) {
+                const unsigned v = imgdata.image[y * w + x][COLOR(static_cast<int>(y), static_cast<int>(x))];
+                if (v < from) {
+                    next[y] += v >= under;
+                    continue;
+                }
+                mask[y * w + x] = 1;
+                ++high[y];
+                top[y] += v >= white;
+            }
+        });
+        const auto sum = [](const std::vector<size_t>& rows) { return std::accumulate(rows.begin(), rows.end(), size_t{0}); };
+        const size_t count = sum(high), many = std::max<size_t>(100, w * h / 10000);
+        // LibRaw ramène le blanc au plus haut de l'image : c'est une saturation si beaucoup de photosites s'y arrêtent, ou
+        // s'entassent juste dessous sans rien de comparable plus bas (le capteur les sature à quelques niveaux près)
+        const bool lowered = static_cast<double>(white) < kClip * static_cast<double>(stated_);
+        if (!count || (lowered && sum(top) < many && (count < many || count < 4 * sum(next)))) return;
+        clipped_ = std::move(mask);
+    }
+    // La couleur manquante d'après la moyenne des deux autres autour, plus l'écart moyen entre elles relevé près des zones
+    // saturées. Là où tout est saturé : le blanc.
+    void rebuild()
+    {
+        const int w = imgdata.sizes.width, h = imgdata.sizes.height;
+        if (clipped_.empty() || !whole()) return;
+        const auto at = [w](int y, int x) { return static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x); };
+        const float least = *std::min_element(imgdata.color.pre_mul, imgdata.color.pre_mul + 3);
+        if (!(least > 0)) return;
+        headroom_ *= 1 / least;
+        // Les trois moyennes de 3 × 3, par leur racine cubique ; full : tout y est saturé, near : une partie
+        struct Around {
+            std::array<float, 3> mean{};
+            bool full = true, near = false;
+        };
+        const auto around = [&](int y, int x) {
+            Around a;
+            std::array<int, 3> n{};
+            for (int j = std::max(0, y - 1); j <= std::min(h - 1, y + 1); ++j)
+                for (int i = std::max(0, x - 1); i <= std::min(w - 1, x + 1); ++i) {
+                    const auto c = static_cast<size_t>(channel(j, i));
+                    a.mean[c] += imgdata.image[at(j, i)][c];
+                    ++n[c];
+                    (clipped_[at(j, i)] ? a.near : a.full) = clipped_[at(j, i)] != 0;
+                }
+            for (size_t c = 0; c < 3; ++c) a.mean[c] = std::cbrt(a.mean[c] / static_cast<float>(std::max(n[c], 1)));
+            return a;
+        };
+        const auto others = [](const Around& a, int c) {
+            const float m = (a.mean[static_cast<size_t>((c + 1) % 3)] + a.mean[static_cast<size_t>((c + 2) % 3)]) / 2;
+            return m * m * m;
+        };
+        // L'écart de chaque couleur, à deux ou trois photosites d'une zone saturée
+        struct Sum {
+            std::array<double, 3> gap{};
+            std::array<size_t, 3> n{};
+        };
+        std::vector<Sum> rows(static_cast<size_t>(h));
+        parallelFor(static_cast<size_t>(h), [&](size_t row) {
+            const int y = static_cast<int>(row);
+            for (int x = 0; x < w; ++x) {
+                const int c = channel(y, x);
+                const float v = imgdata.image[at(y, x)][c];
+                if (clipped_[at(y, x)] || v < 0.2f * 65535 * imgdata.color.pre_mul[c]) continue;
+                bool close = false;
+                for (int j = std::max(0, y - 3); j <= std::min(h - 1, y + 3) && !close; ++j)
+                    close = std::memchr(&clipped_[at(j, std::max(0, x - 3))], 1, static_cast<size_t>(std::min(w - 1, x + 3) - std::max(0, x - 3) + 1)) != nullptr;
+                if (!close) continue;
+                const Around a = around(y, x);
+                if (a.near) continue;
+                rows[row].gap[static_cast<size_t>(c)] += v - others(a, c);
+                ++rows[row].n[static_cast<size_t>(c)];
+            }
+        });
+        std::array<float, 3> gap{};
+        for (size_t c = 0; c < 3; ++c) {
+            double sum = 0;
+            size_t n = 0;
+            for (const Sum& r : rows) sum += r.gap[c], n += r.n[c];
+            if (n) gap[c] = static_cast<float>(sum / static_cast<double>(n));
+        }
+        std::vector<ushort> made(static_cast<size_t>(w) * static_cast<size_t>(h));
+        parallelFor(static_cast<size_t>(h), [&](size_t row) {
+            const int y = static_cast<int>(row);
+            for (int x = 0; x < w; ++x) {
+                if (!clipped_[at(y, x)]) continue;
+                const int c = channel(y, x);
+                const Around a = around(y, x);
+                const float v = imgdata.image[at(y, x)][c];
+                made[at(y, x)] = static_cast<ushort>(std::clamp(a.full ? v / imgdata.color.pre_mul[c] : std::max(v, others(a, c) + gap[static_cast<size_t>(c)]), 0.f, 65535.f) + .5f);
+            }
+        });
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x)
+                if (clipped_[at(y, x)]) imgdata.image[at(y, x)][channel(y, x)] = made[at(y, x)];
+    }
     void levels()
     {
         const auto w = static_cast<size_t>(imgdata.sizes.width), h = static_cast<size_t>(imgdata.sizes.height);
@@ -129,14 +263,25 @@ class Decoder : public LibRaw
         const unsigned fine = 65535 / white;
         imgdata.color.maximum = white * fine;
         const bool mosaic = imgdata.idata.filters != 0;
+        const auto corrected = [&](size_t x, size_t y, int c) {
+            return dngLevel(fixes_, static_cast<float>(imgdata.image[y * w + x][c]) / static_cast<float>(white), x, y, mosaic ? 0 : static_cast<size_t>(c), w, h);
+        };
+        float room = 1; // des photosites saturés gardent ce qu'un gain d'ombrage met au-dessus du blanc
+        if (!clipped_.empty()) {
+            std::vector<float> most(h, 1.f);
+            parallelFor(h, [&](size_t y) {
+                for (size_t x = 0; x < w; ++x) most[y] = std::max(most[y], corrected(x, y, COLOR(static_cast<int>(y), static_cast<int>(x))));
+            });
+            room = std::clamp(*std::ranges::max_element(most), 1.f, 4.f);
+            headroom_ *= room;
+        }
         parallelFor(h, [&](size_t y) {
             for (size_t x = 0; x < w; ++x) {
                 ushort* px = imgdata.image[y * w + x];
                 const int own = mosaic ? COLOR(static_cast<int>(y), static_cast<int>(x)) : -1;
                 for (int c = 0; c < 4; ++c) {
                     if (own >= 0 ? c != own : c >= imgdata.idata.colors) continue;
-                    const float v = dngLevel(fixes_, static_cast<float>(px[c]) / static_cast<float>(white), x, y, mosaic ? 0 : static_cast<size_t>(c), w, h);
-                    px[c] = static_cast<ushort>(std::clamp(v * static_cast<float>(white * fine) + 0.5f, 0.f, 65535.f));
+                    px[c] = static_cast<ushort>(std::clamp(corrected(x, y, c) / room * static_cast<float>(white * fine) + 0.5f, 0.f, 65535.f));
                 }
             }
         });
@@ -289,6 +434,7 @@ bool decodeRaw(std::span<const uint8_t> bytes, FlatImage& out, RawDemosaic metho
     decoder->interpolation(method);
     if ((rc = decoder->unpack()) != 0) return fail(rc);
     decoder->corrections();
+    decoder->rebuildHighlights(method);
     if ((rc = decoder->dcraw_process()) != 0) return fail(rc);
     std::unique_ptr<libraw_processed_image_t, decltype(&LibRaw::dcraw_clear_mem)> image(decoder->dcraw_make_mem_image(&rc), LibRaw::dcraw_clear_mem);
     if (!image || rc) return fail(rc ? rc : LIBRAW_IO_ERROR);
@@ -301,6 +447,7 @@ bool decodeRaw(std::span<const uint8_t> bytes, FlatImage& out, RawDemosaic metho
     float gain = 1;
     const float base = data.color.dng_levels.baseline_exposure;
     if (data.idata.dng_version && std::isfinite(base) && std::abs(base) <= 10) gain = std::exp2(base);
+    gain *= decoder->headroom();
     std::optional<CameraLook> look;
     if (cameraLook && *cameraLook) {
         if (n == 3)

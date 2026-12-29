@@ -4054,7 +4054,7 @@ namespace {
 float gallerySigma(float blur) { return std::clamp(blur, 0.0f, 500.0f) * 0.6f; }
 
 // Flou d'écart type sigma(x, y) ≤ smax : 7 niveaux (net, puis smax / 32 … smax) mélangés en « chapeau »
-void variableBlur(FloatImage& px, int w, int h, float smax, const std::function<float(float, float)>& sigma, GalleryTrace* trace)
+void variableBlur(FloatImage& px, int w, int h, float smax, const std::function<float(float, float)>& sigma, GalleryTrace* trace, bool snap = false)
 {
     if (w <= 0 || h <= 0 || smax < 0.3f) return;
     constexpr int kLevels = 6;
@@ -4065,12 +4065,17 @@ void variableBlur(FloatImage& px, int w, int h, float smax, const std::function<
     parallelFor(static_cast<size_t>(h), [&](size_t y) {
         for (int x = 0; x < w; ++x) sig[y * static_cast<size_t>(w) + static_cast<size_t>(x)] = std::clamp(sigma(static_cast<float>(x) + 0.5f, static_cast<float>(y) + 0.5f), 0.0f, smax);
     });
-    const auto weight = [&](size_t k, float s) {
+    const auto share = [&](size_t k, float s) {
         const float c = lv[k];
         if (k > 0 && s >= lv[k - 1] && s <= c) return (s - lv[k - 1]) / std::max(c - lv[k - 1], 1e-6f);
         if (k + 1 < lv.size() && s >= c && s <= lv[k + 1]) return (lv[k + 1] - s) / std::max(lv[k + 1] - c, 1e-6f);
         if (k + 1 == lv.size() && s >= c) return 1.0f;
         return 0.0f;
+    };
+    // snap : les arrondis d'une moyenne ne font pas flouter un niveau de plus pour presque rien (PhotoCraft #22245)
+    const auto weight = [&](size_t k, float s) {
+        const float v = share(k, s);
+        return !snap ? v : v < 1e-5f ? 0.0f : v > 1 - 1e-5f ? 1.0f : v;
     };
     if (trace) eachPixel(n, [&](size_t i) { trace->add(i, weight(0, sig[i]), sig[i]); });
     FloatImage p = px;
@@ -4167,7 +4172,7 @@ void fieldBlur(FloatImage& px, int w, int h, const std::vector<FieldPin>& pins, 
             s += wt * sg;
         }
         return s / ws;
-    }, trace);
+    }, trace, true);
 }
 
 } // namespace img

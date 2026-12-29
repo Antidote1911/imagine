@@ -2,10 +2,19 @@
 #pragma once
 #include <cstdint>
 #include <cstddef>
+#include <array>
+#include <functional>
 #include <vector>
 
+// Une autre image dans le même fichier : ses niveaux (0 à 65535), le neutre de la prise de vue et l'exposition de base
+struct DngScene {
+    std::function<unsigned(unsigned x, unsigned y)> level;
+    std::array<double, 3> neutral{1, 1, 1};
+    int exposure = 0;
+};
+
 // list2 et list3 : les listes d'opérations du fichier (OpcodeList2 et 3), si elles ne sont pas vides
-inline std::vector<uint8_t> bayerDng(const std::vector<uint8_t>& list2 = {}, const std::vector<uint8_t>& list3 = {})
+inline std::vector<uint8_t> bayerDng(const std::vector<uint8_t>& list2 = {}, const std::vector<uint8_t>& list3 = {}, const DngScene& scene = {})
 {
     constexpr unsigned w = 128, h = 96, data = 1024;
     std::vector<uint8_t> bytes(data + w * h * 2 + list2.size() + list3.size());
@@ -48,6 +57,7 @@ inline std::vector<uint8_t> bayerDng(const std::vector<uint8_t>& list2 = {}, con
     tag(50717, 4, 1, 65535);
     tag(50721, 10, 9, 600);
     tag(50728, 5, 3, 700);
+    tag(50730, 10, 1, 730);
     tag(50778, 3, 1, 21);
     if (!list2.empty()) tag(51009, 7, unsigned(list2.size()), data + w * h * 2);
     if (!list3.empty()) tag(51022, 7, unsigned(list3.size()), unsigned(data + w * h * 2 + list2.size()));
@@ -63,11 +73,13 @@ inline std::vector<uint8_t> bayerDng(const std::vector<uint8_t>& list2 = {}, con
         put(604 + 8 * i, 1);
     }
     for (unsigned i = 0; i < 3; ++i) {
-        put(700 + 8 * i, 1);
-        put(704 + 8 * i, 1);
+        put(700 + 8 * i, unsigned(scene.neutral[i] * 1000 + .5));
+        put(704 + 8 * i, 1000);
     }
+    put(730, unsigned(scene.exposure));
+    put(734, 1);
     for (unsigned y = 0; y < h; ++y)
         for (unsigned x = 0; x < w; ++x)
-            put(data + 2 * (y * w + x), 3000 + 300 * x + 12 * y, 2);
+            put(data + 2 * (y * w + x), scene.level ? scene.level(x, y) : 3000 + 300 * x + 12 * y, 2);
     return bytes;
 }
