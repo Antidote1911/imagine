@@ -94,6 +94,49 @@ private slots:
         QCOMPARE(s->history().index(), before);
         QTest::keyClick(c, Qt::Key_Escape);
     }
+
+    // Repère en tirets : un pixel de l'écran sur deux, l'image dans les vides, du noir sur la table de montage (#18989)
+    void dashedGuide422()
+    {
+        MainWindow w;
+        CanvasWidget* c = open(w, 200, 150);
+        QVERIFY(c);
+        Session* s = c->session();
+        const QColor ink(188, 37, 77);
+        ViewExtras e = c->extras();
+        e.prefs.guideColor = ink;
+        e.prefs.guideStyle = 1;
+        c->setExtras(e);
+        s->addGuide({false, 50, std::nullopt}, QStringLiteral("Nouveau repère"));
+        s->addGuide({true, 60, std::nullopt}, QStringLiteral("Nouveau repère"));
+        const auto row = [&](bool vertical, double from, double to) { // les couleurs le long du repère, en points du document
+            const QImage shown = c->grab().toImage();
+            const double ratio = shown.devicePixelRatio();
+            const QPointF a = vertical ? c->fromDoc({60, from}) : c->fromDoc({from, 50}), b = vertical ? c->fromDoc({60, to}) : c->fromDoc({to, 50});
+            QList<QColor> out;
+            const int across = static_cast<int>(std::round(vertical ? a.x() : a.y()) * ratio);
+            const int first = static_cast<int>((vertical ? a.y() : a.x()) * ratio), last = static_cast<int>((vertical ? b.y() : b.x()) * ratio);
+            for (int k = first; k < last; ++k) out << (vertical ? shown.pixelColor(across, k) : shown.pixelColor(k, across));
+            return out;
+        };
+        const auto alternates = [&](const QList<QColor>& line, QColor gap) {
+            if (line.size() < 10) return false;
+            for (int i = 0; i < line.size(); ++i) {
+                const QColor want = (line[0] == ink) == (i % 2 == 0) ? ink : gap;
+                if (line[i] != want) return false;
+            }
+            return true;
+        };
+        QVERIFY(alternates(row(false, 80, 180), Qt::white));
+        QVERIFY(alternates(row(true, 60, 140), Qt::white));
+        QVERIFY(alternates(row(false, 210, 260), Qt::black));
+        QVERIFY(alternates(row(true, -40, -10), Qt::black));
+        // Style Lignes : un trait plein
+        e.prefs.guideStyle = 0;
+        c->setExtras(e);
+        for (const QColor& k : row(false, 80, 180)) QCOMPARE(k, ink);
+        for (const QColor& k : row(false, 210, 260)) QCOMPARE(k, ink);
+    }
 };
 
 static const UiTestsIn<UiTest422ObjetsA> registered;

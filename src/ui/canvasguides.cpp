@@ -1508,10 +1508,32 @@ void CanvasWidget::paintGuides(QPainter& p)
     p.save();
     p.setRenderHint(QPainter::Antialiasing, false);
     const auto line = [&](bool vertical, double position, QColor color, bool dashed, std::optional<Reach> span) {
+        const QPointF s = fromDoc(QPointF(position, position));
+        if (dashed && drag_ != Drag::RulerZero) {
+            // Un pixel de l'écran sur deux ; les vides montrent l'image et sont noirs sur la table de montage (PhotoCraft #18989)
+            const double step = 1 / devicePixelRatioF(), end = vertical ? height() : width();
+            const auto along = [&](double v) { const QPointF q = fromDoc(QPointF(v, v)); return vertical ? q.y() : q.x(); };
+            const double from = span ? std::max(0., along(span->lo)) : 0, to = span ? std::min(end, along(span->hi)) : end;
+            const img::Document& doc = session_->doc();
+            const bool crosses = position >= 0 && position <= (vertical ? doc.width() : doc.height());
+            const auto [low, high] = std::minmax<double>({along(0), along(vertical ? doc.height() : doc.width())});
+            const double across = std::round(vertical ? s.x() : s.y());
+            const auto cell = [&](double at, double length) { return vertical ? QRectF(across, at, 1, length) : QRectF(at, across, length, 1); };
+            const long first = std::lround(std::ceil(from / step)), last = std::lround(std::floor(to / step));
+            QList<QRectF> ink, gaps;
+            for (long k = first; k < last; ++k)
+                if (k % 2 == 0) ink << cell(k * step, step);
+                else if (const double mid = (k + 0.5) * step; !crosses || mid < low || mid > high) gaps << cell(k * step, step);
+            p.setPen(Qt::NoPen);
+            p.setBrush(Qt::black);
+            p.drawRects(gaps);
+            p.setBrush(color);
+            p.drawRects(ink);
+            return;
+        }
         QPen pen(color, 1);
         if (dashed) pen.setStyle(Qt::DashLine);
         p.setPen(pen);
-        const QPointF s = fromDoc(QPointF(position, position));
         const QPointF a = span ? fromDoc(QPointF(span->lo, span->lo)) : QPointF(0, 0), b = span ? fromDoc(QPointF(span->hi, span->hi)) : QPointF(width(), height());
         if (vertical) p.drawLine(QPointF(std::round(s.x()) + 0.5, std::max(0., a.y())), QPointF(std::round(s.x()) + 0.5, std::min<double>(height(), b.y())));
         else p.drawLine(QPointF(std::max(0., a.x()), std::round(s.y()) + 0.5), QPointF(std::min<double>(width(), b.x()), std::round(s.y()) + 0.5));
