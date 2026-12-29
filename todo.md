@@ -100,8 +100,8 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 - [x] Enregistrer sans figer la fenêtre (#2017, #3389), série 441 (`test_442_objetsb.cpp`) : copie figée du document, ancien
       fichier remplacé d'un coup à la fin, Annuler dans la barre d'état. `tests/ui/common.h` met `MainWindow::saveWaitMs` à 60 s :
       un essai qui veut voir l'écriture à part doit le remettre à 0.
-- [ ] Enregistrement encore sur place : actions, lots, ligne de commande, pilotage, réponse à la question de fermeture, PDF,
-      OpenRaster, et Tout enregistrer (liens, scripts et questions se suivent d'un document à l'autre).
+- [ ] Enregistrement encore sur place : actions, lots, ligne de commande, pilotage et Tout enregistrer (liens, scripts et
+      questions se suivent d'un document à l'autre).
 - [x] Enregistrement à part : pourcentage, boîte à la fermeture, PDF et OpenRaster écrits à part, série 446.
 - [ ] Enregistrement à part : pas de préférence pour le désactiver ; PDF, WebP, AVIF et JPEG XL sans pourcentage. Écart voulu : le
       document peut être retouché pendant l'écriture.
@@ -111,7 +111,7 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       le verrou des pixels (#5655) ; texte de PSD sans pixels dessiné à l'ouverture (#1406).
 - [ ] Tout faire apparaître garde la sélection, déplacée avec l'image ; PhotoCraft l'efface avec un masque flou ou un
       agrandissement vers le haut (#30426, écart voulu).
-- [ ] Texte de PSD sans pixels : la ligne de commande, sans moteur de texte, le laisse vide (#1406).
+- [x] Texte de PSD sans pixels : la ligne de commande le dessine (#1406, essai `commandLineDrawsBarePsdText`).
 - [x] Fichiers et boîtes, série 440 (`test_440_fichiers.cpp`, `core_test`) : pas des champs (#11825), touches des espaces de
       travail (#25170), double-clic des curseurs de Paramètres de forme (#3099), Fond nul (#10985), inverse qui déborde (#8651),
       limite de taille nommée (#19829).
@@ -122,7 +122,7 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 - [x] Galerie de filtres : elle avait déjà ses Ctrl+Z, Maj+Ctrl+Z et Ctrl+Y (#18553).
 - [x] Enregistrement : l'échec de la mise sur disque du dossier est signalé (#5420, #9440), série 443.
 - [x] Exportations : l'échec de la mise sur disque du dossier est signalé (#5420), série 444.
-- [ ] Ligne de commande et pilotage : ils ignorent encore cet avis.
+- [x] Ligne de commande et pilotage : ils rendent aussi cet avis, série 446.
 - [x] Remplissage d'après le contenu : aperçu en pixels exacts au-delà de 4096 px (#6530), série 444.
 - [x] Fondu sous Verrouiller la transparence avec la Forme d'historique (#19483), série 442 (`testDissolveHistoryLock`).
 - [x] Texte, série 439 (`test_439_objetsa.cpp`) : mot surligné par l'orthographe (#14188), glyphes récents (#30333), pointeur au
@@ -277,8 +277,9 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       étape d'action refuse aussi le fichier d'un document ouvert et ceux dont viennent ses objets liés et ses métrages.
 - [x] Étapes d'action Photoshop jouées : conditionnelle (33 conditions ; `actions.conditional` en ligne de commande), Enregistrer
       pour le web, orthographe, relevé de mesures, fond d'un plan de travail. Série 435, essais de `test_431_fichiers.cpp`.
-- [ ] Dispersion en Juxtaposer ou Boucler reste gardée sans être jouée, comme dans PhotoCraft ; une branche conditionnelle
-      désignée autrement que par un nom aussi. Images d'animation d'après les calques (#34810) : importée, décochée.
+- [x] Dispersion en Juxtaposer ou Boucler jouée depuis un `.atn`, série 446.
+- [ ] Une branche conditionnelle désignée autrement que par un nom reste gardée sans être jouée. Images d'animation d'après les
+      calques (#34810) : importée, décochée.
 - [ ] Enregistrer pour le web ne s'écrit en `.atn` que si les clés de Photoshop disent tout : ni WebP, ni taille, tranches ou
       tramage choisis.
 - [x] Changer le fond d'un plan de travail dans Propriétés s'enregistre dans une action, série 435.
@@ -427,6 +428,7 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       (7c4ea9af34, 669adaa925) ; Alt + clic droit selon « Développer le groupe de calques au clic » (843480624e) ; infobulles de
       la page Document (dd790daef5).
 - [x] Un second lancement donne ses fichiers à la fenêtre ouverte (#3708, #1540), série 446.
+- [ ] Fenêtre unique : à essayer avec deux vrais lancements depuis un bureau, dans un Flatpak et sous Windows.
 - [ ] Pas porté : Alt + clic pris par le bureau (#1658, #1659). Le nom dans l'onglet quand l'Arrière-plan est actif (#17711) reste
       à mesurer dans Photoshop : PhotoCraft le dit non mesuré.
 - [x] Peinture (`test_424_peinture.cpp`) : encres choisies peintes telles quelles par le Pinceau, le Crayon, le Pot de peinture,
@@ -2564,8 +2566,8 @@ est terminée. Les écarts qui restent sont en section 7.
       reste grisé : c’est un curseur de la barre d’état.
 - [ ] Panneaux Bibliothèques et Scripts
 - [x] Panneau Formes : Créer un groupe, Créer une forme et Supprimer, série 180. Supprimer ne s'annule pas, comme dans PhotoCraft.
-- [ ] Symétrie : les formes d'Ondulation, Cercle, Spirale et Lignes parallèles sont propres à Imagine, à comparer à Photoshop ; le
-      menu ne coche pas le type courbe en vigueur ; la symétrie d'après un calque n'est écrite dans aucun fichier.
+- [x] Symétrie : le menu coche le type courbe, et la symétrie d'après un calque est gardée dans le `.imagine`, série 446.
+- [ ] Symétrie : les formes d'Ondulation, Cercle, Spirale et Lignes parallèles sont propres à Imagine, à comparer à Photoshop.
 - [x] Paramètres de forme : Créer une forme, courbes de réponse et Pinceau mélangeur, série 180.
 - [x] Pinceau mélangeur en 8 bits : calcul en flottants, sélection appliquée une fois au trait, série 291.
 - [ ] Jeux PhotoCraft. Un outil inconnu d'Imagine est laissé de côté et nommé (série 291).
