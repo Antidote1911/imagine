@@ -44,7 +44,7 @@ const std::array kTools{
     ToolInfo{Tool::Crop, QT_TRANSLATE_NOOP("Tools", "Outil Recadrage"), "crop", 'C', true},
     ToolInfo{Tool::PerspectiveCrop, QT_TRANSLATE_NOOP("Tools", "Outil Recadrage perspective"), "ratio", 'C', true},
     ToolInfo{Tool::Slice, QT_TRANSLATE_NOOP("Tools", "Outil Tranche"), "slice", 'C', true},
-    ToolInfo{Tool::SliceSelect, QT_TRANSLATE_NOOP("Tools", "Outil Sélection de tranche"), "slice", 'C', true},
+    ToolInfo{Tool::SliceSelect, QT_TRANSLATE_NOOP("Tools", "Outil Sélection de tranche"), "slice-select", 'C', true},
     ToolInfo{Tool::Frame, QT_TRANSLATE_NOOP("Tools", "Outil Cadre"), "frame", 'K', true},
     ToolInfo{Tool::Eyedropper, QT_TRANSLATE_NOOP("Tools", "Outil Pipette"), "pipette", 'I', true},
     ToolInfo{Tool::ColorSampler, QT_TRANSLATE_NOOP("Tools", "Outil de prélèvement de couleur"), "crosshair", 'I', true},
