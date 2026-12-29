@@ -2906,17 +2906,29 @@ void OptionsBar::refreshShapeAppearance(const ShapePage& p)
         static_cast<LengthSpin*>(p.strokeWidth)->follow();
         p.strokeWidth->setValue(s.strokeWidth);
     }
-    {
-        const QSignalBlocker b1(p.width), b2(p.height);
-        p.width->setEnabled(shapeSize_.has_value());
-        p.height->setEnabled(shapeSize_.has_value());
-        for (QDoubleSpinBox* f : {p.width, p.height}) static_cast<LengthSpin*>(f)->useUnits(shapeLine_ && shapeSize_);
-        p.keepRatio->setEnabled(!shapeLine_);
-        p.width->setValue(shapeSize_ ? shapeSize_->width() : 0);
-        p.height->setValue(shapeSize_ ? shapeSize_->height() : 0);
-    }
+    showShapeSize(p);
     static const char* dashText[] = {"———", "– – –", "· · · ·", "– · – ·"};
     p.strokeType->setText(QString::fromUtf8(dashText[std::clamp(s.strokeDash, 0, 3)]));
+}
+
+void OptionsBar::showShapeSize(const ShapePage& p)
+{
+    const bool drawn = penDraft_ && ToolState::pathTool(tools_->tool); // une forme en cours se lit, sans se régler
+    const std::optional<QSizeF> size = drawn ? penDraft_ : shapeSize_;
+    const QSignalBlocker b1(p.width), b2(p.height);
+    p.width->setEnabled(size && !drawn);
+    p.height->setEnabled(size && !drawn);
+    for (QDoubleSpinBox* f : {p.width, p.height}) static_cast<LengthSpin*>(f)->useUnits(shapeLine_ && shapeSize_ && !drawn);
+    p.keepRatio->setEnabled(!shapeLine_);
+    p.width->setValue(size ? size->width() : 0);
+    p.height->setValue(size ? size->height() : 0);
+}
+
+void OptionsBar::setPenDraftSize(std::optional<QSizeF> size)
+{
+    if (penDraft_ == size) return;
+    penDraft_ = size;
+    for (const ShapePage& p : penShapePages_) showShapeSize(p);
 }
 
 void OptionsBar::askResetTools()

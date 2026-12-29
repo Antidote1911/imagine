@@ -77,7 +77,12 @@ public:
     static std::vector<std::pair<QString, QColor>> pathColors(); // couleurs nommées des tracés, « Par défaut » en tête
 private:
     void pathAlignButtons(class QHBoxLayout* l);   // Alignement et Disposition des tracés
+public:
+    void setPenDraftSize(std::optional<QSizeF> size); // la forme qu'une plume dessine : L et H la montrent (PhotoCraft #12907)
+private:
+    std::optional<QSizeF> penDraft_;
     struct ShapePage;
+    void showShapeSize(const ShapePage& p);
     void shapeAppearanceRow(ShapePage& page);       // Fond, Contour, L et H (formes et plumes en mode Forme)
     void refreshShapeAppearance(const ShapePage& p); // leurs valeurs d'après les réglages
 public:

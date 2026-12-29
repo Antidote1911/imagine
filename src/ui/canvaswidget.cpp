@@ -4767,6 +4767,7 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
         if (freeform_.back() != point) {
             freeformStraights_.push_back(freeform_.size());
             freeform_.push_back(point);
+            emit penDraftChanged();
         }
         drag_ = Drag::Freeform;
         update();
@@ -12361,7 +12362,9 @@ void CanvasWidget::penEnd(bool chosen)
         penEnds_.push_back({tools_->tool, session_->editedPath(), penSub_, penKept_, penBase_, h.index() >= 0 ? h.stateId(h.index()) : 0,
                             p->subpaths[static_cast<size_t>(penSub_)].closed});
     }
-    if (std::exchange(penSub_, -1) >= 0 && chosen && currentPath()) session_->setActivePath(session_->editedPath());
+    const bool drew = std::exchange(penSub_, -1) >= 0;
+    if (drew && chosen && currentPath()) session_->setActivePath(session_->editedPath());
+    if (drew) emit penDraftChanged();
 }
 
 // Annuler jusque dans un tracé fini le rend à l'outil qui l'a dessiné ; les annulations suivantes en ôtent les points un à un, et
@@ -13759,7 +13762,10 @@ void CanvasWidget::pathDrag(QPointF docPos, Qt::KeyboardModifiers mods)
 {
     if (drag_ == Drag::Freeform) {
         const img::PathPoint point{docPos.x(), docPos.y()};
-        if (freeform_.empty() || freeform_.back() != point) freeform_.push_back(point);
+        if (freeform_.empty() || freeform_.back() != point) {
+            freeform_.push_back(point);
+            emit penDraftChanged();
+        }
         update();
         return;
     }
@@ -14118,7 +14124,22 @@ void CanvasWidget::cancelFreeform()
     if (drag_ == Drag::Freeform) drag_ = Drag::None;
     freeform_.clear();
     freeformStraights_.clear();
+    emit penDraftChanged();
     update();
+}
+
+// La taille, le long de ses courbes, de la forme qu'une plume dessine : celle que les champs L et H montrent (PhotoCraft #12907)
+std::optional<QSizeF> CanvasWidget::penDraftSize() const
+{
+    img::Path drawn;
+    if (!freeform_.empty()) {
+        img::Subpath& s = drawn.subpaths.emplace_back();
+        for (const img::PathPoint& p : freeform_) s.knots.push_back({p, p, p});
+    } else if (const img::Path* p = penSub_ >= 0 && tools_->penShape ? currentPath() : nullptr; p && penSub_ < static_cast<int>(p->subpaths.size())) {
+        drawn.subpaths.push_back(p->subpaths[static_cast<size_t>(penSub_)]);
+    } else return std::nullopt;
+    const auto b = drawn.curveBounds();
+    return b ? QSizeF((*b)[2] - (*b)[0], (*b)[3] - (*b)[1]) : QSizeF(0, 0);
 }
 
 void CanvasWidget::retractFreeform()
@@ -14137,6 +14158,7 @@ void CanvasWidget::finishFreeform()
     drag_ = Drag::None;
     const auto points = std::exchange(freeform_, {});
     const auto straight = std::exchange(freeformStraights_, {});
+    emit penDraftChanged();
     update();
     if (points.size() < 2) return;
     // Le seuil de fermeture est un carré de 3 px écran par axe (PhotoCraft #12830).

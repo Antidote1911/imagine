@@ -238,6 +238,7 @@ public:
     bool hasDraft() const { return polygon_ || draft_.isOpen() || pquad_ || !pclicks_.empty(); }
     // Outils de tracé (tests) : sous-tracé en cours de tracé, points choisis
     int penSubpath() const { return penSub_; }
+    std::optional<QSizeF> penDraftSize() const; // la forme en cours d'une plume en mode Forme ; rien sans elle
     const std::set<std::pair<int, int>>& pathSelection() const { return pathSel_; }
     // Fin du tracé en cours (Entrée, Échap, changement d'outil)
     void endPath();
@@ -725,6 +726,7 @@ signals:
     void layerMarqueeChanged(); // le cadre qui choisit des calques commence, change de taille ou s'en va
     void cropMoved(); // le cadre change pendant un glisser ou un réglage du cadre de départ
     void rulerChanged();
+    void penDraftChanged(); // le tracé à main levée en cours a changé
     void removeWaitingChanged(int strokes);
     void contentMoveBoxChanged(bool up); // boîte de Transformer en cas de dépôt posée ou retirée
     void rulerMenuRequested(QPoint globalPos);

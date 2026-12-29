@@ -408,6 +408,9 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
             QTimer::singleShot(0, this, &MainWindow::placeNextFile);
     });
     connect(canvas, &CanvasWidget::rulerChanged, this, &MainWindow::rulerChanged);
+    connect(canvas, &CanvasWidget::penDraftChanged, this, [this, canvas] {
+        if (canvas == currentCanvas()) optionsBar_->setPenDraftSize(tools_.penShape ? canvas->penDraftSize() : std::nullopt);
+    });
     connect(canvas, &CanvasWidget::rulerMenuRequested, this, [this](QPoint at) {
         QMenu menu(this);
         addRulerUnits(&menu);

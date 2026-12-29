@@ -1061,6 +1061,7 @@ void MainWindow::syncShapeOptions()
     const bool selection = tools_.tool == Tool::PathSelection || tools_.tool == Tool::DirectSelection;
     if (!pen && !selection && std::find(std::begin(shapeTools), std::end(shapeTools), tools_.tool) == std::end(shapeTools)) return;
     CanvasWidget* c = currentCanvas();
+    optionsBar_->setPenDraftSize(c && pen ? c->penDraftSize() : std::nullopt); // la forme en cours passe avant celle du calque
     const img::Layer* l = c ? c->session()->doc().activeLayer() : nullptr;
     // L et H : la taille du calque de forme choisi
     std::optional<QSizeF> size;
