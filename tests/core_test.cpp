@@ -1236,7 +1236,8 @@ static void testRawHighlights456()
             const double level = (disc(x, y) ? Levels{.6, 1, .6} : around)[size_t(color(x, y))];
             return unsigned(level * .85 * 65535 * (1 - (x == 64 && y == 49 ? 0 : 1 + (x * 7 + y * 13) % 11) * .0004));
         }, {.5, 1, .5}, -2});
-        CHECK(spread(at(noisy, method, 64, 48)) < .03);
+        const auto pile = at(noisy, method, 64, 48);
+        CHECK(spread(pile) < .03 && std::abs(std::ranges::max(pile) - .3) < .015);
         // Tout saturé : blanc, au plus haut de la balance
         const auto all = at(shot({1, 1, 1}, around), method, 64, 48);
         CHECK(spread(all) < .01 && std::abs(all[1] - .5) < .01);
