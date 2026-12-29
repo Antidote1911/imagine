@@ -12038,16 +12038,74 @@ bool Session::toggleClippingAt(int i)
     return true;
 }
 
+namespace {
+void rasterizeWhole(img::Layer& l, const img::Rect& bounds)
+{
+    l.text.reset(); // le texte n'est plus modifiable : ses pixels restent
+    l.smart.reset(); // l'objet dynamique devient ses pixels
+    if (l.fill) img::rasterizeFill(l, bounds);
+    img::rasterizeShapeStroke(l, bounds); // le masque vectoriel aussi, puis le contour par-dessus, comme dans Photoshop (Pixelliser › Calque)
+}
+
+// Le fond devient des pixels, le masque vectoriel reste
+void rasterizeFillOnly(img::Layer& l, const img::Rect& bounds)
+{
+    img::rasterizeFill(l, bounds);
+    l.shape = false;
+    l.stroke.reset();
+}
+} // namespace
+
+bool Session::rasterizes(const img::Layer& l, RasterizeKind kind)
+{
+    switch (kind) {
+    case RasterizeKind::Layer: return l.fill || l.vmask || l.text || l.smart;
+    case RasterizeKind::Type: return bool(l.text);
+    case RasterizeKind::Shape: return l.shape;
+    case RasterizeKind::FillContent: return bool(l.fill);
+    }
+    return false;
+}
+
+bool Session::rasterizeSelected(RasterizeKind kind)
+{
+    bool any = false, plainFill = false;
+    const img::Rect bounds = doc_.bounds();
+    for (const int i : doc_.selectedLayers()) {
+        img::Layer& l = doc_.layer(i);
+        if (!rasterizes(l, kind)) continue;
+        any = true;
+        if (kind == RasterizeKind::Type) l.text.reset();
+        else if (kind == RasterizeKind::FillContent && l.vmask) rasterizeFillOnly(l, bounds);
+        else plainFill = true, rasterizeWhole(l, bounds);
+    }
+    if (!any) return false;
+    if (doc_.activePath == kLayerPath && !(doc_.activeLayer() && doc_.activeLayer()->vmask)) doc_.activePath = -1;
+    editingMask_ = false;
+    emit layersChanged();
+    emit pathsChanged();
+    emit pixelsChanged(docRect());
+    switch (kind) {
+    case RasterizeKind::Type: commit(tr("Pixelliser le calque de texte")); break;
+    case RasterizeKind::Shape: commit(tr("Pixelliser la forme")); break;
+    case RasterizeKind::FillContent:
+        if (!plainFill) {
+            commit(tr("Pixelliser le fond"));
+            break;
+        }
+        [[fallthrough]];
+    case RasterizeKind::Layer: commit(tr("Pixelliser le calque")); break;
+    }
+    return true;
+}
+
 bool Session::rasterize(bool all)
 {
     bool any = false;
     for (int i = 0; i < doc_.layerCount(); ++i) {
         img::Layer& l = doc_.layer(i);
-        if ((!all && i != doc_.activeOrNone()) || (!l.fill && !l.vmask && !l.text && !l.smart)) continue;
-        l.text.reset(); // le texte n'est plus modifiable : ses pixels restent
-        l.smart.reset(); // l'objet dynamique devient ses pixels
-        if (l.fill) img::rasterizeFill(l, doc_.bounds());
-        img::rasterizeShapeStroke(l, doc_.bounds()); // le masque vectoriel aussi, puis le contour par-dessus, comme dans Photoshop (Pixelliser › Calque)
+        if ((!all && i != doc_.activeOrNone()) || !rasterizes(l, RasterizeKind::Layer)) continue;
+        rasterizeWhole(l, doc_.bounds());
         any = true;
     }
     if (!any) return false;
@@ -12108,9 +12166,7 @@ bool Session::rasterizePart(RasterizePart part, bool commitNow, const QString& n
         break;
     case RasterizePart::Fill: // le fond devient des pixels, le masque vectoriel reste
         if (!l->fill) return false;
-        img::rasterizeFill(*l, doc_.bounds());
-        l->shape = false;
-        l->stroke.reset();
+        rasterizeFillOnly(*l, doc_.bounds());
         label = tr("Pixelliser le fond");
         break;
     case RasterizePart::VectorMask: { // le masque vectoriel devient (ou rejoint) le masque de fusion

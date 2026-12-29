@@ -8962,7 +8962,7 @@ private slots:
         pick({a, b, c, pixels}, pixels);
         for (const char* id : {"type.convertToShape", "type.rasterizeTypeLayer", "type.convertToParagraphText", "type.convertToPointText", "type.convertTextShape"})
             QVERIFY2(act(id)->isEnabled(), id);
-        QVERIFY(!act("type.createWorkPath")->isEnabled() && !act("layer.rasterize.type")->isEnabled());
+        QVERIFY(!act("type.createWorkPath")->isEnabled() && act("layer.rasterize.type")->isEnabled());
         pick({a, pixels}, pixels);
         QVERIFY(act("type.createWorkPath")->isEnabled() && !act("type.convertToPointText")->isEnabled());
         pick({pixels}, pixels);

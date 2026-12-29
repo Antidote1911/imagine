@@ -882,7 +882,11 @@ void MainWindow::updateActions()
         bool anyFill = false;
         if (s)
             for (const img::Layer& l : s->doc().layers()) anyFill = anyFill || l.fill;
-        commands_[QStringLiteral("layer.rasterize.fillContent")]->setEnabled(active && active->fill);
+        // Un des calques choisis s'y prête (PhotoCraft #2244)
+        const auto rasterizes = [s](Session::RasterizeKind kind) {
+            return s && std::ranges::any_of(s->doc().selectedLayers(), [s, kind](int i) { return Session::rasterizes(s->doc().layer(i), kind); });
+        };
+        commands_[QStringLiteral("layer.rasterize.fillContent")]->setEnabled(rasterizes(Session::RasterizeKind::FillContent));
         // Calques vidéo : créer demande un document, le reste un calque vidéo actif ; Rendu vidéo, autre chose que l'arrière-plan
         const bool layered = s && s->doc().color.format.mode != img::ColorMode::Indexed && s->doc().color.format.mode != img::ColorMode::Bitmap;
         commands_[QStringLiteral("layer.videoLayers.newBlankVideoLayer")]->setEnabled(layered); // PhotoCraft #30672
@@ -905,7 +909,7 @@ void MainWindow::updateActions()
         commands_[QStringLiteral("layer.rasterize.video")]->setEnabled(started);
         commands_[QStringLiteral("file.export.renderVideo")]->setEnabled(
             s && std::ranges::any_of(s->doc().layers(), [](const img::Layer& l) { return !l.background; }));
-        commands_[QStringLiteral("layer.rasterize.layer")]->setEnabled(active && (active->fill || active->vmask || active->text || active->smart));
+        commands_[QStringLiteral("layer.rasterize.layer")]->setEnabled(rasterizes(Session::RasterizeKind::Layer));
         commands_[QStringLiteral("layer.rasterize.layer")]->setText(s && s->doc().selectedLayers().size() > 1 ? tr("Calques") : tr("Calque")); // PhotoCraft #30597
         // Objets dynamiques : la plupart des commandes demandent un objet actif ; les objets liés, un objet lié
         const img::SmartObject* sm = active ? active->smart.get() : nullptr;
@@ -982,7 +986,7 @@ void MainWindow::updateActions()
         }
         // Menu Texte : sur le calque de texte actif
         const img::TextContent* text = active ? active->text.get() : nullptr;
-        commands_[QStringLiteral("layer.rasterize.type")]->setEnabled(text);
+        commands_[QStringLiteral("layer.rasterize.type")]->setEnabled(rasterizes(Session::RasterizeKind::Type));
         // Conversions : sur tous les calques de texte choisis, même si un calque de pixels est actif ; un tracé de travail
         // ne vient que d'un seul (PhotoCraft #27881)
         // Un seul calque entièrement verrouillé les refuse tous. Pixelliser ne regarde que le verrou du calque, pas celui de
@@ -1160,7 +1164,7 @@ void MainWindow::updateActions()
         // Un texte et une forme choisis ensemble : ni l'un ni l'autre actif ne la propose (PhotoCraft #30596)
         const std::vector<int> two = s ? s->doc().selectedLayers() : std::vector<int>{};
         const bool mixed = two.size() == 2 && ((s->doc().layer(two[0]).text && s->doc().layer(two[1]).shape) || (s->doc().layer(two[0]).shape && s->doc().layer(two[1]).text));
-        commands_[QStringLiteral("layer.rasterize.shape")]->setEnabled(active && active->shape && !mixed);
+        commands_[QStringLiteral("layer.rasterize.shape")]->setEnabled(rasterizes(Session::RasterizeKind::Shape) && !mixed);
         commands_[QStringLiteral("layer.rasterize.vectorMask")]->setEnabled(active && active->vmask);
         bool anyText = false;
         if (s)

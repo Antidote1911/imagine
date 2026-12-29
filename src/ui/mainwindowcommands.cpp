@@ -411,16 +411,11 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
              if (s && s->canAdjust() && !s->filterMaskKept()) runGradientMap(this, s, colors[0], colors[1]);
          }}},
         {QStringLiteral("layer.createClippingMask"), {[this] { if (Session* s = idleSession()) s->toggleClipping(); }}},
-        {QStringLiteral("layer.rasterize.fillContent"), {[this] {
-             // Calque de forme : seul le fond devient des pixels, la forme reste en masque vectoriel
-             if (Session* s = idleSession()) {
-                 if (s->doc().activeLayer() && s->doc().activeLayer()->vmask) s->rasterizePart(Session::RasterizePart::Fill);
-                 else s->rasterize(false);
-             }
-         }}},
-        {QStringLiteral("layer.rasterize.layer"), {[this] { if (Session* s = idleSession()) s->rasterize(false); }}},
-        {QStringLiteral("layer.rasterize.shape"), {[this] { if (Session* s = idleSession()) s->rasterizePart(Session::RasterizePart::Shape); }}},
-        {QStringLiteral("layer.rasterize.type"), {[this] { if (Session* s = idleSession()) s->rasterizePart(Session::RasterizePart::Text); }}},
+        // Calque de forme : seul le fond devient des pixels, la forme reste en masque vectoriel
+        {QStringLiteral("layer.rasterize.fillContent"), {[this] { if (Session* s = idleSession()) s->rasterizeSelected(Session::RasterizeKind::FillContent); }}},
+        {QStringLiteral("layer.rasterize.layer"), {[this] { if (Session* s = idleSession()) s->rasterizeSelected(Session::RasterizeKind::Layer); }}},
+        {QStringLiteral("layer.rasterize.shape"), {[this] { if (Session* s = idleSession()) s->rasterizeSelected(Session::RasterizeKind::Shape); }}},
+        {QStringLiteral("layer.rasterize.type"), {[this] { if (Session* s = idleSession()) s->rasterizeSelected(Session::RasterizeKind::Type); }}},
         {QStringLiteral("type.rasterizeTypeLayer"), {[this] { if (Session* s = idleSession(); s && !textsLocked(textCommandLayers(), true)) s->rasterizeTexts(textCommandLayers()); }}},
         {QStringLiteral("type.antiAlias.none"), {[this] { setTextAntialias(img::TextContent::AntiAlias::None); }}},
         {QStringLiteral("type.antiAlias.sharp"), {[this] { setTextAntialias(img::TextContent::AntiAlias::Sharp); }}},

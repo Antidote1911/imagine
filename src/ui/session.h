@@ -941,7 +941,7 @@ public:
     // sinon un nouveau calque « base N » va au-dessus du calque actif, ou du plus haut des calques choisis (#17516). Son
     // index ; le masque est la sélection (retirée), sinon blanc
     int liveGradientLayer(const img::FillContent& fill, const QString& base);
-    // Calque › Pixellisation : le calque de remplissage actif (ou tous) devient un calque de pixels
+    // Calque › Pixellisation › Tous les calques, ou le seul calque actif
     bool rasterize(bool all);
     // Calque › Créer un masque d'écrêtage / Annuler le masque d'écrêtage (Ctrl+Alt+G) sur le calque actif
     bool toggleClipping();
@@ -1233,6 +1233,10 @@ public:
     // Calque › Pixellisation › Forme, Fond, Masque vectoriel
     enum class RasterizePart { Shape, Fill, VectorMask, Text, SmartObject };
     bool rasterizePart(RasterizePart part, bool commitNow = true, const QString& name = {}); // name : celui de l'étape
+    // Les commandes du sous-menu Pixellisation, sur tous les calques choisis qu'elles concernent, en une étape (PhotoCraft #2244)
+    enum class RasterizeKind { Layer, Type, Shape, FillContent };
+    static bool rasterizes(const img::Layer& l, RasterizeKind kind);
+    bool rasterizeSelected(RasterizeKind kind);
     bool rasterizeSmartObjects(const std::vector<int>& layers); // en une étape
     void setActivePath(int index);
     // Le tracé de travail non choisi se montre et se modifie quand même par les outils de tracé (PhotoCraft work_path_shown),
