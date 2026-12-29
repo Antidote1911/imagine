@@ -5197,6 +5197,11 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
             emit refused(tr("Le calque cible n'est pas pris en charge. Créez un nouveau calque, sélectionnez Échantillonner tous les calques, puis réessayez."));
             return;
         }
+        // Les Yeux rouges nomment ce que n'est pas un calque de réglage ou de filtre (PhotoCraft #12574)
+        if (shown && !layer->group && tools_->tool == Tool::RedEye) {
+            emit refused(tr("Impossible d'utiliser l'outil Yeux rouges : la cible n'est pas un calque de pixels."));
+            return;
+        }
         // Le Correcteur ne nomme le groupe comme source que s'il en lit les pixels : Echantillonnée, Calque actif et un point
         // défini dans la source de duplication active (PhotoCraft #13090)
         const bool healsGroup = tools_->tool == Tool::Healing && !tools_->heal.usePattern && tools_->heal.sample == CloneSample::Current &&
@@ -5263,14 +5268,12 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
             emit refused(tr("L'outil Yeux rouges ne fonctionne que dans les modes en couleurs, pas en CMJN, en niveaux de gris ni en couleurs indexées. Convertissez l'image en couleurs RVB pour l'utiliser."));
             return;
         }
-        // Refus de PhotoCraft (target_refusal) : masque ou calque de réglage, plusieurs calques
-        const img::Layer* target = session_->doc().activeLayer();
-        if (session_->grayTarget() || (target && (target->adjustment || target->filterLayer))) {
-            emit message(tr("Impossible d'utiliser l'outil Yeux rouges : la cible n'est pas un calque de pixels."));
+        if (session_->grayTarget()) {
+            emit refused(tr("Impossible d'utiliser l'outil Yeux rouges : la cible n'est pas un calque de pixels."));
             return;
         }
         if (session_->doc().selectedLayers().size() > 1) {
-            emit message(tr("Impossible d'utiliser l'outil Yeux rouges : plusieurs calques sont sélectionnés."));
+            emit refused(tr("Impossible d'utiliser l'outil Yeux rouges : plusieurs calques sont sélectionnés."));
             return;
         }
         drag_ = Drag::RedEye;
