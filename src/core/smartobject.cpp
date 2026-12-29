@@ -1481,6 +1481,11 @@ bool convertToSmartObject(Document& doc, const std::string& backgroundName, bool
         if (doc.comps.lastState) retarget(*doc.comps.lastState);
         retargetMockups(layers, original.uid, out.uid); // une maquette garde son fond (PhotoCraft retarget_inputs)
         remapDisplaceLinks(layers, {{original.uid, out.uid}});
+        // Ses variables et ses tranches le suivent aussi (PhotoCraft retarget_layer_refs)
+        for (VariableDef& v : doc.variables.defs)
+            if (v.layer == original.uid) v.layer = out.uid;
+        for (Slice& s : doc.slices)
+            if (s.layerUid == original.uid) s.layerUid = out.uid;
     }
     doc.restore(std::move(layers), active);
     return true;

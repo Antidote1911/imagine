@@ -13768,8 +13768,12 @@ bool Session::moveSmartFilter(int i, int from, int to)
 
 bool Session::canTransferSmartFilters(int from, int filter, int to) const
 {
-    const auto smart = [this](int i) { return i >= 0 && i < doc_.layerCount() && doc_.layer(i).smart && !(doc_.layer(i).allLocks() & img::LockAll); };
-    if (from == to || !smart(from) || !smart(to)) return false;
+    const auto open = [this](int i) { return i >= 0 && i < doc_.layerCount() && !(doc_.layer(i).allLocks() & img::LockAll); };
+    if (from == to || !open(from) || !open(to) || !doc_.layer(from).smart) return false;
+    // Des pixels, un texte, une forme ou un remplissage deviennent un objet dynamique en les recevant (PhotoCraft #12991)
+    const img::Layer& target = doc_.layer(to);
+    const img::ColorMode mode = doc_.color.format.mode;
+    if (!target.smart && (target.group || target.adjustment || target.filterLayer || mode == img::ColorMode::Bitmap || mode == img::ColorMode::Indexed)) return false;
     const auto& filters = doc_.layer(from).smart->filters;
     if (filters.empty() || filter >= static_cast<int>(filters.size())) return false;
     // Une maquette et un filtre lu sans son calcul ne valent que pour leur objet
@@ -13781,6 +13785,38 @@ bool Session::transferSmartFilters(int from, int filter, int to, bool copy)
 {
     finishLate();
     if (!canTransferSmartFilters(from, filter, to)) return false;
+    // Un refus ne touche pas au document : une pièce qui flotte flotte encore
+    if (!doc_.layer(to).smart) {
+        const img::Layer& target = doc_.layer(to);
+        if (target.text)
+            for (const img::VariableDef& v : doc_.variables.defs)
+                if (v.layer == target.uid && v.kind == img::VarKind::Text) {
+                    emit refused(tr("La variable de remplacement de texte « %1 » ne marcherait plus sur un objet dynamique. Retirez-la d'abord.").arg(QString::fromStdString(v.name)));
+                    return false;
+                }
+        const auto converted = [&]() -> std::optional<img::Document> {
+            img::Document d = doc_;
+            d.setActive(to);
+            if (!img::convertToSmartObject(d, tr("Calque 0").toStdString(), true)) return std::nullopt;
+            // Le même rang, et sa place parmi les calques choisis
+            if (!doc_.hasActive()) d.deselectLayers();
+            else d.setActive(doc_.active());
+            for (const int i : doc_.selectedLayers()) d.setLayerSelected(i, true);
+            return d;
+        };
+        auto d = converted();
+        if (!d) {
+            emit refused(tr("Le calque est vide."));
+            return false;
+        }
+        const auto state = history_.stateId(history_.index());
+        beforeTargetChange();
+        syncFilterMask();
+        if (state != history_.stateId(history_.index()) && (!canTransferSmartFilters(from, filter, to) || !(d = converted()))) return false; // un travail en cours vient de finir
+        if (to == doc_.activeOrNone()) editingMask_ = false;
+        doc_ = std::move(*d);
+        emit pixelsChanged(docRect());
+    }
     syncFilterMask();
     const img::SmartObject source = *doc_.layer(from).smart;
     img::Layer there = doc_.layer(to), here = doc_.layer(from);

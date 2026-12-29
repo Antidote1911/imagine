@@ -30245,6 +30245,10 @@ Use higher values to reduce the shakiness of brush strokes</translation>
         <translation>The layer is empty.</translation>
     </message>
     <message>
+        <source>La variable de remplacement de texte « %1 » ne marcherait plus sur un objet dynamique. Retirez-la d'abord.</source>
+        <translation>The Text Replacement variable “%1” would stop working on a smart object. Remove it first.</translation>
+    </message>
+    <message>
         <source>Remplacer le contenu du cadre</source>
         <translation>Replace Frame Contents</translation>
     </message>
