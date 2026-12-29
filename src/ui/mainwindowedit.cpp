@@ -1793,6 +1793,7 @@ void MainWindow::purge(int what)
         exactClip().layers.reset();
         exactClip().color.reset();
     }
+    if (what == 3) img::forgetSmartStages();
     if (what == 2 || what == 3)
         for (int i = 0; i < tabs_->count(); ++i)
             if (auto* c = canvasAt(i); c && !c->isTransforming()) c->session()->purgeHistory();

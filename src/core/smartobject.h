@@ -16,9 +16,12 @@
 #include "warp.h"
 
 #include <array>
+#include <concepts>
 #include <memory>
 #include <optional>
 #include <string>
+#include <type_traits>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -35,6 +38,22 @@ struct FilterArea : Rect {
 };
 using PlaneFilter = std::function<Rect(Plane&, const FilterArea&, const Mask&)>;
 
+// Le calcul d'un filtre dynamique. Son numéro, neuf à chaque calcul posé, suit ses copies : le même numéro, c'est le même calcul
+class SmartCalculation : public PlaneFilter {
+public:
+    SmartCalculation() = default;
+    template <class F>
+        requires(std::constructible_from<PlaneFilter, F> && !std::derived_from<std::remove_cvref_t<F>, SmartCalculation>)
+    SmartCalculation(F&& f) : PlaneFilter(std::forward<F>(f)), id_(*this ? newId() : 0)
+    {
+    }
+    uint64_t id() const { return id_; } // 0 : aucun
+
+private:
+    static uint64_t newId();
+    uint64_t id_ = 0;
+};
+
 // Filtre dynamique : un filtre du menu Filtre posé sur un objet dynamique, refait à chaque rendu (Photoshop). Les
 // réglages sont ceux de sa boîte de dialogue, relevés dans l'ordre des champs : l'interface reconstruit le calcul
 // (fn) d'après la commande et ces réglages. Options de fusion : le résultat du filtre fondu sur ce qu'il a reçu.
@@ -47,7 +66,7 @@ struct SmartFilter {
     bool visible = true;
     // Le calcul, comme une commande du menu Filtre sur un calque : pixels, zone de travail, sélection (vide : tout) ;
     // vide : filtre ignoré au rendu
-    PlaneFilter fn;
+    SmartCalculation fn;
     // Calque › Convertir en maquette : la Dispersion de la maquette et son ombrage (core/mockup.h), calculés ici sans fn
     std::shared_ptr<const Mockup> mockup;
     std::optional<Displacement> displacement; // carte incorporée, indépendante du fichier ou du document d’origine
@@ -131,6 +150,13 @@ Layer smartContentsImage(const SmartObject& sm, const std::shared_ptr<const Docu
 void adoptSmartProfiles(Document& doc);
 // Oublie l'image gardée d'un contenu : la prochaine demande la recalcule. Rend ce qu'elle tenait, à libérer
 std::vector<std::shared_ptr<const void>> forgetSmartContents(const std::vector<const Document*>& contents);
+// L'objet placé et le résultat de chacun de ses filtres sont gardés : changer un filtre ne refait que lui et les suivants (PhotoCraft,
+// stack_cache). Les plus anciens partent au-delà de smartStageBudget, ou avec leur contenu
+size_t smartStageBytes();
+size_t smartStageBudget(std::optional<size_t> set = {}); // set : pour les essais ; rend l'ancien
+uint64_t smartFiltersRun(); // combien de filtres dynamiques ont été calculés
+// Oublie ces résultats, ou seulement (unused) ceux dont l'objet n'existe plus. Rend ce qu'ils tenaient, à libérer
+std::vector<std::shared_ptr<const void>> forgetSmartStages(bool unused = false);
 // Les calques que combine un Mode d'empilement : les visibles du niveau supérieur, ou de l'unique groupe (PhotoCraft #770)
 std::vector<int> stackFrames(const Document& doc);
 // L'image d'un document entier, au format host

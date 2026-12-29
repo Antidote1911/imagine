@@ -45173,6 +45173,7 @@ static void testHistoryScratch()
         }
         CHECK(h.jumpTo(last, d));
         object.reset();
+        forgetSmartStages(); // comme l'interface avant d'écrire : les étapes gardées partagent des tuiles
         CHECK(spill(h) > 0);
         CHECK(h.layersAt(last - 2)->front().smart.get() == seen && contentsAway(*seen->contents) > 0);
         int left = 0, gone = 0;

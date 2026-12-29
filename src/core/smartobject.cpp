@@ -530,12 +530,162 @@ static Layer placedContents(const SmartObject& sm, const std::shared_ptr<const D
     return cur;
 }
 
+namespace {
+// Ce dont dépend une étape d'un rendu, en plus de ses filtres
+struct StageSource {
+    std::weak_ptr<const Document> contents;
+    std::optional<StackStat> stack;
+    Resample sampling;
+    std::vector<std::variant<Homography, Warp>> steps;
+    IccProfilePtr profile;
+    std::shared_ptr<const DocumentColor> host;
+    Rect canvas;
+    bool placing;
+    ColorSettings colors;
+
+    bool operator==(const StageSource& o) const
+    {
+        const auto sameStep = [](const auto& s, const auto& t) {
+            if (s.index() != t.index()) return false;
+            if (const auto* h = std::get_if<Homography>(&s)) return h->m == std::get<Homography>(t).m;
+            return std::get<Warp>(s) == std::get<Warp>(t);
+        };
+        const auto held = contents.lock();
+        return held && held == o.contents.lock() && stack == o.stack && sampling == o.sampling && canvas == o.canvas && placing == o.placing &&
+               (host == o.host || (host && o.host && *host == *o.host)) && sameProfile(profile, o.profile) && colors == o.colors &&
+               std::ranges::equal(steps, o.steps, sameStep);
+    }
+};
+
+struct SmartStage {
+    Plane image;
+    Rect extent; // où les filtres suivants répètent les bords
+};
+
+struct StageEntry {
+    std::shared_ptr<const StageSource> source;
+    std::vector<std::shared_ptr<const SmartFilter>> filters; // déjà appliqués ; aucun : l'objet placé
+    SmartStage stage;
+    size_t bytes = 0;
+    bool last = false; // le résultat de toute la pile, pas encore resservi
+};
+
+std::mutex stageMutex;
+std::vector<StageEntry> stages; // la plus récente à la fin
+size_t stageBudget = size_t(768) << 20; // comme PhotoCraft
+std::atomic<uint64_t> filtersRun = 0;
+
+// Le calcul de ce filtre ne dépend que de ce que compare sameStep : ni d'une carte liée à un autre calque, ni d'un module externe
+bool keepsStage(const SmartFilter& f)
+{
+    if (f.displacement) return !f.displacement->link;
+    return f.mockup || (f.fn.id() && f.command != "plugin.run");
+}
+
+bool sameStep(const SmartFilter& f, const SmartFilter& g)
+{
+    if (f.mockup || g.mockup || f.displacement || g.displacement) return f.sameSettings(g);
+    return f.fn.id() == g.fn.id() && f.command == g.command && f.blend == g.blend && f.opacity == g.opacity && filterMove(f.values) == filterMove(g.values);
+}
+
+size_t stageSize(const Plane& p)
+{
+    size_t n = 0;
+    for (const auto& [key, t] : p.pixels.tiles()) {
+        n += t->px.size();
+        if (t->native) n += t->native->px.size();
+        if (t->nativeProxy) n += t->nativeProxy->size();
+    }
+    return n;
+}
+
+// L'étape la plus avancée qui convient à ces filtres, et combien elle en a déjà
+std::optional<std::pair<size_t, SmartStage>> keptStage(const StageSource& source, const std::vector<const SmartFilter*>& filters, size_t most)
+{
+    const std::lock_guard lock(stageMutex);
+    size_t best = stages.size();
+    for (size_t i = 0; i < stages.size(); ++i) {
+        const StageEntry& e = stages[i];
+        if (e.filters.size() > most || (best < stages.size() && e.filters.size() <= stages[best].filters.size())) continue;
+        if (!std::ranges::equal(e.filters, std::span(filters).first(e.filters.size()), [](const auto& f, const SmartFilter* g) { return sameStep(*f, *g); })) continue;
+        if (*e.source == source) best = i;
+    }
+    if (best == stages.size()) return std::nullopt;
+    StageEntry e = std::move(stages[best]);
+    stages.erase(stages.begin() + static_cast<std::ptrdiff_t>(best));
+    e.last = false;
+    stages.push_back(std::move(e));
+    return std::pair(stages.back().filters.size(), stages.back().stage);
+}
+
+void keepStage(const std::shared_ptr<const StageSource>& source, std::vector<std::shared_ptr<const SmartFilter>> filters, const SmartStage& stage, bool last)
+{
+    StageEntry e{source, std::move(filters), stage, stageSize(stage.image), last};
+    std::vector<StageEntry> gone; // libérées hors du verrou
+    const std::lock_guard lock(stageMutex);
+    if (e.bytes > stageBudget) return;
+    const auto drop = [&gone](std::vector<StageEntry>::iterator it) {
+        gone.push_back(std::move(*it));
+        return stages.erase(it);
+    };
+    // Les résultats successifs d'un même réglage ne s'accumulent pas
+    for (auto it = stages.begin(); it != stages.end();)
+        it = it->source->contents.expired() || (last && it->last && *it->source == *source) ? drop(it) : it + 1;
+    // Celui de toute la pile part le premier : c'est en général l'image du calque
+    stages.insert(last ? stages.begin() : stages.end(), std::move(e));
+    size_t held = 0;
+    for (const StageEntry& s : stages) held += s.bytes;
+    while (held > stageBudget || stages.size() > 64) {
+        held -= stages.front().bytes;
+        drop(stages.begin());
+    }
+}
+} // namespace
+
+uint64_t SmartCalculation::newId()
+{
+    static std::atomic<uint64_t> next = 0;
+    return ++next;
+}
+
+size_t smartStageBytes()
+{
+    const std::lock_guard lock(stageMutex);
+    size_t held = 0;
+    for (const StageEntry& e : stages) held += e.bytes;
+    return held;
+}
+
+size_t smartStageBudget(std::optional<size_t> set)
+{
+    const std::lock_guard lock(stageMutex);
+    return set ? std::exchange(stageBudget, *set) : stageBudget;
+}
+
+uint64_t smartFiltersRun() { return filtersRun; }
+
+std::vector<std::shared_ptr<const void>> forgetSmartStages(bool unused)
+{
+    std::vector<std::shared_ptr<const void>> out;
+    const std::lock_guard lock(stageMutex);
+    std::erase_if(stages, [&](StageEntry& e) {
+        if (unused && !e.source->contents.expired()) return false;
+        out.push_back(std::make_shared<const StageEntry>(std::move(e)));
+        return true;
+    });
+    return out;
+}
+
+static std::optional<std::pair<Plane, Rect>> filteredContents(Layer& out, const SmartObject& sm, const std::shared_ptr<const DocumentColor>& host, bool placing,
+                                                              std::optional<Rect> clip, bool given = false);
+static void maskSmartFilters(Layer& placed, const std::pair<Plane, Rect>& run, const SmartObject& sm);
+
 static void renderSmart(Layer& l, bool placing, std::optional<Rect> clip = {})
 {
     if (!l.smart) return;
     SmartObject sm = folded(l);
-    Layer cur = placedContents(sm, l.pixels.color(), placing, clip);
-    applySmartFilters(cur, sm);
+    Layer cur;
+    if (const auto run = filteredContents(cur, sm, l.pixels.color(), placing, clip)) maskSmartFilters(cur, *run, sm);
     l.pixels = cur.pixels;
     l.x = cur.x;
     l.y = cur.y;
@@ -668,68 +818,101 @@ std::vector<std::string> smartFilterValues(const Layer& l, int index)
     return folded(l).filters[static_cast<size_t>(index)].values;
 }
 
-// Les filtres visibles de l'objet, sans son masque filtrant. Rend les pixels d'avant et la zone que dose le masque ; rien si
-// aucun filtre ne s'est appliqué
-static std::optional<std::pair<Plane, Rect>> runSmartFilters(Layer& placed, const SmartObject& sm)
+static PlaneFilter filterCalculation(const SmartFilter& f)
 {
-    if (!sm.filtersEnabled) return {};
-    const auto fnOf = [](const SmartFilter& f) -> PlaneFilter {
-        if (f.mockup) return [m = f.mockup](Plane& p, const Rect& r, const Mask&) {
-            applyMockup(p, r, *m);
-            return r;
-        };
-        if (f.displacement && f.displacement->link) return [settings = *f.displacement](Plane& p, const Rect& r, const Mask&) {
-            const auto map = displacementMap(settings);
-            if (!map) return Rect{};
-            return applyFilter(p, r, {}, false, [&](FloatImage& px, int w, int h, int x0, int y0) {
-                displacePlaced(px, w, h, {0, 0, w, h}, settings.link->frame.translated(-x0, -y0), *map, static_cast<float>(settings.horizontal),
-                               static_cast<float>(settings.vertical), settings.wrap);
-            }, false, FilterReach::Source, {FilterSamples::Channels, {}, {}});
-        };
-        if (f.displacement) return [settings = *f.displacement](Plane& p, const Rect& r, const Mask&) {
-            return applyFilter(p, r, {}, false, [&](FloatImage& px, int w, int h, int, int) {
-                displace(px, w, h, {0, 0, w, h}, settings);
-            }, false, FilterReach::Source, {FilterSamples::Channels, {}, {}});
-        };
-        if (f.fn) return f.fn;
-        return resolveFilter(f);
+    if (f.mockup) return [m = f.mockup](Plane& p, const Rect& r, const Mask&) {
+        applyMockup(p, r, *m);
+        return r;
     };
-    if (std::none_of(sm.filters.begin(), sm.filters.end(), [](const SmartFilter& f) { return f.visible; })) return {};
-    const Rect content = contentBounds(placed);
-    Rect extent = content;
-    if (!sm.filterCanvas.empty()) extent = extent.united(sm.filterCanvas);
+    if (f.displacement && f.displacement->link) return [settings = *f.displacement](Plane& p, const Rect& r, const Mask&) {
+        const auto map = displacementMap(settings);
+        if (!map) return Rect{};
+        return applyFilter(p, r, {}, false, [&](FloatImage& px, int w, int h, int x0, int y0) {
+            displacePlaced(px, w, h, {0, 0, w, h}, settings.link->frame.translated(-x0, -y0), *map, static_cast<float>(settings.horizontal),
+                           static_cast<float>(settings.vertical), settings.wrap);
+        }, false, FilterReach::Source, {FilterSamples::Channels, {}, {}});
+    };
+    if (f.displacement) return [settings = *f.displacement](Plane& p, const Rect& r, const Mask&) {
+        return applyFilter(p, r, {}, false, [&](FloatImage& px, int w, int h, int, int) {
+            displace(px, w, h, {0, 0, w, h}, settings);
+        }, false, FilterReach::Source, {FilterSamples::Channels, {}, {}});
+    };
+    if (f.fn) return f.fn;
+    return resolveFilter(f);
+}
+
+// Le contenu placé et ses filtres visibles, sans le masque filtrant. Rend les pixels d'avant et la zone que dose le masque ; rien
+// si aucun filtre ne s'est appliqué. given : out est déjà le contenu placé, et rien n'est gardé
+static std::optional<std::pair<Plane, Rect>> filteredContents(Layer& out, const SmartObject& sm, const std::shared_ptr<const DocumentColor>& host, bool placing,
+                                                              std::optional<Rect> clip, bool given)
+{
+    std::vector<const SmartFilter*> filters;
+    if (sm.filtersEnabled)
+        for (const SmartFilter& f : sm.filters)
+            if (f.visible) filters.push_back(&f);
+    if (filters.empty()) {
+        if (!given) out = placedContents(sm, host, placing, clip);
+        return {};
+    }
+    // Les étapes gardées : jusqu'au premier filtre dont le résultat peut changer sans ses réglages
+    const bool keeps = !given && sm.contents;
+    const size_t kept = !keeps ? 0 : static_cast<size_t>(std::ranges::find_if(filters, [](const SmartFilter* f) { return !keepsStage(*f); }) - filters.begin());
+    const auto source = std::make_shared<const StageSource>(
+        StageSource{sm.contents, sm.stackMode, sm.sampling(), sm.steps, sm.hostProfile, host, sm.filterCanvas, placing, colorSettings()});
+    const auto deepest = kept ? keptStage(*source, filters, kept) : std::nullopt;
+    SmartStage placed;
+    if (auto first = keeps ? keptStage(*source, filters, 0) : std::nullopt) {
+        placed = std::move(first->second);
+        static_cast<Plane&>(out) = placed.image;
+    } else {
+        if (!given) out = placedContents(sm, host, placing, clip);
+        placed = {out, contentBounds(out).united(sm.filterCanvas)};
+        if (keeps && !deepest) keepStage(source, {}, placed, false); // elle ne chasse pas l'étape dont on part
+    }
+    const Rect content = contentBounds(out);
+    Rect extent = placed.extent;
     if (extent.empty()) return {};
-    const Plane original = placed; // tuiles partagées : sans copie
-    bool any = false;
-    for (const SmartFilter& f : sm.filters) {
-        if (!f.visible) continue;
-        const auto fn = fnOf(f);
+    size_t done = 0;
+    if (deepest && deepest->first) {
+        done = deepest->first;
+        static_cast<Plane&>(out) = deepest->second.image;
+        extent = deepest->second.extent;
+    }
+    bool any = done > 0;
+    std::vector<std::shared_ptr<const SmartFilter>> applied;
+    for (size_t i = 0; i < filters.size(); ++i) {
+        const SmartFilter& f = *filters[i];
+        if (i < kept) applied.push_back(std::make_shared<const SmartFilter>(f));
+        if (i < done) continue;
+        const auto fn = filterCalculation(f);
         if (!fn) continue;
         any = true;
-        const Plane before = placed;
+        ++filtersRun;
+        const Plane before = out;
         // Les textures remplissent le cadre du contenu placé, même s’il déborde du document.
         // Comme dans PhotoCraft (filter_bounds), le motif ne dépend pas des filtres précédents.
         const bool texture = f.command == "filter.render.clouds" || f.command == "filter.render.differenceClouds" || f.command == "filter.render.fibers";
         const Rect area = texture && !content.empty() ? content : extent;
         const auto [dx, dy] = followsMoves(f) ? filterMove(f.values) : std::array<int, 2>{0, 0};
         if (dx || dy) { // comme à la place du réglage
-            placed.x -= dx, placed.y -= dy;
-            fn(placed, FilterArea(area.translated(-dx, -dy), content.translated(-dx, -dy), sm.filterCanvas), Mask{});
-            placed.x += dx, placed.y += dy;
+            out.x -= dx, out.y -= dy;
+            fn(out, FilterArea(area.translated(-dx, -dy), content.translated(-dx, -dy), sm.filterCanvas), Mask{});
+            out.x += dx, out.y += dy;
         } else {
-            fn(placed, FilterArea(area, content, sm.filterCanvas), Mask{});
+            fn(out, FilterArea(area, content, sm.filterCanvas), Mask{});
         }
         if (f.blend != BlendMode::Normal || f.opacity != 255) {
             // Options de fusion : le résultat fondu sur ce que le filtre a reçu, comme Édition › Atténuer
-            Plane out = before;
-            fadePixels(out, before, placed, f.opacity, f.blend);
-            static_cast<Plane&>(placed) = out; // une déformation peut avoir changé l'origine
+            Plane faded = before;
+            fadePixels(faded, before, out, f.opacity, f.blend);
+            static_cast<Plane&>(out) = faded; // une déformation peut avoir changé l'origine
         }
         // Elle emmène des pixels hors du cadre : le masque filtrant les dose aussi, et les filtres suivants les voient
-        if (isWarpFilter(f)) extent = extent.united(contentBounds(placed));
+        if (isWarpFilter(f)) extent = extent.united(contentBounds(out));
+        if (i < kept) keepStage(source, applied, {out, extent}, i + 1 == filters.size());
     }
     if (!any) return {};
-    return std::pair(original, extent.united(original.bounds()));
+    return std::pair(placed.image, extent.united(placed.image.bounds()));
 }
 
 // Masque filtrant : entre les pixels d'avant les filtres (noir) et ceux d'après (blanc), sur la partie area. Rend cette partie,
@@ -813,12 +996,17 @@ static std::vector<Rect> tileParts(const Rect& area, int x, int y)
     return parts;
 }
 
+// placed : l'objet filtré, dosé ici par son masque filtrant
+static void maskSmartFilters(Layer& placed, const std::pair<Plane, Rect>& run, const SmartObject& sm)
+{
+    if (!sm.filterMask || !sm.filterMask->enabled) return;
+    const Plane filtered = placed;
+    mixFilterMask(placed.pixels, run.first, filtered, *sm.filterMask, tileParts(run.second, placed.x, placed.y), true);
+}
+
 void applySmartFilters(Layer& placed, const SmartObject& sm)
 {
-    const auto run = runSmartFilters(placed, sm);
-    if (!run || !sm.filterMask || !sm.filterMask->enabled) return;
-    const Plane filtered = placed;
-    mixFilterMask(placed.pixels, run->first, filtered, *sm.filterMask, tileParts(run->second, placed.x, placed.y), true);
+    if (const auto run = filteredContents(placed, sm, placed.pixels.color(), false, {}, true)) maskSmartFilters(placed, *run, sm);
 }
 
 FilterMaskRender::FilterMaskRender(const Layer& l, const Rect& canvas)
@@ -866,8 +1054,8 @@ static void shareTiles(TileBuffer& b, const TileBuffer& from)
 void FilterMaskRender::prepare()
 {
     if (!object_.smart) return;
-    Layer placed = placedContents(*object_.smart, object_.pixels.color(), false, {});
-    if (auto run = runSmartFilters(placed, *object_.smart)) {
+    Layer placed;
+    if (auto run = filteredContents(placed, *object_.smart, object_.pixels.color(), false, {})) {
         without_ = std::move(run->first);
         area_ = run->second;
     }

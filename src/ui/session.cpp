@@ -14175,7 +14175,7 @@ std::optional<Session::SmartLive> Session::beginSmartLivePreview()
                 std::vector<Filter> filters;
                 for (const PartialFilter& f : steps) filters.push_back(f.make(scale));
                 return [filters, fades](img::Plane& p, const img::FilterArea& area, const img::Mask&) {
-                    for (size_t i = 0; i < filters.size(); ++i) { // comme applySmartFilters
+                    for (size_t i = 0; i < filters.size(); ++i) { // comme filteredContents (core/smartobject.cpp)
                         const img::Plane before = p;
                         filters[i](p, area, {});
                         if (fades[i].blend == img::BlendMode::Normal && fades[i].opacity == 255) continue;
@@ -14629,6 +14629,7 @@ Session::~Session()
 {
     dropLate();
     livePool_.waitForDone();
+    if (qApp) QTimer::singleShot(0, qApp, [] { img::forgetSmartStages(true); }); // une fois ses objets dynamiques partis
 }
 
 // Un geste, une touche, une fermeture : le document qu'ils trouvent est celui d'après le rendu. Regarder l'image ou les menus
