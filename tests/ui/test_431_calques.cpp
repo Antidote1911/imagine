@@ -58,6 +58,73 @@ private slots:
         w.currentCanvas()->cancelTransform();
         w.dropDocuments();
     }
+
+    // Suppr, Retour arrière ou la corbeille, une ligne de filtre dynamique choisie : le filtre s'en va, pas l'objet (PhotoCraft #4751)
+    void deleteRemovesThePickedFilter()
+    {
+        MainWindow w;
+        w.show();
+        Session* s = w.newDocument(80, 60, true)->session();
+        s->addLayer();
+        s->doc().activeLayer()->pixels.fillRect({10, 10, 40, 30}, {200, 40, 30, 255});
+        s->commit(QStringLiteral("Remplir"));
+        w.command(QStringLiteral("layer.smartObjects.convertToSmartObject"))->trigger();
+        const int object = s->doc().active();
+        QVERIFY(s->doc().layer(object).smart);
+        const auto fill = [&] {
+            s->editSmartFilters(object, QStringLiteral("Filtres"), [](img::SmartObject& sm) {
+                sm.filters.clear();
+                for (const char* name : {"Un", "Deux", "Trois"}) {
+                    img::SmartFilter f;
+                    f.command = "filter.blur.average";
+                    f.name = name;
+                    sm.filters.push_back(f);
+                }
+            });
+            QTest::qWait(20);
+        };
+        const auto names = [&] {
+            QStringList out;
+            for (const auto& f : s->doc().layer(object).smart->filters) out << QString::fromStdString(f.name);
+            return out.join(u' ');
+        };
+        fill();
+        auto* panel = w.findChild<LayersPanel*>();
+        auto* list = panel->findChild<QListWidget*>();
+        auto* trash = panel->findChild<QToolButton*>(QStringLiteral("deleteLayerButton"));
+        QTRY_VERIFY(rowOf(list, QStringLiteral("Deux")) > 0);
+        const int layers = s->doc().layerCount();
+        const auto key = [&](Qt::Key k) {
+            QWidget* target = QApplication::focusWidget() ? QApplication::focusWidget() : list;
+            QTest::keyClick(target, k);
+            QTest::qWait(20);
+        };
+        press(list, rowOf(list, QStringLiteral("Deux")));
+        key(Qt::Key_Delete);
+        QCOMPARE(s->doc().layerCount(), layers);
+        QCOMPARE(names(), QStringLiteral("Un Trois"));
+        // La corbeille de même, puis « Filtres dynamiques » : tous
+        press(list, rowOf(list, QStringLiteral("Un")));
+        trash->click();
+        QCOMPARE(names(), QStringLiteral("Trois"));
+        fill();
+        press(list, rowOf(list, QStringLiteral("Filtres dynamiques")));
+        key(Qt::Key_Backspace);
+        QVERIFY(names().isEmpty() && s->doc().layerCount() == layers);
+        // Un calque verrouillé garde son filtre, et n'est pas supprimé
+        fill();
+        press(list, rowOf(list, QStringLiteral("Deux")));
+        s->doc().layer(object).locks = img::LockAll;
+        key(Qt::Key_Delete);
+        QVERIFY(s->doc().layerCount() == layers && names() == QStringLiteral("Un Deux Trois"));
+        s->doc().layer(object).locks = 0;
+        // Un clic sur l'objet lui-même oublie la ligne : Suppr supprime le calque
+        press(list, rowOf(list, QStringLiteral("Deux")));
+        press(list, rowOf(list, QString::fromStdString(s->doc().layer(object).name)));
+        key(Qt::Key_Delete);
+        QCOMPARE(s->doc().layerCount(), layers - 1);
+        w.dropDocuments();
+    }
 };
 
 static const UiTestsIn<UiTest431Calques> registered;

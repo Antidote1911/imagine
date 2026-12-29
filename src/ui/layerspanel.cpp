@@ -1332,6 +1332,7 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
                     endEyes(true);
                 });
             }
+            if (const QModelIndex row = indexAt(event->position().toPoint()); event->button() == Qt::LeftButton && row.row() != panel->pickedFilterRow()) panel->pickFilter({});
             // Sur un autre membre de la sélection, seul un clic terminé doit écarter ses voisins.
             // Le glisser peut partir de n’importe lequel des calques sélectionnés.
             const QModelIndex at = indexAt(event->position().toPoint());
@@ -2437,7 +2438,7 @@ bool LayersPanel::eventFilter(QObject* watched, QEvent* event)
 // Un clic sur la corbeille agit sur la vignette ciblée. Le dépôt d’une ligne, lui, vise la ligne.
 void LayersPanel::deleteTarget()
 {
-    if (!session_) return;
+    if (!session_ || deletePickedFilter()) return;
     if (session_->editingFilterMask()) {
         const Session::Later later(session_);
         session_->editSmartFilters(session_->doc().active(), tr("Supprimer le masque filtrant"), [](img::SmartObject& sm) { sm.filterMask.reset(); });
@@ -2723,6 +2724,36 @@ bool LayersPanel::droppedFxOnTrash(uint64_t uid, int code)
         else o.filters.erase(o.filters.begin() + k);
         if (o.filters.empty()) o.filterMask.reset();
     });
+}
+
+int LayersPanel::pickedFilterRow() const
+{
+    const img::Layer* l = session_ && filterPick_ ? session_->doc().activeLayer() : nullptr;
+    if (!l || l->uid != filterPick_->first || !l->smart || session_->doc().selectedLayers().size() > 1 || session_->editingFilterMask() || !list_->isVisible()) return -1;
+    for (size_t row = 0; row < rows_.size() && row < effects_.size(); ++row)
+        if (rows_[row] == session_->doc().active() && effects_[row] == filterPick_->second) return static_cast<int>(row);
+    return -1;
+}
+
+void LayersPanel::pickFilter(std::optional<std::pair<uint64_t, int>> pick)
+{
+    const int before = pickedFilterRow();
+    filterPick_ = pick;
+    const int now = pickedFilterRow();
+    if (before == now) return;
+    if (before >= 0) list_->item(before)->setData(kSelectedRole, false);
+    if (now >= 0) list_->item(now)->setData(kSelectedRole, true);
+}
+
+// Suppr ou la corbeille avec une ligne de filtre dynamique choisie : ce filtre s'en va, pas l'objet ; « Filtres dynamiques » les
+// ôte tous. Un calque verrouillé garde tout (PhotoCraft #4751)
+bool LayersPanel::deletePickedFilter()
+{
+    if (pickedFilterRow() < 0) return false;
+    const auto [uid, code] = *filterPick_;
+    pickFilter({});
+    droppedFxOnTrash(uid, code);
+    return true;
 }
 
 QRect LayersPanel::previewDrop(int row, QPoint pos, bool copy)
@@ -3121,7 +3152,7 @@ void LayersPanel::rebuild()
                 e->setData(kShownRole, shown);
                 e->setData(kDepthRole, l.depth);
                 e->setData(kClipRole, 0);
-                e->setData(kSelectedRole, i != doc.activeOrNone() && doc.isSelected(i));
+                e->setData(kSelectedRole, i != doc.activeOrNone() ? doc.isSelected(i) : filterPick_ == std::pair(l.uid, code) && !session_->editingFilterMask());
                 return e;
             };
             QListWidgetItem* head = addRow(tr("Filtres dynamiques"), -3, sm.filtersEnabled, true);
@@ -3151,6 +3182,7 @@ void LayersPanel::rebuild()
         }
     }
     if (list_->count() > static_cast<int>(rows_.size())) trimRows(static_cast<int>(rows_.size()));
+    if (pickedFilterRow() < 0) filterPick_.reset(); // sa ligne n'est plus montrée
     // L'image d'un cadre partage sa ligne. Un autre enfant masqué par un groupe fermé n'a pas de ligne.
     auto at = std::find(rows_.begin(), rows_.end(), doc.activeOrNone());
     if (at == rows_.end()) {
@@ -3486,6 +3518,8 @@ void LayersPanel::clicked(int row, Click what, Qt::KeyboardModifiers mods)
     default: break;
     }
     if (code >= kMaskRowBase) k = code - kMaskRowBase;
+    const bool filterRow = what == Click::Row || what == Click::SmartFilterEdit || what == Click::SmartFilterOptions;
+    if (!filterRow) pickFilter({});
     // L'Arrière-plan n'a pas de transparence à charger : un simple clic (PhotoCraft #7165)
     if (what == Click::SelectPixels && session_->doc().layer(i).background) what = Click::LayerThumb, mods = {};
     if (what == Click::SelectPixels || what == Click::SelectMask || what == Click::SelectVectorMask) {
@@ -3614,6 +3648,7 @@ void LayersPanel::clicked(int row, Click what, Qt::KeyboardModifiers mods)
         session_->setActiveLayer(i);
         const img::Layer& l = session_->doc().layer(i);
         if (!l.smart) return;
+        if (filterRow) pickFilter({{l.uid, code}});
         if (what == Click::FilterMask) session_->setEditingFilterMask(true);
         else if (what == Click::FilterMaskToggle && l.smart->filterMask) {
             const bool on = !l.smart->filterMask->enabled;

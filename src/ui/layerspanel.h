@@ -141,6 +141,7 @@ public:
     QRect fxDropMark(uint64_t uid, int code, QPoint pos) const { return fxDrop(uid, code, pos).mark; }
     bool dropFx(uint64_t uid, int code, QPoint pos, bool copy);
     bool droppedFxOnTrash(uint64_t uid, int code);
+    bool deletePickedFilter(); // la ligne choisie parmi les filtres dynamiques, ou tous ; faux sans une telle ligne
     void toggleFxList(uint64_t uid);
     void maskReleased(uint64_t uid);
     bool dropMask(int from, int to, bool vector, bool copy); // avec la question quand un masque ou un tracé est déjà là
@@ -248,6 +249,9 @@ private:
     // −1 : ligne du calque ; −2 : « Effets » ; −3 : « Filtres dynamiques » ; −10 − k : filtre dynamique k ; sinon
     // index de l'effet dans le style
     std::vector<int> effects_;
+    std::optional<std::pair<uint64_t, int>> filterPick_; // la ligne de filtre dynamique choisie seule : son calque, et son code dans effects_
+    int pickedFilterRow() const; // -1 : aucune, ou elle n'est plus montrée
+    void pickFilter(std::optional<std::pair<uint64_t, int>> pick);
     void smartFilterMenu(int layer, int code, QPoint globalPos); // clic droit sur une ligne de filtre dynamique
     QVariantList filterState() const; // chaque document garde son filtre (PhotoCraft #11554)
     void setFilterState(const QVariantList& state); // vide : Type, rien d'activé

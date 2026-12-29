@@ -21,6 +21,7 @@
 #include "imageio.h"
 #include "imagepick.h"
 #include "infopanel.h"
+#include "layerspanel.h"
 #include "opacityfield.h"
 #include "patternpicker.h"
 #include "psdfiles.h"
@@ -179,6 +180,7 @@ void MainWindow::deleteKey()
     QAction* command = commands_.value(QLatin1String(id));
     if (!command || !command->isEnabled()) return;
     if (!quick && currentCanvas()->deleteDrawnPath()) return;
+    if (!quick && id == std::string_view("layer.delete") && layersPanel_->deletePickedFilter()) return;
     const QScopedValueRollback toColors(deleteToColors_, quick), byKey(deleteByKey_, true);
     command->trigger();
 }
