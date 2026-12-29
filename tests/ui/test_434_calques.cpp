@@ -341,6 +341,32 @@ private slots:
         w.dropDocuments();
     }
 
+    // Bouton d'un groupe d'outils tenu puis quitté : la liste s'ouvre tout de suite
+    void draggingOffAToolOpensItsGroup()
+    {
+        MainWindow w;
+        w.show();
+        w.setTool(Tool::Eraser);
+        QToolButton* button = nullptr;
+        for (auto* b : w.toolBox()->findChildren<QToolButton*>())
+            if (b->menu() && b->isChecked() && b->isVisible()) button = b;
+        QVERIFY(button);
+        QTest::mousePress(button, Qt::LeftButton, {}, button->rect().center());
+        QTest::mouseMove(button, button->rect().center() + QPoint(3, 0));
+        QVERIFY(!button->menu()->isVisible());
+        QTest::mouseMove(button, QPoint(button->width() + 20, 10));
+        QVERIFY(button->menu()->isVisible());
+        QMenu* menu = button->menu();
+        QAction* last = menu->actions().last();
+        const QPoint on = menu->actionGeometry(last).center();
+        QTest::mouseMove(menu, on);
+        QMouseEvent move(QEvent::MouseMove, on, menu->mapToGlobal(on), Qt::NoButton, Qt::LeftButton, {});
+        QApplication::sendEvent(menu, &move);
+        QTest::mouseRelease(menu, Qt::LeftButton, {}, on);
+        QTRY_VERIFY(!menu->isVisible());
+        QVERIFY(w.tools().tool != Tool::Eraser);
+    }
+
     // Améliorer le contour : aperçu réduit, le contour ne dépasse pas l'image
     void selectAndMaskAntsStayOnTheImage()
     {
