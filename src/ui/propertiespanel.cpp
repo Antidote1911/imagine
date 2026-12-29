@@ -2252,15 +2252,14 @@ public:
     using QDoubleSpinBox::QDoubleSpinBox;
     QValidator::State validate(QString& text, int& pos) const override
     {
-        return QDoubleSpinBox::validate(text, pos) == QValidator::Acceptable ? QValidator::Acceptable : QValidator::Intermediate; // fixup() la reprend
+        return !otherSign(text) && QDoubleSpinBox::validate(text, pos) == QValidator::Acceptable ? QValidator::Acceptable : QValidator::Intermediate; // fixup() la reprend
     }
     void fixup(QString& text) const override
     {
         QString typed = text;
         if (typed.endsWith(suffix())) typed.chop(suffix().size());
         bool number = false;
-        double v = locale().toDouble(typed.trimmed(), &number);
-        if (!number) v = typed.trimmed().replace(QLatin1Char(','), QLatin1Char('.')).toDouble(&number);
+        const double v = otherSign(typed) ? 0 : locale().toDouble(typed.trimmed(), &number);
         number = number && std::isfinite(v);
         text = textFromValue(number ? std::clamp(v, minimum(), maximum()) : value()) + suffix();
         if (number && v >= minimum() && v <= maximum()) return;
@@ -2278,6 +2277,10 @@ public:
             box->open();
         });
     }
+
+private:
+    // Le séparateur décimal de l'autre usage annule la saisie : « 12.5 » en français (PhotoCraft #31690)
+    bool otherSign(const QString& text) const { return text.contains(locale().decimalPoint() == QLatin1String(",") ? QLatin1Char('.') : QLatin1Char(',')); }
 };
 
 } // namespace
