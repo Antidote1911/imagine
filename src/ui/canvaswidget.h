@@ -1782,6 +1782,16 @@ private:
     void zoomToolAt(double zoom, QPointF anchor); // zoom de l'outil, qui prévient la fenêtre
     bool fitPending_ = true;
     bool openActual_ = false;
+    // L'ajustement de l'ouverture : refait si la fenêtre change encore de taille avant tout geste (canvasopenfit)
+    struct OpenFit {
+        QSize window;
+        double zoom;
+        QPointF centre; // du document, au milieu de la vue
+    };
+    std::optional<OpenFit> openFit_;
+    QPointer<QObject> openFitWatch_;
+    void openFit();
+    QPointF viewCentre() const { return centredAt_ ? (QPointF(*centredAt_) - offset_) / zoom_ : QPointF(); }
 
     Drag drag_ = Drag::None;
     QPointF lastPos_;

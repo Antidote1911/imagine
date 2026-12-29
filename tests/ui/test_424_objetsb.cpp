@@ -209,6 +209,34 @@ private slots:
         c->session()->setUnsaved(false);
     }
 
+    // L'ajustement de l'ouverture est refait quand la fenêtre change encore de taille, jusqu'au premier geste (PhotoCraft #24491)
+    void openFitFollowsTheWindow()
+    {
+        MainWindow w;
+        QVERIFY(shown(w));
+        CanvasWidget* c = w.newDocument(4000, 3000, true);
+        QTRY_VERIFY(c->width() > 100);
+        const double zoom = c->zoom();
+        w.resize(1500, 1100);
+        QTRY_VERIFY(c->zoom() > zoom);
+        const double wide = c->zoom();
+        c->fitToWindow();
+        QCOMPARE(c->zoom(), wide);
+        QTest::keyClick(c, Qt::Key_Shift);
+        w.resize(1200, 900);
+        QCoreApplication::processEvents();
+        QCOMPARE(c->zoom(), wide);
+        // Une vue déplacée garde sa place sans autre geste
+        CanvasWidget* d = w.newDocument(4000, 3000, true);
+        QTRY_VERIFY(d->width() > 100);
+        d->zoomTo(1, QRectF(d->viewRect()).center());
+        w.resize(1500, 1100);
+        QCoreApplication::processEvents();
+        QCOMPARE(d->zoom(), 1.0);
+        c->session()->setUnsaved(false);
+        d->session()->setUnsaved(false);
+    }
+
     // Un clic du milieu ferme l'onglet, l'actif reste ; relâché ailleurs, rien
     void middleClickClosesTab()
     {

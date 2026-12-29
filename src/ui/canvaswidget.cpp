@@ -2099,16 +2099,55 @@ void CanvasWidget::takeStackSize()
     followSize();
 }
 
+namespace {
+// Le premier appui, cran de molette ou touche dans l'application finit les ajustements d'ouverture encore suivis
+class FirstInput final : public QObject {
+public:
+    FirstInput(QObject* parent, std::function<void()> done) : QObject(parent), done_(std::move(done)) { qApp->installEventFilter(this); }
+
+protected:
+    bool eventFilter(QObject*, QEvent* e) override
+    {
+        switch (e->type()) {
+        case QEvent::MouseButtonPress: case QEvent::MouseButtonDblClick: case QEvent::KeyPress: case QEvent::ShortcutOverride: case QEvent::Wheel:
+        case QEvent::TabletPress: case QEvent::TouchBegin: case QEvent::NativeGesture:
+            if (const auto done = std::exchange(done_, nullptr)) {
+                done();
+                deleteLater();
+            }
+            break;
+        default: break;
+        }
+        return false;
+    }
+
+private:
+    std::function<void()> done_;
+};
+} // namespace
+
+void CanvasWidget::openFit()
+{
+    fitToWindow();
+    if (openActual_) zoomActual();
+}
+
 void CanvasWidget::resizeEvent(QResizeEvent*)
 {
     if (gl_) gl_->setGeometry(rect());
+    // Au lancement, la fenêtre peut encore changer de taille après l'ajustement : il est refait, tant que la vue n'a pas bougé et que
+    // rien n'a été touché. Une vue qui change seule de taille, sa fenêtre non, garde son zoom (PhotoCraft #24491)
+    const bool again = openFit_ && window()->size() != openFit_->window;
+    if (openFit_ && (zoom_ != openFit_->zoom || QLineF(viewCentre(), openFit_->centre).length() * zoom_ > 1)) openFit_.reset();
     followSize();
-    if (fitPending_ && width() > 50 && height() > 50) {
-        fitToWindow();
-        if (openActual_) zoomActual();
+    const bool first = fitPending_ && width() > 50 && height() > 50;
+    if (first || (again && openFit_)) {
+        openFit();
         fitPending_ = false;
     }
     emit viewChanged();
+    if (first || openFit_) openFit_ = OpenFit{window()->size(), zoom_, viewCentre()};
+    if (first && !openFitWatch_) openFitWatch_ = new FirstInput(this, [this] { openFit_.reset(); });
 }
 
 QRect CanvasWidget::brushCursorRect(QPointF pos) const
