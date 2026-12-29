@@ -40,6 +40,14 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 ### Après la version 0.47.0
 
+- [x] Affichage (`test_419_objetsb.cpp`) : barre des tâches hors des règles et des barres de défilement (#16231), place épinglée
+      gardée (#19762) ; pointeur de la Tranche (#26608), division refusée au-delà de 10 000 morceaux (#1020) ; zoom tapé, avec
+      rapports et alerte ; Règle (#12033, #11989) ; noms d'historique du comptage (#11763) ; menu des onglets flottants (#20773) ;
+      préférence Défilement au-delà des bords.
+- [ ] Défilement au-delà des bords : désactivé par défaut, activé dans PhotoCraft ; mesurer l'effet avant de changer. Libellé
+      français à vérifier dans Photoshop.
+- [ ] Centre d'une très petite boîte de transformation (#11247). Titres de PhotoCraft repérés, pas encore comparés : #12768,
+      #20532, #20771, #10934, #6172, #1787, #11686 à #11690, #13595, #8653, #18533, #9731, #11252, #12590.
 - [x] Fichiers (`test_419_fichiers.cpp`) : Ouvrir sous › Photoshop Raw (#14051) ; Alignement automatique dans un `.atn` (#14201),
       pas essayé sur un fichier de Photoshop ; Calques vers fichiers (#13966, #13967, #13968, #15201) ; droplet qui passe les
       fichiers non-images (#13717) ; Exportation rapide en JPEG progressif (#13825) ; sélection retirée quand la zone de travail
@@ -1752,8 +1760,8 @@ est terminée. Les écarts qui restent sont en section 7.
 - [x] Styles de calque. « Définir par défaut » persiste après fermeture d’Imagine.
       « Rétablir les valeurs par défaut » retrouve le réglage de l’effet courant.
 - [x] Repères. Ctrl + clic ou Maj + clic avec l’outil Déplacement permet d’en choisir plusieurs.
-- [ ] Les règles sont dessinées par-dessus la vue. Dans Photoshop, elles la bordent.
-      Le magnétisme ne s’applique pas encore au lasso ni au pinceau.
+- [x] Les règles bordent la vue, comme dans Photoshop : série 419, `test_419_objetsb.cpp`.
+- [ ] Le magnétisme ne s'applique pas encore au lasso ni au pinceau.
 - [x] Tranches. Le type « Tableau » est conservé et exporté comme une image, règle de PhotoCraft.
 - [ ] Sélection d'objet et Sujet utilisent GrabCut et la saillance de PhotoCraft. Photoshop emploie un modèle appris.
 
@@ -1993,12 +2001,9 @@ est terminée. Les écarts qui restent sont en section 7.
 - [x] Plume libre. Fermeture au relâchement et reprise du dernier point.
 - [x] Plume libre. Segments droits avec Alt au milieu du tracé.
 - [ ] Outil Plan de travail. Comme dans PhotoCraft, les trois autres options de l’engrenage restent grisées.
-- [ ] Barre des tâches contextuelle (disposition de PhotoCraft) : texte saisi ou calque de texte choisi seul (aussi avec un outil de masque de texte), transformation manuelle, sélection,
-      masque de fusion ciblé, recadrage, cadre, calque de forme (rectangle dynamique), calque de remplissage dégradé
-      et calque d'image, Pinceau de réglage. Il manque encore celle
-      du calque détouré ; libellés du menu ⋯
-      et bulles traduits de l'anglais (PhotoCraft n'a pas de traduction) ; la position épinglée vaut pour la vue, pas
-      pour l'écran
+- [x] Barre des tâches contextuelle : texte, transformation, sélection, masque, recadrage, cadre, forme, dégradé, image, Pinceau
+      de réglage, calque détouré (série 418), place épinglée gardée (série 419).
+- [ ] Barre des tâches contextuelle : libellés du menu ⋯ à vérifier dans Photoshop.
 
 #### Objets dynamiques et retouche
 
@@ -2045,9 +2050,7 @@ est terminée. Les écarts qui restent sont en section 7.
 #### Affichage, déplacement et remplissage
 
 - [x] Barre d'état : « Exposition 32 bits » a un curseur qui règle l'aperçu sans changer l'image, série 370 (essai `exactPrecision`).
-- [ ] Barre d'état : le texte de « Objets dynamiques » est traduit de l'anglais ;
-      tailles du document estimées d'après les tuiles des calques ; la barre est
-      au bas de la fenêtre, pas sous chaque document
+- [ ] Barre d'état : le texte de « Objets dynamiques » est traduit de l'anglais.
 - [x] Trait blanc d'un pixel entre les panneaux et le bord où l'Historique est replié : disparu avec la barre d'ADS, remplacée par la
       colonne d'icônes. Essai `noLightLineByIconColumn`
 - [ ] Libellés des menus à relire avec la version française de Photoshop
@@ -2306,7 +2309,8 @@ est terminée. Les écarts qui restent sont en section 7.
 - [x] Unités dans la transformation et les boîtes de repères, étiquette en pourcentage (PhotoCraft #6293, #6082, #8719, #9400)
 - [x] Aimantation du recadrage et des coins tordus, Maj pendant le déplacement d'un contour (PhotoCraft #8580, #3928, #6231)
 - [ ] Transformation manuelle : aimanter la boîte déplacée et les poignées d'échelle (suite de PhotoCraft #3928)
-- [ ] Disposition de repères : champs dans l'unité des règles, cible par plan de travail ; menu d'unités de L et H de la transformation
+- [x] Disposition de repères : champs dans l'unité des règles, cible par plan de travail.
+- [ ] Menu d'unités de L et H de la transformation : à comparer.
 - [x] Position ne va pas au groupe choisi avec un calque ; tons directs en 32 bits et en niveaux de gris ; Arbre sur un objet dynamique (PhotoCraft #30764, #32128, #32299)
 - [x] Lots de Correction de l'objectif en 16 bits, raccourci déjà pris qui attend d'être accepté, options du traitement par lots et du droplet, titre d'Informations, infobulles de l'espace de travail (PhotoCraft #13990, #14310, #14835, #14309, #14882, #13668, #13710, #13713, #13824, #26015)
 - [x] Raccourcis montrés dans l'ordre Alt, Maj, Ctrl dans les menus et les boîtes, hors du Mac (PhotoCraft #14549).

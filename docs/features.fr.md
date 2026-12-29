@@ -2153,6 +2153,14 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Changer la **Taille de la zone de travail** retire la sélection ; Annuler la rend.
 - **Calques vers fichiers** refuse un document qui n'a qu'un arrière-plan, et un nom de fichier de plus de 255 octets.
 - Les TIFF YCbCr sans compression JPEG et les OpenEXR à une seule couche s'ouvrent en RVB.
+- Les règles bordent l'image : le centre de la vue et le zoom se comptent dans la place qu'elles laissent.
+- La barre des tâches contextuelle épinglée retrouve sa place au lancement suivant.
+- Le zoom de la barre d'état accepte un pourcentage ou un rapport, par exemple 1/3 ou 3:2. Hors des bornes, la valeur la plus
+  proche est prise et une alerte le dit.
+- **Redresser le calque** est grisé pour l'arrière-plan, un groupe, plusieurs calques ou un calque dont la position est
+  verrouillée.
+- Préférences › Outils › **Défilement au-delà des bords** : une image plus petite que la vue peut aussi être déplacée.
+- Un clic droit sur l'onglet d'une fenêtre flottante ouvre le menu des onglets ; **Tout regrouper** y amène tous les documents.
 - Dans le panneau **Caractère**, une valeur hors plage est remplacée par la plus proche.
 - Texte : outils Texte horizontal et vertical et les deux Masques de texte (`T`) : un clic pose un texte de point, un glisser un cadre de paragraphe ; police, style, taille, lissage, alignement et couleur dans la barre d'options et dans la barre des tâches contextuelle qui flotte sous le texte saisi (police, corps, couleur, alignement, texte déformé ; déplacée par sa poignée, position épinglée ou réinitialisée, Fenêtre › Barre des tâches contextuelle) ; Ctrl + Entrée ou Échap valide, Ctrl + . annule ; les calques de texte restent modifiables après une taille d'image ou une transformation ; menu Texte : lissage, orientation, Créer un tracé de travail, Convertir en forme, conversion point/paragraphe, Pixelliser le calque de texte
 - Pendant la saisie d'un texte, Alt+Retour arrière et Alt+Suppr effacent un mot. Ctrl+Maj+L, C, R, J ou F aligne tout le
