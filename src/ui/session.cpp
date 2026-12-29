@@ -4618,6 +4618,17 @@ bool Session::objectSelection(QRect r, const std::vector<QPointF>& lasso, bool a
         for (int y = 0; y < r.height(); ++y)
             for (int x = 0; x < r.width(); ++x) inside[static_cast<size_t>(y) * r.width() + x] = shape.at(r.x() + x, r.y() + y) >= 128;
     }
+    // Le calque actif n'a pas de pixels ici : rien à trouver, mais le geste garde son état (PhotoCraft #12861)
+    if (const img::Layer* l = doc_.activeLayer(); !allLayers && l && l->hasPixels()) {
+        std::vector<uint8_t> px(static_cast<size_t>(r.width()) * static_cast<size_t>(r.height()) * 4);
+        l->pixels.readRect(toRect(r).translated(-l->x, -l->y), px.data(), static_cast<std::ptrdiff_t>(r.width()) * 4);
+        bool bare = true;
+        for (size_t i = 0; bare && i * 4 < px.size(); ++i) bare = px[i * 4 + 3] == 0 || (!inside.empty() && !inside[i]);
+        if (bare) {
+            commit(tr("Sélection d'objet"));
+            return false;
+        }
+    }
     const auto region = img::objectSelect(smartSampler(doc_, allLayers), w, h, toRect(r), inside.empty() ? nullptr : &inside);
     if (!region) return false;
     combineSelection(regionMask(hardEdge ? *region : img::softenObjectEdge(*region, w, h), w, h), op, tr("Sélection d'objet"));

@@ -85,6 +85,7 @@ public:
     ~CanvasWidget() override;
     // Pendant un glisser, un pas de défilement vers le pointeur au bord de la vue ; faux si rien n'a bougé
     bool edgeScroll(double seconds);
+    QSizeF insideBars() const; // la vue sans les barres de défilement montrées
     // Outil Déplacement : limites du calque qu'un clic prendrait, ou de celui survolé dans le panneau Calques
     QRect hoverOutline() const { return hoverOutline_; }
     void setPanelHover(int layer);
@@ -1150,6 +1151,7 @@ private:
     std::vector<QPointF> objPoints_;
     img::Mask::Op objOp_ = img::Mask::Op::Replace;
     void finishObjectSelect();
+    void objectNotFoundAlert();
     // Saisie de texte (canvastext.cpp) : s est le texte en cours, caret et anchor les bornes de la sélection
     struct TextEdit {
         int layer = -1;       // calque de texte modifié ; -1 pour un masque de texte

@@ -6751,7 +6751,9 @@ void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifie
             break;
         }
         const auto axis = [](double v, double hi) { return v < 0 ? -std::clamp(-v / 2, 1.0, 32.0) : v > hi ? std::clamp((v - hi) / 2, 1.0, 32.0) : 0.0; };
-        if (scrollInside(QPointF(axis(at.x(), width()), axis(at.y(), height())))) pos = unrotate(at);
+        // Les barres de défilement sont hors de l'image (PhotoCraft #17713)
+        const QSizeF image = insideBars();
+        if (scrollInside(QPointF(axis(at.x(), image.width()), axis(at.y(), image.height())))) pos = unrotate(at);
         pickStart(pos);
         break;
     }
@@ -7063,6 +7065,11 @@ bool CanvasWidget::scrollsAtEdge() const
     case Drag::None: return hover_ && (polygon_ || magnetic_ || /* PhotoCraft #17239 */ ((tools_->tool == Tool::Pen || tools_->tool == Tool::CurvaturePen) && tools_->rubberBand && penSub_ >= 0)); // le segment élastique
     default: return true;
     }
+}
+
+QSizeF CanvasWidget::insideBars() const
+{
+    return {double(width() - (vbar_ && vbar_->isVisible() ? vbar_->width() : 0)), double(height() - (hbar_ && hbar_->isVisible() ? hbar_->height() : 0))};
 }
 
 bool CanvasWidget::edgeScroll(double seconds)
@@ -7654,7 +7661,7 @@ void CanvasWidget::finishObjectSelect()
 {
     // Un clic (sans glisser) : l'objet sous le pointeur, avec l'outil de recherche d'objets
     QApplication::setOverrideCursor(Qt::WaitCursor);
-    bool done = false;
+    bool done = false, tried = true;
     // Clic : le pointeur n'est jamais allé à plus de 3 pixels d'écran du départ (un lasso revient à son départ)
     double reach = QLineF(fromDoc(objStart_), fromDoc(objEnd_)).length();
     for (const QPointF& q : objPoints_) reach = std::max(reach, QLineF(fromDoc(objStart_), fromDoc(q)).length());
@@ -7667,6 +7674,7 @@ void CanvasWidget::finishObjectSelect()
         done = session_->objectSelection(QRect(), objPoints_, tools_->object.allLayers, objOp_, tools_->object.subtract, tools_->object.hardEdge);
     } else {
         const QRectF r = QRectF(objStart_, objEnd_).normalized();
+        tried = r.width() >= 2 && r.height() >= 2; // un rectangle si mince n'en est pas un
         done = session_->objectSelection(r.toAlignedRect(), {}, tools_->object.allLayers, objOp_, tools_->object.subtract, tools_->object.hardEdge);
     }
     QApplication::restoreOverrideCursor();
@@ -7674,9 +7682,12 @@ void CanvasWidget::finishObjectSelect()
         // Rien sous le clic dans le calque actif : dire pourquoi (PhotoCraft #6549)
         const img::Layer* l = session_->doc().activeLayer();
         const int x = static_cast<int>(std::floor(objStart_.x())), y = static_cast<int>(std::floor(objStart_.y()));
-        const bool bare = click && !tools_->object.allLayers && l && l->hasPixels() && session_->docRect().contains(x, y) && l->pixels.pixel(x - l->x, y - l->y).a == 0;
-        emit message(bare ? tr("Le calque actif n'a pas de pixels ici : activez Échantillonner tous les calques ou choisissez un calque qui a des pixels.")
-                          : tr("Aucun objet trouvé."));
+        const bool bare = !tools_->object.allLayers && l && l->hasPixels() && session_->docRect().contains(x, y) && l->pixels.pixel(x - l->x, y - l->y).a == 0;
+        if (!click) {
+            if (tried) objectNotFoundAlert();
+        } else if (bare) {
+            emit message(tr("Le calque actif n'a pas de pixels ici : activez Échantillonner tous les calques ou choisissez un calque qui a des pixels."));
+        }
     }
     else if (recorder::on() && (!click || tools_->object.finder)) {
         using Op = recorder::Op;
@@ -7692,6 +7703,23 @@ void CanvasWidget::finishObjectSelect()
         }
         recorder::add({.kind = recorder::Kind::ObjectSelect, .v = {double(objOp_), double(flags)}, .text = img::atn::pointsText(at)});
     }
+}
+
+// Un cadre où rien n'a été trouvé le dit ; un clic reste muet (PhotoCraft #12861)
+void CanvasWidget::objectNotFoundAlert()
+{
+    const QString key = QStringLiteral("dialogs/objectNotFoundSkip");
+    if (QSettings().value(key).toBool()) return;
+    auto* box = new QMessageBox(QMessageBox::Information, QStringLiteral("Imagine"),
+                                tr("Aucun objet à sélectionner n'a été trouvé. Les contours manquent peut-être de contraste, ou l'objet est trop petit."), QMessageBox::Ok, this);
+    box->setObjectName(QStringLiteral("objectNotFound"));
+    box->setAttribute(Qt::WA_DeleteOnClose);
+    auto* skip = new QCheckBox(tr("Ne plus afficher"));
+    box->setCheckBox(skip);
+    connect(box, &QDialog::accepted, box, [skip, key] {
+        if (skip->isChecked()) QSettings().setValue(key, true);
+    });
+    box->open();
 }
 
 bool CanvasWidget::lineMarquee() const { return tools_->tool == Tool::SingleRowMarquee || tools_->tool == Tool::SingleColumnMarquee; }
@@ -11170,6 +11198,8 @@ void CanvasWidget::releaseAt(QPointF at, Qt::MouseButton button, Qt::MouseButton
     if (magnetic_ && button == Qt::LeftButton) magneticRelease(at, mods);
     if (drag_ == Drag::Freeform && buttons == Qt::NoButton) pathDrag(toDoc(at), mods);
     if (drag_ == Drag::Count && buttons == Qt::NoButton) lastPos_ = at;
+    // Lâchée au-delà du bord, la Pipette fait défiler un dernier pas (PhotoCraft #17713)
+    if (drag_ == Drag::Pick && buttons == Qt::NoButton && !QRectF({}, insideBars()).contains(viewRotation().map(at))) pointerMove(at, pressure_, mods);
     if (drag_ == Drag::SelectBrush && buttons == Qt::NoButton) {
         const auto end = toDoc(at);
         if (path_.empty() || path_.back() != end) addSelectionDab(end);

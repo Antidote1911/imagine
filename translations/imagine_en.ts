@@ -3636,8 +3636,8 @@
         <translation>The active layer has no pixels here: turn on Sample All Layers or select a layer with pixels.</translation>
     </message>
     <message>
-        <source>Aucun objet trouvé.</source>
-        <translation>No objects found.</translation>
+        <source>Aucun objet à sélectionner n&apos;a été trouvé. Les contours manquent peut-être de contraste, ou l&apos;objet est trop petit.</source>
+        <translation>Couldn&apos;t find an object to select. There might not be enough edge contrast, or the object might be too small.</translation>
     </message>
     <message>
         <source>Aucun fractionnement à supprimer à cet endroit.</source>
