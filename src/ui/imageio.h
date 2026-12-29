@@ -93,6 +93,8 @@ std::vector<img::RgbaF> rgbaFloats(const QImage& image);
 // Exports 8 bits : profil des nombres que rend Document::composite (nullptr : sRVB), et passage en sRVB
 img::IccProfilePtr shownProfile(const img::Document& doc);
 void convertToSrgb(QImage& image, const img::IccProfilePtr& profile);
+// Le profil d'un OpenEXR qui n'en dit aucun : sRVB linéaire, ou ACEScg d'après les Préférences (PhotoCraft #4908)
+img::IccProfilePtr exrProfile();
 // Pose un profil sur l'image : Qt l'écrit alors dans le fichier
 void tag(QImage& image, const img::IccProfilePtr& profile);
 

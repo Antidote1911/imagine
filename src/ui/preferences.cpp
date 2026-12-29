@@ -465,6 +465,7 @@ Preferences Preferences::load()
     p.gamutColor = s.value(QStringLiteral("prefs/gamutColor"), p.gamutColor).value<QColor>();
     p.gamutOpacity = std::clamp(s.value(QStringLiteral("prefs/gamutOpacity"), p.gamutOpacity).toInt(), 1, 100);
     p.recentFiles = std::clamp(s.value(QStringLiteral("prefs/recentFiles"), p.recentFiles).toInt(), 0, 100);
+    p.exrAcesCg = s.value(QStringLiteral("prefs/exrAcesCg"), p.exrAcesCg).toBool();
     p.lutFolder = s.value(QStringLiteral("prefs/lutFolder"), p.lutFolder).toString();
     if (const QVariant v = s.value(QStringLiteral("prefs/scratchDisks")); v.isValid()) { // « 1|dossier » : coché ; « 0|dossier » : non
         p.scratchFolders.clear();
@@ -604,6 +605,7 @@ void Preferences::save() const
     s.setValue(QStringLiteral("prefs/historyLogFile"), historyLogFile);
     s.setValue(QStringLiteral("prefs/historyLogDetail"), historyLogDetail);
     s.setValue(QStringLiteral("prefs/recentFiles"), recentFiles);
+    s.setValue(QStringLiteral("prefs/exrAcesCg"), exrAcesCg);
     s.setValue(QStringLiteral("prefs/lutFolder"), lutFolder);
     s.setValue(QStringLiteral("prefs/imagePreviews"), imagePreviews);
     s.setValue(QStringLiteral("prefs/maximizePsd"), maximizePsd);
@@ -1303,6 +1305,9 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     auto* ignoreRotation = check(QCoreApplication::translate("Preferences", "Ignorer les métadonnées de rotation"), prefs.ignoreRotation);
     ignoreRotation->setObjectName(QStringLiteral("prefsIgnoreRotation"));
     files->addRow(ignoreRotation);
+    auto* exrAcesCg = check(QCoreApplication::translate("Preferences", "Ouvrir les EXR sans espace colorimétrique en ACEScg"), prefs.exrAcesCg);
+    exrAcesCg->setObjectName(QStringLiteral("prefsExrAcesCg"));
+    files->addRow(exrAcesCg);
     files->addRow(QCoreApplication::translate("Preferences", "Maximiser la compatibilité PSD :"), maximize);
     files->addRow(QCoreApplication::translate("Preferences", "La liste des fichiers récents contient :"), recentRow);
     auto* noCopy = check(QCoreApplication::translate("Preferences", "Ne pas ajouter « copie » au nom du fichier lors de l'enregistrement d'une copie"), prefs.doNotAppendCopy);
@@ -2477,6 +2482,7 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     prefs.checkerSize = checkerSize->currentIndex();
     prefs.checkerColors = checkerColors->currentData().toInt();
     prefs.recentFiles = recent->value();
+    prefs.exrAcesCg = exrAcesCg->isChecked();
     prefs.lutFolder = lutFolder->text();
     prefs.imagePreviews = previews->currentIndex();
     prefs.maximizePsd = maximize->currentIndex();

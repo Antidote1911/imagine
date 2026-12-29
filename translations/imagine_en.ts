@@ -21495,6 +21495,10 @@ Use higher values to reduce the shakiness of brush strokes</translation>
 <context>
     <name>Preferences</name>
     <message>
+        <source>Ouvrir les EXR sans espace colorimétrique en ACEScg</source>
+        <translation>Open color-less EXR as ACEScg</translation>
+    </message>
+    <message>
         <source>Varier la dureté de la forme ronde selon le mouvement vertical HUD</source>
         <translation>Vary Round Brush Hardness based on HUD vertical movement</translation>
     </message>

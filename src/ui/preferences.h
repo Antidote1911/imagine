@@ -92,6 +92,7 @@ struct Preferences {
     bool lowercaseExtension = true; // Extension de fichier : Minuscules, sinon Majuscules
     // « Ignorer les métadonnées de rotation » : un JPEG, un PNG et un WebP fixe s'ouvrent tels que leurs pixels sont rangés
     bool ignoreRotation = false;
+    bool exrAcesCg = false; // un OpenEXR sans profil s'ouvre en ACEScg, sinon en sRVB linéaire (PhotoCraft #4908)
     // Copies de secours (recovery.h) : intervalles et valeurs de départ de PhotoCraft. Un autre nombre de minutes prend le
     // choix le plus proche, le plus grand à égalité
     static constexpr std::array<int, 5> kRecoveryMinutes{5, 10, 15, 30, 60};

@@ -42,6 +42,7 @@
 #include <mutex>
 #include <optional>
 
+#include <QSettings>
 #include <zlib.h>
 
 namespace imageio {
@@ -747,6 +748,7 @@ bool read(const QString& path, const QByteArray& wanted, img::Document& doc, QSt
             return false;
         }
         doc = tiles ? tiles->finish(background, layer) : img::documentFromFlat(flat, background, layer);
+        if (exr && doc.color.profile && doc.color.profile->hash() == img::IccProfile::builtin("linear-srgb")->hash()) doc.color.setProfile(exrProfile());
         if (warnings)
             for (const std::string& w : flat.warnings) *warnings << QString::fromStdString(w);
         return true;
@@ -1239,6 +1241,11 @@ std::vector<img::RgbaF> rgbaFloats(const QImage& image)
                                                                                                         s[x * 4 + 3] / 255.f};
     }
     return px;
+}
+
+img::IccProfilePtr exrProfile()
+{
+    return img::IccProfile::builtin(QSettings().value(QStringLiteral("prefs/exrAcesCg")).toBool() ? "aces-cg" : "linear-srgb");
 }
 
 img::IccProfilePtr shownProfile(const img::Document& doc)
