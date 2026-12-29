@@ -43,6 +43,8 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 - [x] Calques et couches, série 432 (`test_431_calques.cpp`) : Suppr et Retour arrière dans la liste des calques (#1534) ; la
       ligne de filtre dynamique choisie s'efface seule (#4751) ; couche alpha gardée en quittant Multicouche (#7002) ;
       Remplacement de couleur nomme la cible refusée (#17782, #17783).
+- [ ] Traitement par lots dont la sortie est le dossier source : les originaux sont remplacés sans question, sauf les photos RAW,
+      comme dans PhotoCraft. Poser une question unique avant le lot ? À décider.
 - [ ] XMP d'origine non gardé : pas encore de message pour le TIFF ; PSD à examiner.
 - [ ] Suppr dans Couches, Tracés ou Nuancier : PhotoCraft le laisse atteindre le calque, Imagine ne fait rien. À comparer.
 - [x] Pertes de données, série 432 (`test_431_pertes.cpp`) : une exportation vers un dossier ou un lot de Correction de l'objectif
