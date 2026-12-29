@@ -1318,8 +1318,8 @@ bool convertToSmartObject(Document& doc, const std::string& backgroundName, bool
     const Layer original = doc.layer(top);
     const bool single = blocks.size() == 1;
     // Un calque seul garde son opacité et son mode dans le contenu, l'objet reste à 100 % (PhotoCraft #18463) ; pas si une
-    // composition retient une opacité plus haute, qu'elle ne pourrait plus rendre
-    const bool fold = foldPresentation && single && !compSavesHigherOpacity(doc.comps, original.uid, original.opacity);
+    // composition retient une opacité plus haute, qu'elle ne pourrait plus rendre, ni en Fondu, dont le grain compterait deux fois
+    const bool fold = foldPresentation && single && original.blend != BlendMode::Dissolve && !compSavesHigherOpacity(doc.comps, original.uid, original.opacity);
     // Le contenu : les blocs, ramenés au niveau supérieur
     std::vector<Layer> inner;
     std::vector<bool> removed(static_cast<size_t>(doc.layerCount()), false);
