@@ -282,6 +282,28 @@ bool viewIsPlain(const Document& doc)
     return true;
 }
 
+bool shownGray(const Document& doc, Rect r, uint8_t* out, std::ptrdiff_t stride)
+{
+    const LayerMask* plane = doc.maskView == 1 ? viewedMask(doc) : nullptr;
+    if (!plane && hasComposite(doc) && colorsShown(doc) == 0) {
+        const auto shown = [&](bool quick) {
+            const auto c = std::ranges::find_if(doc.channels, [&](const AlphaChannel& a) { return a.visible && a.quickMask == quick; });
+            return c == doc.channels.end() ? nullptr : &c->plane;
+        };
+        plane = shown(false);
+        if (!plane) plane = shown(true);
+        if (!plane) plane = viewedMask(doc);
+    }
+    if (!plane) return false;
+    std::vector<uint8_t> row(static_cast<size_t>(r.w));
+    for (int y = 0; y < r.h; ++y) {
+        readMaskRow(*plane, r.x, r.y + y, r.w, row.data());
+        uint8_t* p = out + y * stride;
+        for (const uint8_t v : row) p[0] = p[1] = p[2] = v, p[3] = 255, p += 4;
+    }
+    return true;
+}
+
 void compositeView(const Document& doc, Rect r, uint8_t* out, std::ptrdiff_t stride)
 {
     if (r.empty()) return;

@@ -4501,6 +4501,13 @@ bool Session::magicWand(QPoint at, int sampleSize, int tolerance, bool contiguou
         combineSelection(region, op, tr("Baguette magique"));
         return true;
     };
+    QImage sample(doc_.width(), doc_.height(), QImage::Format_RGBA8888_Premultiplied);
+    if (img::shownGray(doc_, doc_.bounds(), sample.bits(), sample.bytesPerLine())) { // un masque ou une couche tient lieu d'image
+        uint8_t at0[4];
+        img::averageSample(sample.constBits(), sample.width(), sample.height(), sample.bytesPerLine(), at.x(), at.y(), sampleSize, at0);
+        return finish(img::wandRegion(sample.constBits(), sample.width(), sample.height(), sample.bytesPerLine(), at.x(), at.y(), tolerance, contiguous,
+                                      antialias, sampleSize > 1 ? at0 : nullptr, within ? &doc_.selection() : nullptr));
+    }
     // Calque Lab ou CMJN 8 bits : la Tolérance se mesure sur les couches du document (PhotoCraft #11785)
     const std::shared_ptr<const img::DocumentColor> own = merged || alphaTarget() >= 0 ? nullptr : layer->pixels.color();
     if (own && own->format == doc_.color.format && own->format.sample == img::SampleType::U8 &&
@@ -4511,7 +4518,6 @@ bool Session::magicWand(QPoint at, int sampleSize, int tolerance, bool contiguou
         return finish(img::wandRegionStored(levels.data(), static_cast<int>(n), w, doc_.height(), at.x(), at.y(), sampleSize, colorTarget(), tolerance,
                                             contiguous, antialias, within ? &doc_.selection() : nullptr));
     }
-    QImage sample(doc_.width(), doc_.height(), QImage::Format_RGBA8888_Premultiplied);
     sample.fill(Qt::transparent);
     if (merged) doc_.composite(doc_.bounds(), sample.bits(), sample.bytesPerLine());
     else layer->pixels.readRect(doc_.bounds().translated(-layer->x, -layer->y), sample.bits(), sample.bytesPerLine());

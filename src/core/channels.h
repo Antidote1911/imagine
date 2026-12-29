@@ -83,6 +83,9 @@ bool channelsInColor();
 // La couleur d'une couche dont le ton est v ; en gris sans la préférence
 std::array<uint8_t, 3> channelTint(ColorMode mode, int channel, uint8_t v);
 bool viewIsPlain(const Document& doc); // l'affichage est l'image même
+// Le gris montré à la place de l'image, opaque : le masque de fusion seul, sinon, toutes les couleurs cachées, la première couche
+// visible, le masque temporaire ou le masque en surimpression. Faux si l'image se voit (PhotoCraft #2555)
+bool shownGray(const Document& doc, Rect r, uint8_t* out, std::ptrdiff_t stride);
 int loneChannel(const Document& doc); // la seule couche d'un document Multicouche, masque temporaire à part ; -1 sinon
 
 // Les encres du document imprimées sur out (opaque après) : toutes les couches d'un document Multicouche, une couche

@@ -450,6 +450,40 @@ private slots:
         QVERIFY(!object().smart->stackMode);
         s->setUnsaved(false);
     }
+
+    // Baguette magique : une couche alpha ou un masque montré à la place de l'image est ce qu'elle lit
+    void wandReadsTheShownGray()
+    {
+        MainWindow w;
+        w.show();
+        Session* s = w.newDocument(40, 40, true)->session();
+        s->doc().activeLayer()->pixels.fillRect({0, 0, 10, 40}, {220, 30, 30, 255});
+        s->commit(QStringLiteral("Remplir"));
+        const auto wand = [&] {
+            s->magicWand({5, 5}, 1, 0, true, false, false, img::Mask::Op::Replace);
+            return s->doc().selection().bounds();
+        };
+        QCOMPARE(wand(), (img::Rect{0, 0, 10, 40}));
+        // Couche alpha seule : blanche sur 25 pixels de large
+        img::AlphaChannel a;
+        a.plane = img::channelFromSelection(img::Mask::rect(40, 40, {0, 0, 25, 40}));
+        s->doc().channels.push_back(a);
+        s->doc().channels.back().visible = true;
+        QCOMPARE(wand(), (img::Rect{0, 0, 10, 40})); // l'image se voit encore
+        s->doc().colorShown = {false, false, false, false};
+        QCOMPARE(wand(), (img::Rect{0, 0, 25, 40}));
+        s->doc().colorShown = {true, true, true, true};
+        s->doc().channels.clear();
+        // Masque de fusion seul (Alt + clic sur sa vignette)
+        s->combineSelection(img::Mask::rect(40, 40, {0, 0, 32, 40}), img::Mask::Op::Replace, QStringLiteral("Rectangle de sélection"));
+        w.command(QStringLiteral("layer.layerMask.revealSelection"))->trigger();
+        QVERIFY(s->doc().activeLayer()->mask);
+        s->doc().maskView = 1;
+        QCOMPARE(wand(), (img::Rect{0, 0, 32, 40}));
+        s->doc().maskView = 0;
+        QCOMPARE(wand(), (img::Rect{0, 0, 10, 40}));
+        s->setUnsaved(false);
+    }
 };
 
 static const UiTestsIn<UiTest434Calques> registered;
