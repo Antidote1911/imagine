@@ -13998,6 +13998,8 @@ bool Session::smartFilterTarget() const
     return l && l->smart && alphaTarget() < 0 && !editingMask() && !(l->allLocks() & img::LockAll);
 }
 
+bool Session::takesSmartFilter() const { return smartFilterTarget() && !doc_.activeLayer()->pixelsLocked(); }
+
 void Session::beginSmartFilter(const QString& command, int replace, const QString& name)
 {
     finishLate();

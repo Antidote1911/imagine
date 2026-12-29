@@ -346,6 +346,31 @@ private slots:
         s->setUnsaved(false);
     }
 
+    // Un objet dynamique aux pixels verrouillés ne prend pas de nouveau filtre ni de réglage (PhotoCraft #5655)
+    void pixelLockRefusesANewSmartFilter()
+    {
+        MainWindow w;
+        w.show();
+        Session* s = w.newDocument(60, 40, false)->session();
+        s->doc().activeLayer()->pixels.fillRect({10, 10, 20, 20}, {200, 40, 40, 255});
+        s->commit(QStringLiteral("Remplir"));
+        w.command(QStringLiteral("layer.smartObjects.convertToSmartObject"))->trigger();
+        const char* ids[] = {"filter.blur.average", "filter.stylize.solarize", "image.adjustments.invert", "image.adjustments.hueSaturation"};
+        for (const char* id : ids) QVERIFY2(w.command(QLatin1String(id))->isEnabled(), id);
+        w.command(QStringLiteral("filter.stylize.solarize"))->trigger();
+        QCOMPARE(s->doc().activeLayer()->smart->filters.size(), size_t(1));
+        for (const int lock : {int(img::LockPixels), int(img::LockAll)}) {
+            s->doc().activeLayer()->locks = static_cast<uint8_t>(lock);
+            s->commit(QStringLiteral("Verrou"));
+            for (const char* id : ids) QVERIFY2(!w.command(QLatin1String(id))->isEnabled(), id);
+            QVERIFY(!s->takesSmartFilter());
+            QCOMPARE(s->smartFilterTarget(), lock == img::LockPixels); // le filtre en place se modifie encore
+            QVERIFY(!w.command(QStringLiteral("filter.lastFilter"))->isEnabled());
+            QCOMPARE(s->doc().activeLayer()->smart->filters.size(), size_t(1));
+        }
+        s->setUnsaved(false);
+    }
+
     // Gomme en Bitmap : un disque net, du blanc ou rien, selon l'opacité, à tout flux et à toute dureté (PhotoCraft #17703)
     void bitmapEraserIsASwitch()
     {

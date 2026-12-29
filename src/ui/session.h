@@ -1459,6 +1459,7 @@ public:
     // réglages (relevés dans sa boîte) arrivent par setSmartFilterValues avant la validation ; replace : indice du
     // filtre remplacé (modifier un filtre dynamique), −1 pour en ajouter un.
     bool smartFilterTarget() const;
+    bool takesSmartFilter() const; // un filtre de plus : pas sous un verrou des pixels, qui laisse modifier ceux en place (PhotoCraft #5655)
     std::optional<img::Plane> filterInput();
     std::optional<img::Displacement> editedDisplacement() const;
     // Les réglages du filtre dynamique que la commande en cours modifie, son déplacement compris ; vide : elle en ajoute un
