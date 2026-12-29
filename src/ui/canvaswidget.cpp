@@ -14393,7 +14393,10 @@ void CanvasWidget::commitShape(const img::Path& shape, std::optional<img::LiveSh
 {
     if (shape.empty()) return;
     const ToolState::ShapeSettings& s = tools_->shape;
-    const QString base = ToolState::shapeBaseName(tools_->tool);
+    QString base = ToolState::shapeBaseName(tools_->tool);
+    // Un calque de forme personnalisée porte le nom de sa forme, chacune comptée à part (PhotoCraft #13459)
+    if (tools_->tool == Tool::CustomShape)
+        if (const std::string own = ToolState::customShape(s).name; !own.empty()) base = QString::fromStdString(own);
     // Un glisser est un état au nom de l'outil, pour un calque comme pour un tracé ; le Rectangle et l'Étoile gardent
     // « Nouveau calque de forme » (PhotoCraft #13244, #13354, #13223, #13300, #13461)
     const bool named = tools_->tool == Tool::Line || tools_->tool == Tool::Triangle || tools_->tool == Tool::EllipseShape || tools_->tool == Tool::Polygon ||

@@ -12629,8 +12629,10 @@ int Session::newShapeLayer(const img::Path& shape, const img::ToolColor& color, 
                            const QString& label, bool commitNow, std::optional<img::LiveShape> live, bool alignEdges, const img::ShapeFill& fill)
 {
     if (shape.empty()) return -1;
-    QString name;
-    for (int n = 1;; ++n) {
+    // Un nom qui finit déjà par un numéro reste tel quel (PhotoCraft #13459)
+    static const QRegularExpression numbered(QStringLiteral(" \\d+$"));
+    QString name = baseName;
+    for (int n = 1; !numbered.match(baseName).hasMatch(); ++n) {
         name = QStringLiteral("%1 %2").arg(baseName, QString::number(n));
         const std::string n8 = name.toStdString();
         if (std::none_of(doc_.layers().begin(), doc_.layers().end(), [&](const img::Layer& l) { return l.name == n8; })) break;

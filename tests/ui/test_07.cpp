@@ -5340,7 +5340,7 @@ private slots:
             picker->choose(1, 0); // Flèches › Flèche droite
             QCOMPARE(w.tools().tool, Tool::CustomShape);
             drag({20, 100}, {120, 140});
-            QCOMPARE(QString::fromStdString(d.activeLayer()->name), QStringLiteral("Forme 1"));
+            QCOMPARE(QString::fromStdString(d.activeLayer()->name), QStringLiteral("Flèche droite 1"));
             const auto fb = d.activeLayer()->vmask->path.controlBounds();
             QVERIFY(fb && std::abs((*fb)[0] - 20) < 0.5 && std::abs((*fb)[2] - 120) < 0.5 && std::abs((*fb)[3] - 140) < 0.5);
             // Créer une forme personnalisée d'après la forme du calque actif : elle rejoint « Mes formes »
