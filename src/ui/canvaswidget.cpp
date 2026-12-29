@@ -7112,7 +7112,7 @@ void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifie
     if (tools_->tool == Tool::Move && drag_ == Drag::None && !isTransforming() && !spaceDown_ && cursor().shape() != Qt::SplitHCursor &&
         cursor().shape() != Qt::SplitVCursor)
         updateCursorShape();
-    if ((tools_->tool == Tool::Count || tools_->tool == Tool::Slice || tools_->tool == Tool::SliceSelect || (ToolState::typeTool(tools_->tool) && !text_) || (outlineTool() && !(mods & Qt::ControlModifier))) && drag_ == Drag::None) updateCursorShape();
+    if ((tools_->tool == Tool::Count || tools_->tool == Tool::Slice || tools_->tool == Tool::SliceSelect || (ToolState::typeTool(tools_->tool) && (!text_ || text_->t.box)) || (outlineTool() && !(mods & Qt::ControlModifier))) && drag_ == Drag::None) updateCursorShape();
     // Un repère survolé avec Ctrl garde son curseur
     else if ((otherCursorFollows() || outlineTool() || lineMarquee()) && drag_ == Drag::None && !spaceDown_ && cursor().shape() != Qt::SplitHCursor && cursor().shape() != Qt::SplitVCursor) updateCursorShape();
     // Alt tenu avec un outil de forme : la Pipette vient et part avec les pixels à prélever

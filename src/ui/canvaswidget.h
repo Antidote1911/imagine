@@ -1238,8 +1238,9 @@ private:
     void textMove(QPointF pos, Qt::KeyboardModifiers mods);
     // Cadre du texte en cours : déplacé d'un appui un peu hors du texte, ou transformé avec Ctrl (échelle, rotation), sans finir la saisie
     struct TextFrameDrag {
-        int part = 8; // 0…7 : poignées depuis le coin haut gauche, sens horaire ; 8 : déplacer ; 9 : tourner
+        int part = 8; // 0…7 : poignées depuis le coin haut gauche, sens horaire ; 8 : déplacer ; 9 : tourner ; 10…17 : textBoxHandleAt
         std::array<double, 6> start{};
+        QSizeF box; // celui du texte de paragraphe à l'appui
         QPointF press;
         bool moved = false;
     } textFrame_;
@@ -1248,6 +1249,12 @@ private:
     int textFramePartAt(QPointF pos) const; // −1 : hors du cadre et de sa zone de rotation
     bool textFramePress(QPointF pos, bool whole);
     void textFrameMove(QPointF pos, Qt::KeyboardModifiers mods);
+    // Texte de paragraphe : ses poignées changent le cadre, et les lignes se recomposent. Un cadre trop petit pour son texte a un
+    // « + » dans son coin bas droit, plus grand (PhotoCraft #8311)
+    int textBoxHandleAt(QPointF pos) const; // 0…7, comme part ; −1 : aucune
+    bool textBoxOverflows() const;
+    void textBoxResize(QPointF pos, Qt::KeyboardModifiers mods);
+    void paintTextBoxHandles(QPainter& p, const QTransform& m) const;
     bool textMoveKeyHeld() const; // Ctrl avec un outil Texte : outil Déplacement, ou cadre du texte en cours
     void newText(const QRectF& box); // au relâchement ; box vide : un texte de point au point d'appui
     void textRelease();

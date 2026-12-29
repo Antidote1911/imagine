@@ -73,6 +73,13 @@ QCursor CanvasWidget::typeCursor(QPointF pos) const
         if (tools_->tool == Tool::VerticalType || tools_->tool == Tool::VerticalTypeMask) return paintcursors::verticalType(tools_->tool == Tool::VerticalType, devicePixelRatioF());
         return Qt::IBeamCursor;
     };
+    // Les poignées du cadre d'un texte de paragraphe : la flèche de leur côté
+    if (const int handle = hover_ && !(QGuiApplication::keyboardModifiers() & Qt::ControlModifier) ? drag_ == Drag::TextFrame ? textFrame_.part - 10 : drag_ == Drag::None ? textBoxHandleAt(pos) : -1 : -1; handle >= 0) {
+        static constexpr int xs[8] = {-1, 0, 1, 1, 1, 0, -1, -1}, ys[8] = {-1, -1, -1, 0, 1, 1, 1, 0};
+        const auto& a = text_->t.m;
+        const double x = xs[handle], y = ys[handle];
+        return QCursor(resizeShape(QPointF(a[0] * x + a[2] * y, a[1] * x + a[3] * y)));
+    }
     if (text_ || !hover_ || (drag_ != Drag::None && drag_ != Drag::TextBox)) return plain();
     const QPointF doc = toDoc(pos);
     if (drag_ == Drag::None && !(QGuiApplication::keyboardModifiers() & Qt::ShiftModifier) && textLayerAt(doc) >= 0) return plain();

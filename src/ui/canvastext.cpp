@@ -155,6 +155,74 @@ int CanvasWidget::textFramePartAt(QPointF pos) const
     return polygonDistance(quad, pos) <= kTextRotateReach ? 9 : -1;
 }
 
+bool CanvasWidget::textBoxOverflows() const
+{
+    return text_ && textLayout_ && text_->t.box && textLayout_->shownLines < static_cast<int>(textLayout_->lines.size());
+}
+
+int CanvasWidget::textBoxHandleAt(QPointF pos) const
+{
+    if (!text_ || !textLayout_ || !text_->t.box || text_->t.shape) return -1;
+    const std::array<QPointF, 8> handles = frameHandles(textFrameRect());
+    const QTransform m = textToWidget();
+    const double corner = textBoxOverflows() ? 5.5 * M_SQRT2 : 6;
+    for (int k : {4, 0, 2, 6, 1, 3, 5, 7}) // les coins d'abord, celui du « + » en tête
+        if (QLineF(m.map(handles[static_cast<size_t>(k)]), pos).length() <= (k == 4 ? corner : 6)) return k;
+    return -1;
+}
+
+void CanvasWidget::textBoxResize(QPointF pos, Qt::KeyboardModifiers mods)
+{
+    const auto& a = textFrame_.start;
+    const QTransform start(a[0], a[1], a[2], a[3], a[4], a[5]);
+    bool usable = false;
+    const QTransform back = start.inverted(&usable);
+    if (!usable) return;
+    const int part = textFrame_.part - 10;
+    const double w = textFrame_.box.width(), h = textFrame_.box.height();
+    const QPointF from = frameHandles(QRectF(QPointF(), textFrame_.box))[static_cast<size_t>(part)];
+    // La poignée suit le pointeur, aimantée sauf avec Ctrl ; Maj garde les proportions, Alt le centre
+    QPointF to = start.map(from) + toDoc(pos) - textFrame_.press;
+    if (!(mods & Qt::ControlModifier)) to = snapPoint(to);
+    const QPointF by = back.map(to) - from;
+    const int sx = part == 0 || part >= 6 ? -1 : part >= 2 && part <= 4 ? 1 : 0, sy = part <= 2 ? -1 : part >= 4 && part <= 6 ? 1 : 0;
+    const bool centred = mods & Qt::AltModifier;
+    double nw = w + sx * by.x() * (centred ? 2 : 1), nh = h + sy * by.y() * (centred ? 2 : 1);
+    if (mods & Qt::ShiftModifier) {
+        const double kx = nw / w, ky = nh / h, k = std::max(!sx ? ky : !sy ? kx : std::abs(kx - 1) > std::abs(ky - 1) ? kx : ky, 1 / std::min(w, h));
+        nw = w * k, nh = h * k;
+    }
+    nw = std::clamp(nw, 1.0, 300000.0), nh = std::clamp(nh, 1.0, 300000.0);
+    const auto edge = [centred](int side, double was, double now) { return centred || !side ? (was - now) / 2 : side < 0 ? was - now : 0; };
+    const QPointF origin = start.map(QPointF(edge(sx, w, nw), edge(sy, h, nh)));
+    img::TextContent& t = text_->t;
+    if (nw == t.boxW && nh == t.boxH && origin == QPointF(t.m[4], t.m[5])) return;
+    if (!textFrame_.moved) pushTextUndo(); // un seul pas pour tout le geste
+    textFrame_.moved = true;
+    t.boxW = nw, t.boxH = nh;
+    t.m[4] = origin.x(), t.m[5] = origin.y();
+    textEdited();
+}
+
+void CanvasWidget::paintTextBoxHandles(QPainter& p, const QTransform& m) const
+{
+    p.save();
+    p.resetTransform();
+    p.setRenderHint(QPainter::Antialiasing, false);
+    p.setPen(QPen(Qt::black, 1));
+    p.setBrush(Qt::white);
+    const std::array<QPointF, 8> handles = frameHandles(textFrameRect());
+    for (int k = 0; k < 8; ++k) {
+        const QPoint at = viewRotation().map(m.map(handles[static_cast<size_t>(k)])).toPoint();
+        const int reach = k == 4 && textBoxOverflows() ? 5 : 3;
+        p.drawRect(at.x() - reach, at.y() - reach, 2 * reach, 2 * reach);
+        if (reach != 5) continue;
+        p.fillRect(at.x() - 3, at.y(), 7, 1, Qt::black);
+        p.fillRect(at.x(), at.y() - 3, 1, 7, Qt::black);
+    }
+    p.restore();
+}
+
 bool CanvasWidget::textFramePress(QPointF pos, bool whole)
 {
     const img::Layer* l = text_->layer >= 0 ? &session_->doc().layer(text_->layer) : nullptr;
@@ -169,7 +237,7 @@ bool CanvasWidget::textFramePress(QPointF pos, bool whole)
         if (!l || r.isEmpty() || textLayerAt(toDoc(pos)) >= 0 || polygonDistance(quad, pos) > kTextMoveReach) return false;
     }
     if (part < 0) return false;
-    textFrame_ = {part, text_->t.m, toDoc(pos)};
+    textFrame_ = {part, text_->t.m, {}, toDoc(pos)};
     drag_ = Drag::TextFrame;
     return true;
 }
@@ -431,6 +499,11 @@ bool CanvasWidget::textPress(QPointF pos, Qt::KeyboardModifiers mods)
     textAfterCommit_ = textMoved_ = textSnapX_ = textSnapY_ = false;
     if (text_) {
         if ((mods & Qt::ControlModifier) && textFramePress(pos, true)) return true;
+        if (const int handle = textBoxHandleAt(pos); handle >= 0) {
+            textFrame_ = {10 + handle, text_->t.m, QSizeF(text_->t.boxW, text_->t.boxH), d};
+            drag_ = Drag::TextFrame;
+            return true;
+        }
         // Dans le texte en cours (ou son cadre) : le point d'insertion, Maj étend la sélection. Un autre texte mieux
         // placé sous le pointeur l'emporte
         double own = textDistance(text_->t, text_->layer >= 0 ? &session_->doc().layer(text_->layer) : nullptr, d);
@@ -506,7 +579,8 @@ void CanvasWidget::textMove(QPointF pos, Qt::KeyboardModifiers mods)
         }
         update();
     } else if (drag_ == Drag::TextFrame && text_) {
-        textFrameMove(pos, mods);
+        if (textFrame_.part >= 10) textBoxResize(pos, mods);
+        else textFrameMove(pos, mods);
     } else if (drag_ == Drag::TextSelect && text_) {
         textCaretTo(textIndexAt(pos), true);
     }
@@ -529,6 +603,7 @@ void CanvasWidget::textRelease()
 {
     const Drag was = drag_;
     drag_ = Drag::None;
+    if (was == Drag::TextFrame) updateCursorShape();
     if (was == Drag::TextSelect && text_ && tools_->textPrefs.alternates && text_->caret != text_->anchor &&
         nextCharacter(text_->s, std::min(text_->caret, text_->anchor)) == std::max(text_->caret, text_->anchor))
         alternatesTimer_.start(1000);
@@ -2449,7 +2524,9 @@ void CanvasWidget::paintTextEdit(QPainter& p, const QRect& exposed, const Frame&
             p.drawPolyline(curve);
         }
     }
-    if (own && (drag_ == Drag::TextFrame || textMoveKeyHeld())) { // le cadre de transformation
+    const bool resized = drag_ == Drag::TextFrame && textFrame_.part >= 10;
+    if (own && edit.t.box && !edit.t.shape && (resized || (drag_ != Drag::TextFrame && !textMoveKeyHeld()))) paintTextBoxHandles(p, m);
+    if (own && !resized && (drag_ == Drag::TextFrame || textMoveKeyHeld())) { // le cadre de transformation
         thin.setColor(QColor(0, 120, 215));
         p.setPen(thin);
         p.setBrush(Qt::NoBrush);

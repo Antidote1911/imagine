@@ -357,6 +357,94 @@ private slots:
         }
     }
 
+    // Pendant la saisie d'un texte de paragraphe, ses huit poignées changent le cadre : le côté opposé reste, Maj garde les
+    // proportions, Alt le centre, un geste est un pas d'annulation, et les lettres gardent leur corps (PhotoCraft #8311)
+    void paragraphBoxHandles432()
+    {
+        MainWindow w;
+        CanvasWidget* c = open(w);
+        QVERIFY(c);
+        Session* s = c->session();
+        if (w.command(QStringLiteral("view.snap"))->isChecked()) w.command(QStringLiteral("view.snap"))->trigger();
+        img::TextContent t = content("un deux trois quatre", 100, 80, 20);
+        t.box = true, t.boxW = 160, t.boxH = 100;
+        const int i = addText(s, t);
+        w.setTool(Tool::Type);
+        QEnterEvent enter(QPointF(5, 5), QPointF(5, 5), c->mapToGlobal(QPointF(5, 5)));
+        QApplication::sendEvent(c, &enter);
+        // Un glisser pendant la saisie, puis ce que le calque a reçu
+        const auto dragged = [&](QPointF from, QPointF to, Qt::KeyboardModifiers mods = {}, bool undone = false) {
+            c->editTextLayer(i);
+            mouse(c, QEvent::MouseMove, from);
+            const Qt::CursorShape shape = c->cursor().shape();
+            mouse(c, QEvent::MouseButtonPress, from, mods);
+            mouse(c, QEvent::MouseMove, (from + to) / 2, mods);
+            mouse(c, QEvent::MouseMove, to, mods);
+            mouse(c, QEvent::MouseButtonRelease, to, mods);
+            const bool typing = c->isEditingText();
+            if (undone) QTest::keyClick(c, Qt::Key_Z, Qt::ControlModifier);
+            c->commitText();
+            const img::TextContent& now = *s->doc().layer(i).text;
+            const QRectF box(now.m[4], now.m[5], now.boxW, now.boxH);
+            const bool plain = now.size == 20 && now.m[0] == 1 && now.m[3] == 1;
+            s->setLayerText(i, t);
+            s->commitText(QStringLiteral("Texte"));
+            return std::tuple{typing && plain ? box : QRectF(), shape};
+        };
+        const auto near = [](const QRectF& a, const QRectF& b) {
+            return std::abs(a.x() - b.x()) < 1.1 && std::abs(a.y() - b.y()) < 1.1 && std::abs(a.width() - b.width()) < 1.1 && std::abs(a.height() - b.height()) < 1.1;
+        };
+        const QRectF was(100, 80, 160, 100);
+        const auto check = [&](QPointF from, QPointF to, const QRectF& expected, Qt::CursorShape shape, Qt::KeyboardModifiers mods = {}, bool undone = false) {
+            const auto [box, cursor] = dragged(from, to, mods, undone);
+            if (near(box, expected) && cursor == shape) return true;
+            qWarning() << box << expected << cursor;
+            return false;
+        };
+        QVERIFY(check({260, 130}, {200, 150}, {100, 80, 100, 100}, Qt::SizeHorCursor));
+        QVERIFY(check({180, 180}, {150, 220}, {100, 80, 160, 140}, Qt::SizeVerCursor));
+        QVERIFY(check({260, 180}, {300, 200}, {100, 80, 200, 120}, Qt::SizeFDiagCursor));
+        QVERIFY(check({100, 80}, {120, 60}, {120, 60, 140, 120}, Qt::SizeFDiagCursor));
+        QVERIFY(check({260, 80}, {240, 100}, {100, 100, 140, 80}, Qt::SizeBDiagCursor));
+        QVERIFY(check({260, 180}, {340, 190}, {100, 80, 240, 150}, Qt::SizeFDiagCursor, Qt::ShiftModifier));
+        QVERIFY(check({260, 130}, {240, 130}, {120, 80, 120, 100}, Qt::SizeHorCursor, Qt::AltModifier));
+        QVERIFY(check({260, 130}, {20, 130}, {100, 80, 1, 100}, Qt::SizeHorCursor)); // jamais retourné
+        QVERIFY(check({260, 180}, {300, 200}, was, Qt::SizeFDiagCursor, {}, true)); // Annuler : tout le geste d'un coup
+        s->setUnsaved(false);
+    }
+
+    // Un cadre trop petit pour son texte le dit d'un « + » dans son coin bas droit, plus grand ; agrandi, le « + » s'en va
+    // (PhotoCraft #8311)
+    void paragraphBoxOverflow432()
+    {
+        MainWindow w;
+        CanvasWidget* c = open(w);
+        QVERIFY(c);
+        Session* s = c->session();
+        img::TextContent t = content("un deux trois quatre cinq six", 100, 80, 20);
+        t.box = true, t.boxW = 90, t.boxH = 30;
+        const int i = addText(s, t);
+        w.setTool(Tool::Type);
+        const auto dark = [&](QPointF doc) { // le carré noir et blanc du coin
+            const QPoint at = c->fromDoc(doc).toPoint();
+            const QImage image = c->grab(QRect(at - QPoint(3, 3), QSize(7, 7))).toImage().convertToFormat(QImage::Format_RGB32);
+            int n = 0;
+            for (int k = 0; k < 7; ++k) n += qGray(image.pixel(k, 3)) < 60;
+            return n;
+        };
+        QVERIFY(c->editTextLayer(i));
+        QVERIFY(dark({190, 110}) >= 6);
+        mouse(c, QEvent::MouseMove, {190, 110});
+        mouse(c, QEvent::MouseButtonPress, {190, 110});
+        mouse(c, QEvent::MouseMove, {300, 220});
+        mouse(c, QEvent::MouseButtonRelease, {300, 220});
+        QVERIFY(c->isEditingText());
+        const int left = dark({300, 220});
+        QVERIFY2(left <= 3, qPrintable(QString::number(left)));
+        c->commitText();
+        s->setUnsaved(false);
+    }
+
     // Le Trait d'un pixel, posé entre deux pixels, remplit une seule rangée ; à 45°, il garde son angle (PhotoCraft #9506)
     void onePixelLineFillsOneRow432()
     {
