@@ -254,7 +254,7 @@ private slots:
     }
 
     // Liste des polices : une même ligne jusqu'à Moyenne, puis environ 1,3, 1,7 et 2,6 fois plus haute ; l'exemple grandit à chaque
-    // pas et n'est jamais rogné (PhotoCraft #32325)
+    // pas et n'est jamais rogné, avec toutes les polices de la machine (PhotoCraft #32325)
     void fontRowsFitPreview()
     {
         const auto clean = qScopeGuard([] { QSettings().remove(QStringLiteral("type/fontPreview")); });
@@ -266,32 +266,45 @@ private slots:
         QStyleOptionViewItem option;
         option.initFrom(family->view());
         option.widget = family->view();
-        const QModelIndex index = family->model()->index(0, 0);
-        int plain = 0, last = 0;
+        const int count = family->count();
+        std::vector<int> plain(size_t(count), 0), last(size_t(count), 0);
+        QStringList cut;
         for (const auto& [name, high] : {std::pair{"small", 1.}, std::pair{"medium", 1.}, std::pair{"large", 25. / 19}, std::pair{"extraLarge", 33. / 19}, std::pair{"huge", 49. / 19}}) {
             w.command(QStringLiteral("type.fontPreviewSize.") + QLatin1String(name))->trigger();
-            const int row = family->view()->itemDelegate()->sizeHint(option, index).height();
-            if (!plain) plain = row;
-            QVERIFY(std::abs(row - plain * high) <= 1);
-            // L'exemple, à droite : de l'encre, aucune sur la première ni la dernière ligne
-            QImage image(600, row, QImage::Format_RGB32);
-            image.fill(Qt::white);
-            {
-                QPainter p(&image);
-                option.rect = image.rect();
-                option.state = QStyle::State_Enabled;
-                option.palette.setColor(QPalette::Text, Qt::black);
-                option.palette.setColor(QPalette::Base, Qt::white);
-                family->view()->itemDelegate()->paint(&p, option, index);
+            for (int k = 0; k < count; ++k) {
+                const QModelIndex index = family->model()->index(k, 0);
+                const int row = family->view()->itemDelegate()->sizeHint(option, index).height();
+                int& base = plain[size_t(k)];
+                if (!base) base = row;
+                QVERIFY(std::abs(row - base * high) <= 1);
+                // L'exemple, à droite, dans une image plus haute que la ligne : de l'encre, aucune sur la première ni la dernière
+                constexpr int kAround = 60;
+                QImage image(1500, row + 2 * kAround, QImage::Format_RGB32);
+                image.fill(Qt::white);
+                {
+                    QPainter p(&image);
+                    option.rect = QRect(0, kAround, image.width(), row);
+                    option.state = QStyle::State_Enabled;
+                    option.palette.setColor(QPalette::Text, Qt::black);
+                    option.palette.setColor(QPalette::Base, Qt::white);
+                    family->view()->itemDelegate()->paint(&p, option, index);
+                }
+                int top = image.height(), bottom = -1;
+                for (int y = 0; y < image.height(); ++y) {
+                    const auto* line = reinterpret_cast<const QRgb*>(image.constScanLine(y));
+                    if (std::any_of(line + 900, line + image.width(), [](QRgb c) { return qGray(c) < 240; })) top = std::min(top, y), bottom = y;
+                }
+                const QString who = QStringLiteral("%1 %2 : %3 à %4 sur %5").arg(family->itemText(k), QLatin1String(name)).arg(top - kAround).arg(bottom - kAround).arg(row);
+                if (bottom < 0) { // seulement si la police a ces lettres, et sans dessin
+                    if (!QFontMetricsF(QFont(family->itemText(k))).tightBoundingRect(QStringLiteral("Exemple")).isEmpty()) cut << QStringLiteral("vide ") + who;
+                    continue;
+                }
+                if (top <= kAround || bottom >= kAround + row - 1) cut << who;
+                if (bottom - top + 1 < last[size_t(k)]) cut << QStringLiteral("rapetisse ") + who;
+                last[size_t(k)] = bottom - top;
             }
-            int top = row, bottom = -1;
-            for (int y = 0; y < row; ++y)
-                for (int x = 380; x < 600; ++x)
-                    if (qGray(image.pixel(x, y)) < 128) top = std::min(top, y), bottom = y;
-            QVERIFY(bottom >= 0 && top > 0 && bottom < row - 1);
-            QVERIFY(bottom - top >= last);
-            last = bottom - top;
         }
+        QVERIFY2(cut.isEmpty(), qPrintable(cut.join(QLatin1Char('\n'))));
     }
 
     // Sélecteur de la barre d'options : une forme créée suit le dernier groupe, hors de tout groupe, dans l'ordre ; le panneau

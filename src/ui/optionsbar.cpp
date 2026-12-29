@@ -285,13 +285,13 @@ public:
             const QString words = QCoreApplication::translate("OptionsBar", "Exemple");
             QFont sample(family);
             sample.setPixelSize(OptionsBar::fontPreviewPixels(*size_));
-            QRect ink = QFontMetrics(sample, p->device()).tightBoundingRect(words);
-            if (const int room = r.height() - 2; ink.height() > room && room > 0) { // hautes montantes, longues descendantes : jamais rogné
-                sample.setPixelSize(std::max(1, sample.pixelSize() * room / ink.height()));
-                ink = QFontMetrics(sample, p->device()).tightBoundingRect(words);
-            }
+            // Les lignes de pixels que l'encre touche : arrondie au plus près, elle déborderait de la dernière
+            const auto inked = [&] { return QFontMetricsF(sample, p->device()).tightBoundingRect(words).toAlignedRect(); };
+            QRect ink = inked();
+            for (const int room = r.height() - 2; ink.height() > room && room > 0 && sample.pixelSize() > 1; ink = inked()) // hautes montantes, longues descendantes : jamais rogné
+                sample.setPixelSize(std::clamp(sample.pixelSize() * room / ink.height(), 1, sample.pixelSize() - 1));
             p->setFont(sample);
-            p->drawText(QPointF(r.right() - ink.right(), r.top() + (r.height() - ink.height()) / 2. - ink.top()), words);
+            p->drawText(QPoint(r.right() - ink.right(), r.top() + (r.height() - ink.height()) / 2 - ink.top()), words);
         }
         p->restore();
     }
