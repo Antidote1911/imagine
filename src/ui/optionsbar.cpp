@@ -707,6 +707,7 @@ protected:
         }
         const auto* key = static_cast<QKeyEvent*>(e);
         if (type == QEvent::KeyPress) ++presses_; // une nouvelle frappe garde le champ
+        if (type == QEvent::KeyPress && arrows(field, *key)) return true;
         if (key->modifiers() & ~Qt::KeypadModifier) return false;
         if (key->key() == Qt::Key_Escape && field_ == field) {
             e->accept();
@@ -726,6 +727,18 @@ protected:
     }
 
 private:
+    // Haut et Bas avancent d'un pas depuis la valeur telle quelle, de dix avec Maj ; avec Ctrl, comme Page préc. et Page suiv.,
+    // rien ne change (PhotoCraft #16807, #16811)
+    static bool arrows(QAbstractSpinBox* field, const QKeyEvent& key)
+    {
+        if (key.key() == Qt::Key_PageUp || key.key() == Qt::Key_PageDown) return true;
+        if (key.key() != Qt::Key_Up && key.key() != Qt::Key_Down) return false;
+        if (key.modifiers() & Qt::ControlModifier) return true;
+        if (!(key.modifiers() & Qt::ShiftModifier) || field->isReadOnly()) return false;
+        field->stepBy(key.key() == Qt::Key_Up ? 10 : -10);
+        field->selectAll();
+        return true;
+    }
     void leave(QWidget* field)
     {
         if (const QWidget* now = QApplication::focusWidget(); now && now != field) return;
