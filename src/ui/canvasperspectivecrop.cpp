@@ -13,7 +13,6 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
-#include <numbers>
 
 std::optional<QSizeF> CanvasWidget::perspectiveInfoSize() const
 {
@@ -162,9 +161,7 @@ void CanvasWidget::perspectiveCursor(QPointF pos)
         const bool edge = part >= PerspectiveEdge;
         const size_t i = static_cast<size_t>(edge ? part - PerspectiveEdge : part);
         const QPointF d = edge ? middle(p, i) - middle(p, i + 2) : p[i] - p[(i + 2) % 4];
-        const QPointF screen = viewRotation().map(d) - viewRotation().map(QPointF());
-        static const Qt::CursorShape shapes[] = {Qt::SizeHorCursor, Qt::SizeFDiagCursor, Qt::SizeVerCursor, Qt::SizeBDiagCursor};
-        setCursor(shapes[(4 + static_cast<int>(std::lround(std::atan2(screen.y(), screen.x()) * 4 / std::numbers::pi))) % 4]);
+        setCursor(resizeShape(d));
     }
 }
 

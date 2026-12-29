@@ -3251,18 +3251,13 @@ void CanvasWidget::updateCursorShape()
     else if (tools_->tool == Tool::PerspectiveCrop && drag_ == Drag::None) perspectiveCursor(lastPos_);
     else if (tools_->tool == Tool::Crop && drag_ == Drag::None) {
         // Flèche selon la poignée survolée, main dans le cadre, croix en dehors
-        static const Qt::CursorShape shapes[8] = {Qt::SizeFDiagCursor, Qt::SizeVerCursor, Qt::SizeBDiagCursor, Qt::SizeHorCursor,
-                                                  Qt::SizeFDiagCursor, Qt::SizeVerCursor, Qt::SizeBDiagCursor, Qt::SizeHorCursor};
         const int part = hover_ ? cropPartAt(lastPos_) : CropNew;
         const bool line = cropTurns() && (tools_->crop.straighten || (held & Qt::ControlModifier));
         if (part == CropTurn && !line) setCursor(QCursor(icons::pixmap(QStringLiteral("rotate-cw"), 20, Qt::white), 10, 10));
         else if (part == CropMove && !line) setCursor(Qt::SizeAllCursor);
         else if (line) setCursor(Qt::CrossCursor);
         else if (part >= 8) setCursor(precise ? paintcursors::cross(devicePixelRatioF()) : paintcursors::crossWithIcon(QLatin1String(toolInfo(Tool::Crop).icon), devicePixelRatioF()));
-        else {
-            const int turn = tools_->crop.classic ? static_cast<int>(std::lround(cropFrame().angle / 45)) : 0;
-            setCursor(shapes[(part + turn + 16) % 8]);
-        }
+        else setCursor(resizeShape(QTransform().rotate(cropFrame().angle).map(handleDirection(part))));
     } else if (tools_->tool == Tool::Crop) {
         // pendant le glissement, le curseur ne change pas
     }
@@ -3293,7 +3288,6 @@ void CanvasWidget::updateCursorShape()
     else if (tools_->tool == Tool::Zoom) zoomCursor(tools_->zoomOut != bool(held & Qt::AltModifier));
     else if (ToolState::typeTool(tools_->tool)) setCursor(typeCursor(lastPos_));
     else if (tools_->tool == Tool::SliceSelect) { // la flèche et un petit couteau (PhotoCraft #26587)
-        static constexpr Qt::CursorShape shapes[4] = {Qt::SizeFDiagCursor, Qt::SizeVerCursor, Qt::SizeBDiagCursor, Qt::SizeHorCursor};
         const bool free = drag_ == Drag::None;
         const int handle = session_->slicesLocked() ? -1 : free ? sliceHandleAt(lastPos_) : sliceDrag_ == SliceDrag::Resize ? sliceHandle_ : -1;
         const auto chosen = [&] {
@@ -3303,7 +3297,7 @@ void CanvasWidget::updateCursorShape()
                 return s && QRectF(toQRect(s->rect)).contains(at);
             });
         };
-        if (handle >= 0) setCursor(shapes[handle % 4]);
+        if (handle >= 0) setCursor(resizeShape(handleDirection(handle)));
         else if (precise) setCursor(Qt::ArrowCursor);
         else setCursor(paintcursors::arrowWithIcon(QStringLiteral("slice"), devicePixelRatioF(), free && (held & Qt::AltModifier) && chosen() ? Mark::Add : Mark::None));
     }
@@ -6587,9 +6581,10 @@ void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifie
         return;
     }
     if (editBox_ && drag_ == Drag::None) {
-        static const Qt::CursorShape shapes[] = {Qt::ArrowCursor,  Qt::SizeAllCursor, Qt::SizeHorCursor,  Qt::SizeHorCursor, Qt::SizeVerCursor,
-                                                 Qt::SizeVerCursor, Qt::SizeFDiagCursor, Qt::SizeBDiagCursor, Qt::SizeBDiagCursor, Qt::SizeFDiagCursor};
-        setCursor(shapes[editBoxPart(*editBox_, toDoc(pos), kEditBoxReach / zoom_)]);
+        // Gauche, droite, haut, bas, puis les coins
+        static constexpr QPointF directions[] = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}, {-1, -1}, {1, -1}, {-1, 1}, {1, 1}};
+        const int part = editBoxPart(*editBox_, toDoc(pos), kEditBoxReach / zoom_);
+        setCursor(part == 0 ? Qt::ArrowCursor : part == 1 ? Qt::SizeAllCursor : resizeShape(directions[part - 2]));
         lastPos_ = pos;
         return;
     }
@@ -6953,7 +6948,12 @@ void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifie
         if (extras_.guides && !extras_.lockGuides && grabsGuides(mods)) {
             // Sur un repère : le curseur de déplacement de repère
             const int g = guideAt(pos);
-            if (g >= 0) setCursor(session_->doc().guides[static_cast<size_t>(g)].vertical ? Qt::SplitHCursor : Qt::SplitVCursor);
+            if (g >= 0) {
+                // Le curseur montre le sens du déplacement à l'écran, affichage tourné compris
+                const QPointF across = session_->doc().guides[static_cast<size_t>(g)].vertical ? QPointF(1, 0) : QPointF(0, 1);
+                const QPointF shown = viewRotation().map(across) - viewRotation().map(QPointF());
+                setCursor(std::abs(shown.x()) >= std::abs(shown.y()) ? Qt::SplitHCursor : Qt::SplitVCursor);
+            }
             else if (cursor().shape() == Qt::SplitHCursor || cursor().shape() == Qt::SplitVCursor) updateCursorShape();
         }
         if (extras_.rulers) update(QRect(0, 0, width(), 16) | QRect(0, 0, 16, height()));
@@ -10046,11 +10046,21 @@ QCursor CanvasWidget::transformCursor(int part, Qt::KeyboardModifiers mods) cons
     if (part == TransformRotate || transformMode_ == TransformMode::Rotate)
         return QCursor(icons::pixmap(QStringLiteral("rotate-cw"), 20, Qt::white), 10, 10);
     const TransformState& t = tools_->transform;
-    const QPointF d = t.map(boxHandle(t.box, part)) - t.map(t.box.center());
-    const double a = std::atan2(d.y(), d.x()) * 180 / kPi; // 0 : à droite, 90 : en bas
-    static const Qt::CursorShape shapes[4] = {Qt::SizeHorCursor, Qt::SizeFDiagCursor, Qt::SizeVerCursor, Qt::SizeBDiagCursor};
-    const int octant = static_cast<int>(std::lround((a + 360) / 45.0)) % 4;
-    return QCursor(shapes[octant]);
+    return QCursor(resizeShape(t.map(boxHandle(t.box, part)) - t.map(t.box.center())));
+}
+
+QPointF CanvasWidget::handleDirection(int part)
+{
+    static constexpr QPointF directions[] = {{-1, -1}, {0, -1}, {1, -1}, {1, 0}, {1, 1}, {0, 1}, {-1, 1}, {-1, 0}};
+    return directions[part % 8];
+}
+
+// Une poignée montre la flèche du sens dans lequel elle tire à l'écran : l'affichage tourné ou en miroir la tourne aussi (PhotoCraft #5188)
+Qt::CursorShape CanvasWidget::resizeShape(QPointF direction) const
+{
+    static constexpr Qt::CursorShape shapes[] = {Qt::SizeHorCursor, Qt::SizeFDiagCursor, Qt::SizeVerCursor, Qt::SizeBDiagCursor};
+    const QPointF shown = viewRotation().map(direction) - viewRotation().map(QPointF());
+    return shapes[(4 + static_cast<int>(std::lround(std::atan2(shown.y(), shown.x()) * 4 / kPi))) % 4];
 }
 
 // L’animation reste en pixels de la vue. La sélection conserve son masque d’origine pendant

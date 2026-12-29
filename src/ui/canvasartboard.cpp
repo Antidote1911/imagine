@@ -317,10 +317,9 @@ void CanvasWidget::paintArtboards(QPainter& p)
 
 void CanvasWidget::artboardCursor(QPointF pos)
 {
-    static constexpr Qt::CursorShape cursors[] = {Qt::SizeFDiagCursor, Qt::SizeVerCursor, Qt::SizeBDiagCursor, Qt::SizeHorCursor};
     const int part = drag_ == Drag::Artboard ? boardDrag_.part : artboardPartAt(pos);
     if (part >= firstPlus) setCursor(Qt::PointingHandCursor);
-    else if (part >= 0) setCursor(cursors[part % 4]);
+    else if (part >= 0) setCursor(resizeShape(handleDirection(part)));
     else if (drag_ == Drag::BoardMove || artboardLabelAt(pos) >= 0 ||
              (!tools_->artboard.adding && img::artboardAt(session_->doc(), toDoc(pos).x(), toDoc(pos).y()) >= 0)) setCursor(Qt::SizeAllCursor);
     else {

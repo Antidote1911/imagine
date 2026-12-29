@@ -85,9 +85,8 @@ int CanvasWidget::framePartAt(QPointF pos) const
 
 void CanvasWidget::frameCursor(QPointF pos)
 {
-    static constexpr Qt::CursorShape cursors[] = {Qt::SizeFDiagCursor, Qt::SizeVerCursor, Qt::SizeBDiagCursor, Qt::SizeHorCursor};
     const int part = drag_ == Drag::FrameEdit ? frameDrag_.part : framePartAt(pos);
-    if (part >= 0 && part < 8) return setCursor(cursors[part % 4]);
+    if (part >= 0 && part < 8) return setCursor(resizeShape(handleDirection(part)));
     const QPointF at = toDoc(pos);
     setCursor(drag_ == Drag::FrameEdit || img::frameAt(session_->doc(), at.x(), at.y(), 5 / zoom_) >= 0 ? Qt::ArrowCursor : Qt::CrossCursor);
 }

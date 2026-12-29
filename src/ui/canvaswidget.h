@@ -845,6 +845,8 @@ private:
     } frameDrag_;
     mutable std::optional<QRectF> frameContentBox_;
     static QPointF boxHandle(const QRectF& box, int i);
+    static QPointF handleDirection(int part); // vers où tire la poignée `part` d'une boîte, depuis le coin haut gauche, sens horaire
+    Qt::CursorShape resizeShape(QPointF direction) const; // direction dans le document
     // Cadre et pastilles de rayon des formes choisies (canvasshapebox.cpp)
     struct ShapeBox {
         size_t first = 0; // premier sous-tracé encadré ; 0 : tout le tracé

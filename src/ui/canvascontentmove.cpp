@@ -333,10 +333,7 @@ QCursor CanvasWidget::contentMoveCursor(QPointF pos) const
     if (part == kMovePart) return QCursor(Qt::SizeAllCursor);
     if (part == kRotatePart) return QCursor(Qt::CrossCursor);
     const TransformState& t = camBox_->t;
-    const QPointF d = t.map(handle(t.box, part)) - t.map(t.box.center());
-    const double a = std::atan2(d.y(), d.x()) * 180 / kPi;
-    static const Qt::CursorShape shapes[4] = {Qt::SizeHorCursor, Qt::SizeFDiagCursor, Qt::SizeVerCursor, Qt::SizeBDiagCursor};
-    return QCursor(shapes[static_cast<int>(std::lround((a + 360) / 45.0)) % 4]);
+    return QCursor(resizeShape(t.map(handle(t.box, part)) - t.map(t.box.center())));
 }
 
 // Le contour de la sélection là où la boîte le met, puis la boîte et ses poignées ; le contour habituel est caché

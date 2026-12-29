@@ -357,8 +357,7 @@ std::optional<QCursor> CanvasWidget::shapeBoxCursor(QPointF pos) const
     const int part = drag_ == Drag::ShapeBox ? shapeDrag_.part : shapeBoxPartAt(pos);
     if (part < 0) return std::nullopt;
     if (part >= kCorners) return QCursor(Qt::ArrowCursor);
-    static constexpr Qt::CursorShape shapes[4] = {Qt::SizeFDiagCursor, Qt::SizeVerCursor, Qt::SizeBDiagCursor, Qt::SizeHorCursor};
-    return QCursor(shapes[(part + static_cast<int>(std::lround(viewAngle() / 45)) + 16) % 4]);
+    return QCursor(resizeShape(handleDirection(part)));
 }
 
 void CanvasWidget::paintShapeBox(QPainter& p)
