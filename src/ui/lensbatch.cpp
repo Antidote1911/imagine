@@ -3,6 +3,7 @@
 #include "lenssearch.h"
 #include <QMessageBox>
 
+#include "documentio.h"
 #include "imageprocessor.h"
 #include "session.h"
 #include "psdfiles.h"
@@ -147,6 +148,10 @@ void runLensBatch(const LensBatchSettings& st, QStringList& written, QStringList
         if (!folder.mkpath(".") || targets.contains(target) || QFileInfo(target) == info ||
             (QFileInfo::exists(target) && QFileInfo(target).canonicalFilePath().startsWith(input.path() + '/') && !outputInside)) {
             errors << QObject::tr("Destination indisponible ou en conflit avec une source (%1).").arg(target);
+            continue;
+        }
+        if (const QString kept = documentio::keptOriginal(nullptr, target); !kept.isEmpty()) {
+            errors << kept;
             continue;
         }
         targets.insert(target);

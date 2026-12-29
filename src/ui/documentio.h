@@ -12,6 +12,8 @@
 #include <functional>
 #include <optional>
 
+class Session;
+
 namespace documentio {
 
 // Les formats à calques (Imagine, PSD et PSB, OpenRaster, Krita, GIMP, Paint.NET, Affinity), par le format choisi, sinon par le nom ou
@@ -39,5 +41,9 @@ bool saveImage(const QString& path, const img::Document& doc, const QString& suf
 
 // Écrit d'un coup : le fichier en place reste entier en cas d'échec
 bool writeBytes(const QString& path, const QByteArray& bytes, QString& error);
+
+// Pourquoi une exportation qui n'a pas demandé avant de remplacer path le laisse : une photo RAW, le fichier du document s, celui
+// d'un objet lié ou d'un métrage ; vide : elle peut l'écrire. s nul : photo RAW seulement
+QString keptOriginal(const Session* s, const QString& path);
 
 } // namespace documentio

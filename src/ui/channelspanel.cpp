@@ -309,6 +309,15 @@ ChannelsPanel::ChannelsPanel(QWidget* parent) : QWidget(parent)
 void ChannelsPanel::setSession(Session* session)
 {
     if (session_ == session) return;
+    // Un glisser en cours finit avec son document
+    if (eyeRow_ >= 0 || dragRow_ >= 0) eyesDropped_ = true;
+    eyeRow_ = dragRow_ = -1;
+    eyeEscape_.reset();
+    if (std::exchange(dragging_, false)) {
+        dropLine_->hide();
+        list_->viewport()->unsetCursor();
+    }
+    ++orderSerial_; // le clic qui n'aurait pas encore agi
     if (session_) disconnect(session_, nullptr, this, nullptr);
     session_ = session;
     if (session_) {

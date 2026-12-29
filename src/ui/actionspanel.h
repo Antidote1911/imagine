@@ -110,6 +110,7 @@ public:
     // Pourquoi l'étape en cours de lecture n'a rien fait, à la place du message général
     void setStepRefusal(const QString& why) { stepRefusal_ = why; }
     const QString& stepRefusal() const { return stepRefusal_; }
+    bool stepAsks() const { return applyInteractive_; } // l'étape en cours ouvre sa boîte
     std::vector<std::string> takeSettings(); // vide : la boîte garde ses propres réglages
     void moveSelected(Pos to); // l'action avant l'action to.action de to.set, l'étape avant l'étape to.step de son action
     void deleteSelected();

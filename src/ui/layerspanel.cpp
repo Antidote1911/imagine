@@ -1225,6 +1225,13 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
     // dépôts de calques, y compris la sortie du dernier enfant d’un dossier.
     class LayerList : public QListWidget {
     public:
+        // Le document change pendant un glisser sur les yeux : le glisser finit dans le sien
+        void stopEyes()
+        {
+            if (eyeRow_ < 0) return;
+            endEyes();
+            eyesDropped_ = true;
+        }
         QString emptyMessage;
         LayersPanel* panel = nullptr;
         QPersistentModelIndex pressedSelection;
@@ -1588,6 +1595,7 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
     layers->panel = this;
     layers->emptyMessage = tr("Aucun calque ne correspond au filtre.");
     list_ = layers;
+    stopEyes_ = [layers] { layers->stopEyes(); };
     // Les actions des vignettes passent après le changement de calque actif que le clic provoque
     list_->setItemDelegate(new LayerDelegate(list_, [this, layers](int row, Click what, Qt::KeyboardModifiers mods) {
         if (what == Click::LayerThumb) layers->layerThumb = row;
@@ -1887,6 +1895,19 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
     }
     rebuild();
     widenFields(this);
+}
+
+// Une valeur tapée, ou dont l'état d'historique est encore attendu, va au document où elle a été donnée
+void LayersPanel::keepTyped()
+{
+    if (!session_) return;
+    for (QSpinBox* field : {opacity_, fill_}) {
+        if (field->hasFocus()) field->interpretText();
+        QTimer* late = field == opacity_ ? opacityCommit_ : fillCommit_;
+        if (!late->isActive()) continue;
+        late->stop();
+        field == opacity_ ? session_->commitLayerOpacity() : session_->commitLayerFillOpacity();
+    }
 }
 
 void LayersPanel::typeOpacity(int percent, bool fill)
@@ -2845,6 +2866,8 @@ void LayersPanel::setFilterState(const QVariantList& state)
 void LayersPanel::setSession(Session* session)
 {
     if (session_ == session) return;
+    stopEyes_();
+    keepTyped();
     if (session_) {
         clearDropPreview();
         filterStates_[session_] = {filterState(), isolation_, list_->verticalScrollBar()->value()};

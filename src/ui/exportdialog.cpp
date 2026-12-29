@@ -7,6 +7,7 @@
 #include "core/variables.h"
 #include "core/gif.h"
 #include "core/webexport.h"
+#include "documentio.h"
 #include "exportsvg.h"
 #include "fileinfodialog.h"
 #include "icons.h"
@@ -1267,6 +1268,12 @@ bool ExportAsDialog::exportTo(const QString& target, QString* error)
                 if (error) *error = exists.arg(QDir::toNativeSeparators(f.path));
                 return false;
             }
+    // Dans un dossier, rien n'a demandé avant de remplacer : le fichier du document et ses sources restent. Une photo RAW, toujours
+    for (const Output& f : files)
+        if (const QString kept = documentio::keptOriginal(folder ? session_ : nullptr, f.path); !kept.isEmpty()) {
+            if (error) *error = kept;
+            return false;
+        }
     int written = 0;
     const auto failed = [&](const QString& why) {
         if (error) *error = written ? tr("%1\n%n fichier(s) écrit(s) avant l'erreur.", nullptr, written).arg(why) : why;

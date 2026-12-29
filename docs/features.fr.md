@@ -2385,6 +2385,20 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   s'applique aux calques de texte sélectionnés.
 - Avec l'outil **Texte horizontal**, un cadre pointillé autour du curseur annonce un nouveau texte. Sans ce cadre, le
   clic reprend le texte sous le pointeur.
+- Outil **Sélection directe** : maintenez Alt et faites glisser un segment pour déplacer une copie du sous-tracé. Alt
+  sur un point, ou Alt + Maj sur un segment, déplace le sous-tracé lui-même.
+- Pendant une **Marionnette** ou une **Déformation de perspective**, vous pouvez encore régler le mode de fusion,
+  l'opacité, le fond et les verrous dans le panneau Calques. Ces réglages restent si vous annulez la déformation.
+- **Déplacement basé sur le contenu** : tant que vous n'avez pas validé la boîte de transformation, une action dans
+  Calques, Historique, Couches ou Tracés abandonne le déplacement.
+- Les champs **L** et **H** d'une forme acceptent deux décimales et une unité, par exemple « 2 cm ».
+- **Transformation manuelle** : avec Maj, la rotation avance par pas de 15° à partir de l'angle du calque.
+- Les **échantillonnages de couleur** restent sur leur pixel quand un nouveau plan de travail agrandit la zone de
+  travail.
+- Outil **Forme personnalisée** : le nouveau calque porte le nom de la forme, suivi d'un numéro.
+- **Réinitialiser les caractères** ne change pas la langue du texte.
+- Faites glisser la vignette d'un **masque vectoriel** sur la corbeille du panneau Calques pour le supprimer. Avec Alt,
+  il est supprimé sans confirmation.
 - Dans le panneau **Caractère**, une valeur hors plage est remplacée par la plus proche.
 - Texte : outils Texte horizontal et vertical et les deux Masques de texte (`T`) : un clic pose un texte de point, un glisser un cadre de paragraphe ; police, style, taille, lissage, alignement et couleur dans la barre d'options et dans la barre des tâches contextuelle qui flotte sous le texte saisi (police, corps, couleur, alignement, texte déformé ; déplacée par sa poignée, position épinglée ou réinitialisée, Fenêtre › Barre des tâches contextuelle) ; Ctrl + Entrée ou Échap valide, Ctrl + . annule ; les calques de texte restent modifiables après une taille d'image ou une transformation ; menu Texte : lissage, orientation, Créer un tracé de travail, Convertir en forme, conversion point/paragraphe, Pixelliser le calque de texte
 - Pendant la saisie d'un texte, Alt+Retour arrière et Alt+Suppr effacent un mot. Ctrl+Maj+L, C, R, J ou F aligne tout le

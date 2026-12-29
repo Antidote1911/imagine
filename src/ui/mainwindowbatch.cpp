@@ -18,6 +18,7 @@
 #include "core/smartobject.h"
 #include "core/stack.h"
 #include "documentarea.h"
+#include "documentio.h"
 #include "imageio.h"
 #include "imageprocessor.h"
 #include "krafile.h"
@@ -267,6 +268,7 @@ void MainWindow::exportDataSets()
         const std::vector<uint8_t> bytes = img::writePsd(s->doc(), why);
         s->endDataSetPreview();
         const QString path = QDir(d.folder()).filePath(QString::fromStdString(names[i]));
+        if (failure = documentio::keptOriginal(s, path); !failure.isEmpty()) break;
         QDir().mkpath(QFileInfo(path).absolutePath());
         QSaveFile out(path);
         if (bytes.empty() || !out.open(QIODevice::WriteOnly) || out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<qint64>(bytes.size())) != static_cast<qint64>(bytes.size()) || !out.commit()) {
@@ -309,6 +311,10 @@ int MainWindow::exportLayers(Session* s, const QString& dir, const QString& pref
     const bool white = format == QLatin1String("tif") && (tiff == img::TiffCompression::None || tiff == img::TiffCompression::Lzw) &&
                        s->doc().color.format.mode == img::ColorMode::Rgb && s->doc().color.format.sample != img::SampleType::F32;
     for (const Session::LayerFile& f : files) {
+        if (const QString kept = documentio::keptOriginal(s, QDir(dir).filePath(f.name + QLatin1Char('.') + fileexport::suffix(format))); !kept.isEmpty()) {
+            QMessageBox::warning(this, tr("Exportation impossible"), kept);
+            return -1;
+        }
         if (format == QLatin1String("psd")) { // le calque lui-même, dans ses groupes (PhotoCraft)
             auto one = psdfiles::layerDocument(s->doc(), f.layer, trim);
             if (!one) one = psdfiles::layerDocument(s->doc(), f.layer, false);
@@ -673,6 +679,10 @@ QStringList MainWindow::generateImageAssets(Session* s, const QString& given, QS
                 const QString out = folder + QLatin1Char('/') + QString::fromStdString(parts.back());
                 if (QFileInfo(out).isSymLink()) {
                     fail(tr("le fichier est un lien"));
+                    continue;
+                }
+                if (const QString kept = documentio::keptOriginal(s, out); !kept.isEmpty()) {
+                    fail(kept);
                     continue;
                 }
                 QSaveFile f(out);

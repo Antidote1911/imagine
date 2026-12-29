@@ -40,6 +40,16 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 ### Après la version 0.48.0
 
+- [x] Tracés, formes et panneaux, série 430 (`test_430_objetsb.cpp`) : Alt + glisser d'un segment copie le sous-tracé (#13211,
+      #13216) ; rotation avec Maj par pas de 15° depuis l'angle du départ (#11099) ; L et H au centième et avec une unité pour
+      toute forme (#22745, #28395, #28400) ; échantillonnages de couleur gardés sur leur pixel quand un plan de travail agrandit
+      le canevas (#9302) ; calques nommés d'après leur forme personnalisée (#13459) ; Réinitialiser les caractères garde la langue
+      (#17954, #12053) ; masque vectoriel déposé sur la corbeille (#3119, #19602, #19603).
+- [x] Marionnette et Déformation de perspective : l'en-tête du panneau Calques et l'Historique restent utilisables. Boîte de
+      Déplacement basé sur le contenu : une action dans Calques, Historique, Couches ou Tracés l'abandonne.
+- [ ] Propriétés d'une forme dynamique : L et H y restent en pixels entiers ; comparer ce panneau à PhotoCraft.
+- Décompte du 29 décembre 2026, domaine des objets (formes, tracés, transformations) : 3 038 numéros PhotoCraft, dont environ 676
+  restent à comparer. C'est un ordre de grandeur, d'après les titres des commits.
 - [x] Texte et navigation, série 430 (`test_429_objetsa.cpp`) : une liste posée hors saisie s'enregistre dans une action (#26175)
       ; barre d'espace tenue, le clic droit ouvre le menu de la Main, ou du Zoom avec Ctrl ou Alt (#11271, #20622) ; le curseur de
       l'outil Texte annonce un nouveau texte (#12060). Plume Courbure et changement de document : déjà conforme (#33419).
@@ -70,9 +80,12 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 - [x] Une photo RAW n'est plus remplacée, quel que soit son suffixe (`test_430_relecture.cpp`) : Enregistrer, fermeture, actions, lots,
       droplets, `imagine-cli` et contenu d'un objet lié.
-- [ ] Photos RAW : une étape Enregistrer sous ouvre toujours sa boîte pendant une action ; un RAW forcé par Ouvrir sous, sans signature
-      connue, n'est plus protégé après une récupération automatique ; un lot de correction d'objectif vers un dossier qui contient déjà
-      un RAW du même nom n'a pas été vérifié.
+- [x] Photos RAW, suite : une étape Enregistrer sous échoue avec un message au lieu d'ouvrir sa boîte ; un RAW ouvert par Ouvrir sous
+      reste protégé après une récupération automatique ; la correction de l'objectif par lots laisse un RAW du même nom.
+- [x] Exportations vers un dossier : un garde commun (`documentio::keptOriginal`) laisse une photo RAW, le fichier du document, un fichier
+      lié ou un métrage ; Enregistrer sous refuse un RAW même après un oui à la question de remplacement.
+- [x] Changer de document pendant un geste : le glisser sur les yeux des calques ou des couches et sur les marques des compositions
+      s'arrête ; une opacité ou un fond tapés restent dans leur document.
 - [x] Pilotage : les étapes d'action qui portent un chemin (Traitement par lots, calque vidéo d'après un fichier, remplacer le
       métrage) sont fermées aussi quand elles arrivent sous la commande générique `actions.photoshopStep` (`remotePolicy`). Tout
       nouveau genre d'étape à chemin s'ajoute à `stepRefusal`.

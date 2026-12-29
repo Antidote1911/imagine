@@ -246,7 +246,8 @@ int MainWindow::renderVideo(const QString& given)
         QString error;
         const QByteArray bytes = documentio::encodeImage(doc, QStringLiteral("png"), options, doc, error);
         const QString path = QDir(dir).filePath(stem + QStringLiteral("_%1.png").arg(written, 4, 10, QLatin1Char('0')));
-        if (bytes.isEmpty() || !documentio::writeBytes(path, bytes, error)) {
+        if (const QString kept = documentio::keptOriginal(s, path); !kept.isEmpty()) error = kept;
+        if (!error.isEmpty() || bytes.isEmpty() || !documentio::writeBytes(path, bytes, error)) {
             progress.setValue(frames);
             QMessageBox::warning(this, title, tr("Image %1 : %2").arg(written + 1).arg(error));
             return written;

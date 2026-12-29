@@ -954,6 +954,11 @@ void MainWindow::createMenus()
             idleSession()->revealAll();
             return true;
         }
+        if (const Session* s = currentSession(); id == QLatin1String("file.saveAs") && s && !s->path().isEmpty() && !actionsPanel_->stepAsks())
+            if (const QString kept = keptOriginal(s, s->path()); !kept.isEmpty()) { // l'étape demande sa boîte, ou échoue
+                actionsPanel_->setStepRefusal(kept);
+                return false;
+            }
         updateActions();
         QAction* a = commands_.value(id);
         const bool refused = mixerSwitchRefused(id); // la raison va dans la barre d'état

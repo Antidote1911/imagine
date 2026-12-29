@@ -735,6 +735,8 @@ bool MainWindow::writeSessionFile(Session* s, const QString& path, bool copy, QS
         else QMessageBox::warning(this, tr("Enregistrement impossible"), tr("« %1 » n'a pas pu être enregistré :\n%2").arg(QFileInfo(path).fileName(), why));
         return false;
     };
+    // Même après un Oui à la question de la boîte de fichier : rien ne referait une photo RAW
+    if (const QString kept = documentio::keptOriginal(nullptr, path); !kept.isEmpty()) return refuse(kept);
     s->writeLogToMetadata();
     const QString suffix = QFileInfo(path).suffix().toLower();
     if (suffix == QLatin1String("pdf")) {
@@ -903,6 +905,10 @@ bool MainWindow::quickExportPng(CanvasWidget* canvas, QString path, bool layer)
         const QDir dir(near.path());
         const QString assets = (s->path().isEmpty() ? near.fileName() : near.completeBaseName()) + QStringLiteral("-assets");
         if (dir.mkpath(assets)) path = dir.filePath(assets + QLatin1Char('/') + base + QLatin1Char('.') + e.format);
+        if (const QString kept = documentio::keptOriginal(s, path); !kept.isEmpty()) {
+            QMessageBox::warning(this, tr("Exportation impossible"), kept);
+            return false;
+        }
     }
     const bool asked = path.isEmpty();
     if (asked) {
@@ -927,6 +933,10 @@ bool MainWindow::quickExportPng(CanvasWidget* canvas, QString path, bool layer)
             return false;
         }
         e.progressive = e.format == QLatin1String("jpg"); // à toutes les qualités (PhotoCraft #13825)
+    }
+    if (const QString kept = documentio::keptOriginal(nullptr, path); !kept.isEmpty()) {
+        QMessageBox::warning(this, tr("Exportation impossible"), kept);
+        return false;
     }
     QSaveFile out(path);
     QString error;

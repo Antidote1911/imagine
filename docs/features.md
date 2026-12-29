@@ -2199,6 +2199,19 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   selected type layers.
 - With the **Horizontal Type** tool, a dotted box around the cursor means a click starts new text. Without the box, the
   click edits the text under the pointer.
+- **Direct Selection** tool: hold Alt and drag a segment to move a copy of the subpath. Alt on an anchor point, or
+  Alt+Shift on a segment, moves the subpath itself.
+- During **Puppet Warp** or **Perspective Warp**, you can still set the blend mode, opacity, fill and locks in the
+  Layers panel. These settings stay if you cancel the warp.
+- **Content-Aware Move**: until you commit the transform box, any action in Layers, History, Channels or Paths drops the
+  move.
+- The **W** and **H** fields of a shape accept two decimals and a unit, for example "2 cm".
+- **Free Transform**: with Shift, rotation moves in 15° steps from the layer's current angle.
+- **Color samplers** stay on their pixel when a new artboard enlarges the canvas.
+- **Custom Shape** tool: the new layer is named after the shape, followed by a number.
+- **Reset Character** does not change the language of the text.
+- Drag a **vector mask** thumbnail to the trash in the Layers panel to delete it. With Alt, it is deleted without
+  confirmation.
 - In the **Character** panel, an out-of-range value is replaced by the closest one.
 - Type: Horizontal and Vertical Type and the two Type Mask tools (`T`): a click starts point text, a drag a paragraph box; font, style, size, anti-aliasing, alignment and colour in the options bar and in the floating Contextual Task Bar under the text being typed (font, size, colour, alignment, Warp Text; drag it by its grip, pin or reset its position, Window › Contextual Task Bar); Ctrl+Enter or Esc commits, Ctrl+. cancels; text layers stay editable through resizing and transforms; Type menu: anti-aliasing, orientation, Create Work Path, Convert to Shape, point/paragraph conversion, Rasterize Type Layer
 - While editing text, Alt+Backspace and Alt+Delete delete a word. Ctrl+Shift+L, C, R, J or F aligns the whole text left,

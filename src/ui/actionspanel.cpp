@@ -1830,6 +1830,7 @@ void ActionsPanel::fillMenu(QMenu& menu)
         refreshButtons();
         for (img::ActionStep& s : a.steps) {
             if (!s.enabled || !s.hasDialog || s.command == img::kActionStopCommand) continue;
+            stepRefusal_.clear();
             // La boîte s'ouvre avec les anciens réglages et attend ; ses nouveaux réglages remplacent les anciens
             applyPending_ = true;
             applyInteractive_ = true;
