@@ -302,6 +302,7 @@ private slots:
             w.setTool(tool);
             t.activeBrush().size = 10;
             t.activeBrush().hardness = 1;
+            t.activeBrush().smoothing.enabled = false; // il suit le temps : un seul mouvement n'irait pas au bout sur une machine lente
             QTest::mousePress(canvas, Qt::LeftButton, {}, at(from.x(), from.y()));
             QTest::mouseMove(canvas, at(to.x(), to.y()));
             QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(to.x(), to.y()));
