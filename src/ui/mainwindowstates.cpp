@@ -432,6 +432,9 @@ void MainWindow::updateActions()
     // La boîte de transformation ouverte grise Couper, Copier et Copier avec fusion (PhotoCraft #12876, #27059)
     if (s && currentCanvas()->isTransforming())
         for (const char* id : {"edit.cut", "edit.copy", "edit.copyMerged"}) commands_[QLatin1String(id)]->setEnabled(false);
+    // Pendant la saisie d'un texte, Couper et Copier portent sur les caractères choisis (PhotoCraft #1448, #2893)
+    if (s && currentCanvas()->isEditingText())
+        for (const char* id : {"edit.cut", "edit.copy"}) commands_[QLatin1String(id)]->setEnabled(currentCanvas()->hasTextSelection());
     if (s && tools_.tool == Tool::Note && s->selectedNote() >= 0) commands_[QStringLiteral("edit.clear")]->setEnabled(true);
     if (s && currentCanvas()->clearsWorkPath()) commands_[QStringLiteral("edit.clear")]->setEnabled(true);
     const bool clip = s && clipboardHasImage(QApplication::clipboard()->mimeData());

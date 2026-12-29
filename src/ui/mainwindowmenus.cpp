@@ -805,6 +805,12 @@ void MainWindow::createMenus()
                 return;
             }
             if (home_ && home_->isVisible() && documentActions_.contains(a)) setHomeVisible(false);
+            // Couper, Copier et Tout sélectionner du menu portent sur le texte en cours de saisie, sans le valider ni toucher aux
+            // pixels (PhotoCraft #1448, #2893)
+            if (CanvasWidget* typing = currentCanvas(); typing && typing->isEditingText()) {
+                if (id == QLatin1String("select.all")) return typing->selectAllText();
+                if (id == QLatin1String("edit.cut") || id == QLatin1String("edit.copy")) return typing->copyText(id == QLatin1String("edit.cut"));
+            }
             const QScopedValueRollback running(runningCommand_, id);
             if (Session* s = currentSession()) s->finishLate();
             // Une action jouée attend chaque étape

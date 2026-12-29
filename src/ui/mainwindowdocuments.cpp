@@ -431,6 +431,8 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
         if (canvas != currentCanvas()) return;
         syncTextOptions();
         updateOpenTypeActions();
+        if (canvas->isEditingText())
+            for (const char* id : {"edit.cut", "edit.copy"}) commands_[QLatin1String(id)]->setEnabled(canvas->hasTextSelection());
     });
     connect(canvas, &CanvasWidget::textEditChanged, this, [this, canvas] {
         returnTextTool(canvas);
