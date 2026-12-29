@@ -40,6 +40,10 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 ### Après la version 0.48.0
 
+- [x] `.imagine` avec son historique écrit à part ; une commande Fichier s'arrête si un script d'enregistrement a fermé son
+      document, série 443 (`test_446_objetsb.cpp`, `testWritingStoredHistoryWhileEditing`).
+- [ ] Fichier écrit par une autre application pendant notre écriture : remplacé sans question. Vérifier encore juste avant le
+      remplacement.
 - [ ] Transformer pendant la lecture ou l'enregistrement d'une action se calcule encore sur place.
 - [ ] Filtres dynamiques : garder les étapes intermédiaires pour ne recalculer que la suite (#21753), gain non mesuré.
 - [x] Calques, série 443 : effets d'un groupe d'après ceux de ses calques (#3274), SVG à l'image manquante refusé (#16550), noms
@@ -83,8 +87,8 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 - [x] Enregistrer sans figer la fenêtre (#2017, #3389), série 441 (`test_442_objetsb.cpp`) : copie figée du document, ancien
       fichier remplacé d'un coup à la fin, Annuler dans la barre d'état. `tests/ui/common.h` met `MainWindow::saveWaitMs` à 60 s :
       un essai qui veut voir l'écriture à part doit le remettre à 0.
-- [ ] Enregistrement encore sur place : actions, lots, ligne de commande, pilotage, Tout enregistrer, réponse à la question de
-      fermeture, PDF, OpenRaster et `.imagine` avec son historique.
+- [ ] Enregistrement encore sur place : actions, lots, ligne de commande, pilotage, réponse à la question de fermeture, PDF,
+      OpenRaster, et Tout enregistrer (liens, scripts et questions se suivent d'un document à l'autre).
 - [ ] Enregistrement à part : ni pourcentage, ni préférence pour le désactiver ; fermer l'onglet ou quitter attend la fin
       (PhotoCraft garde l'onglet utilisable). Écart voulu : le document peut être retouché pendant l'écriture.
 - [x] Calques, série 440 (`test_437_calques.cpp`) : objets dynamiques dessinés avec les variantes du bicubique, masques compris,

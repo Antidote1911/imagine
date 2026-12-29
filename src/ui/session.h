@@ -264,8 +264,12 @@ public:
         img::Document doc; // partage ses tuiles
         uint64_t revision = 0, state = 0;
         std::optional<std::pair<qint64, QDateTime>> stamp; // celui du fichier, une fois écrit
+        std::shared_ptr<const img::StoredHistory> history; // d'un .imagine qui le garde (withHistory)
+        int historyLimit = 0;                              // en Mo
     };
-    Saving saving() const { return {doc_, revision_, history_.stateId(history_.index()), {}}; }
+    Saving saving() const { return {doc_, revision_, history_.stateId(history_.index()), {}, {}, 0}; }
+    Saving withHistory(); // saving, et l'historique que le fichier garde avec le document
+    static bool writeStored(const Saving& saving, const QString& path, QString& error, std::optional<bool> preview, QString* note); // dans tout fil
     void markSaved(const QString& path, const Saving& written); // modifié depuis, il le reste
     void noteOwnCopy(const Saving& written); // une copie écrite sur le fichier du document : Version précédente reprend ce canevas (PhotoCraft #28255)
     // Affichage › Afficher le calque actif seul (PhotoCraft #9705) : pour toutes les vues du document, ni étape ni enregistrement

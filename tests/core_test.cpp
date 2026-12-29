@@ -45128,6 +45128,25 @@ static void testHistoryScratch()
 #endif
 }
 
+// Les tuiles des anciens états partent sur le disque de travail
+static void spillHistory(img::History& h, img::ScratchStore& store)
+{
+    using namespace img;
+    h.restartColdTiles();
+    for (bool done = false; !done;) {
+        std::vector<History::ColdTile> tiles;
+        done = h.coldTiles(3u << 20, std::chrono::seconds(1), tiles);
+        h.takeUnused();
+        std::vector<std::shared_ptr<const SpilledTile>> places;
+        for (const auto& t : tiles) {
+            places.push_back(h.keptPlace(t));
+            if (!places.back()) places.back() = t.write(store);
+        }
+        LoosePixels loose;
+        h.putAway(tiles, places, loose);
+    }
+}
+
 // Le même historique dans le fichier .imagine
 static void testStoredHistory()
 {
@@ -45200,21 +45219,7 @@ static void testStoredHistory()
         o.stored = place && decodeHistory(source, *place, o.doc, o.history, room, o.error);
         return o;
     };
-    const auto spill = [&](History& h) {
-        h.restartColdTiles();
-        for (bool done = false; !done;) {
-            std::vector<History::ColdTile> tiles;
-            done = h.coldTiles(3u << 20, std::chrono::seconds(1), tiles);
-            h.takeUnused();
-            std::vector<std::shared_ptr<const SpilledTile>> places;
-            for (const auto& t : tiles) {
-                places.push_back(h.keptPlace(t));
-                if (!places.back()) places.back() = t.write(store);
-            }
-            LoosePixels loose;
-            h.putAway(tiles, places, loose);
-        }
-    };
+    const auto spill = [&](History& h) { spillHistory(h, store); };
     std::vector<uint8_t> small; // un fichier à abîmer
     for (const auto& [sample, mode] : {std::pair{SampleType::U8, ColorMode::Rgb}, {SampleType::U16, ColorMode::Rgb}, {SampleType::F32, ColorMode::Rgb},
                                        {SampleType::U8, ColorMode::Cmyk}, {SampleType::U16, ColorMode::Lab}, {SampleType::U8, ColorMode::Grayscale}}) {
@@ -45560,6 +45565,107 @@ static void testStoredHistory()
         for (size_t i = 0; i < size; ++i) {
             damaged(table + i, next() & 255, 1);
             if (i + 4 <= size) damaged(table + i, i % 3 ? 0xffffffffu : 0x7fffffffu, 4);
+        }
+    }
+}
+
+// Un .imagine et son historique écrits à part (PhotoCraft #2017) : le document se retouche, annule, rétablit, et ses états quittent le
+// disque de travail et y retournent pendant ce temps ; le fichier garde, à l'octet près, l'historique du départ
+static void testWritingStoredHistoryWhileEditing()
+{
+    using namespace img;
+    const auto dir = std::filesystem::temp_directory_path() / ("imagine-historique-a-part-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    const std::shared_ptr<void> clean(nullptr, [&dir](void*) {
+        std::error_code ec;
+        std::filesystem::remove_all(dir, ec);
+    });
+    ScratchStore store;
+    store.space = [](const std::filesystem::path&) { return std::nullopt; };
+    store.configure({dir}, 0);
+    const ShareScope few(8);
+    for (const bool deep : {false, true}) {
+        Document d(700, 500);
+        d.addLayer("Fond");
+        d.addLayer("Dessus");
+        d.addLayer("Objet");
+        uint32_t seed = 11;
+        const auto paint = [&seed](TileBuffer& b, bool gray) {
+            for (int k = 0; k < 40; ++k) {
+                seed = seed * 1664525 + 1013904223;
+                const auto v = uint8_t(seed >> 24);
+                b.fillRect({int(seed >> 8) % 600, int(seed >> 12) % 400, 90, 70}, gray ? Rgba8{v, v, v, 255} : Rgba8{v, uint8_t(k * 5), 90, 255});
+            }
+        };
+        for (int i = 0; i < 3; ++i) paint(d.layer(i).pixels, false);
+        if (deep) convertDepth(d, SampleType::U16, false, "Fond", "Fusion");
+        d.setActive(2);
+        CHECK(convertToSmartObject(d));
+        d.layer(1).mask.emplace(255);
+        d.channels.emplace_back();
+        History h;
+        h.setStored(true);
+        const auto step = [&](const std::string& name) {
+            const int i = h.index();
+            settle(d, i < 0 ? nullptr : h.layersAt(i), i < 0 ? nullptr : h.channelsAt(i));
+            if (i < 0) h.reset(d, name);
+            else h.push(d, name);
+        };
+        const auto edit = [&](int n) {
+            switch (n % 5) {
+            case 0: paint(d.layer(0).pixels, false); break;
+            case 1: paint(d.layer(1).mask->pixels, true); break;
+            case 2: paint(d.channels[0].plane.pixels, true); break;
+            case 3: d.setSelection(Mask::ellipse(700, 500, 10 + n % 90, 10, 300, 200, true)); break;
+            default: {
+                Document sub = *d.layer(2).smart->contents;
+                paint(sub.layer(0).pixels, false);
+                CHECK(replaceSmartContents(d, d.layer(2).smart->contentsId, std::make_shared<const Document>(std::move(sub))) == 1);
+            }
+            }
+            step("Retouche " + std::to_string(n));
+        };
+        step("Ouvrir");
+        for (int n = 0; n < 10; ++n) edit(n);
+        CHECK(h.newSnapshot(d, "Avant") == 1);
+        for (int round = 0; round < 6; ++round) {
+            for (int n = 0; n < 5; ++n) edit(round + n);
+            const auto write = [](const Document& doc, const StoredHistory& history) {
+                std::vector<uint8_t> file;
+                HistorySaved saved;
+                CHECK(encodeDocument(doc, history, uint64_t{1} << 40, memorySink(file), {}, &saved) && saved.left == 0 && saved.unreadable == 0);
+                return file;
+            };
+            const std::vector<uint8_t> wanted = write(d, h.store());
+            spillHistory(h, store);
+            struct Kept {
+                Document doc;
+                StoredHistory history;
+            };
+            auto kept = std::make_unique<Kept>(Kept{d, h.store()});
+            std::vector<uint8_t> got;
+            std::atomic<bool> done = false;
+            std::thread writer(withColorSettings([&, kept = std::move(kept)]() mutable {
+                got = write(kept->doc, kept->history);
+                kept.reset();
+                done.store(true, std::memory_order_relaxed);
+            }));
+            int turns = 0;
+            for (; !done.load(std::memory_order_relaxed) || turns < 1; ++turns) {
+                CHECK(h.jumpTo(turns % 3, d)); // relit les tuiles parties, que l'autre fil relit aussi
+                CHECK(h.jumpTo(h.count() - 1, d));
+                if (turns % 4 == 1) CHECK(h.undo(d) && h.undo(d) && h.redo(d) && h.redo(d));
+                if (turns % 4 == 2) spillHistory(h, store);
+                if (turns % 4 == 3 && turns < 8) edit(turns);
+            }
+            writer.join();
+            CHECK(got == wanted);
+            Document again;
+            std::string error;
+            StoredHistory read;
+            const FileSource source = memorySource(got);
+            CHECK(decodeDocument(source, again, error));
+            const auto place = findHistory(source);
+            CHECK(place && decodeHistory(source, *place, again, read, uint64_t{1} << 40, error) && read.valid());
         }
     }
 }
@@ -59955,6 +60061,7 @@ static void testEllipseEdge()
     X(testScratchFile) \
     X(testHistoryScratch) \
     X(testStoredHistory) \
+    X(testWritingStoredHistoryWhileEditing) \
     X(testFillSharesTiles) \
     X(testPsdLarge) \
     X(testPsdAltered) \

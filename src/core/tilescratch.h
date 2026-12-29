@@ -98,6 +98,9 @@ void takePixels(MaskTile& t, std::shared_ptr<const SpilledTile> away, LoosePixel
 // Relit les pixels d'une tuile partie, que personne d'autre ne regarde. Faux si le disque ne les rend pas : la tuile reste partie
 bool fetchPixels(Tile& t);
 bool fetchPixels(MaskTile& t);
+// Où est une tuile, demandé d'un autre fil que celui de l'historique. Vide : elle est là, et y reste tant que ce fil la tient
+std::shared_ptr<const SpilledTile> placeOf(const Tile& t);
+std::shared_ptr<const SpilledTile> placeOf(const MaskTile& t);
 
 // Les dossiers, dans l'ordre où ils servent, leurs limites et leurs refus. Dans un seul fil à la fois. PhotoCraft ne prend que le
 // premier disque coché ; ici un dossier qui refuse laisse la place au suivant, et sert de nouveau dès qu'il le peut

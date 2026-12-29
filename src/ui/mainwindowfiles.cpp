@@ -834,14 +834,12 @@ bool MainWindow::writeSessionFile(Session* s, const QString& path, bool copy, QS
     }
     // Le document tel qu'il est maintenant : ses tuiles sont partagées, et une retouche faite pendant l'écriture n'y entre pas
     s->finishLate();
-    const auto saving = std::make_shared<Session::Saving>(s->saving());
-    const bool ora = orafile::isSuffix(suffix), stored = native && s->historyStored();
+    const auto saving = std::make_shared<Session::Saving>(native ? s->withHistory() : s->saving());
+    const bool ora = orafile::isSuffix(suffix);
     const bool drawable = s->readyApart(saving->doc); // sinon, un filtre dynamique ne se refait que dans ce fil
     WriteWork work;
-    if (stored) {
-        work = [s, path, preview](Written& w) { w.ok = s->writeNative(path, w.error, preview, &w.note); }; // l'historique vit avec la session
-    } else if (native) {
-        work = [saving, path, preview](Written& w) { w.ok = Session::writeCopy(saving->doc, path, w.error, preview); };
+    if (native) {
+        work = [saving, path, preview](Written& w) { w.ok = Session::writeStored(*saving, path, w.error, preview, &w.note); };
     } else {
         // Le mode, la profondeur et le profil du document, autant que le format les garde (src/ui/imageio.h)
         work = [saving, path, suffix, psd, ora, preview, maximize, given = options && copy, options = options ? std::optional(*options) : std::nullopt](Written& w) {
@@ -863,7 +861,7 @@ bool MainWindow::writeSessionFile(Session* s, const QString& path, bool copy, QS
         if (w.ok) w.stamp = Session::fileStampOf(path);
     };
     const bool tiff = suffix == QLatin1String("tif") || suffix == QLatin1String("tiff");
-    const bool late = open && lateSaves_ && !failure && !actionsPanel_->recording() && !actionsPanel_->playing() && !stored && !ora && drawable && s->bigEnoughForLate();
+    const bool late = open && lateSaves_ && !failure && !actionsPanel_->recording() && !actionsPanel_->playing() && !ora && drawable && s->bigEnoughForLate();
     const auto done = [=, this, tiffLayers = !options || options->tiffLayers](Session* to, const Written& w) {
         if (!w.ok) return refuse(w.error);
         saving->stamp = w.stamp;

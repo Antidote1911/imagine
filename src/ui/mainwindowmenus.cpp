@@ -824,7 +824,7 @@ void MainWindow::createMenus()
             connect(shown, &QAction::toggled, a, &QAction::setChecked);
             connect(a, &QAction::triggered, a, [a, shown] { a->setChecked(shown->isChecked()); }, Qt::QueuedConnection);
         }
-        connect(a, &QAction::triggered, this, [this, a, id, recordable, run = h->run, keepsTransform, id_keeps_text, filterCommand, undo, redo] {
+        connect(a, &QAction::triggered, this, [this, a, id, recordable, run = h->run, needsDocument = h->needsDocument, keepsTransform, id_keeps_text, filterCommand, undo, redo] {
             if (diagnostics::enabled()) diagnostics::record("command.begin", currentSession(), &tools_, {{"id", id}});
             const auto finishCommand = qScopeGuard([&] {
                 if (diagnostics::enabled()) diagnostics::record("command.end", currentSession(), &tools_, {{"id", id}});
@@ -935,9 +935,13 @@ void MainWindow::createMenus()
                 return;
             }
             // Un enregistrement en cours finit avant ce qui lit ou écrit des fichiers ; s'il n'a rien laissé à enregistrer, Enregistrer
-            // a fini aussi
-            if (id.startsWith(QLatin1String("file.")) && !id.startsWith(QLatin1String("file.new")) && !id.startsWith(QLatin1String("file.open")) && waitForSave() &&
-                id == QLatin1String("file.save") && nothingToSave()) return;
+            // a fini aussi. Un script d'enregistrement a pu fermer le document : la commande ne passe pas à celui d'à côté
+            if (id.startsWith(QLatin1String("file.")) && !id.startsWith(QLatin1String("file.new")) && !id.startsWith(QLatin1String("file.open"))) {
+                const QPointer<Session> meant = currentSession();
+                const bool had = meant;
+                if (waitForSave() && id == QLatin1String("file.save") && nothingToSave()) return;
+                if (had && needsDocument && (!meant || viewsOf(meant).empty()) && id != QLatin1String("file.closeAll") && id != QLatin1String("file.saveAll")) return;
+            }
             QElapsedTimer timer;
             timer.start();
             if (editLast && lastFilter_->displacement) {
