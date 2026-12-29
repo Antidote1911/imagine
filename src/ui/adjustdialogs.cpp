@@ -1306,7 +1306,7 @@ bool runBrightnessContrast(QWidget* parent, Session* session)
     const AdjustDialog::Owner owner(dlg);
     const Adjustment init = dlg.start(Adjustment::Kind::BrightnessContrast);
     auto* legacy = new QCheckBox(QObject::tr("Utiliser l'ancienne version"));
-    legacy->setChecked(dlg.fromState() ? init.legacy : remembered(QStringLiteral("brightnessLegacy"), false).toBool());
+    legacy->setChecked(init.legacy); // comme les autres réglages, elle ne garde rien d'une ouverture à l'autre (PhotoCraft adjust_dialog.rs)
     QDoubleSpinBox* brightness = dlg.addSlider(QObject::tr("Luminosité :"), -150, 150, init.brightness);
     QDoubleSpinBox* contrast = dlg.addSlider(QObject::tr("Contraste :"), -100, 100, init.contrast);
     dlg.addRow(legacy);
@@ -1332,9 +1332,7 @@ bool runBrightnessContrast(QWidget* parent, Session* session)
         return Adjustment{.kind = Adjustment::Kind::BrightnessContrast, .brightness = static_cast<float>(brightness->value()),
                           .contrast = static_cast<float>(contrast->value()), .legacy = legacy->isChecked()};
     });
-    const bool ok = dlg.run(QObject::tr("Luminosité/Contraste"));
-    if (ok && !dlg.fromState()) remember(QStringLiteral("brightnessLegacy"), legacy->isChecked());
-    return ok;
+    return dlg.run(QObject::tr("Luminosité/Contraste"));
 }
 
 bool runPosterize(QWidget* parent, Session* session)
@@ -1342,15 +1340,12 @@ bool runPosterize(QWidget* parent, Session* session)
     AdjustDialog& dlg = AdjustDialog::create(parent, session, QObject::tr("Isohélie"));
     const AdjustDialog::Owner owner(dlg);
     // Champ et curseur, comme dans la boîte Exposition (PhotoCraft #25894)
-    QDoubleSpinBox* levels = dlg.addSlider(QObject::tr("Niveaux :"), 2, 255,
-                                           dlg.fromState() ? dlg.start(Adjustment::Kind::Posterize).levels : remembered(QStringLiteral("posterize"), 4).toInt());
+    QDoubleSpinBox* levels = dlg.addSlider(QObject::tr("Niveaux :"), 2, 255, dlg.start(Adjustment::Kind::Posterize).levels);
     dlg.setReset([=] {
         levels->setValue(Adjustment{}.levels);
     });
     dlg.setAdjustment([=] { return Adjustment{.kind = Adjustment::Kind::Posterize, .levels = static_cast<int>(levels->value())}; });
-    const bool ok = dlg.run(QObject::tr("Isohélie"));
-    if (ok && !dlg.fromState()) remember(QStringLiteral("posterize"), static_cast<int>(levels->value()));
-    return ok;
+    return dlg.run(QObject::tr("Isohélie"));
 }
 
 bool runThreshold(QWidget* parent, Session* session)
@@ -1359,18 +1354,14 @@ bool runThreshold(QWidget* parent, Session* session)
     const AdjustDialog::Owner owner(dlg);
     auto* histogram = new HistogramView(dlg.editingLayer() ? belowLuminosity(session, dlg.editedLayer()) : luminosityHistogram(session));
     dlg.addRow(histogram);
-    QDoubleSpinBox* level = dlg.addSlider(QObject::tr("Seuil :"), 1, 255,
-                                          dlg.fromState() ? dlg.start(Adjustment::Kind::Threshold).threshold
-                                                             : remembered(QStringLiteral("threshold"), 128).toInt());
+    QDoubleSpinBox* level = dlg.addSlider(QObject::tr("Seuil :"), 1, 255, dlg.start(Adjustment::Kind::Threshold).threshold);
     histogram->setMarker(static_cast<int>(level->value()));
     QObject::connect(level, &QDoubleSpinBox::valueChanged, histogram, [histogram](double v) { histogram->setMarker(static_cast<int>(v)); });
     dlg.setReset([=] {
         level->setValue(Adjustment{}.threshold);
     });
     dlg.setAdjustment([=] { return Adjustment{.kind = Adjustment::Kind::Threshold, .threshold = static_cast<int>(level->value())}; });
-    const bool ok = dlg.run(QObject::tr("Seuil"));
-    if (ok && !dlg.fromState()) remember(QStringLiteral("threshold"), static_cast<int>(level->value()));
-    return ok;
+    return dlg.run(QObject::tr("Seuil"));
 }
 
 bool runExposure(QWidget* parent, Session* session)
