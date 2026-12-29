@@ -276,6 +276,7 @@ public:
 
 private:
     void refresh();
+    void keepPlace(QString name);
     QPushButton* cancel_ = nullptr;
     int layerIndex() const; // le calque modifié, retrouvé par son identifiant
     int layer_ = -1;

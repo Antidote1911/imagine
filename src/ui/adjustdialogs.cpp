@@ -1065,6 +1065,27 @@ void AdjustDialog::keepSteps()
     steps_ = [steps] { steps->changed(); };
 }
 
+// Une boîte déplacée se rouvre au même endroit, ramenée dans l'écran ; chacune a le sien (PhotoCraft #1822)
+void AdjustDialog::keepPlace(QString name)
+{
+    const QString key = QStringLiteral("dialogPlaces/") + name.replace(QLatin1Char('/'), QLatin1Char('-'));
+    if (const QVariant kept = QSettings().value(key); kept.canConvert<QPoint>()) {
+        const QPoint at = kept.toPoint();
+        const QScreen* screen = QGuiApplication::screenAt(at);
+        if (!screen) screen = parentWidget() ? parentWidget()->screen() : QGuiApplication::primaryScreen();
+        const QRect room = screen->availableGeometry();
+        const QSize size = isVisible() || testAttribute(Qt::WA_Resized) ? this->size() : sizeHint();
+        move(std::clamp(at.x(), room.left(), std::max(room.left(), room.right() + 1 - size.width())),
+             std::clamp(at.y(), room.top(), std::max(room.top(), room.bottom() + 1 - size.height())));
+    }
+    // Le gestionnaire de fenêtres la place à l'ouverture : seul ce qui suit est un déplacement
+    const auto opened = std::make_shared<std::optional<QPoint>>();
+    QTimer::singleShot(200, this, [this, opened] { *opened = pos(); });
+    connect(this, &QDialog::finished, this, [this, opened, key] {
+        if (*opened && pos() != **opened) QSettings().setValue(key, pos());
+    });
+}
+
 bool AdjustDialog::run(const QString& label, bool layerCopy)
 {
     if (pane_ && !findChild<QWidget*>(QStringLiteral("canvasDrag"), Qt::FindDirectChildrenOnly) &&
@@ -1077,11 +1098,9 @@ bool AdjustDialog::run(const QString& label, bool layerCopy)
         if (live_) live_->stop();
         return ok;
     }
-    // Un réglage dont chaque valeur est dans un champ ; les autres (Courbes, Niveaux, Teinte/Saturation…) en gardent hors d'eux
-    if (using K = img::Adjustment::Kind; adjustment_)
-        if (const K kind = adjustment_().kind; kind == K::BrightnessContrast || kind == K::Exposure || kind == K::Vibrance || kind == K::ClarityDehaze ||
-                                               kind == K::Light || kind == K::Grain || kind == K::Posterize || kind == K::Threshold)
-            keepSteps();
+    // La table d'une Correspondance de couleurs n'est pas reposée ainsi
+    if (adjustment_ && adjustment_().kind != img::Adjustment::Kind::ColorLookup) keepSteps();
+    if (!embedded_) keepPlace(label);
     if (embedded_) {
         // Le calque garde son réglage ; la boîte reste dans le panneau
         applied_ = committed_ = initial_ ? img::encodeAdjustment(*initial_) : std::vector<uint8_t>{};
