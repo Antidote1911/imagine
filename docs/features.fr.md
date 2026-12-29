@@ -2144,6 +2144,15 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   alerte.
 - Après **Supprimer l'arrière-plan**, la barre des tâches contextuelle remplit l'arrière-plan d'une couleur, retouche le masque au
   pinceau et règle son affichage. Son menu l'inverse, le réinitialise, le charge comme sélection ou le désactive.
+- Fichier › **Ouvrir sous** lit le format Photoshop Raw, après avoir demandé la taille, les couches et la profondeur.
+- **Imprimer** propose des formats photo, carte postale et JIS, et un format Personnalisé.
+- Préférences › Espace de travail › **Activer la barre d'options étroite** remplace les libellés longs par des icônes.
+- Dans **Taille de l'image**, Alt+1 à Alt+8 choisissent la méthode de rééchantillonnage (pas Alt+3), et la résolution va jusqu'à
+  30 000 ppp.
+- Enregistrer par-dessus un fichier garde ses étiquettes et ses droits d'accès étendus, sous Linux et macOS.
+- Changer la **Taille de la zone de travail** retire la sélection ; Annuler la rend.
+- **Calques vers fichiers** refuse un document qui n'a qu'un arrière-plan, et un nom de fichier de plus de 255 octets.
+- Les TIFF YCbCr sans compression JPEG et les OpenEXR à une seule couche s'ouvrent en RVB.
 - Dans le panneau **Caractère**, une valeur hors plage est remplacée par la plus proche.
 - Texte : outils Texte horizontal et vertical et les deux Masques de texte (`T`) : un clic pose un texte de point, un glisser un cadre de paragraphe ; police, style, taille, lissage, alignement et couleur dans la barre d'options et dans la barre des tâches contextuelle qui flotte sous le texte saisi (police, corps, couleur, alignement, texte déformé ; déplacée par sa poignée, position épinglée ou réinitialisée, Fenêtre › Barre des tâches contextuelle) ; Ctrl + Entrée ou Échap valide, Ctrl + . annule ; les calques de texte restent modifiables après une taille d'image ou une transformation ; menu Texte : lissage, orientation, Créer un tracé de travail, Convertir en forme, conversion point/paragraphe, Pixelliser le calque de texte
 - Pendant la saisie d'un texte, Alt+Retour arrière et Alt+Suppr effacent un mot. Ctrl+Maj+L, C, R, J ou F aligne tout le

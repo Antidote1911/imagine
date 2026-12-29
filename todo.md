@@ -40,6 +40,13 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 ### Après la version 0.47.0
 
+- [x] Fichiers (`test_419_fichiers.cpp`) : Ouvrir sous › Photoshop Raw (#14051) ; Alignement automatique dans un `.atn` (#14201),
+      pas essayé sur un fichier de Photoshop ; Calques vers fichiers (#13966, #13967, #13968, #15201) ; droplet qui passe les
+      fichiers non-images (#13717) ; Exportation rapide en JPEG progressif (#13825) ; sélection retirée quand la zone de travail
+      change de taille (#14539) ; attributs étendus gardés sous Linux et macOS (#6603, #7073) ; OpenEXR à une couche (#16149) et
+      TIFF YCbCr (#10319) en RVB ; Alt+1 à Alt+8 et 30 000 ppp dans Taille de l'image (#14789, #9260) ; formats de papier (#3893).
+- [ ] Fichiers, reste : les attributs étendus sous Windows (#7073) ; à comparer : #14484, #14515, #14523, #14528, #14229, #14230,
+      #6601.
 - [x] Affichage et sélection (`test_418_objetsb.cpp`) : une vue redimensionnée garde son centre, tous les pieds de fenêtre ont la
       même hauteur (#28304) ; document caché resté visible après « 2 vues », corrigé ; croix de la Tranche sous Tout verrouiller
       (#26608) ; menus Repères et Magnétisme grisés sans document (#31241) ; alerte de la grille de déformation personnalisée
@@ -2213,7 +2220,8 @@ est terminée. Les écarts qui restent sont en section 7.
 - [x] Points d'une forme dynamique (#27026), glissement sur un champ de la barre d'options (#16814), police absente entre crochets
       (#18327), lettres d'outil dans Adoucissement (#18133). Série 403, essais `deleteLiveShapeAnchors`, `optionsFieldSelectsText`,
       `missingFontInBrackets`, `featherToolLetters`.
-- [ ] Barre d'options étroite (#26019) : la préférence est là, sans effet. Annuler pendant une saisie de texte (#16374) : à comparer.
+- [x] Barre d'options étroite (#26019) : série 419, essai `narrowOptionsBar`. Annuler pendant une saisie de texte (#16374) : série
+      405.
 - [x] « Appliquer à tous » à la fermeture (#8983, #29991), plein écran réservé à un document (#9349), nom d'une copie (#14169), Entrée dans
       Exporter sous (#13740), échantillonnages cachés par Extras (#11741), dossier manquant d'un lot (#13669), nom des panoramas (#14093),
       commandes toujours visibles (#14335), couleurs des menus (#25065), profils séparés (#9851), « Ne plus afficher » après la conversion
@@ -2431,8 +2439,8 @@ est terminée. Les écarts qui restent sont en section 7.
       `mergeKeepsALayer` ; ligne active en mode Masque (#17796), essai `quickMaskTintsTheActiveRow` ; état du Filtre photo
       (#20598), essai `photoFilterPickIsItsOwnStep`.
 - [x] Incrustation en dégradé : roue dentée et bouton Nouveau dans sa liste (PhotoCraft #14911).
-- [ ] Courbe de transfert de dégradé : le préréglage n'a pas d'état d'historique à part (#20598). Exporter un motif depuis la
-      boîte : un seul à la fois (#16974).
+- [ ] Courbe de transfert de dégradé : le préréglage n'a pas d'état d'historique à part (#20598).
+- [x] Exporter plusieurs motifs à la fois depuis la boîte (#16974) : le sélecteur le fait déjà.
 - [x] Fichiers et boîtes, nouveautés PhotoCraft du 28 décembre et suite de septembre à décembre : XMP en JPEG XL, JPEG 2000 et AVIF ;
       Paramètres RAW (#17772, #17770), étiquette DNG 0xC62F ; ensembles d'outils (#28404, #31884) ; SVG en % (#31734) ; étapes
       `.atn` Désentrelacement et TSL/TSI (#29756) ; étiquette imprimée (#14142, #27921) ; tables (#13749), Ouvrir sous (#14119),

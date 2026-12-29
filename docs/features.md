@@ -1984,6 +1984,14 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - **Warp**, custom grid: 1 to 50 rows and columns. Any other value takes the closest one, with an alert.
 - After **Remove Background**, the contextual task bar fills the background with a color, touches up the mask with a brush and
   sets how it is shown. Its menu inverts, resets, loads as a selection or disables it.
+- File › **Open As** reads the Photoshop Raw format, after asking for the size, channels and depth.
+- **Print** offers photo, postcard and JIS papers, and a Custom size.
+- Preferences › Workspace › **Enable Narrow Options Bar** shows icons in place of long labels.
+- In **Image Size**, Alt+1 to Alt+8 pick the resampling method (except Alt+3), and the resolution goes up to 30,000 ppi.
+- Saving over a file keeps its tags and extended access rights, on Linux and macOS.
+- Changing the **Canvas Size** drops the selection; Undo brings it back.
+- **Layers to Files** refuses a document with only a background, and a file name longer than 255 bytes.
+- YCbCr TIFF files without JPEG compression and single-channel OpenEXR files open as RGB.
 - In the **Character** panel, an out-of-range value is replaced by the closest one.
 - Type: Horizontal and Vertical Type and the two Type Mask tools (`T`): a click starts point text, a drag a paragraph box; font, style, size, anti-aliasing, alignment and colour in the options bar and in the floating Contextual Task Bar under the text being typed (font, size, colour, alignment, Warp Text; drag it by its grip, pin or reset its position, Window › Contextual Task Bar); Ctrl+Enter or Esc commits, Ctrl+. cancels; text layers stay editable through resizing and transforms; Type menu: anti-aliasing, orientation, Create Work Path, Convert to Shape, point/paragraph conversion, Rasterize Type Layer
 - While editing text, Alt+Backspace and Alt+Delete delete a word. Ctrl+Shift+L, C, R, J or F aligns the whole text left,
