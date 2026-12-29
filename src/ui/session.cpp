@@ -13616,6 +13616,7 @@ void Session::commitUnderBox(const QString& label)
             if (!l.background) unlockBackground(f.original);
             f.original.blend = l.blend;
             f.original.opacity = l.opacity;
+            f.original.locks = l.locks;
             if (f.original.fillOpacity != l.fillOpacity) f.original.setFillOpacity(l.fillOpacity);
             if (!placement_) { // le placement d'une image attend toujours sa validation
                 img::Layer rest = std::exchange(l, f.original);
@@ -13707,7 +13708,7 @@ void Session::setSelectedLocks(uint8_t mask, uint8_t values)
     }
     if (!changed) return;
     emit layersChanged();
-    commit(tr("Verrouillage du calque"));
+    commitUnderBox(tr("Verrouillage du calque")); // la boîte ouverte garde ses pixels hors de la pile
 }
 
 void Session::unlockLayer(int i)

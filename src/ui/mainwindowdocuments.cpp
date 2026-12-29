@@ -43,6 +43,7 @@
 
 #include <DockWidget.h>
 
+#include <QAbstractSlider>
 #include <QAbstractSpinBox>
 #include <QAction>
 #include <QApplication>
@@ -80,6 +81,7 @@
 #include <QRect>
 #include <QRectF>
 #include <QSaveFile>
+#include <QScrollBar>
 #include <QSettings>
 #include <QSize>
 #include <QSizeF>
@@ -1509,13 +1511,17 @@ namespace {
 // prend le clavier, ou le panneau masqué rendent Entrée à la boîte (PhotoCraft #18645)
 class EnterHold final : public QObject {
 public:
-    EnterHold(CanvasWidget* canvas, PropertiesPanel* panel, QObject* parent) : QObject(parent), canvas_(canvas), panel_(panel) { qApp->installEventFilter(this); }
+    // edits : les panneaux dont une action abandonne la boîte de Transformer en cas de dépôt
+    EnterHold(CanvasWidget* canvas, PropertiesPanel* panel, std::vector<QPointer<QWidget>> edits, QObject* parent)
+        : QObject(parent), canvas_(canvas), panel_(panel), edits_(std::move(edits)) { qApp->installEventFilter(this); }
     CanvasWidget* canvas() const { return canvas_; }
 
 protected:
     bool eventFilter(QObject* o, QEvent* e) override
     {
-        if (!canvas_ || !panel_) return false;
+        if (!canvas_) return false;
+        if (canvas_->contentMoveBoxUp() && edits(o, e)) canvas_->cancelContentMoveBox(); // rend les pixels d'abord
+        if (!panel_) return false;
         switch (e->type()) {
         case QEvent::MouseButtonPress:
         case QEvent::MouseButtonDblClick: {
@@ -1559,8 +1565,34 @@ protected:
     }
 
 private:
+    // L'action va-t-elle changer le document, le calque choisi ou l'état ? Faire défiler, non. Une boîte de dépôt n'a rien
+    // posé : PhotoCraft laisse ces panneaux clairs et l'abandonne dès que le document change (cam_transform::cancel_stale)
+    bool edits(QObject* o, QEvent* e) const
+    {
+        if (!o->isWidgetType()) return false;
+        switch (e->type()) {
+        case QEvent::MouseButtonPress:
+        case QEvent::MouseButtonDblClick:
+        case QEvent::ContextMenu:
+        case QEvent::Drop: break;
+        case QEvent::Wheel:
+            if (!qobject_cast<QComboBox*>(o) && !qobject_cast<QAbstractSpinBox*>(o) && !qobject_cast<QAbstractSlider*>(o)) return false;
+            break;
+        case QEvent::KeyPress: {
+            const int key = static_cast<QKeyEvent*>(e)->key();
+            if (key == Qt::Key_Escape || key == Qt::Key_Return || key == Qt::Key_Enter || (key >= Qt::Key_Shift && key <= Qt::Key_ScrollLock)) return false;
+            break;
+        }
+        default: return false;
+        }
+        const auto* w = static_cast<QWidget*>(o);
+        return !qobject_cast<const QScrollBar*>(w) &&
+               std::ranges::any_of(edits_, [w](const QPointer<QWidget>& panel) { return panel && (panel == w || panel->isAncestorOf(w)); });
+    }
+
     QPointer<CanvasWidget> canvas_;
     QPointer<PropertiesPanel> panel_;
+    std::vector<QPointer<QWidget>> edits_;
 };
 
 // Pendant la saisie d'un texte, un clic sur un contrôle ne garde pas le clavier, où les lettres choisiraient un outil : une
@@ -1648,22 +1680,21 @@ void MainWindow::watchTextKeys(CanvasWidget* canvas)
 }
 
 // Pendant la transformation, la barre d'options montre ses valeurs. Le panneau Calques n'en retient qu'une partie de son en-tête
-// et ses lignes, et l'historique reste clair sans changer d'état (PhotoCraft #17889, #20038).
+// et ses lignes, et l'historique reste clair sans changer d'état (PhotoCraft #17889, #20038). La marionnette et la déformation
+// de perspective n'en retiennent rien d'autre que les lignes, et la boîte de dépôt, rien du tout : une action l'abandonne.
 void MainWindow::transformStateChanged()
 {
     CanvasWidget* c = currentCanvas();
-    // La boîte de Transformer en cas de dépôt bloque aussi Calques et Historique : le document attend la validation
     const bool on = c && (c->isTransforming() || c->contentMoveBoxUp());
     if (auto* hold = static_cast<EnterHold*>(enterHold_); hold && (!on || hold->canvas() != c)) {
-        delete hold;
+        qApp->removeEventFilter(hold);
+        hold->deleteLater(); // l'événement en cours peut passer par lui
         enterHold_ = nullptr;
     }
-    if (on && !enterHold_ && propertiesPanel_) enterHold_ = new EnterHold(c, propertiesPanel_, this);
-    // La marionnette, la déformation de perspective et la boîte de dépôt retiennent encore tout
-    const bool whole = on && (c->contentMoveBoxUp() || c->isPuppetWarping() || c->isPerspectiveWarping());
-    layersPanel_->setEnabled(!whole);
+    if (on && !enterHold_)
+        enterHold_ = new EnterHold(c, propertiesPanel_, {QPointer<QWidget>(layersPanel_), QPointer<QWidget>(historyPanel_), QPointer<QWidget>(channelsPanel_), QPointer<QWidget>(pathsPanel_)}, this);
     layersPanel_->transformMoved();
-    historyPanel_->setEnabled(!whole && !comparing());
+    historyPanel_->setEnabled(!comparing());
     optionsBar_->refresh();
     optionsBar_->setContentMoveBox(c && c->contentMoveBoxUp());
     updateActions();

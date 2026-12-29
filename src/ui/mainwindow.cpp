@@ -1185,7 +1185,7 @@ void MainWindow::createDocks()
     colorPanel_ = new ColorPanel(&tools_);
     auto* swatches = new SwatchesPanel(&tools_);
     layersPanel_ = new LayersPanel;
-    layersPanel_->boxChanged = [this] { return !tools_.transform.contentAware && !tools_.transform.isIdentity(); };
+    layersPanel_->boxChanged = [this] { return !tools_.transform.contentAware && !tools_.transform.puppet && !tools_.transform.perspective && !tools_.transform.isIdentity(); };
     {
         // Un appui dans le panneau valide d'abord le cadre de recadrage en attente ; il agit alors sur le document recadré. Un clic
         // droit s'arrête là (PhotoCraft #17660)
