@@ -592,10 +592,9 @@ void CanvasWidget::zoomToRect(const QRectF& box, bool fill)
     const double area = std::abs(a.x() * b.y() - a.y() * b.x());
     const double before = zoom_;
     const QSize shown = viewRect().size();
-    if (box.isEmpty() || shown.isEmpty()) zoom_ = nextZoomStop(zoom_, true);
-    else zoom_ = std::clamp(fill ? std::max(std::abs(shown.width() * b.y()) + std::abs(shown.height() * b.x()), std::abs(shown.width() * a.y()) + std::abs(shown.height() * a.x())) / area
-                                   : std::min(shown.width() / (std::abs(a.x()) + std::abs(b.x())), shown.height() / (std::abs(a.y()) + std::abs(b.y()))),
-                              minZoom(), kMaxZoom);
+    if (box.isEmpty() || shown.isEmpty()) zoom_ = screenzoom::scale(nextZoomStop(shownZoom(), true), *this);
+    else zoom_ = boundedZoom(fill ? std::max(std::abs(shown.width() * b.y()) + std::abs(shown.height() * b.x()), std::abs(shown.width() * a.y()) + std::abs(shown.height() * a.x())) / area
+                                   : std::min(shown.width() / (std::abs(a.x()) + std::abs(b.x())), shown.height() / (std::abs(a.y()) + std::abs(b.y()))));
     centerOn(box.center());
     if (zoom_ != before) emit zoomChanged(zoom_);
 }
@@ -1568,7 +1567,7 @@ void CanvasWidget::paintCloneOverlay(QPainter& p)
             q.end();
             p.setOpacity(o.opacity / 100.0);
             p.setCompositionMode(modes[std::clamp(o.blend, 0, 3)]);
-            p.setRenderHint(QPainter::SmoothPixmapTransform, zoom_ < 1);
+            p.setRenderHint(QPainter::SmoothPixmapTransform, !fullPixels());
             p.drawImage(QRectF(fromDoc(area.topLeft()), QSizeF(area.size()) * zoom_), shown);
         }
         p.restore();
@@ -1576,7 +1575,7 @@ void CanvasWidget::paintCloneOverlay(QPainter& p)
     }
     p.setOpacity(o.opacity / 100.0);
     p.setCompositionMode(modes[std::clamp(o.blend, 0, 3)]);
-    p.setRenderHint(QPainter::SmoothPixmapTransform, zoom_ < 1 || !slot.identity());
+    p.setRenderHint(QPainter::SmoothPixmapTransform, !fullPixels() || !slot.identity());
     p.setTransform(toView, true);
     p.drawImage(QPointF(0, 0), image);
     p.restore();
@@ -1700,7 +1699,7 @@ void CanvasWidget::paintOverlayUnrotated(QPainter& p, const QRect& exposed, cons
             const QPointF origin(contentMoveOrigin_ + patchOffset_);
             p.save();
             p.setClipRect(QRectF(offset_, QSizeF(doc.width() * zoom_, doc.height() * zoom_)), Qt::IntersectClip);
-            p.setRenderHint(QPainter::SmoothPixmapTransform, zoom_ < 1.);
+            p.setRenderHint(QPainter::SmoothPixmapTransform, !fullPixels());
             p.drawImage(QRectF(fromDoc(origin), QSizeF(contentMoveDrag_.size()) * zoom_), displayed(contentMoveDrag_));
             p.restore();
         }
@@ -1709,7 +1708,7 @@ void CanvasWidget::paintOverlayUnrotated(QPainter& p, const QRect& exposed, cons
     } else {
         const auto& doc = session_->doc();
         p.save();
-        p.setRenderHint(QPainter::SmoothPixmapTransform, selectionPreview_.width() < doc.width() || zoom_ < 1.);
+        p.setRenderHint(QPainter::SmoothPixmapTransform, selectionPreview_.width() < doc.width() || !fullPixels());
         p.drawImage(QRectF(offset_, QSizeF(doc.width() * zoom_, doc.height() * zoom_)), selectionPreview_);
         p.restore();
     }
@@ -1908,7 +1907,7 @@ void CanvasWidget::paintSelectionTint(QPainter& p, const QRect& exposed)
         tint[static_cast<size_t>(v)] = qPremultiply(qRgba(qRed(rgb), qGreen(rgb), qBlue(rgb), (v * 140 + 127) / 255));
     p.save();
     p.setClipRect(exposed, Qt::IntersectClip);
-    p.setRenderHint(QPainter::SmoothPixmapTransform, zoom_ < 1);
+    p.setRenderHint(QPainter::SmoothPixmapTransform, !fullPixels());
     QImage tile(img::kTile, img::kTile, QImage::Format_ARGB32_Premultiplied);
     for (int ty = visible.top() / img::kTile; ty <= visible.bottom() / img::kTile; ++ty)
         for (int tx = visible.left() / img::kTile; tx <= visible.right() / img::kTile; ++tx) {
@@ -2150,7 +2149,7 @@ void CanvasWidget::openFit()
 {
     fitToWindow();
     // Un nouvel onglet s'ouvre au palier de zoom qui tient ; Taille écran remplit ensuite exactement (PhotoCraft #17927)
-    if (openStop_) zoomTo(std::max(nextZoomStop(zoom_ * 1.002, false), minZoom()), viewRect().center());
+    if (openStop_) zoomToShown(std::max(nextZoomStop(shownZoom() * 1.002, false), minZoom()), viewRect().center());
     if (openActual_) zoomActual();
 }
 
@@ -2861,15 +2860,15 @@ QString CanvasWidget::infoHint() const
     case Tool::Hand: // Comme pour le Zoom, l'indication de l'appui reste le temps du geste (PhotoCraft #28541)
         if (drag_ == Drag::Zoom || drag_ == Drag::Pan) return zoomPressHint_;
         if (!overImage) return {};
-        if (alt) return zoom_ > minZoom() ? tr("Zoom arrière") : QString();
-        if (ctrl) return zoom_ < kMaxZoom ? tr("Cliquez pour agrandir l’affichage ou tracez un rectangle pour agrandir cette zone. Alt et Ctrl donnent accès à d’autres options.") : QString();
+        if (alt) return !zoomLeast() ? tr("Zoom arrière") : QString();
+        if (ctrl) return !zoomFull() ? tr("Cliquez pour agrandir l’affichage ou tracez un rectangle pour agrandir cette zone. Alt et Ctrl donnent accès à d’autres options.") : QString();
         return tr("Faites glisser pour déplacer la vue dans toutes les directions. Alt et Ctrl donnent accès à d’autres options.");
     case Tool::Zoom: {
         if (drag_ == Drag::Zoom || drag_ == Drag::Pan) return zoomPressHint_;
         if (ctrl && (!spaceDown_ || alt)) return {};
         const bool out = spaceDown_ ? alt : tools_->zoomOut != alt;
         if (overImage && spaceDown_ && !ctrl && !alt) return tr("Faites glisser pour déplacer la vue dans toutes les directions.");
-        if (!overImage || (out ? zoom_ <= minZoom() : zoom_ >= kMaxZoom))
+        if (!overImage || (out ? zoomLeast() : zoomFull()))
             return tr("Cliquez ou faites glisser sur l’image pour l’agrandir. Choisissez le sens du zoom dans la barre d’options.");
         if (alt) return out ? tr("Zoom arrière") : tr("Zoom avant");
         if (out) return tr("Cliquez pour réduire l’affichage. Alt et Ctrl donnent accès à d’autres options.");
@@ -2968,7 +2967,7 @@ bool CanvasWidget::overOutline(QPointF docPos, Qt::KeyboardModifiers mods) const
     int px = static_cast<int>(std::floor(docPos.x())), py = static_cast<int>(std::floor(docPos.y()));
     // À 100 %, un rectangle net de plus d'un pixel de large et de haut se prend un pixel plus à droite et plus bas, pour les
     // quatre outils de rectangle (PhotoCraft #18123, #33023)
-    if (zoom_ == 1 && tools_->marquee())
+    if (actualSize() && tools_->marquee())
         if (const img::Rect b = doc.selection().bounds(); b.w > 1 && b.h > 1 && doc.selection().sharpRect()) --px, --py;
     return doc.bounds().contains(px, py) && doc.selection().at(px, py) >= 128;
 }
@@ -3408,7 +3407,7 @@ void CanvasWidget::toolChanged()
 void CanvasWidget::zoomTo(double zoom, QPointF anchor)
 {
     if (birdsEye_) return;
-    zoom = std::clamp(zoom, minZoom(), kMaxZoom);
+    zoom = boundedZoom(zoom);
     if (qFuzzyCompare(zoom, zoom_)) return;
     followSize();
     // Le décalage d'aperçu grandit lui aussi avec le zoom. Garder sous le pointeur
@@ -3446,6 +3445,35 @@ double CanvasWidget::minZoom() const
 
 double CanvasWidget::maxZoom() { return kMaxZoom; }
 
+double CanvasWidget::boundedZoom(double zoom) const
+{
+    return screenzoom::scale(std::clamp(screenzoom::shown(zoom, *this), minZoom(), kMaxZoom), *this);
+}
+
+QPointF CanvasWidget::onScreenPixel(QPointF p) const
+{
+    const double ratio = devicePixelRatioF();
+    return QPointF((p * ratio).toPoint()) / ratio;
+}
+
+// Sur un écran d'une autre densité, le pourcentage montré et le milieu de la vue restent ; un ajustement d'ouverture que rien
+// n'a encore changé est refait
+void CanvasWidget::followDensity()
+{
+    const double before = std::exchange(density_, devicePixelRatioF());
+    if (before <= 0 || before == density_ || fitPending_) return;
+    const bool opening = openFit_ && zoom_ == openFit_->zoom;
+    const QPointF middle = toDoc(QRectF(viewRect()).center());
+    zoom_ *= before / density_;
+    if (birdsEye_) birdsEye_->zoom *= before / density_;
+    offset_ = QRectF(viewRect()).center() - middle * zoom_;
+    if (opening) openFit();
+    if (openFit_) openFit_->zoom = zoom_, openFit_->centre = viewCentre();
+    update();
+    emit zoomChanged(zoom_);
+    emit viewChanged();
+}
+
 double CanvasWidget::nextZoomStop(double zoom, bool in)
 {
     if (in) {
@@ -3460,12 +3488,17 @@ double CanvasWidget::nextZoomStop(double zoom, bool in)
 
 bool CanvasWidget::zoomFull() const
 {
-    return zoom_ >= kMaxZoom * (1 - 1e-6);
+    return shownZoom() >= kMaxZoom * (1 - 1e-6);
+}
+
+bool CanvasWidget::zoomLeast() const
+{
+    return shownZoom() <= minZoom() * (1 + 1e-6);
 }
 
 void CanvasWidget::zoomStep(bool in, QPointF anchor)
 {
-    zoomTo(nextZoomStop(zoom_, in), anchor);
+    zoomToShown(nextZoomStop(shownZoom(), in), anchor);
 }
 
 void CanvasWidget::zoomStep(bool in)
@@ -3482,9 +3515,9 @@ void CanvasWidget::fillScreen()
     // Les quatre coins de la vue doivent entrer dans l’image après la rotation inverse.
     const QRectF open = openArea();
     const QSizeF extent = viewRotation().inverted().mapRect(open).size();
-    zoom_ = std::clamp(std::max(extent.width() / doc.width(), extent.height() / doc.height()), minZoom(), kMaxZoom);
+    zoom_ = boundedZoom(std::max(extent.width() / doc.width(), extent.height() / doc.height()));
     offset_ = unrotate(open.center()) - QPointF(doc.width(), doc.height()) * (zoom_ / 2);
-    if (!viewTransformed()) offset_ = offset_.toPoint();
+    if (!viewTransformed()) offset_ = onScreenPixel(offset_);
     update();
     emit zoomChanged(zoom_);
     emit viewChanged();
@@ -3623,7 +3656,7 @@ void CanvasWidget::zoomRelease()
         const QPointF docPoint = toDoc(zoomPress_);
         const double before = zoom_;
         // Déjà au plus petit zoom, un clic en zoom arrière remonte d'un palier ; le suivant y revient (PhotoCraft #17923)
-        zoomTo(nextZoomStop(zoom_, !zoomOutGesture_ || zoom_ <= minZoom() * 1.001), zoomPress_);
+        zoomToShown(nextZoomStop(shownZoom(), !zoomOutGesture_ || shownZoom() <= minZoom() * 1.001), zoomPress_);
         if (tools_->zoomClickedToCenter) centerOn(docPoint);
         if (zoomAll_) {
             if (zoom_ != before) emit zoomScaled(zoom_ / before);
@@ -3657,7 +3690,7 @@ void CanvasWidget::zoomBy(double factor)
 
 void CanvasWidget::zoomActual()
 {
-    zoomTo(1, viewRect().center());
+    zoomToShown(1, viewRect().center());
 }
 
 void CanvasWidget::openAtActualSize()
@@ -3668,8 +3701,8 @@ void CanvasWidget::openAtActualSize()
 
 QSize CanvasWidget::chromeSize() const
 {
-    // Marge d'« Ajuster à l'écran » de PhotoCraft (fit_margin_px) : 11 pixels de chaque côté, 10 en mode Bitmap
-    const int margin = session_->doc().color.format.mode == img::ColorMode::Bitmap ? 20 : 22;
+    // Marge d'« Ajuster à l'écran » de PhotoCraft (fit_margin_px) : 11 pixels d'écran de chaque côté, 10 en mode Bitmap
+    const int margin = qCeil((session_->doc().color.format.mode == img::ColorMode::Bitmap ? 20 : 22) / devicePixelRatioF());
     const int around = margin + style()->pixelMetric(QStyle::PM_ScrollBarExtent, nullptr, this) + (extras_.rulers ? 16 : 0);
     return {around, around};
 }
@@ -3763,10 +3796,10 @@ std::pair<double, QPointF> CanvasWidget::fittedView(const img::Rect& box, bool e
     const QRectF open = openArea();
     const QSizeF extent = viewRotation().mapRect(QRectF(0, 0, box.w, box.h)).size();
     const double fit = std::min((open.width() - 2 * margin) / extent.width(), (open.height() - 2 * margin) / extent.height());
-    const double zoom = std::clamp(fit, minZoom(), enlarge ? kMaxZoom : 1.);
+    const double zoom = boundedZoom(enlarge ? fit : std::min(fit, screenzoom::scale(1, *this)));
     const QPointF center(box.x + box.w / 2., box.y + box.h / 2.);
     QPointF offset = unrotate(open.center()) - center * zoom;
-    if (!viewTransformed()) offset = offset.toPoint(); // netteté des pixels à 100 %
+    if (!viewTransformed()) offset = onScreenPixel(offset); // netteté des pixels à 100 %
     return {zoom, offset};
 }
 
@@ -3800,7 +3833,7 @@ void CanvasWidget::endBirdsEye(bool restore)
         const QPointF center = toDoc(eye.center);
         zoom_ = eye.zoom;
         offset_ = QRectF(viewRect()).center() - center * zoom_;
-        if (!viewTransformed()) offset_ = offset_.toPoint();
+        if (!viewTransformed()) offset_ = onScreenPixel(offset_);
     } else {
         drag_ = Drag::None;
         updateCursorShape();
@@ -4373,7 +4406,7 @@ void CanvasWidget::movePress(QPointF pos, Qt::KeyboardModifiers mods, bool stand
         }
         // Un seul calque verrouillé par lui-même, à 100 %, sans masque ni effets : le glisser montre où il irait, et le message vient
         // au relâchement (PhotoCraft #19855). Autrement il vient au premier mouvement ; un clic ne dit rien
-        const bool shows = !copyRefused && !standIn && !layer->background && zoom_ == 1 && !doc.hasSelection() && doc.selectedLayers().size() == 1 && doc.shown(doc.active()) &&
+        const bool shows = !copyRefused && !standIn && !layer->background && actualSize() && !doc.hasSelection() && doc.selectedLayers().size() == 1 && doc.shown(doc.active()) &&
                            (layer->locks & (img::LockPosition | img::LockAll)) && !layer->mask && !layer->vmask && !layer->style;
         lockedDrag_ = shows ? LockedDrag::Shown : LockedDrag::Refused;
         lockedWhy_ = tr("Impossible de déplacer le calque : sa position est verrouillée.");
@@ -8802,7 +8835,7 @@ void CanvasWidget::onSizeChanged()
     // Le zoom est gardé si le document tient dans la vue ; il y est recentré
     const QSizeF size(session_->doc().width() * zoom_, session_->doc().height() * zoom_);
     if (size.width() <= width() && size.height() <= height()) {
-        offset_ = QPointF(std::round((width() - size.width()) / 2), std::round((height() - size.height()) / 2));
+        offset_ = onScreenPixel({(width() - size.width()) / 2, (height() - size.height()) / 2});
         update();
     } else {
         fitToWindow();
@@ -10579,6 +10612,7 @@ bool CanvasWidget::event(QEvent* e)
         if (self) self->followReadout(e);
     });
     followBrushPreview(e);
+    if (e->type() == QEvent::DevicePixelRatioChange || e->type() == QEvent::Show) followDensity();
     // Qt fournit soit les incréments natifs du pavé tactile, soit un geste de pincement.
     // Ne jamais modifier les coordonnées de la vue au milieu d’un trait.
     const auto& prefs = extras_.prefs;

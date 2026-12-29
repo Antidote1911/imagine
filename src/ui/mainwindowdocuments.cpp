@@ -180,7 +180,7 @@ void MainWindow::matchViews(bool zoom, bool location, bool rotation)
         auto* c = canvasAt(i);
         if (!c || c == src) continue;
         c->takeStackSize(); // PhotoCraft #20532
-        if (zoom) c->zoomTo(src->zoom(), QPointF(c->viewRect().center()));
+        if (zoom) c->zoomToShown(src->shownZoom(), QPointF(c->viewRect().center()));
         if (location) {
             // Le même point relatif : le centre de la vue mis à l'échelle de chaque document
             const QSize size(c->session()->doc().width(), c->session()->doc().height());
@@ -1969,7 +1969,7 @@ QString MainWindow::tabTitle(CanvasWidget* canvas, bool printed) const
 {
     Session* s = canvas->session();
     const img::Layer* layer = s->doc().activeLayer();
-    QString zoom = QLocale().toString(canvas->zoom() * 100, 'f', 1);
+    QString zoom = QLocale().toString(canvas->shownZoom() * 100, 'f', 1);
     if (zoom.endsWith(QLocale().decimalPoint() + QLatin1Char('0'))) zoom.chop(2);
     // Comme dans Photoshop : « (Calque 1, RVB/8) », ou « (Calque 1, Masque de fusion/8) » quand le masque est la cible
     // Couche ciblée dans le panneau Couches : « (Calque 1, Alpha 1/8) », « (Calque 1, Rouge/8) »
@@ -2139,7 +2139,7 @@ static QString zoomPercent(double zoom) { return MainWindow::tr("%1 %").arg(QLoc
 void MainWindow::setZoomText(CanvasWidget* c, QLineEdit* field)
 {
     if (!c) return;
-    const QString shown = zoomPercent(c->zoom());
+    const QString shown = zoomPercent(c->shownZoom());
     static const QRegularExpression form(QStringLiteral(R"(^\s*(-?\d*\.?\d*)\s*(?:[/:]\s*(\d*\.?\d*)\s*)?%?\s*$)"));
     QString t = field->text();
     const bool typed = t != shown;
@@ -2154,7 +2154,7 @@ void MainWindow::setZoomText(CanvasWidget* c, QLineEdit* field)
     }
     if (ok) {
         const double low = c->minZoom(), high = CanvasWidget::maxZoom(), zoom = std::clamp(v / 100, low, high);
-        c->zoomTo(zoom, QPointF(c->viewRect().center()));
+        c->zoomToShown(zoom, QPointF(c->viewRect().center()));
         if (std::abs(zoom - v / 100) > 1e-9) {
             auto* alert = new QMessageBox(QMessageBox::Warning, tr("Zoom non valide"),
                                           QCoreApplication::translate("OptionsBar", "Un nombre compris entre %1 et %2 est requis. La valeur la plus proche a été insérée.")
@@ -2165,7 +2165,7 @@ void MainWindow::setZoomText(CanvasWidget* c, QLineEdit* field)
             alert->open();
         }
     }
-    field->setText(zoomPercent(c->zoom())); // la place du curseur reste au champ, qui se remet à jour seul sans elle
+    field->setText(zoomPercent(c->shownZoom())); // la place du curseur reste au champ, qui se remet à jour seul sans elle
     updateStatus();
 }
 
@@ -2233,7 +2233,7 @@ void MainWindow::updateStatus()
 {
     CanvasWidget* c = currentCanvas();
     placeStatusBars();
-    const auto percent = [](const CanvasWidget* v) { return zoomPercent(v->zoom()); };
+    const auto percent = [](const CanvasWidget* v) { return zoomPercent(v->shownZoom()); };
     if (const auto feet = area_->feet(); feet.size() == paneStatus_.size())
         for (size_t i = 0; i < feet.size(); ++i) {
             const auto* view = static_cast<const CanvasWidget*>(feet[i].view);

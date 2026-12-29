@@ -116,11 +116,11 @@ NavigatorPanel::NavigatorPanel(QWidget* parent) : QWidget(parent)
     connect(timer_, &QTimer::timeout, this, &NavigatorPanel::refreshThumbnail);
     connect(slider_, &QSlider::valueChanged, this, [this](int value) {
         if (syncing_ || !canvas_) return;
-        canvas_->zoomTo(zoomFromSlider(value), QRectF(canvas_->viewRect()).center());
+        canvas_->zoomToShown(zoomFromSlider(value), QRectF(canvas_->viewRect()).center());
     });
     connect(field_, &QDoubleSpinBox::valueChanged, this, [this](double percent) {
         if (syncing_ || !canvas_) return;
-        canvas_->zoomTo(percent / 100.0, QRectF(canvas_->viewRect()).center());
+        canvas_->zoomToShown(percent / 100.0, QRectF(canvas_->viewRect()).center());
     });
     // Comme les boutons de Photoshop : un cran de zoom
     connect(out, &QToolButton::clicked, this, [this] {
@@ -257,7 +257,7 @@ void NavigatorPanel::refreshThumbnail()
 void NavigatorPanel::syncZoom()
 {
     syncing_ = true;
-    const double z = canvas_ ? canvas_->zoom() : 1;
+    const double z = canvas_ ? canvas_->shownZoom() : 1;
     field_->setMinimum((canvas_ ? canvas_->minZoom() : kMinZoom) * 100);
     field_->setValue(z * 100);
     slider_->setValue(sliderFromZoom(z));

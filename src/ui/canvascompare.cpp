@@ -202,7 +202,7 @@ void CanvasWidget::paintCompare(QPainter& p)
         p.setClipRect(frame, Qt::IntersectClip);
         p.setBrushOrigin(frame.topLeft());
         p.fillRect(frame, checkerBrush());
-        p.setRenderHint(QPainter::SmoothPixmapTransform, zoom_ < 1 || !toDocument.isAffine() || toDocument.isRotating());
+        p.setRenderHint(QPainter::SmoothPixmapTransform, !fullPixels() || !toDocument.isAffine() || toDocument.isRotating());
         const QPointF origin = fromDoc(QPointF(0, 0)), unit = fromDoc(QPointF(1, 1)) - origin;
         const auto paint = [&](QPainter& q) {
             q.setTransform(kept * toDocument * QTransform(unit.x(), 0, 0, unit.y(), origin.x(), origin.y()) * q.transform());

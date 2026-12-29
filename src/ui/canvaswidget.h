@@ -13,6 +13,7 @@
 #include "core/pyramid.h"
 #include "core/transform.h"
 #include "flickpan.h"
+#include "screenzoom.h"
 #include "session.h"
 #include "spellcheck.h"
 #include "textrender.h"
@@ -93,7 +94,8 @@ public:
 
     Session* session() const { return session_; }
     uint64_t serial() const { return serial_; } // ordre d'ouverture des vues
-    double zoom() const { return zoom_; }
+    double zoom() const { return zoom_; } // points de Qt par pixel de l'image, pour les mesures à l'écran
+    double shownZoom() const { return screenzoom::shown(zoom_, *this); } // le pourcentage montré ; 1 : un pixel de l'image par pixel de l'écran
     // Rotation de l'affichage (degrés, sens horaire), autour du centre de la vue. Les positions de la vue utilisées
     // ailleurs (toDoc, fromDoc) sont celles d'avant la rotation.
     double viewAngle() const { return viewAngle_; }
@@ -158,13 +160,17 @@ public:
     void zoomBy(double factor);
     void takeStackSize(); // d'un onglet caché
     void zoomTo(double zoom, QPointF anchor); // anchor : point de la vue qui reste fixe
+    void zoomToShown(double shown, QPointF anchor) { zoomTo(screenzoom::scale(shown, *this), anchor); } // un pourcentage choisi
     std::optional<img::Guide> draggedGuide() const; // le repère que l'on tire, à sa place du moment
-    // Paliers de zoom de Photoshop (clic de l'outil Zoom, Zoom avant et arrière, panneau Navigation)
+    // Paliers de zoom de Photoshop (clic de l'outil Zoom, Zoom avant et arrière, panneau Navigation) et bornes, en zoom montré
     static double nextZoomStop(double zoom, bool in);
     double minZoom() const; // le plus petit zoom de ce document
     static double maxZoom(); // le plus grand, pour tous
     QPointF wheelAnchor(QPointF pos) const; // l'ancre d'un zoom à la molette ou au pincement
     bool zoomFull() const; // au plus grand zoom
+    bool zoomLeast() const; // au plus petit
+    bool fullPixels() const { return shownZoom() > 1 - 1e-8; } // un pixel de l'image couvre au moins un pixel de l'écran : montré tel quel
+    bool actualSize() const { return std::abs(shownZoom() - 1) < 1e-8; } // à 100 %
     void zoomStep(bool in, QPointF anchor);
     void zoomStep(bool in); // autour du pointeur s'il survole la vue, sinon du centre
     void zoomActual();
@@ -190,7 +196,7 @@ public:
     void putShapeAway(uint64_t layer);
     bool awaitsFit() const { return fitPending_; } // pas encore montrée : elle s'ouvrira ajustée
     void ignoreActivatingClick() { activatingPress_ = true; } // l'appui en cours active la fenêtre flottante : son clic ne zoome pas (PhotoCraft #27193)
-    double placedZoom() const { return fitPending_ ? 1 : zoom_; } // 100 % tant que la vue n'a pas eu sa place
+    double placedZoom() const { return fitPending_ ? screenzoom::scale(1, *this) : zoom_; } // 100 % tant que la vue n'a pas eu sa place
     QSize chromeSize() const; // ce que la vue ajoute autour de l'image entière : barres de défilement, règles, marge
     void openAtActualSize(); // une vue qui s'ouvre à 100 % (Nouvelle fenêtre), pas ajustée à l'écran
     void fillScreen(); // « Plein écran » de l'outil Zoom ou Main : l'image couvre toute la vue
@@ -1820,6 +1826,10 @@ private:
     bool zoomAll_ = false;          // les autres vues suivent ce geste : l'appui en décide
     bool activatingPress_ = false;
     void zoomToolAt(double zoom, QPointF anchor); // zoom de l'outil, qui prévient la fenêtre
+    double boundedZoom(double zoom) const; // dans les bornes du document
+    QPointF onScreenPixel(QPointF p) const; // le pixel de l'écran le plus proche
+    void followDensity(); // la vue passe sur un écran d'une autre densité
+    double density_ = 0;
     bool fitPending_ = true;
     bool openStop_ = false;
     bool openActual_ = false;

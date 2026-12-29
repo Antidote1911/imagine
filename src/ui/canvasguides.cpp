@@ -689,7 +689,7 @@ void CanvasWidget::appendStartGuides(QPointF delta, size_t others)
     if (drag_ != Drag::MoveLayer || tools_->tool != Tool::Move || !extras_.smartGuides || !extras_.snapLayers || (mods_ & Qt::ControlModifier) ||
         moveBounds_.empty() || isTransforming()) return;
     const std::vector<int> blocks = session_->movedBlocks();
-    if (!startFrames_.empty() && zoom_ == 1) {
+    if (!startFrames_.empty() && actualSize()) {
         const QRectF box = QRectF(moveBounds_.x, moveBounds_.y, moveBounds_.w, moveBounds_.h).translated(std::round(delta.x()), std::round(delta.y()));
         const size_t first = smartGuides_.size();
         for (const QRectF& start : startFrames_) appendStartLines(start, box, others, false);
@@ -1013,11 +1013,11 @@ QPointF CanvasWidget::snapMove(QPointF delta) const
             for (const QPointF p : points)
                 if (const double by = (vertical ? p.x() : p.y()) - edge; std::abs(by) <= kSnapPx / zoom_ && (!best || std::abs(by) < std::abs(*best))) best = by;
         // Un groupe est attiré par les places d'où partent ses calques (PhotoCraft #28346)
-        if (drag_ == Drag::MoveLayer && startPulls_ && extras_.snapLayers && zoom_ == 1)
+        if (drag_ == Drag::MoveLayer && startPulls_ && extras_.snapLayers && actualSize())
             for (const double edge : edges)
                 for (const QRectF& r : startFrames_)
                     for (const double place : vertical ? std::array{r.left(), r.right(), r.center().x()} : std::array{r.top(), r.bottom(), r.center().y()})
-                        if (const double by = place - edge; std::abs(by) <= kSnapPx && (!best || std::abs(by) < std::abs(*best))) best = by;
+                        if (const double by = place - edge; std::abs(by) <= kSnapPx / zoom_ && (!best || std::abs(by) < std::abs(*best))) best = by;
         if (neighbours.size() >= 2) {
             const QRectF m(moveBounds_.x + delta.x() + (vertical ? 0 : corrected), moveBounds_.y + delta.y(), moveBounds_.w, moveBounds_.h);
             const auto gaps = equalGaps(m, neighbours, vertical, kGapPx / zoom_);
@@ -1287,7 +1287,7 @@ CanvasWidget::SmartMeasure CanvasWidget::smartMeasure() const
     const QRectF a(chosen);
     if (a.isEmpty()) return m;
     // Leur cadre commun, même sur l'un d'eux (PhotoCraft #28932) ; mesuré à 100 % dans une vue droite seulement
-    if (zoom_ == 1 && !viewTransformed()) m.selected = a;
+    if (actualSize() && !viewTransformed()) m.selected = a;
     const auto d = toDoc(lastPos_);
     const QPoint at(int(std::floor(d.x())), int(std::floor(d.y())));
     const int hit = session_->layerAt(at, tools_->move.autoGroup, Session::LayerPick::Movable);
@@ -1434,7 +1434,7 @@ static QRgb pixelGridInk(const uint8_t* px)
 void CanvasWidget::paintPixelGrid(QPainter& p, const QRect& exposed)
 {
     // Grille de pixels de Photoshop : au-delà de 500 %, un trait entre les pixels
-    if (!extras_.pixelGrid || zoom_ <= 5 || !gridPicture_) return;
+    if (!extras_.pixelGrid || shownZoom() <= 5 * (1 + 1e-9) || !gridPicture_) return;
     const img::Document& doc = session_->doc();
     const QRectF area = QRectF(fromDoc(QPointF(0, 0)), fromDoc(QPointF(doc.width(), doc.height()))).intersected(QRectF(exposed));
     if (area.isEmpty()) return;
@@ -1456,12 +1456,13 @@ void CanvasWidget::paintPixelGrid(QPainter& p, const QRect& exposed)
     p.save();
     p.setRenderHint(QPainter::Antialiasing, false);
     p.setRenderHint(QPainter::SmoothPixmapTransform, false);
-    // Chaque pixel porte son bord gauche et son bord haut
+    // Chaque pixel porte son bord gauche et son bord haut, d'un pixel de l'écran
+    const double line = 1 / devicePixelRatioF();
     const QRectF whole(fromDoc(cells.topLeft()), fromDoc(QPointF(cells.right() + 1, cells.bottom() + 1)));
     for (int x = 0; x < cells.width(); ++x)
-        p.drawImage(QRectF(std::round(fromDoc(QPointF(cells.x() + x, 0)).x()), whole.top(), 1, whole.height()), ink, QRectF(x, 0, 1, cells.height()));
+        p.drawImage(QRectF(onScreenPixel(fromDoc(QPointF(cells.x() + x, 0))).x(), whole.top(), line, whole.height()), ink, QRectF(x, 0, 1, cells.height()));
     for (int y = 0; y < cells.height(); ++y)
-        p.drawImage(QRectF(whole.left(), std::round(fromDoc(QPointF(0, cells.y() + y)).y()), whole.width(), 1), ink, QRectF(0, y, cells.width(), 1));
+        p.drawImage(QRectF(whole.left(), onScreenPixel(fromDoc(QPointF(0, cells.y() + y))).y(), whole.width(), line), ink, QRectF(0, y, cells.width(), 1));
     p.restore();
 }
 

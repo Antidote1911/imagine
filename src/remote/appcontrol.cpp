@@ -56,7 +56,7 @@ Value AppControl::inspect() const
     v.set("version", QCoreApplication::applicationVersion().toStdString());
     v.set("tool", catalogTools[static_cast<size_t>(window_.tools().tool)].id);
     const CanvasWidget* c = window_.currentCanvas();
-    v.set("zoom", c ? Value(c->zoom()) : Value());
+    v.set("zoom", c ? Value(c->shownZoom()) : Value());
     v.set("transforming", c && c->isTransforming());
     v.set("editingText", c && c->isEditingText());
     v.set("workspace", window_.workspace().toStdString());
@@ -86,7 +86,7 @@ Value AppControl::set(const Value& params)
     if (!tool.isNull()) window_.setTool(static_cast<Tool>(known - std::begin(catalogTools)));
     if (!panel.isNull()) window_.showPanel(panel);
     if (fit) window_.fitOnScreen(c, false);
-    if (zoom) c->zoomTo(*zoom, QRectF(c->rect()).center());
+    if (zoom) c->zoomToShown(*zoom, QRectF(c->rect()).center());
     return inspect();
 }
 
