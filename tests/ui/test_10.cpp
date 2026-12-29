@@ -8641,6 +8641,8 @@ private slots:
         QTimer::singleShot(0, &w, [&] {
             auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
             QVERIFY(dlg);
+            for (auto* b : dlg->findChildren<QRadioButton*>()) // le bord ne s'assombrit que de ce côté
+                if (b->text() == QStringLiteral("De la gauche")) b->setChecked(true);
             dlg->accept();
         });
         w.command(QStringLiteral("filter.stylize.wind"))->trigger();
