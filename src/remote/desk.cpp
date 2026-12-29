@@ -528,6 +528,9 @@ Value Desk::execute(const QString& id, const Value& params)
         const QString name = profile && profile->isString() ? QString::fromStdString(profile->toString()) : QString();
         if (name.contains(u'/') || name.contains(u'\\') || name.contains(u':') || name.endsWith(QLatin1String(".icc"), Qt::CaseInsensitive) || name.endsWith(QLatin1String(".icm"), Qt::CaseInsensitive))
             throw Refusal{kPath, commandRefusal(id)};
+        // Sans suffixe, il se lirait dans le dossier courant : seuls les noms des profils fournis passent, la réponse ne dit pas si un fichier est là
+        if (!name.isEmpty() && name != QLatin1String("working") && name != QLatin1String("none") && !img::IccProfile::builtin(name.toStdString()))
+            throw Refusal{kInvalid, text(QT_TRANSLATE_NOOP("cli", "valeur refusée pour « %1 »")).arg(QLatin1String("profile"))};
         cli::newDocument(player_, params.isNull() ? Value::object() : params);
         return sessions();
     }

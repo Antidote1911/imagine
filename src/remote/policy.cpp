@@ -1,6 +1,7 @@
 #include "policy.h"
 
 #include "args.h"
+#include "core/color.h"
 #include "core/json.h"
 #include "mainwindow.h"
 #include "session.h"
@@ -45,7 +46,9 @@ bool commandAllowed(const QString& id)
     for (const char* prefix : {"edit.preferences.", "edit.presets.", "plugins."})
         if (id.startsWith(QLatin1String(prefix))) return false;
     if (oneOf(id, {"edit.colorSettings", "edit.keyboardShortcuts", "edit.menus", "edit.toolbar", "edit.customizeSaveFormats", "view.proofSetup.custom", "layer.quickExportAsPng", "layer.exportAs",
-                   "layer.videoLayers.newVideoLayerFromFile", "layer.videoLayers.replaceFootage", "layer.videoLayers.reloadFrame", "panel.actions.play"}))
+                   "layer.videoLayers.newVideoLayerFromFile", "layer.videoLayers.replaceFootage", "layer.videoLayers.reloadFrame", "panel.actions.play",
+                   "type.saveDefaultTypeStyles", "panel.toolPresets.reset", "panel.toolPresets.printSize", "panel.toolPresets.typeSize"}) || // ceux-ci demandent un fichier
+        id.startsWith(QLatin1String("type.languageOptions.")))
         return false;
     // Les bibliothèques lues ou écrites dans un fichier
     if (id.startsWith(QLatin1String("panel."))) {
@@ -81,7 +84,7 @@ QString stepRefusal(const MainWindow& window, const img::ActionStep& step)
             const QString text = QString::fromStdString(op.text);
             // Toute étape qui lit ou écrit un fichier, à compléter avec chaque nouveau genre d'étape à chemin
             const bool files = op.kind == Kind::Save || op.kind == Kind::Open || op.kind == Kind::Batch || op.kind == Kind::VideoFile || (op.kind == Kind::Close && op.v[0] != 0);
-            const bool profile = op.kind == Kind::ConvertProfile && looksLikePath(text, true);
+            const bool profile = op.kind == Kind::ConvertProfile && !img::IccProfile::builtin(op.text); // un autre nom se lirait dans le dossier courant
             if (files || profile || (op.kind == Kind::ScreenView && !commandAllowed(text))) return commandRefusal(id);
         }
     }
