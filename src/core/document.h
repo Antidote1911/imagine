@@ -509,6 +509,7 @@ private:
     // De même pour le calque i seul ; alone : posé à part sur du transparent, où un réglage ne peint rien
     Rect paintReach(int i, Rect r, bool native, bool alone, bool top = false) const; // top : un calque de la pile même, pas d'un de ses groupes
     Rect contentReach(int i, Rect r, bool native, bool alone) const; // sans regarder ses effets ni ses options de fusion
+    Rect effectsSource(int i, Rect frame) const;
     Rect styleMapsArea(int i, const std::vector<int>& clipRun, Rect all, bool native) const; // la partie de all où calculer les cartes de ses effets
     // La partie de r qu'un calque de réglage peut changer, avec ce qu'il lit autour
     Rect adjustReach(const Layer& l, Rect r, bool native) const;
