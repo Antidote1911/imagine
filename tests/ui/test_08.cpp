@@ -7797,7 +7797,10 @@ private slots:
     void lateFilterMask()
     {
         QSettings().clear();
-        const auto clean = qScopeGuard([] { QSettings().clear(); });
+        const auto clean = qScopeGuard([budget = img::smartStageBudget(0)] { // chaque rendu passe par les filtres : aucun résultat gardé
+            img::smartStageBudget(budget);
+            QSettings().clear();
+        });
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
         // Le filtre attend que gate s'ouvre

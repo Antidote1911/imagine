@@ -101,6 +101,7 @@ void median(FloatImage& px, int w, int h, int radius, float threshold = -1, bool
 // Flou de surface : moyenne sur un carré de rayon radius, pondérée par max(0, 1 - |v - v0| / t), t = seuil × 2,5
 // (Flou intérieur : rayon 2, seuil 12)
 // exact : sans ranger les valeurs en 256 niveaux (couches 16 et 32 bits)
+constexpr int kSurfaceTile = 256; // côté des carreaux du calcul exact aux grands rayons
 void surfaceBlur(FloatImage& px, int w, int h, int radius, float threshold, bool exact = false);
 
 // Passe-haut : 0,5 + (pixel - flou gaussien de rayon radius). middle remplace ce 0,5 pour la deuxième et la troisième couche : les

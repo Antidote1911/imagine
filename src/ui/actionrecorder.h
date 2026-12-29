@@ -11,6 +11,7 @@
 
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 class ActionsPanel;
@@ -42,6 +43,19 @@ void command(const char* id, std::vector<std::string> values = {}, bool dialog =
 void instead(const std::vector<Op>& ops);
 // La commande de menu en cours ne s'enregistre pas : le geste qui la termine le fera
 void drop();
+// Le temps de sa portée, les étapes attendent ; drop les oublie : ce qu'elles disent n'a pas eu lieu
+class Held {
+public:
+    Held();
+    ~Held();
+    void drop() { steps_.clear(); }
+    Held(const Held&) = delete;
+    Held& operator=(const Held&) = delete;
+
+private:
+    friend void send(const img::ActionStep& step, Merge merge);
+    std::vector<std::pair<img::ActionStep, Merge>> steps_;
+};
 // De même, comme la commande id avec ces réglages : une boîte dont des champs ne valent que pour ce document
 void insteadCommand(const char* id, std::vector<std::string> values, bool dialog = false); // dialog : l'étape rouvre sa boîte
 // Le fond du plan de travail actif, ou de tous les plans choisis, et son étape s'il change (PhotoCraft layer.artboard.set)

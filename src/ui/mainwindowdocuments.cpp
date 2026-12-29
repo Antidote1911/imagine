@@ -657,6 +657,15 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
     });
     connect(canvas->session(), &Session::refused, this, [this](const QString& why) { statusBar()->showMessage(why, 8000); });
     connect(canvas->session(), &Session::wholeStarted, this, [this, session = canvas->session()](const QString& label) { showWholeProgress(session, label); });
+    // Une étape jouée ou enregistrée attend son résultat ; sans fenêtre, tout se fait sur place
+    canvas->session()->waitAside = [this](const QString& label, const std::function<void()>& work) -> std::optional<bool> {
+        if (!isVisible() || !(actionsPanel_->playing() || recorder::on())) return std::nullopt;
+        bool cancelled = false;
+        QString error;
+        if (awaitAside(label, work, cancelled, error)) return true;
+        statusBar()->showMessage(cancelled ? tr("Opération annulée.") : error, 10000);
+        return false;
+    };
     connect(canvas->session(), &Session::historyLost, this, [this, session = canvas->session()](const QString& why) {
         auto* told = new QMessageBox(QMessageBox::Warning, tr("Historique perdu"),
                                      tr("L'historique enregistré avec « %1 » n'a pas pu être relu. Le document lui-même est entier.").arg(session->title()) + QStringLiteral("\n\n") +

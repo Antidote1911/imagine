@@ -47,6 +47,7 @@ public:
     std::function<bool(const QString& message)> askContinue;
     // Étape « Arrêter » pendant la lecture (vrai : continuer) ; par défaut une boîte avec le message
     std::function<bool(const QString& message, bool allowContinue)> stopMessage;
+    std::function<bool()> stepStopped; // l'étape qui vient de se jouer a été abandonnée : l'action s'arrête
     // Étapes sautées pendant la lecture (Traitement par lots : priorité sur « Ouvrir », « Enregistrer sous »)
     std::function<bool(const img::ActionStep& step)> skipStep;
     std::vector<img::ActionSet> library; // les actions qu'emporte le droplet qui se joue

@@ -5,6 +5,7 @@
 #include "mainwindow.h"
 #include "preferences.h"
 #include "session.h"
+#include "../core/smartobject.h"
 
 #include <QApplication>
 #include <QDir>
@@ -166,6 +167,18 @@ void ScratchDisk::run()
         return;
     }
     leaving_ = true;
+    // D'abord ce qui se recalcule : les étapes gardées des filtres dynamiques
+    if (auto stages = img::forgetSmartStages(); !stages.empty()) {
+        busy_ = true;
+        pool_.start([this, stages = std::move(stages)]() mutable {
+            stages.clear();
+            QMetaObject::invokeMethod(this, [this] {
+                busy_ = false;
+                timer_.start(0);
+            }, Qt::QueuedConnection);
+        });
+        return;
+    }
     auto job = std::make_shared<Job>();
     for (Session* s : open) {
         if (searched_.contains(s)) continue;

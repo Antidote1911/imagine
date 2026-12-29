@@ -69,6 +69,8 @@ struct FilterLayer {
     // Chaque pixel se calcule seul, d'après ceux de sa portée : le même au bit près sur un rectangle plus petit. Faux quand une
     // somme glisse d'un pixel au suivant, ou que le calcul choisi dépend de toute l'image
     bool local() const;
+    // Ce qu'il faut lire de whole pour rendre part au même bit près : whole lui-même quand rien de moins ne suffit
+    Rect source(Rect part, Rect whole) const;
     // Le même effet sur une image réduite de scale (0,5 : deux fois plus petite), pour un aperçu
     FilterLayer reduced(double scale) const;
     // La Dispersion lit la profondeur du document et la place (x, y) du calque

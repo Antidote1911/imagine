@@ -197,7 +197,7 @@ bool isWarpFilter(const SmartFilter& f) { return f.command == kPuppetFilter || f
 
 PlaneFilter recordedWarpFilter(const SmartFilter& f)
 {
-    // À la place du réglage : l'objet y ramène l'image avant de l'appliquer (runSmartFilters)
+    // À la place du réglage : l'objet y ramène l'image avant de l'appliquer (filteredContents)
     if (f.command == kPuppetFilter) {
         const auto s = puppetIn(f.values);
         if (!s) return {};

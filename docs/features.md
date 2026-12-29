@@ -2443,6 +2443,10 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Actions that blur with one of these shapes, or apply a color lookup profile, now play.
 - The PSD and PSB compatibility question has a "Don't show again" box.
 - **Wind** runs on every ink of a Multichannel document as one step, and **De-Interlace** warns on an empty layer.
+- Changing a smart filter recomputes only that filter and the ones after it.
+- During a transform the **Layers** panel stays usable: a click on another layer or on a bottom button applies the
+  transform first, and the eye of the other layers works under the box.
+- An action that transforms a large document no longer freezes the window; Cancel stops the action.
 - In the **Character** panel, an out-of-range value is replaced by the closest one.
 - Type: Horizontal and Vertical Type and the two Type Mask tools (`T`): a click starts point text, a drag a paragraph box; font, style, size, anti-aliasing, alignment and colour in the options bar and in the floating Contextual Task Bar under the text being typed (font, size, colour, alignment, Warp Text; drag it by its grip, pin or reset its position, Window › Contextual Task Bar); Ctrl+Enter or Esc commits, Ctrl+. cancels; text layers stay editable through resizing and transforms; Type menu: anti-aliasing, orientation, Create Work Path, Convert to Shape, point/paragraph conversion, Rasterize Type Layer
 - While editing text, Alt+Backspace and Alt+Delete delete a word. Ctrl+Shift+L, C, R, J or F aligns the whole text left,

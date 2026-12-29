@@ -3692,7 +3692,7 @@ void Session::setLayerVisible(int i, bool visible)
     doc_.layer(i).visible = visible;
     emit layersChanged();
     emit pixelsChanged(docRect());
-    commit(tr("Visibilité du calque"), img::History::Change::Visibility);
+    commitUnderBox(tr("Visibilité du calque"), img::History::Change::Visibility);
 }
 
 void Session::setLayerBlend(int i, img::BlendMode mode)
@@ -13810,6 +13810,11 @@ img::Document Session::restingDocument() const
     return doc;
 }
 
+bool Session::inBox(int i) const
+{
+    return floating_ && !floating_->outline && !floating_->ofPath() && (floating_->members.empty() ? i == floating_->layer : std::ranges::count(floating_->members, i) > 0);
+}
+
 Session::HeaderHold Session::headerHold(bool boxChanged) const
 {
     HeaderHold hold;
@@ -13829,7 +13834,7 @@ Session::HeaderHold Session::headerHold(bool boxChanged) const
 }
 
 // Une étape d'historique sans fermer la boîte de transformation ouverte
-void Session::commitUnderBox(const QString& label)
+void Session::commitUnderBox(const QString& label, img::History::Change change)
 {
     if (floating_ && !floating_->outline && !floating_->ofPath()) {
         // Pendant une transformation, les pixels déplacés sont retirés de la pile, ou les calques masqués.
@@ -13847,12 +13852,12 @@ void Session::commitUnderBox(const QString& label)
             if (f.original.fillOpacity != l.fillOpacity) f.original.setFillOpacity(l.fillOpacity);
             if (!placement_) { // le placement d'une image attend toujours sa validation
                 img::Layer rest = std::exchange(l, f.original);
-                commit(label);
+                commit(label, change);
                 f.original = std::exchange(doc_.layer(f.layer), std::move(rest));
             }
         } else {
             for (size_t k = 0; k < f.members.size(); ++k) doc_.layer(f.members[k]).visible = f.originals[k].visible;
-            if (!placement_) commit(label);
+            if (!placement_) commit(label, change);
             f.original = doc_.layer(f.layer);
             for (size_t k = 0; k < f.members.size(); ++k) {
                 img::Layer& l = doc_.layer(f.members[k]);
@@ -13860,7 +13865,7 @@ void Session::commitUnderBox(const QString& label)
                 l.visible = false;
             }
         }
-    } else commit(label);
+    } else commit(label, change);
 }
 
 void Session::setSelectedOpacity(int percent)
@@ -14175,7 +14180,7 @@ std::optional<Session::SmartLive> Session::beginSmartLivePreview()
                 std::vector<Filter> filters;
                 for (const PartialFilter& f : steps) filters.push_back(f.make(scale));
                 return [filters, fades](img::Plane& p, const img::FilterArea& area, const img::Mask&) {
-                    for (size_t i = 0; i < filters.size(); ++i) { // comme applySmartFilters
+                    for (size_t i = 0; i < filters.size(); ++i) { // comme filteredContents (core/smartobject.cpp)
                         const img::Plane before = p;
                         filters[i](p, area, {});
                         if (fades[i].blend == img::BlendMode::Normal && fades[i].opacity == 255) continue;
@@ -14580,6 +14585,19 @@ void Session::changeWhole(const QString& label, WholeWork work, std::function<vo
 {
     finishLate();
     img::Document made = doc_;
+    if (!later_ && waitAside && bigEnoughForLate() && readyApart(made)) {
+        const QPointer<Session> alive(this);
+        const uint64_t state = history_.stateId(history_.index());
+        bool changed = false;
+        const std::optional<bool> done = waitAside(label, [&] { changed = work(made); });
+        if (!alive) return;
+        if (done) {
+            stopped_ = !*done;
+            if (stopped_ || !changed) return;
+            if (state == history_.stateId(history_.index())) return keep(std::move(made));
+        }
+        made = doc_; // rien n'est fait, ou l'état a changé entre-temps
+    }
     if (!later_ || !bigEnoughForLate() || !readyApart(made)) {
         if (work(made)) keep(std::move(made));
         return;
@@ -14629,6 +14647,7 @@ Session::~Session()
 {
     dropLate();
     livePool_.waitForDone();
+    if (qApp) QTimer::singleShot(0, qApp, [] { img::forgetSmartStages(true); }); // une fois ses objets dynamiques partis
 }
 
 // Un geste, une touche, une fermeture : le document qu'ils trouvent est celui d'après le rendu. Regarder l'image ou les menus

@@ -9210,13 +9210,41 @@ bool CanvasWidget::applyTransform()
         cancelTransform();
         return false;
     }
-    // Un grand document se calcule à part, sauf pour une étape qui s'enregistre. Abandonnée, la boîte ou la grille se rouvre telle
+    // Un grand document se calcule à part ; une étape qui s'enregistre attend le résultat. Abandonnée, la boîte ou la grille se rouvre telle
     // qu'elle était (PhotoCraft #1015)
-    if (!isTransforming() || !session_->transformsApart() || frameTransform_ || recorder::on()) return commitTransform();
+    if (!isTransforming() || !session_->transformsApart() || frameTransform_) return commitTransform();
     const TransformState kept = tools_->transform;
     const TransformMode mode = transformMode_;
     const bool freeWarp = freeWarp_, outline = session_->transformingOutline();
     const auto state = [this] { return session_->history().stateId(session_->history().index()); };
+    const auto reopen = [=, this] {
+        // Une copie ou un fichier importé attend toujours sa boîte
+        std::optional<QRectF> placed;
+        if (session_->placing() && session_->stagedCopy() == Session::StagedCopy::None) placed = kept.box;
+        if (!(kept.puppet ? beginPuppetWarp() : kept.perspective ? beginPerspectiveWarp() : kept.contentAware ? beginContentAwareScale() : beginTransform(mode, outline, false, placed)))
+            return session_->finishPlacement(false);
+        tools_->transform = kept;
+        freeWarp_ = freeWarp;
+        if (kept.stored) session_->storedWarp();
+        if (kept.puppet) {
+            puppetMeshKey_.reset();
+            puppetSolver_.reset();
+            puppetSolve();
+            return puppetRefresh();
+        }
+        perspectivePreview_ = QImage();
+        update();
+        emit transformChanged();
+    };
+    if (recorder::on()) {
+        recorder::Held steps;
+        if (!commitTransform()) return false;
+        if (session_->takeStopped()) {
+            steps.drop();
+            reopen();
+        }
+        return true;
+    }
     {
         const Session::Later later(session_);
         if (!commitTransform()) return false;
@@ -9224,24 +9252,7 @@ bool CanvasWidget::applyTransform()
     if (session_->isWholeLate())
         connect(session_, &Session::wholeEnded, this, [=, this, was = state()] {
             session_->finishLate();
-            if (state() != was || isTransforming()) return;
-            // Une copie ou un fichier importé attend toujours sa boîte
-            std::optional<QRectF> placed;
-            if (session_->placing() && session_->stagedCopy() == Session::StagedCopy::None) placed = kept.box;
-            if (!(kept.puppet ? beginPuppetWarp() : kept.perspective ? beginPerspectiveWarp() : kept.contentAware ? beginContentAwareScale() : beginTransform(mode, outline, false, placed)))
-                return session_->finishPlacement(false);
-            tools_->transform = kept;
-            freeWarp_ = freeWarp;
-            if (kept.stored) session_->storedWarp();
-            if (kept.puppet) {
-                puppetMeshKey_.reset();
-                puppetSolver_.reset();
-                puppetSolve();
-                return puppetRefresh();
-            }
-            perspectivePreview_ = QImage();
-            update();
-            emit transformChanged();
+            if (state() == was && !isTransforming()) reopen();
         }, static_cast<Qt::ConnectionType>(Qt::QueuedConnection | Qt::SingleShotConnection));
     return true;
 }
@@ -9264,6 +9275,7 @@ bool CanvasWidget::commitTransform(const QString& again)
     holdEnter = false;
     frameTransform_ = false;
     if (!isTransforming()) return true;
+    session_->takeStopped();
     if (drag_ == Drag::Transform) drag_ = Drag::None;
     const bool remembered = !session_->transformingSymmetry(); // « Transformer à nouveau » garde la dernière transformation
     TransformState& t = tools_->transform;
@@ -9380,8 +9392,9 @@ bool CanvasWidget::commitTransform(const QString& again)
         session_->endTransform(&m, method, label);
         if (remembered && !m.isIdentity()) tools_->remember(t);
     }
-    if (!session_->isWholeLate()) session_->finishPlacement(true);
-    if (smartStep) session_->commit(tr("Transformation manuelle"));
+    const bool waits = session_->isWholeLate() || session_->stopped(); // abandonnée, elle rouvre sa boîte
+    if (!waits) session_->finishPlacement(true);
+    if (smartStep && !waits) session_->commit(tr("Transformation manuelle"));
     updateCursorShape();
     update();
     emit transformChanged();

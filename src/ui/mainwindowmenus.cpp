@@ -1040,6 +1040,7 @@ void MainWindow::createMenus()
         if (refused) return false;
         return true;
     };
+    actionsPanel_->stepStopped = [this] { return currentSession() && currentSession()->takeStopped(); };
     actionsPanel_->runRecorded = [this](const img::ActionStep& step) {
         singleGalleryStep_ = step.command == "filter.filterGallery" && !step.dialog && img::gallery::recorded(step.values).size() == 1;
         return playPhotoshopStep(step);

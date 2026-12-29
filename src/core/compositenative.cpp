@@ -655,10 +655,13 @@ private:
                 continue;
             }
             // Un calque ne coûte que ce qu'il couvre
-            const bool compares = blendIf(layer(i));
-            const Rect part = compares && layer(i).group && blendIfGroups_ >= 2 ? b.rect : doc_.childReach(children, at, end, b.rect, true);
+            const bool curved = layer(i).advanced.curves.active(c_.format.mode), compares = blendIf(layer(i));
+            Rect part = (curved || compares) && layer(i).group && blendIfGroups_ >= 2 ? b.rect : doc_.childReach(children, at, end, b.rect, true);
+            // Des courbes, ou un réglage comparé : là où il n'y a que des pixels qui restent les mêmes, fondus avec eux-mêmes
+            const bool still = curved || (compares && layer(i).adjustment);
+            if (still && part != b.rect && !(foldsStill(layer(i)) && settledAround(b, layer(i).adjustment ? doc_.shownReach(layer(i), part, true) : part))) part = b.rect;
             if (part != b.rect) {
-                if (compares) blendIfAround(layer(i), b, part);
+                if (compares && !still) blendIfAround(layer(i), b, part);
                 if (part.empty()) {
                     if (layer(i).adjustment) quantize(b);
                     continue;
@@ -756,13 +759,15 @@ private:
         const auto within = [](float v) { return v >= 0.f && v <= 1.f; };
         return p[3] == 1.f && within(p[0]) && within(p[1]) && within(p[2]);
     }
+    // Le mélange de finishCurves rend-il tel quel un pixel fondu avec lui-même ? Pas s'il passe par L*a*b*. Relevés, les poids le sont partout
+    bool foldsStill(const Layer& l) const { return !probe_ && !(space_.lab && l.blend == BlendMode::Normal && !l.adjustment && !l.filterLayer && !hasEffects(l)); }
     // Fondu avec lui-même, aucun pixel ne change hors de part
     static bool settledAround(const Buf& b, Rect part)
     {
         for (int y = 0; y < b.rows(); ++y) {
             const int dy = b.rect.y + y % b.rect.h;
             const PxF* const row = b.row(y);
-            const auto still = [](const PxF& p) { return p[3] <= 0.f || settled(p); };
+            const auto still = [](const PxF& p) { return p[3] <= 0.f ? p[0] == 0.f && p[1] == 0.f && p[2] == 0.f : settled(p); };
             const bool beside = !part.empty() && dy >= part.y && dy < part.bottom();
             const int from = beside ? part.x - b.rect.x : b.rect.w, to = beside ? part.right() - b.rect.x : b.rect.w;
             if (!std::all_of(row, row + from, still) || !std::all_of(row + to, row + b.rect.w, still)) return false;
@@ -1034,15 +1039,15 @@ private:
         const Layer& l = layer(i);
         // Un filtre masqué ne se calcule qu'autour de ce qu'il montre, quand le résultat y est le même au bit près. Fusionner si
         // touche aussi les pixels à demi transparents du reste : seulement s'il n'y en a pas
-        if (halves_ == 1 && b.rect.x >= 0 && !l.advanced.curves.active(c_.format.mode)) {
+        if (halves_ == 1 && b.rect.x >= 0 && !probe_) {
             const Rect part = doc_.shownReach(l, b.rect, true);
             const bool aside = !conditional(l) || settledAround(b, part);
             if (part.empty() && aside) return;
-            if (aside && part != b.rect && l.filterLayer->local() && std::none_of(clipped.begin(), clipped.end(), [&](int c) { return doc_.readsAround(c); })) {
-                const int around = l.filterLayer->reach();
-                const Rect wide = Rect{part.x - around, part.y - around, part.w + 2 * around, part.h + 2 * around}.intersected(b.rect);
+            if (aside && part != b.rect && std::none_of(clipped.begin(), clipped.end(), [&](int c) { return doc_.readsAround(c); })) {
+                const Rect wide = l.filterLayer->source(part, b.rect);
                 Buf in = cut(b, part);
-                filterOn(i, clipped, cut(b, wide), in);
+                if (wide == b.rect) filterOn(i, clipped, b, in);
+                else filterOn(i, clipped, cut(b, wide), in);
                 putBack(in, b);
                 return;
             }

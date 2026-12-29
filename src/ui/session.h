@@ -541,6 +541,7 @@ public:
         bool operator==(const HeaderHold&) const = default;
     };
     HeaderHold headerHold(bool boxChanged) const;
+    bool inBox(int i) const; // le calque i est de ceux que la boîte ouverte transforme
     img::Document restingDocument() const; // le document sans la transformation ouverte : ses calques entiers, à leur place
     void setSelectedLocks(uint8_t mask, uint8_t values);
     void unlockLayer(int i); // tous ses verrous, qu'il soit choisi ou non
@@ -1574,6 +1575,11 @@ public:
     // document reste tel quel jusqu'au résultat, et cancelLate l'abandonne. work ne lit pas la session ; faux : rien ne change
     using WholeWork = std::function<bool(img::Document&)>;
     void changeWhole(const QString& label, WholeWork work, std::function<void(img::Document)> keep);
+    // Sans Later, pendant une action jouée ou enregistrée : fait work dans un autre fil et attend, l'interface restant vivante.
+    // Faux : abandonné ; vide : à faire ici
+    std::function<std::optional<bool>(const QString& label, const std::function<void()>& work)> waitAside;
+    bool stopped() const { return stopped_; }
+    bool takeStopped() { return std::exchange(stopped_, false); } // un tel calcul vient d'être abandonné
     void cancelLate(); // un tel calcul seulement ; sans attendre
     inline static int wholeWaitMs = 300;
     bool bigEnoughForLate() const; // sinon, tout se calcule sur place
@@ -2245,7 +2251,7 @@ private:
     void keepLinks(const img::Document& before, const img::Document& made);
     void launchLate(std::unique_ptr<Late> late);
     std::unique_ptr<Late> late_;
-    bool later_ = false;
+    bool later_ = false, stopped_ = false;
     void showSmartFilters(int i, const img::Layer& made); // ce rendu à la place du calque
     bool startLate(std::unique_ptr<Late> late); // faux : à calculer sur place
     std::optional<img::Layer> resolvedForLate(img::Layer l) const;
@@ -2424,7 +2430,7 @@ private:
     std::vector<int> samplerModes_;
 
     void carryUnderBox();
-    void commitUnderBox(const QString& label);
+    void commitUnderBox(const QString& label, img::History::Change change = img::History::Change::Other);
     struct Floating {
         bool asPixels = false; // rien que des pixels ou un masque : un simple déplacement arrive sur des pixels entiers
         bool shape = false; // calque de forme : le tracé se transforme

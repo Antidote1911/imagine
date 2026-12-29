@@ -56,8 +56,8 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       document, série 443 (`test_446_objetsb.cpp`, `testWritingStoredHistoryWhileEditing`).
 - [ ] Fichier écrit par une autre application pendant notre écriture : remplacé sans question. Vérifier encore juste avant le
       remplacement.
-- [ ] Transformer pendant la lecture ou l'enregistrement d'une action se calcule encore sur place.
-- [ ] Filtres dynamiques : garder les étapes intermédiaires pour ne recalculer que la suite (#21753), gain non mesuré.
+- [x] Transformer pendant la lecture ou l'enregistrement d'une action se calcule à part, série 445 (`test_454_calques.cpp`).
+- [x] Filtres dynamiques : étapes intermédiaires gardées, jusqu'à 768 Mo (#21753), série 445.
 - [x] Calques, série 443 : effets d'un groupe d'après ceux de ses calques (#3274), SVG à l'image manquante refusé (#16550), noms
       de police des PSD (#3556, #1406), groupes Krita limités à 64 niveaux (#9419).
 - [ ] Noms de police des PSD : à ouvrir dans Photoshop.
@@ -375,9 +375,7 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       (#12861) ; Pipette au-delà des barres de défilement (#17713) ; bulle de l'opacité de Nouveau calque (#19643) ; alerte hors
       limites de toutes les boîtes Créer une forme (#13230) ; molette sur le style de police cliqué (#19748). #6561 : déjà
       conforme à l'état final de PhotoCraft.
-- [ ] Pendant une transformation, les lignes, le pied et les verrous du panneau Calques restent bloqués ; la marionnette, la
-      déformation de perspective et la boîte de Déplacement basé sur le contenu bloquent encore les panneaux Calques et Historique
-      entiers.
+- [x] Pendant une transformation, le panneau Calques reste utilisable (#1400, #5667, #11101), série 445.
 - [x] Série 427 : Zigzag déplace les pixels d'un nombre de pixels mesuré, dans l'ellipse du cadre, avec une formule par style ;
   Replis à 0 ne change rien et l'aperçu se calcule en taille réelle (PhotoCraft #32472).
 - [x] Série 427 : dans Lueur diffuse, la couleur cachée des pixels transparents ne luit plus sur leurs voisins (PhotoCraft #28660).
@@ -971,8 +969,7 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 - [x] Restes, série 290 : commandes Image lentes en tâche de fond (#30071) ; colonne Calques à 208 pixels, en-tête empilé, 30 pixels de documents au moins (#28299) ;
       défonce, « Transparence crée la forme » désactivée et filtres masqués limités à leur zone, au bit près. Essais `wholeDocumentApart`, `applyImageApart`,
       `testKnockoutsAndFiltersCostTheirArea`, `docksLeaveAStrip`.
-- [ ] Encore calculés en entier : Lumière (elle analyse toute l'image), filtres à somme glissante, « Fusionner si » avec courbes.
-      Masques vectoriels progressifs et « Fusionner si » limités à leur zone (`testSoftVectorMasksCostTheirArea`), série 434.
+- [x] Lumière, filtres à somme glissante et « Fusionner si » avec courbes limités à la zone que montrent les masques, série 445.
 - [x] Couches alpha, tons directs et mode Masque suivent Taille de l'image, recadrages, rotations et symétries, comme dans PhotoCraft (série 292) ; essais
       `testChannelsFollowImage`, `channelsFollowImage`.
 - [x] En 8 bits, la forme d'un groupe en défonce suit les masques du groupe, comme en 16 et 32 bits (série 292) ; essai `testMaskedGroupKnockout`.
