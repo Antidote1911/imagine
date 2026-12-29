@@ -10501,6 +10501,8 @@ bool Session::moveChannel(int from, int to)
     while (last >= 0 && doc_.channels[static_cast<size_t>(last)].quickMask) --last;
     to = std::clamp(to, 0, last);
     if (to == from) return false;
+    const uint64_t state = history_.stateId(history_.index());
+    const ChannelView view = channelView();
     img::AlphaChannel c = std::move(doc_.channels[static_cast<size_t>(from)]);
     doc_.channels.erase(doc_.channels.begin() + from);
     doc_.channels.insert(doc_.channels.begin() + to, std::move(c));
@@ -10510,6 +10512,7 @@ bool Session::moveChannel(int from, int to)
     emit pixelsChanged(docRect());
     emit layersChanged();
     commit(tr("Réorganiser les couches"));
+    keepView(state, view, false); // annuler rend la cible d'avant, comme pour une suppression (PhotoCraft #19853)
     return true;
 }
 
@@ -10630,7 +10633,9 @@ bool Session::deleteChannel(int k)
     emit pixelsChanged(docRect());
     emit layersChanged();
     commit(tr("Supprimer la couche"));
-    if (inQuickMask()) keepStepView({.from = from, .before = view, .after = channelView()});
+    // Annuler rend la cible et les yeux d'avant (PhotoCraft #19853)
+    if (inQuickMask() || doc_.color.format.mode == img::ColorMode::Multichannel) keepStepView({.from = from, .before = view, .after = channelView()});
+    else keepView(from, view, false);
     return true;
 }
 
