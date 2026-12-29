@@ -329,6 +329,23 @@ private slots:
         }
     }
 
+    // Tout faire apparaître déplace la sélection avec l'image (PhotoCraft #30426)
+    void revealAllKeepsTheSelection()
+    {
+        MainWindow w;
+        w.show();
+        Session* s = w.newDocument(40, 30, false)->session();
+        s->doc().activeLayer()->pixels.fillRect({-10, -5, 60, 40}, {200, 40, 40, 255});
+        s->commit(QStringLiteral("Remplir"));
+        s->combineSelection(img::Mask::rect(40, 30, {5, 6, 10, 8}), img::Mask::Op::Replace, QStringLiteral("Rectangle de sélection"));
+        w.command(QStringLiteral("image.revealAll"))->trigger();
+        QCOMPARE(s->doc().width(), 60);
+        QCOMPARE(s->doc().height(), 40);
+        QVERIFY(s->doc().hasSelection());
+        QCOMPARE(s->doc().selection().bounds(), (img::Rect{15, 11, 10, 8}));
+        s->setUnsaved(false);
+    }
+
     // Gomme en Bitmap : un disque net, du blanc ou rien, selon l'opacité, à tout flux et à toute dureté (PhotoCraft #17703)
     void bitmapEraserIsASwitch()
     {
