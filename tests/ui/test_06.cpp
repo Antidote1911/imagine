@@ -1072,7 +1072,7 @@ private slots:
         apply->click();
         QVERIFY(!canvas->contentMoveBoxUp());
         QCOMPARE(s->history().index(), steps + 1);
-        QCOMPARE(s->history().label(s->history().index()), QStringLiteral("Déplacement basé sur le contenu"));
+        QCOMPARE(s->history().label(s->history().index()), QStringLiteral("Sélection déplacée selon le contenu")); // (PhotoCraft #12184)
         QVERIFY(red(145, 52) && red(145, 58) && !red(139, 55) && !red(151, 55) && !red(45, 55));
         QVERIFY(d.selection().at(145, 55) > 0 && d.selection().at(45, 55) == 0);
         s->undo();

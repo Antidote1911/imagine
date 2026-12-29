@@ -3878,6 +3878,7 @@ QString CanvasWidget::formatRefusal(Tool tool, img::PixelFormat f)
         why = indexed ? fromIndexed : bitmap ? fromBitmap : QString();
         break;
     case Tool::Healing: case Tool::SpotHealing: case Tool::Patch: case Tool::Remove: // (#32973)
+    case Tool::ContentAwareMove: // (PhotoCraft #12181)
     case Tool::PatternStamp: why = indexed ? fromIndexed : QString(); break; // un motif ne garde pas de table des couleurs
     case Tool::SelectionBrush:
     case Tool::ArtHistoryBrush: why = bitmap ? fromBitmap : QString(); break; // le reste dépend de l'état source (pointerPress)

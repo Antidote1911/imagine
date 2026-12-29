@@ -7891,7 +7891,7 @@ bool Session::contentAwareMove(QPoint offset, const PatchSettings& settings, con
     if (followed.empty()) doc_.clearSelection();
     else doc_.setSelection(std::move(followed));
     emit selectionChanged();
-    return painted(changed, tr("Déplacement basé sur le contenu"));
+    return painted(changed, tr("Sélection déplacée selon le contenu")); // le contour tracé avec l'outil porte son nom (PhotoCraft #12184)
 }
 
 std::optional<Session::ContentMoveInput> Session::contentMoveInput(QPoint offset, const PatchSettings& settings, const ContentMoveTransform& transform)

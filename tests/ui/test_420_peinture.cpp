@@ -387,6 +387,34 @@ private slots:
         ColorPickerDialog d(Qt::black, nullptr, {});
         QVERIFY(hsb(d)[0] != 220 && hsb(d)[1] == 0);
     }
+
+    // Déplacement basé sur le contenu : refusé en Couleurs indexées, sans étape (PhotoCraft #12181)
+    void contentMoveRefusesIndexed()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(200, 120, true);
+        Session* s = canvas->session();
+        const auto refused = [&](img::ColorMode mode) {
+            return CanvasWidget::formatRefusal(Tool::ContentAwareMove, {mode, img::SampleType::U8});
+        };
+        QVERIFY(refused(img::ColorMode::Indexed).contains(QStringLiteral("couleurs indexées")));
+        for (const auto mode : {img::ColorMode::Rgb, img::ColorMode::Bitmap, img::ColorMode::Duotone, img::ColorMode::Multichannel}) QVERIFY(refused(mode).isEmpty());
+        s->doc().color.format.mode = img::ColorMode::Indexed;
+        w.setTool(Tool::ContentAwareMove);
+        w.tools().patch.transformOnDrop = false;
+        s->combineSelection(img::Mask::rect(200, 120, {40, 40, 20, 20}), img::Mask::Op::Replace, {});
+        const int steps = s->history().index();
+        QSignalSpy said(canvas, &CanvasWidget::refused);
+        const auto at = [canvas](double x, double y) { return canvas->fromDoc({x, y}).toPoint(); };
+        QTest::mousePress(canvas, Qt::LeftButton, {}, at(50, 50));
+        QTest::mouseMove(canvas, at(120, 50));
+        QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(120, 50));
+        QCOMPARE(said.size(), 1);
+        QCOMPARE(s->history().index(), steps);
+    }
 };
 
 static const UiTestsIn<UiTest420Peinture> registered;

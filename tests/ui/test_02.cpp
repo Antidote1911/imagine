@@ -3228,7 +3228,7 @@ private slots:
         if (const auto dir = qEnvironmentVariable("IMAGINE_CAPTURES"); !dir.isEmpty())
             canvas->grab().save(dir + QStringLiteral("/deplacement-contenu.png"));
         QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(145, 55));
-        QCOMPARE(s->history().label(s->history().index()), QStringLiteral("Déplacement basé sur le contenu"));
+        QCOMPARE(s->history().label(s->history().index()), QStringLiteral("Sélection déplacée selon le contenu")); // (PhotoCraft #12184)
         // La tache est partie de sa place, elle est à l'endroit visé, la sélection l'a suivie
         QVERIFY(std::abs(d.layer(0).pixels.pixel(45, 55).r - 90) <= 6);
         QVERIFY(d.layer(0).pixels.pixel(145, 55).r > 200);

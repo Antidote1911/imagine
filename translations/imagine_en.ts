@@ -30949,8 +30949,8 @@ Use higher values to reduce the shakiness of brush strokes</translation>
         <translation>No selected pixels fall on the image.</translation>
     </message>
     <message>
-        <source>Déplacement basé sur le contenu</source>
-        <translation>Content-Aware Move</translation>
+        <source>Sélection déplacée selon le contenu</source>
+        <translation>Content-Aware Move Selection</translation>
     </message>
     <message>
         <source>Sélection de la pièce</source>
