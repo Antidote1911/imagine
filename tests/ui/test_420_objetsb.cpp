@@ -173,6 +173,39 @@ private slots:
         s->setUnsaved(false);
     }
 
+    // Un clic droit pendant un contour du Lasso magnétique : pas de menu, le contour reste (PhotoCraft #11689)
+    void noMenuOverMagneticOutline()
+    {
+        MainWindow w;
+        QVERIFY(shown(w));
+        CanvasWidget* c = w.newDocument(200, 200, true);
+        w.setTool(Tool::MagneticLasso);
+        c->zoomTo(2, QPointF(c->viewRect().center()));
+        c->centerOn({100, 100});
+        QSignalSpy menu(c, &CanvasWidget::contextMenuRequested);
+        c->disconnect(&w);
+        const auto rightClick = [&] {
+            const QPoint p = c->fromDoc({120, 60}).toPoint();
+            QTest::mouseClick(c, Qt::RightButton, Qt::NoModifier, p);
+            QContextMenuEvent e(QContextMenuEvent::Mouse, p, c->mapToGlobal(p));
+            QApplication::sendEvent(c, &e);
+        };
+        rightClick();
+        QCOMPARE(menu.count(), 1);
+        send(c, QEvent::MouseButtonPress, {30, 84});
+        send(c, QEvent::MouseButtonRelease, {30, 84});
+        const QPointF start = c->magneticOutline().front();
+        rightClick();
+        QCOMPARE(menu.count(), 1);
+        QVERIFY(!c->magneticOutline().empty());
+        QCOMPARE(c->magneticOutline().front(), start);
+        QTest::keyClick(c, Qt::Key_Escape);
+        QVERIFY(c->magneticOutline().empty());
+        rightClick();
+        QCOMPARE(menu.count(), 2);
+        c->session()->setUnsaved(false);
+    }
+
     // Comptage, clic droit avec plusieurs calques de pixels choisis : ce qui n'agit que sur un seul est grisé (PhotoCraft #12358)
     void countMenuWithSeveralLayers()
     {

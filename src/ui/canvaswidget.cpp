@@ -10816,7 +10816,9 @@ void CanvasWidget::contextMenuEvent(QContextMenuEvent* e)
         return;
     }
     menuModifiers = e->reason() == QContextMenuEvent::Mouse ? e->modifiers() : Qt::KeyboardModifiers();
-    emit contextMenuRequested(toDoc(unrotate(QPointF(e->pos()))), e->globalPos());
+    // Pas de menu sur un contour magnétique en cours, qui reste ouvert (PhotoCraft #11689)
+    if (!magnetic_ || polygonTool_ != Tool::MagneticLasso || menuPicksLayers())
+        emit contextMenuRequested(toDoc(unrotate(QPointF(e->pos()))), e->globalPos());
     menuModifiers = Qt::NoModifier;
     e->accept();
 }
