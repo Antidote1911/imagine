@@ -653,7 +653,12 @@ void MainWindow::setSmartInterpolation(img::Resample method)
 void MainWindow::setSmartStackMode(int mode)
 {
     Session* s = idleSession();
-    if (!activeSmart(s)) return;
+    const img::Layer* object = activeSmart(s);
+    if (!object) return;
+    if (mode >= 0 && object->smart->contents && img::stackFrames(*object->smart->contents).empty()) {
+        QMessageBox::information(this, tr("Imagine"), tr("Le contenu de l'objet dynamique n'a aucun calque visible à combiner."));
+        return;
+    }
     const std::optional<img::StackStat> stat = mode < 0 ? std::nullopt : std::optional(static_cast<img::StackStat>(mode));
     QApplication::setOverrideCursor(Qt::WaitCursor);
     s->editLayers(

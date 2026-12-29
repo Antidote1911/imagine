@@ -131,6 +131,8 @@ Layer smartContentsImage(const SmartObject& sm, const std::shared_ptr<const Docu
 void adoptSmartProfiles(Document& doc);
 // Oublie l'image gardée d'un contenu : la prochaine demande la recalcule. Rend ce qu'elle tenait, à libérer
 std::vector<std::shared_ptr<const void>> forgetSmartContents(const std::vector<const Document*>& contents);
+// Les calques que combine un Mode d'empilement : les visibles du niveau supérieur, ou de l'unique groupe (PhotoCraft #770)
+std::vector<int> stackFrames(const Document& doc);
 // L'image d'un document entier, au format host
 TileBuffer flattenedFor(const Document& doc, const std::shared_ptr<const DocumentColor>& host);
 // Recalcule les pixels du calque, au format que porte leur tampon, depuis son contenu et son placement (le décalage entier depuis le dernier rendu

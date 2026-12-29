@@ -408,6 +408,48 @@ private slots:
         QCOMPARE(bottom, 47.0);
         s->setUnsaved(false);
     }
+
+    // Mode d'empilement : chaque calque visible compte pour lui-même, et un contenu tout masqué est refusé
+    void stackModeTakesTheVisibleLayers()
+    {
+        MainWindow w;
+        w.show();
+        Session* s = w.newDocument(40, 40, true)->session();
+        s->doc().activeLayer()->pixels.fillRect({0, 0, 20, 40}, {40, 40, 40, 255});
+        s->commit(QStringLiteral("Remplir"));
+        s->addLayer();
+        s->doc().activeLayer()->pixels.fillRect({0, 0, 40, 40}, {200, 200, 200, 255});
+        s->doc().activeLayer()->clipped = true;
+        s->commit(QStringLiteral("Remplir"));
+        const int top = s->doc().active();
+        s->selectLayerRange(0, {0, top});
+        const auto run = [&](const char* id) { w.command(QStringLiteral("layer.smartObjects.") + QLatin1String(id))->trigger(); };
+        run("convertToSmartObject");
+        const auto object = [&]() -> const img::Layer& { return s->doc().layer(s->doc().active()); };
+        QVERIFY(object().smart && object().smart->contents);
+        run("stackMode.minimum");
+        QCOMPARE(int(object().pixelAt(5, 5).r), 40);
+        QCOMPARE(int(object().pixelAt(30, 5).r), 200); // le calque écrêté, sans sa base
+        run("stackMode.none");
+        s->editLayers(
+            [&](img::Document& d) {
+                img::SmartObject sm = *d.layer(d.active()).smart;
+                img::Document inside = *sm.contents;
+                for (int i = 0; i < inside.layerCount(); ++i) inside.layer(i).visible = false;
+                sm.contents = std::make_shared<const img::Document>(std::move(inside));
+                d.layer(d.active()).smart = std::make_shared<const img::SmartObject>(std::move(sm));
+                return true;
+            },
+            QStringLiteral("Masquer"));
+        const int step = s->history().index();
+        QString said;
+        answerBox(&said);
+        run("stackMode.mean");
+        QCOMPARE(said, QStringLiteral("Le contenu de l'objet dynamique n'a aucun calque visible à combiner."));
+        QCOMPARE(s->history().index(), step);
+        QVERIFY(!object().smart->stackMode);
+        s->setUnsaved(false);
+    }
 };
 
 static const UiTestsIn<UiTest434Calques> registered;

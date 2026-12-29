@@ -16517,6 +16517,10 @@ Do you want to continue?</translation>
         <translation>The linked file “%1” could not be found.</translation>
     </message>
     <message>
+        <source>Le contenu de l&apos;objet dynamique n&apos;a aucun calque visible à combiner.</source>
+        <translation>The smart object&apos;s contents have no visible layers to combine.</translation>
+    </message>
+    <message>
         <source>Mettre à jour les objets dynamiques</source>
         <translation>Update Smart Objects</translation>
     </message>
