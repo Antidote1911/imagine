@@ -281,6 +281,9 @@ void MainWindow::newStylePreset()
 
 void MainWindow::openLayerStyle(std::optional<img::FxKind> page)
 {
+    // Depuis le panneau Calques, la boîte de transformation ouverte s'applique d'abord : l'aperçu du style montre le calque à sa
+    // place (PhotoCraft #4821)
+    if (CanvasWidget* c = currentCanvas(); c && c->isTransforming() && !c->applyTransform()) return;
     Session* s = idleSession();
     if (!s) return;
     const int i = s->doc().active();
