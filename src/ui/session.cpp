@@ -4047,6 +4047,7 @@ void Session::commitMove(const QString& label, bool nest)
     }
     const QSize before = docRect().size();
     img::growCanvasBySteps(doc_, loose);
+    readSamplers();
     geometryChanged(before, label);
 }
 
@@ -11525,6 +11526,7 @@ int Session::makeArtboard(const QRect& r, const QString& name, img::Artboard boa
     const QSize before = docRect().size();
     board.color = keptColor(board.color);
     const int b = img::makeArtboard(doc_, toRect(r), board, name.toStdString(), true);
+    readSamplers(); // ils ont suivi l'image
     const int shown = doc_.active();
     editingMask_ = false;
     geometryChanged(before, tr("Nouveau plan de travail"));
@@ -11688,6 +11690,7 @@ bool Session::editLayers(const std::function<bool(img::Document&)>& edit, const 
 {
     const QSize before = docRect().size();
     if (!edit(doc_)) return false;
+    readSamplers(); // un canevas agrandi pour un plan de travail les a décalés avec l'image
     editingMask_ = false;
     geometryChanged(before, label, whole);
     return true;

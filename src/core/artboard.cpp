@@ -206,6 +206,14 @@ Span boardSpan(const Document& doc)
         if (l.artboard) s.add(l.artboard->rect);
     return s;
 }
+
+// Le canevas prend ce cadre, plus grand ; les échantillonnages de couleur restent sur leur pixel (PhotoCraft #9302)
+std::pair<int, int> regrow(Document& doc, const Rect& to)
+{
+    cropDocument(doc, to, false);
+    for (auto& p : doc.samplers) p[0] -= to.x, p[1] -= to.y;
+    return {-to.x, -to.y};
+}
 } // namespace
 
 std::optional<std::vector<std::pair<int, int>>> duplicatedBoardShifts(const Document& dest, const std::vector<Rect>& boards)
@@ -247,8 +255,7 @@ std::pair<int, int> fitCanvasToArtboards(Document& doc)
     keep(all.y0, all.y1);
     const Rect grown{static_cast<int>(all.x0), static_cast<int>(all.y0), static_cast<int>(all.x1 - all.x0), static_cast<int>(all.y1 - all.y0)};
     if (grown == doc.bounds()) return {0, 0};
-    cropDocument(doc, grown, false);
-    return {-grown.x, -grown.y};
+    return regrow(doc, grown);
 }
 
 Rect artboardArea(const Document& doc)
@@ -269,8 +276,7 @@ std::pair<int, int> fitCanvasToDuplicatedBoards(Document& doc)
     const int64_t top = growth(-all.y0, h), bottom = growth(all.y1 - h, h);
     if (left + right + top + bottom == 0) return {0, 0};
     if (left + w + right > kMaxDocumentSide || top + h + bottom > kMaxDocumentSide) return fitCanvasToArtboards(doc); // au plus juste
-    cropDocument(doc, {static_cast<int>(-left), static_cast<int>(-top), static_cast<int>(left + w + right), static_cast<int>(top + h + bottom)}, false);
-    return {static_cast<int>(left), static_cast<int>(top)};
+    return regrow(doc, {static_cast<int>(-left), static_cast<int>(-top), static_cast<int>(left + w + right), static_cast<int>(top + h + bottom)});
 }
 
 std::pair<int, int> growCanvasBySteps(Document& doc, const std::vector<Rect>& layers)
@@ -286,8 +292,7 @@ std::pair<int, int> growCanvasBySteps(Document& doc, const std::vector<Rect>& la
     if (static_cast<int64_t>(left) + w + right <= 300000 && static_cast<int64_t>(top) + h + bottom <= 300000)
         all = {-left, -top, left + w + right, top + h + bottom};
     if (all == doc.bounds()) return {0, 0};
-    cropDocument(doc, all, false);
-    return {-all.x, -all.y};
+    return regrow(doc, all);
 }
 
 bool canMakeArtboardFromGroup(const Document& doc)
