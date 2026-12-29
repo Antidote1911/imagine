@@ -264,6 +264,49 @@ private slots:
         QVERIFY(std::abs(same[25] - soft[25]) <= 2 && std::abs(same[35] - soft[35]) <= 2);
     }
 
+    // Pièce et Déplacement basé sur le contenu posés sur du vide : une alerte. En Destination, la Pièce ne refuse que si la
+    // sélection et l'arrivée sont vides toutes les deux
+    void emptyPatchAlerts()
+    {
+        MainWindow w;
+        w.show();
+        CanvasWidget* c = w.newDocument(100, 60, false);
+        Session* s = c->session();
+        s->doc().activeLayer()->pixels.fillRect({50, 0, 50, 60}, {90, 140, 60, 255});
+        s->commit(QStringLiteral("Remplir"));
+        QStringList alerts;
+        connect(c, &CanvasWidget::refused, c, [&](const QString& why) { alerts << why; });
+        const auto drag = [&](int x0, int x1) {
+            s->combineSelection(img::Mask::rect(100, 60, {x0 - 6, 24, 12, 12}), img::Mask::Op::Replace, QStringLiteral("Rectangle de sélection"));
+            const int step = s->history().index();
+            QTimer::singleShot(0, c, [] {
+                if (QWidget* box = QApplication::activeModalWidget()) box->close();
+            });
+            QTest::mousePress(c, Qt::LeftButton, {}, c->fromDoc(QPointF(x0, 30)).toPoint());
+            QTest::mouseMove(c, c->fromDoc(QPointF((x0 + x1) / 2, 30)).toPoint());
+            QTest::mouseMove(c, c->fromDoc(QPointF(x1, 30)).toPoint());
+            QTest::mouseRelease(c, Qt::LeftButton, {}, c->fromDoc(QPointF(x1, 30)).toPoint());
+            return s->history().index() - step;
+        };
+        w.setTool(Tool::Patch);
+        w.tools().patch = {};
+        w.tools().patch.contentAware = false;
+        QCOMPARE(drag(12, 34), 0);
+        QCOMPARE(alerts, QStringList{QStringLiteral("Impossible d'utiliser l'outil Pièce : la zone sélectionnée est vide.")});
+        w.tools().patch.destination = true;
+        QCOMPARE(drag(12, 34), 0);
+        QCOMPARE(alerts.size(), 2);
+        drag(80, 30); // du plein vers le vide : permis
+        QCOMPARE(alerts.size(), 2);
+        w.setTool(Tool::ContentAwareMove);
+        w.tools().patch.transformOnDrop = false;
+        QCOMPARE(drag(12, 34), 0);
+        QCOMPARE(alerts.size(), 3);
+        QVERIFY(alerts.last().contains(QStringLiteral("la zone sélectionnée est vide")));
+        s->setUnsaved(false);
+        w.dropDocuments();
+    }
+
     // Améliorer le contour : aperçu réduit, le contour ne dépasse pas l'image
     void selectAndMaskAntsStayOnTheImage()
     {

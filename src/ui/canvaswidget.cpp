@@ -4011,14 +4011,22 @@ bool CanvasWidget::pixelsForDrop(QPoint offset)
             emit message(why);
             return false;
         }
-    if (session_->patchAreaEmpty(!moves && tools_->patch.destination ? offset : QPoint())) {
-        QString name = toolName(tools_->tool);
-        name[0] = name[0].toLower();
-        emit refused(tr("Impossible d'utiliser l'%1 : la zone sélectionnée est vide.").arg(name));
-        return false;
-    }
+    if (refusedEmptyArea(offset)) return false;
     emit brushRasterizationRequested();
     return !awaitsPixels();
+}
+
+// Une sélection posée sur du vide : une alerte (PhotoCraft #12120, #12181). La Pièce en Destination ne refuse que si la sélection
+// et l'endroit du dépôt sont vides tous les deux (#24835) ; le Déplacement qui lit tous les calques ne refuse pas
+bool CanvasWidget::refusedEmptyArea(QPoint offset)
+{
+    if (tools_->tool == Tool::ContentAwareMove && tools_->patch.moveAllLayers) return false;
+    if (!session_->patchAreaEmpty(QPoint())) return false;
+    if (tools_->tool != Tool::ContentAwareMove && tools_->patch.destination && !session_->patchAreaEmpty(offset)) return false;
+    QString name = toolName(tools_->tool);
+    name[0] = name[0].toLower();
+    emit refused(tr("Impossible d'utiliser l'%1 : la zone sélectionnée est vide.").arg(name));
+    return true;
 }
 
 void CanvasWidget::refuse(Tool tool, Refusal why)
@@ -7546,7 +7554,7 @@ void CanvasWidget::pointerRelease()
             } else if (awaitsPixels() && !pixelsForDrop(off)) { // un texte ou un objet dynamique, resté tel quel
             } else if (tools_->tool == Tool::ContentAwareMove) {
                 // Transformer en cas de dépôt : une boîte sur la pièce d'abord ; sinon le déplacement tout de suite
-                if (!tools_->patch.transformOnDrop || !beginContentMoveBox(off)) {
+                if ((!tools_->patch.transformOnDrop || !beginContentMoveBox(off)) && !refusedEmptyArea(off)) {
                     QString why;
                     QApplication::setOverrideCursor(Qt::WaitCursor);
                     const bool done = session_->contentAwareMove(off, tools_->patch, {}, &why);
@@ -7554,10 +7562,7 @@ void CanvasWidget::pointerRelease()
                     if (!done && !why.isEmpty()) emit message(why);
                 }
             } else {
-                if (!tools_->patch.contentAware && session_->patchAreaEmpty(tools_->patch.destination ? off : QPoint()))
-                    emit message(tr("Impossible d'utiliser l'outil Pièce : la zone sélectionnée est vide."));
-                else
-                    session_->patch(off, tools_->patch);
+                if (tools_->patch.contentAware || !refusedEmptyArea(off)) session_->patch(off, tools_->patch);
             }
         } else {
             emit message(tr("Faites maintenant glisser la sélection sur une autre zone.")); // un clic seul ne change rien (PhotoCraft #1715)

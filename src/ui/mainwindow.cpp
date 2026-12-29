@@ -959,10 +959,7 @@ void MainWindow::createBars()
     connect(optionsBar_, &OptionsBar::usePatternRequested, this, [this] {
         Session* s = currentSession();
         if (!s || currentCanvas()->isStroking() || !canPaint(s)) return;
-        if (s->patchAreaEmpty({})) {
-            statusBar()->showMessage(tr("Impossible d'utiliser l'outil Pièce : la zone sélectionnée est vide."), 5000);
-            return;
-        }
+        if (currentCanvas()->refusedEmptyArea({})) return;
         QApplication::setOverrideCursor(Qt::WaitCursor);
         s->patchWithPattern(tools_.pattern);
         QApplication::restoreOverrideCursor();

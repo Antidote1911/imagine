@@ -3964,10 +3964,6 @@
         <translation>No brushed area to subtract from. Turn off &quot;Remove after each stroke&quot; to brush one first.</translation>
     </message>
     <message>
-        <source>Impossible d&apos;utiliser l&apos;outil Pièce : la zone sélectionnée est vide.</source>
-        <translation>Could not use the Patch Tool because the selected area is empty.</translation>
-    </message>
-    <message>
         <source>Déplacer l&apos;annotation</source>
         <translation>Move Note</translation>
     </message>
@@ -13063,10 +13059,6 @@ Fill: %3%</translation>
     <message>
         <source>Caractère</source>
         <translation>Character</translation>
-    </message>
-    <message>
-        <source>Impossible d&apos;utiliser l&apos;outil Pièce : la zone sélectionnée est vide.</source>
-        <translation>Could not use the Patch Tool because the selected area is empty.</translation>
     </message>
     <message>
         <source>Paragraphe</source>

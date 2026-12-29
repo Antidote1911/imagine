@@ -151,6 +151,7 @@ public:
         return pressDoc_;
     }
     bool gradientGesture() const { return drag_ == Drag::LiveGradient || (drag_ == Drag::Gradient && gradientLive_); }
+    bool refusedEmptyArea(QPoint offset); // Pièce et Déplacement basé sur le contenu, avec leur alerte
     bool isStroking() const { return stroke_.has_value() || retouch_.has_value() || art_.has_value() || mixer_.has_value(); }
 
     // L'aperçu du prochain clic est montré et à jour, et combien ont été calculés
