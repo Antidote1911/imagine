@@ -298,6 +298,28 @@ private slots:
         QVERIFY(!taken(Qt::RightButton));
         QVERIFY(!w.currentSession()->isModified());
     }
+
+    // Fusion HDR Pro : Gamma va jusqu'à 9 en Exposition et gamma, 9,99 en Adaptation locale (PhotoCraft #14016)
+    void hdrGammaRangeFollowsTheMethod()
+    {
+        mergehdr::Settings start;
+        start.tone.method = img::HdrToning::Method::LocalAdaptation;
+        MergeHdrSettingsDialog set(nullptr, start);
+        auto* gamma = set.findChild<QDoubleSpinBox*>(QStringLiteral("hdrGamma"));
+        auto* method = set.findChild<QComboBox*>(QStringLiteral("hdrMethod"));
+        const auto pick = [&](img::HdrToning::Method m) {
+            for (int i = 0; i < method->count(); ++i) {
+                method->setCurrentIndex(i);
+                if (set.settings().tone.method == m) return true;
+            }
+            return false;
+        };
+        QVERIFY(pick(img::HdrToning::Method::LocalAdaptation));
+        QCOMPARE(gamma->maximum(), 9.99);
+        QVERIFY(pick(img::HdrToning::Method::ExposureGamma)); // sa propre valeur
+        gamma->setValue(9.99);
+        QCOMPARE(gamma->value(), 9.0);
+    }
 };
 
 static const UiTestsIn<UiTest433Peinture> registered;

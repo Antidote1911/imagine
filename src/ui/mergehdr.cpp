@@ -672,6 +672,8 @@ void MergeHdrSettingsDialog::showExposure()
 {
     const QSignalBlocker g(gamma_), e(exposure_);
     const bool global = preset_.tone.method == img::HdrToning::Method::ExposureGamma;
+    preset_.globalGamma = std::min(preset_.globalGamma, 9.0f); // Exposition et gamma s'arrête à 9 (PhotoCraft #14016)
+    gamma_->setMaximum(global ? 9 : 9.99);
     gamma_->setValue(global ? preset_.globalGamma : preset_.tone.gamma);
     exposure_->setValue(global ? preset_.globalExposure : preset_.tone.exposure);
 }
