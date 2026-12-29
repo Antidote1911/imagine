@@ -182,6 +182,47 @@ private slots:
         const double one = width("a b", 2) - width("a b", 1), three = width("a   b", 2) - width("a   b", 1);
         QVERIFY2(one > 5 && std::abs(three - 3 * one) <= 2, qPrintable(QStringLiteral("%1, %2").arg(one).arg(three)));
     }
+
+    // Un clic du Rectangle ou de l'Ellipse dans la forme active qu'il a tracée n'ouvre pas la boîte de taille ; les coins
+    // arrondis et ceux du cadre de l'ellipse l'ouvrent (PhotoCraft #13340, #13231)
+    void clickInActiveShape420()
+    {
+        MainWindow w;
+        CanvasWidget* c = open(w);
+        QVERIFY(c);
+        Session* s = c->session();
+        QStringList opened;
+        const auto click = [&](QPointF at) {
+            opened.clear();
+            QTimer::singleShot(0, &w, [&] {
+                if (QWidget* d = QApplication::activeModalWidget()) {
+                    opened << d->windowTitle();
+                    static_cast<QDialog*>(d)->reject();
+                }
+            });
+            const int step = s->history().index();
+            drag(c, at, at);
+            QTest::qWait(1);
+            return s->history().index() == step && opened.size() == 1;
+        };
+        for (const Tool tool : {Tool::Rectangle, Tool::EllipseShape}) {
+            w.setTool(tool);
+            w.tools().shape.mode = ToolState::ShapeMode::Shape;
+            w.tools().shape.radii = {50, 50, 50, 50};
+            const double x = tool == Tool::Rectangle ? 40 : 220;
+            c->commitShape(ToolState::shapePath(tool, w.tools().shape, x, 40, 120, 100), ToolState::shapeLive(tool, w.tools().shape, x, 40, 120, 100));
+            QVERIFY(!click({x + 60, 90}));
+            QVERIFY(opened.isEmpty());
+            QVERIFY(click({x + 13, 53})); // hors de l'arrondi, loin de la poignée
+            QVERIFY(click({x + 60, 200}));
+            w.tools().shape.mode = ToolState::ShapeMode::Pixels;
+            QVERIFY(click({x + 60, 90}));
+            w.tools().shape.mode = ToolState::ShapeMode::Shape;
+        }
+        w.setTool(Tool::Rectangle); // l'ellipse est active : la boîte s'ouvre
+        QVERIFY(click({280, 90}));
+        s->setUnsaved(false);
+    }
 };
 
 static const UiTestsIn<UiTest420ObjetsA> registered;

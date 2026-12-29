@@ -7220,8 +7220,9 @@ void CanvasWidget::pointerRelease()
     }
     if (was == Drag::Shape) {
         // Un clic sans glisser ouvre la boîte « Créer un rectangle »… comme dans Photoshop
-        if (QLineF(fromDoc(shapeStart_), fromDoc(shapeEnd_)).length() < 3) emit shapeDialogRequested(shapeStart_);
-        else {
+        if (QLineF(fromDoc(shapeStart_), fromDoc(shapeEnd_)).length() < 3) {
+            if (!clickInActiveShape(shapeStart_)) emit shapeDialogRequested(shapeStart_);
+        } else {
             std::optional<img::LiveShape> live;
             const img::Path shape = draggedShape(&live);
             commitShape(shape, live);
@@ -8038,6 +8039,17 @@ QPointF CanvasWidget::gradientEnd() const
 
 namespace {
 constexpr double kHandle = 7; // demi-taille de la zone sensible d'une poignée, en pixels de la vue
+}
+
+// Le Rectangle ou l'Ellipse en mode Forme, sur le calque actif qu'il a tracé : ce clic n'ouvre pas la boîte de taille
+// (PhotoCraft #13340, #13231)
+bool CanvasWidget::clickInActiveShape(QPointF docPos) const
+{
+    if (tools_->shape.mode != ToolState::ShapeMode::Shape || shapePaintsChannel()) return false;
+    const img::Layer* l = session_->doc().activeLayer();
+    const img::LiveShape* live = l && l->shape && l->vmask ? img::liveShape(*l->vmask) : nullptr;
+    const auto kind = tools_->tool == Tool::Rectangle ? img::LiveShape::Kind::Rect : img::LiveShape::Kind::Ellipse;
+    return live && (tools_->tool == Tool::Rectangle || tools_->tool == Tool::EllipseShape) && live->kind == kind && img::liveShapeHolds(*live, docPos.x(), docPos.y());
 }
 
 bool CanvasWidget::cropFromSelection() const

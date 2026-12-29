@@ -22,8 +22,6 @@ Path rectShape(double x, double y, double w, double h)
     return p;
 }
 
-namespace {
-
 std::array<double, 4> clampRadii(double w, double h, std::array<double, 4> radii)
 {
     for (double& v : radii) v = std::max(v, 0.0);
@@ -36,8 +34,6 @@ std::array<double, 4> clampRadii(double w, double h, std::array<double, 4> radii
     for (double& v : radii) v *= f;
     return radii;
 }
-
-} // namespace
 
 Path roundedRectShape(double x, double y, double w, double h, std::array<double, 4> radii)
 {

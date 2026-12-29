@@ -14,6 +14,8 @@ inline constexpr double kKappa = 0.5522847498307934;
 Subpath polygonSubpath(const std::vector<PathPoint>& points);
 
 Path rectShape(double x, double y, double w, double h);
+// Rayons ramenés à ce que les côtés portent
+std::array<double, 4> clampRadii(double w, double h, std::array<double, 4> radii);
 // Rectangle aux coins arrondis [haut gauche, haut droit, bas droit, bas gauche], rayons réduits ensemble pour ne
 // jamais dépasser un côté ; une taille négative s'étend vers la gauche ou le haut
 Path roundedRectShape(double x, double y, double w, double h, std::array<double, 4> radii);

@@ -863,6 +863,7 @@ private:
     uint64_t placedCustomShape_ = 0; // calque que l'outil Forme personnalisée vient de placer : le seul encadré avec lui
     bool shapeCornersShown() const;
     bool shapePaintsChannel() const;
+    bool clickInActiveShape(QPointF docPos) const;
     std::optional<ShapeBox> shapeBox() const;
     std::optional<ShapeBox> workEllipse() const;
     static int lineEndPart(const std::array<double, 2>& end, const std::array<double, 2>& other);

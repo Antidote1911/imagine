@@ -8,6 +8,20 @@
 
 namespace img {
 
+bool liveShapeHolds(const LiveShape& s, double x, double y)
+{
+    const auto [left, top, w, h] = s.rect;
+    if (w <= 0 || h <= 0) return false;
+    const double l = x - left, r = left + w - x, t = y - top, b = top + h - y;
+    if (s.kind == LiveShape::Kind::Ellipse) return std::hypot((l - r) / w, (t - b) / h) <= 1;
+    if (s.kind != LiveShape::Kind::Rect || l < 0 || r < 0 || t < 0 || b < 0) return false;
+    const auto radii = clampRadii(w, h, s.radii);
+    const double dx[4] = {l, r, r, l}, dy[4] = {t, t, b, b};
+    for (size_t i = 0; i < 4; ++i)
+        if (dx[i] < radii[i] && dy[i] < radii[i] && std::hypot(radii[i] - dx[i], radii[i] - dy[i]) > radii[i]) return false;
+    return true;
+}
+
 Path livePath(const LiveShape& s)
 {
     const auto [x, y, w, h] = s.rect;

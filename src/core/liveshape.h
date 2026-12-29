@@ -40,6 +40,8 @@ struct LiveShape {
 
 // Le tracé de la forme
 Path livePath(const LiveShape& s);
+// (x, y) dans un rectangle ou une ellipse, bord compris : les coins arrondis n'en sont pas. false pour les autres genres
+bool liveShapeHolds(const LiveShape& s, double x, double y);
 // Rectangle (x, y, l, h, l ou h négatifs : vers la gauche ou le haut) rangé en taille positive
 LiveShape liveRect(double x, double y, double w, double h, std::array<double, 4> radii);
 LiveShape liveEllipse(double x, double y, double w, double h);
