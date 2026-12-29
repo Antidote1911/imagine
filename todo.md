@@ -40,6 +40,11 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 ### Après la version 0.48.0
 
+- [x] Formes, tranches et recadrage, série 437 (`test_435_objetsb.cpp`) : poignées de côté d'un trait et masque lié qui suit le
+      cadre d'une forme (#33981) ; tranche tracée aimantée aux autres, choisie d'un clic (#26602) ; « 400 px » dans les
+      proportions du Recadrage (#32966) ; hauteur des lignes de la liste des polices (#32325) ; formes créées à la fin du
+      sélecteur (#14296) ; icône de tracé dans Propriétés (#10787). Déjà conforme : #7833.
+- [ ] À voir sur un écran : poignées de côté d'un trait, icône des calques de forme (série 437).
 - [x] Calques et outils, série 436 (`test_434_calques.cpp`) : liste d'un groupe d'outils ouverte en quittant le bouton (#2301) ;
       boutons sous les panneaux de préréglages (#10656) ; masque affiché avec son contour progressif (#5342) ; Baguette magique
       sur un masque ou une couche montrés (#2555) ; masque filtrant emporté par Taille de l'image, la rotation et le recadrage en
@@ -66,7 +71,8 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 - [x] Objets et sélections, série 435 : Pixelliser agit sur tous les calques choisis (#2244) ; tracés animés dans Sélectionner et
       masquer (#10506) ; bord lissé des ellipses (#11391) ; contour des formes au Recadrage en perspective (#11855) ; zone vide
       avec Déplacement basé sur le contenu (#12387).
-- [ ] Sélection d'objet : comparer le calcul à celui de PhotoCraft (#6975, #13538, #15472). En cours.
+- [x] Sélection d'objet : même calcul que PhotoCraft (#6975, #13538, #15472), mesuré sur les mêmes images ; le clic mesure
+      maintenant les couleurs avec son blanc D65. Série 437, essai `testObjectClickWhitePoint`.
 - [x] Texte, actions et tracés, série 434 (`test_432_objetsa.cpp`) : Texte déformé, champ vide (#32429) ; état de Ctrl + Entrée
       (#22326) ; bascules OpenType enregistrées avec leur valeur ; huit poignées du cadre d'un texte de paragraphe et « + » de
       débordement (#8311) ; Yeux rouges refusé en CMJN, gris et indexé (#12575) ; polices variables d'un PSD (#11527) ; Supprimer
@@ -97,7 +103,10 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       Style de calque valide la transformation (#4821) ; alerte d'Alignement automatique (#14200) ; angle de la Règle avec Alt
       (#12037) ; vignette du nom de forme (#16186) ; Déplacement au premier lancement (#5355).
 - [x] Déformer un grand calque : calculé à part, avec progression et Échap (#1015).
-- [ ] Rotation et Perspective d'un très grand calque : encore sur place (1,4 s à 8000 × 6000). En cours.
+- [x] Rotation, Perspective, Échelle, Inclinaison et Torsion d'un grand calque de pixels : calculées à part, avec progression et
+      Échap. Série 437.
+- [ ] Encore calculés sur place : transformation de plusieurs calques, d'un texte ou d'un objet dynamique, Marionnette,
+      Déformation de perspective.
 - [x] Palier de zoom animé (#18683), raison d'une commande grisée au raccourci (#7107), chiffres arabes, hindi et farsi et romain
       vertical (#32323, #32326) ; pipette du sélecteur (#1232) : sans objet.
 - [x] Déformation ou transformation ouverte à la fermeture d'une fenêtre : le filtre des touches ne lit plus une vue en cours de
@@ -156,8 +165,8 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 - [x] Marionnette et Déformation de perspective : l'en-tête du panneau Calques et l'Historique restent utilisables. Boîte de
       Déplacement basé sur le contenu : une action dans Calques, Historique, Couches ou Tracés l'abandonne.
 - [x] Propriétés d'une forme dynamique : L et H au centième, comme dans Transformer ; PhotoCraft n'a que ces derniers. Série 436.
-- Décompte du 29 décembre 2026, domaine des objets (formes, tracés, transformations) : 3 038 numéros PhotoCraft, dont environ 11
-  restent à comparer. C'est un ordre de grandeur, d'après les titres des commits.
+- Décompte du 29 décembre 2026, domaine des objets (formes, tracés, transformations) : 3 038 numéros PhotoCraft comparés, sauf
+  quatre : #31272, #26223 (Annotations), #616 et #3137. C'est un ordre de grandeur, d'après les titres des commits.
 - [x] Texte et navigation, série 430 (`test_429_objetsa.cpp`) : une liste posée hors saisie s'enregistre dans une action (#26175)
       ; barre d'espace tenue, le clic droit ouvre le menu de la Main, ou du Zoom avec Ctrl ou Alt (#11271, #20622) ; le curseur de
       l'outil Texte annonce un nouveau texte (#12060). Plume Courbure et changement de document : déjà conforme (#33419).
