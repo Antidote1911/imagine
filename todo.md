@@ -40,6 +40,12 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 ### Après la version 0.47.0
 
+- [x] Peinture, série 428 (`test_425_peinture.cpp`) : pixels transparents verrouillés, la couleur entière sur un pixel à demi
+      transparent (#5783) ; couleur Lab choisie, au Crayon (#28551) ; modes grisés du Tampon de motif et du dégradé classique
+      (#12879, #18634) ; Effacement automatique (#20512) ; Retirer avec Ctrl + Alt (#25462) ; bouton d'outil maintenu (#4453) ;
+      arrêt de dégradé tiré des deux côtés (#10823) ; Gomme d'arrière-plan et encres choisies (#12352) ; Pipette sur le masque
+      d'une autre fenêtre (#19484) ; sélecteur en Multicouche (#25359).
+- [ ] Pixels transparents verrouillés : le Correcteur en 16 et 32 bits ne suit pas encore #5783.
 - [x] Recadrage, mesures et champs, série 428 (`test_427_objetsb.cpp`) : Annuler, Valider et Réinitialiser du recadrage seulement
       s'ils servent ; clic droit dans le panneau Calques pendant un recadrage (#17660) ; largeurs des colonnes du Journal des
       mesures (#30817) ; fraction abandonnée en glissant un libellé avec Alt (#19750) ; alerte de Sélection d'objet sans résultat
@@ -104,7 +110,6 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       couleur (#14374).
 - [ ] Correcteur en Aperçu du motif : raccorder la zone d'un seul tenant par-delà le bord (#8883). Hors « Remplacer », une couture
       peut se voir.
-- [ ] Couleur choisie en Lab hors du sRVB : pas gardée par les outils de peinture (#28551).
 - [ ] Encres choisies : les dégradés tramés, à plus de deux couleurs ou dans un autre mode que Normal passent encore par l'écran.
 - [x] Fichiers et boîtes (`test_424_fichiers.cpp`, `testScanCropSizes`) : Rogner et désincliner garde la photo entière et laisse
       l'ombre du couvercle (#29943) ; Camera Raw développé d'abord à la taille de l'écran (#33211) ; alertes au nom d'Estampage et
@@ -553,7 +558,8 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 - [x] Dégradé classique sur un objet dynamique : bouton En savoir plus dans l'alerte (PhotoCraft #12584).
 - [ ] Maximiser la compatibilité PSD : PhotoCraft part de Demander (#25904). Ici la question n'a pas de « Ne plus afficher » et viendrait
       à chaque enregistrement ; le départ reste Toujours.
-- [ ] Une couleur prélevée en Lab hors du sRVB (#28551) : Imagine garde les couleurs d'outil en RVB, le Crayon pose donc la plus proche.
+- [ ] Couleur choisie en Lab hors du sRVB : le Crayon la pose telle quelle dans un document Lab 8 ou 16 bits (#28551, série 428) ;
+      le Pinceau et Remplir posent encore la plus proche en sRVB, comme PhotoCraft.
 - [x] Afficher le calque actif seul : le Navigateur ne montre que lui, pendant une transformation aussi, série 368 (`showActiveLayerOnly`).
 - [x] Comparer avec l'original : Zoom, Main et Fermer la comparaison remplacent la barre d'options, série 369 (`compareWithOriginal`).
 - [x] Comparer avec l'original : les styles et les textes de l'original sont refaits à la nouvelle taille (#28255).

@@ -2314,6 +2314,11 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - **Pipette** : continuez le glisser au-delà du bord de l'image, barres de défilement comprises, pour faire défiler la
   vue.
 - **Créer une forme** : une taille hors des limites est ramenée à la plus proche, et une alerte donne la plage permise.
+- **Pixels transparents verrouillés** : un pixel à demi transparent prend la couleur entière, et garde sa transparence.
+- **Crayon** : dans un document Lab 8 ou 16 bits, une couleur choisie en Lab est peinte avec ses valeurs, même hors du
+  sRVB.
+- **Retirer** : Ctrl + Alt + glisser soustrait de la zone peinte.
+- Pour enlever un arrêt de dégradé, tirez-le hors de la barre, vers le haut ou vers le bas.
 - Dans le panneau **Caractère**, une valeur hors plage est remplacée par la plus proche.
 - Texte : outils Texte horizontal et vertical et les deux Masques de texte (`T`) : un clic pose un texte de point, un glisser un cadre de paragraphe ; police, style, taille, lissage, alignement et couleur dans la barre d'options et dans la barre des tâches contextuelle qui flotte sous le texte saisi (police, corps, couleur, alignement, texte déformé ; déplacée par sa poignée, position épinglée ou réinitialisée, Fenêtre › Barre des tâches contextuelle) ; Ctrl + Entrée ou Échap valide, Ctrl + . annule ; les calques de texte restent modifiables après une taille d'image ou une transformation ; menu Texte : lissage, orientation, Créer un tracé de travail, Convertir en forme, conversion point/paragraphe, Pixelliser le calque de texte
 - Pendant la saisie d'un texte, Alt+Retour arrière et Alt+Suppr effacent un mot. Ctrl+Maj+L, C, R, J ou F aligne tout le
