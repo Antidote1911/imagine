@@ -3429,7 +3429,11 @@ namespace {
 // 0,001 et Maj + flèche de 0,01, jusqu'au multiple suivant (PhotoCraft #26556).
 class ClipSpin final : public QDoubleSpinBox {
 public:
-    ClipSpin() { setSingleStep(0.001); }
+    ClipSpin()
+    {
+        setSingleStep(0.001);
+        setProperty("ownShiftArrows", true);
+    }
     QString textFromValue(double v) const override
     {
         QString out = QDoubleSpinBox::textFromValue(v);

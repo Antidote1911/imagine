@@ -12,6 +12,9 @@
 #include <QSpinBox>
 #include <QValidator>
 
+#include <algorithm>
+#include <cmath>
+
 namespace {
 
 constexpr QChar kMinus(0x2212), kTimes(0x00D7), kOver(0x00F7);
@@ -166,6 +169,31 @@ bool FieldCalc::settle(QWidget* widget)
     return true;
 }
 
+// Dans les boîtes et les panneaux, Maj + flèche avance de dix pas ; Ctrl + flèche d'un dixième dans un champ décimal, et ne change
+// rien dans un champ entier (PhotoCraft #11825). La barre d'options a ses propres règles
+static bool stepped(QAbstractSpinBox* field, const QKeyEvent& key)
+{
+    const bool up = key.key() == Qt::Key_Up;
+    const auto mods = key.modifiers() & (Qt::ShiftModifier | Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier);
+    if ((!up && key.key() != Qt::Key_Down) || (mods != Qt::ShiftModifier && mods != Qt::ControlModifier) || field->isReadOnly()) return false;
+    auto* real = qobject_cast<QDoubleSpinBox*>(field);
+    if (!real && !qobject_cast<QSpinBox*>(field)) return false;
+    for (const QWidget* w = field->parentWidget(); w; w = w->parentWidget())
+        if (w->inherits("OptionsBar")) return false;
+    if (mods == Qt::ShiftModifier) {
+        if (field->property("ownShiftArrows").toBool()) return false;
+        field->interpretText();
+        field->stepBy(up ? 10 : -10);
+    } else {
+        if (!real || real->decimals() == 0) return true;
+        field->interpretText();
+        const double step = std::max(real->singleStep() / 10, std::pow(10., -real->decimals()));
+        real->setValue((std::round(real->value() / step) + (up ? 1 : -1)) * step);
+    }
+    field->selectAll();
+    return true;
+}
+
 bool FieldCalc::eventFilter(QObject* object, QEvent* event)
 {
     const auto type = event->type();
@@ -191,6 +219,7 @@ bool FieldCalc::eventFilter(QObject* object, QEvent* event)
     if (type == QEvent::KeyPress) switch (static_cast<QKeyEvent*>(event)->key()) {
         case Qt::Key_Return: case Qt::Key_Enter: case Qt::Key_Tab: case Qt::Key_Backtab: case Qt::Key_Up: case Qt::Key_Down:
             settle(static_cast<QWidget*>(object));
+            if (spin && stepped(spin, *static_cast<QKeyEvent*>(event))) return true;
             break;
         default: break;
         }

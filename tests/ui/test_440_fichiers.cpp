@@ -1,7 +1,9 @@
 #include "common.h"
 
 #include "adjustdialogs.h"
+#include "brushsettingspanel.h"
 #include "fieldcalc.h"
+#include "scaledslider.h"
 #include "unitspin.h"
 
 // Champs numériques, curseurs, sauvegardes et raccourcis : suites du lot de décembre
@@ -82,6 +84,34 @@ private slots:
         QCOMPARE(QApplication::focusWidget(), &whole);
         QTest::keyClick(&whole, Qt::Key_O, Qt::AltModifier);
         QTRY_COMPARE(read, 960.0);
+    }
+
+    // Maj + flèche avance de dix ; Ctrl + flèche d'un dixième, sans effet dans un champ entier (PhotoCraft #11825)
+    void arrowSteps()
+    {
+        FieldCalc::install();
+        QWidget box;
+        QHBoxLayout row(&box);
+        QSpinBox whole;
+        whole.setRange(0, 1000);
+        whole.setValue(32);
+        QDoubleSpinBox real;
+        real.setRange(-100, 1000);
+        real.setDecimals(2);
+        real.setValue(1.23);
+        row.addWidget(&whole);
+        row.addWidget(&real);
+        box.show();
+        QTest::keyClick(&whole, Qt::Key_Up, Qt::ShiftModifier);
+        QCOMPARE(whole.value(), 42);
+        QTest::keyClick(&whole, Qt::Key_Down, Qt::ControlModifier);
+        QCOMPARE(whole.value(), 42);
+        QTest::keyClick(&whole, Qt::Key_Down);
+        QCOMPARE(whole.value(), 41);
+        QTest::keyClick(&real, Qt::Key_Up, Qt::ControlModifier);
+        QCOMPARE(real.value(), 1.3);
+        QTest::keyClick(&real, Qt::Key_Down, Qt::ShiftModifier);
+        QCOMPARE(real.value(), -8.7);
     }
 };
 
