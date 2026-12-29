@@ -392,6 +392,23 @@ struct Parts {
 };
 } // namespace
 
+namespace {
+// L'historique relit ses tuiles pendant qu'un fichier les écrit dans un autre fil (placeOf) : tout change d'un coup
+std::mutex fetching;
+} // namespace
+
+std::shared_ptr<const SpilledTile> placeOf(const Tile& t)
+{
+    const std::lock_guard lock(fetching);
+    return t.away;
+}
+
+std::shared_ptr<const SpilledTile> placeOf(const MaskTile& t)
+{
+    const std::lock_guard lock(fetching);
+    return t.away;
+}
+
 bool fetchPixels(Tile& t)
 {
     const std::shared_ptr<const SpilledTile> from = t.away;
@@ -414,6 +431,7 @@ bool fetchPixels(Tile& t)
             gray->bytes = from->grayBytes;
             if (!parts.take(SpilledTile::Gray, gray->v)) return false;
         }
+        const std::lock_guard lock(fetching);
         t.px = std::move(px);
         t.native = std::move(native);
         t.nativeProxy = std::move(proxy);
@@ -433,6 +451,7 @@ bool fetchPixels(MaskTile& t)
         Parts parts{*from};
         std::vector<uint8_t> v;
         if (!parts.read() || !parts.take(SpilledTile::Px, v)) return false;
+        const std::lock_guard lock(fetching);
         t.v = std::move(v);
         t.away.reset();
         return true;

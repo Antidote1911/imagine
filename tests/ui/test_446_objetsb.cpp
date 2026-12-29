@@ -340,6 +340,74 @@ private slots:
         if (how != "autre") QCOMPARE(readBytes(dir.filePath(QStringLiteral("autre.png"))), theirs);
         QCOMPARE(QDir(dir.path()).entryList(QDir::Files).size(), 3);
     }
+    // Un .imagine qui garde son historique s'écrit à part lui aussi, avec l'historique d'alors, même si des étapes s'ajoutent ou
+    // s'annulent pendant l'écriture
+    void storedHistoryIsWrittenApart()
+    {
+        QTemporaryDir dir;
+        const QString path = dir.filePath(QStringLiteral("image.imagine"));
+        MainWindow w;
+        w.show();
+        CanvasWidget* c = document(w, true);
+        Session* s = c->session();
+        s->setHistoryStored(true);
+        QVERIFY(w.writeFile(c, path) && !w.savingLate() && !s->isModified());
+        edit(s);
+        const int states = s->history().count(), at = s->history().index();
+        const QImage frozen = image(s->doc());
+        s->undo();
+        const QImage previous = image(s->doc());
+        s->redo();
+        QCOMPARE(image(s->doc()), frozen);
+        Answers answers;
+        save(w);
+        QVERIFY(w.savingLate(s) && s->isModified());
+        s->undo();
+        s->undo();
+        s->redo();
+        s->redo();
+        edit(s, {10, 240, 30, 255}, 300);
+        edit(s, {10, 40, 230, 255}, 500);
+        QTRY_VERIFY(!w.savingLate());
+        QVERIFY(s->isModified() && !s->changedOnDisk());
+        QCOMPARE(s->history().count(), states + 2);
+        const auto stored = [&](int count, const QImage& now, const QImage& before) {
+            const QString copy = dir.filePath(QStringLiteral("relu.imagine"));
+            QFile::remove(copy);
+            if (!QFile::copy(path, copy)) return false;
+            const auto own = std::exchange(documentio::beforeOverwrite, nullptr);
+            const auto back = qScopeGuard([&] { documentio::beforeOverwrite = own; });
+            MainWindow other;
+            other.show();
+            if (!other.openFile(copy)) return false;
+            Session* read = other.currentSession();
+            if (!QTest::qWaitFor([&] { return !read->loadingHistory(); }, 30000)) return false;
+            if (!read->historyStored() || read->history().count() != count || image(read->doc()) != now) return false;
+            read->undo();
+            return image(read->doc()) == before;
+        };
+        QVERIFY(stored(states, frozen, previous));
+        // Annulée, l'ancien fichier reste avec son historique
+        save(w);
+        QVERIFY(w.savingLate(s));
+        w.cancelLateSave();
+        QTRY_VERIFY(!w.savingLate());
+        QVERIFY(s->isModified());
+        QVERIFY(stored(states, frozen, previous));
+        // Enregistré de nouveau : le fichier a les étapes ajoutées, sans celle faite pendant l'écriture
+        save(w);
+        QVERIFY(w.savingLate(s));
+        const QImage last = image(s->doc());
+        edit(s, {90, 40, 230, 255}, 700);
+        QTRY_VERIFY(!w.savingLate());
+        QVERIFY(s->isModified());
+        s->undo();
+        QCOMPARE(image(s->doc()), last);
+        QCOMPARE(s->history().index(), at + 2);
+        s->undo();
+        QVERIFY(stored(states + 2, last, image(s->doc())));
+        QCOMPARE(answers.asked, 0);
+    }
 };
 
 static const UiTestsIn<UiTest446ObjetsB> registered;

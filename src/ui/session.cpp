@@ -209,14 +209,29 @@ bool Session::writeCopy(const img::Document& doc, const QString& path, QString& 
 
 bool Session::writeNative(const QString& path, QString& error, std::optional<bool> preview, QString* note)
 {
+    return writeStored(withHistory(), path, error, preview, note);
+}
+
+Session::Saving Session::withHistory()
+{
     finishHistory();
-    if (!history_.isStored()) return writeCopy(doc_, path, error, preview);
-    const QByteArray png = nativePreview(doc_, preview);
+    Saving now = saving();
+    if (history_.isStored()) {
+        now.history = std::make_shared<const img::StoredHistory>(history_.store());
+        now.historyLimit = historyFileLimit();
+    }
+    return now;
+}
+
+bool Session::writeStored(const Saving& saving, const QString& path, QString& error, std::optional<bool> preview, QString* note)
+{
+    if (!saving.history) return writeCopy(saving.doc, path, error, preview);
+    const QByteArray png = nativePreview(saving.doc, preview);
     const auto* bytes = reinterpret_cast<const uint8_t*>(png.constData());
     const std::span<const uint8_t> thumbnail(bytes, static_cast<size_t>(png.size()));
-    const int most = historyFileLimit();
+    const int most = saving.historyLimit;
     img::HistorySaved saved;
-    if (!filebands::save(path, error, [&](const img::FileSink& sink) { return img::encodeDocument(doc_, history_.store(), static_cast<uint64_t>(most) << 20, sink, thumbnail, &saved); }))
+    if (!filebands::save(path, error, [&](const img::FileSink& sink) { return img::encodeDocument(saving.doc, *saving.history, static_cast<uint64_t>(most) << 20, sink, thumbnail, &saved); }))
         return false;
     if (note && saved.left + saved.snapshotsLeft > 0) {
         *note = saved.unreadable ? tr("Historique : %1 états sur %2 enregistrés, le reste n'a pas pu être relu sur le disque de travail.")

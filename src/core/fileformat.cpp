@@ -3723,16 +3723,18 @@ HistoryWriter::Flush HistoryWriter::flush(bool always)
             };
             if (one.mask) {
                 MaskTile read; // partie sur le disque de travail : relue à part, l'historique n'en change pas
-                read.away = one.mask->away;
-                if (read.away) read.v.clear();
+                read.away = placeOf(*one.mask);
+                const bool apart = read.away != nullptr;
+                if (apart) read.v.clear();
                 p.read = fetchPixels(read);
-                if (p.read) pack(SpilledTile::Gray, one.mask->away ? read.v : one.mask->v);
+                if (p.read) pack(SpilledTile::Gray, apart ? read.v : one.mask->v);
             } else {
                 Tile read(nullptr);
-                read.away = one.tile->away;
+                read.away = placeOf(*one.tile);
+                const bool apart = read.away != nullptr;
                 p.read = fetchPixels(read);
                 if (p.read) {
-                    const Tile& t = one.tile->away ? read : *one.tile;
+                    const Tile& t = apart ? read : *one.tile;
                     if (!t.px.empty()) pack(SpilledTile::Px, t.px);
                     if (t.native) pack(SpilledTile::Native, shuffleNative(*t.native)), p.e.format = t.native->format;
                     if (t.native && t.nativeProxy) pack(SpilledTile::Proxy, *t.nativeProxy);
