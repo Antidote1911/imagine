@@ -40,6 +40,10 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 ### Après la version 0.48.0
 
+- [x] Pertes de données, série 432 (`test_431_pertes.cpp`) : une exportation vers un dossier ou un lot de Correction de l'objectif
+      ne remplace plus le fichier d'un autre document ouvert ; un clic du panneau Calques suivi d'un changement d'onglet n'agit
+      plus sur l'autre document ; des métadonnées XMP d'origine non gardées, trop longues pour un JPEG ou mal formées, sont
+      signalées.
 - [x] Transformation, série 431 (`test_431_objetsb.cpp`) : une poignée de côté garde les proportions, Maj étire (#1873, #4174) ;
       une boîte déformée se met à l'échelle dans son repère (#11096) ; coins de Torsion et de Perspective arrêtés avant le repli
       (#1323, #10085) ; aperçus coupés au canevas (#2027).
