@@ -136,6 +136,7 @@ struct DocumentPreset {
     QSizeF paper = {};
     bool pixelSized = false;
     int resUnit = -1; // formats fournis : 0 pixels/pouce, 1 pixels/centimètre, selon Préférences › Unités et règles
+    bool catalog = false; // format fourni, qui suit l'orientation choisie
 
     int shownUnit(int current) const
     {
@@ -216,6 +217,7 @@ DocumentPreset builtIn(const Preset& p, const NewDocumentDefaults& defaults)
     DocumentPreset result{QCoreApplication::translate("NewDocument", p.name), p.width, p.height, ppi};
     result.pixelSized = screen || p.pixelGrid;
     result.resUnit = screen ? defaults.screenPerCm : defaults.printPerCm;
+    result.catalog = true;
     if (!result.pixelSized) {
         result.paper = paperSize(p.width, p.height, p.ppi, p.paper);
         result.w = qRound(std::clamp(result.paper.width() * ppi / 25.4, 1., 300000.));
@@ -1020,6 +1022,7 @@ std::optional<NewDocumentSpec> askNewDocument(QWidget* parent, const QString& na
     };
 
     Library items;
+    std::optional<bool> tall; // l'orientation choisie par un bouton
     const auto updateEmpty = [&] {
         const bool none = tabs->currentIndex() == 1 && saved.empty();
         empty->setVisible(none);
@@ -1050,16 +1053,18 @@ std::optional<NewDocumentSpec> askNewDocument(QWidget* parent, const QString& na
             if (clipboard) items.push_back({QCoreApplication::translate("NewDocument", "Presse-papiers"), clipboard->width(),
                                             clipboard->height(), defaults.screenResolution, {}, {}, true, defaults.screenPerCm});
             items.insert(items.end(), recents.begin(), recents.end());
-            for (const auto* p : {&presets(2).front(), &presets(7).front()}) {
-                auto card = builtIn(*p, defaults);
-                const bool present = std::ranges::any_of(recents, [&](const DocumentPreset& r) {
-                    return r.w == card.w && r.h == card.h && r.ppi == card.ppi;
-                });
-                if (!present) items.push_back(std::move(card));
-            }
+            // Sans document récent, la seule taille par défaut (PhotoCraft #14038)
+            if (recents.empty()) items.push_back(builtIn(presets(2).front(), defaults));
         } else if (rows) items = saved;
         else
             for (const Preset& p : presets(category)) items.push_back(builtIn(p, defaults));
+        // Une orientation choisie tourne les formats fournis, pas les carrés ni le presse-papiers (PhotoCraft #4668)
+        if (tall)
+            for (auto& it : items)
+                if (it.catalog && it.w != it.h && (it.h > it.w) != *tall) {
+                    std::swap(it.w, it.h);
+                    it.paper.transpose();
+                }
         updateEmpty();
         for (const auto& it : items) {
             const QString text = itemText(it);
@@ -1096,6 +1101,16 @@ std::optional<NewDocumentSpec> askNewDocument(QWidget* parent, const QString& na
         }
     };
     QObject::connect(tabs, &QTabBar::currentChanged, &dlg, fill);
+    const auto turn = [&](bool portraits) {
+        tall = portraits;
+        if (tabs->currentIndex() == 1) return;
+        const int row = list->currentRow();
+        fill(tabs->currentIndex());
+        const QSignalBlocker block(list);
+        list->setCurrentRow(row);
+    };
+    QObject::connect(portrait, &QToolButton::clicked, &dlg, [turn] { turn(true); });
+    QObject::connect(landscape, &QToolButton::clicked, &dlg, [turn] { turn(false); });
     QObject::connect(unit, &QComboBox::currentIndexChanged, &dlg, [&] {
         const QSignalBlocker block(list);
         for (int i = 0; i < list->count(); ++i)

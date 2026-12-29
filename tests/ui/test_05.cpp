@@ -4303,7 +4303,7 @@ private slots:
             auto* res = d->findChild<QDoubleSpinBox*>("newDocResolution");
             auto* unit = d->findChild<QComboBox*>("newDocUnit");
             QCOMPARE(tabs->currentIndex(), 0);
-            QCOMPARE(list->count(), 2);
+            QCOMPARE(list->count(), 1); // la seule taille par défaut (PhotoCraft #14038)
             QCOMPARE(width->value(), 1920.);
             QCOMPARE(height->value(), 1080.);
             QCOMPARE(res->value(), 72.);
