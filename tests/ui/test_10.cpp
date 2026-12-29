@@ -8631,7 +8631,13 @@ private slots:
         QCOMPARE(ink(2), 255);
         // Soufflerie aussi (PhotoCraft #32467) : un seul état, et la même graine pour chaque encre
         const int still = s->history().index();
-        const QList<int> before = row(0);
+        const auto whole = [&](size_t k) { // seules quelques lignes sont soufflées
+            QList<int> v;
+            for (int y = 0; y < 40; ++y)
+                for (int x = 0; x < 60; ++x) v += d.channels[k].plane.value(x, y);
+            return v;
+        };
+        const QList<int> before = whole(0);
         QTimer::singleShot(0, &w, [&] {
             auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
             QVERIFY(dlg);
@@ -8639,9 +8645,9 @@ private slots:
         });
         w.command(QStringLiteral("filter.stylize.wind"))->trigger();
         QCOMPARE(s->history().index(), still + 1);
-        QVERIFY(row(0) != before);
-        QCOMPARE(row(1), row(0));
-        QCOMPARE(row(2), row(0));
+        QVERIFY(whole(0) != before);
+        QCOMPARE(whole(1), whole(0));
+        QCOMPARE(whole(2), whole(0));
     }
 
     // Vignettes des calques de pixels : à la largeur des pixels tant que la correction du format est active (PhotoCraft #27931)
