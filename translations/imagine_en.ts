@@ -35382,6 +35382,14 @@ Use higher values to reduce the shakiness of brush strokes</translation>
 <context>
     <name>core</name>
     <message>
+        <source>Une couche supplémentaire du TIFF n&apos;a pas été importée : un document en garde 53.</source>
+        <translation>One extra TIFF channel was not imported: a document keeps 53.</translation>
+    </message>
+    <message>
+        <source>%1 couches supplémentaires du TIFF n&apos;ont pas été importées : un document en garde 53.</source>
+        <translation>%1 extra TIFF channels were not imported: a document keeps 53.</translation>
+    </message>
+    <message>
         <source>un PSD ne connaît pas les calques liés par propriété : ce calque y a son propre contenu. Conservez un fichier Imagine pour garder le lien</source>
         <translation>a PSD has no layers linked by property: this layer has its own content there. Keep an Imagine file to keep the link</translation>
     </message>

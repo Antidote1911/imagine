@@ -40,9 +40,11 @@ std::vector<int> searchMatches(const std::vector<SearchEntry>& entries, const QS
     std::vector<std::tuple<int, int, int>> ranked; // (rang, longueur du titre, index)
     for (int i = 0; i < int(entries.size()); ++i) {
         const QString title = searchKey(entries[size_t(i)].title);
-        const QString all = title + QLatin1Char(' ') + searchKey(entries[size_t(i)].where) + QLatin1Char(' ') + searchKey(entries[size_t(i)].english);
+        const QString english = searchKey(entries[size_t(i)].english);
+        const QString all = title + QLatin1Char(' ') + searchKey(entries[size_t(i)].where) + QLatin1Char(' ') + english;
         if (!std::all_of(words.begin(), words.end(), [&](const QString& w) { return all.contains(w); })) continue;
-        const int rank = (entries[size_t(i)].enabled ? 0 : 6) + 2 * (title.startsWith(whole) ? 0 : title.contains(whole) ? 1 : 2) + entries[size_t(i)].preset;
+        const bool exact = title.trimmed() == whole || english.trimmed() == whole; // le nom même passe devant (PhotoCraft #2160)
+        const int rank = (entries[size_t(i)].enabled ? 0 : 7) + (exact ? 0 : 1 + 2 * (title.startsWith(whole) ? 0 : title.contains(whole) ? 1 : 2)) + entries[size_t(i)].preset;
         ranked.emplace_back(rank, int(title.size()), i); // à rang égal, le titre le plus court est le plus proche
     }
     std::stable_sort(ranked.begin(), ranked.end(), [](const auto& a, const auto& b) {

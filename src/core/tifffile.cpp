@@ -471,6 +471,9 @@ bool readTiff(const FileSource& file, const TiffTaker& taker, FlatImage& out, st
     out.format = f;
     out.alpha = alphaAt >= 0;
     out.extras.resize(extraAt.size());
+    if (const int left = spp - colors - (alphaAt >= 0 ? 1 : 0) - static_cast<int>(extraAt.size()); left > 0) // PhotoCraft #7415
+        out.warnings.push_back(left == 1 ? translate("core", "Une couche supplémentaire du TIFF n'a pas été importée : un document en garde 53.")
+                                         : arg(translate("core", "%1 couches supplémentaires du TIFF n'ont pas été importées : un document en garde 53."), std::to_string(left)));
     if (const auto it = r.tags.find(34675); it != r.tags.end()) out.icc = r.bytes(it->second);
     const double res = r.value(282), resUnit = r.value(296, 2);
     if (res > 0 && std::isfinite(res) && (resUnit == 2 || resUnit == 3)) out.dpi = resUnit == 3 ? res * 2.54 : res;
