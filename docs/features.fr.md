@@ -2580,6 +2580,21 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   par colord. Les fichiers ne changent pas.
 - Le tampon des calques visibles se pose au-dessus du groupe ouvert actif ; un collage, un texte ou une forme, au-dessus
   d'un groupe ouvert qui a son propre verrou.
+- **Yeux rouges** : une alerte dit pourquoi l'outil ne peut pas agir sur un masque, un calque de réglage ou plusieurs
+  calques.
+- Flou directionnel, Estampage, Peinture à l'huile et Rééclairage : un cadran règle l'angle. Les flèches le tournent
+  d'un degré, de dix avec Maj.
+- Dans une boîte de filtre ou de réglage simple, Ctrl+Z défait le dernier réglage et Maj+Ctrl+Z le refait.
+- Une photo sans profil dont les données EXIF annoncent sRVB s'ouvre en sRVB, sauf avec **Préférences › Ignorer la
+  balise de profil EXIF**.
+- **Autres curseurs : Précis** et Verr. maj valent aussi pour les pipettes des boîtes de dialogue.
+- **Alignement automatique des calques** : si rien n'est trouvé, l'alerte rappelle que les images devraient se recouvrir
+  d'environ 40 %.
+- En mode Bitmap, **Négatif** est le seul filtre ou réglage disponible. La Gomme y laisse du noir ou du blanc, sans
+  gris.
+- Plusieurs valeurs tapées de suite dans **Opacité** ou **Fond** ne font qu'un état d'historique.
+- **Pipette** : à 100 % et en dessous, une moyenne couvre une zone de l'écran, donc plus de pixels de l'image quand la
+  vue s'éloigne.
 - Dans le panneau **Caractère**, une valeur hors plage est remplacée par la plus proche.
 - Texte : outils Texte horizontal et vertical et les deux Masques de texte (`T`) : un clic pose un texte de point, un glisser un cadre de paragraphe ; police, style, taille, lissage, alignement et couleur dans la barre d'options et dans la barre des tâches contextuelle qui flotte sous le texte saisi (police, corps, couleur, alignement, texte déformé ; déplacée par sa poignée, position épinglée ou réinitialisée, Fenêtre › Barre des tâches contextuelle) ; Ctrl + Entrée ou Échap valide, Ctrl + . annule ; les calques de texte restent modifiables après une taille d'image ou une transformation ; menu Texte : lissage, orientation, Créer un tracé de travail, Convertir en forme, conversion point/paragraphe, Pixelliser le calque de texte
 - Pendant la saisie d'un texte, Alt+Retour arrière et Alt+Suppr effacent un mot. Ctrl+Maj+L, C, R, J ou F aligne tout le

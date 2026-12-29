@@ -16735,8 +16735,8 @@ Do you want to continue?</translation>
         <translation>Auto-Align needs at least two pixel layers.</translation>
     </message>
     <message>
-        <source>L&apos;alignement automatique n&apos;a pas trouvé assez de détails communs entre les calques.</source>
-        <translation>Auto-Align couldn&apos;t find enough matching detail between the layers.</translation>
+        <source>Les calques ne se recouvrent pas assez pour trouver un alignement. Des images à aligner devraient se recouvrir d&apos;environ 40 %.</source>
+        <translation>The layers don&apos;t overlap enough to find an alignment. Images meant to be aligned should overlap by about 40%.</translation>
     </message>
     <message>
         <source>Le calque verrouillé « %1 » ne peut pas être déplacé.</source>
@@ -18144,6 +18144,10 @@ Do you want to continue?</translation>
     <message>
         <source>Impossible d&apos;estampiller : aucun calque n&apos;est visible.</source>
         <translation>Could not stamp: no layer is visible.</translation>
+    </message>
+    <message>
+        <source>elle n&apos;existe pas en mode Bitmap (convertissez l&apos;image en niveaux de gris)</source>
+        <translation>it isn&apos;t available in Bitmap mode (convert the image to Grayscale)</translation>
     </message>
     <message>
         <source>aucun document n&apos;est ouvert</source>
@@ -23197,6 +23201,10 @@ Use higher values to reduce the shakiness of brush strokes</translation>
     <message>
         <source>Modules externes supplémentaires</source>
         <translation>Additional Plug-ins</translation>
+    </message>
+    <message>
+        <source>Ignorer la balise de profil EXIF</source>
+        <translation>Ignore EXIF Profile Tag</translation>
     </message>
     <message>
         <source>Ignorer les métadonnées de rotation</source>

@@ -152,22 +152,31 @@ public:
         if (xmp) doc_.xmp = *xmp;
         commit(tr("Informations"));
     }
+    // La « Taille » de la Pipette au zoom de la vue (le pourcentage montré) : à 100 % et en dessous, une moyenne de N sur N couvre
+    // (N + 1) × (N + 1) pixels de l'écran, donc plus de pixels de l'image quand la vue s'éloigne ; au-dessus, ou sans zoom (les
+    // échantillons posés), le carré centré de N pixels (PhotoCraft #11751)
+    struct SampleBox {
+        SampleBox(int n, double z = 0) : size(n), zoom(z) {}
+        int size;
+        double zoom;
+        QRect around(QPoint p) const;
+    };
     // Couleur (alpha droit) moyennée sur un carré de size × size autour du pixel p, rognée au document : image
     // fusionnée, ou seulement le calque actif. Vide hors du document ou sur des pixels transparents.
     std::optional<QColor> sampleColor(QPoint p, int size, bool allLayers = true) const;
     // La couleur d'outil que donne la Pipette : opaque, et les valeurs mêmes d'un document 32 bits
-    std::optional<QColor> pickColor(QPoint p, int size, img::SampleLayers from = img::SampleLayers::All) const;
+    std::optional<QColor> pickColor(QPoint p, SampleBox size, img::SampleLayers from = img::SampleLayers::All) const;
     // Document Lab de 8 ou 16 bits : L (0 à 100), a et b tels que gardés, moyennés de même ; rien dans un autre mode
-    std::optional<std::array<float, 3>> pickLab(QPoint p, int size, img::SampleLayers from = img::SampleLayers::All) const;
+    std::optional<std::array<float, 3>> pickLab(QPoint p, SampleBox size, img::SampleLayers from = img::SampleLayers::All) const;
     // La valeur du masque visé, en gris : ce que lit la Pipette sur « Calque actif » et « Actif et inférieurs »
     std::optional<QColor> pickMask(QPoint p, int size) const;
     // La couche visée au lieu de l'image, en gris, quel que soit « Échantillon » : mode Masque, couche alpha (PhotoCraft
     // #32957) ou une seule couche de couleur, en tons (#32967). aimed : une couche est visée ; un ton direct ne l'est pas
-    std::optional<QColor> pickChannel(QPoint p, int size, img::SampleLayers from, bool& aimed) const;
+    std::optional<QColor> pickChannel(QPoint p, SampleBox size, img::SampleLayers from, bool& aimed) const;
     // Pour le sélecteur de couleurs, en Multicouche : le ton de la seule couche visée, alpha ou encre (PhotoCraft #25359)
     std::optional<QColor> pickInkTone(QPoint p, int size) const;
     // La même moyenne de l'image, dans les valeurs du document (panneau Informations)
-    std::optional<img::Readout> sampleValues(QPoint p, int size) const;
+    std::optional<img::Readout> sampleValues(QPoint p, SampleBox size) const;
     std::optional<float> quickMaskValue(QPoint p) const; // le masque du mode Masque, 1 sélectionné ; vide : hors de ce mode ou de l'image
     std::optional<float> quickMaskInk(QPoint p) const; // 1 − masque du mode Masque en RVB 32 bits ; vide : autre cas, ou valeur hors de 0 à 1
     // Pipettes des réglages : l'image avant le réglage, sous le calque de réglage index (ou, index < 0, avec les
@@ -502,9 +511,10 @@ public:
     bool filterMaskKept() { return editingFilterMask() && keptFilterStays(doc_.active()); }
     bool maskLocked() const; // calque actif « Tout verrouiller », le sien ou celui d'un groupe : son masque ne change pas
     std::vector<int> maskTargets() const; // calques qui recevraient un nouveau masque ; vide : aucun, ou l'un est tout verrouillé
-    void commitLayerOpacity();
+    // typed : valeur tapée dans le champ ; plusieurs de suite sur le même calque ne font qu'un état (PhotoCraft #20305)
+    void commitLayerOpacity(bool typed = false) { commitLevel(false, typed); }
     void setLayerFillOpacity(int i, int percent); // Fond du panneau Calques
-    void commitLayerFillOpacity();
+    void commitLayerFillOpacity(bool typed = false) { commitLevel(true, typed); }
     // Les mêmes réglages pour tous les calques sélectionnés, comme le panneau Calques de Photoshop (un seul état
     // d'historique ; l'opacité et le fond se valident par commitLayerOpacity et commitLayerFillOpacity)
     void setSelectedBlend(img::BlendMode mode);
@@ -2068,6 +2078,13 @@ private:
     std::optional<uint64_t> eyeSweep_; // glisser sur les yeux en cours : l'état qu'il a fait, ou 0
     bool sweepModified_ = false;       // le document était déjà modifié avant lui
     QString nudgeTarget_;
+    struct TypedLevel {
+        uint64_t layer = 0, state = 0, back = 0;
+        bool fill = false;
+        bool operator==(const TypedLevel&) const = default;
+    };
+    std::optional<TypedLevel> typedLevel_; // la dernière opacité tapée, tant que rien ne l'a suivie
+    void commitLevel(bool fill, bool typed);
     QElapsedTimer nudgeAt_;
     bool pickable(int i, LayerPick pick) const;
     int outerGroup(int i) const;

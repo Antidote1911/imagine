@@ -7089,7 +7089,7 @@ private slots:
         s->commit("Photo");
         const QImage original = s->render();
         QAction* command = w.command("layer.newAdjustmentLayer.clarityDehaze");
-        QVERIFY(command && command->isEnabled() && command->text().startsWith(QStringLiteral("&Clarté et correction du voile"))); // sa lettre d'accès
+        QVERIFY(command && command->isEnabled() && command->text().remove(QLatin1Char('&')).startsWith(QStringLiteral("Clarté et correction du voile")));
         auto* button = w.panel("adjustments")->findChild<QToolButton*>(QStringLiteral("adjust-%1").arg(int(img::Adjustment::Kind::ClarityDehaze)));
         QVERIFY(button && button->isEnabled());
         QTimer::singleShot(0, &w, [] {

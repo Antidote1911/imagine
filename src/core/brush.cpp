@@ -1034,7 +1034,11 @@ float BrushStroke::covered(int x, int y) const
     const unsigned sel = selection_.empty() ? 255u : selection_.at(x, y);
     const float k = static_cast<float>(strongest) / 65535.0f *
                     std::clamp(s_.opacity, 0.0f, 1.0f) * static_cast<float>(sel) / 255.0f;
-    if (s_.selectionSwitch) return *s_.selectionSwitch * static_cast<float>(sel) / 255.0f < 0.5f ? 0.0f : static_cast<float>(strongest) / 65535.0f;
+    if (s_.selectionSwitch) {
+        const float whole = static_cast<float>(strongest) / 65535.0f;
+        if (*s_.selectionSwitch * static_cast<float>(sel) / 255.0f < 0.5f) return 0;
+        return s_.opacitySwitch ? (whole < 0.5f ? 0.0f : 1.0f) : whole;
+    }
     if (s_.opacitySwitch) return k < 0.5f ? 0.0f : 1.0f;
     if (s_.mode == BlendMode::Dissolve) return brushNoise(x, y, s_.seed) < k ? 1.0f : 0.0f;
     return k;

@@ -26,9 +26,14 @@ struct Source {
     std::function<std::optional<QPointF>(QPoint global)> docPointF; // le point du document, sans arrondi
     std::function<QWidget*()> view;                               // la vue (reçoit la molette pendant un glisser)
     std::function<bool(const QKeyEvent&)> viewKey = {};           // une touche de zoom ou d'épreuve, prise par la vue
+    std::function<bool()> precise = {};                           // Préférences › Curseurs › Autres curseurs : Précis
 };
 void setSource(QObject* owner, Source s); // jusqu'à la destruction de owner ; la fenêtre précédente reprend alors la main
 int sampleSize();
+// Le curseur de la fenêtre que rend attachPick : une pipette, qui devient la croix avec « Autres curseurs : Précis » (Verr. maj
+// inverse, PhotoCraft #9836), ou un autre curseur, que rien ne remplace
+void setPipette(QWidget* pick, const QCursor& own);
+void setPlainCursor(QWidget* pick, const QCursor& cursor);
 QWidget* view(); // la vue de l'image active, ou nullptr
 
 // Les touches du clic suivent celui-ci, même si la prise de focus d'une fenêtre a changé le clavier.

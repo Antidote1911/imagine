@@ -372,7 +372,7 @@ std::optional<img::ColorRangeOptions> askColorRange(QWidget* parent, CanvasWidge
     const auto updateCursor = [&] {
         const QCursor cursor = kind() == Kind::Sampled ? keys.cursor() : QCursor(Qt::ArrowCursor);
         preview->setCursor(cursor);
-        if (overlay) overlay->setCursor(cursor);
+        if (overlay) kind() == Kind::Sampled ? imagepick::setPipette(overlay, cursor) : imagepick::setPlainCursor(overlay, cursor);
     };
     const auto refresh = [&] {
         if (loading) return;

@@ -455,6 +455,7 @@ Preferences Preferences::load()
     p.pdfDpi = std::clamp(s.value(QStringLiteral("prefs/pdfDpi"), p.pdfDpi).toDouble(), 1.0, 2400.0);
     p.imagePreviews = std::clamp(s.value(QStringLiteral("prefs/imagePreviews"), p.imagePreviews).toInt(), 0, 2);
     p.ignoreRotation = s.value(QStringLiteral("prefs/ignoreRotation"), p.ignoreRotation).toBool();
+    p.ignoreExifProfile = s.value(QStringLiteral("prefs/ignoreExifProfile"), p.ignoreExifProfile).toBool();
     p.autoRecovery = s.value(QStringLiteral("prefs/autoRecovery"), p.autoRecovery).toBool();
     p.recoveryMinutes = nearestRecoveryMinutes(s.value(QStringLiteral("prefs/recoveryMinutes"), p.recoveryMinutes).toInt());
     p.recoverOnLaunch = s.value(QStringLiteral("prefs/recoverOnLaunch"), p.recoverOnLaunch).toBool();
@@ -636,6 +637,7 @@ void Preferences::save() const
     s.setValue(QStringLiteral("prefs/recoveryMinutes"), recoveryMinutes);
     s.setValue(QStringLiteral("prefs/recoverOnLaunch"), recoverOnLaunch);
     s.setValue(QStringLiteral("prefs/ignoreRotation"), ignoreRotation);
+    s.setValue(QStringLiteral("prefs/ignoreExifProfile"), ignoreExifProfile);
     s.setValue(QStringLiteral("prefs/pdfDpi"), pdfDpi);
     s.setValue(QStringLiteral("prefs/pdfFirstPage"), pdfFirstPage);
     s.setValue(QStringLiteral("prefs/pdfLastPage"), pdfLastPage);
@@ -1360,6 +1362,9 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     auto* ignoreRotation = check(QCoreApplication::translate("Preferences", "Ignorer les métadonnées de rotation"), prefs.ignoreRotation);
     ignoreRotation->setObjectName(QStringLiteral("prefsIgnoreRotation"));
     files->addRow(ignoreRotation);
+    auto* ignoreExifProfile = check(QCoreApplication::translate("Preferences", "Ignorer la balise de profil EXIF"), prefs.ignoreExifProfile);
+    ignoreExifProfile->setObjectName(QStringLiteral("prefsIgnoreExifProfile"));
+    files->addRow(ignoreExifProfile);
     auto* exrAcesCg = check(QCoreApplication::translate("Preferences", "Ouvrir les EXR sans espace colorimétrique en ACEScg"), prefs.exrAcesCg);
     exrAcesCg->setObjectName(QStringLiteral("prefsExrAcesCg"));
     files->addRow(exrAcesCg);
@@ -2507,6 +2512,7 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     prefs.narrowOptions = narrow->isChecked();
     prefs.doNotAppendCopy = noCopy->isChecked();
     prefs.ignoreRotation = ignoreRotation->isChecked();
+    prefs.ignoreExifProfile = ignoreExifProfile->isChecked();
     prefs.wheelZooms = wheel->isChecked();
     prefs.animatedZoom = animated->isChecked();
     prefs.flickPanning = flick->isChecked();

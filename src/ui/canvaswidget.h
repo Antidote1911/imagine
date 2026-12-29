@@ -1638,7 +1638,7 @@ private:
     bool transformDistanceDecides() const;
     bool clickAppliesTransform(QPointF docPos) const;
     void pick(QPointF pos);
-    std::optional<QColor> sampledIn(const Session& s, QPoint d) const; // la couche, le masque visé ou la couleur de s au pixel d
+    std::optional<QColor> sampledIn(const CanvasWidget& view, QPoint d) const; // la couche, le masque visé ou la couleur du document de view au pixel d
     std::optional<QColor> pickShown();
     void onPixelsChanged(const QRect& r);
     void updateCursorShape();

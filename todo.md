@@ -40,6 +40,13 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 ### Après la version 0.48.0
 
+- [x] Peinture et boîtes, série 441 (`test_441_peinture.cpp`) : alertes des Yeux rouges (#12574), cadran d'angle (#3152), balise
+      EXIF sRVB (#204), Ctrl+Z dans les boîtes de filtre et de réglage simple (#4697), pipette précise des boîtes (#9836), alerte
+      d'alignement (#16708), mode Bitmap (#10484, #17702), opacités tapées de suite (#20305), moyenne de la Pipette au zoom de la
+      vue (#11751).
+- [ ] Balise EXIF et règles de couleur pour Ouvrir en tant qu'objet dynamique (#204).
+- [ ] Ctrl+Z dans Courbes, Niveaux, Teinte/Saturation, Balance des couleurs, Noir et blanc, Mélangeur de couches, Filtre photo et
+      Correction sélective (#4697) : leurs réglages vivent en partie hors des champs.
 - [x] Texte, fichiers et calques, série 441 (`test_443_objetsa.cpp`) : place d'un nouveau calque près d'un groupe ouvert ou
       verrouillé (#4329), avertissement d'un PSD indexé ou Bitmap aplati (#4816), types de la boîte Ouvrir (#6337, #14055), XPM2
       (#4264), ICO (#4357, #4405), extension selon le type choisi (#4328, #4394, #6121), saisie ouverte par l'orthographe
@@ -86,7 +93,7 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       (`test_440_fichiers.cpp`).
 - [ ] Panneau flottant réduit en icônes, comme PhotoCraft (#27828).
 - [ ] Dossiers du panneau Styles : ordre fixe, les styles intégrés ne sont pas enregistrés (#3658).
-- [ ] Atténuer : pas de 0,1 % avec Ctrl + flèche (#15106).
+- [x] Atténuer : pas de 0,1 % avec Ctrl + flèche (#15106), sans objet : PhotoCraft avance aussi au pour cent.
 - [ ] Peinture : environ 445 anciens numéros PhotoCraft à comparer. Vitrail garde sa formule, mesurée sur Photoshop ; PhotoCraft
       (#28857) en diffère.
 - [x] Fichiers et boîtes, série 438 (`test_433_fichiers.cpp`) : couleur de l'entrée transparente d'une image indexée (#29063) ;

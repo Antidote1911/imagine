@@ -1,4 +1,6 @@
 #include "adjustdialogs.h"
+#include "actionspanel.h"
+#include "angledial.h"
 
 #include "core/vibrancetables.h"
 
@@ -685,6 +687,44 @@ QDoubleSpinBox* AdjustDialog::addSlider(const QString& label, double min, double
     return field;
 }
 
+namespace {
+// Le cadran s'éteint avec son champ
+class DialFollowsField : public QObject {
+public:
+    DialFollowsField(QWidget* field, AngleDial* dial) : QObject(dial), dial_(dial) { field->installEventFilter(this); }
+
+protected:
+    bool eventFilter(QObject* o, QEvent* e) override
+    {
+        if (e->type() == QEvent::EnabledChange) dial_->setEnabled(static_cast<QWidget*>(o)->isEnabledTo(dial_->parentWidget()));
+        return false;
+    }
+
+private:
+    AngleDial* dial_;
+};
+} // namespace
+
+QDoubleSpinBox* AdjustDialog::addAngle(const QString& label, double min, double max, double value)
+{
+    QDoubleSpinBox* field = addSlider(label, min, max, value);
+    // Le curseur reste, caché : les actions enregistrées et les filtres d'un PSD comptent les champs de la boîte
+    form_->itemAtPosition(rows_ - 1, 0)->widget()->hide();
+    auto* dial = new AngleDial;
+    dial->setObjectName(QStringLiteral("filterAngleDial"));
+    dial->setAccessibleName(label);
+    dial->setAngle(value);
+    connect(dial, &AngleDial::moved, field, [dial, field](double a) {
+        // Les flèches gardent le tour du champ : 270° donne 271°, pas −89°
+        const double turn = dial->dragging() ? 0 : 360 * std::round((field->value() - a) / 360);
+        field->setValue(a + turn < field->minimum() || a + turn > field->maximum() ? a : a + turn);
+    });
+    connect(field, &QDoubleSpinBox::valueChanged, dial, &AngleDial::setAngle);
+    form_->addWidget(dial, rows_ - 2, 1, Qt::AlignRight | Qt::AlignVCenter);
+    new DialFollowsField(field, dial);
+    return field;
+}
+
 void AdjustDialog::addRow(const QString& label, QWidget* field)
 {
     form_->addWidget(new QLabel(label), rows_, 0);
@@ -780,6 +820,7 @@ void AdjustDialog::previewNow()
 void AdjustDialog::refresh()
 {
     pending_ = false;
+    if (steps_) steps_();
     if (ownPreview_) {
         ownPreview_(preview_->isChecked() || closing_);
         return;
@@ -881,6 +922,110 @@ QCursor AdjustDialog::locatorCursor()
     return QCursor(square, 7, 7);
 }
 
+namespace {
+// Annuler et Rétablir remontent les réglages de la boîte ouverte, pas l'historique du document ; un glisser ne fait qu'un pas
+// (PhotoCraft #4697)
+class DialogSteps final : public QObject {
+public:
+    explicit DialogSteps(AdjustDialog* dialog) : QObject(dialog), dialog_(dialog)
+    {
+        setObjectName(QStringLiteral("dialogSteps"));
+        settle_.setSingleShot(true);
+        connect(&settle_, &QTimer::timeout, this, [this] {
+            if (QApplication::mouseButtons() != Qt::NoButton) settle_.start(50);
+            else settle();
+        });
+        for (const bool back : {true, false})
+            connect(new QShortcut(back ? QKeySequence::Undo : QKeySequence::Redo, dialog), &QShortcut::activated, this, [this, back] { step(back); });
+        for (auto* field : dialog->findChildren<QAbstractSpinBox*>()) field->installEventFilter(this);
+        for (auto* field : dialog->findChildren<QLineEdit*>())
+            if (!qobject_cast<QAbstractSpinBox*>(field->parentWidget())) field->installEventFilter(this);
+        // Les réglages d'un filtre dynamique ou d'une action n'arrivent qu'après l'affichage
+        QTimer::singleShot(0, this, [this] { QTimer::singleShot(0, this, [this] { if (now_.empty()) now_ = read(); }); });
+    }
+    void changed() { settle_.start(0); }
+
+private:
+    using Values = std::vector<std::string>;
+
+    Values read() const
+    {
+        // La case Aperçu n'est pas un réglage
+        const QSignalBlocker block(dialog_->previewBox());
+        const bool preview = dialog_->previewBox()->isChecked();
+        dialog_->previewBox()->setChecked(true);
+        Values values, details;
+        ActionsPanel::captureDialog(dialog_, values, details);
+        dialog_->previewBox()->setChecked(preview);
+        return values;
+    }
+    void settle()
+    {
+        if (stepping_) return;
+        Values next = read();
+        if (now_.empty()) now_ = next;
+        if (next == now_) return;
+        // Un champ de texte a repris de lui-même la valeur d'avant
+        if (!undo_.empty() && undo_.back() == next) {
+            undo_.pop_back();
+            redo_.push_back(std::exchange(now_, std::move(next)));
+            return;
+        }
+        if (undo_.size() >= 100) undo_.erase(undo_.begin());
+        undo_.push_back(std::exchange(now_, std::move(next)));
+        redo_.clear();
+    }
+    void step(bool back)
+    {
+        settle_.stop();
+        settle();
+        auto &from = back ? undo_ : redo_, &to = back ? redo_ : undo_;
+        if (from.empty()) return;
+        stepping_ = true;
+        {
+            const QSignalBlocker block(dialog_->previewBox());
+            const bool preview = dialog_->previewBox()->isChecked();
+            const QVariant recorded = dialog_->property("recordedValues");
+            dialog_->previewBox()->setChecked(true);
+            ActionsPanel::applyDialog(dialog_, from.back());
+            dialog_->setProperty("recordedValues", recorded);
+            dialog_->previewBox()->setChecked(preview);
+        }
+        stepping_ = false;
+        to.push_back(std::exchange(now_, read()));
+        from.pop_back();
+        dialog_->changed();
+    }
+    bool eventFilter(QObject* field, QEvent* e) override
+    {
+        if (e->type() != QEvent::KeyPress && e->type() != QEvent::ShortcutOverride) return false;
+        const auto* key = static_cast<QKeyEvent*>(e);
+        const bool back = key->matches(QKeySequence::Undo);
+        if (!back && !key->matches(QKeySequence::Redo)) return false;
+        // La frappe en cours d'abord
+        const auto* text = qobject_cast<QLineEdit*>(field);
+        if (!text) text = field->findChild<QLineEdit*>();
+        if (text && !text->isReadOnly() && (back ? text->isUndoAvailable() : text->isRedoAvailable())) return false;
+        e->accept();
+        if (e->type() == QEvent::KeyPress) step(back);
+        return true;
+    }
+
+    AdjustDialog* dialog_;
+    QTimer settle_;
+    Values now_;
+    std::vector<Values> undo_, redo_;
+    bool stepping_ = false;
+};
+} // namespace
+
+void AdjustDialog::keepSteps()
+{
+    if (embedded_ || steps_) return;
+    auto* steps = new DialogSteps(this);
+    steps_ = [steps] { steps->changed(); };
+}
+
 bool AdjustDialog::run(const QString& label, bool layerCopy)
 {
     if (pane_ && !findChild<QWidget*>(QStringLiteral("canvasDrag"), Qt::FindDirectChildrenOnly) &&
@@ -893,6 +1038,11 @@ bool AdjustDialog::run(const QString& label, bool layerCopy)
         if (live_) live_->stop();
         return ok;
     }
+    // Un réglage dont chaque valeur est dans un champ ; les autres (Courbes, Niveaux, Teinte/Saturation…) en gardent hors d'eux
+    if (using K = img::Adjustment::Kind; adjustment_)
+        if (const K kind = adjustment_().kind; kind == K::BrightnessContrast || kind == K::Exposure || kind == K::Vibrance || kind == K::ClarityDehaze ||
+                                               kind == K::Light || kind == K::Grain || kind == K::Posterize || kind == K::Threshold)
+            keepSteps();
     if (embedded_) {
         // Le calque garde son réglage ; la boîte reste dans le panneau
         applied_ = committed_ = initial_ ? img::encodeAdjustment(*initial_) : std::vector<uint8_t>{};
@@ -4182,7 +4332,7 @@ bool runReplaceColor(QWidget* parent, Session* session, const QColor& initial, c
     auto* overlay = imagepick::attachPick(&dlg, sampleAt);
     const auto updateCursor = [&] {
         preview->setCursor(keys.cursor());
-        if (overlay) overlay->setCursor(keys.cursor());
+        if (overlay) imagepick::setPipette(overlay, keys.cursor());
     };
     QObject::connect(group, &QButtonGroup::idClicked, &dlg, updateCursor);
     auto* previewRow = new QWidget;

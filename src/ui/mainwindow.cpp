@@ -1369,7 +1369,7 @@ void MainWindow::createDocks()
                               if (!c) return std::nullopt;
                               return c->toDoc(c->unrotate(c->mapFromGlobal(global)));
                           },
-                          [this]() -> QWidget* { return currentCanvas(); }, [this](const QKeyEvent& e) { return viewKeyUnderDialog(e); }});
+                          [this]() -> QWidget* { return currentCanvas(); }, [this](const QKeyEvent& e) { return viewKeyUnderDialog(e); }, [this] { return prefs_.otherCursors == 1; }});
     connect(propertiesPanel_, &PropertiesPanel::canvasSizeRequested, this, [this](const QRect& r) {
         // Sans avertissement, même si l'image est rognée (règle de PhotoCraft pour ce panneau)
         if (Session* s = idleSession()) s->resizeCanvas(r, s->docColor(toRgba8(tools_.background)));
@@ -1543,11 +1543,11 @@ void MainWindow::createDocks()
                     return;
                 }
                 // Avec la Taille et l'Échantillon de la Pipette, comme elle (PhotoCraft #16746)
-                const int size = imagepick::sampleSize();
+                const Session::SampleBox size(imagepick::sampleSize(), shownZoom());
                 const img::SampleLayers from = tools_.eyedropperLayers;
                 // En Lab, les nombres gardés du pixel, sans passer par le RVB (PhotoCraft #19720)
                 if (const auto lab = s->pickLab(p, size, from)) picker.chooseLab(*lab);
-                else if (const auto tone = s->pickInkTone(p, size)) picker.setColor(*tone);
+                else if (const auto tone = s->pickInkTone(p, size.size)) picker.setColor(*tone);
                 else if (const auto color = s->pickColor(p, size, from)) picker.setColor(*color);
             };
             // Le clic droit ouvre le menu de la Pipette sans rien prélever ; le sélecteur reste ouvert (PhotoCraft #19715)

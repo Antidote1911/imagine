@@ -310,6 +310,7 @@ bool MainWindow::reloadDocument(Session* s, const QString& label, QString* failu
     const QPointer<Session> kept(s);
     img::Document doc;
     if (!readDocument(s->path(), doc, {}, failure, prefs_.ignoreRotation && !s->upright()) || !kept) return false;
+    if (!prefs_.ignoreExifProfile) img::tagExifSrgb(doc); // comme à l'ouverture
     s->takeSavedGeometry(doc);
     const bool raw = s->rawOriginal();
     s->replaceWithFile(std::move(doc), label);
@@ -499,6 +500,7 @@ bool MainWindow::openFile(const QString& path, const QString& format, bool uprig
         file.close();
         if (!readDocument(path, doc, format, nullptr, prefs_.ignoreRotation && !upright, true)) return false;
         if (QFileInfo(path).suffix().compare(QLatin1String(kNativeSuffix), Qt::CaseInsensitive) == 0 && (format.isEmpty() || format == QLatin1String(kNativeSuffix))) read = doc;
+        if (!prefs_.ignoreExifProfile) img::tagExifSrgb(doc);
         if (!colorui::askOpenProfile(this, QFileInfo(path).fileName(), doc, &recolored)) return false;
     }
     auto* session = openedSession(std::move(doc), path);

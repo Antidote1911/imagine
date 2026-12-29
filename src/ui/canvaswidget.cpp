@@ -2803,7 +2803,7 @@ bool CanvasWidget::shapeAltPicks(QPointF pos, Qt::KeyboardModifiers mods) const
     if (tools_->shape.mode != ToolState::ShapeMode::Shape || shapePaintsChannel()) return false;
     if (const img::Layer* l = session_->doc().activeLayer(); l && l->shape) return false;
     const QPointF d = toDoc(pos);
-    return session_->pickColor({static_cast<int>(std::floor(d.x())), static_cast<int>(std::floor(d.y()))}, tools_->eyedropperSize, tools_->eyedropperLayers).has_value();
+    return session_->pickColor({static_cast<int>(std::floor(d.x())), static_cast<int>(std::floor(d.y()))}, 1, tools_->eyedropperLayers).has_value();
 }
 
 // Aides du panneau Informations relevées dans PhotoCraft (panels/info.rs). Une aide vide
@@ -5197,6 +5197,11 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
             emit refused(tr("Le calque cible n'est pas pris en charge. Créez un nouveau calque, sélectionnez Échantillonner tous les calques, puis réessayez."));
             return;
         }
+        // Les Yeux rouges nomment ce que n'est pas un calque de réglage ou de filtre (PhotoCraft #12574)
+        if (shown && !layer->group && tools_->tool == Tool::RedEye) {
+            emit refused(tr("Impossible d'utiliser l'outil Yeux rouges : la cible n'est pas un calque de pixels."));
+            return;
+        }
         // Le Correcteur ne nomme le groupe comme source que s'il en lit les pixels : Echantillonnée, Calque actif et un point
         // défini dans la source de duplication active (PhotoCraft #13090)
         const bool healsGroup = tools_->tool == Tool::Healing && !tools_->heal.usePattern && tools_->heal.sample == CloneSample::Current &&
@@ -5263,14 +5268,12 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
             emit refused(tr("L'outil Yeux rouges ne fonctionne que dans les modes en couleurs, pas en CMJN, en niveaux de gris ni en couleurs indexées. Convertissez l'image en couleurs RVB pour l'utiliser."));
             return;
         }
-        // Refus de PhotoCraft (target_refusal) : masque ou calque de réglage, plusieurs calques
-        const img::Layer* target = session_->doc().activeLayer();
-        if (session_->grayTarget() || (target && (target->adjustment || target->filterLayer))) {
-            emit message(tr("Impossible d'utiliser l'outil Yeux rouges : la cible n'est pas un calque de pixels."));
+        if (session_->grayTarget()) {
+            emit refused(tr("Impossible d'utiliser l'outil Yeux rouges : la cible n'est pas un calque de pixels."));
             return;
         }
         if (session_->doc().selectedLayers().size() > 1) {
-            emit message(tr("Impossible d'utiliser l'outil Yeux rouges : plusieurs calques sont sélectionnés."));
+            emit refused(tr("Impossible d'utiliser l'outil Yeux rouges : plusieurs calques sont sélectionnés."));
             return;
         }
         drag_ = Drag::RedEye;
@@ -5760,11 +5763,11 @@ PaintPlan CanvasWidget::strokePlan(const img::Layer& layer, const img::Plane& de
         brush.hardness = 1;
         brush.aliased = true;
     }
-    // En Bitmap, la gomme est le même interrupteur, à tout flux (PhotoCraft #17703)
+    // En Bitmap, de même quel que soit le flux : la gomme ne laisse que du noir et du blanc (PhotoCraft #17702, #17703)
     if (erases && keepAlpha && !history && (byKey || tools_->eraserMode != EraserMode::Block) && dc.format.mode == img::ColorMode::Bitmap) {
         brush.selectionSwitch = std::exchange(brush.opacity, 1.0f);
         brush.hardness = brush.flow = 1;
-        brush.aliased = true;
+        brush.aliased = brush.opacitySwitch = true;
     }
     // Crayon en Couleurs indexées et en Bitmap : l'opacité est un interrupteur à 50 % ; Fondu, et Obscurcir et Éclaircir en
     // Bitmap, non mesurés, gardent le mélange (PhotoCraft #25530)
@@ -11044,7 +11047,7 @@ void CanvasWidget::pickStart(QPointF pos)
     if (other) {
         const QPointF d = other->toDoc(other->unrotate(QPointF(other->mapFromGlobal(mapToGlobal(pickAt_.toPoint())))));
         const QPoint p(static_cast<int>(std::floor(d.x())), static_cast<int>(std::floor(d.y())));
-        auto c = sampledIn(*other->session_, p); // son masque visé aussi (PhotoCraft #19484)
+        auto c = sampledIn(*other, p); // son masque visé aussi (PhotoCraft #19484)
         if (!c && !other->session_->docRect().contains(p)) c = pickShown();
         if (c) {
             picked_ = *c;
@@ -11115,23 +11118,25 @@ std::optional<QColor> CanvasWidget::shownAt(QPointF pos)
     return dot.pixelColor(0, 0);
 }
 
-std::optional<QColor> CanvasWidget::sampledIn(const Session& s, QPoint d) const
+std::optional<QColor> CanvasWidget::sampledIn(const CanvasWidget& view, QPoint d) const
 {
+    const Session& s = *view.session_;
+    const Session::SampleBox box(tools_->eyedropperSize, view.shownZoom());
     // Les calques de « Échantillon », moyennés sur la « Taille » ; le masque visé se lit dans tous ces modes, avec tous les outils
     // (PhotoCraft #32942). Un calque de réglage ou de remplissage vise toujours le sien : il ne se lit que dans les modes « calque actif » (#32923)
     const img::SampleLayers from = tools_->eyedropperLayers;
     bool aimed = false;
-    std::optional<QColor> c = s.pickChannel(d, tools_->eyedropperSize, from, aimed);
+    std::optional<QColor> c = s.pickChannel(d, box, from, aimed);
     if (aimed) return c;
     if (!s.activeIsAdjustment() || (tools_->tool == Tool::Eyedropper && (from == img::SampleLayers::Current || from == img::SampleLayers::CurrentAndBelow)))
         c = s.pickMask(d, tools_->eyedropperSize);
-    return c ? c : s.pickColor(d, tools_->eyedropperSize, from);
+    return c ? c : s.pickColor(d, box, from);
 }
 
 void CanvasWidget::pick(QPointF pos)
 {
     const QPoint d(static_cast<int>(std::floor(toDoc(pos).x())), static_cast<int>(std::floor(toDoc(pos).y())));
-    std::optional<QColor> c = sampledIn(*session_, d);
+    std::optional<QColor> c = sampledIn(*this, d);
     if (!c && !session_->docRect().contains(d)) c = pickShown();
     if (!c) return;
     if (pickFill_) {

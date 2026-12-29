@@ -2376,6 +2376,19 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   through colord. Files do not change.
 - Stamp Visible lands above the active open group; pasted content, type and shapes land above an open group that has its
   own lock.
+- **Red Eye**: an alert says why the tool cannot work on a mask, an adjustment layer or several layers.
+- Motion Blur, Emboss, Oil Paint and Relight: a dial sets the angle. The arrow keys turn it by one degree, by ten with
+  Shift.
+- In a filter or simple adjustment dialog, Ctrl+Z undoes the last setting and Shift+Ctrl+Z redoes it.
+- A photo without a profile whose EXIF data says sRGB opens in sRGB, unless **Preferences > Ignore EXIF Profile Tag** is
+  on.
+- **Other Cursors: Precise** and Caps Lock also apply to the eyedroppers of the dialogs.
+- **Auto-Align Layers**: when nothing is found, the alert says that images should overlap by about 40%.
+- In Bitmap mode, **Invert** is the only filter or adjustment available. The Eraser leaves black or white, with no
+  grays.
+- Several values typed in a row in **Opacity** or **Fill** make one history state.
+- **Eyedropper**: at 100% and below, an average covers an area of the screen, so more image pixels as the view zooms
+  out.
 - In the **Character** panel, an out-of-range value is replaced by the closest one.
 - Type: Horizontal and Vertical Type and the two Type Mask tools (`T`): a click starts point text, a drag a paragraph box; font, style, size, anti-aliasing, alignment and colour in the options bar and in the floating Contextual Task Bar under the text being typed (font, size, colour, alignment, Warp Text; drag it by its grip, pin or reset its position, Window › Contextual Task Bar); Ctrl+Enter or Esc commits, Ctrl+. cancels; text layers stay editable through resizing and transforms; Type menu: anti-aliasing, orientation, Create Work Path, Convert to Shape, point/paragraph conversion, Rasterize Type Layer
 - While editing text, Alt+Backspace and Alt+Delete delete a word. Ctrl+Shift+L, C, R, J or F aligns the whole text left,

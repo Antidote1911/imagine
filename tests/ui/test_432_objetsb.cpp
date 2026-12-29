@@ -575,7 +575,7 @@ private slots:
         w.command(QStringLiteral("edit.autoAlignLayers"))->trigger();
         closer.stop();
         QCOMPARE(alerts, 1);
-        QVERIFY(w.statusBar()->currentMessage().contains(QStringLiteral("détails communs")));
+        QVERIFY(w.statusBar()->currentMessage().contains(QStringLiteral("40 %")));
     }
 };
 

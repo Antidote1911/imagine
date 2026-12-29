@@ -56868,6 +56868,24 @@ static void testColorSettings()
     set.askMissing = true, set.askMismatch = false;
     CHECK(!openQuestion(d.color) && openQuestion(DocumentColor{}) && openQuestion(DocumentColor{})->missing);
     set = was;
+    // La balise EXIF ColorSpace d'un fichier RVB sans profil (PhotoCraft #204)
+    const auto camera = [](uint16_t space, bool little) {
+        ExifFields f{.little = little};
+        f.photo.push_back({0xA001, 3, 1, little ? std::vector<uint8_t>{uint8_t(space), uint8_t(space >> 8)} : std::vector<uint8_t>{uint8_t(space >> 8), uint8_t(space)}});
+        Document doc = modeDocument();
+        doc.exif = std::make_shared<const std::vector<uint8_t>>(exifBlock(f));
+        return doc;
+    };
+    for (const bool little : {true, false}) {
+        Document photo = camera(1, little);
+        CHECK(tagExifSrgb(photo) && photo.color.profile == IccProfile::builtin("srgb") && !openQuestion(photo.color));
+        CHECK(!tagExifSrgb(photo)); // un profil l'emporte
+        photo = camera(0xFFFF, little);
+        CHECK(!tagExifSrgb(photo) && !photo.color.profile);
+    }
+    Document gray = camera(1, true);
+    gray.color.format.mode = ColorMode::Grayscale;
+    CHECK(!tagExifSrgb(gray) && !tagExifSrgb(d = modeDocument()));
 }
 
 // Affichage géré, formats d'épreuve et couleurs non imprimables : les tables d'affichage de PhotoCraft (5³ couleurs)

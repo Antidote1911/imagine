@@ -1395,6 +1395,12 @@ std::vector<std::pair<QString, int>> MainWindow::sampleSizes()
 }
 
 // La couleur copiée est celle de l'image sous le clic droit, tous calques, à la taille de l'échantillon (PhotoCraft #11747)
+double MainWindow::shownZoom() const
+{
+    const CanvasWidget* c = currentCanvas();
+    return c ? c->shownZoom() : 0;
+}
+
 std::vector<MainWindow::ContextItem> MainWindow::eyedropperItems(QPoint docPixel)
 {
     std::vector<ContextItem> v;
@@ -1406,7 +1412,7 @@ std::vector<MainWindow::ContextItem> MainWindow::eyedropperItems(QPoint docPixel
                      }, true, tools_.eyedropperSize == size});
     v.push_back({});
     const Session* s = currentSession();
-    const auto color = s ? s->pickColor(docPixel, tools_.eyedropperSize) : std::nullopt;
+    const auto color = s ? s->pickColor(docPixel, {tools_.eyedropperSize, shownZoom()}) : std::nullopt;
     const QString code = color ? color->name() : QString();
     v.push_back({QString(), tr("Copier la couleur en HTML"), [code] { QApplication::clipboard()->setText(QStringLiteral("color=\"%1\"").arg(code)); }, color.has_value()});
     v.push_back({QString(), tr("Copier le code hexadécimal de la couleur"), [code] { QApplication::clipboard()->setText(code.mid(1)); }, color.has_value()});
