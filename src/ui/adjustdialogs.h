@@ -224,6 +224,9 @@ public:
     static void recordAdjustment(const img::Document& doc, int layer); // étape du panneau Actions
     // La retouche qui vient aura son propre état d'historique (un préréglage, Auto)
     void startStep();
+    // Le temps d'une boîte ouverte par celle-ci (l'éditeur de dégradé), rien n'entre dans l'historique
+    void holdSteps();
+    void releaseSteps(bool apart); // apart : ce qu'elle a changé prend son propre état
     bool joinsStep() const; // la prochaine modification du calque rejoindrait celle-ci dans l'historique
     void flush(); // inscrit dans l'historique le réglage appliqué, s'il ne l'est pas encore
     // Le réglage que la boîte a mis sur le calque (encodé), pour savoir si le calque l'a toujours
@@ -248,6 +251,7 @@ private:
     uint64_t uid_ = 0;
     bool embedded_ = false;
     std::vector<uint8_t> applied_, committed_;
+    bool held_ = false;
     std::optional<uint64_t> step_; // l'état d'historique de la dernière retouche : la suivante s'y ajoute
     QString label_;
     QTimer* commitTimer_ = nullptr;

@@ -109,7 +109,7 @@ void AdjustDialog::flush()
 {
     if (commitTimer_) commitTimer_->stop();
     const int i = layerIndex();
-    if (i < 0 || applied_ == committed_) return;
+    if (held_ || i < 0 || applied_ == committed_) return;
     // Le calque doit avoir encore le réglage de la boîte (pas un état rendu par Annuler)
     if (img::encodeAdjustment(*guard_->doc().layer(i).adjustment) != applied_) return;
     committed_ = applied_;
@@ -124,6 +124,18 @@ bool AdjustDialog::joinsStep() const
 {
     const img::History* h = guard_ ? &guard_->history() : nullptr;
     return h && step_ && !h->canRedo() && !guard_->undoOrRedoLast() && h->stateId(h->index()) == *step_;
+}
+
+void AdjustDialog::holdSteps()
+{
+    flush();
+    held_ = true;
+}
+
+void AdjustDialog::releaseSteps(bool apart)
+{
+    held_ = false;
+    if (apart) step_.reset();
 }
 
 void AdjustDialog::startStep()
@@ -2948,6 +2960,22 @@ QComboBox* methodCombo(img::GradientMethod current)
 
 img::GradientMethod methodAt(const QComboBox* c) { return kMethods[std::clamp(c->currentIndex(), 0, 3)]; }
 
+// Les couleurs et les positions d'un dégradé de la bibliothèque
+static bool isGradientPreset(const std::vector<std::pair<float, std::array<float, 3>>>& stops, const QColor& from, const QColor& to)
+{
+    using Source = img::GradientPreset::Source;
+    const std::function<bool(const std::vector<img::GradientGroup>&)> held = [&](const std::vector<img::GradientGroup>& groups) {
+        return std::ranges::any_of(groups, [&](const img::GradientGroup& g) {
+            return held(g.subgroups) || std::ranges::any_of(g.items, [&](const img::GradientPreset& p) {
+                       return std::ranges::equal(p.colors, stops, [&](const img::GradientPreset::ColorStop& a, const auto& b) {
+                           return a.location == b.first && (a.source == Source::Foreground ? toFloats(from) : a.source == Source::Background ? toFloats(to) : a.rgb) == b.second;
+                       });
+                   });
+        });
+    };
+    return held(GradientStore::instance().groups());
+}
+
 bool runGradientMap(QWidget* parent, Session* session, const QColor& from, const QColor& to)
 {
     AdjustDialog& dlg = AdjustDialog::create(parent, session, QObject::tr("Courbe de transfert de dégradé"));
@@ -2986,11 +3014,13 @@ bool runGradientMap(QWidget* parent, Session* session, const QColor& from, const
             showStrip();
             dlg.changed();
         };
-        if (!editGradient(&dlg, g, from, to, state->gradientMethod, take)) {
-            *state = before;
-            showStrip();
-            dlg.changed();
-        }
+        dlg.holdSteps();
+        const bool kept = editGradient(&dlg, g, from, to, state->gradientMethod, take).has_value();
+        if (!kept) *state = before;
+        // Un paramètre prédéfini a son propre état d'historique ; Annuler n'en laisse aucun (PhotoCraft #20598)
+        dlg.releaseSteps(kept && state->gradientStops != before.gradientStops && isGradientPreset(state->gradientStops, from, to));
+        showStrip();
+        dlg.changed();
     });
     strip->setObjectName(QStringLiteral("gradientStrip"));
     strip->setMinimumWidth(dlg.embedded() ? 130 : 300);
