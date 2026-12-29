@@ -1534,7 +1534,7 @@ private slots:
             QTRY_COMPARE(splitter->sizes()[splitter->indexOf(area)], area->width());
         }
         // Glisser l'icône Navigation hors de la colonne : le panneau devient un panneau ordinaire (flottant) ;
-        // l'icône disparaît, ses voisines restent. Fermé, il revient dans la colonne.
+        // l'icône disparaît, ses voisines restent. Fermé, il quitte la colonne ; Fenêtre l'y ramène.
         // (une fenêtre flottante n'est pas une enfant de la fenêtre : on passe par le gestionnaire)
         const auto dockOf = [&](const char* id) { return w.findChild<ads::CDockManager*>()->findDockWidget(QLatin1String(id)); };
         const auto iconOf = [&](const QString& title) -> QToolButton* {
@@ -1580,9 +1580,9 @@ private slots:
             QVERIFY(!icons->flyout());
             QVERIFY(!dockOf("info")->isClosed());
         }
-        navigatorDock->toggleView(false); // fermé : retour dans la colonne
+        navigatorDock->toggleView(false); // fermé : il quitte l'espace de travail, et son icône avec lui
         QVERIFY(!icons->isDetached(QStringLiteral("navigator")));
-        QVERIFY(navigatorIcon->isVisible());
+        QVERIFY(!navigatorIcon->isVisible());
         QVERIFY(!w.command(QStringLiteral("window.panel.navigator"))->isChecked());
         w.command(QStringLiteral("window.panel.navigator"))->trigger();
         QCOMPARE(icons->openPanel(), QStringLiteral("navigator"));

@@ -1701,7 +1701,7 @@ void MainWindow::createDocks()
     });
     // Les panneaux de la colonne d'icônes ont aussi leur panneau ADS, fermé tant qu'ils restent dans la colonne.
     // Tiré hors de la colonne (icône ou onglet du volet), le panneau devient un panneau ordinaire qu'on ancre où
-    // l'on veut, comme dans Photoshop ; fermé, il revient à sa place dans la colonne.
+    // l'on veut, comme dans Photoshop ; fermé, il quitte l'espace de travail, et Fenêtre le ramène dans la colonne.
     for (const QString& id : panelIcons_->allPanels()) {
         auto* d = new ads::CDockWidget(dm_, panelIcons_->title(id));
         d->setObjectName(id);
@@ -2377,7 +2377,7 @@ QWidget* MainWindow::panel(const QString& name) const
 }
 
 // Le panneau id d'une colonne d'icônes suit l'état de son panneau ADS : ouvert, il quitte la colonne ; fermé
-// (bouton de fermeture, espace de travail, disposition relue), il y revient. Un panneau ordinaire n'y garde pas de place
+// (espace de travail, disposition relue), il y revient ; le fermer à la main cache aussi son icône. Un panneau ordinaire n'y garde pas de place
 void MainWindow::syncIconPanel(const QString& id)
 {
     ads::CDockWidget* d = docks_.value(id);

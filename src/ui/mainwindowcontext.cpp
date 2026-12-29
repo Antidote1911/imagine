@@ -1591,8 +1591,9 @@ void MainWindow::fillPanelMenu(QMenu& menu, ads::CDockAreaWidget* area)
     }
     addClosingRows();
     if (!floating) {
-        // Réduire : ADS ne réduit pas une zone à sa barre d'onglets (écart noté dans todo.md)
-        menu.addAction(tr("Réduire"))->setEnabled(false);
+        QAction* reduce = menu.addAction(tr("Réduire"), this, [this, area = QPointer(area)](bool on) { if (area) reduceGroup(area, on); });
+        reduce->setCheckable(true);
+        reduce->setChecked(area->property("reducedFrom").isValid());
         // Monter et descendre le groupe dans sa colonne : échange avec la zone voisine du séparateur vertical
         auto* split = qobject_cast<QSplitter*>(area->parentWidget());
         const int at = split ? split->indexOf(area) : -1;

@@ -32,6 +32,7 @@ namespace {
 
 constexpr int kHeaderHeight = 14; // comme la bande de tête d'une colonne d'icônes
 constexpr int kStrips = 4;
+constexpr const char* kReduced = "reducedFrom"; // hauteur d'un groupe avant « Réduire » ; absente : il est développé
 constexpr const char* kPlacedApart = "placedApart"; // Glyphes a été ouvert hors de la colonne d'icônes
 
 // Les groupes de départ de la colonne d'icônes de « Les indispensables »
@@ -115,6 +116,8 @@ void stretchDocuments(QSplitter* split)
         split->setStretchFactor(i, documents ? 1 : 0);
     }
 }
+
+bool isReduced(const QWidget* area) { return area->property(kReduced).isValid(); }
 
 // Les tailles d'un séparateur, par zone : poser une zone de plus en change l'ordre
 QHash<QWidget*, int> widthsOf(const QSplitter* split)
@@ -271,7 +274,16 @@ void MainWindow::createIconStrips()
         const QString id = it.key();
         connect(it.value(), &ads::CDockWidget::viewToggled, this, [this, id, d = it.value()](bool open) {
             if (open) d->setProperty(kPlacedApart, true);
+            if (open && d->dockAreaWidget()) reduceGroup(d->dockAreaWidget(), false);
+            // Fermé, un panneau sorti de sa colonne d'icônes quitte l'espace de travail (Photoshop) : Fenêtre l'y ramène
+            const IconStrip* own = nullptr;
+            for (const IconStrip& s : strips_)
+                if (!open && !columnBusy_ && !dm_->isRestoringState() && s.icons->isDetached(id)) own = &s;
             syncIconPanel(id);
+            if (!own) return;
+            own->icons->closePanels({id});
+            if (own->icons->shown().isEmpty()) own->dock->toggleView(false);
+            updateIconPanelAction(id);
         });
         if (iconPanels().contains(id)) continue;
         // La commande du menu Fenêtre est l'action d'ADS : pour un panneau réduit, elle ouvre ou referme son volet
@@ -369,6 +381,7 @@ void MainWindow::showPanel(const QString& id)
         if (ads::CDockContainerWidget* c = d->dockContainer(); c && c->floatingWidget()) c->floatingWidget()->show();
         d->setAsCurrentTab();
         d->raise();
+        if (d->dockAreaWidget()) reduceGroup(d->dockAreaWidget(), false);
     }
     updateIconPanelAction(id);
 }
@@ -385,10 +398,12 @@ void MainWindow::togglePanel(const QString& id)
     if (IconStrip* s = stripOf(id)) {
         if (s->icons->isRevealed(id) && !s->dock->isClosed()) s->icons->toggle(id);
         else showPanel(id);
+    } else if (!d->isClosed() && d->dockAreaWidget() && isReduced(d->dockAreaWidget())) {
+        showPanel(id); // son groupe réduit se développe, au lieu de se fermer
     } else if (!iconPanels().contains(id)) {
         d->toggleView(d->isClosed());
     } else if (d->isCurrentTab() && d->isVisible()) {
-        d->toggleView(false); // il revient dans la colonne
+        d->toggleView(false);
     } else {
         showPanel(id);
     }
@@ -441,6 +456,7 @@ void MainWindow::collapseColumn(QWidget* column)
     std::vector<QStringList> groups;
     QStringList current;
     QVariantList heights;
+    for (ads::CDockAreaWidget* a : columnAreas(column)) reduceGroup(a, false);
     for (ads::CDockAreaWidget* a : columnAreas(column)) {
         const QStringList ids = openPanels(a);
         if (ids.isEmpty()) continue;
@@ -590,7 +606,9 @@ void MainWindow::panelTabMenu(QPoint at, ads::CDockWidget* panel)
     };
     menu.addAction(tr("Fermer"), this, [close, panel] { close({panel}); });
     menu.addAction(tr("Fermer le groupe d'onglets"), this, [close, panels = area->openedDockWidgets()] { close(panels); });
-    menu.addAction(tr("Réduire"))->setEnabled(false); // ADS ne réduit pas une zone à sa barre d'onglets
+    QAction* reduce = menu.addAction(tr("Réduire"), this, [this, area = QPointer(area)](bool on) { if (area) reduceGroup(area, on); });
+    reduce->setCheckable(true);
+    reduce->setChecked(isReduced(area));
     menu.addSeparator();
     if (area->dockContainer() == dm_)
         if (QWidget* column = columnOf(area))
@@ -677,6 +695,114 @@ void MainWindow::refreshColumns()
             if (top) header->setLeftSide(onLeft(column));
         }
         area->layout()->setContentsMargins(0, top ? kHeaderHeight : 0, 0, 0);
+    }
+    fitReducedGroups();
+}
+
+// ADS n'a pas de zone réduite à ses onglets : le panneau de devant est caché, et la hauteur de la zone tenue par
+// fitReducedGroups. Un clic sur un onglet du groupe, ou le menu Fenêtre, le développe
+void MainWindow::reduceGroup(ads::CDockAreaWidget* area, bool on)
+{
+    ads::CDockWidget* front = area->currentDockWidget();
+    if (isReduced(area) == on || !front || area->isCentralWidgetArea() || isIconsDock(front)) return;
+    const auto place = [area](Qt::Alignment at) {
+        area->layout()->setAlignment(area->titleBar(), at);
+        area->titleBar()->updateGeometry(); // sa hauteur maximale, que l'alignement change, est en mémoire dans la mise en page
+    };
+    ads::CFloatingDockContainer* floating = area->dockContainer() ? area->dockContainer()->floatingWidget() : nullptr;
+    if (floating && area->dockContainer()->openedDockAreas().size() > 1) floating = nullptr; // sa fenêtre porte d'autres groupes
+    if (on) {
+        area->setProperty(kReduced, area->height());
+        const int window = floating ? floating->height() - area->height() : 0;
+        front->hide();
+        place(Qt::AlignTop); // en haut de la place qui reste, s'il n'a pas de voisin à qui la donner
+        fitReducedGroups();
+        if (floating) floating->resize(floating->width(), window + area->minimumHeight());
+        // Un onglet cliqué, ou un autre panneau passé devant : le groupe se développe
+        const auto open = [this, area] { reduceGroup(area, false); };
+        connect(area, &ads::CDockAreaWidget::currentChanged, this, open);
+        connect(area, &ads::CDockAreaWidget::tabBarClicked, this, open);
+        return;
+    }
+    const int height = area->property(kReduced).toInt();
+    area->setProperty(kReduced, QVariant());
+    disconnect(area, &ads::CDockAreaWidget::currentChanged, this, nullptr);
+    disconnect(area, &ads::CDockAreaWidget::tabBarClicked, this, nullptr);
+    place({});
+    area->setMinimumHeight(0);
+    area->setMaximumHeight(QWIDGETSIZE_MAX);
+    front->show();
+    if (floating) floating->resize(floating->width(), floating->height() - area->height() + height);
+    if (auto* split = qobject_cast<QSplitter*>(area->parentWidget()); split && split->orientation() == Qt::Vertical && !floating) {
+        // Sa hauteur d'avant, prise à ses voisins développés
+        QList<int> sizes = split->sizes();
+        const int at = split->indexOf(area);
+        int others = 0;
+        for (int i = 0; i < split->count(); ++i)
+            if (i != at && !isReduced(split->widget(i))) others += sizes[i];
+        const int more = std::min(height - sizes[at], others);
+        if (more > 0) {
+            for (int i = 0; i < split->count(); ++i)
+                if (i != at && !isReduced(split->widget(i))) sizes[i] -= static_cast<int>(static_cast<qint64>(more) * sizes[i] / others);
+            sizes[at] += more;
+            split->setSizes(sizes);
+        }
+    }
+    fitReducedGroups();
+}
+
+// Dans une colonne, un groupe réduit n'occupe que ses onglets ; sans voisin développé, le dernier garde la place vide
+void MainWindow::fitReducedGroups()
+{
+    struct Resized : QObject {
+        MainWindow* w;
+        Resized(MainWindow* m, QWidget* split) : QObject(split), w(m) { setObjectName(QStringLiteral("reducedGroups")), split->installEventFilter(this); }
+        bool eventFilter(QObject*, QEvent* e) override
+        {
+            // Le séparateur refait ses parts sans connaître la hauteur maximale d'une zone
+            if (e->type() == QEvent::Resize || e->type() == QEvent::LayoutRequest) w->columnsTimer_->start();
+            return false;
+        }
+    };
+    QSet<QSplitter*> splits;
+    for (ads::CDockContainerWidget* c : dm_->dockContainers())
+        for (int i = 0; i < c->dockAreaCount(); ++i)
+            if (auto* split = qobject_cast<QSplitter*>(c->dockArea(i)->parentWidget()); split && isReduced(c->dockArea(i))) splits << split;
+    for (QSplitter* split : std::as_const(splits)) {
+        const bool column = split->orientation() == Qt::Vertical;
+        bool open = false;
+        int last = -1;
+        for (int i = 0; i < split->count(); ++i) {
+            if (split->widget(i)->isHidden()) continue;
+            open |= !isReduced(split->widget(i));
+            last = i;
+        }
+        QList<int> sizes = split->sizes();
+        int total = 0, fixed = 0, flexible = 0;
+        QSet<int> tight;
+        for (int i = 0; i < split->count(); ++i) {
+            total += sizes[i];
+            auto* area = qobject_cast<ads::CDockAreaWidget*>(split->widget(i));
+            if (area && isReduced(area)) {
+                const int height = area->layout()->contentsMargins().top() + 2 * area->frameWidth() + area->titleBar()->sizeHint().height();
+                const bool alone = !column || (!open && i == last);
+                area->setMinimumHeight(height);
+                area->setMaximumHeight(alone ? QWIDGETSIZE_MAX : height);
+                if (!alone && !area->isHidden()) {
+                    tight << i;
+                    fixed += height;
+                    sizes[i] = height;
+                    continue;
+                }
+            }
+            flexible += sizes[i];
+        }
+        if (!column) continue;
+        if (!split->findChild<QObject*>(QStringLiteral("reducedGroups"), Qt::FindDirectChildrenOnly)) new Resized(this, split);
+        if (flexible > 0)
+            for (int i = 0; i < split->count(); ++i)
+                if (!tight.contains(i)) sizes[i] = static_cast<int>(static_cast<qint64>(total - fixed) * sizes[i] / flexible);
+        if (sizes != split->sizes()) split->setSizes(sizes);
     }
 }
 
@@ -798,6 +924,15 @@ QVariantList MainWindow::captureIconColumns() const
         for (const QStringList& g : s.icons->groups()) groups << QVariant(g);
         out << QVariantMap{{QStringLiteral("groups"), groups}, {QStringLiteral("memo"), s.memo}, {QStringLiteral("closed"), s.icons->closedPanels()}};
     }
+    // Avec la première colonne, les groupes réduits : leur panneau de devant et leur hauteur développée
+    QVariantMap reduced;
+    for (const ads::CDockWidget* d : docks_)
+        if (const auto* area = d->dockAreaWidget(); area && !d->isClosed() && area->currentDockWidget() == d && isReduced(area)) reduced.insert(d->objectName(), area->property(kReduced));
+    if (!out.isEmpty() && !reduced.isEmpty()) {
+        QVariantMap first = out.first().toMap();
+        first.insert(QStringLiteral("reduced"), reduced);
+        out.first() = first;
+    }
     return out;
 }
 
@@ -810,6 +945,14 @@ void MainWindow::closeSavedIcons(const QVariantList& state)
         strips_[i].icons->closePanels(ids);
         for (const QString& id : ids)
             if (docks_.contains(id)) updateIconPanelAction(id);
+    }
+    const QVariantMap reduced = state.value(0).toMap().value(QStringLiteral("reduced")).toMap();
+    for (auto it = reduced.cbegin(); it != reduced.cend(); ++it) {
+        const ads::CDockWidget* d = docks_.value(it.key());
+        ads::CDockAreaWidget* area = d && !d->isClosed() ? d->dockAreaWidget() : nullptr;
+        if (!area || area->currentDockWidget() != d) continue;
+        reduceGroup(area, true);
+        area->setProperty(kReduced, it.value());
     }
 }
 

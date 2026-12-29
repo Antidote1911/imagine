@@ -1,0 +1,165 @@
+#include "common.h"
+
+#include "mainwindow_p.h"
+
+#include "core/contentfill.h"
+#include "core/plugin.h"
+#include "panelicons.h"
+
+#include <DockAreaTitleBar.h>
+
+// Aperçu du motif : la sélection et le Correcteur passent d'un bord à l'autre ; Remplir d'après le contenu avec des pièces
+// tournées, réduites et retournées ; Dernier filtre rouvre un module externe ; « Réduire » un groupe de panneaux ; courbure
+// des formes de flou
+class UiTest430Peinture : public UiTests {
+    Q_OBJECT
+
+    static CanvasWidget* open(MainWindow& w, int width, int height)
+    {
+        w.resize(1500, 1000);
+        w.show();
+        if (!QTest::qWaitForWindowExposed(&w)) return nullptr;
+        CanvasWidget* canvas = w.newDocument(width, height, true);
+        if (!QTest::qWaitFor([&] { return canvas->width() > 300; })) return nullptr;
+        canvas->fitToWindow();
+        return canvas;
+    }
+    static ads::CDockWidget* dockOf(MainWindow& w, const char* id) { return w.findChild<ads::CDockManager*>()->findDockWidget(QLatin1String(id)); }
+    static void drag(CanvasWidget* c, QPointF from, QPointF to)
+    {
+        QTest::mousePress(c, Qt::LeftButton, {}, c->fromDoc(from).toPoint());
+        QTest::mouseMove(c, c->fromDoc((from + to) / 2).toPoint());
+        QTest::mouseMove(c, c->fromDoc(to).toPoint());
+        QTest::mouseRelease(c, Qt::LeftButton, {}, c->fromDoc(to).toPoint());
+    }
+    // La boîte ouverte par run, réglée par act puis validée
+    static bool inDialog(const std::function<void()>& run, const std::function<void(QDialog*)>& act, bool ok = true)
+    {
+        bool seen = false;
+        QTimer timer;
+        QObject::connect(&timer, &QTimer::timeout, &timer, [&] {
+            auto* d = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if (!d || seen) return;
+            seen = true;
+            timer.stop();
+            const auto close = qScopeGuard([&] { ok ? d->accept() : d->reject(); });
+            act(d);
+        });
+        timer.start(10);
+        run();
+        return seen;
+    }
+    static void shot(QWidget* w, const char* name)
+    {
+        if (const auto dir = qEnvironmentVariable("IMAGINE_CAPTURES"); !dir.isEmpty()) w->grab().save(dir + u'/' + QLatin1String(name));
+    }
+    // La ligne d'un menu ouvert par un clic droit sur l'onglet du panneau ; faux si elle manque ou est grisée
+    static bool pickInTabMenu(MainWindow& w, const char* id, const QString& label, bool* checked = nullptr)
+    {
+        QWidget* tab = dockOf(w, id)->tabWidget();
+        bool found = false;
+        QTimer::singleShot(0, tab, [&] {
+            auto* menu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+            if (!menu) return;
+            QAction* run = nullptr;
+            for (QAction* a : menu->actions())
+                if (a->text() == label && a->isEnabled()) run = a;
+            if (run && checked) *checked = run->isChecked();
+            menu->close();
+            found = run;
+            if (run && !checked) run->trigger();
+        });
+        QContextMenuEvent e(QContextMenuEvent::Mouse, {5, 5}, tab->mapToGlobal(QPoint(5, 5)));
+        QApplication::sendEvent(tab, &e);
+        return found;
+    }
+
+private slots:
+    // « Réduire » ne laisse au groupe que ses onglets, donne sa place à ses voisins, et revient avec l'espace de travail
+    void panelGroupIsReduced()
+    {
+        const QString reduce = QStringLiteral("Réduire");
+        QSettings().remove(QStringLiteral("window/docks"));
+        {
+            MainWindow w;
+            QVERIFY(open(w, 60, 40));
+            ads::CDockAreaWidget *layers = dockOf(w, "layers")->dockAreaWidget(), *color = dockOf(w, "color")->dockAreaWidget();
+            const int before = color->height(), free = layers->height();
+            QVERIFY(before > 100);
+            QVERIFY(pickInTabMenu(w, "color", reduce));
+            QVERIFY2(color->height() < 60, qPrintable(QString::number(color->height())));
+            QTRY_VERIFY(layers->height() > free);
+            QVERIFY(color->titleBar()->isVisible() && !dockOf(w, "color")->isVisible() && !dockOf(w, "color")->isClosed());
+            bool checked = false;
+            QVERIFY(pickInTabMenu(w, "color", reduce, &checked));
+            QVERIFY(checked);
+            shot(&w, "430-reduit.png");
+            // La fenêtre change de hauteur : le groupe reste réduit à ses onglets
+            w.resize(1500, 800);
+            QTest::qWait(50);
+            w.resize(1500, 1000);
+            QTest::qWait(50);
+            QVERIFY2(color->height() < 60, qPrintable(QString::number(color->height())));
+            // Un autre onglet du groupe le développe, à sa hauteur d'avant
+            dockOf(w, "swatches")->setAsCurrentTab();
+            QTRY_VERIFY2(std::abs(color->height() - before) <= 12, qPrintable(QStringLiteral("%1 %2").arg(color->height()).arg(before)));
+            QVERIFY(dockOf(w, "swatches")->isVisible());
+            // Fenêtre › Nuancier aussi, au lieu de fermer le panneau
+            QVERIFY(pickInTabMenu(w, "swatches", reduce));
+            QVERIFY(color->height() < 60);
+            w.togglePanel(QStringLiteral("swatches"));
+            QVERIFY(dockOf(w, "swatches")->isVisible());
+            QTRY_VERIFY(color->height() > 100);
+            // Tous réduits : la colonne garde sa place, la fenêtre aussi
+            const QSize size = w.size();
+            for (const char* id : {"swatches", "properties", "layers"}) QVERIFY(pickInTabMenu(w, id, reduce));
+            QTest::qWait(50);
+            QCOMPARE(w.size(), size);
+            shot(&w, "430-tous-reduits.png");
+            const auto top = [&](const char* id) { return dockOf(w, id)->dockAreaWidget()->titleBar()->mapTo(&w, QPoint()).y(); }; // les onglets
+            QVERIFY2(top("properties") - top("swatches") < 70 && top("layers") - top("properties") < 60, // l'un sous l'autre, sans trou
+                     qPrintable(QStringLiteral("%1 %2 %3").arg(top("swatches")).arg(top("properties")).arg(top("layers"))));
+            QVERIFY(w.currentCanvas()->height() > 400);
+            QVERIFY(pickInTabMenu(w, "layers", reduce));
+            QVERIFY(dockOf(w, "layers")->isVisible());
+            w.close();
+        }
+        MainWindow w;
+        QVERIFY(open(w, 60, 40));
+        QVERIFY(!dockOf(w, "swatches")->isVisible() && !dockOf(w, "swatches")->isClosed());
+        QTRY_VERIFY(dockOf(w, "swatches")->dockAreaWidget()->height() < 60);
+        QVERIFY(dockOf(w, "layers")->isVisible());
+        w.command(QStringLiteral("workspace.reset"))->trigger();
+        QTRY_VERIFY(dockOf(w, "color")->isVisible() && dockOf(w, "color")->dockAreaWidget()->height() > 100);
+        w.close();
+    }
+
+    // Un panneau sorti de la colonne d'icônes puis fermé quitte l'espace de travail : son icône ne revient qu'avec le menu Fenêtre
+    void closedPanelLeavesTheIconColumn()
+    {
+        QSettings().remove(QStringLiteral("window/docks"));
+        MainWindow w;
+        QVERIFY(open(w, 60, 40));
+        PanelIcons* icons = w.panelIcons();
+        const QString history = QStringLiteral("history");
+        QToolButton* icon = nullptr;
+        for (auto* b : icons->findChildren<QToolButton*>())
+            if (b->accessibleName() == QStringLiteral("Historique")) icon = b;
+        QVERIFY(icon && icons->isRevealed(history));
+        QTest::mousePress(icon, Qt::LeftButton, {}, QPoint(15, 15));
+        QTest::mouseMove(icon, QPoint(-30, 25));
+        QTest::mouseRelease(icons, Qt::LeftButton, {}, QPoint(-150, 80));
+        QVERIFY(icons->isDetached(history));
+        dockOf(w, "history")->toggleView(false);
+        QVERIFY(!icons->isDetached(history) && !icons->isRevealed(history) && !icon->isVisible());
+        QVERIFY(icons->isRevealed(QStringLiteral("actions")));
+        QVERIFY(!w.command(QStringLiteral("window.panel.history"))->isChecked());
+        w.command(QStringLiteral("window.panel.history"))->trigger();
+        QVERIFY(icon->isVisible());
+        QCOMPARE(icons->openPanel(), history);
+        w.close();
+    }
+};
+
+static const UiTestsIn<UiTest430Peinture> registered;
+#include "test_430_peinture.moc"
